@@ -27,6 +27,7 @@ RUTE = [
     ("kn7/visit/", "hr_visits", "photos", "path", "/api/hr/visits/{d}/photo/{a}"),
     ("kn7/customer-verification/", "customers", None, "path", "/api/customers/{d}/verification/photo"),
     ("bank_statement_lines/", "bank_statement_lines", "lampiran_catat", "path", "/api/bank-reconciliation/lines/{d}/lampiran/{a}"),
+    ("biaya_kirim/", "biaya_kirim", "bukti", "path", "/api/logistics/ongkir/{d}/lampiran/{a}"),
     ("cash_advance_settlements/", "cash_advance_settlements", "attachments", "path", "/api/cash-advance-settlements/{d}/attachments/{a}"),
     ("petty_expenses/", "petty_expenses", "lampiran", "path", "/api/kas-kecil/pengeluaran/{d}/lampiran/{a}"),
     ("reimbursement_claims/", "reimbursement_claims", "lampiran", "path", "/api/kas-kecil/reimbursement/{d}/lampiran/{a}"),

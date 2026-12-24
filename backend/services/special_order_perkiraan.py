@@ -344,6 +344,7 @@ async def segarkan(od_id: str) -> Optional[Dict[str, Any]]:
             "perkiraan": {**ringkas, "dihitung_at": now_iso()}, "rencana_tahap": baru["rencana"]}})
         if mundur:
             await _beri_tahu(od, baru, sebab)
+        if baru["tanggal"] != lama.get("tanggal"):   # mundur maupun pulih: tugas mengabari pelanggan disamakan
             from services import doc_events
             doc_events._kabari_pendengar("special_orders", od_id)   # noqa: SLF001 — statusnya tetap, jadi tidak ada kejadian
         return ringkas

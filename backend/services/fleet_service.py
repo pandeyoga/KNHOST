@@ -88,7 +88,8 @@ async def set_vehicle_status(vehicle_id: str, status: str, note: str, actor_name
     return _enrich(safe_doc(await db[COLL].find_one({"id": vehicle_id}, {"_id": 0})))
 
 
-async def assert_assignable(vehicle_id: str, entity_id: str) -> Dict[str, Any]:
+async def assert_assignable(vehicle_id: str, entity_id: str, perjalanan_id: str = "") -> Dict[str, Any]:
+    """`perjalanan_id` (G4-A) — kiriman lain di perjalanan yang sama memakai kendaraan yang sama."""
     v = await db[COLL].find_one({"id": vehicle_id}, {"_id": 0})
     if not v:
         raise ValueError("Kendaraan tidak ditemukan.")
@@ -96,7 +97,7 @@ async def assert_assignable(vehicle_id: str, entity_id: str) -> Dict[str, Any]:
         raise ValueError("Kendaraan milik badan usaha lain.")
     if v.get("status") == "maintenance":
         raise ValueError(f"Kendaraan {v['plate']} sedang perawatan — pilih kendaraan lain.")
-    if v.get("status") == "on_trip":
+    if v.get("status") == "on_trip" and not (perjalanan_id and v.get("current_delivery_id") == perjalanan_id):
         raise ValueError(f"Kendaraan {v['plate']} sedang dalam perjalanan — pilih kendaraan lain.")
     return v
 
@@ -122,9 +123,11 @@ async def driver_status_map(scope: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     return out
 
 
-async def availability(scope: Dict[str, Any], entity_id: Optional[str]) -> Dict[str, Any]:
+async def availability(scope: Dict[str, Any], entity_id: Optional[str], saring_aset: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """`saring_aset` (G4-A) — ikut sertakan kendaraan dari daftar aset; dibaca lewat satu pintu `kendaraan_service.daftar`."""
     from services.logistics_service import list_drivers
-    vehicles = await list_vehicles(scope)
+    from services import kendaraan_service
+    vehicles = await list_vehicles(scope) if saring_aset is None else await kendaraan_service.daftar(scope, saring_aset)
     busy = await driver_status_map(scope)
     drivers = []
     for u in await list_drivers(entity_id or ""):

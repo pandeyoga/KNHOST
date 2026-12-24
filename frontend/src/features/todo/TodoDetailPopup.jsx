@@ -18,6 +18,7 @@ import Obrolan from "../kerja/Obrolan";
 import { docLinkTarget } from "../sales_admin/workDeskApi";
 import { aksiTugas, centangButir, daftarOrang, PRIORITAS, rincianTugas, STATUS_TUGAS } from "./todoApi";
 
+const DITUTUP_SISTEM = "Ditutup sistem";   // = `todo_service.DITUTUP_SISTEM`
 const siapa = (t) => {
   const pelaksana = t.assignee_name || t.tim_nama || "Belum ada yang mengerjakan";
   if (t.source === "otomatis") return `${pelaksana} · otomatis: ${t.aturan_label || "dari dokumen"}`;
@@ -49,7 +50,7 @@ export default function TodoDetailPopup({ tugasId, currentUser, bolehMenugaskan,
     if (alasan) await aksi(nama, { alasan });
   }
   async function mulaiSerah() {
-    try { setOrang((await daftarOrang()).items || []); } catch (e) { setErr(apiErrorText(e, "Daftar orang gagal dimuat.")); }
+    try { setOrang((await daftarOrang(tugasId)).items || []); } catch (e) { setErr(apiErrorText(e, "Daftar orang gagal dimuat.")); }
   }
 
   const st = t ? STATUS_TUGAS[t.status] || STATUS_TUGAS.terbuka : null;
@@ -65,7 +66,7 @@ export default function TodoDetailPopup({ tugasId, currentUser, bolehMenugaskan,
   const mengerjakan = (pelaksana || t?.boleh_ambil) && terbuka;
 
   const lain = t ? [
-    bolehMenugaskan && aktif && { key: "serah", label: ditolak ? "Serahkan ke orang lain" : "Teruskan ke orang lain", testId: "todo-act-serah", onClick: mulaiSerah },
+    bolehMenugaskan && aktif && { key: "serah", label: ditolak || t.penerima_nonaktif ? "Serahkan ke orang lain" : "Teruskan ke orang lain", testId: "todo-act-serah", onClick: mulaiSerah },
     pemberi && aktif && onUbah && { key: "ubah", label: "Ubah isi tugas", testId: "todo-act-ubah", onClick: () => onUbah(t) },
     pelaksana && terbuka && t.tim_izin && { key: "lepas", label: "Kembalikan ke tim", testId: "todo-act-lepas", onClick: () => aksi("lepas") },
     (pelaksana || pemberi) && !aktif && t.source !== "otomatis" && { key: "buka", label: "Buka lagi", testId: "todo-act-buka", onClick: () => aksi("buka-lagi") },
@@ -100,10 +101,13 @@ export default function TodoDetailPopup({ tugasId, currentUser, bolehMenugaskan,
       {!t ? (!err && <p className="py-6 text-center text-fs-13 text-kn-text-2" role="status">Memuat tugas…</p>) : (
         <div className="grid gap-4">
           {ditolak && <div className="notice-bar warning" data-testid="todo-detail-ditolak"><span>Ditolak {t.ditolak_oleh || t.assignee_name}: {t.alasan_tolak}</span></div>}
+          {t.penerima_nonaktif && (
+            <div className="notice-bar warning" data-testid="todo-detail-nonaktif"><span>{t.assignee_name} sudah tidak aktif.{bolehMenugaskan ? " Serahkan tugas ini ke orang lain." : ""}</span></div>
+          )}
           {orang !== null && aktif && (
             <div className="flex flex-wrap items-end gap-2" data-testid="todo-alih">
               <div className="min-w-[200px] flex-1 text-fs-12 font-semibold">Serahkan ke
-                <KNSelect data-testid="todo-alih-pilih" aria-label="Serahkan ke" className="field mt-1" value={alih} placeholder="Pilih orang"
+                <KNSelect data-testid="todo-alih-pilih" aria-label="Serahkan ke" className="field mt-1" value={alih} placeholder={orang.length ? "Pilih orang" : "Tidak ada orang lain yang boleh mengerjakannya"}
                   options={orang.map((o) => ({ value: o.id, label: o.name }))} onValueChange={(v) => setAlih(v || "")} />
               </div>
               <Button disabled={busy || !alih} testId="todo-alih-simpan"
@@ -118,12 +122,15 @@ export default function TodoDetailPopup({ tugasId, currentUser, bolehMenugaskan,
             {t.doc_ref?.id && (
               <div><dt className="text-fs-12 text-kn-text-2">Dokumen</dt>
                 <dd><DocLink docType={t.doc_ref.type} docId={t.doc_ref.id} number={t.doc_ref.number || "Dokumen"} link={bisaBuka ? tujuan : undefined}
-                  perms={currentUser?.permissions} testId="todo-detail-dokumen" /></dd></div>
+                  perms={currentUser?.permissions} className="max-sm:min-h-[44px]" testId="todo-detail-dokumen" /></dd></div>
             )}
           </dl>
           {t.note && <p className="whitespace-pre-wrap text-fs-14" data-testid="todo-detail-note">{t.note}</p>}
           {t.selesai_otomatis && aktif && <p className="text-fs-13 text-kn-text-2" data-testid="todo-detail-otomatis">Tugas ini selesai sendiri begitu pekerjaan di dokumennya selesai.</p>}
           {t.perlu_periksa && aktif && <p className="text-fs-13 text-kn-text-2">Hasil diperiksa pemberi tugas sebelum dianggap selesai.</p>}
+          {t.status === "selesai" && t.done_at && (
+            <p className="text-fs-13 text-kn-text-2" data-testid="todo-detail-ditutup">{t.done_by === DITUTUP_SISTEM ? DITUTUP_SISTEM : `Diselesaikan ${t.done_by || t.assignee_name}`} {formatDate(t.done_at)}.</p>
+          )}
           {!aktif && (t.alasan_batal || t.alasan_selesai) && <p className="text-fs-13 text-kn-text-2">{t.alasan_batal || t.alasan_selesai}</p>}
           {t.periksa_total > 0 && (
             <div data-testid="todo-periksa">

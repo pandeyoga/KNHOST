@@ -150,12 +150,17 @@ def assert_may_open(order: Dict[str, Any], actor: Optional[Dict[str, Any]]) -> N
                 "Sales bila Anda perlu menindaknya.").strip())
 
 
-async def return_clause(actor: Optional[Dict[str, Any]], mine: Optional[bool] = None) -> Optional[Dict[str, Any]]:
+async def return_clause(actor: Optional[Dict[str, Any]], mine: Optional[bool] = None,
+                        antara: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """Klausa "retur saya" = retur atas pesanan milik aktor (`owner_clause`) atau yang ia buat sendiri; `None` = tidak
     dibatasi (cakupan "semua" tanpa `mine=True`). Sama dengan saringan daftar & rincian retur
-    (`routers/sales_returns._own_returns`). G1-fix (Z-I5) — dipakai cetak/daftar Pusat Dokumen Nota Retur Jual."""
+    (`routers/sales_returns._own_returns`). G1-fix (Z-I5) — dipakai cetak/daftar Pusat Dokumen Nota Retur Jual.
+    `antara` = saringan retur pemanggil: hanya pesanan retur-retur itu yang diperiksa, bukan seluruh pesanan aktor."""
     if not (is_owner_locked(actor) or mine is True):
         return None
     from db import db
-    ids = [o["id"] async for o in db.sales_orders.find(owner_clause(actor), {"_id": 0, "id": 1})]
+    q = owner_clause(actor)
+    if antara is not None:
+        q = merge({"id": {"$in": [i for i in await db.sales_returns.distinct("order_id", antara) if i]}}, q)
+    ids = [o["id"] async for o in db.sales_orders.find(q, {"_id": 0, "id": 1})]
     return {"$or": [{"order_id": {"$in": ids}}, {"created_by_id": (actor or {}).get("id") or "__none__"}]}

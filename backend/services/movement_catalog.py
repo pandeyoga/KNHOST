@@ -47,6 +47,7 @@ MOVEMENT_TYPES: Dict[str, Dict[str, Any]] = {
     "poc_seed": _j("Data Uji POC", M),
     # ── Stok keluar ───────────────────────────────────────────────────────────────────────────────────────────
     "outbound_ship": _j("Pengiriman Keluar", K),
+    "outbound_ship_cancelled": _j("Pengiriman Dibatalkan", M),            # G4-A — surat jalan batal, barang kembali
     "outbound_dispatch": _j("Pengiriman Keluar (data lama)", K),          # hanya seed lama
     "manual_issue": _j("Barang Keluar Manual", K),                        # ADAPTASI (BKM)
     "sample_issue": _j("Ambil Bahan Sample (R&D)", K),

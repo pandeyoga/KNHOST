@@ -883,6 +883,9 @@ async def assert_doc_scope(user: dict, doc_type: str, source: dict) -> None:
     if coll == "logistics_deliveries":
         from services import location_scope
         await location_scope.assert_delivery(user, source)
+    elif coll == "perjalanan_kirim":   # G4-A — satu truk boleh membawa barang beberapa PT
+        from services import perjalanan_service
+        await perjalanan_service.pastikan_boleh_dibuka(user, source)
     elif coll == "sales_orders":
         from services import sales_ownership
         sales_ownership.assert_may_open(source, user)
@@ -905,6 +908,9 @@ async def list_scope(user: dict, doc_type: str, query: dict, warehouse_ids=None)
         from services import location_scope
         clause = await location_scope.delivery_clause(warehouse_ids)
         return sales_ownership.merge(query, clause) if clause else query
+    if coll == "perjalanan_kirim":
+        from services import perjalanan_service
+        return sales_ownership.merge(query, await perjalanan_service.saring_akun(user, warehouse_ids))
     if coll == "sales_orders":
         return sales_ownership.apply_scope(query, user)
     if coll in OWNER_SCOPE:   # G1-E — retur, kwitansi, nota kredit, faktur, uang muka, …

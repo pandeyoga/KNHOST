@@ -20,7 +20,6 @@ import { useLive } from "../../hooks/useLive";
 import { notifySuccess } from "../../utils/feedback";
 import { MUAT_ULANG_EVENT } from "../../utils/refreshSignal";
 import RoleDesk from "../desks/RoleDesk";
-import { dedupeTurnQueue } from "../desks/deskDedupe";
 import { permsOf } from "../desks/deskPerms";
 import { markDeskReturn, pageStateKey, readDeskState, useDeskScrollRestore, writeDeskState } from "../desks/deskSession";
 import TemplatTugas from "../todo/TemplatTugas";
@@ -76,10 +75,16 @@ function Isi({ meja, tab, setTab, currentUser, selectedEntity, fokusKanal, onBuk
 
   const tombolBuat = punyaTugas && bolehBuat ? <Button jenis="utama" icon={Plus} testId="todo-buat" onClick={() => setBuat(true)}>Buat tugas</Button> : null;
   const catatan = data?.catatan || [];
+  // Meja peran yang lama dihitung menyusul: daftarnya tampil dulu, lalu diganti yang lengkap.
+  const menyusul = !!data?.meja_menyusul;
+  useEffect(() => { if (menyusul) reload({ quiet: true }); }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="view-container" data-testid="kotak-kerja">
       <PageTabs testId="kotak-tabs" ariaLabel="Kelompok pekerjaan" tabs={tabs} value={aktif} onChange={setTab} />
       {catatan.length > 0 && !tutupCatatan && <ErrorNotice message={catatan.join(" ")} onRetry={reload} onDismiss={() => setTutupCatatan(true)} testId="kotak-catatan" />}
+      {menyusul && aktif === "giliran" && !giliran.some((q) => q.id.startsWith("meja:")) && (
+        <p className="mb-2 text-fs-13 text-kn-text-2" role="status" data-testid="kotak-meja-menyusul">Antrean meja kerja Anda sedang dimuat.</p>
+      )}
       {(aktif === "giliran" || aktif === "minta") && (
         <DaftarPekerjaan key={aktif} tab={aktif} currentUser={currentUser} aksi={tombolBuat} onBukaTugas={onBukaTugas}
           onBukaMeja={(view) => { markDeskReturn("me"); go(view); }}
@@ -113,10 +118,15 @@ export default function KotakKerjaView({ currentUser, selectedEntity, onOpenDocu
   const perluMinta = useRef(false);
   if (tab === "minta") perluMinta.current = true;
   const denganMinta = perluMinta.current;
+  const menyusul = useRef(false);
   const muat = useCallback(async (params) => {
-    const [g, m] = await Promise.all([kotakKerja({ ...params, tab: "giliran" }), denganMinta ? kotakKerja({ ...params, tab: "minta" }) : null]);
+    const lengkap = menyusul.current;
+    menyusul.current = false;
+    const [g, m] = await Promise.all([kotakKerja({ ...params, tab: "giliran", ...(lengkap ? { tunggu_meja: true } : {}) }),
+      denganMinta ? kotakKerja({ ...params, tab: "minta" }) : null]);
+    menyusul.current = !!g.meja_menyusul;
     const beri = (j, nama) => (j?.queues || []).map((q) => ({ ...q, tab: nama }));
-    return { queues: [...dedupeTurnQueue(beri(g, "giliran")), ...beri(m, "minta")], minta: !!m, catatan: g.catatan || [] };
+    return { queues: [...beri(g, "giliran"), ...beri(m, "minta")], minta: !!m, catatan: g.catatan || [], meja_menyusul: !!g.meja_menyusul };
   }, [denganMinta]);
 
   return (

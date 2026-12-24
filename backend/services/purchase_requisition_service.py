@@ -323,7 +323,8 @@ async def submit_requisition(pr_id: str) -> Dict[str, Any]:
     if new_status == "approved":
         sets["approved_by"] = "system (auto)"
         sets["approved_at"] = now_iso()
-    await pintu_status.tulis("purchase_requisitions", {"id": pr_id}, {"$set": sets})
+    otomatis = {"aktor": "Sistem", "catatan": "Disetujui otomatis: tidak perlu persetujuan"} if new_status == "approved" else {}
+    await pintu_status.tulis("purchase_requisitions", {"id": pr_id}, {"$set": sets}, **otomatis)
     if new_status == "approved":
         from services import material_reservation_service as _mres
         await _mres.reserve_for_pr(pr_id)  # W2-REQ-07
@@ -483,6 +484,12 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None, 
             gap = po_open_base_qty(it)
             if gap > 0 and it.get("product_id"):
                 on_order[it["product_id"]] = on_order.get(it["product_id"], 0.0) + gap
+
+    # G5-B — yang sudah tiba dan menunggu periksa mutu belum "Tersedia" dan bukan lagi sisa PO: tetap barang yang sudah dibeli.
+    from services.pasokan_bebas import di_karantina
+    for r in await di_karantina():
+        if not entity_id or entity_id == "all" or r["owner_entity_id"] == entity_id:
+            on_order[r["product_id"]] = on_order.get(r["product_id"], 0.0) + r["qty"]
 
     # R1-05 — on_request per produk (Σ qty PR TERBUKA yang belum dikonversi ke PO),
     #   owner-scoped bila entity_id. Tanpa ini, item yang SUDAH punya PR tetap muncul

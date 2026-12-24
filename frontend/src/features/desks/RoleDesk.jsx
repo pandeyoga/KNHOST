@@ -71,7 +71,7 @@ const DESKS = {
 // MD · Gudang · Meja Saya: aksi pindah layar (pop-up rincian dulu), kecuali yang ditukar `roleDeskActions` (di tempat).
 
 /**
- * G8-B — `muat(params)` mengganti pemuat datanya (gandaan "Giliran saya" sudah dibuang di sana) dan `gambar({ data, queues, loading, onAction, navigate, bolehBukaPenuh, tracker,
+ * G8-B — `muat(params)` mengganti pemuat datanya (gandaan sudah digabung servernya) dan `gambar({ data, queues, loading, onAction, navigate, bolehBukaPenuh, tracker,
  * reload })` mengganti kerangka kartunya; seluruh dialog dan aksi baris di bawah tetap satu (dipakai Kotak Kerja).
  */
 export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "all", onOpenDocument, muat, gambar }) {

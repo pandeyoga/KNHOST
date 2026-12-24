@@ -849,7 +849,7 @@ async def on_goods_received(od_id: str) -> Dict[str, Any]:
                                                                   "admin_verified": True, "updated_at": now_iso()},
                                                          "$push": {"timeline": {"id": new_id("tl"), "event": "confirmed", "label": "Dikonfirmasi otomatis — barang pesanan khusus diterima gudang",
                                                                                 "by": "Sistem (OD)", "at": now_iso()}}},
-                                 catatan="Dikonfirmasi otomatis: barang pesanan khusus diterima gudang")
+                                 aktor="Sistem", catatan="Dikonfirmasi otomatis: barang pesanan khusus diterima gudang")
         # LB-T2 (R6) — SO OD tidak ditahan bayar di gudang (gerbang surat jalan tetap); penanda yang tersisa dicabut.
         from services import pay_hold_service as _phs
         await _phs.drop(so_id)

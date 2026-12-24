@@ -49,6 +49,14 @@
       "label": "Kiriman",
       "ranah": "delivery"
     },
+    "perjalanan_kirim": {
+      "label": "Perjalanan",
+      "ranah": "perjalanan"
+    },
+    "biaya_kirim": {
+      "label": "Ongkos kirim",
+      "ranah": "ongkir"
+    },
     "tax_invoice": {
       "label": "Faktur pajak",
       "ranah": "tax_invoice"
@@ -220,7 +228,18 @@
       "in_transit": "Dalam perjalanan",
       "delivered": "Terkirim",
       "failed": "Gagal kirim",
-      "completed": "Selesai"
+      "completed": "Selesai",
+      "cancelled": "Dibatalkan"
+    },
+    "perjalanan": {
+      "disusun": "Disusun",
+      "berangkat": "Dalam perjalanan",
+      "selesai": "Selesai",
+      "batal": "Dibatalkan"
+    },
+    "ongkir": {
+      "dicatat": "Dicatat",
+      "batal": "Dibatalkan"
     },
     "tax_invoice": {
       "draf": "Draf",

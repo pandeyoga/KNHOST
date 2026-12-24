@@ -393,7 +393,8 @@ async def transition_special_order_status(
                     "user": updated_by
                 }
             }
-        }
+        },
+        aktor=updated_by,
     )
     if not result:
         raise HTTPException(status_code=409,

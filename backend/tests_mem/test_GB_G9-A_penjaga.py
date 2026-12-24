@@ -13,6 +13,8 @@ _AWALAN_TEKS = re.compile(r"""^f?["']([^"'{]+/)""")
 #: Awalan yang datang dari peubah: berkas → nilai yang mungkin (diperiksa masih benar di bawah).
 _LEWAT_PEUBAH = {
     "services/return_attachment_service.py": ["sales_returns/", "purchase_returns/", "interco_returns/", "doc_amendments/"],
+    # G4-A — bukti ongkir disalin ke dokumen pembayarannya (tagihan biaya atau kas kecil).
+    "services/ongkir_service.py": ["vendor_bills/", "petty_expenses/"],
 }
 
 
@@ -71,7 +73,7 @@ def test_awalan_tidak_bertindihan_dan_yang_bukan_foto_tetap_di_server():
 
 
 def test_bukti_uang_dan_persetujuan_disimpan_terus():
-    for p in ("vendor_bills/", "petty_expenses/", "bank_statement_lines/", "cash_advance_settlements/", "reimbursement_claims/",
+    for p in ("vendor_bills/", "petty_expenses/", "biaya_kirim/", "bank_statement_lines/", "cash_advance_settlements/", "reimbursement_claims/",
               "supplier_prepayments/", "tax_remittances/", "kn7/payment_reports/", "kn7/price_approvals/", "kn7/so_approvals/",
               "doc_amendments/"):
         assert jenis_dari(p + "x.jpg").simpan_terus, p

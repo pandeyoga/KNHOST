@@ -1,7 +1,11 @@
 """G8-B — Kotak Kerja: satu pekerjaan satu baris, tab menurut siapa yang ditunggu, dan setiap pemegang izin tugas punya isinya."""
 from __future__ import annotations
 
+import asyncio
+
 import pytest
+
+from services import kotak_kerja_service
 
 pytestmark = pytest.mark.anyio
 KSC = "ent_ksc"
@@ -25,7 +29,8 @@ async def o(db, akun, sesi):
 
 
 async def _kotak(klien, h, tab="giliran"):
-    r = await klien.get("/api/kerja/kotak", headers=h, params={"tab": tab})
+    kotak_kerja_service._MEJA_DIMUAT.clear()   # setiap panggilan uji = pemakai yang baru membuka layarnya
+    r = await klien.get("/api/kerja/kotak", headers=h, params={"tab": tab, "tunggu_meja": True})
     assert r.status_code == 200, r.text
     j = r.json()
     return j, [(q["id"], x) for q in j["queues"] for x in q["rows"]]
@@ -36,7 +41,8 @@ async def test_satu_pekerjaan_satu_baris(klien, o, db):
     doc = await db.sales_orders.find_one({"id": "so_k"}, {"_id": 0})
     await tns.notify_turn("sales_orders", doc)
     _, sebelum = await _kotak(klien, o["h_gudang"])
-    assert sum(1 for q, x in sebelum if q == "tugas_wms") == 2 and any(q == "giliran_saya" for q, _ in sebelum)
+    assert await db.notifications.count_documents({"ref": {"$regex": "so_k"}}), "giliran gudang dikabarkan"
+    assert [q for q, _ in sebelum] == ["tugas_wms"] * 2, "notifikasi gilirannya pekerjaan yang sama dengan antrean gudang: tidak tampil lagi"
     await oto.selaras("ambil_barang")
     j, baris = await _kotak(klien, o["h_gudang"])
     assert [(q, x["title"]) for q, x in baris] == [("tugas_saya", "Ambil barang KSC/SO-1")], "tugas mewakili antrean gudang dan notifikasinya"
@@ -98,3 +104,75 @@ async def test_meja_peran_diringkas_dan_gagalnya_disebut(klien, o, db, monkeypat
 async def test_tanpa_izin_tugas_dan_tanpa_meja(klien, akun, sesi, peran_tanpa_acuan):
     h = await sesi(await akun(await peran_tanpa_acuan({"product": ["view"]})))
     assert (await klien.get("/api/kerja/kotak", headers=h)).status_code == 403
+
+
+async def test_meja_yang_lama_menyusul_tanpa_menahan_daftarnya(klien, o, db, monkeypatch):
+    from routers import work_desks as wd
+    mulai, dilepas = [], asyncio.Event()
+
+    async def lama(_request, _ent=""):
+        mulai.append(1)
+        await dilepas.wait()
+        return {"queues": [{"id": "uang_masuk", "label": "Uang masuk", "count": 1, "rows": [{"ref_id": "x"}]}]}
+    monkeypatch.setattr(wd, "finance_desk", lama)
+    monkeypatch.setattr(kotak_kerja_service, "SABAR_MEJA", 0.05)
+    kotak_kerja_service._MEJA_DIMUAT.clear()
+    j = (await klien.get("/api/kerja/kotak", headers=o["h_fin"])).json()
+    assert j["meja_menyusul"] and not j["catatan"] and "meja:finance-desk" not in [q["id"] for q in j["queues"]]
+    dilepas.set()
+    j = (await klien.get("/api/kerja/kotak", headers=o["h_fin"], params={"tunggu_meja": True})).json()
+    assert not j["meja_menyusul"] and "meja:finance-desk" in [q["id"] for q in j["queues"]]
+    assert len(mulai) == 1, "pemuatan yang sama dipakai bersama"
+
+
+# ── satu pekerjaan satu kunci ───────────────────────────────────────────────────────────────────────────────────────
+async def test_tugas_manual_tidak_menyembunyikan_pekerjaan_lain(klien, o, db):
+    from services import turn_notification_service as tns
+    await db.sales_orders.insert_one({"id": "so_m", "number": "KSC/SO-9", "status": "confirmed", "entity_id": KSC, "customer_id": "c",
+                                      "customer_name": "Toko M", "sales_id": o["ani"]["id"], "created_at": "2026-12-20T00:00:00+00:00"})
+    await db.wms_tasks.insert_one({"id": "wt_m", "flow_type": "outbound", "order_id": "so_m", "order_number": "KSC/SO-9", "entity_id": KSC,
+                                   "warehouse_id": "wh_k", "warehouse_name": "Gudang K", "quantity": 10, "status": "created",
+                                   "created_at": "2026-12-20T00:00:00+00:00"})
+    await tns.notify_turn("sales_orders", await db.sales_orders.find_one({"id": "so_m"}, {"_id": 0}))
+    await db.todo_tasks.insert_one({"id": "tdo_manual", "entity_id": KSC, "title": "Foto kainnya", "status": "terbuka", "source": "manual",
+                                    "assignee_id": o["gudang"]["id"], "created_by_id": o["mgr"]["id"], "jawaban": "diterima",
+                                    "due_sort": "9999-12-31", "priority_rank": 1, "due_date": "", "created_at": "2026-12-20T00:00:00+00:00",
+                                    "doc_ref": {"type": "sales_order", "id": "so_m", "number": "KSC/SO-9"}})
+    _, baris = await _kotak(klien, o["h_gudang"])
+    milik = [(q, x["ref_id"]) for q, x in baris if x["ref_id"] in ("tdo_manual", "wt_m", "so_m")]
+    assert sorted(milik) == [("tugas_saya", "tdo_manual"), ("tugas_wms", "wt_m")], "ambil barangnya tetap tampil, sekali"
+
+
+async def test_yang_sedang_dikerjakan_rekan_tampil_sekali_dengan_namanya(klien, o, db, akun, sesi):
+    from services import tugas_otomatis as oto
+    rekan = await akun("warehouse")
+    await db.users.update_one({"id": rekan["id"]}, {"$set": {"name": "Hendra"}})
+    await db.wms_tasks.insert_one({"id": "wt_m2", "flow_type": "outbound", "order_id": "so_m", "order_number": "KSC/SO-9", "entity_id": KSC,
+                                   "warehouse_id": "wh_k", "warehouse_name": "Gudang K", "quantity": 10, "status": "created",
+                                   "created_at": "2026-12-20T00:00:00+00:00"})
+    await oto.selaras("ambil_barang", ["so_m"])
+    t = await db.todo_tasks.find_one({"doc_ref.id": "so_m", "aturan": "ambil_barang"})
+    assert (await klien.post(f"/api/todo/tasks/{t['id']}/ambil", headers=await sesi(rekan))).status_code == 200
+    _, baris = await _kotak(klien, o["h_gudang"])
+    milik = [(q, x["badge"], x["action"]) for q, x in baris if x["ref_id"] in ("wt_m", "wt_m2", "so_m", t["id"])]
+    assert milik == [("tugas_wms", "Sedang dikerjakan Hendra", "Lihat")]
+    # gudang lain pesanan yang sama belum diambil siapa pun: barisnya sendiri
+    await db.wms_tasks.insert_one({"id": "wt_m3", "flow_type": "outbound", "order_id": "so_m", "order_number": "KSC/SO-9", "entity_id": KSC,
+                                   "warehouse_id": "wh_l", "warehouse_name": "Gudang L", "quantity": 10, "status": "created",
+                                   "created_at": "2026-12-20T00:00:00+00:00"})
+    _, baris = await _kotak(klien, o["h_gudang"])
+    assert sorted(x["badge"] for q, x in baris if q == "tugas_wms" and x["ref_id"].startswith("wt_m")) == ["Sedang dikerjakan Hendra", "created"]
+
+
+def test_hanya_kunci_yang_sama_yang_digabung():
+    from services.kotak_kerja_service import satukan
+    so = {"ref_type": "sales_order", "ref_id": "so1"}
+    antre = [{"id": "giliran_saya", "count": 3, "rows": [{**so, "status": "shipped"}, {**so, "status": "approved", "x": 1},
+                                                         {"ref_type": "sales_return", "ref_id": "r1", "status": "approved", "alur": "qc2"}]}]
+    meja = [{"id": "siap_cetak_dokumen", "rows": [so]}, {"id": "siap_dikonfirmasi", "rows": [so]},
+            {"id": "retur_terima_qc", "rows": [{"ref_type": "sales_return", "ref_id": "r1", "badge": "approved"}]}]
+    q, = satukan(antre, meja)
+    assert [r["status"] for r in q["rows"]] == ["shipped", "approved"] and q["rows"][1]["ref_id"] == "r1" and q["count"] == 2, \
+        "yang hilang hanya konfirmasi, karena meja Admin Sales memuat pekerjaan yang sama"
+    antre = [{"id": "giliran_saya", "count": 1, "rows": [{"ref_type": "sales_return", "ref_id": "r1", "status": "inspecting"}]}]
+    assert satukan(antre, [{"id": "retur_terima_qc", "rows": [{"ref_type": "sales_return", "ref_id": "r1", "badge": "inspecting"}]}])[0]["count"] == 0

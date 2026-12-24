@@ -9,7 +9,8 @@ Pengganti langsung untuk `db.<koleksi>.update_one(...)` / `find_one_and_update(.
     r = await pintu_status.ganti("makloon_orders", saring, dokumen)                                      # `replace_one`
 
 Tanpa `aktor`, pelakunya = pengguna permintaan yang sedang berjalan. Pekerjaan otomatis yang kebetulan berjalan di permintaan
-seseorang menyebut `aktor="Sistem"`.
+seseorang menyebut `aktor="Sistem"` (atau dibungkus `doc_events.oleh_sistem()`); orangnya tertulis di catatannya sebagai
+pemicu ("dipicu oleh …").
 
 Tulisan yang tidak memuat status diteruskan apa adanya, jadi pemanggil yang kadang mengganti status kadang tidak boleh selalu
 lewat sini. Begitu juga koleksi yang tidak punya linimasa (`kamus.TANPA_KEJADIAN`): ditulis tanpa kejadian. Pintu ini tidak
@@ -26,7 +27,7 @@ from pymongo import ReturnDocument
 
 import doc_status_registry as kamus
 from db import db
-from services.doc_events import catat_kejadian, sedang_ditulis
+from services.doc_events import catat_kejadian, keterangan, sedang_ditulis
 
 log = logging.getLogger("pintu_status")
 
@@ -56,7 +57,7 @@ def _sesudah(sebelum: Dict[str, Any], ubah: Dict[str, Any]) -> Dict[str, Any]:
 async def _catat(koleksi: str, dok: Dict[str, Any], dari: Any, ke: Any, aktor: Any, catatan: str) -> None:
     jenis = kamus.jenis_dari(koleksi, dok)
     if jenis:
-        await catat_kejadian(jenis, dok, "status", dari, ke, aktor, catatan=catatan)
+        await catat_kejadian(jenis, dok, "status", dari, ke, aktor, catatan=keterangan(aktor, catatan))
 
 
 async def tulis(koleksi: str, saring: Dict[str, Any], ubah: Dict[str, Any], *, aktor: Any = None, catatan: str = "",

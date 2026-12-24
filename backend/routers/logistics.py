@@ -91,7 +91,7 @@ async def logistics_history(request: Request, entity_id: Optional[str] = Query(N
 async def fleet_availability(request: Request, entity_id: Optional[str] = Query(None)) -> Dict[str, Any]:
     await require_permission(request, "logistics", "view")
     ctx = await entity_ctx(request)
-    return await fleet.availability(await _cakupan(fleet.COLL, ctx, entity_id), _pt_sopir(ctx, entity_id))
+    return await fleet.availability(await _cakupan(fleet.COLL, ctx, entity_id), _pt_sopir(ctx, entity_id), await _cakupan("vehicles", ctx, entity_id))
 
 
 @router.get("/fleet/vehicles")
@@ -238,6 +238,8 @@ async def list_deliveries(request: Request, entity_id: Optional[str] = Query(Non
         scope = {"$and": [scope, loc]}
     from services import pemilik_dokumen   # G1-C — satu aturan pemilik dengan unduhannya
     scope = await pemilik_dokumen.saring(lg.COLL, scope, actor)
+    from services.tugas_sopir import tambah_milik
+    scope = tambah_milik(scope, actor, entity_id)   # G4-A — kiriman yang ditugaskan kepadanya, PT mana pun
     from pagination import clamp_limit, window_meta, window_headers
     lim = clamp_limit(limit, lg.LIST_DEFAULT, lg.LIST_MAX)
     sk = clamp_limit(skip, 0, 10 ** 7, minimum=0)
@@ -309,7 +311,7 @@ async def update_delivery(delivery_id: str, payload: DeliveryUpdateIn, request: 
     ctx = await entity_ctx(request)
     await _guard(delivery_id, ctx)
     try:
-        doc = await lg.update_delivery(delivery_id, payload.model_dump(exclude_unset=True), actor["name"])
+        doc = await lg.update_delivery(delivery_id, payload.model_dump(exclude_unset=True), actor["name"], armada_bersama=ctx.lintas_pt_gudang)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     await audit(actor["name"], "logistics_update", lg.COLL, delivery_id, payload.model_dump(exclude_unset=True))

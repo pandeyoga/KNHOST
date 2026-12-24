@@ -57,7 +57,7 @@ def _history_entry(ret: Dict[str, Any], orig: Dict[str, Any], claimed: float, ac
 
 
 async def _shipment_no(order_id: str, roll_id: str) -> str:
-    s = await db.shipments.find_one({"order_id": order_id, "rolls.roll_id": roll_id},
+    s = await db.shipments.find_one({"order_id": order_id, "rolls.roll_id": roll_id, "status": {"$ne": "cancelled"}},
                                     {"_id": 0, "shipment_no": 1})
     return (s or {}).get("shipment_no") or ""
 

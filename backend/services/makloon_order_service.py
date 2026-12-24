@@ -1304,7 +1304,8 @@ async def _jalankan_kirim_bahan(mko_id: str, lk: Dict[str, Any], order: Dict[str
         logger.warning("[issue_step] surat jalan kirim bahan gagal dicatat: %s", exc)
     # FIX-3b — CAS token; G4 MT I-1 — tulisan terarah (potret dibaca SEBELUM klaim: `replace_one` dulu menimpa lampiran
     # progres & baris Riwayat yang masuk sesudahnya).
-    await db.makloon_orders.update_one({"id": mko_id, f"{_saga.LOCK}.token": _tok}, _tulisan_akhir_saga(order, tl_awal))
+    await pintu_status.tulis("makloon_orders", {"id": mko_id, f"{_saga.LOCK}.token": _tok}, _tulisan_akhir_saga(order, tl_awal),
+                             aktor=actor_name)
     await _post_step_gl(order, step)   # PK-18
     return safe_doc(order)
 
@@ -1703,7 +1704,7 @@ async def record_service_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     order["updated_at"] = now_iso()
     order.pop("saga_lock", None)
     await _release_leftover_reservation(order, actor_name)   # G7-T — sebelum kuncinya dilepas (tulisan akhir di bawah)
-    await db.makloon_orders.update_one({"id": mko_id}, _tulisan_akhir_saga(order, tl_awal))   # G4 MT I-1 — terarah
+    await pintu_status.tulis("makloon_orders", {"id": mko_id}, _tulisan_akhir_saga(order, tl_awal), aktor=actor_name)   # G4 MT I-1 — terarah
     await _saga.release("makloon_orders", mko_id)   # tulisan akhir sudah mencabut kunci; jaga-jaga
     await _post_step_gl(order, step)
     return safe_doc(order)
@@ -2194,8 +2195,8 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     if data.get("grn_id"):   # G7-T — tutup kedatangan yang diulang mengenali penerimaannya sendiri
         step["receive_grn_id"] = data["grn_id"]
     # CX-13 — tulisan terarah milik pemegang token (bukan replace_one seluruh dokumen dari snapshot).
-    res = await db.makloon_orders.update_one({"id": mko_id, "saga_lock.token": token},
-                                             _tulisan_akhir_saga(order, tl_awal))
+    res = await pintu_status.tulis("makloon_orders", {"id": mko_id, "saga_lock.token": token},
+                                   _tulisan_akhir_saga(order, tl_awal), aktor=actor_name)
     if res.matched_count != 1:
         raise HTTPException(status_code=409, detail="Kunci penerimaan sudah dilepas proses lain — muat ulang order.")
     if tutup_kiriman and float(tutup_kiriman.get("nilai") or 0) > 0.005 and tutup_kiriman.get("per_roll"):
@@ -2876,7 +2877,7 @@ async def _return_material_locked(order: Dict[str, Any], mko_id: str, seq: int, 
         f"({len(moved['roll_ids'])} roll) dari {step.get('makloon_name') or 'mitra'} ke stok"
         + (f" · sisa {round(left, 2)} masih di mitra" if left > 1e-6 else "") + f" — {reason.strip()}")
     order["updated_at"] = now_iso()
-    await db.makloon_orders.update_one({"id": mko_id}, _tulisan_akhir_saga(order, tl_awal))   # G4 MT I-1 — terarah
+    await pintu_status.tulis("makloon_orders", {"id": mko_id}, _tulisan_akhir_saga(order, tl_awal), aktor=actor_name)   # G4 MT I-1 — terarah
     await _post_step_gl(order, step)
     return safe_doc(order)
 

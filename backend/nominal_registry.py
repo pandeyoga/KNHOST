@@ -737,7 +737,7 @@ CETAK: Dict[str, Optional[Tuple[str, ...]]] = {
     "purchase_order": ("harga_beli",), "vendor_bill": ("hutang",),
     "contra_bon": ("hutang",), "purchase_return": ("harga_beli",), "interco_return": ("harga_pokok",),
     "makloon_spk": ("harga_beli",), "makloon_sj": None, "transfer": None, "cycle_count": None,
-    "picking_list": None, "delivery_note": None, "shipment": None, "delivery_manifest": None, "put_away": None,
+    "picking_list": None, "delivery_note": None, "shipment": None, "delivery_manifest": None, "trip_recap": None, "put_away": None,
     "md_sample_work_order": None, "po_receipt": None, "goods_receipt": None,
     "purchase_requisition": ("harga_beli",), "rfq": None, "landed_cost": ("harga_beli",), "inspection_spk": None,
     # G3-D (N3-a) — jenis cetak baru di registri.

@@ -8,7 +8,7 @@ from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + 
 from dependencies import has_permission, require_any_permission, require_permission, audit, current_user
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID, timeline_entry, next_doc_number, rupiah
 from entity_scope import assert_entity_access, entity_ctx, guard_doc, pastikan_akses, resolve_list_scope
-from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope, paginate_list
+from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope
 from schemas import PurchaseOrderCreate, PurchaseOrderAmend
 from services.config_service import build_approval_chain, current_pending_level, get_effective_settings, compute_order_pricing
 from services.po_amendment_service import amend_po as amend_po_service
@@ -17,8 +17,10 @@ from services import grade_service          # Fase A · PS-09/D-19
 from services import line_scope             # FASE L — pagar & penyaring lini produk
 from services import pr_sourcing_service as _pr_sourcing  # P-0 — asal dokumen PO
 from services import po_board_service as _po_board       # FASE P — papan PO per lini
+from services.alokasi_pesanan import kedatangan_berubah  # G5-B — ikatan pesanan yang menunggu barang PO
 # FASE E/F-1 — katalog barang supplier (nama/kode + satuan supplier) untuk baris PO
 from services import supplier_item_service as _sis
+from services.doc_events import catat_dibuat, catat_tingkat, nama_pelaku
 from domain_registry import DomainValidationError
 logger = logging.getLogger(__name__)
 
@@ -206,7 +208,7 @@ async def _create_inbound_tasks_for_po(po: Dict[str, Any]) -> None:
             continue
         stages = ["waiting_goods", "receiving", "qc_check", "put_away", "completed"]
         task_id = new_id("wms")
-        await db.wms_tasks.insert_one({
+        tugas = {
             "id": task_id,
             "entity_id": entity_id,
             "flow_type": "inbound",
@@ -249,9 +251,11 @@ async def _create_inbound_tasks_for_po(po: Dict[str, Any]) -> None:
             "bin_id": "", "batch": "", "lot": "", "roll_id": "",
             "status": stages[0], "stages": stages, "scan_log": [],
             "escalation": None,
-            "created_by": po.get("created_by", "system"),
+            "created_by": nama_pelaku() or po.get("created_by", "system"),   # G2-B — penyetujunya, bukan pembuat PO
             "created_at": now_iso(), "updated_at": now_iso(),
-        })
+        }
+        await db.wms_tasks.insert_one(tugas)
+        await catat_dibuat("wms_tasks", tugas, tugas["created_by"])
         # FASE G-4 — tugas penerimaan (GRN) menaut ke PO induknya, dua arah.
         from services import doc_refs_service as _refs
         await _refs.safe_link(("grn", task_id), ("purchase_order", po["id"]),
@@ -348,11 +352,15 @@ async def list_purchase_orders(request: Request, entity_id: str = None,
         if q:
             query = merge_query(query, build_search(q, PO_CARI))
         if tahap in _po_board.TAHAP_KELOMPOK:   # tahap diturunkan dari master lini + bukti, jadi disaring sesudah dihitung
-            pos = await db.purchase_orders.find(query, {"_id": 0}).sort("created_at", -1).to_list(_po_board.MAX_ENRICH)
-            papan = await _po_board.baris_papan(pos)
-            pos = [{**p, "papan": papan.get(p["id"])} for p in pos
-                   if _po_board.kelompok_tahap((papan.get(p["id"]) or {}).get("stages") or []) == tahap]
-            return paginate_list(pos, page, page_size)
+            from services.muat_data import per_kelompok
+            isi, total, awal = [], 0, (page - 1) * page_size
+            async for pos in per_kelompok(db.purchase_orders.find(query, {"_id": 0}).sort([("created_at", -1), ("id", 1)])):
+                papan = await _po_board.baris_papan(pos)
+                cocok = [{**p, "papan": papan.get(p["id"])} for p in pos
+                         if _po_board.kelompok_tahap((papan.get(p["id"]) or {}).get("stages") or []) == tahap]
+                isi += cocok[max(0, awal - total):max(0, awal + page_size - total)]
+                total += len(cocok)
+            return envelope(isi, total, page, page_size)
         items, total = await fetch_page(db.purchase_orders, query, page, page_size, sort_field="created_at", sort_dir=-1)
         papan = await _po_board.baris_papan(items)
         return envelope([{**p, "papan": papan.get(p.get("id"))} for p in items], total, page, page_size)
@@ -837,6 +845,7 @@ async def _create_po_core(payload: PurchaseOrderCreate, actor: Dict[str, Any], *
     # Inbound task dibuat hanya bila PO TIDAK butuh approval (atau nanti setelah approve)
     if not needs_approval:
         await _create_inbound_tasks_for_po(po)
+        await kedatangan_berubah(po)   # G5-B — pesanan yang menunggu barangnya langsung terikat ke PO ini
 
     await audit(actor["name"], "po_created", "purchase_order", po["id"], {
         "po_number": po_number,
@@ -898,7 +907,9 @@ async def amend_purchase_order(po_id: str, payload: PurchaseOrderAmend, request:
         await sync_po_billing(po_id)   # S2 — ringkasan tagihan mengikuti nilai versi baru
         return await _attach_peringatan(safe_doc(await db.purchase_orders.find_one({"id": po_id}, {"_id": 0})), actor)
     await _create_inbound_tasks_for_po(updated)
-    return await _attach_peringatan(safe_doc(await _settle_after_revision(po_id)), actor)
+    out = safe_doc(await _settle_after_revision(po_id))
+    await kedatangan_berubah(out)   # G5-B — jumlah atau tanggalnya berubah → ikatan pesanan yang menunggu ikut
+    return await _attach_peringatan(out, actor)
 
 
 async def _assert_fresh_decision(po: Dict[str, Any], request: Request, body: Optional[Dict[str, Any]] = None) -> None:
@@ -1021,6 +1032,7 @@ async def approve_purchase_order(po_id: str, request: Request) -> Dict[str, Any]
             aktor=actor)
         if not updated:
             raise HTTPException(status_code=409, detail="PO baru saja disetujui/berubah oleh pihak lain. Muat ulang.")
+        await catat_tingkat("purchase_orders", updated, pending, next_pending, actor)
         try:
             from services.notification_service import (notify_po_awaiting_approval,
                                                        resolve_action)
@@ -1055,6 +1067,7 @@ async def approve_purchase_order(po_id: str, request: Request) -> Dict[str, Any]
     await _create_inbound_tasks_for_po(updated)
     if any(float(it.get("received_qty") or 0) > 0 for it in updated.get("items") or []):
         updated = await _settle_after_revision(po_id)   # S2 — amandemen sesudah penerimaan: status & tagihan terkini
+    await kedatangan_berubah(updated)   # G5-B — pesanan yang menunggu barangnya langsung terikat ke PO ini
     from services import po_variance_task_service as _pvt
     await _pvt.close_amendment_tasks(po_id, actor["name"])  # G3 V3-PO-03 — baru selesai SESUDAH approval
     try:
@@ -1114,6 +1127,7 @@ async def reject_purchase_order(po_id: str, request: Request) -> Dict[str, Any]:
         logger.warning("[reject_po] PR tidak dilepas: %s", exc)
     from services.special_order_perkiraan import segarkan_dokumen
     await segarkan_dokumen(updated)   # G6-A — perkiraan pesanan khususnya dihitung ulang saat itu juga
+    await kedatangan_berubah(updated)   # G5-B — PO yang diubah lalu ditolak: janji ke pesanan yang menunggu gugur
     try:
         from services.notification_service import resolve_action
         await resolve_action("po_approve", po_id, outcome="ditolak", actor=actor["name"])

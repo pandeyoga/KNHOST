@@ -216,7 +216,8 @@ async def bangun_baris(order: Dict[str, Any], termin: Dict[str, Any], journals: 
         nomor = x.get("debit_note_number") or x.get("debit_note_id") or ""
         nid = str(x.get("debit_note_id") or x.get("id") or "")
         jn = jurnal_nota.get(nid, [])
-        out.append(_baris(KIND_DEBIT_NOTE, label=f"Nota debit {nomor}".strip(), amount_sen=amt, due_date=due,
+        sebutan = "Ongkos kirim" if x.get("jenis") == "ongkir" else "Nota debit"   # G4-A
+        out.append(_baris(KIND_DEBIT_NOTE, label=f"{sebutan} {nomor}".strip(), amount_sen=amt, due_date=due,
                           billed_at=x.get("created_at") or dibuat, source_type=SRC_DEBIT_NOTE, source_id=nid,
                           debit_note_number=x.get("debit_note_number") or "",
                           journal_ids=[j.get("id") for j in jn if j.get("id")],

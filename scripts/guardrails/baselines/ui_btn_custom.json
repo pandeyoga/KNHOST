@@ -168,8 +168,6 @@
   "features/pos/PosSubstitutesSheet.jsx": 1,
   "features/pos/SalesTeamEditor.jsx": 1,
   "features/pos/SampleLineFields.jsx": 2,
-  "features/pos/mobile/MobileCartSheet.jsx": 4,
-  "features/pos/mobile/MobilePOS.jsx": 2,
   "features/pos/mobile/MobileProductCard.jsx": 2,
   "features/pricing/SpecialPriceRequestForm.jsx": 1,
   "features/production/ProductionParts.jsx": 3,

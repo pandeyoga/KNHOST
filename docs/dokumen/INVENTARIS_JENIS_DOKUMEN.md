@@ -4,8 +4,8 @@
 
 Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu edit dokumen?": **semua jenis yang terdaftar di registri cetak** bisa diatur naskah, kop, tanda tangan, dan bagian tampil/sembunyi-nya di Desainer PDF (keputusan O2-1, tahap 1; kolom tabel tahap berikut). Jenis lain tercantum di bawah dengan alasannya.
 
-* Jenis nomor di katalog: **88** · dicetak lewat registri: **36** · tidak dicetak: **33** · ditunda: **19**.
-* Jenis cetak di registri (`DOC_REGISTRY`): **36**.
+* Jenis nomor di katalog: **89** · dicetak lewat registri: **37** · tidak dicetak: **33** · ditunda: **19**.
+* Jenis cetak di registri (`DOC_REGISTRY`): **37**.
 
 ## 1. Jenis nomor × cetakan
 
@@ -71,6 +71,7 @@ Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu e
 | `rtn` | Roll hasil retur | Gudang | `inventory_rolls` | — | Tidak dicetak: Nomor roll hasil retur: label roll (editor label RFID). |
 | `rpr` | Perintah perbaikan | Gudang | `repair_orders` | — | Ditunda (akan dicetak): Perintah perbaikan/celup ulang: lembar kerja belum dirancang. (belum dijadwalkan) |
 | `lg` | Pengiriman logistik | Gudang | `logistics_deliveries` | `delivery_manifest` — Manifest Kendaraan | Dapat diedit |
+| `jln` | Perjalanan kirim | Gudang | `perjalanan_kirim` | `trip_recap` — Surat Rekap Perjalanan | Dapat diedit |
 | `vhl` | Catatan pemakaian kendaraan | Gudang | `vehicle_usage_logs` | — | Tidak dicetak: Catatan pemakaian kendaraan: catatan internal. |
 | `cc` | Hitung stok RFID | Gudang | `rfid_cycle_counts` | — | Tidak dicetak: Nomor internal RFID dekat gerbang (terkunci, H7); label ZPL lewat editor label RFID sendiri. |
 | `btg` | Kedatangan barang RFID | Gudang | `putaway_orders` | — | Tidak dicetak: Nomor internal RFID dekat gerbang (terkunci, H7); label ZPL lewat editor label RFID sendiri. |
@@ -123,6 +124,7 @@ Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu e
 | `shipment` | Surat Jalan | `shipments` | `wms` | ya | `sj` |
 | `manual_issue` | Surat Jalan Barang Keluar Manual (memakai templat `shipment`) | `manual_issues` | `inventory` | ya | `bkl` |
 | `delivery_manifest` | Manifest Kendaraan | `logistics_deliveries` | `logistics` | ya | `lg` |
+| `trip_recap` | Surat Rekap Perjalanan | `perjalanan_kirim` | `logistics` | ya | `jln` |
 | `put_away` | Daftar Put-Away | `purchase_orders` | `wms` | tidak | turunan: Daftar Put-Away: turunan PO. |
 | `md_sample_work_order` | Surat Perintah Kerja Sampel R&D | `md_samples` | `rnd` | tidak | `smp` |
 | `po_receipt` | Bukti Terima per PO | `purchase_orders` | `wms` | ya | turunan: Bukti Terima per PO: turunan PO. |

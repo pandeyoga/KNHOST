@@ -120,7 +120,8 @@ async def test_rilis_tugas_terjadwal_bukan_oleh_yang_membuka_daftar(klien, sesi,
     tid = await _isi("wms_tasks", id=_id("wt"), flow_type="outbound", status="scheduled", hold_until="2026-01-02", created_at=LAMA)
     r = await klien.get("/api/outbound/tasks", headers=await sesi(await akun("warehouse")))
     assert r.status_code == 200, r.text
-    assert _baris(await _riwayat("picking_task", tid)) == [("scheduled", "created", "Sistem")]
+    d = await _riwayat("picking_task", tid)
+    assert _baris(d) == [("scheduled", "created", "Sistem")] and d["kejadian"][-1]["note"] == "Tanggal ambilnya tiba"
 
 
 async def test_ganti_seluruh_dokumen_ikut_mencatat(aplikasi, sebagai):

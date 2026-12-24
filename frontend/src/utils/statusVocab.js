@@ -87,6 +87,11 @@ export const DOMAIN_LABELS = {
   // G7-L5 — akuntansi, pajak, SDM
   journal: { posted: "Terposting", void: "Dianulir" },
   recurring: { aktif: "Aktif", jeda: "Dijeda", selesai: "Selesai" },
+  /** G4-A — keadaan satu kiriman (dihitung server dari tugas gudang, surat jalan, dan pengirimannya) */
+  kiriman: { rencana: "Rencana sales", final: "Ditetapkan logistik", disiapkan: "Disiapkan gudang", siap: "Siap dimuat",
+    sj: "Surat jalan terbit", jalan: "Dalam perjalanan", gagal: "Gagal kirim", selesai: "Diterima", batal: "Dibatalkan" },
+  /** G4-A — titik jemput barang retur di perjalanan sopir */
+  jemput_retur: { rencana: "Belum dijemput", dibawa: "Sudah dibawa", gagal: "Tidak terambil" },
 };
 
 // G2-B — jenis dokumen yang punya kamus di server (pesanan, PO, penerimaan, tugas gudang, retur, opname, faktur, dan lainnya)
@@ -136,6 +141,9 @@ export const DOMAIN_TONE = {
   sales_return: { inspecting: "info", inspected: "warning", refund_settled: "success", credit_settled: "success", nego_settled: "success" },
   payment: { unpaid: "neutral" },
   etalase: { tampil: "success", terjadwal: "info", selesai: "neutral", mati: "neutral" },
+  kiriman: { rencana: "neutral", final: "info", disiapkan: "info", siap: "info", sj: "info", jalan: "info", gagal: "danger", selesai: "success", batal: "neutral" },
+  perjalanan: { disusun: "neutral", berangkat: "info", selesai: "success", batal: "neutral" },
+  jemput_retur: { rencana: "neutral", dibawa: "success", gagal: "danger" },
   ekatalog: { aktif: "success", kedaluwarsa: "warning", dicabut: "danger" },
   // G7-L2 — dokumen batal di Pembelian = abu (tidak perlu tindakan), hanya yang ditolak merah.
   purchase_requisition: { approved: "info", converted: "success" },

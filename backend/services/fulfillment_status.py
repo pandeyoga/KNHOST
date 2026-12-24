@@ -94,7 +94,13 @@ async def create_outbound_tasks_for_order(order_id: str, actor_name: str,
     """Buat task outbound dari allocations order (idempotent: skip bila sudah ada).
 
     `only_products` — hanya alokasi produk ini, walau order sudah punya tugas lain (OD multi-item: PO item
-    berikutnya tiba setelah tugas item pertama lahir). Pemanggil wajib memastikan produk itu belum bertugas."""
+    berikutnya tiba setelah tugas item pertama lahir). Pemanggil wajib memastikan produk itu belum bertugas.
+
+    G4-A — pesanan yang dipecah: alokasinya dibagi per kiriman dulu, lalu tiap tugas ikut cara & tanggal kirimannya."""
+    from services import rencana_tugas as _rt
+    lahir = await _rt.bagi(order_id)
+    if only_alloc_ids:
+        only_alloc_ids = {*only_alloc_ids, *(x for ids in lahir.values() for x in ids)}
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
         return []
@@ -117,6 +123,8 @@ async def create_outbound_tasks_for_order(order_id: str, actor_name: str,
         except Exception:  # noqa: BLE001
             hold = False
     init_status = "scheduled" if hold else "created"
+    from services import rencana_kirim as _rk
+    rencana = _rk.baca(order)
     created: List[Dict[str, Any]] = []
     for alloc in order.get("allocations", []):
         if only_products and alloc["product_id"] not in only_products:
@@ -140,8 +148,8 @@ async def create_outbound_tasks_for_order(order_id: str, actor_name: str,
             "warehouse_id": alloc["warehouse_id"], "warehouse_name": warehouse.get("name", ""),
             "warehouse_city": warehouse.get("city", ""),
             "bin_id": "", "batch": "", "lot": "", "roll_id": "",
-            "status": init_status, "stages": stages, "scan_log": [],
-            "fulfillment_method": method, "hold_until": pickup_date if hold else "",
+            "stages": stages, "scan_log": [],
+            **_rt.isian_tugas(order, alloc, rencana),
             "created_by": actor_name, "created_at": now_iso(), "updated_at": now_iso(),
         }
         await db.wms_tasks.insert_one(task)

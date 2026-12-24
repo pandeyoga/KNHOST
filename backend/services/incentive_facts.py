@@ -364,7 +364,7 @@ class _Keadaan:
 def note_row_basis(cn: Dict[str, Any], returns: Dict[str, Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """Jenis, nilai bersih (positif), biaya, dan tanggal nota yang mengubah pendapatan; None = tidak ikut. `sisa` = bagian
     yang belum diakui saat nota terbit karena barangnya belum terkirim (diakui kiriman sesudah `sejak`)."""
-    if cn.get("status") in NOTA_BATAL:
+    if cn.get("status") in NOTA_BATAL or cn.get("source") == "ongkir_kirim":   # G4-A — ongkir bukan omzet barang
         return None
     if cn.get("return_id"):
         net = round(_f(cn.get("net_amount")), 2)

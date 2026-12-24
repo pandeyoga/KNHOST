@@ -45,7 +45,7 @@ export default function DaftarPekerjaan({ tab, meja, currentUser, onBukaTugas, o
   }
   const kolom = [
     // 250 = batas supaya kolom Aksi tetap terlihat di layar 1366 juga saat kolom PT dan Nilai tampil; di layar lebih lebar kolomnya melar.
-    { key: "_kerja", header: "Pekerjaan", mobile: "title", lebar: 250, render: (r) => <span className="font-semibold" title={r._kerja}>{r._kerja}</span> },
+    { key: "_kerja", header: "Pekerjaan", mobile: "title", lebar: 250, render: (r) => <span className="font-semibold max-sm:whitespace-normal" title={r._kerja}>{r._kerja}</span> },
     { key: "_ket", header: "Keterangan", mobile: "subtitle", lebar: 250 },
     ...(selectedEntity === "all" ? [{ key: "entity_id", header: "PT", render: (r) => entityShortById(entities, r.entity_id, "") }] : []),
     { key: "badge", header: "Status", mobile: "badge", render: (r) => (r.badge ? <DeskBadge badge={r.badge} testId={`kotak-status-${r.ref_id}`} /> : null) },

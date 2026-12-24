@@ -106,7 +106,8 @@ async def _kedaluwarsakan_terkunci(order: Dict[str, Any], *, precondition: Dict[
         # F4 — stage/sub_status: expired → Cancelled/kedaluwarsa.
         _exp_set.update(stage_fields({**order, **_exp_set}))
         from services import alokasi_pesanan as ap
-        await ap.simpan_pesanan({"id": order["id"], "status": order["status"]}, _saga.finish_set(_exp_set))
+        await ap.simpan_pesanan({"id": order["id"], "status": order["status"]}, _saga.finish_set(_exp_set), aktor="Sistem",
+                                catatan=catatan_audit)
     except Exception as exc:
         await _saga.mark_failed("sales_orders", order["id"], f"Kedaluwarsa ({alasan}) gagal: {exc}")
         raise
