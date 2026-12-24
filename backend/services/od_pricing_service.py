@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import re
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -298,7 +299,56 @@ _cache: Dict[str, Tuple[float, bool]] = {}
 _TTL = 15.0
 
 
-def redact_od(obj: Any) -> Any:
+#: Kunci yang memuat nama pemasok/mitra; namanya juga dicabut dari TEKS di respons yang sama (alasan jalur, penghalang, riwayat).
+_KUNCI_NAMA = ("supplier_name", "partner_name", "winner_name", "makloon_name", "rnd_supplier")
+#: Kalimat lama yang tersimpan beserta nama mitranya.
+_KALIMAT_LAMA = re.compile(r"(Mengikuti pemenang sample(?: [^\s(]+)?) \(.+\)$|(mitra makloon) \(.+?\)(?=, belum ada)")
+#: Kalimat bebas: nama pemasok/mitra mana pun di daftar ikut dicabut (alasan lama bisa menyebut mitra yang bukan pemenangnya lagi).
+_KUNCI_KALIMAT = ("reason", "note", "blockers", "warnings", "eta_warning", "procurement_error", "shipping_error", "detail")
+NAMA_DISAMARKAN = "(nama disamarkan)"
+_nama_mitra: Tuple[float, Tuple[str, ...]] = (0.0, ())
+
+
+async def nama_mitra() -> Tuple[str, ...]:
+    """Nama semua pemasok dan mitra makloon (disimpan sebentar), untuk `redact_od`."""
+    global _nama_mitra
+    if not _nama_mitra[1] or time.time() - _nama_mitra[0] > _TTL:
+        semua = {str(n).strip() for kol in (db.suppliers, db.makloons) for n in await kol.distinct("name") if n}
+        _nama_mitra = (time.time(), tuple(sorted(n for n in semua if len(n) >= 3)))
+    return _nama_mitra[1]
+
+
+def _pola(nama: Any) -> Any:
+    return re.compile("|".join(map(re.escape, sorted(nama, key=len, reverse=True)))) if nama else None
+
+
+def _kumpulkan_nama(obj: Any, out: set) -> set:
+    if isinstance(obj, dict):
+        out |= {str(obj[k]).strip() for k in _KUNCI_NAMA if isinstance(obj.get(k), str) and len(obj[k].strip()) >= 3}
+    for v in obj.values() if isinstance(obj, dict) else obj if isinstance(obj, list) else ():
+        _kumpulkan_nama(v, out)
+    return out
+
+
+def _tanpa_nama(obj: Any, pola: Any, kalimat: Any) -> Any:
+    if isinstance(obj, dict):
+        return {k: _tanpa_nama(v, kalimat if k in _KUNCI_KALIMAT else pola, kalimat) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_tanpa_nama(v, pola, kalimat) for v in obj]
+    if not isinstance(obj, str):
+        return obj
+    obj = _KALIMAT_LAMA.sub(lambda m: m.group(1) or m.group(2), obj)
+    return pola.sub(NAMA_DISAMARKAN, obj) if pola else obj
+
+
+def redact_od(obj: Any, mitra: Tuple[str, ...] = ()) -> Any:
+    """Respons pesanan khusus untuk pembaca tanpa `od_pricing.view_cost`: kunci biaya dan nama pemasok dibuang, dan nama itu
+    tidak terbaca dari kalimat di respons yang sama."""
+    nama = _kumpulkan_nama(obj, set())
+    return _tanpa_nama(_buang_biaya(obj), _pola(nama), _pola(nama | set(mitra)))
+
+
+def _buang_biaya(obj: Any) -> Any:
     if isinstance(obj, dict):
         out = {}
         for k, v in obj.items():
@@ -308,10 +358,10 @@ def redact_od(obj: Any) -> Any:
                 v = {kk: vv for kk, vv in v.items() if kk not in ("price", "contract_number", "supplier_id", "supplier_name")}
             elif k == "grand_total" and "po_number" in obj:
                 continue
-            out[k] = redact_od(v)
+            out[k] = _buang_biaya(v)
         return out
     if isinstance(obj, list):
-        return [redact_od(v) for v in obj]
+        return [_buang_biaya(v) for v in obj]
     return obj
 
 
