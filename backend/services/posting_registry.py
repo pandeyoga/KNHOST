@@ -1321,6 +1321,7 @@ KINDS: Dict[str, Dict[str, Any]] = {
     "bs_penghapusan": {
         "label": "Penghapusan BS", "collection": "bs_penghapusan",
         "failed_query": {"status": "disetujui"},
+        "terhenti": {"status": "disetujui", "gl_status": {"$ne": "failed"}},   # G7-T — baris tanpa galat diberi alasan
         "entity_field": "entity_id", "number_field": "number", "amount_field": "total_nilai",
         "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "gl_failed_at",
         "doc_type": "bs_penghapusan", "posters": ("post_bs_penghapusan",), "retry": _retry_bs_penghapusan},

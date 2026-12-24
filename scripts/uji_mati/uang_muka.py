@@ -9,7 +9,7 @@ NOM = 70000
 
 
 def ump(sampai="paid", jenis="uang_muka"):
-    s = mdb.suppliers.find_one({"name": PEMASOK})
+    s = mdb.suppliers.find_one({"name": "Bengkel Jaya Motor" if jenis == "jaminan" else PEMASOK})   # jaminan: pemasok jasa
     i = wajib(post("/supplier-prepayments", {"pihak_jenis": "pemasok", "pihak_id": s["id"], "jenis": jenis, "amount": NOM, "alasan": "uji titik mati"}), "ump")["id"]
     wajib(post(f"/supplier-prepayments/{i}/submit"), "ajukan")
     z = post(f"/supplier-prepayments/{i}/approve", u="manager")
@@ -39,7 +39,7 @@ elif sys.argv[1] == "kembali":
     b = tiap_titik("uang muka kembali", ump, lambda c: ("POST", f"/supplier-prepayments/{c['id']}/return", {"amount": NOM, "account_id": BANK["ent_ksc"], "notes": "uji"},
                                                         {"key": "kb" + c["id"]}), lihat, ks)
 else:
-    akun = mdb.gl_accounts.find_one({"code": {"$regex": "^6-"}, "is_active": {"$ne": False}, "is_header": {"$ne": True}}) or mdb.chart_of_accounts.find_one({"code": {"$regex": "^6-1"}})
+    akun = mdb.gl_accounts.find_one({"code": {"$regex": "^6-"}, "is_active": True, "is_postable": True})
     b = tiap_titik("jaminan hangus", lambda: ump(jenis="jaminan"), lambda c: ("POST", f"/supplier-prepayments/{c['id']}/forfeit",
                    {"amount": NOM, "akun_beban": akun["code"], "alasan": "uji titik mati"}, {"key": "hg" + c["id"]}), lihat, ks)
 sys.exit(bool(b))

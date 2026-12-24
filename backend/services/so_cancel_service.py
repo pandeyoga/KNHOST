@@ -527,13 +527,21 @@ async def _claim_new(order: Dict[str, Any], req: Dict[str, Any]) -> None:
     try:
         await _saga.claim("sales_orders", order["id"], "cancel_request_submit",
                           precondition={"status": order["status"], "cancel_request.status": {"$ne": "pending"}},
-                          actor=req.get("requested_by") or "")
+                          actor=req.get("requested_by") or "", niat={})
     except HTTPException:
         cur = await db.sales_orders.find_one({"id": order["id"]}, {"_id": 0, "number": 1, "cancel_request": 1}) or {}
         if (cur.get("cancel_request") or {}).get("status") == "pending":
             raise HTTPException(status_code=409, detail=_pending_message(cur, cur["cancel_request"]))
         raise
     await db.sales_orders.update_one({"id": order["id"]}, _saga.finish_set({"cancel_request": req}))
+
+
+async def lepas_pengajuan(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> None:
+    """G7-T — permintaan yang prosesnya mati sebelum tersimpan tidak pernah terjadi: kuncinya saja yang dilepas."""
+    from services import atomic_claim as _saga
+    from services import niat as _niat
+    lk = await _niat.ambil_kunci("sales_orders", doc, "cancel_request_submit")
+    await _saga.release("sales_orders", lk["id"], lk[_saga.LOCK]["token"])
 
 
 async def _mark_deciding(order_id: str, req_id: str, actor: Dict[str, Any]) -> str:
@@ -710,7 +718,13 @@ async def submit(order_id: str, action: str, actor: Dict[str, Any], reason: str)
     order = await _load(order_id)
     cur = order.get("cancel_request") or {}
     if cur.get("status") == "pending":
-        raise HTTPException(status_code=409, detail=_pending_message(order, cur))
+        tanda = cur.get("deciding") or {}
+        if not (tanda.get("by_id") and tanda["by_id"] == cur.get("requested_by_id") == str(actor.get("id") or "")
+                and str(tanda.get("at") or "") < _stale_cutoff() and not order.get("saga_lock")):
+            raise HTTPException(status_code=409, detail=_pending_message(order, cur))
+        # G7-T — disetujui sendiri, prosesnya mati sebelum pesanan berubah: tidak pernah menunggu siapa pun, ulangi dari awal
+        await _release_marker(order_id, cur["id"], tanda["token"], drop=True)
+        order = await _load(order_id)
     assessed = await ASSESSORS[a](order)
     verdict = await needs_approval(order, a, amount=assessed["amount"], excess=float(assessed.get("excess") or 0))
     name, uid = _actor_name(actor), str(actor.get("id") or "")

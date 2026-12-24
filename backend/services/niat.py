@@ -47,8 +47,10 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "makloon_receive_step": "services.makloon_order_service:lanjutkan_terima_hasil",   # KB-06
     "makloon_record_service": "services.makloon_order_service:lanjutkan_catat_jasa",   # KB-06
     "order_cancel": "services.so_cancel_service:lanjutkan_batal",   # SKM-01
+    "cancel_request_submit": "services.so_cancel_service:lepas_pengajuan",
     "qc_decision": "services.qc_service:lanjutkan_qc",   # KB-12
     "transfer_approve": "routers.transfers:lanjutkan_setujui",   # KB-05
+    "pr_realize_to_po": "services.pr_sourcing_service:lanjutkan_realisasi",   # KB-11
     "supplier_prepayment_pay": "services.supplier_prepayment_service:lanjutkan",   # KB-08
     "supplier_prepayment_return": "services.supplier_prepayment_service:lanjutkan",   # KB-08
     "supplier_prepayment_forfeit": "services.supplier_prepayment_service:lanjutkan",   # KB-08

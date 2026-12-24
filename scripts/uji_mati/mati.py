@@ -197,7 +197,7 @@ def kini() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-WAKTU = ("updated_at", "created_at", "timestamp", "saga_lock.started_at", "reversed_claim_at", "recalc_claim")
+WAKTU = ["updated_at", "created_at", "timestamp", "saga_lock.started_at", "reversed_claim_at", "recalc_claim"]
 SELALU = {"idempotency_keys", "niat_transaksi", "journal_entries", "cash_transactions", "shipments", "wms_tasks"}
 
 
@@ -210,7 +210,9 @@ def mundurkan(sejak, koleksi=(), menit=11):
         for x in mdb[nama].find(q, {f.split(".")[0]: 1 for f in WAKTU}):
             ubah = {}
             for f in WAKTU:
-                v = x.get(f) if "." not in f else (x.get(f.split(".")[0]) or {}).get(f.split(".")[1])
+                v = x
+                for bagian in f.split("."):
+                    v = v.get(bagian) if isinstance(v, dict) else None
                 if isinstance(v, str) and v > sejak:
                     ubah[f] = (datetime.fromisoformat(v) - d).isoformat()
             mdb[nama].update_one({"_id": x["_id"]}, {"$set": ubah})

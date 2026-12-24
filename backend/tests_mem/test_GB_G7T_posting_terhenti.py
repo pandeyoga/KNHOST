@@ -41,7 +41,7 @@ def _kosong(spec):
 
 async def test_semua_jenis_berstatus_antara_tampil_sesudah_10_menit(db):
     """Tiap jenis dokumen berjurnal: status antara 11 menit = tampil "terhenti"; 2 menit = belum (masih berjalan),
-    kecuali jenis antar-PT yang sejak G1-F memang menampilkan `pending` (mengulanginya ditolak kunci pasangan)."""
+    kecuali jenis yang saringan gagalnya sendiri sudah memuat keadaan itu (antar-PT sejak G1-F, penghapusan BS)."""
     from services import posting_registry as reg
     lewat = []
     for kind, spec in reg.KINDS.items():
@@ -54,9 +54,10 @@ async def test_semua_jenis_berstatus_antara_tampil_sesudah_10_menit(db):
         else:
             d, isi = _kosong(spec)
             isi(q)
-        for umur, harap in ((11, True), (2, "pending" in str(spec["failed_query"]))):
+        for umur in (11, 2):
             x = {**d, "id": f"{d['id']}_{umur}", "number": f"UJI-{d['id']}-{umur}", "created_at": _lalu(umur), "updated_at": _lalu(umur)}
             await coll.insert_one(dict(x))
+            harap = umur == 11 or bool(await coll.find_one({"$and": [spec["failed_query"], {"id": x["id"]}]}))
             hasil = await coll.find({"$and": [reg.panel_query(kind), {"id": x["id"]}]}, {"_id": 0}).to_list(None)
             baris = [b for h in hasil for b in reg.rows_of(kind, h)]
             if bool(baris) != harap or (harap and not (len(baris) == 1 and baris[0]["terhenti"] and baris[0]["error"])):

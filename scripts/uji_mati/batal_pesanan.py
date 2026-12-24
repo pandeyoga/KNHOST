@@ -2,7 +2,9 @@
 import sys
 
 from alur import *  # noqa: F403
-from mati import tiap_titik
+from mati import WAKTU, tiap_titik
+
+WAKTU.append("cancel_request.deciding.at")
 
 ks = [int(x) for x in sys.argv[1].split(",")] if sys.argv[1:] else None
 
