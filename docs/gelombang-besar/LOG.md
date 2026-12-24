@@ -201,6 +201,8 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 * **24 Des, integrator:** lebar kain satu satuan. Master menyimpan meter, layar dan rumus inspeksi memakai cm (`uom_service.lebar_meter/lebar_cm`). Dulu
   lebar standar meter dipakai seolah cm, sehingga poin per 100 yard persegi keliru sekitar 100 kali bila lebar tidak diukur; dan barang yang dibuat dengan
   memilih lebar "150 cm" di master tersimpan 150 meter. Nilai poin yang sudah tersimpan di SPK lama tidak diubah.
+- 24 Des malam: G5-B, G8-B, G2-B digabung sesudah diperbaiki; menunggu tinjauan ulang. Daftar Pesanan Pembelian dengan saringan tahap sempat gagal terbuka di cabang kerja akibat penggabungan (nama yang sudah dihapus masih dipakai); dibetulkan, dan pemeriksa nama yang tidak ada kini jalan di setiap penggabungan.
+- Janji barang dari makloon, antar-PT, dan pindah gudang disegarkan oleh tugas dua jam sekali "Barang Pending Siap", bukan saat dokumennya berubah.
 
 ## Temuan di luar unit
 
