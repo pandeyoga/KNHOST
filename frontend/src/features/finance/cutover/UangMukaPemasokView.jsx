@@ -1,7 +1,7 @@
 /**
- * UangMukaPemasokView — Kas & Bank bagian 4 (Tugas 4b) · Keuangan › Kas & Bank › Pindah saldo uang muka pemasok (view
- * `uang-muka-pemasok`; tab tersembunyi yang dibuka dari Kas Kecil › Uang muka terbuka, antrean persetujuan, dan Posting
- * Gagal). Letak & komponen mengikuti alat pindah saldo Kas & Bank 1 (`AkunPerRekeningView`).
+ * UangMukaPemasokView — Kas & Bank bagian 4 (Tugas 4b) · Pengaturan › Keuangan & Pajak › Uang Muka Pemasok (view
+ * `uang-muka-pemasok`; G7-L4 — dulu di Kas & Bank; dibuka juga dari Kas Kecil › Uang muka terbuka, antrean persetujuan,
+ * dan Posting Gagal). Letak & komponen mengikuti alat pindah saldo Kas & Bank 1 (`AkunPerRekeningView`).
  *
  * Alat pindah saldo uang muka pemasok per PT ke akun uang muka pemasok sendiri (spesifikasi §5.4, §7.9.1–§7.9.2):
  * pratinjau tanpa tulisan (`GET /api/uang-muka-pemasok/pindah/{PT}/pratinjau`) — buku pembantu per pemasok, keterangan
@@ -135,7 +135,7 @@ export default function UangMukaPemasokView({ currentUser, selectedEntity }) {
     catch (e) { setAksiErr(apiErrorText(e, "Jurnal pindah saldo belum bisa dimuat.")); }
   }
 
-  const header = <PageHeader icon={HandCoins} title="Pindah saldo uang muka pemasok" help={TEKS_BANTU} testId="pum-header" />;
+  const header = <PageHeader icon={HandCoins} title="Uang Muka Pemasok" help={TEKS_BANTU} testId="pum-header" />;
   if (!canManage) {
     return (
       <div className="space-y-3" data-testid="uang-muka-pemasok-view">

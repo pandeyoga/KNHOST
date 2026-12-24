@@ -387,7 +387,7 @@ export default function CashManagementView({ currentUser, selectedEntity, focusD
     hint: `masuk ${formatCurrency(d?.in)} · keluar ${formatCurrency(d?.out)}`, onClick: () => setFilter(filter === k ? "all" : k) });
 
   return (
-    <div data-testid="cash-management-view">
+    <div className="[&>.kn-metrics]:mb-3" data-testid="cash-management-view">
       <PageHeader icon={Wallet} title={<span data-testid="cash-title">Transaksi Kas</span>} help={TEKS_BANTU_KAS} testId="cash-header" />
       <OkNotice message={notice} onDismiss={() => setNotice("")} testId="cash-notice" />
       <ErrorNotice message={error} onDismiss={() => setError("")} testId="cash-error" />
@@ -548,10 +548,10 @@ export default function CashManagementView({ currentUser, selectedEntity, focusD
             { key: "number", header: "Nomor", priority: 3, render: (t) => (
               <span className="font-semibold">{t.number}{t.status === "void" ? " (batal)" : ""}</span>), mobile: "field" },
             { key: "txn_date", header: "Tanggal", mobile: "subtitle", render: (t) => <span data-testid={`cash-row-date-${t.id}`}>{formatDate(t.txn_date)}</span> },
-            { key: "description", header: "Keterangan", mobile: "title", lebar: 240 },
-            { key: "category", header: "Kategori", priority: 2, lebar: 130, render: (t) => categoryLabel(t.category) },
-            { key: "sumber", header: "Sumber", priority: 1, lebar: 190, render: sourceCell },
-            { key: "account_name", header: "Rekening", priority: 1, lebar: 180, render: (t) => t.account_name || judulJenisKas(t.cash_type) },
+            { key: "description", header: "Keterangan", mobile: "title", lebar: 210 },
+            { key: "category", header: "Kategori", priority: 2, lebar: 120, render: (t) => categoryLabel(t.category) },
+            { key: "sumber", header: "Sumber", priority: 1, lebar: 120, render: sourceCell },
+            { key: "account_name", header: "Rekening", priority: 1, lebar: 150, render: (t) => t.account_name || judulJenisKas(t.cash_type) },
             !scoped && { key: "entity_id", header: "PT", priority: 2, render: (t) => entityName(t.entity_id) },
             { key: "direction", header: "Arah", mobile: "badge", render: (t) => <ArahKas t={t} /> },
             { key: "amount", header: "Nominal (Rp)", align: "right", mobile: "amount",

@@ -137,6 +137,7 @@ test("Rekonsiliasi Bank: preset rekening dipakai; lepas-cocok 409 → galat tamp
   expect(linesCalls().length).toBeGreaterThan(0);
   expect(linesCalls().every(([, cfg]) => cfg.params.bank_account_id === "ba_r1")).toBe(true);
   const before = linesCalls().length;
+  await click(q(host, "recon-line-m1"));
   await click(q(host, "recon-unmatch-m1"));
   expect(mockPost).toHaveBeenCalledTimes(1);
   expect(mockPost.mock.calls[0][0]).toBe("/api/bank-reconciliation/lines/m1/unmatch");
@@ -154,6 +155,7 @@ test("Rekonsiliasi Bank: galat 400 tidak memuat ulang (kendali)", async () => {
   const { host } = await mount(<BankReconciliationView />);
   const n = () => mockGet.mock.calls.filter(([u]) => u.endsWith("/bank-reconciliation/lines")).length;
   const before = n();
+  await click(q(host, "recon-line-m1"));
   await click(q(host, "recon-unmatch-m1"));
   expect(n()).toBe(before);
   expect(q(host, "recon-error").textContent).toContain("TERCOCOK");

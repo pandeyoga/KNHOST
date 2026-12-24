@@ -224,13 +224,15 @@ describe("Bagian Bukti kas (Transaksi Kas)", () => {
       "/bukti-kas/kas/cash_1": { cash_id: "cash_1", bukti: null } });
     let host = await mount(<CashManagementView currentUser={user({ cash: ["view"] })} selectedEntity="ent_ksc" />);
     expect(q(host, "cash-row-cash_1")).not.toBeNull();
-    expect(q(host, "cash-bukti-cash_1")).toBeNull();
+    await click(q(host, "cash-row-cash_1"));        // G7-L4: Bukti kas di jendela rincian baris
+    expect(q(document.body, "cash-bukti-cash_1")).toBeNull();
     expect(q(host, "bukti-kas-section")).toBeNull();
     for (const r of roots.splice(0)) await act(async () => { r.unmount(); });
     document.body.innerHTML = "";
     host = await mount(<CashManagementView currentUser={user({ cash: ["view"], cash_voucher: ["view"] })} selectedEntity="ent_ksc" />);
     expect(q(host, "bukti-kas-section")).not.toBeNull();
-    await click(q(host, "cash-bukti-cash_1"));
+    await click(q(host, "cash-row-cash_1"));
+    await click(q(document.body, "cash-bukti-cash_1"));
     expect(mockGet).toHaveBeenCalledWith("/api/bukti-kas/kas/cash_1");
     expect(q(host, "bukti-kas-modal")).not.toBeNull();
   });
@@ -245,11 +247,14 @@ describe("Rekonsiliasi Bank & rincian jurnal", () => {
     const props = { lines: [LINE("stl_1", "matched"), LINE("stl_2", "unmatched")], busy: "", onAction: () => {}, onOpenMatch: () => {},
       onReload: () => {}, onError: () => {}, onNotify: () => {}, canEdit: false, userId: "usr_fin" };
     let host = await mount(<ReconLinesTable {...props} perms={{ cash: ["view"] }} />);
+    await click(q(host, "recon-line-stl_1"));
     expect(q(host, "recon-bukti-stl_1")).toBeNull();
     for (const r of roots.splice(0)) await act(async () => { r.unmount(); });
     document.body.innerHTML = "";
     host = await mount(<ReconLinesTable {...props} perms={{ cash: ["view"], cash_voucher: ["view", "create"] }} />);
+    await click(q(host, "recon-line-stl_2"));
     expect(q(host, "recon-bukti-stl_2")).toBeNull();   // belum tercocok = belum ada kas
+    await click(q(host, "recon-line-stl_1"));
     await click(q(host, "recon-bukti-stl_1"));
     expect(mockGet).toHaveBeenCalledWith("/api/bukti-kas/mutasi/stl_1");
     expect(q(host, "bukti-kas-buat")).not.toBeNull();
@@ -263,7 +268,9 @@ describe("Rekonsiliasi Bank & rincian jurnal", () => {
     const props = { lines: [titip("stl_3", "cash_07"), titip("stl_4", "")], busy: "", onAction: () => {},
       onOpenMatch: () => {}, onReload: () => {}, onError: () => {}, onNotify: () => {}, canEdit: false, userId: "usr_fin" };
     const host = await mount(<ReconLinesTable {...props} perms={{ cash: ["view"], cash_voucher: ["view", "create"] }} />);
+    await click(q(host, "recon-line-stl_4"));
     expect(q(host, "recon-bukti-stl_4")).toBeNull();
+    await click(q(host, "recon-line-stl_3"));
     await click(q(host, "recon-bukti-stl_3"));
     expect(mockGet).toHaveBeenCalledWith("/api/bukti-kas/mutasi/stl_3");
     expect(q(host, "bukti-kas-buat")).not.toBeNull();

@@ -1,8 +1,9 @@
 /**
  * FundTransfersView — Kas & Bank bagian 1 (Tugas 6) · Keuangan › Kas & Bank › Pindah Dana (view `fund-transfers`).
  *
- * Templat daftar (`04_POLA_UI` §2.A): judul satu baris (+ ?) · bilah daftar (cari · Status ▾ · jumlah · Unduh · + Pindah
- * Dana) · tabel nomor, tanggal, asal → tujuan, nominal, biaya, status · aksi baris di kolom kanan · halaman + Unduh.
+ * Templat daftar (`04_POLA_UI` §2.A): judul satu baris (+ ?) · bilah daftar (cari · Status ▾ · jumlah · + Pindah dana) ·
+ * tabel nomor, tanggal, dari, ke, nominal, biaya, status · aksi baris di kolom kanan · halaman + Unduh. Klik baris = rincian.
+ * G7-L4 — dana dalam perjalanan yang lewat rencana tibanya ditandai "Tersangkut n hari" (`hariTersangkut`).
  * Nomor = `DocLink` → pratinjau dokumen (registri `fund_transfer`, kaki: Jejak + Buka layar penuh).
  *
  * Sumber: `GET /api/fund-transfers` (berhalaman; baris menunggu membawa `kontrol` untuk pengguna — tombol Setujui
@@ -15,16 +16,19 @@
  * `fund_transfer` → pratinjau dokumennya).
  */
 import { useMemo, useState } from "react";
-import { ArrowDownLeft, ArrowRight, ArrowRightLeft, Check, Plus, XCircle } from "lucide-react";
+import { ArrowDownLeft, ArrowRightLeft, Plus } from "lucide-react";
 import { API } from "../../../services/apiClient";
+import Button from "../../../components/Button";
+import DetailPopup from "../../../components/DetailPopup";
 import ErrorNotice from "../../../components/ErrorNotice";
 import EntityScopeBanner from "../../../components/EntityScopeBanner";
 import EntityGatedButton from "../../../components/EntityGatedButton";
+import FilterSelect from "../../../components/FilterSelect";
 import FocusNotice from "../../../components/FocusNotice";
 import FormModal from "../../../components/FormModal";
 import KNDatePicker from "../../../components/KNDatePicker";
-import KNSelect from "../../../components/KNSelect";
 import PaginationBar from "../../../components/PaginationBar";
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
 import { ListToolbar, PageHeader, SearchInput } from "../../../components/ListPageParts";
 import { can } from "../../../config/roles";
@@ -41,8 +45,9 @@ import { notifySuccess } from "../../../utils/feedback";
 import { formatCurrency, formatDate } from "../../../utils/formatters";
 import { moneyPost } from "../../../utils/moneyRequest";
 import DocLink from "../../documents/preview/DocLink";
+import { Angka } from "../tabelUang";
 import FundTransferForm from "./FundTransferForm";
-import { ALASAN_MIN, PILIHAN_STATUS, aksiPindahDana, statusPindahDana } from "./fundTransferShared";
+import { ALASAN_MIN, PILIHAN_STATUS, aksiPindahDana, hariTersangkut, statusPindahDana } from "./fundTransferShared";
 
 export const TEKS_BANTU = "Pindah Dana mencatat uang yang pindah antar dua rekening PT yang sama: setor tunai ke bank, "
   + "isi kas kecil, atau pindah antar bank. Kas keluar rekening asal dan kas masuk rekening tujuan tercatat berpasangan; "
@@ -70,6 +75,7 @@ export default function FundTransfersView({ currentUser, selectedEntity, focusDo
   const [cari, setCari] = useState("");
   const [buat, setBuat] = useState(false);
   const [terima, setTerima] = useState(null);   // dokumen yang sedang dicatat Terima
+  const [rinciId, setRinciId] = useState("");
   const [err, setErr] = useState("");
   const [sibukId, setSibukId] = useState("");
   const intent = useIntentKey("pdna");
@@ -79,6 +85,7 @@ export default function FundTransfersView({ currentUser, selectedEntity, focusDo
     [scoped, selectedEntity, status]);
   const paged = usePagedList("/fund-transfers", { pageSize: 25, params, search: cari });
   const rows = paged.items || [];
+  const rinci = rows.find((d) => d.id === rinciId) || null;
 
   const fokus = useFocusDoc(focusDoc, "fund_transfer", (id, fd) => {
     setStatus("");
@@ -153,95 +160,48 @@ export default function FundTransfersView({ currentUser, selectedEntity, focusDo
         actions={can(perms, "cash", "create") ? (
           <EntityGatedButton selectedEntity={selectedEntity} what="mencatat Pindah Dana" data-testid="ft-create"
             className="primary-button whitespace-nowrap" onClick={() => setBuat(true)}>
-            <Plus size={14} aria-hidden="true" /> Pindah Dana
+            <Plus size={16} aria-hidden="true" /> Pindah dana
           </EntityGatedButton>
         ) : null}>
-        <SearchInput testId="ft-search" placeholder="Cari nomor, rekening, atau catatan" value={cari} onChange={setCari}
-          className="min-w-[200px] flex-1 sm:max-w-[300px]" />
-        <KNSelect data-testid="ft-status" aria-label="Status" className="field !w-auto min-w-[180px]" value={status}
-          options={PILIHAN_STATUS} onValueChange={(v) => setStatus(v || "")} />
+        <SearchInput testId="ft-search" placeholder="Cari nomor, rekening, atau catatan" value={cari} onChange={setCari} />
+        <FilterSelect testId="ft-status" ariaLabel="Status" value={status} onChange={setStatus}
+          options={PILIHAN_STATUS.map((o) => ({ key: o.value, label: o.label }))} />
       </ListToolbar>
 
-      <div className="section-card" data-testid="ft-list">
-        {paged.error ? (
-          <div className="section-pad"><ErrorNotice message={paged.error} onRetry={paged.refresh} testId="ft-list-error" /></div>
-        ) : paged.loading && rows.length === 0 ? (
-          <div className="section-pad text-fs-13 text-kn-text-2" role="status" data-testid="ft-loading">Memuat Pindah Dana…</div>
-        ) : rows.length === 0 ? (
-          <div className="section-pad text-center text-fs-13 text-kn-text-2" data-testid="ft-empty">
-            {cari.trim() || status ? "Tidak ada Pindah Dana yang cocok dengan saringan." : "Belum ada Pindah Dana."}
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="data-table head-wrap w-full" data-testid="ft-table">
-              <thead><tr>
-                <th>Nomor</th><th>Tanggal</th><th>Dari → Ke</th><th className="text-right">Nominal</th>
-                <th className="text-right">Biaya</th><th>Status</th><th className="col-sticky-end text-right">Aksi</th>
-              </tr></thead>
-              <tbody>
-                {rows.map((d) => {
-                  const st = statusPindahDana(d.status);
-                  const aksi = aksiPindahDana(d, perms);
-                  const mati = sibukId === d.id;
-                  return (
-                    <tr key={d.id} data-testid={`ft-row-${d.id}`}>
-                      <td className="whitespace-nowrap">
-                        <DocLink docType="fund_transfer" docId={d.id} number={d.number} entityId={d.entity_id} perms={perms}
-                          className="font-mono font-semibold" testId={`ft-open-${d.id}`} />
-                        {!scoped && <span className="block text-fs-12 text-kn-text-2">{entityShortById(entities, d.entity_id, "")}</span>}
-                      </td>
-                      <td className="whitespace-nowrap">
-                        {formatDate(d.tanggal_kirim)}
-                        {d.dua_tahap && (
-                          <span className="block text-fs-12 text-kn-text-2" data-testid={`ft-receive-plan-${d.id}`}>
-                            {d.tanggal_diterima ? `diterima ${formatDate(d.tanggal_diterima)}` : `tiba ${formatDate(d.tanggal_terima)}`}
-                          </span>
-                        )}
-                      </td>
-                      <td className="min-w-[200px]">
-                        <span className="inline-flex flex-wrap items-center gap-1">
-                          {d.rekening_asal}<ArrowRight size={12} aria-label="ke" className="text-kn-text-2" />{d.rekening_tujuan}
-                        </span>
-                        {d.catatan && <span className="block text-fs-12 text-kn-text-2">{d.catatan}</span>}
-                        {/* Kas & Bank 3 — isi ulang kas kecil: nominal dihitung sistem dari posisi dana tetap */}
-                        {d.jenis_label && (
-                          <span className="mt-0.5 block"><StatusBadge tone="special" icon="tag" label={d.jenis_label} testId={`ft-kind-${d.id}`} /></span>
-                        )}
-                      </td>
-                      <td className="text-right tabular-nums font-semibold">{formatCurrency(d.nominal)}</td>
-                      <td className="text-right tabular-nums">{Number(d.biaya) > 0 ? formatCurrency(d.biaya) : "—"}</td>
-                      <td>
-                        <StatusBadge status={d.status} label={st.label} tone={st.tone} icon={st.icon} testId={`ft-status-${d.id}`} />
-                        {d.terbit_error && d.status === "menunggu_persetujuan" && (
-                          <span className="mt-0.5 block max-w-[220px] text-fs-12 text-kn-danger-text" data-testid={`ft-publish-error-${d.id}`}>
-                            Kas belum terbit: {d.terbit_error}
-                          </span>
-                        )}
-                        {d.batal_tertunda && d.batal_gl_error && (
-                          <span className="mt-0.5 block max-w-[220px] text-fs-12 text-kn-danger-text">{d.batal_gl_error}</span>
-                        )}
-                      </td>
-                      <td className="col-sticky-end text-right">
-                        <BarisAksi d={d} aksi={aksi} mati={mati} onSetujui={() => setujui(d)} onTerima={() => setTerima(d)}
-                          onBatal={() => batal(d)} />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {!paged.error && paged.total > 0 && (
-          <div className="px-3 pb-3">
-            <PaginationBar page={paged.page} pageSize={paged.pageSize} total={paged.total} hasMore={paged.hasMore}
-              loading={paged.loading} onPrev={paged.prev} onNext={paged.next} testId="ft-pager" label="Pindah Dana"
-              exportConfig={{ columns: CSV, rows, fetchAll: paged.fetchAll, filename: "pindah-dana" }}
-              exportSpec={{ dataset: "fund_transfers", label: "pindah-dana", search: cari,
-                filters: [["status", "eq", status]], sort: [{ key: "tanggal_kirim", dir: "desc" }] }} />
-          </div>
-        )}
-      </div>
+      <ResponsiveTable testId="ft-table" rows={rows} rowTestId={(d) => `ft-row-${d.id}`} what="Pindah Dana" onRowClick={(d) => setRinciId(d.id)}
+        activeKey={rinciId || undefined} loading={paged.loading && rows.length === 0} error={paged.error || ""} onRetry={paged.refresh}
+        filtered={Boolean(cari.trim() || status)} onReset={() => { setCari(""); setStatus(""); }}
+        empty={cari.trim() || status ? "Tidak ada Pindah Dana yang cocok dengan saringan." : "Belum ada Pindah Dana."}
+        columns={[
+          { key: "number", header: "Nomor", mobile: "title", render: (d) => (
+            <DocLink docType="fund_transfer" docId={d.id} number={d.number} entityId={d.entity_id} perms={perms}
+              className="font-semibold" testId={`ft-open-${d.id}`} />) },
+          !scoped && { key: "entity_id", header: "PT", render: (d) => entityShortById(entities, d.entity_id, "–") },
+          { key: "tanggal_kirim", header: "Tanggal", mobile: "subtitle", render: (d) => formatDate(d.tanggal_kirim) },
+          { key: "rekening_asal", header: "Dari rekening", lebar: 180 },
+          { key: "rekening_tujuan", header: "Ke rekening", lebar: 180 },
+          { key: "nominal", header: "Nominal (Rp)", align: "right", mobile: "amount", render: (d) => <Angka v={d.nominal} tebal /> },
+          { key: "biaya", header: "Biaya (Rp)", align: "right", render: (d) => <Angka v={d.biaya} /> },
+          { key: "status", header: "Status", mobile: "badge", render: (d) => <StatusDana d={d} testId={`ft-status-${d.id}`} /> },
+        ]}
+        actions={(d) => <BarisAksi d={d} aksi={aksiPindahDana(d, perms)} mati={sibukId === d.id} onSetujui={() => setujui(d)}
+          onTerima={() => setTerima(d)} onBatal={() => batal(d)} />}
+        footer={!paged.error && paged.total > 0 ? (
+          <PaginationBar page={paged.page} pageSize={paged.pageSize} total={paged.total} hasMore={paged.hasMore}
+            loading={paged.loading} onPrev={paged.prev} onNext={paged.next} testId="ft-pager" label="dokumen"
+            exportConfig={{ columns: CSV, rows, fetchAll: paged.fetchAll, filename: "pindah-dana" }}
+            exportSpec={{ dataset: "fund_transfers", label: "pindah-dana", search: cari,
+              filters: [["status", "eq", status]], sort: [{ key: "tanggal_kirim", dir: "desc" }] }} />) : null} />
+
+      {rinci && (
+        <DetailPopup open onClose={() => setRinciId("")} testId="ft-detail" title={`Pindah dana ${rinci.number || ""}`}
+          subtitle={`${rinci.rekening_asal} ke ${rinci.rekening_tujuan}`} badges={<StatusDana d={rinci} />}
+          footer={(
+            <BarisAksi d={rinci} rincian aksi={aksiPindahDana(rinci, perms)} mati={sibukId === rinci.id} onSetujui={() => setujui(rinci)}
+              onTerima={() => { setRinciId(""); setTerima(rinci); }} onBatal={() => batal(rinci)} />)}>
+          <RincianDana d={rinci} pt={entityShortById(entities, rinci.entity_id, pt)} aksi={aksiPindahDana(rinci, perms)} />
+        </DetailPopup>
+      )}
 
       <FundTransferForm open={buat && scoped} onClose={() => setBuat(false)} entityId={scoped ? selectedEntity : ""}
         entityLabel={pt} onSaved={async (doc) => {
@@ -262,37 +222,48 @@ export default function FundTransfersView({ currentUser, selectedEntity, focusDo
   );
 }
 
-function BarisAksi({ d, aksi, mati, onSetujui, onTerima, onBatal }) {
-  const alasan = [aksi.setujui, aksi.terima, aksi.batal].map((a) => a?.alasan).find(Boolean) || "";
+/** Status dokumen; dana yang lewat rencana tibanya ditandai "Tersangkut n hari" (tetap berstatus dalam perjalanan). */
+function StatusDana({ d, testId }) {
+  const st = statusPindahDana(d.status);
+  const lama = hariTersangkut(d);
+  return lama > 0
+    ? <StatusBadge status={d.status} label={`Tersangkut ${lama} hari`} title={`${st.label}; seharusnya tiba ${formatDate(d.tanggal_terima)}`} tone="danger" icon="alert" testId={testId} />
+    : <StatusBadge status={d.status} label={st.label} tone={st.tone} icon={st.icon} testId={testId} />;
+}
+
+function RincianDana({ d, pt, aksi }) {
+  const alasan = [aksi.setujui, aksi.terima, aksi.batal].map((a) => a?.alasan).find(Boolean) || aksi.catatan;
+  const lama = hariTersangkut(d);
+  const isi = [["PT", pt], ["Tanggal kirim", formatDate(d.tanggal_kirim)],
+    d.dua_tahap && [d.tanggal_diterima ? "Diterima" : "Rencana tiba", formatDate(d.tanggal_diterima || d.tanggal_terima)],
+    ["Nominal", formatCurrency(d.nominal)], ["Biaya transfer", formatCurrency(d.biaya || 0)],
+    d.jenis_label && ["Jenis", d.jenis_label], d.created_by && ["Dibuat oleh", d.created_by], ["Catatan", d.catatan || "–"]].filter(Boolean);
   return (
-    <div className="flex flex-col items-end gap-1" data-testid={`ft-actions-${d.id}`}>
-      <div className="flex flex-wrap justify-end gap-1.5">
-        {aksi.setujui && (
-          <button type="button" className="primary-button btn-sm" data-testid={`ft-approve-${d.id}`}
-            disabled={mati || Boolean(aksi.setujui.alasan)} onClick={onSetujui}>
-            <Check size={13} aria-hidden="true" />{aksi.setujui.label}
-          </button>
-        )}
-        {aksi.terima && (
-          <button type="button" className="primary-button btn-sm" data-testid={`ft-receive-${d.id}`}
-            disabled={mati || Boolean(aksi.terima.alasan)} onClick={onTerima}>
-            <ArrowDownLeft size={13} aria-hidden="true" />{aksi.terima.label}
-          </button>
-        )}
-        {aksi.batal && (
-          <button type="button" className="secondary-button btn-sm text-kn-danger-text" data-testid={`ft-cancel-${d.id}`}
-            disabled={mati || Boolean(aksi.batal.alasan)} onClick={onBatal}>
-            <XCircle size={13} aria-hidden="true" />{aksi.batal.label}
-          </button>
-        )}
-      </div>
-      {(alasan || aksi.catatan) && (
-        // Sel aksi `text-right` mewarisi `white-space: nowrap` (kolom angka) — kalimat alasan dibungkus sendiri.
-        <span className="max-w-[260px] whitespace-normal break-words text-left text-fs-12 text-kn-text-2" data-testid={`ft-action-note-${d.id}`}>
-          {alasan || aksi.catatan}
-        </span>
-      )}
+    <div className="grid gap-3">
+      {lama > 0 && (
+        <p className="notice-bar danger" data-testid={`ft-stuck-${d.id}`}>
+          Uang seharusnya tiba {formatDate(d.tanggal_terima)}, sudah lewat {lama} hari. Cek mutasi rekening tujuan, lalu tekan Terima atau Batal.</p>)}
+      <dl className="grid gap-3 text-fs-14 sm:grid-cols-3">
+        {isi.map(([l, v]) => <div key={l} className="min-w-0"><dt className="text-fs-13 text-kn-text-2">{l}</dt><dd className="break-words font-semibold">{v}</dd></div>)}
+      </dl>
+      {d.terbit_error && d.status === "menunggu_persetujuan" && (
+        <p className="text-fs-13 text-kn-danger-text" data-testid={`ft-publish-error-${d.id}`}>Kas belum terbit: {d.terbit_error}</p>)}
+      {d.batal_tertunda && d.batal_gl_error && <p className="text-fs-13 text-kn-danger-text">{d.batal_gl_error}</p>}
+      {alasan && <p className="text-fs-13 text-kn-text-2" data-testid={`ft-action-note-${d.id}`}>{alasan}</p>}
     </div>
+  );
+}
+
+/** Tombol satu dokumen: di baris (kecil) dan di kaki rincian. Tombol mati: alasannya tertulis di rincian. */
+function BarisAksi({ d, aksi, mati, rincian = false, onSetujui, onTerima, onBatal }) {
+  const id = (n) => `ft-${rincian ? "rinci-" : ""}${n}-${d.id}`;
+  const prop = (a) => ({ kecil: !rincian, disabled: mati || Boolean(a.alasan), title: a.alasan || undefined });
+  return (
+    <>
+      {aksi.batal && <Button {...prop(aksi.batal)} jenis={rincian ? "bahaya" : "teks"} testId={id("cancel")} onClick={onBatal}>{aksi.batal.label}</Button>}
+      {aksi.setujui && <Button {...prop(aksi.setujui)} jenis={rincian ? "utama" : "biasa"} testId={id("approve")} onClick={onSetujui}>{aksi.setujui.label}</Button>}
+      {aksi.terima && <Button {...prop(aksi.terima)} jenis={rincian ? "utama" : "biasa"} testId={id("receive")} onClick={onTerima}>{aksi.terima.label}</Button>}
+    </>
   );
 }
 
@@ -314,7 +285,7 @@ function TerimaModal({ doc, onClose, onTerima }) {
       <div className="grid gap-2">
         <label className="field-label">Tanggal dana masuk <span className="req">*</span></label>
         <KNDatePicker data-testid="ft-receive-date" value={tanggal} min={doc.tanggal_kirim} clearable={false} onChange={setTanggal} />
-        <p className="text-fs-12 text-kn-text-2">
+        <p className="text-fs-13 text-kn-text-2">
           Dikirim {formatDate(doc.tanggal_kirim)} dari {doc.rekening_asal}. Kas masuk {doc.rekening_tujuan} dicatat pada tanggal ini.
         </p>
       </div>

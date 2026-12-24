@@ -50,7 +50,7 @@ describe("U1 — Keuangan 5 entri + Akuntansi & Pajak 5 entri (admin); grup Kas 
 
 describe("U2 — jumlah tab tampak per hub (admin)", () => {
   test.each([
-    // PK-28 — Hutang mendapat tab ketiga GR/IR (Diterima Belum Ditagih). S5 (pelatihan 18 Nov) — + Hutang per Pemasok.
+    // PK-28 — Hutang mendapat tab ketiga Barang Belum Ditagih (dulu "GR/IR", G7-L4). S5 (pelatihan 18 Nov) — + Hutang per Pemasok.
     // Meja gelombang 1 (R4) — + Pantau (tab hub saudara Meja Keuangan, bukan tab tingkat ketiga).
     // Kas & Bank 1 (Tugas 6) — + Pindah Dana (tab keenam; Akun per rekening = tab tersembunyi).
     // G4-B T5 (B12) — Buku Besar + "Akun per Rekening"; G4-C — Hutang + "Vendor Non-produk".
@@ -66,7 +66,7 @@ describe("U2 — jumlah tab tampak per hub (admin)", () => {
     expect(labels("finance-tower")).toEqual(["Meja Keuangan", "Pantau", "Posisi", "Analisis"]);
     expect(labels("ar-aging")).toEqual(["Saldo & Umur", "Penagihan & Penerimaan", "Rencana & Denda",
       "Titipan & Saldo Kredit", "Kredit & Plafon", "Kasus"]);
-    expect(labels("accounts-payable")).toEqual(["Tagihan", "Kontrabon", "GR/IR (Diterima Belum Ditagih)",   // PK-28
+    expect(labels("accounts-payable")).toEqual(["Tagihan", "Kontrabon", "Barang Belum Ditagih",   // PK-28
       "Hutang per Pemasok", "Pemasok Non-produk", "Tagihan Berulang"]);   // S5 (pelatihan 18 Nov) · G4-C (VB-1) · G6-A
     // PM-T4 — + Titipan Sales (setoran titipan tunai sales).
     expect(labels("cash-bank")).toEqual(["Rekening & Saldo", "Transaksi Kas", "Rekonsiliasi", "Kas Kecil", "Titipan Sales",

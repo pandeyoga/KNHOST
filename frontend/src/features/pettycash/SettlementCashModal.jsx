@@ -89,14 +89,14 @@ export default function SettlementCashModal({ mode, stl, entities = [], onClose,
       submitTestId={`${m.testId}-submit`} submitDisabled={blocked} onSubmit={submit}>
       <div className="grid gap-3">
         <div className="grid gap-1.5">
-          <label className="text-fs-12 font-bold uppercase tracking-wide text-kn-text-2">Jenis kas</label>
+          <label className="text-fs-12 font-bold text-kn-text-2">Jenis kas</label>
           <KNSelect data-testid={`${m.testId}-cashtype`} className="field" value={cashType} onValueChange={setCashType}
             options={JENIS_KAS} />
         </div>
         <CashAccountField entityId={stl.entity_id} cashType={cashType} value={accountId} onChange={setAccountId}
           onState={setAccState} onAccount={setAccount} testId={`${m.testId}-account`} />
         <div className="grid gap-1.5">
-          <label className="text-fs-12 font-bold uppercase tracking-wide text-kn-text-2">Tanggal</label>
+          <label className="text-fs-12 font-bold text-kn-text-2">Tanggal</label>
           <KNDatePicker data-testid={`${m.testId}-date`} value={tanggal} onChange={setTanggal} clearable={false} />
         </div>
         {blocked && accState !== "kosong" && (

@@ -178,7 +178,7 @@ export const PAGE_META = {
   "recurring-bills":      { kicker: "Keuangan",       title: "Tagihan Berulang" },      // G6-A (VB-3)
   "recurring-journals":   { kicker: "Akuntansi",      title: "Jurnal Berulang" },       // G6-A (VB-3)
   // FASE G-6 — antar-PT sebagai jual-beli (bukan pindah gudang).
-  "interco-transactions": { kicker: "Pembelian", title: "Transaksi Antar-PT \u00b7 Jual-Beli dalam Grup" },
+  "interco-transactions": { kicker: "Keuangan", title: "Transaksi Antar-PT \u00b7 Jual-Beli dalam Grup" },
   // KP-T9 — enam layar baru (bagian layar wadah lama yang dinaikkan menjadi tab hub Pengaturan).
   "settings-pt-profile":   { kicker: "Pengaturan · Perusahaan (PT)", title: "Profil PT" },
   "settings-pt-readiness": { kicker: "Pengaturan · Perusahaan (PT)", title: "Kesiapan PT" },
@@ -213,7 +213,7 @@ export const PAGE_META = {
   "vehicle-logs":         { kicker: "Aset & GA",      title: "Penggunaan & Biaya Kendaraan" },
   "fixed-assets":         { kicker: "Kas & Aset",     title: "Aset Tetap \u00b7 Penyusutan & Disposal" },
   "cs-pajak":             { kicker: "Keuangan \u00b7 Pajak", title: "Pajak (PPN & PPh)" },
-  "ar-aging":             { kicker: "Keuangan",       title: "AR / Piutang & Umur" },
+  "ar-aging":             { kicker: "Keuangan",       title: "Saldo & Umur Piutang" },
   "advance-report":       { kicker: "Keuangan",       title: "Uang Muka Pelanggan" },
   "store-credit":         { kicker: "Keuangan",       title: "Store Credit / Saldo Pelanggan" },
   "consolidation":        { kicker: "Keuangan",       title: "Konsolidasi Grup · Eliminasi Intercompany" },
@@ -239,7 +239,7 @@ export const PAGE_META = {
   "cs-design-gallery":    { kicker: "Desainer",       title: "Galeri Desain (Showcase)" },
   "cs-bi-sales":          { kicker: "Analitik (BI)",  title: "Dasbor Penjualan (Business Intelligence)" },
   "cs-bi-stock":          { kicker: "Analitik (BI)",  title: "Dasbor Stok (Business Intelligence)" },
-  "bi-finance":           { kicker: "Analitik (BI)",  title: "BI Keuangan · Tren, Rasio & Perbandingan PT" },
+  "bi-finance":           { kicker: "Keuangan",       title: "Analisis Keuangan" },
   "cs-bi-hrd":            { kicker: "Analitik (BI)",  title: "Dasbor BI SDM" },
   // MN-T1 — view baru (tab hub yang merender layar lama tanpa perubahan) + Kas Kecil (dulu id hub, kini pembungkus).
   "collection-worklist":  { kicker: "Keuangan \u00b7 Piutang", title: "Penagihan & Penerimaan \u00b7 Daftar Kerja Penagihan" },
@@ -251,11 +251,11 @@ export const PAGE_META = {
   "cash-holdings":        { kicker: "Keuangan \u00b7 Kas & Bank", title: "Titipan Sales \u00b7 Tunai yang Dipegang Sales & Setorannya" },
   // Kas & Bank 1 (Tugas 6)
   "fund-transfers":       { kicker: "Keuangan \u00b7 Kas & Bank", title: "Pindah Dana \u00b7 Antar Rekening Satu PT" },
-  "kas-per-rekening":     { kicker: "Keuangan \u00b7 Kas & Bank", title: "Akun per Rekening \u00b7 Pindah Saldo Kas" },
+  "kas-per-rekening":     { kicker: "Pengaturan \u00b7 Keuangan & Pajak", title: "Akun per Rekening \u00b7 Pindah Saldo Kas" },
   // Kas & Bank 3 (Tugas 4b)
   "cash-counts":          { kicker: "Keuangan \u00b7 Kas & Bank", title: "Opname Kas \u00b7 Hitung Fisik Rekening Tunai" },
   // Kas & Bank 4 (Tugas 4b)
-  "uang-muka-pemasok":    { kicker: "Keuangan \u00b7 Kas & Bank", title: "Pindah Saldo Uang Muka Pemasok \u00b7 Pisah dari Uang Muka Karyawan" },
+  "uang-muka-pemasok":    { kicker: "Pengaturan \u00b7 Keuangan & Pajak", title: "Uang Muka Pemasok \u00b7 Pisah dari Uang Muka Karyawan" },
 };
 
 // ROLE-HOME REGISTRY (F5) — landing per role

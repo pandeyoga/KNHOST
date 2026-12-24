@@ -1,6 +1,7 @@
 /**
- * AkunPerRekeningView — Kas & Bank bagian 1 (Tugas 6) · Keuangan › Kas & Bank › Akun per rekening (view
- * `kas-per-rekening`; tab tersembunyi yang dibuka dari Rekening & Saldo, antrean persetujuan, dan Posting Gagal).
+ * AkunPerRekeningView — Kas & Bank bagian 1 (Tugas 6) · Pengaturan › Keuangan & Pajak › Akun per Rekening (view
+ * `kas-per-rekening`; G7-L4 — dulu di Kas & Bank dan Buku Besar; dibuka juga dari Rekening & Saldo, antrean persetujuan,
+ * dan Posting Gagal).
  *
  * Alat pindah saldo kas per PT ke akun buku besar per rekening (spesifikasi §5.3): pratinjau tabel tanpa tulisan
  * (`GET /api/kas-per-rekening/{PT}/pratinjau`), tombol **Siapkan** (pop-up `SiapkanModal`; nonaktif dengan alasan
@@ -125,7 +126,7 @@ export default function AkunPerRekeningView({ currentUser, selectedEntity }) {
     catch (e) { setAksiErr(apiErrorText(e, "Jurnal pindah saldo belum bisa dimuat.")); }
   }
 
-  const header = <PageHeader icon={Landmark} title="Akun per rekening" help={TEKS_BANTU} testId="ps-header" />;
+  const header = <PageHeader icon={Landmark} title="Akun per Rekening" help={TEKS_BANTU} testId="ps-header" />;
   if (!canManage) {
     return (
       <div className="space-y-3" data-testid="kas-per-rekening-view">

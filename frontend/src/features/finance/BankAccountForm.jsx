@@ -322,7 +322,7 @@ export default function BankAccountForm({ open, account = null, entityId = "", e
       </FormSection>
       <FormSection number={4} title="Catatan untuk penyetuju" collapsible defaultOpen={false} testId="bank-form-sec-reason"
         summary={form.reason ? form.reason : "Opsional"}>
-        <textarea data-testid="bank-form-reason" className="field min-h-[64px]" value={form.reason}
+        <textarea data-testid="bank-form-reason" className="field" value={form.reason}
           onChange={(e) => set({ reason: e.target.value })} placeholder="mis. Rekening baru sesuai surat bank 12 Nov" />
       </FormSection>
     </FormModal>

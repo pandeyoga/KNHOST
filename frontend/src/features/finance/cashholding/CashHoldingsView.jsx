@@ -2,7 +2,11 @@
  * CashHoldingsView — PM-T4 (PM-06, K-36) · Keuangan › Kas & Bank › Titipan Sales.
  *
  * Tunai yang diterima sales di lapangan (bila PT memilih `pembayaran.sales_terima_tunai = titipan`) tercatat sebagai
- * titipan di tangan sales sampai setorannya diterima di sini. Dua bagian:
+ * titipan di tangan sales sampai setorannya diterima di sini.
+ *
+ * G7-L4 — satu daftar (dulu dua tabel yang menampilkan uang sales yang sama dua kali): baris SETORAN yang menunggu diterima,
+ * lalu baris per orang untuk titipan yang BELUM diajukan setorannya (`belum_diajukan` server). Klik baris = rincian orang
+ * itu: setorannya yang menunggu dan kwitansi titipannya. Sumbernya tetap dua:
  *   · "Setoran menunggu diterima" — GET /api/cash-deposits (bawaan `diajukan`); tombol **Terima setoran** (pop-up
  *     "Masuk ke rekening" + konfirmasi yang menyebut nominal, PT, rekening, dan penyetor — `02` N5) dan **Tolak**
  *     (alasan wajib). POST /api/cash-deposits/{id}/receive | /reject (`cash_holding.approve`), kunci idempotensi `02` N4.
@@ -11,27 +15,43 @@
  * Mode "Semua PT": tombol mati dengan alasan tertulis di sampingnya. Memuat / galat / kosong dibedakan (`02` L4).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { HandCoins, RefreshCw, Users, X } from "lucide-react";
+import { HandCoins, Loader2, RefreshCw } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
+import Button, { IconButton } from "../../../components/Button";
+import DetailPopup from "../../../components/DetailPopup";
+import DocLink from "../../documents/preview/DocLink";
 import EntityScopeBanner from "../../../components/EntityScopeBanner";
 import ErrorNotice from "../../../components/ErrorNotice";
+import FilterSelect from "../../../components/FilterSelect";
 import FormModal from "../../../components/FormModal";
-import KNPager from "../../../components/KNPager";
-import { SearchBox } from "../../../components/ListControls";
+import OkNotice from "../../../components/OkNotice";
+import PaginationBar from "../../../components/PaginationBar";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../../components/ListPageParts";
 import CashAccountField, { cashAccountBlocked, cashAccountBlockReason, cashAccountLabel } from "../../../components/CashAccountField";
 import { askConfirm, askReason } from "../../../services/confirmService";
 import { apiErrorText } from "../../../utils/apiError";
-import { formatCurrency, formatDate } from "../../../utils/formatters";
+import { formatCurrency, formatDate, sumMoney } from "../../../utils/formatters";
 import { entityShortById } from "../../../utils/entityLabel";
 import { moneyPost } from "../../../utils/moneyRequest";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { canCurrent } from "../../../config/roles";
 import { useEntityScope } from "../../../context/EntityScopeContext";
+import { Angka, useHalaman } from "../tabelUang";
 import {
   OVERDUE_LOOK, TEKS_SEMUA_PT, TEKS_SETORAN_SENDIRI, TEKS_TANPA_IZIN_TERIMA, ageText, cashHoldingStatus,
 } from "./cashHoldingShared";
 
 const PAGE_SIZE = 20;
+const SETORAN_SEKALI = 200;   // setoran menunggu diterima dimuat sekaligus; jumlahnya dari server
+const TEKS_BANTU = "Uang tunai yang diterima sales di lapangan dicatat sebagai titipan sampai disetor. Terima setoran sesudah uangnya "
+  + "dihitung: kas masuk ke rekening yang dipilih dan titipan penyetor berkurang.";
+const TAHAP = [{ key: "", label: "Semua" }, { key: "setoran", label: "Setoran menunggu diterima" },
+  { key: "dipegang", label: "Belum disetor" }, { key: "lewat", label: "Lewat tenggat" }];
+const CSV = [
+  { header: "Nomor", get: (r) => r.nomor }, { header: "Sales", get: (r) => r.nama }, { header: "Status", get: (r) => (r.jenis === "setoran" ? "Setoran menunggu diterima" : "Belum disetor") },
+  { header: "Sejak", type: "date", get: (r) => r.sejak }, { header: "Jumlah", type: "num", get: (r) => r.jumlah }, { header: "Catatan", get: (r) => r.catatan },
+];
 
 function StatusPill({ status, testId }) {
   const st = cashHoldingStatus(status);
@@ -52,6 +72,26 @@ function OverduePill({ testId }) {
   );
 }
 
+/** Dua jawaban server → satu daftar: setoran yang menunggu, lalu sisa titipan per orang yang belum diajukan setorannya. */
+export function barisTitipan(deps, holders, tahap = "") {
+  const telat = new Set((holders || []).filter((g) => g.overdue_count > 0).map((g) => g.holder_user_id));
+  const setoran = (deps || []).map((d) => ({
+    id: `s-${d.id}`, jenis: "setoran", nomor: d.number, holder_user_id: d.holder_user_id, nama: d.holder_name || "—", jumlah: d.amount,
+    sejak: d.created_at, catatan: d.note || "", status: "diajukan", telat: false, asal: d,
+  }));
+  const adaSetoran = new Set(setoran.map((r) => r.holder_user_id));
+  const dipegang = (holders || []).map((g) => ({
+    id: `p-${g.holder_user_id}`, jenis: "dipegang", nomor: `${g.belum_diajukan_count ?? g.count} kwitansi`, holder_user_id: g.holder_user_id,
+    nama: g.holder_name || "—", jumlah: g.belum_diajukan ?? g.held_total, sejak: g.belum_diajukan_sejak || g.oldest_received_at,
+    catatan: "", status: "dipegang", telat: g.overdue_count > 0, asal: g,
+  })).filter((r) => r.jumlah > 0 || !adaSetoran.has(r.holder_user_id));
+  const semua = [...setoran, ...dipegang];
+  // Orang yang seluruh titipannya sudah diajukan tidak punya baris sendiri; tanda lewat tenggatnya menempel di setorannya.
+  const punyaBaris = new Set(dipegang.map((r) => r.holder_user_id));
+  semua.forEach((r) => { if (r.jenis === "setoran" && telat.has(r.holder_user_id) && !punyaBaris.has(r.holder_user_id)) r.telat = true; });
+  return semua.filter((r) => !tahap || (tahap === "lewat" ? r.telat : r.jenis === tahap));
+}
+
 /** Alasan tombol Terima/Tolak mati (ditulis, bukan tooltip); "" = boleh. */
 export function alasanTidakBisaTerima({ canWrite, canApprove }) {
   if (!canWrite) return TEKS_SEMUA_PT;
@@ -67,42 +107,41 @@ export default function CashHoldingsView({ currentUser = null }) {
   const params = useMemo(() => (selectedEntity && selectedEntity !== "all" ? { entity_id: selectedEntity } : {}),
     [selectedEntity]);
 
+  const [tahap, setTahap] = useState("");
+  const [search, setSearch] = useState("");
+  const [buka, setBuka] = useState(null);   // { holder_user_id, nama } — rincian satu orang
+
   // ── Setoran menunggu diterima ──
   const [deps, setDeps] = useState({ items: [], total: 0, amount_total: 0 });
   const [depState, setDepState] = useState("loading");
   const [depErr, setDepErr] = useState("");
-  const [depPage, setDepPage] = useState(1);
   const loadDeps = useCallback(async () => {
     setDepState("loading");
     try {
-      const r = await axios.get(`${API}/cash-deposits`, { params: { ...params, status: "diajukan", page: depPage,
-        page_size: PAGE_SIZE } });
+      const r = await axios.get(`${API}/cash-deposits`, { params: { ...params, status: "diajukan", page: 1, page_size: SETORAN_SEKALI,
+        ...(search.trim() ? { q: search.trim() } : {}) } });
       setDeps(r.data || { items: [], total: 0 }); setDepErr(""); setDepState("ready");
     } catch (e) { setDepErr(apiErrorText(e) || ""); setDepState("error"); }
-  }, [params, depPage]);
+  }, [params, search]);
 
-  // ── Titipan belum disetor ──
+  // ── Titipan yang masih dipegang sales (ringkasan per orang; kwitansinya dimuat saat barisnya dibuka) ──
   const [hold, setHold] = useState({ items: [], total: 0, holders: [] });
   const [holdState, setHoldState] = useState("loading");
   const [holdErr, setHoldErr] = useState("");
-  const [holdPage, setHoldPage] = useState(1);
-  const [overdue, setOverdue] = useState(false);
-  const [search, setSearch] = useState("");
-  const [holder, setHolder] = useState(null);   // {holder_user_id, holder_name} — rincian satu orang
   const loadHold = useCallback(async () => {
     setHoldState("loading");
     try {
-      const r = await axios.get(`${API}/cash-holdings`, { params: {
-        ...params, page: holdPage, page_size: PAGE_SIZE, ...(overdue ? { overdue: "true" } : {}),
-        ...(search.trim() ? { q: search.trim() } : {}), ...(holder ? { holder_user_id: holder.holder_user_id } : {}) } });
+      const r = await axios.get(`${API}/cash-holdings`, { params: { ...params, page: 1, page_size: PAGE_SIZE,
+        ...(search.trim() ? { q: search.trim() } : {}) } });
       setHold(r.data || { items: [], total: 0, holders: [] }); setHoldErr(""); setHoldState("ready");
     } catch (e) { setHoldErr(apiErrorText(e) || ""); setHoldState("error"); }
-  }, [params, holdPage, overdue, search, holder]);
+  }, [params, search]);
 
   useEffect(() => { loadDeps(); }, [loadDeps]);
   useEffect(() => { loadHold(); }, [loadHold]);
-  useEffect(() => { setDepPage(1); setHoldPage(1); setHolder(null); }, [selectedEntity]);
-  const muatUlang = () => { loadDeps(); loadHold(); };
+  useEffect(() => { setBuka(null); }, [selectedEntity]);
+  const [muatKe, setMuatKe] = useState(0);
+  const muatUlang = () => { loadDeps(); loadHold(); setMuatKe((n) => n + 1); };
 
   // ── Terima / tolak ──
   const [target, setTarget] = useState(null);
@@ -116,7 +155,7 @@ export default function CashHoldingsView({ currentUser = null }) {
   const intent = useIntentKey("setoran");
   const alasan = alasanTidakBisaTerima({ canWrite, canApprove });
 
-  const bukaTerima = (d) => { setTarget(d); setAcc(""); setAccRow(null); setFormErr(""); };
+  const bukaTerima = (d) => { setBuka(null); setTarget(d); setAcc(""); setAccRow(null); setFormErr(""); };
   const terima = async () => {
     if (!target) return;
     const nominal = formatCurrency(target.amount);
@@ -165,197 +204,139 @@ export default function CashHoldingsView({ currentUser = null }) {
     } catch (e) { setActErr(apiErrorText(e, "Setoran gagal ditolak.")); }
   };
 
-  const depRows = deps.items || [];
-  const holders = hold.holders || [];
-  const holdRows = hold.items || [];
+  const semua = useMemo(() => barisTitipan(deps.items, hold.holders), [deps, hold]);
+  const rows = useMemo(() => barisTitipan(deps.items, hold.holders, tahap), [deps, hold, tahap]);
+  const h = useHalaman(rows, { pageSize: 25 });
+  const dipegang = semua.filter((r) => r.jenis === "dipegang");
+  const lewat = semua.filter((r) => r.telat);
+  const memuat = (depState === "loading" || holdState === "loading") && semua.length === 0;
+  const galat = [depState === "error" && `Setoran tidak bisa dimuat. ${depErr}`, holdState === "error" && `Titipan tidak bisa dimuat. ${holdErr}`]
+    .filter(Boolean).join(" ").trim();
+  const kartu = (k) => ({ active: tahap === k, onClick: () => setTahap(tahap === k ? "" : k) });
+  const milikSendiri = (d) => Boolean(myId) && d.holder_user_id === myId;
+  /** Terima (dan Tolak) satu setoran. Tombol mati selalu punya alasan tertulis: di atas daftar atau di sampingnya. */
+  const tombolSetoran = (d, { tolakJuga = false } = {}) => (
+    <>
+      {milikSendiri(d) && tolakJuga && <span className="text-fs-13 text-kn-text-2">{TEKS_SETORAN_SENDIRI}</span>}
+      <Button kecil jenis={tolakJuga ? "utama" : "biasa"} disabled={Boolean(alasan) || milikSendiri(d)} title={milikSendiri(d) ? TEKS_SETORAN_SENDIRI : undefined}
+        testId={tolakJuga ? `cth-rinci-receive-${d.id}` : `cth-receive-${d.id}`} onClick={() => bukaTerima(d)}>Terima setoran</Button>
+      <Button kecil jenis={tolakJuga ? "bahaya" : "teks"} disabled={Boolean(alasan)} testId={tolakJuga ? `cth-rinci-reject-${d.id}` : `cth-reject-${d.id}`} onClick={() => tolak(d)}>Tolak</Button>
+    </>
+  );
 
   return (
-    <div className="space-y-4" data-testid="cth-view">
+    <div className="grid gap-3" data-testid="cth-view">
+      <PageHeader testId="cth-header" title="Titipan Sales" help={TEKS_BANTU} />
       <EntityScopeBanner testId="cth-scope" />
-      {msg && (
-        <div className="notice-bar success" data-testid="cth-msg">
-          <span className="text-fs-12">{msg}</span>
-          <button type="button" className="icon-button" aria-label="Tutup" onClick={() => setMsg("")}>×</button>
-        </div>
-      )}
+      <OkNotice message={msg} onDismiss={() => setMsg("")} testId="cth-msg" />
       <ErrorNotice message={actErr} onDismiss={() => setActErr("")} testId="cth-action-error" />
 
-      {/* ── Setoran menunggu diterima ── */}
-      <div className="section-card" data-testid="cth-deposits">
-        <div className="section-head">
-          <h2 className="flex items-center gap-2"><HandCoins size={16} className="text-kn-action" aria-hidden="true" />Setoran menunggu diterima</h2>
-          <button type="button" data-testid="cth-refresh" onClick={muatUlang} className="secondary-button btn-sm ml-auto whitespace-nowrap">
-            <RefreshCw size={13} aria-hidden="true" /> Muat ulang</button>
-        </div>
-        <div className="section-body space-y-2">
-          <p className="text-fs-12 text-kn-text-2">
-            Tunai yang diterima sales dan diserahkan ke kasir. Terima setoran sesudah uangnya dihitung: kas masuk ke rekening
-            yang dipilih dan titipan penyetor berkurang.
-          </p>
-          {alasan && <p className="text-fs-12 text-kn-text-2" data-testid="cth-receive-why">{alasan}</p>}
-          {depState === "loading" ? (
-            <p className="py-4 text-center text-fs-12 text-kn-text-2" role="status" data-testid="cth-deposits-loading">Memuat setoran…</p>
-          ) : depState === "error" ? (
-            <ErrorNotice message={`Setoran tidak bisa dimuat. ${depErr}`.trim()} onRetry={loadDeps} testId="cth-deposits-error" />
-          ) : depRows.length === 0 ? (
-            <p className="py-6 text-center text-fs-12 text-kn-text-2" data-testid="cth-deposits-empty">Tidak ada setoran yang menunggu diterima.</p>
-          ) : (
-            <>
-              <div className="table-wrap">
-                <table className="data-table head-wrap" data-testid="cth-deposits-table">
-                  <thead><tr>
-                    <th>No. setoran</th><th>Penyetor</th><th className="text-right">Jumlah</th><th>Umur</th><th>Catatan</th>
-                    <th className="col-sticky-end text-right">Aksi</th>
-                  </tr></thead>
-                  <tbody>
-                    {depRows.map((d) => {
-                      const sendiri = Boolean(myId) && d.holder_user_id === myId;
-                      const mati = Boolean(alasan) || sendiri;
-                      return (
-                        <tr key={d.id} data-testid={`cth-deposit-row-${d.id}`}>
-                          <td className="font-mono whitespace-nowrap">{d.number}</td>
-                          <td className="whitespace-nowrap">{d.holder_name || "—"}</td>
-                          <td className="text-right tabular-nums whitespace-nowrap">{formatCurrency(d.amount)}</td>
-                          <td className="whitespace-nowrap">{ageText(d.created_at)}</td>
-                          <td className="max-w-[220px] break-words text-fs-12 text-kn-text-2">{d.note || "—"}</td>
-                          <td className="col-sticky-end text-right">
-                            <div className="flex flex-wrap items-center justify-end gap-1.5">
-                              {sendiri && <span className="text-fs-12 text-kn-text-2" data-testid={`cth-deposit-own-${d.id}`}>{TEKS_SETORAN_SENDIRI}</span>}
-                              <button type="button" className="primary-button btn-sm whitespace-nowrap" disabled={mati}
-                                data-testid={`cth-receive-${d.id}`} onClick={() => bukaTerima(d)}>Terima setoran</button>
-                              <button type="button" className="secondary-button btn-sm whitespace-nowrap" disabled={Boolean(alasan)}
-                                data-testid={`cth-reject-${d.id}`} onClick={() => tolak(d)}>Tolak</button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 text-fs-12 text-kn-text-2">
-                <span data-testid="cth-deposits-count">{deps.total || 0} setoran · {formatCurrency(deps.amount_total || 0)}</span>
-                <KNPager page={depPage} pageSize={PAGE_SIZE} total={deps.total || 0} onChange={setDepPage} testId="cth-deposits-pager" />
-              </div>
-            </>
-          )}
-        </div>
-      </div>
+      <MetricRow testId="cth-kpis" items={[
+        { label: "Setoran menunggu diterima", value: formatCurrency(deps.amount_total || 0), testId: "cth-kpi-setoran",
+          hint: <span data-testid="cth-deposits-count">{deps.total || 0} setoran</span>, ...kartu("setoran") },
+        { label: "Belum disetor", value: formatCurrency(sumMoney(dipegang.map((r) => r.jumlah))), testId: "cth-kpi-dipegang",
+          hint: <span data-testid="cth-holdings-count">{dipegang.length} orang</span>, ...kartu("dipegang") },
+        { label: "Lewat tenggat", value: `${lewat.length} orang`, testId: "cth-kpi-lewat", tone: lewat.length ? "var(--kn-danger-text)" : undefined, ...kartu("lewat") },
+      ]} />
 
-      {/* ── Titipan belum disetor ── */}
-      <div className="section-card" data-testid="cth-holdings">
-        <div className="section-head">
-          <h2 className="flex items-center gap-2"><Users size={16} className="text-kn-warning-text" aria-hidden="true" />Titipan belum disetor</h2>
-        </div>
-        <div className="section-body space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <SearchBox value={search} onChange={(v) => { setSearch(v); setHoldPage(1); }}
-              placeholder="Cari nomor titipan / kwitansi / pelanggan / pemegang…" testId="cth-search" />
-            <label className="inline-flex items-center gap-1.5 whitespace-nowrap text-fs-12 text-kn-text" data-testid="cth-overdue">
-              <input type="checkbox" checked={overdue} onChange={(e) => { setOverdue(e.target.checked); setHoldPage(1); }}
-                data-testid="cth-overdue-toggle" />
-              Lewat tenggat
-            </label>
-            {holder && (
-              <button type="button" className="secondary-button btn-sm whitespace-nowrap" data-testid="cth-holder-clear"
-                onClick={() => { setHolder(null); setHoldPage(1); }}>
-                Pemegang: {holder.holder_name || "—"} <X size={12} aria-hidden="true" />
-              </button>
-            )}
-          </div>
-          {holdState === "loading" ? (
-            <p className="py-4 text-center text-fs-12 text-kn-text-2" role="status" data-testid="cth-holdings-loading">Memuat titipan…</p>
-          ) : holdState === "error" ? (
-            <ErrorNotice message={`Titipan tidak bisa dimuat. ${holdErr}`.trim()} onRetry={loadHold} testId="cth-holdings-error" />
-          ) : holdRows.length === 0 ? (
-            <p className="py-6 text-center text-fs-12 text-kn-text-2" data-testid="cth-holdings-empty">
-              {overdue ? "Tidak ada titipan tunai yang lewat tenggat." : search.trim()
-                ? `Tidak ada titipan yang cocok dengan “${search.trim()}”.` : "Tidak ada titipan tunai."}
-            </p>
-          ) : (
-            <>
-              {!holder && holders.length > 0 && (
-                <div className="table-wrap">
-                  <table className="data-table head-wrap" data-testid="cth-holders-table">
-                    <thead><tr>
-                      <th>Pemegang</th><th className="text-right">Kwitansi</th><th className="text-right">Belum disetor</th>
-                      <th>Terima paling lama</th><th>Lewat tenggat</th><th className="col-sticky-end text-right">Rincian</th>
-                    </tr></thead>
-                    <tbody>
-                      {holders.map((g) => (
-                        <tr key={g.holder_user_id} data-testid={`cth-holder-row-${g.holder_user_id}`}>
-                          <td className="whitespace-nowrap font-semibold">{g.holder_name || "—"}</td>
-                          <td className="text-right tabular-nums">{g.count}</td>
-                          <td className="text-right tabular-nums whitespace-nowrap">{formatCurrency(g.held_total)}</td>
-                          <td className="whitespace-nowrap">{formatDate(g.oldest_received_at)} · {ageText(g.oldest_received_at)}</td>
-                          <td>{g.overdue_count > 0
-                            ? <span className="inline-flex items-center gap-1"><OverduePill testId={`cth-holder-overdue-${g.holder_user_id}`} /><span className="tabular-nums text-fs-12">{g.overdue_count}</span></span>
-                            : <span className="text-kn-text-2">—</span>}</td>
-                          <td className="col-sticky-end text-right">
-                            <button type="button" className="secondary-button btn-sm whitespace-nowrap" data-testid={`cth-holder-open-${g.holder_user_id}`}
-                              onClick={() => { setHolder(g); setHoldPage(1); }}>Lihat kwitansi</button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              {holder && (
-                <div className="table-wrap">
-                  <table className="data-table head-wrap" data-testid="cth-holdings-table">
-                    <thead><tr>
-                      <th>No. titipan</th><th>Kwitansi</th><th>Pelanggan</th><th>Diterima</th>
-                      <th className="text-right">Jumlah</th><th className="text-right">Belum disetor</th><th>Status</th>
-                    </tr></thead>
-                    <tbody>
-                      {holdRows.map((h) => (
-                        <tr key={h.id} data-testid={`cth-holding-row-${h.id}`}>
-                          <td className="font-mono whitespace-nowrap">{h.number}</td>
-                          <td className="font-mono whitespace-nowrap">{h.receipt_number}</td>
-                          <td className="max-w-[200px] break-words">{h.customer_name || "—"}</td>
-                          <td className="whitespace-nowrap">{formatDate(h.received_at)}</td>
-                          <td className="text-right tabular-nums whitespace-nowrap">{formatCurrency(h.amount)}</td>
-                          <td className="text-right tabular-nums whitespace-nowrap">{formatCurrency(h.outstanding)}</td>
-                          <td><div className="flex flex-wrap gap-1">
-                            <StatusPill status={h.status} testId={`cth-holding-status-${h.id}`} />
-                            {h.overdue && <OverduePill testId={`cth-holding-overdue-${h.id}`} />}
-                          </div></td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              <div className="flex flex-wrap items-center justify-between gap-2 text-fs-12 text-kn-text-2">
-                <span data-testid="cth-holdings-count">
-                  {holder ? `${hold.total || 0} kwitansi titipan ${holder.holder_name || ""}`.trim()
-                    : `${holders.length} pemegang · ${hold.total || 0} kwitansi titipan`}
-                </span>
-                {holder && <KNPager page={holdPage} pageSize={PAGE_SIZE} total={hold.total || 0} onChange={setHoldPage} testId="cth-holdings-pager" />}
-              </div>
-            </>
-          )}
-        </div>
-      </div>
+      <ListToolbar testId="cth-toolbar" count={`${rows.length} baris`}
+        actions={<IconButton icon={memuat ? Loader2 : RefreshCw} label="Muat ulang" testId="cth-refresh" onClick={muatUlang} />}>
+        <SearchInput testId="cth-search" placeholder="Cari sales, nomor, kwitansi, atau pelanggan" value={search} onChange={setSearch} />
+        <FilterSelect testId="cth-tahap" ariaLabel="Tahap" value={tahap} onChange={setTahap} options={TAHAP} />
+      </ListToolbar>
+      {alasan && deps.total > 0 && <p className="text-fs-13 text-kn-text-2" data-testid="cth-receive-why">{alasan}</p>}
+
+      <ResponsiveTable testId="cth-table" rows={h.pageRows} loading={memuat} error={galat} onRetry={muatUlang} what="titipan"
+        rowTestId={(r) => (r.jenis === "setoran" ? `cth-deposit-row-${r.asal.id}` : `cth-holder-row-${r.holder_user_id}`)}
+        onRowClick={(r) => setBuka({ holder_user_id: r.holder_user_id, nama: r.nama })}
+        filtered={Boolean(search.trim() || tahap)} onReset={() => { setSearch(""); setTahap(""); }}
+        empty={tahap === "lewat" ? "Tidak ada titipan tunai yang lewat tenggat." : search.trim() || tahap ? "Tidak ada titipan yang cocok dengan saringan ini."
+          : "Tidak ada titipan tunai."}
+        columns={[
+          { key: "nama", header: "Sales", mobile: "title", lebar: 200 },
+          { key: "nomor", header: "Setoran / kwitansi", mobile: "subtitle" },
+          { key: "sejak", header: "Sejak", render: (r) => formatDate(r.sejak) },
+          { key: "umur", header: "Umur", mobileLabel: "Umur", render: (r) => ageText(r.sejak) },
+          { key: "catatan", header: "Catatan", lebar: 200, mobile: "hidden", render: (r) => r.catatan || "–" },
+          { key: "jumlah", header: "Jumlah (Rp)", align: "right", mobile: "amount", render: (r) => <Angka v={r.jumlah} tebal /> },
+          { key: "status", header: "Status", mobile: "badge", render: (r) => (r.telat
+            ? <OverduePill testId={`cth-holder-overdue-${r.holder_user_id}`} /> : <StatusPill status={r.status} />) },
+        ]}
+        actions={(r) => (r.jenis === "setoran" ? tombolSetoran(r.asal) : (
+          <Button kecil jenis="teks" testId={`cth-holder-open-${r.holder_user_id}`} onClick={() => setBuka({ holder_user_id: r.holder_user_id, nama: r.nama })}>Lihat kwitansi</Button>))}
+        footer={rows.length > 0 ? <PaginationBar {...h.bar} testId="cth-pager" label="baris" exportConfig={{ columns: CSV, ...h.unduh, filename: "titipan-sales" }} /> : null} />
+      {deps.total > (deps.items || []).length && (
+        <p className="text-fs-13 text-kn-text-2" data-testid="cth-deposits-more">Menampilkan {(deps.items || []).length} dari {deps.total} setoran. Cari nama sales untuk mempersempit.</p>)}
+
+      {buka && (
+        <RincianSales key={`${buka.holder_user_id}-${muatKe}`} sales={buka} params={params} perms={currentUser?.permissions} onClose={() => setBuka(null)}
+          setoran={(deps.items || []).filter((d) => d.holder_user_id === buka.holder_user_id)} tombolSetoran={tombolSetoran} alasan={alasan} />
+      )}
 
       <FormModal open={Boolean(target)} onClose={() => setTarget(null)} title={`Terima setoran ${target?.number || ""}`}
         subtitle={pt} icon={HandCoins} testId="cth-receive-form" onSubmit={terima} submitLabel="Terima setoran"
         busy={busy} submitDisabled={cashAccountBlocked(accState, acc)} error={formErr}>
         {target && (
           <div className="space-y-3">
-            <dl className="grid grid-cols-2 gap-2 text-fs-12">
+            <dl className="grid grid-cols-2 gap-2 text-fs-14">
               <div><dt className="text-kn-text-2">Penyetor</dt><dd className="font-semibold" data-testid="cth-receive-holder">{target.holder_name || "—"}</dd></div>
               <div><dt className="text-kn-text-2">Jumlah</dt><dd className="font-bold tabular-nums" data-testid="cth-receive-amount">{formatCurrency(target.amount)}</dd></div>
             </dl>
             <CashAccountField entityId={selectedEntity} value={acc} onChange={setAcc} onState={setAccState} onAccount={setAccRow}
               label="Masuk ke rekening" testId="cth-receive-account" />
             {cashAccountBlocked(accState, acc) && (
-              <p className="text-fs-12 text-kn-danger-text" data-testid="cth-receive-account-why">{cashAccountBlockReason(accState)}</p>
+              <p className="text-fs-13 text-kn-danger-text" data-testid="cth-receive-account-why">{cashAccountBlockReason(accState)}</p>
             )}
           </div>
         )}
       </FormModal>
     </div>
+  );
+}
+
+/** Rincian satu orang: setorannya yang menunggu diterima, lalu kwitansi tunai yang membentuk titipannya. */
+function RincianSales({ sales, params, perms, setoran, tombolSetoran, alasan, onClose }) {
+  const [data, setData] = useState({ state: "loading", items: [], total: 0, error: "" });
+  const [page, setPage] = useState(1);
+  const muat = useCallback(async () => {
+    setData((d) => ({ ...d, state: "loading" }));
+    try {
+      const r = await axios.get(`${API}/cash-holdings`, { params: { ...params, holder_user_id: sales.holder_user_id, page, page_size: PAGE_SIZE } });
+      setData({ state: "ready", items: r.data?.items || [], total: r.data?.total || 0, error: "" });
+    } catch (e) { setData({ state: "error", items: [], total: 0, error: apiErrorText(e, "Kwitansi titipan tidak bisa dimuat.") }); }
+  }, [params, sales.holder_user_id, page]);
+  useEffect(() => { muat(); }, [muat]);
+  return (
+    <DetailPopup open onClose={onClose} testId="cth-detail" title={sales.nama} subtitle="Titipan tunai sales">
+      <div className="grid gap-4">
+        {setoran.map((d) => (
+          <section key={d.id} className="rounded-xl border border-kn-divider p-3" data-testid={`cth-rinci-setoran-${d.id}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="min-w-0 text-fs-14">Setoran <b>{d.number}</b> · <b className="tabular-nums">{formatCurrency(d.amount)}</b>
+                <span className="text-fs-13 text-kn-text-2"> · diajukan {formatDate(d.created_at)}</span></p>
+              <span className="flex flex-wrap items-center gap-2">{tombolSetoran(d, { tolakJuga: true })}</span>
+            </div>
+            {d.note && <p className="mt-1 break-words text-fs-13 text-kn-text-2">Catatan: {d.note}</p>}
+            {alasan && <p className="mt-1 text-fs-13 text-kn-text-2">{alasan}</p>}
+          </section>
+        ))}
+        <ResponsiveTable testId="cth-holdings-table" rows={data.items} loading={data.state === "loading" && !data.items.length} error={data.error} onRetry={muat}
+          rowTestId={(x) => `cth-holding-row-${x.id}`} what="kwitansi" empty="Tidak ada kwitansi tunai yang belum disetor."
+          columns={[
+            { key: "receipt_number", header: "Kwitansi", mobile: "title", render: (x) => (
+              <DocLink docType="ar_receipt" docId={x.receipt_id} number={x.receipt_number} entityId={x.entity_id} perms={perms} testId={`cth-holding-kwitansi-${x.id}`} />) },
+            { key: "number", header: "No. titipan", mobile: "subtitle" },
+            { key: "customer_name", header: "Pelanggan", lebar: 180 },
+            { key: "received_at", header: "Diterima", render: (x) => formatDate(x.received_at) },
+            { key: "amount", header: "Jumlah (Rp)", align: "right", render: (x) => <Angka v={x.amount} /> },
+            { key: "outstanding", header: "Belum disetor (Rp)", align: "right", mobile: "amount", render: (x) => <Angka v={x.outstanding} tebal /> },
+            { key: "status", header: "Status", mobile: "badge", render: (x) => (x.overdue
+              ? <OverduePill testId={`cth-holding-overdue-${x.id}`} /> : <StatusPill status={x.status} testId={`cth-holding-status-${x.id}`} />) },
+          ]}
+          footer={data.total > PAGE_SIZE ? <PaginationBar page={page} pageSize={PAGE_SIZE} total={data.total} hasMore={page * PAGE_SIZE < data.total}
+            loading={data.state === "loading"} onPrev={() => setPage((p) => Math.max(1, p - 1))} onNext={() => setPage((p) => p + 1)}
+            testId="cth-holdings-pager" label="kwitansi" /> : null} />
+      </div>
+    </DetailPopup>
   );
 }

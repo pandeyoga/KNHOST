@@ -440,7 +440,7 @@ describe("D1 — daftar Kas Kecil", () => {
     expect(q("pc-tenggat-ca_t")).toBeNull();
     expect(q("pc-tenggat-ca_d")).toBeNull();
     expect(txt(q("pc-row-ca_l"))).toContain("Andi Sopir");
-    expect(txt(q("pc-row-stage-sub-ca_x"))).toBe("Dibatalkan");
+    expect(txt(q("pc-row-stage-ca_x"))).toBe("Dibatalkan");
   });
 
   test("buka baris → rincian dimuat ulang dari server (bisa_ajukan); sesudah aksi pun dimuat ulang", async () => {
