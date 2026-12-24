@@ -11,6 +11,7 @@ jest.mock("../../services/confirmService", () => ({ __esModule: true, askConfirm
 jest.mock("../../utils/feedback", () => ({ notifySuccess: jest.fn(), notifyError: jest.fn() }));
 
 import KeepPendingPanel from "../sales_admin/KeepPendingPanel";
+import { barisUnduhBarang, barisUnduhPesanan, unduhBarang } from "../sales_admin/keepPendingKolom";
 import { setAccessContext } from "../../config/roles";
 import { notifySuccess } from "../../utils/feedback";
 import { kalimatBatas, sisaWaktu } from "../../utils/keepPending";
@@ -44,10 +45,12 @@ const DATA = {
   keep: KEEP.map((o) => ({ ...o, barang: [{ product_id: "p1", product_name: "Denim Biru", unit: "yard", ditahan: 60, kurang: 0 }] })),
   keep_products: [{ product_id: "p1", product_name: "Denim Biru", sku: "DN-01", color: "Biru", unit: "yard", qty: 120, qty_jalan: 0, di_jalan: 0, so_count: 2,
     orders: KEEP.map((o) => ({ ...o, qty: 60, di_jalan: 0, rolls: 1 })) }],
-  pending: [{ product_id: "p2", product_name: "Katun Putih", sku: "KT-02", color: "Putih", unit: "meter", short_qty: 80, so_count: 1, eta: "2027-01-05", belum_terjadwal: 30,
+  pending: [{ product_id: "p2", product_name: "Katun Putih", sku: "KT-02", color: "Putih", unit: "meter", short_qty: 80, so_count: 1, eta: "2099-01-05",
+    terikat: 35, perkiraan: 5, ditahan_lot: 10, belum_ada_pasokan: 30,
     orders: [{ ...so(3, { status: "waiting_stock", sampai: "", jenis_batas: "", bisa: { ...BISA, perpanjang: false, lepas: false } }), short_qty: 80, supply: [],
-      kedatangan: [{ source: "po", label: "PO", number: "KSC/PO-9", eta: "2027-01-05", qty: 50 }], belum_terjadwal: 30 }] }],
-  pending_orders: [{ ...so(3, { status: "waiting_stock", sampai: "", jenis_batas: "" }), eta: "2027-01-05", barang: [{ product_id: "p2", product_name: "Katun Putih", unit: "meter", ditahan: 0, kurang: 80 }] }],
+      kedatangan: [{ source: "po", label: "PO", number: "KSC/PO-9", eta: "2099-01-05", qty: 40, terikat: 35 }],
+      terikat: 35, perkiraan: 5, ditahan_lot: 10, belum_ada_pasokan: 30 }] }],
+  pending_orders: [{ ...so(3, { status: "waiting_stock", sampai: "", jenis_batas: "" }), eta: "2099-01-05", barang: [{ product_id: "p2", product_name: "Katun Putih", unit: "meter", ditahan: 0, kurang: 80, terikat: 35, belum_ada_pasokan: 30 }] }],
   belum_verifikasi: KEEP, in_transit: [],
 };
 const PENUH = { role: "sales", permissions: { order: ["view", "update"] } };
@@ -64,17 +67,37 @@ test("per barang: jumlah ditahan, siapa saja yang menahan, dan batas waktu dari 
   expect(q("kp-keep-row-p1").textContent).toMatch(/120 yard/);
   await klik(q("kp-keep-row-p1"));
   const isi = q("kp-barang").textContent;
+  expect(isi).not.toContain("Sales Rina");   // satu sales saja: namanya tidak diulang di tiap baris
   expect(isi).toContain("KSC/SO-1"); expect(isi).toContain("Toko 2"); expect(isi).toContain("60 yard"); expect(isi).toContain("jam lagi");
 });
 
-test("Pending per barang menyebut kedatangan yang ditunggu dan yang belum ada kedatangannya", async () => {
+test("Pending: yang sudah terikat ke kedatangan terbaca beda dari yang belum ada pasokannya", async () => {
   setAccessContext(PENUH); mockGet.mockResolvedValue({ data: DATA });
   await mount(<KeepPendingPanel selectedEntity="ent_ksc" />);
   await klik(q("kp-count-pending"));
-  expect(q("kp-pending-row-p2").textContent).toMatch(/80 meter/);
+  const baris = q("kp-pending-row-p2").textContent;
+  expect(baris).toMatch(/80 meter/); expect(baris).toMatch(/35 meter terikat/); expect(baris).toMatch(/5 meter perkiraan/);
+  expect(baris).toMatch(/30 meter/); expect(baris).toMatch(/10 meter di lot lain/);
   await klik(q("kp-pending-row-p2"));
-  expect(q("kp-barang").textContent).toMatch(/50 meter dari PO KSC\/PO-9/);
-  expect(q("kp-barang").textContent).toMatch(/30 meter belum ada kedatangan/);
+  const isi = q("kp-barang").textContent;
+  expect(isi).toMatch(/35 meter terikat ke PO KSC\/PO-9, 05 Jan/);
+  expect(isi).toMatch(/5 meter perkiraan dari PO KSC\/PO-9/);
+  expect(isi).toMatch(/10 meter di lot lain, menunggu persetujuan toko/);
+  expect(q("kp-tanpa-pasokan-so3").textContent).toBe("30 meter belum ada pasokannya");
+  expect(q("kp-tanpa-pasokan-so3").className).toContain("text-kn-danger-text");
+});
+
+test("Pending per pesanan menyebut bagian yang belum ada pasokannya; unduhan memuat angkanya terpisah", async () => {
+  setAccessContext(PENUH); mockGet.mockResolvedValue({ data: DATA });
+  await mount(<KeepPendingPanel selectedEntity="ent_ksc" />);
+  await klik(q("kp-count-pending"));
+  await klik(q("kp-lihat")); await klik([...document.body.querySelectorAll('[role="option"]')].find((o) => o.textContent.includes("Per pesanan")));
+  expect(q("kp-pending-row-so3").textContent).toMatch(/Katun Putih80 meter ditunggu30 meter belum ada pasokannya/);
+  expect(barisUnduhPesanan(DATA.pending_orders, "pending")[0].isi).toBe("Katun Putih: 80 meter ditunggu, 30 meter belum ada pasokannya");
+  const [baris] = barisUnduhBarang(DATA.pending, "pending");
+  expect([baris.jumlah, baris.terikat, baris.perkiraan, baris.lot_lain, baris.belum_ada]).toEqual([80, 35, 5, 10, 30]);
+  expect(unduhBarang("pending").map((k) => k.key)).toEqual(expect.arrayContaining(["terikat", "perkiraan", "lot_lain", "belum_ada"]));
+  expect(unduhBarang("keep").map((k) => k.key)).not.toContain("terikat");
 });
 
 test("perpanjang mengirim batas yang terlihat di layar, lalu daftar dimuat ulang", async () => {

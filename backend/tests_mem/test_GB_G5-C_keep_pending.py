@@ -19,7 +19,7 @@ from core_utils import now_iso
 
 pytestmark = pytest.mark.anyio
 KSC = "ent_ksc"
-MERAH, BIRU = "prd_g5c_merah", "prd_g5c_biru"
+MERAH, BIRU, HIJAU = "prd_g5c_merah", "prd_g5c_biru", "prd_g5c_hijau"
 
 
 def _lalu(hari: float) -> str:
@@ -41,7 +41,7 @@ def _so(sid, sales, *, umur=3.0, status="reserved", **lain):
 
 
 def _item(pid, qty, *, ada=0.0, kurang=0.0):
-    return {"product_id": pid, "product_name": "Kain Merah" if pid == MERAH else "Kain Biru", "sku": pid.upper(),
+    return {"product_id": pid, "product_name": {MERAH: "Kain Merah", BIRU: "Kain Biru", HIJAU: "Kain Hijau"}[pid], "sku": pid.upper(),
             "quantity": qty, "base_quantity": qty, "base_unit": "yard", "reserved_qty": ada, "backorder_qty": kurang}
 
 
@@ -140,7 +140,57 @@ async def test_pending_per_barang_menyebut_kedatangan(klien, kepala_admin, dunia
     per = {o["order_id"]: o for o in p["orders"]}
     datang = {k: [(a["number"], a["eta"], a["qty"]) for a in v["kedatangan"]] for k, v in per.items()}
     assert datang == {"so_g5c_k2": [("PO-MERAH", "2027-01-05", 20)], "so_g5c_w1": [("PO-MERAH", "2027-01-05", 50)]}
-    assert {k: v["belum_terjadwal"] for k, v in per.items()} == {"so_g5c_k2": 0, "so_g5c_w1": 50}
+    assert {k: v["belum_ada_pasokan"] for k, v in per.items()} == {"so_g5c_k2": 0, "so_g5c_w1": 50}
+
+
+def _bagian(x):
+    return tuple(x[k] for k in ("short_qty", "terikat", "perkiraan", "ditahan_lot", "belum_ada_pasokan"))
+
+
+async def test_terikat_beda_dari_belum_ada_pasokan(klien, kepala_admin, db, dunia):
+    """Kedatangan yang sudah diikat ke pesanan (`backorders[].kedatangan`, G5-B) terbaca sendiri, dan jumlah per barang utuh.
+
+    Hitungan tangan kain hijau (PO-HIJAU 70 yard): T1 paling tua 40 tanpa ikatan · T2 60, 50 di antaranya terikat ·
+    T3 15, 10 di antaranya ada di lot lain dan menunggu persetujuan toko.
+      T2 memegang 50 (tidak direbut T1) → sisa 20 menjadi perkiraan T1.
+      T1 0 terikat + 20 perkiraan + 20 belum ada · T2 50 + 10 belum ada · T3 10 lot + 5 belum ada
+      jumlah 115 = 50 terikat + 20 perkiraan + 10 lot lain + 35 belum ada pasokannya."""
+    ani, budi = dunia["ani"], dunia["budi"]
+    ikat = {"source": "po", "doc_id": "po_g5c_hijau", "label": "PO", "number": "PO-HIJAU", "eta": "2027-02-01", "qty": 50, "at": _lalu(1)}
+    await db.products.insert_one({"id": HIJAU, "sku": HIJAU.upper(), "name": "Kain Hijau", "color": "Hijau", "base_unit": "yard",
+                                  "status": "active", "price": 10_000, "created_at": now_iso()})
+    await db.purchase_orders.insert_one({
+        "id": "po_g5c_hijau", "po_number": "PO-HIJAU", "entity_id": KSC, "status": "pending", "warehouse_id": "wh_g5c",
+        "expected_delivery_date": "2027-02-01", "created_at": now_iso(),
+        "items": [{"product_id": HIJAU, "quantity": 70, "received_qty": 0, "unit": "yard"}]})
+    await db.sales_orders.insert_many([
+        _so("so_g5c_t1", ani, umur=5, status="waiting_stock", items=[_item(HIJAU, 40, kurang=40)], has_backorder=True,
+            backorders=[_kurang("t1", HIJAU, 40)]),
+        _so("so_g5c_t2", budi, umur=1, status="waiting_stock", items=[_item(HIJAU, 60, kurang=60)], has_backorder=True,
+            backorders=[{**_kurang("t2", HIJAU, 60), "kedatangan": [ikat]}]),
+        _so("so_g5c_t3", ani, umur=0.5, status="waiting_stock", items=[_item(HIJAU, 15, kurang=15)], has_backorder=True,
+            backorders=[{**_kurang("t3", HIJAU, 15), "lot_hold": {"qty": 10, "lots": ["L9"], "at": now_iso()}}])])
+    try:
+        d = await _ambil(klien, kepala_admin)
+        p = next(x for x in d["pending"] if x["product_id"] == HIJAU)
+        per = {o["order_id"]: o for o in p["orders"]}
+        assert {k: _bagian(v) for k, v in per.items()} == {
+            "so_g5c_t1": (40, 0, 20, 0, 20), "so_g5c_t2": (60, 50, 0, 0, 10), "so_g5c_t3": (15, 0, 0, 10, 5)}
+        assert _bagian(p) == (115, 50, 20, 10, 35) and sum(_bagian(p)[1:]) == p["short_qty"]
+        assert [(k["number"], k["eta"], k["qty"], k["terikat"]) for k in per["so_g5c_t2"]["kedatangan"]] == [("PO-HIJAU", "2027-02-01", 50, 50)]
+        assert [(k["qty"], k["terikat"]) for k in per["so_g5c_t1"]["kedatangan"]] == [(20, 0)]
+        # per pesanan: angka yang sama, dan sama pula dengan rincian pesanannya
+        t2 = next(k for k in d["pending_orders"] if k["order_id"] == "so_g5c_t2")
+        assert [(b["kurang"], b["terikat"], b["belum_ada_pasokan"]) for b in t2["barang"]] == [(60, 50, 10)] and t2["eta"] == "2027-02-01"
+        r = (await klien.get("/api/sales-orders/so_g5c_t2", headers=kepala_admin)).json()["pasokan"][0]
+        assert (r["kurang"], r["dari_kedatangan"], r["belum_ada_pasokan"]) == (60, 50, 10)
+        # kedatangannya batal → ikatannya tidak lagi disebut, jumlah yang ditunggu tetap
+        await db.purchase_orders.update_one({"id": "po_g5c_hijau"}, {"$set": {"status": "cancelled"}})
+        p = next(x for x in (await _ambil(klien, kepala_admin))["pending"] if x["product_id"] == HIJAU)
+        assert _bagian(p) == (115, 0, 0, 10, 105) and p["eta"] == ""
+    finally:
+        await db.sales_orders.delete_many({"id": {"$in": ["so_g5c_t1", "so_g5c_t2", "so_g5c_t3"]}})
+        await db.purchase_orders.delete_one({"id": "po_g5c_hijau"})
 
 
 async def test_tiap_pesanan_satu_keadaan(klien, kepala_admin, dunia):

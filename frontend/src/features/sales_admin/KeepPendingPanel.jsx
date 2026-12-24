@@ -18,8 +18,8 @@ import SearchInput from "../../components/SearchInput";
 import { soTrackerLink } from "./workDeskApi";
 import { useAksiKeep } from "./keepPendingAksi";
 import {
-  UNDUH_BARANG, UNDUH_PESANAN, barisUnduhBarang, barisUnduhPesanan, kolomBelum, kolomKeepBarang, kolomPemegang, kolomPendingBarang,
-  kolomPesanan,
+  UNDUH_PESANAN, barisUnduhBarang, barisUnduhPesanan, kolomBelum, kolomKeepBarang, kolomPemegang, kolomPendingBarang,
+  kolomPesanan, ringkasAsal, unduhBarang,
 } from "./keepPendingKolom";
 
 const KOSONG = {
@@ -71,7 +71,7 @@ function KeepPendingIsi({ selectedEntity = "all", onOpenDocument, testPrefix: tp
   const dibuka = perBarang && barang ? isi.find((b) => b.product_id === barang) : null;
   const kolom = keadaan === "belum" ? kolomBelum(tp, isi) : perBarang ? (keadaan === "keep" ? kolomKeepBarang(isi) : kolomPendingBarang()) : kolomPesanan(keadaan, tp, isi);
   const unduh = perBarang
-    ? { columns: UNDUH_BARANG, rows: barisUnduhBarang(d.pageRows, keadaan), fetchAll: async () => barisUnduhBarang(d.shown, keadaan) }
+    ? { columns: unduhBarang(keadaan), rows: barisUnduhBarang(d.pageRows, keadaan), fetchAll: async () => barisUnduhBarang(d.shown, keadaan) }
     : { columns: UNDUH_PESANAN, rows: barisUnduhPesanan(d.pageRows, keadaan), fetchAll: async () => barisUnduhPesanan(d.shown, keadaan) };
 
   const pesanGagal = <ErrorNotice message={gagal} onDismiss={() => setGagal("")} testId={`${tp}-error`} />;
@@ -103,7 +103,7 @@ function KeepPendingIsi({ selectedEntity = "all", onOpenDocument, testPrefix: tp
           exportSpec={{ dataset: "sales_orders", label: `pesanan-${keadaan === "belum" ? "belum-diverifikasi" : keadaan}`, search: d.q,
             screenFilter: `keep_pending:${keadaan === "keep" && perBarang ? "keep_barang" : keadaan}` }} />} />
       <DetailPopup open={!!dibuka} onClose={() => setBarang("")} testId={`${tp}-barang`} maxWidth="max-w-5xl" title={dibuka?.product_name}
-        subtitle={dibuka && `${keadaan === "keep" ? `${formatQty(dibuka.qty)} ${dibuka.unit} ditahan` : `${formatQty(dibuka.short_qty)} ${dibuka.unit} ditunggu`} untuk ${dibuka.so_count} pesanan`}>
+        subtitle={dibuka && `${keadaan === "keep" ? `${formatQty(dibuka.qty)} ${dibuka.unit} ditahan` : `${formatQty(dibuka.short_qty)} ${dibuka.unit} ditunggu`} untuk ${dibuka.so_count} pesanan${keadaan === "pending" ? `: ${ringkasAsal(dibuka)}` : ""}`}>
         {dibuka && pesanGagal}
         {dibuka && (
           <ResponsiveTable testId={`${tp}-pemegang`} columns={kolomPemegang(keadaan, dibuka.unit, tp, dibuka.orders)} rows={dibuka.orders} rowKey="order_id"

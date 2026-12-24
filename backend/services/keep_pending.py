@@ -11,7 +11,8 @@ ada yang ditunggu, selain itu Keep, dan barisnya menyebut kedua jumlahnya.
 Sumber angka:
 * ditahan = roll nyata (`reserved_ref` pesanan itu atau pindahan untuk pesanan itu, dan panjang di `length_reservations`).
   Pesanan lama yang pembagian stoknya tidak mencatat roll dibaca dari jumlah pembagiannya;
-* ditunggu = `backorders` pesanan; kedatangannya dari `pasokan_bebas.baris` (pembagian yang sama dengan info stok sales).
+* ditunggu = `backorders` pesanan; kedatangannya dari `pasokan_bebas` (pembagian yang sama dengan info stok sales dan rincian
+  pesanan). Yang sudah terikat ke kedatangan disebut terpisah dari yang belum ada pasokannya.
 """
 from __future__ import annotations
 
@@ -144,15 +145,35 @@ def kekurangan(o: Dict[str, Any]) -> Dict[str, float]:
     return out
 
 
-async def _kedatangan(ids: List[str]) -> Dict[Tuple[str, str], List[Dict[str, Any]]]:
-    """{(pesanan, barang): kedatangan yang dibagikan kepadanya} — antreannya dihitung dari SEMUA pesanan yang menunggu."""
-    from services import pasokan_bebas
-    out: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
-    for r in await pasokan_bebas.baris(ids):
-        for u in r.get("untuk") or []:
-            out.setdefault((u["so_id"], r["product_id"]), []).append(
-                {"source": r["source"], "label": r["label"], "number": r.get("number") or "", "eta": (r.get("eta") or "")[:10],
-                 "qty": u["qty"]})
+PASOKAN = ("terikat", "perkiraan", "ditahan_lot", "belum_ada_pasokan")
+
+
+async def _pasokan(orders: List[Dict[str, Any]], kurang: Dict[str, Dict[str, float]]) -> Dict[Tuple[str, str], Dict[str, Any]]:
+    """{(pesanan, barang): dari mana kekurangannya akan ditutup}. Pembagiannya sama dengan rincian pesanan
+    (`pasokan_bebas.pasokan_pesanan`), dihitung dari SEMUA pesanan yang menunggu. Jumlah empat bagian = yang ditunggu:
+      terikat            kedatangannya sudah diikat ke pesanan ini saat disimpan; pesanan lain tidak bisa mengambilnya
+      perkiraan          kebagian menurut antrean, belum diikat
+      ditahan_lot        barangnya ada di lot lain, menunggu persetujuan toko
+      belum_ada_pasokan  belum ada kedatangan yang bisa menutupnya"""
+    from services import pasokan_bebas as pb
+    per_barang: Dict[str, List[Dict[str, Any]]] = {}
+    for r in await pb.baris(sorted({p for k in kurang.values() for p in k})):
+        per_barang.setdefault(r["product_id"], []).append(r)
+    out: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    for o in orders:
+        if o["id"] not in kurang:
+            continue
+        rows = [r for p in kurang[o["id"]] for r in per_barang.get(p, [])]
+        for p in await pb.pasokan_pesanan(o, rows):
+            sumber = [r for r in per_barang.get(p["product_id"], []) if pb.bagian(r, o["id"]) > pb.EPS]
+            datang = [{k: d[k] for k in ("source", "label", "number", "eta", "qty")} | {"terikat": round(min(d["qty"], sum(
+                j["qty"] for j in r.get("dijanjikan") or [] if j["so_id"] == o["id"])), 2)} for d, r in zip(p["kedatangan"], sumber)]
+            ikat = round(sum(d["terikat"] for d in datang), 2)
+            out[(o["id"], p["product_id"])] = {
+                "terikat": ikat, "perkiraan": round(p["dari_kedatangan"] - ikat, 2), "ditahan_lot": p["ditahan_lot"],
+                "belum_ada_pasokan": p["belum_ada_pasokan"], "kedatangan": datang}
+        for pid, n in kurang[o["id"]].items():   # pesanan yang belum masuk antrean (draf lama): belum ada yang menutupnya
+            out.setdefault((o["id"], pid), {**dict.fromkeys(PASOKAN, 0.0), "belum_ada_pasokan": n, "kedatangan": []})
     return out
 
 
@@ -193,7 +214,7 @@ async def isi(scope: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
     batas, sekarang = await batas_pt(entity_id), datetime.now(timezone.utc)
     tahan = await ditahan(orders)
     kurang = {o["id"]: k for o in orders if (k := kekurangan(o))}
-    datang = await _kedatangan(sorted({p for k in kurang.values() for p in k}))
+    asal = await _pasokan(orders, kurang)
     pids = sorted({p for d in (*tahan.values(), *kurang.values()) for p in d})
     kain = {p["id"]: p async for p in db.products.find({"id": {"$in": pids}}, {
         "_id": 0, "id": 1, "name": 1, "sku": 1, "color": 1, "base_unit": 1})}
@@ -220,19 +241,20 @@ async def isi(scope: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
             k["qty"], k["di_jalan"] = round(k["qty"] + r["qty"], 2), round(k["di_jalan"] + r["di_jalan"], 2)
             k["orders"].append({**baris, "qty": r["qty"], "di_jalan": r["di_jalan"], "rolls": r["rolls"], "sejak": r["sejak"]})
         for pid, n in kur.items():
-            p = pending.setdefault(pid, {**barang(o, pid), "short_qty": 0.0, "orders": []})
+            p = pending.setdefault(pid, {**barang(o, pid), "short_qty": 0.0, **dict.fromkeys(PASOKAN, 0.0), "orders": []})
             p["short_qty"] = round(p["short_qty"] + n, 2)
-            kd = datang.get((o["id"], pid), [])
-            p["orders"].append({**baris, "short_qty": n, "sejak": o.get("created_at") or "", "kedatangan": kd,
-                                "belum_terjadwal": round(max(n - sum(x["qty"] for x in kd), 0.0), 2),
+            for k in PASOKAN:
+                p[k] = round(p[k] + asal[(o["id"], pid)][k], 2)
+            p["orders"].append({**baris, "short_qty": n, "sejak": o.get("created_at") or "", **asal[(o["id"], pid)],
                                 "supply": await p04._supply_refs(o, pid)})
         if baris["belum_verifikasi"]:
             belum.append({**baris, "also_pending": bool(kur)})
-        isi_barang = [{**barang(o, pid), "ditahan": (ada.get(pid) or {}).get("qty", 0.0), "kurang": kur.get(pid, 0.0)}
+        isi_barang = [{**barang(o, pid), "ditahan": (ada.get(pid) or {}).get("qty", 0.0), "kurang": kur.get(pid, 0.0),
+                       **{k: (asal.get((o["id"], pid)) or {}).get(k, 0.0) for k in PASOKAN}}
                       for pid in dict.fromkeys([*ada, *kur])]
         sejak = min((r["sejak"] for r in ada.values() if r["sejak"]), default="")
         if kur:
-            eta = min((x["eta"] for pid in kur for x in datang.get((o["id"], pid), []) if x["eta"]), default="")
+            eta = min((x["eta"] for pid in kur for x in asal[(o["id"], pid)]["kedatangan"] if x["eta"]), default="")
             per_pesanan["pending"].append({**baris, "barang": isi_barang, "sejak": sejak, "eta": eta})
         elif ada and o["status"] in BELUM_JALAN:
             per_pesanan["keep"].append({**baris, "barang": isi_barang, "sejak": sejak})
@@ -246,7 +268,6 @@ async def isi(scope: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
     for p in pending.values():
         p["so_count"] = len(p["orders"])
         p["eta"] = min((x["eta"] for r in p["orders"] for x in r["kedatangan"] if x["eta"]), default="")
-        p["belum_terjadwal"] = round(sum(r["belum_terjadwal"] for r in p["orders"]), 2)
         p["supply_unknown_eta"] = any(not s.get("eta") for r in p["orders"] for s in r["supply"])
     keep_products = sorted((k for k in keep.values() if k["orders"]), key=lambda k: dekat(k["orders"][0]))
     pend_list = sorted(pending.values(), key=lambda p: -p["so_count"])
