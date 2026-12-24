@@ -36,6 +36,10 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 24 Des: e-katalog hanya menawarkan mutu A. Barang BS, pesanan khusus, barang yang sudah diganti, dan barang eksklusif toko lain tidak
   ikut. Katalog berharga wajib memilih pelanggan. Bila stok kosong dan belum ada perkiraan datang, tertulis "Tanya ketersediaan".
   "Perbarui isi" memakai tautan yang sama dan memulai lagi masa berlakunya. Yang boleh membuat: Admin, Manajer, Finance, Admin Sales, Sales.
+- 24 Des: Dasbor Penjualan memakai dua angka. Pesanan = nilai pesanan tanpa PPN, tanpa batal dan sample. Terkirim = kiriman dikurangi
+  retur dan koreksi. Pesanan yang dibagi beberapa sales dihitung menurut bagiannya. Beranda, laporan penjualan, rincian toko, analitik,
+  dan Tanya KN ikut definisi ini, jadi angkanya bisa berbeda dari sebelumnya. KPI, komisi, dan insentif nilainya tidak berubah.
+  Finance dan Admin Sales ikut mendapat izin dasbor.
 
 ## Temuan di luar unit
 
