@@ -16,6 +16,7 @@ import ListToolbar from "../../components/ListToolbar";
 import OkNotice from "../../components/OkNotice";
 import PaginationBar, { propHalaman } from "../../components/PaginationBar";
 import ResponsiveTable from "../../components/ResponsiveTable";
+import { angkaRp } from "../finance/ReportTable";
 import SearchInput from "../../components/SearchInput";
 import StatusBadge from "../../components/StatusBadge";
 import { PageHeader } from "../../components/ListPageParts";
@@ -146,13 +147,13 @@ export default function InputTaxView({ currentUser, selectedEntity, focusDoc, on
     { key: "number", header: "Nomor", mobile: "subtitle", render: (v) => <b className="text-kn-action">{v.number}</b> },
     { key: "nsfp", header: "NSFP", priority: 1,
       render: (v) => <span className="tabular-nums" data-testid={`it-nsfp-${v.id}`}>{v.nsfp_display || v.nsfp || "—"}</span> },
-    { key: "supplier_name", header: "Supplier", mobile: "title" },
+    { key: "supplier_name", header: "Supplier", mobile: "title", lebar: 210 },
     { key: "period", header: "Masa", priority: 2, render: (v) => fmtPeriod(v.period) },
     { key: "bill", header: "Tagihan", priority: 4, render: (v) => (
       <DocLink docType="vendor_bill" docId={v.bill_id || v.vendor_bill_id} number={v.bill_number} entityId={v.entity_id}
         perms={currentUser?.permissions} testId={`it-bill-${v.id}`} />) },
-    { key: "dpp", header: "DPP", align: "right", priority: 3, render: (v) => formatCurrency(v.dpp) },
-    { key: "ppn_amount", header: "PPN", align: "right", mobile: "amount", render: (v) => <b>{formatCurrency(v.ppn_amount)}</b> },
+    { key: "dpp", header: "DPP (Rp)", align: "right", priority: 3, render: (v) => angkaRp(v.dpp) },
+    { key: "ppn_amount", header: "PPN (Rp)", align: "right", mobile: "amount", render: (v) => <b>{angkaRp(v.ppn_amount)}</b> },
     { key: "status", header: "Status", mobile: "badge", render: (v) => <StatusBadge domain="input_tax" status={v.status} /> },
   ];
   const disaring = Boolean(q || status || period);

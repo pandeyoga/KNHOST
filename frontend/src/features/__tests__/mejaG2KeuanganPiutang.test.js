@@ -44,7 +44,11 @@ jest.mock("../../components/KNMonthPicker", () => ({
   default: (p) => <input data-testid={p["data-testid"]} value={p.value || ""} onChange={(e) => p.onChange?.(e.target.value)} />,
   formatPeriodId: (v) => v,
 }));
-jest.mock("../../components/PaginationBar", () => (p) => <div data-testid={p.testId}>{p.total}</div>);
+jest.mock("../../components/PaginationBar", () => ({
+  __esModule: true,
+  default: (p) => <div data-testid={p.testId}>{p.total}</div>,
+  propHalaman: (h) => ({ page: h.page, total: h.total }),
+}));
 
 /* eslint-disable import/first */
 import ARAgingDetail from "../finance/ARAgingDetail";

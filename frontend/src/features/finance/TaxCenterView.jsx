@@ -363,10 +363,11 @@ function PphTab({ pph, entSpecific, canManage, onRecord, entityId, period, onRel
   const items = pph?.items || [];
   const columns = [
     { key: "name", header: "Butir PPh", mobile: "title", lebar: 320, render: (it) => <b title={sumberPph(it)}>{it.name}</b> },
-    { key: "basis", header: "Asal angka", mobile: "subtitle", render: (it) => BASIS_LABEL[it.basis] || it.basis },
+    { key: "basis", header: "Asal angka", mobile: "subtitle",
+      render: (it) => <span data-testid={`tax-pph-basis-${it.code}`}>{BASIS_LABEL[it.basis] || it.basis}{it.basis === "payroll" ? ", bruto kena pajak" : ""}</span> },
     { key: "rate", header: "Tarif", align: "right", render: (it) => (it.basis === "payroll" ? "Tarif efektif" : `${String(it.rate).replace(".", ",")}%`) },
     { key: "dpp", header: "Dasar", align: "right",
-      render: (it) => <span title={it.basis === "payroll" ? "Bruto kena pajak" : undefined}>{formatCurrency(it.dpp)}</span> },
+      render: (it) => formatCurrency(it.dpp) },
     { key: "amount", header: "PPh terutang", align: "right", mobile: "amount", render: (it) => <b>{formatCurrency(it.amount)}</b> },
     { key: "selisih", header: "Beda dengan buku besar", align: "right",
       render: (it) => (Math.abs(Number(it.selisih || 0)) >= 0.01

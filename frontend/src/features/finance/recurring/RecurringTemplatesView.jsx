@@ -100,12 +100,12 @@ export default function RecurringTemplatesView({ kind = "tagihan", currentUser, 
             text="Dari templat, draf lahir sendiri tiap bulan; tidak ada yang tercatat sebelum diajukan dan disetujui." />
         )}
         columns={[
-          { key: "name", header: "Templat", mobile: "title", render: (t) => <b className="text-kn-action">{t.name}</b> },
+          { key: "name", header: "Templat", mobile: "title", lebar: 230, render: (t) => <b className="text-kn-action">{t.name}</b> },
           { key: "uraian", header: kind === "tagihan" ? "Pemasok" : "Uraian", mobile: "subtitle", lebar: 300, render: uraian },
           { key: "total", header: "Nominal tiap bulan", align: "right", mobile: "amount",
             render: (t) => <><b>{formatCurrency(t.total)}</b>{t.nominal_mode === "perkiraan" ? " perkiraan" : ""}</> },
-          { key: "hari_terbit", header: "Terbit tiap tanggal", render: (t) => `Tanggal ${t.hari_terbit}` },
-          { key: "berakhir", header: "Berlaku sampai", priority: 4, render: (t) => (t.berakhir ? formatDate(t.berakhir) : "Tanpa batas") },
+          { key: "hari_terbit", header: "Terbit tiap", render: (t) => `Tanggal ${t.hari_terbit}` },
+          { key: "berakhir", header: "Berakhir", priority: 4, render: (t) => (t.berakhir ? formatDate(t.berakhir) : "—") },
           { key: "draf_terakhir", header: "Draf terakhir", priority: 3, render: (t) => <span data-testid={`recurring-last-${t.id}`}>{teksDrafTerakhir(t.draf_terakhir)}</span> },
           { key: "next_period", header: "Berikutnya", priority: 2, render: (t) => (t.status === "selesai" ? "—" : labelPeriode(t.next_period)) },
           { key: "status", header: "Status", mobile: "badge", render: (t) => <StatusBadge domain="recurring" status={t.status} testId={`recurring-status-${t.id}`} /> },

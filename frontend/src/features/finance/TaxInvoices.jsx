@@ -16,6 +16,7 @@ import FilterSelect from "../../components/FilterSelect";   // pola UI 16 Nov �
 import ListToolbar from "../../components/ListToolbar";
 import PaginationBar, { propHalaman } from "../../components/PaginationBar";
 import ResponsiveTable from "../../components/ResponsiveTable";
+import { angkaRp } from "./ReportTable";
 import RowMenu from "../../components/RowMenu";
 import SearchInput from "../../components/SearchInput";
 import StatusBadge from "../../components/StatusBadge";
@@ -257,15 +258,15 @@ export default function TaxInvoices({ currentUser = {}, focusDoc, onClearFocus }
 
   const columns = [
     { key: "number", header: "Nomor", mobile: "subtitle", render: (f) => <b className="text-kn-action">{f.number}</b> },
-    { key: "customer_name", header: "Pembeli", mobile: "title", lebar: 300,
+    { key: "customer_name", header: "Pembeli", mobile: "title", lebar: 230,
       render: (f) => <span title={f.customer_name}>{f.customer_name || "—"} <DataKurang fkt={f} onOpen={openCustomer} /></span> },
     { key: "source", header: "Sumber", priority: 2, lebar: 190, render: (f) => <SumberFaktur fkt={f} perms={perms} /> },
     { key: "nsfp", header: "NSFP", priority: 1,
       render: (f) => <span data-testid={`fkt-nsfp-text-${f.id}`} className={f.nsfp ? "tabular-nums" : "text-kn-warning-text"}>{f.nsfp || "Belum diisi"}</span> },
     // Keputusan pemilik K-03 (26 Okt) — DPP = harga sebelum PPN; DPP nilai lain (11/12) dibaca di rincian faktur.
-    { key: "dpp", header: "DPP", align: "right", priority: 3, render: (f) => <span data-testid={`fkt-dpp-${f.id}`}>{formatCurrency(docDpp(f))}</span> },
-    { key: "ppn", header: "PPN", align: "right", priority: 4, render: (f) => <span data-testid={`fkt-ppn-${f.id}`}>{formatCurrency(f.ppn_amount)}</span> },
-    { key: "total", header: "Total", align: "right", mobile: "amount", render: (f) => <b data-testid={`fkt-total-${f.id}`}>{formatCurrency(f.grand_total)}</b> },
+    { key: "dpp", header: "DPP (Rp)", align: "right", priority: 3, render: (f) => <span data-testid={`fkt-dpp-${f.id}`}>{angkaRp(docDpp(f))}</span> },
+    { key: "ppn", header: "PPN (Rp)", align: "right", priority: 4, render: (f) => <span data-testid={`fkt-ppn-${f.id}`}>{angkaRp(f.ppn_amount)}</span> },
+    { key: "total", header: "Total (Rp)", align: "right", mobile: "amount", render: (f) => <b data-testid={`fkt-total-${f.id}`}>{angkaRp(f.grand_total)}</b> },
     { key: "status", header: "Status", mobile: "badge", render: (f) => <StatusFaktur status={f.status} /> },
   ];
   const disaring = Boolean(search || filter !== "all");

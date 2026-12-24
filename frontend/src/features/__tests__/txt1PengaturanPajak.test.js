@@ -120,7 +120,7 @@ test("Faktur Keluaran: status ikon+teks, lencana data belum lengkap, rincian atu
     "/settings/effective": (cfg) => ({ tax: { kode_transaksi_diizinkan: cfg?.params?.entity_id === "ent_ksc" ? ["01", "04", "08"] : [] } }) });
   await mount(<TaxInvoices currentUser={{ role: "admin", permissions: { tax_invoice: ["*"] } }} />);
   const pill = q("fkt-status");
-  expect(pill.className).toMatch(/status-pill/);
+  expect(pill.className).toMatch(/kn-badge/);
   expect(pill.querySelector("svg")).not.toBeNull();             // ikon + teks + warna
   expect(q("fkt-incomplete-f1").textContent).toMatch(/Data pajak belum lengkap/);
   await click(q("fkt-row-f1"));                                 // G7-L5 — klik baris = rincian
