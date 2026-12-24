@@ -19,13 +19,13 @@ export default function InspectionLinesTable({
   const tolakBarang = onReject;
   return (
     <div className="section-card section-pad">
-      <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[#9A9BA3]">
+      <p className="mb-1 text-fs-12 font-bold text-kn-text-2">
         Barang yang diperiksa
       </p>
       <div className="overflow-x-auto">
-        <table className="w-full text-[11.5px]">
+        <table className="w-full text-fs-12">
           <thead>
-            <tr className="bg-[#FAFBFC] text-[10px] font-bold uppercase text-[#6B6B73]">
+            <tr className="bg-kn-neutral-soft text-fs-12 font-bold text-kn-text-2">
               <th className="px-2 py-1.5 text-left">Roll / Artikel</th>
               <th className="px-2 py-1.5 text-right">Jumlah</th>
               <th className="px-2 py-1.5 text-right">Poin</th>
@@ -38,10 +38,10 @@ export default function InspectionLinesTable({
           <tbody>
             {lines.map((ln) => (
               <tr key={ln.id} data-testid={`ins-line-${ln.id}`}
-                className="border-b border-[#F2F2F5] last:border-0">
+                className="border-b border-kn-divider last:border-0">
                 <td className="px-2 py-1.5">
-                  <span className="font-semibold text-[#1C1C1E]">{ln.roll_no || ln.sku || "—"}</span>
-                  <span className="block text-[10px] text-[#8E8E93]">{ln.article || ""}</span>
+                  <span className="font-semibold text-kn-text">{ln.roll_no || ln.sku || "—"}</span>
+                  <span className="block text-fs-12 text-kn-text-2">{ln.article || ""}</span>
                   {ln.hold ? (
                     <StatusBadge status="hold" tone="danger" icon="lock" className="mt-0.5" testId={`ins-line-hold-${ln.id}`}>DITAHAN</StatusBadge>
                   ) : null}
@@ -53,7 +53,7 @@ export default function InspectionLinesTable({
                     <StatusBadge status="rejected" className="mt-0.5" testId={`ins-line-mdq-rejected-${ln.id}`}>Ditolak MD Quality</StatusBadge>
                   ) : null}
                   {(ln.md_quality_by || ln.qc_by) ? (
-                    <span className="block text-[10px] text-[#8E8E93]">
+                    <span className="block text-fs-12 text-kn-text-2">
                       {ln.md_quality_by ? `MDQ: ${ln.md_quality_by}` : ""}
                       {ln.md_quality_by && ln.qc_by ? " · " : ""}
                       {ln.qc_by ? `QC: ${ln.qc_by}` : ""}
@@ -72,12 +72,12 @@ export default function InspectionLinesTable({
                   {ln.grade_after
                     ? <span data-testid={`ins-line-grade-${ln.id}`}>
                         {ln.grade_before || "—"} &rarr; <strong>{ln.grade_after}</strong>
-                        {ln.grade_rule?.status === "candidate_unvalidated" && <span data-testid={`ins-line-grade-candidate-${ln.id}`} title="Hasil lama sebelum aturan grade diputuskan" className="ml-1 rounded-full bg-[#FFF6E5] px-1.5 py-0.5 text-[9.5px] font-semibold text-[#B26A00]">kandidat</span>}
-                        {ln.grade_rule?.grade_source && <span data-testid={`ins-line-grade-source-${ln.id}`} className="ml-1 rounded-full bg-[#EEF4FF] px-1.5 py-0.5 text-[9.5px] font-semibold text-[#0058CC]">{ln.grade_rule.grade_source === "user" ? "diisi QC" : "saran sistem"}</span>}
+                        {ln.grade_rule?.status === "candidate_unvalidated" && <span data-testid={`ins-line-grade-candidate-${ln.id}`} title="Hasil lama sebelum aturan grade diputuskan" className="ml-1 rounded-full bg-kn-warning-soft px-1.5 py-0.5 text-fs-12 font-semibold text-kn-warning-text">kandidat</span>}
+                        {ln.grade_rule?.grade_source && <span data-testid={`ins-line-grade-source-${ln.id}`} className="ml-1 rounded-full bg-kn-action-soft px-1.5 py-0.5 text-fs-12 font-semibold text-kn-action">{ln.grade_rule.grade_source === "user" ? "diisi QC" : "saran sistem"}</span>}
                       </span>
                     // 23 Okt — sebelum QC tampil jelas "belum QC" (dulu grade lama roll tampil seolah hasil periksa).
                     : (ln.grade_before
-                      ? <span className="text-[#9A9BA3]" title="Grade roll saat ini — belum diperiksa QC" data-testid={`ins-line-grade-pending-${ln.id}`}>{ln.grade_before} · belum QC</span>
+                      ? <span className="text-kn-text-2" title="Grade roll saat ini — belum diperiksa QC" data-testid={`ins-line-grade-pending-${ln.id}`}>{ln.grade_before} · belum QC</span>
                       : "—")}
                 </td>
                 <td className="px-2 py-1.5">
@@ -116,13 +116,13 @@ export default function InspectionLinesTable({
                       </button>
                     )}
                     {ln.hold && canReleaseHold && ln.md_quality_decision?.action !== "reject" && (
-                      <button data-testid={`ins-line-reject-${ln.id}`} className="link-button !text-[#C62828]"
+                      <button data-testid={`ins-line-reject-${ln.id}`} className="link-button !text-kn-danger-text"
                         disabled={busy} onClick={() => tolakBarang(ln)}>
                         <XCircle size={11} className="mr-0.5 inline" /> Tolak barang
                       </button>
                     )}
                     {ln.hold && !canReleaseHold && (
-                      <span data-testid={`ins-line-hold-note-${ln.id}`} className="text-[10px] text-[#B45309]">
+                      <span data-testid={`ins-line-hold-note-${ln.id}`} className="text-fs-12 text-kn-warning-text">
                         {isRandom ? "dilepas saat SPK diputuskan" : "menunggu keputusan MD Quality / manajer"}
                       </span>
                     )}
@@ -131,7 +131,7 @@ export default function InspectionLinesTable({
               </tr>
             ))}
             {lines.length === 0 && (
-              <tr><td colSpan={7} className="px-2 py-3 text-center text-[11px] text-[#8E8E93]">
+              <tr><td colSpan={7} className="px-2 py-3 text-center text-fs-12 text-kn-text-2">
                 SPK ini belum punya baris barang — biasanya karena roll penerimaannya
                 belum dibuat. Muat ulang setelah penerimaan selesai.
               </td></tr>
@@ -140,7 +140,7 @@ export default function InspectionLinesTable({
         </table>
       </div>
       {lines.some((l) => l.hold) && (
-        <p data-testid="ins-hold-explainer" className="mt-1.5 text-[11px] text-[#B45309]">
+        <p data-testid="ins-hold-explainer" className="mt-1.5 text-fs-12 text-kn-warning-text">
           {isRandom
             ? "Roll random check DITAHAN selama dicek. Saat SPK diputuskan: roll lulus otomatis dilepas, roll yang barisnya “tolak” (atau SPK ditolak) tetap ditahan; grade mengikuti hasil 4-point."
             : "Barang yang DITAHAN tidak bisa ditempatkan ke rak (putaway) sebelum MD Quality (atau manajer) melepasnya ber-alasan — supaya barang menyimpang tidak terjual diam-diam."}

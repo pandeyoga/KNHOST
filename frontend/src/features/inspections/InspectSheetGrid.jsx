@@ -105,24 +105,24 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
     w.document.close();
   }
 
-  const cell = "border border-[#D9DCE1] px-1 py-0.5 text-center";
-  const inp = "w-full min-w-[44px] bg-transparent text-center text-[11px] outline-none";
+  const cell = "border border-kn-divider px-1 py-0.5 text-center";
+  const inp = "w-full min-w-[44px] bg-transparent text-center text-fs-12 outline-none";
   return (
     <div data-testid="ins-sheet" className="section-card overflow-hidden">
       <GradeLoadNote error={gradesError} testId="ins-sheet-grade-load-note" />
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EFF0F2] px-3 py-2">
-        <div className="text-[11px] text-[#3C3C43]">
-          <b className="text-[12px]">Data hasil inspect</b> · Periode {doc.spk_date || "—"} · Supplier {doc.supplier_name || "—"} · Artikel {lines[0]?.article || "—"}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-kn-divider px-3 py-2">
+        <div className="text-fs-12 text-kn-neutral">
+          <b className="text-fs-12">Data hasil inspect</b> · Periode {doc.spk_date || "—"} · Supplier {doc.supplier_name || "—"} · Artikel {lines[0]?.article || "—"}
         </div>
         <div className="flex gap-2">
           <button type="button" className="secondary-button !h-8" onClick={printSheet} data-testid="ins-sheet-print"><Printer size={13} /> Cetak lembar</button>
           {editable && <button type="button" className="primary-button !h-8" disabled={busy} onClick={saveAll} data-testid="ins-sheet-save"><Save size={13} /> {busy ? "Menyimpan…" : "Simpan lembar"}</button>}
         </div>
       </div>
-      {err && <p data-testid="ins-sheet-error" className="bg-[#FDECEC] px-3 py-1.5 text-[11px] text-[#9B1C1C]">{err}</p>}
+      {err && <p data-testid="ins-sheet-error" className="bg-kn-danger-soft px-3 py-1.5 text-fs-12 text-kn-danger-text">{err}</p>}
       <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-[11px]">
-          <thead className="bg-[#FAFBFC] text-[10.5px] text-[#6B6B73]">
+        <table className="w-full border-collapse text-fs-12">
+          <thead className="bg-kn-neutral-soft text-fs-12 text-kn-text-2">
             <tr>
               <th rowSpan={2} className={cell}>No roll</th><th rowSpan={2} className={cell}>Yds</th><th rowSpan={2} className={cell}>Lebar (inci)</th>
               <th colSpan={cols} className={cell}>Posisi cacat (yard) — isi KODE+POIN, mis. CG2 KO1</th>
@@ -145,19 +145,19 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
               const st = stdrt(p, r.yards, r.widthInch);
               const ro = !editable;
               return (
-                <tr key={ln.id} data-testid={`ins-sheet-row-${ln.id}`} className={r.dirty ? "bg-[#FFFBF0]" : ""}>
+                <tr key={ln.id} data-testid={`ins-sheet-row-${ln.id}`} className={r.dirty ? "bg-kn-warning-soft" : ""}>
                   <td className={`${cell} whitespace-nowrap font-semibold`}>{ln.roll_no}</td>
                   <td className={cell}><input className={inp} readOnly={ro} value={r.yards} onChange={(e) => upd(ln.id, { yards: e.target.value })} data-testid={`ins-sheet-yds-${ln.id}`} /></td>
                   <td className={cell}><input className={inp} readOnly={ro} value={r.widthInch} onChange={(e) => upd(ln.id, { widthInch: e.target.value })} data-testid={`ins-sheet-width-${ln.id}`} /></td>
                   {Array.from({ length: cols }, (_, i) => (
-                    <td key={i} className={`${cell} ${parseCell(r.cells?.[i]).bad.length ? "bg-[#FDECEC]" : ""}`}>
+                    <td key={i} className={`${cell} ${parseCell(r.cells?.[i]).bad.length ? "bg-kn-danger-soft" : ""}`}>
                       <input className={inp} readOnly={ro} list="ins-defect-codes" value={r.cells?.[i] || ""} data-testid={`ins-sheet-cell-${ln.id}-${i}`}
                         onChange={(e) => upd(ln.id, { cells: { ...r.cells, [i]: e.target.value } })} />
                     </td>
                   ))}
                   <td className={`${cell} font-semibold tabular-nums`} data-testid={`ins-sheet-points-${ln.id}`}>{p}</td>
                   <td className={`${cell} tabular-nums`} data-testid={`ins-sheet-stdrt-${ln.id}`}>{st ?? "—"}</td>
-                  <td className={`${cell} ${!gradeAuto && r.dirty && !r.grade ? "bg-[#FFF6E0]" : ""}`}>
+                  <td className={`${cell} ${!gradeAuto && r.dirty && !r.grade ? "bg-kn-warning-soft" : ""}`}>
                     <KNSelect className={`${inp} min-w-[52px] !h-auto`} disabled={ro} value={r.grade || ""} data-testid={`ins-sheet-grade-${ln.id}`}
                       onValueChange={(v) => upd(ln.id, { grade: v })} aria-label={`Grade ${ln.roll_no || ""}`}
                       options={[{ value: "", label: gradeAuto ? "saran" : "—" }, ...grades.map((g) => ({ value: g.code, label: g.code }))]} />
@@ -175,7 +175,7 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
         </table>
         <datalist id="ins-defect-codes">{codes.flatMap((c) => [1, 2, 3, 4].map((n) => <option key={`${c}${n}`} value={`${c}${n}`} />))}</datalist>
       </div>
-      <div data-testid="ins-sheet-legend" className="flex flex-wrap gap-x-5 gap-y-1 border-t border-[#EFF0F2] px-3 py-2 text-[10.5px] text-[#6B6B73]">
+      <div data-testid="ins-sheet-legend" className="flex flex-wrap gap-x-5 gap-y-1 border-t border-kn-divider px-3 py-2 text-fs-12 text-kn-text-2">
         <span>Poin: 1 = s.d. 3" · 2 = 3–6" · 3 = 6–9" · 4 = &gt;9" / lubang</span>
         <span>Kode cacat: {(meta?.defect_codes || []).map((c) => (c.label ? `${c.code} (${c.label})` : c.code)).join(" · ") || "—"}</span>
         <span>STDRT = poin × 3600 ÷ (yds × lebar inci)</span>

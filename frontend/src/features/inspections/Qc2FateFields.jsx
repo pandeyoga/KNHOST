@@ -62,8 +62,8 @@ export default function Qc2FateFields({ value, onChange, actualQty = 0 }) {
   const masalah = qc2Problem(v, actualQty);
   const f = "block";
   return (
-    <div className="rounded-lg border border-[#DCE6F7] bg-[#F5F9FF] p-3" data-testid="qc2-fate-fields">
-      <p className="mb-2 text-[12px] font-semibold text-[#1C1C1E]">Usulan nasib barang (diputuskan Admin/QC di panel Nasib barang retur)</p>
+    <div className="rounded-lg border border-kn-action bg-kn-action-soft p-3" data-testid="qc2-fate-fields">
+      <p className="mb-2 text-fs-12 font-semibold text-kn-text">Usulan nasib barang (diputuskan Admin/QC di panel Nasib barang retur)</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className={f}><span className="field-label">Usulan nasib</span>
           <KNSelect data-testid="qc2-fate" className="field" searchable={false} value={v.fate} placeholder="Pilih nasib…"
@@ -84,7 +84,7 @@ export default function Qc2FateFields({ value, onChange, actualQty = 0 }) {
           <textarea data-testid="qc2-finding" rows={2} className="field" maxLength={500} value={v.finding} onChange={(e) => set({ finding: e.target.value })}
             placeholder="mis. Kain sudah dipotong pelanggan sebelum dikembalikan." /></label>
       </div>
-      {masalah && <p className="mt-2 text-[11.5px] text-[#A8221A]" role="alert" data-testid="qc2-fate-error">{masalah}</p>}
+      {masalah && <p className="mt-2 text-fs-12 text-kn-danger-text" role="alert" data-testid="qc2-fate-error">{masalah}</p>}
     </div>
   );
 }

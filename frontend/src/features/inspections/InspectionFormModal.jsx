@@ -123,7 +123,7 @@ export default function InspectionFormModal({
             <span className="field-label">Roll PENGGANTI yang diperiksa (scan / ketik no. roll)</span>
             <textarea data-testid="ins-replacement-rolls" className="field" rows={2} value={replRolls}
               onChange={(e) => setReplRolls(e.target.value)} placeholder="Pisahkan dengan spasi / koma / Enter" />
-            <span className="mt-1 block text-[10.5px] text-[#6B6B73]" data-testid="ins-replacement-note">
+            <span className="mt-1 block text-fs-12 text-kn-text-2" data-testid="ins-replacement-note">
               {replList.length} roll · QC pengganti tidak mengubah status QC barang returnya.
             </span>
           </label>
@@ -136,7 +136,7 @@ export default function InspectionFormModal({
               placeholder={taskOptions.length
                 ? "Pilih tugas penerimaan"
                 : "Tidak ada — semua tugas QC sudah punya SPK"} />
-            <span className="mt-1 block text-[10.5px] text-[#6B6B73]">
+            <span className="mt-1 block text-fs-12 text-kn-text-2">
               SPK penerimaan PO normalnya lahir otomatis saat barang masuk antrean QC.
               Daftar ini hanya berisi tugas yang terlewat (mis. penerimaan sebelum aturan
               itu berlaku).
@@ -151,8 +151,8 @@ export default function InspectionFormModal({
                 : (refs.length ? "Pilih dokumen sumber" : "Belum ada dokumen untuk jenis ini")} />
             {spkBerjalan && (
               <span data-testid="ins-ref-spk-open"
-                className="mt-1 block rounded-md border border-[#E4B200] bg-[#FFF8E1] px-2 py-1.5
-                           text-[10.5px] leading-snug text-[#6B5200]">
+                className="mt-1 block rounded-md border border-kn-warning-text bg-kn-warning-soft px-2 py-1.5
+                           text-fs-12 leading-snug text-kn-warning-text">
                 Dokumen ini sedang diperiksa SPK <b>{terpilih.spk_number}</b>
                 {terpilih.spk_status ? ` — ${INS_STATUS_LABEL[terpilih.spk_status] || terpilih.spk_status}` : ""}.
                 Lanjutkan SPK itu; satu barang cukup satu pemeriksa.
@@ -160,14 +160,14 @@ export default function InspectionFormModal({
             )}
             {spkSelesai && (
               <span data-testid="ins-ref-spk-done"
-                className="mt-1 block rounded-md border border-[#D8D8DE] bg-[#F7F7F9] px-2 py-1.5
-                           text-[10.5px] leading-snug text-[#57575F]">
+                className="mt-1 block rounded-md border border-kn-divider bg-kn-neutral-soft px-2 py-1.5
+                           text-fs-12 leading-snug text-kn-text">
                 Sudah pernah diperiksa SPK <b>{terpilih.spk_number}</b> (sudah diputuskan).
                 Menerbitkan SPK baru berarti <b>pemeriksaan ulang</b> atas barang yang sama.
               </span>
             )}
             {!loadingRefs && !refs.length && (
-              <span className="mt-1 block text-[10.5px] text-[#6B6B73]">
+              <span className="mt-1 block text-fs-12 text-kn-text-2">
                 Daftar ini hanya memuat dokumen badan usaha yang sedang aktif. Untuk hasil
                 makloon, order yang belum menyerahkan hasil tidak ditawarkan — belum ada
                 gulungan yang bisa diperiksa.

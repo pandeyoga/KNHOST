@@ -45,7 +45,7 @@ export default function RandomCheckModal({ open, onClose, meta, onCreated }) {
           <span className="field-label">Scan roll fisik (QR / no. roll / EPC) — opsional</span>
           <input data-testid="ins-random-scan" className="field" autoComplete="off" value={form.scan_code}
             onChange={(e) => set({ scan_code: e.target.value })} placeholder="Scan untuk memeriksa roll yang ada di tangan" />
-          {form.scan_code.trim() && <span className="mt-0.5 block text-[10.5px] text-[#6B6B73]" data-testid="ins-random-scan-note">Gudang & jumlah diabaikan — roll, lokasi dan identitas diambil dari hasil scan.</span>}
+          {form.scan_code.trim() && <span className="mt-0.5 block text-fs-12 text-kn-text-2" data-testid="ins-random-scan-note">Gudang & jumlah diabaikan — roll, lokasi dan identitas diambil dari hasil scan.</span>}
         </label>
         {!form.scan_code.trim() && <>
         <label className="block sm:col-span-2">

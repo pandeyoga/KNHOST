@@ -16,8 +16,8 @@ export const localTs = (iso) => (iso ? formatDateTime(iso) : "");
 export function Row({ label, children, testId }) {
   return (
     <div className="flex items-start justify-between gap-3 py-1">
-      <span className="shrink-0 text-[11px] text-[#6B6B73]">{label}</span>
-      <span data-testid={testId} className="min-w-0 break-words text-[11.5px] font-semibold text-[#1C1C1E] text-right">
+      <span className="shrink-0 text-fs-12 text-kn-text-2">{label}</span>
+      <span data-testid={testId} className="min-w-0 break-words text-fs-12 font-semibold text-kn-text text-right">
         {children}
       </span>
     </div>
@@ -29,21 +29,21 @@ export function Qc4Picker({ lines, pick, setPick, busy, onSubmit }) {
   return (
     <div data-testid="ins-qc4-picker" className="section-card section-pad grid gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[12px] font-bold text-[#1C1C1E]">Pilih roll untuk SPK QC 4-point
-          <span className="ml-1 font-normal text-[#6B6B73]">({pick.length} dari {lines.filter((ln) => ln.roll_id).length} roll)</span></p>
-        <div className="flex gap-2 text-[11px] font-bold text-[#0058CC]">
+        <p className="text-fs-12 font-bold text-kn-text">Pilih roll untuk SPK QC 4-point
+          <span className="ml-1 font-normal text-kn-text-2">({pick.length} dari {lines.filter((ln) => ln.roll_id).length} roll)</span></p>
+        <div className="flex gap-2 text-fs-12 font-bold text-kn-action">
           <button type="button" data-testid="ins-qc4-all" onClick={() => setPick(lines.filter((ln) => ln.roll_id).map((ln) => ln.roll_id))}>Semua</button>
           <button type="button" data-testid="ins-qc4-none" onClick={() => setPick([])}>Kosongkan</button>
         </div>
       </div>
-      <div className="max-h-[220px] overflow-y-auto rounded-lg border border-[#EFF0F2]">
+      <div className="max-h-[220px] overflow-y-auto rounded-lg border border-kn-divider">
         {lines.filter((ln) => ln.roll_id).map((ln) => (
-          <label key={ln.id} className="flex cursor-pointer items-center gap-2 border-b border-[#F6F6F8] px-2 py-1 text-[11.5px] last:border-0">
+          <label key={ln.id} className="flex cursor-pointer items-center gap-2 border-b border-kn-neutral-soft px-2 py-1 text-fs-12 last:border-0">
             <input type="checkbox" data-testid={`ins-qc4-roll-${ln.roll_id}`} checked={pick.includes(ln.roll_id)}
               onChange={() => setPick((cur) => (cur.includes(ln.roll_id) ? cur.filter((x) => x !== ln.roll_id) : [...cur, ln.roll_id]))} />
             <span className="font-mono font-semibold">{ln.roll_no || ln.sku}</span>
-            <span className="text-[#6B6B73]">{ln.quantity} {ln.unit}{ln.lot ? ` · lot ${ln.lot}` : ""}</span>
-            {ln.md_quality_at && <span className="ml-auto rounded-full bg-[#E8F6EE] px-1.5 text-[10px] font-bold text-[#1B7F4B]">MDQ ✓</span>}
+            <span className="text-kn-text-2">{ln.quantity} {ln.unit}{ln.lot ? ` · lot ${ln.lot}` : ""}</span>
+            {ln.md_quality_at && <span className="ml-auto rounded-full bg-kn-success-soft px-1.5 text-fs-12 font-bold text-kn-success-text">MDQ ✓</span>}
           </label>
         ))}
       </div>
@@ -60,19 +60,19 @@ export function Qc4Picker({ lines, pick, setPick, busy, onSubmit }) {
 export function InspectionHistory({ doc }) {
   return (
     <div className="section-card section-pad">
-      <p className="text-[11px] font-bold uppercase tracking-wide text-[#9A9BA3]">Riwayat</p>
+      <p className="text-fs-12 font-bold text-kn-text-2">Riwayat</p>
       <div data-testid="ins-detail-history" className="mt-1 grid gap-1">
         {(doc.history || []).slice().reverse().map((h, i) => (
-          <div key={`${h.at}-${i}`} className="flex items-start gap-2 text-[11px]">
-            <CalendarClock size={12} className="mt-0.5 shrink-0 text-[#9A9BA3]" />
-            <span className="text-[#3C3C43]">
+          <div key={`${h.at}-${i}`} className="flex items-start gap-2 text-fs-12">
+            <CalendarClock size={12} className="mt-0.5 shrink-0 text-kn-text-2" />
+            <span className="text-kn-neutral">
               <strong>{h.label}</strong> · {h.actor} · {localTs(h.at)}
-              {h.note ? <span className="text-[#6B6B73]"> — {h.note}</span> : null}
+              {h.note ? <span className="text-kn-text-2"> — {h.note}</span> : null}
             </span>
           </div>
         ))}
         {(doc.history || []).length === 0 && (
-          <p className="text-[11px] text-[#8E8E93]">Belum ada riwayat.</p>
+          <p className="text-fs-12 text-kn-text-2">Belum ada riwayat.</p>
         )}
       </div>
     </div>

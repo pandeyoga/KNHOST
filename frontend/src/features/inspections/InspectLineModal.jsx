@@ -154,15 +154,15 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
     >
       <div className="grid gap-3">
         {part !== "qc" && <MdqCutBox doc={doc} line={line} />}
-        <div className="rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] px-3 py-2">
-          <p className="text-[11px] text-[#6B6B73]">
+        <div className="rounded-lg border border-kn-divider bg-kn-neutral-soft px-3 py-2">
+          <p className="text-fs-12 text-kn-text-2">
             {line.article || "—"}{line.lot ? ` · lot ${line.lot}` : ""}
             {line.dye_lot ? ` · dye lot ${line.dye_lot}` : ""}
           </p>
-          <p className="mt-0.5 text-[11.5px] font-semibold text-[#1C1C1E]">
+          <p className="mt-0.5 text-fs-12 font-semibold text-kn-text">
             <QtyDual rolls={line.qty_rolls} measure={line.quantity} unit={line.unit}
               testId="ins-line-modal-qty" />
-            {line.gsm_standard ? <span className="ml-2 text-[11px] font-normal text-[#6B6B73]">
+            {line.gsm_standard ? <span className="ml-2 text-fs-12 font-normal text-kn-text-2">
               standar {line.gsm_standard} g/m²
               {line.width_standard ? ` · ${line.width_standard} cm` : ""}
             </span> : null}
@@ -170,7 +170,7 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
         </div>
 
         {isReturn && line.claim && (
-          <div className="rounded-lg border border-[#F5C9A6] bg-[#FFF7EF] px-3 py-2 text-[11.5px] text-[#8C4A00]" data-testid="ins-return-claim">
+          <div className="rounded-lg border border-kn-warning-text bg-kn-warning-soft px-3 py-2 text-fs-12 text-kn-warning-text" data-testid="ins-return-claim">
             <b>Klaim pelanggan:</b> {line.claim.reason || "—"}
             {line.claim.condition === "damaged" ? " · dilaporkan rusak" : ""}
             {line.claim.hangtag_missing ? " · hangtag hilang" : ""}
@@ -189,8 +189,8 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
             <div className="grid gap-2 sm:grid-cols-4">
               {POINT_ROWS.map((r) => (
                 <label key={r.value} className="block">
-                  <span className="block text-[10.5px] text-[#6B6B73]">
-                    {r.label} <span className="text-[#9A9BA3]">({r.hint})</span>
+                  <span className="block text-fs-12 text-kn-text-2">
+                    {r.label} <span className="text-kn-text-2">({r.hint})</span>
                   </span>
                   <input data-testid={`ins-defect-${r.value}`} type="number" min="0"
                     className="field" value={counts[r.value]}
@@ -198,11 +198,11 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
                 </label>
               ))}
             </div>
-            <p data-testid="ins-points-preview" className="mt-1 text-[11px] text-[#6B6B73]">
+            <p data-testid="ins-points-preview" className="mt-1 text-fs-12 text-kn-text-2">
               Total poin: <strong className="tabular-nums">{previewPoints}</strong>{" "}
               — kode cacat, poin & grade diisi petugas.{gradeAuto ? " Bila grade dikosongkan, sistem memakai saran dari total poin." : " Grade ditentukan petugas dari total poin — sistem tidak mengisi otomatis."}
             </p>
-            <div className="mt-2 flex items-center gap-2 text-[12px]">Grade hasil QC
+            <div className="mt-2 flex items-center gap-2 text-fs-12">Grade hasil QC
               <div className="w-48"><KNSelect data-testid="ins-grade-input" className="field" value={form.grade} onValueChange={(v) => set({ grade: v })}
                 placeholder="Pilih grade…"
                 options={[...(gradeAuto ? [{ value: "", label: "— saran sistem —" }] : []), ...grades.map((g) => ({ value: g.code, label: g.name?.startsWith(g.code) ? g.name : `${g.code} · ${g.name}` }))]} /></div>
@@ -210,13 +210,13 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
             <GradeLoadNote error={gradesError} testId="ins-grade-load-note" />
           </div>
         ) : !showQc ? null : isReturn ? (
-          <div className="flex items-center gap-2 text-[12px]" data-testid="ins-line-no-roll">Grade barang retur
+          <div className="flex items-center gap-2 text-fs-12" data-testid="ins-line-no-roll">Grade barang retur
             <div className="w-48"><KNSelect data-testid="ins-grade-input" className="field" value={form.grade} onValueChange={(v) => set({ grade: v })}
               placeholder="Pilih grade…" options={grades.map((g) => ({ value: g.code, label: g.name?.startsWith(g.code) ? g.name : `${g.code} · ${g.name}` }))} /></div>
             <GradeLoadNote error={gradesError} testId="ins-grade-load-note-return" />
           </div>
         ) : (
-          <p data-testid="ins-line-no-roll" className="text-[11px] text-[#6B6B73]">
+          <p data-testid="ins-line-no-roll" className="text-fs-12 text-kn-text-2">
             Baris retur tidak menunjuk roll gudang, jadi tidak ada perhitungan poin cacat
             di sini. Hasil per barang retur tetap tercatat di dokumen returnya.
           </p>
@@ -291,7 +291,7 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
 
         {showQuality && akanDitahan && (
           <p data-testid="ins-will-hold-warning"
-            className="rounded-md border border-[#FFD9A0] bg-[#FFF7E6] px-3 py-2 text-[11px] text-[#B45309]">
+            className="rounded-md border border-kn-warning-text bg-kn-warning-soft px-3 py-2 text-fs-12 text-kn-warning-text">
             Dengan kebijakan yang berlaku, hasil ini akan <strong>MENAHAN</strong> barang:
             roll tidak boleh ditempatkan ke rak sampai MD Quality (atau manajer) melepasnya ber-alasan.
           </p>
