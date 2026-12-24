@@ -61,6 +61,8 @@ async function isi(el, value) {
 async function klik(el) { await act(async () => { el.click(); }); await flush(); }
 
 const WILAYAH = {
+  // G1-D — ambil sendiri butuh satu tempat ambil; kota dengan satu lokasi terisi sendiri
+  "/warehouse-sites": { sites: [{ id: "s_rcm", name: "Rancamalang", city_key: "bandung", city_name: "Bandung" }] },
   "/wilayah/countries": [{ code: "ID", name: "Indonesia" }],
   "/wilayah/provinces": [{ code: "32", name: "Jawa Barat" }],
   "/wilayah/regencies": [{ code: "3273", name: "Kota Bandung" }, { code: "3216", name: "Kabupaten Bekasi" }],
@@ -253,6 +255,7 @@ describe("checkout", () => {
       await klik(q("fulfillment-ambil"));
       expect(q("checkout-alamat")).toBeNull();
       await isi(q("pickup-date-input"), "2099-01-02");
+      await act(async () => { jest.advanceTimersByTime(1000); }); await flush();   // stok kota itu diperiksa ulang
       expect(q("checkout-submit").disabled).toBe(false);
     } finally { jest.useRealTimers(); }
   });

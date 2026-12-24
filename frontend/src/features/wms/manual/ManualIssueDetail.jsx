@@ -246,6 +246,10 @@ export default function ManualIssueDetail({ id, user, onClose, onEdit, onChanged
           <p className="rounded-lg bg-kn-warning-soft px-3 py-2 text-fs-12 text-kn-warning-text" data-testid="bkl-detail-posting-hint">
             {doc.petunjuk_posting}{doc.posting_failed ? " Bila Posting lagi tetap ditolak, hubungi admin gudang." : ""}</p>
         )}
+        {doc.peringatan_lot && (
+          <p className="rounded-lg bg-kn-warning-soft px-3 py-2 text-fs-12 text-kn-warning-text" data-testid="bkl-peringatan-lot">
+            {doc.peringatan_lot}</p>
+        )}
         {doc.error && doc.status !== "posted" && !doc.petunjuk_posting && (
           <p className="rounded-lg bg-kn-danger-soft px-3 py-2 text-fs-12 text-kn-danger-text" data-testid="bkl-detail-last-error">
             Posting terakhir gagal: {String(doc.error)}</p>

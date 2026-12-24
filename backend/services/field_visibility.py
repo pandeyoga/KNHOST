@@ -17,7 +17,7 @@ KEYS: Dict[str, FrozenSet[str]] = {
                         "grade_code", "stock_by_grade", "by_grade", "grade_breakdown", "min_grade",
                         "allowed_grades", "preferred_grades", "quality_grade", "grade_counts"}),
     "lot": frozenset({"lot", "lots", "lot_id", "lot_code", "lot_number", "lot_no", "dye_lot", "dye_lots",
-                      "supplier_lot", "batch_lot_rolls", "batch", "has_mixed_lot", "lot_label", "by_lot"}),
+                      "supplier_lot", "batch_lot_rolls", "batch", "has_mixed_lot", "lot_label", "by_lot", "largest_lot"}),
     "origin": frozenset({"origin", "origin_label", "origin_code", "is_import"}),
     # KODE (R-11, P-4) — identitas pemasok barang; bawaan terlihat semua peran kecuali sales. HANYA di data
     # produk/katalog (`KATALOG_SAJA`). `supplier_lot` tetap milik `lot`; nama/warna versi pemasok
@@ -90,6 +90,14 @@ async def hidden_for_token(token: str) -> Set[str]:
 async def hidden_for_user(user: Dict[str, Any]) -> Set[str]:
     from dependencies import permission_matrix
     return hidden_for((await permission_matrix()).get(user.get("role"), {}) or {})
+
+
+async def pelaku_boleh_lihat(atribut: str) -> bool:
+    """G1-D — pesan galat bebas-teks tidak lewat penyaring kunci: tanyakan ini sebelum menyebut nomor lot di pesan.
+    Di luar permintaan pengguna (job) → True."""
+    from request_context import get_actor
+    actor = get_actor()
+    return not actor or atribut not in await hidden_for_user(actor)
 
 
 # Kode SKU KN lama: ARTIKEL(9)-ASAL(1)-WARNA(4)-GRADE(2)-CUSTOMER(2)-LOT(2) — segmen yang dirahasiakan disamarkan.

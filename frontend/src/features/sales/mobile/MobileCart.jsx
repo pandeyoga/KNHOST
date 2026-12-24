@@ -14,7 +14,7 @@ import MobileCustomerBar, { useCreditStatus } from "./MobileCustomerBar";
 export default function MobileCart({
   cart, setCart, data, selectedCustomer, setSelectedCustomer,
   selectedAddress, setSelectedAddress, paymentTerms = [], onSubmitOrder, onAdd,
-  entityId, onBrowse, onDone, user, settings = {}, onCreateCustomer,
+  entityId, onBrowse, onDone, user, settings = {}, onCreateCustomer, city = "",
 }) {
   const [checkout, setCheckout] = useState(false);
   const sampleCart = isSampleCart(cart);
@@ -113,7 +113,7 @@ export default function MobileCart({
       <CheckoutDrawer open={checkout} onClose={() => setCheckout(false)} cart={cart} setCart={setCart}
         customers={data?.customers || []} selectedCustomer={selectedCustomer} setSelectedCustomer={setSelectedCustomer}
         selectedAddress={selectedAddress} setSelectedAddress={setSelectedAddress} onCreateCustomer={onCreateCustomer}
-        onSubmitOrder={submit} settings={settings} paymentTerms={paymentTerms} selectedEntity={entityId} user={user} />
+        onSubmitOrder={submit} settings={settings} paymentTerms={paymentTerms} selectedEntity={entityId} user={user} city={city} />
     </div>
   );
 }

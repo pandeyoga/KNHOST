@@ -25,10 +25,18 @@ async def site_warehouse_ids(site_id: str) -> List[str]:
     return [wid for wid, w in (await warehouse_map()).items() if w["counted"] and (w.get("site_id") or "") == site_id]
 
 
-async def site_stock(site_id: str, entity_id: Optional[str], product_ids: Optional[List[str]] = None) -> Dict[str, Dict[str, Any]]:
-    if not site_id:
-        return {}
-    whs = set(await site_warehouse_ids(site_id))
+async def city_warehouse_ids(city: str) -> List[str]:
+    """G1-D — gudang yang dihitung di SEMUA lokasi satu kota (kota → lokasi → gudang)."""
+    from services.kota import kunci_kota
+    from services.stock_figures import warehouse_map
+    k = kunci_kota(city)
+    return [wid for wid, w in (await warehouse_map()).items() if w["counted"] and k and w["kota"] == k]
+
+
+async def site_stock(site_id: str, entity_id: Optional[str], product_ids: Optional[List[str]] = None,
+                     city: str = "") -> Dict[str, Dict[str, Any]]:
+    """Stok per produk di satu lokasi (`site_id`) atau di semua lokasi satu kota (`city`; G1-D, menang atas `site_id`)."""
+    whs = set(await city_warehouse_ids(city) if city else await site_warehouse_ids(site_id) if site_id else [])
     if not whs:
         return {}
     from services.stock_figures import segments

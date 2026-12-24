@@ -27,7 +27,7 @@ import SalesStockSummary from "./SalesStockSummary";
  * ditulis di layar beserta jalan keluarnya (bukan sekadar tombol mati).
  */
 export default function ProductQuickView({ open, group, specialMap = {}, onAdd, onClose,
-  entityId = "", rndEnforcement = "block", allowRollPick = true, cartKind = "", customerId = "" }) {
+  entityId = "", rndEnforcement = "block", allowRollPick = true, cartKind = "", customerId = "", city = "" }) {
   const variants = useMemo(() => group?.variants || [], [group]);
   const [selectedId, setSelectedId] = useState(null);
   const [qty, setQty] = useState(1);
@@ -325,6 +325,8 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
           targetQty={qty}
           unitPrice={unitPrice}
           baseUnit={baseUnit}
+          customerId={customerId}
+          city={city}
           onClose={() => setShowReconcile(false)}
           onConfirm={(rollLines, totalQty, snapshot, choice) => {
             if (blocked) return;

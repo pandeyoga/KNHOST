@@ -13,6 +13,7 @@ import { askConfirm } from "@/services/confirmService";
 import { getStage, getSubStatus, stageMeta, subStatusLabel } from "../utils/soStatus";
 import { apiErrorText } from "../utils/apiError";
 import { makeCreateCustomer } from "../features/pos/customerCreateAction";
+import { tanyaPilihanLot } from "../features/pos/PilihanLot";
 import useIntentKey from "./useIntentKey";
 import { loadWmsSlice } from "./appSliceLoaders";
 import { moneyPost } from "../utils/moneyRequest";
@@ -382,7 +383,10 @@ export function useAppActions(state) {
         entity_id: entityValue,
         order_discount_percent: 0,
         fulfillment_method: extra.fulfillment_method || "kirim",
-        fulfillment_site_id: extra.fulfillment_site_id || "",   // UAT 24 Okt (P8) — lokasi gudang penjualan (POS)
+        fulfillment_city: extra.fulfillment_city || "",         // G1-D — kota jualan ("Lokasi" di POS)
+        fulfillment_site_id: extra.fulfillment_site_id || "",   // satu lokasi: tempat ambil sendiri
+        lot_choice: extra.lot_choice || "",                     // G1-D — pilihan bila satu lot tidak cukup
+        lot_approval: extra.lot_approval || null,
         pickup_date: extra.pickup_date || "",
         delivery_date: extra.delivery_date || "",
         sales_team: Array.isArray(extra.sales_team) ? extra.sales_team : [],
@@ -463,6 +467,13 @@ export function useAppActions(state) {
         });
         if (ok) return submitOrder({ ...extra, confirm_makloon_override: true });
         setNotice("Pesanan dibatalkan — stok cadangan makloon tidak dipakai.");
+        return false;
+      }
+      // G1-D — aturan "wajib satu lot": tanya pilihannya (stok bisa berubah sesudah layar checkout dibuka), lalu kirim ulang.
+      if (["SINGLE_LOT_NOT_ENOUGH", "LOT_NEEDS_APPROVAL"].includes(detail?.code) && detail.options?.length) {
+        const isian = await tanyaPilihanLot(detail);
+        if (isian) return submitOrder({ ...extra, ...isian });
+        setNotice(`Pesanan belum dibuat. ${detail.message}`);
         return false;
       }
       // Sub-fase 1.7 — 409 mixed-lot terstruktur (detail object). UI dialog menangani konfirmasi;

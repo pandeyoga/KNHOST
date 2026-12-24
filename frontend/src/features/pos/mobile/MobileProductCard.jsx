@@ -7,7 +7,7 @@ import { displaySku, maskedSkuTitle } from "../skuDisplay";
 import StockFigures, { figuresForGroup } from "../../../components/StockFigures";
 
 /** EPIC-VAR — Kartu produk MOBILE (group-aware, kompak). Klik membuka MobileQuickView. */
-export function MobileProductCard({ group, onOpen, specialMap = {}, rndEnforcement = "block", siteStock = null, siteName = "", siteId = "" }) {
+export function MobileProductCard({ group, onOpen, specialMap = {}, rndEnforcement = "block", siteStock = null, siteName = "", city = "" }) {
   const rep = group.base;
   // FIX-2 (B1 UI-06 "kartu HP sales angka besar salah konteks", B3a STK-10/STK-13) — dua angka {LOKAL, GLOBAL}:
   // angka pertama = lokasi jualan × PT penjual, kedua = semua PT; ambang stok rendah dari server (dulu ≤ 40 di sini).
@@ -59,7 +59,7 @@ export function MobileProductCard({ group, onOpen, specialMap = {}, rndEnforceme
         {/* UAT 24 Okt (P8) + FIX-2 — dua angka (roll lalu panjang), ketuk → rincian. Dulu tiga baris 10 px. */}
         <StockFigures size="lg" className="mt-1" testId={`mobile-product-stock-figures-${rep.id}`} unit={fig.unit}
           local={fig.local} global={fig.global} localLabel={fig.localLabel} globalLabel="Total grup (semua PT)"
-          productIds={group.variants.map((v) => v.id)} siteId={siteId}
+          productIds={group.variants.map((v) => v.id)} city={city}
           productLabels={Object.fromEntries(group.variants.map((v) => [v.id, variantLabel(v)]))} />
         {incRestock > 0 && <p data-testid={`mobile-product-incoming-restock-${rep.id}`} className="text-[10px] font-semibold text-[#0058CC]">Datang restock: {formatQty(incRestock)}</p>}
         {incSo > 0 && <p data-testid={`mobile-product-incoming-so-${rep.id}`} className="text-[10px] text-[#6B6B73]">Datang utk SO: {formatQty(incSo)}</p>}

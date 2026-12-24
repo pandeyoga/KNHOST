@@ -9,20 +9,23 @@ from datetime import datetime
 from typing import Any, Dict, List, Tuple
 
 from db import db
-from core_utils import now_iso, new_id, safe_doc
+from core_utils import now_iso, safe_doc
 from services import amendment_service as amd_svc
 from services import so_approvals
-from services.config_service import compute_order_pricing, get_allocation_policy
+from services.config_service import compute_order_pricing
 from services.tax_config_service import potret_dokumen
+from services import kota as _kota
+from services import alokasi_pesanan as ap   # G1-D — pencadangan pesanan lewat satu pintu berkonteks
 from services.customer_identity import alamat_aktif, berpenerima, kekurangan_alamat
-from services.roll_service import (allocate_and_reserve_rolls, allocations_from_reserved_rolls,
-                                   pending_cuts, release_order_rolls_partial)
+from services.roll_service import (allocations_from_reserved_rolls, pending_cuts,
+                                   release_order_rolls_partial)
 from services.so_status import stage_fields
 from services.book_date import tanggal_buku
 
 EDITABLE_STATUSES = ("draft", "reserved", "waiting_approval", "approved", "waiting_stock", "confirmed")
 HEADER_LABEL = {"shipping_address_id": "Alamat kirim", "fulfillment_method": "Metode pemenuhan",
                 "delivery_date": "Tanggal kirim", "pickup_date": "Tanggal ambil",
+                "fulfillment_site_id": "Tempat ambil",   # G1-D — satu lokasi di kota pesanan
                 "payment_term_code": "Termin bayar", "payment_method_code": "Cara bayar",
                 "receiving_account_id": "Rekening tujuan", "notes": "Catatan"}
 #: PM-T2 — dua field yang diperiksa BERSAMA (`payment_code_service.resolve_destination`, langkah 2–4 spesifikasi).
@@ -120,6 +123,9 @@ async def _header(order: Dict[str, Any], header: Dict[str, Any], *,
             shown_new = addr.get("label") or new
         elif f == "fulfillment_method" and new not in ("kirim", "ambil"):
             raise OverrideError("Metode pemenuhan harus 'kirim' atau 'ambil'.")
+        elif f == "fulfillment_site_id":
+            nama = {s["id"]: s["name"] for k in (await _kota.daftar_kota()).values() for s in k["sites"]}
+            shown_old, shown_new = nama.get(old, ""), nama.get(new, "")
         elif f in ("delivery_date", "pickup_date"):
             _check_date(new, label)
         elif f == "payment_term_code":
@@ -144,6 +150,14 @@ async def _header(order: Dict[str, Any], header: Dict[str, Any], *,
     method = patch.get("fulfillment_method", order.get("fulfillment_method") or "kirim")
     if method == "ambil" and not patch.get("pickup_date", order.get("pickup_date")):
         raise OverrideError("Order Pengambilan membutuhkan tanggal ambil.")
+    if patch.get("fulfillment_method") or "fulfillment_site_id" in patch:   # G1-D — ambil sendiri butuh satu lokasi
+        try:
+            tempat = await _kota.tempat_pesanan(
+                order.get("fulfillment_city") or await _kota.kota_dari_lokasi(order.get("fulfillment_site_id") or ""),
+                patch.get("fulfillment_site_id", order.get("fulfillment_site_id") or ""), ambil=method == "ambil")
+        except ValueError as exc:
+            raise OverrideError(str(exc))
+        patch["fulfillment_site_id"], patch["fulfillment_city"] = tempat["site_id"], tempat["city"]
     # G2-A — pesanan ambil sendiri boleh lahir tanpa alamat; begitu diganti dikirim, alamatnya wajib ada.
     if patch.get("fulfillment_method") == "kirim" and \
             kekurangan_alamat(patch.get("shipping_address") or order.get("shipping_address")):
@@ -221,10 +235,9 @@ async def _release(order_id: str, pid: str, qty: float) -> None:
         left = round(left - await release_order_rolls_partial(order_id, pid, wid, round(min(q, left), 2)), 2)
 
 
-async def _reserve(order: Dict[str, Any], pid: str, qty: float, policy: Dict[str, Any]) -> None:
-    await allocate_and_reserve_rolls(pid, round(qty, 2), order.get("customer_city", ""), order["entity_id"],
-                                     order["id"], allow_partial=True, policy=policy,
-                                     customer_id=order.get("customer_id", ""))
+async def _reserve(ctx: "ap.KonteksPesanan", order: Dict[str, Any], pid: str, qty: float) -> None:
+    """Tambah cadangan menurut aturan lot toko (G1-D); yang tidak boleh diambil jadi kekurangan bertanda `lot_hold`."""
+    await ap.cadangkan(ctx, pid, qty, sebagian=True, tunggu=bool(ap.penanda_lama(order, pid).get("lot_wait")))
 
 
 async def _new_item(order: Dict[str, Any], add: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
@@ -335,8 +348,7 @@ async def _regen_tasks(order_id: str, actor_name: str) -> None:
 
 
 async def _apply_lines(order, items, by_pid, qty_plan, adds, actor, diff) -> Dict[str, Any]:
-    customer = await db.customers.find_one({"id": order.get("customer_id")}, {"_id": 0}) or {}
-    policy = await get_allocation_policy(order["entity_id"], customer)
+    ctx = await ap.dari_pesanan(order)
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(200)}
     touched = set()
     for pid, q in qty_plan.items():
@@ -353,13 +365,13 @@ async def _apply_lines(order, items, by_pid, qty_plan, adds, actor, diff) -> Dic
             if nb + EPS < held:
                 await _release(order["id"], pid, held - nb)
             elif nb > held + pend_ic + EPS:
-                await _reserve(order, pid, nb - held - pend_ic, policy)
+                await _reserve(ctx, order, pid, nb - held - pend_ic)
             it["quantity"], it["base_quantity"] = q, nb
         touched.add(pid)
     for add in adds:
         it = await _new_item({**order, "items": items}, add, actor)
         items.append(it)
-        await _reserve(order, it["product_id"], it["base_quantity"], policy)
+        await _reserve(ctx, order, it["product_id"], it["base_quantity"])
         touched.add(it["product_id"])
         diff.append(_chg(it["product_name"], "add", "Tambah baris", 0, it["quantity"], it["product_id"]))
     if touched and order["status"] in ("approved", "confirmed"):
@@ -374,12 +386,9 @@ async def _apply_lines(order, items, by_pid, qty_plan, adds, actor, diff) -> Dic
             continue
         allocations += await _sync_line(order, it, warehouses, actor.get("name", ""))
         if it["backorder_qty"] > EPS:
-            backorders.append({"id": new_id("bo"), "product_id": it["product_id"], "sku": it.get("sku", ""),
-                               "product_name": it.get("product_name", ""), "entity_id": order.get("entity_id"),
-                               "customer_city": order.get("customer_city", ""),
-                               "requested_qty": it["base_quantity"], "reserved_qty": it["reserved_qty"],
-                               "backorder_qty": it["backorder_qty"], "status": "waiting_stock",
-                               "created_at": now_iso(), "updated_at": now_iso()})
+            backorders.append(ap.baris_kekurangan(
+                it, order.get("entity_id"), ap.kota_kirim(order), it["reserved_qty"], it["backorder_qty"],
+                await ap.penanda_segar(ctx, order, it["product_id"], it["backorder_qty"])))
     # TX-T1 — hitung ulang DARI potret pajak pesanan (aturan saat pesanan dibuat), bukan aturan hari ini.
     priced = await compute_order_pricing(items, entity_id=order.get("entity_id") or "",
                                          order_discount_percent=float(order.get("order_discount_percent") or 0),
@@ -431,9 +440,10 @@ async def apply(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], *,
         await amd_svc.preview("sales_order", order_id, price_changes, "admin_override_price")
 
     if hdr_patch.get("shipping_address"):
-        # G2-A — `customer_city` = domisili, tidak ikut alamat kirim; kota kirim dipakai mencari roll terdekat di bawah.
+        # G2-A — `customer_city` = domisili, tidak ikut alamat kirim; kota kirim dipakai mencari roll terdekat
+        # (`alokasi_pesanan.kota_kirim`).
         hdr_patch["shipping_city"] = hdr_patch["shipping_address"].get("city") or order.get("customer_city", "")
-        order["customer_city"] = hdr_patch["shipping_city"]
+        order["shipping_city"] = hdr_patch["shipping_city"]
     line_touch = bool(qty_plan or adds)
     dropped_sp: List[Dict[str, Any]] = []
     if hdr_patch or line_touch:
@@ -460,7 +470,7 @@ async def apply(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], *,
             now = now_iso()
             patch.update({"updated_at": now, "last_override_at": now, "last_override_by": actor.get("name", "")})
             patch.update(stage_fields({**order, **patch}))
-            await db.sales_orders.update_one({"id": order_id}, saga.finish_set(patch))
+            await ap.simpan_pesanan({"id": order_id}, saga.finish_set(patch))
         except Exception:
             await saga.release("sales_orders", order_id)
             raise

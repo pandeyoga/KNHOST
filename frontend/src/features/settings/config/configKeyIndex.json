@@ -207,6 +207,11 @@
      "advanced": false
     },
     {
+     "id": "kota-pengambilan",
+     "label": "Kota pengambilan stok",
+     "advanced": false
+    },
+    {
      "id": "potong",
      "label": "Potong & sisa potong",
      "advanced": false
@@ -933,6 +938,10 @@
   "allocation.location_pref": [
    "stok",
    "memilih-stok"
+  ],
+  "allocation.city_fallback_order": [
+   "stok",
+   "kota-pengambilan"
   ],
   "allocation.allow_intercompany": [
    "stok",
