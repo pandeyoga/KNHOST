@@ -149,5 +149,5 @@ body:has(.modal-overlay) .m-back-float { display: none; }
 .hp-layar-bersama button[aria-label="Hapus tanggal"] { right: 0; display: grid; place-items: center; width: var(--touch-min); }
 
 /* Chip di jendela isian dan kotak cari di daftar pilihan (jendela terpisah dari kerangka HP): cukup besar untuk jari. */
-.m-shell .modal-card .filter-chip { min-height: var(--touch-min); font-size: 14px; }
+.m-shell :is(.modal-card, .kn-modal-card) .filter-chip { min-height: var(--touch-min); font-size: 14px; }
 @media (max-width: 767px) { [cmdk-input-wrapper] input { height: var(--touch-min); font-size: 16px; } }
