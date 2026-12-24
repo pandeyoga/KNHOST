@@ -248,7 +248,17 @@ async def test_M2_M3_cakupan_pratinjau_dan_lokasi_tugas(db, klien, akun, sesi, m
     petugas = await akun("warehouse")
     await db.users.update_one({"id": petugas["id"]}, {"$set": {"location_warehouse_ids": [wh_a]}})
     h = await sesi(await db.users.find_one({"id": petugas["id"]}, {"_id": 0}))
+    # G3-A (keputusan pemilik: petugas gudang bekerja per gudang, bukan per PT) — roll PT lain di gudangnya kini boleh
+    # dicetak petugas gudang; dulu ditolak. Larangan PT lain diperiksa dengan peran gudang yang disetel per PT.
     p = (await klien.post("/api/rfid/print-jobs/preview", headers=h, json={"roll_ids": [luar_pt["id"]]})).json()
+    assert p["can_create"] is True and p["print_roll_ids"] == [luar_pt["id"]], p
+    peran = await klien.post("/api/access/roles", headers=await sesi("admin@kainnusantara.id"), json={
+        "label": "Gudang Satu PT", "base_role": "warehouse", "description": "peran uji", "traits": {"lingkup_kerja": "pt"}})
+    assert peran.status_code == 200, peran.text
+    satu_pt = await akun((peran.json().get("role") or peran.json())["id"], entitas=(KSC,))
+    await db.users.update_one({"id": satu_pt["id"]}, {"$set": {"location_warehouse_ids": [wh_a]}})
+    h_pt = await sesi(await db.users.find_one({"id": satu_pt["id"]}, {"_id": 0}))
+    p = (await klien.post("/api/rfid/print-jobs/preview", headers=h_pt, json={"roll_ids": [luar_pt["id"]]})).json()
     assert p["can_create"] is False and "di luar entitas" in p["blocked"], p
     assert not p.get("rows") and not p.get("label_preview") and not p.get("print_roll_ids")
     assert t_luar["epc"] not in str(p) and luar_pt["roll_no"] not in str(p)
