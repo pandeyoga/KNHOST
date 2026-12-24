@@ -867,7 +867,7 @@
 "GET /warehouses/*/orphans": {"salah_satu": [], "semua": [["warehouse", "view"]]},
 "GET /warehouses/*/stock-tree": {"salah_satu": [], "semua": [["warehouse", "view"]]},
 "GET /wms/health-dashboard": {"salah_satu": [], "semua": [["wms", "view"]]},
-"GET /wms/hp/kartu-roll": {"salah_satu": [], "semua": [["wms", "view"]]},
+"GET /wms/hp/kartu-roll": {"salah_satu": [["wms", "view"], ["qc", "view"], ["md_quality", "view"]], "semua": []},
 "GET /wms/hp/ringkas": {"salah_satu": [], "semua": [["wms", "view"]]},
 "GET /wms/my-location-scope": {"salah_satu": [], "semua": [["wms", "view"]]},
 "GET /wms/tasks": {"salah_satu": [], "semua": [["wms", "view"]]}

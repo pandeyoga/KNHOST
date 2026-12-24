@@ -1427,7 +1427,7 @@ async def decide_sample(sample_id: str, payload: Dict[str, Any],
             "lead_time_days": int(payload.get("lead_time_days") or 0),
             "valid_to": (payload.get("valid_to") or "")[:10],
             "sample_ref": cur.get("number", ""),
-            "notes": payload.get("note") or "",
+            "notes": f"Dari keputusan sample {cur.get('number')}",   # G6-A — catatan pemutus tetap di sample-nya
         }
         try:
             contract = await contract_service.create_contract(isi_kontrak, entity_id=entity_id, actor=name)
@@ -1562,7 +1562,7 @@ async def decide_sample(sample_id: str, payload: Dict[str, Any],
     await _log_design(cur, actor, "proofing_decided" if _is_proofing_sample(cur) else "sample_decided",
                       f"{cur.get('number')} diputus — pemenang {snap['supplier_name']}"
                       + (f" · kontrak {decision['contract_number']}" if decision["contract_number"] else ""),
-                      sample_status="decided", supplier_name=snap["supplier_name"], price=price)
+                      sample_status="decided", supplier_name=snap["supplier_name"])
     await segarkan_dokumen(cur)   # G6-A
     return await get_sample(sample_id)
 

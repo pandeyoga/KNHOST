@@ -27,6 +27,7 @@ from core_utils import now_iso
 from db import db
 from services import pintu_status
 from services import status_history as sh
+from services.kunci_pesanan import kunci_pesanan   # G6-B — satu kunci untuk semua yang mengubah satu pesanan
 
 EPS = 0.01
 TERMINAL = ("dispatched", "cancelled", "completed")
@@ -104,7 +105,9 @@ async def transition(task_id: str, action: str, to_status: Optional[str], *, act
                      from_status: Optional[Iterable[str]] = None, note: str = "",
                      prev_status: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """Tulis status lewat CAS: filter = id + status asal ∈ daftar-izin aksi (atau `from_status` yang lebih sempit).
-    Mengembalikan dokumen sesudah tulis, atau None bila CAS kalah (status berubah bersamaan)."""
+    Mengembalikan dokumen sesudah tulis, atau None bila CAS kalah (status berubah bersamaan).
+
+    G6-B — tulisannya menunggu kunci pesanannya: tugas tidak berpindah status selagi pesanannya sedang diubah."""
     spec = TRANSITIONS[action]
     frm = tuple(from_status) if from_status is not None else spec["from"]
     if to_status is not None and to_status not in spec["to"]:
@@ -120,7 +123,13 @@ async def transition(task_id: str, action: str, to_status: Optional[str], *, act
         upd["$push"] = pushes
     if unset:
         upd["$unset"] = {k: "" for k in unset}
-    return await pintu_status.ambil("wms_tasks", flt, upd, aktor=actor_name, catatan=note, dari=prev_status)
+    tugas = await db.wms_tasks.find_one({"id": task_id}, {"_id": 0, "order_id": 1}) or {}
+    async with kunci_pesanan(tugas.get("order_id") or "", "tugas gudang"):
+        hasil = await pintu_status.ambil("wms_tasks", flt, upd, aktor=actor_name, catatan=note, dari=prev_status)
+    if hasil and tugas.get("order_id") and to_status not in (None, "created", "scheduled", "cancelled"):
+        from services import permintaan_perubahan_service as pps   # barangnya mulai disiapkan: permintaan yang menunggu
+        await pps.tutup_yang_mustahil(tugas["order_id"])           # dan tidak bisa berlaku lagi ditutup beserta sebabnya
+    return hasil
 
 
 async def cancel_for_order(order_id: str, actor_name: str, reason: str) -> int:

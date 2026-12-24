@@ -145,7 +145,7 @@
    "alasan": "twin_je lama — tinggal pinjaman antar-PT (interco_loan_service: cair & angsuran); pindah aset dan pembayarannya lewat twin_journal sejak PK-23"
   },
   {
-   "lokasi": "services/inventory_service.py:_kedaluwarsakan",
+   "lokasi": "services/inventory_service.py:_kedaluwarsakan_terkunci",
    "fungsi_gl": "reverse_order_journals",
    "jumlah": 1,
    "pemilik": "belum ada",

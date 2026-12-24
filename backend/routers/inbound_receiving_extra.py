@@ -3,7 +3,7 @@
 Dipisah dari `routers/inbound_receiving.py` agar file router di bawah batas guardrail.
 Semua endpoint memakai prefix /api yang sama; tidak ada konflik path dengan router utama.
 """
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request
 from db import db
 from dependencies import require_any_permission, require_permission, audit
@@ -115,7 +115,13 @@ async def qc_inspection_queue(request: Request) -> List[Dict[str, Any]]:
     from services import inspection_service as _ins
     spk = {d["task_id"]: d for d in await db[_ins.COLL].find(
         {"task_id": {"$in": [t["id"] for t in tasks]}, "status": {"$in": list(_ins.OPEN_STATUSES)}},
-        {"_id": 0, "id": 1, "number": 1, "status": 1, "task_id": 1}).to_list(500)}
+        {"_id": 0, "id": 1, "number": 1, "status": 1, "task_id": 1, "assigned_name": 1, "summary": 1}).to_list(500)}
+    qc4 = await _ins.spk_qc_kedatangan([t["id"] for t in tasks], {d["id"]: tid for tid, d in spk.items()})   # G3-C — tahap 4 poin
+
+    def tahap(d: Optional[Dict[str, Any]], kunci: str) -> Optional[Dict[str, Any]]:
+        s = (d or {}).get("summary") or {}
+        return {**{k: d.get(k) or "" for k in ("id", "number", "status", "assigned_name", "decision_label")},
+                "checked": s.get(kunci) or 0, "total": s.get("lines") or 0} if d else None
     out = []
     for t in tasks:
         po = pos.get(t.get("po_id"), {})
@@ -130,7 +136,8 @@ async def qc_inspection_queue(request: Request) -> List[Dict[str, Any]]:
         # FE-10 — satuan sumber eksplisit (yard/kg) + rincian per satuan; layar tidak lagi menebak "m".
         qb = await quarantine_breakdown(t["id"], t.get("unit") or "")
         t["quarantine_unit"], t["quarantine_by_unit"], t["quarantine_unit_mixed"] = qb["unit"], qb["by_unit"], qb["mixed"]
-        t["inspection"] = spk.get(t["id"])   # F-14 — SPK terbuka = tempat keputusan
+        t["inspection"] = tahap(spk.get(t["id"]), "md_checked")   # F-14 — SPK terbuka = tempat keputusan
+        t["qc_spk"] = tahap(qc4.get(t["id"]), "qc_checked")
         out.append(safe_doc(t))
     return out
 

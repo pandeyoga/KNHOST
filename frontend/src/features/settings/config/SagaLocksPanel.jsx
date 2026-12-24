@@ -29,6 +29,7 @@ const COLL_LABEL = {
   petty_expenses: "Pengeluaran kas kecil", reimbursement_claims: "Klaim ganti uang", supplier_prepayments: "Uang muka pemasok",
   return_supplier_claims: "Klaim ke pemasok", return_manifests: "Surat jalan retur", hr_employees: "Karyawan",
   finance_cases: "Kasus keuangan", mkt_campaign_costs: "Biaya kampanye", md_specs: "Spesifikasi kain", mfg_work_orders: "Perintah produksi",
+  doc_amendments: "Permintaan perubahan pesanan",
   supplier_advance_cutovers: "Pindah saldo uang muka pemasok",   // Kas & Bank 4 — usulan per PT (diklaim saat disetujui)
 };
 

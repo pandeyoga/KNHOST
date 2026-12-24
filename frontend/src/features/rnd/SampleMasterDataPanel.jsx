@@ -48,7 +48,7 @@ export default function SampleMasterDataPanel({ sample, canApprove = false, canR
       body: !spec ? redup("Belum ada") : md.template ? <>{spec.number}, induk {md.template.name}</>
         : <span className="text-kn-warning-text" data-testid="sample-master-tanpa-induk">Induk barangnya belum dipilih. Pilih lewat Ubah di spesifikasi.</span> },
     { key: "acc", title: "Pemenang dan kontrak harga", done: decided,
-      body: !decided ? redup("Menunggu pemenang dipilih") : <>{dec.supplier_name}, {formatCurrency(dec.price || 0)}{md.contract?.number
+      body: !decided ? redup("Menunggu pemenang dipilih") : <>{dec.supplier_name || "Sudah dipilih"}{dec.price != null ? `, ${formatCurrency(dec.price)}` : ""}{md.contract?.number
         ? `, kontrak ${md.contract.number}` : <span className="text-kn-warning-text">, kontraknya dibuat sendiri di Kontrak Harga</span>}</> },
     ...(md.color ? [{ key: "color", title: "Warna di pemasok", done: !!myVariant,
       body: myVariant ? <>{md.color.code} {md.color.name}, di {myVariant.supplier_name}: {[myVariant.supplier_color_name, myVariant.supplier_color_code].filter(Boolean).join(", ") || "belum bernama"}</>

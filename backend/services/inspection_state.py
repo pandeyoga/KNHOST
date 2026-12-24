@@ -28,6 +28,8 @@ OPEN = (DRAFT, ASSIGNED, IN_PROGRESS)
 TRANSITIONS: Dict[str, Dict[str, tuple]] = {
     "create": {"from": ("",), "to": (DRAFT, ASSIGNED)},
     "assign": {"from": OPEN, "to": (ASSIGNED, IN_PROGRESS)},
+    # G3-C — petugas mengambil sendiri SPK yang belum ditugaskan: hanya dari draf, jadi tidak bisa merebut milik orang
+    "take": {"from": (DRAFT,), "to": (ASSIGNED,)},
     "start": {"from": (DRAFT, ASSIGNED), "to": (IN_PROGRESS,)},
     "inspect_line": {"from": (ASSIGNED, IN_PROGRESS), "to": (IN_PROGRESS,)},
     "finish": {"from": (ASSIGNED, IN_PROGRESS), "to": (DONE,)},
@@ -41,7 +43,7 @@ TRANSITIONS: Dict[str, Dict[str, tuple]] = {
     "edit": {"from": OPEN + (DONE,), "to": OPEN + (DONE,)},
 }
 
-EVENT_ACTION = {"assigned": "assign", "started": "start", "finished": "finish", "reopened": "reopen",
+EVENT_ACTION = {"assigned": "assign", "taken": "take", "started": "start", "finished": "finish", "reopened": "reopen",
                 "closed": "close_unneeded", "random_check_closed": "close_lines", "qc4_closed": "close_lines",
                 "hold_released": "hold_line", "hold_rejected": "hold_line"}
 

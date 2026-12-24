@@ -227,8 +227,8 @@ describe("#1/#2 — tombol rincian sample dari izin + bendera server", () => {
 
 describe("#24 — aplikasi HP dari halaman awal peran", () => {
   const LAMA = { admin: "ops", manager: "ops", sales_admin: "sales", finance: "ops", sales: "sales", warehouse: "warehouse",
-    designer: "ops", driver: "driver", md: "md", warehouse_admin: "warehouse", sample_admin: "ops", md_quality: "ops", qc: "ops" };
-  test("13 peran bawaan → aplikasi yang sama dengan pemilihan lama", () => {
+    designer: "ops", driver: "driver", md: "md", warehouse_admin: "warehouse", sample_admin: "ops", md_quality: "qc", qc: "qc" };   // G3-C: pemeriksa mutu punya aplikasinya sendiri
+  test("13 peran bawaan → aplikasinya", () => {
     for (const [r, app] of Object.entries(LAMA)) expect([r, mobileAppKind(r)]).toEqual([r, app]);
     expect(isSalesAdminLayout("sales_admin")).toBe(true);
     expect(isSalesAdminLayout("sales")).toBe(false);

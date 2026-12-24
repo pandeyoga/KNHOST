@@ -6,15 +6,17 @@
  * pekerjaan yang jarang (saringan lanjut, unduh, cetak laporan).
  *
  * Menambah layar HP = satu baris di sini + isinya (`isi[id]`) di aplikasinya. `app` = aplikasi HP yang memilikinya
- * (`mobileAppKind`: "warehouse", "ops", …). Hak bukanya sama dengan menu komputernya (`resolveDeepLinkTarget`).
+ * (`mobileAppKind`: "warehouse", "qc", "ops", …). Hak bukanya sama dengan menu komputernya (`resolveDeepLinkTarget`).
  *   { id, app, view, tab?, judul, kelompok, hitung?, tersembunyi? }
- *     · `kelompok` = tempatnya di menu Lainnya; `hitung` = kunci jumlah dari `GET /wms/hp/ringkas`;
+ *     · `kelompok` = tempatnya di menu Lainnya; `hitung` = kunci jumlah dari server (`GET /wms/hp/ringkas` untuk gudang);
+ *     · `id` tunggal di dalam satu aplikasi (dua aplikasi boleh memakai layar yang sama, mis. Tugas dan Absen);
  *     · `lewat: true` = pintu lain ke layar yang sama (tidak ditulis dua kali di menu).
  */
 import { resolveDeepLinkTarget } from "../../config/navigationConfig";
 import { mobileAppKind } from "./mobileLayout";
 
 const G = "warehouse";
+const M = "qc";
 export const LAYAR_HP = [
   { id: "meja-gudang", app: G, view: "warehouse-admin-desk", judul: "Meja Gudang", kelompok: "kerja" },
   { id: "tugas", app: G, view: "todo-tasks", judul: "Tugas saya", kelompok: "kerja", hitung: "tugas" },
@@ -33,6 +35,13 @@ export const LAYAR_HP = [
   { id: "outbound", app: G, view: "wms-outbound", judul: "Barang keluar", lewat: true },
   { id: "potong", app: G, view: "wms-cutting", judul: "Potong", kelompok: "gudang", hitung: "sample_cut" },
   { id: "inbound", app: G, view: "my-desk", judul: "Barang masuk", lewat: true },   // Meja Saya gudang = tab Masuk / Keluar
+  // Mutu (QC dan MD Quality). `hitung` = kunci jumlah dari `GET /inspections/hp/ringkas`.
+  { id: "tugas", app: M, view: "todo-tasks", judul: "Tugas saya", kelompok: "kerja", hitung: "tugas" },
+  { id: "absen", app: M, view: "hr-my-profile", judul: "Absen dan profil", kelompok: "kerja" },
+  { id: "kedatangan", app: M, view: "qc-inspection", judul: "Kedatangan", kelompok: "mutu", hitung: "kedatangan" },
+  { id: "spk", app: M, view: "inspections", judul: "SPK inspeksi", kelompok: "mutu", hitung: "saya" },
+  { id: "retur", app: M, view: "returns", judul: "Retur untuk diperiksa", kelompok: "mutu", hitung: "retur" },
+  { id: "mutu", app: M, view: "quality-hub", judul: "Mutu", lewat: true },
 ];
 
 /** Layar HP yang boleh dibuka akun ini, urut seperti di atas. */

@@ -90,7 +90,7 @@ export default function RndReportsView({ currentUser, selectedEntity }) {
         </>} />
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="rnd-reports-error" />
       <MetricRow testId="rnd-reports-kpi" items={[kartu("telat"), kartu("hasil"), kartu("nilai"),
-        { label: "Biaya sample", value: formatCurrency(stats.cost_total || 0), testId: "rnd-reports-biaya", hint: `${stats.total ?? 0} permintaan, ${stats.decided ?? 0} sudah diputus` }]} />
+        ...(stats.cost_total != null ? [{ label: "Biaya sample", value: formatCurrency(stats.cost_total), testId: "rnd-reports-biaya", hint: `${stats.total ?? 0} permintaan, ${stats.decided ?? 0} sudah diputus` }] : [])]} />
       <ListToolbar testId="rnd-sla-toolbar" count={`${cocok.length} ronde`}>
         <SearchInput testId="rnd-sla-search" placeholder="Cari nomor, judul, atau pemasok" value={cari} onChange={setCari} />
         <FilterSelect testId="rnd-sla-filter" ariaLabel="Keadaan" value={saring} onChange={(v) => setSaring(v || "")}
