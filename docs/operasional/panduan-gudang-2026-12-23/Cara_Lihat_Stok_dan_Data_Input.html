@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cara Melihat Stok &amp; Data yang Sudah Diinput — Cipta Sandang · Gudang Woven</title>
+<style>
+@page {
+  size: A4 portrait;
+  margin: 10mm 10mm 12mm 10mm;
+  @bottom-left { content: "Cara Melihat Stok & Data yang Sudah Diinput · Cipta Sandang · 24 Des 2026"; font-size: 7pt; color: #64748B; font-family: 'Segoe UI', Arial, sans-serif; }
+  @bottom-right { content: "hal. " counter(page) " / " counter(pages); font-size: 7pt; color: #64748B; font-family: 'Segoe UI', Arial, sans-serif; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: #FFFFFF; color: #0F172A; font-family: 'Segoe UI', 'Inter', Arial, sans-serif; font-size: 9pt; line-height: 1.36; }
+.sec { break-before: page; }
+h1 { font-size: 17pt; margin: 1mm 0 1mm; line-height: 1.15; }
+h2 { font-size: 12.5pt; margin: 0; line-height: 1.2; }
+h3 { font-size: 10pt; margin: 2.5mm 0 1.2mm; break-after: avoid; }
+p { margin: 0 0 1.6mm; }
+ul, ol { margin: 0 0 1.6mm; padding-left: 5mm; }
+li { margin: 0 0 .6mm; }
+.kicker { font-size: 7.6pt; font-weight: 700; letter-spacing: .9px; text-transform: uppercase; color: #475569; }
+.top { background: #0F172A; color: #FFFFFF; border-radius: 2mm; padding: 4.5mm 6mm 4mm; margin-bottom: 3mm; }
+.top .kicker { color: #5EEAD4; }
+.top h1 { color: #FFFFFF; }
+.top .subt { color: #CBD5E1; font-size: 9.6pt; }
+.head { border-bottom: 2px solid #0F172A; padding-bottom: 1mm; margin: 3mm 0 1.8mm; break-after: avoid; }
+.box { border: 1px solid #E2E8F0; border-left: 3px solid #1D4ED8; border-radius: 4px; padding: 2mm 3mm; font-size: 9pt; background: #FFFFFF; break-inside: avoid; margin: 0 0 2.5mm; }
+.box b.t { display: block; font-size: 7.6pt; letter-spacing: .6px; text-transform: uppercase; color: #1E3A8A; margin-bottom: .8mm; }
+.box.g { border-left-color: #15803D; background: #F7FEF9; } .box.g b.t { color: #166534; }
+.box.a { border-left-color: #B45309; background: #FFFDF7; } .box.a b.t { color: #92400E; }
+.box.r { border-left-color: #B91C1C; background: #FFFBFB; } .box.r b.t { color: #991B1B; }
+.box ul { margin: 0; padding-left: 4mm; }
+table { width: 100%; border-collapse: collapse; }
+table.steps { font-size: 8.4pt; line-height: 1.32; table-layout: fixed; }
+table.steps thead { display: table-header-group; }
+table.steps th { background: #0F172A; color: #FFFFFF; font-weight: 600; text-align: left; padding: 1.2mm 1.6mm; font-size: 7.8pt; }
+table.steps td { border-bottom: 1px solid #E2E8F0; padding: 1.1mm 1.6mm; vertical-align: top; }
+table.steps tr { break-inside: avoid; }
+table.steps tr:nth-child(even) td { background: #F8FAFC; }
+table.steps col.c-no { width: 7mm; } table.steps col.c-di { width: 31%; } table.steps col.c-do { width: 37%; }
+td.no { font-weight: 700; text-align: center; }
+tr.stop td { background: #FEF2F2 !important; }
+.where { display: inline-block; min-width: 10mm; text-align: center; padding: 0 1.2mm; border-radius: 3px; color: #FFFFFF; font-weight: 700; font-size: 6.8pt; margin-right: 1.2mm; vertical-align: .2mm; }
+.w-erp { background: #1D4ED8; } .w-c5 { background: #0F766E; }
+.nav { font-size: 8pt; background: #EEF2FF; color: #1E293B; padding: .1mm 1mm; border-radius: 2px; overflow-wrap: anywhere; }
+.btn { display: inline-block; border: 1px solid #64748B; border-radius: 3px; padding: 0 1mm; font-size: 7.8pt; font-weight: 700; background: #FFFFFF; white-space: nowrap; }
+.btn.p { background: #1D4ED8; border-color: #1D4ED8; color: #FFFFFF; }
+.fld { font-weight: 700; color: #1E293B; }
+.muted { color: #64748B; }
+.code { font-family: Consolas, 'Cascadia Mono', monospace; font-weight: 700; }
+table.data { font-size: 8.4pt; }
+table.data th { background: #E2E8F0; text-align: left; padding: 1.2mm 1.6mm; font-size: 8pt; }
+table.data td { border-bottom: 1px solid #E2E8F0; padding: .9mm 1.6mm; vertical-align: top; }
+table.data td.n, table.data th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.data tr.tot td { font-weight: 700; border-top: 2px solid #0F172A; background: #F0FDF4; }
+table.data tr.uji td { color: #64748B; }
+.kpi { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2.5mm; margin: 1.5mm 0 2mm; }
+.kpi div { border: 1px solid #CBD5E1; border-radius: 2mm; padding: 1.4mm 2.6mm; background: #F8FAFC; }
+.kpi b { display: block; font-size: 13pt; line-height: 1.1; }
+.kpi span { font-size: 7.8pt; color: #475569; }
+/* sketsa layar */
+.sk { border: 1px solid #94A3B8; border-radius: 3mm; background: #F8FAFC; padding: 1.6mm; font-size: 7.4pt; break-inside: avoid; }
+.sk .bar { background: #1D4ED8; color: #FFF; border-radius: 1.5mm; padding: 1mm 2mm; font-weight: 700; margin-bottom: 1.5mm; }
+.sk .row { display: flex; gap: 1.8mm; }
+.sk .side { width: 40mm; background: #0F172A; color: #E2E8F0; border-radius: 1.5mm; padding: 1.5mm; }
+.sk .side div { padding: .35mm 1mm; } .sk .side .g { color: #94A3B8; font-size: 6.8pt; text-transform: uppercase; letter-spacing: .5px; margin-top: 1mm; }
+.sk .side .on { background: #1D4ED8; border-radius: 1mm; color: #FFF; font-weight: 700; }
+.sk .main { flex: 1; }
+.sk .lbl { font-weight: 700; margin: 1mm 0 .8mm; }
+.sk .htabs { display: flex; gap: 1mm; flex-wrap: wrap; margin-bottom: 1.2mm; }
+.sk .htabs span { border: 1px solid #CBD5E1; background: #FFF; border-radius: 1mm; padding: .3mm 1.4mm; }
+.sk .htabs span.on { border-color: #1D4ED8; color: #1D4ED8; font-weight: 700; background: #EFF6FF; }
+.sk .num { display: inline-block; width: 4mm; height: 4mm; line-height: 4mm; border-radius: 50%; background: #B45309; color: #FFF; text-align: center; font-size: 6.6pt; font-weight: 700; margin-right: .8mm; }
+.sk .htabs span.num { border: 0; background: #B45309; color: #FFFFFF; padding: 0; border-radius: 50%; width: 4mm; height: 4mm; line-height: 4mm; }
+table.data td.code { white-space: nowrap; }
+.l1 { display: grid; grid-template-columns: 1fr 1.05fr; gap: 4mm; align-items: start; }
+ol.lang { margin: 0; padding-left: 5mm; font-size: 8.8pt; }
+ol.lang li { margin: 0 0 1.6mm; }
+.sk .side { width: 30mm !important; }
+@media screen {
+  body { max-width: 210mm; margin: 0 auto; padding: 8mm; background: #F1F5F9; }
+  .page { background: #FFFFFF; padding: 10mm; margin-bottom: 6mm; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+}
+</style>
+</head>
+<body>
+
+<!-- ============================== HAL 1 ============================== -->
+<div class="page">
+  <div class="top">
+    <div class="kicker">ERP Kain Nusantara · PT Cipta Sandang · Gudang Woven Rancamalang</div>
+    <h1>Cara Melihat Stok &amp; Data yang Sudah Diinput</h1>
+    <div class="subt">Untuk staf dan atasan gudang: melihat jumlah stok, daftar roll, dokumen Barang Masuk Manual (BMM),
+      dan mengunduh laporannya ke Excel. Kondisi per 24 Desember 2026.</div>
+  </div>
+
+  <div class="box a"><b class="t">Datanya ada di ERP, bukan di PDF</b>
+    PDF ini hanya menjelaskan <b>caranya</b>. Stok dan data yang sudah diinput dilihat langsung di <b>ERP</b>
+    (<span class="code">kainnusantara.cloud</span>, lewat laptop atau HP) dan di <b>handheld C5</b>. Angka di ERP selalu yang terbaru;
+    tabel di bawah hanya keadaan saat PDF ini dibuat.</div>
+
+  <div class="head"><div class="kicker">Ringkasan</div><h2>Data yang sudah masuk ke ERP (per 24 Des 2026)</h2></div>
+  <div class="kpi">
+    <div><b>484 roll</b><span>stok di Gudang Woven, PT Cipta Sandang</span></div>
+    <div><b>35 varian</b><span>barang (kode CT-…)</span></div>
+    <div><b>30.277 yard</b><span>total panjang</span></div>
+  </div>
+  <table class="data">
+    <thead><tr><th>Nomor dokumen</th><th>Asal barang</th><th class="n">Roll</th><th class="n">Varian</th><th class="n">Panjang (yard)</th><th>Keterangan</th></tr></thead>
+    <tbody>
+      <tr><td class="code">BMM-2612-0001</td><td>MR. JAE HYUN</td><td class="n">65</td><td class="n">3</td><td class="n">5.934</td><td>dari file opname gudang</td></tr>
+      <tr><td class="code">BMM-2612-0002</td><td>PT. BUDI Agung</td><td class="n">69</td><td class="n">2</td><td class="n">4.301</td><td>dari file opname gudang</td></tr>
+      <tr><td class="code">BMM-2612-0004</td><td>Suritex</td><td class="n">137</td><td class="n">1</td><td class="n">8.202</td><td>dari file opname gudang</td></tr>
+      <tr><td class="code">BMM-2612-0005</td><td>Gistex</td><td class="n">213</td><td class="n">29</td><td class="n">11.840</td><td>dari file opname gudang</td></tr>
+      <tr class="tot"><td colspan="2">Stok sekarang</td><td class="n">484</td><td class="n">35</td><td class="n">30.277</td><td></td></tr>
+      <tr class="uji"><td class="code">BMM-2612-0003</td><td>—</td><td class="n">1</td><td class="n">1</td><td class="n">100</td><td>uji coba dari akun gudang CST; roll ini sudah dikeluarkan lagi lewat uji Barang Keluar, jadi tidak termasuk stok</td></tr>
+    </tbody>
+  </table>
+  <p class="muted" style="margin-top:1.5mm">Di daftar BMM, kolom <b>Dibuat</b> untuk keempat dokumen dari file opname bertuliskan
+    "Skrip pendaftaran barang baru …", karena isi file opname dimasukkan sekaligus oleh sistem pada 22 Des 2026. Semua dokumen
+    sudah berstatus <b>Sudah diposting</b> (sudah masuk stok).</p>
+
+  <div class="head"><div class="kicker">Langkah 1</div><h2>Buka ERP dan pilih PT</h2></div>
+  <div class="l1">
+    <ol class="lang">
+      <li><span class="where w-erp">ERP</span>Di laptop/HP buka peramban (Chrome) ke <span class="code">kainnusantara.cloud</span>.
+        Login dengan akun gudang CST (<span class="code">cst.whadmin@kainnusantara.id</span>, sandi dari admin).</li>
+      <li>Kanan atas, pilih PT <b>Cipta Sandang</b>. Jangan "Semua PT": tab Barang Masuk Manual hanya muncul bila
+        <b>satu PT</b> dipilih.</li>
+      <li>Menu kiri <span class="nav">Gudang &amp; Logistik › Operasi Gudang</span>, lalu tab atas
+        <b>Stok, Transfer &amp; Opname</b>.</li>
+      <li>Lanjut ke bagian <b>A–D</b> di halaman berikut sesuai yang mau dilihat.</li>
+    </ol>
+    <div class="sk">
+      <div class="bar">ERP Kain Nusantara <span style="float:right">PT: Cipta Sandang ▾</span></div>
+      <div class="row">
+        <div class="side">
+          <div class="g">Gudang &amp; Logistik</div>
+          <div class="on">Operasi Gudang</div>
+          <div>Stok &amp; ATP</div><div>Lokasi Rak</div><div>RFID</div>
+        </div>
+        <div class="main">
+          <div class="lbl">Tab atas</div>
+          <div class="htabs"><span class="on">Stok, Transfer &amp; Opname</span><span>Barang Masuk</span><span>Barang Keluar</span><span>…</span></div>
+          <div class="lbl">Di dalamnya</div>
+          <div class="htabs"><span class="on"><span class="num">A</span>Stok</span><span class="on"><span class="num">C</span>Barang Masuk Manual</span><span>Barang Keluar Manual</span><span>…</span></div>
+          <div class="lbl">Di tab Stok, tombol kanan</div>
+          <div class="htabs"><span class="on"><span class="num">A</span>Stok</span><span class="on"><span class="num">B</span>Roll</span><span class="on"><span class="num">D</span>Mutasi</span></div>
+        </div>
+      </div>
+      <p class="muted" style="margin:1mm 0 0">Tab atas <b>Barang Masuk</b> / <b>Barang Keluar</b> untuk PO/SO, belum dipakai di masa adaptasi.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ============================== HAL 2 ============================== -->
+<div class="page sec">
+  <div class="head" style="margin-top:0"><div class="kicker">Langkah 2</div><h2>Melihat stok, roll, dokumen, dan mengunduh Excel</h2></div>
+  <table class="steps">
+    <colgroup><col class="c-no"><col class="c-di"><col class="c-do"><col></colgroup>
+    <thead><tr><th>No</th><th>Di mana</th><th>Yang dilakukan</th><th>Yang harus terlihat</th></tr></thead>
+    <tbody>
+      <tr><td class="no">A</td><td><span class="where w-erp">ERP</span><span class="nav">… › Stok, Transfer &amp; Opname › Stok</span> › tombol <span class="btn">Stok</span></td>
+        <td><b>Stok per barang.</b> Di kotak gudang pilih <b>Rancamalang · Gudang Woven</b>. Ketik nama barang, kode (mis. <span class="code">CT-WV26</span>) atau lot di kotak cari.
+          Klik satu baris barang.</td>
+        <td>Tabel jumlah stok per barang × gudang. Klik baris membuka <b>Kartu stok</b>: saldo awal, masuk/keluar per dokumen, saldo akhir, Tersedia. Klik lagi untuk menutup.</td></tr>
+      <tr><td class="no">B</td><td><span class="where w-erp">ERP</span>Tab Stok › tombol <span class="btn">Roll</span></td>
+        <td><b>Roll satu per satu.</b> Saring gudang dan cari seperti di A (boleh nomor roll). Untuk satu roll tekan <span class="btn">Jejak</span>.</td>
+        <td>Daftar roll: nomor roll, barang, panjang, lot, rak. <span class="btn">Jejak</span> membuka <b>Jejak Barang</b>: kartu roll, tab <b>Riwayat</b> dan <b>Dokumen</b> (BMM/BKL yang terkait).</td></tr>
+      <tr><td class="no">C</td><td><span class="where w-erp">ERP</span><span class="nav">… › Stok, Transfer &amp; Opname › Barang Masuk Manual</span></td>
+        <td><b>Dokumen yang sudah diinput.</b> Cari nomor (mis. <span class="code">BMM-2612-0005</span>) atau nama pemasok di kotak cari, lalu klik barisnya.</td>
+        <td>Daftar BMM dengan kolom Nomor, Status, Tanggal, Gudang, Asal, Roll, Dibuat. Rincian menampilkan tabel barang, bagian <b>Label RFID</b>, dan <b>Roll yang lahir</b> (semua nomor roll dari dokumen itu).</td></tr>
+      <tr><td class="no">D</td><td><span class="where w-erp">ERP</span>Tab Stok › tombol <span class="btn">Mutasi</span></td>
+        <td><b>Laporan untuk atasan.</b> Isi <span class="fld">Dari tanggal</span> 22-12-2026 dan <span class="fld">Sampai tanggal</span> hari ini.
+          Pilih ringkasan <b>per produk</b>, <b>per gudang</b>, atau <b>per lot</b>. Tekan <span class="btn">Unduh ringkasan (Excel)</span>.</td>
+        <td>Ringkasan: Saldo awal, Masuk, Keluar, Pindah, Ganti varian, Saldo akhir. Di bawahnya <b>Rincian mutasi</b> (klik nomor dokumen untuk membukanya). Berkas Excel terunduh.</td></tr>
+      <tr><td class="no">E</td><td><span class="where w-c5">C5</span><span class="nav">Beranda › Info roll</span></td>
+        <td><b>Cek satu roll di rak.</b> Tahan picu di dekat roll.</td>
+        <td>Data roll, Riwayat, dan Dokumen, sama dengan Jejak Barang di ERP.</td></tr>
+      <tr><td class="no">F</td><td><span class="where w-c5">C5</span>Tab bawah <span class="nav">Cari roll</span></td>
+        <td><b>Mencari roll di gudang.</b> Ketik <span class="fld">Nomor roll atau kode tag</span>, tekan <span class="btn p">Mulai cari</span>, tahan picu, putar C5 pelan-pelan.</td>
+        <td>Bunyi makin cepat = makin dekat. Rak roll tampil bila tercatat.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="head"><div class="kicker">Bila ada kendala</div><h2>Tidak muncul atau angkanya beda</h2></div>
+  <table class="steps">
+    <colgroup><col style="width:34%"><col style="width:33%"><col></colgroup>
+    <thead><tr><th>Yang terjadi</th><th>Penyebab yang paling sering</th><th>Yang dilakukan</th></tr></thead>
+    <tbody>
+      <tr><td>Tabel stok kosong / barang tidak ketemu</td><td>PT di kanan atas bukan Cipta Sandang, atau gudang yang dipilih salah.</td>
+        <td>Pilih PT <b>Cipta Sandang</b>; set gudang ke <b>Rancamalang · Gudang Woven</b> atau "Semua gudang"; kosongkan kotak cari.</td></tr>
+      <tr><td>Tab <b>Barang Masuk Manual</b> tidak ada</td><td>Pilihan PT masih "Semua PT", atau akun yang dipakai bukan akun gudang.</td>
+        <td>Pilih satu PT (Cipta Sandang). Bila tetap tidak ada, lapor admin.</td></tr>
+      <tr><td>Jumlah roll di ERP beda dengan hitungan fisik</td><td>Ada roll yang belum didaftarkan, belum ditempel label, atau labelnya tertukar.</td>
+        <td><b>Jangan dikoreksi sendiri.</b> Catat nomor roll / rak yang beda, foto layar, lapor admin.</td></tr>
+      <tr class="stop"><td>Ada tanda segitiga atau pita peringatan di laporan Mutasi (kolom <b>Selisih buku</b> bukan 0)</td><td>Catatan stok perlu diperiksa admin.</td>
+        <td>Foto layar, lapor admin. Jangan mengubah data roll.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="box g" style="margin-top:3mm"><b class="t">Bacaan lengkap</b>
+    Langkah yang sama, beserta alur barang masuk, barang keluar, cetak label, dan koreksi roll, ada di
+    <b>Panduan Kerja Gudang · Masa Adaptasi Inventory</b>, <b>Alur 7 "Cek stok &amp; mutasi"</b> (hal. 22).</div>
+</div>
+
+</body>
+</html>

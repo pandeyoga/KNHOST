@@ -25,6 +25,16 @@ if [ -n "$DOMAIN" ]; then
   [ "$code" = 200 ] && ok "https://$DOMAIN/api/ → 200" || bad "https://$DOMAIN/api/ → $code"
 fi
 
+echo "== Cadangan harian"
+BARU="$(find "$APP_DIR/deploy/backups" -name '*.archive.gz' -mmin -1560 2>/dev/null | sort | tail -1)"
+if [ -z "$BARU" ]; then bad "tidak ada cadangan data dalam 26 jam terakhir (cek /var/log/kainnusantara-backup.log)"
+else
+  gzip -t "$BARU" 2>/dev/null && ok "data: $(basename "$BARU")" || bad "arsip data rusak: $(basename "$BARU")"
+  FOTO="$(dirname "$BARU")/uploads-$(basename "$BARU" .archive.gz | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{4}$').tar.gz"
+  if gzip -t "$FOTO" 2>/dev/null; then ok "foto dan lampiran: $(basename "$FOTO") ($(tar -tzf "$FOTO" | grep -vc '/$') berkas)"
+  else bad "foto dan lampiran tidak tercadangkan: $(basename "$FOTO"), jalankan bash deploy/backup.sh"; fi
+fi
+
 echo "== Data, Daftar Roll & AI"
 compose exec -T backend python - <<'PY' || FAIL=1
 import json, os, sys, urllib.request
