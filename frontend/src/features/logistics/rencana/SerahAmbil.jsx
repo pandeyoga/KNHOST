@@ -9,6 +9,7 @@ import ErrorNotice from "../../../components/ErrorNotice";
 import LoadingLine from "../../../components/LoadingLine";
 import StatusBadge from "../../../components/StatusBadge";
 import { RingkasKiriman } from "../../orders/kiriman/KirimanPesanan";
+import { canCurrent } from "../../../config/roles";
 import { apiErrorText } from "../../../utils/apiError";
 import { notifySuccess } from "../../../utils/feedback";
 import PickupHandoverPanel from "../PickupHandoverPanel";
@@ -33,7 +34,7 @@ export default function SerahAmbil({ baris, canManage = false, canUpdate = false
   }, [baris]);
   useEffect(() => { muat(); }, [muat]);
   const tanpaPengiriman = (r?.surat_jalan || []).filter((s) => !s.logistics_id);
-  const siap = cek.filter((x) => x.ready);
+  const siap = canCurrent("wms", "update") ? cek.filter((x) => x.ready) : [];      // menerbitkan surat jalan = kerja gudang
   const siapkan = async () => {
     setSibuk(true); setGalat("");
     try {

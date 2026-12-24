@@ -940,7 +940,7 @@ async def list_scope(user: dict, doc_type: str, query: dict, warehouse_ids=None)
     if coll == "logistics_deliveries":
         from services import location_scope
         from services.tugas_sopir import hanya_tugasnya, saring_milik
-        clause = saring_milik({}, user) if hanya_tugasnya(user) else await location_scope.delivery_clause(warehouse_ids)
+        clause = await saring_milik({}, user) if await hanya_tugasnya(user) else await location_scope.delivery_clause(warehouse_ids)
         return sales_ownership.merge(query, clause) if clause else query
     if coll == "perjalanan_kirim":
         from services import perjalanan_service

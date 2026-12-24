@@ -8,6 +8,7 @@ import PerjalananRinci from "../rencana/PerjalananRinci";
 import OngkirForm, { bagiOngkir } from "../rencana/OngkirForm";
 import OngkirRinci from "../rencana/OngkirRinci";
 import SerahAmbil from "../rencana/SerahAmbil";
+import { setAccessContext } from "../../../config/roles";
 
 jest.mock("../../../services/apiClient", () => ({ __esModule: true, API: "/api", default: { get: jest.fn(), post: jest.fn(), put: jest.fn() }, rememberDocEntities: () => {}, docEntityOf: () => "" }));
 jest.mock("../../../components/KNSelect", () => (props) => (
@@ -238,6 +239,7 @@ test("ambil sendiri dari papan: surat jalan terbit, pengambilan disiapkan, lalu 
     return Promise.resolve({ data: {} });
   });
   askConfirm.mockResolvedValue(true);
+  setAccessContext({ role: "gudang_uji", permissions: { wms: ["update"], logistics: ["view", "manage", "update"] } });
   await pasang(<SerahAmbil baris={{ ...BARIS, cara: "ambil", keadaan: "siap" }} canManage canUpdate onClose={() => {}} />); await wait(20);
   await klik("serah-ambil-siapkan"); await wait(40);
   expect(axios.post).toHaveBeenCalledWith("/api/logistics/surat-jalan/so1/terbit", { warehouse_id: "w1", rencana_id: "rk1" });
@@ -245,4 +247,5 @@ test("ambil sendiri dari papan: surat jalan terbit, pengambilan disiapkan, lalu 
   expect(q("serah-ambil-siapkan")).toBeNull(); expect(q("pickup-code").textContent).toBe("AB12CD");
   await ubah("pickup-input-code", "AB12CD"); await ubah("pickup-input-name", "Ibu Sari"); await klik("pickup-submit"); await wait(20);
   expect(axios.post).toHaveBeenCalledWith("/api/logistics/deliveries/lg1/pickup-handover", { pickup_code: "AB12CD", picker_name: "Ibu Sari", picker_id_no: "", note: "" });
+  setAccessContext(null);
 });

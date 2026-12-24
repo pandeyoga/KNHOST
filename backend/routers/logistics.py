@@ -36,8 +36,8 @@ async def _guard(delivery_id: str, ctx) -> Dict[str, Any]:
 
 async def _cakupan(coll: str, ctx, entity_id: Optional[str]) -> Dict[str, Any]:
     from entity_scope import cakupan_daftar   # G3-A — orang gudang: semua PT di gudangnya
-    if tugas_sopir.hanya_tugasnya(ctx.user) and coll in (lg.COLL, "shipments"):   # G4-A — sopir: tugasnya saja
-        return tugas_sopir.saring_milik({}, ctx.user, entity_id) if coll == lg.COLL else {"id": "__none__"}
+    if coll in (lg.COLL, "shipments") and await tugas_sopir.hanya_tugasnya(ctx.user):   # G4-A — sopir: tugasnya saja
+        return await tugas_sopir.saring_milik({}, ctx.user, entity_id) if coll == lg.COLL else {"id": "__none__"}
     return await cakupan_daftar(coll, {}, ctx, entity_id)
 
 
@@ -266,7 +266,7 @@ async def list_deliveries(request: Request, entity_id: Optional[str] = Query(Non
         scope = {"$and": [scope, loc]}
     from services import pemilik_dokumen   # G1-C — satu aturan pemilik dengan unduhannya
     scope = await pemilik_dokumen.saring(lg.COLL, scope, actor)
-    scope = tugas_sopir.saring_milik(scope, actor, entity_id)   # G4-A — kiriman yang ditugaskan kepadanya, PT mana pun
+    scope = await tugas_sopir.saring_milik(scope, actor, entity_id)   # G4-A — kiriman yang ditugaskan kepadanya, PT mana pun
     from pagination import clamp_limit, window_meta, window_headers
     lim = clamp_limit(limit, lg.LIST_DEFAULT, lg.LIST_MAX)
     sk = clamp_limit(skip, 0, 10 ** 7, minimum=0)

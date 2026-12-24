@@ -348,7 +348,7 @@ async def assert_delivery(user: Dict[str, Any], delivery: Dict[str, Any], action
     if (delivery or {}).get("driver_user_id") and delivery["driver_user_id"] == (user or {}).get("id"):
         return   # G4-A — sopir yang ditugaskan mengantarnya, dari gedung mana pun barangnya berangkat
     from services.tugas_sopir import hanya_tugasnya
-    if hanya_tugasnya(user):
+    if await hanya_tugasnya(user):
         raise HTTPException(status_code=404, detail="Pengiriman tidak ditemukan.")
     ids = await warehouse_ids_for(user)
     sids = list((delivery or {}).get("shipment_ids") or [])
