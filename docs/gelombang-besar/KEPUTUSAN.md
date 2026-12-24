@@ -23,6 +23,9 @@ Pemilik memerintahkan "mulai saja semua gelombang" tanpa mengubah saran. Sepuluh
 - Hasil sapuan RFID tetap laporan dan tidak mengubah stok.
 - Tampilan: aksen biru KN; klik baris membuka jendela rincian yang sama; tabel satu baris teks; bilah atas disederhanakan; 8 layar digabung.
 - Aplikasi HP: semua menu punya pintu di HP. Gudang, QC, dan MD Quality dikerjakan lebih dulu. Pesanan tanpa sinyal menjadi draf yang diperiksa server.
+- **Foto dan berkas di Cloudflare (pemilik, 24 Des: "Ikut pindah semua").** Semua jenis ikut pindah, termasuk foto toko, kunjungan, absensi, dan bukti uang.
+  Yang tetap di server hanya folder yang bukan foto (hasil export, antrean, arsip RFID). Berkas hanya bisa dibuka lewat aplikasi yang memeriksa izin.
+  Bukti uang yang dihapus dari aplikasi tidak dibuang otomatis dari Cloudflare.
 - Tombol Kembali = layar sebelumnya. Pengguna bisa mengganti sandinya sendiri. Kas maju: 0 hari (pengaturan). Komisi tidak dibukukan sebelum akhir bulan. Antar-PT memakai tanggal dokumen.
 
 ## Aturan lama yang diganti
@@ -45,4 +48,3 @@ Pemilik memerintahkan "mulai saja semua gelombang" tanpa mengubah saran. Sepuluh
 | Cadangan di luar server | Lokasi salinan dan jam pengerjaan di server (D10) | Skrip dan petunjuk disiapkan, tidak dijalankan |
 | Data pribadi | Siapa yang boleh melihat rekening, NIK, KTP pengambil barang (D11, D12) | Hanya aturan yang sudah tertulis yang ditegakkan |
 | Data produksi | Menghitung data yang telanjur salah (D19) | Kueri baca disiapkan, dijalankan pemilik |
-| Foto di Cloudflare | Bolehkah berkas berisi data pribadi (foto toko, kunjungan, absensi) dan bukti uang ikut pindah? Cloudflare tidak punya lokasi Indonesia | Hanya foto barang, desain, sample, pesanan khusus, marketing, makloon, scan surat jalan, pengiriman, dan retur yang boleh pindah; sisanya tetap di server |

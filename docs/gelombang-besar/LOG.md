@@ -167,6 +167,7 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   niat tidak diteruskan otomatis. Pelanjut memakai pelaku, alasan, dan isian dari permintaan pertama. Barang yang sedang dikirim menolak pembatalan pesanan.
 - 24 Des · Urutan kunci: kunci bersama pesanan diambil lebih dulu, baru klaim proses.
 
+- 24 Des · **Pemilik:** semua foto ikut pindah ke Cloudflare, termasuk foto toko, kunjungan, absensi, dan bukti uang (G9-A).
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:
