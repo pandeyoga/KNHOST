@@ -169,6 +169,7 @@ async def rancang(order_id: str, warehouse_id: str, *, rencana_id: str = "", per
 # ── menerbitkan ─────────────────────────────────────────────────────────────────────────────────────────────────────
 async def terbitkan(order_id: str, warehouse_id: str, actor: Dict[str, Any], *, rencana_id: str = "", perjalanan_id: str = "",
                     muat: Optional[Dict[str, List[str]]] = None) -> Dict[str, Any]:
+    from services import amendment_service
     from services import niat as _niat
     async with kunci_pesanan(order_id, "menerbitkan surat jalan"):
         # Kunci pesanan sudah di tangan, jadi proses sebelumnya pasti mati: teruskan yang itu, jangan buat yang kedua.
@@ -176,6 +177,7 @@ async def terbitkan(order_id: str, warehouse_id: str, actor: Dict[str, Any], *, 
                                                   "gl_status": {"$in": list(BERJALAN)}}, {"_id": 0, "id": 1})
         if terhenti:
             return await _niat.lanjutkan(terhenti["id"], actor, paksa=True)
+        await amendment_service.tolak_bila_belum_tuntas(order_id)   # koreksi pesanan yang terhenti dituntaskan dulu
         r = await rancang(order_id, warehouse_id, rencana_id=rencana_id, perjalanan_id=perjalanan_id, muat=muat)
         if not r["kelompok"]:
             raise rk.galat("TIDAK_ADA_MUATAN", "Tidak ada roll yang bisa dimuat ke armada yang dipilih. Periksa jumlah di perjalanannya.")

@@ -39,6 +39,7 @@ def _bentrok(pesan: str) -> HTTPException:
 
 
 async def _baca(order_id: str) -> Dict[str, Any]:
+    from services import amendment_service
     order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0})
     if not order:
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan.")
@@ -46,6 +47,7 @@ async def _baca(order_id: str) -> Dict[str, Any]:
         raise rk.galat("PESANAN_MATI", "Pesanan ini sudah batal, jadi kirimannya tidak bisa diubah.", 409)
     if order.get("status") in SELESAI:
         raise rk.galat("SUDAH_DIKIRIM", "Semua barang pesanan ini sudah dikirim, jadi kirimannya tidak bisa diubah.", 409)
+    await amendment_service.tolak_bila_belum_tuntas(order_id)
     return order
 
 

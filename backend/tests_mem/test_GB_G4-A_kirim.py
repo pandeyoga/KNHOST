@@ -232,6 +232,68 @@ async def test_batal_satu_dari_dua_armada(klien, db, d):
     assert [x["qty"] for x in hasil["terbit"]] == [50] and await _keluar(db, so["id"]) == 100
 
 
+async def _piutang(db, oid):
+    """Piutang pesanan ini di buku besar; harus sama dengan sisa jadwal tagihannya."""
+    from services import payment_plan_service as plans
+    buku = 0.0
+    async for je in db.journal_entries.find({"status": {"$ne": "void"}, "$or": [{"ref.order_id": oid}, {"source_id": oid}]}):
+        buku += sum(float(x.get("debit") or 0) - float(x.get("credit") or 0) for x in je["lines"] if x["account_code"] == "1-1200")
+    await plans.recompute_for_doc("sales_order", oid)
+    plan = await plans.get_active("sales_order", oid) or {}
+    sisa = sum(float(x["amount"]) - float(x.get("paid_amount") or 0) for x in plan.get("lines") or [])
+    assert round(buku, 2) == round(sisa, 2), (round(buku, 2), round(sisa, 2))
+    return round(buku, 2)
+
+
+@pytest.mark.parametrize("harga", [14000, 16000])
+async def test_batal_surat_jalan_sesudah_koreksi_harga(klien, db, d, akun, sesi, harga):
+    """Harga dikoreksi sesudah surat jalan pertama (nota, sebagian menunggu surat jalan berikutnya): surat jalan kedua dibatalkan
+    lalu diterbitkan lagi, dan piutang serta penjualannya kembali ke angka yang sama."""
+    from services import gl_service as gl
+    a, b = await barang(db, d, "Katun Koreksi"), await barang(db, d, "Linen Koreksi", rol=(50,), harga=15000)
+    so = await pesan(klien, db, d, [(a, 100), (b, 50)])
+    oid, manajer = so["id"], await sesi(await akun("manager", entitas=(KSC,)))
+    url, wh = f"/api/outbound/so/{oid}/dispatch-batch", {"warehouse_id": d["wid"]}
+    per = {x["id"]: x for x in so["allocations"]}
+
+    async def ambil(pid):
+        for t in await tugas(db, oid):
+            for e in per[t["allocation_id"]]["rolls"] if t["product_id"] == pid else []:
+                r = await klien.post(f"/api/outbound/tasks/{t['id']}/scan-pick", headers=d["h_gdg"], params={"roll_id": e["roll_id"]})
+                assert r.status_code == 200, r.text
+
+    async def kirim():
+        r = await klien.post(url, headers=d["h_gdg"], params=wh)
+        assert r.status_code == 200, r.text
+        return await _piutang(db, oid), (await gl.order_revenue_recognized(oid))["revenue"]
+
+    await ambil(b)
+    await kirim()
+    satu, = await sj(db, oid)
+    r = await klien.post(f"/api/sales-orders/{oid}/changes", headers=d["h_sales"], json={"lines": [{"product_id": b, "price": harga}]})
+    assert r.status_code == 200 and r.json()["status"] == "pending_approval", r.text
+    r = await klien.post(f"/api/amendments/{r.json()['id']}/decision", headers=manajer, json={"action": "approve", "note": "uji"})
+    assert r.status_code == 200, r.text
+    awal = await _piutang(db, oid), (await gl.order_revenue_recognized(oid))["revenue"]
+    await ambil(a)
+    lengkap = await kirim()
+    nilai = await gl.order_effective_totals(await so_kini(db, oid))
+    assert lengkap == (nilai["grand"], nilai["net"]) and nilai["net"] == 1_000_000 + 50 * harga
+    dua = next(x for x in await sj(db, oid) if x["id"] != satu["id"])
+    assert (await _batal(klien, d, dua["id"])).status_code == 200
+    assert (await _piutang(db, oid), (await gl.order_revenue_recognized(oid))["revenue"]) == awal
+    assert await kirim() == lengkap
+    # surat jalan pertama juga: selama barangnya di gudang, piutang di buku dan jadwalnya tetap sama
+    dua = next(x for x in await sj(db, oid) if x["id"] != satu["id"])
+    assert (await _batal(klien, d, dua["id"])).status_code == 200
+    r = await _batal(klien, d, satu["id"])
+    if r.status_code == 200:
+        await _piutang(db, oid)
+    else:
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "ADA_NOTA_KOREKSI", r.text
+    assert await kirim() == lengkap
+
+
 async def test_server_mati_di_tengah_dua_armada_diteruskan(klien, db, d, monkeypatch):
     """Proses berhenti sesudah surat jalan pertama: klik berikutnya meneruskan yang kedua, tidak menggandakan yang pertama."""
     from services import terbit_sj

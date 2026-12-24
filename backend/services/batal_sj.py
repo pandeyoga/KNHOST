@@ -81,13 +81,16 @@ def _roll(baris: List[Dict[str, Any]]) -> List[str]:
 
 
 async def _uang_tidak_menggantung(order_id: str, baris: List[Dict[str, Any]]) -> None:
-    """Pembayaran yang langsung melunasi piutang surat jalan ini membuat piutangnya minus bila surat jalannya dibatalkan."""
+    """Pembayaran atau nota kredit yang mengurangi piutang surat jalan ini membuat piutangnya minus bila surat jalannya dibatalkan."""
     from services import gl_service as gl
     order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or {}
     langsung = gl.order_direct_ar_paid(order)
+    sisa = round((await gl.order_revenue_recognized(order_id, order))["ar"] - await _piutang_sj(baris), 2)
+    if sisa < -EPS:   # nota kredit koreksi sudah mengurangi piutang surat jalan ini
+        raise rk.galat("ADA_NOTA_KOREKSI", f"Harga barang di surat jalan ini sudah dikoreksi lewat nota kredit pesanan {order.get('number', '')}, "
+                                           "jadi surat jalannya tidak bisa dibatalkan. Barang yang kembali dicatat sebagai retur.", 409)
     if langsung <= EPS:
         return
-    sisa = round((await gl.order_revenue_recognized(order_id, order))["ar"] - await _piutang_sj(baris), 2)
     if langsung > sisa + EPS:
         raise rk.galat("SUDAH_DIBAYAR", f"Pesanan {order.get('number', '')} sudah dibayar sesudah surat jalan ini terbit. Minta bagian "
                                         "keuangan membatalkan penerimaan uangnya dulu, baru surat jalannya.", 409)
@@ -107,6 +110,7 @@ async def _piutang_sj(baris: List[Dict[str, Any]]) -> float:
 async def batalkan(shipment_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     """Batalkan satu NOMOR surat jalan (semua baris barangnya). → `{shipment_no, order_id, baris, qty}`."""
     from input_rules import require_reason
+    from services import amendment_service
     from services import niat as _niat
     alasan = require_reason(alasan, label="Alasan membatalkan surat jalan")
     satu = await db.shipments.find_one({"id": shipment_id or "__none__"}, {"_id": 0, "order_id": 1, "shipment_no": 1})
@@ -118,6 +122,7 @@ async def batalkan(shipment_id: str, alasan: str, actor: Dict[str, Any]) -> Dict
                                                   "gl_status": {"$in": ["pending", "failed"]}}, {"_id": 0, "id": 1})
         if terhenti:   # kunci pesanan di tangan: proses sebelumnya sudah mati, yang itu diteruskan
             return await _niat.lanjutkan(terhenti["id"], actor, paksa=True)
+        await amendment_service.tolak_bila_belum_tuntas(order_id)
         baris = await _baris(order_id, nomor)
         if not baris:
             raise rk.galat("SUDAH_BATAL", f"{nomor} sudah dibatalkan.", 409)
