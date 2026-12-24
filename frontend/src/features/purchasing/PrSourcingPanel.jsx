@@ -49,7 +49,7 @@ export default function PrSourcingPanel({ pr, suppliers, warehouses, onChanged, 
     } finally { setLoading(false); }
   }, [pr.id]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); }, [load, pr.status, pr.po_number]);   // sesudah PR dijadikan PO, pemenuhannya ikut terbaru
 
   const lines = data?.lines || [];
   // FASE E-7 (E7.2) — pemasok terpilih pada modal realisasi (lencana + tombol mati).

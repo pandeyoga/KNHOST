@@ -10,7 +10,8 @@ jest.mock("../../services/apiClient", () => ({
   API: "/api",
 }));
 const mockTanya = jest.fn();
-jest.mock("../../services/confirmService", () => ({ __esModule: true, REASON_MIN_LENGTH: 5, askConfirm: (...a) => mockTanya(...a), askReason: jest.fn() }));
+const mockAlasan = jest.fn();
+jest.mock("../../services/confirmService", () => ({ __esModule: true, REASON_MIN_LENGTH: 5, askConfirm: (...a) => mockTanya(...a), askReason: (...a) => mockAlasan(...a) }));
 jest.mock("../../components/KNSelect", () => ({
   __esModule: true,
   default: ({ options = [], value, onValueChange, "data-testid": id }) => (
@@ -21,7 +22,9 @@ jest.mock("../../components/KNSelect", () => ({
 }));
 
 import SaringHp from "../../components/SaringHp";
+import { POVarianceTasksPanel } from "../admin/po/POVarianceTasksPanel";
 import POVersionHistory from "../admin/po/POVersionHistory";
+import PrSourcingPanel from "../purchasing/PrSourcingPanel";
 import SupplierItemImportModal from "../purchasing/supplier-items/SupplierItemImportModal";
 import { DaftarNilai } from "../purchasing/daftarBagian";
 import FilesPanel from "../rnd/design/FilesPanel";
@@ -50,7 +53,7 @@ const isi = async (el, nilai) => {
 };
 const layar = (hp) => { window.matchMedia = () => ({ matches: hp, addEventListener() {}, removeEventListener() {} }); };
 beforeEach(() => layar(false));
-afterEach(() => { roots.forEach((r) => act(() => r.unmount())); roots = []; document.body.innerHTML = ""; Object.values(mockApi).forEach((f) => f.mockReset()); mockTanya.mockReset(); });
+afterEach(() => { roots.forEach((r) => act(() => r.unmount())); roots = []; document.body.innerHTML = ""; Object.values(mockApi).forEach((f) => f.mockReset()); mockTanya.mockReset(); mockAlasan.mockReset(); });
 
 test("saringan tampil sebaris di komputer dan masuk satu tombol di HP", async () => {
   await mount(<SaringHp testId="uji"><i data-testid="isi-saring" /></SaringHp>);
@@ -139,4 +142,30 @@ test("riwayat revisi PO: revisi terbaru terbuka, nilai lama dan baru tetap terba
   expect(bawah.querySelector("details").open).toBe(false);
   expect(q("po-amendment-3-change-0").textContent).toMatch(/Rp\s?1\.000.*Rp\s?2\.000/);
   expect(q("po-amendment-2-change-0").textContent).toContain("1.000 → 600");
+});
+
+test("barang datang kurang: keputusan baru dikirim sesudah alasannya diisi, dan samakan PO membuka revisi", async () => {
+  const tugas = { id: "t1", product_name: "Katun", short_qty: 12, ordered_qty: 120, received_qty: 108, unit: "yard", status: "open" };
+  mockApi.get.mockResolvedValue({ data: [tugas] });
+  const revisi = jest.fn();
+  await mount(<POVarianceTasksPanel po={{ id: "po1" }} onAmend={revisi} />);
+  expect(q("po-variance-task-t1").textContent).toMatch(/kurang 12 yard/);
+  mockAlasan.mockResolvedValueOnce(null);
+  await klik("po-variance-decide-wait-t1");
+  expect(mockApi.post).not.toHaveBeenCalled();
+  mockAlasan.mockResolvedValueOnce("Sisanya batal dikirim");
+  mockApi.post.mockResolvedValueOnce({ data: {} });
+  await klik("po-variance-decide-amend-t1");
+  expect(mockApi.post.mock.calls[0]).toEqual(["/api/po-variance-tasks/t1/decide", { decision: "amend", reason: "Sisanya batal dikirim" }]);
+  expect(revisi).toHaveBeenCalledWith({ id: "po1" });
+});
+
+test("permintaan yang baru dijadikan PO: bagian pemenuhan ikut dimuat ulang", async () => {
+  mockApi.get.mockResolvedValue({ data: { lines: [] } });
+  const pr = { id: "pr1", status: "approved" };
+  await mount(<PrSourcingPanel pr={pr} suppliers={[]} warehouses={[]} />);
+  const awal = mockApi.get.mock.calls.length;
+  await act(async () => { roots[roots.length - 1].render(<PrSourcingPanel pr={{ ...pr, status: "converted", po_number: "PO-1" }} suppliers={[]} warehouses={[]} />); });
+  await tunggu();
+  expect(mockApi.get.mock.calls.length).toBeGreaterThan(awal);
 });

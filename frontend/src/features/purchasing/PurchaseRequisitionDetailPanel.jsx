@@ -155,13 +155,13 @@ export default function DetailPanel({ pr, canApprove, suppliers, warehouses, cur
           <OrderBriefPanel briefs={pr.order_briefs} testId="pr-order-brief" fileUrl={(id) => `${API}/purchase-requisitions/${pr.id}/order-references/${id}`} />
           {nonCatalog && (
             <div className="notice-bar warning"><AlertTriangle size={14} aria-hidden="true" />
-              <span>Ada barang yang belum terdaftar (dari pesanan khusus). Daftarkan produknya dulu sebelum dijadikan PO.</span></div>
+              <span>Ada barang yang belum terdaftar (dari pesanan khusus). Daftarkan barangnya dulu sebelum dijadikan PO.</span></div>
           )}
           <ResponsiveTable testId="pr-detail-items" columns={kolomBarang} rows={pr.items || []} rowKey={(it, i) => it.line_no ?? i}
             rowTestId={(it, i) => `pr-detail-item-${i}`} empty="Belum ada barang di permintaan ini."
             actions={canEditQty ? (it) => (
               <Button kecil jenis="teks" icon={Pencil} testId={`pr-detail-qty-edit-${(pr.items || []).indexOf(it)}`}
-                title="Ubah jumlah beli (boleh di atas kebutuhan pesanan)" onClick={() => setQtyLine(it)}>Ubah jumlah</Button>) : undefined} />
+                title="Ubah jumlah beli, boleh di atas kebutuhan pesanan" aria-label="Ubah jumlah" onClick={() => setQtyLine(it)}>Ubah</Button>) : undefined} />
           {["approved", "converted"].includes(pr.status) && (   /* FASE E — pemenuhan per baris: beli atau makloon */
             <PrSourcingPanel pr={pr} suppliers={suppliers} warehouses={warehouses} onChanged={onChanged} reload={reload} />
           )}
