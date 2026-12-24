@@ -6649,8 +6649,9 @@ Kolom:       path, jenis, ukuran, md5, asal (langsung|gagal_kirim|lama), status 
              di_server, kosongkan, percobaan, galat, coba_lagi_pada, klaim, sewa_sampai, dikirim_pada, dihapus_pada.
 Pintu:       `services/storage_service.py` (put_object | get_object | delete_object) — SATU-SATUNYA untuk semua modul.
              Bagian Cloudflare: `services/berkas_awan.py` (aturan) dan `services/penyimpanan_awan.py` (sambungan).
-Jenis:       `services/penyimpanan_jenis.py` = awalan path → nama → boleh pindah atau tetap di server. Awalan baru WAJIB
+Jenis:       `services/penyimpanan_jenis.py` = awalan path → nama. Semua jenis terdaftar ikut pindah. Awalan baru WAJIB
              didaftarkan (dijaga `tests_mem/test_GB_G9-A_penjaga.py`); yang tidak terdaftar tetap di server.
+             `simpan_terus` (bukti uang, laporan bayar, persetujuan) = salinan di `terhapus/` tidak dibuang otomatis.
 Pengaturan:  `system_settings{scope: "integrations"}.cloudflare_r2`; kunci rahasia terbungkus `secret_box`, tidak pernah dikirim balik.
              Masa simpan foto terhapus: `ops.deleted_photo_retention_days`.
 Rute:        `/api/admin/integrations/penyimpanan-foto` (GET, PUT, /uji, /aktif, /pindahkan, /kosongkan), izin `integration.manage`.

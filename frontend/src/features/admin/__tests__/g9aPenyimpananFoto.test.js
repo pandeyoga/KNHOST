@@ -1,5 +1,5 @@
 // G9-A — Integrasi & Audit, bagian "Penyimpanan foto": kunci hanya-tulis, tidak bisa dihidupkan sebelum uji lulus, pertanyaan
-// pasti sebelum mengosongkan server, dan jenis yang tetap di server tidak punya centang.
+// pasti sebelum mengosongkan server, dan setiap jenis bisa dikeluarkan.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -31,8 +31,8 @@ const isi = async (id, nilai) => {
 const KOSONG = {
   account_id: "", bucket: "", access_key_id: "", punya_rahasia: false, rahasia_terbaca: true, pengaman_kunci: true, lengkap: false,
   aktif: false, pernah_hidup: false, teruji_pada: "", lama_simpan_hari: 30,
-  jenis: [{ id: "foto_barang", nama: "Foto barang", boleh: true, dipilih: true, server: 105, server_ukuran: 1572864, belum_pindah: 105, awan: 0, awan_ukuran: 0 },
-    { id: "kunjungan", nama: "Foto kunjungan sales", boleh: false, dipilih: false }],
+  jenis: [{ id: "foto_barang", nama: "Foto barang", dipilih: true, server: 105, server_ukuran: 1572864, belum_pindah: 105, awan: 0, awan_ukuran: 0 },
+    { id: "bukti_uang", nama: "Bukti kas", dipilih: true, server: 0, server_ukuran: 0, belum_pindah: 0, awan: 0, awan_ukuran: 0 }],
   pemindahan: { menunggu: 0, terkirim: 0, di_server: 0, di_server_ukuran: 0, kosongkan: 0, berjalan: false, gagal_jumlah: 0 }, gagal: [],
 };
 const TERSIMPAN = { ...KOSONG, account_id: "a".repeat(32), bucket: "foto-kn", access_key_id: "akses-1", punya_rahasia: true, lengkap: true };
@@ -56,9 +56,7 @@ test("belum diisi: mati, tidak bisa diuji atau dihidupkan, tombol pindah belum t
   expect(q("foto-awan-pindahkan")).toBeNull();
   expect(q("foto-awan-jenis-tabel").textContent).toContain("105 foto, 1,5 MB");
   expect(q("foto-awan-pilih-foto_barang").checked).toBe(true);
-  expect(q("foto-awan-pilih-kunjungan")).toBeNull();
-  expect(q("foto-awan-jenis-tabel").textContent).not.toContain("Foto kunjungan sales");
-  expect(q("foto-awan-tetap").textContent).toMatch(/^Tetap di server.*: Foto kunjungan sales\.$/);
+  expect(q("foto-awan-pilih-bukti_uang").checked).toBe(true);
 });
 
 test("hanya isian yang berubah yang dikirim; kunci rahasia kosong lagi sesudah disimpan", async () => {
@@ -102,7 +100,7 @@ test("foto lama yang belum diminta pindah disebut, jadi tidak tertulis seolah se
 
 test("kemajuan dan yang gagal beserta sebabnya", async () => {
   await pasang({ ...HIDUP, jenis: [{ ...KOSONG.jenis[0], belum_pindah: 0 }], pemindahan: { ...KOSONG.pemindahan, terkirim: 60, menunggu: 45, gagal_jumlah: 1 },
-    gagal: [{ berkas: "x.jpg", jenis: "Foto barang", sebab: "Cloudflare belum bisa dihubungi. Dicoba lagi otomatis." }] });
+    gagal: [{ jumlah: 1, jenis: "Foto barang", sebab: "Cloudflare belum bisa dihubungi. Dicoba lagi otomatis." }] });
   expect(q("foto-awan-kemajuan").textContent).toContain("60 dari 105 foto sudah di Cloudflare");
   expect(document.querySelector('[role="progressbar"]').getAttribute("aria-valuenow")).toBe("57");
   expect(q("foto-awan-gagal").textContent).toContain("Cloudflare belum bisa dihubungi");
@@ -112,7 +110,7 @@ test("centang jenis langsung disimpan", async () => {
   await pasang(HIDUP);
   mockKirim.mockResolvedValue({ data: HIDUP });
   await klik("foto-awan-pilih-foto_barang");
-  expect(mockKirim).toHaveBeenCalledWith("put", "/api/admin/integrations/penyimpanan-foto", { jenis: [] });
+  expect(mockKirim).toHaveBeenCalledWith("put", "/api/admin/integrations/penyimpanan-foto", { jenis: ["bukti_uang"] });
 });
 
 test("ukuran ditulis dalam satuan yang wajar", () => {

@@ -20,7 +20,7 @@ const ALAMAT = `${API}/admin/integrations/penyimpanan-foto`;
 const kosong = { account_id: "", bucket: "", access_key_id: "", secret_access_key: "" };
 const ISIAN = [
   { k: "account_id", label: "Account ID", hint: "Di Cloudflare: R2 Object Storage, bagian Account Details di sebelah kanan. 32 huruf dan angka." },
-  { k: "bucket", label: "Bucket", hint: "Nama bucket yang dibuat di R2 Object Storage." },
+  { k: "bucket", label: "Bucket", hint: "Nama bucket yang dibuat di R2 Object Storage. Akses umumnya harus mati (Settings, Public Development URL)." },
   { k: "access_key_id", label: "Access Key ID", hint: "Tampil sesudah membuat API token di R2 Object Storage, Manage API Tokens." },
   { k: "secret_access_key", label: "Secret Access Key", rahasia: true },
 ];
@@ -116,9 +116,7 @@ export default function PenyimpananFotoPanel() {
   }, "Salinan di server belum bisa dikosongkan.", setErrPindah);
 
   const k = keadaan(d);
-  const bisaPindah = d ? d.jenis.filter((j) => j.boleh) : [];
-  const tetap = d ? d.jenis.filter((j) => !j.boleh) : [];
-  const belumPindah = bisaPindah.filter((j) => j.dipilih).reduce((n, j) => n + (j.belum_pindah || 0), 0);   // belum pernah diminta pindah
+  const belumPindah = (d?.jenis || []).filter((j) => j.dipilih).reduce((n, j) => n + (j.belum_pindah || 0), 0);   // belum pernah diminta pindah
   const total = p ? p.terkirim + p.menunggu : 0;
   const persen = total ? Math.floor((p.terkirim / total) * 100) : 0;
   const siap = !!d?.lengkap && !berubah;
@@ -163,9 +161,9 @@ export default function PenyimpananFotoPanel() {
 
       {d ? (
         <LayananBagian testId="foto-awan-jenis" judul="Jenis foto yang disimpan di Cloudflare"
-          guna="Hanya jenis yang dicentang yang dikirim ke Cloudflare."
+          guna="Hanya jenis yang dicentang yang dikirim ke Cloudflare. Foto dan bukti tetap hanya bisa dibuka lewat aplikasi, sesuai izin orangnya."
           err={errPindah} onTutupErr={() => setErrPindah("")} errTestId="foto-awan-pindah-galat">
-          <ResponsiveTable testId="foto-awan-jenis-tabel" rows={bisaPindah} rowKey="id" what="jenis foto" columns={kolom}
+          <ResponsiveTable testId="foto-awan-jenis-tabel" rows={d.jenis} rowKey="id" what="jenis foto" columns={kolom}
             actions={(j) => (
               <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 text-fs-13 sm:min-h-0">
                 <input type="checkbox" className="h-5 w-5 sm:h-4 sm:w-4" checked={j.dipilih} disabled={!!sibuk} data-testid={`foto-awan-pilih-${j.id}`}
@@ -173,11 +171,6 @@ export default function PenyimpananFotoPanel() {
                 Simpan di Cloudflare
               </label>
             )} />
-          {tetap.length ? (
-            <p className="text-fs-13 text-kn-text-2" data-testid="foto-awan-tetap">
-              Tetap di server, karena berisi data pribadi atau bukti uang dan Cloudflare tidak punya tempat penyimpanan di Indonesia: {tetap.map((j) => j.nama).join("; ")}.
-            </p>
-          ) : null}
           {d.pernah_hidup ? (
             <>
               <div className="grid gap-1">
@@ -199,12 +192,12 @@ export default function PenyimpananFotoPanel() {
                 <Button jenis="bahaya" testId="foto-awan-kosongkan" sibuk={sibuk === "kosongkan"} disabled={!d.aktif || berjalan || !!sibuk || !p.di_server}
                   onClick={kosongkan}>Kosongkan salinan di server</Button>
               </div>
-              <p className="text-fs-13 text-kn-text-2">Memindahkan tidak menghapus apa pun di server. Foto yang dihapus pengguna masih disimpan {formatQty(d.lama_simpan_hari)} hari di Cloudflare.</p>
+              <p className="text-fs-13 text-kn-text-2">Memindahkan tidak menghapus apa pun di server. Foto yang dihapus pengguna masih disimpan {formatQty(d.lama_simpan_hari)} hari di Cloudflare; bukti uang dan persetujuan disimpan terus.</p>
               {d.gagal.length ? (
                 <div className="grid gap-2">
-                  <h4 className="text-fs-13 font-bold" data-testid="foto-awan-gagal-judul">{formatQty(p.gagal_jumlah)} foto belum berhasil{p.gagal_jumlah > d.gagal.length ? `, ${d.gagal.length} terbaru ditampilkan` : ""}</h4>
-                  <ResponsiveTable testId="foto-awan-gagal" rows={d.gagal} rowKey="berkas" what="foto" columns={[
-                    { key: "jenis", header: "Jenis", mobile: "title" }, { key: "berkas", header: "Berkas", mobile: "subtitle" },
+                  <h4 className="text-fs-13 font-bold" data-testid="foto-awan-gagal-judul">{formatQty(p.gagal_jumlah)} foto belum berhasil</h4>
+                  <ResponsiveTable testId="foto-awan-gagal" rows={d.gagal} rowKey={(g) => `${g.jenis}|${g.sebab}`} what="foto" columns={[
+                    { key: "jenis", header: "Jenis", mobile: "title" }, { key: "jumlah", header: "Foto", align: "right", priority: 2 },
                     { key: "sebab", header: "Sebab", wrap: true, mobileWrap: true, priority: 1 }]} />
                 </div>
               ) : null}
