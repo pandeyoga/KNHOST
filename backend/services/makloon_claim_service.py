@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional
 import domain_registry as dr
 from core_utils import now_iso, parse_decimal, safe_doc, rupiah
 from db import db
+from services import pintu_status
 from services import contract_service as cs
 from services import gl_service as gl
 from services import notification_service as notif
@@ -357,7 +358,7 @@ async def _save(order: Dict[str, Any]) -> None:
             "note": "Klaim selisih diputus — SPK selesai (status Sebagian dibuka)."})
     order["updated_at"] = now_iso()
     order["claim_summary"] = summarize(order)
-    await db[COLL].replace_one({"id": order["id"]}, order)
+    await pintu_status.ganti("makloon_orders", {"id": order["id"]}, order)
 
 
 def summarize(order: Dict[str, Any]) -> Dict[str, Any]:

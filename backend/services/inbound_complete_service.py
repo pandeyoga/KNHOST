@@ -6,11 +6,11 @@ Router lama menjadi pembungkus tipis; layanan GRN (Fase 2) memanggil `complete_t
 from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
-from pymongo import ReturnDocument
 
 import domain_registry as _dr
 from core_utils import DEFAULT_ENTITY_ID, new_id, now_iso, safe_doc
 from db import db
+from services import pintu_status
 from dependencies import audit, has_permission
 from entity_scope import EntityContext, assert_entity_access
 from schemas import GRCompletePayload
@@ -589,7 +589,7 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
             # G7-T — `terima_ids`: penerimaan ini sudah ditambahkan ke PO (ditulis bersama `$inc`-nya).
             _po_pred = {"id": task["po_id"], "items.product_id": task["product_id"], "terima_ids": {"$ne": _terima_id}}
             _tandai = {"$addToSet": {"terima_ids": _terima_id}}
-            _res = await db.purchase_orders.update_one(
+            _res = await pintu_status.tulis("purchase_orders",
                 {**_po_pred, "status": {"$nin": _TERMINAL_PO}},
                 {
                     **_tandai, "$inc": {"items.$.received_qty": final_qty},
@@ -598,7 +598,7 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
                         "last_received_at": now_iso(),
                         "updated_at": now_iso()
                     }
-                }
+                }, aktor=actor
             )
             if _res.matched_count == 0:
                 await db.purchase_orders.update_one(
@@ -679,7 +679,7 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
     
     # G7-T — kuncinya baru dilepas sesudah SPK inspeksi / draf penempatan lahir (`finally` di bawah).
     updated_task = await db.wms_tasks.find_one({"id": task_id}, {"_id": 0}) if langkah.get("selesai") else \
-        await db.wms_tasks.find_one_and_update(
+        await pintu_status.ambil("wms_tasks",
         _milik,
         {"$set": {
             "saga_lock.langkah.selesai": True,
@@ -698,8 +698,7 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
         },
            # FIX-3a (B2a STM-IN-07) — jejak status seragam (bentuk SSOT `status_history`).
            "$push": {"status_history": _its.history_entry(next_stage, actor["name"], _action)}},
-        projection={"_id": 0},
-        return_document=ReturnDocument.AFTER
+        aktor=actor
     )
     if not updated_task:
         raise HTTPException(status_code=409, detail="Penerimaan ini sudah diteruskan proses lain. Muat ulang.")

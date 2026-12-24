@@ -6,6 +6,10 @@ Pengganti langsung untuk `db.<koleksi>.update_one(...)` / `find_one_and_update(.
     r = await pintu_status.tulis("sales_orders", {"id": oid, "status": "reserved"}, {"$set": {...}})   # r.modified_count
     doc = await pintu_status.ambil("wms_tasks", saring, ubah, aktor=nama)                                # dokumen sesudahnya
     r = await pintu_status.tulis_banyak("sales_orders", saring, ubah)                                    # satu kejadian per dokumen
+    r = await pintu_status.ganti("makloon_orders", saring, dokumen)                                      # `replace_one`
+
+Tanpa `aktor`, pelakunya = pengguna permintaan yang sedang berjalan. Pekerjaan otomatis yang kebetulan berjalan di permintaan
+seseorang menyebut `aktor="Sistem"`.
 
 Tulisan yang tidak memuat status diteruskan apa adanya, jadi pemanggil yang kadang mengganti status kadang tidak boleh selalu
 lewat sini. Begitu juga koleksi yang tidak punya linimasa (`kamus.TANPA_KEJADIAN`): ditulis tanpa kejadian. Pintu ini tidak
@@ -93,6 +97,19 @@ async def ambil(koleksi: str, saring: Dict[str, Any], ubah: Dict[str, Any], *, a
         if dok and ke is not None:
             await _catat(koleksi, dok, dari, ke, aktor, catatan)
     return dok
+
+
+async def ganti(koleksi: str, saring: Dict[str, Any], isi: Dict[str, Any], *, aktor: Any = None, catatan: str = "") -> Any:
+    """`replace_one` + kejadian bila statusnya ikut berganti. Hasil seperti `tulis`."""
+    f = _field(koleksi)
+    with sedang_ditulis(koleksi, saring):
+        lama = await db[koleksi].find_one_and_replace(saring, isi, return_document=ReturnDocument.BEFORE,
+                                                      projection={"_id": 0, **{k: 1 for k in kamus.kolom_koleksi(koleksi)}})
+        if lama is None:
+            return SimpleNamespace(matched_count=0, modified_count=0, upserted_id=None)
+        if f and f in isi:
+            await _catat(koleksi, isi, lama.get(f), isi[f], aktor, catatan)
+        return SimpleNamespace(matched_count=1, modified_count=1, upserted_id=None)
 
 
 async def tulis_banyak(koleksi: str, saring: Dict[str, Any], ubah: Dict[str, Any], *, aktor: Any = None,

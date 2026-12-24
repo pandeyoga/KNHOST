@@ -1,5 +1,5 @@
 # G2-B — Satu catatan kejadian dokumen dan satu kosakata status
-Status: putaran 2 selesai (temuan peninjau dibetulkan), menunggu tinjauan ulang. Kotak kerjanya sendiri ada di G8-B.
+Status: putaran 3 selesai (temuan peninjau dibetulkan), menunggu tinjauan ulang. Kotak kerjanya sendiri ada di G8-B.
 
 ## Yang berubah untuk pengguna
 - **Jejak Dokumen** punya bagian "Riwayat status": kapan, dari status apa ke apa, oleh siapa, siapa yang memegang sekarang, dan targetnya.
@@ -13,16 +13,28 @@ Status: putaran 2 selesai (temuan peninjau dibetulkan), menunggu tinjauan ulang.
 - Kamus: `backend/doc_status_registry.py` → `scripts/buat_kamus_status.py` → `frontend/src/utils/kamusStatus.json`.
 - `backend/services/doc_events.py`: kejadian yang sama ditulis sekali. Gagal mencatat tidak menggagalkan aksi: masuk antrean (disalin ke
   `$LOCAL_STORAGE_DIR/antrean/`, jadi bertahan saat server mati) dan disusulkan sapuan 5 menitan.
-- `backend/services/pintu_status.py` (`tulis`, `ambil`, `tulis_banyak`): status lama diambil pada tulisan yang sama. Dijaga
-  `verify_pintu_status.py` (INV-STATUS-01) di gate: garis dasar 49 tulisan hanya boleh turun, dan nama koleksi di setiap panggilan harus terdaftar.
+- `backend/services/pintu_status.py` (`tulis`, `ambil`, `tulis_banyak`, `ganti`): status lama diambil pada tulisan yang sama. Dijaga
+  `verify_pintu_status.py` (INV-STATUS-01) di gate: garis dasar 0, jadi tulisan status baru di luar pintu langsung merah.
 - `GET /documents/kejadian/{jenis}/{id}` memakai izin dan pagar yang sama dengan Jejak Dokumen. Notifikasi menyimpan
   `doc_type` dan `doc_id`; yang lama dilengkapi saat dibaca. Tidak ada data lama yang dimigrasi.
 
-## Bukti putaran 1
-- MongoDB asli: 20 perpindahan bersamaan pada satu pesanan, satu menang; kejadian sama dikirim 20 kali, satu catatan. Lewat server: 8 keputusan
-  bersamaan atas KSC/SO-00033, satu diterima, tujuh 409; permintaan beli dibuat, diajukan, disetujui = tiga kejadian berurutan.
-- Giliran sebelum dan sesudah "tandai semua terbaca": gudang 34 dan 34; keuangan 17 dan 11 (yang hilang enam pesanan tanpa permintaan faktur).
-- Uji baru 43 lulus (25 dari 31 merah di pohon dasar), uji terkait 837, uji layar 145; layar diperiksa di komputer dan HP.
+## Putaran 3: temuan peninjau
+| Temuan | Sesudah dibetulkan |
+|---|---|
+| PO diterima gudang tanpa tercatat, lalu "Selesai" ditulis atas nama orang yang hanya menandai tahap | 40 tulisan status yang tersisa lewat pintunya dengan pelaku sebenarnya. Di server: dibuat Budi, disetujui Dewi, diterima Eko (dua baris atas nama Eko), Dewi menandai tahap: riwayat tidak berubah |
+| Jaring menebak pelaku | nama hanya bila riwayat dokumen atau auditnya menyebut perpindahan itu; selain itu tanpa nama, "tidak tercatat siapa", dan tandanya menetap |
+| PO lama tanpa riwayat, disetujui hari ini | tercatat "Menunggu persetujuan → Menunggu barang · Dewi" (KSC/PO-00026 di server uji) |
+| "Dibuat · Disetujui" atas nama pemutusnya | "Dibuat" oleh pembuatnya, keputusan di baris sendiri oleh pemutusnya |
+| Kalimat "ada perpindahan yang tidak tercatat" tanpa bukti | hanya bila status akhir sebelumnya diketahui dan tidak menyambung |
+| Isi aneh atau huruf rusak di antrean disk | dilewati; baris yang tidak akan pernah bisa disimpan dibuang dan terhitung, tidak menahan yang lain |
+
+- Pekerjaan terhenti yang diteruskan (G7-T) dicatat atas nama yang memulainya, bukan yang menekan Lanjutkan (`doc_events.atas_nama`).
+- Uji: 101 uji unit ini lulus (27 baru; 20 di antaranya merah di kode lama). Uji terkait yang ada: 461 lulus (PO, penerimaan, retur, kwitansi,
+  kirim, makloon, sample, antar-PT, tahan mati G7-T). MongoDB asli, jaring dan perpindahan beradu: 0 catatan palsu dari 480.
+  Sesudah gabung terakhir (G8-B, G6-A) diulang 114 uji pencatat, tugas otomatis, dan sisa beli: lulus.
+- Penjaga: `verify_pintu_status` hijau, 0 tulisan di luar pintu (dulu 40); penjaga lain yang merah sama isinya dengan cabang utama.
+- Dua harapan uji putaran 1 diubah karena permintaan ini: jaring tanpa bukti kini tanpa nama dan tanpa status asal; kejadian pertama
+  dokumen lama tidak lagi ditandai berlubang.
 
 ## Putaran 2: temuan peninjau
 | Temuan | Sesudah dibetulkan |
@@ -34,10 +46,7 @@ Status: putaran 2 selesai (temuan peninjau dibetulkan), menunggu tinjauan ulang.
 | Jaring mencatat perpindahan yang tidak pernah terjadi | MongoDB asli, jaring dan perpindahan beradu: 13 palsu dari 80 → 0 dari 800, juga saat pencatat sengaja digagalkan |
 | Kecil | `susulkan()` bersamaan aman; kabar terbaca tidak memakan batas 300; label retur jual, uji ulang kain, dan retur beli dibetulkan |
 
-- Ditemukan saat menggabung: linimasa kiriman, kunjungan, dan prospek menjawab 500 di cabang kerja (impor hilang saat gabungan). Dibetulkan di sini.
-- Uji: 74 uji unit ini lulus (di kode lama: 9 dari 10 uji opname dan 17 uji lain merah). Uji opname, RFID, alat genggam, dan retur yang ada: 421 lulus;
-  1 gagal dan 8 galat (`test_RFID_ABCD_perbaikan` M2_M3, `test_DS5_tanda_eksplisit`) sama persis di pohon sebelum perubahan. Uji layar 81 lulus.
-- Penjaga: `verify_pintu_status` hijau (49 dari garis dasar 49); penjaga lain yang merah sama isinya dengan pohon sebelum perubahan.
+- Putaran 1 dan 2: 74 uji unit, 837 uji terkait, 81 uji layar lulus; layar diperiksa di komputer dan HP.
 - Belum: teks baru di Riwayat status dan Kesehatan hanya diuji lewat uji layar otomatis, belum dilihat di peramban (antrean bangun penuh).
 
 ## Dampak ke fitur lain
@@ -48,13 +57,3 @@ Status: putaran 2 selesai (temuan peninjau dibetulkan), menunggu tinjauan ulang.
 1. Finance: pesanan yang pelanggannya tidak meminta faktur hanya perlu dibaca, tidak menggantung sebagai pekerjaan.
 2. Pemegang dokumen baru (pesanan khusus, sample, SPK makloon) = pembuatnya bila belum ditunjuk. Tugas gudang dipegang gudangnya.
 3. Retur beli "Disetujui" baru dianggap selesai sesudah pemasok menerima atau barangnya kembali. Hitungan yang dibuang dilaporkan 30 hari.
-
-## Belum: 49 tulisan status di luar pintu
-Tercatat lewat jaring `audit()` bila aksinya diaudit. Gantinya `pintu_status.tulis/ambil`, lalu turunkan garis dasar. Baris persisnya:
-`verify_pintu_status.py --daftar`. Terbanyak: `rnd_sample_service` 6, `credit_note_service` 5, `amendment_service` 4, `purchase_orders` 4,
-`purchase_orders_extra` 3, `return_service` 3; masing-masing 2: `ar_receipt_service`, `goods_receipt_service`, `inbound_complete_service`, `makloon_loss_service`, `makloon_order_service`,
-`purchase_return_service`, `special_order_phase2`; masing-masing 1: `makloon_claim_service`, `outbound_picking`, `pr_sourcing_service`,
-`qc_service`, `return_rolls_service`, `rfq_service`, `shipment_service`, `so_line_cancel_service`, `special_order_routing`, `wms`.
-
-## Temuan di luar unit
-- `purchase_requisition_service.py:353`: persetujuan bersamaan sama-sama berhasil (4 dari 8 dijawab 200) karena tulisannya tidak bersyarat status.
