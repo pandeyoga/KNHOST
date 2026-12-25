@@ -31,9 +31,8 @@ class Mati(BaseException):
     """Bukan `Exception`: tidak tertangkap `except Exception` mana pun."""
 
 
-@pytest.fixture(params=["mati", "beku"])
-def mesin(monkeypatch, request):
-    s = {"cara": request.param, "aktif": False, "n": 0, "k": 0}
+def _mesin(monkeypatch, cara):
+    s = {"cara": cara, "aktif": False, "n": 0, "k": 0}
     for nama in TULIS:
         asli = getattr(mongomock_motor.AsyncMongoMockCollection, nama)
 
@@ -41,7 +40,7 @@ def mesin(monkeypatch, request):
             if s["aktif"] and self.name not in ABAIKAN:
                 s["n"] += 1
                 if s["k"] and s["n"] >= s["k"]:
-                    if s["cara"] == "mati":
+                    if s["cara"] == "mati" or "berhenti" not in s:   # beku hanya lewat `sampai_titik`
                         raise Mati()
                     s["aktif"] = False   # tulisan penyapu dan tulisan sesudah bangun tidak ditahan lagi
                     s["berhenti"].set()
@@ -49,6 +48,18 @@ def mesin(monkeypatch, request):
             return await _asli(self, *a, **kw)
         monkeypatch.setattr(mongomock_motor.AsyncMongoMockCollection, nama, bungkus)
     return s
+
+
+@pytest.fixture(params=["mati", "beku"])
+def mesin(monkeypatch, request):
+    """Untuk uji lewat `sampai_titik` / `_tiap_titik`: tiap titik diulang dengan cara mati dan cara beku."""
+    return _mesin(monkeypatch, request.param)
+
+
+@pytest.fixture
+def mesin_mati(monkeypatch):
+    """Untuk uji yang mematikan sendiri di satu titik."""
+    return _mesin(monkeypatch, "mati")
 
 
 async def _tuakan(db):

@@ -138,7 +138,6 @@ LEPAS_OTOMATIS: Dict[str, str] = {
     "catat_mutasi": "dokumennya tertanda di baris mutasi, Catat lagi meneruskan yang sama",
     "cabut_ajuan": "satu tulisan akhir",
     "hr_leave_submit": "pengajuan cutinya sudah tersimpan atau belum lahir",
-    "pr_sesuaikan_realisasi": "disamakan penyapu realisasi",
     "special_order_create_pr": "PR yang sudah lahir tercatat di barangnya",
     "interco_return_decide_rolls": "satu tulisan untuk kedua sisi",
     "interco_return_cancel": "satu tulisan untuk kedua sisi",

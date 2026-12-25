@@ -1088,7 +1088,7 @@ async def _samakan(po_id: str, actor: str, alasan: str) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     try:
         for pr_id in sorted(p["id"] for p in prs):
-            got = await _saga.claim_tunggu("purchase_requisitions", pr_id, "pr_sesuaikan_realisasi", actor=actor)
+            got = await _saga.claim_tunggu("purchase_requisitions", pr_id, "pr_sesuaikan_realisasi", actor=actor, niat={})
             kunci[pr_id] = got[_saga.LOCK]["token"]
         po, prs, berlaku = await baca()   # dibaca ulang sesudah terkunci: PO dan PR bisa sudah berubah lagi
         ubah = _bagi(prs, po, berlaku, actor) if po else {}
