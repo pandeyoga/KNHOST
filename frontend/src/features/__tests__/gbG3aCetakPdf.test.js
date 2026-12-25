@@ -4,9 +4,10 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 
 const mockGet = jest.fn();
+const mockPost = jest.fn(() => Promise.resolve({ data: {} }));
 jest.mock("../../services/apiClient", () => ({
   __esModule: true,
-  default: { get: (...a) => mockGet(...a), post: () => Promise.resolve({ data: {} }), defaults: { headers: { common: {} } } },
+  default: { get: (...a) => mockGet(...a), post: (...a) => mockPost(...a), defaults: { headers: { common: {} } } },
   API: "/api", setAuthToken: () => {}, setActiveEntity: () => {}, setLocationScope: () => {},
 }));
 jest.mock("../../hooks/useBlobUrl", () => ({ __esModule: true, downloadFile: (url) => mockGet(url), default: () => ({}), useBlobUrl: () => ({}) }));
@@ -19,6 +20,8 @@ import SupplierStatementTab from "../purchasing/SupplierStatementTab";
 import SampleWorkOrderBox from "../rnd/SampleWorkOrderBox";
 import TraceGraph from "../documents/trace/TraceGraph";
 import WhatsAppModal from "../documents/WhatsAppModal";
+import DaftarAmbil from "../logistics/rencana/DaftarAmbil";
+import { setAccessContext } from "../../config/roles";
 /* eslint-enable import/first */
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -70,4 +73,16 @@ test("kiriman WhatsApp otomatis yang gagal dicetak tertulis sebabnya di riwayat"
   jalur({ "/deliveries/sales_order/so1": { deliveries: [{ id: "w1", to: "62811", status: "failed", error: PESAN, sent_at: "2026-12-25T01:00:00", attachment_name: "" }] } });
   await mount(<WhatsAppModal open onClose={() => {}} doc={{ doc_type: "sales_order", source_id: "so1", label: "Pesanan", number: "SO-1" }} />);
   expect(q("wa-history-error-w1").textContent).toBe(PESAN);
+});
+
+test("daftar ambil barang menampilkan kalimat server", async () => {
+  setAccessContext({ role: "sopir_uji", permissions: { document: ["print"], logistics: ["view", "manage"] }, view_resources: {} });
+  mockPost.mockImplementation((url) => {
+    if (url.endsWith("/picking-list/cetak")) return penuh();
+    if (url.endsWith("/picking-list")) return Promise.resolve({ data: { orders: [{ id: "so1", number: "SO-1" }], lain: 0, warehouses: [{ warehouse_id: "w1", warehouse_name: "Gudang", picked_count: 0, roll_count: 0, rolls: [], tanpa_roll: [] }] } });
+    return Promise.resolve({ data: { orders: [], rows: [] } });
+  });
+  await mount(<DaftarAmbil kiriman={[{ order_id: "so1" }]} onClose={() => {}} />);
+  await klik("daftar-ambil-cetak");
+  expect(q("daftar-ambil-galat").textContent).toContain(PESAN);
 });

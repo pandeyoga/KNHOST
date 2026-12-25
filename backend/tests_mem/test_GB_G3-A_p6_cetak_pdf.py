@@ -208,6 +208,11 @@ async def test_pesan_sampai_di_semua_rute_cetak(aplikasi, klien, db, kepala_admi
         r = await klien.get(url, headers=kepala_admin)
         assert len(html) == n + 1, f"{url} tidak lewat pintu PDF: {r.status_code} {r.text[:200]}"
         assert r.status_code == 503 and r.json()["detail"] == cetak_pdf.PESAN_ANTRE, f"{url}: {r.status_code} {r.text[:200]}"
+    from services import pdf_service
+    n = len(html)
+    with pytest.raises(cetak_pdf.PdfTertunda):   # cetakan lepas (daftar ambil gabungan)
+        await pdf_service.cetak_lepas({"title": "Daftar ambil", "number": "", "status": None, "meta": [], "columns": [], "items": [], "totals": [], "signatures": [], "_amount": 0}, [ent])
+    assert len(html) == n + 1
 
 
 @pytest.mark.anyio

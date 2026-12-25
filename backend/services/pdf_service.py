@@ -746,7 +746,7 @@ async def cetak_lepas(doc: dict, pts, fmt: str = "pdf"):
     """G4-A — cetakan kerja yang tidak punya nomor dan tidak disimpan (mis. daftar ambil gabungan). → (isi, tipe)."""
     cfg, branding = await get_template_cfg(DEFAULT_CODE, None), await branding_beberapa(pts)
     html = render_html(cfg, branding, _apply_cfg_to_doc(doc, cfg, branding, {}))
-    return (html, "text/html") if fmt == "html" else (render_pdf(html)[0], "application/pdf")
+    return (html, "text/html") if fmt == "html" else (await cetak_pdf.buat(html), "application/pdf")
 
 
 async def build_document(doc_type: str, source_id: str, entity_id: str | None,
