@@ -469,6 +469,8 @@ STATIK=(
   # "diperiksa dinamis" bertanda berkas pemeriksanya); tiap sumber daya tepat satu modul & berlabel; tiap aksi berlabel.
   "guard:permission_checked SELF-TEST (bukti-merah sisipan izin tanpa pemeriksa)|python scripts/guardrails/verify_permission_checked.py --self-test"
   "guard:permission_checked (INV-PERM-01, izin di katalog diperiksa server)|python scripts/guardrails/verify_permission_checked.py"
+  "guard:izin_layar SELF-TEST (bukti-merah hak yang tidak ada di katalog)|python scripts/guardrails/verify_izin_layar.py --self-test"
+  "guard:izin_layar (INV-PERM-03, hak yang ditanyakan layar ada di katalog)|python scripts/guardrails/verify_izin_layar.py"
   # INV-UI-04 — field TURUNAN (hanya ada di respons DETAIL) tak boleh dibaca dari
   # objek hasil DAFTAR. Terukur 2026-08-15 (penutupan E-6, ditemukan uji LAYAR):
   # pita "Dipenuhi dari Badan Usaha Lain" (E9.2 · US23/US24 — "diambil dari CV Kanda
