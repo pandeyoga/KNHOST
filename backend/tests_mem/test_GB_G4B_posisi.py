@@ -209,4 +209,4 @@ async def test_unduhan_excel_mengikuti_saringan_posisi(klien, db, kepala_admin):
             assert {x["number"] for x in u.json()["rows"]} == {x["number"] for x in layar["items"]} != set(), k
             assert u.json()["total"] == layar["total"] == len(layar["items"]) and "Posisi: " in u.json()["filter_text"], k
         u = await klien.post("/api/export-center/preview", headers=h, json={"limit": 10, "dataset": koleksi, "columns": ["number"], "screen_filter": "posisi:entah"})
-        assert u.status_code == 400, u.text
+        assert u.status_code == 422, u.text

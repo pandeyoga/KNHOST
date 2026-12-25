@@ -2,6 +2,8 @@
 di truknya, dan retur yang ditolak di tengah jalan punya jalan pulang ke pelanggan.
 
 Matinya server di tiap tulisan diuji di MongoDB asli lewat `scripts/uji_mati/jemput_retur.py`."""
+from datetime import datetime, timedelta
+
 import pytest
 
 from tests_mem import pembantu_kirim as pk
@@ -43,14 +45,14 @@ async def _qc2(klien, h, w, h_sales, *kode):
 async def _lama(w, *kode):
     """Retur alur lama yang sudah disetujui dan minta dijemput. → (id, nomor)"""
     from core_utils import now_iso
-    db, sr, so = BAG["db"], pk.uid("sr"), w["so"]["sari"]
-    ids = [w["rolls"][k]["id"] for k in kode]
+    db, sr, so = BAG["db"], pk.uid("sr"), w["so"]["B" if "B1" in kode else "A"]
+    ids = {w["rolls"][k]["id"]: w["rolls"][k]["length"] for k in kode}
     await db.sales_returns.insert_one({
         "id": sr, "number": f"RJ/TRK/{sr[-6:]}", "entity_id": w["entity_id"], "status": "approved", "order_id": so["id"], "order_number": so["number"],
         "customer_id": w["sari"]["id"], "customer_name": "Toko Sari", "created_at": now_iso(), "warehouse_id": w["gdj"], "sales_id": w["sales"]["id"],
         "return_plan": {"cara": "dijemput", "date": pk.hari(1)},
-        "items": [{"product_id": w["produk"], "product_name": "Kain Uji RQC", "quantity_returned": 100 * max(1, len(ids)), "unit": "yard", "condition": "ok",
-                   "reason": "salah warna", "roll_ids": ids, "roll_qtys": {i: 100 for i in ids}}]})
+        "items": [{"product_id": w["produk"], "product_name": "Kain Uji RQC", "quantity_returned": sum(ids.values()) or 10, "unit": "yard", "condition": "ok",
+                   "reason": "salah warna", "roll_ids": list(ids), "roll_qtys": ids}]})
     return sr, f"RJ/TRK/{sr[-6:]}"
 
 
@@ -81,7 +83,7 @@ async def _posisi(klien, h, rid):
 
 async def _hp(klien, d, p):
     """Yang dilihat sopir untuk perjalanan ini: {retur: (harus ke gudang, harus ke toko)}; None = tidak ada di daftarnya."""
-    rows = (await klien.get(PJ, headers=d["h_sopir"], params={"page_size": 100})).json()["items"]
+    rows = (await klien.get(PJ, headers=d["h_sopir"], params={"page_size": 100, "saya": True})).json()["items"]
     x = next((y for y in rows if y["id"] == p["id"]), None)
     return x and {j["return_id"]: tuple((j.get("di_truk") or {}).get(k, 0) for k in ("gudang", "toko")) for j in x["jemput"]}
 
@@ -270,8 +272,10 @@ async def test_kembalikan_per_roll_dari_layar_gudang_juga_bersurat_jalan(klien, 
 # ── 6. mati di tengah ───────────────────────────────────────────────────────────────────────────────────────────────
 async def _sapu():
     from services import niat
-    db, lama = BAG["db"], niat.batas_basi(niat.BASI_MENIT + 1)
-    await db.niat_transaksi.update_many({"gl_status": "pending"}, {"$set": {"updated_at": lama, "created_at": lama}})
+    db = BAG["db"]
+    async for n in db.niat_transaksi.find({}, {"_id": 0, "id": 1, "created_at": 1}):      # semuanya mundur bersama: urutannya tetap
+        dulu = (datetime.fromisoformat(n["created_at"]) - timedelta(minutes=niat.BASI_MENIT + 1)).isoformat()
+        await db.niat_transaksi.update_one({"id": n["id"]}, {"$set": {"created_at": dulu, "updated_at": dulu}})
     await db.order_work_locks.delete_many({})
     return await niat.sapu()
 
@@ -305,22 +309,25 @@ async def test_mati_sesudah_dibawa_perjalanannya_tetap_selesai(klien, db, kepala
 
 
 async def test_roll_hilang_tidak_mengubah_langkah_yang_sudah_terjadi(klien, db, kepala_admin):
-    from pembantu_rqc import buat_kiriman, tandai_hilang
+    """Satu dari dua roll di truk ditandai hilang oleh orang lain: "Dibawa sopir" tetap memakai jam dan nama sopirnya."""
+    from pembantu_rqc import proses_uang, tandai_hilang
     w, hs = await _dunia()
     d = BAG["d"]
+    b1, b2 = (w["rolls"][k] for k in ("B1", "B2"))
     rid, _ = await _qc2(klien, kepala_admin, w, hs, "B1", "B2")
     p = await _susun(klien, d, w["gdj"], rid)
     await _hasil(klien, d, p, rid)
-    await pindai(klien, kepala_admin, rid, "received", [w["rolls"][k]["roll_no"] for k in ("B1", "B2")], w["gdj"])
-    m = await buat_kiriman(klien, kepala_admin, w, ["B1", "B2"])
-    assert (await klien.post(f"/api/sales-returns-manifests/{m['id']}/dispatch", headers=kepala_admin, json={})).status_code == 200
+    r = await proses_uang(klien, kepala_admin, rid, {b1["id"]: "store_credit", b2["id"]: "store_credit"})
+    assert r.status_code == 200, r.text
 
     async def tahap():
         t = (await klien.get(f"{SR}/{rid}/timeline", headers=hs)).json()["tahap"]
-        return {x["kunci"]: (x["keadaan"], x.get("pada"), x.get("catatan")) for x in t if x["kunci"] in ("diajukan", "disetujui", "dibawa", "tiba")}
+        return {x["kunci"]: {k: v for k, v in x.items() if k != "ke"} for x in t if x["kunci"] in ("diajukan", "disetujui", "dibawa")}
     lama = await tahap()
-    r = await tandai_hilang(klien, kepala_admin, rid, w["rolls"]["B1"]["id"])
-    assert getattr(r, "status_code", 200) == 200
-    baru = await tahap()
-    assert {k: baru[k] for k in ("diajukan", "disetujui", "dibawa")} == {k: lama[k] for k in ("diajukan", "disetujui", "dibawa")}, (lama, baru)
-    assert baru["tiba"][0] == lama["tiba"][0], (lama, baru)
+    assert lama["dibawa"]["keadaan"] == "selesai" and d["sopir"]["name"] in str(lama["dibawa"]), lama
+    r = await tandai_hilang(klien, kepala_admin, rid, b1["id"])
+    assert r.status_code == 200, r.text
+    assert await tahap() == lama
+    assert await _hp(klien, d, p) == {rid: (1, 0)}
+    await pindai(klien, kepala_admin, rid, "received", b2["roll_no"], w["gdj"])
+    assert await tahap() == lama and await _hp(klien, d, p) == {rid: (0, 0)}

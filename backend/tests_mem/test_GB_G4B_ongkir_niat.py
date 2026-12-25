@@ -4,6 +4,8 @@ pasti ditolak (bulan PT tujuan terkunci) ditolak sebelum jurnal lamanya dibalik.
 Hitungan tangan: ongkir Rp 50.000 diubah menjadi Rp 60.000 → beban ongkir bersih Rp 60.000, satu jurnal berlaku, tertaut di returnya.
 `ProsesMati` bukan `Exception`, jadi tidak ada yang sempat merapikan. Matinya di setiap tulisan ke basis data diuji di MongoDB asli
 lewat `scripts/uji_mati/ongkir_retur.py`; di sini satu titik per langkah."""
+from datetime import datetime, timedelta
+
 import pytest
 
 from pembantu import tutup_periode
@@ -104,7 +106,9 @@ async def _sapu():
     """Penyapu berkala sesudah servernya menyala lagi: yang ditinggalkan dianggap sudah cukup lama."""
     from services import niat
     db, lama = BAG["db"], niat.batas_basi(niat.BASI_MENIT + 1)
-    await db.niat_transaksi.update_many({"gl_status": "pending"}, {"$set": {"updated_at": lama, "created_at": lama}})
+    async for n in db.niat_transaksi.find({}, {"_id": 0, "id": 1, "created_at": 1}):      # semuanya mundur bersama: urutannya tetap
+        dulu = (datetime.fromisoformat(n["created_at"]) - timedelta(minutes=niat.BASI_MENIT + 1)).isoformat()
+        await db.niat_transaksi.update_one({"id": n["id"]}, {"$set": {"created_at": dulu, "updated_at": dulu}})
     await db.journal_entries.update_many({"reversed_by_entry_id": "pending"}, {"$set": {"reversed_claim_at": lama}})
     await db.order_work_locks.delete_many({})
     return await niat.sapu()
