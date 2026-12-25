@@ -365,6 +365,7 @@ async def _terbitkan(order_id: str, kode_transaksi: Optional[str], faktur_date: 
     await _refs.safe_link(("tax_invoice", fkt["id"]), ("sales_order", order_id),
                           "parent", note="faktur pajak atas pesanan")
     await susulkan_ongkir(order_id, actor=actor_name)      # ongkir yang tidak bisa digabung mendapat draf sendiri
+    await _susulkan_retur(order_id)
     return safe_doc(fkt)
 
 
@@ -876,6 +877,18 @@ async def _draf_retur(credit_note: Dict[str, Any], *, actor: str = "system") -> 
     return doc, ("dibuat" if dibuat else "ada")
 
 
+async def _susulkan_retur(order_id: str) -> None:
+    """G6-B — nota retur yang terbit sebelum fakturnya: dokumen pajaknya dibuat begitu fakturnya terbit. Gagal tidak membatalkan
+    fakturnya: job harian mengulang."""
+    import logging
+    async for cn in db.credit_notes.find({"order_id": order_id or "-", "kind": {"$in": ["credit_note", None]}, "status": "posted",
+                                          "journal_entry_id": {"$nin": ["", None]}}, {"_id": 0}):
+        try:
+            await _draf_retur(cn)
+        except Exception as exc:  # noqa: BLE001
+            logging.getLogger(__name__).warning("[faktur] dokumen pajak retur nota %s menyusul: %s", cn.get("number"), exc)
+
+
 async def draft_for_credit_note(credit_note: Dict[str, Any], *, actor: str = "system") -> Optional[Dict[str, Any]]:
     """TX-T2 — draf dokumen pajak retur (`doc_kind: retur`) untuk nota kredit ber-PPN (mesin PK-32) atas pesanan yang
     punya faktur terbit: `ppn_amount` = PPN yang dibalik jurnal nota itu (Σ debit akun PPN keluaran pemetaan PT),
@@ -1038,6 +1051,8 @@ async def _terbitkan_draf(fkt_id: str, actor: Dict[str, Any], faktur_date: Optio
         raise
     if not res.matched_count:
         raise HTTPException(status_code=409, detail=PESAN_BUKAN_DRAF)
+    if fkt.get("doc_kind") != "retur":
+        await _susulkan_retur(fkt.get("order_id") or "")
     return safe_doc(await db.tax_invoices.find_one({"id": fkt_id}, {"_id": 0}))
 
 

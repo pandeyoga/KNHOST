@@ -277,6 +277,24 @@ async def test_S3_terbit_lalu_turun(klien, db, dunia):
     await sama(t)
 
 
+@pytest.mark.parametrize("pemicu", ["pesanan", "surat_jalan"])
+async def test_S4_diretur_sebelum_fakturnya_terbit(klien, db, dunia, pemicu):
+    """Uang returnya sudah diproses selagi fakturnya belum terbit: dokumen returnya lahir bersama fakturnya, tidak menunggu job harian."""
+    from services import tax_invoice_service as tis
+    await _pemicu(pemicu)
+    t = await buka(klien, db, dunia)
+    await t.retur(["refund"])
+    await t.koreksi(1.2)
+    if pemicu == "pesanan":
+        await terbit(t)
+    else:
+        await tis.rebuild_drafts(KSC, tanggal_buku()[:7])
+        for f in await faktur(t, status="draf", doc_kind="faktur"):
+            await tis.issue_draft(f["id"], {"name": "Finance"})
+    assert len(await faktur(t, doc_kind="retur")) == 1
+    await sama(t)
+
+
 # ── Pemulihan ───────────────────────────────────────────────────────────────────────────────────────────────────────
 async def test_J1_job_harian_menyusulkan_tanda_yang_gagal(klien, db, dunia, monkeypatch):
     from services import faktur_koreksi as fk, tax_invoice_service as tis

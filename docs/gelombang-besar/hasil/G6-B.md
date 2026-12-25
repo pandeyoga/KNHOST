@@ -1,6 +1,6 @@
 # G6-B — Koreksi pesanan satu pintu
 
-Status: `implemented_pending_review` (jalur uang). Cabang `kerja/G6-B`, cabang kerja utama digabung sampai `837fb4c1`.
+Status: `implemented_pending_review` (jalur uang). Cabang `kerja/G6-B`, cabang kerja utama digabung sampai `41b7aefc`.
 
 ## Yang berubah untuk pengguna
 * **Satu tombol "Ubah pesanan"** di rincian pesanan, komputer dan HP: barang, warna, jumlah, harga, diskon, alamat, tanggal, cara
@@ -15,7 +15,8 @@ Status: `implemented_pending_review` (jalur uang). Cabang `kerja/G6-B`, cabang k
 ## Putaran 5
 * **PPN di faktur = PPN di buku sesudah harga dikoreksi.** Faktur yang belum terbit dibangun dari harga sesudah koreksi, per pesanan
   maupun per surat jalan. Faktur yang sudah terbit bertanda **"Perlu diganti"** dengan selisih PPN-nya di daftar (komputer dan HP),
-  rincian, dan rincian pesanan; Terbitkan pengganti memuat angka barunya. Jendela terbit menampilkan angka yang sama dengan yang terbit.
+  rincian, dan rincian pesanan; Terbitkan pengganti memuat angka barunya. Retur yang diproses sebelum fakturnya terbit mendapat dokumen
+  pajaknya bersama fakturnya, tidak menunggu job harian.
 * **Naik satu barang dan turun barang lain dalam satu permintaan** saat baru terkirim sebagian: dihitung per barang, terbit dua nota.
   Contoh tinjauan: buku 2.400.000 (dulu 2.000.000). Dasbor penjualan memakai pembagian per barang yang sama dengan buku.
 * **Tutup sisa jalan lagi sesudah harga dikoreksi.** Barang kurang dan Batalkan tidak lagi menganggap potongan nota kredit sebagai uang.
@@ -35,11 +36,12 @@ Status: `implemented_pending_review` (jalur uang). Cabang `kerja/G6-B`, cabang k
 
 ## Bukti uji
 * Gagal dulu: putaran 2 = 40 uji merah, putaran 3 = 34, putaran 4 = 67, putaran 5 = lima contoh tinjauan di MongoDB asli dan uji barunya.
-* Putaran 5: uji unit sendiri (10 berkas) dan 10 berkas tetangga hijau; layar 8 berkas, 97 uji. Belum ada foto layar putaran ini.
+* Putaran 5: uji unit sendiri (10 berkas) dan 14 berkas tetangga hijau; layar 8 berkas, 97 uji. Belum ada foto layar putaran ini.
 * MongoDB asli: koreksi lalu mati lalu uang retur, bayar, atau batal retur di sela; barang kurang lalu mati lalu bayar, kirim ulang
-  putusan, atau penyapu: 0 meleset. Tujuh rangkaian acak, tujuh rangkaian faktur per surat jalan, enam rangkaian tutup sisa: cocok per roll.
-* 35 faktur terbit di DB uji: PPN-nya sama dengan pesanannya atau bertanda Perlu diganti.
-* Penjaga: 72 dijalankan; yang merah sama dengan cabang utama.
+  putusan, atau penyapu; dua orang bersamaan sesudah mati (6 titik): 0 meleset. Tujuh rangkaian acak cocok per roll. Tutup sisa: lima
+  dari enam rangkaian cocok, satu berpiutang minus (lihat "Belum"). Faktur per surat jalan: enam dari tujuh cocok; yang ketujuh
+  (retur diproses sebelum fakturnya terbit) sudah dibetulkan dan diuji di DB tiruan saja.
+* Penjaga: 72 dijalankan sebelum gabungan terakhir; yang merah tidak menyebut baris unit ini. Sesudahnya hanya empat yang terkait.
 
 ## Dampak ke fitur lain
 * Rute lama `/override` dan `POST /amendments` tetap ada dan melewati pintu yang sama.
