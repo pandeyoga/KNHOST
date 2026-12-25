@@ -964,7 +964,7 @@ async def render_document(doc_type: str, source_id: str, entity_id: str | None,
     built = await build_document(doc_type, source_id, entity_id, cfg_override, public_base, override_layer, pembaca)
     if hidden:  # L01 LN-012 — atribut tersembunyi untuk peran pencetak diganti "—"
         from services.field_visibility import ensure_product_grades, redact
-        await ensure_product_grades()
+        await ensure_product_grades(built["doc"], set(hidden))
         built["doc"] = redact(built["doc"], hidden, placeholder="—")
         if "supplier" in hidden:   # G2-D — nama pemasok sebagai tujuan surat dan di dalam keterangan
             from services import nama_pemasok

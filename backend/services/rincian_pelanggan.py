@@ -17,6 +17,7 @@ from core_utils import safe_doc
 from db import db
 from dependencies import has_permission
 from pagination import build_search, envelope, fetch_page, merge_query
+from services.cari_dokumen import baris_cocok, saring_cari
 from services import definisi_penjualan as penjualan
 from services import party_card_lists as pcl
 from services.book_date import tanggal_buku
@@ -131,7 +132,7 @@ async def daftar_barang(actor: Dict[str, Any], customer: Dict[str, Any], ctx: An
     cakupan, _ = await pcl.kueri_pesanan(actor, customer, ctx, entity_id, "all")
     rows = await _barang(cakupan)
     if q:
-        rows = [r for r in rows if q.lower() in f"{r['product_name']} {r['sku']}".lower()]
+        rows = await baris_cocok(rows, q, actor)
     return _halaman(rows, page, page_size)
 
 
@@ -144,7 +145,7 @@ async def daftar_faktur(actor: Dict[str, Any], customer: Dict[str, Any], ctx: An
     if state == "open":
         query = merge_query(query, {"payment_status": {"$ne": "paid"}})
     if q:
-        query = merge_query(query, build_search(q, ["number", "items.sku", "items.product_name"]))
+        query = await saring_cari("sales_orders", query, q, ["number", "items.sku", "items.product_name"])
     orders, total = await fetch_page(db.sales_orders, query, page, page_size)
     pajak: Dict[str, List[Dict[str, Any]]] = {}
     if await has_permission(actor, "tax_invoice", "view"):
@@ -207,7 +208,7 @@ async def daftar_harga(actor: Dict[str, Any], customer: Dict[str, Any], ctx: Any
     if state == "open":
         rows = [r for r in rows if r["berlaku"]]
     if q:
-        rows = [r for r in rows if q.lower() in f"{r['product_name']} {r['sku']}".lower()]
+        rows = await baris_cocok(rows, q, actor)
     rows.sort(key=lambda r: str(r["created_at"] or ""), reverse=True)
     rows.sort(key=lambda r: not r["berlaku"])
     return _halaman(rows, page, page_size)

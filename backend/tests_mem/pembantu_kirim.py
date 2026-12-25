@@ -157,9 +157,10 @@ async def sj(db, oid: str, *, hidup: bool = True) -> List[Dict[str, Any]]:
 
 
 # ── ongkir ──────────────────────────────────────────────────────────────────────────────────────────────────────────
-async def atur(kunci, nilai):
+async def atur(kunci, nilai, *, semua_pt=False):
     from services import config_resolver as resolver
-    await resolver.set_value(kunci, nilai, scope_type="entity", scope_id=KSC, actor="uji", reason="uji G4-A ongkir")
+    ruang = {"scope_type": "global"} if semua_pt else {"scope_type": "entity", "scope_id": KSC}
+    await resolver.set_value(kunci, nilai, **ruang, actor="uji", reason="uji G4-A")
 
 
 async def kirim(klien, db, d, *so_barang, ditanggung="kn", i=0):

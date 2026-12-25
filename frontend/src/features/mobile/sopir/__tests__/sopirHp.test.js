@@ -42,17 +42,20 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => { root?.unmount(); }); document.body.innerHTML = ""; setAccessContext(null); });
 
 test("hanya perjalanan sendiri yang belum selesai; muatan per surat jalan, foto dulu baru berangkat", async () => {
-  await pasang(jalan());
+  await pasang(jalan({ gudang_asal: "Gudang Kopo A" }));
   expect(document.querySelectorAll('[data-testid^="sopir-jalan-"][data-testid$="-buka"]').length).toBe(1);
+  // server yang menyaring: sopir bisa melihat perjalanan se-PT, jadi 50 teratas belum tentu memuat miliknya
+  expect(mockGet.mock.calls.find((c) => c[0] === "/api/logistics/perjalanan")[1].params).toMatchObject({ saya: true });
   expect(teks("sopir-jalan-pjl1")).toMatch(/2 kiriman, 1 jemput retur/);
   await klik("sopir-jalan-pjl1-buka");
+  expect(teks("sopir-perjalanan-rinci")).toMatch(/Gudang Kopo A/);
   expect(teks("sopir-sj-sh1")).toMatch(/SJ-1, 2 roll.*Katun 60 yard/);
   expect(q("sopir-berangkat")).toBeNull();
   jawab["/api/logistics/perjalanan/pjl1"] = jalan({ photos: [{ id: "f1" }] });
   await foto("sopir-foto-muat");
   expect(mockPost.mock.calls[0][0]).toBe("/api/logistics/perjalanan/pjl1/foto");
   await klik("sopir-berangkat");
-  expect(mockPost).toHaveBeenLastCalledWith("/api/logistics/perjalanan/pjl1/berangkat");
+  expect(mockPost).toHaveBeenLastCalledWith("/api/logistics/perjalanan/pjl1/berangkat", { setuju_kurang: false });
 });
 
 test("belum semua surat jalan terbit: sopir diberi tahu, tombol berangkat tidak ada", async () => {

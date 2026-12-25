@@ -34,6 +34,7 @@ class AmendmentProposeIn(AmendmentPreviewIn):
 class AmendmentDecisionIn(BaseModel):
     action: str                      # approve | reject
     note: str = ""
+    seen_delta: Optional[float] = None   # G6-B — dampak yang tampil di layar penyetuju; sudah berubah → 409 dengan angka barunya
 
 
 class AmendmentReasonIn(BaseModel):

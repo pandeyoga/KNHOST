@@ -35,11 +35,12 @@ from __future__ import annotations
 import asyncio
 import io
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
+from pymongo.errors import OperationFailure
 
 from db import db
 from entity_scope import resolve_list_scope, scope_meta
@@ -49,7 +50,11 @@ from services.book_date import tanggal_buku
 AMBANG = 0.01            # |selisih| di atas ini = buku mutasi tidak lengkap
 BATAS_RINCIAN = 200      # batas `limit` rincian per permintaan
 BATAS_KARTU = 5000       # baris kartu stok per permintaan (lebih → `terpotong`)
-BATAS_SEGMEN = 20000     # segmen ringkasan per permintaan (lebih → peringatan `TERPOTONG`)
+BATAS_SEGMEN = 100000    # segmen ringkasan per permintaan (lebih → peringatan `TERPOTONG`; dulu 20.000 < barang satu PT besar)
+BARIS_HALAMAN = 25       # G5-D — baris ringkasan per halaman layar (`halaman_ringkasan`)
+BATAS_BARIS = 500        # batas `baris` per permintaan (muat ulang diam membaca lagi sebanyak yang sudah tampil)
+PITA_SELISIH = 5         # selisih buku terbesar yang disebut satu per satu di layar; sisanya dijumlah
+MUTASI_SEDIKIT = 5000    # cakupan bermutasi ≤ ini: urutan barangnya dihitung sekaligus
 BATAS_CARI_ROLL = 500    # roll yang cocok dengan kata cari (lebih → peringatan `CARI_TERPOTONG`)
 BATAS_LOT = 200          # kode lot ERP yang cocok dengan saringan lot (teks label / kode lama → lot ERP)
 BATAS_LOT_ROLL = 2000    # roll yang mutasinya tidak menyebut lot (lebih → sisanya tetap "tanpa lot")
@@ -232,6 +237,8 @@ class Saringan:
     lot_kode: Optional[List[str]] = None
     #: G1-I (X1-11) — lot roll untuk mutasi yang tidak menyebut lot (dihitung SEKALI per permintaan, `_lot_dari_roll`).
     lot_roll: Optional[Dict[str, str]] = None
+    #: G5-D — hanya barang ini (satu halaman ringkasan); None = semua barang di cakupan.
+    produk: Optional[List[Any]] = None
 
 
 def saringan(dari: str = "", sampai: str = "", **kw: Any) -> Saringan:
@@ -256,6 +263,22 @@ def saringan(dari: str = "", sampai: str = "", **kw: Any) -> Saringan:
     return f
 
 
+#: Indeks per barang (`indexes.INDEX_SPECS`) untuk ringkasan sehalaman barang.
+_INDEKS_BARANG = {"inventory_movements": {"product_id": 1, "warehouse_id": 1, "timestamp": -1},
+                  "inventory_rolls": {"product_id": 1, "warehouse_id": 1, "owner_entity_id": 1, "status": 1}}
+
+
+async def _agregasi(koleksi: str, pipe: List[Dict[str, Any]], f: Saringan, n: int) -> List[Dict[str, Any]]:
+    """Agregasi laporan. Sehalaman barang (`f.produk`) = dibaca lewat indeks barang: tanpa petunjuk itu database kerap memilih
+    indeks PT lalu memindai seluruh mutasi PT untuk 25 barang. Indeksnya belum ada → dibaca biasa."""
+    if f.produk is not None:
+        try:
+            return await db[koleksi].aggregate(pipe, allowDiskUse=True, hint=_INDEKS_BARANG[koleksi]).to_list(n)
+        except OperationFailure:
+            pass
+    return await db[koleksi].aggregate(pipe, allowDiskUse=True).to_list(n)
+
+
 async def _cakupan(koleksi: str, ctx: Any, f: Saringan, *, segmen: bool = True) -> Dict[str, Any]:
     """Cakupan PT (`entity_ctx`) + pagar lokasi (+ saringan produk/gudang/lot bila `segmen`) — sama untuk mutasi dan
     roll."""
@@ -266,6 +289,8 @@ async def _cakupan(koleksi: str, ctx: Any, f: Saringan, *, segmen: bool = True) 
     for kunci in ("product_id", "warehouse_id") if segmen else ():
         if getattr(f, kunci):
             q[kunci] = getattr(f, kunci)
+    if segmen and f.produk is not None:
+        q = {"$and": [q, {"product_id": {"$in": f.produk}}]}
     if segmen and koleksi == "inventory_movements" and (f.lot or f.per == "lot"):
         await _lot_dari_roll(f, q)
     if segmen and f.lot:
@@ -287,10 +312,10 @@ async def _lot_dari_roll(f: Saringan, q: Dict[str, Any]) -> None:
     if f.lot_roll is not None:
         return
     nol = [k for k, v in mc.MOVEMENT_TYPES.items() if v["arah"] in ("pindah", "non_fisik")]
-    ids = [r["_id"] for r in await db.inventory_movements.aggregate([
+    ids = [r["_id"] for r in await _agregasi("inventory_movements", [
         {"$match": {"$and": [q, {"lot": {"$in": ["", None]}, "roll_id": {"$nin": ["", None]},
                                  "movement_type": {"$nin": nol}}]}},
-        {"$group": {"_id": "$roll_id"}}, {"$limit": BATAS_LOT_ROLL}]).to_list(BATAS_LOT_ROLL)]
+        {"$group": {"_id": "$roll_id"}}, {"$limit": BATAS_LOT_ROLL}], f, BATAS_LOT_ROLL)]
     f.lot_roll = {r["id"]: r["lot"] async for r in db.inventory_rolls.find(
         {"id": {"$in": ids}, "lot": {"$nin": ["", None]}}, {"_id": 0, "id": 1, "lot": 1})} if ids else {}
 
@@ -459,7 +484,7 @@ async def _buku(q: Dict[str, Any], f: Saringan, per: str) -> Dict[Tuple[str, str
         "buku": {"$sum": "$efek_saldo"},
         "n": {"$sum": {"$cond": ["$_dlm", 1, 0]}},
         "unit": {"$first": "$unit"}}}]
-    rows = await db.inventory_movements.aggregate(pipe, allowDiskUse=True).to_list(BATAS_SEGMEN + 1)
+    rows = await _agregasi("inventory_movements", pipe, f, BATAS_SEGMEN + 1)
     return {_kt(r["_id"]): r for r in rows}
 
 
@@ -477,7 +502,7 @@ async def _jumlah_roll(q: Dict[str, Any], f: Saringan, per: str) -> Dict[Tuple[s
                         "z": {"$sum": {"$cond": ["$_ssd", 0, "$_bagian"]}}}},
             {"$group": {"_id": "$_id.k", "roll_awal": {"$sum": {"$cond": [{"$gt": ["$a", AMBANG]}, 1, 0]}},
                         "roll_akhir": {"$sum": {"$cond": [{"$gt": ["$z", AMBANG]}, 1, 0]}}}}]
-    rows = await db.inventory_movements.aggregate(pipe, allowDiskUse=True).to_list(BATAS_SEGMEN + 1)
+    rows = await _agregasi("inventory_movements", pipe, f, BATAS_SEGMEN + 1)
     return {_kt(r["_id"]): r for r in rows}
 
 
@@ -492,13 +517,15 @@ async def _roll_sekarang(ctx: Any, f: Saringan, per: str) -> Dict[Tuple[str, str
             {"$group": {"_id": _kunci(per), "fisik": {"$sum": {"$cond": [{"$in": ["$status", fisik]}, lr, 0]}},
                         "transit": {"$sum": {"$cond": [{"$in": ["$status", transit]}, lr, 0]}},
                         "unit": {"$first": "$unit"}}}]
-    rows = await db.inventory_rolls.aggregate(pipe, allowDiskUse=True).to_list(BATAS_SEGMEN + 1)
+    rows = await _agregasi("inventory_rolls", pipe, f, BATAS_SEGMEN + 1)
     return {_kt(r["_id"]): r for r in rows}
 
 
 async def _jenis_asing(q: Dict[str, Any], f: Saringan) -> List[Dict[str, Any]]:
     """Jenis yang tidak ada di katalog (data lama) s.d. akhir periode, per jenis × produk."""
-    pipe = [{"$match": q}, *tahap_arah()[:1], _tahap_tanggal(f.dari, f.sampai),
+    kenal = [k for k in mc.MOVEMENT_TYPES if k]   # saringan awal: berjenis dikenal = pasti bukan jenis asing
+    pipe = [{"$match": {"$and": [q, {"movement_type": {"$nin": kenal}}]}}, *tahap_arah()[:1],
+            _tahap_tanggal(f.dari, f.sampai),
             {"$match": {"_ssd": False, "_j": {"$nin": list(mc.MOVEMENT_TYPES)}}},
             {"$group": {"_id": {"j": "$_j", "p": _teks("$product_id")}, "n": {"$sum": 1}}}]
     return await db.inventory_movements.aggregate(pipe, allowDiskUse=True).to_list(1000)
@@ -552,27 +579,14 @@ def _teks_selisih(row: Dict[str, Any]) -> str:
     return teks
 
 
-async def _kosong_segmen() -> Tuple[set, List[Dict[str, Any]]]:
-    return set(), []
-
-
-async def ringkasan(ctx: Any, f: Saringan) -> Dict[str, Any]:
-    """Ringkasan per segmen (produk | produk×gudang | produk×lot) + peringatan pemeriksaan diri."""
+async def _baris_ringkas(ctx: Any, f: Saringan, keys: Any, buku: Dict[Any, Any], roll_now: Dict[Any, Any],
+                         prods: Dict[str, Any], whs: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Baris ringkasan (tanpa jumlah roll) untuk `keys`, terurut; segmen yang seluruh angkanya nol tidak ikut."""
     per = f.per
-    q = await _cakupan("inventory_movements", ctx, f)
-    saring = bool(f.arah or f.jenis or f.cari)
-    buku, rolls_led, roll_now, asing, (cocok, peringatan_cari), meta = await asyncio.gather(
-        _buku(q, f, per), _jumlah_roll(q, f, per), _roll_sekarang(ctx, f, per), _jenis_asing(q, f),
-        _segmen_cocok(ctx, f, per) if saring else _kosong_segmen(), scope_meta(ctx, f.entity_id or None))
-    keys = set(buku) | set(roll_now)
-    if saring:
-        keys &= cocok
-    prods, whs = await _nama(sorted({k[0] for k in keys if k[0]} | {a["_id"].get("p") or "" for a in asing}),
-                             sorted({k[1] for k in keys if k[1]}))
     labels = await label_lot([k[2] for k in keys], ctx, f.entity_id) if per == "lot" else {}
     rows: List[Dict[str, Any]] = []
     for k in keys:
-        b, rl, rn = buku.get(k) or {}, rolls_led.get(k) or {}, roll_now.get(k) or {}
+        b, rn = buku.get(k) or {}, roll_now.get(k) or {}
         p = prods.get(k[0]) or {}
         awal, masuk, keluar = _r(b.get("awal")), _r(b.get("masuk")), _r(b.get("keluar"))
         varian = _r(b.get("varian"))
@@ -580,7 +594,7 @@ async def ringkasan(ctx: Any, f: Saringan) -> Dict[str, Any]:
                                "unit": p.get("base_unit") or b.get("unit") or rn.get("unit") or "",
                                "saldo_awal": awal, "masuk": masuk, "keluar": keluar, "pindah": _r(b.get("pindah")),
                                "ganti_varian": varian, "saldo_akhir": _r(awal + masuk - keluar + varian),
-                               "roll_awal": int(rl.get("roll_awal") or 0), "roll_akhir": int(rl.get("roll_akhir") or 0),
+                               "roll_awal": 0, "roll_akhir": 0,
                                "dalam_perjalanan": _r(rn.get("transit")), "saldo_buku": _r(b.get("buku")),
                                "saldo_roll": _r(rn.get("fisik")), "jumlah_mutasi": int(b.get("n") or 0)}
         if per == "gudang":
@@ -594,18 +608,173 @@ async def ringkasan(ctx: Any, f: Saringan) -> Dict[str, Any]:
             rows.append(row)
     rows.sort(key=lambda r: (r["sku"] or r["product_name"] or r["product_id"], r.get("warehouse_name", ""),
                              r.get("lot", "")))
-    peringatan: List[Dict[str, Any]] = []
+    return rows
+
+
+def _isi_roll(rows: List[Dict[str, Any]], rolls_led: Dict[Any, Any]) -> None:
     for row in rows:
-        if abs(row["selisih_buku"]) > AMBANG:
-            peringatan.append({"kode": "SELISIH_BUKU", "teks": _teks_selisih(row), "product_id": row["product_id"],
-                               "nilai": row["selisih_buku"],
-                               **{x: row[x] for x in ("warehouse_id", "lot") if x in row}})
-    peringatan += _peringatan_jenis(asing, prods) + peringatan_cari
-    if max(len(buku), len(roll_now), len(rolls_led)) > BATAS_SEGMEN:
-        peringatan.append({"kode": "TERPOTONG", "teks": f"Lebih dari {BATAS_SEGMEN:,} segmen — persempit saringan; "
-                                                         "ringkasan ini tidak lengkap.".replace(",", ".")})
+        rl = rolls_led.get((row["product_id"], row.get("warehouse_id") or "", row.get("lot") or "")) or {}
+        row["roll_awal"], row["roll_akhir"] = int(rl.get("roll_awal") or 0), int(rl.get("roll_akhir") or 0)
+
+
+def _pita_selisih(row: Dict[str, Any]) -> Dict[str, Any]:
+    return {"kode": "SELISIH_BUKU", "teks": _teks_selisih(row), "product_id": row["product_id"],
+            "nilai": row["selisih_buku"], **{x: row[x] for x in ("warehouse_id", "lot") if x in row}}
+
+
+def _pita_potong(*isi: Any) -> List[Dict[str, Any]]:
+    if max((len(x) for x in isi), default=0) <= BATAS_SEGMEN:
+        return []
+    return [{"kode": "TERPOTONG", "teks": f"Lebih dari {BATAS_SEGMEN:,} segmen — persempit saringan; "
+                                          "ringkasan ini tidak lengkap.".replace(",", ".")}]
+
+
+async def ringkasan(ctx: Any, f: Saringan) -> Dict[str, Any]:
+    """Ringkasan LENGKAP per segmen (produk | produk×gudang | produk×lot) + peringatan pemeriksaan diri — berkas Excel
+    dan pemakai API. Layar memakai `halaman_ringkasan` + `periksa_ringkasan` (G5-D)."""
+    per = f.per
+    q = await _cakupan("inventory_movements", ctx, f)
+    buku, rolls_led, roll_now, asing, cocok, meta = await asyncio.gather(
+        _buku(q, f, per), _jumlah_roll(q, f, per), _roll_sekarang(ctx, f, per), _jenis_asing(q, f),
+        _cocok_bila_saring(ctx, f, per), scope_meta(ctx, f.entity_id or None))
+    keys = set(buku) | set(roll_now)
+    if cocok is not None:
+        keys &= cocok[0]
+    prods, whs = await _nama(sorted({k[0] for k in keys if k[0]} | {a["_id"].get("p") or "" for a in asing}),
+                             sorted({k[1] for k in keys if k[1]}))
+    rows = await _baris_ringkas(ctx, f, keys, buku, roll_now, prods, whs)
+    _isi_roll(rows, rolls_led)
+    peringatan = [_pita_selisih(r) for r in rows if abs(r["selisih_buku"]) > AMBANG]
+    peringatan += _peringatan_jenis(asing, prods) + (cocok[1] if cocok else []) + _pita_potong(buku, roll_now, rolls_led)
     return {"periode": {"dari": f.dari, "sampai": f.sampai}, "per": per, "cakupan": meta.get("label", ""),
             "rows": rows, "peringatan": peringatan, "lot_kode": f.lot_kode or []}
+
+
+async def _cocok_bila_saring(ctx: Any, f: Saringan, per: str) -> Optional[Tuple[set, List[Dict[str, Any]]]]:
+    return await _segmen_cocok(ctx, f, per) if (f.arah or f.jenis or f.cari) else None
+
+
+# ── G5-D — ringkasan untuk layar: halaman dulu, pemeriksaan seluruh buku menyusul ────────────────────────────────
+async def _barang_urut(ids: List[Any]) -> List[Any]:
+    """Barang bermaster urut SKU, lalu sisanya (tanpa SKU / masternya tidak ada) menurut id."""
+    sku = {p["id"]: p["sku"] async for p in db.products.find({"id": {"$in": ids}, "sku": {"$gt": ""}},
+                                                             {"_id": 0, "id": 1, "sku": 1})}
+    return sorted(ids, key=lambda i: (i not in sku, sku.get(i, ""), str(i or "")))
+
+
+async def _calon(ctx: Any, f: Saringan, q: Dict[str, Any], cocok: Optional[set]) -> Optional[List[Any]]:
+    """Semua barang yang mungkin tampil, terurut; None = cakupan besar tanpa saringan (barang dibaca bertahap menurut SKU)."""
+    if f.product_id:
+        return [f.product_id]
+    if cocok is not None:
+        return await _barang_urut(sorted({k[0] for k in cocok}))
+    if not f.lot and await db.inventory_movements.count_documents(q, limit=MUTASI_SEDIKIT + 1) > MUTASI_SEDIKIT:
+        return None
+    return await _barang_urut(await _barang_bermutasi(ctx, f, q))
+
+
+async def _barang_bermutasi(ctx: Any, f: Saringan, q: Dict[str, Any]) -> List[Any]:
+    """Id barang yang punya mutasi atau roll di cakupan ("" = tanpa barang)."""
+    qr = await _cakupan("inventory_rolls", ctx, f)
+    pipe = lambda x: [{"$match": x}, {"$group": {"_id": _teks("$product_id")}}]   # noqa: E731
+    a, b = await asyncio.gather(db.inventory_movements.aggregate(pipe(q)).to_list(None),
+                                db.inventory_rolls.aggregate(pipe(qr)).to_list(None))
+    return sorted({r["_id"] for r in [*a, *b]})
+
+
+async def _kelompok_barang(ctx: Any, f: Saringan, q: Dict[str, Any], cocok: Optional[set], sesudah: str):
+    """Barang sesudah `sesudah` (id barang terakhir halaman lalu), bertahap: kelompok kecil dulu, lalu membesar."""
+    semua = await _calon(ctx, f, q, cocok)
+    n = 50
+    if semua is not None:
+        i = semua.index(sesudah) + 1 if sesudah in semua else 0
+        while i < len(semua):
+            yield semua[i:i + n]
+            i, n = i + n, n * 4
+        return
+    akhir = await db.products.find_one({"id": sesudah, "sku": {"$gt": ""}}, {"_id": 0, "sku": 1}) if sesudah else None
+    if akhir or not sesudah:
+        sku = akhir["sku"] if akhir else ""   # SKU unik (`uniq_sku`): cukup SKU sebagai penanda urutan
+        while True:
+            isi = await db.products.find({"sku": {"$gt": sku}}, {"_id": 0, "id": 1, "sku": 1}).sort("sku", 1).limit(n).to_list(n)
+            if isi:
+                yield [p["id"] for p in isi]
+            if len(isi) < n:
+                break
+            sku, n = isi[-1]["sku"], n * 4
+        sesudah = ""
+    ids = await _barang_bermutasi(ctx, f, q)
+    ber_sku = {p["id"] async for p in db.products.find({"id": {"$in": ids}, "sku": {"$gt": ""}}, {"_id": 0, "id": 1})}
+    sisa = [i for i in ids if i not in ber_sku]
+    sisa = sisa[sisa.index(sesudah) + 1:] if sesudah in sisa else sisa
+    if sisa:
+        yield sisa
+
+
+async def halaman_ringkasan(ctx: Any, f: Saringan, sesudah: str = "", baris: int = BARIS_HALAMAN) -> Dict[str, Any]:
+    """Satu halaman ringkasan menurut SKU, angkanya sama dengan `ringkasan`: hanya mutasi & roll barang halaman itu yang
+    dibaca. Seluruh segmen satu barang selalu sehalaman, jadi `lanjut` cukup id barang terakhir ("" = habis)."""
+    per, baris = f.per, max(1, min(int(baris or BARIS_HALAMAN), BATAS_BARIS))
+    q = await _cakupan("inventory_movements", ctx, f if f.lot else replace(f, per="produk"))   # lot roll dibaca per kelompok
+    cocok, meta = await asyncio.gather(_cocok_bila_saring(ctx, f, per), scope_meta(ctx, f.entity_id or None))
+    rows: List[Dict[str, Any]] = []
+    lanjut = ""
+    async for barang in _kelompok_barang(ctx, f, q, cocok[0] if cocok else None, sesudah):
+        if len(rows) >= baris:   # masih ada barang sesudah halaman ini
+            lanjut = rows[-1]["product_id"]
+            break
+        fb = replace(f, produk=[*barang, None] if "" in barang else barang, lot_roll=None)
+        qb = await _cakupan("inventory_movements", ctx, fb)
+        buku, roll_now = await asyncio.gather(_buku(qb, fb, per), _roll_sekarang(ctx, fb, per))
+        keys = set(buku) | set(roll_now)
+        if cocok:
+            keys &= cocok[0]
+        prods, whs = await _nama(sorted({k[0] for k in keys if k[0]}), sorted({k[1] for k in keys if k[1]}))
+        baru = await _baris_ringkas(ctx, fb, keys, buku, roll_now, prods, whs)
+        urut = {p: i for i, p in enumerate(barang)}
+        baru.sort(key=lambda r: urut[r["product_id"]])   # segmen satu barang tetap urut gudang/lot (urutan stabil)
+        i = max(0, baris - len(rows))
+        while 0 < i < len(baru) and baru[i]["product_id"] == baru[i - 1]["product_id"]:
+            i += 1
+        rows += baru[:i]
+        if len(baru) > i:
+            lanjut = rows[-1]["product_id"]
+            break
+    if rows:
+        ids = sorted({r["product_id"] for r in rows})
+        fb = replace(f, produk=[*ids, None] if "" in ids else ids, lot_roll=None)
+        _isi_roll(rows, await _jumlah_roll(await _cakupan("inventory_movements", ctx, fb), fb, per))
+    return {"periode": {"dari": f.dari, "sampai": f.sampai}, "per": per, "cakupan": meta.get("label", ""),
+            "rows": rows, "lanjut": lanjut, "peringatan": cocok[1] if cocok else [], "lot_kode": f.lot_kode or []}
+
+
+async def periksa_ringkasan(ctx: Any, f: Saringan) -> Dict[str, Any]:
+    """Pemeriksaan seluruh ringkasan tanpa mengirim barisnya: jumlah baris, jumlah selisih buku, selisih terbesar
+    (`PITA_SELISIH`), jenis yang tidak dikenal. Dibaca layar SESUDAH halaman pertama tampil."""
+    per = f.per
+    q = await _cakupan("inventory_movements", ctx, f)
+    buku, roll_now, asing, cocok = await asyncio.gather(
+        _buku(q, f, per), _roll_sekarang(ctx, f, per), _jenis_asing(q, f), _cocok_bila_saring(ctx, f, per))
+    keys = set(buku) | set(roll_now)
+    if cocok is not None:
+        keys &= cocok[0]
+    rows = await _baris_ringkas(ctx, f, keys, buku, roll_now, {}, {})
+    beda = sorted((r for r in rows if abs(r["selisih_buku"]) > AMBANG), key=lambda r: (-abs(r["selisih_buku"]), r["product_id"]))
+    sebut = {(r["product_id"], r.get("warehouse_id") or "", r.get("lot") or "") for r in beda[:PITA_SELISIH]}
+    prods, whs = await _nama(sorted({k[0] for k in sebut if k[0]} | {a["_id"].get("p") or "" for a in asing[:PITA_SELISIH]}),
+                             sorted({k[1] for k in sebut if k[1]}))
+    pita = sorted((_pita_selisih(r) for r in await _baris_ringkas(ctx, f, sebut, buku, roll_now, prods, whs)),
+                  key=lambda p: -abs(p["nilai"]))
+    if len(beda) > PITA_SELISIH:
+        pita.append({"kode": "SELISIH_BUKU", "teks": (
+            f"Masih ada {_angka(len(beda) - PITA_SELISIH)} baris lain yang buku mutasinya berselisih — lihat kolom Selisih "
+            "buku, atau unduh ringkasan Excel untuk daftar lengkapnya.")})
+    pita += _peringatan_jenis(asing[:PITA_SELISIH], prods)
+    if len(asing) > PITA_SELISIH:
+        pita.append({"kode": "JENIS_TAK_DIKENAL", "teks": (
+            f"Masih ada {_angka(len(asing) - PITA_SELISIH)} kelompok mutasi lain berjenis tidak dikenal — unduh ringkasan "
+            "Excel untuk daftar lengkapnya.")})
+    return {"jumlah": len(rows), "jumlah_selisih": len(beda), "peringatan": pita + _pita_potong(buku, roll_now)}
 
 
 # ── Rincian & kartu stok ───────────────────────────────────────────────────────────────────────────────────────
@@ -739,14 +908,16 @@ async def rincian(ctx: Any, f: Saringan, skip: int = 0, limit: int = 50) -> Dict
     """Rincian berhalaman (terbaru dulu): `{total, skip, limit, rows, peringatan}`."""
     skip, limit = max(0, int(skip or 0)), max(1, min(int(limit or 50), BATAS_RINCIAN))
     q, peringatan = await _saring_baris(ctx, f)
-    pipe: List[Dict[str, Any]] = [{"$match": q}, *tahap_arah(), *tahap_lot(f, "produk")]
-    if f.arah:
-        pipe.append({"$match": _saring_arah(f.arah)})
+    halaman = [{"$sort": {"timestamp": -1, "id": -1}}, {"$skip": skip}, {"$limit": limit}]
+    turunan = [*tahap_arah(), *tahap_lot(f, "produk")]
+    if f.arah or len(turunan) > len(tahap_arah()):
+        turunan += [{"$match": _saring_arah(f.arah)}] if f.arah else []
+        hitung, pipe = [{"$match": q}, *turunan, {"$count": "n"}], [{"$match": q}, *turunan, *halaman]
+    else:   # G5-D — tanpa saringan arah/lot, tanda qty tidak ikut menyaring: cukup dihitung untuk baris halaman ini
+        hitung, pipe = [{"$match": q}, {"$count": "n"}], [{"$match": q}, *halaman, *turunan]
     hit, docs = await asyncio.gather(
-        db.inventory_movements.aggregate(pipe + [{"$count": "n"}], allowDiskUse=True).to_list(1),
-        db.inventory_movements.aggregate(
-            pipe + [{"$sort": {"timestamp": -1, "id": -1}}, {"$skip": skip}, {"$limit": limit}, *tahap_tampil(),
-                    {"$project": _PROYEKSI}], allowDiskUse=True).to_list(limit))
+        db.inventory_movements.aggregate(hitung, allowDiskUse=True).to_list(1),
+        db.inventory_movements.aggregate([*pipe, *tahap_tampil(), {"$project": _PROYEKSI}], allowDiskUse=True).to_list(limit))
     return {"total": int(hit[0]["n"]) if hit else 0, "skip": skip, "limit": limit,
             "rows": await _bentuk(docs, ctx.is_cross_entity), "peringatan": peringatan, "lot_kode": f.lot_kode or []}
 

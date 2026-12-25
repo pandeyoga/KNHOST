@@ -107,8 +107,83 @@ def _hanya_teks(node: Any) -> bool:
     return False
 
 
+_RX_TETAP = re.compile(r"^([A-Za-z_]\w*)[ \t]*(?::[^=\n]*)?=[ \t]*(?=[\"'(\[{\\]|[A-Za-z_]\w*[ \t]*=|[rRuU][\"'])", re.M)
+_TETAP: Dict[str, Any] = {}    # G5-D — (isi berkas, {nama: baris penugasan di tepi kiri modul}) per berkas
+
+
+class _TakPasti(Exception):
+    """Potongan berkas tidak bisa dipastikan batasnya; pakai pembacaan seluruh berkas."""
+
+
+def _pernyataan(lines: List[str], awal: int, lekuk: int) -> Any:
+    """Pernyataan yang mulai di baris `awal` → simpul `ast` dan teks yang diurai. Batas bawahnya baris berisi berikutnya yang
+    tidak lebih menjorok; bila di tengah teks panjang atau kurung (belum bisa diurai), dilanjutkan ke batas berikutnya."""
+    kepala, coba = ("if 1:\n" if lekuk else ""), 0
+    for i in range(awal + 1, len(lines) + 1):
+        if i < len(lines):
+            isi = lines[i].lstrip()
+            if not isi.strip() or isi[0] in "#)]}" or len(lines[i]) - len(isi) > lekuk:
+                continue
+        teks = kepala + "".join(lines[awal:i])
+        try:
+            simpul = ast.parse(teks).body[0]
+        except SyntaxError:
+            coba += 1
+            if coba > 40:
+                break
+            continue
+        return (simpul.body[0] if lekuk else simpul), teks
+    raise _TakPasti
+
+
+def _badan_fungsi_cepat(path: str, text: str, name: str) -> Optional[str]:
+    """G5-D — hasil sama dengan `_badan_fungsi_penuh`, tetapi hanya fungsi yang dirujuk yang diurai, bukan seluruh berkas
+    (218 berkas, ±8 detik prosesor setiap server baru menyala)."""
+    ada = list(re.finditer(r"^([ \t]*)(?:async[ \t]+)?def[ \t]+%s[ \t]*\(" % re.escape(name), text, re.M))
+    if not ada:
+        return None
+    if len(ada) > 1 or "\r" in text or "\f" in text:
+        raise _TakPasti
+    simpan = _BARIS.get(path)
+    if simpan is None or simpan[0] is not text:
+        simpan = _BARIS[path] = (text, _RX_BARIS.findall(text))
+    lines, lekuk = simpan[1], len(ada[0][1])
+    awal = text.count("\n", 0, ada[0].start())
+    while awal and lines[awal - 1][lekuk:lekuk + 1] == "@" and not lines[awal - 1][:lekuk].strip():
+        awal -= 1   # penghias fungsi ikut: nama tetapan yang dipakai di sana termasuk rujukannya
+    if awal and lines[awal - 1].strip()[:1] in (")", "]", "}") and lines[awal - 1][lekuk:lekuk + 1] in (")", "]", "}"):
+        raise _TakPasti   # mungkin penghias beberapa baris
+    fn, teks = _pernyataan(lines, awal, lekuk)
+    parts = [ast.get_source_segment(teks, fn) or ""]
+    tetap = _TETAP.get(path)
+    if tetap is None or tetap[0] is not text:
+        peta: Dict[str, List[int]] = {}
+        for m in _RX_TETAP.finditer(text):
+            n, baris = text.count("\n", 0, m.start()), lines
+            for nama in [m[1], *re.findall(r"([A-Za-z_]\w*)[ \t]*=(?!=)", baris[n][m.end() - m.start():].split("#")[0].split('"')[0].split("'")[0])]:
+                peta.setdefault(nama, []).append(n)
+        tetap = _TETAP[path] = (text, peta)
+    dipakai = {n.id for n in ast.walk(fn) if isinstance(n, ast.Name)}
+    for n in sorted({b for nama in dipakai & tetap[1].keys() for b in tetap[1][nama]}):
+        top, teks = _pernyataan(lines, n, 0)
+        targets = top.targets if isinstance(top, ast.Assign) else [top.target] if isinstance(top, ast.AnnAssign) else []
+        value = getattr(top, "value", None)
+        if value is not None and any(isinstance(t, ast.Name) and t.id in dipakai for t in targets) and _hanya_teks(value):
+            parts.append(ast.get_source_segment(teks, top) or "")
+    return "\n".join(parts)
+
+
 def _badan_fungsi(path: str, text: str, name: str) -> Optional[str]:
     """KF-T3 (a) — sumber fungsi `name` (+ konstanta teks modul yang dirujuknya); None bila fungsi tidak ada."""
+    if path not in _TREES:   # pohon seluruh berkas belum ada: urai fungsinya saja
+        try:
+            return _badan_fungsi_cepat(path, text, name)
+        except _TakPasti:
+            pass
+    return _badan_fungsi_penuh(path, text, name)
+
+
+def _badan_fungsi_penuh(path: str, text: str, name: str) -> Optional[str]:
     if path not in _TREES:
         try:
             _TREES[path] = ast.parse(text)
@@ -193,6 +268,7 @@ def report() -> Dict[str, Any]:
     _TREES.clear()
     _BARIS.clear()   # KF-T8
     _FUNGSI.clear()
+    _TETAP.clear()
     return _susun()
 
 

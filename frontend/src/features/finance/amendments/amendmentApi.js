@@ -113,8 +113,16 @@ export async function amendmentDetail(id) {
   return r.data;
 }
 
-export async function decideAmendment(id, action, note = "") {
-  const r = await axios.post(`${API}/amendments/${id}/decision`, { action, note });
+/** Isi putusan beserta dampak yang tampil di layar: sudah berubah di server → 409 dengan angka barunya, tidak disetujui diam-diam. */
+export const isiPutusan = (action, note, amd) => {
+  const dilihat = amd?.impact?.delta;
+  return { action, note, ...(typeof dilihat === "number" ? { seen_delta: dilihat } : {}) };
+};
+/** Putusan ditolak karena angkanya berubah: layar memuat ulang dokumennya supaya angka barunya terbaca. */
+export const angkaBerubah = (e) => e?.response?.data?.detail?.code === "angka_berubah";
+
+export async function decideAmendment(amd, action, note = "") {
+  const r = await axios.post(`${API}/amendments/${amd.id}/decision`, isiPutusan(action, note, amd));
   return r.data;
 }
 

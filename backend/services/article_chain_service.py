@@ -17,6 +17,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set
 
 import domain_registry as dr
 from db import db
+from services.cari_dokumen import kueri_barang, kueri_induk
 
 KUNCI_MODE = "makloon.rantai_artikel"
 KUNCI_TANPA_TAHAP = "makloon.tolak_produk_tanpa_tahap"
@@ -315,14 +316,6 @@ _TAHAP_LANJUT = ("grey", "pfd", "pfp", "finished")
 _AKTIF = {"status": {"$nin": ["archived", "inactive"]}}
 
 
-def _cari(q: str, fields: Iterable[str]) -> Dict[str, Any]:
-    import re
-    if not (q or "").strip():
-        return {}
-    rx = {"$regex": re.escape(q.strip()), "$options": "i"}
-    return {"$or": [{f: rx} for f in fields]}
-
-
 async def _artikel_makloon(entity_id: str) -> Dict[str, List[str]]:
     """Induk yang dibuat lewat makloon di PT ini → alasan: rute makloon aktif, SPK (hasil akhir), sumber restock."""
     out: Dict[str, List[str]] = {}
@@ -356,8 +349,9 @@ async def _dengan_leluhur(makloon: Dict[str, List[str]]) -> Dict[str, List[str]]
 
 async def _baris_gap(kind: str, entity_id: str, q: str) -> List[Dict[str, Any]]:
     if kind == "tanpa_tahap":
-        flt = {"$and": [_AKTIF, {"$or": [{"stage": {"$exists": False}}, {"stage": {"$in": ["", None]}}]}]
-               + ([_cari(q, ("sku", "name"))] if q else [])}
+        flt = {"$and": [_AKTIF, {"$or": [{"stage": {"$exists": False}}, {"stage": {"$in": ["", None]}}]}]}
+        if (q or "").strip():
+            flt = await kueri_barang(q, flt)
         rows = await db.products.find(flt, {"_id": 0, "id": 1, "sku": 1, "name": 1, "template_id": 1}) \
             .sort("sku", 1).to_list(None)
         tpls = await _induk(r.get("template_id") for r in rows)
@@ -369,8 +363,7 @@ async def _baris_gap(kind: str, entity_id: str, q: str) -> List[Dict[str, Any]]:
         makloon = await _dengan_leluhur(makloon)
     if kind in ("tanpa_kain_dasar", "tanpa_rute"):
         syarat: List[Dict[str, Any]] = [_AKTIF, {"id": {"$in": sorted(makloon)}},
-                                        {"stage": {"$in": list(_TAHAP_LANJUT)}}] + ([_cari(q, ("name", "sku_prefix"))]
-                                                                                    if q else [])
+                                        {"stage": {"$in": list(_TAHAP_LANJUT)}}]
         if kind == "tanpa_kain_dasar":
             syarat += [{"$or": [{"base_fabric_template_id": {"$exists": False}},
                                 {"base_fabric_template_id": {"$in": ["", None]}}]},
@@ -379,7 +372,7 @@ async def _baris_gap(kind: str, entity_id: str, q: str) -> List[Dict[str, Any]]:
         else:
             punya = await db.product_routes.distinct("template_id", {"entity_id": entity_id, "status": "active"})
             syarat.append({"id": {"$nin": punya}})
-        rows = await db.product_templates.find({"$and": syarat}, {"_id": 0, "id": 1, "name": 1, "sku_prefix": 1,
+        rows = await db.product_templates.find(await kueri_induk(q or "", {"$and": syarat}), {"_id": 0, "id": 1, "name": 1, "sku_prefix": 1,
                                                                   "stage": 1}).sort("name", 1).to_list(None)
         return [{"template_id": r["id"], "name": r.get("name", ""), "sku_prefix": r.get("sku_prefix", ""),
                  "stage": r.get("stage", ""), "alasan": ", ".join(makloon.get(r["id"]) or [])} for r in rows]

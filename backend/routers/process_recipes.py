@@ -12,7 +12,8 @@ from db import db
 from dependencies import require_permission, audit
 from core_utils import new_id, now_iso, safe_doc
 from entity_scope import entity_ctx, resolve_list_scope_inherit, resolve_requested_entity
-from pagination import halaman_baris, is_paged
+from pagination import is_paged
+from services.cari_dokumen import halaman_terlihat
 from services import master_status
 from services import owner_scope   # G1-E — satu pengambil dokumen lewat id (PT + pemilik)
 from schemas import ProcessRecipeCreate, ForecastPreviewIn, GenericPatch
@@ -67,7 +68,7 @@ async def list_recipes(request: Request, entity_id: str = None, status: str = No
     rows = await db.process_recipes.find(query, {"_id": 0}).sort("created_at", -1).to_list(500)
     rows = [await _enrich(safe_doc(r)) for r in rows]
     if is_paged(request):   # kode barang & mitra bawaan diisi `_enrich`, jadi pencariannya sesudah itu
-        return halaman_baris(request, rows, cari=lambda r: [r.get("name"), r.get("input_sku"), r.get("output_sku"),
+        return await halaman_terlihat(request, rows, cari=lambda r: [r.get("name"), r.get("input_sku"), r.get("output_sku"),
                                                             r.get("default_makloon_name")])
     return rows
 

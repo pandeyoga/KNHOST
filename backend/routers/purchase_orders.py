@@ -8,7 +8,8 @@ from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + 
 from dependencies import has_permission, require_any_permission, require_permission, audit, current_user
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID, timeline_entry, next_doc_number, rupiah
 from entity_scope import assert_entity_access, entity_ctx, guard_doc, pastikan_akses, resolve_list_scope
-from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope
+from pagination import is_paged, get_page_params, merge_query, fetch_page, envelope
+from services.cari_dokumen import saring_cari
 from schemas import PurchaseOrderCreate, PurchaseOrderAmend
 from services.config_service import build_approval_chain, current_pending_level, get_effective_settings, compute_order_pricing
 from services.po_amendment_service import amend_po as amend_po_service
@@ -332,7 +333,7 @@ async def purchase_order_status_counts(request: Request, entity_id: str = None, 
     actor = await require_permission(request, "purchase_order", "view")
     query = await _po_list_query(request, actor, entity_id, line, late)
     if q:
-        query = merge_query(query, build_search(q, PO_CARI))
+        query = await saring_cari("purchase_orders", query, q, PO_CARI)
     # Audit UI tahap 2 (G4-30) — chip status bayar tidak menghitung PO batal/ditolak ("Belum Bayar 30" vs 26).
     pay_rows = await db.purchase_orders.aggregate(
         [{"$match": merge_query(query, {"status": {"$nin": ["cancelled", "rejected"]}})},
@@ -347,7 +348,7 @@ async def purchase_order_status_counts(request: Request, entity_id: str = None, 
     # G7-L2 — hitungan "Telat datang" (saringan & kata cari sama; syaratnya satu tempat: `_po_list_query(late)`).
     telat = merge_query(await _po_list_query(request, actor, entity_id, line, "1"), _payment_filter(payment))
     if q:
-        telat = merge_query(telat, build_search(q, PO_CARI))
+        telat = await saring_cari("purchase_orders", telat, q, PO_CARI)
     return {"by_status": by_status, "by_payment": by_payment, "total": sum(by_status.values()),
             "telat": await db.purchase_orders.count_documents(telat)}
 
@@ -368,7 +369,7 @@ async def list_purchase_orders(request: Request, entity_id: str = None,
     if is_paged(request):
         page, page_size, q, _sort = get_page_params(request)
         if q:
-            query = merge_query(query, build_search(q, PO_CARI))
+            query = await saring_cari("purchase_orders", query, q, PO_CARI)
         if tahap in _po_board.TAHAP_KELOMPOK:   # tahap diturunkan dari master lini + bukti, jadi disaring sesudah dihitung
             from services.muat_data import per_kelompok
             isi, total, awal = [], 0, (page - 1) * page_size

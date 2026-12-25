@@ -219,7 +219,8 @@ async def halaman_berstatus(
     sedang dipilih tidak ikut menyaring hitungannya). `status` boleh beberapa, dipisah koma. Dipakai daftar yang kartu
     angkanya = saringan status, supaya angka di kartu selalu sama dengan jumlah baris yang tampil sesudah kartu ditekan."""
     page, page_size, q, _sort = get_page_params(request)
-    dasar = merge_query(query, build_search(q, cari))
+    from services.cari_dokumen import saring_cari   # impor tunda: modul itu memuat berkas ini
+    dasar = await saring_cari(collection.name, query, q, cari)
     by_status: Dict[str, int] = {}
     async for r in collection.aggregate([{"$match": dasar}, {"$group": {"_id": f"${status_field}", "n": {"$sum": 1}}}]):
         by_status[str(r["_id"] or "")] = r["n"]

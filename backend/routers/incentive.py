@@ -269,19 +269,24 @@ async def get_achievement(request: Request, period_type: str = Query("month"), p
                           cumulative: bool = Query(False), group_by: str = Query("sales"),
                           sales_ids: Optional[List[str]] = Query(None, alias="sales_id[]"),
                           customer_id: str = Query(""), category: str = Query(""), line_code: str = Query(""),
-                          price_source: str = Query("")) -> Dict[str, Any]:
-    """Capaian per sales (atau per pelanggan/kategori/sumber harga) untuk satu PT dan satu periode."""
+                          price_source: str = Query(""), ringan: bool = Query(False)) -> Dict[str, Any]:
+    """Capaian per sales (atau per pelanggan/kategori/sumber harga) untuk satu PT dan satu periode. `ringan` (G5-D) = tabel
+    tanpa sisa piutang dulu (`piutang_menyusul`, kedua kolomnya kosong — bukan nol); layar lalu meminta jawaban lengkapnya."""
     _actor, eid, per, defn, synced, margin_ok = await _capaian_ctx(request, period_type, period, date_from, date_to,
                                                                    cumulative)
     flt = _flt(sales_ids, customer_id, category, line_code, price_source)
     try:
         cmp = await iach.compare_period(eid, per, compare)
-        res = await iach.achievement(eid, per, defn, flt, (group_by or "sales").strip().lower(), margin_ok, cmp)
+        kelompok = (group_by or "sales").strip().lower()
+        menyusul = ringan and kelompok == "sales" and not flt.produk
+        res = await iach.achievement(eid, per, defn, flt, kelompok, margin_ok, cmp, piutang_ikut=not menyusul)
+        for r in [*res["rows"], res["totals"]] if menyusul else []:
+            r["sisa_piutang"] = r["lewat_tempo"] = None
     except iach.CapaianError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {"entity_id": eid, "period": per.out(), "definition": iach.definition_out(defn, per),
             "facts_as_of": synced, "reconciliation": await iach.reconciliation(eid, per), "group_by": group_by,
-            "margin_visible": margin_ok, "piutang_as_of": iach.piutang_per(per), **res,
+            "margin_visible": margin_ok, "piutang_as_of": iach.piutang_per(per), "piutang_menyusul": menyusul, **res,
             "compare": res.get("compare") or {"label": "", "by_key": {}}}
 
 

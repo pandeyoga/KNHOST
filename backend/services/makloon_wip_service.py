@@ -922,9 +922,9 @@ async def posisi_di_mitra(query: Dict[str, Any], *, nilai_terlihat: bool, q: str
                        for k, src in (("induk", induk), ("anak", anak))}
     teks = (q or "").strip().lower()
     if teks:
-        rows = [r for r in rows if any(teks in str(r.get(k) or "").lower() for k in (
-            "mko_number", "makloon_name", "input_name", "input_sku", "output_name", "final_output_name",
-            "stage_label"))]
+        from services.cari_dokumen import baris_cocok
+        rows = await baris_cocok(rows, teks, isian=("mko_number", "makloon_name", "input_name", "input_sku", "output_name",
+                                                    "final_output_name", "stage_label"))
     if makloon_id:
         rows = [r for r in rows if r["makloon_id"] == makloon_id]
     if artikel:
