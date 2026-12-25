@@ -41,6 +41,7 @@ from db import db
 from services import pintu_status
 from services import roll_service
 from services.kota import kota_dari_lokasi, nama_kota, sama_kota
+from services.roll_state import ditahan
 
 logger = logging.getLogger(__name__)
 EPS = 0.01
@@ -270,7 +271,7 @@ async def sebab_tidak_layak(ctx: KonteksPesanan, product_id: str, roll_id: str) 
     r = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0}) or {}
     if r.get("product_id") != product_id or r.get("owner_entity_id") != ctx.entity_id:
         return "bukan stok barang ini milik PT penjual"
-    if r.get("status") == "hold":
+    if r.get("status") in ("hold", "blocked") or ditahan(r):
         return "sedang ditahan"
     if r.get("status") != "available" or roll_service.free_length(r) <= EPS:
         return "sudah dipakai atau dicadangkan"

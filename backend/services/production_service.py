@@ -251,8 +251,7 @@ _FREE = {"$subtract": ["$length_remaining", {"$ifNull": ["$length_reserved", 0]}
 def eligible_material_q(product_id: str, warehouse_id: str, owner_entity_id: str) -> Dict[str, Any]:
     """IX-11 — kontrak kelayakan bahan produksi: owner+gudang, available, TIDAK ditahan QC."""
     return {"product_id": product_id, "warehouse_id": warehouse_id, "owner_entity_id": owner_entity_id,
-            "status": "available", "length_remaining": {"$gt": 0},
-            "inspection.hold.held": {"$ne": True}}
+            "status": "available", **_rs.TIDAK_DITAHAN, "length_remaining": {"$gt": 0}}
 
 
 async def _available_qty(product_id: str, warehouse_id: str, owner_entity_id: str) -> float:

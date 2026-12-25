@@ -673,15 +673,15 @@ async def layer_roll_invariants(db):
         results["pass"] += 1
         line("PASS", G, "order: has_mixed_lot ⟺ satu barang dipenuhi dari >1 lot — Sub-fase 1.7")
 
-    # INV-PEG (Pegging/Earmark): roll yang di-pegging WAJIB berstatus 'available'.
+    # INV-PEG (Pegging/Earmark): roll yang di-pegging WAJIB berstatus 'available', atau 'blocked' selama ada yang menahannya (G3-C).
     peg_viol = [r.get("roll_no", r.get("id")) for r in rolls
-                if r.get("earmarked_for") and r.get("status") != "available"]
+                if r.get("earmarked_for") and r.get("status") not in ("available", "blocked")]
     if peg_viol:
         results["fail"] += 1
-        line("FAIL", R, f"roll: {len(peg_viol)} roll di-pegging tapi status != available", str(peg_viol[:5]))
+        line("FAIL", R, f"roll: {len(peg_viol)} roll di-pegging tapi bukan Tersedia atau Ditahan", str(peg_viol[:5]))
     else:
         results["pass"] += 1
-        line("PASS", G, "roll: earmarked_for terisi ⟹ status 'available' (Pegging) — konsisten")
+        line("PASS", G, "roll: earmarked_for terisi ⟹ status 'available' atau 'blocked' (Pegging) — konsisten")
 
 
 async def layer_backorder_invariants(db):

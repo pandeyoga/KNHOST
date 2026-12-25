@@ -846,6 +846,8 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     if _pesanan_bs:   # BSK — penanda Pesanan BS (spec §6.6); tanpa field = pesanan reguler
         order["quality_class"] = "bs"
     await db.sales_orders.insert_one(order)
+    from services import roll_ditolak_pesanan as _rdt   # G3-C — roll yang ditolak tepat sebelum pesanannya tersimpan
+    await _rdt.susulkan([order_id])
     pasokan = await ap.ikat_kedatangan(order)   # G5-B — yang benar-benar terikat; sisanya Pending "belum ada pasokan"
     await customer_balance_service.refresh_safe(order["customer_id"], order["entity_id"])   # PLG-T6
     if any(it.get("sample_cut_status") == "awaiting_internal" for it in order["items"]):

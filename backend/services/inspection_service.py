@@ -1848,14 +1848,17 @@ async def spk_qc_kedatangan(task_ids: List[str], spk_md: Dict[str, str]) -> Dict
 
 @hak_roll.fakta_sekali()   # G5-B — banyak roll, satu kabar ke salesnya
 async def _close_qc_4point(doc: Dict[str, Any], dec: str, actor: Dict[str, Any]) -> None:
-    """Roll GAGAL (baris `tolak` / keputusan `tolak`) DITAHAN: tersedia → ditahan sekarang; masih karantina → ditahan
-    saat SPK MD Quality melepas karantina; status lain (sudah terikat pesanan/terkirim) → ditandai gagal untuk
-    diputus manual. Roll lulus tidak disentuh (grade 4-point sudah ditulis saat baris diperiksa)."""
+    """Roll GAGAL (baris `tolak` / keputusan `tolak`) DITAHAN: tersedia atau disisihkan → ditahan sekarang; masih karantina →
+    ditahan saat SPK MD Quality melepas karantina; dipegang pesanan → tahanannya dipasang dan pesanannya diurus
+    (`roll_ditolak_pesanan`, G3-C putaran 5); sudah berangkat → sales dan MD Quality dikabari; status lain → ditandai gagal
+    untuk diputus manual. Roll lulus tidak disentuh (grade 4-point sudah ditulis saat baris diperiksa)."""
+    from services import roll_ditolak_pesanan as rdt
     from services import roll_hold_service as rh
+    from services.roll_service import RELEASABLE_HELD_STATUSES
     lulus = 0
 
     def bisa(roll: Dict[str, Any]) -> None:
-        if roll.get("status") not in (*rh.HOLDABLE_STATUSES, rh.HOLD_STATUS) or roll.get("earmarked_for"):
+        if roll.get("status") not in (*rh.HOLDABLE_STATUSES, rh.HOLD_STATUS, *RELEASABLE_HELD_STATUSES):
             raise ValueError(roll.get("status") or "-")
     for ln in doc.get("lines") or []:
         failed = dec == "tolak" or str(ln.get("decision") or "") == "tolak"
@@ -1869,7 +1872,11 @@ async def _close_qc_4point(doc: Dict[str, Any], dec: str, actor: Dict[str, Any])
             except ValueError as exc:
                 await db.inventory_rolls.update_one({"id": ln["roll_id"]}, {"$set": {"qc_failed": {
                     "reason": reason, "spk": doc.get("number", ""), "at": now_iso()}}})
-                result = f"gagal — roll berstatus {exc}, putuskan manual"
+                if str(exc) in rdt.BERANGKAT:
+                    await rdt.kabari_berangkat(await db.inventory_rolls.find_one({"id": ln["roll_id"]}, {"_id": 0}) or {}, rdt.SEBAB[rh.QC], note)
+                    result = "gagal — roll sudah dikirim, sales dan MD Quality dikabari"
+                else:
+                    result = f"gagal — roll berstatus {exc}, putuskan manual"
         lulus += result == "lulus"
         await _set_baris(doc["id"], "close_lines", ln["id"], {"hold": failed, "qc4_result": result})
     await _save(doc, "qc4_closed", f"QC 4-point ditutup: {lulus} lulus, {len(doc.get('lines') or []) - lulus} gagal", actor)
