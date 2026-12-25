@@ -309,6 +309,13 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   yang ada di dua baris; data induk bersama tetap bisa diubah dari mode satu PT.
 - 25 Des · Roll yang sudah ditulis di draf perbaikan tidak lagi dibagi otomatis ke pesanan; orang tetap boleh memilihnya sendiri (P1-B S-10).
 
+- 25 Des · P1-F putaran ketiga tergabung. Bawaan: kelebihan uang dari barang yang dibatalkan langsung menjadi titipan pelanggan, tidak menunggu nota
+  kreditnya terbit; pesanan yang sudah punya nota koreksi harga tidak ikut.
+- 25 Des · Tinjauan bebas alur retur selesai (R3): retur beli dan gudang 8 salah uang atau stok, retur penjualan 5 salah uang atau pajak dan 1 buntu.
+  Dikerjakan sebagai P2-A (retur beli), P2-B (pesanan ke gudang, pindah gudang, saldo), P2-C (retur penjualan). Ini putaran kedua dan terakhir.
+- 25 Des · Baris saldo stok dobel dicegah tanpa indeks unik baru: tandanya dibuat tetap dari barang, gudang, dan PT; baris dobel lama digabung saat
+  saldonya dihitung ulang.
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:
