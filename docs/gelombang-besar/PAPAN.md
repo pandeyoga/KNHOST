@@ -44,7 +44,7 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G7-L5 | 7 | Layar akuntansi, pajak, SDM | tergabung | [hasil](hasil/G7-L5.md) |
 | G7-L6 | 7 | Layar pengaturan | tergabung | [hasil](hasil/G7-L6.md) |
 | G7-L7 | 7 | Kerja harian, analitik, dokumen, persetujuan | tergabung | [hasil](hasil/G7-L7.md) |
-| G7-L8 | 7 | Sisa layar bergaya lama: penjualan, pelanggan, retur, katalog | jalan (bagian kedua G7-L1) | |
+| G7-L8 | 7 | Sisa layar bergaya lama: penjualan, pelanggan, retur, katalog | tergabung | [hasil](hasil/G7-L8.md) |
 | G7-L9 | 7 | Sisa layar bergaya lama: gudang, pembelian, keuangan, SDM, pengaturan | tergabung | [hasil](hasil/G7-L9.md) |
 | G8-A | 8 | E-katalog | tergabung | [hasil](hasil/G8-A.md) |
 | G8-B | 8 | WorkHub | tergabung | [hasil](hasil/G8-B.md) |
