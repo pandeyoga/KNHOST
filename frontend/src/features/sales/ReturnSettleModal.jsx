@@ -17,6 +17,7 @@ import CashAccountField from "../../components/CashAccountField";   // PK-20 —
 import DecimalInput from "../../components/DecimalInput";
 import { formatCurrency, formatQty } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
+import { parseDecimal } from "../../utils/decimalInput";
 
 // UAT 23 Okt — "Tukar Barang" jadi pilihan keputusan sendiri (dulu hanya lewat tipe pengajuan "Penggantian"):
 // di server = Saldo pelanggan + retur menjadi tipe penggantian → Admin Sales membuat pesanan pengganti.
@@ -135,7 +136,7 @@ export default function ReturnSettleModal({ ret, open, onClose, onSettle }) {
   const itemDecisions = () => decisions.map((d, i) => ({
     index: i,
     outcome: d.include ? "" : "reject",
-    settle_qty: d.include ? (parseFloat(d.settle_qty) || 0) : -1,
+    settle_qty: d.include ? (parseDecimal(d.settle_qty) || 0) : -1,
   }));
   const refundAcc = outcome === "refund" || (outcome === "nego" && payout === "refund") ? refundAccount : "";
 
@@ -180,7 +181,7 @@ export default function ReturnSettleModal({ ret, open, onClose, onSettle }) {
     } finally { setBusy(false); }
   }
 
-  const anyIncluded = decisions.some((d) => d.include && (parseFloat(d.settle_qty) || 0) > 0);
+  const anyIncluded = decisions.some((d) => d.include && (parseDecimal(d.settle_qty) || 0) > 0);
   const ownerName = ret.entity_short_name || ret.entity_name || ret.entity_id || "entitas SO";
 
   const labelOutcome = OUTCOMES.find((o) => o.value === outcome)?.label || outcome;

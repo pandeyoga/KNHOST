@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { Plus, Trash2, X } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { catalogError } from "./catalogApi";
+import { parseDecimal } from "../../utils/decimalInput";
 
 // Cadangan bila konfigurasi (`rnd.variant_axes_*`) belum termuat — urutan = segmen SKU KN:
 // ARTIKEL-ASAL(1)-WARNA(4)-GRADE(2)-CUSTOMER(2)-LOT(2), placeholder X.
@@ -71,7 +72,7 @@ const ColorOptions = ({ selected, onSelect }) => {
 };
 const OptionInput = ({ axis, onAdd }) => {
   const [text, setText] = useState(""); const [code, setCode] = useState("");
-  const add = () => { if (!text.trim() || !code || axis.options.some(o => o.code === code || o.label === text.trim())) return; onAdd({ label: axis.key === "lebar" ? `${text.trim()}cm` : text.trim(), code, value: axis.key === "lebar" ? Number(text.replace(",", ".")) / 100 : axis.key === "origin" ? text.trim().toLowerCase() : "", hex: "" }); setText(""); setCode(""); };
+  const add = () => { if (!text.trim() || !code || axis.options.some(o => o.code === code || o.label === text.trim())) return; onAdd({ label: axis.key === "lebar" ? `${text.trim()}cm` : text.trim(), code, value: axis.key === "lebar" ? parseDecimal(text) / 100 : axis.key === "origin" ? text.trim().toLowerCase() : "", hex: "" }); setText(""); setCode(""); };
   return <div className="flex flex-wrap gap-2">
     <input data-testid={`axis-value-${axis.key}`} className="field flex-1 min-w-24" placeholder={axis.key === "lebar" ? "Lebar, contoh 150" : `Pilihan ${axis.label}`} value={text} onChange={e => { setText(e.target.value); setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 16)); }} />
     <input data-testid={`axis-code-${axis.key}`} className="field w-28" placeholder="Kode SKU" value={code} onChange={e => setCode(e.target.value.toUpperCase())} />

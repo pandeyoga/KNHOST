@@ -5,6 +5,7 @@ import MoneyInput from "../../components/MoneyInput";
 import axios, { API } from "../../services/apiClient";
 import { formatCurrency, formatQty } from "../../utils/formatters";
 import { SAMPLE_KINDS, sampleLimit } from "../../utils/sampleOrder";
+import { tampilAngka } from "../../utils/decimalInput";
 
 const SRC = { master_sampel: "master harga sample", harga_daftar: "harga daftar", manual_sampel: "harga manual" };
 
@@ -43,7 +44,7 @@ export function SampleLineFields({ item, onUpdateSample, billing = "", onToggleS
       <div className="mt-1.5 grid grid-cols-[1fr_auto] items-end gap-2">
         <div>
           <label className="field-label" htmlFor={`harga-sample-${pid}`}>Harga sendiri per {unit} (boleh kosong)</label>
-          <MoneyInput id={`harga-sample-${pid}`} testId={`sample-price-input-${pid}`} showPreview={false} className="field" placeholder={quote ? String(quote.price_per_unit) : "0"}
+          <MoneyInput id={`harga-sample-${pid}`} testId={`sample-price-input-${pid}`} showPreview={false} className="field" placeholder={quote ? tampilAngka(quote.price_per_unit) : "0"}
             value={manual ?? ""} onChange={(v) => onUpdateSample(pid, { sample_price: v === "" ? null : Math.max(0, Number(v) || 0) })} />
         </div>
         <div className="text-right">

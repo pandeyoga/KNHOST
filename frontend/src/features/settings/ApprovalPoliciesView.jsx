@@ -65,7 +65,7 @@ function useCobaNilai(kinds, entityId) {
     setBusy(true);
     setError(null);
     try {
-      const amount = kind.has_amount ? (parseDecimal(String(nilai || "0")) || 0) : 0;
+      const amount = kind.has_amount ? (parseDecimal(nilai) || 0) : 0;
       const r = await axios.get(`${API}/approval-policies/check`,
         { params: { doc_kind: kind.doc_kind, entity_id: entityId, amount } });
       setHasil({ label: kind.label, amount, hasAmount: !!kind.has_amount, levels: r.data?.levels || [] });

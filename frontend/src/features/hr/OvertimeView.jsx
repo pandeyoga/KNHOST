@@ -26,6 +26,7 @@ import { formatDate, formatDecimal, formatPeriod } from "../../utils/formatters"
 import { tutupBilaBerhasil } from "../../utils/tutupBilaBerhasil";
 import { askConfirm } from "../../services/confirmService";
 import { CSV_LEMBUR, unduhExcel } from "./hrCsv";
+import { parseDecimal } from "../../utils/decimalInput";
 
 const jam = (n) => `${formatDecimal(n)} jam`;
 
@@ -42,7 +43,7 @@ function OvertimeCreateModal({ open, onClose, employees, onSubmit }) {
 
   async function submit() {
     if (!empId) { setErr("Pilih karyawan dulu."); return; }
-    const h = parseFloat(hours);
+    const h = parseDecimal(hours);
     if (!(h > 0 && h <= 12)) { setErr("Jam lembur harus lebih dari 0 dan paling banyak 12."); return; }
     setBusy(true); setErr("");
     try { await onSubmit({ employee_id: empId, date, hours: h, reason }); onClose(); }

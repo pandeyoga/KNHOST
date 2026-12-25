@@ -21,13 +21,14 @@ import { KNSelect } from "../../../components/KNSelect";
 import { formatCurrency } from "../../../utils/formatters";
 import { apiErrorText } from "../../../utils/apiError";
 import { EXCEPTION_TYPE_LABEL } from "./contraBonApi";
+import { teksBaku } from "../../../utils/decimalInput";
 
 export default function DecisionModal({ cb, exception, meta, onClose, onSaved, onError }) {
   const actions = meta?.exception_actions || [];
   const reasons = meta?.reasons || [];
   const [action, setAction] = useState(actions[0]?.action || "accept");
   const [reason, setReason] = useState("");
-  const [amount, setAmount] = useState(String(exception?.amount ?? ""));
+  const [amount, setAmount] = useState(teksBaku(exception?.amount ?? ""));
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");

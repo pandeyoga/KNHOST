@@ -18,6 +18,7 @@ import useIntentKey from "../../hooks/useIntentKey";
 import { moneyPost } from "../../utils/moneyRequest";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatPeriod, todayWib } from "../../utils/formatters";
+import { parseDecimal, teksBaku } from "../../utils/decimalInput";
 
 export const METHODS_FALLBACK = [
   { value: "straight_line", label: "Garis lurus" },
@@ -90,9 +91,9 @@ export function useSchedulePreview(entityId, form, cost) {
         const params = { entity_id: entityId, category: form.category, acquisition_cost: cost,
           acquisition_date: form.acquisition_date, useful_life_months: parseInt(form.useful_life_months || 0, 10) || 0,
           method: form.method };
-        if (form.salvage_value !== "") params.salvage_value = parseFloat(form.salvage_value) || 0;
-        if (form.method === "declining_balance") params.declining_rate_pct = parseFloat(form.declining_rate_pct) || 0;
-        if (form.method === "units_of_production") params.units_total = parseFloat(form.units_total) || 0;
+        if (form.salvage_value !== "") params.salvage_value = parseDecimal(form.salvage_value) || 0;
+        if (form.method === "declining_balance") params.declining_rate_pct = parseDecimal(form.declining_rate_pct) || 0;
+        if (form.method === "units_of_production") params.units_total = parseDecimal(form.units_total) || 0;
         const res = await axios.get(`${API}/fixed-assets/schedule-preview`, { params });
         const d = res?.data;
         if (!batal) setPreview(d && !Array.isArray(d) && typeof d === "object" ? d : null);
@@ -149,8 +150,8 @@ export function EstimateDialog({ asset, methods, busy, error = "", onCancel, onS
   const [life, setLife] = useState(String(asset?.useful_life_months || ""));
   const [salvage, setSalvage] = useState(String(asset?.salvage_value ?? ""));
   const [method, setMethod] = useState(asset?.method || "straight_line");
-  const [rate, setRate] = useState(String(asset?.declining_rate_pct || ""));
-  const [units, setUnits] = useState(String(asset?.units_total || ""));
+  const [rate, setRate] = useState(teksBaku(asset?.declining_rate_pct || ""));
+  const [units, setUnits] = useState(teksBaku(asset?.units_total || ""));
   const [reason, setReason] = useState("");
   const done = Number(asset?.depreciated_months || 0);
   const lifeN = parseInt(life || 0, 10) || 0;

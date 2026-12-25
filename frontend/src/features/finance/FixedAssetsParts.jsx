@@ -28,7 +28,8 @@ import JournalStatusBadge, {
 import { docStatusLabel } from "../../utils/docStatus";
 import { angkaRp } from "./ReportTable";
 import { EstimateHistory } from "./FixedAssetMethodParts";   // G3-E2
-import CashAccountField, { cashAccountBlocked } from "../../components/CashAccountField";   // G6-C (AT-2)
+import CashAccountField, { cashAccountBlocked } from "../../components/CashAccountField";
+import DecimalInput from "../../components/DecimalInput";   // G6-C (AT-2)
 
 export { AddAssetDialog } from "./FixedAssetAddDialog";   // G3-E2 — dipindah; impor lama tetap jalan
 
@@ -244,8 +245,8 @@ export function DisposeDialog({ asset, busy, error = "", onCancel, onSubmit }) {
           )}
           <label className="grid gap-1">
             <span className="field-label">Porsi dilepas (%)</span>
-            <input data-testid="dispose-portion-input" className="field tabular-nums" inputMode="decimal" value={porsiTeks}
-              onChange={(e) => setPorsiTeks(e.target.value)} />
+            <DecimalInput data-testid="dispose-portion-input" className="field tabular-nums" value={porsiTeks}
+              onChange={setPorsiTeks} />
           </label>
           {salah && <p className="text-fs-12 text-kn-warning-text" data-testid="dispose-salah">{salah}</p>}
           <label className="grid gap-1">

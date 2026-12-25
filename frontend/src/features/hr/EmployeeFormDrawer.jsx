@@ -13,6 +13,7 @@ import FormSection from "../../components/FormSection";
 import { Switch } from "@/components/ui/switch";
 import { formatCurrency } from "../../utils/formatters";
 import { useSaatBuka } from "../../hooks/useSaatBuka";
+import { parseDecimal } from "../../utils/decimalInput";
 
 // Fase 3 · P6 (L-03/L-10) — dulu `Sheet` samping (kaki terbalik, satu dinding isian). Kini FormModal baku
 // (layar penuh 1 kolom di HP, Esc/latar aman) dengan 4 bagian bernomor. Isian & testid TIDAK berubah.
@@ -52,8 +53,8 @@ export const FIELD_RIWAYAT = ["base_salary", "allowances", "entity_id"];
 export function badanKaryawan(form, isEdit) {
   const payload = {
     ...form,
-    base_salary: parseFloat(form.base_salary) || 0,
-    allowances: (form.allowances || []).filter((a) => a.name).map((a) => ({ name: a.name, amount: parseFloat(a.amount) || 0 })),
+    base_salary: parseDecimal(form.base_salary) || 0,
+    allowances: (form.allowances || []).filter((a) => a.name).map((a) => ({ name: a.name, amount: parseDecimal(a.amount) || 0 })),
   };
   if (isEdit) FIELD_RIWAYAT.forEach((k) => { delete payload[k]; });
   return payload;
@@ -97,7 +98,7 @@ export function EmployeeFormDrawer({ open, onClose, onSaved, editEmployee, depar
   const addAllowance = () => set("allowances", [...(form.allowances || []), { name: "", amount: 0 }]);
   const updAllowance = (i, k, v) => {
     const a = [...form.allowances];
-    a[i] = { ...a[i], [k]: k === "amount" ? (parseFloat(v) || 0) : v };
+    a[i] = { ...a[i], [k]: k === "amount" ? (parseDecimal(v) || 0) : v };
     set("allowances", a);
   };
   const delAllowance = (i) => set("allowances", form.allowances.filter((_, idx) => idx !== i));

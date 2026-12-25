@@ -40,6 +40,7 @@ import DecimalInput from "../../components/DecimalInput";
 import { bagiBaris, kalimatPasokan } from "../../utils/pasokan";
 import { barangKeranjang, isianServer, kurangKiriman, KURIR_KOSONG, mulaiPecah, ONGKIR_KOSONG } from "../../utils/rencanaKirim";   // G4-A
 import { useEkspedisi } from "./kiriman/KurirOngkir";
+import { teksBaku } from "../../utils/decimalInput";
 
 const STEPS = [
   { n: 1, label: "Pelanggan" },
@@ -280,7 +281,7 @@ export default function CheckoutDrawer({
   const adaPermintaanKurir = !sampleMode && fulfillmentMethod === "kirim" && (kurir.jenis || ongkir.ditanggung !== "kn");
   const isianKiriman = kiriman ? isianServer(barangKiriman, kiriman) : adaPermintaanKurir
     ? isianServer(barangKiriman, [{ cara: "kirim", address_id: selectedAddress, tanggal: deliveryDate, kurir, ongkir,
-      jumlah: Object.fromEntries(barangKiriman.map((b) => [b.line_id, String(b.jumlah)])) }]) : [];
+      jumlah: Object.fromEntries(barangKiriman.map((b) => [b.line_id, teksBaku(b.jumlah)])) }]) : [];
 
   const doSubmit = (confirmMixed) => {
     setShowMixedConfirm(false);

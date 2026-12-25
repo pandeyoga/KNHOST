@@ -11,6 +11,7 @@ import KNSelect from "../../components/KNSelect";
 import DecimalInput from "../../components/DecimalInput";
 import GrnDocVariance from "./GrnDocVariance";
 import POReceiptVariancePanel from "../admin/po/POReceiptVariancePanel";
+import { teksBaku } from "../../utils/decimalInput";
 
 /**
  * VendorBillCreateModal (Fase 5.2) — buat Tagihan Supplier dari PO + 3-way match LIVE.
@@ -81,8 +82,8 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, onClo
       setCtx(r.data);
       setItems((r.data.items || []).map((it) => ({
         ...it,
-        billed_qty: it.billable_received > 0 ? String(it.billable_received) : "",
-        price: String(it.po_price || ""),
+        billed_qty: it.billable_received > 0 ? teksBaku(it.billable_received) : "",
+        price: teksBaku(it.po_price || ""),
         include: it.billable_received > 0,
       })));
     } catch (e) {

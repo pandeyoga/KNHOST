@@ -12,6 +12,7 @@ import DecimalInput from "../../components/DecimalInput";
 import { formatDate } from "../../utils/formatters";
 import { LEAVE_TYPE_LABEL, REQ_STATUS, wibToday, countWorkdays } from "./leaveUtils";
 import LeaveRequestFields from "./LeaveRequestFields";
+import { parseDecimal } from "../../utils/decimalInput";
 
 // ESS — kartu Cuti & Lembur Saya (menggantikan placeholder H3 "Sisa Cuti").
 // Fase 3 · P6 (L-03) — isian cuti = komponen yang SAMA dengan Cuti & Izin (HRD) (`LeaveRequestFields`);
@@ -61,7 +62,7 @@ export function MyLeaveCard() {
     finally { setBusy(false); }
   }
   async function submitOt() {
-    const h = parseFloat(otHours);
+    const h = parseDecimal(otHours);
     if (!(h > 0 && h <= 12)) { setErr("Jam lembur harus > 0 dan ≤ 12."); return; }
     setBusy(true); setErr("");
     try {

@@ -15,6 +15,7 @@ import MoneyInput from "../../components/MoneyInput";
 import StatusBadge from "../../components/StatusBadge";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, todayWib } from "../../utils/formatters";
+import { teksBaku } from "../../utils/decimalInput";
 
 export const PROMISE_STATUS = {
   menunggu: { label: "Menunggu", tone: "warning" },
@@ -62,7 +63,7 @@ export function promiseError(date, amount) {
 /** Pop-up "Catat janji bayar" — `POST /api/customers/{id}/followups` hasil `promised`. */
 export function PromiseModal({ open, customer, defaultAmount = "", onClose, onDone }) {
   const [date, setDate] = useState("");
-  const [amount, setAmount] = useState(defaultAmount ? String(defaultAmount) : "");
+  const [amount, setAmount] = useState(defaultAmount ? teksBaku(defaultAmount) : "");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");

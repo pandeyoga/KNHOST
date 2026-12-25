@@ -30,6 +30,7 @@ import Rincian from "../settings/Rincian";
 import ReturnGeneralLimits from "./ReturnGeneralLimits";   // KF-T2 — pengganti panel "Asumsi retur" (PUT /api/settings)
 import CutlossSimulator from "./CutlossSimulator";
 import PelangganSelect, { pelangganPerId } from "../crm/picker/PelangganSelect";
+import { parseDecimal } from "../../utils/decimalInput";
 
 const RETURN_TYPES = [
   { value: "retur", label: "Retur" }, { value: "bs", label: "Barang sisa" },
@@ -136,7 +137,7 @@ export default function ReturnPoliciesView({ currentUser, selectedEntity, entiti
     const payload = {
       ...form,
       window_days: parseInt(form.window_days, 10) || 0,
-      restocking_fee_pct: parseFloat(form.restocking_fee_pct) || 0,
+      restocking_fee_pct: parseDecimal(form.restocking_fee_pct) || 0,
     };
     setBusy(true); setFormErr("");
     try {

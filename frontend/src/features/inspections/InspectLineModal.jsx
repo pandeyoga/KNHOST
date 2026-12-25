@@ -33,6 +33,7 @@ import Qc2FateFields, { qc2FromLine, qc2Payload, qc2Problem, QC2_KOSONG, useQc2S
 import { roleLabel } from "../../config/roles";
 import useGrades, { GradeLoadNote } from "../../hooks/useGrades";   // FIX-8 (UI-49) — galat grade terlihat
 import { useSaatBuka } from "../../hooks/useSaatBuka";
+import { tampilAngka } from "../../utils/decimalInput";
 
 // Nilai poin 4-point yang sah (D-01): 1 · 2 · 3 · 4 — makin panjang cacatnya, makin besar.
 const POINT_ROWS = [
@@ -224,8 +225,8 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
               ))}
             </div>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <Isian label="Gsm sebenarnya"><Angka penuh testId="ins-gsm-actual" step="0.1" value={form.gsm_actual} onChange={(v) => set({ gsm_actual: v })} placeholder={line.gsm_standard ? String(line.gsm_standard) : ""} /></Isian>
-              <Isian label="Lebar sebenarnya, cm"><Angka penuh testId="ins-width-actual" step="0.1" value={form.width_actual} onChange={(v) => set({ width_actual: v })} placeholder={line.width_standard ? String(line.width_standard) : ""} /></Isian>
+              <Isian label="Gsm sebenarnya"><Angka penuh testId="ins-gsm-actual" step="0.1" value={form.gsm_actual} onChange={(v) => set({ gsm_actual: v })} placeholder={line.gsm_standard ? tampilAngka(line.gsm_standard) : ""} /></Isian>
+              <Isian label="Lebar sebenarnya, cm"><Angka penuh testId="ins-width-actual" step="0.1" value={form.width_actual} onChange={(v) => set({ width_actual: v })} placeholder={line.width_standard ? tampilAngka(line.width_standard) : ""} /></Isian>
               <div><Isian label={`Grade${(line.roll_id || isReturn) && !gradeAuto ? " *" : ""}`}>{isiGrade}</Isian>{gradeKosong}</div>
             </div>
             <GradeLoadNote error={gradesError} testId="ins-grade-load-note" />

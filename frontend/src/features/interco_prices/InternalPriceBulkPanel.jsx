@@ -15,8 +15,9 @@ import { formatCurrency, formatQty } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
 import { notifySuccess } from "../../utils/feedback";
 import { internalPriceBulk, internalPriceMissing } from "./internalPriceApi";
+import { parseMoney } from "../../utils/parseMoney";
 
-const num = (v) => Number(String(v ?? "").replace(",", ".")) || 0;
+const num = (v) => parseMoney(v) || 0;
 const KOLOM_UNDUH = [{ key: "sku", header: "Kode" }, { key: "product_name", header: "Barang" }, { key: "seller_stock", header: "Stok penjual", type: "num" },
   { key: "unit", header: "Satuan" }, { key: "sell_price", header: "Harga jual penjual", type: "money" }];
 

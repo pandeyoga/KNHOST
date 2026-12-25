@@ -27,6 +27,7 @@ import { formatQty } from "../../utils/formatters";
 import PendingSoTab from "./PendingSoTab";
 import AtpDetailPanel from "./AtpDetailPanel";
 import { can } from "../../config/roles";
+import { parseDecimal } from "../../utils/decimalInput";
 
 const HOLD_TYPES = [
   { value: "general", label: "Umum" },
@@ -268,7 +269,7 @@ function OpModal({ data, entities, onClose, onDone }) {
   const [err, setErr] = useState("");
 
   const submit = async () => {
-    const q = parseFloat(qty);
+    const q = parseDecimal(qty);
     if (!q || q <= 0) { setErr("Jumlah harus lebih dari 0."); return; }
     if (q > row.available_qty + 0.01) { setErr(`Jumlah melebihi stok tersedia (${formatQty(row.available_qty)}).`); return; }
     setSaving(true); setErr("");

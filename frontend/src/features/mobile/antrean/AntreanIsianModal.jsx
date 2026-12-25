@@ -3,7 +3,8 @@ import { ClipboardList, Trash2 } from "lucide-react";
 import FormModal from "../../../components/FormModal";
 import { bentrok, perbaikiIsi, removePending, tetapKirim } from "../../../utils/offlineQueue";
 import DuaHasil from "../../inspections/DuaHasil";
-import { parseDecimal } from "../../../utils/decimalInput";
+import DecimalInput from "../../../components/DecimalInput";
+import { parseDecimal, tampilAngka } from "../../../utils/decimalInput";
 import { barisIsian, kolomIsian, terapkan } from "./isianAntrean";
 
 /** "Buka" pada antrean kirim: isian aksi apa adanya. Bisa diperbaiki hanya bila server menolaknya; yang masih menunggu
@@ -17,7 +18,7 @@ export default function AntreanIsianModal({ item, onClose }) {
   const { baris } = barisIsian(item);
   const sisa = baris.filter((b) => !buang.has(b.i));
   const isi = (c) => (nilai[c.id] ?? c.nilai);
-  const set = (id) => (e) => { setErr(""); setNilai((p) => ({ ...p, [id]: e.target.value })); };
+  const set = (id) => (v) => { setErr(""); setNilai((p) => ({ ...p, [id]: v })); };
   const berubah = buang.size > 0 || [...kolom, ...baris.flatMap((b) => b.kolom)].some((c) => c.ubah && nilai[c.id] !== undefined && nilai[c.id] !== c.nilai);
   const simpan = () => {
     const kosong = sisa.flatMap((b) => b.kolom.filter((c) => c.ubah && !(parseDecimal(isi(c)) > 0)).map((c) => `${b.nama} (${c.label.toLowerCase()})`));
@@ -39,7 +40,9 @@ export default function AntreanIsianModal({ item, onClose }) {
   const kotak = (c, id = c.id) => (
     <label key={id} className="grid gap-1">
       <span className="field-label">{c.label}</span>
-      <input className="field kn-input-touch" value={isi(c)} readOnly={!bisa || !c.ubah} onChange={set(c.id)} data-testid={`antrean-isian-${c.id}`} />
+      {c.jumlah && c.ubah && bisa
+        ? <DecimalInput className="field kn-input-touch" value={isi(c)} onChange={set(c.id)} data-testid={`antrean-isian-${c.id}`} />
+        : <input className="field kn-input-touch" value={c.jumlah ? tampilAngka(isi(c)) : isi(c)} readOnly={!bisa || !c.ubah} onChange={(e) => set(c.id)(e.target.value)} data-testid={`antrean-isian-${c.id}`} />}
     </label>
   );
   return (

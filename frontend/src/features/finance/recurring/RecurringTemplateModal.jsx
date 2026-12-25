@@ -21,6 +21,7 @@ import { moneyPatch, moneyPost } from "../../../utils/moneyRequest";
 import { formatCurrency, todayWib } from "../../../utils/formatters";
 import { useSaatBuka } from "../../../hooks/useSaatBuka";
 import { JENIS_TEMPLAT, totalJurnal, totalTagihan } from "./recurringShared";
+import { teksBaku } from "../../../utils/decimalInput";
 
 const BARIS = { tagihan: { description: "", expense_account_code: "", amount: "" },
   jurnal: { account_code: "", debit: "", credit: "", description: "" } };
@@ -49,11 +50,11 @@ export default function RecurringTemplateModal({ open, kind = "tagihan", templat
     setErr("");
     const t = template || {};
     setForm({ name: t.name || "", vendor_id: t.vendor_id || "", description: t.description || "",
-      tax_mode: t.tax_mode || "non_ppn", ppn_amount: t.ppn_amount ? String(t.ppn_amount) : "",
+      tax_mode: t.tax_mode || "non_ppn", ppn_amount: t.ppn_amount ? teksBaku(t.ppn_amount) : "",
       nominal_mode: t.nominal_mode || "tetap", hari_terbit: String(t.hari_terbit || 1),
       jatuh_tempo_hari: String(t.jatuh_tempo_hari || 0), mulai: t.mulai || todayWib().slice(0, 7), berakhir: t.berakhir || "" });
     setLines((t.lines || []).length ? t.lines.map((l) => ({ ...BARIS[kind], ...l,
-      ...(kind === "tagihan" ? { amount: String(l.amount ?? "") } : { debit: String(l.debit || ""), credit: String(l.credit || "") }) }))
+      ...(kind === "tagihan" ? { amount: teksBaku(l.amount ?? "") } : { debit: String(l.debit || ""), credit: String(l.credit || "") }) }))
       : [{ ...BARIS[kind] }, ...(kind === "jurnal" ? [{ ...BARIS.jurnal }] : [])]);
     if (!satuPt) return;
     if (kind === "tagihan") {

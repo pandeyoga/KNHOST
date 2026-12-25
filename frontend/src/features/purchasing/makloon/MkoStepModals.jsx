@@ -10,7 +10,7 @@
  * Kontrak `onConfirm`: async; galat DILEMPAR (Error.message / respons axios) → ditampilkan di pop-up.
  */
 import { useState } from "react";
-import { parseDecimal } from "../../../utils/decimalInput";
+import { parseDecimal, teksBaku } from "../../../utils/decimalInput";
 import { PackageCheck, Plus, Send, Trash2, Wrench } from "lucide-react";
 import FormModal from "../../../components/FormModal";
 import KNSelect from "../../../components/KNSelect";
@@ -19,7 +19,8 @@ import useDomainEnums from "../../../hooks/useDomainEnums";
 import useUomConversions from "../../../hooks/useUomConversions";
 import { formatQty } from "../../../utils/formatters";
 import { uomSelectOptions } from "../../../utils/uomCatalog";   // FASE U — satuan dari master
-import MkoIssueRollPicker from "./MkoIssueRollPicker";   // issue per roll (pilih/pindai) — kasus celup
+import MkoIssueRollPicker from "./MkoIssueRollPicker";
+import DecimalInput from "../../../components/DecimalInput";   // issue per roll (pilih/pindai) — kasus celup
 
 function FieldR({ label, children }) {
   return <label className="block"><span className="mb-1 block text-fs-12 font-semibold text-kn-text-2">{label}</span>{children}</label>;
@@ -53,7 +54,7 @@ export function IssueModal({ step, warehouses, defaultWh, busy, onClose, onConfi
   // Stok bahan MILIK entitas SPK per gudang (dihitung server) — gudang tanpa stok
   // tetap tampil tetapi diberi tanda, supaya 409 "stok tidak cukup" tidak jadi kejutan.
   const stockByWh = Object.fromEntries((step.source_stock || []).map((r) => [r.warehouse_id, r.available_qty]));
-  const need = parseFloat(step.input_qty) || 0;
+  const need = parseDecimal(step.input_qty) || 0;
   const hasStock = (id) => (stockByWh[id] || 0) + 0.01 >= need;
   const firstOk = (step.source_stock || []).find((r) => r.available_qty + 0.01 >= need)?.warehouse_id;
   const [wh, setWh] = useState((defaultWh && hasStock(defaultWh) ? defaultWh : firstOk) || defaultWh || (warehouses[0]?.id || ""));
@@ -123,7 +124,7 @@ export function IssueModal({ step, warehouses, defaultWh, busy, onClose, onConfi
           <p className="mb-1.5 text-fs-12 font-semibold text-kn-text-2">Satuan surat jalan mitra (opsional — sistem mengonversi & menyimpan jejaknya)</p>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <KNSelect data-testid="mko-issue-doc-uom" className="field" value={docUom} onValueChange={setDocUom} options={uomOpts} />
-            <input data-testid="mko-issue-doc-qty" className="field" value={docQty} onChange={(e) => setDocQty(e.target.value)}
+            <DecimalInput data-testid="mko-issue-doc-qty" className="field" value={docQty} onChange={setDocQty}
               placeholder="Qty sesuai dokumen mitra" disabled={!docUom} />
           </div>
         </div>
@@ -140,10 +141,10 @@ export function IssueModal({ step, warehouses, defaultWh, busy, onClose, onConfi
 }
 
 export function ReceiveModal({ step, warehouses, defaultWh, mkoNumber, busy, onClose, onConfirm }) {
-  const [outQty, setOutQty] = useState(String(step.expected_output_qty || ""));
-  const [byQty, setByQty] = useState(String(step.expected_byproduct_qty || 0));
+  const [outQty, setOutQty] = useState(teksBaku(step.expected_output_qty || ""));
+  const [byQty, setByQty] = useState(teksBaku(step.expected_byproduct_qty || 0));
   const [tariff, setTariff] = useState("");
-  const [aux, setAux] = useState(String(step.aux_cost || 0));
+  const [aux, setAux] = useState(teksBaku(step.aux_cost || 0));
   const [ppn, setPpn] = useState("0");
   const [wh, setWh] = useState(defaultWh || (warehouses[0]?.id || ""));
   const [err, setErr] = useState("");
@@ -153,7 +154,7 @@ export function ReceiveModal({ step, warehouses, defaultWh, mkoNumber, busy, onC
   const [colors, setColors] = useState(String(step.colors || ""));
   const [repeats, setRepeats] = useState(String(step.repeats || ""));
   const { options: gradeOptions } = useDomainEnums();   // GRN Fase 0.4 — grade dari SSOT
-  const [rolls, setRolls] = useState([{ lot: `${step.output_sku || "OUT"}-${mkoNumber}-1`, length: String(step.expected_output_qty || ""), grade: "A", dye_lot: "" }]);
+  const [rolls, setRolls] = useState([{ lot: `${step.output_sku || "OUT"}-${mkoNumber}-1`, length: teksBaku(step.expected_output_qty || ""), grade: "A", dye_lot: "" }]);
   const whOpts = warehouses.map((w) => ({ value: w.id, label: `${w.name} (${w.code})` }));
   // FASE U — satuan dari MASTER (lihat alasan di `IssueModal`).
   useUomConversions();
@@ -208,8 +209,8 @@ export function ReceiveModal({ step, warehouses, defaultWh, mkoNumber, busy, onC
           </p>
         )}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <FieldR label={`Qty Output (${step.output_unit || "unit"})`}><input data-testid="mko-recv-output-qty" type="text" inputMode="decimal" className="field" value={outQty} onChange={(e) => setOutQty(e.target.value)} disabled={usingDoc} /></FieldR>
-          <FieldR label={`Qty Barang Sisa (${step.input_unit || "unit"})`}><input data-testid="mko-recv-byproduct-qty" type="text" inputMode="decimal" className="field" value={byQty} onChange={(e) => setByQty(e.target.value)} /></FieldR>
+          <FieldR label={`Qty Output (${step.output_unit || "unit"})`}><DecimalInput data-testid="mko-recv-output-qty" className="field" value={outQty} onChange={setOutQty} disabled={usingDoc} /></FieldR>
+          <FieldR label={`Qty Barang Sisa (${step.input_unit || "unit"})`}><DecimalInput data-testid="mko-recv-byproduct-qty" className="field" value={byQty} onChange={setByQty} /></FieldR>
           <FieldR label="Gudang Terima"><KNSelect data-testid="mko-recv-warehouse" className="field" value={wh} onValueChange={setWh} options={whOpts} /></FieldR>
           {bolehNilai && <FieldR label="Ongkos Jasa (kosong = dari kontrak)"><MoneyInput testId="mko-recv-tariff" className="field" value={tariff} placeholder="otomatis" onChange={(v) => setTariff(v)} /></FieldR>}
           {bolehNilai && <FieldR label="Bahan Pembantu (Rp)"><MoneyInput testId="mko-recv-aux" className="field" value={aux} onChange={(v) => setAux(v)} /></FieldR>}
@@ -224,7 +225,7 @@ export function ReceiveModal({ step, warehouses, defaultWh, mkoNumber, busy, onC
           <p className="mb-1.5 text-fs-12 font-semibold text-kn-text-2">Laporan mitra dalam satuan lain (mis. kg untuk kain rajut) — sistem mengonversi & menyimpan jejaknya</p>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <KNSelect data-testid="mko-recv-doc-uom" className="field" value={docUom} onValueChange={setDocUom} options={uomOpts} />
-            <input data-testid="mko-recv-doc-qty" className="field" value={docQty} onChange={(e) => setDocQty(e.target.value)}
+            <DecimalInput data-testid="mko-recv-doc-qty" className="field" value={docQty} onChange={setDocQty}
               placeholder="Qty sesuai dokumen mitra" disabled={!docUom} />
           </div>
           {usingDoc && <p className="mt-1 text-fs-12 text-kn-warning-text">Qty output diambil dari hasil konversi — pastikan total panjang roll sama dengan hasil konversi.</p>}
@@ -239,7 +240,7 @@ export function ReceiveModal({ step, warehouses, defaultWh, mkoNumber, busy, onC
             {rolls.map((r, i) => (
               <div key={i} className="grid grid-cols-[1fr_1fr_auto] items-center gap-1.5 rounded-md border border-kn-divider bg-white p-1.5 sm:grid-cols-[1.4fr_0.9fr_0.7fr_1fr_auto] sm:border-0 sm:bg-transparent sm:p-0">
                 <input data-testid={`mko-recv-roll-lot-${i}`} className="field col-span-3 !py-1.5 text-fs-12 sm:col-span-1" placeholder="No. LOT" value={r.lot} onChange={(e) => setRoll(i, "lot", e.target.value)} />
-                <input data-testid={`mko-recv-roll-len-${i}`} type="text" inputMode="decimal" className="field !py-1.5 text-fs-12" placeholder="Panjang" value={r.length} onChange={(e) => setRoll(i, "length", e.target.value)} />
+                <DecimalInput data-testid={`mko-recv-roll-len-${i}`} className="field !py-1.5 text-fs-12" placeholder="Panjang" value={r.length} onChange={(v) => setRoll(i, "length", v)} />
                 <KNSelect data-testid={`mko-recv-roll-grade-${i}`} className="field !py-1.5 text-fs-12 text-left" value={r.grade} onValueChange={(v) => setRoll(i, "grade", v)} options={gradeOptions("grade")} />
                 <button type="button" aria-label="Hapus roll" className="icon-button text-red-400 hover:text-red-600 sm:order-last" disabled={rolls.length <= 1} onClick={() => setRolls((p) => p.filter((_, idx) => idx !== i))}><Trash2 size={13} /></button>
                 <input data-testid={`mko-recv-roll-dyelot-${i}`} className="field col-span-3 !py-1.5 text-fs-12 sm:col-span-1" placeholder="Dye lot" value={r.dye_lot} onChange={(e) => setRoll(i, "dye_lot", e.target.value)} />
@@ -263,7 +264,7 @@ export function ReceiveModal({ step, warehouses, defaultWh, mkoNumber, busy, onC
  */
 export function RecordServiceModal({ step, mkoNumber, busy, onClose, onConfirm }) {
   const [tariff, setTariff] = useState("");
-  const [aux, setAux] = useState(String(step.aux_cost || 0));
+  const [aux, setAux] = useState(teksBaku(step.aux_cost || 0));
   const [ppn, setPpn] = useState("0");
   const [invNo, setInvNo] = useState("");
   const [colors, setColors] = useState(String(step.colors || ""));
@@ -282,9 +283,9 @@ export function RecordServiceModal({ step, mkoNumber, busy, onClose, onConfirm }
     try {
       await onConfirm({
         // PK-38 — tanpa wewenang nilai jasa: ongkos/PPN/no. faktur kosong, biaya lain = nilai langkah (dari order).
-        tariff: bolehNilai ? (parseFloat(tariff) || 0) : 0,
-        aux_cost: bolehNilai ? (parseFloat(aux) || 0) : (Number(step.aux_cost) || 0),
-        ppn: bolehNilai ? (parseFloat(ppn) || 0) : 0,
+        tariff: bolehNilai ? (parseDecimal(tariff) || 0) : 0,
+        aux_cost: bolehNilai ? (parseDecimal(aux) || 0) : (Number(step.aux_cost) || 0),
+        ppn: bolehNilai ? (parseDecimal(ppn) || 0) : 0,
         supplier_invoice_no: bolehNilai ? invNo : "",
         colors: parseInt(colors, 10) || 0,
         repeats: parseInt(repeats, 10) || 0,

@@ -21,6 +21,7 @@ import { DaftarFakta } from "./hrShared";
 import { activeEmployees } from "./leaveUtils";
 import { arahBelumDipilih, bacaSkor, curMonth, dugaanMakinKecil, isCalendarMonth, lastMonths, weightedAvg } from "./kpiUtils";
 import { can } from "../../config/roles";
+import { parseDecimal, teksBaku } from "../../utils/decimalInput";
 
 // FASE H5 — KPI Design (input KPI manual per karyawan/periode + rekap). Keputusan 2a.
 export default function KpiView({ currentUser, selectedEntity }) {
@@ -77,7 +78,7 @@ export default function KpiView({ currentUser, selectedEntity }) {
   function openCreate() { setEditing(null); setForm(blankForm()); setFErr(""); setOpen(true); }
   function openEdit(r) {
     setEditing(r);
-    setForm({ employee_id: r.employee_id, period: r.period, metric: r.metric, target: String(r.target ?? ""), actual: String(r.actual ?? ""), score: "", weight: String(r.weight ?? "1"), note: r.note || "",
+    setForm({ employee_id: r.employee_id, period: r.period, metric: r.metric, target: teksBaku(r.target ?? ""), actual: teksBaku(r.actual ?? ""), score: "", weight: teksBaku(r.weight ?? "1"), note: r.note || "",
       direction: r.direction || (dugaanMakinKecil(r.metric) ? "down" : "up") });
     setFErr(""); setOpen(true);
   }
@@ -89,10 +90,10 @@ export default function KpiView({ currentUser, selectedEntity }) {
     setBusy(true); setFErr("");
     const payload = {
       period: form.period, metric: form.metric.trim(),
-      target: parseFloat(form.target) || 0, actual: parseFloat(form.actual) || 0,
-      weight: form.weight === "" ? 1 : parseFloat(form.weight), note: form.note, direction: form.direction,
+      target: parseDecimal(form.target) || 0, actual: parseDecimal(form.actual) || 0,
+      weight: form.weight === "" ? 1 : parseDecimal(form.weight), note: form.note, direction: form.direction,
     };
-    if (form.score !== "" && !Number.isNaN(parseFloat(form.score))) payload.score = parseFloat(form.score);
+    if (form.score !== "" && !Number.isNaN(parseDecimal(form.score))) payload.score = parseDecimal(form.score);
     try {
       if (editing) await axios.put(`${API}/hr/kpi/${editing.id}`, payload);
       else await axios.post(`${API}/hr/kpi`, { ...payload, employee_id: form.employee_id });

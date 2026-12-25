@@ -21,7 +21,7 @@ import useIntentKey from "../../hooks/useIntentKey";
 import { moneyPost } from "../../utils/moneyRequest";
 import { apiErrorText } from "../../utils/apiError";
 import { askConfirm } from "../../services/confirmService";
-import { parseDecimal } from "../../utils/decimalInput";
+import { parseDecimal, teksBaku } from "../../utils/decimalInput";
 import { formatCurrency } from "../../utils/formatters";
 import { useSaatBuka } from "../../hooks/useSaatBuka";
 import { CREDIT_STATUS_OPTIONS, LIMIT_MODE_OPTIONS, confirmSummary } from "./creditProfileUi";
@@ -68,7 +68,7 @@ export default function CreditProfileRequestModal({ open, data, canApprove, onCl
   // Diisi saat dibuka (dan saat datanya baru selesai dimuat), bukan setiap data pelanggan segar sendiri.
   useSaatBuka(open && (data ? "siap" : "menunggu"), () => {
     setF(base);
-    setLimitText(base.credit_limit === null ? "" : String(base.credit_limit));
+    setLimitText(base.credit_limit === null ? "" : teksBaku(base.credit_limit));
     setBlockDaysText(base.overdue_block_days === null ? "" : String(base.overdue_block_days));
     setReason(""); setAttachment(""); setTried(false); setError("");
     setPen(formFromRule(eff.penalty_rule));

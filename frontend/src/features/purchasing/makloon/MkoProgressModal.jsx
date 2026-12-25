@@ -8,6 +8,8 @@ import KNDatePicker from "../../../components/KNDatePicker";
 import { recordProgress, uploadProgressAttachment } from "./makloonApi";
 import { MAKS_LAMPIRAN } from "./MkoProgressHistory";
 import { formatDate } from "../../../utils/formatters";
+import DecimalInput from "../../../components/DecimalInput";
+import { parseDecimal } from "../../../utils/decimalInput";
 
 export default function MkoProgressModal({ row, onClose, onDone }) {
   const [pct, setPct] = useState(row.progress_pct ?? "");
@@ -23,12 +25,12 @@ export default function MkoProgressModal({ row, onClose, onDone }) {
     setErr("");
     const body = { note: note.trim() };
     if (String(pct).trim() !== "") {
-      const p = parseFloat(String(pct).replace(",", "."));
+      const p = parseDecimal(pct);
       if (!(p >= 0 && p <= 100)) { setErr("Persen selesai harus 0–100."); return; }
       body.progress_pct = p;
     }
     if (String(qty).trim() !== "") {
-      const q = parseFloat(String(qty).replace(",", "."));
+      const q = parseDecimal(qty);
       if (!(q >= 0)) { setErr("Jumlah selesai harus angka 0 atau lebih."); return; }
       body.qty_done = q;
     }
@@ -80,12 +82,12 @@ export default function MkoProgressModal({ row, onClose, onDone }) {
       submitTestId="mko-progress-save">
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-fs-12 font-semibold">Persen selesai (%)
-          <input className="field mt-1" data-testid="mko-progress-pct" inputMode="decimal" value={pct}
-            onChange={(e) => setPct(e.target.value)} placeholder="mis. 60" />
+          <DecimalInput className="field mt-1" data-testid="mko-progress-pct" value={pct}
+            onChange={setPct} placeholder="mis. 60" />
         </label>
         <label className="text-fs-12 font-semibold">Sudah selesai{unit ? ` (${unit})` : ""}
-          <input className="field mt-1" data-testid="mko-progress-qty" inputMode="decimal" value={qty}
-            onChange={(e) => setQty(e.target.value)} placeholder="mis. 1200" />
+          <DecimalInput className="field mt-1" data-testid="mko-progress-qty" value={qty}
+            onChange={setQty} placeholder="mis. 1200" />
         </label>
         <label className="text-fs-12 font-semibold">Janji kirim baru
           <KNDatePicker className="mt-1" data-testid="mko-progress-janji" value={janji} min={row.kirim_tanggal || undefined} onChange={(v) => setJanji(v || "")} />

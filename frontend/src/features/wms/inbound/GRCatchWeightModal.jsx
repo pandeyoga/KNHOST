@@ -6,6 +6,7 @@ import DecimalInput from "../../../components/DecimalInput";
 import { formatQty } from "../inventory/inventoryConstants";
 import { kgPerBaseUnit } from "../../../utils/uom";
 import useDomainEnums from "../../../hooks/useDomainEnums";
+import { parseDecimal } from "../../../utils/decimalInput";
 
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 // FASE B/C — berat per 1 BASE UNIT produk (yard ≠ meter!). Memakai util bersama agar
@@ -205,10 +206,10 @@ export default function GRCatchWeightModal({ task, product, rolls, setRolls, onS
           {rolls.map((row, i) => (
             <div key={i} data-testid={`gr-roll-row-${i}`} className="grid grid-cols-2 sm:grid-cols-[1fr_1fr_1fr_90px_36px] gap-1 px-2 py-1.5 border-b border-kn-divider last:border-0 items-center">
               <DecimalInput data-testid={`gr-roll-length-${i}`} value={row.length} placeholder="m"
-                onChange={(v) => updateDerived(i, "length", parseFloat(v) || 0)}
+                onChange={(v) => updateDerived(i, "length", parseDecimal(v) || 0)}
                 className="field" />
               <DecimalInput data-testid={`gr-roll-weight-${i}`} value={row.weight} placeholder="kg"
-                onChange={(v) => updateDerived(i, "weight", parseFloat(v) || 0)}
+                onChange={(v) => updateDerived(i, "weight", parseDecimal(v) || 0)}
                 className="field" />
               <input data-testid={`gr-roll-dyelot-${i}`} type="text" value={row.dye_lot} placeholder="DL-…"
                 onChange={(e) => setField(i, "dye_lot", e.target.value)}

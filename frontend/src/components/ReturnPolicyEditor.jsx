@@ -6,6 +6,7 @@
 import { useState, useEffect } from "react";
 import { Plus, Trash2, ShieldCheck } from "lucide-react";
 import DecimalInput from "./DecimalInput";
+import { parseDecimal } from "../utils/decimalInput";
 
 const REFUND_MODES = [
   { value: "ap_credit", label: "Potong Bon (Kredit AP)" },
@@ -75,7 +76,7 @@ export function ReturnPolicyEditor({ value, onChange, isImport = false }) {
           <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">Biaya Restocking (%)</label>
           <DecimalInput data-testid="rp-restocking-fee" min="0" max="100" className="field tabular-nums"
             value={p.restocking_fee_pct}
-            onChange={(v) => set({ restocking_fee_pct: Math.max(0, Math.min(100, parseFloat(v) || 0)) })} placeholder="0" />
+            onChange={(v) => set({ restocking_fee_pct: Math.max(0, Math.min(100, parseDecimal(v) || 0)) })} placeholder="0" />
         </div>
       </div>
 

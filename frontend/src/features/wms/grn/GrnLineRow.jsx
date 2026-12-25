@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { parseDecimal } from "../../../utils/decimalInput";
+import { parseDecimal, teksBaku } from "../../../utils/decimalInput";
 import { BookPlus, CheckCircle2, Pencil, Trash2 } from "lucide-react";
 import { KNSelect } from "../../../components/KNSelect";
 import Button, { IconButton } from "../../../components/Button";
@@ -104,8 +104,8 @@ export function LineEditForm({ ln, gradeOptions, onSave, onCancel }) {
   const d = ln.declared || {};
   const [f, setF] = useState({ item_code: ln.read?.item_code || "", description: ln.read?.description || "", po_ref: ln.read?.po_ref || "",
     qty: d.qty ?? "", unit: d.unit || "", rolls: d.rolls ?? "", weight_kg: d.weight_kg ?? "", grade: d.grade || "", lot: d.lot || "", is_non_stock: !!ln.is_non_stock,
-    pl: (ln.expected_rolls || []).map((r) => r.length ?? "").join("\n"), pl_unit: (ln.expected_rolls || [])[0]?.length_unit || "" });
-  const plBefore = (ln.expected_rolls || []).map((r) => r.length ?? "").join("\n");
+    pl: (ln.expected_rolls || []).map((r) => teksBaku(r.length)).join("\n"), pl_unit: (ln.expected_rolls || [])[0]?.length_unit || "" });
+  const plBefore = (ln.expected_rolls || []).map((r) => teksBaku(r.length)).join("\n");
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e?.target ? (e.target.type === "checkbox" ? e.target.checked : e.target.value) : e }));
   const inp = "w-full rounded border border-kn-divider px-1.5 py-1.5 text-fs-12 sm:py-1 sm:text-fs-12 focus:border-kn-action focus:outline-none";
   const n = ln.line_no;

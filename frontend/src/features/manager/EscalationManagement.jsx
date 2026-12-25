@@ -14,7 +14,8 @@ import DecimalInput from "../../components/DecimalInput";
 import { apiErrorText } from "../../utils/apiError";
 import { notifySuccess } from "../../utils/feedback";
 import { formatDateTime, formatQty } from "../../utils/formatters";
-import ListLimitNote, { metaFromHeaders } from "../wms/ListLimitNote";   // FIX-7 (B3b LST-01)
+import ListLimitNote, { metaFromHeaders } from "../wms/ListLimitNote";
+import { parseDecimal } from "../../utils/decimalInput";   // FIX-7 (B3b LST-01)
 
 /**
  * Keputusan Eskalasi — tugas gudang (masuk dan keluar) yang jumlahnya tidak cocok dan menunggu keputusan: satu baris per
@@ -205,7 +206,7 @@ export default function ManagerEscalationDashboard() {
             <label className="block">
               <span className="mb-1 block text-fs-13 font-semibold">Jumlah baru ({selectedTask.unit}), kosongkan bila tidak berubah</span>
               <DecimalInput data-testid="esc-adjusted-qty" className="field w-full" value={resolveData.adjusted_qty || ""}
-                onChange={(v) => setResolveData({ ...resolveData, adjusted_qty: v ? parseFloat(v) : null })}
+                onChange={(v) => setResolveData({ ...resolveData, adjusted_qty: v ? parseDecimal(v) : null })}
                 placeholder={`Sekarang ${formatQty(diminta(selectedTask))}`} />
             </label>
             <label className="block">

@@ -59,6 +59,7 @@ export function isDecimalDraft(value) {
  *  angka diberi satu nol di belakang ("1.2340"). Kosong atau bukan angka → "". */
 export function teksBaku(value) {
   if (value === null || value === undefined || value === "") return "";
+  if (typeof value === "string" && value.includes("•")) return value;   // tertutup bagi akun ini: tandanya dibawa apa adanya
   const n = typeof value === "number" ? value : parseDecimal(value);
   if (!Number.isFinite(n)) return "";
   const s = /e-/.test(String(n)) ? n.toFixed(12).replace(/0+$/, "") : String(n);

@@ -19,6 +19,7 @@ import { toast } from "../../hooks/use-toast";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency } from "../../utils/formatters";
 import { moneyPost } from "../../utils/moneyRequest";
+import { parseDecimal } from "../../utils/decimalInput";
 
 /** Saldonya sudah berubah, tetapi jurnalnya tertahan: orang keuangan perlu tahu ke mana menuntaskannya. */
 const beriTahuJurnal = (d) => {
@@ -78,7 +79,7 @@ export function RedeemModal({ row, onClose, onDone }) {
 
   const submit = async () => {
     setErr(""); setOk("");
-    const amt = sen(parseFloat(amount || "0"));
+    const amt = sen(parseDecimal(amount || "0"));
     if (!amt || amt <= 0) { setErr("Masukkan jumlah > 0."); return; }
     if (amt > sen(row.balance) + 0.001) { setErr("Melebihi saldo pelanggan."); return; }
     setBusy(true);
@@ -139,7 +140,7 @@ export function AdjustModal({ row, onClose, onDone }) {
 
   const submit = async () => {
     setErr("");
-    const amt = Math.round(parseFloat(amount || "0"));
+    const amt = Math.round(parseDecimal(amount || "0"));
     if (!amt || amt <= 0) { setErr("Masukkan jumlah > 0."); return; }
     const signed = dir === "plus" ? amt : -amt;
     setBusy(true);

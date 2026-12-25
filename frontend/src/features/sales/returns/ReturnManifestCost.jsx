@@ -15,13 +15,14 @@ import { askConfirm } from "../../../services/confirmService";
 import { entityFullById } from "../../../utils/entityLabel";
 import { formatCurrency } from "../../../utils/formatters";
 import { rp } from "./qc2Labels";
+import { teksBaku } from "../../../utils/decimalInput";
 
 export const namaPt = (entities, id) => String(entityFullById(entities, id)).replace(/^PT\s+/i, "");
 
 export default function ReturnManifestCost({ manifest, onSaved }) {
   const cost = manifest.cost || {};
-  const [amount, setAmount] = useState(cost.amount ? String(cost.amount) : "");
-  const [vat, setVat] = useState(cost.vat_amount ? String(cost.vat_amount) : "");
+  const [amount, setAmount] = useState(cost.amount ? teksBaku(cost.amount) : "");
+  const [vat, setVat] = useState(cost.vat_amount ? teksBaku(cost.vat_amount) : "");
   const [pay, setPay] = useState(cost.pay_account_code || "");
   const [accounts, setAccounts] = useState([]);
   const [entities, setEntities] = useState([]);

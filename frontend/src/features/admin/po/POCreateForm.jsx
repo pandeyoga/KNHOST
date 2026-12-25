@@ -230,7 +230,7 @@ export default function POCreateForm({
           <Isian label={`Harga per ${satuan}`}><DecimalInput data-testid="item-price-input" min={0} value={newItem.price} onChange={(v) => setNewItem({ ...newItem, price: v })} /></Isian>
           <Isian label="Diskon, %"><DecimalInput data-testid="item-discount-input" min="0" max="100" disabled={!pricing.allowItem} className="field text-right"
             title={pricing.allowItem ? undefined : "Diskon barang dimatikan di Pengaturan Pembelian"} value={pricing.allowItem ? newItem.discount_percent : 0}
-            onChange={(v) => setNewItem({ ...newItem, discount_percent: parseFloat(v) || 0 })} /></Isian>
+            onChange={(v) => setNewItem({ ...newItem, discount_percent: parseDecimal(v) || 0 })} /></Isian>
           <Button testId="add-item-button" onClick={onAddItem}>Tambahkan</Button>
         </div>
         {/* Panjang 1 PANEL berbeda per pesanan → isinya ditulis di baris dokumen; hanya muncul untuk satuan yang masternya "faktor per dokumen". */}
@@ -273,7 +273,7 @@ export default function POCreateForm({
             <div className="grid content-start gap-3">
               <Isian label="Diskon pesanan, %"><DecimalInput data-testid="order-discount-input" min="0" max="100" placeholder="0" disabled={!pricing.allowOrder} className="field text-right"
                 title={pricing.allowOrder ? undefined : "Diskon pesanan dimatikan di Pengaturan Pembelian"} value={pricing.allowOrder ? formData.order_discount_percent : 0}
-                onChange={(v) => setFormData({ ...formData, order_discount_percent: parseFloat(v) || 0 })} /></Isian>
+                onChange={(v) => setFormData({ ...formData, order_discount_percent: parseDecimal(v) || 0 })} /></Isian>
               <Isian label="PPN"><KNSelect data-testid="po-tax-mode-select" value={formData.tax_mode || ""} onValueChange={(v) => setFormData({ ...formData, tax_mode: v })} className="field"
                 options={[{ value: "", label: taxCfg.is_pkp ? `PPN ${taxCfg.ppn_rate}%, mengikuti pengaturan` : "Tanpa PPN (bukan PKP)" }, { value: "non_ppn", label: "Tanpa PPN (pemasok bukan PKP)" }]} /></Isian>
             </div>

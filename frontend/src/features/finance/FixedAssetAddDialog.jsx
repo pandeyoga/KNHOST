@@ -17,6 +17,7 @@ import FormModal from "../../components/FormModal";
 import CashAccountField, { cashAccountBlocked, cashAccountBlockReason } from "../../components/CashAccountField";   // PK-23
 import { entityFullById } from "../../utils/entityLabel";
 import { MethodFields, normalizeCategories, SchedulePreviewLine, useSchedulePreview } from "./FixedAssetMethodParts";
+import { parseDecimal } from "../../utils/decimalInput";
 
 const FUNDING_FALLBACK = [
   { value: "kas", label: "Dibayar dari kas/bank", available: true, reason: "" },
@@ -53,8 +54,8 @@ export function AddAssetDialog({ meta, entities = [], selectedEntity, busy, erro
       declining_rate_pct: c.rate_pct || "", unit_label: c.unit_label || "" }));
   };
 
-  const biaya = parseFloat(form.acquisition_cost || 0) || 0;
-  const salvage = parseFloat(form.salvage_value || 0) || 0;
+  const biaya = parseDecimal(form.acquisition_cost || 0) || 0;
+  const salvage = parseDecimal(form.salvage_value || 0) || 0;
   const life = parseInt(form.useful_life_months || 0, 10) || 0;
   const salvageBad = form.salvage_value !== "" && biaya > 0 && salvage >= biaya;
   const isKas = form.funding_source === "kas";

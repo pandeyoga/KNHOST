@@ -31,6 +31,7 @@ import { typeLabel, typeMeta, typeOptions } from "./sampleTypeMeta";
 import { SpecVariantFields } from "../catalog/SpecVariantFields";
 import useCatalogMasters from "../../hooks/useCatalogMasters";
 import useDomainEnums from "../../hooks/useDomainEnums";
+import { teksBaku } from "../../utils/decimalInput";
 
 const STAGE_OPTS = [
   { value: "finished", label: "Kain jadi" },
@@ -247,7 +248,7 @@ export default function SpecFormModal({ selectedEntity, types = [], onClose, onS
               ...prev, base_fabric_template_id: tpl?.id || "", base_fabric_name: tpl?.name || "",
               ...(tpl ? {
                 fabric_type: tpl.fabric_type || prev.fabric_type,
-                gramasi: prev.gramasi || (tpl.gramasi ? String(tpl.gramasi) : ""),
+                gramasi: prev.gramasi || (tpl.gramasi ? teksBaku(tpl.gramasi) : ""),
                 lebar: prev.lebar || (tpl.lebar ? String(Math.round(Number(tpl.lebar) * 100)) : ""),
               } : {}),
             }))} />

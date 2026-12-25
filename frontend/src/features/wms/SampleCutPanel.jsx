@@ -8,13 +8,14 @@ import { apiErrorText } from "../../utils/apiError";
 import { notifySuccess } from "../../utils/feedback";
 import { formatQty } from "../../utils/formatters";
 import { printSampleLabel } from "../../utils/rollLabels";
+import { teksBaku } from "../../utils/decimalInput";
 
 const Label = ({ teks, children }) => <label className="block"><span className="mb-1 block text-fs-13 font-semibold">{teks}</span>{children}</label>;
 
 /** §3-C — potong contoh dari roll induk: roll saran, atau roll lain yang dipindai/diketik (wajib beralasan); panjang sebenarnya dicatat. */
 export default function SampleCutPanel({ task, onCut }) {
   const [code, setCode] = useState("");
-  const [length, setLength] = useState(String(task.quantity ?? ""));
+  const [length, setLength] = useState(teksBaku(task.quantity ?? ""));
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");

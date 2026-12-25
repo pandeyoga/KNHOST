@@ -5,6 +5,7 @@ import FormModal from "../../components/FormModal";
 import MoneyInput from "../../components/MoneyInput";
 import { formatCurrency } from "../../utils/formatters";
 import { useSaatBuka } from "../../hooks/useSaatBuka";
+import { teksBaku } from "../../utils/decimalInput";
 
 /**
  * Trial 22 Okt 2026 (E10, keputusan pemilik) — "Minta harga khusus UNTUK PESANAN INI" dari checkout.
@@ -15,7 +16,7 @@ import { useSaatBuka } from "../../hooks/useSaatBuka";
 export default function OrderPriceRequestModal({ open, item, normalPrice, value, onSave, onClear, onClose }) {
   const [price, setPrice] = useState("");
   const [reason, setReason] = useState("");
-  useSaatBuka(open && (item?.product?.id || "baris"), () => { setPrice(value?.price ? String(value.price) : ""); setReason(value?.reason || ""); });
+  useSaatBuka(open && (item?.product?.id || "baris"), () => { setPrice(value?.price ? teksBaku(value.price) : ""); setReason(value?.reason || ""); });
   if (!open || !item) return null;
   const unit = item.unit || item.product?.base_unit || "";
   const p = Number(price || 0);

@@ -22,6 +22,7 @@ import { openConfig } from "../settings/config/configDeepLink";
 import { angkaRp } from "./ReportTable";
 import { TraceValue } from "./traceLedger";
 import { Panel, fmtPct } from "./financeShared";
+import { teksBaku } from "../../utils/decimalInput";
 
 export const DIM_TABS = [
   { value: "account", label: "Per akun" },
@@ -142,7 +143,7 @@ export function BudgetRulesPanel({ rules, isAdmin, onSave, defaultAccount }) {
   const cur = rules || {};
   const meta = MODE_META[cur.mode] || MODE_META.warn;
   const d = draft || {
-    warn_threshold_pct: String(cur.warn_threshold_pct ?? 85),
+    warn_threshold_pct: teksBaku(cur.warn_threshold_pct ?? 85),
     unbudgeted_action: cur.unbudgeted_action || "allow",
     enforce_po_create: cur.enforce_po_create !== false,
     enforce_po_approve: cur.enforce_po_approve !== false,

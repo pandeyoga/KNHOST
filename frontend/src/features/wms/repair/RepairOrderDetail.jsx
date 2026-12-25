@@ -16,6 +16,7 @@ import useDomainEnums from "../../../hooks/useDomainEnums";
 import { formatCurrency, formatDateTime, formatQty, isMasked } from "../../../utils/formatters";
 import { angkaKirim } from "../../../utils/isianTertutup";
 import { openTrace } from "../../documents/trace/traceDeepLink";
+import { teksBaku } from "../../../utils/decimalInput";
 
 const TONE = { draft: "neutral", sent: "warning", done: "success", cancelled: "danger", returning: "warning" };   // returning: FIX-3b (FLW-OUT-11), batal saat barang di luar
 /** Grade awal kotak "Grade baru". Grade lama yang tidak tampil untuk akun ini dibiarkan kosong: server memakai grade lamanya. */
@@ -53,8 +54,8 @@ export default function RepairOrderDetail({ ro, currentUser, onChanged }) {
     try { onChanged?.((await fn()).data); setRecv(null); } catch (e) { setErr(apiErrorText(e, "Belum tersimpan. Coba lagi.")); } finally { setBusy(false); }
   };
   const startRecv = () => {
-    setCost(isMasked(ro.cost_estimate) ? "" : String(ro.cost_estimate || 0));   // kosong = memakai perkiraan yang tersimpan
-    setRecv(Object.fromEntries(ro.lines.map((ln) => [ln.roll_id, { qty_out: String(ln.qty_sent), grade: gradeAwal(ln), dye_lot: ro.target?.dye_lot || "" }])));
+    setCost(isMasked(ro.cost_estimate) ? "" : teksBaku(ro.cost_estimate || 0));   // kosong = memakai perkiraan yang tersimpan
+    setRecv(Object.fromEntries(ro.lines.map((ln) => [ln.roll_id, { qty_out: teksBaku(ln.qty_sent), grade: gradeAwal(ln), dye_lot: ro.target?.dye_lot || "" }])));
   };
   const cancel = async () => {
     const reason = await askReason({ title: `Batalkan ${ro.number}?`, message: ro.status === "sent" ? "Barangnya masih di luar. Roll baru bisa dijual lagi sesudah diterima kembali." : "", danger: true });

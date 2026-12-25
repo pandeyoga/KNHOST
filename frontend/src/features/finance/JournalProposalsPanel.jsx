@@ -29,6 +29,7 @@ import { confirmMoney, reasonMoney } from "../../utils/moneyConfirm";
 import { formatCurrency, formatDate, formatDateTime } from "../../utils/formatters";
 import { useSaatBuka } from "../../hooks/useSaatBuka";
 import KNDatePicker from "../../components/KNDatePicker";
+import MoneyInput from "../../components/MoneyInput";
 
 /** Kolom CSV layar (INV-UI-07); Excel lewat Pusat Export dataset `journal_proposals`. */
 const PROPOSAL_CSV_COLUMNS = [
@@ -182,8 +183,8 @@ export function JournalDraftModal({ draft, onClose, onSaved }) {
       <ResponsiveTable testId="gl-draft-lines" className="mt-3" rows={form.lines} rowKey={(l, i) => i} what="baris" columns={[
         { key: "akun", header: "Akun", mobile: "title", wrap: true, render: (l) => `${l.account_code} ${l.account_name || ""}` },
         ...[["debit", "Debit"], ["credit", "Kredit"]].map(([k, header]) => ({ key: k, header, align: "right", lebar: 170, render: (l, i) => (
-          <input className="field text-right tabular-nums" inputMode="decimal" aria-label={`${header} baris ${i + 1}`} data-testid={`gl-draft-${k}-${i}`}
-            value={l[k]} onChange={(e) => setBaris(i, k, e.target.value)} />) })),
+          <MoneyInput className="field text-right tabular-nums" aria-label={`${header} baris ${i + 1}`} testId={`gl-draft-${k}-${i}`}
+            value={l[k]} onChange={(v) => setBaris(i, k, v)} ribuan showPreview={false} />) })),
       ]} />
       <p className="mt-2 text-fs-12" data-testid="gl-draft-total">Debit {formatCurrency(t.debit)}, kredit {formatCurrency(t.credit)}
         {!t.seimbang && <span className="ml-2 text-kn-danger-text">belum seimbang</span>}</p>

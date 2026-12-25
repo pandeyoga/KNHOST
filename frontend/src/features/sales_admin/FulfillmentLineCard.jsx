@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
 import DecimalInput from "../../components/DecimalInput";
+import { parseDecimal } from "../../utils/decimalInput";
 
-const num = (v) => Math.max(0, Number(String(v).replace(",", ".")) || 0);
+const num = (v) => Math.max(0, parseDecimal(v) || 0);
 
 // UAT 24 Okt (audit UI tahap 2) — G2-07: grid 2 kolom (bukan flex-wrap) → isian qty + "maks" selalu di kanan
 // walau petunjuk gudang panjang; satuan tampil di samping isian.

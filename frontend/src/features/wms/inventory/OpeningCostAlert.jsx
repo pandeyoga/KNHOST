@@ -11,6 +11,7 @@ import MoneyInput from "../../../components/MoneyInput";
 import { apiErrorText } from "../../../utils/apiError";
 import { notifySuccess } from "../../../utils/feedback";
 import { formatQty } from "./inventoryConstants";
+import { parseDecimal } from "../../../utils/decimalInput";
 
 export default function OpeningCostAlert({ refreshKey }) {
   const [data, setData] = useState({ total: 0, rows: [] });
@@ -47,7 +48,7 @@ export default function OpeningCostAlert({ refreshKey }) {
             <span className="inline-flex items-center gap-2">
               <MoneyInput className="field !w-32 text-right" aria-label={`Harga pokok per ${r.unit || "satuan"}`} placeholder={`Rp per ${r.unit || "satuan"}`} value={vals[r.id] ?? ""}
                 onChange={(v) => setVals({ ...vals, [r.id]: v })} testId={`opening-cost-input-${r.id}`} showPreview={false} />
-              <Button kecil disabled={!(parseFloat(vals[r.id]) > 0)} onClick={() => save(r)} testId={`opening-cost-save-${r.id}`}>Simpan</Button>
+              <Button kecil disabled={!(parseDecimal(vals[r.id]) > 0)} onClick={() => save(r)} testId={`opening-cost-save-${r.id}`}>Simpan</Button>
             </span>
           )} />
       </DetailPopup>

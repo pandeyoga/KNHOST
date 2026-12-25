@@ -13,7 +13,8 @@ import StatusBadge from "../../components/StatusBadge";   // FIX-8 — lencana b
 import { LEGACY_TONE } from "../../utils/statusVocab";
 import { apiErrorText } from "../../utils/apiError";
 import { Angka, Bagian, Isian } from "../purchasing/daftarBagian";
-import { GradeLoadNote } from "../../hooks/useGrades";   // FIX-8 (UI-49) — 403 Master Grade ≠ "tidak ada grade"
+import { GradeLoadNote } from "../../hooks/useGrades";
+import { tampilAngka } from "../../utils/decimalInput";   // FIX-8 (UI-49) — 403 Master Grade ≠ "tidak ada grade"
 
 /**
  * RollInspectionModal (Fase 6.2) — periksa tiap roll yang ditahan: jumlah cacat menurut panjangnya (cara 4 titik), gsm dan
@@ -183,8 +184,8 @@ export default function RollInspectionModal({ taskId, taskLabel, entityId, curre
                         </div>
                       </Bagian>
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                        <Isian label="Gsm sebenarnya"><DecimalInput data-testid={`roll-gsm-${roll.id}`} value={gsm} onChange={setGsm} min={0} placeholder={String(roll.gsm_standard ?? "")} /></Isian>
-                        <Isian label="Lebar sebenarnya, cm"><DecimalInput data-testid={`roll-width-${roll.id}`} value={width} onChange={setWidth} min={0} placeholder={String(roll.width_standard ?? "")} /></Isian>
+                        <Isian label="Gsm sebenarnya"><DecimalInput data-testid={`roll-gsm-${roll.id}`} value={gsm} onChange={setGsm} min={0} placeholder={tampilAngka(roll.gsm_standard)} /></Isian>
+                        <Isian label="Lebar sebenarnya, cm"><DecimalInput data-testid={`roll-width-${roll.id}`} value={width} onChange={setWidth} min={0} placeholder={tampilAngka(roll.width_standard)} /></Isian>
                         <Isian label="Catatan"><input value={note} onChange={(e) => setNote(e.target.value)} className="field" placeholder="Boleh kosong" /></Isian>
                       </div>
                       {/* FASE C (D-10) — lengkapi identitas lot saat pemeriksaan (PS-10) */}

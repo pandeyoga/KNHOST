@@ -21,7 +21,7 @@ import { AlertTriangle, ArrowRight, CheckCircle2, Info } from "lucide-react";
 import DecimalInput from "./DecimalInput";
 import KNSelect from "./KNSelect";
 import useUomConversions, { SOURCE_LABEL } from "../hooks/useUomConversions";
-import { parseDecimal } from "../utils/decimalInput";
+import { parseDecimal, teksBaku } from "../utils/decimalInput";
 
 export default function UomInputConvert({
   productId = "", baseUnit = "", gramasi = null, lebar = null,
@@ -41,11 +41,11 @@ export default function UomInputConvert({
     const q = parseDecimal(qty);
     if (!unit || !Number.isFinite(q) || q <= 0) { setTrail(null); setWarn(""); return; }
     try {
-      const body = { qty: String(qty), from_unit: unit, to_unit: baseUnit || "" };
+      const body = { qty: teksBaku(qty), from_unit: unit, to_unit: baseUnit || "" };
       if (productId) body.product_id = productId;
       if (!productId && baseUnit) body.base_unit = baseUnit;
-      if (gramasi !== null && gramasi !== "") body.gramasi = String(gramasi);
-      if (lebar !== null && lebar !== "") body.lebar = String(lebar);
+      if (gramasi !== null && gramasi !== "") body.gramasi = teksBaku(gramasi);
+      if (lebar !== null && lebar !== "") body.lebar = teksBaku(lebar);
       const res = await convert(body);
       setTrail(res); setWarn("");
       if (onResult) onResult(res);

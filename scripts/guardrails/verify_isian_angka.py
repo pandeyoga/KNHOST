@@ -8,6 +8,14 @@ uang → `components/MoneyInput.jsx`. Keduanya mengirim teks bertitik ("120.5") 
 `type="number"` hanya untuk BILANGAN BULAT yang tidak pernah berkoma, dan setiap pemakaiannya terdaftar di `BULAT` dengan
 alasannya. Kunci = berkas + teks `data-testid` di kode ("" bila atributnya datang dari objek).
 
+Arti teks angka satu untuk seluruh layar, sama dengan server (`utils/decimalInput.js`, `core_utils.baca_angka`; tabel contoh
+bersama `frontend/src/utils/__tests__/contohAngka.json`). Pembaca lain memberi arti lain dan menyimpan angka yang salah:
+`parseFloat("60,5")` = 60, `parseFloat("1.400,5")` = 1,4, `Number("1.400,5".replace(",", "."))` = NaN lalu 0. Karena itu dilarang:
+  · `parseFloat(…)`, `.replace(",", ".")`, dan `Number(e.target.value)` pada isian teks → `parseDecimal` / `parseMoney`;
+  · `<input inputMode="decimal">` mentah → `DecimalInput` / `MoneyInput`;
+  · nilai awal isian `String(angka)` di berkas yang memakai isian bersama: String(1.234) = "1.234" = seribu lebih → `teksBaku(angka)`.
+Pengecualian beralasan ada di `LAIN`.
+
 Pakai:
     python scripts/guardrails/verify_isian_angka.py
     python scripts/guardrails/verify_isian_angka.py --self-test
@@ -69,6 +77,20 @@ BULAT = {
     "features/wms/location/StructureEditor.jsx": {"`${testId}-capacity`": "kapasitas dalam roll"},
     "features/wms/warehouses/WarehouseCreateModal.jsx": {"wh-form-bin_capacity": "kapasitas dalam roll"},
 }
+KOORD, RADIO = "koordinat peta bertitik, disalin dari peta", "setelan radio reader: pembacanya sendiri, tidak menyangkut stok atau uang"
+LAIN = {   # berkas → {jenis: alasan}
+    "features/hr/AttendanceSetupView.jsx": {"parseFloat": KOORD, "mentah": KOORD},
+    "features/rfid/U300RadioForm.jsx": {"mentah": RADIO},
+    "features/rfid/u300RadioProfile.js": {"replace": RADIO},
+}
+PEMBACA = {"utils/decimalInput.js", "utils/parseMoney.js", "components/DecimalInput.jsx", "components/MoneyInput.jsx"}
+ANGKA = (r"(?:qty|quantity|pct|percent|rate|persen|yards?|kg|meters?|length|panjang|berat|weight|lebar|width|gsm|gramasi|price|harga|amount|"
+         r"nominal|jumlah|factor|tariff|tarif|cost|biaya|moq|ppi|susut|waste|score|target|actual|tolerance|limit|dpp|ppn|bobot|nilai|sisa|remaining|capacity|received|units_total|tol)")
+RE_PARSE = re.compile(r"\bparseFloat\(")
+RE_KOMA = re.compile(r"\.replace\(\s*(?:\",\"|','|/,/g?)\s*,\s*(?:\"\.\"|'\.')\s*\)")
+RE_NUM = re.compile(r"\b(?:Number|parseFloat)\(\s*\w+\.target\.value")
+RE_BERSAMA = re.compile(r"import (?:DecimalInput|MoneyInput)\b|import \{[^}]*\bAngka\b")
+RE_STRING = re.compile(r"\bString\(\s*(?:\w+(?:\?\.|\.))*\w*" + ANGKA + r"(?:_(?!(?:date|at|id|name|new|type|mode|basis|uom|unit|status|reason|note)(?:_|\b))\w+)?\s*(?:(?:\?\?|\|\|)[^()]*)?\)(?!\s*(?:\.|===|!==|\)\s*\.))", re.I)
 RE_INPUT = re.compile(r"<(?:input|Input)\b")
 RE_TIPE = re.compile(r"\btype=(?:[\"']number[\"']|\{[^{}]*[\"'`]number[\"'`][^{}]*\})")
 RE_TESTID = re.compile(r"\bdata-testid=(?:\"([^\"]*)\"|\{((?:[^{}]|\{[^{}]*\})*)\})")
@@ -86,11 +108,41 @@ def temuan(text: str) -> list[tuple[int, str]]:
     return hasil
 
 
+def pembaca_lain(rel: str, text: str) -> list[tuple[int, str, str]]:
+    """[(nomor baris, jenis, penggantinya)] teks angka yang dibaca atau ditulis di luar pembaca bersama."""
+    if rel in PEMBACA:
+        return []
+    code, hasil = strip_comments(text), []
+    baris = lambda i: code[:i].count("\n") + 1  # noqa: E731
+    for m in RE_PARSE.finditer(code):
+        hasil.append((baris(m.start()), "parseFloat", "pakai parseDecimal (utils/decimalInput)"))
+    for m in RE_KOMA.finditer(code):
+        hasil.append((baris(m.start()), "replace", "pakai parseDecimal atau parseMoney, jangan menukar koma sendiri"))
+    for m in RE_INPUT.finditer(code):
+        isi = atribut(code, m.end())
+        if re.search(r"\binputMode=[\"']decimal[\"']", isi):
+            hasil.append((baris(m.start()), "mentah", SARAN))
+        elif RE_NUM.search(isi) and not re.search(r"\btype=[\"'](?:number|range)[\"']", isi):
+            hasil.append((baris(m.start()), "Number", SARAN))
+    for m in re.finditer(r"\bparse(?:Decimal|Money)\(\s*String\(", code):
+        hasil.append((baris(m.start()), "String", "berikan nilainya langsung: angka tidak ditafsirkan ulang, String(1.234) terbaca seribu lebih"))
+    if RE_BERSAMA.search(code):
+        for m in RE_STRING.finditer(code):
+            hasil.append((baris(m.start()), "String", f"{m.group(0)}: pakai teksBaku(…) supaya pecahan tiga angka tidak terbaca ribuan"))
+    return sorted(hasil)
+
+
 def main() -> int:
-    g = Guard("INV-UI-16", "isian berkoma lewat DecimalInput/MoneyInput; type=\"number\" hanya bilangan bulat terdaftar")
+    g = Guard("INV-UI-16", "isian berkoma lewat DecimalInput/MoneyInput, teks angka dibaca satu pembaca; type=\"number\" hanya bilangan bulat terdaftar")
     ada: dict[str, set[str]] = {}
+    terpakai: set[tuple[str, str]] = set()
     for rel, text in iter_sources(lambda rel: False):
         g.bump()
+        for baris, jenis, saran in pembaca_lain(rel, text):
+            if jenis in LAIN.get(rel, {}):
+                terpakai.add((rel, jenis))
+            else:
+                g.add(f"{rel}:{baris} [{jenis}] {saran}")
         for baris, tid in temuan(text):
             ada.setdefault(rel, set()).add(tid)
             if tid not in BULAT.get(rel, {}):
@@ -99,6 +151,10 @@ def main() -> int:
         for tid in daftar:
             if tid not in ada.get(rel, set()):
                 g.add(f"BULAT[{rel}][{tid or 'tanpa data-testid'}] sudah tidak ada di kode: hapus dari daftar")
+    for rel, daftar in LAIN.items():
+        for jenis in daftar:
+            if (rel, jenis) not in terpakai:
+                g.add(f"LAIN[{rel}][{jenis}] sudah tidak ada di kode: hapus dari daftar")
     return g.finish()
 
 
@@ -117,7 +173,22 @@ def self_test() -> int:
     cek("isian teks, isian bersama, dan sumbu grafik tidak dihitung",
         temuan('<input type="text" /><DecimalInput data-testid="a" /><XAxis type="number" />') == [])
     cek("komentar tidak dihitung", temuan('/* <input type="number" /> */ // <input type="number" />') == [])
-    cek("setiap pengecualian punya alasan", all(a.strip() for d in BULAT.values() for a in d.values()))
+    jenis = lambda rel, t: [x[1] for x in pembaca_lain(rel, t)]  # noqa: E731
+    cek("parseFloat dan tukar koma tertangkap", jenis("a.jsx", 'const a = parseFloat(qty) || 0;\nconst b = Number(String(v).replace(",", "."));') == ["parseFloat", "replace"])
+    cek("koma ditukar lewat pola juga tertangkap", jenis("a.jsx", "x.replace(/,/g, '.')") == ["replace"])
+    cek("pembaca bersama sendiri dan komentar tidak dihitung",
+        jenis("utils/decimalInput.js", "parseFloat(x)") == [] and jenis("a.jsx", "// parseFloat(x)\n/* parseFloat(y) */") == [])
+    cek("isian berpapan angka desimal yang mentah tertangkap", jenis("a.jsx", '<input inputMode="decimal" value={q} />') == ["mentah"])
+    cek("Number(e.target.value) pada isian teks tertangkap, pada bilangan bulat dan geseran tidak",
+        jenis("a.jsx", "<input value={q} onChange={(e) => set(Number(e.target.value))} />") == ["Number"]
+        and jenis("a.jsx", '<input type="number" onChange={(e) => set(Number(e.target.value))} /><input type="range" onChange={(e) => set(Number(e.target.value))} />') == [])
+    awal = 'import DecimalInput from "./DecimalInput";\n'
+    cek("nilai awal String(angka) tertangkap di berkas berisian bersama",
+        jenis("a.jsx", awal + "useState(String(line.quantity ?? \"\")); f(String(row.unit_price)); g(String(l.qty_remaining || 0));") == ["String"] * 3)
+    cek("angka yang dijadikan teks lalu dibaca ulang tertangkap", jenis("a.jsx", 'parseDecimal(String(qty ?? ""))') == ["String"])
+    cek("String(angka) yang bukan nilai isian dibiarkan",
+        jenis("a.jsx", awal + "String(amount).trim(); String(unit); String(form.qty) === x; String(b.target_date || 1);") == [] and jenis("a.jsx", "String(row.qty)") == [])
+    cek("setiap pengecualian punya alasan", all(a.strip() for t in (BULAT, LAIN) for d in t.values() for a in d.values()))
     print(f"{G if not gagal else R}  SELF-TEST {'HIJAU' if not gagal else 'MERAH'} ({gagal} gagal){X}")
     return gagal
 

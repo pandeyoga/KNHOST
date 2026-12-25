@@ -16,6 +16,7 @@ import MyIncentiveCard from "../incentive/MyIncentiveCard";
 import { MyLeaveCard } from "./MyLeaveCard";
 import { MyKpiCard } from "./MyKpiCard";
 import MyDesignerKpiSection, { showMyDesignerKpi } from "./MyDesignerKpiSection";
+import { parseDecimal } from "../../utils/decimalInput";
 
 // Audit UI 24 Okt (140): nilai mentah ("tetap", "TK0", "2023-01-15") → label manusiawi.
 const EMP_TYPE_LABEL = { tetap: "Tetap", kontrak: "Kontrak", harian: "Harian", borongan: "Borongan" };
@@ -159,7 +160,7 @@ export default function EmployeeSelfService({ currentUser }) {
     }
   }
 
-  const totalAllowance = (emp?.allowances || []).reduce((s, a) => s + (parseFloat(a.amount) || 0), 0);
+  const totalAllowance = (emp?.allowances || []).reduce((s, a) => s + (parseDecimal(a.amount) || 0), 0);
 
   return (
     <div data-testid="ess-view" className="view-container">

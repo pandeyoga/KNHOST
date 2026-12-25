@@ -5,6 +5,7 @@ import { formatCurrency, formatPct } from "../../utils/formatters";
 import KNDatePicker from "@/components/KNDatePicker";
 import MoneyInput from "@/components/MoneyInput";
 import DecimalInput from "../../components/DecimalInput";
+import { parseDecimal } from "../../utils/decimalInput";
 
 /**
  * §3-B — SATU komponen permintaan harga khusus, dipakai di 4 pintu (POS, detail SO,
@@ -33,7 +34,7 @@ export default function SpecialPriceRequestForm({ product, customer, entityId = 
   const [err, setErr] = useState("");
   const [done, setDone] = useState(null);
   const fileRef = useRef(null);
-  const priceNum = parseFloat(price);
+  const priceNum = parseDecimal(price);
 
   useEffect(() => {
     if (!(priceNum > 0) || !product?.id) { setHint(null); return undefined; }
@@ -56,7 +57,7 @@ export default function SpecialPriceRequestForm({ product, customer, entityId = 
     try {
       const { data: draft } = await axios.post(`${API}/price-approvals`, {
         customer_id: customer.id, product_id: product.id, requested_price: priceNum,
-        min_quantity: parseFloat(minQty) || 0, valid_until: standing ? (validUntil || "") : "",
+        min_quantity: parseDecimal(minQty) || 0, valid_until: standing ? (validUntil || "") : "",
         reason: reason || "", submit_now: false, entity_id: entityId || "",
         scope: standing ? "standing" : "order", so_id: soId || "",
       });

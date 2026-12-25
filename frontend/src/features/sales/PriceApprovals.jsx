@@ -34,6 +34,7 @@ import { apiErrorText } from "../../utils/apiError";
 import { MUAT_ULANG_EVENT } from "../../utils/refreshSignal";
 import { hariSejak, lamaTunggu, nadaTunggu } from "../approvals/queueActions";
 import { discountInfo, requesterName } from "./priceApprovals/priceApprovalText";
+import { parseDecimal } from "../../utils/decimalInput";
 
 const STATUS = ["pending", "approved", "rejected", "draft", "superseded", "revoked", "cancelled"];
 const EMPTY_FORM = { customer_id: "", product_id: "", requested_price: "", min_quantity: "", valid_until: "", reason: "" };
@@ -150,7 +151,7 @@ export default function PriceApprovals({ currentUser = {}, focusDoc = null, onCl
 
   const submitForm = async (submitNow) => {
     setFormErr("");
-    const price = parseFloat(form.requested_price);
+    const price = parseDecimal(form.requested_price);
     if (!form.customer_id || !form.product_id) { setFormErr("Pilih pelanggan dan produk."); return; }
     if (!price || price <= 0) { setFormErr("Harga khusus harus lebih dari 0."); return; }
     setBusyId("form");
@@ -159,7 +160,7 @@ export default function PriceApprovals({ currentUser = {}, focusDoc = null, onCl
         await axios.patch(`${API}/price-approvals/${editId}`, {
           data: {
             requested_price: price,
-            min_quantity: parseFloat(form.min_quantity) || 0,
+            min_quantity: parseDecimal(form.min_quantity) || 0,
             valid_until: form.valid_until || "",
             reason: form.reason || "",
           },
@@ -169,7 +170,7 @@ export default function PriceApprovals({ currentUser = {}, focusDoc = null, onCl
           customer_id: form.customer_id,
           product_id: form.product_id,
           requested_price: price,
-          min_quantity: parseFloat(form.min_quantity) || 0,
+          min_quantity: parseDecimal(form.min_quantity) || 0,
           valid_until: form.valid_until || "",
           reason: form.reason || "",
           submit_now: !!submitNow,

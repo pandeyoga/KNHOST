@@ -26,6 +26,7 @@ import { PRICING_MODES, PPN_MODES } from "./intercoApi";
 import ProductSelect from "../../../components/ProductSelect";
 import MoneyInput from "../../../components/MoneyInput";
 import DecimalInput from "../../../components/DecimalInput";
+import { parseDecimal } from "../../../utils/decimalInput";
 
 export default function IntercoCreateModal({
   entities = [], currentEntityId = "", onClose, onCreated, canOverride = false, onOpenContract,
@@ -74,7 +75,7 @@ export default function IntercoCreateModal({
   // sampai isian wajib lengkap (PT penjual, PT pembeli berbeda, ≥1 baris produk ber-qty).
   const buyerOptions = entOptions.filter((o) => o.value !== seller);
   const sellerOptions = entOptions.filter((o) => o.value !== buyer);
-  const validLines = items.filter((it) => it.product_id && (parseFloat(it.quantity) || 0) > 0).length;
+  const validLines = items.filter((it) => it.product_id && (parseDecimal(it.quantity) || 0) > 0).length;
   // PK-30 — menyimpang dari bawaan: mode dipilih & berbeda dari pengaturan PT penjual, atau harga diketik.
   const pricingChanged = !!pricingMode && pricingMode !== defaults.pricing_mode;
   const ppnChanged = !!ppnMode && ppnMode !== defaults.ppn_mode;
@@ -89,18 +90,18 @@ export default function IntercoCreateModal({
     ? ` (${labelOf(PPN_MODES, defaults.ppn_mode) || defaults.ppn_mode})` : ""}` }, ...PPN_MODES];
 
   const subtotalPreview = items.reduce(
-    (s, it) => s + (parseFloat(it.quantity) || 0) * (parseFloat(it.unit_price) || 0), 0);
+    (s, it) => s + (parseDecimal(it.quantity) || 0) * (parseDecimal(it.unit_price) || 0), 0);
 
   const submit = async () => {
     setErr("");
     if (!seller || !buyer) { setErr("PT penjual dan pembeli wajib dipilih."); return; }
     if (seller === buyer) { setErr("PT penjual dan pembeli harus berbeda."); return; }
     const cleanItems = items
-      .filter((it) => it.product_id && (parseFloat(it.quantity) || 0) > 0)
+      .filter((it) => it.product_id && (parseDecimal(it.quantity) || 0) > 0)
       .map((it) => ({
         product_id: it.product_id,
-        quantity: parseFloat(it.quantity),
-        unit_price: !canOverride || it.unit_price === "" ? null : parseFloat(it.unit_price),
+        quantity: parseDecimal(it.quantity),
+        unit_price: !canOverride || it.unit_price === "" ? null : parseDecimal(it.unit_price),
       }));
     if (cleanItems.length === 0) {
       setErr("Minimal satu baris produk dengan jumlah > 0."); return;
