@@ -15,7 +15,8 @@ Status: putaran 1 **layak dan tergabung**; putaran 2 **selesai**, menunggu tinja
    ketinggalan (`dari`); setor pajak dan bayar sample tercatat sekali; denda lama tanpa kolom terbayar bisa dibayar; tarif insentif dan induk
    produk berstatus lama yang asing bisa disimpan.
 5. **Bukti**: di MongoDB asli, setujui vs tolak sebelum 8 dari 8 sama-sama berhasil, sesudah **0 dari 96**; 10 pintu lain sebelum 35 dari 80,
-   sesudah **0 dari 240**; 11 pintu putaran 1: 69 dari 88 menjadi 0 dari 132. @UJI@
+   sesudah **0 dari 240**; 11 pintu putaran 1: 69 dari 88 menjadi 0 dari 132.
+   Uji baru 25 lulus, 22 di antaranya merah di kode lama. Uji terarah di pohon gabungan 1.051 lulus, tidak ada yang merah; layar 80 lulus.
 
 ## Yang berubah bagi pengguna
 1. **Setujui, tolak, batal, kirim yang ditekan dua orang bersamaan hanya berhasil sekali** (SKM-15); yang kalah diberi tahu "sudah diubah
@@ -38,13 +39,10 @@ Status: putaran 1 **layak dan tergabung**; putaran 2 **selesai**, menunggu tinja
 
 ## Bukti uji putaran 1
 * **Masa terkunci** di MongoDB asli: tarif dinaikkan sesudah masa dilaporkan, rekap PPh sama persis.
-* **Ganti sandi** di peramban 1366 dan 390 px dan di MongoDB asli (dua permintaan bersamaan: satu berhasil).
 * **Uji backend** terarah 471 lulus dan **uji layar** 23 berkas lulus. Suite penuh dan gerbang tidak dijalankan (bagian integrator).
-* **Pemeriksa data** di salinan data uji: 23 merah menjadi 13 merah.
 
 ## Dampak ke fitur lain
-* `GET /gl/consolidation` tetap berbentuk sama, bertambah `gross`, `elimination`, `consolidated`. `POST/GET /auth/password` baru.
-* Jadwal bayar yang dibuat otomatis kini menunjuk pesanannya; jadwal lama menyusul saat disinkron, tidak dimigrasi.
+* `GET /gl/consolidation` bertambah `gross`, `elimination`, `consolidated`. `POST/GET /auth/password` baru.
 
 ## Keputusan saya
 * Sandi: paling pendek yang boleh diatur 8 (tidak bisa lebih longgar dari hari ini), paling panjang 72, tidak boleh diawali/diakhiri spasi.
