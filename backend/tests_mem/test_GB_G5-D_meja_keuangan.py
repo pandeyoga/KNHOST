@@ -17,7 +17,7 @@ async def dunia(aplikasi, db):
     pesanan = []
     for eid in (PT_PESANAN, PT_SJ):
         for i in range(230):
-            pesanan.append({"id": f"so_{eid}_{i}", "number": f"MK-{i:03d}", "status": "confirmed", "entity_id": eid, "customer_id": f"cus_mk_{i}",
+            pesanan.append({"id": f"so_{eid}_{i}", "number": f"MK-{eid[-2:]}-{i:03d}", "status": "confirmed", "entity_id": eid, "customer_id": f"cus_mk_{i}",
                             "customer_name": f"Toko MK {i}", "is_pkp": True, "ppn_amount": 11000, "dpp": 100000, "grand_total": 111000,
                             "payment_status": "unpaid", "created_at": f"2026-01-01T{i // 60:02d}:{i % 60:02d}:00+00:00", "items": []})
     await db.sales_orders.insert_many(pesanan)
