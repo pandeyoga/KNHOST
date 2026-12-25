@@ -27,7 +27,7 @@ jendela pesanan, HP › Lainnya › Retur Penjualan, dan kartu pesanan HP. Form 
    pengganti lagi. Bila saldonya gagal kembali, pesanannya tidak jadi batal. Uang lain di pesanan itu tetap menjadi titipan.
 4. **Server mati di tengah**: proses uang, "Selesaikan" gaya lama, dan pembalikannya menyimpan niat (`services/niat.py`) dan diteruskan sendiri
    sesudah 10 menit, atau langsung lewat "Lengkapi" atau tombol yang sama. Pembagiannya dinilai ulang; barang, nota, dan uang tidak kembar.
-5. **Penerimaan roll yang terputus** tampil di Posting Gagal sesudah 10 menit dengan sebabnya; "Lanjutkan" menuntaskannya dari langkah terakhir.
+5. **Penerimaan roll yang terputus** tampil di Posting Gagal sesudah 10 menit dengan sebabnya; "Lanjutkan" menuntaskannya. Tahap barang ikut tulisan pindainya.
 6. Retur gaya lama yang nota atau saldonya gagal tercatat tidak lagi berstatus selesai. Tolak menunggu proses uang yang belum tuntas.
 7. Istilah "Store Credit" di layar retur, meja Finance, HP, status, dan cetakan menjadi **"Saldo pelanggan"**; nama akun tetap.
 
@@ -36,11 +36,11 @@ jendela pesanan, HP › Lainnya › Retur Penjualan, dan kartu pesanan HP. Form 
 * Retur baru memakai alur ringkas (`returns.alur_dua_tahap` bawaan nyala, tetap bisa dimatikan per PT). Retur yang sudah ada tidak pindah alur.
 
 ## Bukti uji
-* Putaran 3, backend pada pohon akhir: uji G6-C dan linimasa status 84 lulus, retur dan nota 281 lulus, batal/saldo/niat/indeks kunci 187 lulus, tanpa gagal.
-  Pada kode sebelum putaran ini: uang bersamaan 10 gagal, batal pengganti 4 gagal, penerimaan terputus 2 gagal. Layar: 17 berkas, 118 lulus.
+* Putaran 3 pada pohon akhir, tanpa gagal: uji G6-C dan catatan kejadian 134 lulus; retur, nota, dan koreksi 362 lulus; layar 17 berkas,
+  118 lulus. Pada kode sebelumnya: uang bersamaan 10 gagal, batal pengganti 4 gagal, penerimaan terputus 2 gagal.
 * MongoDB asli: dua retur bersamaan 16 kali (jeda 0/100/200/400 ms) 0 salah; kode lama 4 dari 4 salah. Batal pengganti lewat HTTP: buku persis kembali.
-* MongoDB asli, server dimatikan sebelum tiap tulisan (`scripts/uji_mati/retur.py`, 8 jalur, semua titik) lalu diteruskan: lulus. Itu dijalankan
-  sebelum gabungan terakhir; sesudahnya 14 titik contoh dari 4 jalur, lulus.
+* MongoDB asli, server dimatikan sebelum tiap tulisan (`scripts/uji_mati/retur.py`, 8 jalur) lalu diteruskan: lulus. Ulangannya menemukan tahap
+  barang yang tertinggal (kini ditulis bersama pindainya) dan pemeriksa saldo gudang di skrip yang keliru kolom (dibetulkan, lalu diulang di pohon akhir).
 * Penjaga pintu status, klaim atomik, dan cakupan posting: 0 pelanggaran. `gate.sh` dan uji penuh tidak dijalankan.
 * Peramban 1366 dan 390 px: istilah baru tampil di daftar dan rincian retur. Isian rekening saat "Lengkapi" hanya lewat uji layar.
 
