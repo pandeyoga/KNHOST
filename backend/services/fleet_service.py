@@ -125,10 +125,20 @@ async def samakan_jalan(delivery_id: str) -> None:
 
 async def availability(scope: Dict[str, Any], entity_id: Optional[str], saring_aset: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """`saring_aset` (G4-A) — ikut sertakan kendaraan dari daftar aset; dibaca lewat satu pintu `kendaraan_service.daftar`."""
-    from services.logistics_service import list_drivers
     from services import kendaraan_service
     vehicles = await list_vehicles(scope) if saring_aset is None else await kendaraan_service.daftar(scope, saring_aset)
-    akun = await list_drivers(entity_id or "")
+    drivers = await daftar_sopir(scope, entity_id or "")
+    vsum = {s: sum(1 for v in vehicles if v.get("status") == s) for s in VEHICLE_STATUSES}
+    dsum = {"available": sum(1 for d in drivers if d["status"] == "available"), "on_trip": sum(1 for d in drivers if d["status"] == "on_trip")}
+    return {"vehicles": vehicles, "drivers": drivers, "vehicle_summary": vsum, "driver_summary": dsum,
+            "vehicle_statuses": VEHICLE_STATUSES, "vehicle_types": VEHICLE_TYPES}
+
+
+async def daftar_sopir(scope: Dict[str, Any], entity_id: str = "") -> List[Dict[str, Any]]:
+    """Akun sopir + yang sedang di jalan sampai tanggal berapa. Nomor kirimannya hanya bila terjangkau pembacanya (`scope`)."""
+    from services.logistics_service import list_drivers
+    from services import kendaraan_service
+    akun = await list_drivers(entity_id)
     busy = await kendaraan_service.di_jalan("driver_user_id", [u["id"] for u in akun])      # P1-B — PT mana pun, sama dengan yang memutusnya
     terlihat = set(await db.logistics_deliveries.distinct("id", {"$and": [scope or {}, {"id": {"$in": [b["id"] for b in busy.values()]}}]})) if busy else set()
     drivers = []
@@ -138,7 +148,4 @@ async def availability(scope: Dict[str, Any], entity_id: Optional[str], saring_a
         drivers.append({**u, "status": "on_trip" if b else "available",
                         "status_label": "Dalam perjalanan" if b else "Tersedia", "jalan_sampai": (b or {}).get("sampai", ""),
                         "current_delivery_id": buka.get("id", ""), "current_delivery_no": buka.get("number", "")})
-    vsum = {s: sum(1 for v in vehicles if v.get("status") == s) for s in VEHICLE_STATUSES}
-    dsum = {"available": sum(1 for d in drivers if d["status"] == "available"), "on_trip": sum(1 for d in drivers if d["status"] == "on_trip")}
-    return {"vehicles": vehicles, "drivers": drivers, "vehicle_summary": vsum, "driver_summary": dsum,
-            "vehicle_statuses": VEHICLE_STATUSES, "vehicle_types": VEHICLE_TYPES}
+    return drivers

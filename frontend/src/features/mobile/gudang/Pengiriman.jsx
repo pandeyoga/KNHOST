@@ -15,7 +15,7 @@ import DeliveryDetailModal from "../../logistics/DeliveryDetailModal";
 import { carrierText, statusLabelOf } from "../../logistics/logisticsApi";
 import { ChipSaring, KartuKerja, Keadaan, cocokCari, useMuat } from "./bagian";
 
-const JALAN = ["prepared", "loaded", "in_transit", "failed"];
+const BAGIAN = { prepared: "siap", loaded: "siap", in_transit: "jalan", failed: "jalan" };
 const banyak = (s) => (s.products || []).map((p) => `${p.product_name} ${formatQty(p.qty)} ${p.unit}`).slice(0, 2).join(", ") + ((s.products || []).length > 2 ? `, dan ${s.products.length - 2} lagi` : "");
 
 export default function Pengiriman({ user, muatan, selesaiMuatan }) {
@@ -29,21 +29,22 @@ export default function Pengiriman({ user, muatan, selesaiMuatan }) {
   useEffect(() => {
     if (!muatan) return;
     if (muatan.shipment_id) setBuat(muatan.shipment_id);
-    if (muatan.ref?.id) { setBagian("jalan"); setPilih(muatan.ref.id); }
+    if (muatan.ref?.id) { setBagian(""); setPilih(muatan.ref.id); }
     selesaiMuatan?.();
   }, [muatan]);   // eslint-disable-line react-hooks/exhaustive-deps
   const segarkan = () => { tunggu.muat({ quiet: true }); kiriman.muat({ quiet: true }); };
-  const jalan = kiriman.baris.filter((d) => JALAN.includes(d.status));
+  const per = (k) => kiriman.baris.filter((d) => (BAGIAN[d.status] || "selesai") === k);
   const sumber = bagian === "tunggu" ? tunggu : kiriman;
-  const isi = (bagian === "tunggu" ? tunggu.baris : bagian === "jalan" ? jalan : kiriman.baris.filter((d) => !JALAN.includes(d.status)))
+  const isi = (bagian === "tunggu" ? tunggu.baris : per(bagian))
     .filter((s) => cocokCari(q, s.shipment_no, ...(s.shipment_nos || []), s.order_number, s.customer_name, s.warehouse_name, s.number, s.courier_name, s.driver_name));
   return (
     <div className="space-y-3" data-testid="hp-pengiriman">
       <SearchInput value={q} onChange={setQ} placeholder="Cari pelanggan atau surat jalan" ariaLabel="Cari pengiriman" testId="hp-pengiriman-cari" className="kn-search-touch" />
       <ChipSaring testId="hp-pengiriman-bagian" nilai={bagian} onPilih={setBagian} pilihan={[
-        { key: "tunggu", label: "Belum dikirim", n: tunggu.baris.length }, { key: "jalan", label: "Sedang diantar", n: jalan.length }, { key: "selesai", label: "Sudah sampai" }]} />
+        { key: "tunggu", label: "Belum dikirim", n: tunggu.baris.length }, { key: "siap", label: "Disiapkan", n: per("siap").length },
+        { key: "jalan", label: "Sedang diantar", n: per("jalan").length }, { key: "selesai", label: "Sudah sampai" }]} />
       <Keadaan muat={sumber} apa={bagian === "tunggu" ? "surat jalan" : "pengiriman"} jumlah={isi.length} saring={Boolean(q.trim())} onReset={() => setQ("")}
-        kosong={{ tunggu: "Semua surat jalan sudah punya pengiriman.", jalan: "Tidak ada yang sedang diantar.", selesai: "Belum ada yang sampai." }[bagian]} testId="hp-pengiriman-daftar">
+        kosong={{ tunggu: "Semua surat jalan sudah punya pengiriman.", siap: "Tidak ada yang sedang disiapkan.", jalan: "Tidak ada yang sedang diantar.", selesai: "Belum ada yang sampai." }[bagian]} testId="hp-pengiriman-daftar">
         <div className="space-y-2">
           {isi.map((s) => (bagian === "tunggu" ? (
             <KartuKerja key={s.id} testId={`hp-kirim-${s.id}`} className={tunggu.segar(s.id)} judul={s.customer_name} pt={s.entity_id}

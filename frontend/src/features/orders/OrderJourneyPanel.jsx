@@ -19,7 +19,8 @@ import ErrorNotice from "../../components/ErrorNotice";
 import { BilahMaju, Kotak, Pesan } from "../../components/Kotak";
 import { IconButton } from "../../components/Button";
 import StatusBadge from "../../components/StatusBadge";
-import { formatCurrency, formatQty } from "../../utils/formatters";
+import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
+import { carrierText } from "../logistics/logisticsApi";
 import { apiErrorText } from "../../utils/apiError";
 import { orderJourney } from "../sales_admin/workDeskApi";
 import { openLogistics } from "../logistics/logisticsDeepLink";
@@ -211,13 +212,11 @@ export default function OrderJourneyPanel({ orderId, orderNumber, currentUser })
                          tone={l.status === "delivered" || l.status === "completed" ? "success" : l.status === "failed" ? "danger" : "warning"} />
                      </span>
                      <span className="text-fs-12 text-kn-text-2">
-                       {l.mode === "expedition" ? `${l.courier_name || "Ekspedisi"} · resi ${l.tracking_no || "—"}`
-                         : l.mode === "self_pickup" ? `Diambil pelanggan${l.pickup_date ? ` · tgl ${l.pickup_date}` : ""}`
-                         : `Armada sendiri · ${l.vehicle_plate || "—"} · ${l.driver_name || "—"}`}
+                       {carrierText(l)}
                        {l.mode === "self_pickup" && l.pickup_code && (
                          <b className="ml-1 tracking-widest text-kn-special-text" data-testid={`journey-pickup-code-${l.id}`}>kode pickup {l.pickup_code}</b>
                        )}
-                       {l.eta ? ` · ETA ${l.eta}` : ""}
+                       {l.eta ? ` · perkiraan tiba ${formatDate(l.eta)}` : ""}
                      </span>
                      {l.last_position && (
                        <span className="text-fs-12 text-kn-text-2">Posisi terakhir: <b>{l.last_position.location}</b> ({String(l.last_position.at).slice(0, 16).replace("T", " ")})</span>
