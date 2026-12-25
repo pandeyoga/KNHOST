@@ -141,6 +141,49 @@ async def test_M5_kembali_ke_status_sebelumnya(klien, db, dunia, mesin, siapkan)
         assert await _keadaan(db, c) == utuh, k
 
 
+async def test_M5b_gagal_di_tengah_tampil_dengan_sebabnya(klien, db, dunia, siapkan, monkeypatch):
+    """G7-T — pesanannya sudah turun lalu notanya gagal terbit: Kunci Saga menyebut sebabnya seketika, tidak menunggu 10 menit.
+    Dulu kuncinya tidak didaftarkan, jadi tanda gagalnya tidak tertulis."""
+    from fastapi import HTTPException
+    from services import kendala_ambil as ka, niat
+    c = await eskalasi(db, await siapkan(faktur=True))
+
+    async def macet(*_a, **_k):
+        raise HTTPException(status_code=409, detail="nota belum bisa terbit")
+    with monkeypatch.context() as m:
+        m.setattr(ka, "_nota", macet)
+        assert (await putuskan(klien, dunia, c)).status_code == 409
+    kunci = (await _tugas(db, c))["saga_lock"]
+    assert kunci.get("failed_at") and "nota belum bisa terbit" in kunci.get("error", ""), kunci
+    await _tm._tuakan(db)
+    await niat.sapu()
+    assert (await _keadaan(db, c))["putusan"][:3] == ("resolved", False, 50)
+
+
+async def test_M5c_proses_beku_berhenti_sesudah_diteruskan(klien, db, dunia, siapkan, monkeypatch):
+    """G7-T — prosesnya beku sebelum menerbitkan nota, pelanjut menuntaskan, lalu prosesnya bangun: 409 tanpa menulis lagi."""
+    from services import kendala_ambil as ka, niat, pegangan
+    c, asli, dilihat = await eskalasi(db, await siapkan(faktur=True)), ka._nota, {}
+
+    async def beku(*a, **k):
+        if not dilihat:
+            lk = pegangan._lingkup.get()
+            for p in lk.isi:
+                p.mono -= 700
+                p.jam -= 700
+            dilihat.update(isi=len(lk.isi))
+            await _tm._tuakan(db)
+            await db.order_work_locks.delete_many({})
+            await niat.sapu()
+            dilihat.update(utuh=await _keadaan(db, c))
+        return await asli(*a, **k)
+    monkeypatch.setattr(ka, "_nota", beku)
+    r = await putuskan(klien, dunia, c)
+    assert dilihat["isi"] == 1 and dilihat["utuh"]["putusan"][:3] == ("resolved", False, 50), dilihat
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "PROSES_DITERUSKAN", r.text
+    assert await _keadaan(db, c) == dilihat["utuh"]
+
+
 # ── 2. ditekan lagi, dan yang terjadi di antaranya ──────────────────────────────────────────────────────────────────
 async def _sudah_turun(db, c):
     return (await _p.so_kini(db, c["so"]))["grand_total"] < 1_900_000 and "saga_lock" in await _tugas(db, c)

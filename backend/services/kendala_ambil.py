@@ -26,7 +26,7 @@ from input_rules import optional_reason, require_qty
 from services import atomic_claim as saga
 from services import koreksi_sesudah_retur as ksr
 from services import outbound_task_state as ots
-from services import pintu_status
+from services import pegangan, pintu_status
 from services.kunci_pesanan import kunci_pesanan
 
 AKSI, COLL, KERJA = "outbound_escalation_resolve", "wms_tasks", "putusan kendala ambil"
@@ -231,6 +231,7 @@ async def _mulai(task: Dict[str, Any], minta: Dict[str, Any], actor: Dict[str, A
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     if not milik:
         raise HTTPException(status_code=409, detail=PESAN_LAIN)
+    pegangan.pegang_kunci(COLL, milik)   # G7-T — didetakkan, dan berhenti menulis bila sudah diteruskan proses lain
     if tulis:
         try:
             await _turunkan_pesanan(order, milik, tulis)

@@ -1,5 +1,5 @@
 # G7-T — Tahan mati di tengah transaksi
-Status: **SELESAI DENGAN CATATAN**, putaran 2 (hasil tinjauan). Dasar `e87c7ec2`, cabang `kerja/G7-T`, memuat cabang utama `c2f59141`. Jalur uang dan stok; menunggu tinjauan.
+Status: **SELESAI DENGAN CATATAN**, putaran 2 (hasil tinjauan). Dasar `e87c7ec2`, cabang `kerja/G7-T`, memuat cabang utama `55fbe42f`. Jalur uang dan stok; menunggu tinjauan.
 ## Yang berubah bagi pengguna
 1. **Server mati di tengah simpan tidak lagi meninggalkan uang/stok separuh** di alur pada tabel di bawah. Niat ditulis dulu; sesudah 10 menit
    prosesnya diteruskan sendiri (saat server menyala, lalu tiap 10 menit) atau lewat tombol **Lanjutkan**. Hasilnya satu.
@@ -26,7 +26,7 @@ Status: **SELESAI DENGAN CATATAN**, putaran 2 (hasil tinjauan). Dasar `e87c7ec2`
   `kill -9` lain: kirim 29, PR ke PO 10, uang muka pemasok 9 dan karyawan 12; contoh kwitansi 11, PR ke makloon 8, makloon kirim 9 dan terima 9.
 * **Diulang selama gabungan bertahap** (beku, semua titik): surat jalan armada terbit 70, QC retur 35 dan rusak 23, koreksi roll 19, perubahan pesanan 31, PR ke PO 10; titik contoh:
   batal surat jalan 6, kirim 9, terima langsung 8, makloon kirim 9 dan terima 12, PR ke makloon 9, batal order makloon 10, batal pesanan 9, uang retur 9 dan pembalikannya 6.
-  Pada pohon akhir hanya contoh: kirim 6, makloon kirim 4, batal pesanan 4, titipan dobel, Terima Hasil dua kali. Yang lain terakhir diuji satu sampai beberapa gabungan sebelumnya.
+  Pohon akhir, titik contoh: kirim 3, makloon kirim 2, PR ke PO 2, PR ke makloon 3, pesanan 2, batal order makloon 2, barang kurang 6; titipan dobel, Terima Hasil dua kali.
 ## Uji
 * Baru: `test_GB_G7T_pegangan.py`, `..._uang_dobel.py`, `..._impor_lokal.py`, `..._saldo_tertinggal.py`; `..._titik_mati.py` mengulang tiap titik dengan cara mati dan beku.
   Terhadap kode sebelum putaran 2, 14 di antaranya merah; tanpa pencocok saldo, 8 merah.
@@ -37,7 +37,8 @@ Status: **SELESAI DENGAN CATATAN**, putaran 2 (hasil tinjauan). Dasar `e87c7ec2`
 ## Cara kerja pagar (satu tempat: `backend/services/pegangan.py`, dipasang `db.py` dan `server.py`)
 * Detak tiap 30 detik memperpanjang `saga_lock.started_at` atau `niat_transaksi.updated_at` (`saga_lock.sejak` = permintaan pertama). Tiap tulisan selama memegang
   kunci membandingkan jam sejak detak terakhir. Kurang dari 40 detik: jalan tanpa kueri tambahan. Lebih: tanya dulu; bukan miliknya lagi → 409 `PROSES_DITERUSKAN`.
-* `release`, `mark_failed`, catatan langkah, dan tulisan akhir selalu bersyarat token; tidak ada lagi kunci hantu tanpa pemilik. **Yang tidak tertutup:** beku tepat di antara pemeriksaan jam dan sampainya tulisan itu di basis data, lebih dari 9 menit. Satu tulisan bisa lolos.
+* `release`, `mark_failed`, catatan langkah, dan tulisan akhir selalu bersyarat token; tidak ada lagi kunci hantu tanpa pemilik.
+* **Yang tidak tertutup:** beku tepat di antara pemeriksaan jam dan sampainya tulisan itu di basis data, lebih dari 9 menit. Satu tulisan bisa lolos.
 ## Data yang terlanjur salah (tidak ada yang jalan otomatis)
 * Pemeriksa (hanya membaca): lapisan `terhenti` di `scripts/verify_data_integrity.py`, INV-HENTI-01…08 (UANG-12). Perbaikannya:
   `scripts/fix_data_2026_12_24_putus_di_tengah.py` hanya melihat; `--apply` menulis, `--undo` mengembalikan. Saldo kredit minus dan antar-PT batal sebelah hanya dilaporkan.
@@ -46,8 +47,8 @@ Status: **SELESAI DENGAN CATATAN**, putaran 2 (hasil tinjauan). Dasar `e87c7ec2`
   memanggil `pegangan.pegang_kunci`. Koleksi baru `niat_transaksi`; kolom baru `belah_tertunda` di roll. `services/saldo_tertinggal.py` berjalan
   tiap pengambilalihan dan pelepasan kunci oleh Admin, hanya untuk barang yang tersentuh sejak proses itu mulai dan benar berbeda.
 * `release`/`mark_failed` tanpa token hanya mengenai kunci yang dipegang permintaan itu sendiri; kunci orang lain dibiarkan. Kunci yang dipasang
-  sendiri oleh G6-B (persetujuan perubahan) dan G6-C (uang retur, saldo kredit) didaftarkan di sini.
-  `test_GB_G7T_impor_lokal.py` menolak kunci yang lupa didaftarkan dan impor lokal yang membayangi impor atas (sebab galat 500).
+  sendiri oleh G6-B (persetujuan perubahan, putusan barang kurang) dan G6-C (uang retur, saldo kredit) didaftarkan di sini. Yang barang kurang sebelumnya
+  gagal tanpa sebab di Kunci Saga. `test_GB_G7T_impor_lokal.py` menolak kunci yang lupa didaftarkan dan impor lokal yang membayangi impor atas.
 * Surat jalan (G4-A) yang diterbitkan/dibatalkan lagi sesudah prosesnya mati: 409 sampai 3 menit tanpa detak, baru diteruskan. Kwitansi yang menunggu orang
   dilanjutkan dari kwitansinya; sampai diputuskan, kwitansi pertamanya tetap terlihat di daftar.
 ## Keputusan (bawaan aman, boleh diubah pemilik)
