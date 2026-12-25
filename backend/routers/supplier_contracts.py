@@ -16,7 +16,6 @@ from fastapi import APIRouter, HTTPException, Request
 from db import db
 from dependencies import audit, current_user, require_permission
 from entity_scope import entity_ctx, resolve_list_scope, resolve_requested_entity
-from core_utils import safe_doc
 from pagination import halaman_berstatus, is_paged, merge_query
 from services.cari_dokumen import saring_cari
 from schemas_contracts import (ContractStatusIn, MakloonPolicyIn, SupplierContractCreate,
@@ -64,7 +63,7 @@ async def list_contracts(request: Request, q: str = "", contract_type: str = "",
             hal["by_status"] = (await halaman_berstatus(request, db.supplier_contracts, flt, cari=cs.CARI, status_field="contract_type"))["by_status"]
         jenis = [x for x in contract_type.split(",") if x]
         dekat = merge_query(await saring_cari("supplier_contracts", dekat, q, cs.CARI), {"contract_type": {"$in": jenis}} if jenis else {})
-        return {**hal, "items": [safe_doc(r) for r in hal["items"]],
+        return {**hal, "items": [cs.untuk_layar(r) for r in hal["items"]],
                 "segera_berakhir": await db.supplier_contracts.count_documents(dekat)}
     return await cs.list_contracts(flt, q=q, limit=limit)
 

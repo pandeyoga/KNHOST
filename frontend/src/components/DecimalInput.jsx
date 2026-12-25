@@ -10,11 +10,16 @@
  *        min (validasi visual), suffix (label satuan), invalid (paksa state error).
  */
 import { isDecimalDraft, parseDecimal } from "../utils/decimalInput";
+import { isMasked, NOMINAL_MASK } from "../utils/formatters";
+import { PESAN_TERTUTUP } from "../utils/isianTertutup";
 
 export default function DecimalInput({
   value, onChange, placeholder = "", className = "field", disabled = false,
   suffix = "", min = null, invalid = false, ...rest
 }) {
+  if (isMasked(value)) {   // G2-D — tidak tampil untuk akun ini: hanya dibaca, nilainya tidak berubah saat disimpan
+    return <input {...rest} type="text" readOnly value={NOMINAL_MASK} title={PESAN_TERTUTUP} className={`${className} text-kn-text-2`} />;
+  }
   const text = value === null || value === undefined ? "" : String(value);
   const numeric = parseDecimal(text);
   const belowMin = min !== null && text !== "" && !Number.isNaN(numeric) && numeric < min;

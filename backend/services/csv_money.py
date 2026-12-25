@@ -29,7 +29,8 @@ def parse_money(text: str) -> float:
         raw = raw.replace(".", "")
     elif raw.count(".") == 1:
         head, _, frac = raw.partition(".")
-        if len(frac) == 3 and head:           # 126.540 → ribuan
+        kepala = head.lstrip("+-")
+        if len(frac) == 3 and 1 <= len(kepala) <= 3 and kepala.strip("0"):   # 126.540 → ribuan; 60000.125 = desimal
             raw = head + frac
     return float(raw)
 

@@ -5,7 +5,8 @@ import Button from "../../../components/Button";
 import FormModal from "../../../components/FormModal";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import { Angka, Bagian, DaftarNilai, Isian } from "../../purchasing/daftarBagian";
-import { formatCurrency } from "../../../utils/formatters";
+import { formatCurrency, isMasked } from "../../../utils/formatters";
+import { angkaKirim } from "../../../utils/isianTertutup";
 import { computeOrderPreview } from "../../../utils/pricing";
 import SiteSelect from "../../../components/SiteSelect";
 import KNSelect from "../../../components/KNSelect";
@@ -64,12 +65,12 @@ export default function POAmendModal({
   // Sales pesanan khusus membaca sebab umum ini; alasan revisi di atas (bisa memuat harga atau nama pemasok) tidak sampai ke sales.
   const perluSebab = milikPesananKhusus(po) && Boolean(eta && etaLama && eta > etaLama);
   const [notes, setNotes] = useState(po.notes || "");
-  const [orderDisc, setOrderDisc] = useState(Number(po.order_discount_percent || 0));
+  const [orderDisc, setOrderDisc] = useState(isMasked(po.order_discount_percent) ? 0 : Number(po.order_discount_percent || 0));
   const [taxMode, setTaxMode] = useState(po.tax_mode || "");
   const [items, setItems] = useState(() => (po.items || []).map((it) => ({
     product_id: it.product_id, sku: it.sku, product_name: it.product_name,
     quantity: Number(it.quantity || 0), unit: it.unit || "meter",
-    price: Number(it.price || 0), discount_percent: Number(it.discount_percent || 0),
+    price: isMasked(it.price) ? it.price : Number(it.price || 0), discount_percent: isMasked(it.discount_percent) ? it.discount_percent : Number(it.discount_percent || 0),
     received_qty: Number(it.received_qty || 0),
   })));
   const [newItem, setNewItem] = useState({ product_id: "", quantity: 0, unit: "meter", price: 0, discount_percent: 0 });
@@ -94,6 +95,7 @@ export default function POAmendModal({
     const p = computeOrderPreview(
       items.map((it) => ({ price: Number(it.price) || 0, quantity: Number(it.quantity) || 0, discount_percent: clampPct(it.discount_percent) })),
       orderDisc, effCfg, { cfgSection: "purchasing", taxOverride: taxMode === "non_ppn" ? "non_ppn" : undefined });
+    if (items.some((it) => isMasked(it.price))) return { gross: NaN, disc: 0, net: NaN, ppn: 0, grand: NaN, allowItem: p.allowItem, allowOrder: p.allowOrder };
     return { gross: p.gross, disc: p.discountTotal, net: p.net, ppn: p.ppn, grand: p.grand, allowItem: p.allowItem, allowOrder: p.allowOrder };
   }, [items, orderDisc, effCfg, taxMode]); // eslint-disable-line
 
@@ -151,7 +153,7 @@ export default function POAmendModal({
       reason: reason.trim(),
       items: items.map((it) => ({
         product_id: it.product_id, quantity: Number(it.quantity), unit: it.unit,
-        price: Number(it.price), discount_percent: clampPct(it.discount_percent),
+        price: angkaKirim(it.price), discount_percent: isMasked(it.discount_percent) ? undefined : clampPct(it.discount_percent),
       })),
       supplier_id: supplierId || "",
       supplier_name: supplierId ? null : supplierName,

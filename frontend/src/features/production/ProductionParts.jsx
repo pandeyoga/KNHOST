@@ -9,6 +9,8 @@ import FormModal from "../../components/FormModal";
 import { Badge, formatCurrency } from "../finance/financeShared";
 import { can } from "../../config/roles";
 import ProductSelect from "../../components/ProductSelect";
+import { isMasked } from "../../utils/formatters";
+import { angkaKirim, PESAN_TERTUTUP } from "../../utils/isianTertutup";
 
 // ── Tombol dari IZIN efektif (PR-T7) — pasangan = `require_permission` di `backend/routers/production.py` ──────────
 // Dulu daftar nama peran tertulis: peran kustom (bahkan berdasar Gudang) tidak pernah mendapat tombol kerja.
@@ -138,7 +140,7 @@ export function BOMFormModal({ bom, onCancel, onSave }) {
     const ids = comps.map((r) => r.material_product_id);
     if (new Set(ids).size !== ids.length) return setErr("Komponen bahan duplikat.");
     const payload = {
-      output_product_id: outputId, overhead_per_unit: Number(overhead) || 0,
+      output_product_id: outputId, overhead_per_unit: angkaKirim(overhead),
       notes, components: comps.map((r) => ({ material_product_id: r.material_product_id, qty_per_unit: Number(r.qty_per_unit) })),
     };
     if (bom?.id) payload.status = status;
@@ -166,7 +168,7 @@ export function BOMFormModal({ bom, onCancel, onSave }) {
         </div>
         <div>
           <label className={labelCls}>Overhead / unit (Rp) (opsional)</label>
-          <input data-testid="bom-overhead-input" type="number" min="0" className={inputCls} value={overhead} onChange={(e) => setOverhead(e.target.value)} />
+          <input data-testid="bom-overhead-input" type={isMasked(overhead) ? "text" : "number"} readOnly={isMasked(overhead)} title={isMasked(overhead) ? PESAN_TERTUTUP : undefined} min="0" className={inputCls} value={overhead} onChange={(e) => setOverhead(e.target.value)} />
         </div>
         {bom?.id && (
           <div>

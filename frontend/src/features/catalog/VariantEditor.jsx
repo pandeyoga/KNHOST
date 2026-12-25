@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { variantLabel } from "../../utils/variants";
+import { tanpaTersamar } from "../../utils/isianTertutup";
 import { Save, Info } from "lucide-react";
 import KNSelect from "../../components/KNSelect";
 import MoneyInput from "../../components/MoneyInput";
@@ -30,7 +31,7 @@ export const VariantEditor = ({ product, template, onClose, onSaved, bolehSorot 
       let body = { ...f };
       if (kodeOtomatis) delete body.sku;
       if (!product?.id) body = { ...body, template_id: template.id, variant_options: options, variant_attrs: {}, fabric_type: template.fabric_type, stage: template.stage, base_unit: template.base_unit, gramasi: template.gramasi, lebar: template.lebar, category: template.category, yarn_count: template.yarn_count || "", yarn_count_system: template.yarn_count_system || "", line_code: template.line_code || "", exclusivity: template.exclusivity || "umum", owner_sales_ids: template.owner_sales_ids || [] };
-      const saved = await catalogApi.product(product?.id, body);
+      const saved = await catalogApi.product(product?.id, product?.id ? tanpaTersamar(body) : body);
       // G4-29 — form buat = form ubah: sorotan juga bisa diatur saat SKU baru dibuat.
       const pid = product?.id || saved?.id || saved?.product?.id;
       if (pid) await sorotan.simpan(pid);

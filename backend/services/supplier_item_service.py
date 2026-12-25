@@ -480,8 +480,10 @@ def csv_template() -> str:
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow(CSV_TEMPLATE_HEADERS)
-    writer.writerow(["TX-COT-30S", "Cotton Combed 30s Cone", "BNG-KTN-001", "cone",
-                     "1.89", "68000", "IDR", "10", "7", "A", "", "harga per cone 1,89 kg"])
+    contoh = {"supplier_sku": "TX-COT-30S", "supplier_item_name": "Cotton Combed 30s Cone", "sku": "BNG-KTN-001",
+              "supplier_uom": "cone", "conv_factor": "1.89", "last_price": "68000", "currency": "IDR", "moq": "10",
+              "lead_time_days": "7", "expected_grade": "A", "notes": "harga per cone 1,89 kg"}
+    writer.writerow([contoh.get(k, "") for k in CSV_TEMPLATE_HEADERS])
     return buf.getvalue()
 
 
@@ -518,19 +520,65 @@ def parse_csv_text(text: str) -> List[Dict[str, Any]]:
     return list(csv.DictReader(io.StringIO(body), delimiter=delim))
 
 
+LABEL_IMPOR = {"product_id": "Barang", "supplier_item_name": "Nama di pemasok", "supplier_color": "Warna di pemasok",
+               "supplier_color_code": "Kode warna pemasok", "internal_color_code": "Kode warna internal",
+               "supplier_uom": "Satuan pemasok", "conv_factor": "Faktor konversi", "last_price": "Harga terakhir",
+               "currency": "Mata uang", "moq": "Pesanan minimum", "lead_time_days": "Lama kirim (hari)",
+               "expected_grade": "Grade", "barcode": "Barcode", "notes": "Catatan"}
+_IMPOR_TEKS = ("supplier_item_name", "supplier_color", "supplier_color_code", "internal_color_code", "supplier_uom",
+               "currency", "expected_grade", "barcode", "notes")
+_IMPOR_WARNA = {"product_id", "supplier_color_code", "internal_color_code"}   # penentu "perlu ditinjau"
+
+
+def _angka_impor(row: Dict[str, str], currency: str) -> Dict[str, Any]:
+    """Kolom angka yang berisi. `ValueError` berkalimat bila tidak sah."""
+    from services import impor_master as impor
+    out: Dict[str, Any] = {}
+    if (t := impor.isian(row, "conv_factor")):
+        try:
+            out["conv_factor"] = parse_decimal(t, 6)
+        except ValueError:
+            out["conv_factor"] = 0
+        if out["conv_factor"] <= 0:
+            raise ValueError(f"Faktor konversi tidak valid ('{t}') — harus > 0.")
+    if (t := impor.isian(row, "last_price")):
+        try:   # rupiah: satu cara baca dengan impor lain ("68.000" = 68000); mata uang lain memakai titik desimal
+            out["last_price"] = round(impor.uang(t) if currency.upper() == "IDR" else parse_decimal(t, 2), 2)
+        except ValueError as exc:
+            raise ValueError(f"Harga tidak valid ('{t}').") from exc
+        if out["last_price"] < 0:
+            raise ValueError("Harga tidak boleh negatif.")
+    if (t := impor.isian(row, "moq")):
+        try:
+            out["moq"] = parse_decimal(t)
+        except ValueError as exc:
+            raise ValueError(f"Pesanan minimum tidak valid ('{t}').") from exc
+    if (t := impor.isian(row, "lead_time_days")):
+        try:
+            out["lead_time_days"] = int(float(t))
+        except ValueError as exc:
+            raise ValueError(f"Lead time tidak valid ('{t}').") from exc
+    return out
+
+
 async def validate_rows(rows: List[Dict[str, Any]], *, supplier_id: str,
                         entity_id: str = "") -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """Validasi tiap baris → (baris_valid, kesalahan). TIDAK menulis apa pun."""
+    """Validasi tiap baris → (baris_valid, kesalahan). TIDAK menulis apa pun.
+
+    G2-D — barang yang sudah ada: kolom yang tidak ada atau kosong = tidak diubah (`ubah` = isian yang berubah saja, `lama`
+    = nilainya sekarang seperti yang tampil bagi pengimpor); nilai bawaan hanya untuk barang baru."""
+    from services import impor_master as impor, isian_tersembunyi
     if not supplier_id:
         raise SupplierItemError("Supplier wajib dipilih sebelum impor.")
     await _supplier_snapshot(supplier_id)      # pastikan supplier ada
     existing = {r["supplier_sku"]: r for r in await db[COLL].find(
         {"supplier_id": supplier_id}, {"_id": 0}).to_list(20000)}
+    mata = await isian_tersembunyi.mata("/api/supplier-items/impor")
     seen: Dict[str, int] = {}
     ok: List[Dict[str, Any]] = []
     errors: List[Dict[str, Any]] = []
     for idx, raw in enumerate(rows, start=2):        # baris 1 = header
-        row = _norm_row(raw)
+        row = {k: impor.sel(v) for k, v in _norm_row(raw).items()}
         sup_sku = row.get("supplier_sku", "")
         if not sup_sku:
             errors.append({"row": idx, "supplier_sku": "", "error": "Kolom supplier_sku wajib diisi."})
@@ -540,51 +588,42 @@ async def validate_rows(rows: List[Dict[str, Any]], *, supplier_id: str,
                            "error": f"Duplikat di dalam berkas (baris {seen[sup_sku]})."})
             continue
         seen[sup_sku] = idx
+        prev = existing.get(sup_sku)
         try:
-            prod = await _resolve_product(row.get("product_id", ""), row.get("sku", ""))
-        except SupplierItemError as exc:
+            pid, sku = impor.isian(row, "product_id"), impor.isian(row, "sku")
+            prod = await _resolve_product(pid or ("" if sku or not prev else prev.get("product_id", "")), sku)
+            isi: Dict[str, Any] = {k: v for k in _IMPOR_TEKS if (v := impor.isian(row, k))}
+            isi.update(_angka_impor(row, isi.get("currency") or (prev or {}).get("currency") or "IDR"))
+            if prev:
+                if prod["id"] != prev.get("product_id"):
+                    isi["product_id"] = prod["id"]
+                isi = {k: v for k, v in (await mata.isian(isi, prev)).items() if not impor.sama(prev.get(k), v)}
+        except (SupplierItemError, ValueError) as exc:
             errors.append({"row": idx, "supplier_sku": sup_sku, "error": str(exc)})
             continue
-        conv_raw = row.get("conv_factor", "")
-        conv = parse_decimal(conv_raw, 6) if conv_raw else 1.0
-        if conv <= 0:
-            errors.append({"row": idx, "supplier_sku": sup_sku,
-                           "error": f"Faktor konversi tidak valid ('{conv_raw}') — harus > 0."})
-            continue
-        price = parse_decimal(row.get("last_price", ""), 2)
-        if price < 0:
-            errors.append({"row": idx, "supplier_sku": sup_sku,
-                           "error": "Harga tidak boleh negatif."})
-            continue
-        lead_raw = (row.get("lead_time_days") or "").strip()
-        try:
-            lead = int(float(lead_raw)) if lead_raw else 0
-        except ValueError:
-            errors.append({"row": idx, "supplier_sku": sup_sku,
-                           "error": f"Lead time tidak valid ('{lead_raw}')."})
-            continue
-        prev = existing.get(sup_sku)
-        icc = row.get("internal_color_code", "") or str(prod.get("color_code") or "")
-        reasons = await color_review(supplier_id, row.get("supplier_color_code", ""), icc, prod,
-                                     exclude_id=(prev or {}).get("id", ""))
+        dasar = prev or {
+            "supplier_item_name": prod.get("name", ""), "supplier_color": "", "supplier_color_code": "",
+            "internal_color_code": str(prod.get("color_code") or ""), "supplier_uom": prod.get("base_unit", ""),
+            "conv_factor": 1.0, "last_price": 0.0, "currency": "IDR", "moq": 0.0, "lead_time_days": 0,
+            "expected_grade": "", "barcode": "", "notes": ""}
+        hasil = {k: isi.get(k, dasar.get(k)) for k in LABEL_IMPOR}
+        ubah = dict(isi)
+        if not prev or _IMPOR_WARNA & set(isi):
+            ubah.update(_review_fields(await color_review(
+                supplier_id, hasil["supplier_color_code"] or "", hasil["internal_color_code"] or "", prod,
+                exclude_id=(prev or {}).get("id", ""))))
+        if not prev or "product_id" in isi:
+            ubah.update(sku=prod.get("sku", ""), product_name=prod.get("name", ""), base_unit=prod.get("base_unit", ""))
         ok.append({
-            "row": idx, "action": "update" if prev else "create",
-            "existing_id": (prev or {}).get("id", ""),
-            "supplier_id": supplier_id, "entity_id": entity_id or "",
-            "supplier_sku": sup_sku,
-            "supplier_item_name": row.get("supplier_item_name", "") or prod.get("name", ""),
-            "supplier_color": row.get("supplier_color", ""),
-            "supplier_color_code": row.get("supplier_color_code", ""), "internal_color_code": icc,
-            **_review_fields(reasons),
-            "product_id": prod["id"], "sku": prod.get("sku", ""),
-            "product_name": prod.get("name", ""), "base_unit": prod.get("base_unit", ""),
-            "supplier_uom": row.get("supplier_uom", "") or prod.get("base_unit", ""),
-            "conv_factor": conv, "last_price": price,
-            "currency": row.get("currency", "") or "IDR",
-            "moq": parse_decimal(row.get("moq", "")),
-            "lead_time_days": lead,
-            "expected_grade": row.get("expected_grade", ""),
-            "barcode": row.get("barcode", ""), "notes": row.get("notes", ""),
+            "row": idx, "action": "update" if prev else "create", "existing_id": (prev or {}).get("id", ""),
+            "supplier_id": supplier_id, "entity_id": (prev or {}).get("entity_id", "") if prev else entity_id or "",
+            "supplier_sku": sup_sku, **hasil,
+            "review_status": ubah.get("review_status", (prev or {}).get("review_status", "ok")),
+            "review_reasons": ubah.get("review_reasons", (prev or {}).get("review_reasons", [])),
+            "product_id": prod["id"], "sku": prod.get("sku", ""), "product_name": prod.get("name", ""),
+            "base_unit": prod.get("base_unit", ""),
+            "berubah": sorted(isi) if prev else [], "_ubah": ubah if prev else {}, "_isi": isi,
+            "_lama": await mata.tampak(prev) if prev and isi else {},
         })
     return ok, errors
 
@@ -592,30 +631,38 @@ async def validate_rows(rows: List[Dict[str, Any]], *, supplier_id: str,
 async def import_rows(rows: List[Dict[str, Any]], *, supplier_id: str, entity_id: str = "",
                       actor: str = "", dry_run: bool = True) -> Dict[str, Any]:
     """Pratinjau (`dry_run=True`) atau commit impor. Commit **idempotent**:
-    upsert by (supplier_id, supplier_sku) ⇒ jalan ke-2 `created=0`, `updated=N`."""
+    upsert by (supplier_id, supplier_sku) ⇒ jalan ke-2 `created=0`, `updated=N` (semuanya `tidak_berubah`)."""
+    from services import impor_master as impor
     valid, errors = await validate_rows(rows, supplier_id=supplier_id, entity_id=entity_id)
-    result: Dict[str, Any] = {
+    catat = impor.Catatan(LABEL_IMPOR, harga="last_price")
+    for r in valid:
+        if r["action"] == "update":
+            if r["_isi"]:
+                catat.ubah(r["row"], r["supplier_sku"], r["supplier_item_name"] or "", r["_lama"], r["_isi"])
+            else:
+                catat.tetap()
+    tampil = [{k: v for k, v in r.items() if not k.startswith("_")} for r in valid]
+    result: Dict[str, Any] = catat.ke({
         "total": len(rows), "valid": len(valid), "invalid": len(errors),
         "created": 0, "updated": 0, "dry_run": bool(dry_run),
-        "errors": errors[:200], "preview": valid[:50],
-    }
+        "errors": errors[:200], "preview": tampil[:50],
+    })
     if dry_run:
         result["will_create"] = sum(1 for r in valid if r["action"] == "create")
         result["will_update"] = sum(1 for r in valid if r["action"] == "update")
         result["needs_review"] = sum(1 for r in valid if r.get("review_status") == "needs_review")
         return result
     snap = await _supplier_snapshot(supplier_id)
-    for r in valid:
-        body = {k: v for k, v in r.items() if k not in ("row", "action", "existing_id")}
-        body["supplier_name"] = snap["name"]
-        body["updated_at"] = now_iso()
-        body["updated_by"] = actor
+    for r, bersih in zip(valid, tampil):
         if r["action"] == "update":
-            await db[COLL].update_one({"id": r["existing_id"]}, {"$set": body})
+            if r["_ubah"]:
+                await db[COLL].update_one({"id": r["existing_id"]}, {"$set": {
+                    **r["_ubah"], "supplier_name": snap["name"], "updated_at": now_iso(), "updated_by": actor}})
             result["updated"] += 1
         else:
-            body.update({"id": new_id("sit"), "status": "active", "usage_count": 0,
-                         "created_at": now_iso(), "created_by": actor})
+            body = {k: v for k, v in bersih.items() if k not in ("row", "action", "existing_id", "berubah")}
+            body.update({"id": new_id("sit"), "supplier_name": snap["name"], "status": "active", "usage_count": 0,
+                         "created_at": now_iso(), "created_by": actor, "updated_at": now_iso(), "updated_by": actor})
             await db[COLL].insert_one(dict(body))
             result["created"] += 1
     return result
