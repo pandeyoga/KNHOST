@@ -264,7 +264,7 @@ describe("Kartu pelanggan", () => {
         { key: "terkirim", label: "Piutang barang terkirim", amount: 6000000, counted: true, sign: "+", note: "" },
         { key: "belum_kirim", label: "Pesanan belum dikirim", amount: 2000000, counted: true, sign: "+", note: "" },
         { key: "giro", label: "Giro belum cair", amount: 300000, counted: false, sign: "+", note: "tidak dihitung" },
-        { key: "titipan", label: "Titipan & saldo kredit", amount: 500000, counted: false, sign: "-", note: "tidak dihitung" },
+        { key: "titipan", label: "Titipan & saldo pelanggan", amount: 500000, counted: false, sign: "-", note: "tidak dihitung" },
         { key: "eksposur", label: "Eksposur", amount: 8000000, counted: true, sign: "=", note: "" },
         { key: "plafon", label: "Plafon", amount: 7000000, counted: true, sign: "", note: "" },
         { key: "sisa", label: "Sisa plafon", amount: -1000000, counted: true, sign: "", note: "" },
@@ -272,7 +272,7 @@ describe("Kartu pelanggan", () => {
       penalty: { label: "Denda belum dibayar (tidak mengurangi plafon)", amount: 25000 } } });
     await mount(<CustomerExposureBox customerId="cus_p" selectedEntity="ent_kanda" />);
     const labels = [...document.querySelectorAll('[data-testid="customer-exposure-rows"] dt')].map((d) => d.textContent);
-    expect(labels).toEqual(["Piutang barang terkirim", "Pesanan belum dikirim", "Giro belum cair", "Titipan & saldo kredit",
+    expect(labels).toEqual(["Piutang barang terkirim", "Pesanan belum dikirim", "Giro belum cair", "Titipan & saldo pelanggan",
       "Eksposur", "Plafon", "Sisa plafon"]);
     expect(q("customer-exposure-giro-note").textContent).toBe("tidak dihitung");
     expect(q("customer-exposure-penalty").textContent).toContain("Denda belum dibayar (tidak mengurangi plafon)");

@@ -2,7 +2,7 @@
  * CustomerExposureBox (CR-T5, K-31) — kotak **Eksposur** kartu pelanggan, pengganti empat ubin "Kontrol Kredit".
  *
  * Baris berlabel tetap (unit): Piutang barang terkirim · Pesanan belum dikirim · Giro belum cair · Titipan & saldo
- * kredit · Eksposur · Plafon · Sisa plafon, dan terpisah "Denda belum dibayar (tidak mengurangi plafon)". Nilai = yang
+ * pelanggan · Eksposur · Plafon · Sisa plafon, dan terpisah "Denda belum dibayar (tidak mengurangi plafon)". Nilai = yang
  * DIPAKAI mesin (L6, `GET /api/customers/{id}/exposure`): baris yang tidak dihitung ditulis "tidak dihitung". Angka
  * rata kanan, `whitespace-nowrap` (sisa plafon negatif "-Rp …" tidak patah). Memuat / galat dibedakan.
  */

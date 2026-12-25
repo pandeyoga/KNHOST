@@ -4,14 +4,14 @@
  * `sections_allowed` jawaban `…/360`; memuat / galat / kosong dibedakan, galat satu bagian tidak mengosongkan bagian lain.
  *
  *  · Kepala: "Eksposur" · "Plafon" (`GET /customers/{id}/exposure`, angka mesin = kotak Eksposur CR-T5) · "Lewat jatuh
- *    tempo" · "Titipan & saldo kredit" (`GET /customers/{id}/balance`, saldo tersimpan CR-T2). PT = PT aktif; mode
+ *    tempo" · "Titipan & saldo pelanggan" (`GET /customers/{id}/balance`, saldo tersimpan CR-T2). PT = PT aktif; mode
  *    Semua PT = PT pemilik data pelanggan, ditulis labelnya (N3, tanpa menjumlah lintas PT).
  *  · Pembayaran: `GET /ar-receipts?customer_id` (berhalaman, jumlah total), `GET /ar-receipts/deposit?entity_id`
  *    (G5-A T1 — titipan per PT; Semua PT = baris per PT),
  *    `GET /store-credit/ledger?customer_id` (`ar_receipt.view`).
  *  · Kasus: `GET /customers/{id}/card/cases` (`finance_case.view`; G4-A — berhalaman, Semua | Terbuka).
  *  · G5-A T7 (keputusan pemilik E5) — kartu angka keempat = **Posisi bersih** (`GET /customers/{id}/net-position`: piutang
- *    − uang muka pesanan − titipan − saldo kredit; kalimat server) dan baris rinciannya; diklik → bagian Rekening Koran
+ *    − uang muka pesanan − titipan − saldo pelanggan; kalimat server) dan baris rinciannya; diklik → bagian Rekening Koran
  *    (`onOpenStatement`). Semua PT = satu baris posisi bersih per PT (tidak dijumlah, N3). Komponen titipan tanpa izin
  *    kwitansi tampil "Rp ••••" (server). Kwitansi "Terima titipan" berlabel "Titipan (tanpa pesanan)"; kwitansi tunai yang
  *    uangnya masih di tangan pencatat bertanda "Belum disetor" / "Sudah disetor" (`setor` server).
@@ -78,7 +78,7 @@ export function CustomerCardHead({ customer, selectedEntity, entityLabel, onOpen
         {satu && (
           <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="customer-card-net-parts">
             Piutang {formatCurrency(satu.piutang)} − uang muka pesanan {formatCurrency(satu.uang_muka_pesanan)} − titipan{" "}
-            {formatCurrency(satu.titipan)} − saldo kredit {formatCurrency(satu.saldo_kredit)}
+            {formatCurrency(satu.titipan)} − saldo pelanggan {formatCurrency(satu.saldo_kredit)}
             {Number(satu.titipan_menunggu) > 0 && (
               <span className="block" data-testid="customer-card-net-pending">
                 Titipan siap pakai {formatCurrency(satu.titipan_siap)} · menunggu kepastian {formatCurrency(satu.titipan_menunggu)}
@@ -191,7 +191,7 @@ export function CustomerPaymentsSection({ customerId, selectedEntity }) {
           </SectionState>
         </div>
         <div className="rounded-md border border-kn-divider p-3" data-testid="customer-card-store-credit">
-          <p className="field-label">Saldo kredit (mutasi)</p>
+          <p className="field-label">Saldo pelanggan (mutasi)</p>
           <SectionState loading={sc.loading} error={sc.error} empty={!(sc.data || []).length} onRetry={sc.reload} testId="customer-card-store-credit-state">
             <ul className="divide-y divide-kn-divider text-fs-12">
               {(sc.data || []).slice(0, 5).map((m, i) => (
