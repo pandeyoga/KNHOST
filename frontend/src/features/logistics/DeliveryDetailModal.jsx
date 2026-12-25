@@ -7,12 +7,13 @@ import DeliveryPhoto from "./DeliveryPhoto";
 import MediaLightbox from "../../components/MediaLightbox";
 import PositionMap from "./PositionMap";
 import { openOrderJourney } from "./logisticsDeepLink";
-import { addPosition, deletePhoto, deletePosition, getDelivery, photoUrl, transitionDelivery, updateDelivery, uploadPhoto, STATUS_LABEL, STATUS_PILL, STEPS, PICKUP_STEPS, PICKUP_STATUS_LABEL, MODE_PILL, mapsUrl, telUrl, waUrl, shortWib, fileStampWib, uniqueNos } from "./logisticsApi";
+import { addPosition, deletePhoto, deletePosition, getDelivery, photoUrl, transitionDelivery, updateDelivery, uploadPhoto, STATUS_LABEL, STEPS, PICKUP_STEPS, PICKUP_STATUS_LABEL, mapsUrl, telUrl, waUrl, shortWib, fileStampWib, uniqueNos } from "./logisticsApi";
 import PickupHandoverPanel from "./PickupHandoverPanel";
 import ManifestPanel from "./ManifestPanel";
 import Obrolan from "../kerja/Obrolan";
 import OngkirForm from "./rencana/OngkirForm";
 import Button from "../../components/Button";
+import StatusBadge from "../../components/StatusBadge";
 import MoneyInput from "../../components/MoneyInput";
 import { formatCurrency, formatDateTime } from "../../utils/formatters";
 
@@ -53,11 +54,11 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
     catch (e) { setErr(e.response?.data?.detail || "Gagal memproses."); }
     finally { setBusy(""); }
   }
-  const go = (to, extra = {}) => run(to, () => transitionDelivery(id, { to, ...extra }), `Status → ${STATUS_LABEL[to]}.`);
+  const go = (to, extra = {}) => run(to, () => transitionDelivery(id, { to, ...extra }), `Keadaan menjadi ${STATUS_LABEL[to]}.`);
   const CONFIRM_TEXT = {
     loaded: ["Tandai barang sudah DIMUAT?", "Setelah ini pengiriman siap berangkat. Bila salah, gudang/manajer bisa membongkar kembali dengan alasan."],
     in_transit: ["Kendaraan BERANGKAT sekarang?", "Status menjadi Dalam perjalanan; sopir mulai mencatat posisi."],
-    delivered: ["Tandai TERKIRIM?", "Nama penerima & foto POD tersimpan sebagai bukti dan tidak bisa diubah lagi."],
+    delivered: ["Tandai terkirim?", "Nama penerima & foto bukti terima tersimpan sebagai bukti dan tidak bisa diubah lagi."],
     completed: ["SELESAIKAN pengiriman?", "Pengiriman ditutup; foto dan data tidak bisa diubah lagi."],
   };
   async function goConfirmed(to, extra = {}) {
@@ -65,7 +66,7 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
     if (await askConfirm({ title, description, confirmLabel: STATUS_LABEL[to] })) go(to, extra);
   }
   async function unload() {
-    const reason = await askReason({ title: "Bongkar muatan — kembali ke Disiapkan?", description: "Untuk salah tekan \"Tandai Dimuat\". Alasan tersimpan di riwayat.", confirmLabel: "Bongkar", reasonPlaceholder: "Contoh: salah tekan / barang belum lengkap" });
+    const reason = await askReason({ title: "Bongkar muatan dan kembali disiapkan?", description: "Untuk salah tekan \"Tandai dimuat\". Alasan tersimpan di riwayat.", confirmLabel: "Bongkar", reasonPlaceholder: "Contoh: salah tekan / barang belum lengkap" });
     if (reason) go("prepared", { reason });
   }
   async function fail() {
@@ -92,28 +93,28 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
       <div>
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <p className="modal-title !mb-0 font-mono">{d.number}</p>
-            <span className={`status-pill ${STATUS_PILL[d.status]}`} data-testid="logistics-detail-status">{d.status_label}</span>
-            <span className={`status-pill ${MODE_PILL[d.mode]}`} data-testid="logistics-detail-mode">{d.mode_label}</span>
+            <p className="modal-title !mb-0">{d.number}</p>
+            <StatusBadge status={d.status} domain="delivery" label={d.status_label} testId="logistics-detail-status" />
+            <span className="text-fs-13 text-kn-text-2" data-testid="logistics-detail-mode">{d.mode_label}</span>
           </div>
           <button type="button" className="icon-button" aria-label="Tutup" data-testid="logistics-detail-close" onClick={closeSafe}><X size={16} /></button>
         </div>
         <p className="text-fs-12 text-kn-text-2 mt-0.5 flex items-center gap-1.5 flex-wrap">
           {canOpenOrder ? (
-            <button type="button" data-testid="logistics-detail-open-order" className="inline-flex items-center gap-1 font-semibold text-kn-action hover:underline" title="Buka pesanan & Perjalanan Pesanan" onClick={() => { onClose(); openOrderJourney(d.order_id); }}>{d.order_number} <ExternalLink size={11} /></button>
+            <button type="button" data-testid="logistics-detail-open-order" className="inline-flex items-center gap-1 font-semibold text-kn-action hover:underline" title="Buka perjalanan pesanan" onClick={() => { onClose(); openOrderJourney(d.order_id); }}>{d.order_number} <ExternalLink size={11} /></button>
           ) : <span className="font-semibold">{d.order_number}</span>}
-          <span>· {d.customer_name} · SJ {uniqueNos(d).join(", ")}</span>
+          <span>{d.customer_name}, surat jalan {uniqueNos(d).join(", ")}</span>
           {d.is_multi_order && <span className="status-pill pill-info" data-testid="logistics-detail-multi">{(d.order_ids || []).length} pesanan</span>}
         </p>
         {!isPickup && <ManifestPanel deliveryId={d.id} currentUser={currentUser} />}
         {!isPickup && d.destination && (
           <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-            <span className="flex items-center gap-1 text-fs-12 text-[#3A3B42]"><MapPin size={12} className="text-kn-action" /> {d.destination}</span>
+            <span className="flex items-center gap-1 text-fs-12 text-kn-neutral"><MapPin size={12} className="text-kn-action" /> {d.destination}</span>
             <a data-testid="logistics-detail-nav" href={mapsUrl(d.destination)} target="_blank" rel="noopener noreferrer" className="secondary-button !py-1 !px-2 !text-fs-12" title="Buka Google Maps ke alamat tujuan"><Navigation size={12} /> Navigasi</a>
             {d.receiver_phone && (<>
-              <span className="flex items-center gap-1 text-fs-12 text-[#3A3B42] ml-1" data-testid="logistics-detail-phone"><Phone size={12} className="text-kn-action" /> {d.receiver_name_hint ? `${d.receiver_name_hint} · ` : ""}<span className="font-mono">{d.receiver_phone}</span></span>
+              <span className="flex items-center gap-1 text-fs-12 text-kn-neutral ml-1" data-testid="logistics-detail-phone"><Phone size={12} className="text-kn-action" /> {d.receiver_name_hint ? `${d.receiver_name_hint}, ` : ""}{d.receiver_phone}</span>
               <a data-testid="logistics-detail-call" href={telUrl(d.receiver_phone)} className="secondary-button !py-1 !px-2 !text-fs-12"><Phone size={12} /> Telepon</a>
-              <a data-testid="logistics-detail-wa" href={waUrl(d.receiver_phone)} target="_blank" rel="noopener noreferrer" className="secondary-button !py-1 !px-2 !text-fs-12 !border-[#1F7A45] !text-[#1F7A45]"><MessageCircle size={12} /> WA</a>
+              <a data-testid="logistics-detail-wa" href={waUrl(d.receiver_phone)} target="_blank" rel="noopener noreferrer" className="secondary-button !py-1 !px-2 !text-fs-12 !border-kn-success-text !text-kn-success-text"><MessageCircle size={12} /> WA</a>
             </>)}
           </div>
         )}
@@ -122,8 +123,8 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
         <div className="flex items-center gap-1 mt-3" data-testid="logistics-stepper">
           {steps.map((s, i) => (
             <div key={s} className="flex-1 flex flex-col items-center">
-              <div className={`h-2 w-full rounded-full ${i <= stepIdx ? (isPickup ? "bg-kn-special-text" : "bg-kn-action") : "bg-[#E9EBEF]"}`} />
-              <span className={`text-fs-12 mt-1 ${i === stepIdx ? `font-bold ${isPickup ? "text-kn-special-text" : "text-kn-action"}` : "text-[#9A9BA3]"}`}>{stepLabel(s)}</span>
+              <div className={`h-2 w-full rounded-full ${i <= stepIdx ? (isPickup ? "bg-kn-special-text" : "bg-kn-action") : "bg-kn-neutral-soft"}`} />
+              <span className={`text-fs-12 mt-1 ${i === stepIdx ? `font-bold ${isPickup ? "text-kn-special-text" : "text-kn-action"}` : "text-kn-text-2"}`}>{stepLabel(s)}</span>
             </div>
           ))}
         </div>
@@ -143,21 +144,21 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
           <div className="flex flex-wrap items-center gap-2 mt-2" data-testid="logistics-actions">
             {/* L-7 — syarat tahapan ditampilkan DI ATAS tombol, sebelum ditekan */}
             <p className="w-full text-fs-12 text-kn-text-2 -mb-0.5" data-testid="logistics-step-hint">
-              {d.status === "prepared" ? (loadP.length ? "Foto muat sudah ada — siap ditandai Dimuat." : "Wajib unggah foto muat (barang naik kendaraan) sebelum Dimuat.")
-                : d.status === "loaded" ? (d.mode === "expedition" ? (d.tracking_no ? "No. resi terisi — siap berangkat." : "Wajib isi NO. RESI ekspedisi sebelum berangkat.") : (d.vehicle_plate && d.driver_name ? "Plat & sopir terisi — siap berangkat." : "Wajib isi PLAT KENDARAAN & NAMA SOPIR sebelum berangkat."))
-                : d.status === "in_transit" ? `Wajib foto POD${podP.length ? " ✓" : " (belum ada)"} + nama penerima${receiver.trim() ? " ✓" : " (belum diisi)"} sebelum Terkirim.` : ""}
+              {d.status === "prepared" ? (loadP.length ? "Foto muat sudah ada, siap ditandai dimuat." : "Unggah dulu foto barang naik kendaraan, baru bisa ditandai dimuat.")
+                : d.status === "loaded" ? (d.mode === "expedition" ? (d.tracking_no ? "Nomor resi sudah diisi, siap berangkat." : "Isi dulu nomor resi ekspedisi sebelum berangkat.") : (d.vehicle_plate && d.driver_name ? "Plat dan sopir sudah diisi, siap berangkat." : "Isi dulu plat kendaraan dan nama sopir sebelum berangkat."))
+                : d.status === "in_transit" ? `Sebelum ditandai terkirim: foto bukti terima ${podP.length ? "sudah ada" : "belum ada"}, nama penerima ${receiver.trim() ? "sudah diisi" : "belum diisi"}.` : ""}
             </p>
-            {d.status === "prepared" && <button data-testid="logistics-act-loaded" className="primary-button !py-1.5" disabled={!!busy || !loadP.length} title={!loadP.length ? "Unggah foto muat dulu" : ""} onClick={() => goConfirmed("loaded")}><Truck size={13} /> Tandai Dimuat</button>}
+            {d.status === "prepared" && <button data-testid="logistics-act-loaded" className="primary-button !py-1.5" disabled={!!busy || !loadP.length} title={!loadP.length ? "Unggah foto muat dulu" : ""} onClick={() => goConfirmed("loaded")}><Truck size={13} /> Tandai dimuat</button>}
             {d.status === "loaded" && <button data-testid="logistics-act-in_transit" className="primary-button !py-1.5" disabled={!!busy} onClick={() => goConfirmed("in_transit")}><Flag size={13} /> Berangkat</button>}
-            {d.status === "loaded" && canManage && <button data-testid="logistics-act-unload" className="secondary-button !py-1.5" disabled={!!busy} onClick={unload} title="Salah tekan Dimuat? Kembalikan ke Disiapkan dengan alasan"><RotateCcw size={13} /> Bongkar (kembali ke Disiapkan)</button>}
+            {d.status === "loaded" && canManage && <button data-testid="logistics-act-unload" className="secondary-button !py-1.5" disabled={!!busy} onClick={unload} title="Salah tekan dimuat? Kembalikan ke disiapkan dengan alasan"><RotateCcw size={13} /> Bongkar, kembali disiapkan</button>}
             {d.status === "in_transit" && (
               <div className="flex flex-wrap items-center gap-2">
-                <input data-testid="logistics-receiver" className={`form-input !w-[200px] ${!receiver.trim() ? "!border-[#E0A800]" : ""}`} placeholder="Nama penerima *" value={receiver} onChange={(e) => setReceiver(e.target.value)} />
-                <button data-testid="logistics-act-delivered" className="primary-button !py-1.5" disabled={!!busy || !receiver.trim() || !podP.length} title={!podP.length ? "Unggah foto POD dulu" : !receiver.trim() ? "Isi nama penerima" : ""} onClick={() => goConfirmed("delivered", { receiver_name: receiver.trim() })}><PackageCheck size={13} /> Tandai Terkirim</button>
+                <input data-testid="logistics-receiver" className={`form-input !w-[200px] ${!receiver.trim() ? "!border-kn-warning-text" : ""}`} placeholder="Nama penerima *" value={receiver} onChange={(e) => setReceiver(e.target.value)} />
+                <button data-testid="logistics-act-delivered" className="primary-button !py-1.5" disabled={!!busy || !receiver.trim() || !podP.length} title={!podP.length ? "Unggah foto bukti terima dulu" : !receiver.trim() ? "Isi nama penerima" : ""} onClick={() => goConfirmed("delivered", { receiver_name: receiver.trim() })}><PackageCheck size={13} /> Tandai terkirim</button>
               </div>
             )}
             {d.status === "delivered" && <button data-testid="logistics-act-completed" className="primary-button !py-1.5" disabled={!!busy} onClick={() => goConfirmed("completed")}><CheckCircle2 size={13} /> Selesaikan</button>}
-            {active && <button data-testid="logistics-act-failed" className="secondary-button !py-1.5 text-[#C0341D]" disabled={!!busy} onClick={fail}><AlertTriangle size={13} /> Gagal kirim</button>}
+            {active && <button data-testid="logistics-act-failed" className="secondary-button !py-1.5 text-kn-danger-text" disabled={!!busy} onClick={fail}><AlertTriangle size={13} /> Gagal kirim</button>}
             {d.status === "failed" && canManage && !d.digantikan && <button data-testid="logistics-act-prepared" className="secondary-button !py-1.5" disabled={!!busy} onClick={() => go("prepared")}><RotateCcw size={13} /> Jadwalkan ulang</button>}
           </div>
         )}
@@ -165,38 +166,38 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
         {/* Foto */}
         <div className="grid sm:grid-cols-2 gap-3 mt-3">
           {!isPickup && <PhotoBlock title="Foto muat" hint="Barang naik kendaraan" kind="load" list={loadP} d={d} canUpdate={urus && d.status !== "completed"} onPick={onPick("load")} onDel={(pid) => run("del", () => deletePhoto(id, pid), "Foto dihapus.")} busy={busy} />}
-          <PhotoBlock title={isPickup ? "Foto bukti serah terima" : "Bukti terima (POD)"} hint={isPickup ? "Pengambil bersama barang" : "Di tujuan, bersama penerima"} kind="pod" list={podP} d={d} canUpdate={urus && d.status !== "completed"} onPick={onPick("pod")} onDel={(pid) => run("del", () => deletePhoto(id, pid), "Foto dihapus.")} busy={busy} />
+          <PhotoBlock title={isPickup ? "Foto bukti serah terima" : "Bukti terima"} hint={isPickup ? "Pengambil bersama barang" : "Di tujuan, bersama penerima"} kind="pod" list={podP} d={d} canUpdate={urus && d.status !== "completed"} onPick={onPick("pod")} onDel={(pid) => run("del", () => deletePhoto(id, pid), "Foto dihapus.")} busy={busy} />
         </div>
-        {d.pod && !isPickup && <p className="text-fs-12 text-[#1F7A45] mt-1.5" data-testid="logistics-pod-info"><b>Diterima oleh {d.pod.receiver_name}</b> · {formatDateTime(d.pod.received_at)}</p>}
+        {d.pod && !isPickup && <p className="text-fs-12 text-kn-success-text mt-1.5" data-testid="logistics-pod-info"><b>Diterima oleh {d.pod.receiver_name}</b>, {formatDateTime(d.pod.received_at)}</p>}
 
         {/* Posisi */}
-        {!isPickup && <div className="mt-3 rounded-lg border border-[#E1E4EA] p-2.5" data-testid="logistics-positions">
+        {!isPickup && <div className="mt-3 rounded-lg border border-kn-divider p-2.5" data-testid="logistics-positions">
           <div className="flex items-center justify-between"><span className="flex items-center gap-1.5 text-fs-12 font-semibold"><MapPin size={14} /> Riwayat posisi ({(d.positions || []).length})</span></div>
           {urus && active && (
             <div className="flex flex-wrap gap-2 mt-2">
               <input data-testid="logistics-pos-location" className="form-input flex-1 min-w-[160px]" placeholder="Lokasi saat ini *" value={pos.location} onChange={(e) => setPos({ ...pos, location: e.target.value })} />
               <input data-testid="logistics-pos-note" className="form-input flex-1 min-w-[160px]" placeholder="Catatan" value={pos.note} onChange={(e) => setPos({ ...pos, note: e.target.value })} />
-              <button type="button" data-testid="logistics-pos-gps" className={`secondary-button ${pos.lat != null ? "!border-[#1F7A45] !text-[#1F7A45]" : ""}`} disabled={gpsBusy} onClick={takeGps} title="Ambil koordinat GPS ponsel">
+              <button type="button" data-testid="logistics-pos-gps" className={`secondary-button ${pos.lat != null ? "!border-kn-success-text !text-kn-success-text" : ""}`} disabled={gpsBusy} onClick={takeGps} title="Ambil koordinat GPS ponsel">
                 <LocateFixed size={13} /> {gpsBusy ? "Mencari…" : pos.lat != null ? `${pos.lat}, ${pos.lng}` : "Ambil GPS"}
               </button>
               <button data-testid="logistics-pos-submit" className="secondary-button" disabled={!!busy || pos.location.trim().length < 2} onClick={() => run("pos", () => addPosition(id, pos), "Posisi dicatat.").then(() => setPos({ location: "", note: "", lat: null, lng: null }))}>Catat</button>
             </div>
           )}
           <div className="mt-2"><PositionMap positions={d.positions || []} /></div>
-          <div className="mt-2 divide-y divide-[#F0F1F3]">
+          <div className="mt-2 divide-y divide-kn-divider">
             {(d.positions || []).slice().reverse().map((p) => (
-              <div key={p.id} className="py-1.5 text-fs-12 flex items-center gap-1" data-testid={`logistics-pos-${p.id}`}><span className="flex-1 min-w-0"><b>{p.location}</b>{p.note ? ` — ${p.note}` : ""}{p.lat != null && p.lng != null && <span className="ml-1.5 text-fs-12 text-kn-action font-mono" data-testid={`logistics-pos-gps-${p.id}`}>⌖ {p.lat}, {p.lng}</span>}<span className="text-fs-12 text-[#9A9BA3] ml-2">{formatDateTime(p.at)} · {p.by}</span></span>
-                {canManage && !["delivered", "completed"].includes(d.status) && <button type="button" data-testid={`logistics-pos-del-${p.id}`} className="icon-button !p-1 text-[#C0341D]" title="Hapus posisi yang salah" onClick={async () => { if (await askConfirm({ title: "Hapus posisi ini?", description: `${p.location} — penghapusan tercatat di riwayat.`, confirmLabel: "Hapus", danger: true })) run("delpos", () => deletePosition(id, p.id), "Posisi dihapus."); }}><X size={12} /></button>}</div>
+              <div key={p.id} className="py-1.5 text-fs-12 flex items-center gap-1" data-testid={`logistics-pos-${p.id}`}><span className="flex-1 min-w-0"><b>{p.location}</b>{p.note ? `, ${p.note}` : ""}{p.lat != null && p.lng != null && <span className="ml-1.5 text-fs-12 text-kn-action " data-testid={`logistics-pos-gps-${p.id}`}>{p.lat}, {p.lng}</span>}<span className="text-fs-12 text-kn-text-2 ml-2">{formatDateTime(p.at)}, {p.by}</span></span>
+                {canManage && !["delivered", "completed"].includes(d.status) && <button type="button" data-testid={`logistics-pos-del-${p.id}`} className="icon-button !p-1 text-kn-danger-text" title="Hapus posisi yang salah" onClick={async () => { if (await askConfirm({ title: "Hapus posisi ini?", description: `${p.location}. Penghapusan tercatat di riwayat.`, confirmLabel: "Hapus", danger: true })) run("delpos", () => deletePosition(id, p.id), "Posisi dihapus."); }}><X size={12} /></button>}</div>
             ))}
-            {(d.positions || []).length === 0 && <p className="text-fs-12 text-[#9A9BA3] py-1">Belum ada posisi tercatat.</p>}
+            {(d.positions || []).length === 0 && <p className="text-fs-12 text-kn-text-2 py-1">Belum ada posisi tercatat.</p>}
           </div>
         </div>}
 
         {/* Data ekspedisi / armada */}
         <div className="grid gap-2 sm:grid-cols-3 mt-3" data-testid="logistics-info">
           {d.mode === "expedition" ? (<>
-            <Field label="Kurir / Ekspedisi" k="courier_name" edit={edit} setEdit={setEdit} editable={editable} d={d} />
-            <Field label="No. Resi" k="tracking_no" edit={edit} setEdit={setEdit} editable={editable} d={d} />
+            <Field label="Ekspedisi" k="courier_name" edit={edit} setEdit={setEdit} editable={editable} d={d} />
+            <Field label="Nomor resi" k="tracking_no" edit={edit} setEdit={setEdit} editable={editable} d={d} />
             <Field label="Layanan" k="service_level" edit={edit} setEdit={setEdit} editable={editable} d={d} />
             {(editable || d.shipping_cost !== undefined) && <div className="grid gap-1"><label className="text-fs-12 font-bold text-kn-text-2">Biaya kirim</label>
               {editable ? <MoneyInput testId="logistics-edit-shipping_cost" value={edit?.shipping_cost ?? 0} onChange={(v) => setEdit({ ...edit, shipping_cost: v })} />
@@ -205,9 +206,9 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
             <Field label="Plat kendaraan" k="vehicle_plate" edit={edit} setEdit={setEdit} editable={editable} d={d} />
             <Field label="Sopir" k="driver_name" edit={edit} setEdit={setEdit} editable={editable} d={d} />
           </>) : (
-            <div className="grid gap-1"><label className="text-fs-12 font-bold text-kn-text-2">Tanggal ambil (pesanan)</label><p className="text-fs-12 font-semibold" data-testid="logistics-val-pickup_date">{d.pickup_date ? formatDateId(d.pickup_date) : "—"}</p></div>
+            <div className="grid gap-1"><label className="text-fs-12 font-bold text-kn-text-2">Tanggal ambil di pesanan</label><p className="text-fs-12 font-semibold" data-testid="logistics-val-pickup_date">{d.pickup_date ? formatDateId(d.pickup_date) : "—"}</p></div>
           )}
-          <Field label={isPickup ? "Tanggal ambil" : "ETA"} k="eta" type="date" edit={edit} setEdit={setEdit} editable={editable} d={d} />
+          <Field label={isPickup ? "Tanggal ambil" : "Perkiraan tiba"} k="eta" type="date" edit={edit} setEdit={setEdit} editable={editable} d={d} />
           {!isPickup && <div className="sm:col-span-2"><Field label="Tujuan" k="destination" edit={edit} setEdit={setEdit} editable={editable} d={d} /></div>}
           <Field label={isPickup ? "Telepon pelanggan" : "Telepon penerima"} k="receiver_phone" type="tel" edit={edit} setEdit={setEdit} editable={editable} d={d} />
         </div>
@@ -218,8 +219,8 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
 
         {/* Riwayat */}
         <details className="mt-3"><summary className="text-fs-12 font-bold text-kn-text-2 cursor-pointer">Riwayat ({(d.timeline || []).length})</summary>
-          <div className="mt-1 divide-y divide-[#F0F1F3]" data-testid="logistics-timeline">
-            {(d.timeline || []).slice().reverse().map((t) => <div key={t.id} className="py-1 text-fs-12"><b>{t.action}</b>{t.to_status ? ` → ${STATUS_LABEL[t.to_status]}` : ""}{t.note ? ` · ${t.note}` : ""}<span className="text-fs-12 text-[#9A9BA3] ml-2">{formatDateTime(t.at)} · {t.by}</span></div>)}
+          <div className="mt-1 divide-y divide-kn-divider" data-testid="logistics-timeline">
+            {(d.timeline || []).slice().reverse().map((t) => <div key={t.id} className="py-1 text-fs-12"><b>{t.action}</b>{t.to_status ? `, menjadi ${STATUS_LABEL[t.to_status]}` : ""}{t.note ? `. ${t.note}` : ""}<span className="text-fs-12 text-kn-text-2 ml-2">{formatDateTime(t.at)}, {t.by}</span></div>)}
           </div></details>
         <div className="mt-3"><Obrolan tipe="logistics_delivery" id={d.id} judul="Obrolan kiriman ini" /></div>
       </div>
@@ -231,7 +232,7 @@ function Field({ label, k, type = "text", edit, setEdit, editable, d }) {
   return (
     <div className="grid gap-1"><label className="text-fs-12 font-bold text-kn-text-2">{label}</label>
       {editable ? (type === "date"
-        ? <KNDatePicker data-testid={`logistics-edit-${k}`} value={edit?.[k] || ""} onChange={(v) => setEdit({ ...edit, [k]: v })} placeholder="Pilih tanggal ETA" />
+        ? <KNDatePicker data-testid={`logistics-edit-${k}`} value={edit?.[k] || ""} onChange={(v) => setEdit({ ...edit, [k]: v })} placeholder="Pilih tanggal" />
         : <input data-testid={`logistics-edit-${k}`} type={type} className="form-input" value={edit?.[k] || ""} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} />)
         : <p className="text-fs-12 font-semibold" data-testid={`logistics-val-${k}`}>{type === "date" ? (d[k] ? formatDateId(d[k]) : "—") : (d[k] || "—")}</p>}
     </div>
@@ -242,26 +243,26 @@ function PhotoBlock({ title, hint, kind, list, d, canUpdate, onPick, onDel, busy
   const locked = ["delivered", "completed"].includes(d.status);
   const [view, setView] = useState(-1);   // UAT 24 Okt (P17) — foto bisa diperbesar
   return (
-    <div className="rounded-lg border border-[#E1E4EA] p-2.5" data-testid={`logistics-photos-${kind}`}>
-      <div className="flex items-center justify-between"><span className="flex items-center gap-1.5 text-fs-12 font-semibold"><Camera size={14} /> {title} ({list.length})</span><span className="text-fs-12 text-[#9A9BA3]">{hint}</span></div>
+    <div className="rounded-lg border border-kn-divider p-2.5" data-testid={`logistics-photos-${kind}`}>
+      <div className="flex items-center justify-between"><span className="flex items-center gap-1.5 text-fs-12 font-semibold"><Camera size={14} /> {title} ({list.length})</span><span className="text-fs-12 text-kn-text-2">{hint}</span></div>
       <div className="flex flex-wrap gap-2 mt-2">
         {list.map((p) => (
           <div key={p.id} className="relative w-[88px]" data-testid={`logistics-photo-${p.id}`}>
-            <button type="button" className="block aspect-square w-full overflow-hidden rounded-md border border-[#EFF0F2] bg-[#F2F3F5] hover:border-kn-action"
+            <button type="button" className="block aspect-square w-full overflow-hidden rounded-md border border-kn-divider bg-kn-neutral-soft hover:border-kn-action"
               onClick={() => setView(list.indexOf(p))} data-testid={`logistics-photo-open-${p.id}`} aria-label={`Perbesar ${title}`}><DeliveryPhoto url={photoUrl(d.id, p.id)} alt={title} /></button>
-            <span className="block text-fs-12 text-[#9A9BA3] truncate mt-0.5" title={`${formatDateTime(p.at)} · ${p.by}${p.note ? ` · ${p.note}` : ""}`}>{shortWib(p.at)} · {p.by}</span>
-            {canUpdate && !locked && <button data-testid={`logistics-photo-del-${p.id}`} className="absolute -top-1.5 -right-1.5 bg-white rounded-full shadow p-0.5 text-[#C0341D]" onClick={() => onDel(p.id)}><X size={12} /></button>}
+            <span className="block text-fs-12 text-kn-text-2 truncate mt-0.5" title={[formatDateTime(p.at), p.by, p.note].filter(Boolean).join(", ")}>{shortWib(p.at)}, {p.by}</span>
+            {canUpdate && !locked && <button data-testid={`logistics-photo-del-${p.id}`} className="absolute -top-1.5 -right-1.5 bg-white rounded-full shadow p-0.5 text-kn-danger-text" onClick={() => onDel(p.id)}><X size={12} /></button>}
           </div>
         ))}
         {canUpdate && (
-          <label data-testid={`logistics-upload-${kind}-label`} className={`w-[88px] aspect-square rounded-md border-2 border-dashed border-[#CDD2DA] flex flex-col items-center justify-center text-kn-text-2 cursor-pointer hover:border-kn-action hover:text-kn-action ${busy === `photo-${kind}` ? "opacity-50 pointer-events-none" : ""}`}>
+          <label data-testid={`logistics-upload-${kind}-label`} className={`w-[88px] aspect-square rounded-md border-2 border-dashed border-kn-field-border flex flex-col items-center justify-center text-kn-text-2 cursor-pointer hover:border-kn-action hover:text-kn-action ${busy === `photo-${kind}` ? "opacity-50 pointer-events-none" : ""}`}>
             <Camera size={16} /><span className="text-fs-12 mt-1">{busy === `photo-${kind}` ? "Mengunggah…" : "Ambil / unggah"}</span>
             <input data-testid={`logistics-upload-${kind}`} type="file" accept="image/*" capture="environment" className="hidden" onChange={onPick} />
           </label>
         )}
       </div>
       {view >= 0 && <MediaLightbox items={list.map((p) => ({ url: photoUrl(d.id, p.id), filename: `${title} ${fileStampWib(p.at)}.jpg`,
-        content_type: "image/jpeg", caption: `${title} · ${p.by || ""}` }))} index={view} onClose={() => setView(-1)} testId={`logistics-photo-lightbox-${kind}`} />}
+        content_type: "image/jpeg", caption: [title, p.by].filter(Boolean).join(", ") }))} index={view} onClose={() => setView(-1)} testId={`logistics-photo-lightbox-${kind}`} />}
     </div>
   );
 }

@@ -111,9 +111,9 @@ test("label status & aturan tindakan sama dengan server", () => {
   expect(actionsFor({ reason: "unknown" })).toEqual(["confirm_success", "confirm_failed", "reprint"]);
   expect(evidenceRequired("rfid_tag", "confirm_success")).toBe("c72_scan");
   expect(evidenceRequired("qr_label", "confirm_success")).toBeNull();
-  expect(jobProgress(JOBS[0])).toBe("7 tercetak · 2 gagal · 1 tidak pasti");
+  expect(jobProgress(JOBS[0])).toBe("7 tercetak, 2 gagal, 1 tidak pasti");
   const h = printerHealth(STATUS.warehouses[0].printers[0]);
-  expect(h.connector[1]).toBe("Connector aktif");
+  expect(h.connector[1]).toBe("PC printer tersambung");
   expect(h.printer[1]).toBe("Kertas habis");
 });
 
@@ -121,7 +121,7 @@ test("panel: connector aktif TERPISAH dari status printer; tindak lanjut & job; 
   mockApi();
   await mount(<PrinterQueuePanel whId="wh1" />);
   const health = $("[data-testid='printer-health-rdev1']").textContent;
-  expect(health).toContain("Connector aktif");
+  expect(health).toContain("PC printer tersambung");
   expect(health).toContain("Kertas habis");
   expect(health).toContain("2 hasil menunggu terkirim");
   const fu = $("[data-testid='printer-follow-up']").textContent;
@@ -155,8 +155,8 @@ test("item gagal: pilihan cetak ulang (EPC baru) / tutup; peringatan chip tertul
   await mount(<PrinterQueuePanel whId="wh1" />);
   await click($("[data-testid='printer-follow-up-resolve-i4']"));
   expect([...$("[data-testid='print-resolve-action']").options].map((o) => o.value)).toEqual(["reprint", "close"]);
-  expect($("[data-testid='print-resolve-chip-written']").textContent).toContain("musnahkan");
-  expect($("[data-testid='print-resolve-hint']").textContent).toContain("EPC BARU");
+  expect($("[data-testid='print-resolve-chip-written']").textContent).toContain("dimusnahkan");
+  expect($("[data-testid='print-resolve-hint']").textContent).toContain("kode tag baru");
 });
 
 test("tanpa izin approve: tombol Tinjau disembunyikan, ada petunjuk", async () => {
@@ -177,7 +177,7 @@ test("rincian job: tiga dimensi (job · printer · verifikasi C72) dan bukti per
   expect(dims).toContain("Belum diverifikasi");
   const row = $("[data-testid='print-item-i3']").textContent;
   expect(row).toContain("Tidak pasti");
-  expect(row).toContain("Pemulihan connector");
+  expect(row).toContain("Dipulihkan PC printer");
   expect($("[data-testid='print-item-resolve-i3']")).not.toBeNull();
   expect($("[data-testid='print-item-resolve-i1']")).toBeNull();
 });
@@ -203,9 +203,9 @@ test("ganti tag vs cetak ulang teks: endpoint berbeda, alasan wajib, ganti tag b
   await typeText($("[data-testid='roll-tag-action-note']"), "label teks hilang");
   await click($("[data-testid='roll-tag-action-submit']"));
   expect(axios.post).toHaveBeenCalledWith("/api/rfid/rolls/r1/reprint-label", { reason_code: "text_lost", note: "label teks hilang" });
-  expect($("[data-testid='roll-tag-action-result']").textContent).toContain("EPC baru …0000BEEF ditulis ke chip");
-  expect($("[data-testid='roll-tag-action-result']").textContent).toContain("EPC lama …0000D1D1 berlaku sampai label baru tercetak");
-  expect($("[data-testid='roll-tag-action-hint']").textContent).toContain("EPC BARU");
+  expect($("[data-testid='roll-tag-action-result']").textContent).toContain("ode tag baru …0000BEEF ditulis ke chip");
+  expect($("[data-testid='roll-tag-action-result']").textContent).toContain("ag lama …0000D1D1 berlaku sampai label baru tercetak");
+  expect($("[data-testid='roll-tag-action-hint']").textContent).toContain("kode tag baru");
 });
 
 test("pratinjau 70 × 22 mm memakai dot dari server dan menandai tulis chip", async () => {
@@ -215,7 +215,7 @@ test("pratinjau 70 × 22 mm memakai dot dari server dan menandai tulis chip", as
       { type: "text", x: 170, y: 66, h: 26, w: 24, text: "Roll RL-0001", role: "roll_no" }] };
   await mount(<LabelPreview layout={layout} />);
   expect($("[data-testid='label-preview-caption']").textContent).toContain("70 × 22 mm · 203 dpi = 559 × 176 dot");
-  expect($("[data-testid='label-preview-caption']").textContent).toContain("menulis EPC ke chip");
+  expect($("[data-testid='label-preview-caption']").textContent).toContain("kode tag ditulis ke chip");
   expect($("[data-testid='label-preview-roll_no']").textContent).toBe("Roll RL-0001");
   expect($("[data-testid='label-preview-warnings']").textContent).toContain("terpotong");
 });
@@ -241,7 +241,7 @@ function mockProfileApi() {
 test("PRN — label status batal, ringkasan, kemampuan bawaan hanya RFID", () => {
   expect(JOB_STATUS.cancelled[1]).toBe("Dibatalkan");
   expect(ITEM_STATUS.cancelled[1]).toBe("Dibatalkan");
-  expect(jobProgress({ counts: { confirmed: 1, cancelled: 2 } })).toBe("1 tercetak · 2 dibatalkan");
+  expect(jobProgress({ counts: { confirmed: 1, cancelled: 2 } })).toBe("1 tercetak, 2 dibatalkan");
   expect(capabilityText(undefined)).toBe("Tag RFID 70 × 22 mm");
   expect(capabilityText(["rfid", "qr"])).toBe("Tag RFID 70 × 22 mm + Label QR 58 × 40 mm");
   expect(cancellableItems({ items: [{ status: "pending" }, { status: "started" }, { status: "cancelled" }] })).toHaveLength(1);
@@ -255,7 +255,7 @@ test("PRN B1/K5/M5/I1/M13 — profil: jenis label, tanpa 'anggap tertulis', tanp
   expect($("[data-testid='printer-profile-cap-qr']").checked).toBe(false);
   expect($("[data-testid='printer-profile-caps']").textContent).toContain("TANPA inlay");
   expect($("[data-testid='printer-profile-confirm-without']")).toBeNull();      // M5 — opsi dihapus
-  expect($("[data-testid='printer-profile-chip-rule']").textContent).toContain("tidak ada pilihan \"anggap tertulis\"");
+  expect($("[data-testid='printer-profile-chip-rule']").textContent).toContain("tidak pasti");
   const reports = [...$("[data-testid='printer-profile-report']").options].map((o) => o.value);
   expect(reports).toEqual(["hv", "hv+rv", "none"]);                              // I1 — "rv" saja tidak ada
   await choose($("[data-testid='printer-profile-orientation']"), "I");
@@ -263,7 +263,7 @@ test("PRN B1/K5/M5/I1/M13 — profil: jenis label, tanpa 'anggap tertulis', tanp
   await typeText($("[data-testid='printer-profile-print_speed']"), "3");
   await typeText($("[data-testid='printer-profile-label_shift_dots']"), "-10");
   await click($("[data-testid='printer-profile-cap-qr']"));
-  expect(document.body.textContent).toContain("IP printer — hanya catatan, connector memakai host di config");
+  expect(document.body.textContent).toContain("IP printer (catatan saja, PC printer memakai setelannya sendiri)");
   expect(document.body.textContent).toContain("ZPL contoh (tanpa blok chip RFID)");
   expect($("[data-testid='printer-profile-zpl-note']").textContent).toContain("tanpa blok chip");
   await click($("[data-testid='printer-profile-save']"));
@@ -306,7 +306,7 @@ test("PRN K-A — batalkan label menunggu: hanya label pending, alasan wajib, it
   await click($("[data-testid='print-cancel-submit']"));
   expect(axios.post).toHaveBeenCalledWith("/api/rfid/print-jobs/j3/cancel", { reason: "salah pilih roll", item_ids: ["a3"] });
   expect($("[data-testid='print-cancel-result']").textContent).toContain("1 label dibatalkan");
-  expect($("[data-testid='print-cancel-result']").textContent).toContain("1 EPC baru dipensiunkan");
+  expect($("[data-testid='print-cancel-result']").textContent).toContain("1 kode tag baru tidak dipakai lagi");
 });
 
 test("PRN K-A — tanpa izin persetujuan tombol batal tidak tampil", async () => {
@@ -384,9 +384,9 @@ test("PRN M7 — job lama tanpa status/id label tetap bisa dibatalkan (semua lab
 
 test("PRN M14 — antrean Label QR menampilkan peringatan bila gudang tanpa printer Label QR", () => {
   const { queuedLabelText } = require("../../utils/labelQueue");
-  expect(queuedLabelText({ job_number: "PJ-9", item_count: 2 })).toBe("Antrean PJ-9 · 2 label menunggu printer gudang.");
+  expect(queuedLabelText({ job_number: "PJ-9", item_count: 2 })).toBe("Antrean PJ-9: 2 label menunggu printer gudang.");
   expect(queuedLabelText({ job_number: "PJ-9", item_count: 2, printer_warning: "Belum ada printer Label QR" }))
-    .toContain("⚠ Belum ada printer Label QR");
+    .toContain("Belum ada printer Label QR");
 });
 
 test("PRN I2 — sesi verifikasi web: EPC tempel hanya catatan, label ditempel ditandai 'bukan bukti'", async () => {
@@ -406,7 +406,7 @@ test("PRN I2 — sesi verifikasi web: EPC tempel hanya catatan, label ditempel d
   await mount(<RfidPrintVerifyPanel whId="wh1" />);
   await click($("[data-testid='rfid-job-jv']"));
   await click($("[data-testid='rfid-job-verify']"));
-  expect($("[data-testid='rfid-verify-proof-note']").textContent).toContain("hanya CATATAN");
+  expect($("[data-testid='rfid-verify-proof-note']").textContent).toContain("hanya catatan");
   expect($("[data-testid='rfid-verify-send']").textContent).toContain("bukan bukti");
   expect($("[data-testid='rfid-verify-manual-v2']").textContent).toContain("bukan bukti");
   expect($("[data-testid='rfid-verify-manual-v1']")).toBeNull();          // dibaca perangkat → centang

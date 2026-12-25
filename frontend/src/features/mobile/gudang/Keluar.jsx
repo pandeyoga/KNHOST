@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState } from "react";
 import SearchInput from "../../../components/SearchInput";
 import StatusBadge from "../../../components/StatusBadge";
-import { formatQty } from "../../../utils/formatters";
+import { formatDateTime, formatQty } from "../../../utils/formatters";
 import { HeldMark } from "../../wms/OutboundScanBadges";
 import { KeteranganKerja, useSaringanKerja } from "../../wms/SaringanKerja";
 import { LIVE_TOPICS_MOBILE_TASKS, LIVE_TOPICS_WMS } from "../../wms/liveWmsTopics";
@@ -19,6 +19,12 @@ const angka = (v) => Number(v) || 0;
 export const sisaAmbil = (t) => angka(t.quantity) - angka(t.picked_qty);
 export const siapMuat = (t) => t.status !== "escalated" && angka(t.picked_qty) - angka(t.shipped_qty) > 0.001;
 const urutKirim = (a, b) => (b.terlambat ? 1 : 0) - (a.terlambat ? 1 : 0) || String(a.tanggal_kirim || "9").localeCompare(String(b.tanggal_kirim || "9"));
+
+/** Barang yang baru sebagian diambil: siapa yang terakhir mengambil, supaya tidak dikerjakan dua orang. */
+export const pengambilTerakhir = (t) => {
+  const x = angka(t.picked_qty) > 0 && sisaAmbil(t) > 0.001 ? (t.scan_log || []).filter((e) => e.scan_type === "pick" && e.actor).pop() : null;
+  return x ? `Terakhir diambil ${x.actor}, ${formatDateTime(x.timestamp)}` : "";
+};
 
 /** Tugas yang sudah diambil dikelompokkan per muatan: satu pesanan di satu gudang = satu surat jalan. */
 export function muatanDari(tugas) {
@@ -98,7 +104,7 @@ export default function Keluar({ user, buka, muatan, selesaiMuatan }) {
           {(aktif === "ambil" ? ambilTampil : aktif === "tunggu" ? tungguTampil : []).map((t) => (
             <KartuKerja key={t.id} testId={`mw-task-${t.id}`} className={keluar.segar(t.id)} onBuka={() => setPilih({ jenis: "ambil", isi: t })} pt={t.work_entity_id}
               judul={t.product_name || t.sku || "Barang tanpa nama"} lencana={<StatusBadge status={t.status} domain="task_hp" testId={`mw-task-status-${t.id}`} />}
-              keterangan={[[t.order_number, t.customer_name].filter(Boolean).join(" · "), t.warehouse_name, <KeteranganKerja key="k" task={t} arah="keluar" />, t.held_reason && <HeldMark key="h" task={t} />]}>
+              keterangan={[[t.order_number, t.customer_name].filter(Boolean).join(" · "), t.warehouse_name, <KeteranganKerja key="k" task={t} arah="keluar" />, pengambilTerakhir(t), t.held_reason && <HeldMark key="h" task={t} />]}>
               <Kemajuan sudah={t.picked_qty} total={t.quantity} satuan={t.unit} testId={`mw-task-kemajuan-${t.id}`} />
             </KartuKerja>
           ))}

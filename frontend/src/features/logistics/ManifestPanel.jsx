@@ -37,17 +37,17 @@ export default function ManifestPanel({ deliveryId, currentUser }) {
       {open && m && (
         <div className="mt-2 rounded-lg border border-kn-divider p-2.5" data-testid="logistics-manifest-body">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-fs-12 font-bold">Manifest {m.number} · {m.mode_label}{m.vehicle_plate ? ` · ${m.vehicle_plate}` : ""}{m.driver_name ? ` · ${m.driver_name}` : ""}</p>
-            <span className="text-fs-12 text-kn-text-2" data-testid="logistics-manifest-totals">{m.totals.orders} pesanan · {m.totals.shipments} SJ · {m.totals.rolls} roll</span>
+            <p className="text-fs-12 font-bold">Daftar muatan {[m.number, m.mode_label, m.vehicle_plate, m.driver_name].filter(Boolean).join(", ")}</p>
+            <span className="text-fs-12 text-kn-text-2" data-testid="logistics-manifest-totals">{m.totals.orders} pesanan, {m.totals.shipments} surat jalan, {m.totals.rolls} roll</span>
           </div>
           {m.orders.map((o) => (
             <div key={o.order_id} className="mt-2 border-t border-kn-divider pt-1.5" data-testid={`logistics-manifest-order-${o.order_id}`}>
-              <p className="text-fs-12 font-semibold">{o.order_number} · {o.customer_name}</p>
+              <p className="text-fs-12 font-semibold">{o.order_number}, {o.customer_name}</p>
               {o.destination && <p className="text-fs-12 text-kn-text-2">{o.destination}</p>}
               {o.shipments.map((s) => (
                 <p key={s.shipment_id} className="mt-0.5 text-fs-12" data-testid={`logistics-manifest-sj-${s.shipment_id}`}>
-                  <span className="font-mono font-bold text-kn-action">{s.shipment_no}</span> · {s.product_name} · {s.qty_text || `${s.qty} ${s.unit}`}
-                  {s.is_partial ? " (sebagian)" : ""} · {s.warehouse_name}
+                  <b className="text-kn-action">{s.shipment_no}</b> {s.product_name}, {s.qty_text || `${s.qty} ${s.unit}`}
+                  {s.is_partial ? " (sebagian)" : ""}, {s.warehouse_name}
                   <span className="block font-mono text-fs-12 text-kn-text-2">{s.rolls.map((r) => r.roll_no || r.roll_id).join(", ")}</span></p>
               ))}
             </div>

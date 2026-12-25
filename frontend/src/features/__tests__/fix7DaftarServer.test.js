@@ -39,6 +39,7 @@ async function mount(el) {
   await act(async () => { root.render(el); });
   await flush(); await flush();
 }
+beforeAll(() => { Element.prototype.scrollIntoView = () => {}; });   // jsdom tidak punya (ErrorNotice memakainya)
 afterEach(async () => {
   if (root) await act(async () => { root.unmount(); });
   host?.remove(); root = null;

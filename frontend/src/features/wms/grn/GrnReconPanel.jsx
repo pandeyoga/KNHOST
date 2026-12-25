@@ -4,7 +4,7 @@ import { askReason } from "../../../services/confirmService";
 import { ErrorBox } from "./GrnBits";
 import { ACTION_LABEL, KIND_LABEL, allowedActions, errText, grnApi } from "./grnApi";
 
-const BLOCK_TONE = "border-[#F5C2C0] bg-[#FDECEC] text-[#B4231F]";
+const BLOCK_TONE = "border-kn-divider bg-kn-danger-soft text-kn-danger-text";
 // UAT 24 Okt (P16.1b) — selisih resmi baru dihitung sesudah "Selesai hitung". Sebelum itu layar dulu menulis
 // "Tidak ada selisih — cocok" walau SJ 1.000 yd baru terhitung 50 yd. Kini: pratinjau selisih sementara.
 const PRE_RECON = ["draft", "reading", "review", "counting"];
@@ -17,7 +17,7 @@ function PendingRecon({ lines }) {
     return { no: ln.line_no, u, gap: Math.round((sj - cnt) * 100) / 100, gapR: sjR - cntR, sj };
   }).filter((r) => r.sj > 0 && (Math.abs(r.gap) > 0.009 || r.gapR !== 0));
   return (
-    <div data-testid="grn-recon-pending" className="rounded-lg border border-[#FFE3B3] bg-[#FFF9EE] px-3 py-2 text-[11.5px] text-[#8C4A00]">
+    <div data-testid="grn-recon-pending" className="rounded-lg border border-kn-divider bg-kn-warning-soft px-3 py-2 text-fs-12 text-kn-warning-text">
       <p className="font-semibold">Rekonsiliasi dihitung sesudah <b>Selesai hitung</b>.</p>
       {rows.length ? (
         <ul className="mt-1 list-disc pl-4" data-testid="grn-recon-pending-rows">
@@ -35,21 +35,21 @@ function Discrepancy({ grn, d, run, canReview }) {
     const reason = await askReason({ title: ACTION_LABEL[action], message: d.detail, reasonLabel: "Alasan (tercatat di audit)", confirmLabel: ACTION_LABEL[action] });
     if (reason) run(() => grnApi.post(grn.id, `discrepancies/${encodeURIComponent(d.key)}/resolve`, { expected_version: grn.version, action, reason }));
   };
-  const tone = d.resolution ? "border-[#BFE3DC] bg-[#E7F6F3] text-[#0F766E]" : d.blocking ? BLOCK_TONE : "border-[#FFE3B3] bg-[#FFF9EE] text-[#B26A00]";
+  const tone = d.resolution ? "border-kn-divider bg-kn-success-soft text-kn-success-text" : d.blocking ? BLOCK_TONE : "border-kn-divider bg-kn-warning-soft text-kn-warning-text";
   return (
-    <div data-testid={`grn-disc-${d.key}`} className={`rounded-lg border px-3 py-2 text-[11px] ${tone}`}>
+    <div data-testid={`grn-disc-${d.key}`} className={`rounded-lg border px-3 py-2 text-fs-12 ${tone}`}>
       <div className="flex items-center justify-between gap-2">
         <p><b>Baris {d.line_no} · {KIND_LABEL[d.kind] || d.kind}</b>{d.blocking && !d.resolution ? " · pemblokir" : ""} — {d.detail}</p>
         {!d.resolution && canReview && grn.status === "reconcile" && (
           <div className="flex shrink-0 gap-1">
             {allowedActions(d.kind, grn.partner_type).map((a) => (
               <button key={a} data-testid={`grn-disc-${d.key}-${a}`} onClick={() => resolve(a)}
-                className="rounded-md border border-current bg-white px-2 py-0.5 text-[10.5px] font-semibold">{ACTION_LABEL[a]}</button>
+                className="secondary-button btn-sm">{ACTION_LABEL[a]}</button>
             ))}
           </div>
         )}
       </div>
-      {d.resolution && <p className="mt-0.5 text-[10.5px]">{ACTION_LABEL[d.resolution.action]} oleh {d.resolution.by}: {d.resolution.reason}</p>}
+      {d.resolution && <p className="mt-0.5 text-fs-12">{ACTION_LABEL[d.resolution.action]} oleh {d.resolution.by}: {d.resolution.reason}</p>}
     </div>
   );
 }
@@ -66,26 +66,26 @@ export default function GrnReconPanel({ grn, onChange, canReview, canClose }) {
   const lines = (grn.lines || []).filter((ln) => !ln.is_non_stock);
   return (
     <div className="space-y-3" data-testid="grn-recon-panel">
-      <div className="table-container overflow-x-auto rounded-xl border border-[#EFF0F2] bg-white">
-        <table className="data-table text-left !text-[11.5px]" data-testid="grn-recon-table">
-          <thead className="bg-[#FAFBFC] text-[10px] font-bold uppercase text-[#6B6B73]">
+      <div className="table-container overflow-x-auto rounded-xl border border-kn-divider bg-white">
+        <table className="data-table text-left !text-fs-12" data-testid="grn-recon-table">
+          <thead className="bg-kn-neutral-soft text-fs-12 font-bold text-kn-text-2">
             <tr>{["No", "Barang", "Surat jalan", "Dihitung", "Sisa PO setelah ini", "Selisih", "Kelas", "Posting"].map((h) => <th key={h} className="px-2 py-1.5">{h}</th>)}</tr>
           </thead>
           <tbody>
             {lines.map((ln) => {
               const u = ln.target?.unit || "", rc = ln.recon || {};
               return (
-                <tr key={ln.line_no} data-testid={`grn-recon-row-${ln.line_no}`} className="border-t border-[#EFF0F2]">
+                <tr key={ln.line_no} data-testid={`grn-recon-row-${ln.line_no}`} className="border-t border-kn-divider">
                   <td className="px-2 py-1.5">{ln.line_no}</td>
-                  <td className="px-2">{ln.target?.product_name || ln.read?.description}{(ln.target?.supplier_item_name || ln.target?.supplier_color) && <span className="block text-[10.5px] text-[#8C4A00]">Supplier: {[ln.target.supplier_item_name, ln.target.supplier_color].filter(Boolean).join(" · ")}</span>}</td>
+                  <td className="px-2">{ln.target?.product_name || ln.read?.description}{(ln.target?.supplier_item_name || ln.target?.supplier_color) && <span className="block text-fs-12 text-kn-warning-text">Supplier: {[ln.target.supplier_item_name, ln.target.supplier_color].filter(Boolean).join(" · ")}</span>}</td>
                   <td className="px-2 tabular-nums">{ln.converted ? `${ln.converted.qty} ${u}` : "-"}{ln.declared?.rolls ? ` · ${ln.declared.rolls} roll` : ""}</td>
                   <td className="px-2 font-semibold tabular-nums">{ln.counted?.qty || 0} {u} · {ln.counted?.rolls || 0} roll</td>
                   <td className="px-2 tabular-nums">{rc.vs_remaining ?? "-"}</td>
                   <td className="px-2 tabular-nums">{rc.diff_qty ?? "-"}{rc.diff_pct != null ? ` (${rc.diff_pct}%)` : ""}</td>
                   <td className="px-2">{(rc.classes || []).map((c) => (
-                    <span key={c} className={`mr-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${c === "match" ? "bg-[#E7F6F3] text-[#0F766E]" : "bg-[#FFF6E5] text-[#B26A00]"}`}>{KIND_LABEL[c] || c}</span>
+                    <span key={c} className={`mr-1 rounded-full px-1.5 py-0.5 text-fs-12 font-semibold ${c === "match" ? "bg-kn-success-soft text-kn-success-text" : "bg-kn-warning-soft text-kn-warning-text"}`}>{KIND_LABEL[c] || c}</span>
                   ))}</td>
-                  <td className="px-2" data-testid={`grn-recon-posted-${ln.line_no}`}>{ln.posted?.status === "done" ? "Terposting" : ln.posted?.status === "failed" ? <span className="text-[#B4231F]">Gagal: {ln.posted.error}</span> : ln.posted?.status === "skipped" ? "Tidak diposting" : "-"}</td>
+                  <td className="px-2" data-testid={`grn-recon-posted-${ln.line_no}`}>{ln.posted?.status === "done" ? "Terposting" : ln.posted?.status === "failed" ? <span className="text-kn-danger-text">Gagal: {ln.posted.error}</span> : ln.posted?.status === "skipped" ? "Tidak diposting" : "-"}</td>
                 </tr>
               );
             })}
@@ -97,11 +97,11 @@ export default function GrnReconPanel({ grn, onChange, canReview, canClose }) {
           : PRE_RECON.includes(grn.status) ? <PendingRecon lines={lines} />
           // UAT 24 Okt (audit UI tahap 2) — GRN batal tanpa baris dulu berpesan hijau "Tidak ada selisih — cocok".
           : !lines.length || ["cancelled", "rejected"].includes(grn.status)
-            ? <p data-testid="grn-recon-neutral" className="text-[11px] text-[#6B6B73]">{!lines.length ? "Belum ada baris untuk direkonsiliasi." : `Dokumen ${grn.status === "rejected" ? "ditolak" : "dibatalkan"} — tidak ada rekonsiliasi.`}</p>
-          : <p className="flex items-center gap-1 text-[11px] text-[#0F766E]"><CheckCircle2 size={13} /> Tidak ada selisih — surat jalan cocok dengan hitungan fisik.</p>}
+            ? <p data-testid="grn-recon-neutral" className="text-fs-12 text-kn-text-2">{!lines.length ? "Belum ada baris untuk direkonsiliasi." : `Dokumen ${grn.status === "rejected" ? "ditolak" : "dibatalkan"} — tidak ada rekonsiliasi.`}</p>
+          : <p className="flex items-center gap-1 text-fs-12 text-kn-success-text"><CheckCircle2 size={13} /> Tidak ada selisih — surat jalan cocok dengan hitungan fisik.</p>}
       </div>
       {results && (
-        <ul data-testid="grn-close-results" className="rounded-lg bg-[#FAFBFC] p-2 text-[11px]">
+        <ul data-testid="grn-close-results" className="rounded-lg bg-kn-neutral-soft p-2 text-fs-12">
           {results.map((r) => (
             <li key={r.lines.join(",")}>Baris {r.lines.join(", ")}: {r.status === "done" ? "terposting" : `gagal — ${r.error}`}
               {r.remainder?.created ? ` · tugas sisa ${r.remainder.remaining} dibuat` : ""}</li>
@@ -115,7 +115,7 @@ export default function GrnReconPanel({ grn, onChange, canReview, canClose }) {
             <button data-testid="grn-reopen-count" className="secondary-button" onClick={() => run(() => grnApi.post(grn.id, "reopen-count", { expected_version: grn.version }))}>Hitung ulang</button>
           )}
           {grn.status === "reconcile" && canClose && (grn.lines || []).some((l) => l.target?.type === "mko_step") && (
-            <label data-testid="grn-mko-partial" className="flex items-center gap-2 text-[11px] font-semibold text-[#3F3F46] mr-auto">
+            <label data-testid="grn-mko-partial" className="flex items-center gap-2 text-fs-12 font-semibold text-kn-neutral mr-auto">
               <input type="checkbox" data-testid="grn-mko-partial-toggle" checked={!!grn.mko_partial}
                 onChange={(e) => run(() => grnApi.post(grn.id, "mko-partial", { expected_version: grn.version, partial: e.target.checked }))} />
               Terima sebagian — kiriman makloon berikutnya menyusul (posting stok & tagihan jasa saat kiriman terakhir)

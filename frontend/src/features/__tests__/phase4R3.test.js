@@ -229,6 +229,7 @@ describe("L-02/L-07 — kepala, tab & tabel baku", () => {
     expect(q("rfid-tab-tags")).not.toBeNull();
     const row = q("rfid-tag-row-t1");
     expect(row.closest("table").classList.contains("data-table")).toBe(true);
+    await act(async () => { q("rfid-tag-menu-t1").click(); });   // G7-L3 — "Lepas tag" ada di menu baris
     expect(q("rfid-retire-t1")).not.toBeNull();
   });
   test("Perbaikan: PageHeader, status = FilterChips (bukan tab), tabel → ResponsiveTable", async () => {
@@ -236,7 +237,7 @@ describe("L-02/L-07 — kepala, tab & tabel baku", () => {
       lines: [{ qty_sent: 5 }], cost_estimate: 1000, status: "draft", created_at: "2026-10-20" }], counts: { draft: 1 } } });
     await mount(<RepairOrdersView currentUser={{ permissions: {} }} />);
     await act(async () => { await new Promise((r) => setTimeout(r, 250)); });
-    expect(q("repair-header").classList.contains("view-header")).toBe(true);
+    expect(q("repair-header").classList.contains("kn-toolbar")).toBe(true);   // G7-L3 — bilah satu baris
     // Pola UI 16 Nov — status = dropdown (dulu FilterChips).
     expect(q("repair-tab").value).toBe("");   // "Semua" terpilih (kunci kosong)
     expect([...q("repair-tab").options].some((o) => o.value === "draft")).toBe(true);
@@ -246,7 +247,7 @@ describe("L-02/L-07 — kepala, tab & tabel baku", () => {
     axios.get.mockImplementation((url) => Promise.resolve({ data: url.includes("inbound") ? [{ id: "e1", sku: "K1", product_name: "Katun",
       po_number: "PO-1", expected_qty: 10, received_qty: 8, unit: "yard", escalation: { reason: "kurang", escalated_by: "a", escalated_at: "2026-10-20T00:00:00Z" } }] : [] }));
     await mount(<EscalationManagement user={{}} />);
-    expect(q("escalation-header").classList.contains("view-header")).toBe(true);
+    expect(q("escalation-header").classList.contains("kn-toolbar")).toBe(true);   // G7-L3 — bilah satu baris
     expect([...q("filter-type").options].some((o) => o.value === "inbound")).toBe(true);   // jenis = dropdown
     await act(async () => { q("resolve-task-e1").click(); });
     expect(isFormModal("escalation-resolve-modal")).toBe(true);
@@ -260,10 +261,10 @@ describe("L-08 — KPI baku: nilai 0 netral, tanpa aksen ungu", () => {
     axios.get.mockResolvedValue({ data: { kpi: { unassigned_sj: 0, waiting_pickup: 2, late: 0 }, today: "2026-10-26" } });
     await mount(<DispatchDashboard params={{}} refreshKey={0} canManage canUpdate onOpen={() => {}} onCreate={() => {}}
       onGotoList={() => {}} onGotoFleet={() => {}} />);
-    const zero = q("dispatch-kpi-unassigned").querySelector("p.text-\\[20px\\]");
-    expect(zero.style.color).toBe("rgb(142, 142, 147)");
-    const two = q("dispatch-kpi-waiting-pickup").querySelector("p.text-\\[20px\\]");
-    expect(two.style.color).toBe("rgb(0, 88, 204)");
+    // G7-L3 — kartu angka baku (MetricRow): nol abu netral, selain nol tidak.
+    expect(q("dispatch-kpi-unassigned").querySelector(".metric-zero")).not.toBeNull();
+    expect(q("dispatch-kpi-waiting-pickup").querySelector(".metric-zero")).toBeNull();
+    expect(q("dispatch-kpi-waiting-pickup").textContent).toContain("2");
   });
   test("Papan Status Persediaan: KPI = MetricRow (metric-card, nol netral)", async () => {
     axios.get.mockResolvedValue({ data: [] });

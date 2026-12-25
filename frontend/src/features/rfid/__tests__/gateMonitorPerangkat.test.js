@@ -92,9 +92,9 @@ describe("Monitor Gerbang — perangkat gate V2 (I6)", () => {
     expect(sel).not.toBeNull();
     const opsi = [...sel.querySelectorAll("option")].filter((o) => o.value);
     expect(opsi.map((o) => o.value)).toEqual(["g1", "u300"]);
-    expect(opsi[0].textContent).toContain("KELUAR");
+    expect(opsi[0].textContent).toContain("keluar");
     expect(opsi[1].textContent).toContain("U300-LAB");
-    expect(opsi[1].textContent).toContain("ARAH SESUAI PROFIL");
+    expect(opsi[1].textContent).toContain("arah sesuai profil");
     expect(host.querySelector('[data-testid="rfid-gate-none"]')).toBeNull();
   });
 });

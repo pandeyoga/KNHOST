@@ -159,9 +159,9 @@ export default function BsJualModal({ open, onClose, entityId = "", items = [], 
                         </label>)}
                     </li>))}
                 </ul>
-                {g.rows.some((x) => x.salah) && <p className="mt-1 text-fs-12 text-[#B91C1C]" role="alert">Jumlah yard harus lebih dari 0 dan tidak melebihi sisa roll (melebihi sisa roll ditolak).</p>}
+                {g.rows.some((x) => x.salah) && <p className="mt-1 text-fs-12 text-kn-danger-text" role="alert">Jumlah yard harus lebih dari 0 dan tidak melebihi sisa roll (melebihi sisa roll ditolak).</p>}
                 {toko && hargaSiap && (kosong(g.product_id)
-                  ? <p className="mt-1 text-fs-12 text-[#B91C1C]" data-testid={`bs-jual-harga-kosong-${g.product_id}`}>Harga belum ada untuk pelanggan ini — isi dulu di Daftar Harga PT.</p>
+                  ? <p className="mt-1 text-fs-12 text-kn-danger-text" data-testid={`bs-jual-harga-kosong-${g.product_id}`}>Harga belum ada untuk pelanggan ini — isi dulu di Daftar Harga PT.</p>
                   : <p className="mt-1 text-fs-12 text-kn-text-2" data-testid={`bs-jual-harga-${g.product_id}`}>Rp {formatQty(h.harga)} per {h.satuan || g.unit} · subtotal Rp {formatQty(g.jumlah * h.harga)}</p>)}
               </div>);
           })}
@@ -169,7 +169,7 @@ export default function BsJualModal({ open, onClose, entityId = "", items = [], 
 
         <section className="grid gap-2" data-testid="bs-jual-langkah-3">
           <h3 className="text-fs-13 font-bold">3. Harga dan pembayaran</h3>
-          <p className="rounded-md bg-[#F6F8FB] px-2.5 py-1.5 text-fs-13" data-testid="bs-jual-total">
+          <p className="rounded-md bg-kn-neutral-soft px-2.5 py-1.5 text-fs-13" data-testid="bs-jual-total">
             Total <b>Rp {formatQty(total)}</b> <span className="text-fs-12 text-kn-text-2">(sebelum pajak; angka akhir ada di pesanan)</span>
           </p>
           {pt && <CheckoutPaymentDestination entityId={pt} value={bayar} onChange={setBayar} />}
@@ -181,7 +181,7 @@ export default function BsJualModal({ open, onClose, entityId = "", items = [], 
             <div className="grid gap-1"><span className="text-fs-12">Alamat kirim</span>
               <PilihAlamatKirim customer={toko} value={alamat} onChange={setAlamat} onCustomer={setToko} testId="bs-jual-kirim" selectTestId="bs-jual-alamat" />
             </div>)}
-          {tglLalu && <p className="text-fs-12 text-[#B91C1C]" role="alert">Tanggal kirim tidak boleh di masa lalu.</p>}
+          {tglLalu && <p className="text-fs-12 text-kn-danger-text" role="alert">Tanggal kirim tidak boleh di masa lalu.</p>}
         </section>
       </div>
     </FormModal>

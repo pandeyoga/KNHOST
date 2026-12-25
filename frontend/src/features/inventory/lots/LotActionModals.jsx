@@ -55,31 +55,31 @@ export function SplitLotModal({ lot, rolls, onClose, onDone }) {
           </button>
         </>
       )}>
-      <div className="rounded-md border border-[#EFF0F2]">
-        <div className="border-b border-[#EFF0F2] bg-[#FAFBFC] px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]">
+      <div className="rounded-md border border-kn-divider">
+        <div className="border-b border-kn-divider bg-kn-neutral-soft px-2.5 py-1.5 text-fs-12 font-bold text-kn-text-2">
           Roll dalam lot ({rolls.length})
         </div>
-        <div className="max-h-[240px] divide-y divide-[#F5F5F7] overflow-y-auto">
+        <div className="max-h-[240px] divide-y divide-kn-divider overflow-y-auto">
           {rolls.map((r) => (
             <label key={r.id} data-testid={`lot-split-roll-${r.id}`}
-              className="flex cursor-pointer items-center gap-2 px-2.5 py-1.5 text-[10.5px] hover:bg-[#FAFBFC]">
+              className="flex cursor-pointer items-center gap-2 px-2.5 py-1.5 text-fs-12 hover:bg-kn-neutral-soft">
               <input type="checkbox" checked={picked.includes(r.id)} onChange={() => toggle(r.id)} />
               <span className="font-semibold">{r.roll_no}</span>
-              <span className="text-[#6B6B73]">{formatQty(r.length_remaining)} {r.unit}</span>
+              <span className="text-kn-text-2">{formatQty(r.length_remaining)} {r.unit}</span>
               <RollStatusBadge status={r.status} />
-              {r.dye_lot && <span className="text-[#8E8E93]">dye {r.dye_lot}</span>}
-              <span className="ml-auto text-[#8E8E93]">grade {r.grade || "—"}</span>
+              {r.dye_lot && <span className="text-kn-text-2">dye {r.dye_lot}</span>}
+              <span className="ml-auto text-kn-text-2">grade {r.grade || "—"}</span>
             </label>
           ))}
         </div>
       </div>
       <label className="grid gap-1">
-        <span className="text-[11px] font-semibold text-[#3C3C43]">Dye lot baru (opsional)</span>
+        <span className="text-fs-12 font-semibold text-kn-neutral">Dye lot baru (opsional)</span>
         <input data-testid="lot-split-dyelot" className="field" value={dyeLot}
           placeholder="mis. DL-RED-B" onChange={(e) => setDyeLot(e.target.value)} />
       </label>
       <label className="grid gap-1">
-        <span className="text-[11px] font-semibold text-[#3C3C43]">Alasan split</span>
+        <span className="text-fs-12 font-semibold text-kn-neutral">Alasan split</span>
         <input data-testid="lot-split-reason" className="field" value={reason}
           placeholder="mis. shade berbeda hasil inspeksi" onChange={(e) => setReason(e.target.value)} />
       </label>
@@ -126,28 +126,28 @@ export function MergeLotModal({ lot, onClose, onDone }) {
           </button>
         </>
       )}>
-      <div className="rounded-md border border-[#EFF0F2]">
-        <div className="border-b border-[#EFF0F2] bg-[#FAFBFC] px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]">
+      <div className="rounded-md border border-kn-divider">
+        <div className="border-b border-kn-divider bg-kn-neutral-soft px-2.5 py-1.5 text-fs-12 font-bold text-kn-text-2">
           Lot produk {lot.sku} ({candidates.length})
         </div>
-        <div className="max-h-[280px] divide-y divide-[#F5F5F7] overflow-y-auto">
+        <div className="max-h-[280px] divide-y divide-kn-divider overflow-y-auto">
           {candidates.length === 0 && (
-            <p className="px-2.5 py-2 text-[10.5px] text-[#8E8E93]">Tidak ada lot lain untuk produk ini.</p>
+            <p className="px-2.5 py-2 text-fs-12 text-kn-text-2">Tidak ada lot lain untuk produk ini.</p>
           )}
           {candidates.map((c) => (
             <label key={c.id} data-testid={`lot-merge-pick-${c.id}`}
-              className="flex cursor-pointer items-center gap-2 px-2.5 py-1.5 text-[10.5px] hover:bg-[#FAFBFC]">
+              className="flex cursor-pointer items-center gap-2 px-2.5 py-1.5 text-fs-12 hover:bg-kn-neutral-soft">
               <input type="checkbox" checked={picked.includes(c.id)} onChange={() => toggle(c.id)} />
               <span className="font-semibold">{c.lot_number}</span>
-              <span className="text-[#6B6B73]">{c.roll_count} roll · {formatQty(c.qty_remaining)} {c.unit}</span>
-              {c.dye_lot && <span className="text-[#8E8E93]">dye {c.dye_lot}</span>}
+              <span className="text-kn-text-2">{c.roll_count} roll · {formatQty(c.qty_remaining)} {c.unit}</span>
+              {c.dye_lot && <span className="text-kn-text-2">dye {c.dye_lot}</span>}
               <span className="ml-auto status-pill pill-muted">{c.lot_status}</span>
             </label>
           ))}
         </div>
       </div>
       <label className="grid gap-1">
-        <span className="text-[11px] font-semibold text-[#3C3C43]">Alasan merge</span>
+        <span className="text-fs-12 font-semibold text-kn-neutral">Alasan merge</span>
         <input data-testid="lot-merge-reason" className="field" value={reason}
           placeholder="mis. sisa beberapa batch disatukan untuk 1 pesanan besar"
           onChange={(e) => setReason(e.target.value)} />
@@ -198,13 +198,13 @@ export function ReworkLotModal({ lot, rolls, processOptions, stageOptions, maklo
       )}>
       <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
         <label className="grid gap-1">
-          <span className="text-[11px] font-semibold text-[#3C3C43]">Jenis proses *</span>
+          <span className="text-fs-12 font-semibold text-kn-neutral">Jenis proses *</span>
           <KNSelect data-testid="lot-rework-process" className="field" value={processType}
             placeholder="Pilih proses" options={processOptions}
             onValueChange={setProcessType} />
         </label>
         <label className="grid gap-1">
-          <span className="text-[11px] font-semibold text-[#3C3C43]">Tahap tujuan (opsional)</span>
+          <span className="text-fs-12 font-semibold text-kn-neutral">Tahap tujuan (opsional)</span>
           <KNSelect data-testid="lot-rework-stage" className="field" value={toStage}
             placeholder="Tetap di tahap sekarang"
             options={[{ value: "", label: "Tetap di tahap sekarang" }, ...stageOptions]}
@@ -212,7 +212,7 @@ export function ReworkLotModal({ lot, rolls, processOptions, stageOptions, maklo
         </label>
         {makloons !== null && (
           <label className="grid gap-1">
-            <span className="text-[11px] font-semibold text-[#3C3C43]">Mitra pelaksana (opsional)</span>
+            <span className="text-fs-12 font-semibold text-kn-neutral">Mitra pelaksana (opsional)</span>
             <KNSelect data-testid="lot-rework-partner" className="field" value={partnerId} searchable
               placeholder="Internal / pilih mitra makloon"
               options={[{ value: "", label: "Internal (tanpa mitra)" },
@@ -221,23 +221,23 @@ export function ReworkLotModal({ lot, rolls, processOptions, stageOptions, maklo
           </label>
         )}
         <label className="grid gap-1">
-          <span className="text-[11px] font-semibold text-[#3C3C43]">Alasan / catatan</span>
+          <span className="text-fs-12 font-semibold text-kn-neutral">Alasan / catatan</span>
           <input data-testid="lot-rework-reason" className="field" value={reason}
             placeholder="mis. celup ulang karena shade tidak lolos"
             onChange={(e) => setReason(e.target.value)} />
         </label>
       </div>
-      <div className="rounded-md border border-[#EFF0F2]">
-        <div className="border-b border-[#EFF0F2] bg-[#FAFBFC] px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]">
+      <div className="rounded-md border border-kn-divider">
+        <div className="border-b border-kn-divider bg-kn-neutral-soft px-2.5 py-1.5 text-fs-12 font-bold text-kn-text-2">
           Roll yang di-rework — kosongkan pilihan = seluruh {rolls.length} roll
         </div>
-        <div className="max-h-[200px] divide-y divide-[#F5F5F7] overflow-y-auto">
+        <div className="max-h-[200px] divide-y divide-kn-divider overflow-y-auto">
           {rolls.map((r) => (
             <label key={r.id} data-testid={`lot-rework-roll-${r.id}`}
-              className="flex cursor-pointer items-center gap-2 px-2.5 py-1.5 text-[10.5px] hover:bg-[#FAFBFC]">
+              className="flex cursor-pointer items-center gap-2 px-2.5 py-1.5 text-fs-12 hover:bg-kn-neutral-soft">
               <input type="checkbox" checked={picked.includes(r.id)} onChange={() => toggle(r.id)} />
               <span className="font-semibold">{r.roll_no}</span>
-              <span className="text-[#6B6B73]">{formatQty(r.length_remaining)} {r.unit}</span>
+              <span className="text-kn-text-2">{formatQty(r.length_remaining)} {r.unit}</span>
               <span className="ml-auto"><RollStatusBadge status={r.status} /></span>
             </label>
           ))}
@@ -278,12 +278,12 @@ export function LotStatusModal({ lot, statusOptions, onClose, onDone }) {
         </>
       )}>
       <label className="grid gap-1">
-        <span className="text-[11px] font-semibold text-[#3C3C43]">Status baru *</span>
+        <span className="text-fs-12 font-semibold text-kn-neutral">Status baru *</span>
         <KNSelect data-testid="lot-status-select" className="field" value={status}
           options={statusOptions} onValueChange={setStatus} />
       </label>
       <label className="grid gap-1">
-        <span className="text-[11px] font-semibold text-[#3C3C43]">Alasan *</span>
+        <span className="text-fs-12 font-semibold text-kn-neutral">Alasan *</span>
         <input data-testid="lot-status-reason" className="field" value={reason}
           placeholder="mis. lolos inspeksi 4-point" onChange={(e) => setReason(e.target.value)} />
       </label>
@@ -326,40 +326,40 @@ export function CreateLotModal({ warehouses = [], sourceOptions, statusOptions,
       )}>
       <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
         <div className="grid gap-1">
-          <span className="text-[11px] font-semibold text-[#3C3C43]">Produk *</span>
+          <span className="text-fs-12 font-semibold text-kn-neutral">Produk *</span>
           <ProductSelect compact triggerTestId="lot-create-product" value={form.product_id} label="Pilih produk" onSelect={(p) => set("product_id", p.id)} />
         </div>
         <PemilikBarang pemilik={pemilik} testId="lot-create-pemilik" className="grid gap-1" labelClassName="text-fs-12 font-semibold text-kn-text-2" />
         <label className="grid gap-1">
-          <span className="text-[11px] font-semibold text-[#3C3C43]">Gudang</span>
+          <span className="text-fs-12 font-semibold text-kn-neutral">Gudang</span>
           <KNSelect data-testid="lot-create-warehouse" className="field" value={form.warehouse_id}
             placeholder="Pilih gudang"
             options={warehouses.map((w) => ({ value: w.id, label: w.name || w.code || "Gudang tanpa nama" }))}
             onValueChange={(v) => set("warehouse_id", v)} />
         </label>
         <label className="grid gap-1">
-          <span className="text-[11px] font-semibold text-[#3C3C43]">Nomor lot supplier</span>
+          <span className="text-fs-12 font-semibold text-kn-neutral">Nomor lot supplier</span>
           <input data-testid="lot-create-supplier-lot" className="field" value={form.supplier_lot}
             placeholder="mis. SUP-2024-118" onChange={(e) => set("supplier_lot", e.target.value)} />
         </label>
         <label className="grid gap-1">
-          <span className="text-[11px] font-semibold text-[#3C3C43]">Dye lot / shade</span>
+          <span className="text-fs-12 font-semibold text-kn-neutral">Dye lot / shade</span>
           <input data-testid="lot-create-dye-lot" className="field" value={form.dye_lot}
             placeholder="mis. DL-RED-01" onChange={(e) => set("dye_lot", e.target.value)} />
         </label>
         <label className="grid gap-1">
-          <span className="text-[11px] font-semibold text-[#3C3C43]">Sumber</span>
+          <span className="text-fs-12 font-semibold text-kn-neutral">Sumber</span>
           <KNSelect data-testid="lot-create-source" className="field" value={form.source}
             options={sourceOptions} onValueChange={(v) => set("source", v)} />
         </label>
         <label className="grid gap-1">
-          <span className="text-[11px] font-semibold text-[#3C3C43]">Status mutu</span>
+          <span className="text-fs-12 font-semibold text-kn-neutral">Status mutu</span>
           <KNSelect data-testid="lot-create-status" className="field" value={form.lot_status}
             options={statusOptions} onValueChange={(v) => set("lot_status", v)} />
         </label>
       </div>
       <label className="grid gap-1">
-        <span className="text-[11px] font-semibold text-[#3C3C43]">Catatan</span>
+        <span className="text-fs-12 font-semibold text-kn-neutral">Catatan</span>
         <input data-testid="lot-create-note" className="field" value={form.note}
           placeholder="mis. stok awal opname gudang Bandung"
           onChange={(e) => set("note", e.target.value)} />
@@ -407,19 +407,19 @@ export function LotLabelModal({ lot, rolls = [], onClose }) {
       )}>
       <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
         <label className="grid gap-1">
-          <span className="text-[11px] font-semibold text-[#3C3C43]">Format printer</span>
+          <span className="text-fs-12 font-semibold text-kn-neutral">Format printer</span>
           <KNSelect data-testid="lot-label-format" className="field" value={format}
             options={[{ value: "zpl", label: "ZPL (Zebra label)" },
                       { value: "escpos", label: "ESC-POS (printer struk)" }]}
             onValueChange={setFormat} />
         </label>
         <label className="grid gap-1">
-          <span className="text-[11px] font-semibold text-[#3C3C43]">Jumlah label</span>
+          <span className="text-fs-12 font-semibold text-kn-neutral">Jumlah label</span>
           <input data-testid="lot-label-qty" className="field" type="number" min={1} max={50}
             value={qty} onChange={(e) => setQty(e.target.value)} />
         </label>
         <label className="grid gap-1">
-          <span className="text-[11px] font-semibold text-[#3C3C43]">Untuk roll (opsional)</span>
+          <span className="text-fs-12 font-semibold text-kn-neutral">Untuk roll (opsional)</span>
           <KNSelect data-testid="lot-label-roll" className="field" value={rollId}
             placeholder="Label lot (semua roll)"
             options={[{ value: "", label: "Label lot (semua roll)" },
@@ -432,17 +432,17 @@ export function LotLabelModal({ lot, rolls = [], onClose }) {
           <div className="grid grid-cols-2 gap-1.5 md:grid-cols-4">
             {[["Nomor lot", out.lot.lot_number], ["SKU", out.lot.sku],
               ["Dye lot", out.lot.dye_lot || "—"], ["Nilai QR", out.lot.qr_value]].map(([k, v]) => (
-              <div key={k} className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] px-2 py-1.5">
-                <p className="text-[9px] font-bold uppercase tracking-wide text-[#8E8E93]">{k}</p>
-                <p className="truncate text-[11px] font-semibold">{v}</p>
+              <div key={k} className="rounded-md border border-kn-divider bg-kn-neutral-soft px-2 py-1.5">
+                <p className="text-fs-12 font-bold text-kn-text-2">{k}</p>
+                <p className="truncate text-fs-12 font-semibold">{v}</p>
               </div>
             ))}
           </div>
           <pre data-testid="lot-label-content"
-            className="max-h-[180px] overflow-auto rounded-md border border-[#EFF0F2] bg-[#1C1C1E] p-2 text-[10px] leading-tight text-[#E5E5EA]">
+            className="max-h-[180px] overflow-auto rounded-md border border-kn-divider bg-kn-text p-2 text-fs-12 leading-tight text-kn-text-2">
             {out.content}
           </pre>
-          <button data-testid="lot-label-copy" className="btn-secondary !px-2 !py-1 !text-[10.5px] w-fit"
+          <button data-testid="lot-label-copy" className="btn-secondary !px-2 !py-1 !text-fs-12 w-fit"
             onClick={copy}>{copied ? "Tersalin ✓" : "Salin perintah cetak"}</button>
         </div>
       )}

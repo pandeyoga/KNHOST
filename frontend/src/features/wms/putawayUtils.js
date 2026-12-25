@@ -23,7 +23,7 @@ export function draftReadiness(detail) {
   };
 }
 
-export const purposeLabel = (p) => (p === "inspection" ? "ke gedung inspeksi" : "ke gudang simpan");
+export const purposeLabel = (p) => (p === "inspection" ? "Gedung inspeksi" : "Gudang simpan");
 
 /** DS-T9 — kunci kelompok saran putaway (sama dengan kunci server `suggest`: PT|kategori|jenis kain|grade|satuan|artikel).
  *  Pilihan "Gudang tujuan" disimpan per kunci, bukan per urutan: muat ulang seketika yang menggeser urutan kelompok tidak
@@ -34,15 +34,15 @@ export const groupKey = (g) => [g?.owner_entity_id, g?.category, g?.fabric_type,
 /** Kode hasil baca handheld/gate dari teks bebas (spasi/koma/titik koma/baris baru). */
 export const parseCodes = (text) => String(text || "").split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
 
-/** Pesan satu trip tiba untuk layar. */
+/** Pesan satu muatan tiba untuk layar. */
 export function tripMessage(o) {
   const t = o?.trip || {};
-  if (o?.duplicate_trip) return "Trip ini sudah tercatat sebelumnya — tidak dicatat dua kali.";
+  if (o?.duplicate_trip) return "Muatan ini sudah tercatat sebelumnya, tidak dicatat dua kali.";
   const n = (t.arrived_roll_nos || []).length;
   const rest = pendingCount(o);
   const parts = [n ? `${n} roll tiba` : "Tidak ada roll baru yang tiba"];
   if ((t.already_roll_nos || []).length) parts.push(`${t.already_roll_nos.length} sudah tiba sebelumnya`);
-  if ((t.unknown_epcs || []).length) parts.push(`${t.unknown_epcs.length} kode bukan milik PA ini`);
+  if ((t.unknown_epcs || []).length) parts.push(`${t.unknown_epcs.length} kode bukan milik perintah ini`);
   parts.push(rest ? `${rest} roll masih menunggu` : "semua roll sudah diputuskan");
-  return parts.join(" · ") + (o?.btg_number ? ` — BTG ${o.btg_number}` : "");
+  return `${parts.join(", ")}.${o?.btg_number ? ` Bukti ${o.btg_number}.` : ""}`;
 }

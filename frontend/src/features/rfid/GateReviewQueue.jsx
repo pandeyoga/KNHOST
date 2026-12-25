@@ -7,12 +7,14 @@
  * gate yang masih menunggu / gagal (pekerja latar).
  */
 import { useCallback, useEffect, useState } from "react";
-import { ClipboardCheck, RefreshCw } from "lucide-react";
+import Button from "../../components/Button";
 import KNSelect from "../../components/KNSelect";
 import ErrorNotice from "../../components/ErrorNotice";
 import DetailModal from "../../components/DetailModal";
+import ListToolbar from "../../components/ListToolbar";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import axios, { API } from "../../services/apiClient";
-import { EmptyBox, Pill, SectionCard, fmtTime } from "./rfidShared";
+import { Pill, fmtTime } from "./rfidShared";
 import GateReviewDetail from "./GateReviewDetail";
 import usePolling from "./usePolling";
 import { useLoadTurn } from "../../hooks/useLiveList";
@@ -91,79 +93,52 @@ export default function GateReviewQueue({ whId, devices = [] }) {
   const allRows = [...rows, ...older.filter((c) => !shownIds.has(c.case_id))];
   const hasOlder = older.length ? !!olderNext : !!nextBefore;
   const txn = summary?.txn;
-  const devOpts = [{ value: "", label: "Semua gate" }, ...devices.map((d) => ({ value: d.id, label: d.code || d.name }))];
+  const devOpts = [{ value: "", label: "Semua gerbang" }, ...devices.map((d) => ({ value: d.id, label: d.code || d.name }))];
+  const disaring = !!(verdict || kind || deviceId || status !== "open");
+  const kosongkan = () => { setStatus("open"); setVerdict(""); setKind(""); setDeviceId(""); };
+  const sisa = (c) => (c.rolls || []).filter((x) => ["open", "rescan"].includes(x.state)).length;
+  const saringan = "field w-full sm:w-auto";
   return (
-    <SectionCard testId="gate-review-queue" title="Antrean periksa gate"
-      right={<button type="button" className="secondary-button !py-1 text-[12px]" onClick={() => load()} disabled={loading}>
-        <RefreshCw size={12} className={loading ? "animate-spin" : ""} /> Muat ulang</button>}>
-      <div className="space-y-3">
-        <p className="text-[11px] text-[#6B6B73]" data-testid="gate-review-summary">
-          Terbuka {summary?.open ?? "—"} · merah {summary?.red ?? "—"} · kuning {summary?.review ?? "—"}.
-          {" "}Kuning = barang jalan, gate tidak terkunci; roll yang cocok sudah dicatat, sisanya menunggu keputusan di sini.</p>
-        {txn && (txn.pending + txn.processing + txn.error + txn.gave_up > 0) && (
-          <p className="text-fs-12 text-kn-warning-text" data-testid="gate-review-txn">
-            Transaksi gudang gate: {txn.pending + txn.processing} sedang diproses · {txn.error} gagal (diulang otomatis)
-            {txn.gave_up ? ` · ${txn.gave_up} perlu "Ulangi transaksi"` : ""}.</p>
-        )}
-        <div className="flex flex-wrap gap-2">
-          <KNSelect data-testid="gate-review-status" value={status} onValueChange={setStatus} options={CASE_STATUS}
-            className="field !py-1 !px-2 text-[12px] w-auto" />
-          <KNSelect data-testid="gate-review-verdict-filter" value={verdict} onValueChange={setVerdict} options={CASE_VERDICT}
-            className="field !py-1 !px-2 text-[12px] w-auto" />
-          <KNSelect data-testid="gate-review-kind" value={kind} onValueChange={setKind} options={KINDS}
-            className="field !py-1 !px-2 text-[12px] w-auto" />
-          <KNSelect data-testid="gate-review-device" value={deviceId} onValueChange={setDeviceId} options={devOpts}
-            className="field !py-1 !px-2 text-[12px] w-auto" />
+    <section className="space-y-3" data-testid="gate-review-queue">
+      <p className="text-fs-13 text-kn-text-2" data-testid="gate-review-summary">
+        {summary ? `${summary.open ?? 0} belum selesai: ${summary.red ?? 0} merah, ${summary.review ?? 0} kuning. ` : ""}
+        Kuning berarti barang boleh jalan. Roll yang cocok sudah dicatat, sisanya menunggu keputusan di sini.</p>
+      {txn && (txn.pending + txn.processing + txn.error + txn.gave_up > 0) && (
+        <p className="text-fs-13 text-kn-warning-text" data-testid="gate-review-txn">
+          Catatan gudang dari gerbang: {txn.pending + txn.processing} sedang diproses, {txn.error} gagal dan diulang otomatis
+          {txn.gave_up ? `, ${txn.gave_up} perlu ditekan "Ulangi transaksi"` : ""}.</p>
+      )}
+      <ListToolbar testId="gate-review-toolbar" count={loading ? "" : `${allRows.length}${hasOlder ? "+" : ""} kasus`}>
+        <KNSelect data-testid="gate-review-status" aria-label="Status" value={status} onValueChange={setStatus} options={CASE_STATUS} className={saringan} />
+        <KNSelect data-testid="gate-review-verdict-filter" aria-label="Hasil" value={verdict} onValueChange={setVerdict} options={CASE_VERDICT} className={saringan} />
+        <KNSelect data-testid="gate-review-kind" aria-label="Jenis" value={kind} onValueChange={setKind} options={KINDS} className={saringan} />
+        <KNSelect data-testid="gate-review-device" aria-label="Gerbang" value={deviceId} onValueChange={setDeviceId} options={devOpts} className={saringan} />
+      </ListToolbar>
+      {error && allRows.length > 0 && <ErrorNotice message={error} onRetry={() => load()} />}
+      {aksiError && <ErrorNotice message={aksiError} onDismiss={() => setAksiError("")} testId="gate-review-action-error" />}
+      <ResponsiveTable testId="gate-review-list" rows={allRows} rowKey="case_id" rowTestId={(c) => `gate-review-row-${c.case_id}`} what="antrean periksa" loading={loading && !allRows.length} error={allRows.length ? null : error} onRetry={() => load()}
+        filtered={disaring} onReset={kosongkan} empty="Tidak ada lintasan yang perlu diperiksa." columns={[
+          { key: "created_at", header: "Waktu", render: (c) => <>{fmtTime(c.created_at)}{c.simulated && <span className="block"><Pill color="purple">simulasi</Pill></span>}</> },
+          { key: "device_name", header: "Gerbang", mobile: "title", render: (c) => <><b>{c.device_name || CASE_KIND[c.kind]}</b>
+            <span className="block text-fs-12 text-kn-text-2">{[DIRECTION[c.direction], (c.sources || []).map((x) => x.display_ref).join(", ") || "tanpa dokumen"].filter(Boolean).join(", ")}</span></> },
+          { key: "verdict", header: "Hasil", mobile: "badge", render: (c) => { const v = VERDICT[c.verdict] || VERDICT.UNKNOWN; return <><Pill color={v.color}>{v.short}</Pill>
+            {c.latch_open && <span className="block text-fs-12 font-semibold text-kn-danger-text">gate terkunci</span>}
+            {c.status !== "open" && <span className="block text-fs-12 text-kn-success-text">selesai</span>}</>; } },
+          { key: "reason_codes", header: "Alasan", wrap: true, mobileWrap: true, lebar: 300, render: (c) => codesText(c.reason_codes) || null },
+          { key: "sisa", header: "Roll perlu tindakan", align: "right", render: sisa },
+        ]} actions={(c) => <Button kecil testId={`gate-review-open-${c.case_id}`} onClick={() => setOpenId(c.case_id)}>Periksa</Button>} />
+      {hasOlder && !loading && (
+        <div data-testid="gate-review-more" role="status" className="flex flex-wrap items-center gap-2 text-fs-13 text-kn-text-2">
+          <span>Menampilkan {allRows.length} kasus terbaru. Masih ada yang lebih lama.</span>
+          <Button kecil sibuk={olderBusy} onClick={loadOlder} testId="gate-review-more-btn">Muat lebih lama</Button>
         </div>
-        {error && <ErrorNotice message={error} onRetry={() => load()} />}
-        {aksiError && <ErrorNotice message={aksiError} onDismiss={() => setAksiError("")} testId="gate-review-action-error" />}
-        {!loading && allRows.length === 0 ? (
-          <EmptyBox icon={ClipboardCheck} text="Tidak ada lintasan yang perlu diperiksa untuk saringan ini." />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-[12px]" data-testid="gate-review-list">
-              <thead><tr className="text-[11px] text-[#6B6B73]">
-                <th className="p-2">Waktu</th><th className="p-2">Gate / sumber</th><th className="p-2">Hasil</th>
-                <th className="p-2">Alasan</th><th className="p-2">Roll perlu tindakan</th><th className="p-2" />
-              </tr></thead>
-              <tbody>
-                {allRows.map((c) => {
-                  const v = VERDICT[c.verdict] || VERDICT.UNKNOWN;
-                  const todo = (c.rolls || []).filter((r) => ["open", "rescan"].includes(r.state)).length;
-                  return (
-                    <tr key={c.case_id} className="border-t border-[#EFF0F2] align-top" data-testid={`gate-review-row-${c.case_id}`}>
-                      <td className="p-2">{fmtTime(c.created_at)}{c.simulated && <div><Pill color="purple">simulasi</Pill></div>}</td>
-                      <td className="p-2">{c.device_name || CASE_KIND[c.kind]}
-                        <div className="text-[10px] text-[#6B6B73]">{DIRECTION[c.direction] || ""} · {(c.sources || []).map((s) => s.display_ref).join(", ") || "tanpa dokumen"}</div></td>
-                      <td className="p-2"><Pill color={v.color}>{v.short}</Pill>
-                        {c.latch_open && <div className="text-[10px] font-semibold text-[#C0341D]">gate terkunci</div>}
-                        {c.status !== "open" && <div className="text-[10px] text-[#1B7E3B]">selesai</div>}</td>
-                      <td className="p-2 text-[11px]">{codesText(c.reason_codes) || "—"}</td>
-                      <td className="p-2">{todo}</td>
-                      <td className="p-2"><button type="button" className="secondary-button !py-1 text-[11px]"
-                        data-testid={`gate-review-open-${c.case_id}`} onClick={() => setOpenId(c.case_id)}>Periksa</button></td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {hasOlder && !loading && (
-          <div data-testid="gate-review-more" role="status"
-            className="flex flex-wrap items-center gap-2 rounded-lg border border-kn-divider bg-kn-warning-soft px-3 py-2 text-fs-12 text-kn-warning-text">
-            <span>Menampilkan {allRows.length} kasus terbaru — masih ada kasus yang lebih lama untuk saringan ini.</span>
-            <button type="button" className="secondary-button btn-sm ml-auto" disabled={olderBusy} onClick={loadOlder}
-              data-testid="gate-review-more-btn">{olderBusy ? "Memuat…" : "Muat lebih lama"}</button>
-          </div>
-        )}
-      </div>
+      )}
       {openId && (
-        <DetailModal open onClose={() => setOpenId(null)} size="xl" label="Rincian antrean periksa gate"
+        <DetailModal open onClose={() => setOpenId(null)} size="xl" label="Rincian antrean periksa gerbang"
           testId="gate-review-modal" showClose={false}>
           <GateReviewDetail caseId={openId} onClose={() => setOpenId(null)} onChanged={() => load()} />
         </DetailModal>
       )}
-    </SectionCard>
+    </section>
   );
 }

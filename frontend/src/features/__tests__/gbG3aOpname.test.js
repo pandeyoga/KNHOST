@@ -27,10 +27,11 @@ let host;
 let root;
 const tunggu = async () => { for (let i = 0; i < 6; i += 1) await act(async () => { await Promise.resolve(); }); };
 const pasang = async (ui) => { await act(async () => { root.render(ui); }); await tunggu(); };
-const q = (id) => host.querySelector(`[data-testid="${id}"]`);
+const q = (id) => document.querySelector(`[data-testid="${id}"]`);   // rincian opname = jendela di <body> (G7-L3)
 const klik = async (id) => { if (!q(id)) throw new Error(`tidak ada ${id}`); await act(async () => { q(id).click(); }); await tunggu(); };
 let jawab;
 beforeEach(() => {
+  Element.prototype.scrollIntoView = jest.fn();   // jsdom tidak punya; kotak galat baku menggulung dirinya ke layar
   localStorage.setItem("kn_user", JSON.stringify({ permissions: { inventory: ["*"] } }));
   mockGet.mockReset(); mockPost.mockReset();
   mockGet.mockImplementation((url) => Promise.resolve({ data: jawab[url] ?? [], headers: {} }));

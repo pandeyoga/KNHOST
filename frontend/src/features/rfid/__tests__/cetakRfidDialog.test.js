@@ -71,6 +71,7 @@ async function mount(el) {
 const $ = (tid) => document.querySelector(`[data-testid="${tid}"]`);
 
 beforeAll(() => { Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" }); });
+beforeAll(() => { Element.prototype.scrollIntoView = () => {}; });   // jsdom tidak punya (ErrorNotice memakainya)
 beforeEach(() => {
   mockGet.mockReset(); mockPost.mockReset();
   setAccessContext({ role: "admin" });
@@ -83,12 +84,12 @@ afterEach(() => {
 
 test("progres, antrean & langkah C5 (murni)", () => {
   expect(progressOf(JOB)).toMatchObject({ total: 2, done: 1, failed: 0, follow: 0, pct: 50,
-    text: "1 / 2 tercetak · 0 gagal · 0 perlu tindak lanjut" });
+    text: "1 dari 2 tercetak" });
   expect(progressOf({ item_count: 3, counts: { confirmed: 1, cancelled: 1 } }).total).toBe(2);
-  expect(queueText({ ahead_jobs: 1, ahead_labels: 6 })).toBe("1 job di depan · 6 label lagi sebelum job ini");
-  expect(queueText({ ahead_jobs: 0, ahead_labels: 0 })).toBe("Job berikutnya yang diambil printer");
+  expect(queueText({ ahead_jobs: 1, ahead_labels: 6 })).toBe("1 cetakan di depan, 6 label lagi sebelum giliran ini");
+  expect(queueText({ ahead_jobs: 0, ahead_labels: 0 })).toBe("Giliran berikutnya");
   expect(c5StepText({ job_number: "PJ00052", source_label: "PO-1", verify_open: { read: 3, expected: 45 } }))
-    .toBe('Tempel label sesuai urutan (#1, #2, …), lalu C5 › Cek label cetak › "PJ00052 · PO-1". Progres C5: 3 / 45 terbaca.');
+    .toBe('Tempel label sesuai urutan (#1, #2, …), lalu di C5 buka Cek label cetak dan pilih "PJ00052, PO-1". Sudah terbaca 3 dari 45.');
 });
 
 test("dialog konfirmasi: ringkasan, printer, roll dilewati, pratinjau → Cetak → panel progres", async () => {
@@ -100,11 +101,11 @@ test("dialog konfirmasi: ringkasan, printer, roll dilewati, pratinjau → Cetak 
   expect(mockPost).toHaveBeenCalledWith("/api/rfid/print-jobs/preview", { roll_ids: [], source: "po:po1" });
   expect($("print-rfid-confirm").textContent).toContain("PO-2026-0456");
   expect($("print-rfid-warehouse").textContent).toBe("Rancamalang Gudang Woven (RCM-WOVEN)");
-  expect($("print-rfid-printer-state").textContent).toContain("Connector tidak aktif");
+  expect($("print-rfid-printer-state").textContent).toContain("PC printer terputus");
   expect($("print-rfid-printer-warning").textContent).toContain("label menunggu");
-  expect($("print-rfid-queue").textContent).toBe("1 job di depan · 6 label");
-  expect($("print-rfid-summary").textContent).toContain("3 roll · 2 label RFID akan dicetak");
-  expect($("print-rfid-summary").textContent).toContain("1 EPC baru dibuat sistem · 1 EPC yang sudah ada ditulis ke chip");
+  expect($("print-rfid-queue").textContent).toBe("1 cetakan di depan, 6 label");
+  expect($("print-rfid-summary").textContent).toContain("3 roll, 2 label RFID akan dicetak");
+  expect($("print-rfid-summary").textContent).toContain("1 kode tag baru, 1 kode tag yang sudah ada");
   expect($("print-rfid-skip-chip_terbukti").textContent).toContain("RL-002");
   expect($("print-rfid-skip-chip_terbukti").textContent).toContain("Ganti tag");
   expect($("print-rfid-label-preview").textContent).toContain("300 dpi");
@@ -119,7 +120,7 @@ test("dialog konfirmasi: ringkasan, printer, roll dilewati, pratinjau → Cetak 
   expect(mockPost).toHaveBeenCalledWith("/api/rfid/print-jobs", { roll_ids: ["r1", "r3"], kind: "rfid_tag", source: "po:po1" });
   expect(onCreated).toHaveBeenCalled();
   expect($("print-rfid-progress")).not.toBeNull();                     // dialog berganti menjadi panel progres
-  expect($("print-job-progress-counts").textContent).toBe("1 / 2 tercetak · 0 gagal · 0 perlu tindak lanjut");
+  expect($("print-job-progress-counts").textContent).toBe("1 dari 2 tercetak");
   expect($("print-job-progress-now").textContent).toBe("Sedang dicetak: #2 RL-003");
   expect($("print-job-progress-source").textContent).toBe("PO-2026-0456");
   expect($("print-item-seq-i1").textContent).toBe("1");
@@ -139,7 +140,7 @@ test("tombol dokumen: tautan job terakhir dokumen; tersembunyi tanpa izin pindai
   await mount(<PrintRfidButton source="lot:lot1" testId="lot-print-rfid" />);
   expect(mockGet).toHaveBeenCalledWith("/api/rfid/print-jobs", { params: { source: "lot:lot1", kind: "rfid_tag", limit: 1 } });
   expect($("lot-print-rfid").textContent).toContain("Cetak label RFID");
-  expect($("lot-print-rfid-last").textContent).toBe("Label RFID: PJ00052 · 1/2");
+  expect($("lot-print-rfid-last").textContent).toBe("Label RFID: PJ00052, 1 dari 2");
   mounted.forEach(({ host, root }) => { act(() => root.unmount()); host.remove(); });
   mounted = [];
   setAccessContext({ role: "staff_gudang", permissions: { wms: ["view"] } });
@@ -152,7 +153,7 @@ test("review I-2 — dokumen terpotong: dialog menyebut N dari total + roll lain
     labelled: 450, in_queue: 50 }));
   await mount(<PrintRfidDialog source="reg:s1" onClose={() => {}} />);
   expect($("print-rfid-truncated").textContent).toContain("500 dari 1200 roll");
-  expect($("print-rfid-doc-rest").textContent).toContain("450 sudah berlabel RFID");
+  expect($("print-rfid-doc-rest").textContent).toContain("450 roll sudah berlabel RFID");
   expect($("print-rfid-doc-rest").textContent).toContain("50 masih di antrean cetak");
 });
 
@@ -169,6 +170,8 @@ test("review I-4 — Tandai Tercetak ditolak 409 berdetail objek: pesan teks, la
     code: "PRINTER_ACTIVE", message: "Printer RFID gudang ini aktif — biarkan printer mencetak." } } } }));
   await mount(<RfidPrintVerifyPanel whId="wh1" selectedEntity="ent_ksc" />);
   await act(async () => { $("rfid-job-rpj1").click(); });
+  await flush();
+  await act(async () => { $("rfid-job-menu").click(); });
   await flush();
   await act(async () => { $("rfid-job-printed").click(); });
   await flush();
@@ -198,7 +201,7 @@ test("review N-5 — layar potong: tautan job terakhir per baris anak = job yang
   const calls = mockGet.mock.calls.filter(([u]) => u === "/api/rfid/print-jobs");
   expect(calls.length).toBe(1);                                         // satu kueri untuk semua tombol layar
   expect(calls[0][1].params.source_in).toBe("cut:P");
-  expect($("cut-print-rfid-kidA-last").textContent).toBe("Label RFID: PJ00051 · 1/1");
+  expect($("cut-print-rfid-kidA-last").textContent).toBe("Label RFID: PJ00051, 1 dari 1");
   expect($("cut-print-rfid-kidB-last")).toBeNull();                     // job saudara tidak ditempelkan ke roll lain
 });
 
@@ -208,10 +211,10 @@ test("KODE Task 8 — roll berlabel kode lama: dialog menyebut GANTI TAG (EPC ba
   mockPost.mockImplementation(() => ok({ ...PREVIEW, rows: [...PREVIEW.rows, ganti], print_roll_ids: ["r1", "r3", "r4"],
     print_count: 3, retag: 1 }));
   await mount(<PrintRfidDialog rollIds={["r1", "r2", "r3", "r4"]} onClose={() => {}} />);
-  expect($("print-rfid-retag").textContent).toContain("1 roll kode produk diganti: ganti tag (EPC baru, label lama dicabut");
+  expect($("print-rfid-retag").textContent).toContain("1 roll ganti tag karena kode produknya diganti (label lama dicabut)");
   expect($("print-rfid-text-reprint")).toBeNull();
   await act(async () => { $("print-rfid-order-toggle").click(); });
-  expect($("print-rfid-order").textContent).toContain("Ganti tag (EPC baru) · lama …B2C3D4");
+  expect($("print-rfid-order").textContent).toContain("Ganti tag, lama …B2C3D4");
   expect($("print-rfid-confirm-btn").disabled).toBe(false);
   expect($("print-rfid-retag-form")).toBeNull();                       // alasan hanya di dialog Ganti tag massal
 });

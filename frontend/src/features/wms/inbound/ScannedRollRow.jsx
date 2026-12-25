@@ -72,46 +72,46 @@ export default function ScannedRollRow({ roll, taskUnit, bins = [], tolerance, r
 
   return (
     <div data-testid={`scanned-roll-${roll.id}`}
-      className={`px-2.5 py-2 text-[11px] ${highlight ? "bg-[#F0FFF4]" : v?.flagged ? "bg-red-50/60" : "bg-white"}`}>
+      className={`px-2.5 py-2 text-fs-12 ${highlight ? "bg-kn-success-soft" : v?.flagged ? "bg-kn-danger-soft" : "bg-white"}`}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="font-bold text-[#007AFF]" data-testid={`scanned-roll-no-${roll.id}`}>{roll.roll_no}</span>
-        <span className="text-[#6B6B73]">← supplier <b className="font-mono text-[#1C1C1E]">{roll.supplier_roll_no}</b></span>
+        <span className="font-bold text-kn-action" data-testid={`scanned-roll-no-${roll.id}`}>{roll.roll_no}</span>
+        <span className="text-kn-text-2">← supplier <b className="font-mono text-kn-text">{roll.supplier_roll_no}</b></span>
         {roll.supplier_lot && (
           <span data-testid={`scanned-roll-lot-${roll.id}`}
-            className="rounded bg-[#F3E8FF] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#6B219A]">lot {roll.supplier_lot}</span>
+            className="rounded bg-kn-special-soft px-1.5 py-0.5 font-mono text-fs-12 font-semibold text-kn-special-text">lot {roll.supplier_lot}</span>
         )}
         {roll.supplier_color_code && (
-          <span className="rounded bg-[#FFF4E5] px-1.5 py-0.5 font-mono text-[10px] text-[#B26A00]">warna {roll.supplier_color_code}</span>
+          <span className="rounded bg-kn-warning-soft px-1.5 py-0.5 font-mono text-fs-12 text-kn-warning-text">warna {roll.supplier_color_code}</span>
         )}
         {roll.manual_override && (
-          <span title={roll.manual_override.reason} className="inline-flex items-center gap-0.5 rounded bg-amber-100 px-1.5 py-0.5 text-[9.5px] font-semibold text-amber-800">
+          <span title={roll.manual_override.reason} className="inline-flex items-center gap-0.5 rounded bg-kn-warning-soft px-1.5 py-0.5 text-fs-12 font-semibold text-kn-warning-text">
             <PenLine size={9} /> manual
           </span>
         )}
         {roll.measure_confirmed && !v?.flagged && (
-          <span className="inline-flex items-center gap-0.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[9.5px] font-semibold text-emerald-700"><Check size={9} /> dikonfirmasi</span>
+          <span className="inline-flex items-center gap-0.5 rounded bg-kn-success-soft px-1.5 py-0.5 text-fs-12 font-semibold text-kn-success-text"><Check size={9} /> dikonfirmasi</span>
         )}
         {v?.flagged && (
           <span data-testid={`scanned-roll-variance-${roll.id}`} title={v.message}
-            className="inline-flex items-center gap-0.5 rounded bg-red-100 px-1.5 py-0.5 text-[9.5px] font-semibold text-red-700">
+            className="inline-flex items-center gap-0.5 rounded bg-kn-danger-soft px-1.5 py-0.5 text-fs-12 font-semibold text-kn-danger-text">
             <AlertTriangle size={9} /> selisih label vs aktual → QC
           </span>
         )}
         {roll.bin_code && (
-          <span className="inline-flex items-center gap-0.5 rounded bg-[#EEF2FF] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#4338CA]"><MapPin size={9} /> {roll.bin_code}</span>
+          <span className="inline-flex items-center gap-0.5 rounded bg-kn-action-soft px-1.5 py-0.5 font-mono text-fs-12 font-semibold text-kn-special-text"><MapPin size={9} /> {roll.bin_code}</span>
         )}
         {roll.rfid_epc ? (
           <span data-testid={`scanned-roll-epc-${roll.id}`} title="EPC RFID tertaut"
-            className="ml-auto inline-flex items-center gap-0.5 rounded bg-[#E6F7F1] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-[#1B7F4B]"><Radio size={9} /> {roll.rfid_epc}</span>
+            className="ml-auto inline-flex items-center gap-0.5 rounded bg-kn-success-soft px-1.5 py-0.5 font-mono text-fs-12 font-semibold text-kn-success-text"><Radio size={9} /> {roll.rfid_epc}</span>
         ) : (
-          <span data-testid={`scanned-roll-notag-${roll.id}`} className="ml-auto rounded bg-gray-100 px-1.5 py-0.5 text-[9.5px] text-[#6B6B73]">tanpa tag RFID</span>
+          <span data-testid={`scanned-roll-notag-${roll.id}`} className="ml-auto rounded bg-kn-neutral-soft px-1.5 py-0.5 text-fs-12 text-kn-text-2">tanpa tag RFID</span>
         )}
         <button type="button" onClick={() => reprintRollLabel({ ...roll, length: roll.length_initial }, productName)}
           data-testid={`scanned-roll-print-${roll.id}`} title="Cetak label KN roll ini"
-          className="inline-flex items-center gap-0.5 rounded border border-[#CFE0F5] bg-white px-1.5 py-0.5 text-[9.5px] font-semibold text-[#0058CC] hover:bg-[#F0F6FF]"><Printer size={9} /> Label</button>
+          className="secondary-button btn-sm"><Printer size={9} /> Label</button>
       </div>
-      <p className="mt-0.5 text-[10px] text-[#6B6B73]">
-        <span className="font-semibold text-[#0058CC]">{roll.supplier_sku || "-"}</span>
+      <p className="mt-0.5 text-fs-12 text-kn-text-2">
+        <span className="font-semibold text-kn-action">{roll.supplier_sku || "-"}</span>
         {roll.supplier_item_name ? ` — ${roll.supplier_item_name}` : ""}
         <span className="ml-2">label: <b>{formatQty(roll.declared_length_label ?? roll.declared_length)} {roll.declared_length_unit || roll.unit}</b>
           {" "}≈ {formatQty(roll.length_m)} m ≈ {formatQty(roll.length_yd)} yd{roll.declared_weight_kg ? ` · ${formatQty(roll.declared_weight_kg)} kg` : ""}</span>
@@ -120,49 +120,49 @@ export default function ScannedRollRow({ roll, taskUnit, bins = [], tolerance, r
       {!readOnly && roll.status === "receiving" && (
         <div className="mt-1.5 grid grid-cols-[1fr_1fr_1fr_auto_1fr_auto_auto] items-end gap-1.5">
           <label className="block">
-            <span className="text-[9px] font-semibold uppercase text-[#6B6B73]">Aktual ({roll.unit})</span>
+            <span className="text-fs-12 font-semibold text-kn-text-2">Aktual ({roll.unit})</span>
             <input type="number" step="0.01" value={len} onChange={(e) => setLen(e.target.value)}
               data-testid={`scanned-roll-length-${roll.id}`}
-              className="w-full rounded-md border border-[#D6D7DC] px-1.5 py-1 text-[11px] tabular-nums" />
+              className="field w-full" />
           </label>
           <label className="block">
-            <span className="text-[9px] font-semibold uppercase text-[#6B6B73]">Aktual kg</span>
+            <span className="text-fs-12 font-semibold text-kn-text-2">Aktual kg</span>
             <input type="number" step="0.001" value={wt} onChange={(e) => setWt(e.target.value)}
               data-testid={`scanned-roll-weight-${roll.id}`} placeholder="timbang"
-              className="w-full rounded-md border border-[#D6D7DC] px-1.5 py-1 text-[11px] tabular-nums" />
+              className="field w-full" />
           </label>
           <label className="block">
-            <span className="text-[9px] font-semibold uppercase text-[#6B6B73]">Grade</span>
+            <span className="text-fs-12 font-semibold text-kn-text-2">Grade</span>
             <KNSelect value={grade} onValueChange={setGrade} data-testid={`scanned-roll-grade-${roll.id}`}
-              className="w-full rounded-md border border-[#D6D7DC] px-1 py-1 text-[11px]"
+              className="field w-full"
               options={enumItems("grade").map((g) => ({ value: g.value, label: g.value }))} />
           </label>
           <button type="button" onClick={confirm} disabled={busy} data-testid={`scanned-roll-confirm-${roll.id}`}
-            className="rounded-md bg-[#34C759] px-2 py-1.5 text-[10.5px] font-semibold text-white disabled:opacity-50">
+            className="primary-button btn-sm">
             {roll.measure_confirmed ? "Koreksi" : "Konfirmasi"}
           </button>
           <label className="block">
-            <span className="text-[9px] font-semibold uppercase text-[#6B6B73]">Scan bin</span>
+            <span className="text-fs-12 font-semibold text-kn-text-2">Scan bin</span>
             <input list={`bins-${roll.id}`} value={bin} onChange={(e) => setBin(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); putaway(); } }}
               data-testid={`scanned-roll-bin-${roll.id}`} placeholder="A1-01"
-              className="w-full rounded-md border border-[#D6D7DC] px-1.5 py-1 font-mono text-[11px]" />
+              className="field w-full font-mono" />
             <datalist id={`bins-${roll.id}`}>{bins.map((b) => <option key={b.id} value={b.code}>{b.path || `${b.zone} / ${b.rack}`}</option>)}</datalist>
           </label>
           <button type="button" onClick={putaway} disabled={busy || !bin.trim()} data-testid={`scanned-roll-putaway-${roll.id}`}
-            className="rounded-md bg-[#4338CA] px-2 py-1.5 text-[10.5px] font-semibold text-white disabled:opacity-40"><MapPin size={11} /></button>
+            className="primary-button btn-sm"><MapPin size={11} /></button>
           <button type="button" onClick={undo} disabled={busy} title="Batalkan scan ini" data-testid={`scanned-roll-undo-${roll.id}`}
-            className="rounded-md border border-red-200 px-2 py-1.5 text-red-600 hover:bg-red-50 disabled:opacity-40"><Trash2 size={11} /></button>
+            className="danger-button btn-sm"><Trash2 size={11} /></button>
         </div>
       )}
       {!readOnly && capFull && (
         <div className="mt-1.5 flex items-center gap-1.5" data-testid={`scanned-roll-override-${roll.id}`}>
           <input value={ovReason} onChange={(e) => setOvReason(e.target.value)} placeholder="Alasan pengecualian kapasitas (khusus supervisor gudang)"
             data-testid={`scanned-roll-override-reason-${roll.id}`}
-            className="flex-1 rounded-md border border-[#F5C26B] px-1.5 py-1 text-[10.5px]" />
+            className="field flex-1" />
           <button type="button" onClick={putaway} disabled={busy || ovReason.trim().length < 5}
             data-testid={`scanned-roll-override-submit-${roll.id}`}
-            className="rounded-md bg-[#B45309] px-2 py-1 text-[10.5px] font-semibold text-white disabled:opacity-40">Tetap tempatkan</button>
+            className="primary-button btn-sm">Tetap tempatkan</button>
         </div>
       )}
       {!readOnly && roll.status === "receiving" && !roll.rfid_epc && (
@@ -170,21 +170,21 @@ export default function ScannedRollRow({ roll, taskUnit, bins = [], tolerance, r
           <input value={epc} onChange={(e) => setEpc(e.target.value.toUpperCase())}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); tagRfid(); } }}
             data-testid={`scanned-roll-epc-input-${roll.id}`} placeholder="EPC dari handheld (kosongkan = EPC sistem)"
-            className="flex-1 rounded-md border border-[#D6D7DC] px-1.5 py-1 font-mono text-[10.5px]" />
+            className="field flex-1 font-mono" />
           <button type="button" onClick={tagRfid} disabled={busy} data-testid={`scanned-roll-tag-${roll.id}`}
-            className="inline-flex items-center gap-1 rounded-md bg-[#1B7F4B] px-2 py-1 text-[10.5px] font-semibold text-white disabled:opacity-50">
+            className="primary-button btn-sm">
             <Radio size={11} /> Tag RFID
           </button>
         </div>
       )}
       {v && (
-        <p className={`mt-1 text-[9.5px] ${v.flagged ? "text-red-700" : "text-emerald-700"}`}>
+        <p className={`mt-1 text-fs-12 ${v.flagged ? "text-kn-danger-text" : "text-kn-success-text"}`}>
           {v.length_pct != null ? `panjang ${v.length_declared} → ${v.length_actual} (${v.length_pct}%)` : ""}
           {v.weight_pct != null && v.weight_declared > 0 ? ` · berat ${v.weight_declared} → ${v.weight_actual} kg (${v.weight_pct}%)` : ""}
           {" "}· toleransi {v.tolerance_pct ?? tolerance}%
         </p>
       )}
-      {err && <p data-testid={`scanned-roll-error-${roll.id}`} className="mt-1 text-[10px] font-semibold text-red-700">{err}</p>}
+      {err && <p data-testid={`scanned-roll-error-${roll.id}`} className="mt-1 text-fs-12 font-semibold text-kn-danger-text">{err}</p>}
     </div>
   );
 }

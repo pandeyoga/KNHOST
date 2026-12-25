@@ -4,13 +4,13 @@
  * Lazy-fetch saat baris produk diperluas. Sumber: GET /api/stock/atp.
  */
 import { useEffect, useState } from "react";
-import { Clock, TrendingUp } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import ErrorNotice from "../../components/ErrorNotice";
+import LoadingLine from "../../components/LoadingLine";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import { formatDate, formatQty } from "../../utils/formatters";
 import ProductPurchaseHistory from "./ProductPurchaseHistory";
 
-// FIX-8 (B3b INP-15 · G-OUT-01) — tanggal lewat formatter tunggal WIB (dulu zona perangkat).
-const fmtDate = (s) => formatDate(s);
 
 export default function AtpDetailPanel({ productId, ownerEntityId }) {
   const [data, setData] = useState(null);
@@ -35,77 +35,46 @@ export default function AtpDetailPanel({ productId, ownerEntityId }) {
     return () => { alive = false; };
   }, [productId, ownerEntityId]);
 
-  if (loading) return <div className="px-3 py-3 text-[11px] text-[#9A9BA3]" data-testid="sb-atp-loading">Memuat ATP…</div>;
-  if (err) return <div className="px-3 py-3 text-[11px] text-[#C0392B]" data-testid="sb-atp-error">{err}</div>;
+  if (loading) return <LoadingLine testId="sb-atp-loading" text="Memuat perhitungan…" />;
+  if (err) return <ErrorNotice message={err} testId="sb-atp-error" />;
   if (!data) return null;
 
+  const baris = [["Tersedia", data.available, "avail"], [`Akan datang (${data.horizon_days} hari)`, data.incoming_in_horizon, "incoming"],
+    ["Pesanan menunggu", data.pending_total, "pending"], ["Siap dijanjikan", data.atp_horizon, "horizon"]];
   return (
-    <div className="px-3 py-3 bg-[#FBFAFD] border-t border-[#EFE6F6]" data-testid={`sb-atp-detail-${productId}`}>
-      <div className="flex items-center gap-2 mb-2">
-        <TrendingUp size={13} className="text-[#6B219A]" />
-        <span className="text-[11px] font-bold uppercase tracking-wide text-[#6B219A]">ATP Future-Aware</span>
-        <span className="text-[10px] text-[#9A9BA3]">horizon {data.horizon_days} hari</span>
-      </div>
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3">
-        <Metric label="Tersedia" value={data.available} tone="text-[#1B7F4B]" testId={`sb-atp-avail-${productId}`} />
-        <Metric label="Incoming (horizon)" value={data.incoming_in_horizon} tone="text-[#00838F]" testId={`sb-atp-incoming-${productId}`} />
-        <Metric label="Permintaan Menunggu" value={data.pending_total} tone="text-[#C0392B]" testId={`sb-atp-pending-${productId}`} />
-        <Metric label="ATP (horizon)" value={data.atp_horizon} tone="text-[#0058CC]" bold testId={`sb-atp-horizon-${productId}`} />
-      </div>
-      <div className="grid md:grid-cols-2 gap-3">
+    <section data-testid={`sb-atp-detail-${productId}`} className="grid gap-4 border-t border-kn-divider pt-4">
+      <h4 className="text-fs-14 font-bold">Asal angka siap dijanjikan</h4>
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-fs-14 sm:grid-cols-4">
+        {baris.map(([l, v, k]) => (
+          <div key={k} data-testid={`sb-atp-${k}-${productId}`}>
+            <dt className="text-fs-13 text-kn-text-2">{l}</dt>
+            <dd className={`font-bold tabular-nums ${Number(v) < 0 ? "text-kn-danger-text" : ""}`}>{formatQty(v)}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <ResponsiveTable testId={`sb-atp-datang-${productId}`} rows={data.incoming || []} rowKey={(i, n) => `${i.po_number || "po"}-${n}`}
+          empty="Tidak ada PO yang akan datang." columns={[
+            { key: "po_number", header: "PO akan datang", mobile: "title", render: (i) => i.po_number || "PO tanpa nomor" },
+            { key: "eta", header: "Perkiraan", render: (i) => <span className={i.within_horizon ? "" : "text-kn-text-2"} title={i.within_horizon ? "" : `Di luar ${data.horizon_days} hari, belum dihitung`}>{formatDate(i.eta)}</span> },
+            { key: "qty", header: "Jumlah", align: "right", mobile: "amount", render: (i) => formatQty(i.qty) },
+          ]} />
         <div>
-          <p className="text-[10px] font-bold uppercase text-[#8E8E93] mb-1">Suplai Incoming (PO)</p>
-          {(data.incoming || []).length === 0 ? (
-            <p className="text-[11px] text-[#9A9BA3]">Tidak ada PO incoming.</p>
-          ) : (
-            <ul className="space-y-1">
-              {data.incoming.map((i, idx) => (
-                <li key={idx} className="flex items-center justify-between text-[11px] bg-white border border-[#EFF0F2] rounded px-2 py-1">
-                  <span className="font-mono text-[#0058CC]">{i.po_number || "PO"}</span>
-                  <span className="flex items-center gap-2">
-                    <span className="tabular-nums font-semibold">{formatQty(i.qty)}</span>
-                    <span className={`inline-flex items-center gap-0.5 text-[10px] ${i.within_horizon ? "text-[#1B7F4B]" : "text-[#9A9BA3]"}`}>
-                      <Clock size={10} /> {fmtDate(i.eta)}
-                    </span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-        <div>
-          <p className="text-[10px] font-bold uppercase text-[#8E8E93] mb-1">Permintaan Menunggu (SO)</p>
-          {(data.pending_demand || []).length === 0 ? (
-            <p className="text-[11px] text-[#9A9BA3]">Tidak ada permintaan menunggu.</p>
-          ) : (
-            <ul className="space-y-1">
-              {data.pending_demand.map((d, idx) => (
-                <li key={idx} className="flex items-center justify-between text-[11px] bg-white border border-[#EFF0F2] rounded px-2 py-1">
-                  <span className="truncate">{d.order_number} · {d.customer_name}</span>
-                  <span className="tabular-nums font-semibold text-[#C0392B]">{formatQty(d.qty)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
+          <ResponsiveTable testId={`sb-atp-tunggu-${productId}`} rows={data.pending_demand || []} rowKey={(d, n) => `${d.order_number || "so"}-${n}`}
+            empty="Tidak ada pesanan yang menunggu." columns={[
+              { key: "order_number", header: "Pesanan menunggu", mobile: "title" },
+              { key: "customer_name", header: "Pelanggan", mobile: "subtitle", lebar: 160 },
+              { key: "qty", header: "Jumlah", align: "right", mobile: "amount", render: (d) => formatQty(d.qty) },
+            ]} />
           {data.janji_qty > 0 && (
-            <p data-testid={`sb-atp-janji-${productId}`} className="mt-1 text-[11px] text-kn-text-2">
+            <p data-testid={`sb-atp-janji-${productId}`} className="mt-1 text-fs-13 text-kn-text-2">
               {formatQty(data.janji_qty)} sudah tiba dan disimpan untuk pesanan di atas, jadi tidak dihitung lagi sebagai menunggu.
             </p>
           )}
         </div>
       </div>
-
-      {/* Kartu Asal / Riwayat Pembelian produk (traceability asal barang) */}
+      {/* Kartu asal: riwayat pembelian barang ini. */}
       <ProductPurchaseHistory productId={productId} ownerEntityId={ownerEntityId} />
-    </div>
-  );
-}
-
-function Metric({ label, value, tone = "", bold = false, testId }) {
-  return (
-    <div className="bg-white border border-[#EFF0F2] rounded-md px-2 py-1.5" data-testid={testId}>
-      <p className="text-[9px] font-bold uppercase text-[#8E8E93]">{label}</p>
-      <p className={`tabular-nums ${bold ? "text-[15px] font-bold" : "text-[13px] font-semibold"} ${tone}`}>{formatQty(value)}</p>
-    </div>
+    </section>
   );
 }

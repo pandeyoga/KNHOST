@@ -39,19 +39,19 @@ export default function GrnPhotoPane({ grn }) {
     return () => { if (obj) URL.revokeObjectURL(obj); };
   }, [grn.id, page, files.length]);
   const shown = useRotated(url, rot);
-  if (!files.length) return <div data-testid="grn-photo-empty" className="flex h-64 items-center justify-center rounded-xl border border-dashed border-[#E5E5EA] text-[11px] text-[#6B6B73]">Belum ada foto surat jalan.</div>;
+  if (!files.length) return <div data-testid="grn-photo-empty" className="flex h-64 items-center justify-center rounded-xl border border-dashed border-kn-divider text-fs-12 text-kn-text-2">Belum ada foto surat jalan.</div>;
   const cur = files.find((f) => f.page === page) || files[0];
   return (
-    <div data-testid="grn-photo-pane" className="rounded-xl border border-[#EFF0F2] bg-[#FAFBFC]">
-      <div className="flex items-center gap-1 border-b border-[#EFF0F2] px-2 py-1.5 text-[11px]">
+    <div data-testid="grn-photo-pane" className="rounded-xl border border-kn-divider bg-kn-neutral-soft">
+      <div className="flex items-center gap-1 border-b border-kn-divider px-2 py-1.5 text-fs-12">
         {files.map((f) => (
           <button key={f.page} data-testid={`grn-photo-page-${f.page}`} onClick={() => setPage(f.page)}
-            className={`rounded px-2 py-0.5 font-semibold ${f.page === page ? "bg-[#0058CC] text-white" : "text-[#3C3C43]"}`}>{f.page}</button>
+            className={`rounded px-2 py-0.5 font-semibold ${f.page === page ? "bg-kn-action text-white" : "text-kn-neutral"}`}>{f.page}</button>
         ))}
         <span className="flex-1" />
         <button onClick={() => setZoom((z) => Math.max(0.5, z - 0.25))} aria-label="Perkecil"><ZoomOut size={14} /></button>
         <button onClick={() => setZoom((z) => Math.min(3, z + 0.25))} aria-label="Perbesar" data-testid="grn-photo-zoom"><ZoomIn size={14} /></button>
-        {autoRot > 0 && <span data-testid="grn-photo-auto-rotated" className="mr-1 rounded bg-[#EAF1FF] px-1.5 py-0.5 text-[10px] font-semibold text-[#0058CC]">diputar otomatis</span>}
+        {autoRot > 0 && <span data-testid="grn-photo-auto-rotated" className="mr-1 rounded bg-kn-action-soft px-1.5 py-0.5 text-fs-12 font-semibold text-kn-action">diputar otomatis</span>}
         <button onClick={() => setRot((r) => (r + 90) % 360)} aria-label="Putar" data-testid="grn-photo-rotate"><RotateCw size={14} /></button>
       </div>
       <div className="max-h-[55vh] overflow-auto p-2 lg:h-[60vh] lg:max-h-none">
