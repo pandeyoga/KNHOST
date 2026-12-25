@@ -93,16 +93,16 @@ async def test_mati_di_tiap_titik_lalu_diteruskan(klien, db, siap, monkeypatch, 
 
 
 # ── nota penarikannya sudah terbit, pesanannya belum tertutup ───────────────────────────────────────────────────────
-async def _mati_sesudah_nota(klien, db, dunia, monkeypatch):
+async def _mati_sesudah_nota(klien, db, dunia, monkeypatch, di=None, harga=None):
     """Dua barang, 2 roll terkirim, harganya pernah dikoreksi; Tutup sisa mati tepat sesudah nota penarikannya terbit."""
     from services import so_close_remaining_service as scr
     t = await _da._dua_barang(klien, db, dunia, KSC, kirim=2)
-    await _da.ubah_harga(t, {0: 0.8, 1: 1.3})
+    await _da.ubah_harga(t, harga or {0: 0.8, 1: 1.3})
 
     async def mati(*_a, **_k):
         raise KeyboardInterrupt
     with monkeypatch.context() as m:
-        m.setattr(scr, "_tutup_tugas", mati)
+        m.setattr(*(di or (scr, "_tutup_tugas")), mati)
         with pytest.raises(KeyboardInterrupt):
             await _da.tutup_sisa(t)
     await db.order_work_locks.delete_many({})
@@ -122,6 +122,23 @@ async def test_kuncinya_tidak_bisa_dilepas_sesudah_notanya_terbit(klien, db, dun
     r = await klien.post(f"{jalur}/resume", headers=dunia["adm"])
     assert r.status_code == 200, r.text
     await _tertutup(db, t)
+
+
+@pytest.mark.parametrize("faktor, jenis", [(0.8, "debit_note"), (1.3, "credit_note")])
+async def test_notanya_baru_tersimpan_belum_masuk_tagihan(klien, db, dunia, monkeypatch, faktor, jenis):
+    """Ditemukan uji MongoDB asli: nota debit terhitung di nilai pesanan baru sesudah menjadi baris tagihan. Mati di antaranya dulu
+    membuat hitungan ulangnya berselisih dan tutup sisanya berhenti selamanya."""
+    from services import credit_note_service as cns, niat
+    t = await _mati_sesudah_nota(klien, db, dunia, monkeypatch, (cns, "settle"), {0: faktor, 1: faktor})
+    assert (await db.credit_notes.find_one({"id": f"cn_ts_{t.oid}"}))["kind"] == jenis
+    await _g7t._tuakan(db)
+    r = await niat.sapu()
+    so = await t.so()
+    assert so["status"] == "shipped" and "saga_lock" not in so, r["sisa"]
+    assert (await db.credit_notes.find_one({"id": f"cn_ts_{t.oid}"}))["status"] == "posted"
+    assert (so["closed_short"]["grand_total_before"], so["closed_short"]["remaining_value"]) == await _tanpa_mati(t)
+    t.roll = {r: x for r, x in t.roll.items() if x["kirim"]}
+    await _da.cocok(t)
 
 
 async def test_pintu_kirim_menuntaskan_tutup_sisanya_dulu(klien, db, dunia, monkeypatch):

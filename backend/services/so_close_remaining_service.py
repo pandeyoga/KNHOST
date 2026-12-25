@@ -272,7 +272,10 @@ async def _nota_koreksi(order: Dict[str, Any], shipped: Dict[str, float]) -> Tup
     if not susulan:
         return nilai, None
     susulan["id"] = id_susulan(order["id"])
-    if not await db.credit_notes.find_one({"id": susulan["id"]}, {"_id": 1}):
+    # nota debit baru terhitung di nilai pesanan sesudah menjadi baris tagihannya, bukan sejak notanya tersimpan (G7-T2)
+    ada = await db.credit_notes.find_one({"id": susulan["id"]}, {"_id": 0, "kind": 1})
+    if not ada or (ada["kind"] == "debit_note" and not any(
+            x.get("debit_note_id") == susulan["id"] for x in order.get("extra_billing_lines") or [])):
         nilai = {"revenue": round(nilai["revenue"] + susulan["gross"] - susulan["ppn"], 2), "ppn": round(nilai["ppn"] + susulan["ppn"], 2)}
     return nilai, susulan
 

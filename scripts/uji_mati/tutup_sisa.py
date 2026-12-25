@@ -94,6 +94,8 @@ def lihat(c):
             "semua_tugas": sorted((t["quantity"], t["status"], "saga_lock" in t) for t in tugas(c["so"])),
             "rak": sorted((r["status"], bool(r.get("reserved_ref")), bool(r.get("bin_id")), bool(r.get("return_to_rack")), r.get("length_reserved") or 0) for r in rl),
             "mutasi": sorted(m["quantity"] for m in mdb.inventory_movements.find({"source_document": c["so"], "movement_type": "release_reservation"})),
+            "saldo_stok": sorted((n, b.get("available_qty") or 0, b.get("reserved_qty") or 0, b.get("committed_qty") or 0, b.get("picked_qty") or 0)
+                                 for n, p in c["kain"].items() for b in mdb.inventory_balances.find({"product_id": p})),
             "titipan": round(mdb.customers.find_one({"id": c["cus"]}).get("deposit_balance") or 0, 2), "od": [i["status"] for i in od.get("items") or []]}
 
 
