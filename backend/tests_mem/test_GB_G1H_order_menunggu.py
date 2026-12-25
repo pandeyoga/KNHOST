@@ -114,6 +114,29 @@ async def test_order_wizard_ditolak_dibatalkan(klien, kepala_admin, db, d, orang
     assert (await _putus(klien, orang["h_a"], mko)).status_code == 409
 
 
+async def test_penolakan_yang_terputus_tetap_tercatat_ditolak(klien, kepala_admin, db, d, orang, monkeypatch):  # noqa: F811
+    """G7-T — server mati sesudah ordernya dikunci, sebelum batalnya tertulis: pelanjut menulis putusan dan alasan yang sama."""
+    from services import makloon_order_service as mos, makloon_persetujuan as mpj, niat, pegangan
+    mko = await _wizard(klien, kepala_admin, await _isi(db, d, await warna(db, d, tarif=9500), 3000))
+
+    class Mati(BaseException):
+        pass
+
+    async def mati(*_a, **_k):
+        raise Mati()
+    with monkeypatch.context() as m, pytest.raises(Mati), pegangan.lingkup():
+        m.setattr(mos.pintu_status, "tulis", mati)
+        await mpj.tolak(mko["id"], orang["a"], "terlalu banyak")
+    setengah = await _lihat(db, mko)
+    assert (setengah["status"] != "cancelled", setengah["approval_status"], setengah["saga_lock"]["action"]) == (True, "pending", "mko_cancel")
+    lalu = (datetime.now(timezone.utc) - timedelta(minutes=11)).isoformat()
+    await db.makloon_orders.update_one({"id": mko["id"]}, {"$set": {"saga_lock.started_at": lalu}})
+    await niat.sapu()
+    kini = await _lihat(db, mko)
+    assert (kini["status"], kini["approval_status"], "saga_lock" in kini) == ("cancelled", "rejected", False)
+    assert kini["approval_request"]["decided_by"] == orang["a"]["name"] and "terlalu banyak" in kini["cancel_reason"]
+
+
 async def test_pembuat_tidak_menyetujui_ordernya_sendiri(klien, db, d, orang):  # noqa: F811
     from services import makloon_order_service as mos
     from services import makloon_persetujuan as mpj
