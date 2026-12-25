@@ -5,6 +5,7 @@ import { isScopeBlockedError, WRITE_BLOCK_TITLE } from "../utils/writeScope";
 import { kodeGalat } from "../utils/intentKeys";
 import { docEntityFor, allowedEntityIds } from "./docEntityRegistry";
 import { periksaPutarUlang } from "./putarUlang";
+import { pasangKabarUang } from "./perubahanUang";
 import { LIVE_TAB_ID } from "./live/liveTab";
 
 // SEC-2 — kirim/terima HttpOnly session cookie (same-origin via ingress)
@@ -92,6 +93,8 @@ axios.interceptors.response.use((res) => res, async (err) => {
 });
 // G1-F (tinjauan P1) — jawaban lama yang diputar ulang di form yang dibuka baru: tanya dulu, jangan tulis "dicatat".
 axios.interceptors.response.use((res) => periksaPutarUlang(res, axios));
+// P1-E (K-3) — uang tersimpan → semua angka dan daftar yang tampil dimuat ulang lewat satu sinyal.
+pasangKabarUang(axios);
 
 /* ── FIX-1 (audit WMS-RFID 9 Nov, K-B1-01) — cakupan LOKASI KERJA ───────────────────────────────────────────────
  * Bilah cakupan ("Lokasi: Soreang ▾") menyetel header `X-Location-Scope` untuk SEMUA permintaan: '' = lokasi kerja
