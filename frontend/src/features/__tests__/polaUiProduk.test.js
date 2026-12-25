@@ -105,11 +105,23 @@ afterEach(async () => {
   usage = { ...usage, can_delete: true, refs: [] };
 });
 
-const MD = { name: "MD", role: "md", permissions: { product: ["view", "create", "update", "export", "retire"], audit: ["view"] } };
+const MD = { name: "MD", role: "md", permissions: { product: ["view", "create", "update", "export", "retire"], audit: ["view"],
+  supplier: ["view"] } };
 const SALES = { name: "Sales", role: "sales", permissions: { product: ["view"] } };
 const MANAGER = { name: "Mgr", role: "manager", permissions: { product: ["view", "export"] } };
 
 describe("M20 — Produk & Harga: katalog bersih, alat admin dipindah", () => {
+  // G2-B — daftar pemasok hanya diminta pemegang izinnya; tanpa itu saringannya juga tidak ditawarkan.
+  test.each([["tanpa izin pemasok", ["view"], undefined, 0], ["dengan izin pemasok", ["view"], ["view"], 1]])(
+    "saringan pemasok %s", async (_nama, product, supplier, kali) => {
+      await mount({ name: "Sales", role: "sales", permissions: { product, ...(supplier ? { supplier } : {}) } });
+      expect(q("catalog-grid")).not.toBeNull();
+      expect(mockGet.mock.calls.filter(([url]) => url === "/api/suppliers")).toHaveLength(kali);
+      await click(q("catalog-filter-more"));
+      expect(!!q("catalog-filter-supplier_id")).toBe(!!kali);
+      expect(q("catalog-filter-fabric_type")).not.toBeNull();
+    });
+
   test("layar kerja tanpa panel tata kelola/perbaikan/restock; satu bilah daftar dengan satu tombol buat", async () => {
     await mount(MD);
     expect(q("catalog-grid")).not.toBeNull();

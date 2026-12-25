@@ -1,6 +1,6 @@
 /** L03 LN-033 — Pemenuhan produksi per item: jalur supplier (PR→PO) atau makloon (PR→MKO), status & dokumen. */
-import { useCallback, useEffect, useState } from "react";
-import { Factory, FileText, Loader2, PackageCheck, RefreshCw } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { Factory, FileText, GitBranch, Loader2, PackageCheck, RefreshCw } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import KNSelect from "../../components/KNSelect";
 import { docStatus } from "./SpecialOrderShared";
@@ -89,10 +89,42 @@ function DaftarPr({ n }) {
   );
 }
 
-function NeedCard({ n, can, busy, onSave, onRealize, onCancel, onPr }) {
+const RouteForm = lazy(() => import("../catalog/FamilyRoutesTab").then((m) => ({ default: m.RouteForm })));
+
+/** G1-H — artikel yang belum punya rute makloon dibuatkan di sini, terisi menurut pemenang sample; rute utama tidak berubah. */
+function BuatRuteMakloon({ n, orderId, can, busy, onDone }) {
+  const [awal, setAwal] = useState(null);
+  const [memuat, setMemuat] = useState(false);
+  const [err, setErr] = useState("");
+  const alamat = `${API}/special-orders/${orderId}/fulfillment/${n.key}/makloon-route`;
+  if (!n.tawarkan_rute) return null;
+  if (!can.makloon_route) {
+    return <p className="mt-1.5 text-fs-12 text-kn-text-2" data-testid={`od-ful-route-ask-${n.key}`}>Minta orang yang boleh mengubah rute produk untuk membuatkannya.</p>;
+  }
+  const buka = async () => {
+    setMemuat(true); setErr("");
+    try { setAwal((await axios.get(alamat)).data); } catch (e) { setErr(apiErrorText(e, "Isian rute gagal dimuat.")); } finally { setMemuat(false); }
+  };
+  return (
+    <>
+      {err && <p className="mt-1 text-fs-12 text-kn-danger-text" data-testid={`od-ful-route-error-${n.key}`}>{err}</p>}
+      <button type="button" className="primary-button btn-sm mr-2 mt-1.5" disabled={busy || memuat} onClick={buka} data-testid={`od-ful-make-route-${n.key}`}>
+        {memuat ? <Loader2 size={12} className="spin" /> : <GitBranch size={12} />} Buat rute makloon
+      </button>
+      {awal && (
+        <Suspense fallback={null}>
+          <RouteForm family={awal.family} initial={awal.initial} opts={awal.opts} onClose={() => setAwal(null)}
+            onCreate={(body) => axios.post(alamat, body).then((r) => r.data)} onSaved={(r) => { setAwal(null); onDone(r.fulfillment); }} />
+        </Suspense>
+      )}
+    </>
+  );
+}
+
+function NeedCard({ n, can, busy, orderId, onSave, onRealize, onCancel, onPr, onRoute }) {
   const newSku = !!n.product_id && !["", null, undefined, "produksi"].includes(n.product_lifecycle);
   const [alasan, setAlasan] = useState("");   // G1-H — alasan jalur diisi di samping tombolnya, bukan ditolak sesudah ditekan
-  const bisaRealisasi = can.realize && (!newSku || can.release) && BISA_DIBELI.includes(n.status) && !(SUSULAN.includes(n.status) && n.blockers.length > 0);
+  const bisaRealisasi = can.realize && !n.data_kurang && (!newSku || can.release) && BISA_DIBELI.includes(n.status) && !(SUSULAN.includes(n.status) && n.blockers.length > 0);
   const bisaPr = can.create_pr && n.can_create_pr;
   const mintaAlasan = !!n.butuh_alasan_jalur && (bisaRealisasi || bisaPr);
   const tahan = busy || (mintaAlasan && !alasan.trim());
@@ -123,6 +155,7 @@ function NeedCard({ n, can, busy, onSave, onRealize, onCancel, onPr }) {
           SKU baru <b className="font-mono">{n.product_sku}</b> — realisasi oleh Manajer (sekaligus merilis SKU ke produksi).
         </p>
       )}
+      <BuatRuteMakloon n={n} orderId={orderId} can={can} busy={busy} onDone={onRoute} />
       {mintaAlasan && (
         <label className="mt-2 block max-w-md">
           <span className="field-label">Alasan memilih jalur {(n.effective_route || n.route) === "makloon" ? "makloon" : "beli"} *</span>
@@ -159,9 +192,11 @@ export default function SpecialOrderFulfillmentPanel({ order, onUpdated }) {
   useEffect(() => { if (show) load(); }, [show, load, order.updated_at]);
   if (!show) return null;
   if (!data) return err ? <section className="section-card !p-3" data-testid="od-fulfillment"><p className="text-[11px] text-[#C0392B]" data-testid="od-ful-error">{err}</p></section> : null;
+  // Jawaban aksi tidak membawa `can`; akses yang sudah dimuat dipertahankan.
+  const terima = (f) => setData((d) => ({ ...f, can: f.can || d?.can }));
   const act = async (fn) => {
     setBusy(true); setErr("");
-    try { const r = await fn(); setData(r.data.fulfillment); const o = await axios.get(`${API}/special-orders/${order.id}`); onUpdated?.(o.data); }
+    try { const r = await fn(); terima(r.data.fulfillment); const o = await axios.get(`${API}/special-orders/${order.id}`); onUpdated?.(o.data); }
     catch (e) { setErr(apiErrorText(e, "Aksi gagal.")); load(); } finally { setBusy(false); }
   };
   const onSave = (key, route, reason) => act(() => axios.post(`${API}/special-orders/${order.id}/fulfillment/${key}/route`, { route, reason }));
@@ -190,7 +225,7 @@ export default function SpecialOrderFulfillmentPanel({ order, onUpdated }) {
         </div>
       ) : (
         <>
-          <div className="grid gap-2">{data.items.map((n) => <NeedCard key={n.key} n={n} can={data.can || {}} busy={busy} onSave={onSave} onRealize={onRealize} onCancel={onCancel} onPr={onPr} />)}</div>
+          <div className="grid gap-2">{data.items.map((n) => <NeedCard key={n.key} n={n} can={data.can || {}} busy={busy} orderId={order.id} onSave={onSave} onRealize={onRealize} onCancel={onCancel} onPr={onPr} onRoute={terima} />)}</div>
         </>
       )}
     </section>

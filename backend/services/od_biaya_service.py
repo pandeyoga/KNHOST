@@ -114,15 +114,23 @@ async def samakan_dengan_jalur(od_id: str, key: str, jalur: str, actor: Dict[str
     """Barang `key` dipenuhi lewat `jalur` yang bukan jalur saat harganya dikunci → biaya, laba, harga pokok SKU, dan biaya
     di baris pesanan penjualan dihitung ulang; harga jual ke pelanggan tetap. Menjadi rugi → pemberitahuan rugi terkirim.
 
-    `cost_at_lock` menyimpan biaya saat dikunci: kembali ke jalur itu = kembali ke angka itu."""
+    `cost_at_lock` menyimpan biaya saat dikunci: kembali ke jalur itu = kembali ke angka itu. Biaya yang belum lengkap saat
+    dikunci bukan patokan: dihitung lagi begitu datanya ada, walau jalurnya sama. Yang sudah lengkap tidak bergeser."""
     from services import special_order_fulfillment as ful
     k = await _harga_terkunci(od_id, key, jalur)
     tuju = "makloon" if k and lewat_makloon(k["n"]) else "kontrak"
-    if not k or tuju == ("kontrak" if k["jenis"] == "beli" else k["jenis"]):
+    sama = bool(k) and tuju == ("kontrak" if k["jenis"] == "beli" else k["jenis"])
+    if not k or (sama and not k["lama"].get("cost_incomplete")):
         return
     prod = await db.products.find_one({"id": k["n"]["product_id"]}, {"_id": 0})
-    biaya = {**{x: None for x in KUNCI}, **k["awal"]} if k["awal"]["cost_kind"] == tuju else \
+    biaya = {**{x: None for x in KUNCI}, **k["awal"]} if k["awal"]["cost_kind"] == tuju and not k["awal"].get("cost_incomplete") else \
         await biaya_barang(k["n"], prod, k["od"].get("entity_id") or "")
+    if sama:
+        if all(biaya.get(x) == k["lama"].get(x) for x in ("cost_price", "cost_incomplete", "cost_note")):
+            return
+        await _terapkan(k, biaya, actor, sebab="Biaya dilengkapi", catatan=(
+            f"Item {k['n'].get('line_no') or 1}: biaya barang yang belum lengkap saat harga dikunci dihitung ulang, harga jual ke pelanggan tetap."))
+        return
     await _terapkan(k, biaya, actor, sebab="Jalur diganti", catatan=(
         f"Item {k['n'].get('line_no') or 1} dipenuhi lewat {ful.ROUTE_LABEL['makloon' if lewat_makloon(k['n']) else 'purchase']}, "
         "berbeda dari saat harga dikunci: biaya barang dihitung ulang, harga jual ke pelanggan tetap."))
@@ -151,19 +159,22 @@ async def pakai_harga_beli(od_id: str, key: str, harga: float, nomor_po: List[st
 async def laba_nyata(od: Dict[str, Any]) -> Optional[Dict[str, float]]:
     """Nilai pesanan penjualannya (tanpa PPN) dikurangi HPP yang SUDAH dijurnal saat barangnya keluar gudang; bukan hitungan
     baru. None selama belum seluruh barang terkirim atau masih ada surat jalan yang HPP-nya belum dijurnal. Di luar retur."""
+    from services import gl_mapping_service as glm
     from services import gl_service as gl
     so = await db.sales_orders.find_one({"id": od.get("linked_sales_order_id") or "-", "status": {"$in": ["shipped", "done"]}},
-                                        {"_id": 0, "id": 1, "grand_total": 1, "ppn_amount": 1})
+                                        {"_id": 0, "id": 1, "entity_id": 1, "grand_total": 1, "ppn_amount": 1})
     if not so:
         return None
     jurnal = await db.journal_entries.find({"status": {"$ne": "void"}, "reversed_by_entry_id": {"$exists": False}, "$or": [
         {"source_type": "sales_cogs", "source_id": so["id"]}, {"source_type": "shipment_cogs", "ref.order_id": so["id"]}]},
-        {"_id": 0, "source_type": 1, "source_id": 1, "lines": 1}).to_list(500)
+        {"_id": 0, "source_type": 1, "source_id": 1, "entity_id": 1, "lines": 1}).to_list(500)
     kirim = {s["id"] async for s in db.shipments.find({"order_id": so["id"], "status": {"$nin": list(gl.SHIPMENT_DEAD)}}, {"_id": 0, "id": 1})}
     if not jurnal or (kirim - {j["source_id"] for j in jurnal} and not any(j["source_type"] == "sales_cogs" for j in jurnal)):
         return None
+    # Akun HPP menurut Pemetaan Akun PT jurnalnya, termasuk akun yang dipakai sebelum pemetaannya diganti (G1-F, SSOT-11).
+    akun = {e: set(await glm.known_codes("persediaan.hpp", e)) for e in {j.get("entity_id") or so.get("entity_id") for j in jurnal}}
     hpp = round(sum(float(ln.get("debit") or 0) - float(ln.get("credit") or 0) for j in jurnal for ln in j["lines"]
-                    if ln.get("account_code") == gl.ACC_HPP), 2)
+                    if ln.get("account_code") in akun[j.get("entity_id") or so.get("entity_id")]), 2)
     nilai = round(float(so.get("grand_total") or 0) - float(so.get("ppn_amount") or 0), 2)
     return {"revenue": nilai, "cogs": hpp, "profit": round(nilai - hpp, 2), "pct": round((nilai / hpp - 1) * 100, 2)} if hpp > 0 else None
 

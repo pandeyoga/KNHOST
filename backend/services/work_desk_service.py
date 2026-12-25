@@ -1332,7 +1332,7 @@ async def md_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     async for od in db.special_orders.find({**eq, "pricing.locked": True,
                                             "status": {"$nin": ["cancelled", "done", "shipped", "completed"]}}, {"_id": 0}):
         try:
-            prog = await _ful.progress(od)
+            prog = await _ful.progress(od, periksa_makloon=False)
         except Exception:  # noqa: BLE001 — satu OD rusak tidak boleh mematikan meja
             continue
         todo = [n for n in prog["items"] if n["status"] not in ("realized", "waiting_material")]
