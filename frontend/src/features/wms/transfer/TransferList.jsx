@@ -9,7 +9,6 @@
 import { ArrowRight } from "lucide-react";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import QtyDual from "../../../components/QtyDual";
-import EntityBadge from "../../../components/EntityBadge";   // FIX-1 — label PT (daftar lintas PT)
 import BaseStatusBadge from "../../../components/StatusBadge";   // FIX-8 — lencana kategori baku
 import DocNumber, { docEntityId } from "../../../components/DocNumber";   // FIX-8 (UI-58) — nomor dokumen satu skema tampilan
 import { formatDate } from "../../../utils/formatters";
@@ -29,21 +28,21 @@ function KindPill({ t }) {
   );
 }
 
+const gudang = (nama) => nama || "gudang belum diisi";
+
 function Route({ t }) {
   const ic = transferKindOf(t) === "inter_entity";
   return (
-    <span data-testid={`transfer-route-${t.id}`} className="text-[#3C3C43]">
+    <span data-testid={`transfer-route-${t.id}`} className="text-kn-neutral">
       {ic && (t.source_entity_name || t.dest_entity_name) ? (
         <>
-          <b>{t.source_entity_name || "—"}</b> <ArrowRight size={11} className="inline" /> <b>{t.dest_entity_name || "—"}</b>
+          <b>{t.source_entity_name || "PT belum diisi"}</b> <ArrowRight size={11} className="inline" aria-label="ke" /> <b>{t.dest_entity_name || "PT belum diisi"}</b>
           {(t.source_warehouse_name || t.dest_warehouse_name) && (
-            <span className="block text-[11px] text-[#8E8E93]">
-              {t.source_warehouse_name || "—"} → {t.dest_warehouse_name || "—"}
-            </span>
+            <span className="block text-fs-12 text-kn-text-2">{gudang(t.source_warehouse_name)} ke {gudang(t.dest_warehouse_name)}</span>
           )}
         </>
       ) : (
-        <>{t.source_warehouse_name || "—"} <ArrowRight size={11} className="inline" /> {t.dest_warehouse_name || "—"}</>
+        <>{gudang(t.source_warehouse_name)} <ArrowRight size={11} className="inline" aria-label="ke" /> {gudang(t.dest_warehouse_name)}</>
       )}
     </span>
   );
@@ -51,14 +50,14 @@ function Route({ t }) {
 
 function Items({ t }) {
   const items = t.items || [];
-  if (!items.length) return <span className="text-[#8E8E93]">—</span>;
+  if (!items.length) return null;
   const first = items[0];
   return (
-    <span className="text-[#3C3C43]">
+    <span className="text-kn-neutral">
       {first.product_name || first.sku}
-      {items.length > 1 ? <span className="text-[#8E8E93]"> +{items.length - 1} lainnya</span> : null}
+      {items.length > 1 ? <span className="text-kn-text-2"> dan {items.length - 1} barang lain</span> : null}
       {items.length === 1 && (first.qty || first.qty_rolls) ? (
-        <span className="block text-[11px] text-[#6B6B73]">
+        <span className="block text-fs-12 text-kn-text-2">
           <QtyDual rolls={first.qty_rolls} measure={first.qty} unit={first.unit} compact />
         </span>
       ) : null}
@@ -67,15 +66,15 @@ function Items({ t }) {
 }
 
 const COLUMNS = [
-  { key: "code", header: "Kode", mobile: "title",
-    render: (t) => <span className="inline-flex items-center gap-1.5"><span data-testid={`transfer-code-${t.id}`} className="text-[#0058CC]"><DocNumber number={t.code} entityId={docEntityId(t)} /></span>{t.work_entity_id && <EntityBadge entityId={t.work_entity_id} />}</span> },
-  { key: "kind", header: "Jenis", mobile: "badge", render: (t) => <KindPill t={t} /> },
-  { key: "route", header: "Dari → ke", mobile: "subtitle", render: (t) => <Route t={t} /> },
-  { key: "items", header: "Barang", priority: 1, render: (t) => <Items t={t} /> },
+  { key: "code", header: "Nomor", mobile: "title",
+    render: (t) => <span className="inline-flex items-center gap-1.5"><span data-testid={`transfer-code-${t.id}`} className="text-kn-action"><DocNumber number={t.code} entityId={docEntityId(t)} /></span></span> },
+  { key: "kind", header: "Jenis", render: (t) => <KindPill t={t} /> },
+  { key: "route", header: "Dari dan ke", mobile: "subtitle", lebar: 215, render: (t) => <Route t={t} /> },
+  { key: "items", header: "Barang", priority: 1, lebar: 170, render: (t) => <Items t={t} /> },
   { key: "requested_by", header: "Diajukan", priority: 2,
     render: (t) => (
-      <span>{t.requested_by || "—"}
-        {t.created_at ? <span className="block text-[11px] text-[#8E8E93]">{formatDate(t.created_at)}</span> : null}
+      <span>{t.requested_by}
+        {t.created_at ? <span className="block text-fs-12 text-kn-text-2">{formatDate(t.created_at)}</span> : null}
       </span>
     ) },
   { key: "approved_by", header: "Disetujui", priority: 4, render: (t) => t.approved_by || "" },

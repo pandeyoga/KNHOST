@@ -1,5 +1,5 @@
 <!-- DIHASILKAN OTOMATIS oleh scripts/gen_codebase_map.py — JANGAN EDIT TANGAN -->
-<!-- Dihasilkan dari commit: fbfb5189 pada 2026-12-25 -->
+<!-- Dihasilkan dari commit: 3b931bd0 pada 2026-12-25 -->
 # CODEBASE MAP — Kain Nusantara (dihasilkan otomatis)
 
 Peta ini dihitung dari kode oleh `scripts/gen_codebase_map.py`. Kalau angka di sini
@@ -183,7 +183,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `customer_verification.py` | 4 | 104 | `/customers/{customer_id}/verification`, `/customers/{customer_id}/verification/decide`, `/customers/{customer_id}/verification/photo` |
 | `customers.py` | 6 | 227 | `/customers`, `/customers/{customer_id}`, `/customers/{customer_id}/credit`, `/customers/{customer_id}/merge`, `/customers/{customer_id}/merge-preview` |
 | `cutting.py` | 5 | 79 | `/desk`, `/locations`, `/locations/{wid}`, `/orders/{order_id}/receive`, `/tasks/{task_id}/receive` |
-| `cycle_count.py` | 15 | 800 | `/cycle-count/sessions`, `/cycle-count/sessions/{session_id}`, `/cycle-count/sessions/{session_id}/approve`, `/cycle-count/sessions/{session_id}/items`, `/cycle-count/sessions/{session_id}/items/{item_id}`, `/cycle-count/sessions/{session_id}/reject` … |
+| `cycle_count.py` ⚠️>800 | 15 | 816 | `/cycle-count/sessions`, `/cycle-count/sessions/{session_id}`, `/cycle-count/sessions/{session_id}/approve`, `/cycle-count/sessions/{session_id}/items`, `/cycle-count/sessions/{session_id}/items/{item_id}`, `/cycle-count/sessions/{session_id}/reject` … |
 | `dasbor_penjualan.py` | 6 | 136 | `/dokumen`, `/opsi`, `/rincian`, `/ringkasan`, `/tren`, `/unduh` |
 | `dashboard.py` | 1 | 183 | `/dashboard` |
 | `data_hygiene.py` | 9 | 86 | `/data-hygiene/location/{collection}/{doc_id}`, `/data-hygiene/log`, `/data-hygiene/log/{log_id}/revert`, `/data-hygiene/preview`, `/data-hygiene/run`, `/data-hygiene/summary` … |
@@ -514,7 +514,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `customer_statement_service.py` | 177 | CR-T5 (RP-05) — REKENING KORAN PELANGGAN disusun dari BARIS JURNAL akun piutang, bukan dari dokumen. |
 | `customer_verification.py` | 199 | PLB-T9 (Tahap 2, T4 spec §6.7) — verifikasi toko: foto depan toko + lokasi, diputus orang lain (Admin Sales). |
 | `customer_write_service.py` | 561 | PLG-T4 — PINTU TULIS TUNGGAL pelanggan (toko): buat, ubah, dan cek kembar lintas PT. |
-| `cutting_service.py` | 324 | L06 LN-061 — Meja Cutting/Admin Cutting: kemampuan lokasi, antrean potong, serah-terima hasil potong. |
+| `cutting_service.py` | 326 | L06 LN-061 — Meja Cutting/Admin Cutting: kemampuan lokasi, antrean potong, serah-terima hasil potong. |
 | `cycle_count_service.py` | 204 | CYCLE COUNT RFID — stock opname kilat via sweep handheld. |
 | `cycle_count_state.py` | 132 | FIX-10 — TABEL TRANSISI status sesi OPNAME (`cycle_count_sessions`: opname per item & per roll, PENDAFTARAN AW |
 | `dasbor_penjualan.py` | 659 | G5-A — angka Dasbor Penjualan: kartu, tren, rincian yang bisa dibelah, dan dokumen pembentuk angka. |
@@ -781,7 +781,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `ongkir_nota.py` | 358 | G4-A — ongkir yang ditanggung pelanggan → tagihan tambahan pesanannya. |
 | `ongkir_retur_niat.py` | 223 | G4-B — jurnal ongkir retur yang tahan mati (`services/niat.py`). |
 | `ongkir_service.py` | 492 | G4-A — ongkos kirim yang benar-benar dibayar, per PT, dan siapa yang menanggungnya. |
-| `opname_per_pt.py` | 435 | G3-A — OPNAME SATU KALI JALAN untuk semua PT di satu gudang. |
+| `opname_per_pt.py` | 461 | G3-A — OPNAME SATU KALI JALAN untuk semua PT di satu gudang. |
 | `order_journey_service.py` | 386 | FASE E-8 (E8.14 · US12) — **PERJALANAN PESANAN** (read-only, untuk sales lapangan). |
 | `outbound_task_state.py` | 156 | FIX-3b — TABEL TRANSISI status tugas ambil BARANG KELUAR (`wms_tasks`, `flow_type=outbound`, sumber SO & sampe |
 | `owner_scope.py` | 445 | G1-E — SATU PINTU cakupan pemilik: siapa yang boleh membuka, mendaftar, dan mengubah dokumen ber-pemilik. |
@@ -1082,7 +1082,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 
 | Fitur (`src/features/`) | Berkas | Baris |
 |---|---:|---:|
-| `__tests__` | 369 | 62194 |
+| `__tests__` | 369 | 62188 |
 | `admin` | 49 | 6795 |
 | `approvals` | 14 | 1845 |
 | `catalog` | 38 | 3126 |
@@ -1100,31 +1100,31 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `inspections` | 19 | 2320 |
 | `interco_prices` | 4 | 287 |
 | `internal_requests` | 3 | 849 |
-| `inventory` | 31 | 5622 |
+| `inventory` | 31 | 4674 |
 | `kerja` | 11 | 1170 |
 | `kunjungan` | 15 | 1341 |
-| `logistics` | 31 | 3475 |
-| `manager` | 2 | 522 |
+| `logistics` | 31 | 3175 |
+| `manager` | 2 | 385 |
 | `marketing` | 13 | 1308 |
-| `mobile` | 84 | 8433 |
+| `mobile` | 85 | 8550 |
 | `notifications` | 1 | 70 |
 | `orders` | 39 | 5421 |
 | `pdf` | 5 | 1073 |
-| `pettycash` | 17 | 4477 |
+| `pettycash` | 17 | 4467 |
 | `pos` | 31 | 3183 |
 | `pricing` | 1 | 151 |
-| `production` | 3 | 774 |
-| `purchasing` | 129 | 21106 |
-| `rfid` | 50 | 9579 |
+| `production` | 3 | 564 |
+| `purchasing` | 129 | 20972 |
+| `rfid` | 50 | 9162 |
 | `rnd` | 67 | 6380 |
-| `sales` | 156 | 21082 |
+| `sales` | 156 | 21028 |
 | `sales_admin` | 16 | 2711 |
 | `samples` | 12 | 1187 |
 | `settings` | 82 | 14002 |
 | `tanya` | 27 | 2449 |
 | `todo` | 5 | 508 |
 | `transfers` | 1 | 20 |
-| `wms` | 135 | 20743 |
+| `wms` | 145 | 19462 |
 
 **Komponen bersama (`src/components/*.jsx`, 141):** `ArchivedReadOnlyBanner.jsx`, `AskKnButton.jsx`, `AttachmentThumb.jsx`, `AturanList.jsx`, `AuditHistoryPanel.jsx`, `BackToOriginBar.jsx`, `BaseFabricPicker.jsx`, `BinSelect.jsx`, `BudgetCheckNotice.jsx`, `Button.jsx`, `CartPanel.jsx`, `CartPanelBanners.jsx`, `CashAccountField.jsx`, `Collapse.jsx`, `ColorChip.jsx`, `CommandPalette.jsx`, `ConfirmHost.jsx`, `ConfirmModal.jsx`, `CoreWidgets.jsx`, `DateRangeFilter.jsx`, `DecimalInput.jsx`, `DesktopOnlyNotice.jsx`, `DetailDrawer.jsx`, `DetailModal.jsx`, `DetailParts.jsx`, `DetailPopup.jsx`, `DocNumber.jsx`, `DualName.jsx`, `EmptyState.jsx`, `EntityBadge.jsx`, `EntityGatedButton.jsx`, `EntityRequiredNotice.jsx`, `EntityScopeBanner.jsx`, `EntitySwitcher.jsx`, `ErrorBoundary.jsx`, `ErrorNotice.jsx`, `ExportMenu.jsx`, `FilterChips.jsx`, `FilterSelect.jsx`, `FocusNotice.jsx`, `FormModal.jsx`, `FormSection.jsx`, `FulfillmentInfo.jsx`, `GantiSandi.jsx`, `GroupEntityBadge.jsx`, `GuidedActionPanel.jsx`, `GuidedTour.jsx`, `HasilImpor.jsx`, `HelpTip.jsx`, `HubTabs.jsx`, `JanjiTerdampak.jsx`, `JournalStatusBadge.jsx`, `KNDatePicker.jsx`, `KNDateTimePicker.jsx`, `KNMonthPicker.jsx`, `KNMultiSelect.jsx`, `KNPager.jsx`, `KNSelect.jsx`, `KNTimePicker.jsx`, `KotaSelect.jsx`, `Kotak.jsx`, `LabelPrinterModal.jsx`, `LangkahList.jsx`, `LineFilter.jsx`, `LinkCard.jsx`, `ListControls.jsx`, `ListPageParts.jsx`, `ListToolbar.jsx`, `LiveStatusDot.jsx`, `LoadingLine.jsx`, `LocationFields.jsx`, `LocationScopeBar.jsx`, `LoginScreen.jsx`, `MakloonLockBadge.jsx`, `MakloonSelect.jsx`, `MediaLightbox.jsx`, `MetricRow.jsx`, `MixedLotConfirmModal.jsx`, `MoneyInput.jsx`, `NotificationCenter.jsx`, `OkNotice.jsx`, `OpeningCostBanner.jsx`, `OrderBrief.jsx`, `PageTabs.jsx`, `PagedRows.jsx`, `PaginationBar.jsx`, `PantoneFinder.jsx`, `PaymentBadge.jsx`, `PeggingModal.jsx`, `PemilikBarang.jsx`, `PeringatanTerpotong.jsx`, `PeriodUnlockBanner.jsx`, `PeriodUnlockCard.jsx`, `PerkiraanSelesai.jsx`, `PosisiRetur.jsx`, `PrinterStatusWidget.jsx`, `ProductCard.jsx`, `ProductColorChip.jsx`, `ProductColorTriad.jsx`, `ProductDetail.jsx`, `ProductGallery.jsx`, `ProductQuickView.jsx`, `ProductSelect.jsx`, `QcRequestPicker.jsx`, `QcStatusBadge.jsx`, `QtyDual.jsx`, `ResponsiveTable.jsx`, `ReturnPolicyEditor.jsx`, `ReturnTimeline.jsx`, `RevisionProgress.jsx`, `RollCheckChips.jsx`, `RollLabelActions.jsx`, `RollPicker.jsx`, `RollReconcileSheet.jsx`, `RowMenu.jsx`, `SalesStockSummary.jsx`, `SampleKindChooser.jsx`, `SaringHp.jsx`, `SavedViewsMenu.jsx`, `ScopeReadOnlyBanner.jsx`, `SearchInput.jsx`, `SeeAllModal.jsx`, `SiteSelect.jsx`, `SoStatusBadges.jsx`, `StarRating.jsx`, `StatusBadge.jsx`, `StockFigures.jsx`, `StokSales.jsx`, `StoreCreditBadge.jsx`, `SupersedeHint.jsx`, `TableFilter.jsx`, `TandaJanjiRoll.jsx`, `TitikWarna.jsx`, `TourMenu.jsx`, `TreeCell.jsx`, `UomConvertHint.jsx`, `UomInputConvert.jsx`, `VariantAxisPicker.jsx`, `WaitingBoardsStrip.jsx`, `WaitingQueueBoard.jsx`, `WarehouseModeBadge.jsx`
 
@@ -1134,7 +1134,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 
 ## Berkas melewati batas ukuran
 
-33 berkas.
+30 berkas.
 
 | Berkas | Baris | Batas |
 |---|---:|---:|
@@ -1148,26 +1148,23 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `backend/routers/sales_orders.py` | 988 | 800 |
 | `backend/routers/rfid.py` | 983 | 800 |
 | `backend/routers/transfers.py` | 837 | 800 |
+| `backend/routers/cycle_count.py` | 816 | 800 |
 | `frontend/src/features/orders/OrderDetailPanel.jsx` | 746 | 500 |
 | `frontend/src/features/purchasing/PurchaseReturns.jsx` | 692 | 500 |
 | `frontend/src/features/finance/payments/ReceivePaymentModal.jsx` | 687 | 500 |
 | `frontend/src/features/purchasing/makloon/MakloonWizard.jsx` | 679 | 500 |
-| `frontend/src/features/wms/OutboundScanInterface.jsx` | 677 | 500 |
 | `frontend/src/features/wms/manual/ManualReceiptImport.jsx` | 642 | 500 |
 | `frontend/src/features/pos/CheckoutDrawer.jsx` | 639 | 500 |
 | `frontend/src/features/purchasing/CashManagementView.jsx` | 631 | 500 |
 | `frontend/src/features/pettycash/ReimbursementView.jsx` | 590 | 500 |
-| `frontend/src/features/rfid/RfidPrintVerifyPanel.jsx` | 582 | 500 |
 | `frontend/src/features/internal_requests/InternalRequestsView.jsx` | 561 | 500 |
 | `frontend/src/features/wms/manual/__tests__/ManualIssue.test.jsx` | 560 | 500 |
 | `frontend/src/features/finance/FinanceDesk.jsx` | 550 | 500 |
 | `frontend/src/features/incentive/IncentiveSheetDetail.jsx` | 544 | 500 |
 | `frontend/src/features/settings/entities/EntityDetailDrawer.jsx` | 541 | 500 |
-| `frontend/src/features/wms/InboundScanInterface.jsx` | 523 | 500 |
 | `frontend/src/features/settings/entities/RoleEditorDrawer.jsx` | 519 | 500 |
 | `frontend/src/features/finance/interco/IntercoView.jsx` | 516 | 500 |
 | `frontend/src/AppViewRouter.jsx` | 514 | 500 |
 | `frontend/src/features/finance/TaxInvoices.jsx` | 511 | 500 |
-| `frontend/src/features/wms/warehouses/WarehouseMasterView.jsx` | 511 | 500 |
 | `frontend/src/features/finance/TaxCenterView.jsx` | 510 | 500 |
 | `frontend/src/utils/docPrint.js` | 301 | 300 |

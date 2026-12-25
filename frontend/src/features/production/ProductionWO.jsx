@@ -1,91 +1,62 @@
 /**
- * ProductionWO — komponen Work Order (R6.4): WOTable, WOCreateModal (live rencana bahan),
- * WODetailPanel (rencana, konsumsi, roll produksi, rincian HPP).
+ * ProductionWO — perintah kerja (R6.4): WOTable (daftar), WOCreateModal (rencana bahan langsung dihitung), WODetailPanel
+ * (bahan, roll jadi, rincian HPP). Nama status dan tombol langkahnya satu sumber: `WO_STATUS`, `woTombol`.
  */
 import { useMemo, useState } from "react";
-import { Eye, PlayCircle, CheckCircle2, XCircle, AlertTriangle } from "lucide-react";
+import Button from "../../components/Button";
+import FormModal from "../../components/FormModal";
 import KNSelect from "../../components/KNSelect";
-import { OptionTabs } from "../../components/ListControls";
-import { StatusBadge } from "./ProductionParts";
-import { formatCurrency, Badge } from "../finance/financeShared";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
+import usePagedRows from "../../hooks/usePagedRows";
+import { apiErrorText } from "../../utils/apiError";
+import { formatCurrency, formatQty } from "../../utils/formatters";
 
-// UAT 24 Okt (audit UI tahap 2) — G4-22: isian memakai kelas baku `.field` (dulu gaya pil buatan sendiri).
-const inputCls = "field";
-const labelCls = "block text-[11px] font-bold text-[#3A3A3C] mb-1";
+const labelCls = "mb-1 block text-fs-13 font-semibold";
 
-// ── WO table ──────────────────────────────────────────────────────────────
-import PagedRows from "@/components/PagedRows";
+export const WO_STATUS = {
+  draft: { label: "Draf", tone: "neutral" },
+  released: { label: "Dirilis", tone: "info" },
+  completed: { label: "Selesai", tone: "success" },
+  cancelled: { label: "Dibatalkan", tone: "danger" },
+};
+export function WoStatus({ status }) {
+  const s = WO_STATUS[status] || WO_STATUS.draft;
+  return <StatusBadge tone={s.tone} label={s.label} testId={`wo-status-${status}`} />;
+}
 
-export function WOTable({ wos, perms, busyId, onDetail, onAction }) {
-  const [filter, setFilter] = useState("");
-  const rows = useMemo(() => (filter ? wos.filter((w) => w.status === filter) : wos), [wos, filter]);
+/** Tombol langkah satu perintah kerja, bernama apa yang dilakukannya. Kosong bila sudah selesai atau tidak ada izin. */
+export function woTombol({ wo, perms, busy, onAction, awalan = "wo", besar = false }) {
+  const id = (a) => (besar ? `${awalan}-${a}` : `${awalan}-${a}-${wo.id}`);
+  const buka = wo.status === "draft" || wo.status === "released";
+  const isi = [
+    buka && perms.cancel && <Button key="cancel" kecil={!besar} jenis={besar ? "bahaya" : "teks"} disabled={busy} testId={id("cancel")} onClick={() => onAction("cancel")}>Batalkan</Button>,
+    wo.status === "draft" && perms.release && <Button key="release" kecil={!besar} jenis={besar ? "utama" : "biasa"} disabled={busy} testId={id("release")} onClick={() => onAction("release")}>Rilis</Button>,
+    wo.status === "released" && perms.complete && <Button key="complete" kecil={!besar} jenis={besar ? "utama" : "biasa"} disabled={busy} testId={id("complete")} onClick={() => onAction("complete")}>Selesaikan</Button>,
+  ].filter(Boolean);
+  return isi.length ? <span className="inline-flex items-center gap-2">{isi}</span> : null;
+}
+
+const Cukup = ({ ya }) => <StatusBadge tone={ya ? "success" : "danger"} label={ya ? "Cukup" : "Kurang"} />;
+
+export function WOTable({ wos, perms, busyId, onDetail, onAction, activeKey, ...keadaan }) {
+  const { pageRows, pager } = usePagedRows(wos, { testId: "production-wo-pager" });
   return (
-    <div className="space-y-2.5">
-      <div className="flex flex-wrap items-center gap-2">
-        <OptionTabs testId="wo-status-filter" value={filter} onChange={setFilter}
-                  countOf={(v) => wos.filter((w) => !v || w.status === v).length}
-                  options={[{ value: "", label: "Semua status" }, { value: "draft", label: "Draf" },
-                            { value: "released", label: "Dirilis" }, { value: "completed", label: "Selesai" },
-                            { value: "cancelled", label: "Dibatalkan" }]} />
-        <span className="text-[11px] text-[#9A9BA3]">{rows.length} Perintah Kerja</span>
-      </div>
-      <div className="overflow-x-auto rounded-xl border border-[#EFF0F2] bg-white" data-testid="wo-table">
-        <table className="w-full min-w-[760px] text-[12px]">
-          <thead>
-            <tr className="whitespace-nowrap bg-[#FAFAFC] text-left text-[11px] uppercase tracking-wide text-[#8E8E93]">
-              <th className="px-3 py-2.5 font-bold">No. Perintah Kerja</th>
-              <th className="px-3 py-2.5 font-bold">Barang Jadi</th>
-              <th className="px-3 py-2.5 font-bold text-right">Qty</th>
-              <th className="px-3 py-2.5 font-bold">Gudang</th>
-              <th className="px-3 py-2.5 font-bold text-center">Status</th>
-              <th className="px-3 py-2.5 font-bold text-right">Total HPP</th>
-              <th className="px-3 py-2.5 font-bold text-right">Aksi</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[#F2F2F5]">
-            <PagedRows rows={rows} testId="production-wo-pager">{(w) => {
-              const busy = busyId === w.id;
-              const open = w.status === "draft" || w.status === "released";
-              return (
-                <tr key={w.id} data-testid={`wo-row-${w.id}`} className="hover:bg-[#FCFAFE]">
-                  <td className="whitespace-nowrap px-3 py-2.5 font-bold text-[#0058CC]">{w.wo_number}</td>
-                  <td className="px-3 py-2.5">
-                    <span className="font-medium text-[#3A3A3C]">{w.output_name || w.output_product_id}</span>
-                    <span className="ml-1 block text-[11px] text-[#8E8E93]">{w.bom_name}</span>
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{w.planned_qty} {w.output_unit}</td>
-                  <td className="px-3 py-2.5 text-[#3A3A3C]">{w.warehouse_name || w.warehouse_id}</td>
-                  <td className="px-3 py-2.5 text-center"><StatusBadge status={w.status} /></td>
-                  <td className="px-3 py-2.5 text-right tabular-nums">{w.status === "completed" ? formatCurrency(w.total_cost) : "—"}</td>
-                  <td className="px-3 py-2.5">
-                    <div className="flex items-center justify-end gap-1.5">
-                      <button data-testid={`wo-detail-${w.id}`} onClick={() => onDetail(w)}
-                              className="rounded-md border border-[#E2E2E7] p-1.5 text-[#3A3A3C] hover:bg-[#F2F2F5]" title="Detail" aria-label="Detail"><Eye size={13} /></button>
-                      {open && perms.release && w.status === "draft" && (
-                        <button data-testid={`wo-release-${w.id}`} disabled={busy} onClick={() => onAction(w, "release")}
-                                className="rounded-md border border-[#CFE0F7] p-1.5 text-[#0058CC] hover:bg-[#EAF2FF] disabled:opacity-50" title="Rilis" aria-label="Rilis"><PlayCircle size={13} /></button>
-                      )}
-                      {w.status === "released" && perms.complete && (
-                        <button data-testid={`wo-complete-${w.id}`} disabled={busy} onClick={() => onAction(w, "complete")}
-                                className="rounded-md border border-[#CBE7D5] p-1.5 text-[#1B7F4B] hover:bg-[#EAF6EF] disabled:opacity-50" title="Selesaikan" aria-label="Selesaikan"><CheckCircle2 size={13} /></button>
-                      )}
-                      {open && perms.cancel && (
-                        <button data-testid={`wo-cancel-${w.id}`} disabled={busy} onClick={() => onAction(w, "cancel")}
-                                className="rounded-md border border-[#F3D6D6] p-1.5 text-[#C0392B] hover:bg-[#FDECEC] disabled:opacity-50" title="Batalkan" aria-label="Batalkan"><XCircle size={13} /></button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              );
-            }}</PagedRows>
-          </tbody>
-        </table>
-      </div>
-    </div>
+    <ResponsiveTable testId="wo-table" rows={pageRows} rowKey="id" rowTestId={(w) => `wo-row-${w.id}`} what="perintah kerja"
+      empty="Belum ada perintah kerja." {...keadaan} footer={pager} onRowClick={onDetail} activeKey={activeKey}
+      actions={(w) => woTombol({ wo: w, perms, busy: busyId === w.id, onAction: (a) => onAction(w, a) })}
+      columns={[
+        { key: "wo_number", header: "Nomor", mobile: "subtitle", render: (w) => <b className="text-kn-action" data-testid={`wo-detail-${w.id}`}>{w.wo_number}</b> },
+        { key: "output_name", header: "Barang jadi", mobile: "title", lebar: 260, render: (w) => <span title={w.bom_name}>{w.output_name || "Barang tidak dikenal"}</span> },
+        { key: "planned_qty", header: "Jumlah", align: "right", mobile: "amount", render: (w) => `${formatQty(w.planned_qty)} ${w.output_unit || ""}` },
+        { key: "warehouse_name", header: "Gudang", lebar: 190 },
+        { key: "total_cost", header: "HPP", align: "right", priority: 1, render: (w) => (w.status === "completed" ? formatCurrency(w.total_cost) : <span className="text-kn-text-2">Belum ada</span>) },
+        { key: "status", header: "Status", mobile: "badge", render: (w) => <WoStatus status={w.status} /> },
+      ]} />
   );
 }
 
-// ── WO create modal (dengan rencana bahan live) ──────────────────────────────
+// ── Jendela buat, dengan rencana bahan yang langsung dihitung ──
 export function WOCreateModal({ boms, warehouses, balances, onCancel, onCreate }) {
   // M27 — BOM utama dulu & ditandai; label = kode sistem (produk + versi).
   const bomOptions = useMemo(() => [...boms].sort((a, b) => Number(!!b.is_primary) - Number(!!a.is_primary))
@@ -121,175 +92,91 @@ export function WOCreateModal({ boms, warehouses, balances, onCancel, onCreate }
   const submit = async () => {
     setErr("");
     if (!bomId) return setErr("Pilih BOM.");
-    if (!(Number(qty) > 0)) return setErr("Jumlah produksi harus > 0.");
+    if (!(Number(qty) > 0)) return setErr("Jumlah produksi harus lebih dari 0.");
     if (!warehouseId) return setErr("Pilih gudang produksi.");
     setSaving(true);
     try {
       await onCreate({ bom_id: bomId, planned_qty: Number(qty), warehouse_id: warehouseId, notes });
     } catch (e) {
-      setErr(e.response?.data?.detail || "Gagal membuat Perintah Kerja.");
+      setErr(apiErrorText(e, "Gagal membuat perintah kerja."));
       setSaving(false);
     }
   };
 
   return (
-    <div className="space-y-3" data-testid="wo-form">
-      {err && <div data-testid="wo-form-error" className="rounded-lg border border-[#F3D6D6] bg-[#FDECEC] px-3 py-2 text-[11.5px] font-semibold text-[#C0392B]">{err}</div>}
-      {boms.length === 0 && <div className="rounded-lg border border-[#F5D9A8] bg-[#FFFBF3] px-3 py-2 text-[11.5px] text-[#8A5A00]">Belum ada BOM aktif. Buat BOM terlebih dahulu di tab BOM Produksi.</div>}
-      {/* Tanpa BOM aktif form tidak bisa dipakai → tidak ditampilkan (dulu tetap terbuka penuh). */}
-      {boms.length > 0 && <div className="grid grid-cols-2 gap-3">
-        <div className="col-span-2">
-          <label className={labelCls}>BOM Produksi *</label>
-          <KNSelect data-testid="wo-bom-select" value={bomId} onValueChange={setBomId} options={bomOptions} searchable placeholder="Pilih BOM" className={inputCls} />
-        </div>
+    <FormModal open onClose={onCancel} title="Perintah kerja baru" testId="prod-modal" onSubmit={submit} busy={saving} error={err}
+      submitLabel="Buat perintah kerja" submitTestId="wo-save" cancelTestId="wo-cancel" submitDisabled={boms.length === 0}>
+      <div className="grid gap-4" data-testid="wo-form">
         <div>
-          <label className={labelCls}>Jumlah Produksi (unit output) *</label>
-          <input data-testid="wo-qty-input" type="number" min="0" step="0.01" className={inputCls} value={qty} onChange={(e) => setQty(e.target.value)} />
+          <span className={labelCls}>BOM</span>
+          <KNSelect data-testid="wo-bom-select" value={bomId} onValueChange={setBomId} options={bomOptions} searchable placeholder="Pilih BOM" className="field" />
         </div>
-        <div>
-          <label className={labelCls}>Gudang Produksi *</label>
-          <KNSelect data-testid="wo-warehouse-select" value={warehouseId} onValueChange={setWarehouseId} options={whOptions} searchable placeholder="Pilih gudang" className={inputCls} />
-        </div>
-        <div className="col-span-2">
-          <label className={labelCls}>Catatan (opsional)</label>
-          <input data-testid="wo-notes-input" className={inputCls} value={notes} onChange={(e) => setNotes(e.target.value)} />
-        </div>
-      </div>}
-
-      {bom && (
-        <div data-testid="wo-plan-preview" className="rounded-xl border border-[#EFF0F2] bg-[#FCFCFD] p-3">
-          <div className="mb-2 flex items-center gap-2">
-            <span className="text-[11px] font-bold text-[#3A3A3C]">Rencana Kebutuhan Bahan</span>
-            {plan.length > 0 && (
-              allOk ? <Badge tone="ok" testId="wo-plan-ok">Bahan mencukupi</Badge>
-                    : <Badge tone="over" testId="wo-plan-short">Bahan kurang</Badge>
-            )}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label>
+            <span className={labelCls}>Jumlah jadi{bom?.output_unit ? ` (${bom.output_unit})` : ""}</span>
+            <input data-testid="wo-qty-input" type="number" min="0" step="0.01" className="field" value={qty} onChange={(e) => setQty(e.target.value)} />
+          </label>
+          <div>
+            <span className={labelCls}>Gudang produksi</span>
+            <KNSelect data-testid="wo-warehouse-select" value={warehouseId} onValueChange={setWarehouseId} options={whOptions} searchable placeholder="Pilih gudang" className="field" />
           </div>
-          <table className="w-full text-[11.5px]">
-            <thead>
-              <tr className="text-left text-[11px] uppercase tracking-wide text-[#8E8E93]">
-                <th className="py-1 font-bold">Bahan</th>
-                <th className="py-1 font-bold text-right">Butuh</th>
-                <th className="py-1 font-bold text-right">Tersedia</th>
-                <th className="py-1 font-bold text-center">Cukup?</th>
-              </tr>
-            </thead>
-            <tbody>
-              {plan.map((p, i) => (
-                <tr key={p.material_product_id} data-testid={`wo-plan-row-${i}`} className="border-t border-[#F2F2F5]">
-                  <td className="py-1.5 text-[#3A3A3C]">{p.name || p.material_product_id}</td>
-                  <td className="py-1.5 text-right tabular-nums">{p.required} {p.unit}</td>
-                  <td className="py-1.5 text-right tabular-nums">{p.available} {p.unit}</td>
-                  <td className="py-1.5 text-center">
-                    {p.sufficient ? <span className="text-[#1B7F4B] font-bold">✓</span>
-                                   : <span className="inline-flex items-center gap-1 text-[#C0392B] font-bold"><AlertTriangle size={11} /> ✗</span>}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="mt-1.5 text-[11px] text-[#8E8E93]">Ketersediaan dihitung dari saldo gudang terpilih. Validasi final saat Perintah Kerja diselesaikan.</p>
         </div>
-      )}
-
-      <div className="flex items-center justify-end gap-2 pt-1">
-        <button data-testid="wo-cancel" onClick={onCancel} className="secondary-button">{boms.length === 0 ? "Tutup" : "Batal"}</button>
-        {boms.length > 0 && (
-          <button data-testid="wo-save" onClick={submit} disabled={saving} className="primary-button">
-            {saving ? "Membuat…" : "Buat Perintah Kerja"}
-          </button>
+        <label>
+          <span className={labelCls}>Catatan (opsional)</span>
+          <input data-testid="wo-notes-input" className="field" value={notes} onChange={(e) => setNotes(e.target.value)} />
+        </label>
+        {bom && (
+          <div data-testid="wo-plan-preview">
+            <div className="mb-1 flex items-center gap-2">
+              <span className="text-fs-13 font-semibold">Kebutuhan bahan</span>
+              {plan.length > 0 && (allOk ? <StatusBadge tone="success" label="Bahan cukup" testId="wo-plan-ok" /> : <StatusBadge tone="danger" label="Bahan kurang" testId="wo-plan-short" />)}
+            </div>
+            <ResponsiveTable testId="wo-plan" rows={plan} rowKey="material_product_id" rowTestId={(p, i) => `wo-plan-row-${i}`} empty="BOM ini belum punya bahan." columns={[
+              { key: "name", header: "Bahan", mobile: "title", render: (p) => p.name || "Bahan tidak dikenal" },
+              { key: "required", header: "Butuh", align: "right", render: (p) => `${formatQty(p.required)} ${p.unit || ""}` },
+              { key: "available", header: "Tersedia", align: "right", render: (p) => `${formatQty(p.available)} ${p.unit || ""}` },
+              { key: "sufficient", header: "Cukup", mobile: "badge", render: (p) => <Cukup ya={p.sufficient} /> },
+            ]} />
+            <p className="mt-1 text-fs-13 text-kn-text-2">Tersedia dihitung dari gudang yang dipilih, dan diperiksa lagi saat produksi diselesaikan.</p>
+          </div>
         )}
       </div>
-    </div>
+    </FormModal>
   );
 }
 
-// ── WO detail panel ──────────────────────────────────────────────────────────
-function CostRow({ label, value, strong }) {
+/** Isi jendela rincian: bahan (rencana atau yang terpakai) dan rincian HPP. Langkahnya di kaki jendela (`woTombol`). */
+export function WODetailPanel({ wo }) {
+  const selesai = wo.status === "completed";
+  const biaya = [["Biaya bahan", wo.material_cost], ["Biaya olah", wo.overhead_cost], ["Total HPP", wo.total_cost, true], [`HPP per ${wo.output_unit || "unit"}`, wo.unit_cost, true]];
   return (
-    <div className="flex items-center justify-between py-1">
-      <span className={`text-[11.5px] ${strong ? "font-bold text-[#1C1C1E]" : "text-[#6B6B73]"}`}>{label}</span>
-      <span className={`tabular-nums text-[12px] ${strong ? "font-bold text-[#1C1C1E]" : "text-[#3A3A3C]"}`}>{formatCurrency(value || 0)}</span>
-    </div>
-  );
-}
-
-export function WODetailPanel({ wo, perms, busy, onAction }) {
-  const open = wo.status === "draft" || wo.status === "released";
-  const plan = wo.material_plan || [];
-  const consumed = wo.consumed || [];
-  return (
-    <div className="space-y-3.5" data-testid="wo-detail">
-      <div className="flex flex-wrap items-center gap-2">
-        <StatusBadge status={wo.status} />
-        <span className="text-[12px] text-[#6B6B73]">Output: <b className="text-[#1C1C1E]">{wo.output_name || wo.output_product_id}</b> · {wo.planned_qty} {wo.output_unit} · Gudang {wo.warehouse_name || wo.warehouse_id}</span>
+    <div className="grid gap-4" data-testid="wo-detail">
+      <div>
+        <h4 className="mb-1 text-fs-14 font-bold">{selesai ? "Bahan terpakai" : "Kebutuhan bahan"}</h4>
+        <ResponsiveTable testId="wo-detail-bahan" rows={(selesai ? wo.consumed : wo.material_plan) || []} rowKey={(r, i) => i} rowTestId={(r, i) => `wo-detail-mat-${i}`}
+          empty="Belum ada bahan." columns={[
+            { key: "name", header: "Bahan", mobile: "title", render: (r) => r.name || "Bahan tidak dikenal" },
+            { key: "qty", header: selesai ? "Terpakai" : "Butuh", align: "right", render: (r) => `${formatQty(selesai ? r.qty : r.required_qty)} ${r.unit || ""}` },
+            ...(selesai ? [{ key: "value", header: "Nilai", align: "right", render: (r) => formatCurrency(r.value || 0) }] : [
+              { key: "available_qty", header: "Tersedia", align: "right", render: (r) => `${formatQty(r.available_qty)} ${r.unit || ""}` },
+              { key: "sufficient", header: "Cukup", mobile: "badge", render: (r) => <Cukup ya={r.sufficient} /> }]),
+          ]} />
       </div>
-
-      {/* Rencana / konsumsi bahan */}
-      <div className="rounded-xl border border-[#EFF0F2] bg-white">
-        <div className="border-b border-[#F2F2F5] px-3 py-2 text-[11px] font-bold text-[#3A3A3C]">
-          {wo.status === "completed" ? "Bahan Terkonsumsi" : "Rencana Kebutuhan Bahan"}
-        </div>
-        <table className="w-full text-[11.5px]">
-          <thead>
-            <tr className="text-left text-[11px] uppercase tracking-wide text-[#8E8E93]">
-              <th className="px-3 py-1.5 font-bold">Bahan</th>
-              <th className="px-3 py-1.5 font-bold text-right">{wo.status === "completed" ? "Qty" : "Butuh"}</th>
-              {wo.status !== "completed" && <th className="px-3 py-1.5 font-bold text-right">Tersedia</th>}
-              {wo.status === "completed" && <th className="px-3 py-1.5 font-bold text-right">Nilai</th>}
-              {wo.status !== "completed" && <th className="px-3 py-1.5 font-bold text-center">Cukup?</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {(wo.status === "completed" ? consumed : plan).map((r, i) => (
-              <tr key={i} className="border-t border-[#F2F2F5]" data-testid={`wo-detail-mat-${i}`}>
-                <td className="px-3 py-1.5 text-[#3A3A3C]">{r.name || r.material_product_id}</td>
-                <td className="px-3 py-1.5 text-right tabular-nums">{(wo.status === "completed" ? r.qty : r.required_qty)} {r.unit}</td>
-                {wo.status !== "completed" && <td className="px-3 py-1.5 text-right tabular-nums">{r.available_qty} {r.unit}</td>}
-                {wo.status === "completed" && <td className="px-3 py-1.5 text-right tabular-nums">{formatCurrency(r.value || 0)}</td>}
-                {wo.status !== "completed" && (
-                  <td className="px-3 py-1.5 text-center">{r.sufficient ? <span className="text-[#1B7F4B] font-bold">✓</span> : <span className="text-[#C0392B] font-bold">✗</span>}</td>
-                )}
-              </tr>
+      {selesai && (
+        <div>
+          <h4 className="mb-1 text-fs-14 font-bold">Biaya produksi</h4>
+          <dl className="grid gap-1 text-fs-14">
+            {biaya.map(([l, v, tebal]) => (
+              <div key={l} className={`flex justify-between gap-4 ${tebal ? "font-bold" : ""}`}><dt>{l}</dt><dd className="tabular-nums">{formatCurrency(v || 0)}</dd></div>
             ))}
-          </tbody>
-        </table>
-      </div>
-
-      {wo.status === "completed" && (
-        <div className="rounded-xl border border-[#EFF0F2] bg-white p-3">
-          <p className="mb-1 text-[11px] font-bold text-[#3A3A3C]">Rincian HPP Produksi</p>
-          <CostRow label="Biaya bahan" value={wo.material_cost} />
-          <CostRow label="Overhead" value={wo.overhead_cost} />
-          <div className="my-1 border-t border-[#F2F2F5]" />
-          <CostRow label="Total HPP" value={wo.total_cost} strong />
-          <div className="mt-1 flex items-center justify-between">
-            <span className="text-[11.5px] text-[#6B6B73]">HPP / unit</span>
-            <span className="tabular-nums text-[12px] font-bold text-[#0058CC]">{formatCurrency(wo.unit_cost || 0)}</span>
-          </div>
-          <p className="mt-2 text-[11px] text-[#8E8E93]">
-            {wo.produced_qty} {wo.output_unit} barang jadi diproduksi ({(wo.produced_roll_ids || []).length} roll).
-            {wo.je_id ? " Overhead dikapitalisasi ke persediaan (jurnal terbit)." : " Tanpa overhead — transformasi persediaan (GL net-0)."}
+          </dl>
+          <p className="mt-2 text-fs-13 text-kn-text-2">
+            {formatQty(wo.produced_qty)} {wo.output_unit} masuk stok dalam {formatQty((wo.produced_roll_ids || []).length)} roll.
+            {wo.je_id ? " Biaya olah ikut masuk nilai persediaan." : ""}
           </p>
         </div>
       )}
-
-      {open && (
-        <div className="flex items-center justify-end gap-2">
-          {perms.cancel && (
-            <button data-testid="wo-detail-cancel" disabled={busy} onClick={() => onAction("cancel")}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#F3D6D6] px-3 py-2 text-[12px] font-semibold text-[#C0392B] hover:bg-[#FDECEC] disabled:opacity-50"><XCircle size={14} /> Batalkan</button>
-          )}
-          {perms.release && wo.status === "draft" && (
-            <button data-testid="wo-detail-release" disabled={busy} onClick={() => onAction("release")}
-                    className="secondary-button"><PlayCircle size={14} /> Rilis</button>
-          )}
-          {perms.complete && wo.status === "released" && (
-            <button data-testid="wo-detail-complete" disabled={busy} onClick={() => onAction("complete")}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#1B7F4B] px-4 py-2 text-[12px] font-bold text-white hover:bg-[#166a3f] disabled:opacity-50"><CheckCircle2 size={14} /> Selesaikan Produksi</button>
-          )}
-        </div>
-      )}
+      {wo.notes && <p className="text-fs-14">{wo.notes}</p>}
     </div>
   );
 }

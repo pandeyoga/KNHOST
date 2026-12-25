@@ -248,6 +248,11 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 25 Des: harga pesanan pengganti retur = yang terendah antara nilai yang dikreditkan dan harga yang berlaku; pajaknya ikut pesanan asal. Retur yang sudah punya pesanan pengganti tidak bisa dibalik sebelum penggantinya dibatalkan. Nasib roll retur yang ditahan menunggu tahanannya lepas (G6-C putaran 4).
 - 25 Des: harga yang dikoreksi sesudah faktur pajak terbit menandai fakturnya "Perlu diganti" beserta selisihnya; Ganti Faktur memuat angka baru. Usulan untuk konsultan pajak: harga naik = faktur pengganti, harga turun atas barang terkirim = dokumen retur (G6-B putaran 5).
 - 25 Des: menyalakan ulang server tidak lagi mengubah cara hitung PPN perusahaan yang hanya menyimpan setelan pajak lain. Data yang telanjur tidak dibetulkan otomatis; diputuskan Finance (G6-B putaran 5).
+- 25 Des: dasbor pengiriman tidak lagi memuat grafik cara kirim dan alur status; jumlah per status ada di saringan. Jumlah per cara kirim tidak ditampilkan (G7-L3).
+- 25 Des: berat, dye lot, pemilik, dan patokan roll tersembunyi di tampilan standar daftar roll; dinyalakan lewat "Tampilan" (G7-L3).
+- 25 Des: "Lepas Reservasi" menuntaskan dulu koreksi pesanan yang menggantung, sama seperti pintu lain (ditemukan uji gabungan G5-B dan G6-B).
+- 25 Des: hitungan opname yang dibuat sebelum barangnya diminta dihitung lagi ditolak, termasuk yang baru terkirim dari HP yang tadinya tanpa sinyal (G7-T2 bagian pertama).
+- 25 Des: hasil potong tidak bisa dikirim ke gudang nonaktif (G7-T2 bagian pertama).
 
 ## Temuan di luar unit
 

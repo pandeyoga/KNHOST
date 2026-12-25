@@ -32,7 +32,7 @@ export default function PickupHandoverPanel({ d, canUpdate, canManage, onDone })
           <div className="grid content-start gap-1.5 rounded-lg bg-kn-neutral-soft p-3" data-testid="pickup-code-box">
             <p className="field-label">Kode pengambilan</p>
             {d.pickup_code ? (<>
-              <p className="font-mono text-fs-20 font-semibold tracking-widest text-kn-text" data-testid="pickup-code">{d.pickup_code}</p>
+              <p className="font-mono text-fs-20 font-semibold text-kn-text" data-testid="pickup-code">{d.pickup_code}</p>
               <div className="flex flex-wrap gap-1.5">
                 <Button kecil icon={Copy} testId="pickup-code-copy" onClick={() => navigator.clipboard?.writeText(d.pickup_code)}>Salin</Button>
                 {d.receiver_phone && <a data-testid="pickup-code-wa" href={waUrl(d.receiver_phone, waText)} target="_blank" rel="noopener noreferrer" className="secondary-button btn-sm"><MessageCircle size={14} aria-hidden="true" /> Kirim lewat WA</a>}
@@ -46,7 +46,7 @@ export default function PickupHandoverPanel({ d, canUpdate, canManage, onDone })
           <div className="grid grid-cols-1 content-start gap-2" data-testid="pickup-handover-form">
             {canUpdate ? (<>
               <label className="block"><span className="field-label">Kode dari pengambil *</span>
-                <input data-testid="pickup-input-code" className="field font-mono uppercase" autoComplete="off" value={f.pickup_code} onChange={set("pickup_code")} maxLength={12} /></label>
+                <input data-testid="pickup-input-code" className="field font-mono" autoComplete="off" value={f.pickup_code} onChange={set("pickup_code")} maxLength={12} /></label>
               <label className="block"><span className="field-label">Nama pengambil *</span>
                 <input data-testid="pickup-input-name" className="field" autoComplete="off" value={f.picker_name} onChange={set("picker_name")} /></label>
               <label className="block"><span className="field-label">Nomor KTP atau SIM (disarankan)</span>

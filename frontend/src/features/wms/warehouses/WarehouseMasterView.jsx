@@ -1,61 +1,44 @@
 /**
- * WarehouseMasterView (FASE E-4 · E4.1) — layar MASTER GUDANG.
- *
- * Dulu gudang dikelola dari tab generik "Warehouse" di Master Data: formulir
- * tanpa aturan pemakaian, dan tombol "Update" yang hanya menyimpan kota. Setelah
- * keputusan pemilik #3 (ada gudang bersama & ada gudang khusus badan usaha),
- * gudang punya aturan yang berdampak pada stok dan uang — jadi ia butuh layarnya
- * sendiri, bukan satu baris di daftar serba-ada.
- *
- * Yang dijawab layar ini, dalam urutan pertanyaan pemilik:
- *   1. "Gudang apa saja yang ada, dan mana yang boleh dipakai badan usaha ini?"
- *      → kolom MODE + penyaring "Boleh dipakai / Semua".
- *   2. "Isi gudang ini punya siapa?" → kolom pemilik stok (roll per badan usaha).
- *   3. "Bagaimana mengubahnya tanpa mengurung barang orang?"
- *      → drawer mode dengan pagar & pintasan (WarehouseModeDrawer).
- *
- * Pemilih gudang di seluruh aplikasi TIDAK perlu diubah: `GET /api/warehouses`
- * sudah tersaring per badan usaha di server, jadi gudang khusus milik badan usaha
- * lain tidak pernah muncul sebagai pilihan.
+ * Data gudang: gudang apa saja, siapa yang boleh memakainya, dan isinya punya PT mana. Aturan pemakaiannya dijaga server
+ * (`GET /api/warehouses` sudah tersaring), jadi pemilih gudang di layar lain tidak perlu menyaring lagi.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  Warehouse, Search, RefreshCw, Plus, X, Building2, Users, MapPin,
-  CheckCircle2, Boxes, Settings2, Ban, RotateCcw,
-} from "lucide-react";
-
+import { Ban, Building2, ListTree, Plus, RotateCcw, Settings2 } from "lucide-react";
+import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
-import LocationFields, { locationIncomplete } from "../../../components/LocationFields";
-const LOC_KEYS = ["country", "country_code", "province", "province_code", "city", "city_code", "district", "district_code", "postal_code"];
-const pickLoc = (o = {}) => Object.fromEntries(LOC_KEYS.map((k) => [k, o[k] || ""]));
-import FormModal from "../../../components/FormModal";
-import WarehouseModeBadge from "../../../components/WarehouseModeBadge";
-import WarehouseStructure from "../inventory/WarehouseStructure";
-import { useEntityScope } from "../../../context/EntityScopeContext";
+import ExportMenu from "../../../components/ExportMenu";   // FIX-4: tombol baku Unduh (Excel/CSV, Pusat Export)
+import FilterSelect from "../../../components/FilterSelect";
+import ListToolbar from "../../../components/ListToolbar";
+import { locationIncomplete } from "../../../components/LocationFields";
+import PageTabs from "../../../components/PageTabs";
+import { usePemilikBarang } from "../../../components/PemilikBarang";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import RowMenu from "../../../components/RowMenu";
+import SearchInput from "../../../components/SearchInput";
+import StatusBadge from "../../../components/StatusBadge";   // FIX-8: lencana baku
 import { can, categoryOf } from "../../../config/roles";
+import { useEntityScope } from "../../../context/EntityScopeContext";
+import { askConfirm } from "../../../services/confirmService";
 import { entityFullById, entityShort } from "../../../utils/entityLabel";
+import { notifySuccess } from "../../../utils/feedback";
 import { formatQty } from "../../../utils/formatters";
 import {
-  WH_ROLES, createSite, createWarehouse, deactivateWarehouse, deleteSite, errText, listAllWarehouses, listCategories, listSites, listUsableWarehouses, patchWarehouse, seedBlueprint, warehouseIdsInScope, warehouseOccupancy,
+  WH_ROLES, createWarehouse, deactivateWarehouse, errText, listAllWarehouses, listCategories, listSites, listUsableWarehouses, patchWarehouse, warehouseIdsInScope, warehouseOccupancy,
 } from "./warehouseApi";
+import { pickLoc } from "./warehouseProfileUtils";
+import WarehouseCreateModal from "./WarehouseCreateModal";
+import WarehouseDetail from "./WarehouseDetail";
 import WarehouseModeDrawer from "./WarehouseModeDrawer";
 import WarehouseProfileDrawer from "./WarehouseProfileDrawer";
-import { gateSummary, rulesSummary } from "./warehouseProfileUtils";
-import { usePemilikBarang } from "../../../components/PemilikBarang";
-import WarehouseCreateModal from "./WarehouseCreateModal";
-import KNSelect from "../../../components/KNSelect";
-import { askConfirm } from "../../../services/confirmService";
-import ExportMenu from "../../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
+import WarehouseSites from "./WarehouseSites";
 
 const ROLE_LABELS = Object.fromEntries(WH_ROLES.map((r) => [r.key, r.label]));
-import StatusBadge from "../../../components/StatusBadge";   // FIX-8 — lencana baku
+const CEK_MUAT = { optional: "Opsional", required: "Wajib sebelum kirim" };
 
 // PREP-C (K-GDG-07) — semua gedung dipakai bersama semua PT: bawaan form kini "bersama" (mode khusus tetap bisa dipilih).
 const EMPTY_FORM = { code: "", name: "", city: "", bin_code: "A1-01", bin_capacity: 1000, lat: "", lng: "", sharing_mode: "shared" };
 
 const MASTER_SCOPE_CATEGORIES = ["gudang", "pengawas"];   // = backend routers/warehouses.py (PR-T4 — kategori kerja)
-
-const SCOPE_FILTERS = [{ key: "usable", label: "Boleh dipakai" }, { key: "all", label: "Semua gudang" }];
 
 export default function WarehouseMasterView({ entities = [], selectedEntity, currentUser }) {
   const { canWrite, writeBlockHint } = useEntityScope();
@@ -74,7 +57,6 @@ export default function WarehouseMasterView({ entities = [], selectedEntity, cur
   const [occupancy, setOccupancy] = useState({});     // { [warehouseId]: owners[] | null }; null = di luar lokasi kerja akun ini
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [q, setQ] = useState("");
   const [scope, setScope] = useState("usable");
   const [showCreate, setShowCreate] = useState(false);
@@ -86,9 +68,9 @@ export default function WarehouseMasterView({ entities = [], selectedEntity, cur
   const [profileFor, setProfileFor] = useState(null);
   const [sites, setSites] = useState([]);
   const [categories, setCategories] = useState([]);
-  const [newSite, setNewSite] = useState({ name: "", city: "" });
-  const [showSiteForm, setShowSiteForm] = useState(false);
-  const [siteError, setSiteError] = useState("");
+  const [showSites, setShowSites] = useState(false);
+  const [mode, setMode] = useState("");
+  const [detailId, setDetailId] = useState(null);
 
   const activeEntityLabel = entityFullById(entities, selectedEntity);
   const entityNames = useMemo(() => Object.fromEntries(entities.map((e) => [e.id, entityShort(e)])), [entities]);
@@ -120,25 +102,18 @@ export default function WarehouseMasterView({ entities = [], selectedEntity, cur
 
   useEffect(() => { load(); }, [load, selectedEntity]);
 
+  // Gudang nonaktif tidak termasuk "Boleh dipakai".
+  const bolehDipakai = useMemo(() => rows.filter((w) => w.usable_by_active !== false && w.active !== false), [rows]);
+  const lingkup = scope === "usable" ? bolehDipakai : rows;
+  const khusus = (w) => w.sharing_mode === "dedicated";
   const shown = useMemo(() => {
     const term = q.trim().toLowerCase();
-    return rows.filter((w) => {
-      // UAT 24 Okt (audit UI tahap 2) — gudang NONAKTIF dulu ikut tersaring "Boleh dipakai" & terhitung di KPI.
-      if (scope === "usable" && (w.usable_by_active === false || w.active === false)) return false;
-      if (!term) return true;
-      return `${w.code} ${w.name} ${w.city} ${w.sharing_label}`.toLowerCase().includes(term);
-    });
-  }, [rows, q, scope]);
-
-  const stats = useMemo(() => ({
-    total: rows.length,
-    shared: rows.filter((w) => w.sharing_mode !== "dedicated").length,
-    dedicated: rows.filter((w) => w.sharing_mode === "dedicated").length,
-    usable: rows.filter((w) => w.usable_by_active !== false && w.active !== false).length,
-  }), [rows]);
+    return lingkup.filter((w) => (!mode || khusus(w) === (mode === "dedicated"))
+      && (!term || `${w.code} ${w.name} ${w.city} ${w.sharing_label}`.toLowerCase().includes(term)));
+  }, [lingkup, q, mode]);
 
   const submit = async () => {
-    setError(""); setNotice("");
+    setError("");
     if (!form.code.trim() || !form.name.trim()) {
       setError("Kode dan nama gudang wajib diisi."); return;
     }
@@ -158,9 +133,9 @@ export default function WarehouseMasterView({ entities = [], selectedEntity, cur
           ? [ptKhusus] : [],
       };
       const created = await createWarehouse(payload);
-      setNotice(form.sharing_mode === "dedicated"
-        ? `${created.name} dibuat sebagai gudang khusus ${entityShort(entities.find((e) => e.id === ptKhusus))}.`
-        : `${created.name} dibuat sebagai gudang bersama.`);
+      notifySuccess("Tersimpan", form.sharing_mode === "dedicated"
+        ? `${created.name} dibuat khusus untuk ${entityShort(entities.find((e) => e.id === ptKhusus))}.`
+        : `${created.name} dibuat dan bisa dipakai semua PT.`);
       setForm(EMPTY_FORM); setShowCreate(false); setLocTried(false);
       load();
     } catch (e) {
@@ -171,7 +146,7 @@ export default function WarehouseMasterView({ entities = [], selectedEntity, cur
   };
 
   const toggleActive = async (w) => {
-    setError(""); setNotice("");
+    setError("");
     if (w.active !== false) {
       // UAT 24 Okt (audit UI tahap 2) — nonaktifkan gudang dulu langsung tanpa konfirmasi.
       const owners = occupancy[w.id] || [];
@@ -181,16 +156,16 @@ export default function WarehouseMasterView({ entities = [], selectedEntity, cur
         : "";
       if (!(await askConfirm({
         title: `Nonaktifkan ${w.name}?`, danger: true, confirmLabel: "Nonaktifkan",
-        message: `Gudang tidak lagi muncul di pemilih gudang (transfer, penerimaan, stok awal).${stockTxt} Bisa diaktifkan kembali kapan saja.`,
+        message: `Gudang ini tidak muncul lagi di pilihan gudang.${stockTxt} Bisa diaktifkan kembali kapan saja.`,
       }))) return;
     }
     try {
       if (w.active === false) {
         await patchWarehouse(w.id, { active: true });
-        setNotice(`${w.name} diaktifkan kembali.`);
+        notifySuccess("Tersimpan", `${w.name} diaktifkan kembali.`);
       } else {
         await deactivateWarehouse(w.id);
-        setNotice(`${w.name} dinonaktifkan — tidak lagi muncul di pemilih gudang.`);
+        notifySuccess("Tersimpan", `${w.name} dinonaktifkan dan tidak muncul lagi di pilihan gudang.`);
       }
       load();
     } catch (e) {
@@ -198,314 +173,96 @@ export default function WarehouseMasterView({ entities = [], selectedEntity, cur
     }
   };
 
-  const siteName = (id) => sites.find((s) => s.id === id)?.name || "";
-
-  const addSite = async () => {
-    setSiteError("");
-    if (!newSite.name.trim()) { setSiteError("Nama lokasi wajib diisi."); return; }
-    try {
-      await createSite({ name: newSite.name.trim(), ...pickLoc(newSite) });
-      setNewSite({ name: "", city: "" }); setShowSiteForm(false);
-      setNotice("Lokasi ditambahkan."); load();
-    } catch (e) { setSiteError(errText(e, "Gagal menambah lokasi.")); }
+  const setCekMuat = async (w, v) => {
+    try { await patchWarehouse(w.id, { loading_check_policy: v }); notifySuccess("Tersimpan", `Cek muat ${w.name}: ${CEK_MUAT[v].toLowerCase()}.`); load(); }
+    catch (ex) { setError(errText(ex, "Gagal mengubah aturan cek muat.")); }
   };
-
-  const removeSite = async (s) => {
-    try { await deleteSite(s.id); setNotice(`Lokasi ${s.name} dihapus.`); load(); }
-    catch (e) { setError(errText(e, "Gagal menghapus lokasi.")); }
-  };
-
-  const runSeed = async () => {
-    try {
-      const r = await seedBlueprint();
-      setNotice(`Blueprint diterapkan: ${r.created_sites} lokasi + ${r.created_warehouses} gedung baru.`);
-      load();
-    } catch (e) { setError(errText(e, "Gagal menerapkan blueprint.")); }
-  };
-
-  return (
-    <div data-testid="warehouse-master-view">
-      <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi testId="wh-kpi-total" loading={loading} label="Total gudang" value={stats.total} icon={Warehouse} />
-        <Kpi testId="wh-kpi-shared" loading={loading} label="Bersama" value={stats.shared} icon={Users} tone="text-[#0058CC]" />
-        <Kpi testId="wh-kpi-dedicated" loading={loading} label="Khusus badan usaha" value={stats.dedicated} icon={Building2} tone="text-[#6B219A]" />
-        <Kpi testId="wh-kpi-usable" loading={loading} label={`Boleh dipakai ${activeEntityLabel}`} value={stats.usable} icon={CheckCircle2} tone="text-[#1B7F4B]" />
-      </div>
-
-      <section className="section-card mb-3" data-testid="wh-sites-bar">
-        <div className="section-body flex flex-wrap items-center gap-2 py-2.5">
-          <span className="text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">
-            <MapPin size={11} className="mr-0.5 inline" /> Lokasi Gudang:
+  const siteName = (w) => sites.find((s) => s.id === w.site_id)?.name || w.city || "";
+  const buka = (w) => setDetailId(w.id);
+  const detail = rows.find((w) => w.id === detailId);
+  const isi = (w) => {
+    const owners = occupancy[w.id];
+    if (owners === null) return <span className="text-kn-text-2">Di luar lokasi kerja Anda</span>;
+    if (!owners) return null;
+    if (!owners.length) return <span className="text-kn-text-2">Kosong</span>;
+    return (
+      <span data-testid={`wh-owners-${w.id}`}>
+        {owners.map((o) => (
+          <span key={o.entity_id || "none"} className="block whitespace-nowrap">
+            {o.entity_name} {o.rolls ? `${formatQty(o.rolls)} roll` : `${formatQty(o.balances || 0)} saldo stok`}
           </span>
-          {/* FIX-8 (B1b UI-50) — dulu "Belum ada lokasi." tampil selama data masih dimuat. */}
-          {sites.length === 0 ? (
-            <span className="text-[12px] text-[#8E8E93]" data-testid="wh-sites-state">{loading ? "Memuat lokasi…" : "Belum ada lokasi."}</span>
-          ) : sites.map((s) => (
-            <span key={s.id} data-testid={`wh-site-chip-${s.id}`}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E5EA] bg-[#FAFBFC] px-2.5 py-1 text-[11.5px] font-semibold">
-              {s.name}{s.city ? <span className="font-normal text-[#8E8E93]">· {s.city}</span> : null}
-              <span className="rounded bg-[#EAF2FF] px-1 text-[11px] font-bold text-[#0058CC]">{s.warehouse_count} gedung</span>
-              {canDelete && s.warehouse_count === 0 && (
-                <button data-testid={`wh-site-del-${s.id}`} onClick={() => removeSite(s)} aria-label="Hapus lokasi"
-                  className="text-[#C0341D] hover:opacity-70"><X size={11} /></button>
-              )}
-            </span>
-          ))}
-          {canCreate && (
-            <span className="ml-auto flex items-center gap-1.5">
-              <button data-testid="wh-site-add" className="secondary-button text-[11px]" onClick={() => setShowSiteForm(true)}>
-                <Plus size={12} /> Lokasi
-              </button>
-              {sites.length === 0 && (
-                <button data-testid="wh-seed-blueprint" className="primary-button text-[11px]" onClick={runSeed}>
-                  <Building2 size={12} /> Terapkan Blueprint Gudang
-                </button>
-              )}
-            </span>
-          )}
-        </div>
-      </section>
+        ))}
+      </span>
+    );
+  };
+  const aksi = (w) => [
+    { key: "rincian", label: "Lihat rincian", icon: ListTree, onClick: () => buka(w), testId: `wh-open-${w.id}` },
+    canEdit && { key: "profil", label: "Ubah profil", icon: Building2, onClick: () => setProfileFor(w), testId: `wh-edit-profile-${w.id}` },
+    canEdit && { key: "mode", label: "Atur PT yang boleh memakai", icon: Settings2, onClick: () => setModeFor(w), testId: `wh-edit-mode-${w.id}` },
+    (w.active === false ? canEdit : canDelete) && { key: "aktif", label: w.active === false ? "Aktifkan" : "Nonaktifkan", bahaya: w.active !== false,
+      icon: w.active === false ? RotateCcw : Ban, onClick: () => toggleActive(w), testId: `wh-toggle-active-${w.id}` },
+  ];
 
-      <section className="section-card">
-        <div className="section-head flex-wrap gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="kicker">Master Gudang</span>
-            <h2 data-testid="wh-master-title">Gudang bersama &amp; gudang khusus badan usaha</h2>
-          </div>
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1" data-testid="wh-scope-filter">
-              {SCOPE_FILTERS.filter((s) => masterScope || s.key !== "all").map((s) => (
-                <button key={s.key} type="button" data-testid={`wh-scope-${s.key}`}
-                  onClick={() => setScope(s.key)}
-                  className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
-                    scope === s.key ? "bg-[#007AFF] text-white"
-                      : "border border-[#E5E5EA] bg-white text-[#6B6B73] hover:border-[#007AFF]"}`}>
-                  {s.label}
-                </button>
-              ))}
-            </div>
-            <div className="relative">
-              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#9A9BA3]" />
-              <input data-testid="wh-search" className="field w-[220px] py-1.5 pl-8 text-[12px]"
-                placeholder="Cari kode / nama / kota" value={q} onChange={(e) => setQ(e.target.value)} />
-            </div>
-            <ExportMenu dataset="warehouses" label="data-gudang" testId="wh-export" search={q}
-              unsupported={scope === "usable" ? "Daftar “boleh dipakai” dihitung per PT aktif — pilih “Semua” untuk mengunduh daftar gudang." : ""} />
-            {canCreate && (
-              <button data-testid="wh-toggle-create" className="primary-button"
-                onClick={() => { setError(""); setShowCreate(true); }}>
-                <Plus size={14} /> Gudang baru
-              </button>
-            )}
-            <button data-testid="wh-refresh" className="icon-button" onClick={load} aria-label="Muat ulang">
-              <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
-            </button>
-          </div>
-        </div>
-
-        <div className="section-body">
-          <ErrorNotice message={showCreate ? "" : error} onRetry={load} onDismiss={() => setError("")} testId="wh-error" />
-          {notice && (
-            <div data-testid="wh-notice"
-              className="mb-3 flex items-center gap-2 rounded-md border border-[#BDE5CC] bg-[#E6F6EC] px-3 py-2 text-[12px] text-[#1B7F4B]">
-              <CheckCircle2 size={14} />{notice}
-              <button className="ml-auto" onClick={() => setNotice("")} aria-label="Tutup"><X size={13} /></button>
-            </div>
-          )}
-
-          {/* Fase 3 · P5 (L-03) — "Gudang baru" dulu form inline yang mendorong tabel; kini FormModal (WarehouseCreateModal). */}
-          <WarehouseCreateModal open={showCreate && canCreate} onClose={() => setShowCreate(false)}
-            form={form} setForm={setForm} pickLoc={pickLoc} locTried={locTried} saving={saving}
-            canWrite={canWrite} writeBlockHint={writeBlockHint} entities={entities} selectedEntity={ptKhusus} pemilik={pemilik}
-            onSubmit={submit} error={showCreate ? error : ""} />
-
-          {loading ? (
-            <div className="grid gap-2" data-testid="wh-loading">
-              {[0, 1, 2, 3].map((i) => <div key={i} className="h-12 animate-pulse rounded bg-[#F5F5F7]" />)}
-            </div>
-          ) : shown.length === 0 ? (
-            <div data-testid="wh-empty" className="py-12 text-center text-[12px] text-[#8E8E93]">
-              <Warehouse size={26} className="mx-auto mb-2 text-gray-300" />
-              {scope === "usable"
-                ? `Belum ada gudang yang boleh dipakai ${activeEntityLabel}.`
-                : "Belum ada gudang."}
-            </div>
-          ) : (
-            <div className="overflow-auto rounded-md border border-[#EFF0F2]">
-              {/* min-w + kolom Aksi menempel kanan → di HP tabel digulir, tombol tetap terlihat. */}
-              {/* UAT 24 Okt (audit UI tahap 2) — dulu min-w 980px → bergulir di 1440 & nama gudang patah 3–5 baris. */}
-              <table className="w-full min-w-[860px] text-[12px]">
-                <thead>
-                  <tr className="whitespace-nowrap border-b border-[#EFF0F2] bg-[#FAFBFC] text-left text-[11px] font-bold uppercase text-[#8E8E93]">
-                    <th className="px-3 py-2">Gudang</th>
-                    <th className="px-3 py-2">Profil (peran · aturan · gerbang)</th>
-                    <th className="px-3 py-2">Mode pemakaian</th>
-                    <th className="px-3 py-2">Isi gudang (pemilik stok)</th>
-                    <th className="px-3 py-2 text-center">Status</th>
-                    <th className="sticky right-0 bg-[#FAFBFC] px-3 py-2 text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {shown.map((w) => {
-                    const owners = occupancy[w.id] || [];
-                    return (
-                      <tr key={w.id} data-testid={`wh-row-${w.id}`}
-                        className="border-b border-[#F5F5F7] last:border-0 hover:bg-[#FBFCFE]">
-                        <td className="min-w-[170px] px-3 py-2">
-                          <span className="font-semibold text-[#1C1C1E]">{w.name}</span>
-                          {w.active === false && <StatusBadge status="inactive" className="ml-1" testId={`wh-inactive-${w.id}`} />}
-                          <span className="block text-[11px] text-[#8E8E93]">
-                            <MapPin size={10} className="inline" /> {w.code} · {siteName(w.site_id) || w.city || "—"}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2" data-testid={`wh-profile-cell-${w.id}`}>
-                          {(w.roles || []).length === 0 ? (
-                            <span className="text-[11px] text-[#8E8E93]">peran belum diatur</span>
-                          ) : (
-                            <span className="flex flex-wrap gap-1">
-                              {(w.roles || []).map((r) => (
-                                <span key={r} className="rounded bg-[#EAF2FF] px-1.5 py-0.5 text-[11px] font-bold text-[#0058CC]">
-                                  {ROLE_LABELS[r] || r}
-                                </span>
-                              ))}
-                            </span>
-                          )}
-                          <span className="mt-0.5 block text-[11px] text-[#8E8E93]" data-testid={`wh-profile-summary-${w.id}`}>
-                            {/* PREP-C — aturan (termasuk artikel/PT), bentuk simpan, mode stok & gate dari profil */}
-                            {rulesSummary(w.storage_rules, entityNames)}
-                            {w.storage_form === "floor" ? " · petak lantai" : ""}
-                            {" · "}{gateSummary(w)}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2">
-                          <WarehouseModeBadge warehouse={w} testId={`wh-mode-badge-${w.id}`} />
-                          <label className="mt-1 flex items-center gap-1 whitespace-nowrap text-[11px] text-[#6B6B73]">
-                            Cek muat
-                            <KNSelect data-testid={`wh-lc-policy-${w.id}`} value={w.loading_check_policy || "optional"} disabled={!canWrite} aria-label="Kebijakan cek muat sebelum kirim"
-                              onValueChange={async (v) => {
-                                try { await patchWarehouse(w.id, { loading_check_policy: v }); load(); }
-                                catch (ex) { setError(errText(ex, "Gagal mengubah kebijakan cek muat.")); }
-                              }}
-                              className="!h-auto !w-auto rounded border border-[#E5E5EA] bg-white !px-1 !py-0.5 text-[11px] font-semibold"
-                              options={[{ value: "optional", label: "opsional" }, { value: "required", label: "wajib sebelum kirim" }]} />
-                          </label>
-                          {w.usable_by_active === false && (
-                            <span data-testid={`wh-not-usable-${w.id}`}
-                              className="mt-1 block text-[11px] font-semibold text-[#8C4A00]">
-                              tidak bisa dipakai {activeEntityLabel}
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2">
-                          {occupancy[w.id] === null ? (
-                            <span className="text-fs-12 text-kn-text-2">Di luar lokasi kerja Anda</span>
-                          ) : owners.length === 0 ? (
-                            <span className="text-[11px] text-[#9A9BA3]">kosong</span>
-                          ) : (
-                            <span className="flex flex-wrap gap-1" data-testid={`wh-owners-${w.id}`}>
-                              {owners.map((o) => (
-                                // UAT 24 Okt — server mengirim jumlah PER SATUAN (`qty_by_unit`); satuan berbeda tidak dijumlah.
-                                <span key={o.entity_id || "none"}
-                                  title={o.rolls ? Object.entries(o.qty_by_unit || {}).map(([u, q]) => `${formatQty(q)} ${u}`).join(" · ") : "Stok non-roll (saldo)"}
-                                  className="inline-flex items-center gap-1 whitespace-nowrap rounded bg-[#F5F5F7] px-1.5 py-0.5 text-[11px] font-semibold text-[#3C3C43]">
-                                  <Boxes size={10} /> {o.entity_name}: {o.rolls ? `${formatQty(o.rolls)} roll` : `${formatQty(o.balances || 0)} saldo stok`}
-                                  {Object.entries(o.qty_by_unit || {}).map(([u, q]) => <span key={u} className="font-normal text-[#6B6B73]">· {formatQty(q)} {u}</span>)}
-                                </span>
-                              ))}
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2 text-center">
-                          <StatusBadge status={w.active === false ? "inactive" : "active"} testId={`wh-active-${w.id}`} />
-                        </td>
-                        <td className="sticky right-0 bg-white px-3 py-2 text-right whitespace-nowrap shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.12)]">
-                          {(canEdit || canDelete) && (
-                            <>
-                              {canEdit && <button data-testid={`wh-edit-profile-${w.id}`} className="secondary-button text-[11px]"
-                                title="Profil gudang" aria-label={`Profil ${w.name}`} onClick={() => setProfileFor(w)}>
-                                <Building2 size={12} /> <span className="hidden sm:inline">Profil</span>
-                              </button>}
-                              {canEdit && <button data-testid={`wh-edit-mode-${w.id}`} className="secondary-button ml-1.5 text-[11px]"
-                                title="Atur mode pemakaian" aria-label={`Atur mode ${w.name}`} onClick={() => setModeFor(w)}>
-                                <Settings2 size={12} /> <span className="hidden sm:inline">Atur mode</span>
-                              </button>}
-                              {(w.active === false ? canEdit : canDelete) && <button data-testid={`wh-toggle-active-${w.id}`}
-                                // Nonaktifkan = aksi jarang → tombol sekunder bertulisan merah, bukan blok merah penuh di tiap baris.
-                                className={`secondary-button ml-1.5 text-[11px] ${w.active === false ? "" : "!text-[#C0392B]"}`}
-                                title={w.active === false ? "Aktifkan" : "Nonaktifkan"}
-                                aria-label={`${w.active === false ? "Aktifkan" : "Nonaktifkan"} ${w.name}`}
-                                onClick={() => toggleActive(w)}>
-                                {w.active === false ? <><RotateCcw size={12} /> <span className="hidden sm:inline">Aktifkan</span></> : <><Ban size={12} /> <span className="hidden sm:inline">Nonaktifkan</span></>}
-                              </button>}
-                            </>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      </section>
-
-      <div className="mt-3">
-        <WarehouseStructure warehouses={shown} loading={loading} />
-      </div>
-
-      {/* INV-UI-05 — form "Lokasi baru" sebagai pop-up, bukan menyelip di bilah. */}
-      <FormModal open={showSiteForm} onClose={() => setShowSiteForm(false)}
-        title="Lokasi Gudang Baru" subtitle="Satu lokasi fisik dapat memuat beberapa gudang/gedung"
-        icon={MapPin} size="sm" onSubmit={addSite} submitLabel="Simpan Lokasi"
-        error={siteError} testId="wh-site-form" submitTestId="wh-site-save">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="block">
-            <span className="field-label">Nama lokasi</span>
-            <input data-testid="wh-site-name" className="field" placeholder="mis. Kawasan Industri Cikarang"
-              value={newSite.name} onChange={(e) => setNewSite({ ...newSite, name: e.target.value })} />
-          </label>
-          <LocationFields testId="wh-site-loc" compact value={pickLoc(newSite)} onChange={(p) => setNewSite((s) => ({ ...s, ...p }))} />
-        </div>
-      </FormModal>
-
-      {modeFor && (
-        <WarehouseModeDrawer
-          warehouse={modeFor}
-          entities={entities}
-          onClose={() => setModeFor(null)}
-          onSaved={(_updated, msg) => { setModeFor(null); setNotice(msg); load(); }}
-        />
-      )}
-
-      {profileFor && (
-        <WarehouseProfileDrawer
-          warehouse={profileFor}
-          sites={sites}
-          categories={categories}
-          entities={entities}
-          onClose={() => setProfileFor(null)}
-          onSaved={(msg) => { setProfileFor(null); setNotice(msg); load(); }}
-        />
-      )}
-    </div>
-  );
-}
-
-// FIX-8 (B1b UI-50) — angka KPI selama memuat = "…" (bukan "0" yang terbaca sebagai fakta).
-function Kpi({ label, value, icon: Icon, tone = "", testId, loading = false }) {
   return (
-    <div className="section-card" data-testid={testId}>
-      <div className="section-body flex items-center gap-3 py-3">
-        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#EAF2FF]">
-          <Icon size={17} className="text-[#0058CC]" />
-        </div>
-        <div className="min-w-0">
-          <p className="text-[11px] font-bold uppercase tracking-wide text-[#8E8E93]">{label}</p>
-          <p className={`truncate text-[17px] font-bold tabular-nums ${tone || "text-[#1C1C1E]"}`}
-            data-testid={`${testId}-value`} aria-busy={loading || undefined}>{loading ? "…" : value}</p>
-        </div>
-      </div>
+    <div data-testid="warehouse-master-view" className="space-y-3">
+      <ErrorNotice message={showCreate ? "" : error} onRetry={load} onDismiss={() => setError("")} testId="wh-error" />
+      <PageTabs value={scope} onChange={setScope} testId="wh-scope-filter" tabTestId={(k) => `wh-scope-${k}`} ariaLabel="Gudang yang ditampilkan" tabs={[
+        { key: "usable", label: `Boleh dipakai ${activeEntityLabel}`, count: bolehDipakai.length },
+        { key: "all", label: "Semua gudang", count: rows.length, hidden: !masterScope },
+      ]} />
+      <ListToolbar testId="wh-bilah" count={loading ? "" : `${shown.length} gudang`} actions={(
+        <>
+          <Button testId="wh-sites-open" onClick={() => setShowSites(true)}>Lokasi ({formatQty(sites.length)})</Button>
+          <ExportMenu dataset="warehouses" label="data-gudang" testId="wh-export" search={q}
+            unsupported={scope === "usable" ? "Daftar yang boleh dipakai dihitung per PT. Buka tab Semua gudang untuk mengunduh." : ""} />
+          {canCreate && <Button jenis="utama" icon={Plus} testId="wh-toggle-create" onClick={() => { setError(""); setShowCreate(true); }}>Gudang baru</Button>}
+        </>
+      )}>
+        <SearchInput value={q} onChange={setQ} placeholder="Cari kode, nama, atau kota" testId="wh-search" />
+        <FilterSelect value={mode} onChange={setMode} ariaLabel="Siapa yang memakai" testId="wh-mode-filter" options={[
+          { key: "", label: "Bersama dan khusus" },
+          { key: "shared", label: "Dipakai bersama", count: lingkup.filter((w) => !khusus(w)).length },
+          { key: "dedicated", label: "Khusus PT", count: lingkup.filter(khusus).length },
+        ]} />
+      </ListToolbar>
+
+      <ResponsiveTable testId="wh-table" rows={shown} rowTestId={(w) => `wh-row-${w.id}`} what="gudang" loading={loading} filtered={!!(q || mode)}
+        onReset={() => { setQ(""); setMode(""); }} onRowClick={buka} activeKey={detailId}
+        empty={scope === "usable" ? `Belum ada gudang yang boleh dipakai ${activeEntityLabel}.` : "Belum ada gudang."}
+        actions={(w) => <RowMenu label={`Aksi ${w.name}`} testId={`wh-menu-${w.id}`} items={aksi(w)} />}
+        columns={[
+          { key: "name", header: "Gudang", wrap: true, lebar: 240, render: (w) => <><b>{w.name}</b><span className="block text-fs-12 text-kn-text-2">{w.code}</span></> },
+          { key: "site", header: "Lokasi", mobile: "subtitle", render: siteName },
+          { key: "roles", header: "Fungsi", wrap: true, mobileWrap: true, render: (w) => (w.roles || []).map((r) => ROLE_LABELS[r] || r).join(", ") || <span className="text-kn-text-2">Belum diatur</span> },
+          { key: "isi", header: "Isi gudang", wrap: true, mobileWrap: true, priority: 1, render: isi },
+          { key: "mode", header: "Dipakai oleh", wrap: true, priority: 2, render: (w) => (
+            <span data-testid={`wh-mode-badge-${w.id}`}>
+              {w.sharing_mode === "dedicated" ? (w.entity_names || []).join(", ") || "PT tertentu" : "Semua PT"}
+              {w.usable_by_active === false && <span data-testid={`wh-not-usable-${w.id}`} className="block text-fs-12 text-kn-warning-text">Bukan untuk {activeEntityLabel}</span>}
+            </span>
+          ) },
+          { key: "cek", header: "Cek muat", render: (w) => (w.loading_check_policy === "required" ? "Wajib" : "Opsional") },
+          { key: "status", header: "Status", mobile: "badge", render: (w) => <StatusBadge status={w.active === false ? "inactive" : "active"} testId={`wh-active-${w.id}`} /> },
+        ]} />
+
+      <WarehouseCreateModal open={showCreate && canCreate} onClose={() => setShowCreate(false)}
+        form={form} setForm={setForm} pickLoc={pickLoc} locTried={locTried} saving={saving}
+        canWrite={canWrite} writeBlockHint={writeBlockHint} entities={entities} selectedEntity={ptKhusus} pemilik={pemilik}
+        onSubmit={submit} error={showCreate ? error : ""} />
+      {showSites && <WarehouseSites sites={sites} canCreate={canCreate} canDelete={canDelete} onClose={() => setShowSites(false)} onChanged={load} />}
+      {detail && (
+        <WarehouseDetail warehouse={detail} site={siteName(detail)} owners={occupancy[detail.id]} entityNames={entityNames} onClose={() => setDetailId(null)}
+          cekMuat={canWrite && canEdit ? (v) => setCekMuat(detail, v) : null}
+          onProfile={canEdit ? () => setProfileFor(detail) : null} onMode={canEdit ? () => setModeFor(detail) : null} />
+      )}
+      {modeFor && (
+        <WarehouseModeDrawer warehouse={modeFor} entities={entities} onClose={() => setModeFor(null)}
+          onSaved={(_updated, msg) => { setModeFor(null); notifySuccess("Tersimpan", msg); load(); }} />
+      )}
+      {profileFor && (
+        <WarehouseProfileDrawer warehouse={profileFor} sites={sites} categories={categories} entities={entities} onClose={() => setProfileFor(null)}
+          onSaved={(msg) => { setProfileFor(null); notifySuccess("Tersimpan", msg); load(); }} />
+      )}
     </div>
   );
 }

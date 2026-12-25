@@ -122,6 +122,7 @@ test("tanpa nilai: tabel per artikel tidak merender kolom nilai", async () => {
 
 test("Riwayat membuka catatan (siapa, isi) + lampiran; tambah lampiran hanya untuk izin update", async () => {
   await mount(<MakloonWipView currentUser={pengguna({ makloon_order: ["view"] })} selectedEntity="ent_ksc" />);
+  await act(async () => { q("wip-menu-mko_1-1").click(); });
   await act(async () => { q("wip-riwayat-mko_1-1").click(); });
   await flush();
   expect(q("mko-progress-note-mkp_2").textContent).toContain("MD Uji");
@@ -134,6 +135,7 @@ test("Riwayat membuka catatan (siapa, isi) + lampiran; tambah lampiran hanya unt
 
 test("izin update: tambah lampiran dari Riwayat mengunggah ke catatan yang dipilih", async () => {
   await mount(<MakloonWipView currentUser={pengguna({ makloon_order: ["view", "update"] })} selectedEntity="ent_ksc" />);
+  await act(async () => { q("wip-menu-mko_1-1").click(); });
   await act(async () => { q("wip-riwayat-mko_1-1").click(); });
   await flush();
   expect(q("mko-progress-add-att-mkp_1")).not.toBeNull();
@@ -179,6 +181,7 @@ test("galat unggah lampiran tidak menghilangkan catatan: pesan jelas, tombol ber
 
 test("Rantai artikel: mata rantai berurut dengan gudang · di mitra · menuju; nilai hanya bila terlihat", async () => {
   await mount(<MakloonWipView currentUser={pengguna({ makloon_order: ["view"] })} selectedEntity="ent_ksc" />);
+  await act(async () => { q("wip-menu-mko_1-1").click(); });
   await act(async () => { q("wip-rantai-artikel-mko_1-1").click(); });
   await flush();
   expect(mockGet).toHaveBeenCalledWith("/api/makloon-wip/rantai-artikel/p_j", { params: { entity_id: "ent_ksc" } });
@@ -199,6 +202,7 @@ test("Rantai artikel tanpa nilai: baris nilai tidak dirender; rantai belum lengk
     return Promise.resolve({ data: url.includes("/makloon-wip") ? jawab(false) : [] });
   });
   await mount(<MakloonWipView currentUser={pengguna({ makloon_order: ["view"] })} selectedEntity="ent_ksc" />);
+  await act(async () => { q("wip-menu-mko_1-1").click(); });
   await act(async () => { q("wip-rantai-artikel-mko_1-1").click(); });
   await flush();
   expect(q("mko-article-nilai-ty")).toBeNull();

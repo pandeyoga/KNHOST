@@ -126,6 +126,7 @@ test("Catat progres (izin update) mengirim POST progres; Rantai membuka pop-up",
   await flush();
   expect(mockPost).toHaveBeenCalledWith("/api/makloon-wip/mko_1/steps/2/progress",
     expect.objectContaining({ progress_pct: 75, note: "sisa Kamis" }));
+  await act(async () => { q("wip-menu-mko_1-2").click(); });
   await act(async () => { q("wip-rantai-mko_1-2").click(); });
   await flush();
   expect(q("mko-chain-popup")).not.toBeNull();

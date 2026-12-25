@@ -5,21 +5,21 @@
  */
 export const STOCK_MODES = [
   { value: "roll_tagged", label: "Per roll bertag (RFID / label QR)" },
-  { value: "quantity", label: "Kuantitas tanpa tag (gate tidak berlaku)" },
+  { value: "quantity", label: "Jumlah saja, tanpa tag" },
 ];
 export const STORAGE_FORMS = [
   { value: "rack", label: "Rak bertingkat" },
   { value: "floor", label: "Petak lantai (tumpukan stacker)" },
 ];
 export const CONFIRM_MODES = [
-  { value: "gate", label: "Gate — lintasan gate mencatat gerak (handheld cadangan)" },
-  { value: "handheld", label: "Handheld — scan genggam" },
+  { value: "gate", label: "Gerbang, alat genggam sebagai cadangan" },
+  { value: "handheld", label: "Alat genggam" },
 ];
 export const GATE_LAYOUTS = [
   { value: "", label: "Belum ditentukan" },
-  { value: "terpisah", label: "Pintu IN/OUT berjauhan" },
-  { value: "berdampingan_sekat", label: "Berdampingan dengan sekat" },
-  { value: "berdampingan", label: "Berdampingan tanpa sekat" },
+  { value: "terpisah", label: "Pintu masuk dan keluar berjauhan" },
+  { value: "berdampingan_sekat", label: "Berdampingan, ada sekat" },
+  { value: "berdampingan", label: "Berdampingan, tanpa sekat" },
 ];
 
 /** gate_config tersimpan (baru atau lama `{physical_gate}`) → bentuk baku untuk form. */
@@ -45,12 +45,12 @@ export function gatePayload(gate) {
 
 /** Ringkasan satu baris untuk tabel master gudang. */
 export function gateSummary(w) {
-  if ((w || {}).stock_mode === "quantity") return "mode kuantitas (gate tidak berlaku)";
+  if ((w || {}).stock_mode === "quantity") return "Jumlah saja, tanpa tag";
   const g = normalizeGate((w || {}).gate_config);
-  if (!g.has_gate) return "pindai genggam";
-  if (g.confirm_mode === "handheld") return "gate terpasang · konfirmasi handheld";
+  if (!g.has_gate) return "Alat genggam";
+  if (g.confirm_mode === "handheld") return "Ada gerbang, dicatat dengan alat genggam";
   const n = g.pairs.length;
-  return n ? `gerbang pindai fisik · ${n} pasang` : "gerbang pindai fisik · perangkat belum tertaut";
+  return n ? `Gerbang RFID, ${n} pasang` : "Gerbang RFID, alatnya belum dipilih";
 }
 
 /** Butuh aturan penengah? (pasangan IN/OUT berdampingan — K-RFID-04). */
@@ -69,5 +69,9 @@ export function rulesSummary(rules, names = {}) {
   if ((r.owner_entity_ids || []).length) parts.push(`PT ${r.owner_entity_ids.map((e) => names[e] || e).join(", ")}`);
   return parts.length ? `aturan simpan: ${parts.join(" · ")}` : "aturan simpan: semua barang";
 }
+
+/** Hanya isian alamat dari sebuah objek (formulir gudang dan lokasi). */
+const LOC_KEYS = ["country", "country_code", "province", "province_code", "city", "city_code", "district", "district_code", "postal_code"];
+export const pickLoc = (o = {}) => Object.fromEntries(LOC_KEYS.map((k) => [k, o[k] || ""]));
 
 export const toggleIn = (list, val) => ((list || []).includes(val) ? list.filter((x) => x !== val) : [...(list || []), val]);

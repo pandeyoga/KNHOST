@@ -22,7 +22,7 @@ from db import db
 from services import alokasi_pesanan as ap
 from services import atomic_claim as saga
 from services import hak_roll
-from services.kunci_pesanan import kunci_pesanan
+from services.pesanan_tuntas import kunci_pesanan
 from services.roll_service import (TAHAN_ALIH, _recompute_reserved_stage, allocations_from_reserved_rolls, free_length,
                                    pending_cuts, rebuild_balance, roll_mentah)
 from services.so_status import stage_fields

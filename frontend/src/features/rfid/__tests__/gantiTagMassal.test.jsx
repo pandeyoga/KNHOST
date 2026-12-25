@@ -108,16 +108,16 @@ test("dialog Ganti tag massal: pratinjau tanpa efek, catatan EPC baru/label lama
   expect(mockPost).toHaveBeenCalledWith("/api/rfid/rolls/replace-tag/preview", { roll_ids: ["k2", "k1", "k3"] });
   expect(mockPost).not.toHaveBeenCalledWith("/api/rfid/print-jobs/preview", expect.anything());
   expect($("print-rfid-confirm").textContent).toContain("Ganti tag (EPC baru)");
-  expect($("print-rfid-summary").textContent).toContain("3 roll · 2 label RFID akan dicetak");
+  expect($("print-rfid-summary").textContent).toContain("3 roll, 2 label RFID akan dicetak");
   expect($("print-rfid-retag-summary").textContent).toContain("2 roll mendapat tag baru; tag lamanya berlaku sampai label barunya tercetak");   // G1-B — aturan pemilik 23 Des
-  expect($("print-rfid-retag-summary").textContent).toContain("satu job, satu tugas cek di C5");
+  expect($("print-rfid-retag-summary").textContent).toContain("Satu cetakan, satu tugas cek di C5");
   expect($("print-rfid-skip-bergerak").textContent).toContain("RL-103");
   expect($("print-rfid-printer-state").textContent).toContain("Printer siap");
-  expect($("print-rfid-label-preview").textContent).toContain("EPC dibuat saat job dibuat");
+  expect($("print-rfid-label-preview").textContent).toContain("ode tag dibuat saat dicetak");
   expect($("print-rfid-note").textContent).toContain("EPC baru ditulis ke chip, label lama dicabut");
   await click($("print-rfid-order-toggle"));
   expect([...$("print-rfid-order").querySelectorAll("li")].map((li) => li.textContent.slice(0, 7))).toEqual(["1RL-102", "2RL-101"]);
-  expect($("print-rfid-order").textContent).toContain("Ganti tag (EPC baru) · lama …A1B2C3D4");
+  expect($("print-rfid-order").textContent).toContain("Ganti tag, lama …A1B2C3D4");
   expect($("print-rfid-retag-reason").value).toBe("kode_berubah");
   const btn = $("print-rfid-confirm-btn");
   expect(btn.textContent).toContain("Ganti tag 2 label");
@@ -140,7 +140,7 @@ test("Ganti tag massal tanpa izin persetujuan gudang: tombol konfirmasi mati wal
   await mount(<PrintRfidDialog mode="retag" rollIds={["k2", "k1"]} onClose={() => {}} />);
   await isi($("print-rfid-retag-note"), "label rusak satu batch");
   expect($("print-rfid-confirm-btn").disabled).toBe(true);
-  expect($("print-rfid-confirm-btn").getAttribute("title")).toContain("wms.approve");
+  expect($("print-rfid-confirm-btn").getAttribute("title")).toContain("izin persetujuan gudang");
 });
 
 const BMM = { source_key: "manual_receipt:bmm1", source_label: "BMM-2612-0001" };
@@ -169,12 +169,12 @@ test("Cetak & Verifikasi: aksi massal 'Ganti tag (EPC baru)' memakai roll terpil
   rute();
   await mount(<RfidPrintVerifyPanel whId="wh1" selectedEntity="ent_ksc" />);
   const tombol = $("rfid-print-retag");
-  expect(tombol.textContent).toContain("Ganti tag (EPC baru) (0)");
+  expect(tombol.textContent).toContain("Ganti tag (0)");
   expect(tombol.disabled).toBe(true);
-  expect($("rfid-print-cand-kode-k1").getAttribute("title")).toContain("ganti tag: EPC baru ditulis ke chip");
+  expect($("rfid-print-cand-kode-k1").getAttribute("title")).toContain("ganti tag");
   await click($("rfid-print-cand-k2").querySelector("input"));
   await click($("rfid-print-cand-k1").querySelector("input"));
-  expect(tombol.textContent).toContain("Ganti tag (EPC baru) (2)");
+  expect(tombol.textContent).toContain("Ganti tag (2)");
   await click(tombol);
   await flush();
   expect(mockPost).toHaveBeenCalledWith("/api/rfid/rolls/replace-tag/preview", { roll_ids: ["k2", "k1"] });
@@ -258,7 +258,7 @@ test("panel Ganti Tag: cari di server, saring artikel, pilih semua hasil (tanpa 
   await click($("rfid-retag-row-a2").querySelector("input"));                            // urutan pilihan = urutan cetak
   await click($("rfid-retag-selectall"));
   expect($("rfid-retag-summary").textContent).toContain("Dipilih 2 roll");
-  expect($("rfid-retag-open").textContent).toContain("Ganti tag (EPC baru) (2)");
+  expect($("rfid-retag-open").textContent).toContain("Ganti tag (2)");
   await click($("rfid-retag-open"));
   await flush();
   expect(mockPost).toHaveBeenCalledWith("/api/rfid/rolls/replace-tag/preview", { roll_ids: ["a2", "a1"] });
@@ -269,7 +269,7 @@ test("panel Ganti Tag: cari di server, saring artikel, pilih semua hasil (tanpa 
   const kirim = mockPost.mock.calls.filter(([u]) => u === "/api/rfid/rolls/replace-tag");
   expect(kirim).toEqual([["/api/rfid/rolls/replace-tag",
     { roll_ids: ["a2", "a1"], reason_code: "print_issue", note: "LILYSA dicetak ulang sesudah deploy" }]]);   // SATU job
-  expect($("rfid-retag-msg").textContent).toContain("Job PJ00099 dibuat — 2 label EPC baru");
+  expect($("rfid-retag-msg").textContent).toContain("Cetakan PJ00099 dibuat, 2 label");
 });
 
 test("panel Ganti Tag tidak tampil tanpa izin persetujuan gudang (wms.approve)", async () => {

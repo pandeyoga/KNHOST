@@ -1,52 +1,67 @@
+/** Roll fisik yang bin-nya sudah tidak ada di data gudang. Membetulkan alamat wajib beralasan dan tercatat. */
 import { useEffect, useState } from "react";
-import { AlertOctagon } from "lucide-react";
+import Button from "../../../components/Button";
+import FormModal from "../../../components/FormModal";
+import HelpTip from "../../../components/HelpTip";
 import KNSelect from "../../../components/KNSelect";
+import ListToolbar from "../../../components/ListToolbar";
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import axios, { API } from "../../../services/apiClient";
 import { apiErrorText } from "../../../utils/apiError";
+import { notifySuccess } from "../../../utils/feedback";
+import { formatQty } from "../../../utils/formatters";
 import { q } from "./locUtils";
 
-// Alamat yatim: roll fisik yang bin-nya tidak ada lagi di master. Koreksi wajib beralasan & tercatat.
 export default function OrphanPanel({ whId, binOptions, onChanged }) {
   const [rows, setRows] = useState(null);
-  const [err, setErr] = useState("");
-  const load = () => axios.get(`${API}/warehouses/${whId}/orphans`).then((r) => setRows(r.data.rolls)).catch((e) => setErr(apiErrorText(e)));
-  useEffect(() => { if (whId) load(); }, [whId]); // eslint-disable-line
-  if (err) return <p className="text-[12px] text-[#C0341D]">{err}</p>;
-  if (!rows) return <div className="h-16 bg-[#F5F5F7] rounded animate-pulse" />;
-  if (!rows.length) return <p data-testid="lp-orphans-empty" className="py-8 text-center text-[12px] text-[#6B6B73]">Tidak ada alamat yatim di gudang ini.</p>;
+  const [err, setErr] = useState(null);
+  const [edit, setEdit] = useState(null);
+  const load = () => { setErr(null); return axios.get(`${API}/warehouses/${whId}/orphans`).then((r) => setRows(r.data.rolls)).catch(setErr); };
+  useEffect(() => { if (whId) { setRows(null); load(); } }, [whId]); // eslint-disable-line
   return (
-    <div className="space-y-2" data-testid="lp-orphans">
-      <p className="text-[11.5px] text-[#6B6B73]">Roll ini tetap terhitung sebagai stok fisik. Cek fisik dulu, lalu koreksi alamatnya — barang tidak dipindah otomatis.</p>
-      {rows.map((r) => <OrphanRow key={r.id} roll={r} binOptions={binOptions} onDone={() => { load(); onChanged?.(); }} />)}
+    <div className="space-y-2">
+      <ListToolbar testId="lp-orphan-bar" count={rows ? `${formatQty(rows.length)} roll` : ""}>
+        <HelpTip testId="lp-orphan-help" text="Roll ini tetap terhitung sebagai stok. Cek dulu letaknya di gudang, lalu betulkan alamatnya. Barang tidak dipindah otomatis." />
+      </ListToolbar>
+      <ResponsiveTable testId={rows && !rows.length ? "lp-orphans-empty" : "lp-orphans"} rows={rows || []} rowTestId={(r) => `lp-orphan-${r.id}`} what="roll"
+        loading={!rows && !err} error={err} onRetry={load} empty="Semua roll di gudang ini punya alamat yang terdaftar."
+        actions={(r) => <Button kecil testId={`lp-orphan-open-${r.id}`} onClick={() => setEdit(r)}>Betulkan alamat</Button>}
+        columns={[
+          { key: "roll_no", header: "Roll", render: (r) => <b>{r.roll_no}</b> },
+          { key: "sku", header: "Barang", mobile: "subtitle", lebar: 300, render: (r) => r.product_name || r.sku },
+          { key: "qty", header: "Sisa", align: "right", mobile: "amount", render: (r) => `${q(r.length_remaining)} ${r.unit || ""}` },
+          { key: "bin_id", header: "Alamat lama", render: (r) => <span className="font-mono">{r.bin_id}</span> },
+        ]} />
+      {edit && <BetulkanAlamat roll={edit} binOptions={binOptions} onClose={() => setEdit(null)} onDone={() => { setEdit(null); load(); onChanged?.(); }} />}
     </div>
   );
 }
 
-function OrphanRow({ roll, binOptions, onDone }) {
+function BetulkanAlamat({ roll, binOptions, onClose, onDone }) {
   const [bin, setBin] = useState("");
   const [reason, setReason] = useState("");
   const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
   const submit = async () => {
-    setErr("");
-    try { await axios.post(`${API}/inventory/rolls/${roll.id}/fix-location`, { bin_id: bin, reason }); onDone(); }
-    catch (e) { setErr(apiErrorText(e, "Gagal mengoreksi alamat")); }
+    setErr(""); setBusy(true);
+    try {
+      await axios.post(`${API}/inventory/rolls/${roll.id}/fix-location`, { bin_id: bin, reason });
+      notifySuccess("Alamat dibetulkan", roll.roll_no);
+      onDone();
+    } catch (e) { setErr(apiErrorText(e, "Gagal membetulkan alamat")); } finally { setBusy(false); }
   };
   return (
-    <div data-testid={`lp-orphan-${roll.id}`} className="rounded-lg border border-[#F8D7D0] bg-[#FFF8F6] p-2 space-y-1.5">
-      <div className="flex flex-wrap items-center gap-2">
-        <AlertOctagon size={14} className="text-[#C0341D]" />
-        <span className="text-[12px] font-semibold">{roll.roll_no} · {roll.sku}</span>
-        <span className="text-[11px] text-[#6B6B73]">{q(roll.length_remaining)} {roll.unit} · alamat lama <code className="font-mono">{roll.bin_id}</code></span>
+    <FormModal open onClose={onClose} size="sm" testId={`lp-orphan-form-${roll.id}`} title={`Betulkan alamat ${roll.roll_no}`}
+      subtitle={`Alamat lama ${roll.bin_id}`} onSubmit={submit} submitLabel="Simpan alamat" submitDisabled={reason.trim().length < 5} busy={busy} error={err}>
+      <div className="space-y-3 text-fs-13">
+        <label className="block"><span className="field-label">Bin baru</span>
+          <KNSelect data-testid={`lp-orphan-bin-${roll.id}`} value={bin} onValueChange={setBin} className="field w-full" searchable
+            options={[{ value: "", label: "Kosongkan, kembali ke antrean penempatan" }, ...binOptions]} />
+        </label>
+        <label className="block"><span className="field-label">Alasan (hasil cek di gudang)</span>
+          <input value={reason} onChange={(e) => setReason(e.target.value)} data-testid={`lp-orphan-reason-${roll.id}`} className="field w-full" />
+        </label>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <KNSelect data-testid={`lp-orphan-bin-${roll.id}`} value={bin} onValueChange={setBin}
-          options={[{ value: "", label: "Kosongkan (kembali ke antrean)" }, ...binOptions]} className="field !py-1 !px-2 text-[12px] w-60" placeholder="Bin baru…" />
-        <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Alasan koreksi (hasil cek fisik)" data-testid={`lp-orphan-reason-${roll.id}`}
-          className="flex-1 min-w-[200px] rounded-md border border-[#E5E5EA] px-2 py-1 text-[11.5px]" />
-        <button data-testid={`lp-orphan-fix-${roll.id}`} onClick={submit} disabled={reason.trim().length < 5}
-          className="rounded-md bg-[#C0341D] px-3 py-1 text-[11.5px] font-semibold text-white disabled:opacity-40">Koreksi alamat</button>
-      </div>
-      {err && <p className="text-[11px] font-semibold text-[#C0341D]">{err}</p>}
-    </div>
+    </FormModal>
   );
 }

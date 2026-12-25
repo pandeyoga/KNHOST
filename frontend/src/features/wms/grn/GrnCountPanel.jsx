@@ -32,15 +32,15 @@ function CountLine({ grn, ln, rolls, gradeOptions, run, canCount }) {
   const showLen = sisa || unitChoices.length > 0;
   const cols = 4 + (showLen ? 1 : 0) + (!sisa && unitChoices.length > 1 ? 1 : 0);
   return (
-    <div data-testid={`grn-count-line-${ln.line_no}`} className="space-y-2 rounded-xl border border-[#EFF0F2] bg-white p-3">
+    <div data-testid={`grn-count-line-${ln.line_no}`} className="space-y-2 rounded-xl border border-kn-divider bg-white p-3">
       <div className="flex items-start justify-between">
         <div>
-          <p className="text-[12px] font-bold">{ln.line_no}. {t.product_name || ln.read?.description}{sisa && <span data-testid={`grn-count-byproduct-${ln.line_no}`} className="ml-1.5 rounded-full bg-[#FFF6E5] px-1.5 py-0.5 text-[9.5px] font-semibold text-[#B26A00]">Barang sisa</span>}</p>
-          {(t.supplier_item_name || t.supplier_color) && <p data-testid={`grn-count-supplier-alias-${ln.line_no}`} className="text-[11px] text-[#8C4A00]">Versi supplier: {[t.supplier_item_name, t.supplier_color && `warna ${t.supplier_color}`].filter(Boolean).join(" · ")}</p>}
-          <p className="text-[10.5px] text-[#6B6B73]">{t.po_number || `${t.mko_number || ""} langkah ${t.step_seq || ""}`} · {t.sku} · satuan {t.unit}</p>
+          <p className="text-fs-12 font-bold">{ln.line_no}. {t.product_name || ln.read?.description}{sisa && <span data-testid={`grn-count-byproduct-${ln.line_no}`} className="ml-1.5 rounded-full bg-kn-warning-soft px-1.5 py-0.5 text-fs-12 font-semibold text-kn-warning-text">Barang sisa</span>}</p>
+          {(t.supplier_item_name || t.supplier_color) && <p data-testid={`grn-count-supplier-alias-${ln.line_no}`} className="text-fs-12 text-kn-warning-text">Versi supplier: {[t.supplier_item_name, t.supplier_color && `warna ${t.supplier_color}`].filter(Boolean).join(" · ")}</p>}
+          <p className="text-fs-12 text-kn-text-2">{t.po_number || `${t.mko_number || ""} langkah ${t.step_seq || ""}`} · {t.sku} · satuan {t.unit}</p>
         </div>
-        <p data-testid={`grn-count-total-${ln.line_no}`} className="text-right text-[12px] font-bold tabular-nums">
-          {ln.counted?.rolls || 0} roll<span className="block text-[10.5px] font-semibold text-[#0058CC]">{ln.counted?.qty || 0} {t.unit}</span>
+        <p data-testid={`grn-count-total-${ln.line_no}`} className="text-right text-fs-12 font-bold tabular-nums">
+          {ln.counted?.rolls || 0} roll<span className="block text-fs-12 font-semibold text-kn-action">{ln.counted?.qty || 0} {t.unit}</span>
         </p>
       </div>
       {(ln.expected_rolls || []).length > 0 && (
@@ -74,7 +74,7 @@ function CountLine({ grn, ln, rolls, gradeOptions, run, canCount }) {
           <button data-testid={`grn-count-add-${ln.line_no}`} className="secondary-button col-span-2 justify-center sm:col-span-1" onClick={add}><Plus size={13} /> {seq ? `Ukur roll #${seq}` : "Roll manual"}</button>
         </div>
       </>)}
-      <ul className="divide-y divide-[#EFF0F2] text-[11px]">
+      <ul className="divide-y divide-kn-divider text-fs-12">
         {rolls.map((r) => (
           <li key={r.id} data-testid={`grn-count-roll-${r.id}`} className="flex items-center gap-2 py-1">
             <span className="w-20 font-mono font-semibold">{r.roll_no || "makloon"}</span>
@@ -83,9 +83,9 @@ function CountLine({ grn, ln, rolls, gradeOptions, run, canCount }) {
             <span className="flex-1 tabular-nums">{r.actual_task_qty != null && t.unit && r.unit && t.unit !== r.unit
               ? `${formatQty(r.actual_task_qty)} ${t.unit} (stok ${formatQty(r.length_initial)} ${r.unit})`
               : `${formatQty(r.length_initial)} ${r.unit}`}{r.weight_kg ? ` · ${formatQty(r.weight_kg)} kg` : ""} · lot {r.lot || "-"} · {r.grade}</span>
-            <span className="text-[10px] text-[#6B6B73]">{r.scan_source === "count" ? "hitung" : "label"}</span>
+            <span className="text-fs-12 text-kn-text-2">{r.scan_source === "count" ? "hitung" : "label"}</span>
             {editable && ["receiving", "makloon"].includes(r.status) && (
-              <button data-testid={`grn-count-undo-${r.id}`} aria-label="Batalkan roll" onClick={() => run(() => grnApi.del(grn.id, `rolls/${r.id}`))}><Undo2 size={13} className="text-[#B4231F]" /></button>
+              <button data-testid={`grn-count-undo-${r.id}`} aria-label="Batalkan roll" onClick={() => run(() => grnApi.del(grn.id, `rolls/${r.id}`))}><Undo2 size={13} className="text-kn-danger-text" /></button>
             )}
           </li>
         ))}
@@ -109,10 +109,10 @@ export default function GrnCountPanel({ grn, onChange, canCount }) {
   const total = lines.reduce((s, ln) => s + (ln.counted?.rolls || 0), 0);
   return (
     <div className="space-y-3" data-testid="grn-count-panel">
-      {grn.blind && <p data-testid="grn-blind-note" className="rounded-lg bg-[#EEF4FF] px-3 py-2 text-[11px] text-[#0058CC]">Hitung buta aktif — angka surat jalan sengaja tidak ditampilkan. Ukur dan catat apa adanya.</p>}
+      {grn.blind && <p data-testid="grn-blind-note" className="rounded-lg bg-kn-action-soft px-3 py-2 text-fs-12 text-kn-action">Hitung buta aktif — angka surat jalan sengaja tidak ditampilkan. Ukur dan catat apa adanya.</p>}
       {/* UAT 24 Okt (audit UI tahap 2) — GRN tanpa baris (mis. dibatalkan) dulu hanya judul + kartu kosong. */}
       {!lines.length && (
-        <p data-testid="grn-count-empty" className="rounded-xl border border-dashed border-[#E5E5EA] p-4 text-center text-[11.5px] text-[#6B6B73]">
+        <p data-testid="grn-count-empty" className="rounded-xl border border-dashed border-kn-divider p-4 text-center text-fs-12 text-kn-text-2">
           {["cancelled", "rejected"].includes(grn.status)
             ? `Dokumen ${grn.status === "rejected" ? "ditolak" : "dibatalkan"} — tidak ada barang yang dihitung.`
             : "Belum ada baris barang yang diterima untuk dihitung. Tetapkan baris & target di tab Surat jalan dulu."}
@@ -121,8 +121,8 @@ export default function GrnCountPanel({ grn, onChange, canCount }) {
       {lines.map((ln) => <CountLine key={ln.line_no} grn={grn} ln={ln} rolls={rolls.filter((r) => r.grn_line_no === ln.line_no)} gradeOptions={gradeOptions} run={run} canCount={canCount} />)}
       <ErrorBox text={err} />
       {grn.status === "counting" && canCount && (
-        <div className="flex items-center justify-between rounded-xl bg-[#FAFBFC] p-3">
-          <span data-testid="grn-count-roll-total" className="text-[12px] font-semibold">{total} roll dihitung</span>
+        <div className="flex items-center justify-between rounded-xl bg-kn-neutral-soft p-3">
+          <span data-testid="grn-count-roll-total" className="text-fs-12 font-semibold">{total} roll dihitung</span>
           <button data-testid="grn-finish-count" className="primary-button" onClick={() => run(() => grnApi.post(grn.id, "finish-count", { expected_version: grn.version }))}>Selesai hitung</button>
         </div>
       )}

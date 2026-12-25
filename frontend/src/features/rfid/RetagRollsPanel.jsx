@@ -1,27 +1,27 @@
 /**
- * KODE Task 8 (pengendali 22 Des — pemilik mencetak ulang 48 roll LILYSA sesudah deploy, SEBELUM ganti kode) — panel
- * "Ganti tag (EPC baru)": cari roll yang PUNYA tag RFID hidup (`GET /rfid/retag-candidates`; cakupan PT & lokasi tugas
- * dijaga server), saring artikel · produk · lot · gudang, pilih banyak ("Pilih semua hasil"), lalu dialog konfirmasi gaya
- * Paket A (`PrintRfidDialog mode="retag"`: jumlah label, printer tujuan & statusnya, pratinjau label pertama, catatan "EPC
- * baru ditulis ke chip, label lama dicabut") → `POST /rfid/rolls/replace-tag` = SATU job (satu tugas "Cek label cetak" di
- * C5). Izin `wms.approve` (sama dengan Ganti tag per roll). Urutan pilihan = urutan cetak.
+ * KODE Task 8: panel "Ganti tag". Cari roll yang punya tag RFID hidup (`GET /rfid/retag-candidates`; cakupan PT dan lokasi tugas
+ * dijaga server), saring, pilih banyak, lalu dialog `PrintRfidDialog mode="retag"` → satu cetakan untuk semua roll terpilih.
+ * Izin `wms.approve`, sama dengan ganti tag per roll. Urutan pilihan = urutan cetak.
  */
 import { useEffect, useMemo, useState } from "react";
 import { Search, Tag } from "lucide-react";
-import axios, { API } from "../../services/apiClient";
-import { canCurrent } from "../../config/roles";
-import { ListToolbar, SearchInput } from "../../components/ListPageParts";
+import Button from "../../components/Button";
 import FilterSelect from "../../components/FilterSelect";
+import ListToolbar from "../../components/ListToolbar";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import SearchInput from "../../components/SearchInput";
+import { canCurrent } from "../../config/roles";
+import axios, { API } from "../../services/apiClient";
 import PrintRfidDialog from "./PrintRfidDialog";
-import { EmptyBox, Pill, SectionCard, q } from "./rfidShared";
 import { selectionSummary, toggleAll } from "./printCandidateList";
+import { q } from "./rfidShared";
 
 export const NO_RETAG_FILTER = { artikel: "", product: "", lot: "", warehouse: "" };
 const KEYS = {
   artikel: [(r) => r.template_id || r.template_name || "", (r) => r.template_name || "Tanpa artikel"],
-  product: [(r) => r.product_id || "", (r) => `${r.product_name || "—"}${r.sku ? ` · ${r.sku}` : ""}`],
+  product: [(r) => r.product_id || "", (r) => r.product_name || r.sku || "Tanpa nama"],
   lot: [(r) => r.lot || "", (r) => r.lot || "Tanpa lot"],
-  warehouse: [(r) => r.warehouse_id || "", (r) => r.warehouse_name || r.warehouse_id || "—"],
+  warehouse: [(r) => r.warehouse_id || "", (r) => r.warehouse_name || "Tanpa gudang"],
 };
 
 /** Pilihan saringan (dengan jumlah) dari baris yang dimuat. Murni (teruji). */
@@ -84,71 +84,42 @@ export default function RetagRollsPanel({ whId }) {
   const filtering = Object.values(filter).some(Boolean);
   const cari = (e) => { e.preventDefault(); setFilter(NO_RETAG_FILTER); load(term); };
   return (
-    <div className="space-y-3" data-testid="rfid-retag-panel">
-      {msg && <div data-testid="rfid-retag-msg" className="rounded-lg bg-[#E7F7EC] px-3 py-2 text-[12px] font-semibold text-[#1B7E3B]">{msg}</div>}
-      <SectionCard testId="rfid-retag-card" title={`Ganti Tag (EPC baru) — roll bertag RFID (${rows.length})`} right={
-        <div className="flex gap-1.5">
-          <button type="button" data-testid="rfid-retag-selectall" className="secondary-button text-[11px]" disabled={!pickable.length}
-            onClick={() => setSelected((s) => toggleAll(s, pickable))}>
-            {allSel ? "Batal pilih semua" : `Pilih semua hasil (${pickable.length})`}</button>
-          <button type="button" data-testid="rfid-retag-open" disabled={!selected.length} onClick={() => { setMsg(""); setOpen(true); }}
-            className="flex items-center gap-1 rounded-lg bg-[#0058CC] px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-40"
-            title="Satu job untuk semua roll terpilih: tag baru ditulis ke chip, tag lama berlaku sampai label barunya tercetak">
-            <Tag size={13} /> Ganti tag (EPC baru) ({selected.length})</button>
-        </div>}>
-        <p className="mb-2 text-fs-12 text-kn-text-2" data-testid="rfid-retag-hint">
-          Untuk mencetak ulang label RFID roll yang sudah bertag (mis. tata letak label berubah): EPC BARU ditulis ke chip,
-          tag lama tetap berlaku sampai label barunya tercetak — tempel label baru sesuai urutan, lalu cabut label lama. Semua roll terpilih
-          masuk SATU job (satu tugas cek di C5).</p>
-        <form onSubmit={cari} className="mb-2 flex flex-wrap items-center gap-1.5" data-testid="rfid-retag-search-form">
-          <SearchInput value={term} onChange={setTerm} testId="rfid-retag-search" className="min-w-[220px] flex-1"
-            placeholder="Cari artikel / produk / SKU / lot / nomor roll (mis. LILYSA)" />
-          <button type="submit" className="secondary-button text-[11px]" data-testid="rfid-retag-search-btn">
-            <span className="flex items-center gap-1"><Search size={12} /> Cari</span></button>
+    <div className="space-y-2" data-testid="rfid-retag-panel">
+      {msg && <div data-testid="rfid-retag-msg" role="status" className="text-fs-13 font-semibold text-kn-success-text">{msg}</div>}
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="mr-auto text-fs-14 font-bold" data-testid="rfid-retag-card">Roll yang sudah bertag ({rows.length})</h3>
+        <Button testId="rfid-retag-selectall" disabled={!pickable.length} onClick={() => setSelected((x) => toggleAll(x, pickable))}>{allSel ? "Batal pilih semua" : `Pilih semua hasil (${pickable.length})`}</Button>
+        <Button jenis="utama" icon={Tag} testId="rfid-retag-open" disabled={!selected.length} onClick={() => { setMsg(""); setOpen(true); }}>Ganti tag ({selected.length})</Button>
+      </div>
+      <p className="text-fs-13 text-kn-text-2" data-testid="rfid-retag-hint">Label baru memakai kode tag baru. Tag lama berlaku sampai label barunya tercetak, lalu label lama dicabut.</p>
+      <ListToolbar testId="rfid-retag-toolbar" count={filtering ? `${shown.length} dari ${rows.length} roll` : `${rows.length} roll`}>
+        <form onSubmit={cari} className="flex min-w-0 items-center gap-2" data-testid="rfid-retag-search-form">
+          <SearchInput value={term} onChange={setTerm} testId="rfid-retag-search" placeholder="Cari artikel, produk, lot, atau nomor roll" />
+          <Button type="submit" icon={Search} testId="rfid-retag-search-btn">Cari</Button>
         </form>
-        {rows.length > 0 && (
-          <ListToolbar testId="rfid-retag-toolbar" count={filtering ? `${shown.length} dari ${rows.length} roll` : `${rows.length} roll`}>
-            <FilterSelect testId="rfid-retag-f-artikel" ariaLabel="Saring artikel" clearable allLabel="Semua artikel"
-              value={filter.artikel} onChange={setF("artikel")} options={opts.artikel} />
-            <FilterSelect testId="rfid-retag-f-product" ariaLabel="Saring produk" clearable allLabel="Semua produk"
-              value={filter.product} onChange={setF("product")} options={opts.product} />
-            <FilterSelect testId="rfid-retag-f-lot" ariaLabel="Saring lot" clearable allLabel="Semua lot"
-              value={filter.lot} onChange={setF("lot")} options={opts.lot} />
-            <FilterSelect testId="rfid-retag-f-warehouse" ariaLabel="Saring gudang" clearable allLabel="Semua gudang"
-              value={filter.warehouse} onChange={setF("warehouse")} options={opts.warehouse} />
-          </ListToolbar>)}
-        <p className="mb-2 text-fs-12 text-kn-text-2" data-testid="rfid-retag-summary">{selectionSummary(selected, rows)}
-          {selected.length > 0 && <button type="button" className="link-button ml-2" data-testid="rfid-retag-clear"
-            onClick={() => setSelected([])}>Kosongkan pilihan</button>}</p>
-        {meta?.truncated && (
-          <p className="mb-2 text-[11px] text-[#8C4A00]" data-testid="rfid-retag-truncated">
-            Hasil dibatasi {meta.limit} roll pertama — persempit pencarian (mis. nama artikel atau lot).</p>)}
-        {st.error ? <EmptyBox icon={Tag} error={st.error} onRetry={() => load()} what="roll bertag" />
-          : rows.length === 0 ? <EmptyBox icon={Tag} loading={st.loading} what="roll bertag" text="Tidak ada roll bertag RFID yang cocok." />
-            : (
-              <div className="max-h-96 space-y-1 overflow-y-auto">
-                {shown.map((r) => (
-                  <label key={r.id} data-testid={`rfid-retag-row-${r.id}`}
-                    className={`flex items-center gap-2 rounded-lg px-2 py-1.5 ${r.blocked ? "bg-[#F7F7F9] opacity-70" : "cursor-pointer bg-[#FAFAFB] hover:bg-[#F0F4FA]"}`}>
-                    <input type="checkbox" checked={selPos.has(r.id)} disabled={!!r.blocked} onChange={() => toggle(r.id)} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-[12px] font-semibold">{r.roll_no} · {r.sku || "—"}
-                        {r.kode_berubah && <span className="ml-1 rounded bg-[#E8F0FE] px-1 text-[9.5px] font-bold text-[#0B4BA8]">kode berubah</span>}
-                        {selPos.has(r.id) && <span className="ml-1 text-[10px] font-normal text-[#0058CC]">#{selPos.get(r.id)}</span>}</span>
-                      <span className="block truncate text-[11px] text-[#6B6B73]">{r.product_name}{r.template_name ? ` · ${r.template_name}` : ""} — {q(r.length_remaining)} {r.unit} · Lot {r.lot || "—"} · {r.warehouse_name || "—"} · Tag …{r.epc_tail}</span>
-                    </span>
-                    {r.blocked && <Pill color="orange" testId={`rfid-retag-blocked-${r.id}`}>{r.blocked.reason}</Pill>}
-                  </label>))}
-                {shown.length === 0 && (
-                  <div data-testid="rfid-retag-filter-empty" className="rounded-lg bg-[#FAFAFB] px-3 py-4 text-center text-fs-12 text-kn-text-2">
-                    Tidak ada roll yang cocok dengan saringan.{" "}
-                    <button type="button" className="link-button" onClick={() => setFilter(NO_RETAG_FILTER)}>Hapus saringan</button></div>)}
-              </div>)}
-      </SectionCard>
-      {open && <PrintRfidDialog mode="retag" rollIds={selected} title="Ganti tag (EPC baru)" defaultReason="print_issue"
+        {rows.length > 0 && [["artikel", "Saring artikel", "Semua artikel"], ["product", "Saring produk", "Semua produk"], ["lot", "Saring lot", "Semua lot"], ["warehouse", "Saring gudang", "Semua gudang"]].map(([k, aria, semua]) => (
+          <FilterSelect key={k} testId={`rfid-retag-f-${k}`} ariaLabel={aria} clearable allLabel={semua} value={filter[k]} onChange={setF(k)} options={opts[k]} />))}
+      </ListToolbar>
+      <p className="text-fs-13 text-kn-text-2" data-testid="rfid-retag-summary">{selectionSummary(selected, rows)}
+        {selected.length > 0 && <Button jenis="teks" kecil className="ml-2" testId="rfid-retag-clear" onClick={() => setSelected([])}>Kosongkan pilihan</Button>}</p>
+      {meta?.truncated && <p className="text-fs-12 text-kn-warning-text" data-testid="rfid-retag-truncated">Hanya {meta.limit} roll pertama yang tampil. Persempit pencarian.</p>}
+      <ResponsiveTable testId="rfid-retag-table" rows={shown} rowKey="id" rowTestId={(r) => `rfid-retag-row-${r.id}`} what="roll bertag" loading={st.loading} error={st.error} onRetry={() => load()}
+        filtered={filtering} onReset={() => setFilter(NO_RETAG_FILTER)} empty="Tidak ada roll bertag yang cocok." columns={[
+          { key: "pilih", header: "Pilih", mobile: "title", render: (r) => (
+            <label className="inline-flex items-center gap-2"><input type="checkbox" checked={selPos.has(r.id)} disabled={!!r.blocked} onChange={() => toggle(r.id)} aria-label={`Pilih roll ${r.roll_no}`} />
+              <b>{r.roll_no}</b>{selPos.has(r.id) && <span className="text-kn-action">#{selPos.get(r.id)}</span>}</label>) },
+          { key: "product_name", header: "Barang", mobile: "subtitle", lebar: 280 },
+          { key: "lot", header: "Lot" },
+          { key: "length_remaining", header: "Sisa", align: "right", mobile: "amount", render: (r) => `${q(r.length_remaining)} ${r.unit}` },
+          { key: "warehouse_name", header: "Gudang" },
+          { key: "epc_tail", header: "Kode tag", render: (r) => (r.epc_tail ? <span className="font-mono">…{r.epc_tail}</span> : null) },
+          { key: "ket", header: "Keterangan", wrap: true, lebar: 230, mobileWrap: true, render: (r) => (r.blocked
+            ? <span className="text-kn-warning-text" data-testid={`rfid-retag-blocked-${r.id}`}>{r.blocked.reason}</span> : r.kode_berubah ? "Kode produk berubah" : null) },
+        ]} />
+      {open && <PrintRfidDialog mode="retag" rollIds={selected} title="Ganti tag" defaultReason="print_issue"
         onClose={() => setOpen(false)}
         onCreated={(job) => {
-          setMsg(`Job ${job.job_number} dibuat — ${job.item_count} label EPC baru menunggu printer. Cabut label lama, tempel label baru sesuai urutan.`);
+          setMsg(`Cetakan ${job.job_number} dibuat, ${job.item_count} label menunggu printer. Cabut label lama, lalu tempel yang baru sesuai urutan.`);
           setSelected([]); load();
         }} />}
     </div>

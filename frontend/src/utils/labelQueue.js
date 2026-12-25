@@ -5,6 +5,6 @@ export const sebutPrinter = (nama) => (/^printer\b/i.test(nama || "") ? nama : `
 
 export function queuedLabelText(data, tail = "") {
   const akhir = tail || (data?.target_device_name ? ` menunggu di ${sebutPrinter(data.target_device_name)}.` : " menunggu printer gudang.");
-  const base = `Antrean ${data?.job_number || ""} · ${data?.item_count ?? 0} label${akhir}`;
-  return data?.printer_warning ? `${base} ⚠ ${data.printer_warning}` : base;
+  const base = `Antrean ${data?.job_number || ""}: ${data?.item_count ?? 0} label${akhir}`;
+  return data?.printer_warning ? `${base} ${data.printer_warning}` : base;
 }

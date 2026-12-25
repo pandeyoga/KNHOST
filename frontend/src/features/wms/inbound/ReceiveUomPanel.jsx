@@ -40,14 +40,14 @@ export default function ReceiveUomPanel({
   };
 
   return (
-    <div data-testid="receive-uom-panel" className="rounded-lg border border-[#E5F0FF] bg-[#F7FBFF] p-2">
+    <div data-testid="receive-uom-panel" className="rounded-lg border border-kn-divider bg-kn-action-soft p-2">
       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1">
-        <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-[#0058CC]">
+        <span className="inline-flex items-center gap-1 text-fs-12 font-bold text-kn-action">
           <Scale size={11} /> Qty diterima — boleh pakai satuan supplier
         </span>
         {opt && (
           <span data-testid="receive-uom-remaining"
-            className="text-[10px] font-semibold text-[#3C3C43] tabular-nums">
+            className="text-fs-12 font-semibold text-kn-neutral tabular-nums">
             Sisa PO: {remainingLabel()}
           </span>
         )}
@@ -62,10 +62,10 @@ export default function ReceiveUomPanel({
           onChange={(v) => onQtyChange(v)}
           min={0}
           placeholder={opt ? `Qty dalam ${docUom || taskUom}` : "Memuat…"}
-          className="w-full rounded-lg border border-[#E5E5EA] bg-white px-2 py-1.5 text-sm disabled:bg-[#F2F2F7]" />
+          className="field w-full" />
         <KNSelect
           data-testid="receive-doc-uom-select"
-          className="w-full rounded-lg border border-[#E5E5EA] bg-white px-2 py-1.5 text-left text-sm"
+          className="field w-full"
           value={docUom || ""}
           disabled={disabled || !opt || list.length <= 1}
           placeholder="Satuan"
@@ -75,34 +75,34 @@ export default function ReceiveUomPanel({
 
       {/* hint faktor satuan terpilih */}
       {chosen?.hint && (
-        <p data-testid="receive-uom-hint" className="mt-1 text-[10px] text-[#6B6B73]">
+        <p data-testid="receive-uom-hint" className="mt-1 text-fs-12 text-kn-text-2">
           {chosen.hint}
         </p>
       )}
 
       {/* pratinjau konversi dari server */}
       {uom?.previewing && !trail && (
-        <p className="mt-1 inline-flex items-center gap-1 text-[10.5px] text-[#8E8E93]">
+        <p className="mt-1 inline-flex items-center gap-1 text-fs-12 text-kn-text-2">
           <Info size={11} /> Menghitung konversi…
         </p>
       )}
       {trail && supplierMode && (
         <p data-testid="receive-uom-preview"
-          className="mt-1 flex flex-wrap items-center gap-1 text-[10.5px] text-[#3C3C43]">
+          className="mt-1 flex flex-wrap items-center gap-1 text-fs-12 text-kn-neutral">
           <span className="font-semibold tabular-nums">{formatQty(trail.doc_qty)} {trail.doc_uom}</span>
-          <ArrowRight size={10} className="text-[#8E8E93]" />
+          <ArrowRight size={10} className="text-kn-text-2" />
           <span data-testid="receive-uom-preview-task"
-            className="font-bold tabular-nums text-[#0058CC]">
+            className="font-bold tabular-nums text-kn-action">
             {formatQty(trail.task_qty)} {trail.task_uom}
           </span>
-          <span className="text-[#8E8E93]">
+          <span className="text-kn-text-2">
             (faktor {Number(trail.factor).toLocaleString("id-ID", { maximumFractionDigits: 6 })}
             {" · "}{RECEIVE_SOURCE_LABEL[trail.source] || trail.source})
           </span>
         </p>
       )}
       {trail && !supplierMode && (
-        <p data-testid="receive-uom-preview" className="mt-1 text-[10.5px] text-[#6B6B73]">
+        <p data-testid="receive-uom-preview" className="mt-1 text-fs-12 text-kn-text-2">
           Qty dicatat apa adanya dalam satuan PO ({trail.task_uom}).
         </p>
       )}
@@ -110,26 +110,26 @@ export default function ReceiveUomPanel({
       {/* peringatan melebihi sisa — pesan server menyebut kedua satuan */}
       {pv?.message && (
         <p data-testid="receive-uom-warning"
-          className={`mt-1 flex items-start gap-1 text-[10.5px] font-semibold ${
-            blocked ? "text-[#B4231F]" : "text-[#8C4A00]"}`}>
+          className={`mt-1 flex items-start gap-1 text-fs-12 font-semibold ${
+            blocked ? "text-kn-danger-text" : "text-kn-warning-text"}`}>
           <AlertTriangle size={11} className="mt-0.5 shrink-0" /> {pv.message}
         </p>
       )}
       {uom?.previewError && (
         <p data-testid="receive-uom-error"
-          className="mt-1 flex items-start gap-1 text-[10.5px] font-semibold text-[#B4231F]">
+          className="mt-1 flex items-start gap-1 text-fs-12 font-semibold text-kn-danger-text">
           <AlertTriangle size={11} className="mt-0.5 shrink-0" /> {uom.previewError}
         </p>
       )}
       {uom?.error && !opt && (
         <p data-testid="receive-uom-options-error"
-          className="mt-1 text-[10.5px] font-semibold text-[#B4231F]">{uom.error}</p>
+          className="mt-1 text-fs-12 font-semibold text-kn-danger-text">{uom.error}</p>
       )}
 
       {/* konteks barang supplier (kode + satuan) agar cocok dgn surat jalan */}
       {opt?.supplier_item && (
         <p data-testid="receive-uom-supplier-item"
-          className="mt-1.5 rounded-md border border-[#E5F0FF] bg-white px-2 py-1 text-[10px] text-[#0058CC]">
+          className="mt-1.5 rounded-md border border-kn-divider bg-white px-2 py-1 text-fs-12 text-kn-action">
           Katalog supplier: <b>{opt.supplier_item.supplier_sku}</b>
           {opt.supplier_item.supplier_item_name ? ` — ${opt.supplier_item.supplier_item_name}` : ""}
           {opt.supplier_item.supplier_uom
@@ -138,7 +138,7 @@ export default function ReceiveUomPanel({
         </p>
       )}
       {opt && !opt.supplier_item && opt.mode !== "off" && (
-        <p data-testid="receive-uom-no-supplier-item" className="mt-1.5 text-[10px] text-[#8E8E93]">
+        <p data-testid="receive-uom-no-supplier-item" className="mt-1.5 text-fs-12 text-kn-text-2">
           Barang ini belum punya katalog supplier — daftarkan di <b>Pembelian → Master
           Pembelian → Barang Pemasok</b> agar qty bisa diketik dalam satuan supplier.
         </p>

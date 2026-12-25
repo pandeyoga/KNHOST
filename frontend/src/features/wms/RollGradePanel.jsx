@@ -108,25 +108,25 @@ export default function RollGradePanel({ rollId, rollNo = "", currentUser, onClo
             CV Kanda Suka bertahan berbulan-bulan. */}
         {/* G1-E — tanpa izin lihat harga pokok server tidak mengirim nilainya: kotak ini tidak tampil (bukan "Rp 0"). */}
         {!(costs && costs.unit_cost === undefined) && (
-        <div className="rounded-md border border-[#DCE6F7] bg-[#F6F9FF] p-2.5"
+        <div className="rounded-md border border-kn-divider bg-kn-action-soft p-2.5"
           data-testid="roll-cost-history">
-          <p className="mb-1.5 flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-[#33538B]">
+          <p className="mb-1.5 flex items-center gap-1 text-fs-12 font-bold text-kn-action">
             <Coins size={12} /> Riwayat Nilai (HPP)
           </p>
-          <p className="mb-1.5 text-[11.5px] text-[#3C3C43]">
+          <p className="mb-1.5 text-fs-12 text-kn-neutral">
             HPP kini <b data-testid="roll-cost-current">{fmtCur(costs?.unit_cost)}</b>/unit ·
             sisa {costs?.length_remaining ?? "—"} unit ·
             nilai <b>{fmtCur((costs?.unit_cost || 0) * (costs?.length_remaining || 0))}</b>
           </p>
           {(costs?.history || []).length === 0 ? (
-            <p className="text-[11.5px] text-[#6B6B73]" data-testid="roll-cost-history-empty">
+            <p className="text-fs-12 text-kn-text-2" data-testid="roll-cost-history-empty">
               Belum ada perubahan HPP tercatat untuk roll ini.
             </p>
           ) : (
             <div className="grid gap-1.5">
               {(costs.history || []).map((h, i) => (
                 <div key={h.id || i} data-testid={`roll-cost-history-${i}`}
-                  className="rounded-md border border-[#EFF0F2] bg-white px-2 py-1.5 text-[11.5px]">
+                  className="rounded-md border border-kn-divider bg-white px-2 py-1.5 text-fs-12">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="font-mono font-semibold">
                       {fmtCur(h.old_unit_cost)} → {fmtCur(h.new_unit_cost)}
@@ -134,11 +134,11 @@ export default function RollGradePanel({ rollId, rollNo = "", currentUser, onClo
                     <StatusBadge tone={h.direction === "turun" ? "danger" : "success"} icon={h.direction === "turun" ? "x" : "check"}>
                       {h.direction} {fmtCur(Math.abs(h.delta_value))}
                     </StatusBadge>
-                    <span className="ml-auto text-[10.5px] text-[#8E8E93]">
+                    <span className="ml-auto text-fs-12 text-kn-text-2">
                       {h.at ? formatDateTime(h.at) : ""}
                     </span>
                   </div>
-                  <p className="mt-0.5 text-[10.5px] text-[#3C3C43]">
+                  <p className="mt-0.5 text-fs-12 text-kn-neutral">
                     {h.reason_label || h.reason} · oleh <b>{h.actor || "sistem"}</b>
                     {h.ref_number ? ` · dokumen ${h.ref_number}` : ""}
                     {h.note ? ` · ${h.note}` : ""}
@@ -150,30 +150,30 @@ export default function RollGradePanel({ rollId, rollNo = "", currentUser, onClo
         </div>
         )}
 
-        <div className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2.5">
-          <p className="mb-1.5 flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">
+        <div className="rounded-md border border-kn-divider bg-kn-neutral-soft p-2.5">
+          <p className="mb-1.5 flex items-center gap-1 text-fs-12 font-bold text-kn-text-2">
             <History size={12} /> Riwayat Perubahan Grade
           </p>
           {loading ? (
-            <p data-testid="roll-grade-loading" className="text-[11.5px] text-[#6B6B73]">Memuat riwayat…</p>
+            <p data-testid="roll-grade-loading" className="text-fs-12 text-kn-text-2">Memuat riwayat…</p>
           ) : history.length === 0 ? (
-            <p data-testid="roll-grade-history-empty" className="text-[11.5px] text-[#6B6B73]">
+            <p data-testid="roll-grade-history-empty" className="text-fs-12 text-kn-text-2">
               Belum ada perubahan grade tercatat untuk roll ini.
             </p>
           ) : (
             <div className="grid gap-1.5">
               {history.slice().reverse().map((h, i) => (
                 <div key={i} data-testid={`roll-grade-history-${i}`}
-                  className="rounded-md border border-[#EFF0F2] bg-white px-2 py-1.5 text-[11.5px]">
+                  className="rounded-md border border-kn-divider bg-white px-2 py-1.5 text-fs-12">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="font-mono font-semibold">{h.grade_before || "—"} → {h.grade_after}</span>
                     <StatusBadge tone={LEGACY_TONE[tone(h.direction)]}>{h.direction}</StatusBadge>
                     <StatusBadge tone="neutral" icon="tag">{h.source_label || h.source}</StatusBadge>
-                    <span className="ml-auto text-[10.5px] text-[#8E8E93]">
+                    <span className="ml-auto text-fs-12 text-kn-text-2">
                       {h.changed_at ? formatDateTime(h.changed_at) : ""}
                     </span>
                   </div>
-                  <p className="mt-0.5 text-[10.5px] text-[#3C3C43]">
+                  <p className="mt-0.5 text-fs-12 text-kn-neutral">
                     {h.reason || "—"} · oleh <b>{h.changed_by || "sistem"}</b>
                     {h.changed_by_role ? ` (${h.changed_by_role})` : ""}
                   </p>
@@ -183,19 +183,19 @@ export default function RollGradePanel({ rollId, rollNo = "", currentUser, onClo
           )}
         </div>
 
-        <div className="rounded-md border border-[#FFE2B8] bg-[#FFF8EE] p-2.5">
-          <p className="mb-1.5 flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-[#8C4A00]">
+        <div className="rounded-md border border-kn-divider bg-kn-warning-soft p-2.5">
+          <p className="mb-1.5 flex items-center gap-1 text-fs-12 font-bold text-kn-warning-text">
             <ShieldCheck size={12} /> Override Grade tanpa Inspeksi (D-23)
           </p>
           {!canOverride ? (
-            <p data-testid="roll-grade-no-permission" className="flex items-start gap-1 text-[11.5px] text-[#8C4A00]">
+            <p data-testid="roll-grade-no-permission" className="flex items-start gap-1 text-fs-12 text-kn-warning-text">
               <AlertTriangle size={12} className="mt-0.5 shrink-0" />
               Hanya <b>manager/admin</b> yang boleh mengubah grade tanpa inspeksi. Jalur normal:
               inspeksi QC 4-point.
             </p>
           ) : (
             <div className="grid gap-2">
-              <p className="text-[10.5px] text-[#8C4A00]">
+              <p className="text-fs-12 text-kn-warning-text">
                 Jalur normal perubahan grade adalah <b>inspeksi QC</b>. Override hanya untuk koreksi
                 salah input / kasus darurat — alasan WAJIB dan tercatat permanen.
               </p>

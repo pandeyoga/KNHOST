@@ -9,7 +9,7 @@ import { useEntityScope } from "../../context/EntityScopeContext";
 import { entityShortById } from "../../utils/entityLabel";
 import { formatDateTime, formatQty, isMasked } from "../../utils/formatters";
 
-const jumlah = (n) => (Number(n) > 0 ? formatQty(n) : "—");
+const jumlah = (n) => (Number(n) > 0 ? formatQty(n) : "0");
 
 /** Keterangan sesi: penutupan yang terhenti di tengah (tombol untuk menuntaskannya), yang belum selesai beserta opname lanjutannya
  *  (`onBuka` = tombol membukanya), dan barang PT lain yang tidak ditampilkan untuk peran yang bekerja per PT. */
@@ -17,7 +17,7 @@ export function CatatanOpname({ session, onBuka, testId = "opname-catatan" }) {
   const { terhenti, barang_pt_lain: lain, tindak_lanjut: lanjut, lanjutan } = session || {};
   if (!terhenti && !lain && !lanjut?.kalimat && !lanjutan) return null;
   return (
-    <div className="grid gap-1 text-fs-12" data-testid={testId}>
+    <div className="grid gap-1 text-fs-13" data-testid={testId}>
       {terhenti && (
         <p className="font-semibold text-kn-warning-text" data-testid={`${testId}-terhenti`}>
           Penutupannya terhenti di tengah: sebagian stok sudah disesuaikan, sisanya belum.
@@ -37,14 +37,14 @@ export function CatatanOpname({ session, onBuka, testId = "opname-catatan" }) {
 /** Jumlah semua PT untuk satu kolom `per_pt`. */
 export const jumlahPt = (rows, kolom) => (rows || []).reduce((n, r) => n + Number(r[kolom] || 0), 0);
 /** Tulisan kolom selisih: "Cocok" hanya bila memang tidak ada yang berubah atau tertinggal. */
-const tulisSelisih = (r) => (r.selisih > 0 ? `${formatQty(r.selisih)} selisih` : r.belum_ketemu > 0 || r.tertahan > 0 ? "Belum selesai" : r.dihitung > 0 ? "Cocok" : "—");
+const tulisSelisih = (r) => (r.selisih > 0 ? `${formatQty(r.selisih)} selisih` : r.belum_ketemu > 0 || r.tertahan > 0 ? "Belum selesai" : r.dihitung > 0 ? "Cocok" : "Belum dihitung");
 
 /** Kode yang ditutup sebagai bukan roll: tidak masuk stok, jadi selalu ditulis lengkap. Yang sempat diukur bertanda kuning. */
 function KodeDitutup({ rows, testId }) {
   if (!rows?.length) return null;
   return (
     <div className="grid gap-1.5" data-testid={testId}>
-      <h3 className="text-fs-13 font-bold">Ditutup sebagai bukan roll ({formatQty(rows.length)})</h3>
+      <h4 className="font-bold">Ditutup sebagai bukan roll ({formatQty(rows.length)})</h4>
       {rows.some((r) => r.diukur > 0) && <p className="text-fs-12 text-kn-warning-text">Yang kuning sempat diukur, jadi barangnya mungkin memang ada. Periksa dulu.</p>}
       {rows.map((r, i) => (
         <div key={`${r.kode}-${i}`} data-testid={`${testId}-${r.kode}`}
@@ -69,7 +69,7 @@ export default function OpnamePerPt({ rows, ditutup, selalu = false, testId = "o
   const adaJurnal = baris.some((r) => (r.journal_ids || []).length > 0);
   return (
     <div className="grid gap-1.5" data-testid={testId}>
-      <h3 className="text-fs-13 font-bold">Hasil per PT</h3>
+      <h4 className="font-bold">Hasil per PT</h4>
       <ResponsiveTable testId={`${testId}-tabel`} rows={baris} rowKey="entity_id" what="hasil per PT" empty="Belum ada barang yang dihitung." cardFields={12}
         columns={[
           { key: "entity_id", header: "PT", mobile: "title", render: (r) => <span className="font-semibold">{entityShortById(entities, r.entity_id)}</span> },
@@ -84,7 +84,7 @@ export default function OpnamePerPt({ rows, ditutup, selalu = false, testId = "o
           ada("hilang") && { key: "hilang", header: "Hilang", align: "right", render: (r) => jumlah(r.hilang) },
           ada("temuan") && { key: "temuan", header: "Roll temuan", align: "right", render: (r) => jumlah(r.temuan) },
           ada("tertahan") && { key: "tertahan", header: "Belum diterapkan", align: "right", render: (r) => jumlah(r.tertahan) },
-          adaJurnal && { key: "jurnal", header: "Jurnal", render: (r) => ((r.journal_ids || []).length ? `${r.journal_ids.length} jurnal tercatat` : "—") },
+          adaJurnal && { key: "jurnal", header: "Jurnal", render: (r) => ((r.journal_ids || []).length ? `${r.journal_ids.length} jurnal tercatat` : "Tidak ada") },
         ].filter(Boolean)} />
       {tutup}
     </div>
@@ -98,13 +98,13 @@ const rp = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
 export function AdjustmentLine({ adj, itemId }) {
   if (!adj) return null;
   if (adj.status === "proses") {
-    return <div data-testid={`cc-adj-${itemId}`} className="mt-1.5 text-fs-12 font-semibold text-kn-warning-text">Belum tuntas diterapkan. Dituntaskan saat opname ini disetujui lagi.</div>;
+    return <div data-testid={`cc-adj-${itemId}`} className="text-fs-13 text-kn-warning-text">Belum tuntas diterapkan. Dituntaskan saat opname ini disetujui lagi.</div>;
   }
   const ok = adj.status === "applied";
   const tanpaNilai = isMasked(adj.value);
   return (
     <div data-testid={`cc-adj-${itemId}`}
-      className={`mt-1.5 rounded border px-2 py-1 text-fs-12 ${ok ? "border-green-200 bg-white text-green-800" : "border-orange-300 bg-orange-50 text-orange-800"}`}>
+      className={`text-fs-13 ${ok ? "text-kn-success-text" : "text-kn-warning-text"}`}>
       Diminta {fmt.format(adj.requested)} · diterapkan {fmt.format(adj.applied)}
       {!ok && <b> · belum terterapkan {fmt.format(adj.unresolved)}</b>}
       {!tanpaNilai && <span>{" · "}nilai Rp {rp.format(Math.abs(adj.value || 0))}</span>}

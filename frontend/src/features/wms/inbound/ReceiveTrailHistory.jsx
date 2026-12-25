@@ -12,10 +12,10 @@ import { formatQty } from "../../../utils/formatters";
 export default function ReceiveTrailHistory({ task, tone = "neutral" }) {
   const logs = task?.scan_log || [];
   if (!logs.length) return null;
-  const border = tone === "success" ? "border-green-200" : "border-[#EFF0F2]";
+  const border = tone === "success" ? "border-kn-divider" : "border-kn-divider";
   return (
     <div data-testid="receive-trail-history" className="text-left">
-      <p className="mb-1 inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]">
+      <p className="mb-1 inline-flex items-center gap-1 text-fs-12 font-bold text-kn-text-2">
         <History size={11} /> Riwayat penerimaan ({logs.length})
       </p>
       <div className="space-y-0.5">
@@ -24,8 +24,8 @@ export default function ReceiveTrailHistory({ task, tone = "neutral" }) {
           return (
             <div key={log.id || i} data-testid={`receive-trail-row-${i}`}
               className={`border-t ${border} py-1`}>
-              <div className="flex items-center justify-between gap-2 text-[10.5px]">
-                <span className="truncate text-[#6B6B73]">
+              <div className="flex items-center justify-between gap-2 text-fs-12">
+                <span className="truncate text-kn-text-2">
                   {log.roll_id || log.batch || log.lot || log.actor || log.scanned_by || "—"}
                 </span>
                 <span className="shrink-0 font-semibold tabular-nums">
@@ -34,15 +34,15 @@ export default function ReceiveTrailHistory({ task, tone = "neutral" }) {
               </div>
               {tr && (
                 <div data-testid={`receive-trail-detail-${i}`}
-                  className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-[#0058CC]">
+                  className="mt-0.5 flex flex-wrap items-center gap-1 text-fs-12 text-kn-action">
                   <span className="font-semibold tabular-nums">
                     {formatQty(tr.doc_qty)} {tr.doc_uom}
                   </span>
-                  <ArrowRight size={9} className="text-[#8E8E93]" />
+                  <ArrowRight size={9} className="text-kn-text-2" />
                   <span className="font-bold tabular-nums">
                     {formatQty(tr.task_qty)} {tr.task_uom}
                   </span>
-                  <span className="text-[#6B6B73]">
+                  <span className="text-kn-text-2">
                     (faktor {Number(tr.factor).toLocaleString("id-ID", { maximumFractionDigits: 6 })}
                     {" · "}{RECEIVE_SOURCE_LABEL[tr.source] || tr.source}
                     {tr.supplier_sku ? ` · ${tr.supplier_sku}` : ""})
