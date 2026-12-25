@@ -1,5 +1,5 @@
 # G2-B — Satu catatan kejadian dokumen dan satu kosakata status
-Status: putaran 5 selesai (temuan peninjau dibetulkan), menunggu tinjauan ulang. Kotak kerjanya sendiri ada di G8-B.
+Status: putaran 6 selesai (temuan peninjau dibetulkan), menunggu tinjauan ulang. Kotak kerjanya sendiri ada di G8-B.
 
 ## Yang berubah untuk pengguna
 - **Jejak Dokumen** punya bagian "Riwayat status": kapan, dari status apa ke apa, oleh siapa, siapa yang memegang sekarang, dan targetnya.
@@ -18,19 +18,27 @@ Status: putaran 5 selesai (temuan peninjau dibetulkan), menunggu tinjauan ulang.
 - `GET /documents/kejadian/{jenis}/{id}` memakai izin dan pagar yang sama dengan Jejak Dokumen. Notifikasi menyimpan
   `doc_type` dan `doc_id`; yang lama dilengkapi saat dibaca. Tidak ada data lama yang dimigrasi.
 
-## Putaran 5: temuan peninjau di peramban
+## Putaran 6: temuan peninjau
 | Temuan | Sesudah dibetulkan |
 |---|---|
-| Baris palsu "tidak tercatat siapa" sesudah "Pasokan berkurang" atau "Tenggat diubah" | kejadian yang tidak memindahkan status tidak pernah lagi dibandingkan dengan status dokumen, di jalur mana pun. Baris palsu yang sudah tersimpan tidak ditampilkan; datanya dibiarkan |
-| Perpanjangan batas tahan tertulis dua kali, "Dibuat" di atas kejadian sesudahnya | satu baris dengan nama pemanjangnya; "Dibuat" selalu paling awal |
-| Tanggal kirim PO diubah "tidak tercatat siapa" | "Tenggat diubah · Budi Santoso · 1 Mar 2027 menjadi 5 Mei 2027. PO diubah: …". Baris lama mengambil nama dan alasannya dari catatan perubahan PO |
-| Kejadian kiriman (G4-A) belum ada di Riwayat pesanan | rencana diubah, ditetapkan, masuk/diubah/keluar/batal perjalanan, surat jalan terbit/batal, berangkat, gagal kirim, diterima sebagian, ongkir dicatat/ditagih/dibatalkan. Masing-masing sekali, juga bila langkahnya terhenti lalu diteruskan |
+| Verifikasi admin sales tertulis "Dipesan · Rina" | baris status hanya bila statusnya benar berpindah, satu aturan untuk semua jenis dokumen. Entri lain di `status_history` tampil sebagai kejadian dengan namanya sendiri ("Diverifikasi admin sales", "Cara pemenuhan ditetapkan", "Catatan"), dan tidak ditulis dua kali bila juga tercatat di `doc_events` |
+| Tanggal kirim PO lama → baru hilang bila statusnya ikut berpindah | satu tulisan mencatat dua-duanya: "Menunggu barang → Menunggu persetujuan" dan "9 Des 2026 menjadi 14 Jan 2027" |
+| PO diterima sebagian: tiap perubahan menambah dua baris bolak-balik | PO yang diubah atau disetujui ulang tidak lagi singgah di "Menunggu barang"; status tetap = tidak ada baris. Biaya dan perkiraan pesanan khususnya tetap disamakan |
+| Dua layar meminta data yang ditolak server | daftar pemasok (Produk & Harga) dan Pusat Pengaturan (Batas retur umum) hanya diminta pemegang izinnya; saringan pemasok tidak ditawarkan tanpa izin |
+| Surat jalan kirim balik dari retur tidak ada di pesanan asal | tampil sebagai "Surat jalan terbit", dengan nomor retur, jumlah roll, dan tujuannya |
 
-- Nominal ongkir tidak ditulis di Riwayat, karena hanya untuk yang boleh membuka Logistik.
-- Belum: surat jalan pengganti dari retur tidak masuk Riwayat pesanan asalnya. Tingkat persetujuan pesanan penjualan dikerjakan G2-D.
-- Uji: 15 uji baru, 15 merah di kode lama. 133 uji unit ini lulus, juga uji terkait: kiriman G4-A 44; batas tahan, tahan gudang, dan amandemen PO 78;
-  tahan mati, permintaan, janji, dan tugas otomatis 157; tahan bayar, surat jalan, dan gudang 139. `verify_pintu_status` hijau.
-- Dilihat di peramban 1366 px dan HP (Jejak Dokumen pesanan dan PO): tidak ada geser samping, tombol HP 44 px.
+- Entri lama yang bukan perpindahan di data uji: 78 verifikasi (78 dari 78 pesanan yang punya riwayat), 1 keputusan pemenuhan, 3 catatan
+  "Disetujui tingkat 1" di pesanan khusus; koleksi lain 0. Datanya tidak diubah, hanya cara membacanya.
+- Uji: 13 uji baru (11 merah di kode lama; dua lainnya menjaga biaya pesanan khusus dan entri "Jumlah disesuaikan") dan 5 uji layar (2 merah).
+  379 uji server terkait lulus: unit ini, amandemen PO, retur, pesanan khusus, kirim, batas tahan, permintaan perubahan. `verify_pintu_status` hijau.
+- Dilihat di server dan peramban: 133 pesanan tanpa baris status palsu; PO 1366 px, pesanan 1366 px dan HP; tidak ada permintaan yang ditolak.
+- Belum: penerimaan barang berikutnya pada PO terima sebagian masih mencatat "Sedang diterima" lalu "Diterima sebagian". Tingkat persetujuan
+  pesanan penjualan dikerjakan G2-D.
+
+## Putaran 5: temuan peninjau di peramban
+Baris palsu "tidak tercatat siapa" tidak lahir dan tidak tampil lagi · perpanjangan batas tahan satu baris, "Dibuat" selalu paling awal · tanggal
+kirim PO menyebut pengubah dan alasannya · kejadian kiriman (G4-A) masuk Riwayat pesanan sekali, juga bila langkahnya diteruskan · nominal ongkir
+tidak ditulis di Riwayat, karena hanya untuk yang boleh membuka Logistik.
 
 ## Putaran 4: temuan peninjau
 SPK makloon, kwitansi, surat jalan, dan persetujuan PO bertingkat menyebut pelaku sebenarnya · tindakan sistem memakai pelaku "Sistem", pemicunya
