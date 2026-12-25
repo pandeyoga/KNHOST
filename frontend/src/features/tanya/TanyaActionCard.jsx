@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Clock3, ExternalLink, Hourglass, Loader2, Repeat, UserCheck, Wand2, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock3, Hourglass, Loader2, Repeat, UserCheck, Wand2, XCircle } from "lucide-react";
+import Button from "../../components/Button";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import { useAppNav } from "../../context/AppNavContext";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { toast } from "../../hooks/use-toast";
@@ -120,24 +122,19 @@ function PlanValue({ row, value }) {
   return <span>{String(value)}</span>;
 }
 
+const KOLOM_RENCANA = [
+  { key: "label", header: "Hal", wrap: true, render: (r) => r.label },
+  { key: "before", header: "Sekarang", wrap: true, render: (r) => <PlanValue row={r} value={r.before} /> },
+  { key: "after", header: "Sesudah", wrap: true, render: (r) => <PlanValue row={r} value={r.after} /> },
+];
+
 function PlanTable({ plan }) {
   const rows = plan?.rows || [];
   return (
     <div className="tanya-plan" data-testid="tanya-card-plan">
       <div className="tanya-kicker">Rencana</div>
       {rows.length > 0 && (
-        <table className="data-table head-wrap tanya-plan-table">
-          <thead><tr><th>Hal</th><th>Sekarang</th><th>Sesudah</th></tr></thead>
-          <tbody>
-            {rows.map((r, i) => (
-              <tr key={i} data-testid={`tanya-card-row-${i}`}>
-                <td>{r.label}</td>
-                <td><PlanValue row={r} value={r.before} /></td>
-                <td><PlanValue row={r} value={r.after} /></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <ResponsiveTable mode="table" what="rencana" columns={KOLOM_RENCANA} rows={rows.map((r, i) => ({ ...r, id: i }))} rowTestId={(r) => `tanya-card-row-${r.id}`} />
       )}
       {plan?.note && <p className="tanya-action-hint" data-testid="tanya-card-note">{plan.note}</p>}
     </div>
@@ -168,11 +165,9 @@ function CardOutcome({ doc }) {
         )}
         {link.view && canOpen(link.view) && (
           <div>
-            <button type="button" className="secondary-button btn-sm" data-testid="tanya-card-open"
+            <Button kecil testId="tanya-card-open"
               onClick={() => go(link.view, { preset: link.tab ? { tab: link.tab } : undefined,
-                focus: link.focus_id ? { type: link.focus_type, id: link.focus_id, number: link.number || d?.number } : undefined })}>
-              <ExternalLink size={14} aria-hidden="true" /> Buka dokumen
-            </button>
+                focus: link.focus_id ? { type: link.focus_type, id: link.focus_id, number: link.number || d?.number } : undefined })}>Buka dokumen</Button>
           </div>
         )}
       </div>
@@ -249,24 +244,14 @@ function SecondPanel({ doc, proposalId, ptName, onDone }) {
           </label>
         </div>
         <div className="tanya-answer-actions tanya-action-buttons">
-          <button type="button" className="primary-button btn-sm" disabled={busy} data-testid="tanya-card-second-approve"
-            onClick={approve}>
-            {busy ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={14} aria-hidden="true" />}
-            Setujui dan jalankan
-          </button>
-          <button type="button" className="secondary-button btn-sm" disabled={busy || !rejectOk} data-testid="tanya-card-second-reject"
-            onClick={() => run(() => secondAction(proposalId, "reject", reason.trim()), "Kartu ditolak")}>
-            <XCircle size={14} aria-hidden="true" /> Tolak
-          </button>
+          <Button jenis="utama" kecil sibuk={busy} testId="tanya-card-second-approve" onClick={approve}>Setujui dan jalankan</Button>
+          <Button kecil disabled={busy || !rejectOk} testId="tanya-card-second-reject" onClick={() => run(() => secondAction(proposalId, "reject", reason.trim()), "Kartu ditolak")}>Tolak</Button>
           {!rejectOk && <p className="tanya-action-hint" data-testid="tanya-card-second-hint">Tulis alasan (minimal 10 huruf) untuk menolak.</p>}
         </div>
       </>) : (
         <div className="tanya-answer-actions tanya-action-buttons">
           {doc.is_maker && (
-            <button type="button" className="secondary-button btn-sm" disabled={busy} data-testid="tanya-action-dismiss"
-              onClick={() => run(() => dismissAction(proposalId), "Kartu ditarik")}>
-              <XCircle size={14} aria-hidden="true" /> Abaikan
-            </button>
+            <Button kecil disabled={busy} testId="tanya-action-dismiss" onClick={() => run(() => dismissAction(proposalId), "Kartu ditarik")}>Abaikan</Button>
           )}
           <p className="tanya-action-hint" data-testid="tanya-card-second-block">
             {doc.is_maker ? "Kartu ini dijalankan sesudah orang lain yang berwenang menyetujuinya." : doc.second_block}
@@ -378,15 +363,8 @@ function ActionCardV2({ doc, setDoc, proposalId, onChanged }) {
       )}
       {pending ? (
         <div className="tanya-answer-actions tanya-action-buttons">
-          <button type="button" className="primary-button btn-sm" disabled={busy || !!blocked} data-testid="tanya-action-confirm"
-            onClick={approve}>
-            {busy ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={14} aria-hidden="true" />}
-            Setujui dan jalankan
-          </button>
-          <button type="button" className="secondary-button btn-sm" disabled={busy} data-testid="tanya-action-dismiss"
-            onClick={() => run(() => dismissAction(proposalId), "Kartu diabaikan")}>
-            <XCircle size={14} aria-hidden="true" /> Abaikan
-          </button>
+          <Button jenis="utama" kecil sibuk={busy} disabled={!!blocked} testId="tanya-action-confirm" onClick={approve}>Setujui dan jalankan</Button>
+          <Button kecil disabled={busy} testId="tanya-action-dismiss" onClick={() => run(() => dismissAction(proposalId), "Kartu diabaikan")}>Abaikan</Button>
           {blocked && <p className="tanya-action-hint" data-testid="tanya-action-pt-hint">{blocked}</p>}
           {doc.second_preview && (
             <p className="tanya-action-hint" data-testid="tanya-card-second-preview">
@@ -442,15 +420,8 @@ export function TanyaActionCard({ proposalId, initial = null, onChanged }) {
       {doc.type === "draft_po" ? <PoLines pos={doc.payload.pos} qty={qty} setQty={setQty} editable={pending} /> : <Reminders items={doc.payload.reminders} />}
       {pending ? (
         <div className="tanya-answer-actions tanya-action-buttons">
-          <button type="button" className="primary-button btn-sm" disabled={busy || wrongPt} data-testid="tanya-action-confirm"
-            onClick={() => act(() => confirmAction(proposalId, doc.type === "draft_po" ? edits() : null), "Tindakan dijalankan")}>
-            {busy ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={14} aria-hidden="true" />}
-            {doc.type === "draft_po" ? "Setujui & buat PO" : "Setujui & kirim ke sales"}
-          </button>
-          <button type="button" className="secondary-button btn-sm" disabled={busy} data-testid="tanya-action-dismiss"
-            onClick={() => act(() => dismissAction(proposalId), "Draf diabaikan")}>
-            <XCircle size={14} aria-hidden="true" /> Abaikan
-          </button>
+          <Button jenis="utama" kecil sibuk={busy} disabled={wrongPt} testId="tanya-action-confirm" onClick={() => act(() => confirmAction(proposalId, doc.type === "draft_po" ? edits() : null), "Tindakan dijalankan")}>{doc.type === "draft_po" ? "Setujui & buat PO" : "Setujui & kirim ke sales"}</Button>
+          <Button kecil disabled={busy} testId="tanya-action-dismiss" onClick={() => act(() => dismissAction(proposalId), "Draf diabaikan")}>Abaikan</Button>
           {wrongPt && <p className="tanya-action-hint" data-testid="tanya-action-pt-hint">Pindah ke {ptName} untuk menyetujui.</p>}
         </div>
       ) : <Outcome doc={doc} />}

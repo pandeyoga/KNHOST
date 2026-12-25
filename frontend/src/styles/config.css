@@ -741,14 +741,9 @@
 .cfg-role-line-clamp { display: block; min-width: 0; flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cfg-role-more > summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--kn-action); width: fit-content; }
 .cfg-role-more[open] > summary { margin-bottom: 4px; }
-/* G7-L6 — di HP editor hak akses memenuhi layar; tiap modul: nama di atas, tiga tingkat bertulisan di bawahnya (dulu nama
+/* G7-L6 — di HP tiap modul: nama di atas, tiga tingkat bertulisan di bawahnya (dulu nama
    modul terjepit jadi satu huruf per baris dan tombol tutupnya terpotong). */
 @media (max-width: 760px) {
-  .modal-card.cfg-role-editor { width: 100vw !important; max-width: none !important; height: 100dvh; max-height: 100dvh; margin: 0; padding: 0; border-radius: 0; }
-  .modal-overlay:has(> .cfg-role-editor) { padding: 0; }
-  .cfg-role-editor-kepala { flex-wrap: wrap; position: relative; padding-right: 64px !important; min-height: 60px; }
-  .cfg-role-editor-kepala > h3 { flex: 1 1 calc(100% - 28px); font-size: 16px; }
-  .cfg-role-editor-kepala > .icon-button { position: absolute; top: 8px; right: 12px; }
   .cfg-mx-head { display: none; }
   .cfg-mx-row { grid-template-columns: minmax(0, 1fr) 44px; row-gap: 4px; padding: 8px 8px 8px 12px; }
   .cfg-mx-row > :first-child { grid-column: 1 / -1; font-size: 14px; }
