@@ -94,7 +94,18 @@ async def _samakan_biaya_khusus(po: Dict[str, Any]) -> None:
 async def recompute_po_status(po_id: str) -> bool:
     """Depth 1A — hitung status PO dari received_qty tiap item; True bila statusnya berpindah.
     Tidak menimpa status terminal (cancelled/rejected/closed_short/completed), dan tidak melewati persetujuan yang belum diberikan
-    (G1-H): barang yang datang selagi PO menunggu persetujuan dihitung saat PO itu disetujui."""
+    (G1-H): barang yang datang selagi PO menunggu persetujuan dihitung saat PO itu disetujui.
+    G7-T3 — ditulis hanya di atas status dan barang yang dihitung; berubah di selanya (dibatalkan, diubah, diterima lagi) → dihitung ulang."""
+    for _ in range(20):
+        pindah = await _hitung_status_po(po_id)
+        if pindah is not None:
+            return pindah
+    logger.warning("[recompute_po_status] PO %s terus berubah, statusnya dihitung pada penerimaan berikutnya", po_id)
+    return False
+
+
+async def _hitung_status_po(po_id: str) -> Optional[bool]:
+    """Sekali hitung. None = PO berubah di sela hitungan, belum ada yang ditulis."""
     po = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0})
     if not po or po.get("status") in TERMINAL_PO_STATUSES or po.get("status") == "waiting_approval":
         return False
@@ -126,8 +137,9 @@ async def recompute_po_status(po_id: str) -> bool:
             update_ops["$push"] = {"timeline": timeline_entry(
                 "received", "Barang diterima sebagian", "Sistem",
                 f"Diterima {total_received:g}")}
-        await pintu_status.tulis("purchase_orders", {"id": po_id}, update_ops,
-                                 tanpa_syarat="status turunan dari jumlah diterima, dihitung ulang sesudah tiap penerimaan")
+        tertulis = await pintu_status.tulis("purchase_orders", {"id": po_id, "status": po.get("status"), "items": items}, update_ops)
+        if not tertulis.modified_count:
+            return None
         await _samakan_biaya_khusus(po)
         from services.special_order_fulfillment import pesanan_khusus_po
         for od_id in (pesanan_khusus_po(po) if new_status == "completed" else []):   # G6-A — PO gabungan: tiap pesanannya

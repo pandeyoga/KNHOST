@@ -43,3 +43,25 @@ async def test_penerimaan_berikutnya_tidak_menambah_baris_riwayat(klien, kepala_
     assert await _terima(klien, kepala_admin, db, *po, 20) == ("partial", 60, awal)
     assert await _terima(klien, kepala_admin, db, *po, 20) == ("partial", 80, awal)
     assert await _terima(klien, kepala_admin, db, *po, 20) == ("completed", 100, awal + 1)
+
+
+@pytest.mark.parametrize("disela,akhir", [
+    ({"status": "cancelled"}, "cancelled"),                 # dibatalkan orang lain
+    ({"status": "waiting_approval"}, "waiting_approval"),   # diubah, menunggu persetujuan lagi
+    ({"items.0.received_qty": 100.0}, "completed"),         # penerimaan lain melengkapi
+    ({"items.0.quantity": 40.0}, "completed"),              # jumlah pesanannya diturunkan
+])
+async def test_po_berubah_di_sela_hitungan_status(db, monkeypatch, disela, akhir):
+    """Status dari jumlah diterima hanya ditulis di atas isi yang dihitung; isinya berubah di sela → dihitung ulang."""
+    from routers import purchase_orders as rpo
+    po, *_ = await _po(db)
+    await db.purchase_orders.update_one({"id": po}, {"$set": {"items.0.received_qty": 40.0}})
+    asli, sekali = rpo.get_effective_settings, [disela]
+
+    async def atur(*a, **k):
+        if sekali:
+            await db.purchase_orders.update_one({"id": po}, {"$set": sekali.pop()})
+        return await asli(*a, **k)
+    monkeypatch.setattr(rpo, "get_effective_settings", atur)
+    await rpo.recompute_po_status(po)
+    assert (await db.purchase_orders.find_one({"id": po}))["status"] == akhir
