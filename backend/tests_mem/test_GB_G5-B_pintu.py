@@ -243,21 +243,21 @@ async def test_pengisian_yang_galat_melepas_lagi_dan_tidak_mengunci(klien, db, h
 
 
 # ── butir 4: roll yang lepas dari pesanan batal ─────────────────────────────────────────────────────────────────────
-@pytest.mark.parametrize("cara,b_dapat,c_dapat", [("batal", 250, 50), ("turun", 200, 0)])
+@pytest.mark.parametrize("cara,b_dapat,c_dapat", [("batal", 250, 50), ("turun", 100, 0)])
 async def test_roll_yang_lepas_ditawarkan_ke_pending_tertua(klien, db, h, siap, tanpa_qc, cara, b_dapat, c_dapat):
-    """A memegang 300. A batal (300 lepas) atau turun ke 100 (200 lepas) → B 250 dulu, baru C 100, lalu pesanan baru."""
+    """A memegang 300. A batal (300 lepas) atau turun ke 200 (100 lepas) → B 250 dulu, baru C 100, lalu pesanan baru."""
     from services import so_override_service as ov
     po = await _po(db, siap, 300, "2027-01-05")
     a = await _pending(klien, h, siap["a"], siap, 300)
     b = await _pending(klien, h, siap["b"], siap, 250)
     c = await _pending(klien, h, siap["x"], siap, 100)
-    for n in (100, 200):   # dua roll: basis data tiruan tidak bisa memotong roll yang sudah dipegang (satu roll diuji di yang asli)
+    for n in (100, 200):   # yang lepas tepat satu roll: basis data tiruan tidak bisa memotong roll yang dipegang (diuji di yang asli)
         await _tiba(klien, h, db, siap, po, n)
     assert await _lihat(klien, h, a) == (300, 0, 0) and await _lihat(klien, h, b) == (0, 0, 250)
     if cara == "batal":
         await _kirim(klien, h, f"/sales-orders/{a['id']}/cancel", {"reason": "toko tidak jadi"})
     else:
-        await ov.apply(a["id"], {"lines": [{"product_id": siap["pid"], "quantity": 100}], "note": "toko mengurangi pesanan"}, PELAKU)
+        await ov.apply(a["id"], {"lines": [{"product_id": siap["pid"], "quantity": 200}], "note": "toko mengurangi pesanan"}, PELAKU)
     baru = await _pending(klien, h, siap["x"], siap, 50)
     assert [(await _lihat(klien, h, x))[0] for x in (b, c, baru)] == [b_dapat, c_dapat, 0]
 
