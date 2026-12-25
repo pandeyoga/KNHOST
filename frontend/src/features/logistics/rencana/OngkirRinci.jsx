@@ -109,7 +109,7 @@ function KirimanOngkir({ d, x, boleh, onTagih, onBatal, onLanjut }) {
   return (
     <li className="grid gap-1 border-t border-kn-divider py-3 first:border-t-0 first:pt-0" data-testid={`ongkir-rinci-${x.order_number}`}>
       <p className="flex flex-wrap items-baseline justify-between gap-2 text-fs-14 text-kn-text"><b className="font-medium">{x.customer_name}</b><span className="tabular-nums">{formatCurrency(x.amount)}</span></p>
-      <p className="text-fs-12 text-kn-text-2">{[x.order_number, x.shipment_nos.join(", "), x.ditanggung === "pelanggan" ? "Ditanggung pelanggan" : "Ditanggung kita"].join(" · ")}</p>
+      <p className="text-fs-12 text-kn-text-2">{[x.order_number, x.shipment_nos.join(", "), x.gagal && "Gagal kirim", x.ditanggung === "pelanggan" ? "Ditanggung pelanggan" : "Ditanggung kita"].filter(Boolean).join(" · ")}</p>
       {x.nota && (
         <p className="flex flex-wrap items-center gap-2 text-fs-13 text-kn-text">
           <span>{x.nota.di_faktur ? "Masuk faktur pesanan" : "Nota tersendiri"} · {x.nota.number} · {formatCurrency(x.nota.net + x.nota.ppn)}</span>
@@ -118,7 +118,8 @@ function KirimanOngkir({ d, x, boleh, onTagih, onBatal, onLanjut }) {
         <p className="flex flex-wrap items-center gap-2 text-fs-13 text-kn-warning-text" role="status">
           <span>{x.nota.belum_tuntas === "batal" ? "Pembatalannya belum selesai dicatat." : "Tagihannya belum selesai dicatat."}</span>
           {boleh && <Button kecil onClick={() => onLanjut(x)} testId={`ongkir-lanjut-${x.order_number}`}>Selesaikan</Button>}</p>)}
-      {menunggu && (d.tagih_aktif
+      {menunggu && x.pesanan_batal && <p className="text-fs-12 text-kn-text-2" data-testid={`ongkir-pesanan-batal-${x.order_number}`}>Pesanannya dibatalkan, jadi ongkirnya menjadi biaya kita.</p>}
+      {menunggu && !x.pesanan_batal && (d.tagih_aktif
         ? boleh && <Button kecil className="justify-self-start" onClick={() => onTagih(x)} testId={`ongkir-tagihkan-${x.order_number}`}>Tagihkan ke pelanggan</Button>
         : <p className="text-fs-12 text-kn-text-2" data-testid="ongkir-tagih-mati">Penagihan ongkir belum dinyalakan untuk {d.entity_name}.</p>)}
     </li>

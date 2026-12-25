@@ -26,7 +26,7 @@ COLL = "logistics_deliveries"
 ARMADA = ("mode", "vehicle_id", "vehicle_plate", "driver_user_id", "driver_name", "courier_name", "service_level", "tracking_no",
           "ekspedisi_id")
 _TIDAK_IKUT = ("_id", "digantikan", "loaded_at", "departed_at", "delivered_at", "completed_at", "route_order", "fail_reason", "pod",
-              "sj_gagal", "truk_gagal")
+              "sj_gagal", "truk_gagal", "angkut_gagal")
 
 
 def bisa(d: Dict[str, Any]) -> bool:
