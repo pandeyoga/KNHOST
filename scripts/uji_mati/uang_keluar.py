@@ -1,0 +1,65 @@
+"""Titik mati alur keuangan (G7-T3 butir 10), `kill -9` dan MongoDB asli. Skenarionya di `keuangan.py`.
+    uang_keluar.py <skenario> [k,k,…]          server mati sebelum tiap tulisan
+    uang_keluar.py balap <skenario> [putaran]  dua proses server menerima perintah yang sama bersamaan"""
+import sys
+import threading
+
+from alur import call
+from keuangan import KSC, S, dunia
+from mati import Server, mdb, neraca, pendek, tiap_titik, tok
+
+
+def jalan(g):
+    """Jalankan pembangkit penyiapan: tiap `(metode, alamat, isi)` dikirim ke server sehat."""
+    try:
+        x = next(g)
+        while True:
+            st, isi = call(*x, ent=KSC)
+            if st not in (200, 201):
+                raise RuntimeError((x[:2], st, pendek(isi, 500)))
+            x = g.send(isi)
+    except StopIteration as e:
+        return e.value
+
+
+W = jalan(dunia(mdb))
+
+
+def balap(nama, n):
+    siap, aksi, lihat = S[nama]
+    dua, buruk, patokan = [Server(), Server()], 0, None
+    tok("admin")
+    for p in range(n):
+        c = jalan(siap(mdb, W))
+        jalur, isi, *_ = aksi(c)
+        jawab = [None, None]
+
+        def kirim(i, jalur=jalur, isi=isi, jawab=jawab):
+            jawab[i] = dua[i]("POST", jalur, isi, ent=KSC)
+        ts = [threading.Thread(target=kirim, args=(i,)) for i in (0, 1)]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+        z = lihat(mdb, c)
+        patokan = patokan or z
+        ok = z == patokan and 200 in [j[0] for j in jawab]
+        buruk += not ok
+        print(f"{'OK ' if ok else 'BURUK'} {p + 1:2} {[j[0] for j in jawab]} {'' if ok else pendek(z, 500) + ' ' + pendek([j[1] for j in jawab], 300)}", flush=True)
+    neraca(KSC)
+    [s.tutup() for s in dua]
+    print(f"== balap {nama}: {pendek(patokan, 300)} {'LULUS' if not buruk else str(buruk) + ' BURUK'}", flush=True)
+    return buruk
+
+
+if sys.argv[1] == "balap":
+    sys.exit(bool(balap(sys.argv[2], int(sys.argv[3]) if sys.argv[3:] else 24)))
+buruk = 0
+for nama in sys.argv[1].split(","):
+    siap, aksi, lihat = S[nama]
+
+    def kirim(c, aksi=aksi):
+        jalur, isi, *kunci = aksi(c)
+        return "POST", jalur, isi, {"ent": KSC, **({"key": kunci[0]} if kunci else {})}
+    buruk += tiap_titik(nama, lambda siap=siap: jalan(siap(mdb, W)), kirim, lambda c, lihat=lihat: lihat(mdb, c),
+                        [int(x) for x in sys.argv[2].split(",")] if sys.argv[2:] else None)
+neraca(KSC)
+sys.exit(bool(buruk))
