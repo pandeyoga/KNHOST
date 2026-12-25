@@ -1652,9 +1652,9 @@ async def record_service_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     from services import atomic_claim as _saga
     if _lanjut:   # G7-T
         from services import niat as _niat
-        await _niat.ambil_kunci("makloon_orders", order, "makloon_record_service")
+        _lk = await _niat.ambil_kunci("makloon_orders", order, "makloon_record_service")
     else:
-        await _saga.claim("makloon_orders", mko_id, "makloon_record_service", actor=actor_name, niat=_isian,
+        _lk = await _saga.claim("makloon_orders", mko_id, "makloon_record_service", actor=actor_name, niat=_isian,
                           precondition={"steps": {"$elemMatch": {"seq": step["seq"], "status": "pending"}}})
     _lama = await db.vendor_bills.find_one(   # G7-T — tagihan dari proses yang mati di tengah
         {"makloon_order_id": mko_id, "step_seq": seq, "service_only": True, "status": {"$in": ["posted", "awaiting_invoice"]}},
@@ -1719,7 +1719,8 @@ async def record_service_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     order["updated_at"] = now_iso()
     order.pop("saga_lock", None)
     await _release_leftover_reservation(order, actor_name)   # G7-T — sebelum kuncinya dilepas (tulisan akhir di bawah)
-    await pintu_status.tulis("makloon_orders", {"id": mko_id}, _tulisan_akhir_saga(order, tl_awal), aktor=actor_name)   # G4 MT I-1 — terarah
+    await pintu_status.tulis("makloon_orders", {"id": mko_id, **_saga.milik(_lk)}, _tulisan_akhir_saga(order, tl_awal),
+                             aktor=actor_name)   # G4 MT I-1 — terarah
     await _saga.release("makloon_orders", mko_id)   # tulisan akhir sudah mencabut kunci; jaga-jaga
     await _post_step_gl(order, step)
     return safe_doc(order)
@@ -2775,13 +2776,13 @@ async def return_cancelled_material(mko_id: str, seq: int, *, reason: str, roll_
     token = (order.pop(_claim.LOCK, None) or {}).get("token", "")
     try:
         return await _return_material_locked(order, mko_id, seq, reason=reason, roll_ids=roll_ids,
-                                             partial=partial, actor_name=actor_name)
+                                             partial=partial, actor_name=actor_name, token=token)
     finally:
         await _claim.release("makloon_orders", mko_id, token)
 
 
 async def _return_material_locked(order: Dict[str, Any], mko_id: str, seq: int, *, reason: str,
-                                  roll_ids: Optional[List[str]], actor_name: str,
+                                  roll_ids: Optional[List[str]], actor_name: str, token: str,
                                   partial: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     import hashlib
     tl_awal = len(order.get("timeline") or [])   # G4 MT I-1 — potret hasil klaim
@@ -2863,7 +2864,8 @@ async def _return_material_locked(order: Dict[str, Any], mko_id: str, seq: int, 
         f"({len(moved['roll_ids'])} roll) dari {step.get('makloon_name') or 'mitra'} ke stok"
         + (f" · sisa {round(left, 2)} masih di mitra" if left > 1e-6 else "") + f" — {reason.strip()}")
     order["updated_at"] = now_iso()
-    await pintu_status.tulis("makloon_orders", {"id": mko_id}, _tulisan_akhir_saga(order, tl_awal), aktor=actor_name)   # G4 MT I-1 — terarah
+    await pintu_status.tulis("makloon_orders", {"id": mko_id, f"{_saga.LOCK}.token": token}, _tulisan_akhir_saga(order, tl_awal),
+                             aktor=actor_name)   # G4 MT I-1 — terarah
     await _post_step_gl(order, step)
     return safe_doc(order)
 

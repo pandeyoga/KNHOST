@@ -70,6 +70,7 @@ OPEN_STATUSES: Tuple[str, ...] = (
     STATUS_DELIVERED, STATUS_REVISION,
 )
 TERMINAL_STATUSES: Tuple[str, ...] = (STATUS_APPROVED, STATUS_CANCELLED)
+_BELUM_SELESAI = {"status": {"$nin": list(TERMINAL_STATUSES)}}   # syarat tulis yang mengikuti desain tertaut
 
 TARGET_TYPES: Dict[str, str] = {
     "motif": "Motif",
@@ -125,14 +126,16 @@ async def _load(req_id: str) -> Dict[str, Any]:
 
 
 async def _save(doc: Dict[str, Any], event: str, label: str, actor: Dict[str, Any],
-                note: str = "", **fields: Any) -> Dict[str, Any]:
+                note: str = "", dari: Any = None, **fields: Any) -> Dict[str, Any]:
     """Simpan perubahan + satu baris riwayat. Satu pintu supaya setiap perpindahan
-    status selalu meninggalkan jejak (tanpa ini, papan bergerak tanpa cerita)."""
+    status selalu meninggalkan jejak (tanpa ini, papan bergerak tanpa cerita). G2-C — status hanya berpindah dari status yang
+    tadi diperiksa (`doc`), atau dari syarat `dari` bila yang diperiksa pemanggil lebih longgar; kalah → 409."""
     patch = dict(fields)
     patch["updated_at"] = now_iso()
     entry = timeline_entry(event, label, actor.get("name", ""), note)
     await pintu_status.tulis(COLL, {"id": doc["id"]},
-                             {"$set": patch, "$push": {"history": entry}}, aktor=actor, catatan=note)
+                             {"$set": patch, "$push": {"history": entry}}, aktor=actor, catatan=note,
+                             **({"hanya_dari": dari or doc.get("status")} if "status" in fields else {}))
     from services.special_order_perkiraan import segarkan_dokumen
     await segarkan_dokumen(doc)   # G6-A — perkiraan pesanan khususnya ikut dihitung ulang
     return await get_one(doc["id"])  # type: ignore[return-value]
@@ -533,7 +536,7 @@ async def create_design_from_request(req_id: str, actor: Dict[str, Any], entity_
         fields["started_at"] = now_iso()
     copied = await _propagate_references(doc, actor, [design["id"]])
     fresh = await _save(doc, "design_created", f"Desain {design.get('code')} dibuat dari permintaan",
-                        actor, note=judul + (f" · {copied} referensi ikut" if copied else ""), **fields)
+                        actor, note=judul + (f" · {copied} referensi ikut" if copied else ""), dari=_BELUM_SELESAI, **fields)
     fresh["design"] = design
     return fresh
 
@@ -590,19 +593,20 @@ async def sync_from_design(design: Dict[str, Any], action: str, actor: Dict[str,
     if action == "submit":
         if doc.get("status") == STATUS_APPROVED:
             return
-        await _save(doc, "delivered", f"Hasil diserahkan ({label} · {ronde})", actor, note=note,
+        await _save(doc, "delivered", f"Hasil diserahkan ({label} · {ronde})", actor, note=note, dari=_BELUM_SELESAI,
                     status=STATUS_DELIVERED, delivered_at=now_iso())
     elif action == "request_revision":
         if doc.get("status") == STATUS_APPROVED:
             return
         skor = f" · nilai {score}" if score is not None else ""
-        await _save(doc, "revision", f"Minta revisi ({label}){skor}", actor, note=note,
+        await _save(doc, "revision", f"Minta revisi ({label}){skor}", actor, note=note, dari=_BELUM_SELESAI,
                     status=STATUS_REVISION, reject_reason=(note or "").strip(),
                     decided_by=actor.get("name", ""), decided_at=now_iso(),
                     revision_count=int(doc.get("revision_count") or 0) + 1)
     elif action == "approve":
         skor = f" · nilai {score}" if score is not None else ""
         await _save(doc, "approved", f"Disetujui (ACC) \u2014 {label}{skor}", actor, note=note,
+                    dari={"status": {"$ne": STATUS_CANCELLED}},
                     status=STATUS_APPROVED, decided_by=actor.get("name", ""),
                     decided_at=now_iso(), reject_reason="")
     elif action in ("archive", "reopen", "start_review", "submit_final", "activate", "return_final"):

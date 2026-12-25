@@ -1292,11 +1292,11 @@ async def _batalkan_kwitansi(receipt_id: str, actor: Dict[str, Any], reason: str
         await _preg.durable_receipt_void(r, actor.get("name", "system"))
 
         # SELESAI
-        await pintu_status.tulis("ar_receipts", {"id": receipt_id}, _saga.finish_set({
+        await pintu_status.tulis("ar_receipts", {"id": receipt_id, **_saga.milik(lk)}, _saga.finish_set({
             "status": "void", "voided_by": actor.get("name", ""), "voided_at": now_iso(), "voided_reason": reason,
             "variance.needs_decision": False, "variance.resolved": True,
             "void_intent.status": "done", "void_intent.done_at": now_iso(), "updated_at": now_iso()}),
-            aktor=actor, catatan=reason)
+            aktor=actor, catatan=reason, hanya_dari=lk.get("status"))
     finally:
         await _saga.release("ar_receipts", receipt_id, token)
     out = safe_doc(await db.ar_receipts.find_one({"id": receipt_id}, {"_id": 0}))

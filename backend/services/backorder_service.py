@@ -25,7 +25,7 @@ from typing import Any, Dict, Iterable, List, Optional
 from db import db
 from core_utils import now_iso
 from services import alokasi_pesanan as ap
-from services.atomic_claim import LOCK
+from services.atomic_claim import LOCK, milik
 logger = logging.getLogger(__name__)
 
 
@@ -279,8 +279,8 @@ async def _fill_order_locked(order: Dict[str, Any], product_id: str, owner_entit
     simpan = {"got": round(order_got, 2), "alokasi": [a["id"] for a in new_allocs if a.get("id")], "dari": prev_status}
     if order.get(LOCK):   # satu tulisan dengan pesanannya: pelanjut tahu persis sudah sampai mana
         _bo_set[f"{LOCK}.langkah.simpan"] = simpan
-    await ap.simpan_pesanan({"id": order["id"]}, {"$set": _bo_set, "$push": {"allocations": {"$each": new_allocs}}},
-                            aktor=actor_name, catatan=reason)
+    await ap.simpan_pesanan({"id": order["id"], **milik(order)}, {"$set": _bo_set, "$push": {"allocations": {"$each": new_allocs}}},
+                            aktor=actor_name, catatan=reason, hanya_dari=prev_status)
     await _ekor_isi({**order, "status": new_status, "has_backorder": still_bo}, product_id, simpan, actor_name, reason)
     out["completed"] = not still_bo
     return out

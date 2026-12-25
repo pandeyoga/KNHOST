@@ -9,6 +9,8 @@ import os
 
 # PK-14 — database tiruan tidak mendukung indeks unik parsial: indeks wajib yang tidak terpasang cukup ditulis ke log.
 os.environ["KN_REQUIRED_INDEX_MODE"] = "warn"
+# INV-PUTUS-01 — status yang ditulis tanpa status asal menjadi galat (di produksi: peringatan di log). Lihat `pintu_status`.
+os.environ["KN_PINTU_KETAT"] = "1"
 
 import boot_app  # noqa: E402,F401  — HARUS sebelum modul lain: mengganti klien MongoDB sebelum `db` diimpor
 
@@ -90,6 +92,16 @@ def pytest_collection_modifyitems(config, items):
 @pytest.fixture(scope="session")
 def anyio_backend():
     return "asyncio"
+
+
+@pytest.fixture(autouse=True)
+def _status_selalu_bersyarat():
+    """INV-PUTUS-01 — tulisan status tanpa status asal membuat ujinya merah, juga bila galatnya tertelan `except` di kode."""
+    from services.pintu_status import TANPA_SYARAT
+    TANPA_SYARAT.clear()
+    yield
+    ketahuan, TANPA_SYARAT[:] = list(TANPA_SYARAT), []
+    assert not ketahuan, "Status ditulis tanpa status asal:\n" + "\n".join(sorted(set(ketahuan)))
 
 
 async def _kosongkan_db() -> None:
