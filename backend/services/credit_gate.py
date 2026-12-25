@@ -22,7 +22,7 @@ import contextvars
 import logging
 from typing import Any, Dict, List, Optional, Tuple
 
-from core_utils import from_cents, now_iso, rupiah, safe_doc, to_cents
+from core_utils import from_cents, now_iso, qty_num_id, rupiah, safe_doc, to_cents
 from db import db
 
 logger = logging.getLogger(__name__)
@@ -331,7 +331,7 @@ async def evaluate(*, customer_id: str, entity_id: str, checkpoint: str, order_i
                                days=hari_telat, block_days=block_days, amount=from_cents(lewat_c)))
     if limit_c > 0 and not lewat_plafon and total_c + 0.5 >= ratio * limit_c:
         pct = round(total_c * 100.0 / limit_c)
-        reasons.append(_alasan(MENDEKATI_PLAFON, PERINGATAN, f"Eksposur sudah {pct:g} % dari plafon.", pct=pct))
+        reasons.append(_alasan(MENDEKATI_PLAFON, PERINGATAN, f"Eksposur sudah {qty_num_id(pct)} % dari plafon.", pct=pct))
     if 1 <= hari_telat <= block_days:
         reasons.append(_alasan(TELAT_RINGAN, PERINGATAN, f"Ada tagihan telat {hari_telat} hari senilai "
                                                          f"{rupiah(from_cents(lewat_c))}.",
