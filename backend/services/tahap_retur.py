@@ -8,7 +8,7 @@ Sesudah berhenti, langkah berikutnya hanya tampil bila memang ada kejadiannya (b
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 from services import purchase_return_state as prs
 from services import return_qc2_flow as qflow
@@ -54,6 +54,20 @@ def _sebagian(ret: Dict[str, Any], lewat: tuple) -> str:
     return f"{sudah} dari {semua} roll" if 0 < sudah < semua else ""
 
 
+def _tiba_pertama(ret: Dict[str, Any]) -> Tuple[Dict[str, Any], str]:
+    """(pindai yang pertama kali menerima barangnya, kelanjutannya bila sesudah itu dipindah). Tempat, waktu, dan orang di
+    langkah "Tiba di …" harus dari satu kejadian; gudang sesudahnya disebut di catatan."""
+    pindai = [e for e in ret.get("journey_events") or [] if e.get("stage") in ("received", "arrived", "dispatched")]
+    awal = next((e for e in pindai if e["stage"] != "dispatched"), {})
+    akhir = pindai[-1] if pindai else {}
+    if not awal or akhir is awal:
+        return awal, ""
+    if akhir["stage"] == "dispatched":
+        return awal, f"lalu dikirim ke {akhir['to_warehouse_name']}" if akhir.get("to_warehouse_name") else ""
+    pindah = akhir.get("warehouse_name") and akhir["warehouse_name"] != awal.get("warehouse_name")
+    return awal, f"lalu tiba di {akhir['warehouse_name']}" if pindah else ""
+
+
 def jual(ret: Dict[str, Any], events: List[Dict[str, Any]], hasil: str = "") -> List[Dict[str, Any]]:
     status, tahap, kunci, qc2 = ret.get("status"), ret.get("goods_stage") or "at_customer", kunci_jual(ret), qflow.is_qc2(ret)
     plan, kirim = ret.get("return_plan") or {}, ret.get("return_shipment") or {}
@@ -76,19 +90,25 @@ def jual(ret: Dict[str, Any], events: List[Dict[str, Any]], hasil: str = "") -> 
         dibawa = tiba = periksa = putus = None
     if dibalik:   # langkah barang yang belum terjadi tidak lagi ditunggu
         dibawa, tiba, periksa, putus = (x or None for x in (dibawa, tiba, periksa, putus))
-    gudang = next((e.get("warehouse_name") for e in ret.get("journey_events") or [] if e.get("stage") == "received"), "")
+    awal, lanjut = _tiba_pertama(ret)
+    gudang = awal.get("warehouse_name") or ""
     setuju: Any = "batal" if status == st.REJECTED or (batal and not ret.get("approved_at")) else diputus
-    return _urutkan([
+    out = _urutkan([
         ("diajukan", "Diajukan", "batal" if batal and not ret.get("submitted_at") and not ret.get("approved_at") and status == st.CANCELLED
          else status != st.DRAFT, ""),
         ("disetujui", "Ditolak" if status == st.REJECTED else "Dibatalkan" if batal else "Disetujui", setuju, ret.get("reject_reason") or "" if status == st.REJECTED else ""),
         ("dibawa", DIBAWA.get(plan.get("cara") or kirim.get("method") or "", "Dibawa ke gudang"), dibawa,
          _sebagian(ret, qflow.GOODS_ORDER[1:]) if qc2 else ""),
-        ("tiba", f"Tiba di {gudang}" if gudang else "Tiba di gudang", tiba, _sebagian(ret, qflow.GOODS_ORDER[2:]) if qc2 else ""),
+        ("tiba", f"Tiba di {gudang}" if gudang else "Tiba di gudang", tiba,
+         ", ".join(x for x in (_sebagian(ret, qflow.GOODS_ORDER[2:]) if qc2 else "", lanjut) if x)),
         ("diperiksa", "Diperiksa", periksa, _sebagian(ret, ("qc_done", "done")) if qc2 else ""),
         ("keputusan", "Keputusan barang", putus, _sebagian(ret, ("done",)) if qc2 else ""),
         ("hasil", "Dibatalkan" if dibalik else hasil or "Uang atau barang pengganti", "batal" if dibalik else selesai, ""),
     ], events)
+    for x in out:
+        if x["kunci"] == "tiba" and x["keadaan"] == "selesai" and awal.get("at"):
+            x.update(pada=awal["at"], oleh=awal.get("by") or "")
+    return out
 
 
 def beli(ret: Dict[str, Any], events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

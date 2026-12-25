@@ -119,6 +119,7 @@ async def test_dari_toko_sampai_diperiksa(klien, db, kepala_admin, akun, sesi):
     assert [(y["kunci"], y["keadaan"]) for y in t["tahap"]] == [("diajukan", "selesai"), ("disetujui", "selesai"), ("dibawa", "selesai"), ("tiba", "selesai"),
                                                                 ("diperiksa", "sekarang"), ("keputusan", "nanti"), ("hasil", "nanti")]
     assert next(y["label"] for y in t["tahap"] if y["kunci"] == "tiba") == f"Tiba di {gudang['name']}"
+    assert next(y["catatan"] for y in t["tahap"] if y["kunci"] == "tiba") == f"lalu tiba di {rcm['name']}"
     judul = [e["title"] for e in t["events"]]
     assert judul.index("Penjemputan dijadwalkan") < judul.index("Sopir berangkat") < judul.index("Diambil dari pelanggan") < judul.index("Diterima di gudang")
     assert judul.count("Diambil dari pelanggan") == 1 and "Dibawa sopir" not in judul       # satu kejadian, satu baris

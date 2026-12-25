@@ -145,3 +145,21 @@ async def test_nama_pemasok_di_posisi_ikut_izinnya(klien, db, akun, sesi, peran_
         assert (await klien.get(url, headers=boleh)).json()["posisi"]["teks"] == f"Menuju {nama}"
         r = await klien.get(url, headers=tidak)
         assert r.status_code == 200 and nama not in r.text and r.json()["posisi"]["teks"] == "Menuju pemasok", r.text
+
+
+def test_langkah_tiba_menyebut_tempat_waktu_dan_orang_dari_kejadian_yang_sama():
+    """Ringkasan "Tiba di Jakarta" tidak boleh memakai jam dan nama petugas yang memindai di Rancamalang."""
+    from services import tahap_retur
+    def pindai(stage, gudang, jam, oleh, ke=""):
+        return {"stage": stage, "warehouse_name": gudang, "to_warehouse_name": ke, "at": f"2026-12-25T{jam}:00+00:00", "by": oleh, "roll_ids": ["a"]}
+    def tiba(tahap, *kejadian):
+        ret = {"status": "approved", "flow": "qc2", "approved_at": "x", "goods_stage": tahap, "goods_counts": {tahap: 1}, "journey_events": list(kejadian)}
+        events = [{"tahap": "tiba", "at": e["at"], "by": e["by"], "title": e["stage"]} for e in kejadian if e["stage"] != "picked_up"]
+        x = next(y for y in tahap_retur.jual(ret, events) if y["kunci"] == "tiba")
+        return x["label"], x["pada"][11:16], x["oleh"], x["catatan"]
+    ambil, terima = pindai("picked_up", "", "01:00", "Sopir"), pindai("received", "Jakarta", "02:00", "Eko")
+    kirim, sampai = pindai("dispatched", "Jakarta", "03:00", "Hana", "Rancamalang"), pindai("arrived", "Rancamalang", "04:00", "Gilang")
+    assert tiba("at_warehouse", ambil, terima) == ("Tiba di Jakarta", "02:00", "Eko", "")
+    assert tiba("in_transit", ambil, terima, kirim) == ("Tiba di Jakarta", "02:00", "Eko", "lalu dikirim ke Rancamalang")
+    assert tiba("at_qc", ambil, terima, kirim, sampai) == ("Tiba di Jakarta", "02:00", "Eko", "lalu tiba di Rancamalang")
+    assert tiba("at_qc", sampai) == ("Tiba di Rancamalang", "04:00", "Gilang", "")      # langsung dari toko ke tempat periksa
