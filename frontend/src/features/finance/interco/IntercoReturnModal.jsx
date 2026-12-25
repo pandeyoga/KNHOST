@@ -14,7 +14,7 @@ import { Undo2, AlertTriangle, PackageCheck } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import FormModal from "../../../components/FormModal";
 import DecimalInput from "../../../components/DecimalInput";
-import { formatCurrency, formatQty, isMasked, mulMoney, sumMoney } from "../../../utils/formatters";
+import { formatCurrency, formatQty, isMasked, mulMoney, sumMoney, formatDecimal } from "../../../utils/formatters";
 import { apiErrorText } from "../../../utils/apiError";
 import { moneyPost } from "../../../utils/moneyRequest";
 import useIntentKey from "../../../hooks/useIntentKey";
@@ -219,7 +219,7 @@ export default function IntercoReturnModal({ doc, onClose, onCreated }) {
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3" data-testid="interco-return-totals">
               <Box label="Nilai barang" value={formatCurrency(totals.sub)} />
-              <Box label={`PPN ${info.tax_apply ? `${info.tax_rate}%` : "—"}`} value={formatCurrency(totals.tax)} />
+              <Box label={`PPN ${info.tax_apply ? `${formatDecimal(info.tax_rate)}%` : "—"}`} value={formatCurrency(totals.tax)} />
               <Box label="Utang antar-PT berkurang" value={formatCurrency(totals.total)} />
             </div>
 

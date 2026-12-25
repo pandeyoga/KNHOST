@@ -10,7 +10,7 @@ import Button from "../../../components/Button";
 import KNSelect from "../../../components/KNSelect";
 import StatusBadge from "../../../components/StatusBadge";
 import { apiErrorText } from "../../../utils/apiError";
-import { formatCurrency, formatQty } from "../../../utils/formatters";
+import { formatCurrency, formatQty, formatDecimal } from "../../../utils/formatters";
 import { approveClaim, CLAIM_ACTION_LABELS, CLAIM_STATUS_META, proposeClaim, rejectClaim } from "./makloonApi";
 import { can } from "../../../config/roles";
 import MoneyInput from "../../../components/MoneyInput";
@@ -37,7 +37,7 @@ export default function MakloonClaimPanel({ mkoId, step, currentUser, onDone, on
     return (
       <p className="mt-2 text-fs-13 text-kn-success-text" data-testid={`claim-ok-${step.seq}`}>
         <CheckCircle2 size={14} className="mr-1 inline" aria-hidden="true" />
-        Selisih {variance.variance_pct}% masih dalam toleransi {variance.tolerance_pct}%. Tidak ada klaim.
+        Selisih {formatDecimal(variance.variance_pct)}% masih dalam toleransi {formatDecimal(variance.tolerance_pct)}%. Tidak ada klaim.
       </p>
     );
   }
@@ -104,7 +104,7 @@ export default function MakloonClaimPanel({ mkoId, step, currentUser, onDone, on
       )}
       {(claim.qc_rejects || []).length > 0 && (
         <p className="mt-1 text-fs-13 text-kn-warning-text" data-testid={`claim-qc-rejects-${step.seq}`}>
-          Ditolak QC: {claim.qc_rejects.map((q) => `${q.qty} ${q.unit}${q.reason ? ` (${q.reason})` : ""}`).join(" · ")}
+          Ditolak QC: {claim.qc_rejects.map((q) => `${formatQty(q.qty)} ${q.unit}${q.reason ? ` (${q.reason})` : ""}`).join(" · ")}
         </p>
       )}
       {claim.status === "rejected" && (

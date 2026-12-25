@@ -7,6 +7,7 @@ import { formatQty } from "../inventory/inventoryConstants";
 import { kgPerBaseUnit } from "../../../utils/uom";
 import useDomainEnums from "../../../hooks/useDomainEnums";
 import { parseDecimal } from "../../../utils/decimalInput";
+import { formatDecimal } from "../../../utils/formatters";
 
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 // FASE B/C — berat per 1 BASE UNIT produk (yard ≠ meter!). Memakai util bersama agar
@@ -102,7 +103,7 @@ export default function GRCatchWeightModal({ task, product, rolls, setRolls, onS
         <>
           {task.sku} · {task.product_name} — diterima <b>{formatQty(expected)} {task.unit}</b>
           {kgm > 0
-            ? <span className="ml-1 text-kn-action">· catch-weight aktif: 1 {baseUnit} ≈ {kgm.toFixed(3)} kg</span>
+            ? <span className="ml-1 text-kn-action">· catch-weight aktif: 1 {baseUnit} ≈ {formatDecimal(kgm, 3, 3)} kg</span>
             : <span className="ml-1 text-kn-warning-text">· tanpa faktor kg/m (isi panjang & berat manual)</span>}
         </>
       )}

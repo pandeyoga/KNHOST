@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Check, MapPin, Trash2, AlertTriangle, PenLine, Radio, Printer } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { apiErrorText } from "../../../utils/apiError";
-import { formatQty } from "../../../utils/formatters";
+import { formatQty, formatDecimal } from "../../../utils/formatters";
 import { reprintRollLabel } from "../../../utils/rollLabels";
 import useDomainEnums from "../../../hooks/useDomainEnums";
 import KNSelect from "../../../components/KNSelect";
@@ -180,9 +180,9 @@ export default function ScannedRollRow({ roll, taskUnit, bins = [], tolerance, r
       )}
       {v && (
         <p className={`mt-1 text-fs-12 ${v.flagged ? "text-kn-danger-text" : "text-kn-success-text"}`}>
-          {v.length_pct != null ? `panjang ${v.length_declared} → ${v.length_actual} (${v.length_pct}%)` : ""}
-          {v.weight_pct != null && v.weight_declared > 0 ? ` · berat ${v.weight_declared} → ${v.weight_actual} kg (${v.weight_pct}%)` : ""}
-          {" "}· toleransi {v.tolerance_pct ?? tolerance}%
+          {v.length_pct != null ? `panjang ${formatQty(v.length_declared)} → ${formatQty(v.length_actual)} (${formatDecimal(v.length_pct)}%)` : ""}
+          {v.weight_pct != null && v.weight_declared > 0 ? ` · berat ${formatQty(v.weight_declared)} → ${formatQty(v.weight_actual)} kg (${formatDecimal(v.weight_pct)}%)` : ""}
+          {" "}· toleransi {formatDecimal(v.tolerance_pct ?? tolerance)}%
         </p>
       )}
       {err && <p data-testid={`scanned-roll-error-${roll.id}`} className="mt-1 text-fs-12 font-semibold text-kn-danger-text">{err}</p>}

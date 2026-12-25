@@ -1,6 +1,7 @@
 import { Crown, Plus, Trash2, Users } from "lucide-react";
 import KNSelect from "../../components/KNSelect";
 import DecimalInput from "../../components/DecimalInput";
+import { formatDecimal } from "../../utils/formatters";
 
 /** Validasi tim sales customer (mirror aturan backend). "" = valid. */
 export function customerTeamError(team) {
@@ -11,7 +12,7 @@ export function customerTeamError(team) {
   if (t.some((m) => Number(m.split_pct) <= 0)) return "Setiap anggota harus punya split > 0%.";
   if (t.filter((m) => m.role === "pic").length !== 1) return "Harus ada tepat 1 PIC.";
   const total = Math.round(t.reduce((s, m) => s + Number(m.split_pct || 0), 0) * 100) / 100;
-  if (Math.abs(total - 100) > 0.01) return `Total split harus 100% (kini ${total}%).`;
+  if (Math.abs(total - 100) > 0.01) return `Total split harus 100% (kini ${formatDecimal(total)}%).`;
   return "";
 }
 
@@ -122,7 +123,7 @@ export function CustomerSalesTeam({ salesUsers = [], assignedSalesId = "", assig
 
           <div className="flex items-center justify-between text-fs-12">
             <span className="text-kn-text-2">Total split</span>
-            <span data-testid="customer-team-total" className={`font-bold tabular-nums ${err ? "text-kn-danger-text" : "text-kn-success-text"}`}>{total}%</span>
+            <span data-testid="customer-team-total" className={`font-bold tabular-nums ${err ? "text-kn-danger-text" : "text-kn-success-text"}`}>{formatDecimal(total)}%</span>
           </div>
           {err && <p data-testid="customer-team-error" className="text-fs-12 text-kn-danger-text">{err}</p>}
         </div>

@@ -19,6 +19,7 @@ import KunjunganBerjalan from "./KunjunganBerjalan";
 import MulaiKunjungan from "./MulaiKunjungan";
 import { RencanaTambah, RencanaUbah } from "./RencanaForm";
 import { ambilMinggu, ambilSaya, geserHari, hariIni, jam, lama, lokasiSekarang, namaHari, namaMinggu, seninDari, tujuhHari, urutkanRencana } from "./kunjunganApi";
+import { formatDecimal } from "../../utils/formatters";
 
 const ANTRE = "Sinyal terputus. Kunjungan tersimpan di HP dan terkirim sendiri saat sinyal kembali.";
 
@@ -34,7 +35,7 @@ export function PilihMinggu({ week, onUbah, testId }) {
   );
 }
 
-export const targetHint = (d) => (d.target > 0 ? `Target ${d.target} seminggu, tercapai ${d.percent ?? 0}%` : "Target belum diatur");
+export const targetHint = (d) => (d.target > 0 ? `Target ${d.target} seminggu, tercapai ${formatDecimal(d.percent ?? 0)}%` : "Target belum diatur");
 
 function BarisRencana({ r, kunjungan, bolehMulai, urut, onMulai, onBuka, onGeser, awalan }) {
   const { labelOf } = useDomainEnums();

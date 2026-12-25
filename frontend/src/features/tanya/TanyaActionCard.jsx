@@ -8,7 +8,7 @@ import { toast } from "../../hooks/use-toast";
 import { askConfirm } from "../../services/confirmService";
 import { docStatusLabel } from "../../utils/docStatus";
 import { entityShortById } from "../../utils/entityLabel";
-import { formatCurrency, formatDate, formatDateTime } from "../../utils/formatters";
+import { formatCurrency, formatDate, formatDateTime, formatQty } from "../../utils/formatters";
 import { kpiValueParts } from "../finance/financeShared";
 import { confirmAction, dismissAction, fetchAction, secondAction } from "./tanyaApi";
 import StatusBadge from "../../components/StatusBadge";
@@ -60,7 +60,7 @@ function PoLines({ pos, qty, setQty, editable }) {
             <DecimalInput min="0" className="tanya-action-qty" value={qty[`${pi}-${ii}`] ?? it.quantity}
               aria-label={`Jumlah ${it.product_name}`}
               onChange={(v) => setQty((q) => ({ ...q, [`${pi}-${ii}`]: v }))} data-testid={`tanya-action-qty-${pi}-${ii}`} />
-          ) : <b>{it.quantity}</b>}
+          ) : <b>{formatQty(it.quantity)}</b>}
           <span className="tanya-action-unit">{it.unit} × {formatCurrency(it.price)}</span>
         </div>
       ))}

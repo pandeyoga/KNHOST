@@ -16,6 +16,9 @@ bersama `frontend/src/utils/__tests__/contohAngka.json`). Pembaca lain memberi a
   · nilai awal isian `String(angka)` di berkas yang memakai isian bersama: String(1.234) = "1.234" = seribu lebih → `teksBaku(angka)`.
 Pengecualian beralasan ada di `LAIN`.
 
+Angka yang DITAMPILKAN juga satu bentuk ("233,37 yard", "0,8%"): persen, jumlah bersatuan, dan pecahan ditulis lewat `formatQty`,
+`formatPct`, atau `formatDecimal` (`utils/formatters.js`). `{x.toFixed(2)}`, `{pct}%`, dan `{qty} {unit}` mentah menulis titik.
+
 Pakai:
     python scripts/guardrails/verify_isian_angka.py
     python scripts/guardrails/verify_isian_angka.py --self-test
@@ -92,6 +95,12 @@ RE_NUM = re.compile(r"\b(?:Number|parseFloat)\(\s*\w+\.target\.value")
 RE_BERSAMA = re.compile(r"import (?:DecimalInput|MoneyInput)\b|import \{[^}]*\bAngka\b")
 RE_STRING = re.compile(r"\bString\(\s*(?:\w+(?:\?\.|\.))*\w*" + ANGKA + r"(?:_(?!(?:date|at|id|name|new|type|mode|basis|uom|unit|status|reason|note)(?:_|\b))\w+)?\s*(?:(?:\?\?|\|\|)[^()]*)?\)(?!\s*(?:\.|===|!==|\)\s*\.))", re.I)
 RE_INPUT = re.compile(r"<(?:input|Input)\b")
+_JALUR = r"(?:\w+(?:\?\.|\.))*\w*"
+_CADANGAN = r"(?:\s*(?:\?\?|\|\|)\s*[\d.]+)?\)?(?:\s*(?:\?\?|\|\|)\s*[\d.]+)?\s*\}"
+RE_TETAP = re.compile(r"\.toFixed\([1-4]\)\}")   # 5–6 angka = koordinat peta
+RE_PERSEN = re.compile(r"(?<!=)\{\s*(?:Number\()?" + _JALUR + r"(?:pct|percent|persen|_rate|\bdisc|Rate|Pct)" + _CADANGAN + r"\s?%")
+RE_JUMLAH = re.compile(r"(?<!=)\{\s*(?:Number\()?" + _JALUR + r"(?:qty|quantity|Qty|Quantity)" + _CADANGAN + r"(?=\s+(?:\$?\{|rolls?\b|yards?\b|yd\b|kg\b|meter\b|label\b))")
+RE_UKURAN_LAYAR = re.compile(r"(?:width|height|left|right|top|bottom|flexBasis|color-mix)\b[^,;{}]*[`\"']?\$?$")
 RE_TIPE = re.compile(r"\btype=(?:[\"']number[\"']|\{[^{}]*[\"'`]number[\"'`][^{}]*\})")
 RE_TESTID = re.compile(r"\bdata-testid=(?:\"([^\"]*)\"|\{((?:[^{}]|\{[^{}]*\})*)\})")
 
@@ -110,7 +119,7 @@ def temuan(text: str) -> list[tuple[int, str]]:
 
 def pembaca_lain(rel: str, text: str) -> list[tuple[int, str, str]]:
     """[(nomor baris, jenis, penggantinya)] teks angka yang dibaca atau ditulis di luar pembaca bersama."""
-    if rel in PEMBACA:
+    if rel in PEMBACA or rel == "utils/formatters.js":
         return []
     code, hasil = strip_comments(text), []
     baris = lambda i: code[:i].count("\n") + 1  # noqa: E731
@@ -126,6 +135,9 @@ def pembaca_lain(rel: str, text: str) -> list[tuple[int, str, str]]:
             hasil.append((baris(m.start()), "Number", SARAN))
     for m in re.finditer(r"\bparse(?:Decimal|Money)\(\s*String\(", code):
         hasil.append((baris(m.start()), "String", "berikan nilainya langsung: angka tidak ditafsirkan ulang, String(1.234) terbaca seribu lebih"))
+    for m in (*RE_TETAP.finditer(code), *RE_PERSEN.finditer(code), *RE_JUMLAH.finditer(code)):
+        if not RE_UKURAN_LAYAR.search(code[max(0, m.start() - 60):m.start()]):
+            hasil.append((baris(m.start()), "tampil", f"{m.group(0).strip()}: tulis lewat formatQty, formatPct, atau formatDecimal supaya memakai koma"))
     if RE_BERSAMA.search(code):
         for m in RE_STRING.finditer(code):
             hasil.append((baris(m.start()), "String", f"{m.group(0)}: pakai teksBaku(…) supaya pecahan tiga angka tidak terbaca ribuan"))
@@ -188,6 +200,10 @@ def self_test() -> int:
     cek("angka yang dijadikan teks lalu dibaca ulang tertangkap", jenis("a.jsx", 'parseDecimal(String(qty ?? ""))') == ["String"])
     cek("String(angka) yang bukan nilai isian dibiarkan",
         jenis("a.jsx", awal + "String(amount).trim(); String(unit); String(form.qty) === x; String(b.target_date || 1);") == [] and jenis("a.jsx", "String(row.qty)") == [])
+    cek("angka tampil mentah tertangkap",
+        jenis("a.jsx", "<b>{x.toFixed(2)} kg</b><i>{r.variance_pct}%</i> `${it.quantity} ${it.unit}` <u>{Number(s.warn_pct ?? 0)}%</u> `${r.qty} roll`") == ["tampil"] * 5)
+    cek("angka lewat pembentuk bersama, ukuran di layar, dan nilai atribut dibiarkan",
+        jenis("a.jsx", "{formatPct(r.pct)} {formatQty(r.qty)} {r.unit} <i style={{ width: `${pct}%` }} /> <A qty={r.qty} {...sama} /> ${g.lat.toFixed(6)}, { a: x.toFixed(2) }") == [])
     cek("setiap pengecualian punya alasan", all(a.strip() for t in (BULAT, LAIN) for d in t.values() for a in d.values()))
     print(f"{G if not gagal else R}  SELF-TEST {'HIJAU' if not gagal else 'MERAH'} ({gagal} gagal){X}")
     return gagal

@@ -29,7 +29,8 @@ import KNSelect from "../../../components/KNSelect";
 import DecimalInput from "../../../components/DecimalInput";
 import { BULAN_ID, createEntity, entityTypes, errText, fiscalYearText, NPWP_MESSAGE, npwpValid,
   profileSettingItems } from "./entityApi";
-import { PREVIEW_KINDS, useDocNumberPreview } from "./docNumberPreview";   // KP-T5 — contoh nomor dari server
+import { PREVIEW_KINDS, useDocNumberPreview } from "./docNumberPreview";
+import { formatDecimal } from "../../../utils/formatters";   // KP-T5 — contoh nomor dari server
 
 const STEPS = [
   { key: 1, label: "Identitas" },
@@ -413,7 +414,7 @@ export default function EntityWizard({ entities = [], onClose, onCreated, onDone
                   ["Tahun buku", profile && form.fiscal_year_end_month
                     ? fiscalYearText(form.fiscal_year_end_month) : "Mengikuti pengaturan grup"],
                   ["PT induk (konsolidasi)", form.is_group ? "Ya" : "Tidak"],
-                  ["Persen kepemilikan", form.is_group ? "—" : `${form.ownership_pct} %`],
+                  ["Persen kepemilikan", form.is_group ? "—" : `${formatDecimal(form.ownership_pct)} %`],
                   ["Kode dokumen", effectivePrefix],
                   ["Contoh nomor", contohNomor("so", "SO-00001")],
                 ].map(([k, v]) => (

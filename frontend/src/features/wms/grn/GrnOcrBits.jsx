@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AlertTriangle, GraduationCap, Loader2, RotateCw, ScanText, Split } from "lucide-react";
 import { grnApi } from "./grnApi";
 import DecimalInput from "../../../components/DecimalInput";
+import { formatDecimal } from "../../../utils/formatters";
 
 const PHASES = ["Menyiapkan foto…", "Membaca surat jalan…", "Mencocokkan baris dengan PO…", "Memeriksa angka & total…"];
 const FIELD_LABEL = { dn_number: "Nomor SJ", dn_date: "Tanggal", po_refs: "Nomor PO" };
@@ -104,7 +105,7 @@ export function GrnExtractionNotice({ grn, run }) {
       )}
       {!x.read_failed && runs.length > 0 && (
         <p data-testid="grn-ocr-runs" className="text-fs-12 text-kn-text-2">
-          Dibaca otomatis ({x.prompt_version}) · {runs.map((r) => `${r.role === "second" ? "pembaca kedua" : "pembaca utama"} ${r.model}${r.status !== "ok" ? " gagal" : ""}`).join(" · ")} · biaya US${cost.toFixed(4)}
+          Dibaca otomatis ({x.prompt_version}) · {runs.map((r) => `${r.role === "second" ? "pembaca kedua" : "pembaca utama"} ${r.model}${r.status !== "ok" ? " gagal" : ""}`).join(" · ")} · biaya US${formatDecimal(cost, 4)}
         </p>
       )}
     </div>

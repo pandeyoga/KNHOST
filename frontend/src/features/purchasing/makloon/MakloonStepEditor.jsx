@@ -21,7 +21,7 @@ import { ArrowRight, Calculator, FileText, Info, Layers, Trash2, TriangleAlert, 
 import MakloonSelect from "../../../components/MakloonSelect";
 import ProductSelect from "../../../components/ProductSelect";
 import KNSelect from "../../../components/KNSelect";
-import { formatCurrency, formatQty } from "../../../utils/formatters";
+import { formatCurrency, formatQty, formatDecimal } from "../../../utils/formatters";
 import { MATERIAL_FLOW_BADGE, MATERIAL_FLOW_LABELS, NEXT_ACTION_LABELS } from "../../../constants/makloonVocab";
 import { estimateStep, FALLBACK_BASIS_LABELS, AUX_BASIS_OPTIONS } from "./makloonApi";
 import DecimalInput from "../../../components/DecimalInput";
@@ -285,7 +285,7 @@ export default function MakloonStepEditor({
               <span className="text-kn-success-text">
                 Kontrak aktif <b>{preview.contract.contract_number}</b> · basis{" "}
                 <b>{FALLBACK_BASIS_LABELS[preview.contract.tariff_basis] || preview.contract.tariff_basis}</b>
-                {" "}· tarif {formatCurrency(preview.contract.tariff_rate || 0)} · susut {preview.contract.shrinkage_pct}%
+                {" "}· tarif {formatCurrency(preview.contract.tariff_rate || 0)} · susut {formatDecimal(preview.contract.shrinkage_pct)}%
               </span>
             ) : (
               <span className="text-kn-warning-text">
@@ -360,8 +360,8 @@ export default function MakloonStepEditor({
               <div className="mt-1.5 grid grid-cols-2 gap-2 md:grid-cols-4">
                 <Mini label={noTransform ? "Kain keluar (tidak berubah)" : "Perkiraan hasil"}
                   value={`${formatQty(est.expected_output_qty)} ${est.output_unit}`} tone="var(--kn-action)" />
-                <Mini label="Susut dipakai" value={`${est.shrinkage_pct}% (${est.shrinkage_source})`} />
-                <Mini label="Toleransi selisih" value={`${preview.tolerance_pct}%`} />
+                <Mini label="Susut dipakai" value={`${formatDecimal(est.shrinkage_pct)}% (${est.shrinkage_source})`} />
+                <Mini label="Toleransi selisih" value={`${formatDecimal(preview.tolerance_pct)}%`} />
                 <Mini label="Ongkos jasa" value={tariff ? formatCurrency(tariff.amount) : "—"} tone="var(--kn-success-text)" />
               </div>
               <details className="mt-2" data-testid={`wizard-explain-${index + 1}`}>

@@ -18,6 +18,7 @@ import CustomerTaxSection, { taxFormFromProfile, taxProfileFromForm, TAX_FORM_BL
 import CustomerDuplicateDialog, { bacaKembar } from "./CustomerDuplicateDialog";
 import VerificationCapture, { buktiLengkap, useWajibFotoLokasi } from "./verification/VerificationCapture";   // PLB-T10
 import { kirimBukti } from "./verification/verificationApi";
+import { formatDecimal } from "../../utils/formatters";
 
 const LOC_KEYS = ["country", "country_code", "province", "province_code", "city", "city_code", "district", "district_code", "postal_code"];
 const pickLoc = (o = {}) => Object.fromEntries(LOC_KEYS.map((k) => [k, o[k] || ""]));
@@ -266,7 +267,7 @@ export default function CustomerFormModal({
   if (!open) return null;
 
   const methodSummary = `${methods.map(paymentMethodLabel).join(", ") || "—"} · bawaan ${paymentMethodLabel(f.default_method)}`
-    + `${usesTempo ? ` · tempo ${f.term_days || 0} hari` : ""}${usesDp ? ` · DP ${f.dp_percent || 0}%` : ""}`;
+    + `${usesTempo ? ` · tempo ${f.term_days || 0} hari` : ""}${usesDp ? ` · DP ${formatDecimal(f.dp_percent || 0)}%` : ""}`;
   const lotSummary = `${lotPolicyLabel(f.lot_policy)}${f.enforce_single_dye_lot ? " · paksa 1 dye lot" : ""}`;
 
   const lotSection = (n) => (

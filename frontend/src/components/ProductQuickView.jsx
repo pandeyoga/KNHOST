@@ -226,7 +226,7 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
           {mode === "qty" ? (
             /* Satuan mengikuti satuan dasar barang (F2 UoM SSOT) */
             <div>
-              <label className="field-label" htmlFor="quickview-qty">{isSampleKind ? `Panjang sample (paling banyak ${limit?.max_qty} ${limit?.unit})` : "Jumlah"}</label>
+              <label className="field-label" htmlFor="quickview-qty">{isSampleKind ? `Panjang sample (paling banyak ${formatQty(limit?.max_qty)} ${limit?.unit})` : "Jumlah"}</label>
               <div className="flex items-center gap-2">
                 <IconButton icon={Minus} label="Kurangi" testId="quickview-qty-minus" onClick={() => step(-1)} />
                 <DecimalInput id="quickview-qty" data-testid="quickview-qty-input" min={isSampleKind ? "0.1" : "1"} max={isSampleKind ? limit?.max_qty : null}

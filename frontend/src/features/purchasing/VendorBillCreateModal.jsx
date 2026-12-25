@@ -6,7 +6,7 @@ import { moneyPost } from "../../utils/moneyRequest";
 import useIntentKey from "../../hooks/useIntentKey";
 import { Scale, AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
 import FormModal from "@/components/FormModal";
-import { formatCurrency, formatQty } from "../../utils/formatters";
+import { formatCurrency, formatQty, formatDecimal } from "../../utils/formatters";
 import KNSelect from "../../components/KNSelect";
 import DecimalInput from "../../components/DecimalInput";
 import GrnDocVariance from "./GrnDocVariance";
@@ -247,7 +247,7 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, onClo
                       className="field text-right" placeholder="harga" disabled={!r.include} />
                     <div className="flex flex-col gap-0.5">
                       <MatchBadge status={r.include && r.billed > 0 ? r.status : "ok"} />
-                      {r.include && r.priceVar && <span className="text-fs-12 text-amber-600 tabular-nums">{r.pvar > 0 ? "+" : ""}{r.pvar.toFixed(1)}%</span>}
+                      {r.include && r.priceVar && <span className="text-fs-12 text-amber-600 tabular-nums">{r.pvar > 0 ? "+" : ""}{formatDecimal(r.pvar, 1)}%</span>}
                     </div>
                   </div>
                 ))}
@@ -259,7 +259,7 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, onClo
                 <div className="flex flex-wrap items-center gap-2" data-testid="vb-overall-match">
                   <OIcon size={15} className={overall === "matched" ? "text-green-600" : overall === "warning" ? "text-amber-500" : "text-red-500"} />
                   <span className={`status-pill ${oCls}`}>{oLabel}</span>
-                  <span className="text-fs-12 text-kn-text-2" data-testid="vb-tolerance-note">toleransi qty {qTol}% · harga ±{pTol}%{vTol > 0 ? ` · selisih ≤ ${formatCurrency(vTol)} diabaikan` : ""}</span>
+                  <span className="text-fs-12 text-kn-text-2" data-testid="vb-tolerance-note">toleransi qty {formatDecimal(qTol)}% · harga ±{formatDecimal(pTol)}%{vTol > 0 ? ` · selisih ≤ ${formatCurrency(vTol)} diabaikan` : ""}</span>
                 </div>
                 <div className="text-right">
                   <p className="text-fs-12 font-bold text-kn-text-2">Subtotal (sebelum PPN)</p>

@@ -23,6 +23,7 @@ import {
 } from "./pdfConstants";
 import PdfScriptTab from "./PdfScriptTab";
 import { Plus, Trash2, Upload, ImageOff, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { formatDecimal } from "../../utils/formatters";
 
 function Toggle({ label, checked, onChange, testId, hint, disabled = false }) {
   return (
@@ -412,7 +413,7 @@ export default function PdfEditorTabs({
               <input className="field w-full" value={cf.watermark_text || ""} onChange={(e) => patch("watermark_text", e.target.value)}
                 placeholder="Contoh: SALINAN" data-testid="pdf-watermark-text" />
             </Row>
-            {cf.watermark_text && <Row label={<>{`Ketebalan tanda air (${cf.watermark_opacity ?? 6}%)`}<PtMark k="watermark_opacity" /></>}>
+            {cf.watermark_text && <Row label={<>{`Ketebalan tanda air (${formatDecimal(cf.watermark_opacity ?? 6)}%)`}<PtMark k="watermark_opacity" /></>}>
               <input type="range" min="1" max="40" value={cf.watermark_opacity ?? 6} onChange={(e) => patch("watermark_opacity", Number(e.target.value))} data-testid="pdf-watermark-opacity" className="w-full" />
             </Row>}
           </TabsContent>

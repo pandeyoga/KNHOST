@@ -23,6 +23,7 @@ import { angkaRp } from "./ReportTable";
 import { TraceValue } from "./traceLedger";
 import { Panel, fmtPct } from "./financeShared";
 import { teksBaku } from "../../utils/decimalInput";
+import { formatDecimal } from "../../utils/formatters";
 
 export const DIM_TABS = [
   { value: "account", label: "Per akun" },
@@ -164,7 +165,7 @@ export function BudgetRulesPanel({ rules, isAdmin, onSave, defaultAccount }) {
       <StatusBadge testId="budget-rules-mode" tone={meta.tone} icon={meta.icon} title={meta.hint}
         label={`Bila melampaui: ${cur.mode_label || MODE_LABEL[cur.mode] || MODE_LABEL.warn}`} />
       <span className="text-fs-12" data-testid="budget-rules-other">
-        Mendekati batas mulai {cur.warn_threshold_pct ?? 85}%. Tanpa pagu: {UNBUDGETED_LABEL[cur.unbudgeted_action || "allow"] || cur.unbudgeted_action}.
+        Mendekati batas mulai {formatDecimal(cur.warn_threshold_pct ?? 85)}%. Tanpa pagu: {UNBUDGETED_LABEL[cur.unbudgeted_action || "allow"] || cur.unbudgeted_action}.
         {" "}{saatPo ? `Pesanan beli diperiksa saat ${saatPo}.` : "Pesanan beli tidak diperiksa."}
       </span>
       <HelpTip label="Aturan anggaran" text={<span data-testid="budget-rules-mode-source">{`${meta.hint} Aturan ini dari ${cur.mode_source || "Pusat Pengaturan"}.`}</span>} />

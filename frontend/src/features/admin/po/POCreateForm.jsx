@@ -3,7 +3,7 @@ import Button from "../../../components/Button";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import { Bagian, DaftarNilai, Isian, Samping } from "../../purchasing/daftarBagian";
 import { useEffect, useState } from "react";
-import { formatCurrency } from "../../../utils/formatters";
+import { formatCurrency, formatDecimal } from "../../../utils/formatters";
 import axios, { API } from "../../../services/apiClient";
 import { computeOrderPreview } from "../../../utils/pricing";
 import KNSelect from "../../../components/KNSelect";
@@ -181,7 +181,7 @@ export default function POCreateForm({
     pricing.itemDisc > 0 && ["Diskon barang", `− ${formatCurrency(pricing.itemDisc)}`, "summary-item-discount"],
     pricing.oda > 0 && ["Diskon pesanan", `− ${formatCurrency(pricing.oda)}`, "summary-order-discount"],
     ["DPP", formatCurrency(pricing.dpp), "summary-dpp"],
-    [`PPN${pricing.rate > 0 ? ` ${pricing.rate}%` : ""}`, pricing.noTax ? "—" : formatCurrency(pricing.ppn), "summary-ppn"],
+    [`PPN${pricing.rate > 0 ? ` ${formatDecimal(pricing.rate)}%` : ""}`, pricing.noTax ? "—" : formatCurrency(pricing.ppn), "summary-ppn"],
     ["Total", formatCurrency(pricing.grand), "summary-grand-total"],
   ].filter(Boolean);
   return (
@@ -275,7 +275,7 @@ export default function POCreateForm({
                 title={pricing.allowOrder ? undefined : "Diskon pesanan dimatikan di Pengaturan Pembelian"} value={pricing.allowOrder ? formData.order_discount_percent : 0}
                 onChange={(v) => setFormData({ ...formData, order_discount_percent: parseDecimal(v) || 0 })} /></Isian>
               <Isian label="PPN"><KNSelect data-testid="po-tax-mode-select" value={formData.tax_mode || ""} onValueChange={(v) => setFormData({ ...formData, tax_mode: v })} className="field"
-                options={[{ value: "", label: taxCfg.is_pkp ? `PPN ${taxCfg.ppn_rate}%, mengikuti pengaturan` : "Tanpa PPN (bukan PKP)" }, { value: "non_ppn", label: "Tanpa PPN (pemasok bukan PKP)" }]} /></Isian>
+                options={[{ value: "", label: taxCfg.is_pkp ? `PPN ${formatDecimal(taxCfg.ppn_rate)}%, mengikuti pengaturan` : "Tanpa PPN (bukan PKP)" }, { value: "non_ppn", label: "Tanpa PPN (pemasok bukan PKP)" }]} /></Isian>
             </div>
             <Bagian judul="Perkiraan total" testId="po-pricing-summary"><DaftarNilai kolom={1} isi={ringkas} /></Bagian>
           </div>

@@ -3,6 +3,7 @@ import { ClipboardList } from "lucide-react";
 import { deliveryManifest } from "./logisticsApi";
 import DocumentActionsBar from "../documents/DocumentActionsBar";
 import { can } from "../../config/roles";
+import { formatQty } from "../../utils/formatters";
 
 // L07 LN-071 — manifest armada: semua SO + SJ + roll yang diangkut satu pengiriman.
 // G1-E (SJ-2) — satu baris per NOMOR Surat Jalan (muatan) dan manifest = dokumen resmi `delivery_manifest` (nomor LG, kop
@@ -46,7 +47,7 @@ export default function ManifestPanel({ deliveryId, currentUser }) {
               {o.destination && <p className="text-fs-12 text-kn-text-2">{o.destination}</p>}
               {o.shipments.map((s) => (
                 <p key={s.shipment_id} className="mt-0.5 text-fs-12" data-testid={`logistics-manifest-sj-${s.shipment_id}`}>
-                  <b className="text-kn-action">{s.shipment_no}</b> {s.product_name}, {s.qty_text || `${s.qty} ${s.unit}`}
+                  <b className="text-kn-action">{s.shipment_no}</b> {s.product_name}, {s.qty_text || `${formatQty(s.qty)} ${s.unit}`}
                   {s.is_partial ? " (sebagian)" : ""}, {s.warehouse_name}
                   <span className="block font-mono text-fs-12 text-kn-text-2">{s.rolls.map((r) => r.roll_no || r.roll_id).join(", ")}</span></p>
               ))}

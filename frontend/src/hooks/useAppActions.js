@@ -331,7 +331,7 @@ export function useAppActions(state) {
       const len = clampSampleQty(product, Number(qty) > 0 ? Number(qty) : lim.max_qty, kind) || lim.max_qty;
       setCart((current) => [...current.filter((item) => item.product.id !== product.id),
         { product, quantity: len, unit: product.base_unit, is_sample: true, sample_kind: kind, sample_price: null }]);
-      setNotice(`${product.name} — sample ${SAMPLE_KINDS[kind]?.label.toLowerCase() || ""} ${len} ${product.base_unit} masuk keranjang sample (maks ${lim.max_qty} ${lim.unit} untuk ${lim.label}).`);
+      setNotice(`${product.name} — sample ${SAMPLE_KINDS[kind]?.label.toLowerCase() || ""} ${formatQty(len)} ${product.base_unit} masuk keranjang sample (maks ${formatQty(lim.max_qty)} ${lim.unit} untuk ${lim.label}).`);
       return;
     }
     // SALES REVAMP V2 — Mode "Beli per Roll": pilih roll spesifik (utuh), qty = Σ panjang roll.
@@ -347,7 +347,7 @@ export function useAppActions(state) {
           rounding_choice: extra.rounding_choice || "", target_quantity: extra.target_quantity ?? null,
         }];
       });
-      setNotice(`${product.name} — ${rollLines.length} roll (${total} ${product.base_unit}) masuk keranjang.`);
+      setNotice(`${product.name} — ${rollLines.length} roll (${formatQty(total)} ${product.base_unit}) masuk keranjang.`);
       return;
     }
     const addQty = Number(qty) > 0 ? Number(qty) : Math.min(10, Math.max(1, product.available_qty || 1));
@@ -371,7 +371,7 @@ export function useAppActions(state) {
       }
       return [...current, { product, quantity: addQty, unit: useUnit }];
     });
-    setNotice(`${product.name} (${addQty} ${useUnit}) masuk keranjang.`);
+    setNotice(`${product.name} (${formatQty(addQty)} ${useUnit}) masuk keranjang.`);
   };
 
   // Fase 3 · P3 (D-05) — "Pelanggan Baru" = form lengkap CustomerFormModal yang menyimpan sendiri; aksi ini memilih

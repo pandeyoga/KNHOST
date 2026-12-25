@@ -41,6 +41,7 @@ import ProfileSettingDialog from "./ProfileSettingDialog";
 import EntityCompletionSteps from "./EntityCompletionSteps";
 import { Bagian } from "../../../components/Kotak";
 import DecimalInput from "../../../components/DecimalInput";
+import { formatDecimal } from "../../../utils/formatters";
 
 const EDITABLE = [
   ["legal_name", "Nama legal"],
@@ -441,7 +442,7 @@ export default function EntityDetailDrawer({ entityId, canManage, onClose, onCha
 
               {/* Kesiapan — KP-T2: satu komponen dengan langkah "Lengkapi PT" wizard dan tab Kesiapan */}
               <Bagian garis judul="Kesiapan" ket={(
-                <span data-testid="entity-detail-readiness-percent">{readiness?.percent ?? 0}% ({readiness?.ready ?? 0}/{readiness?.total ?? 0})</span>)}>
+                <span data-testid="entity-detail-readiness-percent">{formatDecimal(readiness?.percent ?? 0)}% ({readiness?.ready ?? 0}/{readiness?.total ?? 0})</span>)}>
                 <EntityCompletionSteps entityId={entityId} data={readiness} canRetry={canWrite}
                   onUpdated={(r) => { if (r) setReadiness(r); else load(); }}
                   testId="entity-detail-completion" />

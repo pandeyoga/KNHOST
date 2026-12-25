@@ -47,14 +47,14 @@ export function CheckoutItemCard({
     <div data-testid={`cart-item-${pid}`} className="rounded-lg border border-kn-divider bg-white p-3">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p data-testid={`cart-item-name-${pid}`} className="truncate text-fs-13 font-semibold">{item.product.name}</p>
-          <p className="flex items-center gap-1 text-fs-12 text-kn-text-2">
+          <p data-testid={`cart-item-name-${pid}`} className="break-words text-fs-13 font-semibold">{item.product.name}</p>
+          <p className="flex items-center gap-1 text-fs-12 text-kn-text-2 [overflow-wrap:anywhere]">
             {item.product.color && <><TitikWarna barang={item.product} ukuran={12} testId={`cart-item-warna-${pid}`} /> {item.product.color} · </>}{item.product.sku}
           </p>
           {showSource && (
             <p data-testid={`cart-item-special-${pid}`}
               className={`mt-0.5 text-fs-12 ${srcMeta.kelas}`}>
-              {srcMeta.label} {sp?.source === "sampel_gratis" ? "Free" : formatCurrency(unitPrice)}
+              {srcMeta.label} {sp?.source === "sampel_gratis" ? "Gratis" : formatCurrency(unitPrice)}
               {Number(sp.normal_price) > unitPrice && (
                 <span className="ml-1 text-kn-text-2 line-through">{formatCurrency(sp.normal_price)}</span>
               )}
@@ -66,23 +66,22 @@ export function CheckoutItemCard({
             </p>
           )}
         </div>
-        <div className="flex items-center gap-1">
-          {onToggleSample && (isSample || canSample(item.product)) && (
-            <Button kecil jenis="teks" icon={Scissors} testId={`toggle-sample-${pid}`} onClick={() => onToggleSample?.(pid)}
-              title={isSample ? "Kembalikan ke penjualan roll biasa" : "Dipotong gudang dari roll"}>{isSample ? "Jual biasa" : "Jual sebagai sample"}</Button>
-          )}
-          <IconButton icon={Trash2} kecil label="Hapus dari keranjang" testId={`remove-cart-item-button-${pid}`} onClick={() => onRemove(pid)} />
-        </div>
+        <IconButton icon={Trash2} kecil className="shrink-0" label="Hapus dari keranjang" testId={`remove-cart-item-button-${pid}`} onClick={() => onRemove(pid)} />
       </div>
+      {/* S-6 — tombol ini di baris sendiri; dulu sebaris dengan nama sehingga warna dan jenis kainnya terpotong. */}
+      {onToggleSample && (isSample || canSample(item.product)) && (
+        <Button kecil jenis="teks" icon={Scissors} testId={`toggle-sample-${pid}`} onClick={() => onToggleSample?.(pid)}
+          title={isSample ? "Kembalikan ke penjualan roll biasa" : "Dipotong gudang dari roll"}>{isSample ? "Jual biasa" : "Jual sebagai sample"}</Button>
+      )}
       <div className="mt-2">
         {perRoll ? (
           <p data-testid={`cart-item-roll-${pid}`} className="text-fs-13"><b className="tabular-nums">{formatQty(item.quantity)} {baseUnit}</b>
             <span className="text-kn-text-2"> dari {(item.roll_lines || []).length} roll yang dipilih. Untuk mengubahnya, pilih ulang rollnya di katalog.</span></p>
         ) : (<>
-        <label className="field-label" htmlFor={`qty-${pid}`} data-testid={isSample ? `sample-badge-${pid}` : undefined}>{isSample ? `Panjang sample (${baseUnit}), paling banyak ${lim.max_qty}` : `Jumlah (${baseUnit})`}</label>
+        <label className="field-label" htmlFor={`qty-${pid}`} data-testid={isSample ? `sample-badge-${pid}` : undefined}>{isSample ? `Panjang sample (${baseUnit}), paling banyak ${formatQty(lim.max_qty)}` : `Jumlah (${baseUnit})`}</label>
         <DecimalInput id={`qty-${pid}`} data-testid={`cart-item-qty-input-${pid}`} className="field" min={isSample ? "0.1" : "1"} max={isSample ? lim.max_qty : undefined} value={item.quantity} onChange={(v) => onUpdateQty(pid, v)} />
         </>)}
-        <p data-testid={`cart-item-rolls-${pid}`} className={`mt-1 text-fs-12 ${short > 0 ? "text-kn-warning-text" : "text-kn-text-2"}`}>{stockText}{isSample ? `, dipotong gudang dari roll. Kain ${lim.label} paling banyak ${lim.max_qty} ${lim.unit}` : ""}</p>
+        <p data-testid={`cart-item-rolls-${pid}`} className={`mt-1 text-fs-12 ${short > 0 ? "text-kn-warning-text" : "text-kn-text-2"}`}>{stockText}{isSample ? `, dipotong gudang dari roll. Kain ${lim.label} paling banyak ${formatQty(lim.max_qty)} ${lim.unit}` : ""}</p>
         {!isSample && bagi.datang + bagi.kurang > 0 && (
           <p data-testid={`cart-item-pasokan-${pid}`} className="mt-0.5 text-fs-12 text-kn-warning-text">{kalimatPasokan(bagi, al.unit || baseUnit)}</p>
         )}
@@ -111,7 +110,7 @@ export function CheckoutItemCard({
           </div>
           <div className="text-right">
             <p className="text-fs-12 text-kn-text-2">Subtotal</p>
-            <p className="text-fs-13 font-semibold tabular-nums">{sp?.source === "sampel_gratis" && !(lineTotal > 0) ? "Free" : formatCurrency(lineTotal)}{dp > 0 && <span className="ml-1 text-fs-12 text-kn-text-2 line-through">{formatCurrency(lineSubtotal)}</span>}</p>
+            <p className="text-fs-13 font-semibold tabular-nums">{sp?.source === "sampel_gratis" && !(lineTotal > 0) ? "Gratis" : formatCurrency(lineTotal)}{dp > 0 && <span className="ml-1 text-fs-12 text-kn-text-2 line-through">{formatCurrency(lineSubtotal)}</span>}</p>
           </div>
         </div>
       )}

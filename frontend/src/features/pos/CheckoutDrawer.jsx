@@ -8,7 +8,7 @@ import FormModal from "../../components/FormModal";
 import { Kotak, Pesan } from "../../components/Kotak";
 import { isSampleCart, clampSampleQty, canSample } from "../../utils/sampleOrder";
 import axios, { API } from "../../services/apiClient";
-import { formatCurrency, formatQty, todayWib } from "../../utils/formatters";
+import { formatCurrency, formatQty, todayWib, formatDecimal } from "../../utils/formatters";
 import { formatUnitTotals } from "../../utils/qtyByUnit";
 import { computeOrderPreview } from "../../utils/pricing";
 import { convFactor } from "../../utils/uom";
@@ -421,7 +421,7 @@ export default function CheckoutDrawer({
                       <div key={it.product.id} data-testid={`step1-item-${it.product.id}`} className="py-2 text-fs-13 first:pt-0 last:pb-0">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <p className="truncate font-semibold">{it.product.name}</p>
+                            <p className="break-words font-semibold">{it.product.name}</p>
                             <p className="text-fs-12 text-kn-text-2">
                               {it.product.sku} · {formatQty(it.quantity)} {satuan}
                               {it.purchase_mode === "roll" && <span data-testid={`step1-item-rollmode-${it.product.id}`}> · per roll, jumlah terkunci</span>}
@@ -431,7 +431,7 @@ export default function CheckoutDrawer({
                           {/* F1b — ringkasan langkah 1 WAJIB memakai harga efektif pelanggan; dulu memakai harga umum
                               sehingga satu layar menampilkan dua total berbeda dengan tombol keranjang. */}
                           <p className="shrink-0 text-right font-semibold tabular-nums">
-                            {lp?.source === "sampel_gratis" ? "Free" : formatCurrency(Number(lp?.price ?? it.product.price ?? 0) * (it.quantity || 0))}
+                            {lp?.source === "sampel_gratis" ? "Gratis" : formatCurrency(Number(lp?.price ?? it.product.price ?? 0) * (it.quantity || 0))}
                             {lp && ["customer", "special_approval"].includes(lp.source) && (
                               <span data-testid={`step1-item-source-${it.product.id}`} className={`block text-fs-12 font-normal ${sourceMeta(lp.source).kelas}`}>{sourceMeta(lp.source).label}</span>
                             )}
@@ -543,7 +543,7 @@ export default function CheckoutDrawer({
 
           {step === 3 && qcReq.mode !== "none" && (
             <p data-testid="checkout-review-qc" className="mb-2 rounded-md bg-kn-warning-soft px-2.5 py-1.5 text-fs-13 text-kn-warning-text">
-              Permintaan QC: {qcReq.mode === "full" ? "seluruh roll" : `sebagian, ${qcPayload(qcReq).qc_sample_pct}%`}. Kirim ditahan sampai QC lulus.
+              Permintaan QC: {qcReq.mode === "full" ? "seluruh roll" : `sebagian, ${formatDecimal(qcPayload(qcReq).qc_sample_pct)}%`}. Kirim ditahan sampai QC lulus.
             </p>
           )}
           {step === 3 && <HargaKosongNotice items={hargaKosong} />}

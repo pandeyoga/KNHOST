@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Undo2 } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
-import { diffMoney, formatCurrency, formatQty, sumMoney } from "../../../utils/formatters";
+import { diffMoney, formatCurrency, formatQty, sumMoney, formatDecimal } from "../../../utils/formatters";
 import DecimalInput from "../../../components/DecimalInput";
 import { parseDecimal, teksBaku } from "../../../utils/decimalInput";
 
@@ -109,7 +109,7 @@ export default function MakloonReturnMaterial({ mkoId, step, canAct, canLoss, ca
               <span>%</span>
               <button type="button" disabled={busy || (tolEdit !== "" && parseDecimal(tolEdit) === tol)} className="secondary-button !py-0.5 text-fs-12" data-testid={`mko-tol-save-${step.seq}`} onClick={() => saveTol(tolEdit)}>Simpan</button>
               {ctol != null && ctol !== tol && (
-                <button type="button" disabled={busy} className="secondary-button !py-0.5 text-fs-12" data-testid={`mko-tol-contract-${step.seq}`} onClick={() => { setTolEdit(teksBaku(ctol)); saveTol(ctol); }}>Pakai kontrak sekarang ({ctol}%)</button>
+                <button type="button" disabled={busy} className="secondary-button !py-0.5 text-fs-12" data-testid={`mko-tol-contract-${step.seq}`} onClick={() => { setTolEdit(teksBaku(ctol)); saveTol(ctol); }}>Pakai kontrak sekarang ({formatDecimal(ctol)}%)</button>
               )}
             </div>
           )}

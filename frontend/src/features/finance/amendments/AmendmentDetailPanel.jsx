@@ -18,7 +18,7 @@ import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
 import LoadingLine from "../../../components/LoadingLine";
 import StatusBadge from "../../../components/StatusBadge";
-import { formatCurrency } from "../../../utils/formatters";
+import { formatCurrency, formatDecimal } from "../../../utils/formatters";
 import { can, roleLabel } from "../../../config/roles";
 import { useCanDecideMap } from "../../../hooks/useCanDecide";
 import DampakPerubahan from "../../orders/perubahan/DampakPerubahan";   // G6-B — dampak yang sama dengan yang dibaca pengusul
@@ -167,7 +167,7 @@ export default function AmendmentDetailPanel({ amdId, currentUser, onDecided }) 
           Ambang yang berlaku saat usulan dibuat
         </p>
         <PolicyRow label="Wajib disetujui di atas" value={formatCurrency(policy.approval_threshold_amount || 0)} />
-        <PolicyRow label="Wajib disetujui di atas (%)" value={`${policy.approval_threshold_pct ?? 0}%`} />
+        <PolicyRow label="Wajib disetujui di atas (%)" value={`${formatDecimal(policy.approval_threshold_pct ?? 0)}%`} />
         <PolicyRow label="Penyetuju standar" value={policy.approver_role ? approverLabel(policy.approver_role) : "—"} />
         <PolicyRow label="Naik ke admin di atas" value={formatCurrency(policy.admin_approval_above || 0)} />
         <PolicyRow label="Wajib penjelasan di atas" value={formatCurrency(policy.require_note_above || 0)} />

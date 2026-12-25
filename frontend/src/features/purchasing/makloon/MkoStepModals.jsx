@@ -17,7 +17,7 @@ import KNSelect from "../../../components/KNSelect";
 import MoneyInput from "../../../components/MoneyInput";
 import useDomainEnums from "../../../hooks/useDomainEnums";
 import useUomConversions from "../../../hooks/useUomConversions";
-import { formatQty } from "../../../utils/formatters";
+import { formatQty, formatDecimal } from "../../../utils/formatters";
 import { uomSelectOptions } from "../../../utils/uomCatalog";   // FASE U — satuan dari master
 import MkoIssueRollPicker from "./MkoIssueRollPicker";
 import DecimalInput from "../../../components/DecimalInput";   // issue per roll (pilih/pindai) — kasus celup
@@ -199,7 +199,7 @@ export function ReceiveModal({ step, warehouses, defaultWh, mkoNumber, busy, onC
       <div className="space-y-3">
         <div className="rounded-lg border border-kn-divider bg-kn-action-soft px-3 py-2 text-fs-12 text-kn-action">
           Estimasi sistem: <b>{formatQty(step.expected_output_qty)} {step.output_unit}</b>
-          {step.tolerance_pct != null && <> · toleransi selisih <b>{step.tolerance_pct}%</b></>}
+          {step.tolerance_pct != null && <> · toleransi selisih <b>{formatDecimal(step.tolerance_pct)}%</b></>}
           {step.contract_number && <> · kontrak <b>{step.contract_number}</b> (ongkos jasa dihitung otomatis bila dikosongkan)</>}
         </div>
         {step.receipt_qc_expected && (

@@ -18,7 +18,7 @@ import useIntentKey from "../../../hooks/useIntentKey";
 import ErrorNotice from "../../../components/ErrorNotice";
 import FormModal from "../../../components/FormModal";
 import { KNSelect } from "../../../components/KNSelect";
-import { formatCurrency } from "../../../utils/formatters";
+import { formatCurrency, formatDecimal } from "../../../utils/formatters";
 import { apiErrorText } from "../../../utils/apiError";
 import { EXCEPTION_TYPE_LABEL } from "./contraBonApi";
 import { teksBaku } from "../../../utils/decimalInput";
@@ -82,7 +82,7 @@ export default function DecisionModal({ cb, exception, meta, onClose, onSaved, o
         <p className="mt-1 text-fs-12 text-kn-text">{exception?.detail}</p>
         <p className="mt-1 text-fs-12 text-kn-warning-text">
           Nilai selisih <b>{formatCurrency(exception?.amount)}</b>
-          {exception?.variance_percent ? ` · ${exception.variance_percent}% dari acuan` : ""}
+          {exception?.variance_percent ? ` · ${formatDecimal(exception.variance_percent)}% dari acuan` : ""}
         </p>
       </div>
 

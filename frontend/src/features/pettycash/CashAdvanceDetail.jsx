@@ -5,7 +5,7 @@ import {
   CheckCircle2, XCircle, Send, Banknote, Printer, Pencil,
   Building2, ReceiptText, Ban,
 } from "lucide-react";
-import { formatCurrency, formatDate } from "../../utils/formatters";
+import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
 import KNSelect from "../../components/KNSelect";
 import ConfirmModal from "../../components/ConfirmModal";
 import FormModal from "../../components/FormModal";
@@ -182,7 +182,7 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
             {(ca.lines || []).map((l, i) => (
               <div key={i} className="grid grid-cols-[1.6fr_90px_100px_130px_130px] items-center px-3 py-2 border-t border-kn-divider text-fs-12">
                 <div className="min-w-0"><p className="font-semibold truncate">{l.description || "—"}</p>{l.catatan && <p className="text-fs-12 text-kn-text-2 truncate">{l.catatan}</p>}</div>
-                <span className="text-right tabular-nums">{l.qty}</span>
+                <span className="text-right tabular-nums">{formatQty(l.qty)}</span>
                 <span className="capitalize">{l.satuan}</span>
                 <span className="text-right tabular-nums">{formatCurrency(l.unit_price)}</span>
                 <span className="text-right tabular-nums font-semibold">{formatCurrency(l.amount)}</span>

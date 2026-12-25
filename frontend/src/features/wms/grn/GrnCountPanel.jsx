@@ -41,7 +41,7 @@ function CountLine({ grn, ln, rolls, gradeOptions, run, canCount }) {
           <p className="text-fs-12 text-kn-text-2">{t.po_number || `${t.mko_number || ""} langkah ${t.step_seq || ""}`} · {t.sku} · satuan {t.unit}</p>
         </div>
         <p data-testid={`grn-count-total-${ln.line_no}`} className="text-right text-fs-12 font-bold tabular-nums">
-          {ln.counted?.rolls || 0} roll<span className="block text-fs-12 font-semibold text-kn-action">{ln.counted?.qty || 0} {t.unit}</span>
+          {ln.counted?.rolls || 0} roll<span className="block text-fs-12 font-semibold text-kn-action">{formatQty(ln.counted?.qty || 0)} {t.unit}</span>
         </p>
       </div>
       {(ln.expected_rolls || []).length > 0 && (

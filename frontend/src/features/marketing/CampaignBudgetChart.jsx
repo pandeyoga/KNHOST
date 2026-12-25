@@ -4,10 +4,11 @@ import { AlertTriangle } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Kotak } from "../../components/Kotak";
 import { mktApi, fmtN } from "./marketingShared";
+import { formatDecimal } from "../../utils/formatters";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 const monthLabel = (m) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(2, 4)}`;
-const short = (v) => (v >= 1e6 ? `${(v / 1e6).toFixed(1).replace(".", ",")} jt` : v >= 1e3 ? `${Math.round(v / 1e3)} rb` : `${v}`);
+const short = (v) => (v >= 1e6 ? `${formatDecimal(v / 1e6, 1)} jt` : v >= 1e3 ? `${Math.round(v / 1e3)} rb` : `${v}`);
 
 export default function CampaignBudgetChart({ version }) {
   const [d, setD] = useState(null);
@@ -16,14 +17,14 @@ export default function CampaignBudgetChart({ version }) {
   const data = d.months.map((m) => ({ ...m, label: monthLabel(m.month) }));
   return (
     <Kotak testId="mkt-budget-chart" judul="Anggaran dan realisasi per bulan" kelasIsi="grid gap-2"
-      bantuan={`Anggaran dibagi rata ke bulan masa kampanye. Peringatan muncul saat realisasi mencapai ${d.near_pct}% anggaran.`}
+      bantuan={`Anggaran dibagi rata ke bulan masa kampanye. Peringatan muncul saat realisasi mencapai ${formatDecimal(d.near_pct)}% anggaran.`}
       kanan={<span className="text-fs-12 text-kn-text-2" data-testid="mkt-budget-total">Realisasi Rp {fmtN(d.total_realized)} dari anggaran Rp {fmtN(d.total_budget)}</span>}>
         {d.alerts.length > 0 && (
           <div className="grid gap-1" data-testid="mkt-budget-alerts">
             {d.alerts.map((a) => (
               <div key={a.campaign_id} data-testid={`mkt-budget-alert-${a.campaign_id}`} className={`notice-bar ${a.level === "over" ? "danger" : "warning"}`}>
                 <AlertTriangle size={14} aria-hidden="true" />
-                <span>{a.name}: terpakai {a.pct}% (Rp {fmtN(a.realized)} dari Rp {fmtN(a.budget)}), {a.level === "over" ? `lewat Rp ${fmtN(-a.remaining)}` : `sisa Rp ${fmtN(a.remaining)}`}</span>
+                <span>{a.name}: terpakai {formatDecimal(a.pct)}% (Rp {fmtN(a.realized)} dari Rp {fmtN(a.budget)}), {a.level === "over" ? `lewat Rp ${fmtN(-a.remaining)}` : `sisa Rp ${fmtN(a.remaining)}`}</span>
               </div>
             ))}
           </div>

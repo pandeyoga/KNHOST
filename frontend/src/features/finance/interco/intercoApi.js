@@ -16,7 +16,7 @@ export const STATUS_TONE = {
 
 export const STATUS_LABEL = {
   draft: "Draf",
-  confirmed: "Dikonfirmasi",
+  confirmed: "Terkonfirmasi",
   shipped: "Dikirim",
   received: "Diterima",
   invoiced: "Difakturkan",
@@ -39,7 +39,7 @@ export const STATUS_FILTERS = [
   { value: "", label: "Semua status" },
   { value: OPEN_STATUS_FILTER, label: "Terbuka (belum lunas)" },
   { value: "draft", label: "Draf" },
-  { value: "confirmed", label: "Dikonfirmasi" },
+  { value: "confirmed", label: "Terkonfirmasi" },
   { value: "shipped", label: "Dikirim" },
   { value: "received", label: "Diterima" },
   { value: "invoiced", label: "Difakturkan" },

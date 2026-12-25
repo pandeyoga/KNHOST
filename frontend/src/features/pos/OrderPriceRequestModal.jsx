@@ -3,7 +3,7 @@ import { BadgePercent } from "lucide-react";
 import Button from "../../components/Button";
 import FormModal from "../../components/FormModal";
 import MoneyInput from "../../components/MoneyInput";
-import { formatCurrency } from "../../utils/formatters";
+import { formatCurrency, formatQty, formatDecimal } from "../../utils/formatters";
 import { useSaatBuka } from "../../hooks/useSaatBuka";
 import { teksBaku } from "../../utils/decimalInput";
 
@@ -24,7 +24,7 @@ export default function OrderPriceRequestModal({ open, item, normalPrice, value,
   const ok = p > 0 && reason.trim().length >= 5;   // K-14
   return (
     <FormModal open onClose={onClose} size="sm" testId="order-price-request-modal" icon={BadgePercent} title="Minta harga khusus untuk pesanan ini"
-      subtitle={`${item.product?.name || ""} · harga normal ${formatCurrency(normalPrice)}/${unit} · ${item.quantity} ${unit}`}
+      subtitle={`${item.product?.name || ""} · harga normal ${formatCurrency(normalPrice)}/${unit} · ${formatQty(item.quantity)} ${unit}`}
       footer={({ tutup }) => (
         <div className="kn-modal-actions">
           {value ? <Button testId="order-price-request-clear" className="mr-auto text-kn-danger-text" onClick={onClear}>Hapus permintaan</Button> : <Button onClick={tutup}>Batal</Button>}
@@ -38,7 +38,7 @@ export default function OrderPriceRequestModal({ open, item, normalPrice, value,
         </label>
         {pct != null && (
           <p data-testid="order-price-request-pct" className={pct < 0 ? "text-kn-warning-text" : "text-kn-text-2"}>
-            {pct > 0 ? "+" : ""}{pct}% dari harga normal, selisih {formatCurrency((p - normalPrice) * Number(item.quantity || 0))}
+            {pct > 0 ? "+" : ""}{formatDecimal(pct)}% dari harga normal, selisih {formatCurrency((p - normalPrice) * Number(item.quantity || 0))}
           </p>
         )}
         <label className="block"><span className="field-label">Alasan (wajib)</span>

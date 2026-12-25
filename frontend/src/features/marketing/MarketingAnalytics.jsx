@@ -12,9 +12,10 @@ import MetricRow from "../../components/MetricRow";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
 import { monthKey, monthLabel, fmtN, fmtWhen, namaKanal, namaPlatform, StatusKonten, STATUS_KONTEN } from "./marketingShared";
+import { formatDecimal } from "../../utils/formatters";
 
 const adaTepat = (x) => Boolean((x.on_time || 0) + (x.late || 0));
-const persen = (x) => (adaTepat(x) ? `${x.on_time_rate_pct}%` : "—");
+const persen = (x) => (adaTepat(x) ? `${formatDecimal(x.on_time_rate_pct)}%` : "—");
 const tanda = (n) => `${n > 0 ? "+" : ""}${fmtN(n)}`;
 const banding = (kini, lalu) => {
   const beda = (kini || 0) - (lalu || 0);
@@ -59,7 +60,7 @@ export default function MarketingAnalytics({ selectedEntity = "all" }) {
       <MetricRow testId="mkt-angka" items={[
         { label: "Konten tayang", value: fmtN(k.published), hint: banding(k.published, p.published), icon: Send },
         { label: "Jangkauan", value: fmtN(k.reach), hint: banding(k.reach, p.reach), icon: Eye },
-        { label: "Interaksi", value: fmtN(k.engagement), hint: k.reach ? `${k.engagement_rate_pct}% dari jangkauan` : "belum ada jangkauan", icon: Heart },
+        { label: "Interaksi", value: fmtN(k.engagement), hint: k.reach ? `${formatDecimal(k.engagement_rate_pct)}% dari jangkauan` : "belum ada jangkauan", icon: Heart },
         { label: "Tayang tepat waktu", value: persen(k), hint: adaTepat(k) ? `${k.on_time} tepat, ${k.late} terlambat` : "belum ada konten tayang", icon: Clock3 },
       ]} />
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">

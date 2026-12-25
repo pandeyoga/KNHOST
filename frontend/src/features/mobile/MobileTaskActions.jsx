@@ -16,6 +16,7 @@ import GRCatchWeightModal from "../wms/inbound/GRCatchWeightModal";
 import InspectionRequestToggle from "../wms/inbound/InspectionRequestToggle";
 import PickListPanel from "../wms/PickListPanel";
 import { CetakUlangButton } from "../rfid/CetakUlangDialog";
+import { formatQty } from "../../utils/formatters";
 
 export { printSampleLabel, printInboundRollLabels, reprintRollLabel };
 
@@ -64,7 +65,7 @@ export function InboundActions({ task, onDone, onCompleted }) {
     return run(async () => {
       const body = { product_id: task.product_id, doc_uom: f.doc_uom || uom.options?.task_uom || "", doc_qty: f.doc_qty,
         batch: f.batch, lot: f.lot, dye_lot: f.dye_lot, grade: f.grade, roll_id: f.roll_id, bin_id: f.bin_id };
-      const r = await offlinePost(`${API}/inbound/tasks/${task.id}/scan-receive`, body, { label: `Terima ${task.product_name || task.sku || "tugas"} ${f.doc_qty} ${body.doc_uom}`, idempotencyKey: intent.current })
+      const r = await offlinePost(`${API}/inbound/tasks/${task.id}/scan-receive`, body, { label: `Terima ${task.product_name || task.sku || "tugas"} ${formatQty(f.doc_qty)} ${body.doc_uom}`, idempotencyKey: intent.current })
         // ditolak pasti → percobaan berikutnya niat baru (kunci lama hanya memutar ulang penolakannya)
         .catch((e) => { if (!belumPasti(e)) intent.current = null; throw e; });
       setF((p) => ({ ...EMPTY_RECEIVE, doc_uom: p.doc_uom })); intent.current = null;
@@ -230,7 +231,7 @@ export function SampleCutActions({ task, onCut, onDone }) {
   if (Number(task.picked_qty || 0) > 0 || !["pending", "created", "picking"].includes(task.status)) {
     return (
       <div className="mt-2 space-y-2" data-testid={`mw-sample-actions-${task.id}`}>
-        <div className="text-fs-14 text-kn-success-text font-semibold">Dipotong dari {task.parent_roll_no} → {task.child_roll_no} · {task.picked_qty} {task.unit}</div>
+        <div className="text-fs-14 text-kn-success-text font-semibold">Dipotong dari {task.parent_roll_no} → {task.child_roll_no} · {formatQty(task.picked_qty)} {task.unit}</div>
         <OutboundActions task={task} onDone={onDone} />
       </div>
     );
@@ -247,7 +248,7 @@ export function SampleCutActions({ task, onCut, onDone }) {
   };
   return (
     <div className="mt-2 space-y-2" data-testid={`mw-sample-actions-${task.id}`}>
-      <div className="kn-hp-info">Untuk {task.customer_name} · diminta {task.quantity} {task.unit} · saran FIFO: <b>{task.suggested_roll_no || "tidak ada"}</b></div>
+      <div className="kn-hp-info">Untuk {task.customer_name} · diminta {formatQty(task.quantity)} {task.unit} · saran FIFO: <b>{task.suggested_roll_no || "tidak ada"}</b></div>
       <label className="block kn-hp-support">Panjang aktual dipotong ({task.unit})
         <DecimalInput className="kn-input-touch" value={length} onChange={(v) => setLength(v)} data-testid={`mw-sample-length-${task.id}`} /></label>
       {task.suggested_roll_id && <button className="primary-button btn-touch btn-primary-cta w-full" disabled={busy || antre} onClick={() => cut(true)} data-testid={`mw-sample-cut-suggested-${task.id}`}>Potong roll saran ({task.suggested_roll_no})</button>}

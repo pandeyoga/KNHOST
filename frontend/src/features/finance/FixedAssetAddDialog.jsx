@@ -11,7 +11,7 @@ import MoneyInput from "../../components/MoneyInput";
 import KNDatePicker from "@/components/KNDatePicker";
 import { useState } from "react";
 import { Plus } from "lucide-react";
-import { todayWib } from "../../utils/formatters";
+import { todayWib, formatDecimal } from "../../utils/formatters";
 import KNSelect from "../../components/KNSelect";
 import FormModal from "../../components/FormModal";
 import CashAccountField, { cashAccountBlocked, cashAccountBlockReason } from "../../components/CashAccountField";   // PK-23
@@ -179,7 +179,7 @@ export function AddAssetDialog({ meta, entities = [], selectedEntity, busy, erro
             <label className="grid gap-1">
               <span className="field-label">Nilai Residu (Rp)</span>
               <MoneyInput testId="asset-salvage-input" className="field" value={form.salvage_value}
-                placeholder={cat.salvage_pct ? `kosong = ${cat.salvage_pct}% dari harga perolehan` : "opsional"}
+                placeholder={cat.salvage_pct ? `kosong = ${formatDecimal(cat.salvage_pct)}% dari harga perolehan` : "opsional"}
                 invalid={salvageBad} hint={salvageBad ? "Residu harus lebih kecil dari harga perolehan" : undefined}
                 onChange={(v) => set("salvage_value", v)} />
             </label>

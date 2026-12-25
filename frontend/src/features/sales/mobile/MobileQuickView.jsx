@@ -121,7 +121,7 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
               ]} />
               {isSample && selected && <SampleKindChooser product={selected} kind={sampleKind} onKind={chooseSampleKind} templateId={selected.template_id || ""}
                 customerId={customerId} entityId={entityId} testIdPrefix="mobile-quickview" />}
-              {isSample && limit && <p data-testid="mobile-quickview-sample-hint" className="mt-1.5 text-fs-13 text-kn-text-2">Pesanan sample dibuat terpisah dari pesanan biasa, paling banyak {limit.max_qty} {limit.base_unit} ({limit.label}). Gratis atau berbayar dipilih saat checkout.</p>}
+              {isSample && limit && <p data-testid="mobile-quickview-sample-hint" className="mt-1.5 text-fs-13 text-kn-text-2">Pesanan sample dibuat terpisah dari pesanan biasa, paling banyak {formatQty(limit.max_qty)} {limit.base_unit} ({limit.label}). Gratis atau berbayar dipilih saat checkout.</p>}
             </div>
           )}
 

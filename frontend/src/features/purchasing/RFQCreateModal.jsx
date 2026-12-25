@@ -11,6 +11,7 @@ import GroupEntityBadge, { isGroupEntityPartner } from "../../components/GroupEn
 import ProductSelect from "../../components/ProductSelect";
 import PageTabs from "../../components/PageTabs";
 import DecimalInput from "../../components/DecimalInput";
+import { formatQty } from "../../utils/formatters";
 
 /**
  * RFQCreateModal (Fase 6.1) — buat RFQ dari PR approved atau manual,
@@ -124,7 +125,7 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
               {selectedPr && (
                 <div className="mt-2 text-fs-14" data-testid="rfq-pr-items">
                   {(selectedPr.items || []).map((it, i) => (
-                    <div key={i} className="flex justify-between border-b border-kn-row py-1.5"><span>{it.sku || it.description}</span><span className="tabular-nums">{it.quantity} {it.unit}</span></div>
+                    <div key={i} className="flex justify-between border-b border-kn-row py-1.5"><span>{it.sku || it.description}</span><span className="tabular-nums">{formatQty(it.quantity)} {it.unit}</span></div>
                   ))}
                 </div>
               )}
