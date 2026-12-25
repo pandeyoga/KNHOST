@@ -1,5 +1,5 @@
 <!-- DIHASILKAN OTOMATIS oleh scripts/gen_codebase_map.py — JANGAN EDIT TANGAN -->
-<!-- Dihasilkan dari commit: f8390787 pada 2026-12-25 -->
+<!-- Dihasilkan dari commit: 69bd2e02 pada 2026-12-25 -->
 # CODEBASE MAP — Kain Nusantara (dihasilkan otomatis)
 
 Peta ini dihitung dari kode oleh `scripts/gen_codebase_map.py`. Kalau angka di sini
@@ -13,7 +13,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | Ukuran | Nilai |
 |---|---:|
 | Router (`backend/routers/*.py`) | 230 |
-| Endpoint (`@router.<method>`) | 2391 |
+| Endpoint (`@router.<method>`) | 2392 |
 | Service (`backend/services/*.py`) | 670 |
 | Koleksi MongoDB disentuh kode produksi | 246 |
 | Direktori fitur frontend (`src/features/*`) | 43 |
@@ -183,7 +183,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `customer_verification.py` | 4 | 104 | `/customers/{customer_id}/verification`, `/customers/{customer_id}/verification/decide`, `/customers/{customer_id}/verification/photo` |
 | `customers.py` | 6 | 227 | `/customers`, `/customers/{customer_id}`, `/customers/{customer_id}/credit`, `/customers/{customer_id}/merge`, `/customers/{customer_id}/merge-preview` |
 | `cutting.py` | 5 | 79 | `/desk`, `/locations`, `/locations/{wid}`, `/orders/{order_id}/receive`, `/tasks/{task_id}/receive` |
-| `cycle_count.py` | 14 | 727 | `/cycle-count/sessions`, `/cycle-count/sessions/{session_id}`, `/cycle-count/sessions/{session_id}/approve`, `/cycle-count/sessions/{session_id}/items`, `/cycle-count/sessions/{session_id}/items/{item_id}`, `/cycle-count/sessions/{session_id}/reject` … |
+| `cycle_count.py` | 15 | 796 | `/cycle-count/sessions`, `/cycle-count/sessions/{session_id}`, `/cycle-count/sessions/{session_id}/approve`, `/cycle-count/sessions/{session_id}/items`, `/cycle-count/sessions/{session_id}/items/{item_id}`, `/cycle-count/sessions/{session_id}/reject` … |
 | `dasbor_penjualan.py` | 6 | 136 | `/dokumen`, `/opsi`, `/rincian`, `/ringkasan`, `/tren`, `/unduh` |
 | `dashboard.py` | 1 | 183 | `/dashboard` |
 | `data_hygiene.py` | 9 | 86 | `/data-hygiene/location/{collection}/{doc_id}`, `/data-hygiene/log`, `/data-hygiene/log/{log_id}/revert`, `/data-hygiene/preview`, `/data-hygiene/run`, `/data-hygiene/summary` … |
@@ -265,7 +265,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `marketing.py` | 35 | 577 | `/marketing/accounts`, `/marketing/accounts/{aid}`, `/marketing/analytics`, `/marketing/assets`, `/marketing/calendar.pdf`, `/marketing/campaigns` … |
 | `master_governance.py` | 14 | 151 | `/master-governance/batches`, `/master-governance/batches/{batch_id}/rollback`, `/master-governance/cleanup/apply`, `/master-governance/cleanup/batches`, `/master-governance/cleanup/batches/{batch_id}`, `/master-governance/cleanup/batches/{batch_id}/rollback` … |
 | `movement_report.py` | 3 | 68 | `/inventory/movement-report/rows`, `/inventory/movement-report/summary`, `/inventory/stock-card` |
-| `notifications.py` | 5 | 122 | `/notifications`, `/notifications/generate`, `/notifications/read-all`, `/notifications/unread-count`, `/notifications/{notification_id}/read` |
+| `notifications.py` | 5 | 125 | `/notifications`, `/notifications/generate`, `/notifications/read-all`, `/notifications/unread-count`, `/notifications/{notification_id}/read` |
 | `ocr_samples.py` | 7 | 89 | `/from-grn/{grn_id}`, `/runs`, `/runs/{run_id}`, `/{sample_id}`, `/{sample_id}/files/{page}` |
 | `onboarding.py` | 3 | 84 | `/onboarding`, `/onboarding/reset`, `/onboarding/{task_id}/complete` |
 | `order_changes.py` | 3 | 82 | `/sales-orders/{order_id}/change-context`, `/sales-orders/{order_id}/change-preview`, `/sales-orders/{order_id}/changes` |
@@ -526,7 +526,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `design_request_service.py` | 950 | FASE D — **PERMINTAAN DESAIN** (`<ENT>/DSR-#####`) + rapor desainer. |
 | `design_studio_service.py` | 766 | Design Studio — pengembangan master desain (`design_gallery`) menjadi siklus hidup utuh. |
 | `desk_queue_access.py` | 319 | G2-C2 (12-IZ-01/02, M43 b) — SATU tabel antrean meja → izin, dipakai server, menu, halaman awal, dan layar. |
-| `digest_service.py` | 290 | R6.6 — RINGKASAN HARIAN (Daily Digest) untuk kanal WhatsApp. |
+| `digest_service.py` | 295 | R6.6 — RINGKASAN HARIAN (Daily Digest) untuk kanal WhatsApp. |
 | `dispatch_payment_gate.py` | 323 | F-10 (uji pra-UAT 2026-10-21, keputusan owner Q-02) — termin bayar-sebelum-kirim MENAHAN pengiriman. |
 | `dn_rules.py` | 350 | GRN Fase 4 — aturan murni pembacaan surat jalan (§4.8): angka, qty declared, nomor PO, pencocokan baris, total |
 | `doc_events.py` | 814 | Catatan kejadian dokumen (`doc_events`, hanya-tambah) — G2-B. |
@@ -688,7 +688,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `label_printer_service.py` | 198 | Label printer service: Generate ZPL and ESC/POS commands for barcode labels. |
 | `landed_cost_service.py` | 337 | Landed Cost service (Fase 5.4 — P0-5). |
 | `line_scope.py` | 434 | FASE L — PAGAR LINI PRODUK (woven · knit · printing · dan lini baru berikutnya). |
-| `lingkup_gudang.py` | 488 | LINGKUP GUDANG — orang gudang bekerja per GUDANG, bukan per PT (keputusan pemilik, unit G3-A). |
+| `lingkup_gudang.py` | 521 | LINGKUP GUDANG — orang gudang bekerja per GUDANG, bukan per PT (keputusan pemilik, unit G3-A). |
 | `live_bus.py` | 247 | Hub sinyal "data seketika" (DS) — dalam proses. |
 | `live_signal.py` | 110 | DS-T3 — penentuan PT pemilik sinyal (spec §5.4a) dan penerbitan sinyal tulis 2xx (§5.2-1). |
 | `live_stream.py` | 194 | Saluran SSE "data seketika" (DS-T4, spec §5.1, §5.4, §5.5) — format event, generator per koneksi, jawaban HTTP |
@@ -748,7 +748,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `nilai_pengaturan.py` | 25 | KF-T7 — pembaca SATU nilai pengaturan untuk mesin; galat baca = bawaan registry (`02_STANDAR.md` §2.2, KF-06). |
 | `nominal.py` | 821 | G3-C — REDAKTOR NOMINAL satu pintu (permintaan pemilik 29 Nov; keputusan M36–M42). |
 | `notification_audience.py` | 231 | notification_audience — SATU penyelesai "siapa yang harus diberi tahu". |
-| `notification_doc_ref.py` | 217 | notification_doc_ref — DOKUMEN yang dituju sebuah notifikasi (bukan hanya layarnya). |
+| `notification_doc_ref.py` | 235 | notification_doc_ref — DOKUMEN yang dituju sebuah notifikasi (bukan hanya layarnya). |
 | `notification_read.py` | 35 | Status DIBACA per orang. |
 | `notification_scope.py` | 56 | notification_scope — SATU aturan "notifikasi mana yang relevan untuk pengguna ini". |
 | `notification_service.py` | 850 | Notification service — pembuatan notifikasi + generator dari event REAL. |
@@ -761,7 +761,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `od_pricing_service.py` | 395 | UAT 24 Okt (P2) — harga Pesanan Khusus sesuai arahan pemilik SO-12 + nego lewat harga khusus SO. |
 | `ongkir_nota.py` | 188 | G4-A — ongkir yang ditanggung pelanggan → tagihan tambahan pesanannya. |
 | `ongkir_service.py` | 424 | G4-A — ongkos kirim yang benar-benar dibayar, per PT, dan siapa yang menanggungnya. |
-| `opname_per_pt.py` | 270 | G3-A — OPNAME SATU KALI JALAN untuk semua PT di satu gudang. |
+| `opname_per_pt.py` | 393 | G3-A — OPNAME SATU KALI JALAN untuk semua PT di satu gudang. |
 | `order_journey_service.py` | 386 | FASE E-8 (E8.14 · US12) — **PERJALANAN PESANAN** (read-only, untuk sales lapangan). |
 | `outbound_task_state.py` | 152 | FIX-3b — TABEL TRANSISI status tugas ambil BARANG KELUAR (`wms_tasks`, `flow_type=outbound`, sumber SO & sampe |
 | `owner_scope.py` | 445 | G1-E — SATU PINTU cakupan pemilik: siapa yang boleh membuka, mendaftar, dan mengubah dokumen ber-pemilik. |
@@ -779,7 +779,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `payment_report_service.py` | 1114 | Lapor Bayar CBD & DP (LB-T1, LB-T3, LB-T4) — layanan laporan bayar pelanggan. |
 | `payment_variance_service.py` | 1670 | FASE G-3 — **SELISIH PEMBAYARAN: LEBIH & KURANG BAYAR** (`payment_variance_decisions`). |
 | `pdf_engine.py` | 457 | pdf_engine.py — Mesin render PDF asli (server-side) untuk semua dokumen bisnis. |
-| `pdf_resolvers.py` | 2383 | pdf_resolvers.py — Ubah dokumen sumber (per doc_type) menjadi CONTEXT ternormalisasi |
+| `pdf_resolvers.py` | 2442 | pdf_resolvers.py — Ubah dokumen sumber (per doc_type) menjadi CONTEXT ternormalisasi |
 | `pdf_service.py` | 959 | pdf_service.py — Orkestrasi render dokumen: template config + branding entitas + |
 | `pemilik_dokumen.py` | 143 | G1-C — SATU penyaring kepemilikan per koleksi, dipakai daftar layar DAN unduhan Pusat Export. |
 | `penalty_service.py` | 892 | FASE G-2 — **DENDA KETERLAMBATAN SEBAGAI DOKUMEN** (`penalties`). |
@@ -983,8 +983,8 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `stock_analytics_service.py` | 527 | Stock Analytics service (Fase 5) — kelas laju jual + aging + nilai persediaan. |
 | `stock_availability.py` | 129 | K-04 (keputusan pemilik 26 Okt 2026) — SATU definisi stok "Tersedia" & "Stok rendah". |
 | `stock_bucket_service.py` | 854 | F2 — Multi-bucket Stock: operasi WIP & Hold (Pending SO) + papan bucket. |
-| `stock_count_roll_service.py` | 567 | L10 LN-101 — opname per roll: snapshot scope node → scan → rekonsiliasi → finalisasi. |
-| `stock_count_service.py` | 238 | P10 — stock opname: scope hitung per bin, adjustment per baris (CAS) + jurnal selisih. |
+| `stock_count_roll_service.py` | 585 | L10 LN-101 — opname per roll: snapshot scope node → scan → rekonsiliasi → finalisasi. |
+| `stock_count_service.py` | 242 | P10 — stock opname: scope hitung per bin, adjustment per baris (CAS) + jurnal selisih. |
 | `stock_figures.py` | 746 | FIX-2 (audit 9 Nov 2026 — B3a STK-1…14/SSOT-4/DUP-1…4, B1 UI-06/07/40) — SATU layanan angka stok. |
 | `stok_sales.py` | 161 | G5-B (S11) — tiga angka stok untuk yang berjualan: Tersedia · Dipesan · Akan datang bebas, per kota. |
 | `storage_service.py` | 171 | Satu pintu penyimpanan berkas: disk server, dan Cloudflare R2 bila pemilik menghidupkannya (G9-A). |
@@ -1027,12 +1027,12 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `variant_axes.py` | 56 | Sumbu varian yang dapat dikonfigurasi pemilik (rnd.variant_axes_default / _optional). |
 | `vendor_bill_service.py` | 636 | Vendor Bill service (Fase 5.2 — P0-2) — 3-Way Matching PO ↔ GR ↔ Bill. |
 | `vendor_kind.py` | 170 | G4-C (VB-1, keputusan pemilik F2, M17) — JENIS vendor di satu master `suppliers`. |
-| `wa_alert_service.py` | 300 | R6.5 — Kanal WhatsApp untuk notifikasi/alert (Kain Nusantara). |
+| `wa_alert_service.py` | 302 | R6.5 — Kanal WhatsApp untuk notifikasi/alert (Kain Nusantara). |
 | `wa_connection.py` | 276 | KP-T8 (KP-16) — satu koneksi WhatsApp untuk dua pemakai: Pengingat (`alerts`) dan Kirim Dokumen (`documents`). |
 | `warehouse_profile_service.py` | 368 | FASE R0 — Profil gudang: site (lokasi), peran gedung, rules penyimpanan, gate config. |
 | `warehouse_scope_service.py` | 299 | FASE E-4 (E4.1) — GUDANG BERSAMA vs GUDANG KHUSUS BADAN USAHA. |
 | `warna_varian.py` | 197 | G5-B (S16) — SATU cara mengetahui warna tampil sebuah barang, dari Pustaka Warna (`color_library`). |
-| `web_push_service.py` | 114 | Web Push (PWA) — kirim notifikasi lonceng ke HP walau aplikasi sedang ditutup. |
+| `web_push_service.py` | 117 | Web Push (PWA) — kirim notifikasi lonceng ke HP walau aplikasi sedang ditutup. |
 | `wilayah_service.py` | 213 | Wilayah (2026-09) — registry wilayah Indonesia (Kepmendagri 300.2.2-2138/2025 + kode pos) dan |
 | `wms_health_service.py` | 125 | DASHBOARD KESEHATAN GUDANG — satu layar ringkas per gudang: |
 | `work_desk_service.py` | 1702 | FASE E-8 (E8.7/E8.15/E8.20) — **MEJA KERJA BERBASIS ANTREAN** (Admin Sales & Finance). |
@@ -1047,9 +1047,9 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 
 | Fitur (`src/features/`) | Berkas | Baris |
 |---|---:|---:|
-| `__tests__` | 355 | 60341 |
+| `__tests__` | 356 | 60473 |
 | `admin` | 48 | 6681 |
-| `approvals` | 14 | 1808 |
+| `approvals` | 14 | 1817 |
 | `catalog` | 37 | 3050 |
 | `costing` | 1 | 103 |
 | `crm` | 67 | 8363 |
@@ -1065,13 +1065,13 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `inspections` | 15 | 1924 |
 | `interco_prices` | 4 | 287 |
 | `internal_requests` | 3 | 849 |
-| `inventory` | 30 | 5511 |
+| `inventory` | 31 | 5593 |
 | `kerja` | 11 | 1170 |
 | `kunjungan` | 15 | 1341 |
 | `logistics` | 28 | 3034 |
 | `manager` | 2 | 521 |
 | `marketing` | 13 | 1307 |
-| `mobile` | 85 | 8187 |
+| `mobile` | 85 | 8291 |
 | `notifications` | 1 | 67 |
 | `orders` | 39 | 5324 |
 | `pdf` | 5 | 1072 |

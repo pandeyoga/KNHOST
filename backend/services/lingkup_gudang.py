@@ -223,6 +223,32 @@ async def klausa_kabar(user: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return q
 
 
+async def kabar_gudang_lain(user: Dict[str, Any], query: Dict[str, Any]) -> List[str]:
+    """Id notifikasi dalam `query` yang isinya pekerjaan gudang lain, untuk dikeluarkan dari lonceng, hitungan belum dibaca, dan
+    dorongan HP. Saringannya sama dengan "Giliran saya" (`di_gudang_lain`): dinilai dari tempat barang dokumennya SEKARANG;
+    dokumennya tidak dikaitkan dengan gudang → dari gudang yang tertulis di kabarnya. Kosong untuk akun yang tidak dibatasi
+    lokasi dan untuk kabar yang gudangnya belum diketahui."""
+    ids = await lingkup_gudang(user) if bekerja_per_gudang(user) else None
+    if ids is None:
+        return []
+    from services.notification_doc_ref import dokumen_kabar
+    calon = await db.notifications.find(
+        {"$and": [query, {"link": {"$in": list(LAYAR_KABAR)}}, {"warehouse_id": {"$nin": ids}}]},
+        {"_id": 0, "id": 1, "type": 1, "ref": 1, "action_id": 1, "doc_type": 1, "doc_id": 1, "warehouse_id": 1}).to_list(None)
+    dok = {n["id"]: dokumen_kabar(n) for n in calon}
+    per: Dict[str, Set[str]] = {}
+    for koleksi, did in dok.values():
+        per.setdefault(koleksi, set()).add(did)
+    per.pop("", None)
+    lain, sini = set(), set()
+    for koleksi, dids in per.items():
+        ini, luar = await _klausa_dua_sisi(koleksi, ids)
+        if ini:
+            sini |= {(koleksi, i) for i in await db[koleksi].distinct("id", {"$and": [{"id": {"$in": list(dids)}}, ini]})}
+            lain |= {(koleksi, i) for i in await db[koleksi].distinct("id", {"$and": [{"id": {"$in": list(dids)}}, luar]})}
+    return [n["id"] for n in calon if dok[n["id"]] not in sini and (dok[n["id"]] in lain or n.get("warehouse_id"))]
+
+
 # ─── PT dari barangnya ──────────────────────────────────────────────────────────────────────────────────────────────
 def pisah_per_pt(rows: Iterable[Dict[str, Any]], kolom: str = "owner_entity_id") -> Dict[str, List[Dict[str, Any]]]:
     """Kelompokkan roll/baris menurut PT pemiliknya (urutan kemunculan) — dokumen yang dicatat petugas satu kali dipecah
@@ -419,12 +445,19 @@ class CakupanMeja(dict):
 async def _dua_klausa(scope: CakupanMeja, koleksi: str) -> Tuple[Any, Any]:
     """(menyangkut gudangnya, menyangkut gudang lain); (None, None) = koleksi yang tidak dikaitkan dengan gudang."""
     if koleksi not in scope.klausa:
-        from services.location_scope import query_for
-        ids = list(scope.ctx.warehouse_ids)
-        lain = await db.warehouses.distinct("id", {"id": {"$nin": ids}})
-        ini, luar = [await klausa_gudang(koleksi, w) or query_for(koleksi, w) for w in (ids, lain)]
-        scope.klausa[koleksi] = (ini, luar)
+        scope.klausa[koleksi] = await _klausa_dua_sisi(koleksi, list(scope.ctx.warehouse_ids))
     return scope.klausa[koleksi]
+
+
+async def _klausa_dua_sisi(koleksi: str, ids: List[str]) -> Tuple[Any, Any]:
+    """Isi `_dua_klausa` untuk gudang `ids`."""
+    from services.location_scope import query_for
+    if koleksi == "rfid_incidents":   # dokumennya milik bersama (tanpa pagar PT); di sini hanya dibaca gudangnya
+        lain = await db.warehouses.distinct("id", {"id": {"$nin": ids}})
+        return {"warehouse_id": {"$in": ids}}, {"warehouse_id": {"$in": lain}}
+    lain = await db.warehouses.distinct("id", {"id": {"$nin": ids}})
+    ini, luar = [await klausa_gudang(koleksi, w) or query_for(koleksi, w) for w in (ids, lain)]
+    return ini, luar
 
 
 async def di_gudang_lain(scope: Optional[Dict[str, Any]], koleksi: str, ids: Iterable[str]) -> Set[str]:
