@@ -16,8 +16,9 @@ Ketiganya hanya untuk kedatangan yang memang boleh melayani pesanannya (`_boleh`
 barang yang tiba di kota lain, dan baris yang wajib grade tertentu tidak dijanjikan barang yang gradenya belum diketahui.
 Pembacaan dokumennya tetap satu tempat: `stock_figures.incoming_rows`, ditambah tahap yang bukan "di jalan" (`tahap`):
   periksa_mutu   barangnya sudah di gudang, belum diputus QC (`di_karantina`): tetap pasokan dokumen asalnya;
+  siap           rollnya sudah bebas dan menjadi bagian pesanan itu (`hak_roll`), tinggal dibagikan; termasuk stok biasa yang
+                 baru bebas (sumber `stok`), yang karena itu tidak lagi ditunggu dari kedatangan;
   dipindah       rollnya sudah di gudang dan sedang dipindah ke tempat simpannya (putaway), jadi belum bisa dibagikan;
-  siap           rollnya sudah bebas di gudang dan disimpan untuk pemilik janjinya (`hak_roll`), belum sempat dibagikan;
   setuju_ulang   PO yang diubah dan menunggu persetujuan lagi: janji lamanya tidak gugur, janji baru tidak diterima;
   diproses       penerimaan atau periksa mutunya sedang berjalan: angkanya belum utuh, jadi janji lama dibiarkan dan janji baru
                  menunggu sampai selesai (yang menyelesaikannya menghitung ulang).
@@ -242,7 +243,7 @@ async def roll_dipegang(product_ids: Iterable[str], order_ids: Iterable[str]) ->
     k = {"$in": sorted(set(order_ids))}
     return await db.inventory_rolls.find(
         {"product_id": {"$in": sorted(set(product_ids))}, "$or": [{"reserved_ref.id": k}, {"length_reservations.ref.id": k}]},
-        {"_id": 0, "po_id": 1, "acquired.ref_id": 1, "last_transfer.ref_id": 1, "product_id": 1, "returned_from_customer_ids": 1,
+        {"_id": 0, "id": 1, "po_id": 1, "acquired.ref_id": 1, "last_transfer.ref_id": 1, "product_id": 1, "returned_from_customer_ids": 1,
          "length_remaining": 1, "reserved_ref": 1, "length_reservations": 1, "status": 1, "lot": 1, "dye_lot": 1}).to_list(None) if k["$in"] else []
 
 
@@ -270,9 +271,29 @@ async def _siap(ids: List[str], hak: Any = None) -> Dict[Tuple[str, str, str, st
     from services import hak_roll
     out: Dict[Tuple[str, str, str, str], float] = {}
     for b in (hak or await hak_roll.hitung(ids)).bagian:
-        k = (*b["dok"], b["product_id"], b["entity_id"])
-        out[k] = round(out.get(k, 0.0) + b["qty"], 2)
+        if b["dok"] != hak_roll.STOK:
+            k = (*b["dok"], b["product_id"], b["entity_id"])
+            out[k] = round(out.get(k, 0.0) + b["qty"], 2)
     return out
+
+
+def _dari_stok(hak: Any, kurang: Dict[Tuple[str, str], Dict[str, float]]) -> List[Dict[str, Any]]:
+    """Baris tahap `siap` untuk stok bebas yang menjadi bagian pesanan yang menunggu; `kurang` dikurangi sebesar itu, jadi barang
+    yang akan datang tidak ikut dijanjikan untuk jumlah yang sama."""
+    from services import hak_roll
+    per: Dict[Tuple[str, str], Dict[str, float]] = {}
+    for b in hak.bagian:
+        k = (b["product_id"], b["entity_id"])
+        sisa = kurang.get(k, {}).get(b["so_id"], 0.0)
+        n = min(b["qty"], sisa)
+        if b["dok"] == hak_roll.STOK and n > EPS:
+            kurang[k][b["so_id"]] = round(sisa - n, 4)
+            isi = per.setdefault(k, {})
+            isi[b["so_id"]] = round(isi.get(b["so_id"], 0.0) + n, 2)
+    return [{**_baris_tahap(SIAP, *hak_roll.STOK, "", "", pid, pt, "", "", sum(isi.values())), "qty_terikat": round(sum(isi.values()), 2),
+             "label": "stok gudang", "qty_bebas": 0.0, "bound_so": True, "untuk": (bagi := [{"so_id": so, "qty": n} for so, n in isi.items()]),
+             "dijanjikan": bagi}
+            for (pid, pt), isi in per.items()]
 
 
 async def _dipindah(janji: Janji) -> Dict[Tuple[str, str, str, str, str], float]:
@@ -361,7 +382,11 @@ async def baris(product_ids: Iterable[str], *, include_tentative: bool = False, 
     rows = [*await di_karantina(ids), *await incoming_rows(ids, include_tentative=include_tentative, sources=SUMBER),
             *await _setuju_ulang(ids)]
     kurang, janji, syarat = await _kekurangan(ids, pesanan, pegang)
+    if kurang and hak is None:
+        from services import hak_roll
+        hak = await hak_roll.hitung(ids)
     siap = await _siap(ids, hak) if janji else {}
+    dari_stok = _dari_stok(hak, kurang) if kurang else []
     rows = [r for r in rows if (r["source"], r["doc_id"]) not in diproses]
     for (sumber, dok, pid, pt), daftar in janji.items():
         sisa = round(sum(j["qty"] for j in daftar) - siap.get((sumber, dok, pid, pt), 0.0), 2)
@@ -376,7 +401,7 @@ async def baris(product_ids: Iterable[str], *, include_tentative: bool = False, 
         nomor = next((j["number"] for j in janji.get((sumber, dok, pid, pt), [])), "")
         rows.insert(0, _baris_tahap(SIAP, sumber, dok, nomor, "", pid, pt, "", "", n))
     if not rows:
-        return []
+        return dari_stok
     boleh_untuk = await _boleh(syarat)
     po, mko, pindah = await _tautan_po(rows), await _tautan_makloon(rows), await _pindahan_dipesan(rows)
     khusus = await _khusus_berjalan([x for t in po.values() for j, x, _ in t if j == "khusus"] + list(mko.values()))
@@ -445,7 +470,7 @@ async def baris(product_ids: Iterable[str], *, include_tentative: bool = False, 
         r["qty_terikat"] = round(r["qty_terikat"], 2)
         r["qty_bebas"] = round(max(r["qty"] - r["qty_terikat"], 0.0), 2)
         r["bound_so"] = r["qty_bebas"] <= EPS
-    return rows
+    return dari_stok + rows
 
 
 def bisa_dijanjikan(r: Dict[str, Any]) -> bool:

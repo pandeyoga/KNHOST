@@ -56,6 +56,7 @@ PELANJUT_KUNCI: Dict[str, str] = {
        for a in ("so_override", "so_amendment")},
     "so_line_cancel": "services.so_line_cancel_service:lanjutkan_batal_baris",   # G6-B
     "so_line_reallocate": "services.so_override_service:lanjutkan_ganti_roll",   # G6-B, roll semula dipegang lagi
+    "so_rolls_release_partial": "services.lepas_reservasi:lanjutkan",   # G5-B
     "outbound_escalation_resolve": "services.kendala_ambil:lanjutkan",   # G6-B, putusan barang kurang di gudang
     "roll_ditolak": "services.roll_ditolak_pesanan:lanjutkan",   # G3-C, roll pesanan yang ditahan diganti
     "backorder_fill": "services.backorder_service:lanjutkan_isi",   # G5-B, roll dipegang sebelum pesanannya tersimpan
@@ -140,6 +141,7 @@ PELANJUT_NIAT: Dict[str, tuple] = {
     "sales_order": ("Pesanan", "services.sales_order_niat:lanjutkan_pesanan"),   # UANG-08
     "terbit_sj": ("Surat jalan", "services.terbit_sj:lanjutkan"),   # G4-A
     "batal_sj": ("Pembatalan surat jalan", "services.batal_sj:lanjutkan"),   # G4-A
+    "bagi_pending": ("Pembagian barang ke pesanan yang menunggu", "services.pembagian:lanjutkan"),   # G5-B
     "tagih_ongkir": ("Tagihan ongkir", "services.ongkir_nota:lanjutkan_tagih"),   # G4-A
     "batal_tagih_ongkir": ("Pembatalan tagihan ongkir", "services.ongkir_nota:lanjutkan_batal"),   # G4-A
     "ongkir_retur": ("Ongkir retur", "services.ongkir_retur_niat:lanjutkan"),   # G4-B

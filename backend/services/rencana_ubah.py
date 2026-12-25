@@ -22,6 +22,7 @@ from fastapi import HTTPException
 from core_utils import now_iso
 from db import db
 from services import alokasi_pesanan as ap
+from services import hak_roll
 from services import rencana_kirim as rk
 from services import rencana_tugas as rt
 from services.doc_events import catat_di_pesanan
@@ -162,7 +163,8 @@ async def _terapkan(doc: Dict[str, Any]) -> Dict[str, Any]:
     order = await db.sales_orders.find_one({"id": oid}, {"_id": 0})
     if niat["sasaran"]:
         jauh = {p: g for p, g in (await _roll_jauh(order)).items() if p in niat["sasaran"]}
-        await _pindahkan_roll(order, jauh, niat["sasaran"], niat["oleh"])
+        async with hak_roll.boleh_dipegang_lagi(oid):
+            await _pindahkan_roll(order, jauh, niat["sasaran"], niat["oleh"])
     if order.get("status") not in PRE_FULFILL:
         await mesin._regen_tasks(oid, niat["oleh"])
     elif rk.dipecah(order):

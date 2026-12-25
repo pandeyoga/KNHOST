@@ -795,8 +795,11 @@ async def reallocate_line_rolls(order_id: str, product_id: str, payload: SoReall
     allocations.extend(new_allocs)
     backorders = [b for b in order.get("backorders", []) if b.get("product_id") != product_id]
     if backorder_qty > 0.01:
+        penanda = await ap.penanda_segar(lot_ctx, order, product_id, backorder_qty)
+        if dropped or len(keep_pend) < len(pend_by_roll):   # G5-B — roll yang dilepas orangnya tidak diisikan kembali sendiri
+            penanda["stok_sejak"] = now_iso()
         backorders.append(ap.baris_kekurangan(item, order.get("entity_id"), ap.kota_kirim(order), reserved_qty,
-                                              backorder_qty, await ap.penanda_segar(lot_ctx, order, product_id, backorder_qty)))
+                                              backorder_qty, penanda))
     update = {
         "items": order["items"], "allocations": allocations, "backorders": backorders,
         "has_backorder": any(float(b.get("backorder_qty", 0) or 0) > 0.01 for b in backorders),
@@ -816,104 +819,29 @@ async def reallocate_line_rolls(order_id: str, product_id: str, payload: SoReall
     return strip_cost_fields(_norm_backorder(saved), actor.get("role"))
 
 
+@router.get("/sales-orders/{order_id}/items/{product_id}/release-rolls/tujuan")
+async def release_rolls_targets(order_id: str, product_id: str, request: Request, roll_ids: str = "", q: str = "") -> Dict[str, Any]:
+    """G5-B — sebelum melepas: pesanan mana yang menerima roll-roll ini (`bawaan`), dan pesanan Pending lain yang bisa dipilih
+    (`pilihan`, dicari menurut nomor atau toko). `roll_ids` dipisah koma. Izinnya sama dengan melepas."""
+    from services import lepas_reservasi
+    actor = await require_permission(request, "inventory", "pegging")
+    order = await owner_scope.ambil_dokumen(request, "sales_orders", order_id, aktor=actor, tidak_ada="Order tidak ditemukan")
+    return await lepas_reservasi.tujuan(order, product_id, [x for x in roll_ids.split(",") if x], q)
+
+
 @router.post("/sales-orders/{order_id}/items/{product_id}/release-rolls")
 async def release_line_rolls(order_id: str, product_id: str, payload: SoReleaseRollsIn,
                              request: Request) -> Dict[str, Any]:
     """AS-03 — Admin Sales MELEPAS SEBAGIAN roll ter-reserve pada satu baris SO pendingan.
     Status SO TETAP (tidak jadi draft); kekurangan tercatat sebagai backorder; jejak
-    siapa/kapan/alasan disimpan di `reservation_releases`. Izin `inventory.pegging`."""
+    siapa/kapan/alasan disimpan di `reservation_releases`. Izin `inventory.pegging`.
+    G5-B — `untuk_pesanan` = pesanan Pending yang menerimanya langsung; kosong = yang menunggu paling lama."""
+    from services import lepas_reservasi
     actor = await require_permission(request, "inventory", "pegging")
-    order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
-    if not order:
-        raise HTTPException(status_code=404, detail="Order tidak ditemukan")
-    await owner_scope.pagari(order, "sales_orders", await entity_ctx(request), ubah=True)
-    if order["status"] not in ["reserved", "waiting_approval", "approved", "waiting_stock"]:
-        raise HTTPException(status_code=409,
-                            detail="Reservasi hanya bisa dilepas sebagian sebelum pesanan dikonfirmasi/dipicking.")
-    item = next((i for i in order.get("items", []) if i.get("product_id") == product_id), None)
-    if not item:
-        raise HTTPException(status_code=404, detail="Baris produk tidak ada di pesanan ini.")
-    current = await db.inventory_rolls.find(   # FIX-3b (STM-OUT-3) — roll `committed` (SO approved) ikut terlihat
-        {"reserved_ref.id": order_id, "product_id": product_id, "status": {"$in": ["reserved", "committed"]}},
-        {"_id": 0}).to_list(1000)
-    cur_by_id = {r["id"]: r for r in current}
-    wanted = [rid for rid in dict.fromkeys(payload.roll_ids) if rid]
-    if not wanted:
-        raise HTTPException(status_code=400, detail="Pilih minimal satu roll yang akan dilepas.")
-    missing = [rid for rid in wanted if rid not in cur_by_id]
-    if missing:
-        raise HTTPException(status_code=400,
-                            detail=f"{len(missing)} roll tidak sedang ter-reserve untuk baris ini.")
-    dropped = [cur_by_id[rid] for rid in wanted]
-    kept = [r for r in current if r["id"] not in set(wanted)]
-    reason = payload.reason.strip()
-    # T-01 Opsi B (INV-ATOMIC-01) — klaim SO sebelum roll dilepas + mutasi ditulis; tulisan akhir finish_set.
-    from services import atomic_claim as _saga
-    klaim = await _saga.claim_terbaca("sales_orders", order, "so_rolls_release_partial",
-                              precondition={"status": order["status"]}, actor=actor["name"])
-    segments = set()
-    released_qty = 0.0
-    from services import roll_state as _rs   # FIX-10 (SSOT-1)
-    for r in dropped:
-        await _rs.transition(r["id"], "available", from_=r["status"], actor=actor["name"], action="release_partial",
-                             reason=f"lepas reservasi sebagian: {reason}", ref={"type": "sales_order", "id": order_id},
-                             extra_filter={"reserved_ref.id": order_id}, extra_set={"reserved_ref": None},
-                             rebuild=False)   # saldo segmen di bawah
-        qty = round(float(r.get("length_remaining", 0) or 0), 2)
-        released_qty = round(released_qty + qty, 2)
-        segments.add((r["warehouse_id"], r["owner_entity_id"]))
-        await db.inventory_movements.insert_one({
-            "id": new_id("mov"), "product_id": product_id, "warehouse_id": r["warehouse_id"],
-            "owner_entity_id": r["owner_entity_id"], "movement_type": "release_reservation",
-            "quantity": qty, "unit": r.get("unit", "meter"), "lot": r.get("lot", ""),
-            "roll_id": r["id"], "qty_rolls": 1, "source_document": order_id, "timestamp": now_iso(),
-            "note": f"Lepas reservasi sebagian oleh {actor['name']}: {reason}",
-        })
-    for wid, oid in segments:
-        await rebuild_balance(product_id, wid, oid)
-    warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(100)}
-    lot_ctx = await ap.dari_pesanan(order)
-    reserved_qty = round(sum(float(r.get("length_remaining", 0) or 0) for r in kept), 2)
-    base_qty = round(float(item.get("base_quantity") or item.get("quantity") or 0), 2)
-    backorder_qty = round(base_qty - reserved_qty, 2)
-    if backorder_qty < 0.01:
-        backorder_qty = 0.0
-    item["reserved_qty"] = reserved_qty
-    item["backorder_qty"] = backorder_qty
-    if item.get("qty_rolls") is not None:
-        item["qty_rolls"] = len(kept)
-    allocations = [a for a in order.get("allocations", []) if a.get("product_id") != product_id]
-    if kept:
-        new_allocs = allocations_from_reserved_rolls(product_id, kept, warehouses, status="allocated")
-        for a in new_allocs:
-            a["allocation_explanation"] = (f"{len(dropped)} roll dilepas sebagian oleh {actor['name']} "
-                                           f"({released_qty:g}) — {len(kept)} roll dipertahankan.")
-        allocations.extend(new_allocs)
-    backorders = [b for b in order.get("backorders", []) if b.get("product_id") != product_id]
-    if backorder_qty > 0.01:
-        backorders.append(ap.baris_kekurangan(item, order.get("entity_id"), ap.kota_kirim(order), reserved_qty,
-                                              backorder_qty, await ap.penanda_segar(lot_ctx, order, product_id, backorder_qty)))
-    entry = {
-        "id": new_id("rel"), "product_id": product_id, "sku": item.get("sku", ""),
-        "product_name": item.get("product_name", ""),
-        "roll_ids": wanted, "roll_nos": [r.get("roll_no", "") for r in dropped],
-        "qty": released_qty, "unit": item.get("unit", ""),
-        "by": actor["name"], "by_id": actor.get("id", ""), "at": now_iso(), "reason": reason,
-    }
-    update = {
-        "items": order["items"], "allocations": allocations, "backorders": backorders,
-        "has_backorder": any(float(b.get("backorder_qty", 0) or 0) > 0.01 for b in backorders),
-        "is_split_warehouse": len({a["warehouse_id"] for a in allocations}) > 1,
-        "has_mixed_lot": any(a.get("lot_mode") == "mixed" for a in allocations),
-        "updated_at": now_iso(),
-    }
-    update.update(stage_fields({**order, **update}))
-    saved = await ap.simpan_pesanan({"id": order_id, **_saga.milik(klaim)}, {**_saga.finish_set(update), "$push": {"reservation_releases": entry}},
-                                    hanya_dari=klaim["status"])
-    await audit(actor["name"], "so_rolls_released_partial", "sales_order", order_id,
-                {"product_id": product_id, "released": len(dropped), "kept": len(kept),
-                 "qty": released_qty, "reserved_qty": reserved_qty, "backorder_qty": backorder_qty},
-                reason=reason)
+    order = await owner_scope.ambil_dokumen(request, "sales_orders", order_id, aktor=actor, ubah=True, tidak_ada="Order tidak ditemukan")
+    penerima = await owner_scope.ambil_dokumen(request, "sales_orders", payload.untuk_pesanan, aktor=actor, ubah=True,
+                                               tidak_ada="Pesanan penerimanya tidak ditemukan") if payload.untuk_pesanan else None
+    saved = await lepas_reservasi.lepas(order, product_id, payload.roll_ids, payload.reason.strip(), actor, penerima)
     return strip_cost_fields(_norm_backorder(saved), actor.get("role"))
 
 

@@ -1,0 +1,269 @@
+"""AS-03 / G5-B (putaran 6) — melepas sebagian roll satu baris pesanan, untuk pesanan lain.
+
+Dua cara, dipilih orangnya di jendela "Lepas Reservasi Sebagian":
+* "Pesanan yang menunggu paling lama" (bawaan): rollnya bebas dan menjadi hak antrean (`hak_roll`), dibagikan sesudah
+  permintaannya dijawab. Siapa penerimanya ditampilkan sebelum disimpan (`tujuan`).
+* Pesanan pilihan, untuk yang mendesak: rollnya disisihkan untuk pesanan itu di tulisan yang sama dengan pelepasannya
+  (`earmarked_for`, `roll_service.TAHAN_ALIH`), lalu langsung diisikan. Tidak ada saat rollnya bebas tanpa pemilik. Pesanannya
+  sedang dibuka orang: rollnya tetap disisihkan dan diisikan begitu kuncinya lepas. Sales pesanan yang terlewati dikabari sekali.
+
+Pesanan asalnya tidak mengambil kembali roll yang dilepasnya (`stok_sejak`); tempatnya di antrean barang berikutnya tetap.
+Server mati di tengahnya: `lanjutkan` mengulang dari niat di kunci pesanannya; mutasi, catatan, dan kabarnya ber-id tetap.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any, Dict, List, Optional, Tuple
+
+from fastapi import HTTPException
+
+from core_utils import new_id, now_iso
+from db import db
+from services import alokasi_pesanan as ap
+from services import atomic_claim as saga
+from services import hak_roll
+from services.kunci_pesanan import kunci_pesanan
+from services.roll_service import (TAHAN_ALIH, _recompute_reserved_stage, allocations_from_reserved_rolls, free_length,
+                                   pending_cuts, rebuild_balance, roll_mentah)
+from services.so_status import stage_fields
+
+EPS = 0.01
+AKSI = "so_rolls_release_partial"
+BISA = ("reserved", "waiting_approval", "approved", "waiting_stock")
+#: Paling banyak sekian pesanan di daftar pilihan; selebihnya dicari dengan nomor atau nama tokonya.
+PILIHAN = 20
+
+
+async def _dipegang(order_id: str, product_id: str) -> List[Dict[str, Any]]:
+    """Roll baris itu: yang utuh, dan panjang yang dipesan di roll yang belum dipotong (`pending_cut`)."""
+    utuh = await db.inventory_rolls.find(   # FIX-3b (STM-OUT-3) — roll `committed` (SO disetujui) ikut terlihat
+        {"reserved_ref.id": order_id, "product_id": product_id, "status": {"$in": ["reserved", "committed"]}}, {"_id": 0}).to_list(1000)
+    return utuh + [{"id": p["roll_id"], "roll_no": p["roll_no"], "warehouse_id": p["warehouse_id"], "owner_entity_id": p["owner_entity_id"],
+                    "length_remaining": p["qty"], "unit": p["unit"], "lot": p.get("lot"), "pending_cut": True,
+                    "reservation_id": p["reservation_id"]} for p in await pending_cuts(order_id) if p["product_id"] == product_id]
+
+
+def _panjang(rolls: List[Dict[str, Any]]) -> float:
+    return round(sum(float(r.get("length_remaining") or 0) for r in rolls), 2)
+
+
+def _baris_barang(order: Dict[str, Any], product_id: str) -> Dict[str, Any]:
+    if order.get("status") not in BISA:
+        raise HTTPException(status_code=409, detail="Roll hanya bisa dilepas sebelum pesanannya dikonfirmasi atau diambil gudang.")
+    item = next((i for i in order.get("items") or [] if i.get("product_id") == product_id), None)
+    if not item:
+        raise HTTPException(status_code=404, detail="Barang itu tidak ada di pesanan ini.")
+    return item
+
+
+async def _yang_dilepas(order: Dict[str, Any], product_id: str, roll_ids: List[str]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """(dilepas, dipertahankan)."""
+    minta = {x for x in roll_ids if x}
+    if not minta:
+        raise HTTPException(status_code=400, detail="Pilih minimal satu roll yang akan dilepas.")
+    ada = await _dipegang(order["id"], product_id)
+    hilang = minta - {r["id"] for r in ada}
+    if hilang:
+        raise HTTPException(status_code=400, detail=f"{len(hilang)} roll tidak sedang dipegang baris ini. Muat ulang pesanannya.")
+    return [r for r in ada if r["id"] in minta], [r for r in ada if r["id"] not in minta]
+
+
+async def _seolah_bebas(dilepas: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Roll-roll itu seandainya sudah dilepas; `length_remaining` = panjang yang dilepas. Yang ditahan (mutu, sengketa) tidak ikut:
+    begitu dilepas ia kembali ke tahanannya."""
+    from services import roll_hold_service as rh
+    n: Dict[str, float] = {}
+    for r in dilepas:
+        n[r["id"]] = round(n.get(r["id"], 0.0) + float(r["length_remaining"]), 2)
+    return [{**r, "status": "available", "reserved_ref": None, "length_remaining": n[r["id"]], "length_reserved": 0.0, "length_reservations": []}
+            async for r in db.inventory_rolls.find({"id": {"$in": list(n)}}, {"_id": 0}) if not rh.aktif(r)]
+
+
+# ── sebelum disimpan: siapa yang menerimanya ────────────────────────────────────────────────────────────────────────
+async def tujuan(order: Dict[str, Any], product_id: str, roll_ids: List[str], cari: str = "") -> Dict[str, Any]:
+    """{"dilepas", "bawaan": [{so_id, number, customer_name, qty}] = penerimanya bila tidak dipilih, "sisa" = yang tidak ditunggu
+    siapa pun, "pilihan": [{…, butuh, qty, created_at}] = pesanan Pending yang bisa memakainya, tertua dulu}."""
+    from services.backorder_service import ACTIVE
+    _baris_barang(order, product_id)
+    dilepas, _ = await _yang_dilepas(order, product_id, roll_ids)
+    pt, bebas = order.get("entity_id") or "", await _seolah_bebas(dilepas)
+    total = _panjang(bebas)
+    kini = [r for r in await roll_mentah([product_id], pt) if free_length(r) > EPS]
+    tambah = {r["id"]: r for r in bebas}
+    nanti = [{**r, "length_reserved": round(float(r.get("length_reserved") or 0) - tambah.pop(r["id"])["length_remaining"], 4)}
+             if r["id"] in tambah else r for r in kini] + list(tambah.values())
+    dulu, hak = await hak_roll.hitung([product_id], pt, kini), await hak_roll.hitung([product_id], pt, nanti, tanpa_pesanan=order["id"])
+    dapat = {so: round(sum(hak.milik(so).values()) - sum(dulu.milik(so).values()), 2) for so, _, _ in hak.pemilik()}
+    bawaan = [(so, n) for so, n in dapat.items() if n > EPS]
+    q: Dict[str, Any] = {"has_backorder": True, "status": {"$in": ACTIVE}, "entity_id": pt, "id": {"$ne": order["id"]},
+                         "backorders": {"$elemMatch": {"product_id": product_id, "backorder_qty": {"$gt": EPS}, "status": {"$ne": "fulfilled"}}}}
+    if cari.strip():
+        pola = {"$regex": re.escape(cari.strip()), "$options": "i"}
+        q["$or"] = [{"number": pola}, {"customer_name": pola}]
+    kolom = {"_id": 0, "id": 1, "number": 1, "customer_name": 1, "created_at": 1, "backorders": 1}
+    calon = await db.sales_orders.find(q, kolom).sort("created_at", 1).to_list(PILIHAN)
+    pakai = await hak_roll.bisa_memakai(product_id, pt, bebas, [o["id"] for o in calon]) if calon and bebas else {}
+    sebut = {o["id"]: o for o in calon}
+    sebut.update({o["id"]: o async for o in db.sales_orders.find({"id": {"$in": [so for so, _ in bawaan if so not in sebut]}}, kolom)})
+    return {"dilepas": total, "sisa": round(max(total - sum(n for _, n in bawaan), 0.0), 2),
+            "bawaan": [{"so_id": so, "number": sebut[so].get("number"), "customer_name": sebut[so].get("customer_name") or "", "qty": n}
+                       for so, n in bawaan if so in sebut],
+            "pilihan": [{"so_id": o["id"], "number": o.get("number"), "customer_name": o.get("customer_name") or "", "qty": pakai[o["id"]],
+                         "butuh": round(sum(float(b.get("backorder_qty") or 0) for b in o["backorders"]
+                                            if b.get("product_id") == product_id and b.get("status") != "fulfilled"), 2),
+                         "created_at": o.get("created_at")} for o in calon if pakai.get(o["id"], 0.0) > EPS]}
+
+
+# ── melepas ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+async def lepas(order: Dict[str, Any], product_id: str, roll_ids: List[str], alasan: str, actor: Dict[str, Any],
+                penerima: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Lepas roll-roll itu dari baris pesanan ini. `penerima` = pesanan Pending pilihan orangnya (sudah diperiksa aksesnya), None =
+    yang menunggu paling lama. → pesanan asal sesudahnya, dengan `dialihkan` bila ada penerima pilihan."""
+    async with kunci_pesanan(order["id"], "melepas roll"):
+        order = await db.sales_orders.find_one({"id": order["id"]}, {"_id": 0})
+        _baris_barang(order, product_id)
+        dilepas, _ = await _yang_dilepas(order, product_id, roll_ids)
+        lewat: List[str] = []
+        if penerima:
+            sisa = _panjang(dilepas) - await _periksa_penerima(order, product_id, dilepas, penerima)
+            for b in (await tujuan(order, product_id, roll_ids))["bawaan"]:   # yang tidak lagi kebagian karena pilihan ini
+                if b["so_id"] != penerima["id"]:
+                    lewat += [b["so_id"]] if b["qty"] > sisa + EPS else []
+                    sisa -= min(sisa, b["qty"])
+        doc = await saga.claim_terbaca("sales_orders", order, AKSI, precondition={"status": order["status"]}, actor=actor.get("name", ""), niat={
+            "id": new_id("rel"), "product_id": product_id, "roll_ids": sorted({r["id"] for r in dilepas}), "alasan": alasan, "waktu": now_iso(),
+            "untuk": {"id": penerima["id"], "number": penerima.get("number") or ""} if penerima else None, "lewat": lewat,
+            "rolls": [{k: r.get(k) for k in ("id", "roll_no", "warehouse_id", "owner_entity_id", "length_remaining", "unit", "lot",
+                                             "reservation_id", "status")} for r in dilepas],
+            "pelaku": {k: actor.get(k) for k in ("id", "name", "role") if actor.get(k)}})
+        return await _jalankan(doc)
+
+
+async def _periksa_penerima(order: Dict[str, Any], product_id: str, dilepas: List[Dict[str, Any]], penerima: Dict[str, Any]) -> float:
+    """→ panjang yang akan diterimanya."""
+    from services.backorder_service import ACTIVE
+    nomor = penerima.get("number") or "Pesanan itu"
+    if penerima["id"] == order["id"]:
+        raise HTTPException(status_code=409, detail="Pilih pesanan lain sebagai penerimanya.")
+    if penerima.get("entity_id") != order.get("entity_id"):
+        raise HTTPException(status_code=409, detail=f"{nomor} milik PT lain. Pindahkan barangnya lewat pembelian antar-PT.")
+    kurang = sum(float(b.get("backorder_qty") or 0) for b in penerima.get("backorders") or []
+                 if b.get("product_id") == product_id and b.get("status") != "fulfilled")
+    if penerima.get("status") not in ACTIVE or kurang <= EPS:
+        raise HTTPException(status_code=409, detail=f"{nomor} tidak sedang menunggu barang ini. Pilih pesanan lain.")
+    pakai = await hak_roll.bisa_memakai(product_id, order.get("entity_id") or "", await _seolah_bebas(dilepas), [penerima["id"]])
+    if pakai.get(penerima["id"], 0.0) <= EPS:
+        raise HTTPException(status_code=409, detail=(
+            f"Roll itu tidak bisa dipakai {nomor}: lot, mutu, atau kota gudangnya tidak cocok dengan permintaan tokonya. "
+            "Pilih roll atau pesanan lain."))
+    return pakai[penerima["id"]]
+
+
+async def lanjutkan(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    """Pelanjut `niat.PELANJUT_KUNCI`: servernya mati selagi melepas."""
+    from services import niat
+    async with kunci_pesanan(doc["id"], "melepas roll"):
+        return await _jalankan(await niat.ambil_kunci("sales_orders", doc, AKSI))
+
+
+async def _jalankan(order: Dict[str, Any]) -> Dict[str, Any]:
+    kunci = order[saga.LOCK]
+    n, oid = kunci["niat"], order["id"]
+    if not any(e.get("id") == n["id"] for e in order.get("reservation_releases") or []):
+        try:
+            await _bebaskan(oid, n)
+            order = await _simpan(order, n)
+        except Exception as exc:
+            await saga.mark_failed("sales_orders", oid, str(getattr(exc, "detail", None) or exc))
+            raise
+    dapat = await _serahkan(order, n) if n["untuk"] else 0.0
+    await saga.release("sales_orders", oid, kunci["token"])
+    order.pop(saga.LOCK, None)
+    return {**order, "dialihkan": {**n["untuk"], "qty": dapat}} if n["untuk"] else order
+
+
+async def _bebaskan(oid: str, n: Dict[str, Any]) -> None:
+    """Roll dilepas dari pesanan asal; untuk penerima pilihan, disisihkan untuknya di tulisan yang sama. Aman diulang."""
+    from services import pembagian, roll_state
+    pid, who = n["product_id"], n["pelaku"].get("name") or ""
+    sisih = {"type": "order", "id": n["untuk"]["id"], "name": n["untuk"]["number"], "note": f"Dialihkan oleh {who}: {n['alasan']}",
+             "by": who, "at": n["waktu"], "source": TAHAN_ALIH} if n["untuk"] else None
+    segmen = {(r["warehouse_id"], r["owner_entity_id"]) for r in n["rolls"]}
+    await pembagian.catat((pt, pid) for _, pt in segmen)
+    for r in n["rolls"]:
+        if r["reservation_id"]:   # WM-02 — panjang yang dipesan di roll yang belum dipotong: rollnya sendiri tidak berpindah
+            await db.inventory_rolls.update_one({"id": r["id"], "length_reservations.id": r["reservation_id"]}, [
+                {"$set": {"length_reservations": {"$filter": {"input": "$length_reservations", "as": "r",
+                                                              "cond": {"$ne": ["$$r.id", r["reservation_id"]]}}}, "updated_at": now_iso(),
+                          **({"earmarked_for": {"$ifNull": ["$earmarked_for", {"$literal": sisih}]}} if sisih else {})}},
+                _recompute_reserved_stage()])
+        else:
+            await roll_state.transition(r["id"], "available", from_=["reserved", "committed"], actor=who, action="release_partial",
+                                        reason=f"lepas reservasi sebagian: {n['alasan']}", ref={"type": "sales_order", "id": oid},
+                                        extra_filter={"reserved_ref.id": oid},
+                                        extra_set={"reserved_ref": None, **({"earmarked_for": sisih} if sisih else {})}, rebuild=False)
+        await db.inventory_movements.update_one({"id": f"{n['id']}_{r['reservation_id'] or r['id']}"}, {"$setOnInsert": {
+            "id": f"{n['id']}_{r['reservation_id'] or r['id']}", "product_id": pid, "warehouse_id": r["warehouse_id"],
+            "owner_entity_id": r["owner_entity_id"], "movement_type": "release_reservation",
+            "quantity": round(float(r["length_remaining"] or 0), 2), "unit": r["unit"] or "meter", "lot": r["lot"] or "", "roll_id": r["id"],
+            "qty_rolls": 1, "source_document": oid, "timestamp": n["waktu"],
+            "note": f"Lepas reservasi sebagian oleh {who}: {n['alasan']}"}}, upsert=True)
+    for wid, pt in segmen:
+        await rebuild_balance(pid, wid, pt)
+
+
+async def _simpan(order: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
+    from dependencies import audit
+    pid, who, oid = n["product_id"], n["pelaku"].get("name") or "", order["id"]
+    item = next(i for i in order["items"] if i.get("product_id") == pid)
+    sisa = await _dipegang(oid, pid)
+    dilepas, dipegang = _panjang(n["rolls"]), _panjang(sisa)
+    # Yang ditunggu dari PT lain punya hitungannya sendiri, bukan kekurangan.
+    kurang = round(float(item.get("base_quantity") or item.get("quantity") or 0) - dipegang - float(item.get("intercompany_pending_qty") or 0), 2)
+    item["reserved_qty"], item["backorder_qty"] = dipegang, kurang if kurang > EPS else 0.0
+    if item.get("qty_rolls") is not None:
+        item["qty_rolls"] = len(sisa)
+    baru = allocations_from_reserved_rolls(pid, sisa, {w["id"]: w async for w in db.warehouses.find({}, {"_id": 0})}, status="allocated") if sisa else []
+    for a in baru:
+        a["allocation_explanation"] = f"{len(n['roll_ids'])} roll dilepas sebagian oleh {who} ({dilepas:g}) — {len(sisa)} roll dipertahankan."
+    alokasi = [a for a in order.get("allocations") or [] if a.get("product_id") != pid] + baru
+    tunggu = [b for b in order.get("backorders") or [] if b.get("product_id") != pid]
+    if item["backorder_qty"] > EPS:
+        penanda = await ap.penanda_segar(await ap.dari_pesanan(order), order, pid, item["backorder_qty"])
+        tunggu.append(ap.baris_kekurangan(item, order.get("entity_id"), ap.kota_kirim(order), dipegang, item["backorder_qty"],
+                                          {**penanda, "stok_sejak": now_iso()}))
+    catatan = {"id": n["id"], "product_id": pid, "sku": item.get("sku", ""), "product_name": item.get("product_name", ""),
+               "roll_ids": n["roll_ids"], "roll_nos": [r["roll_no"] or "" for r in n["rolls"]], "qty": dilepas, "unit": item.get("unit", ""),
+               "by": who, "by_id": n["pelaku"].get("id") or "", "at": n["waktu"], "reason": n["alasan"], "untuk": n["untuk"]}
+    ubah = {"items": order["items"], "allocations": alokasi, "backorders": tunggu,
+            "has_backorder": any(float(b.get("backorder_qty") or 0) > EPS for b in tunggu),
+            "is_split_warehouse": len({a["warehouse_id"] for a in alokasi}) > 1,
+            "has_mixed_lot": any(a.get("lot_mode") == "mixed" for a in alokasi), "updated_at": now_iso()}
+    ubah.update(stage_fields({**order, **ubah}))
+    saved = await ap.simpan_pesanan({"id": oid, **saga.milik(order)}, {"$set": ubah, "$push": {"reservation_releases": catatan}},
+                                    hanya_dari=order["status"])
+    await audit(who, "so_rolls_released_partial", "sales_order", oid, {
+        "product_id": pid, "released": len(n["roll_ids"]), "kept": len(sisa), "qty": dilepas, "reserved_qty": dipegang,
+        "backorder_qty": item["backorder_qty"], "untuk": (n["untuk"] or {}).get("number", "")}, reason=n["alasan"])
+    return saved
+
+
+async def _serahkan(order: Dict[str, Any], n: Dict[str, Any]) -> float:
+    """Isikan roll yang disisihkan ke penerima pilihan. Yang tidak terpakai bebas lagi untuk antrean. → panjang yang diterimanya."""
+    from services import alert_ops_service as ops
+    from services.backorder_service import _fill_order, lepas_sisa_alih, tandai_tertunda
+    pid, pt, untuk = n["product_id"], order.get("entity_id") or "", n["untuk"]
+    saring = {"id": {"$in": n["roll_ids"]}, "earmarked_for.id": untuk["id"], "earmarked_for.source": TAHAN_ALIH}
+    rolls = await db.inventory_rolls.distinct("id", {**saring, "status": "available"})
+    r: Dict[str, Any] = {"got": 0.0}
+    if rolls:
+        r = await _fill_order({"id": untuk["id"]}, pid, pt, cap=_panjang(n["rolls"]), actor_name=n["pelaku"].get("name") or "system",
+                              reason=f"Dialihkan dari {order.get('number')}: {n['alasan']}", roll_ids=[x for x in n["roll_ids"] if x in rolls],
+                              saring_lot=True)
+    if r.get("busy"):   # sedang dibuka orang: rollnya tetap disisihkan, diisikan begitu kuncinya lepas
+        await tandai_tertunda(untuk["id"], pid)
+    else:
+        await lepas_sisa_alih(untuk["id"], pid, pt)
+    async for o in db.sales_orders.find({"id": {"$in": n["lewat"]}}, {"_id": 0}):
+        await ops.notify_dilewati(o, pid, n)
+    return r["got"]

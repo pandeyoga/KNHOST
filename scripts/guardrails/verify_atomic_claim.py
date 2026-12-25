@@ -97,7 +97,7 @@ REVIEWED: dict[tuple[str, str], tuple[str, str]] = {
     ("sales_orders_extra.py", "POST /sales-orders/{order_id}/confirm"): ("service_cas", "so_transition CAS; create_outbound_tasks_for_order dedupe per order+product", "so_lifecycle_service.confirm_core"),
     ("sales_orders_extra.py", "POST /sales-orders/{order_id}/release-reservation"): ("claim", "klaim sales_orders sebelum roll dilepas; tulisan akhir finish_set (draft)"),
     ("sales_orders_extra.py", "POST /sales-orders/{order_id}/items/{product_id}/reallocate"): ("claim", "klaim sales_orders sesudah validasi, sebelum roll baru direservasi/roll lama dilepas; release bila reserve gagal; finish_set"),
-    ("sales_orders_extra.py", "POST /sales-orders/{order_id}/items/{product_id}/release-rolls"): ("claim", "klaim sales_orders sebelum roll dilepas + mutasi ditulis; tulisan akhir finish_set (+$push reservation_releases)"),
+    ("sales_orders_extra.py", "POST /sales-orders/{order_id}/items/{product_id}/release-rolls"): ("service", "klaim sales_orders (berniat, dilanjutkan pemulih) sebelum roll dilepas + mutasi ber-id tetap; tulisan akhir finish_set (+$push reservation_releases)", "lepas_reservasi.lepas+_jalankan"),
     ("vendor_bills.py", "POST /vendor-bills/{bill_id}/cancel"): ("claim", "klaim vendor_bills berprasyarat status+amount_paid sebelum jurnal dibalik; mark_failed bila reversal gagal; finish_set status cancelled"),
     ("payment_variance.py", "POST /payment-variances/{decision_id}/reverse"): ("service", "klaim payment_variance_decisions (status != reversed) di service sebelum payments SO/deposit/kas/JE dibalik; finish_set", "payment_variance_service.reverse_decision"),
     ("purchase_returns.py", "POST /purchase-returns/{return_id}/reverse"): ("service", "klaim purchase_returns di service sesudah guard, sebelum JE/roll/AP/kas; finish_set", "purchase_return_service.reverse_settlement"),
@@ -314,7 +314,7 @@ RE_KEY = re.compile(r"^(POST|PUT|PATCH|DELETE) /")
 # atomic_claim.claim() + release() (klaim per keluarga produk). Diakui sebagai klaim
 # + pencabut kunci yang sah — bukan allowlist per fungsi.
 # G1-D — `claim_terbaca(` (klaim + isi masih sama dengan yang dibaca) dan `claim_tunggu(` (klaim dengan coba lagi) = klaim.
-RE_CLAIM = re.compile(r"atomic_claim|_saga\.claim(_\w+)?\(|family_lock\(")
+RE_CLAIM = re.compile(r"atomic_claim|\b_?saga\.claim(_\w+)?\(|family_lock\(")
 RE_CLAIM_LINE = re.compile(r"(saga|atomic_claim)\.claim(_terbaca|_tunggu)?\(")
 # PK-33 — pencabut kunci lewat alias modul (`from services import atomic_claim as saga` → `saga.release(`) dan nama
 # kanoniknya (`atomic_claim.release(`) juga sah; dulu hanya `_saga.release(` yang dikenali.

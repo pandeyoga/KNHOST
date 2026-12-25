@@ -139,8 +139,10 @@ async def test_pending_per_barang_menyebut_kedatangan(klien, kepala_admin, dunia
     assert (p["short_qty"], p["so_count"]) == (120, 2)
     per = {o["order_id"]: o for o in p["orders"]}
     datang = {k: [(a["number"], a["eta"], a["qty"]) for a in v["kedatangan"]] for k, v in per.items()}
-    assert datang == {"so_g5c_k2": [("PO-MERAH", "2027-01-05", 20)], "so_g5c_w1": [("PO-MERAH", "2027-01-05", 50)]}
-    assert {k: v["belum_ada_pasokan"] for k, v in per.items()} == {"so_g5c_k2": 0, "so_g5c_w1": 50}
+    # G5-B putaran 6: 70 yard yang bebas di gudang sudah menjadi hak yang menunggu, tertua dulu; sisanya dari PO
+    assert datang == {"so_g5c_k2": [("", "", 20)], "so_g5c_w1": [("", "", 50), ("PO-MERAH", "2027-01-05", 50)]}
+    assert {k: v["belum_ada_pasokan"] for k, v in per.items()} == {"so_g5c_k2": 0, "so_g5c_w1": 0}
+    assert {k: v["terikat"] for k, v in per.items()} == {"so_g5c_k2": 20, "so_g5c_w1": 50}
 
 
 def _bagian(x):

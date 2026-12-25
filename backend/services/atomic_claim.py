@@ -182,9 +182,15 @@ def milik(doc: Dict[str, Any]) -> Dict[str, Any]:
 
 
 async def release(collection: str, doc_id: str, token: str = "") -> None:
-    """Lepas kunci; bila `token` diberikan hanya kunci MILIK pemanggil yang dilepas (CX-13)."""
+    """Lepas kunci; bila `token` diberikan hanya kunci MILIK pemanggil yang dilepas (CX-13). G5-B — barang yang tiba selagi
+    pesanannya terkunci dibagikan begitu kuncinya lepas."""
     q: Dict[str, Any] = {"id": doc_id, **({f"{LOCK}.token": token} if token else {})}
-    await db[collection].update_one(q, {"$unset": {LOCK: ""}})
+    doc = await db[collection].find_one_and_update(q, {"$unset": {LOCK: ""}}, {"_id": 0, "id": 1, "backorder_fill_retry": 1})
+    if collection == "sales_orders" and (doc or {}).get("backorder_fill_retry"):
+        from services.backorder_service import isi_yang_dilepas
+        from services.kunci_pesanan import dipegang
+        if not dipegang(doc_id):   # kunci bersama pesanannya yang meneruskan saat lepas
+            await isi_yang_dilepas([doc_id])
 
 
 def terhenti(lock: Optional[Dict[str, Any]]) -> bool:

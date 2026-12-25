@@ -36,10 +36,12 @@ async def _roll(db, pid, wid, panjang, *, owner=KSC, grade="A", status="availabl
 
 
 def _so(sid, pid, kurang, **lain):
+    # `stok_sejak`: roll yang sudah ada di gudang dilepas orangnya dari pesanan ini. Tanpa itu, sejak putaran 6 stok bebas yang cocok
+    # menjadi hak pesanan yang menunggu dan tidak lagi dihitung Tersedia (diuji di test_GB_G5-B_antrean).
     return {"id": sid, "number": sid.upper(), "entity_id": KSC, "customer_id": "c1", "status": "waiting_stock",
             "created_at": now_iso(), "has_backorder": kurang > 0, "items": [{"product_id": pid, "quantity": kurang}],
             "backorders": [{"id": f"bo_{sid}", "product_id": pid, "entity_id": KSC, "backorder_qty": kurang,
-                            "reserved_qty": 0, "status": "waiting_stock"}], **lain}
+                            "reserved_qty": 0, "status": "waiting_stock", "stok_sejak": "2027-01-01T00:00:00+00:00"}], **lain}
 
 
 @pytest.fixture(scope="module")

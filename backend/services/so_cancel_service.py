@@ -337,6 +337,12 @@ async def _jalankan_batal(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[
             picked_ids.append(t["roll_id"])
     for _ in range(2):   # putaran kedua: roll yang sedang dipindai saat putaran pertama lewat
         await release_order_rolls(order_id, return_to_rack_ids=picked_ids, why=f"SO dibatalkan: {reason}")
+    if order["status"] == "cancelled":   # dilanjutkan: rollnya mungkin sudah lepas semua tetapi saldonya belum dihitung
+        from services.roll_service import rebuild_balance
+        for segmen in {(m["product_id"], m["warehouse_id"], m["owner_entity_id"]) async for m in db.inventory_movements.find(
+                {"source_document": order_id, "movement_type": "release_reservation"},
+                {"_id": 0, "product_id": 1, "warehouse_id": 1, "owner_entity_id": 1})}:
+            await rebuild_balance(*segmen)
     from services.alokasi_pesanan import bagikan_ulang   # G5-B — rollnya kini bebas: pemilik janji kedatangannya menerimanya dulu
     await bagikan_ulang(order)
     from services import turunan_pesanan   # SKM-16 — SPK QC pesanan dan sesi cek muat ikut ditutup

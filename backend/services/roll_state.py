@@ -318,6 +318,9 @@ async def transition(roll_ids: Union[str, Iterable[str], None], to: str, *, from
         return None if return_doc else 0
     extra = {k: v for k, v in (extra_set or {}).items() if k not in ("status", "status_history")}
     segs = await _segments(sel, froms, extra) if rebuild else set()
+    if to == "available":   # G5-B — sebelum rollnya bebas: pesanan yang menunggu barangnya menerimanya (`pembagian`)
+        from services import pembagian
+        await pembagian.catat_roll({**sel, "status": {"$in": list(froms)}}, extra)
     total = 0
     doc = None
     satu = isinstance(sel.get("id"), str)
