@@ -14,7 +14,8 @@ import functools
 from typing import Any, Dict, Iterable, Optional
 
 from db import db
-from services.kunci_pesanan import dipegang, kunci_pesanan
+from services.kunci_pesanan import dipegang
+from services.pesanan_tuntas import kunci_pesanan   # G6-B — koreksi harga yang terhenti dituntaskan dulu
 
 AKSI = "proses uang retur"
 COLL = "sales_returns"

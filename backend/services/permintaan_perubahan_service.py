@@ -51,7 +51,7 @@ from services import so_override_service as mesin
 from services.config_service import compute_order_pricing, get_effective_settings
 from services.harga_pesanan import alasan_harga_akhir_nol
 from services.kota import daftar_kota, kunci_kota, nama_kota
-from services.kunci_pesanan import kunci_pesanan
+from services.pesanan_tuntas import kunci_pesanan
 from services.tax_config_service import potret_dokumen
 from services.uom_service import faktor_pesanan, load_fixed_factors, to_base
 

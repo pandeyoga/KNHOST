@@ -82,7 +82,7 @@ async def check(order: Dict[str, Any], od_item_id: str) -> Dict[str, Any]:
 
 
 async def cancel_line(order: Dict[str, Any], od_item_id: str, reason: str, actor: Dict[str, Any]) -> Dict[str, Any]:
-    from services.kunci_pesanan import kunci_pesanan
+    from services.pesanan_tuntas import kunci_pesanan
     async with kunci_pesanan(order["id"], "batalkan barang"):   # G6-B — pesanannya dibaca sesudah kunci dipegang
         order = await db.sales_orders.find_one({"id": order["id"]}, {"_id": 0}) or order
         return await _batalkan_baris(order, od_item_id, reason, actor)
@@ -118,7 +118,7 @@ async def _batalkan_baris(order: Dict[str, Any], od_item_id: str, reason: str, a
 async def lanjutkan_batal_baris(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
     """G7-T — teruskan pembatalan baris yang prosesnya mati (sisi pesanan penjualan)."""
     from services import niat
-    from services.kunci_pesanan import kunci_pesanan
+    from services.pesanan_tuntas import kunci_pesanan
     async with kunci_pesanan(doc["id"], "batalkan barang"):
         kunci = await niat.ambil_kunci("sales_orders", doc, AKSI)
         return await _jalankan(kunci, kunci[_saga.LOCK]["niat"]["pelaku"])

@@ -9,7 +9,9 @@ pesanan, jadi ikut dikoreksi. Uang returnya nanti dihitung dari harga baru (`ame
 mana pun berakhir sama. Mengeluarkannya lebih awal akan menghitungnya dua kali: sekali tidak dikoreksi, sekali lagi dikreditkan
 dengan harga baru.
 
-  hitung              nilai koreksi atas barang yang tersisa, bagian yang sudah terkirim, dan nilai yang dilewati per nota retur
+  bagian_nota         nilai koreksi dibagi PER BARANG: yang sudah terkirim (diakui sekarang) dan yang belum (diakui saat dikirim).
+                      Berlawanan arah (barang terkirim naik, yang belum dikirim turun) → dua nota: satu angka tidak bisa menyebutnya
+  hitung              idem atas barang yang tersisa sesudah retur, dan nilai yang dilewati per nota retur
   kalimat             "2 dari 4 roll sudah diretur dan tidak ikut dikoreksi." untuk pratinjau, dokumen permintaan, dan penolakan
   susulkan            returnya DIBATALKAN sesudah koreksi → barangnya dipegang pelanggan lagi, jadi koreksi yang dulu dilewati terbit
                       menyusul sebagai nota sendiri (id tetap: diulang tidak menggandakan)
@@ -32,6 +34,7 @@ from services.tax_config_service import potret_dokumen
 
 logger = logging.getLogger(__name__)
 EPS, EPS_JUMLAH = 0.01, 0.005
+RECEH = 1.0   # bagian koreksi di bawah satu rupiah = sisa pembulatan, bukan nota sendiri
 NILAI = ("grand_total", "total_amount", "ppn_amount")
 #: retur yang barangnya sedang diurus dan uangnya belum diputus
 BELUM_DIPUTUS = ("pending_approval", "approved", "inspecting", "inspected")
@@ -64,18 +67,34 @@ def _bagi(items: List[Dict[str, Any]], jumlah: Dict[str, float]) -> Tuple[List[D
     return ambil, sisa
 
 
-async def _nilai(order: Dict[str, Any], items: List[Dict[str, Any]], diskon: float) -> Dict[str, float]:
+async def _nilai(order: Dict[str, Any], items: List[Dict[str, Any]], diskon: float) -> Dict[str, Any]:
+    """Nilai baris-baris itu, dan `barang` = nilai bersihnya (tanpa PPN) per barang."""
     if not items:
-        return {k: 0.0 for k in NILAI}
+        return {**{k: 0.0 for k in NILAI}, "barang": {}}
     pr = await config_service.compute_order_pricing(
         items, entity_id=order.get("entity_id") or "", order_discount_percent=diskon,
         tax_override=(order.get("tax_override") or None), snapshot=potret_dokumen(order))
-    return {k: float(pr.get(k) or 0) for k in NILAI}
+    out: Dict[str, Any] = {k: float(pr.get(k) or 0) for k in NILAI}
+    kotor = sum(float(it.get("line_total") or 0) for it in pr["items"])
+    f, barang = (out["grand_total"] - out["ppn_amount"]) / kotor if kotor else 0.0, {}
+    for it in pr["items"]:   # diskon pesanan (dan PPN di dalam harga) dibagi sebanding nilai barisnya
+        barang[it.get("product_id") or ""] = barang.get(it.get("product_id") or "", 0.0) + float(it.get("line_total") or 0) * f
+    return {**out, "barang": barang}
 
 
-async def _selisih(order: Dict[str, Any], lama: Tuple[list, float], baru: Tuple[list, float]) -> Dict[str, float]:
+async def _selisih(order: Dict[str, Any], lama: Tuple[list, float], baru: Tuple[list, float]) -> Dict[str, Any]:
     a, b = await _nilai(order, *baru), await _nilai(order, *lama)
-    return {k: round(a[k] - b[k], 2) for k in NILAI}
+    return {**{k: round(a[k] - b[k], 2) for k in NILAI},
+            "barang": {p: a["barang"].get(p, 0.0) - b["barang"].get(p, 0.0) for p in {**b["barang"], **a["barang"]}}}
+
+
+def _sen(per: Dict[str, float], total: float) -> Dict[str, float]:
+    """Nilai per barang dibulatkan ke sen dengan jumlah tepat `total`; sisa pembulatannya ke barang terbesar."""
+    out = {p: round(v, 2) for p, v in per.items() if abs(v) >= EPS}
+    if out:
+        besar = max(out, key=lambda p: abs(out[p]))
+        out[besar] = round(out[besar] + total - sum(out.values()), 2)
+    return out
 
 
 async def _belum_terkirim(order: Dict[str, Any]) -> Dict[str, float]:
@@ -90,16 +109,33 @@ async def _belum_terkirim(order: Dict[str, Any]) -> Dict[str, float]:
     return out
 
 
-async def porsi_terkirim(order: Dict[str, Any], lama: Tuple[List[Dict[str, Any]], float], baru: Tuple[List[Dict[str, Any]], float],
-                         delta: Optional[float] = None) -> float:
-    """Bagian nilai koreksi yang barangnya sudah terkirim (0 sampai 1), dihitung dari barangnya: koreksi harga satu barang tidak
-    menyentuh pendapatan barang lain yang sudah dikirim. Tidak dibulatkan karena dikalikan nilai nota."""
+async def bagian_nota(order: Dict[str, Any], lama: Tuple[List[Dict[str, Any]], float],
+                      baru: Tuple[List[Dict[str, Any]], float]) -> List[Dict[str, Any]]:
+    """Koreksi `lama` → `baru` (baris pesanan, diskon pesanan) sebagai nota yang harus terbit, dihitung dari barangnya:
+      gross, ppn   bertanda: naik > 0 (nota debit), turun < 0 (nota kredit)
+      porsi        bagian nilainya yang barangnya sudah terkirim, 0 sampai 1. Tidak dibulatkan karena dikalikan nilai nota
+      rincian      per barang: `sekarang` (sudah terkirim), `nanti` (belum), dan `belum` = jumlah yang belum terkirim. Pendapatan
+                   `nanti` lahir bersama surat jalannya menurut jumlahnya, jadi dasbor dan buku besar membaginya sama
+    Yang sudah terkirim naik sedangkan yang belum turun (atau sebaliknya) → dua nota. Satu nota hanya bisa menyebut selisih
+    keduanya: pendapatan yang seharusnya diakui sekarang ikut tertunda sampai sisanya dikirim, atau tidak pernah kembali bila
+    sisanya ditutup. Nota debit diurutkan lebih dulu supaya nota kreditnya tidak melewati nilai pesanan."""
     belum = await _belum_terkirim(order)
-    delta = (await _selisih(order, lama, baru))["grand_total"] if delta is None else delta
-    if not belum or abs(delta) < EPS:
-        return 1.0
-    d = await _selisih(order, (_bagi(lama[0], belum)[0], lama[1]), (_bagi(baru[0], belum)[0], baru[1]))
-    return min(1.0, max(0.0, 1 - d["grand_total"] / delta))
+    total = await _selisih(order, lama, baru)
+    nanti = await _selisih(order, (_bagi(lama[0], belum)[0], lama[1]), (_bagi(baru[0], belum)[0], baru[1]))
+    kini = {k: round(total[k] - nanti[k], 2) for k in NILAI}
+    bersih = [round(d["grand_total"] - d["ppn_amount"], 2) for d in (kini, nanti)]
+    per_kini = _sen({p: v - nanti["barang"].get(p, 0.0) for p, v in total["barang"].items()}, bersih[0])
+    per_nanti = _sen(nanti["barang"], bersih[1])
+
+    def nota(gross: float, ppn: float, porsi: float, a: Dict[str, float], b: Dict[str, float]) -> Dict[str, Any]:
+        return {"gross": gross, "ppn": ppn, "porsi": porsi, "rincian": [
+            {"product_id": p, "sekarang": a.get(p, 0.0), "nanti": b.get(p, 0.0), "belum": belum.get(p, 0.0)} for p in {**a, **b}]}
+    a, b = kini["grand_total"], nanti["grand_total"]
+    if a * b < 0 and min(abs(a), abs(b)) >= RECEH:
+        return sorted([nota(a, kini["ppn_amount"], 1.0, per_kini, {}), nota(b, nanti["ppn_amount"], 0.0, {}, per_nanti)],
+                      key=lambda x: -x["gross"])
+    porsi = 1.0 if abs(b) < RECEH else 0.0 if abs(a) < RECEH else a / (a + b)
+    return [nota(total["grand_total"], total["ppn_amount"], porsi, per_kini, per_nanti)]
 
 
 async def hitung(order: Dict[str, Any], lama: Tuple[List[Dict[str, Any]], float], baru: Tuple[List[Dict[str, Any]], float],
@@ -118,16 +154,16 @@ async def hitung(order: Dict[str, Any], lama: Tuple[List[Dict[str, Any]], float]
         ambil_baru, sisa_baru = _bagi(sisa_baru, jumlah)
         d = await _selisih(order, (ambil_lama, lama[1]), (ambil_baru, baru[1]))
         lewat.append({"credit_note_id": nid, "credit_note_number": baris[0]["credit_note_number"], "gross": d["grand_total"],
-                      "ppn": d["ppn_amount"]})
+                      "ppn": d["ppn_amount"], "rincian": [{"product_id": p, "sekarang": v, "nanti": 0.0, "belum": 0.0} for p, v in _sen(
+                          d["barang"], round(d["grand_total"] - d["ppn_amount"], 2)).items()]})
     if not any(it.get("product_id") in tersentuh for it in sisa_lama):
         raise AmendmentError("Barang yang harganya mau dikoreksi sudah diretur semua, dan uang returnya sudah dihitung dengan harga "
                              "saat diretur. Jadi tidak ada yang perlu dikoreksi.")
     delta = await _selisih(order, (sisa_lama, lama[1]), (sisa_baru, baru[1]))
-    porsi = await porsi_terkirim(order, (sisa_lama, lama[1]), (sisa_baru, baru[1]), delta["grand_total"])
     eff = await gl.order_effective_totals(order)
     before = {"grand_total": eff["grand"], "total_amount": round(float(order.get("total_amount") or 0), 2), "ppn_amount": eff["ppn"]}
-    return {"before": before, "after": {k: round(before[k] + delta[k], 2) for k in NILAI}, "porsi_terkirim": porsi,
-            "retur_dikecualikan": lewat}
+    return {"before": before, "after": {k: round(before[k] + delta[k], 2) for k in NILAI}, "retur_dikecualikan": lewat,
+            "bagian": await bagian_nota(order, (sisa_lama, lama[1]), (sisa_baru, baru[1]))}
 
 
 # ── Kalimat untuk orang ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -190,7 +226,7 @@ async def tandai_nota_retur(nota: Dict[str, Any]) -> None:
 
 
 async def _terbitkan(order_id: str, asal: Dict[str, Any], note_id: str, gross: float, ppn: float, porsi: float, sebab: str,
-                     untuk: Dict[str, Any], actor: Dict[str, Any]) -> None:
+                     untuk: Dict[str, Any], actor: Dict[str, Any], rincian: Optional[List[Dict[str, Any]]] = None) -> None:
     """Satu nota susulan dari nota koreksi `asal`: id tetap, jadi aman diulang dari langkah mana pun."""
     if abs(gross) < EPS:
         return
@@ -203,7 +239,7 @@ async def _terbitkan(order_id: str, asal: Dict[str, Any], note_id: str, gross: f
         kind=kind, source="amendment", order=order, number=nomor, net=round(abs(gross) - abs(ppn), 2), ppn=abs(ppn), actor=actor,
         lines=asal.get("lines") or [], note_id=note_id,
         refs={**{k: asal.get(k) for k in ("amendment_id", "amendment_number", "reason_code", "reason_label")}, "note": sebab},
-        extra={"created_by": actor.get("name", ""), "susulan_untuk": untuk, "porsi_diakui": porsi})
+        extra={"created_by": actor.get("name", ""), "susulan_untuk": untuk, "porsi_diakui": porsi, **({"rincian": rincian} if rincian else {})})
     await cns.settle(nota["id"], actor)
     from services import doc_refs_service as _refs
     for tujuan, rel in ((("sales_order", order_id), "corrects"), (("doc_amendment", asal.get("amendment_id") or ""), "issued_by")):
@@ -230,7 +266,8 @@ async def susulkan(order_id: str, actor: Optional[Dict[str, Any]] = None) -> int
                 if x:
                     await _terbitkan(order_id, asal, f"{nid}_{cn['id']}", x["gross"], x["ppn"], 1.0,
                                      f"Retur {cn.get('return_number') or cn.get('number')} dibatalkan, barangnya ikut dikoreksi",
-                                     {"jenis": "retur_batal", "id": cn["id"], "number": cn.get("number", "")}, actor or SISTEM)
+                                     {"jenis": "retur_batal", "id": cn["id"], "number": cn.get("number", "")}, actor or SISTEM,
+                                     x.get("rincian"))
             await db.credit_notes.update_one({"id": cn["id"]}, {"$set": {"koreksi_susulan": "done"}})
             n += 1
     return n
@@ -247,29 +284,35 @@ async def susulkan_aman(order_id: str, actor: Optional[Dict[str, Any]] = None) -
         logger.warning("[G6-B] koreksi susulan pesanan %s belum terbit: %s", order_id, getattr(exc, "detail", None) or exc)
 
 
-async def nilai_barang_kurang(order: Dict[str, Any], product_id: str, jumlah: float) -> Optional[Dict[str, Any]]:
-    """`jumlah` (satuan dasar) barang yang belum dikirim akan dikeluarkan dari pesanan memakai harga DI PESANAN. Harganya sudah dikoreksi
-    lewat nota → {gross, ppn, nota}: bagian koreksi untuk jumlah itu, yang harus ikut ditarik; None = tidak ada. `order` = isinya
-    sebelum dikurangi."""
+async def nilai_barang_kurang(order: Dict[str, Any], kurang: Dict[str, float]) -> Optional[Dict[str, Any]]:
+    """`kurang` = {barang: jumlah satuan dasar} yang belum dikirim dan akan dikeluarkan dari pesanan memakai harga DI PESANAN.
+    Harganya sudah dikoreksi lewat nota → {gross, ppn, nota, barang}: bagian koreksi untuk jumlah itu, yang harus ikut ditarik;
+    None = tidak ada. `order` = isinya sebelum dikurangi."""
     from services.amendment_service import _note_baseline
     items, diskon, bernota, _ = await _note_baseline(order)
     if not bernota:
         return None
-    ambil = {product_id: jumlah}
-    d = await _selisih(order, (_bagi(items, ambil)[0], diskon),
-                       (_bagi(order.get("items") or [], ambil)[0], float(order.get("order_discount_percent") or 0)))
+    d = await _selisih(order, (_bagi(items, kurang)[0], diskon),
+                       (_bagi(order.get("items") or [], kurang)[0], float(order.get("order_discount_percent") or 0)))
     if abs(d["grand_total"]) < EPS:
         return None
     asal = await db.credit_notes.find_one({"order_id": order["id"], "source": "amendment", "status": {"$ne": "void"}},
                                           {"_id": 0, "id": 1}, sort=[("created_at", -1)]) or {}
-    return {"gross": d["grand_total"], "ppn": d["ppn_amount"], "nota": asal.get("id", ""), "product_id": product_id, "jumlah": jumlah}
+    per = _sen(d["barang"], round(d["grand_total"] - d["ppn_amount"], 2))
+    return {"gross": d["grand_total"], "ppn": d["ppn_amount"], "nota": asal.get("id", ""),
+            "barang": [{"product_id": p, "jumlah": j, "net": per.get(p, 0.0)} for p, j in kurang.items()]}
 
 
 async def susulkan_barang_kurang(order_id: str, nilai: Dict[str, Any], note_id: str, sebab: str, actor: Dict[str, Any]) -> None:
     """Terbitkan nota untuk `nilai_barang_kurang`. Barangnya belum dikirim, jadi tidak ada pendapatan yang dibalik."""
     asal = await db.credit_notes.find_one({"id": nilai["nota"]}, {"_id": 0}) or {}
+    barang = nilai.get("barang") or [{**{k: nilai.get(k) for k in ("product_id", "jumlah")}, "net": round(nilai["gross"] - nilai["ppn"], 2)}]
+    # nota koreksinya dari sebelum nilai per barang dicatat → susulannya juga tanpa rincian, supaya dasbor membagi keduanya sama
+    lama = await db.credit_notes.find_one({"order_id": order_id, "source": "amendment", "status": {"$ne": "void"}, "id": {"$ne": note_id},
+                                           "rincian": {"$exists": False}}, {"_id": 1})
     await _terbitkan(order_id, {**asal, "lines": []}, note_id, nilai["gross"], nilai["ppn"], 0.0, sebab,
-                     {"jenis": "barang_kurang", "product_id": nilai["product_id"], "jumlah": nilai["jumlah"]}, actor)
+                     {"jenis": "barang_kurang", "barang": [{k: x[k] for k in ("product_id", "jumlah")} for x in barang]}, actor,
+                     None if lama else [{"product_id": x["product_id"], "sekarang": 0.0, "nanti": x["net"], "belum": 0.0} for x in barang])
 
 
 # ── Pendapatan per surat jalan ──────────────────────────────────────────────────────────────────────────────────────

@@ -6,7 +6,7 @@ menggantung selamanya: roll tetap dipesan, plafon kredit tetap terpakai, gerbang
 dihitung dari jumlah yang dipesan. Sekarang sisanya ditutup:
 
 1. Penolak (versi pertama, §7 butir 9): status bukan `partially_shipped`; Faktur Pajak aktif yang bukan per Surat Jalan;
-   nota amandemen / tagihan tambahan; pendapatan berjurnal per pesanan (jalur lama); Surat Jalan yang belum berjurnal;
+   tagihan tambahan yang bukan nota koreksi; pendapatan berjurnal per pesanan (jalur lama); Surat Jalan yang belum berjurnal;
    rencana cicilan buatan orang yang aktif (jadwalnya tidak ikut nilai baru); produk sama di dua baris; baris terkirim
    melebihi pesanan; baris Pesanan Khusus yang belum terkirim sama sekali atau barangnya masih dikerjakan order makloon /
    produksi / PO (G1-H, `special_order_tutup_sisa`). → 409 berpesan, tanpa satu tulisan pun.
@@ -22,6 +22,9 @@ dihitung dari jumlah yang dipesan. Sekarang sisanya ditutup:
    tagihan pesanan dan TIDAK ADA JURNAL BARU (A1-3). Mesin harga (`compute_order_pricing`, potret pajak pesanan) hanya
    untuk rincian baris; DPP/subtotal mengikuti `grand_total − PPN`; selisih pembulatan ke baris terakhir. Selisih hitung
    ulang vs dibukukan di atas toleransi pembulatan → ditolak (jangan menebak).
+   G6-B putaran 5 — harganya pernah dikoreksi lewat nota: bagian koreksi untuk barang yang tidak jadi dikirim ditarik dulu lewat
+   nota susulan (id tetap), lalu yang dipaksakan ke pesanan = yang dibukukan dikurangi nilai notanya. Nota tetap berdiri di luar
+   `grand_total`, jadi koreksi dan retur berikutnya membaca pesanan ini seperti pesanan bernota lain.
 6. Kelebihan uang = `min(uang muka belum diakui, terbayar − nilai baru)` → titipan pelanggan lewat inti yang sama
    dengan pesanan batal (`ar_receipt_service.pindah_uang_muka_ke_titipan`, tanpa jurnal: uang muka & titipan sama-sama
    2-1400) + Finance diberi tahu (A1-2).
@@ -64,8 +67,6 @@ PESAN_STATUS = "Tutup sisa hanya untuk pesanan yang sudah dikirim sebagian (stat
 PESAN_TANPA_KIRIM = "Belum ada barang pesanan ini yang terkirim — pakai Batalkan, bukan Tutup sisa."
 PESAN_FAKTUR = ("Pesanan ini punya Faktur Pajak per pesanan yang masih aktif ({nomor}). Batalkan atau ganti Faktur "
                 "Pajak itu dulu (menu Faktur Pajak, alasan wajib), lalu tutup sisa.")
-PESAN_NOTA = ("Pesanan ini punya nota kredit/debit amandemen ({nomor}). Tutup sisa belum bisa dipakai untuk pesanan "
-              "bernota amandemen — hubungi Finance.")
 PESAN_TAGIHAN_TAMBAHAN = ("Pesanan ini punya tagihan tambahan dari nota debit. Tutup sisa belum bisa dipakai untuk "
                           "pesanan bertagihan tambahan — hubungi Finance.")
 PESAN_JURNAL_PESANAN = ("Pendapatan pesanan ini dibukukan per pesanan (jurnal lama), bukan per Surat Jalan. Tutup sisa "
@@ -139,12 +140,10 @@ async def _blockers(order: Dict[str, Any], shipped: Dict[str, float]) -> List[st
         if not (baris and all(b.get("shipment_id") for b in baris)):   # faktur per Surat Jalan: semua baris ber-SJ
             out.append(PESAN_FAKTUR.format(nomor=f.get("number") or "-"))
             break
-    nota = await db.credit_notes.find_one(
-        {"order_id": oid, "status": {"$ne": "void"}, "source": {"$ne": "perubahan_pesanan"},   # G6-B — dokumen selisih saja
-         "$or": [{"source": "amendment"}, {"amendment_id": {"$nin": [None, ""]}}]}, {"_id": 0, "number": 1})
-    if nota:
-        out.append(PESAN_NOTA.format(nomor=nota.get("number") or "-"))
-    if any(isinstance(x, dict) and x.get("jenis") != "ongkir" for x in order.get("extra_billing_lines") or []):   # G4-A — ongkir tetap ditagih
+    # G4-A — ongkir tetap ditagih; G6-B putaran 5 — nota koreksi harga ikut dihitung (`_nota_koreksi`)
+    koreksi = {n["id"] async for n in db.credit_notes.find({"order_id": oid, "source": "amendment", "kind": "debit_note"}, {"_id": 0, "id": 1})}
+    if any(isinstance(x, dict) and x.get("jenis") != "ongkir" and x.get("debit_note_id") not in koreksi
+           for x in order.get("extra_billing_lines") or []):
         out.append(PESAN_TAGIHAN_TAMBAHAN)
     if await db.journal_entries.find_one({"source_type": "sales_order", "source_id": oid, "status": {"$ne": "void"}},
                                          {"_id": 0, "id": 1}):
@@ -246,10 +245,33 @@ def _paksa_dibukukan(priced: Dict[str, Any], booked: Dict[str, float]) -> Dict[s
             "ppn_amount": ppn, "grand_total": grand, "approval_amount": grand}
 
 
+async def _nota_koreksi(order: Dict[str, Any], shipped: Dict[str, float]) -> Tuple[Dict[str, float], Optional[Dict[str, Any]]]:
+    """G6-B putaran 5 → (nilai bertanda semua nota koreksi pesanan ini {revenue, ppn}, nota yang harus menyusul). Koreksi untuk
+    barang yang tidak jadi dikirim ikut ditarik; nilainya sudah termasuk di yang pertama. Notanya ber-id tetap: sudah terbit
+    sebelum prosesnya mati → tidak dihitung dua kali."""
+    from services import gl_service as gl
+    from services import koreksi_sesudah_retur as ksr
+    eff = await gl.order_effective_totals(order)
+    ppn = round(eff["ppn"] - float(order.get("ppn_amount") or 0), 2)
+    nilai = {"revenue": round(eff["grand"] - float(order.get("grand_total") or 0) - ppn, 2), "ppn": ppn}
+    kurang: Dict[str, float] = {}
+    for it in order.get("items") or []:
+        pid = it.get("product_id") or ""
+        if _base(it) - shipped.get(pid, 0.0) > EPS:
+            kurang[pid] = round(_base(it) - shipped.get(pid, 0.0), 2)
+    susulan = await ksr.nilai_barang_kurang(order, kurang) if kurang else None
+    if not susulan:
+        return nilai, None
+    susulan["id"] = f"cn_ts_{order['id']}"
+    if not await db.credit_notes.find_one({"id": susulan["id"]}, {"_id": 1}):
+        nilai = {"revenue": round(nilai["revenue"] + susulan["gross"] - susulan["ppn"], 2), "ppn": round(nilai["ppn"] + susulan["ppn"], 2)}
+    return nilai, susulan
+
+
 async def _rencana(order: Dict[str, Any]) -> Dict[str, Any]:
     """Semua angka tutup sisa dari dokumen saat ini — TANPA tulisan. `blockers` tidak kosong = tidak boleh jalan."""
+    from services import credit_note_service as cns
     from services import gl_service as gl
-    from services.customer_service import _order_paid as order_paid
     oid = order["id"]
     tasks = await _tasks(oid)
     shipped = _shipped_by_product(tasks)
@@ -265,13 +287,14 @@ async def _rencana(order: Dict[str, Any]) -> Dict[str, Any]:
                       "qty_shipped": round(shipped.get(it.get("product_id") or "", 0.0) * jual_per_dasar,
                                            PRESISI_JUMLAH_JUAL)})
     booked = await gl.order_revenue_recognized(oid)
-    before = round(float(order.get("grand_total") or 0), 2)
+    koreksi, susulan = await _nota_koreksi(order, shipped)
+    before = (await gl.order_effective_totals(order))["grand"]   # sesudah nota koreksi; tanpa nota = `grand_total`
     after = round(float(booked["revenue"]) + float(booked["ppn"]), 2)
-    paid = round(order_paid(order), 2)
+    paid = cns._uang_pelanggan(order)
     ongkir = sum(float(x.get("gross") or 0) for x in order.get("extra_billing_lines") or [] if isinstance(x, dict) and x.get("jenis") == "ongkir")
     excess = round(max(0.0, min(await gl.order_advance_unrecognized(order), paid - after - ongkir)), 2)
     plan: Dict[str, Any] = {"blockers": blockers, "lines": lines, "tasks": tasks, "shipped": shipped,
-                            "booked": booked, "totals": None, "closed": [],
+                            "booked": booked, "totals": None, "closed": [], "susulan": susulan, "ongkir": ongkir,
                             "grand_total_before": before, "grand_total_after": after,
                             "remaining_value": round(before - after, 2), "excess_to_deposit": excess, "paid": paid}
     if blockers:
@@ -284,11 +307,13 @@ async def _rencana(order: Dict[str, Any]) -> Dict[str, Any]:
         tax_override=(order.get("tax_override") or "").strip().lower() or None,
         snapshot=potret_dokumen(order))   # TX-T1 — aturan pajak saat pesanan dibuat
     batas = TOLERANSI_PER_BARIS * max(1, len(tetap)) + 1e-9
-    if abs(after - float(priced["grand_total"])) > batas or \
-            abs(float(booked["ppn"]) - float(priced["ppn_amount"])) > batas:
-        blockers.append(PESAN_SELISIH.format(hitung=rupiah(priced["grand_total"]), buku=rupiah(after)))
+    pesanan = {k: round(float(booked[k]) - koreksi[k], 2) for k in ("revenue", "ppn")}   # yang dibukukan tanpa nota koreksinya
+    if abs(pesanan["revenue"] + pesanan["ppn"] - float(priced["grand_total"])) > batas or \
+            abs(pesanan["ppn"] - float(priced["ppn_amount"])) > batas:
+        blockers.append(PESAN_SELISIH.format(
+            hitung=rupiah(float(priced["grand_total"]) + koreksi["revenue"] + koreksi["ppn"]), buku=rupiah(after)))
         return plan
-    plan.update({"totals": _paksa_dibukukan(priced, booked), "closed": keluar})
+    plan.update({"totals": _paksa_dibukukan(priced, pesanan), "closed": keluar})
     return plan
 
 
@@ -409,13 +434,14 @@ def _backorder_ditutup(order: Dict[str, Any], now: str) -> List[Dict[str, Any]]:
 def _patch(order: Dict[str, Any], plan: Dict[str, Any], actor: Dict[str, Any], reason: str, request_id: str,
            now: str) -> Dict[str, Any]:
     from services.ar_allocation_service import payment_status
+    from services.gl_service import order_grand_total
     name = str(actor.get("name") or "")
     totals = plan["totals"]
     keluar = [{**it, "closed_at": now, "closed_by": name, "closed_reason": reason, "request_id": request_id}
               for it in plan["closed"]]
     patch: Dict[str, Any] = {
         **totals,
-        "payment_status": payment_status(totals["grand_total"], plan["paid"]),
+        "payment_status": payment_status(plan["grand_total_after"] + plan["ongkir"], plan["paid"]),
         "closed_lines": [*(order.get("closed_lines") or []), *keluar],
         "backorders": _backorder_ditutup(order, now), "has_backorder": False,
         "allocations": _alokasi(order, plan["tasks"]),
@@ -427,7 +453,7 @@ def _patch(order: Dict[str, Any], plan: Dict[str, Any], actor: Dict[str, Any], r
             # yang dibaca `commission_rules.hitung_baris` (jumlah dasar tanpa pembulatan, jumlah jual, harga, diskon, nilai
             # baris) ikut disimpan supaya bulan yang sudah berakrual dihitung ulang PERSIS sama (batas margin & pita harga
             # membaca nilai baris).
-            "commission_basis": {"grand_total": plan["grand_total_before"],
+            "commission_basis": {"grand_total": order_grand_total(order),   # nilai tagihan, seperti komisi pesanan yang tidak ditutup
                                  "items": [{"product_id": it.get("product_id"),
                                             "base_quantity": float(it.get("base_quantity", it.get("quantity", 0)) or 0),
                                             "quantity": it.get("quantity"), "price": it.get("price"),
@@ -449,15 +475,16 @@ async def _pindah_kelebihan(order_id: str, actor: Dict[str, Any], reason: str) -
     sesudah pesanan tertutup — langkah 8 terlewat, Finance tidak tahu). Galat di dalam inti sudah diberitahukan inti;
     pemberitahuan kembarnya disaring dedupe notifikasi (jenis & ref sama, belum dibaca)."""
     from services import ar_receipt_service as _ar
+    from services import credit_note_service as cns
     from services import gl_service as gl
-    from services.customer_service import _order_paid as order_paid
     fresh: Dict[str, Any] = {"id": order_id}
     kelebihan: Optional[float] = None   # None = belum terhitung saat galat
     try:
         fresh = await _load(order_id)
+        ongkir = sum(float(x.get("gross") or 0) for x in fresh.get("extra_billing_lines") or [] if x.get("jenis") == "ongkir")
         kelebihan = 0.0 if fresh.get("advance_to_deposit") else max(0.0, min(
             await gl.order_advance_unrecognized(fresh),
-            round(order_paid(fresh), 2) - float(fresh.get("grand_total") or 0)))
+            cns._uang_pelanggan(fresh) - (await gl.order_effective_totals(fresh))["grand"] - ongkir))
         moved = await _ar.pindah_uang_muka_ke_titipan(fresh, actor, reason, round(kelebihan, 2),
                                                       f"{SUMBER_TITIPAN}:{order_id}", KATA_TITIPAN)
         return {"advance_to_deposit": moved}
@@ -474,7 +501,7 @@ async def execute_close_remaining(order_id: str, actor: Dict[str, Any], reason: 
     sudah diperiksa pemanggil; penolak diperiksa LAGI di sini (keadaan bisa berubah selama permintaan menunggu).
     → dokumen pesanan sesudahnya + ringkasan (`advance_to_deposit`, `closed_value`, `released_qty`, `tasks_*`).
     G6-B — berjalan sambil memegang kunci pesanan."""
-    from services.kunci_pesanan import kunci_pesanan
+    from services.pesanan_tuntas import kunci_pesanan
     async with kunci_pesanan(order_id, "tutup sisa pesanan"):
         hasil = await _tutup_sisa(order_id, actor, reason, request_id)
         from services import permintaan_perubahan_service as pps   # tidak ada lagi yang bisa dikoreksi
@@ -507,6 +534,10 @@ async def _tutup_sisa(order_id: str, actor: Dict[str, Any], reason: str, request
         raise
     now = now_iso()
     try:
+        if plan["susulan"]:   # selagi pesanannya masih utuh: diulang sesudah mati tidak menarik koreksinya dua kali
+            from services import koreksi_sesudah_retur as ksr
+            await ksr.susulkan_barang_kurang(order_id, plan["susulan"], plan["susulan"]["id"], "Sisa pesanan ditutup, barangnya tidak "
+                                             "jadi dikirim", {**actor, "name": name})
         tugas = await _tutup_tugas(plan, tokens, name, reason)
         released = await release_order_rolls(order_id, return_to_rack_ids=tugas["picked_ids"],
                                              why=f"Sisa pesanan ditutup: {reason}")
@@ -526,6 +557,8 @@ async def _tutup_sisa(order_id: str, actor: Dict[str, Any], reason: str, request
     except Exception as exc:  # noqa: BLE001 — sisa pesanan sudah tertutup
         logger.warning("Status pesanan khusus sesudah tutup sisa %s gagal: %s", order_id, exc)
     hasil = await _pindah_kelebihan(order_id, actor, reason)
+    from services import ar_allocation_service as _aas   # status bayar dan sisa nota kredit terhadap nilai barunya
+    await _aas._segarkan(order_id)
     await _sesudah(claimed, plan, actor, reason, request_id, released, tugas, hasil)
     out = await _load(order_id)
     out.update(hasil)

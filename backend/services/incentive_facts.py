@@ -266,19 +266,52 @@ def shipment_rows(so: Dict[str, Any], *, customer: Dict[str, Any], users: Dict[s
         if r["kind"] != "koreksi_naik":   # nota utuh pada tanggal nota = dasar insentif; dasbor memecahnya di bawah
             utuh = _nota(cn, r, r["net"], r["date"], it, qty)
             satu = {b[0].get("product_id") for b in bagian} <= {(it or {}).get("product_id")}
-            if satu and not r["sisa"]:    # tidak ada yang perlu dipecah: satu baris untuk keduanya
+            if satu and not r["sisa"] and not any(x["nanti"] for x in r.get("rincian") or []):   # tidak ada yang perlu dipecah
                 rows += utuh
                 continue
             rows += [{**x, "untuk": INSENTIF} for x in utuh]
+        if r.get("rincian"):   # G6-B putaran 5 — nota menyimpan nilainya per barang: tidak dibagi rata lagi
+            for n, (tgl, per) in enumerate(_pengakuan_per_barang(r, live, legacy_tgl, kiriman)):
+                for m, (pid, nilai) in enumerate(per.items()):
+                    brg = gl._order_item_for(so, pid) or {"product_id": pid}
+                    rows += [{**x, "untuk": DASBOR, "_id": f"{x['source_kind']}:{cn['id']}:{DASBOR}{n}:{m}:{x['sales_id']}",
+                              **_isian_barang(brg, _barang(brg))} for x in _nota(cn, r, nilai, tgl)]
+            continue
         for n, (tgl, nilai) in enumerate(_pengakuan(r, live, legacy_tgl, kiriman)):
             for x in _nota(cn, r, nilai, tgl):
                 rows += _per_barang(x, bagian, f"{n}", _barang)
     return rows
 
 
+def _pengakuan_per_barang(r: Dict[str, Any], live: bool, legacy_tgl: str,
+                          kiriman: List[Tuple[Dict[str, Any], float, bool]]) -> List[Tuple[str, Dict[str, float]]]:
+    """(tanggal, {barang: nilai}) nota koreksi ber-`rincian` (`koreksi_sesudah_retur.bagian_nota`), sama dengan buku besar: yang
+    sudah terkirim pada tanggal nota; yang belum ikut surat jalannya menurut JUMLAH barangnya (`koreksi_sesudah_retur.nilai_kirim`).
+    Barang yang akhirnya tidak dikirim (barang kurang, sisa ditutup) tidak pernah diakui: nota susulannya menarik nilai yang sama
+    dan juga tidak punya barang terkirim. Nilai bertanda searah notanya: satu nota bisa menaikkan satu barang dan menurunkan yang
+    lain."""
+    arah = 1 if r["kind"] == "koreksi_naik" else -1
+    jumlah = sum(x["sekarang"] + x["nanti"] for x in r["rincian"]) * arah
+    f = arah * (r["net"] / jumlah if jumlah > EPS else 1.0)   # sebagian nota lama menutup nota debit lebih dulu
+    out = [(r["date"], {x["product_id"]: x["sekarang"] * f for x in r["rincian"]})]
+    sisa = {x["product_id"]: x["nanti"] * f for x in r["rincian"]}
+    belum = {x["product_id"]: x["belum"] for x in r["rincian"]}
+    if live and legacy_tgl:
+        out.append((legacy_tgl, sisa))
+        sisa = {}
+    for sh, _porsi, _penutup in kiriman:
+        pid = sh.get("product_id") or ""
+        if str(sh.get("created_at") or "") <= r["sejak"] or pid not in sisa or _f(belum.get(pid)) <= EPS:
+            continue
+        ambil = round(sisa[pid] * min(1.0, _f(sh.get("qty")) / belum[pid]), 2)
+        belum[pid], sisa[pid] = round(belum[pid] - _f(sh.get("qty")), 4), round(sisa[pid] - ambil, 2)
+        out.append((_date(sh.get("created_at")), {pid: ambil}))
+    return [(t, isi) for t, per in out if (isi := {p: round(v, 2) for p, v in per.items() if abs(round(v, 2)) > EPS})]
+
+
 def _pengakuan(r: Dict[str, Any], live: bool, legacy_tgl: str,
                kiriman: List[Tuple[Dict[str, Any], float, bool]]) -> List[Tuple[str, float]]:
-    """(tanggal, nilai) nota koreksi menurut buku besar (`credit_note_service.recognition_split`): bagian yang sudah terkirim
+    """(tanggal, nilai) nota koreksi tanpa rincian (sebelum G6-B putaran 5) menurut buku besar (`credit_note_service.recognition_split`): bagian yang sudah terkirim
     pada tanggal nota, sisanya bersama kiriman sesudahnya (`gl_service.post_shipment_revenue`; kiriman penutup mengambil
     semua sisa). Yang belum terkirim belum diakui, jadi belum ada barisnya."""
     out = [(r["date"], r["net"] - r["sisa"])]
@@ -382,7 +415,7 @@ def note_row_basis(cn: Dict[str, Any], returns: Dict[str, Dict[str, Any]]) -> Op
         if cn.get("status") != "posted" or net <= EPS:
             return None
         return {"kind": "koreksi_naik", "net": net, "cost": 0.0, "date": _date(cn.get("issued_at"), cn.get("created_at")),
-                "sisa": sisa, "sejak": sejak}
+                "sisa": sisa, "sejak": sejak, "rincian": cn.get("rincian") if cn.get("source") == "amendment" else None}
     if (cn.get("kind") or "credit_note") != "credit_note":
         return None
     if cn.get("source") == "amendment" and cn.get("status") == "posted":
@@ -399,7 +432,7 @@ def note_row_basis(cn: Dict[str, Any], returns: Dict[str, Dict[str, Any]]) -> Op
     if net <= EPS:
         return None
     return {"kind": "koreksi", "net": net, "cost": 0.0, "date": _date(cn.get("created_at")), "sisa": min(sisa, net),
-            "sejak": sejak}
+            "sejak": sejak, "rincian": cn.get("rincian") if cn.get("source") == "amendment" else None}
 
 
 # ── Fakta pencairan ──────────────────────────────────────────────────────────────────────────────────────────────────

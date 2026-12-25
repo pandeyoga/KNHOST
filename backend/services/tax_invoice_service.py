@@ -23,7 +23,7 @@ from services import pintu_status
 from core_utils import new_id, now_iso, safe_doc, next_doc_number
 from services.input_tax_service import normalize_nsfp
 from services.book_date import tanggal_buku
-from services.kunci_pesanan import kunci_pesanan   # G6-B — satu kunci untuk semua yang mengubah satu pesanan
+from services.pesanan_tuntas import kunci_pesanan   # G6-B — satu kunci untuk semua yang mengubah satu pesanan
 
 ELIGIBLE_ORDER_STATUSES = {"confirmed", "partially_picked", "picked",
                           "partially_shipped", "shipped", "done"}

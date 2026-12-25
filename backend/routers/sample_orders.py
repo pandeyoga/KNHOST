@@ -207,7 +207,7 @@ async def approve_payment(order_id: str, payload: NoteIn, request: Request) -> D
             raise HTTPException(status_code=409, detail=f"{order['number']} berstatus {order.get('status')} — bukan tahap persetujuan pembayaran.")
     # G2-C — kunci yang sama dengan putusan lewat Pusat Persetujuan (`decide_approval`): yang pertama menang.
     from services import atomic_claim as _saga
-    from services.kunci_pesanan import kunci_pesanan
+    from services.pesanan_tuntas import kunci_pesanan
     async with kunci_pesanan(order_id, "setujui bayar sample"):
         kunci = (await _saga.claim_terbaca("sales_orders", order, "sample_approve_payment", actor=actor["name"]))[_saga.LOCK]["token"]
         try:
