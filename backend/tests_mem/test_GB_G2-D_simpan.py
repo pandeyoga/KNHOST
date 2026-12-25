@@ -406,7 +406,10 @@ POST_BUKAN_TIMPA = {
     **dict.fromkeys(("/api/inventory/rolls/{roll_id}/hold", "/api/inventory/rolls/{roll_id}/release", "/api/outbound/loading-check/{session_id}/cancel",
                      "/api/outbound/loading-check/{session_id}/scan", "/api/outbound/loading-check/{session_id}/scan-label", "/api/outbound/so/{order_id}/loading-check/override",
                      "/api/outbound/so/{order_id}/loading-check/simulate-tags", "/api/po-variance-tasks/{task_id}/decide", "/api/products/{product_id}/rename",
-                     "/api/rfid/passages/{passage_id}/acknowledge", "/api/supplier-items/{sid}/resolve-review", "/api/wms/tasks/{task_id}/takeover"), _TANPA_NILAI),
+                     "/api/rfid/passages/{passage_id}/acknowledge", "/api/supplier-items/{sid}/resolve-review", "/api/wms/tasks/{task_id}/takeover",
+                     "/api/outbound/so/{order_id}/roll/{roll_id}/izin-kirim"), _TANPA_NILAI),
+    **dict.fromkeys(("/api/makloon-orders/{mko_id}/claim/approve", "/api/makloon-orders/{mko_id}/claim/reject"),
+                    "angka yang dilihat pemutus hanya dibandingkan, tidak ditulis"),
 }
 
 

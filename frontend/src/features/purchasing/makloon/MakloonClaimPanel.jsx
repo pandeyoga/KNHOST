@@ -41,7 +41,7 @@ export default function MakloonClaimPanel({ mkoId, step, currentUser, onDone, on
   }
 
   // G2-C — yang diputus harus yang dibaca: klaim di layar ikut dikirim, dan server menolak (409) bila sudah berubah.
-  const dilihat = { status: claim.status, action: claim.action || "", amount: Number(claim.amount) || 0 };
+  const dilihat = { status: claim.status, action: claim.action || "", amount: claim.amount ?? null };   // nominal yang tidak tampil bagi akun ini tidak ikut dibandingkan
   const act = async (fn, payload, label) => {
     setBusy(true);
     try {
