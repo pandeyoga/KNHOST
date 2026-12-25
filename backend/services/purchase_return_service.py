@@ -1407,12 +1407,18 @@ async def _tuntaskan_batal(terkunci: Dict[str, Any], n: Dict[str, Any]) -> Dict[
             f"Nota debit {ret.get('debit_note_number') or ret.get('number', '')} sudah menjadi potongan di kontrabon "
             f"{pemotong.get('number', '')}. Lepas dulu potongannya di kontrabon itu (atau batalkan kontrabonnya), baru "
             "retur ini bisa dibatalkan.")))
-    # a) Balik JE retur beli.
+    # a) Balik JE retur beli. P1-F — kas pengembalian uangnya ditahan dulu: sudah dicocokkan dengan mutasi bank → ditolak utuh.
+    from services import kas_void_klaim as kvk
     rev_jes: List[Dict[str, Any]] = []
-    await gl_service.post_durable(
-        "purchase_returns", return_id, lambda: gl_service.jurnal_pertama(gl_service.reverse_document(
-            "purchase_return", return_id, reason=reason or "Pembatalan/koreksi retur beli", actor_name=actor), rev_jes),
-        source_type=gl_service.jenis_pembalik("purchase_return"), source_id=return_id, field="batal_gl_status", raise_on_fail=True)
+    try:
+        async with kvk.selama_dibalik("purchase_return", [return_id], pemilik=return_id, dokumen="purchase_returns") as kas:
+            await gl_service.post_durable(
+                "purchase_returns", return_id, lambda: gl_service.jurnal_pertama(gl_service.reverse_document(
+                    "purchase_return", return_id, reason=reason or "Pembatalan/koreksi retur beli", actor_name=actor), rev_jes),
+                source_type=gl_service.jenis_pembalik("purchase_return"), source_id=return_id, field="batal_gl_status", raise_on_fail=True)
+    except kvk.KasTidakDibatalkan as exc:
+        galat = HTTPException(status_code=409, detail=str(exc))
+        raise (galat if exc.terlanjur else _niat.belum_berubah(galat)) from exc
 
     # b) Kembalikan barang ke persediaan (undo konsumsi roll).
     combos: set = set()
@@ -1467,11 +1473,8 @@ async def _tuntaskan_batal(terkunci: Dict[str, Any], n: Dict[str, Any]) -> Dict[
             float(ret.get("total_amount", 0) or 0) + float(ret.get("ppn_amount", 0) or 0))))
 
     # d) Void refund kas (refund).
-    if is_refund:
-        await db.cash_transactions.update_many(
-            {"ref_type": "purchase_return", "ref_id": return_id, "status": {"$ne": "void"}},
-            {"$set": {"status": "void", "voided_by": actor, "void_reason": reason,
-                      "updated_at": now}})
+    for kas_id in kas:
+        await kvk.void_dokumen(kas_id, alasan=reason, oleh=actor)
 
     # c2) FIX-6 (D2) — balik efek PO pilihan tolak QC (PO dibuka lagi / ditutup kurang).
     remedy_undo = await _prr.undo(ret, actor, reason)

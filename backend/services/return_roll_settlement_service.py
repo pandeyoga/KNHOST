@@ -23,7 +23,7 @@ from services import gl_service
 from services import return_qc2_flow as qflow   # RQC-T4 — cabang retur pemeriksaan dua tahap (`flow="qc2"`)
 from services import return_state as st
 from services.doc_events import catat_dibuat
-from services.kunci_uang_retur import klaim_uang, terputus, uang_retur_terkunci
+from services.kunci_uang_retur import kas_retur_ditahan, klaim_uang, terputus, uang_retur_terkunci
 
 OUTCOMES: Dict[str, Dict[str, Any]] = {
     "refund": {"label": "Pengembalian Dana", "group": "refund", "family": "refund", "stock": True},
@@ -758,6 +758,7 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
     """Koreksi penyelesaian per roll: balik SEMUA penyelesaian (jurnal, kas, saldo, tagihan SO, Nota Kredit, roll stok).
     Retur yang sudah selesai → batal (seperti jalur lama); yang baru sebagian → kembali bisa diputus."""
     from services import atomic_claim as saga
+    from services import kas_void_klaim as kvk
     from services import return_identity_service as _rid
     from services import store_credit_service as _sc
     from services.roll_service import rebuild_balance
@@ -789,11 +790,13 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
                               penerus_dari=(BALIK, *LENGKAPI_DARI), precondition={"reversed": {"$ne": True}}))[saga.LOCK]
     now = now_iso()
     rev_jes: List[Dict[str, Any]] = []
-    for e in events:
-        ref_id = f"{rid}:{e['id']}"
-        rev_jes += await gl_service.reverse_document("sales_return", ref_id, reason=reason or "Koreksi penyelesaian retur", actor_name=actor)
-        await db.cash_transactions.update_many({"ref_type": "sales_return", "ref_id": ref_id, "status": {"$ne": "void"}},
-                                               {"$set": {"status": "void", "voided_by": actor, "void_reason": reason, "updated_at": now}})
+    ref_ids = [f"{rid}:{e['id']}" for e in events]
+    async with kas_retur_ditahan(rid, ref_ids, kunci["token"]) as kas:   # P1-F
+        for ref_id in ref_ids:
+            rev_jes += await gl_service.reverse_document("sales_return", ref_id, reason=reason or "Koreksi penyelesaian retur", actor_name=actor)
+    for kas_id in kas:
+        await kvk.void_dokumen(kas_id, alasan=reason, oleh=actor)
+    for ref_id in ref_ids:
         await _sc.void_issue_entry(return_id=ref_id, reason=reason, actor=actor)
     async for cn in db.credit_notes.find({"return_id": rid, "settlement_id": {"$exists": True}, "status": {"$ne": "void"}}, {"_id": 0}):
         if float(cn.get("ar_applied") or 0) > 0:

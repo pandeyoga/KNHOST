@@ -28,7 +28,7 @@ from services import return_state as st
 from services import sales_return_transition as _srt   # FIX-6 — CAS + status_history status retur
 from services import return_journey_service as _journey   # L08 LN-081 / F-12 — gerbang penerimaan QC
 from services import qc_inspection_service as qc
-from services.kunci_uang_retur import klaim_uang, terputus, uang_retur_terkunci
+from services.kunci_uang_retur import kas_retur_ditahan, klaim_uang, terputus, uang_retur_terkunci
 from services import grade_service   # Fase A · PS-09 — SSOT perubahan grade roll
 from services import movement_label_service as _mlabel   # E5.3/E-9 — nama singkat badan usaha
 import domain_registry as _dr        # Fase A · PS-02 — snapshot domain roll
@@ -2239,9 +2239,10 @@ async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Di
     # dihapus/kas di-void: dua reversal bersamaan tidak boleh sama-sama menulis.
     kunci = (await klaim_uang(return_id, BALIK_LAMA, niat={"reason": reason}, actor=actor, precondition={
         "status": {"$in": list(st.SETTLED_STATES)}, "reversed": {"$ne": True}}))[_saga.LOCK]
-    # a) Balik JE sales_return (revenue+PPN+piutang/kas/store-credit + HPP/persediaan).
-    rev_jes = await gl_service.reverse_document(
-        "sales_return", return_id, reason=reason or "Pembatalan/koreksi retur jual", actor_name=actor)
+    # a) Balik JE sales_return (revenue+PPN+piutang/kas/store-credit + HPP/persediaan). P1-F — kas refundnya ditahan dulu.
+    async with kas_retur_ditahan(return_id, [return_id], kunci["token"]) as kas:
+        rev_jes = await gl_service.reverse_document(
+            "sales_return", return_id, reason=reason or "Pembatalan/koreksi retur jual", actor_name=actor)
 
     # b) Hapus roll restock + catat movement keluar + rebuild balance (subledger ikut GL yang dibalik).
     from services import return_intake_service as _intake
@@ -2272,10 +2273,9 @@ async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Di
         await _intake.saldo_ulang(return_id)
 
     # c) Void cash refund (buku kas) bila ada.
-    await db.cash_transactions.update_many(
-        {"ref_type": "sales_return", "ref_id": return_id, "status": {"$ne": "void"}},
-        {"$set": {"status": "void", "voided_by": actor, "void_reason": reason,
-                  "updated_at": now}})
+    from services import kas_void_klaim as _kvk
+    for kas_id in kas:
+        await _kvk.void_dokumen(kas_id, alasan=reason, oleh=actor)
 
     # d) Void entri ledger store credit `issue` (GL 2-1450 sudah dibalik di langkah a).
     if outcome == st.OUTCOME_STORE_CREDIT:
