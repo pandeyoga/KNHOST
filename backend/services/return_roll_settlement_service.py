@@ -798,7 +798,8 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
             await _aas.reverse(source_id=cn["id"], date=now, actor=actor,
                                reason=f"nota kredit {cn.get('number', '')} dibatalkan · {reason}",
                                order_id=ret["order_id"])
-        await pintu_status.tulis("credit_notes", {"id": cn["id"]}, {"$set": {"status": "void", "reversed": True, "reversed_at": now,
+        await pintu_status.tulis("credit_notes", {"id": cn["id"], "status": {"$ne": "void"}}, {"$set": {
+                                                                          "status": "void", "reversed": True, "reversed_at": now,
                                                                           "reversal_reason": reason, "updated_at": now}})
     if qc2:   # RQC-T5 — nilai dalam perjalanan: open/landed/lost → reversed (+ jurnalnya dibalik); tak melempar karena
         try:  # balapan/jurnal gagal. Galat tak terduga → kunci dilepas: langkah uang di atas idempoten, ulang meneruskan.
