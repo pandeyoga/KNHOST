@@ -1,41 +1,43 @@
+/**
+ * Barang Keluar — daftar tugas ambil dan kirim (tabel berhalaman: pelanggan, barang, tanggal kirim, sudah diambil), dan
+ * jendela kerjanya (`outbound/PanelAmbilKirim`). Ambil melebihi pesanan ditandai jingga.
+ */
 import { useEffect, useMemo, useRef, useState } from "react";
-import DispatchPaymentGatePanel from "../orders/DispatchPaymentGatePanel";
-import PickListPanel from "./PickListPanel";
-import { dualLen } from "../../components/RollPicker";
-import {
-  Scan, Truck, CheckCircle, AlertTriangle,
-  Camera, CameraOff, Send, X, RefreshCw,
-} from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { rememberDocEntities } from "../../services/docEntityRegistry";
+import DetailPopup from "../../components/DetailPopup";
 import EntityBadge from "../../components/EntityBadge";
 import ErrorNotice from "../../components/ErrorNotice";
+import FilterSelect from "../../components/FilterSelect";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import { apiErrorText } from "../../utils/apiError";
+import { parseDecimal } from "../../utils/decimalInput";
 import { notifySuccess } from "../../utils/feedback";
 import { askConfirm } from "../../services/confirmService";
 import FormModal from "../../components/FormModal";
-import { openLogistics } from "../logistics/logisticsDeepLink";
-// G1-E (SJ-1/SJ-2) — Surat Jalan per muatan pesanan ini (cetak per nomor SJ, lampiran daftar kemasan).
-import SuratJalanMuatanList from "../logistics/SuratJalanMuatanList";
-import { formatQty } from "../../utils/formatters";
-import { Badge, MiniBar, HeldMark } from "./OutboundScanBadges";
-import LoadingCheckPanel from "./LoadingCheckPanel";
-import SampleCutPanel from "./SampleCutPanel";
-import { TaskTakeoverButton } from "./TaskTakeoverButton";
+import { formatDateId, formatQty } from "../../utils/formatters";
+import { Badge, HeldMark } from "./OutboundScanBadges";
+import PanelAmbilKirim from "./outbound/PanelAmbilKirim";
 import { useLocationScope } from "./LocationScopeBadge";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
-import EmptyState, { listStateKind } from "../../components/EmptyState";   // FIX-8 — keadaan daftar baku
+import HelpTip from "../../components/HelpTip";
 import DocNumber, { docEntityId } from "../../components/DocNumber";   // FIX-8 (UI-58) — nomor dokumen satu skema tampilan
 import StatusBadge from "../../components/StatusBadge";   // FIX-8 — lencana baku
-import { ListToolbar, SearchInput } from "../../components/ListPageParts";   // FIX-8 — satu kotak cari baku
-import { OpsCount, OpsList, OpsRow, OpsSelect, OpsSplit, warehouseOptions } from "./OpsListParts";   // pola UI M26
+import ListToolbar from "../../components/ListToolbar";
+import SearchInput from "../../components/SearchInput";
+import { warehouseOptions } from "./OpsListParts";
 import SavedViewsMenu from "../../components/SavedViewsMenu";   // FIX-8 (K-B4-12) — tampilan tersimpan
+import usePagedRows from "../../hooks/usePagedRows";
 import useSavedViews from "../../hooks/useSavedViews";
 import { ROLE_OPTIONS } from "../../config/roles";
 import ListLimitNote, { metaFromHeaders } from "./ListLimitNote";   // FIX-7 (B3b LST-01)
 import { freshClass, liveLimit, useFreshIds, useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9
 import { LIVE_TOPICS_WMS } from "./liveWmsTopics";
-import SaringanKerja, { KeteranganKerja, useSaringanKerja } from "./SaringanKerja";   // G3-A — tanggal kirim, kota, pengantar
+import SaringanKerja, { useSaringanKerja } from "./SaringanKerja";   // G3-A — tanggal kirim, kota, pengantar
+
+const HELP = "Klik satu tugas, pindai roll yang disebut, lalu kirim. Surat jalan terbit sendiri. Potong contoh dan potong roll ada di tab "
+  + "Cutting; contoh muncul di sini sesudah diterima Admin Cutting.";
 
 const BASE_OUT_VIEW = { filters: {}, sort: null, columns: [], mode: "" };
 
@@ -64,7 +66,6 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
   });
 
   const [cameraActive, setCameraActive] = useState(false);
-  const [scanValue, setScanValue] = useState("");
   const [scanData, setScanData] = useState({ actual_qty: 0, batch: "", lot: "", roll_id: "", bin_id: "" });
   const [rollCode, setRollCode] = useState("");
   const [rollInfo, setRollInfo] = useState(null);
@@ -86,11 +87,11 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
       if (seq !== resolveSeq.current) return;
       const list = Array.isArray(res.data) ? res.data : (res.data?.items || []);
       const roll = list.find(r => String(r.roll_no || "").toLowerCase() === q.toLowerCase() || r.id === q);
-      if (!roll) { setRollInfo(null); setError(`Roll "${q}" tidak ditemukan untuk produk tugas ini (${selectedTask?.sku || selectedTask?.product_name || "-"}).`); return; }
+      if (!roll) { setRollInfo(null); setError(`Roll "${q}" tidak ditemukan untuk ${selectedTask?.product_name || selectedTask?.sku || "barang tugas ini"}.`); return; }
       const problems = [];
       if (selectedTask?.warehouse_id && roll.warehouse_id !== selectedTask.warehouse_id) problems.push(`ada di gudang ${roll.warehouse_name || "lain"}, bukan ${selectedTask.warehouse_name || "gudang tugas"}`);
       if (selectedTask?.entity_id && roll.owner_entity_id && roll.owner_entity_id !== selectedTask.entity_id) problems.push(`milik ${roll.owner_entity_name || "PT lain"}`);
-      if ((roll.reserved_ref || {}).id !== selectedTask?.order_id || !SHIPPABLE.includes(roll.status)) problems.push(`belum dicadangkan untuk pesanan ini (status ${roll.status || "-"})`);
+      if ((roll.reserved_ref || {}).id !== selectedTask?.order_id || !SHIPPABLE.includes(roll.status)) problems.push(`belum disisihkan untuk pesanan ini`);
       if (problems.length) { setRollInfo(null); setError(`Roll ${roll.roll_no || q} tidak bisa diambil: ${problems.join("; ")}.`); return; }
       setRollInfo(roll);
       setScanData({ actual_qty: Number(roll.length_remaining) || 0, batch: roll.batch || "", lot: roll.lot || "", roll_id: roll.id, bin_id: roll.bin_id || roll.location_code || "" });
@@ -115,7 +116,6 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
     const t = tasks.find((x) => x.id === focusTaskId);
     if (t) {
       setSelectedTask(t);
-      setTimeout(() => document.querySelector(`[data-testid="outbound-task-${t.id}"]`)?.scrollIntoView({ block: "center" }), 50);
     } else if (filterStatus !== "scheduled") {
       // Cek UI UAT v3 — tugas "Ambil di Gudang" yang masih ditahan tidak ada di daftar "Semua": dulu [Kerjakan]
       // dari Meja Saya membuka layar tanpa tugas terpilih. Kini pindah ke filter Terjadwal lalu memilihnya.
@@ -152,7 +152,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
       setSelectedTask((cur) => (cur ? res.data.find((t) => t.id === cur.id) || cur : cur));
       if (!turn.quiet) setError("");   // diam: galat aksi (ambil/kirim/cari roll) yang sedang dibaca tidak dihapus
       setLoadErr(null);
-    } catch (e) { if (turn.current() && !turn.quiet) { setError(e.response?.data?.detail || "Gagal memuat outbound task."); setLoadErr(e); } }
+    } catch (e) { if (turn.current() && !turn.quiet) { setLoadErr(e); } }
     finally { if (turn.end()) { setLoading(false); setFetched(true); } }
   };
   useLive(LIVE_TOPICS_WMS.outbound, (o) => fetchTasks(o), { anyEntity: true });   // daftar lintas PT
@@ -178,7 +178,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
       const el = document.getElementById("outbound-video-compact");
       if (!el) return;
       await reader.decodeFromVideoDevice(null, el, (result) => {
-        if (result) { setScanValue(result.getText()); setRollCode(result.getText()); resolveRoll(result.getText()); stopCamera(); }
+        if (result) { setRollCode(result.getText()); resolveRoll(result.getText()); stopCamera(); }
       });
       setCameraActive(true);
     } catch { setError("Gagal membuka kamera. Beri izin kamera pada peramban, atau ketik kode roll secara manual."); }
@@ -192,7 +192,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
 
   const handleScanPick = async () => {
     if (!selectedTask || !scanData.roll_id || scanData.actual_qty <= 0) {
-      setError("Scan roll terlebih dahulu — jumlah diambil mengikuti panjang roll, tidak diketik manual.");
+      setError("Pindai rollnya dulu. Jumlahnya mengikuti panjang roll, tidak diketik.");
       return;
     }
     setSubmitting(true);
@@ -202,7 +202,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
       setTasks(prev => prev.map(t => t.id === selectedTask.id ? withEnrichment(t, res.data) : t));
       setSelectedTask((cur) => withEnrichment(cur, res.data)); loadTurn.dropQuiet();   // DS-T9 — lihat fetchTasks
       setScanData({ actual_qty: 0, batch: "", lot: "", roll_id: "", bin_id: "" });
-      setScanValue(""); setRollCode(""); setRollInfo(null);
+      setRollCode(""); setRollInfo(null);
       setError("");
       notifySuccess("Pengambilan tercatat",
         `Terkumpul ${formatQty(res.data?.picked_qty || 0)} dari ${formatQty(res.data?.quantity || 0)} ${res.data?.unit || ""}.`);
@@ -216,12 +216,12 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
     const shipped = Number(selectedTask.shipped_qty || 0);
     const maxShip = Math.round((Math.min(picked, selectedTask.quantity) - shipped) * 100) / 100;
     if (maxShip <= 0) {
-      setError("Belum ada jumlah ter-pick yang siap dikirim. Lakukan pengambilan dulu sebelum mengirim.");
+      setError("Belum ada barang yang sudah diambil. Catat pengambilannya dulu sebelum mengirim.");
       return;
     }
     let qty = maxShip;
     if (partial) {
-      qty = Number(shipQty);
+      qty = parseDecimal(String(shipQty || ""));
       if (!qty || qty <= 0 || qty > maxShip + 0.01) {
         setError(`Jumlah kirim harus antara 1 dan ${formatQty(maxShip)} ${selectedTask.unit || ""}.`);
         return;
@@ -230,8 +230,8 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
     const ok = await askConfirm({
       title: `Kirim ${formatQty(qty)} ${selectedTask.unit || ""}?`,
       message: `Surat jalan diterbitkan dan stok keluar dari ${selectedTask.warehouse_name || "gudang"}`
-        + `${qty < maxShip - 0.001 ? " (pengiriman sebagian — sisanya tetap bisa dikirim menyusul)" : ""}.`,
-      confirmLabel: "Kirim Sekarang",
+        + `${qty < maxShip - 0.001 ? ". Sisanya bisa dikirim menyusul" : ""}.`,
+      confirmLabel: "Kirim sekarang",
       testId: "outbound-dispatch-confirm",
     });
     if (!ok) return;
@@ -245,7 +245,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
       await fetchTasks();
       setSelectedTask((cur) => withEnrichment(cur, res.data?.task || null));
       setError("");
-      notifySuccess("Barang terkirim", sj ? `No. Surat Jalan: ${sj}` : "Surat jalan sudah diterbitkan.");
+      notifySuccess("Barang terkirim", sj ? `Surat jalan ${sj}` : "Surat jalan sudah diterbitkan.");
     } catch (e) { setError(apiErrorText(e, "Gagal mengirim barang.")); }
     finally { setSubmitting(false); }
   };
@@ -274,8 +274,8 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
     const ok = await askConfirm({
       title: `Kirim satu muatan ${selectedTask.order_number}?`,
       message: `${siblingsReady.length} barang yang sudah dipindai di ${selectedTask.warehouse_name || "gudang ini"} naik satu kendaraan`
-        + " dengan SATU nomor Surat Jalan; daftar rollnya menjadi lampiran Surat Jalan itu.",
-      confirmLabel: "Kirim Sekarang", testId: "outbound-dispatch-batch-confirm",
+        + " dengan satu nomor surat jalan. Daftar rollnya menjadi lampiran.",
+      confirmLabel: "Kirim sekarang", testId: "outbound-dispatch-batch-confirm",
     });
     if (!ok) return;
     setSubmitting(true);
@@ -284,7 +284,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
       setLastShipment((data.shipments || [])[0] || null);
       await fetchTasks();
       setError("");
-      notifySuccess("Barang terkirim", `No. Surat Jalan: ${data.shipment_no} · ${data.lines} baris · ${formatQty(data.qty)} ${data.unit || ""}`);
+      notifySuccess("Barang terkirim", `Surat jalan ${data.shipment_no}, ${data.lines} barang, ${formatQty(data.qty)} ${data.unit || ""}`);
     } catch (e) { setError(apiErrorText(e, "Gagal mengirim barang.")); }
     finally { setSubmitting(false); }
   };
@@ -292,9 +292,9 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
   const handleRelease = async () => {
     if (!selectedTask) return;
     const ok = await askConfirm({
-      title: "Rilis tugas pengambilan ini?",
-      message: "Tugas masuk ke antrean pengambilan sekarang sehingga petugas gudang bisa mulai mengambil barang.",
-      confirmLabel: "Rilis ke Antrean",
+      title: "Siapkan barangnya sekarang?",
+      message: "Tugas masuk antrean sekarang, sebelum tanggal ambilnya, sehingga petugas gudang bisa mulai mengambil barang.",
+      confirmLabel: "Siapkan sekarang",
       testId: "outbound-release-confirm",
     });
     if (!ok) return;
@@ -304,14 +304,14 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
       await fetchTasks();
       setSelectedTask((cur) => withEnrichment(cur, res.data));
       setError("");
-      notifySuccess("Tugas dirilis", "Sudah masuk antrean pengambilan.");
-    } catch (e) { setError(apiErrorText(e, "Gagal merilis tugas.")); }
+      notifySuccess("Tugas masuk antrean", "Petugas gudang bisa mulai mengambil barangnya.");
+    } catch (e) { setError(apiErrorText(e, "Tugas belum masuk antrean.")); }
     finally { setSubmitting(false); }
   };
 
   const handleEscalate = async () => {
     if (!escalationReason.trim()) {
-      setEscalateError("Tulis dulu alasan eskalasinya — manajer memakai catatan ini untuk memutuskan.");
+      setEscalateError("Tulis dulu kendalanya. Manajer memutuskan dari catatan ini.");
       return;
     }
     setEscalateError("");
@@ -324,26 +324,26 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
       setEscalationReason("");
       fetchTasks();
       setSelectedTask(null);
-      notifySuccess("Dieskalasi ke manajer", "Tugas menunggu keputusan manajer.");
-    } catch (e) { setEscalateError(apiErrorText(e, "Gagal mengeskalasi tugas.")); }
+      notifySuccess("Kendala dilaporkan", "Tugas menunggu keputusan manajer.");
+    } catch (e) { setEscalateError(apiErrorText(e, "Kendala belum terkirim.")); }
     finally { setSubmitting(false); }
   };
 
-  const FILTERS = ["all", "scheduled", "created", "picking", "packing", "staging", "partially_shipped", "escalated"];
-  const FILTER_LABELS = { all: "Semua", scheduled: "Terjadwal (Ambil)", created: "Siap diambil", picking: "Pengambilan", packing: "Pengemasan", staging: "Siap muat", partially_shipped: "Parsial", escalated: "Dieskalasi" };
-
+  const FILTERS = { "": "Semua status", scheduled: "Terjadwal diambil", created: "Siap diambil", picking: "Sedang diambil", packing: "Dikemas", staging: "Siap muat",
+    partially_shipped: "Terkirim sebagian", escalated: "Ada kendala" };
   const filtered = kerja.aktif || filterStatus !== "all" || kind !== "all" || Boolean(whFilter) || Boolean(q.trim());
-  const listKind = listStateKind({ loading: loading || !fetched, error: loadErr, count: visibleTasks.length, filtered });
+  const kosongkan = () => { setFilterStatus("all"); setKind("all"); setWhFilter(""); setQ(""); kerja.kosongkan(); };
+  const { pageRows, pager, setPage } = usePagedRows(visibleTasks, { testId: "outbound-pager" });
+  useEffect(() => { setPage(1); }, [q, kind, whFilter, filterStatus, kerja.param]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const tutup = () => { stopCamera(); setSelectedTask(null); };
+  const lebih = (t) => Number(t.picked_qty || 0) > Number(t.quantity || 0) + 0.001;
+  const pesan = <ErrorNotice message={error} onRetry={selectedTask ? undefined : fetchTasks} onDismiss={() => setError("")} testId="outbound-scan-error" />;
+
   return (
-    <div data-testid="outbound-scan-panel" className="flex flex-col gap-3">
-      <ErrorNotice message={error} onRetry={fetchTasks} onDismiss={() => setError("")} testId="outbound-scan-error" />
-      {/* Pola UI gelombang Gudang (M26, pemilik 16 Nov) — SATU bilah daftar seperti Barang Masuk & Cutting:
-          Cari → Status ▾ → Jenis ▾ → Gudang ▾ → jumlah · Muat ulang/Tampilan/Unduh di kanan. Dulu dua baris: deret chip
-          status oranye + jumlah, lalu cari + chip jenis biru + dropdown gudang, ditambah baris keterangan (kini di ?). */}
-      <ListToolbar testId="outbound-filters" actions={(
+    <div data-testid="outbound-scan-panel">
+      <ListToolbar testId="outbound-filters" count={fetched ? `${formatQty(visibleTasks.length)} tugas` : "Memuat…"} actions={(
         <>
-          <button type="button" className="icon-button" onClick={fetchTasks} aria-label="Muat ulang" title="Muat ulang"
-            data-testid="outbound-refresh"><RefreshCw size={14} /></button>
+          <HelpTip testId="outbound-bantuan" text={HELP} />
           <SavedViewsMenu sv={outViewHook} testId="outbound-views" shareRoles={ROLE_OPTIONS} />
           <ExportMenu dataset="wms_tasks" label="tugas-barang-keluar" scope="work" testId="outbound-export" search={q}
             unsupported={kerja.aktif ? "Saringan tanggal kirim, kota, dan pengantar belum diikuti berkas Excel. Kosongkan dulu saringan itu." : ""}
@@ -355,322 +355,75 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
             sort={[{ key: "created_at", dir: "desc" }]} />
         </>
       )}>
-        <SearchInput testId="outbound-search" value={q} onChange={setQ} placeholder="Cari no. pesanan, pelanggan, produk, SKU…"
-          className="min-w-[220px] flex-1 sm:max-w-[320px]" />
-        <OpsSelect testId="outbound-status" label="Status" value={filterStatus} onChange={(v) => setFilterStatus(v || "all")}
-          width="min-w-[170px]" options={FILTERS.map((s) => ({ value: s, label: s === "all" ? "Semua status" : FILTER_LABELS[s] }))} />
-        <OpsSelect testId="outbound-kind" label="Jenis" value={kind} onChange={(v) => setKind(v || "all")}
-          options={[{ value: "all", label: "Semua jenis" }, { value: "so", label: "Pesanan (SO)" }, { value: "sample", label: "Sample" }]} />
-        <OpsSelect testId="outbound-wh" label="Gudang" value={whFilter} onChange={setWhFilter}
-          width="min-w-[170px]" searchable={warehousesInList.length > 9} options={warehousesInList} />
+        <SearchInput testId="outbound-search" value={q} onChange={setQ} placeholder="Cari pesanan, pelanggan, atau barang" />
+        <FilterSelect testId="outbound-status" ariaLabel="Status" value={filterStatus === "all" ? "" : filterStatus} onChange={(v) => setFilterStatus(v || "all")}
+          options={Object.entries(FILTERS).map(([key, label]) => ({ key, label }))} />
+        <FilterSelect testId="outbound-kind" ariaLabel="Jenis" value={kind === "all" ? "" : kind} onChange={(v) => setKind(v || "all")}
+          options={[{ key: "", label: "Semua jenis" }, { key: "so", label: "Pesanan" }, { key: "sample", label: "Contoh" }]} />
+        <FilterSelect testId="outbound-wh" ariaLabel="Gudang" value={whFilter} onChange={setWhFilter}
+          options={warehousesInList.map((w) => ({ key: w.value, label: w.label }))} />
         <SaringanKerja kerja={kerja} testId="outbound-kerja" />
-        <OpsCount testId="outbound-task-count">{fetched ? `${visibleTasks.length} tugas` : "Memuat…"}</OpsCount>
       </ListToolbar>
+      {!selectedTask && pesan}
 
-      {/* Daftar selebar layar; panel Ambil & Kirim terbuka di kanan saat tugas dipilih (dulu panel kosong "Pilih tugas
-          dari daftar" selalu memakan dua pertiga layar). */}
-      <OpsSplit open={Boolean(selectedTask)} testId="outbound-split">
-        <OpsList testId="outbound-task-list" footer={(
-          <ListLimitNote meta={listMeta} noun="tugas" onMore={loadMoreTasks} loading={moreBusy}
-            hint="cari & saringan di layar hanya atas tugas yang sudah dimuat." testId="outbound-limit" />
-        )}>
-          {/* FIX-8 (B4 §3.10 · UI-49/UI-50) — memuat · kosong · saringan kosong (+ Reset) · galat · tanpa akses */}
-          {listKind ? (
-            <EmptyState compact what="tugas barang keluar" icon={Truck} error={loadErr} onRetry={fetchTasks} kind={listKind}
-              title={listKind === "empty" ? "Tidak ada tugas barang keluar" : undefined}
-              onReset={() => { setFilterStatus("all"); setKind("all"); setWhFilter(""); setQ(""); kerja.kosongkan(); }} testId="outbound-list-state" />
-          ) : visibleTasks.map((task) => {
-            const pct = task.quantity ? Math.min((task.picked_qty || 0) / task.quantity * 100, 100) : 0;
-            return (
-              <OpsRow key={task.id} testId={`outbound-task-${task.id}`} selected={selectedTask?.id === task.id} className={freshClass(freshIds, task.id)}
-                onOpen={() => { setSelectedTask(task); stopCamera(); }}
-                title={(
-                  <>
-                    <DocNumber number={task.order_number} entityId={docEntityId(task)} />
-                    {task.task_subtype === "sample_cut" && <StatusBadge tone="special" icon="tag" testId={`outbound-task-sample-${task.id}`}>SAMPEL</StatusBadge>}
-                    {task.work_entity_id && <span data-testid={`outbound-task-pt-${task.id}`}><EntityBadge entityId={task.work_entity_id} /></span>}
-                  </>
-                )}
-                status={<Badge status={task.status} />}
-                lines={[
-                  task.customer_name,
-                  <KeteranganKerja task={task} />,
-                  task.sku,
-                  task.warehouse_name,
-                  task.held_reason && <HeldMark task={task} />,
-                  (task.payment_hold?.blocked || Number(task.so_backorder_qty || 0) > 0) && (
-                    <span className="inline-flex flex-wrap gap-1">
-                      {task.payment_hold?.blocked && (
-                        <StatusBadge tone="danger" icon="lock" testId={`outbound-task-payment-hold-${task.id}`}>
-                          Tertahan bayar · {task.payment_hold.term_code}
-                        </StatusBadge>
-                      )}
-                      {Number(task.so_backorder_qty || 0) > 0 && (
-                        <StatusBadge tone="info" icon="clock" testId={`outbound-task-backorder-${task.id}`}>
-                          SO masih kurang {formatQty(task.so_backorder_qty)} {task.unit} (Pending)
-                        </StatusBadge>
-                      )}
-                    </span>
-                  ),
-                ]}
-                aside={(
-                  <>
-                    <MiniBar pct={pct} status={task.status} />
-                    <span className="mt-0.5 flex justify-between gap-2 tabular-nums">
-                      <span>{formatQty(task.picked_qty || 0)}/{formatQty(task.quantity)} {task.unit}</span>
-                      <span className="font-semibold text-kn-neutral">{pct.toFixed(0)}%</span>
-                    </span>
-                  </>
-                )} />
-            );
-          })}
-        </OpsList>
-
-        {/* RIGHT: Pick Panel */}
-        {selectedTask && (
-          <div className="kn-ops-panel" data-testid="outbound-task-panel">
-            <div className="kn-ops-panel-head">
-              <div className="flex items-center gap-2">
-                <span className="text-fs-13 font-bold text-kn-text">Ambil & Kirim</span>
-                <Badge status={selectedTask.status} />
-              </div>
-              <button type="button" className="icon-button" aria-label="Tutup panel tugas" data-testid="outbound-panel-close"
-                onClick={() => { stopCamera(); setSelectedTask(null); }}>
-                <X size={14} />
-              </button>
-            </div>
-
-            <div className="p-3 space-y-3">
-              {/* Info bar */}
-              <div className="grid grid-cols-3 gap-2">
-                <div className="bg-[#FFF8EE] rounded-lg p-2">
-                  <p className="text-[10px] text-[#6B6B73] uppercase font-semibold">SO</p>
-                  <p className="text-[12px] font-bold text-[#FF9500]">{selectedTask.order_number}</p>
-                </div>
-                <div className="bg-[#FFF8EE] rounded-lg p-2">
-                  <p className="text-[10px] text-[#6B6B73] uppercase font-semibold">Gudang</p>
-                  <p className="text-[11px] font-semibold truncate">{selectedTask.warehouse_name}</p>
-                </div>
-                <div className="bg-[#FFF8EE] rounded-lg p-2">
-                  <p className="text-[10px] text-[#6B6B73] uppercase font-semibold">Progress</p>
-                  <p className="text-[12px] font-bold">{formatQty(selectedTask.picked_qty || 0)}<span className="text-[10px] text-[#6B6B73]">/{formatQty(selectedTask.quantity)}</span></p>
-                </div>
-              </div>
-
-              <div className="bg-[#FAFBFC] rounded-lg p-2">
-                <p className="text-[11px] text-[#3C3C43] font-medium">{selectedTask.product_name}</p>
-                <p className="text-[10.5px] text-[#6B6B73]">SKU: {selectedTask.sku} · Customer: {selectedTask.customer_name}</p>
-                <p className="text-fs-12 text-kn-text-2"><KeteranganKerja task={selectedTask} /></p>
-              </div>
-              {!["dispatched", "cancelled", "completed"].includes(selectedTask.status) && (
-                <TaskTakeoverButton task={selectedTask} scope={locScope} onDone={fetchTasks} />
+      <ResponsiveTable testId="outbound-task-list" rows={pageRows} rowKey="id" rowTestId={(t) => `outbound-task-${t.id}`} rowClassName={(t) => freshClass(freshIds, t.id)}
+        loading={loading || !fetched} error={loadErr} onRetry={fetchTasks} what="tugas barang keluar" empty="Tidak ada tugas barang keluar." filtered={filtered} onReset={kosongkan}
+        onRowClick={(t) => { setSelectedTask(t); setError(""); stopCamera(); }} activeKey={selectedTask?.id}
+        footer={<>{pager}<ListLimitNote meta={listMeta} noun="tugas" onMore={loadMoreTasks} loading={moreBusy}
+          hint="cari dan saringan hanya atas tugas yang sudah dimuat." testId="outbound-limit" /></>}
+        columns={[
+          { key: "order_number", header: "Pesanan", mobile: "subtitle", render: (t) => (
+            <span className="inline-flex items-center gap-1.5">
+              <DocNumber number={t.order_number} entityId={docEntityId(t)} />
+              {t.task_subtype === "sample_cut" && <StatusBadge tone="special" icon="tag" testId={`outbound-task-sample-${t.id}`}>Contoh</StatusBadge>}
+              {t.work_entity_id && <span data-testid={`outbound-task-pt-${t.id}`}><EntityBadge entityId={t.work_entity_id} /></span>}
+            </span>) },
+          { key: "customer_name", header: "Pelanggan", lebar: 190 },
+          { key: "product_name", header: "Barang", mobile: "title", lebar: 200, render: (t) => <span title={t.sku}>{t.product_name || t.sku}</span> },
+          { key: "tanggal_kirim", header: "Kirim", lebar: 150, render: (t) => (
+            <span title={[t.kota_tujuan, t.pengantar].filter(Boolean).join(", ") || undefined} className={t.terlambat ? "font-semibold text-kn-danger-text" : undefined} data-testid={`kerja-ket-${t.id}`}>
+              {[t.tanggal_kirim ? formatDateId(t.tanggal_kirim, "dd MMM") : "", t.terlambat ? "terlambat" : "", t.cara_kirim === "ambil" ? "ambil sendiri" : t.kota_tujuan].filter(Boolean).join(", ") || "Belum ditentukan"}
+            </span>) },
+          { key: "warehouse_name", header: "Gudang", lebar: 130, priority: 5 },
+          { key: "picked_qty", header: "Diambil", align: "right", mobile: "amount", render: (t) => (
+            <span className={lebih(t) ? "font-bold text-kn-warning-text" : undefined} title={lebih(t) ? "Diambil melebihi pesanan" : undefined} data-testid={lebih(t) ? `outbound-lebih-${t.id}` : undefined}>
+              {formatQty(t.picked_qty || 0)}/{formatQty(t.quantity)} {t.unit}{lebih(t) ? ", lebih" : ""}
+            </span>) },
+          { key: "status", header: "Status", mobile: "badge", render: (t) => (
+            <span className="inline-flex items-center gap-1">
+              {t.held_reason ? <HeldMark task={t} />
+                : t.payment_hold?.blocked ? <StatusBadge tone="danger" icon="lock" testId={`outbound-task-payment-hold-${t.id}`}>Belum dibayar</StatusBadge>
+                  : <Badge status={t.status} />}
+              {Number(t.so_backorder_qty || 0) > 0 && (
+                <span title={`Pesanan masih kurang ${formatQty(t.so_backorder_qty)} ${t.unit}, menunggu barang masuk`} data-testid={`outbound-task-backorder-${t.id}`}>
+                  <StatusBadge tone="info" icon="clock">Kurang {formatQty(t.so_backorder_qty)}</StatusBadge>
+                </span>
               )}
+            </span>) },
+        ]} />
 
-              {/* Escalation info */}
-              {selectedTask.status === 'escalated' && selectedTask.escalation && (
-                <div className="bg-red-50 border border-red-200 rounded-lg p-2 text-[11px]">
-                  <p className="font-semibold text-red-700">Escalated: {selectedTask.escalation.escalated_by}</p>
-                  <p className="text-red-600">{selectedTask.escalation.reason}</p>
-                  {selectedTask.escalation.status === 'resolved' && (
-                    <p className="text-green-700 mt-1 inline-flex items-center gap-1"><CheckCircle size={12} /> Resolved: {selectedTask.escalation.resolution_notes}</p>
-                  )}
-                </div>
-              )}
-
-              {/* Order Pengambilan — task di-hold sampai tanggal ambil */}
-              {selectedTask.status === 'scheduled' && (
-                <div data-testid="outbound-scheduled-hold" className="rounded-lg border border-purple-200 bg-purple-50 p-3 text-[11.5px]">
-                  <p className="font-semibold text-purple-700">Pengambilan terjadwal — pengambilan ditahan.</p>
-                  <p className="mt-0.5 text-purple-600">Barang baru disiapkan pada/ setelah tanggal ambil{selectedTask.hold_until ? ` (${selectedTask.hold_until})` : ""}. Rilis manual bila ingin siapkan lebih awal.</p>
-                  <button data-testid="release-scheduled-btn" disabled={submitting} onClick={handleRelease}
-                    className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-purple-600 px-3 py-1.5 text-[11px] font-semibold text-white disabled:opacity-50">
-                    <CheckCircle size={12} /> Rilis ke Pengambilan Sekarang
-                  </button>
-                </div>
-              )}
-
-              {/* §3-C — permintaan potong sample: pindai roll induk + panjang aktual menggantikan scan-pick */}
-              {selectedTask.task_subtype === "sample_cut" && Number(selectedTask.picked_qty || 0) <= 0 && !['dispatched', 'escalated', 'scheduled'].includes(selectedTask.status) && (
-                <SampleCutPanel task={selectedTask} onCut={(t) => { setTasks(prev => prev.map(x => x.id === t.id ? withEnrichment(x, t) : x)); setSelectedTask((cur) => withEnrichment(cur, t)); loadTurn.dropQuiet(); }} />
-              )}
-
-              {/* Camera + Form */}
-              {!['dispatched', 'escalated', 'scheduled'].includes(selectedTask.status) && !(selectedTask.task_subtype === "sample_cut" && Number(selectedTask.picked_qty || 0) <= 0) && (
-                <>
-                  {selectedTask.task_subtype !== "sample_cut" && (<>
-                  {/* Cek UI UAT v3 — roll yang harus diambil langsung di panel (dulu harus cetak picking list di layar lain) */}
-                  <PickListPanel task={selectedTask} currentUser={user} onPick={(no) => { setRollCode(no); resolveRoll(no); }} />
-                  <div className="flex items-center gap-2">
-                    <button onClick={cameraActive ? stopCamera : startCamera}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium ${cameraActive ? 'bg-red-500 text-white' : 'bg-[#FFF8EE] text-[#FF9500] border border-[#FF9500]/30'}`}>
-                      {cameraActive ? <><CameraOff size={12} /> Stop</> : <><Camera size={12} /> Camera</>}
-                    </button>
-                    {scanValue && <span className="text-[11px] text-green-700 font-medium inline-flex items-center gap-1"><CheckCircle size={11} /> {scanValue}</span>}
-                  </div>
-                  <video id="outbound-video-compact"
-                    className={`w-full rounded-lg border border-[#FF9500]/30 ${cameraActive ? 'block' : 'hidden'}`}
-                    style={{ maxHeight: '160px' }} />
-
-                  {/* Aturan gudang: TIDAK ada ketik manual jumlah/lot/batch — semua diturunkan dari ROLL yang di-scan. */}
-                  <div className="grid grid-cols-3 gap-2">
-                    <div className="col-span-3">
-                      <label className="block text-[10px] font-semibold text-[#6B6B73] mb-1">Kode roll (scan / ketik lalu Enter)</label>
-                      <input type="text" data-testid="outbound-roll-code" value={rollCode}
-                        onChange={e => setRollCode(e.target.value)}
-                        onKeyDown={e => { if (e.key === "Enter") resolveRoll(rollCode); }}
-                        onBlur={() => rollCode && resolveRoll(rollCode)}
-                        className="w-full border border-[#E5E5EA] rounded-lg px-2 py-1.5 text-sm" placeholder="Scan QR/RFID atau ketik nomor roll" />
-                    </div>
-                    {rollInfo ? (
-                      <div className="col-span-3 rounded-lg border border-[#34C759]/40 bg-[#F0FFF4] p-2 text-[11px]" data-testid="outbound-roll-info">
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                          <span className="font-bold text-[#1C1C1E]">Roll {rollInfo.roll_no}</span>
-                          <span data-testid="outbound-roll-dual" className="tabular-nums font-semibold text-[#0058CC]">{dualLen(rollInfo.length_remaining, selectedTask?.unit || "meter")}</span>
-                          <span>Lot {rollInfo.lot || "—"}</span>
-                          {rollInfo.dye_lot && rollInfo.dye_lot !== rollInfo.lot && <span>Dye {rollInfo.dye_lot}</span>}
-                          <span>Bin {rollInfo.bin_id || rollInfo.location_code || "—"}</span>
-                          {rollInfo.grade && <span>Grade {rollInfo.grade}</span>}
-                        </div>
-                        <p className="mt-1 text-[#6B6B73]">Jumlah diambil = panjang roll (SSOT roll). Untuk ambil sebagian, potong roll di modul potong terlebih dahulu.</p>
-                      </div>
-                    ) : (
-                      <p className="col-span-3 text-[10.5px] text-[#8E8E93]" data-testid="outbound-roll-hint">Scan roll untuk mengisi jumlah, lot, batch, dan bin secara otomatis.</p>
-                    )}
-                  </div>
-
-                  <div className="flex gap-2">
-                    <button onClick={handleScanPick} disabled={submitting}
-                      data-testid={`scan-task-${selectedTask.id}`}
-                      className="flex-1 bg-[#FF9500] hover:bg-[#CC7700] text-white rounded-lg px-3 py-2 text-[12px] font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50">
-                      <CheckCircle size={13} /> Kirim Pengambilan
-                    </button>
-                    <button onClick={() => { setEscalateError(""); setShowEscalateModal(true); }}
-                      className="bg-red-50 border border-red-300 text-red-600 hover:bg-red-100 rounded-lg px-3 py-2 text-[12px] font-semibold flex items-center gap-1.5">
-                      <AlertTriangle size={13} /> Eskalasi
-                    </button>
-                  </div>
-                  </>)}
-                  {selectedTask.task_subtype === "sample_cut" && (
-                    <p data-testid={`outbound-sample-cut-info-${selectedTask.id}`} className="rounded-lg border border-[#BFE6CC] bg-[#F1FBF4] p-2 text-[11px] text-[#126E2C]">
-                      Sample sudah dipotong dari <b>{selectedTask.parent_roll_no}</b> → <b>{selectedTask.child_roll_no}</b> ({formatQty(selectedTask.picked_qty)} {selectedTask.unit}).{" "}
-                      {selectedTask.cutting_handoff?.received_at
-                        ? <>Diterima Admin Cutting ({selectedTask.cutting_handoff.received_by}) — siap dikirim di bawah.</>
-                        : <b className="text-[#9A5B00]">Belum diterima Admin Cutting — kirim akan ditolak; serahkan dulu (Pesanan Sample › Meja Cutting).</b>}
-                    </p>
-                  )}
-
-                  {Number(selectedTask.so_backorder_qty || 0) > 0 && (
-                    <p data-testid={`outbound-backorder-info-${selectedTask.id}`} className="rounded-lg border border-[#CBDFFF] bg-[#F2F7FF] p-2 text-[11px] text-[#31465F]">
-                      Tugas ini hanya bagian yang sudah ada stoknya. SO {selectedTask.order_number} masih kurang <b>{formatQty(selectedTask.so_backorder_qty)} {selectedTask.unit}</b> (Pending,
-                      menunggu barang masuk) — sisa itu muncul sebagai tugas ambil baru setelah stok tiba, jadi pesanan belum selesai walau tugas ini terkirim penuh.
-                    </p>
-                  )}
-                  {/* Sub-fase 1.8 — Dispatch (mendukung pengiriman PARSIAL) */}
-                  {(() => {
-                    const picked = Number(selectedTask.picked_qty || 0);
-                    const shipped = Number(selectedTask.shipped_qty || 0);
-                    const maxShip = Math.round((Math.min(picked, selectedTask.quantity) - shipped) * 100) / 100;
-                    if (maxShip <= 0) return null;
-                    const hold = selectedTask.payment_hold;          // F-10 — termin CBD/DP
-                    const held = !!hold?.blocked;
-                    return (
-                      <>
-                      {hold && (
-                        <DispatchPaymentGatePanel key={`${selectedTask.order_id}:${hold.paid || 0}:${hold.released?.at || ""}`}
-                          orderId={selectedTask.order_id} currentUser={user} initial={hold} testPrefix="outbound-gate"
-                          onChanged={(g) => { setTasks((prev) => prev.map((x) => x.order_id === selectedTask.order_id ? { ...x, payment_hold: g } : x)); setSelectedTask((t) => ({ ...t, payment_hold: g })); loadTurn.dropQuiet(); }} />
-                      )}
-                      <LoadingCheckPanel orderId={selectedTask.order_id} warehouseId={selectedTask.warehouse_id} soNumber={selectedTask.so_number || selectedTask.order_number} />
-                      <div data-testid="dispatch-panel" className="rounded-lg border border-[#BFE6CC] bg-[#F1FBF4] p-2.5 space-y-2">
-                        <div className="flex items-center justify-between text-[10.5px]">
-                          <span className="text-[#6B6B73]">Siap dikirim: <strong className="text-[#1C7A3E] tabular-nums">{formatQty(maxShip)} {selectedTask.unit}</strong></span>
-                          {shipped > 0 && <span className="text-[#B23B14]">Sudah dikirim: {formatQty(shipped)}</span>}
-                        </div>
-                        {siblingsReady.length > 1 && (
-                          <>
-                            <button type="button" onClick={handleDispatchBatch} disabled={submitting || held}
-                              title={held ? hold.message : undefined} data-testid={`dispatch-batch-${selectedTask.id}`}
-                              className="primary-button w-full justify-center">
-                              <Send size={12} aria-hidden="true" /> Kirim satu muatan — {siblingsReady.length} barang, 1 Surat Jalan
-                            </button>
-                            <p data-testid={`dispatch-batch-hint-${selectedTask.id}`} className="text-fs-12 text-kn-text-2">
-                              Semua barang pesanan ini yang sudah dipindai di gudang ini naik satu kendaraan. Kirim per baris di
-                              bawah hanya untuk barang yang naik kendaraan lain (Surat Jalan sendiri).
-                            </p>
-                          </>
-                        )}
-                        <p data-testid="dispatch-whole-roll-hint" className="text-[10px] text-[#6B6B73]">
-                          Kirim sebagian = sejumlah roll UTUH yang sudah diambil (roll tidak dipecah saat kirim — potong lewat Antrean Potong).
-                        </p>
-                        <div className="flex gap-2">
-                          <input type="number" min="0" max={maxShip} step="any"
-                            data-testid="dispatch-qty-input"
-                            value={shipQty} onChange={(e) => setShipQty(e.target.value)}
-                            placeholder={`Maks ${maxShip}`}
-                            className="w-24 border border-[#BFE6CC] rounded-lg px-2 py-1.5 text-[12px] tabular-nums" />
-                          <button onClick={() => handleDispatch(true)} disabled={submitting || held}
-                            title={held ? hold.message : undefined}
-                            data-testid={`dispatch-partial-${selectedTask.id}`}
-                            className="bg-[#FF9500] hover:bg-[#CC7700] text-white rounded-lg px-3 py-1.5 text-[11.5px] font-semibold flex items-center gap-1.5 disabled:opacity-50">
-                            <Send size={12} /> Kirim Sebagian
-                          </button>
-                          <button onClick={() => handleDispatch(false)} disabled={submitting || held}
-                            title={held ? hold.message : undefined}
-                            data-testid={`dispatch-all-${selectedTask.id}`}
-                            className="flex-1 bg-[#34C759] hover:bg-[#28A745] text-white rounded-lg px-3 py-1.5 text-[11.5px] font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50">
-                            <Send size={12} /> Kirim Semua ({formatQty(maxShip)})
-                          </button>
-                        </div>
-                      </div>
-                      </>
-                    );
-                  })()}
-                </>
-              )}
-
-              {['dispatched', 'partially_shipped'].includes(selectedTask.status) && (
-                <div className={`rounded-lg p-3 border ${selectedTask.status === 'dispatched' ? 'bg-green-50 border-green-200' : 'bg-[#FFF3EA] border-[#FFD2B5]'}`}>
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className={`text-[12px] font-semibold ${selectedTask.status === 'dispatched' ? 'text-green-700' : 'text-[#B23B14]'}`}>
-                        {selectedTask.status === 'dispatched' ? 'Terkirim Penuh!' : 'Terkirim Sebagian'}
-                      </p>
-                      <p className="text-[11px] text-[#6B6B73]">
-                        {formatQty(selectedTask.shipped_qty || 0)} / {formatQty(selectedTask.quantity)} {selectedTask.unit} terkirim
-                        {lastShipment?.shipment_no && <span className="ml-1 font-semibold text-[#0058CC]">· {lastShipment.shipment_no}</span>}
-                      </p>
-                    </div>
-                    {lastShipment?.id && !lastShipment?.logistics_id && (
-                      <button onClick={() => openLogistics({ createFromShipmentId: lastShipment.id })}
-                        data-testid={`create-delivery-${selectedTask.id}`} title="Lanjut ke Logistik: buat pengiriman untuk SJ ini"
-                        className="ml-2 flex items-center gap-1.5 bg-[#1F7A45] text-white rounded-lg px-3 py-1.5 text-[11px] font-semibold">
-                        Buat Pengiriman
-                      </button>
-                    )}
-                  </div>
-                  {/* G1-E (SJ-1) — Surat Jalan per muatan dari gudang ini (dulu tombol "Surat Jalan" membuka HTML lama per
-                      SO × gudang bernomor SO dengan nilai pesanan). */}
-                  <div className="mt-2">
-                    <SuratJalanMuatanList orderId={selectedTask.order_id} warehouseId={selectedTask.warehouse_id}
-                      currentUser={user} testId={`outbound-sj-${selectedTask.id}`}
-                      refreshKey={`${selectedTask.shipped_qty || 0}:${lastShipment?.id || ""}`}
-                      emptyText="Belum ada Surat Jalan dari gudang ini." />
-                  </div>
-                </div>
-              )}
-            </div>
+      {selectedTask && !showEscalateModal && (
+        <DetailPopup open onClose={tutup} testId="outbound-panel" maxWidth="max-w-3xl" title={selectedTask.order_number} badges={<Badge status={selectedTask.status} />}
+          subtitle={[selectedTask.customer_name, selectedTask.warehouse_name].filter(Boolean).join(" · ")}>
+          <div data-testid="outbound-task-panel" className="grid gap-4 text-fs-14">
+            {pesan}
+            <PanelAmbilKirim task={selectedTask} user={user} locScope={locScope} submitting={submitting} siblingsReady={siblingsReady} lastShipment={lastShipment}
+              scan={{ code: rollCode, setCode: setRollCode, info: rollInfo, resolve: resolveRoll, camera: cameraActive, startCamera, stopCamera }}
+              shipQty={shipQty} setShipQty={setShipQty}
+              onReload={fetchTasks} onPick={handleScanPick} onDispatch={handleDispatch} onDispatchBatch={handleDispatchBatch} onRelease={handleRelease}
+              onEscalate={() => { stopCamera(); setEscalateError(""); setShowEscalateModal(true); }}
+              onSampleCut={(t) => { setTasks((prev) => prev.map((x) => (x.id === t.id ? withEnrichment(x, t) : x))); setSelectedTask((cur) => withEnrichment(cur, t)); loadTurn.dropQuiet(); }}
+              onGate={(g) => { setTasks((prev) => prev.map((x) => (x.order_id === selectedTask.order_id ? { ...x, payment_hold: g } : x))); setSelectedTask((t) => ({ ...t, payment_hold: g })); loadTurn.dropQuiet(); }} />
           </div>
-        )}
-      </OpsSplit>
+        </DetailPopup>
+      )}
 
-      {/* Escalate Modal — Fase 4 · R3 (L-03): FormModal baku (layar penuh di HP, Esc berlapis, galat di kaki pop-up).
-          Testid `outbound-escalate-reason` / `-submit` tetap. */}
       <FormModal open={showEscalateModal} onClose={() => setShowEscalateModal(false)} size="sm" icon={AlertTriangle}
-        title="Eskalasi ke Manager" testId="outbound-escalate-modal" onSubmit={handleEscalate} busy={submitting}
-        error={escalateError} submitTestId="outbound-escalate-submit" submitLabel="Eskalasi">
+        title="Laporkan kendala ke manajer" testId="outbound-escalate-modal" onSubmit={handleEscalate} busy={submitting}
+        error={escalateError} submitTestId="outbound-escalate-submit" submitLabel="Laporkan">
         <textarea value={escalationReason} onChange={(e) => setEscalationReason(e.target.value)}
           data-testid="outbound-escalate-reason" className="field w-full" rows="3"
-          placeholder="Alasan eskalasi (contoh: Stok fisik hanya 40m, sistem 50m)" />
+          placeholder="Contoh: kain di rak hanya 40 meter, di layar 50 meter" />
       </FormModal>
     </div>
   );

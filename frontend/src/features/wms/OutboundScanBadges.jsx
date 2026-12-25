@@ -10,9 +10,9 @@ export function Badge({ status }) {
 }
 
 export function MiniBar({ pct, status }) {
-  const color = status === 'dispatched' ? 'bg-[#34C759]' : status === 'escalated' ? 'bg-red-400' : 'bg-[#FF9500]';
+  const color = status === 'dispatched' ? 'bg-kn-success-solid' : status === 'escalated' ? 'bg-kn-danger' : 'bg-kn-warning-text';
   return (
-    <div className="h-1 w-full rounded-full bg-gray-200 overflow-hidden">
+    <div className="h-1 w-full rounded-full bg-kn-neutral-soft overflow-hidden">
       <div className={`h-full rounded-full transition-all ${color}`} style={{ width: `${Math.min(pct, 100)}%` }} />
     </div>
   );

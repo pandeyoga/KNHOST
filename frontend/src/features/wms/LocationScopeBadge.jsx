@@ -23,8 +23,8 @@ export function LocationScopeBadge({ scope }) {
   const warn = (scope.restricted && scope.no_assignment) || v.mode === "unset";
   return (
     <span data-testid="location-scope-badge" title={scope.restricted ? `Gudang: ${scope.warehouses.join(", ") || "—"}` : undefined}
-          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${warn
-            ? "border-[#F0C88A] bg-[#FEF7EC] text-[#8C4A00]" : "border-[#CFE3FF] bg-[#F0F6FF] text-[#0058CC]"}`}>
+          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-fs-12 font-semibold ${warn
+            ? "border-kn-divider bg-kn-warning-soft text-kn-warning-text" : "border-kn-divider bg-kn-action-soft text-kn-action"}`}>
       <MapPin size={11} />{text}
     </span>
   );

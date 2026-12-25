@@ -114,7 +114,7 @@ test("(b) Ambil & Kirim: dua barang siap → 'Kirim satu muatan' memanggil kirim
   await act(async () => { q("outbound-task-t1").click(); });
   await tick();
   const btn = q("dispatch-batch-t1");
-  expect(teks(btn)).toBe("Kirim satu muatan — 2 barang, 1 Surat Jalan");
+  expect(teks(btn)).toBe("Kirim satu muatan, 2 barang");
   expect(btn.className).toContain("primary-button");
   expect(q("dispatch-batch-hint-t1")).not.toBeNull();
   await act(async () => { btn.click(); });
