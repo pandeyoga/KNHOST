@@ -42,6 +42,7 @@ export const SOURCE_LABELS = {
   fixed_asset_acquisition: "Perolehan Aset", fixed_asset_depreciation: "Penyusutan Aset", fixed_asset_disposal: "Pelepasan Aset",
   fixed_asset_transfer: "Mutasi Aset", fixed_asset_transfer_settlement: "Pelunasan Mutasi Aset",
   closing: "Tutup Buku", suspense_reclass: "Reklas Akun Penampung", finance_case: "Kasus Keuangan",
+  finance_case_reversal: "Pembalik Kasus Keuangan",   // P1-F
   manual_void: "Anulir Manual", "tanpa sumber": "Tanpa sumber",
   // Kas & Bank 1 (Tugas 3/6) — sama dengan backend `gl_service.SOURCE_PINDAH_SALDO_KAS` (label jurnal pindah saldo).
   pindah_saldo_kas: "Pindah Saldo Kas per Rekening",

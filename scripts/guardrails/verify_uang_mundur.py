@@ -7,6 +7,9 @@ KELAS CACAT YANG DICEGAH:
      Satu-satunya penulis = `services/kas_void_klaim.py` (`batal_kas`, `batalkan`, `void_dokumen`), syaratnya ikut tertulis.
   2. Titipan pelanggan berubah tanpa tanda langkah (`sekali=`): proses yang mati di tengah lalu diteruskan mengurangi atau
      menambah titipan dua kali.
+  3. Pelunasan tagihan turun (`$inc` `amount_paid` negatif) tanpa uang muka dari kelebihan bayarnya: uangnya kembali, uang
+     mukanya tertinggal, dan hutang di buku besar tidak sama dengan tagihannya. Fungsi yang menurunkannya wajib melewati
+     `services/uang_muka_mundur.py`: `tahan` (sudah dipakai → ditolak), `tuntaskan`, dan `LEPAS_TAGIHAN` di tulisannya.
 
 Statik (`ast`) atas `backend/routers/**` dan `backend/services/**`. Yang diikuti pada aturan 1: `db.cash_transactions`,
 `db["cash_transactions"]`, `db[COLL]` dengan `COLL = "cash_transactions"`, `pintu_status.*("cash_transactions", …)`, dan isi
@@ -31,6 +34,7 @@ from _common import BACKEND, Guard, G, R, X, buka_pintu_status  # noqa: E402
 KAS, PINTU = "cash_transactions", "services/kas_void_klaim.py"
 TULIS = {"update_one", "update_many", "find_one_and_update", "replace_one", "find_one_and_replace", "bulk_write"}
 TITIPAN = {"adjust_deposit", "_adjust_deposit"}
+MUNDUR = {"tahan", "tuntaskan", "LEPAS_TAGIHAN"}
 #: berkas → jumlah tulisan `void` lama (pembatalan retur; dipindah bersama unit yang memegang berkasnya).
 TERTINGGAL = {"services/purchase_return_service.py": 1, "services/return_service.py": 1,
               "services/return_roll_settlement_service.py": 1}
@@ -84,6 +88,27 @@ def titipan_tanpa_tanda(sumber: str) -> List[int]:
     return sorted(out)
 
 
+def _negatif(node: ast.AST) -> bool:
+    return isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub) or isinstance(node, ast.BinOp) and isinstance(node.op, ast.Sub) \
+        or isinstance(node, ast.Call) and any(_negatif(a) for a in node.args)
+
+
+def pelunasan_turun(sumber: str) -> List[int]:
+    """Baris `$inc` `amount_paid` negatif di fungsi yang tidak melewati ketiga langkah `uang_muka_mundur`."""
+    pohon = ast.parse(sumber)
+    alias = {(a.asname or a.name).split(".")[-1] for n in ast.walk(pohon) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names
+             if a.name.split(".")[-1] == "uang_muka_mundur"}
+    semua, lewat = set(), set()
+    for f in [n for n in ast.walk(pohon) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]:
+        baris = {v.lineno for d in ast.walk(f) if isinstance(d, ast.Dict) for k, isi in zip(d.keys, d.values)
+                 if isinstance(k, ast.Constant) and k.value == "$inc" and isinstance(isi, ast.Dict)
+                 for kk, v in zip(isi.keys, isi.values) if isinstance(kk, ast.Constant) and kk.value == "amount_paid" and _negatif(v)}
+        semua |= baris
+        if baris and MUNDUR <= {n.attr for n in ast.walk(f) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id in alias}:
+            lewat |= baris
+    return sorted(semua - lewat)
+
+
 def periksa(berkas: Dict[str, str], tertinggal: Optional[Dict[str, int]] = None) -> List[str]:
     sisa, out = dict(TERTINGGAL if tertinggal is None else tertinggal), []
     for rel, sumber in berkas.items():
@@ -96,6 +121,8 @@ def periksa(berkas: Dict[str, str], tertinggal: Optional[Dict[str, int]] = None)
             out.append(f"TERTINGGAL {rel}: kini {len(baris)} dari {boleh} — sesuaikan atau hapus entrinya.")
         out += [f"{rel}:{b} mengubah titipan pelanggan tanpa `sekali=` — proses yang diteruskan mengubahnya dua kali."
                 for b in (titipan_tanpa_tanda(sumber) if "adjust_deposit" in sumber else [])]
+        out += [f"{rel}:{b} menurunkan pelunasan tagihan tanpa uang muka dari kelebihan bayarnya — lewat `services/uang_muka_mundur.py` "
+                "(`tahan`, `tuntaskan`, `LEPAS_TAGIHAN`)." for b in (pelunasan_turun(sumber) if '"amount_paid"' in sumber else [])]
     return out + [f"TERTINGGAL {rel}: berkasnya tidak ada lagi — hapus entrinya." for rel in sisa]
 
 
@@ -106,6 +133,7 @@ def _berkas() -> Dict[str, str]:
 
 def self_test() -> int:
     void = "    await db.cash_transactions.update_one({'id': i}, {'$set': {'status': 'void'}})\n"
+    turun = 'from services import uang_muka_mundur as umm\nasync def f(b, a):\n{0}    await db.vendor_bills.update_one({{"id": b}}, {{"$inc": {{"amount_paid": {1}}}{2}}})\n'
     kasus = [
         ("void langsung", {"services/a.py": "async def f(i):\n" + void}, {}, 1),
         ("void lewat subskrip", {"services/a.py": "async def f(i):\n    await db['cash_transactions'].find_one_and_update({}, {'$set': {'status': 'void'}})\n"}, {}, 1),
@@ -122,6 +150,12 @@ def self_test() -> int:
         ("titipan tanpa tanda", {"services/a.py": "async def f(a):\n    await ar.adjust_deposit('c', 1, 'pt')\n"}, {}, 1),
         ("titipan bertanda kosong", {"services/a.py": "async def f(a):\n    await _adjust_deposit('c', 1, 'pt', sekali='')\n"}, {}, 1),
         ("titipan bertanda", {"services/a.py": "async def f(a):\n    await ar.adjust_deposit('c', 1, 'pt', sekali=f'{a}:pakai')\n"}, {}, 0),
+        ("pelunasan turun langsung", {"services/a.py": turun.format("", "-a", "")}, {}, 1),
+        ("pelunasan turun lewat pembulatan", {"services/a.py": turun.format("", "round(-a, 2)", "")}, {}, 1),
+        ("pelunasan turun tanpa ditahan dulu", {"services/a.py": turun.format("    await umm.tuntaskan(a)\n", "-a", ', "$unset": umm.LEPAS_TAGIHAN')}, {}, 1),
+        ("pelunasan turun, tagihannya tertinggal ditahan", {"services/a.py": turun.format("    await umm.tuntaskan(await umm.tahan(a))\n", "-a", "")}, {}, 1),
+        ("pelunasan turun lewat pintunya", {"services/a.py": turun.format("    await umm.tuntaskan(await umm.tahan(a))\n", "-a", ', "$unset": umm.LEPAS_TAGIHAN')}, {}, 0),
+        ("pelunasan bertambah", {"services/a.py": turun.format("", "a", "")}, {}, 0),
     ]
     gagal = [n for n, b, t, harap in kasus if bool(periksa(b, t)) != bool(harap)]
     for n in gagal:

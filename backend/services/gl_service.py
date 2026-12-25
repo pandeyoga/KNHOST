@@ -6168,6 +6168,7 @@ JOURNAL_SOURCE_LABEL: Dict[str, str] = {
     "sales_order": "Penjualan", "shipment_revenue": "Pendapatan Kirim", "contra_bon_deduction": "Potongan Kontrabon",
     "amendment_credit_note": "Nota Kredit Koreksi", "return_logistics": "Ongkir Retur",
     "suspense_reclass": "Reklas Akun Penampung", "finance_case": "Kasus Keuangan",
+    "finance_case_reversal": "Pembalik Kasus Keuangan",   # P1-F
     "grir_clearing": "Kliring GR/IR",   # PK-28
     "cash_holding": "Titipan Tunai Sales", "cash_holding_reversal": "Pembalik Titipan Tunai",   # PM-T4
     "pindah_saldo_kas": "Pindah Saldo Kas per Rekening",   # Kas & Bank 1 (Tugas 3)

@@ -32,7 +32,7 @@ def _jurnal(debit, kredit, n=N, ket="uji G6-D T5"):
 async def test_G6D_T5_U1_jurnal_manual_ke_tiga_akun_baru_422(klien, kepala_admin):
     from services import gl_mapping_registry as reg
     for kode, buku, kata in (("2-1400", "titipan_pelanggan", "titipan pelanggan"),
-                             ("2-1450", "saldo_kredit", "saldo kredit pelanggan"),
+                             ("2-1450", "saldo_kredit", "saldo pelanggan"),
                              ("1-1270", "piutang_denda", "piutang denda")):
         assert reg.CONTROL_LEDGERS[buku]["label"] == kata
         debit, kredit = (kode, "4-9000") if kode.startswith("1") else ("6-4000", kode)
@@ -52,7 +52,7 @@ async def test_G6D_T5_U2_reklas_suspense_ke_saldo_kredit_ditolak(klien, kepala_a
     r = await klien.post("/api/gl/suspense/reclass", headers=kepala_admin, json={
         "amount": N, "side": "credit", "note": "uji G6-D T5", "entity_id": KSC, "target_account": "2-1450"})
     assert r.status_code == 422, r.text
-    assert "akun kontrol saldo kredit pelanggan" in r.json()["detail"]
+    assert "akun kontrol saldo pelanggan" in r.json()["detail"]
 
 
 async def test_G6D_T5_U3_pembalikan_manual_jurnal_denda_ditolak(klien, kepala_admin):

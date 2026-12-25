@@ -1,8 +1,10 @@
 """Titik mati alur keuangan (G7-T3 butir 10), `kill -9` dan MongoDB asli. Skenarionya di `keuangan.py` dan `pembelian.py`.
     uang_keluar.py <skenario> [k,k,…]          server mati sebelum tiap tulisan
-    uang_keluar.py balap <skenario> [putaran]  dua proses server menerima perintah yang sama bersamaan"""
+    uang_keluar.py balap <skenario> [putaran] [ms]  dua proses server menerima perintah yang sama bersamaan; `ms` = perintah pertama
+                                               ditunda sebanyak itu lebih lama tiap putaran, supaya kedua urutan sama-sama terjadi"""
 import sys
 import threading
+import time
 
 import keuangan
 import pembelian
@@ -29,7 +31,7 @@ def jalan(g):
 W = jalan(dunia(mdb))
 
 
-def balap(nama, n):
+def balap(nama, n, ms=0):
     siap, aksi, lihat, *lawan = S[nama]   # `lawan` = perintah orang kedua bila berbeda
     dua, buruk, patokan = [Server(), Server()], 0, None
     tok("admin")
@@ -38,7 +40,8 @@ def balap(nama, n):
         perintah = [aksi(c), (lawan[0] if lawan else aksi)(c)]
         jawab = [None, None]
 
-        def kirim(i, perintah=perintah, jawab=jawab):
+        def kirim(i, perintah=perintah, jawab=jawab, tunda=p * ms / 1000):
+            time.sleep(0 if i else tunda)
             jawab[i] = dua[i]("POST", *perintah[i][:2], ent=KSC)
         ts = [threading.Thread(target=kirim, args=(i,)) for i in (0, 1)]
         [t.start() for t in ts]
@@ -55,7 +58,7 @@ def balap(nama, n):
 
 
 if sys.argv[1] == "balap":
-    sys.exit(bool(balap(sys.argv[2], int(sys.argv[3]) if sys.argv[3:] else 24)))
+    sys.exit(bool(balap(sys.argv[2], int(sys.argv[3]) if sys.argv[3:] else 24, int(sys.argv[4]) if sys.argv[4:] else 0)))
 buruk = 0
 for nama in sys.argv[1].split(","):
     siap, aksi, lihat, *_ = S[nama]

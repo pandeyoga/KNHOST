@@ -300,6 +300,7 @@ _LEWAT_DOKUMEN_PEMASOK: Dict[str, Tuple[str, str, str, str]] = {
     "contra_bon_deduction": ("contra_bons", DOC_KONTRABON, "contra_bon", "number"),
     "purchase_return": ("purchase_returns", DOC_RETUR_BELI, "purchase_return", "return_number"),
     "finance_case": ("finance_cases", DOC_KASUS, "finance_case", "number"),
+    "finance_case_reversal": ("finance_cases", DOC_KASUS, "finance_case", "number"),   # P1-F
     "landed_cost": ("landed_cost_vouchers", DOC_TAGIHAN, "landed_cost", "voucher_number"),
     "ap_variance_writeoff": ("payment_variance_decisions", DOC_PENYESUAIAN, "payment_variance", "number"),
     # G5 perbaikan akhir (C-1) — jurnal pemakaian uang muka (potongan tagihan/faktur jasa, jaminan hangus) & pembaliknya

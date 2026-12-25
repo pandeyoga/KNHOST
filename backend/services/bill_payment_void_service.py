@@ -8,7 +8,8 @@ tagihan biaya dari mutasi (`expense_bill_service.batal_dari_mutasi`). Urutan `02
   PERIKSA (`periksa`, tanpa tulisan)
     * G4 X-1 — pelunasan lewat kontrabon dibatalkan di tingkat kontrabon (409);
     * alasan ≥ 5 karakter; pembayaran ada & belum batal; niat bayarnya selesai (masih diproses → 409);
-    * keputusan selisih bayar / kas uang muka `ap_advance` tagihan → 409 (batalkan keputusan itu dulu);
+    * keputusan selisih bayar lain di tagihan → 409 (batalkan keputusan itu dulu); kelebihan bayar yang menjadi uang muka
+      (kas `ap_advance` pembayaran ini, atau lewat kasus) ikut mundur, dan yang sudah dipakai → 409 (`uang_muka_mundur`);
     * G5-B — potongan uang muka (`uang_muka:deduction`) → `uang_muka_pemakaian_service.batalkan_potongan`;
     * kas pembayaran belum dicocokkan mutasi bank (kecuali baris mutasi asalnya sendiri, `tautan_baris`, yang dilepas
       pemanggil sebelum EFEK);
@@ -46,6 +47,11 @@ def dari_kontrabon(pay: Dict[str, Any]) -> bool:
     return bool(pay.get("contra_bon_id")) or str(pay.get("method") or "").startswith("kontrabon")
 
 
+def _niat_kas(pay: Dict[str, Any]) -> str:
+    """Niat bayar yang kas uang mukanya ikut mundur: milik pembayaran kasnya, bukan potongan uang muka di niat yang sama."""
+    return "" if pay.get("pemakaian_id") else pay.get("payment_intent_id") or ""
+
+
 async def _kas_tertaut_lain(txn: Dict[str, Any], tautan_baris: str) -> bool:
     """Kas sudah dicocokkan ke mutasi bank SELAIN baris asal yang dilepas pemanggil."""
     if float(txn.get("reconciled_amount") or 0) <= EPS:
@@ -61,6 +67,7 @@ async def periksa(bill: Dict[str, Any], payment_id: str, alasan: str, *, tautan_
     """PERIKSA tanpa tulisan → rencana `{jenis: "kas"|"potongan", pay, txn, tgl, balik_kas}`. Galat = HTTPException."""
     from services import gl_service as gl
     from services import kas_void_klaim as kvk
+    from services import uang_muka_mundur as umm
     from services.posting_registry import tanggal_pembalik
     pay = next((p for p in bill.get("payments") or [] if p.get("id") == payment_id), None)
     if pay and dari_kontrabon(pay):   # G4 X-1
@@ -76,11 +83,17 @@ async def periksa(bill: Dict[str, Any], payment_id: str, alasan: str, *, tautan_
         if niat and niat.get("status") != "done":
             raise HTTPException(status_code=409, detail="Pembayaran ini masih diproses. Lanjutkan sampai selesai, lalu "
                                                         "batalkan.")
-    if await db.payment_variance_decisions.count_documents({"bill_id": bill["id"], "status": {"$ne": "reversed"}}) \
-            or await db.cash_transactions.count_documents({"ref_type": "ap_advance", "ref_id": bill["id"],
-                                                           "status": {"$ne": "void"}}):
+    ikut = await umm.kas_lebih(bill["id"], _niat_kas(pay))   # P1-F — kas uang muka yang lahir bersama pembayaran ini
+    lain = await db.cash_transactions.find_one({"ref_type": "ap_advance", "ref_id": bill["id"], "status": {"$ne": "void"},
+                                                "id": {"$nin": [k["id"] for k in ikut]}}, {"_id": 0}) or {}
+    if lain.get("payment_intent_id"):
+        raise HTTPException(status_code=409, detail=(f"Kelebihan bayar tagihan ini sudah menjadi uang muka lewat pembayaran lain (kas "
+                                                     f"{lain.get('number') or lain['id']}). Batalkan pembayaran itu dulu."))
+    if lain or await db.payment_variance_decisions.count_documents(
+            {"bill_id": bill["id"], "status": {"$ne": "reversed"}, "id": {"$nin": [k["putusan"].get("id") for k in ikut]}}):
         raise HTTPException(status_code=409, detail="Bill ini punya keputusan selisih/uang muka — batalkan keputusan itu "
                                                     "dulu.")
+    await umm.periksa({bill["id"]: float(pay.get("amount") or 0)}, pemilik=payment_id, intent_id=_niat_kas(pay))
     if pay.get("method") == "uang_muka:deduction" and pay.get("pemakaian_id"):   # G5-B
         return {"jenis": "potongan", "pay": pay}
     txn = await db.cash_transactions.find_one({"id": pay.get("cash_txn_id") or "__none__"}, {"_id": 0}) or {}
@@ -110,6 +123,7 @@ async def jalankan(bill: Dict[str, Any], rencana: Dict[str, Any], alasan: str, a
     from dependencies import audit
     from services import atomic_claim as _saga
     from services import kas_void_klaim as kvk
+    from services import uang_muka_mundur as umm
     pay = rencana["pay"]
     alasan = (alasan or "").strip()
     nama = actor.get("name", "")
@@ -127,19 +141,27 @@ async def jalankan(bill: Dict[str, Any], rencana: Dict[str, Any], alasan: str, a
         if sendiri:
             await _saga.release(COLL, bill["id"], token)
 
+    amount = round(float(pay.get("amount") or 0), 2)
+    try:   # P1-F — uang muka dari kelebihan pembayaran ini ditahan sebelum kasnya dibalik; sudah dipakai → ditolak
+        mundur = await umm.tahan({bill["id"]: amount}, pemilik=pay["id"], alasan=alasan, oleh=nama, intent_id=_niat_kas(pay))
+    except HTTPException:
+        await _lepas()
+        raise
     txn = rencana.get("txn") or {}
     rev: Dict[str, Any] = {"id": txn.get("void_journal_entry_id") or ""}   # kas yang sudah dibalik sebelum prosesnya mati
     if rencana.get("balik_kas"):
         kini = await db.cash_transactions.find_one({"id": txn["id"]}, {"_id": 0}) or txn
         if await _kas_tertaut_lain(kini, tautan_baris):   # NB-3 — tercocok ke mutasi lain di sela PERIKSA & klaim
+            await umm.lepas(mundur)
             await _lepas()
             raise HTTPException(status_code=409, detail=PESAN_TERCOCOK)
         try:   # G6-A — kas diklaim bersyarat sebelum pembalik; gagal → kas dipulihkan, tagihan tidak dibuka
             rev = (await kvk.batalkan(kini, token, alasan=alasan, oleh=nama, tgl=rencana.get("tgl") or ""))["jurnal"]
         except kvk.KasTidakDibatalkan as exc:
+            await umm.lepas(mundur)
             await _lepas()
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-    amount = round(float(pay.get("amount") or 0), 2)
+    ikut = await umm.tuntaskan(mundur, alasan=alasan, oleh=nama)
     # Tinjauan akhir G6 (kursi tutup M-4) — status bayar sesudah batal dihitung `bill_financials` (sisa pembayaran lain
     # tetap dihitung: "partial"), bukan selalu "unpaid". Dibaca di bawah kunci tagihan (pembayar lain mengklaim kunci sama).
     from services.vendor_bill_service import bill_financials
@@ -149,8 +171,8 @@ async def jalankan(bill: Dict[str, Any], rencana: Dict[str, Any], alasan: str, a
             "payments.$.void_reason": alasan, "payments.$.void_journal_entry_id": rev.get("id", ""),
             "status": "posted", "payment_status": bill_financials(sesudah)["payment_status"], "updated_at": now_iso()}
     hasil = await db[COLL].update_one({"id": bill["id"], f"{_saga.LOCK}.token": token, **belum_batal}, {
-        "$set": ubah, "$inc": {"amount_paid": -amount},
-        "$push": {"timeline": timeline_entry("payment_voided", label, nama, f"{rupiah(amount)} · {alasan}")}})
+        "$set": ubah, "$inc": {"amount_paid": -amount}, "$unset": umm.LEPAS_TAGIHAN,
+        "$push": {"timeline": timeline_entry("payment_voided", label, nama, f"{rupiah(amount)} · {alasan}{ikut}")}})
     if not hasil.matched_count:
         # Kunci dicabut paksa di tengah (Pengaturan › Kunci Saga): kas sudah dibalik, tagihan belum dibuka. Mengulang
         # aman: kas kini `void` tanpa penanda → tidak dibalik lagi, hanya tagihan yang dibuka.

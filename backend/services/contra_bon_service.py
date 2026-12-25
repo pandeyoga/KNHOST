@@ -1597,6 +1597,7 @@ async def void_payment(cb_id: str, payment_id: str, payload: Dict[str, Any], act
     if float(txn.get("reconciled_amount") or 0) > 0:
         raise ContraBonConflict("Kas pembayaran ini sudah dicocokkan dengan mutasi bank — lepaskan dulu.")
     from services import kas_void_klaim as kvk
+    from services import uang_muka_mundur as umm
     tgl = tanggal_pembalik(txn.get("txn_date"))
     # G6-A T3 — kas `void` + `void_klaim` = pembatalan yang terputus sesudah klaim kas: diteruskan (pembalik idempoten),
     # bukan dianggap kas void lama (data X-1) yang tidak dibalik lagi.
@@ -1604,10 +1605,17 @@ async def void_payment(cb_id: str, payment_id: str, payload: Dict[str, Any], act
     if not kas_void:
         await _periksa_pembalik_kas(txn, cb.get("entity_id") or "", tgl)
     name = actor.get("name", "")
+    turun = await _pelunasan_kas(cb, txn["id"])
+    await umm.periksa(turun, pemilik=payment_id)   # P1-F — kelebihannya sudah menjadi uang muka yang dipakai → ditolak
     klaim = await _saga.claim(COLL, cb_id, "contra_bon_payment_void", actor=name,
                               precondition={"payments": {"$elemMatch": {"id": payment_id, "voided": {"$ne": True}}}},
                               niat={"payment_id": payment_id, "alasan": alasan, "pelaku": niat.pelaku(actor)})
     token = klaim[_saga.LOCK]["token"]
+    try:
+        mundur = await umm.tahan(turun, pemilik=payment_id, alasan=alasan, oleh=name)
+    except HTTPException:
+        await _saga.release(COLL, cb_id, token)
+        raise
     rev: Dict[str, Any] = {"id": txn.get("void_journal_entry_id") or ""}   # kas yang sudah dibalik sebelum prosesnya mati
     if not kas_void:
         # Perbaikan G4 NB-3 + G6-A T3 — kas DIKLAIM bersyarat (belum tercocok, belum void) SEBELUM pembalik: pencocok
@@ -1617,8 +1625,10 @@ async def void_payment(cb_id: str, payment_id: str, payload: Dict[str, Any], act
         try:
             rev = (await kvk.batalkan(txn, token, alasan=alasan, oleh=name, tgl=tgl))["jurnal"]
         except kvk.KasTidakDibatalkan as exc:
+            await umm.lepas(mundur)
             await _saga.release(COLL, cb_id, token)
             raise ContraBonConflict(str(exc)) from exc
+    ikut = await umm.tuntaskan(mundur, alasan=alasan, oleh=name)
     # Pelunasan KAS tiap tagihan dari kas ini (entri potongan non-kas tidak tersentuh).
     nomor = cb.get("number") or ""
     for ref in cb.get("bills") or []:
@@ -1631,9 +1641,9 @@ async def void_payment(cb_id: str, payment_id: str, payload: Dict[str, Any], act
                 {"id": bill["id"], "payments": {"$elemMatch": {"id": p["id"], "voided": {"$ne": True}}}},
                 {"$set": {"payments.$.voided": True, "payments.$.voided_at": now_iso(), "payments.$.voided_by": name,
                           "payments.$.void_reason": alasan, "status": "posted", "updated_at": now_iso()},
-                 "$inc": {"amount_paid": -amt},
+                 "$inc": {"amount_paid": -amt}, "$unset": umm.LEPAS_TAGIHAN,
                  "$push": {"timeline": timeline_entry("payment_voided", "Pembayaran kontrabon dibatalkan", name,
-                                                      f"{rupiah(amt)} · {nomor} · {alasan}")}})
+                                                      f"{rupiah(amt)} · {nomor} · {alasan}{ikut}")}})
     # Dokumen kontrabon (bersyarat kunci milik pembatalan ini).
     cur = await db[COLL].find_one({"id": cb_id}, {"_id": 0}) or cb
     per_bill: Dict[str, float] = {}
@@ -1664,6 +1674,14 @@ async def void_payment(cb_id: str, payment_id: str, payload: Dict[str, Any], act
     await _turunan_batal_bayar(cb, pay, alasan, name)
     await _saga.release(COLL, cb_id, token)
     return await decorate(await _get(cb_id))
+
+
+async def _pelunasan_kas(cb: Dict[str, Any], kas_id: str) -> Dict[str, float]:
+    """{id tagihan: Σ pelunasannya dari kas `kas_id` yang belum batal}."""
+    ids = [b.get("bill_id") for b in cb.get("bills") or []]
+    return {b["id"]: _round(sum(_round(p.get("amount")) for p in b.get("payments") or []
+                                if p.get("cash_txn_id") == kas_id and not p.get("voided")))
+            async for b in db.vendor_bills.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "payments": 1})}
 
 
 async def _turunan_batal_bayar(cb: Dict[str, Any], pay: Dict[str, Any], alasan: str, name: str) -> None:
