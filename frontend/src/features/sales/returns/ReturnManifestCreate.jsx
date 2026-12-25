@@ -2,6 +2,8 @@
 import { useEffect, useState } from "react";
 import axios, { API } from "../../../services/apiClient";
 import PemilikBarang, { usePemilikBarang } from "../../../components/PemilikBarang";
+import Button from "../../../components/Button";
+import ErrorNotice from "../../../components/ErrorNotice";
 import KNSelect from "../../../components/KNSelect";
 import { apiErrorText } from "../../../utils/apiError";
 import { MANIFEST_MODES } from "./qc2Labels";
@@ -31,10 +33,10 @@ export default function ReturnManifestCreate({ busy, error, onSubmit, formId = "
       destination_warehouse_id: f.dest, mode: f.mode, carrier: f.carrier, tracking_no: f.tracking_no, driver: f.driver, vehicle: f.vehicle, note: f.note });
   };
   return (
-    <form id={formId} onSubmit={kirim} className="grid gap-3 sm:grid-cols-2" data-testid="krt-create">
+    <form id={formId} onSubmit={kirim} className="grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="krt-create">
       <label className={LBL}>Asal barang
         <KNSelect data-testid="krt-origin-kind" searchable={false} className="field mt-1" value={f.kind} onValueChange={(v) => set({ kind: v })}
-          options={[{ value: "toko", label: "Toko pelanggan / dibawa pemegang" }, { value: "gudang", label: "Gudang" }]} /></label>
+          options={[{ value: "toko", label: "Toko pelanggan atau dibawa pemegang" }, { value: "gudang", label: "Gudang" }]} /></label>
       {f.kind === "gudang"
         ? <label className={LBL}>Gudang asal<KNSelect data-testid="krt-origin-wh" className="field mt-1" value={f.origin_wh} onValueChange={(v) => set({ origin_wh: v })} options={warehouses.map(opt)} placeholder="Pilih gudang" /></label>
         : <span />}
@@ -51,10 +53,10 @@ export default function ReturnManifestCreate({ busy, error, onSubmit, formId = "
         <label className={LBL}>Sopir<input data-testid="krt-driver" className="field mt-1" value={f.driver} onChange={(e) => set({ driver: e.target.value })} /></label>
         <label className={LBL}>Kendaraan<input data-testid="krt-vehicle" className="field mt-1" value={f.vehicle} onChange={(e) => set({ vehicle: e.target.value })} /></label>
       </>)}
-      <label className={`${LBL} sm:col-span-2`}>Catatan<input data-testid="krt-note" className="field mt-1" value={f.note} onChange={(e) => set({ note: e.target.value })} placeholder="opsional" /></label>
-      {(loadErr || error) && <p className="text-fs-12 text-kn-danger-text sm:col-span-2" role="alert" data-testid="krt-create-error">{error || loadErr}</p>}
+      <label className={`${LBL} sm:col-span-2`}>Catatan (opsional)<input data-testid="krt-note" className="field mt-1" value={f.note} onChange={(e) => set({ note: e.target.value })} /></label>
+      <div className="sm:col-span-2"><ErrorNotice message={error || loadErr} testId="krt-create-error" /></div>
       <div className="sm:col-span-2">
-        <button type="submit" className="primary-button" disabled={!valid || busy} data-testid="krt-create-submit">Buat kiriman</button>
+        <Button jenis="utama" type="submit" disabled={!valid} sibuk={busy} testId="krt-create-submit">Buat kiriman</Button>
       </div>
     </form>
   );

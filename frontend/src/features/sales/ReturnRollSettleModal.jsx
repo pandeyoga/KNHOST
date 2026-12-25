@@ -5,12 +5,15 @@
  *  (`/roll-settlement/preview` — fungsi yang sama dengan penyimpanan). */
 import { useEffect, useState } from "react";
 import axios, { API } from "../../services/apiClient";
-import { CheckCircle2, Loader2, Info, Layers } from "lucide-react";
+import { Layers } from "lucide-react";
+import Button from "../../components/Button";
+import ErrorNotice from "../../components/ErrorNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import KNSelect from "../../components/KNSelect";
 import FormModal from "../../components/FormModal";
 import { formatCurrency, formatQty } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
-import { SettleValuePanel } from "./ReturnSettleModal";
+import { PilihanKompensasi, SettleValuePanel } from "./ReturnSettleModal";
 import CashAccountField from "../../components/CashAccountField";   // PK-20 — rekening kas refund tunai
 import useIntentKey from "../../hooks/useIntentKey";
 import { moneyPost } from "../../utils/moneyRequest";
@@ -99,102 +102,71 @@ export default function ReturnRollSettleModal({ ret, currentUser, open, onClose,
     } finally { setBusy(false); }
   }
 
-  // Fase 4 · R4 (L-03) — FormModal baku (dulu `.modal-overlay`/`.modal-card` 1040 px tanpa Esc/klik latar & tanpa
-  // rupa HP): kepala & kaki tetap, badan bergulir; tabel roll bergulir DI DALAM pop-up; galat di kaki pop-up.
+  const hasil = (r) => (r.settled?.outcome ? r.settled : pvRoll[r.roll_id]);
+  const KOLOM = [
+    { key: "roll", header: "Roll", mobile: "title", render: (r) => <span><b>{r.roll_no}</b><span className="block text-fs-12 font-normal text-kn-text-2">{r.product_name}</span></span> },
+    { key: "qc", header: "Hasil QC", align: "right", render: (r) => `${qty(r.actual_qty, r.unit)}${r.grade ? `, grade ${r.grade}` : ""}` },
+    { key: "outcome", header: "Penyelesaian", wrap: true, mobileWrap: true, priority: 1, render: (r) => {
+      if (r.settled?.outcome) return <span className="text-kn-success-text" data-testid={`roll-settle-done-${r.roll_no}`}>P{r.settled.seq} · {r.settled.outcome_label}</span>;
+      const off = (r.options || []).filter((o) => !o.ok);
+      return (
+        <div className="min-w-[190px]">
+          <KNSelect data-testid={`roll-settle-outcome-${r.roll_no}`} className="field w-full" aria-label={`Penyelesaian roll ${r.roll_no}`} searchable={false} value={dec[r.roll_id] || ""}
+            onValueChange={(v) => setDec((d) => ({ ...d, [r.roll_id]: v }))}
+            options={[{ value: "", label: "Belum diputus" }, ...(r.options || []).filter((o) => o.ok).map((o) => ({ value: o.value, label: o.label }))]} />
+          {off.length > 0 && <p className="mt-0.5 text-fs-12 text-kn-text-2" title={off.map((o) => `${o.label}: ${o.why}`).join("\n")}>Belum bisa: {off.map((o) => o.label).join(", ")}</p>}
+        </div>
+      );
+    } },
+    { key: "stok", header: "Ke stok", align: "right", render: (r) => { const p = hasil(r); return p ? qty(p.qty_stock, r.unit) : "—"; } },
+    { key: "potong", header: "Dipotong", align: "right", render: (r) => { const p = hasil(r); return p ? `${qty(p.qty_cut, r.unit)}${p.qty_cut && r.cut_treatment ? ` (${r.cut_treatment === "bs" ? "BS" : "dibuang"})` : ""}` : "—"; } },
+    { key: "kembali", header: "Kembali ke pelanggan", align: "right", render: (r) => { const p = hasil(r); return p ? qty(p.qty_back, r.unit) : "—"; } },
+    { key: "nilai", header: "Nilai (DPP)", align: "right", mobile: "amount", render: (r) => { const p = hasil(r); return p ? formatCurrency(p.credit_amount) : "—"; } },
+  ];
   return (
     <FormModal open={open} onClose={onClose} busy={busy} size="xl" icon={Layers} testId="roll-settle-modal"
-      title={`Selesaikan Retur ${ret.number} — per roll`}
-      subtitle="Pilih outcome tiap roll. Roll yang belum siap biarkan “Belum diputus” — diputus di penyelesaian berikutnya."
-      footer={(
+      title={`Selesaikan retur ${ret.number} per roll`}
+      subtitle="Pilih penyelesaian tiap roll. Roll yang belum siap biarkan “Belum diputus”; bisa diselesaikan nanti."
+      footer={({ tutup }) => (
         <>
-          {err && <p role="alert" className="mb-2 rounded-md bg-kn-danger-soft px-2.5 py-1.5 text-fs-12 text-kn-danger-text" data-testid="roll-settle-error">{err}</p>}
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <button type="button" className="secondary-button" onClick={onClose} disabled={busy}>Batal</button>
-            {readOnly && <span className="mr-auto text-fs-12 text-kn-text-2" data-testid="roll-settle-readonly">Hanya Finance (izin posting retur) yang dapat menyimpan penyelesaian.</span>}
-            {!readOnly && <button type="button" data-testid="roll-settle-confirm" className="primary-button" disabled={busy || !chosen.length || !!pv?.blocked || pvBusy || !pv}
-              onClick={confirm}>
-              {busy ? <Loader2 size={13} className="spin" /> : <CheckCircle2 size={13} />} Simpan penyelesaian ({chosen.length} roll)
-            </button>}
+          <ErrorNotice message={err} testId="roll-settle-error" />
+          {readOnly && <p className="mb-2 text-fs-13 text-kn-text-2" data-testid="roll-settle-readonly">Hanya Finance (izin posting retur) yang dapat menyimpan penyelesaian.</p>}
+          <div className="kn-modal-actions">
+            <Button onClick={tutup} disabled={busy}>Batal</Button>
+            {!readOnly && <Button jenis="utama" testId="roll-settle-confirm" sibuk={busy} disabled={!chosen.length || !!pv?.blocked || pvBusy || !pv}
+              onClick={confirm}>Simpan penyelesaian ({chosen.length} roll)</Button>}
           </div>
         </>
       )}>
-      {loadErr && <p className="rounded-md bg-kn-danger-soft px-2.5 py-1.5 text-fs-12 text-kn-danger-text" data-testid="roll-settle-load-error">{loadErr}</p>}
-      {!state && !loadErr && <p className="text-fs-12 text-kn-text-2"><Loader2 size={13} className="spin mr-1 inline" />Memuat roll…</p>}
+      <ErrorNotice message={loadErr} testId="roll-settle-load-error" />
+      {!loadErr && <ResponsiveTable testId="roll-settle-table" columns={KOLOM} rows={rows} rowKey="roll_id" rowTestId={(r) => `roll-settle-row-${r.roll_no}`}
+        rowClassName={(r) => (r.settled?.outcome ? "opacity-70" : "")} what="roll" loading={!state} cardFields={6} />}
+      {state && !openRows.length && <p className="mt-2 text-fs-13 text-kn-success-text">Semua roll sudah diputus.</p>}
 
-      {state && (
-        <div className="section-card overflow-x-auto" style={{ margin: 0 }}>
-          <table className="data-table" data-testid="roll-settle-table">
-            <thead>
-              <tr><th>Roll</th><th>Barang</th><th>QC aktual</th><th>Outcome</th>
-                <th className="text-right">Ke stok</th><th className="text-right">Dipotong</th>
-                <th className="text-right">Kembali ke pelanggan</th><th className="text-right">Nilai (DPP)</th></tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => {
-                const done = r.settled?.outcome;
-                const p = done ? r.settled : pvRoll[r.roll_id];
-                const off = (r.options || []).filter((o) => !o.ok);
-                return (
-                  <tr key={r.roll_id} data-testid={`roll-settle-row-${r.roll_no}`} className={done ? "opacity-70" : ""}>
-                    <td className="font-mono text-fs-12 font-semibold">{r.roll_no}</td>
-                    <td className="text-fs-12">{r.product_name}</td>
-                    <td className="text-fs-12 tabular-nums">{qty(r.actual_qty, r.unit)}{r.grade ? ` · ${r.grade}` : ""}</td>
-                    <td style={{ minWidth: 190 }}>
-                      {done ? (
-                        <span className="text-fs-12 font-semibold text-kn-success-text" data-testid={`roll-settle-done-${r.roll_no}`}>
-                          <CheckCircle2 size={12} className="mr-1 inline" />P{r.settled.seq} · {r.settled.outcome_label}
-                        </span>
-                      ) : (
-                        <>
-                          <KNSelect data-testid={`roll-settle-outcome-${r.roll_no}`} searchable={false} value={dec[r.roll_id] || ""}
-                            onValueChange={(v) => setDec((d) => ({ ...d, [r.roll_id]: v }))}
-                            options={[{ value: "", label: "Belum diputus" }, ...(r.options || []).filter((o) => o.ok).map((o) => ({ value: o.value, label: o.label }))]} />
-                          {off.length > 0 && (
-                            <p className="mt-0.5 text-fs-12 leading-snug text-kn-text-2" title={off.map((o) => `${o.label}: ${o.why}`).join("\n")}>
-                              <Info size={10} className="mr-0.5 inline" />Belum bisa: {off.map((o) => o.label).join(", ")}
-                            </p>
-                          )}
-                        </>
-                      )}
-                    </td>
-                    <td className="text-right text-fs-12 tabular-nums">{p ? qty(p.qty_stock, r.unit) : "—"}</td>
-                    <td className="text-right text-fs-12 tabular-nums">{p ? qty(p.qty_cut, r.unit) : "—"}{p?.qty_cut && r.cut_treatment ? ` (${r.cut_treatment === "bs" ? "BS" : "dibuang"})` : ""}</td>
-                    <td className="text-right text-fs-12 tabular-nums">{p ? qty(p.qty_back, r.unit) : "—"}</td>
-                    <td className="text-right text-fs-12 tabular-nums">{p ? formatCurrency(p.credit_amount) : "—"}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          {!openRows.length && <p className="p-2 text-fs-12 text-kn-success-text">Semua roll sudah diputus.</p>}
-        </div>
-      )}
-
-      {hasNego && (
-        <div className="mt-3 flex flex-wrap items-center gap-4 text-xs" data-testid="roll-settle-payout">
-          <span className="font-semibold">Kompensasi cutloss/diskon:</span>
-          {[["store_credit", "Jadi saldo"], ["refund", "Refund tunai"], ["", "Kurangi piutang SO asal saja"]].map(([v, l]) => (
-            <label key={v || "ar"} className="inline-flex items-center gap-1">
-              <input type="radio" name="roll-payout" data-testid={`roll-settle-payout-${v || "ar"}`} checked={payout === v} onChange={() => setPayout(v)} /> {l}
-            </label>))}
-        </div>
-      )}
-      {hasRefund && (
-        <div className="mt-3 w-full max-w-md text-xs" data-testid="roll-settle-refund-account">
-          <span className="field-label">Akun Kas/Bank pengembalian dana</span>
-          <KNSelect className="field w-full" value={refundAccount} onValueChange={setRefundAccount} searchable={false}
-            options={[{ value: "", label: "Default — 1-1100 Kas Besar / Bank" }, ...cashAccounts.map((a) => ({ value: a.code, label: `${a.code} — ${a.name}` }))]} />
-          <CashAccountField entityId={ret.entity_id} cashType={refundAccount === "1-1110" ? "kas_kecil" : "kas_besar"}
-            value={refundAccountId} onChange={setRefundAccountId} label="Rekening pengembalian dana"
-            testId="roll-settle-refund-bank-account" className="mt-2" />
-        </div>
-      )}
+      <div className="mt-3 space-y-3">
+        {hasNego && <PilihanKompensasi testId="roll-settle-payout" itemTestId="roll-settle-payout" value={payout} onChange={setPayout} />}
+        {hasRefund && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="roll-settle-refund-account">
+            <div>
+              <span className="field-label">Akun kas atau bank pengembalian dana</span>
+              <KNSelect className="field w-full" value={refundAccount} onValueChange={setRefundAccount} searchable={false} aria-label="Akun kas atau bank pengembalian dana"
+                options={[{ value: "", label: "Bawaan (1-1100 Kas Besar / Bank)" }, ...cashAccounts.map((a) => ({ value: a.code, label: `${a.code} ${a.name}` }))]} />
+            </div>
+            <CashAccountField entityId={ret.entity_id} cashType={refundAccount === "1-1110" ? "kas_kecil" : "kas_besar"}
+              value={refundAccountId} onChange={setRefundAccountId} label="Rekening pengembalian dana"
+              testId="roll-settle-refund-bank-account" />
+          </div>
+        )}
+      </div>
 
       <SettleValuePanel pv={pv} err={pvErr} busy={pvBusy} />
 
-      <input data-testid="roll-settle-decision-note" className="field mt-3 w-full"
-        placeholder="Bukti keputusan (mis. ACC Pak Budi via WA 12/10)" value={decisionNote} onChange={(e) => setDecisionNote(e.target.value)} />
-      <textarea className="textarea mt-3" rows={2} placeholder="Catatan penyelesaian (opsional)..." value={notes} onChange={(e) => setNotes(e.target.value)} />
+      <div className="mt-3 space-y-3">
+        <label className="block"><span className="field-label">Bukti keputusan (opsional)</span>
+          <input data-testid="roll-settle-decision-note" className="field w-full" placeholder="Contoh: disetujui Pak Budi lewat WA 12/10" value={decisionNote} onChange={(e) => setDecisionNote(e.target.value)} /></label>
+        <label className="block"><span className="field-label">Catatan penyelesaian (opsional)</span>
+          <textarea className="textarea" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
+      </div>
     </FormModal>
   );
 }

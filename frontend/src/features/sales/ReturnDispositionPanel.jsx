@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import Button from "../../components/Button";
+import { Kotak } from "../../components/Kotak";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
 import { formatDate } from "../../utils/formatters";
@@ -144,11 +145,10 @@ export default function ReturnDispositionPanel({ ret, canApprove, onChanged }) {
   const toggle = (r) => setSel((s) => (s.includes(r.roll_id) ? s.filter((x) => x !== r.roll_id)
     : (selStage && selStage !== r.stage ? [r.roll_id] : [...s, r.roll_id])));
   return (
-    <div className="section-card" data-testid="return-disposition-panel">
-      <div className="section-header">Tujuan barang retur</div>
-      <p className="mb-2 px-1 text-fs-12 text-kn-text-2">Tahap 1: PT pembeli menyimpan atau mengembalikan ke PT pemasok. Tahap 2: PT pemasok menyimpan, meretur ke pemasok (paling lama {data.supplier_window_days} hari sejak terima), atau membuang BS dengan foto.</p>
+    <Kotak testId="return-disposition-panel" judul="Tujuan barang retur">
+      <p className="mb-2 text-fs-13 text-kn-text-2">Tahap 1: PT pembeli menyimpan atau mengembalikan ke PT pemasok. Tahap 2: PT pemasok menyimpan, meretur ke pemasok (paling lama {data.supplier_window_days} hari sejak terima), atau membuang BS dengan foto.</p>
       <TabelNasibRoll rows={rows} sel={sel} onToggle={toggle} />
       {canApprove && sel.length > 0 && <DispositionActionBar returnId={ret.id} imgs={imgs} stage={selStage} sel={sel} rows={rows} onDone={load} onPhoto={onChanged} />}
-    </div>
+    </Kotak>
   );
 }

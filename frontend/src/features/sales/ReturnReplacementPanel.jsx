@@ -2,12 +2,16 @@ import { useCallback, useEffect, useState } from "react";
 import { Repeat } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { canCurrent } from "../../config/roles";
-import { formatCurrency } from "../../utils/formatters";
+import Button from "../../components/Button";
+import ErrorNotice from "../../components/ErrorNotice";
+import { Kotak } from "../../components/Kotak";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import { formatCurrency, formatQty } from "../../utils/formatters";
+import { apiErrorText } from "../../utils/apiError";
 import { isQc2 } from "./returns/qc2Labels";
 
 // 23 Okt — formatter baku (dulu toLocaleString tanpa batas desimal → "Rp 20.998,967").
 const rp = (v) => formatCurrency(v);
-const errText = (e) => e.response?.data?.detail?.message || e.response?.data?.detail || e.message;
 
 // LN-090 — pesanan pengganti nyata: qty dari QC (yard), harga transaksi asal, saldo retur → selisih.
 export default function ReturnReplacementPanel({ ret, onChanged, onNavigate }) {
@@ -36,45 +40,40 @@ export default function ReturnReplacementPanel({ ret, onChanged, onNavigate }) {
       const items = Object.entries(qty).filter(([, v]) => Number(v) > 0).map(([product_id, v]) => ({ product_id, qty_yard: Number(v) }));
       await axios.post(`${API}/sales-returns/${ret.id}/replacement-order`, { items });
       load(); onChanged?.();
-    } catch (e) { setErr(errText(e)); } finally { setBusy(false); }
+    } catch (e) { setErr(apiErrorText(e, "Pesanan pengganti gagal dibuat.")); } finally { setBusy(false); }
   };
   const canCreate = (perRoll ? !!ret.exchange_pending : (!pv.order_id && ret.status === "credit_settled"))
     && canCurrent("order", "create");
+  const KOLOM = [
+    { key: "produk", header: "Barang", mobile: "title", wrap: true, render: (o) => o.product_name },
+    { key: "grade", header: "Grade wajib", render: (o) => <span data-testid={`replacement-grade-${o.product_id}`}>{o.sold_grade || "—"}</span> },
+    { key: "qc", header: "Jumlah QC", align: "right", render: (o) => `${formatQty(o.qty_base)} ${o.unit_base}` },
+    { key: "wajib", header: "Kewajiban (yard)", align: "right", mobileWrap: true, render: (o) => (o.qty_yard == null
+      ? <span className="whitespace-normal text-kn-warning-text" title={o.conversion_error} data-testid={`replacement-conv-missing-${o.product_id}`}>Faktor yard ke {o.unit_base} belum diatur di master produk</span>
+      : formatQty(o.qty_yard)) },
+    { key: "harga", header: "Harga asal", align: "right", render: (o) => `${rp(o.unit_price_base)}/${o.unit_base}` },
+    { key: "nilai", header: "Nilai", align: "right", mobile: "amount", render: (o) => rp(o.value) },
+    { key: "ganti", header: "Pengganti (yard)", align: "right", mobileWrap: true, render: (o) => (canCreate && !o.conversion_error
+      ? <input data-testid={`replacement-qty-${o.product_id}`} aria-label={`Pengganti ${o.product_name} (yard)`} type="number" className="field w-28 text-right" value={qty[o.product_id] ?? ""}
+          onChange={(e) => setQty({ ...qty, [o.product_id]: e.target.value })} /> : "—") },
+  ];
   return (
-    <div className="mb-3 rounded-lg border border-kn-divider bg-white px-3 py-2.5 space-y-2 text-xs" data-testid="return-replacement-panel">
-      <div className="flex items-center gap-2 text-sm font-semibold"><Repeat size={14} className="text-kn-action" /> Pesanan pengganti
-        <span className="text-xs font-normal text-kn-text-2">Kewajiban = qty aktual QC (yard) · harga transaksi asal</span></div>
-      <table className="min-w-full" data-testid="replacement-obligation-table">
-        <thead className="text-left text-kn-text-2"><tr>{["Produk", "Grade wajib", "Qty QC", "Kewajiban (yd)", "Harga asal", "Nilai", "Pengganti (yd)"].map((h) => <th key={h} className="py-1 pr-3">{h}</th>)}</tr></thead>
-        <tbody>{pv.obligation.map((o) => (
-          <tr key={o.product_id} data-testid={`replacement-row-${o.product_id}`}>
-            <td className="pr-3">{o.product_name}</td>
-            <td className="pr-3" data-testid={`replacement-grade-${o.product_id}`}>{o.sold_grade || "—"}</td>
-            <td className="pr-3">{o.qty_base} {o.unit_base}</td>
-            <td className="pr-3">{o.qty_yard ?? <span className="text-kn-warning-text" title={o.conversion_error} data-testid={`replacement-conv-missing-${o.product_id}`}>Faktor yard↔{o.unit_base} belum diatur di master produk</span>}</td>
-            <td className="pr-3">{rp(o.unit_price_base)}/{o.unit_base}</td><td className="pr-3">{rp(o.value)}</td>
-            <td>{canCreate && !o.conversion_error ? <input data-testid={`replacement-qty-${o.product_id}`} type="number" className="field w-24" value={qty[o.product_id] ?? ""}
-                                    onChange={(e) => setQty({ ...qty, [o.product_id]: e.target.value })} /> : "—"}</td>
-          </tr>))}</tbody>
-      </table>
+    <Kotak testId="return-replacement-panel" ikon={Repeat} judul="Pesanan pengganti" kelasIsi="space-y-3 text-fs-13">
+      <p className="text-kn-text-2">Kewajiban dihitung dari jumlah hasil QC (yard) dengan harga pesanan asal.</p>
+      <ResponsiveTable testId="replacement-obligation-table" columns={KOLOM} rows={pv.obligation} rowKey="product_id" rowTestId={(o) => `replacement-row-${o.product_id}`} what="barang" />
       {pv.order_id && (
-        <div className="rounded-md bg-kn-action-soft p-2 space-y-0.5" data-testid="replacement-summary">
-          <p>Pesanan pengganti: <button type="button" className="font-semibold text-kn-action" data-testid="replacement-order-link"
-             onClick={() => onNavigate?.("orders")}>{pv.order_number}</button></p>
-          <p>Nilai pengganti {rp(s.replacement_total)} · saldo retur dipakai {rp(s.credit_applied)} · <b data-testid="replacement-to-bill">ditagih {rp(s.to_bill)}</b> · sisa saldo customer {rp(s.remaining_credit)}</p>
+        <div className="space-y-0.5 rounded-md bg-kn-neutral-soft p-2.5" data-testid="replacement-summary">
+          <p>Pesanan pengganti <button type="button" className="link-button !px-0" data-testid="replacement-order-link" onClick={() => onNavigate?.("orders")}>{pv.order_number}</button></p>
+          <p>Nilai {rp(s.replacement_total)}, saldo retur dipakai {rp(s.credit_applied)}, <b data-testid="replacement-to-bill">ditagih {rp(s.to_bill)}</b>, sisa saldo pelanggan {rp(s.remaining_credit)}</p>
           {s.credit_error && <p className="text-kn-warning-text">Saldo belum terpakai otomatis: {s.credit_error}</p>}
           <p className="text-kn-text-2">{s.rule}</p>
         </div>
       )}
-      {(!pv.order_id || canCreate) && (
-        <>
-          {!canCreate && !pv.order_id && <p className="text-kn-warning-text" data-testid="replacement-hint">{perRoll
-            ? "Selesaikan roll sebagai Tukar Barang setelah QC; nilainya menjadi saldo untuk pesanan pengganti."
-            : "Selesaikan retur sebagai Saldo pelanggan setelah QC; nilainya dipakai untuk pesanan pengganti."}</p>}
-          {canCreate && <button type="button" data-testid="replacement-create" disabled={busy} onClick={create} className="primary-button text-xs">Buat pesanan pengganti</button>}
-        </>
-      )}
-      {err && <p className="text-kn-danger-text" data-testid="replacement-error">{err}</p>}
-    </div>
+      {!canCreate && !pv.order_id && <p className="text-kn-warning-text" data-testid="replacement-hint">{perRoll
+        ? "Selesaikan roll sebagai Tukar Barang setelah QC; nilainya menjadi saldo untuk pesanan pengganti."
+        : "Selesaikan retur sebagai Saldo pelanggan setelah QC; nilainya dipakai untuk pesanan pengganti."}</p>}
+      <ErrorNotice message={err} testId="replacement-error" />
+      {canCreate && <Button jenis="utama" testId="replacement-create" sibuk={busy} onClick={create}>Buat pesanan pengganti</Button>}
+    </Kotak>
   );
 }

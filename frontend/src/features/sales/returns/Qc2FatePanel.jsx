@@ -7,6 +7,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PackageSearch } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
+import Button from "../../../components/Button";
+import ErrorNotice from "../../../components/ErrorNotice";
+import { Kotak } from "../../../components/Kotak";
+import OkNotice from "../../../components/OkNotice";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import { formatQty } from "../../../utils/formatters";
 import { can } from "../../../config/roles";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { moneyPost } from "../../../utils/moneyRequest";
@@ -19,7 +25,7 @@ const TAHAN = {
   HASIL_QC_BELUM_ADA: "Belum diperiksa di SPK QC retur.",
   NASIB_SUDAH_DITERAPKAN: "Sudah diterapkan.",
   // RQC-FIX T4 — pindai diterima tercatat tetapi stok karantina retur gagal dibuat
-  PENERIMAAN_STOK_GAGAL: "Tercatat diterima tetapi belum masuk stok karantina — pindai terima ulang roll ini di gudang yang sama.",
+  PENERIMAAN_STOK_GAGAL: "Tercatat diterima tetapi belum masuk stok karantina: pindai terima ulang roll ini di gudang yang sama.",
 };
 /** Teks status nasib satu roll. `UANG_PELANGGAN_BELUM_DIPROSES` dari server berarti "belum ada roll karantina bernilai";
  *  sesudah uang pelanggan selesai artinya roll BELUM TIBA (atau hilang), bukan menunggu Finance. Nasib `failed`/`pending`
@@ -30,7 +36,7 @@ function statusText(it, ret) {
     const di = it.location?.stage || "at_customer";
     return di === "at_customer" ? "Tetap di pelanggan" : di === "returned_to_customer" ? "Sudah kembali ke pelanggan" : "Harus dikembalikan ke pelanggan";
   }
-  if (it.fate_status) return "Belum tuntas — tekan Terapkan nasib lagi untuk meneruskan";
+  if (it.fate_status) return "Belum tuntas, tekan Terapkan nasib lagi untuk meneruskan";
   if (it.blocked === "UANG_PELANGGAN_BELUM_DIPROSES" && MONEY_SETTLED.includes(ret?.status)) {
     return it.location?.stage === "lost" ? "Hilang di perjalanan" : "Belum tiba di gudang KN";
   }
@@ -80,39 +86,29 @@ export default function Qc2FatePanel({ ret, currentUser, onChanged }) {
   };
   const bisaHilang = (it) => canPost && MONEY_SETTLED.includes(ret.status) && !it.fate_status && !SUDAH_DI_GUDANG.includes(it.location?.stage);
 
+  const bisaTerap = (it) => canTreat && it.fate_status !== "done" && !it.blocked;
+  const KOLOM = [
+    { key: "roll", header: "Roll", mobile: "title", render: (it) => <b>{it.roll_no}</b> },
+    { key: "lokasi", header: "Lokasi", render: (it) => rollLocationText(it.location, [], ret, it.roll_id) },
+    { key: "qc", header: "Hasil QC", render: (it) => (it.qc ? `Grade ${it.qc.grade_after}${it.qc.actual_qty != null ? `, ${formatQty(it.qc.actual_qty)} yard` : ""}` : "—") },
+    { key: "usulan", header: "Usulan", wrap: true, render: (it) => (it.proposal ? `${FATE_LABEL[it.proposal.fate] || it.proposal.fate}, sebab ${String(CAUSE_LABEL[it.proposal.cause] || it.proposal.cause).toLowerCase()}` : "—") },
+    { key: "status", header: "Status", wrap: true, mobileWrap: true, render: (it) => <span data-testid={`qc2-fate-status-${it.roll_no}`}>{statusText(it, ret)}</span> },
+  ];
+  const adaAksi = (items || []).some((it) => bisaTerap(it) || bisaHilang(it));
   return (
-    <div className="section-notes" data-testid="qc2-fate-panel">
-      <p className="mb-2 flex items-center gap-1.5 font-semibold"><PackageSearch size={14} /> Nasib barang</p>
-      {err && <p className="mb-2 text-fs-12 text-kn-danger-text" role="alert" data-testid="qc2-fate-panel-error">{err}</p>}
-      {note && <p className="mb-2 text-fs-12 text-kn-success-text" data-testid="qc2-fate-panel-note">{note}</p>}
-      {items && items.length === 0 && <p className="text-fs-12 text-muted" data-testid="qc2-fate-empty">Tidak ada roll yang ditunggu.</p>}
+    <Kotak testId="qc2-fate-panel" ikon={PackageSearch} judul="Nasib barang" kelasIsi="space-y-2">
+      <ErrorNotice message={err} testId="qc2-fate-panel-error" />
+      <OkNotice message={note} testId="qc2-fate-panel-note" />
+      {items && items.length === 0 && <p className="text-fs-13 text-kn-text-2" data-testid="qc2-fate-empty">Tidak ada roll yang ditunggu.</p>}
       {items && items.length > 0 && (
-        <div className="table-wrap">
-          <table className="data-table" data-testid="qc2-fate-table">
-            <thead><tr><th>Roll</th><th>Lokasi</th><th>Hasil QC</th><th>Usulan</th><th>Status nasib</th><th /></tr></thead>
-            <tbody>
-              {items.map((it) => {
-                const done = it.fate_status === "done";
-                return (
-                  <tr key={it.roll_id} data-testid={`qc2-fate-row-${it.roll_no}`}>
-                    <td className="font-mono font-semibold">{it.roll_no}</td>
-                    <td>{rollLocationText(it.location, [], ret, it.roll_id)}</td>
-                    <td>{it.qc ? `Grade ${it.qc.grade_after}${it.qc.actual_qty != null ? ` · ${it.qc.actual_qty} yd` : ""}` : "—"}</td>
-                    <td>{it.proposal ? `${FATE_LABEL[it.proposal.fate] || it.proposal.fate} · ${CAUSE_LABEL[it.proposal.cause] || it.proposal.cause}` : "—"}</td>
-                    <td data-testid={`qc2-fate-status-${it.roll_no}`}>{statusText(it, ret)}</td>
-                    <td className="space-x-2 text-right">
-                      {canTreat && !done && !it.blocked && (
-                        <button type="button" className="primary-button !py-1" disabled={!!busy} data-testid={`qc2-fate-apply-${it.roll_no}`} onClick={() => terapkan(it)}>Terapkan nasib</button>)}
-                      {bisaHilang(it) && (
-                        <button type="button" className="secondary-button !py-1" disabled={!!busy} data-testid={`qc2-fate-lost-${it.roll_no}`} onClick={() => hilang(it)}>Tandai hilang</button>)}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <ResponsiveTable testId="qc2-fate-table" columns={KOLOM} rows={items} rowKey="roll_id" rowTestId={(it) => `qc2-fate-row-${it.roll_no}`} what="roll"
+          actions={adaAksi ? (it) => (
+            <span className="inline-flex flex-wrap justify-end gap-2">
+              {bisaHilang(it) && <Button kecil disabled={!!busy} testId={`qc2-fate-lost-${it.roll_no}`} onClick={() => hilang(it)}>Tandai hilang</Button>}
+              {bisaTerap(it) && <Button kecil disabled={!!busy} testId={`qc2-fate-apply-${it.roll_no}`} onClick={() => terapkan(it)}>Terapkan nasib</Button>}
+            </span>
+          ) : undefined} />
       )}
-    </div>
+    </Kotak>
   );
 }

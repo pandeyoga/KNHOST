@@ -2,6 +2,7 @@
 import { useEffect } from "react";
 import { ArrowLeft } from "lucide-react";
 import { useAppNav } from "../context/AppNavContext";
+import { Kotak } from "./Kotak";
 
 export const K = ({ children }) => <p className="text-fs-12 font-semibold text-kn-text-2">{children}</p>;
 
@@ -74,18 +75,9 @@ export function DetailHeader({ onBack, backLabel = "Kembali", backTestId, icon: 
   );
 }
 
-export function Panel({ icon: Icon, title, right, children, testId, className = "" }) {
-  return (
-    <section className={`section-card !p-3 ${className}`} data-testid={testId}>
-      {(title || right) && (
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <p className="flex items-center gap-1 text-fs-12 font-semibold text-kn-text-2">{Icon && <Icon size={12} />} {title}</p>
-          {right}
-        </div>
-      )}
-      {children}
-    </section>
-  );
+/** Panel rincian = `Kotak` (satu bentuk kotak berjudul di seluruh layar). `tepi` = isi menempel tepi (daftar, tabel). */
+export function Panel({ icon, title, right, children, testId, className = "", tepi = false }) {
+  return <Kotak ikon={icon} judul={title} kanan={right || null} testId={testId} className={className} tepi={tepi}>{children}</Kotak>;
 }
 
 export function Cell({ label, children, testId, sub, tone }) {

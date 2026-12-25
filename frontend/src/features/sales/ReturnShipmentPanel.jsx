@@ -150,7 +150,7 @@ export default function ReturnShipmentPanel({ ret, canEdit, onChanged }) {
           )}
           {open && !complete && (
             <p className="mt-1 text-fs-12 text-kn-text-2">
-              {rolls.length ? "Gudang menscan TERIMA tiap roll saat barang tiba (tab Logistik & perjalanan › Scan). QC per roll terbuka begitu roll itu diterima." : ""}
+              {rolls.length ? "Gudang memindai Terima tiap roll saat barang tiba (tab Pengiriman). QC per roll terbuka begitu roll itu diterima." : ""}
               {rollless ? " Barang tanpa roll: tandai sampai sesudah dicek gudang." : ""}
             </p>
           )}

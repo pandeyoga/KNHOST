@@ -50,13 +50,5 @@ export function ReturnStatusPill({ status, flow, goodsStage }) {
   );
 }
 export function ReturnTypeBadge({ type }) {
-  const colors = {
-    retur: "badge-blue", bs: "badge-orange", penggantian: "badge-purple",
-    komplain: "badge-red", garansi: "badge-teal",
-  };
-  return (
-    <span className={`feature-badge ${colors[type] || "badge-muted"}`} data-testid={`return-type-badge-${type}`}>
-      {RETURN_TYPE_LABEL[type] || type}
-    </span>
-  );
+  return <span className="text-fs-13 text-kn-text-2" data-testid={`return-type-badge-${type}`}>{RETURN_TYPE_LABEL[type] || type}</span>;
 }

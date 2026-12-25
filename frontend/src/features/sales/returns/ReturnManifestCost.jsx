@@ -4,6 +4,8 @@
  *  pertama di kiriman (PT-nya sama dengan kiriman). */
 import { useEffect, useRef, useState } from "react";
 import axios, { API } from "../../../services/apiClient";
+import Button from "../../../components/Button";
+import ErrorNotice from "../../../components/ErrorNotice";
 import KNSelect from "../../../components/KNSelect";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { moneyPut } from "../../../utils/moneyRequest";
@@ -51,18 +53,20 @@ export default function ReturnManifestCost({ manifest, onSaved }) {
 
   const f = "block text-fs-12 font-semibold text-kn-text-2";
   return (
-    <div className="rounded-lg border border-kn-divider bg-kn-neutral-soft p-3" data-testid="krt-cost-box">
-      <p className="mb-2 text-fs-12 font-semibold">Biaya kiriman{cost.amount ? ` · tercatat ${formatCurrency(cost.amount)}` : ""}</p>
-      <div className="grid gap-2 sm:grid-cols-3">
+    <div className="border-t border-kn-divider pt-3" data-testid="krt-cost-box">
+      <p className="mb-2 text-fs-13 font-semibold">Biaya kiriman{cost.amount ? `, tercatat ${formatCurrency(cost.amount)}` : ""}</p>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <label className={f}>Biaya (Rp)<input data-testid="krt-cost-amount" type="number" min="0" className="field mt-1 text-right tabular-nums" value={amount} onChange={(e) => setAmount(e.target.value)} /></label>
         <label className={f}>PPN (Rp)<input data-testid="krt-cost-vat" type="number" min="0" className="field mt-1 text-right tabular-nums" value={vat} onChange={(e) => setVat(e.target.value)} /></label>
         <label className={f}>Akun pembayaran
           <KNSelect searchable data-testid="krt-cost-pay" className="field mt-1 text-xs" value={pay} onValueChange={(v) => setPay(v || "")}
             options={[{ value: "", label: "Bawaan (Pemetaan Akun)" }, ...accounts.map((a) => ({ value: a.code, label: `${a.code} · ${a.name}` }))]} /></label>
       </div>
-      {!accounts.length && <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="krt-cost-pay-hint">Belum ada daftar akun bayar — biaya memakai akun bawaan di Pemetaan Akun.</p>}
-      {err && <p className="mt-2 text-fs-12 text-kn-danger-text" role="alert" data-testid="krt-cost-error">{err}</p>}
-      <button type="button" className="primary-button mt-2" disabled={busy} data-testid="krt-cost-save" onClick={simpan}>{cost.amount ? "Ubah biaya" : "Catat biaya"}</button>
+      {!accounts.length && <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="krt-cost-pay-hint">Belum ada daftar akun bayar. Biaya memakai akun bawaan di Pemetaan Akun.</p>}
+      <div className="mt-3 space-y-2">
+        <ErrorNotice message={err} testId="krt-cost-error" />
+        <Button sibuk={busy} testId="krt-cost-save" onClick={simpan}>{cost.amount ? "Ubah biaya" : "Catat biaya"}</Button>
+      </div>
     </div>
   );
 }
