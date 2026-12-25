@@ -15,6 +15,7 @@ import FormModal from "../../../components/FormModal";
 import useDomainEnums from "../../../hooks/useDomainEnums";
 import ProductSelect from "../../../components/ProductSelect";
 import { useBarangDikenal } from "../../../hooks/useKatalog";
+import { angkaKirim } from "../../../utils/isianTertutup";
 
 export default function SupplierItemFormModal({
   editing, suppliers, selectedEntity, onClose, onSaved,
@@ -82,7 +83,7 @@ export default function SupplierItemFormModal({
       internal_color_code: (form.internal_color_code || "").trim(),
       supplier_uom: form.supplier_uom.trim(),
       conv_factor: parseFloat(form.conv_factor),
-      last_price: parseFloat(form.last_price) || 0,
+      last_price: angkaKirim(form.last_price),
       moq: parseFloat(form.moq) || 0,
       lead_time_days: parseInt(form.lead_time_days, 10) || 0,
       expected_grade: form.expected_grade,

@@ -46,14 +46,7 @@ async def send_whatsapp(body: WASendBody, request: Request):
     actor = user.get("email") or user.get("name") or user.get("id")
     # G1-fix (07-G4 M8) — PT dokumen dalam penugasan pelaku, sama dengan cetak (`assert_entity_access`); izin modul
     # diperiksa DULU supaya 404 tidak membocorkan keberadaan dokumen yang jenisnya tidak boleh dilihat.
-    from services import pdf_service as pdfsvc
-    reg = ds.DOC_REGISTRY.get(body.doc_type)
-    if reg:
-        from db import db
-        from entity_scope import guard_doc
-        await pdfsvc.assert_may_print(user, body.doc_type)
-        src = await db[reg["collection"]].find_one({"id": body.source_id}, {"_id": 0})
-        await guard_doc(request, reg["collection"], src, strict=False, not_found="Dokumen sumber tidak ditemukan")
+    await _pagari_sumber(request, user, body.doc_type, body.source_id)
     try:
         res = await ds.send_whatsapp(body.doc_type, body.source_id, body.entity_id,
                                      body.to, body.caption, body.message, actor, user=user)
@@ -85,24 +78,17 @@ async def put_wa_settings(body: WASettingsBody, request: Request):
 
 
 async def _pagari_sumber(request: Request, user: dict, doc_type: str, source_id: str) -> None:
-    """G1-E — riwayat kirim & saran nomor penerima mengikuti pagar dokumennya: izin lihat jenis dokumennya (G2-D, sama
-    dengan `/whatsapp/send`), PT (404), lalu cakupan per dokumen yang sama dengan cetak & kirim
-    (`pdf_service.assert_doc_scope`). Jenis tak terdaftar dijawab layanannya."""
+    """Satu pagar untuk kirim, riwayat kirim, dan saran nomor penerima (G1-E, G2-D): izin melihat dokumennya, PT (404), lalu
+    cakupan per dokumen yang sama dengan cetak. Jenis tak terdaftar dijawab layanannya."""
     reg = ds.DOC_REGISTRY.get(doc_type)
     if not reg:
         return
     from db import db
     from entity_scope import guard_doc
-    from services import owner_scope, pdf_service as pdfsvc
     src = await db[reg["collection"]].find_one({"id": source_id}, {"_id": 0})
-    # SPK inspeksi retur mengikuti returnya: cukup izin melihat retur (kepemilikannya diperiksa di bawah)
-    jenis, nilai, _ = owner_scope.IKUT_RETUR.get(reg["collection"], ("", "", ""))
-    ikut_retur = bool(jenis) and (src or {}).get(jenis) == nilai
-    await pdfsvc.assert_may_print(user, nilai if ikut_retur else doc_type)
+    await ds.pastikan_izin(user, doc_type, src)
     await guard_doc(request, reg["collection"], src, strict=False, not_found="Dokumen sumber tidak ditemukan")
-    await pdfsvc.assert_doc_scope(user, doc_type, src)
-    if reg["collection"] in owner_scope.IKUT_RETUR:   # SPK inspeksi retur mengikuti pemilik returnya
-        await owner_scope.pagari_jejak(user, reg["collection"], src)
+    await ds.pastikan_cakupan(user, doc_type, src)
 
 
 @router.get("/whatsapp/recipient/{doc_type}/{source_id}")

@@ -9,6 +9,7 @@ import MakloonSelect from "../../components/MakloonSelect";
 import useProcessTypes from "../../hooks/useProcessTypes";
 import apiErrorText from "../../utils/apiError";
 import { formatQty } from "../../utils/formatters";
+import { adaNilai, angkaKirim } from "../../utils/isianTertutup";
 import { Angka, Bagian, Isian } from "./daftarBagian";
 
 const STAGE_OPTS = Object.entries(STAGE_LABELS).map(([value, label]) => ({ value, label }));
@@ -40,9 +41,9 @@ export default function RecipeFormModal({ editTarget, makloons = [], selectedEnt
     byproduct_pct: editTarget?.byproduct_pct != null ? String(editTarget.byproduct_pct) : "0",
     default_makloon_id: editTarget?.default_makloon_id || "", default_makloon_name: editTarget?.default_makloon_name || "",
     // G4-23 — nol = kosong (dulu "0" memunculkan pratinjau "Rp 0" ganda di bawah dua isian).
-    default_tariff: Number(editTarget?.default_tariff) ? String(editTarget.default_tariff) : "",
+    default_tariff: adaNilai(editTarget?.default_tariff) ? String(editTarget.default_tariff) : "",
     tariff_unit: editTarget?.tariff_unit || "output",
-    aux_cost_default: Number(editTarget?.aux_cost_default) ? String(editTarget.aux_cost_default) : "",
+    aux_cost_default: adaNilai(editTarget?.aux_cost_default) ? String(editTarget.aux_cost_default) : "",
     formula: editTarget?.formula || "", notes: editTarget?.notes || "",
     entity_id: editTarget?.entity_id || (selectedEntity && selectedEntity !== "all" ? selectedEntity : ""),
   }));
@@ -73,8 +74,8 @@ export default function RecipeFormModal({ editTarget, makloons = [], selectedEnt
       byproduct_product_id: f.byproduct_product_id,
       yield_factor: parseFloat(f.yield_factor) || 0, waste_pct: parseFloat(f.waste_pct) || 0,
       byproduct_pct: parseFloat(f.byproduct_pct) || 0, default_makloon_id: f.default_makloon_id,
-      default_tariff: parseFloat(f.default_tariff) || 0, tariff_unit: f.tariff_unit,
-      aux_cost_default: parseFloat(f.aux_cost_default) || 0, formula: f.formula, notes: f.notes, entity_id: f.entity_id,
+      default_tariff: angkaKirim(f.default_tariff), tariff_unit: f.tariff_unit,
+      aux_cost_default: angkaKirim(f.aux_cost_default), formula: f.formula, notes: f.notes, entity_id: f.entity_id,
     };
     try {
       if (isEdit) await axios.patch(`${API}/process-recipes/${editTarget.id}`, { data: payload });

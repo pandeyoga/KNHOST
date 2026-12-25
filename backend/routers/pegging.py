@@ -5,7 +5,9 @@ Pegging = "tahan lunak" satu roll untuk demand spesifik TANPA reservasi keras.
   alokasi order/customer LAIN dan DIPRIORITASKAN saat demand-nya membuat order.
 - Saat roll direservasi keras (order dibuat), `earmarked_for` otomatis di-clear
   (lihat roll_service._reserve_single_roll/_split_roll).
-Invarian (verify_data_integrity): earmarked_for terisi ⟹ status == 'available'.
+- Roll yang sudah di-peg tetap bisa ditahan (MD Quality, QC, gudang): statusnya `blocked`, peg-nya tetap tercatat, pemilik
+  peg-nya dikabari, dan rollnya baru bisa diambil sesudah tahanannya lepas (G3-C).
+Invarian (verify_data_integrity): earmarked_for terisi ⟹ status 'available' atau 'blocked'.
 """
 from typing import Any, Dict, List
 from fastapi import APIRouter, HTTPException, Request
@@ -14,6 +16,7 @@ from db import db
 from dependencies import require_permission, audit
 from core_utils import now_iso, safe_doc
 from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope
+from services.roll_state import TIDAK_DITAHAN, ditahan
 
 router = APIRouter(prefix="/api")
 
@@ -84,6 +87,8 @@ async def earmark_roll(roll_id: str, payload: EarmarkIn, request: Request) -> Di
     roll = await _roll(roll_id, request)
     if roll.get("status") != "available":
         raise HTTPException(status_code=409, detail="Hanya roll berstatus 'available' yang bisa di-pegging.")
+    if ditahan(roll):
+        raise HTTPException(status_code=409, detail="Roll ini sedang ditahan. Pilih roll lain.")
     if payload.ref_type not in ("customer", "order"):
         raise HTTPException(status_code=422, detail="ref_type harus 'customer' atau 'order'.")
 
@@ -107,8 +112,9 @@ async def earmark_roll(roll_id: str, payload: EarmarkIn, request: Request) -> Di
     await hak_roll.tolak({roll_id: 0.0}, payload.ref_id if payload.ref_type == "order" else "")
     ear = {"type": payload.ref_type, "id": payload.ref_id, "name": name,
            "note": (payload.note or "").strip(), "by": actor.get("name", "system"), "at": now_iso()}
-    await db.inventory_rolls.update_one(
-        {"id": roll_id}, {"$set": {"earmarked_for": ear, "updated_at": now_iso()}})
+    if not (await db.inventory_rolls.update_one(
+            {"id": roll_id, "status": "available", **TIDAK_DITAHAN}, {"$set": {"earmarked_for": ear, "updated_at": now_iso()}})).matched_count:
+        raise HTTPException(status_code=409, detail="Roll ini baru saja dipakai atau ditahan orang lain. Muat ulang daftarnya.")
     await audit(actor.get("name", "system"), "earmark", "inventory_roll", roll_id, ear,
                 f"Pegging roll {roll.get('roll_no')} → {payload.ref_type} {name}")
     return {"message": f"Roll {roll.get('roll_no')} di-pegging untuk {name}", "earmarked_for": ear}

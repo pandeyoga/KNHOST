@@ -21,6 +21,7 @@ from db import db
 from services import pintu_status
 from services import atomic_claim as _saga
 from services.roll_service import insert_child_roll, rebuild_balance, tanda_belah
+from services.roll_state import TIDAK_DITAHAN, ditahan   # G3-C — roll yang ditahan siapa pun tidak dipotong untuk pesanan
 
 logger = logging.getLogger(__name__)
 
@@ -99,7 +100,7 @@ def assert_location_kind(wh: Optional[Dict[str, Any]], kind: str) -> None:
 # ── L06 LN-060 — catalogue terurai: 1 yd per warna tersedia + 2 yd satu warna soft ──
 async def _free_by_product(product_ids: List[str], entity_id: str, wh_ids: List[str]) -> Dict[str, float]:
     out: Dict[str, float] = {}
-    q = {"product_id": {"$in": product_ids}, "status": "available", "owner_entity_id": entity_id,
+    q = {"product_id": {"$in": product_ids}, "status": "available", **TIDAK_DITAHAN, "owner_entity_id": entity_id,
          "warehouse_id": {"$in": wh_ids}}
     async for r in db.inventory_rolls.find(q, {"_id": 0, "product_id": 1, "length_remaining": 1, "length_reserved": 1}):
         free = float(r.get("length_remaining") or 0) - float(r.get("length_reserved") or 0)
@@ -122,7 +123,7 @@ async def catalogue_templates_for(entity_id: str) -> List[Dict[str, Any]]:
     wh_ids = await warehouses_for("catalogue")
     base_qty = (await catalogue_qty(entity_id))["base"]
     pids = set()
-    async for r in db.inventory_rolls.find({"status": "available", "owner_entity_id": entity_id, "warehouse_id": {"$in": wh_ids}},
+    async for r in db.inventory_rolls.find({"status": "available", **TIDAK_DITAHAN, "owner_entity_id": entity_id, "warehouse_id": {"$in": wh_ids}},
                                            {"_id": 0, "product_id": 1, "length_remaining": 1, "length_reserved": 1}):
         if float(r.get("length_remaining") or 0) - float(r.get("length_reserved") or 0) >= base_qty - 0.0001:
             pids.add(r["product_id"])
@@ -185,7 +186,7 @@ async def suggest_roll(product_id: str, length: float, entity_ids: List[str],
                        wh_ids: Optional[List[str]] = None) -> Optional[Dict[str, Any]]:
     """FIFO: roll available tertua yang cukup panjang BEBAS (sisa − reservasi potong ≥ panjang), di lokasi yang
     diizinkan. FIX-3b (CUT-1) — dulu sisa fisik saja → roll yang panjangnya sudah dipesan SO lain ikut disarankan."""
-    q: Dict[str, Any] = {"product_id": product_id, "status": "available", "active_movement": None,
+    q: Dict[str, Any] = {"product_id": product_id, "status": "available", **TIDAK_DITAHAN, "active_movement": None,
                          "$expr": {"$gte": [{"$subtract": ["$length_remaining", {"$ifNull": ["$length_reserved", 0]}]},
                                             length - 0.001]}}
     if entity_ids:
@@ -226,7 +227,7 @@ async def annotate_sample_line(item: Dict[str, Any], entity_id: str) -> None:
     status, other = "requested", None
     if not sug and entity_id:
         other = await db.inventory_rolls.find_one(
-            {"product_id": item["product_id"], "status": "available", "length_remaining": {"$gte": qty},
+            {"product_id": item["product_id"], "status": "available", **TIDAK_DITAHAN, "length_remaining": {"$gte": qty},
              "owner_entity_id": {"$nin": [entity_id, None, ""]}, "warehouse_id": {"$in": allowed}},
             {"_id": 0, "owner_entity_id": 1, "warehouse_id": 1, "roll_no": 1}, sort=[("created_at", 1)])
         status = "awaiting_internal" if other else "requested"
@@ -338,6 +339,8 @@ async def _resolve_roll(product_id: str, sku: str, take: float, unit: str, roll_
         raise HTTPException(status_code=404, detail="Roll tidak ditemukan")
     if roll.get("product_id") != product_id:
         raise HTTPException(status_code=400, detail={"code": "ROLL_WRONG_PRODUCT", "message": f"Roll {roll.get('roll_no')} bukan produk {sku} — ambil roll produk yang benar."})
+    if ditahan(roll) or roll.get("status") == "blocked":
+        raise HTTPException(status_code=409, detail={"code": "ROLL_NOT_AVAILABLE", "message": f"Roll {roll.get('roll_no')} sedang ditahan. Ambil roll lain."})
     if roll.get("status") != "available":
         raise HTTPException(status_code=409, detail={"code": "ROLL_NOT_AVAILABLE", "message": f"Roll {roll.get('roll_no')} berstatus {roll.get('status')} (terikat pesanan) — tidak boleh dipotong untuk sample."})
     if entity_id and roll.get("owner_entity_id") and roll.get("owner_entity_id") != entity_id:
@@ -486,7 +489,7 @@ async def cut_sample_task(task_id: str, payload: Dict[str, Any], actor: Dict[str
     # FIX-3b (CUT-1, STM-OUT-6) — CAS terhadap PANJANG BEBAS (sisa − reservasi potong SO lain) dan pengurangan +
     # pembulatan dalam SATU update (pipeline) — dulu filter hanya sisa fisik lalu pembulatan ditulis terpisah tanpa CAS.
     parent = await db.inventory_rolls.find_one_and_update(
-        {"id": roll["id"], "status": "available", "active_movement": None,
+        {"id": roll["id"], "status": "available", **TIDAK_DITAHAN, "active_movement": None,
          "$expr": {"$gte": [{"$subtract": ["$length_remaining", {"$ifNull": ["$length_reserved", 0]}]}, take + sisakan - 0.001]}},
         [{"$set": {"length_remaining": {"$round": [{"$subtract": ["$length_remaining", take]}, 2]},
                    "length_initial": {"$round": [{"$subtract": [{"$ifNull": ["$length_initial", "$length_remaining"]},

@@ -13,6 +13,7 @@ import StatusBadge from "../../../components/StatusBadge";
 import { canCurrent } from "../../../config/roles";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatQty } from "../../../utils/formatters";
+import { TandaDitolak } from "../../wms/RollDitolak";
 import { renderErrorText } from "../../documents/docTypesAccess";
 import { cekSiap, cetakDaftarAmbil, daftarAmbil } from "./rencanaApi";
 
@@ -23,6 +24,7 @@ const KOLOM = [
   { key: "order_number", header: "Pesanan", priority: 2, lebar: 200, value: (r) => [r.order_number, r.customer_name].filter(Boolean).join(", ") },
   { key: "length", header: "Jumlah", align: "right", priority: 3, render: (r) => `${formatQty(r.length)} ${r.unit || ""}${r.potong ? " (potong)" : ""}` },
   { key: "picked", header: "Keadaan", mobile: "badge", render: (r) => <span className="inline-flex flex-wrap gap-1"><StatusBadge tone={r.picked ? "success" : "neutral"} label={r.picked ? "Sudah diambil" : "Belum diambil"} />
+    {r.ditolak && <TandaDitolak ditolak={r.ditolak} testId={`ditolak-${r.roll_id}`} />}
     {r.tagged === false && <StatusBadge tone="warning" icon="tag" label="Tanpa tag" testId={`tanpa-tag-${r.roll_id}`} />}</span> },
 ];
 const barisGudang = (w) => [...w.rolls, ...(w.tanpa_roll || []).map((x) => ({ ...x, roll_id: `tanpa-${x.order_id}-${x.sku}`, length: x.qty }))];

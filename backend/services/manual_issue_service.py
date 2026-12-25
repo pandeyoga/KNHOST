@@ -116,7 +116,7 @@ async def alasan_tidak_tersedia(roll: Optional[Dict[str, Any]], *, warehouse_id:
         return f"Roll sudah keluar ({label})."
     if ref.get("id") and st != "available":
         return f"Roll dicadangkan {await _pemegang(ref)} — lepas dulu dari dokumen itu."
-    if st == "hold":
+    if st in ("hold", "blocked"):
         return "Roll sedang ditahan — lepas tahan dulu."
     if st != "available":
         return f"Roll berstatus {label} — tidak bisa dikeluarkan lewat Barang Keluar Manual."
@@ -128,8 +128,8 @@ async def alasan_tidak_tersedia(roll: Optional[Dict[str, Any]], *, warehouse_id:
     if (roll.get("active_movement") or {}).get("id"):
         am = roll["active_movement"]
         return f"Roll sedang dalam perpindahan {am.get('number') or am.get('id')} — tunggu selesai."
-    if (((roll.get("inspection") or {}).get("hold")) or {}).get("held"):
-        return "Roll ditahan inspeksi — lepas tahan dulu."
+    if rs.ditahan(roll):
+        return "Roll sedang ditahan — lepas tahan dulu."
     if (roll.get("earmarked_for") or {}).get("id"):
         return f"Roll disisihkan untuk {await _pemegang(roll['earmarked_for'])} — lepas dulu."
     if float(roll.get("length_remaining") or 0) <= 0:

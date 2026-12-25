@@ -16,6 +16,7 @@ import { offlinePost } from "../../../utils/offlineQueue";
 import SuratJalanMuatanList from "../../logistics/SuratJalanMuatanList";
 import { PrintRfidButton } from "../../rfid/PrintRfidDialog";
 import { LIVE_TOPICS_WMS } from "../../wms/liveWmsTopics";
+import RollDitolak, { TandaDitolak } from "../../wms/RollDitolak";
 import KotakPindai from "../pindai/KotakPindai";
 import { samaKode } from "../pindai/usePindai";
 import { tandaPindai } from "../pindai/tanda";
@@ -122,6 +123,8 @@ export default function Muat({ muatan, user, buka, onTutup, onBerubah }) {
   const terakhir = kalimatCek(d.last_result, d.rfid_simulation);
   const belumTag = d.untagged_rolls || [];
   const nAda = barisCek.filter((b) => b.ada).length;
+  const ditolak = d.ditolak || [];
+  const tertahan = ditolak.filter((x) => !x.izin).length;
   return (
     <Subhalaman judul="Muat ke truk" onTutup={onTutup} testId="hp-muat">
       {sesi && <KotakPindai testId="hp-muat-pindai" terus onKode={pindaiMuat} sibuk={sibuk === "pindai"} hasil={hasil} />}
@@ -133,13 +136,14 @@ export default function Muat({ muatan, user, buka, onTutup, onBerubah }) {
         </div>
       </div>
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-muat-galat" />
+      <RollDitolak hp rolls={ditolak} orderId={t.order_id} onBerubah={async () => { await cek.muat({ quiet: true }); onBerubah?.(); }} testId="hp-muat-ditolak" />
       {sesi ? (
         <section className="m-card px-3" data-testid="hp-muat-cek">
           <Judul><span className="block pt-3">{nAda} dari {barisCek.length} roll sudah dicek</span></Judul>
           {barisCek.map((b) => (
             <div key={b.id} className="m-list-row min-h-touch" data-testid={`hp-muat-roll-${b.roll_no}`} data-ada={b.ada}>
               {b.ada ? <CheckCircle2 size={22} className="shrink-0 text-kn-success-text" aria-hidden="true" /> : <Circle size={22} className="shrink-0 text-kn-text-2" aria-hidden="true" />}
-              <span className="flex-1 kn-hp-info">{b.roll_no}</span>{b.tanpa && <span className="kn-hp-tag">Belum bertag</span>}
+              <span className="flex-1 kn-hp-info">{b.roll_no}</span><TandaDitolak ditolak={ditolak.find((x) => x.roll_no === b.roll_no)} testId={`hp-muat-tanda-${b.roll_no}`} />{b.tanpa && <span className="kn-hp-tag">Belum bertag</span>}
             </div>))}
           <div className="flex gap-2 py-3"><Button className="btn-touch flex-1" sibuk={sibuk === "batal"} onClick={batalCek} testId="hp-muat-cek-batal">Batalkan cek</Button></div>
         </section>
@@ -156,7 +160,7 @@ export default function Muat({ muatan, user, buka, onTutup, onBerubah }) {
       )}
       <TombolBawah testId="hp-muat-bawah">
         {sesi ? <Button jenis="utama" className="btn-touch btn-primary-cta" sibuk={sibuk === "selesai"} disabled={!nAda} onClick={selesaiCek} testId="hp-muat-cek-selesai">Selesai cek {nAda} roll</Button>
-          : <Button jenis="utama" className="btn-touch btn-primary-cta" icon={Truck} sibuk={sibuk === "berangkat"} onClick={berangkat} testId="hp-muat-berangkat">Berangkatkan</Button>}
+          : <Button jenis="utama" className="btn-touch btn-primary-cta" icon={Truck} sibuk={sibuk === "berangkat"} disabled={tertahan > 0} onClick={berangkat} testId="hp-muat-berangkat">{tertahan ? `${tertahan} roll ditolak` : "Berangkatkan"}</Button>}
       </TombolBawah>
     </Subhalaman>
   );

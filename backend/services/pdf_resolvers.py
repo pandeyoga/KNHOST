@@ -982,7 +982,7 @@ def _sum_by_unit(pairs) -> str:
 # (kirim = `dispatch`, serah terima potong = `cutting_handoff`) bukan kuantitas baru. Dulu ikut menjadi baris: Surat
 # Jalan, Daftar Kemasan, dan Surat Pengambilan mencetak tiap roll DUA kali (pick + dispatch) → "Total Roll 2 ·
 # 235,58 yard" untuk 1 roll 117,79 yard yang benar-benar dikirim.
-_SCAN_EVENT_ONLY = frozenset({"dispatch", "cutting_handoff"})
+_SCAN_EVENT_ONLY = frozenset({"dispatch", "cutting_handoff", "pick_batal"})
 
 
 async def _wms_scan_rows(db, match: dict, flow_type: str):

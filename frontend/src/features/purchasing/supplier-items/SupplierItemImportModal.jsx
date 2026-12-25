@@ -11,11 +11,12 @@ import {
   downloadImportTemplate, importSupplierItems, importSupplierItemsFile,
 } from "./supplierItemsApi";
 import FormModal from "../../../components/FormModal";
+import HasilImpor, { KAIDAH_IMPOR, ringkasImpor } from "../../../components/HasilImpor";
 import PageTabs from "../../../components/PageTabs";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
 import { apiErrorText } from "../../../utils/apiError";
-import { formatCurrency, formatQty } from "../../../utils/formatters";
+import { formatCurrency, formatQty, isMasked } from "../../../utils/formatters";
 import { Bagian, Isian } from "../daftarBagian";
 
 export default function SupplierItemImportModal({ suppliers, selectedEntity, onClose, onDone }) {
@@ -50,8 +51,8 @@ export default function SupplierItemImportModal({ suppliers, selectedEntity, onC
 
   const ganti = (m) => { setMode(m); setPreview(null); setErr(""); };
   const ringkas = preview && (preview.dry_run
-    ? `${preview.total ?? 0} baris: ${preview.will_create ?? 0} baru, ${preview.will_update ?? 0} memperbarui yang ada`
-    : `Selesai: ${preview.created ?? 0} barang baru, ${preview.updated ?? 0} diperbarui`);
+    ? `${preview.total ?? 0} baris: ${ringkasImpor(preview)}`
+    : `Selesai: ${preview.created ?? 0} barang baru, ${preview.berubah ?? preview.updated ?? 0} berubah${preview.tidak_berubah ? `, ${preview.tidak_berubah} tidak berubah` : ""}`);
 
   return (
     <FormModal open onClose={onClose} size="lg" icon={FileSpreadsheet} testId="supplier-item-import-modal" busy={busy}
@@ -76,7 +77,7 @@ export default function SupplierItemImportModal({ suppliers, selectedEntity, onC
         )}
         <div className="flex flex-wrap items-center gap-3 text-fs-12 text-kn-text-2">
           <Button icon={Download} testId="import-download-template" onClick={() => downloadImportTemplate().catch((e) => setErr(apiErrorText(e, "Contoh berkas belum bisa diunduh.")))}>Unduh contoh berkas</Button>
-          <span className="min-w-0 flex-1 basis-60">Nama kolomnya ada di contoh. Yang wajib: supplier_sku dan sku.</span>
+          <span className="min-w-0 flex-1 basis-60">Nama kolomnya ada di contoh. Yang wajib: supplier_sku, dan sku untuk barang baru. <span data-testid="import-kaidah">{KAIDAH_IMPOR}</span></span>
         </div>
 
         {preview && (
@@ -91,6 +92,7 @@ export default function SupplierItemImportModal({ suppliers, selectedEntity, onC
                 </ul>
               </Bagian>
             )}
+            <HasilImpor data={preview} testId="import-ubah" />
             {(preview.preview || []).length > 0 && (
               <Bagian judul="Yang diimpor">
                 <div className="max-h-72 overflow-y-auto">
@@ -99,8 +101,8 @@ export default function SupplierItemImportModal({ suppliers, selectedEntity, onC
                       { key: "supplier_sku", header: "Kode pemasok", mobile: "title", render: (r) => <b>{r.supplier_sku}</b> },
                       { key: "product_name", header: "Barang kita", mobile: "subtitle", lebar: 200, render: (r) => r.product_name || r.sku },
                       { key: "conv", header: "Isi satuan", render: (r) => `1 ${r.supplier_uom} = ${formatQty(r.conv_factor)} ${r.base_unit}` },
-                      { key: "last_price", header: "Harga", align: "right", mobile: "amount", render: (r) => (Number(r.last_price) ? formatCurrency(r.last_price) : "—") },
-                      { key: "action", header: "Hasil", mobile: "badge", render: (r) => <StatusBadge tone={r.action === "create" ? "success" : "info"} label={r.action === "create" ? "Baru" : "Diperbarui"} /> },
+                      { key: "last_price", header: "Harga", align: "right", mobile: "amount", render: (r) => (isMasked(r.last_price) || Number(r.last_price) ? formatCurrency(r.last_price) : "—") },
+                      { key: "action", header: "Hasil", mobile: "badge", render: (r) => <StatusBadge tone={r.action === "create" ? "success" : "info"} label={r.action === "create" ? "Baru" : (r.berubah || []).length ? "Berubah" : "Tidak berubah"} /> },
                     ]} />
                 </div>
               </Bagian>

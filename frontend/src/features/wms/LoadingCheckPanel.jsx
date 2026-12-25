@@ -10,6 +10,7 @@ import { formatDateTime } from "../../utils/formatters";   // FIX-8 (G-OUT-01) �
 import { canCurrent } from "../../config/roles";
 import { useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9 — data seketika
 import { LIVE_TOPICS_WMS } from "./liveWmsTopics";
+import RollDitolak from "./RollDitolak";   // G3-C — roll yang ditolak MD Quality/QC sesudah disiapkan
 import LoadingCheckRadio, { excludedCount, rejectedCount } from "./LoadingCheckRadio";   // DS-T21 — jangkauan & bacaan dikeluarkan
 
 export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
@@ -26,6 +27,7 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
   // UAT v3 — mode simulasi RFID (Pusat Pengaturan `wms.rfid_simulation`): tag & scan simulasi sah tanpa perangkat.
   const [simMode, setSimMode] = useState(false);
   const [untaggedNow, setUntaggedNow] = useState([]);
+  const [ditolak, setDitolak] = useState([]);
   const [gateOut, setGateOut] = useState(false);   // PREP-D2 — gedung bergate: cek muat handheld = cadangan
   const [gateReason, setGateReason] = useState("");   // FIX-3b (RFID-12) — reader OUT tidak sehat → cek muat wajib
   const [cancelReason, setCancelReason] = useState("");
@@ -47,6 +49,7 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
       setByWarehouse(r.data.by_warehouse || []);
       setSimMode(!!r.data.rfid_simulation);
       setUntaggedNow(r.data.untagged_rolls || []);
+      setDitolak(r.data.ditolak || []);
       setGateOut(!!r.data.gate_out_primary);
       setGateReason(r.data.gate_out_reason || "");
     } catch { /* noop */ } finally { turn.end(); }
@@ -139,6 +142,7 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
       {!gateOut && gateReason && (
         <p data-testid="lc-gate-unhealthy" className="rounded bg-[#FFF4E5] px-2 py-1 text-[10.5px] font-semibold text-[#8C4A00]">{gateReason}</p>
       )}
+      <RollDitolak rolls={ditolak} orderId={orderId} onBerubah={loadStatus} testId="lc-ditolak" />
       {error && <p data-testid="lc-error" className="rounded bg-[#FBE9E7] px-2 py-1 text-[11px] font-semibold text-[#C0341D]">{error}</p>}
       {simMode && (
         <div data-testid="lc-sim-mode" className="rounded border border-dashed border-[#E0A800] bg-[#FFF9E6] px-2 py-1.5 text-[10.5px] text-[#7A5600]">

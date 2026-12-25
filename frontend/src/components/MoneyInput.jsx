@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { formatCurrency } from "../utils/formatters";
+import { formatCurrency, isMasked, NOMINAL_MASK } from "../utils/formatters";
+import { PESAN_TERTUTUP } from "../utils/isianTertutup";
 import { heldMoney, isMoneyDraft, moneyText } from "../utils/parseMoney";
 
 /**
@@ -18,6 +19,8 @@ import { heldMoney, isMoneyDraft, moneyText } from "../utils/parseMoney";
  * pemanggil yang membaca `Number(v)` maupun `parseDecimal(v)` mendapat nominal yang sama dengan pratinjau. Dulu
  * "3.374.123" yang diketik menjadi "3.374123" (Rp 3), tempelan bertitik ditolak diam-diam, dan "3374122,5" terbaca 0.
  * Bila pemanggil mengubah nilainya sendiri (dibatasi maksimum, diisi ulang), kotak menampilkan nilai pemanggil.
+ *
+ * G2-D — nilai yang tidak tampil untuk akun ini ("••••") tidak bisa diketik ulang: kotaknya hanya dibaca, dengan keterangan.
  */
 export default function MoneyInput({ value, onChange, className = "field", testId, hint, showPreview = true,
   invalid = false, allowNegative = false, min: _min, suffix: _suffix, ...rest }) {
@@ -35,6 +38,14 @@ export default function MoneyInput({ value, onChange, className = "field", testI
     : "";
   // `allowNegative` — nominal penyesuaian (mis. masukan gaji minus) sah: tanpa bingkai merah.
   const bad = invalid || (!allowNegative && !Number.isNaN(n) && n < 0);
+  if (isMasked(value)) {
+    return (
+      <div className="grid gap-0.5">
+        <input {...rest} type="text" readOnly value={NOMINAL_MASK} title={PESAN_TERTUTUP} data-testid={testId} className={`${className} text-kn-text-2`} />
+        {showPreview && <p className="text-fs-12 text-kn-text-2" data-testid={testId ? `${testId}-tertutup` : undefined}>Tidak tampil untuk akun Anda</p>}
+      </div>
+    );
+  }
   return (
     <div className="grid gap-0.5">
       <div className="relative">

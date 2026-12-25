@@ -12,6 +12,7 @@ import { askConfirm } from "../../services/confirmService";
 import FormModal from "../../components/FormModal";
 import apiErrorText from "../../utils/apiError";
 import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
+import { adaNilai, angkaKirim } from "../../utils/isianTertutup";
 import { Angka, Isian, Samping } from "./daftarBagian";
 
 /**
@@ -72,13 +73,13 @@ export default function SupplierPriceList({ supplierId, canManage }) {
 
   async function handleSubmit() {
     if (!form.product_id) { setFormErr("Pilih barangnya dulu."); return; }
-    if (!(parseFloat(form.price) > 0)) { setFormErr("Harganya belum diisi."); return; }
+    if (!adaNilai(form.price)) { setFormErr("Harganya belum diisi."); return; }
     setBusy(true);
     try {
       if (editId) {
         await axios.patch(`${API}/supplier-price-list/${editId}`, {
           data: {
-            price: parseFloat(form.price), unit: form.unit || "meter",
+            price: angkaKirim(form.price), unit: form.unit || "meter",
             min_qty: parseFloat(form.min_qty) || 0, lead_time_days: parseInt(form.lead_time_days, 10) || 0,
             valid_from: form.valid_from, valid_until: form.valid_until, notes: form.notes,
           },
@@ -86,7 +87,7 @@ export default function SupplierPriceList({ supplierId, canManage }) {
         setNotice("Harga disimpan.");
       } else {
         await axios.post(`${API}/suppliers/${supplierId}/price-list`, {
-          product_id: form.product_id, price: parseFloat(form.price), unit: form.unit || "",
+          product_id: form.product_id, price: angkaKirim(form.price), unit: form.unit || "",
           min_qty: parseFloat(form.min_qty) || 0, lead_time_days: parseInt(form.lead_time_days, 10) || 0,
           valid_from: form.valid_from, valid_until: form.valid_until, notes: form.notes,
         });
