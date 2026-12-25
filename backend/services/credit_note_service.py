@@ -43,7 +43,7 @@ from fastapi import HTTPException
 from core_utils import new_id, now_iso, rupiah
 from db import db
 from services import pintu_status
-from services.kunci_pesanan import kunci_pesanan   # G6-B — satu kunci untuk semua yang mengubah satu pesanan
+from services.pesanan_tuntas import kunci_pesanan   # G6-B — satu kunci untuk semua yang mengubah satu pesanan
 
 _log = logging.getLogger(__name__)
 

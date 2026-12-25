@@ -265,8 +265,10 @@ async def test_G1_barang_kurang_pada_pesanan_berfaktur_terbit_nota(klien, db, du
     assert (n["kind"], n["source"], n["gross_amount"], n["ppn_amount"]) == ("credit_note", "perubahan_pesanan", 444_000, 44_000), n
     assert n["tax_invoice_number"] and n["status"] == "posted" and "CN-" in n["number"], n
     assert not [p for p in kini.get("payments") or [] if p.get("kind") == "nota_kredit"], "nilainya sudah turun di pesanan"
-    [k] = await _kabar(db, n["id"])
-    assert k["recipient_role"] == "finance" and n["number"] in k["body"], k
+    fkt = await db.tax_invoices.find_one({"order_id": so["id"]}, {"_id": 0})     # putaran 5: fakturnya sendiri yang bertanda
+    assert fkt["perlu_diganti"]["selisih_ppn"] == -44_000 and n["number"] in str(fkt["perlu_diganti"]["nota"]), fkt
+    kabar = [k async for k in db.notifications.find({"type": "faktur_perlu_diganti", "ref": {"$regex": fkt["id"]}}, {"_id": 0})]
+    assert kabar and all("lebih Rp" in k["body"] and fkt["number"] in k["title"] for k in kabar), kabar
     assert await _sisa_jadwal(so["id"]) == 0, "belum ada yang terkirim, jadi belum ada yang ditagih"
 
 

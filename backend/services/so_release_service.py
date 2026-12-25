@@ -170,7 +170,7 @@ async def continue_normal_price(order_id: str, approval_id: str, actor: Dict[str
     """Harga khusus DITOLAK → sales lanjut dengan harga normal: entri penolakan ditutup (riwayat tetap), pesanan naik
     ke Disetujui bila tak ada gerbang lain, lalu dilepas otomatis bila Admin Sales sudah memeriksa."""
     from services import atomic_claim as _saga
-    from services.kunci_pesanan import kunci_pesanan
+    from services.pesanan_tuntas import kunci_pesanan
     async with kunci_pesanan(order_id, "lanjut harga normal"):
         order = await _load(order_id)
         entry = next((p for p in order.get("pending_approvals") or [] if p.get("id") == approval_id), None)

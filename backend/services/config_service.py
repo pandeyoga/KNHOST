@@ -317,12 +317,16 @@ def ppn_breakdown(subtotal: float, rate: float, mode: str, is_pkp: bool, use_nl:
 async def migrate_tax_regime() -> None:
     """F-10 — migrasi rezim PPN 11% flat → 12% + DPP Nilai Lain 11/12 (idempotent).
     Rupiah tak berubah (efektif tetap 11%). Scope dgn tarif custom → flag False eksplisit
-    agar default baru tidak mengubah perilakunya."""
+    agar default baru tidak mengubah perilakunya.
+
+    G6-B — hanya PT yang menyimpan TARIFNYA sendiri dengan cara lama. PT yang mengatur setelan pajak lain (mis. kapan faktur dibuat) atau
+    mengatur tarifnya di Pusat Pengaturan mengikuti aturan perusahaan; dulu PPN-nya menjadi 12% penuh sesudah server dinyalakan ulang."""
     await db.system_settings.update_many(
         {"tax.ppn_rate": 11.0, "tax.dpp_nilai_lain": {"$exists": False}},
         {"$set": {"tax.ppn_rate": 12.0, "tax.dpp_nilai_lain": True, "updated_at": now_iso()}})
+    baru = await db.config_values.distinct("scope_id", {"key": "tax.ppn_rate", "scope_type": "entity"})
     await db.system_settings.update_many(
-        {"tax": {"$exists": True}, "tax.dpp_nilai_lain": {"$exists": False}},
+        {"tax.ppn_rate": {"$exists": True}, "tax.dpp_nilai_lain": {"$exists": False}, "scope": {"$nin": baru}},
         {"$set": {"tax.dpp_nilai_lain": False, "updated_at": now_iso()}})
 
 

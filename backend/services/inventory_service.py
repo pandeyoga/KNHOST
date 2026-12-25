@@ -57,7 +57,7 @@ async def _kedaluwarsakan(order: Dict[str, Any], *, precondition: Dict[str, Any]
 
     G6-B — berjalan sambil memegang kunci pesanan; pesanan yang sedang dikerjakan orang dilewati seperti klaim kalah."""
     from services.atomic_claim import sedang_dikunci
-    from services.kunci_pesanan import kunci_pesanan
+    from services.pesanan_tuntas import kunci_pesanan
     dapat = False
     try:
         async with kunci_pesanan(order["id"], "pesanan kedaluwarsa", tunggu=1.0):

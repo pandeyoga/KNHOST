@@ -25,7 +25,7 @@ from services import outbound_task_state as ots
 from services import pintu_status
 from services import rencana_kirim as rk
 from services.doc_events import catat_di_pesanan
-from services.kunci_pesanan import kunci_pesanan
+from services.pesanan_tuntas import kunci_pesanan
 
 JENIS = "batal_sj"
 MATI = ("cancelled", "void")
@@ -115,7 +115,6 @@ async def _piutang_sj(baris: List[Dict[str, Any]]) -> float:
 async def batalkan(shipment_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     """Batalkan satu NOMOR surat jalan (semua baris barangnya). → `{shipment_no, order_id, baris, qty}`."""
     from input_rules import require_reason
-    from services import amendment_service
     from services import niat as _niat
     alasan = require_reason(alasan, label="Alasan membatalkan surat jalan")
     satu = await db.shipments.find_one({"id": shipment_id or "__none__"}, {"_id": 0, "order_id": 1, "shipment_no": 1})
@@ -127,7 +126,6 @@ async def batalkan(shipment_id: str, alasan: str, actor: Dict[str, Any]) -> Dict
                                                   "gl_status": {"$in": ["pending", "failed"]}}, {"_id": 0, "id": 1})
         if terhenti:   # kunci pesanan di tangan: proses sebelumnya sudah mati, yang itu diteruskan
             return await _niat.lanjutkan(terhenti["id"], actor, paksa=True)
-        await amendment_service.tolak_bila_belum_tuntas(order_id)
         baris = await _baris(order_id, nomor)
         if not baris:
             raise rk.galat("SUDAH_BATAL", f"{nomor} sudah dibatalkan.", 409)

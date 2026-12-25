@@ -23,7 +23,7 @@ from db import db
 from services import niat
 from services import rencana_kirim as rk
 from services.doc_events import catat_di_pesanan
-from services.kunci_pesanan import kunci_pesanan
+from services.pesanan_tuntas import kunci_pesanan
 
 K_TAGIH = "sales.ongkir_tagih_aktif"
 K_PPN = "sales.ongkir_ppn_aktif"

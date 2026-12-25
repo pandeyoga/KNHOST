@@ -230,7 +230,7 @@ async def execute_cancel(order_id: str, actor: Dict[str, Any], reason: str, requ
     """Batalkan pesanan — isi lama endpoint batal sesudah pemeriksaan izin/kepemilikan/alasan, TANPA perubahan
     perilaku. Status & Faktur Pajak diperiksa lagi di sini (keadaan bisa berubah selama permintaan menunggu).
     G6-B — berjalan sambil memegang kunci pesanan sampai roll, uang, dan jurnalnya selesai."""
-    from services.kunci_pesanan import kunci_pesanan
+    from services.pesanan_tuntas import kunci_pesanan
     async with kunci_pesanan(order_id, "batalkan pesanan"):
         result = await _batalkan(order_id, actor, reason, request_id)
         from services import permintaan_perubahan_service as pps   # G6-B — tidak ada lagi yang bisa dikoreksi
@@ -265,7 +265,7 @@ async def _batalkan(order_id: str, actor: Dict[str, Any], reason: str, request_i
 
 async def lanjutkan_batal(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
     """G7-T (SKM-01) — teruskan pembatalan yang prosesnya mati; permintaan yang menunggu ikut ditutup sebagai disetujui."""
-    from services.kunci_pesanan import kunci_pesanan
+    from services.pesanan_tuntas import kunci_pesanan
     async with kunci_pesanan(doc["id"], "batalkan pesanan"):
         hasil = await _lanjutkan_batal(doc)
         from services import permintaan_perubahan_service as pps
@@ -469,7 +469,7 @@ async def prepared_basis(order: Dict[str, Any], remaining_only: bool = False) ->
 
 async def needs_approval(order: Dict[str, Any], action: str, *, amount: float,
                          excess: float = 0.0) -> Dict[str, Any]:
-    """`{"needs", "basis", "amount"}`. `basis` = alasan wajib-setuju untuk layar: batal → `paid` (`paid_total > 0`);
+    """`{"needs", "basis", "amount"}`. `basis` = alasan wajib-setuju untuk layar: batal → `paid` (uang yang benar-benar masuk > 0);
     tutup sisa → `excess` (kelebihan uang ke titipan > 0); keduanya → `prepared` (`prepared_basis`, tutup sisa atas
     bagian sisa). `needs` = pengaturan `sales.cancel_approval_when` menyatakan wajib (`selalu`, atau
     `dibayar_atau_disiapkan` dengan `basis` tidak kosong) DAN Aturan Persetujuan memberi jenjang untuk `amount`."""
@@ -483,7 +483,8 @@ async def needs_approval(order: Dict[str, Any], action: str, *, amount: float,
         if await prepared_basis(order, remaining_only=True):
             basis.append("prepared")
     else:
-        if float((order or {}).get("paid_total") or 0) > 0:
+        from services.ar_allocation_service import uang_masuk
+        if uang_masuk(order) > 0:
             basis.append("paid")
         if await prepared_basis(order):
             basis.append("prepared")
@@ -690,10 +691,11 @@ async def _execute_and_finalize(order_id: str, req: Dict[str, Any], actor: Dict[
 # ── Notifikasi (§5.8) ───────────────────────────────────────────────────────────────────────────────────────────────
 async def _notify_pending(order: Dict[str, Any], req: Dict[str, Any]) -> None:
     from services import notification_service as ns
+    from services.ar_allocation_service import uang_masuk
     label = ACTION_LABEL.get(req["action"], "pembatalan")
     alasan = []
     for b in req.get("approval_basis") or []:
-        alasan.append(f"{BASIS_LABEL['paid']} {rupiah(order.get('paid_total') or 0)}" if b == "paid"
+        alasan.append(f"{BASIS_LABEL['paid']} {rupiah(uang_masuk(order))}" if b == "paid"
                       else BASIS_LABEL.get(b, b))
     wajib = f" Perlu persetujuan karena {', '.join(alasan)}." if alasan else ""
     try:
@@ -754,7 +756,7 @@ async def submit(order_id: str, action: str, actor: Dict[str, Any], reason: str)
     atau 202 + `{"request", "order_status", "message"}`.
     G6-B — nilai dan keadaan pesanan dibaca sesudah kunci pesanan dipegang: koreksi yang disetujui bersamaan sudah terhitung
     (nominalnya menentukan jenjang penyetuju), atau baru dinilai sesudah pesanannya batal."""
-    from services.kunci_pesanan import kunci_pesanan
+    from services.pesanan_tuntas import kunci_pesanan
     a = _check_action(action)
     async with kunci_pesanan(order_id, "ajukan pembatalan"):
         return await _ajukan(order_id, a, actor, reason)
@@ -811,7 +813,7 @@ async def decide(order_id: str, actor: Dict[str, Any], decision: str, note: str)
     aksi (status & Faktur Pajak diperiksa lagi); eksekusi gagal → permintaan tetap menunggu, 409 berpesan.
     G6-B — seluruhnya sambil memegang kunci pesanan."""
     from input_rules import MAX_REASON_LEN, reason_problem
-    from services.kunci_pesanan import kunci_pesanan
+    from services.pesanan_tuntas import kunci_pesanan
     d = str(decision or "").strip().lower()
     if d not in ("approve", "reject"):
         raise HTTPException(status_code=422, detail="Keputusan harus 'approve' (setujui) atau 'reject' (tolak).")
@@ -872,7 +874,7 @@ async def _putus(order_id: str, actor: Dict[str, Any], d: str, note: str) -> Dic
 
 async def withdraw(order_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     """Tarik permintaan yang menunggu (pengaju atau pemegang `order.cancel` atas pesanan itu — dijaga endpoint)."""
-    from services.kunci_pesanan import kunci_pesanan
+    from services.pesanan_tuntas import kunci_pesanan
     async with kunci_pesanan(order_id, "tarik pembatalan"):
         return await _tarik(order_id, actor)
 

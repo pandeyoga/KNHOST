@@ -469,11 +469,13 @@ async def test_BTP4_faktur_per_surat_jalan_lolos(klien, db, siap, monkeypatch):
 
 
 async def test_BTP4_tolak_nota_amandemen(klien, db, siap, monkeypatch):
+    """G6-B putaran 5: pesanan bernota koreksi boleh ditutup sisanya (`test_GB_G6-B_dua_arah.py` D8), karena dulu tidak ada jalan
+    keluarnya. Nota yang belum masuk buku tetap ditolak: nilainya tidak sama dengan yang dibukukan per surat jalan."""
     k = await _kirim_sebagian(klien, db, siap, monkeypatch)
     await db.credit_notes.insert_one({"id": _id("cn"), "number": "CN-BTP4-001", "kind": "credit_note",
                                       "source": "amendment", "status": "issued", "order_id": k["so"]["id"],
                                       "entity_id": KSC, "gross_amount": 100_000, "ppn_amount": 11_000})
-    await _ditolak(klien, db, siap, k["so"], "nota")
+    await _ditolak(klien, db, siap, k["so"], "berbeda dari nilai yang sudah dibukukan")
 
 
 async def test_BTP4_tolak_tagihan_tambahan(klien, db, siap, monkeypatch):
