@@ -68,6 +68,7 @@ async def kabar_untuk(user: Optional[Dict[str, Any]], note: Dict[str, Any], kelo
     from services.lingkup_gudang import bekerja_per_gudang
     if not user or not any(isinstance(note.get(k), str) and _RP.search(note[k]) for k in ("title", "body")):
         return note
+    kelompok = kelompok or reg.KABAR.get(str(note.get("type") or note.get("notif_type") or ""), ())
     tutup = bool(kelompok) and bool(kena(kelompok, await tersembunyi_untuk(user)))
     if not tutup and bekerja_per_gudang(user):
         tutup = not any(k in str(note.get("link") or "") for k in reg.KABAR_UANG_SENDIRI)

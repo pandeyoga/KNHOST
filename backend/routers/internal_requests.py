@@ -24,6 +24,7 @@ from schemas_internal_request import (
     InternalRequestConvert, InternalRequestCreate, InternalRequestDecision,
 )
 from services import internal_request_service as svc
+from services.nominal import tersembunyi_untuk
 
 router = APIRouter(prefix="/api")
 
@@ -132,7 +133,8 @@ async def request_sources(req_id: str, request: Request) -> Dict[str, Any]:
         raise HTTPException(status_code=404, detail="Permintaan internal tidak ditemukan.")
     assert_entity_access(doc, svc.COLL, ctx)
     try:
-        return await svc.sources(req_id)
+        # P1-E — harga antar-PT yang diturunkan dari harga modal hanya untuk yang boleh melihat harga modal
+        return await svc.sources(req_id, lihat_modal="harga_pokok" not in await tersembunyi_untuk(actor))
     except svc.InternalRequestError as exc:
         raise _fail(exc) from exc
 

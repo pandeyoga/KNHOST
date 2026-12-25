@@ -462,6 +462,9 @@ UANG_GUDANG_JALUR: Dict[str, frozenset] = {
     "/api/rfqs": frozenset({"price_map"}),
     "/api/purchase-requisitions": frozenset({"est_value"}),
 }
+#: P1-E — jenis kabar → kelompok nominal angka di isinya (dibaca `nominal.kabar_untuk` bila pengirimnya tidak menyebut):
+#: isi kabar permintaan internal yang terkirim sebelum taksirannya memakai harga jual.
+KABAR: Dict[str, Tuple[str, ...]] = {"internal_request_submitted": ("harga_pokok",)}
 #: G3-A — layar tujuan kabar tentang uang penerimanya sendiri (uang muka, kas kecil): tidak disamarkan bagi orang gudang.
 KABAR_UANG_SENDIRI = ("petty-cash", "cash-management", "cash-counts", "cash-advance")
 #: Jalur gudang yang angka uangnya diisi petugasnya sendiri (ongkos kirim & ongkos jemput) — bukan harga barang.
@@ -559,6 +562,9 @@ JENIS: Dict[str, Dict[str, Any]] = {
     # Gelombang besar G5-A — Dasbor Penjualan: uang, persen perubahan, dan porsi (hitungan berkunci `angka`/`jumlah_…`).
     "dasbor_penjualan": {"kelompok": ("harga_jual",), "kunci": KUNCI_DASBOR_PENJUALAN, "pola": True, "teks": True},
     "ekatalog": {"kelompok": ("harga_jual",), "kunci": frozenset({"harga"}), "pola": True, "teks": True},   # G8-A
+    # P1-E — Permintaan Internal: taksiran = harga jual × jumlah; nilai kontrak antar-PT ikut (`price_preview`).
+    "permintaan_internal": {"kelompok": ("harga_jual",), "kunci": frozenset({"est_value", "open_value", "price_preview"}),
+                            "pola": False, "teks": True},
     "nilai_wip": {"kelompok": ("harga_pokok",), "kunci": KUNCI_WIP, "pola": False, "teks": False},
     "perkiraan_hasil": {"kelompok": ("harga_pokok", "harga_beli"), "kunci": KUNCI_PERKIRAAN, "pola": False,
                         "teks": True},   # G5-D (O12-4)
@@ -692,6 +698,7 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/penjualan-saya(/|$)", "penjualan_saya"),   # G4-E (N2-b)
     (r"^/api/penjualan(/|$)", "dasbor_penjualan"),   # Gelombang besar G5-A — Dasbor Penjualan
     (r"^/api/ekatalog(/|$)", "ekatalog"),               # G8-A — e-katalog, sisi sales
+    (r"^/api/internal-requests(/|$)", "permintaan_internal"),   # P1-E
     (r"^/api/makloon-wip(/|$)", "nilai_wip"),
     (r"^/api/makloon-perkiraan(/|$)", "perkiraan_hasil"),   # G5-D (O12-4) — HPP perkiraan hasil jadi
     (r"^/api/tax/remittances(/|$)", "setor_pajak"),

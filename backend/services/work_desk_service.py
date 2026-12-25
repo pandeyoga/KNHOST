@@ -513,8 +513,10 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     pin = await db.internal_requests.find(
         _q(scope, {"status": {"$in": list(PIN_ANTREAN)}}),
         {"_id": 0, "id": 1, "number": 1, "reason": 1, "status": 1, "created_at": 1,
-         "est_value": 1, "items": 1, "requested_by_name": 1, "source_order_number": 1, "entity_id": 1}
+         "est_value": 1, "est_value_basis": 1, "items": 1, "requested_by_name": 1, "source_order_number": 1, "entity_id": 1}
     ).sort("created_at", 1).to_list(None)
+    from services import internal_request_service as _irs
+    pin = await _irs.saji(pin)   # P1-E — taksiran = harga jual × jumlah, juga untuk dokumen lama
     queues.append(_queue(
         "permintaan_internal", "Permintaan internal dari sales",
         "Sales meminta barang dari PT lain — Anda yang memilih sumbernya & mengesahkan.",

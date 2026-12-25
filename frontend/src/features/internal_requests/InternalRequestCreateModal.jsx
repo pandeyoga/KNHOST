@@ -88,7 +88,7 @@ export default function InternalRequestCreateModal({
 
   const estTotal = sumMoney(lines.map((l) => {
     const p = prodOf(l.product_id);
-    return mulMoney(p.harga_pokok || p.price, l.quantity);
+    return mulMoney(p.price, l.quantity);   // harga jual, sama dengan taksiran di dokumennya (server)
   }));
 
   async function submit() {
