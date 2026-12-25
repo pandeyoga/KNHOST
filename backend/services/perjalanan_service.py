@@ -619,8 +619,11 @@ async def berangkat(perjalanan_id: str, actor: Dict[str, Any], *, setuju_kurang:
         raise rk.galat("RESI_KOSONG", "Isi nomor resi ekspedisinya dulu.")
     if p["muatan"] and not p["photos"]:
         raise rk.galat("FOTO_MUAT_KOSONG", "Ambil foto muat dulu sebelum berangkat.")
-    async with kunci_pesanan({m["order_id"] for m in p["muatan"]}, "memberangkatkan truk"):
+    armada = (p["vehicle_id"], p["driver_user_id"])
+    async with kunci_pesanan({m["order_id"] for m in p["muatan"]}, "memberangkatkan truk"), kendaraan_service.pegang_armada(*armada):
         p = await ambil(perjalanan_id)
+        if (p["vehicle_id"], p["driver_user_id"]) != armada:      # diganti selagi menunggu: yang dipegang bukan lagi armadanya
+            raise rk.galat("STATE_CHANGED", f"Perjalanan {p['number']} baru saja diubah orang lain. Muat ulang lalu coba lagi.", 409)
         kirim = await pengiriman(perjalanan_id)
         ada = {(o, d.get("rencana_id") or "") for d in kirim for o in lg.order_ids_of(d)}
         ulang = []

@@ -548,6 +548,7 @@ UPDATABLE = ("mode", "courier_name", "service_level", "tracking_no", "vehicle_pl
              "shipping_cost", "vehicle_id")
 
 
+@kendaraan_service.sambil_pegang_armada
 async def update_delivery(delivery_id: str, patch: Dict[str, Any], actor_name: str, *, armada_bersama: bool = False) -> Dict[str, Any]:
     """`armada_bersama` = sama dengan `create_delivery`: petugas gudang memakai kendaraan dan sopir PT mana pun."""
     doc = await _get(delivery_id)
@@ -705,11 +706,6 @@ async def transition(delivery_id: str, payload: Dict[str, Any], actor_name: str)
             raise ValueError("Isi NOMOR RESI ekspedisi sebelum berangkat.")
         if doc.get("mode") == "own_fleet" and not (doc.get("vehicle_plate") and doc.get("driver_name")):
             raise ValueError("Pilih kendaraan dan sopirnya dulu sebelum berangkat.")
-        if doc.get("mode") == "own_fleet":
-            pj = doc.get("perjalanan_id") or ""
-            if doc.get("vehicle_id"):
-                await kendaraan_service.boleh_dipakai(doc["vehicle_id"], pj, "" if pj else doc.get("entity_id", ""), kecuali=delivery_id)
-            await sopir_kosong(doc.get("driver_user_id", ""), delivery_id, pj)
         upd["departed_at"] = now_iso()
     elif to == "delivered":
         # L-4 — satu pesan lengkap: sebut SEMUA yang kurang.
@@ -744,8 +740,17 @@ async def transition(delivery_id: str, payload: Dict[str, Any], actor_name: str)
         upd["fail_reason"] = ""
         note = note or "Dijadwalkan ulang setelah gagal kirim"
     # FIX-3b (STM-OUT-6) — CAS status asal: dua transisi bersamaan (diterima ↔ gagal) tidak saling menimpa.
-    res = await pintu_status.tulis(COLL, {"id": delivery_id, "status": cur, "digantikan": None}, {
-        "$set": upd, "$push": {"timeline": _event("status", actor_name, note, from_status=cur, to_status=to)}})
+    # P1-B — berangkat: armadanya dinilai dan dipakai sambil dipegang, dan harus masih armada yang dinilai itu.
+    berangkat = to == "in_transit" and doc.get("mode") == "own_fleet"
+    armada_ = {k: doc.get(k) for k in ("vehicle_id", "driver_user_id")} if berangkat else {}
+    async with kendaraan_service.pegang_armada(**armada_):
+        if berangkat:
+            pj = doc.get("perjalanan_id") or ""
+            if doc.get("vehicle_id"):
+                await kendaraan_service.boleh_dipakai(doc["vehicle_id"], pj, "" if pj else doc.get("entity_id", ""), kecuali=delivery_id)
+            await sopir_kosong(doc.get("driver_user_id", ""), delivery_id, pj)
+        res = await pintu_status.tulis(COLL, {"id": delivery_id, "status": cur, "digantikan": None, **armada_}, {
+            "$set": upd, "$push": {"timeline": _event("status", actor_name, note, from_status=cur, to_status=to)}})
     if not res.modified_count:
         raise ValueError("Status pengiriman baru saja berubah oleh pengguna lain — muat ulang layar.")
     await db.shipments.update_many({"id": {"$in": doc.get("shipment_ids") or []}},

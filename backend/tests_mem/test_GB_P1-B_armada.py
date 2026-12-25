@@ -192,3 +192,62 @@ async def test_kendaraan_dari_daftar_aset_memakai_aturan_yang_sama(klien, db, d)
     await di_jalan(klien, db, d, vehicle_id=vid)
     assert "di jalan" in (await buat(klien, db, d, status=400, vehicle_id=vid, eta=hari(0)))["detail"]
     assert (await buat(klien, db, d, vehicle_id=vid, eta=hari(1)))["vehicle_id"] == vid
+
+
+def _bersamaan(monkeypatch):
+    """Dua orang menekan pada detik yang sama: keduanya sempat membaca "tidak ada yang di jalan" sebelum salah satunya menulis."""
+    import asyncio
+    from services import kendaraan_service as ks
+    asli = ks.di_jalan
+
+    async def lambat(*a, **k):
+        hasil = await asli(*a, **k)
+        await asyncio.sleep(0.2)
+        return hasil
+    monkeypatch.setattr(ks, "di_jalan", lambat)
+    return asyncio.gather
+
+
+async def _berangkat_berdua(klien, db, d, monkeypatch, sama, nilai):
+    a = await buat(klien, db, d, vehicle_id=d["mobil"][0], driver_user_id=d["sopir"]["id"], eta=hari(0))
+    b = await buat(klien, db, d, eta=hari(0), **{"vehicle_plate": "D 7 BRS", "driver_name": "Sopir lepas", sama: nilai})
+    for k in (a, b):
+        await ke(klien, d, k, "loaded")
+    with monkeypatch.context() as m:
+        r = await _bersamaan(m)(*[klien.post(f"{LG}/{k['id']}/transition", headers=d["h_log"], json={"to": "in_transit"}) for k in (a, b)])
+    assert sorted(x.status_code for x in r) == [200, 400], [x.text for x in r]
+    assert "masih di jalan" in next(x.text for x in r if x.status_code == 400)
+    assert await db.logistics_deliveries.count_documents({sama: nilai, "status": "in_transit"}) == 1
+
+
+async def test_dua_keberangkatan_bersamaan_memakai_satu_truk(klien, db, d, monkeypatch):
+    await _berangkat_berdua(klien, db, d, monkeypatch, "vehicle_id", d["mobil"][0])
+
+
+async def test_dua_keberangkatan_bersamaan_memakai_satu_sopir(klien, db, d, monkeypatch):
+    await _berangkat_berdua(klien, db, d, monkeypatch, "driver_user_id", d["sopir"]["id"])
+
+
+async def test_ganti_sopir_kiriman_yang_jalan_bersamaan_dengan_keberangkatannya(klien, db, d, monkeypatch):
+    """Sopir yang sedang diberangkatkan di kiriman lain tidak ikut dipasang di kiriman yang sudah jalan."""
+    a = await di_jalan(klien, db, d)
+    b = await buat(klien, db, d, vehicle_plate="D 8 BRS", driver_user_id=d["sopir2"]["id"], eta=hari(0))
+    await ke(klien, d, b, "loaded")
+    r = await _bersamaan(monkeypatch)(klien.post(f"{LG}/{b['id']}/transition", headers=d["h_log"], json={"to": "in_transit"}),
+                                      klien.patch(f"{LG}/{a['id']}", headers=d["h_log"], json={"driver_user_id": d["sopir2"]["id"]}))
+    assert sorted(x.status_code for x in r) == [200, 400], [x.text for x in r]
+    assert await db.logistics_deliveries.count_documents({"driver_user_id": d["sopir2"]["id"], "status": "in_transit"}) == 1
+
+
+async def test_perjalanan_dan_kiriman_bersamaan_memakai_truk_yang_sama(klien, db, d, monkeypatch):
+    b = await buat(klien, db, d, vehicle_id=d["mobil"][0], driver_user_id=d["sopir2"]["id"], eta=hari(0))
+    await ke(klien, d, b, "loaded")
+    so = await pesan(klien, db, d, [(await barang(db, d, "Katun Jalan Bareng", rol=(50,)), 50)])
+    p = await perjalanan(klien, d, armada(d, tanggal=hari(0)), [{"order_id": so["id"], "rencana_id": (await rencana(klien, d, so["id"]))["rencana"][0]["id"]}])
+    await ambil_semua(klien, db, d, so["id"])
+    assert (await klien.post(f"/api/outbound/so/{so['id']}/dispatch-batch", headers=d["h_gdg"], params={"warehouse_id": d["wid"]})).status_code == 200
+    await klien.post(f"/api/logistics/perjalanan/{p['id']}/foto", headers=d["h_log"], files={"file": ("a.png", PNG, "image/png")})
+    r = await _bersamaan(monkeypatch)(klien.post(f"/api/logistics/perjalanan/{p['id']}/berangkat", headers=d["h_log"], json={}),
+                                      klien.post(f"{LG}/{b['id']}/transition", headers=d["h_log"], json={"to": "in_transit"}))
+    assert sorted(x.status_code for x in r) in ([200, 400], [200, 409]), [x.text for x in r]
+    assert await db.logistics_deliveries.count_documents({"vehicle_id": d["mobil"][0], "status": "in_transit"}) == 1

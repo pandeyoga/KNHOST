@@ -12,7 +12,9 @@ direncanakan untuk tanggal sesudah ia pulang; tanggal yang sama, atau belum bert
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, Iterable, List, Optional
+from contextlib import asynccontextmanager
+from functools import wraps
+from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional
 
 from db import db
 from services import fleet_service as fleet
@@ -47,6 +49,25 @@ async def di_jalan(kolom: str, ids: Iterable[str], *, kecuali: str = "", perjala
                                              "id": {"$ne": perjalanan_id}}, {**isi, "tanggal": 1, "entity_ids": 1}):
         catat(p, p.get("tanggal"), "")
     return out
+
+
+@asynccontextmanager
+async def pegang_armada(vehicle_id: Any = "", driver_user_id: Any = ""):
+    """Dipegang dari "masih di jalan atau tidak" sampai pemakaiannya tertulis: dua orang yang menekan bersamaan dinilai bergantian, jadi
+    satu kendaraan atau satu sopir tidak berangkat dua kali. Kuncinya kedaluwarsa sendiri bila prosesnya mati."""
+    from services.kunci_pesanan import kunci_pesanan
+    ids = [f"{jenis}:{x}" for jenis, x in (("kendaraan", vehicle_id), ("sopir", driver_user_id)) if x]
+    async with kunci_pesanan(ids, "memberangkatkan kiriman lain", sebutan="Kendaraan atau sopir ini"):
+        yield
+
+
+def sambil_pegang_armada(simpan: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
+    """Untuk pintu yang mengganti armada satu kiriman: `simpan(id, isian, …)` berjalan sambil memegang kendaraan dan sopir di isiannya."""
+    @wraps(simpan)
+    async def jalan(delivery_id: str, patch: Dict[str, Any], *a: Any, **k: Any) -> Any:
+        async with pegang_armada(patch.get("vehicle_id"), patch.get("driver_user_id")):
+            return await simpan(delivery_id, patch, *a, **k)
+    return jalan
 
 
 def pastikan_kosong(nama: str, jalan: Optional[Dict[str, Any]], tanggal: Optional[str]) -> None:
