@@ -1,4 +1,5 @@
 import { useState } from "react";
+import DrafPerbaikan from "../../components/DrafPerbaikan";
 import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
 import DecimalInput from "../../components/DecimalInput";
 import { parseDecimal } from "../../utils/decimalInput";
@@ -48,6 +49,7 @@ function RollPick({ rolls = [], picked = [], onChange, testId, unit }) {
                 <span className="font-semibold">{r.roll_no}</span>
                 <span className="tabular-nums">{formatQty(r.length_remaining)} {r.unit || unit}</span>
                 <span className="text-kn-text-2">lot {r.lot || "—"}{r.grade ? ` · grade ${r.grade}` : ""} · {r.site_name && !String(r.warehouse_name || "").startsWith(r.site_name) ? `${r.site_name} · ` : ""}{r.warehouse_name}</span>
+                <DrafPerbaikan roll={r} />
                 {blocked && <span data-testid={`${testId}-roll-${r.id}-blocked`} className="ml-auto rounded-full bg-kn-warning-soft px-1.5 text-fs-12 font-medium text-kn-warning-text">gudang khusus PT ini, pindahkan dulu</span>}
               </label>
             );

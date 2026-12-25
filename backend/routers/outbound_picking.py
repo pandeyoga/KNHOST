@@ -495,11 +495,11 @@ async def dispatch_outbound(task_id: str, request: Request, ship_qty: float = No
 
     # FASE R4 — Final Loading Check menjaga pintu dispatch (selisih = blokir).
     from services import loading_check_service as lc
-    await lc.dispatch_guard(task.get("order_id"), task.get("warehouse_id"))
+    await lc.dispatch_guard(task.get("order_id"), task.get("warehouse_id"), task.get("rencana_id") or "", task_id)
     from services import terbit_sj   # G4-A — yang sudah masuk perjalanan diterbitkan utuh per armada
     await terbit_sj.tolak_per_tugas(task)
 
-    updated_task, shipment = await dispatch_task(task, ship_qty, actor["name"])
+    updated_task, shipment = await dispatch_task(task, ship_qty, actor["name"], cek_muat=True)
 
     await audit(actor["name"], "outbound_dispatched", "wms_task", task_id, {
         "ship_qty": shipment["qty"], "shipment_no": shipment["shipment_no"],
@@ -510,8 +510,8 @@ async def dispatch_outbound(task_id: str, request: Request, ship_qty: float = No
 
 
 @router.post("/outbound/so/{order_id}/dispatch-batch")
-async def dispatch_order_batch(order_id: str, request: Request, warehouse_id: str) -> Dict[str, Any]:
-    """Trial 22 Okt (A2) — kirim semua tugas pesanan ini di satu gudang yang siap kirim dengan SATU nomor Surat Jalan
+async def dispatch_order_batch(order_id: str, request: Request, warehouse_id: str, rencana_id: str = "") -> Dict[str, Any]:
+    """Trial 22 Okt (A2) — kirim semua tugas pesanan ini (atau satu kirimannya, `rencana_id`) di satu gudang yang siap kirim dengan SATU nomor Surat Jalan
     (dulu tiap baris satu SJ). Gerbang yang sama dengan kirim per tugas (bayar, QC, serah potong, cek muat)."""
     actor = await require_permission(request, "wms", "update")
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, proyeksi_pagar("sales_orders", "number")))
@@ -521,9 +521,9 @@ async def dispatch_order_batch(order_id: str, request: Request, warehouse_id: st
     await pastikan_akses(order, "sales_orders", ctx)
     warehouse_id = await _gudang_muat(ctx, warehouse_id, order_id=order_id, aksi="mengirim barang dari gudang ini") or ""
     from services import loading_check_service as lc
-    await lc.dispatch_guard(order_id, warehouse_id)
+    await lc.dispatch_guard(order_id, warehouse_id, rencana_id)
     from services.shipment_service import dispatch_order_batch as _batch
-    out = await _batch(order_id, warehouse_id, actor["name"])
+    out = await _batch(order_id, warehouse_id, actor["name"], rencana_id, cek_muat=True)
     await audit(actor["name"], "outbound_dispatched_batch", "sales_order", order_id,
                 {"shipment_no": out["shipment_no"], "lines": out["lines"], "qty": out["qty"]})
     return out
@@ -550,7 +550,7 @@ async def _gudang_muat(ctx: Any, warehouse_id: Optional[str] = None, session_id:
         await wajib_di_gudang(ctx, warehouse_id, aksi)
         return warehouse_id or None
     from routers.wms import TERMINAL_STATUSES
-    tempat = {r.get("warehouse_id") for r in await _lc._expected_rolls(order_id)} \
+    tempat = await _lc.gudang_pesanan(order_id) \
         | set(await db.wms_tasks.distinct("warehouse_id", {"order_id": order_id, "flow_type": "outbound",
                                                            "status": {"$nin": sorted(TERMINAL_STATUSES)}}))
     tempat.discard(None)
@@ -597,7 +597,7 @@ async def izinkan_roll_ditolak(order_id: str, roll_id: str, payload: Dict[str, A
 
 
 @router.post("/outbound/so/{order_id}/loading-check/start")
-async def start_loading_check(order_id: str, request: Request, warehouse_id: Optional[str] = None) -> Dict[str, Any]:
+async def start_loading_check(order_id: str, request: Request, warehouse_id: Optional[str] = None, rencana_id: str = "") -> Dict[str, Any]:
     actor = await require_permission(request, "wms", "update")
     ctx = await entity_ctx(request)
     so = await db.sales_orders.find_one({"id": order_id}, {"_id": 0})
@@ -605,10 +605,10 @@ async def start_loading_check(order_id: str, request: Request, warehouse_id: Opt
         raise HTTPException(status_code=404, detail="SO tidak ditemukan")
     await pastikan_akses(so, "sales_orders", ctx)
     warehouse_id = await _gudang_muat(ctx, warehouse_id, order_id=order_id)
-    sess = await _lc.start(order_id, _resolve_scope_ids(ctx, None), actor["name"], warehouse_id)
+    sess = await _lc.start(order_id, _resolve_scope_ids(ctx, None), actor["name"], warehouse_id, rencana_id)
     await audit(actor["name"], "loading_check_started", "sales_order", order_id,
                 {"session_id": sess["id"], "expected": len(sess.get("expected", [])),
-                 "warehouse_id": warehouse_id})
+                 "warehouse_id": warehouse_id, "rencana_id": sess.get("rencana_id") or ""})
     return sess
 
 
@@ -668,9 +668,11 @@ async def override_loading_check(order_id: str, payload: Dict[str, Any], request
     ctx = await entity_ctx(request)
     await pastikan_akses(so, "sales_orders", ctx)
     warehouse_id = await _gudang_muat(ctx, payload.get("warehouse_id") or None, order_id=order_id)
-    lc = await _lc.override(order_id, str(payload.get("reason") or ""), actor["name"], warehouse_id)
+    dilihat = payload.get("roll_ids")
+    lc = await _lc.override(order_id, str(payload.get("reason") or ""), actor["name"], warehouse_id, str(payload.get("rencana_id") or ""),
+                            [str(x) for x in dilihat] if isinstance(dilihat, list) else None)
     await audit(actor["name"], "loading_check_override", "sales_order", order_id,
-                {"reason": lc["reason"], "rolls": len(lc["manifest"])}, reason=lc["reason"])
+                {"reason": lc["reason"], "rolls": len(lc["manifest"]), "kiriman": lc["rencana_ids"]}, reason=lc["reason"])
     return lc
 
 
@@ -705,11 +707,11 @@ async def complete_loading_check(session_id: str, request: Request) -> Dict[str,
 
 
 @router.get("/outbound/so/{order_id}/loading-check")
-async def get_loading_check(order_id: str, request: Request, warehouse_id: Optional[str] = None) -> Dict[str, Any]:
+async def get_loading_check(order_id: str, request: Request, warehouse_id: Optional[str] = None, rencana_id: str = "") -> Dict[str, Any]:
     await require_permission(request, "wms", "view")
     # FIX-1 (G-SCOPE-01) — status cek muat SO PT lain tidak dibuka lewat id pesanan.
     so = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "id": 1, "entity_id": 1})
     if not so:
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan")
     await pastikan_akses(so, "sales_orders", await entity_ctx(request))
-    return await _lc.status_for_order(order_id, warehouse_id)
+    return await _lc.status_for_order(order_id, warehouse_id, rencana_id)

@@ -151,7 +151,7 @@ async def send_whatsapp(doc_type: str, source_id: str, entity_id: Optional[str],
                 "attachment_size": 0, "trigger": trigger, "auto": True, "rule_id": rule_id,
                 "sent_at": now_iso(), "created_at": now_iso(), "sent_by": actor})
         raise
-    number = doc_number(built["source"]) or source_id
+    number = built["doc"].get("number") or doc_number(built["source"]) or source_id      # nomor yang tercetak di kertasnya
     eid = entity_id or built["source"].get("entity_id")
     phone = normalize_phone(to, settings["default_country_code"])
 
@@ -163,7 +163,7 @@ async def send_whatsapp(doc_type: str, source_id: str, entity_id: Optional[str],
     provider = get_wa_provider(provider_name, prov_settings)
 
     doc_meta = {"doc_type": doc_type, "number": number, "label": reg["label"],
-                "filename": f"{doc_type}-{number}.pdf", "size": len(pdf)}
+                "filename": pdfsvc.nama_berkas(doc_type, number), "size": len(pdf)}
     cap = caption or f"{reg['label']} {number}"
     # Templating sederhana untuk caption (dipakai aturan auto-kirim & manual).
     cap = (cap.replace("{number}", str(number))
@@ -194,9 +194,10 @@ async def list_deliveries(doc_type: str, source_id: str):
 
 # ─── Recipient resolver ──────────────────────────────────────────────────────
 # Pemetaan jenis dokumen → lawan-bicara (untuk auto-fill nomor & auto-kirim).
-_CUSTOMER_DOCS = {"sales_order", "quotation", "ar_receipt", "sales_return", "special_order"}
-_SUPPLIER_DOCS = {"purchase_order", "vendor_bill", "purchase_return"}
-_MAKLOON_DOCS = {"makloon_spk"}
+_CUSTOMER_DOCS = {"sales_order", "quotation", "ar_receipt", "sales_return", "special_order", "invoice", "delivery_note", "tax_invoice",
+                  "credit_note", "penalty", "payment_plan"}
+_SUPPLIER_DOCS = {"purchase_order", "vendor_bill", "purchase_return", "contra_bon"}
+_MAKLOON_DOCS = {"makloon_spk", "makloon_sj"}
 
 
 async def _phone_from_ref(collection: str, ref_id: Optional[str]) -> tuple[str, str]:
@@ -232,7 +233,11 @@ async def resolve_recipient(doc_type: str, source_id: str,
     name = (src.get("customer_name") or src.get("supplier_name")
             or src.get("vendor_name") or src.get("makloon_name") or "")
     mode = None
-    if doc_type in _CUSTOMER_DOCS:
+    if doc_type == "shipment":      # P1-B (W-2) — penerima di alamat kirimannya, lalu pelanggannya
+        from services.logistics_service import penerima_surat_jalan
+        k = await penerima_surat_jalan(src)
+        phone, name, mode = k["phone"], k["name"] or name, "customer"
+    elif doc_type in _CUSTOMER_DOCS:
         mode = "customer"
         if not phone:
             phone, nm = await _phone_from_ref("customers", src.get("customer_id"))

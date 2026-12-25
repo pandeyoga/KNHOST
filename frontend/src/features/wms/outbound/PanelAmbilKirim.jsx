@@ -15,7 +15,7 @@ import SuratJalanMuatanList from "../../logistics/SuratJalanMuatanList";   // G1
 import LoadingCheckPanel from "../LoadingCheckPanel";
 import PickListPanel from "../PickListPanel";
 import SampleCutPanel from "../SampleCutPanel";
-import { KeteranganKerja } from "../SaringanKerja";
+import { KeteranganKerja, kirimanTugas, rincianKirim } from "../SaringanKerja";
 import { TaskTakeoverButton } from "../TaskTakeoverButton";
 import { sebabBelumBolehKirim } from "./sebabKirim";
 
@@ -34,13 +34,18 @@ export default function PanelAmbilKirim({ task, user, locScope, submitting, sibl
   const kerja = !DIAM.includes(task.status);
   const hold = task.payment_hold;          // F-10 — termin bayar dulu / uang muka
   const sebab = kerja && maxShip > 0 ? sebabBelumBolehKirim({ task, cekMuat }) : "";
+  const sebabSatu = kerja && maxShip > 0 ? sebabBelumBolehKirim({ task, cekMuat, satuTugas: true }) : "";   // barang ini saja
   const terkunci = submitting || Boolean(sebab);
+  const satuTerkunci = submitting || Boolean(sebabSatu);
   const banyak = siblingsReady.length > 1;
   return (
     <>
       <div>
         <p className="font-semibold" title={task.sku}>{task.product_name || task.sku}</p>
         <p className="text-fs-13 text-kn-text-2"><KeteranganKerja task={task} /></p>
+        <dl className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-fs-13" data-testid={`outbound-tujuan-${task.id}`}>
+          {rincianKirim(task).map(([k, v]) => <div key={k}><dt className="text-fs-12 text-kn-text-2">{k}</dt><dd>{v}</dd></div>)}
+        </dl>
       </div>
       <MetricRow testId="outbound-angka" items={[
         { label: "Dipesan", value: `${formatQty(diminta)} ${satuan}` },
@@ -110,20 +115,20 @@ export default function PanelAmbilKirim({ task, user, locScope, submitting, sibl
           {hold && (
             <DispatchPaymentGatePanel key={`${task.order_id}:${hold.paid || 0}:${hold.released?.at || ""}`} orderId={task.order_id} currentUser={user} initial={hold} testPrefix="outbound-gate" onChanged={onGate} />
           )}
-          <LoadingCheckPanel orderId={task.order_id} warehouseId={task.warehouse_id} soNumber={task.so_number || task.order_number} onStatus={setCekMuat} />
+          <LoadingCheckPanel orderId={task.order_id} warehouseId={task.warehouse_id} rencanaId={kirimanTugas(task)} soNumber={task.so_number || task.order_number} onStatus={setCekMuat} />
           <section data-testid="dispatch-panel" className="grid gap-2 border-t border-kn-divider pt-4">
             <Judul>Kirim {formatQty(maxShip)} {satuan} yang sudah diambil</Judul>
-            {sebab && <p data-testid="dispatch-sebab" className="text-kn-warning-text">Belum bisa dikirim. {sebab}</p>}
+            {(banyak ? sebab : sebabSatu) && <p data-testid="dispatch-sebab" className="text-kn-warning-text">Belum bisa dikirim. {banyak ? sebab : sebabSatu}</p>}
             {banyak && (
               <>
                 <div><Button jenis="utama" icon={Send} disabled={terkunci} title={sebab || undefined} testId={`dispatch-batch-${task.id}`} onClick={onDispatchBatch}>Kirim satu muatan, {siblingsReady.length} barang</Button></div>
-                <p data-testid={`dispatch-batch-hint-${task.id}`} className="text-fs-13 text-kn-text-2">Semua barang pesanan ini naik satu kendaraan dengan satu surat jalan. Pakai tombol di bawah bila barang ini naik kendaraan lain.</p>
+                <p data-testid={`dispatch-batch-hint-${task.id}`} className="text-fs-13 text-kn-text-2">Semua barang {task.kiriman_ke ? `kiriman ${task.kiriman_ke}` : "pesanan ini"} naik satu kendaraan dengan satu surat jalan. Pakai tombol di bawah bila barang ini naik kendaraan lain.</p>
               </>
             )}
             <div className="flex flex-wrap items-center gap-2">
-              <Button jenis={banyak ? "biasa" : "utama"} icon={Send} disabled={terkunci} title={sebab || undefined} testId={`dispatch-all-${task.id}`} onClick={() => onDispatch(false)}>Kirim semua ({formatQty(maxShip)})</Button>
+              <Button jenis={banyak ? "biasa" : "utama"} icon={Send} disabled={satuTerkunci} title={sebabSatu || undefined} testId={`dispatch-all-${task.id}`} onClick={() => onDispatch(false)}>Kirim semua ({formatQty(maxShip)})</Button>
               <DecimalInput data-testid="dispatch-qty-input" className="field !w-32" suffix={satuan} aria-label="Jumlah kirim sebagian" placeholder={formatQty(maxShip)} value={shipQty} onChange={setShipQty} />
-              <Button disabled={terkunci} title={sebab || undefined} testId={`dispatch-partial-${task.id}`} onClick={() => onDispatch(true)}>Kirim sebagian</Button>
+              <Button disabled={satuTerkunci} title={sebabSatu || undefined} testId={`dispatch-partial-${task.id}`} onClick={() => onDispatch(true)}>Kirim sebagian</Button>
             </div>
             <p data-testid="dispatch-whole-roll-hint" className="text-fs-13 text-kn-text-2">Kirim sebagian memakai roll utuh yang sudah diambil. Roll tidak dipotong saat dikirim.</p>
           </section>

@@ -18,6 +18,7 @@ import { formatQty } from "../../../utils/formatters";
 import DocumentActionsBar from "../../documents/DocumentActionsBar";
 import { LIVE_TOPICS_WMS } from "../../wms/liveWmsTopics";
 import JendelaKendala, { terhenti } from "../../manager/JendelaKendala";
+import { rincianKirim } from "../../wms/SaringanKerja";
 import RollDitolak, { TandaDitolak, dariDaftar } from "../../wms/RollDitolak";
 import KotakPindai from "../pindai/KotakPindai";
 import usePindai, { samaKode } from "../pindai/usePindai";
@@ -77,7 +78,7 @@ export default function Ambil({ task, user, kodeAwal, onTutup, onBerubah, onMuat
       {bisa && <KotakPindai testId="hp-ambil-pindai" terus onKode={pindai.terima} sibuk={pindai.sibuk} hasil={pindai.hasil} />}
       <div className="m-card space-y-3 p-3">
         <p className="kn-hp-title">{task.product_name || task.sku}</p>
-        <Rinci isi={[["Pesanan", task.order_number], ["Pelanggan", task.customer_name], ["Gudang", task.warehouse_name]]} />
+        <Rinci isi={[["Pesanan", task.order_number], ["Pelanggan", task.customer_name], ["Gudang", task.warehouse_name], ...rincianKirim(task)]} />
         <Kemajuan sudah={task.picked_qty} total={task.quantity} satuan={satuan} rinci={rolls.length ? `${nSudah} dari ${rolls.length} roll` : ""} testId="hp-ambil-kemajuan" />
       </div>
       {!bisa && <p className="notice-bar" data-testid={`mw-outbound-escalated-${task.id}`}>Menunggu keputusan Admin Gudang. Barang ini belum bisa diambil.</p>}

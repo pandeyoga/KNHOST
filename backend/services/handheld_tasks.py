@@ -147,7 +147,7 @@ async def wh_names(ids: List[Optional[str]]) -> Dict[str, str]:
 
 
 async def _list_outbound(ctx: HandheldCtx, kind: str, limit: int) -> List[Dict[str, Any]]:
-    from services.loading_check_service import EXPECTED_STATUSES
+    from services.loading_check_service import roll_siap
     q: Dict[str, Any] = {"flow_type": "outbound", "warehouse_id": {"$in": ctx.warehouse_ids},
                          "entity_id": {"$in": ctx.entity_ids}, "status": {"$nin": DONE_TASK + ["scheduled"]}}
     if kind == "outbound_sample":
@@ -168,17 +168,15 @@ async def _list_outbound(ctx: HandheldCtx, kind: str, limit: int) -> List[Dict[s
     out = []
     for doc_id, g in groups.items():
         t = g["t"]
-        expected = await db.inventory_rolls.count_documents(
-            {"reserved_ref.type": "sales_order", "reserved_ref.id": t["order_id"], "warehouse_id": t["warehouse_id"],
-             "status": {"$in": EXPECTED_STATUSES}, "length_remaining": {"$gt": 0}})
+        expected = len(await roll_siap(t["order_id"], t["warehouse_id"], so={}))   # P1-B — hitungan yang sama dengan cek muatnya
         st = set(g["statuses"] - {None})
         sess = await db.rfid_verify_sessions.find_one(
             {"kind": "loading_check", "order_id": t["order_id"], "status": "open", "warehouse_id": {"$in": [t["warehouse_id"], None]}},
-            {"_id": 0, "expected": 1, "scanned_epcs": 1})
+            {"_id": 0, "expected": 1, "scanned_epcs": 1}, sort=[("created_at", -1)])
         done = len({e["epc"] for e in (sess or {}).get("expected") or []} & set((sess or {}).get("scanned_epcs") or []))
-        code, text, ready = loading_readiness(st)
+        code, text, ready = loading_readiness(st, expected > 0)
         out.append(_task(kind, doc_id, t.get("order_number"), t.get("customer_name") or t.get("product_name") or "",
-                         t["warehouse_id"], code, ctx, expected, done, subtitle=f"{g['lines']} baris · {expected} roll dialokasikan",
+                         t["warehouse_id"], code, ctx, expected, done, subtitle=f"{g['lines']} baris · {expected} roll sudah diambil",
                          order_id=t["order_id"], ready=ready, status_label=text,
                          ship_date=(sos.get(t["order_id"]) or {}).get("delivery_date") or ""))
     # Yang siap muat & paling mendesak di atas (dulu: terbaru dulu, tanpa tanda siap).
@@ -186,10 +184,13 @@ async def _list_outbound(ctx: HandheldCtx, kind: str, limit: int) -> List[Dict[s
     return out[:limit]
 
 
-def loading_readiness(statuses: set) -> Tuple[str, str, bool]:
-    """Kesiapan cek muat dari status baris tugas ambil (outbound_task_state.LABEL) → (kode, label operator, siap?)."""
+def loading_readiness(statuses: set, ada_siap: bool = False) -> Tuple[str, str, bool]:
+    """Kesiapan cek muat dari status baris tugas ambil (outbound_task_state.LABEL) → (kode, label operator, siap?). `ada_siap` = sebagian
+    rollnya sudah diambil, jadi muatan itu (atau kirimannya) sudah bisa dicek walau barang lain masih diambil."""
     if "escalated" in statuses:
         return "escalated", "Dieskalasi supervisor", False
+    if statuses & {"created", "picking"} and ada_siap:
+        return "picking", "Sebagian siap muat", True
     if statuses & {"created", "picking"}:
         return "picking", "Belum siap muat · masih diambil", False
     if statuses and statuses <= {"staging"}:
@@ -444,7 +445,7 @@ async def find_session(ctx: HandheldCtx, kind: str, doc_id: str) -> Optional[Dic
         q = {"print_job_id": doc_id, "status": "open"}
     else:
         return None
-    return await db.rfid_verify_sessions.find_one(q, OPEN_SESSION_FIELDS)
+    return await db.rfid_verify_sessions.find_one(q, OPEN_SESSION_FIELDS, sort=[("created_at", -1)])   # kiriman yang terakhir mulai dicek
 
 
 async def start_session(ctx: HandheldCtx, kind: str, doc_id: str) -> Dict[str, Any]:

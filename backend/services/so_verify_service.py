@@ -57,6 +57,12 @@ def _periksa_alamat_kirim(order: Dict[str, Any]) -> Dict[str, Any]:
     """Baris "alamat": wajib hanya untuk pesanan yang dikirim (G2-A — ambil sendiri tidak butuh alamat)."""
     baris = {"id": "alamat", "label": "Alamat & penerima lengkap", "blocking": True, "ok": True, "detail": "Lengkap",
              "hint": "Surat jalan tanpa nama penerima & telepon membuat kurir menelepon sales."}
+    from services import rencana_kirim as rk
+    if rk.dipecah(order):      # P1-B — tiap kiriman punya alamatnya sendiri; dulu hanya alamat kepala pesanan yang diperiksa
+        belum = [(i, kekurangan_alamat(r.get("alamat"))) for i, r in enumerate(rk.baca(order), 1) if r["cara"] != "ambil"]
+        belum = [(i, k) for i, k in belum if k]
+        return baris if not belum else {**baris, "ok": False, "detail": "Belum ada: " + "; ".join(f"kiriman {i} {', '.join(k)}" for i, k in belum),
+                                        "hint": "Buka pesanannya, tekan Ubah di bagian kiriman, lalu lengkapi alamatnya."}
     if (order.get("fulfillment_method") or "kirim").strip().lower() == "ambil":
         return {**baris, "detail": "Ambil sendiri, tidak butuh alamat"}
     alamat = order.get("shipping_address") or {}
@@ -217,6 +223,7 @@ async def order_preview(order: Dict[str, Any]) -> Dict[str, Any]:
              for b in (order.get("backorders") or [])
              if float(b.get("backorder_qty") or 0) > 0]
 
+    from services.rencana_kirim import semua_tujuan
     # Pesanan AMBIL SENDIRI: alamat kirim tidak relevan dan TIDAK dikirim ke layar (anti-bocor).
     is_pickup = (order.get("fulfillment_method") or "kirim").strip().lower() == "ambil"
     addr = {} if is_pickup else (order.get("shipping_address") or {})
@@ -234,6 +241,8 @@ async def order_preview(order: Dict[str, Any]) -> Dict[str, Any]:
             "address": addr.get("address") or "",
             "city": addr.get("city") or "",
         },
+        # P1-B — semua kiriman pesanan ini, bukan hanya alamat yang pertama
+        "kiriman": semua_tujuan(order),
         "payment_term": order.get("payment_term_name") or order.get("payment_term_code") or "",
         "created_at": order.get("created_at") or "",
         "sales_name": order.get("sales_name") or "",

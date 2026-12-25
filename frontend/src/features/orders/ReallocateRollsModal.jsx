@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Repeat } from "lucide-react";
 import Button from "../../components/Button";
+import DrafPerbaikan from "../../components/DrafPerbaikan";
 import FormModal from "../../components/FormModal";
 import { Pesan } from "../../components/Kotak";
 import ErrorNotice from "../../components/ErrorNotice";
@@ -43,7 +44,7 @@ export default function ReallocateRollsModal({ order, item, onClose, onDone }) {
     currentRolls.forEach((r) => { m[r.id] = r; });
     avail.forEach((r) => {
       if (!m[r.id]) m[r.id] = { id: r.id, roll_no: r.roll_no, lot: r.lot, grade: r.grade,
-        length: Number(r.length_remaining || 0), warehouse_name: r.warehouse_name, current: false, other_lot: r.other_lot };
+        length: Number(r.length_remaining || 0), warehouse_name: r.warehouse_name, current: false, other_lot: r.other_lot, di_perbaikan: r.di_perbaikan };
     });
     return m;
   }, [currentRolls, avail]);
@@ -129,6 +130,7 @@ export default function ReallocateRollsModal({ order, item, onClose, onDone }) {
           <span className="font-semibold">{r.roll_no || r.id}</span>
           <span className="text-kn-text-2"> · lot {r.lot || "—"}{r.grade ? ` · grade ${r.grade}` : ""}{r.warehouse_name ? ` · ${r.warehouse_name}` : ""}</span>
           {r.current && <span className="block text-fs-12 text-kn-success-text">Dipakai sekarang</span>}
+          <DrafPerbaikan roll={r} className="block" />
           {lotRule?.mode === "strict_single" && r.other_lot && <span data-testid={`so-realloc-other-lot-${r.id}`} className="block text-fs-12 text-kn-warning-text">Lot lain, perlu persetujuan toko</span>}
           {unused && <span className="block text-fs-12 text-kn-text-2">Tidak terpakai, kebutuhan sudah penuh</span>}
         </span>
