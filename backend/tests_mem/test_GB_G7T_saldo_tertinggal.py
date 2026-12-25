@@ -56,6 +56,17 @@ async def test_ambil_alih_niat(db, basi):
     assert await _saldo(db, "st_kena") == (40.0, 0.0, 40.0)
 
 
+async def test_ambil_alih_dokumen_gudang_manual(db, basi):
+    from services import doc_posting_claim as dpc
+    d = {"id": "st_dok", "status": "posting", "posting_token": "pst_st", "posting_beat_at": basi, "posting_started_at": basi}
+    await db.manual_issues.insert_one(dict(d))
+    try:
+        await dpc.ambil_alih("manual_issues", d, {"id": "u", "name": "Uji"})
+    finally:
+        await db.manual_issues.delete_one({"id": "st_dok"})
+    assert await _saldo(db, "st_kena") == (40.0, 0.0, 40.0)
+
+
 async def test_kunci_dilepas_admin(klien, kepala_admin, db, basi):
     r = await klien.post("/api/saga-locks/wms_tasks/tgs_st/release", headers=kepala_admin, json={
         "reason": "uji pelepasan kunci oleh admin", "acknowledge_effects": True})

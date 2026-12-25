@@ -277,6 +277,28 @@ async def test_UANG08_pesanan_mati_tidak_menahan_roll_yatim(klien, kepala_admin,
     await _tiap_titik(db, klien, kepala_admin, mesin, siapkan, lambda c: ("/api/sales-orders", _badan(toko)), lihat)
 
 
+async def test_batal_pesanan_saldo_gudangnya_kembali(klien, kepala_admin, db, toko, mesin):
+    """Putus sesudah roll dilepas, sebelum saldo gudang dihitung ulang: pesanannya batal, kainnya harus terbaca tersedia lagi."""
+    from services.roll_service import rebuild_balance
+
+    async def siapkan():
+        await db.inventory_rolls.update_many({"product_id": "prd_g7tj"}, {"$set": {"status": "sold"}})
+        await _roll(db)
+        r = await klien.post("/api/sales-orders", headers=kepala_admin, json=_badan(toko))
+        assert r.status_code == 200, r.text
+        await rebuild_balance("prd_g7tj", "wh_g7tm", KSC)
+        return r.json()["id"]
+
+    async def lihat(c):
+        so = await db.sales_orders.find_one({"id": c})
+        b = await db.inventory_balances.find_one({"product_id": "prd_g7tj"})
+        return (so["status"], "saga_lock" in so, b["available_qty"], b["reserved_qty"],
+                await db.inventory_rolls.count_documents({"product_id": "prd_g7tj", "status": "available"}),
+                await db.inventory_rolls.count_documents({"reserved_ref.id": c, "status": "reserved"}))
+    await _tiap_titik(db, klien, kepala_admin, mesin, siapkan,
+                      lambda c: (f"/api/sales-orders/{c}/cancel", {"reason": "toko membatalkan"}), lihat)
+
+
 async def test_UANG07_kwitansi_mati_satu_kas_satu_jurnal(klien, kepala_admin, db, toko, mesin):
     """Bayar lebih Rp 1.000: kwitansi, kas, alokasi pesanan, dan titipan; dikirim ulang dengan kunci yang sama."""
     async def siapkan():

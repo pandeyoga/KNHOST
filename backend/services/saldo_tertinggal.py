@@ -4,7 +4,7 @@ Setiap alur stok menulis ROLL dulu, lalu menghitung ulang turunannya (`rebuild_b
 mati atau beku di antara keduanya meninggalkan turunan lama, dan pelanjutnya tidak menghitung lagi karena rollnya sudah
 beres. Akibatnya barang yang sudah bebas tetap terbaca dipesan sampai ada gerakan berikutnya di gudang itu.
 
-Maka setiap pengambilalihan (`atomic_claim.ambil_alih`, `niat.lanjutkan`) dan pelepasan kunci oleh Admin mencocokkan lebih
+Maka setiap pengambilalihan (`atomic_claim`, `niat`, `doc_posting_claim`) dan pelepasan kunci oleh Admin mencocokkan lebih
 dulu, di satu tempat ini: hanya barang yang tersentuh sejak proses pertama mulai, dan hanya yang benar berbeda yang ditulis.
 Selisih lama pada barang lain tidak disentuh; itu urusan pemeriksa data. Proses biasa tidak pernah lewat sini.
 """

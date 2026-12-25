@@ -151,6 +151,8 @@ async def ambil_alih(coll: str, cur: Dict[str, Any], actor: Dict[str, Any]) -> T
         return_document=ReturnDocument.AFTER)
     if not doc:
         raise galat(409, "SUDAH_DIPOSTING", "Dokumen ini baru saja diambil alih / diposting proses lain — muat ulang.")
+    from services import saldo_tertinggal
+    await saldo_tertinggal.cocokkan(cur.get("posting_started_at"))   # G7-T — roll sudah lepas, saldonya belum dihitung
     return doc, tok
 
 
