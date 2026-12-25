@@ -11,7 +11,9 @@ import { ChipSaring, Subhalaman } from "../bersama/bagian";
 import { gabung, urai } from "./isiRoll";
 
 const ada = (v) => v !== undefined && v !== null && v !== "";
-const sebutan = (d, kode, jarak) => [d.code && (kode.find((k) => k.code === d.code)?.label || d.code),
+/** Kode berikut artinya; arti yang belum diisi di Pengaturan tidak dikarang. */
+const namaKode = (k) => [k.code, k.label].filter(Boolean).join(" · ");
+const sebutan = (d, kode, jarak) => [d.code && namaKode(kode.find((k) => k.code === d.code) || d),
   ada(d.at_yard) ? `yard ${formatQty(d.at_yard)}` : ada(d.interval) && jarak ? `yard ${d.interval * jarak} sampai ${(d.interval + 1) * jarak}` : "", d.note].filter(Boolean).join(", ");
 
 export default function RincianCacat({ cacat, meta, onUbah, onTutup }) {
@@ -38,7 +40,7 @@ export default function RincianCacat({ cacat, meta, onUbah, onTutup }) {
               {buka === i && (
                 <div className="space-y-3 pb-3">
                   {kode.length > 0 && <div><p className="field-label">Jenis cacat</p>
-                    <ChipSaring label="Jenis cacat" testId="hp-cacat-kode" nilai={d.code || ""} onPilih={(k) => ubah(i, { code: d.code === k ? undefined : k })} pilihan={kode.map((k) => ({ key: k.code, label: k.label || k.code }))} /></div>}
+                    <ChipSaring label="Jenis cacat" testId="hp-cacat-kode" nilai={d.code || ""} onPilih={(k) => ubah(i, { code: d.code === k ? undefined : k })} pilihan={kode.map((k) => ({ key: k.code, label: namaKode(k) }))} /></div>}
                   <label className="block"><span className="field-label">Letaknya di yard ke berapa</span>
                     <DecimalInput className="kn-input-touch" value={letak} onChange={(v) => tulisLetak(i, v)} suffix="yard" placeholder="Contoh: 32,5" data-testid="hp-cacat-letak" /></label>
                 </div>)}

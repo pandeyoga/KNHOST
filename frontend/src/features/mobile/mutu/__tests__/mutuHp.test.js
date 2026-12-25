@@ -5,7 +5,8 @@ import { createRoot } from "react-dom/client";
 import http from "axios";
 import MobileQualityApp from "../../MobileQualityApp";
 import { layarHpUntuk } from "../../layarHp";
-import { cacatPerPoin, isianAwal, kirimanQc, ubahCacat } from "../isiRoll";
+import { cacatPerPoin, gabung, isianAwal, kirimanQc, ubahCacat, urai } from "../isiRoll";
+import { ISIAN } from "../../../inspections/isianHasil";
 import { pending } from "../../../../utils/offlineQueue";
 import { setAccessContext } from "../../../../config/roles";
 import useTampilanHp from "../../../../hooks/useTampilanHp";
@@ -86,7 +87,9 @@ test("cacat ditambah dan dikurang per poin; catatan berposisi dari komputer tida
   c = ubahCacat(ubahCacat(c, 2, -1), 2, -1); expect(c).toEqual([berposisi, { point_value: 4, count: 1 }]);
   expect(ubahCacat(c, 1, -1)).toEqual(c);
   const isi = isianAwal(roll(1, { defects: [{ ...berposisi, note: null }], quantity: 50 }), "qc");
-  expect(kirimanQc(isi, { foto: false })).toEqual({ part: "qc", defects: [berposisi], inspect_length_yard: null, gsm_actual: null, width_actual: null, grade: "", remark: "" });
+  // Putaran 3: satu simpan = satu hasil utuh, jadi semua isian selalu dikirim dan yang kosong berarti kosong.
+  const kirimanKosong = { part: "qc", ...Object.fromEntries(ISIAN.qc.map((x) => [x.key, x.kosong])), photos: [] };
+  expect(kirimanQc(isi)).toEqual({ ...kirimanKosong, defects: [berposisi] });
 });
 
 test("periksa roll: ketuk tambah, usulan grade dari server, grade tetap dipilih petugas, simpan lalu roll berikutnya", async () => {
@@ -211,15 +214,17 @@ test("hasil lama dari antrean tidak menimpa hasil petugas lain: roll bertanda Pe
   expect(kirim).toHaveLength(0); expect(pending()).toHaveLength(1); expect(teks("hp-roll-RL-1")).toContain("Perlu diperiksa ulang"); expect(teks("mw-offline-status")).toContain("perlu diperiksa ulang");
   await klik("hp-roll-RL-1"); const banding = teks("hp-dua-hasil");
   ["Hasil Anda", "Budi", "BS", "9 cacat, 36 poin", "Tidak lolos", "Sobek panjang"].forEach((k) => expect(banding).toContain(k));
-  expect(q("hp-dua-hasil-foto-lain-0").dataset.url).toBe("/api/inspections/s1/lines/l1/photos/att_b"); expect(teks("hp-periksa-bawah")).toBe("Pakai yang tercatatPakai hasil saya");
+  expect(q("hp-dua-hasil-foto-lain-0").dataset.url).toBe("/api/inspections/s1/lines/l1/photos/att_b"); expect(teks("hp-periksa-bawah")).toBe("Bandingkan dan pilih hasilnya");
   expect(q("hp-dua-hasil-foto-saya-0")).toBeNull();   // foto Budi bukan foto saya
-  await klik("hp-periksa-pakai-saya");
+  await klik("hp-periksa-lihat-beda"); expect(kirim).toHaveLength(0);   // tombol bawah hanya menggulir ke pembandingnya
+  await klik("hp-periksa-pakai-saya"); expect(kirim).toHaveLength(0);     // pembanding baru muncul: ketukan yang terlanjur tidak menimpa
+  await tunggu(650); await klik("hp-periksa-pakai-saya");
   expect(kirim).toHaveLength(1); expect(kirim[0][1]).toMatchObject({ grade: "A", photos: [], seen: expect.arrayContaining([BUDI.at]) }); expect(pending()).toHaveLength(0);
 });
 
 test("memilih hasil yang tercatat: isian sendiri dilepas, tidak ada yang dikirim", async () => {
   await isiTanpaSinyal(); budiMenyimpan(); await tersambung();
-  await klik("hp-roll-RL-1");
+  await klik("hp-roll-RL-1"); await tunggu(650);
   mockTanya.mockResolvedValueOnce(false); await klik("hp-periksa-pakai-tercatat"); expect(pending()).toHaveLength(1);   // batal: hasil sendiri tetap ada
   await klik("hp-periksa-pakai-tercatat");
   expect(kirim).toHaveLength(0); expect(pending()).toHaveLength(0); expect(localStorage.getItem("kn_qc_draf:u1:l1:qc")).toBeNull();
@@ -228,7 +233,7 @@ test("memilih hasil yang tercatat: isian sendiri dilepas, tidak ada yang dikirim
 test("daftar antrean ikut menunjukkan kedua hasil dan pilihannya, bukan sekadar Kirim lagi", async () => {
   await isiTanpaSinyal(); budiMenyimpan(); await tersambung(); const [it] = pending();
   await klik("mw-offline-lihat"); expect(q(`antrean-ulang-${it.key}`)).toBeNull(); expect(teks(`antrean-label-${it.key}`)).toBe("Perlu diperiksa ulang");
-  await klik(`antrean-buka-${it.key}`); expect(teks("hp-dua-hasil")).toContain("Budi"); await klik("antrean-tetap-kirim");
+  await klik(`antrean-buka-${it.key}`); expect(teks("hp-dua-hasil")).toContain("Budi"); await tunggu(650); await klik("antrean-pakai-saya");
   expect(kirim[0][1]).toMatchObject({ grade: "A", photos: [], seen: [BUDI.at] }); expect(pending()).toHaveLength(0);
 });
 
@@ -265,7 +270,7 @@ test("jenis dan letak cacat: boleh kosong, satu cacat dirinci tanpa mengubah jum
   expect(document.querySelectorAll('[data-testid^="hp-cacat-baris-"]')).toHaveLength(3);
   await klik("hp-cacat-baris-1"); await klik("hp-cacat-kode-KO");
   const letak = q("hp-cacat-letak"); await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(letak, "32,5"); letak.dispatchEvent(new Event("input", { bubbles: true })); }); await tunggu();
-  expect(teks("hp-cacat-baris-1")).toContain("Kotor, yard 32,5"); await klik("mobile-sub-back");
+  expect(teks("hp-cacat-baris-1")).toContain("KO · Kotor, yard 32,5"); await klik("mobile-sub-back");
   expect(teks("hp-poin-2-angka")).toBe("2"); expect(teks("hp-cacat-rinci")).toContain("1 dari 3");
   await klik("hp-periksa-grade-A"); await klik("hp-periksa-simpan");
   expect(kirim[0][1].defects).toEqual(expect.arrayContaining([{ point_value: 2, count: 1 }, { point_value: 2, count: 1, code: "KO", at_yard: 32.5 }, { point_value: 4, count: 1 }]));
@@ -276,4 +281,44 @@ test("roll dibuka dari SPK: layarnya mulai dari atas, bukan dari tempat gulir da
   await pasang(qc, { initialTab: "spk" }); const layar = document.querySelector(".m-main"); layar.scrollTop = 300;
   await klik("hp-spk-INS-1-buka"); await tunggu(80); expect(layar.scrollTop).toBe(0);
   await klik("hp-spk-periksa"); await tunggu(80); expect(layar.scrollTop).toBe(0);
+});
+
+// ── Putaran 3: yang dilihat di pembanding = yang tersimpan ───────────────────────────────────────────────────────────
+test("hasil sendiri menggantikan utuh: tidak ada catatan, putusan, yard per grade, atau foto Budi yang ikut dikirim", async () => {
+  await isiTanpaSinyal(); budiMenyimpan(); await tersambung(); await klik("hp-roll-RL-1"); await tunggu(650); await klik("hp-periksa-pakai-saya");
+  const { seen, part, photos, ...isi } = kirim[0][1];
+  expect(Object.keys(isi).sort()).toEqual(ISIAN.qc.map((x) => x.key).sort());
+  expect(isi).toMatchObject({ grade: "A", decision: "terima", remark: "", yard_split: {}, repair_note: "", defects: [{ point_value: 1, count: 1 }] }); expect(photos).toEqual([]);
+});
+
+test("hasil lain masuk selagi layar tergulir: dibawa ke pembanding, tombol bawah tidak pernah berubah menjadi tombol timpa", async () => {
+  await bukaRoll(); await klik("hp-periksa-grade-A"); const gulir = jest.fn(); Element.prototype.scrollIntoView = gulir;
+  budiMenyimpan(); await klik("hp-periksa-simpan"); expect(gulir).toHaveBeenCalled();
+  await klik("hp-periksa-lihat-beda"); await klik("hp-periksa-lihat-beda"); expect(kirim).toHaveLength(0);
+});
+
+test("bentrok dengan hasil sendiri dari layar lain tidak menyebut nama petugas itu sebagai orang lain", async () => {
+  await bukaRoll(); await klik("hp-periksa-grade-A");
+  http.defaults.adapter = async () => { const e = new Error("409"); e.response = { status: 409, headers: {}, data: { detail: { code: "BARIS_BERUBAH", message: "x", tercatat: { ...BUDI, by: "Mulyadi", sendiri: true } } } }; throw e; };
+  await klik("hp-periksa-simpan"); expect(teks("hp-dua-hasil")).toContain("Anda sudah memeriksa roll ini dari layar lain"); expect(teks("hp-dua-hasil")).not.toContain("Mulyadi");
+});
+
+test("roll yang ditahan: layar menyebut tahanannya tidak ikut lepas dan siapa yang bisa melepas", async () => {
+  meta = { ...META, pelepas_tahanan: { qc_4point: ["Kepala Gudang", "Manajer"] } }; dok = spk({ lines: [roll(1, { hold: true }), roll(2)] });
+  await bukaRoll(); expect(teks("hp-periksa-tahanan")).toBe("Roll ini sedang ditahan. Mengganti hasil tidak melepas tahanannya. Yang bisa melepas: Kepala Gudang atau Manajer, dengan alasan.");
+});
+
+test("isian tanpa kotak di HP disebut dan bisa dikosongkan", async () => {
+  dok = spk({ lines: [roll(1, { yard_split: { A: 40, B: 10 }, repair_note: "tambal" }), roll(2)] });
+  await bukaRoll(); expect(teks("hp-periksa-ikut")).toContain("yard per grade A 40 yard, B 10 yard; perbaikan tambal");
+  await klik("hp-periksa-ikut-kosongkan"); expect(q("hp-periksa-ikut")).toBeNull(); await klik("hp-periksa-grade-A"); await klik("hp-periksa-simpan");
+  expect(kirim[0][1]).toMatchObject({ yard_split: {}, repair_note: "" });
+});
+
+test("urutan rincian cacat tidak bergeser: dirinci, disimpan, lalu dibuka lagi", () => {
+  const awal = [{ point_value: 1, count: 2 }, { point_value: 2, count: 3 }];
+  const satuan = urai(awal); satuan[3] = { ...satuan[3], code: "KO", at_yard: 32.5 };
+  const simpan = gabung(satuan); expect(urai(simpan)).toEqual(satuan); expect(simpan).toHaveLength(4);
+  const tambah = urai(ubahCacat(simpan, 2, 1)); expect(tambah.slice(0, satuan.length)).toEqual(satuan); expect(tambah).toHaveLength(6);
+  expect(urai(ubahCacat(ubahCacat(simpan, 2, 1), 2, -1))).toEqual(satuan);
 });

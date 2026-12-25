@@ -10,11 +10,12 @@ import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
 import MediaLightbox from "../../../components/MediaLightbox";
 import { apiErrorText } from "../../../utils/apiError";
+import IkutTersimpan from "../../inspections/IkutTersimpan";
 import MdqCutBox from "../../inspections/MdqCutBox";
 import { ChipSaring, Subhalaman, useMuat } from "../bersama/bagian";
 import { DeretFoto, Foto, PilihanBesar } from "./bagianMutu";
 import { BawahIsian, CatatanIsian, KepalaRoll } from "./PeriksaRoll";
-import { kirimanMd } from "./isiRoll";
+import { kirimanMd, TITIPAN } from "./isiRoll";
 import useIsianRoll from "./useIsianRoll";
 
 const SKOR = [1, 2, 3, 4, 5].map((n) => ({ key: n, label: String(n) }));
@@ -42,14 +43,14 @@ export default function PeriksaMd({ user, doc, line, meta, urut, tombol, antre, 
     if (!isi.warna || !isi.handfeel) { setGalat(isi.warna ? "Pilih hasil handfeel dulu." : "Pilih hasil warna dulu."); return; }
     setSibuk(true);
     try { onTersimpan(await f.simpan(kirimanMd, timpa)); }
-    catch (e) { if (e.beda) document.querySelector(".m-main")?.scrollTo?.(0, 0); else setGalat(apiErrorText(e, e.message || "Hasil roll ini belum tersimpan. Coba lagi.")); setSibuk(false); }
+    catch (e) { if (!e.beda) setGalat(apiErrorText(e, e.message || "Hasil roll ini belum tersimpan. Coba lagi.")); setSibuk(false); }
   };
 
   return (
     <Subhalaman judul={line.roll_no || "Warna dan handfeel"} onTutup={onTutup} testId="hp-periksa-md">
       <KepalaRoll line={line} urut={urut} />
       {pemilih}
-      <CatatanIsian f={f} antre={antre} doc={doc} line={line} kiriman={f.lain ? kirimanMd(isi, { foto: false }) : null} />
+      <CatatanIsian f={f} antre={antre} doc={doc} line={line} meta={meta} kiriman={f.lain ? kirimanMd(isi) : null} sibuk={sibuk} onSimpan={simpan} onTersimpan={onTersimpan} />
       <div className="grid grid-cols-2 gap-3" data-testid="hp-md-banding">
         <Kotak judul={contoh[ke]?.asal || "Contoh yang disetujui"} testId="hp-md-contoh">
           {contoh[ke] ? <AttachmentThumb item={contoh[ke]} fill onOpen={() => setBesar(true)} testId="hp-md-contoh-foto" />
@@ -64,15 +65,16 @@ export default function PeriksaMd({ user, doc, line, meta, urut, tombol, antre, 
       <DeretFoto judul="Foto kain" doc={doc} line={line} foto={isi.foto} maks={meta?.max_photos || 0} onTambah={f.tambahFoto} onHapus={f.hapusFoto} onGalat={setGalat} testId="hp-md-foto" />
       <PilihanBesar judul="Warna" pilihan={meta?.color_results || []} nilai={isi.warna} onPilih={(v) => ubah({ warna: v })} testId="hp-md-warna" />
       <PilihanBesar judul="Handfeel" pilihan={meta?.handfeel_results || []} nilai={isi.handfeel} onPilih={(v) => ubah({ handfeel: v })} testId="hp-md-handfeel" />
-      {ditahan && <p className="notice-bar warning" data-testid="hp-md-ditahan"><span>Roll ini akan ditahan dan belum boleh masuk rak sampai tahanannya dilepas.</span></p>}
+      {ditahan && !line.hold && <p className="notice-bar warning" data-testid="hp-md-ditahan"><span>Roll ini akan ditahan dan belum boleh masuk rak sampai tahanannya dilepas.</span></p>}
       <div><p className="field-label">Skor handfeel, boleh kosong</p>
         <ChipSaring label="Skor handfeel" testId="hp-md-skor" pilihan={SKOR} nilai={isi.skor} onPilih={(v) => ubah((x) => ({ skor: x.skor === v ? 0 : v }))} /></div>
       <label className="block"><span className="field-label">Catatan</span>
         <textarea className="kn-input-touch" rows={2} value={isi.catatan} onChange={(e) => ubah({ catatan: e.target.value })} placeholder="Contoh: lebih tua di 2 meter awal" data-testid="hp-md-catatan" /></label>
       {line.roll_id && <div className="m-card p-3"><MdqCutBox doc={doc} line={line} /></div>}
+      <IkutTersimpan part="md_quality" isi={isi.titipan || {}} kunci={TITIPAN.md_quality} onKosongkan={() => ubah({ titipan: {} })} testId="hp-md-ikut" />
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-md-galat" />
       {besar && <MediaLightbox items={contoh} index={ke} onClose={() => setBesar(false)} testId="hp-md-contoh-besar" />}
-      <BawahIsian f={f} tombol={tombol} sibuk={sibuk} onSimpan={simpan} onTercatat={() => { f.pakaiTercatat(); onTersimpan({ tercatat: true }); }} testId="hp-md" />
+      <BawahIsian f={f} tombol={tombol} sibuk={sibuk} onSimpan={simpan} testId="hp-md" />
     </Subhalaman>
   );
 }
