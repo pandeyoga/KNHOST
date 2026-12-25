@@ -307,5 +307,6 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   (`dilihat`); berbeda dari yang tersimpan = 409 dengan angka terbaru. Pintu `services/simpan_usang.py`, layar `useSimpanUsang`. Pemeriksa:
   `scripts/guardrails/verify_simpan_usang.py` (daftar BELUM hanya boleh mengecil). Uji: `tests_mem/test_GB_P1-C_*.py`.
 - **INV-CASH-03 — uang yang batal mundur di semua tempat, tepat sekali.** Batal kas hanya lewat `services/kas_void_klaim.py`; kas yang sudah
-  cocok dengan mutasi bank tidak bisa dibatalkan. Saldo (titipan, uang muka) berkurang dulu, baru kas atau pelunasannya ditulis. Pemeriksa:
+  cocok dengan mutasi bank tidak bisa dibatalkan. Saldo (titipan, uang muka) berkurang dulu, baru kas atau pelunasannya ditulis. Kelebihan bayar pemasok yang
+  sudah jadi uang muka ikut ditarik lewat `services/uang_muka_mundur.py`; sudah dipakai = 409. Pemeriksa:
   `scripts/guardrails/verify_uang_mundur.py`. Uji: `tests_mem/test_GB_P1-F_*.py`.

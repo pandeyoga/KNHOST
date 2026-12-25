@@ -19,6 +19,7 @@ Catatan lengkap: `LOG.md` dan `KEPUTUSAN.md`.
 | 9 | Bulan ditutup berurutan, termasuk tutup tahunan | Bulan Maret tidak bisa ditutup sebelum Februari | Pengaturan |
 | 10 | Kas yang sudah cocok dengan mutasi bank tidak bisa dibatalkan | Pencocokannya dibuka dulu | Kode |
 | 11 | Ongkir belum ditagihkan ke pelanggan | Menunggu jawaban PPN ongkir dari konsultan pajak | Pengaturan per PT |
+| 27 | Pembayaran ke pemasok tidak bisa dibatalkan bila kelebihannya sudah dipakai sebagai uang muka | Pemakaiannya dibatalkan dulu; layar menyebut dokumennya | Kode |
 
 ## Stok dan pengiriman
 
