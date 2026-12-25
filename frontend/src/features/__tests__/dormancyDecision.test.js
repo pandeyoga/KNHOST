@@ -168,7 +168,7 @@ test("lencana kartu 360: hanya bila ada kasus terbuka", async () => {
   mockGet.mockResolvedValueOnce({ data: { id: "cdc_1", days_without_order: 62, batas: 60 } });
   await mount(<DormancyBadge customerId="c1" />);
   expect(mockGet).toHaveBeenCalledWith("/api/customers/c1/dormancy-case");
-  expect(teks(q("dormancy-badge"))).toBe("Tanpa belanja 62 hari — menunggu keputusan");
+  expect(teks(q("dormancy-badge"))).toBe("Tanpa belanja 62 hari, menunggu keputusan");
   mockGet.mockResolvedValueOnce({ data: null });
   await mount(<DormancyBadge customerId="c2" />);
   expect(document.body.querySelectorAll('[data-testid="dormancy-badge"]').length).toBe(1);

@@ -133,7 +133,7 @@ function ProductPickerModal({ stage, selectedId, onClose, onPick, supplierId = "
 
   return (
     <FormModal open onClose={onClose} testId="product-select-modal" icon={Package} title="Pilih barang" subtitle={stage ? `Tahap ${namaTahap(stage)}` : ""} dirty={false}>
-      <SearchInput testId="product-select-search" placeholder="Cari SKU, nama, kategori, atau warna" value={q} onChange={setQ} className="mb-2 w-full" />
+      <SearchInput testId="product-select-search" placeholder="Cari SKU, nama, kategori, atau warna" value={q} onChange={setQ} className="mb-2 !max-w-none" />
       {loading && rows.length === 0 ? <EmptyState kind="loading" what="barang" compact />
         : error ? <EmptyState kind="error" what="barang" text={error} onRetry={() => muat(q.trim(), 1)} compact testId="product-select-error" />
         : tampil.length === 0 && !hasMore ? (

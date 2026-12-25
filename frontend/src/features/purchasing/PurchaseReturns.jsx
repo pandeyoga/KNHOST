@@ -474,7 +474,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
                           <KNSelect aria-label={`Kondisi barang ${i + 1}`} value={it.condition} onValueChange={(v) => updateItem(i, { condition: v })} className="field w-full"
                             options={[{ value: "damaged", label: "Rusak" }, { value: "ok", label: "Baik" }]} />
                         )}</div>
-                      <IconButton icon={Trash2} label={`Hapus barang ${i + 1}`} className="hidden text-kn-danger-text sm:inline-flex" onClick={() => hapusBarang(i)} />
+                      <div className="hidden sm:block"><IconButton icon={Trash2} label={`Hapus barang ${i + 1}`} className="text-kn-danger-text" onClick={() => hapusBarang(i)} /></div>
                     </div>
 
                     {/* Retur presisi: pilih roll/lot spesifik */}
@@ -482,7 +482,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
                       <Button kecil icon={Layers} testId={`return-pick-rolls-${i}`} disabled={!it.product_id} onClick={() => it.product_id && setRollPicker({ itemIndex: i })}>
                         {picked ? `${picked} roll dipilih` : "Pilih roll"}</Button>
                       {picked > 0 && <Button jenis="teks" kecil testId={`return-clear-rolls-${i}`} onClick={() => clearRolls(i)}>Kosongkan roll</Button>}
-                      <Button jenis="teks" kecil className="ml-auto text-kn-danger-text sm:hidden" onClick={() => hapusBarang(i)}>Hapus barang</Button>
+                      <div className="ml-auto sm:hidden"><Button jenis="teks" kecil onClick={() => hapusBarang(i)}>Hapus barang</Button></div>
                       {picked > 0 && (
                         <p className="w-full text-fs-12 text-kn-text-2">
                           {it.rolls.slice(0, 6).map((r, n) => (
@@ -627,7 +627,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
 
 /** Label isian per barang; di layar lebar labelnya ada di kepala kolom. */
 function LabelHp({ children }) {
-  return <span className="field-label sm:hidden">{children}</span>;
+  return <div className="sm:hidden"><span className="field-label">{children}</span></div>;
 }
 
 function Field({ label, req, children }) {

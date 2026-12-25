@@ -47,13 +47,13 @@ export const FamilyInfoTab = ({ family, caps, onPolicy, onArchive, summary = nul
     </section>
     <section className="info-card">
       <h2 data-testid="family-base-fabric-title">Kain dasar (master data)</h2>
-      <p data-testid="family-base-fabric-text">{family.base_fabric_name ? `${family.base_fabric_name}${family.base_fabric_sku_prefix ? ` · ${family.base_fabric_sku_prefix}` : ""}` : "Tidak ada — produk tidak bersumber dari kain master data lain."}</p>
+      <p data-testid="family-base-fabric-text">{family.base_fabric_name ? `${family.base_fabric_name}${family.base_fabric_sku_prefix ? ` · ${family.base_fabric_sku_prefix}` : ""}` : "Tidak ada, produk tidak bersumber dari kain master data lain."}</p>
       {/* G2-E (O11-2) — kain dasar pengganti terdaftar (rantai artikel). */}
       {(family.base_fabric_alts || []).length > 0 && <p data-testid="family-base-fabric-alts-text">Pengganti terdaftar: {family.base_fabric_alts.map(a => a.name || "Induk tanpa nama").join(", ")}</p>}
     </section>
     <section className="info-card">
       <h2 data-testid="family-axis-title">Atribut varian</h2>
-      {family.axes.length ? family.axes.map(a => <div key={a.key} className="axis-row" data-testid={`family-axis-info-${a.key}`}><b>{axisLabel(a)}</b><span className="axis-chips">{a.options.map(o => <span key={o.code} className="catalog-swatch">{o.hex && <i style={{ background: o.hex }} />}{o.label}<small>{o.code}</small></span>)}</span></div>) : <p className="text-fs-13 text-kn-text-2">Induk satu varian — belum ada atribut.</p>}
+      {family.axes.length ? family.axes.map(a => <div key={a.key} className="axis-row" data-testid={`family-axis-info-${a.key}`}><b>{axisLabel(a)}</b><span className="axis-chips">{a.options.map(o => <span key={o.code} className="catalog-swatch">{o.hex && <i style={{ background: o.hex }} />}{o.label}<small>{o.code}</small></span>)}</span></div>) : <p className="text-fs-13 text-kn-text-2">Induk satu varian. Belum ada atribut.</p>}
     </section>
   </div>
   <div className="flex flex-wrap gap-2 pt-2">

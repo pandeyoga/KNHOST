@@ -35,7 +35,7 @@ import { accountText } from "../../pos/CheckoutPaymentDestination";
 import { askConfirm } from "../../../services/confirmService";
 import { ALASAN_MIN, createReport, createTitipanReport, isLebihSisa, proofProblem, uploadProof } from "./payReportApi";
 
-export const PESAN_BUKTI_BELUM = "Bukti belum terunggah — unggah ulang dari daftar laporan.";
+export const PESAN_BUKTI_BELUM = "Bukti belum terunggah. Unggah ulang dari daftar laporan.";
 
 export default function LaporBayarDialog({ order, shortfall = 0, camera = false, onClose, onDone, titipan = null }) {
   const entityId = titipan?.entityId || order?.entity_id || "";
@@ -109,7 +109,7 @@ export default function LaporBayarDialog({ order, shortfall = 0, camera = false,
     if (!date) return "Isi tanggal transfer.";
     if (!method) return "Pilih cara bayar.";
     if (accounts.loading) return "Memuat rekening penerima…";
-    if (!accounts.rows.length) return "Belum ada rekening penerimaan untuk cara bayar ini — minta Finance mengaturnya di Kas & Bank.";
+    if (!accounts.rows.length) return "Belum ada rekening penerimaan untuk cara bayar ini. Minta Finance mengaturnya di Kas & Bank.";
     if (!accountId) return "Pilih rekening tujuan.";
     if (needRef && !reference.trim()) return `Isi nomor referensi (wajib untuk ${methodRow?.name || "cara bayar ini"}).`;
     if (beda && mismatchNote.trim().length < ALASAN_MIN) return "Isi alasan rekening berbeda dari instruksi bayar pesanan.";

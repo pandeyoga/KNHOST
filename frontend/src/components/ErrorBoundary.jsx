@@ -23,7 +23,7 @@ export default class ErrorBoundary extends Component {
       <div data-testid="view-error-boundary" className="m-6 rounded-lg bg-kn-danger-soft p-5">
         <p className="text-fs-14 font-bold text-kn-danger-text">Layar ini gagal ditampilkan</p>
         <p className="mt-1 text-fs-13 text-kn-neutral">
-          Terjadi kesalahan saat merender halaman. Menu lain tetap bisa dipakai — pindah halaman atau coba lagi.
+          Terjadi kesalahan saat merender halaman. Menu lain tetap bisa dipakai. Pindah halaman atau coba lagi.
         </p>
         <p data-testid="view-error-message" className="mt-2 break-all font-mono text-fs-12 text-kn-text-2">
           {String(this.state.error?.message || this.state.error)}

@@ -129,7 +129,7 @@ test("form kwitansi: rekening penerima dari instruksi pesanan; beda instruksi â†
   await pick(q("ar-receipt-account"), "rek_a2");
   expect(q("ar-receipt-mismatch").textContent).toContain("Tidak sesuai instruksi bayar pesanan KSC/SO-0001 (BCA 123-456-7890 a.n. PT Kain Suka Cita)");
   expect(q("ar-receipt-submit").disabled).toBe(true);
-  expect(q("ar-receipt-account-reason").textContent).toBe("Isi catatan alasan â€” rekening berbeda dari instruksi bayar pesanan.");
+  expect(q("ar-receipt-account-reason").textContent).toBe("Isi catatan alasan. Rekening berbeda dari instruksi bayar pesanan.");
   await type(q("ar-receipt-mismatch-note"), "Pelanggan salah transfer");
   await type(q("ar-receipt-reference"), "TRX-1");
   expect(q("ar-receipt-submit").disabled).toBe(false);

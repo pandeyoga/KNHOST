@@ -35,7 +35,7 @@ export function SupersedeHintList({ hints = [], pickable = [], onPick, testId = 
         const target = t && pickMap.get(t.id);
         return (
           <div key={h.product_id} data-testid={`${testId}-${h.sku}`} className="flex flex-wrap items-center gap-1.5">
-            <span>SKU <b className="font-mono">{h.sku}</b> {t ? <>digantikan oleh <b className="font-mono">{t.sku}</b>{t.name ? ` — ${t.name}` : ""}</> : "sudah digantikan (pengganti tidak ditemukan)"}.</span>
+            <span>SKU <b>{h.sku}</b> {t ? <>digantikan oleh <b>{t.sku}</b>{t.name ? ` — ${t.name}` : ""}</> : "sudah digantikan (pengganti tidak ditemukan)"}.</span>
             {target && onPick && (
               <button type="button" data-testid={`${testId}-pick-${t.sku}`} className="secondary-button !py-0.5 text-fs-12" onClick={() => onPick(target)}>
                 <ArrowRight size={12} /> Pilih {t.sku}

@@ -185,13 +185,13 @@ export default function ReturnSettleModal({ ret, open, onClose, onSettle }) {
   const labelOutcome = OUTCOMES.find((o) => o.value === outcome)?.label || outcome;
   const KOLOM = [
     { key: "ikut", header: "Sertakan", mobile: "badge", render: ({ it, i }) => (
-      <label className="inline-flex min-h-touch items-center gap-1.5"><input type="checkbox" data-testid={`settle-include-${i}`} aria-label={`Sertakan ${it.product_name || it.product_id}`}
+      <label className="inline-flex min-h-touch items-center gap-1.5"><input type="checkbox" data-testid={`settle-include-${i}`} aria-label={`Sertakan ${it.product_name || "barang tanpa nama"}`}
         checked={decisions[i].include} onChange={(e) => upd(i, { include: e.target.checked })} /><span className="sm:hidden">Sertakan</span></label>
     ) },
-    { key: "produk", header: "Barang", mobile: "title", wrap: true, render: ({ it }) => it.product_name || it.product_id },
+    { key: "produk", header: "Barang", mobile: "title", wrap: true, render: ({ it }) => it.product_name || "Barang tanpa nama" },
     { key: "retur", header: "Jumlah retur", align: "right", render: ({ it }) => <QtyDual rolls={it.qty_rolls} measure={it.quantity_returned} unit={it.unit} compact /> },
     { key: "selesai", header: "Diselesaikan", align: "right", render: ({ it, i }) => (
-      <input data-testid={`settle-qty-${i}`} aria-label={`Jumlah diselesaikan ${it.product_name || it.product_id}`} type="number" min="0" max={it.quantity_returned}
+      <input data-testid={`settle-qty-${i}`} aria-label={`Jumlah diselesaikan ${it.product_name || "barang tanpa nama"}`} type="number" min="0" max={it.quantity_returned}
         className="field w-28 text-right tabular-nums" disabled={!decisions[i].include}
         value={decisions[i].settle_qty} onChange={(e) => upd(i, { settle_qty: e.target.value })} />
     ) },

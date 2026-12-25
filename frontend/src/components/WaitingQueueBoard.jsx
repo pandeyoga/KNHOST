@@ -88,7 +88,7 @@ export default function WaitingQueueBoard({
       const res = await axios.get(`${API}/approvals/queue-board/${board.key}`, { params });
       setFullRows(res.data?.rows || []);
     } catch (e) {
-      setFullError("Gagal memuat baris lainnya — menampilkan yang sudah dimuat.");
+      setFullError("Gagal memuat baris lainnya. Menampilkan yang sudah dimuat.");
     } finally { setFullLoading(false); }
   }
 

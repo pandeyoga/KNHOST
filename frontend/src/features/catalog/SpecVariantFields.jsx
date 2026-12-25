@@ -73,7 +73,7 @@ export const SpecVariantFields = ({ initial, onChange, onInherit, mode = "create
     const invalid = initial?.productId && !target ? "SKU tujuan tidak ditemukan dalam induk ini."
       : axes.some(a => !a.options.some(o => o.code === options[a.key])) ? "Pilih seluruh atribut varian."
       : !initial?.productId && isTaken(target)
-        ? `Kombinasi ini sudah menjadi SKU ${target.sku} — pilih nilai lain, ambil warna baru dari labdip, atau uji ulang SKU itu.` : "";
+        ? `Kombinasi ini sudah menjadi SKU ${target.sku}, pilih nilai lain, ambil warna baru dari labdip, atau uji ulang SKU itu.` : "";
     const option = key => axes.find(a => a.key === key)?.options.find(o => o.code === options[key]);
     const color = option("color"), width = option("lebar"), grade = option("grade");
     const usedNew = Object.fromEntries(Object.entries(nv).filter(([k, v]) => options[k] === v.code));
@@ -177,7 +177,7 @@ export const SpecVariantFields = ({ initial, onChange, onInherit, mode = "create
               <button key={c.color_id} type="button" data-testid={`spec-labdip-color-${c.color_id}`} onClick={() => pickLabdipColor(c)}
                 className="flex items-center gap-2 rounded px-1.5 py-1 text-left hover:bg-kn-action-soft">
                 <span className="inline-block h-3 w-3 rounded-full border border-kn-divider" style={{ background: c.hex || "#fff" }} />
-                <span className="font-mono">{c.code}</span> {c.name}{c.pantone_code ? ` · ${c.pantone_code}` : ""} <span className="text-kn-text-2">({c.sample_number})</span>
+                <span>{c.code}</span> {c.name}{c.pantone_code ? ` · ${c.pantone_code}` : ""} <span className="text-kn-text-2">({c.sample_number})</span>
               </button>
             ))}
           </div>

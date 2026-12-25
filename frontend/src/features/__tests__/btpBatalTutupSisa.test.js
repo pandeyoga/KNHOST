@@ -34,7 +34,7 @@ async function render(el) {
 }
 
 const PESANAN = { id: "so_1", number: "KSC/SO-00100", paid_total: 5000000, status: "partially_shipped" };
-const MENUNGGU = "Permintaan diajukan — menunggu persetujuan.";
+const MENUNGGU = "Permintaan diajukan, menunggu persetujuan.";
 
 beforeEach(() => {
   mockGet.mockReset(); mockPost.mockReset();

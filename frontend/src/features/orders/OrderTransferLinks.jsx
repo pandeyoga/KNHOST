@@ -27,7 +27,7 @@ export default function OrderTransferLinks({ orderId }) {
           <StatusBadge status={t.status} />
         </div>
       ))}
-      <p className="text-fs-12 text-kn-text-2">Barang tiba di gudang tujuan belum berarti terkirim ke pelanggan — lihat surat jalan di bawah.</p>
+      <p className="text-fs-12 text-kn-text-2">Barang tiba di gudang tujuan belum berarti terkirim ke pelanggan. Lihat surat jalan di bawah.</p>
     </div>
   );
 }

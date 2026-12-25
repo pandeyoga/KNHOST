@@ -72,7 +72,7 @@ function BaseFabricDialog({ value, excludeId, testId, onClose, onPick, allowedId
               <span className="block text-fs-12 text-kn-text-2">{t.category} · {t.fabric_type || "—"} · {t.motif || "—"} · {t.stage || "—"}</span>
               <span className="block text-fs-12 text-kn-text-2">{t.gramasi ? `${t.gramasi} gsm` : "— gsm"} · {t.lebar ? `lebar ${t.lebar} m` : "lebar —"} · {t.variant_count || 0} SKU</span>
             </span>
-            <span className="flex shrink-0 items-center gap-1 font-mono text-fs-12 text-kn-text-2">{t.sku_prefix}{value === t.id && <Check size={13} className="text-kn-action" />}</span>
+            <span className="flex shrink-0 items-center gap-1 text-fs-12 text-kn-text-2">{t.sku_prefix}{value === t.id && <Check size={13} className="text-kn-action" />}</span>
           </button>;
           })}
         </div>

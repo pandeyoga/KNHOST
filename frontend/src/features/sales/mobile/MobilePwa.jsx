@@ -183,7 +183,7 @@ export function MobilePushCard({ compact = false }) {
           <p className="text-fs-14 font-semibold">Notifikasi HP</p>
           <p className="text-fs-14 m-muted" data-testid="m-push-status">
             {!supported ? "Peramban ini belum mendukung notifikasi HP." : iosNeedsInstall && !active ? "Di iPhone: pasang aplikasi ke layar utama dulu (iOS 16.4+)." :
-              active ? "Aktif — pesanan, persetujuan & giliran Anda muncul walau aplikasi ditutup." : perm === "denied" ? "Diblokir di pengaturan peramban." : "Belum aktif di perangkat ini."}
+              active ? "Aktif. Pesanan, persetujuan & giliran Anda muncul walau aplikasi ditutup." : perm === "denied" ? "Diblokir di pengaturan peramban." : "Belum aktif di perangkat ini."}
           </p>
         </div>
       </div>
@@ -192,7 +192,7 @@ export function MobilePushCard({ compact = false }) {
       )}
       {explain && perm !== "denied" && (
         <div className="mt-2.5 rounded-xl bg-kn-action-soft p-2.5" data-testid="m-push-explain">
-          <p className="text-fs-14 text-kn-text">Anda akan diberi tahu saat pesanan perlu ditindak, harga khusus diputus, permintaan internal diproses, atau ada tagihan jatuh tempo — tanpa harus membuka aplikasi. Setelah ini peramban akan meminta izin.</p>
+          <p className="text-fs-14 text-kn-text">Anda akan diberi tahu saat pesanan perlu ditindak, harga khusus diputus, permintaan internal diproses, atau ada tagihan jatuh tempo, tanpa harus membuka aplikasi. Setelah ini peramban akan meminta izin.</p>
           <div className="mt-2 flex gap-2">
             <button className="secondary-button flex-1 py-2 text-fs-14" onClick={() => setExplain(false)} data-testid="m-push-explain-later">Nanti</button>
             <button className="primary-button flex-1 py-2 text-fs-14" disabled={busy} onClick={enable} data-testid="m-push-explain-continue">{busy ? "Memproses…" : "Lanjutkan"}</button>

@@ -56,7 +56,7 @@ export default function OrderPaymentInstructionCard({ order }) {
   const salin = async () => {
     const ok = await salinTeks(state.data?.text || "");
     setFlash(ok ? { ok: true, text: PESAN_DISALIN }
-      : { ok: false, text: "Instruksi bayar gagal disalin — pilih teksnya di dokumen lalu salin manual." });
+      : { ok: false, text: "Instruksi bayar gagal disalin. Pilih teksnya di dokumen lalu salin manual." });
   };
 
   return (
@@ -90,7 +90,7 @@ export default function OrderPaymentInstructionCard({ order }) {
                   </div>
                   <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-kn-text-2">
                     <span>Jatuh tempo: {it.due_label}</span>
-                    <span>Kode bayar: <b className="font-mono text-kn-text" data-testid={`order-pay-code-${it.pay_code}`}>{it.pay_code}</b></span>
+                    <span>Kode bayar: <b className="text-kn-text" data-testid={`order-pay-code-${it.pay_code}`}>{it.pay_code}</b></span>
                   </div>
                 </li>
               ))}

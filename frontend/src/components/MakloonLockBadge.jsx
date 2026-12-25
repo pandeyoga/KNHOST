@@ -36,7 +36,7 @@ export function MakloonLockBadge({ roll, unit, className = "" }) {
   return (
     <StatusBadge status="makloon_reserved" domain="roll" className={className}
       testId={`roll-makloon-lock-${roll.id}`}
-      title={`${formatQty(lk.qty)} ${u} dikunci untuk makloon${docs ? ` (${docs})` : ""} — tidak bisa dijual, `
+      title={`${formatQty(lk.qty)} ${u} dikunci untuk makloon${docs ? ` (${docs})` : ""}, tidak bisa dijual, `
         + "dipindah, atau dipakai dokumen lain sampai dikirim ke mitra atau cadangannya dilepas."}
       label={`Dicadangkan makloon${docs ? ` · ${docs}` : ""}${part}`} />
   );

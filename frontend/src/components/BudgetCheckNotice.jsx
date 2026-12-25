@@ -51,7 +51,7 @@ export function BudgetPreview({ entityId = "", source = "cash_out", category = "
   const cls = off ? "info" : (res.blocked ? "danger" : (res.over || res.warning ? "warning" : "success"));
   const judul = off ? "Pemeriksaan anggaran mati"
     : res.blocked ? "Akan ditolak: melampaui anggaran"
-      : res.over ? "Melampaui anggaran — tetap bisa disimpan dengan peringatan"
+      : res.over ? "Melampaui anggaran, tetap bisa disimpan dengan peringatan"
         : res.warning ? "Mendekati batas anggaran" : "Masih dalam anggaran";
   return (
     <div className={`notice-bar ${cls} items-start`} role="status" data-testid={testId}>

@@ -43,7 +43,7 @@ test("Periksa & lepas pesanan CBD belum dibayar: pesan menunggu bayar, tanpa gal
   await act(async () => { q("verify-submit").click(); });
   await tick();
   expect(apiCalls.some(([m, url]) => m === "post" && url === "/api/sales-orders/so1/review-release")).toBe(true);
-  expect(msg).toBe("SO-CBD diperiksa — menunggu pembayaran dicek Finance; dilepas ke gudang otomatis sesudah bayar "
+  expect(msg).toBe("SO-CBD diperiksa, menunggu pembayaran dicek Finance; dilepas ke gudang otomatis sesudah bayar "
     + "diterima.");
   expect(res.released).toBe(false);
   expect(document.body.textContent).not.toMatch(/Gagal memeriksa/);

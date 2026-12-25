@@ -68,7 +68,7 @@ export default function EmptyState({
     const specific = /^Anda tidak punya/.test(why) && !/untuk tindakan ini/.test(why);
     const first = specific ? (why.match(/^[^.]*\./) || [why])[0] : "";
     head = head || first || `Anda tidak punya akses ke ${what}.`;
-    body = body ?? "Ini bukan daftar kosong — akun Anda tidak berhak melihat data ini. Minta admin menambah izin bila diperlukan.";
+    body = body ?? "Ini bukan daftar kosong. Akun Anda tidak berhak melihat data ini. Minta admin menambah izin bila diperlukan.";
   }
   const node = (
     <div className={`kn-empty is-${k}${compact ? " kn-empty-compact" : ""}`} data-testid={testId} data-kind={k}

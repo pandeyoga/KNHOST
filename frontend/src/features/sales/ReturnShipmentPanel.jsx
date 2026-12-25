@@ -142,7 +142,7 @@ export default function ReturnShipmentPanel({ ret, canEdit, onChanged }) {
               {rolls.map((r) => (
                 <li key={r.rid} className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-fs-12 ${
                   r.loc ? "border-kn-success-text bg-kn-success-soft text-kn-success-text" : "border-kn-divider bg-white text-kn-text-2"}`}>
-                  <span className="font-mono font-semibold">{r.no}</span>
+                  <span className="font-semibold">{r.no}</span>
                   {r.loc ? `· ${STAGE[r.loc.stage] || r.loc.stage}${r.loc.warehouse_name ? ` @ ${r.loc.warehouse_name}` : ""}` : "· belum discan"}
                 </li>
               ))}

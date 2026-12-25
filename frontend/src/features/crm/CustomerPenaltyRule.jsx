@@ -10,26 +10,21 @@
  *    bagian (tombol "Coba lagi").
  */
 import { useCallback, useEffect, useState } from "react";
-import { BadgeCheck, Building2, CalendarClock, UserCog } from "lucide-react";
+import { CalendarClock } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
 import { can } from "../../config/roles";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatDate } from "../../utils/formatters";
 import { BASE_LABEL } from "../finance/payments/penaltyRuleUi";
+import StatusBadge from "../../components/StatusBadge";
 
 const MODE_LABEL = { draft: "Usulan denda (belum berjurnal)", auto: "Langsung terbit (berjurnal)", off: "Tidak ada denda" };
 const pct = (v) => `${String(Number(v || 0)).replace(".", ",")} %`;
 
 function OriginPill({ source, testId }) {
   const khusus = source === "pelanggan";
-  const Icon = khusus ? UserCog : Building2;
-  return (
-    <span className={`status-pill ${khusus ? "bg-kn-action-soft text-kn-action" : "bg-kn-neutral-soft text-kn-neutral"}`}
-      data-testid={testId} data-source={source}>
-      <Icon size={12} aria-hidden="true" />{khusus ? "khusus pelanggan" : "ikut PT"}
-    </span>
-  );
+  return <StatusBadge status={source} tone={khusus ? "info" : "neutral"} icon={khusus ? "tag" : "circle"} label={khusus ? "khusus pelanggan" : "ikut PT"} testId={testId} />;
 }
 
 /** Baris yang tampil: [kunci uji, label, nilai, asal]. */
@@ -81,9 +76,7 @@ export default function CustomerPenaltyRule({ customerId, entityId, currentUser,
         <>
           {data.waiver && (
             <div className="mb-2 flex flex-wrap items-center gap-2" data-testid="customer-penalty-waiver">
-              <span className="status-pill status-done" data-testid="customer-penalty-waiver-badge">
-                <BadgeCheck size={12} aria-hidden="true" />Bebas denda s.d. {formatDate(data.waiver.valid_until)}
-              </span>
+              <StatusBadge tone="success" icon="check" label={`Bebas denda s.d. ${formatDate(data.waiver.valid_until)}`} testId="customer-penalty-waiver-badge" />
               <span className="text-fs-12 text-kn-text-2">Alasan: {data.waiver.reason}</span>
             </div>
           )}
@@ -91,7 +84,7 @@ export default function CustomerPenaltyRule({ customerId, entityId, currentUser,
             <p className="mb-2 flex items-start gap-1.5 rounded-lg bg-kn-warning-soft px-3 py-2 text-fs-12 text-kn-warning-text"
               data-testid="customer-penalty-expired">
               <CalendarClock size={14} aria-hidden="true" className="mt-0.5 shrink-0" />
-              Bebas denda berakhir {data.expired_waiver.valid_until ? formatDate(data.expired_waiver.valid_until) : "—"} — sekarang ikut PT.
+              Bebas denda berakhir {data.expired_waiver.valid_until ? formatDate(data.expired_waiver.valid_until) : "—"}, sekarang ikut PT.
             </p>
           )}
           <dl className="divide-y divide-kn-divider rounded-lg border border-kn-divider" data-testid="customer-penalty-rows">

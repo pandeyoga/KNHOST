@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { Upload, UserCheck } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import EmptyState from "../../components/EmptyState";
 import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
 import KNDatePicker from "../../components/KNDatePicker";
@@ -115,7 +116,7 @@ export default function SpecialOrderCustomerApprovalPanel({ order, canEdit, onUp
       )}
       {!mode && <ErrorNotice message={err} testId="od-customer-upload-error" />}
 
-      {history.length === 0 ? <p className="text-kn-text-2" data-testid="od-customer-history-empty">Belum ada keputusan yang dicatat.</p> : (
+      {history.length === 0 ? <EmptyState compact title="Belum ada keputusan yang dicatat." testId="od-customer-history-empty" /> : (
         <ol className="divide-y divide-kn-divider border-t border-kn-divider" data-testid="od-customer-history">
           {[...history].reverse().map((d) => (
             <li key={d.id} className="space-y-1 py-2" data-testid={`od-customer-decision-${d.id}`}>

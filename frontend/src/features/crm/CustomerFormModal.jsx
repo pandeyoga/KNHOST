@@ -368,7 +368,7 @@ export default function CustomerFormModal({
               ) : (
                 <p className="sm:col-span-2 text-fs-12 text-kn-text" data-testid="customer-status" data-readonly="true">
                   Status: <b>{initialStatus === "blocked" ? "Diblokir (data lama)" : "Digabung ke pelanggan lain"}</b>
-                  {initialStatus === "blocked" ? " — blokir kredit kini diubah lewat pengajuan di tab Kredit." : ""}
+                  {initialStatus === "blocked" ? ", blokir kredit kini diubah lewat pengajuan di tab Kredit." : ""}
                 </p>
               )}
               <p className="sm:col-span-2 text-fs-12 text-kn-text-2" data-testid="customer-credit-note">
@@ -402,7 +402,7 @@ export default function CustomerFormModal({
 
       {/* ── 3. Sales penanggung jawab — orang KITA yang memegang pelanggan ── */}
       <FormSection number={3} title="Sales penanggung jawab (internal)" testId="customer-section-sales" required={!isEdit && isManager}
-        subtitle="Sales KN yang memegang pelanggan ini — menentukan kepemilikan data, target, dan insentif.">
+        subtitle="Sales KN yang memegang pelanggan ini. Menentukan kepemilikan data, target, dan insentif.">
         <div className="grid gap-2">
           {isSales && !isEdit ? (
             <p className="rounded-md bg-kn-success-soft px-3 py-2 text-fs-12 text-kn-success-text" data-testid="customer-assigned-sales-self">

@@ -118,7 +118,7 @@ export default function OrderJourneyPanel({ orderId, orderNumber, currentUser })
             <p data-testid="journey-advance-note"
                className="mx-3 mb-3 rounded-lg bg-kn-action-soft px-3 py-2 text-fs-12 text-kn-action">
               <span className="font-semibold">Uang muka {formatCurrency(data.advance_unrecognized)}</span> tertahan sebagai
-              kewajiban (2-1400 Uang Muka Pelanggan) — pendapatan diakui saat barang dikirim.
+              kewajiban (2-1400 Uang Muka Pelanggan). Pendapatan diakui saat barang dikirim.
             </p>
           )}
 
@@ -161,7 +161,7 @@ export default function OrderJourneyPanel({ orderId, orderNumber, currentUser })
 
           {/* F-08 — dokumen tagihan resmi: Faktur Komersial (PDF dari SO), tersedia sejak Surat Jalan pertama */}
           <div className="mx-3 my-2 rounded-lg border border-kn-divider px-3 py-2" data-testid="journey-commercial-invoice">
-            <p className="text-fs-12 font-semibold text-kn-text-2">Tagihan — Faktur Komersial</p>
+            <p className="text-fs-12 font-semibold text-kn-text-2">Tagihan (Faktur Komersial)</p>
             {data.commercial_invoice?.available ? (
               <DocumentActionsBar docType="invoice" sourceId={orderId} number={data.commercial_invoice.number || orderNumber}
                                   label="Faktur Komersial" currentUser={currentUser} compact autoCheckSignature={false} />
@@ -202,11 +202,11 @@ export default function OrderJourneyPanel({ orderId, orderNumber, currentUser })
                  )} />
 
           <Block title="Pelacakan pengiriman" icon={Truck} testId="journey-logistics"
-                 empty="Belum ada pengiriman logistik — Surat Jalan belum diangkut." rows={logistik}
+                 empty="Belum ada pengiriman logistik. Surat Jalan belum diangkut." rows={logistik}
                  render={(l) => (
                    <>
                      <span className="flex items-center gap-1.5 text-fs-12 font-semibold">
-                       <span className="font-mono text-kn-action">{l.number}</span>
+                       <span className="text-kn-action">{l.number}</span>
                        <StatusBadge status={l.status} label={l.status_label} testId={`journey-logistics-status-${l.id}`}
                          tone={l.status === "delivered" || l.status === "completed" ? "success" : l.status === "failed" ? "danger" : "warning"} />
                      </span>
@@ -215,7 +215,7 @@ export default function OrderJourneyPanel({ orderId, orderNumber, currentUser })
                          : l.mode === "self_pickup" ? `Diambil pelanggan${l.pickup_date ? ` · tgl ${l.pickup_date}` : ""}`
                          : `Armada sendiri · ${l.vehicle_plate || "—"} · ${l.driver_name || "—"}`}
                        {l.mode === "self_pickup" && l.pickup_code && (
-                         <b className="ml-1 font-mono tracking-widest text-kn-special-text" data-testid={`journey-pickup-code-${l.id}`}>kode pickup {l.pickup_code}</b>
+                         <b className="ml-1 tracking-widest text-kn-special-text" data-testid={`journey-pickup-code-${l.id}`}>kode pickup {l.pickup_code}</b>
                        )}
                        {l.eta ? ` · ETA ${l.eta}` : ""}
                      </span>
@@ -231,7 +231,7 @@ export default function OrderJourneyPanel({ orderId, orderNumber, currentUser })
                  )} />
 
           <Block title="Faktur Pajak" icon={FileSignature} testId="journey-tax"
-                 empty="Belum ada faktur pajak — penerbitannya wewenang Finance." rows={faktur}
+                 empty="Belum ada faktur pajak. Penerbitannya wewenang Finance." rows={faktur}
                  render={(f) => (
                    <>
                      <span className="truncate text-fs-12 font-semibold text-kn-special-text">
@@ -258,7 +258,7 @@ export default function OrderJourneyPanel({ orderId, orderNumber, currentUser })
 
           <p className="px-3 py-2 text-fs-12 leading-relaxed text-kn-text-2">
             Panel ini hanya membaca. Tindakan gudang, penerbitan faktur pajak, dan
-            pencatatan uang masuk dikerjakan peran yang berwenang — statusnya tetap
+            pencatatan uang masuk dikerjakan peran yang berwenang. Statusnya tetap
             terlihat di sini supaya Anda bisa menjawab pelanggan tanpa menebak.
           </p>
         </>

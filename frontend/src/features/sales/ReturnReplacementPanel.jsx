@@ -63,7 +63,7 @@ export default function ReturnReplacementPanel({ ret, onChanged, onNavigate }) {
       <ResponsiveTable testId="replacement-obligation-table" columns={KOLOM} rows={pv.obligation} rowKey="product_id" rowTestId={(o) => `replacement-row-${o.product_id}`} what="barang" />
       {pv.order_id && (
         <div className="space-y-0.5 rounded-md bg-kn-neutral-soft p-2.5" data-testid="replacement-summary">
-          <p>Pesanan pengganti <button type="button" className="link-button !px-0" data-testid="replacement-order-link" onClick={() => onNavigate?.("orders")}>{pv.order_number}</button></p>
+          <p>Pesanan pengganti <button type="button" className="kn-tautan" data-testid="replacement-order-link" onClick={() => onNavigate?.("orders")}>{pv.order_number}</button></p>
           <p>Nilai {rp(s.replacement_total)}, saldo retur dipakai {rp(s.credit_applied)}, <b data-testid="replacement-to-bill">ditagih {rp(s.to_bill)}</b>, sisa saldo pelanggan {rp(s.remaining_credit)}</p>
           {s.credit_error && <p className="text-kn-warning-text">Saldo belum terpakai otomatis: {s.credit_error}</p>}
           <p className="text-kn-text-2">{s.rule}</p>

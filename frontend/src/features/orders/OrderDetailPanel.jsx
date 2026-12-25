@@ -211,7 +211,7 @@ export function OrderDetailPanel({
           <div data-testid="order-verification-pending"
                className="flex items-center gap-2 rounded-md border border-kn-divider px-2.5 py-1.5 text-fs-12 text-kn-text-2">
             <ClipboardCheck size={12} className="shrink-0" />
-            Belum diverifikasi Admin Sales (kelengkapan alamat · termin · isi) — dilakukan lewat Meja Admin Sales.
+            Belum diverifikasi Admin Sales (kelengkapan alamat, termin, dan isi). Dilakukan lewat Meja Admin Sales.
           </div>
         ) : null}
 
@@ -223,7 +223,7 @@ export function OrderDetailPanel({
             <PackageSearch size={13} className="mt-0.5 shrink-0 text-kn-action" />
             <span>
               <b className="text-kn-action">Keputusan pemenuhan:</b> {sel.fulfillment_decision.summary}
-              {" — "}oleh {sel.fulfillment_decision.by || "—"}
+              {", "}oleh {sel.fulfillment_decision.by || "—"}
               {sel.fulfillment_decision.ref_number ? ` · ref ${sel.fulfillment_decision.ref_number}` : ""}
               {sel.fulfillment_decision.note ? ` · “${sel.fulfillment_decision.note}”` : ""}
             </span>
@@ -340,7 +340,7 @@ export function OrderDetailPanel({
           )}
           {sel.tax_override === "non_ppn" && (
             <p className="rounded-md bg-kn-neutral-soft px-2 py-1 text-fs-12 text-kn-text" data-testid="order-non-ppn-note">
-              Pesanan tanpa PPN{sel.tax_override_by ? ` — dibuat ${sel.tax_override_by}` : ""}
+              Pesanan tanpa PPN{sel.tax_override_by ? `, dibuat ${sel.tax_override_by}` : ""}
               {sel.tax_override_reason ? `. Alasan: ${sel.tax_override_reason}` : ""}
             </p>
           )}
@@ -437,7 +437,7 @@ export function OrderDetailPanel({
             G2-06 — SO batal/kedaluwarsa: alokasi tidak lagi berlaku → hanya catatan singkat. */}
         {closed && (sel.allocations || []).length > 0 && (
           <p data-testid="order-allocation-closed" className="rounded-md border border-kn-divider px-2.5 py-1.5 text-fs-12 text-kn-text-2">
-            Pesanan {sel.status === "expired" ? "kedaluwarsa" : "dibatalkan"} — alokasi stok tidak berlaku lagi.
+            Pesanan {sel.status === "expired" ? "kedaluwarsa" : "dibatalkan"}, alokasi stok tidak berlaku lagi.
           </p>
         )}
         {!closed && (sel.allocations || []).length > 0 && (

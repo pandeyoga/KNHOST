@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { variantLabel } from "../../utils/variants";
 import { tanpaTersamar } from "../../utils/isianTertutup";
-import { Save, Info } from "lucide-react";
+import { Save } from "lucide-react";
 import KNSelect from "../../components/KNSelect";
 import MoneyInput from "../../components/MoneyInput";
 import { CatalogDialog } from "./CatalogDialog";
@@ -9,6 +9,7 @@ import { catalogApi, catalogError } from "./catalogApi";
 import HargaPokok from "./HargaPokok";
 import PilihBagian, { usePilihBagian } from "./etalase/PilihBagian";
 import { isIndukKodeBaru, kunciPilihan, pratinjauKodeVarian } from "./kodeProduk";
+import StatusBadge from "../../components/StatusBadge";
 const TAX_TREATMENTS = [{ value: "kena", label: "Kena PPN" }, { value: "dibebaskan", label: "Dibebaskan" }, { value: "tidak_dipungut", label: "Tidak dipungut" }];
 export const VariantEditor = ({ product, template, onClose, onSaved, bolehSorot = false }) => {
   const [f, setF] = useState({ name: product?.name || template.name, sku: product?.sku || "", price: product?.price ?? template.base_price ?? 0, description: product?.description || template.description || "", status: product?.status || "active", source_name: product?.source_name || "", source_color: product?.source_color || "",
@@ -43,7 +44,7 @@ export const VariantEditor = ({ product, template, onClose, onSaved, bolehSorot 
   return <CatalogDialog title={product ? `Ubah SKU · ${product.sku}` : `SKU baru · ${template.name}`} onClose={onClose} busy={busy} testId="variant-editor-dialog"><form onSubmit={save} className="space-y-4">
     {error && <p data-testid="variant-error" role="alert" className="notice-bar danger">{error}</p>}
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{[...(kodeOtomatis ? [] : [["sku", "Kode SKU *"]]), ["name", "Nama varian *"]].map(([k, l]) => <label key={k} className="text-fs-12 font-semibold">{l}<input data-testid={`variant-${k}`} className="field mt-1" value={f[k]} required disabled={k === "sku" && !!product} onChange={e => set(k, e.target.value)} /></label>)}
-      {kodeOtomatis && <div className="text-fs-12 font-semibold" data-testid="variant-kode-otomatis">Kode SKU (otomatis)<p className="field mt-1 bg-kn-neutral-soft font-mono font-normal" data-testid="variant-kode-pratinjau">{kodePratinjau || "pilih warna dulu"}</p><span className="block font-normal text-kn-text-2">Dibuat dari kode artikel {template.sku_prefix}: nomor warna urut, lalu akhiran grade (…-A, …-B). Nomor pasti saat disimpan.</span></div>}
+      {kodeOtomatis && <div className="text-fs-12 font-semibold" data-testid="variant-kode-otomatis">Kode SKU (otomatis)<p className="field mt-1 bg-kn-neutral-soft font-normal" data-testid="variant-kode-pratinjau">{kodePratinjau || "pilih warna dulu"}</p><span className="block font-normal text-kn-text-2">Dibuat dari kode artikel {template.sku_prefix}: nomor warna urut, lalu akhiran grade (…-A, …-B). Nomor pasti saat disimpan.</span></div>}
     </div>
     <div className="grid grid-cols-1 gap-3 rounded-lg bg-kn-warning-soft p-3 sm:grid-cols-2" data-testid="variant-supplier-alias">
       <p className="text-fs-12 font-semibold text-kn-warning-text sm:col-span-2">Versi supplier (nama &amp; warna asal pabrik)</p>
@@ -57,10 +58,10 @@ export const VariantEditor = ({ product, template, onClose, onSaved, bolehSorot 
     {product?.id && <HargaPokok productId={product.id} nilai={kira} onChange={setKira} />}
     <PilihBagian sorotan={sorotan} />
     <div className="grid grid-cols-1 gap-3 rounded-lg border border-kn-divider bg-kn-neutral-soft p-3 sm:grid-cols-2" data-testid="variant-tax">
-      <p className="text-fs-12 font-bold text-kn-text sm:col-span-2">Pajak barang <span className="status-pill border border-kn-divider bg-white text-kn-neutral" data-testid="variant-tax-unused"><Info size={12} aria-hidden="true" />belum dipakai mesin</span></p>
+      <p className="text-fs-12 font-bold text-kn-text sm:col-span-2">Pajak barang <StatusBadge tone="neutral" label="belum dipakai dalam perhitungan" testId="variant-tax-unused" /></p>
       <label className="text-fs-12 font-semibold">Perlakuan PPN<KNSelect data-testid="variant-tax-treatment" className="field mt-1" value={f.tax_treatment} options={TAX_TREATMENTS} onValueChange={v => set("tax_treatment", v)} /></label>
       <label className="text-fs-12 font-semibold">Kode barang pajak<input data-testid="variant-tax-item-code" className="field mt-1" maxLength={40} value={f.tax_item_code} onChange={e => set("tax_item_code", e.target.value)} placeholder="Contoh: kode barang di Coretax" /></label>
-      <p className="text-fs-12 text-kn-text-2 sm:col-span-2">Disimpan untuk persiapan. PPN pesanan masih dihitung dari aturan pajak PT untuk semua barang — perlakuan per barang menunggu konfirmasi konsultan pajak.</p>
+      <p className="text-fs-12 text-kn-text-2 sm:col-span-2">Disimpan untuk persiapan. PPN pesanan masih dihitung dari aturan pajak PT untuk semua barang. Perlakuan per barang menunggu konfirmasi konsultan pajak.</p>
     </div>
     <label className="block text-fs-12 font-semibold">Deskripsi<textarea data-testid="variant-description" className="field mt-1 min-h-24" value={f.description} onChange={e => set("description", e.target.value)} /></label>
     <footer className="flex justify-end gap-2"><button type="button" data-testid="variant-cancel" className="secondary-button" disabled={busy} onClick={onClose}>Batal</button><button data-testid="variant-save" type="submit" className="primary-button" disabled={busy}><Save size={14} />{busy ? "Menyimpan…" : "Simpan SKU"}</button></footer>

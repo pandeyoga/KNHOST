@@ -68,7 +68,7 @@ export function CustomerSalesTeam({ salesUsers = [], assignedSalesId = "", assig
           checked={enabled}
           onChange={(e) => toggle(e.target.checked)}
         />
-        <Users size={14} className="text-kn-action" /> Join / Group Sales — bagi insentif dengan co-sales
+        <Users size={14} className="text-kn-action" /> Sales lain yang ikut berbagi insentif
       </label>
       {!assignedSalesId && <p className="mt-1 text-fs-12 text-kn-warning-text">Pilih Sales penanggung jawab dulu untuk mengatur tim.</p>}
 

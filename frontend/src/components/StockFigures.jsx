@@ -90,10 +90,10 @@ export function figuresForGroup(group, { siteStock = null, siteName = "", entity
   const global = sum?.global || { qty: Number(group?.totalAvailable || 0), rolls: Number(group?.totalRolls || 0),
     state: stateOf(group?.totalAvailable, low) };
   // Lencana kartu: tombol jual hanya mati bila GLOBAL habis (stok PT/lokasi lain tetap bisa dipenuhi Admin Sales).
-  let badge = { key: "ada", text: "Tersedia", pill: "status-confirmed" };
-  if (global.state === "habis") badge = { key: "habis", text: "Habis", pill: "status-cancelled" };
-  else if (local && local.state === "habis") badge = { key: "lokal_habis", text: "Habis di lokasi ini", pill: "status-waiting_approval" };
-  else if (local && local.state === "rendah") badge = { key: "rendah", text: "Stok rendah", pill: "status-waiting_approval" };
+  let badge = { key: "ada", text: "Tersedia", tone: "success" };
+  if (global.state === "habis") badge = { key: "habis", text: "Habis", tone: "danger" };
+  else if (local && local.state === "habis") badge = { key: "lokal_habis", text: "Habis di lokasi ini", tone: "warning" };
+  else if (local && local.state === "rendah") badge = { key: "rendah", text: "Stok rendah", tone: "warning" };
   return { local, global, unit, localLabel, badge };
 }
 

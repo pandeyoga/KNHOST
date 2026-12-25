@@ -273,7 +273,7 @@ export default function NotificationCenter({
                       {n.recipient_user ? (
                         <span className="notif-addr-tag notif-addr-me"
                               data-testid={`notif-addr-me-${n.id}`}
-                              title="Ditujukan khusus kepada Anda — bukan siaran ke semua peran">
+                              title="Ditujukan khusus kepada Anda, bukan siaran ke semua peran">
                           <UserCheck size={9} /> Untuk Anda
                         </span>
                       ) : (n.recipient_role && n.recipient_role !== "all") ? (
@@ -285,7 +285,7 @@ export default function NotificationCenter({
                       ) : (
                         <span className="notif-addr-tag notif-addr-all"
                               data-testid={`notif-addr-all-${n.id}`}
-                              title="Pengumuman umum — dikirim ke semua peran">
+                              title="Pengumuman umum, dikirim ke semua peran">
                           Umum
                         </span>
                       )}

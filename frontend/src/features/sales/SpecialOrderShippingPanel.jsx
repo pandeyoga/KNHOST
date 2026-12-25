@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Truck } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { can } from "../../config/roles";
+import EmptyState from "../../components/EmptyState";
 import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
 import { Kotak } from "../../components/Kotak";
@@ -35,14 +36,14 @@ export default function SpecialOrderShippingPanel({ order, currentUser, onUpdate
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div data-testid="od-outbound-tasks">
           <p className="field-label">Tugas gudang</p>
-          {tasks.length === 0 ? <p className="text-kn-text-2">{order.status === "ready" ? "Belum ada. Tekan Siapkan pengiriman." : "Dibuat otomatis saat barangnya diterima gudang."}</p>
+          {tasks.length === 0 ? <EmptyState compact title={order.status === "ready" ? "Belum ada. Tekan Siapkan pengiriman." : "Dibuat otomatis saat barangnya diterima gudang."} />
             : tasks.map((t) => <p key={t.id} data-testid={`od-task-${t.id}`}>
               {/* 23 Okt — OD multi-item: sebut item & satuan (dulu "100 (0 terkirim)" tanpa nama barang) */}
               {[t.product_sku || t.sku, t.warehouse_name || "Gudang", `${formatQty(t.shipped_qty || 0)} dari ${formatQty(t.quantity)}${t.unit ? ` ${t.unit}` : ""} terkirim`, TASK_LABEL[t.status] || docStatus(t.status)].filter(Boolean).join(", ")}</p>)}
         </div>
         <div data-testid="od-shipments">
           <p className="field-label">Surat jalan</p>
-          {ships.length === 0 ? <p className="text-kn-text-2">Belum ada.</p>
+          {ships.length === 0 ? <EmptyState compact title="Belum ada kiriman." />
             : ships.map((s) => <p key={s.id} data-testid={`od-shipment-${s.id}`}><b>{s.shipment_no}</b>, {docStatus(s.status)}{s.logistics_status ? `, pengiriman ${docStatus(s.logistics_status).toLowerCase()}` : ""}</p>)}
         </div>
       </div>

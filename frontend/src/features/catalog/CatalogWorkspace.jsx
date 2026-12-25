@@ -130,7 +130,7 @@ export default function CatalogWorkspace({ currentUser, selectedEntity, focus, l
         help="Katalog bersama: induk produk (artikel) beserta variannya (SKU). Buka satu induk untuk melihat varian, foto, informasi, rute, dan riwayat perubahannya. Pemegang izin ubah/ekspor produk membuka alat admin data (Data SKU & impor, tata kelola, lembar kerja perbaikan, sumber restock) lewat tombol “Alat data master”." />
       {alerts}
       <ListToolbar testId="catalog-toolbar" count={<span data-testid="catalog-result-count">{total} produk</span>} actions={<>
-        <CatalogMenu testId="catalog-tools" label="Alat data master" labelClass="hidden 2xl:inline" icon={Wrench} title="Alat data master — alat admin data produk (hanya pemegang izin)"
+        <CatalogMenu testId="catalog-tools" label="Alat data master" labelClass="hidden 2xl:inline" icon={Wrench} title="Alat data master, alat admin data produk (hanya pemegang izin)"
           items={tools.map(t => ({ key: t.key, label: t.label, hint: t.hint, icon: t.icon, testId: t.testId, onSelect: () => setTool(t.key) }))} />
         {caps.create && <Button jenis="utama" icon={Plus} testId="catalog-create" onClick={() => setModal("create")}>Tambah produk</Button>}
       </>}>

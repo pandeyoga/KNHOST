@@ -26,12 +26,12 @@ export default function ProductColorChip({ product: p, supplierId = "", compact 
     <span className={`inline-flex max-w-full flex-wrap items-center gap-1 ${className}`} data-testid={testId || `product-color-${p.id}`}>
       <span className="inline-flex items-center gap-1 rounded-full border border-kn-divider bg-white px-1.5 py-px text-fs-12 text-kn-text" title={`Warna internal ${c.code} · ${c.name}`}>
         <span className="inline-block h-2.5 w-2.5 rounded-full border border-black/10" style={{ background: c.hex || "#fff" }} />
-        <b className="font-mono">{c.code}</b>{!compact && <span className="text-kn-text-2">{c.name}</span>}
+        <b>{c.code}</b>{!compact && <span className="text-kn-text-2">{c.name}</span>}
       </span>
       {list.map((v) => (
         <span key={`${v.supplier_id}-${v.at || ""}`} className="inline-flex items-center gap-1 rounded-full bg-kn-special-soft px-1.5 py-px text-fs-12 text-kn-special-text"
           title={`Versi warna supplier ${v.supplier_name}${v.sample_number ? ` · dari ${v.sample_number}` : ""}`} data-testid={`product-color-supplier-${p.id}-${v.supplier_id}`}>
-          <Factory size={9} /> {compact ? "" : `${v.supplier_name}: `}<b>{v.supplier_color_name || "—"}</b>{v.supplier_color_code ? <span className="font-mono">({v.supplier_color_code})</span> : null}
+          <Factory size={9} /> {compact ? "" : `${v.supplier_name}: `}<b>{v.supplier_color_name || "—"}</b>{v.supplier_color_code ? <span>({v.supplier_color_code})</span> : null}
         </span>
       ))}
       {supplierId && list.length === 0 && (

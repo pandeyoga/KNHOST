@@ -5,15 +5,16 @@ import QtyDual from "../../components/QtyDual";
 import { variantLabel } from "../../utils/variants";
 import ProductColorChip from "../../components/ProductColorChip";
 import TitikWarna from "../../components/TitikWarna";
+import StatusBadge from "../../components/StatusBadge";
 
-const LIFECYCLE = { produksi: ["Produksi", "pill-success"], sampling: ["Sampling", "pill-warning"], konsep: ["Konsep", "pill-muted"], arsip: ["Arsip", "pill-muted"] };
+const LIFECYCLE = { produksi: ["Produksi", "success"], sampling: ["Sampling", "warning"], konsep: ["Konsep", "neutral"], arsip: ["Arsip", "neutral"] };
 
 /** Kartu varian bergambar untuk daftar "Kombinasi varian". */
 export const VariantCard = ({ variant: v, active, stock, onSelect }) => {
   const approved = (v.media || []).filter(m => m.status === "approved" && !m.deleted);
   const cover = approved.find(m => m.id === v.cover_media_id) || approved[0];
   const src = cover ? mediaUrl(cover.url) : v.image;
-  const [lcLabel, lcCls] = v.status === "inactive" ? ["Nonaktif", "pill-danger"] : (LIFECYCLE[v.lifecycle] || LIFECYCLE.produksi);
+  const [lcLabel, lcTone] = v.status === "inactive" ? ["Nonaktif", "danger"] : (LIFECYCLE[v.lifecycle] || LIFECYCLE.produksi);
   const kinds = approved.reduce((acc, m) => ({ ...acc, [m.kind]: (acc[m.kind] || 0) + 1 }), {});
   return <button type="button" data-testid={`catalog-select-${v.id}`} className={`variant-card${active ? " active" : ""}`} onClick={onSelect} aria-pressed={active}>
     <span className="variant-card-thumb">{src ? <img src={src} alt={variantLabel(v)} loading="lazy" /> : <ImageOff size={18} strokeWidth={1.2} />}
@@ -25,7 +26,7 @@ export const VariantCard = ({ variant: v, active, stock, onSelect }) => {
       <strong>{variantLabel(v)}</strong>
       <span className="variant-card-meta">
         <b>{formatCurrency(v.price)}</b>
-        <span className={`status-pill ${lcCls}`}>{lcLabel}</span>
+        <StatusBadge tone={lcTone} label={lcLabel} />
       </span>
       <span className="variant-card-foot">
         {/* FIX-2 (B3a STK-1) — dulu selalu "0 tersedia" (field saldo salah); kini dua angka, roll dulu lalu panjang. */}

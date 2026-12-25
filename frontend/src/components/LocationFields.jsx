@@ -108,7 +108,7 @@ export default function LocationFields({
     const h = hits[0];
     onChange({ country_code: "ID", country: "Indonesia", province: h.province, province_code: h.province_code, city: h.city, city_code: h.city_code,
       district: hits.length === 1 ? h.district : "", district_code: hits.length === 1 ? h.district_code : "", postal_code: code });
-    setQuickMsg(hits.length === 1 ? `${h.district}, ${h.city}, ${h.province}` : `${h.city}, ${h.province} — pilih kecamatan (${hits.length} kecamatan memakai kode ini).`);
+    setQuickMsg(hits.length === 1 ? `${h.district}, ${h.city}, ${h.province}` : `${h.city}, ${h.province}, pilih kecamatan (${hits.length} kecamatan memakai kode ini).`);
     setTyping(false);
   };
 
@@ -164,7 +164,7 @@ export default function LocationFields({
               <div className="relative">
                 <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-kn-text-2" />
                 <input data-testid={`${testId}-postal-quick`} className={`${kelas} !pl-8`} inputMode="numeric" aria-label="Kode pos"
-                  placeholder="Ketik 5 angka — wilayah terisi otomatis" value={quick} onChange={(e) => applyQuick(e.target.value)} />
+                  placeholder="Ketik 5 angka, wilayah terisi otomatis" value={quick} onChange={(e) => applyQuick(e.target.value)} />
               </div>
             ) : (
               <KNSelect data-testid={`${testId}-postal`} className={kelas} searchable disabled={!value.city_code} value={value.postal_code || ""} onValueChange={(v) => change({ postal_code: v })}

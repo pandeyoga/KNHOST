@@ -45,7 +45,7 @@ function fmtValue(v) {
 
 const INTEGRITY = {
   ok: { icon: ShieldCheck, label: "Sidik isi cocok", cls: "text-kn-success-text bg-kn-success-soft" },
-  mismatch: { icon: ShieldAlert, label: "Sidik isi TIDAK cocok — catatan berubah", cls: "text-kn-danger-text bg-kn-danger-soft" },
+  mismatch: { icon: ShieldAlert, label: "Sidik isi TIDAK cocok, catatan berubah", cls: "text-kn-danger-text bg-kn-danger-soft" },
   unsigned: { icon: ShieldQuestion, label: "Catatan lama tanpa sidik", cls: "text-kn-text-2 bg-kn-neutral-soft" },
 };
 

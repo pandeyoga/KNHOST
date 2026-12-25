@@ -52,7 +52,7 @@ export function GateSummary({ gate, testPrefix = "gate", held = false }) {
     <div className={`rounded-lg p-2.5 text-fs-13 ${tone}`} data-testid={`${testPrefix}-summary`}>
       <p className="flex items-center gap-1.5 font-semibold" data-testid={`${testPrefix}-state`}>
         {gate.blocked ? <ShieldAlert size={13} /> : <ShieldCheck size={13} />}
-        {gate.blocked ? "Tertahan — belum dibayar sesuai termin" : rel ? "Boleh kirim — pengecualian berizin" : "Boleh kirim — termin terpenuhi"}
+        {gate.blocked ? "Tertahan, belum dibayar sesuai termin" : rel ? "Boleh kirim, pengecualian berizin" : "Boleh kirim, termin terpenuhi"}
       </p>
       <p className="mt-0.5">
         Termin <b>{gate.term_name}</b>: wajib dibayar {formatCurrency(gate.required)} ({gate.dp_percent}%) sebelum kirim ·
@@ -68,7 +68,7 @@ export function GateSummary({ gate, testPrefix = "gate", held = false }) {
         <p className="mt-0.5 text-fs-12" data-testid={`${testPrefix}-hint`}>
           {/* R21 — tertahan sebelum gudang: sales melapor bayar, Finance memutus (bukan "Uang Masuk" yang ditolak server). */}
           {held
-            ? "Sales: Lapor bayar dengan bukti transfer — Finance mengecek lalu menerima. Atau pemegang izin “Kirim tanpa lunas” memberi pengecualian dengan alasan."
+            ? "Sales: Lapor bayar dengan bukti transfer. Finance mengecek lalu menerima. Atau pemegang izin “Kirim tanpa lunas” memberi pengecualian dengan alasan."
             : "Catat pembayaran di Uang Masuk, atau pemegang izin “Kirim tanpa lunas” memberi pengecualian dengan alasan."}
         </p>
       )}
@@ -167,7 +167,7 @@ export default function DispatchPaymentGatePanel({ orderId, currentUser, onChang
             <div className="space-y-2">
               <input className="field w-full" aria-label="Alasan" value={reason} data-testid={`${testPrefix}-reason`}
                      onChange={(e) => setReason(e.target.value)}
-                     placeholder={mode === "release" ? "Alasan pengecualian (min. 5 huruf) — mis. pelanggan transfer, bukti menyusul" : "Alasan mencabut (min. 5 huruf)"} />
+                     placeholder={mode === "release" ? "Alasan pengecualian (minimal 5 huruf). Contoh: pelanggan transfer, bukti menyusul" : "Alasan mencabut (min. 5 huruf)"} />
               <div className="flex gap-2">
                 <Button kecil jenis="utama" sibuk={busy} disabled={reason.trim().length < 5} testId={`${testPrefix}-confirm`} onClick={send}>
                   {mode === "release" ? "Simpan pengecualian" : "Cabut"}

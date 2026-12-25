@@ -16,7 +16,7 @@ export default function OrderFulfillmentBadges({ order: sel }) {
       {dipecah ? null : sel?.fulfillment_method === "ambil" ? (
         <div data-testid="order-pickup-badge" className="flex items-center gap-2 rounded-md bg-kn-action-soft px-2.5 py-1.5 text-fs-12 text-kn-action">
           <PackageCheck size={13} />
-          <span>Ambil di {tempat.lokasi || "Gudang"}{sel.pickup_date ? ` · ${sel.pickup_date}` : ""} — pengambilan ditahan sampai tanggal ambil</span>
+          <span>Ambil di {tempat.lokasi || "Gudang"}{sel.pickup_date ? ` · ${sel.pickup_date}` : ""}, pengambilan ditahan sampai tanggal ambil</span>
         </div>
       ) : sel?.delivery_date ? (
         <div data-testid="order-delivery-badge" className="flex items-center gap-2 rounded-md bg-kn-action-soft px-2.5 py-1.5 text-fs-12 text-kn-action">

@@ -4,8 +4,8 @@ import { FlaskConical, ArrowUpRight, GitBranch, Palette } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { openRnd } from "../rnd/rndDeepLink";
 import { catalogError } from "./catalogApi";
+import StatusBadge from "../../components/StatusBadge";
 
-const STATUS_CLS = { approved: "pill-success", active: "pill-success", draft: "pill-muted", review: "pill-info", revision: "pill-warning" };
 
 /** Tab "R&D & asal desain": spesifikasi terkait, hitungan sample, jejak desain. */
 export const ProductRelations = ({ product, caps, onCreate }) => {
@@ -18,7 +18,7 @@ export const ProductRelations = ({ product, caps, onCreate }) => {
       <h2 className="flex items-center gap-2"><GitBranch size={15} className="text-kn-action" />Spesifikasi R&D terkait</h2>
       {error && <p data-testid="relations-error" role="alert" className="text-fs-13 text-kn-danger-text">{error}</p>}
       {loading && <p data-testid="relations-loading" className="text-fs-13 text-kn-text-2">Memuat hubungan…</p>}
-      {rows?.specs.map(s => <button data-testid={`relations-spec-${s.id}`} key={s.id} className="relation-row" onClick={() => openRnd({ view: "rnd-specs", specId: s.id })}><span><strong>{s.number}</strong><span>{s.title}</span></span><span className="flex items-center gap-2"><span className={`status-pill ${STATUS_CLS[s.status] || "pill-muted"}`}>{s.status}</span><span className="status-pill pill-muted">{s.lifecycle}</span><ArrowUpRight size={15} /></span></button>)}
+      {rows?.specs.map(s => <button data-testid={`relations-spec-${s.id}`} key={s.id} className="relation-row" onClick={() => openRnd({ view: "rnd-specs", specId: s.id })}><span><strong>{s.number}</strong><span>{s.title}</span></span><span className="flex items-center gap-2"><StatusBadge status={s.status} tone={{ approved: "success", active: "success", review: "info", revision: "warning" }[s.status] || "neutral"} />{s.lifecycle && <StatusBadge tone="neutral" icon="tag" label={s.lifecycle} />}<ArrowUpRight size={15} /></span></button>)}
       {rows && !rows.specs.length && <p data-testid="relations-empty" className="relation-empty">Belum ada spesifikasi R&D terkait varian ini.</p>}
       {rows && <p data-testid="relations-sample-count" className="mt-3 text-fs-12 text-kn-text-2"><b className="text-kn-text">{rows.sample_count}</b> permintaan sample dalam entitas aktif.</p>}
       {caps.rnd_create && !product.spec_id && product.lifecycle && product.lifecycle !== "produksi" && <button data-testid="relations-create-spec" className="primary-button mt-3" onClick={onCreate}><FlaskConical size={14} />Buat spesifikasi untuk varian ini</button>}

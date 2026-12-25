@@ -21,7 +21,7 @@ export default function ScopeReadOnlyBanner({ entities = [], onPick, flash = 0 }
       <Eye size={14} className="shrink-0 text-kn-warning-text" />
       <div className="min-w-0 flex-1">
         <p className="scope-readonly-title">
-          Anda sedang melihat gabungan <strong>semua badan usaha</strong> — mode ini hanya untuk melihat.
+          Anda sedang melihat gabungan <strong>semua badan usaha</strong>, mode ini hanya untuk melihat.
         </p>
         <p className="scope-readonly-text">
           Untuk membuat pesanan, pelanggan, faktur, atau dokumen apa pun, pilih dulu satu

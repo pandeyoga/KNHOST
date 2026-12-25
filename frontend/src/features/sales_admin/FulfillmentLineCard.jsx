@@ -43,10 +43,10 @@ function RollPick({ rolls = [], picked = [], onChange, testId, unit }) {
               <label key={r.id} className={`flex items-center gap-2 border-b border-kn-divider px-2 py-1 text-fs-12 last:border-0 ${blocked ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}>
                 <input type="checkbox" data-testid={`${testId}-roll-${r.id}`} disabled={blocked && !picked.includes(r.id)}
                   checked={picked.includes(r.id)} onChange={() => toggle(r.id)} />
-                <span className="font-mono font-semibold">{r.roll_no}</span>
+                <span className="font-semibold">{r.roll_no}</span>
                 <span className="tabular-nums">{formatQty(r.length_remaining)} {r.unit || unit}</span>
                 <span className="text-kn-text-2">lot {r.lot || "—"}{r.grade ? ` · grade ${r.grade}` : ""} · {r.site_name && !String(r.warehouse_name || "").startsWith(r.site_name) ? `${r.site_name} · ` : ""}{r.warehouse_name}</span>
-                {blocked && <span data-testid={`${testId}-roll-${r.id}-blocked`} className="ml-auto rounded-full bg-kn-warning-soft px-1.5 text-fs-12 font-medium text-kn-warning-text">gudang khusus PT ini — pindahkan dulu</span>}
+                {blocked && <span data-testid={`${testId}-roll-${r.id}-blocked`} className="ml-auto rounded-full bg-kn-warning-soft px-1.5 text-fs-12 font-medium text-kn-warning-text">gudang khusus PT ini, pindahkan dulu</span>}
               </label>
             );
           })}
@@ -90,7 +90,7 @@ export default function FulfillmentLineCard({ line, value, onChange, canSetPrice
   return (
     <div className="rounded-xl border border-kn-divider bg-white p-3" data-testid={`fulfill-line-${pid}`}>
       <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-kn-divider pb-2">
-        <p className="text-fs-13 font-semibold">{line.product_name} <span className="font-mono text-fs-12 text-kn-text-2">{line.sku}</span></p>
+        <p className="text-fs-13 font-semibold">{line.product_name} <span className="text-fs-12 text-kn-text-2">{line.sku}</span></p>
         <p className="text-fs-12">Kekurangan <b data-testid={`fulfill-short-${pid}`}>{formatQty(line.backorder_qty)} {line.unit}</b>
           {line.planned_qty > 0 && <span className="ml-2 text-kn-warning-text">· sudah direncanakan sebelumnya {formatQty(line.planned_qty)}</span>}</p>
       </div>
@@ -110,7 +110,7 @@ export default function FulfillmentLineCard({ line, value, onChange, canSetPrice
         <div key={o.entity_id}>
           <QtyRow label={`Transfer dari ${o.entity_name}`} testId={`fulfill-ic-${pid}-${o.entity_id}`} unit={line.unit}
             value={v.ic[o.entity_id]} max={o.price_ready === false ? 0 : Math.min(o.usable_available ?? o.available, room(v.ic[o.entity_id] || 0))}
-            hint={`Bisa diambil ${formatQty(o.usable_available ?? o.available)} (gudang bersama)${o.needs_move > 0 ? ` · ${formatQty(o.needs_move)} di gudang khusus ${o.entity_name} — pindahkan dulu lewat Transfer Gudang` : ""}${proposed.has(o.entity_id) ? " · diusulkan sales (roll pilihan)" : ""}${((v.icRolls || {})[o.entity_id] || []).length ? " · roll pilihan dikirim utuh, kelebihannya jadi stok PT ini" : ""}`}
+            hint={`Bisa diambil ${formatQty(o.usable_available ?? o.available)} (gudang bersama)${o.needs_move > 0 ? ` · ${formatQty(o.needs_move)} di gudang khusus ${o.entity_name}, pindahkan dulu lewat Transfer Gudang` : ""}${proposed.has(o.entity_id) ? " · diusulkan sales (roll pilihan)" : ""}${((v.icRolls || {})[o.entity_id] || []).length ? " · roll pilihan dikirim utuh, kelebihannya jadi stok PT ini" : ""}`}
             onChange={(q) => onChange({ ...v, ic: { ...v.ic, [o.entity_id]: q } })} />
           <PriceState line={line} o={o} canSet={canSetPrice} onPrice={(kind, ent) => onPrice?.(kind, line, ent)}
             requested={!!requested[`${pid}-${o.entity_id}`]} />
@@ -125,7 +125,7 @@ export default function FulfillmentLineCard({ line, value, onChange, canSetPrice
         max={room(v.reorder)} onChange={(q) => onChange({ ...v, reorder: q })} hint="Membuat Permintaan Pembelian bertaut pesanan ini." />
       <QtyRow label="Tunggu barang datang" testId={`fulfill-wait-${pid}`} value={v.wait} unit={line.unit}
         max={Math.min(line.incoming_total, room(v.wait))} onChange={(q) => onChange({ ...v, wait: q })}
-        hint={line.incoming_total > 0 ? `Perkiraan sisa barang masuk untuk SO ini ${formatQty(line.incoming_total)}${line.incoming_claimed_by_older > 0 ? ` (${formatQty(line.incoming_claimed_by_older)} sudah untuk SO lebih lama)` : ""}${line.promise_date ? ` · perkiraan ${formatDate(line.promise_date)}` : ""} — tidak dijamin` : line.incoming_claimed_by_older > 0 ? "Barang masuk terjadwal sudah diperkirakan untuk SO yang lebih lama." : "Tidak ada barang masuk terjadwal."} />
+        hint={line.incoming_total > 0 ? `Perkiraan sisa barang masuk untuk SO ini ${formatQty(line.incoming_total)}${line.incoming_claimed_by_older > 0 ? ` (${formatQty(line.incoming_claimed_by_older)} sudah untuk SO lebih lama)` : ""}${line.promise_date ? ` · perkiraan ${formatDate(line.promise_date)}` : ""}, tidak dijamin` : line.incoming_claimed_by_older > 0 ? "Barang masuk terjadwal sudah diperkirakan untuk SO yang lebih lama." : "Tidak ada barang masuk terjadwal."} />
       <p data-testid={`fulfill-left-${pid}`} className={`mt-1 text-right text-fs-12 font-semibold ${left < -0.005 ? "text-kn-danger-text" : left > 0.005 ? "text-kn-warning-text" : "text-kn-success-text"}`}>
         {left < -0.005 ? `Melebihi kekurangan ${formatQty(-left)} ${line.unit}` : left > 0.005 ? `Sisanya tetap Pending: ${formatQty(left)} ${line.unit}` : "Terpenuhi penuh"}
       </p>

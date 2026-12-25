@@ -230,7 +230,7 @@ describe("PLB-T10 — petunjuk kembar lintas PT", () => {
     ];
     await mount(<CustomerDuplicateDialog open message="Mungkin kembar" kembar={kembar} entityId="ent_ksc" onCancel={() => {}} onConfirm={() => {}} />);
     expect(teks(q("customer-duplicate-xpt-k1"))).toBe(
-      "Toko ini sudah ada di Kanda. Bila toko yang sama, minta Admin Sales memindahkan PT-nya — jangan buat catatan baru.");
+      "Toko ini sudah ada di Kanda. Bila toko yang sama, minta Admin Sales memindahkan PT-nya. Jangan buat catatan baru.");
     expect(q("customer-duplicate-xpt-k2")).toBeNull();
   });
 });

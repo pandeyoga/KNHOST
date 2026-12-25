@@ -4,12 +4,13 @@
  * kirim" untuk pesanan yang lolos gerbang karena termin bayar dulu (K-27). Tidak tampil bila tidak ada yang perlu dikatakan.
  */
 import { lazy, Suspense, useState } from "react";
-import { Loader2, RefreshCw, ShieldAlert, ShieldCheck, Wallet } from "lucide-react";
+import { Loader2, RefreshCw, ShieldCheck, Wallet } from "lucide-react";
 import { Kotak } from "../../components/Kotak";
 import axios, { API } from "../../services/apiClient";
 import { can } from "../../config/roles";
 import { formatCurrency, formatDateTime, isMasked } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
+import StatusBadge from "../../components/StatusBadge";
 const CreditOverrideModal = lazy(() => import("../crm/CreditOverrideModal"));   // dimuat saat dibuka
 
 const TITIK = { pesanan_dibuat: "saat pesanan dibuat", pesanan_diubah: "saat nilai pesanan naik",
@@ -45,9 +46,7 @@ export default function OrderCreditHold({ order, user, onRefresh }) {
       {held && (
         <>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="status-pill status-rejected whitespace-nowrap" data-testid="order-credit-hold-badge">
-              <ShieldAlert size={12} aria-hidden="true" /> Tahan kredit
-            </span>
+            <StatusBadge tone="danger" icon="shield" label="Tahan kredit" testId="order-credit-hold-badge" />
             <span className="text-fs-12 text-kn-text-2">
               sejak {formatDateTime(info.since)}{info.checkpoint ? ` · ${TITIK[info.checkpoint] || "diperiksa"}` : ""}
             </span>

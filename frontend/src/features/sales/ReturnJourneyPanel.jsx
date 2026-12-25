@@ -47,7 +47,7 @@ function fmtStamp(iso) {
 // L08 LN-081 — jalur KELUAR (barang pengganti) dipisah dari kedatangan retur.
 const OUT_STEPS = [
   { key: "shipped_to_customer", field: "shipped_to_customer_at", label: "Kirim pengganti ke pelanggan",
-    icon: Truck, hint: "Barang pengganti dikirim — bukan bukti barang retur sampai" },
+    icon: Truck, hint: "Barang pengganti dikirim, bukan bukti barang retur sampai" },
 ];
 
 export default function ReturnJourneyPanel({ ret, canEdit = false, onChanged }) {
@@ -164,7 +164,7 @@ export default function ReturnJourneyPanel({ ret, canEdit = false, onChanged }) 
             <p data-testid="return-complaint-meta" className="mt-1 text-fs-12 text-kn-text-2">
               {(selectedMeta?.needs_inspection ?? ret.complaint_needs_inspection)
                 ? "Keluhan ini wajib dibuktikan lewat inspeksi fisik sebelum kredit/ganti diberikan. "
-                : "Keluhan administratif — tidak perlu perhitungan poin cacat. "}
+                : "Keluhan administratif, tidak perlu perhitungan poin cacat. "}
               {(selectedMeta?.claimable ?? ret.complaint_claimable)
                 ? "Wajar diteruskan sebagai klaim ke supplier." : ""}
             </p>

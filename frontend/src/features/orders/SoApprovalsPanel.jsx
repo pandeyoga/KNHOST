@@ -93,7 +93,7 @@ export default function SoApprovalsPanel({ order, user, onRefresh }) {
     setSpItem(idx >= 0 ? idx : 0); setSpOpen(true); setCreditOpen(false); setCancelOpen(false);
   };
   const keepNormal = (entry) => run(() => continueNormalPrice(order.id, entry.id),
-    "Lanjut dengan harga normal — pesanan lanjut (dilepas ke gudang otomatis bila sudah diperiksa Admin Sales).");
+    "Lanjut dengan harga normal. Pesanan lanjut (dilepas ke gudang otomatis bila sudah diperiksa Admin Sales).");
   const cancelOrder = () => run(() => axios.post(`${API}/sales-orders/${order.id}/cancel`, { reason: cancelReason.trim() }),
     // BTP-6 — 202 = permintaan diajukan (menunggu persetujuan), pesanan belum batal.
     (res) => (diajukan(res) ? pesanDiajukan(order, res.data) : "Pesanan dibatalkan, barang yang ditahan dilepas."), () => { setCancelOpen(false); setCancelReason(""); });

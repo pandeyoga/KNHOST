@@ -36,7 +36,7 @@ export const MASTER_TOOLS = [
       + "lalu terapkan sebagai batch yang bisa dibatalkan. Unduh butuh izin ekspor produk; unggah & terapkan butuh izin ubah.",
     allowed: ({ canUpdate, canExport }) => canUpdate || canExport },
   { key: "restock", label: "Sumber restock artikel", testId: "catalog-tool-restock", icon: Factory,
-    hint: "Supplier / makloon — dipakai bila artikel belum punya rute",
+    hint: "Supplier / makloon, dipakai bila artikel belum punya rute",
     help: "Sumber restock per artikel barang jadi (supplier, makloon, atau keduanya). Dipakai PR/PO/Order Makloon bila "
       + "artikel belum punya rute produk di PT aktif. Mengubah butuh izin ubah produk; pemegang izin ekspor melihat saja.",
     allowed: ({ canUpdate, canExport }) => canUpdate || canExport },

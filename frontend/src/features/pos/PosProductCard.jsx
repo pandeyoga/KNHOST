@@ -9,6 +9,7 @@ import { datangKartu } from "./datangKartu";
 import StockFigures, { figuresForGroup } from "../../components/StockFigures";
 import { variantLabel } from "../../utils/variants";
 import TitikWarna, { DeretWarna } from "../../components/TitikWarna";
+import StatusBadge from "../../components/StatusBadge";
 
 /**
  * EPIC-VAR — kartu produk POS (group-aware & ringkas).
@@ -29,7 +30,6 @@ export function PosProductCard({ group, specialMap = {}, onOpen, reorder, rndEnf
   const fig = figuresForGroup(group, { siteStock, siteName, entityName: group.stockEntityName });
   const availState = fig.badge.key === "habis" ? "habis" : "ready";
   const availLabel = fig.badge.text;
-  const availPill = fig.badge.pill;
   const anySpecial = group.variants.some((v) => specialMap[v.id]?.has_special);
   // F1b — kartu juga menandai harga LANGGANAN pelanggan (bukan cuma harga khusus),
   // supaya sales tahu kenapa angka di kartu berbeda dari daftar harga umum.
@@ -85,7 +85,7 @@ export function PosProductCard({ group, specialMap = {}, onOpen, reorder, rndEnf
           </span>
         )}
         {customerExclusive && (
-          <span data-testid={`product-customer-exclusive-badge-${rep.id}`} title="SKU hasil pesanan khusus — hanya boleh dijual ke pelanggan ini"
+          <span data-testid={`product-customer-exclusive-badge-${rep.id}`} title="SKU hasil pesanan khusus, hanya boleh dijual ke pelanggan ini"
             className="mt-1 inline-flex w-fit items-center gap-1 rounded-full bg-kn-warning-text px-2 py-0.5 text-fs-12 font-semibold text-white">
             <Lock size={10} /> Eksklusif: {customerExclusive.exclusive_customer_name || "pelanggan OD"}
           </span>
@@ -105,7 +105,7 @@ export function PosProductCard({ group, specialMap = {}, onOpen, reorder, rndEnf
               <span data-testid={`product-list-price-${rep.id}`} className="ml-1 block text-fs-12 font-normal text-kn-text-2 line-through">{listText}</span>
             )}
           </p>
-          <span data-testid={`product-stock-badge-${rep.id}`} className={`status-pill ${availPill}`}>{availLabel}</span>
+          <StatusBadge tone={fig.badge.tone} label={availLabel} testId={`product-stock-badge-${rep.id}`} />
         </div>
         {/* UAT 24 Okt (P8) + FIX-2 — dua angka: LOKAL (lokasi jualan × PT penjual) lalu GLOBAL (semua PT); klik → rincian
             per lokasi/PT/status/akan datang/ATP. Dulu tiga baris (Di {site} · PT · Grup) dengan rumus berbeda. */}

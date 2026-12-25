@@ -225,7 +225,7 @@ export default function CreditProfileRequestModal({ open, data, canApprove, onCl
           </Field>
           {f.credit_status === "blokir_manual" && (
             <div className="sm:col-span-2">
-              <Field label="Alasan blokir" req hint={`Minimal ${MIN_LETTERS} huruf — tampil di kartu pelanggan dan pemeriksaan kredit pesanan.`}>
+              <Field label="Alasan blokir" req hint={`Minimal ${MIN_LETTERS} huruf, tampil di kartu pelanggan dan pemeriksaan kredit pesanan.`}>
                 <input className="field" data-testid="credit-request-block-reason" value={f.block_reason}
                   onChange={(e) => set("block_reason", e.target.value)} placeholder="mis. tunggakan lama belum diselesaikan" />
               </Field>
@@ -247,7 +247,7 @@ export default function CreditProfileRequestModal({ open, data, canApprove, onCl
           )}
           {pen.mode === "bebas" && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Field label="Alasan" req hint={`Minimal ${MIN_LETTERS} huruf — tampil di kartu pelanggan.`}>
+              <Field label="Alasan" req hint={`Minimal ${MIN_LETTERS} huruf, tampil di kartu pelanggan.`}>
                 <input className="field" data-testid="credit-request-penalty-reason" value={pen.reason}
                   onChange={(e) => setPen((s) => ({ ...s, reason: e.target.value }))} placeholder="mis. kesepakatan direksi" />
               </Field>
@@ -262,7 +262,7 @@ export default function CreditProfileRequestModal({ open, data, canApprove, onCl
 
       <FormSection number={5} title="Dasar pengajuan" testId="credit-request-section-reason" required>
         <div className="grid gap-3">
-          <Field label="Alasan pengajuan" req hint={`Minimal ${MIN_LETTERS} huruf — dibaca pemutus dan tercatat di riwayat.`}>
+          <Field label="Alasan pengajuan" req hint={`Minimal ${MIN_LETTERS} huruf, dibaca pemutus dan tercatat di riwayat.`}>
             <textarea className="field" rows={2} data-testid="credit-request-reason" value={reason}
               onChange={(e) => setReason(e.target.value)} placeholder="mis. naik kelas grosir, pembayaran lancar 6 bulan" />
           </Field>

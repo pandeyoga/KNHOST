@@ -20,7 +20,7 @@ function Media({ item, zoom, onZoom, onStatus }) {
   const effective = broken ? "error" : status;
   useEffect(() => { if (onStatus) onStatus(effective); }, [effective]); // eslint-disable-line react-hooks/exhaustive-deps
   if (kind === "file") {
-    return <div className="flex flex-col items-center gap-2 rounded-lg bg-white/10 p-8 text-white"><FileText size={42} /><p className="text-fs-12">Pratinjau tidak tersedia untuk jenis berkas ini — gunakan "Unduh asli".</p></div>;
+    return <div className="flex flex-col items-center gap-2 rounded-lg bg-white/10 p-8 text-white"><FileText size={42} /><p className="text-fs-12">Pratinjau tidak tersedia untuk jenis berkas ini. Gunakan "Unduh asli".</p></div>;
   }
   if (status === "loading") return <Loader2 size={28} className="animate-spin text-white" />;
   if (effective === "error") {

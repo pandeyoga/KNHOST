@@ -30,11 +30,11 @@ export default function ReturnEligibilityPanel({ ret }) {
   const late = el.deadline && !el.within_window;
   const pending = el.decision === "pending_decision";
   const tone = pending
-    ? { cls: "border-kn-action bg-kn-action-soft text-kn-action", Icon: CalendarClock, label: "Dalam batas — sebagian aturan menunggu keputusan owner" }
+    ? { cls: "border-kn-action bg-kn-action-soft text-kn-action", Icon: CalendarClock, label: "Dalam batas, sebagian aturan menunggu keputusan owner" }
     : el.eligible && !late
     ? { cls: "border-kn-success-text bg-kn-success-soft text-kn-success-text", Icon: CheckCircle2, label: "Dalam jendela retur" }
     : el.blocked
-      ? { cls: "border-kn-danger-text bg-kn-danger-soft text-kn-danger-text", Icon: ShieldAlert, label: "Di luar jendela — kebijakan MEMBLOKIR" }
+      ? { cls: "border-kn-danger-text bg-kn-danger-soft text-kn-danger-text", Icon: ShieldAlert, label: "Di luar jendela, kebijakan MEMBLOKIR" }
       : { cls: "border-kn-warning-text bg-kn-warning-soft text-kn-warning-text", Icon: AlertTriangle, label: "Perlu perhatian kebijakan" };
   const { Icon } = tone;
 

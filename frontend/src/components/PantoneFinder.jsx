@@ -138,7 +138,7 @@ function PantonePickerModal({ selectedCode, allowCreate, onClose, onPick }) {
     <FormModal open onClose={onClose} testId="pantone-finder" size="lg" icon={Palette} title="Pilih warna" subtitle="Pustaka warna" {...(showCreate ? {} : { dirty: false })}>
       <div className="space-y-2.5 pb-3" data-testid="pantone-finder-modal">
         <div className="flex flex-wrap items-center gap-2">
-          <SearchInput testId="pantone-finder-search-input" placeholder="Cari kode atau nama warna" value={q} onChange={setQ} className="min-w-[180px] flex-1" />
+          <SearchInput testId="pantone-finder-search-input" placeholder="Cari kode atau nama warna" value={q} onChange={setQ} className="min-w-[180px] !max-w-none flex-1" />
           <KNSelect data-testid="pantone-finder-system-filter" aria-label="Sistem warna" className="field !w-[170px]" value={system} onValueChange={setSystem} options={SYSTEMS} />
           {allowCreate && <Button icon={Plus} testId="pantone-finder-create-toggle" aria-expanded={showCreate} onClick={() => setShowCreate((v) => !v)}>Warna baru</Button>}
         </div>

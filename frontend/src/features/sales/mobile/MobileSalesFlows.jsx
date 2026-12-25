@@ -76,7 +76,7 @@ export function CustomerFollowupSheet({ customer, orders = [], onClose, onSaved 
       onSubmit={save} submitLabel={busy ? "Menyimpan…" : "Simpan tindak lanjut"} submitTestId="m-followup-form-save"
       submitDisabled={!f.note.trim()} busy={busy} error={err}>
       <div className="space-y-2.5">
-        <p className="text-fs-12 m-muted">Jejak penagihan / kunjungan untuk <b>{customer.name}</b> — terlihat juga oleh finance & manajer.</p>
+        <p className="text-fs-12 m-muted">Jejak penagihan / kunjungan untuk <b>{customer.name}</b>, terlihat juga oleh finance & manajer.</p>
         <div role="group" aria-labelledby="m-followup-outcome-label">
           <span id="m-followup-outcome-label" className="field-label">Hasil</span>
           <div className="flex flex-wrap gap-1.5">

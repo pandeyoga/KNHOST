@@ -70,7 +70,7 @@ function StockCard({ r, canRequest, onRequest }) {
     <div className="m-card p-3" data-testid={`m-stock-card-${r.product_id}`}>
       <div className="min-w-0">
         <p className="truncate text-fs-16 font-bold">{r.product_name}</p>
-        <p className="truncate font-mono text-fs-14 m-muted" title={maskedSkuTitle(r.sku)}>{displaySku(r.sku)} · {r.unit}</p>
+        <p className="truncate text-fs-14 m-muted" title={maskedSkuTitle(r.sku)}>{displaySku(r.sku)} · {r.unit}</p>
       </div>
       <StockFigures size="lg" className="mt-2" testId={`m-stock-figures-${r.product_id}`} unit={f.unit || r.unit}
         local={f.local} global={f.global} localLabel={r.stock_scope_label || "PT saya"} globalLabel="Total grup (semua PT)"

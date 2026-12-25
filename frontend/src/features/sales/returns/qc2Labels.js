@@ -38,8 +38,8 @@ export const GOODS_STAGE_LABEL = {
   with_holder: "Dibawa {pemegang}",
   at_warehouse: "Di gudang {nama}",
   in_transit: "Dalam kiriman ke Rancamalang",
-  at_qc: "Tiba di Rancamalang — menunggu QC",
-  qc_done: "Sudah QC — menunggu nasib barang",
+  at_qc: "Tiba di Rancamalang, menunggu QC",
+  qc_done: "Sudah QC, menunggu nasib barang",
   done: "Tuntas",
   returned_to_customer: "Dikembalikan ke pelanggan",
   not_returning: "Barang tidak kembali (diskon)",
@@ -47,11 +47,11 @@ export const GOODS_STAGE_LABEL = {
 };
 
 const GOODS_TONE = {
-  at_customer: "pill-muted", with_holder: "pill-warning", at_warehouse: "pill-info", in_transit: "pill-info",
-  at_qc: "pill-purple", qc_done: "pill-purple", done: "pill-success", returned_to_customer: "pill-muted",
-  not_returning: "pill-muted", lost: "pill-danger",
+  at_customer: "neutral", with_holder: "warning", at_warehouse: "info", in_transit: "info",
+  at_qc: "special", qc_done: "special", done: "success", returned_to_customer: "neutral",
+  not_returning: "neutral", lost: "danger",
 };
-export const goodsStageTone = (stage) => GOODS_TONE[stage] || "pill-muted";
+export const goodsStageTone = (stage) => GOODS_TONE[stage] || "neutral";
 
 const uniq = (xs) => [...new Set(xs.filter(Boolean))];
 
@@ -112,7 +112,7 @@ export const CUT_TREATMENT_LABEL = { bs: "Potongan jadi BS", dispose: "Potongan 
 export const MIN_FINDING = 5;
 /** Kalimat galat isian nasib — sama dengan server (`PESAN_RENTANG`, `PESAN_BATAS`, `PESAN_TEMUAN`). */
 export const PESAN_RENTANG = "Usulan Potong bagian cacat butuh rentang cacat dari–sampai (yard).";
-export const PESAN_TEMUAN = "Penyebab Kesalahan pelanggan wajib disertai catatan temuan (minimal 5 huruf) — dicatat di kartu pelanggan.";
+export const PESAN_TEMUAN = "Penyebab Kesalahan pelanggan wajib disertai catatan temuan (minimal 5 huruf). Dicatat di kartu pelanggan.";
 export const pesanBatas = (maks) => `Rentang cacat harus 0 ≤ dari < sampai ≤ panjang aktual (${Number(maks) || 0}).`;
 
 export const CLAIM_STATUS_LABEL = { draf: "Draf", diperiksa: "Diperiksa", diteruskan: "Diteruskan", dibatalkan: "Dibatalkan" };

@@ -169,8 +169,8 @@ export default function SampleAdminDesk({ currentUser, selectedEntity = "all", o
             const p = payRow; setPayRow(null);
             // F-15 — persetujuan ULANG (tagihan berubah > toleransi sesudah potong): kiriman sample dilepas
             toast({ title: p.sample_payment_status === "reapproval_required"
-              ? `${p.number}: tagihan baru disetujui — kiriman sample dilepas.`
-              : `${p.number}: pembayaran sample disetujui — kini siap diteruskan ke gudang.` });
+              ? `${p.number}: tagihan baru disetujui. Kiriman sample dilepas.`
+              : `${p.number}: pembayaran sample disetujui. Kini siap diteruskan ke gudang.` });
             reloadQueue(p._qid);
           }} />
       )}
@@ -180,7 +180,7 @@ export default function SampleAdminDesk({ currentUser, selectedEntity = "all", o
           onClose={() => setForwardRow(null)}
           onDone={(r) => {
             const f = forwardRow; setForwardRow(null);
-            toast({ title: `${f.number} diteruskan ke gudang — ${r?.tasks_created ?? ""} tugas potong lahir.` });
+            toast({ title: `${f.number} diteruskan ke gudang, ${r?.tasks_created ?? ""} tugas potong lahir.` });
             reloadQueue(f._qid);
           }} />
       )}

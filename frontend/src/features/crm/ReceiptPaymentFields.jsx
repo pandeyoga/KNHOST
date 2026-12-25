@@ -23,7 +23,7 @@ import { accountText } from "../pos/CheckoutPaymentDestination";
 
 export const MISMATCH_NOTE_MIN = 5;
 export const PESAN_REKENING_KOSONG =
-  "Belum ada rekening penerimaan untuk cara bayar ini — minta Finance mengaturnya di Kas & Bank.";
+  "Belum ada rekening penerimaan untuk cara bayar ini. Minta Finance mengaturnya di Kas & Bank.";
 
 /** Rekening tujuan (instruksi bayar) pesanan yang tidak diikuti rekening penerima terpilih. */
 export function mismatchOrders(orders, accountId) {
@@ -47,7 +47,7 @@ export function receiptBlockReason(state) {
   }
   if (state.refRequired && state.needsDueDate && !state.giroDue) return "Isi jatuh tempo giro.";
   if ((state.mismatch || []).length && String(state.mismatchNote || "").trim().length < MISMATCH_NOTE_MIN) {
-    return "Isi catatan alasan — rekening berbeda dari instruksi bayar pesanan.";
+    return "Isi catatan alasan. Rekening berbeda dari instruksi bayar pesanan.";
   }
   return "";
 }
@@ -120,7 +120,7 @@ export default function ReceiptPaymentFields({
           ) : status === "gagal" ? (
             <p className="flex items-start gap-1.5 text-fs-12 text-kn-warning-text" data-testid="ar-receipt-account-failed">
               <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
-              Daftar rekening gagal dimuat. Pembayaran tetap bisa disimpan — rekening bawaan PT dipakai server.
+              Daftar rekening gagal dimuat. Pembayaran tetap bisa disimpan. Rekening bawaan PT dipakai server.
             </p>
           ) : status === "kosong" ? (
             <p className="flex items-start gap-1.5 text-fs-12 text-kn-danger-text" data-testid="ar-receipt-account-empty">
@@ -135,7 +135,7 @@ export default function ReceiptPaymentFields({
               {locked && (
                 <p className="mt-1 flex items-center gap-1 text-fs-12 text-kn-text-2" data-testid="ar-receipt-account-locked">
                   <Lock size={12} aria-hidden="true" />
-                  {lockAccount ? "Rekening mutasi bank — kwitansi masuk ke rekening ini."
+                  {lockAccount ? "Rekening mutasi bank. Kwitansi masuk ke rekening ini."
                     : "Satu-satunya rekening penerimaan PT ini untuk cara bayar ini."}
                 </p>
               )}

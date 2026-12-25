@@ -50,7 +50,7 @@ export default function JournalStatusBadge({ status, error = "", journalEntryId 
   } else if (status === "failed") {
     hint = error ? `Jurnal gagal: ${error}` : "Jurnal gagal tercatat";
     if (canCurrent("accounting", "view")) {
-      hint += " — buka Posting Gagal untuk mengulang";
+      hint += ", buka Posting Gagal untuk mengulang";
       onClick = () => go("posting-failures");
     }
   } else if (status === "pending") {

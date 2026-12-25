@@ -136,7 +136,7 @@ export default function MobileMore({ onOpenOrder, user, selectedEntity, entities
       <MobileAccountMenu user={user} onOpenFull={onOpenFull} onForceDesktop={onForceDesktop} onLogout={onLogout} header={<MobilePendingQueue />}
         kecuali={(v) => hasHpScreen(v, role)}
         menuHp={MENU.filter((m) => roleOk(m, role) && berizin(m)).map((m) => ({ id: m.id, label: m.label, onOpen: () => setSub(m.id) }))}
-        footer={`Kain Nusantara — Mobile ${isSalesAdminLayout(role) ? "Admin Sales" : "Sales"}`}>
+        footer={`Kain Nusantara Mobile ${isSalesAdminLayout(role) ? "Admin Sales" : "Sales"}`}>
         {GROUPS.filter((g) => roleOk(g, role)).map((g) => {
           // Satu menu hanya tampil sekali (grup pertama yang memuatnya) — testid tetap unik.
           const items = g.items.map((id) => MENU.find((m) => m.id === id)).filter((m) => m && roleOk(m, role) && berizin(m) && !shownIds.has(m.id));

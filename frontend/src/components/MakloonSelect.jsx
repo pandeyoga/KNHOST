@@ -77,7 +77,7 @@ function MakloonPickerModal({ processType, selectedId, allowCreate, onClose, onP
   return (
     <FormModal open onClose={onClose} testId="makloon-select-modal" icon={Factory} title="Pilih mitra makloon" {...(showCreate ? {} : { dirty: false })}>
       <div className="mb-2 flex items-center gap-2">
-        <SearchInput testId="makloon-select-search" placeholder="Cari nama, kode, atau kota" value={q} onChange={setQ} className="min-w-0 flex-1" />
+        <SearchInput testId="makloon-select-search" placeholder="Cari nama, kode, atau kota" value={q} onChange={setQ} className="min-w-0 !max-w-none flex-1" />
         {allowCreate && <Button icon={Plus} testId="makloon-select-create-toggle" aria-expanded={showCreate} onClick={() => setShowCreate((v) => !v)}>Mitra baru</Button>}
       </div>
       {showCreate && <QuickCreateMakloon onCancel={() => setShowCreate(false)}

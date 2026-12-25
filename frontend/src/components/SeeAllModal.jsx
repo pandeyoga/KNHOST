@@ -79,7 +79,7 @@ export default function SeeAllModal({
           </div>
         </div>
       )}>
-      <SearchInput testId={`${testId}-search`} value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder={searchPlaceholder} className="mb-2 w-full" />
+      <SearchInput testId={`${testId}-search`} value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder={searchPlaceholder} className="mb-2 !max-w-none" />
       {slice.length === 0
         ? <EmptyState kind={q ? "filtered" : "empty"} title={emptyText} compact testId={`${testId}-empty`} />
         : <div className={listClassName}>{slice.map((r, i) => renderRow(r, i))}</div>}

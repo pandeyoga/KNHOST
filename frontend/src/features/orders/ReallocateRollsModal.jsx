@@ -129,8 +129,8 @@ export default function ReallocateRollsModal({ order, item, onClose, onDone }) {
           <span className="font-semibold">{r.roll_no || r.id}</span>
           <span className="text-kn-text-2"> · lot {r.lot || "—"}{r.grade ? ` · grade ${r.grade}` : ""}{r.warehouse_name ? ` · ${r.warehouse_name}` : ""}</span>
           {r.current && <span className="block text-fs-12 text-kn-success-text">Dipakai sekarang</span>}
-          {lotRule?.mode === "strict_single" && r.other_lot && <span data-testid={`so-realloc-other-lot-${r.id}`} className="block text-fs-12 text-kn-warning-text">Lot lain — perlu persetujuan toko</span>}
-          {unused && <span className="block text-fs-12 text-kn-text-2">Tidak terpakai — kebutuhan sudah penuh</span>}
+          {lotRule?.mode === "strict_single" && r.other_lot && <span data-testid={`so-realloc-other-lot-${r.id}`} className="block text-fs-12 text-kn-warning-text">Lot lain, perlu persetujuan toko</span>}
+          {unused && <span className="block text-fs-12 text-kn-text-2">Tidak terpakai, kebutuhan sudah penuh</span>}
         </span>
         <span className="shrink-0 text-right tabular-nums">
           {formatQty(r.length)} {satuan}

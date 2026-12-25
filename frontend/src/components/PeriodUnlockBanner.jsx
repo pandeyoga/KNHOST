@@ -54,7 +54,7 @@ export default function PeriodUnlockBanner({ currentUser, onNavigate }) {
       <div className="min-w-0 flex-1">
         <span className="font-bold">Periode dibuka sementara:</span>{" "}
         <span className="font-semibold">{first.period_label}</span>
-        {" — jendela posting mundur aktif hingga "}
+        {", jendela posting mundur aktif hingga "}
         <span className="inline-flex items-center gap-1 font-semibold"><Clock size={11} /> {fmtTime(first.window_until)}</span>
         {first.approved_by ? ` (disetujui ${first.approved_by})` : ""}
         {first.reason ? <span className="text-kn-danger-text"> · alasan: {first.reason}</span> : null}
