@@ -4,7 +4,8 @@ Owner 2026-10-19D: jurnal saat biaya dicatat di awal pengiriman (GL-03); Finance
 kas/bank/hutang (GL-04); cara kirim: diambil customer, armada KN (gratis / customer bayar → ditagih terpisah),
 ekspedisi pihak ketiga (ditanggung KN / customer bayar sendiri) (GL-05); PPN ongkir lewat pengaturan (GL-06);
 PT pembeban dipilih per pengiriman (GL-07). Idempoten per (retur, jenis biaya); ubah = jurnal balik + baru.
-G4-B — satu retur dikerjakan satu orang pada satu waktu (`pegang`): dua simpanan bersamaan dulu menulis dua jurnal.
+G4-B — satu retur dikerjakan satu orang pada satu waktu (`pegang`): dua simpanan bersamaan dulu menulis dua jurnal. Jurnalnya sendiri
+ditulis `ongkir_retur_niat`, tahan mati di tengah.
 """
 from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional
@@ -12,7 +13,6 @@ from typing import Any, Dict, List, Optional
 from core_utils import now_iso
 from db import db
 from services import gl_service
-from services.book_date import tanggal_buku   # PK-37
 
 TYPES = {"customer_return": "Ongkir retur dari customer", "qc_trip": "Perjalanan Jakarta–Rancamalang (QC)",
          "replacement_shipping": "Kirim barang pengganti"}
@@ -127,56 +127,39 @@ def _sig(entity: str, lines: List[Dict[str, Any]]) -> tuple:
                                  for ln in lines if ln.get("debit") or ln.get("credit"))))
 
 
-async def _active(ret_id: str, t: str) -> List[Dict[str, Any]]:
-    """Jurnal yang masih berlaku untuk satu jenis biaya. Seharusnya paling banyak satu; retur yang telanjur berjurnal ganda
-    sebelum ada `pegang` membawa lebih, dan kelebihannya dibalik saat ongkirnya disimpan lagi atau returnya ditolak."""
-    return await db.journal_entries.find(
-        {"source_type": SOURCE, "ref.return_id": ret_id, "ref.cost_type": t, "status": {"$ne": "void"},
-         "reversed_by_entry_id": {"$exists": False}}, {"_id": 0}).sort("created_at", 1).to_list(50)
+def acuan(ret: Dict[str, Any], jenis: str) -> Dict[str, Any]:
+    return {"return_id": ret["id"], "return_number": ret.get("number", ""), "cost_type": jenis}
 
 
-async def _reverse(je: Dict[str, Any], reason: str, actor: Dict[str, Any]) -> None:
-    # PK-36 — dokumen ini pemilik jurnalnya (ongkir ditagih ke pelanggan = Dr piutang): bukan pembalikan manual (P10).
-    # PK-37 — tanggal buku WIB.
-    await gl_service.reverse_entry(je["id"], tanggal_buku(), reason, actor, periksa_akun_kontrol=False)
-
-
-async def sync_journals(ret: Dict[str, Any], rows: List[Dict[str, Any]], actor: Dict[str, Any]) -> None:
+async def sisip_jurnal(ret: Dict[str, Any], x: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Jurnal baru satu jenis biaya (`x` = satu langkah `ongkir_retur_niat.rencana`)."""
     from services import gl_mapping_service as glm
-    by_type = {r["type"]: r for r in rows}
-    for t in TYPES:
-        r = by_type.get(t)
-        berlaku = await _active(ret["id"], t)
-        want, sama = await _desired_lines(ret, r) if r else None, None
-        if want:
-            resolved = await glm.remap_lines(want, r["charged_entity_id"], SOURCE)
-            sama = next((j for j in berlaku if _sig(j["entity_id"], j["lines"]) == _sig(r["charged_entity_id"], resolved)), None)
-        for j in berlaku:
-            if j is not sama:
-                await _reverse(j, f"Biaya logistik retur {ret.get('number', '')} diubah", actor)
-        if sama:
-            r.update(journal_entry_id=sama["id"], journal_entry_number=sama.get("number", ""))
-            continue
-        if not want:
-            if r:
-                r.update(journal_entry_id="", journal_entry_number="")
-            continue
-        seq = await db.journal_entries.count_documents({"source_type": SOURCE, "ref.return_id": ret["id"], "ref.cost_type": t})
-        ref = {"return_id": ret["id"], "return_number": ret.get("number", ""), "cost_type": t}
-        if await gl_service.menyentuh_kas_lama(r["charged_entity_id"], [ln["account_code"] for ln in resolved]):
-            ref["kas_belum_tertaut"] = True   # Kas & Bank 1 (R7) — ongkir dibayar dari akun kas lama tanpa dokumen kas
-        je = await gl_service._insert_entry(
-            lines=want, description=f"{r['label']} · retur {ret.get('number', '')} ({r['bearer_label']})",
-            date=now_iso(), source_type=SOURCE, source_id=f"{ret['id']}:{t}:{seq + 1}", entity_id=r["charged_entity_id"],
-            created_by=actor.get("name", "system"), source_label=f"Ongkir retur {ret.get('number', '')}", ref=ref)
-        r.update(journal_entry_id=je["id"], journal_entry_number=je.get("number", ""))
+    r, t = x["r"], x["jenis"]
+    pt, ref = r["charged_entity_id"], acuan(ret, t)
+    baris = await glm.remap_lines(x["baru"], pt, SOURCE)
+    if await gl_service.menyentuh_kas_lama(pt, [ln["account_code"] for ln in baris]):
+        ref["kas_belum_tertaut"] = True   # Kas & Bank 1 (R7) — ongkir dibayar dari akun kas lama tanpa dokumen kas
+    ke = await db.journal_entries.count_documents({"source_type": SOURCE, "ref.return_id": ret["id"], "ref.cost_type": t}) + 1
+    return await gl_service._insert_entry(
+        lines=x["baru"], description=f"{r['label']} · retur {ret.get('number', '')} ({r['bearer_label']})", date=now_iso(), source_type=SOURCE,
+        source_id=f"{ret['id']}:{t}:{ke}", entity_id=pt, created_by=actor.get("name", "system"), source_label=f"Ongkir retur {ret.get('number', '')}", ref=ref)
+
+
+def boleh_dibatalkan(ret: Dict[str, Any], costs: List[Any]) -> bool:
+    """Retur yang ditolak sesudah truknya jalan: ongkirnya hanya bisa dibatalkan, tidak diisi ulang."""
+    return ret.get("status") == "rejected" and not costs and bool((ret.get("logistics_costs") or {}).get("tinjau"))
 
 
 async def save(ret: Dict[str, Any], costs: List[Dict[str, Any]], actor: Dict[str, Any], can_post: bool) -> Dict[str, Any]:
+    from services import ongkir_retur_niat as jurnalnya
     async with pegang(ret):
         ret = await db.sales_returns.find_one({"id": ret["id"]}, {"_id": 0}) or ret   # bisa berubah selagi menunggu giliran
         if ret.get("status") in SELESAI:
-            raise ValueError(PESAN_SELESAI)
+            if not boleh_dibatalkan(ret, costs):
+                raise ValueError(PESAN_SELESAI)
+            if not can_post:
+                raise PermissionError("Hanya Finance yang boleh membatalkan ongkir retur yang sudah ditolak")
+            return await jurnalnya.batalkan(ret, f"Ongkir retur {ret.get('number', '')} tidak jadi dibayar", actor)
         return await _simpan(ret, costs, actor, can_post)
 
 
@@ -208,19 +191,8 @@ async def _simpan(ret: Dict[str, Any], costs: List[Dict[str, Any]], actor: Dict[
                 raise ValueError(await _pesan_akun_bayar(r["charged_entity_id"], bawaan)
                                  + " (akun bawaan dari Pemetaan Akun 'Lawan ongkir bawaan')")
         rows.append(r)
-    await sync_journals(ret, rows, actor)
     doc = {"costs": rows, "customer_total": round(sum(r["amount"] for r in rows if r["bearer"] == "customer"), 2),
            "company_total": round(sum(r["amount"] for r in rows if r["bearer"] == "company"), 2),
            "vat_enabled": vat_on, "updated_by": actor.get("name", ""), "updated_at": now_iso()}
-    await db.sales_returns.update_one({"id": ret["id"]}, {"$set": {"logistics_costs": doc}})
-    return doc
-
-
-async def reverse_all(ret: Dict[str, Any], reason: str, actor: Dict[str, Any]) -> int:
-    n = 0
-    async with pegang(ret, "membatalkan ongkir retur"):
-        for t in TYPES:
-            for cur in await _active(ret["id"], t):
-                await _reverse(cur, reason, actor)
-                n += 1
-    return n
+    from services import ongkir_retur_niat as jurnalnya
+    return await jurnalnya.simpan(ret, doc, actor)

@@ -108,11 +108,14 @@ async def fetch_page(
     sort_field: Optional[str] = "created_at",
     sort_dir: int = -1,
     projection: Optional[Dict[str, Any]] = None,
+    total: Optional[int] = None,
 ) -> Tuple[List[Dict[str, Any]], int]:
-    """Hitung total + ambil satu halaman (skip/limit). Return (items, total)."""
+    """Hitung total + ambil satu halaman (skip/limit). Return (items, total). `total` = sudah dihitung pemanggil dengan cara yang lebih
+    murah."""
     if projection is None:
         projection = {"_id": 0}
-    total = await collection.count_documents(query)
+    if total is None:
+        total = await collection.count_documents(query)
     cursor = collection.find(query, projection)
     if sort_field:
         cursor = cursor.sort(sort_field, sort_dir)

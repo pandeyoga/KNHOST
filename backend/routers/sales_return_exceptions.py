@@ -136,7 +136,7 @@ async def set_logistics(return_id: str, payload: LogisticsIn, request: Request) 
     ret = await _ret(return_id, request)
     from dependencies import has_permission
     from services import return_logistics_service as rl
-    if ret.get("status") in rl.SELESAI:
+    if ret.get("status") in rl.SELESAI and not rl.boleh_dibatalkan(ret, payload.costs):
         raise HTTPException(status_code=400, detail=rl.PESAN_SELESAI)
     ctx = await entity_ctx(request)
     for c in payload.costs:

@@ -141,8 +141,9 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
     """Satu pindai berdokumen. RQC-T3 (retur qc2 saja): tahap `picked_up` (AMB) / `handover` (SRH) → lokasi
     `with_holder` + `holder = {type, name, user_id, manifest_id}` tanpa gudang; `received` juga dari `with_holder`;
     `returned` (KMB) → `returned_to_customer`, hanya untuk retur ditolak/dibatalkan atau roll tertolak (kodenya ikut
-    dikenali). Gerbang: status terbuka ATAU barang qc2 masih berjalan (`goods_open`); retur qc2 yang ditolak/dibatalkan
-    hanya menerima `arrived` (roll dalam kiriman mendarat) dan `returned`; kode roll tertolak dikenali untuk dua tahap itu.
+    dikenali). Gerbang: status terbuka ATAU barang qc2 masih berjalan (`goods_open`); retur yang ditolak/dibatalkan
+    hanya menerima `arrived` (roll dalam kiriman mendarat), `returned`, dan `received` dari pemegangnya (G4-B: ditaruh dulu di
+    gudang, tanpa masuk stok); kode roll tertolak dikenali untuk tahap itu. Alur lama yang ditolak di truk (`pulang_lama`) sama.
     `doc_ref` = dokumen pemicu (mis. nomor kiriman). Sesudah tulisan → `refresh_goods_stage`."""
     if stage not in STAGE_LABEL:
         raise ValueError(f"Tahap scan tidak dikenal: {stage}.")
@@ -152,22 +153,24 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
     if not ret:
         raise LookupError("Retur tidak ditemukan")
     qc2 = qflow.is_qc2(ret)
-    if stage in QC2_STAGES and not qc2:
+    from services.posisi_retur import pulang_lama
+    lama = pulang_lama(ret)   # G4-B — alur lama yang ditolak selagi barangnya di truk
+    if stage in QC2_STAGES and not qc2 and not (lama and stage == "returned"):
         raise ValueError(f"Tahap '{STAGE_LABEL[stage]}' hanya untuk retur pemeriksaan dua tahap.")
-    if not (ret.get("status") in OPEN_STATES or (qc2 and qflow.goods_open(ret))):
+    if not (ret.get("status") in OPEN_STATES or lama or (qc2 and qflow.goods_open(ret))):
         raise ValueError("Scan perjalanan hanya untuk retur yang sudah diajukan dan belum diselesaikan. "
                          "Sesudah penyelesaian, pindahkan roll lewat Transfer Gudang.")
-    ended = qc2 and ret.get("status") in qflow.END_STATUSES
-    if ended and stage not in RETURN_PATH_STAGES:
-        raise ValueError(f"Retur {ret.get('number', '')} sudah ditolak/dibatalkan — barangnya hanya bisa dicatat tiba "
-                         "(bila dalam kiriman) lalu dikembalikan ke pelanggan.")
+    ended = lama or (qc2 and ret.get("status") in qflow.END_STATUSES)
+    if ended and stage not in (*RETURN_PATH_STAGES, "received"):
+        raise ValueError(f"Retur {ret.get('number', '')} sudah ditolak/dibatalkan — barangnya hanya bisa diterima dulu di gudang "
+                         "lalu dikembalikan ke pelanggan.")
     if not codes:
         raise ValueError("Scan minimal satu roll.")
     if stage == "returned" and len((note or "").strip()) < 5:
         raise ValueError("Tulis catatan pengembalian ke pelanggan (minimal 5 huruf).")
     who = _holder(holder) if stage in HOLDER_STAGES else None
     rejected = qflow.rejected_roll_ids(ret) if qc2 else []
-    rids = await _resolve_codes(ret, codes, extra=rejected if stage in RETURN_PATH_STAGES else None)
+    rids = await _resolve_codes(ret, codes, extra=rejected if ended or stage in RETURN_PATH_STAGES else None)
     wh = await _wh(warehouse_id) if warehouse_id or stage not in QC2_STAGES else {}
     to = await _wh(to_warehouse_id) if stage == "dispatched" else None
     locs = dict(ret.get("roll_locations") or {})
@@ -181,9 +184,12 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
     diskon = qflow.diskon_roll_ids(ret) if qc2 else []   # RQC-T4 — roll Diskon yang dipegang KN boleh dikembalikan
     ulang: List[str] = []   # RQC-FIX T4 — terima ulang: lokasi sudah "diterima" tetapi stok karantina retur gagal
     for rid in rids:
+        di = (locs.get(rid) or {}).get("stage") or ("with_holder" if lama else None)
         if stage in QC2_STAGES:
-            _transition_qc2(stage, (locs.get(rid) or {}).get("stage"), nos.get(rid, rid), ret.get("customer_name", ""),
-                            ended or rid in rejected or rid in diskon)
+            _transition_qc2(stage, di, nos.get(rid, rid), ret.get("customer_name", ""), ended or rid in rejected or rid in diskon)
+        elif ended and stage == "received":   # G4-B — hanya yang memang kita bawa; barang pelanggan, tidak masuk stok
+            if di != "with_holder":
+                raise BarangTidakDiTempat(nos.get(rid, rid), "pemegang barang")
         elif qc2 and stage == "received" and await _perlu_terima_ulang(ret, locs.get(rid), warehouse_id, rid):
             ulang.append(rid)
         else:
@@ -223,15 +229,17 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
         if doc_ref:
             locs[rid]["doc_ref"] = doc_ref
     upd: Dict[str, Any] = {"roll_locations": locs, "updated_at": now if sekarang is None else now_iso()}
-    if stage in ("received", "arrived") and not ret.get("goods_arrived_at"):
+    if stage in ("received", "arrived") and not ret.get("goods_arrived_at") and not lama:
         upd["goods_arrived_at"] = now
+    if lama and stage == "returned" and all((locs.get(r) or {}).get("stage") == "returned_to_customer" for r in _claimed_rolls(ret)):
+        upd["jemput.dikembalikan_pada"] = now
     naik = {}
     if qc2:   # G6-C — tahap barang ikut tulisan lokasinya, jadi tetap benar walau server mati sesudah pindai ini
         upd.update(await qflow.nilai_tahap({**ret, **upd}, db))
         naik = {"$inc": {"goods_rev": 1}}   # penyegar yang membaca sebelum pindai ini kalah lalu membaca ulang
     # G6-C — ditandai SEBELUM pindainya tercatat: di titik mana pun servernya mati, penerimaannya tampil di Posting Gagal.
     from services import return_qc2_transit as _rq2t
-    mulai = await _rq2t.tandai_terima(return_id, rids) if qc2 and stage == "received" else ""
+    mulai = await _rq2t.tandai_terima(return_id, rids) if qc2 and stage == "received" and not ended else ""
     res = await db.sales_returns.find_one_and_update(
         {"id": return_id, "status": ret["status"],
          "journey_rev": ret.get("journey_rev") if "journey_rev" in ret else {"$exists": False}},
@@ -245,7 +253,7 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
     # pindai (tidak tersedia dijual; nilai & jurnal tetap saat settle). Tiba di gudang lain → ikut pindah gudang.
     # Sesudah CAS dokumen (pindai ganda sudah ditolak di atas); kegagalan TERLIHAT di hasil, tidak membatalkan pindai —
     # penyelesaian tetap aman (roll yang belum masuk karantina diproses jalur lama saat settle, tanpa jurnal ganda).
-    if stage in ("received", "arrived"):
+    if stage in ("received", "arrived") and not (ended and stage == "received"):
         from services import return_intake_service as _intake
         try:
             out["stock_intake"] = (await _intake.receive(res, rids, warehouse_id, actor, doc_no) if stage == "received"

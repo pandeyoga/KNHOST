@@ -32,6 +32,7 @@ PILIHAN: Dict[str, Dict[str, str]] = {
 }
 AKHIR = tuple(sorted(st.SETTLED_STATES)) + qflow.END_STATUSES
 _BELUM_DIPUTUS = (st.DRAFT, st.PENDING_APPROVAL)
+_AKHIR_TANPA_TIBA = (st.NEGO_SETTLED, st.CANCELLED)   # bisa terjadi tanpa barangnya pernah sampai di gudang
 DARI_TAHAP = {"at_customer": "pelanggan", "with_holder": "jalan", "in_transit": "jalan", "at_warehouse": "gudang",
                "at_qc": "periksa", "qc_done": "periksa"}
 PENGANTAR = {"sales": "sales", "armada": "sopir", "ekspedisi": "ekspedisi"}
@@ -45,14 +46,16 @@ async def bahan(jenis: str, docs: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     b: Dict[str, Any] = {"hari_ini": tanggal_buku(), "perjalanan": {}, "kiriman": {}, "lama": {}, "hari": {}, "gudang": {}}
     kurir = set()
     if jenis == JUAL:
-        ids = [d["id"] for d in docs if kunci_jual(d) in ("pelanggan", "jalan")]
+        ids = [d["id"] for d in docs if kunci_jual(d) in ("pelanggan", "jalan", "kembalikan")]
         if ids:
             async for p in db.perjalanan_kirim.find(
                     {"jemput.return_id": {"$in": ids}, "status": {"$ne": "batal"}},
                     {"_id": 0, "id": 1, "number": 1, "status": 1, "tanggal": 1, "driver_name": 1, "vehicle_plate": 1,
                      "warehouse_id": 1, "jemput": 1, "created_at": 1}).sort("created_at", 1):
-                for j in p["jemput"]:   # yang terakhir menang: tidak terambil lalu dijadwalkan lagi
-                    b["perjalanan"][j["return_id"]] = {**p, "jemput": j}
+                for j in p["jemput"]:
+                    b["perjalanan"].setdefault(j["return_id"], []).append({**p, "jemput": j})
+            per = {d["id"]: d for d in docs}
+            b["perjalanan"] = {i: perjalanan_berlaku(per[i], semua) for i, semua in b["perjalanan"].items() if i in per}
         lokasi = [x for d in docs for x in (d.get("roll_locations") or {}).values()]
         nomor = {x.get("doc_ref") for x in lokasi} | {(x.get("holder") or {}).get("manifest_id") for x in lokasi}
         nomor -= {None, ""}
@@ -80,6 +83,16 @@ async def bahan(jenis: str, docs: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
         b["hari"][pt] = {"ekspedisi": int(await nilai("returns.perkiraan_hari_ekspedisi", pt)),
                          "gudang": int(await nilai("returns.perkiraan_hari_antar_gudang", pt))}
     return b
+
+
+def perjalanan_berlaku(ret: Dict[str, Any], semua: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Perjalanan yang menentukan posisi retur ini, bukan yang terakhir dibuat: yang membawanya, lalu jadwal yang masih berlaku, lalu yang
+    terakhir gagal mengambilnya. {} = tidak ada."""
+    j = ret.get("jemput") or {}
+    milik = next((p for p in semua if p["id"] == j.get("perjalanan_id")), {})
+    if j.get("status") == "dibawa":
+        return milik
+    return next((p for p in reversed(semua) if p["status"] in ("disusun", "berangkat") and p["jemput"].get("status") == "rencana"), milik)
 
 
 def _kunci_nama(nama: Any) -> str:
@@ -117,9 +130,49 @@ def _jadi(jenis: str, kunci: str, teks: str, **kw: Any) -> Dict[str, Any]:
             "langkah": [x for x in kw.get("langkah") or [] if x], "pecah": kw.get("pecah") or []}
 
 
+# ─── Barang yang masih di truk ──────────────────────────────────────────────────────────────────────────────────────
+def pulang_lama(ret: Dict[str, Any]) -> bool:
+    """Retur alur lama yang berakhir selagi barangnya kita bawa (ditolak, atau selesai dari foto): barangnya milik pelanggan dan harus
+    dikembalikan. Alur dua tahap memakai `goods_return_pending`."""
+    j, status = ret.get("jemput") or {}, ret.get("status")
+    return (not qflow.is_qc2(ret) and j.get("status") == "dibawa" and not j.get("dikembalikan_pada")
+            and (status == st.REJECTED or (status in _AKHIR_TANPA_TIBA and not ret.get("goods_arrived_at"))))
+
+
+def di_truk(ret: Dict[str, Any], p: Dict[str, Any]) -> Dict[str, Any]:
+    """Barang retur ini yang masih dibawa perjalanan `p`, dibaca dari lokasi TIAP roll: `gudang` = jumlah yang harus diserahkan ke gudang,
+    `toko` = jumlah yang harus dikembalikan ke pelanggan, `rolls` = rollnya. Barang tanpa nomor roll dihitung satu."""
+    titik = next((x for x in p.get("jemput") or [] if x.get("return_id") == ret["id"]), {})
+    if titik.get("status") != "dibawa":
+        return {"gudang": 0, "toko": 0, "rolls": []}
+    j, lokasi, qc2 = ret.get("jemput") or {}, ret.get("roll_locations") or {}, qflow.is_qc2(ret)
+    # "Barang sampai" dicatat tanpa pindai = seluruh barangnya sudah di gudang
+    sampai = not qc2 and bool(ret.get("goods_arrived_at")) and (not lokasi or any(m.get("milestone") == "goods_arrived" for m in ret.get("milestones") or []))
+    milik = j.get("status") == "dibawa" and j.get("perjalanan_id") == p["id"] and not j.get("dikembalikan_pada") and not sampai
+    semua = list(dict.fromkeys(qflow._claimed(ret) + qflow.rejected_roll_ids(ret)))
+    ditunggu = set(qflow.expected_rolls(ret) if qc2 else semua)
+
+    def masih(rid: str) -> bool:
+        x = lokasi.get(rid) or {}
+        if x.get("stage") == "with_holder":
+            h = x.get("holder") or {}
+            return x["doc_ref"] == p.get("number") if x.get("doc_ref") else bool(h.get("user_id")) and h["user_id"] == p.get("driver_user_id")
+        return not x.get("stage") and milik and rid in ditunggu
+    rolls = [r for r in semua if masih(r)]
+    if ret.get("status") in qflow.END_STATUSES or pulang_lama(ret):
+        pulang = set(rolls)
+    else:
+        pulang = set(qflow.return_pending_rolls(ret)) if qc2 else set()
+    if not semua:
+        return {"gudang": int(milik and not pulang_lama(ret)), "toko": int(pulang_lama(ret) and milik), "rolls": []}
+    return {"gudang": sum(1 for r in rolls if r not in pulang), "toko": sum(1 for r in rolls if r in pulang), "rolls": rolls}
+
+
 # ─── Retur jual ─────────────────────────────────────────────────────────────────────────────────────────────────────
 def _kunci_lama(ret: Dict[str, Any]) -> str:
     status = ret.get("status")
+    if pulang_lama(ret):
+        return "kembalikan"
     if status in AKHIR:
         return "tuntas"
     if status == st.INSPECTING:
@@ -166,6 +219,8 @@ def _tempat(loc: Dict[str, Any], jemput: Dict[str, Any], sopir: str) -> str:
         return "Dikembalikan ke pelanggan"
     if s == "lost":
         return "Hilang di perjalanan"
+    if jemput.get("dikembalikan_pada"):
+        return "Dikembalikan ke pelanggan"
     return f"Dibawa sopir {sopir}".strip() if jemput.get("status") == "dibawa" else "Di pelanggan"
 
 
@@ -235,9 +290,13 @@ def jual(ret: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]:
         kw["pemegang"] = g
         kw["langkah"] = [_langkah("Putuskan tujuan barang", "Penentu barang retur") if sudah else _langkah("Periksa barang", "QC")]
     elif kunci == "kembalikan":
-        teks = "Dipegang kita, harus kembali ke pelanggan"
-        kw["pemegang"] = loc.get("warehouse_name") or loc.get("to_warehouse_name") or sebut_pengantar(loc.get("holder")).capitalize()
+        siapa = sebut_pengantar(loc.get("holder")) if loc.get("holder") or not sopir else f"sopir {sopir}"
+        kw["pemegang"] = loc.get("warehouse_name") or loc.get("to_warehouse_name") or siapa[:1].upper() + siapa[1:]
+        kw["sejak"] = kw["sejak"] or jemput.get("pada")
+        teks = f"{_tempat(loc, jemput, sopir)}, harus kembali ke pelanggan"
         kw["langkah"] = [_langkah("Kembalikan barang ke pelanggan", kw["pemegang"])]
+        if loc.get("stage") in (None, "with_holder"):
+            kw["langkah"].append(_langkah("atau terima dulu di gudang", pulang or "Gudang"))
     else:
         teks, kw["pemegang"] = _tuntas_jual(ret, loc, toko)
     langkah = list(kw.get("langkah") or [])
@@ -267,7 +326,7 @@ def _jalan_jual(ret: Dict[str, Any], b: Dict[str, Any], loc: Dict[str, Any], p: 
                   langkah=[_langkah("Pindai barang saat tiba", tujuan)])
         return f"Menuju {tujuan}"
     if h or jemput.get("status") == "dibawa":
-        dijemput = jemput.get("status") == "dibawa" and h.get("type") in (None, "armada")
+        dijemput = jemput.get("status") == "dibawa" and h.get("type") in (None, "armada") and loc.get("doc_ref") in (None, "", p.get("number"))
         nama = sebut_pengantar(h) if h else f"sopir {sopir}".strip()
         rencana = (p.get("tanggal") if dijemput else "") or ""
         kw.update(sejak=kw["sejak"] or jemput.get("pada"), pemegang=nama[:1].upper() + nama[1:], tujuan=pulang if dijemput else "",
@@ -289,7 +348,7 @@ def _tuntas_jual(ret: Dict[str, Any], loc: Dict[str, Any], toko: str) -> Tuple[s
     tahap, status, g = ret.get("goods_stage"), ret.get("status"), loc.get("warehouse_name") or ""
     if tahap == "lost":
         return "Hilang di perjalanan", ""
-    if tahap == "returned_to_customer":
+    if tahap == "returned_to_customer" or (ret.get("jemput") or {}).get("dikembalikan_pada"):
         return "Dikembalikan ke pelanggan", toko
     if tahap == "not_returning" or status in qflow.END_STATUSES:
         return ("Tetap di pelanggan", toko) if not g else (f"Terakhir di {g}", g)
