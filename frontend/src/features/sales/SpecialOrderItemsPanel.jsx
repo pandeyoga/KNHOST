@@ -32,7 +32,7 @@ export default function SpecialOrderItemsPanel({ order, lacak = null, hp = false
   const nilai = Object.fromEntries((order.nilai ? barisPesanan(order, { batal: true }) : []).map((b) => [b.item_id, b]));   // G1-H — jumlah & nilai yang berlaku, dihitung server
   const activeCount = items.filter((it) => it.status !== "cancelled").length;
   // Sama dengan aturan server: OD belum batal/terkirim/selesai dan masih ada item aktif lain. Sesudah SO pun boleh
-  // (keputusan owner) — syarat baris SO (belum terbit/dipick) diperiksa server dan alasannya tampil di modal.
+  // (keputusan owner) — syarat baris SO (barangnya belum dikirim) diperiksa server dan alasannya tampil di modal.
   // G1-H — data lama: telanjur "Dikirim" saat kiriman pertama, padahal pesanan penjualannya baru terkirim sebagian.
   const telanjur = order.status === "shipped" && order.chain?.so?.status === "partially_shipped";
   const cancelOpen = canCancelItem && (telanjur || !ITEM_CANCEL_BLOCKED.includes(order.status)) && activeCount > 1;

@@ -1820,39 +1820,44 @@ async def lepas_tahanan_lot(order_id: str, roll_ids: Optional[List[str]] = None)
 
 
 async def release_order_rolls(order_id: str, return_to_rack_ids: Optional[List[str]] = None,
-                              why: str = "") -> float:
+                              why: str = "", product_id: str = "") -> float:
     """Lepas semua roll yang ter-reserve untuk order tertentu → kembali available.
     Mengembalikan total qty yang dilepas. Rebuild balance segmen terdampak.
 
     FIX-3b — (STM-OUT-1) roll `in_transit_sales` (sudah di Surat Jalan) TIDAK ikut dilepas. (FLW-OUT-4)
     `return_to_rack_ids` = roll yang SUDAH diambil dari rak (pindai-ambil): bin dikosongkan + penanda
     `return_to_rack{}` sehingga roll masuk antrean Penempatan Rak ("kembalikan ke rak", bin dipindai saat ditaruh) —
-    bukan lagi menunjuk bin asal yang kosong."""
-    await lepas_tahanan_lot(order_id)
+    bukan lagi menunjuk bin asal yang kosong.
+    `product_id` (G7-T2) = satu barang saja (batal satu barang pesanan khusus)."""
+    barang = {"product_id": product_id} if product_id else {}
+    if not product_id:
+        await lepas_tahanan_lot(order_id)
     held = await db.inventory_rolls.find(
-        {"reserved_ref.id": order_id, "status": {"$in": RELEASABLE_HELD_STATUSES}}, {"_id": 0},
+        {"reserved_ref.id": order_id, "status": {"$in": RELEASABLE_HELD_STATUSES}, **barang}, {"_id": 0},
     ).to_list(10000)
     back = set(return_to_rack_ids or [])
     segments = set()
     total = 0.0
     # WM-02 — reservasi panjang (belum dipotong) cukup ditarik dari induk; tidak ada roll anak.
-    async for p in db.inventory_rolls.find({"length_reservations.ref.id": order_id}, {"_id": 0}):
+    async for p in db.inventory_rolls.find({"length_reservations.ref.id": order_id, **barang}, {"_id": 0}):
         mine = [x for x in p["length_reservations"] if x["ref"]["id"] == order_id]
+        q = round(sum(float(x["qty"]) for x in mine), 2)
+        # G7-T2 — mutasinya ditulis dulu ber-id cadangannya, seperti roll utuh di bawah: mati di antaranya tidak menghilangkannya.
+        mov = f"lps_{order_id}_{p['id']}_{'_'.join(sorted(str(x['id']) for x in mine))}"
+        await db.inventory_movements.update_one({"id": mov}, {"$setOnInsert": {
+            "id": mov, "product_id": p["product_id"], "warehouse_id": p["warehouse_id"],
+            "owner_entity_id": p["owner_entity_id"], "movement_type": "release_reservation",
+            "quantity": q, "unit": p.get("unit", "meter"), "lot": p.get("lot", ""), "roll_id": p["id"],
+            "qty_rolls": None, "source_document": order_id, "timestamp": now_iso(),
+            "note": "reservasi panjang (belum dipotong) dilepas" + (f": {why}" if why else "")}}, upsert=True)
         res = await db.inventory_rolls.update_one(
             {"id": p["id"]},
             [{"$set": {"length_reservations": {"$filter": {"input": "$length_reservations", "as": "r",
                                                            "cond": {"$ne": ["$$r.ref.id", order_id]}}},
                        "updated_at": now_iso()}}, _recompute_reserved_stage()])
         if res.modified_count:
-            q = round(sum(float(x["qty"]) for x in mine), 2)
             total += q
             segments.add((p["product_id"], p["warehouse_id"], p["owner_entity_id"]))
-            await db.inventory_movements.insert_one({
-                "id": new_id("mov"), "product_id": p["product_id"], "warehouse_id": p["warehouse_id"],
-                "owner_entity_id": p["owner_entity_id"], "movement_type": "release_reservation",
-                "quantity": q, "unit": p.get("unit", "meter"), "lot": p.get("lot", ""), "roll_id": p["id"],
-                "qty_rolls": None, "source_document": order_id, "timestamp": now_iso(),
-                "note": "reservasi panjang (belum dipotong) dilepas"})
     if not held and not segments:
         return 0.0
     for r in held:
@@ -1874,7 +1879,8 @@ async def release_order_rolls(order_id: str, return_to_rack_ids: Optional[List[s
             "lot": r.get("lot", ""), "roll_id": r["id"],
  # FASE U — satu baris mutasi menunjuk SATU roll fisik.
  "qty_rolls": (1 if r["id"] else None), "source_document": order_id, "timestamp": now_iso(),
-            **({"note": "roll sudah diambil — kembalikan ke rak (bin dipindai saat ditaruh)"} if r["id"] in back else {}),
+            **({"note": "roll sudah diambil — kembalikan ke rak (bin dipindai saat ditaruh)"} if r["id"] in back else
+               {"note": why} if product_id and why else {}),
         }}, upsert=True)
         if not await _rs.transition(r["id"], "available", from_=r["status"], reason=why or "reservasi pesanan dilepas",
                                     action="release", ref={"type": "sales_order", "id": order_id},
@@ -1887,6 +1893,17 @@ async def release_order_rolls(order_id: str, return_to_rack_ids: Optional[List[s
     for p, w, o in segments:
         await rebuild_balance(p, w, o)
     return round(total, 2)
+
+
+async def dilepas_dari(order_id: str, sejak: str, product_id: str = "") -> float:
+    """G7-T2 — untuk pelanjut: panjang yang sudah dilepas pesanan ini sejak `sejak` (dari mutasinya), dan saldonya dihitung ulang.
+    Rollnya mungkin sudah lepas semua tetapi prosesnya mati sebelum saldonya dihitung."""
+    q = {"source_document": order_id, "movement_type": "release_reservation", "timestamp": {"$gte": sejak},
+         **({"product_id": product_id} if product_id else {})}
+    mutasi = await db.inventory_movements.find(q, {"_id": 0, "product_id": 1, "warehouse_id": 1, "owner_entity_id": 1, "quantity": 1}).to_list(None)
+    for segmen in {(m["product_id"], m["warehouse_id"], m["owner_entity_id"]) for m in mutasi}:
+        await rebuild_balance(*segmen)
+    return round(sum(float(m.get("quantity") or 0) for m in mutasi), 2)
 
 
 async def tautkan_potong(order_id: str, roll_id: str, reservation_id: str, sisa: float) -> None:

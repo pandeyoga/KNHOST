@@ -165,7 +165,8 @@ def test_batal_item_sesudah_kunci_harga(H):
 # ─── Sesudah SO terbit (ada pembayaran): ditolak, tidak ada yang berubah ─────────────────
 def test_batal_item_sesudah_so_terbit_jadi_nota_kredit(H):
     """Keputusan owner 2026-10-21 (menggantikan aturan lama "SO terbit → ditolak"): baris keluar dan lahir nota kredit
-    menunggu Finance; penjaga fisik tetap — roll baris itu sudah dipick → ditolak (jalur retur)."""
+    menunggu Finance; penjaga fisik tetap — roll baris itu sedang dikirim → ditolak. (G7-T2: yang baru diambil dari rak boleh
+    dibatalkan, rollnya kembali ke rak; dulu "dipick" ikut ditolak.)"""
     od = _approved(H, [PA, PB], qtys=(100, 200))
     i1, i2 = od["items"]
     _decide(i1, PA, 10)
@@ -175,11 +176,11 @@ def test_batal_item_sesudah_so_terbit_jadi_nota_kredit(H):
     so_id = _so(H, od["id"])["id"]
     DB.sales_orders.update_one({"id": so_id}, {"$set": {"paid_total": 1000.0}})     # fixture: sudah ada pembayaran
     roll = DB.inventory_rolls.find_one({"reserved_ref.id": so_id, "product_id": PB["id"], "status": "reserved"}, {"_id": 0, "id": 1})
-    if roll:   # penjaga fisik: roll terpick → tetap ditolak walau SO terbit
-        DB.inventory_rolls.update_one({"id": roll["id"]}, {"$set": {"status": "picked"}})
+    if roll:   # penjaga fisik: roll sedang keluar gudang → tetap ditolak walau SO terbit
+        DB.inventory_rolls.update_one({"id": roll["id"]}, {"$set": {"status": "in_transit_sales"}})
         blocked = _cancel(H, od["id"], i2["id"])
         DB.inventory_rolls.update_one({"id": roll["id"]}, {"$set": {"status": "reserved"}})
-        assert blocked.status_code == 409 and "dipick" in blocked.text, blocked.text
+        assert blocked.status_code == 409 and "sedang dikirim" in blocked.text, blocked.text
     r = _cancel(H, od["id"], i2["id"])
     assert r.status_code == 200, r.text
     cn = r.json()["credit_note"]

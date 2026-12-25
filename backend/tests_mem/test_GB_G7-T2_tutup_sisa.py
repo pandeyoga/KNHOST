@@ -85,7 +85,9 @@ async def test_mati_di_tiap_titik_lalu_diteruskan(klien, db, siap, monkeypatch, 
         sesudah = await _keadaan(db, k)
         st, teks = await _jalankan(mesin, setujui(k))   # orangnya menekan lagi
         akhir = await _keadaan(db, k)
-        if sesudah not in (utuh, belum) or akhir != utuh:
+        # tertutup lengkap tetapi putusannya belum tercatat: penyetuju menekan sekali lagi, tidak ada yang berjalan dua kali
+        tinggal_dicatat = {**utuh, "permintaan": ("pending", [])}
+        if sesudah not in (utuh, belum, tinggal_dicatat) or akhir != utuh or st != (200 if sesudah != utuh else 409):
             rusak.append((n, {f: (sesudah[f], akhir[f], utuh[f]) for f in utuh if not sesudah[f] == akhir[f] == utuh[f]}, st, teks[:140], ringkas["sisa"]))
     assert not rusak, f"{len(rusak)} dari {banyak} titik\n" + "\n".join(map(str, rusak))
 
@@ -189,7 +191,7 @@ async def test_batal_barang_melepas_cadangan_potong(klien, db, siap, monkeypatch
     mutasi = await db.inventory_movements.find({"source_document": sid, "movement_type": "release_reservation"}).to_list(None)
     assert sorted((m["roll_id"], m["quantity"]) for m in mutasi) == sorted([(roll, 54.68), (induk, 20.0)])
     saldo = await db.inventory_balances.find_one({"product_id": pb}, {"_id": 0})
-    assert saldo["available_quantity"] == round(54.68 + 80 - 5, 2), saldo
+    assert saldo["available_qty"] == round(54.68 + 80 - 5, 2), saldo
     assert (await _so(db, k["so"]))["line_cancellations"][0]["released_qty"] == 74.68
 
 
@@ -206,5 +208,5 @@ async def test_batal_barang_yang_sudah_diambil_kembali_ke_rak(klien, db, siap, m
     t = await db.wms_tasks.find_one({"id": tugas})
     assert t["status"] == "cancelled" and "dibatalkan" in t["cancel_reason"]
     assert [i["product_id"] for i in (await _so(db, k["so"]))["items"]] == [siap["pid"]]
-    assert r.json()["so_line"]["returned_to_rack"] == 1 if "so_line" in r.json() else True
+    assert r.json()["sales_order_line"]["returned_to_rack"] == 1
     assert (await _od(db, od))["shipping_progress"]["remaining_qty"] == 69.36

@@ -57,6 +57,7 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "so_line_cancel": "services.so_line_cancel_service:lanjutkan_batal_baris",   # G6-B
     "so_line_reallocate": "services.so_override_service:lanjutkan_ganti_roll",   # G6-B, roll semula dipegang lagi
     "so_rolls_release_partial": "services.lepas_reservasi:lanjutkan",   # G5-B
+    "order_close_remaining": "services.so_close_remaining_service:lanjutkan",   # G7-T2, kunci pesanan dan tugas gudangnya
     "outbound_escalation_resolve": "services.kendala_ambil:lanjutkan",   # G6-B, putusan barang kurang di gudang
     "roll_ditolak": "services.roll_ditolak_pesanan:lanjutkan",   # G3-C, roll pesanan yang ditahan diganti
     "backorder_fill": "services.backorder_service:lanjutkan_isi",   # G5-B, roll dipegang sebelum pesanannya tersimpan
@@ -111,6 +112,9 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "store_credit_return_reverse": "services.store_credit_service:lepas_terbitan",
     "makloon_kiriman": "services.makloon_kiriman_service:lanjutkan_kiriman",   # KB-06, lewat kedatangannya
 }
+#: G7-T2 — kunci yang melepasnya merusak data begitu langkah tertentu tertulis: pemeriksanya mengembalikan sebabnya (kosong =
+#: boleh dilepas). Hanya untuk aksi yang punya pelanjut.
+TAHAN_LEPAS: Dict[str, str] = {"order_close_remaining": "services.so_close_remaining_service:alasan_jangan_lepas"}
 #: G7-T3 — kunci tanpa niat yang cukup DILEPAS bila prosesnya mati. Syaratnya salah satu: hanya ada satu tulisan akhir yang
 #: sekaligus melepas kuncinya, jadi yang tertinggal berarti belum ada yang berubah; atau sisanya sudah dituntaskan pintu lain
 #: (disebut di sini) yang selama ini justru tertahan kunci ini. Aksi yang memindahkan uang atau barang tidak boleh di sini.
@@ -252,6 +256,15 @@ async def lanjutkan(niat_id: str, actor: Optional[Dict[str, Any]] = None, *, pak
 # ── Bentuk 1: niat di kunci dokumen ──────────────────────────────────────────────────────────────────────────────────
 def pelanjut_kunci(aksi: Any) -> str:
     return PELANJUT_KUNCI.get(str(aksi or "").split(":")[0], "")
+
+
+async def alasan_jangan_lepas(collection: str, doc_id: str) -> str:
+    """Sebab kunci dokumen ini tidak boleh dilepas orang (`TAHAN_LEPAS`); kosong = boleh. Kunci tanpa niat tidak punya jalan
+    lanjut, jadi tetap boleh dilepas."""
+    from services.atomic_claim import LOCK
+    doc = await db[collection].find_one({"id": doc_id, f"{LOCK}.niat": {"$exists": True}}, {"_id": 0}) or {}
+    alamat = TAHAN_LEPAS.get(str((doc.get(LOCK) or {}).get("action") or ""))
+    return await _fungsi(alamat)(doc) if alamat else ""
 
 
 async def lanjutkan_kunci(collection: str, doc_id: str, actor: Optional[Dict[str, Any]] = None) -> Any:

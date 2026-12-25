@@ -34,8 +34,10 @@ dihitung dari jumlah yang dipesan. Sekarang sisanya ditutup:
 
 Eksekusi bersaga (INV-ATOMIC-01): klaim pesanan → klaim setiap tugas terbuka (pengiriman yang sedang berjalan menang,
 tutup sisa 409) → rencana dihitung ulang dari keadaan terkunci → tulisan. Galat di tengah tulisan → kunci ditandai gagal
-(terlihat di Kunci Saga); rencana dibaca ulang dari dokumen, jadi ulangan sesudah kunci dilepas menghasilkan akhir yang
-sama.
+(terlihat di Kunci Saga).
+G7-T2 — niatnya (alasan, pelaku, permintaan) disimpan di kunci pesanan: servernya mati di mana pun, `lanjutkan` meneruskan
+dari penyapu, tombol Lanjutkan, atau pintu berikutnya yang membaca nilai pesanan ini (`pesanan_tuntas.NIAT`). Kuncinya
+tidak bisa dilepas sesudah nota penarikan koreksinya terbit (`alasan_jangan_lepas`).
 """
 import logging
 from typing import Any, Dict, List, Optional, Tuple
@@ -59,6 +61,8 @@ TOLERANSI_PER_BARIS = 1.0
 #: Konversi yard/meter jarang bulat; dua desimal (0,005 yard × Rp 100.000) bisa menggeser nilai ratusan rupiah.
 PRESISI_JUMLAH_JUAL = 6
 SUMBER_TITIPAN = "tutup_sisa_titipan"
+#: Isian baris yang masih dibutuhkan sesudah pesanannya tertutup (catatan pesanan khususnya), disimpan di langkah kuncinya.
+KOLOM_BARIS = ("product_id", "product_name", "base_unit", "unit", "special_order_item_id", "special_order_price")
 #: Label status yang tidak ada di `so_tracker_service.STATUS_LABEL` (pesanan tertutup), untuk pesan penolakan.
 STATUS_MATI_LABEL = {"done": "Selesai", "cancelled": "Dibatalkan", "expired": "Kedaluwarsa"}
 KATA_TITIPAN = "sisa ditutup"
@@ -245,6 +249,11 @@ def _paksa_dibukukan(priced: Dict[str, Any], booked: Dict[str, float]) -> Dict[s
             "ppn_amount": ppn, "grand_total": grand, "approval_amount": grand}
 
 
+def id_susulan(order_id: str) -> str:
+    """Id tetap nota penarikan koreksi untuk barang yang tidak jadi dikirim."""
+    return f"cn_ts_{order_id}"
+
+
 async def _nota_koreksi(order: Dict[str, Any], shipped: Dict[str, float]) -> Tuple[Dict[str, float], Optional[Dict[str, Any]]]:
     """G6-B putaran 5 → (nilai bertanda semua nota koreksi pesanan ini {revenue, ppn}, nota yang harus menyusul). Koreksi untuk
     barang yang tidak jadi dikirim ikut ditarik; nilainya sudah termasuk di yang pertama. Notanya ber-id tetap: sudah terbit
@@ -262,7 +271,7 @@ async def _nota_koreksi(order: Dict[str, Any], shipped: Dict[str, float]) -> Tup
     susulan = await ksr.nilai_barang_kurang(order, kurang) if kurang else None
     if not susulan:
         return nilai, None
-    susulan["id"] = f"cn_ts_{order['id']}"
+    susulan["id"] = id_susulan(order["id"])
     if not await db.credit_notes.find_one({"id": susulan["id"]}, {"_id": 1}):
         nilai = {"revenue": round(nilai["revenue"] + susulan["gross"] - susulan["ppn"], 2), "ppn": round(nilai["ppn"] + susulan["ppn"], 2)}
     return nilai, susulan
@@ -342,14 +351,15 @@ async def assess(order: Dict[str, Any]) -> Dict[str, Any]:
 async def _klaim_tugas(order_id: str, actor_name: str) -> Dict[str, str]:
     """Klaim setiap tugas outbound terbuka pesanan ini → {id tugas: token}. Pengiriman yang sedang berjalan memegang
     kunci tugasnya, dan eskalasi yang sedang diselesaikan (`resolving`) sedang menulis pesanan → 409 (semua klaim yang
-    sudah didapat dilepas)."""
+    sudah didapat dilepas). Klaim tutup sisa yang prosesnya mati diambil alih: kunci pesanannya sudah di tangan."""
     from services import atomic_claim as _saga
     tokens: Dict[str, str] = {}
     async for t in db.wms_tasks.find({"order_id": order_id, "flow_type": "outbound",
                                       "status": {"$nin": list(TASK_TERMINAL)}}, {"_id": 0, "id": 1, "status": 1}):
         try:
-            doc = await _saga.claim("wms_tasks", t["id"], SAGA_ACTION, actor=actor_name,
-                                    precondition={"status": t["status"], "escalation.status": {"$ne": "resolving"}})
+            doc = await _saga.ambil_alih("wms_tasks", t["id"], SAGA_ACTION, paksa=True) or await _saga.claim(
+                "wms_tasks", t["id"], SAGA_ACTION, actor=actor_name, niat={"order_id": order_id},
+                precondition={"status": t["status"], "escalation.status": {"$ne": "resolving"}})
         except HTTPException as exc:
             await _lepas_tugas(tokens)
             raise HTTPException(status_code=409, detail=PESAN_TUGAS_SIBUK) from exc
@@ -363,21 +373,31 @@ async def _lepas_tugas(tokens: Dict[str, str]) -> None:
         await _saga.release("wms_tasks", tid, tok)
 
 
-async def _tutup_tugas(plan: Dict[str, Any], tokens: Dict[str, str], actor_name: str, reason: str) -> Dict[str, Any]:
+def _ditutup(tasks: List[Dict[str, Any]], waktu: str) -> List[Dict[str, Any]]:
+    """Tugas yang sudah ditutup oleh tutup sisa yang dimulai `waktu` (stempel niatnya)."""
+    return [t for t in tasks if (t.get("close_remaining") or {}).get("at") == waktu]
+
+
+async def _tutup_tugas(plan: Dict[str, Any], tokens: Dict[str, str], actor_name: str, reason: str, now: str) -> Dict[str, Any]:
     """Tugas terbuka: terkirim 0 → `cancelled`; terkirim sebagian → qty = terkirim, `dispatched`. Eskalasi yang menunggu
-    ikut ditutup. → {cancelled, closed, picked_ids (roll sudah diambil tetapi belum berangkat)}."""
+    ikut ditutup. → {cancelled, closed, picked_ids (roll sudah diambil tetapi belum berangkat)}, termasuk yang sudah
+    ditutup sebelum prosesnya mati."""
     from services import atomic_claim as _saga
     from services import outbound_task_state as _ots
-    now, why = now_iso(), f"Sisa pesanan ditutup: {reason}"
+    why = f"Sisa pesanan ditutup: {reason}"
     out: Dict[str, Any] = {"cancelled": 0, "closed": 0, "picked_ids": []}
+    selesai = {t["id"] for t in _ditutup(plan["tasks"], now)}
     for t in plan["tasks"]:
         tok = tokens.get(t["id"])
-        if not tok:
+        if not tok and t["id"] not in selesai:
             continue
         out["picked_ids"] += [e.get("roll_id") for e in t.get("scan_log") or []
                               if e.get("scan_type") == "pick" and e.get("roll_id")]
         if t.get("task_subtype") == "sample_cut" and t.get("roll_id"):
             out["picked_ids"].append(t["roll_id"])
+        if t["id"] in selesai:
+            out["closed" if t.get("status") == "dispatched" else "cancelled"] += 1
+            continue
         shipped = round(float(t.get("shipped_qty") or 0), 2)
         jejak = {"at": now, "by": actor_name, "reason": reason, "quantity_before": t.get("quantity"),
                  "shipped_qty": shipped}
@@ -434,7 +454,6 @@ def _backorder_ditutup(order: Dict[str, Any], now: str) -> List[Dict[str, Any]]:
 def _patch(order: Dict[str, Any], plan: Dict[str, Any], actor: Dict[str, Any], reason: str, request_id: str,
            now: str) -> Dict[str, Any]:
     from services.ar_allocation_service import payment_status
-    from services.gl_service import order_grand_total
     name = str(actor.get("name") or "")
     totals = plan["totals"]
     keluar = [{**it, "closed_at": now, "closed_by": name, "closed_reason": reason, "request_id": request_id}
@@ -454,7 +473,7 @@ def _patch(order: Dict[str, Any], plan: Dict[str, Any], actor: Dict[str, Any], r
             # yang dibaca `commission_rules.hitung_baris` (jumlah dasar tanpa pembulatan, jumlah jual, harga, diskon, nilai
             # baris) ikut disimpan supaya bulan yang sudah berakrual dihitung ulang PERSIS sama (batas margin & pita harga
             # membaca nilai baris).
-            "commission_basis": {"grand_total": order_grand_total(order),   # nilai tagihan, seperti komisi pesanan yang tidak ditutup
+            "commission_basis": {"grand_total": plan["billed"],   # nilai tagihan, seperti komisi pesanan yang tidak ditutup
                                  "items": [{"product_id": it.get("product_id"),
                                             "base_quantity": float(it.get("base_quantity", it.get("quantity", 0)) or 0),
                                             "quantity": it.get("quantity"), "price": it.get("price"),
@@ -488,7 +507,8 @@ async def _pindah_kelebihan(order_id: str, actor: Dict[str, Any], reason: str) -
             cns._uang_pelanggan(fresh) - (await gl.order_effective_totals(fresh))["grand"] - ongkir))
         moved = await _ar.pindah_uang_muka_ke_titipan(fresh, actor, reason, round(kelebihan, 2),
                                                       f"{SUMBER_TITIPAN}:{order_id}", KATA_TITIPAN)
-        return {"advance_to_deposit": moved}
+        tanda = fresh.get("advance_to_deposit") or {}   # sudah pindah sebelum servernya mati: nominalnya tetap disebut
+        return {"advance_to_deposit": moved or (float(tanda.get("amount") or 0) if tanda.get("deposit_done") else 0.0)}
     except Exception as exc:  # noqa: BLE001 — sisa sudah ditutup; pemindahan aman diulang (Finance diberi tahu)
         logger.error("Kelebihan uang pesanan %s (tutup sisa) gagal dipindah ke titipan: %s", order_id, exc)
         await _ar._beri_tahu_finance_titipan(fresh, kelebihan, reason, galat=str(exc) or type(exc).__name__,
@@ -512,72 +532,166 @@ async def execute_close_remaining(order_id: str, actor: Dict[str, Any], reason: 
 
 async def _tutup_sisa(order_id: str, actor: Dict[str, Any], reason: str, request_id: str) -> Dict[str, Any]:
     from services import atomic_claim as _saga
-    from services import special_order_tutup_sisa as _odk
-    from services.fulfillment_status import recompute_so_status
-    from services.roll_service import release_order_rolls
-    from services.sales_order_helpers import so_transition
-    name = str(actor.get("name") or "")
     plan = await _rencana(await _load(order_id))
     if plan["blockers"]:
         raise _gagal(plan["blockers"])
-    claimed = await _saga.claim("sales_orders", order_id, SAGA_ACTION, precondition={"status": STATUS_BOLEH},
-                                actor=name)
-    so_token = claimed[_saga.LOCK]["token"]
-    tokens: Dict[str, str] = {}
+    kunci = await _saga.claim("sales_orders", order_id, SAGA_ACTION, precondition={"status": STATUS_BOLEH},
+                              actor=str(actor.get("name") or ""), niat={
+                                  "reason": reason, "request_id": request_id, "waktu": now_iso(),
+                                  "pelaku": {k: actor.get(k) for k in ("id", "name", "role")}})
+    return await _jalankan(kunci, actor)
+
+
+async def lanjutkan(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    """Pelanjut `niat.PELANJUT_KUNCI`. `doc` = pesanannya, atau tugas gudangnya (kuncinya mengikuti pesanannya)."""
+    from services import atomic_claim as _saga
+    from services import permintaan_perubahan_service as pps
+    from services import so_cancel_service as scs
+    from services.pesanan_tuntas import ambil_yang_mati, kunci_pesanan
+    tugas = doc.get("flow_type") == "outbound"
+    oid = (doc.get("order_id") or "") if tugas else doc["id"]
+    async with kunci_pesanan(oid, "tutup sisa pesanan", kecuali=oid):
+        if tugas and not await db.sales_orders.find_one({"id": oid, f"{_saga.LOCK}.action": SAGA_ACTION}, {"_id": 1}):
+            await _saga.release("wms_tasks", doc["id"], doc[_saga.LOCK]["token"])   # pesanannya tidak sedang ditutup
+            return {}
+        kunci = await ambil_yang_mati("sales_orders", {"id": oid}, SAGA_ACTION, oid)
+        n = kunci[_saga.LOCK]["niat"]
+        pelaku = await db.users.find_one({"id": n["pelaku"].get("id") or "__none__"}, {"_id": 0, "password_hash": 0}) or {}
+        actor = {**pelaku, **{k: v for k, v in n["pelaku"].items() if v}}
+        hasil = await _jalankan(kunci, actor)
+        await pps.tutup_yang_mustahil(oid)
+        await scs.tutup_permintaan(oid, n["request_id"], actor, hasil)
+        return hasil
+
+
+async def alasan_jangan_lepas(doc: Dict[str, Any]) -> str:
+    """Untuk Kunci Saga: nota penarikannya sudah terbit tetapi pesanannya belum tertutup. Kuncinya dilepas = barangnya masih bisa
+    dikirim padahal tagihannya sudah dikurangi (G6-B), jadi hanya bisa diteruskan."""
+    nota = await db.credit_notes.find_one({"id": id_susulan(doc["id"]), "status": {"$ne": "void"}}, {"_id": 0, "number": 1})
+    if not nota or doc.get("status") != STATUS_BOLEH:
+        return ""
+    return (f"Tutup sisa ini sudah menerbitkan nota {nota.get('number') or ''} untuk barang yang tidak jadi dikirim. Bila kuncinya "
+            "dilepas, barangnya masih bisa dikirim padahal tagihannya sudah dikurangi. Tekan Lanjutkan untuk menyelesaikannya.")
+
+
+async def _jalankan(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Semua langkah tutup sisa di bawah kunci `order_close_remaining`; tiap langkah aman diulang."""
+    from services import atomic_claim as _saga
+    from services import special_order_tutup_sisa as _odk
+    from services.fulfillment_status import recompute_so_status
+    kunci, oid, name = order[_saga.LOCK], order["id"], str(actor.get("name") or "")
+    n = kunci["niat"]
+    reason = n["reason"]
+    dilanjutkan = "sejak" in kunci
+    if (order.get("closed_short") or {}).get("at") != n["waktu"]:
+        released = await _tutup(order, actor, dilanjutkan)
+    else:   # tertutup sebelum prosesnya mati: ekor tulisan pesanannya, lalu turunannya
+        from services import alokasi_pesanan as ap
+        await ap.rapikan(order)
+        from services.roll_service import dilepas_dari
+        released = await dilepas_dari(oid, n["waktu"])
+    awal = kunci["langkah"]["awal"]
+    tertutup = _ditutup(await _tasks(oid), n["waktu"])
+    tugas = {"closed": sum(t.get("status") == "dispatched" for t in tertutup)}
+    tugas["cancelled"] = len(tertutup) - tugas["closed"]
     try:
-        tokens = await _klaim_tugas(order_id, name)
-        from services import gl_service as gl
-        await gl.seimbangkan_uang_muka(order_id)   # G6-C — titipannya dihitung dari uang muka yang benar-benar belum terpakai
-        plan = await _rencana(claimed)   # dari keadaan terkunci: pengiriman di antaranya ikut terhitung
-        if plan["blockers"]:
-            raise _gagal(plan["blockers"])
-    except Exception:
-        await _lepas_tugas(tokens)
-        await _saga.release("sales_orders", order_id, so_token)
+        await recompute_so_status(oid)   # `fulfillment` + status turunan (semua tugas kini terminal → shipped)
+        from services import turunan_pesanan   # SKM-16
+        await turunan_pesanan.tutup(oid, actor, f"Sisa pesanan ditutup: {reason}")
+        try:   # G1-H — pesanan khusus asalnya ikut "Dikirim"/"Selesai" dengan keterangan "ditutup, kurang x"
+            await _odk.catat_ditutup({**order, "items": awal["items"]}, dict(awal["kurang"]), name, reason, f"{SAGA_ACTION}:{oid}")
+        except Exception as exc:  # noqa: BLE001 — sisa pesanan sudah tertutup
+            logger.warning("Status pesanan khusus sesudah tutup sisa %s gagal: %s", oid, exc)
+        hasil = await _pindah_kelebihan(oid, actor, reason)
+        from services import ar_allocation_service as _aas   # status bayar dan sisa nota kredit terhadap nilai barunya
+        await _aas._segarkan(oid)
+        from services import faktur_koreksi
+        await faktur_koreksi.segarkan_aman(oid)
+        await _sesudah(order, awal, actor, reason, n["request_id"], released, tugas, hasil)
+    except Exception as exc:   # sudah tertutup: sisanya diteruskan `lanjutkan`
+        await _saga.mark_failed("sales_orders", oid, str(getattr(exc, "detail", None) or exc), kunci["token"])
         raise
-    now = now_iso()
-    try:
-        if plan["susulan"]:   # selagi pesanannya masih utuh: diulang sesudah mati tidak menarik koreksinya dua kali
-            from services import koreksi_sesudah_retur as ksr
-            await ksr.susulkan_barang_kurang(order_id, plan["susulan"], plan["susulan"]["id"], "Sisa pesanan ditutup, barangnya tidak "
-                                             "jadi dikirim", {**actor, "name": name})
-        tugas = await _tutup_tugas(plan, tokens, name, reason)
-        released = await release_order_rolls(order_id, return_to_rack_ids=tugas["picked_ids"],
-                                             why=f"Sisa pesanan ditutup: {reason}")
-        await so_transition(order_id, [STATUS_BOLEH], "shipped", name, SAGA_ACTION,
-                            _patch(claimed, plan, actor, reason, request_id, now))
-    except Exception as exc:
-        for tid in tokens:   # tugas yang belum tertutup tetap terkunci: pesanan setengah tertutup tidak boleh dikirim
-            await _saga.mark_failed("wms_tasks", tid, f"tutup sisa pesanan terhenti: {exc}")
-        await _saga.mark_failed("sales_orders", order_id, f"tutup sisa terhenti sesudah tulisan pertama: {exc}")
-        raise
-    await recompute_so_status(order_id)   # `fulfillment` + status turunan (semua tugas kini terminal → shipped)
-    from services import turunan_pesanan   # SKM-16
-    await turunan_pesanan.tutup(order_id, actor, f"Sisa pesanan ditutup: {reason}")
-    try:   # G1-H — pesanan khusus asalnya ikut "Dikirim"/"Selesai" dengan keterangan "ditutup, kurang x"
-        await _odk.catat_ditutup(claimed, {it.get("product_id") or "": _base(it) - plan["shipped"].get(it.get("product_id") or "", 0.0)
-                                           for it in claimed.get("items") or []}, name, reason)
-    except Exception as exc:  # noqa: BLE001 — sisa pesanan sudah tertutup
-        logger.warning("Status pesanan khusus sesudah tutup sisa %s gagal: %s", order_id, exc)
-    hasil = await _pindah_kelebihan(order_id, actor, reason)
-    from services import ar_allocation_service as _aas   # status bayar dan sisa nota kredit terhadap nilai barunya
-    await _aas._segarkan(order_id)
-    from services import faktur_koreksi
-    await faktur_koreksi.segarkan_aman(order_id)
-    await _sesudah(claimed, plan, actor, reason, request_id, released, tugas, hasil)
-    out = await _load(order_id)
+    await _saga.release("sales_orders", oid, kunci["token"])
+    out = await _load(oid)
     out.update(hasil)
     # 2026-10 — dokumen pemenuhan (transfer/PR) TIDAK ikut ditutup otomatis (A3, di luar cakupan): disebut di respons.
-    refs = {p.get("ref_number") for d in (claimed.get("fulfillment_decisions") or [])
+    refs = {p.get("ref_number") for d in (order.get("fulfillment_decisions") or [])
             for p in (d.get("parts") or []) if p.get("ref_number")}
-    refs.update(await _odk.pr_terbuka(claimed))
-    out.update({"closed_value": plan["remaining_value"], "released_qty": released,
+    refs.update(await _odk.pr_terbuka({**order, "items": awal["items"]}))
+    out.update({"closed_value": awal["remaining_value"], "released_qty": released,
                 "tasks_cancelled": tugas["cancelled"], "tasks_closed": tugas["closed"],
                 "open_fulfillment_refs": sorted(refs)})
     return out
 
 
-async def _sesudah(order: Dict[str, Any], plan: Dict[str, Any], actor: Dict[str, Any], reason: str, request_id: str,
+async def _tutup(order: Dict[str, Any], actor: Dict[str, Any], dilanjutkan: bool) -> float:
+    """Langkah 3–7 sampai pesanannya tertutup → panjang roll yang dilepas. Belum ada yang tertulis lalu ditolak → semua kunci
+    dilepas; sudah ada → kuncinya tinggal beserta sebabnya dan diteruskan dari Kunci Saga."""
+    from services import atomic_claim as _saga
+    from services.gl_service import order_grand_total
+    from services.roll_service import dilepas_dari, release_order_rolls
+    from services.sales_order_helpers import so_transition
+    kunci, oid, name = order[_saga.LOCK], order["id"], str(actor.get("name") or "")
+    n = kunci["niat"]
+    reason = n["reason"]
+    tokens: Dict[str, str] = {}
+    try:
+        tokens = await _klaim_tugas(oid, name)
+        from services import gl_service as gl
+        await gl.seimbangkan_uang_muka(oid)   # G6-C — titipannya dihitung dari uang muka yang benar-benar belum terpakai
+        plan = await _rencana(order)   # dari keadaan terkunci: pengiriman di antaranya ikut terhitung
+        if plan["blockers"]:
+            raise _gagal(plan["blockers"])
+        awal = (kunci.get("langkah") or {}).get("awal")
+        if not awal:   # dibaca sekali sebelum tulisan pertama: sesudah notanya terbit, nilai "sebelum"-nya sudah lain
+            awal = {**{k: plan[k] for k in ("grand_total_before", "grand_total_after", "remaining_value", "excess_to_deposit", "paid")},
+                    "billed": order_grand_total(order), "closed": [it.get("product_id") for it in plan["closed"]],
+                    "kurang": [[it.get("product_id") or "", _base(it) - plan["shipped"].get(it.get("product_id") or "", 0.0)]
+                               for it in order.get("items") or []],
+                    "items": [{k: it.get(k) for k in KOLOM_BARIS if k in it}
+                              for it in order.get("items") or []]}
+            await _saga.catat("sales_orders", order, awal=awal)
+        plan.update({k: awal[k] for k in ("grand_total_before", "grand_total_after", "remaining_value", "excess_to_deposit", "paid", "billed")})
+    except Exception as exc:
+        if dilanjutkan and await _sudah_menulis(oid, n["waktu"]):
+            await _tandai_gagal(oid, kunci["token"], tokens, exc)
+        else:
+            await _lepas_tugas(tokens)
+            await _saga.release("sales_orders", oid, kunci["token"])
+        raise
+    try:
+        if plan["susulan"]:   # selagi pesanannya masih utuh: diulang sesudah mati tidak menarik koreksinya dua kali
+            from services import koreksi_sesudah_retur as ksr
+            await ksr.susulkan_barang_kurang(oid, plan["susulan"], plan["susulan"]["id"], "Sisa pesanan ditutup, barangnya tidak "
+                                             "jadi dikirim", {**actor, "name": name})
+        tugas = await _tutup_tugas(plan, tokens, name, reason, n["waktu"])
+        released = await release_order_rolls(oid, return_to_rack_ids=tugas["picked_ids"],
+                                             why=f"Sisa pesanan ditutup: {reason}")
+        if dilanjutkan:   # sebagian mungkin sudah lepas sebelum prosesnya mati
+            released = await dilepas_dari(oid, n["waktu"])
+        await so_transition(oid, [STATUS_BOLEH], "shipped", name, SAGA_ACTION,
+                            _patch(order, plan, actor, reason, n["request_id"], n["waktu"]), lepas_kunci=False)
+    except Exception as exc:
+        await _tandai_gagal(oid, kunci["token"], tokens, exc)
+        raise
+    return released
+
+
+async def _sudah_menulis(order_id: str, waktu: str) -> bool:
+    """Nota penarikannya sudah terbit, atau ada tugas gudang yang sudah ditutup."""
+    return bool(_ditutup(await _tasks(order_id), waktu)
+                or await db.credit_notes.find_one({"id": id_susulan(order_id), "status": {"$ne": "void"}}, {"_id": 1}))
+
+
+async def _tandai_gagal(order_id: str, token: str, tokens: Dict[str, str], exc: Exception) -> None:
+    from services import atomic_claim as _saga
+    sebab = str(getattr(exc, "detail", None) or exc)
+    for tid, tok in tokens.items():   # tugas yang belum tertutup tetap terkunci: pesanan setengah tertutup tidak boleh dikirim
+        await _saga.mark_failed("wms_tasks", tid, f"tutup sisa pesanan terhenti: {sebab}", tok)
+    await _saga.mark_failed("sales_orders", order_id, f"tutup sisa terhenti sesudah tulisan pertama: {sebab}", token)
+
+
+async def _sesudah(order: Dict[str, Any], awal: Dict[str, Any], actor: Dict[str, Any], reason: str, request_id: str,
                    released: float, tugas: Dict[str, Any], hasil: Dict[str, Any]) -> None:
     """Langkah 8 + turunan: jadwal tagihan & saldo pelanggan, linimasa, audit, notifikasi sales pemilik. Best-effort —
     sisa pesanan sudah tertutup."""
@@ -588,23 +702,28 @@ async def _sesudah(order: Dict[str, Any], plan: Dict[str, Any], actor: Dict[str,
     oid, name = order["id"], str(actor.get("name") or "")
     await _bss.kait_aman("tutup sisa pesanan", _bss.on_order_changed, oid)
     await _cbs.refresh_safe(order.get("customer_id") or "", order.get("entity_id") or "")
-    ringkas = (f"Nilai pesanan {rupiah(plan['grand_total_before'])} → {rupiah(plan['grand_total_after'])} "
-               f"(sisa {rupiah(plan['remaining_value'])} ditutup).")
+    ringkas = (f"Nilai pesanan {rupiah(awal['grand_total_before'])} → {rupiah(awal['grand_total_after'])} "
+               f"(sisa {rupiah(awal['remaining_value'])} ditutup).")
     titipan = float(hasil.get("advance_to_deposit") or 0)
     if titipan:
         ringkas += f" Kelebihan {rupiah(titipan)} jadi titipan pelanggan."
+    # G7-T2 — sekali, juga bila diteruskan sesudah servernya mati
+    if not await db.audit_logs.find_one({"action": "so_remaining_closed", "entity_id": oid}, {"_id": 1}):
+        await audit(name, "so_remaining_closed", "sales_order", oid,
+                    {"request_id": request_id, "grand_total_before": awal["grand_total_before"],
+                     "grand_total_after": awal["grand_total_after"], "remaining_value": awal["remaining_value"],
+                     "closed_lines": awal["closed"], "released_qty": released,
+                     "tasks_cancelled": tugas["cancelled"], "tasks_closed": tugas["closed"],
+                     "advance_to_deposit": titipan}, reason)
     try:
-        await db.sales_orders.update_one({"id": oid}, {"$push": {"timeline": {
+        baru = (await db.sales_orders.update_one({"id": oid, "timeline.event": {"$ne": "remaining_closed"}}, {"$push": {"timeline": {
             "event": "remaining_closed", "label": "Dikirim — sisa ditutup", "actor": name, "at": now_iso(),
-            "note": f"{ringkas} Alasan: {reason}"}}})
+            "note": f"{ringkas} Alasan: {reason}"}}})).modified_count
     except Exception as exc:  # noqa: BLE001
+        baru = 1
         logger.warning("Linimasa tutup sisa pesanan %s gagal: %s", oid, exc)
-    await audit(name, "so_remaining_closed", "sales_order", oid,
-                {"request_id": request_id, "grand_total_before": plan["grand_total_before"],
-                 "grand_total_after": plan["grand_total_after"], "remaining_value": plan["remaining_value"],
-                 "closed_lines": [it.get("product_id") for it in plan["closed"]], "released_qty": released,
-                 "tasks_cancelled": tugas["cancelled"], "tasks_closed": tugas["closed"],
-                 "advance_to_deposit": titipan}, reason)
+    if not baru:
+        return
     try:
         await notify_sales(order, actor, f"{order.get('number')} — sisa pesanan ditutup oleh {name}",
                            f"{ringkas} Alasan: {reason or '-'}")

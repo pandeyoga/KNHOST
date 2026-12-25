@@ -404,6 +404,7 @@ export default function SpecialOrderDetail({
           const so = res.sales_order_line;
           setOkMsg(`Barang dibatalkan.${extra.length ? ` Ikut dibatalkan: ${extra.join(", ")}.` : ""}`
             + (so ? ` Barisnya di pesanan penjualan ikut dibatalkan, totalnya kini ${formatCurrency(so.grand_total_after || 0)}.` : "")
+            + (so?.returned_to_rack ? ` ${so.returned_to_rack} roll yang sudah diambil gudang masuk antrean Penempatan Rak.` : "")
             + ((res.left_docs || []).length ? ` Perlu tindak lanjut (sudah berjalan): ${res.left_docs.join(", ")}.` : "")
             + " MD sudah diberi tahu.");
           onUpdate && onUpdate(res.special_order);
