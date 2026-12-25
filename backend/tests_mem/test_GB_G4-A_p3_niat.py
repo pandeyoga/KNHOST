@@ -86,6 +86,15 @@ async def _sapu(db):
     return await niat.sapu()
 
 
+async def _pegangan_lewat(db):
+    """Tombol yang ditekan lagi baru mengambil alih sesudah pegangan proses yang mati lewat `PAKSA_MENIT`."""
+    from services import niat
+    lama = niat.batas_basi(niat.PAKSA_MENIT + 1)
+    for koleksi in ("niat_transaksi", "credit_notes"):
+        await db[koleksi].update_many({"gl_status": "pending"}, {"$set": {"updated_at": lama, "created_at": lama}})
+    await db.order_work_locks.delete_many({})
+
+
 async def _potret(db, so, c):
     """Yang harus sama dengan jalan tanpa putus."""
     from services import gl_service as gl
@@ -120,7 +129,7 @@ async def test_tagih_ongkir_yang_terhenti_tuntas_sampai_draf_fakturnya(klien, db
     # tombol yang sama, sebelum penyapu lewat
     so, c = await _dunia(klien, db, d, f"Niat Tombol {langkah}")
     await _mati_di(monkeypatch, d, c, "tagih", TAGIH[langkah])
-    await db.order_work_locks.delete_many({})
+    await _pegangan_lewat(db)
     r = await _aksi(klien, d, c, "tagih")
     assert r.status_code == 200, r.text
     assert await _potret(db, so, c) == mau
@@ -137,7 +146,7 @@ async def test_batal_tagih_yang_terhenti_diteruskan_sendiri(klien, db, d, monkey
         if cara == "sapu":
             await _sapu(db)
         else:
-            await db.order_work_locks.delete_many({})
+            await _pegangan_lewat(db)
             r = await _aksi(klien, d, c, "batal")
             assert r.status_code == 200, r.text
         assert await _potret(db, so, c) == mau, (langkah, cara)
@@ -150,7 +159,7 @@ async def test_tagihan_terhenti_bisa_langsung_dibatalkan(klien, db, d, monkeypat
         so, c = await _dunia(klien, db, d, f"Niat Langsung {langkah}")
         semula = await _potret(db, so, c)
         await _mati_di(monkeypatch, d, c, "tagih", TAGIH[langkah])
-        await db.order_work_locks.delete_many({})
+        await _pegangan_lewat(db)
         r = await _aksi(klien, d, c, "batal")
         assert r.status_code == 200, r.text
         kini = await _potret(db, so, c)
@@ -163,7 +172,7 @@ async def test_tagihan_terhenti_bisa_langsung_dibatalkan(klien, db, d, monkeypat
 async def test_catatan_ongkir_dibatalkan_sebelum_tagihannya_diteruskan(klien, db, d, monkeypatch):
     so, c = await _dunia(klien, db, d, "Niat Dibatalkan")
     await _mati_di(monkeypatch, d, c, "tagih", TAGIH["tanda"])
-    await db.order_work_locks.delete_many({})
+    await _pegangan_lewat(db)
     r = await klien.post(f"{OK}/{c['id']}/batal", headers=d["h_log"], json={"alasan": "Salah baca nota"})
     assert r.status_code == 200, r.text
     await _sapu(db)
@@ -220,7 +229,7 @@ async def test_tombol_yang_meneruskan_hanya_mengambil_kunci_pesanan_sekali(klien
     monkeypatch.setattr(kp, "_ambil", hitung)
     for aksi, titik in (("tagih", TAGIH["tuntas"]), ("batal", BATAL["piutang"])):
         await _mati_di(monkeypatch, d, c, aksi, titik)
-        await db.order_work_locks.delete_many({})
+        await _pegangan_lewat(db)
         ambil.clear()
         assert (await _aksi(klien, d, c, aksi)).status_code == 200
         assert ambil == [so["id"]], aksi

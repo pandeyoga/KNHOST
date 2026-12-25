@@ -295,6 +295,9 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   koreksi tidak ikut); kasus uang muka pemasok hanya dari tagihan yang dibayar melebihi nilainya; kasus salah PT hanya dari Dana Titipan PT
   penerima; kas yang sudah cocok dengan mutasi bank tidak bisa dibatalkan; kas lama tanpa tanda dibiarkan, tanpa migrasi.
 
+- 25 Des · Uji uang dan stok per berkas menemukan satu bug: server yang macet saat membuat PO lalu bangun lagi menulis tugas terima barang kedua.
+  Tulisannya kini bersyarat "belum ada tugas terbuka". Uji ongkir G4-A disesuaikan: tombol yang ditekan lagi baru mengambil alih sesudah 3 menit.
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:

@@ -216,10 +216,9 @@ async def _create_inbound_tasks_for_po(po: Dict[str, Any]) -> None:
         # Tugas karantina/QC/selesai (`qc_pending`, `qc_rejected`, `completed`) sudah diposting: dulu `qc_pending`
         # dianggap masih ada dan `expected_qty`-nya ditimpa sisa (0), sedangkan sesudah QC selesai lahir tugas BARU
         # sebesar qty penuh walau barangnya sudah diterima (amandemen PO ke qty diterima → tugas hantu di gudang).
-        existing = await db.wms_tasks.find_one({
-            "po_id": po["id"], "product_id": item["product_id"], "flow_type": "inbound",
-            "status": {"$in": ["waiting_goods", "receiving", "qc_check", "put_away", "escalated"]},
-        }, {"_id": 0, "id": 1, "expected_qty": 1})
+        terbuka = {"po_id": po["id"], "product_id": item["product_id"], "flow_type": "inbound",
+                   "status": {"$in": ["waiting_goods", "receiving", "qc_check", "put_away", "escalated"]}}
+        existing = await db.wms_tasks.find_one(terbuka, {"_id": 0, "id": 1, "expected_qty": 1})
         ordered = float(item["quantity"] or 0)
         received = float(item.get("received_qty") or 0)
         remaining = round(max(0.0, ordered - received), 2)
@@ -287,7 +286,10 @@ async def _create_inbound_tasks_for_po(po: Dict[str, Any]) -> None:
             "created_by": nama_pelaku() or po.get("created_by", "system"),   # G2-B — penyetujunya, bukan pembuat PO
             "created_at": now_iso(), "updated_at": now_iso(),
         }
-        await db.wms_tasks.insert_one(tugas)
+        # Diperiksa lagi pada saat menulis: selama proses ini macet, penyapu (`sapu_tugas_po`) bisa sudah membuatkannya.
+        lahir = await db.wms_tasks.update_one(terbuka, {"$setOnInsert": tugas}, upsert=True)
+        if not lahir.upserted_id:
+            continue
         await catat_dibuat("wms_tasks", tugas, tugas["created_by"])
         # FASE G-4 — tugas penerimaan (GRN) menaut ke PO induknya, dua arah.
         from services import doc_refs_service as _refs
