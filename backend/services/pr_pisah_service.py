@@ -14,7 +14,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from core_utils import new_id, now_iso, safe_doc, timeline_entry
 from db import db
 from services import atomic_claim as saga
-from services import line_scope, pintu_status
+from services import line_scope, pintu_status, pr_persetujuan
 from services import material_reservation_service as cadangan
 from services.doc_events import catat_dibuat
 from services.pr_sourcing_service import EPS, compute_realization, ensure_line_shape
@@ -88,10 +88,12 @@ async def _tulis(lk: Dict[str, Any]) -> Dict[str, Any]:
     niat, oleh, kini = kunci["niat"], kunci.get("by") or "Sistem", now_iso()
     ensure_line_shape(lk)
     tinggal, pindah = _belah(lk, niat["baris"])
+    # Kedua PR tetap diputus seperti permintaan asalnya: memecahnya tidak menurunkan syarat persetujuan. Yang batal tidak dihitung.
+    asal = {} if niat["batal"] else {"approval_amount": pr_persetujuan.nilai(lk)}
     ada = await db.purchase_requisitions.find_one({"id": niat["id"]}, {"_id": 0})
     if not ada:
         baris = [{**it, "line_no": n} for n, it in enumerate(pindah, start=1)]
-        ada = {**lk, **_kepala(lk, baris), "id": niat["id"], "number": niat["nomor"], "po_id": "", "po_number": "",
+        ada = {**lk, **_kepala(lk, baris), **asal, "id": niat["id"], "number": niat["nomor"], "po_id": "", "po_number": "",
                "split_from": {"id": lk["id"], "number": lk.get("number", "")}, "created_at": kini, "updated_at": kini, "refs": [], "split_to": [],
                "timeline": [timeline_entry("split", f"Dipisah dari {lk.get('number')}", oleh, niat["alasan"])], **niat["isian"]}
         if niat["batal"]:
@@ -100,7 +102,7 @@ async def _tulis(lk: Dict[str, Any]) -> Dict[str, Any]:
     await catat_dibuat("purchase_requisitions", ada, oleh)   # bisa lahir langsung batal; pemisahnya bukan pembuat PR asalnya
     makloon = lk.get("status") in ("approved", "converted") and any(i.get("fulfillment_mode") == "makloon" for i in [*lk["items"], *ada["items"]])
     if not any(x["id"] == ada["id"] for x in lk.get("split_to") or []):   # diteruskan: baris asalnya sudah dikurangi sebelum terputus
-        isi = {**_kepala(lk, tinggal), **await kepala_pesanan({**lk, "items": tinggal}), "updated_at": kini}
+        isi = {**_kepala(lk, tinggal), **asal, **await kepala_pesanan({**lk, "items": tinggal}), "updated_at": kini}
         if lk.get("status") == "approved" and isi["realization_status"] == "realized":
             isi.update({"status": "converted", "converted_at": lk.get("converted_at") or kini})
         nama = ", ".join(dict.fromkeys(i.get("sku") or i.get("product_name") or "barang" for i in pindah)) or "Baris"
