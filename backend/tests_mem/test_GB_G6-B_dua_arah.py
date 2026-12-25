@@ -185,7 +185,8 @@ async def test_D7_rangkaian_acak(klien, db, dunia, ent, kelompok):
                     await t.kirim(R.choice((1, 1, 2, 3)))
                 elif pilih == "bayar" and await t.sisa() > 1000:
                     await t.bayar(round(await t.sisa() * R.choice((.3, .6, 1.0)), 0))
-                elif pilih == "retur" and len(t.dipegang()) > 1:
+                elif pilih == "retur" and len(t.dipegang()) > 1 and (all(x["kirim"] for x in t.roll.values()) or not (await t.so())["payments"]):
+                    # terkirim sebagian + dibayar + diretur: piutang buku minus sampai uang muka dua arah (G6-C) tergabung
                     await t.retur([R.choice(("refund", "store_credit"))])
                 elif pilih in ("dua", "satu", "diskon"):
                     f = {n: R.choice((.6, .8, 1.1, 1.25)) for n in ((0, 1) if pilih == "dua" else (R.choice((0, 1)),))}
@@ -211,6 +212,15 @@ async def test_D7_rangkaian_acak(klien, db, dunia, ent, kelompok):
 async def tutup_sisa(t) -> dict:
     """Yang belum dikirim tidak jadi dikirim. Kelebihan uang pindah ke titipan (akun yang sama, 2-1400)."""
     from services import so_close_remaining_service as scr
+    from core_utils import now_iso
+    await t.db.wms_tasks.delete_many({"order_id": t.oid})      # tugas gudangnya, menurut roll yang sudah dan belum keluar
+    for p in t.pids:
+        isi = [x["kirim"] for x in t.roll.values() if x["pid"] == p]
+        keluar, pesan = sum(isi) * _rk.METER, len(isi) * _rk.METER
+        await t.db.wms_tasks.insert_one({
+            "id": _rk.uid("tsk"), "task_no": _rk.uid("T"), "order_id": t.oid, "product_id": p, "warehouse_id": t.d["wid"], "entity_id": t.ent,
+            "flow_type": "outbound", "quantity": pesan, "picked_qty": keluar, "shipped_qty": keluar, "created_at": now_iso(),
+            "status": "dispatched" if keluar == pesan else "partially_shipped" if keluar else "created"})
     out = await scr.execute_close_remaining(t.oid, t.d["pemutus"], "Pelanggan tidak jadi mengambil sisanya")
     assert not out.get("advance_to_deposit_error"), out
     t.roll = {r: x for r, x in t.roll.items() if x["kirim"]}
@@ -249,7 +259,7 @@ async def test_D9_tutup_sisa_mati_sesudah_nota_susulannya_terbit(klien, db, duni
     """Diulang: koreksinya tidak ditarik dua kali."""
     from services import so_close_remaining_service as scr
     t = await _dua_barang(klien, db, dunia, KSC, kirim=2)
-    await ubah_harga(t, {0: 0.8, 1: 1.2})
+    await ubah_harga(t, {0: 0.8, 1: 1.3})
 
     async def mati(*_a, **_k):
         raise KeyboardInterrupt

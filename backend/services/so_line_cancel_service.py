@@ -150,6 +150,8 @@ async def _jalankan(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, A
     # G2-A T2 (10-CC-02) — nilai pesanan turun: jadwal tagihan + kode bayar ikut nilai baru (tidak melempar)
     from services import billing_schedule_service as _bss
     await _bss.kait_aman("batal item pesanan khusus", _bss.on_order_changed, oid, actor)
+    from services import faktur_koreksi
+    await faktur_koreksi.segarkan_aman(oid)
     await _saga.release("sales_orders", oid, kunci["token"])
     return entry
 

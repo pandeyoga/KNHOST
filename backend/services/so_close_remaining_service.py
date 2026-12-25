@@ -448,6 +448,7 @@ def _patch(order: Dict[str, Any], plan: Dict[str, Any], actor: Dict[str, Any], r
         "closed_short": {
             "at": now, "by": name, "by_id": str(actor.get("id") or ""), "reason": reason, "request_id": request_id,
             "grand_total_before": plan["grand_total_before"], "grand_total_after": plan["grand_total_after"],
+            "document_total_before": order.get("grand_total"),   # tanpa nota koreksi; dibandingkan penjaga data (INV-AMD-03)
             "remaining_value": plan["remaining_value"], "excess_to_deposit": plan["excess_to_deposit"],
             # Tugas 5 — komisi bulan penutupan dikoreksi dari dasar ASLI pesanan (bukan hitungan ulang). Isian baris
             # yang dibaca `commission_rules.hitung_baris` (jumlah dasar tanpa pembulatan, jumlah jual, harga, diskon, nilai
@@ -559,6 +560,8 @@ async def _tutup_sisa(order_id: str, actor: Dict[str, Any], reason: str, request
     hasil = await _pindah_kelebihan(order_id, actor, reason)
     from services import ar_allocation_service as _aas   # status bayar dan sisa nota kredit terhadap nilai barunya
     await _aas._segarkan(order_id)
+    from services import faktur_koreksi
+    await faktur_koreksi.segarkan_aman(order_id)
     await _sesudah(claimed, plan, actor, reason, request_id, released, tugas, hasil)
     out = await _load(order_id)
     out.update(hasil)

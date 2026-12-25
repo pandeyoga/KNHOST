@@ -1000,6 +1000,30 @@ async def _inv_tax_out_01(db):
     if terjelaskan:
         results["warn"] += 1
         line("WARN", Y, f"INV-TAX-OUT-01: {len(terjelaskan)} PT-masa punya selisih terjelaskan: {terjelaskan[:5]}")
+    await _inv_tax_out_02()
+
+
+async def _inv_tax_out_02():
+    """G6-B — INV-TAX-OUT-02: PPN di faktur terbit tiap pesanan (dikurangi dokumen returnya) = PPN nilai pesanannya sesudah semua
+    nota koreksi = PPN di buku besar bila sudah terkirim penuh. Yang berbeda harus sudah bertanda "Perlu diganti" dengan selisih
+    yang tepat. Rumus satu tempat: `faktur_koreksi.periksa` (pembuat faktur dan penandanya memakai rumus yang sama)."""
+    try:
+        from services import faktur_koreksi as _fk
+        r = await _fk.periksa()
+    except Exception as exc:  # noqa: BLE001 — penjaga tidak boleh buta diam-diam
+        results["fail"] += 1
+        line("FAIL", R, f"INV-TAX-OUT-02: PPN faktur per pesanan tidak bisa diperiksa ({exc.__class__.__name__}: {exc})")
+        return
+    if r["salah"]:
+        results["fail"] += 1
+        line("FAIL", R, f"INV-TAX-OUT-02: {len(r['salah'])} pesanan PPN fakturnya berbeda dari bukunya: {r['salah'][:5]}",
+             "→ Akuntansi & Pajak › Pajak › Faktur Keluaran › saring Perlu diganti")
+    else:
+        results["pass"] += 1
+        line("PASS", G, f"INV-TAX-OUT-02: {r['diperiksa']} faktur terbit = PPN pesanannya, atau sudah bertanda Perlu diganti")
+    if r["ditandai"]:
+        results["warn"] += 1
+        line("WARN", Y, f"INV-TAX-OUT-02: {len(r['ditandai'])} faktur perlu diganti: {r['ditandai'][:5]}")
 
 
 async def layer_pr_invariants(db):
@@ -3299,9 +3323,13 @@ async def layer_amendment_invariants(db):
         if a.get("method") == "re_derive":
             continue
         order = await db.sales_orders.find_one({"id": a.get("doc_id")},
-                                               {"_id": 0, "grand_total": 1, "number": 1, "timeline": 1})
+                                               {"_id": 0, "grand_total": 1, "number": 1, "timeline": 1, "closed_short": 1})
         if not order:
             continue
+        # sisa pesanan yang ditutup sesudah koreksi ini menurunkan nilainya dengan sah: yang dibandingkan nilai sebelum ditutup
+        tutup, nilai = order.get("closed_short") or {}, float(order.get("grand_total", 0) or 0)
+        if "document_total_before" in tutup and str(tutup.get("at") or "") > str(a.get("decided_at") or a.get("created_at") or ""):
+            nilai = float(tutup["document_total_before"] or 0)
         # Pembanding nota kedua dan seterusnya = nilai sesudah nota sebelumnya, dan pembanding koreksi sesudah retur = tanpa
         # barang yang diretur: keduanya memang bukan nilai pesanan. Barang kurang di gudang mengubah jumlahnya dengan sah.
         pertama = a["doc_id"] not in sudah_bernota and not a.get("returned_notes")
@@ -3309,12 +3337,14 @@ async def layer_amendment_invariants(db):
         kurang = sum(float(x.get("grand_total_after") or 0) - float(x.get("grand_total_before") or 0) for x in order.get("timeline") or []
                      if x.get("event") == "qty_adjusted" and str(x.get("at") or "") > str(a.get("decided_at") or a.get("created_at") or ""))
         before = float((a.get("impact") or {}).get("amount_before", 0) or 0) + kurang
-        if pertama and abs(float(order.get("grand_total", 0) or 0) - before) > 1:
+        if pertama and abs(nilai - before) > 1:
             mutated.append(f"{a.get('number')}: {order.get('number')} berubah "
-                           f"{before} → {order.get('grand_total')}")
-        expect = abs(float((a.get("impact") or {}).get("delta", 0) or 0))
-        # nota susulan (barang yang returnya dibatalkan sesudah harganya dikoreksi) lahir di luar dampak yang disetujui
-        got = sum(abs(float(n.get("gross_amount", 0) or 0)) for n in notes_by_amd.get(a["id"], []) if not n.get("susulan_untuk"))
+                           f"{before} → {nilai}")
+        expect = round(float((a.get("impact") or {}).get("delta", 0) or 0), 2)
+        # Dijumlah BERTANDA: satu permintaan yang menaikkan satu barang dan menurunkan barang lain bisa menerbitkan nota debit dan
+        # nota kredit. Nota susulan (barang yang returnya dibatalkan sesudah harganya dikoreksi) lahir di luar dampak yang disetujui.
+        got = round(sum((1 if n.get("kind") == "debit_note" else -1) * float(n.get("gross_amount", 0) or 0)
+                        for n in notes_by_amd.get(a["id"], []) if not n.get("susulan_untuk")), 2)
         if abs(got - expect) > 1:
             note_mismatch.append(f"{a.get('number')}: nota {got} ≠ dampak {expect}")
     if mutated or note_mismatch:

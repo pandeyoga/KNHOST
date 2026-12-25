@@ -733,6 +733,7 @@
 "GET /sales-orders/*/pod-progress": {"salah_satu": [["order", "view"], ["logistics", "view"]], "semua": []},
 "GET /sales-orders/*/rencana-kirim": {"salah_satu": [], "semua": [["order", "view"]]},
 "GET /sales-orders/*/restock-state": {"salah_satu": [], "semua": [["order", "view"]]},
+"GET /sales-orders/*/tax-invoice": {"salah_satu": [], "semua": [["tax_invoice", "create"]]},
 "GET /sales-orders/*/verification": {"salah_satu": [], "semua": [["order", "view"]]},
 "GET /sales-orders/cancel-requests": {"salah_satu": [], "semua": [["order", "approve_cancel"]]},
 "GET /sales-orders/frequent-products": {"salah_satu": [], "semua": [["order", "view"]]},

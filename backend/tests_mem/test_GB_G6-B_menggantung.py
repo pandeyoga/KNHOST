@@ -111,7 +111,9 @@ async def _putus_lagi(t, a):
 
 # ── pintu lain ──────────────────────────────────────────────────────────────────────────────────────────────────────
 async def _bayar(t, ret, dunia):
-    await t.bayar(100_000)
+    """Dengan harga lama masih tersisa Rp 111 ribu; dengan harga yang sudah diputus tagihannya sudah lebih dibayar."""
+    with pytest.raises(AssertionError, match="melebihi sisa tagihan"):
+        await t.bayar(100_000)
 
 
 async def _faktur(t, ret, dunia):

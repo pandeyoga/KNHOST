@@ -719,6 +719,8 @@ async def _sesudah_ubah(order_id: str, nilai_lama: float, termin_lama: str, acto
     """Turunan sesudah perubahan tersimpan; `nilai_lama`/`termin_lama` = sebelum diubah."""
     from services import ar_allocation_service as _aas
     await _aas._segarkan(order_id)   # status bayar selalu dihitung lagi dari pesanan tersimpan, bukan dari uang yang terbaca tadi
+    from services import faktur_koreksi
+    await faktur_koreksi.segarkan_aman(order_id)
     # CR-T3 — titik `pesanan_diubah` SESUDAH perubahan tersimpan, hanya bila nilai tagihan naik atau termin lebih
     # longgar: perubahan tetap berlaku; gagal diperiksa → "Tahan kredit".
     from services import credit_gate as _cg
