@@ -26,6 +26,8 @@ BERKAS = ("services/return_*.py", "services/credit_note_service.py", "routers/sa
 POLA = re.compile(r"(^|_)(cogs|hpp|modal|cost|costs|wac|margin|impairment|writeoff|book_unit|adjust_amount)(_|$)")
 #: nama → alasan bukan harga modal barang (atau bukan angka yang dikirim ke layar)
 BUKAN_MODAL: Dict[str, str] = {
+    "grade_impairment_id": "nomor catatan turun mutu di roll (G7-T2, supaya tertulis sekali), bukan nilainya",
+    "grade_impairment_ids": "nomor catatan turun mutu yang sudah dijumlahkan ke returnya (G7-T2), bukan nilainya",
     # bukan angka: penanda, nama akun, sumber jurnal, id, izin
     "cogs_source": "teks sumber potret biaya", "cost_basis": "teks dasar biaya", "cost_hidden": "penanda layar",
     "cost_history": "nama koleksi/riwayat; isinya memakai kunci terdaftar", "costing": "nama izin", "cost_type": "jenis ongkir",
