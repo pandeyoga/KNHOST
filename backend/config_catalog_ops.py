@@ -1157,7 +1157,7 @@ E("returns.block_resend_to_origin_customer", group="retur-koreksi", section="ret
   impact="Alokasi otomatis melewati roll tersebut untuk pelanggan asal; pilihan roll manual untuk pelanggan itu "
          "ditolak.",
   example="Roll RL-10124 diretur Toko A → tidak bisa dipesan lagi untuk Toko A, tetap bisa untuk Toko B",
-  consumers=("services/return_identity_service.py:block_policy_on", "services/roll_service.py:_available_rolls_for_order",
+  consumers=("services/return_identity_service.py:block_policy_on", "services/roll_service.py:_untuk_pesanan",
              "services/sales_order_helpers.py:reserve_roll_mode_item"),
   permission=("sales_return", "policy"), risk="medium")
 

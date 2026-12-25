@@ -338,6 +338,11 @@ async def sales_stock_summary(product_id: str, entity_id: str) -> Dict[str, Any]
     segs = await _sf.segments([product_id])
     makloon = round(sum(float(x.get("makloon_reserved_qty") or 0) - float(x.get("makloon_locked_qty") or 0)
                         for x in segs if x["owner_entity_id"] == entity_id), 2)
+    # G5-B — yang sudah tiba untuk pesanan yang menunggu bukan "Bebas" (selalu non-BS: BS tidak pernah dijanjikan dari kedatangan)
+    janji = round(sum(float(x.get("janji_qty") or 0) for x in segs if x["owner_entity_id"] == entity_id), 2)
+    if janji > 0 and rows.get("regular"):
+        rows["regular"]["free"] -= janji
+        rows["regular"]["reserved"] += janji
     left = makloon
     for cls in ("regular", "bs"):
         r = rows.get(cls)
@@ -365,8 +370,9 @@ async def sales_stock_summary(product_id: str, entity_id: str) -> Dict[str, Any]
             r["group_free"] = group_free
         row = {"class": cls, "label": label, **r}
         if cls == "regular":
+            menunggu = round(max(demand - janji, 0.0), 2)   # yang barangnya sudah tiba tidak dihitung menunggu lagi
             row.update(incoming=round(sum(float(i.get("qty") or 0) for i in incoming) + inbound, 2),
-                       incoming_in_horizon=inc_h, pending_demand=demand, atp=compute_atp(r["free"], inc_h, demand))
+                       incoming_in_horizon=inc_h, pending_demand=menunggu, atp=compute_atp(r["free"], inc_h, menunggu))
         out.append(row)
     return {"product_id": product_id, "product_name": prod.get("name", ""), "unit": prod.get("base_unit", ""),
             "entity_id": entity_id, "rows": out, "atp_horizon_days": days, "makloon_reserved": makloon,

@@ -301,14 +301,15 @@ def periksa_harga(raw_items: List[Dict[str, Any]], products: Dict[str, Dict[str,
 
 
 async def saring_alokasi(rolls: List[Dict[str, Any]], required_grade: str = "", order_id: str = "",
-                         product_id: str = "") -> List[Dict[str, Any]]:
+                         product_id: str = "", baris: Optional[bool] = None) -> List[Dict[str, Any]]:
     """Kolam alokasi otomatis (spec §8, F6): baris BS (`required_grade == "BS"` dari pemanggil, atau baris `product_id`
     pesanan tersimpan yang `baris_bs` — isi backorder, ubah qty Admin Sales, termasuk pengganti retur ber-grade BS) hanya
     roll grade BS; baris lain tanpa roll grade BS. Karung tidak pernah dialokasikan otomatis (wajib dipilih, dijual utuh —
-    alokasi otomatis bisa memotong). `required_grade` lain (pengganti retur) tetap disaring pemanggil sesudah ini."""
+    alokasi otomatis bisa memotong). `required_grade` lain (pengganti retur) tetap disaring pemanggil sesudah ini.
+    `baris` = hasil `baris_bs` bila pesanannya sudah di tangan pemanggil."""
     bs = required_grade == GRADE_BS
     if not required_grade and order_id:
-        bs = await _baris_tersimpan(order_id, product_id or next((r.get("product_id") for r in rolls), ""))
+        bs = await _baris_tersimpan(order_id, product_id or next((r.get("product_id") for r in rolls), "")) if baris is None else baris
     return [r for r in rolls if ((r.get("grade") or "") == GRADE_BS) == bs and r.get("bentuk") != BENTUK_KARUNG]
 
 

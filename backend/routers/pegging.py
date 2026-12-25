@@ -103,6 +103,8 @@ async def earmark_roll(roll_id: str, payload: EarmarkIn, request: Request) -> Di
             raise HTTPException(status_code=404, detail="Sales order tidak ditemukan")
         name = o.get("number", payload.ref_id)
 
+    from services import hak_roll   # G5-B — roll yang sudah dijanjikan ke pesanan lain tidak bisa disisihkan
+    await hak_roll.tolak({roll_id: 0.0}, payload.ref_id if payload.ref_type == "order" else "")
     ear = {"type": payload.ref_type, "id": payload.ref_id, "name": name,
            "note": (payload.note or "").strip(), "by": actor.get("name", "system"), "at": now_iso()}
     await db.inventory_rolls.update_one(

@@ -1567,6 +1567,12 @@ BSK_INDEXES: List[Dict[str, Any]] = [
     {"collection": "niat_transaksi", "name": "ix_niat_kunci", "keys": [("kunci", A)], "partial": {"kunci": {"$gt": ""}}},
     {"collection": "inventory_rolls", "name": "ix_belah_tertunda", "keys": [("belah_tertunda.at", A)],
      "partial": {"belah_tertunda.at": {"$exists": True}}},
+    # G5-B — pesanan yang menunggu satu barang, dan yang dijanjikan satu kedatangan: dibaca di setiap pencadangan roll
+    # (`hak_roll`) dan setiap kali pasokannya berubah. Hanya pesanan yang masih kurang masuk indeks.
+    {"collection": "sales_orders", "name": "ix_kurang_barang", "keys": [("backorders.product_id", A), ("entity_id", A)],
+     "partial": {"has_backorder": True}},
+    {"collection": "sales_orders", "name": "ix_kurang_kedatangan", "keys": [("backorders.kedatangan.doc_id", A)],
+     "partial": {"has_backorder": True}},
 ]
 
 

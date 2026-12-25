@@ -653,14 +653,15 @@ def free_length(r: Dict[str, Any]) -> float:
 async def _reserve_length(roll: Dict[str, Any], take: float, order_id: str,
                           ref: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """WM-02 — reservasi PANJANG di roll induk (bukan roll anak). Fisik tetap satu roll bertag
-    induk; roll anak baru lahir saat `confirm_cut`. CAS atomik terhadap panjang bebas."""
+    induk; roll anak baru lahir saat `confirm_cut`. CAS atomik terhadap panjang bebas.
+    G5-B — `roll["sisakan"]` (dari `hak_roll`) = panjang yang sudah dijanjikan ke pesanan lain: harus tetap tertinggal."""
     take = round(float(take), 2)
     rsv = {"id": new_id("rsv"), "ref": dict(ref or {"type": "sales_order", "id": order_id}), "qty": take,
            "status": "reserved", "created_at": now_iso()}
     doc = await db.inventory_rolls.find_one_and_update(
         {"id": roll["id"], "status": "available", "active_movement": None,  # G3 D4-PA-01
          "$expr": {"$gte": [{"$subtract": ["$length_remaining", {"$ifNull": ["$length_reserved", 0]}]},
-                            take - QTY_EPS]}},
+                            take + float(roll.get("sisakan") or 0) - QTY_EPS]}},
         [{"$set": {"length_reservations": {"$concatArrays": [{"$ifNull": ["$length_reservations", []]}, [rsv]]},
                    "length_reserved": {"$round": [{"$add": [{"$ifNull": ["$length_reserved", 0]}, take]}, 2]},
                    "updated_at": now_iso()}}],
@@ -1066,11 +1067,9 @@ DEFAULT_ALLOCATION_POLICY: Dict[str, Any] = {
 }
 
 
-async def _available_rolls_for_order(product_id: str, owner_entity_id: str, order_id: str,
-                                     customer_id: str = "") -> List[Dict[str, Any]]:
-    """Roll available owner-scoped untuk dialokasikan ke `order_id`/`customer_id`.
-    Menghormati EARMARK (pegging): roll yang di-earmark untuk demand LAIN dikecualikan;
-    roll yang di-earmark untuk order/customer ini tetap masuk (diprioritaskan planner)."""
+async def roll_mentah(product_ids: List[str], owner_entity_id: str = "",
+                      saring: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """Roll bebas satu atau beberapa barang di gudang yang melayani pesanan, belum disaring untuk siapa pun."""
     # FIX-3b (B2b FLW-OUT-3, keputusan K-B2b-07) — Gedung Retur (peran `return`: tempat inspeksi/penampungan retur &
     # grade B/BS/C) DIKECUALIKAN dari alokasi otomatis SO; roll di sana tetap bisa dipilih manual (Pilih/Ganti Roll).
     # G1-D (SO-01) — gudang nonaktif / data uji juga dikecualikan: layar pemenuhan menghitungnya 0 (`stock_figures`), jadi
@@ -1078,14 +1077,22 @@ async def _available_rolls_for_order(product_id: str, owner_entity_id: str, orde
     from services.stock_figures import warehouse_map
     ret_wh = [w["id"] async for w in db.warehouses.find({"roles": "return"}, {"_id": 0, "id": 1})]
     ret_wh = sorted({*ret_wh, *(wid for wid, w in (await warehouse_map()).items() if not w["counted"])})
-    rolls = await db.inventory_rolls.find(
-        {"product_id": product_id, "owner_entity_id": owner_entity_id, "status": "available",
+    return await db.inventory_rolls.find(
+        {"product_id": product_ids[0] if len(product_ids) == 1 else {"$in": product_ids},
+         **({"owner_entity_id": owner_entity_id} if owner_entity_id else {}), "status": "available",
          "active_movement": None,  # G3 D4-PA-01 — roll yang diklaim PA tidak boleh diambil SO
          **({"warehouse_id": {"$nin": ret_wh}} if ret_wh else {}),
-         "length_remaining": {"$gt": 0}}, {"_id": 0},
+         "length_remaining": {"$gt": 0}, **(saring or {})}, {"_id": 0},
     ).to_list(10000)
+
+
+async def _untuk_pesanan(rolls: List[Dict[str, Any]], owner_entity_id: str, order_id: str,
+                         customer_id: str = "") -> List[Dict[str, Any]]:
+    """Roll yang boleh untuk `order_id`/`customer_id` (asal retur, penyisihan); `length_remaining` = panjang bebasnya.
+    Menghormati EARMARK (pegging): roll yang di-earmark untuk demand LAIN dikecualikan; roll yang di-earmark untuk
+    order/customer ini tetap masuk (diprioritaskan planner)."""
     from services import return_identity_service as _rid
-    block_origin = bool(customer_id) and await _rid.block_policy_on(owner_entity_id)
+    block_origin = any(_rid.blocked_for(r, customer_id) for r in rolls) and await _rid.block_policy_on(owner_entity_id)
     out = []
     for r in rolls:
         if block_origin and _rid.blocked_for(r, customer_id):
@@ -1105,15 +1112,38 @@ async def _available_rolls_for_order(product_id: str, owner_entity_id: str, orde
     return out
 
 
-async def roll_layak(product_id: str, owner_entity_id: str, order_id: str, customer_id: str = "",
-                     required_grade: str = "") -> List[Dict[str, Any]]:
-    """G1-D — SATU aturan kelayakan roll untuk pesanan: dipakai pencadangan, pratinjau, dan layar pemenuhan, supaya angka
-    yang ditawarkan sama dengan yang didapat. `length_remaining` = panjang BEBAS (`physical_length` = panjang di roll)."""
-    rolls = await _available_rolls_for_order(product_id, owner_entity_id, order_id, customer_id)
+async def saring_layak(rolls: List[Dict[str, Any]], product_id: str, owner_entity_id: str, order_id: str,
+                       customer_id: str = "", required_grade: str = "", baris_bs: Optional[bool] = None) -> List[Dict[str, Any]]:
+    """G5-B — SATU aturan kelayakan roll untuk pesanan (asal retur, penyisihan, mutu), dipakai pencadangannya DAN janjinya
+    (`hak_roll`): janji yang rollnya tidak layak tidak menahan apa pun."""
     from services import bs_penjualan as _bsp   # BSK — roll grade BS hanya untuk Pesanan BS (R8), dan sebaliknya
-    rolls = await _bsp.saring_alokasi(rolls, required_grade, order_id, product_id)
+    rolls = await _bsp.saring_alokasi(await _untuk_pesanan(rolls, owner_entity_id, order_id, customer_id),
+                                      required_grade, order_id, product_id, baris_bs)
     # LN-090 — pengganti retur: hanya roll grade yang sama dengan yang dijual
     return [r for r in rolls if not required_grade or (r.get("grade") or "") == required_grade]
+
+
+async def _available_rolls_for_order(product_id: str, owner_entity_id: str, order_id: str,
+                                     customer_id: str = "") -> List[Dict[str, Any]]:
+    """Roll available owner-scoped untuk `order_id`/`customer_id`, sesudah bagian yang sudah dijanjikan ke pesanan lain
+    disisihkan (G5-B, `hak_roll`)."""
+    from services import hak_roll
+    mentah = await roll_mentah([product_id], owner_entity_id)
+    hak = await hak_roll.hitung([product_id], owner_entity_id, mentah)
+    return hak.terapkan(await _untuk_pesanan(mentah, owner_entity_id, order_id, customer_id), order_id)
+
+
+async def roll_layak(product_id: str, owner_entity_id: str, order_id: str, customer_id: str = "",
+                     required_grade: str = "", hanya_janji: bool = False) -> List[Dict[str, Any]]:
+    """G1-D — SATU aturan kelayakan roll untuk pesanan: dipakai pencadangan, pratinjau, dan layar pemenuhan, supaya angka
+    yang ditawarkan sama dengan yang didapat. `length_remaining` = panjang BEBAS (`physical_length` = panjang di roll).
+    G5-B — bagian yang sudah dijanjikan ke pesanan lain tidak ikut (`hak_roll`); `hanya_janji` = hanya roll dari kedatangan
+    yang memang dijanjikan ke pesanan ini, sebesar janjinya."""
+    from services import hak_roll
+    mentah = await roll_mentah([product_id], owner_entity_id)
+    hak = await hak_roll.hitung([product_id], owner_entity_id, mentah)
+    return hak.terapkan(await saring_layak(mentah, product_id, owner_entity_id, order_id, customer_id, required_grade),
+                        order_id, hanya_janji)
 
 
 async def _lengkapi_lokasi(policy: Optional[Dict[str, Any]], order_id: str, owner_entity_id: str) -> Dict[str, Any]:
@@ -1585,11 +1615,16 @@ async def allocate_and_reserve_rolls(
     Roll rencana yang keburu diambil pesanan lain membuat hasil kurang dari rencana: yang baru dipegang panggilan ini
     dilepas, lalu direncanakan ulang dari stok saat itu (paling banyak `_ulang` kali). Tanpa ini pesanan "wajib satu lot"
     memegang separuh lot yang diperebutkan dan menunggu, padahal lot lain cukup untuk semuanya.
+
+    G5-B — roll yang sudah dijanjikan ke pesanan lain tidak ikut direncanakan (`hak_roll`), dan sesudah dipegang diperiksa
+    sekali lagi: yang ternyata memakan bagian pesanan lain dilepas lalu direncanakan ulang. `policy["_hanya_janji"]` = hanya
+    memakai roll yang dijanjikan ke pesanan ini.
     """
+    from services import hak_roll
     pol = await _lengkapi_lokasi(policy, order_id, owner_entity_id)
     warehouses = await _gudang_alokasi()
 
-    rolls = await roll_layak(product_id, owner_entity_id, order_id, customer_id, required_grade)
+    rolls = await roll_layak(product_id, owner_entity_id, order_id, customer_id, required_grade, bool(pol.get("_hanya_janji")))
     plan = _build_allocation_plan(rolls, quantity, city, warehouses, pol)
     if (makloon_override and pol.get("makloon_reserve_mode") == "approve"
             and plan["total_available"] + QTY_EPS < quantity):
@@ -1631,7 +1666,8 @@ async def allocate_and_reserve_rolls(
     remaining = effective_qty
     per_wh: Dict[str, Dict[str, Any]] = {}
     mine: List[Dict[str, Any]] = []   # jejak yang dibuat panggilan ini (bentuk `_rollback_reserved`)
-    kalah = False
+    diambil: Dict[str, float] = {}
+    kalah = periksa = False
 
     # Reservasi mengikuti URUTAN dari planner (R1/R2/R3 + location_pref).
     # KN-B28 / KN-A13 — toleransi kuantitas SAMA dengan pemotong roll (QTY_EPS), bukan 0,01:
@@ -1649,6 +1685,7 @@ async def allocate_and_reserve_rolls(
                 continue  # keburu diambil order lain → lewati
             mine.append({"kind": "whole", "roll_id": reserved["id"]})
             take = float(reserved["length_remaining"])
+            diambil[roll["id"]], periksa = take, periksa or bool(roll.get("asal_dijanjikan"))
             bucket["rolls"].append({"roll_id": reserved["id"], "roll_no": reserved.get("roll_no"),
                                     "lot": reserved.get("lot"), "dye_lot": reserved.get("dye_lot") or reserved.get("lot"),
                                     "length": take})
@@ -1664,6 +1701,7 @@ async def allocate_and_reserve_rolls(
                 kalah = True
                 continue  # keburu diambil order lain (CAS panjang bebas) → roll berikutnya
             mine.append({"kind": "length", "roll_id": held["id"], "reservation_id": held["reservation_id"]})
+            diambil[roll["id"]], periksa = take, periksa or bool(roll.get("asal_dijanjikan"))
             bucket["rolls"].append({"roll_id": held["id"], "roll_no": held.get("roll_no"),
                                     "reservation_id": held["reservation_id"], "pending_cut": True,
                                     "lot": held.get("lot"), "dye_lot": held.get("dye_lot") or held.get("lot"),
@@ -1674,7 +1712,15 @@ async def allocate_and_reserve_rolls(
             remaining = round(remaining - take, 2)
 
     # Roll yang disisihkan untuk pesanan ini tidak dilepas (penandanya hilang saat dipesan): hasil yang ada dipertahankan.
-    if remaining > QTY_EPS and kalah and _ulang > 0 and not any(r.get("earmarked_for") for r in plan["ordered_rolls"]):
+    disisihkan = any(r.get("earmarked_for") for r in plan["ordered_rolls"])
+    langgar = (periksa and not disisihkan
+               and not await hak_roll.masih_boleh(product_id, owner_entity_id, diambil, order_id))
+    if langgar and _ulang <= 0:
+        await _rollback_reserved(mine, {"type": "sales_order", "id": order_id})
+        if allow_partial:
+            return []
+        raise HTTPException(status_code=409, detail="Stok berubah saat reservasi. Silakan refresh katalog.")
+    if langgar or (remaining > QTY_EPS and kalah and _ulang > 0 and not disisihkan):
         await _rollback_reserved(mine, {"type": "sales_order", "id": order_id})
         await asyncio.sleep(random.uniform(0.01, 0.08))   # dua pesanan yang saling berebut tidak mengulang bersamaan
         return await allocate_and_reserve_rolls(
@@ -2117,6 +2163,30 @@ def _split_roll_for_ref(roll: Dict[str, Any], take: float, ref: Dict[str, Any],
     return child
 
 
+async def _ambil_untuk_transfer(roll: Dict[str, Any], butuh: float, ref: Dict[str, Any],
+                                why: str) -> Optional[Dict[str, Any]]:
+    """Pegang satu roll untuk transfer: utuh, atau dibelah sebesar `butuh` / panjang yang boleh dipakai (G5-B: sisanya sudah
+    dijanjikan ke pesanan). None = rollnya keburu berubah."""
+    ada = float(roll["length_remaining"])
+    asli = {k: v for k, v in roll.items() if k not in ("physical_length", "sisakan", "asal_dijanjikan")}
+    asli["length_remaining"] = float(roll.get("physical_length", ada))
+    if ada <= butuh + 0.01 and not roll.get("physical_length"):
+        return await _rs.transition(
+            roll["id"], "reserved", from_="available", reason=why, action="reserve",
+            ref=ref, extra_filter={"length_reserved": NO_LENGTH_RESERVED, "active_movement": None},
+            extra_set={"reserved_ref": ref}, rebuild=False, return_doc=True)
+    take = round(min(ada, butuh), 2)
+    child = _split_roll_for_ref(asli, take, ref)
+    induk = await db.inventory_rolls.find_one_and_update(
+        {"id": roll["id"], "status": "available", "length_reserved": NO_LENGTH_RESERVED, "active_movement": None,
+         "length_remaining": asli["length_remaining"]},
+        {"$set": {"length_remaining": round(asli["length_remaining"] - take, 2),
+                  "length_initial": round(float(roll["length_initial"]) - take, 2), "updated_at": now_iso()},
+         "$push": {"belah_tertunda": tanda_belah(child, asli, str(ref.get("id") or ""))}},   # G7-T
+        projection={"_id": 0, "id": 1})
+    return await insert_child_roll(child, asli) if induk else None
+
+
 async def reserve_rolls_for_transfer(
     product_id: str, source_entity_id: str, quantity: float, transfer_id: str,
     roll_ids: Optional[List[str]] = None, prefer_origin_type: str = "",
@@ -2148,12 +2218,15 @@ async def reserve_rolls_for_transfer(
         from services import warehouse_scope_service as _whs
         ok_wh = [w["id"] async for w in db.warehouses.find(_whs.usable_query(usable_for_entity), {"_id": 0, "id": 1})]
         q["warehouse_id"] = {"$in": ok_wh}
-    rolls = await db.inventory_rolls.find(q, {"_id": 0}).to_list(10000)
+    from services import hak_roll   # G5-B — bagian yang sudah dijanjikan ke pesanan PT pengirim tidak ikut dikirim
+    rolls = (await hak_roll.hitung([product_id], source_entity_id)).terapkan(
+        await db.inventory_rolls.find(q, {"_id": 0}).to_list(10000))
     if wanted:
         # Urutan mengikuti daftar yang diminta (keputusan manusia, bukan FEFO).
         rank = {rid: i for i, rid in enumerate(wanted)}
         rolls.sort(key=lambda r: rank.get(r["id"], 10**6))
         missing = [rid for rid in wanted if rid not in {r["id"] for r in rolls}]
+        await hak_roll.tolak(dict.fromkeys(wanted if whole_rolls else missing, 0.0))   # sebabnya disebut: dijanjikan ke pesanan
         if missing:
             raise HTTPException(
                 status_code=409,
@@ -2192,36 +2265,22 @@ async def reserve_rolls_for_transfer(
     for roll in rolls:
         if remaining <= 0.01:
             break
-        rlen = float(roll["length_remaining"])
-        if rlen <= remaining + 0.01:
-            updated = await _rs.transition(
-                roll["id"], "reserved", from_="available", reason="dipesan transfer antar-PT", action="reserve",
-                ref=ref, extra_filter={"length_reserved": NO_LENGTH_RESERVED, "active_movement": None},
-                extra_set={"reserved_ref": ref}, rebuild=False, return_doc=True)
-            if not updated:
-                continue  # keburu diambil transaksi lain
-            reserved.append(updated)
-            remaining -= float(updated["length_remaining"])
-        else:
-            # roll lebih besar dari kebutuhan → split: kurangi parent, buat child reserved
-            child = _split_roll_for_ref(roll, remaining, ref)
-            parent_remaining = rlen - remaining
-            await db.inventory_rolls.update_one(
-                {"id": roll["id"]},
-                {"$set": {"length_remaining": round(parent_remaining, 2),
-                          "length_initial": round(float(roll["length_initial"]) - remaining, 2),
-                          "updated_at": now_iso()},
-                 "$push": {"belah_tertunda": tanda_belah(child, roll, transfer_id)}},   # G7-T
-            )
-            child = await insert_child_roll(child, roll)
-            reserved.append(child)
-            remaining = 0.0
-            break
+        updated = await _ambil_untuk_transfer(roll, remaining, ref, "dipesan transfer antar-PT")
+        if not updated:
+            continue  # keburu diambil transaksi lain
+        reserved.append(updated)
+        remaining = round(remaining - float(updated["length_remaining"]), 4)
 
     if remaining > 0.01:
         # race condition → rollback reservasi parsial
         await release_transfer_rolls(transfer_id)
         raise HTTPException(status_code=409, detail="Stok sumber berubah saat reservasi transfer. Coba lagi.")
+    if any(r.get("asal_dijanjikan") for r in rolls):
+        try:
+            await _pastikan_bebas(reserved)
+        except HTTPException:
+            await release_transfer_rolls(transfer_id)
+            raise
 
     segments = {(r["product_id"], r["warehouse_id"], r["owner_entity_id"]) for r in reserved}
     for p, w, o in segments:
@@ -2447,6 +2506,7 @@ async def reserve_rolls_for_wh_transfer(
 ) -> List[Dict[str, Any]]:
     """Reservasi roll milik `owner` di gudang SUMBER untuk transfer antar-gudang (FEFO, split).
     available→reserved, reserved_ref={type:'wh_transfer', id}. Raise 409 bila stok kurang."""
+    from services import hak_roll   # G5-B — bagian yang sudah dijanjikan ke pesanan tidak ikut dipindah
     ref = {"type": "wh_transfer", "id": transfer_id}
     if roll_ids:
         # Operator memilih roll eksplisit (picker): pindahkan roll utuh, tanpa FEFO/split.
@@ -2457,6 +2517,7 @@ async def reserve_rolls_for_wh_transfer(
             {"_id": 0}).to_list(len(roll_ids))
         if len(chosen) != len(set(roll_ids)):
             raise HTTPException(status_code=409, detail="Sebagian roll yang dipilih tidak tersedia atau bukan milik badan usaha transfer. Muat ulang daftar roll.")
+        periksa = await hak_roll.tolak(dict.fromkeys(roll_ids, 0.0))
         wrong = [r["roll_no"] for r in chosen if r.get("warehouse_id") != source_warehouse_id]
         if wrong:
             raise HTTPException(status_code=400, detail=f"Roll {', '.join(map(str, wrong))} tidak berada di gudang asal.")
@@ -2476,13 +2537,19 @@ async def reserve_rolls_for_wh_transfer(
                                          extra_set={"reserved_ref": None}, rebuild=False)
                 raise HTTPException(status_code=409, detail=f"Roll {r.get('roll_no')} baru saja diambil proses lain.")
             out.append(r)
+        if periksa:
+            try:
+                await _pastikan_bebas(out)
+            except HTTPException:
+                await release_wh_transfer_rolls(transfer_id)
+                raise
         await rebuild_balance(product_id, source_warehouse_id, owner_entity_id)
         return out
-    rolls = await db.inventory_rolls.find(
+    rolls = (await hak_roll.hitung([product_id], owner_entity_id)).terapkan(await db.inventory_rolls.find(
         {"product_id": product_id, "warehouse_id": source_warehouse_id,
          "owner_entity_id": owner_entity_id, "status": "available", "length_reserved": NO_LENGTH_RESERVED, "active_movement": None,
          "length_remaining": {"$gt": 0}}, {"_id": 0},
-    ).to_list(10000)
+    ).to_list(10000))
     rolls.sort(key=lambda r: (r.get("created_at", ""), -float(r.get("length_remaining", 0))))
     total = sum(float(r["length_remaining"]) for r in rolls)
     if total + 0.01 < quantity:
@@ -2495,32 +2562,20 @@ async def reserve_rolls_for_wh_transfer(
     for roll in rolls:
         if remaining <= 0.01:
             break
-        rlen = float(roll["length_remaining"])
-        if rlen <= remaining + 0.01:
-            updated = await _rs.transition(
-                roll["id"], "reserved", from_="available", reason="dipesan transfer antar-gudang", action="reserve",
-                ref=ref, extra_filter={"length_reserved": NO_LENGTH_RESERVED, "active_movement": None},
-                extra_set={"reserved_ref": ref}, rebuild=False, return_doc=True)
-            if not updated:
-                continue
-            reserved.append(updated)
-            remaining -= float(updated["length_remaining"])
-        else:
-            child = _split_roll_for_ref(roll, remaining, ref)
-            await db.inventory_rolls.update_one(
-                {"id": roll["id"]},
-                {"$set": {"length_remaining": round(rlen - remaining, 2),
-                          "length_initial": round(float(roll["length_initial"]) - remaining, 2),
-                          "updated_at": now_iso()},
-                 "$push": {"belah_tertunda": tanda_belah(child, roll, transfer_id)}},   # G7-T
-            )
-            child = await insert_child_roll(child, roll)
-            reserved.append(child)
-            remaining = 0.0
-            break
+        updated = await _ambil_untuk_transfer(roll, remaining, ref, "dipesan transfer antar-gudang")
+        if not updated:
+            continue
+        reserved.append(updated)
+        remaining = round(remaining - float(updated["length_remaining"]), 4)
     if remaining > 0.01:
         await release_wh_transfer_rolls(transfer_id)
         raise HTTPException(status_code=409, detail="Stok sumber berubah saat reservasi transfer. Coba lagi.")
+    if any(r.get("asal_dijanjikan") for r in rolls):
+        try:
+            await _pastikan_bebas(reserved)
+        except HTTPException:
+            await release_wh_transfer_rolls(transfer_id)
+            raise
     for p, w, o in {(r["product_id"], r["warehouse_id"], r["owner_entity_id"]) for r in reserved}:
         await rebuild_balance(p, w, o)
     return reserved
@@ -2852,7 +2907,11 @@ async def list_available_rolls(product_id: str, owner_entity_id: str = "",
     rolls = await db.inventory_rolls.find(q, {"_id": 0}).to_list(20000)
     # singkirkan roll yang di-earmark untuk demand lain (tetap tampil bila tak di-earmark)
     rolls = [r for r in rolls if not (isinstance(r.get("earmarked_for"), dict) and r["earmarked_for"].get("id"))]
-    rolls = [r for r in rolls if free_length(r) > QTY_EPS]  # WM-02 — roll dipesan penuh tak ditawarkan
+    # G5-B — bagian yang sudah dijanjikan ke pesanan yang menunggu tidak ditawarkan
+    from services import hak_roll
+    hak = await hak_roll.hitung([product_id], "" if all_entities else owner_entity_id)
+    bebas = {r["id"]: round(free_length(r) - hak.lain(r["id"]), 4) for r in rolls}
+    rolls = [r for r in rolls if bebas[r["id"]] > QTY_EPS]  # WM-02 — roll dipesan penuh tak ditawarkan
     # FIX-2 (B3a SSOT-3/DUP-1) — definisi tunggal: roll tahan inspeksi & roll di gudang yang tidak dihitung (non-aktif/
     # data uji) tidak ditawarkan.
     from services import stock_figures as _sf
@@ -2881,7 +2940,7 @@ async def list_available_rolls(product_id: str, owner_entity_id: str = "",
             "id": r["id"], "roll_no": r.get("roll_no"), "lot": r.get("lot"),
             "dye_lot": r.get("dye_lot") or r.get("lot"),
             # WM-02 — picker menawarkan PANJANG BEBAS (sisa fisik − reservasi potong tertunda)
-            "length_remaining": round(free_length(r), 2),
+            "length_remaining": round(bebas[r["id"]], 2),
             "physical_length": round(float(r.get("length_remaining", 0) or 0), 2),
             "length_reserved": round(float(r.get("length_reserved") or 0), 2),
             "warehouse_id": r.get("warehouse_id"), "warehouse_name": w.get("name", r.get("warehouse_id")),
@@ -2913,14 +2972,14 @@ async def list_available_rolls(product_id: str, owner_entity_id: str = "",
             "makloon_reserved_qty": round(_tot["makloon_reserved_qty"], 2),
             "makloon_locked_qty": round(_tot.get("makloon_locked_qty", 0.0), 2),
             "makloon_unlocked_qty": round(max(_tot["makloon_reserved_qty"] - _tot.get("makloon_locked_qty", 0.0), 0.0), 2),
-            "listed_free_total": round(sum(free_length(r) for r in rolls_all_listed), 2),
+            "listed_free_total": round(sum(bebas[r["id"]] for r in rolls_all_listed), 2),
             "base_unit": (prod or {}).get("base_unit") or (prod or {}).get("unit") or "meter",
             "supplier_refs": (await supplier_refs_for_products([product_id])).get(product_id, [])}
 
 
 async def reserve_specific_rolls(roll_lines: List[Dict[str, Any]], ref: Dict[str, Any],
                                  product_id: str = "", qty_places: int = 2,
-                                 rollback: bool = True) -> List[Dict[str, Any]]:
+                                 rollback: bool = True, periksa_janji: bool = True) -> List[Dict[str, Any]]:
     """Reservasi EKSAK roll sesuai daftar [{roll_id, take_qty}] dgn reserved_ref generik.
     - take_qty >= length_remaining → reserve roll UTUH.
     - take_qty < length_remaining  → CUT: split roll, child sebesar take_qty di-reserve.
@@ -2933,7 +2992,15 @@ async def reserve_specific_rolls(roll_lines: List[Dict[str, Any]], ref: Dict[str
 
     ADAPTASI P1b (tinjauan 1) — `rollback=False`: galat di tengah TIDAK melepas jejak yang sudah dibuat panggilan ini;
     pemanggil yang memegang jejaknya sendiri (Barang Keluar Manual: potongan digabung kembali ke induk, bukan dilepas
-    sebagai roll tersendiri seperti `_rollback_reserved`) yang membereskannya. Bawaan `True` = perilaku lama."""
+    sebagai roll tersendiri seperti `_rollback_reserved`) yang membereskannya. Bawaan `True` = perilaku lama.
+
+    G5-B — bagian roll yang sudah dijanjikan ke pesanan lain ditolak (409 `ROLL_DIJANJIKAN`). `periksa_janji=False` hanya untuk
+    mengembalikan roll yang tadinya memang sudah dipegang pesanan ini."""
+    from services import hak_roll
+    ref_order = ref["id"] if ref.get("type") == "sales_order" else ""
+    minta = {ln.get("roll_id") if isinstance(ln, dict) else getattr(ln, "roll_id", None):
+             float((ln.get("take_qty") if isinstance(ln, dict) else getattr(ln, "take_qty", 0)) or 0) for ln in roll_lines or []}
+    periksa = periksa_janji and await hak_roll.tolak(minta, ref_order)
     reserved: List[Dict[str, Any]] = []
     segments = set()
     mine: List[Dict[str, Any]] = []   # FIX-3b (POT-05) — jejak yang DIBUAT panggilan ini (untuk rollback sempit)
@@ -3011,6 +3078,8 @@ async def reserve_specific_rolls(roll_lines: List[Dict[str, Any]], ref: Dict[str
                 mine.append({"kind": "whole", "roll_id": child["id"]})
                 reserved.append(child)
             segments.add((roll["product_id"], roll["warehouse_id"], roll["owner_entity_id"]))
+        if periksa:
+            await _pastikan_bebas(reserved, ref_order)
     except HTTPException:
         # FIX-3b (POT-05) — rollback HANYA reservasi yang dibuat panggilan ini. Dulu `_release_rolls_by_ref_id`
         # melepas SEMUA roll & reservasi potong milik SO (termasuk yang dipertahankan Ganti Roll / alokasi lama).
@@ -3020,6 +3089,18 @@ async def reserve_specific_rolls(roll_lines: List[Dict[str, Any]], ref: Dict[str
     for p, w, o in segments:
         await rebuild_balance(p, w, o)
     return reserved
+
+
+async def _pastikan_bebas(diambil: List[Dict[str, Any]], order_id: str = "") -> None:
+    """G5-B — 409 bila roll yang baru saja dipegang ternyata memakan bagian yang sudah dijanjikan ke pesanan lain (dua orang
+    mengambil pada saat yang sama). Pemanggil melepas lagi yang dipegangnya."""
+    from services import hak_roll
+    per: Dict[Any, Dict[str, float]] = {}
+    for r in diambil:
+        per.setdefault((r["product_id"], r["owner_entity_id"]), {})[r["id"]] = float(r["length_remaining"])
+    for (pid, pt), isi in per.items():
+        if not await hak_roll.masih_boleh(pid, pt, isi, order_id):
+            raise HTTPException(status_code=409, detail="Sisa roll ini baru saja dijanjikan ke pesanan lain. Muat ulang lalu pilih lagi.")
 
 
 async def _rollback_reserved(mine: List[Dict[str, Any]], ref: Dict[str, Any]) -> None:

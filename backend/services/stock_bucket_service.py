@@ -470,12 +470,13 @@ async def bucket_board(scope: Dict[str, Any], product_id: Optional[str] = None) 
         wh = warehouses.get(b.get("warehouse_id"), {})
         ent = entities.get(b.get("owner_entity_id"), {})
         row = {f: round(float(b.get(f, 0) or 0), 2) for f in all_fields}
-        row["available_rolls"] = int(b.get("roll_count") or 0)
+        row["available_rolls"], janji = int(b.get("roll_count") or 0), float(b.get("janji_qty") or 0)
         row.update({
             "warehouse_id": b.get("warehouse_id"), "warehouse_name": wh.get("name", ""),
             "warehouse_city": wh.get("city", ""),
             "owner_entity_id": b.get("owner_entity_id"),
             "owner_entity_name": ent.get("short_name") or ent.get("legal_name", b.get("owner_entity_id", "")),
+            "janji_qty": round(janji, 2),   # G5-B — sudah tiba untuk pesanan yang menunggu: tidak dihitung menunggu lagi di ATP
         })
         grp["warehouses"].append(row)
         for f in all_fields:
@@ -490,16 +491,15 @@ async def bucket_board(scope: Dict[str, Any], product_id: Optional[str] = None) 
         owners = {}
         for row in grp["warehouses"]:
             rec = bmap.get((grp["product_id"], row.get("owner_entity_id") or ""), {})
-            row["pending_demand_qty"] = round(float((rec.get("by_wh") or {}).get(row.get("warehouse_id") or "", 0)), 2)
+            row["pending_demand_qty"] = round(max(float((rec.get("by_wh") or {}).get(row.get("warehouse_id") or "", 0)) - row["janji_qty"], 0.0), 2)
             row["atp_qty"] = _atp.compute_atp(row["available_qty"], row["incoming_qty"], row["pending_demand_qty"])
-            o = owners.setdefault(row.get("owner_entity_id") or "", {"available": 0.0, "incoming": 0.0})
+            o = owners.setdefault(row.get("owner_entity_id") or "", {"available": 0.0, "incoming": 0.0, "janji": 0.0})
             o["available"] += row["available_qty"]
             o["incoming"] += row["incoming_qty"]
-        grp["totals"]["atp_qty"] = round(sum(
-            _atp.compute_atp(o["available"], o["incoming"], float((bmap.get((grp["product_id"], eid)) or {}).get("total", 0)))
-            for eid, o in owners.items()), 2)
-        grp["totals"]["pending_demand_qty"] = round(sum(
-            float((bmap.get((grp["product_id"], eid)) or {}).get("total", 0)) for eid in owners), 2)
+            o["janji"] += row["janji_qty"]
+        menunggu = {eid: max(float((bmap.get((grp["product_id"], eid)) or {}).get("total", 0)) - o["janji"], 0.0) for eid, o in owners.items()}
+        grp["totals"]["atp_qty"] = round(sum(_atp.compute_atp(o["available"], o["incoming"], menunggu[eid]) for eid, o in owners.items()), 2)
+        grp["totals"]["pending_demand_qty"] = round(sum(menunggu.values()), 2)
     out = list(by_product.values())
     out.sort(key=lambda x: x["product_name"])
     return out
@@ -719,6 +719,9 @@ async def atp_detail(scope: Dict[str, Any], product_id: str,
     pending_total = round(sum(pp["qty"] for pp in pending), 2)
 
     from services.atp_policy import compute_atp   # KN-D11 — rumus tunggal
+    disisihkan = sum(float(b.get("janji_qty") or 0) for b in balances   # G5-B — barangnya sudah ada untuk pesanan yang menunggu
+                     if not owner or b.get("owner_entity_id") == owner)
+    pending_total = round(max(pending_total - disisihkan, 0.0), 2)
     atp_now = compute_atp(available, 0.0, pending_total)
     atp_horizon = compute_atp(available, incoming_in_horizon, pending_total)
     return {
@@ -728,7 +731,7 @@ async def atp_detail(scope: Dict[str, Any], product_id: str,
         "in_transit_inbound": inbound,
         "incoming": incoming, "incoming_in_horizon": incoming_in_horizon,
         "incoming_total": incoming_total,
-        "pending_demand": pending, "pending_total": pending_total,
+        "pending_demand": pending, "pending_total": pending_total, "janji_qty": round(disisihkan, 2),
         "atp_now": atp_now, "atp_horizon": atp_horizon, "horizon_days": horizon_days,
     }
 
