@@ -18,7 +18,6 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Request, UploadFile, File
 from fastapi.responses import Response
-from pymongo import ReturnDocument
 
 from db import db
 from dependencies import require_permission, require_any_permission, audit
@@ -60,17 +59,16 @@ def _find_entry(order: Dict[str, Any], approval_id: str) -> Optional[Dict[str, A
 
 async def _persist_pending(order_id: str, pa: List[Dict[str, Any]], kunci: str,
                            ikut: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Simpan pending_approvals + sinkronkan approval_required/role + stage. `ikut` = field yang tersimpan di tulisan yang sama. G2-C — daftarnya ditulis utuh, jadi hanya oleh
-    pemegang kunci pesanan ini (`kunci` = token `atomic_claim`); tanpa itu putusan orang lain bisa tertimpa isi lama."""
+    """Simpan pending_approvals + sinkronkan approval_required/role + stage. `ikut` = field yang tersimpan di tulisan yang sama.
+    G2-C — daftarnya ditulis utuh, jadi hanya oleh pemegang kunci pesanan ini (`kunci` = token `atomic_claim`); tanpa itu putusan
+    orang lain bisa tertimpa isi lama."""
     from services import atomic_claim as _saga
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     order["pending_approvals"] = pa
     afields = so_approvals.approval_fields(order, require_validation=False)
     sset = {"pending_approvals": pa, "updated_at": now_iso(), **afields, **(ikut or {})}
     sset.update(stage_fields(order))
-    updated = await db.sales_orders.find_one_and_update(
-        {"id": order_id, f"{_saga.LOCK}.token": kunci}, {"$set": sset},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    updated = await pintu_status.ambil("sales_orders", {"id": order_id, f"{_saga.LOCK}.token": kunci}, {"$set": sset})
     if not updated:
         await _saga.tolak_kalah("sales_orders", order_id)
     return safe_doc(updated)
