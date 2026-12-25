@@ -12,7 +12,8 @@ import useIntentKey from "../../../hooks/useIntentKey";
 import { moneyPost } from "../../../utils/moneyRequest";
 import { apiErrorText } from "../../../utils/apiError";
 import { askConfirm, askReason } from "../../../services/confirmService";
-import { formatCurrency } from "../../../utils/formatters";
+import { formatCurrency, isMasked } from "../../../utils/formatters";
+import { angkaKirim } from "../../../utils/isianTertutup";
 import { CLAIM_PARTY_LABEL, CLAIM_STATUS_LABEL } from "./qc2Labels";
 
 const BASIS = { harga_po: "Harga PO", nilai_buku: "Nilai buku" };
@@ -60,8 +61,8 @@ export default function ReturnClaimModal({ open, claimId, currentUser, onClose, 
       terapkan(res.data); onChanged?.(res.data);
     } catch (e) { setErr(apiErrorText(e)); } finally { lock.current = false; setBusy(false); }
   }
-  const periksa = () => aksi("check", { lines: (k.lines || []).map((l) => ({ roll_id: l.roll_id, unit_price: Number(prices[l.roll_id]) || 0 })),
-    ...(ongkir !== "" ? { ongkir_amount: Number(ongkir) || 0 } : {}), note: "" });
+  const periksa = () => aksi("check", { lines: (k.lines || []).map((l) => ({ roll_id: l.roll_id, unit_price: angkaKirim(prices[l.roll_id]) })),
+    ...(ongkir !== "" ? { ongkir_amount: angkaKirim(ongkir) } : {}), note: "" });
   const modeAktif = (doc) => (doc?.party_type === "pemasok" && !!doc?.party_id && canBuy ? (mode || "retur_beli") : "manual");
   const teruskan = () => aksi("forward", { mode: modeAktif(k), reference: reference.trim(), warehouse_id: modeAktif(k) === "retur_beli" ? warehouse : "" },
     () => askConfirm({ title: modeAktif(k) === "retur_beli" ? `Buat retur beli untuk klaim ${k.number}?` : `Tandai klaim ${k.number} diteruskan manual?`,
@@ -96,11 +97,11 @@ export default function ReturnClaimModal({ open, claimId, currentUser, onClose, 
               <tr key={l.roll_id} data-testid={`krp-line-${l.roll_no}`}>
                 <td className="font-mono font-semibold">{l.roll_no}</td><td className="text-right tabular-nums">{l.qty} {l.unit}</td>
                 {money && <><td>{BASIS[l.basis] || l.basis || "—"}</td>
-                  <td className="text-right">{edit ? <input type="number" min="0" className="field w-28 text-right tabular-nums" data-testid={`krp-price-${l.roll_no}`} value={prices[l.roll_id] ?? ""} onChange={(e) => setPrices({ ...prices, [l.roll_id]: e.target.value })} /> : formatCurrency(l.unit_price)}</td>
+                  <td className="text-right">{edit && !isMasked(l.unit_price) ? <input type="number" min="0" className="field w-28 text-right tabular-nums" data-testid={`krp-price-${l.roll_no}`} value={prices[l.roll_id] ?? ""} onChange={(e) => setPrices({ ...prices, [l.roll_id]: e.target.value })} /> : formatCurrency(l.unit_price)}</td>
                   <td className="text-right tabular-nums">{formatCurrency(l.amount)}</td></>}
               </tr>))}</tbody></table></div>
           {money && (<label className="block text-[11px] font-semibold text-[#6B6B73]">Ongkir ditagihkan (Rp)
-            {edit ? <input type="number" min="0" className="field mt-1 w-40 text-right tabular-nums" data-testid="krp-ongkir" value={ongkir} onChange={(e) => setOngkir(e.target.value)} />
+            {edit && !isMasked(k.ongkir_amount) ? <input type="number" min="0" className="field mt-1 w-40 text-right tabular-nums" data-testid="krp-ongkir" value={ongkir} onChange={(e) => setOngkir(e.target.value)} />
               : <span className="ml-2 tabular-nums">{formatCurrency(k.ongkir_amount)}</span>}</label>)}
           {open_ && canPost && (
             <div className="space-y-2 border-t border-[#EFF0F2] pt-3" data-testid="krp-actions">
