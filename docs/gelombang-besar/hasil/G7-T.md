@@ -1,5 +1,5 @@
 # G7-T — Tahan mati di tengah transaksi
-Status: **SELESAI DENGAN CATATAN**, putaran 2 (hasil tinjauan). Dasar `e87c7ec2`, cabang `kerja/G7-T`, memuat cabang utama `987cfcd2`. Jalur uang dan stok; menunggu tinjauan.
+Status: **SELESAI DENGAN CATATAN**, putaran 2 (hasil tinjauan). Dasar `e87c7ec2`, cabang `kerja/G7-T`, memuat cabang utama `41b7aefc`. Jalur uang dan stok; menunggu tinjauan.
 ## Yang berubah bagi pengguna
 1. **Server mati di tengah simpan tidak lagi meninggalkan uang/stok separuh** di alur yang disebut di Bukti. Niat ditulis dulu; sesudah 10 menit
    prosesnya diteruskan sendiri (saat server menyala, lalu tiap 10 menit) atau lewat tombol **Lanjutkan**. Hasilnya satu.
@@ -30,8 +30,8 @@ Status: **SELESAI DENGAN CATATAN**, putaran 2 (hasil tinjauan). Dasar `e87c7ec2`
   Terhadap kode sebelum putaran 2, 14 di antaranya merah; tanpa pencocok saldo, 8 merah.
 * Sebelum gabungan: 362 berkas yang menyentuh kunci, uang, atau stok, 4.141 lulus. Selama gabungan: 2.607 lulus, 1 merah
   (`test_GRG2_U10_izin_pt`, uji lama, dibetulkan unit gudang) dan 3 merah karena kunci tiruan uji G5-B terbawa ke uji berikutnya (alat ujinya dibetulkan). Pohon akhir: @@AKHIR@@
-* Merah hanya bila bersama berkas lain, bukan dari unit ini: `test_DS4_live_stream`, `test_DS5_tanda_eksplisit`, `test_RFID_ABCD`. Penjaga hijau di pohon akhir:
-  `doc_fence`, `pintu_status`, `atomic_claim`, `posting_coverage`, `alokasi_pesanan`; di `55fbe42f`: `hari_wib`, `nama_modul`, `scope_guard`.
+* Merah hanya bila bersama berkas lain, bukan dari unit ini: `test_DS4_live_stream`, `test_DS5_tanda_eksplisit`, `test_RFID_ABCD`. Penjaga di pohon akhir: `pintu_status`,
+  `atomic_claim`, `posting_coverage`, `alokasi_pesanan` hijau; `doc_fence` **merah 1**, bawaan cabang bersama: `sample_orders.py::resubmit_payment` (G2-C) tanpa pagar pemilik.
 ## Cara kerja pagar (`backend/services/pegangan.py`, dipasang `server.py` dan `db.py` sebelum `penjaga_isian`, supaya diperiksa tepat sebelum tulisan)
 * Detak tiap 30 detik memperpanjang `saga_lock.started_at` atau `niat_transaksi.updated_at` (`saga_lock.sejak` = permintaan pertama). Tiap tulisan selama memegang
   kunci membandingkan jam sejak detak terakhir. Kurang dari 40 detik: jalan tanpa kueri tambahan. Lebih: tanya dulu; bukan miliknya lagi → 409 `PROSES_DITERUSKAN`.
@@ -53,8 +53,8 @@ Status: **SELESAI DENGAN CATATAN**, putaran 2 (hasil tinjauan). Dasar `e87c7ec2`
 * "Uang yang sama" = tercatat sesudah proses pertama mulai, dengan pelanggan, rekening, nomor referensi (kosong = sama), dan jumlah yang sama (kwitansi); PT, rekening,
   arah, jumlah, jenis, kategori, dan akun lawan (kas); penerima dan jumlah (uang muka).
 ## Belum diuji (masuk uji besar)
-* Pohon akhir hanya diuji dengan uji unit ini dan 3 titik beku di MongoDB asli (kirim 2, barang kurang 1). Tetangga (G1-H, G5-B, G6-A/B/C, retur, makloon) terakhir
-  hijau satu sampai beberapa gabungan sebelumnya. Suite penuh, `gate.sh`, dan layar di peramban belum.
+* Pohon akhir hanya diuji dengan uji unit ini dan tiga berkas tetangga. MongoDB asli terakhir di gabungan `987cfcd2` (beku: kirim 2, barang kurang 1); batal order makloon di sana
+  belum diulang sesudah digabung dengan penolakan order baru G1-H (di `tests_mem` sudah). Tetangga lain, suite penuh, `gate.sh`, dan layar di peramban belum.
 ## Ditampung
 * **±120 titik berkunci lain belum menyimpan niat** (retur jual/beli, putaway, opname, catat kas kecil, dan lain-lain): bila mati tetap menunggu orang lewat Kunci
   Saga. Pagar proses beku berlaku juga untuk mereka. Pecah roll retur belum tahan mati. `kunci_pesanan` sendiri belum berpagar. GJ-14 tidak dikerjakan.
