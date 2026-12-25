@@ -300,7 +300,7 @@ def product_kg_per_meter(product: Dict[str, Any]) -> float:
         return explicit
     try:
         gsm = float(product.get("gramasi") or 0)
-        width = float(product.get("lebar") or 0)
+        width = lebar_meter(product.get("lebar")) or 0
     except (TypeError, ValueError):
         return 0.0
     v = gsm * width / 1000.0

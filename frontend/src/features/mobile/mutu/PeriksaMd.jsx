@@ -11,9 +11,9 @@ import ErrorNotice from "../../../components/ErrorNotice";
 import MediaLightbox from "../../../components/MediaLightbox";
 import { apiErrorText } from "../../../utils/apiError";
 import MdqCutBox from "../../inspections/MdqCutBox";
-import { ChipSaring, Subhalaman, TombolBawah, useMuat } from "../bersama/bagian";
+import { ChipSaring, Subhalaman, useMuat } from "../bersama/bagian";
 import { DeretFoto, Foto, PilihanBesar } from "./bagianMutu";
-import { CatatanIsian, KepalaRoll } from "./PeriksaRoll";
+import { BawahIsian, CatatanIsian, KepalaRoll } from "./PeriksaRoll";
 import { kirimanMd } from "./isiRoll";
 import useIsianRoll from "./useIsianRoll";
 
@@ -25,7 +25,7 @@ const Kotak = ({ judul, children, testId }) => (
 const Kosong = ({ children }) => <span className="grid h-full place-items-center p-3 text-center kn-hp-support"><span><ImageOff size={24} className="mx-auto mb-1" aria-hidden="true" />{children}</span></span>;
 
 export default function PeriksaMd({ user, doc, line, meta, urut, tombol, antre, onTersimpan, onTutup, pemilih = null }) {
-  const f = useIsianRoll({ user, doc, line, bagian: "md_quality" });
+  const f = useIsianRoll({ user, doc, line, bagian: "md_quality", antre });
   const { isi, ubah } = f;
   const { data: acuan, galat: tanpaAcuan } = useMuat(`/inspections/${doc.id}/acuan`);
   const [ke, setKe] = useState(0);
@@ -37,19 +37,19 @@ export default function PeriksaMd({ user, doc, line, meta, urut, tombol, antre, 
   const beda = (nilai, aksi) => nilai && nilai !== "sesuai" && meta?.policy?.[aksi] === "tahan";
   const ditahan = beda(isi.warna, "color_mismatch_action") || beda(isi.handfeel, "handfeel_mismatch_action");
 
-  const simpan = async () => {
+  const simpan = async (timpa = false) => {
     setGalat("");
     if (!isi.warna || !isi.handfeel) { setGalat(isi.warna ? "Pilih hasil handfeel dulu." : "Pilih hasil warna dulu."); return; }
     setSibuk(true);
-    try { onTersimpan(await f.simpan((x, o) => kirimanMd(x, o))); }
-    catch (e) { setGalat(apiErrorText(e, e.message || "Hasil roll ini belum tersimpan. Coba lagi.")); setSibuk(false); }
+    try { onTersimpan(await f.simpan(kirimanMd, timpa)); }
+    catch (e) { if (e.beda) document.querySelector(".m-main")?.scrollTo?.(0, 0); else setGalat(apiErrorText(e, e.message || "Hasil roll ini belum tersimpan. Coba lagi.")); setSibuk(false); }
   };
 
   return (
     <Subhalaman judul={line.roll_no || "Warna dan handfeel"} onTutup={onTutup} testId="hp-periksa-md">
       <KepalaRoll line={line} urut={urut} />
       {pemilih}
-      <CatatanIsian f={f} antre={antre} />
+      <CatatanIsian f={f} antre={antre} doc={doc} line={line} kiriman={f.lain ? kirimanMd(isi, { foto: false }) : null} />
       <div className="grid grid-cols-2 gap-3" data-testid="hp-md-banding">
         <Kotak judul={contoh[ke]?.asal || "Contoh yang disetujui"} testId="hp-md-contoh">
           {contoh[ke] ? <AttachmentThumb item={contoh[ke]} fill onOpen={() => setBesar(true)} testId="hp-md-contoh-foto" />
@@ -72,7 +72,7 @@ export default function PeriksaMd({ user, doc, line, meta, urut, tombol, antre, 
       {line.roll_id && <div className="m-card p-3"><MdqCutBox doc={doc} line={line} /></div>}
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-md-galat" />
       {besar && <MediaLightbox items={contoh} index={ke} onClose={() => setBesar(false)} testId="hp-md-contoh-besar" />}
-      <TombolBawah testId="hp-md-bawah"><Button jenis="utama" className="btn-touch btn-primary-cta" sibuk={sibuk} onClick={simpan} testId="hp-md-simpan">{tombol}</Button></TombolBawah>
+      <BawahIsian f={f} tombol={tombol} sibuk={sibuk} onSimpan={simpan} onTercatat={() => { f.pakaiTercatat(); onTersimpan({ tercatat: true }); }} testId="hp-md" />
     </Subhalaman>
   );
 }

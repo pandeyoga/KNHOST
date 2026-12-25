@@ -39,6 +39,7 @@ from typing import Any, Dict, List, Optional
 from db import db
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
 from core_utils import new_id, next_doc_number, now_iso, safe_doc, rupiah, timeline_entry
+from services.book_date import tanggal_buku
 from services import interco_service as ics
 from services import atomic_claim
 from services import line_scope              # FASE L — stempel & pagar lini produk
@@ -68,7 +69,7 @@ class InternalRequestForbidden(InternalRequestError):
 
 
 def _today() -> str:
-    return now_iso()[:10]
+    return tanggal_buku()
 
 
 async def _next_number(entity_id: str) -> str:

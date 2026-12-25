@@ -438,10 +438,24 @@ KUNCI_UANG_GUDANG = frozenset({
 #: Akhir jalur yang isinya hitungan dokumen per status untuk lencana tab (`paid`, `credit_settled` = berapa dokumen), bukan
 #: uang: tidak pernah disamarkan.
 HITUNGAN_DOKUMEN = "/status-counts"
-#: Jalur di luar pintu gudang yang hanya DIBACA orang gudang dan memuat harga: pesanan, data barang, kasir, pemasok. PT-nya
-#: tetap menurut penugasan. Permintaan pembelian, RFQ, antar-PT, dan produksi tidak ikut: harganya sebagian diisi di sana.
+#: Jalur di luar pintu gudang yang dibaca orang gudang dan memuat harga: pesanan, data barang, kasir, pemasok, serta (G2-D)
+#: permintaan pembelian, RFQ, antar-PT, produksi, makloon, dan R&D. PT-nya tetap menurut penugasan. Harga yang diisi
+#: pembacanya sendiri di permintaan pembelian & RFQ tetap terbaca (`nominal.kembalikan_isian_sendiri`).
 UANG_GUDANG_BACAAN = ("/api/sales-orders", "/api/purchase-orders", "/api/products", "/api/product-templates", "/api/sample-prices",
-                      "/api/pos/", "/api/supplier", "/api/return-dispositions")
+                      "/api/pos/", "/api/supplier", "/api/return-dispositions", "/api/purchase-requisitions", "/api/rfqs",
+                      "/api/interco", "/api/production", "/api/makloon", "/api/rnd")
+#: G2-D — kunci uang yang hanya berarti uang di jalur itu (di tempat lain namanya dipakai untuk jumlah barang).
+UANG_GUDANG_JALUR: Dict[str, frozenset] = {
+    "/api/interco": frozenset({"cost", "cost_total", "returned_cost", "margin_pct", "assets", "liabilities", "equity", "opex", "cogs", "urp",
+                               "ic_balance", "principal", "total_debit", "total_credit", "returned_tax", "refund_due",
+                               "outstanding_total", "outstanding_lent", "outstanding_borrowed", "min_charge"}),
+    "/api/production": frozenset({"value", "produced_value", "material_cost"}),
+    "/api/makloon": frozenset({"default_tariff", "aux_cost", "aux_cost_default", "bill_total", "service_bill_total",
+                               "service_ap_outstanding", "total_service_cost", "min_charge"}),
+    "/api/rnd": frozenset({"cost_total", "sample_cost", "material_cost", "margin_pct"}),
+    "/api/rfqs": frozenset({"price_map"}),
+    "/api/purchase-requisitions": frozenset({"est_value"}),
+}
 #: G3-A — layar tujuan kabar tentang uang penerimanya sendiri (uang muka, kas kecil): tidak disamarkan bagi orang gudang.
 KABAR_UANG_SENDIRI = ("petty-cash", "cash-management", "cash-counts", "cash-advance")
 #: Jalur gudang yang angka uangnya diisi petugasnya sendiri (ongkos kirim & ongkos jemput) — bukan harga barang.

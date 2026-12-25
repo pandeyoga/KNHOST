@@ -44,8 +44,10 @@ async def get_site_stock(
 
 
 async def _active_entity(request: Request, entity_id: Optional[str]) -> str:
-    from entity_scope import entity_ctx
-    return entity_id if entity_id and entity_id != "all" else (await entity_ctx(request)).active_entity_id or ""
+    """PT aktif, atau PT yang diminta bila termasuk penugasan (di luar itu 403)."""
+    from entity_scope import entity_ctx, resolve_requested_entity
+    ctx = await entity_ctx(request)
+    return resolve_requested_entity(ctx, entity_id) if entity_id and entity_id != "all" else ctx.active_entity_id or ""
 
 
 async def _konteks(request: Request, actor: Dict[str, Any], entity_id: Optional[str], customer_id: str = "") -> Dict[str, Any]:

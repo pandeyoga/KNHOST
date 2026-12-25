@@ -14,9 +14,9 @@ Keputusan desain owner:
 """
 from typing import Any, Dict, List, Optional
 from db import db
-from core_utils import now_iso, safe_doc
+from core_utils import now_iso, qty_num_id, safe_doc
 from services.config_service import get_effective_settings
-from services.uom_service import lebar_cm
+from services.uom_service import CANONICAL_LENGTH_FACTORS, lebar_cm
 
 VALID_POINTS = {1, 2, 3, 4}
 #: Arti tiap poin cacat (metode 4 poin) untuk layar, dikirim lewat `/inspections/meta`.
@@ -86,10 +86,19 @@ def interval_count(inspect_length_yard: Optional[float], interval_yard: float, m
     return max(int(min_points), n)
 
 
+def panjang_yard(jumlah: Any, satuan: Any) -> Optional[float]:
+    """Panjang roll menurut catatan, dalam yard; `None` bila satuannya bukan panjang (mis. kg)."""
+    faktor = CANONICAL_LENGTH_FACTORS.get(str(satuan or "").strip().lower())
+    return float(jumlah or 0) * faktor / CANONICAL_LENGTH_FACTORS["yard"] if faktor and jumlah else None
+
+
 def normalize_interval_defects(defects: List[Dict[str, Any]], inspect_length_yard: Optional[float],
-                               interval_yard: float, min_points: int) -> List[Dict[str, Any]]:
+                               interval_yard: float, min_points: int, panjang: Optional[float] = None) -> List[Dict[str, Any]]:
     """Setiap kejadian disimpan apa adanya (tidak digabung/ditimpa). `interval` = indeks 0-based (0 = 0–`interval_yard`
-    yd). `interval_yard`/`min_points` dari `interval_rules` PT pemilik roll."""
+    yd). `interval_yard`/`min_points` dari `interval_rules` PT pemilik roll. G3-C — `at_yard` = letak persis dari HP;
+    intervalnya diturunkan di sini, dan letak persis yang tidak lagi cocok dengan intervalnya dilepas. Batas letaknya panjang yang
+    diukur, atau `panjang` roll menurut catatan (yard) selama belum diukur."""
+    batas = float(inspect_length_yard or 0) or panjang
     n = interval_count(inspect_length_yard, interval_yard, min_points)
     out = []
     for d in defects or []:
@@ -100,12 +109,22 @@ def normalize_interval_defects(defects: List[Dict[str, Any]], inspect_length_yar
             raise IntervalError(f"Cacat tidak sah: poin harus 1–4 dan jumlah ≥ 1 (dapat poin {pv}, jumlah {cnt}).")
         row: Dict[str, Any] = {"point_value": pv, "count": cnt, "note": d.get("note", ""),
                                "code": str(d.get("code") or "").strip().upper()[:20]}
-        if d.get("interval") not in (None, ""):
-            iv = int(d["interval"])
+        letak = float(d["at_yard"]) if d.get("at_yard") not in (None, "") else None
+        iv = d.get("interval")
+        if letak is not None and iv in (None, ""):
+            iv = int(letak // interval_yard)
+            if letak > (batas or n * interval_yard):
+                raise IntervalError(f"Letak cacat di yard {qty_num_id(letak)} melewati panjang rollnya, {qty_num_id(batas or n * interval_yard)} yard. "
+                                    "Betulkan letaknya, atau isi panjang yang diukur.")
+            iv = min(iv, n - 1)   # tepat di ujung kain = bagian terakhir
+        if iv not in (None, ""):
+            iv = int(iv)
             if iv < 0 or iv >= n:
                 raise IntervalError(f"Interval {iv + 1} di luar panjang inspect ({n} interval × {interval_yard:g} "
                                     f"yard).")
             row.update({"interval": iv, "from_yard": iv * interval_yard, "to_yard": (iv + 1) * interval_yard})
+            if letak is not None and row["from_yard"] <= letak < row["to_yard"]:
+                row["at_yard"] = letak
         out.append(row)
     return out
 

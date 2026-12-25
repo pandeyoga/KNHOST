@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { ClipboardList, Trash2 } from "lucide-react";
 import FormModal from "../../../components/FormModal";
-import { perbaikiIsi } from "../../../utils/offlineQueue";
+import Button from "../../../components/Button";
+import { bentrok, perbaikiIsi, removePending, tetapKirim } from "../../../utils/offlineQueue";
+import DuaHasil, { yakinLepas } from "../mutu/DuaHasil";
 import { parseDecimal } from "../../../utils/decimalInput";
 import { barisIsian, kolomIsian, terapkan } from "./isianAntrean";
 
@@ -24,6 +26,22 @@ export default function AntreanIsianModal({ item, onClose }) {
     onClose();   // hasilnya tampil di daftar antrean: terkirim (hilang) atau berlabel lagi
     perbaikiIsi(item.key, terapkan(item, nilai, buang));
   };
+  if (item.galat?.tercatat) {   // dua petugas mengerjakan barang yang sama: yang dipilih hasilnya, bukan isiannya
+    const { ya, tidak } = bentrok(item);
+    const lalu = (fn) => () => { onClose(); fn(item.key); };
+    return (
+      <FormModal open onClose={onClose} size="sm" icon={ClipboardList} testId="antrean-isian" title={item.label || "Aksi belum terkirim"} subtitle="Perlu diperiksa ulang. Pilih hasil yang dipakai." cancelLabel="Tutup" cancelTestId="antrean-isian-tutup">
+        <div className="space-y-3">
+          <div className="notice-bar warning" data-testid="antrean-isian-sebab"><span>{item.galat.detail}</span></div>
+          <DuaHasil saya={item.data || {}} tercatat={item.galat.tercatat} jalur={String(item.url).replace(/\/inspect$/, "")} />
+          <div className="flex flex-wrap gap-2 [&>button]:flex-1">
+            <Button className="btn-touch" onClick={async () => { if (await yakinLepas(item.galat.tercatat.by)) lalu(removePending)(); }} testId="antrean-pakai-tercatat">{tidak}</Button>
+            <Button jenis="utama" className="btn-touch" onClick={lalu(tetapKirim)} testId="antrean-tetap-kirim">{ya}</Button>
+          </div>
+        </div>
+      </FormModal>
+    );
+  }
   const kotak = (c, id = c.id) => (
     <label key={id} className="grid gap-1">
       <span className="field-label">{c.label}</span>

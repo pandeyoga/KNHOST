@@ -24,7 +24,7 @@ import Keputusan from "./Keputusan";
 import PeriksaMd from "./PeriksaMd";
 import PeriksaRoll from "./PeriksaRoll";
 import { jenisSpk, pihakSpk, useMeta } from "./bagianMutu";
-import { adaAntreanSpk, antreanRoll, sudahDiperiksa } from "./isiRoll";
+import { adaAntreanSpk, antreanRoll, perluUlang, sudahDiperiksa } from "./isiRoll";
 
 const namaBagian = (b) => (b === "qc" ? "Cacat 4 poin" : "Warna dan handfeel");
 
@@ -64,8 +64,8 @@ export default function SpkRinci({ id, lineId = "", langsung = false, user, onTu
   const boleh = siap ? bagianBoleh(aturan) : [];
   const lines = doc?.lines || [];
   const bagianUtama = boleh.length ? boleh[0] : doc?.md_only ? "md_quality" : "qc";
-  // Roll yang sudah disimpan di HP tetapi belum terkirim dihitung sudah dikerjakan.
-  const beres = (ln, bagian) => sudahDiperiksa(ln, bagian) || Boolean(antreanRoll(antrean, id, ln.id, bagian));
+  // Roll yang sudah disimpan di HP tetapi belum terkirim dihitung sudah dikerjakan; yang kirimannya ditolak belum.
+  const beres = (ln, bagian) => { const it = antreanRoll(antrean, id, ln.id, bagian); return it ? !it.galat : sudahDiperiksa(ln, bagian); };
   const belum = (bagian, dari = lines) => dari.filter((ln) => !beres(ln, bagian));
   const bagianRoll = (ln) => boleh.find((b) => !beres(ln, b)) || boleh[0];
   const buka = (ln, bagian = bagianRoll(ln)) => { setGalat(""); setLayar({ roll: ln.id, bagian }); };
@@ -77,6 +77,11 @@ export default function SpkRinci({ id, lineId = "", langsung = false, user, onTu
     const ln = lineId ? lines.find((x) => x.id === lineId) : langsung ? belum(bagianUtama)[0] : null;
     if (ln && aturan.berjalan && boleh.length) buka(ln);
   }, [siap]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Hasil yang tadinya menunggu sinyal sudah sampai: angka dan daftar rollnya ikut diperbarui.
+  const diHp = antrean.filter((it) => String(it.url).includes(`/inspections/${id}/`)).length;
+  const diHpLalu = useRef(diHp);
+  useEffect(() => { if (diHp < diHpLalu.current) m.muat({ quiet: true }); diHpLalu.current = diHp; }, [diHp]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const jalan = async (fn, kalimat) => {
     setSibuk(true); setGalat("");
@@ -93,12 +98,13 @@ export default function SpkRinci({ id, lineId = "", langsung = false, user, onTu
     const sesudah = [...lines.slice(lines.indexOf(kini) + 1), ...lines.slice(0, lines.indexOf(kini))];
     const berikut = belum(bagian, sesudah)[0];
     const Layar = bagian === "md_quality" ? PeriksaMd : PeriksaRoll;
-    const tersimpan = ({ antre, doc: d }) => {
+    const tersimpan = ({ antre, doc: d, tercatat }) => {
       if (d) setBaru(d);
       m.muat({ quiet: true });
       const ln = d?.lines?.find((x) => x.id === kini.id);
       const nomor = kini.roll_no || "Barang";
-      notifySuccess(antre ? `${nomor} tersimpan di HP` : `${nomor} tersimpan`, antre ? "Dikirim begitu ada sinyal." : ln?.hold && doc.kind !== "random_check" ? "Roll ini ditahan sampai tahanannya dilepas." : ln?.grade_after ? `Grade ${ln.grade_after}` : "");
+      if (tercatat) notifySuccess(`${nomor} memakai hasil yang sudah tercatat`);
+      else notifySuccess(antre ? `${nomor} tersimpan di HP` : `${nomor} tersimpan`, antre ? "Dikirim begitu ada sinyal." : ln?.hold && doc.kind !== "random_check" ? "Roll ini ditahan sampai tahanannya dilepas." : ln?.grade_after ? `Grade ${ln.grade_after}` : "");
       if (berikut) buka(berikut, bagian); else setLayar(diperiksa && !antre && !adaAntreanSpk(antrean, id) ? { putus: true } : null);
     };
     return <Layar key={`${kini.id}:${bagian}`} user={user} doc={doc} line={kini} meta={meta} grade={grade} aturan={aturan} urut={`Roll ${lines.indexOf(kini) + 1} dari ${lines.length}`}
@@ -141,7 +147,8 @@ export default function SpkRinci({ id, lineId = "", langsung = false, user, onTu
       )}
       <Judul>{lines.length ? "Roll di SPK ini" : "Belum ada rollnya"}</Judul>
       <div className="m-card px-3" data-testid="hp-spk-roll">{lines.map((ln) => <BarisRoll key={ln.id} doc={doc} line={ln} bagian={bagianUtama} antrean={antrean} onBuka={aturan.berjalan && boleh.length ? () => buka(ln) : null} />)}</div>
-      {menungguKirim && diperiksa && <p className="kn-hp-support" data-testid="hp-spk-tunggu-kirim">Keputusan bisa diambil sesudah semua hasil di HP ini terkirim.</p>}
+      {menungguKirim && diperiksa && <p className="kn-hp-support" data-testid="hp-spk-tunggu-kirim">{lines.some((ln) => boleh.some((b) => perluUlang(antreanRoll(antrean, id, ln.id, b)))) ? "Ada roll yang perlu diperiksa ulang. Buka rollnya dan pilih hasil yang dipakai; sesudah itu keputusan bisa diambil."
+        : "Keputusan bisa diambil sesudah semua hasil di HP ini terkirim."}</p>}
       {aturan.berjalan && (sisa.length > 0 || putuskan) && (
         <TombolBawah testId="hp-spk-bawah">
           {putuskan && <Button jenis={sisa.length ? "biasa" : "utama"} className="btn-touch btn-primary-cta" onClick={() => setLayar({ putus: true })} testId="hp-spk-putuskan">Putuskan</Button>}

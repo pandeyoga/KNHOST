@@ -3865,6 +3865,11 @@ lines[] {
                                                    (G3-C — foto cacat QC dan foto kain MD Quality, paling banyak 6 per bagian; berkasnya lewat
                                                    `storage_service`, dibuka lewat `GET /inspections/{id}/lines/{line}/photos/{foto}`; `ref` = tanda dari HP,
                                                    kiriman ulang dengan `ref` yang sama tidak menyimpan foto dua kali)
+  qc_kunci · md_kunci                              (G3-C — kunci kirim hasil terakhir per bagian; pengirimnya mengenali hasilnya sendiri)
+  hasil_lama[] {part, at, by, grade, points, decision, defects[], color_result, handfeel_result, remark, photos[], replaced_by, replaced_at}
+                                                   (G3-C — hasil petugas lain yang digantikan dengan sadar, paling banyak 10; ditulis hanya oleh
+                                                   `services/hasil_baris.py`)
+  defects[].at_yard                                (G3-C — letak persis cacat dalam yard, boleh kosong; `interval` diturunkan darinya)
 }
 ```
 
