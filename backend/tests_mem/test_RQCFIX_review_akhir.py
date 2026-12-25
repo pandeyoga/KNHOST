@@ -169,7 +169,9 @@ async def test_RQCFIX_I2_diskon_qc2_tanpa_sj_kirim_balik(klien, sesi, kepala_adm
     assert doc["roll_locations"][b1["id"]]["stage"] == "returned_to_customer", doc["roll_locations"]
     assert doc["goods_return_pending"] == 0 and qflow.goods_open(doc) is False, doc
     assert await vdi().inv_rqc_01(db) == []
-    assert await db.shipments.count_documents({"return_id": rid, "kind": "return_back"}) == 0   # satu jalur pulang
+    # satu jalur pulang; sejak G4-B penyerahannya menerbitkan surat jalan kembali, tepat satu per penyerahan
+    sj = await db.shipments.find({"return_id": rid, "kind": "return_back"}).to_list(5)
+    assert [[x["roll_id"] for x in s["rolls"]] for s in sj] == [[b1["id"]]], sj
 
 
 # ═══ T4 — penerimaan stok gagal saat pindai diterima → pindai terima ulang memperbaiki ═══════════════════════════════
