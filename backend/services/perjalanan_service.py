@@ -88,12 +88,12 @@ async def pagari(p: Dict[str, Any], ctx: Any, *, ubah: bool = False, gudang_bara
 
 
 async def _wajib_gudang_barangnya(p: Dict[str, Any], ctx: Any) -> None:
-    """P1-B — perjalanan tanpa gudang asal dinilai dari gudang barang kirimannya. Gudangnya tidak diketahui sama sekali (hanya menjemput
-    retur, atau data lama): hanya pemegang semua lokasi."""
+    """P1-B — perjalanan tanpa gudang asal dinilai dari gudang barang kirimannya; tanpa barang (hanya menjemput
+    retur) dari lokasi pembuatnya. Tidak diketahui sama sekali (data lama): hanya pemegang semua lokasi."""
     from services.lingkup_gudang import boleh_di_gudang, lingkup_gudang, wajib_di_gudang
     if await lingkup_gudang(ctx) is None:
         return
-    gudang = await muat_truk.gudang_muatan(p.get("muatan") or []) or p.get("gudang_ids") or []
+    gudang = await muat_truk.gudang_muatan(p.get("muatan") or []) or p.get("gudang_ids") or p.get("gudang_pembuat") or []
     if any([await boleh_di_gudang(ctx, w) for w in gudang]):
         return
     if gudang:
@@ -282,7 +282,7 @@ def _isi_truk(muatan: List[Any], jemput: List[Any]) -> str:
 async def simpan(isi: Dict[str, Any], actor: Dict[str, Any], perjalanan_id: str = "") -> Dict[str, Any]:
     """Buat atau ubah perjalanan yang belum berangkat. Kiriman yang belum ditetapkan, atau tanggal/kurirnya berbeda dari
     rencana sales, ikut ditetapkan di sini (berbeda → `alasan` wajib dan sales diberi tahu)."""
-    from services import jemput_retur, rencana_ubah
+    from services import jemput_retur, location_scope, rencana_ubah
     lama = await ambil(perjalanan_id) if perjalanan_id else None
     if lama and lama["status"] != "disusun":
         raise rk.galat("SUDAH_BERANGKAT", f"Perjalanan {lama['number']} {STATUS[lama['status']].lower()}, jadi tidak bisa diubah.", 409)
@@ -338,6 +338,7 @@ async def simpan(isi: Dict[str, Any], actor: Dict[str, Any], perjalanan_id: str 
         else:
             hasil = {"id": new_id("pjl"), "number": await next_doc_number(COLL, "number", "JLN-"), "status": "disusun", "versi": 1,
                      "warehouse_id": str(isi.get("warehouse_id") or ""), **doc, "photos": [], "created_by": actor.get("name", ""),
+                     "gudang_pembuat": sorted(await location_scope.warehouse_ids_for(actor) or []),
                      "created_at": kini, "timeline": [_acara("dibuat", actor, f"{_isi_truk(muatan, jemput)}, {sebut(angkut)}")]}
             await db[COLL].insert_one(dict(hasil))
     await _samakan_pengiriman(hasil)

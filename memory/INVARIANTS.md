@@ -299,3 +299,7 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   `scripts/guardrails/verify_isian_angka.py`; uji `tests_mem/test_GB_P1D_arti_angka.py`, `test_GB_P1D_impor_barang_masuk.py`.
 - **INV-UI-17 — jendela isian tidak menutup atau mengosongkan diri sebelum server menerima.** Pintu `utils/tutupBilaBerhasil.js`,
   `hooks/useKirim.js`, `hooks/useSaatBuka.js`. Pemeriksa: `scripts/guardrails/verify_jendela_aman.py`.
+- **INV-MUAT-01 — roll yang naik truk hanya yang lolos cek muat kiriman itu.** Izin berangkat tanpa cek berlaku untuk satu kiriman, bukan seluruh
+  pesanan. Pintu `loading_check_service.roll_siap`. Satu kendaraan atau sopir hanya di satu kiriman yang berjalan
+  (`kendaraan_service.sambil_pegang_armada`). Pemeriksa: `scripts/guardrails/verify_cek_muat.py`; uji `tests_mem/test_GB_P1-B_muat.py`, `…_armada.py`.
+- **INV-PERM-03 — hak yang ditanyakan layar ada di katalog izin.** Pemeriksa: `scripts/guardrails/verify_izin_layar.py`.

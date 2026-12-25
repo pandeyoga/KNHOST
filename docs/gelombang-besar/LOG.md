@@ -281,6 +281,10 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   1,4"; daftar panjang roll dan berkas unggahan menolak tulisan yang bisa dua arti, termasuk Excel Barang Masuk Manual. Pesanan khusus lama yang sudah
   menunggu persetujuan tidak diperiksa ulang warnanya. Sebelum rilis: periksa aturan konversi khusus yang tersimpan dua desimal (hanya dibaca).
 
+- 25 Des · P1-B tergabung. Bawaan: armada dengan tanggal sama atau kosong dianggap bentrok, dan berangkat menunggu armadanya pulang; roll yang diambil
+  sesudah cek muat perlu cek atau izin baru; laporan selisih RFID paling lama 366 hari; perjalanan yang hanya menjemput retur diurus petugas lokasi
+  yang menyusunnya (`gudang_pembuat`). Pelajaran uji: database tiruan menerima kolom bernama kosong, MongoDB asli menolak.
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:

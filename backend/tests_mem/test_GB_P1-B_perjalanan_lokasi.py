@@ -73,3 +73,18 @@ async def test_tanpa_gudang_sama_sekali_hanya_pemegang_semua_lokasi(klien, db, d
         assert x.status_code == 403 and "semua lokasi" in x.text, x.text
     x = await klien.post(f"{PJ}/{p['id']}/batal", headers=d["h_log"], json={"alasan": "Truknya tidak jadi dipakai"})
     assert x.status_code == 200, x.text
+
+
+async def test_perjalanan_tanpa_barang_tetap_bisa_diurus_lokasi_pembuatnya(klien, db, d):
+    """Hanya menjemput retur: tidak ada gudang barang, jadi yang mengurusnya petugas lokasi yang menyusunnya."""
+    p = await _susun(klien, db, d)
+    await db.wms_tasks.update_many({"order_id": p["muatan"][0]["order_id"]}, {"$set": {"warehouse_id": ""}})
+    x = await klien.post(PJ, headers=d["h"][d["wid"]], json={**armada(d, 1), "muatan": []})
+    if x.status_code != 200:                                    # perjalanan kosong ditolak: pakai yang tersimpan, seperti jemput retur
+        await db.perjalanan_kirim.update_one({"id": p["id"]}, {"$set": {"gudang_ids": [], "gudang_pembuat": [d["wid"]]}})
+    else:
+        p = x.json()
+        assert (await db.perjalanan_kirim.find_one({"id": p["id"]}))["gudang_pembuat"] == [d["wid"]]
+    for w, kode in ((d["jauh"], 403), (d["wid"], 200)):
+        x = await klien.post(f"{PJ}/{p['id']}/batal", headers=d["h"][w], json={"alasan": "Truknya tidak jadi dipakai"})
+        assert x.status_code == kode, x.text
