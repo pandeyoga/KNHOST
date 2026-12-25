@@ -5,7 +5,7 @@
  * kembalikan per-record (record yang dikembalikan dikunci dari perapian berikutnya).
  */
 import { useCallback, useEffect, useState } from "react";
-import { Sparkles, RefreshCw, Undo2, LockOpen, ShieldCheck, Play } from "lucide-react";
+import { Sparkles, RefreshCw, Undo2, LockOpen, Play } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import ErrorNotice from "../../../components/ErrorNotice";
 import useListSearch from "@/hooks/useListSearch";
@@ -117,20 +117,19 @@ export default function DataHygienePanel({ isAdmin = false }) {
   return (
     <section className="cfg-health" data-testid="data-hygiene-panel">
       <ErrorNotice message={err} onRetry={load} />
-      <div className="cfg-health-verdict good" data-testid="data-hygiene-verdict">
-        {summary ? <Sparkles size={20} /> : <ShieldCheck size={20} />}
-        <div>
-          <h3 data-testid="data-hygiene-headline">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3 border-b border-kn-divider pb-3" data-testid="data-hygiene-verdict">
+        <div className="min-w-0 flex-[1_1_320px]">
+          <h3 className="text-fs-14 font-semibold text-kn-text" data-testid="data-hygiene-headline">
             {summary ? `${summary.active} data dirapikan otomatis, ${summary.reverted} dikembalikan, ${lockedTotal} dikunci` : "Memuat…"}
           </h3>
-          <p>
+          <p className="mt-1 text-fs-13 text-kn-text-2">
             Sistem merapikan penulisan (EYD: PT/CV kapital, nama orang Kapital Tiap Kata, gelar S.E./M.M.) dan
             menormalkan nomor telepon/WhatsApp ke format 62xxxxxxxxxx pada data lama saat aplikasi mulai, serta pada
             setiap penulisan baru (satu pintu). Setiap perubahan dicatat di sini dan bisa dikembalikan per-record.
             {summary?.last_run ? ` Terakhir: ${new Date(summary.last_run.at).toLocaleString("id-ID")} (${summary.last_run.trigger}, ${summary.last_run.changed} record).` : ""}
           </p>
         </div>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        <div className="flex flex-wrap gap-2">
           <Button kecil icon={RefreshCw} sibuk={busy} testId="data-hygiene-refresh" onClick={load}>Muat ulang</Button>
           <Button kecil icon={Sparkles} sibuk={acting === "preview"} testId="data-hygiene-preview" onClick={loadPreview}>Pratinjau yang akan berubah</Button>
           {isAdmin && (
@@ -139,13 +138,13 @@ export default function DataHygienePanel({ isAdmin = false }) {
         </div>
       </div>
 
-      <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "10px 0" }}>
+      <div className="my-3 flex flex-wrap items-center gap-x-3 gap-y-2">
         <span className="cfg-hint-sm">Koleksi</span>
-        <div style={{ minWidth: 220 }}>
+        <div className="w-56 max-w-full">
           <KNSelect data-testid="data-hygiene-collection" value={coll} onValueChange={(v) => { setColl(v); setPreview(null); }} options={collOptions} className="field" />
         </div>
         {summary && Object.entries(summary.per_collection || {}).map(([k, n]) => (
-          <span key={k} className="badge-orange" data-testid={`data-hygiene-count-${k}`}>{labels[k] || k}: {n}</span>
+          <span key={k} className="text-fs-12 text-kn-text-2" data-testid={`data-hygiene-count-${k}`}>{labels[k] || k}: {n}</span>
         ))}
       </div>
 

@@ -43,7 +43,10 @@ export default function GrnDocVariance({ poId, mkoId, stepSeq, testId = "grn-doc
             { key: "grn_number", header: "Kedatangan", mobile: "subtitle", render: (r) => <b>{r.grn_number}</b> },
             { key: "dn_number", header: "No. surat jalan", render: (r) => [r.dn_number, r.dn_date && formatDate(r.dn_date)].filter(Boolean).join(", ") },
             { key: "product_name", header: "Barang", mobile: "title", lebar: 220, render: (r) => (
-              <span title={r.supplier_text ? `Di surat jalan tertulis: ${r.supplier_text}` : undefined}>{r.product_name}{r.role === "byproduct" ? " (sisa)" : ""}</span>) },
+              <>
+                {r.product_name}{r.role === "byproduct" ? " (sisa)" : ""}
+                {r.supplier_text && <span className="block text-fs-12 text-kn-text-2">di surat jalan: {r.supplier_text}</span>}
+              </>) },
             { key: "supplier_text", header: "Nama di surat jalan", lebar: 160 },
             { key: "declared_qty", header: "Di surat jalan", align: "right", render: (r) => (r.declared_qty == null ? null : `${formatQty(r.declared_qty)} ${r.unit}`) },
             { key: "counted_qty", header: "Hitungan", align: "right", render: (r) => `${formatQty(r.counted_qty)} ${r.unit}` },

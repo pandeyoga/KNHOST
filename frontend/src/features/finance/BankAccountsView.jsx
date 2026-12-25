@@ -357,7 +357,7 @@ function LedgerPanel({ ledger, loading, akun = null, caraBayar, onClose, onMatch
           <h2 className="text-fs-18 font-bold">{ledger?.name || akun?.name || "Rekening"}</h2>
           {ledger && <p className="text-fs-13 text-kn-text-2">Saldo <b className="tabular-nums">{formatCurrency(ledger.balance)}</b>, sudah dicocokkan <b className="tabular-nums">{formatCurrency(ledger.reconciled_balance)}</b></p>}
         </div>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center gap-2 max-sm:ml-0">
           {!children && onEdit && <Button kecil icon={Pencil} testId="bank-ledger-edit" onClick={onEdit}>Ubah rekening</Button>}
           {!children && onMatch && <Button kecil icon={ArrowRight} testId="bank-ledger-match-link" onClick={onMatch}>Cocokkan di Rekonsiliasi Bank</Button>}
           <IconButton icon={X} label="Tutup" testId="bank-ledger-close" onClick={onClose} />

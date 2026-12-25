@@ -253,7 +253,7 @@ export default function ManualReceiptImport({ warehouses = [], hidden = false, o
     const varian = a.varian || [];
     const jumlah = (k) => varian.reduce((s, v) => s + (Number(v[k]) || 0), 0);
     return [{ tid: `bmm-impor-artikel-${i}`, induk: true, pt: a.pt_kode, nama: a.nama, pemasok: a.pemasok_nama, status: a.status,
-      ket: [a.kategori, asalLabel(a.asal), a.pemasok_nama].filter((x) => x && x !== "—").join(", "),
+      ket: [a.kategori, asalLabel(a.asal)].filter((x) => x && x !== "—").join(", "),
       kode: tampilKode(a.kode, a.kode_perkiraan, kp), roll: jumlah("roll"), yard: jumlah("yard"), lebarPerkiraan: lebarPerkiraan(a) },
     ...varian.map((v, j) => ({ tid: `bmm-impor-varian-${i}-${j}`, nama: [v.warna || "—", v.grade && `Grade ${v.grade}`].filter(Boolean).join(", "),
       status: v.status, kode: tampilKode(v.kode, v.kode_perkiraan, kp), roll: v.roll, yard: v.yard }))];
@@ -411,7 +411,9 @@ export default function ManualReceiptImport({ warehouses = [], hidden = false, o
             { label: "Ditolak", value: formatQty(r.ditolak), hint: "perlu dibetulkan di Excel", testId: "bmm-impor-sum-ditolak",
               tone: Number(r.ditolak) > 0 ? "var(--kn-danger-text)" : undefined, onClick: () => lompatKe("bmm-impor-ditolak") },
             { label: "Roll yang masuk", value: formatQty(r.roll), testId: "bmm-impor-sum-roll", onClick: () => lompatKe("bmm-impor-artikel"),
-              hint: <><span data-testid="bmm-impor-sum-yard">{yard(r.yard)}</span>, <span data-testid="bmm-impor-sum-dokumen">{formatQty(r.dokumen)} draf</span></> },
+              hint: <span data-testid="bmm-impor-sum-yard">{yard(r.yard)}</span> },
+            { label: "Draf BMM", value: formatQty(r.dokumen), hint: "per PT dan pemasok", testId: "bmm-impor-sum-dokumen",
+              onClick: () => lompatKe("bmm-impor-dokumen") },
           ]} />
           {(Number(r.pemasok_baru) > 0 || Number(r.induk_baru) > 0 || Number(r.varian_baru) > 0) && (
             <p className="text-fs-12 text-kn-text-2" data-testid="bmm-impor-master-baru">
@@ -476,7 +478,10 @@ export default function ManualReceiptImport({ warehouses = [], hidden = false, o
                 columns={[
                   { key: "pt", header: "PT", mobile: "field", render: (x) => x.pt },
                   { key: "nama", header: "Barang", mobile: "title", lebar: 260, render: (x) => (
-                    <span className={x.induk ? "font-semibold" : "pl-4"} title={x.ket || undefined}>{x.nama}</span>) },
+                    <>
+                      <span className={x.induk ? "font-semibold" : "pl-4"}>{x.nama}</span>
+                      {x.ket && <span className="block truncate text-fs-12 font-normal text-kn-text-2">{x.ket}</span>}
+                    </>) },
                   { key: "pemasok", header: "Pemasok", mobile: "subtitle", lebar: 160 },
                   { key: "status", header: "Status", mobile: "badge", render: (x) => {
                     const s = STATUS_MASTER[x.status] || STATUS_MASTER.baru;

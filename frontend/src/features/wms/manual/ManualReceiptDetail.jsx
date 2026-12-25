@@ -147,7 +147,7 @@ export default function ManualReceiptDetail({ id, user, onClose, onEdit, onChang
             Posting terakhir gagal: {String(doc.error)}</p>
         )}
         {doc.status === "posted" && (
-          <Bagian garis judul="Label RFID" testId="bmm-posted">
+          <Bagian judul="Label RFID" testId="bmm-posted">
             <p className="mb-2 text-fs-13 text-kn-text" data-testid="bmm-posted-note">
               Stok sudah masuk: {formatQty(doc.total_rolls)} roll, {panjangDokumen(doc)}
               {doc.posted_at ? ` (${formatDateTime(doc.posted_at)}${doc.posted_by?.name ? `, ${doc.posted_by.name}` : ""})` : ""}.

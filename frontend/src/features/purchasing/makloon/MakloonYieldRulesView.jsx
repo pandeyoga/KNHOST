@@ -108,11 +108,17 @@ export default function MakloonYieldRulesView({ currentUser, selectedEntity }) {
         columns={[
           { key: "stage_label", header: "Tahap", mobile: "title", render: (r) => <b>{r.stage_label}</b> },
           { key: "tingkat", header: "Berlaku untuk", mobile: "subtitle", lebar: 240, render: (r) => (
-            <span data-testid={`yield-rule-tingkat-${r.id}`} title={r.alasan || undefined}>{[TINGKAT_LABEL[r.tingkat] || r.tingkat, r.artikel_nama, r.makloon_name].filter(Boolean).join(", ")}</span>) },
+            <>
+              <span data-testid={`yield-rule-tingkat-${r.id}`}>{[TINGKAT_LABEL[r.tingkat] || r.tingkat, r.artikel_nama, r.makloon_name].filter(Boolean).join(", ")}</span>
+              {r.alasan && <span className="block truncate text-fs-12 text-kn-text-2" title={r.alasan}>{r.alasan}</span>}
+            </>) },
           { key: "susut_pct", header: "Susut", align: "right", mobile: "amount", render: (r) => (r.aktif === false ? null : <b>{pct(r.susut_pct)}</b>) },
           { key: "sisa_pct", header: "Sisa", align: "right", render: (r) => (r.aktif === false ? null : pct(r.sisa_pct)) },
           { key: "yield_factor", header: "Hasil per satuan", align: "right", render: (r) => (r.yield_factor ? formatQty(r.yield_factor) : "gramasi × lebar") },
-          { key: "berlaku_dari", header: "Mulai", render: (r) => <span title={r.created_by ? `Dibuat ${r.created_by}` : undefined}>{formatDate(r.berlaku_dari)}</span> },
+          { key: "berlaku_dari", header: "Mulai", render: (r) => <>
+            {formatDate(r.berlaku_dari)}
+            {r.created_by && <span className="block text-fs-12 text-kn-text-2">oleh {r.created_by}</span>}
+          </> },
           { key: "status_berlaku", header: "Status", mobile: "badge", render: (r) => {
             const st = STATUS_BERLAKU[r.status_berlaku] || STATUS_BERLAKU.berlaku;
             return <StatusBadge tone={st.tone} testId={`yield-rule-status-${r.id}`}
