@@ -355,16 +355,15 @@ async def _jalankan(lk: Dict[str, Any]) -> Dict[str, Any]:
                 else:
                     tambah.append(baris_riwayat("material_po_failed", "PO bahan belum bisa dibuat otomatis. Buat PO bahannya di Pesanan Pembelian", n["pelaku"]))
             await cadangan.reserve_for_mko(lk, n["pelaku"])
+            if isi.get("po_id"):   # aman diulang; di dalam kunci supaya ikut diteruskan bila prosesnya mati
+                await mos.taut_dokumen_order({**lk, "po_id": isi["po_id"]})
     except Exception as exc:
         await saga.mark_failed(COLL, lk["id"], str(getattr(exc, "detail", None) or exc))
         raise
     await pintu_status.tulis(COLL, {"id": lk["id"], f"{saga.LOCK}.token": kunci["token"]}, {
         "$set": {**isi, "updated_at": now_iso()}, "$unset": {saga.LOCK: ""},
         "$push": {"timeline": {"$each": [baris_riwayat("approved", n["catatan"], n["pelaku"]), *tambah]}}})
-    order = await db[COLL].find_one({"id": lk["id"]}, {"_id": 0})
-    if isi.get("po_id"):
-        await mos.taut_dokumen_order(order)
-    return order
+    return await db[COLL].find_one({"id": lk["id"]}, {"_id": 0})
 
 
 async def tolak(mko_id: str, actor: Dict[str, Any], notes: str = "") -> Dict[str, Any]:

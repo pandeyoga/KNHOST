@@ -64,7 +64,8 @@ Dasar temuan: X1-01 s.d. X1-07 dan tinjauan putaran 1 s.d. 6. Status: menunggu t
 
 **Uji putaran 7.** 64 kasus uji backend baru (5 berkas `test_GB_G1H_{po_ditolak,toleransi_baris,hpp_perkiraan,order_menunggu,calloff_rute}`), semua lulus.
 Di kode sebelum putaran ini 58 merah; 4 lainnya menjaga keadaan yang tidak boleh berubah, dan 2 (order lama yang bahannya tanpa harga) lahir dari regresi yang
-ditemukan di putaran ini. Butir 1, 2, 4, dan call-off dijalankan di server uji dengan MongoDB asli, termasuk putusan dan kirim yang ditekan bersamaan.
+ditemukan di putaran ini. Butir 1, 2, 4, dan call-off dijalankan di server uji dengan MongoDB asli, termasuk putusan dan kirim yang ditekan bersamaan. Proses yang dimatikan di empat titik saat
+menyetujui order Beli + Proses (enam ulangan) selalu diteruskan: satu PO bahan, tanpa kunci tersisa.
 Regresi terarah: 64 berkas `tests_mem` dan 36 suite jest lulus; semua uji G1-H diulang di pohon gabungan. `tests_mem` penuh, jest penuh, dan gate belum dijalankan.
 Uji lama yang diubah: delapan berkas uji aliran makloon memakai order di atas Rp50 jt, jadi batasnya dinaikkan lebih dulu (`pembantu_batas`), dan bahannya diberi
 harga; `test_KPT4a_setara` menghitung satu antrean baru; peta izin layar ditambah satu pintu. Penjaga isian tersembunyi (G2-D) menemukan kalimat galat Realisasi yang dibersihkan
@@ -95,6 +96,12 @@ Layar dilihat di 1366 dan 390 px: PO ditolak (ditutup, PO lama; yang kembali ke 
 8. Selama order makloon menunggu, semua kirim dan terima di order itu ditahan, termasuk langkah yang bahannya sudah di mitra. Salah ketik tidak perlu ditolak dulu:
    langkahnya diulang dengan nilai yang benar dan pengajuannya ditarik sendiri.
 9. PO bahan otomatis (mode Beli + Proses) lahir sesudah ordernya disetujui, memakai grade master barang. Sebelumnya PO ini tidak pernah lahir karena gradenya kosong.
+
+## Belum diuji (masuk uji besar)
+- `tests_mem` dan jest penuh, gate, dan jalan per peran.
+- Proses mati sesudah PO ditolak tersimpan tetapi sebelum jumlah di PR dan janji ke pesanan ikut dihitung ulang (di luar perubahan ini, ketahanan mati pembelian).
+- Order lama yang bahannya tanpa harga dan pembersihan kalimat galat Realisasi baru dibuktikan di uji `tests_mem`, belum di server nyata.
+- Simpan produk yang punya foto galeri di layar (data audit tidak punya contohnya).
 
 ## Belum / temuan di luar unit
 - Penerimaan per kiriman hanya ditahan bila ordernya sedang menunggu; ongkos kontrak yang naik sesudah bahan dikirim baru dinilai saat penerimaan akhir.
