@@ -449,7 +449,7 @@ UANG_GUDANG_BACAAN = ("/api/sales-orders", "/api/purchase-orders", "/api/product
 UANG_GUDANG_JALUR: Dict[str, frozenset] = {
     "/api/interco": frozenset({"cost", "cost_total", "returned_cost", "margin_pct", "assets", "liabilities", "equity", "opex", "cogs", "urp",
                                "ic_balance", "principal", "total_debit", "total_credit", "returned_tax", "refund_due",
-                               "outstanding_total", "outstanding_lent", "outstanding_borrowed", "min_charge"}),
+                               "outstanding_total", "total_applied", "outstanding_lent", "outstanding_borrowed", "min_charge"}),
     "/api/production": frozenset({"value", "produced_value", "material_cost", "overhead_per_unit", "overhead_cost"}),
     "/api/process-recipes": frozenset({"default_tariff", "aux_cost", "aux_cost_default", "min_charge"}),
     "/api/supplier-contracts": frozenset({"min_charge"}),

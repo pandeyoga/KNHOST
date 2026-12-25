@@ -556,10 +556,15 @@ def perlu_samar_cetak(doc_type: str, hidden: FrozenSet[str]) -> FrozenSet[str]:
     return kena(kel, hidden)
 
 
-async def samar_cetak_untuk(user: Optional[Dict[str, Any]], doc_type: str) -> FrozenSet[str]:
+async def samar_cetak_untuk(user: Optional[Dict[str, Any]], doc_type: str, sumber: Optional[Dict[str, Any]] = None) -> FrozenSet[str]:
     """Kelompok yang disamarkan pada cetakan `doc_type` untuk pengguna ini (cetak PDF & kirim WA). G3-A — jenis yang
-    penyamarannya masih ditunda (`CETAK_TUNDA`) tetap disamarkan bagi yang bekerja per gudang: baginya sudah diputus."""
+    penyamarannya masih ditunda (`CETAK_TUNDA`) tetap disamarkan bagi yang bekerja per gudang: baginya sudah diputus.
+    G2-D — kontrabon (`sumber` = dokumennya) mengikuti aturan nominal layarnya: izin lihat jenis hutangnya (PK-17)."""
     hidden = await tersembunyi_untuk(user)
+    if user and doc_type == "contra_bon":
+        from services.contra_bon_service import boleh_nominal
+        if not await boleh_nominal(user, sumber):
+            return frozenset(reg.CETAK["contra_bon"] or ())
     if user and doc_type in reg.CETAK_TUNDA:
         from services.lingkup_gudang import bekerja_per_gudang
         if bekerja_per_gudang(user):

@@ -264,6 +264,20 @@ async def test_catatan_mutasi_stok_tanpa_nama_pemasok(klien, u, db):
     assert len(r.json()["items"]) == 1
 
 
+async def test_cetakan_kontrabon_dan_pelunasan_antar_pt_tertutup_seperti_layarnya(klien, u, db):
+    await db.contra_bons.insert_one({"id": "cb_g2d", "number": "KSC/CB-G2D", "entity_id": KSC, "supplier_id": "sup_g2d", "supplier_name": PEMASOK, "status": "draft",
+                                     "bills": [{"bill_id": "vb_x", "bill_number": "VB-X", "applied_amount": 8_765_432, "grand_total": 8_765_432}],
+                                     "deductions": [], "totals": {"bills_total": 8_765_432, "deductions_total": 0, "net_payable": 8_765_432},
+                                     "timeline": [], "created_at": now_iso()})
+    alamat = "/api/pdf/render/contra_bon/cb_g2d?format=html"
+    r = await klien.get(alamat, headers=u["warehouse"])
+    assert r.status_code == 200 and "8.765.432" not in r.text and "••••" in r.text, r.text[:300]
+    r = await klien.get(alamat, headers=u["finance"])
+    assert r.status_code == 200 and "8.765.432" in r.text, r.text[:300]
+    from services.nominal import samarkan_gudang
+    assert samarkan_gudang({"settlements": [{"total_applied": 2_738_370}]}, "/api/interco/transactions/x/journal")["settlements"][0]["total_applied"] == "••••"
+
+
 async def test_nilai_tertutup_bagi_gudang_di_kontrabon_selisih_resep_dan_cetak_jejak(klien, u, db):
     t = {"created_at": now_iso(), "updated_at": now_iso()}
     await db.vendor_bills.insert_one({"id": "vb_g2d", "bill_number": "KSC/VB-G2D", "entity_id": KSC, "supplier_id": "sup_g2d", "supplier_name": PEMASOK,
