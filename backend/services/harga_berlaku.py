@@ -43,7 +43,11 @@ def baris_berlaku(order: Dict[str, Any]) -> Dict[str, List[List[float]]]:
 
 async def pesanan_berlaku(order: Dict[str, Any]) -> Dict[str, Any]:
     from services.amendment_service import effective_order
-    return await effective_order(order) if (order or {}).get("id") else dict(order or {})
+    from services.baris_pesanan import urut_keluar
+    if not (order or {}).get("id"):
+        return dict(order or {})
+    o = await effective_order(order)
+    return {**o, "items": await urut_keluar(order, o.get("items") or [])}   # P1-G — yang diretur = yang sudah dikirim
 
 
 def _rata(baris: List[List[float]]) -> float:

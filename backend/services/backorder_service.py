@@ -25,6 +25,7 @@ from typing import Any, Dict, Iterable, List, Optional
 from db import db
 from core_utils import new_id, now_iso
 from services import alokasi_pesanan as ap
+from services import baris_pesanan
 from services.atomic_claim import LOCK, milik
 from services.roll_state import TIDAK_DITAHAN   # G3-C — roll yang ditahan siapa pun tidak diambil
 logger = logging.getLogger(__name__)
@@ -270,12 +271,11 @@ async def _fill_order_locked(order: Dict[str, Any], product_id: str, owner_entit
             for f in ("lot_hold", "lot_wait", "kedatangan", "stok_sejak"):
                 bo.pop(f, None)
         bo["updated_at"] = now_iso()
+        if bo.get("line_id"):   # P1-G — barang ini ada di beberapa baris pesanan
+            allocs = [{**a, "line_id": bo["line_id"]} for a in allocs]
         order["allocations"] = list(order.get("allocations", [])) + allocs
         new_allocs.extend(allocs)
-        for it in order.get("items", []):
-            if it.get("product_id") == product_id:
-                it["reserved_qty"] = round(float(it.get("reserved_qty", 0) or 0) + got, 2)
-                it["backorder_qty"] = round(max(0.0, float(it.get("backorder_qty", 0) or 0) - got), 2)
+        baris_pesanan.terisi(order, product_id, got, bo.get("line_id"))
         order_got += got
         if got + EPS < need:
             exhausted = not (tahanan or menunggu)

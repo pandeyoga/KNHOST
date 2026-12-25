@@ -27,7 +27,7 @@ from fastapi import HTTPException
 from core_utils import new_id, now_iso, safe_doc
 from db import db
 from services import alokasi_pesanan as ap
-from services import hak_roll
+from services import baris_pesanan, hak_roll
 from services import roll_hold_service as rh
 from services import roll_state as _rs
 from services.atomic_claim import LOCK
@@ -271,18 +271,17 @@ async def _tanpa_roll(order: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any
             "lots": lots, "dye_lots": dye, "lot": lots[0] if len(lots) == 1 else None, "dye_lot": dye[0] if len(dye) == 1 else None,
             "lot_mode": "single" if len(lots) <= 1 else "mixed"} if sisa else {})})
     items = [dict(i) for i in order.get("items") or []]
-    it = max((i for i in items if i.get("product_id") == pid and not i.get("is_sample")), key=lambda i: float(i.get("reserved_qty") or 0), default=None)
     backorders = [dict(b) for b in order.get("backorders") or []]
-    if it:
-        it["reserved_qty"] = round(max(float(it.get("reserved_qty") or 0) - qty, 0.0), 2)
-        it["backorder_qty"] = round(float(it.get("backorder_qty") or 0) + qty, 2)
-        buka = next((b for b in backorders if b.get("product_id") == pid and b.get("status") not in ("fulfilled", "closed")), None)
+    asal = next((a.get("line_id") for a in order.get("allocations") or [] if (a.get("id") or "") in keluar and a.get("line_id")), "")
+    for lid, it, jumlah in baris_pesanan.keluar(items, pid, qty, asal):
+        buka = baris_pesanan.pending_milik(backorders, pid, lid)
         if buka:
-            buka.update({"reserved_qty": it["reserved_qty"], "backorder_qty": round(float(buka.get("backorder_qty") or 0) + qty, 2), "updated_at": now_iso()})
+            buka.update({"reserved_qty": it["reserved_qty"], "backorder_qty": round(float(buka.get("backorder_qty") or 0) + jumlah, 2), "updated_at": now_iso()})
         else:
             tersusun = {**order, "items": items, "allocations": allocs}
             backorders.append(ap.baris_kekurangan(it, order.get("entity_id"), ap.kota_kirim(order), it["reserved_qty"], it["backorder_qty"],
-                                                  await ap.penanda_segar(await ap.dari_pesanan(tersusun), order, pid, it["backorder_qty"])))
+                                                  {**await ap.penanda_segar(await ap.dari_pesanan(tersusun), order, pid, it["backorder_qty"]),
+                                                   **baris_pesanan.tanda(items, it)}))
     patch = {"items": items, "allocations": allocs, "backorders": backorders,
              "has_backorder": any(float(b.get("backorder_qty") or 0) > EPS for b in backorders),
              "is_split_warehouse": len({a["warehouse_id"] for a in allocs}) > 1, "has_mixed_lot": any(a.get("lot_mode") == "mixed" for a in allocs),

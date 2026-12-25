@@ -182,7 +182,7 @@ async def outstanding_terkirim(order: Dict[str, Any]) -> float:
     terkirim = (await gl.order_revenue_recognized(oid, order))["ar"]
     belum = [s for s in kiriman if not await gl._already_posted("shipment_revenue", s.get("id", ""))]
     if belum:   # surat jalan yang jurnalnya belum terbit tetap sudah dikirim
-        terkirim += (await gl.order_effective_totals(order))["grand"] * sum(gl.shipment_value_share(order, s) for s in belum)
+        terkirim += (await gl.order_effective_totals(order))["grand"] * sum([await gl.porsi_kiriman(order, s) for s in belum])
     return round(max(0.0, min(sisa, terkirim - _uang_pelanggan(order))), 2)
 
 
@@ -280,7 +280,7 @@ async def shipped_share(order: Dict[str, Any]) -> float:
     share = 0.0
     for sh in await gl._order_shipments(oid):
         if await gl._already_posted("shipment_revenue", sh.get("id", "")):
-            share += gl.shipment_value_share(order, sh)
+            share += await gl.porsi_kiriman(order, sh)
     return round(min(1.0, max(0.0, share)), 12)   # G6-C — dulu 6 angka: nilai 10 juta meleset beberapa rupiah
 
 

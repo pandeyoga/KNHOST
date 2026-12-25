@@ -27,8 +27,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core_utils import next_doc_number, now_iso, rupiah, timeline_entry
 from db import db
-from services import config_service
+from services import baris_pesanan, config_service
 from services import credit_note_service as cns
+from services.baris_pesanan import urut_keluar
 from services.kunci_pesanan import kunci_pesanan
 from services.tax_config_service import potret_dokumen
 
@@ -65,6 +66,12 @@ def _bagi(items: List[Dict[str, Any]], jumlah: Dict[str, float]) -> Tuple[List[D
             if bagian > EPS_JUMLAH:
                 wadah.append(it if bagian == q else {**it, "quantity": float(it.get("quantity") or 0) * bagian / q, "base_quantity": bagian})
     return ambil, sisa
+
+
+def _belakang(items: List[Dict[str, Any]], jumlah: Dict[str, float]) -> List[Dict[str, Any]]:
+    """Barang yang BELUM dikirim sebanyak `jumlah`: diambil dari baris terakhir, karena yang di depan sudah berangkat
+    (`baris_pesanan.urut_keluar`)."""
+    return _bagi(items[::-1], jumlah)[0][::-1]
 
 
 async def _nilai(order: Dict[str, Any], items: List[Dict[str, Any]], diskon: float) -> Dict[str, Any]:
@@ -121,7 +128,7 @@ async def bagian_nota(order: Dict[str, Any], lama: Tuple[List[Dict[str, Any]], f
     sisanya ditutup. Nota debit diurutkan lebih dulu supaya nota kreditnya tidak melewati nilai pesanan."""
     belum = await _belum_terkirim(order)
     total = await _selisih(order, lama, baru)
-    nanti = await _selisih(order, (_bagi(lama[0], belum)[0], lama[1]), (_bagi(baru[0], belum)[0], baru[1]))
+    nanti = await _selisih(order, (_belakang(lama[0], belum), lama[1]), (_belakang(baru[0], belum), baru[1]))
     kini = {k: round(total[k] - nanti[k], 2) for k in NILAI}
     bersih = [round(d["grand_total"] - d["ppn_amount"], 2) for d in (kini, nanti)]
     per_kini = _sen({p: v - nanti["barang"].get(p, 0.0) for p, v in total["barang"].items()}, bersih[0])
@@ -292,8 +299,8 @@ async def nilai_barang_kurang(order: Dict[str, Any], kurang: Dict[str, float]) -
     items, diskon, bernota, _ = await _note_baseline(order)
     if not bernota:
         return None
-    d = await _selisih(order, (_bagi(items, kurang)[0], diskon),
-                       (_bagi(order.get("items") or [], kurang)[0], float(order.get("order_discount_percent") or 0)))
+    d = await _selisih(order, (_belakang(await urut_keluar(order, items), kurang), diskon),
+                       (_belakang(await urut_keluar(order, order.get("items") or []), kurang), float(order.get("order_discount_percent") or 0)))
     if abs(d["grand_total"]) < EPS:
         return None
     asal = await db.credit_notes.find_one({"order_id": order["id"], "source": "amendment", "status": {"$ne": "void"}},
@@ -324,5 +331,12 @@ async def nilai_kirim(order: Dict[str, Any], shipment: Dict[str, Any]) -> Option
         return None
     from services.amendment_service import _note_baseline
     items, diskon, _, _ = await _note_baseline(order)
-    d = await _nilai(order, _bagi(items, {shipment.get("product_id", ""): float(shipment.get("qty") or 0)})[0], diskon)
+    pid = shipment.get("product_id", "")
+    if baris_pesanan.kembar(order, pid):   # P1-G — baris yang keluar lewat surat jalan ini
+        from services import gl_service as gl
+        keluar = baris_pesanan.per_kiriman({**order, "items": items}, await gl._order_shipments(order["id"]), shipment)
+        ambil = [baris_pesanan.sebagian(it, q) for it, q in keluar]
+    else:
+        ambil = _bagi(items, {pid: float(shipment.get("qty") or 0)})[0]
+    d = await _nilai(order, ambil, diskon)
     return {"net": round(d["grand_total"] - d["ppn_amount"], 2), "ppn": d["ppn_amount"]} if d["grand_total"] > 0 else None
