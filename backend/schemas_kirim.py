@@ -58,6 +58,11 @@ class AlasanIn(BaseModel):
     alasan: str = Field("", max_length=300)
 
 
+class BerangkatIn(BaseModel):
+    """`setuju_kurang` = petugas sudah melihat daftar barang yang tidak ikut dan tetap memberangkatkan truknya."""
+    setuju_kurang: bool = False
+
+
 class TerbitSJIn(BaseModel):
     """Menerbitkan surat jalan. `muat` = {id perjalanan: [id roll]} bila petugas memilih sendiri rollnya."""
     warehouse_id: str

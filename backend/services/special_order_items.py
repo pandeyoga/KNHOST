@@ -1,5 +1,5 @@
 """L03 LN-030 — item Pesanan Khusus: multi-produk, sumber desain per item, redesign."""
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from db import db
 from core_utils import new_id, now_iso
@@ -72,6 +72,15 @@ async def sifat_kain(item: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def lebar_pesanan(nilai: Any, di_mana: str) -> Optional[float]:
+    """G3-C — lebar yang diminta, disimpan dalam cm; dibaca dan dibatasi lewat pintu yang sama dengan master produk."""
+    from services.uom_service import lebar_isian
+    try:
+        return round(lebar_isian(nilai) * 100, 1) or None
+    except ValueError as exc:
+        raise ItemError(f"{di_mana}: {exc}") from exc
+
+
 async def rapikan_warna(sumber: Dict[str, Any], types: List[str], di_mana: str) -> Dict[str, Any]:
     """G1-A — warna yang diminta pada satu item (atau spesifikasi pesanan): warna Pustaka (`color_id`) dan/atau warna bebas
     (`{name, hex, pantone_code, note}`). Hasil: `color_targets[]` terpotret + `color_id` = warna Pustaka pertama."""
@@ -113,7 +122,8 @@ async def build_items(raw: List[Dict[str, Any]], entity_id: str, customer_id: st
             "description": (r.get("description") or "").strip() or f"Item {i}",
             "request_types": types, "quantity": qty, "unit": r.get("unit") or "meter",
             "target_price": float(r.get("target_price") or 0), **await rapikan_warna(r, types, f"Item {i}"),
-            "fabric_type": (r.get("fabric_type") or "").strip().lower(), "gramasi": r.get("gramasi"), "lebar": r.get("lebar"),
+            "fabric_type": (r.get("fabric_type") or "").strip().lower(), "gramasi": r.get("gramasi"),
+            "lebar": lebar_pesanan(r.get("lebar"), f"Item {i}"),
             "notes": (r.get("notes") or "").strip(), "source_product_id": "", "source_template_id": "",
             "source_design_id": "", "source_design_code": "", "source_label": "",
             "design_request_id": "", "sample_ids": [],

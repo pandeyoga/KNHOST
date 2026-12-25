@@ -16,6 +16,7 @@ from permissions_config import DEFAULT_PERMISSIONS
 from services.demo_seed_service import run_demo_seed
 from role_registry import roles_in_category  # PR-T4 — kategori kerja dari sifat peran
 from services.kode_produk_service import urai_kode as kps_urai
+from services.uom_service import lebar_isian
 
 try:
     import openpyxl
@@ -85,6 +86,9 @@ def _parse_csv_or_xlsx(content: bytes, filename: str) -> Tuple[List[str], List[D
         return list(headers), list(reader)
 
 
+_KOLOM_UKURAN = (("gramasi", ("gramasi", "gsm")), ("lebar", ("lebar", "width")))   # isian → judul kolom di berkas
+
+
 def _validate_and_enrich_product(row: Dict[str, str], idx: int) -> Tuple[Optional[Dict], Optional[str]]:
     """Validate a product row. Returns (product_dict, error_msg). KODE — `sku` kosong = baris BARU (kode dibuat dari
     kolom pt/category/asal/pemasok); `sku` terisi = memperbarui produk ber-SKU / ber-kode lama itu."""
@@ -124,22 +128,20 @@ def _validate_and_enrich_product(row: Dict[str, str], idx: int) -> Tuple[Optiona
         "yarn_count": row.get("yarn_count", "").strip(),
         "yarn_count_system": row.get("yarn_count_system", "").strip(),
     }
-    for num_field, keys in (("gramasi", ("gramasi", "gsm")), ("lebar", ("lebar", "width"))):
+    for num_field, keys in _KOLOM_UKURAN:
         raw = ""
         for k in keys:
             raw = row.get(k, "") or raw
-        try:   # G3-C — lebar: "150", "150 cm", dan "1,5" semuanya sah; jadi meter di `stamp_domain_defaults`
-            prod[num_field] = parse_decimal((str(raw).lower().replace("cm", "") if num_field == "lebar" else str(raw)).strip() or 0)
-        except ValueError:
-            return None, f"Baris {idx + 2}: {num_field} harus angka (mis. 180,5)"
+        try:   # G3-C — lebar: "150", "150 cm", dan "1,5" semuanya sah (`lebar_isian`)
+            prod[num_field] = lebar_isian(raw) if num_field == "lebar" else parse_decimal(str(raw).strip() or 0)
+        except ValueError as exc:
+            return None, f"Baris {idx + 2}: {exc if num_field == 'lebar' else f'{num_field} harus angka (mis. 180,5)'}"
     try:
         # Normalisasi + lengkapi field domain; TIDAK mengarang GSM/lebar.
         # Kekurangan wajib → produk ditandai needs_review + domain_gaps (D-22).
         _dr.stamp_domain_defaults(prod, source="import_csv")
     except _dr.DomainValidationError as exc:
         return None, f"Baris {idx + 2}: {exc.message}"
-    if prod["lebar"] and not _dr.lebar_wajar(prod["lebar"]):
-        return None, f"Baris {idx + 2}: lebar {row.get('lebar') or row.get('width')} tidak masuk akal (tulis cm, mis. 150, atau meter, mis. 1,5)"
     return prod, None
 
 
@@ -373,7 +375,10 @@ async def import_products(
         from services.product_variant_service import save_product
         from services import line_scope
         line_scope.assert_can_touch(actor, existing)
-        update = {**existing, **product_data}
+        # G3-C — kolom ukuran yang kosong di berkas tidak menghapus ukuran yang sudah tercatat.
+        kosong = {f for f, keys in _KOLOM_UKURAN if not any(str(row.get(k) or "").strip() for k in keys)}
+        update = {**existing, **{k: v for k, v in product_data.items() if k not in kosong}}
+        _dr.stamp_domain_defaults(update, source="import_csv")   # kelengkapannya dinilai dari hasil gabungan, bukan dari barisnya saja
         if existing.get('media'):
             update['image'] = existing.get('image', '')
         try:

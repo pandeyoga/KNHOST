@@ -380,9 +380,10 @@ async def putaway_roll(roll_id: str, bin_id: str, actor_name: str = "System", *,
         raise HTTPException(status_code=400, detail="Bin tujuan tidak ada di gudang roll ini.")
     kini = roll.get("bin_id") or ""
     if seen_bin_id is not None and kini not in (seen_bin_id, node["bin"]["id"]):
-        raise HTTPException(status_code=409, detail={"code": "RAK_BERUBAH", "message": (
-            f"{roll.get('roll_no') or 'Roll ini'} sudah dipindah orang lain" + (f" ke rak {roll.get('bin_code') or kini}" if kini else " keluar dari raknya")
-            + f". Lihat dulu letaknya sebelum ditaruh di rak {node['bin'].get('code') or ''}.")})
+        letak = f"sekarang tercatat di rak {roll.get('bin_code') or kini}" if kini else "sekarang tidak tercatat di rak mana pun"
+        raise HTTPException(status_code=409, detail={"code": "RAK_BERUBAH", "bin_id": kini, "bin_code": roll.get("bin_code") or "", "message": (
+            f"{roll.get('roll_no') or 'Roll ini'} {letak}, berbeda dari yang tampil di layar Anda. Lihat dulu letaknya. Bila kainnya memang "
+            f"Anda pegang, tekan Tetap taruh untuk memindahkannya ke rak {node['bin'].get('code') or ''}.")})
     return await place_roll(roll, wh, node, actor=actor or {"name": actor_name}, override=override,
                             cas={"status": roll.get("status")})
 

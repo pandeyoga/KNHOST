@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, MapPin, PackageCheck } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
-import { askReason } from "../../../services/confirmService";
+import { askConfirm, askReason } from "../../../services/confirmService";
 import Button from "../../../components/Button";
 import EntityBadge from "../../../components/EntityBadge";
 import { apiErrorText } from "../../../utils/apiError";
@@ -45,26 +45,42 @@ export default function Rak({ muatan, selesaiMuatan }) {
     axios.get(`${API}/inventory/putaway/suggest`, { params: { roll_id: r.id, limit: 4 } }).then((d) => setSaran(d.data.suggestions || [])).catch(() => {});
   };
   // Rak roll menurut layar ini, ikut dikirim: taruhan yang lama tersimpan di HP tidak memindahkan roll yang sudah ditaruh orang lain.
-  const rakDilihat = (r) => ("bin_id" in r ? r.bin_id || "" : antre.baris.some((x) => x.id === r.id) ? "" : undefined);
-  const penuh = useRef(false);
+  // Taruhan dari layar ini sendiri lebih baru daripada daftarnya, yang bisa belum dimuat ulang; kartu roll yang baru dibaca lebih baru lagi.
+  const taruhan = useRef(new Map());
+  const terkirim = useRef(new Set());               // taruhan yang sudah diterima server (bukan yang menunggu sinyal)
+  const rakDilihat = (r) => (taruhan.current.has(r.id) ? taruhan.current.get(r.id) : "bin_id" in r ? r.bin_id || "" : antre.baris.some((x) => x.id === r.id) ? "" : undefined);
+  const ditolak = useRef(null);                     // penolakan yang bisa dijawab petugas: rak penuh, atau roll tercatat di rak lain
   const pindai = usePindai({
     cocokAntre: (it) => (String(it.url).endsWith("/inventory/putaway") ? it.data?.roll_id : ""),
     nama: (_k, t) => t.roll.roll_no,
     sudah: (_k, t) => (sudah.some((x) => x.id === t.roll.id && x.rak === t.rak.code) ? `${t.roll.roll_no} sudah di rak ${t.rak.code}` : ""),
-    kirim: (_k, t) => ({ url: `${API}/inventory/putaway`, data: { roll_id: t.roll.id, bin_id: t.rak.bin_id, seen_bin_id: rakDilihat(t.roll), ...(t.alasan ? { override_reason: t.alasan } : {}) }, label: `Taruh ${t.roll.roll_no} di rak ${t.rak.code}` }),
+    kirim: (_k, t) => ({ url: `${API}/inventory/putaway`, data: { roll_id: t.roll.id, bin_id: t.rak.bin_id, seen_bin_id: t.dilihat ?? rakDilihat(t.roll), ...(t.alasan ? { override_reason: t.alasan } : {}) }, label: `Taruh ${t.roll.roll_no} di rak ${t.rak.code}` }),
     berhasil: (_d, _k, t) => { antre.muat({ quiet: true }); return { teks: `${t.roll.roll_no} di rak ${t.rak.code}` }; },
-    gagal: (e) => { penuh.current = e.response?.data?.detail?.code === "BIN_CAPACITY_FULL"; return { jenis: "gagal", teks: penuh.current ? "Rak ini sudah penuh" : apiErrorText(e, "Belum berhasil. Coba lagi.") }; },
+    gagal: (e) => {
+      const d = e.response?.data?.detail || {};
+      ditolak.current = ["BIN_CAPACITY_FULL", "RAK_BERUBAH"].includes(d.code) ? d : null;
+      return { jenis: "gagal", teks: d.code === "BIN_CAPACITY_FULL" ? "Rak ini sudah penuh" : d.code === "RAK_BERUBAH" ? "Roll ini tercatat di tempat lain" : apiErrorText(e, "Belum berhasil. Coba lagi.") };
+    },
   });
   const taruh = async (r, b) => {
-    const kirim = (alasan) => pindai.terima(r.id, { roll: r, rak: b, alasan });
-    penuh.current = false;
+    const jawab = {};
+    const kirim = () => { ditolak.current = null; return pindai.terima(r.id, { roll: r, rak: b, ...jawab }); };
     let hasil = await kirim();
-    if (!hasil && penuh.current) {
-      const alasan = await askReason({ title: `Rak ${b.code} sudah penuh`, message: "Roll tetap bisa ditaruh dengan alasan.", reasonLabel: "Kenapa tetap di rak ini?", confirmLabel: "Tetap taruh" });
-      if (alasan) hasil = await kirim(alasan);
+    while (!hasil && ditolak.current) {
+      const d = ditolak.current;
+      if (d.code === "RAK_BERUBAH") {
+        if (!await askConfirm({ title: `Tetap taruh ${r.roll_no} di rak ${b.code}?`, message: d.message, confirmLabel: "Tetap taruh", cancelLabel: "Jangan dipindah" })) break;
+        jawab.dilihat = d.bin_id || "";
+      } else {
+        jawab.alasan = await askReason({ title: `Rak ${b.code} sudah penuh`, message: "Roll tetap bisa ditaruh dengan alasan.", reasonLabel: "Kenapa tetap di rak ini?", confirmLabel: "Tetap taruh" });
+        if (!jawab.alasan) break;
+      }
+      hasil = await kirim();
     }
     if (!hasil) return;
-    setSudah((x) => [{ id: r.id, roll_no: r.roll_no, rak: b.code, antre: Boolean(hasil.queued) }, ...x].slice(0, 20));
+    taruhan.current.set(r.id, b.bin_id);
+    if (!hasil.queued) terkirim.current.add(r.id); else terkirim.current.delete(r.id);
+    setSudah((x) => [{ id: r.id, roll_no: r.roll_no, rak: b.code, antre: Boolean(hasil.queued) }, ...x.filter((y) => y.id !== r.id)].slice(0, 20));
     setTitipan((x) => (x ? { ...x, rolls: x.rolls.filter((y) => y.id !== r.id) } : x));
     setRoll(null); setSaran([]);
   };
@@ -72,6 +88,7 @@ export default function Rak({ muatan, selesaiMuatan }) {
     const dekat = [...(titipan?.rolls || []), ...antre.baris].find((r) => samaKode(r.roll_no, kode));
     if (dekat) return { ...dekat, warehouse_id: dekat.warehouse_id || kerja.id };
     const { data } = await axios.get(`${API}/wms/hp/kartu-roll`, { params: { code: kode, record: true } });
+    if (terkirim.current.has(data.roll.id)) taruhan.current.delete(data.roll.id);
     return { ...data.roll, bin_id: data.roll.bin_id || "", product_name: data.product_name, rak: data.rak };
   };
   const baca = async (kode) => {
@@ -107,8 +124,9 @@ export default function Rak({ muatan, selesaiMuatan }) {
           <div><p className="kn-hp-title">{roll.roll_no}</p><p className="kn-hp-support">{[roll.product_name, roll.lot && `lot ${roll.lot}`, `${formatQty(roll.length_remaining ?? roll.length_initial)} ${roll.unit || ""}`].filter(Boolean).join(" · ")}</p></div>
           <p className="kn-hp-info font-semibold">Pindai kode raknya{saran.length ? ", atau pilih yang disarankan:" : "."}</p>
           {saran.map((s) => (
-            <button key={s.bin_id} type="button" className="secondary-button btn-touch w-full !justify-between" onClick={() => taruh(roll, { ...s, code: s.bin_code })} data-testid={`hp-rak-saran-${s.bin_code}`}>
-              <span className="font-semibold">Rak {s.bin_code}</span><span className="kn-hp-support">{s.reason.replace(/^Bin/, "Rak").replace(/SKU/g, "barang").replace(/&/g, "dan")}</span></button>))}
+            <button key={s.bin_id} type="button" className="m-press flex min-h-touch w-full items-center gap-3 rounded-lg border border-kn-divider px-3 py-2 text-left" onClick={() => taruh(roll, { ...s, code: s.bin_code })} data-testid={`hp-rak-saran-${s.bin_code}`}>
+              <span className="min-w-0 flex-1"><span className="block break-words kn-hp-info font-semibold">Rak {s.bin_code}</span><span className="block break-words kn-hp-support">{s.reason.replace(/^Bin/, "Rak").replace(/SKU/g, "barang").replace(/&/g, "dan")}</span></span>
+              <ChevronRight size={18} className="shrink-0 text-kn-text-2" aria-hidden="true" /></button>))}
           <Button jenis="teks" className="btn-touch w-full" onClick={() => { setRoll(null); setSaran([]); }} testId="hp-rak-batal">Batal</Button>
         </div>
       )}

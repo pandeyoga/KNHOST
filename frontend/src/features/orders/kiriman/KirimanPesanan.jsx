@@ -23,13 +23,14 @@ export function RingkasKiriman({ r, testId }) {
   const kapan = r.tanggal ? formatDateId(r.tanggal) : "Tanggal belum ditentukan";
   const kurir = r.cara === "ambil" ? "" : (r.perjalanan || []).map((p) => p.vehicle_plate || p.courier_name).filter(Boolean).join(", ") || r.kurir_label;
   return (
-    <div className="grid gap-0.5 text-fs-13" data-testid={testId}>
+    <div className="grid grid-cols-1 gap-0.5 text-fs-13" data-testid={testId}>
       <p className="font-medium text-kn-text">{tujuan}</p>
       <p className="text-fs-12 text-kn-text-2">{[kapan, kurir].filter(Boolean).join(" · ")}</p>
       <p className="text-fs-12 text-kn-text-2">{(r.baris || []).map((b) => `${b.product_name} ${formatQty(b.qty)} ${b.unit}`).join(", ")}</p>
       {(r.surat_jalan || []).length > 0 && (
         <p className="text-fs-12 text-kn-text">Surat jalan {r.surat_jalan.map((s) => s.shipment_no).join(", ")}</p>)}
-      {(r.pengiriman || []).filter((k) => k.fail_reason).map((k) => (
+      {r.sisa && <p className="text-fs-12 text-kn-warning-text" data-testid={testId ? `${testId}-sisa` : undefined}>Belum berangkat: {(r.sisa.baris || []).map((b) => `${b.product_name} ${formatQty(b.qty)} ${b.unit}`).join(", ")}</p>}
+      {(r.pengiriman || []).filter((k) => k.fail_reason && !k.digantikan).map((k) => (
         <p key={k.id} className="text-fs-12 text-kn-danger-text">Gagal kirim: {k.fail_reason}</p>))}
       {r.final?.semula && (
         <p className="text-fs-12 text-kn-warning-text">Diubah logistik{r.final.oleh ? ` (${r.final.oleh})` : ""}: {r.final.alasan}. Semula {r.final.semula}.</p>)}
@@ -71,10 +72,7 @@ export default function KirimanPesanan({ order, onChanged, bolehUbah = false, te
     catch (e) { setGalat(apiErrorText(e, "Kiriman pesanan ini belum bisa dimuat.")); }
   }, [order.id]);
   useEffect(() => { muat(); }, [muat, order.updated_at, order.status]);
-  const buka = async () => {
-    try { setUbah({ pelanggan: (await axios.get(`${API}/customers/${order.customer_id}`)).data }); }
-    catch (e) { setGalat(apiErrorText(e, "Alamat pelanggan belum bisa dimuat.")); }
-  };
+  const buka = () => setUbah({ pelanggan: data.pelanggan });
   if (galat) return <ErrorNotice message={galat} onRetry={muat} testId={`${testId}-galat`} />;
   if (!data?.rencana || order.order_type === "sample") return null;
   return (
@@ -84,9 +82,9 @@ export default function KirimanPesanan({ order, onChanged, bolehUbah = false, te
           {data.dipecah ? `${data.rencana.length} kiriman` : "Kiriman"}</h3>
         {bolehUbah && data.boleh_diubah && <Button kecil testId={`${testId}-ubah`} onClick={buka}>{data.dipecah ? "Ubah kiriman" : "Atur kiriman"}</Button>}
       </div>
-      <ol className="mt-2 grid gap-2.5">
+      <ol className="mt-2 grid grid-cols-1 gap-2.5">
         {data.rencana.map((r) => (
-          <li key={r.id} className="grid gap-1 border-t border-kn-divider pt-2.5 first:border-t-0 first:pt-0" data-testid={`${testId}-${r.ke}`}>
+          <li key={r.id} className="grid grid-cols-1 gap-1 border-t border-kn-divider pt-2.5 first:border-t-0 first:pt-0" data-testid={`${testId}-${r.ke}`}>
             <div className="flex flex-wrap items-center gap-2">
               {data.dipecah && <span className="text-fs-13 font-semibold text-kn-text">Kiriman {r.ke}</span>}
               <StatusBadge status={r.keadaan} domain="kiriman" testId={`${testId}-${r.ke}-keadaan`} />

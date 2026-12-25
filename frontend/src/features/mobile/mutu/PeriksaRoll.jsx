@@ -10,15 +10,17 @@ import ErrorNotice from "../../../components/ErrorNotice";
 import { GradeLoadNote } from "../../../hooks/useGrades";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatQty } from "../../../utils/formatters";
+import DuaHasil, { bawaKeLayar, useJeda } from "../../inspections/DuaHasil";
+import IkutTersimpan from "../../inspections/IkutTersimpan";
+import { KEADAAN as NAMA_KEADAAN, kalimatTahanan } from "../../inspections/isianHasil";
 import Qc2FateFields, { qc2Problem, useQc2Spk } from "../../inspections/Qc2FateFields";
 import { ChipSaring, Subhalaman, TombolBawah } from "../bersama/bagian";
-import DuaHasil, { yakinLepas } from "./DuaHasil";
 import RincianCacat from "./RincianCacat";
 import { DeretFoto, Penghitung } from "./bagianMutu";
-import { cacatPerPoin, jalurPeriksa, kirimanQc, polos, ubahCacat } from "./isiRoll";
+import { cacatPerPoin, jalurPeriksa, kirimanQc, polos, TITIPAN, ubahCacat } from "./isiRoll";
 import useIsianRoll from "./useIsianRoll";
 
-const KEADAAN = [{ key: "ok", label: "Baik" }, { key: "minor", label: "Cacat ringan" }, { key: "damaged", label: "Rusak" }];
+const KEADAAN = Object.entries(NAMA_KEADAAN).map(([key, label]) => ({ key, label }));
 const PUTUSAN = [{ key: "terima", label: "Lolos" }, { key: "tolak", label: "Tidak lolos, tahan" }];
 
 /** Total poin dan grade usulan menurut server. `null` = belum terbaca (memuat atau tanpa sinyal). */
@@ -60,25 +62,30 @@ export function KepalaRoll({ line, urut }) {
 }
 
 /** Hasil petugas lain yang belum dipilih, isian yang tertinggal di HP, atau hasil yang masih menunggu sinyal. */
-export function CatatanIsian({ f, antre, doc, line, kiriman }) {
+export function CatatanIsian({ f, antre, doc, line, meta, kiriman, sibuk, onSimpan, onTersimpan }) {
+  const tahanan = line.hold && doc.kind !== "random_check" ? kalimatTahanan(meta, doc) : "";
   if (f.lain) return (
-    <section className="space-y-2" data-testid="hp-periksa-beda" aria-label="Perlu diperiksa ulang">
-      <p className="notice-bar warning"><span><b>Perlu diperiksa ulang.</b> {f.lain.by || "Petugas lain"} juga memeriksa roll ini. Bandingkan, lalu pilih hasil yang dipakai.</span></p>
-      <DuaHasil saya={{ ...kiriman, photos: f.isi.foto }} tercatat={f.lain} jalur={`${API}${jalurPeriksa(doc.id, line.id).replace(/\/inspect$/, "")}`} />
+    <section data-testid="hp-periksa-beda" aria-label="Perlu diperiksa ulang">
+      <DuaHasil saya={{ ...kiriman, photos: f.isi.foto }} tercatat={f.lain} jalur={`${API}${jalurPeriksa(doc.id, line.id).replace(/\/inspect$/, "")}`} sibuk={sibuk}
+        tahanan={tahanan || (f.lain.ditahan ? kalimatTahanan(meta, doc) : "")} onPakaiSaya={() => onSimpan(true)} onPakaiTercatat={() => { f.pakaiTercatat(); onTersimpan({ tercatat: true }); }}>
+        <b>Perlu diperiksa ulang.</b> {f.lain.sendiri ? "Anda sudah memeriksa roll ini dari layar lain." : `${f.lain.by || "Petugas lain"} juga memeriksa roll ini.`} Bandingkan, lalu pilih hasil yang dipakai.</DuaHasil>
     </section>);
-  if (f.baruOleh) return <p className="notice-bar info" data-testid="hp-periksa-baru-oleh"><span>{f.baruOleh} baru saja memeriksa roll ini. Ini hasilnya.</span></p>;
-  if (f.fotoHilang > 0) return <p className="notice-bar warning" data-testid="hp-periksa-foto-hilang"><span>{f.fotoHilang} foto yang belum terkirim sudah tidak ada di HP ini. Ambil ulang fotonya.</span></p>;
-  if (f.lanjutan) return <p className="notice-bar info justify-between gap-2" data-testid="hp-periksa-lanjutan"><span>Isian Anda tadi belum disimpan, jadi dibuka lagi.</span>
-    <Button jenis="teks" className="btn-touch shrink-0" onClick={f.mulaiLagi} testId="hp-periksa-mulai-lagi">Buang</Button></p>;
-  return antre ? <p className={`notice-bar ${antre.galat ? "danger" : "warning"}`} data-testid="hp-periksa-antre"><span>{antre.galat ? `Hasil roll ini belum diterima: ${antre.galat.detail}` : "Hasil roll ini tersimpan di HP dan dikirim begitu ada sinyal. Masih bisa diperbaiki di sini."}</span></p> : null;
+  const kabar = f.baruOleh ? <p className="notice-bar info" data-testid="hp-periksa-baru-oleh"><span>{f.baruOleh} baru saja memeriksa roll ini. Ini hasilnya.</span></p>
+    : f.fotoHilang > 0 ? <p className="notice-bar warning" data-testid="hp-periksa-foto-hilang"><span>{f.fotoHilang} foto yang belum terkirim sudah tidak ada di HP ini. Ambil ulang fotonya.</span></p>
+      : f.lanjutan ? <p className="notice-bar info justify-between gap-2" data-testid="hp-periksa-lanjutan"><span>Isian Anda tadi belum disimpan, jadi dibuka lagi.</span>
+        <Button jenis="teks" className="btn-touch shrink-0" onClick={f.mulaiLagi} testId="hp-periksa-mulai-lagi">Buang</Button></p>
+        : antre ? <p className={`notice-bar ${antre.galat ? "danger" : "warning"}`} data-testid="hp-periksa-antre"><span>{antre.galat ? `Hasil roll ini belum diterima: ${antre.galat.detail}` : "Hasil roll ini tersimpan di HP dan dikirim begitu ada sinyal. Masih bisa diperbaiki di sini."}</span></p> : null;
+  return kabar || tahanan ? <>{kabar}{tahanan && <p className="notice-bar warning" data-testid="hp-periksa-tahanan"><span>{tahanan}</span></p>}</> : null;
 }
 
-/** Tombol simpan; bila petugas lain juga memeriksa roll ini, gantinya dua pilihan. */
-export function BawahIsian({ f, tombol, sibuk, onSimpan, onTercatat, testId }) {
+/** Tombol simpan. Selama ada hasil lain yang belum dipilih, tombol ini hanya membawa ke pilihannya: yang bisa menggantikan hasil itu
+ *  cuma tombol di dalam pembanding, jadi ketukan yang sudah terlanjur jatuh di sini tidak menimpa apa pun. */
+export function BawahIsian({ f, tombol, sibuk, onSimpan, testId }) {
+  const siap = useJeda(f.lain?.at);
   return (
     <TombolBawah testId={`${testId}-bawah`}>
-      {f.lain && <Button className="btn-touch" disabled={sibuk} onClick={async () => { if (await yakinLepas(f.lain.by)) onTercatat(); }} testId="hp-periksa-pakai-tercatat">Pakai yang tercatat</Button>}
-      <Button jenis="utama" className="btn-touch btn-primary-cta" sibuk={sibuk} onClick={() => onSimpan(Boolean(f.lain))} testId={f.lain ? "hp-periksa-pakai-saya" : `${testId}-simpan`}>{f.lain ? "Pakai hasil saya" : tombol}</Button>
+      {f.lain ? <Button className="btn-touch btn-primary-cta" disabled={!siap} onClick={() => bawaKeLayar(document.querySelector('[data-testid="hp-dua-hasil-pilihan"]'), true)} testId="hp-periksa-lihat-beda">Bandingkan dan pilih hasilnya</Button>
+        : <Button jenis="utama" className="btn-touch btn-primary-cta" sibuk={sibuk} onClick={() => onSimpan()} testId={`${testId}-simpan`}>{tombol}</Button>}
     </TombolBawah>
   );
 }
@@ -100,7 +107,8 @@ export default function PeriksaRoll({ user, doc, line, meta, grade, aturan, urut
   const retur = aturan.isReturnCustomer;
   const banyak = isi.cacat.reduce((n, d) => n + (Number(d.count) || 0), 0);
   const dirinci = isi.cacat.filter((d) => !polos(d)).reduce((n, d) => n + (Number(d.count) || 0), 0);
-  const susun = (x, o) => kirimanQc(x, { berputusan, retur, dua, ...o });
+  const susun = (x) => kirimanQc(x, { berputusan, retur, dua });
+  const titipan = [...TITIPAN.qc, ...(berputusan ? [] : ["decision"])];
   const klaim = retur && line.claim ? [line.claim.reason, line.claim.condition === "damaged" && "dilaporkan rusak", line.claim.hangtag_missing && "hangtag hilang", line.claim.cut_by_customer && "sudah dipotong"].filter(Boolean).join(", ") : "";
   const pilihanGrade = grade.grades.map((g) => ({ key: g.code, label: usulan?.grade === g.code ? `${g.code}, usulan` : g.code }));
 
@@ -111,7 +119,7 @@ export default function PeriksaRoll({ user, doc, line, meta, grade, aturan, urut
     if (kurang) { setGalat(kurang); return; }
     setSibuk(true);
     try { onTersimpan(await f.simpan(susun, timpa)); }
-    catch (e) { if (e.beda) document.querySelector(".m-main")?.scrollTo?.(0, 0); else setGalat(apiErrorText(e, e.message || "Hasil roll ini belum tersimpan. Coba lagi.")); setSibuk(false); }
+    catch (e) { if (!e.beda) setGalat(apiErrorText(e, e.message || "Hasil roll ini belum tersimpan. Coba lagi.")); setSibuk(false); }
   };
   if (rinci) return <RincianCacat cacat={isi.cacat} meta={meta} onUbah={(cacat) => ubah({ cacat })} onTutup={() => setRinci(false)} />;
 
@@ -120,7 +128,7 @@ export default function PeriksaRoll({ user, doc, line, meta, grade, aturan, urut
       <KepalaRoll line={line} urut={urut} />
       {pemilih}
       {klaim && <p className="notice-bar warning" data-testid="hp-periksa-klaim"><span>Kata pelanggan: {klaim}</span></p>}
-      <CatatanIsian f={f} antre={antre} doc={doc} line={line} kiriman={f.lain ? susun(isi, { foto: false }) : null} />
+      <CatatanIsian f={f} antre={antre} doc={doc} line={line} meta={meta} kiriman={f.lain ? susun(isi) : null} sibuk={sibuk} onSimpan={simpan} onTersimpan={onTersimpan} />
       <section className="space-y-2" aria-label="Cacat ditemukan">
         <p className="flex items-baseline justify-between"><span className="m-section-title">Cacat ditemukan</span>
           <span className="kn-hp-info" data-testid="hp-periksa-total">{usulan ? <>Total <b className="tabular-nums">{formatQty(usulan.points)}</b> poin</> : putus ? "" : "Menghitung"}</span></p>
@@ -141,12 +149,13 @@ export default function PeriksaRoll({ user, doc, line, meta, grade, aturan, urut
       <div><p className="field-label">Grade{meta?.grade_auto ? ", kosong berarti mengikuti usulan" : ""}</p>
         <ChipSaring label="Grade" testId="hp-periksa-grade" pilihan={pilihanGrade} nilai={isi.grade} onPilih={(v) => ubah((x) => ({ grade: x.grade === v && meta?.grade_auto ? "" : v }))} />
         <GradeLoadNote error={grade.error} testId="hp-periksa-grade-galat" /></div>
-      {berputusan && <div><p className="field-label">Hasil roll ini</p><ChipSaring label="Hasil roll ini" testId="hp-periksa-putusan" pilihan={PUTUSAN} nilai={isi.putusan} onPilih={(v) => ubah({ putusan: v })} /></div>}
+      {berputusan && <div><p className="field-label">Hasil roll ini</p><ChipSaring label="Hasil roll ini" testId="hp-periksa-putusan" pilihan={PUTUSAN} nilai={isi.putusan || "terima"} onPilih={(v) => ubah({ putusan: v })} /></div>}
       {dua && <div className="m-card p-3"><Qc2FateFields value={isi.nasib} onChange={(v) => ubah({ nasib: v })} actualQty={String(isi.jumlah).replace(",", ".")} /></div>}
       <label className="block"><span className="field-label">Catatan</span>
         <textarea className="kn-input-touch" rows={2} value={isi.catatan} onChange={(e) => ubah({ catatan: e.target.value })} placeholder="Boleh kosong" data-testid="hp-periksa-catatan" /></label>
+      <IkutTersimpan part="qc" isi={{ ...isi.titipan, decision: isi.putusan }} kunci={titipan} onKosongkan={() => ubah({ titipan: {}, ...(berputusan ? {} : { putusan: "" }) })} testId="hp-periksa-ikut" />
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-periksa-galat" />
-      <BawahIsian f={f} tombol={tombol} sibuk={sibuk} onSimpan={simpan} onTercatat={() => { f.pakaiTercatat(); onTersimpan({ tercatat: true }); }} testId="hp-periksa" />
+      <BawahIsian f={f} tombol={tombol} sibuk={sibuk} onSimpan={simpan} testId="hp-periksa" />
     </Subhalaman>
   );
 }
