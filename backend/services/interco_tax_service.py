@@ -374,7 +374,8 @@ async def _kembalikan(out_baru_id: str, replaces: Optional[Dict[str, Any]], out_
             await db[COLL_OUT].delete_one({"id": out_baru_id})
         if replaces:
             await pintu_status.tulis(COLL_OUT, {"id": replaces["id"], "replaced_by_id": out_id},
-                                               {"$set": {"replaced_by_id": None, "updated_at": now_iso(), **kunci_asli}})
+                                               {"$set": {"replaced_by_id": None, "updated_at": now_iso(), **kunci_asli}},
+                                     tanpa_syarat="kompensasi: rujukan pengganti di saringan sudah membuktikan keadaannya")
         if cancel_in:
             kunci_in = kunci_aktif_masukan({**cancel_in, "status": "recorded"})
             await pintu_status.tulis(

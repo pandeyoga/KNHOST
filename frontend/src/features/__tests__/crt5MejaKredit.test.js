@@ -153,6 +153,19 @@ describe("Kredit & Plafon — enam antrean", () => {
     expect(text()).toContain("Toko A · Kanda · Rp");   // konfirmasi menyebut pelanggan, PT, nominal (N5)
   });
 
+  test("sudah diputus orang lain → rincian lama tertutup, sebabnya tampil, daftar dimuat ulang", async () => {
+    route({ "/credit-desk/summary": SUMMARY, "/credit-desk?menunggu_keputusan": MENUNGGU });
+    await mount(desk(MGR));
+    await click(q("credit-desk-review-cro_1"));
+    await click(q("credit-desk-approve-cro_1"));
+    const muat = mockGet.mock.calls.filter(([u]) => u === "/api/credit-desk").length;
+    mockPost.mockRejectedValue({ response: { status: 409, data: { detail: "Permintaan ini sudah ditolak oleh Dewi." } } });
+    await click(q("credit-desk-decision-confirm"));
+    expect(q("credit-desk-approve-cro_1")).toBeNull();
+    expect(q("credit-desk-action-error").textContent).toContain("sudah ditolak oleh Dewi");
+    expect(mockGet.mock.calls.filter(([u]) => u === "/api/credit-desk").length).toBeGreaterThan(muat);
+  });
+
   test("(b) kosong, galat + Coba lagi, dan Semua PT hanya-baca", async () => {
     route({ "/credit-desk/summary": { ...SUMMARY, ditahan: 0 }, "/credit-desk?menunggu_keputusan": MENUNGGU,
       "/credit-desk?ditahan": { items: [], total: 0, page: 1, page_size: 25 } });

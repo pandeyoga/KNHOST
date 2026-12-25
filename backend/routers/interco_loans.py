@@ -30,7 +30,7 @@ async def _wajib(request: Request, aksi: str = "") -> Dict[str, Any]:
 
 
 def _fail(exc: Exception) -> HTTPException:
-    return HTTPException(status_code=400, detail=str(exc))
+    return HTTPException(status_code=409 if isinstance(exc, svc.LoanConflict) else 400, detail=str(exc))
 
 
 @router.get("/interco/loans/meta")
@@ -112,7 +112,8 @@ async def repay_loan(loan_id: str, payload: IntercoLoanRepay, request: Request) 
     actor = await _wajib(request, "settle")
     await _guard_loan(loan_id, request)
     try:
-        res = await svc.repay(loan_id, actor, float(payload.amount or 0), payload.note)
+        res = await svc.repay(loan_id, actor, float(payload.amount or 0), payload.note,
+                              sisa_dilihat=payload.sisa_dilihat)
     except (svc.LoanError, money.IntercoMoneyError) as exc:
         raise _fail(exc) from exc
     await audit(actor.get("name", ""), "interco_loan_repaid", "interco_loan",

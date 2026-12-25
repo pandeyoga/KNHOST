@@ -209,18 +209,27 @@ class MakloonServiceIn(BaseModel):
     note: str = ""
 
 
+class MakloonClaimDilihat(BaseModel):
+    """G2-C — klaim seperti di layar pemakai saat menekan tombolnya; sudah berubah → 409."""
+    status: Optional[str] = None
+    action: Optional[str] = None
+    amount: Optional[float] = None
+
+
 class MakloonClaimIn(BaseModel):
     """Ajukan tindakan klaim selisih (D-09) — eksekusi menunggu approval."""
     step_seq: int = Field(..., ge=1)
     action: str                                        # potong_bon | tagih_ganti | terima_catatan
     amount: MoneyDecimal = Field(0, ge=0)
     reason: str = ""
+    dilihat: Optional[MakloonClaimDilihat] = None
 
 
 class MakloonClaimDecisionIn(BaseModel):
     step_seq: int = Field(..., ge=1)
     note: str = ""
     reason: str = ""
+    dilihat: Optional[MakloonClaimDilihat] = None
 
 
 class MakloonEstimateIn(BaseModel):

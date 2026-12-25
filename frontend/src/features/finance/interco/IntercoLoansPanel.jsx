@@ -20,6 +20,7 @@ import { openFinanceCase } from "../cases/caseDeepLink";
 import axios, { API } from "../../../services/apiClient";
 import KNSelect from "../../../components/KNSelect";
 import FormModal from "../../../components/FormModal";
+import { apiErrorText } from "../../../utils/apiError";
 import { formatCurrency } from "../../../utils/formatters";
 import { moneyPost } from "../../../utils/moneyRequest";
 import useIntentKey from "../../../hooks/useIntentKey";
@@ -32,7 +33,7 @@ const STATUS_CLASS = {
   cancelled: "bg-kn-danger-soft text-kn-danger-text border-kn-divider",
 };
 
-const apiText = (e, f = "Terjadi kesalahan.") => e?.response?.data?.detail || e?.message || f;
+const apiText = (e, f = "Terjadi kesalahan.") => apiErrorText(e, f);
 
 export default function IntercoLoansPanel({ entities = [], entityId = "", canWrite = false, focusId = "" }) {
   const [items, setItems] = useState([]);
@@ -82,9 +83,12 @@ export default function IntercoLoansPanel({ entities = [], entityId = "", canWri
       setMsg(okMsg); setTimeout(() => setMsg(""), 5000);
       setRepayFor(null); setRepayAmt("");
       await load();
-    } catch (e) { setErr(apiText(e)); }
-    finally { setBusy(""); }
+    } catch (e) {
+      await load();   // G2-C — kalah dari orang lain: keadaan terbaru langsung tampil di belakang pesannya
+      setErr(apiText(e));
+    } finally { setBusy(""); }
   }
+  const angsur = repayFor && (items.find((x) => x.id === repayFor.id) || repayFor);
 
   return (
     <div className="space-y-3" data-testid="interco-loans-panel">
@@ -215,14 +219,14 @@ export default function IntercoLoansPanel({ entities = [], entityId = "", canWri
       {repayFor && (
         <FormModal open onClose={() => setRepayFor(null)} size="sm" icon={HandCoins} testId="loan-repay-modal"
           busy={busy === repayFor.id} title={`Angsuran ${repayFor.number}`}
-          subtitle={`Sisa pinjaman ${formatCurrency(repayFor.outstanding)}. Uang akan berpindah dari ${repayFor.borrower_entity_name} ke ${repayFor.lender_entity_name}, dan jurnalnya terbit di kedua buku.`}
+          subtitle={`Sisa pinjaman ${formatCurrency(angsur.outstanding)}. Uang akan berpindah dari ${repayFor.borrower_entity_name} ke ${repayFor.lender_entity_name}, dan jurnalnya terbit di kedua buku.`}
           footer={(
             <div className="flex items-center justify-end gap-2">
               <button type="button" className="secondary-button" onClick={() => setRepayFor(null)}
                 disabled={busy === repayFor.id}>Batal</button>
               <button type="button" data-testid="loan-repay-confirm" className="primary-button"
                 disabled={busy === repayFor.id || !(Number(repayAmt) > 0)}
-                onClick={() => act(repayFor, "repay", { amount: Number(repayAmt), note: "" },
+                onClick={() => act(repayFor, "repay", { amount: Number(repayAmt), note: "", sisa_dilihat: angsur.outstanding },
                   `Angsuran ${formatCurrency(Number(repayAmt))} untuk ${repayFor.number} dicatat.`)}>
                 Catat Angsuran
               </button>

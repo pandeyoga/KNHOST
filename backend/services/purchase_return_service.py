@@ -1355,7 +1355,8 @@ async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Di
         "debit_note_voided": True, "stock_adjusted": False, "updated_at": now,
         **({"remedy_undo": remedy_undo} if remedy_undo else {})})
     _fin["$push"] = {"status_history": _prds.history_entry("cancelled", actor, reason, "reverse")}
-    await pintu_status.tulis("purchase_returns", {"id": return_id}, _fin, aktor=actor, catatan=reason)
+    await pintu_status.tulis("purchase_returns", {"id": return_id, **_saga.milik(terkunci)}, _fin, aktor=actor, catatan=reason,
+                             hanya_dari=terkunci.get("status"))
 
     fresh = await db.purchase_returns.find_one({"id": return_id}, {"_id": 0})
     fresh = safe_doc(fresh)
