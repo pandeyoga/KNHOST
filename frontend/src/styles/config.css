@@ -357,41 +357,10 @@
 .cfg-health-table td:last-child { white-space: nowrap; text-align: right; }
 .cfg-health-table .cfg-inline-warn, .cfg-health-table .cfg-inline-err { align-items: flex-start; overflow-wrap: anywhere; }
 
-/* ── Daftar Dampak (ImpactPicker) ────────────────────────────────────────── */
-.cfg-impact-intro {
-  padding: var(--sp-3); background: #eff6ff; border: 1px solid #bfdbfe;
-  border-radius: var(--r-md); font-size: .85rem; color: #1e3a8a; margin: 0;
-}
-/* Pembungkus alat (BUKAN `.cfg-impact` — kelas itu gaya teks bantuan satu baris; dulu dipakai
-   ganda sehingga intro & form berjejer ke samping dan ikon berwarna oranye). */
-.cfg-impact-tool { display: flex; flex-direction: column; gap: var(--sp-3); }
-.cfg-impact-intro { display: flex; align-items: flex-start; gap: 10px; }
-.cfg-impact-intro svg { flex: 0 0 auto; margin-top: 2px; color: var(--ios-blue); }
-.cfg-impact-intro h3 { margin: 0 0 2px; font-size: .9rem; font-weight: 700; }
-.cfg-impact-intro p { margin: 0; }
-.cfg-impact-form { display: flex; align-items: flex-end; gap: var(--sp-3); flex-wrap: wrap; }
-.cfg-impact-field { display: flex; flex-direction: column; gap: 4px; min-width: 200px; flex: 1 1 200px; }
-.cfg-impact-field > span:first-child { font-size: .72rem; font-weight: 700; color: var(--ios-muted); }
-.cfg-impact-field-wide { flex: 2 1 320px; }
-.cfg-impact-toolbar { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
-.cfg-impact-summary {
-  display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap;
-  padding: var(--sp-3); background: #f8fafc; border: 1px solid var(--line); border-radius: var(--r-md);
-  font-size: .85rem;
-}
-.cfg-impact-table td { font-size: .82rem; }
-.cfg-impact-lines { font-size: .75rem; color: var(--ios-muted); }
-.cfg-impact-picked { background: #f0fdf4; }
-.cfg-impact-apply { width: fit-content; }
 .cfg-chip {
   display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px;
   border-radius: 999px; background: #eef2f7; color: #475569; font-size: .72rem; font-weight: 700;
 }
-.cfg-locked-box {
-  display: flex; gap: 8px; padding: var(--sp-3); background: #fffbeb;
-  border: 1px solid #fde68a; border-radius: var(--r-md); color: #92400e; font-size: .82rem;
-}
-.cfg-policy-note { margin: 0; font-size: .78rem; color: var(--ios-muted); }
 .cfg-history-tab { display: flex; flex-direction: column; gap: var(--sp-3); }
 
 .spin { animation: cfg-spin 1s linear infinite; }

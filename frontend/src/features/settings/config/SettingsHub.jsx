@@ -429,7 +429,7 @@ export default function SettingsHub({
         <>
           <SettingsBrowser s={s} entities={entities} excludeLink={COMMISSION_LINK} />
           {s.caps.impact_apply ? (
-            <LinkCard testId="cfg-price-corrections-link" icon={Wand2} what="Koreksi Harga & Daftar Dampak"
+            <LinkCard testId="cfg-price-corrections-link" icon={Wand2} what="Koreksi Harga"
               where="Produk & Harga › Koreksi Harga" view="price-corrections" hideWhenDenied />
           ) : null}
         </>

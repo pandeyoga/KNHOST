@@ -696,7 +696,6 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
   display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px;
   font-size: 12px; font-weight: 700; line-height: 1.5; background: #F2F2F7; color: #3C3C43; white-space: nowrap;
 }
-.cfg-impact-result { margin-top: 10px; }
 
 /* Tabel berbasis div-grid (≈60 layar) tanpa jarak kolom → kolom rata-kanan menempel ke kolom
    sebelahnya (mis. "PPNPERIODE" di Faktur Masukan). Beri jarak kolom seragam bila layar belum mengatur gap. */

@@ -210,7 +210,7 @@ export const PAGE_META = {
   // D-29 — layar Perangkat (mesin absen + RFID); KP-T9 — bagian RFID kini tab sendiri, mesin absen di SDM.
   "settings-devices":        { kicker: "Pengaturan · Sistem", title: "Perangkat RFID" },
   // P16-K1 — Koreksi Harga pindah dari Pusat Pengaturan ke Produk & Harga.
-  "price-corrections":       { kicker: "Produk & Harga", title: "Koreksi Harga & Daftar Dampak" },
+  "price-corrections":       { kicker: "Produk & Harga", title: "Koreksi Harga" },
   "entities-access":      { kicker: "Pengaturan · Perusahaan (PT)", title: "Profil PT (alamat lama)" },
   "cash-advances":        { kicker: "Kas & Petty Cash", title: "Pengajuan Dana (PD) · Cash Advance" },
   "settlements":          { kicker: "Kas & Petty Cash", title: "Pertanggungjawaban (LPJ) · Petty Cash" },
