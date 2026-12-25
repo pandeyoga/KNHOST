@@ -488,7 +488,7 @@ async def update_template(template_id: str, patch: Dict[str, Any], dilihat: Opti
                         if not any(all(n.get(k, '') == opt.get(k, '') for k in ('code', 'label', 'value')) for n in new[key]['options']):
                             raise ValueError("Pilihan yang sudah dipakai tidak boleh dihapus atau diganti. Tambah pilihan baru.")
             await _teruskan_kain_dasar(template_id, tpl, upd)
-        return safe_doc(await simpan_usang.tulis("product_templates", tpl, upd))
+        return safe_doc(await simpan_usang.tulis_isian("product_templates", tpl, upd))
 
 
 async def delete_template(template_id: str) -> Dict[str, Any]:

@@ -311,7 +311,7 @@ async def update_supplier(supplier_id: str, payload: GenericPatch, request: Requ
     prep = await _kode.siapkan_kode_pemasok(sup, kode_baru) if kode_baru is not None else None
     updates["updated_at"] = now_iso()
     try:
-        updated = await simpan_usang.tulis("suppliers", sup, updates)
+        updated = await simpan_usang.tulis_isian("suppliers", sup, updates)
     except Exception:
         await _kode.batalkan_kode_pemasok(prep, kode_baru or "")
         raise
@@ -445,7 +445,7 @@ async def update_supplier_price(entry_id: str, payload: GenericPatch, request: R
         except (ValueError, TypeError):
             updates["lead_time_days"] = 0
     updates["updated_at"] = now_iso()
-    updated = await simpan_usang.tulis("supplier_price_lists", entry, updates, jejak=jejak)
+    updated = await simpan_usang.tulis_isian("supplier_price_lists", entry, updates, jejak=jejak)
     await audit(actor["name"], "supplier_price_updated", "supplier",
                 entry.get("supplier_id", ""), {"entry_id": entry_id, **updates})
     return safe_doc(updated)

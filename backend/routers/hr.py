@@ -471,7 +471,7 @@ async def update_employee(employee_id: str, payload: GenericPatch, request: Requ
             raise HTTPException(status_code=409, detail="Akun user ini sudah terhubung ke karyawan lain")
     _apply_separation(emp, updates)
     updates["updated_at"] = now_iso()
-    updated = await simpan_usang.tulis("hr_employees", emp, updates, tertutup=tertutup)
+    updated = await simpan_usang.tulis_isian("hr_employees", emp, updates, tertutup=tertutup)
     await audit(actor["name"], "hr_employee_updated", "hr_employee", employee_id,
                 {k: v for k, v in updates.items() if k not in hr_service.PII_FIELDS},
                 before={k: emp.get(k) for k in updates if k not in hr_service.PII_FIELDS},

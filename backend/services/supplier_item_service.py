@@ -333,7 +333,7 @@ async def patch_item(sid: str, payload: Dict[str, Any], actor: str = "", dilihat
         upd.update(_review_fields(await color_review(cur["supplier_id"], merged.get("supplier_color_code", ""),
                                                      merged.get("internal_color_code", ""), prod, exclude_id=sid)))
     upd.update({"updated_at": now_iso(), "updated_by": actor})
-    return safe_doc(await simpan_usang.tulis(COLL, cur, upd))
+    return safe_doc(await simpan_usang.tulis_isian(COLL, cur, upd))
 
 
 async def delete_item(sid: str) -> Dict[str, Any]:

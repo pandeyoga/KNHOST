@@ -226,7 +226,7 @@ async def patch_price(price_id: str, data: Dict[str, Any], dilihat: Optional[Dic
     if not upd:
         raise ValueError("Tidak ada perubahan valid untuk disimpan")
     upd["updated_at"] = now_iso()
-    return decorate(safe_doc(await simpan_usang.tulis("entity_prices", rec, upd)))
+    return decorate(safe_doc(await simpan_usang.tulis_isian("entity_prices", rec, upd)))
 
 
 async def deactivate_price(price_id: str) -> Dict[str, Any]:

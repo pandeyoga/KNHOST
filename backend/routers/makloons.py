@@ -193,7 +193,7 @@ async def update_makloon(makloon_id: str, payload: GenericPatch, request: Reques
         else:
             updates["supplier_id"] = await _pemasok_tautan(updates["supplier_id"], actor, await entity_ctx(request))
     updates["updated_at"] = now_iso()
-    updated = await simpan_usang.tulis("makloons", mk, updates)
+    updated = await simpan_usang.tulis_isian("makloons", mk, updates)
     await audit(actor.get("name", ""), "makloon_updated", "makloon", makloon_id, updates,
                 before={k: mk.get(k) for k in updates})
     return (await _dengan_pemasok([safe_doc(updated)], actor))[0]

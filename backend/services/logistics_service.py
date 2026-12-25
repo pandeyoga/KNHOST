@@ -578,8 +578,10 @@ async def update_delivery(delivery_id: str, patch: Dict[str, Any], actor_name: s
         await _assert_driver_free(upd["driver_user_id"], delivery_id)
     _validate_mode_fields({**doc, **upd})
     upd["updated_at"] = now_iso()
-    await simpan_usang.tulis(COLL, doc, upd, ubah={
-        "$push": {"timeline": _event("updated", actor_name, ", ".join(k for k in upd if k != "updated_at"))}})
+    res = await db[COLL].update_one({"id": delivery_id, **simpan_usang.syarat(doc, upd)}, {
+        "$set": upd, "$push": {"timeline": _event("updated", actor_name, ", ".join(k for k in upd if k != "updated_at"))}})
+    if not res.matched_count:
+        await simpan_usang.tolak_kalah(COLL, doc, upd)
     if "eta" in upd:
         from services.special_order_perkiraan import segarkan_so
         await segarkan_so(order_ids_of(doc))

@@ -160,7 +160,7 @@ async def ubah(vendor_id: str, data: Dict[str, Any], actor: Dict[str, Any], dili
     if "default_expense_account_code" in isi:
         isi["default_expense_account_code"] = await akun_beban(isi["default_expense_account_code"])
     isi["updated_at"] = now_iso()
-    baru = await simpan_usang.tulis("suppliers", lama, isi)
+    baru = await simpan_usang.tulis_isian("suppliers", lama, isi)
     nama_pemasok.lupakan()
     await audit(actor.get("name", ""), "expense_vendor_updated", "supplier", vendor_id,
                 {k: v for k, v in isi.items() if k != "updated_at"}, before={k: lama.get(k) for k in isi})

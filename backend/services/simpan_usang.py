@@ -13,7 +13,7 @@ tiap isian saat layarnya dibuka:
 * layar lama yang tidak mengirim `dilihat` tetap diterima, kecuali mengubah isian uang (`uang`: harga, rekening, termin) → 409
   `PENANDA_KURANG`.
 
-Pemakaian di rute: `dilihat = Depends(simpan_usang.penanda)`, lalu `periksa(...)` sebelum isiannya dirapikan dan `tulis(...)` untuk
+Pemakaian di rute: `dilihat = Depends(simpan_usang.penanda)`, lalu `periksa(...)` sebelum isiannya dirapikan dan `tulis_isian(...)` untuk
 menulisnya (hanya bila isian yang ditimpa masih seperti yang dibaca, jadi dua simpanan yang benar-benar bersamaan juga ketahuan).
 Penjaga: `scripts/guardrails/verify_simpan_usang.py`. Pembantu layarnya: `frontend/src/hooks/useSimpanUsang.js`.
 """
@@ -222,14 +222,19 @@ async def tolak_bila_berubah(kini: Dict[str, Any], dok: Dict[str, Any], isi: Ite
         raise HTTPException(status_code=409, detail=_BARU_SAJA)
 
 
-async def tulis(koleksi: str, dok: Dict[str, Any], isi: Dict[str, Any], *, ubah: Optional[Dict[str, Any]] = None,
-                tertutup: Iterable[str] = (), label: Optional[Dict[str, str]] = None,
-                jejak: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+async def tulis_isian(koleksi: str, dok: Dict[str, Any], isi: Dict[str, Any], *, tertutup: Iterable[str] = (),
+                      label: Optional[Dict[str, str]] = None, jejak: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """`$set` `isi` atas `dok` hanya bila isian yang ditimpa belum disentuh orang lain sejak `dok` dibaca. → dokumen barunya."""
-    baru = await db[koleksi].find_one_and_update({"id": dok["id"], **syarat(dok, isi)}, {"$set": isi, **(ubah or {})},
+    baru = await db[koleksi].find_one_and_update({"id": dok["id"], **syarat(dok, isi)}, {"$set": isi},
                                                  projection={"_id": 0}, return_document=ReturnDocument.AFTER)
-    if baru:
-        return baru
+    if not baru:
+        await tolak_kalah(koleksi, dok, isi, tertutup=tertutup, label=label, jejak=jejak)
+    return baru
+
+
+async def tolak_kalah(koleksi: str, dok: Dict[str, Any], isi: Iterable[str], *, tertutup: Iterable[str] = (),
+                      label: Optional[Dict[str, str]] = None, jejak: Optional[Dict[str, Any]] = None) -> None:
+    """Tulisan bersyarat `syarat(dok, isi)` tidak kena: orang lain mendahului. Selalu menolak, menyebut isian dan orangnya bila ada."""
     kini = await db[koleksi].find_one({"id": dok["id"]}, {"_id": 0})
     if not kini:
         raise HTTPException(status_code=404, detail="Data ini sudah tidak ada. Muat ulang halaman.")
