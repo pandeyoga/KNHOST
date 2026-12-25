@@ -48,9 +48,10 @@ def _urutkan(langkah: List[tuple], events: List[Dict[str, Any]]) -> List[Dict[st
 
 
 def _sebagian(ret: Dict[str, Any], lewat: tuple) -> str:
-    """"2 dari 3 roll" bila rollnya terpencar; `lewat` = tahap barang yang sudah melampaui langkah ini."""
+    """"2 dari 3 roll" bila rollnya terpencar; `lewat` = tahap barang yang sudah melampaui langkah ini. Roll yang hilang tidak lagi
+    ditunggu di langkah mana pun, jadi tidak mengubah langkah yang sudah terjadi."""
     c = ret.get("goods_counts") or {}
-    semua, sudah = sum(c.values()), sum(int(c.get(k) or 0) for k in lewat)
+    semua, sudah = sum(int(n or 0) for k, n in c.items() if k != "lost"), sum(int(c.get(k) or 0) for k in lewat)
     return f"{sudah} dari {semua} roll" if 0 < sudah < semua else ""
 
 

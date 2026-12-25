@@ -65,27 +65,20 @@ def _nomor_barang(baris: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 def _pecah_jalan(r: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Sebagian barangnya sudah berangkat: yang di jalan dan sisanya jadi dua baris, supaya sisanya bisa dimuat truk lain. Yang gagal
-    kirim satu baris dengan yang belum pernah berangkat (truk berikutnya membawa keduanya); jumlah masing-masing ada di `gagal`."""
-    s = r.get("sisa")
-    if not s:
-        return [{**r, "sisa": False}]
-    tinggal = {**r, "sisa": True, "baris": s["baris"], "surat_jalan": [x for x in r["surat_jalan"] if not x["berangkat"]],
-               "perjalanan": [p for p in r["perjalanan"] if p["status"] == "disusun"]}
-    if r["keadaan"] == "gagal":
-        jalan = r["gagal"]["jalan"]
-    elif r["keadaan"] == "jalan":
-        per = {b["line_id"]: b for b in s["baris"]}
-        jalan = [{**b, "qty": round(float(b["qty"]) - float(per[b["line_id"]]["qty"]), 4), "qty_dasar": round(b["qty_dasar"] - per[b["line_id"]]["qty_dasar"], 2)}
-                 if b["line_id"] in per else b for b in r["baris"]]
-    else:
-        jalan = []
-    if not jalan:
-        return [tinggal]
-    return [{**r, "sisa": False, "gagal": None, "keadaan": "jalan", "keadaan_label": keadaan.KEADAAN["jalan"], "bisa_dimuat": False,
-             "baris": [b for b in jalan if b["qty_dasar"] > keadaan.EPS], "surat_jalan": [x for x in r["surat_jalan"] if x["berangkat"]],
-             "perjalanan": [p for p in r["perjalanan"] if p["status"] != "disusun"]},
-            {**tinggal, "keadaan": s["keadaan"], "keadaan_label": s["keadaan_label"]}]
+    """Sebagian barangnya sudah berangkat: yang di jalan dan sisanya jadi dua baris, supaya sisanya bisa dimuat truk lain. Yang di
+    jalan hanya truk yang sedang jalan; yang sudah sampai tidak dihitung lagi. Yang gagal kirim satu baris dengan yang belum pernah
+    berangkat (truk berikutnya membawa keduanya); jumlah masing-masing ada di `gagal`."""
+    s, out = r.get("sisa"), []
+    if r["jalan"] and r["keadaan"] in ("jalan", "gagal"):
+        truk = {k["id"]: k.get("perjalanan_id") for k in r["pengiriman"] if k["status"] == "in_transit"}
+        out.append({**r, "sisa": False, "gagal": None, "keadaan": "jalan", "keadaan_label": keadaan.KEADAAN["jalan"], "bisa_dimuat": False,
+                    "baris": r["jalan"], "surat_jalan": [x for x in r["surat_jalan"] if x["logistics_id"] in truk],
+                    "perjalanan": [p for p in r["perjalanan"] if p["id"] in truk.values()]})
+    if s:
+        out.append({**r, "sisa": True, "baris": s["baris"], "surat_jalan": [x for x in r["surat_jalan"] if not x["berangkat"]],
+                    "perjalanan": [p for p in r["perjalanan"] if p["status"] == "disusun"],
+                    **({"keadaan": s["keadaan"], "keadaan_label": s["keadaan_label"]} if out else {})})
+    return out or [{**r, "sisa": False}]
 
 
 async def _calon(cakupan: Dict[str, Any], menunggu: bool) -> List[Dict[str, Any]]:

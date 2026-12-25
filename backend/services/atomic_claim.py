@@ -136,6 +136,12 @@ def finish_set(set_fields: Dict[str, Any]) -> Dict[str, Any]:
     return {"$set": set_fields, "$unset": {LOCK: ""}}
 
 
+def milik(doc: Dict[str, Any]) -> Dict[str, Any]:
+    """Syarat tulis "kuncinya masih milik proses ini" untuk dokumen hasil `claim`/`ambil_alih` (kosong bila tak terkunci)."""
+    token = (doc.get(LOCK) or {}).get("token")
+    return {f"{LOCK}.token": token} if token else {}
+
+
 async def release(collection: str, doc_id: str, token: str = "") -> None:
     """Lepas kunci; bila `token` diberikan hanya kunci MILIK pemanggil yang dilepas (CX-13)."""
     q: Dict[str, Any] = {"id": doc_id, **({f"{LOCK}.token": token} if token else {})}

@@ -42,6 +42,7 @@ from services.roll_service import create_inbound_roll
 from services.process_recipe_service import compute_forecast
 from services import line_scope as _lines      # FASE L — satu pintu normalisasi lini
 from services import master_registry as mreg   # FASE T — satu pembaca master tahapan
+from services import makloon_persetujuan as mpj   # G1-H — batas persetujuan order, saat lahir dan sesudahnya
 from services import atomic_claim as _saga     # FIX-3b — klaim MKO issue/batal (STM-OUT-6)
 logger = logging.getLogger(__name__)
 
@@ -605,13 +606,14 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
                                actor_name: str, can_deviate: bool = False,
                                pesanan_khusus: Optional[Dict[str, Any]] = None,
                                periksa_saja: bool = False,
-                               penilai: Optional[Callable[[Dict[str, Any]], Awaitable[float]]] = None) -> Dict[str, Any]:
+                               penilai: Optional[Callable[[Dict[str, Any]], Awaitable[Dict[str, Any]]]] = None) -> Dict[str, Any]:
     """Satu pintu SPK makloon (API, Wizard, realisasi PR, Pesanan Khusus, seed). `can_deviate` = aktor memegang izin
     `makloon_order.deviate_route` (dibaca pemanggil dari izin aktor, bukan nama peran) — G2-E rantai artikel.
     `pesanan_khusus` = tautan `special_order_*` dari PR asalnya (diisi server, bukan isian pengguna) — G1-H X1-01.
     `periksa_saja` = jalankan semua pemeriksaan lalu berhenti sebelum menulis apa pun (Realisasi pesanan khusus).
     `penilai` = penilai nilai order dari isinya yang final, dijalankan sebelum menulis apa pun; menolak dengan melempar
-    galat, nilainya disimpan di order (`approval_amount`) — order dari PR (`pr_sourcing_service._lahirkan_mko`)."""
+    galat, hasilnya isian persetujuan yang disimpan di order — order dari PR (`pr_sourcing_service._lahirkan_mko`) atau dari
+    Wizard (`makloon_persetujuan.penilai_wizard`). Yang lahir menunggu persetujuan belum membeli atau mencadangkan bahan."""
     mode = payload.get("mode") or "process_only"
     if mode not in ("process_only", "buy_process"):
         raise HTTPException(status_code=400, detail="Mode order harus 'Proses saja' atau 'Beli + Proses'.")
@@ -897,10 +899,11 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
     # G2-E (MK-3) — rantai artikel: SEMUA pembuat SPK (termasuk dari PR & Pesanan Khusus), sebelum efek samping (PO bahan).
     chain_check = await _periksa_rantai(steps, payload, final_output_pid=final_output_pid, entity_id=entity_id,
                                         actor_name=actor_name, can_deviate=can_deviate, warnings=order_warnings)
-    nilai = await penilai({
+    persetujuan = await penilai({
         "entity_id": entity_id, "material_product_id": material_pid, "material_label": mat_snap["sku"] or mat_snap["name"],
         "material_qty": material_qty, "steps": steps,
-        "material_price": float(payload.get("material_price") or 0) if mode == "buy_process" else 0.0}) if penilai else None
+        "material_price": float(payload.get("material_price") or 0) if mode == "buy_process" else 0.0}) if penilai else {}
+    menunggu = persetujuan.get("approval_status") == mpj.MENUNGGU
     if periksa_saja:
         return {}
     for st in steps:   # G1-H — ditandai terpakai sesudah semua pemeriksaan lolos
@@ -908,7 +911,9 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
 
     # buy_process → buat PO bahan standar tertaut (best-effort; tak menggagalkan create).
     po_id, po_number = "", ""
-    if mode == "buy_process":
+    if menunggu and mode == "buy_process":   # G1-H — PO bahannya dibuat sesudah ordernya disetujui
+        persetujuan["approval_request"]["material_po"] = {k: payload.get(k) for k in ISIAN_PO_BAHAN}
+    elif mode == "buy_process":
         po_id, po_number = await _spawn_material_po(payload, mat_snap, material_qty,
                                                     entity_id, actor_name, mko_id, from_wh)
 
@@ -941,7 +946,7 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
         "planned_service_cost": round(sum(parse_decimal(st.get("tariff"), 2) for st in steps), 2),
         "pr_id": payload.get("pr_id") or "", "pr_number": payload.get("pr_number") or "",
         "pr_line_no": payload.get("pr_line_no") or None,
-        **({"approval_amount": nilai} if nilai is not None else {}),   # G1-H — nilai yang dicakup persetujuan PR-nya
+        **persetujuan,   # G1-H — nilai yang dicakup persetujuannya, dan pengajuannya bila menunggu
         **(pesanan_khusus or {}),   # G1-H (X1-01) — QC, status Siap, dan surat jalan membaca `special_order_id` SPK
         **({"order_briefs": isi_pesanan} if isi_pesanan else {}),   # G1-A — isi pesanan khusus dari PR
         "claim_summary": {"open": 0, "pending_approval": 0, "approved": 0, "rejected": 0,
@@ -965,6 +970,8 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
         f"Order dibuat ({MODE_LABELS.get(mode, mode)}) · {len(steps)} langkah · "
         f"{len({st['makloon_id'] for st in steps if st.get('makloon_id')})} mitra"
         + (f" · PO {po_number}" if po_number else ""))
+    if menunggu:
+        _tl(order, "approval_requested", f"Menunggu persetujuan {await mpj.tunggu(order)} sebelum bahannya bisa dikirim")
     dev = (chain_check or {}).get("deviation")
     if dev:   # G2-E (O11-3) — penyimpangan tercatat di linimasa SPK (alasan + temuan)
         _tl(order, "route_deviation", f"Menyimpang dari rute artikel — alasan: {dev['reason']}. "
@@ -983,10 +990,25 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
                                    for f in chain_check["findings"]]},
                      reason=dev["reason"], scope_entity_id=entity_id)
     # P05 DEC-07 — bahan dikunci SAAT order dibuat (jalur PR: setelah cadangan PR dipindah).
-    if not order.get("pr_id"):
+    if not order.get("pr_id") and not menunggu:
         from services import material_reservation_service as _mres
         await _mres.reserve_for_mko(order, actor_name)
     return safe_doc(order)
+
+
+#: Isian Wizard yang dibutuhkan PO bahan otomatis (`_spawn_material_po`), disimpan bila PO-nya menunggu persetujuan order.
+ISIAN_PO_BAHAN = ("supplier_id", "supplier_name", "material_product_id", "material_unit", "material_price", "expected_delivery_date")
+
+
+async def po_bahan_tertunda(order: Dict[str, Any], isian: Dict[str, Any], pembuat: str) -> Dict[str, str]:
+    """G1-H — PO bahan order yang baru disetujui. Aman diulang: yang sudah terlanjur dibuat dipakai lagi. {} = gagal dibuat."""
+    po = await db.purchase_orders.find_one({"status": {"$ne": CANCELLED}, "$or": [
+        {"makloon_order_id": order["id"]}, {"notes": CATATAN_PO_BAHAN + order["id"]}]}, {"_id": 0, "id": 1, "po_number": 1})
+    if not po:
+        po_id, nomor = await _spawn_material_po(isian, {"base_unit": order.get("material_unit") or ""}, order["material_qty"],
+                                                order["entity_id"], pembuat, order["id"], order.get("from_warehouse_id") or "")
+        po = {"id": po_id, "po_number": nomor} if po_id else {}
+    return po
 
 
 async def taut_dokumen_order(order: Dict[str, Any]) -> None:
@@ -1041,24 +1063,30 @@ async def _periksa_rantai(steps: List[Dict[str, Any]], payload: Dict[str, Any], 
                            "kinds": sorted({f["kind"] for f in findings})} if findings and reason else None)}
 
 
+CATATAN_PO_BAHAN = "Bahan untuk Order Makloon "
+
+
 async def _spawn_material_po(payload, mat_snap, qty, entity_id, actor_name, mko_id, from_wh):
     """Buat PO standar untuk bahan (buy_process). Reuse _create_po_core; best-effort."""
     try:
         from routers.purchase_orders import _create_po_core
         from schemas import PurchaseOrderCreate, POItemCreate
+        from services.grade_service import resolve_expected_grade
+        bahan = await db.products.find_one({"id": payload["material_product_id"]}, {"_id": 0, "grade": 1})
+        mutu = resolve_expected_grade("", bahan, allow_derive=True)   # PO turunan sistem: grade dari master barang (D-19)
         po_payload = PurchaseOrderCreate(
             supplier_id=payload.get("supplier_id") or "",
             supplier_name=payload.get("supplier_name") or "",
             warehouse_id=from_wh,
             items=[POItemCreate(product_id=payload["material_product_id"], quantity=qty,
                                 unit=payload.get("material_unit") or mat_snap["base_unit"],   # dijaga require_unit
-                                price=float(payload.get("material_price") or 0))],
+                                price=float(payload.get("material_price") or 0), expected_grade=mutu["grade"])],
             expected_delivery_date=payload.get("expected_delivery_date") or "",
-            notes=f"Bahan untuk Order Makloon {mko_id}", entity_id=entity_id,
+            notes=CATATAN_PO_BAHAN + mko_id, entity_id=entity_id,
             created_by=actor_name)
         po = await _create_po_core(po_payload, {"name": actor_name}, active_entity_id=entity_id)
         await db.purchase_orders.update_one({"id": po["id"]},
-                                            {"$set": {"makloon_order_id": mko_id}})
+                                            {"$set": {"makloon_order_id": mko_id, "items.0.expected_grade_source": mutu["source"]}})
         return po.get("id", ""), po.get("po_number", "")
     except Exception as exc:  # noqa: BLE001
         import logging
@@ -1142,6 +1170,8 @@ async def issue_step(mko_id: str, seq: int, *, from_warehouse_id: str = "",
     step = _find_step(order, seq)
     if step.get("status") != "pending":
         raise HTTPException(status_code=409, detail=f"Step {seq} sudah di-issue/diterima")
+    await mpj.tahan_langkah(order, seq, "Bahan bisa dikirim")   # G1-H
+    semula = copy.deepcopy(order)
     # FASE T — langkah "jasa murni" TIDAK memindahkan kain. Tanpa penjaga ini, kain
     # akan keluar ke bucket `subcon` pada langkah yang seharusnya tak menyentuhnya,
     # lalu tak pernah kembali (tidak ada penerimaan roll) — stok "hilang" tanpa jejak.
@@ -1228,6 +1258,9 @@ async def issue_step(mko_id: str, seq: int, *, from_warehouse_id: str = "",
             raise HTTPException(status_code=409, detail=(
                 f"Bahan {step.get('input_name') or input_pid}: {_held:g} sudah dicadangkan untuk order lain; "
                 f"bebas {_free:g}, butuh {input_qty:g} untuk langkah {seq}."))
+    # G1-H — bahan yang dikirim lebih banyak daripada rencana menaikkan nilai ordernya: dinilai ulang sebelum roll keluar.
+    ongkos = await mpj.jasa_kontrak(order, step, hasil=float(step.get("expected_output_qty") or 0), bahan=input_qty, roll=len((picked or {}).get("rolls") or []) or int(step.get("qty_rolls") or 0))
+    order.update(await mpj.periksa_ketikan(semula, seq, jenis=mpj.JUMLAH, jumlah_awal=input_qty if seq == 1 else 0, kontrak=ongkos, actor_name=actor_name))
 
     ref = {"type": "subcon", "id": step["issue_ref"], "makloon_id": step.get("makloon_id"),
            "makloon_name": step.get("makloon_name"), "mko_id": mko_id, "mko_number": order.get("mko_number"),
@@ -1239,7 +1272,7 @@ async def issue_step(mko_id: str, seq: int, *, from_warehouse_id: str = "",
     # jurnal; tulisan akhir CAS token klaim (dulu `replace_one({id})` dari snapshot tanpa prasyarat: issue ganda /
     # issue ↔ batal bersamaan saling menimpa).
     _lk = await _saga.claim("makloon_orders", mko_id, "mko_issue_step", actor=actor_name,
-                            precondition={"status": {"$ne": CANCELLED},
+                            precondition={"status": {"$ne": CANCELLED}, **mpj.TIDAK_MENUNGGU,
                                           "steps": {"$elemMatch": {"seq": step.get("seq"), "status": "pending"}}},
                             niat={"seq": seq, "order": order, "tl_awal": tl_awal, "ref": ref, "own_ids": own_ids,
                                   "input_qty": input_qty, "wh": wh, "uom_trail": uom_trail, "deviation": deviation,
@@ -1596,6 +1629,8 @@ async def record_service_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     if step.get("status") != "pending":
         raise HTTPException(status_code=409,
                             detail=f"Langkah {seq} sudah dicatat/diterima sebelumnya")
+    if not _lanjut:
+        await mpj.tahan_langkah(order, seq, "Jasanya bisa dicatat")   # G1-H
     if seq > 1:
         prev = _find_step(order, seq - 1)
         if prev.get("status") != "received":
@@ -1660,10 +1695,11 @@ async def record_service_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     from services import atomic_claim as _saga
     if _lanjut:   # G7-T
         from services import niat as _niat
-        await _niat.ambil_kunci("makloon_orders", order, "makloon_record_service")
+        _lk = await _niat.ambil_kunci("makloon_orders", order, "makloon_record_service")
     else:
-        await _saga.claim("makloon_orders", mko_id, "makloon_record_service", actor=actor_name, niat=_isian,
-                          precondition={"steps": {"$elemMatch": {"seq": step["seq"], "status": "pending"}}})
+        order.update(await mpj.periksa_ketikan(order, seq, jenis=mpj.ONGKOS, jasa=net_service, actor_name=actor_name))   # G1-H
+        _lk = await _saga.claim("makloon_orders", mko_id, "makloon_record_service", actor=actor_name, niat=_isian,
+                          precondition={**mpj.TIDAK_MENUNGGU, "steps": {"$elemMatch": {"seq": step["seq"], "status": "pending"}}})
     _lama = await db.vendor_bills.find_one(   # G7-T — tagihan dari proses yang mati di tengah
         {"makloon_order_id": mko_id, "step_seq": seq, "service_only": True, "status": {"$in": ["posted", "awaiting_invoice"]}},
         {"_id": 0, "id": 1, "bill_number": 1}) or {}
@@ -1727,7 +1763,8 @@ async def record_service_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     order["updated_at"] = now_iso()
     order.pop("saga_lock", None)
     await _release_leftover_reservation(order, actor_name)   # G7-T — sebelum kuncinya dilepas (tulisan akhir di bawah)
-    await pintu_status.tulis("makloon_orders", {"id": mko_id}, _tulisan_akhir_saga(order, tl_awal), aktor=actor_name)   # G4 MT I-1 — terarah
+    await pintu_status.tulis("makloon_orders", {"id": mko_id, **_saga.milik(_lk)}, _tulisan_akhir_saga(order, tl_awal),
+                             aktor=actor_name)   # G4 MT I-1 — terarah
     await _saga.release("makloon_orders", mko_id)   # tulisan akhir sudah mencabut kunci; jaga-jaga
     await _post_step_gl(order, step)
     return safe_doc(order)
@@ -1758,6 +1795,8 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
             detail=f"Langkah {seq} ({step.get('stage_label') or step.get('process_type')}) "
                    "adalah JASA MURNI — tidak ada kain yang diterima. Selesaikan dengan "
                    "aksi \"Catat Jasa\".")
+    if not _lanjut:
+        await mpj.tahan_langkah(order, seq, "Hasilnya bisa diterima")   # G1-H
     # Tinjauan akhir G6 I-2 — kiriman per kiriman yang gagal di tengah dituntaskan dulu (GRN-nya ditutup ulang);
     # penerimaan akhir/tutup langkah tidak boleh mengabaikannya (bahan sudah terpotong tanpa jurnal & roll).
     from services.makloon_kiriman_service import tolak_bila_kiriman_tertunda
@@ -1865,8 +1904,15 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
         from services import niat as _niat
         order = await _niat.ambil_kunci("makloon_orders", order, "makloon_receive_step")
     else:
+        # G1-H — ongkos yang akan ditagih dinilai sebelum kain diterima: yang diketik, atau hitungan tarifnya dari hasil nyata.
+        lain = parse_decimal(data.get("aux_cost") if data.get("aux_cost") is not None else step.get("aux_cost"), 2)
+        ketik = parse_decimal(data.get("tariff"), 2)
+        jasa = float((ketik or max(parse_decimal(step.get("tariff"), 2) - parse_decimal(kir_jasa, 2), 0)) + lain) + kir_jasa
+        ongkos = None if ketik > 0 else await mpj.jasa_kontrak(order, step, hasil=actual_out + kir_q, bahan=float(step.get("input_qty") or 0),
+                                                               roll=len(rolls_in), lain=lain)
+        await mpj.periksa_ketikan(order, seq, jenis=mpj.ONGKOS, jasa=jasa, kontrak=ongkos, actor_name=actor_name)
         order = await _saga.claim("makloon_orders", mko_id, "makloon_receive_step", actor=actor_name,
-                                  precondition={"steps": {"$elemMatch": {"seq": step["seq"], "status": "issued",
+                                  precondition={**mpj.TIDAK_MENUNGGU, "steps": {"$elemMatch": {"seq": step["seq"], "status": "issued",
                                                                          "kiriman_n": step.get("kiriman_n"),
                                                                          "kiriman_progress": {"$exists": False}}}},
                                   niat=_isian)
@@ -2293,6 +2339,7 @@ async def tutup_langkah_kiriman(mko_id: str, seq: int, *, actor_name: str = "sys
     step = _find_step(order, seq)
     if step.get("status") != "issued":
         raise HTTPException(status_code=409, detail=f"Langkah {seq} tidak sedang menunggu hasil (sudah selesai/belum dikirim).")
+    await mpj.tolak_bila_menunggu(order, "Langkah ini bisa ditutup")   # G1-H
     if not any(x.get("mode") == "per_kiriman" and x.get("posted") for x in step.get("partial_receipts") or []):
         raise HTTPException(status_code=409, detail=(
             f"Langkah {seq} belum punya kiriman yang langsung jadi stok — terima hasilnya seperti biasa."))
@@ -2508,7 +2555,9 @@ def _recompute_status_and_costing(order: Dict[str, Any]) -> None:
 
 # ─── Cancel ──────────────────────────────────────────────────────────────────
 
-async def cancel_order(mko_id: str, *, reason: str = "", actor_name: str = "system") -> Dict[str, Any]:
+async def cancel_order(mko_id: str, *, reason: str = "", actor_name: str = "system", prasyarat: Optional[Dict[str, Any]] = None,
+                       tambahan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """`prasyarat` ikut dicek saat mengunci dan `tambahan` ikut ditulis (penolakan order baru, `makloon_persetujuan.tolak`)."""
     order = await _get_order(mko_id)
     if order.get("status") in (COMPLETED, CANCELLED):
         raise HTTPException(status_code=409, detail="Order sudah selesai/dibatalkan")
@@ -2524,7 +2573,7 @@ async def cancel_order(mko_id: str, *, reason: str = "", actor_name: str = "syst
     # dokumen dari klaim; tulisan akhir CAS token (dulu replace_one dari snapshot). I-2 — juga tanpa kiriman tertunda.
     _lk = await _saga.claim("makloon_orders", mko_id, "mko_cancel", actor=actor_name,
                             precondition={"status": {"$nin": [COMPLETED, CANCELLED]}, "steps.status": {"$ne": "received"},
-                                          "steps.kiriman_progress": {"$exists": False}})
+                                          "steps.kiriman_progress": {"$exists": False}, **(prasyarat or {})})
     _tok = (_lk.get(_saga.LOCK) or {}).get("token")
     order = {k: v for k, v in _lk.items() if k != _saga.LOCK}
     tl_awal = len(order.get("timeline") or [])   # G4 MT I-1
@@ -2536,7 +2585,8 @@ async def cancel_order(mko_id: str, *, reason: str = "", actor_name: str = "syst
     order["status"] = CANCELLED
     order["material_at_partner"] = bool(awaiting)
     # G4-15 — alasan & pelaku pembatalan disimpan di dokumen (layar detail menampilkannya).
-    order.update({"cancel_reason": (reason or "").strip(), "cancelled_by": actor_name, "cancelled_at": now_iso()})
+    order.update({"cancel_reason": (reason or "").strip(), "cancelled_by": actor_name, "cancelled_at": now_iso(),
+                  **({"approval_status": ""} if order.get("approval_status") == mpj.MENUNGGU else {}), **(tambahan or {})})
     _tl(order, "cancelled", (reason or "Dibatalkan") + (
         " · bahan masih di mitra, menunggu retur dicatat" if awaiting else ""))
     order["updated_at"] = now_iso()
@@ -2619,6 +2669,7 @@ async def forward_step(mko_id: str, seq: int, data: Dict[str, Any], *, actor_nam
                                                     "bukan diteruskan.")
     if step.get("status") != "issued":
         raise HTTPException(status_code=409, detail=f"Langkah {seq} belum dikirim ke mitra atau sudah selesai.")
+    await mpj.tahan_langkah(order, seq, "Kain bisa diteruskan")   # G1-H
     if nxt.get("status") != "pending":
         raise HTTPException(status_code=409, detail=f"Langkah {seq + 1} sudah berjalan.")
     if str(nxt.get("material_flow") or FLOW_MOVES) == FLOW_SERVICE:
@@ -2693,13 +2744,15 @@ def _borongan_leave(order: Dict[str, Any], step: Dict[str, Any]) -> None:
 async def set_step_partner(mko_id: str, seq: int, *, makloon_id: str, contract_id: str = "",
                            actor_name: str = "system") -> Dict[str, Any]:
     """MP-T2 (K-61) — isi/ganti mitra langkah yang bahannya belum dikirim. Kontrak dicari ulang (atau yang dipilih);
-    tarif dihitung ulang dari kontrak hanya bila langkah belum punya tarif (lahir tanpa mitra/kontrak)."""
+    tarif dihitung ulang bila kontraknya berganti atau langkah belum punya tarif: penerimaan menagih menurut kontrak langkah,
+    jadi rencana dan persetujuannya harus memakai kontrak yang sama."""
     order = await _get_order(mko_id)
     if order.get("status") == CANCELLED:
         raise HTTPException(status_code=409, detail="Order sudah dibatalkan")
     step = _find_step(order, seq)
     if step.get("status") != "pending":
         raise HTTPException(status_code=409, detail=f"Langkah {seq} sudah berjalan — mitra tidak bisa diganti.")
+    semula = copy.deepcopy(order)
     entity_id = order.get("entity_id") or ""
     mk = await db.makloons.find_one({"id": makloon_id, "entity_id": {"$in": [entity_id, "all", "", None]}},
                                     {"_id": 0, "id": 1, "name": 1, "process_types": 1, "status": 1, "is_active": 1})
@@ -2725,7 +2778,7 @@ async def set_step_partner(mko_id: str, seq: int, *, makloon_id: str, contract_i
     keep_borongan = bool(step.get("borongan_contract_id")) and step.get("borongan_contract_id") == (contract or {}).get("id")
     if step.get("borongan_contract_id") and not keep_borongan:
         _borongan_leave(order, step)
-    if contract and not keep_borongan and not parse_decimal(step.get("tariff"), 2):
+    if contract and not keep_borongan and (contract["id"] != step.get("contract_id") or not parse_decimal(step.get("tariff"), 2)):
         engine = await uomr.load_engine(entity_id)
         qty_source = contract.get("tariff_qty_source") or "output"
         pid = step.get("output_product_id") if qty_source == "output" else step.get("input_product_id")
@@ -2742,6 +2795,7 @@ async def set_step_partner(mko_id: str, seq: int, *, makloon_id: str, contract_i
                       "tariff_base_equivalent": {"qty": plan["qty_base"], "uom": plan["base_uom"],
                                                  "amount": plan["amount"]},
                       "tariff": plan["amount"]})
+    dibaca = {k: order.get(k) for k in ("status", "updated_at")}   # G2-C — langkahnya ditulis utuh: hanya dari order yang tadi dibaca
     step.update(patch)
     if contract and not keep_borongan and str(contract.get("tariff_basis") or "").lower() == "lot":
         grp = [st for st in order["steps"] if st.get("contract_id") == contract["id"]]
@@ -2751,17 +2805,22 @@ async def set_step_partner(mko_id: str, seq: int, *, makloon_id: str, contract_i
     _recompute_status_and_costing(order)
     old_status = order.get("status")
     note = f"Langkah {seq}: mitra {mk.get('name')}" + (f" · kontrak {patch['contract_number']}"
-                                                         if patch["contract_number"] else "") + f" oleh {actor_name}"
+                                                         if patch["contract_number"] else "")
+    # G1-H — ongkos yang datang bersama mitranya dinilai ulang dengan batas persetujuan yang sama seperti saat ordernya lahir.
+    persetujuan = await mpj.nilai_mitra(semula, order, seq=int(seq), uraian=note, actor_name=actor_name)
+    diajukan = persetujuan.get("approval_status") == mpj.MENUNGGU
+    note += f" oleh {actor_name}" + (". Menunggu persetujuan karena nilainya naik" if diajukan else "")
     res = await pintu_status.tulis("makloon_orders",
-        {"id": mko_id, "saga_lock": {"$exists": False}, "steps": {"$elemMatch": {"seq": int(seq), "status": "pending"}}},
-        {"$set": {"steps": order["steps"], "costing": order.get("costing"), "status": old_status,
+        {"id": mko_id, **dibaca, "saga_lock": {"$exists": False}, "steps": {"$elemMatch": {"seq": int(seq), "status": "pending"}},
+         "approval_status": semula.get("approval_status"), "approval_request.id": (semula.get("approval_request") or {}).get("id")},
+        {"$set": {"steps": order["steps"], "costing": order.get("costing"), "status": old_status, **persetujuan,
                   "planned_service_cost": order["planned_service_cost"], "updated_at": now_iso()},
          "$push": {"timeline": {"at": now_iso(), "event": "partner_set", "note": note}}})
     if not res.modified_count:
         raise HTTPException(status_code=409, detail="Order berubah — muat ulang.")
     if contract:
         await cs.mark_used(contract["id"])
-    return await _get_order(mko_id)
+    return await mpj.lepas_bila_tercakup(await _get_order(mko_id), actor_name)
 
 
 async def return_cancelled_material(mko_id: str, seq: int, *, reason: str, roll_ids: Optional[List[str]] = None,
@@ -2783,13 +2842,13 @@ async def return_cancelled_material(mko_id: str, seq: int, *, reason: str, roll_
     token = (order.pop(_claim.LOCK, None) or {}).get("token", "")
     try:
         return await _return_material_locked(order, mko_id, seq, reason=reason, roll_ids=roll_ids,
-                                             partial=partial, actor_name=actor_name)
+                                             partial=partial, actor_name=actor_name, token=token)
     finally:
         await _claim.release("makloon_orders", mko_id, token)
 
 
 async def _return_material_locked(order: Dict[str, Any], mko_id: str, seq: int, *, reason: str,
-                                  roll_ids: Optional[List[str]], actor_name: str,
+                                  roll_ids: Optional[List[str]], actor_name: str, token: str,
                                   partial: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     import hashlib
     tl_awal = len(order.get("timeline") or [])   # G4 MT I-1 — potret hasil klaim
@@ -2871,7 +2930,8 @@ async def _return_material_locked(order: Dict[str, Any], mko_id: str, seq: int, 
         f"({len(moved['roll_ids'])} roll) dari {step.get('makloon_name') or 'mitra'} ke stok"
         + (f" · sisa {round(left, 2)} masih di mitra" if left > 1e-6 else "") + f" — {reason.strip()}")
     order["updated_at"] = now_iso()
-    await pintu_status.tulis("makloon_orders", {"id": mko_id}, _tulisan_akhir_saga(order, tl_awal), aktor=actor_name)   # G4 MT I-1 — terarah
+    await pintu_status.tulis("makloon_orders", {"id": mko_id, f"{_saga.LOCK}.token": token}, _tulisan_akhir_saga(order, tl_awal),
+                             aktor=actor_name)   # G4 MT I-1 — terarah
     await _post_step_gl(order, step)
     return safe_doc(order)
 

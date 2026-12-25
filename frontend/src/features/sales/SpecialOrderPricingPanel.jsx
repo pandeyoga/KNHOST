@@ -16,6 +16,7 @@ import { can } from "../../config/roles";
 import { notifySuccess } from "../../utils/feedback";
 import { formatCurrency, formatQty } from "../../utils/formatters";
 import SiteSelect from "../../components/SiteSelect";
+import { IsiHppPerkiraan, TandaPerkiraan } from "../catalog/HargaPokok";
 
 const NEGO_STATUS = { pending: "Menunggu Manajer", approved: "Disetujui", rejected: "Ditolak", superseded: "Diganti pengajuan baru", cancelled: "Lanjut harga normal" };
 const BASIS_TONE = { parent_grade_a: "bg-[#EAF2FF] text-[#0058CC]", pic: "bg-[#F3E8FF] text-[#6B21A8]", cost_margin: "bg-[#FFF4E5] text-[#B45309]", negotiated: "bg-[#E9F7EF] text-[#1B7F4B]" };
@@ -156,7 +157,7 @@ export default function SpecialOrderPricingPanel({ order, currentUser, onUpdated
       )}
       {canSeeCost && pv.actual_profit && (
         <p className="mt-1.5 text-[11px]" data-testid="od-actual-profit">Laba nyata <b className={pv.actual_profit.profit < 0 ? "text-[color:var(--kn-danger-text)]" : ""}>Rp {fmtNum(pv.actual_profit.profit)} ({fmtNum(pv.actual_profit.pct)}%)</b>
-          <span className="block text-fs-12 text-[color:var(--kn-text-2)]">Nilai pesanan sebelum PPN Rp {fmtNum(pv.actual_profit.revenue)} dikurangi HPP barang yang sudah dikirim Rp {fmtNum(pv.actual_profit.cogs)}{pv.actual_profit.ongkir ? ` dan ongkir yang ditanggung KN Rp ${fmtNum(pv.actual_profit.ongkir)}` : ""}. Retur belum dihitung.</span></p>
+          <span className="block text-fs-12 text-[color:var(--kn-text-2)]">Nilai pesanan sebelum PPN Rp {fmtNum(pv.actual_profit.revenue)} dikurangi HPP barang yang sudah dikirim Rp {fmtNum(pv.actual_profit.cogs)}{pv.actual_profit.ongkir ? ` dan ongkir yang ditanggung KN Rp ${fmtNum(pv.actual_profit.ongkir)}` : ""}{pv.actual_profit.ongkir_belum_ditagih ? ` (Rp ${fmtNum(pv.actual_profit.ongkir_belum_ditagih)} belum ditagih ke pelanggan)` : ""}. Retur belum dihitung.</span></p>
       )}
       {!multi && pv.product_sku && <p className="mt-1.5 text-[10.5px] text-[#6B6B73]">SKU eksklusif <b className="font-mono">{pv.product_sku}</b> → harga jual master produk ikut harga final saat dikunci / nego disetujui.</p>}
       {!locked && pv.unit_blocker && <p className="mt-1 text-fs-12 text-[color:var(--kn-warning-text)]" data-testid="od-price-unit-blocker">{pv.unit_blocker}</p>}
@@ -205,8 +206,10 @@ function RincianBiaya({ it }) {
   if (it?.cost_kind !== "makloon" && !it?.cost_incomplete && !lama) return null;
   return (
     <span className="block text-fs-12 text-[color:var(--kn-text-2)]" data-testid="od-price-cost-rinci">
+      {it.cost_estimated && <span className="mr-1"><TandaPerkiraan testId="od-price-cost-perkiraan" /></span>}
       {it.cost_kind === "makloon" && <>bahan {bagian(it.material_cost_unit)} + jasa {bagian(it.service_cost_unit)}</>}
       {it.cost_incomplete && <span className="block font-semibold text-[color:var(--kn-warning-text)]" data-testid="od-price-cost-kurang">{it.cost_note}. Laba belum bisa dihitung.</span>}
+      {it.cost_missing_product_id && <IsiHppPerkiraan bahan={{ product_id: it.cost_missing_product_id }} testId="od-price-isi-hpp" />}
       {lama && <span className="block font-semibold text-[color:var(--kn-warning-text)]" data-testid="od-price-cost-ganti">{beli ? "Mengikuti harga beli di PO" : "Dihitung ulang karena jalurnya diganti sesudah harga dikunci"} (saat dikunci {lama.cost_price ? `Rp ${fmtNum(lama.cost_price)}` : "belum ada"}).</span>}
     </span>
   );

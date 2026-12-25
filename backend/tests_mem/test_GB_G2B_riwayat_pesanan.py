@@ -46,7 +46,7 @@ async def test_kejadian_tanpa_status_tidak_melahirkan_baris_palsu(aplikasi, seba
                    delivery_date="2027-01-05", reservation_expires_at=_kini(-60))
     await _tenang("sales_orders", i)
     from services import pintu_status
-    await pintu_status.tulis("sales_orders", {"id": i}, {"$set": {"status": "reserved", "updated_at": _kini()}}, aktor="Dewi")
+    await pintu_status.tulis("sales_orders", {"id": i, "status": "draft"}, {"$set": {"status": "reserved", "updated_at": _kini()}}, aktor="Dewi")
     so = await _db.sales_orders.find_one({"id": i}, {"_id": 0})
     for n in range(12):     # lebih banyak dari yang dibaca sekali jalan
         await doc_events.catat_kejadian("sales_order", {**so, "updated_at": f"v{n}"}, "Pasokan berkurang", aktor="Sistem", catatan=f"ke-{n}")

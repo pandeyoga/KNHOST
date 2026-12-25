@@ -8,7 +8,7 @@ import ErrorNotice from "../../components/ErrorNotice";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatQty } from "../../utils/formatters";
 import { SAMPLE_STATUS_LABEL } from "../../utils/sampleOrder";
-import { listSampleOrders, listSampleOrdersPage, sampleStats, cancelSampleOrder, confirmSampleOrder } from "./sampleApi";
+import { listSampleOrders, listSampleOrdersPage, sampleStats, cancelSampleOrder, confirmSampleOrder, resubmitSamplePayment } from "./sampleApi";
 import ListLimitNote from "../wms/ListLimitNote";   // FIX-7 (B3b LST-01)
 import { SearchBox, ListToolbar } from "../../components/ListControls";
 import FilterSelect from "../../components/FilterSelect";   // pola UI 16 Nov — saringan dropdown (dulu StatusTabs)
@@ -125,12 +125,21 @@ export default function SampleOrdersView({ user, selectedEntity = "all", focusDo
   const [forward, setForward] = useState(null);
   const run = async (fn, okMsg) => {
     setBusy(sel.id); setError("");
-    try { await fn(); flash(okMsg); await load(); } catch (e) { setError(apiErrorText(e, "Aksi gagal.")); } finally { setBusy(""); }
+    try { await fn(); flash(okMsg); await load(); } catch (e) {
+      await load();   // G2-C — sudah diputus orang lain: keadaan terbaru tampil bersama pesannya
+      setError(apiErrorText(e, "Aksi gagal."));
+    } finally { setBusy(""); }
   };
   // Pelatihan 18 Nov (V6) + Meja gelombang 1 (Task 11) — persetujuan bayar lewat satu pop-up pemeriksaan uang masuk
   // (sama dengan Meja Sample); keputusan tetap di tangan Finance/Admin Sample — server tidak berubah.
   const [payDlg, setPayDlg] = useState(null);
   const setujuiBayar = (o) => setPayDlg(o);
+  const ajukanLagi = async (o) => {
+    const alasan = await askReason({ title: `Ajukan lagi pembayaran ${o.number}?`, reasonLabel: "Apa yang berubah sejak ditolak",
+      reasonMinLength: 5, confirmLabel: "Ajukan lagi" });
+    if (alasan === null) return;
+    await run(() => resubmitSamplePayment(o.id, alasan), `${o.number}: pembayaran diajukan lagi dan menunggu persetujuan.`);
+  };
   // Meja gelombang 3 (T3) — Batalkan minta ALASAN (min. 5 huruf), sama dengan Meja Sample; batal di dialog = tanpa panggilan.
   const batalkan = async (o) => {
     const alasan = await askReason({ title: `Batalkan pesanan sample ${o.number}?`, reasonLabel: "Alasan pembatalan",
@@ -220,7 +229,7 @@ export default function SampleOrdersView({ user, selectedEntity = "all", focusDo
                 <p className="text-[#6B6B73]">{sel.fulfillment_method === "ambil" ? <><PackageCheck size={11} className="inline" /> Diambil di gudang {sel.pickup_date}</> : <><Truck size={11} className="inline" /> Dikirim ke {sel.shipping_city || sel.customer_city}</>}</p>
                 <div className="mt-1 flex items-center gap-2"><Billing b={sel.sample_billing} /><span className={`status-pill status-${sel.status}`}>{SAMPLE_STATUS_LABEL[sel.status] || sel.status}</span></div>
               </div>
-              <SampleOrderDetailBody order={sel} perms={perms} busyId={busy} onApprovePay={setujuiBayar}
+              <SampleOrderDetailBody order={sel} perms={perms} busyId={busy} onApprovePay={setujuiBayar} onResubmitPay={ajukanLagi}
                 onForward={setForward} onCancel={batalkan}
                 onCatalogueChanged={() => { flash("Warna soft diganti — komponen dasar tetap."); load(); }} />
             </div>
@@ -228,7 +237,7 @@ export default function SampleOrdersView({ user, selectedEntity = "all", focusDo
         </aside>
       </div>
       {payDlg && (
-        <SamplePaymentApproveDialog order={payDlg} onClose={() => setPayDlg(null)}
+        <SamplePaymentApproveDialog order={payDlg} onClose={() => setPayDlg(null)} onStale={load}
           onDone={() => {
             const o = payDlg; setPayDlg(null);
             flash(o.sample_payment_status === "reapproval_required"

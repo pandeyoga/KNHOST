@@ -15,18 +15,18 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | U1 | 2 | Komponen tampilan baku komputer dan HP | tergabung | [hasil](hasil/U1.md) |
 | X1 | — | Pemeriksaan bagian yang belum pernah diaudit: 20 temuan (5 tinggi, 9 sedang, 6 rendah) | selesai | dikerjakan G1-H, G1-I |
 | T0 | 1 | 11 uji yang sudah merah di `main` | tergabung | [hasil](hasil/T0.md) |
-| G1-H | 1 | Pesanan khusus jalur makloon benar dari sample sampai laba | diperbaiki sesudah ditinjau | [hasil](hasil/G1-H.md) |
+| G1-H | 1 | Pesanan khusus jalur makloon benar dari sample sampai laba | tergabung | [hasil](hasil/G1-H.md) |
 | G1-I | 1 | Harga nol, laporan mutasi, tugas terjadwal, mode adaptasi | tergabung | [hasil](hasil/G1-I.md) |
 | G5-A | 5 | Dasbor penjualan dengan satu definisi angka | tergabung | [hasil](hasil/G5-A.md) |
 | G2-A | 2 | Pelanggan cukup sampai kota, alamat boleh banyak | tergabung | [hasil](hasil/G2-A.md) |
 | G2-B | 2 | Satu catatan kejadian dokumen, satu kosakata status | tergabung | [hasil](hasil/G2-B.md) |
-| G2-C | 2 | Keputusan sekali jadi, satu sumber angka, ganti sandi sendiri | diperbaiki sesudah ditinjau | [hasil](hasil/G2-C.md) |
-| G2-D | 2 | Akses dan sisa kecil, batas hari WIB, pagar otomatis | diperbaiki sesudah ditinjau | [hasil](hasil/G2-D.md) |
+| G2-C | 2 | Keputusan sekali jadi, satu sumber angka, ganti sandi sendiri | tergabung | [hasil](hasil/G2-C.md) |
+| G2-D | 2 | Akses dan sisa kecil, batas hari WIB, pagar otomatis | tergabung | [hasil](hasil/G2-D.md) |
 | G3-A | 3 | Gudang bekerja per gudang, opname sekali jalan untuk semua PT | tergabung | [hasil](hasil/G3-A.md) |
 | G3-B | 3 | Aplikasi HP gudang lengkap | tergabung | [hasil](hasil/G3-B.md) |
-| G3-C | 3 | Aplikasi HP QC, inspeksi, MD Quality | diperbaiki sesudah ditinjau | [hasil](hasil/G3-C.md) |
-| G4-A | 4 | Rencana kirim, logistik, ongkir, surat jalan per armada, HP sopir | diperbaiki sesudah ditinjau | [hasil](hasil/G4-A.md) |
-| G4-B | 4 | Info perjalanan retur | diperbaiki sesudah ditinjau | [hasil](hasil/G4-B.md) |
+| G3-C | 3 | Aplikasi HP QC, inspeksi, MD Quality | tergabung | [hasil](hasil/G3-C.md) |
+| G4-A | 4 | Rencana kirim, logistik, ongkir, surat jalan per armada, HP sopir | tergabung | [hasil](hasil/G4-A.md) |
+| G4-B | 4 | Info perjalanan retur | tergabung | [hasil](hasil/G4-B.md) |
 | G5-B | 5 | Etalase: sorotan, titik warna, info stok tiga angka | diperbaiki sesudah ditinjau | [hasil](hasil/G5-B.md) |
 | G5-C | 5 | Keep dan Pending, rincian pelanggan | tergabung | [hasil](hasil/G5-C.md) |
 | G5-D | 5 | Siap data besar | tergabung | [hasil](hasil/G5-D.md) |
@@ -37,9 +37,9 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G7-T | 7 | Tahan mati di tengah transaksi | diperbaiki sesudah ditinjau | [hasil](hasil/G7-T.md) |
 | G7-T2 | 7 | Lanjutan tahan mati: stok, gudang, dan pesanan | antre |  |
 | G7-T3 | 7 | Lanjutan tahan mati: uang dan pembelian | jalan |  |
-| G7-L1 | 7 | Layar penjualan, retur, marketing | antre | |
+| G7-L1 | 7 | Layar penjualan, retur, marketing | jalan | |
 | G7-L2 | 7 | Layar pembelian, R&D, desain, MD | tergabung | [hasil](hasil/G7-L2.md) |
-| G7-L3 | 7 | Layar gudang dan logistik | antre | |
+| G7-L3 | 7 | Layar gudang dan logistik | jalan | |
 | G7-L4 | 7 | Layar keuangan | tergabung | [hasil](hasil/G7-L4.md) |
 | G7-L5 | 7 | Layar akuntansi, pajak, SDM | tergabung | [hasil](hasil/G7-L5.md) |
 | G7-L6 | 7 | Layar pengaturan | tergabung | [hasil](hasil/G7-L6.md) |

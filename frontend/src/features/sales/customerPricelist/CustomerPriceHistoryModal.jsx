@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, History, X } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
+import { apiErrorText } from "../../../utils/apiError";
 import { formatCurrency } from "../../../utils/formatters";
 
 const STATUS_META = {
@@ -58,13 +59,14 @@ export default function CustomerPriceHistoryModal({
     return () => { live = false; };
   }, [customer.id, row.product_id, entityId]);
 
-  const deactivate = async (id) => {
+  const deactivate = async (id, dilihat) => {
     try {
-      await axios.delete(`${API}/customer-prices/${id}`);
+      await axios.delete(`${API}/customer-prices/${id}`, { params: { dilihat } });
       await load();
       onChanged();
     } catch (e) {
-      setErr(e.response?.data?.detail || "Gagal menonaktifkan harga.");
+      await load();   // G2-C — baru diputus manajer: status terbarunya tampil bersama pesannya
+      setErr(apiErrorText(e, "Gagal menonaktifkan harga."));
     }
   };
 
@@ -173,7 +175,7 @@ export default function CustomerPriceHistoryModal({
                             {r.status !== "inactive" && r.status !== "rejected" && (
                               <button data-testid={`cpl-deactivate-${r.id}`}
                                 className="text-[11px] text-[#C0392B] hover:underline"
-                                onClick={() => deactivate(r.id)}>Nonaktifkan</button>
+                                onClick={() => deactivate(r.id, r.status)}>Nonaktifkan</button>
                             )}
                           </td>
                         )}

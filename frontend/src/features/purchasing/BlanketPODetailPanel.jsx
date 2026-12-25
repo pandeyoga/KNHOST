@@ -10,7 +10,7 @@ import DetailPopup from "../../components/DetailPopup";
 import ErrorNotice from "../../components/ErrorNotice";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
-import { getStatusBadge } from "../admin/po/poUtils";
+import { alasanSetuju, getStatusBadge } from "../admin/po/poUtils";
 import CallOffModal from "./CallOffModal";
 import { Bagian, DaftarNilai, Samping } from "./daftarBagian";
 
@@ -26,7 +26,7 @@ const KOLOM_PENARIKAN = [
   { key: "po_number", header: "PO", mobile: "title", render: (c) => <span className="font-semibold">{c.po_number}</span> },
   { key: "created_at", header: "Tanggal", mobile: "subtitle", render: (c) => formatDate(c.created_at) },
   { key: "total_amount", header: "Nilai", align: "right", mobile: "amount", render: (c) => formatCurrency(c.total_amount) },
-  { key: "approval_reason", header: "Alasan persetujuan", lebar: 240 },
+  { key: "approval_reason", header: "Alasan persetujuan", lebar: 240, render: (c) => alasanSetuju(c) || "—" },
   { key: "status", header: "Status", mobile: "badge", render: (c) => getStatusBadge(c.status) },
 ];
 

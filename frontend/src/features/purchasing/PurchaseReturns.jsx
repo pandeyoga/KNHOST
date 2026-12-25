@@ -609,7 +609,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
           exportConfig={{ columns: CSV_COLUMNS, rows: filtered,
             fetchAll: paged.fetchAll, filename: "retur-beli" }}
           exportSpec={{ dataset: "purchase_returns", label: "retur-beli", search,
-            unsupported: posisi ? "Saringan posisi belum bisa diikuti berkas Excel. Kosongkan dulu atau pakai CSV." : "",
+            screenFilter: posisi ? `posisi:${posisi}` : "",
             filters: [tab !== "all" && ["status", "eq", tab], lineFilter && ["line_codes", "eq", lineFilter]], sort: [{ key: "created_at", dir: "desc" }] }}
         />
       )}

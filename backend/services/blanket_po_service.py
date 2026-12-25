@@ -171,10 +171,10 @@ async def create_blanket(payload, actor: Dict[str, Any]) -> Dict[str, Any]:
     return safe_doc(await db.purchase_orders.find_one({"id": doc["id"]}, {"_id": 0}))
 
 
-async def _aggregate_calloffs(blanket_id: str):
-    """Σ ordered qty per produk + Σ total_amount(GROSS) dari call-off aktif (non batal/tolak)."""
+async def _aggregate_calloffs(blanket_id: str, *, kecuali: str = ""):
+    """Σ ordered qty per produk + Σ total_amount(GROSS) dari call-off aktif (non batal/tolak), selain `kecuali`."""
     calloffs = await db.purchase_orders.find(
-        {"parent_po_id": blanket_id, "po_type": "call_off",
+        {"parent_po_id": blanket_id, "po_type": "call_off", "id": {"$ne": kecuali},
          "status": {"$nin": list(CALLOFF_EXCLUDE_STATUSES)}},
         {"_id": 0, "items": 1, "total_amount": 1, "id": 1, "po_number": 1,
          "status": 1, "created_at": 1, "approval_required": 1, "approval_reason": 1}).to_list(500)
@@ -319,6 +319,47 @@ async def prepare_call_off(blanket_id: str, payload, actor: Dict[str, Any]) -> D
         "over_items": over_items, "has_override": has_override,
         "price_override_reason": (payload.price_override_reason or "").strip(),
     }
+
+
+def _satuan(baris: Dict[str, Any]) -> str:
+    return str(baris.get("unit") or "").strip().lower()
+
+
+async def lebih_dari_kontrak(po: Dict[str, Any], baru: Dict[str, Any], jumlah_lama: Dict[str, float], nilai_lama: float) -> List[str]:
+    """G1-H — call-off yang diubah mengikuti aturan call-off baru: barang dan satuannya harus ada di kontrak, kontrak yang sudah
+    tidak berlaku tidak bisa ditambah, dan kenaikan yang melewati sisa kontrak (tanpa menghitung call-off ini sendiri) wajib
+    disetujui. → uraian yang melewati sisa; [] = masih dalam kontrak."""
+    induk = await db.purchase_orders.find_one({"id": po.get("parent_po_id") or "", "po_type": "blanket"}, {"_id": 0})
+    if not induk:
+        return []
+    terpakai, nilai_terpakai, _ = await _aggregate_calloffs(induk["id"], kecuali=po["id"])
+    kontrak = {i["product_id"]: i for i in induk.get("contract_items") or []}
+    lama = {i.get("product_id"): _satuan(i) for i in po.get("items") or []}
+    lebih, naik = [], False
+    for it in baru["items"]:
+        ci, sku, qty = kontrak.get(it.get("product_id")), it.get("sku") or "", float(it.get("quantity") or 0)
+        if not ci:
+            if it.get("product_id") in lama:
+                continue
+            raise HTTPException(status_code=400, detail=f"{sku} tidak ada dalam kontrak {induk.get('po_number')}. Buat PO biasa untuk barang ini.")
+        if _satuan(it) not in (_satuan(ci), lama.get(it["product_id"])):
+            raise HTTPException(status_code=400, detail=f"{sku}: satuannya harus sama dengan satuan kontrak, yaitu {ci.get('unit')}.")
+        if qty <= float(jumlah_lama.get(sku) or 0) + EPS:
+            continue
+        naik = True
+        sisa = max(round(float(ci.get("contract_qty") or 0) - terpakai.get(it["product_id"], 0.0), 2), 0.0)
+        if qty > sisa + EPS:
+            lebih.append(f"{sku} (minta {qty:g}, sisa {sisa:g})")
+    nilai_baru, plafon = float(baru.get("total_amount") or 0), float(induk.get("contract_value_cap") or 0)
+    if plafon > 0 and nilai_baru > nilai_lama + 1:
+        naik, sisa = True, max(round(plafon - nilai_terpakai, 2), 0.0)
+        if nilai_baru > sisa + EPS:
+            lebih.append(f"nilai (minta {rupiah(nilai_baru)}, sisa {rupiah(sisa)})")
+    keadaan = _derive_status(induk, [], 0.0)
+    if naik and keadaan in ("closed", "expired"):
+        raise HTTPException(status_code=400, detail=f"Kontrak {induk.get('po_number')} sudah {'ditutup' if keadaan == 'closed' else 'kedaluwarsa'}, "
+                                                    "jadi call-off ini tidak bisa ditambah. Buat PO biasa untuk tambahannya.")
+    return lebih
 
 
 async def list_blankets(entity_id: str = None,

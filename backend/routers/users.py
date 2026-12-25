@@ -211,7 +211,7 @@ async def update_user(user_id: str, payload: GenericPatch,
                  "home_entity_id": after.get("home_entity_id"),
                  "allowed_entity_ids": after.get("allowed_entity_ids"),
                  "role": after.get("role"),
-                 "sessions_revoked": after.get("sessions_revoked", 0),
+                 "perangkat_keluar": after.get("sessions_revoked") or None,
                  "revoke_reasons": after.get("revoke_reasons", [])},
                 scope_entity_id=after.get("home_entity_id", ""))
     out = (await svc.enrich_users([after]))[0]
@@ -228,8 +228,7 @@ async def deactivate_user(user_id: str, request: Request) -> Dict[str, Any]:
     await assert_can_manage_account(actor, target_user=await svc.get_user_or_404(user_id))
     user = await svc.set_status(user_id, "inactive")
     await audit(actor["name"], "user_deactivated", "user", user_id,
-                {"status": "inactive",
-                 "sessions_revoked": user.get("sessions_revoked", 0)},
+                {"status": "inactive", "perangkat_keluar": user.get("sessions_revoked", 0)},
                 scope_entity_id=user.get("home_entity_id", ""))
     out = (await svc.enrich_users([user]))[0]
     out["sessions_revoked"] = user.get("sessions_revoked", 0)
@@ -257,7 +256,7 @@ async def reset_password(user_id: str, body: UserResetPasswordBody,
     result = await svc.reset_password(user_id, body.new_password)
     # Password TIDAK pernah masuk jejak audit — hanya faktanya.
     await audit(actor["name"], "user_password_reset", "user", user_id,
-                {"sessions_revoked": result["sessions_revoked"]},
+                {"perangkat_keluar": result["sessions_revoked"]},
                 scope_entity_id=user.get("home_entity_id", ""))
     return result
 
@@ -271,7 +270,7 @@ async def revoke_sessions(user_id: str, request: Request) -> Dict[str, Any]:
     await assert_can_manage_account(actor, target_user=user)
     revoked = await svc.revoke_sessions(user_id, "dicabut admin")
     await audit(actor["name"], "user_sessions_revoked", "user", user_id,
-                {"sessions_revoked": revoked},
+                {"perangkat_keluar": revoked},
                 scope_entity_id=user.get("home_entity_id", ""))
     return {"user_id": user_id, "sessions_revoked": revoked,
             "message": f"{revoked} sesi dicabut — pengguna harus masuk lagi."}

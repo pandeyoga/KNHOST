@@ -84,9 +84,9 @@ class TestHppEnrich:
         assert all("_id" not in p for p in _products(admin))
 
 
-# ── (2) PATCH harga_pokok diabaikan ──────────────────────────────────────
-class TestPatchIgnoresHargaPokok:
-    def test_patch_harga_pokok_ignored(self, admin):
+# ── (2) PATCH harga_pokok ditolak dengan sebabnya (G1-H; dulu 200 tanpa menyimpan) ──
+class TestPatchRejectsHargaPokok:
+    def test_patch_harga_pokok_ditolak(self, admin):
         before = _find(_products(admin), "id", TARGET)
         assert before, f"{TARGET} tidak ditemukan"
         hp_before = float(before.get("harga_pokok") or 0)
@@ -94,9 +94,8 @@ class TestPatchIgnoresHargaPokok:
 
         r = admin.patch(f"{BASE_URL}/api/products/{TARGET}",
                         json={"data": {"harga_pokok": 999}}, timeout=60)
-        assert r.status_code == 200, f"PATCH → {r.status_code} {r.text[:300]}"
-        assert float(r.json().get("harga_pokok") or 0) == hp_before, \
-            f"respons PATCH mengubah harga_pokok → {r.json().get('harga_pokok')}"
+        assert r.status_code == 400, f"PATCH → {r.status_code} {r.text[:300]}"
+        assert "HPP perkiraan" in r.json()["detail"], r.text[:300]
 
         after = _find(_products(admin), "id", TARGET)
         assert float(after.get("harga_pokok") or 0) == hp_before, \

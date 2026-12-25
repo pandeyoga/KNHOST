@@ -143,6 +143,8 @@ DOOR_QUEUE: Dict[str, str] = {
     "internal_requests.py::/api/internal-requests/{req_id}/reject": "internal_request",
     "landed_cost.py::/api/landed-costs/{voucher_id}/approve": "landed_cost",
     "landed_cost.py::/api/landed-costs/{voucher_id}/reject": "landed_cost",
+    "makloon_orders.py::/api/makloon-orders/{mko_id}/approve": "makloon_order",   # G1-H, batas persetujuan order
+    "makloon_orders.py::/api/makloon-orders/{mko_id}/reject": "makloon_order",
     "makloon_orders.py::/api/makloon-orders/{mko_id}/claim/approve": "makloon_claim",
     "makloon_orders.py::/api/makloon-orders/{mko_id}/claim/reject": "makloon_claim",
     "period_unlocks.py::/api/finance/period-unlocks/{plu_id}/approve": "period_unlock",
@@ -532,7 +534,7 @@ def check_kinds(g: Guard, queue_keys: Set[str], kind_queue: Dict[str, str]) -> N
 def kinds_from_backend() -> Dict[str, str]:
     sys.path.insert(0, str(ROOT / "backend"))
     from approval_kinds import APPROVAL_KINDS  # noqa: PLC0415
-    return {k: v["queue_key"] for k, v in APPROVAL_KINDS.items()}
+    return {f"{k} ({q})" if q != v["queue_key"] else k: q for k, v in APPROVAL_KINDS.items() for q in (v["queue_key"], *v["antrean_lain"])}
 
 
 # ─── Bukti-merah (self-test) ─────────────────────────────────────────────────

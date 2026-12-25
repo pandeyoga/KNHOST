@@ -189,12 +189,18 @@ async def request_unlock(*, period_type: str, period_key: str, entity_id: str,
     return safe_doc(doc)
 
 
+def _sudah(rec: Dict[str, Any]) -> str:
+    kata = {"approved": "disetujui", "rejected": "ditolak"}.get(rec.get("status"), "ditutup kembali")
+    oleh = {"disetujui": rec.get("approved_by"), "ditolak": rec.get("rejected_by")}.get(kata)
+    return f"Usul buka periode ini sudah {kata}{' oleh ' + oleh if oleh else ''}, jadi putusan Anda tidak disimpan. Muat ulang."
+
+
 async def approve_request(plu_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     rec = await db[COLL].find_one({"id": plu_id}, {"_id": 0})
     if not rec:
         raise ValueError("Usul buka periode tidak ditemukan.")
     if rec.get("status") != "pending":
-        raise ValueError(f"Usul ini berstatus '{rec.get('status')}' — hanya usul 'pending' yang bisa disetujui.")
+        raise DecisionConflict(_sudah(rec))
     # KF-T6 — pengusul ≠ penyetuju dari `kontrol.buka_periode.*` (bawaan SATU orang — keputusan pemilik; 403 bila 2).
     from services import dual_control as _dc
     kontrol = await _dc.tolak_bila_pelaku_sama("buka_periode", rec, actor, rec.get("entity_id", ""),
@@ -228,7 +234,7 @@ async def reject_request(plu_id: str, actor: Dict[str, Any], reason: str = "") -
     if not rec:
         raise ValueError("Usul buka periode tidak ditemukan.")
     if rec.get("status") != "pending":
-        raise ValueError("Hanya usul 'pending' yang bisa ditolak.")
+        raise DecisionConflict(_sudah(rec))
     won = await db[COLL].find_one_and_update(
         {"id": plu_id, "status": "pending"},
         {"$set": {"status": "rejected", "reject_reason": (reason or "").strip(),

@@ -106,7 +106,9 @@ def list_filter(status: str) -> Dict[str, Any]:
     diminta = [s for s in str(status or "").split(",") if s]
     if diminta:
         qc2["status"] = {"$in": diminta}
-    return {"$or": [{"flow": {"$ne": qflow.QC2}, "status": list_status(status)}, qc2]}
+    from services.posisi_retur_saring import saring_pulang_lama   # G4-B — ditolak di truk: diterima dulu lalu dikembalikan
+    pulang = {"$and": [saring_pulang_lama(), {"flow": {"$ne": qflow.QC2}}, *([{"status": {"$in": diminta}}] if diminta else [])]}
+    return {"$or": [{"flow": {"$ne": qflow.QC2}, "status": list_status(status)}, qc2, pulang]}
 
 
 def detail_allowed(doc: Dict[str, Any]) -> bool:
@@ -116,7 +118,8 @@ def detail_allowed(doc: Dict[str, Any]) -> bool:
         counts = doc.get("goods_counts") or {}
         return (doc.get("goods_stage") in QC2_STAGES or any(int(counts.get(s) or 0) > 0 for s in QC2_STAGES)
                 or int(doc.get("goods_return_pending") or 0) > 0)
-    return doc.get("status") in DETAIL_STATES
+    from services.posisi_retur import pulang_lama
+    return doc.get("status") in DETAIL_STATES or pulang_lama(doc)
 
 
 def assert_open_for_operator(doc: Dict[str, Any]) -> None:

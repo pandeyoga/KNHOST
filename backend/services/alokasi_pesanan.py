@@ -489,16 +489,16 @@ _MENGUBAH_JANJI = {"backorders", "fulfillment_method", "fulfillment_site_id", "f
 
 
 async def simpan_pesanan(saring: Dict[str, Any], ubah: Dict[str, Any], *, aktor: Any = None,
-                         catatan: str = "") -> Optional[Dict[str, Any]]:
+                         catatan: str = "", hanya_dari: Any = pintu_status._BEBAS) -> Optional[Dict[str, Any]]:
     """Tulis satu pesanan yang kekurangannya ikut berubah → pesanan sesudahnya (None = tidak ada yang cocok, tidak ada yang
     ditulis). Baris kekurangan yang dihapus, terisi, ditutup, atau mengecil melepas roll tahanannya di sini, supaya tidak
     ada jalan yang lupa (dulu Ubah Pesanan dan Ganti Roll meninggalkan roll tertahan). G5-B — ikatan kedatangannya dan
-    ikatan pesanan LAIN atas barang yang sama ikut dihitung ulang (`bagikan_ulang`)."""
+    ikatan pesanan LAIN atas barang yang sama ikut dihitung ulang (`bagikan_ulang`). `hanya_dari`: lihat `pintu_status`."""
     from services.backorder_service import ACTIVE
     isi = ubah.get("$set") or {}
     berubah = bool(_MENGUBAH_JANJI & isi.keys()) or (isi.get("status") or ACTIVE[0]) not in ACTIVE
     dulu = await db.sales_orders.find_one(saring, {"_id": 0, "items.product_id": 1, "backorders.product_id": 1}) if berubah else None
-    order = await pintu_status.ambil("sales_orders", saring, ubah, aktor=aktor, catatan=catatan)
+    order = await pintu_status.ambil("sales_orders", saring, ubah, aktor=aktor, catatan=catatan, hanya_dari=hanya_dari)
     if order and berubah:
         await rapikan_tahanan(order)
         await bagikan_ulang(order, dulu)

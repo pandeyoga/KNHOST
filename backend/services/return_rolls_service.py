@@ -1,5 +1,5 @@
 """L08 LN-080 — retur hanya dari barang yang BENAR-BENAR terkirim (roll per SJ) + batas kumulatif atomik per SO."""
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Tuple
 
@@ -332,10 +332,12 @@ async def decide_rolls(ret: Dict[str, Any], decisions: List[Dict[str, Any]], act
                     "reject_reason": f"Semua roll klaim ditolak: {rejected_summary(log)}"})
         from services import sales_return_transition as _srt   # FIX-6 — jejak status_history
         ops["$push"] = {"status_history": _srt.history_entry(st.REJECTED, who, upd["reject_reason"], "decide_rolls")}
-    res = await pintu_status.tulis("sales_returns", {"id": ret["id"], "status": ret["status"]}, ops, aktor=actor,
-                                   catatan=upd.get("reject_reason", ""))
-    if not res.matched_count:
-        raise ValueError("Retur baru saja berubah oleh pengguna lain — muat ulang lalu ulangi keputusan.")
+    from services import ongkir_retur_niat as _ongkir   # G4-B — semua roll ditolak: ongkirnya ikut diputus
+    async with (_ongkir.penolakan(ret, f"Retur {ret.get('number', '')} ditolak", actor) if upd.get("reject_reason") else nullcontext()):
+        res = await pintu_status.tulis("sales_returns", {"id": ret["id"], "status": ret["status"]}, ops, aktor=actor,
+                                       catatan=upd.get("reject_reason", ""))
+        if not res.matched_count:
+            raise ValueError("Retur baru saja berubah oleh pengguna lain — muat ulang lalu ulangi keputusan.")
     fresh = await db.sales_returns.find_one({"id": ret["id"]}, {"_id": 0})
     # FIX-6 (D5) — roll klaim DITOLAK yang sudah masuk karantina retur saat dipindai → dibalik (tetap milik pelanggan).
     rejected_ids = [x["roll_id"] for x in log if x["decision"] == "reject"]
