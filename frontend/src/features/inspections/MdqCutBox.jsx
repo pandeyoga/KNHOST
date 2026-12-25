@@ -2,10 +2,12 @@ import { useState } from "react";
 import Button from "../../components/Button";
 import { Bagian, Isian } from "../purchasing/daftarBagian";
 import axios, { API } from "../../services/apiClient";
+import { apiErrorText } from "../../utils/apiError";
+import { formatQty } from "../../utils/formatters";
 
 /** L04 LN-042 — potong uji MD Quality (default 0,25 yard) = mutasi pemakaian; roll kg wajib berat aktual. */
 export default function MdqCutBox({ doc, line, onDone }) {
-  const [yard, setYard] = useState("0.25");
+  const [yard, setYard] = useState("0,25");
   const [kg, setKg] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
@@ -14,7 +16,7 @@ export default function MdqCutBox({ doc, line, onDone }) {
   if (!line.roll_id) return null;
   const cutInfo = line.mdq_cut || done;
   if (cutInfo) {
-    return <p className="text-fs-14 text-kn-text-2" data-testid="mdq-cut-done">Sudah dipotong untuk contoh {cutInfo.qty} {cutInfo.unit} oleh {cutInfo.by}.</p>;
+    return <p className="text-fs-14 text-kn-text-2" data-testid="mdq-cut-done">Sudah dipotong untuk contoh {formatQty(cutInfo.qty)} {cutInfo.unit} oleh {cutInfo.by}.</p>;
   }
   const submit = async () => {
     setBusy(true); setMsg("");
@@ -25,7 +27,7 @@ export default function MdqCutBox({ doc, line, onDone }) {
       });
       setDone(data);
       onDone?.();
-    } catch (e) { setMsg(e.response?.data?.detail || "Potongan belum tercatat. Coba lagi."); }
+    } catch (e) { setMsg(apiErrorText(e, "Potongan belum tercatat. Coba lagi.")); }
     finally { setBusy(false); }
   };
   return (

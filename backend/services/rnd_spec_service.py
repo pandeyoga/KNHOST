@@ -22,6 +22,7 @@ from services import pintu_status
 from services import doc_refs_service as refs
 from services import rnd_gate
 from services import base_fabric
+from services.uom_service import lebar_meter
 from services import line_scope as _lines      # FASE L — satu pintu normalisasi lini
 
 COLL = "md_specs"
@@ -155,7 +156,7 @@ def _product_draft(spec: Dict[str, Any], sku: str, name: str, price: float) -> D
         "stage": t.get("stage") or "finished",
         "fabric_type": t.get("fabric_type") or "",
         "gramasi": t.get("gramasi"),
-        "lebar": (float(t['lebar']) / 100 if t.get('lebar') is not None else None),  # R&D cm -> product master meter
+        "lebar": lebar_meter(t.get("lebar")),  # R&D cm -> product master meter
         "yarn_count": t.get("yarn_count") or "",
         "yarn_count_system": t.get("yarn_count_system") or "",
         "yarn_material": t.get("yarn_material") or "",

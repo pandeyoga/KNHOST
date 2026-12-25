@@ -44,12 +44,14 @@ export default function Rak({ muatan, selesaiMuatan }) {
     setRoll(r); setSaran([]);
     axios.get(`${API}/inventory/putaway/suggest`, { params: { roll_id: r.id, limit: 4 } }).then((d) => setSaran(d.data.suggestions || [])).catch(() => {});
   };
+  // Rak roll menurut layar ini, ikut dikirim: taruhan yang lama tersimpan di HP tidak memindahkan roll yang sudah ditaruh orang lain.
+  const rakDilihat = (r) => ("bin_id" in r ? r.bin_id || "" : antre.baris.some((x) => x.id === r.id) ? "" : undefined);
   const penuh = useRef(false);
   const pindai = usePindai({
     cocokAntre: (it) => (String(it.url).endsWith("/inventory/putaway") ? it.data?.roll_id : ""),
     nama: (_k, t) => t.roll.roll_no,
     sudah: (_k, t) => (sudah.some((x) => x.id === t.roll.id && x.rak === t.rak.code) ? `${t.roll.roll_no} sudah di rak ${t.rak.code}` : ""),
-    kirim: (_k, t) => ({ url: `${API}/inventory/putaway`, data: { roll_id: t.roll.id, bin_id: t.rak.bin_id, ...(t.alasan ? { override_reason: t.alasan } : {}) }, label: `Taruh ${t.roll.roll_no} di rak ${t.rak.code}` }),
+    kirim: (_k, t) => ({ url: `${API}/inventory/putaway`, data: { roll_id: t.roll.id, bin_id: t.rak.bin_id, seen_bin_id: rakDilihat(t.roll), ...(t.alasan ? { override_reason: t.alasan } : {}) }, label: `Taruh ${t.roll.roll_no} di rak ${t.rak.code}` }),
     berhasil: (_d, _k, t) => { antre.muat({ quiet: true }); return { teks: `${t.roll.roll_no} di rak ${t.rak.code}` }; },
     gagal: (e) => { penuh.current = e.response?.data?.detail?.code === "BIN_CAPACITY_FULL"; return { jenis: "gagal", teks: penuh.current ? "Rak ini sudah penuh" : apiErrorText(e, "Belum berhasil. Coba lagi.") }; },
   });
@@ -70,7 +72,7 @@ export default function Rak({ muatan, selesaiMuatan }) {
     const dekat = [...(titipan?.rolls || []), ...antre.baris].find((r) => samaKode(r.roll_no, kode));
     if (dekat) return { ...dekat, warehouse_id: dekat.warehouse_id || kerja.id };
     const { data } = await axios.get(`${API}/wms/hp/kartu-roll`, { params: { code: kode, record: true } });
-    return { ...data.roll, product_name: data.product_name, rak: data.rak };
+    return { ...data.roll, bin_id: data.roll.bin_id || "", product_name: data.product_name, rak: data.rak };
   };
   const baca = async (kode) => {
     const b = rak.get(kode.trim().toUpperCase());
