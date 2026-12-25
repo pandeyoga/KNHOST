@@ -30,7 +30,7 @@ export default function PindahPrinterModal({ job, onClose, onDone }) {
     } catch (e) { setErr(apiErrorText(e, "Label belum bisa dipindah.")); setSibuk(false); } finally { jalan.current = false; }
   };
   return (
-    <FormModal open onClose={onClose} title={`Pindah printer — ${job.job_number || "antrean"}`} icon={ArrowRightLeft} testId="pindah-printer"
+    <FormModal open onClose={onClose} title={`Pindah printer ${job.job_number || ""}`.trim()} icon={ArrowRightLeft} testId="pindah-printer"
       subtitle={job.target_device_name ? `Sekarang menunggu di ${job.target_device_name}` : "Sekarang menunggu printer di gudang roll"}
       onSubmit={kirim} submitLabel="Pindahkan" submitDisabled={!tujuan.printerId} busy={sibuk} error={err} submitTestId="pindah-printer-kirim">
       <PilihPrinter tujuan={tujuan} testId="pindah-printer-pilih" label="Pindah ke printer" disabled={sibuk}

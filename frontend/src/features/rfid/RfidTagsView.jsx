@@ -1,25 +1,32 @@
+/** Tag RFID: roll bertag dan belum bertag, cetak & verifikasi, antrean printer, ganti tag. Memasang tag tidak mengubah stok. */
 import { useEffect, useRef, useState } from "react";
-import { Tag, RefreshCw, Trash2, Zap, Boxes, Radio, PackageSearch, Printer } from "lucide-react";
-import KNSelect from "../../components/KNSelect";
+import { Printer, Tag, Trash2, Zap } from "lucide-react";
+import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
-import useListSearch from "@/hooks/useListSearch";
-import axios, { API } from "../../services/apiClient";
-import { q, fmtTime, Stat, EmptyBox, SectionCard, RfidHeader, useWarehouses } from "./rfidShared";
+import ExportMenu from "../../components/ExportMenu";   // FIX-4: tombol baku Unduh (Excel/CSV, Pusat Export)
+import KNSelect from "../../components/KNSelect";
+import ListToolbar from "../../components/ListToolbar";
 import PageTabs from "../../components/PageTabs";
 import ResponsiveTable from "../../components/ResponsiveTable";
-import RfidPrintVerifyPanel from "./RfidPrintVerifyPanel";
-import PrinterQueuePanel from "./PrinterQueuePanel";
-import RetagRollsPanel from "./RetagRollsPanel";   // KODE Task 8 — ganti tag massal roll bertag
-import { RollTagActionModal } from "./PrinterModals";
+import RowMenu from "../../components/RowMenu";
+import SearchInput from "../../components/SearchInput";
 import { canCurrent } from "../../config/roles";
-import { reprintRollLabel } from "../../utils/rollLabels";
+import useListSearch from "../../hooks/useListSearch";
+import { LIVE_HEAVY_MIN_MS } from "../../hooks/useLive";
+import { liveLimit } from "../../hooks/useLiveList";
+import axios, { API } from "../../services/apiClient";
 import { askConfirm } from "../../services/confirmService";
 import { docStatusLabel } from "../../utils/docStatus";
-import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
+import { notifySuccess } from "../../utils/feedback";
+import { formatQty } from "../../utils/formatters";
+import { reprintRollLabel } from "../../utils/rollLabels";
 import ListLimitNote from "../wms/ListLimitNote";   // FIX-5 (B3b LST-01)
-import { liveLimit } from "../../hooks/useLiveList";
-import { LIVE_HEAVY_MIN_MS } from "../../hooks/useLive";
-import { RFID_TOPICS, useRfidLive, useTurnLoader } from "./useRfidLive";   // DS-T17 — data seketika
+import PrinterQueuePanel from "./PrinterQueuePanel";
+import { RollTagActionModal } from "./PrinterModals";
+import RetagRollsPanel from "./RetagRollsPanel";   // KODE Task 8: ganti tag massal roll bertag
+import RfidPrintVerifyPanel from "./RfidPrintVerifyPanel";
+import { fmtTime, RfidHeader, useWarehouses } from "./rfidShared";
+import { RFID_TOPICS, useRfidLive, useTurnLoader } from "./useRfidLive";   // DS-T17: data seketika
 
 export default function RfidTagsView({ currentUser, selectedEntity }) {
   const [tab, setTab] = useState("tags");
@@ -29,19 +36,18 @@ export default function RfidTagsView({ currentUser, selectedEntity }) {
   // FIX-5 (B3b LST-01) — label tab dulu "(1000)" = panjang potongan server; kini jumlah sungguhan + "Muat berikutnya".
   const [tagMeta, setTagMeta] = useState(null);
   const [tagMoreBusy, setTagMoreBusy] = useState(false);
-  const srch = useListSearch(tags, null, { testId: "rfid-tags", placeholder: "Cari EPC / SKU / produk / roll…" });
+  const srch = useListSearch(tags, null, { testId: "rfid-tags" });
   const [untagged, setUntagged] = useState([]);
   const [untagMeta, setUntagMeta] = useState(null);   // FIX-7 (B3b LST-01) — jumlah sungguhan roll belum ber-tag
   const [untagMoreBusy, setUntagMoreBusy] = useState(false);
   // UAT 24 Okt (audit UI tahap 2) — tab Belum Ber-tag dulu merender 500 kartu sekaligus tanpa cari/paginasi.
-  const srchU = useListSearch(untagged, ["roll_no", "sku", "product_name", "lot"], { testId: "rfid-untagged", placeholder: "Cari roll / SKU / produk / lot…" });
+  const srchU = useListSearch(untagged, ["roll_no", "sku", "product_name", "lot"], { testId: "rfid-untagged" });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);   // galat MUAT (`useTurnLoader`): dihapus muat yang berhasil
   // Ulasan akhir I3 — galat AKSI (cetak label, encode, pensiun, muat berikutnya): tetap tampil sampai ditutup atau aksi
   // berikutnya; muat diam per sinyal tidak menghapusnya.
   const [aksiError, setAksiError] = useState(null);
-  const [msg, setMsg] = useState("");
   // PREP-F — cetak ulang teks (EPC tetap) vs ganti tag (EPC baru) untuk tag aktif; tombol mengikuti izin.
   const [tagAction, setTagAction] = useState(null);
   const canTagAction = canCurrent("wms", "print") || canCurrent("wms", "approve");
@@ -53,7 +59,7 @@ export default function RfidTagsView({ currentUser, selectedEntity }) {
       const { data } = await axios.get(`${API}/rfid/lookup`, { params: { code, record: false } });
       await reprintRollLabel(data.roll, data.product_name);
       const { data: p } = await axios.post(`${API}/rfid/rolls/${data.roll.id}/label-prints`, { channel: "browser" });
-      setMsg(`Label ${data.roll?.roll_no} dicetak (cetak ke-${p.print_seq}${p.reprint ? ", ulang" : ""}) · qty terkini ${p.qty} ${p.unit || ""}${p.epc ? ` · EPC tetap ${p.epc}` : ""}.`);
+      notifySuccess(`Label ${data.roll?.roll_no} dicetak`, `Cetak ke-${p.print_seq}, isi ${formatQty(p.qty)} ${p.unit || ""}.`);
     }
     catch (e) { setAksiError(e); } finally { setBusy(false); }
   };
@@ -85,8 +91,7 @@ export default function RfidTagsView({ currentUser, selectedEntity }) {
         shown: (u.data.rolls || []).length, skip: 0 } : null);
     }
   };
-  const load = useTurnLoader(ambil, terapkan, { setBusy: setLoading, setError,
-    formatError: (e) => e.response?.data?.detail || e.message || "Gagal memuat data RFID" });
+  const load = useTurnLoader(ambil, terapkan, { setBusy: setLoading, setError });
   useEffect(() => { load(); }, [whId, selectedEntity]); // eslint-disable-line
   useRfidLive(RFID_TOPICS.tags, load, { minIntervalMs: LIVE_HEAVY_MIN_MS });
   // Tab berganti ke daftar yang tadinya dilewati muat diam → segarkan diam sekali.
@@ -118,11 +123,10 @@ export default function RfidTagsView({ currentUser, selectedEntity }) {
     } catch (e) { setAksiError(e.response?.data?.detail || e.message || "Gagal memuat roll"); } finally { setUntagMoreBusy(false); }
   };
 
-  const flash = (m) => { setMsg(m); setTimeout(() => setMsg(""), 2500); };
   const encode = async (rollId) => {
     setBusy(true); setAksiError(null);
-    try { await axios.post(`${API}/rfid/tags/encode`, { roll_id: rollId }); flash("Tag RFID ter-encode."); await load(); }
-    catch (e) { setAksiError(e.response?.data?.detail || "Gagal encode tag"); } finally { setBusy(false); }
+    try { await axios.post(`${API}/rfid/tags/encode`, { roll_id: rollId }); notifySuccess("Tag dipasang", "Roll sudah punya tag."); await load(); }
+    catch (e) { setAksiError(e.response?.data?.detail || "Gagal memasang tag"); } finally { setBusy(false); }
   };
   // UAT 24 Okt (audit UI tahap 2) — Auto-Encode & Pensiunkan dulu langsung POST/DELETE sekali klik (aksi massal
   // tak bisa dibatalkan). Server meng-encode paling banyak 200 roll per klik (rfid_service.auto_encode cap=200).
@@ -132,55 +136,45 @@ export default function RfidTagsView({ currentUser, selectedEntity }) {
     const n = Math.min(total, 200);
     const totalTxt = total >= 5000 ? "5.000+" : total.toLocaleString("id-ID");
     if (!(await askConfirm({
-      title: `Encode otomatis ${n.toLocaleString("id-ID")} roll di ${whName}?`,
-      message: `Tag RFID baru dibuat untuk setiap roll tanpa tag (paling banyak 200 roll per klik; ${totalTxt} roll belum ber-tag). Encode massal tidak bisa dibatalkan sekaligus — tiap tag harus dipensiunkan satu per satu.`,
-      danger: true, confirmLabel: "Encode otomatis",
+      title: `Pasang tag otomatis untuk ${n.toLocaleString("id-ID")} roll di ${whName}?`,
+      message: `Tag baru dibuat untuk roll yang belum punya, paling banyak 200 roll sekali klik (${totalTxt} roll belum bertag). Pembatalannya hanya satu per satu.`,
+      danger: true, confirmLabel: "Pasang tag",
     }))) return;
     setBusy(true); setAksiError(null);
-    try { const r = await axios.post(`${API}/rfid/tags/auto-encode`, { warehouse_id: whId || null }); flash(`${r.data.encoded} roll ter-encode otomatis.`); await load(); }
-    catch (e) { setAksiError(e.response?.data?.detail || "Gagal encode otomatis"); } finally { setBusy(false); }
+    try { const r = await axios.post(`${API}/rfid/tags/auto-encode`, { warehouse_id: whId || null }); notifySuccess("Tag dipasang", `${r.data.encoded} roll sekarang punya tag.`); await load(); }
+    catch (e) { setAksiError(e.response?.data?.detail || "Gagal memasang tag otomatis"); } finally { setBusy(false); }
   };
   const retire = async (t) => {
     if (!(await askConfirm({
-      title: `Pensiunkan tag ${t.epc}?`,
-      message: `Tag dilepas dari roll ${t.roll_no || "—"}${t.product_name ? ` (${t.product_name})` : ""}; roll kembali ke daftar Belum Ber-tag.`,
-      danger: true, confirmLabel: "Pensiunkan",
+      title: `Lepas tag roll ${t.roll_no || ""}?`,
+      message: `Tag ${t.epc} tidak dipakai lagi. Roll${t.product_name ? ` ${t.product_name}` : ""} kembali ke daftar Belum bertag.`,
+      danger: true, confirmLabel: "Lepas tag",
     }))) return;
     setBusy(true); setAksiError(null);
-    try { await axios.delete(`${API}/rfid/tags/${t.id}`); flash("Tag dipensiunkan (roll kembali tanpa tag)."); await load(); }
-    catch (e) { setAksiError(e.response?.data?.detail || "Gagal memensiunkan tag"); } finally { setBusy(false); }
+    try { await axios.delete(`${API}/rfid/tags/${t.id}`); notifySuccess("Tag dilepas", "Roll kembali tanpa tag."); await load(); }
+    catch (e) { setAksiError(e.response?.data?.detail || "Gagal melepas tag"); } finally { setBusy(false); }
   };
 
+  const nTag = tagMeta?.total ?? tags.length;
+  const nBelum = summary?.untagged_rolls ?? untagged.length;
+  // Audit UI 095: server menghitung paling banyak 5.000 roll (rfid_service.summary) → "5.000+", bukan angka pasti.
+  const teksBelum = nBelum >= 5000 ? "5.000+" : formatQty(nBelum);
+  const gudang = whId && ["warehouse_id", "eq", whId];
+
   return (
-    <div data-testid="rfid-tags-view" className="space-y-4">
-      <RfidHeader icon={Tag} testId="rfid-tags-header" title="Tag RFID" subtitle="Pasangkan (encode) tag EPC ke roll fisik. Memasang tag tidak mengubah stok.">
-        <KNSelect data-testid="rfid-tags-wh" value={whId} onValueChange={setWhId} options={whOpts}
-          className="field !py-1 !px-2 text-[12px] w-auto" placeholder="Gudang" />
-        <button type="button" data-testid="rfid-tags-refresh" onClick={load} className="secondary-button">
-          <RefreshCw size={14} className={loading ? "animate-spin" : ""} /> Muat ulang
-        </button>
+    <div data-testid="rfid-tags-view" className="space-y-3">
+      <RfidHeader icon={Tag} testId="rfid-tags-header" title="Tag RFID" subtitle="Memasang tag ke roll tidak mengubah stok.">
+        <KNSelect data-testid="rfid-tags-wh" value={whId} onValueChange={setWhId} options={whOpts} className="field min-w-[200px]" placeholder="Gudang" aria-label="Gudang" />
       </RfidHeader>
-
-      {error && <ErrorNotice message={error} onRetry={load} />}
       {aksiError && <ErrorNotice message={aksiError} onDismiss={() => setAksiError(null)} testId="rfid-tags-action-error" />}
-      {msg && <div className="rounded-lg bg-[#E7F7EC] text-[#1B7E3B] text-[12px] font-semibold px-3 py-2">{msg}</div>}
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Stat icon={Tag} label="Total Tag" value={summary?.tags_total ?? 0} color="#0058CC" loading={loading} testId="rfid-stat-total" />
-        <Stat icon={Radio} label="Tag Aktif" value={summary?.tags_active ?? 0} color="#34C759" loading={loading} testId="rfid-stat-active" />
-        {/* Audit UI 095 — server menghitung paling banyak 5.000 roll (rfid_service.summary); tandai "5.000+" agar tidak terbaca sebagai angka pasti. */}
-        <Stat icon={Boxes} label="Roll Belum Ber-tag" value={(summary?.untagged_rolls ?? 0) >= 5000 ? "5.000+" : (summary?.untagged_rolls ?? 0).toLocaleString("id-ID")} color="#FF9500" loading={loading} testId="rfid-stat-untagged" />
-        <Stat icon={PackageSearch} label="Pembaca Aktif" value={`${summary?.devices_online ?? 0}/${summary?.devices_total ?? 0}`} color="#5856D6" loading={loading} />
-      </div>
-
-      {/* Fase 4 · R3 (L-01/L-02) — tab buatan sendiri (TabBtn) → PageTabs baku; testid `rfid-tab-*` tetap. */}
+      {/* Fase 4 · R3 (L-01/L-02): tab baku; testid `rfid-tab-*` tetap. */}
       <PageTabs value={tab} onChange={setTab} testId="rfid-tab" ariaLabel="Tag RFID" tabs={[
-        { key: "tags", label: `Tag Aktif${(tagMeta?.total ?? tags.length) ? ` (${(tagMeta?.total ?? tags.length).toLocaleString("id-ID")})` : ""}` },
-        { key: "untagged", label: `Belum Ber-tag${untagged.length ? ` (${(summary?.untagged_rolls ?? 0) > untagged.length ? `${untagged.length} dari ${summary.untagged_rolls >= 5000 ? "5.000+" : summary.untagged_rolls.toLocaleString("id-ID")}` : untagged.length})` : ""}` },
+        { key: "tags", label: "Sudah bertag", count: loading ? undefined : formatQty(nTag) },
+        { key: "untagged", label: "Belum bertag", count: loading ? undefined : teksBelum },
         { key: "print", label: "Cetak & Verifikasi" },
         { key: "printers", label: "Antrean Printer" },
-        // KODE Task 8 — cari roll bertag RFID hidup → ganti tag (EPC baru) massal, satu job (izin wms.approve)
-        ...(canCurrent("wms", "approve") ? [{ key: "retag", label: "Ganti Tag (EPC baru)" }] : []),
+        ...(canCurrent("wms", "approve") ? [{ key: "retag", label: "Ganti Tag" }] : []),
       ]} />
 
       {tab === "print" ? (
@@ -190,85 +184,59 @@ export default function RfidTagsView({ currentUser, selectedEntity }) {
       ) : tab === "retag" ? (
         <RetagRollsPanel whId={whId} />
       ) : tab === "tags" ? (
-        <SectionCard title="Daftar Tag RFID Aktif" right={
-          <ExportMenu dataset="rfid_tags" label="tag-rfid-aktif" testId="rfid-tags-export" search={srch.q}
-            filters={[["status", "eq", "active"], whId && ["warehouse_id", "eq", whId]]} sort={[{ key: "encoded_at", dir: "desc" }]} />}>
-          {srch.searchBox}
-          <ListLimitNote meta={tagMeta} noun="tag" onMore={loadMoreTags} loading={tagMoreBusy}
-            hint="pencarian di sini hanya mencakup tag yang sudah dimuat." testId="rfid-tags-limit" />
-          {/* Fase 4 · R3 (L-07) — `<table>` mentah → ResponsiveTable (`.data-table` di desktop, kartu di HP 390 px);
-              testid baris `rfid-tag-row-<id>` & pager `rfid-tags-pager` tetap. */}
-          {loading ? <div className="h-16 bg-[#F5F5F7] rounded animate-pulse" />
-            : srch.shown.length === 0 ? <EmptyBox icon={Tag} text="Belum ada tag aktif. Encode roll di tab 'Belum Ber-tag'." />
-              : (
-                <ResponsiveTable testId="rfid-tag" rows={srch.pageRows} rowKey="id" footer={srch.pager}
-                  columns={[
-                    { key: "epc", header: "EPC", mobile: "title", className: "font-mono font-semibold text-[11px]" },
-                    { key: "sku", header: "SKU", mobile: "subtitle" },
-                    { key: "product_name", header: "Produk", priority: 1 },
-                    { key: "roll", header: "Roll / Lot", priority: 2, render: (t) => `${t.roll_no} · ${t.lot || "—"}` },
-                    { key: "last_seen", header: "Terakhir Terbaca", priority: 3, className: "text-[#6B6B73]",
-                      render: (t) => (t.last_seen_at ? `${fmtTime(t.last_seen_at)} @ ${t.last_seen_location || "?"}` : "belum terbaca") },
-                  ]}
-                  actions={(t) => (
-                    <span className="inline-flex justify-end gap-1 whitespace-nowrap">
-                      <button type="button" data-testid={`rfid-reprint-${t.id}`} disabled={busy} onClick={() => reprintByCode(t.roll_id || t.roll_no)}
-                        className="inline-flex items-center gap-1 text-[#0058CC] hover:bg-[#EAF2FF] rounded px-2 py-1 disabled:opacity-40" title="Cetak ulang label QR">
-                        <Printer size={13} /> Label
-                      </button>
-                      {canTagAction && (
-                        <button type="button" data-testid={`rfid-tag-action-${t.id}`} disabled={busy}
-                          onClick={() => setTagAction({ roll_id: t.roll_id, roll_no: t.roll_no, epc: t.epc })}
-                          className="inline-flex items-center gap-1 text-[#0058CC] hover:bg-[#EAF2FF] rounded px-2 py-1 disabled:opacity-40"
-                          title="Cetak ulang teks label / ganti tag RFID">
-                          <Tag size={13} /> Ganti/Cetak
-                        </button>)}
-                      <button type="button" data-testid={`rfid-retire-${t.id}`} disabled={busy} onClick={() => retire(t)}
-                        className="inline-flex items-center gap-1 text-[#C0341D] hover:bg-[#FBE9E7] rounded px-2 py-1 disabled:opacity-40">
-                        <Trash2 size={13} /> Pensiunkan
-                      </button>
-                    </span>
-                  )} />
-              )}
-        </SectionCard>
+        <section className="space-y-2">
+          <ListToolbar testId="rfid-tags-toolbar" count={loading ? "" : `${formatQty(srch.q ? srch.shown.length : nTag)} tag`} actions={(
+            <ExportMenu dataset="rfid_tags" label="tag-rfid-aktif" testId="rfid-tags-export" search={srch.q} filters={[["status", "eq", "active"], gudang]} sort={[{ key: "encoded_at", dir: "desc" }]} />
+          )}>
+            <SearchInput value={srch.q} onChange={srch.setQ} placeholder="Cari roll, barang, lot, atau kode tag" testId="rfid-tags-search" />
+            {summary && <span className="text-fs-13 text-kn-text-2" data-testid="rfid-stat">{formatQty(summary.tags_total ?? 0)} tag pernah dibuat{summary.devices_total ? `, ${summary.devices_online ?? 0} dari ${summary.devices_total} pembaca hidup` : ""}</span>}
+          </ListToolbar>
+          <ListLimitNote meta={tagMeta} noun="tag" onMore={loadMoreTags} loading={tagMoreBusy} hint="pencarian hanya mencakup tag yang sudah dimuat." testId="rfid-tags-limit" />
+          <ResponsiveTable testId="rfid-tag" rows={srch.pageRows} rowKey="id" footer={srch.pager} what="tag" loading={loading} error={error} onRetry={load} filtered={!!srch.q} onReset={() => srch.setQ("")}
+            empty="Belum ada tag aktif. Pasang tag di tab Belum bertag." columns={[
+              { key: "roll_no", header: "Roll", render: (t) => <b>{t.roll_no}</b> },
+              { key: "product_name", header: "Barang", mobile: "subtitle", lebar: 280, render: (t) => <span title={t.sku}>{t.product_name || t.sku}</span> },
+              { key: "lot", header: "Lot" },
+              { key: "last_seen", header: "Terakhir terbaca", render: (t) => (t.last_seen_at ? `${fmtTime(t.last_seen_at)}${t.last_seen_location ? `, ${t.last_seen_location}` : ""}` : <span className="text-kn-text-2">Belum terbaca</span>) },
+              { key: "epc", header: "Kode tag", lebar: 230, render: (t) => <span className="font-mono">{t.epc}</span> },
+            ]} actions={(t) => (
+              <span className="inline-flex items-center gap-1">
+                <Button kecil icon={Printer} testId={`rfid-reprint-${t.id}`} disabled={busy} onClick={() => reprintByCode(t.roll_id || t.roll_no)}>Cetak label</Button>
+                <RowMenu testId={`rfid-tag-menu-${t.id}`} items={[
+                  canTagAction && { key: "ganti", label: "Cetak ulang atau ganti tag RFID", icon: Tag, disabled: busy, testId: `rfid-tag-action-${t.id}`,
+                    onClick: () => setTagAction({ roll_id: t.roll_id, roll_no: t.roll_no, epc: t.epc }) },
+                  { key: "lepas", label: "Lepas tag", icon: Trash2, bahaya: true, disabled: busy, testId: `rfid-retire-${t.id}`, onClick: () => retire(t) },
+                ]} />
+              </span>
+            )} />
+        </section>
       ) : (
-        <SectionCard title="Roll Fisik Belum Ber-tag" right={
-          <button type="button" data-testid="rfid-auto-encode" disabled={busy || untagged.length === 0} onClick={autoEncode}
-            className="primary-button disabled:opacity-40">
-            <Zap size={14} /> Encode Otomatis
-          </button>}>
-          {loading ? <div className="h-16 bg-[#F5F5F7] rounded animate-pulse" />
-            : untagged.length === 0 ? <EmptyBox icon={Radio} text="Semua roll fisik sudah ber-tag RFID." />
-              : (
-                <div className="space-y-2">
-                  <div className="kn-list-toolbar">
-                    {srchU.toolbar}
-                    <ExportMenu dataset="inventory_rolls" label="roll-belum-bertag" testId="rfid-untagged-export" search={srchU.q}
-                      filters={[["rfid_tag_id", "empty"], ["length_remaining", "gt", 0], whId && ["warehouse_id", "eq", whId],
-                        ["status", "in", ["available", "reserved", "committed", "picked", "packed", "hold", "wip", "quarantine", "blocked", "damaged"]]]} />
-                  </div>
-                  <ListLimitNote meta={untagMeta} noun="roll" onMore={loadMoreUntagged} loading={untagMoreBusy}
-                    hint="pencarian di sini hanya mencakup roll yang sudah dimuat." testId="rfid-untagged-limit" />
-                  {srchU.shown.length === 0 && <EmptyBox icon={PackageSearch} text="Tidak ada roll yang cocok dengan pencarian." />}
-                  {srchU.pageRows.map((r) => (
-                    <div key={r.id} data-testid={`rfid-untagged-${r.id}`} className="flex flex-wrap items-center gap-2 rounded-lg bg-[#FAFAFB] p-2">
-                      <div className="flex-1 min-w-[200px]">
-                        <p className="text-[12px] font-semibold">{r.roll_no} · {r.sku || "—"}</p>
-                        <p className="text-[11px] text-[#6B6B73]">{r.product_name} — {q(r.length_remaining)} {r.unit} · Lot {r.lot || "—"} · {docStatusLabel(r.status)}</p>
-                      </div>
-                      <button data-testid={`rfid-untagged-reprint-${r.id}`} disabled={busy} onClick={() => reprintByCode(r.id)}
-                        className="flex items-center gap-1 rounded-lg border border-[#0058CC] text-[#0058CC] px-3 py-1.5 text-[12px] font-semibold disabled:opacity-40" title="Cetak ulang label QR">
-                        <Printer size={13} /> Label
-                      </button>
-                      <button data-testid={`rfid-encode-${r.id}`} disabled={busy} onClick={() => encode(r.id)}
-                        className="flex items-center gap-1 rounded-lg bg-[#0058CC] text-white px-3 py-1.5 text-[12px] font-semibold disabled:opacity-40">
-                        <Tag size={13} /> Encode
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-        </SectionCard>
+        <section className="space-y-2">
+          <ListToolbar testId="rfid-untagged-toolbar" count={loading ? "" : `${srchU.q ? formatQty(srchU.shown.length) : teksBelum} roll`} actions={(
+            <>
+              <ExportMenu dataset="inventory_rolls" label="roll-belum-bertag" testId="rfid-untagged-export" search={srchU.q}
+                filters={[["rfid_tag_id", "empty"], ["length_remaining", "gt", 0], gudang,
+                  ["status", "in", ["available", "reserved", "committed", "picked", "packed", "hold", "wip", "quarantine", "blocked", "damaged"]]]} />
+              <Button jenis="utama" icon={Zap} testId="rfid-auto-encode" disabled={busy || untagged.length === 0} onClick={autoEncode}>Pasang tag otomatis</Button>
+            </>
+          )}>
+            <SearchInput value={srchU.q} onChange={srchU.setQ} placeholder="Cari roll, barang, atau lot" testId="rfid-untagged-search" />
+          </ListToolbar>
+          <ListLimitNote meta={untagMeta} noun="roll" onMore={loadMoreUntagged} loading={untagMoreBusy} hint="pencarian hanya mencakup roll yang sudah dimuat." testId="rfid-untagged-limit" />
+          <ResponsiveTable testId="rfid-untagged-table" rows={srchU.pageRows} rowKey="id" rowTestId={(r) => `rfid-untagged-${r.id}`} footer={srchU.pager} what="roll" loading={loading} error={error} onRetry={load}
+            filtered={!!srchU.q} onReset={() => srchU.setQ("")} empty="Semua roll sudah bertag." columns={[
+              { key: "roll_no", header: "Roll", render: (r) => <b>{r.roll_no}</b> },
+              { key: "product_name", header: "Barang", mobile: "subtitle", lebar: 300, render: (r) => <span title={r.sku}>{r.product_name || r.sku}</span> },
+              { key: "lot", header: "Lot" },
+              { key: "length_remaining", header: "Sisa", align: "right", mobile: "amount", render: (r) => `${formatQty(r.length_remaining)} ${r.unit}` },
+              { key: "status", header: "Keadaan", mobile: "badge", render: (r) => docStatusLabel(r.status) },
+            ]} actions={(r) => (
+              <span className="inline-flex items-center gap-1">
+                <Button kecil icon={Tag} testId={`rfid-encode-${r.id}`} disabled={busy} onClick={() => encode(r.id)}>Pasang tag</Button>
+                <RowMenu testId={`rfid-untagged-menu-${r.id}`} items={[{ key: "label", label: "Cetak label QR", icon: Printer, disabled: busy, testId: `rfid-untagged-reprint-${r.id}`, onClick: () => reprintByCode(r.id) }]} />
+              </span>
+            )} />
+        </section>
       )}
       {tagAction && <RollTagActionModal roll={tagAction} onClose={() => setTagAction(null)} onDone={() => load()} />}
     </div>

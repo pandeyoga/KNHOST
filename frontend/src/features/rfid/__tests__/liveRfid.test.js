@@ -444,17 +444,17 @@ describe("Fix ronde 1 — jawaban tidak berurutan", () => {
     const host = await mount(<RfidPrintVerifyPanel whId="wh1" selectedEntity="ent_ksc" />);
     await act(async () => { q(host, "rfid-job-j1").click(); });
     await flush();
-    expect(q(host, "rfid-job-close")).not.toBeNull();
+    expect(q(document, "rfid-job-detail-modal-close")).not.toBeNull();
     tahan = true;
     await kirim(["rfid"], ["j1"]);
     await maju(600);                                                       // GET rincian j1 menggantung
     expect(d.antre).toHaveLength(1);
-    await act(async () => { q(host, "rfid-job-close").click(); });
+    await act(async () => { q(document, "rfid-job-detail-modal-close").click(); });
     await flush();
-    expect(q(host, "rfid-job-close")).toBeNull();
+    expect(q(document, "rfid-job-detail-modal-close")).toBeNull();
     await act(async () => { d.antre[0].resolve({ data: j1 }); });
     await flush();
-    expect(q(host, "rfid-job-close")).toBeNull();                          // tetap tertutup
+    expect(q(document, "rfid-job-detail-modal-close")).toBeNull();                          // tetap tertutup
   });
 });
 

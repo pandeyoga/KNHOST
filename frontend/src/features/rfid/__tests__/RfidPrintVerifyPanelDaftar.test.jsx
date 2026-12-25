@@ -312,7 +312,7 @@ test("KODE perbaikan (i) — roll berlabel QR saja yang kodenya berubah: tampil 
     ? ok({ id: "job_q", job_number: "PJ00090", item_count: 1, kind: "qr_label" }) : ok({})));
   await mount(<RfidPrintVerifyPanel whId="wh1" selectedEntity="ent_ksc" />);
   expect(shown().filter((id) => id === "q1")).toEqual(["q1"]);           // sekali, bukan dua
-  expect($("rfid-print-cand-kode-q1").textContent).toBe("kode berubah · QR");
+  expect($("rfid-print-cand-kode-q1").textContent).toBe("kode berubah, label QR");
   expect($("rfid-print-cand-kode-q1").getAttribute("title")).toContain("KNWVN0012-L-NVYX-XA-XX-XX");
   const tombol = $("rfid-print-qr-kode");
   expect(tombol.disabled).toBe(true);
