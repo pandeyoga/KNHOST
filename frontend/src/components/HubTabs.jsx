@@ -7,6 +7,9 @@
  *  seksi tab aktif tampil sebagai sub-judul tipis DI BAWAH bilah. Tingkat 2 di dalam layar = `PageTabs`.
  *  Testid dipertahankan (`hub-tabs-<hub>`, `hub-tab-<view>`, `hub-section-<hub>-<seksi>`) — dipakai tur
  *  `data/tours/*` dan crawler. */
+import { useRef } from "react";
+import useTabTerlihat from "../hooks/useTabTerlihat";
+
 const TabButton = ({ t, active, onSelect }) => (
   <button
     type="button"
@@ -21,6 +24,8 @@ const TabButton = ({ t, active, onSelect }) => (
 );
 
 export const HubTabs = ({ hubId, tabs, activeView, onSelect }) => {
+  const barRef = useRef(null);
+  useTabTerlihat(barRef, ".tab-button.active", activeView, tabs?.length);
   if (!tabs || tabs.length < 2) return null;
   // UAT 24 Okt (P16.3) — kelompokkan per NAMA seksi (urutan kemunculan pertama), bukan hanya tab yang
   // berurutan: tab "Divisi & Persetujuan R&D" di ujung daftar dulu memunculkan label "Organisasi & Akses"
@@ -35,7 +40,7 @@ export const HubTabs = ({ hubId, tabs, activeView, onSelect }) => {
   const activeSection = (tabs.find((t) => t.view === activeView) || {}).section || "";
   return (
     <nav className="hub-tabs-wrap no-print" aria-label="Tab menu">
-      <div data-testid={`hub-tabs-${hubId}`} className="tab-bar hub-tabs">
+      <div ref={barRef} data-testid={`hub-tabs-${hubId}`} className="tab-bar hub-tabs">
         {sections.map((s, i) => (
           <span key={s.name || "_"} className="hub-tabs-section" title={s.name || undefined}
             data-testid={s.name ? `hub-section-${hubId}-${s.name}` : undefined}>

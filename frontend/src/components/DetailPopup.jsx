@@ -22,9 +22,9 @@ export default function DetailPopup({
       style={{ zIndex: z }}
       data-testid={`${testId}-overlay`} {...overlayDismiss(onClose)}>
       <div role="dialog" aria-modal="true" aria-label={title} data-testid={testId}
-        className={`kn-modal-card kn-sheet my-auto w-full ${maxWidth}`}
+        className={`kn-modal-card kn-sheet my-auto flex max-h-[calc(100dvh-2rem)] w-full flex-col ${maxWidth}`}
         onClick={(e) => e.stopPropagation()}>
-        <div className="kn-modal-head sticky top-0 z-10">
+        <div className="kn-modal-head z-10 shrink-0">
           <div className="min-w-0">
             <h3 className="kn-modal-title flex flex-wrap items-center gap-2" data-testid={`${testId}-title`}>
               <span className="min-w-0 truncate max-sm:whitespace-normal">{title}</span>{badges}
@@ -38,10 +38,10 @@ export default function DetailPopup({
               data-testid={`${testId}-close`} onClick={onClose}><X size={16} /></button>
           </div>
         </div>
-        <div className={`kn-sheet-body ${footer ? "max-h-[calc(100dvh-12rem)]" : "max-h-[calc(100dvh-9rem)]"} overflow-y-auto px-[18px] py-4`} data-testid={`${testId}-body`}>
+        <div className="kn-sheet-body min-h-0 flex-1 overflow-y-auto px-[18px] py-4" data-testid={`${testId}-body`}>
           {children}
         </div>
-        {footer && <div className="kn-modal-foot sticky bottom-0"><div className="kn-modal-actions">{footer}</div></div>}
+        {footer && <div className="kn-modal-foot shrink-0"><div className="kn-modal-actions">{footer}</div></div>}
       </div>
     </div>,
     document.body

@@ -25,7 +25,7 @@ import { askConfirm } from "@/services/confirmService";
  *    keyboard harus men-tab dari awal halaman).
  *  · **Halaman di belakang tidak bisa ikut ter-scroll** (`overflow: hidden` saat terbuka).
  *  · **Isi panjang tetap terbaca**: badan modal yang bisa di-scroll, kepala & tombol aksi
- *    menempel (sticky) sehingga "Simpan" tak pernah hilang dari pandangan.
+ *    tetap di tempat sehingga "Simpan" tak pernah hilang dari pandangan.
  *  · **Galat tampil di dalam modal** (bukan `alert`) tepat di atas tombol aksi.
  *
  * Pemakaian:
@@ -187,11 +187,11 @@ export default function FormModal({
       data-testid={`${testId}-overlay`} {...overlayDismiss(busy ? undefined : tutup)}>
       <div ref={cardRef} role="dialog" aria-modal="true" aria-label={title}
         data-testid={testId}
-        className={`kn-modal-card kn-form-modal w-full ${SIZES[size] || SIZES.md} my-auto`}
+        className={`kn-modal-card kn-form-modal flex max-h-[calc(100dvh-2rem)] w-full flex-col ${SIZES[size] || SIZES.md} my-auto`}
         onClickCapture={tekan} onKeyDownCapture={tekan}
         onClick={(e) => e.stopPropagation()}>
         {/* KEPALA — menempel supaya judul tetap terlihat saat isi di-scroll */}
-        <div className="kn-modal-head sticky top-0 z-10">
+        <div className="kn-modal-head z-10 shrink-0">
           <div className="kn-modal-titles">
             {Icon && <span className="kn-modal-icon"><Icon size={15} /></span>}
             <div className="min-w-0">
@@ -210,15 +210,15 @@ export default function FormModal({
             `ApprovalRuleForm` yang punya <form> & tombolnya sendiri), membungkusnya lagi
             akan membuat FORM DI DALAM FORM — HTML tak sah dan tombol simpan bisa
             memicu submit ganda. */}
-        <Wrapper className="kn-modal-main" {...(onSubmit ? { onSubmit: submit, noValidate: true } : {})}>
+        <Wrapper className="kn-modal-main flex min-h-0 flex-1 flex-col" {...(onSubmit ? { onSubmit: submit, noValidate: true } : {})}>
           {/* BADAN — bisa di-scroll bila isian panjang */}
-          <div className="kn-modal-body max-h-[calc(100dvh-12rem)] overflow-y-auto px-[18px] py-4" data-testid={`${testId}-body`}>
+          <div className="kn-modal-body min-h-0 flex-1 overflow-y-auto px-[18px] py-4" data-testid={`${testId}-body`}>
             {children}
           </div>
 
           {/* KAKI — galat + aksi, menempel di bawah */}
           {(kaki || onSubmit) && (
-            <div className="kn-modal-foot sticky bottom-0">
+            <div className="kn-modal-foot shrink-0">
               {error && <p data-testid={`${testId}-error`} role="alert" className="kn-modal-error">{error}</p>}
               {kaki || (
                 <div className="kn-modal-actions">
