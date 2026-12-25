@@ -5,6 +5,7 @@ layar komputer dan HP; barisnya tetap dari `fulfillment_service.status_board` + 
 """
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
@@ -81,7 +82,8 @@ async def barang_halaman(cari: str, hanya: Optional[List[str]], page: int, page_
         saring = {"$and": [saring, batas]} if saring else batas
     if cari.strip():
         saring = await lewat_cari(saring, cari.strip(), actor)
-    total = await db.products.count_documents(saring)
-    rows = await db.products.find(saring, {"_id": 0, "id": 1}).sort([("name", 1), ("id", 1)]).skip(
-        (page - 1) * page_size).limit(page_size).to_list(page_size)
+    total, rows = await asyncio.gather(
+        db.products.count_documents(saring),
+        db.products.find(saring, {"_id": 0, "id": 1}).sort([("name", 1), ("id", 1)]).skip(
+            (page - 1) * page_size).limit(page_size).to_list(page_size))
     return [r["id"] for r in rows], total

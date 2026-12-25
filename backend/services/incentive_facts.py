@@ -917,8 +917,10 @@ async def reconcile_collections(entity_id: str, period: str) -> Dict[str, Any]:
     jendela = {"$gte": _geser_hari(start, -2), "$lt": _geser_hari(end, 3)}
     kosong = {"$in": [None, ""]}
     numbers: Dict[str, str] = {}
-    async for r in db.ar_receipts.find({"entity_id": entity_id, "$or": [
-            {"receipt_date": jendela}, {"receipt_date": kosong}, {"status": "void"}]}, {"_id": 0, "id": 1, "number": 1, "amount": 1,
+    # PT ditulis di tiap cabang supaya database memilih indeks per cabang (tanggal; status), bukan menyisir semua milik PT.
+    async for r in db.ar_receipts.find({"$or": [
+            {"entity_id": entity_id, "receipt_date": jendela}, {"entity_id": entity_id, "receipt_date": kosong},
+            {"entity_id": entity_id, "status": "void"}]}, {"_id": 0, "id": 1, "number": 1, "amount": 1,
                                                                   "applied_total": 1, "used_deposit": 1,
                                                                   "allocations": 1, "receipt_date": 1, "status": 1,
                                                                   "voided_at": 1, "created_at": 1}):
@@ -934,8 +936,9 @@ async def reconcile_collections(entity_id: str, period: str) -> Dict[str, Any]:
             x["b"] -= receipt_unallocated_cash(r)
     voided = {r["id"]: r.get("voided_at") for r in await db.ar_receipts.find(
         {"entity_id": entity_id, "status": "void"}, {"_id": 0, "id": 1, "voided_at": 1}).to_list(None)}
-    async for c in db.cash_transactions.find({"ref_type": "ar_receipt", "direction": "in", "entity_id": entity_id, "$or": [
-            {"txn_date": jendela}, {"txn_date": kosong}, {"status": "void"}]},
+    kas = {"ref_type": "ar_receipt", "direction": "in", "entity_id": entity_id}
+    async for c in db.cash_transactions.find({"$or": [
+            {**kas, "txn_date": jendela}, {**kas, "txn_date": kosong}, {**kas, "status": "void"}]},
                                              {"_id": 0, "ref_id": 1, "amount": 1, "txn_date": 1, "created_at": 1,
                                               "status": 1, "updated_at": 1}):
         rid = c.get("ref_id") or ""
