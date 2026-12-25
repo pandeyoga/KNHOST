@@ -549,7 +549,9 @@ async def add_roll_scan(session_id: str, payload: RollScanPayload, request: Requ
                  or (not rid and not s.get("roll_id") and s.get("code") == payload.code.strip())), None)
     if prev and allowed is not None and prev.get("owner_entity_id") and prev["owner_entity_id"] not in allowed:
         return {"duplicate": True, "message": "Roll ini sudah discan — scan ganda tidak menambah stok."}   # rinciannya milik PT lain
-    if prev and (prev.get("adjustment") or {}).get("status") != "recount":
+    diminta = opt.diminta_ulang(session, prev) if prev else ""
+    diganti = diminta and opt.status_sesuai(prev) != "recount"   # dibuka kembali seluruhnya: hitungan lamanya masih berlaku
+    if prev and (not diminta or (diganti and dibuat and dibuat < diminta)):
         await db.cycle_count_sessions.update_one({"id": session_id}, {"$inc": {"roll_count.duplicates": 1}})
         return {"duplicate": True, "scan": prev, "message": "Roll ini sudah discan — scan ganda tidak menambah stok."}
     scan = {"id": prev["id"] if prev else new_id("ccs"), "code": payload.code.strip(), "roll_id": rid,
@@ -558,13 +560,20 @@ async def add_roll_scan(session_id: str, payload: RollScanPayload, request: Requ
             "measured_qty": measured, "tag": payload.tag, "note": payload.note,
             "live_qty": float((roll or {}).get("length_remaining") or 0), "live_bin_id": (roll or {}).get("bin_id"),
             "live_warehouse_id": (roll or {}).get("warehouse_id"), "live_status": (roll or {}).get("status"),
-            "unit": (roll or {}).get("unit", ""), "at": now_iso(), "by": actor["name"], "by_id": actor.get("id", "")}
-    if prev:   # hitung ulang baris 'recount' — ganti, bukan tambah
-        opt.tolak_hitungan_lama(scan["roll_no"] or scan["code"], dibuat, prev["adjustment"].get("at") or "")
+            "unit": (roll or {}).get("unit", ""), "at": now_iso(), "by": actor["name"], "by_id": actor.get("id", ""),
+            **({"dibuat_at": dibuat} if dibuat else {})}
+    if prev:   # diminta dihitung ulang — ganti, bukan tambah
+        opt.tolak_hitungan_lama(scan["roll_no"] or scan["code"], dibuat, diminta)
+        if diganti:
+            opt.pastikan_diukur(prev, scan)
         await opt.tolak_bila_roll_berubah(scan, rcs.classify_scan(rc, scan, session["warehouse_id"]), dibuat)
         res = await db.cycle_count_sessions.update_one(
-            {**_terbuka(session_id), "roll_count.scans": {"$elemMatch": {"id": prev["id"], "adjustment.status": "recount", "adjustment.at": prev["adjustment"].get("at")}}},
+            {**_terbuka(session_id), f"{rcs.OPS}.scan_{rid}": {"$exists": False}, "roll_count.scans": {"$elemMatch": {
+                "id": prev["id"], "at": prev.get("at"), "adjustment.at": (prev.get("adjustment") or {}).get("at")}}},
             {"$set": {"roll_count.scans.$": scan, "updated_at": now_iso()}})
+        if res.modified_count == 1:
+            await audit(actor["name"], "cycle_count_roll_dihitung_lagi", "cycle_count", session_id, {
+                "roll_id": rid, "semula": {k: prev.get(k) for k in ("bin_id", "measured_qty", "by", "at")}, "menjadi": {k: scan[k] for k in ("bin_id", "measured_qty")}})
     else:      # CAS: roll/kode belum ada (dua scan bersamaan → satu baris)
         await opt.tolak_bila_roll_berubah(scan, rcs.classify_scan(rc, scan, session["warehouse_id"]), dibuat)
         dup_q = {"roll_id": rid} if rid else {"roll_id": "", "code": scan["code"]}

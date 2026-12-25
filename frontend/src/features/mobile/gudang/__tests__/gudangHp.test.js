@@ -217,6 +217,24 @@ test("Opname di HP: persetujuan yang gagal menyebut sebabnya dan Hitung ulang bi
   expect(mockPost.mock.calls.map(([u]) => u)).toEqual(["/api/cycle-count/sessions/cc9/approve", "/api/cycle-count/sessions/cc9/reopen"]);
 });
 
+test("Opname di HP yang dibuka kembali: roll yang sudah dihitung bisa dipindai lagi, sekali", async () => {   // G7-T2
+  const sesi = { id: "cc6", name: "Opname A6", status: "open", warehouse_id: "w1", warehouse_name: "Woven", items: [], roll_count: {}, reopened_at: "2026-12-25T08:00:00+00:00" };
+  const garis = (hitung_lagi) => ({ enabled: true, node_label: "Seluruh gudang", expected_rolls: 1, scanned_rolls: 1, missing: [], labels: {},
+    lines: [{ id: "s1", roll_id: "r1", roll_no: "RL-1", code: "RL-1", kinds: ["qty_diff"], measured_qty: 5, live_qty: 50, unit: "meter", hitung_lagi }] });
+  Object.assign(jawab, { "/api/cycle-count/sessions": [sesi], "/api/cycle-count/sessions/cc6": sesi, "/api/cycle-count/sessions/cc6/roll-reconcile": garis(true),
+    "/api/warehouses/w1/locations": { zones: [], bins: [{ bin_id: "b1", code: "A-01" }] } });
+  const kirim = []; http.defaults.adapter = async (c) => { kirim.push(JSON.parse(c.data)); jawab["/api/cycle-count/sessions/cc6/roll-reconcile"] = garis(false);
+    return { data: { duplicate: false, scan: { roll_no: "RL-1", kinds: ["matched"], live_qty: 50, unit: "meter" } }, status: 200, statusText: "OK", headers: {}, config: c }; };
+  const pindai = async (kode) => { const i = q("hp-opname-pindai").querySelector("input");
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, kode); i.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { i.closest("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await tunggu(); };
+  await pasang(staf, { initialTab: "opname" }); await klik("hp-opname-cc6-buka");
+  expect(teks("hp-opname-catatan-dibuka")).toContain("Pindai lagi roll yang salah");
+  await pindai("A-01"); await pindai("RL-1");
+  expect(kirim).toEqual([{ code: "RL-1", bin_id: "b1", tag: "ok" }]); expect(teks("hp-opname-pindai")).toContain("RL-1 cocok");
+  await pindai("RL-1"); expect(kirim).toHaveLength(1); expect(teks("hp-opname-pindai")).toContain("RL-1 sudah dihitung");
+});
+
 describe("Opname di HP: kode yang tidak dikenal", () => {   // G3-A putaran 4
   const sesi = { id: "cc7", name: "Opname A7", status: "open", warehouse_id: "w1", warehouse_name: "Woven", items: [], tindak_lanjut: { belum_ketemu: 0, kode: 1, tertahan: 0, label: 0, kalimat: "1 kode tidak dikenal belum diisi produk dan PT-nya." } };
   const kode = { id: "s1", code: "LBL-9", kinds: ["unknown"], bin_id: "", measured_qty: 12 };
