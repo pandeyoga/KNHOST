@@ -20,7 +20,7 @@ describe("Pesanan Khusus — batal per item", () => {
       items: [item(1), item(2, { status: "cancelled", cancel_reason: "Pelanggan batal", cancelled_by: "Admin" })] });
     expect(html).toContain("special-order-item-cancelled-2");
     expect(html).toContain("Pelanggan batal");
-    expect(html).toContain("1 aktif · 1 batal");
+    expect(html).toContain("1 aktif, 1 batal");
     expect(html).not.toContain("special-order-item-cancel-1");
     expect(html).not.toContain("special-order-item-cancel-2");
   });

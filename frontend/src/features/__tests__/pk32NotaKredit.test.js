@@ -71,7 +71,7 @@ test("rincian pesanan: Tagihan tambahan berkolom Nota Debit · Keterangan · Nil
   expect(billingTotal({ grand_total: 750000 })).toBe(750000);
   const { host, root } = await mount(<OrderExtraBilling order={SO} />);
   const kepala = [...host.querySelectorAll("thead th")].map(teks);
-  expect(kepala).toEqual(["Nota Debit", "Keterangan", "Nilai", "Jatuh tempo"]);
+  expect(kepala).toEqual(["Nota debit", "Keterangan", "Nilai", "Jatuh tempo"]);
   expect([...q(host, "order-extra-billing-row-dn1").querySelectorAll("td")].map(teks)).toEqual(
     ["KSC/DN-00001", "Koreksi harga", "Rp 100.000", "14/12/2026"]);
   expect(teks(q(host, "order-extra-billing-total"))).toBe("Total tagihan Rp 1.100.000");

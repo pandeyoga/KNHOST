@@ -119,6 +119,7 @@ async def test_GRG2_U8_cadangan_sendiri_dulu(db, klien, kepala_admin, dunia_grg)
     """SPK dibuat dulu, roll sesudahnya (cadangan otomatis tidak mengunci apa pun). Roll B (lebih baru) dikunci cadangan
     SPK ini; roll A (lebih tua) bebas. Keduanya 150, T 150 → roll B (cadangan sendiri didahulukan dari FIFO)."""
     d = await produk_baru(db, dunia_grg)
+    await db.products.update_one({"id": d["g"]}, {"$set": {"hpp_perkiraan": 10_000}})   # G1-H: bahan tanpa harga ditolak saat order dibuat
     o = await spk(klien, kepala_admin, d, 150)
     assert not [x async for x in db.inventory_rolls.find({"product_id": d["g"]})]
     a = await roll(db, d, 150, received="2026-11-01")
