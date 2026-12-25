@@ -46,7 +46,7 @@ if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => 
 
 const M = (code, name, need = "bank") => ({ code, name, needs_account: need, needs_reference: need === "bank", needs_due_date: false });
 const MASUK = [M("transfer", "Transfer bank"), M("cash", "Tunai", "kas"), M("giro", "Giro / cek"), M("qris", "QRIS"),
-  M("deposit", "Titipan / saldo kredit", "tidak")];
+  M("deposit", "Titipan / saldo pelanggan", "tidak")];
 const SEMUA = MASUK;
 
 const q = (id) => document.body.querySelector(`[data-testid="${id}"]`);

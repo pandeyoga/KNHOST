@@ -4613,7 +4613,7 @@ async def post_amendment_credit_note(note: Dict[str, Any], *, ar_part: float,
                       "description": f"Kembali ke uang muka pesanan {label}"})
     if sc_part > EPS:
         lines.append({"account_code": ACC_STORE_CREDIT, "debit": 0.0, "credit": sc_part,
-                      "description": f"Saldo kredit pelanggan {label}"})
+                      "description": f"Saldo pelanggan {label}"})
     return await _insert_entry(
         lines=lines, description=f"Nota Kredit amandemen {label}", date=note.get("created_at") or now_iso(),
         source_type="amendment_credit_note", source_id=nid, entity_id=note.get("entity_id", ""),

@@ -480,7 +480,7 @@ async def _cek_refund_store_credit(case, p):
     ent = case.get("entity_id") or ""
     bal = await sc.balance(cust, ent)
     if amount > bal + EPS:
-        raise CaseActionError(f"Pengembalian {_rp(amount)} melebihi saldo kredit toko {_rp(bal)}")
+        raise CaseActionError(f"Pengembalian {_rp(amount)} melebihi saldo pelanggan {_rp(bal)}")
     rek = await _rekening(ent, p.get("account_id", ""), p.get("cash_type") or "kas_besar")
     plan = _rencana([ent])
     plan["cash"] = [{"entity_id": ent, "direction": "out", "amount": amount, "account_id": rek["account_id"]}]
@@ -972,7 +972,7 @@ async def act_refund_store_credit(case: Dict[str, Any], p: Dict[str, Any],
     try:
         res = await _cash_txn(
             direction="out", amount=amount, category="refund store credit",
-            description=f"Pencairan saldo kredit toko · {case['number']}",
+            description=f"Pencairan saldo pelanggan · {case['number']}",
             entity_id=ent, account_id=p.get("account_id", ""),
             cash_type=p.get("cash_type") or "kas_besar", ref_type="finance_case",
             ref_id=case["id"], contra=gl.ACC_STORE_CREDIT, owner_entity_id=ent,
@@ -987,7 +987,7 @@ async def act_refund_store_credit(case: Dict[str, Any], p: Dict[str, Any],
         raise exc
     docs = res["documents"] + [
         _doc("store_credit_entry", (entry or {}).get("id", ""), "",
-             f"Baris buku saldo kredit −{_rp(amount)}")]
+             f"Baris buku saldo pelanggan −{_rp(amount)}")]
     return {"documents": docs, "amount": amount}
 
 
