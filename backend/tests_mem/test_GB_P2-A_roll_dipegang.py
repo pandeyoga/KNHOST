@@ -185,6 +185,23 @@ async def test_keputusan_qc_atas_roll_yang_dipegang_ditolak_sebelum_ada_yang_ter
     assert (await _roll(db, c["rolls"][1]))["status"] == "quarantine"
 
 
+async def test_potong_contoh_atas_roll_yang_dipegang_ditolak(klien, kepala_admin, db):
+    """Kain yang akan kembali ke pemasok tidak dipotong lagi: jumlah yang diterimanya nanti jadi kurang dari yang diretur."""
+    from fastapi import HTTPException
+    from services import mdq_cut_service as potong
+    c = await _rma(db)
+    assert (await _aksi(klien, kepala_admin, c["ret"], "approve")).status_code == 200
+    ins = f"ins{c['t']}"
+    await db.inspections.insert_one({"id": ins, "number": ins, "kind": "po_receipt", "status": "in_progress", "entity_id": KSC,
+                                     "lines": [{"id": "l1", "roll_id": c["rolls"][0]}]})
+    with pytest.raises(HTTPException) as e:
+        await potong.cut(ins, "l1", actor={"name": "Uji"})
+    assert e.value.status_code == 409 and "retur" in e.value.detail, e.value.detail
+    assert (await _roll(db, c["rolls"][0]))["length_remaining"] == 50 and not await db.mdq_cuts.count_documents({"inspection_id": ins})
+    assert (await _aksi(klien, kepala_admin, c["ret"], "reverse", {"notes": "tidak jadi diretur"})).status_code == 200
+    assert (await potong.cut(ins, "l1", actor={"name": "Uji"}))["status"] == "posted"   # sudah dilepas: boleh lagi
+
+
 async def test_buang_bs_atas_roll_yang_dipegang_ditolak(klien, kepala_admin, db, monkeypatch):
     """Tanpa pemeriksaan ini jurnal hapus-bukunya terbit walau rollnya sedang di pemasok. Tahap keputusannya dianggap sudah benar."""
     from services import return_disposition_service as rds

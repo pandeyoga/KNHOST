@@ -315,6 +315,9 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   Dikerjakan sebagai P2-A (retur beli), P2-B (pesanan ke gudang, pindah gudang, saldo), P2-C (retur penjualan). Ini putaran kedua dan terakhir.
 - 25 Des · Baris saldo stok dobel dicegah tanpa indeks unik baru: tandanya dibuat tetap dari barang, gudang, dan PT; baris dobel lama digabung saat
   saldonya dihitung ulang.
+- 25 Des · P2-A digabung. Roll retur lewat pemasok ditahan sejak disetujui; retur sebelum barang ditagih tidak bisa menjadi potongan kontrabon;
+  retur yang disetujui tetapi belum dikirim bisa dibatalkan supaya rollnya lepas. Potong contoh MD Quality ikut menghormati tahanannya.
+- 25 Des · Perubahan PO dan PO yang ditolak kini memakai toleransi satuan PT dokumennya (dulu nilai grup), ditemukan uji server penuh.
 
 ## Temuan di luar unit
 

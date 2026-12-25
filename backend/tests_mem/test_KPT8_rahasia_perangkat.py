@@ -261,7 +261,7 @@ def penyedia_tiruan(monkeypatch):
     from services import pdf_service
 
     async def _render(doc_type, source_id, entity_id, fmt="pdf", **kw):
-        return b"%PDF-uji", "application/pdf", {"source": {"number": "SO-UJI-1", "entity_id": "ent_ksc"}}
+        return b"%PDF-uji", "application/pdf", {"doc": {"number": "SO-UJI-1"}, "source": {"number": "SO-UJI-1", "entity_id": "ent_ksc"}}
 
     monkeypatch.setitem(wa_pkg._PROVIDERS, "fonnte", _TiruFonnte)
     monkeypatch.setitem(wa_pkg._PROVIDERS, "meta_cloud", _TiruMeta)

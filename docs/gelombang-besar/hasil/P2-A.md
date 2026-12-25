@@ -34,7 +34,8 @@ Aksi berkunci baru: `purchase_return_approve_rma`, `purchase_return_cancel_rma`,
   dua pintu yang diuji). `verify_ui_standard` merah 110, tidak satu pun di layar yang diubah unit ini.
 
 ## Ditampung
-- Dari membaca kode, belum dicoba: roll yang dipegang retur masih bisa dipotong contohnya; jumlahnya lalu kurang saat diterima pemasok.
+- Roll yang dipegang retur dulu masih bisa dipotong contohnya oleh MD Quality. Ditutup saat penggabungan (`mdq_cut_service`, satu uji baru);
+  dua pintu contoh lain hanya menerima roll yang tersedia, jadi sudah menolaknya.
 - Retur jual tetap tertaut ke retur belinya sesudah retur beli itu ditolak atau dibatalkan (perilaku lama).
 - Kontrabon draf lama yang terlanjur memotong retur seperti butir 1 tidak dicegat saat dibayar.
 - **Integrator:** `services/retur_beli_roll.py` di peta kode; aturan "dipegang retur ke pemasok" di INV-ROLL-02.
