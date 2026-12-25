@@ -35,18 +35,20 @@ export default function MkoPersetujuan({ order, onDone, onError }) {
     if (notes !== null) putuskan(() => rejectMakloonOrder(order.id, { notes }));
   };
   return (
-    <section className="notice-bar warning" data-testid="mko-persetujuan">
-      <div className="min-w-0 flex-1">
-        <p><b>Menunggu persetujuan {p.waiting_for}.</b> {p.note}.</p>
-        <p className="tabular-nums" data-testid="mko-persetujuan-nilai">Nilai order {formatCurrency(p.amount)}{Number(p.from_amount) > 0 ? `, sebelumnya ${formatCurrency(p.from_amount)}` : ""} (bahan dan jasa). Diajukan {p.by || "sistem"}.</p>
-        <p>Bahan belum bisa dikirim dan hasil belum bisa diterima sampai disetujui.{p.message ? ` ${p.message}` : ""}</p>
-        {(p.can_approve || p.can_reject) && (
-          <div className="mt-2 flex flex-wrap gap-2">
-            {p.can_reject && <Button kecil jenis="bahaya" icon={XCircle} disabled={sibuk} testId="mko-tolak" onClick={tolak}>Tolak</Button>}
-            {p.can_approve && <Button kecil jenis="utama" icon={CheckCircle2} disabled={sibuk} testId="mko-setujui" onClick={setujui}>Setujui</Button>}
-          </div>
-        )}
+    <section data-testid="mko-persetujuan">
+      <div className="notice-bar warning">
+        <div className="min-w-0 flex-1">
+          <p><b>Menunggu persetujuan {p.waiting_for}.</b> {p.note}.</p>
+          <p className="tabular-nums" data-testid="mko-persetujuan-nilai">Nilai order {formatCurrency(p.amount)}{Number(p.from_amount) > 0 ? `, sebelumnya ${formatCurrency(p.from_amount)}` : ""} (bahan dan jasa). Diajukan {p.by || "sistem"}.</p>
+          <p>Bahan belum bisa dikirim dan hasil belum bisa diterima sampai disetujui.{p.message ? ` ${p.message}` : ""}</p>
+        </div>
       </div>
+      {(p.can_approve || p.can_reject) && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {p.can_reject && <Button kecil jenis="bahaya" icon={XCircle} disabled={sibuk} testId="mko-tolak" onClick={tolak}>Tolak</Button>}
+          {p.can_approve && <Button kecil jenis="utama" icon={CheckCircle2} disabled={sibuk} testId="mko-setujui" onClick={setujui}>Setujui</Button>}
+        </div>
+      )}
     </section>
   );
 }

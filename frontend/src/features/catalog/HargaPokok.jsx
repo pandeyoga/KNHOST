@@ -7,6 +7,7 @@
  */
 import { useEffect, useState } from "react";
 import axios, { API } from "../../services/apiClient";
+import Button from "../../components/Button";
 import MoneyInput from "../../components/MoneyInput";
 import StatusBadge from "../../components/StatusBadge";
 import { canCurrent } from "../../config/roles";
@@ -63,5 +64,5 @@ export function IsiHppPerkiraan({ bahan, onBuka, testId = "isi-hpp" }) {
   if (!bolehIsiHpp()) {
     return <p className="mt-1 text-fs-12 text-kn-text-2" data-testid={`${testId}-pengisi`}>{bahan.pengisi ? `Yang bisa mengisinya: ${bahan.pengisi}.` : "Minta pemegang izin harga pokok mengisinya di Master Produk."}</p>;
   }
-  return <button type="button" className="secondary-button btn-sm mt-1.5" data-testid={testId} onClick={() => { onBuka?.(); bukaHppPerkiraan(bahan); }}>Isi HPP perkiraan</button>;
+  return <Button kecil className="mt-2" testId={testId} onClick={() => { onBuka?.(); bukaHppPerkiraan(bahan); }}>Isi HPP perkiraan</Button>;
 }

@@ -433,11 +433,9 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
         </div>
 
         {tanpaHpp && (
-          <div className="notice-bar warning" data-testid="wizard-tanpa-hpp">
-            <div>
-              <p>{tanpaHpp.name}{tanpaHpp.sku ? ` (${tanpaHpp.sku})` : ""} belum punya harga pokok, jadi nilai order ini belum bisa dihitung.</p>
-              <IsiHppPerkiraan bahan={tanpaHpp} onBuka={onClose} testId="wizard-isi-hpp" />
-            </div>
+          <div data-testid="wizard-tanpa-hpp">
+            <p className="notice-bar warning"><span>{tanpaHpp.name}{tanpaHpp.sku ? ` (${tanpaHpp.sku})` : ""} belum punya harga pokok, jadi nilai order ini belum bisa dihitung.</span></p>
+            <IsiHppPerkiraan bahan={tanpaHpp} onBuka={onClose} testId="wizard-isi-hpp" />
           </div>
         )}
         {stage === 1 && !prContext?.pr_id && (

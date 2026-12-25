@@ -378,6 +378,7 @@ async def info_hpp_perkiraan(product_id: str, request: Request) -> Dict[str, Any
     from services.catalog_access import product_for
     if not await has_permission(actor, *hpp.IZIN[1]):
         raise denied([hpp.IZIN[1]])
+    # tanpa-pagar: barang berlaku di semua PT, pagarnya lini dan eksklusivitas (`product_for`); harganya menurut PT aktif sesi
     prod = await product_for(actor, product_id)
     line_scope.assert_can_touch(actor, prod, what=f"Produk '{prod.get('name', product_id)}'")
     out = await hpp.info(prod, getattr(await entity_ctx(request), "active_entity_id", "") or "")

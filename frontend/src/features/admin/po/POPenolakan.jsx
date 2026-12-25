@@ -39,11 +39,13 @@ export default function POPenolakan({ po, perms, onOpenDocument }) {
   if (ditolakDitutup(po)) {
     const buka = (view, nav_id) => onOpenDocument({ view, nav_id });
     return (
-      <div className="notice-bar warning flex-wrap" data-testid="po-ditolak-ditutup">
-        <span>PO ini ditolak{siapa(po.rejected_by, po.rejected_at)}.{sebab(po.rejection_reason)} Barang yang sudah diterima tetap bisa ditagih atau diretur;
-          sisanya tidak diterima lagi.</span>
-        {onOpenDocument && can(perms, "vendor_bill", "create") && <Button kecil testId="po-ditolak-tagih" onClick={() => buka("vendor-bills", "accounts-payable")}>Buka Tagihan Pemasok</Button>}
-        {onOpenDocument && can(perms, "purchase_return", "create") && <Button kecil testId="po-ditolak-retur" onClick={() => buka("purchase-returns", "purchase-returns")}>Buka Retur Pembelian</Button>}
+      <div data-testid="po-ditolak-ditutup">
+        <p className="notice-bar warning"><span>PO ini ditolak{siapa(po.rejected_by, po.rejected_at)}.{sebab(po.rejection_reason)} Barang yang sudah diterima tetap
+          bisa ditagih atau diretur; sisanya tidak diterima lagi.</span></p>
+        <div className="mt-2 flex flex-wrap gap-2 empty:hidden">
+          {onOpenDocument && can(perms, "vendor_bill", "create") && <Button kecil testId="po-ditolak-tagih" onClick={() => buka("vendor-bills", "accounts-payable")}>Buka Tagihan Pemasok</Button>}
+          {onOpenDocument && can(perms, "purchase_return", "create") && <Button kecil testId="po-ditolak-retur" onClick={() => buka("purchase-returns", "purchase-returns")}>Buka Retur Pembelian</Button>}
+        </div>
       </div>
     );
   }
