@@ -1564,6 +1564,7 @@ async def _activate_proven_tags(prog: Dict[str, Any], job: Dict[str, Any], sessi
             {"$set": {"status": "active", "activated_at": now_iso(), "activated_by_job": job["id"],
                       "activated_via": "verify_session", "activation_ref": session_id, "label_pending": False}},
             projection={"_id": 0})
+        # putus-ok: catatan alat (nomor chip terbaca saat verifikasi), bukan putusan orang; dua sesi yang membaca chip yang sama menulis nilai yang sama
         await db.rfid_print_jobs.update_one(
             {"id": job["id"]}, {"$set": {"items.$[it].encode_status": "confirmed",
                                          "items.$[it].chip_evidence": {"source": "verify_session", "ref": session_id,

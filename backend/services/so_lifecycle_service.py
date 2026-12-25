@@ -44,7 +44,8 @@ async def submit_core(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str,
         ))
     # G5-C — satu penekan pada satu waktu: "Lepas" yang sedang melepas roll memegang kunci pesanan yang sama, jadi pesanan
     # tidak bisa disetujui di tengahnya (dulu keduanya dijawab berhasil). Kunci dicabut `_transition`; gagal → dilepas di sini.
-    kunci = (await _saga.claim("sales_orders", order_id, "order_submitted", actor=actor["name"]))[_saga.LOCK]["token"]
+    # G2-C — hanya bila isinya masih seperti yang dinilai di atas: pengajuan kredit/harga khusus yang baru masuk dulu tertimpa.
+    kunci = (await _saga.claim_terbaca("sales_orders", order, "order_submitted", actor=actor["name"]))[_saga.LOCK]["token"]
     try:
         # Bersyarat status: penekan kedua yang datang sesudah pesanan diajukan tidak menimpa daftar persetujuannya
         # (perubahan status di bawah menolaknya dengan 409).

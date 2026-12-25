@@ -152,7 +152,7 @@
    "alasan": "pembalik jurnal pesanan kedaluwarsa (reservasi lewat / batas bayar lewat LB-T5) — panggilan yang sama, dipindah dari expire_old_reservations ke rantai bersama"
   },
   {
-   "lokasi": "services/makloon_claim_service.py:approve_claim",
+   "lokasi": "services/makloon_claim_service.py:_setujui",
    "fungsi_gl": "post_makloon_claim",
    "jumlah": 2,
    "pemilik": "belum ada",

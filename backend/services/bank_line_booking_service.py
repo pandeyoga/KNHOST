@@ -2024,7 +2024,8 @@ async def batal_catat(line_id: str, alasan: str, actor: Dict[str, Any], entity_i
         if row["id"] not in dilepas_ids and row.get("status") == "matched":
             continue   # perbaikan putaran 1 (I-2) — cocokan baris ke kas lain tidak disentuh
         # `$max` (bukan `$inc`): kait batal dokumen (`lepas_tanda_dokumen`) mungkin sudah menaikkan generasi baris ini.
-        await db.bank_statement_lines.update_one({"id": row["id"]}, {
+        # Baris yang di sela ini dicocokkan orang lain ke kas lain juga tidak disentuh.
+        await db.bank_statement_lines.update_one({"id": row["id"], "status": {"$ne": "matched"}}, {
             "$set": {"dari_mutasi": {}, "updated_at": now_iso()}, "$max": {"catat_generasi": _generasi(row) + 1},
             "$push": {"catat_riwayat": {**(row.get("dari_mutasi") or {}), "status": "dibatalkan", "alasan": teks[:500],
                                         "dibatalkan_oleh": nama, "dibatalkan_pada": now_iso()}}})
