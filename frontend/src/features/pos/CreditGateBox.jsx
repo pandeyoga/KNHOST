@@ -5,6 +5,7 @@
  * Tertahan → tombol "Ajukan izin kredit" (`CreditOverrideRequest`); ditolak termin → petunjuk pilih termin lain.
  */
 import { AlertTriangle, CheckCircle2, Info, RefreshCw, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
+import Button from "../../components/Button";
 import { formatCurrency } from "../../utils/formatters";
 import CreditOverrideRequest from "./CreditOverrideRequest";
 
@@ -80,7 +81,7 @@ export default function CreditGateBox({ credit, customer, amount = 0, entityId =
       )}
       {g.pay_before_ship && (
         <p className="mt-2 text-kn-warning-text" data-testid={`${testId}-pay-first`}>
-          Pelanggan sedang ditahan kredit — pesanan bayar-dulu ini boleh dibuat, barang dikirim sesudah dibayar penuh.
+          Pelanggan sedang ditahan kredit. Pesanan bayar-dulu ini boleh dibuat, barang dikirim sesudah dibayar penuh.
         </p>
       )}
       {g.result === "tahan" && (
@@ -88,13 +89,10 @@ export default function CreditGateBox({ credit, customer, amount = 0, entityId =
           <p className="mt-2 text-kn-danger-text" data-testid={`${testId}-blocked-note`}>Pesanan belum bisa dibuat: kredit tertahan.</p>
           {!(g.reasons || []).some((r) => r.code === "BLOKIR_MANUAL")
             ? <CreditOverrideRequest customer={customer} amount={amount} entityId={entityId}
-                afterHint={onRecheck ? "setelah izin disetujui, tekan Periksa ulang kredit lalu Buat Sales Order." : undefined} />
-            : <p className="mt-1 text-kn-text-2">Blokir manual tidak dilepas izin kredit — buka blokir lewat pengajuan perubahan kredit di kartu pelanggan.</p>}
+                afterHint={onRecheck ? "setelah izin disetujui, tekan Periksa ulang kredit lalu Buat pesanan." : undefined} />
+            : <p className="mt-1 text-kn-text-2">Blokir manual tidak dilepas izin kredit. Buka blokir lewat pengajuan perubahan kredit di kartu pelanggan.</p>}
           {onRecheck && (
-            <button type="button" className="ghost-button btn-sm mt-1.5 whitespace-nowrap" data-testid={`${testId}-recheck`}
-              onClick={onRecheck}>
-              <RefreshCw size={12} aria-hidden="true" /> Periksa ulang kredit
-            </button>
+            <Button kecil jenis="teks" icon={RefreshCw} className="mt-1.5" testId={`${testId}-recheck`} onClick={onRecheck}>Periksa ulang kredit</Button>
           )}
         </>
       )}

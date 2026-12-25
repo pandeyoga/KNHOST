@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import QcRequestPicker, { qcPayload } from "../../components/QcRequestPicker";
-import {
-  X, ChevronRight, ChevronLeft, Users, UserPlus, PackageCheck, Receipt,
-  AlertTriangle, Layers, ShieldAlert, ShieldCheck, CreditCard, CheckCircle2, Truck, Scissors, Gift, Banknote,
-} from "lucide-react";
+import { CheckCircle2, PackageCheck, Scissors, ShoppingCart, UserPlus, Users } from "lucide-react";
+import Button from "../../components/Button";
+import ErrorNotice from "../../components/ErrorNotice";
+import FilterChips from "../../components/FilterChips";
+import FormModal from "../../components/FormModal";
+import { Kotak, Pesan } from "../../components/Kotak";
 import { isSampleCart, clampSampleQty, canSample } from "../../utils/sampleOrder";
 import axios, { API } from "../../services/apiClient";
 import { formatCurrency, formatQty, todayWib } from "../../utils/formatters";
@@ -16,7 +18,7 @@ import StoreCreditBadge from "../../components/StoreCreditBadge";
 import CreateCustomerModal from "./CreateCustomerModal";
 import TokoPicker from "../crm/picker/TokoPicker";
 import OrderPriceRequestModal from "./OrderPriceRequestModal";
-import { CheckoutItemCard, Row } from "./CheckoutItemCard";
+import { CheckoutItemCard } from "./CheckoutItemCard";
 import { MixedCartNotice } from "./MixedCartNotice";
 import { HargaKosongNotice, barangTanpaHarga } from "./HargaKosongNotice";
 import CheckoutStep3 from "./CheckoutStep3";
@@ -38,9 +40,9 @@ import { barangKeranjang, isianServer, kurangKiriman, KURIR_KOSONG, mulaiPecah, 
 import { useEkspedisi } from "./kiriman/KurirOngkir";
 
 const STEPS = [
-  { n: 1, label: "Pelanggan", icon: Users },
-  { n: 2, label: "Termin & Lot", icon: Layers },
-  { n: 3, label: "Review", icon: CheckCircle2 },
+  { n: 1, label: "Pelanggan" },
+  { n: 2, label: "Termin dan lot" },
+  { n: 3, label: "Periksa" },
 ];
 
 /** EPIC5 — Checkout stepper 3 langkah. Memakai ulang preview ATP/lot/harga-khusus + gate kredit. */
@@ -316,21 +318,16 @@ export default function CheckoutDrawer({
 
   if (!open) return null;
   const kartuKurang = hasBackorderLine && (
-    <div data-testid="backorder-option-card" className="rounded-md border border-[#F5C9A6] bg-[#FFF7EF] p-2.5">
-      <div className="flex items-start gap-2">
-        <AlertTriangle size={14} className="mt-0.5 shrink-0 text-[#A8221A]" />
-        <div>
-          <p className="text-[11.5px] font-semibold text-[#8C4A00]">{formatUnitTotals(backorderByUnit)} belum ada di {adaKurangKota
-            ? tempatAmbil.cityName || "kota ini" : `stok ${allocation.entityName || "PT penjual"}`}, jadi Pending dan diatur Admin Sales.</p>
-          {barisKurang.filter((b) => b.kalimat).map((b) => (
-            <p key={b.id} data-testid={`backorder-line-${b.id}`} className="mt-1 text-fs-12 text-kn-text"><b>{b.nama}</b>: {b.kalimat}</p>
-          ))}
-          <label className="mt-1.5 flex cursor-pointer items-center gap-2">
-            <input data-testid="allow-backorder-checkbox" type="checkbox" className="h-3.5 w-3.5 accent-[#0058CC]" checked={allowBackorder} onChange={(e) => setAllowBackorder(e.target.checked)} />
-            <span className="text-[11.5px] font-medium text-[#1C1C1E]">Teruskan ke Admin Sales untuk dipenuhi</span>
-          </label>
-        </div>
-      </div>
+    <div data-testid="backorder-option-card" className="rounded-md bg-kn-warning-soft p-2.5 text-fs-13">
+      <p className="font-semibold text-kn-warning-text">{formatUnitTotals(backorderByUnit)} belum ada di {adaKurangKota
+        ? tempatAmbil.cityName || "kota ini" : `stok ${allocation.entityName || "PT penjual"}`}, jadi Pending dan diatur Admin Sales.</p>
+      {barisKurang.filter((b) => b.kalimat).map((b) => (
+        <p key={b.id} data-testid={`backorder-line-${b.id}`} className="mt-1 text-kn-text"><b>{b.nama}</b>: {b.kalimat}</p>
+      ))}
+      <label className="mt-1.5 flex cursor-pointer items-center gap-2 text-kn-text max-sm:min-h-touch">
+        <input data-testid="allow-backorder-checkbox" type="checkbox" checked={allowBackorder} onChange={(e) => setAllowBackorder(e.target.checked)} />
+        Teruskan ke Admin Sales untuk dipenuhi
+      </label>
     </div>
   );
   const pilihanLot = <PilihanLot lines={lotChoiceLines} options={lotPlan.options} note={lotPlan.note} value={lotPilih} onChange={setLotPilih} />;
@@ -348,140 +345,128 @@ export default function CheckoutDrawer({
   const todayLocal = todayWib();
   const deliveryInvalid = !kiriman && fulfillmentMethod === "kirim" && !!deliveryDate && deliveryDate < todayLocal;
 
+  const judulTombol = !canWrite ? "Pilih badan usaha dulu" : kurangPecah.length ? "Lengkapi kirimannya" : mixedCart ? "Pisahkan sample dan ecer"
+    : hargaKosong.length ? "Harga belum ditetapkan" : billingInvalid ? "Pilih gratis atau berbayar"
+      : creditBlocked ? (credit?.gate?.result === "tolak" ? "Termin tidak diizinkan" : "Kredit tertahan")
+        : alamatKurang ? "Lengkapi alamat kirim" : pickupInvalid ? (tempatAmbil.siteId ? "Pilih tanggal ambil" : "Pilih tempat ambil")
+          : lotInvalid ? "Pilih cara penuhi lot" : teamInvalid ? "Perbaiki tim sales" : nonPpnInvalid ? "Isi alasan tanpa PPN"
+            : deliveryInvalid ? "Tanggal kirim tidak berlaku" : payMethodMissing ? "Pilih cara bayar" : requiresLotConfirmation ? "Tinjau lot dan buat"
+              : sampleMode ? `Buat pesanan sample (${sampleBilling === "free" ? "gratis" : "berbayar"})` : "Buat pesanan";
+
   return (
-    <div className="fixed inset-0 z-[110] flex justify-end bg-black/40" data-testid="checkout-drawer">
-      <div className="flex h-full w-full max-w-[520px] flex-col bg-[#F7F8FA] shadow-2xl">
-        {/* Header + stepper */}
-        <div className="border-b border-[#EFF0F2] bg-white px-4 py-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-[15px] font-bold">{sampleMode ? <span data-testid="checkout-sample-title" className="flex items-center gap-2"><Scissors size={15} className="text-[#9A5B00]" /> Checkout Pesanan Sample</span> : "Checkout"}</h2>
-            <button data-testid="checkout-close" className="icon-button" onClick={onClose} aria-label="Tutup"><X size={18} /></button>
-          </div>
-          {sampleMode && <p data-testid="checkout-sample-banner" className="mt-1.5 rounded-md border border-[#F3D9A4] bg-[#FFF9EC] px-2.5 py-1.5 text-[11px] text-[#9A5B00]">Pesanan <b>SAMPEL</b> (nomor SOS-) — terpisah dari pesanan roll biasa. Diurus <b>Admin Sample</b>, dipotong gudang dari roll (RFID), lalu dikirim / diambil.</p>}
-          <div className="mt-3 flex items-center">
+    <>
+      <FormModal open onClose={onClose} testId="checkout-drawer" icon={sampleMode ? Scissors : ShoppingCart} dirty={false}
+        title={sampleMode ? "Checkout pesanan sample" : "Checkout"} subtitle={`Langkah ${step} dari ${STEPS.length}: ${STEPS[step - 1].label}`}
+        footer={(
+          <>
+            {priceError && <ErrorNotice testId="checkout-price-error" onRetry={retryPrices}
+              message={`Harga kontrak pelanggan gagal dimuat (${String(priceError)}). Angka di layar bisa berbeda dari yang disimpan.`} />}
+            <div className="kn-modal-actions">
+              {step > 1 && <Button testId="checkout-back" className="mr-auto" onClick={() => setStep(step - 1)}>Kembali</Button>}
+              {step < 3 ? (
+                <Button jenis="utama" testId="checkout-next" disabled={step === 1 ? !canNext1 : !canNext2} onClick={() => setStep(step + 1)}>Lanjut</Button>
+              ) : (
+                <Button jenis="utama" testId="checkout-submit" disabled={!canWrite || kurangPecah.length > 0 || mixedCart || hargaKosong.length > 0 || !selectedCustomer || alamatKurang || cart.length === 0 || lotPlan.loading || creditBlocked || pickupInvalid || lotInvalid || deliveryInvalid || teamInvalid || billingInvalid || payMethodMissing || nonPpnInvalid || !!priceError}
+                  title={priceError ? "Harga pelanggan gagal dimuat, muat ulang dulu." : writeBlockHint} onClick={handleSubmitClick}>{judulTombol}</Button>
+              )}
+            </div>
+          </>
+        )}>
+          {sampleMode && <p data-testid="checkout-sample-banner" className="mb-3 rounded-md bg-kn-warning-soft px-2.5 py-1.5 text-fs-13 text-kn-warning-text">Pesanan sample (nomor SOS-) terpisah dari pesanan roll biasa. Diurus Admin Sample, dipotong gudang dari roll, lalu dikirim atau diambil.</p>}
+          <ol className="mb-3 flex items-center">
             {STEPS.map((s, i) => {
-              const Icon = s.icon;
               const active = step === s.n, done = step > s.n;
               return (
-                <div key={s.n} className="flex flex-1 items-center">
-                  <div data-testid={`checkout-step-indicator-${s.n}`} className={`flex items-center gap-1.5 ${active ? "text-[#0058CC]" : done ? "text-[#126E2C]" : "text-[#9A9BA3]"}`}>
-                    <span className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold ${active ? "bg-[#0058CC] text-white" : done ? "bg-[#126E2C] text-white" : "bg-[#E5E5EA] text-[#6B6B73]"}`}>
-                      {done ? <CheckCircle2 size={14} /> : s.n}
+                <li key={s.n} aria-current={active ? "step" : undefined} className={`flex items-center ${i < STEPS.length - 1 ? "flex-1" : ""}`}>
+                  <span data-testid={`checkout-step-indicator-${s.n}`} className={`flex items-center gap-1.5 text-fs-13 ${active ? "font-semibold text-kn-action" : done ? "text-kn-success-text" : "text-kn-text-2"}`}>
+                    <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-fs-12 font-semibold ${active ? "bg-kn-action text-white" : done ? "bg-kn-success-solid text-white" : "bg-kn-neutral-soft text-kn-text-2"}`}>
+                      {done ? <CheckCircle2 size={14} aria-hidden="true" /> : s.n}
                     </span>
-                    <span className="hidden text-[11px] font-semibold sm:inline">{s.label}</span>
-                  </div>
-                  {i < STEPS.length - 1 && <div className={`mx-1.5 h-0.5 flex-1 ${done ? "bg-[#126E2C]" : "bg-[#E5E5EA]"}`} />}
-                </div>
+                    <span className="max-sm:hidden">{s.label}</span>
+                  </span>
+                  {i < STEPS.length - 1 && <span aria-hidden="true" className={`mx-2 h-0.5 flex-1 ${done ? "bg-kn-success-solid" : "bg-kn-divider"}`} />}
+                </li>
               );
             })}
-          </div>
-        </div>
+          </ol>
 
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto p-4">
           {step === 1 && (
             <div data-testid="checkout-step-1" className="space-y-3">
-              <div className="section-card">
-                <div className="section-head"><div className="flex items-center gap-2"><Users size={14} className="text-[#0058CC]" /><h2 className="text-[13px]">Pilih Pelanggan</h2></div></div>
-                <div className="section-body space-y-3">
-                  <TokoPicker testId="checkout-customer-select" entityId={selectedEntity} value={selectedCustomer}
-                    onPick={(row) => { setSelectedCustomer(row); setSelectedAddress(alamatUtama(row)?.id || ""); }} />
-                  <button data-testid="checkout-new-customer-button" className="secondary-button w-full" onClick={() => setShowCreateCustomer(true)}><UserPlus size={14} /> Pelanggan Baru</button>
-                  {selectedCustomer && (
-                    <div className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2.5">
-                      <p data-testid="checkout-selected-customer" className="text-[12.5px] font-semibold">{selectedCustomer.name}</p>
-                      <p className="text-[11px] text-[#3C3C43]">{[selectedCustomer.pic_name, selectedCustomer.phone].filter(Boolean).join(" • ")}</p>
-                      <div className="mt-1.5"><StoreCreditBadge customerId={selectedCustomer.id} testId="checkout-store-credit" /></div>
-                    </div>
-                  )}
-                </div>
-              </div>
+              <Kotak judul="Pelanggan" ikon={Users} kelasIsi="space-y-3"
+                kanan={<Button kecil icon={UserPlus} testId="checkout-new-customer-button" onClick={() => setShowCreateCustomer(true)}>Pelanggan baru</Button>}>
+                <TokoPicker testId="checkout-customer-select" entityId={selectedEntity} value={selectedCustomer}
+                  onPick={(row) => { setSelectedCustomer(row); setSelectedAddress(alamatUtama(row)?.id || ""); }} />
+                {selectedCustomer && (
+                  <div className="rounded-md bg-kn-neutral-soft p-2.5">
+                    <p data-testid="checkout-selected-customer" className="text-fs-13 font-semibold">{selectedCustomer.name}</p>
+                    <p className="text-fs-12 text-kn-text-2">{[selectedCustomer.pic_name, selectedCustomer.phone].filter(Boolean).join(", ")}</p>
+                    <div className="mt-1.5"><StoreCreditBadge customerId={selectedCustomer.id} testId="checkout-store-credit" /></div>
+                  </div>
+                )}
+              </Kotak>
 
               {cart.length > 0 && (
-                <div className="section-card" data-testid="checkout-step1-items">
-                  <div className="section-head"><div className="flex items-center gap-2"><PackageCheck size={14} className="text-[#0058CC]" /><h2 className="text-[13px]">Item Pesanan ({cart.length})</h2></div></div>
-                  <div className="section-body space-y-1.5">
-                    {cart.map((it) => (
-                      <div key={it.product.id} data-testid={`step1-item-${it.product.id}`} className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] px-2.5 py-1.5">
-                        <div className="flex items-center justify-between gap-2">
+                <Kotak testId="checkout-step1-items" judul="Barang" ikon={PackageCheck} jumlah={cart.length} kelasIsi="divide-y divide-kn-divider">
+                  {cart.map((it) => {
+                    const lp = linePrices[it.product.id];
+                    const satuan = it.product.base_unit || "meter";
+                    return (
+                      <div key={it.product.id} data-testid={`step1-item-${it.product.id}`} className="py-2 text-fs-13 first:pt-0 last:pb-0">
+                        <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <p className="text-[12px] font-semibold truncate">{it.product.name}</p>
-                            <p className="text-[10.5px] text-[#6B6B73]">
-                              {it.product.sku} · {formatQty(it.quantity)} {it.product.base_unit || "meter"}
-                              {it.purchase_mode === "roll" && (
-                                <span data-testid={`step1-item-rollmode-${it.product.id}`} className="ml-1 inline-flex items-center gap-0.5 rounded-full bg-[#EAF2FF] px-1.5 py-0.5 text-[9px] font-bold text-[#0058CC]"><Layers size={9} /> per roll · qty terkunci</span>
-                              )}
-                              {it.is_sample && (
-                                <span data-testid={`step1-item-sample-${it.product.id}`} className="ml-1 inline-flex items-center gap-0.5 rounded-full bg-[#FFF3D6] px-1.5 py-0.5 text-[9px] font-bold text-[#9A5B00]"><Scissors size={9} /> sample · potong gudang</span>
-                              )}
+                            <p className="truncate font-semibold">{it.product.name}</p>
+                            <p className="text-fs-12 text-kn-text-2">
+                              {it.product.sku} · {formatQty(it.quantity)} {satuan}
+                              {it.purchase_mode === "roll" && <span data-testid={`step1-item-rollmode-${it.product.id}`}> · per roll, jumlah terkunci</span>}
+                              {it.is_sample && <span data-testid={`step1-item-sample-${it.product.id}`} className="text-kn-warning-text"> · sample, dipotong gudang</span>}
                             </p>
                           </div>
-                          {/* F1b — ringkasan langkah-1 WAJIB memakai harga efektif pelanggan.
-                              Dulu memakai `it.product.price` (harga umum) sehingga satu layar
-                              menampilkan dua total berbeda dengan tombol keranjang. */}
-                          <p className="shrink-0 text-right text-[12px] font-semibold tabular-nums">
-                            {linePrices[it.product.id]?.source === "sampel_gratis" ? "Free" : formatCurrency(Number(linePrices[it.product.id]?.price ?? it.product.price ?? 0) * (it.quantity || 0))}
-                            {linePrices[it.product.id]
-                              && ["customer", "special_approval"].includes(linePrices[it.product.id].source) && (
-                              <span data-testid={`step1-item-source-${it.product.id}`} className="block text-[9.5px] font-bold"
-                                style={{ color: sourceMeta(linePrices[it.product.id].source).fg }}>
-                                {sourceMeta(linePrices[it.product.id].source).label}
-                              </span>
+                          {/* F1b — ringkasan langkah 1 WAJIB memakai harga efektif pelanggan; dulu memakai harga umum
+                              sehingga satu layar menampilkan dua total berbeda dengan tombol keranjang. */}
+                          <p className="shrink-0 text-right font-semibold tabular-nums">
+                            {lp?.source === "sampel_gratis" ? "Free" : formatCurrency(Number(lp?.price ?? it.product.price ?? 0) * (it.quantity || 0))}
+                            {lp && ["customer", "special_approval"].includes(lp.source) && (
+                              <span data-testid={`step1-item-source-${it.product.id}`} className={`block text-fs-12 font-normal ${sourceMeta(lp.source).kelas}`}>{sourceMeta(lp.source).label}</span>
                             )}
                           </p>
                         </div>
                         {it.purchase_mode === "roll" && (it.rolls_snapshot || []).length > 0 && (
-                          <div data-testid={`cart-item-rolls-${it.product.id}`} className="mt-1.5 rounded-md border border-[#E0E7FF] bg-[#F5F8FF] p-2">
-                            <p className="mb-1 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-[#0058CC]">
-                              <Layers size={11} /> {(it.rolls_snapshot || []).length} roll dipilih
-                            </p>
-                            <div className="space-y-0.5">
-                              {(it.rolls_snapshot || []).map((r) => (
-                                <div key={r.roll_id} className="flex items-center gap-1.5 text-[10.5px]">
-                                  <span className="font-semibold text-[#1C1C1E]">{r.roll_no}</span>
-                                  <span className="text-[#8E8E93]">· {formatQty(r.length)} {it.product.base_unit || "meter"}</span>
-                                  {canSeeSourcing(user) && (
-                                  <span className={`ml-auto inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-semibold ${r.is_cross_entity ? "bg-[#FFF3E0] text-[#9A5B00]" : "bg-[#EEF1F4] text-[#3C3C43]"}`}>
-                                    {r.owner_entity_name}{r.is_cross_entity ? " · transfer" : ""}
-                                  </span>
-                                  )}
-                                </div>
-                              ))}
-                            </div>
+                          <div data-testid={`cart-item-rolls-${it.product.id}`} className="mt-1.5 rounded-md bg-kn-neutral-soft p-2 text-fs-12">
+                            <p className="mb-0.5 text-kn-text-2">{(it.rolls_snapshot || []).length} roll dipilih</p>
+                            {(it.rolls_snapshot || []).map((r) => (
+                              <p key={r.roll_id} className="flex items-center gap-1.5">
+                                <span className="font-semibold">{r.roll_no}</span>
+                                <span className="text-kn-text-2">{formatQty(r.length)} {satuan}</span>
+                                {canSeeSourcing(user) && (
+                                  <span className={`ml-auto ${r.is_cross_entity ? "text-kn-warning-text" : "text-kn-text-2"}`}>{r.owner_entity_name}{r.is_cross_entity ? ", transfer" : ""}</span>
+                                )}
+                              </p>
+                            ))}
                           </div>
                         )}
                       </div>
-                    ))}
-                  </div>
-                </div>
+                    );
+                  })}
+                </Kotak>
               )}
             </div>
           )}
 
           {step === 2 && (
-            <div data-testid="checkout-step-2" className="space-y-2">
+            <div data-testid="checkout-step-2" className="space-y-3">
               {mixedCart && <MixedCartNotice cart={cart} setCart={setCart} />}
               <HargaKosongNotice items={hargaKosong} />
-              {cart.length === 0 && <p data-testid="checkout-empty" className="rounded-md border border-dashed border-[#E5E5EA] bg-white p-3 text-[12px] text-[#6B6B73]">Keranjang kosong.</p>}
+              {cart.length === 0 && <Pesan testId="checkout-empty">Keranjang kosong.</Pesan>}
               {sampleMode && cart.length > 0 && (
-                <div data-testid="sample-billing-choice" className="rounded-md border border-[#F3D9A4] bg-[#FFF9EC] p-3">
-                  <p className="text-[11px] font-bold uppercase tracking-wide text-[#9A5B00]">Skema sample — wajib dipilih</p>
-                  <div className="mt-2 grid grid-cols-2 gap-2">
-                    <button type="button" data-testid="sample-billing-free" onClick={() => setSampleBilling("free")}
-                      className={`flex items-center justify-center gap-1.5 rounded-md border px-2 py-2 text-[12px] font-semibold ${sampleBilling === "free" ? "border-[#126E2C] bg-[#EAF7EE] text-[#126E2C]" : "border-[#E5E5EA] bg-white text-[#6B6B73]"}`}>
-                      <Gift size={14} /> Sample Gratis
-                    </button>
-                    <button type="button" data-testid="sample-billing-paid" onClick={() => setSampleBilling("paid")}
-                      className={`flex items-center justify-center gap-1.5 rounded-md border px-2 py-2 text-[12px] font-semibold ${sampleBilling === "paid" ? "border-[#9A5B00] bg-[#FFF3D6] text-[#9A5B00]" : "border-[#E5E5EA] bg-white text-[#6B6B73]"}`}>
-                      <Banknote size={14} /> Sample Berbayar
-                    </button>
-                  </div>
-                  <p data-testid="sample-billing-hint" className="mt-1.5 text-[10.5px] text-[#6B6B73]">
-                    {sampleBilling === "free" ? "Gratis → langsung masuk meja Admin Sample → diteruskan ke gudang."
-                      : sampleBilling === "paid" ? "Berbayar → Finance/Admin Sample menyetujui pembayaran dulu → baru masuk tim sample."
+                <Kotak testId="sample-billing-choice" judul="Skema sample (wajib dipilih)">
+                  <FilterChips className="chips-isian" ariaLabel="Skema sample" value={sampleBilling} onChange={setSampleBilling} options={[
+                    { key: "free", label: "Sample gratis", testId: "sample-billing-free" }, { key: "paid", label: "Sample berbayar", testId: "sample-billing-paid" }]} />
+                  <p data-testid="sample-billing-hint" className="mt-1.5 text-fs-13 text-kn-text-2">
+                    {sampleBilling === "free" ? "Langsung masuk meja Admin Sample, lalu diteruskan ke gudang."
+                      : sampleBilling === "paid" ? "Finance atau Admin Sample menyetujui pembayaran dulu, baru masuk tim sample."
                         : "Pilih gratis atau berbayar untuk melanjutkan."}
                   </p>
-                </div>
+                </Kotak>
               )}
               {cart.map((item) => (
                 <CheckoutItemCard
@@ -489,7 +474,7 @@ export default function CheckoutDrawer({
                   item={item}
                   sp={linePrices[item.product.id]}
                   notice={spReq[item.product.id] ? { applied: false, onEdit: () => setSpModalItem(item),
-                    message: `Diminta ${formatCurrency(spReq[item.product.id].price)} untuk pesanan ini · diputus Manajer — ubah` } : null}
+                    message: `Diminta ${formatCurrency(spReq[item.product.id].price)} untuk pesanan ini, diputus Manajer. Ubah` } : null}
                   allowItemDiscount={allowItemDiscount}
                   selectedCustomer={selectedCustomer}
                   onRemove={remove}
@@ -508,36 +493,33 @@ export default function CheckoutDrawer({
               ))}
 
               {cart.length > 0 && (
-                <div className="grid gap-2 rounded-md border border-[#EFF0F2] bg-white p-2.5">
-                  <div>
-                    <label className="text-[9px] font-bold uppercase tracking-wide text-[#8E8E93]">Termin Pembayaran</label>
+                <Kotak judul="Pembayaran" kelasIsi="grid gap-3">
+                  <label className="block">
+                    <span className="field-label">Termin pembayaran</span>
                     <KNSelect data-testid="payment-term-select" className="field" value={paymentTerm} onValueChange={setPaymentTerm}
-                      options={termOptions.length === 0 ? [{ value: "", label: "Default" }] : termOptions.map((t) => ({ value: t.code, label: t.name }))} />
-                    {allowedTerms.length > 0 && <p className="mt-0.5 text-fs-12 text-kn-text-2" data-testid="payment-term-allowed-note">Hanya termin yang diizinkan untuk pelanggan ini.</p>}
-                  </div>
+                      options={termOptions.length === 0 ? [{ value: "", label: "Bawaan" }] : termOptions.map((t) => ({ value: t.code, label: t.name }))} />
+                    {allowedTerms.length > 0 && <span className="mt-0.5 block text-fs-12 text-kn-text-2" data-testid="payment-term-allowed-note">Hanya termin yang diizinkan untuk pelanggan ini.</span>}
+                  </label>
                   <CheckoutPaymentDestination entityId={entityFor} value={payDest} onChange={setPayDest} required={payMethodRequired} />
                   {allowOrderDiscount && (
-                    <div>
-                      <label className="text-[9px] font-bold uppercase tracking-wide text-[#8E8E93]">Diskon Pesanan (%)</label>
+                    <label className="block">
+                      <span className="field-label">Diskon pesanan (%)</span>
                       <input data-testid="order-discount-input" className="field" type="number" min="0" max="100" value={orderDiscount} onChange={(e) => setOrderDiscount(Math.max(0, Math.min(100, Number(e.target.value) || 0)))} />
-                    </div>
+                    </label>
                   )}
-                  <p data-testid="sales-discount-note" className="rounded-md bg-[#FFF7EC] px-2 py-1.5 text-[10px] text-[#9A5B00]">
-                    Potongan harga hanya via <b>Harga Khusus</b>. Klik <b>"Minta Harga Khusus"</b> di tiap item — berlaku <b>hanya untuk pesanan ini</b>, diputus Manajer sesudah pesanan dibuat.
+                  <p data-testid="sales-discount-note" className="text-fs-12 text-kn-text-2">
+                    Potongan harga hanya lewat <b>Minta harga khusus</b> di tiap barang. Berlaku hanya untuk pesanan ini dan diputus Manajer sesudah pesanan dibuat.
                   </p>
-                </div>
+                </Kotak>
               )}
 
               {cart.length > 0 && selectedCustomer && (
-                <div data-testid="checkout-sales-team" className="rounded-md border border-[#EFF0F2] bg-white p-2.5">
-                  <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">
-                    <Users size={13} className="text-[#0058CC]" /> Tim Sales & Bagi Insentif (pesanan ini)
-                  </div>
-                  <p className="mb-2 text-[10.5px] text-[#8E8E93]">{teamRules.can_set_team
-                    ? "Terisi otomatis dari bawaan pelanggan — bisa diubah khusus untuk pesanan ini (PIC + pendamping sales, total bagi 100%)."
+                <Kotak testId="checkout-sales-team" ikon={Users} judul="Tim sales dan bagi insentif">
+                  <p className="mb-2 text-fs-13 text-kn-text-2">{teamRules.can_set_team
+                    ? "Terisi dari tim pelanggan dan bisa diubah khusus untuk pesanan ini. Total bagi 100%."
                     : "Mengikuti tim sales pelanggan."}</p>
                   <SalesTeamEditor value={salesTeam} onChange={setSalesTeam} rules={teamRules} />
-                </div>
+                </Kotak>
               )}
 
               <QcRequestPicker value={qcReq} onChange={setQcReq} />
@@ -545,22 +527,16 @@ export default function CheckoutDrawer({
               <AsalKota lines={lotPlan.lines} />
               {requiresLotChoice && pilihanLot}
               {requiresLotConfirmation && (
-                <div data-testid="mixed-lot-warning-card" className="rounded-md border border-[#D9C2EE] bg-[#F7F2FE] p-2.5">
-                  <div className="flex items-start gap-2">
-                    <Layers size={14} className="mt-0.5 shrink-0 text-[#6B219A]" />
-                    <div>
-                      <p className="text-[11.5px] font-semibold text-[#5B1A86]">{mixedLotLines.length} item akan dipenuhi dari beberapa lot (mixed lot).</p>
-                      <p className="mt-0.5 text-[10.5px] text-[#6B219A]">Konfirmasi diperlukan saat membuat pesanan — warna/dye-lot bisa berbeda antar lot.</p>
-                    </div>
-                  </div>
-                </div>
+                <p data-testid="mixed-lot-warning-card" className="rounded-md bg-kn-special-soft p-2.5 text-fs-13 text-kn-special-text">
+                  <b>{mixedLotLines.length} barang dipenuhi dari beberapa lot.</b> Warna bisa berbeda antar lot, jadi perlu konfirmasi saat membuat pesanan.
+                </p>
               )}
             </div>
           )}
 
           {step === 3 && qcReq.mode !== "none" && (
-            <p data-testid="checkout-review-qc" className="mb-2 rounded-md bg-[#FFF6E5] px-2 py-1 text-[11px] font-semibold text-[#B26A00]">
-              Request QC: {qcReq.mode === "full" ? "seluruh roll" : `sampling ${qcPayload(qcReq).qc_sample_pct}%`} — kirim ditahan sampai QC lulus.
+            <p data-testid="checkout-review-qc" className="mb-2 rounded-md bg-kn-warning-soft px-2.5 py-1.5 text-fs-13 text-kn-warning-text">
+              Permintaan QC: {qcReq.mode === "full" ? "seluruh roll" : `sebagian, ${qcPayload(qcReq).qc_sample_pct}%`}. Kirim ditahan sampai QC lulus.
             </p>
           )}
           {step === 3 && <HargaKosongNotice items={hargaKosong} />}
@@ -569,7 +545,7 @@ export default function CheckoutDrawer({
           {step === 3 && adaKurangKota && <div className="mb-2">{kartuKurang}</div>}
           {step === 3 && requiresLotChoice && fulfillmentMethod === "ambil" && <div className="mb-2">{pilihanLot}</div>}
           {step === 3 && requiresLotChoice && !lotInvalid && fulfillmentMethod !== "ambil" && (
-            <p data-testid="checkout-review-lot" className="mb-2 rounded-md bg-kn-warning-soft px-2 py-1 text-fs-12 font-semibold text-kn-warning-text">
+            <p data-testid="checkout-review-lot" className="mb-2 rounded-md bg-kn-warning-soft px-2.5 py-1.5 text-fs-13 text-kn-warning-text">
               Satu lot tidak cukup: {lotPlan.options.find((o) => o.key === lotPilih.key)?.label}{lotPilih.key === "approved_mix" ? ` (${lotPilih.approved_by.trim()})` : ""}.
             </p>
           )}
@@ -596,32 +572,7 @@ export default function CheckoutDrawer({
                   tanggal: fulfillmentMethod === "ambil" ? pickupDate : deliveryDate, kurir, ongkir })) }}
             />
           )}
-        </div>
-
-        {/* Footer nav */}
-        <div className="border-t border-[#EFF0F2] bg-white px-4 py-3">
-          <div className="flex items-center justify-between gap-2">
-            {step > 1 ? (
-              <button data-testid="checkout-back" className="secondary-button" onClick={() => setStep(step - 1)}><ChevronLeft size={14} /> Kembali</button>
-            ) : <span />}
-            {priceError && (
-              <div data-testid="checkout-price-error" className="mr-auto flex items-center gap-2 rounded border border-red-300 bg-red-50 px-3 py-1.5 text-xs text-red-700">
-                <span>Harga kontrak pelanggan gagal dimuat ({String(priceError)}). Angka di layar bisa berbeda dari yang disimpan.</span>
-                <button type="button" data-testid="checkout-price-retry" className="underline font-semibold" onClick={retryPrices}>Muat ulang</button>
-              </div>
-            )}
-            {step < 3 ? (
-              <button data-testid="checkout-next" className="primary-button" disabled={step === 1 ? !canNext1 : !canNext2} onClick={() => setStep(step + 1)}>
-                Lanjut <ChevronRight size={14} />
-              </button>
-            ) : (
-              <button data-testid="checkout-submit" className={`primary-button ${sampleMode ? "!bg-[#9A5B00] hover:!bg-[#7A4700]" : ""}`} disabled={!canWrite || kurangPecah.length > 0 || mixedCart || hargaKosong.length > 0 || !selectedCustomer || alamatKurang || cart.length === 0 || lotPlan.loading || creditBlocked || pickupInvalid || lotInvalid || deliveryInvalid || teamInvalid || billingInvalid || payMethodMissing || nonPpnInvalid || !!priceError} title={priceError ? "Harga pelanggan gagal dimuat — muat ulang dulu." : writeBlockHint} onClick={handleSubmitClick}>
-                <PackageCheck size={14} /> {!canWrite ? "Pilih Badan Usaha Dulu" : kurangPecah.length ? "Lengkapi kirimannya" : mixedCart ? "Pisahkan Sample & Ecer" : hargaKosong.length ? "Harga Belum Ditetapkan" : billingInvalid ? "Pilih Gratis/Berbayar" : creditBlocked ? (credit?.gate?.result === "tolak" ? "Termin Tidak Diizinkan" : "Kredit Tertahan") : alamatKurang ? "Lengkapi alamat kirim" : pickupInvalid ? (tempatAmbil.siteId ? "Pilih Tanggal Ambil" : "Pilih Tempat Ambil") : lotInvalid ? "Pilih Cara Penuhi Lot" : teamInvalid ? "Perbaiki Tim Sales" : nonPpnInvalid ? "Isi Alasan Tanpa PPN" : deliveryInvalid ? "Tanggal Kirim Tak Valid" : payMethodMissing ? "Pilih Cara Bayar" : requiresLotConfirmation ? "Tinjau Lot & Buat" : sampleMode ? `Buat Pesanan Sample (${sampleBilling === "free" ? "Gratis" : "Berbayar"})` : "Buat Sales Order"}
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
+      </FormModal>
 
       <CreateCustomerModal open={showCreateCustomer} onClose={() => setShowCreateCustomer(false)} onCreated={onCreateCustomer} user={user} selectedEntity={selectedEntity} />
       <OrderPriceRequestModal
@@ -634,6 +585,6 @@ export default function CheckoutDrawer({
         onClear={() => { setSpReq((r) => { const n = { ...r }; delete n[spModalItem.product.id]; return n; }); setSpModalItem(null); }}
       />
       <MixedLotConfirmModal open={showMixedConfirm} lines={mixedLotLines} policy={lotPlan?.policy || {}} onCancel={() => setShowMixedConfirm(false)} onConfirm={() => { setShowMixedConfirm(false); doSubmit(true); }} />
-    </div>
+    </>
   );
 }

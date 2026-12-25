@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { UserPlus } from "lucide-react";
 import Button from "../../components/Button";
 import TokoPicker from "../crm/picker/TokoPicker";
+import { Kotak } from "../../components/Kotak";
 import KotaSelect, { daftarKota, kotaDariLokasi, kotaDikenal } from "../../components/KotaSelect";
 import { useSites } from "../../components/SiteSelect";
 import axios, { API } from "../../services/apiClient";
@@ -51,11 +52,8 @@ export default function PosStartGate({ user, customers = [], initialCity = "", i
   }, [initialCustomerId, customers]); // eslint-disable-line react-hooks/exhaustive-deps
   const walkIn = customers.find((c) => c.shared_walk_in);
   return (
-    <section className="section-card mb-3" data-testid={`${testPrefix}`}>
-      <div className="section-head flex-wrap">
-        <h2>Mulai jualan</h2>
-        <span className="text-fs-12 text-kn-text-2 max-sm:w-full">Harga, kredit, dan stok mengikuti lokasi dan pelanggan yang dipilih.</span>
-      </div>
+    <Kotak tepi className="mb-3" testId={testPrefix} judul="Mulai jualan"
+      kanan={<span className="text-fs-12 text-kn-text-2 max-sm:w-full">Harga, kredit, dan stok mengikuti lokasi dan pelanggan yang dipilih.</span>}>
       <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2">
         <div>
           <KotaSelect value={city} onChange={setPilih} testId={`${testPrefix}-site`} />
@@ -77,6 +75,6 @@ export default function PosStartGate({ user, customers = [], initialCity = "", i
       <div className="flex items-center justify-end gap-2 border-t border-kn-divider px-4 py-3">
         <Button jenis="utama" testId={`${testPrefix}-start`} disabled={!city || !customer} onClick={() => onStart?.({ city, customer })}>Buka katalog</Button>
       </div>
-    </section>
+    </Kotak>
   );
 }

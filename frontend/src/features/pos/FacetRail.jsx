@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { createPortal } from "react-dom";
-import { SlidersHorizontal, RotateCcw, X } from "lucide-react";
+import { SlidersHorizontal } from "lucide-react";
+import Button from "../../components/Button";
+import FormModal from "../../components/FormModal";
+import { Kotak } from "../../components/Kotak";
 import KNSelect from "../../components/KNSelect";
 import HelpTip from "../../components/HelpTip";
 import TitikWarna from "../../components/TitikWarna";
-import { overlayDismiss } from "@/utils/overlayDismiss";
-import { useEscapeClose } from "@/utils/escapeLayers";
 
 export const DEFAULT_FACETS = {
   categories: [], grades: [], colors: [],
@@ -75,44 +75,33 @@ export function FacetRail({ opts = OPSI_KOSONG, facets, setFacets, selectedEntit
   );
 
   return (
-    <aside data-testid="facet-rail"
-      className="section-card self-start lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:!overflow-y-auto">
-      <div className="section-head">
-        <div className="flex items-center gap-2"><SlidersHorizontal size={14} className="text-[#0058CC]" /><h2 className="text-[13px]">Filter</h2></div>
-        {activeCount > 0 && (
-          <button data-testid="facet-reset" className="ml-auto inline-flex items-center gap-1 text-[11px] font-semibold text-[#0058CC]" onClick={() => setFacets(DEFAULT_FACETS)}>
-            <RotateCcw size={12} /> Reset ({activeCount})
-          </button>
-        )}
-      </div>
-      <div className="section-body space-y-3">
-        {loading && <p data-testid="facet-loading" className="animate-pulse text-[11px] text-[#6B6B73]">Memuat opsi filter…</p>}
+    <>
+      <Kotak testId="facet-rail" ikon={SlidersHorizontal} judul="Saringan" kelasIsi="space-y-3"
+        className="self-start lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:!overflow-y-auto"
+        kanan={activeCount > 0 && <Button kecil jenis="teks" testId="facet-reset" onClick={() => setFacets(DEFAULT_FACETS)}>Hapus ({activeCount})</Button>}>
+        {loading && <p data-testid="facet-loading" className="animate-pulse text-fs-12 text-kn-text-2">Memuat pilihan saringan…</p>}
         <div>
-          <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]">Urutkan</label>
-          <KNSelect data-testid="facet-sort" className="field" value={facets.sort} onValueChange={(v) => setFacets((f) => ({ ...f, sort: v }))} options={SORT_OPTIONS} />
+          <span className="field-label">Urutkan</span>
+          <KNSelect aria-label="Urutkan" data-testid="facet-sort" className="field" value={facets.sort} onValueChange={(v) => setFacets((f) => ({ ...f, sort: v }))} options={SORT_OPTIONS} />
         </div>
 
         {groups(CHIP_PREVIEW)}
 
         <div>
-          <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]">Rentang Harga (Rp)</label>
+          <span className="field-label">Rentang harga (Rp)</span>
           <div className="grid grid-cols-2 gap-2">
-            <input data-testid="facet-price-min" type="number" min="0" className="field" placeholder="Min" value={facets.priceMin} onChange={(e) => setFacets((f) => ({ ...f, priceMin: e.target.value }))} />
-            <input data-testid="facet-price-max" type="number" min="0" className="field" placeholder="Max" value={facets.priceMax} onChange={(e) => setFacets((f) => ({ ...f, priceMax: e.target.value }))} />
+            <input data-testid="facet-price-min" aria-label="Harga paling rendah" type="number" min="0" className="field" placeholder="Dari" value={facets.priceMin} onChange={(e) => setFacets((f) => ({ ...f, priceMin: e.target.value }))} />
+            <input data-testid="facet-price-max" aria-label="Harga paling tinggi" type="number" min="0" className="field" placeholder="Sampai" value={facets.priceMax} onChange={(e) => setFacets((f) => ({ ...f, priceMax: e.target.value }))} />
           </div>
         </div>
 
         <div>
-          <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]">Ketersediaan</label>
-          <KNSelect data-testid="facet-availability" className="field" value={facets.availability} onValueChange={(v) => setFacets((f) => ({ ...f, availability: v }))} options={AVAIL_OPTIONS} />
+          <span className="field-label">Ketersediaan</span>
+          <KNSelect aria-label="Ketersediaan" data-testid="facet-availability" className="field" value={facets.availability} onValueChange={(v) => setFacets((f) => ({ ...f, availability: v }))} options={AVAIL_OPTIONS} />
         </div>
 
         {moreCount > 0 && (
-          <button type="button" data-testid="facet-open-all"
-            onClick={() => setShowAll(true)}
-            className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-[#C9D6E8] bg-[#F8FAFD] px-3 py-2 text-[11.5px] font-semibold text-[#0058CC] transition-colors hover:bg-[#EFF4FF]">
-            <SlidersHorizontal size={12} /> Semua Filter{activeCount > 0 ? ` (${activeCount} aktif)` : ""}
-          </button>
+          <Button className="w-full" testId="facet-open-all" onClick={() => setShowAll(true)}>Semua saringan{activeCount > 0 ? ` (${activeCount} aktif)` : ""}</Button>
         )}
 
         <div data-testid="facet-entity" className="flex items-center justify-between gap-2 border-t border-kn-divider pt-3 text-fs-12">
@@ -123,20 +112,14 @@ export function FacetRail({ opts = OPSI_KOSONG, facets, setFacets, selectedEntit
           <HelpTip testId="facet-stock-scope-note" label="Tentang angka stok"
             text="Angka di kartu: stok PT ini di lokasi jualan Anda, lalu total semua PT. Stok PT lain dipenuhi lewat Admin Sales. Buka barangnya untuk melihat yang tersedia, dipesan, dan akan datang per kota." />
         </div>
-      </div>
+      </Kotak>
 
-      {showAll && (
-        <AllFiltersModal onClose={() => setShowAll(false)} activeCount={activeCount}
-          facets={facets} setFacets={setFacets} opts={opts} toggle={toggle} />
-      )}
-    </aside>
+      <AllFiltersModal open={showAll} onClose={() => setShowAll(false)} activeCount={activeCount}
+        facets={facets} setFacets={setFacets} opts={opts} toggle={toggle} />
+    </>
   );
 }
 
-/** Pop-up "Semua Filter" — seluruh chip tanpa potongan + harga + ketersediaan.
- *  Di-portal ke <body> dengan z-[120] (tangga z-index POS: drawer 110-130) — kartu
- *  produk memakai transform sehingga membuat stacking context yang menutup overlay
- *  biasa. */
 /** P6.3 — facet desain hanya tampil bila ada produk bertag desain. */
 function DesignFacets({ opts, facets, toggle, limit, onMore, prefix = "" }) {
   const rows = [
@@ -152,72 +135,45 @@ function DesignFacets({ opts, facets, toggle, limit, onMore, prefix = "" }) {
   ));
 }
 
-function AllFiltersModal({ onClose, facets, setFacets, opts, toggle, activeCount }) {
-  useEscapeClose(true, onClose);
-  return createPortal(
-    <div className="modal-overlay fixed inset-0 z-[120] flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:items-center"
-      style={{ zIndex: 120 }}
-      data-testid="facet-modal-overlay" {...overlayDismiss(onClose)}>
-      <div role="dialog" aria-modal="true" data-testid="facet-modal"
-        className="my-auto w-full max-w-xl rounded-xl bg-white shadow-2xl"
-        onClick={(e) => e.stopPropagation()}>
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 rounded-t-xl border-b border-[#EFF0F2] bg-white px-4 py-3">
-          <h3 className="flex items-center gap-2 text-[13.5px] font-bold text-[#1C1C1E]">
-            <SlidersHorizontal size={15} className="text-[#0058CC]" /> Semua Filter
-            {activeCount > 0 && (
-              <span className="rounded-full bg-[#EFF4FF] px-2 py-0.5 text-[10.5px] font-bold tabular-nums text-[#0058CC]">
-                {activeCount} aktif
-              </span>
-            )}
-          </h3>
-          <button type="button" className="icon-button" aria-label="Tutup"
-            data-testid="facet-modal-close" onClick={onClose}><X size={14} /></button>
+/** Jendela "Semua saringan": seluruh pilihan tanpa potongan, harga, dan ketersediaan. Pilihan langsung berlaku. */
+function AllFiltersModal({ open, onClose, facets, setFacets, opts, toggle, activeCount }) {
+  return (
+    <FormModal open={open} onClose={onClose} testId="facet-modal" icon={SlidersHorizontal} dirty={false} title="Semua saringan"
+      subtitle={activeCount > 0 ? `${activeCount} aktif` : ""}
+      footer={(
+        <div className="kn-modal-actions">
+          <Button testId="facet-modal-reset" className="mr-auto" onClick={() => setFacets(DEFAULT_FACETS)}>Hapus semua</Button>
+          <Button jenis="utama" testId="facet-modal-apply" onClick={onClose}>Terapkan</Button>
         </div>
-
-        <div className="max-h-[60vh] space-y-4 overflow-y-auto px-4 py-3">
-          <FacetGroup label={`Kategori (${opts.categories.length})`} testid="facet-modal-categories">
-            <Chips options={opts.categories} selected={facets.categories} onToggle={(v) => toggle("categories", v)} group="m-category" />
-          </FacetGroup>
-          <FacetGroup label={`Grade (${opts.grades.length})`} testid="facet-modal-grades">
-            <Chips options={opts.grades} selected={facets.grades} onToggle={(v) => toggle("grades", v)} group="m-grade" />
-          </FacetGroup>
-          <FacetGroup label={`Warna (${opts.colors.length})`} testid="facet-modal-colors">
-            <Chips options={opts.colors} selected={facets.colors} onToggle={(v) => toggle("colors", v)} group="m-color" hexMap={opts.colorHex} />
-          </FacetGroup>
-          <DesignFacets opts={opts} facets={facets} toggle={toggle} prefix="m-" />
-          <div>
-            <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]">Rentang Harga (Rp)</label>
-            <div className="grid grid-cols-2 gap-2">
-              <input data-testid="facet-modal-price-min" type="number" min="0" className="field" placeholder="Min" value={facets.priceMin} onChange={(e) => setFacets((f) => ({ ...f, priceMin: e.target.value }))} />
-              <input data-testid="facet-modal-price-max" type="number" min="0" className="field" placeholder="Max" value={facets.priceMax} onChange={(e) => setFacets((f) => ({ ...f, priceMax: e.target.value }))} />
-            </div>
-          </div>
-          <div>
-            <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]">Ketersediaan</label>
-            <KNSelect data-testid="facet-modal-availability" className="field" value={facets.availability} onValueChange={(v) => setFacets((f) => ({ ...f, availability: v }))} options={AVAIL_OPTIONS} />
-          </div>
-        </div>
-
-        <div className="sticky bottom-0 flex items-center justify-between gap-2 rounded-b-xl border-t border-[#EFF0F2] bg-[#FAFBFC] px-4 py-2.5">
-          <button type="button" data-testid="facet-modal-reset"
-            className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[#6B6B73] hover:text-[#C62828]"
-            onClick={() => setFacets(DEFAULT_FACETS)}>
-            <RotateCcw size={12} /> Reset semua
-          </button>
-          <button type="button" data-testid="facet-modal-apply" className="primary-button" onClick={onClose}>
-            Terapkan
-          </button>
+      )}>
+      <div className="space-y-4">
+        <FacetGroup label={`Kategori (${opts.categories.length})`} testid="facet-modal-categories">
+          <Chips options={opts.categories} selected={facets.categories} onToggle={(v) => toggle("categories", v)} group="m-category" />
+        </FacetGroup>
+        <FacetGroup label={`Grade (${opts.grades.length})`} testid="facet-modal-grades">
+          <Chips options={opts.grades} selected={facets.grades} onToggle={(v) => toggle("grades", v)} group="m-grade" />
+        </FacetGroup>
+        <FacetGroup label={`Warna (${opts.colors.length})`} testid="facet-modal-colors">
+          <Chips options={opts.colors} selected={facets.colors} onToggle={(v) => toggle("colors", v)} group="m-color" hexMap={opts.colorHex} />
+        </FacetGroup>
+        <DesignFacets opts={opts} facets={facets} toggle={toggle} prefix="m-" />
+        <div className="grid gap-3 sm:grid-cols-3">
+          <label className="block"><span className="field-label">Harga dari (Rp)</span>
+            <input data-testid="facet-modal-price-min" type="number" min="0" className="field" value={facets.priceMin} onChange={(e) => setFacets((f) => ({ ...f, priceMin: e.target.value }))} /></label>
+          <label className="block"><span className="field-label">Harga sampai (Rp)</span>
+            <input data-testid="facet-modal-price-max" type="number" min="0" className="field" value={facets.priceMax} onChange={(e) => setFacets((f) => ({ ...f, priceMax: e.target.value }))} /></label>
+          <label className="block"><span className="field-label">Ketersediaan</span>
+            <KNSelect data-testid="facet-modal-availability" className="field" value={facets.availability} onValueChange={(v) => setFacets((f) => ({ ...f, availability: v }))} options={AVAIL_OPTIONS} /></label>
         </div>
       </div>
-    </div>,
-    document.body
+    </FormModal>
   );
 }
 
 function FacetGroup({ label, testid, children }) {
   return (
     <div data-testid={testid}>
-      <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]">{label}</label>
+      <span className="field-label">{label}</span>
       {children}
     </div>
   );
@@ -228,7 +184,7 @@ function Chips({ options, selected, onToggle, group, hexMap = {}, limit = 0, onM
   // untuk katalog saat ini, atau datanya gagal dimuat.
   if (!options.length) {
     return (
-      <p className="text-[11px] text-[#9A9BA3]" data-testid={`facet-empty-${group}`}>
+      <p className="text-fs-12 text-kn-text-2" data-testid={`facet-empty-${group}`}>
         Tidak ada pilihan untuk katalog ini.
       </p>
     );
@@ -248,18 +204,14 @@ function Chips({ options, selected, onToggle, group, hexMap = {}, limit = 0, onM
       {shown.map((o) => {
         const on = selected.includes(o);
         return (
-          <button key={o} data-testid={`facet-${group}-${o}`} onClick={() => onToggle(o)}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${on ? "border-[#0058CC] bg-[#0058CC] text-white" : "border-[#E5E5EA] bg-white text-[#3C3C43] hover:border-[#0058CC]"}`}>
+          <button type="button" key={o} data-testid={`facet-${group}-${o}`} aria-pressed={on} onClick={() => onToggle(o)} className={`filter-chip ${on ? "active" : ""}`.trim()}>
             {group.endsWith("color") && <TitikWarna hex={hexMap[o] || ""} nama={o} ukuran={12} />}
             {o}
           </button>
         );
       })}
       {hidden > 0 && (
-        <button type="button" data-testid={`facet-more-${group}`} onClick={onMore}
-          className="inline-flex items-center rounded-full border border-dashed border-[#C9D6E8] bg-[#F8FAFD] px-2.5 py-1 text-[11px] font-semibold text-[#0058CC] hover:bg-[#EFF4FF]">
-          +{hidden} lagi…
-        </button>
+        <Button kecil jenis="teks" testId={`facet-more-${group}`} onClick={onMore}>{hidden} lagi</Button>
       )}
     </div>
   );

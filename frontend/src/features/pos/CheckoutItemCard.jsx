@@ -1,4 +1,5 @@
-import { XCircle, BadgePercent, Scissors } from "lucide-react";
+import { BadgePercent, Scissors, Trash2 } from "lucide-react";
+import Button, { IconButton } from "../../components/Button";
 import { formatCurrency, formatQty } from "../../utils/formatters";
 import { sourceMeta } from "../../hooks/useEffectivePrices";
 import { FulfillmentInfo } from "../../components/FulfillmentInfo";
@@ -41,47 +42,40 @@ export function CheckoutItemCard({
   const lineTotal = lineSubtotal - (lineSubtotal * dp) / 100;
 
   return (
-    <div data-testid={`cart-item-${pid}`} className="rounded-md border border-[#EFF0F2] bg-white p-2.5">
+    <div data-testid={`cart-item-${pid}`} className="rounded-lg border border-kn-divider bg-white p-3">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-[10.5px] font-bold uppercase tracking-wide text-[#0058CC]">{item.product.sku}</p>
-          <p data-testid={`cart-item-name-${pid}`} className="text-[12.5px] font-semibold truncate">{item.product.name}</p>
-          {item.product.color && (
-            <p className="flex items-center gap-1 text-fs-12 text-kn-text-2"><TitikWarna barang={item.product} ukuran={12} testId={`cart-item-warna-${pid}`} /> {item.product.color}</p>
-          )}
+          <p data-testid={`cart-item-name-${pid}`} className="truncate text-fs-13 font-semibold">{item.product.name}</p>
+          <p className="flex items-center gap-1 text-fs-12 text-kn-text-2">
+            {item.product.color && <><TitikWarna barang={item.product} ukuran={12} testId={`cart-item-warna-${pid}`} /> {item.product.color} · </>}{item.product.sku}
+          </p>
           {showSource && (
             <p data-testid={`cart-item-special-${pid}`}
-              className="mt-0.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-bold"
-              style={{ background: srcMeta.bg, color: srcMeta.fg }}>
+              className={`mt-0.5 text-fs-12 ${srcMeta.kelas}`}>
               {srcMeta.label} {sp?.source === "sampel_gratis" ? "Free" : formatCurrency(unitPrice)}
               {Number(sp.normal_price) > unitPrice && (
-                <span className="font-normal text-[#8E8E93] line-through">{formatCurrency(sp.normal_price)}</span>
+                <span className="ml-1 text-kn-text-2 line-through">{formatCurrency(sp.normal_price)}</span>
               )}
             </p>
           )}
           {sp?.special_blocked_by_min && (
-            <p data-testid={`cart-item-min-qty-${pid}`} className="mt-0.5 text-[9.5px] font-semibold text-[#B26A00]">
+            <p data-testid={`cart-item-min-qty-${pid}`} className="mt-0.5 text-fs-12 text-kn-warning-text">
               Harga khusus baru berlaku dari {formatQty(sp.min_quantity)} {baseUnit}
             </p>
           )}
         </div>
         <div className="flex items-center gap-1">
-          {isSample && (
-            <span data-testid={`sample-badge-${pid}`} className="inline-flex items-center gap-1 rounded-full border border-[#9A5B00] bg-[#FFF3D6] px-2 py-0.5 text-[9.5px] font-bold text-[#9A5B00]"><Scissors size={10} /> Sample · maks {lim.max_qty} {lim.unit}</span>
-          )}
           {onToggleSample && (isSample || canSample(item.product)) && (
-            <button data-testid={`toggle-sample-${pid}`} onClick={() => onToggleSample?.(pid)} title={isSample ? "Kembalikan ke penjualan roll biasa" : "Jual sebagai sample (permintaan potong ke gudang)"}
-              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[9.5px] font-bold ${isSample ? "border-[#9A5B00] bg-[#FFF3D6] text-[#9A5B00]" : "border-[#E5E5EA] text-[#6B6B73] hover:bg-[#F5F5F7]"}`}>
-              <Scissors size={10} /> {isSample ? "Sample" : "Jual sbg sample"}
-            </button>
+            <Button kecil jenis="teks" icon={Scissors} testId={`toggle-sample-${pid}`} onClick={() => onToggleSample?.(pid)}
+              title={isSample ? "Kembalikan ke penjualan roll biasa" : "Dipotong gudang dari roll"}>{isSample ? "Jual biasa" : "Jual sebagai sample"}</Button>
           )}
-          <button data-testid={`remove-cart-item-button-${pid}`} className="icon-button" onClick={() => onRemove(pid)} aria-label="Hapus"><XCircle size={14} /></button>
+          <IconButton icon={Trash2} kecil label="Hapus dari keranjang" testId={`remove-cart-item-button-${pid}`} onClick={() => onRemove(pid)} />
         </div>
       </div>
       <div className="mt-2">
-        <label className="text-[9px] font-bold uppercase tracking-wide text-[#8E8E93]">{isSample ? `Panjang sample (${baseUnit}) · maks ${lim.max_qty}` : `Qty (${baseUnit})`}</label>
-        <input data-testid={`cart-item-qty-input-${pid}`} className="field" type="number" min={isSample ? "0.1" : "1"} step={isSample ? "0.5" : "1"} max={isSample ? lim.max_qty : undefined} value={item.quantity} onChange={(e) => onUpdateQty(pid, e.target.value)} />
-        <p data-testid={`cart-item-rolls-${pid}`} className={`mt-1 text-[10px] ${short > 0 ? "font-semibold text-[#8C4A00]" : "text-[#9A9BA3]"}`}>{stockText} · {isSample ? `dipotong gudang dari roll (RFID) · kain ${lim.label} maks ${lim.max_qty} ${lim.unit}` : `dijual per ${baseUnit}`}</p>
+        <label className="field-label" htmlFor={`qty-${pid}`} data-testid={isSample ? `sample-badge-${pid}` : undefined}>{isSample ? `Panjang sample (${baseUnit}), paling banyak ${lim.max_qty}` : `Jumlah (${baseUnit})`}</label>
+        <input id={`qty-${pid}`} data-testid={`cart-item-qty-input-${pid}`} className="field" type="number" min={isSample ? "0.1" : "1"} step={isSample ? "0.5" : "1"} max={isSample ? lim.max_qty : undefined} value={item.quantity} onChange={(e) => onUpdateQty(pid, e.target.value)} />
+        <p data-testid={`cart-item-rolls-${pid}`} className={`mt-1 text-fs-12 ${short > 0 ? "text-kn-warning-text" : "text-kn-text-2"}`}>{stockText}{isSample ? `, dipotong gudang dari roll. Kain ${lim.label} paling banyak ${lim.max_qty} ${lim.unit}` : ""}</p>
         {!isSample && bagi.datang + bagi.kurang > 0 && (
           <p data-testid={`cart-item-pasokan-${pid}`} className="mt-0.5 text-fs-12 text-kn-warning-text">{kalimatPasokan(bagi, al.unit || baseUnit)}</p>
         )}
@@ -94,28 +88,23 @@ export function CheckoutItemCard({
         <div className="mt-2">
           {notice ? (
             <p data-testid={`cart-item-sp-notice-${pid}`} role={notice.onEdit ? "button" : undefined} onClick={notice.onEdit}
-              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-bold ${notice.onEdit ? "cursor-pointer" : ""} ${notice.applied ? "bg-[#E7F7EC] text-[#1B7E3B]" : "bg-[#FFF3D6] text-[#9A5B00]"}`}>
+              className={`rounded-md px-2.5 py-1.5 text-fs-13 ${notice.onEdit ? "cursor-pointer" : ""} ${notice.applied ? "bg-kn-success-soft text-kn-success-text" : "bg-kn-warning-soft text-kn-warning-text"}`}>
               {notice.message}
             </p>
           ) : (
-            <button data-testid={`request-special-price-${pid}`}
-              disabled={!selectedCustomer}
-              onClick={onRequestSpecial}
-              className="inline-flex items-center gap-1 rounded-md border border-[#6B219A] px-2 py-1 text-[10.5px] font-bold text-[#6B219A] hover:bg-[#F7EEFB] disabled:opacity-40">
-              <BadgePercent size={12} /> Minta Harga Khusus
-            </button>
+            <Button kecil icon={BadgePercent} testId={`request-special-price-${pid}`} disabled={!selectedCustomer} onClick={onRequestSpecial}>Minta harga khusus</Button>
           )}
         </div>
       )}
       {allowItemDiscount && (
         <div className="mt-2 grid grid-cols-[64px_1fr] items-end gap-2">
           <div>
-            <label className="text-[9px] font-bold uppercase tracking-wide text-[#8E8E93]">Disc %</label>
-            <input data-testid={`cart-item-discount-input-${pid}`} className="field" type="number" min="0" max="100" value={item.discount_percent || 0} onChange={(e) => onUpdateDiscount(pid, e.target.value)} />
+            <label className="field-label" htmlFor={`diskon-${pid}`}>Diskon %</label>
+            <input id={`diskon-${pid}`} data-testid={`cart-item-discount-input-${pid}`} className="field" type="number" min="0" max="100" value={item.discount_percent || 0} onChange={(e) => onUpdateDiscount(pid, e.target.value)} />
           </div>
           <div className="text-right">
-            <p className="text-[9px] font-bold uppercase tracking-wide text-[#8E8E93]">Subtotal</p>
-            <p className="text-[12px] font-semibold tabular-nums">{sp?.source === "sampel_gratis" && !(lineTotal > 0) ? "Free" : formatCurrency(lineTotal)}{dp > 0 && <span className="ml-1 text-[10px] text-[#8E8E93] line-through">{formatCurrency(lineSubtotal)}</span>}</p>
+            <p className="text-fs-12 text-kn-text-2">Subtotal</p>
+            <p className="text-fs-13 font-semibold tabular-nums">{sp?.source === "sampel_gratis" && !(lineTotal > 0) ? "Free" : formatCurrency(lineTotal)}{dp > 0 && <span className="ml-1 text-fs-12 text-kn-text-2 line-through">{formatCurrency(lineSubtotal)}</span>}</p>
           </div>
         </div>
       )}

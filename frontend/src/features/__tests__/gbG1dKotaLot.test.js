@@ -130,7 +130,7 @@ describe("Checkout", () => {
     await klik("fulfillment-ambil");
     await ubah(q("pickup-date-input"), "2030-01-02");
     expect(q("checkout-submit").disabled).toBe(true);
-    expect(q("checkout-submit").textContent).toMatch(/Pilih Tempat Ambil/);
+    expect(q("checkout-submit").textContent).toMatch(/Pilih tempat ambil/);
     expect([...q("pickup-site").options].map((o) => o.textContent)).toEqual(["-", "Soreang", "Rancamalang"]);
     await ubah(q("pickup-site"), "s_rcm");
     expect(q("checkout-submit").disabled).toBe(true);                  // stok kota itu sedang diperiksa ulang

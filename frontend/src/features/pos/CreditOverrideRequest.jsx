@@ -6,13 +6,14 @@
  */
 import { lazy, Suspense, useState } from "react";
 import { ShieldAlert } from "lucide-react";
+import Button from "../../components/Button";
 import { canCurrent } from "../../config/roles";
 import { formatCurrency } from "../../utils/formatters";
 // Pop-up dimuat saat dibuka (KNSelect/FormModal tidak ikut dimuat layar checkout sebelum dibutuhkan).
 const CreditOverrideModal = lazy(() => import("../crm/CreditOverrideModal"));
 
 export default function CreditOverrideRequest({ customer, amount, entityId = "", entityName = "", rejectionId = "",
-  afterHint = "setelah izin disetujui, tekan Buat Sales Order lagi." }) {
+  afterHint = "setelah izin disetujui, tekan Buat pesanan lagi." }) {
   const [open, setOpen] = useState(false);
   const [msg, setMsg] = useState("");
   if (!customer?.id) return null;
@@ -26,10 +27,7 @@ export default function CreditOverrideRequest({ customer, amount, entityId = "",
   return (
     <div className="mt-1.5" data-testid="credit-override-request">
       {!msg && (
-        <button type="button" className="secondary-button btn-sm whitespace-nowrap" data-testid="credit-override-open"
-          onClick={() => setOpen(true)}>
-          <ShieldAlert size={12} aria-hidden="true" /> Ajukan izin kredit ({formatCurrency(amount)})
-        </button>
+        <Button kecil icon={ShieldAlert} testId="credit-override-open" onClick={() => setOpen(true)}>Ajukan izin kredit ({formatCurrency(amount)})</Button>
       )}
       {msg && <p className="mt-1 text-fs-12 text-kn-success-text" data-testid="credit-override-msg">{msg}</p>}
       {open && (
