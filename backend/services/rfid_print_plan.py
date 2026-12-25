@@ -978,7 +978,8 @@ async def retag_candidates(scope_ids: List[str], warehouse_filter: Any = None, q
         rx = {"$regex": re.escape(term), "$options": "i"}
         from services.cari_dokumen import id_barang
         from services.field_visibility import pelaku_boleh_lihat
-        pids = {*await id_barang(term), *await db.products.distinct("id", {"template_name": rx})}
+        lama = [{"kode_lama": rx}] if await pelaku_boleh_lihat("grade") and await pelaku_boleh_lihat("origin") else []   # sepotong kode lama
+        pids = {*await id_barang(term), *await db.products.distinct("id", {"$or": [{"template_name": rx}, *lama]})}
         lot = [{f: rx} for f in ("lot", "dye_lot", "supplier_lot")] if await pelaku_boleh_lihat("lot") else []
         query["$or"] = [{"product_id": {"$in": sorted(pids)}}, {"roll_no": rx}, *lot]
     # Tinjauan Task 8 — tautan basi (tag tidak hidup) bukan "punya tag": disaring per halaman SEBELUM batas, jadi
