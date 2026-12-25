@@ -317,8 +317,9 @@ G8A_KUNCI = 3
 KUNJUNGAN_KUNCI = 6
 #: G8-B — aturan tugas dari kejadian dokumen (`tugas.aturan_otomatis`).
 GB8B_KUNCI = 1
-#: G3-C — petugas mengambil SPK pemeriksaan sendiri (`qc.petugas_ambil_sendiri`, izin `settings.manage`).
-GB3C_KUNCI = 1
+#: G3-C — petugas mengambil SPK pemeriksaan sendiri dan daftar kode cacat (`qc.petugas_ambil_sendiri`, `qc.defect_codes`,
+#: izin `settings.manage`).
+GB3C_KUNCI = 2
 
 
 def _put(key, value, scope_type="entity", scope_id="ent_ksc"):

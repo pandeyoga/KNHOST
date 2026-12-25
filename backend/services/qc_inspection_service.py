@@ -325,6 +325,8 @@ async def inspect_roll(roll: Dict[str, Any], defects: List[Dict[str, Any]],
         hand_res = str(handfeel_result or "").strip().lower()
         hold, qc_warnings = quality_hold(color_res, hand_res, color_action, handfeel_action,
                                          baseline_sample_number, actor)
+        if not (color_res or hand_res) and (prev.get("hold") or {}).get("held"):
+            hold = prev["hold"]   # G3-C — warna dan handfeel tidak diisi: tahanan yang sudah ada tidak ikut lepas
 
     import domain_registry as _dr
     form = {   # LN-051 — satuan stok TIDAK diubah; posisi cacat selalu yard
