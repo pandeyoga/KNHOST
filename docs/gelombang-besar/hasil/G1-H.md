@@ -38,13 +38,12 @@ Dasar temuan: X1-01 s.d. X1-07 dan tinjauan putaran 1 s.d. 4. Status: menunggu t
 Server nyata lain: biaya Rp9.000 yang belum lengkap saat dikunci menjadi Rp28.393 beserta tanda rugi; hasil makloon kurang dari perkiraan → klaim diputus →
 pesanan "Siap"; order batal → panel menyebut 151,4 yard bahan di mitra; orang tanpa akses menyetujui PR ditolak sama di kedua pintu.
 Uji: 26 uji baru, 24 merah tanpa perbaikannya (dua lainnya penjaga keadaan yang tidak boleh berubah); termasuk HPP dipetakan ke akun lain, laba tetap 600.000.
-Pohon akhir: 466 lulus (semua G1-H, G6-A, G3-A, G1-F akun, dan lainnya); sebelum gabungan terakhir 403 lagi (persetujuan, dua orang, makloon, G2-C). 15 penjaga
+Pohon akhir: 330 lulus (semua G1-H dan G6-A, G1-F akun, dua orang); sebelum gabungan terakhir ±530 lagi (persetujuan, makloon, G2-C, G3-A). 15 penjaga
 lulus, dua dilewati (butuh server), `no_secrets` 267 temuan lama di berkas lain. Uji layar 187 lulus; layar dilihat di 1366 dan 390 px, tombol HP ≥ 44 px.
 Uji lama yang diubah: Realisasi tanpa rute kini 400 tanpa dokumen, dulu 200 dengan SKU dan PR yang tertinggal. Belum: `tests_mem` penuh, jest penuh, gate.
 
 ## Dampak ke fitur lain
-- Nilai PR jalur makloon = bahan + jasa: bisa melewati batas persetujuan. Data lama tidak diubah; nilai berlaku dihitung saat dibaca.
-- PR berjenjang kini menunggu semua tingkatnya; PR lama yang masih menunggu mengikuti aturan yang berlaku sekarang.
+- Nilai PR makloon = bahan + jasa, bisa melewati batas persetujuan. Data lama tidak diubah. PR berjenjang kini menunggu semua tingkatnya; PR lama yang masih menunggu mengikuti aturan yang berlaku sekarang.
 - Peta modul perlu ditambah: `od_biaya_service`, `pr_{pisah_service,persetujuan}`, `po_persetujuan`, `special_order_{status,tutup_sisa,nilai,beli,permintaan,makloon}.py`,
   `purchasing/{PemasokPesananKhusus,AlasanLebih}.jsx`. Rute makloon barang kini dipakai walau rute utamanya "beli" (`product_route_service.rantai_rute`).
 
