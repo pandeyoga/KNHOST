@@ -1,6 +1,6 @@
 /**
- * SampleOrderDetailBody — isi rincian SATU pesanan sample (SOS-), dipakai bersama oleh aside daftar Pesanan Sample
- * (`SampleOrdersView`) dan pratinjau pop-up meja (`SampleOrderPreview`). Dipindah dari aside, bukan disalin.
+ * SampleOrderDetailBody — isi rincian SATU pesanan sample (SOS-), dipakai bersama oleh jendela rincian daftar Pesanan Sample
+ * (`SampleOrdersView`) dan pratinjau pop-up meja (`SampleOrderPreview`). Dipindah dari sana, bukan disalin.
  *
  * Isi: item + status potong, komponen katalog, subtotal/PPN/total, status bayar, riwayat penyesuaian tagihan, linimasa.
  * Tombol aksi hanya tampil bila callbacknya diberikan DAN pengguna memegang izin yang sama dengan pemeriksaan server:
