@@ -16,6 +16,7 @@ sisanya ke tujuan outcome-nya: refund kas · saldo pelanggan · pengurang piutan
 from typing import Any, Dict, List, Optional, Tuple
 
 from core_utils import new_id, now_iso, rupiah
+import penjaga_isian
 from db import db
 from services import pintu_status
 from services import gl_service
@@ -860,8 +861,9 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
         upd.update({"status": st.CANCELLED, "reversed": True, "reversed_by": actor, "reversed_at": now, "reversal_reason": reason})
         from services import sales_return_transition as _srt
         _fin["$push"] = {"status_history": _srt.history_entry(st.CANCELLED, actor, reason, "roll_reverse")}
-    await pintu_status.tulis("sales_returns", {"id": rid, f"{saga.LOCK}.token": kunci["token"]}, _fin,
-                             **({"hanya_dari": ret["status"]} if fully else {}))
+    with penjaga_isian.boleh("uang retur dibalik: putusan, nota, dan nilainya memang dikosongkan"):   # yang membalik belum tentu melihat nilainya
+        await pintu_status.tulis("sales_returns", {"id": rid, f"{saga.LOCK}.token": kunci["token"]}, _fin,
+                                 **({"hanya_dari": ret["status"]} if fully else {}))
     await penutup_balik(rid, kunci["token"])
     out = await db.sales_returns.find_one({"id": rid}, {"_id": 0})
     out["_reversal_summary"] = {"reversal_jes": len(rev_jes), "rolls_removed": len(rolls), "outcome": ret.get("outcome", ""),

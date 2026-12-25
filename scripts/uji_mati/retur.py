@@ -207,14 +207,15 @@ def ditolak():
     """Data lama: servernya dulu mati sesudah retur ditolak, sebelum karantinanya dibalik, dan tidak ada niat yang mencatatnya;
     rollnya baru lepas saat dipindai dikembalikan."""
     c = di_gudang()
-    for k in (2, 3, 4):
+    for k in range(2, 16):
         m, p, body, kw = tolak(c)
         bunuh(k, m, p, body, **kw)
+        lepas_giliran()
         if mdb.sales_returns.find_one({"id": c["id"]})["status"] == "rejected":
             break
     if mdb.inventory_rolls.count_documents({"return_intake.return_id": c["id"], "status": "quarantine"}) != 2:
         sys.exit("persiapan: karantinanya sudah terlanjur dibalik")
-    mdb.niat_transaksi.delete_many({"doc_id": c["id"], "jenis": "tolak_retur"})
+    mdb.niat_transaksi.delete_many({"doc_id": c["id"], "gl_status": {"$in": ["pending", "failed"]}})
     return c
 
 

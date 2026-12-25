@@ -95,7 +95,7 @@ async def test_G6C4_mati_saat_pindai_berikutnya(klien, kepala_admin, db, mesin, 
             r = await pindai(c, stage, **kw)
             assert r.status_code == 200, r.text
         if kembali:   # data lama: servernya dulu mati sebelum karantinanya dibalik, tanpa niat yang mencatatnya
-            for k in range(2, 8):   # titik pertama sesudah penolakannya tercatat (giliran pesanan ikut terhitung sebagai tulisan)
+            for k in range(2, 16):   # titik pertama sesudah penolakannya tercatat (giliran pesanan ikut terhitung sebagai tulisan)
                 await jalankan(mesin, lambda: tolak(c), k)
                 await nyala_lagi(db)
                 if (await db.sales_returns.find_one({"id": c["id"]}))["status"] == "rejected":
@@ -103,7 +103,7 @@ async def test_G6C4_mati_saat_pindai_berikutnya(klien, kepala_admin, db, mesin, 
             else:
                 raise AssertionError("penolakannya tidak pernah tercatat")
             assert await db.inventory_rolls.count_documents({"return_intake.return_id": c["id"], "status": "quarantine"}) == 2
-            await db.niat_transaksi.delete_many({"doc_id": c["id"], "jenis": "tolak_retur"})
+            await db.niat_transaksi.delete_many({"doc_id": c["id"], "gl_status": {"$in": ["pending", "failed"]}})
         return c
 
     async def tolak(c):
