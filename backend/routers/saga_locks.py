@@ -288,6 +288,8 @@ async def release_saga_lock(collection: str, doc_id: str, request: Request,
     res = await db[collection].update_one(fence, {"$unset": {LOCK: ""}})
     if res.modified_count != 1:
         raise HTTPException(status_code=409, detail="Kunci berubah sejak diperiksa (diklaim ulang) — muat ulang.")
+    from services import saldo_tertinggal
+    await saldo_tertinggal.cocokkan(lock.get("sejak") or lock.get("started_at"))   # G7-T — prosesnya tidak akan menghitungnya lagi
     await audit(actor["name"], "saga_lock_released", collection, doc_id,
                 {"lock": lock, "effects": effects, "acknowledged": bool(effects)}, reason=reason)
     return {"released": True, "collection": collection, "id": doc_id, "lock": lock, "effects": effects}

@@ -27,6 +27,8 @@ def barang(nama, harga):
         "status": "available", "active_movement": None, "length_remaining": 50.0, "length_initial": 50.0, "unit": "meter", "lot": lot,
         "dye_lot": lot, "lot_id": lot, "grade": "A", "stage": "finished", "unit_cost": 4000, "base_unit_cost": 4000, "reserved_ref": None,
         "created_at": kini(), "updated_at": kini(), "fabric_type": "woven", "line_code": "printing"} for _ in range(4)])
+    mdb.inventory_balances.insert_one({"id": uid("bal"), "product_id": p, "warehouse_id": w, "owner_entity_id": PT, "available_qty": 200.0,
+                                       "on_hand_qty": 200.0, "updated_at": kini()})
     return p
 
 
@@ -84,7 +86,7 @@ def lihat(c):
         rl = list(mdb.inventory_rolls.find({"product_id": p}))
         pegang[n] = (sorted((r["status"], round(r["length_remaining"], 2)) for r in rl if (r.get("reserved_ref") or {}).get("id") == oid),
                      round(sum(r["length_remaining"] for r in rl), 2))
-        saldo[n] = sorted((b.get("available_quantity") or 0, b.get("reserved_quantity") or 0, b.get("committed_quantity") or 0)
+        saldo[n] = sorted((b.get("available_qty") or 0, b.get("reserved_qty") or 0, b.get("committed_qty") or 0)
                           for b in mdb.inventory_balances.find({"product_id": p}))
     sj = [s["id"] for s in mdb.shipments.find({"order_id": oid})]
     je = list(mdb.journal_entries.find({"status": {"$ne": "void"}, "$or": [{"ref.order_id": oid}, {"source_id": {"$in": [oid, *sj]}}]}))

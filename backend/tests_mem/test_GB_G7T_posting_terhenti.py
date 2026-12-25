@@ -65,6 +65,19 @@ async def test_semua_jenis_berstatus_antara_tampil_sesudah_10_menit(db):
     assert not lewat, lewat
 
 
+async def test_nota_batal_bukan_proses_terhenti(db):
+    """Nota yang dibatalkan sebelum terbit tetap `gl_status: pending`. Dulu tampil selamanya di Posting Gagal, menahan tutup
+    buku, dan dicoba lagi tiap 10 menit dengan jawaban "tidak ada efek yang bisa dituntaskan"."""
+    from services import posting_registry as reg
+    lama = {"gl_status": "pending", "entity_id": KSC, "created_at": _lalu(30), "updated_at": _lalu(30)}
+    await db.credit_notes.insert_many([{"id": "cn_g7t_batal", "status": "void", **lama}, {"id": "cn_g7t_putus", "status": "issued", **lama}])
+    try:
+        ada = [d["id"] async for d in db.credit_notes.find({"$and": [reg.panel_query("credit_note"), {"id": {"$regex": "^cn_g7t_"}}]})]
+    finally:
+        await db.credit_notes.delete_many({"id": {"$regex": "^cn_g7t_"}})
+    assert ada == ["cn_g7t_putus"]
+
+
 async def _kas(db):
     from services import cash_ledger
     if not await db.bank_accounts.find_one({"id": "rek_g7t"}):

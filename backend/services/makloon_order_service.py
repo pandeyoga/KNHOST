@@ -1692,7 +1692,6 @@ async def record_service_step(mko_id: str, seq: int, data: Dict[str, Any], *,
 
     service_bill_id = new_id("vb")
     # INV-ATOMIC-01 — klaim order SESUDAH validasi, sebelum tagihan jasa lahir; klik ganda → 409.
-    from services import atomic_claim as _saga
     if _lanjut:   # G7-T
         from services import niat as _niat
         _lk = await _niat.ambil_kunci("makloon_orders", order, "makloon_record_service")
@@ -1895,7 +1894,6 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     # 1) Konsumsi roll subcon (retire input) → nilai material terkonsumsi
     # CX-13 — klaim MENGIKAT step yang dibaca (masih issued) dan snapshot hasil klaim menjadi dasar
     # perhitungan; request basi → 409. Progres durable per step (`receive_progress`) → retry melanjutkan.
-    from services import atomic_claim as _saga
     n_pend = len(pend)
     # G6-B R1 (T5) — klaim BERVERSI: kiriman per kiriman yang dibaca di atas (`kir`) = yang ada saat dikunci
     # (`kiriman_n`); kiriman lain yang selesai di sela baca dan klaim → 409 tanpa tulisan (ulang memakai angka baru).

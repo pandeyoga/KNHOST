@@ -7,7 +7,7 @@ import axios from "axios";
  * belum pasti (jaringan putus, server sibuk/galat, "masih diproses", harus masuk lagi) kuncinya ditahan — juga kalau
  * form ditutup lalu dibuka lagi dengan isi yang sama — supaya percobaan berikutnya tidak membuat dokumen kedua.
  */
-const KODE_SEMENTARA = new Set(["IDEMPOTENT_IN_PROGRESS", "IDEMPOTENT_STALE", "SAGA_IN_PROGRESS", "SUDAH_TERCATAT"]);
+const KODE_SEMENTARA = new Set(["IDEMPOTENT_IN_PROGRESS", "IDEMPOTENT_STALE", "SAGA_IN_PROGRESS", "PROSES_DITERUSKAN", "SUDAH_TERCATAT"]);
 const STATUS_SEMENTARA = new Set([401, 408, 425, 429]);
 const SIMPANAN = "kn_niat_kirim";
 const UMUR_MS = 24 * 60 * 60 * 1000;

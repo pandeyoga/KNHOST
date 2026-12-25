@@ -686,7 +686,8 @@ async def _reserve_length(roll: Dict[str, Any], take: float, order_id: str,
 
 
 def _recompute_reserved_stage():
-    return {"$set": {"length_reserved": {"$round": [{"$sum": "$length_reservations.qty"}, 2]}}}
+    return {"$set": {"length_reserved": {"$round": [{"$sum": "$length_reservations.qty"}, 2]},
+                     "updated_at": now_iso()}}   # G7-T — `saldo_tertinggal` mencari barang yang tersentuh lewat waktu ini
 
 
 async def apply_remnant_rule(roll_id: str, product_id: str, entity_id: str = "") -> Optional[Dict[str, Any]]:
@@ -2020,7 +2021,7 @@ async def set_order_rolls_status(order_id: str, new_status: str) -> int:
     if new_status in ORDER_HELD_STATUSES:  # WM-02 — status reservasi panjang ikut (bucket saldo)
         async for p in db.inventory_rolls.find({"length_reservations.ref.id": order_id}, {"_id": 0}):
             await db.inventory_rolls.update_one(
-                {"id": p["id"]}, {"$set": {"length_reservations.$[r].status": new_status}},
+                {"id": p["id"]}, {"$set": {"length_reservations.$[r].status": new_status, "updated_at": now_iso()}},
                 array_filters=[{"r.ref.id": order_id}])
             segments.add((p["product_id"], p["warehouse_id"], p["owner_entity_id"]))
             n += 1

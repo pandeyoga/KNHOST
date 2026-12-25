@@ -37,6 +37,9 @@ from pymongo import MongoClient  # noqa: E402
 import server  # noqa: E402  (aplikasi yang diuji)
 
 logging.disable(logging.CRITICAL)
+from services import pegangan  # noqa: E402
+
+pegangan.DETAK, pegangan.BATAS = 0.2, 0.6   # aslinya 30 dan 90 detik; uji beku hanya membekukan beberapa detik
 mdb = MongoClient(os.environ["MONGO_URL"], connect=False)[DBN]
 
 # Tulisan yang tidak menentukan isi uang/stok: tidak dihitung sebagai titik mati.
@@ -210,7 +213,7 @@ def kini() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-WAKTU = ["updated_at", "created_at", "timestamp", "saga_lock.started_at", "reversed_claim_at", "recalc_claim", "pricing.locked_at"]
+WAKTU = ["updated_at", "created_at", "timestamp", "saga_lock.started_at", "saga_lock.sejak", "reversed_claim_at", "recalc_claim", "pricing.locked_at"]
 SELALU = {"idempotency_keys", "niat_transaksi", "journal_entries", "cash_transactions", "shipments", "wms_tasks"}
 
 

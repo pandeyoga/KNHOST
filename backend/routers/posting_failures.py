@@ -97,6 +97,23 @@ async def retry_posting_failure(kind: str, doc_id: str, request: Request) -> Dic
     return {"kind": kind, "id": doc_id, **reg.status_of(kind, fresh, doc_id)}
 
 
+@router.post("/finance/posting-failures/niat_transaksi/{niat_id}/batalkan")
+async def batalkan_proses_terhenti(niat_id: str, request: Request) -> Dict[str, Any]:
+    """G7-T — proses yang terhenti tidak diteruskan (mis. uangnya sudah dicatat lagi): yang sempat tertulis dibatalkan."""
+    from services import niat
+    actor = await require_permission(request, "accounting", "manage")
+    scope = resolve_scope_ids(await entity_ctx(request))
+    n = await db.niat_transaksi.find_one(_query("niat_transaksi", scope, {"id": niat_id}), {"_id": 0})
+    if not n:
+        raise HTTPException(status_code=404, detail="Proses terhenti tidak ditemukan (atau sudah tuntas)")
+    if n["jenis"] not in niat.PEMBATAL_NIAT:
+        raise HTTPException(status_code=409, detail="Proses ini hanya bisa dilanjutkan.")
+    await niat.batalkan(niat_id, actor)
+    await audit(actor["name"], "proses_terhenti_dibatalkan", n["jenis"], n["doc_id"],
+                {"number": n.get("number", ""), "amount": n.get("amount"), "sebab": n.get("gl_error", "")})
+    return {"id": niat_id, "dibatalkan": True}
+
+
 @router.get("/finance/posting-failures/count")
 async def count_posting_failures(request: Request) -> Dict[str, Any]:
     """Lencana menu Keuangan — jumlah dokumen dengan jurnal gagal (terbatas entitas pengguna)."""

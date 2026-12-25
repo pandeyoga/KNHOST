@@ -132,7 +132,7 @@ async def _jalankan_kirim(fresh: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[s
     """Langkah kirim di bawah klaim `dispatch`; tiap langkah aman diulang dengan id surat jalan di niatnya."""
     from services import atomic_claim as _saga
     from services.terbit_sj import digantikan_oleh
-    task, niat = fresh, fresh[_saga.LOCK]["niat"]
+    task, niat, token = fresh, fresh[_saga.LOCK]["niat"], fresh[_saga.LOCK]["token"]
     qty, actor_name, shipment_id = niat["qty"], niat["actor"], niat["shipment_id"]
     langkah = fresh[_saga.LOCK].get("langkah") or {}
     quantity = round(float(fresh.get("quantity", 0) or 0), 2)
@@ -143,9 +143,9 @@ async def _jalankan_kirim(fresh: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[s
                                      roll_ids=niat.get("roll_ids") or picked_roll_ids(fresh), shipment_id=shipment_id)
     except Exception as exc:
         if await db.inventory_rolls.find_one({"ship_ref": shipment_id, "status": "in_transit_sales"}, {"_id": 0, "id": 1}):
-            await _saga.mark_failed("wms_tasks", task["id"], f"kirim berhenti sesudah sebagian roll berangkat: {exc}")
+            await _saga.mark_failed("wms_tasks", task["id"], f"kirim berhenti sesudah sebagian roll berangkat: {exc}", token)
         else:
-            await _saga.release("wms_tasks", task["id"])
+            await _saga.release("wms_tasks", task["id"], token)
         raise
     shipped_now = round(res["shipped"], 2)
     new_shipped = round(already + shipped_now, 2)
@@ -181,16 +181,16 @@ async def _jalankan_kirim(fresh: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[s
             "gl_status": "pending",   # PK-18 — surat jalan terbit, jurnal pendapatan & HPP belum dicoba
             "billing_status": "pending",   # G7-T — baris tagihannya belum dibuat (`after_shipment_journal`)
         }
-        await db.wms_tasks.update_one({"id": task["id"]}, {"$set": {
-            f"{_saga.LOCK}.operation": {"shipment_id": shipment["id"], "shipment_no": shipment["shipment_no"],
-                                        "rolls": [r["roll_id"] for r in res["rolls"]], "qty": shipped_now}}})
+        await _saga.catat_operasi("wms_tasks", fresh, {
+            "shipment_id": shipment["id"], "shipment_no": shipment["shipment_no"],
+            "rolls": [r["roll_id"] for r in res["rolls"]], "qty": shipped_now})
         await db.shipments.update_one({"id": shipment_id}, {"$setOnInsert": dict(shipment)}, upsert=True)
         shipment = await db.shipments.find_one({"id": shipment_id}, {"_id": 0})
         await catat_dibuat("shipments", shipment, actor_name)
         if not niat["shipment_no"]:   # nomor sendiri untuk satu barang; yang bernomor bersama dicatat `terbit_sj` sekali
             await catat_terbit([shipment])
         updated = await pintu_status.ambil("wms_tasks",
-            {"id": task["id"], f"{_saga.LOCK}.token": fresh[_saga.LOCK]["token"]},
+            {"id": task["id"], f"{_saga.LOCK}.token": token},
             {**_saga.finish_set({"shipped_qty": new_shipped, "status": new_status, "updated_at": now_iso(),
                                  "last_shipment_id": shipment["id"]}),
              "$push": {"scan_log": {"id": new_id("scan"), "scan_type": "dispatch",
@@ -200,7 +200,7 @@ async def _jalankan_kirim(fresh: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[s
             aktor=actor_name,
         )
     except Exception as exc:
-        await _saga.mark_failed("wms_tasks", task["id"], f"dispatch setelah roll dipindah: {exc}")
+        await _saga.mark_failed("wms_tasks", task["id"], f"dispatch setelah roll dipindah: {exc}", token)
         raise
     if not updated:
         raise HTTPException(status_code=409, detail="Pengiriman ini sudah diteruskan proses lain. Muat ulang.")

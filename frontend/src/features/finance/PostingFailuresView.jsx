@@ -6,10 +6,11 @@
  * PK-18 (UX-04) — tiga keadaan dibedakan: memuat · galat (kotak merah + Coba lagi, TANPA teks kosong) · kosong (hanya
  * sesudah muat berhasil). Halaman & hitungan dari server (`02` D4/L4); nomor dokumen = tautan ke dokumennya (`02` L8).
  * G7-T — baris `terhenti` (proses mati di tengah jalan) tidak berbunyi "gagal": tombolnya "Lanjutkan", warnanya tenang.
+ * G7-T putaran 2 — baris `dobel`: uang yang sama sudah tercatat di dokumen lain, jadi menunggu orang (Lanjutkan / Batalkan).
  * G7-L5 — tiap baris punya tombol "Buka dokumen" (yang harus diperbaiki) dan "Ulang posting"; klik baris = galat lengkapnya.
  */
 import { useCallback, useEffect, useState } from "react";
-import { ExternalLink, Play, RefreshCw, RotateCcw } from "lucide-react";
+import { ExternalLink, Play, RefreshCw, RotateCcw, X } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import Button, { IconButton } from "../../components/Button";
 import DetailPopup from "../../components/DetailPopup";
@@ -35,7 +36,8 @@ export const KETERANGAN = "Dokumen yang jurnalnya gagal tercatat: perbaiki penye
 export const TEKS_KOSONG = "Tidak ada dokumen dengan jurnal gagal. Semua posting tercatat.";
 export const TEKS_GALAT = "Daftar posting gagal tidak bisa dimuat.";
 const ALASAN_TANPA_IZIN = "Ulang posting butuh akses kelola Akuntansi.";
-const warnaSebab = (it) => (it.terhenti ? "text-kn-text-2" : "text-kn-danger-text");   // G7-T — terhenti bukan kesalahan pengguna
+const lanjut = (it) => it.terhenti || it.dobel;   // tombolnya "Lanjutkan", bukan "Ulang posting"
+const warnaSebab = (it) => (lanjut(it) ? "text-kn-text-2" : "text-kn-danger-text");   // G7-T — terhenti bukan kesalahan pengguna
 
 export default function PostingFailuresView() {
   const { openDocument } = useAppNav();
@@ -77,7 +79,11 @@ export default function PostingFailuresView() {
   const retry = async (it) => {
     // G1-16 — Ulang Posting menerbitkan jurnal nyata → konfirmasi yang menyebut dokumen & nilai.
     // G7-T — proses yang terhenti dilanjutkan dari langkah terakhirnya (server menolak bila ternyata masih berjalan).
-    if (!(await askConfirm(it.terhenti ? {
+    if (!(await askConfirm(it.dobel ? {
+      title: `Catat juga ${it.number}?`,
+      message: `${it.error} Kalau dilanjutkan, ${formatCurrency(Number(it.amount) || 0)} ini tercatat sebagai uang yang berbeda.`,
+      confirmLabel: "Lanjutkan",
+    } : it.terhenti ? {
       title: `Lanjutkan ${it.number}?`,
       message: `${it.kind_label || "Proses"} senilai ${formatCurrency(Number(it.amount) || 0)} terhenti sebelum selesai. `
         + "Langkah yang belum sempat berjalan akan dituntaskan. Yang sudah tercatat tidak dicatat dua kali.",
@@ -92,10 +98,26 @@ export default function PostingFailuresView() {
     try {
       const r = await axios.post(`${API}/finance/posting-failures/${it.kind}/${encodeURIComponent(it.id)}/retry`);
       const st = r.data?.gl_status;
-      setMsg(`${it.number}: ${it.terhenti ? "proses dilanjutkan." : st === "posted" ? "jurnal terbit." : st === "not_required" ? "tidak memerlukan jurnal." : "status jurnal diperbarui."}`);
+      setMsg(`${it.number}: ${lanjut(it) ? "proses dilanjutkan." : st === "posted" ? "jurnal terbit." : st === "not_required" ? "tidak memerlukan jurnal." : "status jurnal diperbarui."}`);
       await load();
       window.dispatchEvent(new CustomEvent("kn-posting-failures-changed"));
-    } catch (e) { setGagal(`${it.number}: ${apiErrorText(e) || (it.terhenti ? "belum bisa dilanjutkan" : "ulang posting gagal")}`); } finally { setBusy(""); }
+    } catch (e) { setGagal(`${it.number}: ${apiErrorText(e) || (lanjut(it) ? "belum bisa dilanjutkan" : "ulang posting gagal")}`); } finally { setBusy(""); }
+  };
+
+  const batalkan = async (it) => {
+    if (!(await askConfirm({
+      title: `Batalkan ${it.number}?`,
+      message: `${it.kind_label || "Proses"} senilai ${formatCurrency(Number(it.amount) || 0)} tidak diteruskan. `
+        + "Yang sempat tercatat dari proses ini dibatalkan. Dokumen lain tidak berubah.",
+      confirmLabel: "Batalkan proses", danger: true,
+    }))) return;
+    setBusy(it.id); setMsg(""); setGagal(""); setRinci(null);
+    try {
+      await axios.post(`${API}/finance/posting-failures/${it.kind}/${encodeURIComponent(it.id)}/batalkan`);
+      setMsg(`${it.number}: proses dibatalkan.`);
+      window.dispatchEvent(new CustomEvent("kn-posting-failures-changed"));
+    } catch (e) { setGagal(`${it.number}: ${apiErrorText(e) || "belum bisa dibatalkan"}`); } finally { setBusy(""); }
+    await load();
   };
 
   const counts = data.counts || {};
@@ -110,8 +132,10 @@ export default function PostingFailuresView() {
   const aksi = (it, akhiran = "") => (
     <span className="inline-flex flex-wrap gap-1.5">
       {it.link?.view && <Button kecil icon={ExternalLink} testId={`pf-open-${it.id}${akhiran}`} onClick={() => bukaDokumen(it)}>Buka dokumen</Button>}
-      <Button kecil icon={it.terhenti ? Play : RotateCcw} testId={`pf-retry-${it.id}${akhiran}`} disabled={busy === it.id || !canRetry} onClick={() => retry(it)}
-        title={canRetry ? undefined : ALASAN_TANPA_IZIN}>{busy === it.id ? "Memproses…" : it.terhenti ? "Lanjutkan" : "Ulang posting"}</Button>
+      {it.bisa_batal && <Button kecil icon={X} testId={`pf-batal-${it.id}${akhiran}`} disabled={busy === it.id || !canRetry} onClick={() => batalkan(it)}
+        title={canRetry ? undefined : ALASAN_TANPA_IZIN}>Batalkan</Button>}
+      <Button kecil icon={lanjut(it) ? Play : RotateCcw} testId={`pf-retry-${it.id}${akhiran}`} disabled={busy === it.id || !canRetry} onClick={() => retry(it)}
+        title={canRetry ? undefined : ALASAN_TANPA_IZIN}>{busy === it.id ? "Memproses…" : lanjut(it) ? "Lanjutkan" : "Ulang posting"}</Button>
     </span>
   );
 
@@ -143,12 +167,12 @@ export default function PostingFailuresView() {
       )}
       {rinci && (
         <DetailPopup open onClose={() => setRinci(null)} testId="pf-detail" title={rinci.number} subtitle={rinci.kind_label}
-          badges={rinci.terhenti ? <StatusBadge tone="neutral" icon="clock" label="Terhenti" /> : <StatusBadge tone="danger" icon="x" label="Jurnal gagal" />}
+          badges={rinci.dobel ? <StatusBadge tone="warning" icon="clock" label="Menunggu keputusan" /> : rinci.terhenti ? <StatusBadge tone="neutral" icon="clock" label="Terhenti" /> : <StatusBadge tone="danger" icon="x" label="Jurnal gagal" />}
           footer={<div className="flex justify-end">{aksi(rinci, "-rinci")}</div>}>
           <dl className="grid gap-3 text-fs-13">
-            <div><dt className="text-kn-text-2">{rinci.terhenti ? "Yang harus dilakukan" : "Yang harus diperbaiki"}</dt><dd className={`font-semibold ${warnaSebab(rinci)}`}>{rinci.error || "Penyebab tidak tercatat"}</dd></div>
+            <div><dt className="text-kn-text-2">{lanjut(rinci) ? "Yang harus dilakukan" : "Yang harus diperbaiki"}</dt><dd className={`font-semibold ${warnaSebab(rinci)}`}>{rinci.error || "Penyebab tidak tercatat"}</dd></div>
             <div><dt className="text-kn-text-2">Nilai</dt><dd className="font-semibold">{formatCurrency(Number(rinci.amount) || 0)}</dd></div>
-            {rinci.failed_at && <div><dt className="text-kn-text-2">{rinci.terhenti ? "Terhenti pada" : "Gagal pada"}</dt><dd className="font-semibold">{formatDateTime(rinci.failed_at)}</dd></div>}
+            {rinci.failed_at && <div><dt className="text-kn-text-2">{lanjut(rinci) ? "Terhenti pada" : "Gagal pada"}</dt><dd className="font-semibold">{formatDateTime(rinci.failed_at)}</dd></div>}
           </dl>
         </DetailPopup>
       )}

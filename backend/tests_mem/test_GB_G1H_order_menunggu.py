@@ -114,6 +114,38 @@ async def test_order_wizard_ditolak_dibatalkan(klien, kepala_admin, db, d, orang
     assert (await _putus(klien, orang["h_a"], mko)).status_code == 409
 
 
+async def test_penolakan_yang_terputus_tetap_tercatat_ditolak(klien, kepala_admin, db, d, orang, monkeypatch):  # noqa: F811
+    """G7-T — server mati sebelum batalnya tertulis: ordernya masih menunggu dan bisa ditolak lagi. Mati sesudahnya: putusan dan
+    alasannya sudah tersimpan bersama statusnya, dan sisanya diteruskan."""
+    from services import makloon_order_service as mos, makloon_persetujuan as mpj, material_reservation_service as mres, niat, pegangan
+    mko = await _wizard(klien, kepala_admin, await _isi(db, d, await warna(db, d, tarif=9500), 3000))
+
+    class Mati(BaseException):
+        pass
+
+    async def mati(*_a, **_k):
+        raise Mati()
+
+    async def mati_di(modul, nama):
+        with monkeypatch.context() as m, pytest.raises(Mati), pegangan.lingkup():
+            m.setattr(modul, nama, mati)
+            await mpj.tolak(mko["id"], orang["a"], "terlalu banyak")
+        lalu = (datetime.now(timezone.utc) - timedelta(minutes=11)).isoformat()
+        await db.makloon_orders.update_one({"id": mko["id"]}, {"$set": {"saga_lock.started_at": lalu}})
+        setengah = await _lihat(db, mko)
+        await niat.sapu()
+        return setengah, await _lihat(db, mko)
+    setengah, kini = await mati_di(mos.pintu_status, "tulis")
+    assert setengah["saga_lock"]["action"] == "mko_cancel"
+    assert (kini["status"] != "cancelled", kini["approval_status"], "saga_lock" in kini) == (True, "pending", False)
+    setengah, kini = await mati_di(mres, "release")
+    assert setengah["saga_lock"]["action"] == "mko_batal"
+    for x in (setengah, kini):
+        assert (x["status"], x["approval_status"], x["approval_request"]["decided_by"]) == ("cancelled", "rejected", orang["a"]["name"])
+        assert "terlalu banyak" in x["cancel_reason"]
+    assert "saga_lock" not in kini
+
+
 async def test_pembuat_tidak_menyetujui_ordernya_sendiri(klien, db, d, orang):  # noqa: F811
     from services import makloon_order_service as mos
     from services import makloon_persetujuan as mpj

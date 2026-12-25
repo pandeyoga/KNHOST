@@ -16,7 +16,7 @@ from fastapi import HTTPException
 
 from db import db
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID
-from services import atomic_claim as _saga
+from services import atomic_claim as _saga, pegangan
 from services.bank_recon_service import txn_reconciled
 
 VALID_ACCOUNT_TYPES = {"bank", "cash"}
@@ -790,6 +790,8 @@ async def create_account(payload, actor: Dict[str, Any], bidang: Optional[Dict[s
             "buat": {"kode": kode_pilih, "per_rekening": per_rekening}, "pelaku": _pelaku(actor)})
     await _tulis_bawaan(doc["entity_id"], doc["id"], doc.get("default_receiving_methods") or [],
                         lambda: db.bank_accounts.insert_one(dict(doc)))
+    if doc.get("saga_lock"):
+        pegangan.pegang_kunci("bank_accounts", doc)   # G7-T
     try:
         doc = await _lengkapi_rekening_baru(doc)
     except Exception:

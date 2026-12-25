@@ -53,7 +53,7 @@ async def _gagal_di_tengah(klien, h, db, d, mati, *, grn_id):
     assert await sisa_mitra(db, mko) == (600.0, 24_000_000.0)
     o = await db.makloon_orders.find_one({"id": mko}, {"_id": 0, "saga_lock": 1})
     assert o["saga_lock"].get("failed_at")
-    await saga.release("makloon_orders", mko)          # admin melepas kunci (Pengaturan › Kunci Saga)
+    await saga.release("makloon_orders", mko, (await db.makloon_orders.find_one({"id": mko}))["saga_lock"]["token"])          # admin melepas kunci (Pengaturan › Kunci Saga)
     return mko
 
 
@@ -106,7 +106,7 @@ async def test_I2_PK3b_penerimaan_akhir_tutup_dan_batal_ditolak_selama_kiriman_t
         with pytest.raises(HTTPException):
             await kiriman(db, d, mko, 1_000, grn_id=ga)
         mati.mati()
-        await saga.release("makloon_orders", mko)
+        await saga.release("makloon_orders", mko, (await db.makloon_orders.find_one({"id": mko}))["saga_lock"]["token"])
         sebelum = await db.makloon_orders.find_one({"id": mko}, {"_id": 0})
         await _ditolak(akhir(db, mko, 2_900), ga)
         with _filter_larik():

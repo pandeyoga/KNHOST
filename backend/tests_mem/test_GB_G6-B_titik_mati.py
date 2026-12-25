@@ -35,7 +35,7 @@ async def _keadaan(db, c) -> dict:
     for pid, n in nama.items():
         rolls = await db.inventory_rolls.find({"product_id": pid}).to_list(None)
         roll[n] = (_qty(await _held(oid, pid)), round(sum(r["length_remaining"] for r in rolls), 2))
-        saldo[n] = [(b.get("available_quantity"), b.get("reserved_quantity"), b.get("committed_quantity"))
+        saldo[n] = [(b.get("available_qty"), b.get("reserved_qty"), b.get("committed_qty"))
                     async for b in db.inventory_balances.find({"product_id": pid})]
     plan = await plans.get_active("sales_order", oid) or {}
     je = await db.journal_entries.find({"status": {"$ne": "void"}, "$or": [{"ref.order_id": oid}, {"source_id": oid}]}).to_list(None)
@@ -57,12 +57,13 @@ async def _keadaan(db, c) -> dict:
 
 
 async def _tiap_titik(db, mesin, siapkan, aksi, titik=None):
-    from services import niat
+    from services import niat, pegangan
 
     async def jalankan(c, k=0):
         mesin.update(aktif=True, n=0, k=k)
         try:
-            r = await aksi(c)
+            with pegangan.lingkup():   # satu proses: `aksi` yang memanggil layanan langsung tidak mewariskan pegangannya
+                r = await aksi(c)
             return (r.status_code, r.text) if hasattr(r, "status_code") else (200, str(r))
         except BaseException as exc:  # noqa: BLE001 — proses mati
             return 0, repr(exc)
@@ -77,10 +78,16 @@ async def _tiap_titik(db, mesin, siapkan, aksi, titik=None):
     rusak = []
     for k in titik or range(1, banyak + 1):
         c = await siapkan()
-        await jalankan(c, k)
+        beku = await _g7t.sampai_titik(mesin, jalankan(c, k))
         await _tuakan(db)
         ringkas = await niat.sapu()
         sesudah = await _keadaan(db, c)
+        if beku:   # prosesnya bangun sesudah diteruskan: tidak boleh menambah atau mencabut apa pun
+            bangun, kini = await _g7t.bangunkan(mesin, beku), await _keadaan(db, c)
+            if kini != sesudah and (sesudah == utuh or kini != utuh):
+                rusak.append((k, {f: (sesudah[f], kini[f], utuh[f]) for f in utuh if sesudah[f] != kini[f]}, f"bangun={bangun}"[:200]))
+                continue
+            sesudah = kini
         st, teks = await jalankan(c)          # orangnya menekan lagi
         akhir = await _keadaan(db, c)
         if sesudah not in (utuh, belum) or akhir != utuh:
@@ -92,9 +99,13 @@ async def _tiap_titik(db, mesin, siapkan, aksi, titik=None):
 @pytest.fixture
 def siapkan(klien, db, dunia):
     """→ pembuat pesanan baru (barang dan roll baru tiap kali) beserta permintaan yang menunggu disetujui."""
+    from services.roll_service import rebuild_balance
+
     async def _s(body=None, sesudah=None, **kw):
         k = {"merah": await _p.barang(db, dunia, "Katun Merah", 10000), "linen": await _p.barang(db, dunia, "Linen Polos", 15000),
              "biru": await _p.barang(db, dunia, "Katun Biru", 10000)}
+        for pid in k.values():   # rollnya ditulis langsung: saldonya harus sudah cocok sebelum diuji
+            await rebuild_balance(pid, dunia["wid"], KSC)
         so = await _p.pesan(klien, db, dunia, k, **kw)
         if sesudah:
             await sesudah(so["id"])
@@ -171,6 +182,7 @@ async def test_mati_saat_ganti_roll(klien, db, dunia, mesin, siapkan):
         json={"roll_lines": [{"roll_id": c["roll"], "take_qty": 50}]}))
 
 
+@pytest.mark.parametrize("mesin", ["mati"], indirect=True)
 @pytest.mark.parametrize("lewat", ["gudang", "penyetuju"])
 async def test_terhenti_dituntaskan_yang_datang_berikutnya(klien, db, dunia, mesin, siapkan, lewat):
     """Putaran 5: tidak lagi menunggu 10 menit. Gudang yang memindai, atau penyetuju yang menekan Setujui lagi, menuntaskannya dulu."""
@@ -190,6 +202,7 @@ async def test_terhenti_dituntaskan_yang_datang_berikutnya(klien, db, dunia, mes
     await _p.stok_seimbang(db, await _p.so_kini(db, c["so"]), c["kain"])
 
 
+@pytest.mark.parametrize("mesin", ["mati"], indirect=True)
 async def test_batal_pesanan_yang_koreksinya_terhenti(klien, db, dunia, mesin, siapkan):
     """Koreksi mati di titik mana pun lalu pesanannya dibatalkan: koreksinya dituntaskan dulu lalu batalnya jalan (putaran 5), tidak
     pernah ada pesanan batal yang rollnya dipegang lagi, tugas gudangnya hidup, atau permintaannya menggantung."""

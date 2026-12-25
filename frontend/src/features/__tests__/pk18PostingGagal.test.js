@@ -136,6 +136,25 @@ test("G7-T — proses terhenti: tombol Lanjutkan, bukan Ulang posting", async ()
   expect(q(host, "pf-msg").textContent).toContain("proses dilanjutkan");
 });
 
+test("G7-T — uang yang sama sudah tercatat di dokumen lain: menunggu orang, Lanjutkan atau Batalkan", async () => {
+  const baris = { ...BARIS, kind: "niat_transaksi", kind_label: "Proses Terhenti", id: "niat_1", number: "AR-007", dobel: true, bisa_batal: true,
+    error: "Uang dengan pelanggan, rekening, nomor referensi, dan jumlah yang sama sudah tercatat di AR-008 sesudah proses ini terhenti." };
+  mockGet.mockResolvedValue({ data: { ...ISI, items: [baris, BARIS] } });
+  mockPost.mockResolvedValue({ data: {} });
+  const { host } = await mount(<PostingFailuresView />);
+  expect(q(host, "pf-retry-niat_1").textContent).toBe("Lanjutkan");
+  expect(q(host, "pf-batal-vb_1")).toBeNull();
+  await click(q(host, "pf-row-niat_1"));
+  const rinci = document.querySelector('[data-testid="pf-detail"]');
+  expect(rinci.textContent).toContain("Menunggu keputusan");
+  expect(rinci.textContent).not.toContain("Jurnal gagal");
+  await click(q(host, "pf-batal-niat_1"));
+  expect(mockPost).toHaveBeenLastCalledWith("/api/finance/posting-failures/niat_transaksi/niat_1/batalkan");
+  expect(q(host, "pf-msg").textContent).toContain("proses dibatalkan");
+  await click(q(host, "pf-retry-niat_1"));
+  expect(mockPost).toHaveBeenLastCalledWith("/api/finance/posting-failures/niat_transaksi/niat_1/retry");
+});
+
 test("tanpa accounting.manage: Ulang Posting mati dengan alasan tertulis", async () => {
   setAccessContext({ role: "finance", permissions: { accounting: ["view"] } });
   mockGet.mockResolvedValue({ data: ISI });

@@ -37,7 +37,7 @@ PERM_SCAN = ("wms", "scan")
 SCOPE = "manual_issue"
 #: EPC per pratinjau = batas bacaan satu batch C5 (`batch.max_reads`).
 MAKS_EPC = 2000
-_SEMENTARA = {"SAGA_IN_PROGRESS", "REQUEST_IN_PROGRESS", "ROLL_BUSY"}
+_SEMENTARA = {"SAGA_IN_PROGRESS", "PROSES_DITERUSKAN", "REQUEST_IN_PROGRESS", "ROLL_BUSY"}
 
 
 # ── izin & pagar ─────────────────────────────────────────────────────────────────────────────────────────────────────

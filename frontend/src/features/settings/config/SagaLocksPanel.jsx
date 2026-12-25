@@ -61,7 +61,8 @@ export default function SagaLocksPanel() {
     const nama = r.number || COLL_LABEL[r.collection] || "ini";
     if (!(await askConfirm({
       title: `Lanjutkan proses ${nama}?`,
-      message: "Langkah yang belum sempat berjalan akan dituntaskan. Yang sudah tercatat tidak dicatat dua kali.",
+      message: (r.saga_lock?.dobel_dengan ? `${r.saga_lock.error} ` : "")
+        + "Langkah yang belum sempat berjalan akan dituntaskan. Yang sudah tercatat tidak dicatat dua kali.",
       confirmLabel: "Lanjutkan",
     }))) return;
     setReleasing(key); setErr("");
@@ -136,7 +137,7 @@ export default function SagaLocksPanel() {
             <><code className="cfg-key">{lk?.action}</code>
               {lk?.error ? <p className="cfg-hint-sm" data-testid={`saga-lock-error-${id}`}>Gagal: {lk.error}</p> : null}</>) },
           { key: "diklaim", header: "Sejak", mobile: "subtitle", render: ({ saga_lock: lk }) => (
-            <>{lk?.started_at ? formatDateTime(lk.started_at) : "—"}{lk?.by ? <span className="block text-fs-12 text-kn-text-2">oleh {lk.by}</span> : null}</>) },
+            <>{lk?.started_at ? formatDateTime(lk.sejak || lk.started_at) : "—"}{lk?.by ? <span className="block text-fs-12 text-kn-text-2">oleh {lk.by}</span> : null}</>) },
           { key: "status", header: "Status dokumen", mobile: "badge", render: (r) => <StatusBadge tone="warning" label={r.status || "—"} /> },
         ]}
         actions={(r) => {

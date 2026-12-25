@@ -25,7 +25,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from core_utils import new_id
 from db import db
-from services import baca_sekali
+from services import baca_sekali, pegangan
 
 logger = logging.getLogger(__name__)
 KEPALA = "X-Pending-Dibagikan"
@@ -57,8 +57,9 @@ class _Kumpulan:
             isi = [{"pt": pt, "barang": pid} for pt, pid in perlu]
             if self.niat is None:
                 p = await db.products.find_one({"id": perlu[0][1]}, {"_id": 0, "sku": 1, "name": 1}) or {}
-                self.niat = await niat.mulai(JENIS, new_id("bagi"), entity_id=perlu[0][0], isi={"pasangan": isi}, actor=niat.SISTEM,
-                                             number=p.get("sku") or p.get("name") or "")
+                with pegangan.lingkup():   # G7-T — catatan sampingan: diteruskan penyapu tidak menghentikan aksi induknya
+                    self.niat = await niat.mulai(JENIS, new_id("bagi"), entity_id=perlu[0][0], isi={"pasangan": isi}, actor=niat.SISTEM,
+                                                 number=p.get("sku") or p.get("name") or "")
             else:
                 await db[niat.COLL].update_one({"id": self.niat["id"]}, {"$addToSet": {"isi.pasangan": {"$each": isi}}})
             self.tertulis |= set(perlu)
@@ -133,8 +134,9 @@ async def _tuntaskan(kumpul: _Kumpulan) -> int:
         return 0
     from services import niat
     try:
-        n = await bagikan(sorted(kumpul.tertulis))
-        await niat.tutup(kumpul.niat)
+        with pegangan.lingkup():   # G7-T — berjalan sesudah lingkup permintaannya ditutup
+            n = await bagikan(sorted(kumpul.tertulis))
+            await niat.tutup(kumpul.niat)
         return n
     except Exception as exc:  # noqa: BLE001
         logger.warning("[pembagian] barang yang baru bebas belum dibagikan, dicoba lagi: %s", exc)

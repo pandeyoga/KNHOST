@@ -18,7 +18,7 @@ import pytest
 _rk = importlib.import_module("tests_mem.test_GB_G6-B_retur_koreksi")
 _g7t = importlib.import_module("tests_mem.test_GB_G7T_titik_mati")
 _g7t.ABAIKAN.add("order_work_locks")   # kunci pendek: lepas sendiri sesudah prosesnya mati
-dunia, _larik, mesin = _rk.dunia, _rk._larik, _g7t.mesin
+dunia, _larik, mesin = _rk.dunia, _rk._larik, _g7t.mesin_mati
 KSC, KANDA = _rk.KSC, _rk.KANDA
 pytestmark = pytest.mark.anyio
 BACKEND = Path(__file__).resolve().parents[1]
@@ -41,9 +41,11 @@ ASLI = {
 
 async def _mati_di(db, mesin, kerja, k: int):
     """Jalankan `kerja()` lalu matikan tepat sebelum tulisan ke-`k` (0 = tidak dimatikan) → banyaknya tulisan."""
+    from services import pegangan
     mesin.update(aktif=True, n=0, k=k)
     try:
-        await kerja()
+        with pegangan.lingkup():   # satu proses: pegangannya ikut mati
+            await kerja()
     except BaseException:  # noqa: BLE001 — proses mati
         if not k:
             raise

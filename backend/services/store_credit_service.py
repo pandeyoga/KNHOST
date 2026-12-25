@@ -24,7 +24,7 @@ from pymongo.errors import DuplicateKeyError
 
 from db import db
 from core_utils import new_id, now_iso, next_doc_number, safe_doc, DEFAULT_ENTITY_ID, rupiah
-from services import gl_service
+from services import gl_service, pegangan
 from services.ar_receipt_service import list_open_orders
 
 EPS = 0.01
@@ -50,9 +50,12 @@ async def _warisi(customer_id: str, aksi: str, actor: Any, niat: Optional[Dict[s
         mati = niat is not None and lama.get("niat") == niat and (pewaris or mati)
     if not mati or not str(lama.get("action") or "").startswith("store_credit_"):
         return None
-    return await db.customers.find_one_and_update(
+    doc = await db.customers.find_one_and_update(
         {"id": customer_id, f"{_saga.LOCK}.token": lama.get("token")},
         {"$set": {_saga.LOCK: _saga.kunci_baru(aksi, _actor_name(actor), niat)}}, projection={"_id": 0}, return_document=True)
+    if doc:
+        pegangan.pegang_kunci("customers", doc)   # G7-T
+    return doc
 
 
 @asynccontextmanager

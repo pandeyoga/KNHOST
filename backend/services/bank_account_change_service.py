@@ -13,7 +13,7 @@ from fastapi import HTTPException
 
 from core_utils import new_id, now_iso, safe_doc
 from db import db
-from services import atomic_claim as _saga
+from services import atomic_claim as _saga, pegangan
 from services import bank_service as bs
 from services import payment_method_service as pms
 
@@ -361,6 +361,7 @@ async def putuskan(ch: Dict[str, Any], decision: str, note: str, actor: Dict[str
             "id_rekening": ch.get("account_id") or new_id("bank"), "pelaku": niat.pelaku(actor)})}}, projection={"_id": 0}, return_document=True)
     if not klaim:
         raise _galat(409, PESAN_DIPUTUS)
+    pegangan.pegang_kunci(COLL, klaim)   # G7-T
     hasil = await _terapkan_putusan(klaim, klaim[_saga.LOCK]["niat"])
     klaim.pop(_saga.LOCK)
     klaim["account_id"] = hasil["id"]
