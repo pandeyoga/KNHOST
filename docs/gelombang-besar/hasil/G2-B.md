@@ -29,7 +29,7 @@ Status: putaran 6 selesai (temuan peninjau dibetulkan), menunggu tinjauan ulang.
 
 - Entri lama yang bukan perpindahan di data uji: 78 verifikasi (78 dari 78 pesanan yang punya riwayat), 1 keputusan pemenuhan, 3 catatan
   "Disetujui tingkat 1" di pesanan khusus; koleksi lain 0. Datanya tidak diubah, hanya cara membacanya.
-- Uji: 13 uji baru (11 merah di kode lama; dua lainnya menjaga biaya pesanan khusus dan entri "Jumlah disesuaikan") dan 5 uji layar (2 merah).
+- Uji: 13 uji baru (12 dijalankan di kode lama: 11 merah, satu menjaga biaya pesanan khusus) dan 5 uji layar (2 merah).
   379 uji server terkait lulus: unit ini, amandemen PO, retur, pesanan khusus, kirim, batas tahan, permintaan perubahan. `verify_pintu_status` hijau.
 - Dilihat di server dan peramban: 133 pesanan tanpa baris status palsu; PO 1366 px, pesanan 1366 px dan HP; tidak ada permintaan yang ditolak.
 - Belum: penerimaan barang berikutnya pada PO terima sebagian masih mencatat "Sedang diterima" lalu "Diterima sebagian". Tingkat persetujuan
@@ -40,18 +40,11 @@ Baris palsu "tidak tercatat siapa" tidak lahir dan tidak tampil lagi · perpanja
 kirim PO menyebut pengubah dan alasannya · kejadian kiriman (G4-A) masuk Riwayat pesanan sekali, juga bila langkahnya diteruskan · nominal ongkir
 tidak ditulis di Riwayat, karena hanya untuk yang boleh membuka Logistik.
 
-## Putaran 4: temuan peninjau
-SPK makloon, kwitansi, surat jalan, dan persetujuan PO bertingkat menyebut pelaku sebenarnya · tindakan sistem memakai pelaku "Sistem", pemicunya
-di keterangan · penjaga `verify_pintu_status` ikut membaca fungsi pembantu · tugas terima dibuat atas nama penyetuju PO (yang lama tidak diubah).
-
-## Putaran 3: temuan peninjau
-40 tulisan status tersisa lewat pintunya dengan pelaku sebenarnya · jaring hanya menulis nama bila riwayat atau auditnya menyebut perpindahan itu,
-selain itu "tidak tercatat siapa" · isi rusak di antrean disk dibuang dan terhitung · pekerjaan terhenti yang diteruskan (G7-T) dicatat atas nama
-yang memulainya (`doc_events.atas_nama`).
-
-## Putaran 2: temuan peninjau
-Opname RFID bisa diselesaikan lagi · giliran ditutup per orang · dokumen lama tidak ditulis "Dibuat · status sekarang" · kejadian yang hilang
-bertanda di linimasa dan terhitung di Kesehatan · jaring tidak lagi mencatat perpindahan yang tidak pernah terjadi (MongoDB asli: 0 dari 800).
+## Putaran 2 sampai 4: temuan peninjau
+SPK makloon, kwitansi, surat jalan, tugas terima, dan persetujuan PO bertingkat menyebut pelaku sebenarnya; tindakan sistem memakai pelaku
+"Sistem", pemicunya di keterangan · jaring hanya menulis nama bila ada buktinya, dan tidak mencatat perpindahan yang tidak pernah terjadi
+(MongoDB asli: 0 dari 800) · pekerjaan yang diteruskan (G7-T) atas nama yang memulainya (`doc_events.atas_nama`) · isi rusak di antrean dibuang
+dan terhitung · opname RFID bisa diselesaikan lagi · giliran ditutup per orang · dokumen lama tidak ditulis "Dibuat · status sekarang".
 
 ## Dampak ke fitur lain
 - Tiap perpindahan status bertambah satu tulisan ke `doc_events` (di server uji yang padat: median 11,5 ms → 24,0 ms).
