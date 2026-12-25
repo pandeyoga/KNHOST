@@ -266,7 +266,9 @@ export default function IntercoView({ currentUser, selectedEntity, entities = []
   // K-07 — angka utama = posisi BERSIH dua arah per pasangan PT; bruto per dokumen di keterangan kartu & Jadwal Bayar.
   // PK-17 (IA-09) — tanpa izin keuangan antar-PT server mengosongkan saldo (`finance_hidden`).
   const hidden = Boolean(summary?.finance_hidden);
-  const unrealized = margin?.totals?.unrealized_margin || 0;
+  // G2-D — rapor margin tidak terbaca (tanpa izin) atau disamarkan: "—" / "Rp ••••", bukan "Rp 0".
+  const unrealized = margin?.totals?.unrealized_margin;
+  const marginAda = unrealized !== undefined && unrealized !== null;
   const openFilter = tab === "transactions" && fStatus === OPEN_STATUS_FILTER;
   const kpiCards = [
     { testId: "interco-kpi-receivable", label: "Piutang antar-PT (bersih)", icon: Wallet, tab: "balances",
@@ -282,7 +284,8 @@ export default function IntercoView({ currentUser, selectedEntity, entities = []
       isActive: openFilter,
       go: () => { setTab("transactions"); setFStatus(openFilter ? "" : OPEN_STATUS_FILTER); } },
     { testId: "interco-kpi-unrealized", label: "Margin belum terealisasi", icon: TrendingUp, tab: "margin",
-      value: formatCurrency(unrealized), hint: unrealized < 0 ? "rugi — tidak dieliminasi" : "dieliminasi saat konsolidasi",
+      value: marginAda ? formatCurrency(unrealized) : "—",
+      hint: !marginAda ? (hidden ? FINANCE_HIDDEN_HINT : "belum terbaca") : unrealized < 0 ? "rugi — tidak dieliminasi" : "dieliminasi saat konsolidasi",
       isActive: tab === "margin", go: () => setTab("margin") },
   ];
 

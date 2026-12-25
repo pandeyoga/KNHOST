@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import { can } from "../../config/roles";
-import { formatCurrency, formatDateShort } from "../../utils/formatters";
+import { formatCurrency, formatDateShort, isMasked, NOMINAL_MASK } from "../../utils/formatters";
 import { domainLabels } from "../../utils/statusVocab";
 import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
@@ -19,7 +19,8 @@ const STATUS = Object.entries(domainLabels("kontrak_po"));
 const BANTUAN = "Harga dan jumlah yang disepakati dengan pemasok untuk satu masa. Barangnya ditarik bertahap: setiap penarikan menjadi "
   + "PO biasa dengan persetujuan dan penerimaan barang seperti PO lain.";
 const persen = (b) => { const cap = Number(b.contract_value_cap || 0); return cap > 0 ? Math.min(100, Math.round((Number(b.value_called || 0) / cap) * 100)) : 0; };
-const sisa = (b) => Number(b.value_remaining ?? Math.max(Number(b.contract_value_cap || 0) - Number(b.value_called || 0), 0));
+const tertutup = (b) => [b.value_remaining, b.contract_value_cap, b.value_called].some(isMasked);   // G2-D — nilai disamarkan untuk akun ini
+const sisa = (b) => (tertutup(b) ? NOMINAL_MASK : Number(b.value_remaining ?? Math.max(Number(b.contract_value_cap || 0) - Number(b.value_called || 0), 0)));
 
 const KOLOM = [
   { key: "po_number", header: "Nomor", mobile: "title", render: (b) => <span className="font-semibold text-kn-action">{b.po_number}</span> },
@@ -27,7 +28,7 @@ const KOLOM = [
   { key: "barang", header: "Barang", priority: 1, lebar: 190, render: (b) => { const n = (b.contract_items || []).map((i) => i.product_name || i.sku).filter(Boolean);
     return n.length > 1 ? `${n[0]} +${n.length - 1} lainnya` : n[0]; } },
   { key: "plafon", header: "Nilai kontrak", align: "right", mobile: "amount", render: (b) => formatCurrency(b.contract_value_cap || 0) },
-  { key: "sisa", header: "Sisa", align: "right", priority: 3, render: (b) => <><span className="font-semibold">{formatCurrency(sisa(b))}</span><Samping>terpakai {persen(b)}%</Samping></> },
+  { key: "sisa", header: "Sisa", align: "right", priority: 3, render: (b) => <><span className="font-semibold">{formatCurrency(sisa(b))}</span>{!tertutup(b) && <Samping>terpakai {persen(b)}%</Samping>}</> },
   { key: "valid_until", header: "Berlaku sampai", align: "right", priority: 5, render: (b) => (b.valid_until ? formatDateShort(b.valid_until) : "Tanpa batas") },
   { key: "status", header: "Status", mobile: "badge",
     render: (b) => <StatusBadge domain="kontrak_po" status={b.contract_status || "active"} testId={`blanket-status-${b.contract_status || "active"}`} /> },

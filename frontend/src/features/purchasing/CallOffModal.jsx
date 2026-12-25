@@ -4,7 +4,7 @@ import MoneyInput from "@/components/MoneyInput";
 import axios, { API } from "../../services/apiClient";
 import { PackagePlus } from "lucide-react";
 import FormModal from "../../components/FormModal";
-import { formatCurrency, formatQty } from "../../utils/formatters";
+import { formatCurrency, formatQty, isMasked, NOMINAL_MASK } from "../../utils/formatters";
 import KNSelect from "../../components/KNSelect";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import { Angka, DaftarNilai, Isian, Samping } from "./daftarBagian";
@@ -47,6 +47,8 @@ export default function CallOffModal({ open, blanket, onClose, onCreated }) {
     setRows((rs) => ({ ...rs, [pid]: { ...(rs[pid] || {}), ...patch } }));
   }
 
+  // G2-D — harga kontrak disamarkan untuk akun ini: nilainya tidak dihitung di layar (server memakai harga kontraknya).
+  const tertutup = items.some((it) => isMasked(it.contract_price)) || isMasked(blanket?.value_remaining);
   // Baris terisi, harga yang berbeda dari kontrak, dan penarikan yang melebihi sisa.
   const analysis = useMemo(() => {
     const picked = [];
@@ -135,7 +137,7 @@ export default function CallOffModal({ open, blanket, onClose, onCreated }) {
             onChange={(e) => setRouteReason(e.target.value)} placeholder="Wajib bila barangnya biasa dibuat di makloon" /></Isian>
           <Isian label="Catatan" className="sm:col-span-2"><textarea data-testid="calloff-notes" value={notes} onChange={(e) => setNotes(e.target.value)} className="field w-full" rows="2" /></Isian>
         </div>
-        <DaftarNilai testId="calloff-summary" isi={[["Nilai penarikan", formatCurrency(analysis.totalValue), "calloff-total"], ["Sisa nilai kontrak", formatCurrency(analysis.valueRemaining)]]} />
+        <DaftarNilai testId="calloff-summary" isi={[["Nilai penarikan", formatCurrency(tertutup ? NOMINAL_MASK : analysis.totalValue), "calloff-total"], ["Sisa nilai kontrak", formatCurrency(tertutup ? NOMINAL_MASK : analysis.valueRemaining)]]} />
       </div>
     </FormModal>
   );

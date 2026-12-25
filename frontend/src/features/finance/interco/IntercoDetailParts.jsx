@@ -6,7 +6,7 @@
  * sendiri: kartu per PT, blok jurnal, tabel jurnal, dan timeline.
  */
 import { FileText, BookOpen, Ruler, PenLine, AlertTriangle } from "lucide-react";
-import { formatCurrency, formatQty, isMasked, sumMoney } from "../../../utils/formatters";
+import { diffMoney, formatCurrency, formatQty, isMasked, sumMoney } from "../../../utils/formatters";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
 import { Angka } from "../tabelUang";
@@ -149,16 +149,18 @@ export function IntercoTermsNotes({ seller, buyer }) {
 }
 
 export function JournalBlock({ title, je, testid }) {
-  const balanced = Math.abs((je.total_debit || 0) - (je.total_credit || 0)) < 0.01;
+  // G2-D — jumlah yang disamarkan untuk akun ini tidak bisa dihitung di layar: tanpa lencana, bukan "TIDAK SEIMBANG".
+  const beda = diffMoney(je.total_debit, je.total_credit);
+  const balanced = Math.abs(beda) < 0.01;
   return (
     <div className="rounded-lg border border-kn-divider overflow-hidden" data-testid={testid}>
       <div className="px-3 py-2 bg-kn-neutral-soft text-fs-12 font-medium text-kn-neutral flex items-center gap-2">
         <BookOpen size={13} /> {title}
         <span className="text-kn-text-2 font-normal">{je.number}</span>
-        <span className={`ml-auto text-fs-12 px-1.5 py-0.5 rounded font-semibold ${
+        {!isMasked(beda) && <span className={`ml-auto text-fs-12 px-1.5 py-0.5 rounded font-semibold ${
           balanced ? "bg-kn-neutral-soft text-kn-success-text" : "bg-kn-danger-soft text-kn-danger-text"}`}>
           {balanced ? "SEIMBANG" : "TIDAK SEIMBANG"}
-        </span>
+        </span>}
       </div>
       <JournalTable lines={je.lines || []} />
     </div>

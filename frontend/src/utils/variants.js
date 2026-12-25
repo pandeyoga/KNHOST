@@ -1,4 +1,4 @@
-import { formatQty } from "./formatters";
+import { formatQty, isMasked, NOMINAL_MASK } from "./formatters";
 
 /**
  * EPIC-VAR — Pengelompokan produk berdasarkan template_id untuk tampilan katalog.
@@ -27,7 +27,8 @@ export function mergeHiddenTwins(products = []) {
       ...sorted[0],
       available_qty: members.reduce((s, m) => s + Number(m.available_qty || 0), 0),
       roll_count: members.reduce((s, m) => s + Number(m.roll_count || 0), 0),
-      price_min: Math.min(...prices), price_max: Math.max(...prices),
+      ...(members.some((m) => isMasked(m.price)) ? { price_min: NOMINAL_MASK, price_max: NOMINAL_MASK }
+        : { price_min: Math.min(...prices), price_max: Math.max(...prices) }),
       merged_members: sorted,
     };
   });
