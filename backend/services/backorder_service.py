@@ -314,10 +314,6 @@ async def _ekor_isi(order: Dict[str, Any], product_id: str, simpan: Dict[str, An
     pelanjut; yang sudah sempat jalan tidak diulang. `simpan["id"]` menandai pengisian ini, jadi jejak dan kabarnya sekali saja
     walau servernya mati berkali-kali."""
     prev_status, new_status, new_allocs = simpan["dari"], order["status"], simpan["alokasi"]
-    if prev_status == "waiting_stock" and new_status == "reserved":
-        # Trial 22 Okt (E8) — SO backorder murni yang sudah diperiksa Admin Sales dilepas otomatis saat stok tiba.
-        from services import so_release_service as _rel
-        await _rel.auto_release(order["id"], {"name": actor_name}, why="stok masuk")
     # Auto-commit (4a): order sudah approved/confirmed (atau sudah mulai diambil/dikirim) → roll baru langsung di-commit.
     if new_status in COMMITTED_FLOW:
         from services.roll_service import set_order_rolls_status
@@ -341,13 +337,17 @@ async def _ekor_isi(order: Dict[str, Any], product_id: str, simpan: Dict[str, An
             "status": new_status, "fully_fulfilled": not order.get("has_backorder"),
             "auto_committed": new_status in COMMITTED_FLOW, "pengisian": pengisian,
         }, reason, scope_entity_id=order.get("entity_id") or None)
-    if tanpa_kabar.get() == order["id"]:
-        return
-    try:
-        from services import alert_ops_service as _ops
-        await _ops.notify_backorder_ready(order, product_id, kind="fulfilled", qty=simpan["got"], pengisian=pengisian)
-    except Exception as exc:  # noqa: BLE001 — notifikasi tidak boleh menggagalkan fulfillment
-        logger.warning("[backorder] efek samping gagal diabaikan: %s", exc)  # KN-C10
+    if tanpa_kabar.get() != order["id"]:
+        try:
+            from services import alert_ops_service as _ops
+            await _ops.notify_backorder_ready(order, product_id, kind="fulfilled", qty=simpan["got"], pengisian=pengisian)
+        except Exception as exc:  # noqa: BLE001 — notifikasi tidak boleh menggagalkan fulfillment
+            logger.warning("[backorder] efek samping gagal diabaikan: %s", exc)  # KN-C10
+    if prev_status == "waiting_stock" and new_status in ("reserved", "approved"):   # disetujui = mati sesudah diajukan
+        # Trial 22 Okt (E8) — SO backorder murni yang sudah diperiksa Admin Sales dilepas otomatis saat stok tiba. Terakhir
+        # (P2-B): kunci pengisian ini diganti kunci lepas ke gudang, jadi sesudahnya tidak ada lagi yang bisa diteruskan dari sini.
+        from services import so_release_service as _rel
+        await _rel.auto_release(order["id"], {"name": actor_name}, why="stok masuk")
 
 
 #: Paling banyak sekian kali hitung ulang untuk satu barang: yang terisi bisa menggeser bagian pesanan berikutnya.

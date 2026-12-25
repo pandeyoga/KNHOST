@@ -196,7 +196,7 @@ async def order_preview(order: Dict[str, Any]) -> Dict[str, Any]:
         # FIX-2 (B3a SSOT-4) — Tersedia PT pesanan menurut definisi tunggal (`stock_figures`, makloon dikurangi).
         from services.stock_figures import available_by_owner
         ent = order.get("entity_id") or ""
-        for (pid, owner), v in (await available_by_owner(pids)).items():
+        for (pid, owner), v in (await available_by_owner(pids, untuk_pesanan=True)).items():
             if owner == ent:
                 stok[pid] = round(stok.get(pid, 0.0) + float(v["qty"]), 4)
 

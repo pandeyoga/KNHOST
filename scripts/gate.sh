@@ -352,6 +352,8 @@ STATIK=(
   # G4-C (VB-2, rancangan vendor biaya §5.2) — INV-HB-01. Akun hutang di jalur tagihan, bayar tagihan/kontrabon,
   # potongan kontrabon, hapus sisa hutang & pembaliknya hanya dari `gl_service.akun_hutang_dokumen` (potret `ap_ledger`:
   # usaha 2-1100 / biaya 2-1120); kode harfiah, ACC_HUTANG(_BIAYA), dan kunci pemetaannya di cakupan itu = MERAH.
+  "guard:pesanan_ke_gudang SELF-TEST (bukti-merah dua arah, 13 kasus)|python scripts/guardrails/verify_pesanan_ke_gudang.py --self-test"
+  "guard:pesanan_ke_gudang (INV-KE-GUDANG-01, lepas ke gudang + terima pindah + saldo satu pintu)|python scripts/guardrails/verify_pesanan_ke_gudang.py"
   "guard:akun_hutang_satu_pintu SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_akun_hutang_satu_pintu.py --self-test"
   "guard:akun_hutang_satu_pintu (INV-HB-01, akun hutang lewat satu pembantu)|python scripts/guardrails/verify_akun_hutang_satu_pintu.py"
   # G6-D (kartu pihak Bagian 4, E8) — INV-PIHAK-01. Setiap jenis jurnal di pemanggil pintu posting terklasifikasi di

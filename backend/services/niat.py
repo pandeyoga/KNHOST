@@ -66,6 +66,7 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "release_reservation": "services.lepas_reservasi:lanjutkan_lepas_semua",   # G7-T2, kembali ke draf
     "reservation_expire": "services.inventory_service:lanjutkan_kedaluwarsa",   # G7-T2
     "outbound_tasks_from_order": "services.fulfillment_status:lanjutkan_tugas",   # G7-T2
+    "order_confirm": "services.so_lifecycle_service:lanjutkan_lepas",   # P2-B, statusnya beserta semua tugas ambilnya
     "sample_cut": "services.sample_sale_service:lanjutkan_potong",   # G7-T2
     "complete": "services.production_service:lanjutkan_selesai",   # G7-T2, hasil produksi
     "initial_registration_approve": "services.initial_registration_approve:lanjutkan",   # G7-T2
@@ -222,6 +223,7 @@ PELANJUT_NIAT: Dict[str, tuple] = {
     "tagih_ongkir": ("Tagihan ongkir", "services.ongkir_nota:lanjutkan_tagih"),   # G4-A
     "batal_tagih_ongkir": ("Pembatalan tagihan ongkir", "services.ongkir_nota:lanjutkan_batal"),   # G4-A
     "ongkir_retur": ("Ongkir retur", "services.ongkir_retur_niat:lanjutkan"),   # G4-B
+    "terima_pindah": ("Penerimaan pindah gudang", "services.transfer_receipt_service:lanjutkan_terima"),   # P2-B
     "jemput_retur": ("Perjalanan barang retur", "services.jemput_niat:lanjutkan"),   # G4-B
 }
 

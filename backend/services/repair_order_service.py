@@ -39,16 +39,36 @@ def _label(ro: Dict[str, Any]) -> str:
     return f"Perbaikan {ro.get('number') or ro.get('id')}"
 
 
+async def _tertulis_di_draf() -> Dict[str, str]:
+    draf: Dict[str, str] = {}
+    async for ro in db.repair_orders.find({"status": "draft"}, {"_id": 0, "number": 1, "lines.roll_id": 1}).sort("created_at", 1):
+        draf.update({ln["roll_id"]: ro.get("number") or "" for ln in ro.get("lines") or [] if ln.get("roll_id")})
+    return draf
+
+
 async def di_draf(roll_ids: Iterable[str]) -> Dict[str, str]:
     """P1-B (S-10) — {roll: nomor perbaikan} untuk roll yang sudah ditulis di draf perbaikan. Rollnya baru keluar dari stok jual saat
     Dikirim, jadi sampai saat itu orang yang memilih roll harus tahu, dan tidak ada yang menyarankannya sendiri."""
     cari = {x for x in roll_ids if x}
-    if not cari:
+    return {r: n for r, n in (await _tertulis_di_draf()).items() if r in cari} if cari else {}
+
+
+async def draf_barang(product_ids: Iterable[str]) -> Dict[str, str]:
+    """P2-B — {roll: nomor perbaikan} untuk semua roll barang-barang ini yang tertulis di draf perbaikan."""
+    draf = await _tertulis_di_draf()
+    if not draf:
         return {}
-    out: Dict[str, str] = {}
-    async for ro in db.repair_orders.find({"status": "draft"}, {"_id": 0, "number": 1, "lines.roll_id": 1}).sort("created_at", 1):
-        out.update({ln["roll_id"]: ro.get("number") or "" for ln in ro.get("lines") or [] if ln.get("roll_id") in cari})
-    return out
+    milik = await db.inventory_rolls.distinct("id", {"id": {"$in": list(draf)}, "product_id": {"$in": [p for p in product_ids if p]}})
+    return {r: draf[r] for r in milik}
+
+
+def kalimat_draf(qty: float, nomor: Iterable[str], satuan: str = "") -> str:
+    """Kenapa kain yang terlihat ada tidak ikut dihitung; "" bila tidak ada yang di draf."""
+    n = sorted({x for x in nomor if x})
+    if qty <= 0 or not n:
+        return ""
+    return (f"{qty:g} {satuan}".strip() + f" lagi tertulis di draf perbaikan {', '.join(n[:3])}{' dan lainnya' if len(n) > 3 else ''}; "
+            "batalkan drafnya bila kainnya jadi dijual.")
 
 
 async def tandai_draf(rows: List[Dict[str, Any]], kunci: str = "id", terlihat: Optional[Iterable[str]] = None) -> List[Dict[str, Any]]:

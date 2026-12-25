@@ -193,10 +193,12 @@ async def create_outbound_from_order(order_id: str, request: Request) -> List[Di
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
     from entity_scope import guard_doc   # FIX-1 (G-SCOPE-01) — SO PT lain; G3-A — orang gudang lewat kaitan fisiknya
     await guard_doc(request, "sales_orders", order, strict=False)
-    if order["status"] not in ["confirmed", "partially_picked", "picked", "partially_shipped"]:
-        raise HTTPException(status_code=409, detail="Hanya order confirmed yang bisa dibuat outbound task")
-    # Sub-fase 1.8 — idempotent via service (cegah duplikasi dgn auto-create saat confirm); kuncinya di sana
     from services import fulfillment_status
+    # P2-B — pesanan lama yang terlanjur "Dikirim" padahal ada barang yang tidak pernah diminta diambil ikut bisa dilengkapi
+    if order["status"] not in ["confirmed", "partially_picked", "picked", "partially_shipped"] and not (
+            order["status"] == "shipped" and await fulfillment_status.kurang_tugas(order)):
+        raise HTTPException(status_code=409, detail="Tugas ambil hanya bisa dibuat untuk pesanan yang sudah dilepas ke gudang dan belum terkirim semua.")
+    # Sub-fase 1.8 — idempotent via service (cegah duplikasi dgn auto-create saat confirm); kuncinya di sana
     created_tasks = await fulfillment_status.lahirkan_tugas(order_id, actor)
     await audit(actor["name"], "outbound_tasks_created", "wms_task", order_id,
                 {"order_number": order["number"], "tasks_count": len(created_tasks)})

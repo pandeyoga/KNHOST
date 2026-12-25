@@ -424,7 +424,6 @@ async def transfer_receive(transfer_id: str, payload: TransferReceiveIn, request
     actor = await require_permission(request, "transfer", "update")
     t, _ = await _guard_transfer(request, transfer_id, side="dest")
     out = await trs.receive(t, payload, actor)
-    await pindahan_berubah(t)   # G5-B — pesanan yang dijanjikan barang pindahan ini menerimanya sekarang
     await audit(actor["name"], "transfer_received", "transfer", transfer_id,
                 {"results": [{k: r.get(k) for k in ("roll_no", "result")} for r in out["results"]],
                  "status": out["transfer_status"], "rule_exception": payload.rule_exception_reason or None})

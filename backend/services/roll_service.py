@@ -21,6 +21,7 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 from db import db
 from core_utils import now_iso, new_id, to_cents, DEFAULT_ENTITY_ID
+from services import baris_saldo
 from services import baca_sekali   # G5-D — gudang & lokasi sekali baca selama satu checkout
 from services import movement_label_service as _mlabel   # E5.3/E-9 — nama singkat badan usaha
 from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll
@@ -330,9 +331,7 @@ async def rebuild_balance(product_id: str, warehouse_id: str, owner_entity_id: s
     seg = {"product_id": product_id, "warehouse_id": warehouse_id, "owner_entity_id": owner_entity_id}
     # GN-13 — tiket rebuild diambil SEBELUM membaca roll; hasil hanya ditulis bila tidak ada
     # rebuild yang lebih baru sudah menulis (tidak ada snapshot lama menimpa yang baru).
-    tk = await db.inventory_balances.find_one_and_update(
-        seg, {"$inc": {"rebuild_ticket": 1}, "$setOnInsert": {"id": new_id("bal")}},
-        upsert=True, projection={"_id": 0, "rebuild_ticket": 1, "available_qty": 1}, return_document=ReturnDocument.AFTER)
+    tk = await baris_saldo.tiket(seg)   # P2-B — satu baris per segmen
     my_ticket = int(tk.get("rebuild_ticket") or 0)
     # GN-12 — tanpa cap. FIX-5 — hanya field yang dihitung (dulu dokumen roll utuh ±0,6 KB × semua roll segmen,
     # termasuk roll terkirim/terpakai yang tetap dibaca untuk agregat lot).
@@ -1123,6 +1122,17 @@ async def _tanpa_draf_perbaikan(rolls: List[Dict[str, Any]]) -> List[Dict[str, A
     return [r for r in rolls if r["id"] not in draf] if draf else rolls
 
 
+async def _kalimat_draf(product_id: str, owner_entity_id: str) -> str:
+    """P2-B — pesanan yang ditolak padahal kainnya terlihat ada menyebut draf perbaikan yang memegangnya."""
+    from services.repair_order_service import kalimat_draf
+    from services.stock_figures import tidak_dibagikan
+    draf = [r for r in await tidak_dibagikan([product_id]) if r["owner_entity_id"] == owner_entity_id]
+    if not draf:
+        return ""
+    p = await db.products.find_one({"id": product_id}, {"_id": 0, "base_unit": 1}) or {}
+    return kalimat_draf(round(sum(r["qty"] for r in draf), 2), [r["draf"] for r in draf], p.get("base_unit") or "meter")
+
+
 async def _untuk_pesanan(rolls: List[Dict[str, Any]], owner_entity_id: str, order_id: str,
                          customer_id: str = "") -> List[Dict[str, Any]]:
     """Roll yang boleh untuk `order_id`/`customer_id` (asal retur, penyisihan); `length_remaining` = panjang bebasnya.
@@ -1687,8 +1697,10 @@ async def allocate_and_reserve_rolls(
             raise HTTPException(status_code=409, detail=makloon_block_detail(product_id, guard, quantity))
         raise HTTPException(
             status_code=409,
-            detail=f"Stok milik entitas tidak mencukupi (tersedia {round(total_available,2)} dari {quantity}). "
-                   f"Pilih tetap pesan supaya sisanya menjadi Pending dan menunggu barang datang. {plan['city_note']}".strip(),
+            detail=" ".join(x for x in (
+                f"Stok milik entitas tidak mencukupi (tersedia {round(total_available,2)} dari {quantity}).",
+                await _kalimat_draf(product_id, owner_entity_id),
+                "Pilih tetap pesan supaya sisanya menjadi Pending dan menunggu barang datang.", plan["city_note"]) if x),
         )
 
     if plan["lot_blocked_qty"] > QTY_EPS and not allow_partial:
@@ -1888,7 +1900,7 @@ async def release_order_rolls(order_id: str, return_to_rack_ids: Optional[List[s
         st.pop("updated_at", None)
         # G5-B — mutasinya ditulis dulu, ber-id tetap selama roll ini belum berpindah status: servernya mati sebelum rollnya
         # lepas → pelanjut menulis id yang sama; mati sesudahnya → mutasinya sudah ada (dulu hilang selamanya).
-        mov = f"lps_{order_id}_{r['id']}_{kunci or ((r.get('status_history') or [{}])[-1] or {}).get('at') or r.get('updated_at') or ''}"
+        mov = _id_lepas(order_id, r, kunci)
         await db.inventory_movements.update_one({"id": mov}, {"$setOnInsert": {
             "id": mov, **({"pelepasan": kunci} if kunci else {}), "product_id": r["product_id"], "warehouse_id": r["warehouse_id"],
             "owner_entity_id": r["owner_entity_id"], "movement_type": "release_reservation",
@@ -1902,8 +1914,7 @@ async def release_order_rolls(order_id: str, return_to_rack_ids: Optional[List[s
         if not await _rs.transition(r["id"], "available", from_=r["status"], reason=why or "reservasi pesanan dilepas",
                                     action="release", ref={"type": "sales_order", "id": order_id},
                                     extra_filter={"reserved_ref.id": order_id}, extra_set=st, rebuild=False):
-            if await db.inventory_rolls.find_one({"id": r["id"], "reserved_ref.id": order_id}, {"_id": 1}):   # tidak jadi lepas
-                await db.inventory_movements.delete_one({"id": mov})
+            await _tidak_jadi_lepas(mov, r["id"], order_id)
             continue
         total += float(r.get("length_remaining", 0) or 0)
         segments.add((r["product_id"], r["warehouse_id"], r["owner_entity_id"]))
@@ -1935,16 +1946,33 @@ async def tautkan_potong(order_id: str, roll_id: str, reservation_id: str, sisa:
         logger.warning("[FIX-3b] tautan alokasi potong %s gagal: %s", roll_id, exc)
 
 
-async def catat_lepas_sebagian(roll: Dict[str, Any], qty: float, order_id: str, putusan_id: str = "") -> None:
-    await db.inventory_movements.insert_one({
-        "id": new_id("mov"), "product_id": roll["product_id"], "warehouse_id": roll["warehouse_id"],
+def _id_lepas(order_id: str, r: Dict[str, Any], kunci: str = "") -> str:
+    """Id mutasi lepas satu roll: tetap selama roll itu belum berpindah status (waktu riwayat status terakhirnya), jadi pelanjut
+    menulis id yang sama. P2-B — dulu membaca kolom `at` yang tidak pernah ada di riwayat, sehingga jatuh ke `updated_at`: roll yang
+    dipindah rak atau dibaca alat di sela itu mendapat mutasi kedua."""
+    akhir = ((r.get("status_history") or [{}])[-1] or {}).get("timestamp")
+    return f"lps_{order_id}_{r['id']}_{kunci or akhir or r.get('updated_at') or ''}"
+
+
+async def catat_lepas_sebagian(roll: Dict[str, Any], qty: float, order_id: str, putusan_id: str = "") -> str:
+    """P2-B — mutasi lepas sebagian, ditulis SEBELUM rollnya berpindah status (seperti `release_order_rolls`): server yang mati di
+    antaranya tidak menghilangkannya, dan pelanjut tidak menulis baris kedua. → id-nya."""
+    mov = _id_lepas(order_id, roll, putusan_id)
+    await db.inventory_movements.update_one({"id": mov}, {"$set": {"quantity": qty}, "$setOnInsert": {
+        "id": mov, "product_id": roll["product_id"], "warehouse_id": roll["warehouse_id"],
         "owner_entity_id": roll["owner_entity_id"], "movement_type": "release_reservation",
-        "quantity": qty, "unit": roll.get("unit", "meter"), "lot": roll.get("lot", ""),
-        "roll_id": roll["id"],
+        "unit": roll.get("unit", "meter"), "lot": roll.get("lot", ""), "roll_id": roll["id"],
         # FASE U — satu baris mutasi menunjuk SATU roll fisik.
         "qty_rolls": (1 if roll["id"] else None), "source_document": order_id, "timestamp": now_iso(),
         "note": "partial release (penyesuaian qty eskalasi)", **({"putusan_id": putusan_id} if putusan_id else {}),
-    })
+    }}, upsert=True)
+    return mov
+
+
+async def _tidak_jadi_lepas(mov: str, roll_id: str, order_id: str) -> None:
+    """Roll didahului orang lain tetapi masih dipegang pesanan ini: mutasi lepasnya ditarik."""
+    if await db.inventory_rolls.find_one({"id": roll_id, "reserved_ref.id": order_id}, {"_id": 1}):
+        await db.inventory_movements.delete_one({"id": mov})
 
 
 async def release_order_rolls_partial(order_id: str, product_id: str, warehouse_id: str,
@@ -1996,19 +2024,20 @@ async def release_order_rolls_partial(order_id: str, product_id: str, warehouse_
         rlen = round(float(r.get("length_remaining", 0) or 0), 2)
         if rlen <= 0:
             continue
-        if rlen <= remaining + 0.01:
+        take = rlen if rlen <= remaining + 0.01 else round(remaining, 2)
+        mov = await catat_lepas_sebagian(r, take, order_id, putusan_id)
+        if take == rlen:
             # lepas roll utuh (CAS: status & pemilik reservasi seperti dibaca)
             if not await _rs.transition(r["id"], "available", from_=r["status"],
                                         reason="lepas sebagian (penyesuaian qty eskalasi)", action="release_partial",
                                         ref={"type": "sales_order", "id": order_id},
                                         extra_filter={"reserved_ref.id": order_id}, extra_set={"reserved_ref": None},
                                         rebuild=False):
+                await _tidak_jadi_lepas(mov, r["id"], order_id)
                 continue
-            take = rlen
         else:
             # FIX-3b — roll tetap UTUH secara fisik: dilepas, lalu bagian yang masih dibutuhkan pesanan menjadi
             # reservasi potong (status reservasi = status roll sebelumnya; bucket saldo tetap).
-            take = round(remaining, 2)
             keep = round(rlen - take, 2)
             rsv = {"id": new_id("rsv"), "ref": {"type": "sales_order", "id": order_id}, "qty": keep,
                    "status": r["status"], "created_at": now_iso(), "note": "sisa reservasi sesudah penyesuaian qty"}
@@ -2019,12 +2048,12 @@ async def release_order_rolls_partial(order_id: str, product_id: str, warehouse_
                     pipeline=[{"$set": {"length_reservations": {"$concatArrays": [
                         {"$ifNull": ["$length_reservations", []]}, [{"$literal": rsv}]]}}},
                         _recompute_reserved_stage()], rebuild=False):
+                await _tidak_jadi_lepas(mov, r["id"], order_id)
                 continue
             await tautkan_potong(order_id, r["id"], rsv["id"], keep)
         remaining = round(remaining - take, 2)
         released = round(released + take, 2)
         segments.add((r["product_id"], r["warehouse_id"], r["owner_entity_id"]))
-        await catat_lepas_sebagian(r, take, order_id, putusan_id)
     for p, w, o in segments:
         await rebuild_balance(p, w, o)
     return released
