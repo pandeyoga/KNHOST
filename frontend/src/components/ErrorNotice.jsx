@@ -36,7 +36,7 @@ export default function ErrorNotice({ message, onRetry, onDismiss, onAction, act
   // tidak bergerak sama sekali.
   useEffect(() => {
     if (!text) return;
-    ref.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    ref.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
   }, [text]);
 
   if (!text) return null;

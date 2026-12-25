@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Kotak } from "../../components/Kotak";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import { TrendingDown } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
@@ -15,12 +16,9 @@ export default function ReturnGradeLossPanel({ ret }) {
   if (!data?.items?.length || (data.cost_hidden && !data.items.some((x) => x.grade_after))) return null;   // tanpa izin grade: kosong
   const biaya = !data.cost_hidden;   // G6-C — angka kerugian dibatasi nilai buku: hanya untuk pemegang izin harga modal
   return (
-    <div className="section-card" data-testid="return-grade-loss-panel">
-      <div className="section-header flex items-center justify-between">
-        <span className="inline-flex items-center gap-1.5"><TrendingDown size={14} /> {biaya ? "Kerugian turun grade" : "Turun grade"}</span>
-        {biaya && <b className="text-kn-danger-text" data-testid="grade-loss-total">{rp(data.total)}</b>}
-      </div>
-      {biaya && <p className="px-1 text-fs-12 text-kn-text-2">Dicatat sebagai beban kerugian persediaan (5-9500 pada 1-1300), terpisah dari kredit pelanggan. Faktur lama tidak diubah.</p>}
+    <Kotak testId="return-grade-loss-panel" ikon={TrendingDown} judul={biaya ? "Kerugian turun grade" : "Turun grade"}
+      kanan={biaya && <b className="text-fs-13 text-kn-danger-text" data-testid="grade-loss-total">{rp(data.total)}</b>}>
+      {biaya && <p className="mb-2 text-fs-13 text-kn-text-2">Dicatat sebagai beban kerugian persediaan (5-9500 pada 1-1300), terpisah dari kredit pelanggan. Faktur lama tidak diubah.</p>}
       <ResponsiveTable testId="grade-loss-table" rows={data.items} rowTestId={(x) => `grade-loss-row-${x.roll_id}`} what="roll" columns={[
         { key: "roll", header: "Roll", mobile: "title", render: (x) => x.roll_no || x.roll_id },
         { key: "grade", header: "Grade", mobile: "subtitle", render: (x) => `${x.grade_before} (${x.factor_before}%) menjadi ${x.grade_after} (${x.factor_after}%)` },
@@ -30,6 +28,6 @@ export default function ReturnGradeLossPanel({ ret }) {
         biaya && { key: "rugi", header: "Kerugian", align: "right", mobile: "amount", render: (x) => rp(x.amount) },
         biaya && { key: "jurnal", header: "Jurnal", render: (x) => x.je_number },
       ].filter(Boolean)} />
-    </div>
+    </Kotak>
   );
 }

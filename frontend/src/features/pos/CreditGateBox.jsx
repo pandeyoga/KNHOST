@@ -4,15 +4,17 @@
  * Sisa plafon, dan pesan alasan — angka yang DIPAKAI mesin (L6), termasuk komponen yang tidak dihitung pengaturan PT.
  * Tertahan → tombol "Ajukan izin kredit" (`CreditOverrideRequest`); ditolak termin → petunjuk pilih termin lain.
  */
-import { AlertTriangle, CheckCircle2, Info, RefreshCw, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
+import { AlertTriangle, Info, RefreshCw, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
+import Button from "../../components/Button";
 import { formatCurrency } from "../../utils/formatters";
 import CreditOverrideRequest from "./CreditOverrideRequest";
+import StatusBadge from "../../components/StatusBadge";
 
 const HASIL = {
-  lolos: { label: "Kredit aman", cls: "status-done", Icon: CheckCircle2 },
-  peringatan: { label: "Peringatan kredit", cls: "status-pending", Icon: AlertTriangle },
-  tahan: { label: "Kredit tertahan", cls: "status-rejected", Icon: ShieldAlert },
-  tolak: { label: "Termin ditolak", cls: "status-rejected", Icon: XCircle },
+  lolos: { label: "Kredit aman", tone: "success", icon: "check" },
+  peringatan: { label: "Peringatan kredit", tone: "warning", icon: "alert" },
+  tahan: { label: "Kredit tertahan", tone: "danger", icon: "shield" },
+  tolak: { label: "Termin ditolak", tone: "danger", icon: "x" },
 };
 const IKON_ALASAN = { tahan: ShieldAlert, tolak: XCircle, peringatan: AlertTriangle, keterangan: Info };
 
@@ -50,9 +52,7 @@ export default function CreditGateBox({ credit, customer, amount = 0, entityId =
   return (
     <div className="rounded-md border border-kn-divider bg-white p-2.5 text-fs-12" data-testid={testId}>
       <div className="flex flex-wrap items-center gap-2">
-        <span className={`status-pill ${meta.cls} whitespace-nowrap`} data-testid={`${testId}-result`}>
-          <meta.Icon size={12} aria-hidden="true" /> {meta.label}
-        </span>
+        <StatusBadge tone={meta.tone} icon={meta.icon} label={meta.label} testId={`${testId}-result`} />
         {lifted && <span className="text-kn-success-text" data-testid={`${testId}-override`}>Izin kredit disetujui dipakai pesanan ini (sisa {formatCurrency(g.override.remaining_amount ?? g.override.amount)}).</span>}
       </div>
       <div className="mt-2 grid gap-0.5" data-testid={`${testId}-rows`}>
@@ -80,7 +80,7 @@ export default function CreditGateBox({ credit, customer, amount = 0, entityId =
       )}
       {g.pay_before_ship && (
         <p className="mt-2 text-kn-warning-text" data-testid={`${testId}-pay-first`}>
-          Pelanggan sedang ditahan kredit — pesanan bayar-dulu ini boleh dibuat, barang dikirim sesudah dibayar penuh.
+          Pelanggan sedang ditahan kredit. Pesanan bayar-dulu ini boleh dibuat, barang dikirim sesudah dibayar penuh.
         </p>
       )}
       {g.result === "tahan" && (
@@ -88,13 +88,10 @@ export default function CreditGateBox({ credit, customer, amount = 0, entityId =
           <p className="mt-2 text-kn-danger-text" data-testid={`${testId}-blocked-note`}>Pesanan belum bisa dibuat: kredit tertahan.</p>
           {!(g.reasons || []).some((r) => r.code === "BLOKIR_MANUAL")
             ? <CreditOverrideRequest customer={customer} amount={amount} entityId={entityId}
-                afterHint={onRecheck ? "setelah izin disetujui, tekan Periksa ulang kredit lalu Buat Sales Order." : undefined} />
-            : <p className="mt-1 text-kn-text-2">Blokir manual tidak dilepas izin kredit — buka blokir lewat pengajuan perubahan kredit di kartu pelanggan.</p>}
+                afterHint={onRecheck ? "setelah izin disetujui, tekan Periksa ulang kredit lalu Buat pesanan." : undefined} />
+            : <p className="mt-1 text-kn-text-2">Blokir manual tidak dilepas izin kredit. Buka blokir lewat pengajuan perubahan kredit di kartu pelanggan.</p>}
           {onRecheck && (
-            <button type="button" className="ghost-button btn-sm mt-1.5 whitespace-nowrap" data-testid={`${testId}-recheck`}
-              onClick={onRecheck}>
-              <RefreshCw size={12} aria-hidden="true" /> Periksa ulang kredit
-            </button>
+            <Button kecil jenis="teks" icon={RefreshCw} className="mt-1.5" testId={`${testId}-recheck`} onClick={onRecheck}>Periksa ulang kredit</Button>
           )}
         </>
       )}

@@ -70,7 +70,7 @@ test("warna yang diminta: Pantone, hex, catatan, dan tanda belum ada di Pustaka"
 test("panel isi pesanan: catatan berjudul, spesifikasi, jumlah, tenggat, warna, foto lewat alamat dokumennya", async () => {
   await mount(<OrderBriefPanel briefs={[ISI]} fileUrl={(id) => `/api/purchase-orders/po1/order-references/${id}`} testId="isi" />);
   const t = teks(q("isi"));
-  ["SORD-1", "Toko A", "item 2", "Batik daun", "Catatan warna baru", "samakan swatch", "Catatan pesanan", "135 gsm", "120", "meter",
+  ["SORD-1", "Toko A", "barang ke-2", "Batik daun", "Catatan warna baru", "samakan swatch", "Catatan pesanan", "135 gsm", "120", "meter",
     "30 Jun 2027", "Biru Dongker", "Merah Bata Toko"].forEach((x) => expect(t).toContain(x));
   expect(urls("isi-photos")).toEqual(["/api/purchase-orders/po1/order-references/f1", "/api/purchase-orders/po1/order-references/f2"]);
 });

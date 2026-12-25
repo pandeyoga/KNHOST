@@ -9,6 +9,8 @@
  * - akibatnya ditulis terang (belum masuk gudang, belum dikabarkan ke pelanggan) dan batas booking stok selalu tampil.
  */
 import { CheckCircle2, Circle, Clock, Hourglass, Info, PauseCircle, XCircle } from "lucide-react";
+import { Kotak } from "../../components/Kotak";
+import StatusBadge from "../../components/StatusBadge";
 import { NOMINAL_MASK_RP, formatCurrency, isMasked } from "../../utils/formatters";
 
 const PRE_RELEASE = ["reserved", "waiting_approval", "waiting_stock", "draft", "approved"];
@@ -38,10 +40,10 @@ export function releaseView(order) {
 
 function Step({ state, children, testId }) {
   const Icon = state === "done" ? CheckCircle2 : state === "wait" ? Clock : state === "bad" ? XCircle : state === "hold" ? PauseCircle : Circle;
-  const color = state === "done" ? "#1B7F4B" : state === "wait" || state === "hold" ? "#9A5B00" : state === "bad" ? "#C0392B" : "#8E8E93";
+  const warna = state === "done" ? "text-kn-success-text" : state === "wait" || state === "hold" ? "text-kn-warning-text" : state === "bad" ? "text-kn-danger-text" : "text-kn-field-border";
   return (
-    <p data-testid={testId} className="flex items-start gap-1.5 text-[11px]" style={{ color: state === "todo" ? "#6B6B73" : "#1C1C1E" }}>
-      <Icon size={13} className="mt-0.5 shrink-0" style={{ color }} /> <span>{children}</span>
+    <p data-testid={testId} className={`flex items-start gap-1.5 text-fs-13 ${state === "todo" ? "text-kn-text-2" : "text-kn-text"}`}>
+      <Icon size={14} className={`mt-0.5 shrink-0 ${warna}`} aria-hidden="true" /> <span>{children}</span>
     </p>
   );
 }
@@ -61,51 +63,47 @@ export default function OrderReleaseSummary({ order }) {
   const tersamar = [order.grand_total, order.total_amount].some(isMasked)
     || openSp.some((p) => isMasked(p.normal_price) || isMasked(p.requested_price));
   const spState = rejected.some((p) => p.type === "special_price") ? "bad" : openSp.length ? "wait" : "done";
-  const toneCls = tone === "danger" ? "border-[#F5C2C2] bg-[#FDE2E2] text-[#9B1C1C]" : "border-[#FFE2B8] bg-[#FFF7EC] text-[#9A5B00]";
   return (
-    <div data-testid="order-release-summary" className="mb-2 rounded-lg border border-[#EFF0F2] bg-white p-2.5">
-      <div className="mb-1.5 flex items-center justify-between gap-2">
-        <span className="text-[11.5px] font-bold text-[#1C1C1E]">Sebelum masuk gudang</span>
-        <span data-testid="order-release-label" className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${toneCls}`}>{label}</span>
-      </div>
+    <Kotak testId="order-release-summary" className="mb-3" judul="Sebelum masuk gudang"
+      kanan={<StatusBadge tone={tone === "danger" ? "danger" : "warning"} icon={tone === "danger" ? "x" : "clock"} label={label} testId="order-release-label" />}>
       <div className="space-y-0.5">
         <Step state="done" testId="order-release-step-created">Pesanan dibuat · stok dibooking</Step>
         {sp.length > 0 && (
           <Step state={spState} testId="order-release-step-price">
-            Harga khusus · {spState === "bad" ? "DITOLAK — sales pilih langkah" : spState === "wait" ? "menunggu Manajer" : "disetujui"}
+            Harga khusus · {spState === "bad" ? "ditolak, sales memilih langkah" : spState === "wait" ? "menunggu Manajer" : "disetujui"}
           </Step>
         )}
         {pending.some((p) => p.type !== "special_price") && <Step state="wait">Persetujuan Manajer (nilai/makloon) · menunggu</Step>}
         <Step state={rel.requested ? (rel.hold ? "hold" : "done") : "wait"} testId="order-release-step-review">
-          {rel.requested ? (rel.hold ? `Diperiksa ${rel.by || ""} · DITAHAN` : `Diperiksa ${rel.by || "Admin Sales"}`) : "Diperiksa Admin Sales · menunggu"}
+          {rel.requested ? (rel.hold ? `Diperiksa ${rel.by || ""} · ditahan` : `Diperiksa ${rel.by || "Admin Sales"}`) : "Diperiksa Admin Sales · menunggu"}
         </Step>
         <Step state="todo" testId="order-release-step-warehouse">
           Dikirim ke gudang {rel.requested && !rel.hold ? "(otomatis sesudah semua ACC beres)" : ""}
         </Step>
       </div>
       {openSp.length > 0 && (
-        <div data-testid="order-release-prices" className="mt-2 space-y-1 rounded-md border border-[#FFE2B8] bg-[#FFFBF3] p-2">
+        <div data-testid="order-release-prices" className="mt-2 space-y-1 rounded-md bg-kn-neutral-soft p-2.5">
           {openSp.map((p) => (
-            <p key={p.id} className="flex flex-wrap items-center justify-between gap-1 text-[11px] tabular-nums">
+            <p key={p.id} className="flex flex-wrap items-center justify-between gap-1 text-fs-12 tabular-nums">
               <span className="min-w-0 truncate">{p.product_name} · {qtyOf(p.product_id)} {items.find((it) => it.product_id === p.product_id)?.unit || ""}</span>
-              <span>Normal {formatCurrency(p.normal_price)} → diminta <b className="text-[#9A5B00]">{formatCurrency(p.requested_price)}</b>
-                <span className={`ml-1 rounded px-1 text-[9.5px] font-bold ${p.status === "rejected" ? "bg-[#FDE2E2] text-[#9B1C1C]" : "bg-[#FFF3D6] text-[#9A5B00]"}`}>
+              <span>Normal {formatCurrency(p.normal_price)} → diminta <b className="text-kn-warning-text">{formatCurrency(p.requested_price)}</b>
+                <span className={`ml-1 rounded px-1 text-fs-12 font-bold ${p.status === "rejected" ? "bg-kn-danger-soft text-kn-danger-text" : "bg-kn-warning-soft text-kn-warning-text"}`}>
                   {p.status === "rejected" ? "ditolak" : "menunggu"}</span></span>
             </p>
           ))}
-          <p className="flex justify-between border-t border-[#F3E2C0] pt-1 text-[11px]"><span>Total harga normal</span><b className="tabular-nums" data-testid="order-release-total-normal">{tersamar ? NOMINAL_MASK_RP : formatCurrency(grand)}</b></p>
-          <p className="flex justify-between text-[11px]"><span>Total bila disetujui</span><b className="tabular-nums text-[#9A5B00]" data-testid="order-release-total-requested">{tersamar ? NOMINAL_MASK_RP : `≈ ${formatCurrency(Math.max(grand - saving * ratio, 0))}`}</b></p>
+          <p className="flex justify-between border-t border-kn-divider pt-1 text-fs-12"><span>Total harga normal</span><b className="tabular-nums" data-testid="order-release-total-normal">{tersamar ? NOMINAL_MASK_RP : formatCurrency(grand)}</b></p>
+          <p className="flex justify-between text-fs-12"><span>Total bila disetujui</span><b className="tabular-nums text-kn-warning-text" data-testid="order-release-total-requested">{tersamar ? NOMINAL_MASK_RP : `≈ ${formatCurrency(Math.max(grand - saving * ratio, 0))}`}</b></p>
         </div>
       )}
-      <p className="mt-1.5 flex items-start gap-1 text-[10.5px] text-[#6B6B73]">
+      <p className="mt-1.5 flex items-start gap-1 text-fs-12 text-kn-text-2">
         <Info size={11} className="mt-0.5 shrink-0" />
         Belum masuk gudang dan belum dikabarkan ke pelanggan sampai semua keputusan beres.
       </p>
       {order.reservation_expires_at && (
-        <p data-testid="order-release-booking" className="mt-0.5 flex items-start gap-1 text-[10.5px] font-semibold text-[#9A5B00]">
+        <p data-testid="order-release-booking" className="mt-0.5 flex items-start gap-1 text-fs-12 font-semibold text-kn-warning-text">
           <Hourglass size={11} className="mt-0.5 shrink-0" /> Barang ditahan sampai {fmtWib(order.reservation_expires_at)} bila belum dilepas ke gudang
         </p>
       )}
-    </div>
+    </Kotak>
   );
 }

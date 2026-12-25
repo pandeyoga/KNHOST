@@ -71,7 +71,7 @@ export default function MobileOrderJourney({ orderId }) {
       {/* Cek UI UAT v3 — pesanan ambil sendiri: kode pickup dibagikan sales ke pelanggan (dulu hanya terlihat Admin Gudang). */}
       {(j.logistics || []).filter((l) => l.mode === "self_pickup" && l.pickup_code).map((l) => (
         <p key={l.id} className="mb-1 rounded-lg bg-kn-special-soft px-2 py-1.5 text-fs-12 text-kn-special-text" data-testid={`m-journey-pickup-code-${l.id}`}>
-          Kode pickup <b className="font-mono">{l.pickup_code}</b>{l.pickup_date ? ` · ambil ${l.pickup_date}` : ""} · {l.status_label}
+          Kode pickup <b>{l.pickup_code}</b>{l.pickup_date ? ` · ambil ${l.pickup_date}` : ""} · {l.status_label}
         </p>
       ))}
       <div className="mt-1 grid grid-cols-2 gap-2 border-t border-kn-divider pt-2 text-fs-12">

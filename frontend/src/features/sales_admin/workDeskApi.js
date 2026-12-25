@@ -59,16 +59,16 @@ export function releaseMessage(res, fallbackNumber = "") {
   const o = res?.order || {};
   const n = o.number || fallbackNumber;
   const st = res?.release_state || {};
-  if (res?.released || ["confirmed", "partially_picked", "picked"].includes(o.status)) return `${n} diperiksa & dilepas ke gudang — tugas ambil sudah lahir.`;
-  if (st.hold) return `${n} diperiksa & DITAHAN — tekan [Lepas ke gudang] di antrean "Ditahan" bila sudah boleh.`;
+  if (res?.released || ["confirmed", "partially_picked", "picked"].includes(o.status)) return `${n} diperiksa & dilepas ke gudang. Tugas ambil sudah lahir.`;
+  if (st.hold) return `${n} diperiksa & DITAHAN. Tekan [Lepas ke gudang] di antrean "Ditahan" bila sudah boleh.`;
   // G2-A (keputusan pemilik M4) — sedang diajukan batal/tutup sisa: lepas ditunda sampai permintaannya diputus
   // (sesudah "Tahan dulu": pesan tahan di atas yang berlaku — lepas otomatis tidak menyentuh pesanan yang ditahan).
-  if (st.waiting === "batal") return `${n} diperiksa — sedang diajukan batal/tutup sisa; dilepas ke gudang otomatis bila permintaannya ditolak atau ditarik.`;
-  if (st.waiting === "acc") return `${n} diperiksa — menunggu ACC Manajer; dilepas ke gudang otomatis sesudah ACC.`;
-  if (st.waiting === "ditolak") return `${n} diperiksa — harga khusus DITOLAK, menunggu sales (ajukan harga lain · lanjut harga normal · batalkan).`;
-  if (st.waiting === "stok") return `${n} diperiksa — kurang stok: lanjut [Putuskan pemenuhan]; dilepas otomatis saat stok tersedia.`;
+  if (st.waiting === "batal") return `${n} diperiksa, sedang diajukan batal/tutup sisa; dilepas ke gudang otomatis bila permintaannya ditolak atau ditarik.`;
+  if (st.waiting === "acc") return `${n} diperiksa, menunggu ACC Manajer; dilepas ke gudang otomatis sesudah ACC.`;
+  if (st.waiting === "ditolak") return `${n} diperiksa, harga khusus DITOLAK, menunggu sales (ajukan harga lain · lanjut harga normal · batalkan).`;
+  if (st.waiting === "stok") return `${n} diperiksa, kurang stok: lanjut [Putuskan pemenuhan]; dilepas otomatis saat stok tersedia.`;
   // Lapor Bayar (LB-T2) — wajib bayar dulu: berhenti di "Bayar dicek Finance", dilepas otomatis sesudah bayar diterima.
-  if (st.waiting === "bayar") return `${n} diperiksa — menunggu pembayaran dicek Finance; dilepas ke gudang otomatis sesudah bayar diterima.`;
+  if (st.waiting === "bayar") return `${n} diperiksa, menunggu pembayaran dicek Finance; dilepas ke gudang otomatis sesudah bayar diterima.`;
   return `${n} diperiksa.`;
 }
 
@@ -146,7 +146,7 @@ const BADGE_LABEL = {
   cancelled: "Dibatalkan",
   menunggu: "Menunggu manajer",
   // Lapor Bayar (R21) — antrean `lapor_bayar` Meja Keuangan: laporan menunggu Finance, bukan manajer.
-  "menunggu dicek": "Menunggu dicek", "sedang diproses": "Sedang diproses", "macet — ulangi": "Macet — ulangi",
+  "menunggu dicek": "Menunggu dicek", "sedang diproses": "Sedang diproses", "macet, ulangi": "Macet, ulangi",
   "menunggu acc": "Menunggu ACC", ditahan: "Ditahan", ditolak: "Harga ditolak",
   // F1 (kwitansi otomatis dari mutasi) — kode alasan kartu antrean `mutasi_berkode` Meja Keuangan (`f1.alasan_kode`).
   nominal_beda: "Nominal beda", kode_ganda: "Dua kode", rekening_beda: "Rekening beda",
@@ -198,7 +198,7 @@ const BADGE_TONE = {
 
 const BADGE_GROUP = {
   danger: ["lewat", "terlambat", "uncovered", "cancelled", "quarantine", "failed", "gagal", "diakui (historis)", "ditolak", "critical", "high",
-           "macet — ulangi", "galat", "lewat tenggat"],
+           "macet, ulangi", "galat", "lewat tenggat"],
   warn: ["segera", "partial", "menunggu", "menunggu acc", "menunggu dicek", "ditahan", "waiting_approval", "waiting_stock",
          "pending_approval", "pending_process", "pending", "draft", "warning", "medium",
          // F1 — kartu mutasi berkode: perlu dicek Finance

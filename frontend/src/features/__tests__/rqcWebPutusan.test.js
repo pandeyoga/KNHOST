@@ -127,8 +127,8 @@ test("tahap barang & label status qc2", async () => {
   expect(goodsStageText(ret)).toBe("Dibawa Rina");
   expect(goodsStageText({ flow: "qc2", goods_stage: "at_warehouse", roll_locations: { R1: { stage: "received", warehouse_id: "w1", warehouse_name: "Gudang Jakarta" } } }))
     .toBe("Di gudang Gudang Jakarta");
-  expect(goodsStageText({ flow: "qc2", goods_stage: "at_qc" })).toBe("Tiba di Rancamalang — menunggu QC");
-  expect(goodsStageText({ flow: "qc2", goods_stage: "qc_done" })).toBe("Sudah QC — menunggu nasib barang");
+  expect(goodsStageText({ flow: "qc2", goods_stage: "at_qc" })).toBe("Tiba di Rancamalang, menunggu QC");
+  expect(goodsStageText({ flow: "qc2", goods_stage: "qc_done" })).toBe("Sudah QC, menunggu nasib barang");
   expect(goodsStageText({ flow: "qc2", goods_stage: "not_returning" })).toBe("Barang tidak kembali (diskon)");
   expect(goodsStageText({ goods_stage: "at_qc" })).toBe("");           // retur lama: tidak ada tahap barang
   expect(isQc2({ flow: "qc2" })).toBe(true);

@@ -6,7 +6,7 @@ import { IconButton } from "../../components/Button";
 import EmptyState from "../../components/EmptyState";
 import ErrorNotice from "../../components/ErrorNotice";
 import FilterSelect from "../../components/FilterSelect";
-import HelpTip from "../../components/HelpTip";
+import { Kotak } from "../../components/Kotak";
 import ListToolbar from "../../components/ListToolbar";
 import MetricRow from "../../components/MetricRow";
 import ResponsiveTable from "../../components/ResponsiveTable";
@@ -23,15 +23,6 @@ const banding = (kini, lalu) => {
 };
 const UKURAN = [["posts", "Konten dibuat", "mkt-kpi-total"], ["published", "Konten tayang", "mkt-kpi-published"], ["reach", "Jangkauan", "mkt-kpi-reach"],
   ["engagement", "Interaksi", "mkt-kpi-engagement"], ["clicks", "Klik", "mkt-kpi-clicks"], ["leads", "Prospek", "mkt-kpi-leads"]];
-
-function Bagian({ judul, bantuan, aksi, testId, className = "", children }) {
-  return (
-    <section className={`section-card ${className}`} data-testid={testId}>
-      <div className="section-head"><div className="flex items-center gap-1.5"><h2>{judul}</h2>{bantuan && <HelpTip text={bantuan} />}</div>{aksi}</div>
-      <div className="section-body">{children}</div>
-    </section>
-  );
-}
 
 export default function MarketingAnalytics({ selectedEntity = "all" }) {
   const [month, setMonth] = useState(monthKey());
@@ -72,7 +63,7 @@ export default function MarketingAnalytics({ selectedEntity = "all" }) {
         { label: "Tayang tepat waktu", value: persen(k), hint: adaTepat(k) ? `${k.on_time} tepat, ${k.late} terlambat` : "belum ada konten tayang", icon: Clock3 },
       ]} />
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        <Bagian judul="Jangkauan enam bulan" testId="mkt-trend">
+        <Kotak judul="Jangkauan enam bulan" testId="mkt-trend">
           <div className="flex h-52 items-stretch gap-3">
             {d.trend.map((t) => (
               <div key={t.month} className="flex h-full min-w-0 flex-1 flex-col items-center gap-1 text-fs-12" data-testid={`mkt-trend-${t.month}`} title={`${t.label}: jangkauan ${fmtN(t.reach)}, interaksi ${fmtN(t.engagement)}, ${t.published} dari ${t.posts} konten tayang`}>
@@ -85,18 +76,18 @@ export default function MarketingAnalytics({ selectedEntity = "all" }) {
               </div>
             ))}
           </div>
-        </Bagian>
-        <Bagian judul="Perbandingan dengan bulan lalu" testId="mkt-banding">
+        </Kotak>
+        <Kotak judul="Perbandingan dengan bulan lalu" testId="mkt-banding">
           <ResponsiveTable testId="mkt-banding-tabel" rowKey="key" mode="table" rowTestId={(r) => r.testId}
             rows={[...UKURAN.map(([key, nama, testId]) => ({ key, nama, testId, kini: fmtN(k[key]), lalu: fmtN(p[key]), beda: tanda((k[key] || 0) - (p[key] || 0)) })),
               { key: "tepat", nama: "Tayang tepat waktu", testId: "mkt-kpi-ontime", kini: persen(k), lalu: persen(p),
                 beda: adaTepat(k) && adaTepat(p) ? `${Math.round((k.on_time_rate_pct - p.on_time_rate_pct) * 10) / 10} poin` : "—" }]}
             columns={[{ key: "nama", header: "Ukuran" }, { key: "kini", header: monthLabel(month), align: "right", render: (r) => <b>{r.kini}</b> },
               { key: "lalu", header: monthLabel(d.prev_month), align: "right" }, { key: "beda", header: "Selisih", align: "right" }]} />
-        </Bagian>
+        </Kotak>
       </div>
-      <Bagian judul="Jadwal terdekat" testId="mkt-pipeline" bantuan="Konten yang terlambat tayang dan yang dijadwalkan tujuh hari ke depan."
-        aksi={alur.length > 0 && <span className="text-fs-12 text-kn-text-2" data-testid="mkt-alur">Bulan ini: {alur.map(([s, n]) => `${STATUS_KONTEN[s] || s} ${n}`).join(", ")}</span>}>
+      <Kotak judul="Jadwal terdekat" testId="mkt-pipeline" bantuan="Konten yang terlambat tayang dan yang dijadwalkan tujuh hari ke depan."
+        kanan={alur.length > 0 && <span className="text-fs-12 text-kn-text-2" data-testid="mkt-alur">Bulan ini: {alur.map(([s, n]) => `${STATUS_KONTEN[s] || s} ${n}`).join(", ")}</span>}>
         <ResponsiveTable testId="mkt-upcoming" rows={jadwal} rowKey={(r) => `${r.terlambat ? "t" : "j"}-${r.id}`} empty="Tidak ada jadwal tayang."
           rowTestId={(r) => (r.terlambat ? `mkt-an-overdue-${r.id}` : `mkt-upcoming-${r.id}`)}
           columns={[
@@ -107,9 +98,9 @@ export default function MarketingAnalytics({ selectedEntity = "all" }) {
             multi && { key: "entity_name", header: "Badan usaha", priority: 3 },
             { key: "status", header: "Status", mobile: "badge", render: (r) => (r.terlambat ? <StatusBadge tone="warning" label="Terlambat" icon="clock" /> : <StatusKonten status={r.status || "scheduled"} />) },
           ]} />
-      </Bagian>
-      <Bagian judul="Rincian kinerja" testId={`mkt-by-${menurut}`} bantuan="Satu konten bisa tayang di beberapa kanal. Angkanya dihitung penuh di tiap kanal, jadi jumlah antarkanal tidak sama dengan total."
-        aksi={<FilterSelect value={menurut} onChange={setMenurut} ariaLabel="Rincian menurut" testId="mkt-rincian-menurut"
+      </Kotak>
+      <Kotak judul="Rincian kinerja" testId={`mkt-by-${menurut}`} bantuan="Satu konten bisa tayang di beberapa kanal. Angkanya dihitung penuh di tiap kanal, jadi jumlah antarkanal tidak sama dengan total."
+        kanan={<FilterSelect value={menurut} onChange={setMenurut} ariaLabel="Rincian menurut" testId="mkt-rincian-menurut"
           options={[{ key: "platform", label: "Per platform" }, { key: "account", label: "Per akun" }, { key: "entity", label: "Per badan usaha" }]} />}>
         <ResponsiveTable testId="mkt-rincian-tabel" rows={[...rincian[menurut]].sort((a, b) => (b.reach || 0) - (a.reach || 0))}
           empty={menurut === "account" ? "Belum ada konten yang ditautkan ke akun." : "Belum ada konten."}
@@ -119,8 +110,8 @@ export default function MarketingAnalytics({ selectedEntity = "all" }) {
             { key: "reach", header: "Jangkauan", align: "right", mobile: "amount", render: (r) => fmtN(r.reach) },
             { key: "engagement", header: "Interaksi", align: "right", priority: 1, render: (r) => fmtN(r.engagement) },
           ]} />
-      </Bagian>
-      <Bagian judul="Konten terbaik bulan ini" testId="mkt-an-top" bantuan="Diurutkan dari interaksi terbanyak.">
+      </Kotak>
+      <Kotak judul="Konten terbaik bulan ini" testId="mkt-an-top" bantuan="Diurutkan dari interaksi terbanyak.">
         <ResponsiveTable testId="mkt-top-tabel" rows={d.top_posts} empty="Belum ada konten tayang yang angkanya dicatat."
           columns={[
             { key: "title", header: "Konten", mobile: "title", lebar: 340, render: (t) => <b>{t.title}</b> },
@@ -131,7 +122,7 @@ export default function MarketingAnalytics({ selectedEntity = "all" }) {
             { key: "comments", header: "Komentar", align: "right", priority: 2, render: (t) => fmtN(t.metrics?.comments) },
             { key: "reach", header: "Jangkauan", align: "right", priority: 3, render: (t) => fmtN(t.metrics?.reach) },
           ]} />
-      </Bagian>
+      </Kotak>
     </div>
   );
 }

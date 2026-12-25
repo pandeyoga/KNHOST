@@ -81,7 +81,7 @@ function Collection({ selectedEntity }) {
       </p>
       <FilterSelect testId="m-collection-mode" ariaLabel="Tagihan yang tampil" value={mode} onChange={setMode}
         options={[{ key: "all", label: "Semua tagihan", count: (rows || []).length }, { key: "overdue", label: "Lewat tempo", count: (rows || []).filter((r) => r.overdue).length }]} />
-      {msg && <div className={`notice-bar ${msg.ok ? "success" : "danger"} text-xs`} data-testid="m-collection-msg">{msg.text}</div>}
+      {msg && <div className={`notice-bar ${msg.ok ? "success" : "danger"}`} data-testid="m-collection-msg">{msg.text}</div>}
       {rows === null && <EmptyState kind="loading" what="tagihan" />}
       {rows && !list.length && <EmptyState kind={mode === "overdue" && rows.length ? "filtered" : "empty"} what="tagihan" onReset={() => setMode("all")} testId="m-collection-empty" />}
       {list.map((r) => (
@@ -205,7 +205,7 @@ function KomisiOtomatis({ period, selectedEntity, capaian }) {
   const maxH = Math.max(1, ...(data?.h || []).map((x) => Number(x.base_amount ?? x.total_sales ?? 0)));
   return (
     <div className="space-y-2" data-testid="m-targets-auto">
-      {err && <div className="notice-bar danger text-xs" data-testid="m-targets-error">{err}</div>}
+      {err && <div className="notice-bar danger" data-testid="m-targets-error">{err}</div>}
       {!data && !err && <EmptyState kind="loading" what="komisi" />}
       {data && (<>
         <div className="m-card p-3" data-testid="m-targets-progress">

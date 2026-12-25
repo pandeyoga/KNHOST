@@ -51,7 +51,7 @@ export default function MobileStockAtp({ user, selectedEntity = "all" }) {
       {rows.length > 0 && (
         <p className="text-fs-14 m-muted" data-testid="m-stock-scope-note">Angka pertama {rows[0]?.stock_scope_label || "PT saya"}, angka kedua semua PT. Ketuk angka untuk rinciannya.</p>
       )}
-      {toast && <div className="notice-bar success text-xs" data-testid="m-stock-toast">{toast}</div>}
+      {toast && <div className="notice-bar success" data-testid="m-stock-toast">{toast}</div>}
       <ErrorNotice message={daftar.error} onRetry={daftar.muatUlang} testId="m-stock-error" />
       {memuat && <EmptyState kind="loading" what="stok" />}
       {!memuat && !daftar.error && !rows.length && <EmptyState kind={q || tab ? "filtered" : "empty"} what="stok" onReset={() => { setQ(""); setTab(""); }} testId="m-stock-empty" />}
@@ -70,7 +70,7 @@ function StockCard({ r, canRequest, onRequest }) {
     <div className="m-card p-3" data-testid={`m-stock-card-${r.product_id}`}>
       <div className="min-w-0">
         <p className="truncate text-fs-16 font-bold">{r.product_name}</p>
-        <p className="truncate font-mono text-fs-14 m-muted" title={maskedSkuTitle(r.sku)}>{displaySku(r.sku)} · {r.unit}</p>
+        <p className="truncate text-fs-14 m-muted" title={maskedSkuTitle(r.sku)}>{displaySku(r.sku)} · {r.unit}</p>
       </div>
       <StockFigures size="lg" className="mt-2" testId={`m-stock-figures-${r.product_id}`} unit={f.unit || r.unit}
         local={f.local} global={f.global} localLabel={r.stock_scope_label || "PT saya"} globalLabel="Total grup (semua PT)"

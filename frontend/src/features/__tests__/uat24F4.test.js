@@ -64,7 +64,7 @@ test("P2 — Admin Sales (od_pricing.lock + view_cost) melihat kolom kontrak & t
   api.get = () => Promise.resolve({ data: open });
   await act(async () => { root.render(<SpecialOrderPricingPanel order={order} currentUser={sadm} />); });
   await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
-  expect(host.textContent).toMatch(/Kontrak · pembanding/);
+  expect(host.textContent).toMatch(/Harga kontrak.*pembanding Rp/);
   expect(host.querySelector('[data-testid="od-price-lock-button"]').textContent).toMatch(/Kunci harga & buat SO/);
   expect(host.querySelector('[data-testid="od-price-item-pic-2"]')).not.toBeNull();     // item tanpa induk: isian PIC
   expect(host.querySelector('[data-testid="od-price-item-pic-1"]')).toBeNull();         // item ber-induk: Grade A

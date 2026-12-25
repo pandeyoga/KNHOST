@@ -28,7 +28,7 @@ export const hasJournalBadge = (status) => !!NADA[status];
 export function JournalStatusBar({ doc, testId = "journal-status" }) {
   if (!hasJournalBadge(doc?.gl_status)) return null;
   return (
-    <div className="flex flex-wrap items-center gap-2 text-[12px]" data-testid={`${testId}-bar`}>
+    <div className="flex flex-wrap items-center gap-2 text-fs-12" data-testid={`${testId}-bar`}>
       <span className="font-semibold text-kn-text-2">Jurnal</span>
       <JournalStatusBadge status={doc.gl_status} error={doc.gl_error} journalEntryId={doc.journal_entry_id}
         showError testId={testId} />
@@ -50,7 +50,7 @@ export default function JournalStatusBadge({ status, error = "", journalEntryId 
   } else if (status === "failed") {
     hint = error ? `Jurnal gagal: ${error}` : "Jurnal gagal tercatat";
     if (canCurrent("accounting", "view")) {
-      hint += " — buka Posting Gagal untuk mengulang";
+      hint += ", buka Posting Gagal untuk mengulang";
       onClick = () => go("posting-failures");
     }
   } else if (status === "pending") {
@@ -74,7 +74,7 @@ export default function JournalStatusBadge({ status, error = "", journalEntryId 
           className={`status-pill ${cls} inline-flex items-center gap-1 whitespace-nowrap`}>{isi}</span>
       )}
       {showError && status === "failed" && error && (
-        <span className="text-[12px] text-kn-danger-text" data-testid={`${testId}-error`}>{error}</span>
+        <span className="text-fs-12 text-kn-danger-text" data-testid={`${testId}-error`}>{error}</span>
       )}
     </span>
   );

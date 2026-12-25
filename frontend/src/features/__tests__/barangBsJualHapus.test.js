@@ -106,7 +106,7 @@ function sediakan({ harga = HARGA, daftar = HAPUS_LIST } = {}) {
     if (url === "/api/bs/penghapusan/hx") return Promise.reject({ response: { status: 404, data: { detail: { code: "PENGHAPUSAN_TIDAK_DITEMUKAN", message: "Pengajuan hapus tidak ditemukan." } } } });
     if (url === "/api/bs/stok") return Promise.resolve(amplop([KARUNG1, ROLL]));
     if (url === "/api/customers") return Promise.resolve({ data: [{ id: "c1", name: "Toko Bima" }] });
-    if (url === "/api/customers/c1/grade-rules") return Promise.resolve({ data: { rule: { min_grade: "", accept_bs: false } } });
+    if (url === "/api/customers/c1/grade-rules") return Promise.resolve({ data: { rule: { min_grade: "", preferred_grades: [], accept_bs: false } } });
     if (url === "/api/enums") return Promise.resolve({ data: {} });
     return Promise.resolve({ data: {} });
   });
@@ -401,6 +401,6 @@ describe("BSK-T11 — penerimaan: aksi BS dari PO; tanda pelanggan", () => {
     await mount(<CustomerGradeRulesCard selectedEntity="ent_ksc" />);
     await ketik(q("grade-rule-customer"), "c1");
     await flush();
-    expect(teks(q("grade-rule-accept-bs").parentElement)).toBe("Pelanggan menerima BS — boleh membeli lewat Pesanan BS");
+    expect(teks(q("grade-rule-accept-bs").parentElement)).toBe("Pelanggan menerima BS dan boleh membeli lewat Pesanan BS");
   });
 });

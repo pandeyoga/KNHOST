@@ -17,6 +17,7 @@ import { isMasked } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
 import { fmtWhen, ageTone } from "./workDeskApi";
 import Button, { IconButton } from "../../components/Button";
+import { Kotak } from "../../components/Kotak";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import { Angka } from "../finance/tabelUang";
 import TableFilterBar, { useTableFilter } from "../../components/TableFilter";
@@ -82,19 +83,15 @@ export default function SoTrackerCard({
   const buka = (r) => setDetail(trackerRowToDeskRow(r, sisaTagihan));
   const act = (r) => { if (inPlaceActions.includes(r.action)) onOpen?.(r); else buka(r); };
   return (
-    <section className="section-card self-start" data-testid={p}>
-      <div className="section-head">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <h2>Pelacak SO aktif</h2>
-          <HelpTip testId={`${p}-help`} label="Tentang Pelacak SO"
-            text="SO baru muncul otomatis dan hilang setelah selesai/batal. Tombol aksi hanya muncul bila tahap berikutnya wewenang meja ini; baris lain tetap bisa dibuka untuk dilihat." />
-          <span className="rounded-full bg-kn-action-soft px-2 py-0.5 text-fs-12 font-medium text-kn-action" data-testid={`${p}-count`}>{data?.count ?? 0}</span>
-          <span className="rounded-full bg-kn-warning-soft px-2 py-0.5 text-fs-12 font-medium text-kn-warning-text" data-testid={`${p}-actionable`}>{data?.actionable ?? 0} aksi di meja ini</span>
-        </div>
-        {showRefresh && (
-          <IconButton icon={RefreshCw} label="Muat ulang pelacak SO" testId={`${p}-refresh`} onClick={load} />
-        )}
-      </div>
+    <Kotak tepi className="self-start" testId={p} judul={(
+      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        <span>Pelacak SO aktif</span>
+        <HelpTip testId={`${p}-help`} label="Tentang Pelacak SO"
+          text="SO baru muncul otomatis dan hilang setelah selesai atau batal. Tombol aksi hanya muncul bila tahap berikutnya wewenang meja ini; baris lain tetap bisa dibuka untuk dilihat." />
+        <span className="rounded-full bg-kn-action-soft px-2 py-0.5 text-fs-12 font-medium text-kn-action" data-testid={`${p}-count`}>{data?.count ?? 0}</span>
+        <span className="rounded-full bg-kn-warning-soft px-2 py-0.5 text-fs-12 font-medium text-kn-warning-text" data-testid={`${p}-actionable`}>{data?.actionable ?? 0} aksi di meja ini</span>
+      </span>)}
+      kanan={showRefresh && <IconButton icon={RefreshCw} label="Muat ulang pelacak SO" testId={`${p}-refresh`} onClick={load} />}>
       {all.length > 1 && <TableFilterBar f={f} testId={p} onChange={() => pg.setPage?.(1)} placeholder="Cari nomor, pelanggan, sales, atau tahap" />}
       <div className="max-sm:px-3">
       <ResponsiveTable testId={`${p}-tabel`} rows={pg.pageRows} rowTestId={(r) => `${p}-row-${r.id}`} what="pesanan"
@@ -130,6 +127,6 @@ export default function SoTrackerCard({
           onOpenFull={onOpenFull ? (row) => onOpenFull(row._tracker) : undefined}
           onClose={() => setDetail(null)} />
       )}
-    </section>
+    </Kotak>
   );
 }

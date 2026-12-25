@@ -8,11 +8,7 @@ import { IconButton } from "../../components/Button";
 import DetailModal from "../../components/DetailModal";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import DocumentActionsBar from "./DocumentActionsBar";
-
-const toneClass = {
-  success: "pill-success", danger: "pill-danger", warning: "pill-warning",
-  info: "status-receiving", muted: "pill-muted",
-};
+import StatusBadge from "../../components/StatusBadge";
 
 export default function RecordDetailModal({
   open, onClose, icon, title, code, statusText, statusTone = "muted",
@@ -32,7 +28,7 @@ export default function RecordDetailModal({
             <p className="modal-title truncate" data-testid="record-detail-title">{title}</p>
             <p className="flex flex-wrap items-center gap-2 text-fs-13 text-kn-text-2">
               {code && <span className="font-semibold text-kn-text">{code}</span>}
-              {statusText && <span className={`status-pill ${toneClass[statusTone] || "pill-muted"}`} data-testid="record-detail-status">{statusText}</span>}
+              {statusText && <StatusBadge tone={statusTone === "muted" ? "neutral" : statusTone} label={statusText} testId="record-detail-status" />}
             </p>
           </div>
         </div>

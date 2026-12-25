@@ -156,7 +156,7 @@ test("rekening koran kartu: bawaan Gabungan (Piutang · Titipan & kredit · Posi
     selectedEntity="ent_ksc" bawaan="gabungan" />);
   expect(panggil("/statement/combined")).toHaveLength(1);
   const kepala = [...q("customer-statement-combined").querySelectorAll("thead th")].map((t) => t.textContent);
-  expect(kepala).toEqual(["Tanggal", "Dokumen", "Keterangan", "Piutang", "Titipan & kredit", "Posisi bersih"]);
+  expect(kepala).toEqual(["Tanggal", "Dokumen", "Keterangan", "Piutang", "Titipan dan saldo", "Posisi bersih"]);
   expect(norm(q("customer-statement-combined-closing").textContent)).toMatch(/Rp\s?100\.000$/);
   await pick(q("customer-statement-view"), "piutang");
   expect(mockGet.mock.calls.some(([u]) => u.endsWith("/customers/c1/statement"))).toBe(true);

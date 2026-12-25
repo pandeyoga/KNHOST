@@ -3,7 +3,7 @@
 //   (a) Sales membuka kartu P1 › Kredit: plafon Rp 50.000.000 bertanda "khusus", tombol "Ajukan perubahan", TANPA
 //       Setujui/Tolak; baris lain "ikut PT"; riwayat; termin bertanda "belum dipakai";
 //   (b) pengajuan terbuka: "Ajukan perubahan" mati + alasan tertulis; Sales pengaju melihat "Batalkan pengajuan" saja;
-//   (c) plafon kedaluwarsa → kalimat "Plafon khusus berakhir … — sekarang memakai bawaan PT";
+//   (c) plafon kedaluwarsa → kalimat "Plafon khusus berakhir …, sekarang memakai bawaan PT";
 //   (d) pop-up: hanya isian yang BERUBAH dikirim (+ alasan); "Ajukan & setujui" hanya untuk pemutus bila aturan satu orang;
 //   (e) Manajer membuka Kredit & Plafon: antrean pengajuan + tombol putus; pengaju sendiri saat dua orang → mati + alasan;
 //   (f) memuat / galat dibedakan.
@@ -129,7 +129,7 @@ test("CR-T1 (manajer, dua orang): pengaju sendiri → Setujui/Tolak mati + alasa
   mockGet.mockResolvedValue({ data: profil({ pending: { ...PENDING, requested_by_id: "u_mgr", blocked_reason: "harus orang lain" } }) });
   await mount(<CustomerCreditTab customer={P1} currentUser={MGR} selectedEntity="ent_ksc" />);
   expect(q("customer-credit-approve").disabled).toBe(true);
-  expect(q("customer-credit-blocked").textContent).toContain("rekan lain yang memutus");
+  expect(q("customer-credit-blocked").textContent).toContain("Rekan lain yang memutus");
   for (const { root, host } of roots) { await act(async () => { root.unmount(); }); host.remove(); }
   roots = [];
   mockGet.mockResolvedValue({ data: profil({ pending: PENDING }) });
@@ -155,7 +155,7 @@ test("CR-T1 (manajer, dua orang): pengaju sendiri → Setujui/Tolak mati + alasa
 test("CR-T1 (kedaluwarsa): kalimat plafon khusus berakhir", async () => {
   mockGet.mockResolvedValue({ data: profil({ eff: { credit_limit: 0, limit_source: "kedaluwarsa", limit_valid_until: "2026-11-13" } }) });
   await mount(<CustomerCreditTab customer={P1} currentUser={SLS} selectedEntity="ent_ksc" />);
-  expect(q("customer-credit-expired").textContent).toMatch(/Plafon khusus berakhir .* — sekarang memakai bawaan PT\./);
+  expect(q("customer-credit-expired").textContent).toMatch(/Plafon khusus berakhir .*, sekarang memakai bawaan PT\./);
   expect(q("customer-credit-source-limit").textContent).toBe("ikut PT");
 });
 

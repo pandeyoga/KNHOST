@@ -5,6 +5,7 @@
  *  · WantedColors     — warna yang diminta, dari Pustaka maupun warna bebas (nama / hex / Pantone + catatan).
  * Data: `order_briefs[]` (backend `special_order_brief.susun_brief`). Dokumen tanpa isi pesanan khusus → tidak tampil apa pun.
  */
+import { Kotak } from "./Kotak";
 import AttachmentGallery from "./AttachmentThumb";
 import TitikWarna from "./TitikWarna";
 import { formatDate, formatQty } from "../utils/formatters";
@@ -64,17 +65,16 @@ function Baris({ label, children }) {
   );
 }
 
-export default function OrderBriefPanel({ briefs, fileUrl, testId = "order-brief", className = "section-card !p-3" }) {
+export default function OrderBriefPanel({ briefs, fileUrl, testId = "order-brief" }) {
   const list = briefs || [];
   if (!list.length) return null;
   return (
-    <section className={className} data-testid={testId}>
-      <p className="text-fs-13 font-semibold text-kn-text">Isi pesanan khusus</p>
+    <Kotak testId={testId} judul="Isi pesanan khusus">
       <div className="divide-y divide-kn-divider">
         {list.map((b, i) => (
           <div key={`${b.special_order_id}-${b.special_order_item_id || i}`} className="grid gap-2 py-2 first:pt-1 last:pb-0" data-testid={`${testId}-item-${i}`}>
             <p className="break-words text-fs-12 text-kn-text-2">
-              <b className="text-kn-text">{b.special_order_number}</b>{b.customer_name ? ` · ${b.customer_name}` : ""}{b.line_no ? ` · item ${b.line_no}` : ""}{b.title ? ` · ${b.title}` : ""}
+              <b className="text-kn-text">{b.special_order_number}</b>{b.customer_name ? `, ${b.customer_name}` : ""}{b.line_no ? `, barang ke-${b.line_no}` : ""}{b.title ? `, ${b.title}` : ""}
             </p>
             <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 sm:grid-cols-3">
               {Number(b.quantity) > 0 && <Baris label="Jumlah">{formatQty(b.quantity)} {b.unit}</Baris>}
@@ -89,6 +89,6 @@ export default function OrderBriefPanel({ briefs, fileUrl, testId = "order-brief
           </div>
         ))}
       </div>
-    </section>
+    </Kotak>
   );
 }

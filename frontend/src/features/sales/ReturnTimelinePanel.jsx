@@ -4,12 +4,16 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import axios, { API } from "../../services/apiClient";
-import { MapPin, Route, ScanLine } from "lucide-react";
+import { Route } from "lucide-react";
+import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
 import KNSelect from "../../components/KNSelect";
 import { notifySuccess } from "../../utils/feedback";
 import { apiErrorText } from "../../utils/apiError";
 import { Panel } from "../../components/DetailParts";
+import QtyDual from "../../components/QtyDual";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import { docStatusLabel } from "../../utils/docStatus";
 import { formatQty } from "../../utils/formatters";
 import { isQc2 } from "./returns/qc2Labels";
 
@@ -39,7 +43,7 @@ function ScanForm({ ret, warehouses, onDone }) {
       const r = await axios.post(`${API}/sales-returns/${ret.id}/journey/scan`, {
         stage, codes: list, warehouse_id: wh, to_warehouse_id: stage === "dispatched" ? toWh : "", carrier,
       });
-      notifySuccess(r.data.event.repair ? "Penerimaan stok diulang" : "Scan tercatat",
+      notifySuccess(r.data.event.repair ? "Penerimaan stok diulang" : "Pindai tercatat",
         `${r.data.event.doc_no} · ${r.data.event.roll_ids.length} roll`);
       setCodes(""); onDone();
       // RQC-FIX T4 — penerimaan stok karantina yang gagal tidak lagi diam: pindai terima ulang di gudang yang sama
@@ -47,82 +51,60 @@ function ScanForm({ ret, warehouses, onDone }) {
         setErr(`Pindai tercatat, tetapi barang belum masuk stok karantina retur (${r.data.stock_intake_error}). `
           + "Pindai terima ulang roll ini di gudang yang sama untuk mengulang.");
       }
-    } catch (e2) { setErr(apiErrorText(e2, "Scan gagal.")); } finally { setBusy(false); }
+    } catch (e2) { setErr(apiErrorText(e2, "Pindai gagal.")); } finally { setBusy(false); }
   }
   return (
-    <form onSubmit={submit} className="grid gap-2 rounded-lg border border-kn-action bg-kn-action-soft p-2.5" data-testid="journey-scan-form">
+    <form onSubmit={submit} className="grid gap-3 rounded-md bg-kn-neutral-soft p-3" data-testid="journey-scan-form">
       {err && <ErrorNotice message={err} onDismiss={() => setErr("")} testId="journey-scan-error" />}
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-        <label><span className="field-label">Tahap scan</span>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <label><span className="field-label">Yang dipindai</span>
           <KNSelect data-testid="journey-scan-stage" className="field" value={stage} onValueChange={setStage} options={SCAN_STAGES} /></label>
-        <label><span className="field-label">{stage === "dispatched" ? "Dikirim dari gudang" : "Gudang tempat scan"}</span>
+        <label><span className="field-label">{stage === "dispatched" ? "Dikirim dari gudang" : "Gudang tempat memindai"}</span>
           <KNSelect data-testid="journey-scan-warehouse" className="field" value={wh} onValueChange={setWh} options={opts} placeholder="Pilih gudang" /></label>
         {stage === "dispatched" && (
           <label><span className="field-label">Gudang tujuan</span>
             <KNSelect data-testid="journey-scan-to-warehouse" className="field" value={toWh} onValueChange={setToWh} options={opts.filter((o) => o.value !== wh)} placeholder="Pilih tujuan" /></label>
         )}
       </div>
-      <label><span className="field-label">Scan nomor roll / tag (pisahkan dengan Enter atau koma)</span>
-        <textarea data-testid="journey-scan-codes" className="field" rows={2} value={codes}
+      <label><span className="field-label">Nomor roll atau tag (pisahkan dengan Enter atau koma)</span>
+        <textarea data-testid="journey-scan-codes" className="textarea" rows={2} value={codes}
           onChange={(e) => setCodes(e.target.value)} placeholder="RL-10124&#10;RL-10125" /></label>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-        <label><span className="field-label">Ekspedisi / sopir (opsional)</span>
+        <label><span className="field-label">Ekspedisi atau sopir (opsional)</span>
           <input data-testid="journey-scan-carrier" className="field" value={carrier} onChange={(e) => setCarrier(e.target.value)} /></label>
-        <button data-testid="journey-scan-submit" className="primary-button" disabled={busy || !wh || !codes.trim() || (stage === "dispatched" && !toWh)}>
-          <ScanLine size={13} /> {busy ? "Mencatat…" : "Catat scan"}
-        </button>
+        <Button jenis="utama" type="submit" testId="journey-scan-submit" sibuk={busy} disabled={!wh || !codes.trim() || (stage === "dispatched" && !toWh)}>Catat pindai</Button>
       </div>
     </form>
   );
 }
 
-function RollTable({ rolls }) {
-  if (!rolls.length) return <p className="text-fs-12 text-kn-text-2">Retur ini tidak memakai roll terkirim (baris lama).</p>;
-  return (
-    <div className="overflow-x-auto">
-      <table className="data-table" data-testid="return-timeline-rolls" style={{ minWidth: 760 }}>
-        {/* B3 (keputusan pemilik 26 Okt) — grade PER ROLL dari hasil QC SPK; grade baris (terburuk) hanya cadangan untuk
-            QC lama tanpa hasil per roll dan diberi tanda "grade baris" (G2-15). */}
-        <thead><tr><th>Roll</th><th>Klaim</th><th>Lokasi fisik</th><th>QC aktual</th>
-          <th title="Grade hasil QC per roll (SPK retur). Bertanda “grade baris” bila QC lama hanya mencatat grade terburuk per baris item.">Grade QC</th>
-          <th>Disposisi stok</th></tr></thead>
-        <tbody>
-          {rolls.map((r) => (
-            <tr key={r.roll_id} data-testid={`timeline-roll-${r.roll_id}`}>
-              <td className="font-mono">{r.roll_no}<div className="text-fs-12 text-kn-text-2">{r.product_name}</div></td>
-              <td className="tabular-nums">{formatQty(r.qty_claimed)} {r.unit}</td>
-              <td data-testid={`timeline-roll-location-${r.roll_id}`}>
-                <MapPin size={11} className="inline mr-1 text-kn-action" />{r.location}
-                {r.location_doc && <div className="font-mono text-fs-12 text-kn-text-2">{r.location_doc}</div>}
-              </td>
-              <td className="tabular-nums">{r.qc_actual == null ? "—" : `${formatQty(r.qc_actual)} ${r.unit}`}</td>
-              <td data-testid={`timeline-roll-grade-${r.roll_id}`}>
-                {r.qc_grade || "—"}
-                {r.qc_grade && r.qc_grade_source === "line" && (
-                  <div className="text-fs-12 text-kn-text-2" title="QC lama tanpa hasil per roll: grade terburuk baris item ini">grade baris</div>
-                )}
-                {r.qc_grade_source === "roll" && r.qc_line_grade && r.qc_line_grade !== r.qc_grade && (
-                  <div className="text-fs-12 text-kn-text-2">baris: {r.qc_line_grade} (terburuk)</div>
-                )}
-              </td>
-              <td>{r.stock_roll_no ? `${r.stock_roll_no} · ${r.stock_status} · ${r.stock_warehouse}` : "belum masuk stok"}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
+/* B3 (keputusan pemilik 26 Okt) — grade PER ROLL dari hasil QC SPK; grade baris (terburuk) hanya cadangan untuk QC lama
+   tanpa hasil per roll dan diberi tanda "grade baris" (G2-15). */
+const KOLOM_ROLL = [
+  { key: "roll", header: "Roll", mobile: "title", render: (r) => <span><b>{r.roll_no}</b><span className="block text-fs-12 font-normal text-kn-text-2">{r.product_name}</span></span> },
+  { key: "klaim", header: "Diklaim", align: "right", mobile: "amount", render: (r) => `${formatQty(r.qty_claimed)} ${r.unit}` },
+  { key: "lokasi", header: "Lokasi", render: (r) => (
+    <span data-testid={`timeline-roll-location-${r.roll_id}`}>{r.location}{r.location_doc && <span className="block text-fs-12 text-kn-text-2">{r.location_doc}</span>}</span>
+  ) },
+  { key: "qc", header: "Hasil QC", align: "right", render: (r) => (r.qc_actual == null ? "—" : `${formatQty(r.qc_actual)} ${r.unit}`) },
+  { key: "grade", header: "Grade QC", render: (r) => (
+    <span data-testid={`timeline-roll-grade-${r.roll_id}`}>{r.qc_grade || "—"}
+      {r.qc_grade && r.qc_grade_source === "line" && <span className="block text-fs-12 text-kn-text-2" title="QC lama tanpa hasil per roll: grade terburuk baris barang ini">grade baris</span>}
+      {r.qc_grade_source === "roll" && r.qc_line_grade && r.qc_line_grade !== r.qc_grade && <span className="block text-fs-12 text-kn-text-2">baris: {r.qc_line_grade} (terburuk)</span>}
+    </span>
+  ) },
+  { key: "stok", header: "Stok", wrap: true, render: (r) => (r.stock_roll_no ? [r.stock_roll_no, docStatusLabel(r.stock_status), r.stock_warehouse].filter(Boolean).join(", ") : "belum masuk stok") },
+];
 
 function UnitSummary({ summary }) {
   return (
-    <div className="flex flex-wrap gap-2" data-testid="return-timeline-summary">
+    <div className="text-fs-13" data-testid="return-timeline-summary">
       {summary.per_unit.map((g) => (
-        <div key={g.unit} className="rounded-lg border border-kn-divider bg-white px-2.5 py-1.5 text-fs-12" data-testid={`timeline-unit-${g.unit}`}>
-          <b className="uppercase">{g.unit}</b> · klaim {formatQty(g.claimed)} · lolos QC {formatQty(g.accepted)} · diselesaikan {formatQty(g.settled)} · {g.rolls} roll
-        </div>
+        <p key={g.unit} data-testid={`timeline-unit-${g.unit}`}>
+          <QtyDual rolls={g.rolls} measure={g.claimed} unit={g.unit} /> diklaim, {formatQty(g.accepted)} {g.unit} lolos QC, {formatQty(g.settled)} {g.unit} diselesaikan
+        </p>
       ))}
-      <span className="self-center text-fs-12 text-kn-text-2">{summary.value_basis}</span>
+      <p className="text-fs-12 text-kn-text-2">{summary.value_basis}</p>
     </div>
   );
 }
@@ -133,7 +115,7 @@ export default function ReturnTimelinePanel({ ret, canEdit = false, onChanged })
   const [err, setErr] = useState("");
   const load = useCallback(async () => {
     try { setData((await axios.get(`${API}/sales-returns/${ret.id}/timeline`)).data); }
-    catch (e) { setErr(apiErrorText(e, "Gagal memuat timeline retur.")); }
+    catch (e) { setErr(apiErrorText(e, "Perjalanan retur gagal dimuat.")); }
   }, [ret.id]);
   useEffect(() => { load(); }, [load, ret.updated_at]);
   useEffect(() => {
@@ -141,13 +123,14 @@ export default function ReturnTimelinePanel({ ret, canEdit = false, onChanged })
   }, []);
   const canScan = canEdit && (isQc2(ret) || OPEN.includes(ret.status)) && (data?.rolls || []).length > 0;
   return (
-    <Panel icon={Route} title="Perjalanan & scan per roll" testId="return-timeline-panel">
+    <Panel icon={Route} title="Perjalanan retur per roll" testId="return-timeline-panel">
       <div className="grid gap-3">
         {err && <ErrorNotice message={err} onDismiss={() => setErr("")} testId="return-timeline-error" />}
-        {!data && !err && <p className="text-fs-12 text-kn-text-2" data-testid="return-timeline-loading">Memuat perjalanan retur…</p>}
+        {!data && !err && <p className="text-fs-13 text-kn-text-2" data-testid="return-timeline-loading">Memuat perjalanan retur…</p>}
         {data && <UnitSummary summary={data.summary} />}
         {canScan && <ScanForm ret={ret} warehouses={warehouses} onDone={() => { load(); onChanged?.(); }} />}
-        {data && <RollTable rolls={data.rolls} />}
+        {data && <ResponsiveTable testId="return-timeline-rolls" columns={KOLOM_ROLL} rows={data.rolls || []} rowKey="roll_id" rowTestId={(r) => `timeline-roll-${r.roll_id}`}
+          what="roll" empty="Retur ini tidak memakai roll terkirim (baris lama)." />}
       </div>
     </Panel>
   );

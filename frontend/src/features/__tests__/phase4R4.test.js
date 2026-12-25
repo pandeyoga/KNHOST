@@ -148,7 +148,7 @@ test("L-03: Transfer Kepemilikan roll retur = FormModal; galat server tampil DI 
   expect(dlg.contains(q("transfer-ownership-modal-error"))).toBe(true);
   expect(document.body.querySelector(".modal-card")).toBeNull();
   // tabel 8 kolom bergulir di dalam kartu (tidak melebarkan halaman HP)
-  expect(q("quarantine-roll-r1").closest(".overflow-x-auto")).toBeTruthy();
+  expect(q("quarantine-roll-r1").closest(".table-container, .overflow-x-auto")).toBeTruthy();
 });
 
 test("L-06: tabel roll retur — .data-table tanpa min-width 760; kondisi + checklist satu kolom", async () => {

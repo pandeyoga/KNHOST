@@ -2,6 +2,7 @@ import { AlertCircle, ArrowLeftRight, Check } from "lucide-react";
 import { formatQty } from "../utils/formatters";
 import { modeMeta } from "../utils/fulfillment";
 import { canSeeSourcing } from "../utils/sourcingVisibility";
+import StatusBadge from "./StatusBadge";
 
 /** PK-30 (IC-09) — alasan baku Permintaan Internal dari keranjang (dibaca Admin Sales di antreannya). */
 export const INTERNAL_REQUEST_REASON = "Stok PT sendiri tidak cukup — diminta dari keranjang penjualan";
@@ -34,14 +35,8 @@ export function FulfillmentInfo({ line, loading, reqStatus, onRequestTransfer })
       className="mt-2 rounded-md border border-kn-divider bg-white p-2"
     >
       <div className="flex items-center justify-between gap-2">
-        <span
-          data-testid={`cart-item-mode-${line.product_id}`}
-          data-mode={line.primary_mode}
-          className={`status-pill ${meta.cls}`}
-        >
-          {line.primary_mode === "inter_company" && <ArrowLeftRight size={11} />}
-          {meta.label}
-        </span>
+        <StatusBadge status={line.primary_mode} label={meta.label} testId={`cart-item-mode-${line.product_id}`}
+          tone={{ from_stock: "success", from_incoming: "info", inter_company: "special" }[line.primary_mode] || "warning"} />
         <span className="text-fs-12 text-kn-text-2 tabular-nums">
           Bisa dijanjikan <span className="font-bold text-kn-text">{formatQty(line.own_atp)}</span>
         </span>
@@ -70,7 +65,7 @@ export function FulfillmentInfo({ line, loading, reqStatus, onRequestTransfer })
               data-testid={`transfer-requested-${line.product_id}`}
               className="flex items-center gap-1 rounded-md bg-kn-action-soft px-2 py-1.5 text-fs-12 font-semibold text-kn-action"
             >
-              <Check size={12} className="flex-shrink-0" /> Permintaan Internal {req.number} dibuat — menunggu Admin Sales.
+              <Check size={12} className="flex-shrink-0" /> Permintaan Internal {req.number} dibuat, menunggu Admin Sales.
             </p>
           ) : (
             <>

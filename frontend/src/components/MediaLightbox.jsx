@@ -20,13 +20,13 @@ function Media({ item, zoom, onZoom, onStatus }) {
   const effective = broken ? "error" : status;
   useEffect(() => { if (onStatus) onStatus(effective); }, [effective]); // eslint-disable-line react-hooks/exhaustive-deps
   if (kind === "file") {
-    return <div className="flex flex-col items-center gap-2 rounded-lg bg-white/10 p-8 text-white"><FileText size={42} /><p className="text-[12px]">Pratinjau tidak tersedia untuk jenis berkas ini — gunakan "Unduh asli".</p></div>;
+    return <div className="flex flex-col items-center gap-2 rounded-lg bg-white/10 p-8 text-white"><FileText size={42} /><p className="text-fs-12">Pratinjau tidak tersedia untuk jenis berkas ini. Gunakan "Unduh asli".</p></div>;
   }
   if (status === "loading") return <Loader2 size={28} className="animate-spin text-white" />;
   if (effective === "error") {
     return (
       <div className="flex flex-col items-center gap-2 text-white" data-testid="media-lightbox-error">
-        <ImageOff size={32} /><p className="text-[12px]">{kind === "image" ? "Gambar tidak dapat dimuat." : "Berkas tidak dapat dimuat."}</p>
+        <ImageOff size={32} /><p className="text-fs-12">{kind === "image" ? "Gambar tidak dapat dimuat." : "Berkas tidak dapat dimuat."}</p>
       </div>
     );
   }
@@ -64,7 +64,7 @@ export default function MediaLightbox({ items, index = 0, onClose, testId = "med
       </>)}
       <div className="flex max-h-full max-w-full flex-col items-center gap-3" onClick={(e) => e.stopPropagation()}>
         <div className={zoom ? "max-h-[78vh] max-w-[94vw] overflow-auto" : ""}><Media item={it} zoom={zoom} onZoom={() => setZoom((z) => !z)} onStatus={setMediaStatus} /></div>
-        <div className="flex flex-wrap items-center justify-center gap-2 text-[12px] text-white" data-testid={`${testId}-caption`}>
+        <div className="flex flex-wrap items-center justify-center gap-2 text-fs-12 text-white" data-testid={`${testId}-caption`}>
           {it.caption && <b>{it.caption}</b>}
           <span className="max-w-[60vw] truncate text-white/80">{fileNameOf(it)}</span>
           {kindOf(it) === "image" && mediaStatus === "ok" && (

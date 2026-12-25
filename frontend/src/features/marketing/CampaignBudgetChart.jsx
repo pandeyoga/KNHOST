@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import HelpTip from "../../components/HelpTip";
+import { Kotak } from "../../components/Kotak";
 import { mktApi, fmtN } from "./marketingShared";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
@@ -15,13 +15,9 @@ export default function CampaignBudgetChart({ version }) {
   if (!d) return null;
   const data = d.months.map((m) => ({ ...m, label: monthLabel(m.month) }));
   return (
-    <section className="section-card" data-testid="mkt-budget-chart">
-      <div className="section-head">
-        <div className="flex items-center gap-1.5"><h2>Anggaran dan realisasi per bulan</h2>
-          <HelpTip text={`Anggaran dibagi rata ke bulan masa kampanye. Peringatan muncul saat realisasi mencapai ${d.near_pct}% anggaran.`} /></div>
-        <span className="text-fs-12 text-kn-text-2" data-testid="mkt-budget-total">Realisasi Rp {fmtN(d.total_realized)} dari anggaran Rp {fmtN(d.total_budget)}</span>
-      </div>
-      <div className="section-body grid gap-2">
+    <Kotak testId="mkt-budget-chart" judul="Anggaran dan realisasi per bulan" kelasIsi="grid gap-2"
+      bantuan={`Anggaran dibagi rata ke bulan masa kampanye. Peringatan muncul saat realisasi mencapai ${d.near_pct}% anggaran.`}
+      kanan={<span className="text-fs-12 text-kn-text-2" data-testid="mkt-budget-total">Realisasi Rp {fmtN(d.total_realized)} dari anggaran Rp {fmtN(d.total_budget)}</span>}>
         {d.alerts.length > 0 && (
           <div className="grid gap-1" data-testid="mkt-budget-alerts">
             {d.alerts.map((a) => (
@@ -47,7 +43,6 @@ export default function CampaignBudgetChart({ version }) {
             </ResponsiveContainer>
           </div>
         ) : <p className="m-0 text-fs-14 text-kn-text-2" data-testid="mkt-budget-empty">Belum ada kampanye bermasa dan beranggaran.</p>}
-      </div>
-    </section>
+    </Kotak>
   );
 }

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { toast } from "@/hooks/use-toast";
-import { BookOpen } from "lucide-react";
+import Button from "./Button";
+import FilterChips from "./FilterChips";
 import { SAMPLE_KINDS, sampleLimit } from "../utils/sampleOrder";
 import { formatQty } from "../utils/formatters";
 import CatalogueCreateModal from "../features/samples/CatalogueCreateModal";
@@ -13,25 +14,17 @@ export default function SampleKindChooser({ product, kind, onKind, templateId = 
   const catOk = (product?.base_unit || "yard") === "yard";
   const canCreate = canCurrent("sample_order", "create");
   return (
-    <div className="mt-2" data-testid={`${testIdPrefix}-sample-kinds`}>
-      <p className="mb-1 text-[10px] font-bold uppercase tracking-wide text-[#9A5B00]">Jenis sample</p>
-      <div className="grid grid-cols-3 gap-1.5">
-        {Object.entries(SAMPLE_KINDS).map(([k, v]) => (
-          <button key={k} type="button" data-testid={`${testIdPrefix}-sample-kind-${k}`} onClick={() => onKind(k)}
-            className={`rounded-md border px-1.5 py-1.5 text-center text-[11px] font-semibold leading-tight ${kind === k ? "border-[#9A5B00] bg-[#9A5B00] text-white" : "border-[#F3D9A4] bg-white text-[#9A5B00]"}`}>
-            {v.label}<span className="block text-[9.5px] font-medium opacity-80">maks {formatQty(sampleLimit(product, k).max_qty)} {unit}</span>
-          </button>
-        ))}
-        <button type="button" data-testid={`${testIdPrefix}-sample-kind-catalogue`} onClick={() => setCatOpen(true)} disabled={!catOk || !canCreate}
-          title={!canCreate ? "Tidak punya izin membuat Pesanan Sample" : catOk ? "Buat Pesanan Sample Catalogue untuk artikel ini" : "Catalogue hanya untuk kain woven (yard)"}
-          className="rounded-md border border-[#F3D9A4] bg-white px-1.5 py-1.5 text-center text-[11px] font-semibold leading-tight text-[#9A5B00] disabled:opacity-40">
-          <span className="inline-flex items-center gap-1"><BookOpen size={11} /> Catalogue</span>
-          <span className="block text-[9.5px] font-medium opacity-80">1 yd/warna + 2 yd soft</span>
-        </button>
+    <div className="mt-3" data-testid={`${testIdPrefix}-sample-kinds`}>
+      <p className="field-label">Jenis sample</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <FilterChips className="chips-isian" ariaLabel="Jenis sample" value={kind} onChange={onKind}
+          options={Object.entries(SAMPLE_KINDS).map(([k, v]) => ({ key: k, testId: `${testIdPrefix}-sample-kind-${k}`, label: `${v.label}, paling banyak ${formatQty(sampleLimit(product, k).max_qty)} ${unit}` }))} />
+        <Button testId={`${testIdPrefix}-sample-kind-catalogue`} onClick={() => setCatOpen(true)} disabled={!catOk || !canCreate}
+          title={!canCreate ? "Tidak punya izin membuat pesanan sample" : catOk ? "1 yard per warna dan 2 yard untuk soft copy" : "Katalog hanya untuk kain woven (yard)"}>Buat katalog</Button>
       </div>
       <CatalogueCreateModal open={catOpen} onClose={() => setCatOpen(false)} entityId={entityId}
         initialTemplateId={templateId} initialCustomerId={customerId}
-        onCreated={(so) => toast({ title: `${so?.number || "Pesanan sample"} (catalogue) dibuat`, description: "Lihat menu Pesanan Sample." })} />
+        onCreated={(so) => toast({ title: `${so?.number || "Pesanan sample"} (katalog) dibuat`, description: "Buka menu Pesanan Sample untuk melihatnya." })} />
     </div>
   );
 }

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Building2 } from "lucide-react";
+import { Kotak } from "../../components/Kotak";
+import StatusBadge from "../../components/StatusBadge";
 import { formatQty } from "../../utils/formatters";
 import axios, { API } from "../../services/apiClient";
 
@@ -48,40 +50,23 @@ export default function OrderIntercoSupplyPanel({ orderId, fallback }) {
   if (!rows.length) return null;
 
   return (
-    <div data-testid="order-interco-supply-panel"
-         className="rounded-md border border-[#BDE5CC] bg-[#F2FBF6] p-2.5">
-      <div className="flex items-center gap-1.5 mb-1.5">
-        <Building2 size={13} className="text-[#0F6B52]" />
-        <p className="text-[10px] font-bold uppercase tracking-wide text-[#0F6B52]">
-          Dipenuhi dari Badan Usaha Lain
-        </p>
-      </div>
-      <div className="space-y-1">
-        {rows.map((ic) => (
-          <div key={ic.interco_id}
-               data-testid={`order-interco-supply-${ic.interco_id}`}
-               className="rounded bg-white/80 px-2 py-1.5 text-[10.5px]">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-[#1C1C1E] truncate">
-                {(ic.items || []).map((x) => `${formatQty(x.quantity)} ${x.unit || ""} ${x.product_name || x.sku}`).join(" · ")}
-              </span>
-              <span className={`shrink-0 text-[9.5px] rounded px-1.5 py-0.5 border ${
-                ic.goods_arrived
-                  ? "bg-[#E6F6EC] text-[#1B7F4B] border-[#BDE5CC]"
-                  : "bg-[#FFF3DC] text-[#9A6700] border-[#EFD9A8]"}`}>
-                {ic.goods_arrived ? "Barang sudah masuk" : ic.status_label || ic.status}
-              </span>
-            </div>
-            <p className="text-[10px] text-[#3C6B57] mt-0.5">
-              diambil dari <b>{ic.from_entity_name || "badan usaha lain"}</b> lewat{" "}
-              <b>{ic.number}</b>
-              {ic.eta ? ` · janji ${ic.eta}` : ""}
-              {ic.warehouse_transfer_code ? ` · tugas gudang ${ic.warehouse_transfer_code}` : ""}
-              {ic.source_request_number ? ` · dari permintaan ${ic.source_request_number}` : ""}
-            </p>
+    <Kotak testId="order-interco-supply-panel" ikon={Building2} judul="Dipenuhi dari PT lain" kelasIsi="divide-y divide-kn-divider">
+      {rows.map((ic) => (
+        <div key={ic.interco_id} data-testid={`order-interco-supply-${ic.interco_id}`} className="py-2 text-fs-13 first:pt-0 last:pb-0">
+          <div className="flex items-start justify-between gap-2">
+            <span className="min-w-0 font-semibold">
+              {(ic.items || []).map((x) => `${formatQty(x.quantity)} ${x.unit || ""} ${x.product_name || x.sku}`).join(", ")}
+            </span>
+            <StatusBadge status={ic.status} tone={ic.goods_arrived ? "success" : "warning"} label={ic.goods_arrived ? "Barang sudah masuk" : ic.status_label || "Diproses"} />
           </div>
-        ))}
-      </div>
-    </div>
+          <p className="text-fs-12 text-kn-text-2">
+            Diambil dari {ic.from_entity_name || "PT lain"} lewat {ic.number}
+            {ic.eta ? ` · janji ${ic.eta}` : ""}
+            {ic.warehouse_transfer_code ? ` · tugas gudang ${ic.warehouse_transfer_code}` : ""}
+            {ic.source_request_number ? ` · dari permintaan ${ic.source_request_number}` : ""}
+          </p>
+        </div>
+      ))}
+    </Kotak>
   );
 }

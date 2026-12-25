@@ -29,10 +29,6 @@ function usePostingFailureCount(role) {
 const CountBadge = ({ n, testId }) => (n > 0
   ? <span data-testid={testId} title={`${n} dokumen jurnal gagal`} className="kn-count">{n > 99 ? "99+" : n}</span> : null);
 
-export function StatusPill({ status, testId }) {
-  return <span data-testid={testId} className={`status-pill status-${String(status || "").toLowerCase()}`}>{String(status || "-").replaceAll("_", " ")}</span>;
-}
-
 export function MetricCard({ icon: Icon, label, value, testId, onClick, hint }) {
   return (
     <button type="button" data-testid={testId} className="metric-card" onClick={onClick}>
@@ -379,23 +375,5 @@ export function TopBar({ title, kicker, crumbs = [], onToggleSidebar, notice, on
   );
 }
 
-export function PageSection({ kicker, title, actions, children, testId }) {
-  return (
-    <section data-testid={testId} className="section-card">
-      <div className="section-head">
-        <div className="flex items-center min-w-0">
-          {kicker && <span className="kicker">{kicker}</span>}
-          {title && <h2 className="truncate">{title}</h2>}
-        </div>
-        {actions && <div className="flex flex-wrap gap-2 justify-end">{actions}</div>}
-      </div>
-      <div className="section-body">{children}</div>
-    </section>
-  );
-}
-
 // LoginScreen extracted to ./LoginScreen.jsx (KN_02 modularity); re-export for back-compat.
 export { LoginScreen } from "./LoginScreen";
-
-// Re-export close icon for backwards compat if needed
-export { X as CloseIcon };

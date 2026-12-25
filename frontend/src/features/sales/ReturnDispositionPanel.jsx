@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import Button from "../../components/Button";
+import { Kotak } from "../../components/Kotak";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
 import { formatDate } from "../../utils/formatters";
@@ -85,7 +86,7 @@ export function DispositionActionBar({ returnId, imgs, stage, sel, rows, onDone,
   if (stage === "supplier_dispose_failed") {
     // AUD-RET-01 — buang BS terhenti di tengah: lanjutkan langkah yang tertinggal (alasan & foto memakai keputusan awal)
     return (
-      <div className="mt-2 space-y-2 rounded-lg border border-kn-divider bg-kn-danger-soft p-3" data-testid="disposition-actions">
+      <div className="mt-2 space-y-2 rounded-lg bg-kn-danger-soft p-3" data-testid="disposition-actions">
         <p className="text-fs-14">Buang BS sebelumnya terhenti di tengah. Melanjutkan hanya menyelesaikan langkah yang tertinggal, jurnal dan stok tidak dihitung dua kali.</p>
         <div className="flex items-center gap-2">
           {btn("dispose", "Lanjutkan buang BS", "disposition-dispose-resume")}
@@ -144,11 +145,10 @@ export default function ReturnDispositionPanel({ ret, canApprove, onChanged }) {
   const toggle = (r) => setSel((s) => (s.includes(r.roll_id) ? s.filter((x) => x !== r.roll_id)
     : (selStage && selStage !== r.stage ? [r.roll_id] : [...s, r.roll_id])));
   return (
-    <div className="section-card" data-testid="return-disposition-panel">
-      <div className="section-header">Tujuan barang retur</div>
-      <p className="mb-2 px-1 text-fs-12 text-kn-text-2">Tahap 1: PT pembeli menyimpan atau mengembalikan ke PT pemasok. Tahap 2: PT pemasok menyimpan, meretur ke pemasok (paling lama {data.supplier_window_days} hari sejak terima), atau membuang BS dengan foto.</p>
+    <Kotak testId="return-disposition-panel" judul="Tujuan barang retur">
+      <p className="mb-2 text-fs-13 text-kn-text-2">Tahap 1: PT pembeli menyimpan atau mengembalikan ke PT pemasok. Tahap 2: PT pemasok menyimpan, meretur ke pemasok (paling lama {data.supplier_window_days} hari sejak terima), atau membuang BS dengan foto.</p>
       <TabelNasibRoll rows={rows} sel={sel} onToggle={toggle} />
       {canApprove && sel.length > 0 && <DispositionActionBar returnId={ret.id} imgs={imgs} stage={selStage} sel={sel} rows={rows} onDone={load} onPhoto={onChanged} />}
-    </div>
+    </Kotak>
   );
 }

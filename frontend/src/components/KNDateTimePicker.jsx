@@ -33,14 +33,14 @@ export default function KNDateTimePicker({ value, onChange, placeholder = "Pilih
       <div className={`relative ${className}`}>
         <PopoverTrigger asChild>
           <button type="button" disabled={disabled} data-testid={testId}
-            className={`form-input flex w-full items-center gap-2 text-left ${!value ? "text-[#9A9BA3]" : ""} ${clearable && value && !disabled ? "pr-7" : ""}`}>
-            <CalendarClock size={14} className="shrink-0 text-[#0058CC]" />
+            className={`form-input flex w-full items-center gap-2 text-left ${!value ? "text-kn-text-2" : ""} ${clearable && value && !disabled ? "pr-7" : ""}`}>
+            <CalendarClock size={14} className="shrink-0 text-kn-action" />
             <span className="flex-1 truncate">{value ? formatDateTimeId(value) : placeholder}</span>
           </button>
         </PopoverTrigger>
         {clearable && value && !disabled && (
           <button type="button" aria-label="Hapus tanggal & jam" data-testid={testId ? `${testId}-clear` : undefined}
-            className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-[#9A9BA3] hover:bg-[#F2F3F5] hover:text-[#C0341D]"
+            className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-kn-text-2 hover:bg-kn-neutral-soft hover:text-kn-danger-text"
             onClick={(e) => { e.preventDefault(); onChange(""); setOpen(false); }}><X size={12} /></button>
         )}
       </div>
@@ -50,13 +50,13 @@ export default function KNDateTimePicker({ value, onChange, placeholder = "Pilih
             defaultMonth={isValid(selected) ? selected : undefined} initialFocus
             disabled={minD && isValid(minD) ? { before: minD } : undefined}
             onSelect={(d) => emit(d ? format(d, "yyyy-MM-dd") : "", time)} />
-          <div className="border-l border-[#EFF0F2] p-2" data-testid={testId ? `${testId}-time` : undefined}>
+          <div className="border-l border-kn-divider p-2" data-testid={testId ? `${testId}-time` : undefined}>
             <TimeColumns value={time} testId={testId} onChange={(t) => emit(date || todayWib(), t)} />
           </div>
         </div>
-        <div className="flex items-center justify-between border-t border-[#EFF0F2] px-3 py-2">
-          <span className="text-[11px] text-[#6B6B73]" data-testid={testId ? `${testId}-preview` : undefined}>{value ? formatDateTimeId(value) : "Belum dipilih"}</span>
-          <button type="button" className="rounded-md bg-[#0058CC] px-3 py-1 text-[11.5px] font-semibold text-white hover:bg-[#0049A8]"
+        <div className="flex items-center justify-between border-t border-kn-divider px-3 py-2">
+          <span className="text-fs-12 text-kn-text-2" data-testid={testId ? `${testId}-preview` : undefined}>{value ? formatDateTimeId(value) : "Belum dipilih"}</span>
+          <button type="button" className="rounded-md bg-kn-action px-3 py-1 text-fs-12 font-semibold text-white hover:bg-kn-action"
             data-testid={testId ? `${testId}-done` : undefined} onClick={() => setOpen(false)}>Selesai</button>
         </div>
       </PopoverContent>

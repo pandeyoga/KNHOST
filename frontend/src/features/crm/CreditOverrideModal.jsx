@@ -103,7 +103,7 @@ export default function CreditOverrideModal({ open, customer, entityId = "", ent
             {/* Tinjauan akhir G3 (M-7) — nilai pesanan tersamar untuk peran ini: tidak diisikan otomatis, ditulis "Rp ••••". */}
             {isMasked(amount) && (
               <p className="mt-0.5 text-fs-12 text-kn-text-2" data-testid="credit-override-amount-masked">
-                Nilai pesanan {NOMINAL_MASK_RP} (disembunyikan untuk peran Anda) — isi nominal izin yang diminta.
+                Nilai pesanan {NOMINAL_MASK_RP} (disembunyikan untuk peran Anda). Isi nominal izin yang diminta.
               </p>
             )}
           </Field>

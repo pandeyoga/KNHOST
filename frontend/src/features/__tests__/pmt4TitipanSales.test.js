@@ -174,7 +174,7 @@ test("kartu HP Titipan Saya: total, batas, Setor → setoran diajukan dengan kun
   expect(q("m-cth-msg").textContent).toBe("Setoran diajukan. Serahkan uangnya ke kasir.");
   expect(q("m-cth-pending").textContent).toMatch(/Rp\s?450\.000/);
   expect(q("m-cth-deposit").disabled).toBe(true);
-  expect(q("m-cth-deposit-why").textContent).toBe("Semua titipan sudah diajukan — tunggu kasir menerimanya.");
+  expect(q("m-cth-deposit-why").textContent).toBe("Semua titipan sudah diajukan. Tunggu kasir menerimanya.");
 });
 
 test("kartu HP: tidak tampil saat kas langsung tanpa titipan; alasan tombol mati tertulis", () => {

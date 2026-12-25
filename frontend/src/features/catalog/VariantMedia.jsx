@@ -36,9 +36,9 @@ export const VariantMedia = ({ product, meta, onChanged }) => {
         <button data-testid="media-refresh" className="icon-button" title="Muat ulang galeri" onClick={load} disabled={busy}><RefreshCw size={15} /></button>
       </div>
     </div>
-    {error && <p data-testid="media-error" role="alert" className="rounded bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-    {notice && <p data-testid="media-notice" role="status" className="rounded bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
-    {loading ? <div data-testid="media-loading" className="h-40 animate-pulse rounded-lg bg-gray-100" /> : <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.3fr)]">
+    {error && <p data-testid="media-error" role="alert" className="notice-bar danger">{error}</p>}
+    {notice && <p data-testid="media-notice" role="status" className="notice-bar success">{notice}</p>}
+    {loading ? <div data-testid="media-loading" className="h-40 animate-pulse rounded-lg bg-kn-neutral-soft" /> : <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.3fr)]">
       <div>
         <ProductGallery product={product} items={approvedShown.length ? approvedShown : shown} coverId={cover} testId="media-preview" />
       </div>
@@ -56,7 +56,7 @@ export const VariantMedia = ({ product, meta, onChanged }) => {
           <figcaption className="media-tile-body"><p data-testid={`media-name-${m.id}`} title={m.filename}>{m.filename}</p><small data-testid={`media-state-${m.id}`}>{STATUS_LABEL[m.status]}{cover === m.id ? " · Foto utama" : ""}</small></figcaption>
           <div className="media-tile-actions">
             {caps.review && <><button data-testid={`media-approve-${m.id}`} className="icon-button" title="Setujui untuk sales" disabled={busy || m.status === "approved"} onClick={() => act(() => catalogApi.mediaPatch(product.id, m.id, { status: "approved" }))}><Check size={14} /></button><button data-testid={`media-reject-${m.id}`} className="icon-button" title="Tarik dari katalog sales" disabled={busy || m.status === "rejected"} onClick={() => act(() => catalogApi.mediaPatch(product.id, m.id, { status: "rejected" }))}><X size={14} /></button></>}
-            {caps.update && <><button data-testid={`media-cover-${m.id}`} className="icon-button" title="Jadikan foto utama" disabled={busy || m.status !== "approved" || cover === m.id} onClick={() => act(() => catalogApi.mediaPatch(product.id, m.id, { cover: true }))}><Star size={14} /></button><button data-testid={`media-left-${m.id}`} className="icon-button" title="Geser ke kiri" disabled={busy || i === 0} onClick={() => act(() => catalogApi.mediaPatch(product.id, m.id, { sort_order: i - 1 }))}><ArrowLeft size={14} /></button><button data-testid={`media-right-${m.id}`} className="icon-button" title="Geser ke kanan" disabled={busy || i === items.length - 1} onClick={() => act(() => catalogApi.mediaPatch(product.id, m.id, { sort_order: i + 1 }))}><ArrowRight size={14} /></button><button data-testid={`media-delete-${m.id}`} className="icon-button text-red-700" title="Hapus foto" disabled={busy} onClick={async () => { if (await askConfirm({ title: "Hapus foto ini?", message: m.filename, danger: true, confirmLabel: "Hapus" })) act(() => catalogApi.mediaDelete(product.id, m.id)); }}><Trash2 size={14} /></button></>}
+            {caps.update && <><button data-testid={`media-cover-${m.id}`} className="icon-button" title="Jadikan foto utama" disabled={busy || m.status !== "approved" || cover === m.id} onClick={() => act(() => catalogApi.mediaPatch(product.id, m.id, { cover: true }))}><Star size={14} /></button><button data-testid={`media-left-${m.id}`} className="icon-button" title="Geser ke kiri" disabled={busy || i === 0} onClick={() => act(() => catalogApi.mediaPatch(product.id, m.id, { sort_order: i - 1 }))}><ArrowLeft size={14} /></button><button data-testid={`media-right-${m.id}`} className="icon-button" title="Geser ke kanan" disabled={busy || i === items.length - 1} onClick={() => act(() => catalogApi.mediaPatch(product.id, m.id, { sort_order: i + 1 }))}><ArrowRight size={14} /></button><button data-testid={`media-delete-${m.id}`} className="icon-button text-kn-danger-text" title="Hapus foto" disabled={busy} onClick={async () => { if (await askConfirm({ title: "Hapus foto ini?", message: m.filename, danger: true, confirmLabel: "Hapus" })) act(() => catalogApi.mediaDelete(product.id, m.id)); }}><Trash2 size={14} /></button></>}
           </div>
         </figure>; })}</div>
       </div>
@@ -64,7 +64,7 @@ export const VariantMedia = ({ product, meta, onChanged }) => {
     {caps.update && <div className="border-t pt-4">
       <button data-testid="media-ai-toggle" className="secondary-button" onClick={() => setShowAI(!showAI)} title="Mockup dibuat dengan AI (Gemini)"><Wand2 size={14} />Buat mockup (AI)</button>
       {showAI && <div className="mt-3 space-y-3">
-        {!meta?.ai?.enabled ? <p data-testid="media-ai-disabled" className="rounded bg-amber-50 p-3 text-sm text-amber-800">{meta?.ai?.reason || "Gemini belum dikonfigurasi. Unggahan manual tetap tersedia."}</p> : <>
+        {!meta?.ai?.enabled ? <p data-testid="media-ai-disabled" className="notice-bar warning">{meta?.ai?.reason || "Gemini belum dikonfigurasi. Unggahan manual tetap tersedia."}</p> : <>
           <KNSelect data-testid="media-ai-source" className="field" value={source} onValueChange={setSource} placeholder="Pilih foto/artwork acuan varian" options={items.filter(m => !m.ai).map(m => ({ value: m.id, label: m.filename }))} />
           <textarea data-testid="media-ai-prompt" className="field min-h-20" placeholder="Contoh: model mengenakan kemeja dari kain ini, tampak depan dan pencahayaan studio" value={prompt} onChange={e => setPrompt(e.target.value)} maxLength={1500} />
           <button data-testid="media-ai-generate" className="primary-button" disabled={busy || !source || prompt.trim().length < 3} onClick={() => act(() => catalogApi.mockup(product.id, { source_media_id: source, prompt: prompt.trim() }))}><Wand2 size={14} />{busy ? "Membuat mockup…" : "Buat mockup untuk ditinjau"}</button>

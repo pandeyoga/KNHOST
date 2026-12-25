@@ -92,7 +92,7 @@ test("U16 (komponen) — tombol keranjang: Buat Permintaan Internal, nomor permi
   r = await mount(<FulfillmentInfo line={LINE} reqStatus={{ status: "requested", number: "KSC/PIN-00007" }}
     onRequestTransfer={onReq} />);
   expect(q(r.host, "transfer-requested-P1").textContent)
-    .toContain("Permintaan Internal KSC/PIN-00007 dibuat — menunggu Admin Sales.");
+    .toContain("Permintaan Internal KSC/PIN-00007 dibuat, menunggu Admin Sales.");
   document.body.innerHTML = "";
   r = await mount(<FulfillmentInfo line={LINE} reqStatus={{ status: "error", message: "Pilih PT dulu." }}
     onRequestTransfer={onReq} />);

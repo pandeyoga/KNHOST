@@ -11,13 +11,13 @@ export function DualName({ item, name, testId, className = "" }) {
   const sup = supplierAliasText(item);
   return (
     <div className={`min-w-0 ${className}`} data-testid={testId}>
-      <p className="truncate text-[12px] font-semibold text-[#1C1C1E]" title={kn}>
-        <span className="mr-1 rounded bg-[#EEF4FF] px-1 text-[9.5px] font-bold text-[#0058CC]">KN</span>{kn}
-        {knColor && !kn.includes(knColor) ? <span className="font-normal text-[#6B6B73]"> · warna {knColor}</span> : null}
+      <p className="truncate text-fs-12 font-semibold text-kn-text" title={kn}>
+        <span className="mr-1 rounded bg-kn-action-soft px-1 text-fs-12 font-bold text-kn-action">KN</span>{kn}
+        {knColor && !kn.includes(knColor) ? <span className="font-normal text-kn-text-2"> · warna {knColor}</span> : null}
       </p>
-      <p className="truncate text-[11px] text-[#6B6B73]" title={sup || "Nama versi supplier belum diisi"}>
-        <span className="mr-1 rounded bg-[#FFF4E5] px-1 text-[9.5px] font-bold text-[#8C4A00]">SUP</span>
-        {sup || <span className="italic text-[#B4B4BB]">nama versi supplier belum diisi</span>}
+      <p className="truncate text-fs-12 text-kn-text-2" title={sup || "Nama versi supplier belum diisi"}>
+        <span className="mr-1 rounded bg-kn-warning-soft px-1 text-fs-12 font-bold text-kn-warning-text">SUP</span>
+        {sup || <span className="italic text-kn-text-2">nama versi supplier belum diisi</span>}
       </p>
     </div>
   );

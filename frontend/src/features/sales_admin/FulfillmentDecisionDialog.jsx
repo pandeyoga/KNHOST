@@ -93,7 +93,7 @@ export default function FulfillmentDecisionDialog({ orderId, orderNumber, custom
     } catch (e) {
       const done = e?.response?.data?.processed || e?.response?.data?.detail?.processed;
       const base = apiErrorText(e, "Gagal menjalankan rencana pemenuhan.");
-      setExecError(`${base}${Array.isArray(done) && done.length ? ` · Sudah diproses: ${done.map((d) => d.summary || d.product_name || d.product_id || d).join(", ")}` : ""} · Data di bawah dimuat ulang — periksa sisa kekurangan sebelum mencoba lagi.`);
+      setExecError(`${base}${Array.isArray(done) && done.length ? ` · Sudah diproses: ${done.map((d) => d.summary || d.product_name || d.product_id || d).join(", ")}` : ""} · Data di bawah dimuat ulang. Periksa sisa kekurangan sebelum mencoba lagi.`);
       load();
     }
     finally { setBusy(false); }
@@ -124,7 +124,7 @@ export default function FulfillmentDecisionDialog({ orderId, orderNumber, custom
     <>
       <FormModal open onClose={onClose} size="xl" icon={PackageSearch} testId="fulfill-dialog"
         title={`Rencana pemenuhan ${orderNumber}`}
-        subtitle={`${customerName} · entitas penjual ${data?.entity_name || "—"}. Bagi kekurangan tiap baris — penuh atau sebagian; sisanya tetap Pending.`}
+        subtitle={`${customerName} · entitas penjual ${data?.entity_name || "—"}. Bagi kekurangan tiap baris, penuh atau sebagian; sisanya tetap Pending.`}
         busy={busy} footer={footer}>
         {onOpenFull && (
           <div className="flex justify-end">
@@ -163,7 +163,7 @@ export default function FulfillmentDecisionDialog({ orderId, orderNumber, custom
       </FormModal>
       {priceTarget && (
         <InternalPriceModal target={priceTarget} onClose={() => setPriceTarget(null)}
-          onSaved={() => { setPriceTarget(null); setNotice(`Harga internal ${priceTarget.sku} tersimpan — transfer sekarang bisa dijalankan.`); load(); }} />
+          onSaved={() => { setPriceTarget(null); setNotice(`Harga internal ${priceTarget.sku} tersimpan, transfer sekarang bisa dijalankan.`); load(); }} />
       )}
     </>
   );

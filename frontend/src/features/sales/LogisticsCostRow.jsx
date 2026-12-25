@@ -36,12 +36,12 @@ export default function LogisticsCostRow({ type, label, v, ctx, locked, onChange
     return (
       <div className="border-t border-kn-divider pt-2.5" data-testid={`logistics-row-${type}`}>
         <div className="mb-1 flex flex-wrap items-center gap-2">
-          <span className="text-fs-12 font-semibold text-kn-text">{label}</span>
-          {v.journal_entry_number && <span className="rounded bg-kn-success-soft px-1.5 py-0.5 text-fs-12 font-semibold text-kn-success-text" data-testid={`logistics-je-${type}`}>Jurnal {v.journal_entry_number}</span>}
+          <span className="text-fs-13 font-semibold">{label}</span>
+          {v.journal_entry_number && <span className="text-fs-12 text-kn-text-2" data-testid={`logistics-je-${type}`}>Jurnal {v.journal_entry_number}</span>}
         </div>
         {facts.length === 0
           ? <p className="text-fs-12 text-kn-text-2" data-testid={`logistics-readonly-${type}`}>Tidak dicatat.</p>
-          : <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-fs-12 sm:grid-cols-2 lg:grid-cols-4" data-testid={`logistics-readonly-${type}`}>
+          : <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-fs-13 sm:grid-cols-2 lg:grid-cols-4" data-testid={`logistics-readonly-${type}`}>
             {facts.map(([k, val]) => (
               <div key={k}><dt className="text-fs-12 text-kn-text-2">{k}</dt><dd className="font-medium text-kn-text tabular-nums">{val}</dd></div>
             ))}
@@ -52,17 +52,17 @@ export default function LogisticsCostRow({ type, label, v, ctx, locked, onChange
   return (
     <div className="border-t border-kn-divider pt-2.5" data-testid={`logistics-row-${type}`}>
       <div className="mb-1.5 flex flex-wrap items-center gap-2">
-        <span className="text-fs-12 font-semibold text-kn-text">{label}</span>
-        {v.journal_entry_number && <span className="rounded bg-kn-success-soft px-1.5 py-0.5 text-fs-12 font-semibold text-kn-success-text" data-testid={`logistics-je-${type}`}>Jurnal {v.journal_entry_number}</span>}
+        <span className="text-fs-13 font-semibold">{label}</span>
+        {v.journal_entry_number && <span className="text-fs-12 text-kn-text-2" data-testid={`logistics-je-${type}`}>Jurnal {v.journal_entry_number}</span>}
       </div>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        <L label="Cara kirim"><KNSelect data-testid={`logistics-mode-${type}`} disabled={locked} className="field text-xs" value={v.mode} options={modeOpts} onValueChange={setMode} /></L>
-        {v.mode !== "pickup" && <L label="Ditanggung"><KNSelect data-testid={`logistics-bearer-${type}`} disabled={locked} className="field text-xs" value={v.bearer} options={bearerOpts} onValueChange={(b) => set({ bearer: b })} /></L>}
+        <L label="Cara kirim"><KNSelect data-testid={`logistics-mode-${type}`} disabled={locked} className="field" value={v.mode} options={modeOpts} onValueChange={setMode} /></L>
+        {v.mode !== "pickup" && <L label="Ditanggung"><KNSelect data-testid={`logistics-bearer-${type}`} disabled={locked} className="field" value={v.bearer} options={bearerOpts} onValueChange={(b) => set({ bearer: b })} /></L>}
         {needsAmount && <L label="Ongkir (Rp)"><input data-testid={`logistics-amount-${type}`} disabled={locked} type="number" min={0} placeholder="0" className="field text-right tabular-nums" value={v.amount} onChange={(e) => set({ amount: e.target.value })} /></L>}
         {ctx.vat_enabled && companyPaid && <L label="PPN (Rp)"><input data-testid={`logistics-vat-${type}`} disabled={locked} type="number" min={0} placeholder="0" className="field text-right tabular-nums" value={v.vat_amount} onChange={(e) => set({ vat_amount: e.target.value })} /></L>}
-        {companyPaid && <L label={ctx.can_post ? "Akun pembayaran" : "Akun pembayaran (dipilih Finance)"}><KNSelect searchable data-testid={`logistics-pay-${type}`} disabled={locked || !ctx.can_post} className="field text-xs" value={v.pay_account_code} options={payOpts} onValueChange={(c) => set({ pay_account_code: c })} /></L>}
-        {needsAmount && <L label="PT pembeban"><KNSelect data-testid={`logistics-entity-${type}`} disabled={locked} className="field text-xs" value={v.charged_entity_id} options={entOpts} onValueChange={(e) => set({ charged_entity_id: e })} placeholder="Pilih PT" /></L>}
-        <L label="Catatan" className="sm:col-span-2 lg:col-span-1"><input data-testid={`logistics-note-${type}`} disabled={locked} className="field" placeholder="opsional" value={v.note} onChange={(e) => set({ note: e.target.value })} /></L>
+        {companyPaid && <L label={ctx.can_post ? "Akun pembayaran" : "Akun pembayaran (dipilih Finance)"}><KNSelect searchable data-testid={`logistics-pay-${type}`} disabled={locked || !ctx.can_post} className="field" value={v.pay_account_code} options={payOpts} onValueChange={(c) => set({ pay_account_code: c })} /></L>}
+        {needsAmount && <L label="PT pembeban"><KNSelect data-testid={`logistics-entity-${type}`} disabled={locked} className="field" value={v.charged_entity_id} options={entOpts} onValueChange={(e) => set({ charged_entity_id: e })} placeholder="Pilih PT" /></L>}
+        <L label="Catatan (opsional)" className="sm:col-span-2 lg:col-span-1"><input data-testid={`logistics-note-${type}`} disabled={locked} className="field" value={v.note} onChange={(e) => set({ note: e.target.value })} /></L>
       </div>
     </div>
   );

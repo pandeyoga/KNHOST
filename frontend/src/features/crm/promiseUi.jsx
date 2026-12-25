@@ -3,33 +3,28 @@
  * "Catat janji bayar" (dipakai daftar kerja Kredit & Plafon dan kartu pelanggan).
  *
  * Status janji dihitung server saat dibaca (`credit_desk_service.promise_status`): menunggu · ditepati · ingkar.
- * Lencana = ikon + teks + warna (`status-pill` berkelas yang ada). Tanggal lewat `KNDatePicker` (bukan isian tanggal
+ * Lencana = `StatusBadge` baku. Tanggal lewat `KNDatePicker` (bukan isian tanggal
  * peramban), tidak boleh sebelum hari ini (WIB) — server menolak tanggal lampau dengan kalimat yang sama.
  */
 import { useState } from "react";
-import { AlertTriangle, CheckCircle2, Clock3, HandCoins } from "lucide-react";
+import { HandCoins } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import FormModal from "../../components/FormModal";
 import KNDatePicker from "../../components/KNDatePicker";
 import MoneyInput from "../../components/MoneyInput";
+import StatusBadge from "../../components/StatusBadge";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, todayWib } from "../../utils/formatters";
 
 export const PROMISE_STATUS = {
-  menunggu: { label: "Menunggu", cls: "status-pending", Icon: Clock3 },
-  ditepati: { label: "Ditepati", cls: "status-done", Icon: CheckCircle2 },
-  ingkar: { label: "Ingkar", cls: "status-rejected", Icon: AlertTriangle },
+  menunggu: { label: "Menunggu", tone: "warning" },
+  ditepati: { label: "Ditepati", tone: "success" },
+  ingkar: { label: "Ingkar", tone: "danger" },
 };
 
 export function PromiseStatusPill({ status, testId }) {
   const m = PROMISE_STATUS[status];
-  if (!m) return null;
-  const { Icon } = m;
-  return (
-    <span className={`status-pill ${m.cls} inline-flex items-center gap-1`} data-testid={testId}>
-      <Icon size={12} aria-hidden="true" />{m.label}
-    </span>
-  );
+  return m ? <StatusBadge status={status} label={m.label} tone={m.tone} testId={testId} /> : null;
 }
 
 /** Teks satu janji: "Janji Rp 500.000 · 10 Nov 2026". */
@@ -41,7 +36,7 @@ export function promiseText(fu, fmtDate) {
 /** Isian wajib janji bayar (tampil saat hasil = "Dijanjikan bayar"). */
 export function PromiseFields({ date, amount, onDate, onAmount, testIdPrefix = "promise", touch = false }) {
   return (
-    <div className="grid gap-3 sm:grid-cols-2" data-testid={`${testIdPrefix}-fields`}>
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid={`${testIdPrefix}-fields`}>
       <div>
         <label className="field-label">Tanggal janji <span className="text-kn-danger-text">*</span></label>
         <KNDatePicker value={date} onChange={onDate} min={todayWib()} clearable={false}

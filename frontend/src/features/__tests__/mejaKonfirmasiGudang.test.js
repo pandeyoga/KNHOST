@@ -121,7 +121,7 @@ test("muat pesanan gagal: kirim nonaktif, pesan galat muat (bukan 'Belum ada bar
   await mount(wrapEnt(<ReleaseToWarehouseDialog order={{ id: "so9", number: "SO-9", title: "Toko S", entity_id: "ent_ksc" }}
     run={run} onClose={() => {}} onDone={() => {}} />));
   expect(q("release-confirm-submit").disabled).toBe(true);
-  expect(teks(q("release-confirm-load-failed"))).toContain("Gagal memuat rincian pesanan — tutup lalu coba lagi.");
+  expect(teks(q("release-confirm-load-failed"))).toContain("Gagal memuat rincian pesanan. Tutup lalu coba lagi.");
   expect(q("release-confirm-no-lines")).toBeNull();
   await klik("release-confirm-submit");
   expect(run).not.toHaveBeenCalled();
@@ -139,7 +139,7 @@ test("sample: Teruskan ke gudang di meja lewat pop-up yang sama", async () => {
   expect(teks(q("release-confirm-warehouse"))).toBe("—");
   await klik("release-confirm-submit");
   expect(mockPost).toHaveBeenCalledWith("/api/sample-orders/sos1/confirm");
-  expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: "KSC/SOS-1 diteruskan ke gudang — 1 tugas potong lahir." }));
+  expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: "KSC/SOS-1 diteruskan ke gudang, 1 tugas potong lahir." }));
 });
 
 test("orderLinesOf dari items pesanan", () => {

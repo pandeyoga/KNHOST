@@ -9,13 +9,13 @@ export const PAPER_SIZES = [
 ];
 
 export const ORIENTATIONS = [
-  { value: "portrait", label: "Portrait (tegak)" },
-  { value: "landscape", label: "Landscape (mendatar)" },
+  { value: "portrait", label: "Tegak" },
+  { value: "landscape", label: "Mendatar" },
 ];
 
 // WeasyPrint memakai fontconfig; DejaVu tersedia default. Sisanya fallback aman.
 export const FONT_FAMILIES = [
-  { value: "'DejaVu Sans'", label: "DejaVu Sans (default)" },
+  { value: "'DejaVu Sans'", label: "DejaVu Sans (bawaan)" },
   { value: "'DejaVu Serif'", label: "DejaVu Serif" },
   { value: "Helvetica, Arial, sans-serif", label: "Helvetica / Arial" },
   { value: "'Times New Roman', Times, serif", label: "Times New Roman" },
@@ -40,9 +40,9 @@ export const HEADER_MODES = [
   { value: "none", label: "Tanpa kop (kertas berkop cetakan)" },
 ];
 export const FOOTER_MODES = [
-  { value: "text", label: "Teks footer" },
-  { value: "image", label: "Gambar footer" },
-  { value: "none", label: "Tanpa footer" },
+  { value: "text", label: "Teks" },
+  { value: "image", label: "Gambar" },
+  { value: "none", label: "Tanpa kaki halaman" },
 ];
 export const TABLE_GRIDS = [
   { value: "full", label: "Kotak penuh" },
@@ -58,11 +58,11 @@ export const SECTION_LABELS = [
 
 export const EDITOR_TABS = [
   { id: "naskah", label: "Naskah" },
-  { id: "layout", label: "Layout" },
-  { id: "kop", label: "Kop Surat" },
-  { id: "typografi", label: "Font & Warna" },
+  { id: "layout", label: "Tata letak" },
+  { id: "kop", label: "Kop surat" },
+  { id: "typografi", label: "Huruf dan warna" },
   { id: "tabel", label: "Tabel" },
-  { id: "field", label: "Field" },
-  { id: "ttd", label: "Tanda Tangan" },
-  { id: "footer", label: "Footer" },
+  { id: "field", label: "Isian" },
+  { id: "ttd", label: "Tanda tangan" },
+  { id: "footer", label: "Kaki halaman" },
 ];

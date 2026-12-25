@@ -78,7 +78,7 @@ const receiptCsvColumns = (labelOf, isCash) => [
   { key: "amount", header: "Jumlah", type: "num" },
   { header: "Pesanan", get: (r) => (r.allocations || []).map((a) => a.order_number).join(", ") },
   { header: "Status", get: (r) => receiptStatus(r, isCash).label },
-  { header: "Tidak sesuai instruksi", get: (r) => (r.instruction_mismatch ? `Ya — ${r.mismatch_note || ""}` : "") },
+  { header: "Tidak sesuai instruksi", get: (r) => (r.instruction_mismatch ? `Ya, ${r.mismatch_note || ""}` : "") },
 ];
 
 /** Nada lencana dari pasangan warna keputusan selisih (`var(--kn-<nada>-soft)`). */
@@ -92,7 +92,7 @@ export function VarianceCell({ v = {}, isVoid = false }) {
   // S4 (pelatihan 18 Nov) — kwitansi dianulir: keputusan selisihnya ikut dibatalkan dan tidak ada yang perlu diputus.
   // Dulu tampil "Kurang Bayar · Perlu Diputus" (merah) pada kwitansi yang sudah batal.
   if (isVoid && !v.decision_kind) {
-    return <span className="text-fs-12 text-kn-text-2" title="Kwitansi dianulir — keputusan selisihnya ikut dibatalkan">Ikut dianulir</span>;
+    return <span className="text-fs-12 text-kn-text-2" title="Kwitansi dianulir, keputusan selisihnya ikut dibatalkan">Ikut dianulir</span>;
   }
   if (v.decision_kind) {
     const km = varianceKindMeta(v.decision_kind);

@@ -54,7 +54,7 @@ export default function QtyDual({
 
   if (!adaRoll && !adaUkuran) {
     return (
-      <span data-testid={testId || undefined} className={`text-[#8E8E93] ${className}`}>—</span>
+      <span data-testid={testId || undefined} className={`text-kn-text-2 ${className}`}>—</span>
     );
   }
   return (
@@ -64,14 +64,14 @@ export default function QtyDual({
           {formatQty(rolls)} roll
         </span>
       )}
-      {adaRoll && adaUkuran && <span className="text-[#9A9BA3]"> · </span>}
+      {adaRoll && adaUkuran && <span className="text-kn-text-2"> · </span>}
       {adaUkuran && (
         <span className={adaRoll ? "" : "font-semibold"}>
           {formatQty(measure)}{unit ? ` ${unit}` : ""}
         </span>
       )}
       {setara && !compact ? (
-        <span className="ml-1 text-[10.5px] text-[#6B6B73]">
+        <span className="ml-1 text-fs-12 text-kn-text-2">
           (≈ {formatQty(setara)} {factorTo || ""})
         </span>
       ) : null}

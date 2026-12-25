@@ -9,6 +9,7 @@ import { displaySku, maskedSkuTitle } from "../skuDisplay";
 import { hargaKartu } from "../hargaKartu";
 import { datangKartu } from "../datangKartu";
 import StockFigures, { figuresForGroup } from "../../../components/StockFigures";
+import StatusBadge from "../../../components/StatusBadge";
 
 /** EPIC-VAR — Kartu produk MOBILE (group-aware, kompak). Klik membuka MobileQuickView. */
 export function MobileProductCard({ group, onOpen, specialMap = {}, rndEnforcement = "block", siteStock = null, siteName = "", city = "" }) {
@@ -18,7 +19,6 @@ export function MobileProductCard({ group, onOpen, specialMap = {}, rndEnforceme
   const fig = figuresForGroup(group, { siteStock, siteName, entityName: group.stockEntityName });
   const availState = fig.badge.key === "habis" ? "habis" : "ready";
   const availLabel = fig.badge.text;
-  const availPill = fig.badge.pill;
   const anySpecial = group.variants.some((v) => specialMap[v.id]?.has_special);
   const makloonQty = group.variants.reduce((s, v) => s + Number(v.makloon_reserved_qty || 0), 0);
   const datangBebas = datangKartu(group);   // G5-B (S11) — belum terikat pesanan
@@ -39,7 +39,7 @@ export function MobileProductCard({ group, onOpen, specialMap = {}, rndEnforceme
         )}
         {group.isMulti
           ? <span className="absolute left-1.5 top-1.5 rounded-md bg-kn-action px-1.5 py-0.5 text-fs-12 font-semibold text-white"> {group.variants.length} varian</span>
-          : <span className={`status-pill ${availPill} absolute left-1.5 top-1.5`}>{availLabel}</span>}
+          : <StatusBadge tone={fig.badge.tone} label={availLabel} className="absolute left-1.5 top-1.5" />}
         {anySpecial && <span className="absolute left-1.5 bottom-1.5 rounded-md bg-kn-surface px-1.5 py-0.5 text-fs-12 font-semibold text-kn-special-text">Harga khusus</span>}
         {allBlocked && (
           <span data-testid={`mobile-product-lifecycle-${rep.id}`}

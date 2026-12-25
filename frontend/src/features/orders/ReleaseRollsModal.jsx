@@ -85,7 +85,7 @@ export default function ReleaseRollsModal({ order, item, onClose, onDone }) {
   };
 
   return (
-    <FormModal open onClose={onClose} title="Lepas Reservasi Sebagian" icon={Unlock} size="md"
+    <FormModal open onClose={onClose} title="Lepas reservasi sebagian" icon={Unlock} size="md"
       subtitle={`${item.product_name} · ${order.number}. Status pesanan tetap, kekurangannya menjadi Pending.`}
       testId="release-rolls-modal" onSubmit={submit} busy={saving} error={error}
       submitLabel={saving ? "Memproses…" : `Lepas ${sel.length} roll`}

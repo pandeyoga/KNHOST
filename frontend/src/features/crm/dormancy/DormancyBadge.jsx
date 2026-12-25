@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import axios, { API } from "../../../services/apiClient";
+import StatusBadge from "../../../components/StatusBadge";
 
 /**
- * DormancyBadge — lencana kartu 360: "Tanpa belanja {hari} hari — menunggu keputusan" bila toko punya kasus terbuka
+ * DormancyBadge — lencana kartu 360: "Tanpa belanja {hari} hari, menunggu keputusan" bila toko punya kasus terbuka
  * (`GET /customers/{id}/dormancy-case`, terbaca juga oleh sales pemegang). Tanpa kasus / galat → tidak tampil.
  */
 export default function DormancyBadge({ customerId }) {
@@ -19,8 +20,6 @@ export default function DormancyBadge({ customerId }) {
   }, [customerId]);
   if (!kasus) return null;
   return (
-    <span data-testid="dormancy-badge" className="status-pill status-pending whitespace-nowrap">
-      Tanpa belanja {kasus.days_without_order} hari — menunggu keputusan
-    </span>
+    <StatusBadge tone="warning" icon="clock" label={`Tanpa belanja ${kasus.days_without_order} hari, menunggu keputusan`} testId="dormancy-badge" />
   );
 }

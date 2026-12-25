@@ -92,8 +92,8 @@ export async function catatDiingatkan(row) {
 export async function tolakPermintaanInternal(row) {
   const alasan = await askReason({
     title: `Tolak ${row.number}?`, danger: true, confirmLabel: "Tolak Permintaan", reasonLabel: "Alasan penolakan",
-    message: "Alasan penolakan dikirim ke peminta — tulis langkah berikutnya yang jelas (beli ke pemasok? tunggu? ubah jumlah?).",
-    reasonPlaceholder: "mis. stok Kanda dipakai pesanan sendiri — ajukan PR ke pemasok",
+    message: "Alasan penolakan dikirim ke peminta. Tulis langkah berikutnya yang jelas (beli ke pemasok? tunggu? ubah jumlah?).",
+    reasonPlaceholder: "mis. stok Kanda dipakai pesanan sendiri, ajukan PR ke pemasok",
   });
   if (alasan === null) return null;
   await rejectInternalRequest(row.ref_id, alasan);

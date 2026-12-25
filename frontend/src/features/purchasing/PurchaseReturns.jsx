@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
 import MoneyInput from "@/components/MoneyInput";
 import axios, { API } from "../../services/apiClient";
-import { RotateCcw, Plus, X, CheckCircle, Send, FileText, Layers, Trash2, Clock } from "lucide-react";
+import { RotateCcw, Plus, CheckCircle, Send, FileText, Layers, Trash2, Clock } from "lucide-react";
 import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../components/ListPageParts";   // pola UI 16 Nov
 import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
 import { convFactor } from "../../utils/uom";
@@ -359,6 +359,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
     loadAll();
   };
 
+  const hapusBarang = (i) => setForm((f) => ({ ...f, items: f.items.filter((_, idx) => idx !== i) }));
   const supName = (id) => suppliers.find((s) => s.id === id)?.name || "—";
   // Penyaringan tab & pencarian sudah dilakukan SERVER (?status & ?q).
   const filtered = returns;
@@ -414,91 +415,87 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
       <FormModal
         open={showForm}
         onClose={() => setShowForm(false)}
-        title="Buat Retur ke Supplier"
-        subtitle="Pilih PO & roll yang dikembalikan ke supplier"
+        title="Buat retur ke supplier"
+        subtitle="Pilih PO dan roll yang dikembalikan"
         icon={RotateCcw}
         size="lg"
         testId="purchase-return-form"
         onSubmit={handleSubmit}
-        submitLabel="Buat Retur"
+        submitLabel="Buat retur"
         submitTestId="submit-return-button"
         error={error}
       >
         <div className="space-y-3">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <Field label="Supplier" req>
-                <KNSelect data-testid="return-supplier-select" value={form.supplier_id} onValueChange={(v) => { setPoGagal(null); setForm({ ...form, supplier_id: v, po_id: "" }); }} className="field" placeholder="Pilih Supplier"
+                <KNSelect data-testid="return-supplier-select" value={form.supplier_id} onValueChange={(v) => { setPoGagal(null); setForm({ ...form, supplier_id: v, po_id: "" }); }} className="field" placeholder="Pilih supplier"
                   options={suppliers.filter((s) => s.status !== "inactive").map((s) => ({ value: s.id, label: `${s.code} · ${s.name}` }))} />
               </Field>
-              <Field label="PO Referensi (opsional)">
+              <Field label="PO asalnya (opsional)">
                 <KNSelect data-testid="return-po-select" value={form.po_id} onValueChange={onSelectPO} className="field" placeholder="Tanpa PO"
                   options={[{ value: "", label: "Tanpa PO" }, ...supplierPOs.map((p) => ({ value: p.id, label: `${p.po_number} · ${formatCurrency(p.total_amount)}` }))]} />
               </Field>
               <Field label="Gudang" req>
-                <KNSelect data-testid="return-warehouse-select" value={form.warehouse_id} onValueChange={(v) => setForm({ ...form, warehouse_id: v })} className="field" placeholder="Pilih Gudang"
+                <KNSelect data-testid="return-warehouse-select" value={form.warehouse_id} onValueChange={(v) => setForm({ ...form, warehouse_id: v })} className="field" placeholder="Pilih gudang"
                   options={warehouses.map((w) => ({ value: w.id, label: `${w.name} (${w.code})` }))} />
               </Field>
             </div>
 
             {/* Items */}
             <ErrorNotice message={pesanBarang} onRetry={cobaLagiBarang} testId="return-barang-error" />
-            <div className="rounded-md border border-kn-divider overflow-hidden">
-              <div className="grid grid-cols-[1.6fr_80px_110px_1fr_110px_36px] px-2.5 py-1.5 bg-kn-neutral-soft text-fs-12 font-bold text-kn-text-2 border-b border-kn-divider">
-                <span>Produk</span><span>Qty (satuan stok)</span><span>Harga / satuan stok</span><span>Alasan</span><span>Kondisi</span><span></span>
+            {/* HP: tiap barang = isian bertumpuk dengan labelnya sendiri; layar lebar = satu baris di bawah satu kepala kolom. */}
+            <div className="border-y border-kn-divider">
+              <div className="hidden gap-1.5 border-b border-kn-divider py-1.5 text-fs-12 text-kn-text-2 sm:grid sm:grid-cols-[1.6fr_84px_120px_1fr_100px_36px]">
+                <span>Barang</span><span>Jumlah</span><span>Harga per satuan</span><span>Alasan</span><span>Kondisi</span><span />
               </div>
               {form.items.map((it, i) => {
                 const picked = it.roll_ids?.length || 0;
                 return (
-                  <div key={i} className="border-b border-kn-divider last:border-0">
-                    <div className="grid grid-cols-[1.6fr_80px_110px_1fr_110px_36px] gap-1.5 items-center px-2.5 py-1.5">
-                      <ProductSelect compact triggerTestId={`return-item-product-${i}`} value={it.product_id} label="Produk"
-                        valueName={namaBarang(products.find((p) => p.id === it.product_id))} onSelect={(p) => updateItemProduct(i, p)} />
-                      <input data-testid={`return-item-qty-${i}`} type="number" value={it.quantity} onChange={(e) => updateItem(i, { quantity: e.target.value })}
-                        disabled={picked > 0} title={picked > 0 ? "Qty otomatis dari roll terpilih" : ""}
-                        className={`field !py-1 ${picked > 0 ? "opacity-70 cursor-not-allowed" : ""}`}
-                        placeholder={products.find((p) => p.id === it.product_id)?.base_unit || "0"} />
-                      <MoneyInput testId={`return-item-price-${i}`} value={it.price} onChange={(v) => updateItem(i, { price: v })}
-                        disabled={picked > 0 || lingkupGudang} title={picked > 0 || lingkupGudang ? "Harga otomatis dari roll atau PO asalnya" : ""}
-                        className={`field !py-1 ${picked > 0 || lingkupGudang ? "opacity-70 cursor-not-allowed" : ""}`} placeholder={lingkupGudang ? "otomatis" : "harga"} />
-                      <KNSelect value={it.reason} onValueChange={(v) => updateItem(i, { reason: v })} className="field !py-1" options={ALASAN_RETUR_BELI} />
-                      {picked > 0 ? (
-                        <span className="text-fs-12 text-kn-text-2" title="Kondisi diisi per roll di bawah">per roll</span>
-                      ) : (
-                        <KNSelect value={it.condition} onValueChange={(v) => updateItem(i, { condition: v })} className="field !py-1"
-                          options={[{ value: "damaged", label: "Rusak" }, { value: "ok", label: "Baik" }]} />
-                      )}
-                      <button className="icon-button text-kn-danger-text" onClick={() => setForm((f) => ({ ...f, items: f.items.filter((_, idx) => idx !== i) }))}><X size={13} /></button>
+                  <div key={i} className="border-b border-kn-divider py-3 last:border-0 sm:py-2" data-testid={`return-item-${i}`}>
+                    <div className="grid grid-cols-2 gap-x-2 gap-y-2.5 sm:items-center sm:gap-1.5 sm:grid-cols-[1.6fr_84px_120px_1fr_100px_36px]">
+                      <div className="col-span-2 min-w-0 sm:col-span-1"><LabelHp>Barang {i + 1}</LabelHp>
+                        <ProductSelect compact triggerTestId={`return-item-product-${i}`} value={it.product_id} label="Pilih barang"
+                          valueName={namaBarang(products.find((p) => p.id === it.product_id))} onSelect={(p) => updateItemProduct(i, p)} /></div>
+                      <div className="min-w-0"><LabelHp>Jumlah</LabelHp>
+                        <input data-testid={`return-item-qty-${i}`} type="number" inputMode="decimal" aria-label={`Jumlah barang ${i + 1}, dalam satuan stok`} value={it.quantity} onChange={(e) => updateItem(i, { quantity: e.target.value })}
+                          disabled={picked > 0} title={picked > 0 ? "Jumlah dihitung dari roll yang dipilih" : "Dalam satuan stok"}
+                          className={`field w-full ${picked > 0 ? "cursor-not-allowed opacity-70" : ""}`}
+                          placeholder={products.find((p) => p.id === it.product_id)?.base_unit || "0"} /></div>
+                      <div className="min-w-0"><LabelHp>Harga per satuan</LabelHp>
+                        <MoneyInput testId={`return-item-price-${i}`} aria-label={`Harga per satuan barang ${i + 1}`} value={it.price} onChange={(v) => updateItem(i, { price: v })}
+                          disabled={picked > 0 || lingkupGudang} title={picked > 0 || lingkupGudang ? "Harga otomatis dari roll atau PO asalnya" : ""}
+                          className={`field w-full ${picked > 0 || lingkupGudang ? "cursor-not-allowed opacity-70" : ""}`} placeholder={lingkupGudang ? "otomatis" : "harga"} /></div>
+                      <div className="min-w-0"><LabelHp>Alasan</LabelHp>
+                        <KNSelect aria-label={`Alasan barang ${i + 1}`} value={it.reason} onValueChange={(v) => updateItem(i, { reason: v })} className="field w-full" options={ALASAN_RETUR_BELI} /></div>
+                      <div className="min-w-0"><LabelHp>Kondisi</LabelHp>
+                        {picked > 0 ? (
+                          <span className="text-fs-12 text-kn-text-2">Diisi per roll</span>
+                        ) : (
+                          <KNSelect aria-label={`Kondisi barang ${i + 1}`} value={it.condition} onValueChange={(v) => updateItem(i, { condition: v })} className="field w-full"
+                            options={[{ value: "damaged", label: "Rusak" }, { value: "ok", label: "Baik" }]} />
+                        )}</div>
+                      <div className="hidden sm:block"><IconButton icon={Trash2} label={`Hapus barang ${i + 1}`} className="text-kn-danger-text" onClick={() => hapusBarang(i)} /></div>
                     </div>
 
                     {/* Retur presisi: pilih roll/lot spesifik */}
-                    <div className="flex flex-wrap items-center gap-1.5 px-2.5 pb-2">
-                      <button
-                        type="button"
-                        data-testid={`return-pick-rolls-${i}`}
-                        disabled={!it.product_id}
-                        onClick={() => it.product_id && setRollPicker({ itemIndex: i })}
-                        className="inline-flex items-center gap-1 rounded border border-kn-special-text bg-kn-special-soft px-2 py-0.5 text-fs-12 font-semibold text-kn-special-text hover:bg-kn-special-soft disabled:opacity-40 disabled:cursor-not-allowed"
-                      >
-                        <Layers size={11} /> {picked ? `${picked} roll dipilih` : "Pilih Roll (retur presisi)"}
-                      </button>
+                    <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5">
+                      <Button kecil icon={Layers} testId={`return-pick-rolls-${i}`} disabled={!it.product_id} onClick={() => it.product_id && setRollPicker({ itemIndex: i })}>
+                        {picked ? `${picked} roll dipilih` : "Pilih roll"}</Button>
+                      {picked > 0 && <Button jenis="teks" kecil testId={`return-clear-rolls-${i}`} onClick={() => clearRolls(i)}>Kosongkan roll</Button>}
+                      <div className="ml-auto sm:hidden"><Button jenis="teks" kecil onClick={() => hapusBarang(i)}>Hapus barang</Button></div>
                       {picked > 0 && (
-                        <>
-                          {it.rolls.slice(0, 6).map((r) => (
-                            <span key={r.roll_id} data-testid={`return-item-${i}-roll-${r.roll_id}`}
-                              className="inline-flex items-center gap-1 rounded border border-kn-divider bg-white px-1.5 py-0.5 text-fs-12 text-kn-text-2">
-                              <span className="font-mono text-kn-special-text">{r.roll_no || r.roll_id}</span>
-                              {r.lot && <span className="text-kn-text-2">·{r.lot}</span>}
-                              <span className="tabular-nums">· {formatQty(r.qty_remaining)}</span>
+                        <p className="w-full text-fs-12 text-kn-text-2">
+                          {it.rolls.slice(0, 6).map((r, n) => (
+                            <span key={r.roll_id} data-testid={`return-item-${i}-roll-${r.roll_id}`}>{n > 0 && ", "}
+                              <span className="text-kn-text">{r.roll_no || r.roll_id}</span>{r.lot ? ` lot ${r.lot}` : ""} ({formatQty(r.qty_remaining)})
                             </span>
                           ))}
-                          {it.rolls.length > 6 && <span className="text-fs-12 text-kn-text-2">+{it.rolls.length - 6} lagi</span>}
-                          <button type="button" data-testid={`return-clear-rolls-${i}`} onClick={() => clearRolls(i)}
-                            className="text-fs-12 text-kn-danger-text underline hover:no-underline">hapus roll</button>
-                        </>
+                          {it.rolls.length > 6 && ` dan ${it.rolls.length - 6} roll lagi`}
+                        </p>
                       )}
                     </div>
                     {picked > 0 && (
-                      <div className="px-2.5 pb-2">
+                      <div className="mt-2">
                         <PickedRollClaims rolls={pickedRolls(it)} claims={it.claims || {}} testId={`return-item-${i}-claims`}
                           onChange={(claims) => updateItem(i, { claims })} />
                       </div>
@@ -506,21 +503,21 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
                   </div>
                 );
               })}
-              <button data-testid="return-add-item" onClick={() => setForm((f) => ({ ...f, items: [...f.items, blankItem] }))} className="w-full py-1.5 text-fs-12 text-kn-action font-semibold hover:bg-kn-action-soft">Tambah barang</button>
             </div>
+            <Button jenis="teks" icon={Plus} testId="return-add-item" onClick={() => setForm((f) => ({ ...f, items: [...f.items, blankItem] }))}>Tambah barang</Button>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {/* Audit UI 24 Okt (036) — alasan sudah dipilih PER BARIS; isian ini hanya ringkasan untuk supplier. */}
               <Field label="Ringkasan untuk supplier (opsional)">
-                <input data-testid="return-reason-input" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} className="field" placeholder="mis. 4 roll cacat warna dari kiriman 12 Okt" />
+                <input data-testid="return-reason-input" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} className="field" placeholder="Contoh: 4 roll cacat warna dari kiriman 12 Okt" />
               </Field>
               <Field label="Catatan">
-                <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="field" placeholder="Catatan tambahan" />
+                <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="field" />
               </Field>
             </div>
-            <label className="flex items-center gap-2 text-fs-12 text-kn-neutral">
+            <label className="flex min-h-touch items-center gap-2 text-fs-13 text-kn-text sm:min-h-0">
               <input data-testid="return-submit-now" type="checkbox" checked={form.submit_now} onChange={(e) => setForm({ ...form, submit_now: e.target.checked })} />
-              Langsung ajukan persetujuan (jika tidak dicentang, disimpan sebagai draf)
+              Langsung ajukan persetujuan. Bila tidak dicentang, disimpan sebagai draf.
             </label>
         </div>
       </FormModal>
@@ -628,10 +625,15 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
   );
 }
 
+/** Label isian per barang; di layar lebar labelnya ada di kepala kolom. */
+function LabelHp({ children }) {
+  return <div className="sm:hidden"><span className="field-label">{children}</span></div>;
+}
+
 function Field({ label, req, children }) {
   return (
     <div>
-      <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">{label} {req && <span className="req">*</span>}</label>
+      <label className="field-label">{label} {req && <span className="req">*</span>}</label>
       {children}
     </div>
   );
