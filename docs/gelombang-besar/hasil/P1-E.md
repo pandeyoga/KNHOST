@@ -1,6 +1,6 @@
 # P1-E — Sisa temuan HP, tablet, dan tampilan
 
-Status: selesai dikerjakan, menunggu ulasan. Cabang `kerja/P1-E`, sudah digabung dengan ujung bersama `0327cc6f`.
+Status: selesai dikerjakan, menunggu ulasan. Cabang `kerja/P1-E`, sudah digabung dengan ujung bersama `cb96e9c0`.
 
 ## Yang berubah untuk pengguna
 - **Taksiran Permintaan Internal** (X-1) memakai harga jual, sama dengan formulirnya, di semua tempat dokumen itu terbaca.
@@ -10,25 +10,23 @@ Status: selesai dikerjakan, menunggu ulasan. Cabang `kerja/P1-E`, sudah digabung
   putusannya dikabarkan ke pelapor.
 - **HP** (K-1, Q-2, M-1, S-8, S-15, S-16, S-17, T-4): pindah layar ditandai di satu pintu; kelompok menu membuka layar pertama yang boleh;
   kartu harga khusus menulis batas harga dan bukti; "Buat sample" membawa jenisnya sampai pesanan jadi; bukti pesanan dikirim dari kartu.
-- **Sesudah uang tersimpan** (K-3) semua layar yang memuatnya ikut segar lewat satu sinyal.
-- **Order Makloon** (M-2) menunjukkan semua syarat sekaligus. Cakupan data dan gerbang RFID memakai nama sehari-hari (R-1, butir 7).
+- **Sesudah uang tersimpan** (K-3) semua layar ikut segar. **Order Makloon** (M-2) menunjukkan semua syarat sekaligus. Cakupan data dan gerbang RFID memakai nama sehari-hari (R-1, butir 7).
 - **Cetakan** (N1, N2): nama sangat panjang dipatahkan; jumlah lembar Daftar Kemasan sama dengan yang tercetak. Dua alarm palsu
   pemeriksa keutuhan ditutup (P1).
 
 ## Pintu bersama
-`useKolomMuat` (lipat kolom) · `kendala_gudang.py` + `JendelaKendala` (putusan barang tidak sesuai) · `perubahanUang.js` (sinyal segar) ·
-`pdf_lampiran.py` (bagi lembar sesudah sidik isi). Tidak ada penjaga baru di `gate.sh`; pemeriksanya uji `test_GB_P1-E_*` dan uji layar.
+`useKolomMuat` · `kendala_gudang.py` + `JendelaKendala` · `perubahanUang.js` · `pdf_lampiran.py`. Pemeriksanya uji, bukan penjaga `gate.sh`.
 
 ## Bukti
-- Uji gagal dulu untuk X-1 (6 merah di kode lama), tabel (5 merah), dan G-9. Server sesudah digabung: 72 lulus (5 berkas P1-E dan 4
-  tetangga). Sebelum digabung 127 tetangga lain lulus; tidak diulang. Layar sesudah digabung: 343 lulus, lalu 94 lulus.
-- Peramban, admin, 28 layar pada 768, 1024, dan 1366: tidak ada tabel yang melewati tempatnya, kecuali `my-approvals` di 1024 (43 px,
-  kolom Nilai tertutup). Sudah dibetulkan di komponen (teks turun baris) dan **baru dicek dengan gaya yang disuntikkan**.
+- Uji P1-E merah di kode lama: taksiran 6, barang tidak sesuai 4, selisih bayar 2, syarat makloon 2, tabel 4. Uji cetakan tidak punya
+  bukti merah yang bersih (modulnya baru). Sesudah gabung terakhir: server 62 lulus, layar 85 lulus. Tetangga lain lulus sebelum itu.
+- Peramban, admin, 27 layar pada 768, 1024, dan 1366: tabel tidak melewati tempatnya, kecuali `my-approvals` di 1024 (43 px, kolom Nilai
+  tertutup). Sudah dibetulkan di komponen (teks turun baris), tetapi **baru dicek dengan gaya yang disuntikkan**, belum dibangun ulang.
 - Peramban HP 390: manajer memutus barang kurang sampai tersimpan; "Buat sample" membuka katalog dengan penandanya.
-- Penjaga hijau: `isian_angka`, `jendela_aman`, `ui_baku`, `role_label`, `entity_label`, `error_notice`, `ui_contrast`.
-- **Penjaga merah**: `approval_queues` 18 (16 sudah ada di pohon dasar, 2 dari pintu tagihan perbaikan P1-A), `home_kpi` 2, `line_scope`
-  1, `ui_standard` 109 (diukur sebelum digabung). Tiga yang terakhir sama dengan pohon dasar.
-- **Belum diuji**: `gate.sh`, uji penuh, dan K-3 (bayar pemasok) di peramban.
+- Penjaga hijau: `isian_angka`, `jendela_aman`, `ui_baku`, `role_label`, `error_notice`.
+- **Penjaga merah**: `approval_queues` 18 (16 sama dengan pohon dasar, 2 dari pintu tagihan perbaikan P1-A); `home_kpi` 2, `line_scope` 1,
+  `ui_standard` 109 sama dengan pohon dasar. Diukur sebelum gabung terakhir.
+- **Belum diuji**: `gate.sh`, uji penuh, K-3 (bayar pemasok) di peramban, dan layar sesudah P1-B ikut digabung.
 
 ## Keputusan bawaan (bisa diubah pemilik)
 - Barang tidak sesuai: yang memutus semua pemegang `wms.approve`; pilihan bawaannya "terima yang datang saja".
