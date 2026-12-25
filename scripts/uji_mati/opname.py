@@ -1,6 +1,7 @@
 """Titik mati dan balapan menyetujui opname (G7-T2 butir 1), dua PT di satu gudang uji.
     opname.py barang|roll [k,k,…]      server mati sebelum tulisan ke-k persetujuan
     opname.py balap barang|roll [n]    dua proses server: setujui bersamaan dengan setujui, hitung ulang, atau tolak
+    opname.py pindai [n]               roll diminta dihitung lagi: kiriman lama dari HP bersamaan dengan pindaian baru, lalu dua pindaian baru
 `barang` = per barang: potong beberapa roll, roll habis, dan roll lebih. `roll` = per roll: panjang beda sekaligus beda rak, roll
 habis, roll hilang, roll temuan, dan kode yang belum diisi (pindah ke opname hitung ulang)."""
 import itertools
@@ -133,7 +134,47 @@ def balap(jenis, n):
     return buruk
 
 
+def pindai(n):
+    """Baris yang diminta dihitung lagi hanya diisi satu pindaian yang dibuat sesudah diminta; stoknya belum tersentuh."""
+    tok("admin")
+    dua, buruk = [Server(), Server()], 0
+    for nama, lama in (("kiriman lama", True), ("pindaian baru", False)):
+        macam = {}
+        for _ in range(n):
+            c = tempat()
+            roll(c, "a", KSC, 50.0)
+            j, pagar, jawab = buka(c), threading.Barrier(2), [None, None]
+            isi = {"code": c["roll"]["a"].upper(), "bin_id": c["bin"][0]}
+            wajib(post(f"{j}/roll-scope", {"node_id": ""}), "potret")
+            wajib(post(f"{j}/roll-scans", {**isi, "measured_qty": 48}), "pindai")
+            mdb.inventory_rolls.update_one({"id": c["roll"]["a"]}, {"$set": {"length_remaining": 40.0, "updated_at": kini()}})
+            assert wajib(post(f"{j}/roll-finalize", {"reason": "hasil hitung sudah diperiksa"}), "minta hitung lagi")["recount"]
+            kepala = {"X-Idempotency-Auto": "true", "X-Antre-Detik": "3600"} if lama else {}
+
+            def satu(i, ukur, h, j=j, isi=isi, jawab=jawab, pagar=pagar):
+                pagar.wait()
+                jawab[i] = dua[i]("POST", f"{j}/roll-scans", {**isi, "measured_qty": ukur}, h2=h)
+            ts = [threading.Thread(target=satu, args=x) for x in ((0, 48 if lama else 39.0, kepala), (1, 39.5, {}))]
+            [t.start() for t in ts]
+            [t.join() for t in ts]
+            baris = mdb.cycle_count_sessions.find_one({"id": c["sid"]})["roll_count"]["scans"]
+            masuk = [i for i in (0, 1) if jawab[i][0] == 200 and not jawab[i][1].get("duplicate")]
+            ok = len(baris) == 1 and len(masuk) == 1 and "adjustment" not in baris[0] and baris[0]["measured_qty"] == (39.0, 39.5)[masuk[0]] \
+                and not (lama and masuk == [0]) and mdb.inventory_rolls.find_one({"id": c["roll"]["a"]})["length_remaining"] == 40.0
+            kode = tuple((x[0], bool(x[1].get("duplicate"))) for x in jawab)
+            macam[kode] = macam.get(kode, 0) + 1
+            buruk += not ok
+            if not ok:
+                print("BURUK", nama, pendek(jawab, 500), pendek(baris, 500), flush=True)
+        print(f"== pindai bersamaan dengan {nama}: {macam}", flush=True)
+    [s.tutup() for s in dua]
+    print(f"== pindai: {'LULUS' if not buruk else str(buruk) + ' BURUK'}", flush=True)
+    return buruk
+
+
 if __name__ == "__main__":
+    if sys.argv[1] == "pindai":
+        sys.exit(bool(pindai(int(sys.argv[2]) if sys.argv[2:] else 6)))
     if sys.argv[1] == "balap":
         sys.exit(bool(balap(sys.argv[2], int(sys.argv[3]) if sys.argv[3:] else 6)))
     hasil = tiap_titik("setujui opname per " + sys.argv[1], SIAP[sys.argv[1]], aksi, lihat, [int(x) for x in sys.argv[2].split(",")] if sys.argv[2:] else None)
