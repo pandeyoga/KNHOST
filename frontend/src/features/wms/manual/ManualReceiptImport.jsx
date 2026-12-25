@@ -465,7 +465,7 @@ export default function ManualReceiptImport({ warehouses = [], hidden = false, o
                           <td>{ptTeks || "—"}</td>
                           <td className="tabular-nums">{formatQty(nArtikel)}</td>
                           <td className="min-w-[200px]">
-                            <input className="field w-24 font-mono uppercase" data-testid={`bmm-impor-kode-${i}`}
+                            <input className="field w-24 font-mono" data-testid={`bmm-impor-kode-${i}`}
                               aria-label={`Kode singkat ${p.nama}`} aria-invalid={salah ? "true" : "false"}
                               value={kode[p.nama] || ""} maxLength={3} placeholder={p.kode_usulan || "ABC"} disabled={busy}
                               onChange={(e) => ubahKode(p.nama, e.target.value)} />
