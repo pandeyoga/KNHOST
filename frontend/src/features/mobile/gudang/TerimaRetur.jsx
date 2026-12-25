@@ -19,6 +19,7 @@ import { formatQty } from "../../../utils/formatters";
 import KotakPindai from "../pindai/KotakPindai";
 import usePindai, { samaKode } from "../pindai/usePindai";
 import PilihGudang, { useGudangKerja } from "./PilihGudang";
+import KembalikanRetur, { harusKembali } from "../../sales/returns/KembalikanRetur";
 import { ChipSaring, KartuKerja, Keadaan, Kemajuan, Rinci, Subhalaman, cocokCari, useMuat } from "./bagian";
 
 const BERJALAN = ["pending_approval", "approved", "inspecting", "inspected"];
@@ -26,7 +27,7 @@ const DI_GUDANG = ["received", "arrived"];
 const LEWAT = ["returned_to_customer", "lost", "not_returning"];
 const TUNTAS = ["qc_done", "done", "returned_to_customer", "not_returning", "lost"];
 /** Barangnya masih dikerjakan gudang; pada retur dua tahap, uang pelanggan bisa selesai lebih dulu daripada barangnya. */
-const berjalanDiGudang = (r) => BERJALAN.includes(r.status) || (r.flow === "qc2" && !TUNTAS.includes(r.goods_stage));
+const berjalanDiGudang = (r) => BERJALAN.includes(r.status) || (r.flow === "qc2" && !TUNTAS.includes(r.goods_stage)) || harusKembali(r);
 
 /** Roll satu retur dan di mana sekarang: `[{ id, no, produk, qty, unit, tahap, tempat }]`. */
 export function rollRetur(r) {
@@ -37,7 +38,7 @@ export function rollRetur(r) {
 export const sudahDiGudang = (x) => DI_GUDANG.includes(x.tahap);
 /** Barang lama yang kirimannya tidak mencatat nomor roll: tidak ada yang bisa dipindai, kedatangannya dicatat sekaligus. */
 const tanpaNomor = (r) => (r?.items || []).filter((it) => !(it.roll_ids || []).length);
-const tanpaNomorDitunggu = (r) => tanpaNomor(r).length > 0 && !r.goods_arrived_at;
+const tanpaNomorDitunggu = (r) => tanpaNomor(r).length > 0 && !r.goods_arrived_at && !harusKembali(r);
 const kalimatTanpaNomor = (r) => tanpaNomor(r).map((it) => `${formatQty(it.quantity_returned)} ${it.unit || ""} ${it.product_name || ""}, tanpa nomor roll`).join("; ");
 const ditunggu = (r) => tanpaNomorDitunggu(r) || rollRetur(r).some((x) => !sudahDiGudang(x) && !LEWAT.includes(x.tahap));
 
@@ -85,8 +86,9 @@ function Rincian({ awal, user, buka, onTutup }) {
       </KartuKerja>
       {sampai.length < rolls.length && kerja.gudang.length > 1 && <PilihGudang label="Diterima di gudang" nilai={kerja.id} onPilih={kerja.pilih} gudang={kerja.gudang} testId="hp-retur-gudang" />}
       <PosisiRetur posisi={r.posisi} />
+      {(sampai.length > 0 || !rolls.length) && <KembalikanRetur hp ret={r} user={user} onSelesai={() => m.muat({ quiet: true })} testId="hp-retur-kembalikan" />}
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-retur-galat" />
-      {tanpaNomor(r).length > 0 && (
+      {tanpaNomor(r).length > 0 && !harusKembali(r) && (
         <div className="m-card space-y-3 p-3" data-testid="hp-retur-tanpa-nomor"><p className="kn-hp-info">{kalimatTanpaNomor(r)}</p>
           {r.goods_arrived_at ? <p className="kn-hp-support">Sudah dicatat sampai di gudang.</p>
             : can(user?.permissions, "sales_return", "update") || (!rollRetur(r).length && can(user?.permissions, "wms", "scan")) ? <Button jenis="utama" className="btn-touch btn-primary-cta w-full" sibuk={sibuk} onClick={barangSampai} testId="hp-retur-sampai">Barang sudah sampai</Button>
@@ -106,7 +108,7 @@ function Rincian({ awal, user, buka, onTutup }) {
           })}
         </div>}
       </Keadaan>
-      {rolls.length > 0 && sampai.length === rolls.length && <p className="notice-bar success" data-testid="hp-retur-lengkap">Semua roll sudah di gudang. Berikutnya petugas mutu yang memeriksa.</p>}
+      {rolls.length > 0 && sampai.length === rolls.length && <p className="notice-bar success" data-testid="hp-retur-lengkap">Semua roll sudah di gudang. {harusKembali(r) ? "Returnya ditolak, jadi barangnya harus dikembalikan ke pelanggan." : "Berikutnya petugas mutu yang memeriksa."}</p>}
       {m.data && <ReturnTimeline ret={r} ringkas posisi={false} />}
     </Subhalaman>
   );

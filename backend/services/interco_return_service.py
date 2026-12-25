@@ -41,6 +41,7 @@ from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + 
 from services import gl_service
 from services import interco_service as ics
 from services import roll_cost_history as _cost_history
+from services.roll_state import TIDAK_DITAHAN
 
 EPS = 0.01
 COLL = "interco_returns"
@@ -96,7 +97,7 @@ async def _candidate_rolls(owner_entity_id: str, product_id: str) -> List[Dict[s
         return []
     rolls = await db.inventory_rolls.find(
         {"product_id": product_id, "owner_entity_id": owner_entity_id,
-         "status": "available", "length_remaining": {"$gt": 0}},
+         "status": "available", **TIDAK_DITAHAN, "length_remaining": {"$gt": 0}},
         {"_id": 0, "id": 1, "roll_no": 1, "lot": 1, "grade": 1,
          "length_remaining": 1, "unit": 1, "warehouse_id": 1, "origin_type": 1,
          "return_id": 1, "condition": 1, "unit_cost": 1, "created_at": 1}).to_list(5000)

@@ -75,8 +75,10 @@ async def nyala_lagi(db, menit=11):
     await db.return_transit_values.update_many({"gl_status": "pending"}, {"$set": {"updated_at": lalu, "created_at": lalu}})
     await db.journal_entries.update_many({"reversed_claim_at": {"$exists": True}}, {"$set": {"reversed_claim_at": lalu}})
     await db.customers.update_many({"saga_lock": {"$exists": True}}, {"$set": {"saga_lock.started_at": lalu}})
-    for nama in ("niat_transaksi", "store_credit_redemptions"):
-        await db[nama].update_many({"gl_status": "pending"}, {"$set": {"updated_at": lalu, "created_at": lalu}})
+    await db.store_credit_redemptions.update_many({"gl_status": "pending"}, {"$set": {"updated_at": lalu, "created_at": lalu}})
+    async for n in db.niat_transaksi.find({}, {"_id": 0, "id": 1, "created_at": 1}):      # semuanya mundur bersama: urutannya tetap
+        dulu = (datetime.fromisoformat(n["created_at"]) - timedelta(minutes=menit)).isoformat()
+        await db.niat_transaksi.update_one({"id": n["id"]}, {"$set": {"created_at": dulu, "updated_at": dulu}})
 
 
 async def lihat(db, rid):
@@ -109,16 +111,16 @@ async def lihat(db, rid):
             "timpang": timpang, "pelanggan_terkunci": bool((await db.customers.find_one({"id": d["customer_id"]})).get("saga_lock"))}
 
 
-async def tiap_titik(db, mesin, siapkan, aksi, lanjut, tiap=1, lihat=lihat):
+async def tiap_titik(db, mesin, siapkan, aksi, lanjut, tiap=1, lihat=lihat, minimal=5):
     """`aksi(c)` = permintaan yang mati di tengah; `lanjut(c)` = kelanjutannya (penyapu, atau orangnya menekan lagi).
-    `tiap` = jarak antar titik (semua titiknya dicoba di MongoDB asli lewat `scripts/uji_mati/retur.py`)."""
+    `minimal` = jumlah tulisan yang diharapkan, `tiap` = jarak antar titik (semua titiknya dicoba di MongoDB asli lewat `scripts/uji_mati/retur.py`)."""
     assert (await aksi(await siapkan())).status_code == 200      # lot dan urutan nomor lahir di sini, bukan saat dihitung
     c = await siapkan()
     belum = await lihat(db, c["id"])
     st, teks = await jalankan(mesin, lambda: aksi(c))
     assert st == 200, teks
     utuh, banyak, rusak = await lihat(db, c["id"]), mesin["n"], []
-    assert utuh != belum and banyak >= 5
+    assert utuh != belum and banyak >= minimal
     for k in range(1, banyak + 1, tiap):
         c = await siapkan()
         st, teks = await jalankan(mesin, lambda: aksi(c), k)

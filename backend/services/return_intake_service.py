@@ -350,16 +350,13 @@ async def mulai_tolak(ret: Dict[str, Any], roll_ids: Optional[List[str]], actor:
 
 
 async def tuntaskan_tolak(n: Dict[str, Any], ret: Dict[str, Any]) -> Dict[str, Any]:
-    """Penolakannya sudah tercatat: karantina retur rollnya dibalik, jurnal ongkirnya dibatalkan bila seluruh returnya ditolak
-    (GL-01), tahap barangnya mengikuti. Aman diulang."""
+    """Penolakannya sudah tercatat: karantina retur rollnya dibalik, tahap barangnya mengikuti. Aman diulang. Ongkirnya diurus
+    `ongkir_retur_niat.penolakan`."""
     from services import niat
-    from services import return_logistics_service as _rl
     from services import return_qc2_flow as _qc2
     isi = n["isi"]
     try:
         rev = await reverse(ret, isi["roll_ids"], isi["by"], isi["why"])
-        if ret.get("status") == "rejected":
-            await _rl.reverse_all(ret, f"Retur {ret.get('number', '')} ditolak", {"name": isi["by"]})
         if _qc2.is_qc2(ret):   # RQC-T3 — barang yang dipegang KN menunggu dikembalikan; roll tertolak tidak ditunggu lagi
             ret["goods_stage"] = await _qc2.refresh_goods_stage(ret["id"])
         await niat.tutup(n)

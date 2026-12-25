@@ -73,9 +73,15 @@ DECIDABLE_STATUSES = pas.DECIDABLE_STATUSES
 # ─── Helpers ─────────────────────────────────────────────────────────────────
 # Definisi tanggal / keberlakuan / field turunan hidup di `price_approval_service`
 # (SATU sumber). Alias di bawah menjaga pemanggilan lama di berkas ini tetap jalan.
-_norm_until = pas.norm_until
 _is_active_approval = pas.is_active
 _decorate = pas.decorate
+
+
+def _norm_until(nilai: Optional[str]) -> str:
+    try:
+        return pas.norm_until(nilai)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 async def _resolve_entity(payload_entity: str, customer: Dict[str, Any]) -> str:
@@ -244,6 +250,7 @@ async def create_price_approval(payload: PriceApprovalCreate, request: Request) 
     if not product:
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
     req_price = harga_khusus(payload.requested_price)
+    berlaku_sampai = _norm_until(payload.valid_until)
     entity_id = await _resolve_entity(payload.entity_id, customer)
     # Cek UI UAT v3 (S4) — lingkup "pesanan" tanpa SO tidak pernah bisa dipakai (SO lain menolaknya), jadi pengajuan
     # sebelum SO ada = harga langganan. Harga untuk satu pesanan diajukan dari SO-nya.
@@ -269,7 +276,7 @@ async def create_price_approval(payload: PriceApprovalCreate, request: Request) 
         customer=customer, product=product, entity_id=entity_id,
         requested_price=req_price, requester=user,
         min_quantity=payload.min_quantity or 0, reason=payload.reason or "",
-        valid_until=payload.valid_until or "", status=status,
+        valid_until=berlaku_sampai, status=status,
         scope=lingkup,   # Cek UI UAT v3 (S4) — lihat `lingkup` di atas
         so_id=payload.so_id or "",
         override=bool(payload.override), source=pas.SOURCE_SALES,
@@ -324,7 +331,7 @@ async def patch_price_approval(approval_id: str, payload: GenericPatch, request:
         elif k == "min_quantity":
             data[k] = round(float(v or 0), 2)
         elif k == "valid_until":
-            data[k] = _norm_until(str(v))
+            data[k] = _norm_until(v)
         else:
             data[k] = (str(v) or "").strip()
     if not data:

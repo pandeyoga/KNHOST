@@ -215,13 +215,15 @@ async def _assert_cancellable(order: Dict[str, Any]) -> None:
         raise HTTPException(status_code=409, detail="Order tidak bisa dibatalkan (sudah terkirim sebagian/penuh atau terminal)")
     # P16 (SALE-03) — Faktur Pajak aktif sudah/akan dilaporkan (NSFP); membatalkan SO diam-diam
     # meninggalkan PPN Keluaran tanpa transaksi. Batalkan Faktur Pajaknya dulu (beralasan).
-    fkt = await db.tax_invoices.find_one({"order_id": order["id"], "status": {"$ne": "batal"}},
+    fkt = await db.tax_invoices.find_one({"order_id": order["id"], "status": {"$ne": "batal"}, "trigger": {"$ne": "ongkir"}},
                                          {"_id": 0, "number": 1})
     if fkt:
         raise HTTPException(status_code=409, detail=(
             f"Pesanan ini sudah punya Faktur Pajak aktif ({fkt.get('number')}). "
             "Batalkan Faktur Pajak tersebut dulu (menu Faktur Pajak → Batalkan, alasan wajib), "
             "lalu batalkan pesanan."))
+    from services import ongkir_nota
+    await ongkir_nota.periksa_batal_pesanan(order)   # G4-A — tagihan ongkirnya ikut dibalik, kecuali sudah dibayar/berfaktur
 
 
 async def execute_cancel(order_id: str, actor: Dict[str, Any], reason: str, request_id: str = "") -> Dict[str, Any]:
@@ -299,6 +301,8 @@ async def _jalankan_batal(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[
     if pengganti:
         from services import return_replacement_service as rpl
     if order["status"] != "cancelled":
+        from services import ongkir_nota   # G4-A — tagihan ongkir truk yang gagal dibalik SEBELUM pesanan mati; gagal = tidak jadi batal
+        await ongkir_nota.balik_untuk_pesanan(order, reason, actor)
         if pengganti:   # G6-C — saldo retur kembali SEBELUM pesanan mati; gagal = tidak jadi batal
             await rpl.kembalikan_saldo(order, "dibatalkan", actor)
         result = await _transition(order_id, [n["dari"]], "cancelled", actor["name"], "order_cancelled",

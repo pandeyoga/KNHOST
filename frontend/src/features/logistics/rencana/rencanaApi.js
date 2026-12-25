@@ -35,6 +35,11 @@ export const catatJemput = (id, returnId, { hasil, catatan = "", file = null }) 
   if (file) fd.append("file", file);
   return data(axios.post(`${L}/perjalanan/${id}/jemput/${returnId}`, fd, { headers: { "Content-Type": "multipart/form-data" } }));
 };
+/** Sopir: barang retur yang ditolak di jalan sudah diserahkan lagi ke pelanggan, berfoto. */
+export const kembalikanJemput = (id, returnId, { catatan = "", file }) => {
+  const fd = new FormData(); fd.append("catatan", catatan); fd.append("file", file);
+  return data(axios.post(`${L}/perjalanan/${id}/jemput/${returnId}/kembalikan`, fd, { headers: { "Content-Type": "multipart/form-data" } }));
+};
 export const simpanEkspedisi = (id, isi) => data(id ? axios.patch(`${L}/ekspedisi/${id}`, isi) : axios.post(`${L}/ekspedisi`, isi));
 export const daftarKendaraan = () => data(axios.get(`${L}/kendaraan`, { params: { aktif: true } }));
 export const daftarSopir = () => data(axios.get(`${L}/drivers`));

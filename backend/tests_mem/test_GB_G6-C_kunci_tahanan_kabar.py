@@ -84,6 +84,45 @@ async def test_G6C4_tolak_terputus_ongkirnya_ikut_dibalik(klien, kepala_admin, d
     await tiap_titik(db, mesin, siapkan, lambda c: tolak(klien, kepala_admin, c["id"]), disapu, lihat=lihat_tolak)
 
 
+async def test_G6C4_ditolak_tetapi_beres_rollnya_gagal_ongkirnya_tetap_diurus(klien, kepala_admin, db, monkeypatch, retur):      # noqa: F811
+    """Penolakannya sudah tersimpan, lalu membereskan rollnya galat: ongkirnya tidak boleh dianggap "tidak jadi ditolak"."""
+    from services import niat, return_intake_service
+    c = await retur(diterima=True, ongkir=90_000)
+
+    async def galat(*_a, **_k):
+        raise ValueError("roll sedang dipakai")
+    with monkeypatch.context() as m:
+        m.setattr(return_intake_service, "reverse", galat)
+        await tolak(klien, kepala_admin, c["id"])
+    assert (await db.sales_returns.find_one({"id": c["id"]}))["status"] == "rejected"
+    async for n in db.niat_transaksi.find({"doc_id": c["id"], "gl_status": {"$in": ["pending", "failed"]}}, {"_id": 0}):
+        await niat.lanjutkan(n["id"], paksa=True)
+    assert await ongkir_berlaku(db, c["id"]) == 0
+    assert {r["status"] async for r in db.inventory_rolls.find({"id": {"$in": c["roll"]}})} == {"delivered"}
+    assert not await db.niat_transaksi.count_documents({"doc_id": c["id"], "gl_status": {"$in": ["pending", "failed"]}})
+
+
+async def test_G6C4_barang_retur_ditolak_yang_dititip_di_gudang_tidak_masuk_stok(klien, kepala_admin, db, dunia, mesin, retur):      # noqa: F811
+    """Returnya ditolak di jalan, barangnya diterima dulu di gudang, servernya mati: diteruskan tanpa menjadikannya stok kita."""
+    async def siapkan():
+        c = await retur()
+        await ambil(klien, kepala_admin, c["id"], c["roll"])
+        assert (await tolak(klien, kepala_admin, c["id"])).status_code == 200
+        return c
+
+    async def aksi(c):
+        return await klien.post(f"/api/sales-returns/{c['id']}/journey/scan", headers=kepala_admin, json={
+            "stage": "received", "codes": c["roll"], "warehouse_id": dunia["gdj"]})
+
+    async def lihat_titipan(db, rid):
+        d = await db.sales_returns.find_one({"id": rid})
+        rolls = await db.inventory_rolls.find({"$or": [{"id": {"$in": list(d["roll_locations"])}}, {"return_intake.return_id": rid}]}).to_list(9)
+        return {"pindai": sum(e["stage"] == "received" for e in d["journey_events"]), "roll": sorted(r["status"] for r in rolls),
+                "kabar": len(await kabar(db, d["number"], "tiba di")),
+                "niat": await db.niat_transaksi.count_documents({"doc_id": rid, "gl_status": {"$in": ["pending", "failed"]}})}
+    await tiap_titik(db, mesin, siapkan, aksi, disapu, lihat=lihat_titipan, minimal=3)
+
+
 # ═══ Kabar ═══════════════════════════════════════════════════════════════════════════════════════════════════════════
 @pytest.mark.parametrize("tahap", ["received", "arrived"])
 async def test_G6C4_pindai_yang_diteruskan_tetap_berkabar_satu_kali(klien, kepala_admin, db, dunia, mesin, retur, tahap):      # noqa: F811
@@ -137,7 +176,8 @@ async def test_G6C4_retur_ditolak_roll_ditahannya_ikut_kembali(klien, kepala_adm
 
 
 async def test_G6C4_roll_pengganti_ditahan_tidak_kembali_tersedia(klien, h_sales, kepala_admin, db, dunia):      # noqa: F811
-    """Pengganti dibatalkan selagi rollnya ditahan gudang: rollnya mendarat di Ditahan, pengganti berikutnya memakai roll lain."""
+    """Roll pesanan pengganti ditahan gudang: rollnya mendarat di Ditahan dan pesanannya langsung memakai roll lain (aturan G3-C putaran 5;
+    dulu tetap dipesan sampai penggantinya batal). Penggantinya dibatalkan: yang ditahan tetap Ditahan, pengganti berikutnya tidak memakainya."""
     from services.roll_service import rebuild_balance
     asal = await db.inventory_rolls.find_one({"id": dunia["rolls"]["RX"]["id"]}, {"_id": 0})
     await db.inventory_rolls.insert_many([{**asal, "id": uid("roll"), "roll_no": uid("STOK"), "status": "available", "length": 40.0, "length_initial": 40.0,
@@ -156,7 +196,9 @@ async def test_G6C4_roll_pengganti_ditahan_tidak_kembali_tersedia(klien, h_sales
         return sid, await db.inventory_rolls.find_one({"reserved_ref.id": sid}, {"_id": 0})
     sid, roll = await ganti()
     await rh.pasang(roll["id"], rh.GUDANG, "Label meragukan", UJI)
-    assert (await db.inventory_rolls.find_one({"id": roll["id"]}))["status"] == "reserved"
+    assert (await db.inventory_rolls.find_one({"id": roll["id"]}))["status"] == "blocked"
+    kini = await db.inventory_rolls.find({"reserved_ref.id": sid}, {"_id": 0}).to_list(5)
+    assert len(kini) == 1 and kini[0]["id"] != roll["id"] and kini[0]["status"] == "reserved"
     b = await klien.post(f"/api/sales-orders/{sid}/cancel", headers=kepala_admin, json={"reason": "salah pilih"})
     assert b.status_code == 200, b.text
     assert (await db.inventory_rolls.find_one({"id": roll["id"]}))["status"] == "blocked"

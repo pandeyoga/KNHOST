@@ -52,6 +52,15 @@ def _boleh_diurus(doc: Dict[str, Any], actor: Dict[str, Any]) -> bool:
     return not own_scoped(actor) or owns_now(actor, doc.get("driver_user_id"))
 
 
+async def _balas(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Satu pengiriman seperti yang boleh dibaca akun ini. Pintu baca dan semua pintu tulis menjawab lewat sini, jadi yang
+    disembunyikan saat dibuka tidak ikut di jawaban sesudah disimpan (`verify_scope_guard`)."""
+    from services import ongkir_service
+    isi, = await tugas_sopir.tanpa_biaya([doc], actor)
+    return {**lg.redact_for(isi, await lg.boleh_lihat_kode_ambil(actor)), "boleh_diurus": _boleh_diurus(doc, actor),
+            "bisa_catat_ongkir": ongkir_service.bisa_dicatat(doc)}
+
+
 def _guard_driver_write(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
     """P1-1 — sopir hanya boleh MENULIS (foto/posisi/tahapan/serah terima) pada pengiriman yang ditugaskan padanya.
     Melihat daftar & detail tetap seluas entitas (keputusan pemilik 2026-09-02), kecuali pengaturan
@@ -317,15 +326,14 @@ async def create_delivery(payload: DeliveryCreateIn, request: Request) -> Dict[s
         raise HTTPException(status_code=400, detail=str(e))
     await audit(actor["name"], "logistics_create", lg.COLL, doc["id"],
                 {"number": doc["number"], "shipments": doc["shipment_nos"], "mode": doc["mode"]})
-    return lg.redact_for(doc, await lg.boleh_lihat_kode_ambil(actor))
+    return await _balas(doc, actor)
 
 
 @router.get("/deliveries/{delivery_id}")
 async def get_delivery(delivery_id: str, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "logistics", "view")
     ctx = await entity_ctx(request)
-    doc, = await tugas_sopir.tanpa_biaya([await _guard(delivery_id, ctx)], actor)
-    return {**lg.redact_for(doc, await lg.boleh_lihat_kode_ambil(actor)), "boleh_diurus": _boleh_diurus(doc, actor)}
+    return await _balas(await _guard(delivery_id, ctx), actor)
 
 
 @router.post("/deliveries/{delivery_id}/pickup-handover")
@@ -343,7 +351,7 @@ async def pickup_handover(delivery_id: str, payload: PickupHandoverIn, request: 
         raise HTTPException(status_code=400, detail=str(e))
     await audit(actor["name"], "logistics_pickup_handover", lg.COLL, delivery_id,
                 {"from": before.get("status"), "picker_name": payload.picker_name, "picker_id_no": payload.picker_id_no})
-    return lg.redact_for(doc, await lg.boleh_lihat_kode_ambil(actor))
+    return await _balas(doc, actor)
 
 
 @router.patch("/deliveries/{delivery_id}")
@@ -356,7 +364,7 @@ async def update_delivery(delivery_id: str, payload: DeliveryUpdateIn, request: 
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     await audit(actor["name"], "logistics_update", lg.COLL, delivery_id, payload.model_dump(exclude_unset=True))
-    return doc
+    return await _balas(doc, actor)
 
 
 @router.post("/deliveries/{delivery_id}/photos")
@@ -410,7 +418,7 @@ async def add_position(delivery_id: str, payload: PositionIn, request: Request) 
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     await audit(actor["name"], "logistics_position", lg.COLL, delivery_id, {"location": payload.location})
-    return doc
+    return await _balas(doc, actor)
 
 
 @router.delete("/deliveries/{delivery_id}/positions/{pos_id}")
@@ -441,4 +449,4 @@ async def transition(delivery_id: str, payload: TransitionIn, request: Request) 
         raise HTTPException(status_code=400, detail=str(e))
     await audit(actor["name"], "logistics_status", lg.COLL, delivery_id,
                 {"from": before.get("status"), "to": payload.to}, reason=payload.reason or payload.note or "")
-    return doc
+    return await _balas(doc, actor)

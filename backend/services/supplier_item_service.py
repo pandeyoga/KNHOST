@@ -533,6 +533,7 @@ _IMPOR_WARNA = {"product_id", "supplier_color_code", "internal_color_code"}   # 
 def _angka_impor(row: Dict[str, str], currency: str) -> Dict[str, Any]:
     """Kolom angka yang berisi. `ValueError` berkalimat bila tidak sah."""
     from services import impor_master as impor
+    from services.csv_money import RupiahMeragukan
     out: Dict[str, Any] = {}
     if (t := impor.isian(row, "conv_factor")):
         try:
@@ -544,6 +545,8 @@ def _angka_impor(row: Dict[str, str], currency: str) -> Dict[str, Any]:
     if (t := impor.isian(row, "last_price")):
         try:   # rupiah: satu cara baca dengan impor lain ("68.000" = 68000); mata uang lain memakai titik desimal
             out["last_price"] = round(impor.uang(t) if currency.upper() == "IDR" else parse_decimal(t, 2), 2)
+        except RupiahMeragukan:
+            raise
         except ValueError as exc:
             raise ValueError(f"Harga tidak valid ('{t}').") from exc
         if out["last_price"] < 0:

@@ -525,8 +525,8 @@ def parse_csv(text: str) -> Tuple[List[Dict[str, Any]], List[str]]:
             continue                      # tanpa harga = tidak diubah
         try:
             price = _parse_money(cells[2])
-        except ValueError:
-            errors.append(f"Baris {i}: harga '{cells[2]}' bukan angka.")
+        except ValueError as exc:
+            errors.append(f"Baris {i}: harga '{cells[2]}' {exc}.")
             continue
         rows.append({"baris": i, "sku": sku, "sell_price": price,
                      "valid_from": (cells[3].strip() if len(cells) > 3 else ""),
@@ -580,7 +580,7 @@ async def import_rows(entity_id: str, customer_id: str, rows: List[Dict[str, Any
             else:
                 applied += 1
         except ValueError as exc:
-            errors.append(f"SKU '{sku}': {exc}")
+            errors.append(f"Baris {r.get('baris') or i} (SKU '{sku}'): {exc}")
     return catat.ke({"applied": applied, "pending": pending,
                      "skipped": len(rows) - applied - pending - catat.tidak_berubah, "errors": errors[:50],
                      "total_rows": len(rows)})

@@ -257,3 +257,9 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   Penjaga: `scripts/guardrails/verify_samar_berkas.py`.
 - **INV-KOREKSI-RETUR-01 — koreksi harga hanya mengenai barang yang masih ditagih** (`services/koreksi_sesudah_retur.py`, G6-B): barang yang uang
   returnya sudah dihitung tidak ikut; retur yang belum diproses memakai harga baru. Penjaga: `tests_mem/test_GB_G6-B_retur_koreksi.py`.
+- **INV-TOLAK-PESANAN-01 — roll yang ditahan tidak bisa masuk pesanan, dan roll pesanan yang ditahan tidak berangkat tanpa keputusan** (G3-C
+  putaran 5): syaratnya satu, `roll_state.TIDAK_DITAHAN`/`ditahan`; akibatnya diurus `services/roll_ditolak_pesanan.py`. Penjaga:
+  `scripts/guardrails/verify_hak_roll.py` dan `tests_mem/test_GB_G3-C_*`.
+- **INV-HRG-01 — harga jual hanya disimpan dengan tanggal yang terbaca, dan harga yang diubah lewat impor benar-benar berlaku** (G2-D putaran 4).
+  Satu pembaca tanggal `services/baca_tanggal.py`, satu pembaca rupiah `csv_money.py`. Penjaga: `scripts/integrity_harga.py` (dipanggil
+  `verify_data_integrity`).

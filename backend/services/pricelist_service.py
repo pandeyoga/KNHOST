@@ -18,19 +18,15 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from db import db
 from core_utils import new_id, now_iso, safe_doc
+from services.baca_tanggal import batas_berlaku
 from services.book_date import tanggal_buku
 
 PREFIX = "epr"
 
 
 def _norm_dt(value: Optional[str], end_of_day: bool = False) -> str:
-    """Normalisasi tanggal: 'YYYY-MM-DD' → awal/akhir hari UTC. Kosong → ''."""
-    v = (value or "").strip()
-    if not v:
-        return ""
-    if len(v) == 10 and v.count("-") == 2:
-        return f"{v}T23:59:59+00:00" if end_of_day else f"{v}T00:00:00+00:00"
-    return v
+    """Isian masa berlaku → batas hari (`baca_tanggal.batas_berlaku`). Kosong → ''; tidak terbaca → `ValueError`."""
+    return batas_berlaku(value, akhir_hari=end_of_day, nama="Tanggal berlaku sampai" if end_of_day else "Tanggal berlaku dari")
 
 
 # Penanda batas hari dari isian tanggal saja (`_norm_dt`, `price_approval_service.norm_until`).
@@ -409,8 +405,8 @@ def parse_csv(text: str) -> Tuple[List[Dict[str, Any]], List[str]]:
             continue                          # tanpa harga = tidak diubah
         try:
             price = parse_money(price_cell)
-        except ValueError:
-            errors.append(f"Baris {i}: harga '{price_cell}' bukan angka.")
+        except ValueError as exc:
+            errors.append(f"Baris {i}: harga '{price_cell}' {exc}.")
             continue
         rows.append({"baris": i, "sku": sku, "sell_price": price,
                      "valid_from": (cells[4].strip() if len(cells) > 4 else ""),
@@ -456,6 +452,6 @@ async def import_rows(entity_id: str, rows: List[Dict[str, Any]],
             applied += 1
             catat.ubah(r.get("baris") or i, sku, p.get("name") or "", kini or {}, ubah)
         except ValueError as exc:
-            errors.append(f"SKU '{sku}': {exc}")
+            errors.append(f"Baris {r.get('baris') or i} (SKU '{sku}'): {exc}")
     return catat.ke({"applied": applied, "skipped": len(rows) - applied - catat.tidak_berubah,
                      "errors": errors[:50], "total_rows": len(rows)})

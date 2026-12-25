@@ -74,6 +74,16 @@ async def _keep_pending(user: Dict[str, Any], ctx, pilihan: str) -> Hasil:
             "search_fields": ["number", "customer_name", "sales_name", "items.product_name", "items.sku"]}
 
 
+def _posisi(jenis: str) -> Callable[..., Awaitable[Hasil]]:
+    """G4-B — saringan "Posisi" daftar retur jual dan retur beli (`a` atau `a,b`)."""
+    async def bangun_posisi(_user: Dict[str, Any], _ctx, pilihan: str) -> Hasil:
+        from services.posisi_retur import PILIHAN
+        from services.posisi_retur_saring import saringan
+        nama = [PILIHAN[jenis][k] for k in pilihan.split(",")]      # KeyError bila tidak dikenal
+        return {"query": saringan(jenis, pilihan), "text": f"Posisi: {', '.join(nama)}"}
+    return bangun_posisi
+
+
 #: (nama saringan, dataset) → pembangun kueri.
 SARINGAN: Dict[Tuple[str, str], Callable[..., Awaitable[Hasil]]] = {
     ("penjualan_saya", "sales_orders"): _pesanan_saya,
@@ -83,6 +93,8 @@ SARINGAN: Dict[Tuple[str, str], Callable[..., Awaitable[Hasil]]] = {
     ("prospek_diam", "crm_leads"): _prospek_diam,        # G6-D
     ("kunjungan_sales", "sales_visits"): _kunjungan_sales,   # G6-D
     ("keep_pending", "sales_orders"): _keep_pending,         # G5-C
+    ("posisi", "sales_returns"): _posisi("sales_return"),    # G4-B
+    ("posisi", "purchase_returns"): _posisi("purchase_return"),
 }
 
 
