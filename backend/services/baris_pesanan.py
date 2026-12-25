@@ -90,6 +90,12 @@ def keluar(items: List[Dict[str, Any]], product_id: Any, jumlah: float, line_id:
     return out
 
 
+def ukuran_turun(items: List[Dict[str, Any]], product_id: Any, jumlah: float, line_id: Any = "") -> List[Tuple[Dict[str, Any], float]]:
+    """[(baris, pengurangannya)] bila barang itu jadi dipesan `jumlah` lebih sedikit. Isinya belum diubah."""
+    isi = _dahulukan(baris({"items": items}, product_id), line_id)
+    return [(it, q) for (_lid, it), q in zip(isi, _bagi(jumlah, [dasar(it) for _, it in isi])) if q > 0]
+
+
 def pending_milik(backorders: Iterable[Dict[str, Any]], product_id: Any, line_id: Any) -> Optional[Dict[str, Any]]:
     """Baris Pending yang masih terbuka milik baris itu; yang tidak ber-id = data lama, yang pertama."""
     buka = [b for b in backorders if b.get("product_id") == product_id and b.get("status") not in ("fulfilled", "closed")]
@@ -186,6 +192,19 @@ def kiriman_ke_baris(order: Dict[str, Any], kiriman: Iterable[Dict[str, Any]]) -
                     batas[lid] = round(batas[lid] - q, 4)
         out[s.get("id") or ""] = [(per[lid], q) for lid, q in isi.items()]
     return out
+
+
+def nilai_kiriman(order: Dict[str, Any], kiriman: Iterable[Dict[str, Any]], satu: Dict[str, Any], nilai: float) \
+        -> List[Tuple[Optional[Dict[str, Any]], float, float]]:
+    """[(baris, jumlah, nilai)] surat jalan `satu` yang seluruhnya bernilai `nilai`; jumlah dan nilainya habis terbagi."""
+    from services.gl_service import _order_line_total
+    from services.incentive_facts import bagi_bobot
+    pid, qty = satu.get("product_id"), float(satu.get("qty") or 0)
+    keluar = per_kiriman(order, kiriman, satu) if kembar(order, pid) else []
+    if not keluar:
+        return [(next((i for i in order.get("items") or [] if i.get("product_id") == pid), None), qty, nilai)]
+    harga = [_order_line_total(it) * q / dasar(it) for it, q in keluar]
+    return [(it, n, v) for (it, _q), n, v in zip(keluar, bagi_bobot(qty, [q for _, q in keluar]), bagi_bobot(nilai, harga))]
 
 
 def sebagian(it: Dict[str, Any], q: float) -> Dict[str, Any]:

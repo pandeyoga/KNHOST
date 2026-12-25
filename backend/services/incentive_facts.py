@@ -43,6 +43,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from core_utils import from_cents, now_iso, to_cents
 from db import db
+from services import baris_pesanan   # P1-G
 
 logger = logging.getLogger(__name__)
 
@@ -191,21 +192,6 @@ def _shipment_cost(sh: Dict[str, Any], item: Optional[Dict[str, Any]], qty: floa
     return round(_f((item or {}).get("unit_cost")) * qty, 2)
 
 
-def _baris_kiriman(so: Dict[str, Any], sh: Dict[str, Any], shipments: List[Dict[str, Any]],
-                   rev: float) -> List[Tuple[Optional[Dict[str, Any]], float, float, float]]:
-    """[(baris pesanan, jumlah, nilai, biaya)] satu surat jalan. P1-G — barang di beberapa baris dibagi ke barisnya."""
-    from services import baris_pesanan
-    from services import gl_service as gl
-    it, qty = gl._order_item_for(so, sh.get("product_id", "")), _f(sh.get("qty"))
-    keluar = baris_pesanan.per_kiriman(so, shipments, sh) if baris_pesanan.kembar(so, sh.get("product_id", "")) else None
-    if not keluar:
-        return [(it, qty, rev, _shipment_cost(sh, it, qty))]
-    jumlah = [q for _, q in keluar]
-    return [(b, round(qty * q / sum(jumlah), 4), net, cost) for (b, q), net, cost in zip(
-        keluar, bagi_bobot(rev, [gl._order_line_total(b) * q / baris_pesanan.dasar(b) for b, q in keluar]),
-        bagi_bobot(_shipment_cost(sh, keluar[0][0], qty), jumlah))]
-
-
 def _revenue_date_legacy(so: Dict[str, Any]) -> Any:
     """Tanggal jurnal per pesanan tanpa surat jalan (`gl_service._revenue_date`)."""
     if so.get("delivered_at"):
@@ -258,7 +244,9 @@ def shipment_rows(so: Dict[str, Any], *, customer: Dict[str, Any], users: Dict[s
             if rev <= EPS:
                 continue
             done = round(done + rev, 2)
-            for it, qty, net, cost in _baris_kiriman(so, sh, shipments, rev):
+            bagian = baris_pesanan.nilai_kiriman(so, shipments, sh, rev)
+            biaya = bagi_bobot(_shipment_cost(sh, bagian[0][0], _f(sh.get("qty"))), [q for _, q, _ in bagian])
+            for (it, qty, net), cost in zip(bagian, biaya):
                 rows += _ship_rows("kirim", sh["id"], sh.get("shipment_no") or "", so, customer, attrs, it,
                                    _item_index(so, it), net=net, qty=qty, cost=cost,
                                    date_wib=_date(sh.get("created_at")), gen=gen, built=built, barang=_barang(it))

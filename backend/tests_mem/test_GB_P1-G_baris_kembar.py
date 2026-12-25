@@ -114,6 +114,35 @@ async def test_roll_ditolak_mutu_mengurangi_barisnya(klien, db, h, siap, panjang
     assert await _angka(db, oid) == mau
 
 
+async def test_koreksi_pesanan_tidak_menggandakan_alokasi(klien, db, h, siap):
+    """Alamat atau cara kirim berubah: alokasi disusun ulang. Dulu 110 yard yang dipegang tercatat di KEDUA baris (220)."""
+    from services import alokasi_pesanan as ap, so_override_service as sov
+    oid = await _dua_baris(klien, db, h, siap, 60, 50, 30, stok=(60, 50))
+    so = await db.sales_orders.find_one({"id": oid}, {"_id": 0})
+    items = [dict(i) for i in so["items"]]
+    s = await sov._susun_alokasi(await ap.dari_pesanan(so), so, items, {siap["pid"]}, "Uji")
+    assert [(i["reserved_qty"], i["backorder_qty"]) for i in items] == [(60, 0), (50, 0), (0, 30)]
+    assert (sum(a["quantity"] for a in s["allocations"]), [(b["line_id"], b["backorder_qty"]) for b in s["backorders"]]) == (110, [(f"{siap['pid']}#3", 30)])
+    apa_adanya = [{"product_id": siap["pid"], "quantity": q, "price": i["price"]} for q, i in zip((60, 50, 30), so["items"])]
+    assert sov._plan_lines(so, apa_adanya)[1:] == ({}, [], [])       # layar mengirim semua baris; dulu terbaca sebagai perubahan jumlah
+    for ubah in ({"quantity": 45}, {"remove": True}, {"price": 1.0}):
+        with pytest.raises(sov.OverrideError, match="dua baris pesanan ini"):
+            sov._plan_lines(so, [apa_adanya[0], {**apa_adanya[1], **ubah}])
+
+
+async def test_barang_kurang_di_gudang_mengurangi_barisnya(klien, db, h, siap):
+    """Tugas milik baris kedua kurang 70 dari 50 + 60: baris kedua habis, 20 sisanya dari baris pertama. Dulu sisanya hilang."""
+    from services import kendala_ambil as ka
+    oid = await _dua_baris(klien, db, h, siap, 60, 50, stok=(60, 50))
+    so = await db.sales_orders.find_one({"id": oid}, {"_id": 0})
+    alokasi = next(a for a in so["allocations"] if a["line_id"].endswith("#2"))
+    tugas = {"product_id": siap["pid"], "allocation_id": alokasi["id"], "warehouse_id": alokasi["warehouse_id"], "scan_log": []}
+    for kurang, mau in ((10, [60, 40]), (70, [40, 0])):
+        _n, tulis, _o = await ka._susun_pesanan(tugas, so, {"kurang": kurang, "asal": 110, "putusan_id": "p", "waktu": now_iso(), "pelaku": {"name": "U"},
+                                                            "minta": {"jumlah": 110 - kurang, "tutup_sisa": True, "catatan": ""}}, 0.0)
+        assert [(i["base_quantity"], i["reserved_qty"]) for i in tulis["$set"]["items"]] == [(m, m) for m in mau]
+
+
 # ── uang ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 class Kembar(_rk.Toko):
     """Satu barang di dua baris: 2 roll @ 10.000 (baris 0) dan 2 roll @ 20.000 (baris 1), satu roll = 50 m."""
@@ -209,6 +238,15 @@ async def test_kiriman_acak_dua_baris(klien, db, dunia, benih):
         lewat.append(b)
         assert await _da.dasbor_sama_buku(t) == t.nilai(*lewat)
         assert (await t.buku())["piutang"] == pytest.approx(t.nilai(*lewat) * t.g, abs=0.02)
+
+
+async def test_faktur_per_surat_jalan_memuat_kedua_harga(klien, db, dunia):
+    from services import tax_invoice_service as tis
+    t = await Kembar(klien, db, dunia, _rk.KSC).buka2(tanda=False)
+    await t.antar(0)
+    sj = await t.antar(0, 1)
+    b = await tis._baris_surat_jalan(await t.so(), [sj], {sj["id"]: 1_500_000.0})
+    assert [(x["quantity"], x["price"], x["line_total"]) for x in b] == [(50, 10_000, 500_000), (50, 20_000, 1_000_000)]
 
 
 async def test_retur_memakai_harga_baris_yang_dikirim(klien, db, dunia):
