@@ -83,6 +83,8 @@ class InspectionLineInspect(BaseModel):
     finding: str = ""
     # G3-C — semua foto roll ini untuk bagian yang diisi (None = foto tidak disentuh; `services/inspection_foto.py`).
     photos: Optional[List[FotoBaris]] = None
+    # G3-C — tanda hasil yang sudah dilihat pengirim (`services/hasil_baris.py`); None = layar yang tidak mengirimnya.
+    seen: Optional[List[str]] = Field(None, max_length=50)
 
 
 class QcFourPointCreate(BaseModel):
@@ -92,6 +94,8 @@ class QcFourPointCreate(BaseModel):
     roll_ids: List[str] = []
     remark: str = ""
     assigned_to: str = ""
+    # G3-C — tombol Periksa di HP: kedatangan yang sudah pernah punya SPK 4 poin memakai SPK itu, juga bila sudah selesai.
+    hanya_pertama: bool = False
 
 
 class RandomCheckCreate(BaseModel):
