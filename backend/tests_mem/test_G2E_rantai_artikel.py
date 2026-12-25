@@ -75,7 +75,7 @@ async def dunia(db, klien, kepala_admin):
             "id": ids[k], "sku": f"G2E-{k.upper()}-{ids[k][-4:]}", "name": f"{tpl['name']} varian", "stage": stage,
             "fabric_type": "woven", "gramasi": 120, "lebar": 1.5, "template_id": ids[t], "base_unit": unit,
             "base_fabric_template_id": tpl.get("base_fabric_template_id", ""), "status": "active",
-            "lifecycle": "produksi", "created_at": now_iso()})
+            "lifecycle": "produksi", "harga_pokok": 20_000, "created_at": now_iso()})
     await db.makloons.insert_many([
         {"id": ids["mkT"], "name": "Penenun Uji G2E", "process_types": ["tenun"], "entity_id": KSC, "status": "active"},
         {"id": ids["mkP"], "name": "Pretreat Uji G2E", "process_types": ["pre_treatment"], "entity_id": KSC,

@@ -35,6 +35,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set
 
 from db import db
 from core_utils import DEFAULT_ENTITY_ID
+from services import baca_sekali
 
 EPS = 0.001
 
@@ -87,13 +88,13 @@ def is_test_doc(doc: Optional[Dict[str, Any]]) -> bool:
 
 async def warehouse_map() -> Dict[str, Dict[str, Any]]:
     """Semua gudang master + `counted` (dihitung di angka stok) + nama site. Dibaca segar tiap panggilan (≤ puluhan
-    dokumen) — cache membuat gudang yang baru diubah/dinonaktifkan salah hitung sampai kedaluwarsa."""
+    dokumen; di dalam satu checkout cukup sekali, `baca_sekali`) — cache membuat gudang yang baru diubah/dinonaktifkan salah hitung sampai kedaluwarsa."""
     from services.kota import kota_gudang   # G1-D — kota gudang = kota lokasinya (satu penyeragam)
-    sites = {s["id"]: s async for s in db.warehouse_sites.find({}, {"_id": 0, "id": 1, "name": 1, "code": 1, "city": 1,
-                                                                    "city_code": 1, "active": 1, "is_test": 1})}
+    sites = {s["id"]: s for s in await baca_sekali.semua("warehouse_sites", {}, {
+        "_id": 0, "id": 1, "name": 1, "code": 1, "city": 1, "city_code": 1, "active": 1, "is_test": 1})}
     out: Dict[str, Dict[str, Any]] = {}
-    async for w in db.warehouses.find({}, {"_id": 0, "id": 1, "code": 1, "name": 1, "city": 1, "city_code": 1, "active": 1,
-                                           "site_id": 1, "sharing_mode": 1, "is_test": 1}):
+    for w in await baca_sekali.semua("warehouses", {}, {"_id": 0, "id": 1, "code": 1, "name": 1, "city": 1, "city_code": 1,
+                                                        "active": 1, "site_id": 1, "sharing_mode": 1, "is_test": 1}):
         if not w.get("id"):
             continue
         site = sites.get(w.get("site_id") or "") or {}

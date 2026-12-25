@@ -25,7 +25,9 @@ import OkNotice from "../../components/OkNotice";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../components/ListPageParts";   // pola UI 16 Nov
 import { RETURN_TYPE_LABEL, ReturnStatusPill } from "./ReturnShared";
-import { goodsStageText, isQc2 } from "./returns/qc2Labels";   // RQC-T12 — kolom "Barang"
+import { isQc2 } from "./returns/qc2Labels";
+import FilterSelect from "../../components/FilterSelect";
+import { PILIHAN_POSISI, PosisiSel } from "../../components/PosisiRetur";   // G4-B — barangnya sekarang di mana
 import { formatCurrency, formatDateShort } from "../../utils/formatters";
 import ReturnDetail from "./ReturnDetail";
 import AjukanRetur from "./retur/AjukanRetur";
@@ -58,6 +60,9 @@ const CSV_COLUMNS = [
   { key: "customer_name", header: "Pelanggan" },
   { key: "return_type", header: "Tipe" },
   { key: "status", header: "Status" },
+  { header: "Posisi", get: (r) => r.posisi?.teks || "" },
+  { header: "Pemegang", get: (r) => r.posisi?.pemegang || "" },
+  { header: "Kira-kira tiba", type: "date", get: (r) => r.posisi?.tiba?.tanggal || "" },
   { header: "Jumlah Item", type: "int", get: (r) => r.items?.length || 0 },
   // FASE U — dua satuan retur: gulungan yang benar-benar dikembalikan + ukurannya.
   ...qtyDualCsvColumns({ rollHeader: "Roll Retur", measureHeader: "Jumlah Retur" }),
@@ -70,6 +75,7 @@ const CSV_COLUMNS = [
 export default function SalesReturns({ currentUser, onNavigate, onOpenDocument, focusDoc, onClearFocus }) {
   const [filterStatus, setFilterStatus] = useState("all");
   const [returnType, setReturnType]   = useState("all");   // UI/UX 2026-06 — saring per tipe
+  const [posisi, setPosisi]           = useState("");      // G4-B — barangnya sekarang di mana
   const [search, setSearch]         = useState("");
   const [selected, setSelected]     = useState(null);  // detail panel
   const [showCreate, setShowCreate] = useState(false);
@@ -85,9 +91,9 @@ export default function SalesReturns({ currentUser, onNavigate, onOpenDocument, 
   const [lineFilter, setLineFilter] = useState("");   // FASE L
   const params = useMemo(
     () => ({ ...(filterStatus === "all" ? {} : { status: filterStatus }),
-             ...(returnType === "all" ? {} : { return_type: returnType }),
+             ...(returnType === "all" ? {} : { return_type: returnType }), ...(posisi ? { posisi } : {}),
              ...(lineFilter ? { line: lineFilter } : {}) }),
-    [filterStatus, returnType, lineFilter]);
+    [filterStatus, returnType, posisi, lineFilter]);
   const paged = usePagedList("/sales-returns", { params, search, pageSize: 20 });
 
   // Hitungan memakai saringan yang sama dengan daftar (tipe, lini, cari) — status tidak, karena
@@ -95,11 +101,11 @@ export default function SalesReturns({ currentUser, onNavigate, onOpenDocument, 
   const loadCounts = useCallback(async () => {
     try {
       const res = await axios.get(`${API}/sales-returns/status-counts`, { params: {
-        ...(returnType === "all" ? {} : { return_type: returnType }),
+        ...(returnType === "all" ? {} : { return_type: returnType }), ...(posisi ? { posisi } : {}),
         ...(lineFilter ? { line: lineFilter } : {}), ...(search ? { q: search } : {}) } });
       setCounts(res.data || {});
     } catch { /* lencana bukan alasan menggagalkan layar */ }
-  }, [returnType, lineFilter, search]);
+  }, [returnType, posisi, lineFilter, search]);
 
   const load = useCallback(() => { paged.refresh(); loadCounts(); },
     [paged.refresh, loadCounts]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -233,8 +239,8 @@ export default function SalesReturns({ currentUser, onNavigate, onOpenDocument, 
 
   const tutupRincian = () => { setSelected(null); setError(null); load(); };
   const bukaBuat = () => setShowCreate(true);
-  const bersihkan = () => { setSearch(""); setFilterStatus("all"); setReturnType("all"); };
-  const disaring = Boolean(search || filterStatus !== "all" || returnType !== "all" || lineFilter);
+  const bersihkan = () => { setSearch(""); setFilterStatus("all"); setReturnType("all"); setPosisi(""); };
+  const disaring = Boolean(search || filterStatus !== "all" || returnType !== "all" || posisi || lineFilter);
 
   return (
     <div data-testid="sales-returns-view" className="view-container">
@@ -266,12 +272,13 @@ export default function SalesReturns({ currentUser, onNavigate, onOpenDocument, 
           actions={canCreate && (
             <Button jenis="utama" icon={Plus} onClick={bukaBuat} testId="create-return-btn">Ajukan retur</Button>
           )}>
-          <SearchInput testId="return-search" placeholder="Cari nomor, pesanan, atau pelanggan" value={search} onChange={setSearch} />
+          <SearchInput className="lg:!max-w-[250px]" testId="return-search" placeholder="Cari nomor, pesanan, atau pelanggan" value={search} onChange={setSearch} />
           <LineFilter value={lineFilter} onChange={setLineFilter} storageKey="sales-returns"
                       allowed={currentUser?.allowed_line_codes} testId="sret-line-filter" />
           <KNSelect data-testid="return-status-filter" aria-label="Status" className="field w-auto"
             value={filterStatus} onValueChange={(v) => setFilterStatus(v || "all")}
             options={statusOptions.map(([v, l]) => ({ value: v, label: `${l} (${v === "all" ? rTotal : statusCount(v)})` }))} />
+          <FilterSelect testId="return-position-filter" ariaLabel="Posisi barang" value={posisi} onChange={setPosisi} options={PILIHAN_POSISI.jual} />
           <KNSelect data-testid="return-type-filter" aria-label="Tipe" className="field w-auto"
             value={returnType} onValueChange={(v) => setReturnType(v || "all")}
             options={TYPE_OPTIONS.map(([v, l]) => ({ value: v, label: l }))} />
@@ -295,7 +302,7 @@ export default function SalesReturns({ currentUser, onNavigate, onOpenDocument, 
               fetchAll: paged.fetchAll, filename: "retur-jual" }}
             exportSpec={{ dataset: "sales_returns", label: "retur-jual", search,
               filters: [filterStatus !== "all" && ["status", filterStatus.includes(",") ? "in" : "eq", filterStatus], returnType !== "all" && ["return_type", "eq", returnType]],
-              sort: [{ key: "created_at", dir: "desc" }], unsupported: lineFilter ? "Saringan lini belum bisa diikuti berkas Excel retur jual — kosongkan lini atau pakai CSV." : "" }}
+              sort: [{ key: "created_at", dir: "desc" }], unsupported: lineFilter || posisi ? "Saringan lini dan posisi belum bisa diikuti berkas Excel. Kosongkan dulu atau pakai CSV." : "" }}
           />
         )} />
 
@@ -336,12 +343,12 @@ const kosong = <span className="text-kn-text-2">—</span>;
 /** Kolom daftar retur: satu baris teks, satu lencana (status); tahap barang & cara selesai ditulis sebagai teks. */
 const kolomRetur = (operator) => [
   { key: "number", header: "Nomor", mobile: "subtitle", render: (r) => <span className="font-bold text-kn-action">{r.number}</span> },
-  { key: "customer_name", header: "Pelanggan", mobile: "title", lebar: 210 },
+  { key: "customer_name", header: "Pelanggan", mobile: "title", lebar: 160 },
   { key: "order_number", header: "Pesanan", mobile: "hidden" },
   { key: "return_type", header: "Tipe", mobile: "hidden",
     render: (r) => <span data-testid={`return-type-badge-${r.return_type}`}>{RETURN_TYPE_LABEL[r.return_type] || r.return_type}</span> },
   { key: "status", header: "Status", mobile: "badge", render: (r) => <ReturnStatusPill status={r.status} flow={r.flow} goodsStage={r.goods_stage} /> },
-  { key: "goods", header: "Barang", mobile: "hidden", lebar: 170, render: (r) => <span data-testid={`return-goods-${r.id}`} title={goodsStageText(r) || undefined}>{goodsStageText(r) || "—"}</span> },
+  { key: "goods", header: "Posisi", mobile: "field", mobileWrap: true, lebar: 190, render: (r) => <PosisiSel posisi={r.posisi} testId={`return-goods-${r.id}`} /> },
   // Nilai resmi = Nota Kredit; sebelum terbit = perkiraan dari harga pesanan (abu, "± "), supaya terbaca sebelum disetujui.
   !operator && { key: "value", header: "Nilai", align: "right", mobile: "amount",
     render: (r) => (r.credit_note_amount

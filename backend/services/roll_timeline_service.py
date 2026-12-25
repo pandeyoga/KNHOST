@@ -40,7 +40,9 @@ STAGE_LABEL = {
     "stored": "Tersimpan di Gudang", "gate_exception": "Exception di Gate",
 }
 # ADAPTASI P0 — label jenis mutasi dari katalog tunggal `services/movement_catalog.py` (dulu peta `MOV_LABEL` di sini).
-HOLD_LABEL = {"hold": "Ditahan", "release": "Tahanan dilepas", "release_inspection_hold": "Tahanan inspeksi dilepas"}
+HOLD_LABEL = {"hold": "Ditahan", "release": "Tahanan dilepas", "release_inspection_hold": "Tahanan inspeksi dilepas",
+              "hold_inspection": "Ditahan MD Quality", "reject_inspection": "Ditolak MD Quality",
+              "release_rejected_by_qc": "Ditolak lewat keputusan QC"}
 #: Asal roll (`acquired.via`) yang bukan jenis mutasi katalog.
 ACQ_LABEL = {"inbound": "Diterima dari pembelian", "return": "Masuk kembali dari retur penjualan",
              "transfer": "Pindah kepemilikan dari PT lain"}

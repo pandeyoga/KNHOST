@@ -18,6 +18,7 @@ from services import pintu_status
 from dependencies import audit
 from entity_scope import EntityContext
 from services import dn_rules as R
+from services.book_date import awal_hari, hari_ini
 from services import grn_state as _grn_state   # FIX-6 — tabel transisi GRN (jejak status_history)
 from services.config_resolver import value_of
 from services.goods_receipt_service import _convert, cas, load, norm_dn, open_pos, require_status
@@ -62,8 +63,7 @@ def cost_usd(usage: Dict[str, int], model: str, table: Dict[str, Any]) -> float:
 
 
 def _month_start() -> str:
-    n = datetime.now(timezone.utc)
-    return n.replace(day=1, hour=0, minute=0, second=0, microsecond=0).isoformat()
+    return awal_hari(hari_ini().replace(day=1))   # tanggal 1 pukul 00.00 WIB
 
 
 async def month_spend() -> float:

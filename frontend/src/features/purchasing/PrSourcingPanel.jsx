@@ -170,7 +170,7 @@ export default function PrSourcingPanel({ pr, suppliers, warehouses, onChanged, 
           selectedEntity={pr.entity_id}
           prefill={wizard.prefill}
           prContext={{ pr_id: pr.id, pr_number: pr.number, line_no: wizard.lineNo }}
-          onClose={() => setWizard(null)}
+          onClose={() => { setWizard(null); reload?.(pr.id); }}   /* yang ditolak karena nilainya: PR kini menunggu persetujuan */
           onSaved={(order) => {
             setWizard(null);
             onChanged?.(`Order Makloon ${order?.mko_number || ""} dibuat dari ${pr.number}.`);

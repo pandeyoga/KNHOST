@@ -711,7 +711,7 @@ async def _saring_harga(baris: List[Dict[str, Any]], actor: Dict[str, Any]) -> L
 
 async def untuk_layar(amd: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     """Dokumen permintaan untuk layar: tanpa isian internal dan jalur berkas; harga disamarkan bila perlu."""
-    out = {k: v for k, v in (amd or {}).items() if k != "payload"}
+    out = {k: v for k, v in (amd or {}).items() if k not in ("payload", "nota_basis")}
     out["changes"] = await _saring_harga(out.get("changes") or [], actor)
     out["attachments"] = [{k: v for k, v in a.items() if k != "path"} for a in out.get("attachments") or []
                           if isinstance(a, dict) and not a.get("is_deleted")]
@@ -754,7 +754,7 @@ async def pratinjau(order: Dict[str, Any], body: Dict[str, Any], actor: Dict[str
         "before": r["before"], "after": r["after"],
         "impact": {"amount_before": r["before"]["grand_total"], "amount_after": r["after"]["grand_total"],
                    "delta": r["delta"], "delta_pct": r["persen"]},
-        "stock": r["stok"], **r["uang"],
+        "returned_notes": [], "stock": r["stok"], **r["uang"],
         "pending": {k: r["tunggu"].get(k) for k in ("id", "number", "proposed_by")} if r.get("tunggu") else None,
     }
 
@@ -773,7 +773,7 @@ async def _pratinjau_harga_saja(order, body, halangan, actor) -> Dict[str, Any]:
             **{k: pv[k] for k in ("method_label", "issued", "issued_reason", "policy", "required_role", "approval_amount")},
             "approvers": await aps.who_can_decide("amendment", order.get("entity_id") or None, pv["approval_amount"])
             if wajib else [], "explain": pv["explain"], "before": pv["before"], "after": pv["after"], "impact": pv["impact"],
-            "stock": {"lines": [], "other_city": None}, "pending": None, **uang}
+            "returned_notes": pv["returned_notes"], "stock": {"lines": [], "other_city": None}, "pending": None, **uang}
 
 
 # ── Ajukan ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -810,6 +810,7 @@ def _isi_dokumen(order: Dict[str, Any], r: Dict[str, Any]) -> Dict[str, Any]:
         "impact": {"amount_before": r["before"]["grand_total"], "amount_after": r["after"]["grand_total"],
                    "delta": r["delta"], "delta_pct": r["persen"]},
         "method": "re_derive", "method_label": _label_cara(r), "issued": False, "issued_reason": "", "explain": p["explain"],
+        "returned_notes": [], "nota_basis": {},   # barang diretur = sudah terkirim: nilainya lewat koreksi harga, bukan di sini
         "required_role": p["required_role"], "approval_amount": p["approval_amount"], "bobot": r["bobot"],
         "jenis": JENIS, "changes_value": r["bernilai"], "lines": r["lines"], "approvers": p["approvers"],
         "stock_impact": r["stok"], "payment_impact": r["uang"]["payment"], "invoice_impact": r["uang"]["invoice"],
@@ -1116,9 +1117,12 @@ async def _terbitkan_nota(amd: Dict[str, Any], order: Dict[str, Any], r: Dict[st
 
 
 async def _nota_selisih(order: Dict[str, Any], delta: float, ppn_delta: float, changes: List[Dict[str, Any]],
-                        faktur: Dict[str, Any], actor: Dict[str, Any], refs: Dict[str, Any]) -> Dict[str, Any]:
+                        faktur: Dict[str, Any], actor: Dict[str, Any], refs: Dict[str, Any], note_id: str = "") -> Dict[str, Any]:
     from services import credit_note_service as cns
     from services.book_date import periksa_periode_dokumen_409
+    ada = await db.credit_notes.find_one({"id": note_id}, {"_id": 0}) if note_id else None
+    if ada:   # diteruskan sesudah prosesnya mati: notanya sudah terbit
+        return ada
     kind = "debit_note" if delta > 0 else "credit_note"
     await periksa_periode_dokumen_409(order.get("entity_id") or "", None,   # sebelum nomor diambil
                                       jenis="nota debit" if kind == "debit_note" else "nota kredit")
@@ -1129,11 +1133,11 @@ async def _nota_selisih(order: Dict[str, Any], delta: float, ppn_delta: float, c
         kind=kind, source=SUMBER_NOTA, order=order, number=nomor, net=round(abs(delta) - ppn, 2), ppn=ppn, actor=actor,
         lines=[{k: c.get(k) for k in ("product_id", "product_name", "field", "label", "from", "to")} for c in changes],
         refs={**refs, "tax_invoice_id": faktur.get("id", ""), "tax_invoice_number": faktur.get("number", "")},
-        extra={"direction": "increase" if delta > 0 else "decrease"})
+        extra={"direction": "increase" if delta > 0 else "decrease"}, note_id=note_id)
 
 
 async def nota_barang_kurang(order: Dict[str, Any], harga: Dict[str, Any], task: Dict[str, Any], jumlah: float,
-                             faktur: Dict[str, Any], actor: Dict[str, Any], catatan: str) -> Dict[str, Any]:
+                             faktur: Dict[str, Any], actor: Dict[str, Any], catatan: str, note_id: str = "") -> Dict[str, Any]:
     """G6-B — jumlah pesanan berfaktur diturunkan putusan kendala ambil di gudang: nota selisih dan kabar ke Finance yang
     sama dengan koreksi pesanan. `order` = sebelum diturunkan, `harga` = hitungan sesudahnya. Kunci pesanan sudah dipegang."""
     from services import credit_note_service as cns
@@ -1144,7 +1148,7 @@ async def nota_barang_kurang(order: Dict[str, Any], harga: Dict[str, Any], task:
         float(harga["ppn_amount"]) - float(order.get("ppn_amount") or 0),
         [{"product_id": task.get("product_id"), "product_name": task.get("product_name"), "field": "quantity", "label": "Jumlah",
           "from": task.get("quantity"), "to": jumlah}],
-        faktur, actor, {"reason_code": "", "reason_label": label, "note": catatan, "wms_task_id": task["id"]})
+        faktur, actor, {"reason_code": "", "reason_label": label, "note": catatan, "wms_task_id": task["id"]}, note_id)
     nota = await cns.settle(nota["id"], actor)
     await _refs.safe_link(("credit_note", nota["id"]), ("sales_order", order["id"]), "corrects", note=label)
     await _beri_tahu_finance({"id": nota["id"]}, order, nota)

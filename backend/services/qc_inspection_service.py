@@ -194,27 +194,22 @@ async def record_quality(roll: Dict[str, Any], *, color_result: str, handfeel_re
                          color_action: str, handfeel_action: str, actor: Dict[str, Any],
                          inspection_id: str = "", inspection_number: str = "") -> Dict[str, Any]:
     """P05 IMP-16 — hasil MD Quality saja: poin cacat & grade roll TIDAK diubah.
-    Tahanan yang sudah ada tidak dilepas diam-diam; pelepasan lewat keputusan MD Quality."""
-    prev = roll.get("inspection") or {}
+    Tahanan yang sudah ada tidak dilepas diam-diam; pelepasan lewat keputusan MD Quality. Hasil, tahanan, dan status roll
+    ditulis sekaligus dari keadaan roll yang terbaru (`roll_hold_service.tulis_mutu`), bukan dari `roll` yang dibaca pemanggil."""
+    from services import roll_hold_service as rh
     hold, warnings = quality_hold(color_result, handfeel_result, color_action, handfeel_action,
                                   baseline_sample_number, actor)
-    if not hold["held"] and (prev.get("hold") or {}).get("held"):
-        hold = prev["hold"]
-    sets = {f"inspection.{k}": v for k, v in {
+    hasil = {
         "color_result": color_result, "handfeel_result": handfeel_result,
         "handfeel_score": handfeel_score, "delta_e": delta_e,
         "baseline_sample_id": baseline_sample_id, "baseline_sample_number": baseline_sample_number,
         "inspection_doc_id": inspection_id, "inspection_doc_number": inspection_number,
-        "hold": hold, "md_quality_by": actor.get("name", ""), "md_quality_at": now_iso(),
+        "md_quality_by": actor.get("name", ""), "md_quality_at": now_iso(),
         # P11.5 — acuan SPK MD sendiri (inspection_doc_* ikut berganti saat 4-point disimpan).
-        "md_quality_doc_id": inspection_id, "md_quality_doc_number": inspection_number}.items()}
-    if not isinstance(roll.get("inspection"), dict):
-        sets = {"inspection": {k.split(".", 1)[1]: v for k, v in sets.items()}}
-    sets["updated_at"] = now_iso()
-    sets.update(md_flag_fields(actor, inspection_number))
-    await db.inventory_rolls.update_one({"id": roll["id"]}, {"$set": sets,
-                                                             "$unset": {"md_quality_via_sampling": ""}})
-    return {"hold": hold, "qc_warnings": warnings}
+        "md_quality_doc_id": inspection_id, "md_quality_doc_number": inspection_number}
+    sesudah = await rh.tulis_mutu(roll["id"], hasil, hold, actor, lain=md_flag_fields(actor, inspection_number),
+                                  buang=("md_quality_via_sampling",))
+    return {"hold": sesudah["inspection"]["hold"], "qc_warnings": warnings}
 
 
 def md_flag_fields(actor: Dict[str, Any], spk_number: str = "") -> Dict[str, Any]:
@@ -311,22 +306,16 @@ async def inspect_roll(roll: Dict[str, Any], defects: List[Dict[str, Any]],
     norm_defects = normalize_interval_defects(defects, inspect_length_yard, **titik)
 
     # ─── FASE I — banding terhadap sample yang di-ACC + kebijakan tahan/peringatkan ──
-    prev = roll.get("inspection") or {}
-    if quality_from_roll:
-        # P05 IMP-16 — QC hanya mengisi 4-point: hasil MD Quality & tahanannya TIDAK disentuh.
-        color_res, hand_res = prev.get("color_result", ""), prev.get("handfeel_result", "")
-        handfeel_score, delta_e = prev.get("handfeel_score"), prev.get("delta_e")
-        baseline_sample_id = prev.get("baseline_sample_id", baseline_sample_id)
-        baseline_sample_number = prev.get("baseline_sample_number", baseline_sample_number)
-        hold = prev.get("hold") or {"held": False, "reason": "", "source": "", "by": "", "at": ""}
-        qc_warnings: List[str] = []
-    else:
-        color_res = str(color_result or "").strip().lower()
-        hand_res = str(handfeel_result or "").strip().lower()
-        hold, qc_warnings = quality_hold(color_res, hand_res, color_action, handfeel_action,
-                                         baseline_sample_number, actor)
-        if not (color_res or hand_res) and (prev.get("hold") or {}).get("held"):
-            hold = prev["hold"]   # G3-C — warna dan handfeel tidak diisi: tahanan yang sudah ada tidak ikut lepas
+    # P05 IMP-16 / G3-C — `quality_from_roll` = QC hanya mengisi 4-point: warna, handfeel, dan tahanan MD Quality tidak ikut
+    # ditulis sama sekali (bukan disalin dari bacaan awal), supaya hasil MD Quality yang masuk bersamaan tidak hilang.
+    mutu, hold, qc_warnings = {}, {"held": False, "reason": "", "source": "", "by": "", "at": ""}, []
+    if not quality_from_roll:
+        color_res, hand_res = str(color_result or "").strip().lower(), str(handfeel_result or "").strip().lower()
+        hold, qc_warnings = quality_hold(color_res, hand_res, color_action, handfeel_action, baseline_sample_number, actor)
+        mutu = {"color_result": color_res, "handfeel_result": hand_res,
+                "handfeel_score": (float(handfeel_score) if handfeel_score not in (None, "") else None),
+                "delta_e": (float(delta_e) if delta_e not in (None, "") else None),
+                "baseline_sample_id": baseline_sample_id, "baseline_sample_number": baseline_sample_number}
 
     import domain_registry as _dr
     form = {   # LN-051 — satuan stok TIDAK diubah; posisi cacat selalu yard
@@ -351,14 +340,7 @@ async def inspect_roll(roll: Dict[str, Any], defects: List[Dict[str, Any]],
         "supplier_lot": eff_supplier_lot, "dye_lot": eff_dye_lot,
         "shade_ref": (shade_ref or "").strip() or lot_doc.get("shade_ref", ""),
         "lot_warnings": lot_warnings,
-        # FASE I — hasil banding + acuannya + tahanan (dibaca pagar putaway)
-        "color_result": color_res, "handfeel_result": hand_res,
-        "handfeel_score": (float(handfeel_score) if handfeel_score not in (None, "") else None),
-        "delta_e": (float(delta_e) if delta_e not in (None, "") else None),
-        "baseline_sample_id": baseline_sample_id,
-        "baseline_sample_number": baseline_sample_number,
         "inspection_doc_id": inspection_id, "inspection_doc_number": inspection_number,
-        "hold": hold,
         "inspected_by": actor.get("name", "Admin"),
         "inspected_by_id": actor.get("id", ""),
         "inspected_at": now_iso(),
@@ -372,19 +354,20 @@ async def inspect_roll(roll: Dict[str, Any], defects: List[Dict[str, Any]],
                 f"Inspeksi 4-point: {points} poin (saran sistem, ambang A≤{th['a_max']}, B≤{th['b_max']})"),
         actor=actor, extra={"points": points, "inspection_note": note or ""})
     # UAT 24 Okt (P11.5) — tulis PER FIELD: menimpa seluruh objek `inspection` menghapus jejak MD Quality
-    # (`md_quality_at/by/doc`) yang ditulis `record_quality`. Objek kosong/null → boleh ditulis utuh.
-    sets = ({f"inspection.{k}": v for k, v in inspection.items()} if isinstance(roll.get("inspection"), dict)
-            else {"inspection": inspection})
-    # P11.1 — penanda datar 4-point (+ MD Quality bila hasil warna/handfeel ikut diisi di form gabungan).
-    sets.update(four_point_flag_fields(actor, inspection_number))
-    unset: Dict[str, Any] = {"four_point_pending": ""}
-    if (color_res or hand_res) and not quality_from_roll:
-        sets.update(md_flag_fields(actor, inspection_number))
-        unset["md_quality_via_sampling"] = ""
+    # (`md_quality_at/by/doc`) yang ditulis `record_quality`. Yang masih kosong dijadikan objek dulu, dengan syarat memang masih kosong.
+    if not isinstance(roll.get("inspection"), dict):
+        await db.inventory_rolls.update_one({"id": roll["id"], "inspection": roll.get("inspection")}, {"$set": {"inspection": {}}})
     updated = await db.inventory_rolls.find_one_and_update(
         {"id": roll["id"]},
-        {"$set": {"defects": norm_defects, **sets, "updated_at": now_iso()}, "$unset": unset},
-        projection={"_id": 0}, return_document=True)
+        {"$set": {"defects": norm_defects, **{f"inspection.{k}": v for k, v in inspection.items()},
+                  **four_point_flag_fields(actor, inspection_number), "updated_at": now_iso()},
+         "$unset": {"four_point_pending": ""}}, projection={"_id": 0}, return_document=True)
+    if mutu:   # form gabungan: warna, handfeel, dan tahanannya lewat pintu tahanan (P11.1 — penanda datar ikut bila terisi)
+        from services import roll_hold_service as rh
+        diisi = bool(mutu["color_result"] or mutu["handfeel_result"])
+        updated = await rh.tulis_mutu(roll["id"], mutu, hold, actor, lain=md_flag_fields(actor, inspection_number) if diisi else None,
+                                      buang=("md_quality_via_sampling",) if diisi else ())
+    hold = ((updated or {}).get("inspection") or {}).get("hold") or hold
     return {"roll": safe_doc(updated), "points": points, "grade": grade, "thresholds": th,
             "grade_before": grade_result["grade_before"],
             "grade_history_entry": grade_result["history_entry"],

@@ -10,7 +10,7 @@ from pymongo import MongoClient
 BASE = os.environ["REACT_APP_BACKEND_URL"].rstrip("/") + "/api"
 DB = MongoClient(os.environ["MONGO_URL"])[os.environ["DB_NAME"]]
 ENT, CUST = "ent_ksc", "cust_toko_kain"
-SUP = DB.suppliers.find_one({"entity_id": "all"}, {"_id": 0, "id": 1}, sort=[("name", 1)])["id"]
+SUP = DB.suppliers.find_one({"entity_id": "all", "vendor_kind": {"$ne": "non_produk"}}, {"_id": 0, "id": 1}, sort=[("name", 1)])["id"]
 TPL = {m: DB.product_templates.find_one({"restock_source.mode": m}, {"_id": 0, "id": 1})["id"] for m in ("supplier", "makloon", "both")}
 TAG = uuid.uuid4().hex[:6]
 P_SUP = DB.products.find_one({"template_id": TPL["supplier"]}, {"_id": 0, "id": 1, "sku": 1, "base_unit": 1})
@@ -132,7 +132,7 @@ def test_concurrent_route_change(H):
     print(codes, [x.text[:120] for x in res if x.status_code != 200])
     assert 200 in codes and all(c in (200, 409) for c in codes)
     hist = DB.special_orders.find_one({"id": od_id})["fulfillment"][k1]["history"]
-    assert len(hist) == 1, hist
+    assert len([h for h in hist if h["before"] != h["after"]]) == 1, hist   # sisanya melengkapi alasan jalur yang sama
 
 
 # Sales tidak bisa realize/route; OD batal tidak bisa diubah rute
@@ -144,7 +144,7 @@ def test_sales_forbidden_and_cancelled_od(H):
     assert _route(H, od_id, k1, "makloon", "x").status_code == 400
 
 
-# Gudang tidak valid → 400, error tersimpan, kunci dilepas (realize berikutnya sukses)
+# Gudang tidak valid → 400, galat tersimpan, kunci dilepas (realize berikutnya sukses)
 def test_bad_warehouse_releases_lock(H):
     od_id, (k1,) = _od(H, [P_SUP])
     r = _realize(H, od_id, k1, warehouse_id="wh_TEST_nope")
@@ -152,8 +152,9 @@ def test_bad_warehouse_releases_lock(H):
     assert r.status_code in (400, 403, 404), r.text
     od = DB.special_orders.find_one({"id": od_id})
     assert k1 not in (od.get("fulfillment_locks") or {})
+    assert od["fulfillment"][k1]["error"]   # tersimpan di riwayat barangnya
     n = _get(H, od_id)["items"][0]
-    assert n["status"] == "error" and n["error"]
+    assert n["status"] == "ready" and not n["error"]   # G1-H — galat tombol tidak tertinggal sesudah panel dimuat ulang
     r = _realize(H, od_id, k1)
     assert r.status_code == 200 and r.json()["result"]["doc"]["type"] == "po", r.text
     assert _get(H, od_id)["items"][0]["status"] == "realized"

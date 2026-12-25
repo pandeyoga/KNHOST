@@ -166,7 +166,11 @@ export default function POAmendModal({
     });
   }
 
-  const asal = (it) => Number((po.items || []).find((x) => x.product_id === it.product_id)?.quantity ?? it.quantity);
+  // G1-H — PO yang masih menunggu persetujuan: pembandingnya jumlah yang terakhir berlaku, bukan perubahan yang belum disetujui.
+  const menunggu = po.status === "waiting_approval";
+  const berlaku = menunggu ? [...(po.amendments || [])].reverse().map((a) => a.snapshot_before).find((s) => s?.status_before && s.status_before !== "waiting_approval") : null;
+  const asal = (it) => Number(berlaku?.items?.find((x) => x.sku === it.sku)?.quantity
+    ?? (po.items || []).find((x) => x.product_id === it.product_id)?.quantity ?? it.quantity);
   const terima = (it) => Number(it.received_qty || 0);
   const alasanKunci = "Barangnya sudah diterima, jadi baris ini terkunci";
   const baris = items.map((it, i) => ({ ...it, i, kunci: terima(it) > 0, p: products.find((x) => x.id === it.product_id) }));
@@ -182,7 +186,9 @@ export default function POAmendModal({
       )}>
       <div className="grid gap-5">
         {/* Peringatan persetujuan ulang (2.a) */}
-        <p className="notice-bar warning" data-testid="po-amend-reapproval-warning"><span>Persetujuan dinilai ulang dari nilai barunya. Bila perlu disetujui, PO kembali menunggu persetujuan.</span></p>
+        <p className="notice-bar warning" data-testid="po-amend-reapproval-warning"><span>{menunggu
+          ? `PO ini masih menunggu persetujuan dan tetap menunggu sesudah diubah${berlaku ? ", kecuali barang, jumlah, harga, dan pemasoknya dikembalikan seperti yang terakhir berlaku" : ""}.`
+          : "Persetujuan dinilai ulang dari nilai barunya. Bila perlu disetujui, PO kembali menunggu persetujuan."}</span></p>
         {hasReceipt && (
           <p className="notice-bar info" data-testid="po-amend-receipt-note"><span>Sebagian barang sudah diterima. Lokasi kirim dan baris yang sudah diterima terkunci; jumlahnya hanya bisa diturunkan tepat sebanyak yang sudah datang.</span></p>
         )}

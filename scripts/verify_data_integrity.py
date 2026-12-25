@@ -3294,19 +3294,27 @@ async def layer_amendment_invariants(db):
     notes_by_amd = {}
     for n in await db.credit_notes.find({"source": "amendment"}, {"_id": 0}).to_list(50000):
         notes_by_amd.setdefault(n.get("amendment_id"), []).append(n)
-    for a in applied:
+    sudah_bernota = set()
+    for a in sorted(applied, key=lambda x: x.get("decided_at") or x.get("created_at") or ""):
         if a.get("method") == "re_derive":
             continue
         order = await db.sales_orders.find_one({"id": a.get("doc_id")},
-                                               {"_id": 0, "grand_total": 1, "number": 1})
+                                               {"_id": 0, "grand_total": 1, "number": 1, "timeline": 1})
         if not order:
             continue
-        before = float((a.get("impact") or {}).get("amount_before", 0) or 0)
-        if abs(float(order.get("grand_total", 0) or 0) - before) > 1:
+        # Pembanding nota kedua dan seterusnya = nilai sesudah nota sebelumnya, dan pembanding koreksi sesudah retur = tanpa
+        # barang yang diretur: keduanya memang bukan nilai pesanan. Barang kurang di gudang mengubah jumlahnya dengan sah.
+        pertama = a["doc_id"] not in sudah_bernota and not a.get("returned_notes")
+        sudah_bernota.add(a["doc_id"])
+        kurang = sum(float(x.get("grand_total_after") or 0) - float(x.get("grand_total_before") or 0) for x in order.get("timeline") or []
+                     if x.get("event") == "qty_adjusted" and str(x.get("at") or "") > str(a.get("decided_at") or a.get("created_at") or ""))
+        before = float((a.get("impact") or {}).get("amount_before", 0) or 0) + kurang
+        if pertama and abs(float(order.get("grand_total", 0) or 0) - before) > 1:
             mutated.append(f"{a.get('number')}: {order.get('number')} berubah "
                            f"{before} → {order.get('grand_total')}")
         expect = abs(float((a.get("impact") or {}).get("delta", 0) or 0))
-        got = sum(abs(float(n.get("gross_amount", 0) or 0)) for n in notes_by_amd.get(a["id"], []))
+        # nota susulan (barang yang returnya dibatalkan sesudah harganya dikoreksi) lahir di luar dampak yang disetujui
+        got = sum(abs(float(n.get("gross_amount", 0) or 0)) for n in notes_by_amd.get(a["id"], []) if not n.get("susulan_untuk"))
         if abs(got - expect) > 1:
             note_mismatch.append(f"{a.get('number')}: nota {got} ≠ dampak {expect}")
     if mutated or note_mismatch:

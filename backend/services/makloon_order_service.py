@@ -22,7 +22,7 @@ FASE D (PS-03/PS-04/PS-08/PS-11 · keputusan D-04/D-05/D-07/D-09) menambahkan:
 """
 import copy
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from fastapi import HTTPException
 
@@ -604,11 +604,14 @@ async def step_forward_estimate(s: Dict[str, Any], *, seq: int, input_pid: str, 
 async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
                                actor_name: str, can_deviate: bool = False,
                                pesanan_khusus: Optional[Dict[str, Any]] = None,
-                               periksa_saja: bool = False) -> Dict[str, Any]:
+                               periksa_saja: bool = False,
+                               penilai: Optional[Callable[[Dict[str, Any]], Awaitable[float]]] = None) -> Dict[str, Any]:
     """Satu pintu SPK makloon (API, Wizard, realisasi PR, Pesanan Khusus, seed). `can_deviate` = aktor memegang izin
     `makloon_order.deviate_route` (dibaca pemanggil dari izin aktor, bukan nama peran) — G2-E rantai artikel.
     `pesanan_khusus` = tautan `special_order_*` dari PR asalnya (diisi server, bukan isian pengguna) — G1-H X1-01.
-    `periksa_saja` = jalankan semua pemeriksaan lalu berhenti sebelum menulis apa pun (Realisasi pesanan khusus)."""
+    `periksa_saja` = jalankan semua pemeriksaan lalu berhenti sebelum menulis apa pun (Realisasi pesanan khusus).
+    `penilai` = penilai nilai order dari isinya yang final, dijalankan sebelum menulis apa pun; menolak dengan melempar
+    galat, nilainya disimpan di order (`approval_amount`) — order dari PR (`pr_sourcing_service._lahirkan_mko`)."""
     mode = payload.get("mode") or "process_only"
     if mode not in ("process_only", "buy_process"):
         raise HTTPException(status_code=400, detail="Mode order harus 'Proses saja' atau 'Beli + Proses'.")
@@ -894,6 +897,10 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
     # G2-E (MK-3) — rantai artikel: SEMUA pembuat SPK (termasuk dari PR & Pesanan Khusus), sebelum efek samping (PO bahan).
     chain_check = await _periksa_rantai(steps, payload, final_output_pid=final_output_pid, entity_id=entity_id,
                                         actor_name=actor_name, can_deviate=can_deviate, warnings=order_warnings)
+    nilai = await penilai({
+        "entity_id": entity_id, "material_product_id": material_pid, "material_label": mat_snap["sku"] or mat_snap["name"],
+        "material_qty": material_qty, "steps": steps,
+        "material_price": float(payload.get("material_price") or 0) if mode == "buy_process" else 0.0}) if penilai else None
     if periksa_saja:
         return {}
     for st in steps:   # G1-H — ditandai terpakai sesudah semua pemeriksaan lolos
@@ -934,6 +941,7 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
         "planned_service_cost": round(sum(parse_decimal(st.get("tariff"), 2) for st in steps), 2),
         "pr_id": payload.get("pr_id") or "", "pr_number": payload.get("pr_number") or "",
         "pr_line_no": payload.get("pr_line_no") or None,
+        **({"approval_amount": nilai} if nilai is not None else {}),   # G1-H — nilai yang dicakup persetujuan PR-nya
         **(pesanan_khusus or {}),   # G1-H (X1-01) — QC, status Siap, dan surat jalan membaca `special_order_id` SPK
         **({"order_briefs": isi_pesanan} if isi_pesanan else {}),   # G1-A — isi pesanan khusus dari PR
         "claim_summary": {"open": 0, "pending_approval": 0, "approved": 0, "rejected": 0,

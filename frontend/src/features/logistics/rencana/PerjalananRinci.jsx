@@ -8,6 +8,7 @@ import { Camera } from "lucide-react";
 import Button from "../../../components/Button";
 import DetailPopup from "../../../components/DetailPopup";
 import ErrorNotice from "../../../components/ErrorNotice";
+import { PosisiSel } from "../../../components/PosisiRetur";
 import RowMenu from "../../../components/RowMenu";
 import StatusBadge from "../../../components/StatusBadge";
 import { can } from "../../../config/roles";
@@ -16,6 +17,7 @@ import { apiErrorText } from "../../../utils/apiError";
 import { notifySuccess } from "../../../utils/feedback";
 import { API } from "../../../services/apiClient";
 import DocumentActionsBar from "../../documents/DocumentActionsBar";
+import Obrolan from "../../kerja/Obrolan";
 import DeliveryPhoto from "../DeliveryPhoto";
 import DaftarAmbil, { KesiapanKiriman } from "./DaftarAmbil";
 import OngkirForm from "./OngkirForm";
@@ -122,7 +124,7 @@ export default function PerjalananRinci({ id, currentUser, canManage = false, ca
   const menu = [
     disusun && canManage && { key: "ubah", label: "Ubah perjalanan", onClick: () => setUbah(true), testId: "perjalanan-ubah" },
     disusun && canManage && p.muatan.length > 0 && { key: "ambil", label: "Daftar ambil barang", onClick: () => setAmbil(p.muatan), testId: "perjalanan-daftar-ambil" },
-    adaSJ && canManage && { key: "ongkir", label: "Catat ongkir", onClick: () => setOngkir(true), testId: "perjalanan-ongkir" },
+    p?.bisa_catat_ongkir && canManage && { key: "ongkir", label: "Catat ongkir", onClick: () => setOngkir(true), testId: "perjalanan-ongkir" },
     disusun && canManage && { key: "batal", label: "Batalkan perjalanan", bahaya: true, disabled: adaSJ, title: adaSJ ? "Batalkan dulu surat jalannya." : "", onClick: batal, testId: "perjalanan-batal" },
   ].filter(Boolean);
   return (
@@ -144,6 +146,7 @@ export default function PerjalananRinci({ id, currentUser, canManage = false, ca
               {belum.map((b) => <li key={b.order_id} className="text-fs-13 text-kn-warning-text">{b.customer_name} ({b.order_number}): {b.sebab}</li>)}
             </ul>)}
           {cek?.length > 0 && belum.length === 0 && <section aria-label="Kesiapan barang"><h4 className="mb-2 text-fs-13 font-semibold text-kn-text">Kesiapan barang</h4><KesiapanKiriman rows={cek} testId="perjalanan-siap" /></section>}
+          {p.gudang_asal && <p className="text-fs-13 text-kn-text" data-testid="perjalanan-gudang">Berangkat dari {p.gudang_asal}</p>}
           {p.catatan && <p className="text-fs-13 text-kn-text">Catatan: {p.catatan}</p>}
           <ol className="grid grid-cols-1">
             {p.muatan.map((m) => <KirimanBaris key={m.id} m={m} p={p} currentUser={currentUser} canManage={canManage} onBatal={batalSJ} onKeluarkan={keluarkan} onUlang={setUlang} sibuk={Boolean(sibuk)} />)}
@@ -155,7 +158,8 @@ export default function PerjalananRinci({ id, currentUser, canManage = false, ca
               {p.jemput.map((j) => (
                 <div key={j.return_id} className="flex flex-wrap items-start justify-between gap-2 text-fs-13" data-testid={`rinci-jemput-${j.return_id}`}>
                   <span className="min-w-0"><span className="block font-medium text-kn-text">{j.customer_name}</span>
-                    <span className="block text-fs-12 text-kn-text-2">{[j.return_number, j.alamat, barangTeks(j.barang), j.catatan].filter(Boolean).join(" · ")}</span></span>
+                    <span className="block text-fs-12 text-kn-text-2">{[j.return_number, j.alamat, barangTeks(j.barang), j.catatan].filter(Boolean).join(" · ")}</span>
+                    {j.posisi && <span className="block text-fs-13"><PosisiSel posisi={j.posisi} testId={`rinci-jemput-posisi-${j.return_id}`} /></span>}</span>
                   <StatusBadge domain="jemput_retur" status={j.status} /></div>))}
             </section>)}
           {adaSJ && (
@@ -172,6 +176,7 @@ export default function PerjalananRinci({ id, currentUser, canManage = false, ca
                 {disusun && petugas && langkah !== "foto" && <Button kecil icon={Camera} sibuk={sibuk === "foto"} onClick={() => foto.current?.click()}>Tambah foto</Button>}
               </div>
             </section>)}
+          <Obrolan tipe="perjalanan_kirim" id={p.id} judul="Obrolan perjalanan ini" />
           <input ref={foto} type="file" accept="image/*" capture="environment" className="hidden" data-testid="perjalanan-foto-berkas"
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) jalankan("foto", () => unggahFoto(id, f), "Foto muat tersimpan."); }} />
         </div>)}

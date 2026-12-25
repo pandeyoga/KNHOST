@@ -211,6 +211,36 @@ async def _open_orders(cust_ids: List[str], *, include_paid: bool,
     return out
 
 
+async def _lunas_perlu_dihitung(entity_id: Optional[Any], per: str, saring: Optional[Dict[str, Any]]) -> List[str]:
+    """G5-D — pesanan yang KINI lunas dan masih perlu dihitung untuk posisi `per`. Yang dilewati hanya yang pasti tidak
+    menyisakan baris tagihan: bayarannya s.d. `per` menutup nilai tagihan pesanan DAN seluruh baris jadwal tersimpannya
+    (rumus `report_basis.baris_tagihan` → semua sisa 0). Pesanan tanpa jadwal tersimpan selalu dihitung."""
+    from services.customer_service import _order_grand_total
+    from services import payment_plan_service as plans
+    q: Dict[str, Any] = {"payment_status": "paid", "status": {"$nin": sorted(DEAD_STATUSES)}}
+    pt = _saring_pt(entity_id)
+    if pt is not None:
+        q["entity_id"] = pt
+    perlu: List[str] = []
+    calon: Dict[str, int] = {}   # pesanan → bayaran s.d. `per` (sen)
+    async for o in db.sales_orders.find({"$and": [q, saring]} if saring else q, {
+            "_id": 0, "id": 1, "grand_total": 1, "total_amount": 1, "extra_billing_lines.gross": 1, "payments.amount": 1,
+            "payments.date": 1, "payments.created_at": 1, "payments.gl_bucket": 1}).batch_size(5000):
+        bayar = min(rb._terbayar_sen(o, per, tangguh=False), rb._terbayar_sen(o, per))   # noqa: SLF001
+        if bayar >= to_cents(_order_grand_total(o)):
+            calon[o["id"]] = bayar
+        else:
+            perlu.append(o["id"])
+    ids = list(calon)
+    tertutup: Dict[str, bool] = {}
+    for i in range(0, len(ids), 5000):
+        async for p in db[plans.COLL].find({"doc_type": "sales_order", "doc_id": {"$in": ids[i:i + 5000]},
+                                            "status": {"$ne": "void"}}, {"_id": 0, "doc_id": 1, "lines.amount": 1}).batch_size(5000):
+            nilai = sum(max(0, to_cents(float(ln.get("amount") or 0))) for ln in p.get("lines") or [])
+            tertutup[p["doc_id"]] = tertutup.get(p["doc_id"], True) and calon[p["doc_id"]] >= nilai
+    return perlu + [i for i in ids if not tertutup.get(i)]
+
+
 async def _pesanan_berpiutang(entity_id: Optional[Any], per: str, *, include_paid: bool,
                               projection: Optional[Dict[str, Any]] = None, saring: Optional[Dict[str, Any]] = None):
     """PLG-T9 — SATU pemuat untuk `aging_report` dan `piutang_per_pesanan` (cakupan pelanggan, pesanan, baris tagihan
@@ -224,6 +254,9 @@ async def _pesanan_berpiutang(entity_id: Optional[Any], per: str, *, include_pai
     cmap = {c["id"]: c for c in customers}
     if not cmap:
         return cmap, smap, [], {}
+    if include_paid:   # G5-D — posisi lampau: dulu setiap pesanan lunas PT dihitung ulang barisnya, padahal hampir semua nol
+        belum = {"$or": [{"payment_status": {"$ne": "paid"}}, {"id": {"$in": await _lunas_perlu_dihitung(entity_id, per, saring)}}]}
+        saring = {"$and": [saring, belum]} if saring else belum
     orders = await _open_orders(list(cmap.keys()), include_paid=include_paid, projection=projection, saring=saring,
                                 entity_id=entity_id)
     lines_by_order = await rb.baris_tagihan(orders, cmap, per=per)

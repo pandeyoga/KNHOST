@@ -15,9 +15,13 @@ from typing import Any, Dict, List, Optional, Tuple
 SEBUTAN = "pemasok"
 JUDUL = "Pemasok"
 #: Jalur yang kalimatnya bisa menyebut pemasok (dipasang di `redaksi_respons`).
-JALUR = ("/api/documents/", "/api/products/", "/api/product-templates/", "/api/product-routes/", "/api/kerja/", "/api/rnd/")
+JALUR = ("/api/documents/", "/api/products/", "/api/product-templates/", "/api/product-routes/", "/api/kerja/", "/api/rnd/",
+         "/api/home/", "/api/inventory/",
+         "/api/purchase-returns")   # G4-B — posisi dan linimasa retur beli menyebut pemasoknya di dalam kalimat
 _TTL = 60.0
 _simpan: Tuple[float, Any] = (0.0, None)
+#: Belum ada nama pemasok untuk dicari: kolomnya tetap dibuang.
+_TANPA_NAMA = re.compile(r"(?!)")
 
 
 def tersembunyi(izin: Optional[Dict[str, Any]]) -> bool:
@@ -57,6 +61,31 @@ def samarkan(o: Any, rx: Any) -> Any:
     if not isinstance(o, str):
         return o
     return JUDUL if rx.fullmatch(o.strip()) else rx.sub(SEBUTAN, o)
+
+
+async def pola_untuk(user: Optional[Dict[str, Any]]) -> Any:
+    """Pola nama bila pemasok tersembunyi dari akun ini, selain itu `None` (tidak ada yang disamarkan)."""
+    if not user:
+        return None
+    from dependencies import permission_matrix
+    if not tersembunyi((await permission_matrix()).get(user.get("role") or "") or {}):
+        return None
+    return await pola() or _TANPA_NAMA
+
+
+def tanpa_pemasok(o: Any, rx: Any) -> Any:
+    """Jawaban asisten: isian dan kolom berkunci pemasok dibuang, nama di dalam teks disamarkan. `rx` dari `pola_untuk`."""
+    from services.field_visibility import KEYS
+    if rx is None:
+        return o
+
+    def buang(x: Any) -> Any:
+        if isinstance(x, dict):
+            return {k: buang(v) for k, v in x.items() if k not in KEYS["supplier"]}
+        if isinstance(x, list):
+            return [buang(v) for v in x if not (isinstance(v, dict) and v.get("key") in KEYS["supplier"])]
+        return x
+    return samarkan(buang(o), rx)
 
 
 def samarkan_surat(doc: Dict[str, Any], rx: Any) -> Dict[str, Any]:

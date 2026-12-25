@@ -653,7 +653,15 @@ async def execute(tool: str, args: Dict[str, Any], user, ctx, session_id: Option
     if not fn:
         return {"error": f"Tool tidak dikenal: {tool}"}
     try:
-        return await fn(args or {}, user, ctx, session_id=session_id)
+        from services import nama_pemasok
+        from services.cari_dokumen import seperti_terlihat
+        from services.nominal import saring_alat
+        if tool == "find_entities" and (args or {}).get("kind") == "supplier" and await nama_pemasok.pola_untuk(user):
+            raise engine.AnalyticsError("Data pemasok tidak tersedia untuk peran Anda.")
+        # SATU pintu jawaban alat (dikirim sebagai aliran teks, di luar penyamar jawaban JSON): kode dan nama barang (G5-D), lalu
+        # nama pemasok dan uang (G2-D), sama dengan yang tertutup di layar.
+        hasil = (await seperti_terlihat([await fn(args or {}, user, ctx, session_id=session_id)], user))[0]
+        return (await saring_alat(user))(hasil)
     except engine.AnalyticsError as exc:
         return {"error": str(exc)}
     except Exception as exc:  # noqa: BLE001 — galat tool dikembalikan ke model, bukan 500

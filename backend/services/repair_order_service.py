@@ -13,7 +13,6 @@ Keputusan pemilik (usulan bawaan §4):
 """
 from __future__ import annotations
 
-import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from db import db
@@ -49,8 +48,10 @@ async def candidate_rolls(entity_id: str, q: str = "", limit: int = 50, *,
                              "length_reserved": {"$in": [None, 0, 0.0]}, "repair_open": {"$in": [None, ""]}}
     if q.strip():
         rx = {"$regex": search_pattern(q), "$options": "i"}
-        pids = [p["id"] async for p in db.products.find({"$or": [{"sku": rx}, {"name": rx}]}, {"_id": 0, "id": 1}).limit(200)]
-        query["$or"] = [{"roll_no": rx}, {"lot": rx}, {"product_id": {"$in": pids}}]
+        from services.cari_dokumen import id_barang
+        from services.field_visibility import pelaku_boleh_lihat
+        query["$or"] = [{"roll_no": rx}, *([{"lot": rx}] if await pelaku_boleh_lihat("lot") else []),
+                        {"product_id": {"$in": await id_barang(q)}}]
     rows = await db.inventory_rolls.find(query, {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1, "lot": 1, "grade": 1,
                                                  "length_remaining": 1, "unit": 1, "status": 1, "warehouse_id": 1,
                                                  "owner_entity_id": 1}
@@ -238,10 +239,8 @@ async def send(ro_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
 
     async def kembalikan() -> None:   # yang sudah terpindah — semua atau tidak sama sekali
         for done in moved:
-            await _rs.transition(done["roll_id"], done["prev_status"], from_=REPAIR_STATUS, action="repair_send_rollback",
-                                 reason=f"{_label(ro)} batal kirim — roll lain berubah", ref=ref,
-                                 extra_filter={"repair_open": ro["id"]},
-                                 extra_set={"bucket_ref": None, "repair_open": ""}, rebuild=False)
+            await _pulang(done, "repair_send_rollback", reason=f"{_label(ro)} batal kirim — roll lain berubah", ref=ref,
+                          extra_filter={"repair_open": ro["id"]}, extra_set={"bucket_ref": None, "repair_open": ""}, rebuild=False)
 
     for ln in ro["lines"]:
         ok = await _rs.transition(ln["roll_id"], REPAIR_STATUS, from_=ln["prev_status"], actor=actor.get("name", ""),
@@ -287,6 +286,16 @@ async def cancel(ro_id: str, actor: Dict[str, Any], reason: str) -> Dict[str, An
     return await _push(ro, "cancelled", actor, f"Dibatalkan: {reason.strip()}", {"cancel_reason": reason.strip()}, ro["status"])
 
 
+async def _pulang(ln: Dict[str, Any], action: str, **isi: Any) -> int:
+    """Roll kembali ke status sebelum dikirim. Tahanan yang dipasang atau dilepas selagi di luar ikut dihitung."""
+    from services import roll_hold_service as rh, roll_state as _rs   # FIX-10 (SSOT-1)
+    kini = await db.inventory_rolls.find_one({"id": ln["roll_id"]}, rh.KOLOM_BACA) or {}
+    n = await _rs.transition(ln["roll_id"], rh.status_kembali(kini, ln["prev_status"]), from_=REPAIR_STATUS, action=action, **isi)
+    if n:
+        await rh.selaraskan(ln["roll_id"])
+    return n
+
+
 async def receive_back(ro_id: str, actor: Dict[str, Any], roll_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     """FIX-3b (FLW-OUT-11) — perbaikan yang dibatalkan saat barang di luar: roll DITERIMA KEMBALI (fisik tiba) →
     status asal (tanpa perubahan grade/panjang, tanpa jurnal). Semua roll kembali → dokumen `cancelled`."""
@@ -299,9 +308,7 @@ async def receive_back(ro_id: str, actor: Dict[str, Any], roll_ids: Optional[Lis
     for ln in ro["lines"]:
         if ln["roll_id"] not in want:
             continue
-        from services import roll_state as _rs   # FIX-10 (SSOT-1)
-        if await _rs.transition(ln["roll_id"], ln["prev_status"], from_=REPAIR_STATUS, actor=actor.get("name", ""),
-                                action="repair_receive_back", reason=f"{_label(ro)} dibatalkan — roll diterima kembali",
+        if await _pulang(ln, "repair_receive_back", actor=actor.get("name", ""), reason=f"{_label(ro)} dibatalkan — roll diterima kembali",
                                 ref={"type": "repair", "id": ro["id"], "no": ro.get("number", "")},
                                 extra_filter={"repair_open": ro["id"]},
                                 extra_set={"bucket_ref": None, "repair_open": "",
@@ -394,12 +401,15 @@ async def _terapkan_hasil(ro: Dict[str, Any], results: List[Dict[str, Any]], cos
     sum_out = sum(r["qty_out"] for r in results)
     target_pid = (ro.get("target") or {}).get("product_id") or ""
     segs, lots = set(), set()
-    from services import roll_state as _rs   # FIX-10 (SSOT-1)
+    from services import roll_hold_service as _rh, roll_state as _rs   # FIX-10 (SSOT-1)
     _ref = {"type": "repair", "id": ro["id"], "no": ro.get("number", "")}
     for r in results:
         roll = await db.inventory_rolls.find_one({"id": r["roll_id"], "repair_open": ro["id"]}, {"_id": 0})
         if not roll:
             raise RepairError(f"Roll {r.get('roll_no')} tidak lagi tercatat di perbaikan ini.")
+        # Perbaikan menyelesaikan tahanan QC dan gudang (hasilnya digrade ulang di sini); tahanan MD Quality tetap berlaku.
+        if lain := [p for p in _rh.aktif(roll) if p != _rh.MD]:
+            roll = await _rh.lepas(roll["id"], lain, f"Selesai diperbaiki ({ro['number']})", actor)
         old_val = float(roll.get("length_remaining") or 0) * float(roll.get("unit_cost") or roll.get("base_unit_cost") or 0)
         alloc = round(total_cost * r["qty_out"] / sum_out, 2) if sum_out > EPS else 0.0
         new_uc = round((old_val + alloc) / r["qty_out"], 4) if r["qty_out"] > EPS else 0.0
@@ -442,7 +452,8 @@ async def _terapkan_hasil(ro: Dict[str, Any], results: List[Dict[str, Any]], cos
                                         push={"repair_history": hist}, rebuild=False):
                 raise RepairError(f"Roll {r.get('roll_no')} berubah bersamaan — muat ulang lalu terima lagi.")
             await _susut(roll, r, ro)
-            child["status_history"] = [_rs.history_entry("available", "", reason=f"{_label(ro)}: hasil celup ulang",
+            child = _rh.lahirkan(child)
+            child["status_history"] = [_rs.history_entry(child["status"], "", reason=f"{_label(ro)}: hasil celup ulang",
                                                          actor=actor.get("name", ""), action="repair_receive", ref=_ref)]
             await db.inventory_rolls.insert_one(child)
             # G1-I — saldo pindah barang: keluar dari barang asal, masuk ke barang tujuan (dulu hanya `repair_receive`
@@ -489,7 +500,7 @@ async def _terapkan_hasil(ro: Dict[str, Any], results: List[Dict[str, Any]], cos
     return out
 
 
-def _list_query(entity_ids: List[str], status: str = "", q: str = "", cakupan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+async def _list_query(entity_ids: List[str], status: str = "", q: str = "", cakupan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """`cakupan` (G3-A) — saringan jadi dari `entity_scope.cakupan_daftar` menggantikan daftar PT."""
     query: Dict[str, Any] = dict(cakupan) if cakupan else {"entity_id": {"$in": entity_ids}}
     if status:
@@ -497,26 +508,26 @@ def _list_query(entity_ids: List[str], status: str = "", q: str = "", cakupan: O
     if q.strip():
         # FIX-7 (B3b matriks B.2 "regex tanpa escape") — kata kunci dicari apa adanya (karakter khusus di-escape);
         # dulu "(" atau "[" di kotak cari → galat 500 regex.
-        rx = {"$regex": re.escape(q.strip()), "$options": "i"}
-        query["$or"] = [{"number": rx}, {"partner_name": rx}, {"lines.roll_no": rx}, {"lines.sku": rx}]
+        from services.cari_dokumen import saring_cari
+        query = await saring_cari("repair_orders", query, q, ("number", "partner_name", "lines.roll_no", "lines.sku"))
     return query
 
 
 async def list_orders(entity_ids: List[str], status: str = "", q: str = "", limit: int = 200,
                       skip: int = 0, cakupan: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
-    return await (db.repair_orders.find(_list_query(entity_ids, status, q, cakupan), {"_id": 0, "timeline": 0})
+    return await (db.repair_orders.find(await _list_query(entity_ids, status, q, cakupan), {"_id": 0, "timeline": 0})
                   .sort([("created_at", -1), ("id", -1)]).skip(max(0, int(skip or 0))).limit(limit).to_list(limit))
 
 
 async def count_orders(entity_ids: List[str], status: str = "", q: str = "",
                        cakupan: Optional[Dict[str, Any]] = None) -> int:
-    return await db.repair_orders.count_documents(_list_query(entity_ids, status, q, cakupan))
+    return await db.repair_orders.count_documents(await _list_query(entity_ids, status, q, cakupan))
 
 
 async def status_counts(entity_ids: List[str], cakupan: Optional[Dict[str, Any]] = None) -> Dict[str, int]:
     """FIX-7 — jumlah per status lewat `$group` (dulu memuat 2.000 dokumen perbaikan utuh hanya untuk menghitung)."""
     out: Dict[str, int] = {}
-    async for g in db.repair_orders.aggregate([{"$match": _list_query(entity_ids, cakupan=cakupan)},
+    async for g in db.repair_orders.aggregate([{"$match": await _list_query(entity_ids, cakupan=cakupan)},
                                                {"$group": {"_id": "$status", "n": {"$sum": 1}}}]):
         out[g["_id"]] = int(g["n"])
     return out

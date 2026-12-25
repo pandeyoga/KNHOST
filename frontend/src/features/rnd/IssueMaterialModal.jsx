@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { PackageMinus } from "lucide-react";
 import FormModal from "../../components/FormModal";
 import KNSelect from "../../components/KNSelect";
-import { formatCurrency, formatQty } from "../../utils/formatters";
+import { formatCurrency, formatQty, mulMoney } from "../../utils/formatters";
 import { listRolls } from "./rndApi";
 import { errMsg } from "./rndMeta";
 import { Field, Footer, Hint } from "./RndField";
@@ -46,7 +46,7 @@ export default function IssueMaterialModal({ onClose, onConfirm, busy, error = "
         {roll && qty && (
           <Hint tone="ok" testId="issue-impact">
             Sisa roll {roll.roll_no}: <b>{formatQty(roll.length_remaining)}</b> → <b>{formatQty(Math.max(Number(roll.length_remaining) - Number(qty || 0), 0))}</b> {roll.unit || "meter"}
-            {roll.unit_cost ? ` · perkiraan biaya ${formatCurrency(Number(roll.unit_cost) * Number(qty || 0))}` : ""}
+            {roll.unit_cost ? ` · perkiraan biaya ${formatCurrency(mulMoney(roll.unit_cost, qty))}` : ""}
           </Hint>
         )}
       </div>

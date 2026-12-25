@@ -674,7 +674,9 @@ VALUE_FORMATS = ("regex", "json_map", "tarif_berjenjang",
                  # G1-B (TAX-S) — `jenis_setor_pajak`: baris {aktif, kode, nama, akun} tabel jenis setor pajak.
                  "jenis_setor_pajak",
                  # G3-E2 (AT-1) — `kategori_aset`: baris tabel kategori aset tetap (metode, umur, residu, tarif).
-                 "kategori_aset")
+                 "kategori_aset",
+                 # G3-C — `kode_cacat`: baris {code, label} kode cacat kain yang bisa dibaca balik di Lembar Inspect.
+                 "kode_cacat")
 
 
 def _check_format(entry: Dict[str, Any], value: Any) -> Any:
@@ -713,6 +715,9 @@ def _check_format(entry: Dict[str, Any], value: Any) -> Any:
         return _jenis_setor_pajak(entry, value)
     if fmt == "kategori_aset":
         return _kategori_aset(entry, value)
+    if fmt == "kode_cacat":   # G3-C — bentuk kode yang bisa dibaca balik di Lembar Inspect
+        from services.kode_cacat import periksa_daftar
+        return periksa_daftar(f"'{entry['label']}'", value)
     if fmt == "date":
         import datetime as _dt
         teks = str(value or "").strip()
@@ -1154,7 +1159,7 @@ import config_catalog_tax  # noqa: E402,F401  (G1-B TAX-S — jenis setor pajak 
 import config_catalog_aset  # noqa: E402,F401  (G3-E2 AT-1 — kategori aset, bulan pertama, penyusutan otomatis)
 import config_catalog_tugas  # noqa: E402,F401  (G4-E N5-1 — tugas manual & berulang)
 import config_catalog_vendor_biaya  # noqa: E402,F401  (G4-C VB-2 — tagihan biaya vendor non-produk)
-import config_catalog_ongkir  # noqa: E402,F401  (G4-A — ongkos kirim ke pelanggan)
+import config_catalog_ongkir  # noqa: E402,F401  (G4-A — ongkos kirim ke pelanggan, yang dilihat sopir)
 import config_catalog_uang_muka  # noqa: E402,F401  (G5-B — uang muka pemasok: potong otomatis)
 import config_catalog_pihak  # noqa: E402,F401  (G6-D — ID pihak di baris jurnal & cek harian buku pembantu)
 import config_catalog_pelanggan  # noqa: E402,F401  (PLG-T4 — pelanggan kembar: HP & NPWP)

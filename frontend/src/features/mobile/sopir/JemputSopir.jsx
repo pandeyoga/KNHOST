@@ -2,6 +2,7 @@
 import { useState } from "react";
 import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
+import PosisiRetur from "../../../components/PosisiRetur";
 import StatusBadge from "../../../components/StatusBadge";
 import { askReason } from "../../../services/confirmService";
 import { apiErrorText } from "../../../utils/apiError";
@@ -34,6 +35,7 @@ export default function JemputSopir({ perjalananId, j, onTutup, onBerubah }) {
         <Rinci isi={[["Temui", [j.penerima, j.telepon].filter(Boolean).join(", ")], ["Retur", j.return_number], ["Barang", barangTeks(j.barang)], ["Roll", (j.barang || []).reduce((n, b) => n + (b.rolls || 0), 0) || ""], ["Catatan", j.catatan]]} />
         <Hubungi alamat={j.alamat} telepon={j.telepon} pesan={`Halo, saya sopir yang akan menjemput barang retur ${j.return_number} dari ${j.customer_name}. Mohon barangnya disiapkan.`} />
       </div>
+      <PosisiRetur posisi={j.posisi} />
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="sopir-jemput-galat" />
       {tunggu && (<>
         <label className="block"><span className="field-label">Catatan (bila ada)</span>

@@ -10,6 +10,7 @@ import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
 import MediaLightbox from "../../../components/MediaLightbox";
 import { apiErrorText } from "../../../utils/apiError";
+import { BelumDiisi } from "../../inspections/DuaHasil";
 import IkutTersimpan from "../../inspections/IkutTersimpan";
 import MdqCutBox from "../../inspections/MdqCutBox";
 import { ChipSaring, Subhalaman, useMuat } from "../bersama/bagian";
@@ -32,15 +33,17 @@ export default function PeriksaMd({ user, doc, line, meta, urut, tombol, antre, 
   const [ke, setKe] = useState(0);
   const [besar, setBesar] = useState(false);
   const [galat, setGalat] = useState("");
+  const [minta, setMinta] = useState(0);
   const [sibuk, setSibuk] = useState(false);
   const contoh = (acuan?.foto || []).map((x) => ({ ...x, url: `${API}/inspections/${doc.id}/acuan/${x.id}` }));
   const kain = isi.foto[isi.foto.length - 1];
   const beda = (nilai, aksi) => nilai && nilai !== "sesuai" && meta?.policy?.[aksi] === "tahan";
   const ditahan = beda(isi.warna, "color_mismatch_action") || beda(isi.handfeel, "handfeel_mismatch_action");
 
+  const belum = !isi.warna ? { di: "warna", pesan: "Pilih hasil warna dulu." } : !isi.handfeel ? { di: "handfeel", pesan: "Pilih hasil handfeel dulu." } : null;
   const simpan = async (timpa = false) => {
     setGalat("");
-    if (!isi.warna || !isi.handfeel) { setGalat(isi.warna ? "Pilih hasil handfeel dulu." : "Pilih hasil warna dulu."); return; }
+    if (belum) { setMinta((n) => n + 1); return; }
     setSibuk(true);
     try { onTersimpan(await f.simpan(kirimanMd, timpa)); }
     catch (e) { if (!e.beda) setGalat(apiErrorText(e, e.message || "Hasil roll ini belum tersimpan. Coba lagi.")); setSibuk(false); }
@@ -63,8 +66,10 @@ export default function PeriksaMd({ user, doc, line, meta, urut, tombol, antre, 
       {acuan?.nomor && <p className="kn-hp-support" data-testid="hp-md-acuan">{[acuan.nomor, acuan.warna, acuan.putaran && `putaran ${acuan.putaran}`, acuan.pemasok].filter(Boolean).join(" · ")}</p>}
       {contoh.length > 1 && <ChipSaring label="Foto contoh" testId="hp-md-contoh-pilih" nilai={ke} onPilih={setKe} pilihan={contoh.map((_, i) => ({ key: i, label: `Contoh ${i + 1}` }))} />}
       <DeretFoto judul="Foto kain" doc={doc} line={line} foto={isi.foto} maks={meta?.max_photos || 0} onTambah={f.tambahFoto} onHapus={f.hapusFoto} onGalat={setGalat} testId="hp-md-foto" />
-      <PilihanBesar judul="Warna" pilihan={meta?.color_results || []} nilai={isi.warna} onPilih={(v) => ubah({ warna: v })} testId="hp-md-warna" />
-      <PilihanBesar judul="Handfeel" pilihan={meta?.handfeel_results || []} nilai={isi.handfeel} onPilih={(v) => ubah({ handfeel: v })} testId="hp-md-handfeel" />
+      <div><PilihanBesar judul="Warna" pilihan={meta?.color_results || []} nilai={isi.warna} onPilih={(v) => ubah({ warna: v })} testId="hp-md-warna" />
+        <BelumDiisi belum={belum} ke={minta} di="warna" testId="hp-md-galat" /></div>
+      <div><PilihanBesar judul="Handfeel" pilihan={meta?.handfeel_results || []} nilai={isi.handfeel} onPilih={(v) => ubah({ handfeel: v })} testId="hp-md-handfeel" />
+        <BelumDiisi belum={belum} ke={minta} di="handfeel" testId="hp-md-galat" /></div>
       {ditahan && !line.hold && <p className="notice-bar warning" data-testid="hp-md-ditahan"><span>Roll ini akan ditahan dan belum boleh masuk rak sampai tahanannya dilepas.</span></p>}
       <div><p className="field-label">Skor handfeel, boleh kosong</p>
         <ChipSaring label="Skor handfeel" testId="hp-md-skor" pilihan={SKOR} nilai={isi.skor} onPilih={(v) => ubah((x) => ({ skor: x.skor === v ? 0 : v }))} /></div>

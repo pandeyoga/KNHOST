@@ -72,6 +72,14 @@ test("panel harga: jumlah dan total yang berlaku; laba perkiraan dan laba nyata 
   expect(q("od-price-item-row-1").textContent).toContain("Perkiraan laba 25%");
   expect(q("od-price-cost-ganti").textContent).toContain("Mengikuti harga beli di PO (saat dikunci Rp 17.000)");
   expect(q("od-actual-profit").textContent).toContain("Laba nyata Rp 416.000");
+  expect(q("od-actual-profit").textContent).not.toMatch(/ongkir/i);
+});
+
+test("laba nyata menyebut ongkir yang ditanggung KN", async () => {
+  axios.get.mockResolvedValue({ data: { mode: "items", locked: true, total: 5000000, items: [harga(1)],
+    actual_profit: { revenue: 2216000, cogs: 1800000, ongkir: 150000, profit: 266000, pct: 14.78 } } });
+  await pasang(<SpecialOrderPricingPanel order={OD} currentUser={pengguna} />);
+  expect(q("od-actual-profit").textContent).toMatch(/Laba nyata Rp 266\.000.*HPP barang yang sudah dikirim Rp 1\.800\.000 dan ongkir yang ditanggung KN Rp 150\.000/);
 });
 
 test("panel harga: tanpa izin biaya tidak ada laba", async () => {

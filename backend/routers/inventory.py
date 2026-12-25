@@ -7,7 +7,8 @@ from db import db
 from dependencies import require_permission, require_any_permission, audit
 from core_utils import new_id, now_iso, DEFAULT_ENTITY_ID, strip_cost_fields, parse_decimal
 from entity_scope import entity_ctx, resolve_list_scope, resolve_scope_ids
-from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope
+from pagination import is_paged, get_page_params, merge_query, fetch_page, envelope
+from services.cari_dokumen import saring_cari
 from schemas import RollPayload
 from services.roll_service import rebuild_balance
 import services.roll_service as roll_service
@@ -298,16 +299,26 @@ async def inventory_status_board(
             r["stock_scope_label"] = cakupan["label"]
         return rows
 
+    # G5-D — barang yang tampil = barang yang tampil di katalog pelaku ({} = tanpa batas: admin, gudang, MD).
+    katalog = await papan_stok.saring_pelaku(actor)
+
+    async def semua_baris() -> List[Dict[str, Any]]:
+        rows = await baris()
+        boleh = set(await db.products.distinct("id", katalog)) if katalog else None
+        return rows if boleh is None else [r for r in rows if r["product_id"] in boleh]
+
     if product_id:
+        if katalog and not await db.products.find_one({"$and": [{"id": product_id}, katalog]}, {"_id": 0, "id": 1}):
+            return []
         return await baris([product_id])
     paged = "page" in request.query_params
     if not (ringkas or paged):
-        return await baris()
+        return await semua_baris()
     angka = None
     if ringkas or tab in papan_stok.TAB:
         kunci = (db.name, ctx.is_cross_entity, pemilik, *(tuple(sorted(x)) if x is not None else None for x in (terlihat, allowed_wh)),
-                 str(cakupan))
-        angka = await papan_stok.angka_tab(kunci, baris, segar)
+                 str(cakupan), str(katalog))
+        angka = await papan_stok.angka_tab(kunci, semua_baris, segar)
     if ringkas:
         return angka["ringkas"]
     page, page_size, q, _ = get_page_params(request)
@@ -326,9 +337,18 @@ async def inventory_low_stock_summary(request: Request, owner_entity_id: Optiona
     return await low_stock_summary(resolve_scope_ids(ctx, owner_entity_id), limit=max(0, min(int(limit or 0), 500)))
 
 
+# G5-D — kolom layar Stok (`BalancesTable`, kartu ringkasan, `StockCardPanel`): selalu dikirim / dikirim bila berisi.
+_SALDO_WAJIB = ("id", "product_id", "sku", "product_name", "base_unit", "warehouse_id", "warehouse_name", "warehouse_city",
+                "owner_entity_id", "owner_entity_name", "on_hand_qty", "reserved_qty", "available_qty")
+_SALDO_BILA_ADA = ("committed_qty", "picked_qty", "packed_qty", "hold_qty", "quarantine_qty", "blocked_qty", "damaged_qty",
+                   "wip_qty", "subcon_qty", "on_hand_roll_count", "roll_count", "supplier_codes")
+
+
 @router.get("/inventory/balances")
 async def list_balances(request: Request, owner_entity_id: Optional[str] = None,
-                        location_view: bool = False, product_id: Optional[str] = None) -> List[Dict[str, Any]]:
+                        location_view: bool = False, product_id: Optional[str] = None,
+                        ringkas: bool = False) -> List[Dict[str, Any]]:
+    """`ringkas=1` (G5-D): hanya kolom yang dibaca layar Stok, isian nol/kosong tidak dikirim; angkanya sama."""
     await require_permission(request, "product", "view")
     ctx = await entity_ctx(request)
     # G3-B — `product_id`: saldo satu barang saja (tab Stok di HP), cakupan & angkanya sama dengan daftar penuh.
@@ -368,7 +388,7 @@ async def list_balances(request: Request, owner_entity_id: Optional[str] = None,
         owner = b.get("owner_entity_id", DEFAULT_ENTITY_ID)
         b["owner_entity_id"] = owner
         b["owner_entity_name"] = entities.get(owner, {}).get("short_name") or entities.get(owner, {}).get("legal_name", owner)
-        result.append(b)
+        result.append({k: b[k] for k in _SALDO_WAJIB if k in b} | {k: b[k] for k in _SALDO_BILA_ADA if b.get(k)} if ringkas else b)
     return _JSON(result, headers={"X-Total-Count": str(total),
                                   "X-Truncated": "1" if total > len(result) else "0"})
 
@@ -774,7 +794,11 @@ async def list_movements(request: Request, warehouse_id: Optional[str] = None,
     if is_paged(request):
         page, page_size, q, _sort = get_page_params(request)
         if q:
-            query = merge_query(query, build_search(q, ["source_document", "movement_type", "notes", "lot", "batch"]))
+            from services.field_visibility import hidden_for_user
+            kolom = ["source_document", "movement_type", "lot", "batch"]
+            if "supplier" not in await hidden_for_user(actor):   # G2-D — catatan bisa menyebut pemasok: bukan kata cari baginya
+                kolom.append("notes")
+            query = await saring_cari("inventory_movements", query, q, kolom)
         items, total = await fetch_page(db.inventory_movements, query, page, page_size,
                                         sort_field="timestamp", sort_dir=-1)
         data = envelope(items, total, page, page_size)

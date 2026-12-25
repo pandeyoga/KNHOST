@@ -963,6 +963,11 @@ async def _retry_niat(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
     await niat.lanjutkan(doc["id"], actor)
 
 
+async def _retry_koreksi_retur_batal(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    from services.koreksi_sesudah_retur import susulkan
+    await susulkan(doc["order_id"], actor)
+
+
 #: Jenis yang hanya punya keadaan "terhenti" (gagalnya dilempar langsung ke layar asal).
 _TANPA_GAGAL = {"id": "__tidak_ada__"}
 
@@ -1061,6 +1066,14 @@ KINDS: Dict[str, Dict[str, Any]] = {
         "posters": ("post_sales_return", "post_sales_return_settlement", "post_amendment_credit_note",
                     "post_amendment_debit_note"),
         "retry": _retry_credit_note},
+    # G6-B putaran 4 — returnya dibatalkan sesudah harganya dikoreksi; notanya belum menyusul
+    "koreksi_retur_batal": {
+        "label": "Koreksi Harga Sesudah Retur Batal", "collection": "credit_notes",
+        "failed_query": {"status": "void", "koreksi_susulan": "pending"},
+        "terhenti": {"status": "void", "koreksi_susulan": "pending"},
+        "entity_field": "entity_id", "number_field": "number", "amount_field": "gross_amount",
+        "status_field": "koreksi_susulan", "error_field": "koreksi_susulan_galat", "failed_at_field": "updated_at",
+        "doc_type": "credit_note", "posters": (), "retry": _retry_koreksi_retur_batal},
     # G1-F (UANG-01) — baris buku ditulis sebelum jurnalnya; `pending` ikut tampil karena hanya tersisa bila prosesnya
     # terhenti di antara keduanya.
     "store_credit_redeem": {   # niat ditulis sebelum pesanan pertama berkurang; `pending` = belum tuntas

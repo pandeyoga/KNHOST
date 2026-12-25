@@ -202,6 +202,8 @@ async def create_contract(payload: Dict[str, Any], *, entity_id: str,
     partner_id = payload.get("partner_id") or ""
     psnap = await _partner_snapshot(ctype, partner_id)
     prod = await _product_snapshot(payload.get("product_id") or "")
+    from services.supplier_service import tolak_termin_nonaktif
+    await tolak_termin_nonaktif(payload.get("payment_term_code") or "", entity_id)   # G2-D — kontrak baru: termin yang masih dipakai
     tol = payload.get("tolerance_pct")
     doc: Dict[str, Any] = {
         "id": new_id("sct"),
@@ -254,6 +256,9 @@ async def patch_contract(cid: str, payload: Dict[str, Any], actor: str = "") -> 
     cur = await db[COLL].find_one({"id": cid}, {"_id": 0})
     if not cur:
         raise ContractError("Kontrak tidak ditemukan.")
+    if (payload.get("payment_term_code") or "") not in ("", cur.get("payment_term_code") or ""):   # termin kontrak lama tetap berlaku
+        from services.supplier_service import tolak_termin_nonaktif
+        await tolak_termin_nonaktif(payload["payment_term_code"], cur.get("entity_id") or "")
     nxt = dict(cur)
     for key in ("title", "partner_name", "process_type", "product_id", "input_product_id",
                 "tariff_basis", "tariff_formula", "tariff_qty_source", "payment_term_code",
@@ -306,11 +311,6 @@ async def set_status(cid: str, status: str, reason: str = "", actor: str = "", d
     return await get_contract(cid)
 
 
-def _rx(term: str) -> Dict[str, Any]:
-    import re
-    return {"$regex": re.escape(term.strip()), "$options": "i"}
-
-
 #: Isian yang dicari kotak cari layar Kontrak Harga.
 CARI = ("contract_number", "partner_name", "title", "product_sku", "product_name", "process_type")
 
@@ -323,10 +323,8 @@ def segera_berakhir(hari: int = 30) -> Dict[str, Any]:
 
 async def list_contracts(query: Dict[str, Any], *, q: str = "", limit: int = 200,
                          skip: int = 0, sort: str = "-created_at") -> List[Dict[str, Any]]:
-    flt = dict(query or {})
-    if q:
-        flt["$or"] = [{"contract_number": _rx(q)}, {"partner_name": _rx(q)},
-                      {"title": _rx(q)}, {"product_sku": _rx(q)}, {"product_name": _rx(q)}]
+    from services.cari_dokumen import saring_cari
+    flt = await saring_cari(COLL, query, q, CARI)
     field = sort.lstrip("-") or "created_at"
     direction = -1 if sort.startswith("-") else 1
     rows = await db[COLL].find(flt, {"_id": 0}).sort(field, direction) \

@@ -5,6 +5,7 @@ import { Trash2 } from "lucide-react";
 import Button, { IconButton } from "../../components/Button";
 import { Angka, Isian } from "../purchasing/daftarBagian";
 import KNSelect from "../../components/KNSelect";
+import { rapikanKode } from "./kodeCacat";
 
 export const intervalCount = (len, iv = 15, minPoints = 10) =>
   Math.max(minPoints, Math.ceil((Number(len) || 0) / iv - 1e-9));
@@ -37,7 +38,7 @@ export default function IntervalDefectGrid({ length, setLength, rows, setRows, s
           <Isian label="Yard ke"><KNSelect className="field" value={r.interval === "" || r.interval == null ? "" : String(r.interval)}
             onValueChange={(v) => upd(i, { interval: v === "" ? "" : Number(v) })} data-testid={`ins-defect-interval-${i}`}
             options={[{ value: "", label: "Pilih" }, ...Array.from({ length: n }, (_, k) => ({ value: String(k), label: ivLabel(k) }))]} /></Isian>
-          <Isian label="Kode cacat"><input className="field" value={r.code} onChange={(e) => upd(i, { code: e.target.value })} data-testid={`ins-defect-code-${i}`} /></Isian>
+          <Isian label="Kode cacat"><input className="field" value={r.code} onChange={(e) => upd(i, { code: rapikanKode(e.target.value) })} data-testid={`ins-defect-code-${i}`} /></Isian>
           <Isian label="Poin"><KNSelect className="field" value={String(r.point_value ?? "")} onValueChange={(v) => upd(i, { point_value: Number(v) })}
             data-testid={`ins-defect-point-${i}`} options={[1, 2, 3, 4].map((p) => ({ value: String(p), label: `${p} poin` }))} /></Isian>
           <Isian label="Jumlah"><Angka penuh min="1" value={r.count} onChange={(v) => upd(i, { count: v })} testId={`ins-defect-count-${i}`} /></Isian>

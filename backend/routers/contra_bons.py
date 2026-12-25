@@ -19,6 +19,7 @@ from schemas_contrabon import (
 )
 from services import contra_bon_reminder as reminder
 from services import contra_bon_service as cbs
+from services import nominal
 from services import vendor_kind as vk
 
 router = APIRouter(prefix="/api")
@@ -92,13 +93,16 @@ async def contra_bon_status_counts(request: Request, entity_id: str = "") -> Dic
 async def contra_bon_prepare(request: Request, supplier_id: str, entity_id: str = "",
                              exclude_cb_id: str = "") -> Dict[str, Any]:
     """Rakit kandidat: tagihan siap dikontrabon + potongan tersedia + GR belum ditagih."""
-    await require_permission(request, "contra_bon", "view")
+    actor = await require_permission(request, "contra_bon", "view")
     scope = await _scope(request, entity_id)
     ent = entity_id or (scope[0] if scope else "")
     try:
-        return await cbs.prepare(supplier_id, ent, exclude_cb_id)
+        out = await cbs.prepare(supplier_id, ent, exclude_cb_id)
     except cbs.ContraBonError as exc:
         raise _fail(exc) from exc
+    if not await _boleh_nominal(actor, ledger=vk.USAHA):   # G2-D — sama dengan daftar & ringkasannya (PK-17)
+        out = {**nominal.samarkan_semua(out), "amount_hidden": True}
+    return out
 
 
 @router.get("/contra-bons/unbilled-receipts")

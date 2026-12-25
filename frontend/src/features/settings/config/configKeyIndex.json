@@ -1645,6 +1645,14 @@
    "retur-koreksi",
    "retur-qc"
   ],
+  "returns.perkiraan_hari_ekspedisi": [
+   "retur-koreksi",
+   "retur-qc"
+  ],
+  "returns.perkiraan_hari_antar_gudang": [
+   "retur-koreksi",
+   "retur-qc"
+  ],
   "returns.ongkir_pelanggan_potong_retur": [
    "retur-koreksi",
    "retur-qc"
@@ -3104,6 +3112,10 @@
   "sales.ongkir_ppn_aktif": [
    "penjualan",
    "ongkir"
+  ],
+  "logistik.sopir_hanya_tugasnya": [
+   "stok",
+   "kerja-gudang"
   ],
   "finance.potong_uang_muka_pemasok": [
    "pembelian",

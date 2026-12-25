@@ -1348,8 +1348,9 @@ async def saringan_verifikasi(*, bank_verified: Optional[str] = None, older_than
     * `older_than_days` dikirim tanpa nilai → batas `payment.hari_wajar_verifikasi_bank` PT; angka → angka itu.
       Kwitansi bertanggal lebih lama dari batas saja yang tampil.
     * `method` = cara bayar (kode/alias; kata lama ikut ketemu)."""
-    from datetime import datetime, timedelta, timezone
+    from datetime import timedelta
     from services import payment_method_service as _pms
+    from services.book_date import akhir_hari, hari_ini
     syarat: List[Dict[str, Any]] = []
     bv = str(bank_verified or "").strip().lower()
     if bv in ("true", "1", "ya"):
@@ -1367,7 +1368,7 @@ async def saringan_verifikasi(*, bank_verified: Optional[str] = None, older_than
         else:
             from services.config_resolver import value_of
             hari = int(await value_of(KEY_HARI_WAJAR, {"entity_id": entity_id or ""}) or 0)
-        batas = (datetime.now(timezone.utc) - timedelta(days=max(hari, 0))).isoformat()
+        batas = akhir_hari(hari_ini() - timedelta(days=max(hari, 0)))   # G2-D — tanggal kwitansi = hari WIB
         syarat.append({"receipt_date": {"$lt": batas}})
     if method and str(method).strip():
         syarat.append({"method": {"$in": await _pms.kata_untuk(method)}})

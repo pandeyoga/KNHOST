@@ -207,7 +207,7 @@ async def save_product(product, *, actor="System", existing=None, entity_id="", 
         if strict:
             import domain_registry as dr
             dr.apply_normalization(doc)
-            checked = dr.validate_product(doc)
+            checked = dr.validate_product(doc, existing or {"lebar": parent.get("lebar")})
             if checked['errors']:
                 raise HTTPException(400, ' '.join(checked['errors']))
             doc.update(needs_review=checked['needs_review'], needs_review_reasons=checked['needs_review_reasons'])

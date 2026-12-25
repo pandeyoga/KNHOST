@@ -151,6 +151,15 @@ describe("Kiriman di rincian pesanan", () => {
     expect(q("kiriman-pesanan-ubah")).toBeNull();
   });
 
+  test("gagal kirim sebagian: yang gagal dan yang belum pernah berangkat disebut masing-masing", async () => {
+    const kain = (qty) => [{ line_id: "p1", product_name: "Kain A", qty, unit: "yard" }];
+    axios.get.mockResolvedValue({ data: { ...RENCANA, rencana: [{ ...RENCANA.rencana[0], keadaan: "gagal", baris: kain(100), sisa: { baris: kain(100) },
+      gagal: { baris: kain(30.75), lain: kain(69.25) }, pengiriman: [{ id: "k1", fail_reason: "Toko tutup" }] }] } });
+    await pasang(<KirimanPesanan order={{ id: "so1", customer_id: "c1", status: "processing" }} bolehUbah={false} />);
+    const isi = q("kiriman-pesanan-1").textContent;
+    expect(isi).toMatch(/Gagal kirim \(Toko tutup\): Kain A 30,75 yard/); expect(isi).toMatch(/Belum berangkat: Kain A 69,25 yard/); expect(isi).not.toMatch(/Belum berangkat: Kain A 100/);
+  });
+
   test("yang sudah disiapkan gudang terkunci; simpan mengirim versi yang dibaca", async () => {
     axios.put.mockResolvedValue({ data: RENCANA });
     await pasang(<KirimanPesanan order={{ id: "so1", customer_id: "c1", status: "processing" }} bolehUbah />);

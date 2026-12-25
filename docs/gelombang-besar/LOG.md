@@ -219,6 +219,21 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 25 Des: roll yang sudah dijanjikan ke pesanan tidak bisa diambil untuk makloon, WIP, perbaikan, atau produksi; menahan roll cacat dan retur ke pemasok tetap boleh, janjinya langsung pindah ke barang lain dan salesnya dikabari (G5-B putaran 5).
 - 25 Des: tahanan roll punya pemilik: QC hanya melepas tahanannya sendiri, tahanan MD Quality lepas lewat MD Quality atau orang berizin; SPK yang ditutup tidak membuat roll tersedia selama masih ada tahanan (G3-C putaran 4).
 - 25 Des: uji lama `test_GRG2_U10_izin_pt` mengikuti aturan "petugas gudang bekerja per gudang"; peran yang disetel per PT tetap tertutup untuk PT lain.
+- 25 Des: biaya olah SPK produksi tertutup bagi peran gudang (jumlah barangnya tetap tampil); yang tidak melihat harga masih boleh mengisi isian yang kosong, yang sudah terisi hanya diganti oleh yang melihatnya (G2-D putaran 2).
+- 25 Des: satu pintu PDF `services/cetak_pdf.py` dengan proses pekerja terpisah; batas 180 detik per PDF dan 240 detik termasuk antre lewat env, bukan Pusat Pengaturan, karena ini batas teknis (G3-A putaran 6).
+- 25 Des: sisa tahan mati dipecah menjadi G7-T2 (stok, gudang, pesanan) dan G7-T3 (uang, pembelian).
+- 25 Des: persetujuan makloon boleh terlewati sampai persen "Kenaikan harga beli yang wajib disetujui" (bawaan 10%) selama jenjang penyetujunya sama (G1-H putaran 6).
+- 25 Des: order makloon yang dibuat langsung dari Wizard tanpa PR, dan tarif yang diisi sesudah ordernya lahir, mengikuti batas persetujuan yang sama; dikerjakan di putaran lanjutan G1-H.
+- 25 Des: perubahan PO yang ditolak seharusnya mengembalikan PO ke isi terakhir yang disetujui, bukan menolak seluruh PO yang barangnya sudah datang (bawaan saya; dikerjakan di putaran lanjutan G1-H).
+- 25 Des: roll yang selesai diperbaiki lepas dari tahanan QC dan gudang, tahanan MD Quality tetap; roll yang disisihkan untuk pelanggan tetap Tersedia sampai sisihannya lepas (G3-C putaran 4).
+- 25 Des: jadwal jemput retur hanya tampil di posisi, tidak dikabarkan ke sales; perkiraan tiba memakai pengaturan ekspedisi 3 hari dan antar gudang 1 hari (G4-B).
+- 25 Des: izin kredit dan bayar sample diputus lewat satu pintu, dan aturan "satu keputusan sekali jadi" ditegakkan di `pintu_status` saat berjalan (G2-C putaran 3).
+- 25 Des: roll yang ditolak MD Quality atau QC sesudah dipesan diganti roll lain bila belum disiapkan; bila sudah disiapkan, surat jalannya ditahan sampai rollnya diganti atau dikirim dengan alasan oleh orang berizin (G3-C putaran 5).
+- 25 Des: melepas reservasi sebagian bisa menunjuk pesanan tujuan (dengan alasan); tanpa pilihan, barangnya ke pesanan yang menunggu paling lama (G5-B putaran 6).
+- 25 Des: isian "HPP perkiraan" untuk barang yang belum punya harga pokok, hanya untuk penilaian persetujuan dan perkiraan laba; harga pokok nyata tetap tidak diisi tangan (G1-H putaran 7).
+- 25 Des: impor ke data yang sudah ada: kolom kosong atau tidak ada = tidak diubah, dan pratinjaunya menyebut nilai lama ke baru (G2-D putaran 3).
+- 25 Des: koreksi harga sesudah retur hanya mengenai barang yang masih ditagih. Retur yang uangnya belum diproses ikut memakai harga baru; retur yang dibatalkan sesudah koreksi membuat koreksinya menyusul sendiri (G6-B putaran 4).
+- 25 Des: papan stok sales hanya menampilkan barang yang juga bisa dibuka sales di katalog (G5-D putaran 2).
 
 ## Temuan di luar unit
 

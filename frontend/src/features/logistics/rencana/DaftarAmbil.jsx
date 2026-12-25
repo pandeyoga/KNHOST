@@ -13,6 +13,7 @@ import StatusBadge from "../../../components/StatusBadge";
 import { canCurrent } from "../../../config/roles";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatQty } from "../../../utils/formatters";
+import { renderErrorText } from "../../documents/docTypesAccess";
 import { cekSiap, cetakDaftarAmbil, daftarAmbil } from "./rencanaApi";
 
 const KOLOM = [
@@ -21,7 +22,8 @@ const KOLOM = [
   { key: "product_name", header: "Barang", mobile: "subtitle", lebar: 190, value: (r) => r.product_name || "" },
   { key: "order_number", header: "Pesanan", priority: 2, lebar: 200, value: (r) => [r.order_number, r.customer_name].filter(Boolean).join(", ") },
   { key: "length", header: "Jumlah", align: "right", priority: 3, render: (r) => `${formatQty(r.length)} ${r.unit || ""}${r.potong ? " (potong)" : ""}` },
-  { key: "picked", header: "Keadaan", mobile: "badge", render: (r) => <StatusBadge tone={r.picked ? "success" : "neutral"} label={r.picked ? "Sudah diambil" : "Belum diambil"} /> },
+  { key: "picked", header: "Keadaan", mobile: "badge", render: (r) => <span className="inline-flex flex-wrap gap-1"><StatusBadge tone={r.picked ? "success" : "neutral"} label={r.picked ? "Sudah diambil" : "Belum diambil"} />
+    {r.tagged === false && <StatusBadge tone="warning" icon="tag" label="Tanpa tag" testId={`tanpa-tag-${r.roll_id}`} />}</span> },
 ];
 const barisGudang = (w) => [...w.rolls, ...(w.tanpa_roll || []).map((x) => ({ ...x, roll_id: `tanpa-${x.order_id}-${x.sku}`, length: x.qty }))];
 
@@ -52,7 +54,7 @@ export default function DaftarAmbil({ kiriman, judul = "Daftar ambil", onClose }
   useEffect(() => { muat(); }, [muat]);
   const cetak = async () => {
     setSibuk(true); setGalat("");
-    try { await cetakDaftarAmbil(kiriman); } catch (e) { setGalat(apiErrorText(e, "Daftar ambil belum bisa dicetak.")); }
+    try { await cetakDaftarAmbil(kiriman); } catch (e) { setGalat(await renderErrorText(e, "Daftar ambil belum bisa dicetak.")); }
     setSibuk(false);
   };
   const gudang = isi?.daftar.warehouses || [];

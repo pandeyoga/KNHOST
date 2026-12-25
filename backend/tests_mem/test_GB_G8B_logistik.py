@@ -58,10 +58,23 @@ async def test_kiriman_yang_ikut_perjalanan_dikerjakan_dari_perjalanannya(o, db)
         await db.logistics_deliveries.update_one({"id": "lgs_ikut"}, {"$set": {"status": "prepared"}})
 
 
+@pytest.fixture(params=[False, True], ids=["sopir-seluas-pt", "sopir-hanya-tugasnya"])
+async def dibatasi(request, o):
+    """G4-A — pilihan "Sopir hanya melihat tugasnya": bawaannya mati (keputusan pemilik 2 Sep 2026)."""
+    from services.config_resolver import set_value
+    if request.param:
+        await set_value("logistik.sopir_hanya_tugasnya", True, scope_type="global", actor="Uji", reason="uji G8-B")
+    yield request.param
+    if request.param:
+        await set_value("logistik.sopir_hanya_tugasnya", False, scope_type="global", actor="Uji", reason="uji selesai")
+
+
 @pytest.mark.parametrize("jenis,did,terbuka", [("logistics_delivery", "lgs_ikut", {"sopir", "ani", "budi", "admin"}), ("perjalanan_kirim", "pj_l", {"sopir", "ani", "admin"}),
                                                ("biaya_kirim", "bk_l", {"ani", "admin"})])
-async def test_obrolan_dan_linimasa_ikut_pintunya(klien, o, jenis, did, terbuka):
+async def test_obrolan_dan_linimasa_ikut_pintunya(klien, o, jenis, did, terbuka, dibatasi):
     from services.dokumen_kerja import PINTU
+    if jenis == "perjalanan_kirim" and not dibatasi:
+        terbuka = terbuka | {"sopir2"}      # sopir lain di PT yang ikut truk itu; kirimannya sendiri milik PT lain, jadi tetap tertutup
     for alamat in (PINTU[jenis][1].replace("{id}", did), f"/api/kerja/obrolan/{jenis}/{did}", f"/api/documents/kejadian/{jenis}/{did}"):
         kode = {n: (await klien.get(alamat, headers=o[f"h_{n}"])).status_code for n in ("sopir", "sopir2", "ani", "budi", "admin")}
         assert {n for n, k in kode.items() if k == 200} == terbuka, (alamat, kode)

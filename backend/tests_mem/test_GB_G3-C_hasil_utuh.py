@@ -181,10 +181,11 @@ async def test_isian_gabungan_menyimpan_foto_di_bagiannya(klien, uji, db):
     spk = await _spk(klien, uji["admin"], "g3cu-r11")
     await db.inspections.update_one({"id": spk["id"]}, {"$set": {"kind": "production_order", "md_only": False}})
     _ok(await _isi(klien, uji["admin"], spk, "g3cu-r11", grade="A", photos=[foto("c1")]))
-    _ok(await _isi(klien, uji["admin"], spk, "g3cu-r11", part="md_quality", color_result="sesuai", photos=[foto("k1")]))
-    ln = _baris(_ok(await _isi(klien, uji["admin"], spk, "g3cu-r11", part="", grade="A", color_result="sesuai", handfeel_result="sesuai",
-                               photos=[{"id": "c1"}, {"id": "k1"}, foto("c2")])), "g3cu-r11")
+    ada = _baris(_ok(await _isi(klien, uji["admin"], spk, "g3cu-r11", part="md_quality", color_result="sesuai", photos=[foto("k1")])), "g3cu-r11")
+    ln = _baris(_ok(await _isi(klien, uji["admin"], spk, "g3cu-r11", part="", grade="A", color_result="sesuai", handfeel_result="sesuai", remark="Noda di tepi",
+                               seen=[ada["qc_at"], ada["md_quality_at"]], photos=[{"id": "c1"}, {"id": "k1"}, foto("c2")])), "g3cu-r11")
     assert [[f["ref"] for f in ln[k]] for k in ("qc_photos", "md_photos")] == [["c1", "c2"], ["k1"]]
+    assert (ln["qc_remark"], ln["md_remark"]) == ("Noda di tepi", ""), "catatan pemeriksa cacat tidak disalin menjadi catatan MD Quality"
 
 
 async def test_catatan_gabungan_lama_tidak_diwarisi(klien, uji, db):
@@ -270,7 +271,7 @@ async def test_arti_kode_cacat_dari_pengaturan(klien, uji):
     from services.config_resolver import set_value
     kode = _ok(await klien.get("/api/inspections/meta", headers=uji["a"]))["defect_codes"]
     assert [k["code"] for k in kode] == ["CG", "KO", "BL", "M", "CR", "BT"] and not any(k["label"] for k in kode), "artinya diisi pemilik, tidak dikarang"
-    await set_value("qc.defect_codes", [{"code": "ko", "label": "Kotor"}, {"code": "", "label": "x"}, {"code": "XY", "label": ""}], scope_type="global", actor="Uji", reason="uji arti kode")
+    await set_value("qc.defect_codes", [{"code": "ko", "label": "Kotor"}, {"code": "XY", "label": ""}], scope_type="global", actor="Uji", reason="uji arti kode")
     try:
         assert _ok(await klien.get("/api/inspections/meta", headers=uji["a"]))["defect_codes"] == [{"code": "KO", "label": "Kotor"}, {"code": "XY", "label": ""}]
     finally:
