@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, CalendarPlus, ChevronLeft, ChevronRight, MapPin } from "lucide-react";
 import Button, { IconButton } from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
+import { Kotak } from "../../components/Kotak";
 import MetricRow from "../../components/MetricRow";
 import StatusBadge from "../../components/StatusBadge";
 import useDomainEnums from "../../hooks/useDomainEnums";
@@ -153,7 +154,7 @@ export default function RencanaMinggu({ sales, week, onWeek, entityId, bolehTuli
         )}
         {!d && !galat && <p className="py-6 text-center text-fs-13 text-kn-text-2">Memuat rencana…</p>}
         {d && (
-          <div className={`${hp ? "m-card px-3" : "section-card px-4"} divide-y divide-kn-divider`} data-testid={`${awalan}-hari`}>
+          <Kotak tepi kelasIsi="divide-y divide-kn-divider px-3 sm:px-4" testId={`${awalan}-hari`}>
             {hari.map((h) => (
               <section key={h.t} className="py-2" data-testid={`${awalan}-hari-${h.t}`}>
                 <div className="flex min-h-[36px] items-center justify-between gap-2">
@@ -179,7 +180,7 @@ export default function RencanaMinggu({ sales, week, onWeek, entityId, bolehTuli
                 </ol>
               </section>
             ))}
-          </div>
+          </Kotak>
         )}
       </div>
       {mulai && <MulaiKunjungan rencana={mulai.rencana} entityId={entityId} sibuk={sibuk} galat={pesan && !pesan.ok ? pesan.teks : ""} onClose={() => { setMulai(null); setPesan(null); }} onMulai={masuk} />}
