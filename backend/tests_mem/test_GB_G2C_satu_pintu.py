@@ -297,10 +297,10 @@ async def test_klaim_potong_bon_diulang_tidak_memotong_lagi(db, aplikasi, monkey
     monkeypatch.setattr(kelas, "find_one_and_update", potong)
     monkeypatch.setattr(mc.gl, "post_makloon_claim", jurnal)
     monkeypatch.setattr(mc, "_save", simpan)
-    with pytest.raises(Exception):   # noqa: B017 — sebabnya boleh dibungkus
-        await mc.approve_claim(i, 1, actor_name="Penyetuju", actor_id="usr_setuju", actor_role="admin")
+    with pytest.raises(RuntimeError, match="terhenti"):
+        await mc.approve_claim(i, 1, actor="Penyetuju", actor_role="admin")
     assert sudah, "titik henti tidak tercapai"
-    await mc.approve_claim(i, 1, actor_name="Penyetuju", actor_id="usr_setuju", actor_role="admin")
+    await mc.approve_claim(i, 1, actor="Penyetuju", actor_role="admin")
     o, b, j = await _hasil_klaim(db, i)
     assert o["steps"][0]["claim"]["status"] == "approved" and "saga_lock" not in o
     assert b["grand_total"] == 900.0 and len(b["deductions"]) == 1, "dipotong tepat sekali"
