@@ -145,6 +145,7 @@ async def test_pemenang_pemasok_memilih_mitra_sendiri(klien, kepala_admin, db, d
     w = await warna(db, d)
     await _tanpa_rute_makloon(db, d)
     od = await pesanan(db, d, w)
+    await db.supplier_contracts.delete_one({"id": w["k"]})   # pemenangnya pemasok: tidak ada kontrak makloon
     await db.md_samples.update_one({"id": od["sample_ids"][0]}, {"$set": {"decision.partner_kind": "supplier", "decision.contract_id": ""}})
     r = await klien.post(_alamat(od, "route"), headers=kepala_admin, json={"route": "makloon", "reason": "pemasok tidak sanggup"})
     assert r.status_code == 200, r.text

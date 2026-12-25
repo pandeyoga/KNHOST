@@ -26,7 +26,7 @@ Dasar temuan: X1-01 s.d. X1-07 dan tinjauan putaran 1 s.d. 4. Status: menunggu t
 - **Realisasi makloon tidak melahirkan apa pun sebelum datanya cukup:** rute, jumlah bahan, dan semua syarat order diperiksa dulu tanpa menyimpan. Rute yang
   belum ada dibuat dari panel pesanan ("Buat rute makloon", terisi menurut pemenang sample); rute utama "beli" tidak berubah.
 - **Kecil:** biaya yang belum lengkap saat dikunci dihitung ulang begitu datanya ada (rugi → pemberitahuan); pesanan ikut "Siap" sesudah klaim selisih makloon
-  diputus; bahan order makloon batal yang masih di mitra disebut di panel.
+  diputus; bahan order makloon batal yang masih di mitra disebut di panel. "Laba nyata" membaca akun HPP menurut Pemetaan Akun PT-nya, juga jurnal lama.
 
 ## Bukti
 | Kasus (server nyata, salinan data audit) | Dulu | Sekarang |

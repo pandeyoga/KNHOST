@@ -18,6 +18,12 @@ async def d(db):
     return await buat_dunia(db)
 
 
+async def _harga_bahan(db, d, harga):
+    from services.costing_service import invalidate_wac_cache
+    await db.products.update_one({"id": d["m"]}, {"$set": {"harga_pokok": harga}})
+    invalidate_wac_cache()   # harga pokok bahan disimpan 5 detik
+
+
 async def _kunci(klien, h, od, harga):
     for jalur in ("pic-prices", "lock-price"):   # biaya belum lengkap: harga jualnya diisi petugas dulu
         r = await klien.post(f"/api/special-orders/{od['id']}/{jalur}", headers=h, json={"unit_price": harga})
@@ -39,14 +45,14 @@ async def test_biaya_belum_lengkap_dilengkapi_saat_realisasi(klien, kepala_admin
     await _kunci(klien, kepala_admin, od, 25000)
     p = await _harga(db, od)
     assert (p["cost_price"], p["cost_incomplete"]) == (9000, True) and not await _rugi(db, od)
-    await db.products.update_one({"id": d["m"]}, {"$set": {"harga_pokok": 20000}})
+    await _harga_bahan(db, d, 20000)
     assert (await realisasi(klien, kepala_admin, od, d)).status_code == 200
     p = await _harga(db, od)
     assert (p["cost_price"], p["cost_incomplete"], p["loss"], p["final_unit_price"]) == (29000, False, True, 25000)
     assert (p["material_cost_unit"], p["service_cost_unit"], p["cost_note"]) == (20000, 9000, "")
     assert await _rugi(db, od) == 1
     assert (await db.products.find_one({"id": w["v"]}, {"_id": 0}))["harga_pokok"] == 29000
-    await db.products.update_one({"id": d["m"]}, {"$set": {"harga_pokok": 30000}})   # sudah lengkap: tidak bergeser lagi
+    await _harga_bahan(db, d, 30000)   # sudah lengkap: tidak bergeser lagi
     assert (await realisasi(klien, kepala_admin, od, d)).status_code == 200
     assert (await _harga(db, od))["cost_price"] == 29000 and await _rugi(db, od) == 1
 
