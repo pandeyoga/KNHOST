@@ -30,7 +30,7 @@ async def d(db, akun, sesi, kepala_admin, tmp_path_factory):
     await db.users.update_one({"id": dunia["gdg"]["id"]}, {"$set": {"location_warehouse_ids": [dunia["wid"], dunia["lain"]]}})
     dunia["h"] = {}
     for w in (dunia["wid"], dunia["lain"], dunia["jauh"]):
-        u = await akun("warehouse_admin", entitas=(KSC, KANDA))
+        u = await akun("warehouse", entitas=(KSC, KANDA))
         await db.users.update_one({"id": u["id"]}, {"$set": {"location_warehouse_ids": [w]}})
         dunia["h"][w] = await sesi(u)
     await set_value("wms.location_scope_enforced", True, scope_type="global", actor="Uji", reason="uji pagar gudang")
@@ -145,13 +145,13 @@ async def test_perjalanan_lama_dibaca_dari_surat_jalannya_tanpa_diubah(klien, db
 async def test_kirim_ulang_langsung_menyebut_gudangnya(klien, db, d):
     """Surat jalannya sudah ada sejak truk pertama gagal: gudang asal truk kedua terisi saat perjalanannya dibuat."""
     so = await _siap(klien, db, d, "Ulang Satu", KSC, d["wid"])
-    p = await pk.perjalanan(klien, d, armada(d, driver_user_id="", tanggal=hari(6)), await _muat(klien, d, so))
+    p = await pk.perjalanan(klien, d, armada(d, tanggal=hari(6)), await _muat(klien, d, so))
     assert (await klien.post(f"{PJ}/{p['id']}/surat-jalan", headers=d["h_log"])).status_code == 200
     await klien.post(f"{PJ}/{p['id']}/foto", headers=d["h_log"], files={"file": ("muat.png", pk.PNG, "image/png")})
     x = await klien.post(f"{PJ}/{p['id']}/berangkat", headers=d["h_log"])
     assert x.status_code == 200, x.text
     x = await klien.post(f"{LG}/deliveries/{x.json()['pengiriman'][0]['id']}/transition", headers=d["h_log"], json={"to": "failed", "reason": "Toko sedang tutup"})
     assert x.status_code == 200, x.text
-    p2 = await pk.perjalanan(klien, d, armada(d, 1, driver_user_id="", tanggal=hari(7)), await _muat(klien, d, so))
+    p2 = await pk.perjalanan(klien, d, armada(d, 1, tanggal=hari(7)), await _muat(klien, d, so))
     assert await _asal(klien, db, d, p2["id"]) == (d["wid"], d["wid"], "Gudang Kopo A")
     assert (await _asal(klien, db, d, p["id"]))[0] == d["wid"]

@@ -194,9 +194,9 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
             <Field label="Kurir / Ekspedisi" k="courier_name" edit={edit} setEdit={setEdit} editable={editable} d={d} />
             <Field label="No. Resi" k="tracking_no" edit={edit} setEdit={setEdit} editable={editable} d={d} />
             <Field label="Layanan" k="service_level" edit={edit} setEdit={setEdit} editable={editable} d={d} />
-            <div className="grid gap-1"><label className="text-fs-12 font-bold text-kn-text-2">Biaya kirim</label>
+            {(editable || d.shipping_cost !== undefined) && <div className="grid gap-1"><label className="text-fs-12 font-bold text-kn-text-2">Biaya kirim</label>
               {editable ? <MoneyInput testId="logistics-edit-shipping_cost" value={edit?.shipping_cost ?? 0} onChange={(v) => setEdit({ ...edit, shipping_cost: v })} />
-                : <p className="text-fs-12 font-semibold tabular-nums" data-testid="logistics-val-shipping_cost">{d.shipping_cost ? formatCurrency(d.shipping_cost) : "—"}</p>}</div>
+                : <p className="text-fs-12 font-semibold tabular-nums" data-testid="logistics-val-shipping_cost">{d.shipping_cost ? formatCurrency(d.shipping_cost) : "—"}</p>}</div>}
           </>) : d.mode === "own_fleet" ? (<>
             <Field label="Plat kendaraan" k="vehicle_plate" edit={edit} setEdit={setEdit} editable={editable} d={d} />
             <Field label="Sopir" k="driver_name" edit={edit} setEdit={setEdit} editable={editable} d={d} />

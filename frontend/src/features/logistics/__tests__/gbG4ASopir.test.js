@@ -44,6 +44,14 @@ test("kiriman yang ditugaskan kepadanya tetap bisa diurus", async () => {
   expect(q("logistics-bukan-tugas")).toBeNull();
 });
 
+test("rincian ekspedisi: biaya yang tidak dikirim server tidak ditulis seolah nol", async () => {
+  await rincian({ mode: "expedition", boleh_diurus: false });
+  expect(q("logistics-val-courier_name")).not.toBeNull(); expect(q("logistics-info").textContent).not.toMatch(/Biaya kirim/);
+  act(() => root.unmount()); document.body.innerHTML = "";
+  await rincian({ mode: "expedition", boleh_diurus: false, shipping_cost: 90000 });
+  expect(q("logistics-val-shipping_cost").textContent).toMatch(/90\.000/);
+});
+
 test("dasbor: serah terima hanya ditawarkan pada kiriman yang boleh diurus", async () => {
   const ambil = (id, boleh) => ({ ...KIRIM, id, mode: "self_pickup", status: "prepared", boleh_diurus: boleh });
   jawab["/logistics/dashboard"] = { counts: {}, by_mode: {}, by_mode_active: {}, total: 2, late: 0, kpi: {}, active: [ambil("a", false), ambil("b", true)], unassigned: [], recent: [], fleet: { vehicle_summary: {}, driver_summary: {}, vehicles: [], drivers: [] } };

@@ -28,7 +28,7 @@ async def d(db, akun, sesi, kepala_admin, klien, tmp_path_factory):
     dunia = await pk.buat_dunia(db, akun, sesi, kepala_admin)
     # peran buatan yang boleh mencetak: ukurannya izin dan cakupan data, bukan nama peran
     r = await klien.post("/api/access/roles", headers=kepala_admin, json={
-        "label": "Pengantar Bercetak", "base_role": "", "description": "peran uji", "traits": {"data_scope": "milik_sendiri"},
+        "label": "Pengantar Bercetak", "base_role": "", "description": "peran uji", "traits": {"data_scope": "milik_sendiri", "kategori_kerja": "sopir"},
         "permissions": {"logistics": ["view", "update"], "document": ["view", "print"]}})
     assert r.status_code == 200, r.text
     peran = (r.json().get("role") or r.json())["id"]
