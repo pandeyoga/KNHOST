@@ -943,6 +943,7 @@ async def bekukan_periode(entity_id: str, period: str, *, oleh: str, journal_id:
         doc["sales_galat"] = galat_daftar
     if ada:   # potret lama tanpa jurnal akrual hidup (akrual gagal / dianulir) → diganti, tetap satu per PT·bulan
         doc["replaces"] = {k: ada.get(k) for k in ("id", "journal_id", "recorded_at", "recorded_by")}
+        # putus-ok: isinya dihitung dari aturan bulan itu, bukan putusan orang; saringannya satu PT dan satu bulan, dua akrual bersamaan menulis isi yang sama
         await db.commission_period_rules.replace_one(q, dict(doc))
         return doc
     try:

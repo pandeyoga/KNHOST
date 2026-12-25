@@ -467,7 +467,8 @@ async def cancel(pair_id: str, reason: str, actor: str = "") -> Dict[str, Any]:
                       "updated_at": now_iso()},
              "$unset": {"active_key": "", "nsfp_key": ""},
              "$push": {"timeline": timeline_entry(
-                 "cancelled", "Faktur masukan internal dibatalkan", actor or "system", reason)}})
+                 "cancelled", "Faktur masukan internal dibatalkan", actor or "system", reason)}},
+            hanya_dari=inn.get("status"))
     await _stamp_pair(pair_id, None, None, status="cancelled")
     return await state(pair_id)
 

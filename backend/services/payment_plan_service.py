@@ -414,7 +414,7 @@ async def create_plan(doc_type: str, doc_id: str, payload: Dict[str, Any],
     # (`origin: "term"`): rencana cicilan menggantikannya dan pembuatan otomatis berhenti untuk dokumen ini.
     old = await get_active(doc_type, doc_id)
     if old:
-        await db[COLL].update_one({"id": old["id"]}, {"$set": {
+        await db[COLL].update_one({"id": old["id"], "status": {"$ne": "void"}}, {"$set": {
             "status": "void", "void_reason": "diganti rencana baru", "rev": int(old.get("rev") or 0) + 1,
             "voided_by": actor.get("name", ""), "updated_at": now_iso()}})
 
@@ -505,7 +505,11 @@ async def update_plan(plan_id: str, payload: Dict[str, Any],
         set_doc["penalty"] = penalty_override(payload["penalty"])   # CR-T4
     if payload.get("note") is not None:
         set_doc["note"] = str(payload["note"])
-    await db[COLL].update_one({"id": plan_id}, {"$set": set_doc, **({"$push": push_doc} if push_doc else {})})
+    res = await db[COLL].update_one({"id": plan_id, "status": {"$ne": "void"}, "rev": plan.get("rev")},   # G2-C
+                                    {"$set": set_doc, **({"$push": push_doc} if push_doc else {})})
+    if not res.matched_count:
+        raise PlanError("Rencana pembayaran ini baru saja diubah atau dibatalkan orang lain, jadi perubahan Anda belum "
+                        "disimpan. Muat ulang lalu ubah lagi.")
     out = await recompute_paid(plan_id)
     await _kode_bayar_aman(plan["doc_type"], plan["doc_id"], actor, "rencana pembayaran diubah")
     return out

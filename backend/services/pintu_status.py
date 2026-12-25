@@ -142,6 +142,7 @@ async def ganti(koleksi: str, saring: Dict[str, Any], isi: Dict[str, Any], *, ak
     """`replace_one` + kejadian bila statusnya ikut berganti. Hasil seperti `tulis`."""
     f = _field(koleksi)
     with sedang_ditulis(koleksi, saring):
+        # putus-ok: ini pintunya sendiri; syarat ditentukan pemanggil dan tiap pemanggil `ganti` dinilai penjaga yang sama
         lama = await db[koleksi].find_one_and_replace(saring, isi, return_document=ReturnDocument.BEFORE,
                                                       projection={"_id": 0, **{k: 1 for k in kamus.kolom_koleksi(koleksi)}})
         if lama is None:

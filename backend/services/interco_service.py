@@ -1523,7 +1523,7 @@ async def _run_settlement(doc: Dict[str, Any], actor: str) -> Dict[str, Any]:
     try:
         await _apply_settlement_rows(doc, actor)
     except _SettleRowRejected as exc:
-        await db[COLL_ICS].update_one({"id": sid}, {"$set": {
+        await db[COLL_ICS].update_one({"id": sid, "status": "pending"}, {"$set": {
             "status": "cancelled", "cancel_reason": f"sisa transaksi {exc} berubah saat diproses",
             "updated_at": now_iso()}})
         raise IntercoConflict(f"Sisa transaksi {exc} berubah saat diproses. Tidak ada yang tercatat; muat ulang lalu "
@@ -1711,7 +1711,7 @@ async def _run_refund(doc: Dict[str, Any], actor: str) -> Dict[str, Any]:
     try:
         await _apply_refund_rows(doc, actor)
     except _SettleRowRejected as exc:
-        await db[COLL_ICS].update_one({"id": sid}, {"$set": {
+        await db[COLL_ICS].update_one({"id": sid, "status": "pending"}, {"$set": {
             "status": "cancelled", "cancel_reason": f"sisa pengembalian dana transaksi {exc} berubah saat diproses",
             "updated_at": now_iso()}})
         raise IntercoConflict(f"Sisa pengembalian dana transaksi {exc} berubah saat diproses. Tidak ada yang tercatat; muat ulang "

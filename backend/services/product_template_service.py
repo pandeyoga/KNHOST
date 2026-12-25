@@ -465,7 +465,7 @@ async def update_template(template_id: str, patch: Dict[str, Any]) -> Optional[D
     async with family_lock(template_id, "template_update"):
         children = await db.products.find({"template_id": template_id}, {"_id": 0}).to_list(10000)
         if children:
-            if 'status' in upd and upd['status'] != 'active':
+            if upd.get('status', 'active') not in ('active', tpl.get('status')):   # status lama yang dikirim ulang bukan perubahan
                 raise ValueError('Induk yang masih memiliki SKU tidak boleh diarsipkan melalui perubahan status.')
             for key in ("fabric_type", "stage", "base_unit", "line_code", "exclusivity", "owner_sales_ids"):
                 if key in upd and upd[key] != tpl.get(key, "umum" if key == "exclusivity" else [] if key == "owner_sales_ids" else ""):

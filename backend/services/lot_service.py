@@ -26,6 +26,7 @@ import domain_registry as dr
 from core_utils import (DEFAULT_ENTITY_ID, new_id, next_doc_number, now_iso,
                         parse_decimal, safe_doc)
 from db import db
+from services import atomic_claim
 from services import status_history as sh
 from services.book_date import hari_ini
 
@@ -563,13 +564,15 @@ async def rework_lot(lot_id: str, *, process_type: str, roll_ids: Optional[List[
         if target:
             await db[ROLLS].update_many({"id": {"$in": picked}},
                                        {"$set": {"stage": target, "updated_at": now_iso()}})
-    await set_status(lot["id"], "rework", reason or f"Rework → {child['lot_number']}", actor)
+    await set_status(lot["id"], "rework", reason or f"Rework → {child['lot_number']}", actor, ulang=5)
     return {"parent": await get_lot(lot["id"]), "child": await get_lot(child["id"]),
             "moved_rolls": len(picked)}
 
 
 async def set_status(lot_id: str, status: str, reason: str = "",
-                     actor: str = "System") -> Dict[str, Any]:
+                     actor: str = "System", *, ulang: int = 0) -> Dict[str, Any]:
+    """Putusan status lot: dari status yang tadi dibaca, yang kalah mendapat 409. `ulang` = dibaca dan dicoba lagi sekian kali, untuk
+    langkah akhir proses yang sudah berjalan (rework: roll-nya sudah pindah, jadi statusnya harus tercatat)."""
     lot = await get_lot(lot_id)
     st = (status or "").strip()
     if not dr.is_valid("lot_status", st):
@@ -577,9 +580,13 @@ async def set_status(lot_id: str, status: str, reason: str = "",
                        f"{', '.join(dr.values_of('lot_status'))}")
     entry = sh.entry(st, user=actor, status_before=lot.get("lot_status", ""),
                      reason=reason or "")
-    await db[COLL].update_one({"id": lot["id"]},
-                             {"$set": {"lot_status": st, "updated_at": now_iso()},
-                              "$push": {"status_history": entry}})
+    res = await db[COLL].update_one({"id": lot["id"], "lot_status": lot.get("lot_status")},
+                                    {"$set": {"lot_status": st, "updated_at": now_iso()},
+                                     "$push": {"status_history": entry}})
+    if not res.matched_count:
+        if ulang > 0:
+            return await set_status(lot_id, st, reason, actor, ulang=ulang - 1)
+        await atomic_claim.tolak_kalah(COLL, lot["id"], field="lot_status")
     return await get_lot(lot["id"])
 
 

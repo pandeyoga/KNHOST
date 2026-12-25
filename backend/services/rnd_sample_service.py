@@ -39,6 +39,7 @@ from core_utils import (new_id, next_doc_number, now_iso, parse_decimal, safe_do
 from db import db
 from pagination import search_pattern
 from services import pintu_status
+from services.atomic_claim import tolak_kalah
 from services import contract_service, doc_refs_service as refs, rnd_gate
 from services import master_registry as mreg        # FASE S — satu pembaca master jenis
 from services import rnd_spec_service as specs
@@ -304,13 +305,16 @@ async def _supplier_snapshot(supplier_id: str, kinds: Optional[List[str]] = None
     return {"supplier_id": supplier_id, "supplier_name": mk.get("name", ""), "partner_kind": "makloon"}
 
 
-async def _recalc(sample_id: str) -> Dict[str, Any]:
+async def _recalc(sample_id: str, *, ulang: int = 5) -> Dict[str, Any]:
     """Hitung ulang ringkasan per supplier + biaya + status dari rounds (SSOT tunggal).
 
     FASE S — ringkasan dipecah **per jenis** (`participants[].types[type_code]`).
     Alasannya bukan kosmetik: `best_score` gabungan mencampur skor warna (labdip)
     dengan skor rasa kain (handfeel), sehingga papan perbandingan supplier
     membandingkan dua hal berbeda dan tetap tampak masuk akal.
+
+    G2-C — hasilnya hanya ditulis bila sample masih seperti yang dibaca; kalau tidak, dibaca dan dihitung lagi. Dulu hitungan
+    yang basi bisa menghidupkan lagi sample yang sementara itu dibatalkan atau diputus.
     """
     s = await _get(sample_id)
     rounds = s.get("rounds") or []
@@ -369,9 +373,13 @@ async def _recalc(sample_id: str) -> Dict[str, Any]:
             status = "in_progress"
         else:
             status = "sent"
-    await pintu_status.tulis("md_samples", {"id": sample_id}, {"$set": {
+    r = await pintu_status.tulis("md_samples", {"id": sample_id, **_seperti_dibaca(s)}, {"$set": {
         "participants": list(parts.values()), "cost_total": cost, "status": status,
         "updated_at": now_iso()}})
+    if not r.matched_count:
+        if ulang > 0:
+            return await _recalc(sample_id, ulang=ulang - 1)
+        await tolak_kalah("md_samples", sample_id)
     await segarkan_dokumen(s)   # G6-A — tenggat putaran = perkiraan tahap sample pesanan khususnya
     return await _get(sample_id)
 
@@ -863,6 +871,9 @@ async def cancel_sample(sample_id: str, reason: str, actor: str = "") -> Dict[st
     if cur.get("status") == "decided":
         raise RndError("Permintaan yang sudah diputus tidak bisa dibatalkan — "
                        "jejaknya dipakai kontrak & barang supplier.")
+    if cur.get("status") == "cancelled":
+        await tolak_kalah("md_samples", sample_id, detail=(
+            f"Permintaan {cur.get('number') or 'ini'} sudah dibatalkan. Alasannya: {cur.get('cancel_reason') or 'tidak ditulis'}."))
     if cur.get("status") == "pending_pic":
         raise RndError("Hasil uji ulang GAGAL menunggu keputusan PIC — tidak bisa dibatalkan; catat keputusan PIC.")
     await pintu_status.tulis("md_samples", {"id": sample_id}, {

@@ -6,7 +6,7 @@ Simple approval: amount > threshold requires manager approval.
 import logging
 from datetime import datetime, timezone
 from fastapi import HTTPException
-from typing import Dict, Any, List
+from typing import Any, Dict, List, Optional
 from db import db
 from services import pintu_status
 from core_utils import new_id, now_iso, safe_doc, parse_decimal
@@ -138,12 +138,15 @@ async def can_approve_special_order(special_order: Dict[str, Any], user_role: st
     return special_order.get("status") == STATUS_PENDING_APPROVAL
 
 
-async def approve_special_order(special_order_id: str, approved_by: str) -> Dict[str, Any]:
+async def approve_special_order(special_order_id: str, approved_by: str, *, ikut: Optional[Dict[str, Any]] = None,
+                                jenjang: Any = None) -> Dict[str, Any]:
     """Approve special order and transition to confirmed status.
     
     Args:
         special_order_id: Special order ID
         approved_by: User email who approved
+        ikut: field lain yang tersimpan di tulisan yang sama (jenjang persetujuan)
+        jenjang: tingkat berjalan yang tadi dibaca; sudah diputus orang lain -> 409 (G2-C)
     
     Returns:
         Updated special order document
@@ -155,12 +158,13 @@ async def approve_special_order(special_order_id: str, approved_by: str) -> Dict
                 "status": STATUS_CONFIRMED,
                 "approved_by": approved_by,
                 "approved_at": now_iso(),
-                "updated_at": now_iso()
+                "updated_at": now_iso(),
+                **(ikut or {})
             },
             # 23 Okt — dulu persetujuan tidak masuk riwayat status (riwayat berhenti di "Menunggu Persetujuan").
             "$push": {"status_history": {"status": STATUS_CONFIRMED, "timestamp": now_iso(),
                                          "user": approved_by, "note": "Disetujui"}},
-        }, hanya_dari=STATUS_PENDING_APPROVAL
+        }, hanya_dari={"status": STATUS_PENDING_APPROVAL, **({"approval_level_current": jenjang} if jenjang is not None else {})}
     )
     
     result.pop("_id", None)

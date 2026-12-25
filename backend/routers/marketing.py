@@ -8,7 +8,6 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 
 from db import db
-from core_utils import now_iso
 from pagination import search_pattern
 from dependencies import audit, has_permission, require_any_permission, require_permission
 from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope
@@ -474,12 +473,10 @@ async def reschedule_post(pid: str, payload: RescheduleBody, request: Request) -
     if new_at == old_at:
         return cur
     try:
-        await mkt.update_post(pid, {"publish_at": new_at}, user)
+        await mkt.update_post(pid, {"publish_at": new_at}, user, dibaca=cur, riwayat=(
+            f"jadwal digeser {old_at.replace('T', ' ') or '(belum dijadwalkan)'} → {new_at.replace('T', ' ')}"))
     except mkt.MarketingError as exc:
         raise _err(exc) from exc
-    await db.mkt_posts.update_one({"id": pid}, {"$push": {"history": {
-        "status": cur.get("status", ""), "from": cur.get("status", ""), "at": now_iso(), "by": user.get("name", ""),
-        "note": f"jadwal digeser {old_at.replace('T', ' ') or '(belum dijadwalkan)'} → {new_at.replace('T', ' ')}"}}})
     await audit(user.get("name", ""), "mkt_post_reschedule", "mkt_post", pid, {"from": old_at, "to": new_at})
     return await _post_or_404(pid, request)
 

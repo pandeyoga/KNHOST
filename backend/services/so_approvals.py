@@ -159,6 +159,16 @@ def closed_order_message(order: Dict[str, Any]) -> str:
             f"berlaku lagi dan tidak bisa diputuskan.{tail}")
 
 
+def masih_seperti(order: Dict[str, Any]) -> Dict[str, Any]:
+    """G2-C — saringan "daftar persetujuan masih seperti di `order`" untuk tulisan yang mengganti daftarnya utuh tanpa kunci:
+    tiap entri masih berstatus sama dan tidak ada entri baru. Putusan yang masuk sesudah `order` dibaca → tidak cocok."""
+    pa = order.get("pending_approvals") or []
+    if not pa:
+        return {"pending_approvals.0": {"$exists": False}} if "pending_approvals" in order else {}
+    return {"$and": [{"pending_approvals": {"$elemMatch": {"id": p.get("id"), "status": p.get("status")}}} for p in pa]
+            + [{f"pending_approvals.{len(pa)}": {"$exists": False}}]}
+
+
 def dead_order_patch(order: Dict[str, Any], new_status: str, reason: str = "",
                      actor_name: str = "") -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
     """($set tambahan, entri yang ditutup) untuk transisi SO ke status mati.
@@ -293,7 +303,7 @@ async def backfill_pending_approvals(database) -> Dict[str, int]:
             sets["pending_approvals"] = pa
         if sets:
             sets["updated_at"] = now_iso()
-            await database.sales_orders.update_one({"id": o["id"]}, {"$set": sets})
+            await database.sales_orders.update_one({"id": o["id"], **masih_seperti(o)}, {"$set": sets})
             updated += 1
     return {"updated": updated, "total": total}
 
@@ -307,6 +317,7 @@ async def backfill_resubmitted_rejections(database, apply: bool = False) -> Dict
     query = {"status": {"$in": list(OPEN)}, "pending_approvals.status": "rejected"}
     async for o in database.sales_orders.find(query, {"_id": 0, "id": 1, "number": 1, "pending_approvals": 1}):
         pa = list(o.get("pending_approvals") or [])
+        asal = masih_seperti(o)   # sebelum `pa` diperbaiki di tempat
         n = repair_resubmitted_rejections(pa)
         if not n:
             continue
@@ -314,5 +325,5 @@ async def backfill_resubmitted_rejections(database, apply: bool = False) -> Dict
                       "still_rejected": summarize({"pending_approvals": pa})["rejected_count"]})
         if apply:
             await database.sales_orders.update_one(
-                {"id": o["id"]}, {"$set": {"pending_approvals": pa, "updated_at": now_iso()}})
+                {"id": o["id"], **asal}, {"$set": {"pending_approvals": pa, "updated_at": now_iso()}})
     return {"applied": apply, "orders": found}

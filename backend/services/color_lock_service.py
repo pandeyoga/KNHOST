@@ -90,7 +90,14 @@ async def create_request(color_id: str, payload: Dict[str, Any], actor: Dict[str
            "reason": reason, "context": (payload.get("context") or "").strip(), "status": "pending",
            "requested_by": actor.get("name", ""), "requested_by_id": actor.get("id", ""), "requested_at": now_iso(),
            "entity_id": entity_id or "", "decided_by": "", "decided_at": "", "decision_note": ""}
-    await db.color_library.update_one({"id": color_id}, {"$push": {"use_requests": req}, "$set": {"updated_at": now_iso()}})
+    # G2-C — hanya bila belum ada permintaan menunggu/disetujui untuk tujuan ini dan pemilik warnanya masih yang tadi diperiksa.
+    res = await db.color_library.update_one(
+        {"id": color_id, "exclusive_customer_id": owner, "$nor": [{"use_requests": {"$elemMatch": {
+            "target_customer_id": target or {"$in": ["", None]}, "status": {"$in": ["pending", "approved"]}}}}]},
+        {"$push": {"use_requests": req}, "$set": {"updated_at": now_iso()}})
+    if not res.modified_count:
+        raise ColorLockError("Permintaan izin untuk tujuan ini baru saja diajukan pihak lain, atau pemilik warnanya baru diganti. "
+                             "Muat ulang lalu periksa.")
     await create_notification(
         notif_type="color_use_request", severity="warning", link="?view=color-library",
         title=f"Izin pakai warna eksklusif {color['code']}",
