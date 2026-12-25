@@ -324,6 +324,17 @@ async def _periksa_roll(k: Dict[str, Any]) -> None:
                 unit=ln.get("unit", "")))
 
 
+async def lanjutkan(doc: Dict[str, Any], aktor: Dict[str, Any]) -> Dict[str, Any]:
+    """G7-T2 — klaim yang servernya mati selagi retur belinya dibuat: retur belinya dituntaskan dulu, lalu klaimnya diteruskan."""
+    from services import atomic_claim as saga
+    from services import niat as _niat
+    from services import purchase_return_service as prs
+    ret = await db.sales_returns.find_one({"id": doc["return_id"]}, {"_id": 0}) or {}
+    if (ret.get(saga.LOCK) or {}).get("action") == "sales_return_create_purchase_return":
+        await prs.lanjutkan_dari_retur_jual(ret, aktor)
+    return await _niat.teruskan(COLL, doc, "return_supplier_claim_forward", lambda d, n: forward(d["id"], **n["isian"]))
+
+
 async def forward(claim_id: str, actor: Dict[str, Any], *, mode: str, reference: str = "", warehouse_id: str = "",
                   sekarang: Optional[str] = None) -> Dict[str, Any]:
     """Finance meneruskan klaim `diperiksa` → `diteruskan` (lihat docstring modul). `ValueError` dari pembuat retur beli
@@ -351,7 +362,9 @@ async def forward(claim_id: str, actor: Dict[str, Any], *, mode: str, reference:
     if not pr:
         await _periksa_roll(k)
     await saga.claim(COLL, k["id"], "return_supplier_claim_forward",
-                     precondition={"status": DIPERIKSA, "aktif": True, "rev": k.get("rev", 0)}, actor=who)
+                     precondition={"status": DIPERIKSA, "aktif": True, "rev": k.get("rev", 0)}, actor=who, niat={"isian": {
+                         "mode": mode, "reference": reference, "warehouse_id": warehouse_id,
+                         "actor": {x: actor.get(x) for x in ("id", "name", "email", "role") if actor.get(x)}}})
     try:
         if not pr:
             from services import purchase_return_service as prs

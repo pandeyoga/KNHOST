@@ -126,7 +126,8 @@ async def set_cost(manifest_id: str, amount: float, vat_amount: float, pay_accou
     await periksa_periode_dokumen_409(eid, None, jenis=JENIS)
     who, at, old = actor.get("name") or actor.get("email") or "", sekarang or now_iso(), int(cur.get("rev") or 0)
     await saga.claim(rms.COLL, m["id"], "return_manifest_cost",
-                     precondition={"cost.rev": old if cur else {"$exists": False}}, actor=who)
+                     precondition={"cost.rev": old if cur else {"$exists": False}}, actor=who, niat=rms.niat_isian(
+                         actor, amount=amount, vat_amount=vat, pay_account_code=pay_account_code))
     try:
         rev = old if sama else old + 1
         if not sama and old:

@@ -72,6 +72,10 @@ PELANJUT_KUNCI: Dict[str, str] = {
         "purchase_return_finalize_stock", "purchase_return_ship_to_supplier", "purchase_return_partial_goods_back",
         "purchase_return_goods_back", "purchase_return_reverse")},
     "sales_return_create_purchase_return": "services.purchase_return_service:lanjutkan_dari_retur_jual",
+    **{a: "services.return_manifest_service:lanjutkan" for a in (   # G7-T2, kiriman retur
+        "return_manifest_rolls", "return_manifest_roll_remove", "return_manifest_cancel", "return_manifest_dispatch",
+        "return_manifest_receive", "return_manifest_cost")},
+    "return_supplier_claim_forward": "services.return_supplier_claim_service:lanjutkan",
     "cycle_count_approve": "routers.cycle_count:lanjutkan_opname",   # G3-A — opname per barang
     "cycle_count_roll_finalize": "routers.cycle_count:lanjutkan_opname",   # G3-A — opname per roll
     "cash_advance_disburse": "services.cash_advance_service:lanjutkan_cair",
