@@ -647,16 +647,22 @@ async def _terapkan(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], 
             if _uang_masuk(terkunci):   # baris uang muka jadwal tagihan ikut nilai baru (`billing_schedule_service._gabung`)
                 patch["dp_ikut_nilai"] = True
             removed = [p for p, q in qty_plan.items() if q is None]
-            if removed:   # keputusan owner 2026-10-21 — entri harga khusus produk yang dihapus ikut batal
+            dikoreksi = {c["product_id"] for c in price_changes}   # G6-B — pengajuan lama atas harga yang sudah dikoreksi
+            if diskon is not None and float(diskon) != float(order.get("order_discount_percent") or 0):
+                dikoreksi |= {i["product_id"] for i in order.get("items") or []}
+            if removed or dikoreksi:   # keputusan owner 2026-10-21 — entri harga khusus produk yang dihapus ikut batal
                 pa = [dict(p) for p in order.get("pending_approvals") or []]
                 dropped_sp = so_approvals.cancel_for_removed_products(
                     pa, removed, f"Baris dihapus saat pesanan diubah: {note}", actor.get("name", ""))
+                dropped_sp += so_approvals.cancel_for_removed_products(
+                    pa, dikoreksi, so_approvals.SEBAB_HARGA_DIKOREKSI, actor.get("name", ""), statuses=("pending",))
                 if dropped_sp:
                     patch["pending_approvals"] = pa
                     patch.update(so_approvals.approval_fields({**order, **patch}, require_validation=False))
                     for e in dropped_sp:
                         diff.append(_chg(e.get("product_name") or e.get("product_id"), "special_price_cancelled",
-                                         "Pengajuan harga khusus dibatalkan (baris dihapus)",
+                                         "Pengajuan harga khusus dibatalkan "
+                                         f"({'baris dihapus' if e.get('product_id') in removed else 'harga sudah dikoreksi'})",
                                          e.get("previous_status"), "cancelled", e.get("product_id", "")))
         now = now_iso()
         patch.update({"updated_at": now, "last_override_at": now, "last_override_by": actor.get("name", "")})
@@ -680,8 +686,7 @@ async def _terapkan(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], 
         raise
     await catat_tenggat("sales_orders", order, {**order, **patch}, actor, note)
     if dropped_sp:
-        await so_approvals.cancel_price_docs(db, dropped_sp, f"Baris dihapus saat pesanan diubah: {note}",
-                                             actor.get("name", ""))
+        await so_approvals.gugurkan_harga(db, order, dropped_sp, actor)
     if line_touch and order["status"] == "confirmed":
         await _regen_tasks(order_id, actor.get("name", ""))
     elif order["status"] == "confirmed" and any(f in hdr_patch for f in KIRIM_FIELDS):
@@ -704,7 +709,7 @@ async def rampungkan(order_id: str, awal: Dict[str, Any], actor: Dict[str, Any])
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     await ap.rapikan(order)
     gugur = [p for p in order.get("pending_approvals") or [] if p.get("type") == "special_price" and p.get("status") == "cancelled"]
-    await so_approvals.cancel_price_docs(db, gugur, "Baris dihapus saat pesanan diubah", actor.get("name", ""))
+    await so_approvals.gugurkan_harga(db, order, gugur, actor)
     if order["status"] == "confirmed":
         await _regen_tasks(order_id, actor.get("name", ""))
     await _sesudah_ubah(order_id, awal["nilai_awal"], awal["termin_awal"], actor)
@@ -723,6 +728,21 @@ async def _sesudah_ubah(order_id: str, nilai_lama: float, termin_lama: str, acto
     from services import pay_hold_service as _phs
     await _bss.kait_aman("ubah pesanan", _bss.on_order_changed, order_id, actor)
     await _phs.segarkan_sesudah_ubah(order_id, actor, why="pesanan diubah")
+
+
+async def kabari_kelebihan(order: Dict[str, Any], lebih: float, ref: str, sesudah: str = "") -> None:
+    """G6-B — uang yang diterima sekarang lebih dari nilai pesanannya: kabar ke orang keuangan. Tidak pernah melempar."""
+    if round(lebih, 2) <= EPS:
+        return
+    from services import notification_service as ns
+    from core_utils import rupiah
+    try:
+        await ns.create_notification(
+            notif_type="order_change_finance", title=f"Nilai {order.get('number')} berubah", severity="warning",
+            body=f"Pembayaran {order.get('number')} sekarang lebih {rupiah(lebih)}{sesudah}. Kembalikan atau pakai untuk tagihan lain.",
+            recipient_role="finance", entity_id=order.get("entity_id") or None, link="orders", ref=ref)
+    except Exception as exc:  # noqa: BLE001 — pemberitahuan tidak membatalkan perubahan
+        logger.warning("[G6-B] kabar kelebihan bayar %s gagal: %s", order.get("number"), exc)
 
 
 async def notify_sales(order: Dict[str, Any], actor: Dict[str, Any], title: str, body: str) -> None:

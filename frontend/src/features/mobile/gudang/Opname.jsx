@@ -3,7 +3,7 @@
  * satu; yang selisih naik ke atas. Petugas mengirim hasilnya, Admin Gudang memeriksa dan menyetujui di layar yang sama.
  */
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, CloudUpload, MapPin, Plus, Send } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CloudUpload, MapPin, PackagePlus, Plus, Send } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { askConfirm, askReason } from "../../../services/confirmService";
 import { can } from "../../../config/roles";
@@ -13,12 +13,18 @@ import EmptyState from "../../../components/EmptyState";
 import EntityBadge from "../../../components/EntityBadge";
 import ErrorNotice from "../../../components/ErrorNotice";
 import KNSelect from "../../../components/KNSelect";
+import { usePemilikBarang } from "../../../components/PemilikBarang";
+import ProductSelect from "../../../components/ProductSelect";
 import StatusBadge from "../../../components/StatusBadge";
 import { apiErrorText } from "../../../utils/apiError";
-import { parseDecimal } from "../../../utils/decimalInput";
+import { parseDecimal, toDecimalText } from "../../../utils/decimalInput";
 import { notifySuccess } from "../../../utils/feedback";
 import { formatDate, formatQty } from "../../../utils/formatters";
+import { useEntityScope } from "../../../context/EntityScopeContext";
+import { entityFull } from "../../../utils/entityLabel";
+import DocumentActionsBar from "../../documents/DocumentActionsBar";
 import OpnamePerPt, { CatatanOpname } from "../../inventory/OpnamePerPt";
+import { belumDiisi, kalimatTemuan, kodeTakDikenal, setujuiOpname, simpanTemuan, tutupBukanRoll } from "../../inventory/temuanOpname";
 import { LIVE_TOPICS_WMS } from "../../wms/liveWmsTopics";
 import KotakPindai from "../pindai/KotakPindai";
 import usePindai, { samaKode } from "../pindai/usePindai";
@@ -37,10 +43,13 @@ export async function putuskanOpname(id, setuju) {
     if (!reason) return false;
     await axios.post(`${API}/cycle-count/sessions/${id}/reject`, { reason }); notifySuccess("Hasil opname ditolak"); return true;
   }
-  const reason = await askReason({ title: "Setujui hasil opname?", message: "Stok disesuaikan dengan hasil hitung.", reasonLabel: "Catatan persetujuan", confirmLabel: "Setujui" });
-  if (!reason) return false;
-  const { data } = await axios.post(`${API}/cycle-count/sessions/${id}/approve`, { reason });
-  notifySuccess("Opname disetujui", data.recount?.length ? data.message : "Stok sudah disesuaikan."); return true;
+  const sisa = await axios.get(`${API}/cycle-count/sessions/${id}`).then((r) => r.data?.tindak_lanjut?.kalimat || "").catch(() => "");   // yang belum selesai disebut sebelum disetujui
+  const reason = await askReason({ title: "Setujui hasil opname?", message: ["Stok disesuaikan dengan hasil hitung.", sisa].filter(Boolean).join(" "), reasonLabel: "Catatan persetujuan", confirmLabel: "Setujui" });
+  const data = reason && await setujuiOpname(id, reason);
+  if (!data) return false;
+  if (data.recount?.length) notifySuccess("Ada yang harus dihitung lagi", data.message);
+  else notifySuccess("Opname disetujui", ["Stok sudah disesuaikan.", data.message].filter(Boolean).join(" "));
+  return true;
 }
 
 const pilihanTempat = (zona = []) => [{ value: "", label: "Seluruh gudang" }, ...zona.flatMap((z) => [{ value: z.id, label: `${z.name} (semua rak)` },
@@ -77,17 +86,55 @@ function Mulai({ onTutup, onJadi }) {
   );
 }
 
-function Hitung({ awal, user, onTutup }) {
+/** Satu kode yang tidak dikenal: produk, PT, dan panjangnya diisi supaya menjadi roll baru, atau ditutup sebagai salah pindai. */
+function IsiTemuan({ sid, baris, onTutup, onJadi }) {
+  const { opsi } = usePemilikBarang();
+  const t = baris.temuan?.bukan_roll ? {} : baris.temuan || {};
+  const [produk, setProduk] = useState(t.product_id || "");
+  const [satuan, setSatuan] = useState(t.unit || "");
+  const [pt, setPt] = useState(t.owner_entity_id || (opsi.length === 1 ? opsi[0].id : ""));
+  const [panjang, setPanjang] = useState(toDecimalText(t.qty ?? baris.measured_qty ?? ""));
+  const [galat, setGalat] = useState("");
+  const [sibuk, setSibuk] = useState("");
+  const jalan = async (kunci, fn, kabar) => {
+    setSibuk(kunci); setGalat("");
+    try { if (await fn()) { notifySuccess(kabar, `Kode ${baris.code}`); onJadi(); } } catch (e) { setGalat(apiErrorText(e, "Belum tersimpan. Coba lagi.")); } finally { setSibuk(""); }
+  };
+  const simpan = () => {
+    const qty = parseDecimal(panjang);
+    if (!produk || !pt) { setGalat("Isi dulu produk dan PT pemilik rollnya."); return undefined; }
+    if (!(qty > 0)) { setGalat("Isi jumlah yang diukur, lebih dari 0."); return undefined; }
+    return jalan("simpan", () => simpanTemuan(sid, baris.id, { product_id: produk, owner_entity_id: pt, qty }), "Roll temuan tersimpan");
+  };
+  return (
+    <Subhalaman judul="Kode tidak dikenal" onTutup={onTutup} testId="hp-temuan">
+      <div className="m-card space-y-3 p-3">
+        <p className="kn-hp-title break-all">{baris.code}</p>
+        <p className="kn-hp-support">Isi menurut label atau kainnya. Rollnya masuk stok saat opname disetujui.</p>
+        <label className="block"><span className="field-label">Produk</span><ProductSelect value={produk} label="Pilih produk" onSelect={(p) => { setProduk(p.id); setSatuan(p.base_unit || p.unit || ""); setGalat(""); }} triggerTestId="hp-temuan-produk" /></label>
+        <label className="block"><span className="field-label">PT pemilik</span><KNSelect className="kn-input-touch text-left" value={pt} placeholder="Pilih PT" onValueChange={(v) => { setPt(v || ""); setGalat(""); }} options={opsi.map((e) => ({ value: e.id, label: entityFull(e) }))} data-testid="hp-temuan-pt" /></label>
+        <label className="block"><span className="field-label">Jumlah yang diukur{satuan ? ` (${satuan})` : ""}</span><DecimalInput className="kn-input-touch" value={panjang} onChange={(v) => { setPanjang(v); setGalat(""); }} data-testid="hp-temuan-panjang" /></label>
+      </div>
+      <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-temuan-galat" />
+      <Button className="btn-touch w-full" disabled={sibuk === "simpan"} sibuk={sibuk === "bukan"} onClick={() => jalan("bukan", () => tutupBukanRoll(sid, baris), "Ditutup sebagai salah pindai")} testId="hp-temuan-bukan-roll">Bukan roll, salah pindai</Button>
+      <TombolBawah testId="hp-temuan-bawah"><Button jenis="utama" className="btn-touch btn-primary-cta" disabled={sibuk === "bukan"} sibuk={sibuk === "simpan"} onClick={simpan} testId="hp-temuan-simpan">Simpan</Button></TombolBawah>
+    </Subhalaman>
+  );
+}
+
+function Hitung({ awal, user, onTutup, onBuka }) {
+  const { entities } = useEntityScope();
   const sesi = useMuat(`/cycle-count/sessions/${awal.id}`, { topik: LIVE_TOPICS_WMS.cycleCount });
   const s = sesi.data || awal;
   const rec = useMuat(`/cycle-count/sessions/${awal.id}/roll-reconcile`, { topik: LIVE_TOPICS_WMS.cycleCount });
-  const lokasi = useMuat(`/warehouses/${s.warehouse_id}/locations`);
+  const lokasi = useMuat(s.warehouse_id ? `/warehouses/${s.warehouse_id}/locations` : "");
   const [rak, setRak] = useState(null);
   const [bagian, setBagian] = useState("selisih");
   const [tampil, setTampil] = useState(HALAMAN);
   const [ukur, setUkur] = useState(null);   // { nilai } = panjang yang diukur untuk pindaian berikutnya
   const [galat, setGalat] = useState("");
   const [sibuk, setSibuk] = useState("");
+  const [isi, setIsi] = useState(null);   // baris kode tak dikenal yang sedang diisi
   const d = rec.data || {};
   const buka = s.status === "open";
   const bins = useMemo(() => lokasi.data?.bins || [], [lokasi.data]);
@@ -120,22 +167,26 @@ function Hitung({ awal, user, onTutup }) {
   };
   const cariLagi = (m) => jalan(`cari-${m.roll_id}`, () => axios.post(`${API}/cycle-count/sessions/${awal.id}/roll-missing-recount`, { roll_id: m.roll_id }));
   const kirim = async () => {
-    const belum = hilang.filter((m) => !m.recount && !m.adjustment).length;
-    if (!(await askConfirm({ title: "Kirim hasil opname?", message: belum ? `${belum} roll belum ketemu. Yang belum dicari ulang tidak dihapus dari stok, dan masuk daftar hitung berikutnya.` : `${d.scanned_rolls} roll sudah dihitung.`, confirmLabel: "Kirim" }))) return;
+    const belum = hilang.filter((m) => !m.recount && !m.adjustment).length; const kode = baris.filter(belumDiisi).length;
+    const catatan = [belum > 0 && `${belum} roll belum ketemu. Yang belum dicari ulang tidak dihapus dari stok, dan masuk daftar hitung berikutnya.`,
+      kode > 0 && `${kode} kode tidak dikenal belum diisi produk dan PT-nya. Bila dikirim sekarang, rollnya belum masuk stok dan kodenya masuk daftar hitung berikutnya.`].filter(Boolean);
+    if (!(await askConfirm({ title: "Kirim hasil opname?", message: catatan.join(" ") || `${d.scanned_rolls} roll sudah dihitung.`, confirmLabel: "Kirim" }))) return;
     if (await jalan("kirim", () => axios.post(`${API}/cycle-count/sessions/${awal.id}/submit`))) { notifySuccess("Hasil opname terkirim", "Menunggu disetujui Admin Gudang."); onTutup(); }
   };
-  const beda = baris.filter((l) => selisihBaris(l).length); const cocok = baris.filter((l) => !selisihBaris(l).length);
+  const beda = baris.filter((l) => selisihBaris(l).length).sort((a, b) => belumDiisi(b) - belumDiisi(a)); const cocok = baris.filter((l) => !selisihBaris(l).length);
   const antre = pindai.antre;
   const daftar = bagian === "selisih" ? beda : bagian === "cocok" ? cocok : hilang;
   const pemutus = can(user?.permissions, "inventory", "approve_count");
   const putusan = pemutus && ["submitted", "rejected"].includes(s.status)
     && <Putusan ditolak={s.status === "rejected"} sibuk={sibuk} putus={(v) => jalan("putus", () => putuskanOpname(awal.id, v))}
       ulang={() => jalan("ulang", () => axios.post(`${API}/cycle-count/sessions/${awal.id}/reopen`))} />;
-  const keterangan = <><CatatanOpname session={s} testId="hp-opname-catatan" /><ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-opname-galat" /></>;
+  const bisaIsi = buka || (pemutus && s.status === "submitted");
+  const keterangan = <><CatatanOpname session={s} onBuka={onBuka} testId="hp-opname-catatan" /><ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-opname-galat" /></>;
   if (rec.data && !d.enabled) {   // opname per barang (cara lama): dikerjakan di tampilan lengkap
     return <Subhalaman judul={s.name || "Opname"} onTutup={onTutup} testId="hp-opname-lama"><p className="notice-bar">Opname ini dihitung per barang, bukan per roll. {s.item_count ? `${s.item_count} barang. ` : ""}Buka lewat Tampilan lengkap.</p>
       {keterangan}{putusan}</Subhalaman>;
   }
+  if (isi) return <IsiTemuan sid={awal.id} baris={isi} onTutup={() => setIsi(null)} onJadi={() => { setIsi(null); sesi.muat({ quiet: true }); rec.muat({ quiet: true }); }} />;
   return (
     <Subhalaman judul={s.name || "Opname"} onTutup={onTutup} testId="hp-opname-hitung">
       {buka && <KotakPindai testId="hp-opname-pindai" terus onKode={baca} sibuk={pindai.sibuk} hasil={pindai.hasil} label={rak ? "Pindai roll atau rak berikutnya" : "Pindai rak"} placeholder={rak ? "Nomor roll" : "Kode rak"} />}
@@ -151,6 +202,8 @@ function Hitung({ awal, user, onTutup }) {
         <Kemajuan sudah={d.scanned_rolls || 0} total={d.expected_rolls || 0} satuan="roll dihitung" testId="hp-opname-kemajuan" />
         {antre.length > 0 && <p className="flex items-center gap-2 kn-hp-support text-kn-warning-text" data-testid="hp-opname-antre"><CloudUpload size={16} aria-hidden="true" />{antre.length} roll belum terkirim dari HP ini</p>}
       </div>
+      {!buka && <div className="m-card flex items-center gap-2 p-3" data-testid="hp-opname-cetakan"><span className="min-w-0 flex-1 kn-hp-info">Laporan opname</span>
+        <DocumentActionsBar docType="cycle_count" sourceId={awal.id} entityId={s.entity_id} number={s.name} label="Laporan Stock Opname" currentUser={user} compact autoCheckSignature={false} hideWhatsapp hideEsign /></div>}
       {keterangan}
       <Keadaan muat={rec} apa="hasil hitung" testId="hp-opname-isi">
         {!buka && <OpnamePerPt rows={d.per_pt} testId="hp-opname-per-pt" />}
@@ -162,9 +215,11 @@ function Hitung({ awal, user, onTutup }) {
                 {bagian === "cocok" ? <CheckCircle2 size={22} className="shrink-0 text-kn-success-text" aria-hidden="true" /> : <AlertTriangle size={22} className="shrink-0 text-kn-warning-text" aria-hidden="true" />}
                 <span className="min-w-0 flex-1"><span className="block kn-hp-info font-semibold">{l.roll_no || l.code}</span>
                   <span className="block kn-hp-support">{bagian === "hilang" ? `seharusnya di rak ${namaRak(l.bin_id) || "tanpa rak"}${l.recount ? ", sudah dicari ulang" : ""}`
-                    : [selisihBaris(l).map((k) => SEBAB[k] || d.labels?.[k] || k).join(", "), `rak ${namaRak(l.bin_id)}`, l.measured_qty != null && `diukur ${formatQty(l.measured_qty)}`].filter(Boolean).join(" · ")}</span>
+                    : [kalimatTemuan(l, entities) || selisihBaris(l).map((k) => SEBAB[k] || d.labels?.[k] || k).join(", "), l.adjustment?.new_roll_no && `menjadi roll ${l.adjustment.new_roll_no}`,
+                      namaRak(l.bin_id) && `rak ${namaRak(l.bin_id)}`, !l.temuan && l.measured_qty != null && `diukur ${formatQty(l.measured_qty)}`, l.adjustment?.status === "exception" && l.adjustment.message].filter(Boolean).join(" · ")}</span>
                   {l.owner_entity_id && <span className="mt-1 flex"><EntityBadge entityId={l.owner_entity_id} /></span>}</span>
-                <span className="shrink-0 tabular-nums kn-hp-info">{formatQty(l.qty ?? l.live_qty)} {l.unit}</span>
+                {l.roll_id && <span className="shrink-0 tabular-nums kn-hp-info">{formatQty(l.qty ?? l.live_qty)} {l.unit}</span>}
+                {bisaIsi && kodeTakDikenal(l) && !l.adjustment && <Button jenis={belumDiisi(l) ? undefined : "teks"} className="btn-touch basis-full" icon={PackagePlus} onClick={() => setIsi(l)} testId={`hp-opname-isi-${l.code}`}>{belumDiisi(l) ? "Isi produk dan PT" : "Ubah isian"}</Button>}
                 {bagian === "hilang" && buka && !l.recount && !l.adjustment && <Button jenis="teks" className="btn-touch basis-full" sibuk={sibuk === `cari-${l.roll_id}`} onClick={() => cariLagi(l)} testId={`hp-opname-cari-${l.roll_no}`}>Sudah dicari, tetap tidak ada</Button>}
               </div>))}
           </div>)}
@@ -172,7 +227,7 @@ function Hitung({ awal, user, onTutup }) {
         {buka && <OpnamePerPt rows={d.per_pt} testId="hp-opname-per-pt" />}
       </Keadaan>
       {buka && <TombolBawah testId="hp-opname-bawah"><Button className="btn-touch" onClick={onTutup} testId="hp-opname-simpan">Simpan dulu</Button>
-        <Button jenis="utama" className="btn-touch btn-primary-cta" icon={Send} disabled={!d.scanned_rolls || antre.length > 0} sibuk={sibuk === "kirim"} onClick={kirim} testId="hp-opname-kirim">Kirim hasil</Button></TombolBawah>}
+        <Button jenis="utama" className="btn-touch btn-primary-cta" icon={Send} disabled={!baris.length || antre.length > 0} sibuk={sibuk === "kirim"} onClick={kirim} testId="hp-opname-kirim">Kirim hasil</Button></TombolBawah>}
       {putusan}
     </Subhalaman>
   );
@@ -196,7 +251,7 @@ export default function Opname({ user, muatan, selesaiMuatan }) {
   const [baru, setBaru] = useState(false);
   useEffect(() => { if (muatan && daftar.data) { const s = daftar.baris.find((x) => x.id === muatan.ref?.id); if (s) setPilih(s); selesaiMuatan?.(); } }, [muatan, daftar.data]);   // eslint-disable-line react-hooks/exhaustive-deps
   const n = { hitung: 0, setuju: 0, selesai: 0 }; daftar.baris.forEach((s) => { n[kelompok(s)] += 1; });
-  if (pilih) return <Hitung awal={pilih} user={user} onTutup={() => { setPilih(null); daftar.muat({ quiet: true }); }} />;
+  if (pilih) return <Hitung key={pilih.id} awal={pilih} user={user} onBuka={setPilih} onTutup={() => { setPilih(null); daftar.muat({ quiet: true }); }} />;
   if (baru) return <Mulai onTutup={() => setBaru(false)} onJadi={(s) => { setBaru(false); setPilih(s); }} />;
   const aktif = bagian || (n.hitung || !n.setuju ? "hitung" : "setuju");
   const tampil = daftar.baris.filter((s) => kelompok(s) === aktif).slice(0, 60);

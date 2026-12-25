@@ -155,6 +155,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
     ],
     "credit_notes": [
         [("entity_id", A), ("created_at", A)],
+        [("order_id", A), ("created_at", A)],   # G6-B — nota satu pesanan (nilai efektif, sisa kelebihan nota)
         [("updated_at", A)], [("created_at", A)],   # G5-A
         [("gl_status", A)],   # G5-D — lencana "jurnal gagal" di setiap layar
     ],

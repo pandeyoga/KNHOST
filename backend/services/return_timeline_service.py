@@ -13,7 +13,7 @@ LANES = {
     "settlement": "Penyelesaian uang",
     "replacement": "Pengiriman pengganti",
 }
-OUTCOME_LABEL = {"refund": "Refund", "store_credit": "Store credit", "nego": "Nego (diskon)", "reject": "Ditolak"}
+OUTCOME_LABEL = {"refund": "Refund", "store_credit": "Saldo pelanggan", "nego": "Nego (diskon)", "reject": "Ditolak"}
 ROLL_STATUS_LABEL = {"quarantine": "Karantina", "available": "Tersedia", "scrapped": "Dibuang/BS",
                      "delivered": "Di pelanggan", "reserved": "Dipesan"}
 

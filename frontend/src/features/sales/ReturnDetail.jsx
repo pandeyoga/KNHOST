@@ -372,7 +372,7 @@ export default function ReturnDetail({
               <Cell label="DPP / PPN"><span className="tabular-nums">{formatCurrency(creditNote?.net_amount)} / {formatCurrency(creditNote?.ppn_amount)}</span></Cell>
               <Cell label="Penyelesaian">
                 <span className={`feature-badge ${creditNote?.settlement === "cash" ? "badge-green" : "badge-blue"}`}>
-                  {{ cash: "Refund Tunai", ar: "Pengurang Piutang", store_credit: "Store Credit", nego: "Diskon Nego" }[creditNote?.settlement] || "Pengurang Piutang"}
+                  {{ cash: "Refund Tunai", ar: "Pengurang Piutang", store_credit: "Saldo pelanggan", nego: "Diskon Nego" }[creditNote?.settlement] || "Pengurang Piutang"}
                 </span>
               </Cell>
             </div>
@@ -452,9 +452,9 @@ export default function ReturnDetail({
       <ConfirmModal
         open={showReverseModal}
         title={`Batal / Pembalikan retur ${ret.number}?`}
-        message={"Membalik jurnal (GL), menghapus roll retur yang masuk stok, membatalkan refund kas & store credit, serta "
+        message={"Membalik jurnal (GL), menghapus roll retur yang masuk stok, membatalkan refund kas & saldo pelanggan, serta "
           + "membatalkan Nota Kredit. Riwayat tetap tersimpan. Ditolak bila roll retur sudah dilepas dari karantina, sudah "
-          + "dipesan/terpakai, atau saldo store credit sudah dipakai."}
+          + "dipesan/terpakai, atau saldo pelanggan dari retur ini sudah dipakai."}
         confirmLabel="Lakukan Pembalikan" danger withReason reasonMinLength={5}
         reasonLabel="Alasan pembatalan / koreksi" reasonPlaceholder="Alasan pembatalan / koreksi…"
         error={reverseErr}

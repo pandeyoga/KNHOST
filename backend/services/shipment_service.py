@@ -24,6 +24,9 @@ logger = logging.getLogger(__name__)
 
 EPS = 0.01
 NON_DISPATCHABLE = {"dispatched", "cancelled", "escalated"}
+#: G6-B — dua gudang bisa mengirim satu pesanan pada saat yang sama, atau fakturnya sedang terbit: yang kedua menunggu
+#: giliran, bukan ditolak ke petugasnya (detik)
+TUNGGU_KIRIM = 45.0
 
 
 async def _next_shipment_no(entity_id: Optional[str] = None) -> str:
@@ -52,7 +55,7 @@ async def dispatch_task(
 
     G6-B — berjalan sambil memegang kunci pesanan sampai jurnal dan tagihannya selesai, supaya koreksi yang disetujui
     bersamaan menilai pesanan sebelum atau sesudah pengiriman ini, tidak di tengahnya."""
-    async with kunci_pesanan(task.get("order_id") or "", "kirim barang"):
+    async with kunci_pesanan(task.get("order_id") or "", "kirim barang", tunggu=TUNGGU_KIRIM):
         task = safe_doc(await db.wms_tasks.find_one({"id": task.get("id")}, {"_id": 0})) or task
         return await _kirim(task, ship_qty, actor_name, shipment_no, batch_id, muat)
 

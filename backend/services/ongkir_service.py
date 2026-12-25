@@ -62,6 +62,16 @@ async def ambil(biaya_id: str) -> Dict[str, Any]:
     return d
 
 
+async def pagari(d: Dict[str, Any], ctx: Any) -> None:
+    """Membuka satu catatan ongkir (pintunya dan obrolannya): PT catatannya, lalu pesanan sendiri bagi akun bercakupan "milik saya"."""
+    from entity_scope import pastikan_akses
+    from services import owner_scope
+    from services.data_scope import own_scoped
+    await pastikan_akses(d, COLL, ctx)
+    if own_scoped(ctx.user) and not {r["order_id"] for r in d.get("rincian") or []} & set(await owner_scope.pesanan_saya(ctx.user)):
+        raise HTTPException(status_code=403, detail="Catatan ongkir ini bukan untuk pesanan Anda.")
+
+
 async def ubah(d: Dict[str, Any], isi: Dict[str, Any], actor: Dict[str, Any], aksi: str, catatan: str = "", *,
                juga: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Satu-satunya penulis perubahan catatan ongkir: ditolak bila catatannya sudah berubah sejak dibaca."""

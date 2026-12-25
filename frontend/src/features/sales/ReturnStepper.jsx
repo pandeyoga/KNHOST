@@ -3,7 +3,7 @@
  *
  * Aturan alurnya (dari `services/return_service.py` + `return_state.py`):
  *   draft → pending_approval → approved → inspecting → inspected
- *         → settle (refund / store credit / nego)  |  rejected / cancelled.
+ *         → settle (refund / saldo pelanggan / nego)  |  rejected / cancelled.
  * 23 Okt (permintaan pemilik) — "Pengembalian barang" jadi langkah sendiri antara ACC dan QC: status dokumen
  * tetap `approved`/`inspecting`, tetapi langkahnya DIBACA dari data nyata (sudah dikirim/dijemput? berapa roll
  * sudah discan terima?). QC per roll dikerjakan di SPK (menu Kualitas).
@@ -20,7 +20,7 @@ const STEPS = [
   { key: "approval", label: "Persetujuan", hint: "Terima/tolak per roll, lalu Manajer menyetujui." },
   { key: "return", label: "Pengembalian barang", hint: "Barang dikirim/dijemput dari pelanggan lalu discan terima gudang per roll." },
   { key: "inspection", label: "QC per roll", hint: "Petugas QC memeriksa tiap roll di SPK (menu Kualitas)." },
-  { key: "settlement", label: "Penyelesaian", hint: "Pilih outcome: refund, store credit, atau nego." },
+  { key: "settlement", label: "Penyelesaian", hint: "Pilih penyelesaian: refund, saldo pelanggan, atau nego." },
 ];
 
 export function returnStage(ret) {
@@ -81,7 +81,7 @@ function nextHint(ret) {
     if (!ret.inspection_id) return "Langkah berikutnya: terbitkan SPK QC (kartu QC retur) lalu tugaskan petugas QC.";
     return `Langkah berikutnya: QC per roll di SPK ${ret.inspection_number || ""} — menu Kualitas › SPK Inspeksi.`;
   }
-  if (st === "inspected") return "Langkah berikutnya: pilih outcome (refund / store credit / nego) — tombol \"Selesaikan\".";
+  if (st === "inspected") return "Langkah berikutnya: pilih penyelesaian (refund / saldo pelanggan / nego) — tombol \"Selesaikan\".";
   return "";
 }
 

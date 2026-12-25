@@ -55,6 +55,29 @@ async def ambil(perjalanan_id: str) -> Dict[str, Any]:
     return p
 
 
+# ── pagar: dipakai pintunya dan obrolannya ──────────────────────────────────────────────────────────────────────────
+async def pagari(p: Dict[str, Any], ctx: Any, *, ubah: bool = False) -> Optional[List[str]]:
+    """Perjalanan milik beberapa PT: boleh dibuka bila salah satu PT-nya terjangkau; mengubahnya butuh semua PT-nya. Sopirnya sendiri
+    selalu boleh membukanya. Hasilnya id pesanan yang boleh tampil bagi akun bercakupan "milik saya"; `None` = semua muatannya."""
+    from services import owner_scope
+    from services.data_scope import own_scoped
+    from services.lingkup_gudang import wajib_di_gudang
+    if not ubah and p.get("driver_user_id") and p["driver_user_id"] == ctx.user.get("id"):
+        return None
+    pts, boleh = set(p.get("entity_ids") or []), set(ctx.allowed_entity_ids)
+    if pts and not (pts <= boleh if ubah else pts & boleh):
+        raise HTTPException(status_code=404 if not pts & boleh else 403, detail=(
+            "Perjalanan tidak ditemukan." if not pts & boleh else "Perjalanan ini membawa barang PT di luar tugas Anda, jadi tidak bisa Anda ubah."))
+    if p.get("warehouse_id"):
+        await wajib_di_gudang(ctx, p["warehouse_id"], "mengurus perjalanan dari gudang ini")
+    if ubah or not own_scoped(ctx.user):
+        return None
+    saya = await owner_scope.pesanan_saya(ctx.user)
+    if not any(m["order_id"] in saya for m in p.get("muatan") or []):
+        raise HTTPException(status_code=403, detail="Perjalanan ini tidak membawa pesanan Anda.")
+    return saya
+
+
 def label(p: Dict[str, Any]) -> Dict[str, Any]:
     return {**p, "status_label": STATUS.get(p.get("status"), p.get("status")), "mode_label": MODE.get(p.get("mode"), "")}
 
