@@ -1,58 +1,62 @@
 # G4-B — Barang retur sekarang di mana, dan sudah sampai mana
-Status: selesai dikerjakan, menunggu tinjauan.
+Status: `implemented_pending_review` (putaran 2, menjawab lima temuan peninjau dan catatan kecilnya).
 
 ## Yang berubah untuk pengguna
-- **Kolom dan saringan "Posisi"** di daftar retur pelanggan dan retur ke pemasok, di komputer dan di HP sales. Contoh: "Dibawa sopir
-  Kurniawan ke Jakarta · Gudang Sukacita, kira-kira tiba 25 Des 2026", "Menuju UD Grey Kain Cimahi, terlambat 35 hari".
-- **Kartu posisi di rincian retur**: barangnya di mana, siapa pemegangnya, sejak kapan, kira-kira tiba, langkah berikutnya, dan siapa yang
-  mengerjakannya. Kalimatnya sama di layar sales, gudang, dan sopir.
-- **Satu linimasa** (`ReturnTimeline`) untuk retur jual dan beli: diajukan, disetujui, dijemput atau dikirim, tiba di gudang mana, diperiksa,
-  keputusan, lalu nota kredit, barang pengganti, atau jawaban pemasok. Linimasa kedua di tab Logistik dan di retur beli dihapus.
-- **HP sopir**: retur yang masih di truk tetap tampil sebagai "Bawa ke gudang" sesudah semua tujuan didatangi, dan hilang sesudah dipindai gudang.
-- **Kabar** hanya saat barangnya berpindah: sales pemilik pesanan, petugas gudang tujuan, pengatur pengiriman (harus menjadwalkan), dan
-  pemutus barang (sesudah diperiksa). Satu tahap satu kabar walau rollnya dipindai satu per satu; pelakunya tidak dikabari.
-- **Obrolan dokumen** terpasang di pengiriman, perjalanan (juga HP sopir), dan ongkir.
-- **Papan Rencana kirim** muat di 1366 px: kolom Barang tidak lagi tertutup tombol, dan yang panjang berakhir dengan "…".
-- **Ongkir retur tidak bisa berjurnal ganda** bila tombol Simpan tertekan dua kali atau disimpan dua orang.
+- **Posisi barang retur** di daftar, rincian, dan HP: di mana, siapa pemegangnya, sejak kapan, kira-kira tiba, langkah berikutnya dan siapa yang
+  mengerjakannya. Kalimatnya sama di layar sales, gudang, dan sopir. Satu linimasa untuk retur jual dan retur beli.
+- **Ongkir retur tidak bisa tercatat dobel** walau server mati di tengah atau dua orang menyimpan bersamaan. Yang terputus diteruskan sendiri.
+- **Tujuan truk selalu benar**: posisi mengikuti perjalanan yang benar-benar menjemput, juga sesudah dijadwalkan ulang.
+- **HP sopir menampilkan persis yang masih di truknya**: "Bawa ke gudang", "tinggal 1 dari 2 roll", lalu hilang tepat sesudah roll terakhir dipindai
+  gudang. Tidak muncul lagi saat barangnya dikirim lewat ekspedisi.
+- **Retur ditolak di tengah jalan punya jalan pulang.** Masih terjadwal: hilang dari tugas sopir dan sopirnya dikabari. Sudah di truk: "Dibawa sopir
+  Dadang Uji, harus kembali ke pelanggan", sopir memotret lalu menyerahkan, atau gudang menerimanya dulu. Surat jalan kembalinya terbit sendiri.
+- **Ongkir retur yang ditolak**: belum ada truk yang jalan, ongkirnya dibatalkan. Truknya sudah jalan, ongkirnya tetap dan Finance diminta memeriksa,
+  dengan tombol "Batalkan ongkir".
+- **Kabar**: "tiba" menyebut jumlah akhir ("2 roll sudah diterima gudang"), "dibawa sopir" tidak dikirim bila gudang sudah memindai lebih dulu.
+- **Excel mengikuti saringan Posisi**, isinya sama dengan daftar dan CSV.
 
 ## Isi teknis
-- `services/posisi_retur.py` membaca kejadian yang sudah ada (`roll_locations`, `journey_events`, `jemput`, `return_shipment`, perjalanan, kiriman
-  retur); tidak ada isian posisi baru. Saringan `?posisi=` dikerjakan server (`posisi_retur_saring.py`), tahapnya di `tahap_retur.py`.
-- "Dibawa sopir" pada retur dua tahap sekaligus memindahkan pemegang resminya lewat `return_journey_service.scan`, satu-satunya penulis lokasi.
-- Perkiraan tiba: tanggal perjalanan atau rencana, lama kirim di daftar Ekspedisi, lalu pengaturan `returns.perkiraan_hari_ekspedisi` (3) dan
-  `returns.perkiraan_hari_antar_gudang` (1). Tidak menahan langkah apa pun.
-- Akses: linimasa dan posisi memakai izin dan pagar rincian returnya; gudang, QC, dan sopir tidak menerima langkah uang; nama pemasok
-  mengikuti izinnya. Kabar retur ke pemasok tidak menyebut nama pemasok.
-- `return_logistics_service.pegang`: simpan ongkir, balik jurnal, dan tolak retur memakai kunci pesanan yang sama.
+- `services/ongkir_retur_niat.py`: ubah, pindah PT, dan pembatalan ongkir adalah niat (`services/niat.py`, pola G4-A): balik jurnal lama, jurnal baru,
+  tulis retur. Bulan buku kedua PT diperiksa sebelum ada yang dibalik.
+- `services/jemput_niat.py`: hasil jemputan, penolakan, dan pengembalian juga niat, sehingga perjalanan dan kendaraannya tidak menggantung.
+  Surat jalan kembali (`kind: return_back`) dibuat lewat `shipment_service.catat_kirim_balik`.
+- `posisi_retur.di_truk` menghitung per roll dari pemegangnya. Lokasi roll tetap hanya ditulis `return_journey_service.scan`.
+- `posisi_retur_saring.py`: tiap tahap dibaca lewat indeks, dan "tuntas" dihitung sebagai sisanya. Tiga indeks baru di retur jual dan retur beli
+  (tidak unik, tanpa isian baru pada data lama).
+- Akses: kabar retur beli tidak menyebut nama pemasok; hanya sopir perjalanan itu yang bisa menyerahkan lewat HP; gudang mengikuti wilayahnya.
 
 ## Bukti
-| Yang dibuktikan | Sebelum | Sesudah |
+| Yang dibuktikan | Kode sebelumnya | Sekarang |
 |---|---|---|
-| Dua simpan ongkir bersamaan, MongoDB asli, 13 retur | 3 retur berakhir dengan 2 jurnal berlaku | 0; yang telanjur ganda ikut dirapikan (dibalik, tidak dihapus) |
-| Retur berposisi di daftar | 0 dari 31 jual, 0 dari 16 beli | 31 dari 31 dan 16 dari 16; jumlah per saringan pas |
-| Linimasa retur beli | tidak ada di server | ada, komponen yang sama |
+| Server mati saat ongkir diubah, MongoDB asli | 8 dari 10 titik berakhir salah, penyapu tidak menemukannya | 13 dari 13 titik pulih |
+| Pindah PT, dan ditolak, dimatikan di tiap tulisan | — | 12 dan 10 titik pulih |
+| Sopir menekan "dibawa", dimatikan di tiap tulisan | 4 titik menggantung | 8 dari 8 pulih |
+| Tidak terambil, ditolak (terjadwal dan di truk), dikembalikan | — | semua titik pulih |
+| Uji baru unit ini (ongkir 27, truk 16, posisi 10) | ongkir 18 merah, truk 16 merah, posisi 4 merah (2 di antaranya karena fungsinya belum ada) | 53 lulus |
+| Bersamaan, MongoDB asli, 6 ulangan per kasus: tiga simpan ongkir; ubah dan tolak; sopir dan gudang mengembalikan; dibawa dan tolak | — | 24 dari 24 benar |
+| Dokumen dibaca untuk daftar "tuntas" jual, PT dengan 24.000 retur | 24.000 | 25 per halaman, 2.179 untuk jumlahnya |
+| Sama, "di gudang" beli | 23.610 | 25 per halaman |
 
-- Alur nyata di server uji (SRET-00033, SRET-00034): ajukan, setujui, jadwalkan, sopir berangkat, dibawa berfoto, diterima Jakarta, dikirim ke
-  Rancamalang, tiba, uang diproses, diperiksa, diputus, selesai. Di peramban SRET-00034 dilihat sales (1366 dan 390 px) dan sopir (390 px) per
-  tahap; gudang melihatnya di daftar HP. Rincian gudang dan QC di HP dilihat pada SRET-00027 dan SRET-00032. Tidak ada galat atau lebar meluber.
-- Alur itu membuka satu kekeliruan yang ikut dibetulkan: sesudah barang dipindah, langkah "Tiba di Jakarta" memakai jam dan petugas Rancamalang.
-- Uji server, pohon gabungan `b259679d`: berkas unit ini + `G2-D_simpan` + nama pemasok 74 lulus; QC, kirim retur beli, sopir, ongkir kiriman 32
-  lulus. Sebelum penggabungan 270 uji retur, gudang, Finance, dan unit ini lulus. Uji ongkir pada kode lama: 4 dari 4 merah.
-- Uji layar: 77 lulus (6 berkas, kode akhir). Uji HP sopir dan urutan linimasa ditulis dulu dan merah; sebagian uji layar lain ditulis sesudah layarnya.
-- Penjaga pada pohon gabungan lulus: komponen baku, hak roll, hari WIB, keputusan sekali, nama modul, izin server dan layar, teks pengaturan, posting.
-- Masih merah, bukan dari unit ini: `sopirHp.test.js` (1 uji, mengharap isi permintaan berangkat sebelum G4-A) dan batas panjang
-  `special_orders.py` serta `kb3Opname.test.js`.
+- Di pohon gabungan `987cfcd2`: uji unit ini, akun kontrol, sopir G4-A, unduhan, pemegang retur (118 uji), dan uji mati ongkir,
+  dibawa, dikembalikan, ditolak terjadwal lulus.
+- Sebelum digabung: RQC2 sampai RQC10, isi retur G6-C, bagian gudang G4-A, nama pemasok, cakupan pemilik, G8-B lulus. Uji layar: 9 berkas, 59 lulus.
+- `test_GB_G4-A_p3_sopir.py` pernah 4 merah sekali: uji itu mencari tulisan "12.345" di seluruh jawaban server. Diulang di kode yang sama 15 lulus, dan
+  15 lulus juga di kode lama. Dugaan saya angkanya kebetulan muncul di jam pembuatan; belum dipastikan.
+- Peramban: HP 390 px dengan dua akun sopir (bawa ke gudang, tinggal 1 dari 2 roll, harus dikembalikan, difoto dan diserahkan, lalu hilang), sales, dan
+  gudang; rincian retur di 1366 px sampai tab ongkir. Tidak ada galat dan tidak ada yang meluber.
 
 ## Keputusan yang diambil
-- Kabar "penjemputan dijadwalkan" tidak dikirim ke sales, hanya tampil di posisi.
-- Retur dua tahap yang uangnya selesai lebih dulu tetap bisa dijadwalkan jemput selama barangnya masih di pelanggan.
-- Kabar untuk gudang dikirim ke petugas gudangnya; pemegang izin memindai yang tidak bekerja per gudang hanya bila gudang itu tanpa petugas.
-- Data uji: `returns.alur_dua_tahap` dinyalakan untuk Sukacita di database uji unit ini.
+- Ongkir truk yang sudah jalan tidak dibatalkan sendiri saat returnya ditolak, karena mungkin memang harus dibayar. Finance yang memutuskan.
+- Retur tidak bisa ditolak selama bulan buku PT penanggung ongkirnya terkunci. Pesannya menyebut sebabnya.
+- Surat jalan kembali terbit saat barangnya diserahkan, satu per penyerahan. Barang retur ditolak yang mampir ke gudang tidak masuk stok kita.
+- Perjalanan yang jadi kosong karena returnya ditolak ikut dibatalkan, atau selesai bila truknya sudah jalan.
+- Retur beli: kabarnya sama untuk semua penerima, jadi nama pemasok tidak ditulis sama sekali.
+- Tidak ada isian "tahap" baru yang disimpan: data lama langsung tersaring benar tanpa migrasi.
 
-## Belum
-- Saringan posisi belum diikuti unduhan Excel; layar mengatakannya dan CSV bisa dipakai.
-- Retur alur lama tidak bisa dipindah antar gudang lewat kiriman retur (aturan lama, tidak diubah).
-- Dua perubahan kecil terakhir hanya teruji lewat uji layar, belum dilihat di peramban (jatah bangunan habis): kalimat Posisi di daftar tidak lagi
-  dipotong dua baris, dan di linimasa ringkas waktu ditulis sebelum "Lalu tiba di …".
-- Gudang tidak lagi melihat retur sesudah selesai (aturan lama untuk petugas gudang, tidak diubah).
-- Ongkir: obrolannya diuji lewat uji layar saja, karena database uji belum punya catatan ongkir perjalanan.
+## Belum diuji (untuk uji besar)
+- Uji server tetangga di pohon gabungan, selain yang disebut di atas. Layar gabungan belum dibangun; peramban dilihat sebelum digabung.
+- Uji mati "tidak terambil", "ditolak di truk", pindah PT ongkir, dan ongkir retur ditolak tidak diulang sesudah digabung.
+
+## Ditampung
+- Saringan "Harus dikembalikan" (jual) masih membaca ±3.500 dari 24.000 dokumen per halaman, karena syaratnya melihat lokasi tiap roll.
+- Retur alur lama tetap tidak bisa dipindah antar gudang lewat kiriman retur (aturan lama).

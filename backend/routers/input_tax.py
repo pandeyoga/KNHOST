@@ -189,7 +189,7 @@ async def cancel_input_tax(fpm_id: str, payload: InputTaxInvoiceCancel, request:
     await assert_masa_terbuka(d.get("entity_id"), d.get("faktur_date"), aksi="pembatalan faktur")
     # INV-ATOMIC-01 — klaim faktur (status != cancelled) SESUDAH validasi, sebelum bill dilepas.
     from services import atomic_claim as _saga
-    await _saga.claim("tax_invoices_in", fpm_id, "input_tax_cancel",
+    klaim = await _saga.claim("tax_invoices_in", fpm_id, "input_tax_cancel",
                       precondition={"status": {"$ne": "cancelled"}}, actor=actor["name"])
     if d.get("vendor_bill_id"):
         await db.vendor_bills.update_one(
@@ -200,11 +200,11 @@ async def cancel_input_tax(fpm_id: str, payload: InputTaxInvoiceCancel, request:
                                 "cancelled_by": actor["name"], "cancelled_at": now_iso(), "updated_at": now_iso()})
     selesai["$unset"].update({"active_key": "", "nsfp_key": ""})   # PK-40 — NSFP & tagihan bebas dipakai lagi
     updated = await pintu_status.ambil(
-        "tax_invoices_in", {"id": fpm_id},
+        "tax_invoices_in", {"id": fpm_id, **_saga.milik(klaim)},
         {**selesai,
          "$push": {"timeline": timeline_entry("cancelled", "Faktur Masukan dibatalkan",
                                               actor["name"], payload.reason.strip())}},
-        projection={"_id": 0})
+        projection={"_id": 0}, hanya_dari=klaim.get("status"))
     await audit(actor["name"], "input_tax_cancelled", "input_tax", fpm_id,
                 {"number": d.get("number"), "reason": payload.reason})
     return _hydrate(safe_doc(updated))

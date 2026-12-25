@@ -10,6 +10,14 @@ from typing import Any, Dict, List, Optional
 from services.config_service import build_approval_chain, get_effective_settings
 
 MENUNGGU = "waiting_approval"
+#: Semua yang ditimpa saat PO diubah. Selama perubahannya menunggu persetujuan, isi sebelumnya disimpan utuh di `isi_berlaku`
+#: supaya menolak perubahan mengembalikan PO persis seperti yang disetujui.
+KOLOM_ISI = ("supplier_id", "supplier_name", "supplier_contact", "supplier_npwp", "warehouse_id", "warehouse_name", "warehouse_city",
+             "ship_to_site_id", "ship_to_site_name", "items", "total_amount", "items_discount_total", "order_discount_percent",
+             "order_discount_amount", "discount_total", "net_subtotal", "dpp", "ppn_rate", "ppn_mode", "is_pkp", "ppn_amount", "tax_snapshot",
+             "grand_total", "tax_mode", "expected_delivery_date", "notes", "approval_required", "required_approval_role", "approval_status",
+             "approval_chain", "approval_level_current", "approval_levels_total", "approval_amount", "approval_reason", "price_deviation",
+             "perkiraan_selesai", "perkiraan_sebab", "perkiraan_alasan", "perkiraan_at", "call_off_note")
 
 
 async def batas_penyimpangan(entity_id: str) -> float:
@@ -50,11 +58,22 @@ def potret(po: Dict[str, Any]) -> Dict[str, Any]:
 def yang_berlaku(po: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Isi terakhir yang sudah disetujui, atau yang memang berlaku tanpa persetujuan. None = PO ini belum pernah berlaku. Selama PO
     menunggu persetujuan, isinya sekarang belum berlaku: yang berlaku adalah potret sebelum perubahan yang membuatnya menunggu."""
-    if po.get("status") != MENUNGGU:
-        return potret(po)
+    return potret(po) if po.get("status") != MENUNGGU else potret_berlaku(po)
+
+
+def potret_berlaku(po: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Potret terakhir di riwayat revisi yang bukan isi yang sedang menunggu persetujuan."""
     lama = next((p for p in ((a.get("snapshot_before") or {}) for a in reversed(po.get("amendments") or []))
                  if p.get("status_before") != MENUNGGU), {})
     return lama if lama.get("status_before") else None
+
+
+def salinan_berlaku(po: Dict[str, Any], menunggu: bool) -> Dict[str, Any]:
+    """Isian `isi_berlaku` untuk tulisan perubahan PO: disalin saat perubahannya mulai menunggu, tetap selama masih menunggu, dan
+    dihapus begitu isinya berlaku. Catatan penolakan perubahan sebelumnya selesai di sini."""
+    if not menunggu:
+        return {"$unset": {"isi_berlaku": "", "perubahan_ditolak": ""}}
+    return {"$unset": {"perubahan_ditolak": ""}, **({"isi_berlaku": {k: po[k] for k in KOLOM_ISI if k in po}} if po.get("status") != MENUNGGU else {})}
 
 
 def jumlah_berlaku(po: Dict[str, Any]) -> Dict[str, float]:
@@ -81,6 +100,7 @@ async def nilai_perubahan(po: Dict[str, Any], baru: Dict[str, Any], entity_id: s
 
     * Baris yang barangnya sudah diterima lalu jumlahnya diturunkan ke yang diterima selalu butuh persetujuan, berapa pun nilainya
       (G3 V3-PO-02), dibandingkan dengan isi yang berlaku.
+    * Call-off yang dinaikkan melewati sisa kontraknya selalu butuh persetujuan (`lebih_kontrak` = uraiannya).
     * PO yang masih menunggu persetujuan tetap menunggu apa pun perubahan susulannya, kecuali isinya dikembalikan ke yang berlaku.
       Dulu pembandingnya versi terakhir, jadi mengubah catatan saja menghapus persetujuan yang belum diberikan."""
     appr = await nilai(entity_id, baru["total_amount"], baru["supplier_id"], baru["items"])
@@ -90,6 +110,11 @@ async def nilai_perubahan(po: Dict[str, Any], baru: Dict[str, Any], entity_id: s
         terima, jumlah = float(i.get("received_qty") or 0), float(i.get("quantity") or 0)
         if terima > 0 and abs(jumlah - terima) <= 0.001 and abs(jumlah - dulu.get(i.get("sku"), 0)) > 0.001:
             alasan.append("qty_to_received")
+    lebih: List[str] = []
+    if po.get("po_type") == "call_off":   # kenaikan melewati sisa kontrak wajib disetujui, sama dengan call-off baru yang berlebih
+        from services.blanket_po_service import lebih_dari_kontrak
+        lebih = await lebih_dari_kontrak(po, baru, dulu, float((yang_berlaku(po) or po).get("total_amount") or 0))
+        alasan += ["blanket_overcall"] if lebih else []
     tertunda = po.get("status") == MENUNGGU and not _dikembalikan(baru, yang_berlaku(po))
     if tertunda:
         alasan += str(po.get("approval_reason") or "").split("+")
@@ -97,7 +122,7 @@ async def nilai_perubahan(po: Dict[str, Any], baru: Dict[str, Any], entity_id: s
     if (alasan or tertunda) and not appr["needs_approval"]:
         paksa = await build_approval_chain("purchase_order", baru["total_amount"], entity_id, force_level1_role="manager")
         appr.update(needs_approval=True, approval_chain=paksa["approval_chain"], required_role=paksa["required_role"] or "manager")
-    return {**appr, "approval_reason": "+".join(alasan)}
+    return {**appr, "approval_reason": "+".join(alasan), "lebih_kontrak": lebih}
 
 
 def kolom(appr: Dict[str, Any], total_amount: float) -> Dict[str, Any]:

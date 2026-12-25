@@ -490,6 +490,7 @@ async def _close_preflight(grn: Dict[str, Any]) -> List[str]:
         await gl_service.preflight_posting(grn.get("entity_id") or "", now_iso())
     except Exception as exc:  # noqa: BLE001
         errs.append(str(exc))
+    from doc_status_registry import label
     live = [ln for ln in grn.get("lines") or [] if not ln.get("is_non_stock") and ln.get("decision") == "accept"
             and float((ln.get("counted") or {}).get("qty") or 0) > 0 and (ln.get("posted") or {}).get("status") != "done"]
     for ln in live:
@@ -503,7 +504,7 @@ async def _close_preflight(grn: Dict[str, Any]) -> List[str]:
                 errs.append(f"Baris {ln['line_no']}: tugas dipegang kedatangan {task.get('grn_active_number')}.")
             po = await db.purchase_orders.find_one({"id": task.get("po_id")}, {"_id": 0, "status": 1}) or {}
             if po.get("status") in TERMINAL_PO_STATUSES:
-                errs.append(f"Baris {ln['line_no']}: PO {task.get('po_number', '')} sudah {po.get('status')}.")
+                errs.append(f"Baris {ln['line_no']}: PO {task.get('po_number', '')} sudah {label('purchase_order', po.get('status')).lower()}.")
             st = await _lots.get_settings(str(task.get("entity_id") or ""))
             lot = ((ln.get("declared") or {}).get("lot") or task.get("supplier_lot") or "").strip()
             rolls = await db.inventory_rolls.find({"grn_id": grn["id"], "grn_line_no": ln["line_no"], "status": "receiving"},
@@ -516,8 +517,13 @@ async def _close_preflight(grn: Dict[str, Any]) -> List[str]:
                     errs.append(f"Baris {ln['line_no']}: {exc}")
                     break
         elif t.get("type") == "mko_step":
-            mko = await db.makloon_orders.find_one({"id": t.get("mko_id")}, {"_id": 0, "steps": 1}) or {}
+            mko = await db.makloon_orders.find_one({"id": t.get("mko_id")}, {"_id": 0}) or {}
             step = next((s for s in mko.get("steps") or [] if s.get("seq") == t.get("step_seq")), {})
+            try:   # G1-H — order menunggu persetujuan: ditolak sebelum penutupan dimulai
+                from services.makloon_persetujuan import tolak_bila_menunggu
+                await tolak_bila_menunggu(mko, "Kedatangan ini bisa ditutup")
+            except HTTPException as exc:
+                errs.append(f"Baris {ln['line_no']}: {exc.detail}")
             if step.get("status") != "issued":
                 errs.append(f"Baris {ln['line_no']}: langkah MKO #{t.get('step_seq')} sudah {step.get('status') or 'hilang'}.")
     return errs

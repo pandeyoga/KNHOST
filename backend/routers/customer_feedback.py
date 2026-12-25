@@ -32,6 +32,7 @@ class FeedbackUpdate(BaseModel):
     severity: Optional[str] = None
     resolution: Optional[str] = None
     note: str = ""
+    dari: Optional[str] = None      # G2-C — status di layar pemakai; sudah berubah → 409
 
 
 @router.get("/customer-feedback/meta")
@@ -87,6 +88,6 @@ async def update_feedback(fb_id: str, payload: FeedbackUpdate, request: Request)
     except svc.FeedbackError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await audit(actor.get("name", ""), "customer_feedback_updated", "customer_feedback", fb_id,
-                {k: v for k, v in payload.model_dump(exclude_none=True).items() if k != "note"},
+                {k: v for k, v in payload.model_dump(exclude_none=True).items() if k not in ("note", "dari")},
                 reason=payload.note)
     return updated

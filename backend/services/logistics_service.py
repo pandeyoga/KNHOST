@@ -856,6 +856,9 @@ async def ikut_rencana(delivery_id: str, shipment_ids: List[str], r: Dict[str, A
     if ambil:
         upd.update({"mode": "self_pickup", "destination": "", "pickup_date": r["tanggal"], "eta": r["tanggal"],
                     **({"truk_gagal": doc["perjalanan_id"]} if doc.get("departed_at") and doc.get("perjalanan_id") else {}),
+                    # truknya sudah jalan: siapa yang mengangkut tetap tercatat untuk ongkirnya (`ongkir_service.sumber`)
+                    **({"angkut_gagal": {k: doc.get(k) or "" for k in ("mode", "vehicle_plate", "courier_name", "ekspedisi_id", "tracking_no")}}
+                       if doc.get("departed_at") and not dulu else {}),
                     **({} if dulu else {"pickup_code": _gen_pickup_code(), "pickup_attempts": 0}),
                     **{k: "" for k in ("vehicle_id", "vehicle_plate", "driver_name", "driver_user_id", "courier_name", "ekspedisi_id",
                                        "service_level", "tracking_no", "perjalanan_id")}})

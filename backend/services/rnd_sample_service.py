@@ -1575,7 +1575,7 @@ async def decide_sample(sample_id: str, payload: Dict[str, Any],
             decision["color_owner_name"] = cname
     fin = _saga.finish_set({"status": "decided", "decision": decision, "updated_at": now_iso()})
     fin["$unset"][REVAL_KEYS] = ""
-    await pintu_status.tulis("md_samples", {"id": sample_id}, {
+    await pintu_status.tulis("md_samples", {"id": sample_id, **_saga.milik(kunci)}, {
         **fin,
         "$push": {"timeline": timeline_entry(
             "decided", f"Pemenang: {snap['supplier_name']}"

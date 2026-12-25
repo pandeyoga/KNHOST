@@ -253,7 +253,8 @@ async def update_product(product_id: str, payload: GenericPatch, request: Reques
     allowed = ["sku", "name", "category", "variant", "color", "motif", "supplier",
                "color_code", "color_name", "color_hex",
                "base_unit", "price", "image", "description", "status", "uom_conversions",
-               # "harga_pokok" SENGAJA tidak boleh di-PATCH: HPP datang dari PO/penerimaan (S#096)
+               # "harga_pokok" SENGAJA tidak boleh di-PATCH: HPP datang dari PO/penerimaan (S#096). Yang belum punya
+               # harga pokok punya `hpp_perkiraan` (diperiksa di bawah, `services/hpp_perkiraan`).
                "kg_per_meter", "reorder_point", "reorder_qty", "template_id", "variant_attrs", "variant_options",
                "lifecycle", "spec_id", "design_id", "design_version",
                "source_name", "source_color"] \
@@ -262,6 +263,10 @@ async def update_product(product_id: str, payload: GenericPatch, request: Reques
     allowed += ["line_code"]                        # FASE L — pembagian kerja MD
     allowed += ["base_fabric_template_id", "origin"]  # kain dasar master data · asal impor/lokal
     allowed += ["tax_treatment", "tax_item_code"]     # TX-T1 — disimpan & ditampilkan, belum dipakai mesin (L5)
+    from services import hpp_perkiraan as hpp
+    from services.catalog_access import product_for, template_for
+    existing = await product_for(actor, product_id)
+    hpp.tolak_yang_tidak_disimpan(payload.data, [*allowed, "hpp_perkiraan"], existing)
     data = {k: v for k, v in payload.data.items() if k in allowed}
     await master_status.periksa("products", data, product_id)
     _pajak_produk(data)
@@ -272,10 +277,6 @@ async def update_product(product_id: str, payload: GenericPatch, request: Reques
                 f"Tahap produk (lifecycle) '{lc}' tidak dikenal. "
                 f"Pilihan: {', '.join(dr.values_of('lifecycle'))}."))
         data["lifecycle"] = lc
-    from services.catalog_access import product_for, template_for
-    existing = await product_for(actor, product_id)
-    if not existing:
-        raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
     if 'template_id' in data and not data['template_id']:
         raise HTTPException(400, 'SKU wajib memiliki induk.')
     if data.get('template_id'):
@@ -284,8 +285,9 @@ async def update_product(product_id: str, payload: GenericPatch, request: Reques
         raise HTTPException(409, 'Spesifikasi/identitas varian R&D dikunci. Gunakan alur R&D untuk keputusan dan rilis, atau buat spesifikasi baru.')
     if 'sku' in data and data['sku'] != existing.get('sku'):
         raise HTTPException(409, 'Kode SKU yang sudah dibuat tidak dapat diganti; riwayat transaksi harus tetap konsisten.')
-    if existing.get('media') and 'image' in data:
-        data.pop('image')  # cover dikelola atomik oleh galeri, bukan URL editor lama
+    if existing.get('media') and 'image' in data:   # cover dikelola atomik oleh galeri, bukan URL editor lama
+        if (data.pop('image') or None) != (existing.get('image') or None):
+            raise HTTPException(400, 'Foto sampul SKU ini diatur di galeri foto variannya, bukan lewat URL gambar.')
     # PS-15/R5 — angka boleh dikirim sebagai teks berkoma ("10,5").
     for num_field in ("price", "gramasi", "lebar", "kg_per_meter",
                       "reorder_point", "reorder_qty"):
@@ -310,6 +312,8 @@ async def update_product(product_id: str, payload: GenericPatch, request: Reques
         active_eid = getattr(ctx_l, "active_entity_id", "") or ""
     except Exception:                       # noqa: BLE001
         active_eid = ""
+    if "hpp_perkiraan" in payload.data and (payload.data["hpp_perkiraan"] or 0) != (existing.get("hpp_perkiraan") or 0):
+        data.update(await hpp.isian(actor, existing, payload.data["hpp_perkiraan"], active_eid))
     await line_scope.normalize_product(data, existing, entity_id=active_eid)
     if "line_code" in data:
         line_scope.assert_can_order(actor, {**existing, **data})
@@ -363,6 +367,22 @@ async def get_product(product_id: str, request: Request) -> Dict[str, Any]:
     from services.warna_varian import pasang_warna
     await pasang_warna([product])
     return public_product(safe_doc(product), actor, manage=await has_permission(actor, "product", "update"))
+
+
+@router.get("/products/{product_id}/hpp-perkiraan")
+async def info_hpp_perkiraan(product_id: str, request: Request) -> Dict[str, Any]:
+    """G1-H — isi kotak harga pokok di formulir barang: HPP nyata, HPP perkiraan, dan sumber yang dipakai menilai order."""
+    actor = await require_permission(request, "product", "view")
+    from dependencies import denied, has_permission
+    from services import hpp_perkiraan as hpp
+    from services.catalog_access import product_for
+    if not await has_permission(actor, *hpp.IZIN[1]):
+        raise denied([hpp.IZIN[1]])
+    # tanpa-pagar: barang berlaku di semua PT, pagarnya lini dan eksklusivitas (`product_for`); harganya menurut PT aktif sesi
+    prod = await product_for(actor, product_id)
+    line_scope.assert_can_touch(actor, prod, what=f"Produk '{prod.get('name', product_id)}'")
+    out = await hpp.info(prod, getattr(await entity_ctx(request), "active_entity_id", "") or "")
+    return {**out, "boleh_isi": out["boleh_isi"] and await hpp.boleh_isi(actor)}
 
 
 @router.delete("/products/{product_id}")

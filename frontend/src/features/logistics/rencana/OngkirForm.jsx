@@ -54,6 +54,8 @@ export default function OngkirForm({ sumber, onClose, onSaved }) {
     <FormModal open onClose={onClose} title={`Ongkir ${r?.sumber.number || sumber.number || ""}`.trim()} subtitle={r?.sumber.pengangkut} testId="ongkir-form" busy={sibuk} error={galat}
       onSubmit={simpan} submitLabel="Simpan ongkir" submitDisabled={!r || total <= 0 || selisih !== 0}>
       <div className="grid gap-3 sm:grid-cols-2">
+        {r?.tercatat?.length > 0 && <p className="text-fs-13 text-kn-warning-text sm:col-span-2" role="status" data-testid="ongkir-tercatat">
+          Ongkirnya sudah dicatat {r.tercatat.map((x) => formatCurrency(x.amount)).join(" dan ")}. Bila salah, batalkan dulu catatan itu di daftar ongkir.</p>}
         <label className="block"><span className="field-label">Ongkir yang dibayar *</span><MoneyInput value={amount} onChange={ubahTotal} testId="ongkir-total" /></label>
         <label className="block"><span className="field-label">Tanggal</span><KNDatePicker value={f.tanggal} onChange={isi("tanggal")} clearable={false} data-testid="ongkir-tanggal" /></label>
         <label className="block sm:col-span-2"><span className="field-label">Nomor tagihan ekspedisi</span><input className="field" value={f.nomor_tagihan} maxLength={60} onChange={isi("nomor_tagihan")} data-testid="ongkir-nomor" /></label>

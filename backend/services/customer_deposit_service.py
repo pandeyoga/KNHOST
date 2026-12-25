@@ -166,6 +166,8 @@ async def ubah(customer_id: str, entity_id: str, delta: float, *,
     belum = {FIELD_SEKALI: {"$ne": sekali}} if sekali else {}
     tandai = {"$push": {FIELD_SEKALI: {"$each": [sekali], "$slice": -200}}} if sekali else {}
     if sekali and await sudah_langkah(customer_id, sekali):
+        from services import customer_balance_service as _cbs   # dilanjutkan sesudah server mati: saldo tersimpannya mungkin belum disegarkan
+        await _cbs.refresh_safe(customer_id, entity_id or None)
         return
     if d > 0 and not cabut:   # G5-A R1 (T1 M-1) — penambahan tanpa syarat versi
         c = await baca(customer_id)

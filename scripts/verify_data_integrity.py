@@ -38,6 +38,7 @@ from typing import Any, Dict, List
 from integrity_pelanggan import layer_pelanggan_invariants   # PLG-T6
 from integrity_terhenti import layer_terhenti_invariants   # G7-T
 from integrity_gudang import jaga_batas, periksa_mutasi, periksa_turunan   # G2-C
+from integrity_harga import periksa_tanggal_harga   # G2-D
 
 # ── Shared bootstrap (M4): SETIAP entrypoint load env dengan cara yang SAMA,
 #    kalau tidak, script diam-diam menatap DB yang salah (bug D1 di Torado). ─────
@@ -4455,6 +4456,17 @@ async def layer_turunan_invariants(db):
          else "INV-TURUN-01: tidak ada kerja gudang tersisa dari pesanan yang batal/kedaluwarsa", str(v[:5]) if v else "")
 
 
+async def layer_harga_invariants(db):
+    """INV-HRG-01 (G2-D) — masa berlaku harga selalu berupa tanggal yang terbaca. Hanya melaporkan, tidak memperbaiki."""
+    print(f"\n{C}{B}L4-HARGA — Masa berlaku harga khusus{X}")
+    r = await periksa_tanggal_harga(db)
+    v = r["salah"]
+    results["fail" if v else "pass"] += 1
+    line("FAIL" if v else "PASS", R if v else G,
+         f"INV-HRG-01: {len(v)} harga bertanggal tidak terbaca (tidak pernah berlaku atau tidak pernah berakhir)" if v
+         else f"INV-HRG-01: {r['total']} harga PT, harga pelanggan, dan pengajuan: tanggalnya terbaca semua", str(v[:20]) if v else "")
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # REGISTRI LAPISAN — satu daftar, dipakai `main()` DAN opsi `--only`.
 # ─────────────────────────────────────────────────────────────────────────────
@@ -5515,6 +5527,7 @@ def _layer_registry():
         ("db",          layer2_db_invariants,             True,  ("INV-DB",)),
         ("movement",    layer_movement_ledger_invariants, True,  ("INV-MOV",)),
         ("turunan",     layer_turunan_invariants,         True,  ("INV-TURUN",)),   # G2-C
+        ("harga",       layer_harga_invariants,           True,  ("INV-HRG",)),   # G2-D
         ("gl",          layer_gl_invariants,              True,  ("INV-GL", "INV-AR-03")),
         ("gl_audit",    layer_gl_audit_2026_09_invariants, True, ("INV-GL-DUP", "INV-CASH-02", "INV-AR-02", "INV-GL-REV")),
         ("numbering",   layer_numbering_invariants,       True,  ("INV-NUM",)),

@@ -600,15 +600,13 @@ async def rantai_rute(product_id: str, entity_id: str, kontrak_pilihan: str = ""
     out["prod"] = prod
     if not prod:
         return {**out, "reason": "Produk tidak ditemukan."}
-    route = await effective_for_product(prod, entity_id)
-    if not route:
-        return {**out, "reason": f"{prod.get('sku') or prod.get('name')} belum punya rute utama di PT ini. "
-                                 "Atur di Master Produk › Rute."}
-    mode, utama = route_mode(route), route
-    if mode != "makloon":   # G1-H — barangnya sengaja dilewatkan makloon (dengan alasan): pakai rute makloonnya yang bukan utama
-        lain = await rute_makloon(product_id, prod["template_id"], entity_id)
+    route = utama = await effective_for_product(prod, entity_id)
+    if route_mode(route) != "makloon":   # G1-H — barangnya sengaja dilewatkan makloon, atau belum ada rute yang ditandai utama:
+        lain = await rute_makloon(product_id, prod.get("template_id") or "", entity_id)   # pakai rute makloonnya yang bukan utama
         route = min(lain, key=lambda r: (not r.get("product_id"), not r.get("is_primary")), default=route)
-        mode = route_mode(route)
+    if not route:
+        return {**out, "reason": f"{prod.get('sku') or prod.get('name')} belum punya rute di PT ini. Atur di Master Produk › Rute."}
+    mode = route_mode(route)
     out["route"] = route
     if mode != "makloon":
         why = "beli dari pemasok — buat PO" if mode == "purchase" else "produksi sendiri — buat perintah kerja"

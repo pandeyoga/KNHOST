@@ -69,6 +69,9 @@ QUEUES: List[tuple] = [
                                    {"so_id": {"$exists": False}}]}),
     ("purchase_requisition", "Permintaan pembelian (PR) menunggu ACC",
      "purchase-requisitions", "purchase_requisitions", {"status": "pending_approval"}),
+    # G1-H — order makloon tanpa PR, atau yang nilainya naik sesudah lahir; jenjangnya sama dengan PR.
+    ("makloon_order", "Order makloon menunggu ACC", "makloon-orders", "makloon_orders",
+     {"approval_status": "pending", "status": {"$ne": "cancelled"}}),
     ("sales_return", "Retur penjualan menunggu ACC", "returns", "sales_returns",
      {"status": "pending_approval"}),
     ("purchase_return", "Retur pembelian menunggu ACC", "purchase-returns", "purchase_returns",
@@ -359,6 +362,7 @@ AGING_META: Dict[str, Dict[str, List[str]]] = {
               "title": ["product_name", "customer_name"]},
     "purchase_requisition": {"since": ["submitted_at", "created_at"],
                              "number": ["number"], "title": ["reason", "warehouse_name"]},
+    "makloon_order": {"since": ["approval_request.at", "created_at"], "number": ["mko_number"], "title": ["final_output_name", "material_name"]},
     "sales_return": {"since": ["submitted_at", "created_at"], "number": ["number"],
                      "title": ["customer_name", "order_number"]},
     "purchase_return": {"since": ["submitted_at", "created_at"], "number": ["number"],
@@ -589,6 +593,7 @@ async def oldest(entity_id: Optional[Any] = None, limit: int = 8,
 #: kartu "Paling Lama Menunggu" — yang harus seragam lintas 33 antrean — tidak berubah.
 #: Titik berarti bersarang (`custom_item.description`).
 DETAIL_META: Dict[str, Dict[str, List[str]]] = {
+    "makloon_order": {"amount": ["approval_request.amount"], "note": ["approval_request.note"], "role": ["approval_request.required_role"]},   # G1-H
     # G2-D — nilai PO (termasuk PPN, sama dengan layar Persetujuan Pembelian) ikut tampil di papan dan di HP.
     "purchase_order": {
         "amount": ["grand_total", "total_amount"],

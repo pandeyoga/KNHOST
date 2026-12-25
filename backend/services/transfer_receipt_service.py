@@ -159,7 +159,7 @@ async def _rehome_allocation(so_id: str, roll: Dict[str, Any], dest: Dict[str, A
         return
     left = round(float(src_task.get("quantity") or 0) - ln, 2)
     if left <= 0.01:
-        await pintu_status.tulis("wms_tasks", {"id": src_task["id"]}, {"$set": {"status": "cancelled", "quantity": 0.0,
+        await pintu_status.tulis("wms_tasks", {"id": src_task["id"], "status": {"$in": ["created", "picking"]}}, {"$set": {"status": "cancelled", "quantity": 0.0,
                                               "cancel_reason": f"Roll dipindah ke {dest.get('name')} ({transfer.get('code')})",
                                               "updated_at": now_iso()}})
     else:

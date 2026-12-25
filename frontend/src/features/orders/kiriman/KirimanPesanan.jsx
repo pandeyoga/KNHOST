@@ -23,9 +23,11 @@ const sebut = (baris) => (baris || []).map((b) => `${b.product_name} ${formatQty
 export function RingkasKiriman({ r, testId }) {
   const tujuan = r.cara === "ambil" ? "Diambil sendiri" : r.alamat_ringkas || "Alamat belum diisi";
   const belum = sebut(r.gagal ? r.gagal.lain : r.sisa?.baris);      // yang gagal kirim disebut sendiri, bukan "belum berangkat"
+  const [sampai, jalan] = [sebut(r.sampai), sebut(r.jalan)];
+  const terbagi = [sampai, jalan, sebut(r.gagal?.baris), belum].filter(Boolean).length > 1;      // semua bagiannya disebut, jadi jumlahnya = pesanannya
   const gagal = (r.pengiriman || []).filter((k) => k.fail_reason && !k.digantikan);
   const kapan = r.tanggal ? formatDateId(r.tanggal) : "Tanggal belum ditentukan";
-  const kurir = r.cara === "ambil" ? "" : (r.perjalanan || []).map((p) => p.vehicle_plate || p.courier_name).filter(Boolean).join(", ") || r.kurir_label;
+  const kurir = r.cara === "ambil" ? "" : [...new Set((r.perjalanan || []).map((p) => p.vehicle_plate || p.courier_name).filter(Boolean))].join(", ") || r.kurir_label;
   return (
     <div className="grid grid-cols-1 gap-0.5 text-fs-13" data-testid={testId}>
       <p className="font-medium text-kn-text">{tujuan}</p>
@@ -33,7 +35,9 @@ export function RingkasKiriman({ r, testId }) {
       <p className="text-fs-12 text-kn-text-2">{sebut(r.baris)}</p>
       {(r.surat_jalan || []).length > 0 && (
         <p className="text-fs-12 text-kn-text">Surat jalan {r.surat_jalan.map((s) => s.shipment_no).join(", ")}</p>)}
-      {gagal.length > 0 && <p className="text-fs-12 text-kn-danger-text">
+      {terbagi && sampai && <p className="text-fs-12 text-kn-text" data-testid={testId ? `${testId}-sampai` : undefined}>Sudah diterima: {sampai}</p>}
+      {terbagi && jalan && <p className="text-fs-12 text-kn-text" data-testid={testId ? `${testId}-jalan` : undefined}>Dalam perjalanan: {jalan}</p>}
+      {gagal.length > 0 && <p className="text-fs-12 text-kn-danger-text" data-testid={testId ? `${testId}-gagal` : undefined}>
         Gagal kirim ({gagal.map((k) => k.fail_reason).join(", ")}){r.gagal?.baris?.length > 0 && `: ${sebut(r.gagal.baris)}`}</p>}
       {belum && <p className="text-fs-12 text-kn-warning-text" data-testid={testId ? `${testId}-sisa` : undefined}>Belum berangkat: {belum}</p>}
       {r.final?.semula && (

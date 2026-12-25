@@ -20,6 +20,11 @@ Syarat yang sah, salah satu:
   · komentar `# putus-ok: <alasan>` di tulisannya atau tepat di atasnya, untuk yang memang tidak bisa didahului orang lain.
 Yang belum begitu dihitung per berkas; jumlahnya hanya boleh TURUN (`baselines/keputusan_sekali.json`).
 
+SIAPA YANG MENEGAKKAN. Membaca kode selalu punya celah (status lewat variabel, `dict(...)`, pembantu, saringan yang disusun di
+tempat lain), jadi penegak utamanya `services/pintu_status.py` saat tulisannya terjadi: tanpa status asal dan tanpa alasan tertulis
+menjadi galat di uji (`KN_PINTU_KETAT=1`) dan peringatan di log saat produksi. Penjaga ini menangkap yang tidak pernah dijalankan
+uji dan yang tidak lewat pintu.
+
 Pakai: python scripts/guardrails/verify_keputusan_sekali.py [--daftar] [--update] [--self-test]
 """
 from __future__ import annotations

@@ -145,9 +145,26 @@ async def qc2_pickup(return_id: str, payload: PickupIn, request: Request) -> Dic
 async def qc2_return_to_customer(return_id: str, payload: ReturnToCustomerIn, request: Request) -> Dict[str, Any]:
     """Kembalikan barang yang dipegang KN ke pelanggan (retur ditolak/dibatalkan atau roll tertolak)."""
     user = await _pintu(request, return_id)
-    res = await custody.return_to_customer(return_id, payload.codes, payload.note, user)
+    res = await custody.return_to_customer(return_id, payload.codes, payload.note, user)   # + surat jalan kembali (G4-B)
     await audit(user.get("name", ""), "sales_return_qc2_returned", "sales_return", return_id,
                 {"doc_no": res["event"]["doc_no"], "rolls": res["event"]["roll_nos"], "note": payload.note.strip()})
+    return res
+
+
+class KembalikanIn(BaseModel):
+    note: str = Field("", max_length=500)
+
+
+@router.post("/sales-returns/{return_id}/kembalikan")
+async def kembalikan_ke_pelanggan(return_id: str, payload: KembalikanIn, request: Request) -> Dict[str, Any]:
+    """G4-B — semua barang retur yang harus kembali ke pelanggan (kedua alur) diserahkan sekaligus; surat jalan kembalinya terbit.
+    Izin dan pagarnya sama dengan pengembalian per roll."""
+    from services import jemput_niat
+    user = await _pintu(request, return_id)
+    if len(payload.note.strip()) < custody.CATATAN_MIN:
+        raise qflow.galat(400, "ALASAN_WAJIB", custody.PESAN_ALASAN)
+    res = await jemput_niat.kembalikan(return_id, user, catatan=payload.note)
+    await audit(user.get("name", ""), "return_goods_sent_back", "sales_return", return_id, {"surat_jalan": res["shipment_no"], "note": payload.note.strip()})
     return res
 
 
