@@ -42,6 +42,10 @@ async def _jurnal_penutup(db) -> list:
 
 @pytest.fixture(scope="module", autouse=True)
 async def persiapan(aplikasi):
+    # P1-A — tutup buku kini berurutan (bawaan). Uji ini tentang periode yang belum berakhir dan menutup November saja, padahal
+    # persiapannya menjurnal di Januari: aturan urutannya dimatikan di sini, dan diuji di `test_GB_P1-A_tutup_buku.py`.
+    from services import config_resolver as resolver
+    await resolver.set_value("periode.tutup_berurutan", False, scope_type="entity", scope_id=E1, reason="uji PK-11", actor="uji")
     saldo = await gl.suspense_balance(E1)   # data awal punya saldo suspense; dinolkan (persiapan "tanpa saldo suspense")
     if abs(saldo) > 0.005:
         d, k = (0, saldo) if saldo > 0 else (-saldo, 0)

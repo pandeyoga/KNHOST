@@ -230,7 +230,7 @@ export default function PeriodUnlockView({ selectedEntity, entities = [], curren
             <FilterSelect testId="plu-status" ariaLabel="Status" value={status} onChange={(v) => setStatus(v || "")} options={[
               { key: "", label: "Semua status" }, { key: "aktif", label: "Sedang dibuka", count: activeCount },
               ...["pending", "rejected", "reclosed", "expired"].map((k) => ({ key: k, label: STATUS[k].label, count: requests.filter((r) => r.status === k).length }))]} />
-            <HelpTip label="Buka periode" testId="plu-rule-note" text="Periode yang sudah ditutup menolak jurnal dan koreksi mundur. Untuk membukanya sementara perlu dua orang: satu mengajukan, orang lain menyetujui. Periode tertutup lagi sendiri saat waktunya habis. Bila ada jurnal baru selama dibuka, periode itu perlu ditutup ulang di Daftar Periksa & Tutup." />
+            <HelpTip label="Buka periode" testId="plu-rule-note" text="Periode yang sudah ditutup menolak jurnal dan koreksi mundur. Untuk membukanya sementara, ajukan dulu lalu tunggu disetujui. Harus orang lain yang menyetujui atau tidak, diatur di Pengaturan › Persetujuan › Kontrol dua orang. Periode tertutup lagi sendiri saat waktunya habis. Bila ada jurnal baru selama dibuka, periode itu perlu ditutup ulang di Daftar Periksa & Tutup." />
             <span className="text-fs-13 text-kn-text-2" data-testid="plu-entity-label">{entityLabel}</span>
           </ListToolbar>
           <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="plu-error" />

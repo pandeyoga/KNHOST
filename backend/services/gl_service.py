@@ -991,9 +991,8 @@ async def enforce_closed_period_guard(entity_id: str, date: str, *,
     plu = await _pus.find_active_unlock(entity_id, d)
     if not plu:
         raise ClosedPeriodError(
-            f"Periode {label} sudah DITUTUP (terkunci). Jurnal mundur ke tanggal {d} "
-            f"memerlukan izin 'Buka Periode' yang disetujui dua orang. "
-            f"Ajukan di Keuangan → Buka Periode (Unlock).")
+            f"Periode {label} sudah DITUTUP (terkunci). Jurnal bertanggal {d} baru bisa masuk sesudah periodenya dibuka "
+            f"sementara. {await _pus.cara_membuka(entity_id)}")
     if not can_backdate:
         raise ClosedPeriodError(
             f"Periode {label} sedang dibuka, tetapi Anda tidak memiliki izin "
@@ -1272,17 +1271,21 @@ async def _insert_entry(*, lines: List[Dict[str, Any]], description: str, date: 
 
 
 async def _mark_stale_closings(entity_id: str, date_iso: str) -> None:
-    """F-9 — posting backdate ke periode tertutup → tandai closing STALE (perlu re-close)."""
+    """F-9 — jurnal masuk ke periode yang sudah ditutup → penutupannya ditandai perlu ditutup ulang.
+    P1-A (C1) — juga semua penutupan SESUDAH tanggal itu: jurnal di bulan terbuka yang lebih awal mengubah neraca mereka."""
     d = (date_iso or "")[:10]
     if not d or not entity_id:
         return
-    await db.period_closings.update_many(
-        # PK-11 — juga catatan yang SEDANG ditutup (`closing`): jurnal yang menyusup selama proses tidak hilang tanpa tanda.
-        {"entity_id": entity_id, "status": {"$in": ["closed", "closing"]}, "stale": {"$ne": True},
-         "start_date": {"$lte": d}, "end_date": {"$gte": d}},
-        {"$set": {"stale": True, "stale_at": now_iso(),
-                  "stale_reason": f"Ada posting jurnal backdate ({d}) setelah periode ditutup",
-                  "updated_at": now_iso()}})
+    # PK-11 — juga catatan yang SEDANG ditutup (`closing`): jurnal yang menyusup selama proses tidak hilang tanpa tanda.
+    kena = {"entity_id": entity_id, "status": {"$in": ["closed", "closing"]}, "stale": {"$ne": True}, "end_date": {"$gte": d}}
+    if not await db.period_closings.find_one(kena, {"_id": 1}):
+        return
+    for saring, sebab in (
+            ({"start_date": {"$lte": d}}, f"Ada posting jurnal backdate ({d}) setelah periode ditutup"),
+            ({"start_date": {"$gt": d}}, f"Ada jurnal bertanggal {d}, sebelum periode ini, yang masuk sesudah periode ditutup")):
+        await db.period_closings.update_many(
+            {**kena, **saring},
+            {"$set": {"stale": True, "stale_at": now_iso(), "stale_reason": sebab, "updated_at": now_iso()}})
 
 
 async def create_manual_entry(payload, actor: Dict[str, Any],
