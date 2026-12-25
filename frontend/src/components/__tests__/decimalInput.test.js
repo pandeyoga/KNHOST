@@ -108,6 +108,26 @@ test("`rapikan`: pemanggil langsung menerima angka yang dibatasi, kotak menampil
   expect(q("j").value).toBe("1");
 });
 
+// P1-D — di jendela tambah barang keterangan ini dulu hilang begitu kotaknya ditinggalkan, jadi tombolnya tidak pernah sempat ditekan.
+test("`rapikan`: hasil baca tetap ada sesudah kotak ditinggalkan, dan arti yang lain bisa dipilih", async () => {
+  function Jumlah() {
+    const [v, setV] = useState(1);
+    return (<><DecimalInput data-testid="j" value={v} rapikan={(t) => Math.max(1, Number(t) || 1)} onChange={setV} /><span data-testid="pegang">{String(v)}</span></>);
+  }
+  await pasang(<Jumlah />);
+  await act(async () => { q("j").focus(); });
+  await tulis(q("j"), "1.400");
+  const tekan = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+  await act(async () => { q("j-pecahan").dispatchEvent(tekan); });
+  expect(tekan.defaultPrevented).toBe(true);   // kotaknya tidak ditinggalkan oleh tekanan ini
+  await act(async () => { q("j").blur(); });
+  expect(q("j-terbaca").textContent).toContain("= 1.400");
+  expect(q("j-terbaca").className).toContain("kn-terbaca");   // turun ke baris sendiri (styles/components.css)
+  await act(async () => { q("j-pecahan").click(); });
+  expect(q("j").value).toBe("1,4");
+  expect(q("pegang").textContent).toBe("1.4");
+});
+
 test("huruf dan simbol lain diabaikan; dikosongkan = teks kosong", async () => {
   await pasang(<PegangTeks />);
   await ketik(q("j"), "12a5x");

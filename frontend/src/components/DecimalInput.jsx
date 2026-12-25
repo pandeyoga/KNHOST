@@ -80,7 +80,7 @@ export default function DecimalInput({
         onFocus?.(e);
       }}
       onBlur={(e) => {
-        if (rapikan) setSt(KOSONG);
+        if (rapikan && Number(st.src) !== n) setSt(KOSONG);   // dibatasi pemanggil: tulis angka yang berlaku
         else if (mengetik && !Number.isNaN(n)) setSt({ ...st, draf: tampilAngka(n) });
         setFokus(false);
         onBlur?.(e);
@@ -105,16 +105,17 @@ export default function DecimalInput({
         </div>
       ) : kotak}
       {sebutkan && (
-        <span role="status" data-testid={id ? `${id}-terbaca` : undefined} className="block text-fs-12 tabular-nums text-kn-text-2">
+        <span role="status" data-testid={id ? `${id}-terbaca` : undefined} className="kn-terbaca block text-fs-12 tabular-nums text-kn-text-2">
           = {tampilAngka(n)}{suffix ? ` ${suffix}` : ""}
           {ragu && !disabled && (
             <Button kecil jenis="teks" className="ml-1" testId={id ? `${id}-pecahan` : undefined}
+              onMouseDown={(e) => e.preventDefault()}   // kotaknya tidak ditinggalkan lebih dulu
               onClick={() => kirim(tampilAngka(Number(asal)))}>Maksudnya {tampilAngka(Number(asal))}</Button>
           )}
         </span>
       )}
       {mengetik && bukanAngka && (
-        <span role="status" data-testid={id ? `${id}-belum-terbaca` : undefined} className="block text-fs-12 text-kn-danger-text">
+        <span role="status" data-testid={id ? `${id}-belum-terbaca` : undefined} className="kn-terbaca block text-fs-12 text-kn-danger-text">
           Angkanya belum terbaca. Contoh: 1.400,5
         </span>
       )}
