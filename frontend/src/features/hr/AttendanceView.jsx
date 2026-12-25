@@ -109,9 +109,9 @@ export default function AttendanceView({ currentUser, selectedEntity }) {
 
   async function approve(rec) {
     try {
-      await axios.patch(`${API}/hr/attendance/${rec.id}`, { data: { approved: true, status: "hadir" } });
+      await axios.patch(`${API}/hr/attendance/${rec.id}`, { data: { approved: true, status: "hadir" }, dari: rec.updated_at });
       setNotice(`Absen ${rec.employee_name} disetujui.`); setApproveTarget(null); setDetail(null); loadDaily();
-    } catch (e) { setError(apiErrorText(e, "Gagal menyetujui absen.")); setApproveTarget(null); setDetail(null); }
+    } catch (e) { setApproveTarget(null); setDetail(null); await loadDaily(); setError(apiErrorText(e, "Gagal menyetujui absen.")); }
   }
 
   // UAT 24 Okt (audit UI tahap 2) — G5-31: galat validasi/simpan input manual & impor tampil DI DEKAT form

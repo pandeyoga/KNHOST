@@ -142,7 +142,12 @@ async def _save_realization(pr: Dict[str, Any], *, extra: Optional[Dict[str, Any
         sets.update(extra)
     # KN-B03 — tulisan akhir sekaligus mencabut kunci saga (bila ada) supaya realisasi
     # berikutnya bisa berjalan; tanpa kunci pun `$unset` tidak berdampak.
-    await pintu_status.tulis("purchase_requisitions", {"id": pr["id"]}, {"$set": sets, "$unset": {"saga_lock": ""}})
+    # G2-C — status PR hanya berpindah dari status yang dibaca (PR yang dibatalkan di sela tidak hidup lagi).
+    r = await pintu_status.tulis("purchase_requisitions", {"id": pr["id"], **({"status": pr.get("status")} if "status" in sets else {})},
+                                 {"$set": sets, "$unset": {"saga_lock": ""}})
+    if not r.matched_count:
+        from services.atomic_claim import tolak_kalah
+        await tolak_kalah("purchase_requisitions", pr["id"])
     return safe_doc(await db.purchase_requisitions.find_one({"id": pr["id"]}, {"_id": 0}))
 
 

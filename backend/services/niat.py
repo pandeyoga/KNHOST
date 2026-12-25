@@ -47,6 +47,7 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "makloon_receive_step": "services.makloon_order_service:lanjutkan_terima_hasil",   # KB-06
     "makloon_record_service": "services.makloon_order_service:lanjutkan_catat_jasa",   # KB-06
     "mko_setujui": "services.makloon_persetujuan:lanjutkan_setujui",   # G1-H, order makloon yang disetujui (PO bahan, cadangan)
+    "mko_claim_approve": "services.makloon_claim_service:lanjutkan_setuju",   # G2-C, tagihan dipotong sebelum ordernya tersimpan
     "order_cancel": "services.so_cancel_service:lanjutkan_batal",   # SKM-01
     "rencana_ubah": "services.rencana_ubah:lanjutkan",   # G4-A
     "cancel_request_submit": "services.so_cancel_service:lepas_pengajuan",
@@ -95,6 +96,7 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "variance_decide": "services.payment_variance_service:lanjutkan_keputusan",   # UANG-07, bagian selisih bayar
     "variance_reverse": "services.payment_variance_service:lanjutkan_batal_keputusan",   # UANG-07, bagian batal kwitansi
     "ar_receipt_void": "services.ar_receipt_service:lanjutkan_batal_kwitansi",   # UANG-07
+    **{f"interco_loan_{a}": "services.interco_loan_service:lanjutkan" for a in ("disburse", "repay", "cancel")},   # G2-C
     **{f"interco_{a}": "services.interco_service:lanjutkan_pasangan"   # KB-09, kunci pasangan transaksi antar-PT
        for a in ("confirm", "repost", "cancel", "cancel_repost", "ship", "receive", "invoice", "warehouse_task")},
     "interco_return_approve": "services.interco_return_service:lanjutkan_kunci_retur",   # KB-09

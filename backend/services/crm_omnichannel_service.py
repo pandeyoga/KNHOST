@@ -227,7 +227,9 @@ async def update_lead(lead_id: str, data: Dict[str, Any], actor: Optional[Dict[s
         u = await db.users.find_one({"id": upd["owner_id"]}, {"_id": 0, "name": 1})
         upd["owner_name"] = (u or {}).get("name", "")
     upd["updated_at"] = now_iso()
-    await pintu_status.tulis("crm_leads", {"id": lead_id}, {"$set": upd, **({"$push": dorong} if dorong else {})})
+    # G2-C — tahap hanya berpindah dari tahap yang tadi dibaca: dua orang yang memindahkan prospek yang sama tidak saling menimpa.
+    await pintu_status.tulis("crm_leads", {"id": lead_id}, {"$set": upd, **({"$push": dorong} if dorong else {})},
+                             **({"hanya_dari": existing.get("stage")} if "stage" in upd else {}))
     if upd.get("owner_id") and upd["owner_id"] != existing.get("owner_id"):      # tindak lanjut ikut pemilik baru; rencana pemilik lama batal
         await db.crm_interactions.update_many(tl.terbuka({"lead_id": lead_id}),
                                               {"$set": {"owner_id": upd["owner_id"], "owner_name": upd.get("owner_name") or ""}})
@@ -315,11 +317,11 @@ async def convert_lead(lead_id: str, actor: Dict[str, Any],
         customer_id = customer["id"]
     langkah = [] if lead.get("stage") == "won" else [_langkah(lead.get("stage") or "", "won", actor, catatan="Menjadi pelanggan")]
     await pintu_status.tulis(
-        "crm_leads", {"id": lead_id},
+        "crm_leads", {"id": lead_id, **_saga.milik(klaim)},
         {**_saga.finish_set({"customer_id": customer_id, "stage": "won", "lost_reason": None, "lost_note": "",
                              "updated_at": now_iso(), "stage_changed_at": now_iso()}),
          "$push": {"stage_history": {"$each": ([] if lead.get("stage_history") else riwayat(lead)) + langkah}}},
-    )
+        hanya_dari=klaim.get("stage"))
     await _bawa_ke_pelanggan(lead, customer_id, actor)
     updated = safe_doc(await db.crm_leads.find_one({"id": lead_id}, {"_id": 0}))
     return {"lead": updated, "customer_id": customer_id}, None

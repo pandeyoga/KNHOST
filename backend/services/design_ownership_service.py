@@ -30,6 +30,10 @@ class OwnershipError(ValueError):
     pass
 
 
+class OwnershipConflict(OwnershipError):
+    """G2-C — kepemilikan atau klaimnya sudah berubah sejak dibaca pemakai (HTTP 409)."""
+
+
 def view(doc: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """Field kepemilikan untuk layar (galeri/detail) — dihitung, bawaan white untuk data lama."""
     d = doc or {}
@@ -158,33 +162,67 @@ def _hist(action: str, actor: Dict[str, Any], **kw: Any) -> Dict[str, Any]:
             "at": now_iso(), **kw}
 
 
-async def set_customer_owner(design_id: str, customer_id: str, source: str, actor: Dict[str, Any],
-                             reason: str = "") -> Dict[str, Any]:
-    """Jadikan customer label. Pembeli lama (selain pemilik) dicatat → boleh repeat dari stok (P1-K1)."""
-    d = await _load(design_id)
+def _pemilik(d: Dict[str, Any]) -> str:
+    return d.get("owner_customer_id") or "" if d.get("ownership") == "customer" else ""
+
+
+def _masih(d: Dict[str, Any]) -> Dict[str, Any]:
+    """Saringan "kepemilikannya masih seperti di `d`": dua keputusan bersamaan tidak saling menimpa."""
+    return {"ownership": d.get("ownership"), "owner_customer_id": d.get("owner_customer_id")}
+
+
+def _periksa_dilihat(d: Dict[str, Any], dilihat: Optional[str]) -> None:
+    """`dilihat` = pemilik desain di layar pemakai ("" = white label)."""
+    if dilihat is not None and dilihat != _pemilik(d):
+        kini = f"milik {d.get('owner_customer_name') or 'pelanggan lain'}" if _pemilik(d) else "white label"
+        raise OwnershipConflict(f"Desain ini sekarang {kini}, berbeda dari yang Anda lihat. Muat ulang lalu periksa lagi.")
+
+
+async def _isi_pemilik(d: Dict[str, Any], customer_id: str, source: str, actor: Dict[str, Any], reason: str) -> Dict[str, Any]:
+    """Tulisan "jadikan customer label". Pembeli lama (selain pemilik) dicatat → boleh repeat dari stok (P1-K1)."""
     c = await _customer(customer_id, d.get("entity_id", ""))
-    use = await usage(design_id)
+    use = await usage(d["id"])
     allow = sorted({x["customer_id"] for x in use["customers"] if x["customer_id"] and x["customer_id"] != c["id"]})
-    await db.design_gallery.update_one({"id": design_id}, {
-        "$set": {"ownership": "customer", "owner_customer_id": c["id"], "owner_customer_name": c.get("name", ""),
-                 "ownership_source": source, "ownership_allow_customer_ids": allow, "updated_at": now_iso()},
-        "$push": {"ownership_history": _hist("customer", actor, customer_id=c["id"], customer_name=c.get("name", ""),
-                                             source=source, reason=reason, grandfathered=allow)}})
+    return {"$set": {"ownership": "customer", "owner_customer_id": c["id"], "owner_customer_name": c.get("name", ""),
+                     "ownership_source": source, "ownership_allow_customer_ids": allow, "updated_at": now_iso()},
+            "$push": {"ownership_history": _hist("customer", actor, customer_id=c["id"], customer_name=c.get("name", ""),
+                                                 source=source, reason=reason, grandfathered=allow)}}
+
+
+async def set_customer_owner(design_id: str, customer_id: str, source: str, actor: Dict[str, Any],
+                             reason: str = "", dilihat: Optional[str] = None) -> Dict[str, Any]:
+    """Jadikan customer label tanpa klaim. G2-C — klaim yang masih menunggu diputus lebih dulu: satu desain satu keputusan
+    (kecuali dari pesanan khusus yang sudah disetujui; klaimnya nanti hanya bisa ditolak)."""
+    d = await _load(design_id)
+    _periksa_dilihat(d, dilihat)
+    syarat = _masih(d)
+    if source == "manual":
+        cl = next((x for x in d.get("claims") or [] if x.get("status") == "pending"), None)
+        if cl:
+            raise OwnershipConflict(f"Klaim {cl.get('customer_name') or 'pelanggan'} atas desain ini masih menunggu keputusan. Putuskan klaim "
+                                    "itu dulu.")
+        syarat["$nor"] = [{"claims": {"$elemMatch": {"status": "pending"}}}]
+    r = await db.design_gallery.update_one({"id": design_id, **syarat}, await _isi_pemilik(d, customer_id, source, actor, reason))
+    if not r.matched_count:
+        raise OwnershipConflict("Kepemilikan desain ini baru saja berubah. Muat ulang lalu periksa lagi.")
     await sync_products(design_id)
     return await db.design_gallery.find_one({"id": design_id}, {"_id": 0})
 
 
-async def release_to_white(design_id: str, actor: Dict[str, Any], reason: str) -> Dict[str, Any]:
+async def release_to_white(design_id: str, actor: Dict[str, Any], reason: str, dilihat: Optional[str] = None) -> Dict[str, Any]:
     if len((reason or "").strip()) < 5:
         raise OwnershipError("Alasan wajib diisi (minimal 5 huruf) — melepas kepemilikan pelanggan adalah keputusan bisnis.")
     d = await _load(design_id)
     if d.get("ownership") != "customer":
-        raise OwnershipError("Desain ini sudah white label.")
-    await db.design_gallery.update_one({"id": design_id}, {
+        raise OwnershipConflict("Desain ini sudah white label.")
+    _periksa_dilihat(d, dilihat)
+    r = await db.design_gallery.update_one({"id": design_id, **_masih(d)}, {
         "$set": {"ownership": "white", "owner_customer_id": "", "owner_customer_name": "", "ownership_source": "",
                  "ownership_allow_customer_ids": [], "updated_at": now_iso()},
         "$push": {"ownership_history": _hist("white", actor, reason=reason.strip(),
                                              previous_customer=d.get("owner_customer_name", ""))}})
+    if not r.matched_count:
+        raise OwnershipConflict("Kepemilikan desain ini baru saja berubah. Muat ulang lalu periksa lagi.")
     await sync_products(design_id)
     return await db.design_gallery.find_one({"id": design_id}, {"_id": 0})
 
@@ -195,10 +233,10 @@ async def claim(design_id: str, customer_id: str, actor: Dict[str, Any], reason:
         raise OwnershipError("Tulis alasan klaim (minimal 5 huruf) — dibaca Manajer saat memutus.")
     d = await _load(design_id)
     if d.get("ownership") == "customer":
-        raise OwnershipError(f"Desain ini sudah customer label milik {d.get('owner_customer_name') or 'pelanggan lain'}.")
+        raise OwnershipConflict(f"Desain ini sudah customer label milik {d.get('owner_customer_name') or 'pelanggan lain'}.")
     c = await _customer(customer_id, d.get("entity_id", ""))
     if any(x.get("status") == "pending" for x in d.get("claims") or []):
-        raise OwnershipError("Sudah ada klaim yang menunggu keputusan Manajer untuk desain ini.")
+        raise OwnershipConflict("Sudah ada klaim yang menunggu keputusan Manajer untuk desain ini.")
     cl = {"id": new_id("dclm"), "customer_id": c["id"], "customer_name": c.get("name", ""), "status": "pending",
           "reason": reason.strip(), "by": actor.get("name", ""), "by_id": actor.get("id", ""), "at": now_iso()}
     # G2-C — hanya bila belum ada klaim lain yang menunggu dan desainnya belum dimiliki pelanggan saat disimpan.
@@ -206,7 +244,7 @@ async def claim(design_id: str, customer_id: str, actor: Dict[str, Any], reason:
         {"id": design_id, "ownership": {"$ne": "customer"}, "$nor": [{"claims": {"$elemMatch": {"status": "pending"}}}]},
         {"$push": {"claims": cl}, "$set": {"updated_at": now_iso()}})
     if not r.matched_count:
-        raise OwnershipError("Desain ini baru saja diklaim atau dimiliki pelanggan lain. Muat ulang lalu periksa.")
+        raise OwnershipConflict("Desain ini baru saja diklaim atau dimiliki pelanggan lain. Muat ulang lalu periksa.")
     try:
         from services import notification_service as notif
         await notif.create_notification(
@@ -221,11 +259,17 @@ async def claim(design_id: str, customer_id: str, actor: Dict[str, Any], reason:
 
 
 async def decide_claim(design_id: str, claim_id: str, approve: bool, actor: Dict[str, Any],
-                       reason: str = "") -> Dict[str, Any]:
+                       reason: str = "", dilihat: Optional[str] = None) -> Dict[str, Any]:
+    """Setujui (desain jadi milik pelanggan klaim) atau tolak. G2-C — putusan klaim dan kepemilikannya satu tulisan, bersyarat
+    klaimnya masih menunggu dan desainnya belum dimiliki pelanggan lain."""
     d = await _load(design_id)
     cl = next((x for x in d.get("claims") or [] if x.get("id") == claim_id), None)
-    if not cl or cl.get("status") != "pending":
-        raise OwnershipError("Klaim tidak ditemukan atau sudah diputus.")
+    if not cl:
+        raise OwnershipError("Klaim tidak ditemukan.")
+    if cl.get("status") != "pending":
+        kata = {"approved": "disetujui", "rejected": "ditolak"}.get(cl.get("status"), "ditutup")
+        raise OwnershipConflict(f"Klaim ini sudah {kata}{' oleh ' + cl['decided_by'] if cl.get('decided_by') else ''}. Muat ulang untuk melihat hasilnya.")
+    _periksa_dilihat(d, dilihat)
     # KF-T6 — pengaju ≠ pemutus dari `kontrol.klaim_desain.*` (403; Admin tetap dua orang secara bawaan).
     from services import dual_control as _dc
     await _dc.tolak_bila_pelaku_sama("klaim_desain", {**cl, "number": d.get("code", "")}, actor,
@@ -234,15 +278,19 @@ async def decide_claim(design_id: str, claim_id: str, approve: bool, actor: Dict
                                      tindakan="approve" if approve else "reject")
     if not approve and len((reason or "").strip()) < 5:
         raise OwnershipError("Menolak klaim wajib ber-alasan (minimal 5 huruf).")
+    if approve and _pemilik(d) not in ("", cl["customer_id"]):
+        raise OwnershipConflict(f"Desain ini sudah milik {d.get('owner_customer_name') or 'pelanggan lain'}. Tolak klaim ini, atau lepas dulu "
+                                "kepemilikannya.")
+    isi = await _isi_pemilik(d, cl["customer_id"], "claim", actor, reason or cl.get("reason", "")) if approve else {"$set": {}}
     r = await db.design_gallery.update_one(   # G2-C — klaim yang masih menunggu saja: putusan kedua tidak menimpa yang pertama
-        {"id": design_id, "claims": {"$elemMatch": {"id": claim_id, "status": "pending"}}},
-        {"$set": {"claims.$.status": "approved" if approve else "rejected", "claims.$.decided_by": actor.get("name", ""),
+        {"id": design_id, "claims": {"$elemMatch": {"id": claim_id, "status": "pending"}}, **(_masih(d) if approve else {})},
+        {**isi, "$set": {**isi["$set"], "claims.$.status": "approved" if approve else "rejected", "claims.$.decided_by": actor.get("name", ""),
                   "claims.$.decided_by_id": actor.get("id", ""), "claims.$.decided_at": now_iso(),
                   "claims.$.decision_reason": (reason or "").strip(), "updated_at": now_iso()}})
     if not r.matched_count:
-        raise OwnershipError("Klaim ini baru saja diputus pihak lain. Muat ulang untuk melihat hasilnya.")
+        raise OwnershipConflict("Klaim atau kepemilikan desain ini baru saja diputus pihak lain. Muat ulang untuk melihat hasilnya.")
     if approve:
-        await set_customer_owner(design_id, cl["customer_id"], "claim", actor, reason=reason or cl.get("reason", ""))
+        await sync_products(design_id)
     try:
         from services import notification_service as notif
         await notif.create_notification(

@@ -126,7 +126,8 @@ async def recompute_po_status(po_id: str) -> bool:
             update_ops["$push"] = {"timeline": timeline_entry(
                 "received", "Barang diterima sebagian", "Sistem",
                 f"Diterima {total_received:g}")}
-        await pintu_status.tulis("purchase_orders", {"id": po_id}, update_ops)
+        await pintu_status.tulis("purchase_orders", {"id": po_id}, update_ops,
+                                 tanpa_syarat="status turunan dari jumlah diterima, dihitung ulang sesudah tiap penerimaan")
         await _samakan_biaya_khusus(po)
         from services.special_order_fulfillment import pesanan_khusus_po
         for od_id in (pesanan_khusus_po(po) if new_status == "completed" else []):   # G6-A — PO gabungan: tiap pesanannya

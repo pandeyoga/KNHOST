@@ -130,7 +130,7 @@ export default function BudgetView({ selectedEntity, currentUser }) {
   async function saveEdit(row, amount, reason) {
     setEditBusy(true); setEditError("");
     try {
-      await axios.patch(`${API}/finance/budgets/${row.id}`, { amount: Number(amount), reason });
+      await axios.patch(`${API}/finance/budgets/${row.id}`, { amount: Number(amount), reason, dari: row.budget });
       setEditRow(null); setDetailRow(null); notify("Nominal anggaran diperbarui."); await load();
     } catch (e) { setEditError(apiErrorText(e, "Gagal memperbarui anggaran.")); }
     finally { setEditBusy(false); }

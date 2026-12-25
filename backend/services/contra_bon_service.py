@@ -134,7 +134,8 @@ class ContraBonError(ValueError):
 
 
 class ContraBonConflict(ContraBonError):
-    """PK-05 (SL-12) — simpan kalah versi: dokumen sudah diubah proses lain sejak dibaca. Router → 409."""
+    """PK-05 (SL-12) — simpan kalah versi: dokumen sudah diubah proses lain sejak dibaca. Router → 409. G2-C — juga bila tahapnya
+    sudah lewat saat dibaca: yang kalah selalu mendapat 409, tidak tergantung seberapa tipis selisihnya."""
 
 
 def _round(n: Any) -> float:
@@ -1006,7 +1007,7 @@ async def _add_deduction(cb_id: str, payload: Dict[str, Any], actor: Dict[str, A
     """`keputusan` (G7-T, KB-13) = (keputusan selisih, baris riwayat) yang ikut di tulisan yang sama dengan potongannya."""
     cb = await _get(cb_id, entity_ids)
     if cb["status"] not in ("draft", "submitted", "disputed"):
-        raise ContraBonError(
+        raise ContraBonConflict(
             f"Kontrabon berstatus '{STATUS_LABEL.get(cb['status'], cb['status'])}' tidak bisa "
             "ditambah potongan. Potongan hanya boleh sebelum verifikasi.")
     _tolak_bila_dibayar(cb)   # G6-A T4
@@ -1158,7 +1159,7 @@ async def remove_deduction(cb_id: str, ded_id: str, actor: Dict[str, Any],
                            entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     cb = await _get(cb_id, entity_ids)
     if cb["status"] not in ("draft", "submitted", "disputed"):
-        raise ContraBonError("Potongan hanya bisa dihapus sebelum kontrabon diverifikasi.")
+        raise ContraBonConflict("Potongan hanya bisa dihapus sebelum kontrabon diverifikasi.")
     _tolak_bila_dibayar(cb)   # G6-A T4
     if potongan_sudah_diterapkan(cb):   # NB-1
         raise ContraBonConflict(PESAN_POTONGAN_UBAH)
@@ -1181,7 +1182,7 @@ async def decide(cb_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
     """Keputusan BERLABEL atas satu pengecualian 3-way (INV-CB-03)."""
     cb = await _get(cb_id, entity_ids)
     if cb["status"] not in ("draft", "submitted", "disputed"):
-        raise ContraBonError("Keputusan selisih hanya bisa diambil sebelum verifikasi.")
+        raise ContraBonConflict("Keputusan selisih hanya bisa diambil sebelum verifikasi.")
     key = (payload.get("exception_key") or "").strip()
     action = (payload.get("action") or "").strip()
     if action not in {a["action"] for a in EXCEPTION_ACTIONS}:
@@ -1234,7 +1235,7 @@ async def submit(cb_id: str, actor: Dict[str, Any],
                  entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     cb = await _get(cb_id, entity_ids)
     if cb["status"] not in ("draft", "disputed"):
-        raise ContraBonError(
+        raise ContraBonConflict(
             f"Kontrabon berstatus '{STATUS_LABEL.get(cb['status'], cb['status'])}' tidak bisa "
             "diajukan lagi.")
     if not cb.get("bills"):
@@ -1253,7 +1254,7 @@ async def verify(cb_id: str, actor: Dict[str, Any],
     """Jalankan ulang 3-way match; selisih di luar toleransi wajib sudah diputus."""
     cb = await _get(cb_id, entity_ids)
     if cb["status"] != "submitted":
-        raise ContraBonError(
+        raise ContraBonConflict(
             f"Verifikasi hanya untuk kontrabon berstatus 'Diajukan' (sekarang: "
             f"{STATUS_LABEL.get(cb['status'], cb['status'])}).")
     pol = await policy(cb.get("entity_id", ""))
@@ -1297,7 +1298,7 @@ async def approve(cb_id: str, actor: Dict[str, Any],
                   entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     cb = await _get(cb_id, entity_ids)
     if cb["status"] != "verified":
-        raise ContraBonError(
+        raise ContraBonConflict(
             f"Persetujuan hanya untuk kontrabon 'Terverifikasi' (sekarang: "
             f"{STATUS_LABEL.get(cb['status'], cb['status'])}).")
     pol = await policy(cb.get("entity_id", ""))
@@ -1330,7 +1331,7 @@ async def schedule(cb_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
                    entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     cb = await _get(cb_id, entity_ids)
     if cb["status"] not in ("approved", "scheduled_payment"):
-        raise ContraBonError("Penjadwalan pembayaran hanya untuk kontrabon yang sudah disetujui.")
+        raise ContraBonConflict("Penjadwalan pembayaran hanya untuk kontrabon yang sudah disetujui.")
     when = (payload.get("planned_payment_date") or "").strip()
     if not when:
         raise ContraBonError("Tanggal rencana pembayaran wajib diisi.")
@@ -1357,7 +1358,7 @@ async def dispute(cb_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
                   entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     cb = await _get(cb_id, entity_ids)
     if cb["status"] not in ("submitted", "verified", "approved", "scheduled_payment"):
-        raise ContraBonError("Hanya kontrabon berjalan yang bisa disengketakan.")
+        raise ContraBonConflict("Hanya kontrabon berjalan yang bisa disengketakan.")
     _tolak_bila_dibayar(cb)   # G6-A T4
     if _round(cb.get("totals", {}).get("paid_total")) > EPS:
         raise ContraBonError("Kontrabon yang sudah ada pembayaran tidak bisa disengketakan — "
@@ -1385,7 +1386,7 @@ async def cancel(cb_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
     if potongan_sudah_diterapkan(cb):   # NB-1 — batal kontrabon membebaskan nota/uang muka yang SUDAH dipakai
         raise ContraBonConflict(PESAN_POTONGAN_BATAL)
     if cb["status"] not in ("draft", "submitted", "verified", "disputed"):
-        raise ContraBonError(
+        raise ContraBonConflict(
             f"Kontrabon berstatus '{STATUS_LABEL.get(cb['status'], cb['status'])}' tidak bisa "
             "dibatalkan.")
     cb["status"] = "cancelled"

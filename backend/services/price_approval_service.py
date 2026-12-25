@@ -210,6 +210,12 @@ async def cancel_for_customer_price(cp_id: str, actor_name: str = "") -> int:
     return res.modified_count
 
 
+async def putusan_harga_pelanggan(cp_id: str) -> Optional[Dict[str, Any]]:
+    """Putusan manajer (disetujui/ditolak) atas pengajuan harga langganan ini; None = belum atau tidak pernah diputus."""
+    return await db[COLL].find_one({"customer_price_id": cp_id, "status": {"$in": ["approved", "rejected"]}}, {"_id": 0},
+                                   sort=[("decided_at", -1)])
+
+
 # ─── Efek lanjutan keputusan ──────────────────────────────────────
 async def after_decision(approval: Dict[str, Any], actor: Dict[str, Any],
                          decision: str) -> Dict[str, Any]:

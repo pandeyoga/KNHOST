@@ -209,8 +209,8 @@ async def _batalkan_faktur(d: Dict[str, Any], alasan: str, actor: Dict[str, Any]
     from services import atomic_claim as _saga
     from services import niat
     fpm_id = d["id"]
-    await _saga.claim("tax_invoices_in", fpm_id, "input_tax_cancel", precondition={"status": {"$ne": "cancelled"}},
-                      actor=actor.get("name", ""), niat={"alasan": alasan, "pelaku": niat.pelaku(actor)})
+    klaim = await _saga.claim("tax_invoices_in", fpm_id, "input_tax_cancel", precondition={"status": {"$ne": "cancelled"}},
+                              actor=actor.get("name", ""), niat={"alasan": alasan, "pelaku": niat.pelaku(actor)})
     if d.get("vendor_bill_id"):
         await db.vendor_bills.update_one(
             {"id": d["vendor_bill_id"], "input_faktur_id": {"$in": [fpm_id, None, ""]}},
@@ -220,10 +220,10 @@ async def _batalkan_faktur(d: Dict[str, Any], alasan: str, actor: Dict[str, Any]
                                 "cancelled_by": actor.get("name", ""), "cancelled_at": now_iso(), "updated_at": now_iso()})
     selesai["$unset"].update({"active_key": "", "nsfp_key": ""})   # PK-40 — NSFP & tagihan bebas dipakai lagi
     updated = await pintu_status.ambil(
-        "tax_invoices_in", {"id": fpm_id},
+        "tax_invoices_in", {"id": fpm_id, **_saga.milik(klaim)},
         {**selesai,
          "$push": {"timeline": timeline_entry("cancelled", "Faktur Masukan dibatalkan", actor.get("name", ""), alasan)}},
-        projection={"_id": 0})
+        projection={"_id": 0}, hanya_dari=klaim.get("status"))
     await audit(actor.get("name", ""), "input_tax_cancelled", "input_tax", fpm_id,
                 {"number": d.get("number"), "reason": alasan})
     return safe_doc(updated)

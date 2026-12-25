@@ -479,7 +479,7 @@ async def cut_sample_task(task_id: str, payload: Dict[str, Any], actor: Dict[str
         raise HTTPException(status_code=400, detail={"code": "REASON_REQUIRED",
                             "message": f"Roll ini bukan saran FIFO ({task.get('suggested_roll_no')}). Isi alasan mengapa roll lain dipotong."})
     # INV-ATOMIC-01 — klaim tugas SEBELUM roll dipotong / SO ditulis.
-    await _saga.claim("wms_tasks", task_id, "sample_cut", precondition={"status": {"$in": ["created", "picking"]}}, actor=actor.get("name", ""))
+    klaim = await _saga.claim("wms_tasks", task_id, "sample_cut", precondition={"status": {"$in": ["created", "picking"]}}, actor=actor.get("name", ""))
     now, sisakan = now_iso(), roll.pop("sisakan", 0.0)
     child = dict(roll)
     child.update({"id": new_id("roll"), "length_initial": take, "length_remaining": take, "status": "reserved",
@@ -530,7 +530,7 @@ async def cut_sample_task(task_id: str, payload: Dict[str, Any], actor: Dict[str
                   "items.$.cut_by": actor.get("name", ""), "items.$.cut_at": now,
                   "items.$.off_suggestion_reason": reason if off_suggestion else "", "updated_at": now}})
     updated = await pintu_status.ambil(
-        "wms_tasks", {"id": task_id},
+        "wms_tasks", {"id": task_id, **_saga.milik(klaim)},
         {**_saga.finish_set({"status": "packing", "picked_qty": take, "quantity": take, "roll_id": child["id"],
                              "allocation_id": alloc["id"], "warehouse_id": roll["warehouse_id"], "lot": roll.get("lot") or "",
                              "parent_roll_id": roll["id"], "parent_roll_no": roll.get("roll_no"), "child_roll_no": child.get("roll_no"),
@@ -538,7 +538,7 @@ async def cut_sample_task(task_id: str, payload: Dict[str, Any], actor: Dict[str
                              "cut_by": actor.get("name", ""), "cut_at": now, "updated_at": now}),
          "$push": {"scan_log": {"id": new_id("scan"), "scan_type": "cut", "actual_qty": take, "epc": (payload.get("epc") or "").strip(),
                                 "roll_id": roll["id"], "roll_no": roll.get("roll_no"), "actor": actor.get("name", ""), "timestamp": now}}},
-        aktor=actor, catatan="Sample dipotong")
+        aktor=actor, catatan="Sample dipotong", hanya_dari=klaim["status"])
     from services.fulfillment_status import recompute_so_status
     await recompute_so_status(order["id"])
     return {"task": safe_doc(updated), "cut": {

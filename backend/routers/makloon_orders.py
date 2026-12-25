@@ -503,9 +503,10 @@ async def propose_claim(mko_id: str, payload: MakloonClaimIn, request: Request) 
     try:
         order = await mclaim.propose_claim(mko_id, payload.step_seq, action=payload.action,
                                            amount=payload.amount, reason=payload.reason,
-                                           actor=actor.get("name", ""), actor_id=actor.get("id", ""))
+                                           actor=actor.get("name", ""), actor_id=actor.get("id", ""),
+                                           dilihat=payload.dilihat and payload.dilihat.model_dump())
     except mclaim.ClaimError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=409 if isinstance(exc, mclaim.ClaimConflict) else 400, detail=str(exc)) from exc
     await audit(actor.get("name", ""), "makloon_claim_proposed", "makloon_order", mko_id,
                 {"step_seq": payload.step_seq, "action": payload.action,
                  "amount": payload.amount, "reason": payload.reason})
@@ -528,9 +529,10 @@ async def approve_claim(mko_id: str, payload: MakloonClaimDecisionIn,
                                          pengaju=[cl.get("proposed_by_id"), cl.get("proposed_by")])
     try:
         order = await mclaim.approve_claim(mko_id, payload.step_seq, actor=actor.get("name", ""),
-                                           actor_role=actor.get("role", ""), note=payload.note)
+                                           actor_role=actor.get("role", ""), note=payload.note,
+                                           dilihat=payload.dilihat and payload.dilihat.model_dump())
     except mclaim.ClaimError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=409 if isinstance(exc, mclaim.ClaimConflict) else 400, detail=str(exc)) from exc
     await audit(actor.get("name", ""), "makloon_claim_approved", "makloon_order", mko_id,
                 {"step_seq": payload.step_seq, "note": payload.note})
     return order
@@ -546,9 +548,10 @@ async def reject_claim(mko_id: str, payload: MakloonClaimDecisionIn,
         order = await mclaim.reject_claim(mko_id, payload.step_seq,
                                           reason=payload.reason or payload.note,
                                           actor=actor.get("name", ""),
-                                          actor_role=actor.get("role", ""))
+                                          actor_role=actor.get("role", ""),
+                                          dilihat=payload.dilihat and payload.dilihat.model_dump())
     except mclaim.ClaimError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=409 if isinstance(exc, mclaim.ClaimConflict) else 400, detail=str(exc)) from exc
     await audit(actor.get("name", ""), "makloon_claim_rejected", "makloon_order", mko_id,
                 {"step_seq": payload.step_seq, "reason": payload.reason or payload.note})
     return order

@@ -7,6 +7,8 @@ jejak `timeline[]`. Koleksi `customer_feedbacks` SCOPED per badan usaha (warisan
 from typing import Any, Dict, List, Optional
 
 from db import db
+from fastapi import HTTPException
+
 from core_utils import new_id, now_iso, safe_doc, timeline_entry
 from services.book_date import tanggal_buku
 
@@ -87,10 +89,15 @@ async def create_feedback(payload: Dict[str, Any], actor: Dict[str, Any]) -> Dic
     return safe_doc(doc)
 
 
+_PESAN_BERUBAH = "Masukan ini baru saja diperbarui orang lain. Muat ulang lalu periksa lagi sebelum menyimpan."
+
+
 async def update_feedback(fb_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     doc = await db[COLL].find_one({"id": fb_id}, {"_id": 0})
     if not doc:
         raise FeedbackError("Feedback tidak ditemukan.")
+    if payload.get("dari") and payload["dari"] != doc["status"]:   # status di layar pemakai saat tombolnya ditekan
+        raise HTTPException(status_code=409, detail=_PESAN_BERUBAH)
     upd: Dict[str, Any] = {}
     events: List[Dict[str, Any]] = []
     note = (payload.get("note") or "").strip()
@@ -134,7 +141,11 @@ async def update_feedback(fb_id: str, payload: Dict[str, Any], actor: Dict[str, 
     if not upd and not events:
         raise FeedbackError("Tidak ada perubahan.")
     upd["updated_at"] = now_iso()
-    await db[COLL].update_one({"id": fb_id}, {"$set": upd, "$push": {"timeline": {"$each": events}}})
+    # G2-C — hanya bila statusnya masih seperti yang dibaca: dua orang yang menyelesaikan bersamaan tidak sama-sama mengurangi
+    # jumlah masukan terbuka di pesanannya.
+    r = await db[COLL].update_one({"id": fb_id, "status": doc["status"]}, {"$set": upd, "$push": {"timeline": {"$each": events}}})
+    if not r.matched_count:
+        raise HTTPException(status_code=409, detail=_PESAN_BERUBAH)
     was_open = doc["status"] in ("open", "in_progress")
     now_open = upd.get("status", doc["status"]) in ("open", "in_progress")
     if was_open != now_open:
