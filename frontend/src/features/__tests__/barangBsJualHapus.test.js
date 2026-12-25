@@ -26,6 +26,8 @@ jest.mock("../../services/confirmService", () => ({
   askConfirm: (...a) => mockAskConfirm(...a),
   askChoice: jest.fn(async () => "page"),
 }));
+jest.mock("../../components/KNDatePicker", () => ({ __esModule: true, formatDateId: (v) => v,
+  default: (p) => <input data-testid={p["data-testid"]} value={p.value || ""} onChange={(e) => p.onChange(e.target.value)} /> }));
 jest.mock("../../components/KNSelect", () => {
   const S = (p) => (
     <select data-testid={p["data-testid"]} value={p.value || ""} onChange={(e) => p.onValueChange?.(e.target.value)}>
@@ -390,7 +392,7 @@ describe("BSK-T11 — penerimaan: aksi BS dari PO; tanda pelanggan", () => {
     expect(allowedActions("bs_po", "supplier")).toEqual(["claim_supplier", "accept_bs"]);
     expect(ACTION_LABEL.accept_bs).toBe("Terima sebagai BS (butuh persetujuan)");
     expect(KIND_LABEL.bs_po).toBe("Roll BS dari pemasok");
-    expect(RES_LABEL.accept_bs).toBe("diterima sebagai BS");
+    expect(RES_LABEL.accept_bs).toBe("Diterima sebagai BS");
     // aksi lama tidak berubah
     expect(allowedActions("short_vs_dn", "supplier")).toEqual(["accept_note", "claim_supplier"]);
   });

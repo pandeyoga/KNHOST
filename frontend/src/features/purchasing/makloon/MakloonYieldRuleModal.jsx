@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Scale } from "lucide-react";
 import FormModal from "../../../components/FormModal";
+import KNDatePicker from "../../../components/KNDatePicker";
 import KNSelect from "../../../components/KNSelect";
 import MakloonSelect from "../../../components/MakloonSelect";
 import BaseFabricPicker from "../../../components/BaseFabricPicker";
@@ -105,8 +106,7 @@ export default function MakloonYieldRuleModal({ awal = null, hariIni, onClose, o
           </>
         )}
         <label className="text-fs-12 font-semibold">Berlaku mulai
-          <input className="field mt-1" type="date" data-testid="yield-rule-mulai" value={f.berlaku_dari}
-            min={hariIni || undefined} onChange={(e) => set("berlaku_dari", e.target.value)} />
+          <KNDatePicker className="mt-1" data-testid="yield-rule-mulai" value={f.berlaku_dari} min={hariIni || undefined} onChange={(v) => set("berlaku_dari", v || "")} />
         </label>
         <label className="text-fs-12 font-semibold sm:col-span-2">Catatan / alasan
           <span className="font-normal text-kn-text-2"> (wajib bila hasil per satuan diisi)</span>

@@ -21,6 +21,8 @@ import { apiErrorText } from "../../../utils/apiError";
 import MakloonChainCheck from "./MakloonChainCheck";   // G2-E — rantai artikel di ringkasan
 import { IsiHppPerkiraan } from "../../catalog/HargaPokok";
 import PelangganSelect from "../../crm/picker/PelangganSelect";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import { Bagian } from "../../../components/Kotak";
 
 const MODE_OPTS = [
   { value: "process_only", label: "Proses Saja (bahan dari stok)" },
@@ -424,9 +426,9 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
         </div>
       )}>
       <div className="space-y-3">
-        <div className="-mx-4 -mt-3.5 mb-1 flex flex-wrap items-center gap-2 border-b border-[#EFF0F2] bg-[#FAFBFC] px-4 py-2" data-testid="wizard-stages">
+        <div className="-mx-4 -mt-3.5 mb-1 flex flex-wrap items-center gap-2 border-b border-kn-divider bg-kn-neutral-soft px-4 py-2" data-testid="wizard-stages">
           {["Bahan & Gudang", "Rantai Proses", "Ringkasan & Simpan"].map((t, i) => (
-            <div key={t} className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${stage === i + 1 ? "bg-[#0058CC] text-white" : stage > i + 1 ? "bg-[#E6F4EA] text-[#1B7F4B]" : "bg-white text-[#9A9BA3] border border-[#E5E5EA]"}`}>
+            <div key={t} className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-fs-12 font-semibold ${stage === i + 1 ? "bg-kn-action text-white" : stage > i + 1 ? "bg-kn-success-soft text-kn-success-text" : "bg-white text-kn-text-2 border border-kn-divider"}`}>
               {stage > i + 1 ? <Check size={11} /> : <span>{i + 1}</span>} {t}
             </div>
           ))}
@@ -501,13 +503,10 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
             )}
             {!prContext?.pr_id && (
               <Field label={`Peruntukan bahan${["grey", "pfd", "pfp"].includes(materialProduct?.stage) ? " *" : ""}`}>
-                <select data-testid="wizard-purpose" className="field" value={head.purpose_kind}
-                  onChange={(e) => setHead((p) => ({ ...p, purpose_kind: e.target.value }))}>
-                  <option value="">Pilih peruntukan…</option>
-                  {canPickCustomer && <option value="pelanggan">Untuk pelanggan</option>}
-                  <option value="toko">Untuk toko sendiri</option>
-                  <option value="stok">Stok</option>
-                </select>
+                <KNSelect data-testid="wizard-purpose" className="field" value={head.purpose_kind} placeholder="Pilih peruntukan"
+                  onValueChange={(v) => setHead((p) => ({ ...p, purpose_kind: v }))}
+                  options={[canPickCustomer && { value: "pelanggan", label: "Untuk pelanggan" }, { value: "toko", label: "Untuk toko sendiri" },
+                    { value: "stok", label: "Stok" }].filter(Boolean)} />
               </Field>
             )}
             {head.purpose_kind === "pelanggan" && (
@@ -574,38 +573,37 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
               // Peringatan yang TIDAK memblokir tetap harus DIBACA sebelum menyimpan.
               // Bila hanya muncul sesudah simpan (toast), ia hilang bersama layarnya.
               <div data-testid="wizard-soft-warnings"
-                className="rounded-lg border border-[#F5D9A8] bg-[#FFF8EC] px-3 py-2">
-                <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase text-[#8C4A00]">
+                className="rounded-lg border border-kn-divider bg-kn-warning-soft px-3 py-2">
+                <p className="flex items-center gap-1.5 text-fs-12 font-bold text-kn-warning-text">
                   <TriangleAlert size={12} /> Bisa disimpan, tetapi perhatikan ini
                 </p>
-                <ul className="mt-1 space-y-1 text-[11.5px] text-[#8C4A00]">
+                <ul className="mt-1 space-y-1 text-fs-12 text-kn-warning-text">
                   {softWarnings.map((w, i) => (
                     <li key={`w${i}`} data-testid={`wizard-soft-warning-${i}`}>• {w}</li>
                   ))}
                 </ul>
-                <p className="mt-1 text-[10.5px] text-[#8C4A00]/80">
+                <p className="mt-1 text-fs-12 text-kn-warning-text">
                   Peringatan ini ikut tersimpan di dokumen SPK, jadi petugas berikutnya
                   tetap melihatnya di layar rincian.
                 </p>
               </div>
             )}
-            <div className="section-card">
-              <div className="section-head"><h3 className="text-[12.5px] font-bold">Rantai proses</h3></div>
-              <div className="section-body space-y-2">
-                <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
-                  <span className="rounded bg-[#F3F4F6] px-2 py-1 font-semibold">{head.material_name} · {formatQty(parseFloat(head.material_qty) || 0)} {head.material_unit}</span>
+            <Bagian judul="Rantai proses">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-1.5 text-fs-12">
+                  <span className="rounded bg-kn-neutral-soft px-2 py-1 font-semibold">{head.material_name} · {formatQty(parseFloat(head.material_qty) || 0)} {head.material_unit}</span>
                   {steps.map((s, i) => {
                     const stg = stageOf(s);
                     const noTr = stg?.changes_stage === false;
                     return (
                       <span key={i} className="flex items-center gap-1.5">
-                        <ArrowRight size={12} className="text-[#9A9BA3]" />
+                        <ArrowRight size={12} className="text-kn-text-2" />
                         <span className={`rounded px-2 py-1 font-semibold ${
-                          noTr ? "bg-[#F3E9FA] text-[#6B219A]" : "bg-[#EAF2FF] text-[#0058CC]"}`}>
+                          noTr ? "bg-kn-special-soft text-kn-special-text" : "bg-kn-action-soft text-kn-action"}`}>
                           {noTr
                             ? `${stg.label || stg.value} (kain tetap)`
                             : `${s.output_name || "?"} · ${formatQty(s._preview?.estimate?.expected_output_qty || 0)} ${s.output_unit}`}
-                          <span className="ml-1 text-[10px] font-normal text-[#6B6B73]">({s.makloon_name || "mitra belum dipilih"})</span>
+                          <span className="ml-1 text-fs-12 font-normal text-kn-text-2">({s.makloon_name || "mitra belum dipilih"})</span>
                         </span>
                       </span>
                     );
@@ -614,45 +612,23 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
                 <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
                   <Kpi label="Jumlah langkah" value={String(steps.length)} />
                   <Kpi label="Mitra terlibat" value={String(partners.size)} />
-                  <Kpi label="Perkiraan hasil akhir" value={`${formatQty(finalQty)} ${finalStep?.output_unit || ""}`} tone="#0058CC" />
-                  <Kpi label="Rencana ongkos jasa" value={formatCurrency(plannedService)} tone="#1B7F4B" />
+                  <Kpi label="Perkiraan hasil akhir" value={`${formatQty(finalQty)} ${finalStep?.output_unit || ""}`} tone="var(--kn-action)" />
+                  <Kpi label="Rencana ongkos jasa" value={formatCurrency(plannedService)} tone="var(--kn-success-text)" />
                 </div>
               </div>
-            </div>
-            <div className="section-card">
-              <div className="section-head"><h3 className="text-[12.5px] font-bold">Rincian biaya per langkah (rencana)</h3></div>
-              <div className="section-body">
-                <table className="w-full text-[11.5px]">
-                  <thead>
-                    <tr className="text-left text-[10px] uppercase text-[#6B6B73]">
-                      <th className="py-1">Langkah</th><th>Mitra</th><th>Aliran kain</th><th>Basis tarif</th>
-                      <th className="text-right">Perkiraan hasil</th><th className="text-right">Ongkos jasa</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#EFF0F2]">
-                    {steps.map((s, i) => {
-                      const stg = stageOf(s);
-                      const flow = effectiveFlow(stg, s);
-                      return (
-                        <tr key={i} data-testid={`wizard-summary-row-${i + 1}`}>
-                          <td className="py-1.5">{i + 1}. {stg?.label || s.stage_code || s.process_type}</td>
-                          <td>{s.makloon_name || "—"}</td>
-                          <td>
-                            {MATERIAL_FLOW_BADGE[flow] || flow}
-                            <span className="block text-[10px] text-[#6B6B73]">
-                              {NEXT_ACTION_LABELS[flow === "service_only" ? "record_service" : "issue"]}
-                            </span>
-                          </td>
-                          <td>{FALLBACK_BASIS_LABELS[s._preview?.tariff?.basis] || s._preview?.tariff?.basis || "—"}</td>
-                          <td className="text-right tabular-nums">{formatQty(s._preview?.estimate?.expected_output_qty || 0)} {s.output_unit}</td>
-                          <td className="text-right tabular-nums">{formatCurrency(s._preview?.tariff?.amount || 0)}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            </Bagian>
+            <Bagian judul="Rencana biaya per langkah">
+              <ResponsiveTable testId="wizard-summary-table" rows={steps} rowKey={(_s, i) => i} rowTestId={(_s, i) => `wizard-summary-row-${i + 1}`} what="langkah"
+                columns={[
+                  { key: "langkah", header: "Langkah", mobile: "title", render: (s, i) => `${i + 1}. ${stageOf(s)?.label || s.stage_code || s.process_type}` },
+                  { key: "makloon_name", header: "Mitra", mobile: "subtitle", lebar: 180 },
+                  { key: "aliran", header: "Aliran kain", render: (s) => { const a = effectiveFlow(stageOf(s), s); return MATERIAL_FLOW_BADGE[a] || a; } },
+                  { key: "berikut", header: "Langkah berikutnya", render: (s) => NEXT_ACTION_LABELS[effectiveFlow(stageOf(s), s) === "service_only" ? "record_service" : "issue"] },
+                  { key: "basis", header: "Dasar tarif", render: (s) => FALLBACK_BASIS_LABELS[s._preview?.tariff?.basis] || s._preview?.tariff?.basis },
+                  { key: "hasil", header: "Perkiraan hasil", align: "right", render: (s) => `${formatQty(s._preview?.estimate?.expected_output_qty || 0)} ${s.output_unit}` },
+                  { key: "ongkos", header: "Ongkos jasa", align: "right", mobile: "amount", render: (s) => formatCurrency(s._preview?.tariff?.amount || 0) },
+                ]} />
+            </Bagian>
           </div>
         )}
       </div>
@@ -664,16 +640,16 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
 function Field({ label, children, wadah: Wadah = "label" }) {   // wadah="div" untuk pemilih yang berisi tombol
   return (
     <Wadah className="block">
-      <span className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">{label}</span>
+      <span className="mb-1 block text-fs-12 font-semibold text-kn-text-2">{label}</span>
       {children}
     </Wadah>
   );
 }
-function Kpi({ label, value, tone = "#1C1C1E" }) {
+function Kpi({ label, value, tone = "var(--kn-text)" }) {
   return (
-    <div className="rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] p-2">
-      <p className="text-[9.5px] font-bold uppercase text-[#8E8E93]">{label}</p>
-      <p className="text-[13.5px] font-bold tabular-nums leading-tight" style={{ color: tone }}>{value}</p>
+    <div className="min-w-0">
+      <p className="text-fs-12 text-kn-text-2">{label}</p>
+      <p className="text-fs-14 font-bold tabular-nums leading-tight" style={{ color: tone }}>{value}</p>
     </div>
   );
 }

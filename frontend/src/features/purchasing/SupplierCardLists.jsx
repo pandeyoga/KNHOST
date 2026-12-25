@@ -17,6 +17,8 @@
  */
 import { useEffect, useRef } from "react";
 import { Route } from "lucide-react";
+import { IconButton } from "../../components/Button";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import { useAppNav } from "../../context/AppNavContext";
 import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
 import { docStatusLabel } from "../../utils/docStatus";
@@ -24,7 +26,7 @@ import { openTrace } from "../documents/trace/traceDeepLink";
 import DocLink from "../documents/preview/DocLink";
 import { canPreview } from "../documents/preview/docPreviewRegistry";
 import { DocPill } from "../finance/cards/partyCards";
-import { CardItemLines, CardListBar, CardListBody, CardListFoot, ItemRow, useCardList } from "../finance/cards/cardListParts";
+import { CardItemLines, CardListBar, CardListFoot, useCardList } from "../finance/cards/cardListParts";
 import { PO_PAYMENT_LABEL } from "../admin/po/poUtils";
 
 const tgl = (s) => (s ? formatDate(s) : "—");
@@ -41,9 +43,8 @@ function useDaftar(supplierId, daftar, { tampilKey = null, refreshKey = 0 } = {}
   return list;
 }
 
-function Pt({ show, label }) {
-  return show && label ? <span className="block text-fs-12 text-kn-text-2">PT {label}</span> : null;
-}
+/** Kolom PT hanya saat melihat Semua PT. */
+const kolomPt = (allPt, ptOf) => allPt && { key: "pt", header: "PT", render: (r) => ptOf(r.entity_id) || null };
 
 /** "+n barang lagi" → pratinjau dokumen bila jenisnya punya pratinjau, selain itu Jejak. */
 function useLihat(perms) {
@@ -54,12 +55,17 @@ function useLihat(perms) {
   };
 }
 
-function Daftar({ list, testId, label, empty, emptyOpen, saring = true, placeholder, children }) {
+/** Daftar berhalaman: bilah cari, tabel baku (`below` = barang atau faktur di bawah barisnya), kaki halaman. */
+function Daftar({ list, testId, label, empty, emptyOpen, saring = true, placeholder, catatan, baris, rowKey = "id", columns, actions, below }) {
+  const kosong = list.tampil === "open" && emptyOpen ? emptyOpen : empty;
   return (
     <div data-testid={testId}>
       <CardListBar testId={testId} label={label} total={list.total} q={list.q} onQ={list.setQ}
         tampil={list.tampil} onTampil={saring ? list.setTampil : null} placeholder={placeholder} />
-      <CardListBody list={list} testId={testId} empty={empty} emptyOpen={emptyOpen}>{children}</CardListBody>
+      {list.items.length > 0 && catatan}
+      <ResponsiveTable testId={`${testId}-table`} rows={list.items} rowKey={rowKey} rowTestId={baris} what={label} columns={columns}
+        loading={list.loading && !list.items.length} error={list.error} onRetry={list.refresh}
+        empty={<span data-testid={`${testId}-empty`}>{kosong}</span>} actions={actions} stickyActions below={below} />
       <CardListFoot list={list} testId={testId} label={label} />
     </div>
   );
@@ -78,46 +84,24 @@ export function SupplierBills({ supplierId, perms, allPt, ptOf, PayBtn, payNote,
   const lihat = useLihat(perms);
   return (
     <Daftar list={list} testId="supplier-360-bills" label="tagihan" empty="Belum ada tagihan pemasok."
-      emptyOpen="Tidak ada tagihan terbuka." placeholder="Cari nomor tagihan, faktur, atau barang">
-      {payNote}
-      <div className="table-wrap">
-        <table className="data-table head-wrap" data-testid="supplier-360-bills-table">
-          <thead><tr><th>Nomor</th><th>Tanggal</th><th>Jatuh tempo</th><th className="text-right">Total</th>
-            <th className="text-right">Sisa</th><th>Status</th><th className="col-sticky-end text-right">Aksi</th></tr></thead>
-          <tbody>
-            {list.items.map((b) => (
-              <BillRows key={b.id} b={b} perms={perms} allPt={allPt} ptOf={ptOf} PayBtn={PayBtn}
-                onMore={() => lihat("vendor_bill", b, b.bill_number)} />
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </Daftar>
-  );
-}
-
-function BillRows({ b, perms, allPt, ptOf, PayBtn, onMore }) {
-  return (
-    <>
-      <tr data-testid={`supplier-360-bill-${b.id}`}>
-        <td className="whitespace-nowrap">
+      emptyOpen="Tidak ada tagihan terbuka." placeholder="Cari nomor tagihan, faktur, atau barang" catatan={payNote}
+      baris={(b) => `supplier-360-bill-${b.id}`} columns={[
+        { key: "bill_number", header: "Nomor", render: (b) => (
           <DocLink docType="vendor_bill" docId={b.id} number={b.bill_number} entityId={b.entity_id} perms={perms}
-            className="font-semibold" testId={`supplier-360-bill-doc-${b.id}`} />
-          {b.supplier_invoice_no && <span className="block text-fs-12 text-kn-text-2">Faktur {b.supplier_invoice_no}</span>}
-          <Pt show={allPt} label={ptOf(b.entity_id)} />
-        </td>
-        <td className="whitespace-nowrap">{tgl(b.bill_date || b.created_at)}</td>
-        <td className="whitespace-nowrap">{tgl(b.due_date)}</td>
-        <td className="whitespace-nowrap text-right tabular-nums">{formatCurrency(b.financials?.grand_total)}</td>
-        <td className="whitespace-nowrap text-right font-semibold tabular-nums">{formatCurrency(b.financials?.outstanding)}</td>
-        <td><DocPill status={b.status} /></td>
-        <td className="col-sticky-end text-right"><PayBtn type="vendor_bill" row={b} outstanding={b.financials?.outstanding} /></td>
-      </tr>
-      <ItemRow colSpan={7} testId={`supplier-360-bill-items-${b.id}`}>
-        <CardItemLines testId={`supplier-360-bill-items-${b.id}-lines`} columns={KOLOM_BARANG_TAGIHAN} rows={b.items || []}
-          more={b.items_more} onMore={onMore} />
-      </ItemRow>
-    </>
+            className="font-semibold" testId={`supplier-360-bill-doc-${b.id}`} />) },
+        kolomPt(allPt, ptOf),
+        { key: "supplier_invoice_no", header: "Faktur pemasok", lebar: 140 },
+        { key: "bill_date", header: "Tanggal", render: (b) => tgl(b.bill_date || b.created_at) },
+        { key: "due_date", header: "Jatuh tempo", render: (b) => tgl(b.due_date) },
+        { key: "total", header: "Total", align: "right", render: (b) => formatCurrency(b.financials?.grand_total) },
+        { key: "sisa", header: "Sisa", align: "right", mobile: "amount", render: (b) => <b>{formatCurrency(b.financials?.outstanding)}</b> },
+        { key: "status", header: "Status", mobile: "badge", render: (b) => <DocPill status={b.status} /> },
+      ]} actions={(b) => <PayBtn type="vendor_bill" row={b} outstanding={b.financials?.outstanding} />}
+      below={(b) => (
+        <div data-testid={`supplier-360-bill-items-${b.id}`}>
+          <CardItemLines testId={`supplier-360-bill-items-${b.id}-lines`} columns={KOLOM_BARANG_TAGIHAN} rows={b.items || []}
+            more={b.items_more} onMore={() => lihat("vendor_bill", b, b.bill_number)} />
+        </div>)} />
   );
 }
 
@@ -125,51 +109,29 @@ export function SupplierContraBons({ supplierId, perms, allPt, ptOf, PayBtn, pay
   const list = useDaftar(supplierId, "kontrabon", { tampilKey: "pemasok_kontrabon", refreshKey });
   return (
     <Daftar list={list} testId="supplier-360-cbs" label="kontrabon" empty="Belum ada kontrabon."
-      emptyOpen="Tidak ada kontrabon terbuka." placeholder="Cari nomor kontrabon atau tagihan">
-      {payNote}
-      <div className="table-wrap">
-        <table className="data-table head-wrap" data-testid="supplier-360-cbs-table">
-          <thead><tr><th>Nomor</th><th>Tanggal</th><th className="text-right">Faktur</th><th className="text-right">Bersih</th>
-            <th className="text-right">Sisa</th><th>Status</th><th className="col-sticky-end text-right">Aksi</th></tr></thead>
-          <tbody>
-            {list.items.map((c) => (
-              <ContraBonRows key={c.id} c={c} perms={perms} allPt={allPt} ptOf={ptOf} PayBtn={PayBtn} />
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </Daftar>
-  );
-}
-
-function ContraBonRows({ c, perms, allPt, ptOf, PayBtn }) {
-  const faktur = [
-    { key: "bill", label: "Faktur", render: (b) => (
-      <span><DocLink docType="vendor_bill" docId={b.bill_id} number={b.bill_number} entityId={c.entity_id} perms={perms}
-        className="font-semibold" testId={`supplier-360-cb-bill-${c.id}-${b.bill_id}`} />
-      {b.supplier_invoice_no && <span className="ml-1 text-kn-text-2">{b.supplier_invoice_no}</span>}</span>) },
-    { key: "date", label: "Tanggal", render: (b) => tgl(b.bill_date) },
-    { key: "amount", label: "Nilai", align: "right", render: (b) => formatCurrency(b.applied_amount) },
-  ];
-  return (
-    <>
-      <tr data-testid={`supplier-360-cb-${c.id}`}>
-        <td className="whitespace-nowrap">
+      emptyOpen="Tidak ada kontrabon terbuka." placeholder="Cari nomor kontrabon atau tagihan" catatan={payNote}
+      baris={(c) => `supplier-360-cb-${c.id}`} columns={[
+        { key: "number", header: "Nomor", render: (c) => (
           <DocLink docType="contra_bon" docId={c.id} number={c.number} entityId={c.entity_id} perms={perms}
-            className="font-semibold" testId={`supplier-360-cb-doc-${c.id}`} />
-          <Pt show={allPt} label={ptOf(c.entity_id)} />
-        </td>
-        <td className="whitespace-nowrap">{tgl(c.created_at)}</td>
-        <td className="text-right tabular-nums">{(c.bills || []).length}</td>
-        <td className="whitespace-nowrap text-right tabular-nums">{formatCurrency(c.totals?.net_payable)}</td>
-        <td className="whitespace-nowrap text-right font-semibold tabular-nums">{formatCurrency(c.totals?.outstanding)}</td>
-        <td><DocPill status={c.status} label={c.status_label} /></td>
-        <td className="col-sticky-end text-right"><PayBtn type="contra_bon" row={c} outstanding={c.totals?.outstanding} /></td>
-      </tr>
-      <ItemRow colSpan={7} testId={`supplier-360-cb-bills-${c.id}`}>
-        <CardItemLines testId={`supplier-360-cb-bills-${c.id}-lines`} columns={faktur} rows={c.bills || []} empty="Tanpa faktur." />
-      </ItemRow>
-    </>
+            className="font-semibold" testId={`supplier-360-cb-doc-${c.id}`} />) },
+        kolomPt(allPt, ptOf),
+        { key: "created_at", header: "Tanggal", render: (c) => tgl(c.created_at) },
+        { key: "bills", header: "Faktur", align: "right", render: (c) => (c.bills || []).length },
+        { key: "net", header: "Bersih", align: "right", render: (c) => formatCurrency(c.totals?.net_payable) },
+        { key: "sisa", header: "Sisa", align: "right", mobile: "amount", render: (c) => <b>{formatCurrency(c.totals?.outstanding)}</b> },
+        { key: "status", header: "Status", mobile: "badge", render: (c) => <DocPill status={c.status} label={c.status_label} /> },
+      ]} actions={(c) => <PayBtn type="contra_bon" row={c} outstanding={c.totals?.outstanding} />}
+      below={(c) => (
+        <div data-testid={`supplier-360-cb-bills-${c.id}`}>
+          <CardItemLines testId={`supplier-360-cb-bills-${c.id}-lines`} rows={c.bills || []} empty="Tanpa faktur." columns={[
+            { key: "bill", label: "Faktur", render: (b) => (
+              <span><DocLink docType="vendor_bill" docId={b.bill_id} number={b.bill_number} entityId={c.entity_id} perms={perms}
+                className="font-semibold" testId={`supplier-360-cb-bill-${c.id}-${b.bill_id}`} />
+              {b.supplier_invoice_no && <span className="ml-1 text-kn-text-2">{b.supplier_invoice_no}</span>}</span>) },
+            { key: "date", label: "Tanggal", render: (b) => tgl(b.bill_date) },
+            { key: "amount", label: "Nilai", align: "right", render: (b) => formatCurrency(b.applied_amount) },
+          ]} />
+        </div>)} />
   );
 }
 
@@ -177,26 +139,16 @@ export function SupplierPayments({ supplierId, allPt, ptOf, refreshKey }) {
   const list = useDaftar(supplierId, "pembayaran", { refreshKey });
   return (
     <Daftar list={list} testId="supplier-360-payments" label="pembayaran" empty="Belum ada pembayaran." saring={false}
-      placeholder="Cari nomor tagihan, kas, atau kontrabon">
-      <div className="table-wrap">
-        <table className="data-table head-wrap" data-testid="supplier-360-payments-table">
-          <thead><tr><th>Tanggal</th><th>Dokumen</th><th>Cara bayar</th><th>Kas</th><th className="text-right">Nominal</th></tr></thead>
-          <tbody>
-            {list.items.map((p) => (
-              <tr key={`${p.bill_id}:${p.id}`} data-testid={`supplier-360-payment-${p.id}`}>
-                <td className="whitespace-nowrap">{tgl(p.paid_at)}</td>
-                <td><span className="font-semibold">{p.bill_number}</span>
-                  {p.contra_bon_number && <span className="block text-fs-12 text-kn-text-2">lewat {p.contra_bon_number}</span>}
-                  <Pt show={allPt} label={ptOf(p.entity_id)} /></td>
-                <td>{p.non_cash ? "Potongan (non-kas)" : p.method === "kontrabon" ? "Kontrabon" : (p.method || "—")}</td>
-                <td className="whitespace-nowrap">{p.cash_txn_number || "—"}</td>
-                <td className="whitespace-nowrap text-right tabular-nums">{formatCurrency(p.amount)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </Daftar>
+      placeholder="Cari nomor tagihan, kas, atau kontrabon" rowKey={(p) => `${p.bill_id}:${p.id}`}
+      baris={(p) => `supplier-360-payment-${p.id}`} columns={[
+        { key: "paid_at", header: "Tanggal", mobile: "field", priority: 1, render: (p) => tgl(p.paid_at) },
+        { key: "bill_number", header: "Dokumen", mobile: "title", render: (p) => <b>{p.bill_number}</b> },
+        { key: "contra_bon_number", header: "Lewat kontrabon" },
+        kolomPt(allPt, ptOf),
+        { key: "method", header: "Cara bayar", mobile: "subtitle", render: (p) => (p.non_cash ? "Potongan (bukan kas)" : p.method === "kontrabon" ? "Kontrabon" : p.method) },
+        { key: "cash_txn_number", header: "Nomor kas" },
+        { key: "amount", header: "Nominal", align: "right", mobile: "amount", render: (p) => formatCurrency(p.amount) },
+      ]} />
   );
 }
 
@@ -212,40 +164,21 @@ export function SupplierPos({ supplierId, perms, allPt, ptOf, refreshKey }) {
   const lihat = useLihat(perms);
   return (
     <Daftar list={list} testId="supplier-360-po" label="PO" empty="Belum ada pesanan pembelian."
-      emptyOpen="Tidak ada PO terbuka." placeholder="Cari nomor PO atau barang">
-      <div className="table-wrap">
-        <table className="data-table head-wrap" data-testid="supplier-360-po-table">
-          <thead><tr><th>Nomor</th><th>Tanggal</th><th>Status</th><th>Pembayaran</th><th className="text-right">Total</th></tr></thead>
-          <tbody>
-            {list.items.map((p) => (
-              <PoRows key={p.id} p={p} perms={perms} allPt={allPt} ptOf={ptOf} onMore={() => lihat("purchase_order", p, p.po_number)} />
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </Daftar>
-  );
-}
-
-function PoRows({ p, perms, allPt, ptOf, onMore }) {
-  return (
-    <>
-      <tr data-testid={`supplier-360-po-${p.id}`}>
-        <td className="whitespace-nowrap">
+      emptyOpen="Tidak ada PO terbuka." placeholder="Cari nomor PO atau barang"
+      baris={(p) => `supplier-360-po-${p.id}`} columns={[
+        { key: "po_number", header: "Nomor", render: (p) => (
           <DocLink docType="purchase_order" docId={p.id} number={p.po_number} entityId={p.entity_id} perms={perms}
-            className="font-semibold" testId={`supplier-360-po-doc-${p.id}`} />
-          <Pt show={allPt} label={ptOf(p.entity_id)} />
-        </td>
-        <td className="whitespace-nowrap">{tgl(p.created_at)}</td>
-        <td><DocPill status={p.status} /></td>
-        <td className="whitespace-nowrap">{PO_PAYMENT_LABEL[p.payment_status] || (p.payment_status ? docStatusLabel(p.payment_status) : "—")}</td>
-        <td className="whitespace-nowrap text-right tabular-nums">{formatCurrency(p.grand_total ?? p.total_amount)}</td>
-      </tr>
-      <ItemRow colSpan={5} testId={`supplier-360-po-items-${p.id}`}>
-        <CardItemLines testId={`supplier-360-po-items-${p.id}-lines`} columns={KOLOM_BARANG_PO} rows={p.items || []}
-          more={p.items_more} onMore={onMore} />
-      </ItemRow>
-    </>
+            className="font-semibold" testId={`supplier-360-po-doc-${p.id}`} />) },
+        kolomPt(allPt, ptOf),
+        { key: "created_at", header: "Tanggal", mobile: "subtitle", render: (p) => tgl(p.created_at) },
+        { key: "status", header: "Status", mobile: "badge", render: (p) => <DocPill status={p.status} /> },
+        { key: "payment_status", header: "Pembayaran", render: (p) => PO_PAYMENT_LABEL[p.payment_status] || (p.payment_status ? docStatusLabel(p.payment_status) : null) },
+        { key: "total", header: "Total", align: "right", mobile: "amount", render: (p) => formatCurrency(p.grand_total ?? p.total_amount) },
+      ]} below={(p) => (
+        <div data-testid={`supplier-360-po-items-${p.id}`}>
+          <CardItemLines testId={`supplier-360-po-items-${p.id}-lines`} columns={KOLOM_BARANG_PO} rows={p.items || []}
+            more={p.items_more} onMore={() => lihat("purchase_order", p, p.po_number)} />
+        </div>)} />
   );
 }
 
@@ -262,44 +195,21 @@ export function SupplierReturns({ supplierId, perms, allPt, ptOf, refreshKey }) 
   const lihat = useLihat(perms);
   return (
     <Daftar list={list} testId="supplier-360-returns" label="retur" empty="Belum ada retur pembelian."
-      emptyOpen="Tidak ada retur terbuka." placeholder="Cari nomor retur, PO, atau barang">
-      <div className="table-wrap">
-        <table className="data-table head-wrap" data-testid="supplier-360-returns-table">
-          <thead><tr><th>Nomor</th><th>Tanggal</th><th>PO sumber</th><th>Status</th><th className="text-right">Total</th></tr></thead>
-          <tbody>
-            {list.items.map((r) => {
-              const nomor = r.debit_note_number || r.number;
-              return (
-                <ReturnRows key={r.id} r={r} nomor={nomor} perms={perms} allPt={allPt} ptOf={ptOf}
-                  onMore={() => lihat("purchase_return", r, nomor)} />
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </Daftar>
-  );
-}
-
-function ReturnRows({ r, nomor, perms, allPt, ptOf, onMore }) {
-  return (
-    <>
-      <tr data-testid={`supplier-360-return-${r.id}`}>
-        <td className="whitespace-nowrap">
-          <DocLink docType="purchase_return" docId={r.id} number={nomor} entityId={r.entity_id} perms={perms}
-            className="font-semibold" testId={`supplier-360-return-doc-${r.id}`} />
-          <Pt show={allPt} label={ptOf(r.entity_id)} />
-        </td>
-        <td className="whitespace-nowrap">{tgl(r.created_at)}</td>
-        <td className="whitespace-nowrap">{r.po_number || "—"}</td>
-        <td><DocPill status={r.status} /></td>
-        <td className="whitespace-nowrap text-right tabular-nums">{formatCurrency(r.total_amount)}</td>
-      </tr>
-      <ItemRow colSpan={5} testId={`supplier-360-return-items-${r.id}`}>
-        <CardItemLines testId={`supplier-360-return-items-${r.id}-lines`} columns={KOLOM_BARANG_RETUR} rows={r.items || []}
-          more={r.items_more} onMore={onMore} />
-      </ItemRow>
-    </>
+      emptyOpen="Tidak ada retur terbuka." placeholder="Cari nomor retur, PO, atau barang"
+      baris={(r) => `supplier-360-return-${r.id}`} columns={[
+        { key: "number", header: "Nomor", render: (r) => (
+          <DocLink docType="purchase_return" docId={r.id} number={r.debit_note_number || r.number} entityId={r.entity_id} perms={perms}
+            className="font-semibold" testId={`supplier-360-return-doc-${r.id}`} />) },
+        kolomPt(allPt, ptOf),
+        { key: "created_at", header: "Tanggal", mobile: "subtitle", render: (r) => tgl(r.created_at) },
+        { key: "po_number", header: "PO asal" },
+        { key: "status", header: "Status", mobile: "badge", render: (r) => <DocPill status={r.status} /> },
+        { key: "total_amount", header: "Total", align: "right", mobile: "amount", render: (r) => formatCurrency(r.total_amount) },
+      ]} below={(r) => (
+        <div data-testid={`supplier-360-return-items-${r.id}`}>
+          <CardItemLines testId={`supplier-360-return-items-${r.id}-lines`} columns={KOLOM_BARANG_RETUR} rows={r.items || []}
+            more={r.items_more} onMore={() => lihat("purchase_return", r, r.debit_note_number || r.number)} />
+        </div>)} />
   );
 }
 
@@ -307,25 +217,14 @@ export function SupplierLanded({ supplierId, allPt, ptOf, refreshKey }) {
   const list = useDaftar(supplierId, "biaya_masuk", { refreshKey });
   return (
     <Daftar list={list} testId="supplier-360-landed" label="biaya masuk" empty="Belum ada biaya masuk barang." saring={false}
-      placeholder="Cari nomor voucher">
-      <div className="table-wrap">
-        <table className="data-table head-wrap" data-testid="supplier-360-landed-table">
-          <thead><tr><th>Nomor</th><th>Tanggal</th><th>Status</th><th className="text-right">Sisa</th><th className="text-right">Total</th></tr></thead>
-          <tbody>
-            {list.items.map((v) => (
-              <tr key={v.id} data-testid={`supplier-360-landed-${v.id}`}>
-                <td className="whitespace-nowrap"><span className="font-semibold">{v.voucher_number || "Voucher tanpa nomor"}</span>
-                  <Pt show={allPt} label={ptOf(v.entity_id)} /></td>
-                <td className="whitespace-nowrap">{tgl(v.created_at)}</td>
-                <td><DocPill status={v.status} /></td>
-                <td className="whitespace-nowrap text-right tabular-nums">{formatCurrency(v.financials?.outstanding)}</td>
-                <td className="whitespace-nowrap text-right tabular-nums">{formatCurrency(v.financials?.total_cost)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </Daftar>
+      placeholder="Cari nomor voucher" baris={(v) => `supplier-360-landed-${v.id}`} columns={[
+        { key: "voucher_number", header: "Nomor", render: (v) => <b>{v.voucher_number || "Voucher tanpa nomor"}</b> },
+        kolomPt(allPt, ptOf),
+        { key: "created_at", header: "Tanggal", mobile: "subtitle", render: (v) => tgl(v.created_at) },
+        { key: "status", header: "Status", mobile: "badge", render: (v) => <DocPill status={v.status} /> },
+        { key: "sisa", header: "Sisa", align: "right", render: (v) => formatCurrency(v.financials?.outstanding) },
+        { key: "total", header: "Total", align: "right", mobile: "amount", render: (v) => formatCurrency(v.financials?.total_cost) },
+      ]} />
   );
 }
 
@@ -337,47 +236,26 @@ const KOLOM_BARANG_GRN = [
   { key: "rolls", label: "Roll", align: "right", render: (l) => formatQty(l.rolls) },
 ];
 
+const jejak = (g) => openTrace({ docType: "goods_receipt", docId: g.id, number: g.number });
+
 export function SupplierReceipts({ supplierId, allPt, ptOf, refreshKey }) {
   const list = useDaftar(supplierId, "penerimaan", { tampilKey: "pemasok_penerimaan", refreshKey });
   return (
     <Daftar list={list} testId="supplier-360-receipts" label="penerimaan" empty="Belum ada penerimaan barang."
-      emptyOpen="Tidak ada penerimaan yang masih berjalan." placeholder="Cari nomor penerimaan, surat jalan, atau PO">
-      <div className="table-wrap">
-        <table className="data-table head-wrap" data-testid="supplier-360-receipts-table">
-          <thead><tr><th>Nomor</th><th>Tanggal</th><th>Surat jalan pemasok</th><th>Gudang</th><th>PO</th><th>Status</th></tr></thead>
-          <tbody>
-            {list.items.map((g) => (
-              <ReceiptRows key={g.id} g={g} allPt={allPt} ptOf={ptOf} />
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </Daftar>
-  );
-}
-
-function ReceiptRows({ g, allPt, ptOf }) {
-  return (
-    <>
-      <tr data-testid={`supplier-360-receipt-${g.id}`}>
-        <td className="whitespace-nowrap">
-          <span className="font-semibold">{g.number}</span>
-          <button type="button" className="icon-button ml-1 align-middle" title="Jejak Dokumen" aria-label={`Jejak dokumen ${g.number || ""}`}
-            data-testid={`supplier-360-receipt-trace-${g.id}`} onClick={() => openTrace({ docType: "goods_receipt", docId: g.id, number: g.number })}>
-            <Route size={13} aria-hidden="true" />
-          </button>
-          <Pt show={allPt} label={ptOf(g.entity_id)} />
-        </td>
-        <td className="whitespace-nowrap">{tgl(g.created_at)}</td>
-        <td className="whitespace-nowrap">{g.dn_number || "—"}</td>
-        <td>{g.warehouse_name || "—"}</td>
-        <td>{(g.po_numbers || []).join(", ") || "—"}</td>
-        <td><DocPill status={g.status} label={docStatusLabel(g.status)} /></td>
-      </tr>
-      <ItemRow colSpan={6} testId={`supplier-360-receipt-items-${g.id}`}>
-        <CardItemLines testId={`supplier-360-receipt-items-${g.id}-lines`} columns={KOLOM_BARANG_GRN} rows={g.lines || []}
-          more={g.lines_more} onMore={() => openTrace({ docType: "goods_receipt", docId: g.id, number: g.number })} />
-      </ItemRow>
-    </>
+      emptyOpen="Tidak ada penerimaan yang masih berjalan." placeholder="Cari nomor penerimaan, surat jalan, atau PO"
+      baris={(g) => `supplier-360-receipt-${g.id}`} columns={[
+        { key: "number", header: "Nomor", render: (g) => <b>{g.number}</b> },
+        kolomPt(allPt, ptOf),
+        { key: "created_at", header: "Tanggal", mobile: "subtitle", render: (g) => tgl(g.created_at) },
+        { key: "dn_number", header: "Surat jalan pemasok" },
+        { key: "warehouse_name", header: "Gudang", lebar: 160 },
+        { key: "po_numbers", header: "PO", render: (g) => (g.po_numbers || []).join(", ") },
+        { key: "status", header: "Status", mobile: "badge", render: (g) => <DocPill status={g.status} label={docStatusLabel(g.status)} /> },
+      ]} actions={(g) => <IconButton kecil icon={Route} label={`Jejak dokumen ${g.number || ""}`} testId={`supplier-360-receipt-trace-${g.id}`} onClick={() => jejak(g)} />}
+      below={(g) => (
+        <div data-testid={`supplier-360-receipt-items-${g.id}`}>
+          <CardItemLines testId={`supplier-360-receipt-items-${g.id}-lines`} columns={KOLOM_BARANG_GRN} rows={g.lines || []}
+            more={g.lines_more} onMore={() => jejak(g)} />
+        </div>)} />
   );
 }

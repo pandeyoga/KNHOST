@@ -31,13 +31,14 @@
  *   (kolom terakhir di desktop, kaki kartu di HP; `actionsHeader` bawaan "Aksi"; `stickyActions` = kolom aksi
  *   menempel kanan saat tabel bergulir) · `loading` · `empty` · `footer` (pager — di LUAR wadah gulir, P-05)
  *   · FIX-8: `error` (+ `onRetry`; 403 → "tanpa akses") · `filtered` (+ `onReset`) · `what` (kata benda keadaan)
+ *   · `below(row)` (isi selebar tabel di bawah barisnya, mis. barang sebuah tagihan; di HP di kaki kartunya; kosong = tanpa baris)
  *   · `activeKey` (baris yang rinciannya sedang terbuka disorot) · `testId` (baris: `${testId}-row-${key}`) · `rowTestId(row)` · `rowClassName(row)` · `breakpoint` (bawaan
  *   640) · `mode` ("auto" | "table" | "cards") · `cardFields`.
  *
  * Des 2026 — KEPALA TABEL SELALU ADA: memuat / kosong / galat tampil sebagai satu baris di dalam tabel, jadi kolomnya tetap
  * terbaca dan halaman tidak melompat saat data datang. Di HP keadaan itu tampil tanpa tabel.
  */
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import useIsMobile from "../hooks/useIsMobile";
 import EmptyState, { listStateKind } from "./EmptyState";
 
@@ -63,7 +64,7 @@ function mobileRoles(columns) {
   return columns.map((c, i) => c.mobile || (i === 0 ? "title" : "field"));
 }
 
-function Card({ row, i, columns, roles, actions, onRowClick, tid, cls, cardFields }) {
+function Card({ row, i, columns, roles, actions, onRowClick, tid, cls, cardFields, below }) {
   const [more, setMore] = useState(false);
   const pick = (role) => columns.filter((_, k) => roles[k] === role);
   const title = pick("title");
@@ -117,6 +118,7 @@ function Card({ row, i, columns, roles, actions, onRowClick, tid, cls, cardField
         // Klik tombol aksi tidak ikut membuka rincian baris.
         <div className="rt-card-actions" onClick={(e) => e.stopPropagation()}>{actions(row)}</div>
       )}
+      {below && <div className="pt-1" onClick={(e) => e.stopPropagation()}>{below}</div>}
     </div>
   );
 }
@@ -125,7 +127,7 @@ export default function ResponsiveTable({
   columns = [], rows = [], rowKey = "id", onRowClick, actions, actionsHeader = "Aksi", stickyActions = false,
   loading = false, empty = "Tidak ada data.", footer = null, testId, rowTestId, rowClassName,
   breakpoint = 640, mode = "auto", cardFields = 4, className = "",
-  error = null, onRetry, filtered = false, onReset, what = "data", activeKey,
+  error = null, onRetry, filtered = false, onReset, what = "data", activeKey, below,
 }) {
   const narrow = useIsMobile(breakpoint);
   const cards = mode === "cards" || (mode === "auto" && narrow);
@@ -165,7 +167,7 @@ export default function ResponsiveTable({
       <div className="rt-cards">
         {list.map((row, i) => (
           <Card key={keyOf(rowKey, row, i)} row={row} i={i} columns={cols} roles={roles} actions={actions}
-            onRowClick={onRowClick} tid={tidOf(row, i)} cls={clsOf(row, i)} cardFields={cardFields} />
+            onRowClick={onRowClick} tid={tidOf(row, i)} cls={clsOf(row, i)} cardFields={cardFields} below={below?.(row, i)} />
         ))}
       </div>
     );
@@ -182,7 +184,9 @@ export default function ResponsiveTable({
           <tbody>
             {state ? (
               <tr className="rt-state-row"><td colSpan={cols.length + (actions ? 1 : 0)}>{state}</td></tr>
-            ) : list.map((row, i) => (
+            ) : list.map((row, i) => {
+              const bawah = below?.(row, i);
+              const baris = (
               <tr key={keyOf(rowKey, row, i)} data-testid={tidOf(row, i)} className={clsOf(row, i) || undefined}
                 tabIndex={clickable ? 0 : undefined}
                 onClick={clickable ? () => onRowClick(row) : undefined}
@@ -193,7 +197,11 @@ export default function ResponsiveTable({
                 })}
                 {actions && <td className={aksiCls} onClick={(e) => e.stopPropagation()}>{actions(row)}</td>}
               </tr>
-            ))}
+              );
+              return bawah
+                ? <Fragment key={keyOf(rowKey, row, i)}>{baris}<tr className="rt-below"><td colSpan={cols.length + (actions ? 1 : 0)}>{bawah}</td></tr></Fragment>
+                : baris;
+            })}
           </tbody>
         </table>
       </div>

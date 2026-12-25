@@ -12,6 +12,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Receipt } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import FormModal from "../../components/FormModal";
+import KNDatePicker from "../../components/KNDatePicker";
 import KNSelect from "../../components/KNSelect";
 import apiErrorText from "../../utils/apiError";
 import useIntentKey from "../../hooks/useIntentKey";
@@ -179,10 +180,10 @@ export default function ExpenseBillModal({ open, selectedEntity, vendorId = "", 
             onChange={set("supplier_invoice_no")} />
         </Field>
         <Field label="Tanggal tagihan">
-          <input type="date" className="field" data-testid="expense-bill-date" value={form.bill_date || ""} onChange={set("bill_date")} />
+          <KNDatePicker data-testid="expense-bill-date" value={form.bill_date || ""} onChange={(v) => set("bill_date")({ target: { value: v || "" } })} />
         </Field>
         <Field label="Jatuh tempo (kosong = ikut termin pemasok)">
-          <input type="date" className="field" data-testid="expense-bill-due" value={form.due_date || ""} onChange={set("due_date")} />
+          <KNDatePicker data-testid="expense-bill-due" value={form.due_date || ""} onChange={(v) => set("due_date")({ target: { value: v || "" } })} />
         </Field>
       </div>
 

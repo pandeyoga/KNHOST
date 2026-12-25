@@ -80,9 +80,9 @@ export default function MkoIssueRollPicker({ mkoId, step, warehouseId, picked, o
   };
 
   return (
-    <div className="rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] p-2.5" data-testid="mko-issue-roll-picker">
+    <div className="rounded-lg border border-kn-divider bg-kn-neutral-soft p-2.5" data-testid="mko-issue-roll-picker">
       <label className="block">
-        <span className="mb-1 block text-[10.5px] font-semibold text-[#6B6B73]">Pindai/tempel nomor roll atau EPC</span>
+        <span className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Pindai/tempel nomor roll atau EPC</span>
         <div className="flex gap-1.5">
           <input data-testid="mko-issue-scan" className="field flex-1" value={scan} placeholder="mis. RL-00061 atau E200-…"
             onChange={(e) => setScan(e.target.value)}
@@ -91,25 +91,25 @@ export default function MkoIssueRollPicker({ mkoId, step, warehouseId, picked, o
             disabled={!scan.trim() || loading} onClick={applyScan}><ScanLine size={13} /> Centang</button>
         </div>
       </label>
-      {scanMsg && <p data-testid="mko-issue-scan-msg" className="mt-1 text-[10.5px] text-[#3C3C43]">{scanMsg}</p>}
+      {scanMsg && <p data-testid="mko-issue-scan-msg" className="mt-1 text-fs-12 text-kn-neutral">{scanMsg}</p>}
       {err && <div className="mt-2"><ErrorNotice message={err} onRetry={load} testId="mko-issue-rolls-error" /></div>}
-      <div className="mt-2 flex items-center justify-between text-[10.5px] text-[#6B6B73]">
+      <div className="mt-2 flex items-center justify-between text-fs-12 text-kn-text-2">
         <span>{loading ? "Memuat roll…" : `${rolls.length} roll tersedia${blocked.length ? ` · ${blocked.length} tertahan` : ""}`}</span>
         <span className="flex gap-2">
-          <button type="button" className="font-semibold text-[#0058CC]" data-testid="mko-issue-pick-all"
+          <button type="button" className="font-semibold text-kn-action" data-testid="mko-issue-pick-all"
             disabled={!rolls.length} onClick={() => onChange(rolls.map((r) => r.id))}>Pilih semua</button>
-          <button type="button" className="font-semibold text-[#6B6B73]" data-testid="mko-issue-pick-none"
+          <button type="button" className="font-semibold text-kn-text-2" data-testid="mko-issue-pick-none"
             disabled={!picked.length} onClick={() => onChange([])}>Kosongkan</button>
         </span>
       </div>
-      <div className="mt-1 max-h-56 overflow-auto rounded border border-[#EFF0F2] bg-white p-1.5" data-testid="mko-issue-rolls">
+      <div className="mt-1 max-h-56 overflow-auto rounded border border-kn-divider bg-white p-1.5" data-testid="mko-issue-rolls">
         {rolls.map((r) => (
-          <label key={r.id} className="flex items-center gap-2 py-0.5 text-[11.5px]">
+          <label key={r.id} className="flex items-center gap-2 py-0.5 text-fs-12">
             <input type="checkbox" checked={chosen.has(r.id)} data-testid={`mko-issue-roll-${r.id}`}
               onChange={() => toggle(r.id)} />
             <span className="flex-1 min-w-0 truncate">
               <b>{r.roll_no || r.id}</b>{r.lot ? ` · LOT ${r.lot}` : ""}{r.grade ? ` · ${r.grade}` : ""}
-              {r.epc && <span className="text-[9.5px] text-[#9A9BA3]"> · EPC {r.epc}</span>}
+              {r.epc && <span className="text-fs-12 text-kn-text-2"> · EPC {r.epc}</span>}
               {/* FIX-9 — roll yang dikunci cadangan MKO ini sendiri (dikirim dulu; kuncinya lepas saat issue) */}
               {Number(r.locked_for_this_qty) > 0 && (
                 <StatusBadge status="makloon_reserved" domain="roll" className="ml-1" testId={`mko-issue-locked-${r.id}`}
@@ -120,11 +120,11 @@ export default function MkoIssueRollPicker({ mkoId, step, warehouseId, picked, o
           </label>
         ))}
         {!loading && !rolls.length && !err && (
-          <p className="py-1 text-[11px] text-[#6B6B73]">Tidak ada roll bahan ini yang bebas di gudang sumber.</p>
+          <p className="py-1 text-fs-12 text-kn-text-2">Tidak ada roll bahan ini yang bebas di gudang sumber.</p>
         )}
       </div>
       <p data-testid="mko-issue-pick-total"
-        className={`mt-1.5 text-[11px] ${deviates ? "text-[#B26A00]" : "text-[#1B7F4B]"}`}>
+        className={`mt-1.5 text-fs-12 ${deviates ? "text-kn-warning-text" : "text-kn-success-text"}`}>
         Terpilih <QtyDual rolls={picked.length} measure={total} unit={unit} className="font-semibold" />
         {plan > 0 && <> (rencana {formatQty(plan)} {unit})</>}
         {deviates && <> — berbeda dari rencana; estimasi hasil langkah ini disesuaikan otomatis.</>}
