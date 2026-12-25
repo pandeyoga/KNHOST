@@ -32,8 +32,8 @@ Status: putaran 4 (perbaikan sesudah tinjauan ulang kedua), menunggu tinjauan.
 - Putaran 2: 46 dari 61 uji baru gagal di kode lama; sesudahnya uji server 854, layar 43 lulus. Merah tanpa putaran 2 juga:
   `test_G6C2_nama_field_biaya_dikenal_saringan`, 7 dari 25 uji HTTP `test_l03_ln033_*` + `test_fe01_od_cancel_item`.
 - Putaran 3: sapuan semua rute baca oleh tiga pembaca dan dua uji sisa beli gagal di kode lama; sesudahnya uji server 303, layar 71 lulus.
-- Putaran 4: 20 dari 44 uji server dan 3 dari 8 uji layar gagal di kode lama; sesudahnya uji server 675 lulus, dan 75 di
-  pohon gabungan dengan G1-H (termasuk sisa beli). Sapuan baca dan tulis di kedua pohon bersih juga di MongoDB asli.
+- Putaran 4: 20 dari 44 uji server dan 3 dari 8 uji layar gagal di kode lama; sesudahnya uji server 675 lulus, juga di
+  pohon gabungan dengan G1-H (75) dan dengan cabang bersama `ff5073f1` (51). Sapuan baca dan tulis bersih juga di MongoDB asli.
 - Foto dilihat: form (1366, 1920, 390), daftar, rincian sales (1366, 390), panel "Beli sisa 40 yard", pilihan sebab, surat labdip berfoto,
   sample dua pemasok sebagai sales (1366, 390): ronde tidak dobel, tiap tombol cetak mengirim pemasoknya sendiri.
 - Belum dijalankan: `tests_mem` penuh, jest penuh, gate (bagian integrator).
