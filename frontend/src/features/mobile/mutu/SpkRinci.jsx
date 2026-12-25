@@ -16,6 +16,7 @@ import { apiErrorText } from "../../../utils/apiError";
 import { notifySuccess } from "../../../utils/feedback";
 import { formatDate } from "../../../utils/formatters";
 import { aturanSpk } from "../../inspections/aturanSpk";
+import { kalimatTahanan } from "../../inspections/isianHasil";
 import { assignInspection, rejectHold, releaseHold } from "../../inspections/inspectionsApi";
 import { useAntrean } from "../antrean/DaftarAntrean";
 import { ChipSaring, Judul, Keadaan, Kemajuan, Rinci, Subhalaman, TombolBawah, useMuat } from "../bersama/bagian";
@@ -104,7 +105,7 @@ export default function SpkRinci({ id, lineId = "", langsung = false, user, onTu
       const ln = d?.lines?.find((x) => x.id === kini.id);
       const nomor = kini.roll_no || "Barang";
       if (tercatat) notifySuccess(`${nomor} memakai hasil yang sudah tercatat`);
-      else notifySuccess(antre ? `${nomor} tersimpan di HP` : `${nomor} tersimpan`, antre ? "Dikirim begitu ada sinyal." : ln?.hold && doc.kind !== "random_check" ? "Roll ini ditahan sampai tahanannya dilepas." : ln?.grade_after ? `Grade ${ln.grade_after}` : "");
+      else notifySuccess(antre ? `${nomor} tersimpan di HP` : `${nomor} tersimpan`, antre ? "Dikirim begitu ada sinyal." : ln?.hold && doc.kind !== "random_check" ? kalimatTahanan(meta, doc, true) : ln?.grade_after ? `Grade ${ln.grade_after}` : "");
       if (berikut) buka(berikut, bagian); else setLayar(diperiksa && !antre && !adaAntreanSpk(antrean, id) ? { putus: true } : null);
     };
     return <Layar key={`${kini.id}:${bagian}`} user={user} doc={doc} line={kini} meta={meta} grade={grade} aturan={aturan} urut={`Roll ${lines.indexOf(kini) + 1} dari ${lines.length}`}

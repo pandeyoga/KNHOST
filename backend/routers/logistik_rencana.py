@@ -13,9 +13,10 @@ from db import db
 from dependencies import audit, require_permission
 from entity_scope import cakupan_daftar, entity_ctx, pastikan_akses
 from pagination import envelope, get_page_params
-from schemas_kirim import AlasanIn, EkspedisiIn, PerjalananIn, TerbitSJIn, TetapkanIn
-from services import batal_sj, ekspedisi_service, jemput_retur, kendaraan_service, owner_scope, papan_kirim, perjalanan_service, rencana_ubah, terbit_sj
-from services.lingkup_gudang import wajib_di_gudang
+from schemas_kirim import AlasanIn, BerangkatIn, EkspedisiIn, PerjalananIn, TerbitSJIn, TetapkanIn
+from services import (batal_sj, ekspedisi_service, jemput_retur, kendaraan_service, owner_scope, papan_kirim, perjalanan_service,
+                      rencana_ubah, terbit_sj)
+from services.lingkup_gudang import boleh_di_gudang, wajib_di_gudang
 
 router = APIRouter(prefix="/api/logistics", tags=["logistics"])
 
@@ -36,10 +37,11 @@ async def _pesanan_saya(request: Request) -> Optional[List[str]]:
     return await owner_scope.pesanan_saya(actor) if own_scoped(actor) else None
 
 
-async def _perjalanan(perjalanan_id: str, request: Request) -> Dict[str, Any]:
-    """Perjalanan yang akan diubah: semua PT-nya harus terjangkau."""
+async def _perjalanan(perjalanan_id: str, request: Request, *, gudang_barang: bool = False) -> Dict[str, Any]:
+    """Perjalanan yang akan diubah: semua PT-nya harus terjangkau. `gudang_barang` = petugas gudang lain yang barangnya ikut truk
+    ini juga boleh (menerbitkan surat jalan barangnya)."""
     p = await perjalanan_service.ambil(perjalanan_id)
-    await perjalanan_service.pagari(p, await entity_ctx(request), ubah=True)
+    await perjalanan_service.pagari(p, await entity_ctx(request), ubah=True, gudang_barang=gudang_barang)
     return p
 
 
@@ -112,8 +114,12 @@ async def buat_perjalanan(payload: PerjalananIn, request: Request) -> Dict[str, 
 @router.get("/perjalanan/{perjalanan_id}")
 async def satu_perjalanan(perjalanan_id: str, request: Request) -> Dict[str, Any]:
     await require_permission(request, "logistics", "view")
-    saya = await perjalanan_service.pagari(await perjalanan_service.ambil(perjalanan_id), await entity_ctx(request))
-    return await perjalanan_service.rinci(perjalanan_id, pesanan=saya)
+    ctx = await entity_ctx(request)
+    p = await perjalanan_service.ambil(perjalanan_id)
+    saya = await perjalanan_service.pagari(p, ctx)
+    if p.get("driver_user_id") and p["driver_user_id"] == ctx.user.get("id"):      # sopirnya melihat semua isi truknya
+        return await perjalanan_service.rinci(perjalanan_id)
+    return await perjalanan_service.rinci(perjalanan_id, pts=ctx.allowed_entity_ids, pesanan=saya)
 
 
 @router.put("/perjalanan/{perjalanan_id}")
@@ -138,16 +144,22 @@ async def batalkan_perjalanan(perjalanan_id: str, payload: AlasanIn, request: Re
 
 @router.post("/perjalanan/{perjalanan_id}/surat-jalan")
 async def terbitkan_perjalanan(perjalanan_id: str, request: Request) -> Dict[str, Any]:
-    """Terbitkan surat jalan semua kiriman yang barangnya sudah siap untuk armada ini (satu nomor per kiriman)."""
+    """Terbitkan surat jalan semua kiriman yang barangnya sudah siap untuk armada ini (satu nomor per kiriman). Petugas satu
+    gudang hanya menerbitkan barang gudangnya; barang gudang lain disebut di `belum` dan diterbitkan petugas gudang itu."""
     actor = await require_permission(request, "logistics", "manage")
     await require_permission(request, "wms", "update")
-    p = await _perjalanan(perjalanan_id, request)
+    p = await _perjalanan(perjalanan_id, request, gudang_barang=True)
     ctx = await entity_ctx(request)
     from services import loading_check_service as lc
+    from services.handheld_tasks import wh_names
     terbit, belum = [], []
     for m in p["muatan"]:
         for wid in await perjalanan_service.gudang_siap(m):
-            await wajib_di_gudang(ctx, wid, "mengirim barang dari gudang ini")
+            if not await boleh_di_gudang(ctx, wid):
+                gudang = (await wh_names([wid])).get(wid) or "gudang lain"
+                belum.append({"order_id": m["order_id"], "order_number": m["order_number"], "customer_name": m["customer_name"],
+                              "sebab": f"Barangnya di {gudang}. Petugas gudang itu yang menerbitkan surat jalannya."})
+                continue
             try:
                 await lc.dispatch_guard(m["order_id"], wid)
                 r = await terbit_sj.terbitkan(m["order_id"], wid, actor, rencana_id=m["rencana_id"], perjalanan_id=perjalanan_id)
@@ -212,10 +224,11 @@ async def hasil_jemput(perjalanan_id: str, return_id: str, request: Request, has
 
 
 @router.post("/perjalanan/{perjalanan_id}/berangkat")
-async def berangkatkan(perjalanan_id: str, request: Request) -> Dict[str, Any]:
+async def berangkatkan(perjalanan_id: str, request: Request, payload: Optional[BerangkatIn] = None) -> Dict[str, Any]:
+    """Truknya kurang muat → 409 `KURANG_MUAT` beserta barang dan roll yang tertinggal, sampai `setuju_kurang` dikirim."""
     actor = await require_permission(request, "logistics", "update")
     await _perjalanan_petugas(perjalanan_id, request, actor)
-    p = await perjalanan_service.berangkat(perjalanan_id, actor)
+    p = await perjalanan_service.berangkat(perjalanan_id, actor, setuju_kurang=bool(payload and payload.setuju_kurang))
     await audit(actor["name"], "trip_departed", "perjalanan_kirim", p["id"], {"number": p["number"], "armada": perjalanan_service.sebut(p)})
     return await perjalanan_service.rinci(perjalanan_id)
 

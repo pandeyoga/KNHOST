@@ -59,7 +59,7 @@ export default function TetapkanKiriman({ baris, canManage = false, onClose, onS
       submitLabel="Tetapkan pengiriman" submitDisabled={!f || Boolean(kurang)} cancelLabel={boleh ? "Batal" : "Tutup"}>
       {!r && galat && <ErrorNotice message={galat} onRetry={muat} testId="tetapkan-galat" />}
       {r && f && (
-        <div className="grid gap-4">
+        <div className="grid grid-cols-1 gap-4">
           <div className="grid gap-2 border-b border-kn-divider pb-3">
             <span className="justify-self-start"><StatusBadge domain="kiriman" status={r.keadaan} testId="tetapkan-keadaan" /></span>
             <RingkasKiriman r={r} testId="tetapkan-ringkas" />
@@ -67,8 +67,8 @@ export default function TetapkanKiriman({ baris, canManage = false, onClose, onS
             {r.sales_name && <p className="text-fs-12 text-kn-text-2">Sales {r.sales_name}</p>}
           </div>
           {boleh ? (
-            <div className="grid gap-3">
-              <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="block"><span className="field-label">Cara</span>
                   <KNSelect className="field" value={f.cara} options={CARA} onValueChange={ubah("cara")} data-testid="tetapkan-cara" /></label>
                 <label className="block"><span className="field-label">{f.cara === "ambil" ? "Tanggal ambil *" : "Tanggal kirim"}</span>
