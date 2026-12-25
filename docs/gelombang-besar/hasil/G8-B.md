@@ -31,7 +31,7 @@ Status: perbaikan tinjauan kedua selesai, menunggu tinjauan ulang.
   yang benar. **Tagihan:** kwitansi, koreksi, dan pembatalannya langsung memicu tugasnya; toko yang pernah ditagih tetap mendapat tugas baru.
 - Kecil: tugas yang ditolak tidak bisa ditandai selesai; kanal terarsip tidak menerima pesan; obrolan dokumen gaji tidak dikirim ke asisten.
 ## Bukti
-- Uji unit ini @U@ lulus; uji tetangga (tugas, lingkup gudang, logistik, linimasa, cakupan) @T@ lulus; layar: jest terarah 168 lulus.
+- Uji unit ini 68 lulus; uji tetangga (tugas, lingkup gudang, logistik, linimasa, cakupan) 259 lulus; layar: jest terarah 168 lulus.
 - Obrolan dibandingkan dengan pintunya di server nyata: 2.896 pasang jenis x peran x jangkauan, dan 14 akun x dokumen asli (5.880 pasang). Tidak
   ada beda ke dua arah; di kode sebelumnya uji yang sama merah.
 - Data besar (mesin berbeban 26 pada 4 inti): Kotak Kerja 0,2–1,9 detik untuk 8 akun (3,9 detik pada pembukaan pertama); sapuan tagihan 36
