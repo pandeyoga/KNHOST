@@ -39,6 +39,7 @@ TRANSITIONS: Dict[str, Dict[str, tuple]] = {
     "complete": {"from": ("qc_check", "put_away"), "to": ("qc_pending", "completed")},
     "complete_grn": {"from": ("qc_check", "put_away", "receiving"), "to": ("qc_pending", "completed")},
     "qc_decision": {"from": ("qc_pending",), "to": ("completed", "qc_rejected", "qc_pending")},
+    "reopen_qc": {"from": ("completed", "qc_rejected", "qc_pending"), "to": ("qc_pending",)},   # P2-A — retur tolak QC dibatalkan
     "cancel": {"from": ("waiting_goods", "receiving", "qc_check", "escalated"), "to": ("cancelled",)},
 }
 
@@ -48,7 +49,8 @@ LABEL = {"waiting_goods": "menunggu barang", "receiving": "sedang diterima", "qc
 
 ACTION_LABEL = {"scan_receive": "Terima barang", "scan_label": "Pindai label", "escalate": "Eskalasi",
                 "resolve_escalation": "Selesaikan eskalasi", "complete": "Selesaikan penerimaan",
-                "complete_grn": "Selesaikan penerimaan", "qc_decision": "Keputusan QC", "cancel": "Batal"}
+                "complete_grn": "Selesaikan penerimaan", "qc_decision": "Keputusan QC", "cancel": "Batal",
+                "reopen_qc": "Buka lagi QC"}
 
 
 def allowed_from(action: str) -> tuple:

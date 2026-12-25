@@ -20,6 +20,7 @@ Catatan lengkap: `LOG.md` dan `KEPUTUSAN.md`.
 | 10 | Kas yang sudah cocok dengan mutasi bank tidak bisa dibatalkan | Pencocokannya dibuka dulu | Kode |
 | 11 | Ongkir belum ditagihkan ke pelanggan | Menunggu jawaban PPN ongkir dari konsultan pajak | Pengaturan per PT |
 | 27 | Pembayaran ke pemasok tidak bisa dibatalkan bila kelebihannya sudah dipakai sebagai uang muka | Pemakaiannya dibatalkan dulu; layar menyebut dokumennya | Kode |
+| 28 | Retur sebelum barangnya ditagih pemasok tidak bisa dipakai sebagai potongan kontrabon | Jumlahnya sudah dikurangkan dari tagihan, jadi potongannya akan dobel | Kode |
 
 ## Stok dan pengiriman
 
@@ -34,6 +35,7 @@ Catatan lengkap: `LOG.md` dan `KEPUTUSAN.md`.
 | 18 | Opname berisi barang beberapa PT hanya bisa ditutup orang yang berwenang di semua PT itu | Biasanya Kepala Gudang atau Admin | Peran & Akses |
 | 19 | Barang datang kurang atau tidak sesuai diputus pemegang izin setuju gudang; bawaannya "terima yang datang saja" | Bisa diputus dari HP | Peran & Akses |
 | 20 | Petugas QC boleh mengambil sendiri tugas periksa yang belum ditunjuk | Tidak menunggu dibagi | Pengaturan per PT |
+| 29 | Roll yang returnya ke pemasok sudah disetujui langsung ditahan | Tidak bisa dipesan, diretur lagi, atau dipotong; lepasnya dengan membatalkan retur itu | Kode |
 
 ## Yang tampil di layar
 

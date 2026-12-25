@@ -541,6 +541,10 @@ async def test_tautan_pemasok_master_mitra_makloon(klien, kepala_admin, db, siap
     kf_saja = await sesi(await akun(await peran_tanpa_acuan({"makloon": ["view", "update"], "supplier": ["view"],
                                                              "field_visibility": ["supplier"]}), entitas=(KANDA,)),
                          entitas=KANDA)
+    # mitra milik PT lain tidak terbaca, jadi juga tidak bisa diubah; sisanya diuji pada mitra PT akun sendiri
+    r = await klien.patch(f"/api/makloons/{mid}", headers=kf_saja, json={"data": {"supplier_id": siap["kanda_cs"]}})
+    assert r.status_code == 404, r.text
+    await db.makloons.update_one({"id": mid}, {"$set": {"entity_id": KANDA}})
     r = await klien.patch(f"/api/makloons/{mid}", headers=kf_saja, json={"data": {"supplier_id": SUP_ABC}})
     assert r.status_code == 403 and "PT yang ditugaskan" in r.json()["detail"], r.text
     r = await klien.patch(f"/api/makloons/{mid}", headers=kf_saja, json={"data": {"supplier_id": siap["kanda_cs"]}})

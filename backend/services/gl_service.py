@@ -4217,12 +4217,13 @@ PURCHASE_RETURN_BASES = ("gr_ir", "hutang", "kas")
 
 
 async def purchase_return_basis(ret: Dict[str, Any], outcome: str = "ap_credit") -> str:
-    """PK-28 — aturan memilih dasar retur beli (TIDAK berubah dari sebelumnya): refund → `kas`; PO retur sudah punya
-    faktur terposting/lunas → `hutang`; selain itu → `gr_ir` (barang belum ditagih)."""
+    """PK-28 — aturan memilih dasar retur beli: refund → `kas`; PO retur sudah punya faktur terposting/lunas → `hutang`; PO-nya
+    belum ditagih → `gr_ir`. P2-A — retur tanpa PO → `hutang`: tidak ada tagihan yang jumlahnya berkurang karenanya, nilainya dipotong
+    lewat kontrabon. Dulu `gr_ir`, sehingga hutang dan akun barang belum ditagih sama-sama tersisa sebesar nota debitnya."""
     if (outcome or "").lower() == "refund":
         return "kas"
     po_id = ret.get("po_id")
-    if po_id and await db.vendor_bills.find_one(
+    if not po_id or await db.vendor_bills.find_one(
             {"po_id": po_id, "status": {"$in": ["posted", "paid"]}}, {"_id": 0, "id": 1}):
         return "hutang"
     return "gr_ir"

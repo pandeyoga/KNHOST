@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
-from core_utils import new_id, now_iso
+from core_utils import now_iso
 from db import db
 from services import pintu_status
 
@@ -222,6 +222,9 @@ async def _mark_applied(ret: Dict[str, Any], eff: Dict[str, Any]) -> None:
 
 async def assert_can_undo(ret: Dict[str, Any]) -> None:
     """Guard koreksi: tugas pengganti yang SUDAH menerima barang tidak bisa dibatalkan otomatis."""
+    t = await db.wms_tasks.find_one({"id": await tugas_qc(ret) or "-"}, {"_id": 0, "saga_lock": 1})
+    if t and t.get("saga_lock"):
+        raise ValueError("Keputusan QC lain untuk penerimaan ini sedang diproses. Coba lagi sebentar lagi.")
     rem = ret.get("remedy") or {}
     res = rem.get("po_result") or {}
     if rem.get("choice") == "replace" and res.get("replacement_task_id"):
@@ -229,6 +232,46 @@ async def assert_can_undo(ret: Dict[str, Any]) -> None:
         if t and (t.get("status") not in ("waiting_goods", "cancelled") or float(t.get("received_qty") or 0) > EPS):
             raise ValueError("Barang pengganti untuk retur ini sudah mulai diterima — koreksi otomatis tidak aman. "
                              "Selesaikan penerimaan pengganti, lalu koreksi selisihnya lewat retur/opname.")
+
+
+async def tugas_qc(ret: Dict[str, Any]) -> str:
+    """Tugas penerimaan yang QC-nya melahirkan retur ini (kosong = bukan dari tolak QC)."""
+    if ret.get("source") != "qc_reject":
+        return ""
+    if tid := (ret.get("remedy") or {}).get("task_id"):
+        return tid
+    r = await db.inventory_rolls.find_one({"returned_ref.id": ret["id"], "grn_task_id": {"$nin": [None, ""]}}, {"_id": 0, "grn_task_id": 1})
+    return (r or {}).get("grn_task_id") or ""
+
+
+async def buka_lagi_qc(ret: Dict[str, Any], tugas: str, actor: str, reason: str) -> None:
+    """P2-A (temuan 11) — retur dari tolak QC dibatalkan: rollnya kembali ke karantina, jadi tugas QC-nya menunggu keputusan lagi. Dulu
+    tugasnya tetap selesai dan roll itu tidak punya jalan keluar. Keputusan tolaknya tetap tercatat, tetapi tidak lagi dihitung.
+    Aman diulang: keputusan yang sudah ditandai retur ini tidak ditandai lagi."""
+    from services import inbound_task_state as _its
+    for _ in range(3):
+        t = await db.wms_tasks.find_one({"id": tugas}, {"_id": 0})
+        if not t:
+            return
+        putusan = [dict(d) for d in t.get("qc_decisions") or []] or [{   # tugas lama belum mencatat keputusannya satu per satu
+            "at": t.get("qc_at", ""), "by": t.get("qc_by", ""), "accepted_qty": t.get("qc_accept_qty") or 0,
+            "rejected_qty": t.get("qc_reject_qty") or 0, "disposition": "return"}]
+        if any((d.get("retur_dibatalkan") or {}).get("id") == ret["id"] for d in putusan):
+            return
+        ditolak = [i for i, d in enumerate(putusan) if d.get("disposition") == "return" and float(d.get("rejected_qty") or 0) > EPS]
+        i = next((i for i in ditolak if ret["id"] == f"pret_qc_{tugas}_{i}"), ditolak[-1] if ditolak else None)
+        if i is not None:
+            putusan[i].update(rejected_qty=0.0, retur_dibatalkan={
+                "id": ret["id"], "number": ret.get("number", ""), "qty": putusan[i]["rejected_qty"], "by": actor, "at": now_iso()})
+        if await _its.transition(
+                tugas, "reopen_qc", "qc_pending", actor_name=actor, from_status=[t.get("status")], prev_status=t.get("status"),
+                extra_filter={"saga_lock": {"$exists": False}, "updated_at": t.get("updated_at")},
+                note=f"Retur {ret.get('number', '')} dibatalkan, rollnya menunggu keputusan QC lagi: {reason}", set_fields={
+                    "qc_decisions": putusan, "qc_accept_qty": round(sum(float(d.get("accepted_qty") or 0) for d in putusan), 2),
+                    "qc_reject_qty": round(sum(float(d.get("rejected_qty") or 0) for d in putusan), 2),
+                    **({} if t.get("status") == "qc_pending" else {"qc_status": "pending"})}):
+            return
+    raise ValueError("Keputusan QC lain untuk penerimaan ini sedang diproses. Tekan Lanjutkan sebentar lagi.")
 
 
 async def undo(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str, Any]:
@@ -283,10 +326,25 @@ async def on_reject(ret: Dict[str, Any], actor: str, reason: str) -> int:
     sebagai barang RUSAK (tetap persediaan; jurnal retur belum pernah ada → subledger kembali = GL)."""
     if ret.get("source") != "qc_reject" or not ret.get("stock_adjusted"):
         return 0
+    from services.return_intake_service import catat_mutasi
     from services.roll_service import rebuild_balance
     n, segs = 0, set()
     from services import roll_state as _rs   # FIX-10 (SSOT-1)
-    async for r in db.inventory_rolls.find({"status": "returned_supplier", "returned_ref.id": ret["id"]}, {"_id": 0}):
+    # P2-A — aman diulang: mutasinya ber-id tetap dan ditulis lebih dulu; roll yang sudah kembali sebelum server mati tetap dihitung.
+    async for r in db.inventory_rolls.find({"$or": [{"status": "returned_supplier", "returned_ref.id": ret["id"]},
+                                                    {"qc_return_rejected.return_id": ret["id"]}]}, {"_id": 0}):
+        segs.add((r.get("product_id"), r.get("warehouse_id"), r.get("owner_entity_id")))
+        n += 1
+        if (r.get("qc_return_rejected") or {}).get("return_id") == ret["id"]:
+            continue
+        await catat_mutasi({
+            "product_id": r.get("product_id"), "warehouse_id": r.get("warehouse_id"),
+            "owner_entity_id": r.get("owner_entity_id"), "type": "qc_return_rejected_back",
+            "movement_type": "qc_return_rejected_back", "direction": "in",
+            "quantity": round(float(r.get("length_remaining") or 0), 2), "unit": r.get("unit", ""), "roll_id": r["id"],
+            "qty_rolls": 1, "ref_type": "purchase_return", "ref_id": ret["id"], "source_document": ret.get("number", ""),
+            "notes": f"Retur beli {ret.get('number', '')} ditolak — barang tolak QC tetap di gudang sebagai rusak",
+            "timestamp": now_iso()}, (ret["id"], r["id"], "tolak"))
         if not await _rs.transition(
                 r["id"], "damaged", from_="returned_supplier", actor=actor, action="purchase_return_rejected",
                 reason=f"retur beli {ret.get('number', '')} ditolak — barang tolak QC tetap di gudang sebagai rusak",
@@ -294,17 +352,7 @@ async def on_reject(ret: Dict[str, Any], actor: str, reason: str) -> int:
                 extra_set={"returned_ref": None, "qc_return_rejected": {
                     "return_id": ret["id"], "number": ret.get("number", ""), "reason": reason, "by": actor,
                     "at": now_iso()}}, rebuild=False):   # saldo dibangun ulang di bawah (segs)
-            continue
-        n += 1
-        await db.inventory_movements.insert_one({
-            "id": new_id("mov"), "product_id": r.get("product_id"), "warehouse_id": r.get("warehouse_id"),
-            "owner_entity_id": r.get("owner_entity_id"), "type": "qc_return_rejected_back",
-            "movement_type": "qc_return_rejected_back", "direction": "in",
-            "quantity": round(float(r.get("length_remaining") or 0), 2), "unit": r.get("unit", ""), "roll_id": r["id"],
-            "qty_rolls": 1, "ref_type": "purchase_return", "ref_id": ret["id"], "source_document": ret.get("number", ""),
-            "notes": f"Retur beli {ret.get('number', '')} ditolak — barang tolak QC tetap di gudang sebagai rusak",
-            "timestamp": now_iso()})
-        segs.add((r.get("product_id"), r.get("warehouse_id"), r.get("owner_entity_id")))
+            raise ValueError(f"Roll {r.get('roll_no') or r['id']} baru saja berubah — tekan Lanjutkan.")
     for pid, wid, eid in segs:
         await rebuild_balance(pid, wid, eid)
     return n

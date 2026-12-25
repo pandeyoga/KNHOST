@@ -90,15 +90,20 @@ async def cut(ins_id: str, line_id: str, *, cut_yard: float = 0.25, weight_kg: O
     except DuplicateKeyError:
         raise HTTPException(status_code=409, detail="Potong MDQ baris ini sedang/sudah diproses — muat ulang.")
     # FIX-3b (CUT-1, B3a DUP-4) — panjang BEBAS (sisa − reservasi potong SO) yang dipakai, bukan sisa fisik.
+    from services.retur_beli_roll import penanda_boleh, yang_masih_memegang   # P2-A — kain yang akan kembali ke pemasok tidak dipotong
     res = await db.inventory_rolls.update_one(
-        {"id": roll["id"], "status": {"$in": list(CUT_STATUSES)},
+        {"id": roll["id"], "status": {"$in": list(CUT_STATUSES)}, **await penanda_boleh({"id": roll["id"]}),
          "$expr": {"$gte": [{"$subtract": ["$length_remaining", {"$ifNull": ["$length_reserved", 0]}]}, qty - 1e-9]}},
         {"$inc": {"length_remaining": -qty},
          "$set": {"updated_at": now_iso()},
          "$push": {"usage_history": {"type": "mdq_cut", "qty": qty, "unit": unit, "ref": key, "at": now_iso()}}})
     if not res.modified_count:
         await db.mdq_cuts.delete_one({"_id": key, "status": "pending"})
-        raise HTTPException(status_code=409, detail="Saldo/status roll tidak memungkinkan dipotong.")
+        kini = await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0, "supplier_return_ref": 1}) or {}
+        retur = await yang_masih_memegang([(kini.get("supplier_return_ref") or {}).get("id") or "-"])
+        raise HTTPException(status_code=409, detail=next(
+            (f"Roll ini akan dikembalikan ke pemasok lewat retur {p.get('number', '')}, jadi tidak bisa dipotong." for p in retur.values()),
+            "Saldo/status roll tidak memungkinkan dipotong."))
     await db.inventory_movements.insert_one({
         "id": new_id("mov"), "product_id": roll["product_id"], "warehouse_id": roll["warehouse_id"],
         "owner_entity_id": roll.get("owner_entity_id"), "movement_type": "mdq_cut", "quantity": -round(qty, 4),

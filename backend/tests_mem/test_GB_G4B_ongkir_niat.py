@@ -140,9 +140,16 @@ async def test_mati_lalu_langsung_disimpan_lagi(klien, kepala_admin, monkeypatch
 
 @pytest.mark.parametrize("titik", TITIK)
 async def test_mati_lalu_retur_ditolak(klien, kepala_admin, monkeypatch, titik):
+    from services import niat
     rid, _ = await _retur(klien, kepala_admin)
     await _mati_di(monkeypatch, titik, lambda: _simpan(klien, kepala_admin, rid, 60_000))
-    r = await klien.post(f"/api/sales-returns/{rid}/reject", headers=kepala_admin, json={"notes": "barang tidak jadi diretur"})
+    # menolak mengambil alih proses yang mati sesudah pegangannya lewat `PAKSA_MENIT`; sebelum itu 409 dan tidak ada yang berubah
+    tolak = lambda: klien.post(f"/api/sales-returns/{rid}/reject", headers=kepala_admin, json={"notes": "barang tidak jadi diretur"})   # noqa: E731
+    r = await tolak()
+    kini = await BAG["db"].sales_returns.find_one({"id": rid}, {"_id": 0, "status": 1})
+    assert r.status_code == 409 and kini["status"] != "rejected", r.text
+    await BAG["db"].niat_transaksi.update_many({"gl_status": "pending"}, {"$set": {"updated_at": niat.batas_basi(niat.PAKSA_MENIT + 1)}})
+    r = await tolak()
     assert r.status_code == 200, r.text
     x = await _keadaan(rid)
     assert (x["beban"], x["berlaku"], x["belum"]) == ({}, 0, 0), x

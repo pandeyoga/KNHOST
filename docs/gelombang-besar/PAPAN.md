@@ -59,6 +59,9 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | P1-C | Simpanan orang lain tidak tertimpa diam-diam | tergabung | [hasil](hasil/P1-C.md) |
 | P1-D | Isian layar tidak hilang dan angka berkoma terbaca benar | tergabung | [hasil](hasil/P1-D.md) |
 | P1-E | Tabel lebar, kata mentah, teks terpotong, sisa temuan HP | tergabung | [hasil](hasil/P1-E.md) |
-| P1-F | Uang: urutan tulis yang sama di semua pintu, satu pintu batal kas, uang muka pesanan selalu bertanda | tergabung (batal kas di berkas retur menunggu G7-T2) | [hasil](hasil/P1-F.md) |
+| P1-F | Uang: urutan tulis yang sama di semua pintu, satu pintu batal kas, uang muka pesanan selalu bertanda | tergabung | [hasil](hasil/P1-F.md) |
 | P1-G | Pelepasan roll lengkap, hitungan per baris pesanan, pagar PT dan lokasi di rute tulis | tergabung | [hasil](hasil/P1-G.md) |
-| R1–R3 | Tinjauan bebas versi gabungan: uang; stok dan pembelian; retur | R1 selesai (17 temuan → P1-F); R2 selesai (6 temuan → P1-G, P1-B, P1-C); R3 jalan | |
+| R1–R3 | Tinjauan bebas versi gabungan: uang; stok dan pembelian; retur | R1 selesai (17 temuan → P1-F); R2 selesai (6 temuan → P1-G, P1-B, P1-C); R3 selesai (13 + 10 temuan → P2-A, P2-B, P2-C) | |
+| P2-A | Retur beli dan uang pemasok: potongan sekali, roll ditahan sejak disetujui, tolak retur tahan server mati | tergabung | [P2-A](hasil/P2-A.md) |
+| P2-B | Pesanan ke gudang, terima pindah gudang, dan saldo stok: lengkap walau server mati atau dua orang bersamaan | jalan | |
+| P2-C | Retur penjualan: saldo pelanggan, harga per baris, dokumen pajak, ongkir, roll hilang yang ketemu | jalan | |

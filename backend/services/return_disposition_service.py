@@ -365,6 +365,8 @@ async def decide_supplier(ret: Dict[str, Any], roll_ids: List[str], decision: st
                 if not a.get("is_deleted")}
         if not any((atts.get(i, {}).get("content_type") or "").startswith("image/") for i in attachment_ids or []):
             raise DispositionError("Buang BS wajib melampirkan minimal satu foto bukti.")
+        from services import retur_beli_roll
+        await retur_beli_roll.tolak_bila_dipegang(await _rolls(ret["id"], roll_ids))   # P2-A
     entry = {"decision": decision, "status": "processing", "reason": reason.strip(), "by": actor, "at": now_iso(),
              "attachment_ids": list(attachment_ids or [])}
     if decision == "dispose":   # AUD-RET-01 — rencana qty/nilai per roll dikunci bersama klaim (CAS qty)
