@@ -106,6 +106,17 @@ def periksa_pemasok(barang: List[Barang], supplier: Dict[str, Any], alasan: str)
                             f"(minimal {ALASAN_MINIMAL} huruf).")
 
 
+async def harga_pemenang(barang: List[Barang], baris: Dict[str, Any]) -> Dict[str, Any]:
+    """Isian baris PO yang dibeli dari tombol di pesanannya: harga kontrak pemenang yang dikunci, per satuan baris itu; bukan
+    harga kontrak lain pemasok yang sama. Kosong = harganya sudah sama, atau pemenangnya tidak punya harga beli."""
+    od, n = next(((o, x) for o, x, _it, _pr in barang if x["product_id"] == baris["product_id"]), (None, None))
+    harga = await ful._cost_in_unit({**n, "route": "purchase"}, baris.get("unit") or n["unit"], od.get("entity_id", "")) if n else 0   # noqa: SLF001
+    if harga <= 0 or abs(float(baris.get("price") or 0) - harga) <= 0.009:
+        return {}
+    return {"price": harga, "price_source": "special_order_contract", "contract_id": n["contract_id"] or baris.get("contract_id", ""),
+            "contract_number": n["contract_number"] or baris.get("contract_number", "")}
+
+
 async def _barang_po(po: Dict[str, Any], dipegang: Dict[str, Dict[str, Any]]) -> List[Barang]:
     produk = {i.get("product_id") for i in po.get("items") or []}
     barang: List[Barang] = []
@@ -139,15 +150,13 @@ async def segarkan_tautan_po(po_id: str) -> None:
                                                                      **_tautan(po, await _barang_po(po, {}))}})
 
 
-async def tautkan_po(po: Dict[str, Any], alasan: str, actor: Dict[str, Any], *, prs: Iterable[Dict[str, Any]] = (),
-                     harga_pemenang: bool = False) -> List[str]:
+async def tautkan_po(po: Dict[str, Any], alasan: str, actor: Dict[str, Any], *, prs: Iterable[Dict[str, Any]] = ()) -> List[str]:
     """PO dari PR → tertaut ke barang pesanan khususnya; mengembalikan peringatan yang perlu dibaca pembuatnya. Satu-satunya
     jalan menautkan PO, dan aman diulang (G7-T: proses yang mati diteruskan dari awal).
 
     `prs` = PR yang sedang dicatat, sudah memuat realisasi PO ini; PR lain di PO gabungan dibaca dari database supaya kepala PO
     menyebut semua pesanannya. Jumlah yang terbeli milik `ful.catat_po_dari_pr` (catatan realisasi PR): PR yang belum
-    mencatatnya diteruskan bersama kuncinya sendiri. `harga_pemenang` = PO lahir dari tombol di pesanannya: harganya harga
-    kontrak pemenang yang dikunci."""
+    mencatatnya diteruskan bersama kuncinya sendiri."""
     from services import rnd_revalidation_service as rv
     from services.pr_sourcing_service import jumlah_tercatat
     from services import special_order_permintaan as minta
@@ -160,9 +169,6 @@ async def tautkan_po(po: Dict[str, Any], alasan: str, actor: Dict[str, Any], *, 
     tautan = _tautan(po, barang)
     po.update(tautan)
     await db.purchase_orders.update_one({"id": po["id"]}, {"$set": tautan})
-    if harga_pemenang and not po.get("amendments"):   # PO yang keburu direvisi memakai harga revisinya
-        for od, n, _it, _pr in barang:
-            await ful._fix_po_price(po["id"], n, od)   # noqa: SLF001
     peringatan: List[str] = []
     for od, n, _it, pr in barang:
         if not jumlah_tercatat(pr, po["id"]):

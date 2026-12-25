@@ -814,6 +814,23 @@ async def mark_ready_if_all_received(od_id: str, actor: str = "Sistem (PO diteri
     return True
 
 
+async def sesudah_mko_selesai(order: Dict[str, Any], sebab: str, *, siapkan_kirim: bool = True) -> None:
+    """L03 LN-033 — order makloon pesanan khusus selesai: hasilnya diterima, atau (G1-H) klaim selisih yang menahannya diputus.
+    Biaya yang belum lengkap dihitung lagi, pesanan bergerak ke "Siap" bila sudah cukup, lalu pengirimannya disiapkan.
+    `siapkan_kirim=False`: hasilnya masih menunggu QC, dilanjutkan saat QC meluluskan."""
+    od_id = order.get("special_order_id")
+    if not od_id or order.get("status") not in ("completed", "done", "received"):
+        return
+    from services.od_biaya_service import samakan_dengan_jalur
+    try:
+        await samakan_dengan_jalur(od_id, order.get("special_order_item_key") or "", "makloon", {"name": sebab, "email": ""})
+        await mark_ready_if_all_received(od_id, sebab)
+        if siapkan_kirim:
+            await on_goods_received(od_id)
+    except Exception as exc:  # noqa: BLE001 — stok dan klaimnya tetap berlaku; penghalangnya terlihat di pesanan
+        await db.special_orders.update_one({"id": od_id}, {"$set": {"shipping_error": str(exc)}})
+
+
 async def on_goods_received(od_id: str) -> Dict[str, Any]:
     """PO OD diterima gudang: stok → SO OD direservasi, tugas outbound (Surat Jalan) lahir otomatis."""
     od = await db.special_orders.find_one({"id": od_id}, {"_id": 0})

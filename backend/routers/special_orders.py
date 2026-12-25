@@ -818,7 +818,47 @@ async def fulfillment_view(order_id: str, request: Request) -> Dict[str, Any]:
     out["can"] = {a: await ful._can(user, a) for a in ("choose_route", "override_default", "realize", "cancel")}  # noqa: SLF001
     out["can"]["release"] = await ful.can_release(user, od.get("entity_id", ""))
     out["can"]["create_pr"] = await has_permission(user, "purchase_requisition", "create")
+    out["can"]["makloon_route"] = await has_permission(user, "product_route", "update")
     return out
+
+
+async def _barang_pemenuhan(order_id: str, item_key: str, request: Request) -> tuple:
+    od = await _od_or_404(order_id, request)
+    from services import special_order_fulfillment as ful
+    try:
+        return od, ful._need(await ful.needs(od), item_key)  # noqa: SLF001
+    except ValueError as exc:
+        raise _ful_http(exc) from exc
+
+
+@router.get("/special-orders/{order_id}/fulfillment/{item_key}/makloon-route")
+async def fulfillment_makloon_route_draft(order_id: str, item_key: str, request: Request) -> Dict[str, Any]:
+    """G1-H — isian awal rute makloon untuk artikel yang belum punya, menurut pemenang sample barang ini."""
+    await require_permission(request, "product_route", "update")
+    od, n = await _barang_pemenuhan(order_id, item_key, request)
+    from services import special_order_makloon as mkl
+    try:
+        return await mkl.usulan(od, n)
+    except ValueError as exc:
+        raise _ful_http(exc) from exc
+
+
+@router.post("/special-orders/{order_id}/fulfillment/{item_key}/makloon-route")
+async def fulfillment_makloon_route(order_id: str, item_key: str, payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
+    """G1-H — buat rute makloon artikel dari pesanannya, dengan aturan dan akses yang sama dengan Master Produk › Rute."""
+    user = await require_permission(request, "product_route", "update")
+    od, n = await _barang_pemenuhan(order_id, item_key, request)
+    from services import special_order_fulfillment as ful
+    from services import special_order_makloon as mkl
+    try:
+        doc = await mkl.buat_rute(od, n, payload or {}, user)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc).strip("'\"")) from exc
+    except ValueError as exc:
+        raise _ful_http(exc) from exc
+    await audit(user.get("name", ""), "create", "product_routes", doc["id"],
+                {"template_id": doc["template_id"], "name": doc["name"], "steps": len(doc["steps"]), "special_order": od.get("number", "")})
+    return {"route": doc, "fulfillment": await ful.progress(od)}
 
 
 @router.post("/special-orders/{order_id}/fulfillment/{item_key}/route")
