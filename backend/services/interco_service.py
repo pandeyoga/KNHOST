@@ -579,6 +579,10 @@ async def _set_pair_status(pair_id: str, status: str, actor: str,
     if extra:
         upd.update(extra)
     await db[COLL_ICT].update_many({"pair_id": pair_id}, {"$set": upd})
+    if status in ("confirmed", "cancelled"):   # G5-B — barang yang akan datang bertambah atau hilang: janji pesanan pembeli ikut
+        from services.alokasi_pesanan import kedatangan_berubah
+        beli = await db[COLL_ICT].find_one({"pair_id": pair_id, "role": "buyer"}, {"_id": 0, "id": 1, "items": 1, "buyer_entity_id": 1})
+        await kedatangan_berubah({**beli, "entity_id": beli.get("buyer_entity_id") or ""} if beli else None)
 
 
 @asynccontextmanager

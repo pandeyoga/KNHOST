@@ -32,7 +32,8 @@ async def _rolls_for(product_id: str, entity_id: str, limit: int = 60, usable_fo
         {"_id": 0, "id": 1, "roll_no": 1, "lot": 1, "grade": 1, "length_remaining": 1, "length_reserved": 1,
          "warehouse_id": 1, "unit": 1, "received_date": 1, "created_at": 1},
     ).sort([("received_date", 1), ("created_at", 1)]).to_list(limit)
-    return await _tampil_roll(rows, usable_for)
+    from services import hak_roll   # G5-B — yang sudah dijanjikan ke pesanan PT itu sendiri tidak ditawarkan
+    return await _tampil_roll((await hak_roll.hitung([product_id], entity_id)).tanpa_janji(rows), usable_for)
 
 
 async def _roll_sendiri(rolls: List[Dict[str, Any]], limit: int = 60) -> List[Dict[str, Any]]:
@@ -40,7 +41,9 @@ async def _roll_sendiri(rolls: List[Dict[str, Any]], limit: int = 60) -> List[Di
     isian = ("id", "roll_no", "lot", "grade", "warehouse_id", "unit", "received_date", "created_at", "length_reserved")
     urut = sorted(rolls, key=lambda r: (r.get("received_date") or "", r.get("created_at") or ""))[:limit]
     return await _tampil_roll([{**{k: r[k] for k in isian if k in r},
-                                "length_remaining": r.get("physical_length", r["length_remaining"])} for r in urut])
+                                "length_remaining": r.get("physical_length", r["length_remaining"]),
+                                **({"length_reserved": round(float(r.get("length_reserved") or 0) + r["sisakan"], 4)}
+                                   if r.get("sisakan") else {})} for r in urut])
 
 
 async def _tampil_roll(rows: List[Dict[str, Any]], usable_for: str = "") -> List[Dict[str, Any]]:
@@ -54,6 +57,7 @@ async def _tampil_roll(rows: List[Dict[str, Any]], usable_for: str = "") -> List
         # (dulu sisa roll penuh → Admin Sales memilih qty yang lalu ditolak "melebihi panjang bebas").
         on_roll = float(r.get("length_remaining") or 0)
         free = round(on_roll - float(r.pop("length_reserved", 0) or 0), 2)
+        r.pop("sisakan", None)
         if free <= EPS:
             continue
         row = {**r, "length_remaining": free, "length_on_roll": round(on_roll, 2),

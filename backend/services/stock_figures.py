@@ -19,6 +19,8 @@ DEFINISI (tabel lengkap: docs/audit/2026-11-09-wms-rfid/hasil/FIX-2-ANGKA-STOK.m
                            makloon". Yang masih dialokasikan secara agregat hanya sisa BELUM terkunci (`qty −
                            locked_qty`) per produk×PT, ke gudang PT itu dengan SATU aturan: gudang bertersedia terbesar
                            dulu (aturan lama `deduct_makloon`). Rumus Tersedia tidak berubah dan tidak dobel-kurang.
+                           G5-B: barang yang sudah tiba untuk pesanan yang menunggu (`hak_roll`) dihitung "Dipesan"
+                           (`janji_qty`), bukan "Tersedia": pesanan lain memang tidak bisa mengambilnya.
 * Roll tersedia          = jumlah roll yang masih punya panjang bebas (saldo `roll_count`; roll yang terkunci penuh
                            untuk makloon tidak terhitung — FIX-9).
 * LOKAL                  = Tersedia di cakupan kerja pengguna: PT aktif (mode gabungan: semua PT yang diizinkan) ∩
@@ -43,7 +45,8 @@ STATUS_GROUPS: List[Dict[str, Any]] = [
     {"key": "makloon", "label": "Cadangan makloon", "buckets": (),
      "hint": "Bahan yang dicadangkan untuk order makloon — fisik ada, tidak boleh dijual."},
     {"key": "reserved", "label": "Dipesan", "buckets": ("reserved_qty",),
-     "hint": "Dikunci pesanan (termasuk panjang yang dipesan untuk dipotong)."},
+     "hint": "Dikunci pesanan (termasuk panjang yang dipesan untuk dipotong, dan barang yang sudah tiba untuk pesanan yang "
+             "menunggu)."},
     {"key": "committed", "label": "Dialokasikan", "buckets": ("committed_qty", "picked_qty", "packed_qty"),
      "hint": "Sudah dialokasikan, diambil, atau dikemas untuk pesanan."},
     {"key": "hold", "label": "Ditahan / QC", "buckets": ("quarantine_qty", "blocked_qty", "hold_qty", "damaged_qty"),
@@ -144,10 +147,11 @@ def allocate_makloon(segs: List[Dict[str, Any]], makloon: Dict[tuple, float]) ->
             seg["makloon_shortfall_qty"] = round(seg.get("makloon_shortfall_qty", 0.0) + left, 4)
 
 
-async def segments(product_ids: Optional[Iterable[str]] = None) -> List[Dict[str, Any]]:
+async def segments(product_ids: Optional[Iterable[str]] = None, hak: Any = None) -> List[Dict[str, Any]]:
     """Segmen saldo (produk × gudang × PT) di gudang yang dihitung, SESUDAH cadangan makloon dialokasikan.
     Alokasi selalu memakai seluruh gudang PT itu (bukan hanya yang disaring pemanggil) agar angka tidak bergantung
-    pada saringan. Pemanggil menyaring sendiri sesudahnya."""
+    pada saringan. Pemanggil menyaring sendiri sesudahnya. `hak` = `hak_roll.hitung` barang-barang ini yang sudah dihitung
+    pemanggil (dipakai juga untuk `pasokan_bebas.baris`, supaya keduanya dari satu keadaan)."""
     whmap = await warehouse_map()
     ids = [p for p in (product_ids or []) if p]
     q: Dict[str, Any] = {"product_id": {"$in": ids}} if ids else {}
@@ -172,14 +176,30 @@ async def segments(product_ids: Optional[Iterable[str]] = None) -> List[Dict[str
         s["makloon_reserved_qty"] = round(locked, 4)
         s["reserved_qty"] = round(s["reserved_qty"] - locked, 4)
         segs.append(s)
+    await _sisihkan_janji(segs, ids or None, hak)
     allocate_makloon(segs, await makloon_by_product_entity(ids or None))
     return segs
+
+
+async def _sisihkan_janji(segs: List[Dict[str, Any]], product_ids: Optional[List[str]], hak: Any = None) -> None:
+    """G5-B — barang yang sudah tiba untuk pesanan yang menunggu berpindah dari "Tersedia" ke "Dipesan" (`janji_qty`), pintu
+    yang sama dengan pencadangannya (`hak_roll`). Di ATP kekurangannya dihitung sesudah dikurangi jumlah ini."""
+    from services import hak_roll
+    janji = (hak or await hak_roll.hitung(product_ids)).per_gudang()
+    for s in segs:
+        qty, rolls = janji.get((s["product_id"], s["warehouse_id"], s["owner_entity_id"]), (0.0, 0))
+        n = s["janji_qty"] = round(min(qty, max(s["available_qty"], 0.0)), 4)
+        if n > 0:
+            rolls = min(rolls, s["available_rolls"])
+            s["available_qty"], s["reserved_qty"] = round(s["available_qty"] - n, 4), round(s["reserved_qty"] + n, 4)
+            s["available_rolls"] -= rolls
+            s["roll_counts"]["reserved_qty"] = int(s["roll_counts"].get("reserved_qty") or 0) + rolls
 
 
 def _empty_totals() -> Dict[str, float]:
     t = {f: 0.0 for f in BUCKET_FIELDS}
     t.update(available_rolls=0, on_hand_rolls=0, makloon_reserved_qty=0.0, makloon_locked_qty=0.0,
-             balance_available_qty=0.0)
+             balance_available_qty=0.0, janji_qty=0.0)
     return t
 
 
@@ -192,6 +212,7 @@ def sum_segments(segs: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
         t["makloon_reserved_qty"] += s.get("makloon_reserved_qty", 0.0)
         t["makloon_locked_qty"] += s.get("makloon_locked_qty", 0.0)
         t["balance_available_qty"] += s.get("balance_available_qty", 0.0)
+        t["janji_qty"] += s.get("janji_qty", 0.0)
         t["available_rolls"] += s.get("available_rolls", 0)
         t["on_hand_rolls"] += s.get("on_hand_rolls", 0)
         for k, v in (s.get("roll_counts") or {}).items():
@@ -560,14 +581,16 @@ async def atp_pair(product_id: str, segs: List[Dict[str, Any]], incoming: List[D
             else:
                 dem_local += float(rec.get("unassigned") or 0) + sum(
                     float(q or 0) for w, q in (rec.get("by_wh") or {}).items() if w in whs)
-    av_l = sum_segments(local_segs)["available_qty"]
-    av_g = sum_segments(glob_segs)["available_qty"]
+    tot_l, tot_g = sum_segments(local_segs), sum_segments(glob_segs)
+    av_l, av_g = tot_l["available_qty"], tot_g["available_qty"]
+    # G5-B — yang barangnya sudah tiba (di dalam "Dipesan") tidak dihitung menunggu lagi
+    dem_local, dem_glob = (round(max(d - t["janji_qty"], 0.0), 2) for d, t in ((dem_local, tot_l), (dem_glob, tot_g)))
     il = round(sum(r["qty"] for r in inc_local) + inbound(local_segs), 2)
     ig = round(sum(r["qty"] for r in inc_glob) + inbound(glob_segs), 2)
     return {"horizon_days": days,
-            "local": {"available": av_l, "incoming_in_horizon": il, "pending_demand": round(dem_local, 2),
+            "local": {"available": av_l, "incoming_in_horizon": il, "pending_demand": dem_local,
                       "atp": _atp.compute_atp(av_l, il, dem_local)},
-            "global": {"available": av_g, "incoming_in_horizon": ig, "pending_demand": round(dem_glob, 2),
+            "global": {"available": av_g, "incoming_in_horizon": ig, "pending_demand": dem_glob,
                        "atp": _atp.compute_atp(av_g, ig, dem_glob)}}
 
 
@@ -577,12 +600,13 @@ async def detail(product_id: str, scope: Dict[str, Any], visible_entity_ids: Opt
     akan datang, ATP. PT di luar `visible_entity_ids` tetap tampil sebagai ANGKA (tanpa dokumen roll/HPP).
     `sales` (G5-B) = tiga angka untuk yang berjualan (`services/stok_sales.py`)."""
     prod = await db.products.find_one({"id": product_id}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "base_unit": 1}) or {}
-    segs = await segments([product_id])
+    from services import hak_roll, pasokan_bebas, stok_sales
+    hak = await hak_roll.hitung([product_id])
+    segs = await segments([product_id], hak)
     wm = await warehouse_map()
     names = await entity_names()
-    from services import pasokan_bebas, stok_sales
-    incoming = await pasokan_bebas.baris([product_id], include_tentative=True)
-    _ = [r.pop("dijanjikan", None) for r in incoming]   # pesanan siapa: hanya untuk layar pesanan
+    incoming = await pasokan_bebas.baris([product_id], include_tentative=True, hak=hak)
+    _ = [r.pop(k, None) for r in incoming for k in ("dijanjikan", "kota_lain")]   # pesanan siapa: hanya untuk layar pesanan
     tot_g = sum_segments(segs)
     tot_l = sum_segments([s for s in segs if in_local(s, scope)])
     visible = set(visible_entity_ids or [])
@@ -714,6 +738,9 @@ def adjust_balance_row(b: Dict[str, Any], idx: Dict[tuple, Dict[str, Any]]) -> D
     b["counted"] = True
     b["makloon_reserved_qty"] = round(s.get("makloon_reserved_qty", 0.0), 2)
     b["makloon_locked_qty"] = round(s.get("makloon_locked_qty", 0.0), 2)
+    b["janji_qty"] = round(s.get("janji_qty", 0.0), 2)   # G5-B — sudah tiba untuk pesanan yang menunggu (di dalam "Dipesan")
+    if b["janji_qty"] > 0:
+        b["roll_count"] = int(s["available_rolls"])
     b["reserved_qty"] = round(s.get("reserved_qty", 0.0), 2)   # FIX-9 — kunci makloon pindah ke "Cadangan makloon"
     b["available_qty"] = round(max(s["available_qty"], 0.0), 2)
     return b

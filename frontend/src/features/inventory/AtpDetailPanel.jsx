@@ -87,6 +87,11 @@ export default function AtpDetailPanel({ productId, ownerEntityId }) {
               ))}
             </ul>
           )}
+          {data.janji_qty > 0 && (
+            <p data-testid={`sb-atp-janji-${productId}`} className="mt-1 text-[11px] text-kn-text-2">
+              {formatQty(data.janji_qty)} sudah tiba dan disimpan untuk pesanan di atas, jadi tidak dihitung lagi sebagai menunggu.
+            </p>
+          )}
         </div>
       </div>
 

@@ -61,6 +61,7 @@ async def build_supply_index(
     known_wh = await counted_warehouse_ids()
 
     supply: Dict[str, Dict[str, Any]] = {}
+    janji: Dict[tuple, float] = {}   # G5-B — sudah tiba untuk pesanan yang menunggu: bukan "Tersedia", tetapi menutup kekurangan di ATP
 
     def _seg(pid: str, eid: str, wid: str) -> Dict[str, Any]:
         prod = supply.setdefault(pid, {})
@@ -84,6 +85,8 @@ async def build_supply_index(
         oh = float(b.get("on_hand_qty", 0) or 0)
         in_inbound = float(b.get("in_transit_inbound_qty", 0) or 0)
         ent["available"] += avail; wh["available"] += avail
+        for k in ((pid, eid), (pid, eid, wid)):
+            janji[k] = janji.get(k, 0.0) + float(b.get("janji_qty") or 0)
         ent["reserved"] += rsv; wh["reserved"] += rsv
         ent["on_hand"] += oh; wh["on_hand"] += oh
         ent["incoming"] += in_inbound; wh["incoming"] += in_inbound
@@ -138,9 +141,10 @@ async def build_supply_index(
     bo_idx = await _atp.backorder_index(product_ids)
     for pid, ents in supply.items():
         for eid, ent in ents.items():
-            pending_ent = bo_idx.pending(pid, eid)
+            pending_ent = round(max(bo_idx.pending(pid, eid) - janji.get((pid, eid), 0.0), 0.0), 2)
             for wid, wh in ent["warehouses"].items():
-                pending_wh = bo_idx.pending(pid, eid, wid, include_unassigned=False)
+                # yang barangnya belum ada: kekurangan − yang sudah tiba untuk pesanan yang menunggu
+                pending_wh = round(max(bo_idx.pending(pid, eid, wid, include_unassigned=False) - janji.get((pid, eid, wid), 0.0), 0.0), 2)
                 wh["pending_demand"] = pending_wh
                 wh["atp"] = _atp.compute_atp(wh["available"], wh["incoming"], pending_wh)
                 for k in ("available", "reserved", "on_hand", "incoming", "committed"):

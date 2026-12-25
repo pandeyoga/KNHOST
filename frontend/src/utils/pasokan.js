@@ -9,6 +9,7 @@ import { formatDateShort, formatQty } from "./formatters";
 /** Pasokan yang bukan lagi (atau belum) punya tanggal datang (`kedatangan[].tahap`, `services/pasokan_bebas.py`). */
 export const TEKS_TAHAP = {
   periksa_mutu: "sudah tiba, menunggu periksa mutu", siap: "sudah tiba, menunggu dibagikan", setuju_ulang: "PO-nya diubah, menunggu persetujuan",
+  diproses: "sedang diterima gudang",
 };
 
 const bulat = (n) => Math.round(n * 100) / 100;

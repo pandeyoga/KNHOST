@@ -52,12 +52,14 @@ async def quarantine_breakdown(task_id: str, task_unit: str = "") -> Dict[str, A
 async def _consume_quarantine(
     qrolls: List[Dict[str, Any]], qty: float, target_status: str,
     owner: str, ref: Dict[str, Any], mov_type: str, extra_set: Optional[Dict[str, Any]] = None, op: str = "",
+    grades: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
     """Pindahkan `qty` dari roll quarantine (in-place list) → `target_status`.
     Split roll bila parsial. Catat movement. Return {moved_qty, rolls:[...]}.
 
     G7-T (KB-12) — `op` = id tetap keputusan ini: roll yang sudah dipindahkannya (proses mati di tengah) bertanda `qc_op`,
-    dihitung dan mutasinya dilengkapi, bukan dipindah lagi."""
+    dihitung dan mutasinya dilengkapi, bukan dipindah lagi.
+    `grades` = mutu per roll dari SPK (G5-B): ditulis bersama perpindahannya, supaya roll BS tidak sempat tersedia sebagai grade A."""
     remaining = round(float(qty), 2)
     moved_rolls: List[Dict[str, Any]] = []
 
@@ -80,7 +82,8 @@ async def _consume_quarantine(
             "source_document": ref.get("doc", ""),
             "timestamp": now_iso(),
         }}, upsert=True)
-        moved_rolls.append({"roll_id": moved_id, "lot": roll.get("lot", ""), "length": round(moved_len, 2)})
+        moved_rolls.append({"roll_id": moved_id, "lot": roll.get("lot", ""), "length": round(moved_len, 2),
+                            "parent_roll_id": roll["id"] if moved_id != roll["id"] else roll.get("parent_roll_id") or ""})
 
     if op:
         async for r in db.inventory_rolls.find({"qc_op.id": op}, {"_id": 0}):
@@ -97,6 +100,8 @@ async def _consume_quarantine(
         set_doc = {"status": target_status, "updated_at": now_iso()}
         if extra_set:
             set_doc.update(extra_set)
+        if (grades or {}).get(roll["id"]):
+            set_doc.update({"grade": grades[roll["id"]], "qc_grade": grades[roll["id"]]})
 
         def tanda(rid: str, panjang: float) -> Dict[str, Any]:
             return {"qc_op": {"id": op, "roll": rid, "len": panjang, "product_id": roll["product_id"]}} if op else {}
@@ -572,7 +577,7 @@ async def _apply_qc_decision(task, po, owner, qrolls, _grade_before, accept_qty,
                        "grade": accept_grade, "qc_grade": accept_grade,
                        "grade_source": "qc_inspection", "grade_updated_at": now_iso(),
                        "defects": list(defects or [])},
-            op=f"{op}_terima" if op else "")
+            op=f"{op}_terima" if op else "", grades=roll_grades)
         result["accepted_qty"] = acc["moved_qty"]
         result["accept_grade"] = accept_grade
         result.setdefault("roll_ids", []).extend(r["roll_id"] for r in acc.get("rolls", []) if r.get("roll_id"))

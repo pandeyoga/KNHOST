@@ -133,3 +133,13 @@ async def kunci_pesanan(order_ids: Union[str, Iterable[str]], aksi: str, *, tung
             penjaga.cancel()
         if milik:
             await db[KOLEKSI].delete_many({"_id": {"$in": list(milik)}, "token": token})
+            await _lanjutkan(milik)
+
+
+async def _lanjutkan(order_ids: Iterable[str]) -> None:
+    """G5-B — barang yang tiba selagi pesanannya dikunci diisikan begitu kuncinya lepas. Tidak pernah menggagalkan aksinya."""
+    from services.backorder_service import isi_yang_dilepas
+    try:
+        await isi_yang_dilepas(order_ids)
+    except Exception as exc:  # noqa: BLE001 — job "Barang Pending Siap" mengulang
+        logger.warning("[kunci_pesanan] pengisian yang tertunda belum jalan: %s", exc)
