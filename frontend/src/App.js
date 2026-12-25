@@ -51,7 +51,7 @@ function App() {
   const {
     activeView, setActiveView, activeNavId, setActiveNavId, wmsInitialTab, focusDoc, setFocusDoc,
     viewPreset, handleNavSelect, navigateTo, openDocument, lastFocusRef, backTo, goBack,
-  } = useAppNavigation({ role: user?.role, setSidebarOpen });
+  } = useAppNavigation({ role: user?.role, setSidebarOpen, onPindah: () => hp.pindah() });
   const [data, setData] = useState({ products: [], customers: [], orders: [], warehouses: [], metrics: {} });
   const [templates, setTemplates] = useState([]);
   const [users, setUsers] = useState([]);

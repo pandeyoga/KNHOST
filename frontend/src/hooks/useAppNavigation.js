@@ -9,6 +9,9 @@
  *   2. menyimpan PRESET layar (`{ view, nonce, ...preset }`) yang dibaca layar utama lewat
  *      `useViewPreset(view)` — preset dari alias, atau `opts.preset` dari tautan;
  *   3. tetap menulis `wmsInitialTab` (kontrak lama OperationsView) bila `tab` dikirim.
+ *   4. mengalihkan id KELOMPOK menu (hub, mis. `quality-hub`) ke tab pertama yang boleh dibuka: kelompok bukan layar, jadi
+ *      tanpa ini halamannya kosong (P1-E, Q-2);
+ *   5. memberi tahu tampilan HP bahwa layarnya berpindah (`onPindah`; P1-E, K-1).
  * Dulu notifikasi/drawer/banner memanggil `setActiveView` langsung → alias, preset & sorotan menu terlewat.
  *
  * PK-44 (IA-04, IA-11) — `openDocument` menurunkan menu yang disorot dari menu peran (`resolveDeepLinkTarget`, sama
@@ -18,7 +21,7 @@
  * menghapusnya. Tautan kartu angka memakai `go(view, { preset: { from: { view } } })`.
  */
 import { useRef, useState } from "react";
-import { defaultNavIdForRole, defaultViewForRole, resolveDeepLinkTarget } from "../config/navigationConfig";
+import { defaultNavIdForRole, defaultViewForRole, HUB_TABS, resolveDeepLinkTarget } from "../config/navigationConfig";
 import { PAGE_META } from "../config/navMeta";
 import { aliasTarget, resolveAlias } from "../config/viewAliases";
 import { openLogistics } from "../features/logistics/logisticsDeepLink";
@@ -27,7 +30,7 @@ import { openTrace } from "../features/documents/trace/traceDeepLink";
 /** Nama pendek layar untuk bilah kembali: judul halaman tanpa keterangan ("Jejak Dokumen (Relasi …)" → "Jejak Dokumen"). */
 export const originLabel = (view) => String(PAGE_META[view]?.title || view || "").split(/\s+[(·—]/)[0].trim();
 
-export default function useAppNavigation({ role, setSidebarOpen }) {
+export default function useAppNavigation({ role, setSidebarOpen, onPindah }) {
   const [activeView, setActiveView] = useState(() => {
     const saved = JSON.parse(localStorage.getItem("kn_user") || "null");
     return saved ? defaultViewForRole(saved.role) : "sales";
@@ -49,6 +52,11 @@ export default function useAppNavigation({ role, setSidebarOpen }) {
   // ─── Navigation handler: receives { navId, view, tab } from grouped Sidebar ───
   // `opts.preset` (opsional) = preset eksplisit dari tautan; bila kosong dipakai preset alias.
   const handleNavSelect = (navId, view, tab, opts = {}) => {
+    onPindah?.();
+    const minta = view || navId;
+    const kelompok = navId !== "home" && HUB_TABS[minta] && !HUB_TABS[minta].some((t) => t.view === minta) && !resolveAlias(minta);
+    const pertama = kelompok ? resolveDeepLinkTarget(minta, role) : null;
+    if (pertama) { navId = pertama.navId; view = pertama.view; tab = tab || pertama.tab; }
     if (navId === "home") {
       setActiveView(defaultViewForRole(role));
       setActiveNavId(defaultNavIdForRole(role));
