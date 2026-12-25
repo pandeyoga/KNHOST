@@ -388,6 +388,7 @@ _TANPA_NILAI = "badan bebas tanpa uang atau atribut stok (keputusan, alasan, nam
 POST_BUKAN_TIMPA = {
     **dict.fromkeys(("/api/contra-bons/{cb_id}/decide", "/api/contra-bons/{cb_id}/deductions", "/api/contra-bons/{cb_id}/pay", "/api/interco/charges/{charge_id}/settle",
                      "/api/interco/loans/{loan_id}/repay", "/api/makloon-orders/{mko_id}/claim", "/api/makloon-orders/{mko_id}/steps/{seq}/service-invoice",
+                     "/api/repair-orders/{ro_id}/service-invoice",
                      "/api/purchase-orders/{po_id}/pay", "/api/sales-orders/{order_id}/payment-reports", "/api/sales-orders/{order_id}/request-special-price",
                      "/api/sales-returns/{return_id}/compensation", "/api/supplier-prepayments/{ump_id}/forfeit", "/api/supplier-prepayments/{ump_id}/return",
                      "/api/credit-notes/{cn_id}/finance-review"), _UANG_BARU),

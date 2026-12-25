@@ -308,7 +308,8 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   `scripts/guardrails/verify_simpan_usang.py` (daftar BELUM hanya boleh mengecil). Uji: `tests_mem/test_GB_P1-C_*.py`.
 - **INV-CASH-03 — uang yang batal mundur di semua tempat, tepat sekali.** Batal kas hanya lewat `services/kas_void_klaim.py`; kas yang sudah
   cocok dengan mutasi bank tidak bisa dibatalkan. Saldo (titipan, uang muka) berkurang dulu, baru kas atau pelunasannya ditulis. Kelebihan bayar pemasok yang
-  sudah jadi uang muka ikut ditarik lewat `services/uang_muka_mundur.py`; sudah dipakai = 409. Pemeriksa:
+  sudah jadi uang muka ikut ditarik lewat `services/uang_muka_mundur.py`; sudah dipakai = 409. Batal retur menahan kas
+  pengembaliannya sebelum jurnalnya dibalik; kas yang sudah cocok dengan mutasi bank menolak batalnya. Pemeriksa:
   `scripts/guardrails/verify_uang_mundur.py`. Uji: `tests_mem/test_GB_P1-F_*.py`.
 - **INV-BARIS-01 — barang yang sama di dua baris pesanan dihitung per baris.** Kirim, tagih, jurnal, dan pajak memakai tanda baris (`line_id`), bukan
   hanya `product_id`. Porsi satu kiriman lewat `porsi_kiriman`. Pemeriksa: `scripts/guardrails/verify_baris_pesanan.py`. Uji:
