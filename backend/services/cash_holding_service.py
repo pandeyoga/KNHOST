@@ -363,6 +363,7 @@ async def terima_setoran(dep_id: str, actor: Dict[str, Any], account_id: str) ->
     from services import atomic_claim as _saga
     from services import cash_ledger
     from services import gl_service as gl
+    from services import niat
     d = await _setoran(dep_id)
     # ── PERIKSA (tanpa tulisan) ──
     if d.get("status") != DIAJUKAN:
@@ -390,7 +391,8 @@ async def terima_setoran(dep_id: str, actor: Dict[str, Any], account_id: str) ->
         titipan[h["id"]] = h
     # ── NIAT ──
     lk = await _saga.claim("cash_deposits", dep_id, "cash_deposit_receive", precondition={"status": DIAJUKAN},
-                           actor=(actor or {}).get("name") or "", detail=PESAN_DIPUTUS)
+                           actor=(actor or {}).get("name") or "", detail=PESAN_DIPUTUS,
+                           niat={"account_id": rek["account_id"], "pelaku": niat.pelaku(actor)})
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
     try:
         kas_id = cash_ledger.cash_id("cash_deposit", dep_id, "in")
@@ -427,7 +429,7 @@ async def terima_setoran(dep_id: str, actor: Dict[str, Any], account_id: str) ->
         except cash_ledger.CashPostingError as exc:
             kas, gl_status, gl_error = exc.txn, "failed", exc.error[:300]
         # ── SELESAI ──
-        await db.cash_deposits.update_one({"id": dep_id}, _saga.finish_set({
+        await db.cash_deposits.update_one({"id": dep_id}, {"$set": {
             "status": DITERIMA, "account_id": rek["account_id"],
             "account_snapshot": {"name": rek["account"].get("name") or "",
                                  "bank_name": rek["account"].get("bank_name") or "",
@@ -436,12 +438,27 @@ async def terima_setoran(dep_id: str, actor: Dict[str, Any], account_id: str) ->
             "received_at": now_iso(), "cash_txn_id": (kas or {}).get("id") or kas_id,
             "gl_status": gl_status, "gl_error": gl_error,
             "journal_entry_id": (kas or {}).get("journal_entry_id") or "",
-            "receive_intent.status": "done", "receive_intent.done_at": now_iso(), "updated_at": now_iso()}))
+            "receive_intent.status": "done", "receive_intent.done_at": now_iso(), "updated_at": now_iso()}})
+        await _sesudah_diterima(d, actor)
     finally:
         await _saga.release("cash_deposits", dep_id, token)
+    return _bentuk_setoran(await _setoran(dep_id))
+
+
+async def _sesudah_diterima(d: Dict[str, Any], actor: Dict[str, Any]) -> None:
     await _lepas_titipan_pelanggan(d)
     await _buka_tahan_sesudah_setor(d, actor)
-    return _bentuk_setoran(await _setoran(dep_id))
+
+
+async def lanjutkan_terima(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:
+    """G7-T3 — pelanjut `cash_deposit_receive`: titipan yang sudah naik tidak naik lagi dan kasnya tetap satu."""
+    from services import niat
+
+    async def kerja(d: Dict[str, Any], n: Dict[str, Any]) -> Any:
+        if d.get("status") == DITERIMA:
+            return await _sesudah_diterima(d, n["pelaku"])
+        return await terima_setoran(d["id"], n["pelaku"], n["account_id"])
+    return await niat.teruskan("cash_deposits", doc, "cash_deposit_receive", kerja)
 
 
 async def _lepas_titipan_pelanggan(dep: Dict[str, Any]) -> None:

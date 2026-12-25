@@ -921,6 +921,7 @@ async def bayar(doc_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> 
     from services import atomic_claim as _saga
     from services import cash_ledger
     from services import gl_service as gl
+    from services import niat
     from services import petty_expense_service as pes
     doc = await _ambil(doc_id)
     h = doc.get("hutang") or {}
@@ -956,7 +957,8 @@ async def bayar(doc_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> 
     lk = await _saga.claim(COLL, doc_id, "reimbursement_bayar",
                            precondition={"status": DISETUJUI, "hutang.status": status_hutang},
                            actor=(actor or {}).get("name") or "",
-                           detail=f"Klaim {_nomor(doc)} sedang diproses atau sudah berubah. Muat ulang.")
+                           detail=f"Klaim {_nomor(doc)} sedang diproses atau sudah berubah. Muat ulang.",
+                           niat={"account_id": rek["account_id"], "tanggal": tanggal, "pelaku": niat.pelaku(actor)})
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
     kunci_rek, rek_kk, saldo_peringatan = "", "", ""
     try:
@@ -995,6 +997,21 @@ async def bayar(doc_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> 
         finally:
             await pes.lepas_kunci_rekening(rek_kk, kunci_rek)
     return await rincian(doc_id)
+
+
+async def lanjutkan(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:
+    """G7-T3 — pelanjut Bayar, Anulir, dan jurnal pembaliknya. Kas bayar ber-id tetap dan pembaliknya tepat sekali."""
+    from services import atomic_claim as _saga
+    from services import niat
+    aksi = doc[_saga.LOCK]["action"]
+
+    async def kerja(d: Dict[str, Any], n: Dict[str, Any]) -> Any:
+        if aksi == "reimbursement_bayar":
+            return await bayar(d["id"], n, n["pelaku"])
+        if d.get("status") == DIANULIR:   # tinggal jurnal pembaliknya, di bawah kunci yang sama
+            return await ulang_pembalik(d["id"], n["pelaku"], http=True, aksi=aksi)
+        return await anulir(d["id"], n["alasan"], n["pelaku"])
+    return await niat.teruskan(COLL, doc, aksi, kerja)
 
 
 async def _kas_bayar_terbit(doc_id: str) -> bool:
@@ -1041,6 +1058,7 @@ async def anulir(doc_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, A
          tepat sekali (`ulang_pembalik`)."""
     from services import atomic_claim as _saga
     from services import gl_service as gl
+    from services import niat
     from services.posting_registry import tanggal_pembalik
     teks = (alasan or "").strip()
     if len(teks) < ALASAN_MIN:
@@ -1068,7 +1086,7 @@ async def anulir(doc_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, A
                                          "gl_status": {"$ne": "pending"}},
                            actor=(actor or {}).get("name") or "",
                            detail=f"Klaim {_nomor(doc)} sedang diproses atau sudah berubah (mungkin baru dibayar). "
-                                  "Muat ulang.")
+                                  "Muat ulang.", niat={"alasan": teks, "pelaku": niat.pelaku(actor)})
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
     try:
         await _boleh_anulir_gaji(lk)
@@ -1100,21 +1118,24 @@ async def _jurnal_pembalik(doc_id: str, actor: Dict[str, Any], alasan: str, tgl:
         raise_on_fail=raise_on_fail)
 
 
-async def ulang_pembalik(doc_id: str, actor: Dict[str, Any], *, http: bool = False) -> Dict[str, Any]:
+async def ulang_pembalik(doc_id: str, actor: Dict[str, Any], *, http: bool = False,
+                         aksi: str = "reimbursement_pembalik") -> Dict[str, Any]:
     """G5-C R2 (N3) — klaim `dianulir` yang jurnal pembaliknya belum terbit (`anulir_gl_status` pending/failed):
     diterbitkan lagi di bawah klaim dokumen, tepat sekali (`reverse_document` idempoten). Jalur Posting Gagal
     (`http=False`: gagal → melempar) dan Anulir lagi (`http=True`: gagal → rincian bertanda `failed`)."""
     from services import atomic_claim as _saga
+    from services import niat
     from services.posting_registry import tanggal_pembalik
     doc = await _ambil(doc_id)
     if doc.get("status") != DIANULIR or doc.get("anulir_gl_status") not in ("pending", "failed"):
         if http:
             return await rincian(doc_id)
         raise RuntimeError("Klaim reimbursement ini tidak menunggu jurnal pembalik.")
-    lk = await _saga.claim(COLL, doc_id, "reimbursement_pembalik",
+    lk = await _saga.claim(COLL, doc_id, aksi,
                            precondition={"status": DIANULIR, "anulir_gl_status": {"$in": ["pending", "failed"]}},
                            actor=(actor or {}).get("name") or "",
-                           detail=f"Klaim {_nomor(doc)} sedang diproses atau sudah berubah. Muat ulang.")
+                           detail=f"Klaim {_nomor(doc)} sedang diproses atau sudah berubah. Muat ulang.",
+                           niat={"alasan": doc.get("alasan_anulir") or "anulir klaim", "pelaku": niat.pelaku(actor)})
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
     try:
         await _jurnal_pembalik(doc_id, actor, lk.get("alasan_anulir") or "anulir klaim",
