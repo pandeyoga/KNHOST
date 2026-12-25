@@ -131,9 +131,9 @@ async def test_ganti_seluruh_dokumen_ikut_mencatat(aplikasi, sebagai):
     sebagai("Rina")
     i = await _isi("makloon_orders", id=_id("mko"), mko_number="MKO-1", status="partially_received", created_at=LAMA)
     dok = await db.makloon_orders.find_one({"id": i}, {"_id": 0})
-    assert (await pintu_status.ganti("makloon_orders", {"id": i}, {**dok, "a": 1})).modified_count == 1
+    assert (await pintu_status.ganti("makloon_orders", {"id": i}, {**dok, "a": 1}, tanpa_syarat=UJI_CATATAN)).modified_count == 1
     assert (await pintu_status.ganti("makloon_orders", {"id": i}, {**dok, "status": "completed"}, tanpa_syarat=UJI_CATATAN)).modified_count == 1
-    assert (await pintu_status.ganti("makloon_orders", {"id": "tidak_ada"}, {**dok})).matched_count == 0
+    assert (await pintu_status.ganti("makloon_orders", {"id": "tidak_ada"}, {**dok}, tanpa_syarat=UJI_CATATAN)).matched_count == 0
     assert _baris(await _riwayat("makloon_order", i)) == [("partially_received", "completed", "Rina")]
     assert "a" not in await db.makloon_orders.find_one({"id": i}), "isinya diganti utuh, bukan ditambal"
 
