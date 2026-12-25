@@ -2743,6 +2743,7 @@ async def set_step_partner(mko_id: str, seq: int, *, makloon_id: str, contract_i
                       "tariff_base_equivalent": {"qty": plan["qty_base"], "uom": plan["base_uom"],
                                                  "amount": plan["amount"]},
                       "tariff": plan["amount"]})
+    dibaca = {k: order.get(k) for k in ("status", "updated_at")}   # G2-C — langkahnya ditulis utuh: hanya dari order yang tadi dibaca
     step.update(patch)
     if contract and not keep_borongan and str(contract.get("tariff_basis") or "").lower() == "lot":
         grp = [st for st in order["steps"] if st.get("contract_id") == contract["id"]]
@@ -2754,7 +2755,7 @@ async def set_step_partner(mko_id: str, seq: int, *, makloon_id: str, contract_i
     note = f"Langkah {seq}: mitra {mk.get('name')}" + (f" · kontrak {patch['contract_number']}"
                                                          if patch["contract_number"] else "") + f" oleh {actor_name}"
     res = await pintu_status.tulis("makloon_orders",
-        {"id": mko_id, "saga_lock": {"$exists": False}, "steps": {"$elemMatch": {"seq": int(seq), "status": "pending"}}},
+        {"id": mko_id, **dibaca, "saga_lock": {"$exists": False}, "steps": {"$elemMatch": {"seq": int(seq), "status": "pending"}}},
         {"$set": {"steps": order["steps"], "costing": order.get("costing"), "status": old_status,
                   "planned_service_cost": order["planned_service_cost"], "updated_at": now_iso()},
          "$push": {"timeline": {"at": now_iso(), "event": "partner_set", "note": note}}})

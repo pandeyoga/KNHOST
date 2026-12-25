@@ -343,8 +343,8 @@ async def repay(loan_id: str, actor: Dict[str, Any], amount: float, note: str = 
     if amount <= EPS:
         raise LoanError("Nominal angsuran harus lebih dari 0.")
     if sisa_dilihat is not None and abs(float(sisa_dilihat) - out) > EPS:
-        raise LoanConflict(f"Sisa pinjaman sudah berubah menjadi {rupiah(out)} karena ada angsuran lain. Muat ulang, lalu pastikan "
-                           "angsuran ini belum tercatat.")
+        raise LoanConflict(f"Sisa pinjaman sudah berubah menjadi {rupiah(out)} karena ada angsuran lain. Pastikan "
+                           "angsuran ini belum tercatat, lalu catat lagi bila memang belum.")
     if amount > out + EPS:
         raise LoanError(f"Angsuran {rupiah(amount)} melebihi sisa pinjaman ({rupiah(out)}).")
     seq = max([len(doc.get("repayments") or []), *(int(r.get("seq") or 0) for r in doc.get("repayments") or [])]) + 1

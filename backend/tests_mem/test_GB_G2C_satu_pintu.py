@@ -139,7 +139,12 @@ async def test_bayar_sample_data_lama_yang_buntu_bisa_diteruskan(db, aplikasi):
 
 # ── 3. Pinjaman antar-PT ─────────────────────────────────────────────────────────────────────────────────────────────
 async def _pinjaman(cair=False):
+    from schemas_finance import BankAccountCreate
+    from services import bank_service, interco_money_service
     from services import interco_loan_service as pj
+    for pt in (E, F):   # uang antar-PT selalu lewat rekening bank kedua PT
+        if not await interco_money_service.default_cash_account(pt):
+            await bank_service.create_account(BankAccountCreate(name=f"Bank {pt}", account_type="bank", entity_id=pt, opening_balance=0), AKTOR)
     p = await pj.create({"lender_entity_id": F, "borrower_entity_id": E, "principal": 1_000_000, "purpose": "uji putaran tiga"}, AKTOR)
     if cair:
         await pj.disburse(p["lender"]["id"], AKTOR)
@@ -267,11 +272,10 @@ async def _hasil_klaim(db, i):
 
 @pytest.mark.parametrize("putus_di", ["sebelum_potong", "sesudah_potong", "sesudah_jurnal"])
 async def test_klaim_potong_bon_diulang_tidak_memotong_lagi(db, aplikasi, monkeypatch, putus_di):
-    from services import gl_service
     from services import makloon_claim_service as mc
     i = await _makloon(db, f"mko_ulang_{putus_di}")
     kelas, sudah = type(db.users), []
-    asli_potong, asli_jurnal, asli_simpan = kelas.find_one_and_update, gl_service.post_journal, mc._save
+    asli_potong, asli_jurnal, asli_simpan = kelas.find_one_and_update, mc.gl.post_makloon_claim, mc._save
 
     async def potong(diri, saring, *a, **k):
         if diri.name == "vendor_bills" and putus_di == "sebelum_potong" and not sudah:
@@ -291,7 +295,7 @@ async def test_klaim_potong_bon_diulang_tidak_memotong_lagi(db, aplikasi, monkey
             raise RuntimeError("terhenti")
         return await asli_simpan(*a, **k)
     monkeypatch.setattr(kelas, "find_one_and_update", potong)
-    monkeypatch.setattr(gl_service, "post_journal", jurnal)
+    monkeypatch.setattr(mc.gl, "post_makloon_claim", jurnal)
     monkeypatch.setattr(mc, "_save", simpan)
     with pytest.raises(Exception):   # noqa: B017 — sebabnya boleh dibungkus
         await mc.approve_claim(i, 1, actor_name="Penyetuju", actor_id="usr_setuju", actor_role="admin")
@@ -344,14 +348,14 @@ async def test_harga_yang_dinonaktifkan_tidak_hidup_lagi(db, aplikasi):
 # ── 7. Yang kalah selalu 409, dan melihat keadaan yang sudah berubah ─────────────────────────────────────────────────
 async def test_masukan_pelanggan_selesai_dua_kali_hitungannya_turun_sekali(klien, db, kepala_admin, sela):  # noqa: F811
     i = await _pesanan(db, "so_fb", feedback_open_count=1)
-    await db.customer_feedback.insert_one(_dok("cf_1", order_id=i, status="open", title="uji", severity="low", category="lainnya", timeline=[]))
+    await db.customer_feedbacks.insert_one(_dok("cf_1", order_id=i, status="open", title="uji", severity="low", category="lainnya", timeline=[]))
     isi = {"status": "resolved", "resolution": "sudah diganti", "dari": "open"}
-    sela("customer_feedback", "cf_1", {"$set": {"status": "resolved"}})
+    sela("customer_feedbacks", "cf_1", {"$set": {"status": "resolved"}})
     r = await klien.patch("/api/customer-feedback/cf_1", headers=kepala_admin, json=isi)
     assert r.status_code == 409 and (await _so(db, i))["feedback_open_count"] == 1, r.text
     r = await klien.patch("/api/customer-feedback/cf_1", headers=kepala_admin, json=isi)
     assert r.status_code == 409 and "Muat ulang" in _pesan(r), "status di layar sudah basi"
-    await db.customer_feedback.update_one({"id": "cf_1"}, {"$set": {"status": "open"}})
+    await db.customer_feedbacks.update_one({"id": "cf_1"}, {"$set": {"status": "open"}})
     for kode in (200, 409):
         assert (await klien.patch("/api/customer-feedback/cf_1", headers=kepala_admin, json=isi)).status_code == kode
     assert (await _so(db, i))["feedback_open_count"] == 0
