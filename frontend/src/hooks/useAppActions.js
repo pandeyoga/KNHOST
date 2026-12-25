@@ -631,8 +631,8 @@ export function useAppActions(state) {
       const errs = response.data.errors || [];
       const errText = errs.length ? ` ${errs.slice(0, 3).join("; ")}${errs.length > 3 ? "; dan lainnya" : ""}` : "";
       setNotice(`${dry_run ? "Pratinjau" : "Hasil"} impor ${subjekImpor(resource)}: ${ringkasImpor(response.data)}.${errText}`);
-      if (dry_run) return response.data;
-      await loadAll();
+      if (!dry_run) await loadAll();
+      return response.data;
     } catch (error) {
       setNotice(adminErrorText(error, `Impor ${subjekImpor(resource)} gagal.`));
     }

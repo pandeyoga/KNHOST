@@ -124,7 +124,7 @@ export default function AdminView({
   const [lineFilter, setLineFilter] = useState("");
   const [importFile, setImportFile] = useState(null);
   const [importPreview, setImportPreview] = useState(null);
-  const [importLoading, setImportLoading] = useState(false);
+  const [importLoading, setImportLoading] = useState("");
 
   // Sub-fase 1.13 — helper form produk (uom_conversions + create/edit)
   const resetProductForm = () => { setProduct(emptyProduct); setEditingProductId(null); setProductError(""); };
@@ -218,12 +218,11 @@ export default function AdminView({
   const daftar = { products: prodList, customers: custList }[tab] || null;   // daftar berhalaman tab ini
   const visibleRecords = tab === "products" ? prodList.items : tab === "customers" ? custRows : [];
 
-  const handleDryRunImport = async () => {
+  const jalankanImpor = async (coba) => {   // hasilnya tetap di panel ini, juga sesudah disimpan (baris yang ditolak terbaca)
     if (!importFile) return;
-    setImportLoading(true);
-    const result = await onImportMaster(currentResource, importFile, true);
-    setImportPreview(result);
-    setImportLoading(false);
+    setImportLoading(coba ? "periksa" : "simpan");
+    setImportPreview(await onImportMaster(currentResource, importFile, coba) || null);
+    setImportLoading("");
   };
   return (
     <div data-testid="admin-view">
@@ -238,7 +237,7 @@ export default function AdminView({
         </div>
         <div className="px-3 pb-2">
           <DesktopOnlyNotice testId="settings-desktop-notice" what="Pengaturan" />
-          <PageTabs testId="admin-tabs" tabTestId={(id) => `admin-tab-${id}-button`} value={tab} onChange={setTab}
+          <PageTabs testId="admin-tabs" tabTestId={(id) => `admin-tab-${id}-button`} value={tab} onChange={(t) => { setTab(t); setImportFile(null); setImportPreview(null); }}
             ariaLabel="Tab master data" tabs={tabs.map(([id, label]) => ({ key: id, label }))} />
         </div>
       </section>
@@ -324,10 +323,10 @@ export default function AdminView({
                 <p><b>Memperbarui produk</b> — isi <b>sku</b> dengan kode produk sekarang atau kode lamanya; kodenya tidak berubah. Cukup isi kolom yang mau diganti. Status dan foto dari galeri tidak bisa diganti lewat impor. SKU yang tidak dikenal ditolak (tidak membuat produk baru).</p>
               </div>
             )}
-            <input data-testid="admin-import-file-input" className="field" type="file" accept=".csv,.xlsx" onChange={(e) => setImportFile(e.target.files?.[0] || null)} />
+            <input key={currentResource} data-testid="admin-import-file-input" className="field" type="file" accept=".csv,.xlsx" onChange={(e) => { setImportFile(e.target.files?.[0] || null); setImportPreview(null); }} />
             <div className="flex flex-wrap gap-1.5">
-              <button data-testid="admin-dry-run-button" className="secondary-button" disabled={importLoading || !importFile} onClick={handleDryRunImport}>{importLoading ? "Memeriksa…" : "Pratinjau"}</button>
-              <button data-testid="admin-import-button" className="secondary-button" disabled={!importFile} onClick={() => { onImportMaster(currentResource, importFile, false); setImportPreview(null); }}>Impor</button>
+              <button data-testid="admin-dry-run-button" className="secondary-button" disabled={!!importLoading || !importFile} onClick={() => jalankanImpor(true)}>{importLoading === "periksa" ? "Memeriksa…" : "Pratinjau"}</button>
+              <button data-testid="admin-import-button" className="secondary-button" disabled={!!importLoading || !importFile} onClick={() => jalankanImpor(false)}>{importLoading === "simpan" ? "Menyimpan…" : "Impor"}</button>
               <button data-testid="admin-export-csv-button" className="secondary-button" onClick={() => onExportMaster(currentResource, "csv")}>Ekspor CSV</button>
               {tab === "products" && (
                 <button data-testid="admin-export-yarn-button" className="secondary-button" title="Katalog benang + kode versi supplier — untuk dibagikan ke pabrik"
@@ -336,7 +335,7 @@ export default function AdminView({
             </div>
             {importPreview && (
               <div data-testid="import-preview-result" className="rounded-md border border-[#EFF0F2] bg-white p-2 text-[11.5px]">
-                <p className="mb-1 font-bold">Pratinjau {importPreview.total} baris: <span data-testid="import-preview-ringkas">{ringkasImpor(importPreview)}</span></p>
+                <p className="mb-1 font-bold">{importPreview.dry_run ? "Pratinjau" : "Hasil impor"} {importPreview.total} baris: <span data-testid="import-preview-ringkas">{ringkasImpor(importPreview)}</span></p>
                 <HasilImpor data={importPreview} testId="import-ubah" />
                 {(importPreview.errors || []).length > 0 && (
                   <div className="mt-1 max-h-24 overflow-auto">
@@ -344,7 +343,7 @@ export default function AdminView({
                     {(importPreview.errors || []).map((e, i) => <p key={i} className="text-red-600 text-[10.5px]">{e}</p>)}
                   </div>
                 )}
-                <button data-testid="confirm-import-button" className="mt-1 primary-button text-[11px]" onClick={() => { onImportMaster(currentResource, importFile, false); setImportPreview(null); }}>Simpan impor ini</button>
+                {importPreview.dry_run && <button data-testid="confirm-import-button" className="mt-1 primary-button text-[11px]" disabled={!!importLoading} onClick={() => jalankanImpor(false)}>{importLoading === "simpan" ? "Menyimpan…" : "Simpan impor ini"}</button>}
               </div>
             )}
           </div>}
