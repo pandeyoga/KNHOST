@@ -47,7 +47,7 @@ async def barang(db, aplikasi):
 
 async def _checkout(klien, h, toko, barang):
     r = await klien.post("/api/sales-orders", headers=h, json={
-        "customer_id": toko, "entity_id": KSC, "allow_backorder": True,
+        "customer_id": toko["id"], "shipping_address_id": f"addr_{toko['id']}", "entity_id": KSC, "allow_backorder": True,
         "items": [{"product_id": p, "quantity": 70, "unit": "yard", "base_quantity": 70} for p in barang]})
     assert r.status_code == 200, r.text
     return r.json()
