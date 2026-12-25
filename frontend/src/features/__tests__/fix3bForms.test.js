@@ -32,7 +32,7 @@ async function mount(el) {
 }
 const typeInto = async (el, v) => {
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, v);
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, v);
     el.dispatchEvent(new Event("input", { bubbles: true }));
   });
 };
@@ -80,12 +80,17 @@ test("cek muat: hasil EPC manual bukan bukti, reader gate tidak sehat tampil, se
     by_warehouse: [], rfid_simulation: false, untagged_rolls: [], gate_out_primary: false,
     gate_out_reason: "Reader gate OUT tidak sehat (DEV-1: Laporan terakhir 900 detik lalu) — cek muat handheld kembali WAJIB." } }));
   const host = await mount(<LoadingCheckPanel orderId="so1" warehouseId="wh1" soNumber="SO-1" />);
-  expect(q(host, "lc-last-result").textContent).toContain("bukan bukti fisik");
+  expect(q(host, "lc-last-result").textContent).toContain("hanya diketik");
+  expect(q(host, "lc-last-result").textContent).toContain("Belum terbukti");
   expect(q(host, "lc-gate-unhealthy").textContent).toContain("WAJIB");
   axios.post.mockImplementation(() => Promise.resolve({ data: { id: "rvs1", expected: [], untagged: [], status: "open" } }));
   await act(async () => { q(host, "lc-start").click(); });
   await flush();
-  expect(q(host, "lc-scan").textContent).toContain("manual");
+  expect(q(host, "lc-scan").textContent).toContain("Catat kode tag");
+  await typeInto(q(host, "lc-input"), "TAG1");   // kode yang diketik dikirim sebagai "manual", bukan sebagai pindaian alat
+  await act(async () => { q(host, "lc-scan").click(); });
+  await flush();
+  expect(axios.post.mock.calls.some(([url, body]) => url.includes("/rvs1/") && body?.source === "manual")).toBe(true);
   const cancelBtn = q(host, "lc-cancel");
   expect(cancelBtn.disabled).toBe(true);
   await typeInto(q(host, "lc-cancel-reason"), "salah mulai sesi");

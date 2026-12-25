@@ -225,6 +225,15 @@ async def catat(collection: str, doc: Dict[str, Any], **langkah: Any) -> None:
                                     {"$set": {f"{LOCK}.langkah.{k}": v for k, v in langkah.items()}})
 
 
+async def rencanakan(collection: str, doc: Dict[str, Any], rencana: Dict[str, Any]) -> None:
+    """G7-T3 — simpan rencana lengkap di kunci `doc` SEBELUM perubahan pertama (`niat.teruskan_rencana` meneruskannya). Kuncinya
+    sudah bukan milik pemanggil → 409, belum ada yang berubah."""
+    res = await db[collection].update_one({"id": doc["id"], f"{LOCK}.token": doc[LOCK]["token"]}, {"$set": {f"{LOCK}.langkah.rencana": rencana}})
+    if not res.matched_count:
+        await tolak_kalah(collection, doc["id"])
+    doc[LOCK].setdefault("langkah", {})["rencana"] = rencana
+
+
 async def mark_failed(collection: str, doc_id: str, error: str, token: str = "") -> None:
     """Saga gagal SESUDAH klaim: kunci dibiarkan (agar tidak ditulis dua kali) + alasan tercatat."""
     await db[collection].update_one(

@@ -135,11 +135,10 @@ export const RETURN_STATUS_LABEL = {
   cancelled: "Dibatalkan",
 };
 
-export const RETURN_STATUS_CLASS = {
-  draft: "bg-kn-neutral-soft text-kn-text-2",
-  approved: "bg-kn-action-soft text-kn-action",
-  completed: "bg-kn-neutral-soft text-kn-success-text",
-  cancelled: "bg-kn-neutral-soft text-kn-text-2",
+/** Nada dan ikon lencana status retur antar-PT (untuk `StatusBadge`). */
+export const RETURN_STATUS_LOOK = {
+  draft: { tone: "neutral", icon: "draft" }, approved: { tone: "info", icon: "dot" },
+  completed: { tone: "success", icon: "check" }, cancelled: { tone: "neutral", icon: "x" },
 };
 
 export const RETURN_STATUS_FILTERS = [

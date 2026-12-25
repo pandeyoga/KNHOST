@@ -9,6 +9,7 @@ import KNSelect from "../../components/KNSelect";
 import { Isian } from "./daftarBagian";
 import GroupEntityBadge, { isGroupEntityPartner } from "../../components/GroupEntityBadge";
 import ProductSelect from "../../components/ProductSelect";
+import PageTabs from "../../components/PageTabs";
 
 /**
  * RFQCreateModal (Fase 6.1) — buat RFQ dari PR approved atau manual,
@@ -102,12 +103,10 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
         <div className="space-y-3">
           {/* UAT 24 Okt (audit UI tahap 2) — G4-06: pemilih sumber memakai tab standar (bukan
               segmented #0058CC buatan sendiri). G4-03: grid 1 kolom di HP. */}
-          <div className="tab-bar !mb-0" role="tablist" aria-label="Asal barang RFQ">
-            <button type="button" role="tab" aria-selected={source === "manual"} data-testid="rfq-source-manual"
-              onClick={() => setSource("manual")} className={`tab-button ${source === "manual" ? "active" : ""}`}>Pilih barang</button>
-            <button type="button" role="tab" aria-selected={source === "pr"} data-testid="rfq-source-pr"
-              onClick={() => setSource("pr")} className={`tab-button ${source === "pr" ? "active" : ""}`}>Dari permintaan disetujui</button>
-          </div>
+          <PageTabs value={source} onChange={setSource} ariaLabel="Asal barang RFQ" className="!mb-0" tabs={[
+            { key: "manual", label: "Pilih barang", testId: "rfq-source-manual" },
+            { key: "pr", label: "Dari permintaan disetujui", testId: "rfq-source-pr" },
+          ]} />
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Isian label="Judul"><input data-testid="rfq-title-input" value={title} onChange={(e) => setTitle(e.target.value)} className="field" placeholder="Boleh kosong, contoh: kain triwulan 1" /></Isian>

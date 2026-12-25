@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
-import { Download, Loader2, RefreshCw, Scale } from "lucide-react";
+import { Download, RefreshCw, Scale } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
-import { formatCurrency, formatQty } from "../../../utils/formatters";
-import KNSelect from "../../../components/KNSelect";
-import KNDatePicker from "@/components/KNDatePicker";
-import { MetricRow, PageHeader } from "../../../components/ListPageParts";
+import { formatCurrency, formatDate, formatQty } from "../../../utils/formatters";
+import Button, { IconButton } from "../../../components/Button";
+import DateRangeFilter from "../../../components/DateRangeFilter";
+import ErrorNotice from "../../../components/ErrorNotice";
+import FilterSelect from "../../../components/FilterSelect";
+import { Bagian } from "../../../components/Kotak";
+import { ListToolbar, MetricRow, PageHeader } from "../../../components/ListPageParts";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import StatusBadge from "../../../components/StatusBadge";
 import useViewPreset from "../../../hooks/useViewPreset";
 import MakloonPartnerScorePanel from "./MakloonPartnerScorePanel";
 
@@ -68,18 +73,11 @@ export default function MakloonClaimRecapView({ selectedEntity }) {
   const last = (data?.rows_offset || 0) + (data?.rows || []).length;
   return (
     <section className="view-container" data-testid="makloon-claim-recap">
-      {/* UAT 24 Okt (audit UI tahap 2) — G4-25: kerangka sama dengan tab saudara (PageHeader + kartu
-          penyaring berlabel + MetricRow); nilai 0 tidak lagi merah/hijau.
-          Fase 4 · R3 (L-07/L-08) — dua tabel rekap = `.data-table` baku dalam `.table-container` (dulu tabel mentah). */}
       <PageHeader icon={Scale} title={<span data-testid="recap-title">Kinerja Mitra Makloon</span>}
-        subtitle="Skor mitra (hasil vs target, klaim, yield proses) dan rekap susut, piutang klaim & potongan tagihan per mitra dalam periode."
+        help="Skor mitra (hasil dibanding target, klaim, dan hasil proses) lalu rekap susut, piutang klaim, dan potongan tagihan tiap mitra dalam satu periode."
         actions={denied ? null : <>
-          <button className="secondary-button" onClick={download} disabled={busy} data-testid="recap-download-xlsx">
-            <Download size={13} /> Unduh Excel
-          </button>
-          <button className="secondary-button" onClick={load} disabled={busy} data-testid="recap-reload">
-            {busy ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Muat ulang
-          </button>
+          <IconButton icon={RefreshCw} label="Muat ulang" testId="recap-reload" onClick={load} disabled={busy} />
+          <Button icon={Download} testId="recap-download-xlsx" onClick={download} sibuk={busy}>Unduh Excel</Button>
         </>} />
       {/* Skor mitra dirender sesudah rekap dimuat sekali (urutan muat stabil; 403 rekap tetap menampilkan skor). */}
       {loadedOnce && (
@@ -87,98 +85,66 @@ export default function MakloonClaimRecapView({ selectedEntity }) {
           onFocusConsumed={() => setFocusPartner("")} />
       )}
       {denied ? (
-        <p className="section-card section-pad text-[12px] text-[#6B6B73]" data-testid="recap-denied">
+        <p className="text-fs-13 text-kn-text-2" data-testid="recap-denied">
           Rekap susut &amp; klaim (beban, piutang klaim, potongan tagihan) hanya untuk peran berizin keuangan / persetujuan
           susut makloon. Skor mitra di atas tetap bisa dipakai.
         </p>
       ) : (<>
-      <div className="section-card section-pad">
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-          <label className="block">
-            <span className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">Dari tanggal</span>
-            <KNDatePicker data-testid="recap-from" placeholder="Awal" value={from} onChange={(v) => { setFrom(v || ""); setOffset(0); }} />
-          </label>
-          <label className="block">
-            <span className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">Sampai tanggal</span>
-            <KNDatePicker data-testid="recap-to" placeholder="Sekarang" min={from} value={to} onChange={(v) => { setTo(v || ""); setOffset(0); }} />
-          </label>
-          <label className="block">
-            <span className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">Mitra makloon</span>
-            <KNSelect className="field" value={partner} onValueChange={(v) => { setPartner(v); setOffset(0); }} data-testid="recap-partner"
-              aria-label="Mitra makloon" options={[{ value: "", label: "Semua mitra" }, ...partnerOpts.map((p) => ({ value: p.makloon_id, label: p.makloon_name }))]} />
-          </label>
-        </div>
-      </div>
-      {err && <p className="text-[12px] text-[#C0392B]" data-testid="recap-error">{err}</p>}
+      <ListToolbar testId="recap-saringan">
+        <DateRangeFilter testId="recap" start={from} end={to} startTestId="recap-from" endTestId="recap-to"
+          onChange={({ start, end }) => { setFrom(start); setTo(end); setOffset(0); }} />
+        <FilterSelect testId="recap-partner" ariaLabel="Mitra makloon" value={partner} onChange={(v) => { setPartner(v || ""); setOffset(0); }}
+          options={[{ key: "", label: "Semua mitra" }, ...partnerOpts.map((p) => ({ key: p.makloon_id, label: p.makloon_name }))]} />
+      </ListToolbar>
+      <ErrorNotice message={err} onRetry={load} testId="recap-error" />
       <MetricRow items={[
         { label: "Beban susut wajar", value: formatCurrency(t.loss_expense || 0), testId: "recap-kpi-expense" },
-        { label: "Piutang klaim mitra", value: formatCurrency(t.receivable_total || 0), testId: "recap-kpi-receivable", tone: Number(t.receivable_total) > 0 ? "#A8221A" : undefined },
-        { label: "Dipotong dari tagihan", value: formatCurrency(t.deducted_total || 0), testId: "recap-kpi-deducted", tone: Number(t.deducted_total) > 0 ? "#0A7A3B" : undefined },
-        { label: "Susut menunggu", value: String(t.loss_pending || 0), testId: "recap-kpi-loss-pending" },
-        { label: "Klaim selisih menunggu", value: String(t.variance_pending || 0), testId: "recap-kpi-variance-pending" },
+        { label: "Piutang klaim mitra", value: formatCurrency(t.receivable_total || 0), testId: "recap-kpi-receivable", tone: Number(t.receivable_total) > 0 ? "var(--kn-danger-text)" : undefined },
+        { label: "Dipotong dari tagihan", value: formatCurrency(t.deducted_total || 0), testId: "recap-kpi-deducted", tone: Number(t.deducted_total) > 0 ? "var(--kn-success-text)" : undefined },
+        { label: "Menunggu keputusan", value: String((t.loss_pending || 0) + (t.variance_pending || 0)), testId: "recap-kpi-menunggu",
+          hint: `${t.loss_pending || 0} susut, ${t.variance_pending || 0} klaim selisih` },
       ]} />
-      <div className="table-container">
-        <table className="data-table" data-testid="recap-partner-table">
-          <thead>
-            <tr><th className="px-3 py-2">Mitra</th><th className="px-3 py-2 text-right">Kejadian susut</th><th className="px-3 py-2 text-right">Qty susut</th>
-              <th className="px-3 py-2 text-right">Beban wajar</th><th className="px-3 py-2 text-right">Piutang klaim</th><th className="px-3 py-2 text-right">Dipotong tagihan</th>
-              <th className="px-3 py-2 text-right">Klaim selisih</th><th className="px-3 py-2 text-right">Menunggu</th></tr>
-          </thead>
-          <tbody>
-            {(data?.partners || []).filter((p) => !partner || p.makloon_id === partner).map((p) => (
-              <tr key={p.makloon_id} className="border-t border-[#F0F0F3]" data-testid={`recap-partner-${p.makloon_id}`}>
-                <td className="px-3 py-2 font-semibold">{p.makloon_name}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{p.loss_events}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{formatQty(p.loss_qty)}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{formatCurrency(p.loss_expense)}</td>
-                <td className={`px-3 py-2 text-right tabular-nums ${Number(p.receivable_total) > 0 ? "text-[#A8221A]" : ""}`}>{formatCurrency(p.receivable_total)}</td>
-                <td className={`px-3 py-2 text-right tabular-nums ${Number(p.deducted_total) > 0 ? "text-[#0A7A3B]" : ""}`}>{formatCurrency(p.deducted_total)}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{p.variance_claims} · {formatCurrency(p.variance_claim_amount)}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{p.loss_pending + p.variance_pending}</td>
-              </tr>
-            ))}
-            {data && !(data.partners || []).length && <tr><td colSpan={8} className="px-3 py-6 text-center text-[#8E8E93]" data-testid="recap-empty">Belum ada susut atau klaim mitra pada periode ini.</td></tr>}
-          </tbody>
-        </table>
-      </div>
+      <ResponsiveTable testId="recap-partner-table" rows={(data?.partners || []).filter((p) => !partner || p.makloon_id === partner)}
+        rowKey="makloon_id" rowTestId={(p) => `recap-partner-${p.makloon_id}`} what="rekap mitra" loading={!data && busy}
+        empty={<span data-testid="recap-empty">Belum ada susut atau klaim mitra pada periode ini.</span>} columns={[
+          { key: "makloon_name", header: "Mitra", mobile: "title", render: (p) => <b>{p.makloon_name}</b> },
+          { key: "loss_events", header: "Kejadian susut", align: "right" },
+          { key: "loss_qty", header: "Jumlah susut", align: "right", render: (p) => formatQty(p.loss_qty) },
+          { key: "loss_expense", header: "Beban wajar", align: "right", render: (p) => formatCurrency(p.loss_expense) },
+          { key: "receivable_total", header: "Piutang klaim", align: "right", mobile: "amount",
+            render: (p) => <span className={Number(p.receivable_total) > 0 ? "text-kn-danger-text" : ""}>{formatCurrency(p.receivable_total)}</span> },
+          { key: "deducted_total", header: "Dipotong tagihan", align: "right",
+            render: (p) => <span className={Number(p.deducted_total) > 0 ? "text-kn-success-text" : ""}>{formatCurrency(p.deducted_total)}</span> },
+          { key: "variance_claims", header: "Klaim selisih", align: "right", render: (p) => p.variance_claims },
+          { key: "variance_claim_amount", header: "Nilai klaim selisih", align: "right", render: (p) => formatCurrency(p.variance_claim_amount) },
+          { key: "menunggu", header: "Menunggu", align: "right", render: (p) => p.loss_pending + p.variance_pending },
+        ]} />
+      <Bagian judul="Rincian kejadian">
       {total > 0 && (
-        <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-[#636366]" data-testid="recap-rows-paging">
+        <div className="mb-2 flex flex-wrap items-center gap-2 text-fs-13 text-kn-text-2" data-testid="recap-rows-paging">
           <span className="mr-auto" data-testid="recap-rows-range">
             Rincian {first.toLocaleString("id-ID")}–{last.toLocaleString("id-ID")} dari {total.toLocaleString("id-ID")} kejadian
-            {total > PAGE ? " · Excel memuat semua rincian" : ""}
+            {total > PAGE ? ". Excel memuat semua rincian" : ""}
           </span>
-          <button className="secondary-button !py-1 text-[11.5px]" disabled={busy || offset === 0}
-            onClick={() => setOffset(Math.max(0, offset - PAGE))} data-testid="recap-rows-prev">Sebelumnya</button>
-          <button className="secondary-button !py-1 text-[11.5px]" disabled={busy || last >= total}
-            onClick={() => setOffset(offset + PAGE)} data-testid="recap-rows-next">Berikutnya</button>
+          <Button kecil testId="recap-rows-prev" disabled={busy || offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>Sebelumnya</Button>
+          <Button kecil testId="recap-rows-next" disabled={busy || last >= total} onClick={() => setOffset(offset + PAGE)}>Berikutnya</Button>
         </div>
       )}
-      <div className="table-container">
-        <table className="data-table text-[11.5px]" data-testid="recap-rows-table">
-          <thead>
-            <tr><th className="px-3 py-2">Tanggal</th><th className="px-3 py-2">Jenis</th><th className="px-3 py-2">No. Order Makloon</th><th className="px-3 py-2">Mitra</th>
-              <th className="px-3 py-2 text-right">Qty</th><th className="px-3 py-2 text-right">Beban</th><th className="px-3 py-2 text-right">Klaim</th>
-              <th className="px-3 py-2">Penyelesaian</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Alasan</th></tr>
-          </thead>
-          <tbody>
-            {rows.map((r, i) => (
-              <tr key={`${r.mko_id}-${r.step_seq}-${i}`} className="border-t border-[#F0F0F3]" data-testid={`recap-row-${i}`}>
-                <td className="whitespace-nowrap px-3 py-1.5">{r.at ? new Date(r.at).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" }) : "—"}</td>
-                <td className="px-3 py-1.5">{r.kind === "susut" ? "Susut/hilang" : "Selisih hasil"}</td>
-                <td className="whitespace-nowrap px-3 py-1.5 font-semibold" title={`Langkah ${r.step_seq}`}>{r.mko_number} · langkah {r.step_seq}</td>
-                <td className="px-3 py-1.5">{r.makloon_name}</td>
-                <td className="px-3 py-1.5 text-right tabular-nums">{r.qty != null ? `${formatQty(r.qty)} ${r.unit}` : "—"}</td>
-                <td className="px-3 py-1.5 text-right tabular-nums">{formatCurrency(r.expense || 0)}</td>
-                <td className="px-3 py-1.5 text-right tabular-nums">{formatCurrency(r.claim || 0)}</td>
-                <td className="px-3 py-1.5">{SETTLE[r.settle] || "—"}</td>
-                <td className="px-3 py-1.5">{STATUS[r.status] || r.status}</td>
-                <td className="max-w-[260px] truncate px-3 py-1.5" title={r.reason}>{r.reason}</td>
-              </tr>
-            ))}
-            {data && rows.length === 0 && <tr><td colSpan={10} className="px-3 py-6 text-center text-[#8E8E93]">Belum ada rincian kejadian pada periode ini.</td></tr>}
-          </tbody>
-        </table>
-      </div>
+      <ResponsiveTable testId="recap-rows-table" rows={rows} rowKey={(r, i) => `${r.mko_id}-${r.step_seq}-${i}`} rowTestId={(_r, i) => `recap-row-${i}`}
+        what="kejadian" loading={!data && busy} empty="Belum ada rincian kejadian pada periode ini." columns={[
+          { key: "at", header: "Tanggal", mobile: "subtitle", render: (r) => (r.at ? formatDate(r.at) : null) },
+          { key: "kind", header: "Jenis", render: (r) => (r.kind === "susut" ? "Susut atau hilang" : "Selisih hasil") },
+          { key: "mko_number", header: "Order makloon", mobile: "title", render: (r) => <b>{r.mko_number}</b> },
+          { key: "step_seq", header: "Langkah", align: "right" },
+          { key: "makloon_name", header: "Mitra", lebar: 160 },
+          { key: "qty", header: "Jumlah", align: "right", render: (r) => (r.qty != null ? `${formatQty(r.qty)} ${r.unit}` : null) },
+          { key: "expense", header: "Beban", align: "right", render: (r) => formatCurrency(r.expense || 0) },
+          { key: "claim", header: "Klaim", align: "right", mobile: "amount", render: (r) => formatCurrency(r.claim || 0) },
+          { key: "settle", header: "Penyelesaian", render: (r) => SETTLE[r.settle] },
+          { key: "status", header: "Status", mobile: "badge", render: (r) => <StatusBadge status={r.status} label={STATUS[r.status] || r.status} /> },
+          { key: "reason", header: "Alasan", lebar: 200, mobileWrap: true },
+        ]} />
+      </Bagian>
       </>)}
     </section>
   );

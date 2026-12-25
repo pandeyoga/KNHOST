@@ -97,8 +97,8 @@ export default function KanalPanel({ selectedEntity, fokus = "" }) {
       {items.length > 0 && (
         <div className="grid gap-3 md:grid-cols-[260px_minmax(0,1fr)]">
           {(!hp || !kanal) && (
-            <div className="section-card self-start">
-              <div className="flex items-center justify-between gap-2 p-3"><h3 className="text-fs-14 font-semibold">Kanal saya</h3>{buatBaru}</div>
+            <div className="self-start md:border-r md:border-kn-divider md:pr-3">
+              <div className="flex items-center justify-between gap-2 pb-2"><h3 className="text-fs-14 font-semibold">Kanal saya</h3>{buatBaru}</div>
               <ul className="divide-y divide-kn-divider border-t border-kn-divider">
                 {items.map((x) => (x.id === terbuka ? { ...x, belum_dibaca: false } : x)).map((k) => (
                   <li key={k.id}>
@@ -115,12 +115,12 @@ export default function KanalPanel({ selectedEntity, fokus = "" }) {
             </div>
           )}
           {kanal && (
-            <div className="section-card flex h-[calc(100dvh-14rem)] min-h-[360px] flex-col p-3" data-testid="kanal-isi">
+            <div className="flex h-[calc(100dvh-14rem)] min-h-[360px] flex-col" data-testid="kanal-isi">
               <div className="flex items-center gap-2 border-b border-kn-divider pb-2">
                 {hp && <IconButton icon={ArrowLeft} label="Kembali ke daftar kanal" onClick={() => setPilih("")} />}
                 <div className="min-w-0 flex-1">
                   <h3 className="truncate text-fs-16 font-semibold">{kanal.nama}</h3>
-                  <p className="truncate text-fs-12 text-kn-text-2">{[kanal.keterangan, kanal.cakupan_label].filter(Boolean).join(" · ")}</p>
+                  <p className="truncate text-fs-12 text-kn-text-2">{[kanal.keterangan, kanal.cakupan_label].filter(Boolean).join(", ")}</p>
                 </div>
                 {data.boleh_kelola && <IconButton icon={Pencil} label="Ubah kanal" testId="kanal-ubah" onClick={() => setForm(kanal)} />}
               </div>

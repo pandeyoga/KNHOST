@@ -5,7 +5,6 @@
  * pratinjau yang sama (alasan wajib, tercatat audit) — versi lama tidak diubah.
  */
 import { useCallback, useEffect, useState } from "react";
-import { History } from "lucide-react";
 import DetailModal from "../../components/DetailModal";
 import ErrorNotice from "../../components/ErrorNotice";
 import KNPager from "../../components/KNPager";
@@ -14,6 +13,7 @@ import axios, { API } from "../../services/apiClient";
 import { fmtTime } from "./rfidShared";
 import { errorText } from "./u300Labels";
 import { CHECK_LABEL, portsText } from "./u300RadioProfile";
+import Button from "../../components/Button";
 
 const PAGE = 10;
 
@@ -37,16 +37,16 @@ export default function U300ConfigHistory({ device, open, onClose, isAdmin, onRe
     <DetailModal open={open} onClose={onClose} label={`Riwayat versi profil ${device.name}`} size="lg" framed
       testId="u300-history">
       <div className="space-y-3">
-        <div className="section-head flex-wrap">
-          <h2 className="flex items-center gap-2"><History size={14} /> Riwayat versi profil · {device.name}</h2>
-          <span className="text-fs-12 text-kn-text-2">{data ? `${data.total} versi` : ""}</span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-fs-18 font-bold">Riwayat versi profil {device.name}</h2>
+          <span className="text-fs-13 text-kn-text-2">{data ? `${data.total} versi` : ""}</span>
         </div>
         {error && <ErrorNotice message={error} onRetry={load} testId="u300-history-error" />}
         {loading && !data && <div className="h-16 animate-pulse rounded bg-kn-neutral-soft" />}
         {data && data.total === 0 && <p className="text-fs-12 text-kn-text-2">Belum ada versi profil yang diterbitkan.</p>}
-        <ul className="space-y-2" data-testid="u300-history-list">
+        <ul className="divide-y divide-kn-divider" data-testid="u300-history-list">
           {rows.map((v) => (
-            <li key={v.config_version} className="rounded-lg border border-kn-divider p-2"
+            <li key={v.config_version} className="py-2"
               data-testid={`u300-history-${v.config_version}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
@@ -55,16 +55,15 @@ export default function U300ConfigHistory({ device, open, onClose, isAdmin, onRe
                   {v.used_by_agent && <StatusBadge tone="info" icon="dot" label="Dipakai alat" />}
                 </div>
                 {isAdmin && !v.active && (
-                  <button type="button" className="secondary-button" data-testid={`u300-history-restore-${v.config_version}`}
-                    onClick={() => onRestore?.(v.config_version)}>Pulihkan versi ini</button>
+                  <Button kecil testId={`u300-history-restore-${v.config_version}`} onClick={() => onRestore?.(v.config_version)}>Pulihkan versi ini</Button>
                 )}
               </div>
               <p className="text-fs-12 text-kn-text-2">
-                {fmtTime(v.at)} · {v.actor_name || "—"} · {v.source_label}
+                {[fmtTime(v.at), v.actor_name, v.source_label].filter(Boolean).join(", ")}
                 {v.restored_from ? ` dari ${v.restored_from}` : ""}</p>
               <p className="text-fs-12">
-                Region {v.summary?.region_label || "—"} · daya {portsText(v.summary?.ports)} · batas {v.summary?.max_conducted_dbm} dBm
-                {" "}· cek antena {CHECK_LABEL[v.summary?.antenna_connect_check] || "—"}</p>
+                Region {v.summary?.region_label || "—"}, daya {portsText(v.summary?.ports)}, batas {v.summary?.max_conducted_dbm} dBm,
+                {" "}cek antena {CHECK_LABEL[v.summary?.antenna_connect_check] || "—"}</p>
               {v.reason && <p className="text-fs-12">Alasan: <i>{v.reason}</i></p>}
               {v.changes && v.changes.length > 0 && (
                 <details className="text-fs-12">
@@ -80,7 +79,7 @@ export default function U300ConfigHistory({ device, open, onClose, isAdmin, onRe
         <KNPager page={page} pageSize={PAGE} total={data?.total || 0} onChange={setPage} testId="u300-history-pager"
           label="versi" loading={loading} />
         <div className="flex justify-end">
-          <button type="button" className="secondary-button" onClick={onClose} data-testid="u300-history-close">Tutup</button>
+          <Button onClick={onClose} testId="u300-history-close">Tutup</Button>
         </div>
       </div>
     </DetailModal>

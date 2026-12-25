@@ -1,62 +1,56 @@
-import { useEffect, useState } from "react";
-import { AlertTriangle } from "lucide-react";
-import { ErrorBox } from "./GrnBits";
+import { useCallback, useEffect, useState } from "react";
+import Button from "../../../components/Button";
+import FilterSelect from "../../../components/FilterSelect";
+import { ListToolbar } from "../../../components/ListPageParts";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import usePagedRows from "../../../hooks/usePagedRows";
 import { KIND_LABEL, errText, grnApi } from "./grnApi";
-import { formatDate } from "../../../utils/formatters";
+import { formatDate, formatPct, formatQty } from "../../../utils/formatters";
 
-const RANGES = [["90", "3 bulan"], ["180", "6 bulan"], ["365", "12 bulan"], ["", "Semua"]];
+const RANGES = [["90", "3 bulan terakhir"], ["180", "6 bulan terakhir"], ["365", "12 bulan terakhir"], ["", "Semua waktu"]];
 const sinceOf = (days) => (days ? new Date(Date.now() - Number(days) * 864e5).toISOString() : "");
 
 /** Riwayat selisih per mitra dari kedatangan yang DITUTUP — siapa yang sering kirim kurang. */
 export default function SupplierVariancePanel({ onOpenGrn }) {
   const [range, setRange] = useState("180");
-  const [rows, setRows] = useState([]);
+  const [rows, setRows] = useState(null);
   const [err, setErr] = useState("");
-  useEffect(() => { grnApi.variance(sinceOf(range)).then(setRows).catch((e) => setErr(errText(e))); }, [range]);
+  const muat = useCallback(() => {
+    setErr("");
+    grnApi.variance(sinceOf(range)).then((d) => setRows(d || [])).catch((e) => setErr(errText(e)));
+  }, [range]);
+  useEffect(() => { muat(); }, [muat]);
+  const { pageRows, pager } = usePagedRows(rows || [], { testId: "grn-variance-pager" });
   return (
     <div className="space-y-3" data-testid="grn-variance-panel">
-      <div className="flex items-center gap-1 text-fs-12 font-semibold">
-        {RANGES.map(([v, l]) => (
-          <button key={l} data-testid={`grn-variance-range-${v || "all"}`} onClick={() => setRange(v)}
-            className={`rounded-full border px-2.5 py-1 ${range === v ? "border-kn-action bg-kn-action-soft text-kn-action" : "border-kn-divider"}`}>{l}</button>
-        ))}
-      </div>
-      <ErrorBox text={err} />
-      <div className="overflow-x-auto rounded-xl border border-kn-divider bg-white">
-        <table className="w-full text-left text-fs-12" data-testid="grn-variance-table">
-          <thead className="bg-kn-neutral-soft text-fs-12 font-bold text-kn-text-2">
-            <tr>{["Mitra", "Kedatangan", "Bermasalah", "Baris kurang", "Total kurang", "Roll beda", "Tidak datang", "Lebih PO", "Klaim", "Terakhir"].map((h) => <th key={h} className="px-2 py-1.5">{h}</th>)}</tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.partner_id} data-testid={`grn-variance-row-${r.partner_id}`} className="border-t border-kn-divider align-top">
-                <td className="px-2 py-1.5">
-                  <p className="font-semibold">{r.partner_name}</p>
-                  {r.recent.map((g) => (
-                    <button key={g.id} data-testid={`grn-variance-open-${g.id}`} onClick={() => onOpenGrn(g.id)} className="block text-fs-12 text-kn-action">
-                      {g.number} · SJ {g.dn_number} · {g.kinds.map((k) => KIND_LABEL[k] || k).join(", ")}
-                    </button>
-                  ))}
-                </td>
-                <td className="px-2 tabular-nums">{r.grn_count}</td>
-                <td className="px-2 tabular-nums">
-                  <span className={r.issue_rate_pct >= 30 ? "inline-flex items-center gap-1 font-bold text-kn-danger-text" : ""}>
-                    {r.issue_rate_pct >= 30 && <AlertTriangle size={11} />}{r.issue_rate_pct}%
-                  </span>
-                </td>
-                <td className="px-2 tabular-nums">{r.short_lines}</td>
-                <td className="px-2 font-semibold tabular-nums">{r.short_qty}</td>
-                <td className="px-2 tabular-nums">{r.rolls_mismatch}</td>
-                <td className="px-2 tabular-nums">{r.not_arrived}</td>
-                <td className="px-2 tabular-nums">{r.over_remaining}</td>
-                <td className="px-2 tabular-nums">{r.claims}</td>
-                <td className="px-2 text-fs-12">{formatDate(r.last_closed_at)}</td>
-              </tr>
+      <ListToolbar testId="grn-variance-bilah" count={rows ? `${rows.length} mitra` : ""}>
+        <FilterSelect testId="grn-variance-range" ariaLabel="Rentang waktu" value={range} onChange={(v) => setRange(v || "")}
+          options={RANGES.map(([key, label]) => ({ key, label }))} />
+      </ListToolbar>
+      <ResponsiveTable testId="grn-variance-table" rows={pageRows} rowKey="partner_id" rowTestId={(r) => `grn-variance-row-${r.partner_id}`} what="mitra"
+        loading={rows === null && !err} error={err} onRetry={muat} footer={pager}
+        empty={<span data-testid="grn-variance-empty">Belum ada kedatangan yang ditutup pada rentang waktu ini.</span>}
+        columns={[
+          { key: "partner_name", header: "Mitra", mobile: "title", lebar: 220, render: (r) => <b>{r.partner_name}</b> },
+          { key: "grn_count", header: "Kedatangan", align: "right" },
+          { key: "issue_rate_pct", header: "Bermasalah", align: "right", mobile: "amount", render: (r) => (
+            <span className={r.issue_rate_pct >= 30 ? "font-bold text-kn-danger-text" : ""}>{formatPct(r.issue_rate_pct, 1, { trim: true })}</span>) },
+          { key: "short_lines", header: "Baris kurang", align: "right" },
+          { key: "short_qty", header: "Total kurang", align: "right", render: (r) => <b>{formatQty(r.short_qty)}</b> },
+          { key: "rolls_mismatch", header: "Roll beda", align: "right" },
+          { key: "not_arrived", header: "Tidak datang", align: "right" },
+          { key: "over_remaining", header: "Lebih dari PO", align: "right" },
+          { key: "claims", header: "Klaim", align: "right" },
+          { key: "last_closed_at", header: "Terakhir", mobile: "subtitle", render: (r) => formatDate(r.last_closed_at) },
+        ]}
+        below={(r) => (r.recent.length > 0 && (
+          <div className="flex flex-wrap gap-x-4 gap-y-1">
+            {r.recent.map((g) => (
+              <Button key={g.id} jenis="teks" kecil testId={`grn-variance-open-${g.id}`} onClick={() => onOpenGrn(g.id)}>
+                {g.number}, surat jalan {g.dn_number}: {g.kinds.map((k) => KIND_LABEL[k] || k).join(", ")}
+              </Button>
             ))}
-          </tbody>
-        </table>
-        {!rows.length && <p className="p-3 text-fs-12 text-kn-text-2" data-testid="grn-variance-empty">Belum ada kedatangan yang ditutup pada periode ini.</p>}
-      </div>
+          </div>))} />
     </div>
   );
 }

@@ -22,7 +22,7 @@ const PEMBAWA = {
 };
 
 // HP: sasaran tekan ≥ 44 px dan huruf isian 16 px (supaya layar tidak membesar sendiri saat mengetik).
-const HP = "max-sm:[&_:is(button,input)]:!min-h-[44px] max-sm:[&_:is(button,input,textarea)]:!text-[16px]";
+const HP = "max-sm:[&_:is(button,input)]:!min-h-[44px] max-sm:[&_:is(button,input,textarea)]:!text-fs-16";
 
 export default function ShipToSupplierModal({ ret, onClose, onSend }) {
   const [isi, setIsi] = useState(KOSONG);

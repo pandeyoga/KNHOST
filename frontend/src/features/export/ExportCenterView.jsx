@@ -184,7 +184,7 @@ export default function ExportCenterView({ selectedEntity }) {
       {tab === "builder" && !meta && !error && <div className="h-64 animate-pulse rounded-xl bg-kn-neutral-soft" role="status" aria-label="Memuat pilihan data" />}
       {tab === "builder" && meta && !meta.datasets.length && <p className="py-10 text-center text-fs-14 text-kn-text-2" data-testid="export-empty">Belum ada data yang boleh diunduh dengan hak akses Anda.</p>}
       {tab === "builder" && ds && spec && (
-        <section className="section-card">
+        <section>
           <ol className="grid grid-cols-3 border-b border-kn-divider" aria-label="Langkah membuat berkas" data-testid="export-steps">
             {LANGKAH.map((nama, i) => {
               const n = i + 1; const aktif = langkah === n;
@@ -202,7 +202,7 @@ export default function ExportCenterView({ selectedEntity }) {
               );
             })}
           </ol>
-          <div className="section-body space-y-4">
+          <div className="space-y-4 pt-4">
             {langkah === 1 && <>
               <DatasetPicker datasets={meta.datasets} unavailable={meta.unavailable} value={spec.dataset}
                 onChange={(id) => { if (id !== spec.dataset) setSpec(freshSpec(meta.datasets.find((d) => d.id === id))); }} />

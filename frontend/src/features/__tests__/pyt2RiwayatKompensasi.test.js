@@ -83,7 +83,7 @@ describe("aturan murni", () => {
     expect(rowBadge({ status: "rejected" }, t)).toBe("rejected");
     expect(Object.values(ROW_BADGE).map((b) => b.label)).toEqual(
       ["Menunggu disahkan", "Berlaku", "Akan berlaku", "Berakhir", "Ditolak", "Dibatalkan"]);
-    Object.values(ROW_BADGE).forEach((b) => { expect(b.Icon).toBeTruthy(); expect(b.cls).toMatch(/^status-/); });
+    Object.values(ROW_BADGE).forEach((b) => { expect(b.icon).toBeTruthy(); expect(b.tone).toBeTruthy(); });
   });
   test("galat isian & badan permintaan", () => {
     expect(galatKompensasi({ effective_from: "", base_salary: "1", reason: "x" })).toBe("Pilih tanggal berlaku.");
@@ -122,7 +122,7 @@ describe("Riwayat Kompensasi di kartu karyawan", () => {
     expect(q(host, "emp-comp-row-hc2").textContent).toMatch(/Transport/);
     expect(q(host, "emp-asg-row-ha1").textContent).toMatch(/PT Kain Sejahtera Cemerlang/);
     expect(q(host, "emp-asg-status-ha1").textContent).toBe("Berlaku");
-    expect(q(host, "emp-comp-table").querySelector("th.col-sticky-end").textContent).toBe("Aksi");
+    expect(q(host, "emp-comp-table").querySelector("th.rt-actions").textContent).toBe("Aksi");
     expect(q(host, "emp-comp-add").disabled).toBe(false);
   });
 
@@ -153,7 +153,7 @@ describe("Riwayat Kompensasi di kartu karyawan", () => {
     expect(q(host, "emp-comp-add").disabled).toBe(true);
     expect(q(host, "emp-comp-add-why").textContent).toBe("Mengajukan perubahan butuh izin mengubah data karyawan.");
     expect(q(host, "emp-asg-add").disabled).toBe(true);
-    expect(q(host, "emp-comp-table").querySelector("th.col-sticky-end")).toBeNull();
+    expect(q(host, "emp-comp-table").querySelector("th.rt-actions")).toBeNull();
   });
 
   test("galat muat → pesan + Coba lagi; kosong → satu kalimat", async () => {

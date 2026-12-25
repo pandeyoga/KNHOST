@@ -70,6 +70,11 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "pr_realize_to_makloon": "services.pr_sourcing_service:lanjutkan_realisasi_makloon",
     "pr_pisah_baris": "services.pr_pisah_service:lanjutkan",   # G1-H
     "rfq_award": "services.rfq_service:lanjutkan_award",   # G7-T3, kunci RFQ dan kunci PR asalnya
+    "po_penolakan": "services.po_penolakan:teruskan",   # G7-T3, akibat menolak PO (tiga hasil)
+    **{a: "routers.purchase_orders_extra:lanjutkan_akibat" for a in ("po_tutup_kurang", "po_batal")},   # G7-T3
+    "mko_batal": "services.makloon_order_service:lanjutkan_batal",   # G7-T3, cadangan bahan, PR, dan janjinya ikut
+    "return_material": "services.makloon_order_service:lanjutkan_bahan_kembali",   # G7-T3
+    "material_loss": "services.makloon_loss_service:lanjutkan",   # G7-T3, susut bahan di mitra
     "supplier_prepayment_pay": "services.supplier_prepayment_service:lanjutkan",   # KB-08
     "supplier_prepayment_return": "services.supplier_prepayment_service:lanjutkan",   # KB-08
     "supplier_prepayment_forfeit": "services.supplier_prepayment_service:lanjutkan",   # KB-08
@@ -109,12 +114,21 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "sales_return_reverse": "services.return_service:lanjutkan_balik",   # G6-C, pembalikan uang retur
     "sales_return_roll_reverse": "services.return_service:lanjutkan_balik",
     "store_credit_return_reverse": "services.store_credit_service:lepas_terbitan",
+    "repair_receive": "services.repair_order_service:lanjutkan",   # G7-T3 bagian kedua
+    "special_order_create_sku": "services.special_order_service:lanjutkan_sku",
+    "special_order_convert_to_so": "services.special_order_service:lanjutkan_jadi_pesanan",
+    "putus_rekening": "services.bank_account_change_service:lanjutkan",
     "makloon_kiriman": "services.makloon_kiriman_service:lanjutkan_kiriman",   # KB-06, lewat kedatangannya
 }
 #: G7-T3 — kunci tanpa niat yang cukup DILEPAS bila prosesnya mati. Syaratnya salah satu: hanya ada satu tulisan akhir yang
 #: sekaligus melepas kuncinya, jadi yang tertinggal berarti belum ada yang berubah; atau sisanya sudah dituntaskan pintu lain
 #: (disebut di sini) yang selama ini justru tertahan kunci ini. Aksi yang memindahkan uang atau barang tidak boleh di sini.
 LEPAS_OTOMATIS: Dict[str, str] = {
+    "mko_cancel": "statusnya belum tertulis; sesudah tertulis kuncinya `mko_batal`",
+    "mko_claim_qc": "satu tulisan akhir",
+    "mko_claim_propose": "satu tulisan akhir",
+    "mko_claim_reject": "satu tulisan akhir",
+    "lock_price": "satu tulisan akhir; harga ke barangnya disamakan penyapu berkala",
     "vendor_bill_create": "tagihannya sudah tersimpan atau belum lahir",
     "vendor_bill_submit": "status tagihan berpindah sekali",
     "contra_bon_deduction": "potongannya tercatat sekali di kontrabon",
@@ -302,12 +316,37 @@ async def teruskan(collection: str, doc: Dict[str, Any], aksi: str,
         with saga.meneruskan(collection, lk, aksi):
             hasil = await kerja(lk, lk[saga.LOCK]["niat"])
     except Exception as exc:
+        if saga.sedang_dikunci(exc):   # dokumen lain sedang dipakai: bukan ditolak aturan, dicoba lagi putaran berikutnya
+            raise
         await saga.mark_failed(collection, lk["id"], _pesan(exc), token)
         if isinstance(exc, ValueError) and not isinstance(exc, HTTPException):   # galat bisnis layanan: kalimatnya untuk layar
             raise HTTPException(status_code=409, detail=_pesan(exc)) from exc
         raise
     await saga.release(collection, lk["id"], token)   # sudah tuntas sebelum mati, tinggal kuncinya
     return hasil
+
+
+async def teruskan_rencana(collection: str, doc: Dict[str, Any], aksi: str, kerja: Callable[..., Awaitable[Any]]) -> Any:
+    """G7-T3 — pelanjut pintu yang menyimpan rencananya dulu (`atomic_claim.rencanakan`): tanpa rencana belum ada yang berubah,
+    jadi kuncinya cukup dilepas; dengan rencana → `kerja(dokumen, rencana, lanjut=True)`."""
+    async def jalan(lk: Dict[str, Any], _n: Dict[str, Any]) -> Any:
+        rencana = (lk["saga_lock"].get("langkah") or {}).get("rencana")
+        return await kerja(lk, rencana, lanjut=True) if rencana else None
+    return await teruskan(collection, doc, aksi, jalan)
+
+
+async def akibat(collection: str, doc: Dict[str, Any], kerja: Callable[[Dict[str, Any], Dict[str, Any]], Awaitable[Any]]) -> bool:
+    """G7-T3 — akibat sebuah status yang sudah tertulis BERSAMA kuncinya (`atomic_claim.kunci_baru` di tulisan yang sama):
+    `kerja(dokumen, niat)` dijalankan lalu kuncinya lepas. Yang gagal tidak membatalkan statusnya: kuncinya dibiarkan, jadi
+    penyapu meneruskannya lewat `teruskan` dengan `kerja` yang sama. → False bila masih ada yang menyusul."""
+    from services import atomic_claim as saga
+    try:
+        await kerja(doc, doc[saga.LOCK]["niat"])
+    except Exception:  # noqa: BLE001 — keputusannya sudah berlaku; sisanya diteruskan penyapu dan terlihat di Kunci Saga
+        logger.exception("[niat] akibat %s pada %s %s menyusul", doc[saga.LOCK]["action"], collection, doc["id"])
+        return False
+    await saga.release(collection, doc["id"], doc[saga.LOCK]["token"])
+    return True
 
 
 # ── Penyapu: saat menyala dan berkala ────────────────────────────────────────────────────────────────────────────────
@@ -327,12 +366,14 @@ async def sapu() -> Dict[str, Any]:
     basi, tua = batas_basi(), batas_basi(OTOMATIS_HARI * 24 * 60)
     jalan: List[tuple] = [("belah_roll", "", lanjutkan_belah)] if await db.inventory_rolls.find_one(
         {"belah_tertunda.at": {"$lt": basi}}, {"_id": 1}) else []
+    lepas = set()
     for coll in LOCKED_COLLECTIONS:
         async for d in db[coll].find({f"{LOCK}.started_at": {"$lt": basi, "$gt": tua}, f"{LOCK}.failed_at": None},
                                      {"_id": 0, "id": 1, LOCK: 1}):
             if "niat" in d[LOCK] and pelanjut_kunci(d[LOCK].get("action")):
                 jalan.append((coll, d["id"], lambda c=coll, i=d["id"]: lanjutkan_kunci(c, i)))
             elif "niat" not in d[LOCK] and d[LOCK].get("action") in LEPAS_OTOMATIS:
+                lepas.add(d["id"])
                 jalan.append((coll, d["id"], lambda c=coll, i=d["id"], t=d[LOCK].get("token"): release(c, i, t)))
     for kind, spec in reg.KINDS.items():
         q = {"$and": [reg.terhenti(kind), reg.sesudah(kind, tua)]}
@@ -341,6 +382,7 @@ async def sapu() -> Dict[str, Any]:
                 if baris.get("terhenti"):
                     jalan.append((kind, baris["id"], lambda s=spec, x=d, b=baris["id"]: s["retry"]({**x, "_baris": b}, SISTEM)))
     beres, sisa = 0, []
+    jalan.sort(key=lambda j: j[1] not in lepas)   # kunci yang tinggal dilepas lebih dulu: ia bisa menahan kelanjutan dokumen lain
     for jenis, ref, kerja in jalan:
         try:
             await kerja()
@@ -358,6 +400,8 @@ async def sapu() -> Dict[str, Any]:
     from services.makloon_ap_service import sapu_cocok_faktur
     from services.pr_sourcing_service import sapu_realisasi
     from services.special_order_beli import sapu_tautan
+    from services.special_order_phase2 import sapu_harga
     return {"ditemukan": len(jalan), "beres": beres, "sisa": sisa, "realisasi_disamakan": await sapu_realisasi(tua),   # G6-A
-            "pesanan_khusus_disamakan": await sapu_tautan(tua), "tugas_po_dilengkapi": await sapu_tugas_po(tua, basi),
+            "pesanan_khusus_disamakan": await sapu_tautan(tua), "harga_khusus_diteruskan": await sapu_harga(tua),
+            "tugas_po_dilengkapi": await sapu_tugas_po(tua, basi),
             "faktur_jasa_dituntaskan": await sapu_cocok_faktur(tua, basi), "tutup_buku_dibereskan": await sapu_terputus(basi)}   # G7-T3

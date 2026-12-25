@@ -211,8 +211,11 @@ async def _lot_hasil(roll: Dict[str, Any], product_id: str, teks: str, ro: Dict[
 
 
 async def _movement(r: Dict[str, Any], mtype: str, qty: float, ro: Dict[str, Any], note: str = "",
-                    lot_lama: Optional[Dict[str, Any]] = None) -> None:
-    """`lot_lama` (roll sebelum ganti lot) → baris membawa pindah lot yang dibelah laporan tingkat lot (`tahap_lot`)."""
+                    lot_lama: Optional[Dict[str, Any]] = None, sekali: bool = False) -> None:
+    """`lot_lama` (roll sebelum ganti lot) → baris membawa pindah lot yang dibelah laporan tingkat lot (`tahap_lot`).
+    `sekali` (G7-T3) = proses yang diteruskan: baris yang sudah tertulis tidak diulang."""
+    if sekali and await db.inventory_movements.find_one({"roll_id": r["id"], "source_document": ro["id"], "movement_type": mtype}, {"_id": 1}):
+        return
     pindah = {"lot_move_qty": round(qty, 4),
               "from_lot_code": lot_lama.get("lot") or "", "to_lot_code": r.get("lot") or "",
               "from_lot_id": lot_lama.get("lot_id") or "", "to_lot_id": r.get("lot_id") or ""} \
@@ -360,7 +363,7 @@ async def receive(ro_id: str, data: Dict[str, Any], actor: Dict[str, Any]) -> Di
     total_cost = round(float(data["actual_cost"]), 2) if data.get("actual_cost") not in (None, "") else _cost_total(cost, results)
     if total_cost < 0:
         raise RepairError("Biaya aktual tidak boleh negatif.")
-    from services import atomic_claim as _saga, gl_service as gl
+    from services import atomic_claim as _saga, gl_service as gl, niat as _niat
     biaya: List[Dict[str, Any]] = []
     if total_cost > EPS:   # P7-K1 — kapitalisasi biaya: Dr Persediaan / Cr Hutang (mitra) | Overhead diserap (internal)
         await gl.seed_default_coa()
@@ -375,11 +378,14 @@ async def receive(ro_id: str, data: Dict[str, Any], actor: Dict[str, Any]) -> Di
     # tidak boleh mencatat susut dua kali. Gagal sebelum ada roll yang berubah → kunci dilepas; sesudahnya → tampil di
     # Kunci Saga.
     kunci = await _saga.claim("repair_orders", ro["id"], "repair_receive", precondition={"status": "sent"},
-                              actor=actor.get("name", ""))
+                              actor=actor.get("name", ""), niat={"pelaku": actor.get("name", "")})
     token, milik = kunci["saga_lock"]["token"], {"repair_open": ro["id"]}
     n_awal = await db.inventory_rolls.count_documents(milik)
     try:
-        return await _terapkan_hasil(ro, results, cost, total_cost, biaya, token, actor)
+        n = {"hasil": await _nilai_hasil(ro, results, total_cost), "biaya": cost, "total": total_cost, "jurnal": biaya, "tanggal": now_iso(),
+             "pelaku": {"name": "", **_niat.pelaku(actor)}}
+        await _saga.rencanakan("repair_orders", kunci, n)   # G7-T3 — sebelum roll pertama berubah
+        return await _terapkan_hasil(kunci, n)
     except Exception as exc:
         if await db.inventory_rolls.count_documents(milik) == n_awal:
             await _saga.release("repair_orders", ro["id"], token)
@@ -388,9 +394,46 @@ async def receive(ro_id: str, data: Dict[str, Any], actor: Dict[str, Any]) -> Di
         raise
 
 
-async def _susut(roll: Dict[str, Any], r: Dict[str, Any], ro: Dict[str, Any]) -> None:
+async def lanjutkan(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:
+    """G7-T3 — pelanjut `repair_receive`."""
+    from services import niat
+    return await niat.teruskan_rencana("repair_orders", doc, "repair_receive", _terapkan_hasil)
+
+
+async def _nilai_hasil(ro: Dict[str, Any], results: List[Dict[str, Any]], total_cost: float) -> List[Dict[str, Any]]:
+    """Biaya, harga pokok, dan riwayat tiap roll dihitung sekali sebelum rollnya berubah; `id_hasil` = roll celup ulangnya."""
+    rolls = {r["id"]: r async for r in db.inventory_rolls.find({"id": {"$in": [r["roll_id"] for r in results]}, "repair_open": ro["id"]}, {"_id": 0})}
+    sum_out, out = sum(r["qty_out"] for r in results), []
+    for r in results:
+        roll = rolls.get(r["roll_id"])
+        if not roll:
+            raise RepairError(f"Roll {r.get('roll_no')} tidak lagi tercatat di perbaikan ini.")
+        old_val = float(roll.get("length_remaining") or 0) * float(roll.get("unit_cost") or roll.get("base_unit_cost") or 0)
+        alloc = round(total_cost * r["qty_out"] / sum_out, 2) if sum_out > EPS else 0.0
+        baris = {**r, "cost_allocated": alloc, "value_before": round(old_val, 2),
+                 "unit_cost_after": round((old_val + alloc) / r["qty_out"], 4) if r["qty_out"] > EPS else 0.0}
+        out.append({"baris": baris, "id_hasil": new_id("roll"), "asal": {k: roll.get(k) or "" for k in ("product_id", "warehouse_id", "owner_entity_id", "lot", "lot_id")}, "riwayat": {
+            "order_id": ro["id"], "number": ro["number"], "kind": ro["kind"], "at": now_iso(), "qty_before": r["qty_sent"], "qty_after": r["qty_out"],
+            "grade_before": r.get("grade_before", ""), "grade_after": r["grade_after"], "lot_before": r.get("lot_before", ""), "lot_after": r["lot_after"],
+            "cost_allocated": alloc}})
+    return out
+
+
+async def _susut(roll: Dict[str, Any], r: Dict[str, Any], ro: Dict[str, Any], sekali: bool) -> None:
     if r["shrink"] > EPS:
-        await _movement(roll, "repair_loss", r["shrink"], ro, "Susut perbaikan")
+        await _movement(roll, "repair_loss", r["shrink"], ro, "Susut perbaikan", sekali=sekali)
+
+
+def _roll_ganti(ro: Dict[str, Any], roll: Dict[str, Any], isi: Dict[str, Any], hist: Dict[str, Any], siapa: str) -> Dict[str, Any]:
+    """Roll hasil celup ulang ke barang lain, disusun dari roll asalnya (sebelum maupun sesudah roll asal ditutup)."""
+    from services import roll_hold_service as rh, roll_state as rs
+    child = rh.lahirkan({**{k: v for k, v in roll.items() if k not in ("_id", "consumed_ref", "child_roll_ids")}, **isi,
+                         "roll_no": f"{roll.get('roll_no') or 'ROLL'}-C",
+                         "parent_roll_id": roll["id"], "status": "available", "created_at": now_iso(), "updated_at": now_iso(),
+                         "repair_history": [h for h in roll.get("repair_history") or [] if h.get("order_id") != ro["id"]] + [hist]})
+    child["status_history"] = [rs.history_entry(child["status"], "", reason=f"{_label(ro)}: hasil celup ulang", actor=siapa, action="repair_receive",
+                                                ref={"type": "repair", "id": ro["id"], "no": ro.get("number", "")})]
+    return child
 
 
 async def _ganti_barang(ro: Dict[str, Any], roll: Dict[str, Any], isi: Dict[str, Any], hist: Dict[str, Any],
@@ -407,12 +450,7 @@ async def _ganti_barang(ro: Dict[str, Any], roll: Dict[str, Any], isi: Dict[str,
                                extra_filter={"repair_open": ro["id"], "tahanan_rev": roll.get("tahanan_rev")},
                                extra_set={"length_remaining": 0.0, "consumed_ref": ro["id"], "bucket_ref": None, "repair_open": "",
                                           "child_roll_ids": [isi["id"]]}, push={"repair_history": hist}, rebuild=False):
-            child = rh.lahirkan({**{k: v for k, v in roll.items() if k != "_id"}, **isi, "roll_no": f"{roll.get('roll_no') or 'ROLL'}-C",
-                                 "parent_roll_id": roll["id"], "status": "available", "created_at": now_iso(), "updated_at": now_iso(),
-                                 "repair_history": list(roll.get("repair_history") or []) + [hist]})
-            child["status_history"] = [rs.history_entry(child["status"], "", reason=f"{_label(ro)}: hasil celup ulang", actor=siapa,
-                                                        action="repair_receive", ref=ref)]
-            return roll, child
+            return roll, _roll_ganti(ro, roll, isi, hist, siapa)
         kini = await db.inventory_rolls.find_one({"id": roll["id"], "repair_open": ro["id"], "status": roll.get("status")}, {"_id": 0})
         if not kini or kini.get("tahanan_rev") == roll.get("tahanan_rev"):
             break
@@ -420,97 +458,101 @@ async def _ganti_barang(ro: Dict[str, Any], roll: Dict[str, Any], isi: Dict[str,
     raise RepairError(f"Roll {roll.get('roll_no')} berubah bersamaan — muat ulang lalu terima lagi.")
 
 
-async def _terapkan_hasil(ro: Dict[str, Any], results: List[Dict[str, Any]], cost: Dict[str, Any], total_cost: float,
-                          biaya: List[Dict[str, Any]], token: str, actor: Dict[str, Any]) -> Dict[str, Any]:
-    """Langkah tulis `receive` (dokumen sudah diklaim `token`): roll hasil, mutasi, jurnal biaya, status selesai."""
+async def _terapkan_hasil(lk: Dict[str, Any], n: Dict[str, Any], *, lanjut: bool = False) -> Dict[str, Any]:
+    """Langkah tulis `receive` di bawah kunci `lk` menurut rencana `n`: roll hasil, mutasi, jurnal biaya, status selesai. Aman
+    diulang: roll yang sudah lepas dari perbaikan ini tinggal dilengkapi mutasi dan roll hasilnya."""
     from services import gl_service as gl
     from services.roll_service import rebuild_balance
-    sum_out = sum(r["qty_out"] for r in results)
-    target_pid = (ro.get("target") or {}).get("product_id") or ""
-    segs, lots = set(), set()
     from services import roll_hold_service as _rh, roll_state as _rs   # FIX-10 (SSOT-1)
+    ro, token, actor = lk, lk["saga_lock"]["token"], n["pelaku"]
+    target_pid = (ro.get("target") or {}).get("product_id") or ""
+    segs, lots, results, total_cost = set(), set(), [], n["total"]
     _ref = {"type": "repair", "id": ro["id"], "no": ro.get("number", "")}
-    for r in results:
-        roll = await db.inventory_rolls.find_one({"id": r["roll_id"], "repair_open": ro["id"]}, {"_id": 0})
-        if not roll:
+    for h in n["hasil"]:
+        r, hist, new_uc = dict(h["baris"]), h["riwayat"], h["baris"]["unit_cost_after"]
+        results.append(r)
+        roll = await db.inventory_rolls.find_one({"id": r["roll_id"]}, {"_id": 0}) or {}
+        sudah = lanjut and any(x.get("order_id") == ro["id"] for x in roll.get("repair_history") or [])
+        if not sudah and roll.get("repair_open") != ro["id"]:
             raise RepairError(f"Roll {r.get('roll_no')} tidak lagi tercatat di perbaikan ini.")
         # Perbaikan menyelesaikan tahanan QC dan gudang (hasilnya digrade ulang di sini); tahanan MD Quality tetap berlaku.
-        if lain := [p for p in _rh.aktif(roll) if p != _rh.MD]:
+        if not sudah and (lain := [p for p in _rh.aktif(roll) if p != _rh.MD]):
             roll = await _rh.lepas(roll["id"], lain, f"Selesai diperbaiki ({ro['number']})", actor)
-        old_val = float(roll.get("length_remaining") or 0) * float(roll.get("unit_cost") or roll.get("base_unit_cost") or 0)
-        alloc = round(total_cost * r["qty_out"] / sum_out, 2) if sum_out > EPS else 0.0
-        new_uc = round((old_val + alloc) / r["qty_out"], 4) if r["qty_out"] > EPS else 0.0
-        r.update({"cost_allocated": alloc, "unit_cost_after": new_uc, "value_before": round(old_val, 2)})
-        hist = {"order_id": ro["id"], "number": ro["number"], "kind": ro["kind"], "at": now_iso(),
-                "qty_before": r["qty_sent"], "qty_after": r["qty_out"], "grade_before": r.get("grade_before", ""),
-                "grade_after": r["grade_after"], "lot_before": r.get("lot_before", ""), "lot_after": r["lot_after"],
-                "cost_allocated": alloc}
-        segs.add((roll["product_id"], roll["warehouse_id"], roll["owner_entity_id"]))
+        asal = {**roll, **h["asal"]}   # roll yang sudah kembali ke stok bisa sudah berganti lot atau tempat
+        segs.add((asal["product_id"], asal["warehouse_id"], asal["owner_entity_id"]))
         if r["qty_out"] <= EPS:   # roll habis/rusak total di perbaikan
             # FIX-10 — CAS status seperti dibaca + roll milik perbaikan ini (dulu `{id}` saja).
-            if not await _rs.transition(roll["id"], "consumed", from_=roll.get("status"), actor=actor.get("name", ""),
-                                        action="repair_receive", reason=f"{_label(ro)}: roll habis/rusak total",
-                                        ref=_ref, extra_filter={"repair_open": ro["id"]},
-                                        extra_set={"length_remaining": 0.0, "consumed_ref": ro["id"],
-                                                   "bucket_ref": None, "repair_open": ""},
-                                        push={"repair_history": hist}, rebuild=False):
+            if not sudah and not await _rs.transition(
+                    roll["id"], "consumed", from_=roll.get("status"), actor=actor["name"], action="repair_receive",
+                    reason=f"{_label(ro)}: roll habis/rusak total", ref=_ref, extra_filter={"repair_open": ro["id"]},
+                    extra_set={"length_remaining": 0.0, "consumed_ref": ro["id"], "bucket_ref": None, "repair_open": ""},
+                    push={"repair_history": hist}, rebuild=False):
                 raise RepairError(f"Roll {r.get('roll_no')} berubah bersamaan — muat ulang lalu terima lagi.")
-            await _susut(roll, r, ro)
+            await _susut(asal, r, ro, lanjut)
             continue
-        sku_baru = ro["kind"] == "celup_ulang" and target_pid and target_pid != roll["product_id"]
-        lot, lot_id = await _lot_hasil(roll, target_pid if sku_baru else roll["product_id"], r["lot_after"], ro, actor)
-        lots |= {roll.get("lot_id") or "", lot_id}
-        ganti_lot = {"lot": lot, "lot_id": lot_id, **({"dye_lot": r["lot_after"]} if lot_id != roll.get("lot_id") and
-                                                      r["lot_after"] != (roll.get("lot") or "") else {})}
+        sku_baru = ro["kind"] == "celup_ulang" and target_pid and target_pid != asal["product_id"]
+        if sudah and not sku_baru:
+            lot, lot_id = roll.get("lot") or "", roll.get("lot_id") or ""
+        else:
+            lot, lot_id = await _lot_hasil(asal, target_pid if sku_baru else asal["product_id"], r["lot_after"], ro, actor)
+        lots |= {asal["lot_id"], lot_id}
+        ganti_lot = {"lot": lot, "lot_id": lot_id, **({"dye_lot": r["lot_after"]} if lot_id != asal["lot_id"] and r["lot_after"] != asal["lot"] else {})}
         if sku_baru:
-            roll, child = await _ganti_barang(ro, roll, {
-                "id": new_id("roll"), "product_id": target_pid, "bucket_ref": None, "repair_open": "", "length_remaining": r["qty_out"],
-                "length_initial": r["qty_out"], "length_reserved": 0, "length_reservations": [], "reserved_ref": None,
-                "grade": r["grade_after"], **ganti_lot, "unit_cost": new_uc, "base_unit_cost": new_uc, "source": "repair"}, hist, actor)
-            await _susut(roll, r, ro)
-            await db.inventory_rolls.insert_one(child)
+            isi = {"id": h["id_hasil"], "product_id": target_pid, "bucket_ref": None, "repair_open": "", "length_remaining": r["qty_out"],
+                   "length_initial": r["qty_out"], "length_reserved": 0, "length_reservations": [], "reserved_ref": None,
+                   "grade": r["grade_after"], **ganti_lot, "unit_cost": new_uc, "base_unit_cost": new_uc, "source": "repair"}
+            child = await db.inventory_rolls.find_one({"id": h["id_hasil"]}, {"_id": 0}) if sudah else None
+            if not child:
+                if sudah:
+                    child = _roll_ganti(ro, roll, isi, hist, actor["name"])
+                else:
+                    roll, child = await _ganti_barang(ro, roll, isi, hist, actor)
+                await db.inventory_rolls.insert_one(dict(child))
+            await _susut(roll, r, ro, lanjut)
             await _rh.ikutkan(roll["id"], child["id"], actor)   # tolakan yang masuk sesudah roll asalnya ditutup
             # G1-I — saldo pindah barang: keluar dari barang asal, masuk ke barang tujuan (dulu hanya `repair_receive`
             # di roll baru, sehingga laporan mutasi kedua barang selisih sebesar hasilnya).
             await _movement(roll, "repair_ganti_keluar", r["qty_out"], ro,
-                            f"Celup ulang → SKU {ro['target'].get('product_sku', '')}")
-            await _movement(child, "repair_ganti_masuk", r["qty_out"], ro,
-                            f"Celup ulang dari SKU {r.get('sku') or roll.get('roll_no') or ''}")
+                            f"Celup ulang → SKU {ro['target'].get('product_sku', '')}", sekali=lanjut)
+            await _movement({**child, **{k: isi[k] for k in ("lot", "lot_id")}}, "repair_ganti_masuk", r["qty_out"], ro,
+                            f"Celup ulang dari SKU {r.get('sku') or roll.get('roll_no') or ''}", sekali=lanjut)
             r.update({"result_roll_id": child["id"], "result_roll_no": child["roll_no"], "result_product_id": target_pid})
             segs.add((target_pid, child["warehouse_id"], child["owner_entity_id"]))
         else:
-            if not await _rs.transition(
-                    roll["id"], "available", from_=roll.get("status"), actor=actor.get("name", ""), action="repair_receive",
+            if not sudah and not await _rs.transition(
+                    roll["id"], "available", from_=roll.get("status"), actor=actor["name"], action="repair_receive",
                     reason=f"{_label(ro)}: hasil perbaikan kembali ke stok", ref=_ref,
                     extra_filter={"repair_open": ro["id"]},
                     extra_set={"bucket_ref": None, "repair_open": "", "length_remaining": r["qty_out"],
                                "grade": r["grade_after"], "unit_cost": new_uc, "base_unit_cost": new_uc, **ganti_lot},
                     push={"repair_history": hist}, rebuild=False):
                 raise RepairError(f"Roll {r.get('roll_no')} berubah bersamaan — muat ulang lalu terima lagi.")
-            await _susut(roll, r, ro)
-            await _movement({**roll, **ganti_lot}, "repair_receive", r["qty_out"], ro,
-                            "Hasil perbaikan kembali ke stok", lot_lama=roll)
+            await _susut(asal, r, ro, lanjut)
+            await _movement({**asal, **ganti_lot}, "repair_receive", r["qty_out"], ro,
+                            "Hasil perbaikan kembali ke stok", lot_lama=asal, sekali=lanjut)
             r.update({"result_roll_id": roll["id"], "result_roll_no": roll.get("roll_no", ""), "result_product_id": roll["product_id"]})
     for p, w, o in segs:
         await rebuild_balance(p, w, o)
     from services import lot_service
     await lot_service.recompute_many(sorted(lots))
     je = None
-    if biaya:
-        je = await gl._insert_entry(  # noqa: SLF001 — pola posting dokumen operasional (lihat post_landed_cost)
-            lines=biaya,
-            description=f"{_label(ro)} · {ro.get('partner_name', '')}", date=now_iso(), source_type="repair_order",
-            source_id=ro["id"], entity_id=ro["entity_id"], created_by=actor.get("name", ""), source_label=ro["number"])
+    if n["jurnal"]:
+        je = await db.journal_entries.find_one({"source_type": "repair_order", "source_id": ro["id"], "status": {"$ne": "void"}}, {"_id": 0}) if lanjut else None
+        je = je or await gl._insert_entry(  # noqa: SLF001 — pola posting dokumen operasional (lihat post_landed_cost)
+            lines=n["jurnal"],
+            description=f"{_label(ro)} · {ro.get('partner_name', '')}", date=n["tanggal"], source_type="repair_order",
+            source_id=ro["id"], entity_id=ro["entity_id"], created_by=actor["name"], source_label=ro["number"])
     total_shrink = round(sum(r["shrink"] for r in results), 2)
+    sum_out = round(sum(r["qty_out"] for r in results), 2)
+    await hak_roll.sesudah_fakta({"product_id": p, "owner_entity_id": o} for p, _, o in segs)   # bisa dipakai lagi
     out = await _push(ro, "done", actor,
-                      f"Diterima · hasil {round(sum_out, 2)} (susut {total_shrink}) · biaya {rupiah(total_cost)} dikapitalisasi",
-                      {"lines": results, "received_at": now_iso(), "received_by": actor.get("name", ""),
-                       "actual_cost": total_cost, "cost": cost, "total_shrink": total_shrink,
+                      f"Diterima · hasil {sum_out} (susut {total_shrink}) · biaya {rupiah(total_cost)} dikapitalisasi",
+                      {"lines": results, "received_at": now_iso(), "received_by": actor["name"],
+                       "actual_cost": total_cost, "cost": n["biaya"], "total_shrink": total_shrink,
                        "journal_id": (je or {}).get("id", ""), "journal_number": (je or {}).get("number", "")},
                       "sent", token)
     from services import gate_txn_service as _gt   # PREP-D2 (K-RFID-10) — hasil diterima → sesi gate perbaikan dinilai
     await _gt.safe_close("repair_order", ro["id"], ("out", "in"), "repair_received")
-    await hak_roll.sesudah_fakta({"product_id": p, "owner_entity_id": o} for p, _, o in segs)   # bisa dipakai lagi
     return out
 
 

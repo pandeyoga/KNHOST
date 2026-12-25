@@ -13,6 +13,9 @@ import { can } from "../../config/roles";
 import useViewPreset from "../../hooks/useViewPreset";
 import { useAppNav } from "../../context/AppNavContext";
 
+// Saldo, roll, dan mutasi = tiga isi dari layar stok yang sama (saringan gudang dan pencarian ikut saat berpindah).
+const ISI_STOK = { stok: "balances", roll: "rolls", mutasi: "ledger" };
+
 export default function OperationsView({
   data,
   entities = [],
@@ -51,7 +54,9 @@ export default function OperationsView({
   });
   const WMS_TABS = [
     // 2026-10 — Barang Masuk (termasuk Scan Terima PO mode lama) & Barang Keluar kini tab hub sendiri.
-    { id: "stok",     label: "Stok", desc: "Stok per gudang" },
+    { id: "stok",     label: "Saldo Stok", desc: "Stok per gudang" },
+    { id: "roll",     label: "Roll", desc: "Daftar roll fisik" },
+    { id: "mutasi",   label: "Mutasi", desc: "Barang masuk dan keluar per periode" },
     // ADAPTASI P1c (spec 2026-12-20 §6.2) — barang masuk tanpa PO / keluar tanpa SO selama mode adaptasi PT aktif.
     { id: "bmm",      label: "Barang Masuk Manual", desc: "Barang datang tanpa PO selama masa adaptasi" },
     { id: "bkl",      label: "Barang Keluar Manual", desc: "Roll keluar tanpa pesanan selama masa adaptasi" },
@@ -94,12 +99,13 @@ export default function OperationsView({
           message={`Barang Masuk Manual dan Barang Keluar Manual belum bisa ditampilkan. ${adaptasi.errorText}`} />
       )}
 
-      <FilterChips value={activeTab} onChange={setWmsTab} testId="wms-tab" ariaLabel="Bagian operasi gudang"
+      <FilterChips className="mb-3" value={activeTab} onChange={setWmsTab} testId="wms-tab" ariaLabel="Bagian operasi gudang"
         options={visibleTabs.map((t) => ({ key: t.id, label: t.label, title: t.desc }))} />
 
       {/* STOK TAB — inventory balances per warehouse + rolls (Roll-as-SSOT) */}
-      {activeTab === "stok" && (
+      {ISI_STOK[activeTab] && (
         <InventoryStockView
+          tab={ISI_STOK[activeTab]}
           warehouses={data.warehouses || []}
           entities={entities}
           selectedEntity={selectedEntity}

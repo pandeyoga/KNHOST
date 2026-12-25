@@ -27,9 +27,9 @@
 .tanya-ask { padding: var(--sp-3) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-2); }
 .tanya-ask-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
 .tanya-note { font-size: 12px; color: var(--ios-muted-2); }
-.tanya-suggest { padding: var(--sp-3) var(--sp-4); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.tanya-suggest { border-top: 1px solid var(--solid-line); padding: var(--sp-3) 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .tanya-suggest .tanya-kicker { width: 100%; }
-.tanya-answer { padding: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-4); animation: tanya-in .25s ease-out; }
+.tanya-answer { padding: var(--sp-3) 0; display: flex; flex-direction: column; gap: var(--sp-4); animation: tanya-in .25s ease-out; }
 @keyframes tanya-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .tanya-answer-head { display: flex; justify-content: space-between; gap: var(--sp-3); }
 .tanya-answer-title { font-size: 18px; font-weight: 700; color: var(--ios-text); }
@@ -97,7 +97,7 @@
 .tanya-cost-head { padding: var(--sp-4) var(--sp-5); display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-3); }
 .tanya-cost-controls { display: flex; flex-direction: column; align-items: flex-end; gap: 0; }
 .tanya-cost-controls .tanya-periods { margin-bottom: 6px; }
-.tanya-cost-card { padding: var(--sp-4); min-width: 0; }
+.tanya-cost-card { border-top: 1px solid var(--solid-line); padding: var(--sp-3) 0; min-width: 0; }
 .tanya-cost-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); }
 .tanya-cost-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .tanya-cost-table th, .tanya-cost-table td { padding: 8px 10px; border-bottom: 1px solid var(--solid-line); text-align: left; white-space: nowrap; }
@@ -131,9 +131,9 @@
 .tanya-page.compact .tanya-welcome-prompts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 6px; }
 .tanya-page.compact .tanya-welcome-prompt { padding: 8px 10px; font-size: 13px; line-height: 1.35; border-radius: 12px;
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.tanya-page.compact .tanya-side { position: static; max-height: none; padding: var(--sp-3); }
+.tanya-page.compact .tanya-side { position: static; max-height: none; padding: 0; }
 @media (max-width: 900px) {
-  .tanya-answer { padding: var(--sp-4); gap: var(--sp-3); }
+  .tanya-answer { gap: var(--sp-3); }
   .tanya-answer-head { flex-direction: column; }
   .tanya-answer-actions { justify-content: flex-start; }
   .tanya-answer-title { font-size: 16px; }
@@ -145,7 +145,6 @@
   .tanya-card-value { font-size: 16px; }
   .tanya-cost-head { padding: var(--sp-4); }
   .tanya-cost-controls .tanya-periods { flex-wrap: wrap; }
-  .tanya-cost-card { padding: var(--sp-3); }
   .tanya-feedback-box { width: 100%; align-items: stretch; }
   .tanya-feedback-wrap { align-items: flex-start; }
   .tanya-md table { display: block; overflow-x: auto; }
@@ -214,15 +213,13 @@ body.tanya-open [data-testid="help-tours-button"] span { display: none; }
 /* Pesan: pertanyaan = gelembung lembut di kanan; jawaban = teks lapang tanpa kartu. */
 .tanya-chat .tanya-thread { gap: 22px; }
 .tanya-chat .tanya-bubble { background: var(--kn-action-soft); color: var(--ios-text); border-radius: 18px 18px 6px 18px; padding: 10px 16px; font-size: 15px; line-height: 1.5; max-width: 78%; }
-.tanya-chat .tanya-answer.section-card { background: transparent; border: 0; box-shadow: none; padding: 0; backdrop-filter: none; gap: 14px; }
+.tanya-chat .tanya-answer { padding: 0; gap: 14px; }
 .tanya-chat .tanya-answer.is-chat .tanya-answer-title { display: none; }
 .tanya-chat .tanya-answer.is-chat .tanya-answer-head { align-items: center; }
 .tanya-chat .tanya-md, .tanya-chat .tanya-narrative { font-size: 15px; line-height: 1.7; color: var(--kn-text); }
 .tanya-chat .tanya-md strong { color: var(--kn-text); }
 .tanya-chat .tanya-meta { border-top-style: solid; }
-.tanya-chat .tanya-suggest.section-card { background: #fff; }
 .tanya-chat .tanya-loading { padding: 4px 0; }
-.tanya-chat .tanya-empty.section-card { background: transparent; border: 0; box-shadow: none; padding: 0; }
 .tanya-thread-error { align-self: flex-end; max-width: 78%; font-size: 13px; color: var(--kn-danger-text); background: var(--kn-danger-soft);
   border: 1px solid var(--kn-danger-text); border-radius: 12px; padding: 7px 12px; }
 .tanya-welcome { display: flex; flex-direction: column; gap: 10px; padding: 0; animation: tanya-in .3s ease-out; }

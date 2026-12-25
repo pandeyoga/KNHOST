@@ -11,17 +11,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
-import { TrendingUp } from "lucide-react";
 import ErrorNotice from "../../components/ErrorNotice";
-import FilterChips from "../../components/FilterChips";
+import FilterSelect from "../../components/FilterSelect";
 import KNSelect from "../../components/KNSelect";
 import { errMsg } from "../rnd/rndMeta";
 import { designerKpiTrend } from "./designerApi";
 import { actorLabel } from "../../utils/actorLabel";   // audit UI 24 Okt — akun teknis tidak tampil mentah
-
-// Palet garis — dibedakan tegas & aman untuk buta warna ringan.
-const PALETTE = ["#0058CC", "#1B7F4B", "#B8860B", "#C0392B",
-  "#7E57C2", "#0097A7", "#EF6C00", "#5D4037"];
+import { Kotak } from "../../components/Kotak";
+import { WARNA_DERET } from "./designerMeta";
 
 const MONTH_OPTIONS = [
   { value: "3", label: "3 bulan terakhir" },
@@ -68,28 +65,20 @@ export default function DesignerKpiTrendChart({ params = {}, testId = "designer-
   const hasData = series.some((s) => (s.points || []).some((p) => p.score !== null));
 
   return (
-    <section className="section-card" data-testid={testId}>
-      <div className="section-head">
-        <div className="flex items-center gap-2">
-          <TrendingUp size={16} className="text-kn-action" />
-          <h2>Tren nilai desainer per bulan</h2>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Fase 4 · R4 (L-01/L-08) — pilihan ukuran = FilterChips baku (dulu segmented buatan sendiri). */}
-          <FilterChips testId={`${testId}-metric`} value={metric} onChange={setMetric} ariaLabel="Ukuran tren"
-            options={[{ key: "avg_score", label: "Rata-rata skor" }, { key: "grade", label: "Grade" }]} />
-          <KNSelect data-testid={`${testId}-months`} value={months}
-            onValueChange={setMonths} options={MONTH_OPTIONS} className="field !w-[170px]" />
-        </div>
-      </div>
-      <div className="section-body">
+    <Kotak judul="Tren nilai desainer per bulan" testId={testId} kanan={(
+      <div className="flex flex-wrap items-center gap-2">
+        <FilterSelect testId={`${testId}-metric`} value={metric} onChange={setMetric} ariaLabel="Ukuran tren"
+          options={[{ key: "avg_score", label: "Rata-rata skor" }, { key: "grade", label: "Grade" }]} />
+        <KNSelect data-testid={`${testId}-months`} value={months} aria-label="Rentang bulan"
+          onValueChange={setMonths} options={MONTH_OPTIONS} className="field !w-[170px]" />
+      </div>)}>
         <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")}
           testId={`${testId}-error`} />
         <p className="mb-1 text-fs-12 text-kn-text-2" data-testid={`${testId}-note`}>
           {metric === "grade"
-            ? "Nilai komposit (0–100) bila desainer dinilai dari pekerjaan bulan itu — rumus sama dengan tabel."
+            ? "Nilai komposit (0–100) bila desainer dinilai dari pekerjaan bulan itu, rumusnya sama dengan tabel."
             : "Rata-rata skor mutu ronde (0–100) yang disetor pada bulan itu."}
-          {" "}Titik kosong = tidak ada ronde pada bulan tersebut.
+          {" "}Titik kosong berarti tidak ada ronde pada bulan tersebut.
         </p>
 
         {loading && !data ? (
@@ -106,13 +95,13 @@ export default function DesignerKpiTrendChart({ params = {}, testId = "designer-
           <div style={{ width: "100%", height: 340 }} data-testid={`${testId}-chart`}>
             <ResponsiveContainer>
               <LineChart data={rows} margin={{ top: 8, right: 16, left: -8, bottom: 4 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#EEF0F3" vertical={false} />
-                <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#6B6B73" }}
-                  axisLine={{ stroke: "#E1E4EA" }} tickLine={false} />
-                <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: "#6B6B73" }}
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--kn-divider)" vertical={false} />
+                <XAxis dataKey="month" tick={{ fontSize: 11, fill: "var(--kn-text-2)" }}
+                  axisLine={{ stroke: "var(--kn-divider)" }} tickLine={false} />
+                <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: "var(--kn-text-2)" }}
                   axisLine={false} tickLine={false} width={38} />
                 <Tooltip
-                  contentStyle={{ fontSize: 12, borderRadius: 10, border: "1px solid #E1E4EA" }}
+                  contentStyle={{ fontSize: 12, borderRadius: 10, border: "1px solid var(--kn-divider)" }}
                   formatter={(v, name) => [v == null ? "—" : v, name]} />
                 <Legend wrapperStyle={{ fontSize: 11.5, paddingTop: 6 }} iconType="plainline" />
                 {series.map((s, idx) => (
@@ -121,7 +110,7 @@ export default function DesignerKpiTrendChart({ params = {}, testId = "designer-
                     type="monotone"
                     dataKey={s.designer_key || s.designer}
                     name={actorLabel(s.designer)}
-                    stroke={PALETTE[idx % PALETTE.length]}
+                    stroke={WARNA_DERET[idx % WARNA_DERET.length]}
                     strokeWidth={2.2}
                     dot={{ r: 2.5 }}
                     activeDot={{ r: 5 }}
@@ -140,14 +129,13 @@ export default function DesignerKpiTrendChart({ params = {}, testId = "designer-
             {series.map((s, idx) => (
               <span key={s.designer_key || s.designer} className="inline-flex items-center gap-1 text-fs-12 text-kn-text">
                 <span className="inline-block h-2 w-2 rounded-full"
-                  style={{ background: PALETTE[idx % PALETTE.length] }} />
+                  style={{ background: WARNA_DERET[idx % WARNA_DERET.length] }} />
                 {actorLabel(s.designer)}
-                <b className="tabular-nums">· rata-rata {s.avg ?? "—"}</b>
+                <b className="tabular-nums">rata-rata {s.avg ?? "—"}</b>
               </span>
             ))}
           </div>
         )}
-      </div>
-    </section>
+    </Kotak>
   );
 }

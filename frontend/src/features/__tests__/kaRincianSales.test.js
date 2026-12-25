@@ -112,12 +112,12 @@ test("KA10 kartu: baris rincian menulis 'dibatasi batas margin' tanpa angka marg
   expect(a).toContain("Batik Mega");
   expect(a).toContain("harga ×0,8 · diskon 2–3%");
   expect(a).toContain("capaian ×1,2");
-  expect(a).toContain("120 yard · tarif Rp 3.500/yard (Tarif artikel (PT ini)) · harga");   // KA-11 — asal tarif tertulis
+  expect(a).toContain("120 yard, tarif Rp 3.500/yard (Tarif artikel (PT ini)), harga");   // KA-11 — asal tarif tertulis
   expect(q(host, "my-incentive-auto-rincian-1-asal")).toBeNull();
-  expect(txt(q(host, "my-incentive-auto-rincian-1"))).toContain("100 satuan".replace("100", "120") + " · tarif Rp 500/satuan");
+  expect(txt(q(host, "my-incentive-auto-rincian-1"))).toContain("100 satuan".replace("100", "120") + ", tarif Rp 500/satuan");
   expect(a).not.toContain("dibatasi");
   expect(q(host, "my-incentive-auto-rincian-0-batas")).toBeNull();
-  expect(txt(q(host, "my-incentive-auto-rincian-1-batas"))).toBe(" · dibatasi batas margin");
+  expect(txt(q(host, "my-incentive-auto-rincian-1-batas"))).toBe(", dibatasi batas margin");
   expect(txt(q(host, "my-incentive-auto-rincian"))).not.toMatch(/margin\s*\d|HPP|%\s*margin/i);
 });
 
@@ -183,8 +183,8 @@ test("BTP5 baris koreksi & saldo potongan berlabel pesanan dan alasannya", async
 // M6 (tinjauan akhir) — potongan tampil sebagai PENGURANG yang jelas: baris "dibawa ke bulan berikutnya" (server menulisnya
 // positif sebagai penyeimbang Σ rincian = total) tampil bertanda minus, dan setiap nilai negatif (koreksi, potongan
 // terbawa) berwarna merah — dulu semua komisi hijau dan potongan dibawa tampak seperti komisi tambahan.
-const MERAH = "text-[#C0392B]";
-const HIJAU = "text-[#1B7F4B]";
+const MERAH = "text-kn-danger-text";
+const HIJAU = "text-kn-success-text";
 const KOREKSI_M6 = { ...BARIS_A, category: "Batik", qty_base: -60, commission: -210000, price_factor: 1, achievement_factor: 1,
   price_reason: "koreksi_tutup_sisa", price_reason_label: "Koreksi komisi: sisa pesanan SO-BTP5-1 ditutup" };
 const TERBAWA_M6 = { name: "Potongan komisi terbawa dari Oktober 2026", sku: "", category: "", qty_base: 0, unit: "", rate: 0,

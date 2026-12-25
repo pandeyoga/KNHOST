@@ -16,7 +16,7 @@
  *  · Semua PT: tombol bayar mati + alasan tertulis (L4).
  */
 import { useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, FileText, Layers, PiggyBank, Route, Wallet, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Layers, Route, Wallet, X } from "lucide-react";
 import { formatCurrency, formatDate } from "../../../utils/formatters";
 import { ListToolbar, MetricRow, SearchInput } from "../../../components/ListPageParts";
 import Button, { IconButton } from "../../../components/Button";
@@ -33,6 +33,8 @@ import { Angka, useHalaman } from "../tabelUang";
 import { TEKS_PILIH_PT } from "../payments/ReceivePaymentModal";
 import { CSV_TAGIHAN, bisaDibayarLangsung } from "./apPartyApi";
 import SupplierPrepaymentsPanel from "./SupplierPrepaymentsPanel";
+import { Bagian } from "../../../components/Kotak";
+import ErrorNotice from "../../../components/ErrorNotice";
 
 const SARING_TAGIHAN = [
   { key: "semua", label: "Semua tagihan" },
@@ -94,31 +96,27 @@ export default function APSupplierDetail({ detail, loading, error, onRetry, onCl
   ].map(({ k, ...c }) => ({ ...c, active: saring === k, onClick: () => setSaring(saring === k ? "semua" : k) }));
 
   return (
-    <div className="section-card" data-testid="ap-supplier-detail">
-      <div className="section-head flex-wrap items-start gap-x-2 gap-y-1.5">
+    <div data-testid="ap-supplier-detail">
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 border-b border-kn-divider pb-3">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-          <FileText size={15} className="flex-shrink-0 text-kn-action" aria-hidden="true" />
-          <h2 className="min-w-0 normal-case break-words" data-testid="ap-detail-supplier">
+          <h2 className="min-w-0 break-words text-fs-18 font-bold" data-testid="ap-detail-supplier">
             {detail?.supplier?.id
               ? <SupplierCardLink id={detail.supplier.id} name={nama} perms={perms} testId="ap-detail-card" />
               : nama}
           </h2>
-          {detail?.supplier?.code && <span className="text-fs-12 font-bold text-kn-action">{detail.supplier.code}</span>}
+          {detail?.supplier?.code && <span className="text-fs-13 text-kn-text-2">{detail.supplier.code}</span>}
           {(detail?.entities || []).length > 0 && (
-            <span className="text-fs-12 text-kn-text-2" data-testid="ap-detail-pt">· PT {(detail.entities || []).map((e) => e.label).join(", ")}</span>
+            <span className="text-fs-12 text-kn-text-2" data-testid="ap-detail-pt">PT {(detail.entities || []).map((e) => e.label).join(", ")}</span>
           )}
         </div>
-        <button type="button" data-testid="ap-detail-close" className="icon-button flex-shrink-0" onClick={onClose} aria-label="Tutup"><X size={14} /></button>
+        <IconButton icon={X} label="Tutup" testId="ap-detail-close" onClick={onClose} />
       </div>
-      <div className="section-body space-y-3">
+      <div className="space-y-3 pt-3">
         {notice && <div className="notice-bar success" role="status" data-testid="ap-detail-notice">{notice}</div>}
         {loading && !detail ? (
           <div className="grid gap-2" data-testid="ap-detail-loading">{[0, 1, 2].map((i) => <div key={i} className="h-9 animate-pulse rounded bg-kn-neutral-soft" />)}</div>
         ) : error ? (
-          <div className="notice-bar danger flex flex-wrap items-center gap-2" role="alert" data-testid="ap-detail-error">
-            <AlertTriangle size={14} aria-hidden="true" /><span className="min-w-0 flex-1">{error}</span>
-            {onRetry && <button type="button" className="secondary-button btn-sm" onClick={onRetry}>Coba lagi</button>}
-          </div>
+          <ErrorNotice message={error} onRetry={onRetry} testId="ap-detail-error" />
         ) : detail && (
           <>
             <MetricRow testId="ap-detail-metrics" items={kartu} />
@@ -127,7 +125,7 @@ export default function APSupplierDetail({ detail, loading, error, onRetry, onCl
               actions={canPayBill && (
                 <Button jenis="utama" testId="ap-detail-pay-many" disabled={allPt || !terpilih.length}
                   title={!terpilih.length ? "Centang tagihan yang akan dibayar." : undefined} onClick={() => onPayMany?.(terpilih)}>
-                  Bayar terpilih ({terpilih.length}){terpilih.length ? ` · ${formatCurrency(totalPilih)}` : ""}
+                  Bayar terpilih ({terpilih.length}){terpilih.length ? `, ${formatCurrency(totalPilih)}` : ""}
                 </Button>
               )}>
               <SearchInput testId="ap-detail-search" placeholder="Cari no. tagihan / faktur / PO…" value={q} onChange={setQ}
@@ -177,8 +175,7 @@ export default function APSupplierDetail({ detail, loading, error, onRetry, onCl
             )}
 
             {detail.contra_bons !== null && (
-              <div data-testid="ap-detail-contra-bons">
-                <h3 className="mb-1.5 flex items-center gap-1.5 text-fs-13 font-bold text-kn-text"><Layers size={14} aria-hidden="true" />Kontrabon terbuka</h3>
+              <Bagian garis judul="Kontrabon terbuka" testId="ap-detail-contra-bons">
                 {!(detail.contra_bons || []).length ? (
                   <EmptyState compact kind="empty" what="kontrabon" title="Tidak ada kontrabon terbuka." testId="ap-detail-cb-empty" />
                 ) : (
@@ -204,11 +201,10 @@ export default function APSupplierDetail({ detail, loading, error, onRetry, onCl
                       )}
                     </span>)} />
                 )}
-              </div>
+              </Bagian>
             )}
 
-            <div data-testid="ap-detail-credits">
-              <h3 className="mb-1.5 flex items-center gap-1.5 text-fs-13 font-bold text-kn-text"><PiggyBank size={14} aria-hidden="true" />Potongan belum dipakai</h3>
+            <Bagian garis judul="Potongan belum dipakai" testId="ap-detail-credits">
               {!(detail.credits || []).length ? (
                 <EmptyState compact kind="empty" what="potongan" title="Tidak ada nota debit atau uang muka ke pemasok yang belum dipotong."
                   testId="ap-detail-credits-empty" />
@@ -225,7 +221,7 @@ export default function APSupplierDetail({ detail, loading, error, onRetry, onCl
                     dipotong otomatis saat membayar tagihan berikutnya pemasok ini di PT yang sama, atau lewat kontrabon.</p>
                 </>
               )}
-            </div>
+            </Bagian>
             {detail.supplier?.id && (
               <SupplierPrepaymentsPanel pihakId={detail.supplier.id} pihakNama={nama} vendorKind={vendorKind}
                 currentUser={currentUser} selectedEntity={allPt ? "all" : undefined} onChanged={onRetry} testId="ap-detail-ump" />

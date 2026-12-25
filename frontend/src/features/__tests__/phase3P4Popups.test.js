@@ -130,7 +130,7 @@ test("LPJ: daftar = tabel baku (ResponsiveTable), rincian & form = pop-up", asyn
   expect(q(host, "pc-row-ca1")).not.toBeNull();
   await click(q(host, "pc-open-ca1"));
   expect(q(host, "pc-detail-modal").getAttribute("role")).toBe("dialog");
-  expect(q(host, "stl-detail-lines").className).toContain("data-table");
+  expect(q(host, "stl-detail-lines").className).toContain("rt-mode-table");
   expect(q(host, "stl-detail-sisa").textContent).toContain("60.000");
   await click(q(host, "pc-detail-modal-close-x"));
   await click(q(host, "pc-open-ca2"));

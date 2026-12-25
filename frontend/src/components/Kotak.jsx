@@ -33,6 +33,27 @@ export function Kotak({ judul, ikon: Ikon = null, bantuan, jumlah, buka, kanan, 
   );
 }
 
+/**
+ * Bagian tanpa kotak: judul lalu isinya. Untuk jendela rincian dan layar yang berisi beberapa daftar (kotak di dalam kotak dihindari).
+ * `ket` = keterangan kecil di samping judul, `kanan` = tombol kecil atau isian di ujung kanan, `garis` = garis tipis pemisah di atasnya.
+ */
+export function Bagian({ judul, ket, bantuan, kanan, testId, garis = false, className = "", children }) {
+  return (
+    <section data-testid={testId} className={`min-w-0 ${garis ? "border-t border-kn-divider pt-3" : ""} ${className}`.trim()}>
+      {(judul || kanan) && (
+        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <h4 className="flex min-w-0 flex-wrap items-center gap-x-2 text-fs-14 font-semibold text-kn-text">
+            {judul}{ket && <span className="text-fs-13 font-normal text-kn-text-2">{ket}</span>}
+            {bantuan && <HelpTip text={bantuan} label={`Tentang ${typeof judul === "string" ? judul : "bagian ini"}`} />}
+          </h4>
+          {kanan || null}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
 /** Satu pekerjaan: nama (+ keterangan) di kiri, jumlah atau nilainya di kanan; seluruh baris membuka layarnya. */
 export function BarisKerja({ nama, ket, nilai, nada = "text-kn-text", onClick, testId, title }) {
   return (

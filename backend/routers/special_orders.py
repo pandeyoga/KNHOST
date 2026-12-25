@@ -1601,9 +1601,10 @@ async def convert_special_order_to_so(order_id: str, request: Request) -> Dict[s
     # Klaim atomik SESUDAH semua validasi: special_orders (belum tertaut SO) sebelum SO lahir.
     # Klik ganda / balapan → 409, bukan dua SO dari satu pesanan khusus.
     from services import atomic_claim as _saga
-    await _saga.claim("special_orders", order_id, "special_order_convert_to_so",
-                      precondition={"linked_sales_order_id": {"$in": [None, ""]}},
-                      actor=user.get("name", ""))
+    from services.niat import pelaku
+    lk = await _saga.claim("special_orders", order_id, "special_order_convert_to_so",
+                           precondition={"linked_sales_order_id": {"$in": [None, ""]}},
+                           actor=user.get("name", ""), niat={"pelaku": pelaku(user)})
     # Reuse penuh create_order (local import → hindari circular import).
     from routers.sales_orders import create_order as _create_sales_order
     from services.customer_order_guard import KONVERSI_PESANAN_KHUSUS, pesanan_lanjutan   # PLG-T10 — lanjutan OD
@@ -1611,20 +1612,10 @@ async def convert_special_order_to_so(order_id: str, request: Request) -> Dict[s
         with pesanan_lanjutan(KONVERSI_PESANAN_KHUSUS):
             sales_order = await _create_sales_order(so_payload, request)
     except Exception:
-        await _saga.release("special_orders", order_id)   # SO belum lahir → aman dilepas
+        await _saga.release("special_orders", order_id, lk[_saga.LOCK]["token"])   # SO belum lahir → aman dilepas
         raise
-
-    await db.special_orders.update_one(
-        {"id": order_id},
-        _saga.finish_set({
-            "linked_sales_order_id": sales_order["id"],
-            "linked_sales_order_number": sales_order["number"],
-            "converted_at": now_iso(),
-            "converted_by": user.get("email", user.get("name", "")),
-            "updated_at": now_iso(),
-        }))
-    await audit(user.get("name", ""), "special_order_converted_to_so", "special_order", order_id,
-                {"so_id": sales_order["id"], "so_number": sales_order["number"]})
+    from services.special_order_service import tautkan_pesanan
+    await tautkan_pesanan(lk, lk[_saga.LOCK]["niat"], sales_order)
 
     so_updated = await db.special_orders.find_one({"id": order_id}, {"_id": 0})
     return {"special_order": safe_doc(so_updated), "sales_order": sales_order}

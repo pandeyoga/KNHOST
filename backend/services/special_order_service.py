@@ -308,26 +308,53 @@ async def create_sku_from_special_order(special_order_id: str,
     _dr.stamp_domain_defaults(product, source="special_order")
     # INV-ATOMIC-01 — klaim special order (belum punya SKU) SESUDAH validasi, sebelum produk lahir.
     from services import atomic_claim as _saga
-    await _saga.claim("special_orders", special_order_id, "special_order_create_sku",
-                      precondition={"linked_product_id": {"$in": [None, ""]}}, actor=created_by)
+    lk = await _saga.claim("special_orders", special_order_id, "special_order_create_sku",
+                           precondition={"linked_product_id": {"$in": [None, ""]}}, actor=created_by, niat={"pelaku": {"name": created_by}})
     try:
         from services.product_variant_service import save_product
         product = await save_product(product, actor=created_by, entity_id=so.get('entity_id', ''), strict=False)
     except Exception:
-        await _saga.release("special_orders", special_order_id)   # produk belum lahir → aman
+        await _saga.release("special_orders", special_order_id, lk[_saga.LOCK]["token"])   # produk belum lahir → aman
         raise
-
-    await db.special_orders.update_one(
-        {"id": special_order_id},
-        _saga.finish_set({
-            "linked_product_id": product["id"],
-            "linked_product_sku": sku,
-            "linked_product_name": product["name"],
-            "sku_created_at": now_iso(),
-            "sku_created_by": created_by,
-            "updated_at": now_iso(),
-        }))
+    await _tautkan_sku(lk, lk[_saga.LOCK]["niat"], {**product, "sku": sku})
     return safe_doc(product)
+
+
+async def _tautkan_sku(lk: Dict[str, Any], n: Dict[str, Any], p: Optional[Dict[str, Any]] = None) -> None:
+    """Barang yang lahir dari pesanan ini dicatat di pesanannya, sekaligus melepas kuncinya. Belum lahir → tidak ada yang ditulis."""
+    from services import atomic_claim as _saga
+    p = p or await db.products.find_one({"source_special_order_id": lk["id"], "is_custom": True}, {"_id": 0, "id": 1, "sku": 1, "name": 1})
+    if p:
+        await db.special_orders.update_one({"id": lk["id"], **_saga.milik(lk)}, _saga.finish_set({
+            "linked_product_id": p["id"], "linked_product_sku": p["sku"], "linked_product_name": p["name"],
+            "sku_created_at": now_iso(), "sku_created_by": n["pelaku"].get("name", ""), "updated_at": now_iso()}))
+
+
+async def lanjutkan_sku(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:
+    """G7-T3 — pelanjut `special_order_create_sku`: barangnya sudah lahir → ditautkan; belum → kuncinya lepas."""
+    from services import niat
+    return await niat.teruskan("special_orders", doc, "special_order_create_sku", _tautkan_sku)
+
+
+async def tautkan_pesanan(lk: Dict[str, Any], n: Dict[str, Any], so: Optional[Dict[str, Any]] = None) -> None:
+    """Pesanan penjualan yang lahir dari pesanan khusus ini dicatat di pesanan khususnya, sekaligus melepas kuncinya. Belum lahir →
+    tidak ada yang ditulis."""
+    from dependencies import audit
+    from services import atomic_claim as _saga
+    so = so or await db.sales_orders.find_one({"source_special_order_id": lk["id"], "status": {"$ne": "cancelled"}}, {"_id": 0, "id": 1, "number": 1})
+    if not so:
+        return
+    if not await db.audit_logs.find_one({"action": "special_order_converted_to_so", "entity_id": lk["id"], "after.so_id": so["id"]}, {"_id": 1}):
+        await audit(n["pelaku"].get("name", ""), "special_order_converted_to_so", "special_order", lk["id"], {"so_id": so["id"], "so_number": so["number"]})
+    await db.special_orders.update_one({"id": lk["id"], **_saga.milik(lk)}, _saga.finish_set({
+        "linked_sales_order_id": so["id"], "linked_sales_order_number": so["number"], "converted_at": now_iso(),
+        "converted_by": n["pelaku"].get("email") or n["pelaku"].get("name", ""), "updated_at": now_iso()}))
+
+
+async def lanjutkan_jadi_pesanan(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:
+    """G7-T3 — pelanjut `special_order_convert_to_so`."""
+    from services import niat
+    return await niat.teruskan("special_orders", doc, "special_order_convert_to_so", tautkan_pesanan)
 
 
 async def transition_special_order_status(

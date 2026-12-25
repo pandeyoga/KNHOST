@@ -28,6 +28,7 @@ import {
   JENIS_BUKTI, STATUS_BUKTI, batalBukti, buatBukti, buatBuktiMutasi, buktiUntukKas, buktiUntukMutasi, izinBukti, modeBukti,
   rincianBukti,
 } from "./buktiKasApi";
+import Button from "../../../components/Button";
 
 export default function BuktiKasModal({ cashId = "", lineId = "", voucherId = "", currentUser, entities = [], onClose,
   onChanged }) {
@@ -87,9 +88,7 @@ export default function BuktiKasModal({ cashId = "", lineId = "", voucherId = ""
           <FileText size={15} aria-hidden="true" className="text-kn-action" />
           <h2 className="text-fs-16 font-bold text-kn-text" data-testid="bukti-kas-title">Bukti kas</h2>
           {belum.length > 0 && izin.buat && state === "siap" && (
-            <button type="button" data-testid="bukti-kas-buat" className="primary-button btn-sm ml-auto whitespace-nowrap"
-              disabled={busy} onClick={buat}><FilePlus2 size={13} aria-hidden="true" />
-              {belum.length > 1 ? ` Buat bukti kas (${belum.length} transaksi)` : " Buat bukti kas"}</button>)}
+            <Button jenis="utama" kecil icon={FilePlus2} className="ml-auto" testId="bukti-kas-buat" disabled={busy} onClick={buat}>{belum.length > 1 ? ` Buat bukti kas (${belum.length} transaksi)` : " Buat bukti kas"}</Button>)}
         </div>
         {state === "galat" && <ErrorNotice testId="bukti-kas-error" message={error} onRetry={load} />}
         {aksiErr && <ErrorNotice testId="bukti-kas-aksi-error" message={aksiErr} onDismiss={() => setAksiErr("")} />}
@@ -113,11 +112,11 @@ export function BuktiKasKartu({ doc, currentUser, entities = [], busy = false, b
   const st = STATUS_BUKTI[doc.status] || { label: doc.status_label || doc.status, tone: "neutral", icon: "circle" };
   const aktif = doc.status === "aktif";
   return (
-    <section className="section-card" data-testid={`bukti-kas-${doc.id}`}>
-      <div className="section-head">
+    <section data-testid={`bukti-kas-${doc.id}`}>
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 border-b border-kn-divider pb-3">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <h3 className="text-fs-14 font-bold text-kn-text">{doc.judul || jenis.judul}</h3>
-          <span className="font-mono text-fs-13 text-kn-text" data-testid={`bukti-kas-number-${doc.id}`}>{doc.number}</span>
+          <h3 className="text-fs-16 font-bold text-kn-text">{doc.judul || jenis.judul}</h3>
+          <span className="text-fs-13 text-kn-text" data-testid={`bukti-kas-number-${doc.id}`}>{doc.number}</span>
           <StatusBadge status={doc.status} label={st.label} tone={st.tone} icon={st.icon} testId={`bukti-kas-status-${doc.id}`} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -126,11 +125,10 @@ export function BuktiKasKartu({ doc, currentUser, entities = [], busy = false, b
               number={doc.number} label={doc.judul || jenis.judul} esignable={false} currentUser={currentUser} hideWhatsapp
               status={doc.status} />)}
           {aktif && bolehBatal && (
-            <button type="button" data-testid={`bukti-kas-batal-${doc.id}`} className="secondary-button btn-sm whitespace-nowrap"
-              disabled={busy} onClick={onBatal}><Ban size={13} aria-hidden="true" /> Batalkan bukti</button>)}
+            <Button kecil icon={Ban} testId={`bukti-kas-batal-${doc.id}`} disabled={busy} onClick={onBatal}>Batalkan bukti</Button>)}
         </div>
       </div>
-      <div className="section-body grid gap-3">
+      <div className="grid gap-3 pt-3">
         {doc.ada_batal && (
           <p className="text-fs-12 text-kn-warning-text" data-testid={`bukti-kas-ada-batal-${doc.id}`}>
             Ada transaksi kas di bukti ini yang sudah dibatalkan. Batalkan bukti ini lalu buat ulang bila perlu dicetak lagi.</p>)}

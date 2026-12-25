@@ -79,8 +79,8 @@ export default function PermintaanInternalRincian({ req, canDecide, currentUser,
     try {
       const d = await internalRequestSources(req.id);
       setSources(d);
-      const siap = (d.candidates || []).find((c) => c.can_fulfill);
-      if (siap) setPickedEntity((x) => x || siap.entity_id);
+      const siap = (d.candidates || []).find((c) => c.can_fulfill)?.entity_id;
+      if (siap) setPickedEntity((x) => x || siap);
     } catch (e) { setErr(apiText(e, "Daftar PT sumber gagal dimuat.")); }
     finally { setLoadingSrc(false); }
   }, [bolehTindak, req.id]);

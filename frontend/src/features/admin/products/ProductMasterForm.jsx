@@ -24,6 +24,7 @@ import { parseDecimal } from "../../../utils/decimalInput";
 import { useEntityScope } from "../../../context/EntityScopeContext";
 import HargaPokok from "../../catalog/HargaPokok";   // G1-H
 import ScopedRulesSection from "../../settings/config/ScopedRulesSection";   // KF-T5
+import Button, { IconButton } from "../../../components/Button";
 
 const TEXT_FIELDS = [
   ["sku", "SKU / kode produk", "mis. BTK-MEGA-001"], ["name", "Nama produk", "mis. Batik Mega Mendung Premium"],
@@ -85,56 +86,56 @@ export default function ProductMasterForm({
     <div className="grid gap-2" data-testid="admin-product-form">
       <div className="grid gap-2 sm:grid-cols-2" data-testid="admin-product-identity">
         {TEXT_FIELDS.map(([key, ph, hint]) => (
-          <label key={key} className={`grid gap-1 text-[11px] font-semibold text-[#3C3C43] ${key === "name" ? "sm:col-span-2" : ""}`}>
+          <label key={key} className={`grid gap-1 text-fs-12 font-semibold text-kn-neutral ${key === "name" ? "sm:col-span-2" : ""}`}>
             <span>{ph}{["sku", "name"].includes(key) ? " *" : ""}</span>
             <input data-testid={`admin-product-${key}-input`} className="field" type="text"
               placeholder={hint} value={product[key] ?? ""}
               onChange={(e) => set({ [key]: e.target.value })} />
           </label>
         ))}
-        <label className="grid gap-1 text-[11px] font-semibold text-[#3C3C43]"><span>Kategori</span>
+        <label className="grid gap-1 text-fs-12 font-semibold text-kn-neutral"><span>Kategori</span>
           <KNSelect data-testid="admin-product-category-input" className="field"
             value={product.category ?? ""} placeholder="Pilih kategori"
             onValueChange={(v) => set({ category: v })} options={categoryOptions} /></label>
         {MASTER_SELECT_FIELDS.map(([key, ph, src]) => (
-          <label key={key} className="grid gap-1 text-[11px] font-semibold text-[#3C3C43]"><span>{ph}</span>
+          <label key={key} className="grid gap-1 text-fs-12 font-semibold text-kn-neutral"><span>{ph}</span>
             <KNSelect data-testid={`admin-product-${key}-input`} className="field" searchable
               value={product[key] ?? ""} placeholder={`Pilih ${ph.toLowerCase()}`}
               onValueChange={(v) => set({ [key]: v })} options={masters[src]} /></label>
         ))}
-        <label className="grid gap-1 text-[11px] font-semibold text-[#3C3C43]"><span>Satuan dasar *</span>
+        <label className="grid gap-1 text-fs-12 font-semibold text-kn-neutral"><span>Satuan dasar *</span>
           <KNSelect data-testid="admin-product-base_unit-input" className="field"
             value={product.base_unit ?? "meter"} placeholder="Satuan Dasar"
             onValueChange={(v) => set({ base_unit: v })} options={baseUnitOptions} />
-          <span className="text-[10px] font-normal text-[#8E8E93]">Satuan kendali stok, PO, SO & POS untuk produk ini.</span></label>
+          <span className="text-fs-12 font-normal text-kn-text-2">Satuan kendali stok, PO, SO & POS untuk produk ini.</span></label>
         {MONEY_FIELDS.map(([key, ph, hint]) => (
-          <label key={key} className="grid gap-1 text-[11px] font-semibold text-[#3C3C43]"><span>{ph}</span>
+          <label key={key} className="grid gap-1 text-fs-12 font-semibold text-kn-neutral"><span>{ph}</span>
             <MoneyInput testId={`admin-product-${key}-input`} placeholder="0"
               value={product[key] ?? ""} onChange={(v) => set({ [key]: v })} />
-            <span className="text-[10px] font-normal text-[#8E8E93]">{hint}</span></label>
+            <span className="text-fs-12 font-normal text-kn-text-2">{hint}</span></label>
         ))}
       </div>
       {editingProductId && <HargaPokok productId={editingProductId} nilai={product.hpp_perkiraan} onChange={(v) => set({ hpp_perkiraan: v })} />}
 
       {/* ── Panel domain tekstil (Fase A) ─────────────────────────────────── */}
       <div data-testid="admin-product-domain-panel"
-        className="grid gap-2 rounded-md border border-[#DCE7FA] bg-[#F6F9FF] p-2.5">
-        <p className="text-[11px] font-bold uppercase tracking-wide text-[#0058CC]">
+        className="grid gap-2 rounded-md border border-kn-divider bg-kn-action-soft p-2.5">
+        <p className="text-fs-12 font-bold text-kn-action">
           Spesifikasi Tekstil (wajib)
         </p>
         {enumError && (
           <p data-testid="admin-product-enum-error"
-            className="text-[11px] font-semibold text-[#D14343]">{enumError}</p>
+            className="text-fs-12 font-semibold text-kn-danger-text">{enumError}</p>
         )}
         {loading ? (
-          <p data-testid="admin-product-domain-loading" className="text-[11px] text-[#6B6B73]">
+          <p data-testid="admin-product-domain-loading" className="text-fs-12 text-kn-text-2">
             Memuat registry enum domain…
           </p>
         ) : (
           <>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">
+                <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
                   Tahap Bahan (stage) *
                 </label>
                 <KNSelect data-testid="admin-product-stage-input" className="field"
@@ -142,7 +143,7 @@ export default function ProductMasterForm({
                   options={options("stage")} />
               </div>
               <div>
-                <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">
+                <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
                   Jenis Kain (fabric_type) {req("fabric_type") ? "*" : ""}
                 </label>
                 <KNSelect data-testid="admin-product-fabric_type-input" className="field"
@@ -157,14 +158,14 @@ export default function ProductMasterForm({
                 dan server menolak kombinasi yang bertentangan (INV-LINE-02). */}
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">
+                <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
                   Lini Produk (pembagian kerja)
                 </label>
                 <KNSelect data-testid="admin-product-line_code-input" className="field"
                   value={product.line_code ?? ""} placeholder="Belum bergolong lini"
                   onValueChange={(v) => set({ line_code: v })}
                   options={options("product_line", [{ value: "", label: "— belum bergolong —" }])} />
-                <p className="mt-1 text-[10px] text-[#8E8E93]">
+                <p className="mt-1 text-fs-12 text-kn-text-2">
                   Menentukan siapa yang boleh mengerjakannya & chip penyaring di 12 layar.
                   Bukan pengganti Jenis Kain. Tambah lini baru di Pengaturan → Master →
                   Lini Produk.
@@ -174,7 +175,7 @@ export default function ProductMasterForm({
             {!isYarn && (
             <div className="grid grid-cols-3 gap-2">
               <div>
-                <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">
+                <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
                   Grade *
                 </label>
                 <KNSelect data-testid="admin-product-grade-input" className="field"
@@ -182,7 +183,7 @@ export default function ProductMasterForm({
                   onValueChange={(v) => set({ grade: v })} options={options("grade")} />
               </div>
               <div>
-                <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">
+                <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
                   Gramasi (gsm) {req("gramasi") ? "*" : ""}
                 </label>
                 <DecimalInput data-testid="admin-product-gramasi-input" placeholder="mis. 180,5"
@@ -191,7 +192,7 @@ export default function ProductMasterForm({
                   onChange={(v) => set({ gramasi: v })} />
               </div>
               <div>
-                <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">
+                <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
                   Lebar (meter) {req("lebar") ? "*" : ""}
                 </label>
                 <DecimalInput data-testid="admin-product-lebar-input" placeholder="mis. 1,15"
@@ -202,17 +203,17 @@ export default function ProductMasterForm({
             </div>
             )}
             {isYarn && (
-              <div className="rounded-md border border-[#DCE7F7] bg-[#F7FAFF] p-2.5 space-y-2" data-testid="admin-product-yarn-fields">
-                <p className="text-[10.5px] font-bold uppercase tracking-wide text-[#0058CC]">Isian khas benang (MD-02) — bukan gramasi/lebar</p>
+              <div className="rounded-md border border-kn-divider bg-kn-action-soft p-2.5 space-y-2" data-testid="admin-product-yarn-fields">
+                <p className="text-fs-12 font-bold text-kn-action">Isian khas benang (MD-02) — bukan gramasi/lebar</p>
                 <div className="grid grid-cols-3 gap-2">
                   <div>
-                    <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">Grade *</label>
+                    <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Grade *</label>
                     <KNSelect data-testid="admin-product-grade-input" className="field"
                       value={product.grade ?? ""} placeholder="Pilih grade"
                       onValueChange={(v) => set({ grade: v })} options={options("grade")} />
                   </div>
                   <div>
-                    <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">
+                    <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
                       Nomor Benang {req("yarn_count") ? "*" : ""}
                     </label>
                     <input data-testid="admin-product-yarn_count-input" className="field"
@@ -220,7 +221,7 @@ export default function ProductMasterForm({
                       onChange={(e) => set({ yarn_count: e.target.value })} />
                   </div>
                   <div>
-                    <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">Sistem Nomor</label>
+                    <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Sistem Nomor</label>
                     <KNSelect data-testid="admin-product-yarn_count_system-input" className="field"
                       value={product.yarn_count_system ?? ""} placeholder="Ne / Nm / Denier / Tex"
                       onValueChange={(v) => set({ yarn_count_system: v })}
@@ -229,24 +230,24 @@ export default function ProductMasterForm({
                 </div>
                 <div className="grid grid-cols-4 gap-2">
                   <div>
-                    <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">Bahan benang</label>
+                    <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Bahan benang</label>
                     <KNSelect data-testid="admin-product-yarn_material-input" className="field"
                       value={product.yarn_material ?? ""} placeholder="katun / poliester…"
                       onValueChange={(v) => set({ yarn_material: v })} options={options("yarn_material")} />
                   </div>
                   <div>
-                    <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">Ply</label>
+                    <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Ply</label>
                     <input data-testid="admin-product-yarn_ply-input" className="field" placeholder="1 / 2"
                       value={product.yarn_ply ?? ""} onChange={(e) => set({ yarn_ply: e.target.value })} />
                   </div>
                   <div>
-                    <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">Puntiran</label>
+                    <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Puntiran</label>
                     <KNSelect data-testid="admin-product-yarn_twist-input" className="field"
                       value={product.yarn_twist ?? ""} placeholder="S / Z"
                       onValueChange={(v) => set({ yarn_twist: v })} options={options("yarn_twist")} />
                   </div>
                   <div>
-                    <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">Status celup</label>
+                    <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Status celup</label>
                     <KNSelect data-testid="admin-product-yarn_dye_status-input" className="field"
                       value={product.yarn_dye_status ?? ""} placeholder="mentah / celup"
                       onValueChange={(v) => set({ yarn_dye_status: v })} options={options("yarn_dye_status")} />
@@ -255,7 +256,7 @@ export default function ProductMasterForm({
               </div>
             )}
             <div>
-              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">
+              <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
                 Warna
               </label>
               <PantoneFinder triggerTestId="admin-product-color-input"
@@ -267,19 +268,19 @@ export default function ProductMasterForm({
 
             {missing.length > 0 ? (
               <p data-testid="admin-product-domain-missing"
-                className="flex items-start gap-1 text-[11px] font-semibold text-[#D14343]">
+                className="flex items-start gap-1 text-fs-12 font-semibold text-kn-danger-text">
                 <AlertTriangle size={12} className="mt-0.5 shrink-0" />
                 Wajib dilengkapi untuk stage “{labelOf("stage", stage)}”: {missing.map(lbl).join(", ")}.
               </p>
             ) : (
               <p data-testid="admin-product-domain-ok"
-                className="flex items-center gap-1 text-[11px] font-semibold text-[#1E7B34]">
+                className="flex items-center gap-1 text-fs-12 font-semibold text-kn-success-text">
                 <CheckCircle2 size={12} /> Kelengkapan domain untuk stage “{labelOf("stage", stage)}” terpenuhi.
               </p>
             )}
             {advisory.length > 0 && (
               <p data-testid="admin-product-domain-advisory"
-                className="flex items-start gap-1 text-[11px] text-[#8C4A00]">
+                className="flex items-start gap-1 text-fs-12 text-kn-warning-text">
                 <Info size={12} className="mt-0.5 shrink-0" />
                 Disarankan (tidak memblokir{fabric === "knit" ? " — knit dikendalikan kg" : ""}): {advisory.map(lbl).join(", ")}.
               </p>
@@ -290,36 +291,36 @@ export default function ProductMasterForm({
 
       {/* ── Kepemilikan / Eksklusivitas (PS-20 · "PO sendiri") ──────────────── */}
       <div data-testid="admin-product-exclusivity-panel"
-        className="grid gap-2 rounded-md border border-[#E6DCFA] bg-[#F8F5FF] p-2.5">
-        <p className="text-[11px] font-bold uppercase tracking-wide text-[#6D4AC0]">
+        className="grid gap-2 rounded-md border border-kn-divider bg-kn-action-soft p-2.5">
+        <p className="text-fs-12 font-bold text-kn-action">
           Kepemilikan Produk
         </p>
         <div className="flex gap-1.5" role="group" aria-label="Eksklusivitas produk">
           <button type="button" data-testid="admin-product-excl-umum"
             onClick={() => set({ exclusivity: "umum", owner_sales_ids: [] })}
-            className={`flex-1 rounded-md border px-2.5 py-1.5 text-[12px] font-semibold transition ${
+            className={`flex-1 rounded-md border px-2.5 py-1.5 text-fs-12 font-semibold transition ${
               !isExclusive
-                ? "border-[#6D4AC0] bg-[#6D4AC0] text-white"
-                : "border-[#DcD3F0] bg-white text-[#6E6E73] hover:border-[#B9A6E8]"}`}>
+                ? "border-kn-action bg-kn-action text-white"
+                : "border-kn-divider bg-white text-kn-text-2 hover:border-kn-divider"}`}>
             Umum (semua sales)
           </button>
           <button type="button" data-testid="admin-product-excl-exclusive"
             onClick={() => set({ exclusivity: "sales_tertentu" })}
-            className={`flex-1 rounded-md border px-2.5 py-1.5 text-[12px] font-semibold transition ${
+            className={`flex-1 rounded-md border px-2.5 py-1.5 text-fs-12 font-semibold transition ${
               isExclusive
-                ? "border-[#6D4AC0] bg-[#6D4AC0] text-white"
-                : "border-[#DcD3F0] bg-white text-[#6E6E73] hover:border-[#B9A6E8]"}`}>
+                ? "border-kn-action bg-kn-action text-white"
+                : "border-kn-divider bg-white text-kn-text-2 hover:border-kn-divider"}`}>
             Eksklusif (sales tertentu)
           </button>
         </div>
         {isExclusive && (
           <div data-testid="admin-product-owner-picker" className="grid gap-1.5">
-            <p className="text-[11px] text-[#6E6E73]">
+            <p className="text-fs-12 text-kn-text-2">
               Pilih sales pemilik. Hanya mereka (dan admin/manajer) yang dapat <b>melihat</b> &
               <b> membuat SO</b> untuk produk ini — sales lain tidak melihat kodenya.
             </p>
             {salesOwners.length === 0 ? (
-              <p className="text-[11px] text-[#8C4A00]">
+              <p className="text-fs-12 text-kn-warning-text">
                 Daftar sales belum termuat (butuh hak akses admin).
               </p>
             ) : (
@@ -328,11 +329,11 @@ export default function ProductMasterForm({
                   const checked = ownerIds.includes(s.id);
                   return (
                     <label key={s.id} data-testid={`admin-product-owner-${s.id}`}
-                      className={`flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-[12px] transition ${
-                        checked ? "border-[#6D4AC0] bg-white" : "border-[#EAE3F7] bg-white hover:border-[#C9BAF0]"}`}>
+                      className={`flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-fs-12 transition ${
+                        checked ? "border-kn-action bg-white" : "border-kn-divider bg-white hover:border-kn-divider"}`}>
                       <input type="checkbox" checked={checked} onChange={() => toggleOwner(s.id)}
-                        className="h-3.5 w-3.5 accent-[#6D4AC0]" />
-                      <span className="truncate font-medium text-[#1D1D1F]">{s.name}</span>
+                        className="h-3.5 w-3.5 accent-kn-action" />
+                      <span className="truncate font-medium text-kn-text">{s.name}</span>
                     </label>
                   );
                 })}
@@ -340,7 +341,7 @@ export default function ProductMasterForm({
             )}
             {ownerIds.length === 0 && salesOwners.length > 0 && (
               <p data-testid="admin-product-owner-warning"
-                className="flex items-center gap-1 text-[11px] font-semibold text-[#D14343]">
+                className="flex items-center gap-1 text-fs-12 font-semibold text-kn-danger-text">
                 <AlertTriangle size={12} /> Pilih minimal 1 sales pemilik untuk produk eksklusif.
               </p>
             )}
@@ -348,30 +349,30 @@ export default function ProductMasterForm({
         )}
       </div>
 
-      <p className="-mt-0.5 text-[11px] text-[#6B6B73]">
+      <p className="-mt-0.5 text-fs-12 text-kn-text-2">
         <b>Satuan Dasar</b>: 1 produk = 1 satuan untuk semua roll-nya. Tiap roll beda <b>panjang</b>,
         bukan beda satuan. POS menjual per satuan dasar (tampil “X roll / Y {product.base_unit || "meter"}”).
       </p>
       {kgPerMeter > 0 ? (
-        <p data-testid="admin-product-kgm-info" className="-mt-0.5 text-[11px] text-[#3A7D44]">
+        <p data-testid="admin-product-kgm-info" className="-mt-0.5 text-fs-12 text-kn-success-text">
           Catch-weight aktif: 1 {product.base_unit || "meter"} ≈ {kgPerMeter.toFixed(3)} kg
-          <span className="text-[#8E8E93]"> (kg/m = gramasi × lebar ÷ 1000) · unit “kg” tersedia di penjualan</span>
+          <span className="text-kn-text-2"> (kg/m = gramasi × lebar ÷ 1000) · unit “kg” tersedia di penjualan</span>
         </p>
       ) : (
-        <p data-testid="admin-product-kgm-info" className="-mt-0.5 text-[11px] text-[#8E8E93]">
+        <p data-testid="admin-product-kgm-info" className="-mt-0.5 text-fs-12 text-kn-text-2">
           Isi Gramasi (gsm) & Lebar (meter) untuk mengaktifkan penjualan per “kg” (catch-weight).
         </p>
       )}
 
       {/* Gambar & deskripsi */}
-      <div data-testid="admin-product-media" className="space-y-2 rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2.5">
-        <p className="text-[11px] font-bold uppercase tracking-wide text-[#8E8E93]">Gambar Varian & Deskripsi</p>
+      <div data-testid="admin-product-media" className="space-y-2 rounded-md border border-kn-divider bg-kn-neutral-soft p-2.5">
+        <p className="text-fs-12 font-semibold text-kn-text-2">Gambar Varian & Deskripsi</p>
         <div className="flex gap-2.5">
           {product.image ? (
             <img data-testid="admin-product-image-preview" src={product.image} alt="preview varian"
-              className="h-16 w-16 shrink-0 rounded-md border border-[#EFF0F2] object-cover" />
+              className="h-16 w-16 shrink-0 rounded-md border border-kn-divider object-cover" />
           ) : (
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-md border border-dashed border-[#D9DBE0] text-[10px] text-[#B0B2BA]">
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-md border border-dashed border-kn-divider text-fs-12 text-kn-text-2">
               Tanpa gambar
             </div>
           )}
@@ -385,15 +386,14 @@ export default function ProductMasterForm({
       </div>
 
       {/* Konversi UOM */}
-      <div data-testid="admin-product-uom-editor" className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2.5">
+      <div data-testid="admin-product-uom-editor" className="rounded-md border border-kn-divider bg-kn-neutral-soft p-2.5">
         <div className="flex items-center justify-between">
-          <p className="text-[11px] font-bold uppercase tracking-wide text-[#8E8E93]">Isi roll standar produk ini (konversi khusus)</p>
-          <button type="button" data-testid="admin-product-add-conv-button" className="secondary-button" onClick={addConv}>
-            <Plus size={13} /> Konversi
-          </button>
+          <p className="text-fs-12 font-semibold text-kn-text-2">Isi roll standar produk ini (konversi khusus)</p>
+          <Button icon={Plus} testId="admin-product-add-conv-button" onClick={addConv}>Konversi
+          </Button>
         </div>
         {(product.uom_conversions || []).length === 0 && (
-          <p className="mt-1 text-[11px] text-[#6B6B73]">
+          <p className="mt-1 text-fs-12 text-kn-text-2">
             Belum ada konversi khusus. Konversi umum (meter↔yard↔cm) sudah otomatis dari tab Satuan & Konversi;
             kg otomatis bila gramasi & lebar terisi. Isi di sini hanya bila produk ini punya isi roll standar
             (mis. 1 roll = 50 yard) supaya POS/gudang bisa menghitung roll ↔ yard.
@@ -407,8 +407,7 @@ export default function ProductMasterForm({
               value={c.to_unit} onChange={(e) => updateConv(i, "to_unit", e.target.value)} />
             <DecimalInput data-testid={`admin-product-conv-factor-${i}`} placeholder="Isi (mis. 50)"
               min={0} value={c.factor} onChange={(v) => updateConv(i, "factor", v)} />
-            <button type="button" data-testid={`admin-product-conv-remove-${i}`} className="icon-button"
-              onClick={() => removeConv(i)} aria-label="Hapus konversi"><XCircle size={14} /></button>
+            <IconButton icon={XCircle} label="Hapus konversi" testId={`admin-product-conv-remove-${i}`} onClick={() => removeConv(i)} />
           </div>
         ))}
       </div>
@@ -421,17 +420,15 @@ export default function ProductMasterForm({
       ) : null}
 
       {productError && (
-        <p data-testid="admin-product-error" className="text-[12px] font-semibold text-[#D14343]">{productError}</p>
+        <p data-testid="admin-product-error" className="text-fs-12 font-semibold text-kn-danger-text">{productError}</p>
       )}
       <div className="flex gap-2">
-        <button data-testid="admin-create-product-button" className="primary-button"
-          disabled={saving} onClick={onSave}>
-          <Save size={14} /> {saving ? "Menyimpan…" : editingProductId ? "Simpan Perubahan" : "Simpan Produk"}
-        </button>
+        <Button jenis="utama" icon={Save} testId="admin-create-product-button" disabled={saving} onClick={onSave}>{saving ? "Menyimpan…" : editingProductId ? "Simpan Perubahan" : "Simpan Produk"}
+        </Button>
         {editingProductId && (
-          <button data-testid="admin-cancel-edit-product-button" className="secondary-button" onClick={onCancel}>
+          <Button testId="admin-cancel-edit-product-button" onClick={onCancel}>
             Batal Ubah
-          </button>
+          </Button>
         )}
       </div>
     </div>

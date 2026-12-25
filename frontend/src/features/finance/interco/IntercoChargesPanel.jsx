@@ -10,7 +10,7 @@
  * PT (N5); kirim lewat `moneyPost` + `useIntentKey` (N4).
  */
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Clock, HandCoins, Wallet, XCircle } from "lucide-react";
+import { HandCoins } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import Button from "../../../components/Button";
 import FormModal from "../../../components/FormModal";
@@ -27,13 +27,14 @@ import { askConfirm } from "../../../services/confirmService";
 import { apiErrorText } from "../../../utils/apiError";
 import { canCurrent } from "../../../config/roles";
 import { formatCurrency, todayWib } from "../../../utils/formatters";
+import StatusBadge from "../../../components/StatusBadge";
 
-/** Status tagihan = ikon + teks + warna, kelas `status-*` yang ADA di `styles/components.css`. */
+/** Status tagihan = ikon + teks + warna lewat `StatusBadge`. */
 export const STATUS_TAGIHAN = {
-  pending: { cls: "status-pending", Icon: Clock, label: "Menunggu jurnal gaji" },
-  open: { cls: "status-shipped", Icon: Wallet, label: "Belum lunas" },
-  settled: { cls: "status-done", Icon: CheckCircle2, label: "Lunas" },
-  cancelled: { cls: "status-cancelled", Icon: XCircle, label: "Dibatalkan" },
+  pending: { tone: "warning", icon: "clock", label: "Menunggu jurnal gaji" },
+  open: { tone: "info", icon: "dot", label: "Belum lunas" },
+  settled: { tone: "success", icon: "check", label: "Lunas" },
+  cancelled: { tone: "danger", icon: "x", label: "Dibatalkan" },
 };
 const PILIHAN_STATUS = [{ value: "", label: "Semua status" },
   ...Object.entries(STATUS_TAGIHAN).map(([value, m]) => ({ value, label: m.label }))];
@@ -57,12 +58,7 @@ export function alasanLunas(c, { canSettle, allowed }) {
 
 export function StatusTagihan({ status, testId }) {
   const m = STATUS_TAGIHAN[status] || STATUS_TAGIHAN.open;
-  const { Icon } = m;
-  return (
-    <span className={`status-pill ${m.cls} inline-flex items-center gap-1 whitespace-nowrap`} data-testid={testId}>
-      <Icon size={12} aria-hidden="true" />{m.label}
-    </span>
-  );
+  return <StatusBadge testId={testId} status={status} tone={m.tone} icon={m.icon} label={m.label} />;
 }
 
 function FormLunas({ charge, onClose, onDone }) {
@@ -156,9 +152,9 @@ export default function IntercoChargesPanel({ entityId = "", allowedEntityIds = 
 
   const items = data.items || [];
   return (
-    <section className="section-card" data-testid="icc-panel">
-      <div className="section-head"><h3>Tagihan insentif antar-PT</h3></div>
-      <div className="section-body space-y-3">
+    <section data-testid="icc-panel">
+      <h3 className="mb-1 text-fs-16 font-bold">Tagihan insentif antar-PT</h3>
+      <div className="space-y-3">
         <p className="text-fs-12 text-kn-text-2">
           Insentif sales yang dibayar gaji PT induknya untuk Lembar Insentif PT lain. Tagihan lahir saat gaji PT induk
           diposting; PT pemilik lembar melunasinya. Sisanya termasuk saldo non-dagang dan dieliminasi di Konsolidasi Grup.
@@ -168,9 +164,9 @@ export default function IntercoChargesPanel({ entityId = "", allowedEntityIds = 
           <KNSelect data-testid="icc-status-filter" aria-label="Status" className="field sm:w-52" value={status} options={PILIHAN_STATUS} onValueChange={(v) => { setStatus(v); setPage(1); }} />
         </ListToolbar>
         {msg && <div className="notice-bar success" role="status" data-testid="icc-msg"><span className="text-fs-12">{msg}</span></div>}
-        <ResponsiveTable testId="icc-table" what="tagihan antar-PT" loading={state === "loading"} error={state === "error" ? `Tagihan antar-PT gagal dimuat. ${err}`.trim() : null} onRetry={load}
+        <ResponsiveTable testId="icc-table" stickyActions what="tagihan antar-PT" loading={state === "loading"} error={state === "error" ? `Tagihan antar-PT gagal dimuat. ${err}`.trim() : null} onRetry={load}
           filtered={Boolean(status || cari.trim())} onReset={() => { setStatus(""); setCari(""); setPage(1); }} empty="Belum ada tagihan insentif antar-PT." activeKey={focusId || undefined}
-          rows={items} rowTestId={(c) => `charge-row-${c.id}`} columns={KOLOM_TAGIHAN} actions={(c) => {
+          rows={items} rowTestId={(c) => `charge-row-${c.id}`} columns={KOLOM_TAGIHAN} stickyActions actions={(c) => {
             const alasan = alasanLunas(c, { canSettle, allowed: allowedEntityIds });
             if (alasan) return <span className="text-fs-12 text-kn-text-2" data-testid={`charge-why-${c.id}`}>{alasan}</span>;
             return c.status === "open" ? <Button kecil testId={`charge-settle-${c.id}`} onClick={() => setLunas(c)}>Catat pelunasan</Button> : null;
@@ -179,7 +175,7 @@ export default function IntercoChargesPanel({ entityId = "", allowedEntityIds = 
       </div>
       {lunas && (
         <FormLunas charge={lunas} onClose={() => setLunas(null)}
-          onDone={(c) => { setLunas(null); setMsg(`Pelunasan ${c.number} dicatat — sisa ${formatCurrency(c.outstanding)}.`); load(); }} />
+          onDone={(c) => { setLunas(null); setMsg(`Pelunasan ${c.number} dicatat, sisa ${formatCurrency(c.outstanding)}.`); load(); }} />
       )}
     </section>
   );

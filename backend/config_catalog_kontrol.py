@@ -54,7 +54,7 @@ _TITIK: Dict[str, Tuple[str, ...]] = {
     "uang_muka": ("services/cash_advance_service.py:approve_cash_advance",),
     "lpj_uang_muka": ("services/cash_advance_service.py:approve_settlement",),
     "pengurang_piutang": ("services/penalty_service.py:waive", "services/payment_variance_service.py:decide_receipt", "services/payment_variance_service.py:decide_bill", "routers/payment_variance.py:decide", "services/ar_reduction_guard.py:periksa"),   # PK-38 — + satu pintu pengurang piutang
-    "lewat_batas_kredit": ("services/credit_override_service.py:decide",),   # CR-T3 — satu layanan keputusan izin
+    "lewat_batas_kredit": ("services/credit_override_service.py:periksa_wewenang",),   # CR-T3, G2-C — Meja Kredit dan pesanan
     "klaim_makloon": ("routers/makloon_orders.py:approve_claim",),
     "permintaan_internal": ("services/internal_request_service.py:convert",),
     "permintaan_desain": ("services/design_request_service.py:approve",),

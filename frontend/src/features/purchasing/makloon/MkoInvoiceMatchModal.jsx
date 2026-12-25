@@ -7,6 +7,7 @@
 import { useState } from "react";
 import { FileCheck2 } from "lucide-react";
 import FormModal from "../../../components/FormModal";
+import KNDatePicker from "../../../components/KNDatePicker";
 import { API } from "../../../services/apiClient";
 import { formatCurrency } from "../../../utils/formatters";
 import { moneyPost } from "../../../utils/moneyRequest";
@@ -52,7 +53,7 @@ export default function MkoInvoiceMatchModal({ mkoId, bill, onClose, onDone }) {
           <input className="field mt-1" data-testid="mko-invoice-no" value={no} onChange={(e) => setNo(e.target.value)} placeholder="mis. INV/2026/11/045" />
         </label>
         <label className="text-fs-12 font-semibold">Tanggal faktur
-          <input className="field mt-1" type="date" data-testid="mko-invoice-date" value={date} onChange={(e) => setDate(e.target.value)} />
+          <KNDatePicker className="mt-1" data-testid="mko-invoice-date" value={date} onChange={(v) => setDate(v || "")} />
         </label>
         <div className="grid grid-cols-2 gap-2">
           <label className="text-fs-12 font-semibold">Nilai jasa di faktur (tanpa PPN) *

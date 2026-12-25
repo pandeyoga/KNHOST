@@ -5,7 +5,7 @@ import { TanyaStreaming } from "./TanyaStreaming";
 export function Suggestions({ items, notice, onRun }) {
   if (!items?.length) return null;
   return (
-    <div className="tanya-suggest section-card" data-testid="tanya-suggestions">
+    <div className="tanya-suggest" data-testid="tanya-suggestions">
       <div className="tanya-kicker"><MessageSquareText className="h-4 w-4" /> Template yang mungkin menjawab</div>
       {notice && <p className="tanya-note" data-testid="tanya-suggestions-notice">{notice}</p>}
       {items.map((t) => (

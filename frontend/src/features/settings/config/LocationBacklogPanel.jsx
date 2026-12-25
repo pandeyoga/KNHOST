@@ -1,14 +1,19 @@
 /** Alamat belum terverifikasi — lengkapi satu per satu dari layar Kebersihan Data (2026-09). */
 import { useCallback, useEffect, useState } from "react";
-import { MapPin, Loader2, RefreshCw, Save, X } from "lucide-react";
+import { MapPin, RefreshCw, Save } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import ErrorNotice from "../../../components/ErrorNotice";
 import KNSelect from "../../../components/KNSelect";
 import LocationFields, { locationIncomplete, locationSummary } from "../../../components/LocationFields";
 import { notifySuccess } from "../../../utils/feedback";
 import { errMsg } from "./configApi";
+import Button from "../../../components/Button";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import StatusBadge from "../../../components/StatusBadge";
 
 const STATUS_LABEL = { partial: "Sebagian", unverified: "Belum terverifikasi" };
+
+const kunci = (r) => `${r.collection}/${r.doc_id}`;
 
 export default function LocationBacklogPanel({ canEdit = true }) {
   const [data, setData] = useState(null);
@@ -55,9 +60,7 @@ export default function LocationBacklogPanel({ canEdit = true }) {
           <p>Data lama yang belum punya provinsi, kota/kabupaten, dan kode pos yang sah menurut registry Kemendagri 2025.
             Lengkapi satu per satu: pilih dari daftar atau ketik kode pos untuk isi otomatis. Pelanggan cukup sampai kota; alamat utama di kota yang sama ikut dilengkapi.</p>
         </div>
-        <button className="btn-secondary btn-sm" onClick={load} disabled={busy} data-testid="location-backlog-refresh">
-          {busy ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />} Muat ulang
-        </button>
+        <Button kecil icon={RefreshCw} sibuk={busy} testId="location-backlog-refresh" onClick={load}>Muat ulang</Button>
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "10px 0" }}>
         <span className="cfg-hint-sm">Jenis data</span>
@@ -65,41 +68,22 @@ export default function LocationBacklogPanel({ canEdit = true }) {
       </div>
       {data && data.items.length === 0 ? <p className="cfg-hint-sm" data-testid="location-backlog-empty">Semua alamat sudah terverifikasi.</p> : null}
       {data?.items?.length ? (
-        <table className="data-table cfg-health-table" data-testid="location-backlog-table">
-          <thead><tr><th>Record</th><th>Alamat tersimpan</th><th>Status</th><th> </th></tr></thead>
-          <tbody>
-            {data.items.map((r) => {
-              const key = `${r.collection}/${r.doc_id}`;
-              const isEdit = editing === key;
-              return (
-                <tr key={key} data-testid={`location-backlog-row-${r.doc_id}`}>
-                  <td><b>{r.label}</b><br />{r.doc_label}<br /><code className="cfg-key">{r.doc_id}</code></td>
-                  <td style={{ minWidth: 320 }}>
-                    {isEdit ? (
-                      <div style={{ maxWidth: 560 }}>
-                        <LocationFields testId={`locfix-${r.doc_id}`} compact showErrors={tried} kodePosOpsional={r.collection === "customers"} value={draft} onChange={(p) => setDraft((d) => ({ ...d, ...p }))} />
-                      </div>
-                    ) : (
-                      <span data-testid={`location-backlog-current-${r.doc_id}`}>{[r.address, r.city, r.province, r.postal_code].filter(Boolean).join(", ") || "—"}</span>
-                    )}
-                  </td>
-                  <td><span className="badge-orange" data-testid={`location-backlog-status-${r.doc_id}`}>{STATUS_LABEL[r.status] || r.status}</span></td>
-                  <td>
-                    {canEdit && !isEdit && <button className="btn-secondary btn-sm" onClick={() => startEdit(r)} data-testid={`location-backlog-edit-${r.doc_id}`}><MapPin size={13} /> Lengkapi</button>}
-                    {isEdit && (
-                      <div style={{ display: "flex", gap: 6 }}>
-                        <button className="btn-primary btn-sm" onClick={() => save(r)} disabled={saving} data-testid={`location-backlog-save-${r.doc_id}`}>
-                          {saving ? <Loader2 size={13} className="spin" /> : <Save size={13} />} Simpan
-                        </button>
-                        <button className="btn-secondary btn-sm" onClick={() => setEditing(null)} data-testid={`location-backlog-cancel-${r.doc_id}`}><X size={13} /></button>
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <ResponsiveTable testId="location-backlog-table" rows={data.items} rowKey={kunci} rowTestId={(r) => `location-backlog-row-${r.doc_id}`} what="alamat" columns={[
+          { key: "doc_label", header: "Data", mobile: "title", render: (r) => <><b>{r.doc_label}</b><span className="block text-fs-12 text-kn-text-2">{r.label}</span></> },
+          { key: "alamat", header: "Alamat tersimpan", mobile: "subtitle", wrap: true, mobileWrap: true, lebar: 460, render: (r) => (
+            <span data-testid={`location-backlog-current-${r.doc_id}`}>{[r.address, r.city, r.province, r.postal_code].filter(Boolean).join(", ") || "—"}</span>) },
+          { key: "status", header: "Status", mobile: "badge", render: (r) => <StatusBadge tone="warning" label={STATUS_LABEL[r.status] || r.status} testId={`location-backlog-status-${r.doc_id}`} /> },
+        ]}
+        actions={canEdit ? (r) => (editing === kunci(r) ? null
+          : <Button kecil icon={MapPin} testId={`location-backlog-edit-${r.doc_id}`} onClick={() => startEdit(r)}>Lengkapi</Button>) : undefined}
+        below={(r) => editing === kunci(r) && (
+          <div className="grid max-w-[640px] gap-3">
+            <LocationFields testId={`locfix-${r.doc_id}`} compact showErrors={tried} kodePosOpsional={r.collection === "customers"} value={draft} onChange={(p) => setDraft((d) => ({ ...d, ...p }))} />
+            <div className="flex gap-2">
+              <Button kecil jenis="utama" icon={Save} sibuk={saving} testId={`location-backlog-save-${r.doc_id}`} onClick={() => save(r)}>Simpan</Button>
+              <Button kecil testId={`location-backlog-cancel-${r.doc_id}`} onClick={() => setEditing(null)}>Batal</Button>
+            </div>
+          </div>)} />
       ) : null}
     </section>
   );

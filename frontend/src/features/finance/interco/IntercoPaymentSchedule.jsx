@@ -1,12 +1,13 @@
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import { useEffect, useState } from "react";
-import { Info, SlidersHorizontal } from "lucide-react";
+import { Info } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { SettingsBrowser, SettingsNotice, useSettingsBrowser } from "../../settings/config/SettingsHub";
 import { formatCurrency, formatDate } from "../../../utils/formatters";
 import { docStatusLabel } from "../../../utils/docStatus";
 import { stripInternalCodes } from "../../../utils/cleanText";
 import { STATUS_LABEL } from "./intercoApi";
+import { Bagian } from "../../../components/Kotak";
 
 // 23 Okt — formatter baku (dulu toLocaleString tanpa batas desimal → "Rp 20.998,967").
 const rp = (v) => formatCurrency(v);
@@ -27,19 +28,16 @@ function PaymentRules({ selectedEntity, entities, onChanged }) {
   const after = (fn) => async (...args) => { const res = await fn(...args); onChanged(); return res; };
   const s = { ...base, onSave: after(base.onSave), onReset: after(base.onReset), onClearEntity: after(base.onClearEntity) };
   return (
-    <section className="section-card" data-testid="interco-payment-rules">
-      <div className="section-head">
-        <div className="flex items-center gap-2"><SlidersHorizontal size={14} className="text-kn-action" /><h2>Aturan jadwal bayar</h2></div>
-      </div>
-      <div className="section-body cfg-hub cfg-group-view">
+    <Bagian garis judul="Aturan jadwal bayar" testId="interco-payment-rules">
+      <div className="cfg-hub cfg-group-view">
         <p className="cfg-group-intro">
           Tanggal tutup, tanggal bayar, tanggal acuan, pengingat, serta boleh-tidaknya saling hapus dan pelunasan
-          sebagian — untuk semua PT, atau khusus satu PT pembayar.
+          sebagian, untuk semua PT, atau khusus satu PT pembayar.
         </p>
         <SettingsNotice s={s} />
         <SettingsBrowser s={s} entities={entities} groupNav="chips" searchPlaceholder="Cari aturan jadwal bayar…" />
       </div>
-    </section>
+    </Bagian>
   );
 }
 

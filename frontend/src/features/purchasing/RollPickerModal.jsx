@@ -62,7 +62,7 @@ export default function RollPickerModal({
       subtitle={`${productLabel || productId} · pilih roll spesifik yang akan diretur (harga & qty otomatis dari roll asal).`}
       footer={(
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[11.5px] text-[#3C3C43]" data-testid="roll-picker-summary">
+          <span className="text-fs-12 text-kn-neutral" data-testid="roll-picker-summary">
             {selected.length} roll dipilih · total <b className="tabular-nums">{formatQty(totalQty)}</b>
           </span>
           <div className="flex gap-2">
@@ -74,11 +74,11 @@ export default function RollPickerModal({
         </div>
       )}>
       {loading ? (
-        <p className="py-8 text-center text-[12px] text-[#9A9BA3]">Memuat roll…</p>
+        <p className="py-8 text-center text-fs-12 text-kn-text-2">Memuat roll…</p>
       ) : err ? (
-        <p className="py-8 text-center text-[12px] text-[#C0392B]" data-testid="roll-picker-modal-load-error">{err}</p>
+        <p className="py-8 text-center text-fs-12 text-kn-danger-text" data-testid="roll-picker-modal-load-error">{err}</p>
       ) : rolls.length === 0 ? (
-        <p className="py-8 text-center text-[12px] text-[#9A9BA3]" data-testid="roll-picker-empty">
+        <p className="py-8 text-center text-fs-12 text-kn-text-2" data-testid="roll-picker-empty">
           Tidak ada roll tersedia dari asal ini. Pastikan supplier/PO sesuai.
         </p>
       ) : (
@@ -96,27 +96,27 @@ export default function RollPickerModal({
                 data-testid={`roll-pick-${r.roll_id}`}
                 onClick={() => toggle(r.roll_id)}
                 aria-pressed={on}
-                className={`flex w-full items-center gap-3 rounded-lg border px-3 py-2 text-left transition ${on ? "border-[#0058CC] bg-[#EEF4FF]" : "border-[#EFF0F2] bg-white hover:bg-[#FAFBFC]"}`}
+                className={`flex w-full items-center gap-3 rounded-lg border px-3 py-2 text-left transition ${on ? "border-kn-action bg-kn-action-soft" : "border-kn-divider bg-white hover:bg-kn-neutral-soft"}`}
               >
-                <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${on ? "bg-[#0058CC] border-[#0058CC] text-white" : "border-[#C7C7CC]"}`}>
+                <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${on ? "bg-kn-action border-kn-action text-white" : "border-kn-divider"}`}>
                   {on && <Check size={11} />}
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-x-2">
-                    <span className="font-mono text-[11.5px] font-bold text-[#0058CC]">{r.roll_no || r.roll_id}</span>
-                    <span className="text-[10.5px] text-[#8E8E93]">Lot {r.lot || "—"}</span>
-                    {r.grade && <span className="rounded bg-[#F0F0F2] px-1 text-[10px] text-[#6B6B73]">{r.grade}</span>}
+                    <span className="font-mono text-fs-12 font-bold text-kn-action">{r.roll_no || r.roll_id}</span>
+                    <span className="text-fs-12 text-kn-text-2">Lot {r.lot || "—"}</span>
+                    {r.grade && <span className="rounded bg-kn-neutral-soft px-1 text-fs-12 text-kn-text-2">{r.grade}</span>}
                     {varianLain(r) && (
                       <span className="break-all font-mono text-fs-12 text-kn-text-2"
                         data-testid={`roll-pick-${r.roll_id}-varian`}>{r.sku}</span>
                     )}
                     <TandaJanjiRoll nomor={r.dijanjikan_ke} testId={`roll-pick-${r.roll_id}-janji`} />
                   </div>
-                  <div className="text-[10.5px] text-[#8E8E93] truncate">
+                  <div className="text-fs-12 text-kn-text-2 truncate">
                     {r.po_number || "—"} · {r.supplier_invoice_no ? `Inv ${r.supplier_invoice_no}` : "belum ditagih"} · {r.supplier_name || "—"}
                   </div>
                 </div>
-                <span className="shrink-0 text-right tabular-nums text-[11.5px] font-semibold">{formatQty(r.qty_remaining)} {r.unit}</span>
+                <span className="shrink-0 text-right tabular-nums text-fs-12 font-semibold">{formatQty(r.qty_remaining)} {r.unit}</span>
               </button>
             );
           })}

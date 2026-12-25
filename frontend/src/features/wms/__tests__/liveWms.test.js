@@ -9,7 +9,7 @@ import PutawayOrdersPanel from "../PutawayOrdersPanel";
 import OutboundView from "../OutboundView";
 import LoadingCheckPanel from "../LoadingCheckPanel";
 import PickListPanel from "../PickListPanel";
-import InventoryStockView from "../InventoryStockView";
+import StokBertab from "./stokBertab";
 import CycleCount from "../../inventory/CycleCount";
 import MobileWarehouseApp from "../../mobile/MobileWarehouseApp";
 import MobileOpsApp from "../../mobile/MobileOpsApp";
@@ -418,7 +418,7 @@ describe("Stok (InventoryStockView)", () => {
       "/api/inventory/low-stock-summary": () => ok({ count: 0, threshold: 100 }),
       "/api/inventory/rolls": () => ok({ items: rolls, total: rolls.length, page: 1, page_size: 100, has_more: false }),
     });
-    const host = await mount(<InventoryStockView warehouses={[]} products={[]} entities={[]} customers={[]}
+    const host = await mount(<StokBertab warehouses={[]} products={[]} entities={[]} customers={[]}
       selectedEntity="all" user={{ permissions: {} }} />);
     expect(panggilan("/api/inventory/balances")).toHaveLength(1);
 
@@ -449,7 +449,7 @@ describe("Stok (InventoryStockView)", () => {
       "/api/pegging/rolls": () => ok([]),
       "/api/inventory/low-stock-summary": () => (antre.length ? antre.shift() : ok({ count: 1, threshold: 100 })),
     });
-    const host = await mount(<InventoryStockView warehouses={[]} products={[]} entities={[]} customers={[]}
+    const host = await mount(<StokBertab warehouses={[]} products={[]} entities={[]} customers={[]}
       selectedEntity="all" user={{ permissions: {} }} />);
     const basi = ditunda();
     antre.push(basi.janji);

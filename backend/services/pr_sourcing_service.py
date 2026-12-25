@@ -922,6 +922,12 @@ async def _sesudah_berubah(pr: Dict[str, Any], po_id: str, catatan: str, actor_n
     await _ful.samakan_dokumen_po(pr, po_id, catatan, actor_name)
 
 
+async def samakan_catatan_pesanan(po: Dict[str, Any], *, actor_name: str = "Sistem", event: str = "berubah") -> None:
+    """G7-T3 — PR-nya sudah sama tetapi prosesnya mati sebelum pesanan khususnya ikut. Yang sudah sama tidak disentuh."""
+    for pr in await db.purchase_requisitions.find({"items.realizations.ref_id": po["id"]}, {"_id": 0}).to_list(100) if po.get("special_order_ids") else []:
+        await _sesudah_berubah(pr, po["id"], f"{po.get('po_number') or 'PO'} {event}", actor_name)
+
+
 async def release_po_realizations(po_id: str, *, actor_name: str = "Sistem", reason: str = "",
                                   event: str = "dibatalkan") -> List[Dict[str, Any]]:
     """PO batal/ditolak → baris PR yang direalisasikan ke PO itu kembali TERBUKA; PR `converted` kembali

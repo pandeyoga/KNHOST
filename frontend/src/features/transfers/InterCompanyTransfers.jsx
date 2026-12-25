@@ -11,10 +11,8 @@ import TransferManagement from "../wms/TransferManagement";
  */
 export default function InterCompanyTransfers({ currentUser = {} }) {
   return (
-    <div data-testid="interco-transfers-view" className="section-card">
-      <div className="section-body">
-        <TransferManagement user={currentUser} initialKind="inter_entity" />
-      </div>
+    <div data-testid="interco-transfers-view">
+      <TransferManagement user={currentUser} initialKind="inter_entity" />
     </div>
   );
 }

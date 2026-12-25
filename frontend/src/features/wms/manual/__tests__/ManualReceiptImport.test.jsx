@@ -245,7 +245,7 @@ test("pratinjau dari jawaban kontrak: ringkasan, pemasok baru berkode usulan, ar
     expect(teks("bmm-impor-artikel-0-status")).toBe("Baru");
     expect(teks("bmm-impor-artikel-0-kode")).toBe("CS-WV26000003-L-SRTperkiraan");
     expect(teks("bmm-impor-varian-0-0-kode")).toContain("CS-WV26000003-L-SRT-001");
-    expect(teks("bmm-impor-varian-0-0")).toContain("HITAM · Grade A");
+    expect(teks("bmm-impor-varian-0-0")).toContain("HITAM, Grade A");
     expect(teks("bmm-impor-artikel-1")).toContain("Impor");
     expect(teks("bmm-impor-artikel-2-status")).toBe("Sudah ada");
     expect(teks("bmm-impor-artikel-2-kode")).toBe("CS-WV26000001-L-LMA");
@@ -257,7 +257,7 @@ test("pratinjau dari jawaban kontrak: ringkasan, pemasok baru berkode usulan, ar
     expect(q("bmm-impor-artikel-1-perkiraan")).toBeNull();
     // baris dilewati (otomatis, tanpa kotak pilih) & ditolak dengan alasannya
     expect(teks("bmm-impor-dilewati-row-0-alasan")).toBe("sudah terdaftar (BMM-2612-0001)");
-    expect(teks("bmm-impor-dilewati-row-0")).toContain("Woven · 8");
+    expect(teks("bmm-impor-dilewati-row-0")).toMatch(/^Woven8/);
     expect(q("bmm-impor-dilewati").querySelector("input")).toBeNull();
     expect(teks("bmm-impor-ditolak-row-0-alasan")).toBe("jumlah yard ≠ Total Yard");
     expect(teks("bmm-impor-ditolak-row-0-status")).toBe("Ditolak");
@@ -268,7 +268,7 @@ test("pratinjau dari jawaban kontrak: ringkasan, pemasok baru berkode usulan, ar
     await klik(q("bmm-impor-sum-dokumen"));
     expect(gulir.mock.instances[gulir.mock.instances.length - 1]).toBe(q("bmm-impor-dokumen"));
     gulir.mockRestore();
-    expect(teks("bmm-impor-dokumen-0")).toContain("CS · SURITEX");
+    expect(teks("bmm-impor-dokumen-0")).toContain("CS, SURITEX");
     expect(teks("bmm-impor-dokumen-0")).toContain("137 roll");
     // tidak ada id teknis di layar
     expect(q("bmm-impor").textContent).not.toMatch(/ent_|ptpl_|prod_|sup_|imp_/);
@@ -324,7 +324,7 @@ test("konfirmasi: muatan {token, kode_pemasok}; hasil = daftar draf, Buka rincia
     expect(teks("bmm-detail-number")).toBe("BMM-2612-0006");
     expect(q("bmm-impor")).toBeNull();
     expect(q("bmm-post")).not.toBeNull();                  // Posting dari rincian seperti biasa
-    await klik(q("bmm-detail-close-x"));
+    await klik(q("bmm-detail-close"));
     expect(q("bmm-detail")).toBeNull();
     expect(teks("bmm-impor-hasil-bmm_7")).toContain("BMM-2612-0007");   // kembali ke daftar hasil
     await klik(q("bmm-impor-done"));

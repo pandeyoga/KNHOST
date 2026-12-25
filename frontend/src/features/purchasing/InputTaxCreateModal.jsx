@@ -68,7 +68,7 @@ export default function InputTaxCreateModal({ open, bills, onClose, onCreated, o
           <Field label="Tagihan Pemasok ber-PPN" req>
             {(bills || []).length === 0 ? (
               // UAT 24 Okt (audit UI tahap 2) — G1-37: tanpa tagihan, isian lain disembunyikan & ada jalan keluar.
-              <p className="notice-bar warning !mb-0 text-[11.5px]" data-testid="it-no-bills">
+              <p className="notice-bar warning !mb-0 text-fs-12" data-testid="it-no-bills">
                 Belum ada tagihan pemasok ber-PPN (terposting/lunas) yang belum dicatat.
                 Posting tagihannya dulu di Tagihan Pemasok.{" "}
                 <a href="?view=vendor-bills" className="font-semibold underline" data-testid="it-goto-vendor-bills">Buka Tagihan Pemasok</a>
@@ -80,7 +80,7 @@ export default function InputTaxCreateModal({ open, bills, onClose, onCreated, o
           </Field>
 
           {bill && (
-            <div className="grid grid-cols-2 gap-3 rounded-md bg-[#FAFBFC] border border-[#EFF0F2] p-3 sm:grid-cols-3" data-testid="it-bill-preview">
+            <div className="grid grid-cols-2 gap-3 rounded-md bg-kn-neutral-soft border border-kn-divider p-3 sm:grid-cols-3" data-testid="it-bill-preview">
               <Info label="DPP" value={formatCurrency(bill.dpp)} />
               <Info label={`PPN (${bill.ppn_rate || 0}%)`} value={formatCurrency(bill.ppn_amount)} strong />
               <Info label="Total Tagihan" value={formatCurrency(bill.grand_total)} />
@@ -120,7 +120,7 @@ export default function InputTaxCreateModal({ open, bills, onClose, onCreated, o
 function Field({ label, req, children }) {
   return (
     <div>
-      <label className="block text-[11px] font-semibold text-[#4A4B53] mb-1">{label}{req && <span className="text-red-500"> *</span>}</label>
+      <label className="block text-fs-12 font-semibold text-kn-neutral mb-1">{label}{req && <span className="text-red-500"> *</span>}</label>
       {children}
     </div>
   );
@@ -129,8 +129,8 @@ function Field({ label, req, children }) {
 function Info({ label, value, strong }) {
   return (
     <div>
-      <p className="text-[11px] font-bold uppercase text-[#9A9BA3]">{label}</p>
-      <p className={`text-[12px] ${strong ? "font-bold" : "font-medium"} tabular-nums truncate text-[#0F1115]`}>{value}</p>
+      <p className="text-fs-12 font-semibold text-kn-text-2">{label}</p>
+      <p className={`text-fs-12 ${strong ? "font-bold" : "font-medium"} tabular-nums truncate text-kn-text`}>{value}</p>
     </div>
   );
 }

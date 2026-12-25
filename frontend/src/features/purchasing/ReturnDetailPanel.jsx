@@ -1,39 +1,35 @@
 import { AskKnButton } from "../../components/AskKnButton";
 import { useState, useEffect } from "react";
-import { X, Send, CheckCircle2, XCircle, RotateCcw, Trash2,
-         Truck, PackageCheck, Undo2, Coins, Loader2, AlertTriangle } from "lucide-react";
-import { formatCurrency, formatQty } from "../../utils/formatters";
+import { Send, CheckCircle2, XCircle, RotateCcw, Trash2, Truck, PackageCheck, Undo2 } from "lucide-react";
+import QtyDual from "../../components/QtyDual";
+import StatusBadge from "../../components/StatusBadge";
+import { formatCurrency } from "../../utils/formatters";
 import axios, { API } from "../../services/apiClient";
 import DocumentActionsBar from "../documents/DocumentActionsBar";
-import { Panel, Cell } from "../../components/DetailParts";
 import PosisiRetur from "../../components/PosisiRetur";
 import ReturnTimeline from "../../components/ReturnTimeline";
 import ReturnChainPanel from "../sales/ReturnChainPanel";
 import KNSelect from "../../components/KNSelect";
 import useGrades, { GradeLoadNote } from "../../hooks/useGrades";
 import ReturnRollsPanel from "../sales/ReturnRollsPanel";
-import DetailModal from "../../components/DetailModal";
+import Button from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
+import { Bagian, DaftarNilai } from "./daftarBagian";
 import FormModal from "../../components/FormModal";
 import CashAccountField from "../../components/CashAccountField";   // PK-20 — rekening penerima refund pemasok
 import ReturnBookValue from "./ReturnBookValue";
 import { shipFacts } from "./shipToSupplier";
 import { REASON_MIN_LENGTH } from "../../services/confirmService";   // 23 Okt — detail & keputusan PER ROLL (sama dgn retur jual)
 
-const STATUS_PILL = {
-  draft: ["pill-muted", "Draf"],
-  pending_approval: ["pill-warning", "Menunggu Persetujuan"],
-  approved: ["pill-success", "Disetujui"],
-  rejected: ["pill-danger", "Ditolak"],
-  cancelled: ["pill-danger", "Dibatalkan (Reversal)"],
+// Status retur dan jalannya klaim ke pemasok: label tetap di sini, warna dari StatusBadge.
+const STATUS_RETUR = {
+  draft: ["neutral", "Draf"], pending_approval: ["warning", "Menunggu persetujuan"], approved: ["success", "Disetujui"],
+  rejected: ["danger", "Ditolak"], cancelled: ["danger", "Dibatalkan"],
 };
-
-// R4 — supplier RMA lifecycle badge
-const SUP_PILL = {
-  requested_supplier: ["pill-warning", "Diajukan ke Supplier"],
-  shipped_supplier: ["pill-warning", "Dikirim ke Supplier"],
-  accepted_supplier: ["pill-success", "Diterima Supplier"],
-  rejected_supplier: ["pill-danger", "Ditolak Supplier"],
-  goods_back: ["pill-muted", "Barang Kembali (regrade)"],
+const STATUS_PEMASOK = {
+  requested_supplier: ["warning", "Diajukan ke pemasok"], shipped_supplier: ["warning", "Dikirim ke pemasok"],
+  accepted_supplier: ["success", "Diterima pemasok"], rejected_supplier: ["danger", "Ditolak pemasok"],
+  goods_back: ["neutral", "Barang kembali ke gudang"],
 };
 const TETAP = "TETAP";
 
@@ -114,8 +110,8 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
     return () => { active = false; };
   }, [canApprove]);
   if (!ret) return null;
-  const [cls, label] = STATUS_PILL[ret.status] || ["pill-muted", ret.status];
-  const sup = ret.supplier_flow ? (SUP_PILL[ret.supplier_status] || ["pill-muted", ret.supplier_status || "—"]) : null;
+  const [nada, label] = STATUS_RETUR[ret.status] || ["neutral", ret.status];
+  const sup = ret.supplier_flow ? (STATUS_PEMASOK[ret.supplier_status] || ["neutral", ret.supplier_status || "—"]) : null;
   const ss = ret.supplier_status;
   const allRolls = (ret.items || []).flatMap((it) => (it.rolls || []).map((r) => ({ ...r, unit: it.unit })));
   const pendingBack = (ret.supplier_rejected_rolls || []).filter((r) => !r.goods_back_at);
@@ -126,75 +122,58 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
   const isFinalized = ret.stock_adjusted && ret.supplier_status === "accepted_supplier";
   const canReverse = canApprove && isFinalized && !isReversed;
 
-  // Fase 4 · R3 (L-03) — `.modal-card` buatan sendiri → DetailModal `framed` (layar penuh di HP, Esc berlapis, latar
-  // `overlayDismiss`); kepala & tombol tutup panel sendiri tetap (`showClose={false}`). Pop-up pembalikan = FormModal
-  // SAUDARA (bukan bersarang) supaya Esc menutup lapisan teratas saja. Testid `return-detail-panel`, `pr-reverse-*` tetap.
+  // Rincian = DetailPopup; pop-up pembalikan = FormModal SAUDARA (bukan bersarang) supaya Esc menutup lapisan teratas saja.
+  const kaki = ret.status === "draft" ? (
+    <>
+      {canDelete && onDelete && <Button jenis="bahaya" icon={Trash2} testId="return-detail-delete" onClick={() => onDelete(ret)}>Hapus</Button>}
+      <Button jenis="utama" icon={Send} testId="return-detail-submit" onClick={() => onSubmit(ret)}>Ajukan persetujuan</Button>
+    </>
+  ) : ret.status === "pending_approval" && canApprove ? (
+    <>
+      <Button jenis="bahaya" icon={XCircle} testId="return-detail-reject" onClick={() => onReject(ret)}>Tolak</Button>
+      <Button jenis="utama" icon={CheckCircle2} testId="return-detail-approve" onClick={() => onApprove(ret)}>
+        {ret.supplier_flow ? "Setujui, lanjut kirim ke pemasok" : "Setujui dan terbitkan nota"}</Button>
+    </>
+  ) : canReverse ? (
+    <Button jenis="bahaya" icon={RotateCcw} testId="pr-reverse-btn" onClick={() => { setReverseErr(null); setShowReverse(true); }}>Batalkan retur</Button>
+  ) : null;
   return (
     <>
-    <DetailModal onClose={onClose} size="lg" framed showClose={false} testId="return-detail-panel"
-      label={`Retur beli ${ret.number || ""}`.trim()}>
-      <div className="flex items-start justify-between gap-2 mb-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <RotateCcw size={16} className="text-[#0058CC]" />
-          <div className="min-w-0">
-            <p className="text-[14px] font-bold truncate" data-testid="return-detail-number">{ret.number}</p>
-            <p className="text-[11px] text-[#6B6B73]">{ret.po_number ? `dari ${ret.po_number}` : "Tanpa PO"}</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap justify-end">
-          <AskKnButton type="purchase_return" id={ret.id} label={ret.number} />
-          <span className={`status-pill ${cls}`}>{label}</span>
-          {sup && <span className={`status-pill ${sup[0]}`} data-testid="supplier-status-pill">{sup[1]}</span>}
-          {isReversed && ret.reversed && (
-            <span className="info-chip danger" data-testid="pr-reversed-chip"
-              title={ret.reversal_reason || ""}>
-              <RotateCcw size={12} /> Dibatalkan{ret.reversed_by ? ` · ${ret.reversed_by}` : ""}
-            </span>
-          )}
-          <button data-testid="return-detail-close" onClick={onClose} className="text-[#6B6B73] hover:text-[#1C1C1E]"><X size={16} /></button>
-        </div>
-      </div>
-
-      <PosisiRetur posisi={ret.posisi} className="mb-2.5" />
-      {/* Meta */}
-      <div className="mb-2 grid grid-cols-2 gap-2 sm:grid-cols-4" data-testid="return-detail-cells">
-        <Cell label="Supplier">{ret.supplier_name || supName?.(ret.supplier_id) || "—"}</Cell>
-        <Cell label="Nota debit"><span className="font-mono">{ret.debit_note_number || "—"}</span></Cell>
-        <Cell label="Alasan">{REASON_LABEL[ret.reason] || ret.reason || "—"}</Cell>
-        <Cell label="Total" tone="#0058CC">{formatCurrency(ret.total_amount)}</Cell>
-      </div>
+    <DetailPopup open onClose={onClose} testId="return-detail-panel" maxWidth="max-w-4xl"
+      title={<span data-testid="return-detail-number">{ret.number || "Retur beli"}</span>}
+      subtitle={[ret.supplier_name || supName?.(ret.supplier_id), ret.po_number ? `dari ${ret.po_number}` : "tanpa PO"].filter(Boolean).join(", ")}
+      badges={<>
+        <StatusBadge tone={nada} label={label} />
+        {sup && <StatusBadge tone={sup[0]} label={sup[1]} testId="supplier-status-pill" />}
+      </>}
+      actions={<AskKnButton type="purchase_return" id={ret.id} label={ret.number} />} footer={kaki}>
+      <div className="space-y-4">
+      <PosisiRetur posisi={ret.posisi} />
+      <DaftarNilai testId="return-detail-cells" isi={[
+        ["Pemasok", ret.supplier_name || supName?.(ret.supplier_id)],
+        ["Nilai retur", formatCurrency(ret.total_amount)],
+        ["Nota debit", ret.debit_note_number],
+        ["Alasan", REASON_LABEL[ret.reason] || ret.reason],
+        ret.supplier_flow && ["Alur", `Lewat pemasok${ret.origin_type === "import" ? ", barang impor" : ""}`],
+        ret.origin_sales_return_number && ["Asal retur jual", ret.origin_sales_return_number],
+        ret.origin_interco_return_number && ["Asal retur antar-PT", ret.origin_interco_return_number],
+        ret.notes && ["Catatan", ret.notes],
+      ]} />
       {/* PK-27 (IV-06) — nilai buku roll yang keluar dari persediaan vs nilai nota debit (retur yang sudah disetujui). */}
       <ReturnBookValue ret={ret} />
-      <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px] mb-2.5 empty:hidden">
-        {ret.supplier_flow ? <Meta label="Alur" value={`RMA Supplier${ret.origin_type === "import" ? " · Impor" : ""}`} /> : null}
-        {ret.origin_sales_return_number ? <Meta label="Asal Retur Jual" value={ret.origin_sales_return_number} /> : null}
-        {ret.origin_interco_return_number ? (
-          <Meta label="Asal Retur Antar-PT" value={ret.origin_interco_return_number} />
-        ) : null}
-        {ret.notes ? <div className="col-span-2"><Meta label="Catatan" value={ret.notes} /></div> : null}
-      </div>
 
       {/* G1-G — barangnya di mana: cara kirim, kurir, resi, tanggal (kosong bila belum dikirim). */}
       {shipFacts(ret).length > 0 && (
-        <Panel icon={Truck} title="Kiriman ke pemasok" className="mb-2.5">
-          <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-fs-12 sm:grid-cols-4" data-testid="return-shipping">
-            {shipFacts(ret).map((f) => (
-              <div key={f.key} data-testid={`return-shipping-${f.key}`}
-                className={`min-w-0 ${f.key === "ship_notes" ? "col-span-2 sm:col-span-4" : ""}`}>
-                <dt className="text-kn-text-2">{f.label}</dt>
-                <dd className="break-words font-semibold">{f.value}</dd>
-              </div>
-            ))}
-          </dl>
-        </Panel>
+        <Bagian judul="Kiriman ke pemasok">
+          <DaftarNilai testId="return-shipping" isi={shipFacts(ret).map((x) => [x.label, x.value, `return-shipping-${x.key}`])} />
+        </Bagian>
       )}
 
       <DocumentActionsBar docType="purchase_return" sourceId={ret.id} entityId={ret.entity_id}
-        number={ret.number} label="Nota Retur Beli" esignable={false} currentUser={currentUser}
-        className="mb-2.5 rounded-md border border-[#EFF0F2] bg-[#FAFBFC] px-2.5 py-2" />
+        number={ret.number} label="Nota Retur Beli" esignable={false} currentUser={currentUser} />
 
       {/* Items — 23 Okt: detail & keputusan PER ROLL (panel yang sama dengan retur pelanggan) */}
-      <div className="mb-2.5">
+      <div>
         <ReturnRollsPanel ret={ret} items={toPanelItems(ret)} fullView title="Item & roll retur" testId="return-detail-items"
           estimatedValue={ret.total_amount}
           // UAT 24 Okt (audit UI tahap 2) — G4-27: keputusan per roll hanya bila retur memang punya roll
@@ -211,35 +190,30 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
       {/* FASE E-9 (E9.6 · US29) — jejak rantai retur. Dipasang di SINI juga supaya
           dokumen ketiga dalam rantai bukan jalan buntu: dari retur beli pun
           pengguna melihat rantai yang sama (retur pelanggan → antar-PT → supplier). */}
-      <div className="mb-2.5">
-        <ReturnChainPanel docId={ret.id} />
-      </div>
+      <ReturnChainPanel docId={ret.id} />
 
       {/* G4-B — satu linimasa retur (sama dengan retur pelanggan), dihitung server. */}
       <ReturnTimeline ret={ret} jenis="beli" posisi={false} />
 
       {/* R4 — Supplier RMA lifecycle actions */}
       {ret.supplier_flow && canApprove && ret.status === "approved" && !["accepted_supplier", "goods_back"].includes(ss) && (
-        <div className="rounded-md border border-[#E4ECF7] bg-[#F6FAFF] p-2.5 mt-2" data-testid="rma-actions">
-          <p className="text-[10px] font-bold uppercase text-[#1B4F9C] mb-1.5">Alur RMA Supplier</p>
+        <Bagian garis judul="Jawaban pemasok" testId="rma-actions">
 
           {ss === "requested_supplier" && (
-            <button data-testid="rma-ship-btn" className="primary-button w-full justify-center max-sm:min-h-[44px]" onClick={() => onShip && onShip(ret)}>
-              <Truck size={13} /> Kirim ke Supplier
-            </button>
+            <Button jenis="utama" icon={Truck} testId="rma-ship-btn" onClick={() => onShip && onShip(ret)}>Kirim ke pemasok</Button>
           )}
 
           {ss === "shipped_supplier" && (
             <div className="space-y-2">
-              <div className="flex items-center gap-2">
-                <label className="text-[11px] font-semibold text-[#3C3C43]">Hasil:</label>
-                <label className="inline-flex items-center gap-1 text-[11px]"><input type="radio" name="rma-outcome" data-testid="rma-outcome-ap_credit" checked={outcome === "ap_credit"} onChange={() => setOutcome("ap_credit")} /> Potong Hutang (AP)</label>
-                <label className="inline-flex items-center gap-1 text-[11px]"><input type="radio" name="rma-outcome" data-testid="rma-outcome-refund" checked={outcome === "refund"} onChange={() => setOutcome("refund")} /> Pengembalian Dana (kas)</label>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-fs-13">
+                <span className="font-semibold">Penggantiannya:</span>
+                <label className="inline-flex items-center gap-1.5 max-sm:min-h-touch"><input type="radio" name="rma-outcome" data-testid="rma-outcome-ap_credit" checked={outcome === "ap_credit"} onChange={() => setOutcome("ap_credit")} /> Potong hutang</label>
+                <label className="inline-flex items-center gap-1.5 max-sm:min-h-touch"><input type="radio" name="rma-outcome" data-testid="rma-outcome-refund" checked={outcome === "refund"} onChange={() => setOutcome("refund")} /> Uang dikembalikan</label>
               </div>
               {outcome === "refund" && (
-                <div className="rounded-md border border-[#E7E1F5] bg-[#F8F5FE] p-2" data-testid="rma-refund-account-box">
-                  <label className="flex items-center gap-1 text-[10.5px] font-semibold text-[#6B219A] mb-1"><Coins size={12} /> Akun Kas/Bank penerima pengembalian dana</label>
-                  <KNSelect data-testid="rma-refund-account" className="field w-full !py-1 text-[12px]"
+                <div data-testid="rma-refund-account-box">
+                  <span className="field-label">Akun kas atau bank yang menerima uangnya</span>
+                  <KNSelect data-testid="rma-refund-account" className="field w-full"
                     value={refundAccount} onValueChange={setRefundAccount}
                     aria-label="Akun kas/bank untuk pengembalian dana"
                     placeholder="Default — 1-1100 Kas Besar / Bank"
@@ -250,172 +224,115 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
                   <CashAccountField entityId={ret.entity_id} cashType={refundAccount === "1-1110" ? "kas_kecil" : "kas_besar"}
                     value={refundAccountId} onChange={setRefundAccountId} label="Rekening penerima"
                     testId="rma-refund-bank-account" className="mt-1.5" />
-                  <p className="text-[10px] text-[#5B6472] mt-1">Pengembalian Dana → <b>Dr Kas/Bank / Cr Persediaan</b> + tercatat kas masuk. AP tidak berubah.</p>
+                  <p className="mt-1 text-fs-12 text-kn-text-2">Dicatat sebagai kas masuk (Dr Kas/Bank, Cr Persediaan). Hutang ke pemasok tidak berubah.</p>
                 </div>
               )}
               {allRolls.length > 1 && (
-                <div className="rounded-md border border-[#EFF0F2] bg-white p-2" data-testid="rma-partial-box">
-                  <p className="text-[10.5px] font-semibold text-[#3C3C43] mb-1">Supplier menerima sebagian? Centang roll yang DITOLAK supplier:</p>
+                <div data-testid="rma-partial-box">
+                  <p className="field-label">Pemasok menerima sebagian? Centang roll yang ditolak pemasok.</p>
                   {allRolls.map((r) => {
                     const on = r.roll_id in supRejected;
                     return (
-                      <div key={r.roll_id} className="flex flex-wrap items-center gap-2 py-0.5 text-[11px]">
-                        <label className="inline-flex items-center gap-1.5">
+                      <div key={r.roll_id} className="flex flex-wrap items-center gap-2 py-0.5 text-fs-13">
+                        <label className="inline-flex items-center gap-1.5 max-sm:min-h-touch">
                           <input type="checkbox" checked={on} data-testid={`rma-partial-${r.roll_id}`}
                             onChange={() => setSupRejected((m) => { const n = { ...m }; if (on) delete n[r.roll_id]; else n[r.roll_id] = ""; return n; })} />
-                          <span className="font-mono text-[#6B219A]">{r.roll_no || r.roll_id}</span>
-                          <span className="text-[#8E8E93]">· {formatQty(r.length_remaining)}{r.unit ? ` ${r.unit}` : ""}</span>
+                          <span className="font-semibold">{r.roll_no || r.roll_id}</span>
+                          <span className="text-kn-text-2">· <QtyDual measure={r.length_remaining} unit={r.unit} /></span>
                         </label>
-                        {on && <input className="field flex-1 !py-0.5 text-[11px]" placeholder="Alasan supplier menolak roll ini (min. 5 huruf)"
+                        {on && <input className="field flex-1" placeholder="Alasan pemasok menolak roll ini, minimal 5 huruf"
                           data-testid={`rma-partial-reason-${r.roll_id}`} value={supRejected[r.roll_id]}
                           onChange={(e) => setSupRejected((m) => ({ ...m, [r.roll_id]: e.target.value }))} />}
                       </div>
                     );
                   })}
                   {supRejList.length > 0 && allRolls.length > 0 && supRejList.length >= allRolls.length && (
-                    <p className="mt-1 text-[10.5px] text-[#A8221A]">Semua roll ditolak — pakai tombol "Supplier Tolak".</p>
+                    <p className="mt-1 text-fs-12 text-kn-danger-text">Semua roll ditolak: pakai tombol "Pemasok menolak".</p>
                   )}
                 </div>
               )}
-              <div className="flex gap-2">
-                <button data-testid="rma-accept-btn" className="primary-button flex-1 justify-center" disabled={supRejBad}
+              <div className="flex flex-wrap items-center gap-2">
+                <input data-testid="rma-reject-reason" aria-label="Alasan pemasok menolak" value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} placeholder="Alasan pemasok menolak (boleh kosong)" className="field min-w-[180px] flex-1" />
+                <Button jenis="bahaya" icon={XCircle} testId="rma-reject-btn" onClick={() => onSupplierReject && onSupplierReject(ret, rejectReason)}>Pemasok menolak</Button>
+                <Button jenis="utama" icon={PackageCheck} testId="rma-accept-btn" disabled={supRejBad}
                   onClick={() => onSupplierAccept && onSupplierAccept(ret, outcome, refundAccount, supRejList,
                     outcome === "refund" ? refundAccountId : "")}>
-                  <PackageCheck size={13} /> {supRejList.length ? `Supplier Terima Sebagian (${allRolls.length - supRejList.length} roll) → Nota Debit` : "Supplier Terima → Terbitkan Nota Debit"}
-                </button>
-              </div>
-              <div className="flex items-center gap-2">
-                <input data-testid="rma-reject-reason" value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} placeholder="Alasan tolak supplier (opsional)" className="field flex-1 !py-1" />
-                <button data-testid="rma-reject-btn" className="danger-button" onClick={() => onSupplierReject && onSupplierReject(ret, rejectReason)}>
-                  <XCircle size={13} /> Supplier Tolak
-                </button>
+                  {supRejList.length ? `Pemasok menerima ${allRolls.length - supRejList.length} roll, terbitkan nota debit` : "Pemasok menerima, terbitkan nota debit"}
+                </Button>
               </div>
             </div>
           )}
 
           {ss === "rejected_supplier" && (
             <div className="space-y-2" data-testid="goods-back-block">
-              <p className="text-[11px] text-[#3C3C43]">Supplier menolak — kembalikan barang ke gudang & tentukan grade final (regrade):</p>
+              <p className="text-fs-13">Pemasok menolak. Kembalikan barang ke gudang dan pilih grade tiap roll.</p>
               {allRolls.map((r) => (
-                <div key={r.roll_id} className="flex items-center justify-between gap-2 text-[11px]">
-                  <span className="font-mono text-[#6B219A]">{r.roll_no || r.roll_id} <span className="text-[#8E8E93]">· {formatQty(r.length_remaining)}{r.unit ? ` ${r.unit}` : ""}</span></span>
+                <div key={r.roll_id} className="flex items-center justify-between gap-2 text-fs-13">
+                  <span className="font-semibold">{r.roll_no || r.roll_id} <span className="text-kn-text-2">· <QtyDual measure={r.length_remaining} unit={r.unit} /></span></span>
                   <GradeKembali testId={`goods-back-grade-${r.roll_id}`} roll={r} grades={grades}
                     value={regradeMap[r.roll_id]} onChange={pilihGrade(r.roll_id)} />
                 </div>
               ))}
               <GradeLoadNote error={gradesError} testId="goods-back-grade-error" />
-              <button data-testid="rma-goods-back-btn" className="primary-button w-full justify-center"
-                onClick={() => onGoodsBack && onGoodsBack(ret, gradeDipilih(allRolls))}>
-                <Undo2 size={13} /> Barang Kembali ke Gudang (regrade)
-              </button>
+              <Button jenis="utama" icon={Undo2} testId="rma-goods-back-btn"
+                onClick={() => onGoodsBack && onGoodsBack(ret, gradeDipilih(allRolls))}>Barang kembali ke gudang</Button>
             </div>
           )}
-        </div>
+        </Bagian>
       )}
 
       {/* 23 Okt — roll yang ditolak supplier pada penerimaan sebagian: menunggu kembali ke gudang KN */}
       {canApprove && pendingBack.length > 0 && (
-        <div className="rounded-md border border-[#E4D4F0] bg-[#FBF5FF] p-2.5 mt-2 space-y-2" data-testid="partial-goods-back-block">
-          <p className="text-[11px] text-[#3C3C43]">{pendingBack.length} roll ditolak supplier — catat saat barangnya kembali & tentukan grade:</p>
+        <Bagian garis judul={`${pendingBack.length} roll ditolak pemasok`} ket="catat saat barangnya kembali, lalu pilih grade" testId="partial-goods-back-block">
+          <div className="space-y-2">
           {pendingBack.map((r) => (
-            <div key={r.roll_id} className="flex items-center justify-between gap-2 text-[11px]">
-              <span className="min-w-0"><span className="font-mono text-[#6B219A]">{r.roll_no || r.roll_id}</span>
-                <span className="text-[#8E8E93]"> · {formatQty(r.qty)}{r.unit ? ` ${r.unit}` : ""} · {r.reason}</span></span>
+            <div key={r.roll_id} className="flex items-center justify-between gap-2 text-fs-13">
+              <span className="min-w-0"><span className="font-semibold">{r.roll_no || r.roll_id}</span>
+                <span className="text-kn-text-2"> · <QtyDual measure={r.qty} unit={r.unit} /> · {r.reason}</span></span>
               <GradeKembali testId={`partial-back-grade-${r.roll_id}`} roll={r} grades={grades}
                 value={regradeMap[r.roll_id]} onChange={pilihGrade(r.roll_id)} />
             </div>
           ))}
-          <button data-testid="partial-goods-back-btn" className="primary-button w-full justify-center"
-            onClick={() => onPartialGoodsBack && onPartialGoodsBack(ret, gradeDipilih(pendingBack))}>
-            <Undo2 size={13} /> Roll Tolakan Supplier Kembali ke Gudang
-          </button>
-        </div>
+          <Button jenis="utama" icon={Undo2} testId="partial-goods-back-btn"
+            onClick={() => onPartialGoodsBack && onPartialGoodsBack(ret, gradeDipilih(pendingBack))}>Roll tolakan sudah kembali</Button>
+          </div>
+        </Bagian>
       )}
 
-      {/* R5.4b — Reversal/koreksi retur beli terfinalisasi (admin/manager) */}
+      {/* R5.4b — pembatalan retur yang sudah selesai: keterangannya di sini, tombolnya di kaki jendela. */}
       {(canReverse || (isReversed && ret.reversed)) && (
-        <div className="rounded-md border border-[#F3C9C7] bg-[#FDF6F5] p-2.5 mt-2" data-testid="pr-reversal-box">
+        <Bagian garis testId="pr-reversal-box">
           {isReversed && ret.reversed ? (
-            <p className="text-[11px] text-[#8A2A27] flex items-start gap-1.5">
-              <RotateCcw size={13} className="mt-0.5 flex-shrink-0" />
-              <span>Retur ini telah <b>dibatalkan (pembalikan)</b>{ret.reversed_by ? ` oleh ${ret.reversed_by}` : ""}.
-              Jurnal dibalik, barang dikembalikan ke stok, Nota Debit di-void.
-              {ret.reversal_reason ? <> Alasan: <i>{ret.reversal_reason}</i></> : null}</span>
-            </p>
+            <p className="text-fs-13 text-kn-danger-text" data-testid="pr-reversed-chip">
+              Retur ini sudah <b>dibatalkan</b>{ret.reversed_by ? ` oleh ${ret.reversed_by}` : ""}. Jurnal dibalik, barang kembali ke stok, nota debit batal.
+              {ret.reversal_reason ? ` Alasan: ${ret.reversal_reason}` : ""}</p>
           ) : (
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[11px] text-[#6B4B49]">
-                Retur sudah difinalisasi (barang keluar + Nota Debit + jurnal GL).
-                Reversal akan mengembalikan barang ke stok & membalik jurnal.
-              </p>
-              <button data-testid="pr-reverse-btn" className="danger-button flex-shrink-0"
-                onClick={() => { setReverseErr(null); setShowReverse(true); }}>
-                <RotateCcw size={13} /> Batal / Pembalikan
-              </button>
-            </div>
+            <p className="text-fs-13 text-kn-text-2">Retur sudah selesai: barang keluar, nota debit terbit, dan jurnalnya tercatat. Membatalkannya mengembalikan barang ke stok dan membalik jurnalnya.</p>
           )}
-        </div>
+        </Bagian>
       )}
-
-      {/* Standard approval actions */}
-      {(ret.status === "draft" || (ret.status === "pending_approval" && canApprove)) && (
-        <div className="modal-actions">
-          {ret.status === "draft" && (
-            <>
-              {canDelete && onDelete && (
-                <button data-testid="return-detail-delete" onClick={() => onDelete(ret)} className="btn-danger"><Trash2 size={13} /> Hapus</button>
-              )}
-              <button data-testid="return-detail-submit" onClick={() => onSubmit(ret)} className="btn-primary"><Send size={13} /> Ajukan Persetujuan</button>
-            </>
-          )}
-          {ret.status === "pending_approval" && canApprove && (
-            <>
-              <button data-testid="return-detail-reject" onClick={() => onReject(ret)} className="btn-danger"><XCircle size={13} /> Tolak</button>
-              <button data-testid="return-detail-approve" onClick={() => onApprove(ret)} className="btn-primary">
-                <CheckCircle2 size={13} /> {ret.supplier_flow ? "Setujui (lanjut RMA)" : "Setujui & Terbitkan Nota"}
-              </button>
-            </>
-          )}
-        </div>
-      )}
-
-    </DetailModal>
+      </div>
+    </DetailPopup>
 
     {/* R5.4b — modal konfirmasi reversal retur beli (Fase 4 · R3: FormModal; alasan ≥ 5 huruf, K-14) */}
     <FormModal open={showReverse} onClose={() => { setShowReverse(false); setReverseReason(""); }} size="sm"
-      icon={RotateCcw} testId="pr-reverse-modal" title={`Batal / Pembalikan Retur Beli ${ret.number}?`}
+      icon={RotateCcw} testId="pr-reverse-modal" title={`Batalkan retur beli ${ret.number}?`}
       busy={reversing} error={reverseErr || ""}
-      footer={(
-        <div className="flex items-center justify-end gap-2">
-          <button type="button" className="secondary-button" data-testid="pr-reverse-cancel" disabled={reversing}
-            onClick={() => { setShowReverse(false); setReverseReason(""); }}>Batal</button>
-          <button type="button" data-testid="pr-reverse-submit" className="danger-button"
-            disabled={reverseReason.trim().length < REASON_MIN_LENGTH || reversing} onClick={doReverse}>
-            {reversing ? <Loader2 size={13} className="spin" /> : <RotateCcw size={13} />} Lakukan Pembalikan
-          </button>
-        </div>
+      footer={({ tutup }) => (
+        <>
+          <Button testId="pr-reverse-cancel" disabled={reversing} onClick={tutup}>Batal</Button>
+          <Button jenis="bahaya" icon={RotateCcw} testId="pr-reverse-submit" sibuk={reversing}
+            disabled={reverseReason.trim().length < REASON_MIN_LENGTH} onClick={doReverse}>Batalkan retur</Button>
+        </>
       )}>
-      <div className="notice-bar warning" style={{ margin: "0 0 8px" }}>
-        <AlertTriangle size={13} />
-        <span>Membalik jurnal ({ret.supplier_outcome === "refund" ? "refund kas di-void" : "potong hutang dipulihkan"}),
-        mengembalikan barang ke stok, dan mem-void Nota Debit{ret.debit_note_number ? ` ${ret.debit_note_number}` : ""}.
-        Dokumen tetap tersimpan (append-only).</span>
-      </div>
-      <label className="form-label">Alasan pembatalan / koreksi</label>
-      <textarea data-testid="pr-reverse-reason" className="textarea w-full" rows={3}
+      <p className="mb-3 text-fs-13">Jurnal dibalik ({ret.supplier_outcome === "refund" ? "uang kembalian dibatalkan" : "potongan hutang dipulihkan"}),
+        barang kembali ke stok, dan nota debit{ret.debit_note_number ? ` ${ret.debit_note_number}` : ""} batal. Dokumennya tetap tersimpan.</p>
+      <label className="field-label" htmlFor="pr-reverse-alasan">Alasan pembatalan</label>
+      <textarea id="pr-reverse-alasan" data-testid="pr-reverse-reason" className="textarea w-full" rows={3}
         placeholder="mis. salah input retur / barang tidak jadi diretur..."
         value={reverseReason} onChange={(e) => setReverseReason(e.target.value)} />
-      <p className="mt-1 text-[10.5px] text-[#6B6B73]">Minimal {REASON_MIN_LENGTH} huruf.</p>
+      <p className="mt-1 text-fs-12 text-kn-text-2">Minimal {REASON_MIN_LENGTH} huruf.</p>
     </FormModal>
     </>
-  );
-}
-
-function Meta({ label, value, strong }) {
-  return (
-    <div className="min-w-0">
-      <p className="text-[9.5px] font-bold uppercase text-[#9A9BA3]">{label}</p>
-      <p className={`truncate ${strong ? "font-bold tabular-nums text-[#1C1C1E]" : "text-[#3C3C43]"}`}>{value || "—"}</p>
-    </div>
   );
 }

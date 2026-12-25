@@ -165,7 +165,7 @@ export function AccountDetailModal({ acc, canAudit, scopeLabel, entities, onClos
         {tab === "info" && (
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-fs-12" data-testid="coa-detail-info">
             {info.map(([k, v]) => (
-              <div key={k}><dt className="text-fs-12 font-bold uppercase text-kn-text-2">{k}</dt><dd className="text-kn-text">{v}</dd></div>
+              <div key={k}><dt className="text-fs-12 font-semibold text-kn-text-2">{k}</dt><dd className="text-kn-text">{v}</dd></div>
             ))}
           </dl>
         )}
@@ -180,7 +180,7 @@ export function AccountDetailModal({ acc, canAudit, scopeLabel, entities, onClos
 export function Labeled({ label, children }) {
   return (
     <div>
-      <label className="text-fs-12 font-bold uppercase text-kn-text-2">{label}</label>
+      <label className="text-fs-12 font-semibold text-kn-text-2">{label}</label>
       {children}
     </div>
   );

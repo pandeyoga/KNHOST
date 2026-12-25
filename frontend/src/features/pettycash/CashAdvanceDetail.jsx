@@ -3,7 +3,7 @@ import { useState } from "react";
 import { API } from "../../services/apiClient";
 import {
   CheckCircle2, XCircle, Send, Banknote, Printer, Pencil,
-  FileText, Clock, Building2, ReceiptText, Ban,
+  Building2, ReceiptText, Ban,
 } from "lucide-react";
 import { formatCurrency, formatDate } from "../../utils/formatters";
 import KNSelect from "../../components/KNSelect";
@@ -20,6 +20,8 @@ import { usePaymentMethods } from "../../config/paymentMethods";   // PM-T1 — 
 import CashAccountField, { cashAccountBlocked, cashAccountBlockReason, cashAccountLabel } from "../../components/CashAccountField";   // PK-20
 import { confirmMoney } from "../../utils/moneyConfirm";   // PK-24 — konfirmasi cairkan menyebut nominal & PT
 import { askReason } from "../../services/confirmService";   // Kas & Bank 4 — Batalkan PD beralasan
+import { Bagian } from "../../components/Kotak";
+import Button from "../../components/Button";
 
 /**
  * CashAdvanceDetail — Detail Form PD: ringkasan, rincian, timeline approval,
@@ -109,40 +111,37 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
   return (
     <div data-testid="ca-detail" className="grid gap-4">
       {/* Header */}
-      <section className="section-card">
-        <div className="section-head">
-          <div className="flex items-center gap-2 min-w-0">
-            <FileText size={15} className="text-kn-action" />
-            <h2 data-testid="ca-detail-number">{ca.number}</h2>
+<section>
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 border-b border-kn-divider pb-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h2 className="text-fs-18 font-bold" data-testid="ca-detail-number">{ca.number}</h2>
             <StatusPill status={ca.status} testId="ca-detail-status" />
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button data-testid="ca-print" className="btn-secondary btn-xs" onClick={() => printCashAdvance(ca, entityName)}><Printer size={13} /> Cetak PD</button>
+            <Button kecil icon={Printer} testId="ca-print" onClick={() => printCashAdvance(ca, entityName)}>Cetak PD</Button>
             {ca.status === "disbursed" || ca.status === "settled" ? (
-              <button data-testid="ca-print-tt" className="btn-secondary btn-xs" onClick={() => printTandaTerima({
+              <Button kecil icon={ReceiptText} testId="ca-print-tt" onClick={() => printTandaTerima({
                 dari: entityName, nama: pemegangNama, berupa: "Uang Tunai (Pencairan PD)",
                 jumlah: ca.total_amount, keterangan: `${ca.number} — ${ca.kegiatan || ""}`, entityName,
-              })}><ReceiptText size={13} /> Tanda Terima</button>
+              })}>Tanda Terima</Button>
             ) : null}
-            {canEdit && <button data-testid="ca-edit" className="btn-secondary btn-xs" onClick={() => onEdit(ca)}><Pencil size={13} /> Ubah</button>}
-            {canSubmit && <button data-testid="ca-submit-btn" className="btn-primary btn-xs" onClick={() => act("submit", {}, `${ca.number} diajukan untuk persetujuan.`)}
-              disabled={busy || tertahan} aria-describedby={tertahan ? "ca-submit-reason" : undefined}><Send size={13} /> Ajukan</button>}
+            {canEdit && <Button kecil icon={Pencil} testId="ca-edit" onClick={() => onEdit(ca)}>Ubah</Button>}
+            {canSubmit && <Button jenis="utama" kecil icon={Send} testId="ca-submit-btn" onClick={() => act("submit", {}, `${ca.number} diajukan untuk persetujuan.`)} disabled={busy || tertahan} aria-describedby={tertahan ? "ca-submit-reason" : undefined}>Ajukan</Button>}
             {(canApproveStage || canRejectStage) && <>
-              {canApproveStage && <button data-testid="ca-approve-btn" className="btn-primary btn-xs" onClick={() => act("approve", { note: "" }, `${ca.number} disetujui tahap ini.`)} disabled={busy}><CheckCircle2 size={13} /> Setujui</button>}
-              {canRejectStage && <button data-testid="ca-reject-btn" className="btn-danger btn-xs" onClick={() => setReject(true)} disabled={busy}><XCircle size={13} /> Tolak</button>}
+              {canApproveStage && <Button jenis="utama" kecil icon={CheckCircle2} testId="ca-approve-btn" onClick={() => act("approve", { note: "" }, `${ca.number} disetujui tahap ini.`)} disabled={busy}>Setujui</Button>}
+              {canRejectStage && <Button jenis="bahaya" kecil icon={XCircle} testId="ca-reject-btn" onClick={() => setReject(true)} disabled={busy}>Tolak</Button>}
             </>}
-            {stageHint && <button type="button" data-testid="ca-approve-btn-locked" className="btn-primary btn-xs" disabled
-              title={stageHint}><CheckCircle2 size={13} /> Setujui</button>}
-            {canDisburse && <button data-testid="ca-disburse-btn" className="btn-primary btn-xs" onClick={() => setDisburse(true)} disabled={busy}><Banknote size={13} /> Cairkan</button>}
-            {canCancel && <button type="button" data-testid="ca-cancel-btn" className="btn-secondary btn-xs" onClick={batalkan} disabled={busy}><Ban size={13} /> Batalkan PD</button>}
+            {stageHint && <Button jenis="utama" kecil icon={CheckCircle2} testId="ca-approve-btn-locked" disabled title={stageHint}>Setujui</Button>}
+            {canDisburse && <Button jenis="utama" kecil icon={Banknote} testId="ca-disburse-btn" onClick={() => setDisburse(true)} disabled={busy}>Cairkan</Button>}
+            {canCancel && <Button kecil icon={Ban} testId="ca-cancel-btn" onClick={batalkan} disabled={busy}>Batalkan PD</Button>}
           </div>
         </div>
-        {tertahan && <p id="ca-submit-reason" className="text-fs-12 text-kn-text-2 mx-3 mb-2" data-testid="ca-submit-reason">{ca.alasan_ajukan}</p>}
-        {stageHint && <p className="text-fs-12 text-kn-text-2 mx-3 mb-2" data-testid="ca-decide-hint">{stageHint}</p>}
-        {err && <div className="notice-bar danger mx-3 mb-3" data-testid="ca-detail-error"><span>{err}</span><button onClick={() => setErr("")}>×</button></div>}
-        {busy && <div data-testid="ca-detail-loading" className="mx-3 mb-2 h-1 rounded bg-kn-action-soft overflow-hidden"><div className="h-full w-1/3 bg-kn-action animate-pulse" /></div>}
+        {tertahan && <p id="ca-submit-reason" className="text-fs-12 text-kn-text-2 mt-2" data-testid="ca-submit-reason">{ca.alasan_ajukan}</p>}
+        {stageHint && <p className="text-fs-12 text-kn-text-2 mt-2" data-testid="ca-decide-hint">{stageHint}</p>}
+        {err && <div className="notice-bar danger mt-2" data-testid="ca-detail-error"><span>{err}</span><button onClick={() => setErr("")}>×</button></div>}
+        {busy && <div data-testid="ca-detail-loading" className="mt-2 h-1 rounded bg-kn-action-soft overflow-hidden"><div className="h-full w-1/3 bg-kn-action animate-pulse" /></div>}
 
-        <div className="section-body grid gap-4">
+        <div className="grid gap-4 pt-3">
           {/* Meta */}
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 text-fs-12">
             <Meta icon={Building2} k="Entitas" v={entityName} />
@@ -198,9 +197,7 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
       </section>
 
       {/* Timeline approval */}
-      <section className="section-card" data-testid="ca-timeline">
-        <div className="section-head"><div className="flex items-center gap-2"><Clock size={14} className="text-kn-action" /><h2 className="text-fs-13">Riwayat Persetujuan</h2></div></div>
-        <div className="section-body">
+      <Bagian garis judul="Riwayat persetujuan" testId="ca-timeline">
           {(ca.approvals || []).length === 0 ? (
             <p className="text-fs-12 text-kn-text-2">Belum ada aktivitas persetujuan. Status: <b>{CA_STATUS[ca.status]?.label || ca.status}</b>.</p>
           ) : (
@@ -208,8 +205,8 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
               {ca.approvals.map((a, i) => (
                 <div key={i} data-testid={`ca-approval-${i}`} className="flex items-start gap-2.5">
                   {a.decision === "rejected"
-                    ? <XCircle size={16} className="text-red-500 mt-0.5 shrink-0" />
-                    : <CheckCircle2 size={16} className="text-green-600 mt-0.5 shrink-0" />}
+                    ? <XCircle size={16} className="text-kn-danger-text mt-0.5 shrink-0" />
+                    : <CheckCircle2 size={16} className="text-kn-success-text mt-0.5 shrink-0" />}
                   <div className="min-w-0">
                     <p className="text-fs-12 font-semibold">{a.label} — {a.decision === "rejected" ? "Ditolak" : "Disetujui"}</p>
                     <p className="text-fs-12 text-kn-text-2">oleh {a.by} ({a.role}) · {fmtDate(a.at)}{a.note ? ` · "${a.note}"` : ""}</p>
@@ -218,8 +215,7 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
               ))}
             </div>
           )}
-        </div>
-      </section>
+      </Bagian>
 
       <ConfirmModal
         open={reject}

@@ -72,28 +72,28 @@ export const SAMPLE_STEPS = [
 
 /** Warna lencana per JENIS sampling — satu kosakata untuk kartu papan, tab, dan rincian. */
 export const SAMPLE_TYPE_TONE = {
-  labdip: { bg: "#EEF4FF", fg: "#0058CC" },
-  handfeel: { bg: "#EAF7EF", fg: "#1A7A3A" },
-  proofing: { bg: "#F1E9F7", fg: "#6B219A" },
+  labdip: { bg: "var(--kn-action-soft)", fg: "var(--kn-action)" },
+  handfeel: { bg: "var(--kn-success-soft)", fg: "var(--kn-success-text)" },
+  proofing: { bg: "var(--kn-special-soft)", fg: "var(--kn-special-text)" },
 };
 export const typeTone = (code) => SAMPLE_TYPE_TONE[String(code || "").toLowerCase()]
-  || { bg: "#F2F2F5", fg: "#6B6B73" };
+  || { bg: "var(--kn-neutral-soft)", fg: "var(--kn-text-2)" };
 
 
 export const LIFECYCLE_META = {
-  konsep: { label: "Konsep", tone: "#8E8E93", sellable: false },
-  labdip: { label: "Labdip", tone: "#0058CC", sellable: false },
-  proofing: { label: "Proofing", tone: "#6B219A", sellable: false },
-  disetujui: { label: "Disetujui (belum rilis)", tone: "#B26A00", sellable: false },
-  produksi: { label: "Produksi (boleh dijual)", tone: "#1B7F4B", sellable: true },
-  dihentikan: { label: "Dihentikan", tone: "#C0392B", sellable: false },
+  konsep: { label: "Konsep", tone: "var(--kn-text-2)", nada: "neutral", sellable: false },
+  labdip: { label: "Labdip", tone: "var(--kn-action)", nada: "info", sellable: false },
+  proofing: { label: "Proofing", tone: "var(--kn-special-text)", nada: "special", sellable: false },
+  disetujui: { label: "Disetujui (belum rilis)", tone: "var(--kn-warning-text)", nada: "warning", sellable: false },
+  produksi: { label: "Produksi (boleh dijual)", tone: "var(--kn-success-text)", nada: "success", sellable: true },
+  dihentikan: { label: "Dihentikan", tone: "var(--kn-danger-text)", nada: "danger", sellable: false },
 };
 
 export const ROUND_RESULT_META = {
-  "": { label: "Menunggu hasil", tone: "#8E8E93", nada: "neutral" },
-  revisi: { label: "Revisi", tone: "#B26A00", nada: "warning" },
-  acc: { label: "ACC", tone: "#1B7F4B", nada: "success" },
-  tolak: { label: "Ditolak", tone: "#C0392B", nada: "danger" },
+  "": { label: "Menunggu hasil", tone: "var(--kn-text-2)", nada: "neutral" },
+  revisi: { label: "Revisi", tone: "var(--kn-warning-text)", nada: "warning" },
+  acc: { label: "ACC", tone: "var(--kn-success-text)", nada: "success" },
+  tolak: { label: "Ditolak", tone: "var(--kn-danger-text)", nada: "danger" },
 };
 
 // FASE S — label CADANGAN saja. Sumber sebenarnya adalah master `sample_types`
@@ -114,15 +114,15 @@ export const DESIGN_TYPE_LABEL = {
 };
 
 export const DESIGN_STATUS_META = {
-  draft: { label: "Draf", cls: "pill-muted", tone: "#8E8E93" },
-  pending_approval: { label: "Diajukan", cls: "pill-info", tone: "#0058CC" },
-  in_review: { label: "Dalam Review", cls: "pill-warning", tone: "#A05000" },
-  revision: { label: "Perlu Revisi", cls: "pill-danger", tone: "#C62828" },
-  approved: { label: "ACC · Berkas Final", cls: "pill-success", tone: "#1A7A3A" },
-  final_submitted: { label: "Final Diserahkan", cls: "pill-info", tone: "#0058CC" },
-  active: { label: "Aktif / Produksi", cls: "pill-success", tone: "#0F6E4A" },
-  archived: { label: "Diarsipkan", cls: "pill-muted", tone: "#6B6B73" },
-  retired: { label: "Diarsipkan", cls: "pill-muted", tone: "#6B6B73" },
+  draft: { label: "Draf", cls: "pill-muted", tone: "var(--kn-text-2)" },
+  pending_approval: { label: "Diajukan", cls: "pill-info", tone: "var(--kn-action)" },
+  in_review: { label: "Dalam Review", cls: "pill-warning", tone: "var(--kn-warning-text)" },
+  revision: { label: "Perlu Revisi", cls: "pill-danger", tone: "var(--kn-danger-text)" },
+  approved: { label: "ACC · Berkas Final", cls: "pill-success", tone: "var(--kn-success-text)" },
+  final_submitted: { label: "Final Diserahkan", cls: "pill-info", tone: "var(--kn-action)" },
+  active: { label: "Aktif / Produksi", cls: "pill-success", tone: "var(--kn-success-text)" },
+  archived: { label: "Diarsipkan", cls: "pill-muted", tone: "var(--kn-text-2)" },
+  retired: { label: "Diarsipkan", cls: "pill-muted", tone: "var(--kn-text-2)" },
 };
 
 /** Urutan tahapan siklus hidup desain untuk stepper (revisi = cabang balik ke desainer). */
@@ -171,10 +171,10 @@ export const DESIGN_HISTORY_GROUPS = [
 ];
 
 export const PROOFING_STATE_META = {
-  none: { label: "Belum proofing", bg: "#F5F5F7", fg: "#6B6B73" },
-  in_progress: { label: "Proofing berjalan", bg: "#F1E9F7", fg: "#6B219A" },
-  finished: { label: "Proofing selesai", bg: "#EAF7EF", fg: "#1A7A3A" },
-  master: { label: "Sudah jadi barang", bg: "#E3F0FF", fg: "#0058CC" },
+  none: { label: "Belum proofing", bg: "var(--kn-neutral-soft)", fg: "var(--kn-text-2)" },
+  in_progress: { label: "Proofing berjalan", bg: "var(--kn-special-soft)", fg: "var(--kn-special-text)" },
+  finished: { label: "Proofing selesai", bg: "var(--kn-success-soft)", fg: "var(--kn-success-text)" },
+  master: { label: "Sudah jadi barang", bg: "var(--kn-action-soft)", fg: "var(--kn-action)" },
 };
 
 export const DESIGN_DATE_FIELDS = [

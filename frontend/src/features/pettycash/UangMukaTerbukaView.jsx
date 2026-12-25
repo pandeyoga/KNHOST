@@ -16,7 +16,7 @@
  * "Semua PT" → petunjuk memilih PT (server menolak "Semua PT"). Muat bertumpuk: hanya jawaban permintaan terakhir.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ExternalLink, HandCoins, RefreshCw } from "lucide-react";
+import { ExternalLink, RefreshCw } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
 import ResponsiveTable from "../../components/ResponsiveTable";
@@ -29,6 +29,8 @@ import { formatCurrency, formatDate } from "../../utils/formatters";
 import { KeteranganKartu, TabelPemasok } from "../finance/cutover/PindahUangMukaParts";
 import { KakiTotal } from "../finance/tabelUang";
 import { TenggatBadge, tenggatLencana } from "./pettyCashShared";
+import { Bagian } from "../../components/Kotak";
+import { IconButton } from "../../components/Button";
 
 const rp = (v) => formatCurrency(Number(v) || 0);
 const ada = (v) => Math.abs(Number(v) || 0) >= 0.005;
@@ -68,11 +70,8 @@ export default function UangMukaTerbukaView({ currentUser, selectedEntity }) {
   useEffect(() => { load(); }, [load]);
 
   const kepala = (
-    <div className="section-head max-sm:flex-wrap">
-      <div className="flex min-w-0 items-center gap-2">
-        <HandCoins size={15} aria-hidden="true" className="text-kn-action" />
-        <h2 data-testid="umt-title">Uang muka terbuka</h2>
-      </div>
+    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+      <h2 className="text-fs-16 font-bold" data-testid="umt-title">Uang muka terbuka</h2>
       {scoped && (
         <div className="flex items-center gap-2">
           {bolehPindah && (
@@ -81,17 +80,16 @@ export default function UangMukaTerbukaView({ currentUser, selectedEntity }) {
               Pindah saldo uang muka pemasok <ExternalLink size={12} aria-hidden="true" className="inline" />
             </button>
           )}
-          <button type="button" className="icon-button" aria-label="Muat ulang" title="Muat ulang" data-testid="umt-refresh"
-            onClick={load}><RefreshCw size={14} className={state === "memuat" ? "animate-spin" : ""} /></button>
+          <IconButton icon={RefreshCw} label="Muat ulang" testId="umt-refresh" onClick={load} />
         </div>
       )}
     </div>
   );
   if (!scoped) {
     return (
-      <section className="section-card" data-testid="umt-view">
+      <section data-testid="umt-view">
         {kepala}
-        <p className="section-body text-fs-13 text-kn-text-2" data-testid="umt-pick-entity">
+        <p className="text-fs-13 text-kn-text-2" data-testid="umt-pick-entity">
           Pilih satu PT di kanan atas untuk melihat uang muka terbuka dan saldo akunnya.
         </p>
       </section>
@@ -100,9 +98,9 @@ export default function UangMukaTerbukaView({ currentUser, selectedEntity }) {
 
   return (
     <div className="grid gap-3" data-testid="umt-view">
-      <section className="section-card">
+      <section>
         {kepala}
-        <div className="section-body grid gap-2">
+        <div className="grid gap-2">
           {state === "galat" && <ErrorNotice testId="umt-error" message={err} onRetry={load} />}
           {state === "memuat" && !data && <p className="text-fs-13 text-kn-text-2" role="status" data-testid="umt-loading">Memuat uang muka terbuka…</p>}
           {data && (
@@ -110,7 +108,7 @@ export default function UangMukaTerbukaView({ currentUser, selectedEntity }) {
               <p className="text-fs-13 text-kn-text" data-testid="umt-mode">
                 {data.pemasok_pindah
                   ? `${data.pt} memakai akun uang muka pemasok ${data.pemasok.akun} sejak ${formatDate(data.aktif_sejak)}.`
-                  : `${data.pt} belum memisah uang muka pemasok — akun ${data.karyawan.akun} memuat uang muka karyawan dan pemasok.`}
+                  : `${data.pt} belum memisah uang muka pemasok. Akun ${data.karyawan.akun} memuat uang muka karyawan dan pemasok.`}
               </p>
               <TabelAkunDaftar akun={data.akun || []} />
             </>
@@ -119,30 +117,22 @@ export default function UangMukaTerbukaView({ currentUser, selectedEntity }) {
       </section>
       {data && (
         <>
-          <section className="section-card" data-testid="umt-sec-employee">
-            <div className="section-head"><h2>Uang muka karyawan</h2>
-              <span className="text-fs-12 text-kn-text-2">akun {data.karyawan.akun}</span></div>
-            <div className="section-body"><TabelKaryawan kelompok={data.karyawan.pemegang || []} total={data.karyawan.total}
-              perms={perms} /></div>
-          </section>
-          <section className="section-card" data-testid="umt-sec-supplier">
-            <div className="section-head"><h2>Uang muka pemasok</h2>
-              <span className="text-fs-12 text-kn-text-2">akun {data.pemasok.akun}</span></div>
-            <div className="section-body grid gap-2">
+          <Bagian garis judul="Uang muka karyawan" ket={`akun ${data.karyawan.akun}`} testId="umt-sec-employee">
+            <TabelKaryawan kelompok={data.karyawan.pemegang || []} total={data.karyawan.total}
+              perms={perms} />
+          </Bagian>
+          <Bagian garis judul="Uang muka pemasok" ket={`akun ${data.pemasok.akun}`} testId="umt-sec-supplier">
+            <div className="grid gap-2">
               <TabelPemasok baris={data.pemasok.baris || []} total={data.pemasok.total} perms={perms} testId="umt-supplier"
                 kosong="Tidak ada uang muka pemasok yang terbuka di PT ini." />
               <KeteranganKartu info={data.pemasok.advance_balance_info || []} testId="umt-card-info" />
             </div>
-          </section>
+          </Bagian>
           {(data.akun || []).some((a) => (a.isi || []).includes("vendor_biaya")) && data.vendor_biaya && (
-            <section className="section-card" data-testid="umt-sec-vendor-biaya">
-              <div className="section-head"><h2>Uang muka &amp; jaminan vendor biaya</h2>
-                <span className="text-fs-12 text-kn-text-2">akun {data.vendor_biaya.akun}</span></div>
-              <div className="section-body">
+            <Bagian garis judul="Uang muka dan jaminan vendor biaya" ket={`akun ${data.vendor_biaya.akun}`} testId="umt-sec-vendor-biaya">
                 <TabelPemasok baris={data.vendor_biaya.baris || []} total={data.vendor_biaya.total} perms={perms}
                   testId="umt-vendor-biaya" kosong="Tidak ada uang muka atau jaminan vendor biaya yang terbuka di PT ini." />
-              </div>
-            </section>
+            </Bagian>
           )}
         </>
       )}
@@ -156,7 +146,7 @@ function TabelAkunDaftar({ akun }) {
   const catatan = akun.filter((a) => a.keterangan);
   return (<>
     <ResponsiveTable testId="umt-accounts" rows={akun} rowKey="akun" rowTestId={(a) => `umt-account-${a.akun}`} what="akun uang muka" columns={[
-      { key: "akun", header: "Akun", mobile: "title", render: (a) => <><span className="font-mono">{a.akun}</span>{a.nama ? ` · ${a.nama}` : ""}</> },
+      { key: "akun", header: "Akun", mobile: "title", render: (a) => <><span className="font-mono">{a.akun}</span>{a.nama ? ` ${a.nama}` : ""}</> },
       { key: "isi", header: "Isi", mobile: "subtitle", wrap: true, render: (a) => isiAkun(a.isi) },
       { key: "saldo", header: "Saldo buku", align: "right", render: (a) => <span className="tabular-nums">{rp(a.saldo)}</span> },
       { key: "daftar", header: "Daftar uang muka terbuka", align: "right", render: (a) => <span className="tabular-nums">{rp(a.daftar)}</span> },
@@ -192,7 +182,7 @@ function TabelKaryawan({ kelompok, total, perms }) {
         // Lencana tenggat = pembaca yang sama dengan daftar Kas Kecil (`tenggat_status` server); tanpa status → tanggal.
         { key: "tenggat", header: "Tenggat LPJ", render: (p) => (
           <span className="whitespace-normal" data-testid={`umt-pd-tenggat-${p.id}`}>
-            {p.lpj_number ? "LPJ terjurnal — sisa belum kembali"
+            {p.lpj_number ? "LPJ terjurnal, sisa belum kembali"
               : tenggatLencana(p) ? <TenggatBadge row={p} />
                 : (p.lpj_jatuh_tempo ? formatDate(p.lpj_jatuh_tempo) : "—")}
           </span>) },

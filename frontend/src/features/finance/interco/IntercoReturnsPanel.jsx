@@ -13,7 +13,7 @@
 import { useState } from "react";
 import { API } from "../../../services/apiClient";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
-import { fmtDate, RETURN_STATUS_CLASS, RETURN_STATUS_LABEL } from "./intercoApi";
+import { fmtDate, RETURN_STATUS_LABEL, RETURN_STATUS_LOOK } from "./intercoApi";
 import ReturnChainPanel from "../../sales/ReturnChainPanel";
 import ReturnRollsPanel from "../../sales/ReturnRollsPanel";
 import ConfirmModal from "../../../components/ConfirmModal";
@@ -22,6 +22,7 @@ import Button from "../../../components/Button";
 import DetailPopup from "../../../components/DetailPopup";
 import ListToolbar from "../../../components/ListToolbar";
 import ResponsiveTable from "../../../components/ResponsiveTable";
+import StatusBadge from "../../../components/StatusBadge";
 
 /** Baris retur antar-PT → bentuk baris panel roll (sama dengan retur pelanggan). */
 const toPanelItems = (r) => (r.items || []).map((it) => ({
@@ -32,7 +33,7 @@ const PERAN = { returner: "Mengembalikan", receiver: "Menerima kembali" };
 const selisihBarang = (r) => r.status === "completed" && Math.abs(Number(r.goods_value_gap || 0)) > 0.01;
 const barangFisik = (r) => (r.warehouse_transfer_code
   ? `${r.warehouse_transfer_code}, ${r.warehouse_transfer_status === "completed" ? "sudah kembali" : "menunggu gudang"}` : "Belum dikirim balik");
-const StatusRetur = ({ r }) => <span className={`inline-flex rounded px-2 py-0.5 text-fs-12 font-semibold ${RETURN_STATUS_CLASS[r.status] || ""}`}>{RETURN_STATUS_LABEL[r.status] || "Lainnya"}</span>;
+const StatusRetur = ({ r }) => <StatusBadge {...RETURN_STATUS_LOOK[r.status]} label={RETURN_STATUS_LABEL[r.status] || "Lainnya"} />;
 
 const KOLOM = [
   { key: "number", header: "Nomor", render: (r) => <><b>{r.number}</b><span className="block text-fs-12 font-normal text-kn-text-2">{PERAN[r.role] || PERAN.receiver}</span></> },

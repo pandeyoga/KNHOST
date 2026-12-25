@@ -450,15 +450,18 @@ async def reject_claim(mko_id: str, seq: int, *, reason: str, actor: str = "syst
 
 
 async def open_from_qc(mko_id: str, seq: int, *, rejected_qty: float, unit: str, reason: str, task_id: str = "",
-                       actor: str = "system") -> None:
+                       actor: str = "system", putusan: int = 0) -> None:
     """MP-T4a — tolak QC hasil makloon membuka (atau menambah) klaim langkah itu ke mitra. Klaim yang sedang menunggu
-    persetujuan atau sudah disetujui tidak ditimpa — penolakan QC hanya dicatat supaya pemutus melihatnya."""
+    persetujuan atau sudah disetujui tidak ditimpa — penolakan QC hanya dicatat supaya pemutus melihatnya. Satu keputusan QC
+    (`task_id` + urutan `putusan`) dicatat sekali walau diteruskan sesudah prosesnya mati."""
     _find_step(await _get_order(mko_id), seq)
     order = await _saga.claim_tunggu(COLL, mko_id, "mko_claim_qc", actor=actor)
     step = _find_step(order, seq)
     claim = step.get("claim") or blank_claim()
+    if task_id and any((x.get("task_id"), x.get("putusan")) == (task_id, putusan) for x in claim.get("qc_rejects") or []):
+        return await _saga.release(COLL, mko_id, order[_saga.LOCK]["token"])
     entry = {"at": now_iso(), "qty": round(float(rejected_qty or 0), 3), "unit": unit or "", "reason": reason or "",
-             "task_id": task_id, "actor": actor}
+             "task_id": task_id, "putusan": putusan, "actor": actor}
     claim.setdefault("qc_rejects", []).append(entry)
     if claim.get("status") in ("none", "", None, "open"):
         claim.update({"status": "open", "required": True})
