@@ -253,6 +253,9 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 25 Des: "Lepas Reservasi" menuntaskan dulu koreksi pesanan yang menggantung, sama seperti pintu lain (ditemukan uji gabungan G5-B dan G6-B).
 - 25 Des: hitungan opname yang dibuat sebelum barangnya diminta dihitung lagi ditolak, termasuk yang baru terkirim dari HP yang tadinya tanpa sinyal (G7-T2 bagian pertama).
 - 25 Des: hasil potong tidak bisa dikirim ke gudang nonaktif (G7-T2 bagian pertama).
+- 25 Des: tiga kartu angka di atas POS dan lima kartu angka di Koreksi dihapus; jumlahnya ada di saringan. Pembatalan Permintaan Internal meminta alasan (G7-L1).
+- 25 Des: Kunjungan Sales masuk menu Admin Sales; datanya tetap disaring server menurut cakupan sales dan PT (G7-L1, aksesnya ditinjau integrator).
+- 25 Des: pemilih roll mendahulukan kota jualan; kota lain tetap bisa dipilih (G7-L1).
 
 ## Temuan di luar unit
 
