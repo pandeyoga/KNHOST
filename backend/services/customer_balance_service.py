@@ -58,11 +58,17 @@ def _hari(today: Any = None) -> str:
     return tanggal_buku(today or None)
 
 
+#: G5-D — bagian pesanan yang tidak ikut menentukan saldo (±separuh ukuran dokumennya); toko dengan ribuan pesanan terbuka
+#: membuat setiap checkout membaca belasan MB.
+_TAK_DIPAKAI = ("allocations", "credit_gate_at_order", "shipping_address", "billing_address", "backorders", "allocation_policy",
+                "timeline", "status_history", "qc_request", "lot_approvals", "pending_approvals")
+
+
 async def _orders(customer_id: str, entity_id: str) -> List[Dict[str, Any]]:
     from services.customer_service import DEAD_STATUSES
     q = {"customer_id": customer_id, "entity_id": entity_id, "status": {"$nin": sorted(DEAD_STATUSES)},
          "payment_status": {"$ne": "paid"}}
-    return [o async for o in db.sales_orders.find(q, {"_id": 0})]
+    return [o async for o in db.sales_orders.find(q, {"_id": 0, **{k: 0 for k in _TAK_DIPAKAI}})]
 
 
 async def compute(customer_id: str, entity_id: str, today: Any = None) -> Dict[str, Any]:
@@ -71,10 +77,20 @@ async def compute(customer_id: str, entity_id: str, today: Any = None) -> Dict[s
     from services import store_credit_service
     from services.customer_service import _order_grand_total
     hari = _hari(today)
-    customer = await db.customers.find_one({"id": customer_id}, {"_id": 0}) or {"id": customer_id}
-    orders = await _orders(customer_id, entity_id)
-    jurnal = await rb._jurnal_pendapatan([o["id"] for o in orders])   # noqa: SLF001
-    jadwal = await bss.lines_for_orders(orders, {customer_id: customer}, per=hari)
+    from services import customer_activity
+    # G5-D — bacaan yang tidak saling menunggu dijalankan bersamaan (dulu ±12 kueri antre satu per satu di setiap checkout)
+    customer, orders = await asyncio.gather(db.customers.find_one({"id": customer_id}, {"_id": 0}), _orders(customer_id, entity_id))
+    customer = customer or {"id": customer_id}
+    jurnal, jadwal, saldo_kredit, denda, kwitansi, aktivitas = await asyncio.gather(
+        rb._jurnal_pendapatan([o["id"] for o in orders]),   # noqa: SLF001
+        bss.lines_for_orders(orders, {customer_id: customer}, per=hari),
+        store_credit_service.balance(customer_id, entity_id),
+        db.penalties.find({"customer_id": customer_id, "entity_id": entity_id, "status": {"$in": ["issued", "adjusted"]}},
+                          {"_id": 0, "amount": 1, "paid_amount": 1}).to_list(None),
+        db.ar_receipts.find({"customer_id": customer_id, "entity_id": entity_id, "status": {"$ne": "void"}},
+                            {"_id": 0, "amount": 1, "method": 1, "payment_method_code": 1, "bank_verified": 1, "receipt_date": 1,
+                             "created_at": 1}).to_list(None),
+        customer_activity.hitung_aktivitas(customer_id, entity_id))   # PLG-T6
     kode_cache: Dict[str, set] = {}
     delivered = cash_del = open_amt = cash_open = 0
     overdue = 0
@@ -105,28 +121,21 @@ async def compute(customer_id: str, entity_id: str, today: Any = None) -> Dict[s
                 overdue += to_cents(r["outstanding"])
     from services import customer_deposit_service as _cds
     deposit = _cds.saldo_dari(customer, entity_id)   # G5-A T1 (M1) — titipan per PT
-    store = round(float(await store_credit_service.balance(customer_id, entity_id) or 0), 2)
+    store = round(float(saldo_kredit or 0), 2)
     pen = 0
-    async for p in db.penalties.find({"customer_id": customer_id, "entity_id": entity_id,
-                                      "status": {"$in": ["issued", "adjusted"]}},
-                                     {"_id": 0, "amount": 1, "paid_amount": 1}):
+    for p in denda:
         pen += to_cents(float(p.get("amount") or 0)) - to_cents(float(p.get("paid_amount") or 0))
     giro = 0
     last: Optional[Dict[str, Any]] = None
-    async for rc in db.ar_receipts.find({"customer_id": customer_id, "entity_id": entity_id,
-                                         "status": {"$ne": "void"}},
-                                        {"_id": 0, "amount": 1, "method": 1, "payment_method_code": 1,
-                                         "bank_verified": 1, "receipt_date": 1, "created_at": 1}):
+    for rc in kwitansi:
         cara = str(rc.get("payment_method_code") or rc.get("method") or "").lower()
         if cara in GIRO and not rc.get("bank_verified"):
             giro += to_cents(float(rc.get("amount") or 0))
         kapan = str(rc.get("receipt_date") or rc.get("created_at") or "")
         if last is None or kapan > str(last.get("receipt_date") or last.get("created_at") or ""):
             last = rc
-    from services import customer_activity
     return {
-        "customer_id": customer_id, "entity_id": entity_id,
-        **await customer_activity.hitung_aktivitas(customer_id, entity_id),   # PLG-T6
+        "customer_id": customer_id, "entity_id": entity_id, **aktivitas,
         "ar_delivered": from_cents(delivered), "cash_term_amount": from_cents(cash_del),
         "open_orders_amount": from_cents(open_amt), "cash_term_open_amount": from_cents(cash_open),
         "open_orders_count": n_open,
@@ -190,24 +199,28 @@ async def sidik_banyak(pasangan: Iterable[Tuple[str, str]]) -> Dict[Tuple[str, s
             nj: Dict[str, int] = {}
             nsj: Dict[str, Tuple[int, str]] = {}
             for grup in _kelompok(ids, rb.KELOMPOK):
-                for saring, kunci in (
+                *jurnal, kirim_ = await asyncio.gather(*(
+                    db.journal_entries.aggregate([{"$match": {"status": {"$ne": "void"}, **saring}},
+                                                  {"$group": {"_id": kunci, "n": {"$sum": 1}}}]).to_list(None)
+                    for saring, kunci in (
                         ({"source_type": {"$in": list(_JURNAL_PESANAN)}, "ref.order_id": {"$in": grup}}, "$ref.order_id"),
-                        ({"source_type": "sales_order", "source_id": {"$in": grup}}, "$source_id")):
-                    async for r in db.journal_entries.aggregate([{"$match": {"status": {"$ne": "void"}, **saring}},
-                                                                 {"$group": {"_id": kunci, "n": {"$sum": 1}}}]):
-                        nj[r["_id"]] = nj.get(r["_id"], 0) + r["n"]
-                # PLG-T6 — masukan `last_shipped_at`: banyak + surat jalan terbaru atas pesanan pasangan ini
-                async for r in db.shipments.aggregate([{"$match": {"order_id": {"$in": grup}, "status": {"$nin": ["cancelled", "void"]}}},
-                                                       {"$group": {"_id": "$order_id", "n": {"$sum": 1},
-                                                                   "akhir": {"$max": "$created_at"}}}]):
-                    nsj[r["_id"]] = (r["n"], str(r.get("akhir") or ""))
-            nk = {r["_id"]: r["n"] async for r in db.ar_receipts.aggregate(
-                [{"$match": {"customer_id": {"$in": cids}, "entity_id": eid, "status": {"$ne": "void"}}},
-                 {"$group": {"_id": "$customer_id", "n": {"$sum": 1}}}])}
-            nd = {r["_id"]: r["n"] async for r in db.penalties.aggregate(
-                [{"$match": {"customer_id": {"$in": cids}, "entity_id": eid,
-                             "status": {"$in": ["issued", "adjusted", "paid", "waived"]}}},
-                 {"$group": {"_id": "$customer_id", "n": {"$sum": 1}}}])}
+                        ({"source_type": "sales_order", "source_id": {"$in": grup}}, "$source_id"))),
+                    # PLG-T6 — masukan `last_shipped_at`: banyak + surat jalan terbaru atas pesanan pasangan ini
+                    db.shipments.aggregate([{"$match": {"order_id": {"$in": grup}, "status": {"$nin": ["cancelled", "void"]}}},
+                                            {"$group": {"_id": "$order_id", "n": {"$sum": 1},
+                                                        "akhir": {"$max": "$created_at"}}}]).to_list(None))
+                for r in (r for rows in jurnal for r in rows):
+                    nj[r["_id"]] = nj.get(r["_id"], 0) + r["n"]
+                nsj.update({r["_id"]: (r["n"], str(r.get("akhir") or "")) for r in kirim_})
+            kwitansi, denda = await asyncio.gather(
+                db.ar_receipts.aggregate(
+                    [{"$match": {"customer_id": {"$in": cids}, "entity_id": eid, "status": {"$ne": "void"}}},
+                     {"$group": {"_id": "$customer_id", "n": {"$sum": 1}}}]).to_list(None),
+                db.penalties.aggregate(
+                    [{"$match": {"customer_id": {"$in": cids}, "entity_id": eid,
+                                 "status": {"$in": ["issued", "adjusted", "paid", "waived"]}}},
+                     {"$group": {"_id": "$customer_id", "n": {"$sum": 1}}}]).to_list(None))
+            nk, nd = {r["_id"]: r["n"] for r in kwitansi}, {r["_id"]: r["n"] for r in denda}
             for cid in cids:
                 rows = sorted(punya.get(cid, []), key=lambda o: o["id"])
                 h = hashlib.sha1()

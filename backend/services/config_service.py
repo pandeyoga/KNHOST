@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 from db import db
 from core_utils import now_iso, new_id, DEFAULT_ENTITY_ID
+from services import baca_sekali
 
 GLOBAL_SCOPE = "global"
 
@@ -201,10 +202,11 @@ async def get_global_settings() -> Dict[str, Any]:
     # semua pembaca lama (`get_effective_settings` dkk.) tidak tertinggal sampai layar Pengaturan dibuka.
     from services.config_resolver import ensure_due_applied
     await ensure_due_applied()
-    doc = await db.system_settings.find_one({"scope": GLOBAL_SCOPE}, {"_id": 0})
+    doc = await baca_sekali.satu("system_settings", {"scope": GLOBAL_SCOPE})
     if not doc:
         await seed_config_defaults()
         doc = await db.system_settings.find_one({"scope": GLOBAL_SCOPE}, {"_id": 0})
+        baca_sekali.lupakan()
     return doc or {"scope": GLOBAL_SCOPE, **bawaan_global()}
 
 
@@ -218,7 +220,7 @@ async def get_effective_settings(entity_id: Optional[str] = None) -> Dict[str, A
     sections = _deep_merge(default_sections, stored_sections)
     override = None
     if entity_id and entity_id != "all":
-        override = await db.system_settings.find_one({"scope": entity_id}, {"_id": 0})
+        override = await baca_sekali.satu("system_settings", {"scope": entity_id})
         if override:
             ov_sections = {k: v for k, v in override.items() if isinstance(v, dict)}
             sections = _deep_merge(sections, ov_sections)
@@ -230,7 +232,7 @@ async def get_effective_settings(entity_id: Optional[str] = None) -> Dict[str, A
                            legacy={GLOBAL_SCOPE: stored, **({ent: override or {}} if ent else {})})
     if entity_id and entity_id != "all":
         # entitas PKP/non-PKP mempengaruhi pajak efektif
-        entity = await db.business_entities.find_one({"id": entity_id}, {"_id": 0})
+        entity = await baca_sekali.satu("business_entities", {"id": entity_id})
         if entity:
             is_pkp = (entity.get("default_tax_mode") == "ppn")
             sections.setdefault("tax", {})

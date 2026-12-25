@@ -209,7 +209,7 @@ async def quick_export(payload: QuickIn, request: Request) -> Any:
     created = datetime.now(timezone.utc)
     ds = plan["ds"]
     fmt = payload.format
-    job = {"id": new_id("exq"), "user_id": user["id"], "user_name": user.get("name", ""), "role": user.get("role"),
+    job = {"id": eng.id_unduhan_langsung(), "user_id": user["id"], "user_name": user.get("name", ""), "role": user.get("role"),
            "dataset": ds["id"], "dataset_label": ds["label"], "format": fmt, "csv_dialect": "id",
            "total_rows": total, "written_rows": 0, "created_at": created.isoformat()}
     EXPORT_DIR.mkdir(parents=True, exist_ok=True)

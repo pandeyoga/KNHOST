@@ -16,8 +16,9 @@ PLG-T8 (KP-2) — dimensi per sales: kunci & label = sales UTAMA (porsi terbesar
 `sales_attribution` pesanan; pesanan tanpa potret → rantai `analytics_facts.attribute_sales` (tim → sales pesanan →
 pembuat → pemilik toko PADA TANGGAL pesanan). Nama dari akun pengguna, bukan `sales_name` pesanan.
 """
+import asyncio
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from db import db
 from core_utils import from_cents, now_iso, to_cents
@@ -26,7 +27,7 @@ from services.customer_activity import saring_belanja
 from services.analytics_time import to_wib_date
 from services.analytics_facts import attribute_sales, snapshot_attribution
 from services.atribusi_sales import pemilik_tanggal_pesanan, sales_utama
-from services.muat_data import per_kelompok, produk_untuk
+from services.muat_data import per_kelompok, peta_dokumen, produk_untuk
 
 EPS = 0.005
 #: PK-41 — status nota kredit yang tidak (lagi/belum) mengurangi penjualan: batal, atau menunggu putusan Finance (belum
@@ -35,6 +36,18 @@ CN_SKIP_STATUSES = ("void", "pending_finance")
 SHIPPED_STATUSES = ["partially_shipped", "shipped", "done"]
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"]
 DIMS = ("by_product", "by_category", "by_customer", "by_sales", "by_entity")
+BARIS_LAYAR = 500   # G5-D — baris satu dimensi per permintaan layar (±140 KB)
+# G5-D — hanya kolom yang dipakai hitungan di bawah; dulu dokumen utuh (±290 MB untuk satu tahun satu PT besar).
+KOLOM_PESANAN = {"_id": 0, **{k: 1 for k in (
+    "id", "status", "entity_id", "customer_id", "customer_name", "merged_from_customer_id", "created_at", "created_by",
+    "delivered_at", "shipped_at", "grand_total", "ppn_amount", "sales_id", "sales_team", "sales_attribution",
+    *(f"items.{k}" for k in ("product_id", "product_name", "category", "base_unit", "unit", "base_quantity", "quantity",
+                             "line_total", "subtotal", "price", "unit_price", "unit_cost")))}}
+#: Dokumen per kelompok (kolomnya ramping): sedikit bolak-balik ke database, memori tetap terbatas.
+KELOMPOK = 5000
+KOLOM_ISI = [k for k in KOLOM_PESANAN if k != "_id"]
+KOLOM_KIRIM = {"_id": 0, **{k: 1 for k in ("id", "order_id", "product_id", "qty", "created_at", "rolls.unit_cost",
+                                           "rolls.extended_cost", "rolls.length")}}
 
 
 def _pct(margin: float, revenue: float) -> Optional[float]:
@@ -50,8 +63,8 @@ def _date_filter(start: Optional[str], end: Optional[str]) -> Dict[str, str]:
     return f
 
 
-def _new_acc() -> Dict[str, Any]:
-    return {**{d: {} for d in DIMS}, "monthly": {}, "orders": set(),
+def _new_acc(dims: Iterable[str] = DIMS) -> Dict[str, Any]:
+    return {**{d: {} for d in dims}, "monthly": {}, "orders": set(),
             "rev": 0.0, "base": 0.0, "landed": 0.0, "qty": 0.0, "qty_by_unit": {}, "cn": 0.0, "cn_cogs": 0.0}
 
 
@@ -67,12 +80,16 @@ def _bump(bucket: Dict[str, Dict[str, Any]], key: str, name: str, r: Dict[str, A
         row["orders"].add(r["oid"])
 
 
+#: Kunci dan nama baris per dimensi.
+_KUNCI = {"by_product": lambda r: (r["pid"], r["pname"]), "by_category": lambda r: (r["cat"], r["cat"]),
+          "by_customer": lambda r: (r["cid"] or r["cust_name"], r["cust_name"]),
+          "by_sales": lambda r: (r["sales_key"], r["sales_name"]), "by_entity": lambda r: (r["ent"] or "(none)", r["ent_name"])}
+
+
 def _add(acc: Dict[str, Any], r: Dict[str, Any]) -> None:
-    _bump(acc["by_product"], r["pid"], r["pname"], r)
-    _bump(acc["by_category"], r["cat"], r["cat"], r)
-    _bump(acc["by_customer"], r["cid"] or r["cust_name"], r["cust_name"], r)
-    _bump(acc["by_sales"], r["sales_key"], r["sales_name"], r)
-    _bump(acc["by_entity"], r["ent"] or "(none)", r["ent_name"], r)
+    for d, kunci in _KUNCI.items():
+        if d in acc:
+            _bump(acc[d], *kunci(r), r)
     mkey = (to_wib_date(r["date"]) or "")[:7]
     m = acc["monthly"].setdefault(mkey, {"revenue": 0.0, "cogs_base": 0.0, "cogs_landed": 0.0})
     m["revenue"] += r["revenue"]
@@ -146,8 +163,9 @@ def _order_net_alloc(o: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[floa
 
 
 class _Ctx:
-    def __init__(self, entity_id: Optional[str]):
+    def __init__(self, entity_id: Optional[str], dims: Iterable[str] = DIMS):
         self.entity_id = entity_id
+        self.dims = tuple(dims)   # G5-D — nama pelanggan/sales/PT hanya dimuat untuk dimensi yang diminta
         self.cmap: Dict[str, Dict[str, Any]] = {}
         self.emap: Dict[str, str] = {}
         self.wac: Dict[str, Tuple[float, float]] = {}
@@ -156,15 +174,27 @@ class _Ctx:
         self.pemilik: Dict[str, str] = {}   # PLG-T8 — order_id → pemilik toko pada tanggal pesanan
 
     async def load(self, orders: List[Dict[str, Any]]) -> None:
+        if "by_sales" in self.dims:
+            await self._muat_pemilik(orders)
+        if "by_sales" in self.dims or "by_customer" in self.dims:
+            await self._muat_pelanggan(orders)
+        if "by_entity" in self.dims:
+            await self._muat_pt(orders)
+
+    async def _muat_pemilik(self, orders: List[Dict[str, Any]]) -> None:
         if self.users is None:
             self.users = {u["id"]: u for u in await db.users.find({}, {"_id": 0, "id": 1, "name": 1, "role": 1})
                           .to_list(None)}
         self.pemilik.update(await pemilik_tanggal_pesanan([o for o in orders if o.get("id") not in self.pemilik]))
+
+    async def _muat_pelanggan(self, orders: List[Dict[str, Any]]) -> None:
         cids = list({o.get("customer_id") for o in orders if o.get("customer_id")} - set(self.cmap))
         if cids:
             for c in await db.customers.find({"id": {"$in": cids}}, {"_id": 0, "id": 1, "name": 1,
                                              "assigned_sales_id": 1, "assigned_sales_name": 1}).to_list(None):
                 self.cmap[c["id"]] = c
+
+    async def _muat_pt(self, orders: List[Dict[str, Any]]) -> None:
         eids = list({o.get("entity_id") or self.entity_id for o in orders
                      if (o.get("entity_id") or self.entity_id)} - set(self.emap))
         if eids:
@@ -205,7 +235,7 @@ class _Ctx:
         cust = self.cmap.get(cid, {})
         users = self.users or {}
         sid = sales_utama(snapshot_attribution(o) or attribute_sales(
-            o, cust, users, "team_split", self.pemilik.get(o.get("id") or "")))
+            o, cust, users, "team_split", self.pemilik.get(o.get("id") or ""))) if "by_sales" in self.dims else ""
         sales_name = ((users.get(sid) or {}).get("name") or sid) if sid else "(Tanpa Sales)"
         pid = it.get("product_id") or ""
         return {"oid": o.get("id"), "ent": ent, "ent_name": self.emap.get(ent or "", ent or "(Tanpa PT)"),
@@ -265,7 +295,7 @@ async def _credit_note_rows(ctx: _Ctx, date_f: Dict[str, str], scope: Optional[D
     if not notes:
         return
     oids = list({c.get("order_id") for c in notes if c.get("order_id")})
-    orders = {o["id"]: o async for o in db.sales_orders.find({"id": {"$in": oids}}, {"_id": 0})} if oids else {}
+    orders = await peta_dokumen("sales_orders", oids, KOLOM_ISI)
     await ctx.load(list(orders.values()))
     for cn in notes:
         o = orders.get(cn.get("order_id") or "") or {
@@ -299,12 +329,8 @@ async def _credit_note_rows(ctx: _Ctx, date_f: Dict[str, str], scope: Optional[D
             yield r
 
 
-async def _reconciliation(start: Optional[str], end: Optional[str], scope: Optional[Dict[str, Any]],
-                          margin: float) -> List[Dict[str, Any]]:
-    """PK-41 (RP-08) — pencocokan marjin layar ini ke laba kotor Laba-Rugi periode & cakupan yang sama, berurutan:
-    marjin layar → penghapusan/penyesuaian persediaan (akun beban pokok selain HPP, mengurangi) → penjualan antar-PT
-    (laba kotor jurnal antar-PT, tidak dihitung layar ini) → pendapatan lain (akun pendapatan selain penjualan barang)
-    → selisih belum dijelaskan → laba kotor Laba-Rugi."""
+async def _angka_buku(start: Optional[str], end: Optional[str], scope: Optional[Dict[str, Any]]) -> Dict[str, int]:
+    """Bagian `_reconciliation` yang datang dari jurnal (sen): laba kotor, penyesuaian persediaan, antar-PT, pendapatan lain."""
     from services import financial_statement_service as fs
     from services.gl_mapping_service import known_codes
     pl = await fs.income_statement(start, end, scope)
@@ -336,7 +362,9 @@ async def _reconciliation(start: Optional[str], end: Optional[str], scope: Optio
     # antar-PT, jadi dikecualikan di sini.
     from services.bs_penjualan import kode_pendapatan_penjualan   # BSK — penjualan barang = reguler ∪ Penjualan BS
     jual = await kode_pendapatan_penjualan(fs.scope_entity(scope))   # BSK
-    oq: Dict[str, Any] = {"status": {"$ne": "void"}, "lines.account_code": {"$regex": "^4"}, **(scope or {})}
+    # G5-D — hanya jurnal yang memuat akun pendapatan selain penjualan; jurnal penjualan biasa tidak menyumbang apa pun.
+    oq: Dict[str, Any] = {"status": {"$ne": "void"}, "lines": {"$elemMatch": {"account_code": {
+        "$regex": "^4", "$nin": sorted(jual)}}}, **(scope or {})}
     if df:
         oq["date"] = df
     lainnya = 0
@@ -347,6 +375,17 @@ async def _reconciliation(start: Optional[str], end: Optional[str], scope: Optio
             code = ln.get("account_code") or ""
             if (amap.get(code) or {}).get("type") == "income" and code not in jual:
                 lainnya += to_cents(float(ln.get("credit") or 0)) - to_cents(float(ln.get("debit") or 0))
+    return {"laba_kotor": gross_pl, "penyesuaian": lain, "interco": interco, "lainnya": lainnya}
+
+
+async def _reconciliation(start: Optional[str], end: Optional[str], scope: Optional[Dict[str, Any]],
+                          margin: float, buku: Optional[Dict[str, int]] = None) -> List[Dict[str, Any]]:
+    """PK-41 (RP-08) — pencocokan marjin layar ini ke laba kotor Laba-Rugi periode & cakupan yang sama, berurutan:
+    marjin layar → penghapusan/penyesuaian persediaan (akun beban pokok selain HPP, mengurangi) → penjualan antar-PT
+    (laba kotor jurnal antar-PT, tidak dihitung layar ini) → pendapatan lain (akun pendapatan selain penjualan barang)
+    → selisih belum dijelaskan → laba kotor Laba-Rugi."""
+    buku = buku or await _angka_buku(start, end, scope)
+    gross_pl, lain, interco, lainnya = (buku[k] for k in ("laba_kotor", "penyesuaian", "interco", "lainnya"))
     layar = to_cents(margin)
     selisih = gross_pl - (layar + lain + interco + lainnya)
     return [{"key": "margin", "label": "Marjin kotor layar ini", "amount": from_cents(layar)},
@@ -360,7 +399,7 @@ async def _reconciliation(start: Optional[str], end: Optional[str], scope: Optio
 
 
 def _section(acc: Dict[str, Any]) -> Dict[str, Any]:
-    return {"totals": _totals(acc), **{d: _finalize(acc[d]) for d in DIMS}, "monthly": _trend(acc["monthly"])}
+    return {"totals": _totals(acc), **{d: _finalize(acc[d]) for d in DIMS if d in acc}, "monthly": _trend(acc["monthly"])}
 
 
 async def _pesanan_sah(ids: List[Any], scope: Optional[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
@@ -369,23 +408,17 @@ async def _pesanan_sah(ids: List[Any], scope: Optional[Dict[str, Any]]) -> Dict[
     if not unik:
         return {}
     return {o["id"]: o async for o in db.sales_orders.find(
-        {"id": {"$in": unik}, "status": {"$nin": list(gl.DEAD_STATUSES)}, **(scope or {})}, {"_id": 0})}
+        {"id": {"$in": unik}, "status": {"$nin": list(gl.DEAD_STATUSES)}, **(scope or {})}, KOLOM_PESANAN).batch_size(KELOMPOK)}
 
 
-async def profitability(start: Optional[str] = None, end: Optional[str] = None,
-                        scope: Optional[Dict[str, Any]] = None,
-                        entity_id: Optional[str] = None) -> Dict[str, Any]:
+async def _surat_jalan(ctx: _Ctx, real: Dict[str, Any], date_f: Dict[str, str], scope: Optional[Dict[str, Any]]) -> None:
+    """Surat jalan dalam periode (tanggal kirim) → `real`."""
     from services import gl_service as gl
-    ctx = _Ctx(entity_id)
-    date_f = _date_filter(start, end)
-
-    # ── Realisasi: surat jalan dalam periode (tanggal kirim) ──
     sq: Dict[str, Any] = {"status": {"$nin": list(gl.SHIPMENT_DEAD)}}
     if date_f:
         sq["created_at"] = date_f
     # G5-D (SKL-08) — dibaca per kelompok: dulu semua surat jalan dan semua pesanan dimuat utuh sekaligus (3 GB, aplikasi mati).
-    real = _new_acc()
-    async for ships in per_kelompok(db.shipments.find(sq, {"_id": 0})):
+    async for ships in per_kelompok(db.shipments.find(sq, KOLOM_KIRIM).batch_size(KELOMPOK), KELOMPOK):
         ship_orders = await _pesanan_sah([s.get("order_id") for s in ships], scope)
         await ctx.load(list(ship_orders.values()))
         await ctx.siapkan_wac([ship_orders[s["order_id"]] for s in ships
@@ -395,46 +428,77 @@ async def profitability(start: Optional[str] = None, end: Optional[str] = None,
             r = await _shipment_row(ctx, o, sh) if o else None
             if r:
                 _add(real, r)
-    # pesanan lama shipped/done TANPA surat jalan sama sekali → diakui per pesanan
-    n_legacy = 0
-    async for calon in per_kelompok(db.sales_orders.find({"status": {"$in": SHIPPED_STATUSES}, **(scope or {})}, {"_id": 0})):
-        has_ship = set(await db.shipments.distinct("order_id", {"order_id": {"$in": [o["id"] for o in calon]},
-                                                                "status": {"$nin": list(gl.SHIPMENT_DEAD)}}))
-        legacy = []
+
+
+async def _tanpa_surat_jalan(date_f: Dict[str, str], scope: Optional[Dict[str, Any]]) -> List[Tuple[Dict[str, Any], str]]:
+    """Pesanan lama shipped/done TANPA surat jalan sama sekali → `[(pesanan, tanggal kirim)]` dalam periode."""
+    from services import gl_service as gl
+    q: Dict[str, Any] = {"status": {"$in": SHIPPED_STATUSES}, **(scope or {})}
+    if "$gte" in date_f:   # salah satu dari tiga tanggal ini yang dipakai; tanggal pastinya dipilih di bawah
+        q["$and"] = [*q.get("$and", []), {"$or": [{k: date_f} for k in ("delivered_at", "shipped_at", "created_at")]}]
+    out: List[Tuple[Dict[str, Any], str]] = []
+    async for calon in per_kelompok(db.sales_orders.find(q, {"_id": 0, "id": 1, "delivered_at": 1, "shipped_at": 1,
+                                                             "created_at": 1}).batch_size(KELOMPOK), KELOMPOK):
+        tgl = {}
         for o in calon:
-            if o["id"] in has_ship:
-                continue
             d = o.get("delivered_at") or o.get("shipped_at") or o.get("created_at") or ""
-            if ("$gte" in date_f and d < date_f["$gte"]) or ("$lte" in date_f and d > date_f["$lte"]):
-                continue
-            legacy.append((o, d))
-        n_legacy += len(legacy)
-        await ctx.load([o for o, _ in legacy])
-        await ctx.siapkan_wac([o for o, _ in legacy])
-        for o, d in legacy:
-            async for r in _order_rows(ctx, o, d):
-                _add(real, r)
+            if not (("$gte" in date_f and d < date_f["$gte"]) or ("$lte" in date_f and d > date_f["$lte"])):
+                tgl[o["id"]] = d
+        has_ship = set(await db.shipments.distinct("order_id", {"order_id": {"$in": list(tgl)},
+                                                                "status": {"$nin": list(gl.SHIPMENT_DEAD)}})) if tgl else set()
+        isi = await peta_dokumen("sales_orders", set(tgl) - has_ship, KOLOM_ISI)
+        out += [(isi[i], d) for i, d in tgl.items() if i in isi]
+    return out
+
+
+async def _realisasi(ctx: _Ctx, date_f: Dict[str, str], scope: Optional[Dict[str, Any]]) -> Tuple[Dict[str, Any], int]:
+    """Barang terkirim dalam periode (surat jalan, pesanan lama tanpa surat jalan, nota kredit) → (hitungan, jumlah
+    pesanan lama)."""
+    real = _new_acc(ctx.dims)
+    _, legacy = await asyncio.gather(_surat_jalan(ctx, real, date_f, scope), _tanpa_surat_jalan(date_f, scope))
+    await ctx.load([o for o, _ in legacy])
+    await ctx.siapkan_wac([o for o, _ in legacy])
+    for o, d in legacy:
+        async for r in _order_rows(ctx, o, d):
+            _add(real, r)
     async for r in _credit_note_rows(ctx, date_f, scope):   # PK-41 (RP-08) — nota kredit periode ini
         _add(real, r)
+    return real, len(legacy)
 
-    # ── Estimasi nilai pesanan: tanggal pesanan, WAC kini ──
+
+async def _estimasi(ctx: _Ctx, date_f: Dict[str, str], scope: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Nilai pesanan menurut tanggal pesanan, HPP WAC kini."""
     # PLG-T7 — "dipesan" = definisi belanja yang sama dengan kartu pelanggan (`customer_activity.saring_belanja`).
     eq: Dict[str, Any] = saring_belanja(scope)
     if date_f:
         eq["created_at"] = date_f
-    est = _new_acc()
-    async for booked in per_kelompok(db.sales_orders.find(eq, {"_id": 0})):
+    est = _new_acc(ctx.dims)
+    async for booked in per_kelompok(db.sales_orders.find(eq, KOLOM_PESANAN).batch_size(KELOMPOK), KELOMPOK):
         await ctx.load(booked)
         await ctx.siapkan_wac(booked)
         for o in booked:
             async for r in _order_rows(ctx, o, o.get("created_at") or ""):
                 _add(est, r)
+    return est
 
+
+def _kepala(start: Optional[str], end: Optional[str]) -> Dict[str, Any]:
+    return {"period": {"start": start or "", "end": end or ""}, "metric": "realised_shipped",
+            "metric_label": "Realisasi = barang terkirim (tanggal & HPP saat kirim), dikurangi nota kredit"}
+
+
+async def profitability(start: Optional[str] = None, end: Optional[str] = None,
+                        scope: Optional[Dict[str, Any]] = None,
+                        entity_id: Optional[str] = None) -> Dict[str, Any]:
+    """Laporan lengkap: semua dimensi, realisasi dan estimasi (unduhan Excel, asisten). Layar memakai `realisasi_layar`
+    lalu `pelengkap_layar`: jawaban lengkap satu tahun satu PT besar ±6 MB."""
+    ctx = _Ctx(entity_id)
+    date_f = _date_filter(start, end)
+    real, n_legacy = await _realisasi(ctx, date_f, scope)
+    est = await _estimasi(ctx, date_f, scope)
     real_section = _section(real)
     return {
-        "period": {"start": start or "", "end": end or ""},
-        "metric": "realised_shipped",
-        "metric_label": "Realisasi = barang terkirim (tanggal & HPP saat kirim), dikurangi nota kredit",
+        **_kepala(start, end),
         **real_section,
         "reconciliation": await _reconciliation(start, end, scope, real_section["totals"]["margin"]),
         "legacy_orders": n_legacy,
@@ -443,3 +507,29 @@ async def profitability(start: Optional[str] = None, end: Optional[str] = None,
         "tz": "Asia/Jakarta",
         "generated_at": now_iso(),
     }
+
+
+async def realisasi_layar(start: Optional[str], end: Optional[str], scope: Optional[Dict[str, Any]],
+                          entity_id: Optional[str], dim: str, mulai: int = 0, baris: int = BARIS_LAYAR) -> Dict[str, Any]:
+    """G5-D — isi pertama layar: kartu realisasi, tren bulanan, delapan marjin terbesar, dan sepotong baris satu dimensi
+    (urutan sama dengan laporan lengkap). Rumus = `profitability`; hanya dimensi yang diminta yang disusun."""
+    ctx = _Ctx(entity_id, (dim,))
+    real, n_legacy = await _realisasi(ctx, _date_filter(start, end), scope)
+    bagian = _section(real)
+    semua = bagian.pop(dim)
+    return {**_kepala(start, end), **bagian, "dimensi": dim, "rows": semua[mulai:mulai + baris], "mulai": mulai,
+            "jumlah": len(semua), "teratas": semua[:8], "legacy_orders": n_legacy}
+
+
+async def pelengkap_layar(start: Optional[str], end: Optional[str], scope: Optional[Dict[str, Any]],
+                          entity_id: Optional[str]) -> Dict[str, Any]:
+    """G5-D — menyusul sesudah tabel tampil: jumlah estimasi nilai pesanan dan pencocokan ke Laba-Rugi."""
+    ctx = _Ctx(entity_id, ())
+    date_f = _date_filter(start, end)
+
+    async def hitung() -> Tuple[Dict[str, Any], Dict[str, Any]]:   # berurutan: estimasi memakai HPP cadangan realisasi
+        real, _ = await _realisasi(ctx, date_f, scope)
+        return real, await _estimasi(ctx, date_f, scope)
+    (real, est), buku = await asyncio.gather(hitung(), _angka_buku(start, end, scope))
+    return {"period": {"start": start or "", "end": end or ""}, "estimate": {"totals": _totals(est)},
+            "reconciliation": await _reconciliation(start, end, scope, _totals(real)["margin"], buku)}

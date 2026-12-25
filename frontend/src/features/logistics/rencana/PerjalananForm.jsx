@@ -20,7 +20,7 @@ import { barangTeks, daftarKendaraan, daftarSopir, MODE_PERJALANAN, returJemput,
 /** Baris papan / muatan lama → bentuk isian. `bagian` null = seluruh sisa kiriman. */
 const keMuatan = (r) => ({ kunci: `${r.order_id}:${r.rencana_id}`, id: r.muatan_id || "", order_id: r.order_id, rencana_id: r.rencana_id, versi: r.versi, order_number: r.order_number,
   customer_name: r.customer_name, kota: r.kota, tanggal: r.tanggal, barang: r.baris || [], bagian: r.bagian || null,
-  utuh: r.keadaan === "gagal" });
+  utuh: r.keadaan === "gagal", gagal: r.gagal || null });
 
 function Muatan({ m, i, n, ubah, geser, hapus }) {
   const t = `perjalanan-muatan-${i + 1}`;
@@ -48,7 +48,8 @@ function Muatan({ m, i, n, ubah, geser, hapus }) {
             </label>))}
           <Button jenis="teks" kecil className="justify-self-start" onClick={() => ubah(i, { bagian: null })}>Bawa semuanya</Button>
         </div>
-      ) : m.utuh ? <p className="text-fs-12 text-kn-text-2">Barang yang gagal dikirim dibawa lagi dengan surat jalan yang sama.</p> : (
+      ) : m.utuh ? <p className="text-fs-12 text-kn-text-2">{m.gagal ? `${barangTeks(m.gagal.baris)} yang gagal` : "Barang yang gagal dikirim"} dibawa lagi dengan surat jalan yang sama.
+        {m.gagal?.lain?.length > 0 && ` ${barangTeks(m.gagal.lain)} sisanya ikut dengan surat jalan baru.`}</p> : (
         <Button jenis="teks" kecil className="justify-self-start" testId={`${t}-sebagian`}
           onClick={() => ubah(i, { bagian: Object.fromEntries(m.barang.map((b) => [b.line_id, toDecimalText(b.qty, 4)])) })}>Bawa sebagian saja</Button>)}
     </li>

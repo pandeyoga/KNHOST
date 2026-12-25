@@ -356,8 +356,8 @@ async def list_items(query: Dict[str, Any], *, q: str = "", limit: int = 200,
                      skip: int = 0, sort: str = "-created_at") -> List[Dict[str, Any]]:
     flt = dict(query or {})
     if q:
-        flt["$or"] = [{"supplier_sku": _rx(q)}, {"supplier_item_name": _rx(q)},
-                      {"sku": _rx(q)}, {"product_name": _rx(q)}, {"barcode": _rx(q)}]
+        from services.cari_dokumen import saring_cari
+        flt = await saring_cari(COLL, flt, q, ("supplier_sku", "supplier_item_name", "sku", "product_name", "barcode"))
     field = sort.lstrip("-") or "created_at"
     direction = -1 if sort.startswith("-") else 1
     rows = await db[COLL].find(flt, {"_id": 0}).sort(field, direction).skip(skip).limit(limit).to_list(limit)

@@ -86,9 +86,8 @@ async def daftar(scope_ids: List[str], *, bentuk: str = "", keadaan: str = "", p
         ands.append(sk)
     if (q or "").strip():
         rx = {"$regex": re.escape(q.strip()), "$options": "i"}
-        pids = [p["id"] for p in await db.products.find({"$or": [{"name": rx}, {"sku": rx}]},
-                                                         {"_id": 0, "id": 1}).to_list(500)]
-        ands.append({"$or": [{"roll_no": rx}, {"product_id": {"$in": pids}}]})
+        from services.cari_dokumen import id_barang
+        ands.append({"$or": [{"roll_no": rx}, {"product_id": {"$in": await id_barang(q)}}]})
     flt = {"$and": ands}
     total = await db.inventory_rolls.count_documents(flt)
     rows = await db.inventory_rolls.find(flt, {"_id": 0}).sort([("created_at", -1), ("id", 1)]) \

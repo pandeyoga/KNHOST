@@ -156,7 +156,7 @@ export default function SpecialOrderPricingPanel({ order, currentUser, onUpdated
       )}
       {canSeeCost && pv.actual_profit && (
         <p className="mt-1.5 text-[11px]" data-testid="od-actual-profit">Laba nyata <b className={pv.actual_profit.profit < 0 ? "text-[color:var(--kn-danger-text)]" : ""}>Rp {fmtNum(pv.actual_profit.profit)} ({fmtNum(pv.actual_profit.pct)}%)</b>
-          <span className="block text-fs-12 text-[color:var(--kn-text-2)]">Nilai pesanan sebelum PPN Rp {fmtNum(pv.actual_profit.revenue)} dikurangi HPP barang yang sudah dikirim Rp {fmtNum(pv.actual_profit.cogs)}. Retur belum dihitung.</span></p>
+          <span className="block text-fs-12 text-[color:var(--kn-text-2)]">Nilai pesanan sebelum PPN Rp {fmtNum(pv.actual_profit.revenue)} dikurangi HPP barang yang sudah dikirim Rp {fmtNum(pv.actual_profit.cogs)}{pv.actual_profit.ongkir ? ` dan ongkir yang ditanggung KN Rp ${fmtNum(pv.actual_profit.ongkir)}` : ""}. Retur belum dihitung.</span></p>
       )}
       {!multi && pv.product_sku && <p className="mt-1.5 text-[10.5px] text-[#6B6B73]">SKU eksklusif <b className="font-mono">{pv.product_sku}</b> → harga jual master produk ikut harga final saat dikunci / nego disetujui.</p>}
       {!locked && pv.unit_blocker && <p className="mt-1 text-fs-12 text-[color:var(--kn-warning-text)]" data-testid="od-price-unit-blocker">{pv.unit_blocker}</p>}

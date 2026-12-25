@@ -33,6 +33,7 @@ from core_utils import safe_doc, strip_cost_fields
 from db import db
 from dependencies import has_permission
 from pagination import build_search, envelope, fetch_page, merge_query
+from services.cari_dokumen import saring_cari
 from services import shipment_load_service as sls
 from services.customer_service import DEAD_STATUSES, _order_grand_total, _order_paid
 
@@ -195,7 +196,7 @@ async def daftar_pesanan(actor: Dict[str, Any], customer: Dict[str, Any], ctx: A
                          state: str, page: int, page_size: int, q: str) -> Dict[str, Any]:
     query, lingkup = await kueri_pesanan(actor, customer, ctx, entity_id, state)
     if q:   # R8 — nomor, SKU, nama barang; tidak pernah kolom harga
-        query = merge_query(query, build_search(q, ["number", "items.sku", "items.product_name"]))
+        query = await saring_cari("sales_orders", query, q, ["number", "items.sku", "items.product_name"])
     docs, total = await fetch_page(db.sales_orders, query, page, page_size)
     terkirim = await _terkirim_per_barang([o["id"] for o in docs if o.get("id")])
     peran = await lingkup.peran(docs) if lingkup is not None and docs else {}
@@ -259,7 +260,7 @@ async def daftar_sj(actor: Dict[str, Any], customer: Dict[str, Any], ctx: Any, *
         return envelope([], 0, page, page_size)
     match: Dict[str, Any] = {"order_id": {"$in": oids}}
     if q:   # R8 — nomor SJ, nomor pesanan, SKU, nama barang
-        match = merge_query(match, build_search(q, ["shipment_no", "order_number", "sku", "product_name"]))
+        match = await saring_cari("shipments", match, q, ["shipment_no", "order_number", "sku", "product_name"])
     res = [r async for r in db.shipments.aggregate([
         {"$match": match},
         {"$group": {"_id": {"e": {"$ifNull": ["$entity_id", ""]}, "k": _KUNCI_MUATAN},

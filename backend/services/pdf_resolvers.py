@@ -1470,6 +1470,7 @@ async def resolve_delivery_manifest(doc, db):
 async def resolve_trip_recap(doc, db):
     """Angkanya dari surat jalan yang benar-benar terbit untuk perjalanan ini, bukan dari rencananya. Tanpa harga."""
     from services import perjalanan_service, shipment_load_service as sls
+    asal = (await perjalanan_service.sebut_gudang([doc]))[doc["id"]]["gudang_asal"]
     # Surat jalan yang kemudian diantar truk lain tetap pernah naik truk ini, jadi tetap tercetak di rekapnya.
     pindah = await db.logistics_deliveries.distinct("shipment_ids", {"perjalanan_id": doc["id"], "digantikan.id": {"$exists": True}})
     ships = await db.shipments.find({"$or": [{"perjalanan_id": doc["id"]}, {"id": {"$in": pindah}}], "status": {"$nin": list(sls.INACTIVE)},
@@ -1502,7 +1503,7 @@ async def resolve_trip_recap(doc, db):
     return {
         "title": "Surat Rekap Perjalanan", "number": doc.get("number") or doc["id"], "date": fmt_date(doc.get("tanggal") or doc.get("created_at")),
         "status": None,
-        "meta": [*pengangkut, {"label": "Perjalanan", "value": perjalanan_service.STATUS.get(doc.get("status"), "-")},
+        "meta": [*pengangkut, {"label": "Gudang asal", "value": asal or "-"}, {"label": "Perjalanan", "value": perjalanan_service.STATUS.get(doc.get("status"), "-")},
                  {"label": "Catatan", "value": doc.get("catatan") or "-"},
                  *([{"label": "Keterangan", "value": f"{doc['jumlah_lain']} tujuan lain di kendaraan ini tidak ditampilkan"}] if doc.get("jumlah_lain") else []),
                  {"label": "Dicetak", "value": fmt_now(seconds=True)}],

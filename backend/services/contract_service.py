@@ -331,11 +331,6 @@ async def set_status(cid: str, status: str, reason: str = "", actor: str = "", d
     return await get_contract(cid)
 
 
-def _rx(term: str) -> Dict[str, Any]:
-    import re
-    return {"$regex": re.escape(term.strip()), "$options": "i"}
-
-
 #: Isian yang dicari kotak cari layar Kontrak Harga.
 CARI = ("contract_number", "partner_name", "title", "product_sku", "product_name", "process_type")
 
@@ -348,10 +343,8 @@ def segera_berakhir(hari: int = 30) -> Dict[str, Any]:
 
 async def list_contracts(query: Dict[str, Any], *, q: str = "", limit: int = 200,
                          skip: int = 0, sort: str = "-created_at") -> List[Dict[str, Any]]:
-    flt = dict(query or {})
-    if q:
-        flt["$or"] = [{"contract_number": _rx(q)}, {"partner_name": _rx(q)},
-                      {"title": _rx(q)}, {"product_sku": _rx(q)}, {"product_name": _rx(q)}]
+    from services.cari_dokumen import saring_cari
+    flt = await saring_cari(COLL, query, q, CARI)
     field = sort.lstrip("-") or "created_at"
     direction = -1 if sort.startswith("-") else 1
     rows = await db[COLL].find(flt, {"_id": 0}).sort(field, direction) \

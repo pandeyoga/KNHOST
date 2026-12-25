@@ -309,8 +309,9 @@ GB1D_TIDAK_DIPAKAI = 2
 LAMA_TAHAP_KUNCI = 8
 # G6-B (gelombang besar) — `amendment.perubahan_nilai_wajib_setuju` (keputusan pemilik 6), berizin `settings.manage`.
 GB6B_KUNCI = 1
-# G4-A — ongkos kirim ke pelanggan (`sales.ongkir_tagih_aktif`, `sales.ongkir_ppn_aktif`), berizin `settings.manage`.
-GB4A_KUNCI = 2
+# G4-A — ongkos kirim ke pelanggan (`sales.ongkir_tagih_aktif`, `sales.ongkir_ppn_aktif`) dan yang dilihat sopir
+# (`logistik.sopir_hanya_tugasnya`), berizin `settings.manage`.
+GB4A_KUNCI = 3
 # G8-A — e-katalog: masa berlaku, batas artikel, batas buka per menit (izin `settings.manage`).
 G8A_KUNCI = 3
 # G6-D (gelombang besar) — target, jarak, usulan kunjungan, dan prospek diam (izin `settings.manage`).

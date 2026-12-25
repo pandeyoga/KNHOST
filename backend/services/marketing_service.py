@@ -321,7 +321,8 @@ async def search_assets(q: str, entity_id: str) -> Dict[str, List[Dict[str, Any]
     pq: Dict[str, Any] = {"active": {"$ne": False}}
     if rx:
         dq["$or"] = [{"code": rx}, {"title": rx}]
-        pq["$or"] = [{"sku": rx}, {"name": rx}]
+        from services.cari_dokumen import kueri_barang
+        pq = await kueri_barang(q, pq)
     designs = await db.design_gallery.find(dq, {"_id": 0, "id": 1, "code": 1, "title": 1, "status": 1, "cover_file_id": 1}).sort("updated_at", -1).to_list(12)
     products = await db.products.find(pq, {"_id": 0, "id": 1, "sku": 1, "name": 1, "image_url": 1, "color_ref": 1}).sort("updated_at", -1).to_list(12)
     ods = await db.special_orders.find({"entity_id": entity_id, "status": {"$in": ["shipped", "done"]}, **({"$or": [{"number": rx}, {"title": rx}]} if rx else {})},
