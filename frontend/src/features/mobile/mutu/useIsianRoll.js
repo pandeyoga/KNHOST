@@ -18,7 +18,8 @@ import { ambilFoto, buangFoto, titipFoto, titipIsi } from "../../../utils/fotoTi
 import { belumPasti, kodeGalat } from "../../../utils/intentKeys";
 import { enqueue, newKey, offlinePost, pending, removePending, syncQueue } from "../../../utils/offlineQueue";
 import { siapkanFoto } from "../../sales/retur/ajukanRetur";
-import { antreanRoll, hasilTercatat, isianAwal, jalurPeriksa, perluUlang } from "./isiRoll";
+import { hasilTercatat } from "../../inspections/isianHasil";
+import { antreanRoll, isianAwal, jalurPeriksa, perluUlang } from "./isiRoll";
 
 const baca = (k) => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch (_) { return null; } };
 const tulis = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) { /* HP penuh: isiannya tetap ada di layar */ } };
@@ -96,15 +97,14 @@ export default function useIsianRoll({ user, doc, line, bagian, antre = null }) 
   /** Hasil petugas lain yang dipakai: isian sendiri dan kirimannya di antrean dilepas. */
   const pakaiTercatat = () => { const it = diAntrean(); if (it) removePending(it.key); mulaiLagi(); };
 
-  /** `susun(isi, { foto })` → isi kiriman; `timpa` = hasil petugas lain sudah dilihat dan hasil sendiri yang dipakai.
+  /** `susun(isi)` → isi kiriman; `timpa` = hasil petugas lain sudah dilihat dan hasil sendiri yang dipakai.
    *  Mengembalikan `{ antre, doc }`; galat dilempar dan isiannya tetap tersimpan di HP. */
   const simpan = async (susun, timpa = false) => {
-    const punyaFoto = timpa || kini.current.foto.length > 0 || (line[bagian === "md_quality" ? "md_photos" : "qc_photos"] || []).length > 0;
     const foto = await Promise.all(kini.current.foto.map(async (f) => (f.server || f.data ? f : (await ambilFoto(f.id)) || f)));
-    const hasil = susun({ ...kini.current, foto }, { foto: punyaFoto });
+    const hasil = susun({ ...kini.current, foto });
     const lama = diAntrean();
     const draf = baca(kunciDraf) || {};
-    const sidik = JSON.stringify({ ...hasil, photos: (hasil.photos || []).map((f) => f.id) });
+    const sidik = JSON.stringify({ ...hasil, photos: hasil.photos.map((f) => f.id) });
     const ulang = !timpa && draf.sidik === sidik && draf.kunci;          // isi yang sama dan jawabannya belum pasti = kiriman yang sama
     const seen = ulang ? draf.seen || [] : unik([...dilihat, ...milikAntrean(lama), draf.kunci, timpa && lain?.at]);
     const kunci = ulang ? draf.kunci : newKey();

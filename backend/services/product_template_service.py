@@ -33,7 +33,7 @@ from db import db
 from core_utils import new_id, now_iso, safe_doc
 from services import base_fabric
 from services import kode_produk_service as kps
-from services.uom_service import lebar_meter
+from services.uom_service import lebar_isian, lebar_meter
 logger = logging.getLogger(__name__)
 
 
@@ -250,7 +250,7 @@ async def susun_induk_baru(data: Dict[str, Any], actor_name: str = "") -> Dict[s
         "base_price": round(float(data.get("base_price") or 0), 2),
         "harga_pokok": round(float(data.get("harga_pokok") or 0), 2),
         "gramasi": float(data.get("gramasi") or 0),
-        "lebar": float(data.get("lebar") or 0),
+        "lebar": lebar_isian(data.get("lebar")),
         "yard_per_kg": float(data.get("yard_per_kg") or 0),   # G5-D (O12-3) — opsional, dibaca estimasi makloon
         # KODE — pemasok tertaut master (teks `supplier` = nama pemasok, kompatibel), PT pendaftar, asal di `origin`.
         **kode_isian,
