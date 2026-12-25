@@ -10,13 +10,14 @@ from fastapi.responses import Response
 from dependencies import require_permission, audit
 from db import db
 from entity_scope import entity_ctx, pastikan_akses
-from services.lingkup_gudang import gudang_petugas
+from services.lingkup_gudang import gudang_petugas, lingkup_gudang
 from schemas_logistics import (DeliveryCreateIn, DeliveryUpdateIn, MyRouteIn, PickupHandoverIn, PositionIn,
                                TransitionIn, VehicleIn, VehicleStatusIn, VehicleUpdateIn)
 from services import logistics_service as lg
 from services import fleet_service as fleet
 from services import trip_service as trips
-from pydantic import BaseModel
+from services import tugas_sopir
+from pydantic import BaseModel, Field
 from services.data_scope import own_scoped, owns_now   # PR-T4 — cakupan data peran
 
 router = APIRouter(prefix="/api/logistics", tags=["logistics"])
@@ -35,6 +36,8 @@ async def _guard(delivery_id: str, ctx) -> Dict[str, Any]:
 
 async def _cakupan(coll: str, ctx, entity_id: Optional[str]) -> Dict[str, Any]:
     from entity_scope import cakupan_daftar   # G3-A — orang gudang: semua PT di gudangnya
+    if coll in (lg.COLL, "shipments") and await tugas_sopir.hanya_tugasnya(ctx.user):   # G4-A — sopir: tugasnya saja
+        return await tugas_sopir.saring_milik({}, ctx.user, entity_id) if coll == lg.COLL else {"id": "__none__"}
     return await cakupan_daftar(coll, {}, ctx, entity_id)
 
 
@@ -44,8 +47,8 @@ def _pt_sopir(ctx, entity_id: Optional[str]) -> str:
 
 
 def _guard_driver_write(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
-    """P1-1 — sopir hanya boleh MENULIS (foto/posisi/tahapan) pada pengiriman yang ditugaskan padanya.
-    Melihat daftar & detail tetap seluas entitas (keputusan pemilik 2026-09-02).
+    """P1-1 — sopir hanya boleh MENULIS (foto/posisi/tahapan) pada pengiriman yang ditugaskan padanya. Sejak G4-A yang
+    dibacanya pun hanya tugasnya (`tugas_sopir`; keputusan 2026-09-02 "melihat seluas PT" dipersempit, menunggu pemilik).
     PR-T4 — "sopir" = cakupan data peran bukan "semua" (bawaan Sopir: milik sendiri); pengemudi di luar `owner_ids`."""
     if own_scoped(actor) and not owns_now(actor, doc.get("driver_user_id")):
         raise HTTPException(status_code=403, detail="Pengiriman ini bukan tugas Anda — hanya sopir yang ditugaskan yang boleh mengubahnya.")
@@ -157,12 +160,28 @@ async def set_vehicle_status(vehicle_id: str, payload: VehicleStatusIn, request:
     return doc
 
 
+class KirimanIn(BaseModel):
+    order_id: str
+    rencana_id: str = ""
+
+
 class TripOrdersIn(BaseModel):
-    order_ids: List[str]
+    """`kiriman` = hanya kiriman yang dipilih di papan Rencana kirim; kosong = semua kiriman pesanannya."""
+    order_ids: List[str] = Field(default_factory=list, max_length=200)
+    kiriman: List[KirimanIn] = Field(default_factory=list, max_length=200)
 
 
 def _scope_ids(ctx) -> List[str]:
     return ctx.allowed_entity_ids if ctx.view_all else [ctx.active_entity_id]
+
+
+async def _pilihan(payload: TripOrdersIn, request: Request) -> tuple:
+    """(pesanan, PT, gudang, kiriman) untuk daftar ambil dan cek siap. Papan Rencana kirim boleh memuat kiriman semua PT akun
+    ini, jadi pilihannya diperiksa terhadap PT penugasannya; pilihan per pesanan tetap terhadap PT aktif."""
+    ctx = await entity_ctx(request)
+    kiriman = [k.model_dump() for k in payload.kiriman]
+    return ([k["order_id"] for k in kiriman] or payload.order_ids, ctx.allowed_entity_ids if kiriman else _scope_ids(ctx),
+            await lingkup_gudang(ctx), kiriman or None)
 
 
 @router.get("/trip/candidates")
@@ -175,15 +194,24 @@ async def trip_candidates(request: Request) -> List[Dict[str, Any]]:
 @router.post("/trip/picking-list")
 async def picking_list(payload: TripOrdersIn, request: Request) -> Dict[str, Any]:
     await require_permission(request, "logistics", "manage")
-    ctx = await entity_ctx(request)
-    return await trips.picking_list(payload.order_ids, _scope_ids(ctx), gudang_petugas(ctx))
+    return await trips.picking_list(*await _pilihan(payload, request))
+
+
+@router.post("/trip/picking-list/cetak")
+async def cetak_picking_list(payload: TripOrdersIn, request: Request):
+    """G4-A — lembar daftar ambil gabungan (tanpa harga) untuk dibawa ke rak."""
+    await require_permission(request, "logistics", "manage")
+    await require_permission(request, "document", "print")
+    from services import pdf_service
+    daftar = await trips.picking_list(*await _pilihan(payload, request))
+    isi, tipe = await pdf_service.cetak_lepas(trips.dokumen_ambil(daftar), [o["entity_id"] for o in daftar["orders"]])
+    return Response(content=isi, media_type=tipe, headers={"Content-Disposition": 'inline; filename="daftar-ambil.pdf"'})
 
 
 @router.post("/trip/check")
 async def trip_check(payload: TripOrdersIn, request: Request) -> Dict[str, Any]:
     await require_permission(request, "logistics", "manage")
-    ctx = await entity_ctx(request)
-    return await trips.trip_check(payload.order_ids, _scope_ids(ctx), gudang_petugas(ctx))
+    return await trips.trip_check(*await _pilihan(payload, request))
 
 
 @router.get("/deliveries/{delivery_id}/manifest")
@@ -238,8 +266,7 @@ async def list_deliveries(request: Request, entity_id: Optional[str] = Query(Non
         scope = {"$and": [scope, loc]}
     from services import pemilik_dokumen   # G1-C — satu aturan pemilik dengan unduhannya
     scope = await pemilik_dokumen.saring(lg.COLL, scope, actor)
-    from services.tugas_sopir import tambah_milik
-    scope = tambah_milik(scope, actor, entity_id)   # G4-A — kiriman yang ditugaskan kepadanya, PT mana pun
+    scope = await tugas_sopir.saring_milik(scope, actor, entity_id)   # G4-A — kiriman yang ditugaskan kepadanya, PT mana pun
     from pagination import clamp_limit, window_meta, window_headers
     lim = clamp_limit(limit, lg.LIST_DEFAULT, lg.LIST_MAX)
     sk = clamp_limit(skip, 0, 10 ** 7, minimum=0)

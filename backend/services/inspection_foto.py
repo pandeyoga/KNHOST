@@ -3,7 +3,7 @@
 Berkasnya lewat `storage_service` (awalan `inspections`); catatannya di baris SPK: `lines[].qc_photos` atau
 `lines[].md_photos` (terpisah per bagian supaya QC dan MD Quality yang bekerja bersamaan tidak saling menimpa).
 `ref` = tanda foto dari HP. HP mengirim SEMUA foto roll itu setiap menyimpan; foto yang sudah pernah diterima cukup
-disebut tandanya, jadi kirim ulang tidak menggandakan foto. Tidak ada kolom foto = foto lama tidak disentuh.
+disebut tandanya, jadi kirim ulang tidak menggandakan foto. Tidak ada kolom foto = hasil ini tanpa foto (`hasil_baris`).
 """
 from __future__ import annotations
 
@@ -15,16 +15,12 @@ from core_utils import new_id, now_iso
 from services import storage_service as storage
 
 MAKS = 6
-_KOLOM = {"md_quality": "md_photos"}
-KOLOM = ("qc_photos", "md_photos")
+_KOLOM = {"qc": "qc_photos", "md_quality": "md_photos"}
+KOLOM = tuple(_KOLOM.values())
 
 
 class FotoTidakSah(ValueError):
     pass
-
-
-def kolom(bagian: str) -> str:
-    return _KOLOM.get(bagian, "qc_photos")
 
 
 def _isi(p: Dict[str, Any], ke: int) -> Tuple[str, bytes]:
@@ -36,16 +32,16 @@ def _isi(p: Dict[str, Any], ke: int) -> Tuple[str, bytes]:
 
 
 async def simpan(line: Dict[str, Any], bagian: str, photos: Optional[List[Dict[str, Any]]], nama: str) -> Tuple[Dict[str, Any], List[str]]:
-    """→ (`{kolom: daftar foto baris}` untuk ditulis bersama hasilnya, berkas baru yang dibuang bila tulisannya gagal).
+    """→ (`{kolom: daftar foto baris}` tiap bagian yang disimpan, untuk ditulis bersama hasilnya, berkas baru yang dibuang bila tulisannya gagal).
     Semua foto diperiksa dulu sebelum satu pun disimpan."""
     if photos is None:
         return {}, []
-    k = kolom(bagian)
-    lama = [f for h in line.get("hasil_lama") or [] if h.get("part") == bagian for f in h.get("photos") or []]
-    ada = {f.get("ref"): f for f in [*lama, *(line.get(k) or [])]}   # foto dari hasil sendiri yang sempat digantikan orang lain tetap ada
+    dari = {bagian: _KOLOM[bagian]} if bagian in _KOLOM else _KOLOM   # isian gabungan memuat foto kedua bagian
+    lama = [(f, dari[h["part"]]) for h in line.get("hasil_lama") or [] if h.get("part") in dari for f in h.get("photos") or []]
+    ada = {f.get("ref"): (f, k) for f, k in [*lama, *((f, k) for k in dari.values() for f in line.get(k) or [])]}   # foto dari hasil sendiri yang sempat digantikan orang lain tetap ada
     if len(photos) > MAKS:
         raise FotoTidakSah(f"Foto paling banyak {MAKS} untuk satu roll.")
-    urut: List[Dict[str, Any]] = []
+    urut: List[Tuple[Dict[str, Any], str]] = []      # (foto, kolomnya); foto baru di isian gabungan masuk bagian cacat
     for i, p in enumerate(photos, 1):
         ref = str(p.get("id") or "") or new_id("foto")
         if ref in ada:
@@ -54,11 +50,12 @@ async def simpan(line: Dict[str, Any], bagian: str, photos: Optional[List[Dict[s
             raise FotoTidakSah(f"Foto {i} belum sampai. Ambil ulang fotonya, lalu simpan lagi.")
         else:
             tipe, data = _isi(p, i)
-            urut.append({"id": new_id("att"), "ref": ref, "filename": str(p.get("name") or f"foto-{i}.jpg")[-80:], "content_type": tipe,
-                         "size": len(data), "uploaded_by": nama, "uploaded_at": now_iso(), "_data": data})
+            urut.append(({"id": new_id("att"), "ref": ref, "filename": str(p.get("name") or f"foto-{i}.jpg")[-80:], "content_type": tipe,
+                         "size": len(data), "uploaded_by": nama, "uploaded_at": now_iso(), "_data": data},
+                         next(iter(dari.values()))))
     baru: List[str] = []
     try:
-        for f in urut:
+        for f, _k in urut:
             if "_data" in f:
                 f["path"] = storage.build_path("inspections", storage.ext_of(f["filename"]))
                 await storage.put_object(f["path"], f.pop("_data"), f["content_type"])
@@ -66,7 +63,7 @@ async def simpan(line: Dict[str, Any], bagian: str, photos: Optional[List[Dict[s
     except OSError as exc:
         await buang(baru)
         raise FotoTidakSah("Foto belum tersimpan. Coba simpan lagi.") from exc
-    return {k: urut}, baru
+    return {k: [f for f, x in urut if x == k] for k in dari.values()}, baru
 
 
 async def buang(paths: List[str]) -> None:

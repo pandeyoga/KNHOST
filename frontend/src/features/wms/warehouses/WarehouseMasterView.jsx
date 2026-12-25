@@ -36,7 +36,7 @@ import { can, categoryOf } from "../../../config/roles";
 import { entityFullById, entityShort } from "../../../utils/entityLabel";
 import { formatQty } from "../../../utils/formatters";
 import {
-  WH_ROLES, createSite, createWarehouse, deactivateWarehouse, deleteSite, errText, listAllWarehouses, listCategories, listSites, listUsableWarehouses, patchWarehouse, seedBlueprint, warehouseOccupancy,
+  WH_ROLES, createSite, createWarehouse, deactivateWarehouse, deleteSite, errText, listAllWarehouses, listCategories, listSites, listUsableWarehouses, patchWarehouse, seedBlueprint, warehouseIdsInScope, warehouseOccupancy,
 } from "./warehouseApi";
 import WarehouseModeDrawer from "./WarehouseModeDrawer";
 import WarehouseProfileDrawer from "./WarehouseProfileDrawer";
@@ -71,7 +71,7 @@ export default function WarehouseMasterView({ entities = [], selectedEntity, cur
   const canEdit = can(perms, "warehouse", "update");
   const canDelete = can(perms, "warehouse", "delete");
   const [rows, setRows] = useState([]);
-  const [occupancy, setOccupancy] = useState({});     // { [warehouseId]: owners[] }
+  const [occupancy, setOccupancy] = useState({});     // { [warehouseId]: owners[] | null }; null = di luar lokasi kerja akun ini
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -96,15 +96,17 @@ export default function WarehouseMasterView({ entities = [], selectedEntity, cur
   const load = useCallback(async () => {
     setLoading(true); setError("");
     try {
-      const [list, siteList, catList] = await Promise.all([
+      const [list, siteList, catList, lokasi] = await Promise.all([
         masterScope ? listAllWarehouses() : listUsableWarehouses(),
         listSites().catch(() => []),
         listCategories().catch(() => []),
+        warehouseIdsInScope(),
       ]);
       setRows(list); setSites(siteList); setCategories(catList);
       // Isi gudang dimuat paralel — dipakai kolom "pemilik stok" supaya keputusan
       // mode gudang tidak diambil buta.
       const pairs = await Promise.all(list.map(async (w) => {
+        if (lokasi && !lokasi.includes(w.id)) return [w.id, null];   // G3-A — pasti ditolak server, jadi tidak diminta
         try { return [w.id, (await warehouseOccupancy(w.id)).owners || []]; }
         catch { return [w.id, []]; }
       }));
@@ -395,7 +397,9 @@ export default function WarehouseMasterView({ entities = [], selectedEntity, cur
                           )}
                         </td>
                         <td className="px-3 py-2">
-                          {owners.length === 0 ? (
+                          {occupancy[w.id] === null ? (
+                            <span className="text-fs-12 text-kn-text-2">Di luar lokasi kerja Anda</span>
+                          ) : owners.length === 0 ? (
                             <span className="text-[11px] text-[#9A9BA3]">kosong</span>
                           ) : (
                             <span className="flex flex-wrap gap-1" data-testid={`wh-owners-${w.id}`}>

@@ -28,7 +28,11 @@ export async function fetchBlob(url) {
 
 /** Unduh berkas asli (eksplisit) tanpa token di URL. */
 export async function downloadFile(url, filename) {
-  const blob = await fetchBlob(url);
+  simpanBlob(await fetchBlob(url), filename);
+}
+
+/** Simpan isi yang sudah diterima dari server sebagai berkas. */
+export function simpanBlob(blob, filename) {
   const href = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = href;

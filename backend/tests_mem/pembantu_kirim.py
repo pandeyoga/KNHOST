@@ -154,3 +154,39 @@ async def perjalanan(klien, d, isi: Dict[str, Any], muatan: List[Dict[str, Any]]
 async def sj(db, oid: str, *, hidup: bool = True) -> List[Dict[str, Any]]:
     return [s async for s in db.shipments.find({"order_id": oid, **({"status": {"$ne": "cancelled"}} if hidup else {})}, {"_id": 0}).sort(
         [("created_at", 1), ("shipment_no", 1)])]
+
+
+# ── ongkir ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+async def atur(kunci, nilai):
+    from services import config_resolver as resolver
+    await resolver.set_value(kunci, nilai, scope_type="entity", scope_id=KSC, actor="uji", reason="uji G4-A ongkir")
+
+
+async def kirim(klien, db, d, *so_barang, ditanggung="kn", i=0):
+    """Perjalanan ber-surat jalan untuk pesanan-pesanan ini; penanggung ongkir ditetapkan logistik."""
+    muatan = []
+    for so in so_barang:
+        r = (await rencana(klien, d, so["id"]))["rencana"][0]
+        x = await klien.post(f"/api/logistics/rencana/{so['id']}/{r['id']}/tetapkan", headers=d["h_log"], json={
+            "versi": r["versi"], "ongkir": {"perkiraan": 0, "ditanggung": ditanggung}, "alasan": "Sesuai kesepakatan toko"})
+        assert x.status_code == 200, x.text
+        muatan.append({"order_id": so["id"], "rencana_id": r["id"], "versi": x.json()["versi"]})
+        await ambil_semua(klien, db, d, so["id"])
+    p = await perjalanan(klien, d, armada(d, i, driver_user_id=""), muatan)
+    x = await klien.post(f"/api/logistics/perjalanan/{p['id']}/surat-jalan", headers=d["h_log"])
+    assert x.status_code == 200 and not x.json()["belum"], x.text
+    return p
+
+
+async def catat(klien, d, p, amount, *, status=200, **kw):
+    r = await klien.post("/api/logistics/ongkir", headers=d["h_log"], json={"jenis": "perjalanan", "sumber_id": p["id"], "amount": amount, **kw})
+    assert r.status_code == status, r.text
+    return r.json()
+
+
+async def jurnal(db, **saring):
+    per = {}
+    async for je in db.journal_entries.find({**saring, "status": {"$ne": "void"}}, {"_id": 0, "lines": 1}):
+        for li in je["lines"]:
+            per[li["account_code"]] = round(per.get(li["account_code"], 0) + float(li.get("debit") or 0) - float(li.get("credit") or 0), 2)
+    return {k: v for k, v in per.items() if v}
