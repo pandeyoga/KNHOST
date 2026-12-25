@@ -1436,6 +1436,8 @@ async def release_quarantine(return_id: str, actor: str,
             raise ValueError("Roll retur ini masih karantina retur yang belum dinilai — selesaikan retur (settle) dulu; "
                              "nilai & jurnal ditetapkan saat penyelesaian.")
         raise ValueError("Tidak ada roll karantina untuk retur ini")
+    from services import retur_beli_roll
+    await retur_beli_roll.tolak_bila_dipegang(q_rolls)   # P2-A — sedang diretur ke pemasok
     _ret_doc = await db.sales_returns.find_one({"id": return_id}, {"_id": 0, "number": 1, "entity_id": 1}) or {}
     # G1-I — PT mode adaptasi: scrap & turun mutu tanpa jurnal, mutasinya bertanda (dibaca sebelum roll berubah)
     from services.adaptasi_service import penyesuaian_tanpa_jurnal

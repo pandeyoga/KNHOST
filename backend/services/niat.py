@@ -82,7 +82,8 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "putaway_publish": "services.putaway_draft_service:lanjutkan_terbit",
     **{a: "services.purchase_return_service:lanjutkan" for a in (   # G7-T2, retur beli
         "purchase_return_finalize_stock", "purchase_return_ship_to_supplier", "purchase_return_partial_goods_back",
-        "purchase_return_goods_back", "purchase_return_reverse")},
+        "purchase_return_goods_back", "purchase_return_reverse", "purchase_return_approve_rma", "purchase_return_cancel_rma",
+        "purchase_return_reject")},   # P2-A
     "sales_return_create_purchase_return": "services.purchase_return_service:lanjutkan_dari_retur_jual",
     **{a: "services.return_manifest_service:lanjutkan" for a in (   # G7-T2, kiriman retur
         "return_manifest_rolls", "return_manifest_roll_remove", "return_manifest_cancel", "return_manifest_dispatch",

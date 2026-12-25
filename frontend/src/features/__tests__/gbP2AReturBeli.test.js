@@ -1,0 +1,67 @@
+// P2-A — roll retur lewat pemasok ditahan sejak disetujui: pesanan yang terdampak diberitahukan saat menyetujui, retur yang belum
+// dikirim bisa dibatalkan, dan pemilih roll menyebut roll yang sudah ada di retur lain.
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import PurchaseReturns from "../purchasing/PurchaseReturns";
+import RollPickerModal from "../purchasing/RollPickerModal";
+
+jest.mock("../../services/apiClient", () => ({ __esModule: true, API: "/api", setLocationScope: () => {}, setAuthToken: () => {}, setActiveEntity: () => {}, rememberDocEntities: () => {},
+  docEntityHeaders: () => ({}), default: { get: jest.fn(), post: jest.fn(), put: jest.fn(), patch: jest.fn(), delete: jest.fn(), defaults: { headers: { common: {} } } } }));
+jest.mock("../kerja/Obrolan", () => () => null);
+jest.mock("../documents/DocumentActionsBar", () => () => null);
+jest.mock("../../components/ExportMenu", () => () => null);
+jest.mock("../../components/LineFilter", () => () => null);
+jest.mock("../../services/confirmService", () => ({ __esModule: true, askReason: jest.fn(), askConfirm: jest.fn(), askText: jest.fn(), askChoice: jest.fn(), subscribeConfirm: () => () => {} }));
+const axios = require("../../services/apiClient").default;
+const { askConfirm } = require("../../services/confirmService");
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+Element.prototype.scrollIntoView = Element.prototype.scrollIntoView || (() => {});
+const q = (id) => document.querySelector(`[data-testid="${id}"]`);
+const tunggu = (ms = 20) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+const klik = async (el) => { await act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true })); }); await tunggu(); };
+let root; let jawab = {};
+const pasang = async (el) => {
+  const host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
+  await act(async () => { root.render(el); }); await tunggu();
+};
+beforeEach(() => {
+  jest.clearAllMocks(); jawab = {};
+  axios.get.mockImplementation((url) => Promise.resolve({ data: jawab[url] ?? [], headers: {} }));
+  axios.post.mockResolvedValue({ data: {} });
+});
+afterEach(() => { act(() => root?.unmount()); root = null; document.body.innerHTML = ""; });
+
+const USER = { name: "Admin", permissions: { purchase_return: ["view", "create", "approve"] } };
+const RETUR = { id: "r1", number: "RB-1", status: "pending_approval", supplier_flow: true, supplier_status: "requested_supplier", supplier_name: "Pabrik",
+  entity_id: "ent_ksc", created_at: "2030-01-01T00:00:00+00:00", items: [{ product_id: "p1", sku: "K1", quantity: 50, unit: "yard", price: 1000, subtotal: 50000, roll_ids: ["a"] }] };
+const buka = async (retur) => {
+  jawab = { "/api/purchase-returns": { items: [retur], total: 1 }, [`/api/purchase-returns/${retur.id}`]: retur,
+    [`/api/purchase-returns/${retur.id}/janji-terdampak`]: { pesanan: [{ number: "SO-7", qty: 50, unit: "yard" }] } };
+  await pasang(<PurchaseReturns currentUser={USER} selectedEntity="ent_ksc" focusId={retur.id} />);
+  if (!q("return-detail-panel")) await klik(q(`return-row-${retur.id}`) || [...document.querySelectorAll("td,button,div")].filter((e) => e.textContent === "RB-1").pop());
+};
+
+test("menyetujui retur lewat pemasok menyebut rollnya ditahan dan pesanan yang terdampak", async () => {
+  askConfirm.mockResolvedValue(false);
+  await buka(RETUR);
+  await klik(q("return-detail-approve"));
+  const { message } = askConfirm.mock.calls[0][0];
+  expect(message).toContain("Rollnya ditahan untuk retur ini");
+  expect(message).toContain("SO-7");
+  expect(axios.post).not.toHaveBeenCalled();
+});
+
+test("retur yang disetujui tetapi belum dikirim bisa dibatalkan, tanpa kalimat jurnal", async () => {
+  await buka({ ...RETUR, status: "approved" });
+  expect(q("pr-reversal-box").textContent).toContain("sebelum dikirim melepas roll itu");
+  await klik(q("pr-reverse-btn"));
+  expect(document.body.textContent).toContain("Barangnya belum dikirim");
+  expect(document.body.textContent).not.toContain("Jurnal dibalik");
+});
+
+test("pemilih roll menyebut roll yang sudah ada di retur lain", async () => {
+  jawab = { "/api/purchase-returns/source-rolls": { rolls: [], di_retur_lain: [{ roll_no: "R-9", retur: "RB-1" }] } };
+  await pasang(<RollPickerModal open productId="p1" initialSelected={[]} onClose={() => {}} onConfirm={() => {}} />);
+  expect(q("roll-picker-di-retur-lain").textContent).toContain("R-9 (RB-1)");
+});

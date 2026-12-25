@@ -225,7 +225,10 @@ async def build_returnable_rolls(product_id, supplier_id=None, po_id=None, wareh
     elif entity_id and entity_id != "all":
         q["owner_entity_id"] = entity_id
     rolls = await db.inventory_rolls.find(q, {"_id": 0}).to_list(None)
-    from services import hak_roll
+    from services import hak_roll, retur_beli_roll
+    dipakai = await retur_beli_roll.dipakai_retur_lain(r["id"] for r in rolls)   # P2-A — sudah ada di retur beli lain yang belum selesai
+    di_retur_lain = [{"roll_no": r.get("roll_no") or r["id"], "retur": dipakai[r["id"]]} for r in rolls if r["id"] in dipakai]
+    rolls = [r for r in rolls if r["id"] not in dipakai]
     await hak_roll.tandai(rolls)   # G5-B — yang sudah tiba untuk pesanan yang menunggu ditandai
     po_idx = await _po_supplier_index(
         [r.get("po_id") or (r.get("acquired") or {}).get("ref_id") for r in rolls], ctx)
@@ -248,4 +251,5 @@ async def build_returnable_rolls(product_id, supplier_id=None, po_id=None, wareh
         })
     items.sort(key=lambda x: (x.get("received_date") or "", x.get("roll_no") or ""))
     total = round(sum(i["qty_remaining"] for i in items), 2)
-    return {"product_id": product_id, "count": len(items), "total_returnable": total, "rolls": items}
+    return {"product_id": product_id, "count": len(items), "total_returnable": total, "rolls": items,
+            "di_retur_lain": di_retur_lain}

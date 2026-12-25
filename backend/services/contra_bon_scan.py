@@ -196,7 +196,10 @@ async def deduction_refs_reused() -> List[Dict[str, Any]]:
 
 
 async def deduction_over_source() -> List[Dict[str, Any]]:
-    """Nilai potongan tidak boleh melebihi nilai dokumen sumbernya."""
+    """Nilai potongan tidak boleh melebihi nilai dokumen sumbernya. P2-A — nota debit = barang + PPN (`grand_total`, sama dengan
+    `available_credits`), dan retur yang terjadi sebelum barangnya ditagih tidak boleh menjadi potongan sama sekali: nilainya sudah
+    berkurang di tagihannya (kontrabon lama yang terlanjur memotongnya tampil di sini, tidak dibetulkan otomatis)."""
+    from services.vendor_bill_service import retur_sebelum_ditagih
     bad: List[Dict[str, Any]] = []
     for cb in await _live_contra_bons():
         for d in (cb.get("deductions") or []):
@@ -204,9 +207,12 @@ async def deduction_over_source() -> List[Dict[str, Any]]:
                 continue
             amount = _round(d.get("amount"))
             if d.get("kind") == "purchase_return":
-                src = await db.purchase_returns.find_one(
-                    {"id": d["ref_id"]}, {"_id": 0, "total_amount": 1, "number": 1, "status": 1})
-                cap = _round((src or {}).get("total_amount"))
+                src = await db.purchase_returns.find_one({"id": d["ref_id"]}, {
+                    "_id": 0, "id": 1, "total_amount": 1, "grand_total": 1, "number": 1, "status": 1, "po_id": 1, "ap_basis": 1})
+                cap = _round((src or {}).get("grand_total") or (src or {}).get("total_amount"))
+                if src and await retur_sebelum_ditagih([src]):
+                    bad.append({"number": cb.get("number"), "ref": src.get("number", ""), "amount": amount,
+                                "reason": "retur sebelum ditagih dipotong lagi (sudah mengurangi tagihannya)"})
             else:
                 # G5-B putaran 2 (OS-1) — sumber uang muka: kas lebih bayar, Uang Muka Pemasok, atau kasus.
                 from core_utils import from_cents

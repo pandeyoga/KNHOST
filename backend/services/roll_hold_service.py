@@ -92,6 +92,8 @@ def _status(roll: Dict[str, Any], ada: Iterable[str]) -> Tuple[str, str]:
     """(status menurut tahanan yang berlaku, status sesudah semuanya lepas). Status di luar Tersedia/Karantina/Ditahan tetap."""
     st = roll.get("status") or ""
     asal = st
+    if st == "quarantine" and (roll.get("supplier_return_ref") or {}).get("id"):
+        return st, asal   # P2-A — dipegang retur ke pemasok: tahanannya tercatat, berlaku begitu returnya melepas rollnya
     if st == HOLD_STATUS:
         asal = "quarantine" if (roll.get("hold") or {}).get("prev_status") == "quarantine" else "available"
     if asal not in HOLDABLE_STATUSES:

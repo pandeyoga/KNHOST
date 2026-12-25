@@ -53,11 +53,13 @@ async def _benih(db, *, panjang=(50.0, 50.0), po=None, ret=None, grade="A"):
     c = {"t": t, "pid": pid, "wid": wid, "lain": lain, "sup": sup, "po": poid, "ret": rid, "rolls": [r["id"] for r in rolls]}
     if ret is not None:
         qty = ret.pop("qty", sum(panjang))
+        # P2-A (butir 13) — lewat pemasok selalu memilih roll: per jumlah tidak ada yang bisa ditahan, jadi sekarang ditolak.
+        dipilih = c["rolls"][:next(n for n in range(1, len(panjang) + 1) if sum(panjang[:n]) >= qty)] if ret.get("supplier_flow") else []
         await db.purchase_returns.insert_one({
             "id": rid, "number": f"RB/{t}", "status": "pending_approval", "entity_id": KSC, "supplier_id": sup, "supplier_name": f"Pabrik {t}",
             "po_id": poid, "po_number": f"PO-{t}", "warehouse_id": wid, "supplier_flow": False, "supplier_status": "", "stock_adjusted": False,
             "items": [{"product_id": pid, "sku": "G7B", "product_name": "Kain Retur Beli", "quantity": qty, "unit": "yard", "price": 10_000.0,
-                       "subtotal": qty * 10_000, "roll_ids": []}], "total_amount": qty * 10_000, "ppn_rate": 11,
+                       "subtotal": qty * 10_000, "roll_ids": dipilih}], "total_amount": qty * 10_000, "ppn_rate": 11,
             "ppn_amount": qty * 1_100, "grand_total": qty * 11_100, "created_at": now_iso(), "status_history": [], **ret})
     return c
 

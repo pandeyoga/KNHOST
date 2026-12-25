@@ -113,8 +113,8 @@ async def test_fakta_barang_boleh_dan_pesanannya_langsung_dikabari(klien, db, h,
     kena = (await klien.get(f"/api{alamat}/janji-terdampak", headers=h)).json()["pesanan"]
     assert [(x["number"], x["qty"]) for x in kena] == [(a["number"], 300)], kena
     await _kirim(klien, h, f"{alamat}/{aksi[0]}", aksi[1])
-    if cara == "retur_rma":   # persetujuan belum mengeluarkan barang; dikirim ke pemasok = masuk karantina
-        assert await _lihat(klien, h, a) == (0, 300, 0) and not await _kabar(db, a)
+    if cara == "retur_rma":   # P2-A — rollnya ditahan sejak disetujui (dulu baru saat dikirim, jadi bisa dipakai orang lain di antaranya)
+        assert await _lihat(klien, h, a) == (0, 0, 300) and len(await _kabar(db, a)) == 1
         await _kirim(klien, h, f"{alamat}/ship-to-supplier", {"ship_method": "own_fleet", "carrier": "Pak Ujang", "ship_date": now_iso()[:10]})
     assert await _lihat(klien, h, a) == (0, 0, 300) and len(await _kabar(db, a)) == 1
     if cara == "tahan":

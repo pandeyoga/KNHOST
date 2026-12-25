@@ -554,11 +554,16 @@ async def available_credits(supplier_id: str, entity_id: str,
     if entity_id and entity_id != "all":
         ent_q["entity_id"] = entity_id
 
-    # (1) Retur beli yang disetujui dengan konsekuensi potong hutang (nota debit).
+    # (1) Retur beli yang disetujui dengan konsekuensi potong hutang (nota debit). P2-A — yang terjadi sebelum tagihannya dibuat
+    #     tidak ditawarkan: nilainya sudah mengurangi jumlah yang boleh ditagih.
+    from services.vendor_bill_service import retur_sebelum_ditagih
     returns: List[Dict[str, Any]] = []
-    async for r in db.purchase_returns.find(
-            {"supplier_id": supplier_id, "status": "approved",
-             "supplier_outcome": "ap_credit", **ent_q}, {"_id": 0}):
+    nota = await db.purchase_returns.find(
+        {"supplier_id": supplier_id, "status": "approved", "supplier_outcome": "ap_credit", **ent_q}, {"_id": 0}).to_list(None)
+    belum_ditagih = await retur_sebelum_ditagih(nota)
+    for r in nota:
+        if r["id"] in belum_ditagih:
+            continue
         # A3 retur (pelatihan 18 Nov) — nilai nota debit = DPP + PPN (`grand_total`), sama dengan yang didebit jurnal
         # retur beli ke Hutang Usaha (KN-B20/IX-16). Dulu `total_amount` (DPP saja): kontrabon membayar PPN barang yang
         # sudah dikembalikan dan akun hutang pemasok tersisa debit sebesar PPN itu. Retur lama tanpa `grand_total` = DPP.
@@ -1029,6 +1034,16 @@ async def add_deduction(cb_id: str, payload: Dict[str, Any], actor: Dict[str, An
         await _saga.release("purchase_returns", ref_id, nota[_saga.LOCK]["token"])
 
 
+async def _tolak_retur_sebelum_ditagih(ref_id: str) -> None:
+    """P2-A — sebut sebabnya, supaya orang tidak mencari nota debit yang memang tidak boleh dipotong."""
+    from services.vendor_bill_service import retur_sebelum_ditagih
+    ret = await db.purchase_returns.find_one({"id": ref_id}, {"_id": 0, "id": 1, "po_id": 1, "ap_basis": 1, "number": 1, "po_number": 1})
+    if ret and await retur_sebelum_ditagih([ret]):
+        raise ContraBonError(
+            f"Retur {ret.get('number', '')} terjadi sebelum tagihan {ret.get('po_number') or 'PO-nya'} dibuat, jadi jumlahnya sudah "
+            "dikurangkan dari yang ditagih pemasok. Tidak perlu dipotong lagi di kontrabon.")
+
+
 async def _add_deduction(cb_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
                          entity_ids: Optional[List[str]] = None, keputusan: Optional[tuple] = None) -> Dict[str, Any]:
     """`keputusan` (G7-T, KB-13) = (keputusan selisih, baris riwayat) yang ikut di tulisan yang sama dengan potongannya."""
@@ -1095,6 +1110,8 @@ async def _add_deduction(cb_id: str, payload: Dict[str, Any], actor: Dict[str, A
                                         ledger=_ledger(cb) if kind == "supplier_advance" else "")
         pool = {c["ref_id"]: c for c in avail["purchase_returns"] + avail["supplier_advances"]}
         src = pool.get(ref_id)
+        if not src and kind == "purchase_return":
+            await _tolak_retur_sebelum_ditagih(ref_id)
         if not src:
             raise ContraBonError(
                 "Dokumen potongan tidak tersedia untuk supplier/PT ini (mungkin sudah terpakai, "

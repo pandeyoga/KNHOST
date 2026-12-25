@@ -440,19 +440,14 @@ async def _qty_in_po_unit(po_line: Dict[str, Any], item: Dict[str, Any]) -> floa
     return float(_u.convert(prod, qty, unit, po_unit, await _u.load_fixed_factors(), precision=4))
 
 
-async def returned_unbilled_map(po_id: str) -> Dict[str, float]:
-    """Σ qty per baris PO (kunci `line_key`, satuan baris PO) dari retur beli PO itu yang stoknya sudah keluar
-    (`stock_adjusted`), tidak dibalik, dan berdasar GR/IR (`ap_basis == "gr_ir"` — retur SEBELUM ada faktur). Retur
-    lama tanpa `ap_basis`: dianggap GR/IR bila jurnal `purchase_return`-nya mendebit akun GR/IR."""
-    po = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0, "items": 1}) or {}
-    rets = [r async for r in db.purchase_returns.find(
-        {"po_id": po_id, "stock_adjusted": True, "reversed": {"$ne": True}, "status": {"$ne": "cancelled"}},
-        {"_id": 0, "id": 1, "ap_basis": 1, "items": 1, "remedy": 1})]
-    # R0 (FIX-6 D2) — "ganti barang" tidak mengurangi qty tertagih: `received_qty` PO sudah diturunkan saat retur dan naik
-    # lagi oleh penerimaan pengganti; tagihan supplier tetap untuk qty penuh.
-    rets = [r for r in rets if (r.get("remedy") or {}).get("choice") != "replace"]
-    lama = [r["id"] for r in rets if not r.get("ap_basis")]
-    lama_grir: set = set()
+async def retur_sebelum_ditagih(rets: List[Dict[str, Any]]) -> set:
+    """Id retur beli ber-PO yang terjadi SEBELUM barangnya ditagih (dasar GR/IR, PK-28). Nilainya sudah mengurangi jumlah yang boleh
+    ditagih, jadi tidak pernah menjadi potongan hutang lagi (P2-A). Satu aturan untuk faktur (`returned_unbilled_map`), tawaran potongan
+    kontrabon, dan pemeriksanya. Retur lama tanpa `ap_basis`: dasar GR/IR bila jurnal `purchase_return`-nya mendebit akun GR/IR. Tiap isi
+    `rets` memuat `id`, `po_id`, `ap_basis`."""
+    ber_po = [r for r in rets if r.get("po_id")]
+    out = {r["id"] for r in ber_po if r.get("ap_basis") == "gr_ir"}
+    lama = [r["id"] for r in ber_po if not r.get("ap_basis")]
     if lama:
         from services.gl_mapping_service import known_codes
         codes = [c for c in await known_codes("pembelian.gr_ir") if c]
@@ -460,11 +455,26 @@ async def returned_unbilled_map(po_id: str) -> Dict[str, float]:
                 {"source_type": "purchase_return", "source_id": {"$in": lama}, "status": {"$ne": "void"},
                  "lines": {"$elemMatch": {"account_code": {"$in": codes}, "debit": {"$gt": 0}}}},
                 {"_id": 0, "source_id": 1}):
-            lama_grir.add(je["source_id"])
+            out.add(je["source_id"])
+    return out
+
+
+async def returned_unbilled_map(po_id: str) -> Dict[str, float]:
+    """Σ qty per baris PO (kunci `line_key`, satuan baris PO) dari retur beli PO itu yang stoknya sudah keluar
+    (`stock_adjusted`), tidak dibalik, dan berdasar GR/IR (`ap_basis == "gr_ir"` — retur SEBELUM ada faktur). Retur
+    lama tanpa `ap_basis`: dianggap GR/IR bila jurnal `purchase_return`-nya mendebit akun GR/IR."""
+    po = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0, "items": 1}) or {}
+    rets = [r async for r in db.purchase_returns.find(
+        {"po_id": po_id, "stock_adjusted": True, "reversed": {"$ne": True}, "status": {"$ne": "cancelled"}},
+        {"_id": 0, "id": 1, "po_id": 1, "ap_basis": 1, "items": 1, "remedy": 1})]
+    # R0 (FIX-6 D2) — "ganti barang" tidak mengurangi qty tertagih: `received_qty` PO sudah diturunkan saat retur dan naik
+    # lagi oleh penerimaan pengganti; tagihan supplier tetap untuk qty penuh.
+    rets = [r for r in rets if (r.get("remedy") or {}).get("choice") != "replace"]
+    belum = await retur_sebelum_ditagih(rets)
     lines = po_line_index(po)
     out: Dict[str, float] = {}
     for r in rets:
-        if (r.get("ap_basis") or ("gr_ir" if r["id"] in lama_grir else "")) != "gr_ir":
+        if r["id"] not in belum:
             continue
         for it in r.get("items") or []:
             k = line_key(po, it)
