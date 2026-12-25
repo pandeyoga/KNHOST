@@ -126,6 +126,46 @@ def siap_bayar_batal(mdb, w):
     return {"bill": b, "pay": mdb.vendor_bills.find_one({"id": b})["payments"][0]["id"]}
 
 
+# ── uang muka yang dipotongkan ke tagihan ──
+def _bayar_di_muka(mdb, w, pihak, **isi):
+    i = (yield ("POST", "/supplier-prepayments", {"pihak_id": pihak, "amount": 1_000_000, "alasan": ALASAN, **isi}))["id"]
+    yield ("POST", f"/supplier-prepayments/{i}/submit", {})
+    orang_lain(mdb, "supplier_prepayments", i)
+    yield ("POST", f"/supplier-prepayments/{i}/approve", {})
+    yield ("POST", f"/supplier-prepayments/{i}/pay", {"account_id": w["BANK"], "txn_date": hari()})
+    return i
+
+
+def siap_potongan_batal(mdb, w):
+    s = uid("sup")
+    mdb.suppliers.insert_one({**mdb.suppliers.find_one({"id": w["sup"]}, {"_id": 0}), "id": s, "code": s[-8:].upper(), "name": "Pemasok " + s[-6:]})
+    yield from _bayar_di_muka(mdb, w, s)
+    b = _tagihan(mdb, w, 600_000)
+    mdb.vendor_bills.update_one({"id": b}, {"$set": {"supplier_id": s}})
+    yield ("POST", f"/vendor-bills/{b}/pay", {**_bayar_isi(w, 0), "potongan_uang_muka": 600_000})
+    return {"bill": b, "pay": mdb.vendor_bills.find_one({"id": b})["payments"][0]["id"], "w": w}
+
+
+def siap_potong_faktur(mdb, w):
+    m, b, o = uid("mk"), uid("vbm"), uid("mko")
+    mdb.makloons.insert_one({"id": m, "code": m[-8:].upper(), "name": "Mitra " + m[-6:], "entity_id": KSC, "status": "active", "created_at": kini()})
+    yield from _bayar_di_muka(mdb, w, m, pihak_jenis="makloon")
+    mdb.vendor_bills.insert_one({"id": b, "bill_number": b.upper(), "bill_type": "makloon_service", "entity_id": KSC, "status": "awaiting_invoice",
+                                 "ap_mode": "saat_faktur", "supplier_id": m, "supplier_name": "Mitra", "makloon_id": m, "net_amount": 600_000.0,
+                                 "grand_total": 600_000.0, "ppn_amount": 0.0, "amount_paid": 0.0, "payments": [], "makloon_order_id": o, "step_seq": 1,
+                                 "created_at": kini(), "updated_at": kini()})
+    mdb.makloon_orders.insert_one({"id": o, "mko_number": o.upper(), "entity_id": KSC, "status": "partially_received", "timeline": [], "steps": [
+        {"seq": 1, "status": "received", "makloon_id": m, "makloon_name": "Mitra", "output_unit": "yard", "service_bill_id": b, "lots": []}], "created_at": kini(),
+        "updated_at": kini()})
+    return {"bill": b, "mko": o, "w": w}
+
+
+def lihat_potongan(mdb, c):
+    p = list(mdb.uang_muka_pemakaian.find({"dokumen_id": c["bill"]}))
+    return {**_lihat_tagihan(mdb, c), "pakai": sorted((x["status"], x["nominal"], x.get("gl_status") or "") for x in p),
+            "je_pakai": uang(mdb, [x["id"] for x in p])["je"]}
+
+
 def _biaya(mdb, w):
     i = (yield ("POST", "/expense-bills", {"vendor_id": w["vendor"], "supplier_invoice_no": uid("INV"), "bill_date": hari(), "tax_mode": "non_ppn",
                                            "lines": [{"description": "Sewa ruang", "expense_account_code": "6-4100", "amount": 700_000}]}))["id"]
@@ -603,6 +643,9 @@ def lihat_po_khusus(mdb, c):
 S = {
     "bayar_hutang": (siap_bayar, lambda c: (f"/vendor-bills/{c['bill']}/pay", _bayar_isi(c["w"], 1_000_000), "bh" + c["bill"]), _lihat_tagihan),
     "batal_bayar_hutang": (siap_bayar_batal, lambda c: (f"/vendor-bills/{c['bill']}/payments/{c['pay']}/void", {"reason": ALASAN, "notes": ALASAN}), _lihat_tagihan),
+    "potongan_batal": (siap_potongan_batal, lambda c: (f"/vendor-bills/{c['bill']}/payments/{c['pay']}/void", {"reason": ALASAN, "notes": ALASAN}), lihat_potongan),
+    "potong_faktur": (siap_potong_faktur, lambda c: (f"/makloon-orders/{c['mko']}/steps/1/service-invoice", {
+        "supplier_invoice_no": "INV" + c["bill"][-6:], "net_amount": 600_000, "ppn_amount": 0}), lihat_potongan),
     "batal_tagihan_biaya": (siap_biaya_batal, lambda c: (f"/expense-bills/{c['bill']}/cancel", {"notes": ALASAN}), _lihat_tagihan),
     "bayar_kontrabon": (siap_kontrabon, lambda c: (f"/contra-bons/{c['cb']}/pay", _bayar_isi(c["w"], 1_400_000), "bk" + c["cb"]), _lihat_tagihan),
     "batal_bayar_kontrabon": (siap_kontrabon_batal, lambda c: (f"/contra-bons/{c['cb']}/payments/{c['pay']}/void", {"note": ALASAN}), _lihat_tagihan),

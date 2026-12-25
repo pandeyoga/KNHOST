@@ -9,10 +9,13 @@ Sakelar per PT `makloon.jasa_jadi_hutang` (bawaan `saat_faktur` sejak K-82 — s
     sudah keluar/terjual/susut → Cr 4-9200.
 Mode dipotret di tagihan (`ap_mode`) saat lahir, sehingga jurnal ulang tidak berubah walau sakelar PT diubah kemudian.
 """
+import logging
 from typing import Any, Dict, List, Optional
 
 from core_utils import from_cents, new_id, now_iso, to_cents
 from db import db
+
+logger = logging.getLogger(__name__)
 
 MODE_LAMA, MODE_FAKTUR = "saat_terima", "saat_faktur"
 _OUT_STATUSES = frozenset({"in_transit_sales", "delivered", "returned_supplier", "in_transit_intercompany", "sold",
@@ -526,6 +529,45 @@ async def putus_selisih(mko_id: str, seq: int, bill_id: str, *, setuju: bool, ac
     return {**out, "keputusan": "disetujui"}
 
 
+async def _tuntaskan_cocok(bill: Dict[str, Any]) -> tuple:
+    """Sesudah tagihannya terposting: SPK ditandai cocok, biaya roll disesuaikan, jurnal, lalu potongan uang muka. Aman
+    diulang. → (hasil jurnal, hasil potongan)."""
+    from services import ap_payment_service as _aps
+    from services import posting_registry as _preg
+    c, now = bill["cocok_belum_tuntas"], now_iso()
+    mko_id, seq = c["mko_id"], c["seq"]
+    order, step = await _order_langkah(mko_id, seq)
+    if not any(t.get("note") == c["catatan"] for t in order.get("timeline") or []):
+        # `$set` lebih dulu: database tiruan (mongomock) salah menerapkan operator posisi bila `$push` mendahuluinya.
+        upd: Dict[str, Any] = {"$set": {"updated_at": now},
+                               "$push": {"timeline": {"at": now, "event": "service_invoice_matched", "note": c["catatan"]}}}
+        if bill["id"] == step.get("service_bill_id"):
+            upd["$set"].update({"steps.$.service_invoice_status": "cocok",
+                                "steps.$.supplier_invoice_no": bill.get("supplier_invoice_no")})
+        await db.makloon_orders.update_one({"id": mko_id, "steps.seq": seq}, upd)
+    await terapkan_selisih_faktur(bill, c["oleh"])
+    jr = await _preg.durable_makloon_step(await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0}), seq)
+    # G5-B (O9-3) — mitra yang dibayar di muka: uang mukanya dipotong saat faktur jasa dicocokkan (hutang baru lahir);
+    # tidak pernah menggagalkan pencocokan (dilewati → diusulkan lagi saat tagihan dibayar).
+    potong = await _aps.potong_saat_faktur(bill["id"], {"name": c["oleh"], "id": ""})
+    await db.vendor_bills.update_one({"id": bill["id"]}, {"$unset": {"cocok_belum_tuntas": ""}})
+    return jr, potong
+
+
+async def sapu_cocok_faktur(sejak: str, sebelum: str) -> int:
+    """G7-T3 — penyapu berkala (`niat.sapu`): faktur jasa yang tagihannya sudah terposting tetapi prosesnya mati sebelum jurnal
+    atau potongan uang mukanya. → jumlah tagihan yang dituntaskan."""
+    beres = 0
+    async for bill in db.vendor_bills.find({"cocok_belum_tuntas": {"$exists": True}, "status": {"$in": ["posted", "paid"]},
+                                            "updated_at": {"$gt": sejak, "$lt": sebelum}}, {"_id": 0}):
+        try:
+            await _tuntaskan_cocok(bill)
+            beres += 1
+        except Exception as exc:  # noqa: BLE001 — satu kegagalan tidak menghentikan sisanya; dicoba lagi putaran berikutnya
+            logger.warning("[makloon] faktur jasa %s belum dituntaskan: %s", bill["id"], getattr(exc, "detail", None) or exc)
+    return beres
+
+
 async def _jalankan_cocok(order: Dict[str, Any], step: Dict[str, Any], seq: int, bill: Dict[str, Any], *, inv_no: str,
                           tanggal: str, ppn: float, iv: Dict[str, Any], actor_name: str,
                           syarat: Optional[Dict[str, Any]] = None,
@@ -543,29 +585,18 @@ async def _jalankan_cocok(order: Dict[str, Any], step: Dict[str, Any], seq: int,
              "invoice_matched_by": actor_name, "updated_at": now}
     if iv:
         patch["invoice_variance"] = iv
+    catatan = f"Langkah {seq}: faktur {inv_no} dicocokkan ke {bill.get('bill_number')} oleh {actor_name}"
+    if selisih:
+        catatan += f" — selisih {'+' if selisih > 0 else '−'}{_rp(abs(selisih))} ({iv.get('path')})"
+    patch["cocok_belum_tuntas"] = {"mko_id": mko_id, "seq": int(seq), "catatan": catatan, "oleh": actor_name}
     tulis: Dict[str, Any] = {"$set": patch, **(tambahan or {})}
-    # CAS: hanya pemenang yang memindah tagihan dari `awaiting_invoice`; SPK & jurnal sesudahnya idempoten.
+    # CAS: hanya pemenang yang memindah tagihan dari `awaiting_invoice`; SPK & jurnal sesudahnya idempoten dan, bila
+    # prosesnya mati, dituntaskan `sapu_cocok_faktur` selama tanda `cocok_belum_tuntas` masih ada (G7-T3).
     res = await db.vendor_bills.update_one({"id": bill["id"], "status": "awaiting_invoice",
                                             "net_amount": bill.get("net_amount"), **(syarat or {})}, tulis)
     if not res.modified_count:
         raise HTTPException(status_code=409, detail="Tagihan berubah — muat ulang.")
-    catatan = f"Langkah {seq}: faktur {inv_no} dicocokkan ke {bill.get('bill_number')} oleh {actor_name}"
-    if selisih:
-        catatan += f" — selisih {'+' if selisih > 0 else '−'}{_rp(abs(selisih))} ({iv.get('path')})"
-    # `$set` lebih dulu: database tiruan (mongomock) salah menerapkan operator posisi bila `$push` mendahuluinya.
-    upd: Dict[str, Any] = {"$set": {"updated_at": now},
-                           "$push": {"timeline": {"at": now, "event": "service_invoice_matched", "note": catatan}}}
-    if bill["id"] == step.get("service_bill_id"):
-        upd["$set"].update({"steps.$.service_invoice_status": "cocok", "steps.$.supplier_invoice_no": inv_no})
-    await db.makloon_orders.update_one({"id": mko_id, "steps.seq": int(seq)}, upd)
-    await terapkan_selisih_faktur(await db.vendor_bills.find_one({"id": bill["id"]}, {"_id": 0}) or {}, actor_name)
-    from services import posting_registry as _preg
-    order = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0})
-    jr = await _preg.durable_makloon_step(order, int(seq))
-    # G5-B (O9-3) — mitra yang dibayar di muka: uang mukanya dipotong saat faktur jasa dicocokkan (hutang baru lahir);
-    # tidak pernah menggagalkan pencocokan (dilewati → diusulkan lagi saat tagihan dibayar).
-    from services import ap_payment_service as _aps
-    potong = await _aps.potong_saat_faktur(bill["id"], {"name": actor_name, "id": ""})
+    jr, potong = await _tuntaskan_cocok(await db.vendor_bills.find_one({"id": bill["id"]}, {"_id": 0}) or {})
     fresh = await db.vendor_bills.find_one({"id": bill["id"]}, {"_id": 0, "status": 1}) or {}
     return {"bill_id": bill["id"], "status": fresh.get("status") or "posted",
             "grand_total": round(expected + selisih + ppn, 2), "selisih": selisih,

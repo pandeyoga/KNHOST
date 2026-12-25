@@ -11,6 +11,6 @@ pytestmark = pytest.mark.anyio
 
 
 @pytest.mark.parametrize("nama", ["bayar_hutang", "batal_bayar_hutang", "batal_tagihan_biaya", "bayar_kontrabon", "batal_bayar_kontrabon",
-                                  "faktur_catat", "faktur_batal", "biaya_masuk_setujui", "biaya_masuk_bayar", "po_khusus"])
+                                  "faktur_catat", "faktur_batal", "biaya_masuk_setujui", "biaya_masuk_bayar", "po_khusus", "potongan_batal", "potong_faktur"])
 async def test_mati_di_tiap_tulisan(nama, klien, kepala_admin, db, dunia_uang, mesin, monkeypatch):  # noqa: F811
     await mati_tiap_titik(nama, klien, kepala_admin, db, dunia_uang, mesin, monkeypatch)

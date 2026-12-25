@@ -341,8 +341,9 @@ async def sapu() -> Dict[str, Any]:
             logger.warning("[niat] %s %s belum bisa dilanjutkan: %s", jenis, ref, _pesan(exc))
     from routers.purchase_orders import sapu_tugas_po
     from services.closing_service import sapu_terputus
+    from services.makloon_ap_service import sapu_cocok_faktur
     from services.pr_sourcing_service import sapu_realisasi
     from services.special_order_beli import sapu_tautan
     return {"ditemukan": len(jalan), "beres": beres, "sisa": sisa, "realisasi_disamakan": await sapu_realisasi(tua),   # G6-A
             "pesanan_khusus_disamakan": await sapu_tautan(tua), "tugas_po_dilengkapi": await sapu_tugas_po(tua, basi),
-            "tutup_buku_dibereskan": await sapu_terputus(basi)}   # G7-T3
+            "faktur_jasa_dituntaskan": await sapu_cocok_faktur(tua, basi), "tutup_buku_dibereskan": await sapu_terputus(basi)}   # G7-T3
