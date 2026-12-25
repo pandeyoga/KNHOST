@@ -10,6 +10,7 @@ import MetricRow from "../../components/MetricRow";
 import PageTabs from "../../components/PageTabs";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import RowMenu from "../../components/RowMenu";
+import StatusBadge from "../../components/StatusBadge";
 import SearchInput from "../../components/SearchInput";
 import useListSearch from "../../hooks/useListSearch";
 import axios, { API } from "../../services/apiClient";
@@ -20,7 +21,7 @@ import GateLiveVerdict, { useGateStatus } from "./GateLiveVerdict";
 import GatePassageHistory from "./GatePassageHistory";
 import GateReviewQueue from "./GateReviewQueue";
 import RfidSecurityPanel from "./RfidSecurityPanel";
-import { fmtTime, Pill, resultColor, RfidHeader, useWarehouses } from "./rfidShared";
+import { fmtTime, NADA_HASIL, RfidHeader, useWarehouses } from "./rfidShared";
 import U300Operations from "./U300Operations";
 import usePolling from "./usePolling";
 import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17: data seketika
@@ -156,8 +157,8 @@ export default function RfidGateMonitorView({ currentUser, selectedEntity }) {
         </div>
       )}
       <RfidHeader testId="rfid-gate-header" title="Monitor Gerbang" subtitle="Hijau berarti sah, kuning perlu diperiksa tetapi barang boleh jalan, merah ditahan.">
-        <KNSelect data-testid="rfid-gate-wh" value={whId} onValueChange={setWhId} options={whOpts} className="field min-w-[190px]" placeholder="Gudang" aria-label="Gudang" />
-        {devices.length > 0 && <KNSelect data-testid="rfid-gate-select" value={gateId} onValueChange={setGateId} options={gateOpts} className="field min-w-[220px]" placeholder="Pilih gerbang" aria-label="Gerbang" />}
+        <KNSelect data-testid="rfid-gate-wh" value={whId} onValueChange={setWhId} options={whOpts} className="field !w-[190px] max-sm:!w-full" placeholder="Gudang" aria-label="Gudang" />
+        {devices.length > 0 && <KNSelect data-testid="rfid-gate-select" value={gateId} onValueChange={setGateId} options={gateOpts} className="field !w-[260px] max-sm:!w-full" placeholder="Pilih gerbang" aria-label="Gerbang" />}
         <Button icon={Radio} testId="rfid-gate-live" jenis={live ? "bahaya" : "biasa"} aria-pressed={live} onClick={() => setLive((v) => !v)} disabled={!loading && noGate} title={!loading && noGate ? NO_GATE_REASON : undefined}>
           {live ? "Berhenti memantau" : "Pantau langsung"}</Button>
         <RowMenu teks="Lainnya" testId="rfid-gate-menu" items={[
@@ -200,7 +201,7 @@ export default function RfidGateMonitorView({ currentUser, selectedEntity }) {
             <ResponsiveTable testId="rfid-reads" rows={srch.pageRows} rowKey="id" rowTestId={(r) => `rfid-read-${r.id}`} footer={srch.pager} what="bacaan" loading={loading} filtered={!!srch.q} onReset={() => srch.setQ("")}
               empty="Belum ada barang yang lewat gerbang." columns={[
                 { key: "timestamp", header: "Waktu", render: (r) => fmtTime(r.timestamp) },
-                { key: "result", header: "Hasil", mobile: "badge", render: (r) => <Pill color={resultColor(r.result)}>{HASIL[r.result] || "Info"}</Pill> },
+                { key: "result", header: "Hasil", mobile: "badge", render: (r) => <StatusBadge tone={NADA_HASIL[r.result] || "info"} label={HASIL[r.result] || "Info"} /> },
                 { key: "roll_no", header: "Roll", mobile: "title", render: (r) => <b>{r.roll_no || "Tag tidak dikenal"}</b> },
                 { key: "product_name", header: "Barang", mobile: "subtitle", lebar: 260 },
                 { key: "device_name", header: "Gerbang" },
@@ -221,7 +222,7 @@ export default function RfidGateMonitorView({ currentUser, selectedEntity }) {
               {gate && gate.status !== "online" && <p className="text-fs-13 text-kn-danger-text">Gerbang ini sedang mati. Nyalakan di Pengaturan, bagian Perangkat RFID.</p>}
               {lastResult && (
                 <div data-testid="rfid-gate-result" className="space-y-1 text-fs-13">
-                  <p className="flex flex-wrap items-center gap-2"><Pill color={resultColor(lastResult.result)}>{HASIL[lastResult.result] || "Info"}</Pill>
+                  <p className="flex flex-wrap items-center gap-2"><StatusBadge tone={NADA_HASIL[lastResult.result] || "info"} label={HASIL[lastResult.result] || "Info"} />
                     <b>{lastResult.roll_no}</b> {lastResult.product_name}, {fmtTime(lastResult.timestamp)}</p>
                   {lastResult.action && <p data-testid="rfid-gate-result-action"><b>Tindakan:</b> {lastResult.action}</p>}
                   <p className="text-kn-text-2">{lastResult.reason}{lastResult.code && <span className="ml-1 font-mono text-fs-12" data-testid="rfid-gate-result-code">[{lastResult.code}]</span>}{lastResult.duplicate && " Pembacaan berulang, bukan kejadian baru."}</p>

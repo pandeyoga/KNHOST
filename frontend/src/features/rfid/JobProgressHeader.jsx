@@ -5,8 +5,9 @@
  * Data dari `GET /rfid/print-jobs/{id}` (server menambah `printer`, `printer_warning`, `ahead_*`, `now_printing`,
  * `verify_open`). Dipakai rincian job di Antrean Printer, Cetak & Verifikasi, dan dialog cetak dari dokumen.
  */
+import StatusBadge from "../../components/StatusBadge";
+import { LEGACY_TONE } from "../../utils/statusVocab";
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
-import { Pill } from "./rfidShared";
 import { KIND_LABEL, PRINTER_READINESS, c5StepText, progressOf, queueText } from "./printerLabels";
 
 export default function JobProgressHeader({ job, testId = "job-progress" }) {
@@ -22,7 +23,7 @@ export default function JobProgressHeader({ job, testId = "job-progress" }) {
         <span className="text-kn-text-2">{job.item_count} label, {KIND_LABEL[job.kind] || job.kind}</span>
         {job.source_label && <span data-testid={`${testId}-source`}
           className="text-kn-text-2">{job.source_label}</span>}
-        {open && <span className="ml-auto"><Pill color={pc} testId={`${testId}-printer`}>{pl}</Pill></span>}
+        {open && <span className="ml-auto"><StatusBadge tone={LEGACY_TONE[pc] || "neutral"} label={pl} testId={`${testId}-printer`} /></span>}
       </div>
       <div className="h-2 w-full overflow-hidden rounded bg-kn-neutral-soft" role="progressbar" aria-label="Progres cetak"
         aria-valuenow={p.pct} aria-valuemin={0} aria-valuemax={100} data-testid={`${testId}-bar`}>

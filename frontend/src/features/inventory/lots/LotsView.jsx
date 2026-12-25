@@ -233,7 +233,7 @@ export default function LotsView({ user, warehouses = [], entityId }) {
   const tutupRincian = () => { setActiveId(""); setDetail(null); setGenealogy(null); setRecall(null); };
 
   return (
-    <div data-testid="lots-view">
+    <div data-testid="lots-view" className="space-y-3">
       <ErrorNotice message={err} onDismiss={() => setErr("")} testId="lots-error" />
       <LotStatCards stats={stats} />
       <ListToolbar testId="lot-filters" actions={(

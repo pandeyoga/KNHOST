@@ -167,12 +167,12 @@ export default function ManagerEscalationDashboard() {
         onRowClick={setBuka} activeKey={buka?.id} actions={(t) => tombol(t)}
         columns={[
           { key: "nomor", header: "Nomor", mobile: "subtitle", render: (t) => <b className="text-kn-action">{nomor(t)}</b> },
-          { key: "product_name", header: "Barang", mobile: "title", lebar: 200, render: (t) => <span title={`${t.product_name} (${t.sku || ""})`}>{t.product_name}</span> },
+          { key: "product_name", header: "Barang", mobile: "title", lebar: 145, render: (t) => <span title={`${t.product_name} (${t.sku || ""})`}>{t.product_name}</span> },
           { key: "task_type", header: "Jenis", priority: 4, render: (t) => JENIS[t.task_type] },
           { key: "diminta", header: "Diminta", align: "right", priority: 2, render: (t) => formatQty(diminta(t)) },
           { key: "nyata", header: "Nyatanya", align: "right", priority: 3, render: (t) => formatQty(nyata(t)) },
           { key: "selisih", header: "Selisih", align: "right", mobile: "amount", render: (t) => <b className="text-kn-danger-text">{selisih(t)}</b> },
-          { key: "warehouse_name", header: "Gudang", lebar: 150, mobile: "hidden" },
+          { key: "warehouse_name", header: "Gudang", lebar: 105, mobile: "hidden" },
           { key: "umur", header: "Umur", align: "right", priority: 1, render: (t) => umurHari(t.escalation?.escalated_at) },
           { key: "status", header: "Status", mobile: "badge", render: status },
         ]} />

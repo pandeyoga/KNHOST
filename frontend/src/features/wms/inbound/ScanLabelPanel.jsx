@@ -246,7 +246,7 @@ export default function ScanLabelPanel({ task, onTaskUpdated, onEscalate }) {
               source={`inbound_scan:${task.id}`} testPrefix="scan-label-print" compact />
             {/* Paket B — label RFID 70 × 22 roll penerimaan ini, urutan pindai; "Tag RFID N roll" (EPC tanpa chip) tetap */}
             <div className="mt-1 flex flex-wrap items-center gap-1.5"><PrintRfidButton source={`grn:${task.id}`} testId="scan-label-print-rfid"
-              className="btn-secondary !px-2 !py-1 !text-fs-12" title="Cetak label RFID — penerimaan" />
+              className="secondary-button btn-sm" title="Cetak label RFID penerimaan" />
               <CetakUlangButton source={`grn:${task.id}`} testId="scan-label-cetak-ulang" ikon={11} /></div>
           </div>
         )}

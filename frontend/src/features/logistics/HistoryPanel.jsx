@@ -4,7 +4,6 @@
  */
 import { useEffect, useState } from "react";
 import ErrorNotice from "../../components/ErrorNotice";
-import ExportMenu from "../../components/ExportMenu";   // FIX-4: tombol baku Unduh (Excel/CSV, Pusat Export)
 import FilterSelect from "../../components/FilterSelect";
 import { formatDateId } from "../../components/KNDatePicker";
 import ListToolbar from "../../components/ListToolbar";
@@ -37,6 +36,9 @@ export default function HistoryPanel({ params, onOpen, refreshKey, status = "", 
 
   const rows = data?.rows || [];
   const st = data?.stats || {};
+  const unduh = { dataset: "logistics_deliveries", label: "riwayat-pengiriman", scope: "work", search: q, sort: [{ key: "delivered_at", dir: "desc" }],
+    filters: [status ? ["status", "eq", status] : ["status", "in", ["delivered", "completed", "failed"]], mode && ["mode", "eq", mode]],
+    dateRange: { field: "delivered_at", from: dateFrom, to: dateTo } };
   return (
     <div className="space-y-3" data-testid="history-panel">
       <MetricRow testId="history-stats" items={[
@@ -45,17 +47,13 @@ export default function HistoryPanel({ params, onOpen, refreshKey, status = "", 
         { label: "Rata-rata lama kirim", value: st.avg_lead_days == null ? "Belum ada" : `${st.avg_lead_days} hari`, testId: "history-stat-lead" },
         ...(st.shipping_cost_total != null ? [{ label: "Biaya ekspedisi", value: formatCurrency(st.shipping_cost_total), testId: "history-stat-cost" }] : []),
       ]} />
-      <ListToolbar testId="history-toolbar" count={data ? `${data.total} pengiriman` : ""} actions={(
-        <ExportMenu dataset="logistics_deliveries" label="riwayat-pengiriman" scope="work" testId="history-export" search={q}
-          filters={[status ? ["status", "eq", status] : ["status", "in", ["delivered", "completed", "failed"]], mode && ["mode", "eq", mode]]}
-          dateRange={{ field: "delivered_at", from: dateFrom, to: dateTo }} sort={[{ key: "delivered_at", dir: "desc" }]} />
-      )}>
+      <ListToolbar testId="history-toolbar" count={data ? `${data.total} pengiriman` : ""}>
         <FilterSelect testId="history-mode" ariaLabel="Cara kirim" value={mode} onChange={setMode} options={[{ key: "", label: "Semua cara kirim" }, ...Object.entries(MODE_LABEL).map(([key, label]) => ({ key, label }))]} />
       </ListToolbar>
       {err && rows.length > 0 && <ErrorNotice message={err} onRetry={load} testId="history-error" />}
       <ResponsiveTable testId="history-table" rows={rows} rowKey="id" rowTestId={(r) => `history-row-${r.id}`} what="riwayat pengiriman" loading={loading && !data} error={rows.length ? null : err} onRetry={load}
         filtered={!!(dateFrom || dateTo || mode || q || status)} empty="Belum ada pengiriman yang selesai." onRowClick={(r) => onOpen(r.id)}
-        footer={data && <PaginationBar page={page} pageSize={SIZE} total={data.total || 0} hasMore={page * SIZE < (data.total || 0)} loading={loading} onPrev={() => setPage(page - 1)} onNext={() => setPage(page + 1)} label="pengiriman" testId="history-pager" />} columns={[
+        footer={data && <PaginationBar page={page} pageSize={SIZE} total={data.total || 0} hasMore={page * SIZE < (data.total || 0)} loading={loading} onPrev={() => setPage(page - 1)} onNext={() => setPage(page + 1)} label="pengiriman" testId="history-pager" exportSpec={unduh} />} columns={[
           { key: "tanggal", header: "Tanggal", render: (r) => (when(r) ? formatDateId(when(r), "dd MMM yyyy") : null) },
           { key: "number", header: "Nomor", mobile: "title", render: (r) => <b>{r.number}</b> },
           { key: "customer_name", header: "Pelanggan", mobile: "subtitle", lebar: 210 },

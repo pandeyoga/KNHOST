@@ -101,7 +101,7 @@ export default function RfidLocationsView({ currentUser, selectedEntity }) {
   return (
     <div data-testid="rfid-locations-view" className="space-y-3">
       <RfidHeader icon={MapPin} title="Lokasi RFID" subtitle="Tempat terakhir tiap tag terbaca, dibandingkan dengan bin yang tercatat.">
-        <KNSelect data-testid="rfid-loc-wh" value={whId} onValueChange={setWhId} options={whOpts} className="field min-w-[200px]" placeholder="Gudang" aria-label="Gudang" />
+        <KNSelect data-testid="rfid-loc-wh" value={whId} onValueChange={setWhId} options={whOpts} className="field !w-[200px] max-w-full" placeholder="Gudang" aria-label="Gudang" />
         <RowMenu teks="Lainnya" testId="rfid-loc-menu" items={[
           { key: "opname", label: "Opname dengan sapu RFID", testId: "rfid-loc-opname-link",
             onClick: () => nav.go("operations", { tab: "cycle", preset: { tab: "cycle", method: "rfid", warehouse: whId } }) },

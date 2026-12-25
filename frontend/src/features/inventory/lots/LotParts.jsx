@@ -60,14 +60,14 @@ export function LotTable({ lots, loading, error, onRetry, filtered, onReset, act
         { key: "lot_number", header: "Nomor lot", mobile: "subtitle", render: (l) => (
           <b className="whitespace-nowrap" title={[(l.legacy_lot_codes || []).length ? `Kode lama ${l.legacy_lot_codes.join(", ")}` : "", (l.parent_lot_ids || []).length ? "punya lot asal" : "",
             (l.child_lot_ids || []).length ? "punya lot turunan" : ""].filter(Boolean).join(", ") || undefined}>{l.lot_number}</b>) },
-        { key: "product_name", header: "Barang", mobile: "title", lebar: 230, render: (l) => <span title={l.sku}>{l.product_name || l.sku}</span> },
-        { key: "supplier_lot", header: "Lot pemasok, dye lot", lebar: 180, render: (l) => (
+        { key: "product_name", header: "Barang", mobile: "title", lebar: 170, render: (l) => <span title={l.sku}>{l.product_name || l.sku}</span> },
+        { key: "supplier_lot", header: "Lot pemasok, dye lot", lebar: 150, render: (l) => (
           <span className={!l.supplier_lot || !l.dye_lot ? "text-kn-warning-text" : undefined}>
             {l.supplier_lot || l.dye_lot ? `${l.supplier_lot || "belum diisi"}, ${l.dye_lot || "belum diisi"}` : "Belum diisi"}</span>) },
-        { key: "stage", header: "Tahap", render: (l) => labelOf("stage", l.stage) },
+        { key: "stage", header: "Tahap", lebar: 130, render: (l) => labelOf("stage", l.stage) },
         { key: "roll_count", header: "Roll", align: "right", render: (l) => formatQty(l.roll_count ?? 0) },
         { key: "qty_remaining", header: "Sisa", align: "right", mobile: "amount", render: (l) => `${formatQty(l.qty_remaining)} ${l.unit || ""}` },
-        { key: "source", header: "Sumber", priority: 6, render: (l) => labelOf("lot_source", l.source) },
+        { key: "source", header: "Sumber", priority: 6, lebar: 120, render: (l) => labelOf("lot_source", l.source) },
         { key: "created_at", header: "Dibuat", priority: 7, render: (l) => shortDate(l.created_at) },
         { key: "lot_status", header: "Status", mobile: "badge", render: (l) => <LotStatusPill value={l.lot_status} label={labelOf("lot_status", l.lot_status)} testId={`lot-status-${l.id}`} /> },
       ]} />

@@ -151,14 +151,16 @@ export default function LogisticsView({ currentUser, selectedEntity, focusDelive
   return (
     <div className="space-y-4" data-testid="logistics-view">
       <PageHeader title="Pengiriman" testId="logistics-header"
-        help="Surat jalan yang sudah keluar gudang dibuatkan pengiriman: lewat ekspedisi, armada sendiri, atau diambil pelanggan."
-        actions={canManage ? <Button jenis="utama" icon={Plus} testId="logistics-create-button" onClick={() => openCreate("")}>Buat pengiriman</Button> : null} />
+        help="Surat jalan yang sudah keluar gudang dibuatkan pengiriman: lewat ekspedisi, armada sendiri, atau diambil pelanggan." />
 
       {isDriver && <DriverTodayPanel onOpen={setOpenId} refreshKey={tick} />}
 
-      <PageTabs testId="logistics-tabs" value={tab} onChange={setTab} ariaLabel="Tab pengiriman"
-        tabs={TABS.filter((t) => !isDriver || !t.kantor)
-          .map((t) => ({ key: t.id, label: t.label, testId: `logistics-tab-${t.id}` }))} />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <PageTabs testId="logistics-tabs" className="!mb-0 min-w-0" value={tab} onChange={setTab} ariaLabel="Tab pengiriman"
+          tabs={TABS.filter((t) => !isDriver || !t.kantor)
+            .map((t) => ({ key: t.id, label: t.label, testId: `logistics-tab-${t.id}` }))} />
+        {canManage && <Button jenis="utama" icon={Plus} testId="logistics-create-button" onClick={() => openCreate("")}>Buat pengiriman</Button>}
+      </div>
 
       {readOnly && (
         <p className="text-fs-13 text-kn-text-2" data-testid="logistics-readonly">Anda hanya melihat. Perubahan dikerjakan gudang dan sopir.</p>

@@ -27,14 +27,14 @@ export default function DeliveryTable({ rows, onOpen, canOpenOrder, urut = "", .
   return (
     <ResponsiveTable testId="logistics-table" rows={hal.pageRows} rowKey="id" rowTestId={(d) => `logistics-row-${d.id}`} footer={hal.pager} what="pengiriman" onRowClick={(d) => onOpen(d.id)} {...keadaan} columns={[
       { key: "number", header: "Nomor", render: (d) => <b>{d.number}</b> },
-      { key: "customer_name", header: "Pelanggan", mobile: "subtitle", lebar: 200 },
-      { key: "order_number", header: "Pesanan", render: (d) => (
+      { key: "customer_name", header: "Pelanggan", mobile: "subtitle", lebar: 180 },
+      { key: "order_number", header: "Pesanan dan surat jalan", wrap: true, lebar: 180, render: (d) => (
         <span className="inline-flex flex-wrap items-center gap-1">
           {canOpenOrder ? <button type="button" className="link-button" data-testid={`logistics-open-order-${d.id}`} onClick={(e) => { e.stopPropagation(); openOrderJourney(d.order_id); }}>{d.order_number}</button> : d.order_number}
           <QcStatusBadge status={d.qc_status} testId={`logistics-qc-status-${d.id}`} />
+          <span className="block w-full text-fs-12 text-kn-text-2">{uniqueNos(d).join(", ")}</span>
         </span>) },
-      { key: "shipment", header: "Surat jalan", lebar: 130, render: (d) => uniqueNos(d).join(", ") },
-      { key: "carrier", header: "Dibawa oleh", wrap: true, lebar: 170, render: (d) => <>{d.mode_label}<span className="block text-fs-12 text-kn-text-2">{carrierText(d)}</span></> },
+      { key: "carrier", header: "Dibawa oleh", lebar: 220, render: (d) => <>{d.mode_label}<span className="block truncate text-fs-12 text-kn-text-2" title={carrierText(d)}>{carrierText(d)}</span></> },
       { key: "eta", header: "Perkiraan tiba", priority: 1, render: (d) => (d.eta ? <span data-testid={`logistics-eta-${d.id}`} className={d.is_late ? "text-kn-danger-text" : ""}>{formatDateId(d.eta, "dd MMM yyyy")}{d.is_late && <span className="block text-fs-12">terlambat</span>}</span> : null) },
       { key: "position", header: "Posisi terakhir", lebar: 130, render: (d) => d.last_position?.location },
       { key: "photos", header: "Foto", render: (d) => `${d.photo_counts?.load || 0} muat, ${d.photo_counts?.pod || 0} terima` },

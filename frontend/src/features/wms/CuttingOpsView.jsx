@@ -177,10 +177,10 @@ export default function CuttingOpsView() {
         footer={<>{pager}<ListLimitNote meta={listMeta} noun="tugas potong" onMore={loadMore} loading={moreBusy} hint="saringan hanya atas tugas yang sudah dimuat." testId="cutting-ops-limit" /></>}
         columns={[
           { key: "nomor", header: "Pesanan", mobile: "subtitle", render: (r) => <b className="text-kn-action">{r.nomor || "Tanpa nomor"}</b> },
-          { key: "barang", header: "Barang", mobile: "title", lebar: 220, render: (r) => <span title={r.barang}>{r.barang}</span> },
-          { key: "pelanggan", header: "Pelanggan atau roll", lebar: 190 },
+          { key: "barang", header: "Barang", mobile: "title", lebar: 180, render: (r) => <span title={r.barang}>{r.barang}</span> },
+          { key: "pelanggan", header: "Pelanggan atau roll", lebar: 150 },
           { key: "jenis", header: "Jenis", priority: 5, render: (r) => JENIS[r.jenis] },
-          { key: "gudang", header: "Gudang", lebar: 150, render: (r) => r.gudang || namaGudang[r.gudang_id] || "Gudang tanpa nama" },
+          { key: "gudang", header: "Gudang", lebar: 115, render: (r) => r.gudang || namaGudang[r.gudang_id] || "Gudang tanpa nama" },
           { key: "jumlah", header: "Jumlah", align: "right", mobile: "amount", render: (r) => <span title={r.maju}>{r.jumlah}</span> },
           { key: "tahap", header: "Tahap", mobile: "badge", render: (r) => <StatusBadge {...TAHAP[r.tahap]} /> },
         ]} />

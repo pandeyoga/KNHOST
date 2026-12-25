@@ -20,7 +20,7 @@ import { apiErrorText } from "../../../utils/apiError";
 import { EPC_OPTIONS, FREEZE_OPTIONS, STATUS_LABEL, regApi, scopeOptions } from "./registrationApi";
 import StatusBadge from "../../../components/StatusBadge";   // FIX-8 — lencana baku
 import { formatDate } from "../../../utils/formatters";   // FIX-8 (G-OUT-01) — tanggal WIB
-import RegistrationDetail from "./RegistrationDetail";
+import RegistrationDetailModal from "./RegistrationDetail";
 import ExportMenu from "../../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import ListLimitNote from "../../wms/ListLimitNote";   // FIX-7 (B3b LST-01)
 import { freshClass, liveLimit, useFreshIds, useLive, useLoadTurn } from "../../../hooks/useLiveList";   // DS-T9
@@ -119,7 +119,7 @@ export default function InitialRegistration({ warehouses = [] }) {
           { key: "status", header: "Status", mobile: "badge", render: (x) => <StatusBadge status={x.status} domain="registration" label={STATUS_LABEL[x.status] || x.status_label} /> },
         ]} />
       <ListLimitNote meta={listMeta} noun="sesi" onMore={loadMore} loading={moreBusy} testId="reg-limit" />
-      {selectedId && <RegistrationDetail key={selectedId} sessionId={selectedId} onChanged={load} onClose={() => setSelectedId("")} />}
+      {selectedId && <RegistrationDetailModal key={selectedId} sessionId={selectedId} onChanged={load} onClose={() => setSelectedId("")} />}
 
       <FormModal open={creating} onClose={() => setCreating(false)} title="Buat pendaftaran awal"
         subtitle="Barangnya baru dibekukan saat sesi dimulai"

@@ -170,7 +170,7 @@ export default function ProductionView({ selectedEntity, entities, currentUser }
   const tanpaBom = !loading && activeBoms.length === 0;
 
   return (
-    <div data-testid="production-view">
+    <div data-testid="production-view" className="space-y-3">
       <MetricRow testId="prod-angka" items={[
         { label: "Perintah berjalan", value: formatQty(summary?.open ?? 0), hint: "Draf dan dirilis", icon: ClipboardList, testId: "prod-kpi-open",
           onClick: () => bukaWo("open"), active: tab === "wo" && status === "open" },

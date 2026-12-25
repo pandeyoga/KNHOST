@@ -97,7 +97,7 @@ export default function InventoryStatusBoard({ currentUser, selectedEntity = "al
   const kolom = [
     { key: "product_name", header: "Barang", mobile: "title", lebar: 250,
       render: (r) => <span title={r.product_name}><b>{r.product_name}</b></span> },
-    { key: "sku", header: "SKU", mobile: "subtitle", lebar: 170, render: (r) => <span className="text-kn-text-2">{r.sku}</span> },
+    { key: "sku", header: "SKU", mobile: "subtitle", lebar: 145, render: (r) => <span className="text-kn-text-2">{r.sku}</span> },
     { key: "available", header: "Tersedia", align: "right", priority: 2, render: (r) => <span data-testid={`isb-available-${r.product_id}`}><Angka v={pv(r, "available")} /></span> },
     { key: "available_all", header: "Tersedia semua PT", align: "right", mobileLabel: "Semua PT", priority: 4, render: (r) => <Angka v={grp(r, "available")} /> },
     { key: "reserved", header: "Dipesan", align: "right", mobile: "hidden", render: (r) => <Angka v={pv(r, "reserved")} /> },
@@ -116,7 +116,7 @@ export default function InventoryStatusBoard({ currentUser, selectedEntity = "al
   ];
 
   return (
-    <div data-testid="inventory-status-board-view">
+    <div data-testid="inventory-status-board-view" className="space-y-3">
       {/* Fase 4 · R3 (L-08) — KPI = MetricRow baku; klik = menyaring daftar di bawahnya. */}
       <MetricRow testId="status-board-metrics" items={[
         { icon: Boxes, label: "Barang", value: hitungan(""), testId: "sb-metric-products", ...kartu("") },

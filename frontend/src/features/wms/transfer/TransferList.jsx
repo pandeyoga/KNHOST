@@ -9,7 +9,6 @@
 import { ArrowRight } from "lucide-react";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import QtyDual from "../../../components/QtyDual";
-import EntityBadge from "../../../components/EntityBadge";   // FIX-1 — label PT (daftar lintas PT)
 import BaseStatusBadge from "../../../components/StatusBadge";   // FIX-8 — lencana kategori baku
 import DocNumber, { docEntityId } from "../../../components/DocNumber";   // FIX-8 (UI-58) — nomor dokumen satu skema tampilan
 import { formatDate } from "../../../utils/formatters";
@@ -68,10 +67,10 @@ function Items({ t }) {
 
 const COLUMNS = [
   { key: "code", header: "Nomor", mobile: "title",
-    render: (t) => <span className="inline-flex items-center gap-1.5"><span data-testid={`transfer-code-${t.id}`} className="text-kn-action"><DocNumber number={t.code} entityId={docEntityId(t)} /></span>{t.work_entity_id && <EntityBadge entityId={t.work_entity_id} />}</span> },
+    render: (t) => <span className="inline-flex items-center gap-1.5"><span data-testid={`transfer-code-${t.id}`} className="text-kn-action"><DocNumber number={t.code} entityId={docEntityId(t)} /></span></span> },
   { key: "kind", header: "Jenis", mobile: "badge", render: (t) => <KindPill t={t} /> },
-  { key: "route", header: "Dari dan ke", mobile: "subtitle", render: (t) => <Route t={t} /> },
-  { key: "items", header: "Barang", priority: 1, render: (t) => <Items t={t} /> },
+  { key: "route", header: "Dari dan ke", mobile: "subtitle", lebar: 215, render: (t) => <Route t={t} /> },
+  { key: "items", header: "Barang", priority: 1, lebar: 170, render: (t) => <Items t={t} /> },
   { key: "requested_by", header: "Diajukan", priority: 2,
     render: (t) => (
       <span>{t.requested_by}

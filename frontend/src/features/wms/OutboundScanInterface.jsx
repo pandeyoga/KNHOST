@@ -7,7 +7,6 @@ import { AlertTriangle } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { rememberDocEntities } from "../../services/docEntityRegistry";
 import DetailPopup from "../../components/DetailPopup";
-import EntityBadge from "../../components/EntityBadge";
 import ErrorNotice from "../../components/ErrorNotice";
 import FilterSelect from "../../components/FilterSelect";
 import ResponsiveTable from "../../components/ResponsiveTable";
@@ -376,21 +375,20 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
             <span className="inline-flex items-center gap-1.5">
               <DocNumber number={t.order_number} entityId={docEntityId(t)} />
               {t.task_subtype === "sample_cut" && <StatusBadge tone="special" icon="tag" testId={`outbound-task-sample-${t.id}`}>Contoh</StatusBadge>}
-              {t.work_entity_id && <span data-testid={`outbound-task-pt-${t.id}`}><EntityBadge entityId={t.work_entity_id} /></span>}
             </span>) },
-          { key: "customer_name", header: "Pelanggan", lebar: 190 },
-          { key: "product_name", header: "Barang", mobile: "title", lebar: 200, render: (t) => <span title={t.sku}>{t.product_name || t.sku}</span> },
-          { key: "tanggal_kirim", header: "Kirim", lebar: 150, render: (t) => (
+          { key: "customer_name", header: "Pelanggan", lebar: 160 },
+          { key: "product_name", header: "Barang", mobile: "title", lebar: 170, render: (t) => <span title={t.sku}>{t.product_name || t.sku}</span> },
+          { key: "tanggal_kirim", header: "Kirim", lebar: 130, render: (t) => (
             <span title={[t.kota_tujuan, t.pengantar].filter(Boolean).join(", ") || undefined} className={t.terlambat ? "font-semibold text-kn-danger-text" : undefined} data-testid={`kerja-ket-${t.id}`}>
               {[t.tanggal_kirim ? formatDateShort(t.tanggal_kirim) : "", t.terlambat ? "terlambat" : "", t.cara_kirim === "ambil" ? "ambil sendiri" : t.kota_tujuan].filter(Boolean).join(", ") || "Belum ditentukan"}
             </span>) },
-          { key: "warehouse_name", header: "Gudang", lebar: 130, priority: 5 },
+          { key: "warehouse_name", header: "Gudang", lebar: 110, priority: 5 },
           { key: "picked_qty", header: "Diambil", align: "right", mobile: "amount", render: (t) => (
             <span className={lebih(t) ? "font-bold text-kn-warning-text" : undefined} title={lebih(t) ? "Diambil melebihi pesanan" : undefined} data-testid={lebih(t) ? `outbound-lebih-${t.id}` : undefined}>
               {formatQty(t.picked_qty || 0)}/{formatQty(t.quantity)} {t.unit}{lebih(t) ? ", lebih" : ""}
             </span>) },
-          { key: "status", header: "Status", mobile: "badge", render: (t) => (
-            <span className="inline-flex items-center gap-1">
+          { key: "status", header: "Status", mobile: "badge", wrap: true, lebar: 170, render: (t) => (
+            <span className="inline-flex flex-wrap items-center gap-1">
               {t.held_reason ? <HeldMark task={t} />
                 : t.payment_hold?.blocked ? <StatusBadge tone="danger" icon="lock" testId={`outbound-task-payment-hold-${t.id}`}>Belum dibayar</StatusBadge>
                   : <Badge status={t.status} />}

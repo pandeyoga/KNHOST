@@ -110,8 +110,8 @@ export default function GoodsReceiptsView({ currentUser, selectedEntity, focusDo
   const clientFilter = Boolean(kindF || whF);
   return (
     <div className="p-4 pb-28 lg:p-0 lg:pb-4" data-testid="goods-receipts-view">
-      <div className="flex items-start justify-between gap-2">
-        <PageTabs className="min-w-0 flex-1" value={tab} onChange={setTab} ariaLabel="Tab Barang Masuk"
+      <div className="flex flex-wrap items-start justify-between gap-2 sm:flex-nowrap">
+        <PageTabs className="min-w-0 flex-1 max-sm:basis-full" value={tab} onChange={setTab} ariaLabel="Tab Barang Masuk"
           tabs={tabs.map(([k, l]) => ({ key: k, label: l, testId: `grn-view-tab-${k}` }))} />
         <HelpTip testId="grn-bantuan" text="Kedatangan: foto surat jalan dibaca otomatis, lalu barang dihitung dan dicocokkan dengan PO. Akan datang: barang yang sudah dipesan dan ditunggu gudang. Selisih pemasok: rekap selisih kedatangan per pemasok. Terima per PO: cara lama, hanya untuk PT yang masih memakainya." />
         {canOcrSettings && (

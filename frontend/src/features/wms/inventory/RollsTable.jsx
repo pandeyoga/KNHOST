@@ -11,11 +11,14 @@ import ResponsiveTable from "../../../components/ResponsiveTable";
 import RollCheckChips from "../../../components/RollCheckChips";
 import { freshClass } from "../../../hooks/useLiveList";   // DS-T9 — sorot roll baru
 
+/** Tersembunyi di tampilan standar supaya tabel muat satu layar; dinyalakan lewat "Tampilan", dan ada di Jejak Barang. */
+export const ROLL_KOLOM_TERSEMBUNYI = ["dye_lot", "owner", "pegging", "weight"];
+
 /** Kolom yang boleh disembunyikan lewat "Tampilan" (FIX-8, K-B4-12) — kunci = `saved_view_service.LISTS`. */
 export const ROLL_OPTIONAL_COLUMNS = [
   { key: "owner", label: "Pemilik" }, { key: "warehouse", label: "Gudang" }, { key: "lot", label: "Lot" },
-  { key: "dye_lot", label: "Dye Lot" }, { key: "grade", label: "Grade" }, { key: "weight", label: "Berat" },
-  { key: "pegging", label: "Pegging" },
+  { key: "dye_lot", label: "Dye lot" }, { key: "grade", label: "Grade" }, { key: "weight", label: "Berat" },
+  { key: "pegging", label: "Dipatok untuk" },
 ];
 
 const Abu = ({ children, ...sisa }) => <span className="ml-1.5 text-kn-text-2" {...sisa}>{children}</span>;
@@ -29,13 +32,13 @@ function beratRoll(r) {
 }
 
 const KOLOM = [
-  { key: "roll_no", header: "Nomor roll", mobile: "title", render: (r) => {
+  { key: "roll_no", header: "Nomor roll", mobile: "title", lebar: 150, render: (r) => {
     // FASE SL — alias pemasok (telusur balik komplain warna → dye lot pabrik)
     const alias = [r.supplier_roll_no, r.supplier_sku].filter(Boolean).join(" · ");
     return <span title={alias ? `Kode pemasok: ${alias}` : undefined}><b className="text-kn-action">{r.roll_no}</b>
       {alias && <Abu data-testid={`roll-supplier-alias-${r.id}`}>{r.supplier_roll_no ? `sup: ${alias}` : alias}</Abu>}</span>;
   } },
-  { key: "product", header: "Produk", mobile: "subtitle", render: (r) => (
+  { key: "product", header: "Produk", mobile: "subtitle", lebar: 180, render: (r) => (
     <span title={[r.product_name, r.sku].filter(Boolean).join(" · ")}>{r.product_name}{r.sku && <Abu>{r.sku}</Abu>}</span>) },
   { key: "length", header: "Panjang", align: "right", mobile: "amount", render: (r) => <b>{formatQty(r.length_remaining)} {r.unit}</b> },
   { key: "weight", header: "Berat", align: "right", priority: 4, render: (r) => <span data-testid={`roll-weight-${r.id}`}>{beratRoll(r) || "—"}</span> },
@@ -45,13 +48,13 @@ const KOLOM = [
       <MakloonLockBadge roll={r} />{/* FIX-9 — panjang dikunci cadangan makloon (MKO/PR pemiliknya) */}
     </span>) },
   { key: "check", header: "Pemeriksaan", mobileLabel: "Pemeriksaan", priority: 3, render: (r) => <RollCheckChips roll={r} sebaris testId={`roll-check-${r.id}`} /> },
-  { key: "warehouse", header: "Gudang", priority: 1, render: (r) => <span title={r.warehouse_city || undefined}>{r.warehouse_name || "—"}</span> },
-  { key: "lot", header: "Lot", priority: 2, render: (r) => (
+  { key: "warehouse", header: "Gudang", priority: 1, lebar: 130, render: (r) => <span title={r.warehouse_city || undefined}>{r.warehouse_name || "—"}</span> },
+  { key: "lot", header: "Lot", priority: 2, lebar: 130, render: (r) => (
     <span data-testid={`roll-lot-${r.id}`}>{r.lot}
       {/* Fase C — roll belum bertaut lot kelas satu (mode peringatan) */}
       {!r.lot_id && <span className="ml-1.5 text-kn-warning-text" title="Roll belum bertaut lot. Buka Lot & Silsilah untuk menautkannya.">tanpa lot</span>}
     </span>) },
-  { key: "dye_lot", header: "Dye Lot", priority: 5, render: (r) => (
+  { key: "dye_lot", header: "Dye lot", priority: 5, render: (r) => (
     <span data-testid={`roll-dyelot-${r.id}`}>{r.dye_lot || "—"}{r.supplier_lot && r.supplier_lot !== r.dye_lot && <Abu>sup {r.supplier_lot}</Abu>}</span>) },
   { key: "grade", header: "Grade", priority: 6, render: (r) => (
     <span>{r.grade || "—"}

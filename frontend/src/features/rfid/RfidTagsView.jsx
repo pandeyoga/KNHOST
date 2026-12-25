@@ -164,7 +164,7 @@ export default function RfidTagsView({ currentUser, selectedEntity }) {
   return (
     <div data-testid="rfid-tags-view" className="space-y-3">
       <RfidHeader icon={Tag} testId="rfid-tags-header" title="Tag RFID" subtitle="Memasang tag ke roll tidak mengubah stok.">
-        <KNSelect data-testid="rfid-tags-wh" value={whId} onValueChange={setWhId} options={whOpts} className="field min-w-[200px]" placeholder="Gudang" aria-label="Gudang" />
+        <KNSelect data-testid="rfid-tags-wh" value={whId} onValueChange={setWhId} options={whOpts} className="field !w-[200px]" placeholder="Gudang" aria-label="Gudang" />
       </RfidHeader>
       {aksiError && <ErrorNotice message={aksiError} onDismiss={() => setAksiError(null)} testId="rfid-tags-action-error" />}
 

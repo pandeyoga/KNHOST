@@ -12,10 +12,10 @@ import KNSelect from "../../components/KNSelect";
 import Button from "../../components/Button";
 import EmptyState from "../../components/EmptyState";
 import ErrorNotice from "../../components/ErrorNotice";
+import FilterChips from "../../components/FilterChips";
 import FilterSelect from "../../components/FilterSelect";
 import FormModal from "../../components/FormModal";
 import ListToolbar from "../../components/ListToolbar";
-import PageTabs from "../../components/PageTabs";
 import RowMenu from "../../components/RowMenu";
 import SearchInput from "../../components/SearchInput";
 import { apiErrorText } from "../../utils/apiError";
@@ -128,7 +128,7 @@ export default function ColorLibraryView({ currentUser }) {
   return (
     <div data-testid="color-library-view" className="space-y-4">
       <div className="space-y-2">
-        <PageTabs testId="color-subtabs" tabTestId={(k) => `color-subtab-${k}`} value={tab} onChange={setTab} ariaLabel="Kelompok warna" tabs={TAB} />
+        <FilterChips testId="color-subtabs" chipTestId={(k) => `color-subtab-${k}`} value={tab} onChange={setTab} ariaLabel="Kelompok warna" options={TAB} />
         <p className="text-fs-13 text-kn-text-2">{KETERANGAN[tab]}</p>
       </div>
       <div>
@@ -187,7 +187,7 @@ export default function ColorLibraryView({ currentUser }) {
                     )}
                     <button type="button" data-testid={`color-variants-${c.id}`} onClick={() => setVariants({ colorId: c.id, supplierId: "" })}
                       title="Kaitan warna ini dengan versi pemasok dan barang"
-                      className={`mt-0.5 inline-flex max-w-full items-center gap-1 rounded px-1.5 py-px text-fs-12 font-semibold ${(c.supplier_variants || []).length ? "bg-kn-action-soft text-kn-action hover:bg-kn-action-soft" : "bg-kn-neutral-soft text-kn-text-2 hover:bg-kn-neutral-soft"}`}>
+                      className={`mt-0.5 inline-flex max-w-full items-center gap-1 rounded px-1.5 py-px max-sm:min-h-[44px] text-fs-12 font-semibold ${(c.supplier_variants || []).length ? "bg-kn-action-soft text-kn-action hover:bg-kn-action-soft" : "bg-kn-neutral-soft text-kn-text-2 hover:bg-kn-neutral-soft"}`}>
                       <Layers size={10} className="shrink-0" /> <span className="truncate">{(c.supplier_variants || []).length} versi pemasok</span>
                     </button>
                     <p className="mt-0.5 flex items-center justify-between gap-1 text-fs-12 text-kn-text-2">

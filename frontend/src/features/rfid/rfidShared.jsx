@@ -31,10 +31,8 @@ export function Pill({ color = "gray", children, testId, status, icon }) {
   return <StatusBadge status={status} tone={LEGACY_TONE[color] || "neutral"} icon={icon} testId={testId}>{children}</StatusBadge>;
 }
 
-// Peta result read → warna pill.
-export function resultColor(r) {
-  return r === "green" ? "green" : r === "red" ? "red" : "info";
-}
+/** Hasil pembacaan gerbang → nada lencana baku; hasil lain = "info". */
+export const NADA_HASIL = { green: "success", yellow: "warning", red: "danger" };
 
 // Fase 4 · R3 (L-02) — kartu seksi & kepala halaman RFID memakai kelas baku (`.section-card` + `.section-head`, dan
 // `PageHeader`). Dulu kartu `rounded-xl … p-4` dan judul h1 20 px berkicker "RFID & KETERTELUSURAN" buatan sendiri —

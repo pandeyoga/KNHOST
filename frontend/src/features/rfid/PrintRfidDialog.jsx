@@ -16,6 +16,8 @@
  * G1-B (pemilik 23 Des) — "Printer tujuan": printer gudang mana pun; pratinjau dan job memakai printer yang dipilih.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import StatusBadge from "../../components/StatusBadge";
+import { LEGACY_TONE } from "../../utils/statusVocab";
 import { AlertTriangle, ListOrdered, Radio } from "lucide-react";
 import Button from "../../components/Button";
 import DetailModal from "../../components/DetailModal";
@@ -26,14 +28,14 @@ import { canCurrent } from "../../config/roles";
 import LabelPreview from "./LabelPreview";
 import PilihPrinter, { usePrinterTujuan } from "./PilihPrinter";
 import { PrintJobDetail, PrintJobModal } from "./PrinterQueuePanel";
-import { Pill, SectionCard, q } from "./rfidShared";
+import { SectionCard, q } from "./rfidShared";
 import { PRINTER_READINESS, PRINTER_STATE, PRINT_ACTION, REPLACE_REASONS, ageText, progressOf } from "./printerLabels";
 
 function PrinterLine({ p }) {
   const [c, l] = !p.online ? ["red", "PC printer terputus"] : PRINTER_STATE[p.printer_state] || PRINTER_STATE.unknown;
   return (
     <li className="flex flex-wrap items-center gap-1.5" data-testid={`print-rfid-printer-${p.id}`}>
-      <span className="font-semibold">{p.name || p.code}</span><Pill color={c}>{l}</Pill>
+      <span className="font-semibold">{p.name || p.code}</span><StatusBadge tone={LEGACY_TONE[c] || "neutral"} label={l} />
       <span className="text-fs-12 text-kn-text-2">terlihat {ageText(p.last_heartbeat)}</span>
     </li>
   );
@@ -110,7 +112,7 @@ export default function PrintRfidDialog({ source = "", rollIds = null, title = "
               <span className="font-semibold" data-testid="print-rfid-warehouse">{pv.warehouse ? `${pv.warehouse.name}${pv.warehouse.code ? ` (${pv.warehouse.code})` : ""}` : "—"}</span>
               <span className="text-kn-text-2">Printer</span>
               {tujuan.printer ? <PilihPrinter tujuan={tujuan} testId="print-rfid-tujuan" disabled={busy} /> : (
-                <span><Pill color={rc} testId="print-rfid-printer-state">{rl}</Pill>
+                <span><StatusBadge tone={LEGACY_TONE[rc] || "neutral"} label={rl} testId="print-rfid-printer-state" />
                   {(pr.printers || []).length > 0 && <ul className="mt-1 space-y-0.5">{pr.printers.map((p) => <PrinterLine key={p.id} p={p} />)}</ul>}</span>)}
               <span className="text-kn-text-2">Antrean</span>
               <span data-testid="print-rfid-queue">{pv.queue?.ahead_jobs ? `${pv.queue.ahead_jobs} cetakan di depan, ${pv.queue.ahead_labels} label` : "Tidak ada antrean di depan"}</span>

@@ -31,7 +31,7 @@ import InventorySummaryCards from "./inventory/InventorySummaryCards";
 import InitialStockForm from "./inventory/InitialStockForm";
 import OpeningCostAlert from "./inventory/OpeningCostAlert";
 import BalancesTable from "./inventory/BalancesTable";
-import RollsTable, { ROLL_OPTIONAL_COLUMNS } from "./inventory/RollsTable";
+import RollsTable, { ROLL_KOLOM_TERSEMBUNYI, ROLL_OPTIONAL_COLUMNS } from "./inventory/RollsTable";
 import RollGroupView from "./inventory/RollGroupView";   // FIX-5 — roll dikelompokkan Produk › Lot › Lokasi
 // ADAPTASI P2 — tab Mutasi = Laporan Mutasi; panel baris saldo = Kartu Stok (menggantikan LedgerTable & ProductHistoryPanel).
 import MovementReport from "./inventory/MovementReport";
@@ -54,7 +54,7 @@ import useStockBalances from "./inventory/useStockBalances";   // ulasan akhir B
 import { useEntityScope } from "../../context/EntityScopeContext";
 
 // FIX-8 (K-B4-12) — "Tampilan standar" tab Roll = tanpa saringan, mode Daftar, semua kolom.
-const BASE_ROLL_VIEW = { filters: {}, sort: null, columns: [], mode: "list" };
+const BASE_ROLL_VIEW = { filters: {}, sort: null, columns: ROLL_KOLOM_TERSEMBUNYI, mode: "list" };
 
 // FASE P6 — kolom Unduh CSV untuk tab Roll (mengikuti kolom RollsTable).
 const ROLL_CSV_COLUMNS = [
@@ -123,7 +123,7 @@ export default function InventoryStockView({ warehouses = [], entities = [], sel
   };
   // FIX-8 (K-B4-12) — tampilan tersimpan tab Roll di SERVER: saringan (gudang, lini, status cek, hanya di-peg) + mode
   // (Kelompok/Daftar) + kolom. Cakupan PT/lokasi kerja (bilah "Lokasi: … ▾", PT aktif) TIDAK ikut tampilan (FIX-1).
-  const [hiddenCols, setHiddenCols] = useState([]);
+  const [hiddenCols, setHiddenCols] = useState(ROLL_KOLOM_TERSEMBUNYI);
   const rollViewState = {
     filters: { warehouse_id: warehouseFilter === "all" ? "" : warehouseFilter, line: lineFilter, check: checkFilter,
       peg_only: pegOnly, ...saring.nilai },
@@ -392,7 +392,7 @@ export default function InventoryStockView({ warehouses = [], entities = [], sel
             <RollsTable
               loading={rollsLoading}
               rolls={rollsToShow}
-              hidden={hiddenCols}
+              hidden={pegOnly ? hiddenCols.filter((k) => k !== "pegging") : hiddenCols}
               error={pegOnly ? null : rollsPaged.error || null}
               onRetry={() => rollsPaged.refresh()}
               filtered={!pegOnly && (warehouseFilter !== "all" || Boolean(lineFilter) || Boolean(checkFilter) || saring.aktif || Boolean(searchQuery.trim()))}

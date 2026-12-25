@@ -19,8 +19,8 @@ const otherTitle = (b) => {
 };
 
 const KOLOM = [
-  { key: "sku", header: "SKU", mobile: "subtitle", render: (b) => <span className="font-bold text-kn-action">{b.sku}</span> },
-  { key: "product_name", header: "Produk", mobile: "title", render: (b) => {
+  { key: "sku", header: "SKU", mobile: "subtitle", lebar: 200, render: (b) => <span className="font-bold text-kn-action">{b.sku}</span> },
+  { key: "product_name", header: "Produk", mobile: "title", lebar: 210, render: (b) => {
     // FASE SL — alias pemasok (kode & nama versi pabrik)
     const pabrik = (b.supplier_codes || []).map((c) => `${c.supplier_sku}${c.supplier_item_name ? ` — ${c.supplier_item_name}` : ""}`).join(" · ");
     return (
@@ -29,7 +29,7 @@ const KOLOM = [
       </span>
     );
   } },
-  { key: "warehouse_name", header: "Gudang", priority: 1, render: (b) => <span title={b.warehouse_city || undefined}>{b.warehouse_name}</span> },
+  { key: "warehouse_name", header: "Gudang", priority: 1, lebar: 150, render: (b) => <span title={b.warehouse_city || undefined}>{b.warehouse_name}</span> },
   { key: "on_hand_qty", header: "Fisik", align: "right", mobile: "amount", render: (b) => <b>{formatQty(b.on_hand_qty)} {b.base_unit || "meter"}</b> },
   { key: "on_hand_roll_count", header: "Roll", align: "right", priority: 5,
     render: (b) => <span data-testid={`balance-onhand-rolls-${b.id}`}>{b.on_hand_roll_count || 0}</span> },

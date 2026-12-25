@@ -23,7 +23,7 @@ import { LIVE_TOPICS_REGISTRATION } from "../../wms/liveWmsTopics";
 import { PrintRfidButton } from "../../rfid/PrintRfidDialog";   // Paket B — label RFID tag opname yang belum ditulis
 import { CetakUlangButton } from "../../rfid/CetakUlangDialog";   // G1-B — centang roll lalu cetak ulang
 
-export default function RegistrationDetail({ sessionId, onChanged, onClose = () => {} }) {
+export default function RegistrationDetailModal({ sessionId, onChanged, onClose = () => {} }) {
   const [s, setS] = useState(null);
   const [rec, setRec] = useState(null);
   const [err, setErr] = useState("");

@@ -158,7 +158,7 @@ function RowsTable({ rows, total, loading, error, onRetry, filtered, onReset, on
       columns={[
         { key: "timestamp", header: "Waktu", mobile: "subtitle",
           render: (m) => <span title={m.tanggal ? `Tanggal buku ${formatDate(m.tanggal)}` : undefined}>{formatDateTime(m.timestamp)}</span> },
-        { key: "label", header: "Jenis", mobile: "badge", lebar: 190, render: (m) => {
+        { key: "label", header: "Jenis", mobile: "badge", lebar: 145, render: (m) => {
           const tone = movTone(m.ganti_varian ? "pindah" : (m.arah || types[m.movement_type]?.arah));
           return (
             <span className="inline-flex items-center gap-1.5" title={m.fisik ? undefined : "Tidak mengubah saldo"}>
@@ -168,21 +168,21 @@ function RowsTable({ rows, total, loading, error, onRetry, filtered, onReset, on
             </span>
           );
         } },
-        { key: "dokumen", header: "Dokumen", render: (m) => (
+        { key: "dokumen", header: "Dokumen", lebar: 140, render: (m) => (
           <span data-testid={`mutasi-row-dok-${m.id}`}>
             {m.dokumen ? (
               <DocLink docType={m.dokumen_link?.doc_type} docId={m.dokumen_link?.doc_id} number={m.dokumen} link={m.dokumen_link} perms={perms}
                 testId={`mutasi-row-doklink-${m.id}`} className={m.dokumen_hilang ? "italic text-kn-warning-text" : ""} />
             ) : <Kosong />}
           </span>) },
-        { key: "sku", header: "Barang", mobile: "title", lebar: 150, render: (m) => <b title={m.product_name || undefined}>{m.sku || "Barang di luar daftar"}</b> },
-        { key: "roll_no", header: "Roll dan lot", lebar: 190, render: (m) => [m.roll_no, m.lot ? `lot ${teksLot(m.lot, m.lot_label)}` : ""].filter(Boolean).join(", ") || <Kosong /> },
+        { key: "sku", header: "Barang", mobile: "title", lebar: 130, render: (m) => <b title={m.product_name || undefined}>{m.sku || "Barang di luar daftar"}</b> },
+        { key: "roll_no", header: "Roll dan lot", lebar: 145, render: (m) => [m.roll_no, m.lot ? `lot ${teksLot(m.lot, m.lot_label)}` : ""].filter(Boolean).join(", ") || <Kosong /> },
         { key: "quantity", header: "Jumlah", align: "right", mobile: "amount", render: (m) => (
           <b className={Number(m.quantity) < 0 ? "text-kn-danger-text" : "text-kn-success-text"} title={rollsText(m.qty_rolls) || undefined}>{signed(m.quantity)} {m.unit}</b>) },
-        { key: "dari", header: "Dari dan ke", lebar: 200, render: (m) => (m.dari || m.ke
+        { key: "dari", header: "Dari dan ke", lebar: 150, render: (m) => (m.dari || m.ke
           ? <span className="inline-flex items-center gap-1">{m.dari || "luar"}<ArrowRight size={12} aria-label="ke" />{m.ke || "luar"}</span>
           : m.warehouse_name || <Kosong />) },
-        { key: "pelaku", header: "Oleh", lebar: 120, render: (m) => m.pelaku || "Sistem" },
+        { key: "pelaku", header: "Oleh", lebar: 90, render: (m) => m.pelaku || "Sistem" },
       ]} />
   );
 }

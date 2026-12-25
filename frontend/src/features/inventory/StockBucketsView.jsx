@@ -136,7 +136,7 @@ export default function StockBucketsView({ entities = [], currentUser }) {
   const barang = terbuka ? view.board.find((p) => p.product_id === terbuka) || board.find((p) => p.product_id === terbuka) : null;
 
   return (
-    <div data-testid="stock-buckets-view">
+    <div data-testid="stock-buckets-view" className="space-y-3">
       <MetricRow testId="sb-angka" items={[
         { label: "Siap dijanjikan", value: jumlahPerSatuan(totals.atp_qty), hint: `Tersedia ${jumlahPerSatuan(totals.available_qty)}`, icon: Layers,
           testId: "sb-kpi-atp", onClick: () => setTab("board"), active: tab === "board" },
@@ -188,8 +188,8 @@ function DaftarBarang({ rows, onBuka, aktif, ...umum }) {
     <ResponsiveTable testId="sb-board" rows={pageRows} rowKey="product_id" what="barang" empty="Belum ada stok." {...umum}
       onRowClick={onBuka} activeKey={aktif} rowTestId={(p) => `sb-product-${p.product_id}`} footer={pager} cardFields={3}
       columns={[
-        { key: "product_name", header: "Barang", mobile: "title", lebar: 210, render: (p) => <span title={p.product_name}><b>{p.product_name}</b></span> },
-        { key: "sku", header: "SKU", mobile: "subtitle", lebar: 120, render: (p) => <span className="text-kn-text-2" title={p.sku}>{p.sku}</span> },
+        { key: "product_name", header: "Barang", mobile: "title", lebar: 185, render: (p) => <span title={p.product_name}><b>{p.product_name}</b></span> },
+        { key: "sku", header: "SKU", mobile: "subtitle", lebar: 110, render: (p) => <span className="text-kn-text-2" title={p.sku}>{p.sku}</span> },
         ...KANTONG.filter((k) => k.kolom).map((k) => ({ key: k.key, header: k.label, align: "right",
           mobile: ["available_qty", "hold_qty", "wip_qty"].includes(k.key) ? "field" : "hidden", render: (p) => <Angka v={p.totals?.[k.key]} /> })),
         { key: "atp_qty", header: "Siap dijanjikan", align: "right", mobile: "amount",
