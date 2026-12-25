@@ -19,7 +19,7 @@ from services import pintu_status
 from core_utils import new_id, now_iso, safe_doc, next_doc_number
 from services import storage_service as storage
 from services import fleet_service as fleet
-from services import kendaraan_service
+from services import kendaraan_service, simpan_usang
 from role_registry import category_of, roles_in_category  # PR-T4 kategori kerja (G2-C1: `role_in` tidak dipakai lagi)
 logger = logging.getLogger(__name__)
 
@@ -540,9 +540,12 @@ UPDATABLE = ("mode", "courier_name", "service_level", "tracking_no", "vehicle_pl
              "shipping_cost", "vehicle_id")
 
 
-async def update_delivery(delivery_id: str, patch: Dict[str, Any], actor_name: str, *, armada_bersama: bool = False) -> Dict[str, Any]:
-    """`armada_bersama` = sama dengan `create_delivery`: petugas gudang memakai kendaraan dan sopir PT mana pun."""
+async def update_delivery(delivery_id: str, patch: Dict[str, Any], actor_name: str, *, armada_bersama: bool = False,
+                          dilihat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """`armada_bersama` = sama dengan `create_delivery`: petugas gudang memakai kendaraan dan sopir PT mana pun. `dilihat` = nilai isian
+    saat layarnya dibuka (P1-C, D4)."""
     doc = await _get(delivery_id)
+    patch = await simpan_usang.periksa(doc, {k: v for k, v in patch.items() if k in UPDATABLE and v is not None}, dilihat)
     if doc.get("status") in ("delivered", "completed"):
         raise ValueError("Pengiriman yang sudah terkirim tidak bisa diubah datanya.")
     if doc.get("digantikan"):
@@ -575,8 +578,8 @@ async def update_delivery(delivery_id: str, patch: Dict[str, Any], actor_name: s
         await _assert_driver_free(upd["driver_user_id"], delivery_id)
     _validate_mode_fields({**doc, **upd})
     upd["updated_at"] = now_iso()
-    await db[COLL].update_one({"id": delivery_id}, {
-        "$set": upd, "$push": {"timeline": _event("updated", actor_name, ", ".join(k for k in upd if k != "updated_at"))}})
+    await simpan_usang.tulis(COLL, doc, upd, ubah={
+        "$push": {"timeline": _event("updated", actor_name, ", ".join(k for k in upd if k != "updated_at"))}})
     if "eta" in upd:
         from services.special_order_perkiraan import segarkan_so
         await segarkan_so(order_ids_of(doc))
