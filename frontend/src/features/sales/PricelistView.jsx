@@ -195,7 +195,7 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
             {summary?.scheduled > 0 && <span data-testid="pl-kpi-scheduled">{summary.scheduled} harga terjadwal.</span>}
           </p>
         )}
-        <ResponsiveTable testId="pl" rows={rows} rowKey="product_id" rowTestId={(r) => `pl-row-${r.product_id}`} columns={kolom} what="produk"
+        <ResponsiveTable stickyActions testId="pl" rows={rows} rowKey="product_id" rowTestId={(r) => `pl-row-${r.product_id}`} columns={kolom} what="produk"
           loading={loading} error={daftar.error} onRetry={load} filtered={Boolean(search || onlyOverride)} onReset={() => { setSearch(""); setOnlyOverride(false); }}
           empty="Belum ada produk." onRowClick={setHistoryRow}
           actions={(r) => {

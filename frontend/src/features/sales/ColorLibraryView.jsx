@@ -205,7 +205,7 @@ function KartuWarna({ c, onClick }) {
   const telat = Number(c.labdip_overdue_count) || 0;
   return (
     <button type="button" data-testid={`color-card-${c.id}`} onClick={onClick}
-      className={`kn-row-button flex w-full flex-col items-stretch justify-start overflow-hidden rounded-lg border border-kn-divider bg-white text-left hover:border-kn-action ${c.status === "inactive" ? "opacity-60" : ""}`}>
+      className={`flex w-full flex-col items-stretch justify-start overflow-hidden rounded-lg border border-kn-divider bg-white text-left hover:border-kn-action ${c.status === "inactive" ? "opacity-60" : ""}`}>
       <span className="block h-20 w-full" style={{ backgroundColor: c.hex }} aria-hidden="true" />
       <span className="block p-3">
         <span className="block truncate text-fs-14 font-semibold">{c.code}</span>
