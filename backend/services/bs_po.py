@@ -45,7 +45,8 @@ KIND = "bs_po"
 AKSI = ["claim_supplier", "accept_bs"]
 KEPUTUSAN = ("klaim", "terima")
 DETAIL = "{k} roll BS dari pemasok ({nomor}) — bawaan diklaim ke pemasok; terima sebagai BS butuh persetujuan."
-PESAN_QC = "Roll BS dari PO bawaan diklaim ke pemasok. Menerima sebagai BS butuh akses 'Barang BS' (setujui)."
+PESAN_QC = ("Ada roll BS, dan roll BS dari pemasok diklaim, bukan diterima. Tolak roll BS itu, atau minta Manajer yang "
+            "memutuskan bila tetap mau diterima sebagai BS.")
 ALASAN_KARANTINA = "BS diklaim ke pemasok — menunggu retur"
 
 

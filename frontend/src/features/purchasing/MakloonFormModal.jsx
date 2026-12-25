@@ -23,11 +23,8 @@ import { uomSelectOptions } from "../../utils/uomCatalog";
 import apiErrorText from "../../utils/apiError";
 import { PilihBanyak } from "../rnd/RndField";
 import { Isian } from "./daftarBagian";
+import { TARIFF_UNITS } from "./RecipeFormModal";
 import { kodeApi, labelPemasokKode } from "../catalog/kodeProduk";
-
-const TARIFF_UNITS = [
-  { value: "output", label: "Per satuan hasil" }, { value: "input", label: "Per satuan bahan" }, { value: "roll", label: "Per roll" },
-];
 
 export default function MakloonFormModal({ open, editTarget, entities = [], terms = [], selectedEntity, onClose, onSaved, onError,
   bolehPemasok = false }) {

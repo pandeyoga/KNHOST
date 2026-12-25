@@ -20,6 +20,9 @@ import RencanaKirimPanel from "./rencana/RencanaKirimPanel";   // G4-A
 import PerjalananPanel from "./rencana/PerjalananPanel";
 import EkspedisiPanel from "./rencana/EkspedisiPanel";
 import OngkirPanel from "./rencana/OngkirPanel";
+import OngkirRinci from "./rencana/OngkirRinci";
+import PerjalananRinci from "./rencana/PerjalananRinci";
+import PerjalananSopir from "../mobile/sopir/PerjalananSopir";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 
 // FB-02 — Modul Logistik: Dasbor (aksi cepat + visual) · Rencana kirim · Perjalanan · Daftar · Armada.
@@ -66,6 +69,8 @@ export default function LogisticsView({ currentUser, selectedEntity, focusDelive
   const [showCreate, setShowCreate] = useState(false);
   const [preselectShipment, setPreselectShipment] = useState("");
   const [openId, setOpenId] = useState(null);
+  const [jalanId, setJalanId] = useState("");      // perjalanan / ongkir yang dibuka dari tautan (tugas, obrolan)
+  const [ongkirId, setOngkirId] = useState("");
   const [tick, setTick] = useState(0);
   const historyMode = status === HISTORY || TERMINAL.includes(status);
 
@@ -109,6 +114,8 @@ export default function LogisticsView({ currentUser, selectedEntity, focusDelive
   // Deep-link dari Perjalanan Pesanan ("Buka di Logistik") → langsung buka detailnya.
   useEffect(() => {
     if (focusDelivery?.deliveryId) { setStatus(""); setOpenId(focusDelivery.deliveryId); onFocusConsumed?.(); }
+    else if (focusDelivery?.perjalananId) { setJalanId(focusDelivery.perjalananId); if (!isDriver) setTab("perjalanan"); onFocusConsumed?.(); }
+    else if (focusDelivery?.ongkirId) { setOngkirId(focusDelivery.ongkirId); if (!isDriver) setTab("ongkir"); onFocusConsumed?.(); }
     // Sesi #087 — dari Meja Admin Gudang: langsung buka "Buat Pengiriman" dengan SJ terpilih.
     else if (focusDelivery?.createFromShipmentId) { setPreselectShipment(focusDelivery.createFromShipmentId); setShowCreate(true); onFocusConsumed?.(); }
     // Meja Admin Gudang / meja lain: saring daftar ke nomor SJ / pesanan yang diklik.
@@ -138,6 +145,8 @@ export default function LogisticsView({ currentUser, selectedEntity, focusDelive
   };
   const filterLabel = (f) => (f === "" ? "Semua" : f === HISTORY ? "Riwayat (akhir)" : STATUS_LABEL[f]);
 
+  // Sopir mengerjakan perjalanannya di layar yang sama dengan aplikasi HP-nya: muatan, berangkat, serah terima per tujuan.
+  if (jalanId && isDriver) return <PerjalananSopir id={jalanId} user={currentUser} onTutup={() => setJalanId("")} onBerubah={load} />;
   return (
     <div className="grid gap-3" data-testid="logistics-view">
       <PageHeader icon={Truck} title="Pengiriman" testId="logistics-header"
@@ -242,6 +251,8 @@ export default function LogisticsView({ currentUser, selectedEntity, focusDelive
       </>)}
 
       {showCreate && <DeliveryCreateModal params={params} preselectShipmentId={preselectShipment} onClose={() => { setShowCreate(false); setPreselectShipment(""); }} onCreated={async (id) => { setShowCreate(false); setPreselectShipment(""); await load(); setOpenId(id); }} />}
+      {jalanId && <PerjalananRinci id={jalanId} currentUser={currentUser} canManage={canManage} canUpdate={canUpdate} onClose={() => setJalanId("")} onChanged={load} />}
+      {ongkirId && <OngkirRinci id={ongkirId} currentUser={currentUser} onClose={() => setOngkirId("")} onChanged={load} />}
       {openId && <DeliveryDetailModal id={openId} canManage={canManage} canUpdate={canUpdate} canOpenOrder={canOpenOrder} currentUser={currentUser} onClose={() => setOpenId(null)} onChanged={load} />}
     </div>
   );

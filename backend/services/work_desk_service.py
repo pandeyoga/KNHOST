@@ -29,6 +29,7 @@ from typing import Any, Dict, List, Optional
 
 from db import db
 from core_utils import now_iso, safe_doc
+from services.book_date import hari_ini
 
 #: Label Indonesia untuk kode yang dulu tampil mentah di baris meja (masukan pemilik 16 Nov: "Shipped", "printing").
 REQUEST_TYPE_LABEL = {"printing": "Printing", "labdip": "Labdip", "handfeel": "Handfeel", "proofing": "Proofing"}
@@ -907,7 +908,7 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     # kontrak/supplier) yang belum lunas, lewat atau ≤ n hari lagi (`notif.ap_due_soon_days` PT, bawaan 7; G2-D) —
     # lencana merah bila lewat.
     from services.nilai_pengaturan import nilai
-    today = datetime.now(timezone.utc).date()
+    today = hari_ini()
     batas_pt = {e: (today + timedelta(days=int(await nilai(K_HUTANG_JATUH_TEMPO, e)))).isoformat()
                 for e in (entity_ids or [])}
     horizon = max(batas_pt.values(), default=(today + timedelta(days=int(await nilai(K_HUTANG_JATUH_TEMPO, ""))))

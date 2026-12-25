@@ -7,6 +7,7 @@ import EmptyState from "../../components/EmptyState";
 import EntityBadge from "../../components/EntityBadge";
 import ErrorNotice from "../../components/ErrorNotice";
 import { AngkaDua, Kotak } from "../../components/Kotak";
+import { KartuSandi } from "../../components/GantiSandi";
 import OkNotice from "../../components/OkNotice";
 import { formatCurrency, formatDate } from "../../utils/formatters";
 import { STATUS_PILL, fmtTime, fmtMin } from "./AttendanceView";
@@ -221,6 +222,9 @@ export default function EmployeeSelfService({ currentUser }) {
       {!loading && showMyDesignerKpi(currentUser) && (
         <MyDesignerKpiSection currentUser={currentUser} />
       )}
+
+      {/* G2-C (D9) — milik akun, bukan data karyawan: tampil juga untuk akun yang belum ditautkan ke karyawan. */}
+      {!loading && <KartuSandi user={currentUser} />}
     </div>
   );
 }

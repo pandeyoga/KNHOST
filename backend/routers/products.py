@@ -8,6 +8,7 @@ from dependencies import require_permission, audit
 from core_utils import new_id, now_iso, parse_decimal, safe_doc, strip_cost_fields
 from schemas import GenericPatch, ProductPayload
 from services.inventory_service import expire_old_reservations  # noqa: F401 — dipakai penjadwal (FIX-3b)
+from services import master_status
 from services import pricelist_service
 from services import rnd_gate
 from services import product_exclusivity as pexcl
@@ -194,6 +195,8 @@ async def create_product(payload: ProductPayload, request: Request) -> Dict[str,
     elif await db.products.find_one({"sku": sku}, {"_id": 0}):
         raise HTTPException(status_code=409, detail="SKU sudah digunakan")
     product = payload.model_dump()
+    await master_status.periksa("products", product)
+    product.setdefault("status", "active")
     product["sku"] = sku
     product["harga_pokok"] = 0.0   # S#096 — HPP tidak diisi manual; terbentuk dari PO/penerimaan (WAC roll)
     _pajak_produk(product)         # TX-T1 — perlakuan PPN & kode barang pajak (disimpan, belum dipakai mesin)
@@ -255,6 +258,7 @@ async def update_product(product_id: str, payload: GenericPatch, request: Reques
     allowed += ["base_fabric_template_id", "origin"]  # kain dasar master data · asal impor/lokal
     allowed += ["tax_treatment", "tax_item_code"]     # TX-T1 — disimpan & ditampilkan, belum dipakai mesin (L5)
     data = {k: v for k, v in payload.data.items() if k in allowed}
+    await master_status.periksa("products", data, product_id)
     _pajak_produk(data)
     if "lifecycle" in data:
         lc = str(data["lifecycle"] or "").strip().lower()
@@ -477,6 +481,13 @@ async def stock_breakdown(product_id: str, request: Request) -> Dict[str, Any]:
         if status in PHYSICAL_ROLL_STATUSES:
             cell["on_hand_qty"] += length
             cell["roll_count"] += int(g["n"] or 0)
+    # G5-B — yang sudah tiba untuk pesanan yang menunggu dihitung "Dipesan", bukan "Tersedia" (`stock_figures.segments`)
+    from services import hak_roll as _hak
+    for _b in (await _hak.hitung([product_id])).bagian:
+        c = matrix.get((_b["entity_id"], _b["warehouse_id"], _b["lot"]))
+        if c:
+            c["available_qty"] -= _b["qty"]
+            c["reserved_qty"] += _b["qty"]
     # cadangan makloon per segmen (aturan tunggal) dibagikan ke lot terbesar dulu dalam segmen itu.
     # FIX-9 — hanya sisa BELUM terkunci (bagian terkunci sudah di sel lot rollnya lewat `lmk`).
     for s_ in _segs:

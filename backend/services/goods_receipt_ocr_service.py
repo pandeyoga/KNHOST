@@ -2,6 +2,7 @@
 
 `read_grn`: klaim CAS `draft → reading`; selalu berakhir di `review` (berhasil ATAU `extraction.read_failed`).
 """
+import re
 import asyncio
 import base64
 import io
@@ -257,8 +258,7 @@ async def _context(grn: Dict[str, Any]) -> Dict[str, Any]:
         items = []
     prof = await db.supplier_dn_profiles.find_one({"entity_id": grn["entity_id"], "partner_id": grn["partner_id"]},
                                                   {"_id": 0}) or {}
-    ent = (await db.entities.find_one({"id": grn["entity_id"]}, {"_id": 0}) or
-           await db.business_entities.find_one({"id": grn["entity_id"]}, {"_id": 0}) or {})
+    ent = await db.business_entities.find_one({"id": grn["entity_id"]}, {"_id": 0}) or {}
     return {"pos": docs, "tasks": tasks, "items": items, "profile": prof, "entity": ent}
 
 
@@ -573,7 +573,7 @@ async def usage_summary(month: str, ctx: EntityContext) -> Dict[str, Any]:
     month = month or _month_start()[:7]
     ents = ctx.allowed_entity_ids if ctx.view_all else [ctx.active_entity_id]
     rows = await db.ai_usage_log.aggregate([
-        {"$match": {"feature": "ocr_dn", "entity_id": {"$in": ents}, "at": {"$regex": f"^{month}"}}},
+        {"$match": {"feature": "ocr_dn", "entity_id": {"$in": ents}, "at": {"$regex": f"^{re.escape(month)}"}}},
         {"$group": {"_id": {"model": "$model", "entity_id": "$entity_id"}, "calls": {"$sum": 1},
                     "ok": {"$sum": {"$cond": [{"$eq": ["$status", "ok"]}, 1, 0]}},
                     "input": {"$sum": "$usage.input"}, "cached_input": {"$sum": "$usage.cached_input"},

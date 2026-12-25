@@ -56,8 +56,8 @@ async def pilihan_akun_beban(entity_id: Optional[str] = None) -> List[Dict[str, 
 
 
 async def _kode_baru() -> str:
-    from core_utils import next_doc_number
-    return await next_doc_number("suppliers", "code", "SUP-", scheme="shared")
+    from services.supplier_service import kode_pemasok_baru
+    return await kode_pemasok_baru()
 
 
 def _rapikan(data: Dict[str, Any]) -> Dict[str, Any]:

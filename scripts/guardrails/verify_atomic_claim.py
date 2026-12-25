@@ -192,6 +192,7 @@ REVIEWED: dict[tuple[str, str], tuple[str, str]] = {
     # ── KP-T6 (14 Nov 2026) ──
     ("pdf.py", "POST /branding/{entity_id}/identity"): ("service", "validasi Profil PT (400) SEBELUM menulis; klaim = update_one document_branding berprasyarat identity_resolved_at kosong (kalah → 409, tanpa tulisan lain); baru sesudah menang $set isian Profil PT (idempoten, nilai sama bila diulang) + jejak append-only — tak ada saldo/stok"),
     ("config.py", "POST /impact-apply"): ("service", "klaim products sesudah validasi alasan/cakupan (ImpactError), master + SO ditulis ulang di dalam klaim; mark_failed bila gagal; release di finally", "config_impact_service.apply"),
+    ("auth.py", "POST /auth/password"): ("service_cas", "ganti sandi sendiri: tulisan users bersyarat sandi tersimpan (kalah = 409), baru sesi lain dihapus", "kata_sandi_service.ganti_sendiri"),
     ("auth.py", "POST /auth/login"): ("service", "login_attempts + sessions + users(last_login): tulisan independen, tidak ada saldo/stok — aman diulang"),
     ("categories.py", "PATCH /product-categories/{category_id}"): ("claim", "PATCH: klaim product_categories sesudah validasi nama/duplikat, sebelum products.update_many (rename kaskade); mark_failed bila gagal; finish_set"),
     ("special_orders.py", "POST /special-orders/{order_id}/convert-to-so"): ("claim", "klaim special_orders (linked_sales_order_id kosong) sesudah validasi status/SKU, sebelum SO lahir; release bila create_order gagal; finish_set tautan SO"),

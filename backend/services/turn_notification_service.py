@@ -51,7 +51,7 @@ TURN_MAP: Dict[str, Dict[str, Dict[str, Any]]] = {
         "pending_approval": {"roles": ("manager",), "permission": ("sales_return", "approve"), "title": "Setujui retur penjualan", "link": "approvals"},
         "approved":         {"roles": ("warehouse", "warehouse_admin"), "permission": ("inspection", "inspect"), "title": "Terima barang retur & mulai inspeksi", "link": "returns"},
         "inspecting":       {"roles": ("warehouse_admin",), "permission": ("inspection", "decide"), "title": "Selesaikan inspeksi retur", "link": "returns"},
-        "inspected":        {"roles": ("finance", "sales_admin"), "permission": ("sales_return", "update"), "title": "Putuskan penyelesaian retur (pengembalian dana/kredit/nego)", "link": "returns"},
+        "inspected":        {"roles": ("finance", "sales_admin"), "permission": ("sales_return", "update"), "title": "Proses uang pelanggan retur", "link": "returns"},
         "refund_settled":   {"owner": True, "title": "Retur selesai — pengembalian dana", "link": "returns"},
         "credit_settled":   {"owner": True, "title": "Retur selesai — store credit", "link": "returns"},
         "nego_settled":     {"owner": True, "title": "Retur selesai — nego", "link": "returns"},

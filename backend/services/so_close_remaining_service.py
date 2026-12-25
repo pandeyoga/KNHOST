@@ -517,6 +517,8 @@ async def _tutup_sisa(order_id: str, actor: Dict[str, Any], reason: str, request
         await _saga.mark_failed("sales_orders", order_id, f"tutup sisa terhenti sesudah tulisan pertama: {exc}")
         raise
     await recompute_so_status(order_id)   # `fulfillment` + status turunan (semua tugas kini terminal → shipped)
+    from services import turunan_pesanan   # SKM-16
+    await turunan_pesanan.tutup(order_id, actor, f"Sisa pesanan ditutup: {reason}")
     try:   # G1-H — pesanan khusus asalnya ikut "Dikirim"/"Selesai" dengan keterangan "ditutup, kurang x"
         await _odk.catat_ditutup(claimed, {it.get("product_id") or "": _base(it) - plan["shipped"].get(it.get("product_id") or "", 0.0)
                                            for it in claimed.get("items") or []}, name, reason)

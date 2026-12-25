@@ -3865,6 +3865,11 @@ lines[] {
                                                    (G3-C — foto cacat QC dan foto kain MD Quality, paling banyak 6 per bagian; berkasnya lewat
                                                    `storage_service`, dibuka lewat `GET /inspections/{id}/lines/{line}/photos/{foto}`; `ref` = tanda dari HP,
                                                    kiriman ulang dengan `ref` yang sama tidak menyimpan foto dua kali)
+  qc_kunci · md_kunci                              (G3-C — kunci kirim hasil terakhir per bagian; pengirimnya mengenali hasilnya sendiri)
+  hasil_lama[] {part, at, by, grade, points, decision, defects[], color_result, handfeel_result, remark, photos[], replaced_by, replaced_at}
+                                                   (G3-C — hasil petugas lain yang digantikan dengan sadar, paling banyak 10; ditulis hanya oleh
+                                                   `services/hasil_baris.py`)
+  defects[].at_yard                                (G3-C — letak persis cacat dalam yard, boleh kosong; `interval` diturunkan darinya)
 }
 ```
 
@@ -5591,8 +5596,12 @@ satu per dokumen: bagian Pending yang sudah dijanjikan dari barang yang akan dat
 `pasokan_bebas.baris`, mutex `datang:<PT>:<barang>` di `material_reservation_locks`), hilang bersama baris kekurangannya. `dipegang` = roll
 dokumen itu yang sudah di tangan pesanan saat ditulis. Yang belum ada pasokannya = `backorder_qty` dikurangi ini, dihitung
 `pasokan_bebas.pasokan_pesanan` (field `pasokan` di `POST`/`GET /sales-orders`); kedatangannya bertanda `tahap` (hanya di jawaban):
-periksa_mutu (di karantina), siap (lulus, menunggu dibagikan), setuju_ulang (PO diubah, menunggu persetujuan), atau kosong. Janji yang gugur →
-doc_events "Pasokan berkurang" + notifikasi `pasokan_gugur`.
+periksa_mutu (di karantina), siap (lulus, menunggu dibagikan), diproses (penerimaan atau periksa mutunya sedang ditulis), setuju_ulang (PO
+diubah, menunggu persetujuan), atau kosong. Janji yang gugur → doc_events "Pasokan berkurang" + notifikasi `pasokan_gugur`.
+Roll yang sudah tiba untuk janji itu TIDAK ditandai: bagian per roll dihitung `services/hak_roll.hitung` (pintu semua pengambil stok) dan tampil
+sebagai `janji_qty` di segmen stok ("Tersedia" → "Dipesan"). Permintaan hitung ulang yang bersamaan digabung lewat dokumen
+`giliran:<PT>:<barang>` {minta, selesai} di `material_reservation_locks` (dua nomor urut, menetap, tanpa TTL). Indeks parsial (hanya
+`has_backorder`): `ix_kurang_barang` (backorders.product_id, entity_id), `ix_kurang_kedatangan` (backorders.kedatangan.doc_id).
 
 #### todo_tasks / todo_templates  [G4-E (N5-1), G8-B — Tugas manual, berulang, dan otomatis per staf]
 ```
@@ -5777,6 +5786,7 @@ Key Fields:  id, epc, tag_id, roll_id, sku, product_name, roll_no, device_id, de
 | crm_interactions | intx_ | routers/crm_omnichannel.py, services/crm_omnichannel_service.py | Interaksi/percakapan dengan lead atau pelanggan; `customer_id` + `lead_id`. |
 | customer_feedbacks | cf_ | services/customer_feedback_service.py, routers/customer_feedback.py | Umpan balik pelanggan per pesanan; potret `customer_name`, `sales_name` dari SO. |
 | customer_grade_rules | cgr_ | services/sales_p04_service.py, routers/sales_p04.py, services/grade_master_service.py | Aturan grade per pelanggan; TANPA indeks unik dan TANPA `entity_id` (global) — gabung wajib memilih satu aturan. |
+| store_credit_ledger | scl_ | services/store_credit_service.py | Buku saldo kredit toko per pelanggan dan PT; satu baris per tambah/pakai, `running_balance` per (pelanggan, PT). |
 | store_credit_redemptions | scr_ | services/store_credit_service.py | Penukaran saldo kredit toko; `customer_id` + potret nama. Status `pending` (terhenti, dilanjutkan dari Posting Gagal jenis `store_credit_redeem`) → `posted` → `void`; `planned`, `chosen_orders`, `gl_status`. |
 | fact_ar_daily | — (tabel fakta) | services/analytics_snapshots.py, services/analytics_engine.py | Potret piutang harian per (PT, pelanggan, sales, kelompok umur). PLG-AKHIR (R-T14d, KP-6): baris dari `analytics_snapshots.baris_piutang` — piutang per pesanan dibagi porsi atribusi pesanan; `sales_id` = pemilik angka pesanan (potret / rantai bertanggal), "" = tanpa sales; Σ semua sales per (pelanggan, kelompok) = Umur Piutang. Potret sebelum 13 Des 2026 (`sales_id` = pemegang toko kini) TIDAK diisi ulang. |
 | logistics_deliveries | — | services/logistics_*.py, routers/documents.py | Pengiriman logistik; `orders[]` memuat id pelanggan bersarang (ikut dipindah gabung). |

@@ -2901,6 +2901,10 @@
    "keamanan",
    "masuk"
   ],
+  "keamanan.panjang_sandi_min": [
+   "keamanan",
+   "masuk"
+  ],
   "keamanan.umur_sesi_jam": [
    "keamanan",
    "masuk"

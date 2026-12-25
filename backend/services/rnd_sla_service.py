@@ -22,13 +22,13 @@ DESAIN (kebijakan disetujui pemilik)
 """
 from __future__ import annotations
 
-from datetime import date
 from typing import Any, Dict, List, Optional
 
 from db import db
 from services import master_registry as mreg
 from services import notification_service as notif
 from services import rnd_kpi_service as kpi
+from services.book_date import hari_ini
 
 COLL = "md_samples"
 LINK = "rnd-reports"
@@ -53,7 +53,7 @@ async def overdue_rounds(query: Optional[Dict[str, Any]] = None, *,
     """
     flt: Dict[str, Any] = dict(query or {})
     flt.setdefault("status", {"$nin": list(kpi.CLOSED_SAMPLE_STATUSES)})
-    today = date.today()
+    today = hari_ini()
     admin_cache: Dict[str, int] = {}
     # FASE S — label jenis sampling dibaca dari MASTER (`sample_types`) DI SERVER,
     # bukan dari peta hardcode di layar. Alasannya dua: (1) jenis yang DITAMBAH

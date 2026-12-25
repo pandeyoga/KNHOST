@@ -3,6 +3,7 @@ Izin `repair_order` (view/create/send/receive/cancel). Logika di `services/repai
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
+from pagination import search_pattern
 from pydantic import BaseModel, Field
 
 from dependencies import audit, require_permission
@@ -117,7 +118,7 @@ async def target_products(request: Request, q: str = "") -> List[Dict[str, Any]]
     from db import db
     if len(q.strip()) < 2:
         return []
-    rx = {"$regex": q.strip(), "$options": "i"}
+    rx = {"$regex": search_pattern(q), "$options": "i"}
     return await db.products.find({"status": {"$ne": "inactive"}, "$or": [{"sku": rx}, {"name": rx}]},
                                   {"_id": 0, "id": 1, "sku": 1, "name": 1, "base_unit": 1}).limit(20).to_list(20)
 

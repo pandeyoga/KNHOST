@@ -326,6 +326,12 @@ async def _jalankan_batal(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[
             picked_ids.append(t["roll_id"])
     for _ in range(2):   # putaran kedua: roll yang sedang dipindai saat putaran pertama lewat
         await release_order_rolls(order_id, return_to_rack_ids=picked_ids, why=f"SO dibatalkan: {reason}")
+    from services.alokasi_pesanan import bagikan_ulang   # G5-B — rollnya kini bebas: pemilik janji kedatangannya menerimanya dulu
+    await bagikan_ulang(order)
+    from services import turunan_pesanan   # SKM-16 — SPK QC pesanan dan sesi cek muat ikut ditutup
+    ditutup = await turunan_pesanan.tutup(order_id, actor, f"Pesanan dibatalkan: {reason}" if reason else "Pesanan dibatalkan")
+    if any(ditutup.values()):
+        await audit(actor["name"], "order_work_closed", "sales_order", order_id, ditutup)
     # S3 (pelatihan 18 Nov) — uang muka yang sudah diterima pesanan ini menjadi TITIPAN pelanggan (tanpa jurnal:
     # sama-sama 2-1400). Dulu tertinggal di pesanan mati: tidak bisa dikembalikan maupun dipakai pesanan lain.
     from services import ar_receipt_service as _ar

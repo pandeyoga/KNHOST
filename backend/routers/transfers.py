@@ -18,6 +18,7 @@ from services.roll_service import (
     release_wh_transfer_rolls, transfer_held_rolls,
 )
 from services import gl_service
+from services.alokasi_pesanan import pindahan_berubah
 
 router = APIRouter(prefix="/api")
 
@@ -423,6 +424,7 @@ async def transfer_receive(transfer_id: str, payload: TransferReceiveIn, request
     actor = await require_permission(request, "transfer", "update")
     t, _ = await _guard_transfer(request, transfer_id, side="dest")
     out = await trs.receive(t, payload, actor)
+    await pindahan_berubah(t)   # G5-B — pesanan yang dijanjikan barang pindahan ini menerimanya sekarang
     await audit(actor["name"], "transfer_received", "transfer", transfer_id,
                 {"results": [{k: r.get(k) for k in ("roll_no", "result")} for r in out["results"]],
                  "status": out["transfer_status"], "rule_exception": payload.rule_exception_reason or None})
@@ -628,6 +630,7 @@ async def _jalankan_setujui_antar_pt(transfer: Dict[str, Any]) -> Dict[str, Any]
                   "je_intercompany": je_result, "updated_at": now_iso()}),
         projection={"_id": 0}, return_document=ReturnDocument.AFTER,
     )
+    await pindahan_berubah(updated)   # G5-B
     await audit(actor["name"], "inter_company_transfer_executed", "transfer", transfer_id,
                 {"approved_by": approved_by, **result,
                  "je_posted": je_result.get("posted"),
@@ -673,6 +676,7 @@ async def reject_transfer(transfer_id: str, payload: TransferReject, request: Re
     )
     
     await audit(actor["name"], "transfer_rejected", "transfer", transfer_id, {"rejected_by": payload.rejected_by, "reason": payload.reason})
+    await pindahan_berubah(updated)   # G5-B — rollnya bebas lagi di gudang asal
     
     return safe_doc(updated)
 
@@ -753,6 +757,7 @@ async def update_transfer_status(transfer_id: str, payload: TransferStatusUpdate
         transfer_id,
         {"from": current_status, "to": new_status, "updated_by": payload.updated_by}
     )
+    await pindahan_berubah(updated)   # G5-B
     
     return safe_doc(updated)
 
@@ -827,5 +832,6 @@ async def cancel_transfer(transfer_id: str, request: Request,
     
     await audit(actor["name"], "transfer_cancelled", "transfer", transfer_id,
                 {"reason": (reason or "").strip()})
+    await pindahan_berubah(updated)   # G5-B — rollnya bebas lagi di gudang asal
     
     return safe_doc(updated)

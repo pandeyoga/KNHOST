@@ -117,8 +117,9 @@ async def create_blanket(payload, actor: Dict[str, Any]) -> Dict[str, Any]:
         cap = round(sum(i["contract_qty"] * i["contract_price"] for i in items), 2)
 
     # PB-01 — syarat komersial kontrak: termin (kode payload → supplier), PPN, harga incl/excl.
-    from services.supplier_service import resolve_payment_term
+    from services.supplier_service import resolve_payment_term, tolak_termin_nonaktif
     term_code = (payload.payment_term_code or "").strip().upper()
+    await tolak_termin_nonaktif(term_code, entity_id)
     if not term_code and sid:
         sup = await db.suppliers.find_one({"id": sid}, {"_id": 0, "payment_term_code": 1})
         term_code = str((sup or {}).get("payment_term_code") or "").upper()
@@ -345,6 +346,7 @@ async def close_blanket(blanket_id: str, reason: str, actor: Dict[str, Any]) -> 
     await pintu_status.tulis("purchase_orders", {"id": blanket_id}, {"$set": {
         "status": "closed", "contract_status": "closed", "close_reason": reason,
         "closed_by": actor.get("name", "Admin"), "closed_at": now_iso(), "updated_at": now_iso()},
-        "$push": {"timeline": timeline_entry("closed", "Kontrak ditutup", actor.get("name", "Admin"), reason or "")}})
+        "$push": {"timeline": timeline_entry("closed", "Kontrak ditutup", actor.get("name", "Admin"), reason or "")}},
+        hanya_dari=blanket.get("status"))
     updated = await db.purchase_orders.find_one({"id": blanket_id}, {"_id": 0})
     return await recompute_blanket_drawdown(updated, persist=True) | {"po": safe_doc(updated)}

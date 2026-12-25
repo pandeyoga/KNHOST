@@ -18,6 +18,7 @@ from pagination import get_page_params, is_paged, paginate_list
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access
 from schemas import GenericPatch
 from schemas_hr import HrOrgUnitCreate, HrEmployeeCreate, HrSettingsUpdate
+from services import master_status
 from services import hr_service
 from services.text_normalize import nama_orang
 from services.wilayah_service import normalize_location, LOCATION_KEYS
@@ -141,6 +142,7 @@ async def update_org_unit(unit_id: str, payload: GenericPatch, request: Request)
         raise HTTPException(status_code=404, detail="Unit organisasi tidak ditemukan")
     assert_entity_access(unit, "hr_org_units", ctx)
     updates = {k: v for k, v in (payload.data or {}).items() if k in ORG_UPDATE_FIELDS}
+    await master_status.periksa("hr_org_units", updates, unit_id)
     if not updates:
         raise HTTPException(status_code=400, detail="Tidak ada field valid untuk diupdate")
     updates["updated_at"] = now_iso()
@@ -271,6 +273,7 @@ async def create_employee(payload: HrEmployeeCreate, request: Request) -> Dict[s
     ctx = await entity_ctx(request)
     if not payload.name.strip():
         raise HTTPException(status_code=400, detail="Nama karyawan wajib diisi")
+    await master_status.periksa("hr_employees", {"status": payload.status})
     # 1 akun login hanya boleh ter-link ke 1 karyawan.
     if payload.user_id:
         dup = await db.hr_employees.find_one({"user_id": payload.user_id}, {"_id": 0, "id": 1})
@@ -448,6 +451,7 @@ async def update_employee(employee_id: str, payload: GenericPatch, request: Requ
     if any(k in (payload.data or {}) for k in EMP_HISTORY_FIELDS):
         raise HTTPException(status_code=400, detail=EMP_HISTORY_MSG)
     updates = {k: v for k, v in (payload.data or {}).items() if k in EMP_UPDATE_FIELDS}
+    await master_status.periksa("hr_employees", updates, employee_id)
     if not await _can_view_pii(request):
         updates = hr_service.tanpa_isian_tersembunyi(updates)
     if any(k in updates for k in LOCATION_KEYS):

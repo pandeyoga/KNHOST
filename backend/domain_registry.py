@@ -1159,6 +1159,16 @@ def _harga_terisi(doc: Dict[str, Any]) -> bool:
         return False
 
 
+LEBAR_MAKS_CM = next(m["max"] for m in SAMPLE_MEASUREMENTS if m["value"] == "lebar")   # batas yang sama dengan ukuran sample
+
+
+def lebar_wajar(meter: Any) -> bool:
+    try:
+        return 0 < float(meter) <= LEBAR_MAKS_CM / 100
+    except (TypeError, ValueError):
+        return False
+
+
 def validate_product(doc: Dict[str, Any], existing: Optional[Dict[str, Any]] = None
                      ) -> Dict[str, Any]:
     """Validasi domain produk tekstil.
@@ -1212,6 +1222,10 @@ def validate_product(doc: Dict[str, Any], existing: Optional[Dict[str, Any]] = N
             errors.append(f"{ENUMS[yf]['label']} '{raw_y}' tidak dikenal. "
                           f"Pilihan sah: {', '.join(values_of(yf))}.")
 
+    if (doc or {}).get("lebar") not in (None, "", 0) and not lebar_wajar(doc["lebar"]):
+        errors.append(f"Lebar kain {str(doc['lebar']).replace('.', ',')} meter tidak masuk akal. Tulis dalam cm (150) atau meter (1,5), "
+                      f"paling lebar {LEBAR_MAKS_CM / 100:g} meter.")
+
     rules = field_rules(stage, fabric)
     stage_label = label_of("stage", stage)
 
@@ -1258,7 +1272,11 @@ def apply_normalization(doc: Dict[str, Any]) -> Dict[str, Any]:
 
     Dipakai router & migrasi supaya penyimpanan SELALU memakai nilai enum resmi
     (mis. "Woven" -> "woven", "c" -> "BS"). Field yang tidak ada dibiarkan.
+    G3-C — `lebar` yang ditulis dalam cm (150, "150 cm") disimpan dalam meter (1,5), dari jalur masuk mana pun.
     """
+    if doc.get("lebar") not in (None, "", 0):
+        from services.uom_service import lebar_meter
+        doc["lebar"] = lebar_meter(doc["lebar"]) or doc["lebar"]
     if "stage" in doc and str(doc.get("stage") or "").strip():
         norm = normalize_stage(doc["stage"])
         if norm:
@@ -1450,5 +1468,7 @@ ENUMS["bentuk_stok"] = {"label": "Bentuk Stok", "ps": "BSK", "decision": "2026-1
                         "note": "Tanpa field `bentuk` pada roll = roll", "values": BENTUK_STOK, "in_use": True}
 # BSK-T4 (spec §6.7, §7.2) — sumber perubahan grade "Turun ke BS di gudang" (`services/bs_regrade.turunkan_ke_bs`).
 GRADE_CHANGE_SOURCES.append({"value": "regrade_bs", "label": "Turun ke BS di gudang", "requires_reason": True})
+# G2-C (SSOT-15) — grade yang dipilih saat roll retur kembali dari pemasok.
+GRADE_CHANGE_SOURCES.append({"value": "supplier_return", "label": "Barang kembali dari pemasok", "requires_reason": False})
 # ADAPTASI P4 (spec 2026-12-20 §6.5) — Ubah data roll (ERP/C5, izin `inventory.correct_roll`, alasan wajib).
 GRADE_CHANGE_SOURCES.append({"value": "roll_correction", "label": "Koreksi data roll", "requires_reason": True})

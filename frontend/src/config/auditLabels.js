@@ -25,7 +25,8 @@ export const ACTION_LABEL = {};
 
 // Aksi audit (audit_logs.action). Awalan modul dipakai untuk kunci yang belum terdaftar.
 export const AUDIT_ACTION_LABEL = {
-  login: "Masuk", logout: "Keluar", CREATE: "Dibuat", APPROVE: "Disetujui", COMPLETE: "Diselesaikan",
+  login: "Masuk", logout: "Keluar", user_password_changed: "Mengganti kata sandi sendiri", user_password_reset: "Kata sandi disetel ulang",
+  CREATE: "Dibuat", APPROVE: "Disetujui", COMPLETE: "Diselesaikan",
   customer_credit_changed: "Plafon/status kredit pelanggan diubah",   // PK-45
   // CR-T1 — profil kredit pelanggan lewat pengajuan
   credit_profile_requested: "Perubahan kredit diajukan",

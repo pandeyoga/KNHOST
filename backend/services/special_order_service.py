@@ -149,7 +149,7 @@ async def approve_special_order(special_order_id: str, approved_by: str) -> Dict
         Updated special order document
     """
     result = await pintu_status.ambil(
-        "special_orders", {"id": special_order_id, "status": STATUS_PENDING_APPROVAL},
+        "special_orders", {"id": special_order_id},
         {
             "$set": {
                 "status": STATUS_CONFIRMED,
@@ -160,11 +160,8 @@ async def approve_special_order(special_order_id: str, approved_by: str) -> Dict
             # 23 Okt — dulu persetujuan tidak masuk riwayat status (riwayat berhenti di "Menunggu Persetujuan").
             "$push": {"status_history": {"status": STATUS_CONFIRMED, "timestamp": now_iso(),
                                          "user": approved_by, "note": "Disetujui"}},
-        }
+        }, hanya_dari=STATUS_PENDING_APPROVAL
     )
-    
-    if not result:
-        raise ValueError("Special order not found or not in pending_approval status")
     
     result.pop("_id", None)
     # F3 (2.a) — auto-create Product SKU saat approve (best-effort, idempotent).
@@ -191,7 +188,7 @@ async def reject_special_order(special_order_id: str, rejected_by: str, reason: 
         Updated special order document
     """
     result = await pintu_status.ambil(
-        "special_orders", {"id": special_order_id, "status": STATUS_PENDING_APPROVAL},
+        "special_orders", {"id": special_order_id},
         {
             "$set": {
                 "status": STATUS_CANCELLED,
@@ -202,11 +199,8 @@ async def reject_special_order(special_order_id: str, rejected_by: str, reason: 
             },
             "$push": {"status_history": {"status": STATUS_CANCELLED, "timestamp": now_iso(),
                                          "user": rejected_by, "note": f"Ditolak: {reason}"}},
-        }
+        }, hanya_dari=STATUS_PENDING_APPROVAL
     )
-    
-    if not result:
-        raise ValueError("Special order not found or not in pending_approval status")
     
     result.pop("_id", None)
     return result

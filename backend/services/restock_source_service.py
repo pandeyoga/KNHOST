@@ -12,6 +12,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from db import db
 from core_utils import now_iso
+from pagination import search_pattern
 
 MODES = {"supplier": "Supplier (beli jadi)", "makloon": "Makloon (produksi)", "both": "Supplier atau makloon"}
 ROUTE_LABEL = {"purchase": "pembelian supplier", "makloon": "makloon"}
@@ -159,7 +160,7 @@ async def get(template_id: str) -> Optional[Dict[str, Any]]:
 async def list_articles(q: str = "", status: str = "", limit: int = 100) -> Dict[str, Any]:
     base: Dict[str, Any] = {"stage": {"$in": ["finished", None, ""]}}
     if q:
-        base["$or"] = [{"name": {"$regex": q, "$options": "i"}}, {"sku_prefix": {"$regex": q, "$options": "i"}}]
+        base["$or"] = [{"name": {"$regex": search_pattern(q), "$options": "i"}}, {"sku_prefix": {"$regex": search_pattern(q), "$options": "i"}}]
     unmapped = {"$or": [{"restock_source.mode": {"$exists": False}}, {"restock_source.mode": None}]}
     flt = {"$and": [base, unmapped]} if status == "unmapped" else (
         {**base, "restock_source.mode": {"$in": list(MODES)}} if status == "mapped" else base)

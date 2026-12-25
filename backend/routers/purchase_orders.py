@@ -664,10 +664,13 @@ async def _create_po_core(payload: PurchaseOrderCreate, actor: Dict[str, Any], *
 
     entity_id = payload.entity_id or active_entity_id
     # PB-01 — termin: payload → kontrak blanket (call-off) → supplier; jatuh tempo bayar = ETA + net_days.
-    from services.supplier_service import resolve_payment_term, payment_due_date, ppn_mode_of
+    from services.supplier_service import resolve_payment_term, payment_due_date, ppn_mode_of, tolak_termin_nonaktif
     _term_code = (payload.payment_term_code or "").strip().upper()
+    _term_kontrak = str((parent or {}).get("payment_term_code") or "").upper()
+    if _term_code != _term_kontrak:
+        await tolak_termin_nonaktif(_term_code, entity_id)
     if not _term_code and parent:
-        _term_code = str(parent.get("payment_term_code") or "").upper()
+        _term_code = _term_kontrak
     if not _term_code and supplier_id:
         _sup_pt = await db.suppliers.find_one({"id": supplier_id}, {"_id": 0, "payment_term_code": 1})
         _term_code = str((_sup_pt or {}).get("payment_term_code") or "").upper()

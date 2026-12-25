@@ -73,26 +73,24 @@ def parse_dt(value: Any) -> Optional[datetime]:
 
 def compute_deadline(base_date: Any, window_days: int) -> str:
     """Hitung deadline = base_date + window_days (ISO). "" bila base_date invalid."""
-    base = parse_dt(base_date)
-    if not base:
+    from datetime import date
+    from services.book_date import akhir_hari, tanggal_buku
+    if not parse_dt(base_date):
         return ""
     try:
         wd = int(window_days or 0)
     except (ValueError, TypeError):
         wd = 0
-    return (base + timedelta(days=wd)).isoformat()
+    # G2-D — batasnya sebuah hari: berlaku sampai akhir hari WIB itu, bukan sampai jam barang diterima.
+    return akhir_hari(date.fromisoformat(tanggal_buku(base_date)) + timedelta(days=wd))
 
 
 def _is_policy_active(policy: Dict[str, Any], on: Optional[datetime] = None) -> bool:
     """Cek masa berlaku policy (valid_from/valid_until)."""
-    on = on or datetime.now(timezone.utc)
-    vf = parse_dt(policy.get("valid_from"))
-    vu = parse_dt(policy.get("valid_until"))
-    if vf and on < vf:
-        return False
-    if vu and on > vu:
-        return False
-    return True
+    from services.book_date import tanggal_buku
+    hari = tanggal_buku(on)
+    dari, sampai = (tanggal_buku(policy[k]) if parse_dt(policy.get(k)) else "" for k in ("valid_from", "valid_until"))
+    return (not dari or hari >= dari) and (not sampai or hari <= sampai)   # kedua tanggalnya termasuk
 
 
 # ─── Supplier return policy ──────────────────────────────────────────────────

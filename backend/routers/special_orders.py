@@ -552,7 +552,8 @@ async def submit_special_order(order_id: str, request: Request) -> Dict[str, Any
                  "approval_level_current": (chain[0]["level"] if chain else 0),
                  "required_approval_role": ((chain[0].get("roles") or ["manager"])[0] if chain else ""),
                  "approval_status": "pending", "updated_at": now_iso()},
-        "$push": {"status_history": {"status": "pending_approval", "timestamp": now_iso(), "user": user.get("email", ""), "note": "Diajukan"}}})
+        "$push": {"status_history": {"status": "pending_approval", "timestamp": now_iso(), "user": user.get("email", ""), "note": "Diajukan"}}},
+        hanya_dari="draft")
     if not chain:   # KP-T4 — nilai ini tidak butuh persetujuan menurut Aturan Persetujuan
         await _setujui_otomatis(order_id, user, od.get("entity_id", ""))
         return await _fresh(order_id)
@@ -1609,11 +1610,7 @@ async def patch_special_order(
     updates["updated_at"] = now_iso()
     updates["updated_by"] = user["email"]
     
-    result = await db.special_orders.find_one_and_update(
-        {"id": order_id},
-        {"$set": updates},
-        return_document=True
-    )
+    result = await pintu_status.ambil("special_orders", {"id": order_id}, {"$set": updates}, hanya_dari="draft")
     
     result.pop("_id", None)
     return result
@@ -1649,7 +1646,7 @@ async def delete_special_order(
                 "cancelled_by": user["email"],
                 "updated_at": now_iso()
             }
-        }
+        }, hanya_dari="draft"
     )
     
     result.pop("_id", None)

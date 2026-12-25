@@ -27,6 +27,8 @@ import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
+from services.book_date import hari_ini
+
 # ── Bulan Indonesia & Inggris (mis. "12 JUL 2026", "12 AGU 2026") ────────────
 MONTHS = {
     "jan": 1, "feb": 2, "peb": 2, "mar": 3, "apr": 4, "mei": 5, "may": 5, "jun": 6,
@@ -199,7 +201,7 @@ def _parse_date_loose(raw: Any, fmt: str = "auto", year_hint: int = 0) -> str:
     if not s:
         return ""
     s = s.split(" ")[0] if (" " in s and re.match(r"^\d{4}-\d{2}-\d{2}", s)) else s
-    y = year_hint or datetime.now().year
+    y = year_hint or hari_ini().year
 
     # ISO / kompak
     m = re.match(r"^(\d{4})-(\d{1,2})-(\d{1,2})", s)

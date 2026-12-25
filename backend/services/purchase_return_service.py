@@ -17,6 +17,7 @@ from db import db
 from services import pintu_status
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
 from core_utils import now_iso, new_id, DEFAULT_ENTITY_ID, safe_doc, to_cents, from_cents
+from services.book_date import tanggal_buku
 from services.roll_service import rebuild_balance
 from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll
 from services import purchase_return_state as prs
@@ -150,7 +151,7 @@ async def create_purchase_return(payload, created_by: str) -> Dict[str, Any]:
                 _tw = sum(w for _, w in _pairs)
                 price = round(sum(c * w for c, w in _pairs) / _tw, 2) if _tw > 0 else (
                     await _po_item_price(po, prod) or float(prod.get("price", 0)))
-            roll_meta = [{"roll_id": r["id"], "roll_no": r.get("roll_no", ""), "lot": r.get("lot", ""),
+            roll_meta = [{"roll_id": r["id"], "roll_no": r.get("roll_no", ""), "lot": r.get("lot", ""), "grade": r.get("grade") or "",
                           "length_remaining": float(r.get("length_remaining", 0) or 0),
                           "supplier_invoice_no": r.get("supplier_invoice_no", ""),
                           "po_number": r.get("po_number", "")} for r in sel]
@@ -535,7 +536,7 @@ async def _claim_window_check(ret: Dict[str, Any], sent_at: str) -> Dict[str, An
                                                                 "acquired_history": 1, "created_at": 1, "received_at": 1}).to_list(len(ids))
     assume = await rps.return_assumptions(ret.get("entity_id", ""))
     rows = await rps.supplier_deadlines(rolls, int(assume["supplier_window_days"]))
-    late = [rid for g in rows if g.get("deadline") and sent_at[:10] > g["deadline"][:10] for rid in g["roll_ids"]]
+    late = [rid for g in rows if g.get("deadline") and tanggal_buku(sent_at) > g["deadline"][:10] for rid in g["roll_ids"]]
     return {"sent_at": sent_at, "receivings": rows, "late_roll_ids": late,
             "within_window": (not late) if rows else None, "evaluated_on": "claim_sent_date"}
 
@@ -694,8 +695,21 @@ async def _apply_supplier_rejections(ret: Dict[str, Any], rejected: List[Dict[st
     return await db.purchase_returns.find_one({"id": ret["id"]}, {"_id": 0})
 
 
+async def _grade_kembali(regrade: Optional[List[Dict[str, Any]]], roll_ids: List[str]) -> Dict[str, str]:
+    """SSOT-15 — PERIKSA grade pilihan tiap roll sebelum apa pun ditulis: harus grade aktif di Master Grade, dan varian
+    grade-nya tidak nonaktif. Kosong = grade tetap."""
+    from services import grade_service, grade_variant_service
+    out = {g["roll_id"]: grade_service.normalize_or_raise(g["grade"]) for g in regrade or []
+           if g.get("roll_id") in roll_ids and (g.get("grade") or "").strip()}
+    async for roll in db.inventory_rolls.find({"id": {"$in": list(out)}}, {"_id": 0}):
+        # Sesudah kembali roll berstatus tersedia; yang diperiksa di sini variannya, bukan karantinanya di pemasok.
+        await grade_variant_service.periksa({**roll, "status": "available", "supplier_return_ref": None}, out[roll["id"]])
+    return out
+
+
 async def supplier_rejected_goods_back(return_id: str, actor: str, regrade: List[Dict[str, Any]] = None,
-                                       warehouse_id: str = "", notes: str = "") -> Dict[str, Any]:
+                                       warehouse_id: str = "", notes: str = "",
+                                       pelaku: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """23 Okt — roll yang DITOLAK supplier pada penerimaan sebagian kembali ke gudang KN (karantina → tersedia,
     + regrade). Tanpa jurnal: roll tidak pernah keluar subledger (sama dengan `goods_back`)."""
     ret = await db.purchase_returns.find_one({"id": return_id}, {"_id": 0})
@@ -704,16 +718,17 @@ async def supplier_rejected_goods_back(return_id: str, actor: str, regrade: List
     pending = [e for e in ret.get("supplier_rejected_rolls") or [] if not e.get("goods_back_at")]
     if not pending:
         raise ValueError("Tidak ada roll tolakan supplier yang menunggu barang kembali.")
+    grade_by_roll = await _grade_kembali(regrade, [e["roll_id"] for e in pending])
     from services import atomic_claim as _saga
     await _saga.claim("purchase_returns", return_id, "purchase_return_partial_goods_back",
                       precondition={"supplier_rejected_rolls": {"$elemMatch": {"goods_back_at": ""}}}, actor=actor)
     now = now_iso()
-    grade_by_roll = {g.get("roll_id"): (g.get("grade") or "").upper() for g in (regrade or []) if g.get("roll_id")}
     segments: set = set()
     regraded = 0
     for e in pending:
         regraded += await _roll_back_to_stock(ret, e["roll_id"], warehouse_id, grade_by_roll.get(e["roll_id"]),
-                                              now, segments, label="Barang kembali (ditolak supplier sebagian)")
+                                              now, segments, label="Barang kembali (ditolak supplier sebagian)",
+                                              pelaku=pelaku or {"name": actor})
     for (pid, wid, eid) in segments:
         if pid and wid and eid:
             await rebuild_balance(pid, wid, eid)
@@ -728,8 +743,12 @@ async def supplier_rejected_goods_back(return_id: str, actor: str, regrade: List
 
 
 async def _roll_back_to_stock(ret: Dict[str, Any], rid: str, warehouse_id: str, new_grade: Optional[str],
-                              now: str, segments: set, label: str = "Barang kembali (supplier tolak)") -> int:
+                              now: str, segments: set, label: str = "Barang kembali (supplier tolak)",
+                              pelaku: Optional[Dict[str, Any]] = None) -> int:
     """Satu roll retur supplier kembali tersedia di gudang KN (+regrade) + catatan mutasi. Return 1 bila di-regrade.
+
+    SSOT-15 — grade diganti lewat pintu grade (`grade_service.set_roll_grade`, sesudah roll tersedia): riwayat grade dan
+    pindah varian tercatat, dan roll yang menjadi BS diturunkan nilainya dengan jurnal (dulu grade ditulis langsung).
 
     G1-I (X1-10) — roll tidak pernah keluar dari saldo selama di pemasok (karantina), jadi `goods_back` tidak menambah
     saldo; bila kembali ke gudang LAIN, saldo pindah lewat pasangan `transfer_out`/`transfer_in`."""
@@ -740,7 +759,6 @@ async def _roll_back_to_stock(ret: Dict[str, Any], rid: str, warehouse_id: str, 
     upd = {"status": "available", "warehouse_id": dest_wh, "supplier_return_ref": None, "updated_at": now}
     regraded = 0
     if new_grade and new_grade != (roll.get("grade") or "A"):
-        upd["grade"] = new_grade
         upd["regraded_from"] = roll.get("grade") or "A"
         regraded = 1
     # FIX-10 — CAS status seperti dibaca (dulu `{id}` saja) + jejak status roll; saldo oleh pemanggil (segments).
@@ -777,6 +795,10 @@ async def _roll_back_to_stock(ret: Dict[str, Any], rid: str, warehouse_id: str, 
     # hantu tertinggal selamanya di gudang asal.
     if roll.get("warehouse_id") and roll.get("warehouse_id") != dest_wh:
         segments.add((roll.get("product_id"), roll.get("warehouse_id"), roll.get("owner_entity_id")))
+    if regraded:
+        from services import grade_service
+        await grade_service.set_roll_grade(rid, new_grade, source="supplier_return", actor=pelaku,
+                                           reason=f"{label} {ret.get('number', '')}".strip())
     return regraded
 
 
@@ -789,14 +811,14 @@ async def supplier_reject(return_id: str, actor: str, reason: str = "") -> Dict[
         raise ValueError("Aksi RMA hanya untuk retur beli ber-alur supplier.")
     prs.assert_transition(ret.get("supplier_status"), prs.REJECTED)
     now = now_iso()
-    await db.purchase_returns.update_one({"id": return_id}, {"$set": {
+    await pintu_status.tulis("purchase_returns", {"id": return_id}, {"$set": {
         "supplier_status": prs.REJECTED, "supplier_rejected_at": now, "supplier_rejected_by": actor,
-        "supplier_reject_reason": reason, "updated_at": now}})
+        "supplier_reject_reason": reason, "updated_at": now}}, hanya_dari={"supplier_status": ret.get("supplier_status")})
     return safe_doc(await db.purchase_returns.find_one({"id": return_id}, {"_id": 0}))
 
 
 async def goods_back(return_id: str, actor: str, regrade: List[Dict[str, Any]] = None,
-                     warehouse_id: str = "", notes: str = "") -> Dict[str, Any]:
+                     warehouse_id: str = "", notes: str = "", pelaku: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """rejected_supplier → goods_back. Barang kembali ke KN → roll quarantine→available (+regrade).
     Tanpa jurnal GL (nilai persediaan tak berubah; roll tak pernah keluar subledger). Idempotent."""
     ret = await db.purchase_returns.find_one({"id": return_id}, {"_id": 0})
@@ -805,20 +827,20 @@ async def goods_back(return_id: str, actor: str, regrade: List[Dict[str, Any]] =
     if not ret.get("supplier_flow"):
         raise ValueError("Aksi RMA hanya untuk retur beli ber-alur supplier.")
     prs.assert_transition(ret.get("supplier_status"), prs.GOODS_BACK)
+    grade_by_roll = await _grade_kembali(regrade, [r for it in ret.get("items", []) for r in it.get("roll_ids") or []])
     # INV-ATOMIC-01 — klaim retur beli (supplier_status belum GOODS_BACK) sebelum roll/mutasi ditulis:
     # dua "barang kembali" bersamaan tidak boleh menulis mutasi masuk ganda.
     from services import atomic_claim as _saga
     await _saga.claim("purchase_returns", return_id, "purchase_return_goods_back",
-                      precondition={"supplier_status": {"$ne": prs.GOODS_BACK}}, actor=actor)
+                      precondition={"supplier_status": ret.get("supplier_status")}, actor=actor)
 
     now = now_iso()
-    grade_by_roll = {g.get("roll_id"): (g.get("grade") or "").upper()
-                     for g in (regrade or []) if g.get("roll_id")}
     segments = set()
     regraded = 0
     for item in ret.get("items", []):
         for rid in (item.get("roll_ids") or []):
-            regraded += await _roll_back_to_stock(ret, rid, warehouse_id, grade_by_roll.get(rid), now, segments)
+            regraded += await _roll_back_to_stock(ret, rid, warehouse_id, grade_by_roll.get(rid), now, segments,
+                                                  pelaku=pelaku or {"name": actor})
     for (pid, wid, eid) in segments:
         if pid and wid and eid:
             await rebuild_balance(pid, wid, eid)
