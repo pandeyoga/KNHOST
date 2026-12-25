@@ -40,6 +40,7 @@ async def _rugi(db, od):
 
 async def test_biaya_belum_lengkap_dilengkapi_saat_realisasi(klien, kepala_admin, db, d):
     """Harga pokok bahan belum ada saat harga dikunci, lalu diisi: Realisasi menghitung ulang biayanya dan memberi tahu rugi."""
+    await _harga_bahan(db, d, 0)
     w = await warna(db, d)   # jasa 9.000
     od = await pesanan(db, d, w, kunci=False)
     await _kunci(klien, kepala_admin, od, 25000)
@@ -58,9 +59,12 @@ async def test_biaya_belum_lengkap_dilengkapi_saat_realisasi(klien, kepala_admin
 
 
 async def test_biaya_masih_belum_lengkap_tidak_menambah_riwayat(klien, kepala_admin, db, d):
+    await _harga_bahan(db, d, 0)
     od = await pesanan(db, d, await warna(db, d), kunci=False)
     await _kunci(klien, kepala_admin, od, 25000)
-    assert (await realisasi(klien, kepala_admin, od, d)).status_code == 200
+    r = await realisasi(klien, kepala_admin, od, d)   # tinjauan 6: nilai ordernya belum bisa dihitung
+    assert r.status_code == 400 and "Harga pokok bahan" in r.json()["detail"] and await spk_pesanan(db, od) == [], r.text
+    await _harga_bahan(db, d, 20000)
     kini = await db.special_orders.find_one({"id": od["id"]}, {"_id": 0})
     assert kini["pricing"]["cost_incomplete"] is True and kini["pricing"]["cost_price"] == 9000
     assert not any("dihitung ulang" in (h.get("note") or "") for h in kini["status_history"])

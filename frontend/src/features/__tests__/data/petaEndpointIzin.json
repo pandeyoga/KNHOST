@@ -615,6 +615,7 @@
 "GET /purchase-returns/*": {"salah_satu": [], "semua": [["purchase_return", "view"]]},
 "GET /purchase-returns/*/attachments/*/download": {"salah_satu": [], "semua": [["purchase_return", "view"]]},
 "GET /purchase-returns/*/janji-terdampak": {"salah_satu": [], "semua": [["purchase_return", "view"]]},
+"GET /purchase-returns/*/timeline": {"salah_satu": [], "semua": [["purchase_return", "view"]]},
 "GET /purchase-returns/source-rolls": {"salah_satu": [], "semua": [["purchase_return", "view"]]},
 "GET /purchase-returns/status-counts": {"salah_satu": [], "semua": [["purchase_return", "view"]]},
 "GET /putaway-orders": {"salah_satu": [], "semua": [["wms", "view"]]},

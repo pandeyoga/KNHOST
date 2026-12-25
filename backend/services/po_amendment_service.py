@@ -25,8 +25,8 @@ from db import db
 from services import pintu_status
 from core_utils import now_iso, safe_doc, DEFAULT_ENTITY_ID, timeline_entry
 from services import doc_refs_service as _refs   # INV-REF-04 — sapu tautan sebelum hapus
-from services.config_service import build_approval_chain, compute_order_pricing
-from services.po_persetujuan import nilai as _build_approval   # G1-H — penilai yang sama dengan PO baru
+from services import po_persetujuan   # G1-H — penilai yang sama dengan PO baru
+from services.config_service import compute_order_pricing
 from services.supplier_service import ppn_mode_of   # PB-01 — harga termasuk/belum termasuk PPN
 
 AMENDABLE_STATUSES = {"waiting_approval", "pending", "receiving", "partial"}
@@ -101,8 +101,9 @@ async def _resolve_warehouse(po: Dict[str, Any], payload, has_receipt: bool) -> 
     return wh
 
 
-def _assert_received_line_locked(sku: str, item_in, old_items, rq: float) -> None:
-    """T5 — baris yang barangnya sudah diterima TERKUNCI: qty/satuan/harga/diskon tak boleh berubah."""
+def _assert_received_line_locked(sku: str, item_in, old_items, rq: float, qty_berlaku: float = 0) -> None:
+    """T5 — baris yang barangnya sudah diterima TERKUNCI: qty/satuan/harga/diskon tak boleh berubah. G1-H — `qty_berlaku`:
+    penutupan sisa yang belum disetujui boleh dibatalkan, jumlahnya kembali ke yang berlaku."""
     old = next((it for it in old_items if it["product_id"] == item_in.product_id), None)
     if not old:
         return
@@ -110,7 +111,7 @@ def _assert_received_line_locked(sku: str, item_in, old_items, rq: float) -> Non
     new_q, old_q = float(item_in.quantity or 0), float(old.get("quantity") or 0)
     # G3 V3-PO-02 (keputusan user) — qty boleh diamandemen TEPAT ke qty diterima (tutup selisih
     # lewat re-approval); harga/satuan/diskon tetap terkunci.
-    if abs(new_q - old_q) > 0.001 and abs(new_q - rq) > 0.001:
+    if abs(new_q - old_q) > 0.001 and abs(new_q - rq) > 0.001 and abs(new_q - qty_berlaku) > 0.001:
         changed.append(f"qty {old_q:g}→{new_q:g}")
     old_unit = str(old.get("unit") or "").strip().lower()
     new_unit = str(item_in.unit or old.get("unit") or "").strip().lower()
@@ -129,7 +130,7 @@ def _assert_received_line_locked(sku: str, item_in, old_items, rq: float) -> Non
 
 
 async def _build_items(payload, old_items, received_map, supplier_id, old_supplier_id: str = "",
-                       entity_id: str = "") -> List[Dict[str, Any]]:
+                       entity_id: str = "", qty_berlaku: Dict[str, float] | None = None) -> List[Dict[str, Any]]:
     """Bangun daftar item baru + guard partial receiving (3.b)."""
     if payload.items is None:
         return [dict(it) for it in old_items]
@@ -165,7 +166,7 @@ async def _build_items(payload, old_items, received_map, supplier_id, old_suppli
             raise HTTPException(status_code=400, detail=(
                 f"Qty {product['sku']} ({item_in.quantity:g}) tak boleh < qty diterima ({rq:g})."))
         if rq > 0:
-            _assert_received_line_locked(product["sku"], item_in, old_items, rq)
+            _assert_received_line_locked(product["sku"], item_in, old_items, rq, (qty_berlaku or {}).get(product["sku"], 0))
         price = float(item_in.price or 0)
         if rq > 0:
             price = float(next((it.get("price") for it in old_items if it["product_id"] == item_in.product_id), price) or price)
@@ -236,7 +237,8 @@ async def amend_po(po_id: str, payload, actor: Dict[str, Any]) -> Dict[str, Any]
     sup = await _resolve_supplier(po, payload)
     wh = await _resolve_warehouse(po, payload, has_receipt)
     raw_items = await _build_items(payload, old_items, received_map, sup["supplier_id"],
-                                   old_supplier_id=po.get("supplier_id", ""), entity_id=entity_id)
+                                   old_supplier_id=po.get("supplier_id", ""), entity_id=entity_id,
+                                   qty_berlaku=po_persetujuan.jumlah_berlaku(po))
 
     # Recompute pricing (invariant-safe: total_amount tetap GROSS).
     order_disc = payload.order_discount_percent if payload.order_discount_percent is not None \
@@ -255,23 +257,7 @@ async def amend_po(po_id: str, payload, actor: Dict[str, Any]) -> Dict[str, Any]
         else po.get("expected_delivery_date", "")
     new_notes = payload.notes if payload.notes is not None else po.get("notes", "")
 
-    appr = await _build_approval(entity_id, total_amount, sup["supplier_id"], items)
-    # G3 V3-PO-02 (keputusan user 2026-10-06) — qty baris ber-penerimaan yang diturunkan ke qty
-    # diterima SELALU butuh persetujuan ulang, berapa pun nilainya (di luar matriks ambang).
-    old_q = {it["product_id"]: float(it.get("quantity") or 0) for it in old_items}
-    qty_to_received = [it.get("sku") or it["product_id"] for it in items
-                       if received_map.get(it["product_id"], 0) > 0
-                       and abs(float(it.get("quantity") or 0) - old_q.get(it["product_id"], 0)) > 0.001
-                       and abs(float(it.get("quantity") or 0) - received_map[it["product_id"]]) <= 0.001]
-    if qty_to_received:
-        if not appr["approval_chain"]:
-            forced = await build_approval_chain("purchase_order", total_amount, entity_id,
-                                                force_level1_role="manager")
-            appr["approval_chain"] = forced["approval_chain"]
-            appr["required_role"] = (forced["approval_chain"][0]["required_role"]
-                                     if forced["approval_chain"] else "manager")
-        appr["needs_approval"] = True
-        appr["approval_reason"] = "+".join(x for x in (appr["approval_reason"], "qty_to_received") if x)
+    appr = await po_persetujuan.nilai_perubahan(po, {**sup, "items": items, "total_amount": total_amount, "grand_total": grand_total}, entity_id)
     needs_approval = appr["needs_approval"]
     approval_chain = appr["approval_chain"]
 
@@ -290,18 +276,8 @@ async def amend_po(po_id: str, payload, actor: Dict[str, Any]) -> Dict[str, Any]
     _addc("grand_total", "Grand Total", po.get("grand_total", 0), grand_total)
 
     new_version = int(po.get("version", 1) or 1) + 1
-    snapshot_before = {
-        "version": int(po.get("version", 1) or 1),
-        "supplier_name": po.get("supplier_name", ""), "warehouse_name": po.get("warehouse_name", ""),
-        "expected_delivery_date": po.get("expected_delivery_date", ""), "notes": po.get("notes", ""),
-        "items": [{"sku": it.get("sku"), "product_name": it.get("product_name"), "quantity": it.get("quantity"),
-                   "unit": it.get("unit"), "price": it.get("price"), "received_qty": it.get("received_qty", 0)}
-                  for it in old_items],
-        "total_amount": po.get("total_amount", 0), "grand_total": po.get("grand_total", 0),
-        "status_before": po.get("status"),
-    }
     amendment = {
-        "version": new_version, "reason": reason, "changes": changes, "snapshot_before": snapshot_before,
+        "version": new_version, "reason": reason, "changes": changes, "snapshot_before": po_persetujuan.potret(po),
         # S2 (pelatihan 18 Nov) — nama pengubah = akun yang masuk; `amended_by` kiriman layar (bawaan skema "Admin")
         # hanya cadangan. Dulu setiap amandemen dari layar tercatat "oleh Admin" walau dibuat Manajer (pola C-15).
         "amended_by": actor.get("name") or payload.amended_by or "Admin",

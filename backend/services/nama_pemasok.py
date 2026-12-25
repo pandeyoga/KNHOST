@@ -16,7 +16,8 @@ SEBUTAN = "pemasok"
 JUDUL = "Pemasok"
 #: Jalur yang kalimatnya bisa menyebut pemasok (dipasang di `redaksi_respons`).
 JALUR = ("/api/documents/", "/api/products/", "/api/product-templates/", "/api/product-routes/", "/api/kerja/", "/api/rnd/",
-         "/api/home/", "/api/inventory/")
+         "/api/home/", "/api/inventory/",
+         "/api/purchase-returns")   # G4-B — posisi dan linimasa retur beli menyebut pemasoknya di dalam kalimat
 _TTL = 60.0
 _simpan: Tuple[float, Any] = (0.0, None)
 #: Belum ada nama pemasok untuk dicari: kolomnya tetap dibuang.

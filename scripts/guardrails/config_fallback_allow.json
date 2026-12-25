@@ -562,13 +562,6 @@
    "alasan": "Garis dasar KF-T8: cadangan 90 = bawaan registry; ganti dengan `config_registry.default_of(\"pos.best_sellers.window_days\")`, lalu hapus butir ini."
   },
   {
-   "file": "backend/services/pr_sourcing_service.py",
-   "key": "purchasing.price_deviation_approval_percent",
-   "line_text": "settings.get(\"purchasing\", {}).get(\"price_deviation_approval_percent\", 10.0)",
-   "jenis": "sama_bawaan",
-   "alasan": "Garis dasar KF-T8: `or 10.0` = bawaan registry dan arti 0 tertulis di penjelasan kunci (\"Isi 0 dibaca sistem sebagai …\"); ganti dengan `or config_registry.default_of(\"purchasing.price_deviation_approval_percent\")`, lalu hapus butir ini."
-  },
-  {
    "file": "backend/services/purchase_requisition_service.py",
    "key": "inventory.reorder.safety_days",
    "line_text": "rcfg.get(\"safety_days\", 7)",

@@ -213,6 +213,10 @@ async def create_product(payload: ProductPayload, request: Request) -> Dict[str,
             _pt_pembuat = ""
         product["base_unit"] = str(await value_of("inventory.default_uom", {"entity_id": _pt_pembuat})
                                    or default_of("inventory.default_uom"))
+    try:
+        product["lebar"] = lebar_isian(product.get("lebar"))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     check = _apply_domain(product)
     # PS-20 — normalisasi + validasi eksklusivitas (owner wajib sales aktif bila eksklusif).
     await pexcl.normalize(db, product)
@@ -287,7 +291,7 @@ async def update_product(product_id: str, payload: GenericPatch, request: Reques
                       "reorder_point", "reorder_qty"):
         if num_field in data:
             try:
-                data[num_field] = lebar_isian(data[num_field]) if num_field == "lebar" else parse_decimal(data[num_field])
+                data[num_field] = lebar_isian(data[num_field], existing.get("lebar")) if num_field == "lebar" else parse_decimal(data[num_field])
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc) if num_field == "lebar" else f"{num_field}: {exc}")
     if "reorder_point" in data or "reorder_qty" in data:   # G1-I (X1-12) — titik sendiri, tidak lagi ikut bawaan PT

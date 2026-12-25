@@ -50,6 +50,9 @@ export function notifDocTarget(n) {
   if (!d && JENIS_PENGAJUAN_KAS[n?.type] && idDariRef(n.ref)) {
     d = { ref_type: JENIS_PENGAJUAN_KAS[n.type], ref_id: idDariRef(n.ref), number: "" };
   }
+  if (!d && n?.type === "posisi_retur" && idDariRef(n.ref)) {   // G4-B — barang retur berpindah: buka returnya
+    d = { ref_type: idDariRef(n.ref).startsWith("pret_") ? "purchase_return" : "sales_return", ref_id: idDariRef(n.ref), number: "" };
+  }
   if (!d || !d.ref_id || !d.ref_type) return null;
   if (d.ref_type === "design") return { rnd: { view: "rnd-designs", designId: d.ref_id } };
   const link = docLinkTarget(d);

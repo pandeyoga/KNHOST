@@ -11,12 +11,12 @@ from pymongo import MongoClient
 BASE = os.environ["REACT_APP_BACKEND_URL"].rstrip("/") + "/api"
 DB = MongoClient(os.environ.get("MONGO_URL", "mongodb://localhost:27017"))[os.environ.get("DB_NAME", "test_database")]
 ENT, CUST = "ent_ksc", "cust_toko_kain"
-SUP = DB.suppliers.find_one({"entity_id": "all"}, {"_id": 0, "id": 1}, sort=[("name", 1)])["id"]
+SUP = DB.suppliers.find_one({"entity_id": "all", "vendor_kind": {"$ne": "non_produk"}}, {"_id": 0, "id": 1}, sort=[("name", 1)])["id"]
 TPL = {m: DB.product_templates.find_one({"restock_source.mode": m}, {"_id": 0, "id": 1})["id"] for m in ("supplier", "makloon", "both")}
 TAG = uuid.uuid4().hex[:6]
 P_SUP = DB.products.find_one({"template_id": TPL["supplier"]}, {"_id": 0, "id": 1, "sku": 1, "base_unit": 1})       # artikel default supplier
 P_MKL = DB.products.find_one({"template_id": TPL["makloon"]}, {"_id": 0, "id": 1, "sku": 1, "base_unit": 1})       # artikel default makloon
-P_GREY = DB.products.find_one({"stage": "grey"}, {"_id": 0, "id": 1})
+P_PFD = DB.products.find_one({"stage": "pfd", "harga_pokok": {"$gt": 0}}, {"_id": 0, "id": 1})   # bahan masuk langkah celup
 MKL = DB.makloons.find_one({}, {"_id": 0, "id": 1, "name": 1})
 RECIPE = f"rcp_TEST_{TAG}"
 OD_IDS: list = []
@@ -54,8 +54,8 @@ def cleanup():
 
 def _recipe():
     DB.process_recipes.update_one({"id": RECIPE}, {"$set": {
-        "id": RECIPE, "name": f"TEST rajut {TAG}", "status": "active", "entity_id": ENT, "process_type": "rajut",
-        "output_product_id": P_MKL["id"], "input_product_id": P_GREY["id"], "default_makloon_id": MKL["id"],
+        "id": RECIPE, "name": f"TEST celup {TAG}", "status": "active", "entity_id": ENT, "process_type": "celup",
+        "output_product_id": P_MKL["id"], "input_product_id": P_PFD["id"], "default_makloon_id": MKL["id"],
         "yield_factor": 1.0, "waste_pct": 0}}, upsert=True)
 
 

@@ -46,7 +46,6 @@ export default function PurchaseRequisitions({ currentUser, selectedEntity = "al
   const [mergeKey, setMergeKey] = useState(0);
   const [warehouses, setWarehouses] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
-  const canApprove = can(currentUser?.permissions, "purchase_requisition", "approve");
   const canPo = can(currentUser?.permissions, "purchase_order", "create");   // P15 — gabung = buat PO
 
   const params = useMemo(() => ({ ...cakupan(selectedEntity), ...(line ? { line } : {}) }), [selectedEntity, line]);
@@ -148,7 +147,7 @@ export default function PurchaseRequisitions({ currentUser, selectedEntity = "al
           exportConfig={{ filename: "permintaan-pembelian", columns: KOLOM_UNDUH_PR, rows: h.items, fetchAll: h.fetchAll }} />} />
 
       {rinci && (
-        <DetailPanel pr={rinci} canApprove={canApprove} suppliers={suppliers} warehouses={warehouses} currentUser={currentUser}
+        <DetailPanel pr={rinci} suppliers={suppliers} warehouses={warehouses} currentUser={currentUser}
           onBack={() => setRinci(null)} onChanged={(msg) => { setToast(msg); h.refresh(); }}
           reload={(id) => openDetail(id).catch((e) => setGalat(apiErrorText(e)))} />
       )}

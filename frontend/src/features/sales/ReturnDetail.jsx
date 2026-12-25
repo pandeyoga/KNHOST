@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { ReturnTypeBadge, ReturnStatusPill, OUTCOME_LABEL, fmtDate } from "./ReturnShared";
 import { formatCurrency } from "../../utils/formatters";
+import PosisiRetur from "../../components/PosisiRetur";
 import ReturnTimeline from "../../components/ReturnTimeline";
 import ConfirmModal from "../../components/ConfirmModal";
 import { StatusTabs } from "../../components/ListControls";
@@ -292,6 +293,7 @@ export default function ReturnDetail({
 
       {/* UI/UX 2026-06 — SEDANG DI MANA dokumen ini & APA langkah berikutnya (23 Okt: 5 langkah, dibaca dari data). */}
       <ReturnStepper ret={detailRet} draftDiscarded={ret.status === "cancelled" && !ret.reversed} />
+      <PosisiRetur posisi={enriched?.posisi || ret.posisi} className="mb-3" onLinimasa={tab === "riwayat" ? undefined : () => setTab("riwayat")} />
       <EvidenceBanner ev={enriched?.evidence} hasFiles={attachments.length > 0} />
 
       <StatusTabs tabs={TABS} value={tab} onChange={setTab} testIdPrefix="return-tab" />
@@ -422,9 +424,9 @@ export default function ReturnDetail({
         </div>
       )}
 
-      {/* ── RIWAYAT ── */}
+      {/* ── RIWAYAT ── G4-B: satu linimasa; posisinya sudah tampil di atas tab. */}
       <div hidden={tab !== "riwayat"} className="mt-3" data-testid="return-tabpanel-riwayat">
-        <ReturnTimeline ret={ret} variant="sales" />
+        {tab === "riwayat" && <ReturnTimeline ret={ret} posisi={false} />}
       </div>
 
       {rollMode ? (

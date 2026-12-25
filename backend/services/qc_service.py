@@ -451,15 +451,14 @@ async def _jalankan_qc(task: Dict[str, Any]) -> Dict[str, Any]:
                                                      {"_id": 0}).to_list(None)
     if held_reject_docs:
         # D3 — roll ditahan yang DITOLAK: tahanan dilepas (berjejak) → karantina → ikut konsumsi penolakan di bawah.
-        from services.roll_hold_service import HOLD_STATUS
+        # Tahanan MD Quality tetap tercatat, supaya barang yang batal diretur tidak kembali sebagai stok bebas.
+        from services.roll_hold_service import HOLD_STATUS, kolom_ditolak
         for r in held_reject_docs:
+            kolom, rev = kolom_ditolak(r, actor, "Ditolak lewat keputusan QC")
             _ok = await _rs.transition(
                 r["id"], "quarantine", from_=HOLD_STATUS, reason="roll ditahan ditolak lewat keputusan QC",
                 actor=actor.get("name", ""), action="qc_reject_held", ref={"type": "qc_inspection", "id": task_id},
-                extra_filter={"qc_task_id": task_id},
-                extra_set={"hold.held": False, "hold.released_by": actor.get("name", ""),
-                           "hold.released_at": now_iso(), "hold.release_note": "Ditolak lewat keputusan QC",
-                           "inspection.hold.held": False},
+                extra_filter={"qc_task_id": task_id, **rev}, extra_set=kolom,
                 push={"hold_history": {"action": "release_rejected_by_qc", "reason": reason or "Ditolak QC",
                                        "by": actor.get("name", ""), "by_id": actor.get("id", ""),
                                        "at": now_iso(), "status_from": HOLD_STATUS, "status_to": "quarantine"}},

@@ -90,9 +90,10 @@ async def _samakan_biaya_khusus(po: Dict[str, Any]) -> None:
 
 async def recompute_po_status(po_id: str) -> bool:
     """Depth 1A — hitung status PO dari received_qty tiap item; True bila statusnya berpindah.
-    Tidak menimpa status terminal (cancelled/rejected/closed_short/completed)."""
+    Tidak menimpa status terminal (cancelled/rejected/closed_short/completed), dan tidak melewati persetujuan yang belum diberikan
+    (G1-H): barang yang datang selagi PO menunggu persetujuan dihitung saat PO itu disetujui."""
     po = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0})
-    if not po or po.get("status") in TERMINAL_PO_STATUSES:
+    if not po or po.get("status") in TERMINAL_PO_STATUSES or po.get("status") == "waiting_approval":
         return False
     items = po.get("items", [])
     if not items:
