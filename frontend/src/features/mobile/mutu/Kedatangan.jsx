@@ -48,7 +48,7 @@ export default function Kedatangan({ user, muatan, selesaiMuatan }) {
     if (t.qc_spk) { setBuka({ id: t.qc_spk.id, langsung: true }); return; }
     setSibuk(t.id); setGalat("");
     try {
-      const isi = { task_id: t.id };
+      const isi = { task_id: t.id, hanya_pertama: true };   // daftar yang belum dimuat ulang tidak membuat SPK kedua
       const d = await niat.send(isi, (k) => axios.post(`${API}/inspections/qc-4point`, isi, { headers: { "Idempotency-Key": k } }).then((r) => r.data));
       rememberDocEntities([d]); setBuka({ id: d.id, langsung: true });
     } catch (e) { setGalat(apiErrorText(e, "Pemeriksaan belum bisa dimulai. Coba lagi.")); } finally { setSibuk(""); }

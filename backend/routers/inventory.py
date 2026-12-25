@@ -26,6 +26,7 @@ class PutawayPayload(BaseModel):
     roll_id: str
     bin_id: str
     override_reason: str = ""
+    seen_bin_id: Optional[str] = None   # G3-C — rak roll waktu pengirim melihatnya ("" = belum di rak); None = tidak diperiksa
 
 
 class FixLocationPayload(BaseModel):
@@ -167,7 +168,7 @@ async def do_putaway(payload: PutawayPayload, request: Request) -> Dict[str, Any
     from services import location_scope
     await location_scope.assert_warehouse(actor, (roll or {}).get("warehouse_id", ""), "menempatkan roll di gudang ini")
     ov = {"reason": payload.override_reason} if payload.override_reason.strip() else None
-    res = await putaway_roll(payload.roll_id, payload.bin_id, actor=actor, override=ov)
+    res = await putaway_roll(payload.roll_id, payload.bin_id, actor=actor, override=ov, seen_bin_id=payload.seen_bin_id)
     await audit(actor["name"], "roll_putaway", "inventory_roll", payload.roll_id,
                 {"bin_id": res["bin_id"], "from_bin": res.get("from_bin"), "capacity_override": res.get("capacity_override")})
     return res
