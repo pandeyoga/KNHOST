@@ -3,6 +3,7 @@ import json
 
 import pytest
 
+pytestmark = pytest.mark.anyio   # uji berparameter butuh tandanya sejak berkas dibaca
 SUMMARY = "/api/inventory/movement-report/summary"
 CHECK = "/api/inventory/movement-report/check"
 ROWS = "/api/inventory/movement-report/rows"

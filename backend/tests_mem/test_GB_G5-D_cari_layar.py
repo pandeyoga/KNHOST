@@ -8,11 +8,11 @@ from tests_mem.pembantu_kirim import KSC
 SKU, NAMA = "KF-WV21000077-I-QVP-004-BS", "Kain Layar Navy BS"
 RAHASIA = ("-QVP-", "QVP-004", "Navy BS")
 TERLIHAT = ("KF-WV21000077", "layar navy")
-NOV = "periode=bebas&dari=2026-11-01&sampai=2026-11-30"
-IZIN = {"order": ["view"], "sales_dashboard": ["view"], "logistics": ["view"], "wms_task": ["view"], "outbound": ["view"], "warehouse": ["view"]}
-JALUR = {"rincian": f"/api/penjualan/rincian?{NOV}&belah=barang", "opsi": f"/api/penjualan/opsi?{NOV}&jenis=barang",
-         "dokumen": f"/api/penjualan/dokumen?{NOV}", "terkirim": f"/api/penjualan/dokumen?{NOV}&ukuran=terkirim",
-         "rencana": "/api/logistics/rencana?page=1&page_size=20"}
+NOV = {"periode": "bebas", "dari": "2026-11-01", "sampai": "2026-11-30"}
+IZIN = {"order": ["view"], "sales_dashboard": ["view"], "logistics": ["view"], "wms": ["view"], "warehouse": ["view"]}
+JALUR = {"rincian": ("/api/penjualan/rincian", {**NOV, "belah": "barang"}), "opsi": ("/api/penjualan/opsi", {**NOV, "jenis": "barang"}),
+         "dokumen": ("/api/penjualan/dokumen", NOV), "terkirim": ("/api/penjualan/dokumen", {**NOV, "ukuran": "terkirim"}),
+         "rencana": ("/api/logistics/rencana", {"page": 1, "page_size": 20})}
 
 
 @pytest.fixture(scope="module")
@@ -26,14 +26,16 @@ async def isi(aplikasi, klien, db, akun, sesi, kepala_admin):
          "base_unit": "meter", "price": 100_000, "line_total": 500_000}])
     await db.shipments.insert_one({"id": "sj_g5dl", "shipment_no": "SJ-L1", "order_id": so["id"], "entity_id": KSC, "product_id": pid, "qty": 5, "status": "shipped",
                                    "rolls": [], "created_at": "2026-11-12T03:00:00+00:00", "updated_at": "2026-11-12T03:00:00+00:00"})
-    await pk.pesan(klien, db, d, [(pid, 10)])
-    from services import analytics_facts
+    await pk.pesan(klien, db, d, [(pid, 50)])   # satu roll utuh: potongan roll memakai perintah yang tidak dikenal database tiruan
+    from services import analytics_facts, incentive_facts
     await analytics_facts.rebuild_facts()
+    await incentive_facts.rebuild()   # daftar "terkirim" membaca fakta pengiriman
     return d
 
 
 async def _ada(klien, kepala, jalur, kata):
-    r = await klien.get(JALUR[jalur], headers={**kepala, "X-Entity-Id": KSC}, params={"q": kata, "cari": kata})
+    alamat, isian = JALUR[jalur]
+    r = await klien.get(alamat, headers={**kepala, "X-Entity-Id": KSC}, params={**isian, "q": kata})
     assert r.status_code == 200, (jalur, r.text)
     return bool(r.json()["items"])
 

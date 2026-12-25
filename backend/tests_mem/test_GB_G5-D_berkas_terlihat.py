@@ -11,6 +11,7 @@ from core_utils import now_iso
 from pembantu_plg import pelanggan, pesanan
 from tests_mem.pembantu_berkas import isi_teks
 
+pytestmark = pytest.mark.anyio   # uji berparameter butuh tandanya sejak berkas dibaca
 KSC = "ent_ksc"
 SKU, NAMA = "KF-WV21000088-I-QWP-004-BS", "Kain Unduh Navy BS"
 TAMPAK = "KF-WV21000088-•-•••-004-••"
