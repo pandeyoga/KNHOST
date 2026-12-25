@@ -165,8 +165,16 @@ async def test_GRG2_U10_izin_pt(db, klien, kepala_admin, dunia_grg, akun, sesi, 
     await roll(db, d, 100)
     o = await spk(klien, kepala_admin, d, 100)
     url = f"/api/makloon-orders/{o['id']}/steps/1/roll-suggestion"
+    # G3-A (keputusan pemilik: petugas gudang bekerja per gudang, bukan per PT): penugasan PT admin gudang tidak membatasi;
+    # peran gudang yang disetel "per PT" tetap tertutup untuk PT lain.
     kanda = await akun("warehouse_admin", entitas=(KANDA,))
     r = await klien.get(url, headers=await sesi(kanda, entitas=KANDA))
+    assert r.status_code == 200 and r.json()["total_qty"] == 100.0, r.text
+    peran = await klien.post("/api/access/roles", headers=kepala_admin, json={
+        "label": "Admin Gudang Satu PT GRG2", "base_role": "warehouse_admin", "description": "peran uji", "traits": {"lingkup_kerja": "pt"}})
+    assert peran.status_code == 200, peran.text
+    satu_pt = await akun((peran.json().get("role") or peran.json())["id"], entitas=(KANDA,))
+    r = await klien.get(url, headers=await sesi(satu_pt, entitas=KANDA))
     assert r.status_code in (403, 404), r.text
     kosong = await akun(await peran_manajer_kosong(), entitas=(KSC,))
     r = await klien.get(url, headers=await sesi(kosong))
