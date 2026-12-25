@@ -66,6 +66,17 @@ axios.interceptors.response.use((res) => {
   return res;
 });
 
+/* G5-B — roll yang baru lepas (pesanan batal, diturunkan, dilepas) dibagikan ke pesanan yang menunggu SESUDAH jawabannya. Server
+ * menyebut berapa pesanan di kepala jawaban; di sini satu tempat yang memberi tahu, untuk layar mana pun yang memicunya. */
+axios.interceptors.response.use((res) => {
+  const n = Number(res?.headers?.["x-pending-dibagikan"] || 0);
+  if (n > 0) {
+    toast({ title: `Barangnya sedang dibagikan ke ${n} pesanan yang menunggu.`,
+      description: "Sebentar lagi rollnya terlihat di pesanan-pesanan itu." });
+  }
+  return res;
+});
+
 /* ── G1-F (UANG-02) — "masih diproses" ditunggu, bukan dilempar ke pengguna ───────────────────────────────────────
  * Tekan simpan → jaringan putus → tekan lagi: server masih mengerjakan yang pertama dan menjawab 409
  * IDEMPOTENT_IN_PROGRESS. Permintaan yang SAMA (kunci sama) dicoba lagi dengan jeda sampai ±20 detik, sehingga layar

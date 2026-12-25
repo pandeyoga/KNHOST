@@ -54,6 +54,7 @@ from services import penyimpanan_foto as _foto_awan      # G9-A — kirim & bers
 from services import wa_alert_service as wa
 from services import analytics_facts as _facts           # Tanya KN F1 — fakta penjualan
 from services import incentive_facts as _incentive_facts  # KM-T1 — fakta insentif (omzet terkirim & pencairan)
+from services import pembagian                          # G5-B — barang yang baru bebas → pesanan yang menunggu
 from services import customer_balance_service as _cbal    # CR-T2 — saldo piutang tersimpan per pelanggan per PT
 from services import subledger_check_service as _slc      # G6-D — cek harian buku pembantu (E8)
 from services import ai_schedules as _aisched            # Tanya KN F4 — laporan terjadwal
@@ -703,7 +704,8 @@ async def run_job(job_id: str, trigger: str = "schedule",
     wa_before = await db.sys_wa_outbox.count_documents({})
     try:
         with oleh_sistem(job["label"]):   # G2-B — "Jalankan sekarang": pelakunya Sistem, penekannya pemicu
-            res = await job["fn"]()
+            async with pembagian.kumpulkan():   # G5-B — barang yang bebas selama tugasnya dibagikan sekali di akhir
+                res = await job["fn"]()
         wa_after = await db.sys_wa_outbox.count_documents({})
         gagal, galat = jumlah_gagal(res), str(res.get("semua_gagal") or "")
         doc.update({

@@ -274,7 +274,11 @@ async def consume_for_issue(mko_id: str, product_id: str, issued_qty: float, act
 async def release(ref_id: str, reason: str, actor_name: str = "Sistem") -> int:
     """Lepas cadangan dokumen `ref_id` (PR ditolak/batal/replan, MKO batal/selesai) + SEMUA kuncinya di roll.
     Idempoten: cadangan yang sudah tidak aktif tetapi kuncinya masih menempel (proses mati di tengah) ikut dibersihkan."""
-    ids = [m["id"] async for m in db.material_reservations.find({"ref_id": ref_id, "status": ACTIVE}, {"_id": 0, "id": 1})]
+    from services import pembagian
+    aktif = [m async for m in db.material_reservations.find({"ref_id": ref_id, "status": ACTIVE},
+                                                            {"_id": 0, "id": 1, "product_id": 1, "owner_entity_id": 1})]
+    ids, bahan = [m["id"] for m in aktif], {(m.get("owner_entity_id") or "", m.get("product_id") or "") for m in aktif}
+    await pembagian.catat(bahan)   # G5-B — bahannya bebas lagi: pesanan yang menunggu barang yang sama menerimanya
     res = await db.material_reservations.update_many(
         {"ref_id": ref_id, "status": ACTIVE},
         {"$set": {"status": "released", "release_reason": reason, "updated_at": now_iso()},
@@ -293,6 +297,7 @@ async def release(ref_id: str, reason: str, actor_name: str = "Sistem") -> int:
                                                      {"_id": 0, "id": 1, "qty": 1, "locked_qty": 1}):
             if unlocked_qty(m) > _lk.LOCK_EPS:
                 await safe_lock(m["id"], actor_name, "stok bebas dari cadangan yang dilepas")
+    await pembagian.tawarkan(sorted(bahan))
     return res.modified_count
 
 

@@ -11,7 +11,7 @@ Catatan: alokasi penuh (configurable policy + mixed-lot confirmation UI +
 inter-company transfer) adalah Fase 1. Di sini fondasi: owner-scoped + FEFO +
 single-warehouse preference + split roll saat reservasi parsial.
 """
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 import asyncio
 import random
 import re
@@ -317,7 +317,7 @@ async def rebuild_balance(product_id: str, warehouse_id: str, owner_entity_id: s
     # rebuild yang lebih baru sudah menulis (tidak ada snapshot lama menimpa yang baru).
     tk = await db.inventory_balances.find_one_and_update(
         seg, {"$inc": {"rebuild_ticket": 1}, "$setOnInsert": {"id": new_id("bal")}},
-        upsert=True, projection={"_id": 0, "rebuild_ticket": 1}, return_document=ReturnDocument.AFTER)
+        upsert=True, projection={"_id": 0, "rebuild_ticket": 1, "available_qty": 1}, return_document=ReturnDocument.AFTER)
     my_ticket = int(tk.get("rebuild_ticket") or 0)
     # GN-12 — tanpa cap. FIX-5 — hanya field yang dihitung (dulu dokumen roll utuh ±0,6 KB × semua roll segmen,
     # termasuk roll terkirim/terpakai yang tetap dibaca untuk agregat lot).
@@ -405,6 +405,9 @@ async def rebuild_balance(product_id: str, warehouse_id: str, owner_entity_id: s
     await db.inventory_balances.update_one(
         {**seg, "$or": [{"rebuild_applied": {"$lt": my_ticket}}, {"rebuild_applied": {"$exists": False}}]},
         {"$set": doc})
+    if doc["available_qty"] > float(tk.get("available_qty") or 0) + QTY_EPS:   # G5-B — ada roll yang baru bebas atau lahir
+        from services import pembagian
+        await pembagian.catat([(owner_entity_id, product_id)])
     # FASE C — agregat lot ikut disegarkan dari roll segmen ini (split/merge/kirim roll
     # terjadi di banyak jalur; satu hook di sini menjaga INV-LOT-04 tetap hijau).
     lot_ids = {r.get("lot_id") for r in rolls if r.get("lot_id")}
@@ -1778,17 +1781,21 @@ async def allocate_and_reserve_rolls(
 
 
 TAHAN_LOT = "lot_approval"   # G1-D — penanda roll yang ditahan untuk pesanan selama toko belum menyetujui lotnya
+TAHAN_ALIH = "alih_pesanan"   # G5-B — roll yang dilepas satu pesanan untuk pesanan lain, belum sempat dipegang penerimanya
+TAHAN_OTOMATIS = [TAHAN_LOT, TAHAN_ALIH]   # dipasang sistem dan dilepas sistem; penyisihan orang (`/pegging`) tidak termasuk
 
 
 async def lepas_tahanan_lot(order_id: str, roll_ids: Optional[List[str]] = None) -> int:
-    """G1-D — lepas roll yang ditahan untuk pesanan ini karena menunggu persetujuan lot; `roll_ids` None = semuanya (pesanan
+    """G1-D — lepas roll yang ditahan sistem untuk pesanan ini (`TAHAN_OTOMATIS`); `roll_ids` None = semuanya (pesanan
     batal/kedaluwarsa). Kekurangan yang berubah memakai `alokasi_pesanan.simpan_pesanan`. Penyisihan manual oleh orang
     (`/pegging`) tidak disentuh."""
-    q: Dict[str, Any] = {"earmarked_for.id": order_id, "earmarked_for.source": TAHAN_LOT}
+    q: Dict[str, Any] = {"earmarked_for.id": order_id, "earmarked_for.source": {"$in": TAHAN_OTOMATIS}}
     if roll_ids is not None:
         q["id"] = {"$in": list(roll_ids)}
     from services import roll_hold_service as _rh
     ditahan = await _rh.disisihkan_dan_ditahan(q)
+    from services import pembagian   # G5-B — tanpa tahanan rollnya bebas untuk pesanan lain
+    await pembagian.catat_roll(q)
     n = (await db.inventory_rolls.update_many(q, {"$set": {"earmarked_for": None, "updated_at": now_iso()}})).modified_count
     for rid in ditahan:   # G3-C — roll yang masih ditahan tidak kembali sebagai stok bebas
         await _rh.selaraskan(rid)
@@ -3012,6 +3019,7 @@ async def reserve_specific_rolls(roll_lines: List[Dict[str, Any]], ref: Dict[str
     reserved: List[Dict[str, Any]] = []
     segments = set()
     mine: List[Dict[str, Any]] = []   # FIX-3b (POT-05) — jejak yang DIBUAT panggilan ini (untuk rollback sempit)
+    sisih: Set[str] = set()   # roll yang memang disisihkan untuk dokumen ini: tidak pernah menjadi bagian pesanan lain
     try:
         for line in (roll_lines or []):
             rid = line.get("roll_id") if isinstance(line, dict) else getattr(line, "roll_id", None)
@@ -3025,6 +3033,7 @@ async def reserve_specific_rolls(roll_lines: List[Dict[str, Any]], ref: Dict[str
                 raise HTTPException(status_code=400, detail=f"Roll {roll.get('roll_no', rid)} bukan milik produk ini.")
             if roll.get("status") != "available":
                 raise HTTPException(status_code=409, detail=f"Roll {roll.get('roll_no', rid)} sudah tidak tersedia.")
+            sisih |= {rid} if roll.get("earmarked_for") else set()
             rlen = round(float(roll.get("length_remaining", 0) or 0), qty_places)
             take = round(float(take_raw or 0), qty_places)
             has_rsv = float(roll.get("length_reserved") or 0) > 0
@@ -3087,7 +3096,7 @@ async def reserve_specific_rolls(roll_lines: List[Dict[str, Any]], ref: Dict[str
                 reserved.append(child)
             segments.add((roll["product_id"], roll["warehouse_id"], roll["owner_entity_id"]))
         if periksa:
-            await _pastikan_bebas(reserved, ref_order)
+            await _pastikan_bebas([r for r in reserved if r["id"] not in sisih], ref_order)
     except HTTPException:
         # FIX-3b (POT-05) — rollback HANYA reservasi yang dibuat panggilan ini. Dulu `_release_rolls_by_ref_id`
         # melepas SEMUA roll & reservasi potong milik SO (termasuk yang dipertahankan Ganti Roll / alokasi lama).
