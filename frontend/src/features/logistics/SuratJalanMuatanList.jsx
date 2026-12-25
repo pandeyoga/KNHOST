@@ -71,6 +71,9 @@ export default function SuratJalanMuatanList({ orderId, warehouseId = "", curren
               {[r.product_name, r.warehouse_name, r.qty_rolls != null ? `${r.qty_rolls} roll` : "", r.qty_text]
                 .filter(Boolean).join(" · ")}
             </p>
+            {(r.ditolak || []).map((x) => (   // G3-C — ditolak sesudah surat jalannya terbit, truknya belum tercatat jalan
+              <p key={x.roll_no} className="mt-1 flex flex-wrap items-center gap-1 text-fs-12 text-kn-text" data-testid={`${testId}-ditolak-${x.roll_no}`}>
+                {x.roll_no} <StatusBadge tone="danger" label={x.label} /></p>))}
             {r.logistics_id ? (
               <button type="button" className="link-button" data-testid={`${testId}-lg-${r.id}`}
                 title="Buka di Logistik (foto muat/POD, posisi)" onClick={() => openLogistics({ deliveryId: r.logistics_id })}>

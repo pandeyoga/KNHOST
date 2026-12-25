@@ -139,7 +139,9 @@ async def kunci_pesanan(order_ids: Union[str, Iterable[str]], aksi: str, *, tung
 async def _lanjutkan(order_ids: Iterable[str]) -> None:
     """G5-B — barang yang tiba selagi pesanannya dikunci diisikan begitu kuncinya lepas. Tidak pernah menggagalkan aksinya."""
     from services.backorder_service import isi_yang_dilepas
+    from services.roll_ditolak_pesanan import yang_tertunda
     try:
+        await yang_tertunda(order_ids)   # G3-C — roll pesanan ini yang ditolak selagi terkunci
         await isi_yang_dilepas(order_ids)
     except Exception as exc:  # noqa: BLE001 — job "Barang Pending Siap" mengulang
         logger.warning("[kunci_pesanan] pengisian yang tertunda belum jalan: %s", exc)
