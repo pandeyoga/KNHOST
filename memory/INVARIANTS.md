@@ -229,6 +229,8 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
 - **INV-PUTUS-01 — keputusan dokumen hanya berhasil sekali.** Menyetujui, menolak, membatalkan, atau menutup dokumen
   selalu menulis status bersyarat lewat `services/pintu_status.py`; permintaan kedua ditolak dengan kalimat yang jelas.
   Berlaku juga untuk daftar persetujuan dan baris berstatus di dalam dokumen: daftarnya hanya ditulis oleh pemegang kunci dokumennya.
+  Ditegakkan juga saat berjalan (G2-C putaran 3): `pintu_status` menolak tulisan status tanpa status asal di uji
+  (`KN_PINTU_KETAT=1`) dan mencatat peringatan di log produksi; yang tidak bisa bersyarat menulis `tanpa_syarat="alasan"`.
   Penjaga: `scripts/guardrails/verify_keputusan_sekali.py` (garis dasar 0; pengecualian ditulis `# putus-ok:` beserta alasannya).
 - **INV-TURUN-01 — pesanan batal atau kedaluwarsa tidak meninggalkan SPK QC atau sesi cek muat terbuka.**
   Pemeriksa: `scripts/verify_data_integrity.py` (`scripts/integrity_gudang.py`).
