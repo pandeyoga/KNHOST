@@ -23,7 +23,8 @@ jendela pesanan, HP › Lainnya › Retur Penjualan, dan kartu pesanan HP. Form 
    dihitung ulang sesudah kirim, retur, pembalikan, batal pakai saldo, dan tutup sisa. Nota retur hanya memotong tagihan barang terkirim.
 3. **Membuat pesanan pengganti** menyimpan niat; bila servernya mati, pesanan yang sudah lahir dipakai lagi, tidak dibuat dua kali.
    Retur yang sudah punya pesanan pengganti tidak bisa dibalik sebelum penggantinya dibatalkan.
-4. **Pindai dan penolakan retur** yang terputus diteruskan sampai rollnya pindah, jurnal ongkirnya batal, dan kabarnya terkirim satu kali.
+4. **Pindai dan penolakan retur** yang terputus diteruskan sampai rollnya pindah, ongkirnya diputus (pintu G4-B), dan kabarnya terkirim satu kali.
+   Barang retur yang sudah ditolak lalu dititip di gudang tidak masuk stok, juga saat diteruskan sesudah server mati.
 5. **Layar**: "Lengkapi" tampil di layar utama retur; selama belum tuntas, "Selesaikan" dan "Pembalikan" tidak ditawarkan. Istilah
    "Saldo pelanggan" kini juga di Finance (Titipan & Saldo Pelanggan), Kebijakan Retur, pesan galat, dan keterangan jurnal.
 6. **Roll retur yang ditahan** (gudang atau MD Quality) tetap ikut alur returnya: pindah gudang, dinilai, atau kembali ke pelanggan. Dulu
@@ -36,14 +37,14 @@ jendela pesanan, HP › Lainnya › Retur Penjualan, dan kartu pesanan HP. Form 
 * Retur baru memakai alur ringkas (`returns.alur_dua_tahap` bawaan nyala, tetap bisa dimatikan per PT). Retur yang sudah ada tidak pindah alur.
 
 ## Bukti uji
-* Uji milik unit ini di pohon akhir: 123 lulus. Pada kode sebelumnya: uang muka 5 dari 5 gagal, harga pengganti 7 dari 7, mati di tengah 5
-  dari 5, urutan acak 21 dari 24, tahanan dan kabar 5 dari 8.
-* Tetangga di pohon gabungan `ff22af94` (sebelum gabungan terakhir): tahanan roll, posisi dan ongkir retur, koreksi pesanan, retur dua tahap
-  476 lulus; layar 20 berkas, 133 lulus. Delapan penjaga statis yang tersentuh: 0 pelanggaran di pohon akhir.
-* MongoDB asli, dinilai dari roll yang dipegang toko: 50 rangkaian acak (18 di antaranya dengan koreksi harga di mana saja) dan 65 pasangan
-  bersamaan, 0 salah. Server dimatikan saat tiba, tolak, kembali, gudang, ganti, balik: lulus. Peramban 1366 dan 390 px untuk layar butir 5.
-* **Belum diuji**: tetangga sesudah gabungan terakhir; tutup sisa, uang muka PT, posting terhenti, dan nota kredit sesudah gabungan G6-B;
-  di MongoDB asli: roll ditahan, serta jurnal ongkir saat server mati di tengah penolakan (baru di DB tiruan).
+* Uji milik unit ini di pohon gabungan akhir (memuat G2-C r3, G3-C r5, G4-A r4, G4-B r2): 125 lulus. Pada kode sebelumnya: uang muka 5 dari 5
+  gagal, harga pengganti 7 dari 7, mati di tengah 5 dari 5, urutan acak 21 dari 24, tahanan dan kabar 5 dari 8.
+* Tetangga di pohon yang sama, 8 berkas (ongkir dan truk retur, batal pesanan, koreksi sesudah retur, retur dua tahap): 126 lulus. Layar 20
+  berkas: 136 lulus. Sepuluh penjaga statis yang tersentuh: 0 pelanggaran.
+* MongoDB asli di pohon akhir: 15 pasangan bersamaan (tolak dan uang, koreksi dan retur, dua retur), 0 salah; server mati saat tolak, tolak
+  berongkir, kembali, tiba: lulus. Sebelum gabungan terakhir: 50 rangkaian acak, 65 pasangan, mati saat gudang, ganti, balik, dan peramban 1366/390 px: lulus.
+* **Belum diuji** sesudah gabungan terakhir: rangkaian acak dan mati saat gudang, ganti, balik di MongoDB asli; tutup sisa, uang muka PT,
+  posting terhenti, dan uji retur lama lainnya; peramban. Roll ditahan dan barang titipan retur ditolak baru diuji di DB tiruan.
 
 ## Dampak ke fitur lain
 * `POST /sales-returns` dan `/sales-returns-precheck*` tetap ada untuk aplikasi HP versi lama.
