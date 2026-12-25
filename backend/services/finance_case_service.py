@@ -616,6 +616,7 @@ async def _tahan_gagal(case_id: str, pesan: str) -> None:
 
 async def _resolve_claimed(case_id, case, pb, action, reason, payload, amount, intent, actor, entity_ids, *,
                            baru: bool, lanjutan_panel: bool = False):
+    from services import atomic_claim as _saga
     op = intent["op_id"]
     try:
         res = await acts.execute(action["code"], case, payload, actor, op_id=op)
@@ -626,7 +627,7 @@ async def _resolve_claimed(case_id, case, pb, action, reason, payload, amount, i
         if (baru or getattr(e, "cabut_niat", False)) and not tertulis:
             # Belum ada efek apa pun: niat dicabut, kasus kembali seperti sebelum diselesaikan.
             await db[COLL].update_one({"id": case_id}, {"$unset": {"resolution_intent": ""}})
-        else:
+        elif not _saga.sedang_dikunci(e.__cause__ or e):   # dokumen lain sedang dipakai = bukan ditolak: niatnya tetap, diteruskan penyapu berikutnya
             await _tahan_gagal(case_id, str(getattr(e, "detail", "") or e))
         if isinstance(e, acts.CaseConflict):
             raise HTTPException(status_code=409, detail=str(e)) from e
