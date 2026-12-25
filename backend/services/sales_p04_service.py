@@ -7,8 +7,10 @@ Keputusan pemilik 2026-10-11:
   DEC-04 BS tampil ke Sales sebagai pilihan terpisah; aturan grade per pelanggan diisi lewat form (belum ada data).
   DEC-13 tagihan mengikuti qty roll aktual yang dikirim (mesin pembulatan roll W2-REQ-09 sudah demikian).
 """
+from contextlib import nullcontext
 from typing import Any, Dict, List, Optional
 
+import penjaga_isian
 from db import db
 from core_utils import new_id, now_iso
 from domain_registry import grade_rank
@@ -161,12 +163,15 @@ async def save_rule(customer: Dict[str, Any], body: Dict[str, Any], actor: Dict[
     hist = {"at": rec["updated_at"], "by": rec["updated_by"],
             "before": ({**{k: cur.get(k) for k in keys}, "min_grade": _min_of(cur)} if cur else None),
             "after": {k: rec[k] for k in keys}}
-    await db.customer_grade_rules.update_one(
-        {"customer_id": customer["id"]},
-        {"$set": rec, "$unset": {"allowed_grades": ""},
-         "$setOnInsert": {"id": new_id("cgr"), "customer_id": customer["id"],
-                          "customer_name": customer.get("name", ""), "created_at": rec["updated_at"]},
-         "$push": {"history": {"$each": [hist], "$slice": -30}}}, upsert=True)
+    # G2-D — aturan lama (`allowed_grades`) sudah dibaca sebagai `min_grade` di atas, jadi daftar lamanya boleh dilepas
+    lepas = penjaga_isian.boleh("aturan lama dipindah ke min_grade") if cur.get("allowed_grades") else nullcontext()
+    with lepas:
+        await db.customer_grade_rules.update_one(
+            {"customer_id": customer["id"]},
+            {"$set": rec, "$unset": {"allowed_grades": ""},
+             "$setOnInsert": {"id": new_id("cgr"), "customer_id": customer["id"],
+                              "customer_name": customer.get("name", ""), "created_at": rec["updated_at"]},
+             "$push": {"history": {"$each": [hist], "$slice": -30}}}, upsert=True)
     return await get_rule(customer["id"])
 
 
