@@ -80,7 +80,7 @@ export default function Obrolan({ tipe, id, penuh = false, bolehTulis = true, ju
   const muat = useCallback(async () => {
     try {
       const j = await bacaObrolan(tipe, id);
-      setItems((lama) => gabung(lama || [], j.items));
+      setItems((lama) => gabung(lama || [], j.items || []));
       if (!sudahAda.current) setMasihAda(j.masih_ada);   // sesudahnya hanya "Pesan sebelumnya" yang mengubahnya
       sudahAda.current = true; setAsisten(j.asisten || null); setJudulRuang(j.judul || ""); setErr("");
     } catch (e) {

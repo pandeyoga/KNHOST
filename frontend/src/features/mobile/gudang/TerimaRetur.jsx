@@ -9,6 +9,8 @@ import { askConfirm } from "../../../services/confirmService";
 import { can } from "../../../config/roles";
 import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
+import PosisiRetur, { kalimatTiba } from "../../../components/PosisiRetur";
+import ReturnTimeline from "../../../components/ReturnTimeline";
 import SearchInput from "../../../components/SearchInput";
 import StatusBadge from "../../../components/StatusBadge";
 import { apiErrorText } from "../../../utils/apiError";
@@ -82,6 +84,7 @@ function Rincian({ awal, user, buka, onTutup }) {
         {rolls.length > 0 && <div className="mt-2"><Kemajuan sudah={sampai.length} total={rolls.length} satuan="roll" testId="hp-retur-kemajuan" /></div>}
       </KartuKerja>
       {sampai.length < rolls.length && kerja.gudang.length > 1 && <PilihGudang label="Diterima di gudang" nilai={kerja.id} onPilih={kerja.pilih} gudang={kerja.gudang} testId="hp-retur-gudang" />}
+      <PosisiRetur posisi={r.posisi} />
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-retur-galat" />
       {tanpaNomor(r).length > 0 && (
         <div className="m-card space-y-3 p-3" data-testid="hp-retur-tanpa-nomor"><p className="kn-hp-info">{kalimatTanpaNomor(r)}</p>
@@ -104,6 +107,7 @@ function Rincian({ awal, user, buka, onTutup }) {
         </div>}
       </Keadaan>
       {rolls.length > 0 && sampai.length === rolls.length && <p className="notice-bar success" data-testid="hp-retur-lengkap">Semua roll sudah di gudang. Berikutnya petugas mutu yang memeriksa.</p>}
+      {m.data && <ReturnTimeline ret={r} ringkas posisi={false} />}
     </Subhalaman>
   );
 }
@@ -129,7 +133,7 @@ export default function TerimaRetur({ user, buka, muatan, selesaiMuatan }) {
             const rolls = rollRetur(r).filter((x) => !LEWAT.includes(x.tahap)); const ada = rolls.filter(sudahDiGudang).length;
             return (
               <KartuKerja key={r.id} testId={`hp-retur-${r.id}`} className={daftar.segar(r.id)} judul={r.customer_name} pt={r.entity_id}
-                keterangan={[rolls.length > 0 && `${rolls.length} roll ${r.items?.[0]?.product_name || ""}`, tanpaNomor(r).length > 0 && kalimatTanpaNomor(r), [r.number, r.order_number].filter(Boolean).join(" · "), r.items?.[0]?.reason]}
+                keterangan={[rolls.length > 0 && `${rolls.length} roll ${r.items?.[0]?.product_name || ""}`, tanpaNomor(r).length > 0 && kalimatTanpaNomor(r), [r.number, r.order_number].filter(Boolean).join(" · "), r.items?.[0]?.reason, [r.posisi?.teks, kalimatTiba(r.posisi)].filter(Boolean).join(". ")]}
                 aksi={ditunggu(r) ? <Button jenis="utama" className="btn-touch" onClick={() => setPilih(r)} testId={`hp-retur-terima-${r.id}`}>Terima</Button> : null}
                 onBuka={ditunggu(r) ? undefined : () => setPilih(r)}>
                 {ada > 0 && <Kemajuan sudah={ada} total={rolls.length} satuan="roll" />}

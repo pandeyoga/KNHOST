@@ -1,7 +1,6 @@
 /**
- * ReturnTimelinePanel — L08 LN-081 · satu timeline kasus retur dengan jalur terpisah:
- * izin · perjalanan masuk (scan berdokumen) · QC per roll · disposisi stok · uang ·
- * pengiriman pengganti. Lokasi roll hanya berubah lewat scan Terima / Kirim / Tiba.
+ * ReturnTimelinePanel — L08 LN-081 · pindai Terima / Kirim / Tiba dan keadaan tiap roll. Lokasi roll hanya berubah lewat pindai.
+ * Kejadiannya tampil di satu linimasa (`components/ReturnTimeline`, tab Riwayat); di sini tidak diulang (G4-B).
  */
 import { useCallback, useEffect, useState } from "react";
 import axios, { API } from "../../services/apiClient";
@@ -14,23 +13,12 @@ import { Panel } from "../../components/DetailParts";
 import { formatQty } from "../../utils/formatters";
 import { isQc2 } from "./returns/qc2Labels";
 
-const LANE_COLOR = {
-  approval: "#6B219A", inbound: "#0058CC", qc: "#A05000",
-  disposition: "#15803D", settlement: "#B42318", replacement: "#5B6472",
-};
 const SCAN_STAGES = [
   { value: "received", label: "Terima di gudang" },
   { value: "dispatched", label: "Kirim ke gudang lain (dalam perjalanan)" },
   { value: "arrived", label: "Tiba di gudang tujuan" },
 ];
 const OPEN = ["pending_approval", "approved", "inspecting", "inspected"];
-
-function stamp(iso) {
-  if (!iso) return "";
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? String(iso).slice(0, 16)
-    : d.toLocaleString("id-ID", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
-}
 
 function ScanForm({ ret, warehouses, onDone }) {
   const [stage, setStage] = useState("received");
@@ -85,28 +73,6 @@ function ScanForm({ ret, warehouses, onDone }) {
         </button>
       </div>
     </form>
-  );
-}
-
-function LaneTimeline({ lanes, events }) {
-  if (!events.length) return <p className="text-[11px] text-[#8E8E93]">Belum ada kejadian.</p>;
-  return (
-    <ol className="relative ml-2 border-l border-[#E1E4EA]" data-testid="return-timeline-events">
-      {events.map((e, i) => (
-        <li key={i} className="mb-2 ml-3" data-testid={`timeline-event-${e.lane}-${i}`}>
-          <span className="absolute -left-[5px] mt-1 h-2.5 w-2.5 rounded-full" style={{ background: LANE_COLOR[e.lane] }} />
-          <div className="flex flex-wrap items-baseline gap-x-2 text-[11.5px]">
-            <span className="rounded px-1.5 text-[9.5px] font-bold uppercase tracking-wide text-white" style={{ background: LANE_COLOR[e.lane] }}>
-              {lanes[e.lane]}
-            </span>
-            <span className="font-semibold text-[#1C1C1E]">{e.title}</span>
-            {e.doc_no && <span className="font-mono text-[10.5px] text-[#0058CC]">{e.doc_no}</span>}
-            <span className="text-[10.5px] text-[#8E8E93]">{stamp(e.at)}{e.by ? ` · ${e.by}` : ""}</span>
-          </div>
-          {e.detail && <p className="text-[10.5px] text-[#5B6472]">{e.detail}</p>}
-        </li>
-      ))}
-    </ol>
   );
 }
 
@@ -182,7 +148,6 @@ export default function ReturnTimelinePanel({ ret, canEdit = false, onChanged })
         {data && <UnitSummary summary={data.summary} />}
         {canScan && <ScanForm ret={ret} warehouses={warehouses} onDone={() => { load(); onChanged?.(); }} />}
         {data && <RollTable rolls={data.rolls} />}
-        {data && <LaneTimeline lanes={data.lanes} events={data.events} />}
       </div>
     </Panel>
   );
