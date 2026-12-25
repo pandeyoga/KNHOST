@@ -316,7 +316,8 @@ async def test_BSK6_U11_isi_kekurangan(klien, db, siap):
     n_a2, n_bs2 = await _roll(db, [a2, bs2])
     assert (n_a2["status"], n_bs2["status"], n_bs2.get("length_reservations")) == ("available", "available", None)
     assert await bos.fulfill_from_stock(so_bs, pid, 20, "Admin Uji") == 20.0
-    assert await bos.fulfill_from_stock(so_reg, pid, 30, "Admin Uji") == 30.0
+    # stok bebas selalu masuk ke Pending tertua: begitu Pesanan BS diisi, kekurangan pesanan reguler terisi sendiri dari A2
+    assert await bos.fulfill_from_stock(so_reg, pid, 30, "Admin Uji") == 0.0
     n_a2, n_bs2 = await _roll(db, [a2, bs2])
     assert (_dipesan(n_bs2, so_bs), _dipesan(n_a2, so_reg)) == (20.0, 30.0)
     assert (_dipesan(n_bs2, so_reg), _dipesan(n_a2, so_bs)) == (0.0, 0.0)

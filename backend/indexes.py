@@ -718,7 +718,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
     # G5-D — koleksi yang belum punya indeks sendiri: pencarian jurnal gagalnya berjalan di setiap layar
     "contra_bons": [[("gl_status", A)]],
     "interco_transactions": [[("gl_status", A)], [("gl_status_batal", A)], [("gl_status_adj", A)]],
-    "interco_returns": [[("gl_status", A)]],
+    "interco_returns": [[("gl_status", A)], [("gl_status_batal", A)]],
     "fin_depreciation_entries": [[("gl_status", A)]],
     # PK-20 — kas dicari per rujukan dokumen induknya (`cash_ledger.create_cash`); id kas tetap dijaga `uq_id`.
     "cash_transactions": [

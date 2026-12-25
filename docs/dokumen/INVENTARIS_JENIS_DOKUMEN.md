@@ -19,7 +19,7 @@ Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu e
 | `amd` | Amandemen dokumen | Penjualan | `doc_amendments` | — | Ditunda (akan dicetak): Amandemen dokumen dikirim ke pelanggan lewat nota kredit/debit yang lahir darinya; naskah amandemen sendiri belum dirancang. (N3 tahap lanjut) |
 | `sret` | Retur penjualan | Penjualan | `sales_returns` | `sales_return` — Nota Retur Jual | Dapat diedit |
 | `cn_retur` | Nota kredit retur | Penjualan | `credit_notes` | `credit_note` — Nota Kredit / Debit Penjualan | Dapat diedit |
-| `scr` | Pemakaian saldo kredit pelanggan | Penjualan | `store_credit_redemptions` | — | Tidak dicetak: Pemakaian saldo kredit pelanggan: catatan internal, tampil di rekening koran. |
+| `scr` | Pemakaian saldo pelanggan | Penjualan | `store_credit_redemptions` | — | Tidak dicetak: Pemakaian saldo pelanggan: catatan internal, tampil di rekening koran. |
 | `cf` | Masukan pelanggan | Penjualan | `customer_feedbacks` | — | Tidak dicetak: Masukan pelanggan: catatan internal CRM. |
 | `pin` | Permintaan internal | Penjualan | `internal_requests` | — | Tidak dicetak: Permintaan internal antar-PT: catatan internal; dokumen cetaknya adalah transaksi antar-PT. |
 | `sord` | Pesanan khusus | Penjualan | `special_orders` | `special_order` — Pesanan Khusus | Dapat diedit |
