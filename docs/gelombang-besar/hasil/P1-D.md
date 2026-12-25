@@ -20,7 +20,8 @@ Status: selesai dikerjakan, menunggu ulasan. Cabang `kerja/P1-D`, dasar `a96a887
 - `verify_jendela_aman.py` (usul INV-UI-17): jendela tidak menutup sebelum hasilnya diketahui.
 
 ## Bukti
-- Uji gagal dulu di tiap butir kecuali angka pada pesan server (S-5): ujinya ditulis sesudah kodenya.
+- Uji gagal dulu, kecuali: angka pada pesan server (S-5) dan sisi layar S-12 ditulis bersama atau sesudah kodenya; S-9 dan S-14 tidak
+  punya bukti merah yang bersih.
 - Layar: 191 lulus (semua uji P1-D, `mobileShell`, `audit2G2`, `f15SamplePayment`); tetangga 5 berkas 54 lulus sesudah satu uji
   disesuaikan: `latihS2TagihanAmbang` "1000" → "1.000", akibat S-4c.
 - Server: arti angka 57, pesan jumlah roll 4, pesan angka 11, warna pesanan khusus 7 (6 merah di kode lama); tetangga arti angka 103.
@@ -28,6 +29,7 @@ Status: selesai dikerjakan, menunggu ulasan. Cabang `kerja/P1-D`, dasar `a96a887
 - Peramban, HP 390 dan komputer, akun sales: cari "denim", isi 1.400,5 lalu 233,37, keranjang sampai langkah 3 (Rp 9.568.170 cocok),
   penagihan, janji bayar, pesanan khusus. Tanpa galat konsol. Dari sini ditemukan dan dibetulkan: tombol "Maksudnya 1,4" tidak bisa
   ditekan dan kotak jumlah terdesak di HP (dicek ulang di peramban, HP dan komputer).
+- Sesudah menggabung cabang bersama: 23 uji layar dan 3 pemeriksa hijau; uji server tidak diulang.
 - **Belum diuji**: ±120 uji layar tetangga lain, `gate.sh`, tombol "Buat pesanan" sampai tersimpan, layar gudang dan keuangan di peramban.
 
 ## Keputusan bawaan (bisa diubah pemilik)
