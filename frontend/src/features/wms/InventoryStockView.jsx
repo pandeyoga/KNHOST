@@ -18,7 +18,7 @@ import SearchInput from "../../components/SearchInput";
 import { useState, useMemo } from "react";
 import useFocusDoc from "../../hooks/useFocusDoc";
 import RollJourneyPopup from "./RollJourneyPopup";
-import { Plus, RefreshCw, PackagePlus } from "lucide-react";
+import { Plus, RefreshCw } from "lucide-react";
 import { parseDecimal } from "../../utils/decimalInput";
 import axios, { API } from "../../services/apiClient";
 import { can } from "../../config/roles";
@@ -225,8 +225,8 @@ export default function InventoryStockView({ warehouses = [], entities = [], sel
       await fetchBalances();
       rollsPaged.refresh();
       setError("");
-      notifySuccess("Pegging dilepas", `Roll ${roll.roll_no || "ini"} kembali tersedia untuk semua pesanan.`);
-    } catch (e) { setError(apiErrorText(e, "Gagal melepas pegging roll.")); }
+      notifySuccess("Patokan dilepas", `Roll ${roll.roll_no || "ini"} kembali tersedia untuk semua pesanan.`);
+    } catch (e) { setError(apiErrorText(e, "Gagal melepas patokan roll.")); }
     finally { setPegBusyId(null); }
   };
 
@@ -275,8 +275,7 @@ export default function InventoryStockView({ warehouses = [], entities = [], sel
 
       {balancesTotal.truncated && (
         <div data-testid="inventory-truncated-warning" className="rounded-lg bg-kn-warning-soft px-3 py-1.5 text-fs-12 text-kn-warning-text">
-          Kartu ringkasan hanya menjumlahkan {balances.length.toLocaleString("id-ID")} dari {balancesTotal.total.toLocaleString("id-ID")} segmen stok
-          — persempit dengan filter gudang/entitas untuk angka yang lengkap.
+          Angka di atas baru menjumlahkan {formatQty(balances.length)} dari {formatQty(balancesTotal.total)} baris stok. Pilih gudang untuk angka yang lengkap.
         </div>
       )}
       <InventorySummaryCards
@@ -284,7 +283,7 @@ export default function InventoryStockView({ warehouses = [], entities = [], sel
         availByUnit={availByUnit}
         reservedByUnit={reservedByUnit}
         lowCount={lowCount}
-        lowHint={lowSummary ? `produk · tersedia < ${formatQty(lowSummary.threshold)} · seluruh badan usaha` : ""}
+        lowHint={lowSummary ? `barang di bawah ${formatQty(lowSummary.threshold)}, semua PT` : ""}
         availHint={lowSummary?.available_label || ""}
       />
 
@@ -345,13 +344,12 @@ export default function InventoryStockView({ warehouses = [], entities = [], sel
       <FormModal
         open={showStockForm}
         onClose={() => { setShowStockForm(false); setStockFormError(""); }}
-        title="Tambah Stok Awal (Roll)"
-        subtitle="Catat roll yang sudah ada di gudang tanpa lewat pesanan pembelian"
-        icon={PackagePlus}
+        title="Tambah stok awal"
+        subtitle="Roll yang sudah ada di gudang tanpa lewat pembelian"
         size="lg"
         testId="stock-form"
         onSubmit={handleAddInitialStock}
-        submitLabel="Simpan Roll"
+        submitLabel="Simpan roll"
         submitTestId="submit-stock-button"
         cancelTestId="close-stock-form"
         busy={submitting}

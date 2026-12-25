@@ -43,13 +43,13 @@ export function RollHoldControl({ roll, onChanged, size = "sm" }) {
         title={`${isHold ? "Tahan roll" : "Lepas tahanan roll"} ${roll.roll_no || ""}`.trim()}
         onSubmit={submit} submitDisabled={text.trim().length < 5} submitTestId={`roll-${mode}-submit`}
         submitLabel={busy ? "…" : isHold ? "Tahan roll" : "Lepas tahanan"}>
-        <p className="mb-2 text-[11.5px] text-[#6B6B73]" data-testid="roll-hold-dialog-info">
+        <p className="mb-2 text-fs-12 text-kn-text-2" data-testid="roll-hold-dialog-info">
           {isHold
             ? "Roll akan berstatus Diblokir: tidak tersedia untuk dijual/dialokasikan dan keputusan QC tertahan sampai dilepas."
             : `Alasan ditahan: ${roll.hold?.reason || roll.inspection?.hold?.reason || "—"}. Roll kembali ke status ${roll.hold?.prev_status || roll.status}.`}
         </p>
         {isHold && open && <div className="mb-2"><JanjiTerdampak alamat={`/inventory/rolls/${roll.id}/janji-terdampak`} testId="roll-hold-janji" /></div>}
-        <textarea data-testid="roll-hold-reason-input" className="field w-full text-[12px]" rows={3}
+        <textarea data-testid="roll-hold-reason-input" className="field w-full text-fs-12" rows={3}
           placeholder={isHold ? "Alasan menahan (wajib)" : "Catatan pelepasan (wajib)"}
           value={text} onChange={(e) => setText(e.target.value)} />
       </FormModal>

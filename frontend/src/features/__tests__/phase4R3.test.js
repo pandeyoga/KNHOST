@@ -236,7 +236,7 @@ describe("L-02/L-07 — kepala, tab & tabel baku", () => {
       lines: [{ qty_sent: 5 }], cost_estimate: 1000, status: "draft", created_at: "2026-10-20" }], counts: { draft: 1 } } });
     await mount(<RepairOrdersView currentUser={{ permissions: {} }} />);
     await act(async () => { await new Promise((r) => setTimeout(r, 250)); });
-    expect(q("repair-header").classList.contains("view-header")).toBe(true);
+    expect(q("repair-header").classList.contains("kn-toolbar")).toBe(true);   // G7-L3 — bilah satu baris
     // Pola UI 16 Nov — status = dropdown (dulu FilterChips).
     expect(q("repair-tab").value).toBe("");   // "Semua" terpilih (kunci kosong)
     expect([...q("repair-tab").options].some((o) => o.value === "draft")).toBe(true);
@@ -246,7 +246,7 @@ describe("L-02/L-07 — kepala, tab & tabel baku", () => {
     axios.get.mockImplementation((url) => Promise.resolve({ data: url.includes("inbound") ? [{ id: "e1", sku: "K1", product_name: "Katun",
       po_number: "PO-1", expected_qty: 10, received_qty: 8, unit: "yard", escalation: { reason: "kurang", escalated_by: "a", escalated_at: "2026-10-20T00:00:00Z" } }] : [] }));
     await mount(<EscalationManagement user={{}} />);
-    expect(q("escalation-header").classList.contains("view-header")).toBe(true);
+    expect(q("escalation-header").classList.contains("kn-toolbar")).toBe(true);   // G7-L3 — bilah satu baris
     expect([...q("filter-type").options].some((o) => o.value === "inbound")).toBe(true);   // jenis = dropdown
     await act(async () => { q("resolve-task-e1").click(); });
     expect(isFormModal("escalation-resolve-modal")).toBe(true);

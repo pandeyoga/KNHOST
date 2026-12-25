@@ -16,7 +16,7 @@
  * Semua angka & tanda dari server (`movement_report_service`) — layar tidak menjumlah mutasi sendiri.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowRight, FileSpreadsheet, History } from "lucide-react";
+import { AlertTriangle, ArrowRight, FileSpreadsheet } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatDate, formatDateTime, todayWib } from "../../../utils/formatters";
@@ -25,10 +25,12 @@ import { qtyDualRootCsvColumns } from "../../../utils/qtyDualCsv";
 import { fileNameFromDisposition } from "../../../utils/exportSpec";
 import DetailModal from "../../../components/DetailModal";
 import KNSelect from "../../../components/KNSelect";
-import KNDatePicker from "../../../components/KNDatePicker";
+import Button from "../../../components/Button";
+import DateRangeFilter from "../../../components/DateRangeFilter";
+import ListToolbar from "../../../components/ListToolbar";
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import ErrorNotice from "../../../components/ErrorNotice";
 import ExportMenu from "../../../components/ExportMenu";
-import EmptyState, { listStateKind } from "../../../components/EmptyState";
 import QtyDual, { rollsText } from "../../../components/QtyDual";
 import DocLink from "../../documents/preview/DocLink";
 import { useLive, LIVE_HEAVY_MIN_MS } from "../../../hooks/useLive";
@@ -58,11 +60,11 @@ async function muatBaris(params, jumlah) {
 }
 export const ARAH_OPTIONS = [
   { value: "", label: "Semua arah" }, { value: "masuk", label: "Masuk" }, { value: "keluar", label: "Keluar" },
-  { value: "pindah", label: "Pindah (saldo tetap)" }, { value: "non_fisik", label: "Pencatatan (reservasi, tahan, QC)" },
+  { value: "pindah", label: "Pindah, saldo tetap" }, { value: "non_fisik", label: "Pencatatan saja" },
 ];
 const PER_OPTIONS = [
-  { value: "produk", label: "Ringkasan per produk" }, { value: "gudang", label: "Ringkasan per gudang" },
-  { value: "lot", label: "Ringkasan per lot" },
+  { value: "produk", label: "Per barang" }, { value: "gudang", label: "Per gudang" },
+  { value: "lot", label: "Per lot" },
 ];
 /** Awal bulan berjalan WIB (`YYYY-MM-01`). */
 export const awalBulanWib = () => `${todayWib().slice(0, 8)}01`;
@@ -104,156 +106,84 @@ function saveBlob(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** Tombol "Muat berikutnya" di kaki tabel (halaman berikutnya dimuat server). */
+const Berikutnya = ({ sibuk, onClick, testId, teks }) => (
+  <div className="mt-2 text-center">
+    <Button kecil testId={testId} disabled={sibuk} onClick={onClick}>{sibuk ? "Memuat…" : teks}</Button>
+  </div>
+);
+const Kosong = () => <span className="text-kn-text-2">Tidak ada</span>;
+const beda = (v) => Math.abs(Number(v) || 0) > 0.01;
+
 function SummaryTable({ data, jumlah, loading, error, onRetry, per, selected, onSelect, onMore, moreBusy }) {
   const rows = data?.rows || [];
-  const kind = listStateKind({ loading, error, count: rows.length });
-  const cols = 10 + (per === "gudang" || per === "lot" ? 1 : 0);
+  const kunci = (r) => `${r.product_id}|${r.warehouse_id || ""}|${r.lot || ""}`;
+  // Kolom yang jarang berisi hanya tampil bila ada barisnya yang berisi: satu baris per produk tetap muat.
+  const ada = (k) => rows.some((r) => beda(r[k]));
   return (
-    <div className="overflow-x-auto rounded-xl border border-kn-divider bg-white" data-testid="mutasi-ringkasan">
-      <table className="data-table">
-        <thead>
-          <tr>
-            <th>Produk</th>
-            {per === "gudang" && <th>Gudang</th>}
-            {per === "lot" && <th>Lot</th>}
-            <th className="text-right">Saldo awal</th>
-            <th className="text-right">Masuk</th>
-            <th className="text-right">Keluar</th>
-            <th className="text-right" title="Pindah rak/potong — tidak mengubah saldo">Pindah</th>
-            <th className="text-right" title="Roll pindah ke/dari varian grade lain (ganti grade) — stok gudang tetap">Ganti varian</th>
-            <th className="text-right">Saldo akhir</th>
-            <th className="text-right" title="Barang di jalan (roll berstatus transit) — tidak termasuk saldo">Dalam perjalanan</th>
-            <th className="text-right" title="Saldo menurut seluruh mutasi dikurangi roll fisik sekarang">Selisih buku</th>
-            <th aria-label="Kartu stok" />
-          </tr>
-        </thead>
-        <tbody>
-          {kind && <EmptyState asRow colSpan={cols} kind={kind} what="mutasi di periode ini" error={error}
-            onRetry={onRetry} icon={History} testId="mutasi-ringkasan-state" />}
-          {rows.map((r, i) => {
-            const aktif = selected && selected.product_id === r.product_id
-              && (selected.warehouse_id || "") === (r.warehouse_id || "") && (selected.lot || "") === (r.lot || "");
-            const selisih = Math.abs(Number(r.selisih_buku) || 0) > 0.01;
-            return (
-              <tr key={`${r.product_id}|${r.warehouse_id || ""}|${r.lot || ""}`} data-testid={`mutasi-ringkasan-${i}`}
-                className={`cursor-pointer ${aktif ? "bg-kn-action-soft" : ""}`} onClick={() => onSelect(r)}>
-                <td>
-                  <p className="font-semibold text-kn-text">{r.sku || "Produk tanpa SKU"}</p>
-                  <p className="text-fs-12 text-kn-text-2">{r.product_name}</p>
-                </td>
-                {per === "gudang" && <td>{r.warehouse_name}</td>}
-                {per === "lot" && <td className="font-mono" data-testid={`mutasi-ringkasan-lot-${i}`}>{teksLot(r.lot, r.lot_label) || "Tanpa lot"}</td>}
-                <td className="qty text-right"><QtyDual rolls={r.roll_awal} measure={r.saldo_awal} unit={r.unit} /></td>
-                <td className="qty text-right text-kn-success-text">{signed(r.masuk)}</td>
-                <td className="qty text-right text-kn-danger-text">{r.keluar ? `−${formatQty(r.keluar)}` : "0"}</td>
-                <td className="qty text-right text-kn-text-2">{formatQty(r.pindah)}</td>
-                <td className="qty text-right text-kn-text-2" data-testid={`mutasi-ringkasan-varian-${i}`}>{signed(r.ganti_varian || 0)}</td>
-                <td className="qty text-right font-semibold" data-testid={`mutasi-ringkasan-akhir-${i}`}>
-                  <QtyDual rolls={r.roll_akhir} measure={r.saldo_akhir} unit={r.unit} />
-                </td>
-                <td className="qty text-right">{formatQty(r.dalam_perjalanan)}</td>
-                <td className={`qty text-right ${selisih ? "font-semibold text-kn-warning-text" : "text-kn-text-2"}`}
-                  data-testid={`mutasi-ringkasan-selisih-${i}`}>
-                  {selisih && <AlertTriangle size={12} className="mr-1 inline" aria-hidden="true" />}
-                  {formatQty(r.selisih_buku)}
-                </td>
-                <td>
-                  <button type="button" className="link-button" data-testid={`mutasi-kartu-${i}`}
-                    onClick={(e) => { e.stopPropagation(); onSelect(r); }}>Kartu stok</button>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      {data?.lanjut && rows.length > 0 && (
-        <div className="border-t border-kn-divider p-2 text-center">
-          <button type="button" className="secondary-button btn-sm" data-testid="mutasi-ringkasan-berikutnya"
-            disabled={moreBusy} onClick={onMore}>
-            {moreBusy ? "Memuat…" : `Muat berikutnya (${formatQty(rows.length)}${jumlah === null ? "" : ` dari ${formatQty(jumlah)}`})`}
-          </button>
-        </div>
-      )}
-    </div>
+    <ResponsiveTable testId="mutasi-ringkasan" rows={rows} rowKey={kunci} rowTestId={(r, i) => `mutasi-ringkasan-${i}`} loading={loading}
+      error={error} onRetry={onRetry} what="mutasi" empty="Tidak ada mutasi di periode ini." onRowClick={onSelect}
+      activeKey={selected ? kunci(selected) : undefined}
+      footer={data?.lanjut && rows.length > 0 ? (
+        <Berikutnya testId="mutasi-ringkasan-berikutnya" sibuk={moreBusy} onClick={onMore}
+          teks={`Muat berikutnya (${formatQty(rows.length)}${jumlah === null ? "" : ` dari ${formatQty(jumlah)}`})`} />) : null}
+      columns={[
+        { key: "sku", header: "Barang", mobile: "title", lebar: 220,
+          render: (r) => <span title={`${r.sku || "Tanpa SKU"} · ${r.product_name || ""}`}><b>{r.sku || "Tanpa SKU"}</b> <span className="text-kn-text-2">{r.product_name}</span></span> },
+        per === "gudang" && { key: "warehouse_name", header: "Gudang", mobile: "subtitle", lebar: 160 },
+        per === "lot" && { key: "lot", header: "Lot", mobile: "subtitle", lebar: 200,
+          render: (r, i) => <span data-testid={`mutasi-ringkasan-lot-${i}`}>{teksLot(r.lot, r.lot_label) || "Tanpa lot"}</span> },
+        { key: "saldo_awal", header: "Saldo awal", align: "right", render: (r) => <QtyDual rolls={r.roll_awal} measure={r.saldo_awal} unit={r.unit} /> },
+        { key: "masuk", header: "Masuk", align: "right", render: (r) => <span className="text-kn-success-text">{signed(r.masuk)}</span> },
+        { key: "keluar", header: "Keluar", align: "right", render: (r) => <span className="text-kn-danger-text">{r.keluar ? `−${formatQty(r.keluar)}` : "0"}</span> },
+        ada("pindah") && { key: "pindah", header: <span title="Pindah rak atau potong, saldo tetap">Pindah</span>, mobileLabel: "Pindah", align: "right", render: (r) => formatQty(r.pindah) },
+        ada("ganti_varian") && { key: "ganti_varian", header: <span title="Roll ganti grade, stok gudang tetap">Ganti grade</span>, mobileLabel: "Ganti grade", align: "right",
+          render: (r, i) => <span data-testid={`mutasi-ringkasan-varian-${i}`}>{signed(r.ganti_varian || 0)}</span> },
+        { key: "saldo_akhir", header: "Saldo akhir", align: "right", mobile: "amount",
+          render: (r, i) => <b data-testid={`mutasi-ringkasan-akhir-${i}`}><QtyDual rolls={r.roll_akhir} measure={r.saldo_akhir} unit={r.unit} /></b> },
+        ada("dalam_perjalanan") && { key: "dalam_perjalanan", header: <span title="Belum termasuk saldo">Di jalan</span>, mobileLabel: "Di jalan", align: "right", render: (r) => formatQty(r.dalam_perjalanan) },
+        ada("selisih_buku") && { key: "selisih_buku", header: <span title="Saldo menurut mutasi dikurangi roll yang ada sekarang">Selisih</span>, mobileLabel: "Selisih", align: "right",
+          render: (r, i) => <span data-testid={`mutasi-ringkasan-selisih-${i}`} className={beda(r.selisih_buku) ? "font-semibold text-kn-warning-text" : ""}>{formatQty(r.selisih_buku)}</span> },
+      ].filter(Boolean)}
+      actions={(r) => <Button jenis="teks" kecil testId={`mutasi-kartu-${rows.indexOf(r)}`} onClick={() => onSelect(r)}>Kartu stok</Button>} />
   );
 }
 
 function RowsTable({ rows, total, loading, error, onRetry, filtered, onReset, onMore, moreBusy, perms, types }) {
-  const kind = listStateKind({ loading, error, count: rows.length, filtered });
   return (
-    <div className="overflow-x-auto rounded-xl border border-kn-divider bg-white" data-testid="mutasi-rincian">
-      <table className="data-table">
-        <thead>
-          <tr>
-            <th>Waktu</th>
-            <th>Jenis</th>
-            <th>Dokumen</th>
-            <th>Produk · roll · lot</th>
-            <th className="text-right">Qty</th>
-            <th>Asal → tujuan</th>
-            <th>Pelaku</th>
-          </tr>
-        </thead>
-        <tbody>
-          {kind && <EmptyState asRow colSpan={7} kind={kind} what="mutasi" error={error} onRetry={onRetry}
-            onReset={onReset} icon={History} testId="mutasi-rincian-state" />}
-          {rows.map((m) => {
-            const tone = movTone(m.ganti_varian ? "pindah" : (m.arah || types[m.movement_type]?.arah));
-            const lot = m.lot ? `lot ${teksLot(m.lot, m.lot_label)}` : "";
-            return (
-              <tr key={m.id} data-testid={`mutasi-row-${m.id}`}>
-                <td className="whitespace-nowrap">
-                  <p className="text-fs-12">{formatDateTime(m.timestamp)}</p>
-                  {m.tanggal && <p className="text-fs-12 text-kn-text-2">buku {formatDate(m.tanggal)}</p>}
-                </td>
-                <td>
-                  <span className={`inline-flex items-center gap-1.5 font-semibold ${tone.color}`}
-                    data-testid={`mutasi-row-jenis-${m.id}`} data-movement-type={m.movement_type}>
-                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${tone.dot}`} aria-hidden="true" />
-                    {m.label}
-                  </span>
-                  {!m.fisik && <p className="text-fs-12 text-kn-text-2">tidak mengubah saldo</p>}
-                  {m.ganti_varian && <p className="text-fs-12 text-kn-text-2" data-testid={`mutasi-row-varian-${m.id}`}>
-                    pindah varian grade — stok gudang tetap</p>}
-                  <CounterpartyBadge movement={m} className="mt-0.5" />
-                </td>
-                <td data-testid={`mutasi-row-dok-${m.id}`}>
-                  {m.dokumen ? (
-                    <DocLink docType={m.dokumen_link?.doc_type} docId={m.dokumen_link?.doc_id} number={m.dokumen}
-                      link={m.dokumen_link} perms={perms} testId={`mutasi-row-doklink-${m.id}`}
-                      className={m.dokumen_hilang ? "italic text-kn-warning-text" : ""} />
-                  ) : <span className="text-kn-text-2">—</span>}
-                </td>
-                <td>
-                  <p className="font-semibold">{m.sku || "Produk di luar daftar"}</p>
-                  <p className="text-fs-12 text-kn-text-2">{[m.roll_no, lot, m.warehouse_name].filter(Boolean).join(" · ") || "—"}</p>
-                </td>
-                <td className={`qty text-right font-semibold ${Number(m.quantity) < 0 ? "text-kn-danger-text" : "text-kn-success-text"}`}>
-                  {signed(m.quantity)} {m.unit}
-                  {rollsText(m.qty_rolls) && <span className="ml-1 text-fs-12 font-normal text-kn-text-2">· {rollsText(m.qty_rolls)}</span>}
-                </td>
-                <td>
-                  {m.dari || m.ke ? (
-                    <span className="inline-flex flex-wrap items-center gap-1 text-fs-12">
-                      <span>{m.dari || "—"}</span><ArrowRight size={12} aria-hidden="true" /><span>{m.ke || "—"}</span>
-                    </span>
-                  ) : <span className="text-kn-text-2">—</span>}
-                </td>
-                <td className="text-fs-12">{m.pelaku || "—"}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      {rows.length < total && (
-        <div className="border-t border-kn-divider p-2 text-center">
-          <button type="button" className="secondary-button btn-sm" data-testid="mutasi-muat-berikutnya"
-            disabled={moreBusy} onClick={onMore}>
-            {moreBusy ? "Memuat…" : `Muat berikutnya (${formatQty(rows.length)} dari ${formatQty(total)})`}
-          </button>
-        </div>
-      )}
-    </div>
+    <ResponsiveTable testId="mutasi-rincian" rows={rows} rowKey="id" rowTestId={(m) => `mutasi-row-${m.id}`} loading={loading} error={error}
+      onRetry={onRetry} filtered={filtered} onReset={onReset} what="mutasi" empty="Belum ada mutasi." cardFields={3}
+      footer={rows.length < total ? (
+        <Berikutnya testId="mutasi-muat-berikutnya" sibuk={moreBusy} onClick={onMore} teks={`Muat berikutnya (${formatQty(rows.length)} dari ${formatQty(total)})`} />) : null}
+      columns={[
+        { key: "timestamp", header: "Waktu", mobile: "subtitle",
+          render: (m) => <span title={m.tanggal ? `Tanggal buku ${formatDate(m.tanggal)}` : undefined}>{formatDateTime(m.timestamp)}</span> },
+        { key: "label", header: "Jenis", mobile: "badge", lebar: 190, render: (m) => {
+          const tone = movTone(m.ganti_varian ? "pindah" : (m.arah || types[m.movement_type]?.arah));
+          return (
+            <span className="inline-flex items-center gap-1.5" title={m.fisik ? undefined : "Tidak mengubah saldo"}>
+              <span className={`font-semibold ${tone.color}`} data-testid={`mutasi-row-jenis-${m.id}`} data-movement-type={m.movement_type}>{m.label}</span>
+              {m.ganti_varian && <span className="text-kn-text-2" data-testid={`mutasi-row-varian-${m.id}`}>stok gudang tetap</span>}
+              <CounterpartyBadge movement={m} />
+            </span>
+          );
+        } },
+        { key: "dokumen", header: "Dokumen", render: (m) => (
+          <span data-testid={`mutasi-row-dok-${m.id}`}>
+            {m.dokumen ? (
+              <DocLink docType={m.dokumen_link?.doc_type} docId={m.dokumen_link?.doc_id} number={m.dokumen} link={m.dokumen_link} perms={perms}
+                testId={`mutasi-row-doklink-${m.id}`} className={m.dokumen_hilang ? "italic text-kn-warning-text" : ""} />
+            ) : <Kosong />}
+          </span>) },
+        { key: "sku", header: "Barang", mobile: "title", lebar: 150, render: (m) => <b title={m.product_name || undefined}>{m.sku || "Barang di luar daftar"}</b> },
+        { key: "roll_no", header: "Roll dan lot", lebar: 190, render: (m) => [m.roll_no, m.lot ? `lot ${teksLot(m.lot, m.lot_label)}` : ""].filter(Boolean).join(", ") || <Kosong /> },
+        { key: "quantity", header: "Jumlah", align: "right", mobile: "amount", render: (m) => (
+          <b className={Number(m.quantity) < 0 ? "text-kn-danger-text" : "text-kn-success-text"} title={rollsText(m.qty_rolls) || undefined}>{signed(m.quantity)} {m.unit}</b>) },
+        { key: "dari", header: "Dari dan ke", lebar: 200, render: (m) => (m.dari || m.ke
+          ? <span className="inline-flex items-center gap-1">{m.dari || "luar"}<ArrowRight size={12} aria-label="ke" />{m.ke || "luar"}</span>
+          : m.warehouse_name || <Kosong />) },
+        { key: "pelaku", header: "Oleh", lebar: 120, render: (m) => m.pelaku || "Sistem" },
+      ]} />
   );
 }
 
@@ -371,30 +301,20 @@ export default function MovementReport({ warehouseId = "", search = "", perms = 
 
   return (
     <div className="flex flex-col gap-3" data-testid="movement-report">
-      <div className="filter-bar" data-testid="mutasi-filter-bar">
-        <div className="w-[170px]"><KNDatePicker value={dari} onChange={(v) => setDari(v || awalBulanWib())} max={sampai}
-          clearable={false} data-testid="mutasi-dari" placeholder="Dari tanggal" /></div>
-        <span className="text-fs-12 text-kn-text-2">s/d</span>
-        <div className="w-[170px]"><KNDatePicker value={sampai} onChange={(v) => setSampai(v || todayWib())} min={dari}
-          clearable={false} data-testid="mutasi-sampai" placeholder="Sampai tanggal" /></div>
-        <div className="w-[220px]"><ProductSelect compact triggerTestId="mutasi-produk" value={productId} label="Semua produk" onSelect={(p) => setProductId(p.id)} onClear={() => setProductId("")} /></div>
-        <input className="form-input w-[130px]" data-testid="mutasi-lot" value={lot} onChange={(e) => setLot(e.target.value)}
-          placeholder="Lot" aria-label="Saring lot" />
-        <div className="w-[190px]"><KNSelect data-testid="mutasi-arah" value={arah} onValueChange={setArah}
-          options={ARAH_OPTIONS} aria-label="Saring arah mutasi" placeholder="Semua arah" /></div>
-        <div className="w-[220px]"><KNSelect data-testid="mutasi-jenis" value={jenis} onValueChange={setJenis}
-          options={typeOptions} searchable aria-label="Saring jenis mutasi" placeholder="Semua jenis mutasi" /></div>
-        <div className="w-[190px]"><KNSelect data-testid="mutasi-per" value={per} onValueChange={(v) => setPer(v || "produk")}
-          options={PER_OPTIONS} aria-label="Ringkasan per" /></div>
-        <button type="button" className="secondary-button btn-sm ml-auto" data-testid="mutasi-xlsx" disabled={xlsxBusy}
-          onClick={unduhRingkasan}>
-          <FileSpreadsheet size={14} /> {xlsxBusy ? "Menyiapkan…" : "Unduh ringkasan (Excel)"}
-        </button>
-      </div>
+      <ListToolbar testId="mutasi-filter-bar" actions={(
+        <Button icon={FileSpreadsheet} testId="mutasi-xlsx" sibuk={xlsxBusy} onClick={unduhRingkasan}>Unduh ringkasan</Button>)}>
+        <DateRangeFilter start={dari} end={sampai} startTestId="mutasi-dari" endTestId="mutasi-sampai" clearable={false}
+          onChange={({ start, end }) => { setDari(start || awalBulanWib()); setSampai(end || todayWib()); }} />
+        <div className="w-[190px]"><ProductSelect compact triggerTestId="mutasi-produk" value={productId} label="Semua barang" onSelect={(p) => setProductId(p.id)} onClear={() => setProductId("")} /></div>
+        <input className="field !w-[110px]" data-testid="mutasi-lot" value={lot} onChange={(e) => setLot(e.target.value)} placeholder="Lot" aria-label="Lot" />
+        <KNSelect data-testid="mutasi-arah" className="field w-auto" value={arah} onValueChange={setArah} options={ARAH_OPTIONS} aria-label="Arah mutasi" placeholder="Semua arah" />
+        <KNSelect data-testid="mutasi-jenis" className="field w-auto" value={jenis} onValueChange={setJenis} options={typeOptions} searchable aria-label="Jenis mutasi" placeholder="Semua jenis" />
+        <KNSelect data-testid="mutasi-per" className="field w-auto" value={per} onValueChange={(v) => setPer(v || "produk")} options={PER_OPTIONS} aria-label="Ringkasan per" />
+      </ListToolbar>
 
       <ErrorNotice message={actionError} onDismiss={() => setActionError("")} testId="mutasi-error" />
       {peringatan.map((p, i) => (
-        <div key={`${p.kode}-${i}`} role="alert" className="notice-bar warning text-fs-12"
+        <div key={`${p.kode}-${i}`} role="alert" className="notice-bar warning text-fs-13"
           data-testid={`mutasi-peringatan-${p.kode}-${i}`} data-kode={p.kode}>
           <AlertTriangle size={14} aria-hidden="true" /> <span>{p.teks}</span>
         </div>
@@ -405,17 +325,17 @@ export default function MovementReport({ warehouseId = "", search = "", perms = 
           <SummaryTable data={summary} jumlah={periksa?.jumlah ?? null} loading={loading.ringkas} error={error.ringkas}
             onRetry={() => load()} per={summary?.per || per} selected={selected} onSelect={(r) => setSelected(r)}
             onMore={loadMoreRingkas} moreBusy={moreBusy === "ringkas"} />
-          <div className="kn-list-toolbar">
-            <span className="text-fs-13 font-semibold text-kn-text">Rincian mutasi</span>
-            <span className="text-fs-12 text-kn-text-2" data-testid="mutasi-rincian-total">
-              {loading.rincian && !total ? "Memuat…" : `${formatQty(total)} mutasi`}
-            </span>
+          <div className="kn-toolbar">
+            <h3 className="text-fs-14 font-bold">Rincian mutasi</h3>
+            <span className="kn-toolbar-count" data-testid="mutasi-rincian-total">{loading.rincian && !total ? "Memuat…" : `${formatQty(total)} mutasi`}</span>
+            <span className="kn-toolbar-actions">
             <ExportMenu dataset="inventory_movements" label="mutasi-persediaan" locationView testId="mutasi-export"
               filters={[warehouseId && ["warehouse_id", "eq", warehouseId], productId && ["product_id", "eq", productId],
                 lot.trim() && lotFilter(lot.trim(), summary?.lot_kode), jenis && ["kode_jenis", "eq", jenis], arah && ["arah", "eq", arah]]}
               dateRange={{ field: "tanggal_buku", from: dari, to: sampai }} sort={[{ key: "timestamp", dir: "desc" }]}
-              unsupported={cari ? "Kata cari (nomor roll/dokumen) belum bisa diikuti berkas Excel — kosongkan kotak cari atau pakai CSV." : ""}
+              unsupported={cari ? "Kata cari belum bisa diikuti berkas Excel. Kosongkan kotak cari atau pakai CSV." : ""}
               legacyCsv={async () => downloadCsv(csvFilename("mutasi-persediaan", "page"), buildCsv(rows, CSV_COLUMNS))} />
+            </span>
           </div>
           <RowsTable rows={rows} total={total} loading={loading.rincian} error={error.rincian} onRetry={() => load()}
             filtered={filtered} onReset={resetFilters} onMore={loadMore} moreBusy={moreBusy === "rincian"} perms={perms} types={types} />

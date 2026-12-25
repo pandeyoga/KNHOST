@@ -19,13 +19,13 @@ export const formatDate = (iso) => formatDateTime(iso);
 // ADAPTASI P0 — LABEL jenis mutasi tidak lagi ditulis di sini: katalog server lewat `useMovementTypes()`
 // (`backend/services/movement_catalog.py`). Di sini hanya WARNA menurut arah katalog (masuk/keluar/pindah/non_fisik).
 const MOV_ARAH_TONE = {
-  masuk:     { color: "text-green-700", dot: "bg-green-500" },
-  keluar:    { color: "text-red-600",   dot: "bg-red-500" },
-  pindah:    { color: "text-gray-700",  dot: "bg-gray-500" },
-  non_fisik: { color: "text-amber-700", dot: "bg-amber-400" },
+  masuk:     { color: "text-kn-success-text", dot: "bg-kn-success-solid" },
+  keluar:    { color: "text-kn-danger-text",   dot: "bg-kn-danger" },
+  pindah:    { color: "text-kn-neutral",  dot: "bg-kn-text-2" },
+  non_fisik: { color: "text-kn-warning-text", dot: "bg-kn-warning-text" },
 };
 /** Warna titik & teks jenis mutasi menurut `arah` katalog; arah kosong (koreksi ±, jenis lama) → netral. */
-export const movTone = (arah) => MOV_ARAH_TONE[arah] || { color: "text-gray-600", dot: "bg-gray-400" };
+export const movTone = (arah) => MOV_ARAH_TONE[arah] || { color: "text-kn-neutral", dot: "bg-kn-text-2" };
 /** Uji pakai T1 — lot yang dikenal staf dulu (label/Excel, `lot_label` dari master lot server), kode lot ERP di
  *  belakangnya: "LOT 9 (KANDA/LOT-2612-0005)". Tanpa teks label → kode ERP saja. Laporan Mutasi & Kartu Stok. */
 export const teksLot = (lot, label) => (label && lot && label !== lot ? `${label} (${lot})` : label || lot || "");
@@ -53,10 +53,10 @@ export const CounterpartyBadge = ({ movement, className = "" }) => {
       title={isIn
         ? `Kepemilikan berpindah dari ${name} ke badan usaha Anda — rincian stok ${name} tidak ditampilkan`
         : `Kepemilikan berpindah dari badan usaha Anda ke ${name}`}
-      className={`inline-flex items-center gap-0.5 rounded px-1.5 py-[1px] text-[9.5px] font-semibold whitespace-nowrap border ${
+      className={`inline-flex items-center gap-0.5 rounded px-1.5 py-[1px] text-fs-12 font-semibold whitespace-nowrap border ${
         isIn
-          ? "bg-blue-50 text-blue-700 border-blue-200"
-          : "bg-orange-50 text-orange-700 border-orange-200"
+          ? "bg-kn-action-soft text-kn-action border-kn-divider"
+          : "bg-kn-warning-soft text-kn-warning-text border-kn-divider"
       } ${className}`}
     >
       <Icon size={9} />
@@ -73,9 +73,9 @@ export const stockStatus = (b) => {
 };
 
 export const ROW_CLASSES = {
-  ok:    "hover:bg-[#FAFBFC]",
-  low:   "bg-amber-50 hover:bg-amber-100",
-  empty: "bg-red-50 hover:bg-red-100",
+  ok:    "hover:bg-kn-neutral-soft",
+  low:   "bg-kn-warning-soft hover:bg-kn-warning-soft",
+  empty: "bg-kn-danger-soft hover:bg-kn-danger-soft",
 };
 
 // FIX-8 — lencana stok per baris saldo = StatusBadge baku (ikon + teks; label lama "OK/Rendah/Habis" dipertahankan).

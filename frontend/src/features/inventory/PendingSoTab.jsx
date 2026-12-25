@@ -1,106 +1,66 @@
 /**
- * PendingSoTab (F2b) — Papan Pending SO: backorder aktif yang dijanjikan dari
- * incoming PO **maupun pembelian internal antar-PT** (E9.2). Menampilkan coverage
- * (covered/partial/uncovered) + promise date + PT sebelah yang menjanjikan barangnya.
- * Sumber: GET /api/stock/pending-so. Read-only.
+ * PendingSoTab (F2b) — pesanan yang menunggu stok: kekurangan aktif yang dijanjikan dari barang akan datang (PO maupun
+ * pembelian antar-PT, E9.2), perkiraan cukup atau tidaknya, tanggal janji, dan PT yang menjanjikan barangnya.
+ * Sumber: GET /api/stock/pending-so. Hanya dibaca.
  */
-import { Building2, Clock, PackageSearch, TruckIcon } from "lucide-react";
+import { useState } from "react";
+import DetailPopup from "../../components/DetailPopup";
 import EntityBadge from "../../components/EntityBadge";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
+import usePagedRows from "../../hooks/usePagedRows";
 import { formatDate, formatQty } from "../../utils/formatters";
 
-const COVERAGE = {
-  covered: { label: "Perkiraan Tertutup", tone: "bg-[#E6F6EC] text-[#1B7F4B] border-[#BDE5CC]" },
-  partial: { label: "Perkiraan Sebagian", tone: "bg-[#FFF3DC] text-[#9A6700] border-[#EFD9A8]" },
-  uncovered: { label: "Belum Ada Suplai", tone: "bg-[#FDEDE7] text-[#C0392B] border-[#F3C9BD]" },
+const PASOKAN = {
+  covered: { label: "Perkiraan cukup", tone: "success" },
+  partial: { label: "Perkiraan sebagian", tone: "warning" },
+  uncovered: { label: "Belum ada pasokan", tone: "danger" },
 };
+const pasokan = (r) => PASOKAN[r.coverage] || PASOKAN.uncovered;
+const kunci = (r) => r.backorder_id || `${r.order_id}-${r.product_id}`;
 
-// FIX-8 (B3b INP-15 · G-OUT-01) — tanggal lewat formatter tunggal WIB (dulu zona perangkat).
-const fmtDate = (s) => formatDate(s);
-
-import PagedRows from "@/components/PagedRows";
-
-export default function PendingSoTab({ rows = [], entities = [], loading = false }) {
-  if (loading) {
-    return (
-      <div className="grid gap-2" data-testid="sb-pending-loading">
-        {[0, 1, 2].map((i) => <div key={i} className="h-12 bg-[#F5F5F7] rounded animate-pulse" />)}
-      </div>
-    );
-  }
-  if (rows.length === 0) {
-    return (
-      <div data-testid="sb-pending-empty" className="py-12 text-center text-[12px] text-[#8E8E93]">
-        <PackageSearch size={26} className="mx-auto mb-2 text-gray-300" />
-        Tidak ada SO Menunggu. Semua permintaan terpenuhi dari stok.
-      </div>
-    );
-  }
+export default function PendingSoTab({ rows = [], entities = [], loading = false, ...keadaan }) {
+  const [buka, setBuka] = useState(null);
+  const { pageRows, pager } = usePagedRows(rows, { testId: "pending-so-pager" });
   return (
-    <div className="overflow-auto rounded-md border border-[#EFF0F2]" data-testid="sb-pending-list">
-      <table className="w-full text-[12px]">
-        <thead>
-          <tr className="text-left text-[10px] font-bold uppercase text-[#8E8E93] bg-[#FAFBFC] border-b border-[#EFF0F2]">
-            <th className="px-3 py-2">SO / Pelanggan</th>
-            <th className="px-3 py-2">Produk</th>
-            <th className="px-3 py-2">Pemilik</th>
-            <th className="px-3 py-2 text-right">Pending</th>
-            <th className="px-3 py-2">Suplai (Incoming)</th>
-            <th className="px-3 py-2">Janji (ETA)</th>
-          </tr>
-        </thead>
-        <tbody>
-          <PagedRows rows={rows} testId="pending-so-pager">{(r) => {
-            const cov = COVERAGE[r.coverage] || COVERAGE.uncovered;
-            return (
-              <tr key={r.backorder_id || `${r.order_id}-${r.product_id}`}
-                  data-testid={`sb-pending-row-${r.order_id}-${r.product_id}`}
-                  className="border-b border-[#F5F5F7] last:border-0 align-top">
-                <td className="px-3 py-2">
-                  <span className="font-semibold text-[#1C1C1E]">{r.order_number || "SO tanpa nomor"}</span>
-                  <span className="block text-[11px] text-[#6B6B73]">{r.customer_name}{r.customer_city ? ` · ${r.customer_city}` : ""}</span>
-                </td>
-                <td className="px-3 py-2">
-                  <span className="font-medium text-[#1C1C1E]">{r.product_name}</span>
-                  <span className="block text-[10px] font-mono text-[#9A9BA3]">{r.sku}</span>
-                </td>
-                <td className="px-3 py-2"><EntityBadge entityId={r.owner_entity_id} entities={entities} /></td>
-                <td className="px-3 py-2 text-right">
-                  <span className="tabular-nums font-bold text-[#C0392B]">{formatQty(r.backorder_qty)}</span>
-                  <span className="text-[10px] text-[#9A9BA3]"> {r.unit}</span>
-                </td>
-                <td className="px-3 py-2">
-                  <span className={`inline-flex items-center gap-1 text-[10px] rounded px-1.5 py-0.5 border ${cov.tone}`}>
-                    <TruckIcon size={11} /> {cov.label}
-                  </span>
-                  <span className="block text-[10px] text-[#6B6B73] mt-0.5 tabular-nums">
-                    perkiraan masuk {formatQty(r.incoming_total)}{r.uncovered_qty > 0 ? ` · kurang ${formatQty(r.uncovered_qty)}` : ""} · tidak dijamin
-                  </span>
-                  {r.incoming_claimed_by_older > 0 && (
-                    <span data-testid={`sb-pending-claimed-${r.order_id}-${r.product_id}`} className="block text-[10px] text-[#8A5300]">
-                      {formatQty(r.incoming_claimed_by_older)} dari {formatQty(r.incoming_total_all)} sudah diperkirakan untuk SO yang lebih lama
-                    </span>
-                  )}
-                  {/* E9.2 — sebut PT sebelah yang menjanjikan barangnya, supaya tidak
-                      ada permintaan beli kedua untuk barang yang sudah di jalan. */}
-                  {(r.interco_promises || []).map((ic) => (
-                    <span key={ic.interco_id}
-                          data-testid={`sb-pending-interco-${r.order_id}-${ic.interco_id}`}
-                          className="mt-1 flex items-center gap-1 text-[10px] text-[#0F6B52] bg-[#E6F7F1] border border-[#BDE5CC] rounded px-1.5 py-0.5 w-fit">
-                      <Building2 size={10} />
-                      {formatQty(ic.qty)} dari {ic.from_entity_name || "PT lain"} lewat {ic.interco_number}
-                    </span>
-                  ))}
-                </td>
-                <td className="px-3 py-2">
-                  <span className="inline-flex items-center gap-1 text-[11px] text-[#0058CC] font-medium">
-                    <Clock size={12} /> {fmtDate(r.promise_date)}
-                  </span>
-                </td>
-              </tr>
-            );
-          }}</PagedRows>
-        </tbody>
-      </table>
-    </div>
+    <>
+      <ResponsiveTable testId="sb-pending" rows={pageRows} rowKey={kunci} rowTestId={(r) => `sb-pending-row-${r.order_id}-${r.product_id}`}
+        loading={loading} what="pesanan menunggu" empty="Tidak ada pesanan yang menunggu stok." {...keadaan} footer={pager} onRowClick={setBuka}
+        columns={[
+          { key: "order_number", header: "Pesanan", mobile: "subtitle", render: (r) => <b className="text-kn-action">{r.order_number || "Tanpa nomor"}</b> },
+          { key: "customer_name", header: "Pelanggan", mobile: "title", render: (r) => [r.customer_name, r.customer_city].filter(Boolean).join(", ") },
+          { key: "product_name", header: "Barang", lebar: 220, priority: 1 },
+          { key: "owner_entity_id", header: "Pemilik", priority: 4, render: (r) => <EntityBadge entityId={r.owner_entity_id} entities={entities} /> },
+          { key: "backorder_qty", header: "Menunggu", align: "right", mobile: "amount", render: (r) => <b>{formatQty(r.backorder_qty)} {r.unit}</b> },
+          { key: "incoming_total", header: "Akan datang", align: "right", priority: 2, render: (r) => formatQty(r.incoming_total) },
+          { key: "coverage", header: "Pasokan", mobile: "badge", render: (r) => <StatusBadge tone={pasokan(r).tone} label={pasokan(r).label} /> },
+          { key: "promise_date", header: "Janji", priority: 3, render: (r) => formatDate(r.promise_date) },
+        ]} />
+      {buka && (
+        <DetailPopup open onClose={() => setBuka(null)} title={buka.order_number || "Pesanan tanpa nomor"} testId="sb-pending-rinci" maxWidth="max-w-xl"
+          subtitle={[buka.customer_name, buka.customer_city].filter(Boolean).join(", ")}
+          badges={<StatusBadge tone={pasokan(buka).tone} label={pasokan(buka).label} />}>
+          <dl className="grid gap-2 text-fs-14">
+            {[["Barang", `${buka.product_name} (${buka.sku})`], ["Menunggu", `${formatQty(buka.backorder_qty)} ${buka.unit}`],
+              ["Perkiraan akan datang", `${formatQty(buka.incoming_total)} ${buka.unit}, tidak dijamin`],
+              buka.uncovered_qty > 0 && ["Masih kurang", `${formatQty(buka.uncovered_qty)} ${buka.unit}`],
+              ["Tanggal janji", formatDate(buka.promise_date)]].filter(Boolean).map(([l, v]) => (
+                <div key={l} className="flex justify-between gap-4"><dt className="text-kn-text-2">{l}</dt><dd className="text-right font-semibold">{v}</dd></div>
+            ))}
+          </dl>
+          {buka.incoming_claimed_by_older > 0 && (
+            <p data-testid={`sb-pending-claimed-${buka.order_id}-${buka.product_id}`} className="mt-3 text-fs-13 text-kn-warning-text">
+              {formatQty(buka.incoming_claimed_by_older)} dari {formatQty(buka.incoming_total_all)} sudah diperkirakan untuk pesanan yang lebih lama.
+            </p>
+          )}
+          {/* E9.2 — sebut PT yang menjanjikan barangnya, supaya tidak ada permintaan beli kedua untuk barang yang sudah di jalan. */}
+          {(buka.interco_promises || []).map((ic) => (
+            <p key={ic.interco_id} data-testid={`sb-pending-interco-${buka.order_id}-${ic.interco_id}`} className="mt-3 text-fs-13">
+              {formatQty(ic.qty)} {buka.unit} dari {ic.from_entity_name || "PT lain"} lewat {ic.interco_number}.
+            </p>
+          ))}
+        </DetailPopup>
+      )}
+    </>
   );
 }

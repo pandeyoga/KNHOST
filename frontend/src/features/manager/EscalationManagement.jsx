@@ -1,34 +1,50 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle, XCircle, Package, Truck, Eye } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import Button from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
 import ErrorNotice from "../../components/ErrorNotice";
+import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
+import FilterSelect from "../../components/FilterSelect";
+import FormModal from "../../components/FormModal";
+import ListToolbar from "../../components/ListToolbar";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import SearchInput from "../../components/SearchInput";
+import StatusBadge from "../../components/StatusBadge";
 import { apiErrorText } from "../../utils/apiError";
 import { notifySuccess } from "../../utils/feedback";
-import { PageHeader } from "../../components/ListPageParts";
-import FilterSelect from "../../components/FilterSelect";   // pola UI 16 Nov — saringan dropdown (dulu FilterChips)
-import FormModal from "../../components/FormModal";
 import { formatDateTime, formatQty } from "../../utils/formatters";
-import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import ListLimitNote, { metaFromHeaders } from "../wms/ListLimitNote";   // FIX-7 (B3b LST-01)
 
 /**
- * ManagerEscalationDashboard
- * 
- * Manager dashboard untuk resolve escalated inbound & outbound tasks.
- * Manager bisa adjust qty atau investigate issue.
- *
- * Fase 4 · R3 (L-02/L-03) — kepala = PageHeader baku; saringan jenis = FilterChips (testid `filter-type-*` tetap);
- * pop-up "Selesaikan Eskalasi" = FormModal (layar penuh di HP, Esc berlapis, galat di kaki pop-up).
+ * Keputusan Eskalasi — tugas gudang (masuk dan keluar) yang jumlahnya tidak cocok dan menunggu keputusan: satu baris per
+ * tugas dengan selisih dan umurnya, klik baris = rincian, "Putuskan" = jendela keputusan.
  */
-export default function ManagerEscalationDashboard({ user }) {
+const masuk = (t) => t.task_type === "inbound";
+const nomor = (t) => (masuk(t) ? t.po_number : t.order_number) || "Tanpa nomor";
+const diminta = (t) => Number((masuk(t) ? t.expected_qty : t.quantity) || 0);
+const nyata = (t) => Number((masuk(t) ? t.received_qty : t.picked_qty) || 0);
+const selisih = (t) => {
+  const d = diminta(t) - nyata(t);
+  return d === 0 ? "Pas" : `${d > 0 ? "Kurang" : "Lebih"} ${formatQty(Math.abs(d))} ${t.unit || ""}`.trim();
+};
+const terhenti = (t) => t.escalation?.status === "resolving";
+const umurHari = (iso) => {
+  const ms = Date.now() - new Date(iso || "").getTime();
+  if (!Number.isFinite(ms)) return "";
+  const hari = Math.floor(ms / 86400000);
+  return hari > 0 ? `${formatQty(hari)} hari` : "Hari ini";
+};
+const JENIS = { inbound: "Barang masuk", outbound: "Barang keluar" };
+
+export default function ManagerEscalationDashboard() {
   const [escalatedTasks, setEscalatedTasks] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadErr, setLoadErr] = useState(null);
   const [error, setError] = useState("");
-  const [selectedTask, setSelectedTask] = useState(null);
+  const [selectedTask, setSelectedTask] = useState(null);   // tugas yang sedang diputus
+  const [buka, setBuka] = useState(null);                   // tugas yang rinciannya dibuka
   const [filterType, setFilterType] = useState("all");
-  
-  // Resolve state
-  const [showResolveModal, setShowResolveModal] = useState(false);
+  const [cari, setCari] = useState("");
   // FASE P5 — galat penyelesaian tampil DI DALAM pop-up penyelesaian. Kalau ditaruh di
   // bilah halaman, ia tertutup pop-up itu sendiri → manajer hanya melihat tombol yang
   // "tidak jalan" padahal backend menolak dengan alasan yang jelas.
@@ -39,9 +55,7 @@ export default function ManagerEscalationDashboard({ user }) {
   });
 
   const [listMeta, setListMeta] = useState(null);
-  useEffect(() => {
-    fetchEscalatedTasks();
-  }, [filterType]);
+  useEffect(() => { fetchEscalatedTasks(); }, []);
 
   const fetchEscalatedTasks = async () => {
     setLoading(true);
@@ -60,16 +74,13 @@ export default function ManagerEscalationDashboard({ user }) {
       const inbound = inboundRes.data.map(t => ({ ...t, task_type: "inbound" }));
       const outbound = outboundRes.data.map(t => ({ ...t, task_type: "outbound" }));
       
-      let combined = [...inbound, ...outbound];
-      
-      if (filterType !== "all") {
-        combined = combined.filter(t => t.task_type === filterType);
-      }
-      
-      setEscalatedTasks(combined);
+      // Yang paling lama menunggu di atas.
+      setEscalatedTasks([...inbound, ...outbound]
+        .sort((a, b) => String(a.escalation?.escalated_at || "").localeCompare(String(b.escalation?.escalated_at || ""))));
       setError("");
-    } catch (error) {
-      setError(error.response?.data?.detail || "Gagal memuat tugas eskalasi.");
+      setLoadErr(null);
+    } catch (e) {
+      setLoadErr(e);
     } finally {
       setLoading(false);
     }
@@ -79,8 +90,7 @@ export default function ManagerEscalationDashboard({ user }) {
     if (!selectedTask) return;
 
     if (!resolveData.resolution_notes.trim()) {
-      setResolveError("Tulis dulu catatan penyelesaiannya — catatan ini yang menjelaskan "
-        + "kepada gudang & audit mengapa jumlahnya disesuaikan.");
+      setResolveError("Tulis dulu catatan penyelesaiannya, supaya gudang dan pemeriksa tahu mengapa jumlahnya disesuaikan.");
       return;
     }
     setResolveError("");
@@ -98,7 +108,6 @@ export default function ManagerEscalationDashboard({ user }) {
       });
       
       notifySuccess("Eskalasi diselesaikan", "Tugas dilanjutkan kembali oleh gudang.");
-      setShowResolveModal(false);
       setSelectedTask(null);
       setResolveData({ adjusted_qty: null, resolution_notes: "" });
       fetchEscalatedTasks();
@@ -119,267 +128,121 @@ export default function ManagerEscalationDashboard({ user }) {
   };
 
   const closeResolve = () => {
-    setShowResolveModal(false);
     setSelectedTask(null);
     setResolveError("");
     setResolveData({ adjusted_qty: null, resolution_notes: "" });
   };
 
-  const isHanging = (task) => task.escalation?.status === "resolving";
-  const hangingCount = escalatedTasks.filter(isHanging).length;
-
-  const getTaskTypeBadge = (type) => {
-    return type === "inbound" ? (
-      <span className="bg-green-100 text-green-700 text-xs font-semibold px-2 py-1 rounded-full flex items-center gap-1">
-        <Package size={12} />
-        Barang Masuk
-      </span>
-    ) : (
-      <span className="bg-orange-100 text-orange-700 text-xs font-semibold px-2 py-1 rounded-full flex items-center gap-1">
-        <Truck size={12} />
-        Barang Keluar
-      </span>
-    );
-  };
+  const kata = cari.trim().toLowerCase();
+  const baris = escalatedTasks.filter((t) => (filterType === "all" || t.task_type === filterType)
+    && (!kata || [nomor(t), t.sku, t.product_name, t.customer_name, t.supplier_name, t.warehouse_name].some((v) => String(v || "").toLowerCase().includes(kata))));
+  const putuskan = (t) => { setBuka(null); setResolveError(""); setSelectedTask(t); };
+  const tombol = (t, kecil = true) => (terhenti(t)
+    ? <Button kecil={kecil} testId={`reopen-task-${t.id}`} onClick={() => { setBuka(null); handleReopen(t); }}>Teruskan atau buka lagi</Button>
+    : <Button kecil={kecil} jenis={kecil ? "biasa" : "utama"} testId={`resolve-task-${t.id}`} onClick={() => putuskan(t)}>Putuskan</Button>);
+  const status = (t) => (terhenti(t)
+    ? <StatusBadge tone="warning" icon="pause" label="Terhenti di tengah" testId={`escalation-status-${t.id}`} />
+    : <StatusBadge tone="danger" icon="alert" label="Menunggu keputusan" testId={`escalation-status-${t.id}`} />);
+  const sudahKirim = selectedTask && !masuk(selectedTask) ? Number(selectedTask.shipped_qty || 0) : 0;
 
   return (
-    <div data-testid="escalation-dashboard" className="space-y-4">
-      <PageHeader icon={AlertTriangle} title="Eskalasi Gudang" subtitle="Tinjau & selesaikan tugas yang dieskalasi"
-        testId="escalation-header"
+    <div data-testid="escalation-dashboard">
+      <ListToolbar testId="escalation-header" count={loading ? "Memuat…" : `${formatQty(baris.length)} tugas`}
         actions={(
-          <>
-            <ExportMenu dataset="wms_tasks" label="eskalasi-gudang" scope="work" testId="escalation-export"
-              filters={[["status", "eq", "escalated"], filterType !== "all" && ["flow_type", "eq", filterType]]} sort={[{ key: "created_at", dir: "desc" }]} />
-            {hangingCount > 0 && (
-              <span data-testid="escalation-hanging-count" className="status-pill pill-warning">
-                {hangingCount} Menggantung
-              </span>
-            )}
-            {/* Audit UI 127 — merah (bahaya) hanya bila memang ada tugas tereskalasi. */}
-            <span data-testid="escalation-count" className={`status-pill ${escalatedTasks.length ? "pill-danger" : "pill-muted"}`}>
-              {escalatedTasks.length} Tugas
-            </span>
-          </>
-        )} />
+          <ExportMenu dataset="wms_tasks" label="eskalasi-gudang" scope="work" testId="escalation-export"
+            filters={[["status", "eq", "escalated"], filterType !== "all" && ["flow_type", "eq", filterType]]}
+            sort={[{ key: "created_at", dir: "desc" }]} />
+        )}>
+        <SearchInput value={cari} onChange={setCari} testId="escalation-cari" placeholder="Cari nomor, barang, atau gudang" />
+        <FilterSelect testId="filter-type" value={filterType} onChange={(v) => setFilterType(v || "all")} ariaLabel="Jenis tugas"
+          options={[{ key: "all", label: "Masuk dan keluar", count: escalatedTasks.length },
+            ...Object.entries(JENIS).map(([key, label]) => ({ key, label, count: escalatedTasks.filter((t) => t.task_type === key).length }))]} />
+      </ListToolbar>
+      <ErrorNotice message={error} onDismiss={() => setError("")} testId="escalation-error" />
+      <ListLimitNote meta={listMeta} noun="tugas eskalasi" hint="tuntaskan yang lama atau unduh daftar lengkap." testId="escalation-limit" />
 
-      <FilterSelect testId="filter-type" value={filterType} onChange={(v) => setFilterType(v || "all")} ariaLabel="Jenis tugas"
-        options={[{ key: "all", label: "Semua" }, { key: "inbound", label: "Barang Masuk" }, { key: "outbound", label: "Barang Keluar" }]} />
+      <ResponsiveTable testId="escalation" rows={baris} rowKey="id" rowTestId={(t) => `escalated-task-${t.id}`} what="tugas"
+        loading={loading} error={loadErr} onRetry={fetchEscalatedTasks} filtered={Boolean(kata) || filterType !== "all"}
+        onReset={() => { setCari(""); setFilterType("all"); }} empty="Tidak ada tugas yang menunggu keputusan."
+        onRowClick={setBuka} activeKey={buka?.id} actions={(t) => tombol(t)}
+        columns={[
+          { key: "nomor", header: "Nomor", mobile: "subtitle", render: (t) => <b className="text-kn-action">{nomor(t)}</b> },
+          { key: "product_name", header: "Barang", mobile: "title", lebar: 200, render: (t) => <span title={`${t.product_name} (${t.sku || ""})`}>{t.product_name}</span> },
+          { key: "task_type", header: "Jenis", priority: 4, render: (t) => JENIS[t.task_type] },
+          { key: "diminta", header: "Diminta", align: "right", priority: 2, render: (t) => formatQty(diminta(t)) },
+          { key: "nyata", header: "Nyatanya", align: "right", priority: 3, render: (t) => formatQty(nyata(t)) },
+          { key: "selisih", header: "Selisih", align: "right", mobile: "amount", render: (t) => <b className="text-kn-danger-text">{selisih(t)}</b> },
+          { key: "warehouse_name", header: "Gudang", lebar: 150, mobile: "hidden" },
+          { key: "umur", header: "Umur", align: "right", priority: 1, render: (t) => umurHari(t.escalation?.escalated_at) },
+          { key: "status", header: "Status", mobile: "badge", render: status },
+        ]} />
 
-      {/* Tasks List */}
-      <ErrorNotice message={error} onRetry={fetchEscalatedTasks} onDismiss={() => setError("")} testId="escalation-error" />
-      <ListLimitNote meta={listMeta} noun="tugas eskalasi" hint="tuntaskan eskalasi lama atau unduh daftar lengkap." testId="escalation-limit" />
-      <div className="grid gap-3">
-        {loading ? (
-          <div className="text-center py-8">Memuat…</div>
-        ) : escalatedTasks.length === 0 ? (
-          <div className="text-center py-8 text-[#3C3C43]">
-            <CheckCircle size={48} className="mx-auto mb-2 text-green-400" />
-            <p>Tidak ada tugas yang dieskalasi</p>
-            <p className="text-xs mt-1">Semua tugas berjalan lancar!</p>
-          </div>
-        ) : (
-          escalatedTasks.map((task) => (
-            <div
-              key={task.id}
-              data-testid={`escalated-task-${task.id}`}
-              className="section-card section-pad"
-            >
-              <div className="flex items-start justify-between mb-3">
-                <div className="flex-1">
-                  <div className="flex items-center gap-2 mb-1">
-                    {getTaskTypeBadge(task.task_type)}
-                    <span className="text-sm font-bold text-[#007AFF]">
-                      {task.task_type === "inbound" ? task.po_number : task.order_number}
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#3C3C43]">{task.sku} - {task.product_name}</p>
-                  {task.task_type === "inbound" && (
-                    <p className="text-xs text-[#3C3C43] mt-1">Gudang: {task.warehouse_name}</p>
-                  )}
-                  {task.task_type === "outbound" && (
-                    <p className="text-xs text-[#3C3C43] mt-1">
-                      Pelanggan: {task.customer_name} | Gudang: {task.warehouse_name}
-                    </p>
-                  )}
-                </div>
-                <span
-                  data-testid={`escalation-status-${task.id}`}
-                  className={`text-xs font-semibold px-3 py-1 rounded-full ${isHanging(task) ? "bg-amber-100 text-amber-800" : "bg-red-100 text-red-700"}`}
-                >
-                  {isHanging(task) ? "Menggantung" : "Dieskalasi"}
-                </span>
-              </div>
+      {buka && (
+        <DetailPopup open onClose={() => setBuka(null)} title={nomor(buka)} subtitle={`${JENIS[buka.task_type]} · ${buka.warehouse_name || "gudang tanpa nama"}`}
+          badges={status(buka)} testId="escalation-rinci" maxWidth="max-w-xl" footer={tombol(buka, false)}>
+          <RingkasTugas t={buka} />
+        </DetailPopup>
+      )}
 
-              {isHanging(task) && (
-                <div data-testid={`escalation-hanging-${task.id}`} className="bg-amber-50 border border-amber-300 rounded-lg p-3 mb-3 text-sm">
-                  <p className="font-semibold text-amber-800">Penyelesaian terhenti di tengah</p>
-                  <p className="text-amber-700 text-xs mt-1">
-                    Diputus {task.escalation.resolving_at ? formatDateTime(task.escalation.resolving_at) : "—"} tetapi
-                    belum selesai. Biasanya diteruskan sendiri dalam 10 menit; tombol di bawah meneruskannya sekarang, atau
-                    membukanya lagi bila belum ada yang berubah.
-                  </p>
-                </div>
-              )}
-
-              {/* Qty Info */}
-              <div className="bg-[#FFF3CD] border border-[#FFC107] rounded-lg p-3 mb-3">
-                <p className="text-sm font-semibold text-[#856404] mb-1">Selisih qty:</p>
-                {task.task_type === "inbound" ? (
-                  <p className="text-sm text-[#856404]">
-                    Diharapkan: {formatQty(task.expected_qty)} {task.unit} | Diterima: {formatQty(task.received_qty || 0)} {task.unit}
-                  </p>
-                ) : (
-                  <p className="text-sm text-[#856404]">
-                    Diharapkan: {formatQty(task.quantity)} {task.unit} | Diambil: {formatQty(task.picked_qty || 0)} {task.unit}
-                  </p>
-                )}
-              </div>
-
-              {/* Escalation Info */}
-              {task.escalation && (
-                <div className="bg-red-50 border border-red-200 rounded-lg p-3 mb-3 text-sm">
-                  <p className="font-semibold text-red-700 mb-1">Alasan:</p>
-                  <p className="text-red-600">{task.escalation.reason}</p>
-                  <p className="text-[#3C3C43] text-xs mt-2">
-                    Dieskalasi oleh: {task.escalation.escalated_by} | {formatDateTime(task.escalation.escalated_at)}
-                  </p>
-                </div>
-              )}
-
-              {/* Action Button */}
-              {isHanging(task) ? (
-                <button
-                  data-testid={`reopen-task-${task.id}`}
-                  onClick={() => handleReopen(task)}
-                  className="secondary-button w-full justify-center"
-                >
-                  <XCircle size={14} />
-                  Teruskan atau buka lagi
-                </button>
-              ) : (
-              <button
-                data-testid={`resolve-task-${task.id}`}
-                onClick={() => {
-                  setSelectedTask(task);
-                  setResolveError("");
-                  setShowResolveModal(true);
-                }}
-                className="primary-button w-full justify-center"
-              >
-                <Eye size={14} />
-                Tinjau & Selesaikan
-              </button>
-              )}
-            </div>
-          ))
-        )}
-      </div>
-
-      {/* Resolve Modal */}
-      <FormModal open={showResolveModal && Boolean(selectedTask)} onClose={closeResolve} size="md" icon={CheckCircle}
-        title="Selesaikan Eskalasi" testId="escalation-resolve-modal" onSubmit={handleResolve} error={resolveError}
-        submitTestId="escalation-resolve-submit" submitLabel="Selesaikan & Lanjutkan Tugas">
+      <FormModal open={Boolean(selectedTask)} onClose={closeResolve} size="md"
+        title={selectedTask ? `Putuskan ${nomor(selectedTask)}` : "Putuskan"} testId="escalation-resolve-modal" onSubmit={handleResolve} error={resolveError}
+        submitTestId="escalation-resolve-submit" submitLabel="Simpan dan lanjutkan tugas">
         {selectedTask && (
-          <>
-            {/* Task Info */}
-            <div className="bg-[#F2F2F7] rounded-lg p-3 mb-4">
-              <div className="flex items-center gap-2 mb-2">
-                {getTaskTypeBadge(selectedTask.task_type)}
-                <span className="text-sm font-bold">
-                  {selectedTask.task_type === "inbound" ? selectedTask.po_number : selectedTask.order_number}
-                </span>
-              </div>
-              <p className="text-sm">{selectedTask.sku} - {selectedTask.product_name}</p>
-              <p className="text-xs text-[#3C3C43] mt-1">Gudang: {selectedTask.warehouse_name}</p>
-            </div>
-
-            {/* Qty Mismatch */}
-            <div className="bg-[#FFF3CD] border border-[#FFC107] rounded-lg p-3 mb-4">
-              <p className="text-sm font-semibold text-[#856404]">Status Qty:</p>
-              {selectedTask.task_type === "inbound" ? (
-                <div className="text-sm text-[#856404] mt-1">
-                  <p>Diharapkan: <strong>{formatQty(selectedTask.expected_qty)} {selectedTask.unit}</strong></p>
-                  <p>Diterima: <strong>{formatQty(selectedTask.received_qty || 0)} {selectedTask.unit}</strong></p>
-                  <p className="text-red-600 font-semibold mt-1">
-                    Selisih: {formatQty((selectedTask.expected_qty - (selectedTask.received_qty || 0)))} {selectedTask.unit}
-                  </p>
-                </div>
-              ) : (
-                <div className="text-sm text-[#856404] mt-1">
-                  <p>Diharapkan: <strong>{formatQty(selectedTask.quantity)} {selectedTask.unit}</strong></p>
-                  <p>Sudah Diambil: <strong>{formatQty(selectedTask.picked_qty || 0)} {selectedTask.unit}</strong></p>
-                  {Number(selectedTask.shipped_qty || 0) > 0 && (
-                    <p data-testid="esc-shipped-info">Sudah Terkirim: <strong>{formatQty(selectedTask.shipped_qty)} {selectedTask.unit}</strong></p>
-                  )}
-                  <p className="text-red-600 font-semibold mt-1">
-                    Selisih: {formatQty((selectedTask.quantity - (selectedTask.picked_qty || 0)))} {selectedTask.unit}
-                  </p>
-                </div>
-              )}
-            </div>
-
-            {/* Escalation Reason */}
-            {selectedTask.escalation && (
-              <div className="bg-red-50 border border-red-200 rounded-lg p-3 mb-4">
-                <p className="text-sm font-semibold text-red-700">Alasan Eskalasi:</p>
-                <p className="text-sm text-red-600 mt-1">{selectedTask.escalation.reason}</p>
-                <p className="text-xs text-[#3C3C43] mt-2">
-                  Oleh: {selectedTask.escalation.escalated_by} · {formatDateTime(selectedTask.escalation.escalated_at)}
-                </p>
+          <div className="grid gap-4">
+            <RingkasTugas t={selectedTask} />
+            {/* FIX-3b (K-B2b-01, STM-OUT-1) — tugas yang sudah terkirim sebagian: hanya "tutup sisa"; roll di Surat
+                Jalan tidak pernah dilepas kembali ke stok. */}
+            {sudahKirim > 0 && (
+              <div data-testid="esc-close-remainder" className="flex flex-wrap items-center justify-between gap-2 text-fs-13 text-kn-warning-text">
+                <span>Sudah terkirim sebagian, jadi jumlahnya hanya bisa disamakan dengan yang sudah diambil.</span>
+                <Button kecil testId="esc-close-remainder-btn"
+                  onClick={() => setResolveData({ ...resolveData, adjusted_qty: Math.max(nyata(selectedTask), sudahKirim) })}>
+                  Tutup sisa ({formatQty(Math.max(nyata(selectedTask), sudahKirim))})
+                </Button>
               </div>
             )}
-
-            {/* Resolve Form */}
-            <div className="space-y-3 mb-4">
-              {/* FIX-3b (K-B2b-01, STM-OUT-1) — tugas yang sudah terkirim sebagian: hanya "tutup sisa"; roll di Surat
-                  Jalan tidak pernah dilepas kembali ke stok. */}
-              {selectedTask.task_type !== "inbound" && Number(selectedTask.shipped_qty || 0) > 0 && (
-                <div data-testid="esc-close-remainder" className="rounded-lg border border-[#F5C26B] bg-[#FFF8E6] p-2 text-xs text-[#7A5600]">
-                  Tugas ini sudah terkirim sebagian — penyesuaian qty hanya "tutup sisa" (qty menjadi yang sudah diambil).
-                  <button type="button" className="ml-2 font-semibold underline" data-testid="esc-close-remainder-btn"
-                    onClick={() => setResolveData({ ...resolveData, adjusted_qty: Math.max(Number(selectedTask.picked_qty || 0), Number(selectedTask.shipped_qty || 0)) })}>
-                    Tutup sisa ({formatQty(Math.max(Number(selectedTask.picked_qty || 0), Number(selectedTask.shipped_qty || 0)))})
-                  </button>
-                </div>
-              )}
-              <div>
-                <label className="block text-sm font-medium mb-2">
-                  Qty disesuaikan (opsional — kosongkan bila tidak diubah)
-                </label>
-                <input
-                  data-testid="esc-adjusted-qty"
-                  type="number"
-                  step="0.01"
-                  value={resolveData.adjusted_qty || ""}
-                  onChange={(e) => setResolveData({ ...resolveData, adjusted_qty: e.target.value ? parseFloat(e.target.value) : null })}
-                  className="field w-full"
-                  placeholder={`Saat ini: ${formatQty(selectedTask.task_type === "inbound" ? selectedTask.expected_qty : selectedTask.quantity)}`}
-                />
-                <p className="text-xs text-[#3C3C43] mt-1">
-                  Ubah qty bila hasil pemeriksaan memang sah berubah (barang kurang dikirim, rusak, dll.)
-                </p>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium mb-2">
-                  Catatan Penyelesaian * (wajib)
-                </label>
-                <textarea
-                  data-testid="esc-resolution-notes"
-                  value={resolveData.resolution_notes}
-                  onChange={(e) => setResolveData({ ...resolveData, resolution_notes: e.target.value })}
-                  className="field w-full"
-                  rows="4"
-                  placeholder="Jelaskan hasil pemeriksaan dan tindakan yang diambil..."
-                />
-                <p className="text-xs text-[#3C3C43] mt-1">
-                  Contoh: "Sudah konfirmasi ke supplier, barang kurang 10 m. Qty disesuaikan ke yang benar-benar diterima."
-                </p>
-              </div>
-            </div>
-          </>
+            <label className="block">
+              <span className="mb-1 block text-fs-13 font-semibold">Jumlah baru ({selectedTask.unit}), kosongkan bila tidak berubah</span>
+              <input data-testid="esc-adjusted-qty" type="number" step="0.01" className="field w-full" value={resolveData.adjusted_qty || ""}
+                onChange={(e) => setResolveData({ ...resolveData, adjusted_qty: e.target.value ? parseFloat(e.target.value) : null })}
+                placeholder={`Sekarang ${formatQty(diminta(selectedTask))}`} />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-fs-13 font-semibold">Catatan penyelesaian (wajib)</span>
+              <textarea data-testid="esc-resolution-notes" value={resolveData.resolution_notes} rows="3" className="textarea w-full"
+                onChange={(e) => setResolveData({ ...resolveData, resolution_notes: e.target.value })}
+                placeholder="Contoh: pemasok memang kurang kirim 10 m, jumlah disamakan dengan yang diterima" />
+            </label>
+          </div>
         )}
       </FormModal>
+    </div>
+  );
+}
+
+/** Isi rincian satu tugas: barang, jumlah, alasan, dan penyelesaian yang terhenti. Dipakai jendela rincian dan jendela keputusan. */
+function RingkasTugas({ t }) {
+  const isi = [["Barang", `${t.product_name}${t.sku ? ` (${t.sku})` : ""}`], masuk(t) ? ["Pemasok", t.supplier_name] : ["Pelanggan", t.customer_name],
+    ["Diminta", `${formatQty(diminta(t))} ${t.unit}`], [masuk(t) ? "Diterima" : "Diambil", `${formatQty(nyata(t))} ${t.unit}`],
+    !masuk(t) && Number(t.shipped_qty || 0) > 0 && ["Terkirim", <span data-testid="esc-shipped-info">{formatQty(t.shipped_qty)} {t.unit}</span>],
+    ["Selisih", <span className="text-kn-danger-text">{selisih(t)}</span>]].filter((x) => x && x[1]);
+  return (
+    <div className="grid gap-3 text-fs-14">
+      <dl className="grid gap-1">
+        {isi.map(([l, v]) => <div key={l} className="flex justify-between gap-4"><dt className="text-kn-text-2">{l}</dt><dd className="text-right font-semibold">{v}</dd></div>)}
+      </dl>
+      {t.escalation && (
+        <div className="border-t border-kn-divider pt-3">
+          <p>{t.escalation.reason}</p>
+          <p className="mt-1 text-fs-13 text-kn-text-2">Dilaporkan {t.escalation.escalated_by || "gudang"}, {formatDateTime(t.escalation.escalated_at)}</p>
+        </div>
+      )}
+      {terhenti(t) && (
+        <p data-testid={`escalation-hanging-${t.id}`} className="text-kn-warning-text">
+          Diputus {t.escalation.resolving_at ? formatDateTime(t.escalation.resolving_at) : "sebelumnya"} tetapi belum selesai. Biasanya
+          diteruskan sendiri dalam 10 menit. Tombol di bawah meneruskannya sekarang, atau membukanya lagi bila belum ada yang berubah.
+        </p>
+      )}
     </div>
   );
 }

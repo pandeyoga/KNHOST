@@ -1,15 +1,19 @@
 import { useState } from "react";
 import { can } from "../../config/roles";
-import {
-  Boxes, Search, ChevronDown, ChevronRight, ArrowLeftRight,
-  RefreshCw, PackageCheck, Truck, Clock3,
-} from "lucide-react";
+import { ArrowLeftRight, Boxes, PackageCheck, Truck } from "lucide-react";
 import { formatQty } from "../../utils/formatters";
 // FASE E-7 (E7d) — isyarat "tersedia di badan usaha lain" tidak boleh berakhir buntu:
 // dari baris inilah permintaan internal diajukan (dulu: WhatsApp ke rekan PT lain).
 import InternalRequestCreateModal from "../internal_requests/InternalRequestCreateModal";
-import { SearchBox } from "../../components/ListControls";
-import { MetricRow } from "../../components/ListPageParts";
+import Button from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
+import FilterSelect from "../../components/FilterSelect";
+import HelpTip from "../../components/HelpTip";
+import ListToolbar from "../../components/ListToolbar";
+import MetricRow from "../../components/MetricRow";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import SearchInput from "../../components/SearchInput";
+import { notifySuccess } from "../../utils/feedback";
 import PaginationBar, { propHalaman } from "../../components/PaginationBar";
 import { usePagedList } from "../../hooks/usePagedList";
 import { useRingkas } from "../../hooks/useRingkas";
@@ -40,12 +44,12 @@ const grp = (row, k) => (row.global_total ? Number(row.global_total[k] || 0) : N
 // G5-D — aturan tiap tab dan hitungannya ada di server (`services/papan_stok.py`), satu untuk komputer dan HP. FIX-2 (B1 UI-40):
 // "Habis" menyebut cakupannya.
 const STOCK_TABS = [
-  { key: "", label: "Semua" },
+  { key: "", label: "Semua barang" },
   { key: "empty", label: "Habis di cakupan saya" },
-  { key: "empty_global", label: "Habis di grup" },
-  { key: "short", label: "ATP Kurang" },
-  { key: "incoming", label: "Ada Barang Masuk" },
-  { key: "interco", label: "Peluang Antar-PT" },
+  { key: "empty_global", label: "Habis di semua PT" },
+  { key: "short", label: "Kurang untuk dijanjikan" },
+  { key: "incoming", label: "Ada barang akan datang" },
+  { key: "interco", label: "Ada di PT lain" },
 ];
 
 const KOLOM_UNDUH = [
@@ -55,13 +59,20 @@ const KOLOM_UNDUH = [
   { header: "ATP", type: "num", get: (r) => pv(r, "atp") }, { header: "Tersedia (semua PT)", type: "num", get: (r) => grp(r, "available") },
 ];
 
+const RUMUS = "Siap dijanjikan = tersedia + barang akan datang (PO terbuka, roll menuju gudang, antar-PT yang dikonfirmasi) dikurangi "
+  + "pesanan yang masih menunggu stok. Stok fisik = tersedia + cadangan makloon + dipesan + dialokasikan + tertahan (karantina, QC, blokir, proses). "
+  + "Angka memakai satuan dasar barangnya.";
+// UAT 24 Okt (audit UI tahap 2) — angka negatif merah, nol abu.
+const nadaJanji = (v) => (Number(v) < 0 ? "text-kn-danger-text" : Number(v) === 0 ? "text-kn-text-2" : "");
+const redup = (v) => (Number(v) === 0 ? "text-kn-text-2" : "");
+const Angka = ({ v, className = "" }) => <span className={`${redup(v)} ${className}`.trim()}>{formatQty(v)}</span>;
+
 export default function InventoryStatusBoard({ currentUser, selectedEntity = "all", entities = [] }) {
   const [search, setSearch] = useState("");
   const [stockTab, setStockTab] = useState("");
-  const [expanded, setExpanded] = useState({});
+  const [terbuka, setTerbuka] = useState(null);
   // E7d — permintaan internal dari baris papan stok (produk sudah jelas).
   const [requestFor, setRequestFor] = useState(null);   // { product_id, qty }
-  const [pinToast, setPinToast] = useState("");
   // FASE E-8 (E8.8) — "Minta dari PT lain" dinyalakan izin `internal_request.create`
   // (sales mengajukan · Admin Sales menindak), bukan daftar peran yang harus disunting
   // setiap kali ada peran baru.
@@ -72,123 +83,81 @@ export default function InventoryStatusBoard({ currentUser, selectedEntity = "al
   const daftar = usePagedList("/inventory/status-board", { pageSize: 25, search,
     params: { ...pt, ...(stockTab ? { tab: stockTab } : {}) } });
   const { items: rows, loading, error } = daftar;
-  const semua = useRingkas("/inventory/status-board", pt, "Jumlah di kartu dan tab tidak bisa dimuat.");
+  const semua = useRingkas("/inventory/status-board", pt, "Jumlah di kartu dan saringan tidak bisa dimuat.");
   const ringkas = semua.ringkas || {};
   const hitungan = (k) => (semua.ringkas ? ringkas.tab?.[k] || 0 : "…");   // "…" = masih dihitung, bukan nol
-  // UAT 24 Okt (audit UI 057) — total PER SATUAN (kg & yard tidak dijumlahkan jadi satu angka tanpa satuan).
-  const totals = { products: hitungan(""), interco: hitungan("interco"), atp: ringkas.atp, incoming: ringkas.incoming,
-    atpGroup: ringkas.atp_grup || null };
-
-  const toggle = (id) => setExpanded((e) => ({ ...e, [id]: !e[id] }));
   const { lingkupGudang } = useEntityScope() || {};   // G3-A — orang gudang melihat stok semua PT di gudangnya
-  const entityName = selectedEntity !== "all"
-    ? (entities.find((e) => e.id === selectedEntity)?.short_name || "")
-    : lingkupGudang ? "Gudang Anda" : "Semua PT";
+  const cakupan = selectedEntity !== "all"
+    ? (entities.find((e) => e.id === selectedEntity)?.short_name || "PT ini")
+    : lingkupGudang ? "gudang Anda" : "semua PT";
+  // UAT 24 Okt (audit UI 057) — total PER SATUAN (kg & yard tidak dijumlahkan jadi satu angka tanpa satuan).
+  const total = (byUnit) => (semua.ringkas ? formatUnitTotals(byUnit) : "…");
+  const kartu = (k) => ({ onClick: () => setStockTab(stockTab === k ? "" : k), active: Boolean(k) && stockTab === k });
+
+  const kolom = [
+    { key: "product_name", header: "Barang", mobile: "title", lebar: 250,
+      render: (r) => <span title={r.product_name}><b>{r.product_name}</b></span> },
+    { key: "sku", header: "SKU", mobile: "subtitle", lebar: 170, render: (r) => <span className="text-kn-text-2">{r.sku}</span> },
+    { key: "available", header: "Tersedia", align: "right", priority: 2, render: (r) => <span data-testid={`isb-available-${r.product_id}`}><Angka v={pv(r, "available")} /></span> },
+    { key: "available_all", header: "Tersedia semua PT", align: "right", mobileLabel: "Semua PT", priority: 4, render: (r) => <Angka v={grp(r, "available")} /> },
+    { key: "reserved", header: "Dipesan", align: "right", mobile: "hidden", render: (r) => <Angka v={pv(r, "reserved")} /> },
+    { key: "incoming", header: "Akan datang", align: "right", priority: 3, render: (r) => <Angka v={pv(r, "incoming")} /> },
+    { key: "on_hand", header: "Stok fisik", align: "right", mobile: "hidden", render: (r) => <Angka v={pv(r, "on_hand")} /> },
+    { key: "atp", header: "Siap dijanjikan", align: "right", mobile: "amount",
+      render: (r) => <b className={nadaJanji(pv(r, "atp"))}>{formatQty(pv(r, "atp"))}<span className="ml-1 font-normal text-kn-text-2 sm:hidden">{r.unit || "meter"}</span></b> },
+    { key: "unit", header: "Satuan", mobile: "hidden", render: (r) => <span data-testid={`isb-unit-${r.product_id}`}>{r.unit || "meter"}</span> },
+    { key: "interco", header: "PT lain", mobile: "hidden", render: (r) => (r.has_intercompany_opportunity ? (
+      // FASE E-0/E-5 (E5.1) — isyarat "tersedia di badan usaha lain" TANPA membocorkan rincian gudang PT lain (keputusan pemilik #1).
+      <span data-testid={`status-board-interco-${r.product_id}`} className="inline-flex items-center gap-1 text-kn-action"
+        title={r.detail_scope === "own_entity" ? "Tersedia di PT lain. Minta lewat Admin Sales." : "Bisa dipenuhi dari PT lain"}>
+        <ArrowLeftRight size={12} aria-hidden="true" />
+        {r.detail_scope === "own_entity" && r.other_entities_available > 0 ? formatQty(r.other_entities_available) : "Ada"}
+      </span>) : null) },
+  ];
 
   return (
-    <div data-testid="inventory-status-board-view" className="grid gap-4">
-      {/* Header */}
-      <section className="section-card">
-        <div className="section-head">
-          <div className="flex items-center gap-2 min-w-0">
-            <Boxes size={15} className="text-[#0058CC]" />
-            <span className="kicker">Persediaan</span>
-            <h2 data-testid="status-board-title">Papan Status Persediaan · ATP</h2>
-          </div>
-          <div className="flex items-center gap-2">
-            <SearchBox value={search} onChange={setSearch} testId="status-board-search" placeholder="Cari SKU / produk..." />
-            <button data-testid="status-board-refresh" className="icon-button" onClick={() => { semua.muat(true); daftar.refresh(); }} aria-label="Muat ulang">
-              <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
-            </button>
-          </div>
-        </div>
-        <p className="px-4 py-2 text-[12px] text-[#6B6B73]">
-          {/* UAT 24 Okt (audit UI tahap 2) — rumus ATP dulu ditulis dua kali dengan kata berbeda; kini satu (di atas tabel). */}
-          Konteks: <span className="font-semibold">{entityName}</span>. ATP = jumlah yang siap dijanjikan ke pelanggan (rumus di atas tabel).
-          Angka per baris memakai satuan dasar produk (kg / yard).
-          Indikator <ArrowLeftRight size={11} className="inline -mt-0.5 text-[#0058CC]" /> = peluang pemenuhan dari badan usaha lain (antar-PT).
-        </p>
-      </section>
-
-      {/* Summary metrics */}
-      {/* Fase 4 · R3 (L-08) — KPI = MetricRow baku (nilai 0 netral, ikon tanpa latar warna-warni/ungu). */}
+    <div data-testid="inventory-status-board-view">
+      {/* Fase 4 · R3 (L-08) — KPI = MetricRow baku; klik = menyaring daftar di bawahnya. */}
       <MetricRow testId="status-board-metrics" items={[
-        { icon: Boxes, label: "Produk", value: totals.products, testId: "sb-metric-products" },
-        { icon: Truck, label: "Total Barang Masuk (Incoming)", value: semua.ringkas ? formatUnitTotals(totals.incoming) : "…", testId: "sb-metric-incoming" },
-        { icon: PackageCheck, label: `Total ATP · ${entityName}`, value: semua.ringkas ? formatUnitTotals(totals.atp) : "…", testId: "sb-metric-atp",
-          hint: totals.atpGroup ? `Total grup (semua PT): ${formatUnitTotals(totals.atpGroup)}` : undefined },
-        { icon: ArrowLeftRight, label: "Peluang Antar-PT", value: totals.interco, testId: "sb-metric-interco" },
+        { icon: Boxes, label: "Barang", value: hitungan(""), testId: "sb-metric-products", ...kartu("") },
+        { icon: Truck, label: "Akan datang", value: total(ringkas.incoming), testId: "sb-metric-incoming", ...kartu("incoming"),
+          hint: semua.ringkas ? `${hitungan("incoming")} barang` : undefined },
+        { icon: PackageCheck, label: `Siap dijanjikan, ${cakupan}`, value: total(ringkas.atp), testId: "sb-metric-atp", ...kartu("short"),
+          hint: [semua.ringkas ? `${hitungan("short")} barang kurang` : "", ringkas.atp_grup ? `semua PT ${formatUnitTotals(ringkas.atp_grup)}` : ""].filter(Boolean).join(" · ") || undefined },
+        { icon: ArrowLeftRight, label: "Ada di PT lain", value: hitungan("interco"), testId: "sb-metric-interco", ...kartu("interco") },
       ]} />
-
       <ErrorNotice message={semua.galat} onRetry={() => semua.muat(true)} onDismiss={semua.tutupGalat} testId="status-board-summary-error" />
 
-      <div className="tab-bar" data-testid="status-board-tabs">
-        {STOCK_TABS.map((t) => (
-          <button key={t.key || "all"} data-testid={`status-board-tab-${t.key || "all"}`}
-            className={`tab-button ${stockTab === t.key ? "active" : ""}`} onClick={() => setStockTab(t.key)}>
-            {t.label}<span className="tab-badge">{hitungan(t.key)}</span>
-          </button>
-        ))}
-      </div>
+      <ListToolbar testId="status-board-bilah" count={loading && !daftar.total ? "Memuat…" : `${formatQty(daftar.total || 0)} barang`}
+        actions={<HelpTip testId="status-board-formula" text={RUMUS} />}>
+        <SearchInput value={search} onChange={setSearch} testId="status-board-search" placeholder="Cari SKU atau nama barang" />
+        <FilterSelect testId="status-board-tabs" ariaLabel="Keadaan stok" value={stockTab} onChange={setStockTab}
+          options={STOCK_TABS.map((t) => ({ ...t, count: hitungan(t.key) }))} />
+      </ListToolbar>
 
-      {/* Table */}
-      <section className="section-card">
-        <div className="section-body overflow-x-auto">
-          {loading && (
-            <div data-testid="status-board-loading" className="animate-pulse py-10 text-center text-[13px] text-[#6B6B73]">
-              Memuat status stok…
-            </div>
-          )}
-          {!loading && error && (
-            <div data-testid="status-board-error" className="rounded-md border border-[#F3C7C2] bg-[#FDF1F0] p-3 text-[12px] text-[#A8221A]">
-              {error}
-            </div>
-          )}
-          {!loading && !error && rows.length === 0 && (
-            <div data-testid="status-board-empty" className="py-10 text-center text-[13px] text-[#6B6B73]">
-              Tidak ada produk yang cocok.
-            </div>
-          )}
-          {!loading && !error && rows.length > 0 && (
-            <>
-            <p data-testid="status-board-formula" className="mb-2 text-[11px] text-[#6B6B73]">
-              Rumus: <b>ATP = Tersedia + Barang Masuk (PO terbuka, roll menuju gudang, antar-PT dikonfirmasi — dalam horizon)
-              − pesanan Pending</b> · Stok Fisik = Tersedia + Cadangan makloon + Dipesan + Dialokasikan +
-              tertahan (karantina/QC/blokir/proses). Kolom Tersedia: angka 1 = cakupan Anda, angka 2 = semua PT — klik untuk rincian.
-            </p>
-            <table data-testid="status-board-table" className="w-full border-collapse text-[12.5px]">
-              <thead>
-                <tr className="border-b border-[#EFF0F2] text-left text-[12px] font-bold uppercase tracking-wide text-[#6B6B73]">
-                  <th className="py-2 pl-1 pr-2">Produk</th>
-                  <th className="px-2 text-right">Stok Fisik</th>
-                  <th className="px-2 text-right">Tersedia</th>
-                  <th className="px-2 text-right">Dipesan</th>
-                  <th className="px-2 text-right">Barang Masuk</th>
-                  <th className="px-2 text-right">ATP</th>
-                  <th className="px-2">Entitas</th>
-                </tr>
-              </thead>
-              <caption className="caption-bottom px-3 py-2">{daftar.total > 25 && (
-                <PaginationBar {...propHalaman(daftar)} pageSizeOptions={[25, 50, 100]} label="produk" testId="inventory-board-pager"
-                  exportSpec={{ tabel: true }} exportConfig={{ columns: KOLOM_UNDUH, rows, fetchAll: daftar.fetchAll, filename: "papan-stok" }} />)}</caption>
-              <tbody>
-                {rows.map((r) => (
-                  <RowGroup key={r.product_id} row={r} open={!!expanded[r.product_id]}
-                            onToggle={() => toggle(r.product_id)}
-                            canRequest={canRequest}
-                            onRequest={() => setRequestFor({
-                              product_id: r.product_id,
-                              qty: r.other_entities_available || "",
-                            })} />
-                ))}
-              </tbody>
-            </table>
-            </>
-          )}
-        </div>
-      </section>
+      <ResponsiveTable testId="status-board-table" columns={kolom} rows={rows} rowKey="product_id" what="barang"
+        rowTestId={(r) => `status-board-row-${r.product_id}`} cardFields={3}
+        loading={loading} error={error || null} onRetry={daftar.refresh} filtered={Boolean(search.trim() || stockTab)}
+        onReset={() => { setSearch(""); setStockTab(""); }} empty="Tidak ada barang yang cocok."
+        onRowClick={setTerbuka} activeKey={terbuka?.product_id}
+        footer={(
+          <PaginationBar {...propHalaman(daftar)} pageSizeOptions={[25, 50, 100]} label="barang" testId="inventory-board-pager"
+            exportSpec={{ tabel: true }} exportConfig={{ columns: KOLOM_UNDUH, rows, fetchAll: daftar.fetchAll, filename: "papan-stok" }} />
+        )} />
 
-      {/* E7d — satu klik dari isyarat "tersedia di badan usaha lain" ke permintaan resmi */}
+      {terbuka && (
+        <DetailPopup open onClose={() => setTerbuka(null)} title={terbuka.product_name} subtitle={`${terbuka.sku} · ${terbuka.unit || "meter"}`}
+          testId={`status-board-detail-${terbuka.product_id}`} maxWidth="max-w-4xl"
+          footer={terbuka.detail_scope === "own_entity" && terbuka.other_entities_available > 0 && canRequest ? (
+            // FASE E-7 (E7d) — satu klik dari isyarat "tersedia di badan usaha lain" ke permintaan resmi yang masuk antrean.
+            <Button jenis="utama" icon={ArrowLeftRight} testId={`status-board-request-${terbuka.product_id}`}
+              onClick={() => { setRequestFor({ product_id: terbuka.product_id, qty: terbuka.other_entities_available || "" }); setTerbuka(null); }}>
+              Minta dari PT lain
+            </Button>) : null}>
+          <RincianStok row={terbuka} canRequest={canRequest} />
+        </DetailPopup>
+      )}
+
       <InternalRequestCreateModal
         open={!!requestFor}
         prefillProductId={requestFor?.product_id || ""}
@@ -196,179 +165,68 @@ export default function InventoryStatusBoard({ currentUser, selectedEntity = "al
         onClose={() => setRequestFor(null)}
         onCreated={(doc) => {
           setRequestFor(null);
-          setPinToast(`${doc.number} diajukan — menunggu ditindak admin/manajer `
-            + `(Penjualan → Pesanan & Retur → Permintaan Internal).`);
-          setTimeout(() => setPinToast(""), 6000);
+          notifySuccess(`${doc.number} diajukan`, "Menunggu ditindak. Lihat di Penjualan, Permintaan Internal.");
         }}
       />
-      {pinToast && (
-        <div className="notice-bar success" data-testid="status-board-pin-toast">
-          <span>{pinToast}</span><button onClick={() => setPinToast("")}>×</button>
-        </div>
-      )}
     </div>
   );
 }
 
-// UAT 24 Okt (audit UI tahap 2) — ATP negatif dulu hitam (tak menonjol) & 0 berwarna; kini < 0 merah, 0 abu.
-const atpTone = (v) => (Number(v) < 0 ? "text-[#C0392B]" : Number(v) === 0 ? "text-[#AEAEB2]" : "");
-const zeroTone = (v, tone) => (Number(v) === 0 ? "text-[#AEAEB2]" : tone);
-
-function RowGroup({ row, open, onToggle, canRequest = false, onRequest }) {
+/** Isi jendela rincian satu barang: dua angka tersedia (klik = rincian lokasi), keterangan cakupan, lalu tabel per PT dan gudang. */
+function RincianStok({ row, canRequest }) {
+  const milikSendiri = row.detail_scope === "own_entity";
   return (
-    <>
-      <tr
-        data-testid={`status-board-row-${row.product_id}`}
-        className="cursor-pointer border-b border-[#F4F5F7] hover:bg-[#FAFBFC]"
-        onClick={onToggle}
-      >
-        <td className="py-2.5 pl-1 pr-2">
-          <div className="flex items-center gap-1.5">
-            {open ? <ChevronDown size={14} className="text-[#8E8E93]" /> : <ChevronRight size={14} className="text-[#8E8E93]" />}
-            <div className="min-w-0">
-              <p className="text-[10px] font-bold uppercase tracking-wide text-[#0058CC]">{row.sku}</p>
-              <p className="truncate font-semibold">{row.product_name}
-                <span data-testid={`isb-unit-${row.product_id}`} className="ml-1 text-[10px] font-normal text-[#8E8E93]">· {row.unit || "meter"}</span></p>
-            </div>
-          </div>
-        </td>
-        <td className="px-2 text-right tabular-nums">
-          {formatQty(pv(row, "on_hand"))}
-          {row.detail_scope !== "own_entity" && row.total_hold > 0 && (
-            <span data-testid={`isb-hold-${row.product_id}`} className="block text-[9.5px] font-normal text-[#8E8E93]"
-              title="Tertahan = karantina/QC/blokir/hold/rusak/dalam proses (dialokasikan & cadangan makloon tidak termasuk)">tertahan {formatQty(row.total_hold)}</span>
-          )}
-        </td>
-        <td className="min-w-[220px] px-2 text-right" data-testid={`isb-available-${row.product_id}`}>
-          {/* FIX-2 (B1 UI-06, K-B1-03) — dua angka: LOKAL (cakupan Anda) lalu GLOBAL (semua PT); klik → rincian. */}
-          <StockFigures testId={`isb-figures-${row.product_id}`} unit={row.stock_figures?.unit || row.unit}
-            local={row.stock_figures?.local} global={row.stock_figures?.global}
-            localLabel={row.stock_scope_label || "Cakupan saya"} globalLabel="Total grup (semua PT)" productIds={[row.product_id]} />
-        </td>
-        <td className={`px-2 text-right tabular-nums ${zeroTone(pv(row, "reserved"), "text-[#0058CC]")}`}>{formatQty(pv(row, "reserved"))}</td>
-        <td className={`px-2 text-right tabular-nums ${zeroTone(pv(row, "incoming"), "text-[#8C4A00]")}`}>{formatQty(pv(row, "incoming"))}</td>
-        <td className={`px-2 text-right font-bold tabular-nums ${atpTone(pv(row, "atp"))}`} title="ATP = tersedia + barang masuk (dalam horizon) − pesanan Pending">
-          {formatQty(pv(row, "atp"))}
-          {row.detail_scope !== "own_entity" && row.total_pending_demand > 0 && (
-            <span data-testid={`isb-pending-${row.product_id}`} className="block text-[9.5px] font-normal text-[#C0392B]">− tertunda {formatQty(row.total_pending_demand)}</span>
-          )}
-        </td>
-        <td className="px-2">
-          <div className="flex flex-wrap items-center gap-1">
-            {row.by_entity.map((e) => (
-              <span key={e.entity_id} className="status-pill fmode-from_stock">{e.entity_name}</span>
-            ))}
-            {/* FASE E-0/E-5 (E5.1) — isyarat "tersedia di badan usaha lain" TANPA
-                membocorkan rincian gudang PT lain (keputusan pemilik #1). */}
-            {row.has_intercompany_opportunity && (
-              <span
-                data-testid={`status-board-interco-${row.product_id}`}
-                className="status-pill fmode-inter_company"
-                title={row.detail_scope === "own_entity"
-                  ? `Tersedia ${formatQty(row.other_entities_available)} di badan usaha lain — minta lewat Admin Sales`
-                  : "Peluang pemenuhan antar badan usaha"}
-              >
-                <ArrowLeftRight size={11} /> Antar-PT
-                {row.detail_scope === "own_entity" && row.other_entities_available > 0 && (
-                  <span className="ml-1 tabular-nums">{formatQty(row.other_entities_available)}</span>
-                )}
-              </span>
-            )}
-          </div>
-        </td>
-      </tr>
-      {open && (
-        <tr data-testid={`status-board-detail-${row.product_id}`} className="border-b border-[#EFF0F2] bg-[#FAFBFC]">
-          <td colSpan={7} className="px-3 py-3">
-            <div className="grid gap-2">
-              {row.by_entity.length === 0 && (
-                <p className="text-[12px] text-[#6B6B73]">Belum ada stok / incoming untuk produk ini.</p>
-              )}
-              {row.detail_scope === "own_entity" && (
-                <div
-                  data-testid={`status-board-scope-note-${row.product_id}`}
-                  className="rounded-md border border-[#C9DBF7] bg-[#F2F7FF] px-2.5 py-2 text-[11px] text-[#1C1C1E]"
-                >
-                  Rincian gudang yang tampil hanya milik <b>badan usaha Anda</b>.
-                  {row.other_entities_available > 0 ? (
-                    <> Total di badan usaha lain: <b className="tabular-nums">{formatQty(row.other_entities_available)}</b>{" "}
-                      (angka gabungan, tanpa rincian gudang).</>
-                  ) : (
-                    <> Tidak ada stok tambahan di badan usaha lain.</>
-                  )}
-                  {/* FASE E-7 (E7d) — isyarat ini DULU berakhir buntu ("minta lewat Admin
-                      Sales" tanpa tombol). Sekarang satu klik membuat permintaan resmi
-                      yang masuk antrean & tercatat. */}
-                  {row.other_entities_available > 0 && canRequest && (
-                    <button
-                      data-testid={`status-board-request-${row.product_id}`}
-                      className="btn-primary btn-xs ml-2 mt-1 inline-flex items-center gap-1"
-                      onClick={(e) => { e.stopPropagation(); onRequest?.(); }}
-                    >
-                      <ArrowLeftRight size={11} /> Minta dari badan usaha lain
-                    </button>
-                  )}
-                  {row.other_entities_available > 0 && !canRequest && (
-                    <span className="ml-1 text-[10.5px] text-[#6B6B73]">
-                      {" "}Butuh barangnya? Pilih badan usaha Anda dulu (mode gabungan hanya
-                      untuk melihat), lalu tekan <b>Minta dari badan usaha lain</b>.
-                    </span>
-                  )}
-                </div>
-              )}
-              {row.by_entity.map((e) => (
-                <div key={e.entity_id} className="rounded-md border border-[#EFF0F2] bg-white p-2.5">
-                  <div className="flex items-center justify-between">
-                    <p className="text-[11px] font-bold uppercase tracking-wide text-[#1C1C1E]">{e.entity_name}</p>
-                    <p className="text-[11px] text-[#6B6B73] tabular-nums">
-                      ATP <span className="font-bold text-[#1C1C1E]">{formatQty(e.atp)}</span>
-                    </p>
-                  </div>
-                  <div className="mt-2 overflow-x-auto">
-                    <table className="w-full text-[11.5px]">
-                      <thead>
-                        <tr className="text-left text-[9.5px] font-bold uppercase tracking-wide text-[#8E8E93]">
-                          <th className="py-1 pr-2">Gudang</th>
-                          <th className="px-2 text-right">Stok Fisik</th>
-                          <th className="px-2 text-right">Tersedia</th>
-                          <th className="px-2 text-right">Dipesan</th>
-                          <th className="px-2 text-right">Barang Masuk</th>
-                          <th className="px-2 text-right">ATP</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {e.by_warehouse.map((w) => (
-                          <tr key={w.warehouse_id} className="border-t border-[#F4F5F7]">
-                            <td className="py-1 pr-2">{w.warehouse_name}<span className="ml-1 text-[#8E8E93]">{w.warehouse_city}</span></td>
-                            <td className="px-2 text-right tabular-nums">{formatQty(w.on_hand)}</td>
-                            <td className="px-2 text-right tabular-nums text-[#126E2C]">{formatQty(w.available)}</td>
-                            <td className={`px-2 text-right tabular-nums ${zeroTone(w.reserved, "text-[#0058CC]")}`}>{formatQty(w.reserved)}</td>
-                            <td className={`px-2 text-right tabular-nums ${zeroTone(w.incoming, "text-[#8C4A00]")}`}>{formatQty(w.incoming)}</td>
-                            <td className={`px-2 text-right font-semibold tabular-nums ${atpTone(w.atp)}`}>{formatQty(w.atp)}</td>
-                          </tr>
-                        ))}
-                        {/* UAT 24 Okt (audit UI tahap 2) — panel per gudang (36 + 1.004 = 1.040) dulu tak menjelaskan total ATP
-                            badan usaha 1.034: selisihnya permintaan tertunda yang dihitung per badan usaha, bukan per gudang. */}
-                        {(() => {
-                          const sumWh = (e.by_warehouse || []).reduce((t, w) => t + (Number(w.atp) || 0), 0);
-                          const pend = e.pending_demand != null ? Number(e.pending_demand) : sumWh - (Number(e.atp) || 0);
-                          if (!(pend > 0.005)) return null;
-                          return (
-                            <tr className="border-t border-[#F4F5F7]" data-testid={`isb-wh-pending-${row.product_id}-${e.entity_id}`}>
-                              <td className="py-1 pr-2 text-[#C0392B]" colSpan={5}>− pesanan Pending badan usaha ini</td>
-                              <td className="px-2 text-right font-semibold tabular-nums text-[#C0392B]">−{formatQty(pend)}</td>
-                            </tr>
-                          );
-                        })()}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </td>
-        </tr>
+    <div className="grid gap-4">
+      <StockFigures testId={`isb-figures-${row.product_id}`} unit={row.stock_figures?.unit || row.unit}
+        local={row.stock_figures?.local} global={row.stock_figures?.global}
+        localLabel={row.stock_scope_label || "Cakupan saya"} globalLabel="Total semua PT" productIds={[row.product_id]} />
+      {!milikSendiri && (row.total_hold > 0 || row.total_pending_demand > 0) && (
+        <p className="text-fs-13 text-kn-text-2">
+          {row.total_hold > 0 && <span data-testid={`isb-hold-${row.product_id}`}>Tertahan {formatQty(row.total_hold)} (karantina, QC, blokir, rusak, dalam proses). </span>}
+          {row.total_pending_demand > 0 && <span className="text-kn-danger-text" data-testid={`isb-pending-${row.product_id}`}>Pesanan yang menunggu stok {formatQty(row.total_pending_demand)}.</span>}
+        </p>
       )}
-    </>
+      {milikSendiri && (
+        <p data-testid={`status-board-scope-note-${row.product_id}`} className="text-fs-13 text-kn-text-2">
+          Rincian gudang yang tampil hanya milik PT Anda.{" "}
+          {row.other_entities_available > 0
+            ? <>Di PT lain tersedia <b className="tabular-nums text-kn-text">{formatQty(row.other_entities_available)}</b> (angka gabungan).</>
+            : "Tidak ada stok tambahan di PT lain."}
+          {row.other_entities_available > 0 && !canRequest && " Butuh barangnya? Pilih satu PT di bilah atas, lalu tekan Minta dari PT lain."}
+        </p>
+      )}
+      {row.by_entity.length === 0 && <p className="text-fs-13 text-kn-text-2">Belum ada stok atau barang akan datang untuk barang ini.</p>}
+      {row.by_entity.map((e) => <StokPerPt key={e.entity_id} e={e} productId={row.product_id} />)}
+    </div>
+  );
+}
+
+function StokPerPt({ e, productId }) {
+  const gudang = e.by_warehouse || [];
+  // UAT 24 Okt (audit UI tahap 2) — jumlah per gudang tidak menjelaskan angka PT-nya: selisihnya pesanan yang menunggu stok,
+  // dihitung per PT, bukan per gudang.
+  const jumlah = gudang.reduce((t, w) => t + (Number(w.atp) || 0), 0);
+  const tunggu = e.pending_demand != null ? Number(e.pending_demand) : jumlah - (Number(e.atp) || 0);
+  return (
+    <section>
+      <p className="mb-1 flex items-baseline justify-between gap-3 text-fs-14">
+        <b className="min-w-0 truncate">{e.entity_name}</b>
+        <span className="shrink-0 text-fs-13 text-kn-text-2">Siap dijanjikan <b className={`tabular-nums ${nadaJanji(e.atp) || "text-kn-text"}`}>{formatQty(e.atp)}</b></span>
+      </p>
+      <ResponsiveTable testId={`isb-gudang-${productId}-${e.entity_id}`} rows={gudang} rowKey="warehouse_id" empty="Belum ada stok di gudang."
+        columns={[
+          { key: "warehouse_name", header: "Gudang", mobile: "title", render: (w) => [w.warehouse_name, w.warehouse_city].filter(Boolean).join(", ") },
+          { key: "available", header: "Tersedia", align: "right", render: (w) => <Angka v={w.available} /> },
+          { key: "reserved", header: "Dipesan", align: "right", render: (w) => <Angka v={w.reserved} /> },
+          { key: "incoming", header: "Akan datang", align: "right", render: (w) => <Angka v={w.incoming} /> },
+          { key: "on_hand", header: "Stok fisik", align: "right", render: (w) => <Angka v={w.on_hand} /> },
+          { key: "atp", header: "Siap dijanjikan", align: "right", mobile: "amount", render: (w) => <b className={nadaJanji(w.atp)}>{formatQty(w.atp)}</b> },
+        ]} />
+      {tunggu > 0.005 && (
+        <p className="mt-1 flex justify-between text-fs-13 text-kn-danger-text" data-testid={`isb-wh-pending-${productId}-${e.entity_id}`}>
+          <span>Dikurangi pesanan yang menunggu stok di PT ini</span><b className="tabular-nums">−{formatQty(tunggu)}</b>
+        </p>
+      )}
+    </section>
   );
 }
