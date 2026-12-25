@@ -53,7 +53,7 @@ export const QUEUE_DOC_TYPE = {
   // Des 2026 — jenis lain yang ringkasannya sudah ada: klik baris membuka jendela dokumennya, bukan pindah layar.
   contra_bon_verify: "contra_bon", contra_bon_approve: "contra_bon", contra_bon_dispute: "contra_bon",
   vendor_bill: "vendor_bill", expense_bill: "vendor_bill", purchase_requisition: "purchase_requisition",
-  makloon_claim: "makloon_order", inspection_hold: "inspection", transfer: "warehouse_transfer",
+  makloon_claim: "makloon_order", makloon_order: "makloon_order", inspection_hold: "inspection", transfer: "warehouse_transfer",
   internal_request: "internal_request", design_request: "design_request", rnd_sample: "md_sample",
   special_order: "special_order", so_verify: "sales_order", payment_variance: "ar_receipt",
   sales_return_exception: "sales_return",

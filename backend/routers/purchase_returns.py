@@ -15,7 +15,7 @@ from services import line_scope                 # FASE L — pagar & penyaring l
 from services import warehouse_scope_service as whscope
 from services.lingkup_gudang import pt_dari_roll, pt_isian, wajib_di_gudang
 from services.posisi_retur import BELI, sisipkan as sisipkan_posisi   # G4-B — barangnya sekarang di mana
-from services.posisi_retur_saring import saringan as saringan_posisi
+from services import posisi_retur_saring as saring_posisi
 from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope
 
 router = APIRouter(prefix="/api")
@@ -45,12 +45,15 @@ async def list_purchase_returns(
     if po_id:       q["po_id"] = po_id
     # KN-A06 — entity_id diadu dengan penugasan; tanpa parameter → entitas AKTIF (bukan semua PT).
     q = resolve_list_scope("purchase_returns", q, await entity_ctx(request), entity_id)
-    q = merge_query(line_scope.narrow(q, actor, line, field=line_scope.LINES_FIELD), saringan_posisi(BELI, posisi))   # FASE L, G4-B
+    dasar = line_scope.narrow(q, actor, line, field=line_scope.LINES_FIELD)   # FASE L
+    q = merge_query(dasar, saring_posisi.saringan(BELI, posisi))   # G4-B
     if is_paged(request):
         page, page_size, qs, _sort = get_page_params(request)
         if qs:
-            q = merge_query(q, build_search(qs, ["number", "supplier_name", "po_number", "debit_note_number"]))
-        items, total = await fetch_page(db.purchase_returns, q, page, page_size, sort_field="created_at", sort_dir=-1)
+            dasar = merge_query(dasar, cari := build_search(qs, ["number", "supplier_name", "po_number", "debit_note_number"]))
+            q = merge_query(q, cari)
+        items, total = await fetch_page(db.purchase_returns, q, page, page_size, sort_field="created_at", sort_dir=-1,
+                                        total=await saring_posisi.jumlah(BELI, db.purchase_returns, dasar, posisi) if posisi else None)
         return envelope(await sisipkan_posisi(BELI, items), total, page, page_size)
     docs = await sisipkan_posisi(BELI, await db.purchase_returns.find(q, {"_id": 0}).sort("created_at", -1).to_list(500))
     return {"items": docs, "total": len(docs)}

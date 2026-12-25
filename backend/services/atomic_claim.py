@@ -148,6 +148,12 @@ def _token(collection: str, doc_id: str, token: str) -> str:
     return token or pegangan.token(collection, doc_id)
 
 
+def milik(doc: Dict[str, Any]) -> Dict[str, Any]:
+    """Syarat tulis "kuncinya masih milik proses ini" untuk dokumen hasil `claim`/`ambil_alih` (kosong bila tak terkunci)."""
+    token = (doc.get(LOCK) or {}).get("token")
+    return {f"{LOCK}.token": token} if token else {}
+
+
 async def release(collection: str, doc_id: str, token: str = "") -> None:
     """Lepas kunci MILIK pemanggil (CX-13); kunci orang lain, atau yang sudah dilepas, dibiarkan."""
     token = _token(collection, doc_id, token)

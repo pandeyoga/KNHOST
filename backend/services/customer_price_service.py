@@ -33,8 +33,11 @@ import csv
 import io
 from typing import Any, Dict, List, Optional, Tuple
 
+from fastapi import HTTPException
+
 from core_utils import new_id, now_iso, safe_doc
 from db import db
+from services import pintu_status
 from services import price_approval_service as pas
 from services import price_guard_service as guard
 from services import pricelist_service as ep
@@ -293,7 +296,10 @@ async def create_price(data: Dict[str, Any], entity_id: str,
 async def apply_approval_decision(cp_id: str, decision: str, approval: Dict[str, Any],
                                   actor: Dict[str, Any]) -> Dict[str, Any]:
     """Efek keputusan Harga Khusus terhadap record harga langganan (dipanggil
-    `price_approval_service.after_decision`)."""
+    `price_approval_service.after_decision`).
+
+    G2-C — hanya berlaku sekali: disetujui/ditolak dari `pending_approval`, diakhiri dari `active`. Harga yang keadaannya sudah
+    lain dibiarkan (keputusan kembar, atau sudah dinonaktifkan)."""
     rec = await db[COLL].find_one({"id": cp_id}, {"_id": 0})
     if not rec:
         return {}
@@ -305,22 +311,26 @@ async def apply_approval_decision(cp_id: str, decision: str, approval: Dict[str,
         # menunggu keputusan — kalau tidak, harga akan tampak "berlaku surut".
         if vfrom < now:
             vfrom = now
-        await _close_overlapping(rec.get("entity_id", ""), rec.get("customer_id", ""),
-                                 rec.get("product_id", ""), vfrom, exclude_id=cp_id, created_at=now)
+        dari = STATUS_PENDING
         upd = {"status": STATUS_ACTIVE, "valid_from": vfrom,
                "approved_by": who.get("name", ""), "approved_at": now, "updated_at": now}
     elif decision == "revoked":
         # Aturan penopangnya diakhiri approver → harga langganan ikut berhenti
         # (dinonaktifkan), BUKAN ditandai "ditolak": ia pernah sah berlaku.
+        dari = STATUS_ACTIVE
         upd = {"status": STATUS_INACTIVE, "revoked_by": who.get("name", ""),
                "revoked_at": now, "updated_at": now,
                "revoke_note": (approval or {}).get("decision_notes", "")}
     else:
+        dari = STATUS_PENDING
         upd = {"status": STATUS_REJECTED, "rejected_by": who.get("name", ""),
                "rejected_at": now, "updated_at": now,
                "rejection_note": (approval or {}).get("decision_notes", "")}
-    await db[COLL].update_one({"id": cp_id}, {"$set": upd})
-    return {"customer_price_id": cp_id, "status": upd["status"],
+    menang = (await pintu_status.tulis(COLL, {"id": cp_id, "status": dari}, {"$set": upd})).matched_count
+    if menang and decision == "approved":   # sesudah harga barunya berlaku, supaya tidak ada saat tanpa harga
+        await _close_overlapping(rec.get("entity_id", ""), rec.get("customer_id", ""),
+                                 rec.get("product_id", ""), vfrom, exclude_id=cp_id, created_at=now)
+    return {"customer_price_id": cp_id, "status": upd["status"] if menang else rec.get("status"),
             "product_name": rec.get("product_name", ""),
             "customer_name": rec.get("customer_name", "")}
 
@@ -367,22 +377,37 @@ async def patch_price(price_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
     # P17 COMM-05 — tulis hanya bila status masih sama (hapus bersamaan menang, bukan ditimpa diam-diam)
     res = await db[COLL].update_one({"id": price_id, "status": rec.get("status")}, {"$set": upd})
     if res.matched_count != 1:
-        raise ValueError("Harga ini baru saja diubah/dinonaktifkan pengguna lain — muat ulang layar.")
+        raise HTTPException(status_code=409, detail="Harga ini baru saja diubah atau dinonaktifkan pengguna lain. Muat ulang layar.")
     return decorate(safe_doc(await db[COLL].find_one({"id": price_id}, {"_id": 0})))
 
 
-async def deactivate_price(price_id: str, actor: Any = "") -> Dict[str, Any]:
+def _tolak_nonaktif(status: str, oleh: str = "") -> None:
+    kata = {STATUS_ACTIVE: "disetujui dan sudah berlaku", STATUS_REJECTED: "ditolak"}.get(status, "berubah")
+    raise HTTPException(status_code=409, detail=f"Harga ini baru saja {kata}{' (' + oleh + ')' if oleh else ''}, jadi tidak dinonaktifkan. "
+                                                "Muat ulang untuk melihat keadaannya.")
+
+
+async def deactivate_price(price_id: str, actor: Any = "", dilihat: str = "") -> Dict[str, Any]:
+    """Nonaktifkan harga pelanggan. G2-C — harga yang masih menunggu ditentukan pengajuannya: pengajuan itu yang dibatalkan lebih
+    dulu, bersyarat masih menunggu. Manajer sudah memutus → putusannya yang berlaku (sekalian dituntaskan bila harganya belum
+    ikut) dan penonaktifannya 409. `dilihat` = status di layar pemakai; sudah berubah → 409."""
     rec = await db[COLL].find_one({"id": price_id}, {"_id": 0})
     if not rec:
         raise ValueError("Harga pelanggan tidak ditemukan")
-    who = _actor_of(actor)
-    res = await db[COLL].update_one({"id": price_id, "status": {"$in": [STATUS_ACTIVE, STATUS_PENDING]}},
-                                    {"$set": {"status": STATUS_INACTIVE, "updated_at": now_iso()}})
-    if res.modified_count != 1:   # P17 COMM-05 — sudah nonaktif (hapus ganda/bersamaan): tanpa efek kedua
+    kini, who = rec.get("status"), _actor_of(actor)
+    if kini == STATUS_INACTIVE:   # P17 COMM-05 — sudah nonaktif (hapus ganda/bersamaan): tanpa efek kedua
         return {"deactivated": False, "already_inactive": True, "id": price_id, "approval_cancelled": 0}
+    if kini not in (STATUS_ACTIVE, STATUS_PENDING) or (dilihat and dilihat != kini):
+        _tolak_nonaktif(kini, rec.get("approved_by" if kini == STATUS_ACTIVE else "rejected_by") or "")
     cancelled = 0
-    if rec.get("status") == STATUS_PENDING:
+    if kini == STATUS_PENDING:
         cancelled = await pas.cancel_for_customer_price(price_id, who.get("name", ""))
+        putusan = None if cancelled else await pas.putusan_harga_pelanggan(price_id)
+        if putusan:
+            pemutus = {"id": putusan.get("approved_by") or "", "name": putusan.get("approved_by_name") or ""}
+            hasil = await apply_approval_decision(price_id, putusan["status"], putusan, pemutus)
+            _tolak_nonaktif(hasil.get("status"), pemutus["name"])
+    await pintu_status.tulis(COLL, {"id": price_id}, {"$set": {"status": STATUS_INACTIVE, "updated_at": now_iso()}}, hanya_dari=kini)
     return {"deactivated": True, "id": price_id, "approval_cancelled": cancelled}
 
 
@@ -525,8 +550,8 @@ def parse_csv(text: str) -> Tuple[List[Dict[str, Any]], List[str]]:
             continue                      # tanpa harga = tidak diubah
         try:
             price = _parse_money(cells[2])
-        except ValueError:
-            errors.append(f"Baris {i}: harga '{cells[2]}' bukan angka.")
+        except ValueError as exc:
+            errors.append(f"Baris {i}: harga '{cells[2]}' {exc}.")
             continue
         rows.append({"baris": i, "sku": sku, "sell_price": price,
                      "valid_from": (cells[3].strip() if len(cells) > 3 else ""),
@@ -580,7 +605,7 @@ async def import_rows(entity_id: str, customer_id: str, rows: List[Dict[str, Any
             else:
                 applied += 1
         except ValueError as exc:
-            errors.append(f"SKU '{sku}': {exc}")
+            errors.append(f"Baris {r.get('baris') or i} (SKU '{sku}'): {exc}")
     return catat.ke({"applied": applied, "pending": pending,
                      "skipped": len(rows) - applied - pending - catat.tidak_berubah, "errors": errors[:50],
                      "total_rows": len(rows)})

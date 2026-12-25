@@ -67,7 +67,7 @@ export default function CatalogWorkspace({ currentUser, selectedEntity, focus, l
   useEffect(() => { const t = setTimeout(load, 200); return () => clearTimeout(t); }, [load]);
   const open = useCallback(async (id, pid = "") => { setTool(""); setError(""); setSummary(null); try { const d = await catalogApi.detail(id); setFamily(d); setSelectedId(pid || d.variants[0]?.id || ""); const s = await catalogApi.summary(id); setSummary(s); } catch (e) { setError(catalogError(e)); } }, []);
   useEffect(() => { setFamily(null); setSelectedId(""); setSummary(null); }, [selectedEntity]);
-  useEffect(() => { if (focus?.templateId) open(focus.templateId, focus.productId); }, [focus, open]);
+  useEffect(() => { if (focus?.templateId) open(focus.templateId, focus.productId).then(() => focus.ubah && setModal("variant")); }, [focus, open]);
   const refresh = async () => { catalogChanged(); await load(); if (family) await open(family.id, selectedId); };
   const selected = family?.variants.find(v => v.id === selectedId) || family?.variants[0];
   const stock = summary?.variants.find(v => v.id === selected?.id);

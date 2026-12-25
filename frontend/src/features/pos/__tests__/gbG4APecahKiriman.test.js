@@ -160,6 +160,24 @@ describe("Kiriman di rincian pesanan", () => {
     expect(isi).toMatch(/Gagal kirim \(Toko tutup\): Kain A 30,75 yard/); expect(isi).toMatch(/Belum berangkat: Kain A 69,25 yard/); expect(isi).not.toMatch(/Belum berangkat: Kain A 100/);
   });
 
+  test("yang sudah diterima dan yang masih di jalan ikut disebut, jadi jumlah semua barisnya sama dengan pesanannya", async () => {
+    const kain = (qty) => [{ line_id: "p1", product_name: "Kain A", qty, unit: "yard" }];
+    const angka = (isi) => [...isi.matchAll(/: Kain A ([\d,]+) yard/g)].reduce((a, m) => a + Number(m[1].replace(",", ".")), 0);
+    const buka = async (r) => {
+      axios.get.mockResolvedValue({ data: { ...RENCANA, rencana: [{ ...RENCANA.rencana[0], baris: kain(200), sampai: [], jalan: [], sisa: null, gagal: null, ...r }] } });
+      await pasang(<KirimanPesanan order={{ id: "so1", customer_id: "c1", status: "processing" }} bolehUbah={false} />);
+      const isi = q("kiriman-pesanan-1").textContent; act(() => root.unmount()); document.body.innerHTML = "";
+      return isi;
+    };
+    let isi = await buka({ keadaan: "gagal", sampai: kain(50.5), jalan: kain(49.5), sisa: { baris: kain(100) }, gagal: { baris: kain(40), lain: kain(60) }, pengiriman: [{ id: "k1", fail_reason: "Toko tutup" }] });
+    expect(isi).toMatch(/Sudah diterima: Kain A 50,5 yard.*Dalam perjalanan: Kain A 49,5 yard.*Gagal kirim \(Toko tutup\): Kain A 40 yard.*Belum berangkat: Kain A 60 yard/);
+    expect(angka(isi)).toBe(200);
+    isi = await buka({ keadaan: "jalan", jalan: kain(150), sampai: kain(50) });
+    expect(isi).toMatch(/Sudah diterima: Kain A 50 yard/); expect(angka(isi)).toBe(200);
+    isi = await buka({ keadaan: "jalan", jalan: kain(200) });      // seluruhnya di jalan: lencananya sudah menyebutnya
+    expect(isi).not.toMatch(/Dalam perjalanan:/);
+  });
+
   test("yang sudah disiapkan gudang terkunci; simpan mengirim versi yang dibaca", async () => {
     axios.put.mockResolvedValue({ data: RENCANA });
     await pasang(<KirimanPesanan order={{ id: "so1", customer_id: "c1", status: "processing" }} bolehUbah />);

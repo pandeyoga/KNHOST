@@ -77,6 +77,10 @@ class DuplicateBudget(ValueError):
     """Pagu kembar (PT, tahun, bulan, dimensi, kunci) — router → 409."""
 
 
+class BudgetChanged(ValueError):
+    """G2-C — pagunya sudah diubah orang lain sejak dibaca — router → 409."""
+
+
 def _r(v: Any) -> float:
     return round(float(v or 0), 2)
 
@@ -336,7 +340,7 @@ async def _audit(actor: Optional[Dict[str, Any]], action: str, budget: Dict[str,
 
 async def update_budget(budget_id: str, patch: Dict[str, Any], scope: Optional[Dict[str, Any]],
                         actor: Optional[Dict[str, Any]] = None, reason: str = "") -> Optional[Dict[str, Any]]:
-    """Ubah pagu → dokumen sesudah (None bila tak ada / diubah orang lain di sela). PK-39 — menulis `budget_history`
+    """Ubah pagu → dokumen sesudah (None bila tak ada); diubah orang lain di sela → `BudgetChanged`. PK-39 — menulis `budget_history`
     (`updated`) dan jejak audit dengan nilai sebelum/sesudah + alasan."""
     q = {"id": budget_id, **(scope or {})}
     upd: Dict[str, Any] = {"updated_at": now_iso()}
@@ -358,11 +362,13 @@ async def update_budget(budget_id: str, patch: Dict[str, Any], scope: Optional[D
     cur = await db.budgets.find_one(q, {"_id": 0})
     if not cur:
         return None
+    if patch.get("dari") is not None and abs(_r(patch["dari"]) - _r(cur.get("amount"))) > EPS:   # G2-C — nominal di layar pemakai
+        raise BudgetChanged(f"Anggaran ini sudah diubah orang lain menjadi {rupiah(cur.get('amount') or 0)}. Muat ulang lalu periksa lagi.")
     if "month" in upd or "year" in upd:
         merged = {f: upd.get(f, cur.get(f)) for f in ("entity_id", "year", "month", "dimension", "key")}
         if await db.budgets.find_one({**merged, "id": {"$ne": budget_id}}, {"_id": 1}):
             raise DuplicateBudget(DUPLICATE_MSG)
-    # CAS: gagal (None → 404/muat ulang) bila nominal/periode diubah orang lain di sela baca & tulis.
+    # CAS: gagal (409) bila nominal/periode diubah orang lain di sela baca & tulis.
     cas = {**q, "year": cur.get("year"), "month": cur.get("month"), "amount": cur.get("amount")}
     try:
         res = await db.budgets.find_one_and_update(cas, {"$set": upd}, return_document=True)
@@ -370,6 +376,8 @@ async def update_budget(budget_id: str, patch: Dict[str, Any], scope: Optional[D
         if _is_dupe_key(exc):
             raise DuplicateBudget(DUPLICATE_MSG) from exc
         raise
+    if not res:
+        raise BudgetChanged("Anggaran ini baru saja diubah atau dihapus orang lain. Muat ulang lalu periksa lagi.")
     if res:
         res.pop("_id", None)
         await _write_history(res, "updated", cur, res, actor, reason)

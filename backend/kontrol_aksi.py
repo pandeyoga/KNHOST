@@ -28,7 +28,7 @@ KONTROL_AKSI: List[Dict[str, Any]] = [
     _a("acc_desain", "ACC desain", "A", "2", False, _GD),
     _a("acc_sample", "Keputusan sample", "A", "2", False, _GD),
     _a("po_custom", "Pesanan khusus (PO custom)", "A", "2", True, _PJ),
-    _a("permintaan_pembelian", "Permintaan pembelian (PR)", "A", "2", True, _PB),
+    _a("permintaan_pembelian", "Permintaan pembelian (PR) dan order makloon", "A", "2", True, _PB),
     _a("harga_khusus", "Harga khusus", "A", "2", False, _PJ),
     _a("amandemen", "Koreksi / amandemen dokumen", "A", "2", True, _BB),
     # B — dulu ditulis mati melarang

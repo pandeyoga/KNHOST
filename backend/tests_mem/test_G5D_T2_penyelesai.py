@@ -8,6 +8,7 @@ pertama). Hitungan tangan tenun: 100 kg benang, susut s → berat efektif 100 ×
 import pytest
 
 from g5d_bantu import KG_YD, KSC, KSC2, aturan, buat_rantai, buat_spk, dekat, hari, kontrak, langkah_tenun, rute_jadi
+from pembantu_batas import order_tanpa_batas
 
 
 @pytest.fixture(scope="module")
@@ -151,6 +152,7 @@ async def test_G5D_T2_U5_rencana_rute_dan_pratinjau_memakai_aturan_yang_sama(kli
     assert any("susut 6%" in ln and "aturan hasil Celup" in ln for ln in plan["explain"]), plan["explain"]
     from g5d_bantu import roll
     await roll(db, d, d["y"], plan["payload"]["material_qty"])
+    await order_tanpa_batas()
     r = await klien.post("/api/makloon-orders", headers=kepala_admin, json={
         **plan["payload"], "from_warehouse_id": d["wh"], "target_warehouse_id": d["wh"],
         "manual_material_reason": "uji G5-D rencana", "purpose": {"kind": "stok"}})

@@ -1,18 +1,20 @@
 """G1-H (tinjauan 6) — nilai order makloon yang akan lahir dari PR, dan apakah persetujuan PR-nya mencakup nilai itu.
 
-PO dinilai sendiri saat lahir; order makloon tidak punya persetujuan sendiri, jadi persetujuan PR-nya yang menanggung. PR yang
+PO dinilai sendiri saat lahir; order makloon dari PR ditanggung persetujuan PR-nya. PR yang
 dibuat sebelum rute atau bahannya ada, atau bertaksiran asal, dulu melahirkan order bernilai besar tanpa penyetuju. Karena itu
 order dinilai dari isinya yang final tepat sebelum lahir (`pr_sourcing_service._lahirkan_mko`, satu-satunya jalan dari PR ke
 order makloon), dan PR yang persetujuannya tidak mencakup nilai itu kembali menunggu persetujuan dengan nilai sebenarnya.
 
-Nilai order = bahan (jumlah bahan × biaya rata-rata stoknya, atau harga pokoknya) + jasa dan biaya tambahan semua langkah.
-Harga pokok bahan yang kosong = data kurang, bukan nol. Langkah yang mitra dan tarifnya memang belum dipilih (boleh, keputusan
-pemilik 3b) terhitung tanpa jasa; tarif yang diisi sesudah ordernya lahir (`set_step_partner`) belum dinilai ulang."""
+Nilai order = bahan (jumlah bahan × harganya menurut `hpp_perkiraan.biaya`) + jasa dan biaya tambahan semua langkah. Bahan yang
+belum punya harga dari sumber mana pun = data kurang, bukan nol. Langkah yang mitra dan tarifnya memang belum dipilih (boleh, keputusan
+pemilik 3b) terhitung tanpa jasa; yang diisi sesudah ordernya lahir, dan order tanpa PR, dinilai `makloon_persetujuan`."""
 from __future__ import annotations
 
 import math
 from copy import deepcopy
 from typing import Any, Dict, List
+
+from fastapi import HTTPException
 
 from core_utils import now_iso, parse_decimal, rupiah, timeline_entry
 from db import db
@@ -24,25 +26,32 @@ SETUJU = ("approved", "converted")
 BULAT = 0.05
 
 
-async def harga_bahan(product_id: str, entity_id: str, sebutan: str = "", *, harga_beli: float = 0) -> float:
-    """Biaya bahan per satuan dasarnya. `harga_beli` = harga PO bahan yang ikut dibuat ordernya; yang tertinggi dipakai, supaya
-    harga yang diketik asal tidak menurunkan nilainya."""
-    from services import costing_service as cost
+async def harga_bahan(product_id: str, entity_id: str, *, harga_beli: float = 0) -> float:
+    """Harga bahan per satuan dasarnya (`hpp_perkiraan.biaya`). `harga_beli` = harga PO bahan yang ikut dibuat ordernya; yang
+    tertinggi dipakai, supaya harga yang diketik asal tidak menurunkan nilainya."""
+    from services import hpp_perkiraan as hpp
     from services.pr_sourcing_service import SourcingError
-    harga = max(float((await cost.wac_for_product(product_id, entity_id)).get("wac") or 0), float(harga_beli or 0))
+    prod = await db.products.find_one({"id": product_id}, {"_id": 0}) or {}
+    harga = max((await hpp.biaya(product_id, entity_id, prod))["harga"], float(harga_beli or 0))
     if harga <= 0:
-        raise SourcingError(f"Harga pokok bahan {sebutan or 'order ini'} belum ada, jadi nilai order makloonnya belum bisa dihitung. Isi HPP "
-                            "perkiraannya di Master Produk, atau terima stoknya dengan biaya, lalu ulangi.")
+        raise SourcingError(f"Harga pokok bahan {hpp.sebutan(prod)} belum ada, jadi nilai order makloonnya belum bisa dihitung. Isi HPP "
+                            f"perkiraannya di Master Produk (bisa diisi {await hpp.pengisi()}), lalu ulangi.")
     return harga
 
 
-async def nilai_order(rencana: Dict[str, Any]) -> float:
-    """Nilai order dari rencananya yang sudah dihitung (`makloon_order_service.create_makloon_order`)."""
+def bahan_order(rencana: Dict[str, Any]) -> List[str]:
+    """Yang dikirim ke mitra = bahan masuk langkah pertama; isiannya bisa berbeda dari kepala order."""
+    return list(dict.fromkeys(x for x in (rencana.get("material_product_id"), (rencana.get("steps") or [{}])[0].get("input_product_id")) if x))
+
+
+async def harga_bahan_order(rencana: Dict[str, Any]) -> float:
+    """Harga bahan order per satuan dasarnya; bila bahannya disebut dua, yang tertinggi."""
+    return max([await harga_bahan(x, rencana.get("entity_id") or "", harga_beli=rencana.get("material_price") or 0) for x in bahan_order(rencana)])
+
+
+async def nilai_order(rencana: Dict[str, Any], harga: float) -> float:
+    """Nilai order dari rencananya yang sudah dihitung (`makloon_order_service.create_makloon_order`) dan harga bahannya."""
     langkah, awal = rencana["steps"], rencana["steps"][0]
-    # Yang dikirim ke mitra = bahan dan jumlah masuk langkah pertama; isiannya bisa berbeda dari kepala order → yang tertinggi.
-    bahan = dict.fromkeys(x for x in (rencana["material_product_id"], awal.get("input_product_id")) if x)
-    harga = max([await harga_bahan(x, rencana["entity_id"], rencana.get("material_label") or "", harga_beli=rencana.get("material_price") or 0)
-                 for x in bahan])
     jumlah = max(float(rencana["material_qty"] or 0), float(awal.get("input_qty") or 0))
     jasa = sum(parse_decimal(st.get("tariff"), 2) + parse_decimal(st.get("aux_cost"), 2) for st in langkah)
     return round(harga * jumlah + jasa, 2)
@@ -58,6 +67,36 @@ def _nilai_baris(it: Dict[str, Any], *, tambah: float = 0, tercakup: float = 0) 
     taksir, lahir = float(it.get("est_price") or 0), [r for r in _makloon(it) if r.get("est_value") is not None]
     sisa = max(float(it.get("quantity") or 0) - tercakup - sum(float(r.get("qty") or 0) for r in lahir), 0.0)
     return sum(float(r["est_value"]) for r in lahir) + tambah + sisa * taksir
+
+
+async def _segarkan_nilai(prs: List[Dict[str, Any]]) -> None:
+    """Nilai order yang sudah lahir dibaca dari ordernya sekarang (mitra, ongkos, atau bahannya bisa berubah sesudah lahir), hanya
+    di salinan yang sedang dinilai. Yang belum bisa dihitung memakai nilai yang tercatat."""
+    from services import makloon_persetujuan as mp
+    lahir = {r["ref_id"]: r for p in prs for it in p.get("items") or [] for r in _makloon(it)}
+    if not lahir:
+        return
+    for o in await db.makloon_orders.find({"id": {"$in": list(lahir)}}, {"_id": 0}).to_list(None):
+        try:
+            lahir[o["id"]]["est_value"] = max(await mp.nilai(o), float(o.get("approval_amount") or 0) if o.get("approval_status") == "approved" else 0)
+        except HTTPException:
+            continue
+
+
+async def order_tercakup(order: Dict[str, Any], nilai: float) -> bool:
+    """Persetujuan PR asal order ini masih mencakup ordernya bila nilainya menjadi `nilai`. PR yang tidak ditemukan atau sedang tidak
+    disetujui: hanya bila nilai itu memang tidak wajib disetujui."""
+    pr = await db.purchase_requisitions.find_one({"id": order["pr_id"]}, {"_id": 0})
+    baris = next((it for it in (pr or {}).get("items") or [] for r in _makloon(it) if r.get("ref_id") == order["id"]), None)
+    if not pr or baris is None or pr.get("status") not in SETUJU:
+        return not (await pr_persetujuan.potret(nilai, order.get("entity_id") or ""))["approval_required"]
+    lain = await _keluarga(pr)
+    await _segarkan_nilai([pr, *lain])
+    next(r for r in _makloon(baris) if r.get("ref_id") == order["id"])["est_value"] = nilai
+    nilai_baris = _nilai_baris(baris)
+    total = nilai_baris + sum(_nilai_baris(it) for p in (pr, *lain) for it in p.get("items") or [] if it is not baris)
+    longgar = 1 + BULAT * sum(float(it.get("quantity") or 0) for it in pr["items"])
+    return await _dalam_persetujuan(pr, lain, round(total, 2), longgar, baris=baris, nilai_baris=nilai_baris)
 
 
 async def _keluarga(pr: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -88,20 +127,29 @@ def _mencakup(butuh: Dict[str, Any], ada: List[Dict[str, Any]]) -> bool:
     return any(x.get("level") == butuh["level"] and (not peran or bool(x.get("roles")) and set(x["roles"]) <= peran) for x in ada)
 
 
-async def _dalam_persetujuan(pr: Dict[str, Any], lain: List[Dict[str, Any]], nilai: float, longgar: float) -> bool:
-    """Nilai itu masih dalam yang disetujui, atau memang tidak wajib disetujui. Kenaikan di jenjang yang sama masih tercakup
-    selama tidak melewati batas penyimpangan harga pembelian PT, supaya biaya rata-rata stok yang bergeser sedikit tidak meminta
-    persetujuan berulang."""
+async def _dalam_persetujuan(pr: Dict[str, Any], lain: List[Dict[str, Any]], nilai: float, longgar: float, *, baris: Dict[str, Any], nilai_baris: float) -> bool:
+    """Nilai itu masih dalam yang disetujui, atau memang tidak wajib disetujui. Dua syarat:
+
+    * jenjang untuk nilai SELURUH permintaannya sudah ditandatangani;
+    * nilai barisnya sendiri tidak melewati yang disetujui untuk baris itu lebih dari batas penyimpangan harga pembelian PT, supaya
+      biaya rata-rata stok yang bergeser sedikit tidak meminta persetujuan berulang. Diukur dari barisnya: di PR gabungan 10 % dari
+      total PR bisa lebih besar daripada seluruh order makloonnya, padahal penyetuju melihat angka kecil di baris itu."""
     from services.po_persetujuan import batas_penyimpangan
-    dasar = max(pr_persetujuan.nilai(p) for p in (pr, *lain))
-    if nilai <= dasar + longgar:
-        return True
     ent = pr.get("entity_id") or ""
     potret = await pr_persetujuan.potret(nilai, ent)
     if not potret["approval_required"]:
         return True
+    if nilai_baris > nilai_disetujui(baris) * (1 + await batas_penyimpangan(ent) / 100) + longgar:
+        return False
+    if nilai <= max(pr_persetujuan.nilai(p) for p in (pr, *lain)) + longgar:
+        return True
     ada = [x for p in (pr, *lain) for x in await _diberikan(p)]
-    return nilai <= dasar * (1 + await batas_penyimpangan(ent) / 100) and all(_mencakup(x, ada) for x in potret["approval_chain"])
+    return all(_mencakup(x, ada) for x in potret["approval_chain"])
+
+
+def nilai_disetujui(it: Dict[str, Any]) -> float:
+    """Nilai satu baris seperti yang tertulis di PR saat disetujui."""
+    return float(it.get("quantity") or 0) * float(it.get("est_price") or 0)
 
 
 async def tinjau(pr: Dict[str, Any], line_no: int, nilai: float, tercakup: float, actor: Dict[str, Any], *, token: str = "") -> str:
@@ -109,11 +157,13 @@ async def tinjau(pr: Dict[str, Any], line_no: int, nilai: float, tercakup: float
     selain itu PR sudah dikembalikan menunggu persetujuan dengan nilai sebenarnya, dan kalimatnya menyebut siapa yang ditunggu.
     `token` = kunci saga PR yang sedang dipegang pemanggil ("" = PR tidak boleh sedang dikunci siapa pun)."""
     lain = await _keluarga(pr)
+    await _segarkan_nilai([pr, *lain])
     baris = next(it for it in pr["items"] if int(it.get("line_no") or 0) == int(line_no))
     luar = sum(_nilai_baris(it) for p in (pr, *lain) for it in p.get("items") or [] if it is not baris)
     longgar = 1 + BULAT * sum(float(it.get("quantity") or 0) for it in pr["items"])
-    kini = round(luar + _nilai_baris(baris, tambah=nilai, tercakup=tercakup), 2)
-    if await _dalam_persetujuan(pr, lain, kini, longgar):
+    nilai_baris = _nilai_baris(baris, tambah=nilai, tercakup=tercakup)
+    kini = round(luar + nilai_baris, 2)
+    if await _dalam_persetujuan(pr, lain, kini, longgar, baris=baris, nilai_baris=nilai_baris):
         return ""
     lama = max(pr_persetujuan.nilai(p) for p in (pr, *lain))
     items = deepcopy(pr["items"])
@@ -121,7 +171,7 @@ async def tinjau(pr: Dict[str, Any], line_no: int, nilai: float, tercakup: float
     jumlah = float(it["quantity"])
     # Taksiran baris = harga ordernya per satuan (sisa barisnya pun akan seharga itu), dibulatkan ke atas supaya order yang
     # sama tidak meminta persetujuan lagi.
-    satuan = max(_nilai_baris(baris, tambah=nilai, tercakup=tercakup) / jumlah, nilai / tercakup if tercakup > 0 else 0)
+    satuan = max(nilai_baris / jumlah, nilai / tercakup if tercakup > 0 else 0)
     it["est_price"] = math.ceil(round(satuan * 100, 4)) / 100
     it["est_price_source"], it["subtotal"] = "makloon_order", round(it["est_price"] * jumlah, 2)
     total = round(sum(float(x.get("subtotal") or 0) for x in items), 2)

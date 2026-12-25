@@ -585,6 +585,7 @@
 "GET /products": {"salah_satu": [], "semua": [["product", "view"]]},
 "GET /products/*": {"salah_satu": [], "semua": [["product", "view"]]},
 "GET /products/*/catalog-relations": {"salah_satu": [], "semua": [["product", "view"], ["rnd", "view"]]},
+"GET /products/*/hpp-perkiraan": {"salah_satu": [], "semua": [["product", "view"]]},
 "GET /products/*/media": {"salah_satu": [], "semua": [["product", "view"]]},
 "GET /products/*/media/*/content": {"salah_satu": [], "semua": [["product", "view"]]},
 "GET /products/*/purchase-history": {"salah_satu": [], "semua": [["product", "view"]]},

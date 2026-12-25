@@ -26,6 +26,10 @@ const TAHAN = {
  *  bisa dilanjutkan dengan menekan Terapkan nasib lagi. */
 function statusText(it, ret) {
   if (it.fate_status === "done") return `Diterapkan: ${FATE_LABEL[it.fate?.fate] || it.fate?.fate || ""}`;
+  if (["rejected", "cancelled"].includes(ret?.status) && !it.fate_status) {   // G4-B — barang pelanggan, tidak pernah masuk stok kita
+    const di = it.location?.stage || "at_customer";
+    return di === "at_customer" ? "Tetap di pelanggan" : di === "returned_to_customer" ? "Sudah kembali ke pelanggan" : "Harus dikembalikan ke pelanggan";
+  }
   if (it.fate_status) return "Belum tuntas — tekan Terapkan nasib lagi untuk meneruskan";
   if (it.blocked === "UANG_PELANGGAN_BELUM_DIPROSES" && MONEY_SETTLED.includes(ret?.status)) {
     return it.location?.stage === "lost" ? "Hilang di perjalanan" : "Belum tiba di gudang KN";

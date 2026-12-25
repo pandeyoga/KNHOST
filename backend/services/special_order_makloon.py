@@ -20,7 +20,12 @@ from services.pr_nilai_makloon import harga_bahan
 
 
 class DataKurang(ful.FulfillmentError):
-    """Rute, resep, atau ukuran kain belum cukup untuk menghitung order makloon; belum ada yang dibuat."""
+    """Rute, resep, ukuran kain, atau harga bahan belum cukup untuk menghitung order makloon; belum ada yang dibuat.
+    `bahan` = barang yang belum punya harga."""
+
+    def __init__(self, pesan: str, *, bahan: str = ""):
+        super().__init__(pesan)
+        self.bahan = bahan
 
 
 def _sudah_ada_order(n: Dict[str, Any]) -> bool:
@@ -53,11 +58,13 @@ async def _isian(od: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
     pr, baris = _rencana(od, n)
     try:
         isian = srcg.isian_order(await srcg.rencana_makloon(pr, baris, float(baris["quantity"])))
-        bahan = await db.products.find_one({"id": isian["material_product_id"]}, {"_id": 0, "sku": 1, "name": 1}) or {}
-        await harga_bahan(isian["material_product_id"], pr["entity_id"], bahan.get("sku") or bahan.get("name") or "")   # kosong = data kurang
-        return isian
     except srcg.SourcingError as exc:
         raise DataKurang(str(exc)) from exc
+    try:
+        await harga_bahan(isian["material_product_id"], pr["entity_id"])   # kosong = data kurang
+    except srcg.SourcingError as exc:
+        raise DataKurang(str(exc), bahan=isian["material_product_id"]) from exc
+    return isian
 
 
 def _diperiksa(n: Dict[str, Any]) -> bool:
@@ -65,13 +72,17 @@ def _diperiksa(n: Dict[str, Any]) -> bool:
 
 
 async def kurang(od: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
-    """`data_kurang` = yang masih kurang ("" = cukup, atau bukan jalur makloon); `tawarkan_rute` = yang kurang adalah rutenya."""
+    """`data_kurang` = yang masih kurang ("" = cukup, atau bukan jalur makloon); `tawarkan_rute` = yang kurang adalah rutenya;
+    `bahan_tanpa_hpp` = barang yang harga pokoknya kosong, tujuan tombol "Isi HPP perkiraan"."""
+    from services.hpp_perkiraan import tanpa_harga
     if _diperiksa(n):
         try:
             await _isian(od, n)
         except DataKurang as exc:
-            return {"data_kurang": str(exc), "tawarkan_rute": not await _punya_jalan(n, od.get("entity_id") or "")}
-    return {"data_kurang": "", "tawarkan_rute": False}
+            ent = od.get("entity_id") or ""
+            return {"data_kurang": str(exc), "tawarkan_rute": not await _punya_jalan(n, ent),
+                    "bahan_tanpa_hpp": await tanpa_harga(exc.bahan, ent) if exc.bahan else None}
+    return {"data_kurang": "", "tawarkan_rute": False, "bahan_tanpa_hpp": None}
 
 
 async def halangan_pr(od: Dict[str, Any], n: Dict[str, Any]) -> str:

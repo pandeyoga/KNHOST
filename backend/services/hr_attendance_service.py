@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional
 
 from db import db
 from core_utils import new_id, now_iso
+from services.baca_tanggal import parse_date
 logger = logging.getLogger(__name__)
 
 
@@ -147,12 +148,17 @@ def csv_to_rows(text: str) -> List[Dict[str, Any]]:
 
 
 def _parse_ts(raw: str) -> Optional[datetime]:
+    """Waktu ketukan mesin: ISO, atau tanggal cara apa pun yang dikenal `baca_tanggal` lalu jam (detik boleh tidak ada: Excel
+    membuangnya saat berkas disimpan ulang)."""
     raw = (raw or "").strip()
-    if not raw:
-        return None
-    for fmt in (None, "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%d/%m/%Y %H:%M:%S", "%d-%m-%Y %H:%M:%S"):
+    try:
+        return datetime.fromisoformat(raw)
+    except ValueError:
+        tgl, _, jam = raw.rpartition(" ")
+    hari = parse_date(tgl, wajib_tahun=True)
+    for fmt in ("%H:%M:%S", "%H:%M"):
         try:
-            return datetime.fromisoformat(raw) if fmt is None else datetime.strptime(raw, fmt)
+            return datetime.strptime(f"{hari} {jam}", f"%Y-%m-%d {fmt}")
         except ValueError:
             continue
     return None
@@ -176,6 +182,7 @@ def parse_zkteco_rows(rows: List[Dict[str, Any]], device_map: Dict[str, str]):
             continue
         ts = _parse_ts(r.get("timestamp") or r.get("time") or r.get("datetime") or "")
         if ts is None:
+            skipped += 1   # G2-D — dulu dilewati tanpa dihitung
             continue
         day = ts.date().isoformat()
         key = (emp, day)

@@ -22,13 +22,14 @@ async def panjang_minimal() -> int:
 
 
 async def periksa_baru(sandi: str) -> str:
-    """Sandi baru yang sah, atau 400 berkalimat."""
+    """Sandi baru yang sah, atau ditolak dengan kalimat (tidak pernah memantulkan isi sandinya)."""
     sandi = sandi or ""
     minimal = await panjang_minimal()
     if len(sandi) < minimal:
         raise HTTPException(status_code=400, detail=f"Kata sandi minimal {minimal} karakter.")
     if len(sandi.encode("utf-8")) > PALING_PANJANG:
-        raise HTTPException(status_code=400, detail=f"Kata sandi paling panjang {PALING_PANJANG} karakter.")
+        raise HTTPException(status_code=422, detail=f"Kata sandi terlalu panjang: paling panjang {PALING_PANJANG} huruf atau angka. Emoji dan huruf "
+                                                    "beraksen dihitung lebih dari satu.")
     if sandi != sandi.strip():
         raise HTTPException(status_code=400, detail="Kata sandi tidak boleh diawali atau diakhiri spasi.")
     return sandi

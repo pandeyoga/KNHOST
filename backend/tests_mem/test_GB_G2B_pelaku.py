@@ -10,6 +10,8 @@ from db import db
 from services import doc_events, pintu_status
 from test_latih_s2_amandemen_po import bahan, buat_po, terima_sebagian  # noqa: F401 — `bahan` = fixture
 
+UJI_CATATAN = "yang diuji pencatatan kejadiannya, bukan syarat statusnya"   # G2-C — pintu status menuntut asal atau alasan
+
 pytestmark = pytest.mark.anyio
 KSC, LAMA = "ent_ksc", "2026-10-01T01:00:00+00:00"
 TAK_TERCATAT = "tidak tercatat siapa"
@@ -129,9 +131,9 @@ async def test_ganti_seluruh_dokumen_ikut_mencatat(aplikasi, sebagai):
     sebagai("Rina")
     i = await _isi("makloon_orders", id=_id("mko"), mko_number="MKO-1", status="partially_received", created_at=LAMA)
     dok = await db.makloon_orders.find_one({"id": i}, {"_id": 0})
-    assert (await pintu_status.ganti("makloon_orders", {"id": i}, {**dok, "a": 1})).modified_count == 1
-    assert (await pintu_status.ganti("makloon_orders", {"id": i}, {**dok, "status": "completed"})).modified_count == 1
-    assert (await pintu_status.ganti("makloon_orders", {"id": "tidak_ada"}, {**dok})).matched_count == 0
+    assert (await pintu_status.ganti("makloon_orders", {"id": i}, {**dok, "a": 1}, tanpa_syarat=UJI_CATATAN)).modified_count == 1
+    assert (await pintu_status.ganti("makloon_orders", {"id": i}, {**dok, "status": "completed"}, tanpa_syarat=UJI_CATATAN)).modified_count == 1
+    assert (await pintu_status.ganti("makloon_orders", {"id": "tidak_ada"}, {**dok}, tanpa_syarat=UJI_CATATAN)).matched_count == 0
     assert _baris(await _riwayat("makloon_order", i)) == [("partially_received", "completed", "Rina")]
     assert "a" not in await db.makloon_orders.find_one({"id": i}), "isinya diganti utuh, bukan ditambal"
 
@@ -142,7 +144,7 @@ async def test_pekerjaan_terhenti_yang_diteruskan_tetap_atas_nama_pemulainya(apl
 
     async def pelanjut(doc, actor):
         await pintu_status.tulis("wms_tasks", {"id": doc["id"]}, {"$set": {"status": "completed", "updated_at": _kini()},
-                                                                  "$unset": {"saga_lock": ""}})
+                                                                  "$unset": {"saga_lock": ""}}, tanpa_syarat=UJI_CATATAN)
     monkeypatch.setitem(niat.PELANJUT_KUNCI, "uji_g2b", "uji:uji")
     monkeypatch.setattr(niat, "_fungsi", lambda alamat: pelanjut)
     for isi, nama in (({"pelaku": {"id": "user_budi", "name": "Budi"}}, "Budi"), ({}, "Eko")):
@@ -151,7 +153,7 @@ async def test_pekerjaan_terhenti_yang_diteruskan_tetap_atas_nama_pemulainya(apl
         sebagai("Dewi")
         await niat.lanjutkan_kunci("wms_tasks", i, {"id": "user_dewi", "name": "Dewi"})
         assert _baris(await _riwayat("grn", i)) == [("receiving", "completed", nama)]
-        await pintu_status.tulis("wms_tasks", {"id": i}, {"$set": {"status": "cancelled", "updated_at": _kini(1)}})
+        await pintu_status.tulis("wms_tasks", {"id": i}, {"$set": {"status": "cancelled", "updated_at": _kini(1)}}, tanpa_syarat=UJI_CATATAN)
         assert _baris(await _riwayat("grn", i))[-1] == ("completed", "cancelled", "Dewi"), "sesudahnya kembali ke pelaku permintaan"
 
 
@@ -173,7 +175,7 @@ async def test_penyentuh_berikutnya_tidak_disebut_memindahkan(aplikasi, sebagai)
     akhir = d["kejadian"][-1]
     assert (akhir["status_ke"], akhir["actor_name"], akhir["note"], akhir["lubang"]) == ("completed", "", TAK_TERCATAT, True)
     assert "Dewi" not in json.dumps(d)
-    await pintu_status.tulis("purchase_orders", {"id": i}, {"$set": {"status": "closed", "updated_at": _kini()}})
+    await pintu_status.tulis("purchase_orders", {"id": i}, {"$set": {"status": "closed", "updated_at": _kini()}}, tanpa_syarat=UJI_CATATAN)
     d = await _riwayat("purchase_order", i)
     assert [(k["status_ke"], k["lubang"]) for k in d["kejadian"]][-2:] == [("completed", True), ("closed", False)], \
         "tandanya bertahan sesudah perpindahan berikutnya"
@@ -317,7 +319,7 @@ async def test_isi_berkas_yang_aneh_tidak_menggagalkan_aksi(aplikasi, monkeypatc
     i = await _po_tercatat()
     with monkeypatch.context() as m:
         m.setattr(doc_events, "_koleksi", lambda: _Rusak())
-        r = await pintu_status.tulis("purchase_orders", {"id": i}, {"$set": {"status": "completed", "updated_at": _kini()}}, aktor="Rina")
+        r = await pintu_status.tulis("purchase_orders", {"id": i}, {"$set": {"status": "completed", "updated_at": _kini()}}, aktor="Rina", tanpa_syarat=UJI_CATATAN)
     assert r.modified_count == 1
     await doc_events.kesehatan()
     assert _baris(await _riwayat("purchase_order", i))[-1] == ("pending", "completed", "Rina"), "baris yang sehat tetap disusulkan"

@@ -14,6 +14,8 @@ import re
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
+from fastapi import HTTPException
+
 from db import db
 from services import pintu_status
 from core_utils import new_id, now_iso, next_doc_number, safe_doc
@@ -274,12 +276,19 @@ async def akun_karyawan(employee_id: str) -> List[str]:
     return sorted(ids)
 
 
+def _tolak_sudah(apa: str, doc: Dict[str, Any]) -> None:
+    """G2-C — pengajuan yang sudah diputus: 409 dengan keadaannya, sama di semua tombol cuti dan lembur."""
+    kata = {"approved": "disetujui", "rejected": "ditolak", "cancelled": "dibatalkan"}.get(doc.get("status"), "berubah")
+    oleh = f" oleh {doc['approver']}" if doc.get("approver") and kata != "dibatalkan" else ""
+    raise HTTPException(status_code=409, detail=f"Pengajuan {apa} ini sudah {kata}{oleh}, jadi putusan Anda tidak disimpan. Muat ulang.")
+
+
 async def approve_leave(leave_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     lv = await db.hr_leave_requests.find_one({"id": leave_id}, {"_id": 0})
     if not lv:
         raise ValueError("Pengajuan cuti tidak ditemukan.")
     if lv["status"] != "pending":
-        raise ValueError(f"Status '{lv['status']}' tidak bisa di-approve.")
+        _tolak_sudah("cuti", lv)
     # KF-T6 — karyawan pengaju ≠ penyetuju dari `kontrol.cuti.*` (bawaan satu orang).
     from services import dual_control as _dc
     await _dc.tolak_bila_pelaku_sama("cuti", lv, actor, lv.get("entity_id", ""),
@@ -296,7 +305,7 @@ async def approve_leave(leave_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
         "status": "approved", "approver": actor.get("name", "system"),
         "approved_at": now_iso(), "updated_at": now_iso()}})
     if res.modified_count != 1:
-        raise ValueError("Pengajuan cuti sudah diputuskan bersamaan — muat ulang.")
+        raise HTTPException(status_code=409, detail="Pengajuan cuti ini baru saja diputus orang lain. Muat ulang untuk melihat hasilnya.")
     if lv.get("leave_type") in DEDUCT_TYPES:
         for yr in _days_per_year(_dates_of(lv)):
             bal = await recompute_balance(lv["employee_id"], lv.get("entity_id", ""), yr)
@@ -315,12 +324,12 @@ async def reject_leave(leave_id: str, actor: Dict[str, Any], reason: str = "") -
     if not lv:
         raise ValueError("Pengajuan cuti tidak ditemukan.")
     if lv["status"] != "pending":
-        raise ValueError(f"Status '{lv['status']}' tidak bisa ditolak.")
+        _tolak_sudah("cuti", lv)
     res = await db.hr_leave_requests.update_one({"id": leave_id, "status": "pending"}, {"$set": {
         "status": "rejected", "approver": actor.get("name", "system"),
         "reject_reason": reason or "", "approved_at": now_iso(), "updated_at": now_iso()}})
     if res.modified_count != 1:
-        raise ValueError("Pengajuan cuti sudah diputuskan bersamaan — muat ulang.")
+        raise HTTPException(status_code=409, detail="Pengajuan cuti ini baru saja diputus orang lain. Muat ulang untuk melihat hasilnya.")
     await _recompute_years(lv)
     return safe_doc(await db.hr_leave_requests.find_one({"id": leave_id}, {"_id": 0}))
 
@@ -330,12 +339,12 @@ async def cancel_leave(leave_id: str, actor: Dict[str, Any], reason: str = "") -
     if not lv:
         raise ValueError("Pengajuan cuti tidak ditemukan.")
     if lv["status"] in ("cancelled", "rejected"):
-        raise ValueError(f"Status '{lv['status']}' sudah final.")
+        _tolak_sudah("cuti", lv)
     was_approved = lv["status"] == "approved"
     res = await db.hr_leave_requests.update_one({"id": leave_id, "status": lv["status"]}, {"$set": {
         "status": "cancelled", "reject_reason": reason or "", "updated_at": now_iso()}})
     if res.modified_count != 1:
-        raise ValueError("Pengajuan cuti berubah bersamaan — muat ulang.")
+        raise HTTPException(status_code=409, detail="Pengajuan cuti ini baru saja diputus orang lain. Muat ulang untuk melihat hasilnya.")
     if was_approved:
         await _clear_attendance_for_leave(lv)
     await _recompute_years(lv)
@@ -424,7 +433,7 @@ async def approve_overtime(ot_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     if not ot:
         raise ValueError("Pengajuan lembur tidak ditemukan.")
     if ot["status"] != "pending":
-        raise ValueError(f"Status '{ot['status']}' tidak bisa di-approve.")
+        _tolak_sudah("lembur", ot)
     # KF-T6 — karyawan pengaju ≠ penyetuju dari `kontrol.lembur.*` (bawaan satu orang).
     from services import dual_control as _dc
     await _dc.tolak_bila_pelaku_sama("lembur", ot, actor, ot.get("entity_id", ""),
@@ -440,7 +449,7 @@ async def reject_overtime(ot_id: str, actor: Dict[str, Any], reason: str = "") -
     if not ot:
         raise ValueError("Pengajuan lembur tidak ditemukan.")
     if ot["status"] != "pending":
-        raise ValueError(f"Status '{ot['status']}' tidak bisa ditolak.")
+        _tolak_sudah("lembur", ot)
     await pintu_status.tulis("hr_overtime", {"id": ot_id}, {"$set": {
         "status": "rejected", "approver": actor.get("name", "system"),
         "reject_reason": reason or "", "approved_at": now_iso(), "updated_at": now_iso()}}, hanya_dari="pending")

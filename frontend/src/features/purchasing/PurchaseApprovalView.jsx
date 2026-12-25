@@ -16,6 +16,7 @@ import { MUAT_ULANG_EVENT } from "../../utils/refreshSignal";
 import { askReason } from "../../services/confirmService";
 import POTimeline from "../admin/po/POTimeline";
 import PODeviationBanner from "../admin/po/PODeviationBanner";
+import { alasanSetuju, lebihKontrak } from "../admin/po/poUtils";
 import Button from "../../components/Button";
 import DetailPopup from "../../components/DetailPopup";
 import EmptyState from "../../components/EmptyState";
@@ -34,6 +35,7 @@ import { roleLabel } from "../../config/roles";
 import { useCanDecideMap } from "../../hooks/useCanDecide";   // KP-T4
 // G2-C1 — rantai & pertanyaan "boleh memutus?" satu tempat dengan panel PO (poDecide.js).
 import { getChain, ownBlocked, pendingLevelOf, poDecideParams } from "../admin/po/poDecide";
+import POPenolakan, { akibatTolak, pernahDitolak } from "../admin/po/POPenolakan";   // G1-H
 import { hariSejak, lamaTunggu, nadaTunggu } from "../approvals/queueActions";
 
 const TABS = [
@@ -41,8 +43,8 @@ const TABS = [
   { key: "approved", label: "Disetujui" },
   { key: "rejected", label: "Ditolak" },
 ];
-const NADA_PO = { waiting: ["warning", "Menunggu"], approved: ["success", "Disetujui"], rejected: ["danger", "Ditolak"] };
-const keadaan = (po) => (po.status === "waiting_approval" ? "waiting" : po.status === "rejected" ? "rejected" : po.approval_status === "approved" ? "approved" : "");
+const NADA_PO = { waiting: ["warning", "Menunggu"], approved: ["success", "Disetujui"], rejected: ["danger", "Ditolak"], perubahan: ["warning", "Perubahan ditolak"] };
+const keadaan = (po) => (po.status === "waiting_approval" ? "waiting" : po.perubahan_ditolak ? "perubahan" : pernahDitolak(po) ? "rejected" : po.approval_status === "approved" ? "approved" : "");
 const pengaju = (po) => actorLabel(po.created_by_name || po.created_by);
 /** Tingkat yang sedang ditunggu: "Manajer (1 dari 2)". */
 function tingkat(po) {
@@ -56,7 +58,7 @@ function tingkat(po) {
 function matchTab(po, tab) {
   if (tab === "waiting") return po.status === "waiting_approval";
   if (tab === "approved") return po.approval_status === "approved";
-  if (tab === "rejected") return po.status === "rejected";
+  if (tab === "rejected") return po.status !== "waiting_approval" && pernahDitolak(po);
   return true;
 }
 
@@ -131,14 +133,16 @@ export default function PurchaseApprovalView({ currentUser, selectedEntity }) {
   }
 
   async function handleReject(po) {
-    const reason = await askReason({ title: `Tolak ${po.po_number || "PO"}?`, message: `${po.supplier_name || ""} · ${formatCurrency(docGrandTotal(po))}`,
-      confirmLabel: "Tolak PO", danger: true, reasonLabel: "Alasan penolakan", reasonRequired: true,
+    const akibat = akibatTolak(po);
+    const reason = await askReason({ title: `Tolak ${akibat.perubahan ? "perubahan " : ""}${po.po_number || "PO"}?`,
+      message: [[po.supplier_name, formatCurrency(docGrandTotal(po))].filter(Boolean).join(", "), akibat.teks].filter(Boolean).join(". "),
+      confirmLabel: akibat.perubahan ? "Tolak perubahan" : "Tolak PO", danger: true, reasonLabel: "Alasan penolakan", reasonRequired: true,
       reasonPlaceholder: "mis. harga di atas anggaran, pemasok belum disetujui", testId: "po-reject-modal" });
     if (reason === null) return;
     setBusyId(po.id);
     try {
-      await axios.post(`${API}/purchase-orders/${po.id}/reject`, { reason, expected_version: po.version || 1 });
-      setNotice(`PO ${po.po_number} ditolak.`);
+      const r = await axios.post(`${API}/purchase-orders/${po.id}/reject`, { reason, expected_version: po.version || 1 });
+      setNotice(r.data?.pesan || `PO ${po.po_number} ditolak.`);
       await loadPOs();
     } catch (e) {
       setError(apiErrorText(e, "PO belum bisa ditolak."));
@@ -161,7 +165,7 @@ export default function PurchaseApprovalView({ currentUser, selectedEntity }) {
     menunggu
       ? { key: "created_at", header: "Menunggu", align: "right", priority: 0,
           render: (po) => { const h = hariSejak(po.created_at); return h === null ? null : <span className={nadaTunggu(h)} title={formatDateShort(po.created_at)} data-testid={`po-approval-lama-${po.id}`}>{lamaTunggu(h)}</span>; } }
-      : { key: "putusan", header: tab === "approved" ? "Disetujui oleh" : "Ditolak oleh", priority: 0, lebar: 140, render: (po) => actorLabel(po.approved_by || po.rejected_by) },
+      : { key: "putusan", header: tab === "approved" ? "Disetujui oleh" : "Ditolak oleh", priority: 0, lebar: 140, render: (po) => actorLabel(tab === "approved" ? po.approved_by : po.rejected_by) },
     // Keputusan pemilik K-03 — Total = termasuk PPN (sama dengan Meja Saya & PDF PO); DPP ada di rincian.
     { key: "total", header: <span data-testid="po-approval-col-total" title="Termasuk PPN">Total + PPN</span>, mobileLabel: "Total", align: "right", mobile: "amount",
       render: (po) => <span className="font-semibold" data-testid={`po-approval-total-${po.id}`} title={docPpn(po) > 0 ? `DPP ${formatCurrency(docDpp(po))}` : undefined}>{formatCurrency(docGrandTotal(po))}</span> },
@@ -260,7 +264,8 @@ function ApprovalDetail({ po, isCreator = false, approveOk, decideHint = "" }) {
             : <span data-testid={`po-decide-hint-${po.id}`}>{decideHint || "Menunggu penyetuju yang tercantum di Aturan Persetujuan."}</span>}
         </p>
       )}
-      {po.status !== "rejected" && (
+      {!waiting && <POPenolakan po={po} />}
+      {po.status !== "rejected" && chain.length > 0 && (
         <section data-testid={`po-approval-chain-${po.id}`}>
           <h4 className="mb-1.5 text-fs-13 font-semibold text-kn-text">Alur persetujuan</h4>
           <ol className="grid gap-1">
@@ -277,6 +282,9 @@ function ApprovalDetail({ po, isCreator = false, approveOk, decideHint = "" }) {
             })}
           </ol>
         </section>
+      )}
+      {waiting && alasanSetuju(po) && (
+        <p className="text-fs-13 text-kn-text" data-testid={`po-approval-reason-${po.id}`}><b>Kenapa perlu disetujui:</b> {alasanSetuju(po)}{lebihKontrak(po) ? `: ${lebihKontrak(po)}` : ""}.</p>
       )}
       {po.price_deviation?.flagged ? <PODeviationBanner deviation={po.price_deviation} /> : waiting ? (
         // K-03 — ambang persetujuan dihitung dari nilai SEBELUM PPN (server `build_approval_chain(total_amount)`).

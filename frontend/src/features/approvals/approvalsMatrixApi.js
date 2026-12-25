@@ -34,6 +34,17 @@ export const approvePr = (id, body) =>
 export const rejectPr = (id, body) =>
   axios.post(`${API}/purchase-requisitions/${id}/reject`, body).then((r) => r.data);
 
+// G1-H — order makloon di atas batas (tanpa PR, atau nilainya naik sesudah lahir): tahap yang sama dengan PR, pintunya di ordernya.
+export const approveMakloonOrder = (id, body) =>
+  axios.post(`${API}/makloon-orders/${id}/approve`, body).then((r) => r.data);
+
+export const rejectMakloonOrder = (id, body) =>
+  axios.post(`${API}/makloon-orders/${id}/reject`, body).then((r) => r.data);
+
+/** Kabar sesudah satu putusan order makloon; yang bertingkat menyebut siapa berikutnya. */
+export const kabarOrder = (o) => o.pesan || (o.approval_status === "pending"
+  ? `${o.mko_number} disetujui di tingkat ini. Masih menunggu ${o.approval?.waiting_for || "tingkat berikutnya"}.` : `${o.mko_number} disetujui.`);
+
 // PO Custom (pesanan khusus): BUKAN di sini — fase 3 · P3 (D-07) memakai `services/approvalDecisions.js`
 // (satu dialog + endpoint `/special-orders/{id}/approve|reject` untuk Pesanan Khusus, HP & Matriks divisi).
 

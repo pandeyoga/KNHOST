@@ -330,7 +330,7 @@ async def my_queue(actor: Dict[str, Any], entity_id: str = "",
     base = _scope(entity_id)
     items: List[Dict[str, Any]] = []
     from services import dual_control as _dc
-    from services import pr_persetujuan
+    from services import makloon_persetujuan, pr_persetujuan
 
     async def _add(stage_id: str, doc: Dict[str, Any], *, title: str, amount: float,
                    requester: str, since: str, ready: bool = True,
@@ -423,6 +423,14 @@ async def my_queue(actor: Dict[str, Any], entity_id: str = "",
                        extra={"warehouse_name": d.get("warehouse_name", ""),
                               "lines": len(d.get("items") or [])})
 
+        # G1-H — order makloon tanpa PR, atau yang nilainya naik sesudah lahir: aturan dan jenjangnya aturan PR.
+        for d in await db.makloon_orders.find({**base, "approval_status": "pending", "status": {"$ne": "cancelled"}}, {"_id": 0}
+                                              ).sort("created_at", -1).to_list(200):
+            minta = makloon_persetujuan.sebagai_permintaan(d)
+            await _add("purchase_request", minta, title=" · ".join(x for x in (d.get("final_output_name"), d["approval_request"].get("note")) if x),
+                       amount=minta["total_est_amount"], requester=minta["created_by"], since=minta["created_at"],
+                       extra={"ref_doc": "makloon_order", "doc_type": "makloon_order", "doc_label": "Order Makloon", "view": "makloon-orders"})
+
     if not want or want == "po_custom":
         for d in await db.special_orders.find({**base, "status": "pending_approval"},
                                               {"_id": 0}
@@ -513,7 +521,8 @@ _ENDPOINTS = {
     "po_custom": ["POST /api/special-orders/{id}/approve",
                   "POST /api/special-orders/{id}/reject"],
     "purchase_request": ["POST /api/purchase-requisitions/{id}/approve",
-                         "POST /api/purchase-requisitions/{id}/reject"],
+                         "POST /api/purchase-requisitions/{id}/reject",
+                         "POST /api/makloon-orders/{id}/approve", "POST /api/makloon-orders/{id}/reject"],   # G1-H
     "makloon_claim": ["POST /api/makloon-orders/{id}/claim/approve",
                       "POST /api/makloon-orders/{id}/claim/reject"],
 }

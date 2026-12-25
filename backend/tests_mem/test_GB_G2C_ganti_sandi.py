@@ -26,6 +26,7 @@ async def test_D9_ganti_sandi_sendiri(klien, db, akun, sesi):
     assert verify_password(BARU, tersimpan) and not verify_password(LAMA, tersimpan)
     jejak = [a async for a in db.audit_logs.find({"action": "user_password_changed", "entity_id": u["id"]}, {"_id": 0})]
     assert len(jejak) == 1
+    assert jejak[0]["actor"] == u["name"] and jejak[0]["after"]["perangkat_keluar"] >= 1, jejak
     assert BARU not in json.dumps(jejak, default=str) and tersimpan not in json.dumps(jejak, default=str)
 
 
@@ -43,12 +44,30 @@ async def test_D9_ditolak_tanpa_mengubah_apa_pun(klien, db, akun, sesi):
     assert kode == 400 and "berbeda" in pesan
     kode, pesan = await coba(LAMA, f" {BARU}")
     assert kode == 400 and "spasi" in pesan
-    kode, pesan = await coba(LAMA, "p" * 80)
-    assert kode == 400 and "paling panjang" in pesan
+    for terlalu in ("p" * 73, "é" * 37):   # 422, bukan 400: isinya terbaca tetapi tidak bisa dipakai (perintah putaran 3)
+        kode, pesan = await coba(LAMA, terlalu)
+        assert kode == 422 and "paling panjang 72" in pesan, pesan
     assert (await klien.get("/api/auth/me", headers=lain)).status_code == 200
     assert verify_password(LAMA, (await db.users.find_one({"id": u["id"]}))["password_hash"])
     assert await db.audit_logs.count_documents({"action": "user_password_changed", "entity_id": u["id"]}) == 0
     assert (await klien.post("/api/auth/password", json={"current_password": LAMA, "new_password": BARU})).status_code == 401
+
+
+async def test_D9_paling_panjang_masih_diterima(klien, db, akun, sesi):
+    u, sini, _lain = await _akun(db, akun, sesi)
+    r = await klien.post("/api/auth/password", headers=sini, json={"current_password": LAMA, "new_password": "p" * 72})
+    assert r.status_code == 200 and verify_password("p" * 72, (await db.users.find_one({"id": u["id"]}))["password_hash"]), r.text
+
+
+async def test_D9_sandi_yang_disetel_admin_tercatat(klien, db, akun, sesi, kepala_admin):
+    u, sini, _lain = await _akun(db, akun, sesi)
+    r = await klien.post(f"/api/users/{u['id']}/reset-password", headers=kepala_admin, json={"new_password": "p" * 73})
+    assert r.status_code == 422 and "paling panjang 72" in r.text, r.text
+    r = await klien.post(f"/api/users/{u['id']}/reset-password", headers=kepala_admin, json={"new_password": BARU})
+    assert r.status_code == 200 and (await klien.get("/api/auth/me", headers=sini)).status_code == 401, r.text
+    jejak = [a async for a in db.audit_logs.find({"entity_id": u["id"], "entity_type": "user"}, {"_id": 0})]
+    assert any(((a.get("after") or {}).get("perangkat_keluar") or 0) >= 2 for a in jejak), jejak
+    assert BARU not in json.dumps(jejak, default=str)
 
 
 async def test_D9_salah_berturut_turut_dikunci(klien, db, akun, sesi):
