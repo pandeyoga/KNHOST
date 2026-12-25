@@ -135,19 +135,22 @@ MASTER_TEMPLATE = r"""
   .doctitle { text-align:right; text-transform:uppercase; letter-spacing:1px; font-size:15pt; font-weight:800; color:{{ cfg.color_accent }}; margin:10px 0 2px; }
   .docno { text-align:right; font-size:9.5pt; color:#444; margin-bottom:8px; }
   .parties { display:flex; justify-content:space-between; gap:20px; margin:10px 0; }
-  .party { font-size:9.5pt; }
+  /* P1-E (N1) — satu kata yang sangat panjang dipatahkan, tidak menimpa kolom sebelahnya; angka tetap utuh. */
+  .party { font-size:9.5pt; flex:1 1 0; min-width:0; overflow-wrap:anywhere; }
   .party .lbl { font-size:8pt; text-transform:uppercase; color:#8a8a8a; letter-spacing:.4px; margin-bottom:2px; }
   .party .nm { font-weight:700; }
   .meta { display:grid; grid-template-columns:1fr 1fr; gap:2px 20px; margin:10px 0; font-size:9.5pt; }
-  .meta .row { display:flex; gap:8px; }
-  .meta .k { width:120px; color:#666; }
-  .meta .v { font-weight:600; }
+  .meta .row { display:flex; gap:8px; min-width:0; }
+  .meta .k { width:120px; color:#666; flex:0 0 auto; }
+  .meta .v { font-weight:600; min-width:0; overflow-wrap:anywhere; }
   table.items { width:100%; border-collapse:collapse; margin:10px 0; }
   table.items th, table.items td { border:1px solid #bbb; padding:5px 7px; font-size:9pt; }
   table.items th { background: {{ cfg.color_primary }}14; text-transform:uppercase; font-size:7.5pt; letter-spacing:.3px; color:#333; }
   td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
   /* Pelatihan 18 Nov — "Rp" dan angkanya dulu terpisah dua baris di kolom sempit (Harga, Subtotal). */
   td.num { white-space:nowrap; }
+  table.items td:not(.num) { overflow-wrap:anywhere; }
+  .sign .nm { overflow-wrap:anywhere; }
   td.ctr, th.ctr { text-align:center; }
   .totals { margin-left:auto; width:46%; margin-top:6px; page-break-inside:avoid; }
   .totals .row { display:flex; justify-content:space-between; gap:10px; padding:3px 0; font-size:9.5pt; }
@@ -181,6 +184,10 @@ MASTER_TEMPLATE = r"""
   .payins .blk + .blk { margin-top:6px; padding-top:6px; border-top:1px dashed #bbb; }
   .appendix { page-break-before:always; margin-top:18px; border-top:2px dashed #ccc; padding-top:6px; }
   .appendix .doctitle { font-size:12pt; }
+  /* P1-E (N2) — lebar kolom dan tinggi baris dihitung `pdf_lampiran.susun`; tepi sel di sini harus sama dengan hitungannya. */
+  .appendix table.pas { table-layout:fixed; }
+  .appendix table.pas th, .appendix table.pas td { padding:5px 4px; }
+  .appendix table.pas td.num { white-space:normal; }
 </style></head><body>
   {% if cfg.watermark_text or doc.watermark %}<div class="watermark">{{ cfg.watermark_text or doc.watermark }}</div>{% endif %}
   <div class="content">
@@ -314,8 +321,8 @@ MASTER_TEMPLATE = r"""
     <div class="appendix">
       <div class="doctitle">{{ ap.title }}</div>
       {% if ap.subtitle %}<div class="docno">{{ ap.subtitle }}</div>{% endif %}
-      <table class="items">
-        <thead><tr>{% for c in ap.columns %}<th class="{{ c.align }}">{{ c.label }}</th>{% endfor %}</tr></thead>
+      <table class="items{% if ap.columns[0].lebar %} pas{% endif %}">
+        <thead><tr>{% for c in ap.columns %}<th class="{{ c.align }}"{% if c.lebar %} style="width:{{ c.lebar }}%"{% endif %}>{{ c.label }}</th>{% endfor %}</tr></thead>
         <tbody>{% for it in ap['items'] %}<tr>{% for c in ap.columns %}<td class="{{ c.align }}">{{ it.get(c.key, '') }}</td>{% endfor %}</tr>{% endfor %}</tbody>
       </table>
       {% if ap.note %}<div class="notes">{{ ap.note }}</div>{% endif %}

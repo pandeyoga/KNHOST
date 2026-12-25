@@ -5147,6 +5147,19 @@ async def layer_closing_invariants(db):
                         f"pengusul ≠ penyetuju (dual-control)")
 
 
+async def nomor_kembar(db, coll, fld):
+    """Nomor yang dipakai lebih dari satu dokumen. Satu surat jalan disimpan satu baris per barang: baris semuatan
+    (`batch_id`, atau pesanan yang sama untuk data lama) = satu dokumen (P1-E)."""
+    awal = []
+    if coll == "shipments":
+        muatan = {"$cond": [{"$in": [{"$ifNull": ["$batch_id", ""]}, ["", None]]}, {"$ifNull": ["$order_id", "$id"]}, "$batch_id"]}
+        awal = [{"$group": {"_id": {"no": f"${fld}", "muatan": muatan}}}]
+    return await db[coll].aggregate([
+        {"$match": {fld: {"$type": "string", "$ne": ""}}}, *awal,
+        {"$group": {"_id": "$_id.no" if awal else f"${fld}", "n": {"$sum": 1}}}, {"$match": {"n": {"$gt": 1}}},
+        {"$limit": 5}]).to_list(5)
+
+
 async def layer_numbering_invariants(db):
     """D-01 (audit 2026-09-02) — nomor dokumen UNIK per koleksi (sequence atomik `number_sequences`).
       INV-NUM-01 (FAIL): tidak ada nomor kembar pada koleksi bernomor utama.
@@ -5159,10 +5172,7 @@ async def layer_numbering_invariants(db):
                ("journal_entries", "number"), ("credit_notes", "number"), ("contra_bons", "number")]
     dups = []
     for coll, fld in targets:
-        rows = await db[coll].aggregate([
-            {"$match": {fld: {"$type": "string", "$ne": ""}}},
-            {"$group": {"_id": f"${fld}", "n": {"$sum": 1}}}, {"$match": {"n": {"$gt": 1}}},
-            {"$limit": 5}]).to_list(5)
+        rows = await nomor_kembar(db, coll, fld)
         dups += [f"{coll}.{fld}={r['_id']}×{r['n']}" for r in rows]
     if dups:
         results["fail"] += 1
