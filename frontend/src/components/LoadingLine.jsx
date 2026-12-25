@@ -7,7 +7,7 @@ import { Loader2 } from "lucide-react";
  */
 export default function LoadingLine({ text = "Memuat…", className = "", testId = "loading-line" }) {
   return (
-    <p className={`flex items-center gap-1.5 text-[12px] text-[#6B6B73] ${className}`} role="status" aria-live="polite" data-testid={testId}>
+    <p className={`flex items-center gap-1.5 text-fs-14 text-kn-text-2 ${className}`} role="status" aria-live="polite" data-testid={testId}>
       <Loader2 size={13} className="animate-spin" /> {text}
     </p>
   );

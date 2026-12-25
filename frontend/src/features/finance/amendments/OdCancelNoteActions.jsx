@@ -5,7 +5,7 @@
  * menerbitkan, atau membatalkannya. Server tetap penentu izin & aturannya.
  */
 import { useState } from "react";
-import { Loader2 } from "lucide-react";
+import Button from "../../../components/Button";
 import { formatCurrency } from "../../../utils/formatters";
 import { can } from "../../../config/roles";
 import { errText, reviewCreditNote } from "./amendmentApi";
@@ -54,32 +54,26 @@ export default function OdCancelNoteActions({ note, currentUser, onDone }) {
   };
   return (
     <div className="mt-1 space-y-1" data-testid={`od-note-actions-${note.id}`}>
-      <div className="flex flex-wrap gap-1">
-        <button type="button" className="secondary-button !py-0.5 !text-[10px]" disabled={busy} data-testid={`od-note-issue-${note.id}`}
-                onClick={() => send({ action: "issue" })}>Terbitkan</button>
-        <button type="button" className="secondary-button !py-0.5 !text-[10px]" disabled={busy} data-testid={`od-note-adjust-${note.id}`}
-                onClick={() => setMode(mode === "adjust" ? "" : "adjust")}>Koreksi nilai</button>
-        <button type="button" className="secondary-button !py-0.5 !text-[10px] !text-[#A8221A]" disabled={busy} data-testid={`od-note-void-${note.id}`}
-                onClick={() => setMode(mode === "void" ? "" : "void")}>Batalkan nota</button>
-        {busy && <Loader2 size={12} className="animate-spin" />}
+      <div className="flex flex-wrap gap-2">
+        <Button kecil disabled={busy} testId={`od-note-issue-${note.id}`} onClick={() => send({ action: "issue" })}>Terbitkan</Button>
+        <Button kecil disabled={busy} testId={`od-note-adjust-${note.id}`} onClick={() => setMode(mode === "adjust" ? "" : "adjust")}>Koreksi nilai</Button>
+        <Button kecil jenis="bahaya" disabled={busy} testId={`od-note-void-${note.id}`} onClick={() => setMode(mode === "void" ? "" : "void")}>Batalkan nota</Button>
       </div>
       {mode && (
-        <div className="space-y-1 rounded border border-[#E5EEFB] bg-white p-1.5">
+        <div className="space-y-2 rounded-lg border border-kn-divider bg-white p-3">
           {mode === "adjust" && (
-            <input className="field w-full !py-1 text-[10.5px]" inputMode="decimal" value={amount} data-testid={`od-note-amount-${note.id}`}
-                   onChange={(e) => setAmount(e.target.value)} placeholder="Nilai nota (Rp, termasuk PPN)" />
+            <label className="block"><span className="field-label">Nilai nota, termasuk PPN</span>
+              <input className="field w-full" inputMode="decimal" value={amount} data-testid={`od-note-amount-${note.id}`} onChange={(e) => setAmount(e.target.value)} /></label>
           )}
-          <input className="field w-full !py-1 text-[10.5px]" value={reason} data-testid={`od-note-reason-${note.id}`}
-                 onChange={(e) => setReason(e.target.value)} placeholder="Alasan (min. 5 huruf)" />
-          <button type="button" className="primary-button !py-0.5 !text-[10px]" disabled={busy || reason.trim().length < 5}
-                  data-testid={`od-note-confirm-${note.id}`}
-                  onClick={() => send(mode === "adjust" ? { action: "adjust", gross_amount: Number(amount), note: reason.trim() }
-                                                        : { action: "void", note: reason.trim() })}>
+          <label className="block"><span className="field-label">Alasan, minimal 5 huruf</span>
+            <input className="field w-full" value={reason} data-testid={`od-note-reason-${note.id}`} onChange={(e) => setReason(e.target.value)} /></label>
+          <Button kecil jenis={mode === "adjust" ? "utama" : "bahaya"} sibuk={busy} disabled={reason.trim().length < 5} testId={`od-note-confirm-${note.id}`}
+            onClick={() => send(mode === "adjust" ? { action: "adjust", gross_amount: Number(amount), note: reason.trim() } : { action: "void", note: reason.trim() })}>
             {mode === "adjust" ? "Simpan koreksi" : "Batalkan nota"}
-          </button>
+          </Button>
         </div>
       )}
-      {err && <p className="text-[10px] text-[#A8221A]" data-testid={`od-note-error-${note.id}`}>{err}</p>}
+      {err && <p className="text-fs-12 text-kn-danger-text" data-testid={`od-note-error-${note.id}`}>{err}</p>}
     </div>
   );
 }

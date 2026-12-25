@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import AmendmentDetailPanel from "../../finance/amendments/AmendmentDetailPanel";
 import Button from "../../../components/Button";
-import DetailModal from "../../../components/DetailModal";
+import DetailPopup from "../../../components/DetailPopup";
 import EmptyState from "../../../components/EmptyState";
 import ErrorNotice from "../../../components/ErrorNotice";
 import FilterSelect from "../../../components/FilterSelect";
@@ -93,9 +93,9 @@ export default function MobileAmendments({ orders = null, user, onRefresh }) {
       </>)}
       {sel && <PermintaanPerubahan order={sel} onClose={close} onDone={() => { load(); daftar.muatUlang(); onRefresh?.(); }} />}
       {rincian && (
-        <DetailModal open onClose={() => setRincian("")} size="lg" label="Rincian perubahan" testId="m-amd-rincian">
-          <AmendmentDetailPanel amdId={rincian} currentUser={user} onDecided={() => { load(); daftar.muatUlang(); onRefresh?.(); }} onClose={() => setRincian("")} />
-        </DetailModal>)}
+        <DetailPopup open onClose={() => setRincian("")} title="Rincian perubahan" testId="m-amd-rincian">
+          <AmendmentDetailPanel amdId={rincian} currentUser={user} onDecided={() => { load(); daftar.muatUlang(); onRefresh?.(); }} />
+        </DetailPopup>)}
     </div>
   );
 }
