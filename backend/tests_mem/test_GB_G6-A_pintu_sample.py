@@ -74,10 +74,12 @@ async def test_surat_dicetak_menurut_pemasok_yang_dipilih(klien, d):
         assert r.status_code == 200, r.text
         return r.text
 
-    satu, dua = await surat("mitra-a"), await surat("mitra-b")
+    # Kunci "Pemasok A/B" dari layar sales diperiksa lewat pembaca yang boleh melihat nama; surat untuk sales sendiri boleh tanpa nama (G2-D).
+    satu, dua = await surat("mitra-a", "gudang"), await surat("mitra-b", "gudang")
     assert PEMASOK in satu and PEMASOK2 not in satu
     assert PEMASOK2 in dua and PEMASOK not in dua
     assert PEMASOK2 in await surat(d["sup2"], "gudang")
+    assert PEMASOK2 not in await surat("mitra-a") and PEMASOK not in await surat("mitra-b")
 
 
 async def test_kunci_netral_diterima_saat_menulis(klien, d, db, akun, sesi, peran_tanpa_acuan):
