@@ -158,13 +158,17 @@ export default function FormModal({
     return () => { document.body.style.overflow = sebelumnya; };
   }, [open]);
 
-  // Fokus ke isian pertama yang bisa diisi (bukan tombol) begitu modal terbuka.
+  // Fokus ke isian pertama yang bisa diisi (bukan tombol) begitu modal terbuka. Isian yang letaknya di bawah layar tidak dituju:
+  // jendela yang isinya dibaca dulu (daftar periksa) terbuka dari atas, dan HP tidak langsung memunculkan papan ketik.
   useEffect(() => {
     if (!open) return;
     const t = setTimeout(() => {
       const el = cardRef.current?.querySelector(
         "input:not([type=hidden]):not([disabled]), textarea:not([disabled]), select:not([disabled])");
-      el?.focus();
+      const badan = cardRef.current?.querySelector(".kn-modal-body");
+      const diBawah = el && badan && badan.clientHeight > 0 && el.getBoundingClientRect().bottom > badan.getBoundingClientRect().bottom;
+      if (diBawah) cardRef.current.focus({ preventScroll: true });
+      else el?.focus();
     }, 60);
     return () => clearTimeout(t);
   }, [open]);
@@ -185,9 +189,9 @@ export default function FormModal({
   return (
     <div className="modal-overlay kn-modal-overlay fixed inset-0 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:items-center" style={{ zIndex: z }}
       data-testid={`${testId}-overlay`} {...overlayDismiss(busy ? undefined : tutup)}>
-      <div ref={cardRef} role="dialog" aria-modal="true" aria-label={title}
+      <div ref={cardRef} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}
         data-testid={testId}
-        className={`kn-modal-card kn-form-modal flex max-h-[calc(100dvh-2rem)] w-full flex-col ${SIZES[size] || SIZES.md} my-auto`}
+        className={`kn-modal-card kn-form-modal outline-none flex max-h-[calc(100dvh-2rem)] w-full flex-col ${SIZES[size] || SIZES.md} my-auto`}
         onClickCapture={tekan} onKeyDownCapture={tekan}
         onClick={(e) => e.stopPropagation()}>
         {/* KEPALA — menempel supaya judul tetap terlihat saat isi di-scroll */}

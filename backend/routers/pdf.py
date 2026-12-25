@@ -179,10 +179,9 @@ async def render_document(doc_type: str, source_id: str, request: Request,
         raise HTTPException(status_code=500, detail=f"Gagal render dokumen: {e}")
     if format == "html":
         return HTMLResponse(content=content)
-    num = (built["doc"].get("number") or source_id).replace("/", "-")
     disp = "attachment" if download else "inline"
     return Response(content=content, media_type=media,
-                    headers={"Content-Disposition": f'{disp}; filename="{doc_type}-{num}.pdf"'})
+                    headers={"Content-Disposition": f'{disp}; filename="{svc.nama_berkas(doc_type, built["doc"].get("number") or source_id)}"'})
 
 
 @router.get("/sample/{doc_type}")

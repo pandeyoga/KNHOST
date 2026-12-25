@@ -1,13 +1,13 @@
 /**
  * Keluar — barang yang harus keluar dari gudang (tab Keluar): Perlu diambil → Siap dimuat, dan Potong (sample dan roll pesanan).
- * Satu barang = `Ambil`; satu muatan (pesanan di satu gudang) = `Muat`; satu potongan = `Potong`.
+ * Satu barang = `Ambil`; satu muatan (satu kiriman di satu gudang) = `Muat`; satu potongan = `Potong`.
  */
 import { useEffect, useMemo, useState } from "react";
 import SearchInput from "../../../components/SearchInput";
 import StatusBadge from "../../../components/StatusBadge";
 import { formatDateTime, formatQty } from "../../../utils/formatters";
 import { HeldMark } from "../../wms/OutboundScanBadges";
-import { KeteranganKerja, useSaringanKerja } from "../../wms/SaringanKerja";
+import { KeteranganKerja, kirimanTugas, useSaringanKerja } from "../../wms/SaringanKerja";
 import { LIVE_TOPICS_MOBILE_TASKS, LIVE_TOPICS_WMS } from "../../wms/liveWmsTopics";
 import { ChipSaring, KartuKerja, Keadaan, Kemajuan, cocokCari, useMuat } from "./bagian";
 import { LipatSaringan } from "./Masuk";
@@ -26,11 +26,13 @@ export const pengambilTerakhir = (t) => {
   return x ? `Terakhir diambil ${x.actor}, ${formatDateTime(x.timestamp)}` : "";
 };
 
-/** Tugas yang sudah diambil dikelompokkan per muatan: satu pesanan di satu gudang = satu surat jalan. */
+const kunciMuatan = (t) => `${t.order_id}|${t.warehouse_id}|${kirimanTugas(t)}`;
+
+/** Tugas yang sudah diambil dikelompokkan per muatan: satu kiriman di satu gudang = satu surat jalan. */
 export function muatanDari(tugas) {
   const m = new Map();
   tugas.filter(siapMuat).forEach((t) => {
-    const k = `${t.order_id}|${t.warehouse_id}`;
+    const k = kunciMuatan(t);
     if (!m.has(k)) m.set(k, { kunci: k, tugas: [] });
     m.get(k).tugas.push(t);
   });
@@ -76,7 +78,7 @@ export default function Keluar({ user, buka, muatan, selesaiMuatan }) {
   if (pilih?.jenis === "ambil") {
     const t = tugas.find((x) => x.id === pilih.isi.id) || pilih.isi;
     return <Ambil task={t} user={user} kodeAwal={pilih.kode} onTutup={tutup} onBerubah={segarkan} onPotong={() => { setQ(t.order_number || ""); setBagian("potong"); setPilih(null); }}
-      onMuat={() => setPilih({ jenis: "muat", kunci: `${t.order_id}|${t.warehouse_id}`, isi: { tugas: [t] } })} />;
+      onMuat={() => setPilih({ jenis: "muat", kunci: kunciMuatan(t), isi: { tugas: [t] } })} />;
   }
   if (pilih?.jenis === "muat") {
     return <Muat muatan={muat.find((m) => m.kunci === pilih.kunci) || pilih.isi} user={user} buka={buka} onTutup={tutup} onBerubah={segarkan} />;
@@ -109,7 +111,7 @@ export default function Keluar({ user, buka, muatan, selesaiMuatan }) {
             </KartuKerja>
           ))}
           {aktif === "muat" && muatTampil.map((m) => { const t = m.tugas[0]; return (
-            <KartuKerja key={m.kunci} testId={`hp-muatan-${t.order_id}`} onBuka={() => setPilih({ jenis: "muat", kunci: m.kunci, isi: m })} pt={t.work_entity_id}
+            <KartuKerja key={m.kunci} testId={`hp-muatan-${t.order_id}${t.kiriman_ke ? `-${t.kiriman_ke}` : ""}`} onBuka={() => setPilih({ jenis: "muat", kunci: m.kunci, isi: m })} pt={t.work_entity_id}
               judul={t.customer_name || t.order_number || "Muatan"}
               keterangan={[[t.order_number, t.warehouse_name].filter(Boolean).join(" · "), <KeteranganKerja key="k" task={t} arah="keluar" />, t.held_reason && <HeldMark key="h" task={t} />]}>
               {m.tugas.map((x) => <span key={x.id} className="flex justify-between gap-2 kn-hp-info"><span className="min-w-0 break-words">{x.product_name}</span>

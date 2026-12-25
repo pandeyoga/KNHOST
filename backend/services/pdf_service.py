@@ -809,6 +809,15 @@ async def build_document(doc_type: str, source_id: str, entity_id: str | None,
             "content_hash": chash, "content_snapshot": snapshot}
 
 
+def nama_berkas(doc_type: str, nomor: str = "") -> str:
+    """P1-B (W-2) — nama berkas PDF untuk unduhan dan lampiran WhatsApp: "Surat Jalan KSC-SJ-00048.pdf". Nama jenis dari registri; tanda
+    yang tidak boleh ada di nama berkas diganti."""
+    import re
+    label = re.sub(r"\s*\([^)]*\)", "", (DOC_REGISTRY.get(doc_type) or {}).get("label") or "Dokumen")
+    teks = re.sub(r"\s*/\s*", "-", f"{label} {str(nomor or '').strip()}".strip())
+    return re.sub(r'[\\:*?"<>|\x00-\x1f]+', "-", teks).encode("ascii", "ignore").decode() + ".pdf"
+
+
 async def assert_may_print(user: dict, doc_type: str) -> None:
     """07-G3/G4 — pemeriksaan SATU pintu sebelum dokumen dirender untuk pengguna (cetak PDF dan kirim WA): pelaku wajib
     memegang izin LIHAT modul dokumen jenis itu (`DOC_REGISTRY[jenis]["module"]`). Izin cetak/kirim saja tidak cukup:

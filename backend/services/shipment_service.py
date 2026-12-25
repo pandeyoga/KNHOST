@@ -46,17 +46,23 @@ def picked_roll_ids(task: Dict[str, Any]) -> List[str]:
 
 async def dispatch_task(
     task: Dict[str, Any], ship_qty: Optional[float], actor_name: str,
-    shipment_no: Optional[str] = None, batch_id: str = "", muat: Optional[Dict[str, Any]] = None,
+    shipment_no: Optional[str] = None, batch_id: str = "", muat: Optional[Dict[str, Any]] = None, cek_muat: bool = False,
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Dispatch (kirim) task outbound, mendukung pengiriman parsial. Return (task, shipment).
 
     `muat` (G4-A, `services/terbit_sj.py`) — bagian satu armada: `{shipment_id, roll_ids, perjalanan_id}`; hanya roll itu yang
     berangkat dengan surat jalan ini.
 
+    `cek_muat` (P1-B, wajib bagi pemanggil dari layar) — roll, cek muat, dan izinnya dinilai lagi di dalam kunci: roll yang diambil
+    sesudah pemeriksaan pertama tidak ikut terbawa tanpa dicek.
+
     G6-B — berjalan sambil memegang kunci pesanan sampai jurnal dan tagihannya selesai, supaya koreksi yang disetujui
     bersamaan menilai pesanan sebelum atau sesudah pengiriman ini, tidak di tengahnya."""
     async with kunci_pesanan(task.get("order_id") or "", "kirim barang", tunggu=TUNGGU_KIRIM):
         task = safe_doc(await db.wms_tasks.find_one({"id": task.get("id")}, {"_id": 0})) or task
+        if cek_muat:
+            from services.loading_check_service import pastikan_muat
+            await pastikan_muat(task.get("order_id") or "", task.get("warehouse_id"), task.get("rencana_id") or "", task["id"])
         return await _kirim(task, ship_qty, actor_name, shipment_no, batch_id, muat)
 
 
@@ -284,8 +290,9 @@ async def _sesudah_kirim(shipment: Dict[str, Any], actor_name: str) -> None:
     shipment["billing_status"] = await _bss.after_shipment_journal(shipment)
 
 
-async def dispatch_order_batch(order_id: str, warehouse_id: str, actor_name: str) -> Dict[str, Any]:
-    """Trial 22 Okt (A2) — kirim SEMUA tugas pesanan ini di satu gudang yang siap kirim. Satu armada = satu nomor Surat
-    Jalan; pesanan yang dipecah atau dibawa beberapa armada menerbitkan satu nomor per armada (G4-A, `terbit_sj`)."""
+async def dispatch_order_batch(order_id: str, warehouse_id: str, actor_name: str, rencana_id: str = "", *,
+                               cek_muat: bool = False) -> Dict[str, Any]:
+    """Trial 22 Okt (A2) — kirim SEMUA tugas pesanan ini di satu gudang yang siap kirim, atau satu kirimannya (`rencana_id`). Satu
+    armada = satu nomor Surat Jalan; pesanan yang dipecah atau dibawa beberapa armada menerbitkan satu nomor per armada (G4-A, `terbit_sj`)."""
     from services.terbit_sj import terbitkan
-    return await terbitkan(order_id, warehouse_id, {"name": actor_name})
+    return await terbitkan(order_id, warehouse_id, {"name": actor_name}, rencana_id=rencana_id, cek_muat=cek_muat)

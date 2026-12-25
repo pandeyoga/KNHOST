@@ -156,8 +156,8 @@ async def terbitkan_perjalanan(perjalanan_id: str, request: Request) -> Dict[str
                               "sebab": f"Barangnya di {gudang}. Petugas gudang itu yang menerbitkan surat jalannya."})
                 continue
             try:
-                await lc.dispatch_guard(m["order_id"], wid)
-                r = await terbit_sj.terbitkan(m["order_id"], wid, actor, rencana_id=m["rencana_id"], perjalanan_id=perjalanan_id)
+                await lc.dispatch_guard(m["order_id"], wid, m["rencana_id"])
+                r = await terbit_sj.terbitkan(m["order_id"], wid, actor, rencana_id=m["rencana_id"], perjalanan_id=perjalanan_id, cek_muat=True)
             except HTTPException as exc:      # satu toko tertahan tidak menahan toko lain; sebabnya ditampilkan
                 if not await perjalanan_service.gudang_siap(m):     # orang lain baru saja menerbitkannya: tidak ada yang tertinggal
                     continue
@@ -268,8 +268,8 @@ async def terbitkan_surat_jalan(order_id: str, payload: TerbitSJIn, request: Req
     await _pesanan(order_id, request)
     await wajib_di_gudang(await entity_ctx(request), payload.warehouse_id, "mengirim barang dari gudang ini")
     from services import loading_check_service as lc
-    await lc.dispatch_guard(order_id, payload.warehouse_id)
-    r = await terbit_sj.terbitkan(order_id, payload.warehouse_id, actor, rencana_id=payload.rencana_id, muat=payload.muat or None)
+    await lc.dispatch_guard(order_id, payload.warehouse_id, payload.rencana_id)
+    r = await terbit_sj.terbitkan(order_id, payload.warehouse_id, actor, rencana_id=payload.rencana_id, muat=payload.muat or None, cek_muat=True)
     await audit(actor["name"], "outbound_dispatched_batch", "sales_order", order_id,
                 {"shipment_no": [x["shipment_no"] for x in r["surat_jalan"]], "lines": r["lines"], "qty": r["qty"]})
     return r

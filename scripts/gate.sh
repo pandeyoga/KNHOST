@@ -477,6 +477,8 @@ STATIK=(
   # "diperiksa dinamis" bertanda berkas pemeriksanya); tiap sumber daya tepat satu modul & berlabel; tiap aksi berlabel.
   "guard:permission_checked SELF-TEST (bukti-merah sisipan izin tanpa pemeriksa)|python scripts/guardrails/verify_permission_checked.py --self-test"
   "guard:permission_checked (INV-PERM-01, izin di katalog diperiksa server)|python scripts/guardrails/verify_permission_checked.py"
+  "guard:izin_layar SELF-TEST (bukti-merah hak yang tidak ada di katalog)|python scripts/guardrails/verify_izin_layar.py --self-test"
+  "guard:izin_layar (INV-PERM-03, hak yang ditanyakan layar ada di katalog)|python scripts/guardrails/verify_izin_layar.py"
   # INV-UI-04 — field TURUNAN (hanya ada di respons DETAIL) tak boleh dibaca dari
   # objek hasil DAFTAR. Terukur 2026-08-15 (penutupan E-6, ditemukan uji LAYAR):
   # pita "Dipenuhi dari Badan Usaha Lain" (E9.2 · US23/US24 — "diambil dari CV Kanda
@@ -850,6 +852,10 @@ if [ $AUTH_READY -eq 1 ]; then
   # tulisan lama yang belum begitu dihitung per berkas dan hanya boleh berkurang.
   run_gate "guard:keputusan_sekali SELF-TEST (bukti-merah dua arah)" "python scripts/guardrails/verify_keputusan_sekali.py --self-test"
   run_gate "guard:keputusan_sekali (INV-PUTUS-01, keputusan hanya berhasil sekali)" "python scripts/guardrails/verify_keputusan_sekali.py"
+  # INV-MUAT-01 (P1-B, 25 Des 2026) — cek muat, label, dan izin dihitung dari roll yang sudah diambil per kiriman, dan diulang di
+  # dalam kunci pesanan saat surat jalan terbit.
+  run_gate "guard:cek_muat SELF-TEST (bukti-merah dua arah)" "python scripts/guardrails/verify_cek_muat.py --self-test"
+  run_gate "guard:cek_muat (INV-MUAT-01, roll yang naik truk diperiksa per kiriman)" "python scripts/guardrails/verify_cek_muat.py"
   # D2 (2026-08-25) — POC PERILAKU untuk Papan PO Custom. Papan ini lahir sesi
   # 2026-08-24 dan hijau di seluruh gate, lalu audit mandiri menemukan 6 cacat yang
   # tak satu pun tertangkap: buktinya hanya penjaga statik/HTTP terhadap data demo

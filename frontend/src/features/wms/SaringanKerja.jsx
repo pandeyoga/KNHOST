@@ -73,13 +73,28 @@ export default function SaringanKerja({ kerja, hp = false, testId = "saringan-ke
   );
 }
 
-/** Keterangan satu tugas: tanggal, kota, pengantar + tanda terlambat. `null` bila tidak ada yang bisa ditulis. */
+/** Id kiriman sebuah tugas untuk server; "" bila pesanannya hanya satu kiriman. */
+export const kirimanTugas = (t) => (t?.kiriman_ke ? t.rencana_id || "" : "");
+
+/** Tujuan satu kiriman (tugas gudang atau baris daftar ambil) → `[[label, isi]]`, supaya dua kiriman satu pesanan tidak tertukar. */
+export function rincianKirim(t) {
+  const ambil = (t.cara_kirim || t.cara) === "ambil";
+  const tgl = t.tanggal_kirim ?? t.tanggal;
+  return [["Kiriman", t.kiriman_ke ? `Ke-${t.kiriman_ke}` : ""], ["Kirim ke", ambil ? "Diambil sendiri" : t.alamat_tujuan || t.kota_tujuan || "Alamat belum diisi"],
+    ["Penerima", t.penerima], [ambil ? "Tanggal ambil" : "Tanggal kirim", tgl ? formatDateId(tgl) : "Belum ditentukan"],
+    ["Kurir", ambil ? "" : t.pengantar || t.kurir_rencana || t.kurir || "Belum ditentukan"]].filter(([, v]) => v);
+}
+
+/** Tujuan dalam satu kalimat pendek: "Kiriman 2, Gudang Cimahi, Jl. Cimahi No. 9, Pak Dadang, Sen, 28 Des 2026, Armada sendiri". */
+export const ringkasKirim = (t) => rincianKirim(t).map(([k, v]) => (k === "Kiriman" ? `Kiriman ${t.kiriman_ke}` : v)).join(" · ");
+
+/** Keterangan satu tugas: tanggal, kota (alamatnya bila pesanannya beberapa kiriman), pengantar + tanda terlambat. `null` bila tidak ada yang bisa ditulis. */
 export function KeteranganKerja({ task, arah = "keluar" }) {
   const tgl = arah === "keluar" ? task.tanggal_kirim : task.tanggal_datang;
   const awal = arah === "masuk" ? "Datang" : task.cara_kirim === "ambil" ? "Diambil" : "Kirim";
-  const isi = [tgl ? `${awal} ${formatDateId(tgl, "dd MMM yyyy")}` : "",
+  const isi = [arah === "keluar" && task.kiriman_ke ? `Kiriman ${task.kiriman_ke}` : "", tgl ? `${awal} ${formatDateId(tgl, "dd MMM yyyy")}` : "",
     arah === "keluar" && task.cara_kirim === "ambil" ? "ambil sendiri" : "",
-    arah === "keluar" ? task.kota_tujuan : "", arah === "keluar" ? task.pengantar : ""].filter(Boolean);
+    arah === "keluar" ? (task.kiriman_ke && task.alamat_tujuan) || task.kota_tujuan : "", arah === "keluar" ? task.pengantar || task.kurir_rencana : ""].filter(Boolean);
   if (!isi.length) return null;
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5" data-testid={`kerja-ket-${task.id}`}>

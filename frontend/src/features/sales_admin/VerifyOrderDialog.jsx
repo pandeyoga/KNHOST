@@ -17,6 +17,7 @@ import {
   AlertTriangle, CheckCircle2, ClipboardCheck, ExternalLink, Info, XCircle,
 } from "lucide-react";
 import { apiErrorText } from "../../utils/apiError";
+import { formatDateTime } from "../../utils/formatters";
 import Button from "../../components/Button";
 import EmptyState from "../../components/EmptyState";
 import FormModal from "../../components/FormModal";
@@ -105,7 +106,7 @@ export default function VerifyOrderDialog({
                     {data.verification.by_role ? ` (${data.verification.by_role})` : ""}
                   </p>
                   <p className="text-fs-12 text-kn-success-text">
-                    {(data.verification.at || "").slice(0, 16).replace("T", " ")}
+                    {formatDateTime(data.verification.at)}
                     {data.verification.note ? ` · ${data.verification.note}` : ""}
                   </p>
                 </div>

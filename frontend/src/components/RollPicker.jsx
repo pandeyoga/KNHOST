@@ -6,6 +6,7 @@ import { formatCurrency, formatQty } from "../utils/formatters";
 import { canSeeSourcing } from "../utils/sourcingVisibility";
 import { FIXED_LENGTH_FACTORS } from "../utils/uom";
 import Button from "./Button";
+import DrafPerbaikan from "./DrafPerbaikan";
 import EmptyState from "./EmptyState";
 import FilterSelect from "./FilterSelect";
 import { daftarKota } from "./KotaSelect";
@@ -157,6 +158,7 @@ export default function RollPicker({ productId, entityId, unitPrice = 0, baseUni
                           <span className="flex flex-wrap items-center gap-1">
                             <RollCheckChips roll={r} testId={`roll-check-${r.id}`} />
                             <MakloonLockBadge roll={r} unit={satuan} />
+                            <DrafPerbaikan roll={r} />
                           </span>
                         </span>
                         <span className="shrink-0 text-right">

@@ -3,6 +3,7 @@ import axios, { API } from "../services/apiClient";
 import { Check } from "lucide-react";
 import { apiErrorText } from "../utils/apiError";
 import Button from "./Button";
+import { teksDraf } from "./DrafPerbaikan";
 import EmptyState from "./EmptyState";
 import FormModal from "./FormModal";
 import { formatCurrency, formatQty } from "../utils/formatters";
@@ -98,6 +99,8 @@ export default function RollReconcileSheet({ open, productId, entityId, targetQt
                           {roll.slice(0, 8).map((r) => `${r.roll_no} ${r.cut ? `dipotong ${formatQty(r.length)}` : formatQty(r.length)}${r.is_cross_entity ? " (PT lain)" : ""}`).join(", ")}
                           {roll.length > 8 ? `, dan ${roll.length - 8} roll lagi` : ""}
                         </span>}
+                        {roll.some(teksDraf) && <span className="block text-fs-12 font-semibold text-kn-warning-text" data-testid={`reconcile-draf-${k}`}>
+                          {roll.filter(teksDraf).map((r) => `${r.roll_no}: ${teksDraf(r)[0].toLowerCase()}${teksDraf(r).slice(1)}`).join(", ")}</span>}
                       </span>
                       <span className="shrink-0 text-right tabular-nums">
                         <span className="block font-semibold">{formatQty(opt.total_qty)} {baseUnit}</span>

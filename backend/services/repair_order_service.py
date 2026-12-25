@@ -13,7 +13,7 @@ Keputusan pemilik (usulan bawaan §4):
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from db import db
 from services import hak_roll
@@ -37,6 +37,28 @@ class RepairError(ValueError):
 
 def _label(ro: Dict[str, Any]) -> str:
     return f"Perbaikan {ro.get('number') or ro.get('id')}"
+
+
+async def di_draf(roll_ids: Iterable[str]) -> Dict[str, str]:
+    """P1-B (S-10) — {roll: nomor perbaikan} untuk roll yang sudah ditulis di draf perbaikan. Rollnya baru keluar dari stok jual saat
+    Dikirim, jadi sampai saat itu orang yang memilih roll harus tahu, dan tidak ada yang menyarankannya sendiri."""
+    cari = {x for x in roll_ids if x}
+    if not cari:
+        return {}
+    out: Dict[str, str] = {}
+    async for ro in db.repair_orders.find({"status": "draft"}, {"_id": 0, "number": 1, "lines.roll_id": 1}).sort("created_at", 1):
+        out.update({ln["roll_id"]: ro.get("number") or "" for ln in ro.get("lines") or [] if ln.get("roll_id") in cari})
+    return out
+
+
+async def tandai_draf(rows: List[Dict[str, Any]], kunci: str = "id", terlihat: Optional[Iterable[str]] = None) -> List[Dict[str, Any]]:
+    """Isi `di_perbaikan` = {number} atau None di baris pemilih roll (`kunci` = kolom id rollnya). `terlihat` = PT yang boleh dibaca;
+    roll PT lain tetap bertanda, tanpa nomor dokumennya."""
+    draf = await di_draf(r.get(kunci) for r in rows)
+    for r in rows:
+        boleh = terlihat is None or r.get("owner_entity_id") in terlihat
+        r["di_perbaikan"] = {"number": draf[r[kunci]] if boleh else ""} if r.get(kunci) in draf else None
+    return rows
 
 
 async def candidate_rolls(entity_id: str, q: str = "", limit: int = 50, *,
