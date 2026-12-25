@@ -17,6 +17,8 @@ from mati import BACKEND, Server, mdb, pendek, sehat, tiap_titik, tok
 
 sys.path.insert(1, os.path.join(BACKEND, "tests_mem"))
 import pytest  # noqa: E402
+from motor.motor_asyncio import AsyncIOMotorCollection  # noqa: E402
+from pymongo.errors import DuplicateKeyError  # noqa: E402
 
 from db import client, db  # noqa: E402
 
@@ -43,8 +45,9 @@ class Jawab:
 class Klien:
     """Pengganti klien uji: permintaannya ke server sungguhan."""
 
-    async def request(self, m, jalur, headers=None, json=None, params=None):  # noqa: A002
-        return Jawab(sehat()(m, jalur.removeprefix("/api"), json, h2=headers, params=params))
+    async def request(self, m, jalur, headers=None, json=None, params=None, files=None, data=None):  # noqa: A002
+        berkas = {"berkas": {k: v for k, v in files}} if isinstance(files, list) else {"berkas": files} if files else {}
+        return Jawab(sehat()(m, jalur.removeprefix("/api"), data if files else json, h2=headers, params=params, **berkas))
 
     def __getattr__(self, nama):
         return lambda jalur, **kw: self.request(nama.upper(), jalur, **kw)
@@ -62,14 +65,24 @@ async def _catat(_db, _klien, h, _mesin, siapkan, aksi, lihat):
 _g7t._tiap_titik = _catat
 
 
+async def _sisip_sekali(self, dok, _asli=AsyncIOMotorCollection.insert_one, **kw):
+    try:
+        return await _asli(self, dok, **kw)
+    except DuplicateKeyError:   # benih ber-id tetap dari putaran sebelumnya di DB uji yang sama
+        return None
+
+
 async def _isian(mod, nama, sudah):
     if nama not in sudah:
         if nama == "monkeypatch":
             sudah[nama] = pytest.MonkeyPatch()
         else:
             fx = getattr(mod, nama)._get_wrapped_function()
-            hasil = fx(**{p: await _isian(mod, p, sudah) for p in inspect.signature(fx).parameters})
-            sudah[nama] = await hasil if inspect.isawaitable(hasil) else hasil
+            isi = {p: await _isian(mod, p, sudah) for p in inspect.signature(fx).parameters}
+            with pytest.MonkeyPatch.context() as mp:
+                mp.setattr(AsyncIOMotorCollection, "insert_one", _sisip_sekali)
+                hasil = fx(**isi)
+                sudah[nama] = await hasil if inspect.isawaitable(hasil) else hasil
     return sudah[nama]
 
 
@@ -88,6 +101,8 @@ def aksi_uji(saring):
     for berkas in BERKAS:
         mod = importlib.import_module(f"tests_mem.test_GB_G7-T2_{berkas}")
         sudah = {"klien": Klien(), "db": db, "sesi": sesi, "mesin": None, "kepala_admin": putar.run_until_complete(sesi("admin@kainnusantara.id"))}
+        if hasattr(mod, "rekening"):   # benih otomatisnya; `_larik` hanya untuk MongoDB tiruan
+            putar.run_until_complete(_isian(mod, "rekening", sudah))
         for nama, f in vars(mod).items():
             if not nama.startswith("test_") or "mesin" not in inspect.signature(f).parameters:
                 continue
@@ -141,6 +156,7 @@ if __name__ == "__main__":
     cara, *sisa = sys.argv[1:]
     n = int(sisa.pop(0)) if sisa and sisa[0].isdigit() else None
     tok("admin")
+    mdb.bank_accounts.delete_many({"name": "BCA G7T"})   # dibuat lewat layarnya oleh benih `toko`; nomornya tidak boleh kembar
     hasil = {}
     for judul, siap, perintah, keadaan in aksi_uji(sisa):
         try:

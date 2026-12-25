@@ -114,6 +114,25 @@ async def test_isi_roll_kiriman(klien, kepala_admin, db, dunia, cetakan, mesin):
                     lambda c: (f"{KIRIMAN}/{c['m']}/rolls", {"codes": list(c["no"].values())}))
 
 
+async def test_dua_orang_memindai_roll_yang_sama(klien, kepala_admin, db, dunia, cetakan, monkeypatch):
+    """Orang kedua memindai roll yang sama, dan selesai, tepat sebelum orang pertama mengunci kirimannya: tiap roll tercatat sekali."""
+    from services import return_manifest_service as rms
+    c = await _set_kiriman(klien, kepala_admin, db, dunia, cetakan, [])
+    asli, kedua = rms._retur_roll, []
+
+    async def di_sela(m, rid, no):
+        ret = await asli(m, rid, no)
+        if not kedua:
+            kedua.append(1)
+            kedua.append(await klien.post(f"{KIRIMAN}/{c['m']}/rolls", headers=kepala_admin, json={"codes": [c["no"]["R1"]]}))
+        return ret
+    monkeypatch.setattr(rms, "_retur_roll", di_sela)
+    r = await klien.post(f"{KIRIMAN}/{c['m']}/rolls", headers=kepala_admin, json={"codes": [c["no"]["R1"], c["no"]["B1"]]})
+    assert r.status_code == kedua[1].status_code == 200, r.text
+    kini = await _lihat(db, c)
+    assert kini["kiriman"][:3] == ("draft", False, [("B1", False), ("R1", False)]), kini["kiriman"]
+
+
 async def test_hapus_roll_kiriman(klien, kepala_admin, db, dunia, cetakan, mesin):
     await _jalankan(db, klien, kepala_admin, mesin, lambda: _set_kiriman(klien, kepala_admin, db, dunia, cetakan, ["R1", "B1", "B2"]),
                     lambda c: (f"DELETE {KIRIMAN}/{c['m']}/rolls/{c['roll']['B2']}", None))

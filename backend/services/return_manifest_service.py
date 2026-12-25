@@ -292,8 +292,14 @@ async def add_rolls(manifest_id: str, codes: List[str], actor: Dict[str, Any], *
         baru.setdefault(ret["id"], (ret, []))[1].append((rid, no))
     if not baru:
         return m
-    await atomic_claim.claim(COLL, m["id"], "return_manifest_rolls", precondition={"status": DRAFT},
-                             actor=_who(actor), niat=niat_isian(actor, codes=codes))
+    kini = await atomic_claim.claim(COLL, m["id"], "return_manifest_rolls", precondition={"status": DRAFT},
+                                    actor=_who(actor), niat=niat_isian(actor, codes=codes))
+    # G7-T2 — dibaca lagi di bawah kunci: orang lain bisa baru saja mengisi roll yang sama (dulu ditolak 409 "terkunci kiriman ini")
+    dalam = {x["roll_id"] for x in kini.get("rolls") or []}
+    baru = {k: (ret, sisa) for k, (ret, rolls) in baru.items() if (sisa := [x for x in rolls if x[0] not in dalam])}
+    if not baru:
+        await atomic_claim.release(COLL, m["id"])
+        return await get(m["id"])
     diambil: List[Tuple[str, List[str]]] = []
     try:
         for ret_id, (ret, rolls) in baru.items():
