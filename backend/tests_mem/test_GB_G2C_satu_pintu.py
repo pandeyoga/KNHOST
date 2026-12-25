@@ -212,6 +212,26 @@ async def test_angsuran_yang_terhenti_diteruskan_dengan_kas_yang_sama(db, aplika
     assert await _buku(db, pair) == ("partially_repaid", 750_000, 1, 4, 4)
 
 
+async def test_pembatalan_yang_terhenti_di_antara_dua_dokumen(db, aplikasi, monkeypatch):
+    pj, pair, i, _j = await _pinjaman()
+    asli, n = pj.pintu_status.tulis, []
+
+    async def putus(*a, **k):
+        n.append(1)
+        if len(n) == 2:
+            raise RuntimeError("terhenti")
+        return await asli(*a, **k)
+    monkeypatch.setattr(pj.pintu_status, "tulis", putus)
+    with pytest.raises(RuntimeError):
+        await pj.cancel(i, AKTOR, "tidak jadi")
+    monkeypatch.setattr(pj.pintu_status, "tulis", asli)
+    with pytest.raises(HTTPException) as e:   # penerima sudah batal: tidak boleh jadi cair
+        await pj.disburse(i, AKTOR)
+    assert e.value.status_code == 409
+    await pj.cancel(i, AKTOR, "tidak jadi")
+    assert await _buku(db, pair) == ("cancelled", 0.0, 0, 0, 0)
+
+
 async def test_pinjaman_yang_gagal_sebelum_kas_tidak_meninggalkan_kunci(klien, db, kepala_admin, monkeypatch):
     pj, pair, i, _j = await _pinjaman()
 

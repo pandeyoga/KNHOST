@@ -184,7 +184,7 @@ describe("PK-39 — layar Anggaran", () => {
     await click(q("budget-edit-submit"));
     expect(mockPatch).toHaveBeenCalledTimes(1);
     expect(mockPatch.mock.calls[0][0]).toBe("/api/finance/budgets/b_ent_ksc");
-    expect(mockPatch.mock.calls[0][1]).toEqual({ amount: 100, reason: "revisi triwulan" });
+    expect(mockPatch.mock.calls[0][1]).toEqual({ amount: 100, reason: "revisi triwulan", dari: 100 });   // G2-C — pagu yang dilihat ikut dikirim
     // hapus: dialog beralasan (opsional)
     await click(q("budget-menu-6-2000"));
     await click(q("budget-delete-6-2000"));

@@ -242,7 +242,10 @@ async def _tuntaskan(induk: Dict[str, Any]) -> Dict[str, Any]:
     try:
         await langkah(induk, kunci["niat"], ref_type, ref_id)
     except Exception as exc:
-        if ref_id and await db.cash_transactions.find_one({"ref_type": ref_type, "ref_id": ref_id, "status": {"$ne": "void"}}, {"_id": 1}):
+        # Batal tidak memindahkan uang: tandanya dokumen penerima (ditulis dulu) sudah batal sedangkan pemberinya belum.
+        mulai = await db.cash_transactions.find_one({"ref_type": ref_type, "ref_id": ref_id, "status": {"$ne": "void"}}, {"_id": 1}) if ref_id \
+            else await db[COLL].find_one({"pair_id": pair_id, "role": "borrower", "status": STATUS_CANCELLED}, {"_id": 1})
+        if mulai:
             await _saga.mark_failed(COLL, induk["id"], str(getattr(exc, "detail", "") or exc))
         else:
             await _saga.release(COLL, induk["id"], kunci["token"])

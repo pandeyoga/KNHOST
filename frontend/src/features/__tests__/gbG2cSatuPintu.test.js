@@ -38,7 +38,7 @@ test("pinjaman antar-PT: angsuran mengirim sisa yang dilihat; kalah → daftar d
   let sisa = 1000000;
   mockGet.mockImplementation(() => Promise.resolve({ data: { items: [{ ...L, outstanding: sisa }], summary: {}, status_labels: {} } }));
   mockPost.mockImplementation(() => { sisa = 400000; return kalah("Sisa pinjaman sudah berubah menjadi Rp 400.000."); });
-  await pasang(<AppNavProvider value={{ navigate() {}, open() {} }}><IntercoLoansPanel /></AppNavProvider>);
+  await pasang(<AppNavProvider value={{ navigate() {}, open() {} }}><IntercoLoansPanel canWrite /></AppNavProvider>);
   await klik(q("loan-repay-icl_1"));
   await klik(q("loan-repay-confirm"));
   const [jalur, isi] = mockPost.mock.calls[0];
