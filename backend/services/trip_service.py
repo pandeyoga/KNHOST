@@ -167,7 +167,7 @@ async def trip_check(order_ids: List[str], entity_ids: List[str], warehouse_ids:
         reason = "" if r["diambil"] > EPS else "Barangnya belum diambil gudang."
         if not reason:
             try:
-                await lcs.dispatch_guard(oid, wid)
+                await lcs.dispatch_guard(oid, wid, rid)
             except HTTPException as e:
                 reason = e.detail if isinstance(e.detail, str) else str((e.detail or {}).get("message") or "Belum bisa dikirim.")
         rows.append({"order_id": oid, "order_number": sos[oid].get("number", ""), "customer_name": sos[oid].get("customer_name", ""),
