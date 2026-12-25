@@ -12,6 +12,12 @@ async def test_salinan_unduhan_yang_sedang_berjalan_tidak_dibuang(aplikasi, db, 
         await eng.sweep_snapshots()   # unduhan lain mulai tepat saat yang ini sedang menulis
         ada.append(name in await db.list_collection_names())
         return await asli(job, plan, path, per, rows, name, kapan)
+
+    async def salin(plan, name):   # `$unset`/`$out` tidak dikenal database tiruan; isinya salinan baris yang sama
+        rows = await db[plan["ds"]["collection"]].find({"id": "cus_g5du"}, {"_id": 0}).to_list(None)
+        await db[name].insert_many(rows)
+        return len(rows)
+    monkeypatch.setattr(eng, "materialize", salin)
     monkeypatch.setattr(eng, "_write", tulis)
     r = await klien.post("/api/export-center/quick", headers=kepala_admin, json={"dataset": "customers", "format": "csv", "columns": ["name"]})
     assert r.status_code == 200, r.text

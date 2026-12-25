@@ -17,7 +17,7 @@ TAMPAK = "KF-WV21000088-•-•••-004-••"
 RAHASIA = ("QWP", SKU, NAMA)
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 NOV = "periode=bebas&dari=2026-11-01&sampai=2026-11-30"
-IZIN = {"order": ["view"], "product": ["view"], "price": ["view"], "pricelist": ["view", "export"], "customer": ["view"], "document": ["view", "print"],
+IZIN = {"order": ["view"], "product": ["view"], "pricelist": ["view"], "customer": ["view"], "document": ["view", "print"],
         "sales_dashboard": ["view", "export"], "data_export": ["export", "view"], "marketing": ["view"], "color": ["view"]}
 
 
