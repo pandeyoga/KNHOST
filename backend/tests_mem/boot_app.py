@@ -107,3 +107,16 @@ def _arith(self, operator, values):
 
 
 _agg._Parser._handle_arithmetic_operator = _arith
+
+# G5-B — `{"$literal": x}` di dalam larik (`$concatArrays: [..., [{"$literal": x}]]`) disimpan mentah oleh database tiruan, jadi
+# roll yang dilepas sebagian kehilangan reservasi potongnya dan pesanannya tampak kekurangan. MongoDB asli menyimpan x.
+_orig_parse = _agg._Parser._parse_basic_expression
+
+
+def _parse_larik(self, expression):
+    if isinstance(expression, list):
+        return [x["$literal"] if isinstance(x, dict) and list(x) == ["$literal"] else x for x in expression]
+    return _orig_parse(self, expression)
+
+
+_agg._Parser._parse_basic_expression = _parse_larik
