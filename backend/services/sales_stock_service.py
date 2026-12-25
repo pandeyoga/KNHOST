@@ -50,8 +50,10 @@ async def apply_global(products: List[Dict[str, Any]], entity_id: str = "",
         return
     # FIX-7 — `segs` = SEMUA segmen yang sudah dibaca pemanggil (dasbor) → dipersempit ke produk ini; sama dengan
     # `sf.segments(ids)` (alokasi makloon per produk × PT tidak bergantung produk lain). Tanpa `segs` dibaca di sini.
+    from services import hak_roll, pasokan_bebas
+    hak = await hak_roll.hitung(ids)   # G5-B — sekali untuk stok dan kedatangannya
     if segs is None:
-        segs = await sf.segments(ids)
+        segs = await sf.segments(ids, hak)
     else:
         _want = set(ids)
         segs = [s for s in segs if s["product_id"] in _want]
@@ -67,8 +69,7 @@ async def apply_global(products: List[Dict[str, Any]], entity_id: str = "",
     inc_rs: Dict[str, float] = {}
     inc_ent: Dict[str, float] = {}
     bebas_ent: Dict[str, float] = {}
-    from services import pasokan_bebas
-    for r in await pasokan_bebas.baris(ids):   # G5-B — terikat/bebas per JUMLAH (dulu satu PO terikat seluruhnya)
+    for r in await pasokan_bebas.baris(ids, hak=hak):   # G5-B — terikat/bebas per JUMLAH (dulu satu PO terikat seluruhnya)
         pid = r["product_id"]
         if entity_id and r["owner_entity_id"] == entity_id and pasokan_bebas.bisa_dijanjikan(r):
             bebas_ent[pid] = bebas_ent.get(pid, 0.0) + r["qty_bebas"]   # = "Akan datang bebas" di `stok_sales`

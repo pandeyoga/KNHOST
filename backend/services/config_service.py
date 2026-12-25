@@ -782,9 +782,11 @@ async def get_allocation_policy(
     entity_id: Optional[str] = None,
     customer: Optional[Dict[str, Any]] = None,
     order_overrides: Optional[Dict[str, Any]] = None,
+    settings: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Effective allocation policy: system(global+entity) → customer.allocation_policy → order_overrides."""
-    s = await get_effective_settings(entity_id)
+    """Effective allocation policy: system(global+entity) → customer.allocation_policy → order_overrides.
+    `settings` = `get_effective_settings(entity_id)` yang sudah dibaca pemanggil (banyak pesanan satu PT)."""
+    s = await get_effective_settings(entity_id) if settings is None else settings
     base = dict(bawaan_global()["allocation"])
     base = _sanitize_alloc(s.get("allocation", {}) or {}, base)
     # FASE G-0 — `inventory.intercompany_transfer_required` DULU tombol palsu (0 consumer).
