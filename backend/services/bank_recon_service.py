@@ -1974,10 +1974,12 @@ async def _alloc_steps(line_id: str, item: Dict[str, Any], ln: Dict[str, Any], a
     try:
         if uang_muka:
             ket = f"Alokasi titipan dana ke uang muka pesanan {label}"
-            je = await gl.post_paired_entry(source_type="bank_holding_alloc", source_id=src, entity_id=ent, lines=[
-                {"account_code": gl.ACC_TITIPAN_DANA, "debit": amt, "credit": 0.0, "description": ket},
-                {"account_code": gl.ACC_UANG_MUKA_PELANGGAN, "debit": 0.0, "credit": amt, "description": ket}],
-                label=ket, date=now_iso(), created_by=actor)
+            je = (await gl.post_durable("bank_statement_lines", line_id, lambda: gl.post_paired_entry(
+                source_type="bank_holding_alloc", source_id=src, entity_id=ent, lines=[
+                    {"account_code": gl.ACC_TITIPAN_DANA, "debit": amt, "credit": 0.0, "description": ket},
+                    {"account_code": gl.ACC_UANG_MUKA_PELANGGAN, "debit": 0.0, "credit": amt, "description": ket}],
+                label=ket, date=now_iso(), created_by=actor), source_type="bank_holding_alloc", source_id=src,
+                match={"holding_allocated.id": iid}, field="holding_allocated.$.gl_status", raise_on_fail=True))["journal"]
             await gl.seimbangkan_uang_muka(order_id)   # sebagian barangnya sudah keluar: porsinya langsung melunasi piutang
         else:
             je = await gl.post_bank_holding_allocation(

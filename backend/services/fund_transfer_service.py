@@ -670,6 +670,11 @@ async def batal(doc_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, An
             raise _galat(409, _pesan_berubah(doc))   # kunci dilepas di `finally`; belum ada yang ditulis
         _tolak_bila_tercocok(segar, nomor)
         kas = segar
+        from services import kas_void_klaim as _kvk
+        try:   # P1-F — semua kasnya ditahan dulu: yang dicocokkan di sela menolak sebelum dokumennya berstatus batal
+            await _kvk.tahan([t["id"] for t in kas], pemilik=doc_id, dokumen=COLL)
+        except _kvk.KasTidakDibatalkan as exc:
+            raise _galat(409, str(exc)) from exc
         if not lanjut:
             isi = {"status": BATAL, "status_sebelum_batal": lk.get("status"), "alasan_batal": teks[:500],
                    "dibatalkan_oleh": nama, "dibatalkan_oleh_id": (actor or {}).get("id", ""),

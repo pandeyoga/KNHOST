@@ -349,11 +349,11 @@ async def void_cash_transaction(txn_id: str, request: Request,
         await _gl.preflight_posting(txn.get("entity_id", ""), tgl_balik or now_iso())
         # G7-T (GJ-04) — satu jalan batal kas; klaim yang tertinggal karena server mati bisa diteruskan.
         from services.cash_ledger import CashPostingError
-        from services.kas_void_klaim import batal_kas
+        from services.kas_void_klaim import KasTidakDibatalkan, batal_kas
         updated = await batal_kas(txn_id, alasan=reason, pelaku=actor, tgl=tgl_balik)
         if not updated:
             raise HTTPException(status_code=409, detail="Transaksi kas ini sedang atau sudah dibatalkan.")
-    except _gl.ClosedPeriodError as exc:
+    except (_gl.ClosedPeriodError, KasTidakDibatalkan) as exc:
         raise HTTPException(status_code=409, detail=str(exc))
     except CashPostingError as exc:
         raise HTTPException(status_code=409, detail="Jurnal pembalik gagal, kas tidak di-void: jurnal asal kas belum "

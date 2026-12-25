@@ -970,9 +970,7 @@ async def _batal_kas_tertinggal(ln: Dict[str, Any], kas: Dict[str, Any], alasan:
                                 f"diterbitkan ({exc.error}). Perbaiki sebabnya dulu.") from exc
         try:   # P1-F — satu pintu batal kas, bersyarat belum tercocok
             batal = await kvk.batal_kas(cid, alasan=alasan[:500], pelaku={"name": nama}, tgl=tgl, dokumen="bank_statement_lines",
-                                        pemilik=ln["id"], jenis_pembalik="cash_transaction_reversal",
-                                        pembalik=lambda: gl.reverse_document("cash_transaction", cid, reason=alasan[:200],
-                                                                             actor_name=nama, date=tgl))
+                                        pemilik=ln["id"], cermin=True)
         except kvk.KasTidakDibatalkan as exc:
             raise CatatConflict(str(exc)) from exc
         if not batal and await db.cash_transactions.find_one({"id": cid, "status": {"$ne": "void"}}, {"_id": 1}):

@@ -276,10 +276,12 @@ async def tandai_uang_lama(order_id: str, kecuali: Iterable[str] = ()) -> int:
             if await _jurnal_asal_ada(order_id, p):
                 dr, cr = (gl.ACC_PIUTANG, gl.ACC_UANG_MUKA_PELANGGAN) if nominal > 0 else (gl.ACC_UANG_MUKA_PELANGGAN, gl.ACC_PIUTANG)
                 ket = f"Uang pesanan {_nomor(o)} yang barangnya belum dikirim dicatat sebagai uang muka"
-                await gl.post_paired_entry(
-                    source_type=SUMBER_TANDAI, source_id=f"{order_id}:{p['id']}", entity_id=o.get("entity_id") or "", label=ket,
-                    date=now_iso(), lines=[{"account_code": dr, "debit": abs(nominal), "credit": 0.0, "description": ket},
-                                           {"account_code": cr, "debit": 0.0, "credit": abs(nominal), "description": ket}])
+                src, baris = f"{order_id}:{p['id']}", [{"account_code": dr, "debit": abs(nominal), "credit": 0.0, "description": ket},
+                                                       {"account_code": cr, "debit": 0.0, "credit": abs(nominal), "description": ket}]
+                await gl.post_durable("sales_orders", order_id, lambda: gl.post_paired_entry(
+                    source_type=SUMBER_TANDAI, source_id=src, entity_id=o.get("entity_id") or "", label=ket, date=now_iso(), lines=baris),
+                    source_type=SUMBER_TANDAI, source_id=src, match={"payments.id": p["id"]}, field="payments.$.tanda_gl_status",
+                    raise_on_fail=True)
             await db.sales_orders.update_one({"id": order_id, "payments.id": p["id"]},
                                              {"$set": {"payments.$.gl_bucket": gl.ADVANCE_BUCKET, "updated_at": now_iso()}})
             langsung = round(langsung - nominal, 2)

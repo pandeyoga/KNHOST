@@ -35,7 +35,7 @@ Kas yang sedang dibatalkan (`voiding: true`) tidak bisa dicocokkan (`bank_recon_
 """
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List
 
 from core_utils import new_id, now_iso
 from db import db
@@ -105,8 +105,7 @@ async def selesai(txn_id: str, token: str, void_journal_entry_id: str) -> None:
 
 # ── G7-T (GJ-04) — batal kas satu dokumen (kas manual, pengeluaran kas kecil): kas tetap hidup sampai pembaliknya terbit ──
 async def batal_kas(txn_id: str, *, alasan: str, pelaku: Dict[str, Any], tgl: str, label: str = "", dokumen: str = "",
-                    pemilik: str = "", pembalik: Optional[Callable[[], Any]] = None,
-                    jenis_pembalik: str = "cash_transaction_void") -> Dict[str, Any]:
+                    pemilik: str = "", cermin: bool = False) -> Dict[str, Any]:
     """Klaim `voiding` → jurnal asal dipastikan → pembalik → `void`. → kas sesudah batal, atau {} bila kas sedang/sudah
     dibatalkan. Gagal → klaim dilepas dan galatnya dilempar; kas tidak berubah. Kas yang sudah dicocokkan dengan mutasi
     bank → `KasTidakDibatalkan` tanpa tulisan apa pun (P1-F — syaratnya ikut di klaim, jadi pencocokan yang datang
@@ -115,8 +114,8 @@ async def batal_kas(txn_id: str, *, alasan: str, pelaku: Dict[str, Any], tgl: st
     Proses mati di tengah meninggalkan `voiding: True` + niatnya (`voiding_niat`). Klaim yang lebih tua dari
     `niat.BASI_MENIT` diambil alih; pembaliknya satu kali saja (`gl_service._reverse_once_ex`). `dokumen` = jenis dokumen
     pemilik yang punya jalan lanjut sendiri; `pemilik` = id dokumen itu (kuncinya sendiri sudah dipegang pemanggil, jadi
-    klaimnya yang tertinggal langsung diteruskan tanpa menunggu). `pembalik`/`jenis_pembalik` = pembalik selain
-    `post_cash_void`."""
+    klaimnya yang tertinggal langsung diteruskan tanpa menunggu). `cermin` = pembaliknya cermin jurnal kas itu
+    (`reverse_document`, jenis `cash_transaction_reversal`: kas yang lahir dari baris mutasi), bukan `post_cash_void`."""
     from pymongo import ReturnDocument
 
     from services import cash_ledger
@@ -139,10 +138,14 @@ async def batal_kas(txn_id: str, *, alasan: str, pelaku: Dict[str, Any], tgl: st
     oleh = pelaku.get("name") or "system"
     try:
         await cash_ledger.ensure_posted(txn_id)   # kas lama / jurnal yang gagal: terbit dulu supaya pembaliknya berpasangan
-        res = await gl.post_durable(
-            COLL, txn_id, pembalik or (lambda: gl.post_cash_void(txn_id, label=label or kas.get("number", ""),
-                                                                 created_by=oleh, date=tgl)),
-            source_type=jenis_pembalik, source_id=txn_id, field="void_gl_status", raise_on_fail=True)
+        if cermin:
+            res = await gl.post_durable(
+                COLL, txn_id, lambda: gl.reverse_document("cash_transaction", txn_id, reason=alasan[:200], actor_name=oleh, date=tgl),
+                source_type="cash_transaction_reversal", source_id=txn_id, field="void_gl_status", raise_on_fail=True)
+        else:
+            res = await gl.post_durable(
+                COLL, txn_id, lambda: gl.post_cash_void(txn_id, label=label or kas.get("number", ""), created_by=oleh, date=tgl),
+                source_type="cash_transaction_void", source_id=txn_id, field="void_gl_status", raise_on_fail=True)
     except Exception:
         await db[COLL].update_one({"id": txn_id, "voiding_niat.token": token}, {"$unset": buang})
         raise

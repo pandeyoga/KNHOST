@@ -48,13 +48,13 @@ async def _utuh(db, ref_id):
 async def test_dicocokkan_di_sela_dokumen_kas(nama, koleksi, klien, kepala_admin, db, dunia_uang, monkeypatch):  # noqa: F811
     siap, aksi, _ = ku.S[nama]
     c = await jalan(klien, kepala_admin, siap(serempak(db), dunia_uang))
-    _dicocokkan_di_sela(monkeypatch, db, "batal_kas")
+    _dicocokkan_di_sela(monkeypatch, db, "batal_kas" if koleksi == "mkt_campaign_costs" else "tahan")
     jalur, isi, *_ = aksi(c)
     r = await _kirim(klien, kepala_admin, jalur, isi)
     assert r.status_code != 200 or "cocok" in r.text, r.text
     await _utuh(db, c["id"])
     d = await db[koleksi].find_one({"id": c["id"]})
-    assert not str(d["status"]).startswith("void") and "saga_lock" not in d, d["status"]
+    assert not str(d["status"]).startswith(("void", "batal")) and "saga_lock" not in d, d["status"]
 
 
 async def _kwitansi(klien, h, db, w):

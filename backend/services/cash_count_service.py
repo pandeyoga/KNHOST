@@ -1241,12 +1241,17 @@ async def _batal(count_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str,
             raise _galat(409, _pesan_berubah(doc))   # kunci dilepas di `finally`; belum ada yang ditulis
         _tolak_bila_tercocok(segar, _nomor(doc))
         kas = segar
+        from services import kas_void_klaim as _kvk
         if not lanjut:
             await _tolak_bila_belum_tuntas(lk, "batalkan")   # keputusan lain di sela PERIKSA dan KLAIM
             if kas and not await _majukan_urutan(acc_id, dicek, f"opname {_nomor(lk)} dibatalkan"):
                 # Putaran 5 (N4) — keputusan lain tercatat sejak diperiksa (mis. kunci rekening basi diambil alih):
                 # tanpa niat batal dan tanpa pembalik; kirim ulang memeriksa keadaan baru.
                 raise Menunggu409(PESAN_REKENING_DIPROSES, dict(HEADER_ULANG))
+            try:   # P1-F — kasnya ditahan dulu: yang dicocokkan di sela menolak sebelum opnamenya berstatus batal
+                await _kvk.tahan([t["id"] for t in kas], pemilik=count_id, dokumen=COLL)
+            except _kvk.KasTidakDibatalkan as exc:
+                raise _galat(409, str(exc)) from exc
             isi = {"status": BATAL, "status_sebelum_batal": lk.get("status"), "alasan_batal": teks[:500],
                    "dibatalkan_oleh": nama, "dibatalkan_oleh_id": nama_id, "dibatalkan_pada": now_iso(),
                    "batal_gl_status": "pending" if kas else "", "batal_gl_error": "", "updated_at": now_iso()}
