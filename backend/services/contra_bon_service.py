@@ -694,7 +694,8 @@ async def _term_days(supplier: Dict[str, Any], entity_id: str = "") -> int:
     # FASE E-4 (E4.3) — syarat bayar berlapis: override badan usaha menang atas global.
     from services import entity_master_service as ems
     # G2-D — termin yang sudah dinonaktifkan tetap memberi jangka waktunya untuk pemasok dan tagihan yang memakainya.
-    term = await ems.resolve_row("payment-terms", code, entity_id, include_inactive=True)
+    term = (await ems.resolve_row("payment-terms", code, entity_id)
+            or await ems.resolve_row("payment-terms", code, entity_id, include_inactive=True))
     return int((term or {}).get("net_days", 0) or 0)
 
 

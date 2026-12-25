@@ -84,7 +84,7 @@ async def test_dokumen_lama_tetap_memakai_jangka_waktu_termin_nonaktif(db):
     # Lapisan PT nonaktif tidak menutupi termin grup yang masih dipakai.
     grup = await _termin(db, 30, aktif=True)
     await _termin(db, 60, pt=KSC, kode=grup)
-    assert (await al._term_days_map(KSC))[grup] == 30
+    assert (await al._term_days_map(KSC))[grup] == 30 and await cbs._term_days({"payment_term_code": grup}, KSC) == 30
 
 
 async def test_kontrak_pemasok_baru_tidak_memakai_termin_nonaktif(klien, db, kepala_admin):
