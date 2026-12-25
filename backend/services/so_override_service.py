@@ -369,7 +369,7 @@ async def _regen_tasks(order_id: str, actor_name: str) -> None:
                 {"$set": {"quantity": round(float(a.get("quantity") or 0), 2), "allocation_id": a.get("id"),
                           "updated_at": now_iso()},
                  "$push": {"status_history": _ots.history_entry(t["status"], actor_name, "override_qty",
-                                                                "jumlah disesuaikan karena pesanan diubah")}})
+                                                                "jumlah disesuaikan karena pesanan diubah", t["status"])}})
         else:
             await _ots.transition(t["id"], "cancel", "cancelled", actor_name=actor_name,
                                   set_fields={"cancel_reason": "Barang tidak lagi dipesan (pesanan diubah)",
