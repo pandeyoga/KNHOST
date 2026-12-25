@@ -258,6 +258,11 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 25 Des: pemilih roll mendahulukan kota jualan; kota lain tetap bisa dipilih (G7-L1).
 - 25 Des: PO yang perubahannya ditolak tidak bisa diubah selagi akibat penolakannya belum tuntas. Akibat yang tertahan karena dokumen lain sedang dipakai disusulkan sendiri, bukan jadi galat. Klaim ke makloon dari tolak QC dibuka sebelum keputusan QC ditutup.
 
+- 25 Des · G7-T: proses yang diam lebih dari 10 menit diteruskan otomatis (paling lama 7 hari); sesudah itu menunggu orang di Kunci Saga. Proses yang
+  ternyata hanya beku lalu bangun berhenti menulis (409 "sudah diteruskan pihak lain"). Kunci yang dipasang di luar `atomic_claim.claim` wajib didaftarkan ke `services/pegangan.py`.
+- 25 Des · Uang yang sama = tercatat sesudah proses pertama mulai, dengan pelanggan, rekening, nomor referensi, dan jumlah yang sama; uji lama disesuaikan.
+- 25 Des · Order makloon lama tanpa bahan (jasa saja) dinilai dari jasanya; order baru tetap wajib berbahan.
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:
