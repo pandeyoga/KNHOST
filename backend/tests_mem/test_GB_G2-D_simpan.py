@@ -13,7 +13,7 @@ from pydantic import BaseModel
 import dependencies
 import nominal_registry as reg
 from core_utils import now_iso
-from services import isian_tersembunyi as it
+from services import isian_tersembunyi as it, rnd_spec_service
 
 pytestmark = pytest.mark.anyio
 KSC = "ent_ksc"
@@ -27,19 +27,21 @@ async def u(db, akun, sesi):
     out["admin"], out["id_gudang"] = await sesi("admin@kainnusantara.id"), orang["warehouse"]["id"]
     t = {"created_at": now_iso(), "updated_at": now_iso()}
     satu = {"entity_id": KSC, "status": "active", **t}
+    kain = {"stage": "finished", "fabric_type": "woven", "gramasi": 120.0, "lebar": 1.5, "base_unit": "meter"}   # lengkap menurut aturan induk
     await db.suppliers.insert_one({"id": "sup_s", "code": "SUP-90011", "name": "PT Tenun Simpan", "payment_term_code": "NET30", "lead_time_days": 7,
-                                   "phone": "0811111111", **satu})
-    await db.products.insert_one({"id": "prod_s", "sku": "SMP-1", "name": "Kain Simpan", "base_unit": "meter", "lifecycle": "produksi",
+                                   "phone": "62811111111", **satu})
+    await db.products.insert_one({"id": "prod_s", "sku": "SMP-1", "name": "Kain Simpan", **kain, "lifecycle": "produksi",
                                   "harga_pokok": 13_680.0, "price": 60_000.0, "supplier": "PT Tenun Simpan", "reorder_point": 100, "reorder_qty": 2_000,
-                                  "description": "lama", "template_id": "ptpl_s", "variant_attrs": {"color": "Biru"}, **satu})
+                                  "description": "lama", "template_id": "ptpl_s", "color": "Biru", "variant_attrs": {"color": "Biru"}, **satu})
+    await db.products.insert_one({"id": "prod_b", "sku": "SMP-B", "name": "Bahan Simpan", "base_unit": "meter", "lifecycle": "produksi", **satu})
     await db.supplier_price_lists.insert_one({"id": "spl_s", "supplier_id": "sup_s", "product_id": "prod_s", "price": 33_333.0, "unit": "meter",
                                               "min_qty": 0, "lead_time_days": 5, "currency": "IDR", "notes": "daftar", **satu})
-    await db.product_templates.insert_one({"id": "ptpl_s", "name": "Artikel Simpan", "sku_prefix": "SMP", "base_price": 60_000.0, "harga_pokok": 13_680.0,
+    await db.product_templates.insert_one({"id": "ptpl_s", "name": "Artikel Simpan", "sku_prefix": "SMP", "axes": [], **kain, "base_price": 60_000.0, "harga_pokok": 13_680.0,
                                            "description": "lama", **satu})
     await db.sample_price_master.insert_one({"template_id": "ptpl_s", "price_per_unit": 75_000.0, **t})
     await db.supplier_contracts.insert_one({
-        "id": "ctr_s", "contract_number": "KTR-S", "partner_kind": "makloon", "partner_id": "mk_s", "partner_name": "Celup Simpan", "contract_type": "service",
-        "process_type": "dyeing", "tariff_basis": "per_meter", "tariff_rate": 2_750.0, "min_charge": 500_000.0, "tariff_qty_source": "output",
+        "id": "ctr_s", "contract_number": "KTR-S", "partner_kind": "makloon", "partner_id": "mk_s", "partner_name": "Celup Simpan", "contract_type": "makloon",
+        "process_type": "celup", "tariff_basis": "meter", "tariff_rate": 2_750.0, "min_charge": 500_000.0, "tariff_qty_source": "output",
         "aux_fees": [{"code": "obat", "label": "Obat", "basis": "lumpsum", "amount": 150_000.0}], "title": "Kontrak Simpan", "refs": [], **satu})
     await db.supplier_items.insert_one({"id": "si_s", "supplier_id": "sup_s", "supplier_name": "PT Tenun Simpan", "product_id": "prod_s",
                                         "supplier_sku": "TS-1", "supplier_item_name": "Kain TS", "last_price": 31_000.0, "notes": "lama", **satu})
@@ -47,11 +49,12 @@ async def u(db, akun, sesi):
     await db.process_recipes.insert_one({"id": "rcp_s", "name": "Celup S", "process_type": "dyeing", "default_tariff": 2_600.0, "aux_cost_default": 90_000.0,
                                          "yield_factor": 0.95, "notes": "lama", **satu})
     await db.mfg_boms.insert_one({"id": "bom_s", "name": "BOM S", "output_product_id": "prod_s", "is_primary": True, "overhead_per_unit": 750.0, "notes": "lama",
-                                  "components": [{"material_product_id": "prod_s", "qty_per_unit": 1.0}], **satu})
-    await db.md_specs.insert_one({"id": "spec_s", "number": "SPC-S", "title": "Spesifikasi S", "target_price": 71_000.0, "target": {"gramasi": 120.0},
+                                  "components": [{"material_product_id": "prod_b", "qty_per_unit": 1.0}], **satu})
+    await db.md_specs.insert_one({"id": "spec_s", "number": "SPC-S", "title": "Spesifikasi S", "target_price": 71_000.0, "target": rnd_spec_service._clean_target({"gramasi": 120.0}),
                                   "notes": "lama", **{**satu, "status": "draft"}})
-    await db.supplier_prepayments.insert_one({"id": "ump_s", "number": "UMP-S", "supplier_id": "sup_s", "supplier_name": "PT Tenun Simpan", "amount": 5_000_000.0,
-                                              "note": "lama", "timeline": [], **{**satu, "status": "draft"}})
+    await db.supplier_prepayments.insert_one({"id": "ump_s", "number": "UMP-S", "pihak_jenis": "pemasok", "pihak_id": "sup_s", "pihak_nama": "PT Tenun Simpan",
+                                              "vendor_kind": "produk", "ledger": "usaha", "jenis": "uang_muka", "amount": 5_000_000.0, "alasan": "uang muka benang",
+                                              "rencana_tanggal": "", "rencana_rekening_id": "", "notes": "lama", "attachments": [], "editors": [], "timeline": [], **{**satu, "status": "draft"}})
     await db.rfqs.insert_one({
         "id": "rfq_s", "rfq_number": "RFQ-S", "timeline": [],
         "items": [{"line_id": x, "product_id": "prod_s", "product_name": "Kain Simpan", "quantity": 100, "unit": "meter"} for x in ("L1", "L2")],
@@ -142,13 +145,13 @@ def _kirim(v, cara):
     return {"nol": 0, "kosong": None, "hilang": None}[cara] if v == MASK else v
 
 
-STEMPEL = {"_id", "updated_at", "updated_by", "timeline", "version", "history", "last_edited_at", "last_edited_by"}
+STEMPEL = {"_id", "updated_at", "updated_by", "timeline", "version", "history", "last_edited_at", "last_edited_by", "editors"}
 BUKA = [("PATCH", "/api/supplier-contracts/ctr_s", "supplier_contracts", "title"), ("PATCH", "/api/supplier-items/si_s", "supplier_items", "notes"),
         ("PATCH", "/api/supplier-price-list/spl_s", "supplier_price_lists", "notes"), ("PATCH", "/api/suppliers/sup_s", "suppliers", "phone"),
         ("PATCH", "/api/makloons/mk_s", "makloons", "notes"), ("PATCH", "/api/process-recipes/rcp_s", "process_recipes", "notes"),
         ("PATCH", "/api/production/boms/bom_s", "mfg_boms", "notes"), ("PATCH", "/api/products/prod_s", "products", "description"),
         ("PATCH", "/api/product-templates/ptpl_s", "product_templates", "description"), ("PUT", "/api/sample-prices/ptpl_s", "sample_price_master", ""),
-        ("PATCH", "/api/rnd/specs/spec_s", "md_specs", "notes"), ("PATCH", "/api/supplier-prepayments/ump_s", "supplier_prepayments", "note")]
+        ("PATCH", "/api/rnd/specs/spec_s", "md_specs", "notes"), ("PATCH", "/api/supplier-prepayments/ump_s", "supplier_prepayments", "notes")]
 
 
 def _rute_app():
@@ -214,9 +217,11 @@ async def test_revisi_po_tanpa_melihat_harga(klien, db, u, izin_penuh):
 # ─── Penawaran RFQ ───────────────────────────────────────────────────────────────────────────────────────────────────
 async def test_penawaran_orang_lain_tidak_diubah_yang_tidak_melihat_harganya(klien, db, u):
     asli = await db.rfqs.find_one({"id": "rfq_s"}, {"_id": 0})
-    for baris in ([{"line_id": "L1", "price": 30_500}, {"line_id": "L2", "price": 0, "available": False}], [{"line_id": "L1", "price": 0}]):
+    # harga yang diketik ditolak pintu tulis-balik; simpan tanpa mengetik apa pun ditolak rutenya (menyebut pencatatnya)
+    for baris, sebab in (([{"line_id": "L1", "price": 30_500}, {"line_id": "L2", "price": 0, "available": False}], "tidak tampil untuk akun Anda"),
+                         ([{"line_id": "L1", "price": 0}], "Budi")):
         r = await klien.post("/api/rfqs/rfq_s/quote", headers=u["warehouse"], json={"supplier_id": "sup_lain", "lines": baris})
-        assert r.status_code == 403 and "Budi" in r.json()["detail"], r.text[:300]
+        assert r.status_code == 403 and sebab in r.json()["detail"], r.text[:300]
     assert await db.rfqs.find_one({"id": "rfq_s"}, {"_id": 0}) == asli
 
 
@@ -258,6 +263,9 @@ async def test_nilai_permintaan_tidak_bergantung_pada_yang_melihat_harga(klien, 
 #: Rute yang menulis isian yang bisa tersamar tetapi bukan menimpa yang tersimpan, beserta alasannya.
 BUKAN_TIMPA = {
     "PATCH /api/logistics/deliveries/{delivery_id}": "ongkos yang diisi petugasnya sendiri tidak disamarkan baginya",
+    "PATCH /api/warehouses/{warehouse_id}": "daftar isian yang diterima (`allowed`) hanya profil, alamat, dan struktur gudang; tidak ada uang atau atribut stok",
+    "PUT /api/inbound/qc/tasks/{task_id}/plan": "hanya cara cek, persen, dan jumlah minimum roll",
+    "PUT /api/product-templates/{template_id}/restock-source": "hanya sumber, lama kirim, dan catatan",
 }
 
 

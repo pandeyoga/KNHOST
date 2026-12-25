@@ -89,6 +89,7 @@ DAFTAR: Tuple[Rute, ...] = (
     Rute("PUT", "/api/inventory/manual-receipts/{id}", "manual_receipts", SEMUA, ketikan_lolos=True),
     Rute("PATCH", "/api/goods-receipts/{id}/lines/{baris}", "goods_receipts", SEMUA, _baris),
     Rute("PATCH", "/api/lots/{id}", "inventory_lots"),
+    Rute("PATCH", "/api/registration/sessions/{sesi}/lines/{id}", "initial_registration_lines", TIDAK, ketikan_lolos=True),
 )
 
 
