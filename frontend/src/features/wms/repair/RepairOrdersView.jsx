@@ -20,6 +20,8 @@ import ExportMenu from "../../../components/ExportMenu";   // FIX-4 — tombol b
 import ListLimitNote from "../ListLimitNote";   // FIX-7 (B3b LST-01)
 
 const TABS = [["", "Semua"], ["draft", "Draf"], ["sent", "Dikirim"], ["done", "Selesai"], ["returning", "Batal, menunggu kembali"], ["cancelled", "Dibatalkan"]];
+/** P1-A — bukan status dokumen: selesai, ongkosnya sudah menjadi hutang, tagihannya belum dibuat. Hanya tampil bila ada. */
+const PERLU_TAGIHAN = "perlu_tagihan";
 
 const COLUMNS = [
   { key: "number", header: "Nomor", mobile: "subtitle", render: (ro) => <b className="text-kn-action">{ro.number}</b> },
@@ -64,7 +66,9 @@ export default function RepairOrdersView({ currentUser, selectedEntity, focusDoc
       onClearFocus?.();
     }
   }, [focusDoc, onClearFocus]);
-  const total = Object.values(data.counts || {}).reduce((s, n) => s + n, 0);
+  const { [PERLU_TAGIHAN]: perluTagihan = 0, ...perStatus } = data.counts || {};
+  const total = Object.values(perStatus).reduce((s, n) => s + n, 0);
+  const pilihan = perluTagihan || status === PERLU_TAGIHAN ? [...TABS, [PERLU_TAGIHAN, "Perlu tagihan"]] : TABS;
   const buka = (ro) => axios.get(`${API}/repair-orders/${ro.id}`).then((r) => setOpen(r.data)).catch((e) => setErr(apiErrorText(e, "Rincian perbaikan gagal dibuka.")));
   return (
     <div data-testid="repair-orders-view">
@@ -73,14 +77,14 @@ export default function RepairOrdersView({ currentUser, selectedEntity, focusDoc
           <>
             <HelpTip testId="repair-bantuan" text="Roll cacat atau warnanya meleset dikirim untuk diperbaiki, dicelup ulang, atau difinishing ulang, lalu kembali ke stok. Selama dikirim, roll tidak bisa dijual." />
             <ExportMenu dataset="repair_orders" label="perbaikan" testId="repair-export" search={q}
-              filters={[status && ["status", "eq", status]]} sort={[{ key: "created_at", dir: "desc" }]} />
+              filters={[status && status !== PERLU_TAGIHAN && ["status", "eq", status]]} sort={[{ key: "created_at", dir: "desc" }]} />
             {can(currentUser?.permissions, "repair_order", "create") && (
               <Button jenis="utama" icon={Plus} onClick={() => setCreate(true)} testId="repair-new">Perbaikan baru</Button>)}
           </>
         )}>
         <SearchInput value={q} onChange={setQ} placeholder="Cari nomor, mitra, roll, atau SKU" testId="repair-search" />
         <FilterSelect value={status} onChange={setStatus} testId="repair-tab" ariaLabel="Status perbaikan"
-          options={TABS.map(([k, l]) => ({ key: k, label: k ? l : "Semua status", count: k ? data.counts?.[k] || 0 : total, testId: `repair-tab-${k || "all"}` }))} />
+          options={pilihan.map(([k, l]) => ({ key: k, label: k ? l : "Semua status", count: k ? data.counts?.[k] || 0 : total, testId: `repair-tab-${k || "all"}` }))} />
       </ListToolbar>
       <ErrorNotice message={err} onDismiss={() => setErr("")} testId="repair-list-error" />
       <ResponsiveTable testId="repair" rows={loading ? [] : data.items} loading={loading} error={loadErr} onRetry={load} columns={COLUMNS} what="perbaikan"

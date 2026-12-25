@@ -14,6 +14,7 @@ import useDomainEnums from "../../../hooks/useDomainEnums";
 import { formatCurrency, formatDateTime, formatQty, isMasked } from "../../../utils/formatters";
 import { angkaKirim } from "../../../utils/isianTertutup";
 import { openTrace } from "../../documents/trace/traceDeepLink";
+import RepairBillSection from "./RepairBillSection";
 
 const TONE = { draft: "neutral", sent: "warning", done: "success", cancelled: "danger", returning: "warning" };   // returning: FIX-3b (FLW-OUT-11), batal saat barang di luar
 /** Grade awal kotak "Grade baru". Grade lama yang tidak tampil untuk akun ini dibiarkan kosong: server memakai grade lamanya. */
@@ -102,6 +103,7 @@ export default function RepairOrderDetail({ ro, currentUser, onChanged }) {
             Simpan dan kembalikan ke stok</Button>
           <p className="w-full text-fs-13 text-kn-text-2">Selisih dengan yang dikirim dicatat sebagai susut. Biayanya masuk ke nilai roll hasil.</p>
         </div>)}
+      <RepairBillSection ro={ro} currentUser={currentUser} busy={busy} run={run} />
       <div data-testid="repair-timeline">
         <h4 className="mb-1 text-fs-14 font-bold">Riwayat</h4>
         <ol className="grid gap-1 text-fs-13">{[...(ro.timeline || [])].reverse().map((t, i) => (

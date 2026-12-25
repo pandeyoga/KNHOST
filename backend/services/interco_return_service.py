@@ -487,8 +487,10 @@ async def approve(ret_id: str, actor_user: Dict[str, Any]) -> Dict[str, Any]:
     if grand > EPS:
         await _twin.preflight_twin(source_type="interco_return", base_id=rp, date=now_iso(),
                                    sides=_return_sides(returner, receiver))
+    from services import interco_return_roll_service as irr
+    tahanan = new_id("trn")   # P1-A — rollnya ditahan sejak disetujui; id ini juga dipakai tugas gudangnya nanti
     claimed = await _saga.claim(COLL, returner["id"], "interco_return_approve", precondition={"status": "draft"},
-                                actor=approver, niat={})
+                                actor=approver, niat={"transfer_id": tahanan})
     token = claimed[_saga.LOCK]["token"]
     try:
         returner, receiver = await _pair_docs(rp)   # dibaca ulang sesudah dikunci (keputusan per roll bisa mengubahnya)
@@ -499,15 +501,20 @@ async def approve(ret_id: str, actor_user: Dict[str, Any]) -> Dict[str, Any]:
                                       status=("confirmed", *RETURNABLE_ORIGIN, "shipped"),   # draf & batal ditolak
                                       niat={"return_pair_id": rp}):
             await _tolak_bila_melebihi_sisa(returner)
+            rolls = await irr.tahan(returner, tahanan)   # roll sudah dipakai → 409 sebelum status dan jurnal
             ts = now_iso()
-            await db[COLL].update_many(
-                {"return_pair_id": rp},
-                {"$set": {"status": "approved", "approved_at": ts, "approved_by": approver,
-                          "updated_at": ts, "updated_by": approver,
-                          "gl_status": "pending" if grand > EPS else "not_required"},
-                 "$push": {"timeline": timeline_entry(
-                     "approved", "Retur disetujui — jurnal pembalik terbit di dua buku",
-                     approver, rupiah(returner.get("grand_total")))}})
+            try:
+                await db[COLL].update_many(
+                    {"return_pair_id": rp, "status": "draft"},
+                    {"$set": {"status": "approved", "approved_at": ts, "approved_by": approver,
+                              "updated_at": ts, "updated_by": approver, **irr.isian_tahanan(returner, tahanan, rolls),
+                              "gl_status": "pending" if grand > EPS else "not_required"},
+                     "$push": {"timeline": timeline_entry(
+                         "approved", "Retur disetujui, rollnya ditahan dan jurnal pembalik terbit di dua buku",
+                         approver, rupiah(returner.get("grand_total")))}})
+            except Exception:
+                await irr.lepas(tahanan)
+                raise
             gl_res = await repost_gl(rp, approver) if grand > EPS else {}
             await _refresh_origin(returner)
     finally:
@@ -548,15 +555,18 @@ async def _refresh_origin(ret_doc: Dict[str, Any]) -> None:
         await db[ics.COLL_ICT].update_many(
             {"pair_id": origin_pair, "status": {"$in": list(ics.OPEN_STATUSES)}},
             {"$set": {"status": "returned", "returned_at": now_iso()}})
+    else:   # P1-A — returnya dibatalkan: transaksinya hidup lagi pada tahap terakhirnya
+        await db[ics.COLL_ICT].update_many({"pair_id": origin_pair, "status": "returned"}, {
+            "$set": {"status": "invoiced" if seller.get("invoiced_at") else "received"}, "$unset": {"returned_at": ""}})
 
     await ics._update_account_balance(seller["seller_entity_id"], seller["buyer_entity_id"])
     await ics._sync_group_elimination(origin_pair)
 
-    # Faktur pajak yang sudah terbit tidak diedit — ditandai perlu PENGGANTI.
+    # Faktur pajak yang sudah terbit tidak diedit — ditandai perlu PENGGANTI selama nilainya berbeda dari nilai bersih.
     if float(seller.get("tax_amount") or 0) > EPS:
         try:
             from services import interco_tax_service as tax
-            await tax.flag_needs_replacement(
+            await tax.segarkan_perlu_pengganti(
                 origin_pair,
                 note=(f"Retur {rupiah(r_tot)} sesudah faktur pajak terbit — terbitkan "
                       f"Faktur Pengganti dengan DPP bersih."))
@@ -632,13 +642,28 @@ async def lanjutkan_setuju(return_pair_id: str, actor: str = "") -> Dict[str, Di
             if terkunci["status"] in COUNTED:
                 res = await repost_gl(return_pair_id, actor)
                 await _refresh_origin(returner)
+            elif lama.get("niat", {}).get("transfer_id"):   # P1-A — mati sebelum statusnya berubah: rollnya tidak jadi ditahan
+                from services.interco_return_roll_service import lepas
+                await lepas(lama["niat"]["transfer_id"])
     finally:
         await _saga.release(COLL, returner["id"], terkunci[_saga.LOCK]["token"])
     return res
 
 
+async def lanjutkan_retur(return_pair_id: str, aksi: str, actor: str = "") -> None:
+    """Satu pintu pelanjut retur antar-PT, dari kunci returnya maupun kunci transaksi asalnya."""
+    from services import interco_return_roll_service as irr
+    returner, _ = await _pair_docs(return_pair_id)
+    aksi = (returner.get("saga_lock") or {}).get("action") or aksi
+    if aksi in irr.AKSI:
+        await irr.lanjutkan(returner, aksi, actor)
+    else:
+        await lanjutkan_setuju(return_pair_id, actor)
+
+
 async def lanjutkan_kunci_retur(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> None:
-    await lanjutkan_setuju(doc["return_pair_id"], doc["saga_lock"].get("by") or "system")
+    lk = doc["saga_lock"]   # kunci yang sama namanya juga terpasang di transaksi asal, yang tidak memuat id returnya
+    await lanjutkan_retur(doc.get("return_pair_id") or lk["niat"]["return_pair_id"], lk["action"], lk.get("by") or "system")
 
 
 async def _post_doc_gl(return_pair_id: str, actor: str) -> Dict[str, Any]:
@@ -658,15 +683,18 @@ async def create_warehouse_task(ret_id: str, actor: str) -> Dict[str, Any]:
     if doc["status"] != "approved":
         raise IntercoReturnError(
             "Setujui returnya dulu — barang tidak boleh berjalan tanpa dokumen yang sah.")
-    transfer_id = new_id("trn")   # G7-T — ditetapkan sebelum roll dicadangkan: yang mati di tengah bisa dibereskan
+    from services import interco_return_roll_service as irr
+    transfer_id = await irr.id_tugas_baru(doc)   # G7-T — ditetapkan sebelum dikunci: yang mati di tengah bisa dibereskan
     async with ics.kunci_pasangan(doc["origin_pair_id"], "interco_warehouse_task", actor,
                                   niat={"transfer_id": transfer_id, "retur": doc["return_pair_id"]}):
+        kini, _ = await _pair_docs(doc["return_pair_id"])
+        if kini["status"] != "approved" or kini.get("tahanan_transfer_id") != doc.get("tahanan_transfer_id"):
+            raise ics.IntercoConflict("Retur ini baru saja diubah orang lain. Muat ulang lalu coba lagi.")
         return await _terbitkan_tugas_gudang(doc["return_pair_id"], transfer_id, actor)
 
 
 async def _terbitkan_tugas_gudang(rp: str, transfer_id: str, actor: str) -> Dict[str, Any]:
-    from fastapi import HTTPException
-    from services.roll_service import reserve_rolls_for_transfer, release_transfer_rolls
+    from services import interco_return_roll_service as irr
     existing = await db.warehouse_transfers.find_one(
         {"interco_return_pair_id": rp, "status": {"$nin": ["rejected", "cancelled"]}},
         {"_id": 0, "code": 1, "status": 1})
@@ -676,43 +704,23 @@ async def _terbitkan_tugas_gudang(rp: str, transfer_id: str, actor: str) -> Dict
             f"(status {existing.get('status')}).")
 
     returner, receiver = await _pair_docs(rp)
+    ditahan = await irr.siap_dikirim(returner, transfer_id)
     # FASE E-1 (E1.7) — nomor per badan usaha yang MENGEMBALIKAN barang.
     code = await next_doc_number("warehouse_transfers", "code", "TRF-",
                                  entity_id=returner.get("buyer_entity_id") or None)
     items_out: List[Dict[str, Any]] = []
-    wh_ids: List[str] = []
-    try:
-        for it in returner.get("items", []):
-            # E9.4 — kirim balik roll yang DIPILIH; kalau pengguna tidak memilih,
-            # utamakan roll hasil retur pelanggan (lot RTN-…) sebelum FEFO biasa.
-            reserved = await reserve_rolls_for_transfer(
-                it["product_id"], returner["buyer_entity_id"],
-                float(it["quantity"]), transfer_id,
-                roll_ids=it.get("roll_ids") or None,
-                prefer_origin_type="return")
-            roll_refs = [{
-                "roll_id": r["id"], "roll_no": r.get("roll_no"), "lot": r.get("lot"),
-                "warehouse_id": r.get("warehouse_id"),
-                "length": float(r.get("length_remaining", 0) or 0),
-            } for r in reserved]
-            for r in reserved:
-                if r.get("warehouse_id"):
-                    wh_ids.append(r["warehouse_id"])
-            items_out.append({
-                "product_id": it["product_id"], "qty": round(float(it["quantity"]), 2),
-                "unit": it.get("unit", "meter"), "sku": it.get("sku", ""),
-                "product_name": it.get("product_name", ""),
-                "lots": sorted({r.get("lot") for r in reserved if r.get("lot")}),
-                "rolls": roll_refs,
-                "interco_unit_price": float(it.get("unit_price") or 0),
-            })
-    except HTTPException as exc:
-        await release_transfer_rolls(transfer_id)
-        raise IntercoReturnError(str(exc.detail)) from exc
-    except Exception:
-        await release_transfer_rolls(transfer_id)
-        raise
-
+    for i, it in enumerate(returner.get("items", [])):
+        # E9.4 — roll yang DIPILIH; tanpa pilihan, roll hasil retur pelanggan (lot RTN-…) didahulukan sebelum FEFO biasa.
+        mine = [r for r in ditahan if r["baris"] == i]
+        items_out.append({
+            "product_id": it["product_id"], "qty": round(float(it["quantity"]), 2),
+            "unit": it.get("unit", "meter"), "sku": it.get("sku", ""),
+            "product_name": it.get("product_name", ""),
+            "lots": sorted({r["lot"] for r in mine if r["lot"]}),
+            "rolls": [{k: r[k] for k in ("roll_id", "roll_no", "lot", "warehouse_id", "length")} for r in mine],
+            "interco_unit_price": float(it.get("unit_price") or 0),
+        })
+    wh_ids = [r["warehouse_id"] for r in ditahan if r["warehouse_id"]]
     primary_wh = wh_ids[0] if wh_ids else ""
     transfer = {
         "id": transfer_id, "code": code, "transfer_kind": "inter_entity",
@@ -935,7 +943,7 @@ async def _post_goods_gl(return_pair_id: str, actor: str, cost_back: float,
 
 
 # ═══════════════════════════════════════════════════════════════════════════
-# BATAL (hanya draf — sesudah disetujui jurnalnya sudah hidup)
+# BATAL (sesudah disetujui: `interco_return_roll_service.batal_disetujui`)
 # ═══════════════════════════════════════════════════════════════════════════
 async def decide_rolls(ret_id: str, decisions: List[Dict[str, Any]], actor: Dict[str, Any],
                        can_reject: bool = True) -> Dict[str, Any]:
@@ -992,13 +1000,17 @@ async def cancel(ret_id: str, actor: str, reason: str = "") -> Dict[str, Any]:
     doc = await db[COLL].find_one({"id": ret_id}, {"_id": 0})
     if not doc:
         raise IntercoReturnError("Dokumen retur tidak ditemukan.")
-    if doc["status"] != "draft":
-        raise IntercoReturnError(
-            "Retur yang sudah disetujui tidak bisa dibatalkan — jurnalnya sudah hidup di "
-            "dua buku. Terbitkan transaksi antar-PT baru bila barangnya mau dikirim ulang.")
+    if doc["status"] == "completed":
+        raise IntercoReturnError("Barangnya sudah kembali ke PT penjual, jadi returnya tidak bisa dibatalkan. "
+                                 "Terbitkan transaksi antar-PT baru bila barangnya mau dikirim ulang.")
+    if doc["status"] == "cancelled":
+        raise IntercoReturnError("Retur ini sudah dibatalkan.")
     reason = (reason or "").strip()
     if len(reason) < 5:
         raise IntercoReturnError("Alasan pembatalan retur wajib diisi (minimal 5 huruf).")
+    if doc["status"] == "approved":
+        from services.interco_return_roll_service import batal_disetujui
+        return await batal_disetujui(doc, actor, reason)
     async with _kunci_draf(doc["return_pair_id"], "interco_return_cancel", actor):
         await db[COLL].update_many(
             {"return_pair_id": doc["return_pair_id"]},

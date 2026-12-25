@@ -11,7 +11,7 @@ import pytest
 
 from core_utils import now_iso
 from pembantu import AKTOR_UJI, tutup_periode
-from test_GB_G1F_antar_pt import KANDA, KSC, _asal, _pasangan, _retur
+from test_GB_G1F_antar_pt import KANDA, KSC, _asal, _pasangan, _retur, roll_pembeli
 
 pytestmark = pytest.mark.anyio
 
@@ -195,6 +195,7 @@ async def test_K1_setuju_retur_mati_sebelum_jurnal_tampil_dan_dilanjutkan(aplika
     from services import interco_return_service as icret
     await db.interco_transactions.insert_many(_pasangan("k1ret"))
     await db.interco_returns.insert_many(_retur("k1ret_r", "k1ret", qty=40))
+    await roll_pembeli(db, 40, "k1ret")
     with monkeypatch.context() as m:
         m.setattr(icret, "repost_gl", _mati)
         with pytest.raises(Mati):
