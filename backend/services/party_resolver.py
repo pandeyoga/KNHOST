@@ -26,7 +26,7 @@ DOC_LABEL = {DOC_SURAT_JALAN: "Surat jalan", DOC_KWITANSI: "Kwitansi", DOC_NOTA_
 
 #: Pesanan → pelanggan: jenis jurnal yang `source_id`-nya (sebelum ":") = id pesanan.
 _LEWAT_PESANAN = {"sales_order": DOC_SURAT_JALAN, "advance_reclass": DOC_PENYESUAIAN,
-                  "advance_reclass_reversal": DOC_PENYESUAIAN}
+                  "advance_reclass_reversal": DOC_PENYESUAIAN, "uang_muka_ditandai": DOC_PENYESUAIAN}
 #: Dokumen ber-`customer_id` (atau ber-`order_id`): jenis jurnal → (koleksi, jenis baris, jenis Jejak Dokumen, isian nomor).
 _LEWAT_DOKUMEN: Dict[str, Tuple[str, str, str, str]] = {
     "ar_receipt_deposit": ("ar_receipts", DOC_KWITANSI, "ar_receipt", "number"),
@@ -517,6 +517,7 @@ KELAS = ("pelanggan", "pemasok", "karyawan", "kas", "kasus", "campuran", "tak_te
 KLASIFIKASI: Dict[str, str] = {
     # pelanggan
     "shipment_revenue": "pelanggan", "sales_order": "pelanggan", "advance_reclass": "pelanggan",
+    "uang_muka_ditandai": "pelanggan",
     "ar_receipt_deposit": "pelanggan", "amendment_credit_note": "pelanggan", "amendment_debit_note": "pelanggan",
     "sales_return": "pelanggan", "payment_variance_writeoff": "pelanggan", "payment_variance_alloc": "pelanggan",
     "payment_variance_reversal": "pelanggan", "store_credit_redeem": "pelanggan", "store_credit_adjust": "pelanggan",

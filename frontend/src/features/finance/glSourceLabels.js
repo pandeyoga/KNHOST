@@ -19,6 +19,7 @@ export const SOURCE_LABELS = {
   cash_holding: "Titipan Tunai Sales", cash_holding_reversal: "Pembalik Titipan Tunai",
   ar_receipt_deposit: "Penerimaan Piutang", ar_receipt_deposit_void: "Anulir Penerimaan Piutang",
   advance_reclass: "Reklas Uang Muka", advance_reclass_reversal: "Pembalik Reklas Uang Muka",
+  uang_muka_ditandai: "Uang Pesanan Jadi Uang Muka",
   payment_variance_alloc: "Alokasi Selisih Bayar", payment_variance_reversal: "Pembalik Selisih Bayar",
   payment_variance_writeoff: "Hapus Selisih Bayar", amendment_credit_note: "Nota Kredit Koreksi",
   store_credit_adjust: "Penyesuaian Saldo Pelanggan", store_credit_redeem: "Pemakaian Saldo Pelanggan",

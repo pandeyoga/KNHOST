@@ -24,7 +24,7 @@ Idempotensi nomor: AR-##### via next_doc_number (deletion-safe).
 """
 import logging
 from contextlib import asynccontextmanager
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 
@@ -417,8 +417,14 @@ async def adjust_deposit(customer_id: str, delta: float, entity_id: str, sekali:
     await _adjust_deposit(customer_id, delta, entity_id, sekali=sekali)
 
 
+def _isi(d: Dict[str, Any], jalur: str) -> Dict[str, Any]:
+    for k in jalur.split("."):
+        d = (d or {}).get(k) or {}
+    return d
+
+
 async def pindah_uang_muka_ke_titipan(order: Dict[str, Any], actor: Any, reason: str, amount: float,
-                                      source_id: str, kata: str) -> float:
+                                      source_id: str, kata: str, penanda: str = "advance_to_deposit") -> float:
     """INTI pemindahan uang muka pesanan → TITIPAN pelanggan (`customers.deposit_balance`), dipakai pesanan batal /
     kedaluwarsa (`uang_muka_pesanan_batal_ke_titipan`) dan tutup sisa (BTP-4, kelebihan sesudah nilai pesanan turun ke
     yang dikirim). `amount` = nominal yang dipindah (dihitung pemanggil; dipakai hanya bila penanda belum ada),
@@ -429,12 +435,13 @@ async def pindah_uang_muka_ke_titipan(order: Dict[str, Any], actor: Any, reason:
     (`ar_allocation_service.withdraw`, jenis `deposit`, `gl_bucket=advance`, `moved_to_deposit`) → terbayar pesanan dan
     uang muka tertahan turun sebesar `amount`, dan kwitansi asalnya tidak bisa lagi dibatalkan tanpa menarik titipannya
     (`reverse_check` menolak, 409). Aman diulang: penanda `advance_to_deposit` (satu per pesanan) ditulis sebelum
-    titipan ditambah; ulangan mengikuti nominal & sumber penandanya, dan titipannya bertambah sekali saja. Finance
+    titipan ditambah; ulangan mengikuti nominal & sumber penandanya, dan titipannya bertambah sekali saja. P1-F — `penanda`
+    lain untuk peristiwa yang bisa terjadi berkali-kali pada pesanan yang tetap berjalan (harga turun). Finance
     (pemegang izin Meja Finance) diberi tahu — berhasil atau gagal. → nominal yang dipindah (0 = tidak ada / sudah dipindah)."""
     from services import ar_allocation_service as _alloc
     from services import gl_service as _gl
     order_id = order.get("id") or ""
-    tanda = order.get("advance_to_deposit") or {}
+    tanda = _isi(order, penanda)
     if not tanda:
         held = round(float(amount or 0), 2)
         if held <= EPS:
@@ -442,11 +449,9 @@ async def pindah_uang_muka_ke_titipan(order: Dict[str, Any], actor: Any, reason:
         tanda = {"amount": held, "deposit_done": False, "at": now_iso(), "reason": reason, "source_id": source_id,
                  "kata": kata,
                  "by": (actor or {}).get("name", "system") if isinstance(actor, dict) else str(actor or "system")}
-        res = await db.sales_orders.update_one({"id": order_id, "advance_to_deposit": {"$exists": False}},
-                                               {"$set": {"advance_to_deposit": tanda}})
+        res = await db.sales_orders.update_one({"id": order_id, penanda: {"$exists": False}}, {"$set": {penanda: tanda}})
         if not res.modified_count:   # proses lain lebih dulu menandai — ikuti penandanya
-            tanda = ((await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "advance_to_deposit": 1})) or {}) \
-                .get("advance_to_deposit") or {}
+            tanda = _isi(await db.sales_orders.find_one({"id": order_id}, {"_id": 0, penanda: 1}) or {}, penanda)
     held = round(float(tanda.get("amount") or 0), 2)
     if held <= EPS or tanda.get("deposit_done"):
         return 0.0
@@ -466,8 +471,8 @@ async def pindah_uang_muka_ke_titipan(order: Dict[str, Any], actor: Any, reason:
         await _adjust_deposit(order.get("customer_id") or "", held, order.get("entity_id") or "", menunggu=tunggu,
                               sekali=f"uang_muka:{tanda.get('source_id') or source_id}")
         klaim = await db.sales_orders.update_one(
-            {"id": order_id, "advance_to_deposit.deposit_done": False},
-            {"$set": {"advance_to_deposit.deposit_done": True, "advance_to_deposit.done_at": now_iso()}})
+            {"id": order_id, f"{penanda}.deposit_done": False},
+            {"$set": {f"{penanda}.deposit_done": True, f"{penanda}.done_at": now_iso()}})
         if not klaim.modified_count:
             return 0.0
     except Exception as exc:
@@ -490,9 +495,43 @@ async def uang_muka_pesanan_batal_ke_titipan(order_id: str, actor: Any, reason: 
         return 0.0
     held = 0.0
     if not order.get("advance_to_deposit"):
+        from services import ar_allocation_service as _alloc
+        if await _alloc.tandai_uang_lama(order_id):   # P1-F — uang lama yang belum bertanda ikut pindah
+            order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or order
         held = min(await _gl.order_advance_unrecognized(order), order_paid(order))
     kata = "kedaluwarsa" if order.get("status") == "expired" else "dibatalkan"
     return await pindah_uang_muka_ke_titipan(order, actor, reason, held, f"batal_titipan:{order_id}", kata)
+
+
+async def kelebihan_uang_muka(order_id: str) -> Tuple[Dict[str, Any], float]:
+    """P1-F — `(pesanan, uang muka yang melebihi nilai pesanannya sekarang)`: min(uang muka belum terpakai, uang pelanggan −
+    nilai pesanan − ongkir yang ditagihkan). Hitungan yang sama dengan tutup sisa (BTP-4)."""
+    from services import ar_allocation_service as _alloc
+    from services import credit_note_service as _cns
+    from services import gl_service as _gl
+    await _alloc.tandai_uang_lama(order_id)
+    o = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or {}
+    ongkir = sum(float(x.get("gross") or 0) for x in o.get("extra_billing_lines") or [] if x.get("jenis") == "ongkir")
+    lebih = min(await _gl.order_advance_unrecognized(o),
+                _cns._uang_pelanggan(o) - (await _gl.order_effective_totals(o))["grand"] - ongkir) if o else 0.0
+    return o, round(max(0.0, lebih), 2)
+
+
+async def kelebihan_harga_turun_ke_titipan(order_id: str, actor: Any, perubahan: Dict[str, Any]) -> float:
+    """P1-F (R1-5) — nilai pesanan yang uang mukanya sudah masuk turun: kelebihannya menjadi titipan pelanggan lewat pintu
+    yang sama dengan pesanan batal dan tutup sisa, supaya bisa dikembalikan atau dipakai pesanan lain. Sekali per
+    permintaan perubahan (`perubahan` = dokumennya). Pesanan bernota kredit koreksi harga tidak ikut: kelebihannya sudah
+    dipegang notanya (`credit_note_service.pakai_sisa_nota` memakainya lagi bila tagihannya terbuka)."""
+    from services.gl_service import NOTE_BUCKETS
+    from services.pesanan_tuntas import kunci_pesanan
+    penanda = f"titipan_harga_turun.{perubahan['id']}"
+    async with kunci_pesanan(order_id, "pindah uang"):
+        o, lebih = await kelebihan_uang_muka(order_id)
+        if not o or (lebih <= EPS and not _isi(o, penanda)) or any(
+                x.get("gl_bucket") in NOTE_BUCKETS for x in o.get("payments") or []):
+            return 0.0
+        return await pindah_uang_muka_ke_titipan(o, actor, perubahan.get("reason_label") or "", lebih,
+                                                 f"harga_turun:{perubahan['id']}", "nilainya turun", penanda)
 
 
 #: Temuan alur pembatalan 25 Nov — penerima = pemegang izin Meja Finance (`routers/work_desks.finance_desk`), per orang.

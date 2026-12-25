@@ -1931,7 +1931,8 @@ async def _alloc_steps(line_id: str, item: Dict[str, Any], ln: Dict[str, Any], a
 
     EFEK-1: pesanan dilunasi (sekali; pembayaran membawa `alloc_id`). EFEK-2: sisa titipan berkurang + butir
     `applied` dalam satu pembaruan bersyarat. JURNAL: Dr 2-1950 / Cr 1-1200 ber-`source_id` `<baris>:<id alokasi>`;
-    gagal → butir tetap `applied` ber-`gl_status` `failed`."""
+    gagal → butir tetap `applied` ber-`gl_status` `failed`. P1-F — barang pesanannya belum keluar → baris pesanannya
+    bertanda uang muka (`ar_allocation_service.allocate`) dan jurnalnya Cr 2-1400, sama dengan kwitansi."""
     from services import ar_allocation_service as aas
     from services import gl_service as gl
     iid, amt, order_id = item["id"], _round(item.get("amount")), item["order_id"]
@@ -1965,13 +1966,22 @@ async def _alloc_steps(line_id: str, item: Dict[str, Any], ln: Dict[str, Any], a
                       "updated_at": now_iso()}})
         if not upd.modified_count:
             raise HoldingConflict("Sisa titipan berubah saat diproses. Muat ulang lalu coba lagi.")
-    order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "number": 1, "entity_id": 1}) or {}
+    order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "number": 1, "entity_id": 1, "payments": 1}) or {}
     label = order.get("number") or item.get("order_number") or order_id
     src = f"{ln['id']}:{iid}"
+    ent = order.get("entity_id") or ln.get("entity_id", "")
+    uang_muka = any(p.get("alloc_id") == iid and p.get("gl_bucket") == gl.ADVANCE_BUCKET for p in order.get("payments") or [])
     try:
-        je = await gl.post_bank_holding_allocation(
-            source_id=src, entity_id=order.get("entity_id") or ln.get("entity_id", ""), amount=amt,
-            label=label, date=now_iso(), created_by=actor)
+        if uang_muka:
+            ket = f"Alokasi titipan dana ke uang muka pesanan {label}"
+            je = await gl.post_paired_entry(source_type="bank_holding_alloc", source_id=src, entity_id=ent, lines=[
+                {"account_code": gl.ACC_TITIPAN_DANA, "debit": amt, "credit": 0.0, "description": ket},
+                {"account_code": gl.ACC_UANG_MUKA_PELANGGAN, "debit": 0.0, "credit": amt, "description": ket}],
+                label=ket, date=now_iso(), created_by=actor)
+            await gl.seimbangkan_uang_muka(order_id)   # sebagian barangnya sudah keluar: porsinya langsung melunasi piutang
+        else:
+            je = await gl.post_bank_holding_allocation(
+                source_id=src, entity_id=ent, amount=amt, label=label, date=now_iso(), created_by=actor)
         je = je or await db.journal_entries.find_one(
             {"source_type": "bank_holding_alloc", "source_id": src, "status": {"$ne": "void"}},
             {"_id": 0, "id": 1, "number": 1})
@@ -1984,7 +1994,7 @@ async def _alloc_steps(line_id: str, item: Dict[str, Any], ln: Dict[str, Any], a
                               "Perbaiki sebabnya lalu tekan Alokasikan lagi untuk melanjutkan.") from exc
     await db.bank_statement_lines.update_one(
         {"id": line_id, "holding_allocated.id": iid},
-        {"$set": {"holding_allocated.$.status": "done", "holding_allocated.$.gl_status": "posted",
+        {"$set": {"holding_allocated.$.status": "done", "holding_allocated.$.gl_status": "posted", "holding_allocated.$.uang_muka": uang_muka,
                   "holding_allocated.$.gl_error": "", "holding_allocated.$.je_id": (je or {}).get("id", ""),
                   "holding_allocated.$.je_number": (je or {}).get("number", ""), "updated_at": now_iso()}})
 

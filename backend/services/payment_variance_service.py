@@ -679,7 +679,7 @@ async def _jalankan_alokasi(d: Dict[str, Any], actor: Dict[str, Any]) -> Dict[st
                 kind="deposit", order_id=oid, amount=amt, source_id=d["id"],
                 source_number=f"{d['number']} (dari kelebihan bayar {d.get('receipt_number', '')})",
                 customer_id=d.get("customer_id", ""), entity_id=d.get("entity_id", ""),
-                date=d.get("decided_at") or now_iso(), actor=actor, method="deposit", seq=oid)
+                date=d.get("decided_at") or now_iso(), actor=actor, method="deposit", seq=oid, tandai="kasus")
         except Exception as exc:
             await ars.adjust_deposit(d.get("customer_id", ""), amt, d.get("entity_id", ""),
                                      sekali=f"{tanda}:kembali")   # deposit baris ini dikembalikan
@@ -687,10 +687,11 @@ async def _jalankan_alokasi(d: Dict[str, Any], actor: Dict[str, Any]) -> Dict[st
             if isinstance(exc, HTTPException):
                 raise _dari_http(exc) from exc
             raise
-        # KEB-PDPT — pesanan tujuan belum dikirim → dananya tetap uang muka (2-1400), tanpa jurnal alih.
-        ar = await gl_service.order_revenue_posted(oid)
+        # KEB-PDPT — pesanan tujuan belum dikirim → dananya tetap uang muka (2-1400), tanpa jurnal alih. P1-F — tandanya
+        # ditulis bersama barisnya oleh `allocate`; sebagian barang sudah keluar → porsinya langsung melunasi piutang.
+        ar = not res["uang_muka"]
         if not ar:
-            await gl_service.tag_advance_payment(oid, d["id"])
+            await gl_service.seimbangkan_uang_muka(oid)
         row.update({"allocated": True, "ar": ar, "order_number": res["order_number"],
                     "payment_status": res["payment_status"], "outstanding_after": res["outstanding_after"]})
         await _tandai(d["id"], {f"plan.{i}": row})

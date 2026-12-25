@@ -139,9 +139,9 @@ PLAYBOOKS: List[Dict[str, Any]] = [
         "Pindahkan alokasinya — kwitansi TIDAK dibatalkan (ledger tambah-saja): "
         "pesanan asal dapat baris pengurang, pesanan tujuan dapat baris pembayaran."],
        [_A("realokasi_pesanan", "Pindahkan alokasi ke pesanan yang benar",
-           "Alokasi pembayaran berpindah antar pesanan. Di buku besar akunnya sama "
-           "(1-1200 Piutang), jadi tidak ada jurnal baru — yang berpindah adalah "
-           "pelunasan di tingkat pesanan.",
+           "Alokasi pembayaran berpindah antar pesanan. Bila keduanya sama-sama belum "
+           "dikirim atau sama-sama sudah dikirim, tidak ada jurnal baru. Bila berbeda, "
+           "uang muka dan pelunasannya ikut dipindahkan di buku besar.",
            ["from_order_id", "to_order_id", "amount"],
            "2 baris alokasi pembayaran (pengurang di pesanan asal + pelunasan di pesanan tujuan)")],
        moves_cash=False, source_kinds=["ar_receipt", "manual"],
