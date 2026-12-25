@@ -248,7 +248,7 @@ async def syarat_uang_masuk(*, entity_id: str, cara: Dict[str, Any], account_id:
         raise HTTPException(status_code=400, detail=PESAN_REF_WAJIB.format(nama=nama))
     if cara.get("needs_due_date"):
         if giro:
-            from services.bank_statement_parser import strict_iso_date
+            from services.baca_tanggal import strict_iso_date
             if not strict_iso_date(giro) or len(giro) != 10:
                 raise HTTPException(status_code=400, detail=PESAN_GIRO_FORMAT)
         elif wajib_ref:

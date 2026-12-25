@@ -49,6 +49,7 @@ from services import pintu_status
 from core_utils import new_id, now_iso, safe_doc, rupiah
 from ai_card_context import card_field
 from services import bank_statement_parser as parser
+from services.baca_tanggal import strict_iso_date
 from services.book_date import tanggal_buku
 from config_registry import default_of   # G2-D (05-A5-3) — cadangan = bawaan registry
 from services.config_resolver import value_of
@@ -494,7 +495,7 @@ async def import_lines(bank_account_id: str, entity_id: str, lines: List[Dict[st
     for i, r in enumerate(lines or [], start=1):
         doc = _line_doc(bank_account_id, ent, r, batch, format_id, source, actor, file_name)
         # G3 D4-BANK-01 — semua jalur (berkas, input langsung, seed) lewat validator kalender ketat.
-        if not parser.strict_iso_date(doc["stmt_date"]):
+        if not strict_iso_date(doc["stmt_date"]):
             errors.append({"row": r.get("row") or i, "reason": f"Tanggal tidak sah: {doc['stmt_date'] or '(kosong)'}"})
             skipped += 1
             continue

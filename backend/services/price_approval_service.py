@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional
 
 from core_utils import new_id, now_iso, rupiah
 from db import db
+from services.baca_tanggal import batas_berlaku
 from services.notification_service import create_notification
 
 COLL = "price_approvals"
@@ -49,13 +50,8 @@ DECIDABLE_STATUSES = {"pending"}
 
 # ─── Tanggal & keberlakuan ─────────────────────────────────────────
 def norm_until(value: str) -> str:
-    """'YYYY-MM-DD' → akhir hari UTC agar tidak dianggap kadaluarsa di hari itu."""
-    v = (value or "").strip()
-    if not v:
-        return ""
-    if len(v) == 10 and v.count("-") == 2:
-        return f"{v}T23:59:59+00:00"
-    return v
+    """Isian "berlaku sampai" → akhir hari itu (`baca_tanggal.batas_berlaku`). Kosong → ''; tidak terbaca → `ValueError`."""
+    return batas_berlaku(value, akhir_hari=True, nama="Tanggal berlaku sampai")
 
 
 def is_active(r: Dict[str, Any], now: Optional[str] = None) -> bool:
