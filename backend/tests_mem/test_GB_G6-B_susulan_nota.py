@@ -163,7 +163,8 @@ class Toko:
         assert not beda, {"beda (nyata, seharusnya)": beda, "V": V, "R": R, "U": U, "K": K, "log": self.log}
         if self.kirim_m >= 100:
             assert abs(R - V) <= 0.05, {"R": R, "V": V, "log": self.log}
-            assert o["payment_status"] == ("paid" if U >= V + K - 0.05 else "partial" if o["payments"] else "unpaid"), self.log
+            terbayar = sum(p["amount"] for p in o["payments"])   # uang yang semuanya dibatalkan = belum dibayar lagi
+            assert o["payment_status"] == ("paid" if U >= V + K - 0.05 else "partial" if terbayar > 0.05 else "unpaid"), self.log
         return nyata
 
 

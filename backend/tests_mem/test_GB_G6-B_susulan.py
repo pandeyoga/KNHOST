@@ -267,7 +267,7 @@ async def test_G1_barang_kurang_pada_pesanan_berfaktur_terbit_nota(klien, db, du
     assert not [p for p in kini.get("payments") or [] if p.get("kind") == "nota_kredit"], "nilainya sudah turun di pesanan"
     [k] = await _kabar(db, n["id"])
     assert k["recipient_role"] == "finance" and n["number"] in k["body"], k
-    assert await _sisa_jadwal(so["id"]) == kini["grand_total"]
+    assert await _sisa_jadwal(so["id"]) == 0, "belum ada yang terkirim, jadi belum ada yang ditagih"
 
 
 @pytest.mark.parametrize("pekerjaan", ["kirim", "faktur"])

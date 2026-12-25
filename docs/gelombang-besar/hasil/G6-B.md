@@ -21,16 +21,18 @@ Putaran kedua menutup 13 temuan tinjauan; putaran ketiga menutup tiga perbaikan 
   tetap menjadi uang muka pesanan itu untuk kiriman berikutnya. Kredit toko hanya terbit bila semua barang sudah terkirim.
   Kelebihan itu juga menutup kenaikan harga, ongkir, atau uang masuk yang kemudian dibatalkan.
 * **Uang masuk hanya menunggu pesanan yang menerima uangnya.** Pesanan lain toko itu yang sedang sibuk tidak lagi menolak kasir.
-  Toko dengan 25 pesanan terbuka: pekerjaan
-  basis datanya 528 → 213 perintah (melunasi semuanya sekaligus 2.197 → 1.012); 3 detik pada mesin yang sedang sangat sibuk.
+  Toko dengan 25 pesanan terbuka: pekerjaan basis datanya 528 → 213 perintah (melunasi semuanya sekaligus 2.197 → 1.012); satu
+  uang masuk selesai sekitar 3 detik pada mesin uji yang sedang sangat sibuk, melunasi semuanya sekitar 14 detik.
 * **Barang kurang diputus lewat gudang** pada pesanan berfaktur kini menerbitkan nota kredit dan mengabari Finance.
 * **Dua gudang mengirim satu pesanan bersamaan**: yang kedua menunggu gilirannya (paling lama 45 detik), tidak ditolak.
 
 ## Bukti uji
 * Ujinya gagal dulu: putaran 2 = 40 uji merah; putaran 3 = 34 uji merah di kode sebelumnya, hijau sesudahnya.
 * Uji backend terarah putaran 3: @HIJAU@. Uji layar unit: 11 lulus (putaran 2, layar tidak berubah).
-* MongoDB asli: harga khusus lawan koreksi lawan uang masuk 40 putaran, 0 meleset; rangkaian acak uang, kirim, dan nota 59
-  rangkaian lewat server (PKP dan non-PKP), 0 meleset; di sela tiap langkah diperiksa piutang buku = jadwal = pesanan.
+* MongoDB asli: harga khusus lawan koreksi lawan uang masuk 40 putaran, 0 meleset; rangkaian acak uang, kirim, dan nota
+  83 rangkaian lewat server (PKP dan non-PKP; 24 di antaranya pada kode akhir), 0 meleset; piutang buku = jadwal = pesanan.
+* Uji acak sendiri sempat menemukan kelebihan nota terpakai dua kali saat harga naik lagi atau uang masuk dibatalkan; sudah
+  dibetulkan, enam rangkaian khususnya lewat server cocok.
 * Balapan koreksi lawan uang masuk, faktur, kirim, dan pindai diulang 32 putaran, 0 rusak. Dimatikan paksa di 115 titik tulis (uang
   masuk, batal uang masuk, koreksi terkirim dan disiapkan): 0 rusak. Putaran 2: 145 titik.
 * Penjaga: 66 penjaga, pelanggarannya sama persis dengan cabang utama; tidak ada temuan baru.
