@@ -20,7 +20,8 @@ SAKELAR = ("sales.ongkir_tagih_aktif", "sales.ongkir_ppn_aktif")
 #: langkah → (modul, fungsi) yang mati tepat SEBELUM jalan
 MATI = {"tanda": ("services.ongkir_nota", "_tulis"), "jurnal nota": ("services.gl_service", "reverse_document"), "jadwal": ("services.billing_schedule_service", "sync_order"),
         "status pesanan": ("services.sales_order_helpers", "so_transition"), "roll": ("services.roll_service", "release_order_rolls"),
-        "titipan": ("services.ar_receipt_service", "uang_muka_pesanan_batal_ke_titipan"), "jurnal pesanan": ("services.gl_service", "reverse_order_journals")}
+        "titipan": ("services.ar_receipt_service", "uang_muka_pesanan_batal_ke_titipan"), "saldo titipan": ("services.ar_receipt_service", "_adjust_deposit"),
+        "jurnal pesanan": ("services.gl_service", "reverse_order_journals")}
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -248,3 +249,25 @@ async def test_server_mati_di_tengah_pembatalan(klien, db, d, monkeypatch, langk
             await scs.execute_cancel(so["id"], d["log"], "Pelanggan batal beli")
     hasil = await _sapu(db)
     assert await _potret(db, so, semula) == _bersih(titipan=200000), (langkah, hasil)
+
+
+async def test_uang_muka_tetap_masuk_titipan_bila_server_mati_tepat_sebelum_saldonya_bertambah(klien, db, d, monkeypatch):
+    """Tanpa ongkir sekali pun: dulu penanda selesainya ditulis lebih dulu, jadi uang pelanggan hilang dari titipan tanpa galat."""
+    from services import ar_receipt_service, so_cancel_service as scs
+    so = await pesan(klien, db, d, [(await barang(db, d, "Batal Titipan Terputus"), 100)])
+    await _bayar(klien, d, so, 200000)
+    semula = await _titipan(db, so)
+
+    async def putus(*_a, **_k):
+        raise ProsesMati("saldo titipan")
+    with monkeypatch.context() as m:
+        m.setattr(ar_receipt_service, "_adjust_deposit", putus)
+        with pytest.raises(ProsesMati):
+            await scs.execute_cancel(so["id"], d["log"], "Pelanggan batal beli")
+    await _sapu(db)
+    assert await _titipan(db, so) - semula == 200000
+    assert (await so_kini(db, so["id"]))["advance_to_deposit"]["deposit_done"] is True
+    # tombol atau penyapu yang datang lagi tidak menambah dua kali, walau penandanya belum sempat ditulis
+    await db.sales_orders.update_one({"id": so["id"]}, {"$set": {"advance_to_deposit.deposit_done": False}})
+    await ar_receipt_service.uang_muka_pesanan_batal_ke_titipan(so["id"], d["log"], "diulang")
+    assert await _titipan(db, so) - semula == 200000
