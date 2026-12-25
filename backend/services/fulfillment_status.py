@@ -88,13 +88,41 @@ async def _recompute_so_status(order_id: str) -> Optional[str]:
     return new_status if res.matched_count else None
 
 
+async def lahirkan_tugas(order_id: str, actor: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Tugas ambil pesanan ini, di bawah kuncinya: dua permintaan serentak tidak sama-sama lolos cek "belum ada tugas" (409)."""
+    from services import atomic_claim as saga
+    from services import niat
+    kunci = await saga.claim("sales_orders", order_id, "outbound_tasks_from_order", actor=actor["name"], niat={"pelaku": niat.pelaku(actor)})
+    return await niat.jalankan("sales_orders", kunci, _lahirkan_tugas)
+
+
+async def lanjutkan_tugas(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> List[Dict[str, Any]]:
+    from services import niat
+    return await niat.teruskan("sales_orders", doc, "outbound_tasks_from_order", _lahirkan_tugas)
+
+
+async def _lahirkan_tugas(order: Dict[str, Any], n: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """G7-T2 — `kosong` = belum ada satu pun saat dimulai: yang ada sesudah server mati berarti lahir dari permintaan ini, jadi yang
+    belum lahir dilengkapi (dulu sisanya tidak pernah lahir)."""
+    from services import atomic_claim as saga
+    langkah = order[saga.LOCK].get("langkah") or {}
+    if "kosong" not in langkah:
+        ada = await db.wms_tasks.find_one({"order_id": order["id"], "flow_type": "outbound"}, {"_id": 1})
+        await saga.catat("sales_orders", order, kosong=not ada)
+    lahir = await create_outbound_tasks_for_order(order["id"], n["pelaku"]["name"], lengkapi=langkah.get("kosong", False))
+    await recompute_so_status(order["id"])
+    return lahir
+
+
 async def create_outbound_tasks_for_order(order_id: str, actor_name: str,
                                           only_products: Optional[Set[str]] = None,
-                                          only_alloc_ids: Optional[Set[str]] = None) -> List[Dict[str, Any]]:
+                                          only_alloc_ids: Optional[Set[str]] = None, lengkapi: bool = False) -> List[Dict[str, Any]]:
     """Buat task outbound dari allocations order (idempotent: skip bila sudah ada).
 
     `only_products` — hanya alokasi produk ini, walau order sudah punya tugas lain (OD multi-item: PO item
     berikutnya tiba setelah tugas item pertama lahir). Pemanggil wajib memastikan produk itu belum bertugas.
+
+    `lengkapi` (G7-T2) — pembuatan tugas pesanan ini sempat terputus: hanya yang belum lahir.
 
     G4-A — pesanan yang dipecah: alokasinya dibagi per kiriman dulu, lalu tiap tugas ikut cara & tanggal kirimannya."""
     from services import rencana_tugas as _rt
@@ -105,6 +133,21 @@ async def create_outbound_tasks_for_order(order_id: str, actor_name: str,
     if not order:
         return []
     existing = await db.wms_tasks.count_documents({"order_id": order_id, "flow_type": "outbound"})
+    from services import doc_refs_service as _refs
+    if existing > 0 and lengkapi:
+        ada = await db.wms_tasks.find({"order_id": order_id, "flow_type": "outbound"},
+                                      {"_id": 0, "id": 1, "allocation_id": 1, "task_subtype": 1, "line_product_id": 1}).to_list(None)
+        for t in ada:   # tautan tugas terakhir mungkin belum sempat tertulis
+            await _refs.safe_link(("picking_task", t["id"]), ("sales_order", order_id), "parent", note="pengambilan untuk SO")
+        only_alloc_ids = {a.get("id") for a in order.get("allocations") or []} - {t.get("allocation_id") for t in ada} or {"-"}
+        contoh = [t.get("line_product_id") for t in ada if t.get("task_subtype") == "sample_cut"]
+        sisa = []
+        for i in order.get("items") or []:
+            if i.get("is_sample") and i["product_id"] in contoh:
+                contoh.remove(i["product_id"])
+            else:
+                sisa.append(i)
+        order["items"] = sisa
     if existing > 0 and not (only_products or only_alloc_ids):
         return []
     from services.muat_data import produk_untuk
@@ -155,7 +198,6 @@ async def create_outbound_tasks_for_order(order_id: str, actor_name: str,
         await db.wms_tasks.insert_one(task)
         # FASE G-4 — tugas pengambilan LAHIR dari SO → tautkan dua arah saat itu juga,
         # supaya penelusuran (dan Surat Jalan yang lahir dari tugas ini) tidak buntu.
-        from services import doc_refs_service as _refs
         await _refs.safe_link(("picking_task", task["id"]), ("sales_order", order_id),
                               "parent", note="pengambilan untuk SO")
         created.append(safe_doc(task))

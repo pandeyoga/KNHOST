@@ -45,7 +45,7 @@ async def _retire(tag_id: str, owner: str, reason: str) -> None:
             await rfid_service.retire_tag(tag_id, [owner])
         except HTTPException:
             pass
-    elif tag.get("status") == "pending_print":
+    else:   # `pending_print`, atau (G7-T2) sudah dicabut persetujuan yang servernya mati sebelum rollnya ditulis
         await db.rfid_tags.update_one({"id": tag_id, "status": "pending_print"}, {"$set": {"status": "retired", "retired_at": now_iso()}})
         await db.inventory_rolls.update_one({"id": tag.get("roll_id"), "rfid_tag_id": tag_id}, {"$set": {"rfid_tag_id": None}})
     await db.rfid_tags.update_one({"id": tag_id}, {"$set": {"retire_reason": reason}})
@@ -68,6 +68,10 @@ async def link_tag(session: Dict[str, Any], roll_id: str, line: Dict[str, Any], 
         if clash.get("roll_id") not in old_ids:
             return {"ok": False, "message": f"EPC {line.get('epc_display') or epc} dipakai tag aktif roll lain di luar cakupan."}
         await _retire(clash["id"], owner, "tag lama pindah ke roll hasil pendaftaran awal")
+    elif clash:   # G7-T2 — tag ini lahir dari persetujuan yang servernya mati sebelum rollnya menunjuk ke sana
+        await db.inventory_rolls.update_one({"id": roll_id, "rfid_tag_id": {"$in": [None, ""]}}, {"$set": {
+            "rfid_tag_id": clash["id"], "rfid_epc": epc, "tracking_mode": "rfid", "updated_at": now_iso()}})
+        return {"ok": True, "tag_id": clash["id"]}
     status = "pending_print" if line.get("tag_state") == "pending_write" else "active"
     try:
         tag = await rfid_service.encode_tag(roll_id, [owner], epc=epc, actor_name=actor, status=status)
@@ -196,6 +200,16 @@ async def apply_group(session: Dict[str, Any], g: Dict[str, Any], actor: str, ac
     return res
 
 
+async def lanjutkan(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    """G7-T2 — persetujuan yang servernya mati di tengah: tiap roll dan kelompok sudah punya id tetap, jadi disetujui lagi dengan
+    pilihan dan pelaku yang sama."""
+    from services import niat as _niat
+
+    async def kerja(sesi: Dict[str, Any], n: Dict[str, Any]) -> Any:
+        return await approve(sesi, **n["isian"]) if sesi["status"] == "pending_approval" else None
+    return await _niat.teruskan("cycle_count_sessions", doc, "initial_registration_approve", kerja)
+
+
 async def approve(session: Dict[str, Any], keys: List[str], actor: str, allowed: Optional[List[str]], *,
                   reason: str, zero_cost_reason: str, accept_exceptions: bool) -> Dict[str, Any]:
     from services import atomic_claim as _saga
@@ -216,7 +230,9 @@ async def approve(session: Dict[str, Any], keys: List[str], actor: str, allowed:
         raise HTTPException(status_code=400, detail=f"{len(plan['unmapped'])} baris 'produk belum dikenali' — petakan ke produk "
                             "atau batalkan barisnya sebelum seluruh sesi disetujui.")
     await _saga.claim("cycle_count_sessions", session["id"], "initial_registration_approve",
-                      precondition={"status": "pending_approval"}, actor=actor)
+                      precondition={"status": "pending_approval"}, actor=actor, niat={"isian": {   # G7-T2
+                          "keys": keys, "actor": actor, "allowed": allowed, "reason": reason, "zero_cost_reason": zero_cost_reason,
+                          "accept_exceptions": accept_exceptions}})
     try:
         sess = await load(session["id"])
         # Rencana dibaca ULANG sesudah klaim: persetujuan lain yang selesai di antara baca & klaim tidak diulang.

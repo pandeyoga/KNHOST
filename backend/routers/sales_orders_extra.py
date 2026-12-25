@@ -28,7 +28,7 @@ from pagination import is_paged, get_page_params, fetch_page, envelope, parse_so
 from services.cari_dokumen import saring_cari
 from services.inventory_service import expire_old_reservations  # noqa: F401 — dipakai penjadwal (FIX-3b)
 from services.roll_service import (
-    release_order_rolls, set_order_rolls_status,
+    set_order_rolls_status,
     deliver_order_rolls, compute_roll_reconcile, allocations_from_reserved_rolls,
     record_reservation_movements, rebuild_balance,
 )
@@ -855,26 +855,8 @@ async def release_reservation(order_id: str, request: Request) -> Dict[str, Any]
     await owner_scope.pagari(order, "sales_orders", await entity_ctx(request), ubah=True)  # S#074 IDOR
     if order["status"] not in ["reserved", "waiting_approval", "approved", "waiting_stock"]:
         raise HTTPException(status_code=409, detail="Order tidak dalam status yang di-reserve")
-    # T-01 Opsi B (INV-ATOMIC-01) — klaim SO sebelum roll dilepas; tulisan akhir mencabut kunci.
-    from services import atomic_claim as _saga
-    order = await _saga.claim("sales_orders", order_id, "release_reservation",
-                              precondition={"status": order["status"]}, actor=actor["name"])
-    # Release reservations di level ROLL (KN_15)
-    await release_order_rolls(order_id)
-    # Update order to draft status
-    update_data = {
-        "status": "draft",
-        "allocations": [],
-        "backorders": [],
-        "has_backorder": False,
-        "updated_at": now_iso()
-    }
-    # F4 — sinkronkan stage/sub_status untuk status baru (draft → Reserved/...).
-    update_data.update(stage_fields({**order, **update_data}))
-    order = await ap.simpan_pesanan({"id": order_id, **_saga.milik(order)}, _saga.finish_set(update_data), hanya_dari=order["status"])
-    await audit(actor["name"], "reservation_released", "sales_order", order_id,
-                {"status": "draft", "note": "Reservasi dilepas manual"})
-    return strip_cost_fields(order, actor.get("role"))
+    from services import lepas_reservasi
+    return strip_cost_fields(await lepas_reservasi.lepas_semua(order, actor), actor.get("role"))
 
 
 class _PerpanjangIn(BaseModel):

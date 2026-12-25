@@ -63,6 +63,12 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "so_line_cancel": "services.so_line_cancel_service:lanjutkan_batal_baris",   # G6-B
     "so_line_reallocate": "services.so_override_service:lanjutkan_ganti_roll",   # G6-B, roll semula dipegang lagi
     "so_rolls_release_partial": "services.lepas_reservasi:lanjutkan",   # G5-B
+    "release_reservation": "services.lepas_reservasi:lanjutkan_lepas_semua",   # G7-T2, kembali ke draf
+    "reservation_expire": "services.inventory_service:lanjutkan_kedaluwarsa",   # G7-T2
+    "outbound_tasks_from_order": "services.fulfillment_status:lanjutkan_tugas",   # G7-T2
+    "sample_cut": "services.sample_sale_service:lanjutkan_potong",   # G7-T2
+    "complete": "services.production_service:lanjutkan_selesai",   # G7-T2, hasil produksi
+    "initial_registration_approve": "services.initial_registration_approve:lanjutkan",   # G7-T2
     "order_close_remaining": "services.so_close_remaining_service:lanjutkan",   # G7-T2, kunci pesanan dan tugas gudangnya
     "outbound_escalation_resolve": "services.kendala_ambil:lanjutkan",   # G6-B, putusan barang kurang di gudang
     "roll_ditolak": "services.roll_ditolak_pesanan:lanjutkan",   # G3-C, roll pesanan yang ditahan diganti
@@ -180,6 +186,24 @@ LEPAS_OTOMATIS: Dict[str, str] = {
     "interco_return_decide_rolls": "satu tulisan untuk kedua sisi",
     "interco_return_cancel": "satu tulisan untuk kedua sisi",
     "po_tugas_gudang": "dilengkapi putaran penyapu berikutnya",
+    # G7-T2 — gudang dan pesanan
+    "cycle_count_complete": "satu tulisan akhir",
+    "loading_check_complete": "satu tulisan akhir",
+    "verify_complete": "satu tulisan akhir",
+    "makloon_loading_complete": "daftar kirimnya sudah tertanda, Selesai lagi menutup sesinya",
+    "sales_return_intake_repair": "stoknya diteruskan niat `pindai_retur`",
+    "return_manifest_cost_retry": "jurnalnya diteruskan dari Posting Gagal",
+    "convert": "pasangan antar-PT yang sudah lahir dipakai lagi, kedua sisinya satu tulisan",
+    "order_submitted": "satu tulisan akhir",
+    "so_approve": "Setujui lagi menuntaskan; pelepasan ke gudang memeriksa ulang",
+    "so_approval_decide": "Setujui lagi menuntaskan",
+    "so_approval_evidence": "satu tulisan akhir",
+    "so_lanjut_harga_normal": "satu tulisan akhir",
+    "so_lot_approval": "satu tulisan akhir",
+    "so_special_price_request": "satu tulisan akhir",
+    "so_request_credit_approval": "izin yang sempat lahir tampil di Meja Kredit",
+    "sample_approve_payment": "satu tulisan akhir",
+    "sample_resubmit_payment": "satu tulisan akhir",
 }
 #: jenis niat → (sebutan di layar, pelanjut `(niat, aktor)`).
 PELANJUT_NIAT: Dict[str, tuple] = {
@@ -469,7 +493,7 @@ async def sapu() -> Dict[str, Any]:
                                      {"_id": 0, "id": 1, LOCK: 1}):
             if "niat" in d[LOCK] and pelanjut_kunci(d[LOCK].get("action")):
                 jalan.append((coll, d["id"], lambda c=coll, i=d["id"]: lanjutkan_kunci(c, i)))
-            elif "niat" not in d[LOCK] and d[LOCK].get("action") in LEPAS_OTOMATIS:
+            elif "niat" not in d[LOCK] and str(d[LOCK].get("action")).split(":")[0] in LEPAS_OTOMATIS:   # `so_approval_decide:<id>`
                 lepas.append((coll, d["id"], lambda c=coll, i=d["id"], t=d[LOCK].get("token"): lepas_terhenti(c, i, t)))
     for kind, spec in reg.KINDS.items():
         q = {"$and": [reg.terhenti(kind), reg.sesudah(kind, tua)]}

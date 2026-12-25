@@ -50,7 +50,9 @@ async def retire_tags_of_roll(roll_id: str, reason: str) -> int:
     res = await db.rfid_tags.update_many(
         {"roll_id": roll_id, "status": {"$in": ["active", "pending_print"]}},   # = LIVE_TAG pendaftaran/handheld
         {"$set": {"status": "retired", "retired_at": now_iso(), "retire_reason": reason[:200], "updated_at": now_iso()}})
-    if res.modified_count:   # sama dengan `rfid_service.retire_tag`: identitas tag & bukti verifikasinya gugur
+    lama = {} if res.modified_count else await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0, "rfid_tag_id": 1}) or {}
+    if res.modified_count or (lama.get("rfid_tag_id") and await db.rfid_tags.find_one(   # G7-T2 — server mati sebelum rollnya ditulis
+            {"id": lama["rfid_tag_id"], "status": "retired"}, {"_id": 1})):   # sama dengan `rfid_service.retire_tag`: identitas tag & bukti verifikasinya gugur
         await db.inventory_rolls.update_one({"id": roll_id}, {"$set": {"rfid_tag_id": None, "tracking_mode": "barcode",
                                                                          "updated_at": now_iso()},
                                                                 "$unset": {"journey.verified_tag_id": ""}})
