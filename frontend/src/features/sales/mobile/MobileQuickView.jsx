@@ -23,7 +23,7 @@ import DecimalInput from "../../../components/DecimalInput";
  * SALES REVAMP V2: mode "Per yard" / "Beli per Roll". G5-B: stok = tiga angka PT penjual (StokSales), sama dengan komputer.
  * FASE F: varian yang belum dirilis ke produksi tidak bisa ditambahkan. */
 export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose, entityId = "",
-  rndEnforcement = "block", allowRollPick = true, customerId = "", city = "" }) {
+  rndEnforcement = "block", allowRollPick = true, customerId = "", city = "", sampel = false }) {
   useEscapeClose(true, onClose);   // Esc / tombol Kembali HP menutup lembar ini, bukan aplikasinya
   const variants = useMemo(() => group?.variants || [], [group]);
   const [selectedId, setSelectedId] = useState(null);
@@ -39,6 +39,7 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
     const fa = variants.find((v) => Number(v.entity_available_qty || 0) > 0) || variants.find((v) => Number(v.available_qty || 0) > 0) || variants[0];
     setSelectedId(fa.id); setQty(1); setUnit(fa.base_unit || "meter"); setMode("qty");
     setShowReconcile(false); setKind("buy"); setSampleKind("standard");
+    if (sampel && canSample(fa)) { setKind("sample"); setQty(sampleLimit(fa, "standard").max_qty); }   // P1-E (S-15) — dibuka dari "Buat sample"
   }, [group?.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const selected = useMemo(() => variants.find((v) => v.id === selectedId) || null, [variants, selectedId]);

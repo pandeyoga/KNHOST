@@ -234,7 +234,7 @@ async def fin_trial_balance(args, fc: FinCall):
     lbl = _day_label(tb.get("as_of") or as_of)
     return await _result(fc, "fin_trial_balance", args, title="Neraca saldo", columns=[
         _txt("code", "Kode akun"), _txt("name", "Akun"), _col("debit_balance", "Saldo debit", "idr"),
-        _col("credit_balance", "Saldo kredit", "idr")], rows=rows,
+        _col("credit_balance", "Saldo pelanggan", "idr")], rows=rows,
         totals={"total_debit": _num(tb.get("total_debit")), "total_credit": _num(tb.get("total_credit")),
                 "account_count": int(tb.get("account_count") or 0)},
         scope=_scope_of(fc, tb), period_label=f"per {lbl}",

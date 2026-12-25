@@ -304,6 +304,9 @@ QUEUES: List[tuple] = [
     # BSK (spec §9/§12) — pengajuan penghapusan barang BS menunggu `bs.approve` (layar Stok & ATP › Barang BS ›
     # Penghapusan). Yang sudah disetujui tetapi belum selesai tampil di Posting Gagal, bukan di sini.
     ("bs_hapus", "Penghapusan BS menunggu persetujuan", "stock-bs", "bs_penghapusan", {"status": "menunggu"}),
+    # P1-E (G-9) — barang datang atau diambil tidak sesuai jumlahnya dan petugas meminta keputusan. Dulu hanya terlihat di
+    # Kotak Kerja komputer. Pintunya `POST /inbound|outbound/tasks/{id}/resolve-escalation` (`wms.approve`).
+    ("wms_escalation", "Barang gudang tidak sesuai menunggu keputusan", "escalations", "wms_tasks", {"status": "escalated"}),
 ]
 
 
@@ -503,6 +506,8 @@ AGING_META: Dict[str, Dict[str, List[str]]] = {
     "customer_verification": {"since": ["verification.submitted_at", "created_at"], "number": ["code"],
                               "title": ["name"]},   # PLB-T9
     "bs_hapus": {"since": ["diajukan_pada"], "number": ["number"], "title": ["alasan"]},   # BSK
+    "wms_escalation": {"since": ["escalation.escalated_at", "created_at"], "number": ["po_number", "order_number"],
+                       "title": ["product_name"]},   # P1-E
 }
 
 
@@ -900,6 +905,24 @@ async def inspection_hold_extras(docs: List[Dict[str, Any]]) -> Dict[str, Dict[s
     return out
 
 
+_ISI_TUGAS = ("id", "status", "flow_type", "sku", "product_name", "unit", "warehouse_name", "po_number", "order_number",
+              "supplier_name", "customer_name", "expected_qty", "received_qty", "quantity", "picked_qty", "shipped_qty")
+
+
+def _isi_kendala(task: Dict[str, Any]) -> Dict[str, Any]:
+    """P1-E (G-9) — baris barang tidak sesuai: selisihnya di keterangan, dan jumlah yang dibutuhkan jendela keputusan
+    (`tugas`), jadi layarnya tidak membaca daftar tugas lagi."""
+    from services.makloon_wip_service import angka
+    masuk = task.get("flow_type") == "inbound"
+    beda = round(_as_float(task.get("expected_qty" if masuk else "quantity"))
+                 - _as_float(task.get("received_qty" if masuk else "picked_qty")), 2)
+    kendala = task.get("escalation") or {}
+    selisih = f"{'Kurang' if beda > 0 else 'Lebih'} {angka(abs(beda))} {task.get('unit') or ''}".strip() if beda else ""
+    return {"note": " · ".join(x for x in (selisih, kendala.get("reason") or "", task.get("warehouse_name") or "") if x),
+            "tugas": {**{k: task.get(k) for k in _ISI_TUGAS}, "task_type": "inbound" if masuk else "outbound",
+                      "escalation": {k: kendala.get(k) for k in ("status", "reason", "escalated_by", "escalated_at", "resolving_at")}}}
+
+
 def _apply_hold_extras(row: Dict[str, Any], extra: Optional[Dict[str, str]], with_note: bool) -> None:
     """Judul kosong ("—") → nama produk yang ditahan; note → produk/roll/gudang (tanpa " · —")."""
     if not extra:
@@ -970,6 +993,7 @@ async def owner_scope(key: str, actor: Optional[Dict[str, Any]]) -> Dict[str, An
 LOCATION_BOARD_FIELDS: Dict[str, Tuple[str, ...]] = {
     "transfer": ("source_warehouse_id", "dest_warehouse_id"),
     "cycle_count": ("warehouse_id",),
+    "wms_escalation": ("warehouse_id",),
 }
 
 
@@ -1085,6 +1109,12 @@ async def queue_detail(key: str, entity_id: Optional[Any] = None,
             # G1-E (IA-03) — aturan nominal yang SAMA dengan layar Kontrabon (PK-17 §5); penanda "••••" seperti kartu.
             row.update(amount=MASK, note=samarkan_teks(row["note"]), amount_hidden=True)
         _apply_hold_extras(row, hold_extra.get(d.get("id", "")), with_note=True)
+        if key == "wms_escalation":
+            row.update(_isi_kendala(d))
+        if key == "payment_variance":   # P1-E (M-1) — yang diputus adalah selisihnya, jadi jumlah itu yang tampil
+            sel = d.get("variance") or {}
+            row.update(amount=abs(_as_float(sel.get("delta"))) or None,
+                       note={"under": "Kurang bayar", "over": "Lebih bayar"}.get(sel.get("direction") or "", row.get("note") or ""))
         if d.get("id") in tautan:
             row["link"] = tautan[d["id"]]
         rows.append(row)

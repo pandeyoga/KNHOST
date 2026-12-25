@@ -68,7 +68,7 @@ PRICE_SOURCE_LABEL = {"special_approval": "Harga khusus", "customer": "Harga pel
 SOURCE_KIND_LABEL = {"kirim": "Surat jalan", "pesanan_lama": "Pesanan (jurnal per pesanan)", "pesanan": "Pesanan dibuat",
                      "lunas": "Pesanan lunas", "retur": "Nota kredit retur", "koreksi": "Nota koreksi",
                      "kas": "Kwitansi", "deposit": "Pakai deposit", "titipan_bank": "Titipan bank",
-                     "saldo_kredit": "Saldo kredit", "nota_kredit": "Nota kredit", "hapus_sisa": "Hapus sisa",
+                     "saldo_kredit": "Saldo pelanggan", "nota_kredit": "Nota kredit", "hapus_sisa": "Hapus sisa",
                      "kasus": "Kasus keuangan"}
 _BLN_PENDEK = ("", "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des")
 KELOMPOK = 1000
@@ -749,7 +749,7 @@ def column_help(defn: Dict[str, Any], per: Periode) -> Dict[str, str]:
             "pelanggan\" (bawaan: tunai, transfer, QRIS, giro, titipan yang dipakai, dan titipan bank). Kwitansi yang "
             "dibatalkan mengurangi periode pembatalannya."
             if (defn.get("isi_pencairan") or "uang_masuk") == "uang_masuk" else
-            "Semua pelunasan yang dialokasikan ke pesanan, termasuk hapus sisa, nota kredit, saldo kredit, dan kasus "
+            "Semua pelunasan yang dialokasikan ke pesanan, termasuk hapus sisa, nota kredit, saldo pelanggan, dan kasus "
             "keuangan.")
     milik = ("Angka dikelompokkan menurut sales penanggung jawab pelanggan pada tanggal pesanan."
              if defn.get("pemilik_angka") == "pemilik_pelanggan" else

@@ -275,7 +275,7 @@ async def create_customer(data: Dict[str, Any], actor: Dict[str, Any], *, entity
     walk_in = bool(data.get("shared_walk_in"))
 
     # 1. Identitas toko & PIC.
-    nama = periksa_nama_toko(str(data.get("name") or ""), str(data.get("pic_name") or ""))
+    nama = periksa_nama_toko(str(data.get("name") or ""), str(data.get("pic_name") or ""), baru=True)
     pic_name = nama_orang(str(data.get("pic_name") or ""))
     if sumber == "form" and not pic_name:      # REVISI KLIEN 17 Sep — PIC toko wajib di form
         raise HTTPException(status_code=400, detail=PESAN_PIC_WAJIB)
@@ -468,7 +468,7 @@ async def update_customer(customer_id: str, patch: Any, actor: Dict[str, Any], *
     pic_baru = "pic_name" in masuk and masuk["pic_name"] != existing.get("pic_name")
     if nama_baru or pic_baru:
         pic = nama_orang(masuk["pic_name"]) if pic_baru else str(existing.get("pic_name") or "")
-        nama = periksa_nama_toko(masuk["name"] if nama_baru else str(existing.get("name") or ""), pic)
+        nama = periksa_nama_toko(masuk["name"] if nama_baru else str(existing.get("name") or ""), pic, baru=nama_baru)
         if nama_baru:
             data["name"], data["name_key"] = nama, kunci_nama(nama)
         if pic_baru:

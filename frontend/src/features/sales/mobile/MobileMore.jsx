@@ -83,7 +83,7 @@ const versiKomputer = (view, role) => tampilDiHp(VERSI_KOMPUTER[view], role);
 /** Menu komputer peran ini yang belum punya layar HP sales → dibuka sebagai layar bersama. */
 export const fullViewsFor = (role) => menuLengkap(role, (v) => hasHpScreen(v, role)).flatMap((g) => g.items);
 
-export default function MobileMore({ onOpenOrder, user, selectedEntity, entities, onLogout, onForceDesktop, sub, setSub, onOpenFull, orders, onRefresh, subParam, onStartOrder, onCatalog }) {
+export default function MobileMore({ onOpenOrder, user, selectedEntity, entities, onLogout, onForceDesktop, sub, setSub, onOpenFull, orders, onRefresh, subParam, onStartOrder, onCatalog, onSampel }) {
   useLayoutEffect(() => {
     const el = scroller();
     if (!el) return undefined;
@@ -125,7 +125,7 @@ export default function MobileMore({ onOpenOrder, user, selectedEntity, entities
           {sub === "returns" && <MobileReturns user={user} initialOrder={subParam?.order || null} focusId={subParam?.id || null} />}
           {sub === "internal" && <InternalRequestsView currentUser={user} selectedEntity={selectedEntity} focusId={subParam?.id || ""} />}
           {sub === "price-status" && <div className="m-price-approvals"><PriceApprovals currentUser={user} /></div>}
-          {sub === "sample-orders" && <MobileSampleOrders canCancel={(user?.permissions?.sample_order || []).includes("cancel")} onBuat={onCatalog} />}
+          {sub === "sample-orders" && <MobileSampleOrders canCancel={(user?.permissions?.sample_order || []).includes("cancel")} onBuat={onSampel || onCatalog} />}
           {sub === "approvals" && <MobileApprovalWatch />}
           {sub === "ekatalog" && <EkatalogView currentUser={user} selectedEntity={selectedEntity} bukaForm={subParam?.customer ? { customer: subParam.customer } : null} />}
           {sub === "special" && <MobileSpecialOrders user={user} focusId={subParam?.id || null} />}

@@ -2,6 +2,7 @@ import { AskKnButton } from "../../components/AskKnButton";
 import KNDatePicker from "@/components/KNDatePicker";
 import { useEffect, useState } from "react";
 import axios, { API } from "../../services/apiClient";
+import { useSinyalMuatUlang } from "../../hooks/useMuatUlang";
 import Button from "../../components/Button";
 import EmptyState from "../../components/EmptyState";
 import FormModal from "../../components/FormModal";
@@ -76,6 +77,7 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
   const allPt = !selectedEntity || selectedEntity === "all";
 
   useEffect(() => { load(); }, [customerId]); // eslint-disable-line
+  useSinyalMuatUlang(() => load());   // P1-E (K-3) — uang berubah → kartu ikut segar
 
   async function load() {
     setLoading(true);

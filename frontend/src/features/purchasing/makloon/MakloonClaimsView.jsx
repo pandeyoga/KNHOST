@@ -14,6 +14,7 @@ import LinkCard from "../../../components/LinkCard";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
 import usePagedRows from "../../../hooks/usePagedRows";
+import useProcessTypes from "../../../hooks/useProcessTypes";
 import { formatCurrency } from "../../../utils/formatters";
 import MakloonClaimPanel, { nadaKlaim } from "./MakloonClaimPanel";
 import { claimStats, CLAIM_STATUS_META, listClaims, partnerScorecard } from "./makloonApi";
@@ -27,6 +28,7 @@ const FILTERS = [
 ];
 
 export default function MakloonClaimsView({ currentUser, selectedEntity }) {
+  const { labelOf: namaProses } = useProcessTypes();
   const [rows, setRows] = useState([]);
   const [stats, setStats] = useState({});
   const [score, setScore] = useState([]);
@@ -90,7 +92,7 @@ export default function MakloonClaimsView({ currentUser, selectedEntity }) {
         empty={<span data-testid="claims-empty">Tidak ada klaim pada saringan ini. Selisih hasil makloon masih dalam batas kontrak.</span>}
         columns={[
           { key: "mko_number", header: "Order makloon", mobile: "title", render: (r) => <b>{r.mko_number}</b> },
-          { key: "step_seq", header: "Langkah", render: (r) => `${r.step_seq}, ${r.process_type}` },
+          { key: "step_seq", header: "Langkah", render: (r) => `${r.step_seq}, ${namaProses(r.process_type)}` },
           { key: "entity_id", header: "PT", render: (r) => <EntityBadge entityId={r.entity_id} /> },
           { key: "makloon_name", header: "Mitra", mobile: "subtitle", lebar: 180 },
           { key: "output_name", header: "Hasil", lebar: 220 },

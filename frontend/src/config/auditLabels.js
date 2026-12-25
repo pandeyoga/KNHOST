@@ -191,6 +191,29 @@ const AUDIT_RESOURCE = {
   credit_override: "Override kredit", collection: "Penagihan", wizard_pr: "Wizard PR", wizard_interco: "Wizard antar-BU",
 };
 
+/** Nama isian profil kredit; dipakai layar kredit (`creditProfileUi`) dan riwayat perubahan. */
+export const LABEL_KREDIT = {
+  limit_mode: "Jenis plafon", credit_limit: "Plafon kredit", limit_valid_until: "Berlaku sampai",
+  allowed_term_codes: "Termin yang diizinkan", default_term_code: "Termin bawaan",
+  overdue_block_days: "Tahan pesanan bila telat lebih dari", credit_status: "Status kredit",
+  block_reason: "Alasan blokir", penalty_rule: "Aturan denda", credit_group_id: "Kelompok kredit",
+};
+/** P1-E — nama isian di Riwayat perubahan (pelanggan, pemasok, produk, dan lain-lain) seperti yang tertulis di formulirnya. */
+const LABEL_ISIAN = {
+  ...LABEL_KREDIT, name: "Nama", code: "Kode", sku: "Kode barang", status: "Status", active: "Aktif", notes: "Catatan", note: "Catatan",
+  reason: "Alasan", description: "Keterangan", address: "Alamat", addresses: "Alamat", city: "Kota", province: "Provinsi", phone: "Telepon",
+  email: "Email", npwp: "NPWP", nik: "NIK", pic_name: "Nama PIC", contact_name: "Nama kontak", sales_id: "Sales", sales_name: "Sales",
+  assigned_sales_id: "Sales", assigned_sales_name: "Sales", customer_type: "Jenis pelanggan", segment: "Kelompok pelanggan",
+  payment_term: "Termin", payment_terms: "Termin", payment_term_code: "Termin", term_code: "Termin", term_days: "Lama termin (hari)",
+  entity_id: "PT", price: "Harga", base_price: "Harga dasar", cost_price: "Harga pokok", unit: "Satuan", base_unit: "Satuan dasar",
+  category: "Kategori", color: "Warna", color_id: "Warna", supplier_id: "Pemasok", warehouse_id: "Gudang", min_stock: "Stok paling sedikit",
+  bank_name: "Bank", account_number: "Nomor rekening", bank_account_number: "Nomor rekening", account_holder: "Atas nama", bank_accounts: "Rekening bank",
+  tax_status: "Status pajak", is_pkp: "PKP", valid_from: "Berlaku mulai", valid_until: "Berlaku sampai", is_blocked: "Diblokir",
+  tags: "Tanda", role: "Peran", allowed_line_codes: "Lini yang boleh dilihat", portal_enabled: "Akses portal",
+};
+/** Isian yang belum punya nama → kata-katanya dipisah, bukan kode bergaris bawah. Bagian isian (`a.b`) dibaca per bagian. */
+export const auditFieldLabel = (key) => String(key || "").split(".").map((k) => _own(LABEL_ISIAN, k) || k.replace(/[_-]+/g, " ").replace(/^./, (c) => c.toUpperCase())).join(", ");
+
 /** Label aksi audit tanpa humanize Inggris: peta tetap → pola `<sumber daya>_<kata kerja>` → "Aksi lain". */
 export function auditActionInfo(key) {
   const k = String(key || "");

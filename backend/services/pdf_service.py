@@ -800,6 +800,8 @@ async def build_document(doc_type: str, source_id: str, entity_id: str | None,
     doc = await sembunyikan_pelanggan(doc, doc_type, source, db)   # surat ke pemasok menyebut nomor pesanan, bukan nama pelanggan
     chash = content_hash(doc)  # CX-10 — hash isi sebelum template/branding/esign/refs
     snapshot = canonical_content(doc)
+    from services.pdf_lampiran import susun
+    doc = susun(doc, cfg)   # P1-E (N2) — tata letak saja, sesudah sidik isi
     tokens = await token_values(cfg, eid, doc, doc_type)   # KP-T6 — sebelum naskah diisi
     doc = _apply_cfg_to_doc(doc, cfg, branding, tokens)
     doc = await _attach_esign(doc, doc_type, source_id, public_base, chash)

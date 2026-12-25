@@ -12,12 +12,14 @@ import ErrorNotice from "../../../components/ErrorNotice";
 import KNSelect from "../../../components/KNSelect";
 import useDomainEnums from "../../../hooks/useDomainEnums";
 import useReceivingMode from "../../../hooks/useReceivingMode";
+import { can } from "../../../config/roles";
 import { apiErrorText } from "../../../utils/apiError";
 import { parseDecimal } from "../../../utils/decimalInput";
 import { notifySuccess } from "../../../utils/feedback";
 import { formatQty } from "../../../utils/formatters";
 import { offlinePost } from "../../../utils/offlineQueue";
 import { printInboundRollLabels } from "../../../utils/rollLabels";
+import JendelaKendala from "../../manager/JendelaKendala";
 import { PrintRfidButton } from "../../rfid/PrintRfidDialog";
 import InspectionRequestToggle from "../../wms/inbound/InspectionRequestToggle";
 import { InboundActions, ReprintRollButton } from "../MobileTaskActions";
@@ -55,7 +57,7 @@ function Hasil({ task, hasil, buka, onTutup }) {
 const penandaRoll = (po) => `${po}-T${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5).padEnd(3, "0")}`.toUpperCase();
 const labelPemasok = (r) => (/-T[0-9A-Z]{8,}$/.test(r?.supplier_roll_no || "") ? "" : r?.supplier_roll_no || "");
 
-export default function Terima({ task, buka, onTutup, onBerubah }) {
+export default function Terima({ task, user, buka, onTutup, onBerubah }) {
   const { isGrn } = useReceivingMode();
   const { options: pilihanEnum } = useDomainEnums();
   const [f, setF] = useState(KOSONG);
@@ -64,9 +66,11 @@ export default function Terima({ task, buka, onTutup, onBerubah }) {
   const [galat, setGalat] = useState("");
   const [sibuk, setSibuk] = useState(false);
   const [hasil, setHasil] = useState(null);
+  const [putus, setPutus] = useState(false);
   const bisa = BISA.includes(task.status);
   const lewatSuratJalan = isGrn(task.entity_id) && !task.legacy_in_flight;
-  const daftar = useMuat(bisa && !lewatSuratJalan ? `/inbound/tasks/${task.id}/scanned-rolls` : "", { topik: ["inbound"] });
+  const tunggu = task.status === "escalated";   // menunggu keputusan: roll yang sudah datang tetap terlihat
+  const daftar = useMuat((bisa || tunggu) && !lewatSuratJalan ? `/inbound/tasks/${task.id}/scanned-rolls` : "", { topik: ["inbound"] });
   const rolls = daftar.data?.rolls || [];
   const kg = String(task.unit || "").toLowerCase() === "kg";
   const satuan = kg ? "kg" : task.unit || "yard";
@@ -127,7 +131,9 @@ export default function Terima({ task, buka, onTutup, onBerubah }) {
     try { await axios.post(`${API}/inbound/tasks/${task.id}/escalate`, { reason }); notifySuccess("Diteruskan ke Admin Gudang"); onBerubah?.(); onTutup(); }
     catch (e) { setGalat(apiErrorText(e, "Belum terkirim.")); }
   };
-  const penuh = task.status === "qc_check" || (target > 0 && sudah >= target);
+  const penuh = target > 0 && sudah >= target;
+  // "Siap diselesaikan" walau jumlahnya belum penuh = sudah diputus: boleh selesai, dan roll susulan tetap bisa ditambah.
+  const bolehSelesai = penuh || (task.status === "qc_check" && sudah > 0);
   // Penerimaan yang sudah berjalan dengan jumlah saja (tanpa roll) diteruskan dengan cara yang sama sampai selesai.
   const jumlahSaja = bisa && !lewatSuratJalan && Boolean(daftar.data) && rolls.length === 0 && sudah > 0;
   const perRoll = bisa && !lewatSuratJalan && !jumlahSaja;
@@ -149,7 +155,14 @@ export default function Terima({ task, buka, onTutup, onBerubah }) {
         <div className="m-card space-y-3 p-3"><p className="kn-hp-info">Barang PT ini diterima lewat surat jalan: foto suratnya, cek bacaannya, lalu hitung roll.</p>
           <Button jenis="utama" className="btn-touch btn-primary-cta w-full" onClick={() => buka("surat-jalan")} testId={`mw-inbound-grn-${task.id}`}>Buka kedatangan barang</Button></div>
       )}
-      {!bisa && <p className="notice-bar" data-testid={`mw-inbound-locked-${task.id}`}>{task.status === "escalated" ? "Menunggu keputusan Admin Gudang." : "Barang ini sudah diterima dan menunggu pemeriksa mutu."}</p>}
+      {!bisa && <p className="notice-bar" data-testid={`mw-inbound-locked-${task.id}`}>{tunggu ? "Menunggu keputusan Admin Gudang." : "Barang ini sudah diterima dan menunggu pemeriksa mutu."}</p>}
+      {tunggu && (
+        <div className="m-card space-y-3 p-3" data-testid="hp-terima-kendala">
+          <Rinci isi={[["Yang terjadi", task.escalation?.reason], ["Dilaporkan", task.escalation?.escalated_by]]} />
+          {can(user?.permissions, "wms", "approve") && <Button jenis="utama" className="btn-touch btn-primary-cta w-full" onClick={() => setPutus(true)} testId="hp-terima-putuskan">Putuskan</Button>}
+        </div>
+      )}
+      {putus && <JendelaKendala task={{ ...task, task_type: "inbound" }} onClose={() => setPutus(false)} onSelesai={() => { setPutus(false); segarkan(); }} />}
       {perRoll && !penuh && (
         <form className="m-card space-y-3 p-3" onSubmit={(e) => { e.preventDefault(); if (ukuran > 0) tambah(); }} data-testid="hp-terima-ketik">
           <Judul>Tanpa label pemasok</Judul>
@@ -168,12 +181,12 @@ export default function Terima({ task, buka, onTutup, onBerubah }) {
           )}
         </form>
       )}
-      {perRoll && (
+      {(perRoll || (tunggu && !lewatSuratJalan)) && (
         <Keadaan muat={daftar} apa="roll" testId="hp-terima-roll">
           {rolls.length > 0 && (
             <div className="m-card px-3" data-testid="hp-terima-rolls">
               {[...rolls].reverse().map((r) => (
-                <button key={r.id} type="button" className="m-list-row m-press min-h-touch w-full text-left" onClick={() => ubahRoll(r)} data-testid={`hp-terima-roll-${r.id}`}>
+                <button key={r.id} type="button" className="m-list-row m-press min-h-touch w-full text-left" disabled={!perRoll} onClick={() => ubahRoll(r)} data-testid={`hp-terima-roll-${r.id}`}>
                   <CheckCircle2 size={20} className="shrink-0 text-kn-success-text" aria-hidden="true" />
                   <span className="min-w-0 flex-1"><span className="block kn-hp-info">{r.roll_no}</span><span className="block kn-hp-support">{[labelPemasok(r) && `label ${labelPemasok(r)}`, r.supplier_lot && `lot ${r.supplier_lot}`, `grade ${r.grade || "A"}`].filter(Boolean).join(" · ")}</span></span>
                   <b className="shrink-0 tabular-nums kn-hp-info">{formatQty(jumlahRoll(r))} {satuan}</b>
@@ -193,7 +206,7 @@ export default function Terima({ task, buka, onTutup, onBerubah }) {
       {!lain && !jumlahSaja && <ReprintRollButton task={task} />}
       {perRoll && !lain && (penuh || sudah > 0) && (
         <TombolBawah testId="hp-terima-bawah">
-          {penuh ? <Button jenis="utama" className="btn-touch btn-primary-cta" sibuk={sibuk} disabled={menunggu > 0} onClick={selesai} testId="hp-terima-tutup">Selesai terima {rolls.length || ""} roll</Button>
+          {bolehSelesai ? <Button jenis="utama" className="btn-touch btn-primary-cta" sibuk={sibuk} disabled={menunggu > 0} onClick={selesai} testId="hp-terima-tutup">Selesai terima {rolls.length || ""} roll</Button>
             : <Button className="btn-touch" onClick={kurang} testId="hp-terima-kurang">Barang kurang, minta keputusan</Button>}
         </TombolBawah>
       )}

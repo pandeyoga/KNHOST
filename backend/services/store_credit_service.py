@@ -212,7 +212,7 @@ async def _append(*, customer_id: str, entity_id: str, kind: str, amount_signed:
             avail = await balance(customer_id, entity_id)
             if -amount_signed > avail + EPS:
                 raise HTTPException(status_code=400, detail=(
-                    f"Saldo kredit tidak cukup (tersedia {rupiah(avail)}, dibutuhkan {rupiah(-amount_signed)})."))
+                    f"Saldo pelanggan tidak cukup (tersedia {rupiah(avail)}, dibutuhkan {rupiah(-amount_signed)})."))
             return await _sisip(customer_id, entity_id, kind, amount_signed, ref_type, ref_id, ref_number, note, actor,
                                 je_id, customer_name, sekali, gl_status, id_tetap)
     return await _sisip(customer_id, entity_id, kind, amount_signed, ref_type, ref_id, ref_number, note, actor, je_id,
@@ -326,7 +326,7 @@ async def redeem(*, customer_id: str, entity_id: Optional[str], amount: float,
     from services import ar_receipt_service as _ars
     hasil["released_order_ids"] = await _ars.buka_tahan_bayar(
         [a.get("order_id") for a in hasil.get("allocations") or []], _aktor_dict(actor),
-        f"saldo kredit {hasil.get('number', '')}".strip())
+        f"saldo pelanggan {hasil.get('number', '')}".strip())
     return hasil
 
 
@@ -436,7 +436,7 @@ async def _yang_terhenti(customer_id: str, entity_id: str, amount: float,
     if abs(float(doc.get("requested_amount") or 0) - amount) <= EPS and minta == rencana:
         return doc
     raise HTTPException(status_code=409, detail=(
-        f"Pemakaian saldo kredit {doc.get('number', '')} sebesar {rupiah(doc.get('requested_amount') or 0)} untuk pelanggan "
+        f"Pemakaian saldo pelanggan {doc.get('number', '')} sebesar {rupiah(doc.get('requested_amount') or 0)} untuk pelanggan "
         "ini terhenti di tengah. Lanjutkan dulu di Keuangan › Posting Gagal, lalu ulangi yang ini."))
 
 
@@ -450,7 +450,7 @@ async def lanjutkan_tebus(redemption_id: str, actor: Any = None) -> Dict[str, An
         hasil = await _tuntaskan_tebus(red, actor) if red["status"] == "pending" else safe_doc(red)
     from services import ar_receipt_service as _ars
     await _ars.buka_tahan_bayar([a.get("order_id") for a in hasil.get("allocations") or []], _aktor_dict(actor),
-                                f"saldo kredit {hasil.get('number', '')}".strip())
+                                f"saldo pelanggan {hasil.get('number', '')}".strip())
     return hasil
 
 
@@ -477,7 +477,7 @@ async def _tuntaskan_tebus(doc: Dict[str, Any], actor: Any) -> Dict[str, Any]:
             if not berjurnal:
                 await urungkan()
             raise HTTPException(status_code=409 if berjurnal else 400, detail=(
-                f"Saldo kredit tinggal {rupiah(avail)}, kurang untuk menuntaskan pemakaian {number} ({rupiah(perlu)}). "
+                f"Saldo pelanggan tinggal {rupiah(avail)}, kurang untuk menuntaskan pemakaian {number} ({rupiah(perlu)}). "
                 + ("Tambah dulu saldonya, lalu ulangi." if berjurnal else "Pemakaian itu dibatalkan; tagihannya kembali "
                    "seperti semula.")))
 
@@ -517,7 +517,7 @@ async def _tuntaskan_tebus(doc: Dict[str, Any], actor: Any) -> Dict[str, Any]:
             source_type="store_credit_redeem", source_id=redemption_id, raise_on_fail=True)
     except Exception as exc:
         if await gl_service._already_posted("store_credit_redeem", redemption_id):   # jurnalnya hidup: jangan diurungkan
-            raise HTTPException(status_code=409, detail=f"Pemakaian saldo kredit {number} belum tuntas: {exc}. Ulangi dari "
+            raise HTTPException(status_code=409, detail=f"Pemakaian saldo pelanggan {number} belum tuntas: {exc}. Ulangi dari "
                                                         "Keuangan › Posting Gagal.") from exc
         await urungkan()   # PK-19 — penebusan tidak pernah sah → barisnya dicabut
         raise HTTPException(status_code=409, detail=f"Jurnal saldo pelanggan gagal, penebusan dibatalkan: {exc}")
@@ -577,7 +577,7 @@ async def adjust(*, customer_id: str, entity_id: Optional[str], amount_signed: f
     entity_id = entity_id or customer.get("entity_id") or DEFAULT_ENTITY_ID
     # PK-37 (K-03) — PERIKSA periode buku hari ini sebelum jurnal & buku saldo kredit ditulis.
     from services.book_date import periksa_periode_dokumen_409
-    await periksa_periode_dokumen_409(entity_id, None, jenis="saldo kredit pelanggan")
+    await periksa_periode_dokumen_409(entity_id, None, jenis="saldo pelanggan")
     try:   # akun nonaktif / belum terpasang ditolak di sini, sebelum satu baris pun ditulis
         await gl_service.preflight_entry(
             lines=gl_service.baris_penyesuaian_saldo_kredit(amt, customer.get("name", "")), entity_id=entity_id,
@@ -630,7 +630,7 @@ async def ulang_jurnal(entry_id: str, actor: Any = None) -> None:
     """Panel Posting Gagal — terbitkan jurnal penyesuaian (atau pembatalannya) yang belum ada; tidak pernah dua kali."""
     e = await db.store_credit_ledger.find_one({"id": entry_id}, {"_id": 0})
     if not e:
-        raise RuntimeError("Baris saldo kredit tidak ditemukan.")
+        raise RuntimeError("Baris saldo pelanggan tidak ditemukan.")
     async with kunci_saldo(e.get("customer_id", ""), "store_credit_repost", actor):
         await _jurnal_penyesuaian(e, raise_on_fail=True)
 
@@ -701,7 +701,7 @@ async def _reverse_redemption_locked(redemption_id: str, reason: str, actor: Any
         return safe_doc(red)   # idempotent
     if red.get("status") == "pending":   # K1 — belum tuntas: dilanjutkan dulu, baru bisa dibatalkan utuh
         raise HTTPException(status_code=409, detail=(
-            f"Pemakaian saldo kredit {red.get('number', '')} terhenti di tengah. Lanjutkan dulu di Keuangan › Posting Gagal, "
+            f"Pemakaian saldo pelanggan {red.get('number', '')} terhenti di tengah. Lanjutkan dulu di Keuangan › Posting Gagal, "
             "lalu batalkan."))
 
     applied_total = round(float(red.get("applied_amount", 0) or 0), 2)
@@ -787,7 +787,7 @@ async def _reverse_adjust_locked(entry_id: str, reason: str, actor: Any) -> Dict
         raise HTTPException(status_code=409, detail="Jurnal penyesuaian ini belum terbit. Selesaikan dulu di Posting "
                                                     "Gagal, lalu batalkan penyesuaiannya.")
     from services.book_date import periksa_periode_dokumen_409
-    await periksa_periode_dokumen_409(e.get("entity_id", ""), None, jenis="saldo kredit pelanggan")
+    await periksa_periode_dokumen_409(e.get("entity_id", ""), None, jenis="saldo pelanggan")
 
     amt = round(float(e.get("amount", 0) or 0), 2)      # bertanda
     customer_id = e["customer_id"]

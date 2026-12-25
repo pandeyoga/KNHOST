@@ -6,6 +6,7 @@
  *   "harga" · "khusus"  dialog bersama `services/approvalDecisions` (Tolak dan Setujui)
  *   "dokumen"           jendela keputusan Pusat Persetujuan (rincian, Setujui, Tolak)
  *   "tahap"             jendela keputusan antrean lintas tahap (ACC desain, permintaan pembelian, klaim makloon)
+ *   "kendala"           jendela barang gudang tidak sesuai (terima yang ada, tunggu sisanya, jumlah lain)
  *   "langsung"          satu keputusan yang ditawarkan server di baris itu
  *   ""                  belum bisa diputus dari sini
  * Boleh tidaknya tetap diputus server.
@@ -55,6 +56,7 @@ export function barisPapan(row, q, bantu) {
   if (t && TAHAP_DI_SINI.includes(t.stage)) return { ...dasar, putus: "tahap", dok: t };
   const so = row.action && LANGKAH_PESANAN.exec(row.action.path || "");
   if (so) return { ...dasar, putus: "dokumen", dok: { isSO: true, kind: "so_nilai", orderId: so[1], id: so[2], title: nomorAsli, subtitle: judulAsli, amount: dasar.nilai, role: row.role } };
+  if (q.key === "wms_escalation" && row.tugas) return { ...dasar, putus: can(perms, "wms", "approve") ? "kendala" : "" };
   const kind = JENIS_DOKUMEN[q.key];
   if (kind && can(perms, ...CAN_DECIDE[kind])) return { ...dasar, putus: "dokumen", dok: { kind, id: row.id, title: nomorAsli || judul, subtitle: nomorAsli ? judulAsli : "", amount: dasar.nilai, role: row.role } };
   return row.action && !row.action.blocked_reason ? { ...dasar, putus: "langsung" } : { ...dasar, tertahan: row.action?.blocked_reason || "" };

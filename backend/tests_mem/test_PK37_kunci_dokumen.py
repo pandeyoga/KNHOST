@@ -372,7 +372,7 @@ async def b18_klaim_makloon(db) -> List[Kasus]:
 async def b19_saldo_kredit(db) -> List[Kasus]:
     cus = uid("cus")
     await db.customers.insert_one({"id": cus, "name": "Pelanggan PK37", "entity_id": KSC, "status": "active"})
-    return [Kasus("tambah saldo", "POST", "/api/store-credit/adjust", "saldo kredit pelanggan", "customers", cus,
+    return [Kasus("tambah saldo", "POST", "/api/store-credit/adjust", "saldo pelanggan", "customers", cus,
                   json={"customer_id": cus, "amount": 50_000, "note": "uji PK-37"})]
 
 

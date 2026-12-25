@@ -14,6 +14,7 @@ import StatusBadge from "../../components/StatusBadge";
 import { askReason } from "../../services/confirmService";
 import { actorLabel } from "../../utils/actorLabel";
 import { formatCurrency, formatDate, formatDateTime, formatQty } from "../../utils/formatters";
+import { PRICING_MODES } from "../finance/interco/intercoApi";
 import {
   apiText, cancelInternalRequest, convertInternalRequest, internalRequestSources, PIN_STATUS_LABEL, PIN_STATUS_TONE, rejectInternalRequest,
 } from "./internalRequestsApi";
@@ -50,7 +51,9 @@ function PtSumber({ c, dipilih, onPilih, satuan }) {
             {!l.enough && <b className="text-kn-danger-text"> (kurang)</b>}
           </span>
         ))}
-        <span className="block text-kn-text-2">Perkiraan nilai <b className="tabular-nums text-kn-text">{formatCurrency(c.price_preview || 0)}</b>, harga {c.pricing_mode}</span>
+        {c.price_hidden
+          ? <span className="block text-kn-text-2">Perkiraan nilai mengikuti harga modal PT ini, tidak ditampilkan untuk akun Anda.</span>
+          : <span className="block text-kn-text-2">Perkiraan nilai <b className="tabular-nums text-kn-text">{formatCurrency(c.price_preview || 0)}</b> ({PRICING_MODES.find((m) => m.value === c.pricing_mode)?.label || "harga antar-PT"})</span>}
         {(c.price_issues || []).map((msg, i) => (
           <span key={i} data-testid={`pin-price-issue-${c.entity_id}-${i}`} className="block text-kn-warning-text">{msg}</span>
         ))}

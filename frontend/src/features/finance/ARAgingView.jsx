@@ -19,6 +19,7 @@ import { apiErrorText } from "../../utils/apiError";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, Plus, RefreshCw, Scale } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import { useSinyalMuatUlang } from "../../hooks/useMuatUlang";
 import Button, { IconButton } from "../../components/Button";
 import DetailModal from "../../components/DetailModal";
 import DetailPopup from "../../components/DetailPopup";
@@ -103,11 +104,11 @@ export default function ARAgingView({ selectedEntity, currentUser, focusDoc, onC
     onClearFocus?.();
   }, [focusDoc?.focus_id]); // eslint-disable-line
 
-  const openDetail = useCallback(async (cid) => {
+  const openDetail = useCallback(async (cid, { diam = false } = {}) => {
     setSelected(cid);
-    setDetail(null);
+    if (!diam) setDetail(null);
     setDetailError("");
-    setDetailLoading(true);
+    setDetailLoading(!diam);
     try {
       const res = await axios.get(`${API}/ar/aging/${cid}`);
       setDetail(res.data || null);
@@ -118,6 +119,9 @@ export default function ARAgingView({ selectedEntity, currentUser, focusDoc, onC
       setDetailLoading(false);
     }
   }, []);
+
+  // P1-E (K-3) — uang berubah → daftar piutang dan rincian yang terbuka ikut segar.
+  useSinyalMuatUlang(() => { load(); if (selected) openDetail(selected, { diam: true }); });
 
   // FASE G-3 — ubah estimasi denda menjadi NOTA DENDA nyata (usulan, belum berjurnal).
   const accrue = useCallback(async (cid) => {

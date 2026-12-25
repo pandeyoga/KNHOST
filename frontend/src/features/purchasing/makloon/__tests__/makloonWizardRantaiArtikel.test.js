@@ -120,3 +120,20 @@ test("sesuai rute → catatan rute, tanpa kotak peringatan", async () => {
   expect(q("wizard-chain-ok").textContent).toContain("Celup Lurik");
   expect(q("wizard-save").disabled).toBe(false);
 });
+
+test("P1-E (M-2) — semua isian yang diminta server tampil sekaligus di ringkasan; simpan hidup sesudah semuanya terisi", async () => {
+  rantai({ mode: "warn", findings: [], info: [], route: null, needs_reason: false, needs_permission: false, can_deviate: true,
+           syarat: [{ kunci: "manual_material_reason", pesan: "Barang ini belum punya resep." }, { kunci: "route_reason", pesan: "Tulis alasan memilih jalur makloon." }] });
+  await mount(<MakloonWizard selectedEntity="ent_ksc" prefill={PREFILL} onClose={() => {}} />);
+  await keRingkasan();
+  expect(q("wizard-save").disabled).toBe(true);
+  const isi = async (id, v) => { await act(async () => {
+    const el = q(id);
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(el, v);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  }); };
+  await isi("wizard-syarat-manual_material_reason", "pengalaman mitra");
+  expect(q("wizard-save").disabled).toBe(true);
+  await isi("wizard-syarat-route_reason", "pemasok kosong");
+  expect(q("wizard-save").disabled).toBe(false);
+});

@@ -16,7 +16,7 @@ import SearchInput from "../../../components/SearchInput";
 import TombolEkatalog from "../ekatalog/TombolEkatalog";   // G8-A
 
 export default function MobileCatalog({ data, loading, onAdd, onInspect, entityId, cart, onOpenCart,
-  selectedCustomer = null, allowRollPick = true, onSelectCustomer, city = "", cityName = "", onChangeContext, onShareCatalog, cariAwal = "" }) {
+  selectedCustomer = null, allowRollPick = true, onSelectCustomer, city = "", cityName = "", onChangeContext, onShareCatalog, cariAwal = "", sampel = false, onAkhiriSampel }) {
   const [search, setSearch] = useState(cariAwal);
   const pt = entityId && entityId !== "all" ? entityId : (selectedCustomer?.entity_id || "");   // "Semua PT" = PT pelanggan (G5-B)
   const [cat, setCat] = useState("all");
@@ -49,6 +49,8 @@ export default function MobileCatalog({ data, loading, onAdd, onInspect, entityI
     return s + unit * Number(it.quantity || 0);
   }, 0);
 
+  // P1-E (S-15) — katalog yang dibuka dari "Buat sample": tombol Tambah di kartu pun memasukkan sample, bukan barang ecer.
+  const tambah = sampel ? (p) => onAdd(p, 0, p.base_unit, { is_sample: true }) : onAdd;
   const handleOpen = (group) => { setActiveGroup(group); onInspect && onInspect(group.base); };
 
   return (
@@ -72,9 +74,15 @@ export default function MobileCatalog({ data, loading, onAdd, onInspect, entityI
         </div>
       </div>
 
+      {sampel && (
+        <div className="notice-bar info mx-3 mt-3 !mb-0 items-center" data-testid="mobile-catalog-sampel">
+          <span className="min-w-0 flex-1"><b>Membuat pesanan sample.</b> Barang yang ditambahkan menjadi sample.</span>
+          <Button jenis="teks" testId="mobile-catalog-sampel-batal" onClick={onAkhiriSampel}>Batal</Button>
+        </div>
+      )}
       <div className="px-3 pt-3" style={{ paddingBottom: cartCount > 0 ? "104px" : "16px" }}>
-        {!loading && !sedangMencari && <PosRecommended entityId={pt} customer={selectedCustomer} onAdd={onAdd} />}
-        {!loading && !sedangMencari && <DeretanEtalase entityId={pt} customerId={selectedCustomer?.id || ""} onAdd={onAdd} />}
+        {!loading && !sedangMencari && <PosRecommended entityId={pt} customer={selectedCustomer} onAdd={tambah} />}
+        {!loading && !sedangMencari && <DeretanEtalase entityId={pt} customerId={selectedCustomer?.id || ""} onAdd={tambah} />}
         {memuat ? (
           <div className="grid grid-cols-2 gap-2.5">
             {Array.from({ length: 6 }).map((_, i) => <div key={i} className="h-56 animate-pulse rounded-xl bg-kn-neutral-soft" />)}
@@ -114,7 +122,7 @@ export default function MobileCatalog({ data, loading, onAdd, onInspect, entityI
       {activeGroup && (
         <MobileQuickView specialMap={priceMap} group={activeGroup} entityId={pt} onAdd={onAdd} customerId={selectedCustomer?.id || ""} city={city}
           rndEnforcement={data?.rnd_policy?.lifecycle_enforcement || "block"}
-          allowRollPick={allowRollPick}
+          allowRollPick={allowRollPick} sampel={sampel}
           onClose={() => setActiveGroup(null)} />
       )}
     </div>

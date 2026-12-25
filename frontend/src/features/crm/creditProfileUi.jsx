@@ -14,13 +14,9 @@ import { formatCurrency, formatDate } from "../../utils/formatters";
 import { docStatusLabel } from "../../utils/docStatus";
 import { ruleText } from "../finance/payments/penaltyRuleUi";
 import StatusBadge from "../../components/StatusBadge";
+import { LABEL_KREDIT } from "../../config/auditLabels";
 
-export const FIELD_LABEL = {
-  limit_mode: "Jenis plafon", credit_limit: "Plafon kredit", limit_valid_until: "Berlaku sampai",
-  allowed_term_codes: "Termin yang diizinkan", default_term_code: "Termin bawaan",
-  overdue_block_days: "Tahan pesanan bila telat lebih dari", credit_status: "Status kredit",
-  block_reason: "Alasan blokir", penalty_rule: "Aturan denda", credit_group_id: "Kelompok kredit",
-};
+export const FIELD_LABEL = LABEL_KREDIT;
 export const LIMIT_MODE_OPTIONS = [
   { value: "ikut_pt", label: "Ikut plafon bawaan PT" },
   { value: "khusus", label: "Plafon khusus pelanggan ini" },

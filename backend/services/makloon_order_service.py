@@ -3192,6 +3192,33 @@ async def _langkah_rantai(payload: Dict[str, Any], entity_id: str) -> List[Dict[
     return out
 
 
+async def _syarat_simpan(payload: Dict[str, Any], *, final_pid: str, entity_id: str) -> List[Dict[str, str]]:
+    """P1-E (M-2) — semua isian yang akan diminta saat menyimpan, sekaligus; dulu ditolak satu per satu di langkah terakhir.
+    Aturannya tetap satu: pemeriksa yang dipakai `create_order`. → [{kunci: isian yang diminta, pesan}]."""
+    from services import restock_source_service as _rss
+    syarat: List[Dict[str, str]] = []
+    try:
+        bahan = await db.products.find_one({"id": payload.get("material_product_id") or ""}, {"_id": 0, "stage": 1}) or {}
+        await _resolve_purpose(payload, mat_snap_stage=bahan.get("stage"), entity_id=entity_id)
+    except HTTPException as exc:
+        syarat.append({"kunci": "purpose", "pesan": str(exc.detail)})
+    if not any(s.get("recipe_id") for s in payload.get("steps") or []):
+        syarat.append({"kunci": "manual_material_reason",
+                       "pesan": "Barang ini belum punya resep, jadi jumlah bahannya diisi sendiri. Tulis dasarnya."})
+    if final_pid and not payload.get("pr_id"):
+        out = await db.products.find_one({"id": final_pid}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "stage": 1, "template_id": 1})
+        temuan = None
+        for alasan, kunci in (("", "route_reason"), ("beralasan", "sumber_restock")):   # masih ditolak walau beralasan = datanya yang kurang
+            try:
+                await _rss.check_lines([(out, "makloon")], reason=alasan, entity_id=entity_id, where="Order Makloon")
+                break
+            except _rss.RestockRouteError as exc:
+                temuan = {"kunci": kunci, "pesan": str(exc)}
+        if temuan:
+            syarat.append(temuan)
+    return syarat
+
+
 async def chain_check_preview(payload: Dict[str, Any], *, entity_id: str, can_deviate: bool) -> Dict[str, Any]:
     """Wizard ringkasan: temuan rantai artikel untuk payload SPK yang akan disimpan + apa yang akan diminta server
     (`needs_reason`, `needs_permission`). Temuan dihitung di semua mode supaya layar bisa menyebut data yang belum
@@ -3202,6 +3229,7 @@ async def chain_check_preview(payload: Dict[str, Any], *, entity_id: str, can_de
             "needs_reason": False, "needs_permission": False}
     steps = await _langkah_rantai(payload, entity_id)
     final_pid = (steps[-1] if steps else {}).get("output_product_id") or ""
+    base["syarat"] = await _syarat_simpan(payload, final_pid=final_pid, entity_id=entity_id)
     if not final_pid:
         return base
     hasil = await _chain.periksa_spk(steps, final_pid=final_pid, entity_id=entity_id,

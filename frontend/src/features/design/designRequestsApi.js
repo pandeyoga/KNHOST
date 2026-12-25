@@ -164,6 +164,6 @@ export const DSR_STEPS = [
   { key: "submitted", label: "Diajukan" },
   { key: "assigned", label: "Ditugaskan" },
   { key: "in_progress", label: "Dikerjakan" },
-  { key: "delivered", label: "Review" },
-  { key: "approved", label: "ACC" },
+  { key: "delivered", label: "Diputuskan" },
+  { key: "approved", label: "Disetujui" },
 ];

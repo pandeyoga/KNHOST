@@ -36,7 +36,7 @@ export default function MobileCart({
   const setQty = (it, qv) => setCart((cur) => cur.map((x) => x.product.id === it.product.id
     ? { ...x, quantity: x.is_sample ? (clampSampleQty(x.product, qv, x.sample_kind) || 0.5) : Math.max(1, qv) } : x));
   const removeItem = (pid) => setCart((cur) => cur.filter((it) => it.product.id !== pid));
-  const submit = async (opts) => { const r = await onSubmitOrder(opts); if (r?.ok) onDone?.(); return r; };
+  const submit = async (opts) => { const sampel = sampleCart; const r = await onSubmitOrder(opts); if (r?.ok) onDone?.(sampel); return r; };
   // Trial 22 Okt (E3) — pelanggan terblokir kredit (tanpa izin disetujui Manajer) TIDAK bisa membeli: checkout dikunci
   // sejak keranjang, bukan baru ketahuan di langkah akhir. Sample bukan transaksi kredit.
   const credit = useCreditStatus(sampleCart ? "" : selectedCustomer?.id, subtotal);

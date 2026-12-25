@@ -208,7 +208,7 @@
 "GET /expense-vendors": {"salah_satu": [], "semua": [["vendor_biaya", "view"]]},
 "GET /expense-vendors/*": {"salah_satu": [], "semua": [["vendor_biaya", "view"]]},
 "GET /expense-vendors/meta": {"salah_satu": [], "semua": [["vendor_biaya", "view"]]},
-"GET /export-center/coverage": {"salah_satu": [], "semua": [["data_export", "view"]]},
+"GET /export-center/coverage": {"salah_satu": [], "semua": [["data_export", "view"], ["audit", "view"]]},
 "GET /export-center/datasets": {"salah_satu": [], "semua": [["data_export", "view"]]},
 "GET /export-center/jobs": {"salah_satu": [], "semua": [["data_export", "view"]]},
 "GET /export-center/jobs/*": {"salah_satu": [], "semua": [["data_export", "view"]]},
