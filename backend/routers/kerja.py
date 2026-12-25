@@ -13,8 +13,7 @@ from pydantic import BaseModel
 
 from db import db
 from dependencies import audit, has_permission, require_any_permission, require_permission
-from entity_scope import assert_active_entity_access, entity_ctx, pastikan_akses, resolve_list_scope, resolve_requested_entity
-from routers.documents import _assert_doc_entity
+from entity_scope import assert_active_entity_access, entity_ctx, resolve_list_scope, resolve_requested_entity
 from services import asisten_kerja
 from services import dokumen_kerja as dk
 from services import kanal_service as kanal_svc
@@ -51,15 +50,8 @@ async def _ruang(request: Request, tipe: str, ruang_id: str):
         raise HTTPException(status_code=404, detail="Dokumen tidak ditemukan")
     actor = await require_any_permission(request, dk.izin(tipe))
     dok = await dk.muat(tipe, ruang_id)
-    if not dok:
-        raise HTTPException(status_code=404, detail="Dokumen tidak ditemukan")
-    if tipe in dk.IZIN_JENIS:
-        await pastikan_akses(dok, dk.koleksi(tipe), await entity_ctx(request))
-    else:
-        await _assert_doc_entity(request, tipe, ruang_id)
-    if not await dk.boleh_isinya(actor, tipe, dok):
-        raise HTTPException(status_code=403, detail="Dokumen ini di luar wewenang Anda.")
-    return actor, {"tipe": tipe, "id": ruang_id, "entity_id": dok.get("entity_id") or dok.get("source_entity_id") or "",
+    await dk.periksa(await dk.konteks_sesi(request, tipe), tipe, dok)
+    return actor, {"tipe": tipe, "id": ruang_id, "entity_id": dok.get("entity_id") or dok.get("source_entity_id") or next(iter(dok.get("entity_ids") or []), ""),
                    "judul": f"{dk.label(tipe)} {dk.nomor(tipe, dok)}", "sebutan": "dokumen", "isi": dok}
 
 

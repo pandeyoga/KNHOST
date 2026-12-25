@@ -14,7 +14,7 @@ export default function useLogisticsDeepLink(onNavigate, onOpenOrder) {
     const onLogistics = (e) => {
       const d = (e && e.detail) || {};
       if (typeof navRef.current === "function") navRef.current();
-      setLogisticsFocus({ deliveryId: d.deliveryId || "", createFromShipmentId: d.createFromShipmentId || "", search: d.search || "", nonce: Date.now() });
+      setLogisticsFocus({ deliveryId: d.deliveryId || "", perjalananId: d.perjalananId || "", ongkirId: d.ongkirId || "", createFromShipmentId: d.createFromShipmentId || "", search: d.search || "", nonce: Date.now() });
     };
     const onOrder = (e) => {
       const d = (e && e.detail) || {};

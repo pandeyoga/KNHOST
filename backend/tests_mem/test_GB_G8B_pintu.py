@@ -12,6 +12,8 @@ from services.doc_refs_service import DOC_TYPES
 pytestmark = pytest.mark.anyio
 KSC = "ent_ksc"
 SEMUA = sorted(set(kamus.JENIS) | set(DOC_TYPES))
+#: Dokumen antar-PT selalu berdua: sisi yang dibuka dan pasangannya di PT lawan.
+PASANGAN = {"interco_transaction": ("seller", "buyer"), "interco_return": ("returner", "receiver"), "interco_loan": ("lender", "borrower")}
 
 
 @pytest.fixture(scope="module")
@@ -19,7 +21,10 @@ async def o(db, akun, sesi):
     """Satu dokumen tiap jenis, milik orang lain, dan satu akun tiap peran bawaan."""
     for j in SEMUA:
         isi = {"id": f"x_{j}", "number": f"NO-{j}", "entity_id": KSC, "created_by_id": "orang_lain", "requested_by_id": "orang_lain",
-               "status": "draft", "lines": [], "items": []}
+               "status": "draft", "lines": [], "items": [], "pair_id": f"p_{j}", "return_pair_id": f"p_{j}"}
+        if j in PASANGAN:
+            isi["role"] = PASANGAN[j][0]
+            await db[dk.koleksi(j)].insert_one({**isi, "id": f"l_{j}", "number": f"L-{j}", "role": PASANGAN[j][1], "entity_id": "ent_lawan"})
         if j in kamus.JENIS:
             isi |= kamus.JENIS[j]["saring"]
         await db[dk.koleksi(j)].insert_one(isi)
@@ -29,7 +34,7 @@ async def o(db, akun, sesi):
 async def test_semua_jenis_dokumen_tercatat_dan_pintunya_ada(aplikasi):
     assert set(SEMUA) - set(dk.PINTU) == set(), "jenis dokumen baru: catat izin dan pintunya di dokumen_kerja.PINTU"
     assert set(dk.PINTU) - set(SEMUA) == {dk.PELANGGAN}
-    for j, (izin, alamat) in dk.PINTU.items():
+    for j, (izin, alamat, *_) in dk.PINTU.items():
         for i in izin.split("|"):
             res, act = i.split(".")
             assert act in DEFAULT_PERMISSIONS["admin"].get(res, ()), f"{j}: izin {i} tidak ada"
