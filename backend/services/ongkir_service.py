@@ -178,7 +178,7 @@ async def nama_baris(d: Dict[str, Any], r: Dict[str, Any]) -> str:
     """Nama baris ongkir di tagihan dan faktur: surat jalan, nomor truknya, dan hari berangkatnya. Truk yang gagal dan penggantinya
     membawa surat jalan yang sama, jadi nomor surat jalan saja terbaca seperti tertagih dua kali."""
     from services.pdf_resolvers import fmt_date
-    k = await db.logistics_deliveries.find_one({"id": r["logistics_id"]}, {"_id": 0}) or {}
+    k = await db.logistics_deliveries.find_one({"id": r.get("logistics_id") or ""}, {"_id": 0}) or {}
     return f"Ongkos kirim {', '.join(r['shipment_nos'])}, {d['sumber']['number']} {fmt_date(k.get('departed_at') or d['tanggal'])}" \
         + (" (gagal kirim)" if pernah_gagal(k, r["order_id"]) else "")
 
@@ -435,13 +435,13 @@ async def lengkapi(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     from services.work_labels import entity_names
     pt = await entity_names(aktif)
     batal = set(await db.sales_orders.distinct("id", {"id": {"$in": list({x["order_id"] for r in rows for x in r["rincian"]})}, "status": {"$in": list(gl.DEAD_STATUSES)}}))
-    truk = {k["id"]: k async for k in db.logistics_deliveries.find({"id": {"$in": list({x["logistics_id"] for r in rows for x in r["rincian"]})}}, {
+    truk = {k["id"]: k async for k in db.logistics_deliveries.find({"id": {"$in": list({x.get("logistics_id") or "" for r in rows for x in r["rincian"]})}}, {
         "_id": 0, "id": 1, "status": 1, "mode": 1, "departed_at": 1, "order_ids": 1})}
     out = []
     for r in rows:
         dok = [x for x in [await _nyata(k) for k in r.get("dokumen") or []] if x]
         baris = [{**x, "nota": ({**x["nota"], **(nota.get(x["nota"]["id"]) or {}), "belum_tuntas": tuntas(r, x)} if x.get("nota") else None),
-                  "pesanan_batal": x["order_id"] in batal, "gagal": pernah_gagal(truk.get(x["logistics_id"]) or {}, x["order_id"])} for x in r["rincian"]]
+                  "pesanan_batal": x["order_id"] in batal, "gagal": pernah_gagal(truk.get(x.get("logistics_id")) or {}, x["order_id"])} for x in r["rincian"]]
         kini = next((x for x in reversed(dok) if x["berlaku"]), None)
         hidup = r["status"] == "dicatat"
         out.append({**{k: v for k, v in r.items() if k not in ("bukti", "dokumen", "rincian")}, "entity_name": pt.get(r["entity_id"], ""), "rincian": baris, "dokumen": dok,
