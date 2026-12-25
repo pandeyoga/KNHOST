@@ -8,6 +8,7 @@ import logging
 from typing import Any, Dict, Optional, Union
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
+import penjaga_isian
 from db import db
 from services import pintu_status
 from dependencies import has_permission, require_permission, audit, current_user
@@ -1001,6 +1002,7 @@ async def _batalkan_dokumen(od: Dict[str, Any], n: Dict[str, Any], reason: str, 
     from services import special_order_permintaan as minta
     from services.makloon_order_service import cancel_order as cancel_mko
     from services.special_order_beli import segarkan_tautan_po
+    from services.special_order_fulfillment import GALAT_SELESAI
     from routers.purchase_orders_extra import cancel_purchase_order
     order_id, item_key, st = od["id"], n["key"], n["state"]
     done, batal = [], set()
@@ -1028,14 +1030,15 @@ async def _batalkan_dokumen(od: Dict[str, Any], n: Dict[str, Any], reason: str, 
     dilepas = await minta.lepaskan(od, n, user.get("name", ""), reason, hanya=pr_ids)
     sisa_pr = next((p for p in n["prs"] if p["id"] not in (pr_ids or ()) and not semua_pr), {})
     asli = [d for d in st.get("docs") or [] if d["id"] in {x["id"] for x in tetap}]
-    # putus-ok: yang diputus adalah pembatalan PO, order makloon, dan permintaannya, masing-masing lewat pintunya sendiri yang hanya berhasil sekali; di sini hanya arsipnya
-    await db.special_orders.update_one({"id": order_id}, {
-        "$push": {f"fulfillment.{item_key}.history": entry, f"fulfillment.{item_key}.history_docs": {"$each": [
-            *({**d, "status": "cancelled" if d["id"] in batal else d.get("status"), "archived_at": entry["at"], "cancel_reason": reason} for d in arsip),
-            *dilepas]}},
-        "$set": {f"fulfillment.{item_key}.status": "realized" if asli else "planned", f"fulfillment.{item_key}.docs": asli,
-                 f"fulfillment.{item_key}.pr_id": sisa_pr.get("id", ""), f"fulfillment.{item_key}.pr_number": sisa_pr.get("number", ""),
-                 f"fulfillment.{item_key}.error": "", "updated_at": now_iso()}})
+    with penjaga_isian.boleh(GALAT_SELESAI):
+        # putus-ok: yang diputus adalah pembatalan PO, order makloon, dan permintaannya, masing-masing lewat pintunya sendiri yang hanya berhasil sekali; di sini hanya arsipnya
+        await db.special_orders.update_one({"id": order_id}, {
+            "$push": {f"fulfillment.{item_key}.history": entry, f"fulfillment.{item_key}.history_docs": {"$each": [
+                *({**d, "status": "cancelled" if d["id"] in batal else d.get("status"), "archived_at": entry["at"], "cancel_reason": reason} for d in arsip),
+                *dilepas]}},
+            "$set": {f"fulfillment.{item_key}.status": "realized" if asli else "planned", f"fulfillment.{item_key}.docs": asli,
+                     f"fulfillment.{item_key}.pr_id": sisa_pr.get("id", ""), f"fulfillment.{item_key}.pr_number": sisa_pr.get("number", ""),
+                     f"fulfillment.{item_key}.error": "", "updated_at": now_iso()}})
     for po_id in campur:
         await segarkan_tautan_po(po_id)
     return done

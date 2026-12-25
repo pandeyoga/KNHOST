@@ -463,7 +463,7 @@ async def test_G2E_T3_U8_tolak_produk_tanpa_tahap(klien, kepala_admin, db, dunia
     g0 = uid("g0")
     await db.products.insert_one({"id": g0, "sku": "G2E-G0", "name": "Greige lama tanpa tahap", "stage": "",
                                   "template_id": dunia["tga"], "base_unit": "yard", "gramasi": 120, "lebar": 1.5,
-                                  "status": "active"})
+                                  "status": "active", "harga_pokok": 20000})
     d = {**dunia, "g0": g0}
     r = await klien.post("/api/makloon-orders", headers=kepala_admin, json=spk_celup(d, v, bahan="g0"))
     assert r.status_code == 200, r.text                     # mati (bawaan) — lolos seperti hari ini

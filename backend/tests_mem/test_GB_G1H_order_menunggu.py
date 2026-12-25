@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from pembantu_g1h import KSC, buat_dunia, uid, warna
+from services.costing_service import invalidate_wac_cache
 from test_G2F_stok_wip_mitra import filter_larik, roll_bahan
 from test_GB_G1H_persetujuan import JT, _aturan, _tiruan, orang  # noqa: F401
 
@@ -256,6 +257,7 @@ async def test_order_lama_berjalan_yang_bahannya_tanpa_harga(klien, kepala_admin
     assert (await _kirim(klien, kepala_admin, d, mko)).status_code == 200
     await db.products.update_one({"id": d["m"]}, {"$set": {"harga_pokok": 0}})
     await db.inventory_rolls.update_many({"product_id": d["m"]}, {"$set": {"unit_cost": 0}})
+    invalidate_wac_cache()
     await db.makloon_orders.update_one({"id": mko["id"]}, {"$unset": {"material_est_price": "", "approval_amount": ""}})
     r = await _terima(klien, kepala_admin, d, mko, 2000, tariff=ongkos)
     assert r.status_code == kode, r.text
