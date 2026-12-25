@@ -13,8 +13,8 @@
   "routers/inventory.py::rollback_initial_stock": "Membatalkan roll yang baru dilahirkan di proses yang sama; belum ada yang menjanjikannya.",
   "services/manual_receipt_service.py::_kompensasi": "Membatalkan roll yang baru dilahirkan di proses yang sama; belum ada yang menjanjikannya.",
   "services/initial_registration_approve.py::_create": "Membatalkan roll yang baru dilahirkan di proses yang sama; belum ada yang menjanjikannya.",
-  "routers/pegging.py::unearmark_roll": "Melepas pegangan atau penyisihan: roll menjadi lebih bebas, tidak ada bagian pesanan lain yang diambil.",
   "services/roll_service.py::lepas_tahanan_lot": "Melepas pegangan atau penyisihan: roll menjadi lebih bebas, tidak ada bagian pesanan lain yang diambil.",
+  "services/lepas_reservasi.py::_bebaskan": "Melepas roll pesanan sendiri, langsung disisihkan untuk pesanan pilihan orangnya bila ada; selebihnya dibagikan ke antrean (`pembagian`).",
   "services/roll_service.py::release_order_rolls": "Melepas pegangan atau penyisihan: roll menjadi lebih bebas, tidak ada bagian pesanan lain yang diambil.",
   "services/roll_service.py::release_order_rolls_partial": "Melepas pegangan atau penyisihan: roll menjadi lebih bebas, tidak ada bagian pesanan lain yang diambil.",
   "services/roll_service.py::_rollback_reserved": "Melepas pegangan atau penyisihan: roll menjadi lebih bebas, tidak ada bagian pesanan lain yang diambil.",
@@ -38,6 +38,8 @@
   "services/grade_variant_service.py::selesaikan": "Mesin pindah barang per grade: pemicunya `grade_service.set_roll_grade` yang memindahkan janjinya.",
   "services/location_service.py::place_roll": "Hanya rak, label, kunci kerja, atau biaya; roll tetap bebas bagi pemilik janjinya.",
   "services/putaway_order_service.py::dispatch": "Hanya rak, label, kunci kerja, atau biaya; roll tetap bebas bagi pemilik janjinya.",
+  "services/putaway_order_service.py::claim_rolls": "Hanya rak, label, kunci kerja, atau biaya; roll tetap bebas bagi pemilik janjinya.",
+  "services/putaway_order_service.py::_release_claims": "Klaim pindahnya selesai atau batal; `_bebas_lagi` menjalankan `hak_roll.sesudah_fakta` untuk barangnya.",
   "services/rfid_print_service.py::set_journey": "Hanya rak, label, kunci kerja, atau biaya; roll tetap bebas bagi pemilik janjinya.",
   "services/makloon_ap_service.py::terapkan_ke_roll": "Hanya rak, label, kunci kerja, atau biaya; roll tetap bebas bagi pemilik janjinya.",
   "services/qc_inspection_service.py::inspect_roll": "Hanya rak, label, kunci kerja, atau biaya; roll tetap bebas bagi pemilik janjinya.",
@@ -61,6 +63,10 @@
   "services/makloon_roll_lock.py::_lock_more": "Rollnya dari `candidates` yang sudah melewati bagian terjanji; `sisakan` ikut di saringan tulisannya.",
   "services/stock_count_roll_service.py::_drive": "Tanpa ubah panjang (pindah rak, pakai ulang roll pendaftaran); selisih panjangnya lewat `_drive_qty` → `adjust_roll_qty`.",
   "services/stock_count_roll_service.py::cas": "Langkah tulis milik `adjust_roll_qty`, yang memindahkan janjinya sesudah berhasil.",
-  "services/sample_sale_service.py::cut_sample_task": "Rollnya dipilih lewat `_resolve_roll` yang bertanya, dan bagian terjanji (`sisakan`) ikut di saringan potongnya."
+  "services/sample_sale_service.py::cut_sample_task": "Rollnya dipilih lewat `_resolve_roll` yang bertanya, dan bagian terjanji (`sisakan`) ikut di saringan potongnya.",
+  "scripts/bersihkan_stok_latihan.py": "Menghapus stok latihan: rollnya dari latihan itu sendiri, dijalankan orang saat layanan berhenti.",
+  "scripts/latih_sales/bersihkan_penjualan.py": "Mengembalikan data latihan penjualan ke keadaan semula, dijalankan orang saat layanan berhenti.",
+  "scripts/migrate_fase_a_domain.py": "Pemindahan data lama sekali jalan, sebelum pesanan mempunyai janji kedatangan.",
+  "scripts/seed_demo_lengkap_kn.py": "Menyusun data contoh di basis data kosong; belum ada pesanan yang dijanjikan."
  }
 }
