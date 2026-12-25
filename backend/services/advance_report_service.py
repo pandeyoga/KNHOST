@@ -48,7 +48,7 @@ STATUS_TANPA_UANG_MUKA = tuple(sorted(set(_gl.DEAD_STATUSES) - {"draft"}))
 def saringan_uang_muka() -> Dict[str, Any]:
     """Pesanan yang uang mukanya bisa masih tertahan. SATU saringan untuk Laporan Uang Muka Pelanggan, cek harian buku
     pembantu, dan posisi bersih kartu pelanggan."""
-    return {"payments.gl_bucket": _gl.ADVANCE_BUCKET, "status": {"$nin": list(STATUS_TANPA_UANG_MUKA)}}
+    return {"payments.gl_bucket": {"$in": list(_gl.BUCKET_UANG_MUKA)}, "status": {"$nin": list(STATUS_TANPA_UANG_MUKA)}}
 
 
 async def advance_report(entity_id: Optional[Any] = None, q: str = "") -> Dict[str, Any]:

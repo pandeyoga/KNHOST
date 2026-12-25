@@ -171,7 +171,8 @@ async def terbitkan(order_id: str, warehouse_id: str, actor: Dict[str, Any], *, 
                     muat: Optional[Dict[str, List[str]]] = None) -> Dict[str, Any]:
     from services import amendment_service
     from services import niat as _niat
-    async with kunci_pesanan(order_id, "menerbitkan surat jalan"):
+    from services.shipment_service import TUNGGU_KIRIM   # G6-B — dua gudang satu pesanan: yang kedua menunggu gilirannya
+    async with kunci_pesanan(order_id, "menerbitkan surat jalan", tunggu=TUNGGU_KIRIM):
         # Kunci pesanan sudah di tangan, jadi proses sebelumnya pasti mati: teruskan yang itu, jangan buat yang kedua.
         terhenti = await db[_niat.COLL].find_one({"jenis": JENIS, "isi.order_id": order_id, "isi.warehouse_id": warehouse_id,
                                                   "gl_status": {"$in": list(BERJALAN)}}, {"_id": 0, "id": 1})

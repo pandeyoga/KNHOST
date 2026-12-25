@@ -227,6 +227,7 @@ async def apply_line(session: Dict[str, Any], item: Dict[str, Any], diff: float,
 async def feasibility(session: Dict[str, Any], lines: List[Tuple[Dict[str, Any], float]], zero_cost_reason: str) -> None:
     """Validasi SEBELUM mutasi: shortage harus tertutup stok eligible scope; surplus biaya 0 butuh alasan."""
     problems: List[str] = []
+    nol = 0
     for item, diff in lines:
         if diff < 0:
             have = await scope_qty(item["product_id"], session["warehouse_id"], item["owner_entity_id"], item.get("bin_id") or "")
@@ -235,6 +236,9 @@ async def feasibility(session: Dict[str, Any], lines: List[Tuple[Dict[str, Any],
         elif diff > 0 and not zero_cost_reason:
             cost, _ = await surplus_unit_cost(item["product_id"], session["warehouse_id"], item["owner_entity_id"])
             if cost <= 0:
-                problems.append(f"{item.get('sku')}: kelebihan tanpa biaya acuan — isi alasan biaya nol (zero_cost_reason)")
+                problems.append(f"{item.get('sku')}: kelebihan tanpa biaya acuan — isi alasan biaya nol")
+                nol += 1
     if problems:
-        raise HTTPException(status_code=409, detail="Opname tidak dapat diterapkan: " + "; ".join(problems[:5]))
+        pesan = "Opname tidak dapat diterapkan: " + "; ".join(problems[:5])
+        # G3-A — hanya alasannya yang kurang: layar mengenali tandanya, menanyakannya, lalu meneruskan
+        raise HTTPException(status_code=409, detail=pesan if nol < len(problems) else {"code": "alasan_biaya_nol", "message": pesan})

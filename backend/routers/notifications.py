@@ -18,7 +18,7 @@ from services.notification_read import mark_read as _mark_read_for, personalize,
 router = APIRouter(prefix="/api")
 
 
-async def _scope_query(request: Request, entity_id: Optional[str] = None) -> Dict[str, Any]:
+async def _scope_query(request: Request, entity_id: Optional[str] = None, syarat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Notifikasi terlihat bila ditujukan ke role user, ke 'all', atau ke user spesifik
     **DAN** milik entitas yang boleh dilihat pengguna.
 
@@ -26,6 +26,8 @@ async def _scope_query(request: Request, entity_id: Optional[str] = None) -> Dic
     hanya per user/role: sales CV Kanda menerima notifikasi "SO-0007" milik
     PT Kain Suka Cita. Sekarang entitas ikut menyaring, tetapi notifikasi **sistem**
     (`entity_id` None/kosong) tetap tampil di semua konteks.
+
+    `syarat` = saringan tambahan pemanggil (mis. belum dibaca), supaya pemeriksaan gudang hanya menyentuh yang diperlukan.
     """
     user = await current_user(request)
     ctx = await entity_ctx(request)
@@ -53,11 +55,14 @@ async def _scope_query(request: Request, entity_id: Optional[str] = None) -> Dic
                      # jadi pengguna satu badan usaha tidak berubah perilakunya.
                      {"severity": "critical",
                       "entity_id": {"$in": list(ctx.allowed_entity_ids)}}]}
-    from services.lingkup_gudang import klausa_kabar
+    from services.lingkup_gudang import kabar_gudang_lain, klausa_kabar
     gudang = await klausa_kabar(user)   # G3-A — kabar pekerjaan gudang dari PT mana pun, sepanjang gudangnya
     if gudang:
         scope["$or"].append(gudang)
-    return {"$and": [audience, scope]}
+    # … dan tanpa pekerjaan gudang lain, walau PT-nya penugasan akun ini (saringan yang sama dengan "Giliran saya").
+    query = {"$and": [audience, scope, *([syarat] if syarat else [])]}
+    luar = await kabar_gudang_lain(user, query)
+    return {"$and": [query, {"id": {"$nin": luar}}]} if luar else query
 
 
 @router.get("/notifications")
@@ -74,9 +79,7 @@ async def list_notifications(
     """
     user = await current_user(request)
     uid = user["id"]
-    query = await _scope_query(request, entity_id)
-    if unread_only:
-        query = {"$and": [query, unread_for(uid)]}
+    query = await _scope_query(request, entity_id, unread_for(uid) if unread_only else None)
     if is_paged(request):
         page, page_size, _q, _sort = get_page_params(request)
         items, total = await fetch_page(db.notifications, query, page, page_size,
@@ -91,14 +94,14 @@ async def list_notifications(
 @router.get("/notifications/unread-count")
 async def unread_count(request: Request, entity_id: str = None) -> Dict[str, int]:
     uid = (await current_user(request))["id"]
-    query = {"$and": [await _scope_query(request, entity_id), unread_for(uid)]}
+    query = await _scope_query(request, entity_id, unread_for(uid))
     return {"count": await db.notifications.count_documents(query)}
 
 
 @router.post("/notifications/read-all")
 async def mark_all_read(request: Request, entity_id: str = None) -> Dict[str, Any]:
     uid = (await current_user(request))["id"]
-    return {"updated": await _mark_read_for(await _scope_query(request, entity_id), uid)}
+    return {"updated": await _mark_read_for(await _scope_query(request, entity_id, unread_for(uid)), uid)}
 
 
 @router.post("/notifications/{notification_id}/read")
@@ -107,7 +110,7 @@ async def mark_read(notification_id: str, request: Request) -> Dict[str, Any]:
     audiens & entitas pengguna (anti-IDOR: dulu `id` saja sudah cukup)."""
     user = await current_user(request)
     uid = user["id"]
-    query = {"$and": [{"id": notification_id}, await _scope_query(request)]}
+    query = await _scope_query(request, syarat={"id": notification_id})
     if not await db.notifications.find_one(query, {"_id": 1}):
         raise HTTPException(status_code=404, detail="Notifikasi tidak ditemukan")
     await _mark_read_for(query, uid)

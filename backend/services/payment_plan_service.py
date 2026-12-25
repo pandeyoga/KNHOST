@@ -347,6 +347,13 @@ async def get_manual(doc_type: str, doc_id: str) -> Optional[Dict[str, Any]]:
     return safe_doc(row) if row else None
 
 
+async def get_manual_banyak(doc_type: str, doc_ids: List[str]) -> Dict[str, Dict[str, Any]]:
+    """G6-B — `get_manual` untuk banyak dokumen, sekali baca: `{id dokumen: rencana}` (yang terbaru menang)."""
+    rows = db[COLL].find({"doc_type": doc_type, "doc_id": {"$in": doc_ids}, "status": {"$ne": "void"},
+                          "origin": {"$ne": ORIGIN_TERM}}, {"_id": 0}).sort("created_at", 1)
+    return {r["doc_id"]: safe_doc(r) async for r in rows}
+
+
 def _isi_line_id(lines: List[Dict[str, Any]], old: Optional[List[Dict[str, Any]]] = None) -> None:
     """CR-T2 — `line_id` (`ppl_…`) identitas tetap tiap baris; baris lama ber-`seq` sama mempertahankan miliknya."""
     from core_utils import new_id as _nid
