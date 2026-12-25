@@ -11,8 +11,8 @@
  * Props: order, currentUser, onNavigate(view), onChanged()
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { PackagePlus } from "lucide-react";
-import Button from "../../components/Button";
+import { PackagePlus, RefreshCw } from "lucide-react";
+import Button, { IconButton } from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
 import FormModal from "../../components/FormModal";
 import { Kotak, Pesan } from "../../components/Kotak";
@@ -149,7 +149,10 @@ export default function RestockPanel({ order, currentUser, onNavigate, onChanged
 
   return (
     <Kotak testId="restock-panel" ikon={PackagePlus} judul="Pending dan restock"
-      kanan={canRequest && <Button kecil testId="restock-open" onClick={openModal} disabled={loading || candidates.length === 0}>Minta restock</Button>}>
+      kanan={<span className="flex items-center gap-1">
+        <IconButton icon={RefreshCw} label="Muat ulang barang Pending" kecil testId="restock-refresh" onClick={load} />
+        {canRequest && <Button kecil testId="restock-open" onClick={openModal} disabled={loading || candidates.length === 0}>Minta restock</Button>}
+      </span>}>
       {!open && <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="restock-error" />}
       <OkNotice message={okMsg} onDismiss={() => setOkMsg("")} testId="restock-success" />
       {loading && <Pesan testId="restock-loading">Memuat barang Pending…</Pesan>}

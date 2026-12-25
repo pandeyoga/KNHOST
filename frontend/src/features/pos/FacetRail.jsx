@@ -147,6 +147,14 @@ function AllFiltersModal({ open, onClose, facets, setFacets, opts, toggle, activ
         </div>
       )}>
       <div className="space-y-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <label className="block"><span className="field-label">Harga dari (Rp)</span>
+            <input data-testid="facet-modal-price-min" type="number" min="0" className="field" value={facets.priceMin} onChange={(e) => setFacets((f) => ({ ...f, priceMin: e.target.value }))} /></label>
+          <label className="block"><span className="field-label">Harga sampai (Rp)</span>
+            <input data-testid="facet-modal-price-max" type="number" min="0" className="field" value={facets.priceMax} onChange={(e) => setFacets((f) => ({ ...f, priceMax: e.target.value }))} /></label>
+          <label className="block"><span className="field-label">Ketersediaan</span>
+            <KNSelect data-testid="facet-modal-availability" className="field" value={facets.availability} onValueChange={(v) => setFacets((f) => ({ ...f, availability: v }))} options={AVAIL_OPTIONS} /></label>
+        </div>
         <FacetGroup label={`Kategori (${opts.categories.length})`} testid="facet-modal-categories">
           <Chips options={opts.categories} selected={facets.categories} onToggle={(v) => toggle("categories", v)} group="m-category" />
         </FacetGroup>
@@ -157,14 +165,6 @@ function AllFiltersModal({ open, onClose, facets, setFacets, opts, toggle, activ
           <Chips options={opts.colors} selected={facets.colors} onToggle={(v) => toggle("colors", v)} group="m-color" hexMap={opts.colorHex} />
         </FacetGroup>
         <DesignFacets opts={opts} facets={facets} toggle={toggle} prefix="m-" />
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <label className="block"><span className="field-label">Harga dari (Rp)</span>
-            <input data-testid="facet-modal-price-min" type="number" min="0" className="field" value={facets.priceMin} onChange={(e) => setFacets((f) => ({ ...f, priceMin: e.target.value }))} /></label>
-          <label className="block"><span className="field-label">Harga sampai (Rp)</span>
-            <input data-testid="facet-modal-price-max" type="number" min="0" className="field" value={facets.priceMax} onChange={(e) => setFacets((f) => ({ ...f, priceMax: e.target.value }))} /></label>
-          <label className="block"><span className="field-label">Ketersediaan</span>
-            <KNSelect data-testid="facet-modal-availability" className="field" value={facets.availability} onValueChange={(v) => setFacets((f) => ({ ...f, availability: v }))} options={AVAIL_OPTIONS} /></label>
-        </div>
       </div>
     </FormModal>
   );
