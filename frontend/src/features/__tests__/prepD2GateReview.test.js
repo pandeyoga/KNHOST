@@ -94,8 +94,8 @@ test("rincian: bukti per roll + terima beralasan memanggil endpoint terima", asy
   await click($("[data-testid='gate-review-open-c1']"));
   const detail = $("[data-testid='gate-review-detail']").textContent;
   expect(detail).toContain("R-001");
-  expect(detail).toContain("-48.0 dBm");
-  expect(detail).toContain("antena 2: -51.0 dBm");
+  expect(detail).toContain("-48,0 dBm");
+  expect(detail).toContain("antena 2: -51,0 dBm");
   expect(detail).toContain(ROLL_STATE.recorded.label);
   expect(detail).toContain(reasonText("CAPTURE_INCOMPLETE"));
   expect(detail).not.toMatch(/CAPTURE_INCOMPLETE|AREA_FROZEN|RECORDED/);

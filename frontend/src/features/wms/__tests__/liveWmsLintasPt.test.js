@@ -13,7 +13,7 @@ import PutawayOrdersPanel from "../PutawayOrdersPanel";
 import OutboundView from "../OutboundView";
 import LoadingCheckPanel from "../LoadingCheckPanel";
 import PickListPanel from "../PickListPanel";
-import StokBertab from "./stokBertab";
+import StokBertab from "../__bantuUji__/stokBertab";
 import CycleCount from "../../inventory/CycleCount";
 import MobileWarehouseApp from "../../mobile/MobileWarehouseApp";
 import InitialRegistration from "../../inventory/registration/InitialRegistration";

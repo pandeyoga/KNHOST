@@ -1,5 +1,6 @@
 // Pelatihan Keuangan 18 Nov (A1 Pesanan sampai Uang Masuk) — temuan uji jalan layar:
 //  • Pemeriksaan muat: Gudang melihat isian & tombol [Override] lalu ditolak 403 (server: izin `wms.approve`).
+//    Izin berangkat hanya untuk roll yang sudah diambil (P1-B), jadi jawaban tiruannya berisi satu roll.
 //  • Rincian pesanan: "Belum ada pengiriman tercatat" tampil selama daftar surat jalan masih dimuat.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -8,7 +9,7 @@ import { setAccessContext } from "../../config/roles";
 
 jest.mock("../../services/apiClient", () => ({
   __esModule: true,
-  default: { get: () => Promise.resolve({ data: {} }), post: () => Promise.resolve({ data: {} }), defaults: { headers: { common: {} } } },
+  default: { get: () => Promise.resolve({ data: { rolls: [{ roll_no: "RL-1" }] } }), post: () => Promise.resolve({ data: {} }), defaults: { headers: { common: {} } } },
   API: "/api",
 }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
