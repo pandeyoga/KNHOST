@@ -52,9 +52,9 @@ export default function PosStartGate({ user, customers = [], initialCity = "", i
   const walkIn = customers.find((c) => c.shared_walk_in);
   return (
     <section className="section-card mb-3" data-testid={`${testPrefix}`}>
-      <div className="section-head">
+      <div className="section-head flex-wrap">
         <h2>Mulai jualan</h2>
-        <span className="text-fs-12 text-kn-text-2">Harga, kredit, dan stok mengikuti lokasi dan pelanggan yang dipilih.</span>
+        <span className="text-fs-12 text-kn-text-2 max-sm:w-full">Harga, kredit, dan stok mengikuti lokasi dan pelanggan yang dipilih.</span>
       </div>
       <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2">
         <div>

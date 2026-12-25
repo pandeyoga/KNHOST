@@ -153,8 +153,8 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
   }
 
   const kolom = [
-    { key: "product_name", header: "Produk", wrap: true, mobile: "title", render: (r) => <b>{r.product_name}</b> },
-    { key: "sku", header: "Kode", mobile: "subtitle", render: (r) => r.sku },
+    { key: "product_name", header: "Produk", wrap: true, className: "min-w-[190px]", mobile: "title", render: (r) => <b>{r.product_name}</b> },
+    { key: "sku", header: "Kode", mobile: "subtitle", lebar: 150, render: (r) => r.sku },
     { key: "category", header: "Kategori", priority: 3, render: (r) => r.category || "—" },
     { key: "base_unit", header: "Satuan", priority: 2 },
     { key: "global_price", header: "Harga global", align: "right", render: (r) => <span data-testid={`pl-global-${r.product_id}`}>{harga(r.global_price)}</span> },

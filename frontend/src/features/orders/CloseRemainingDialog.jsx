@@ -55,8 +55,10 @@ export default function CloseRemainingDialog({ order, onClose, onDone }) {
       {memuat && <EmptyState compact kind="loading" title="Memeriksa pesanan…" testId="close-remaining-loading" />}
         {terhalang && (
           <div className="notice-bar danger mt-2" data-testid="close-remaining-blockers">
-            <span>Sisa belum bisa ditutup:</span>
-            <ul className="mt-1 list-disc pl-4">{(p.blockers || []).map((b, i) => <li key={i}>{b}</li>)}</ul>
+            <div className="min-w-0">
+              <p>Sisa belum bisa ditutup:</p>
+              <ul className="mt-1 list-disc pl-4">{(p.blockers || []).map((b, i) => <li key={i}>{b}</li>)}</ul>
+            </div>
           </div>
         )}
         {p && !terhalang && (

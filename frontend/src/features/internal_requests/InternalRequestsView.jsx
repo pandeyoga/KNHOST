@@ -76,8 +76,9 @@ export default function InternalRequestsView({ currentUser, selectedEntity = "al
     { key: "jumlah", header: "Jumlah", align: "right", render: (r) => (r.items?.length === 1
       ? <QtyDual rolls={r.items[0].qty_rolls} measure={r.items[0].quantity} unit={r.items[0].unit} /> : `${r.items?.length || 0} barang`) },
     { key: "needed_date", header: "Dibutuhkan", render: (r) => (r.needed_date ? formatDate(r.needed_date) : "Tidak ditentukan") },
-    { key: "reason", header: "Alasan", lebar: 170, mobileWrap: true, render: (r) => [r.reason, r.source_order_number && `untuk ${r.source_order_number}`].filter(Boolean).join(", ") },
-    { key: "peminta", header: "Peminta", mobile: "hidden", render: (r) => actorLabel(r.requested_by) },
+    { key: "reason", header: "Alasan", lebar: 190, mobileWrap: true, render: (r) => (<>
+      <span className="block truncate max-sm:whitespace-normal">{[r.reason, r.source_order_number && `untuk ${r.source_order_number}`].filter(Boolean).join(", ") || "—"}</span>
+      <span className="block text-fs-12 text-kn-text-2">oleh {actorLabel(r.requested_by)}</span></>) },
     { key: "sumber", header: "PT sumber", render: (r) => (r.interco_number_buyer
       ? <span data-testid={`pin-ic-${r.id}`}>{r.interco_number_buyer}</span> : r.source_entity_name || "Belum ditentukan") },
     { key: "est_value", header: "Perkiraan", align: "right", mobile: "amount", render: (r) => formatCurrency(r.est_value) },

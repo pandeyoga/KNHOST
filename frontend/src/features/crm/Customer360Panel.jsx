@@ -132,10 +132,10 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
 
       {/* Kepala kartu: nama · PT · status, tombol di sisi kanan; angka di bilah sendiri (tidak menjejali kepala). */}
       <div className="section-card mb-3">
-        <div className="section-head">
+        <div className="section-head max-sm:flex-col max-sm:items-stretch">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="truncate" data-testid="customer-360-name">{data.name}</h2>
+              <h2 className="truncate max-sm:whitespace-normal" data-testid="customer-360-name">{data.name}</h2>
               <SegmentBadge segment={data.segment} />
               {credit && <CreditStatusPill status={credit.status || "active"} testId="customer-360-credit-status" />}
               <DormancyBadge customerId={data.id} />
@@ -145,7 +145,7 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
               {[data.code, data.city].filter(Boolean).join(" · ")}{ptLabel ? ` · PT ${ptLabel}` : ""} · Sales: <b>{data.assigned_sales_name || "—"}</b>
             </p>
           </div>
-          <div className="flex flex-wrap items-center justify-end gap-1.5">
+          <div className="flex flex-wrap items-center justify-end gap-1.5 max-sm:justify-start">
             {receiveBtn}
             {titipanBtn}
             {!isCard && <button data-testid="customer-360-edit" onClick={() => setShowEdit(true)} className="secondary-button btn-sm whitespace-nowrap"><Edit3 size={13} /> Ubah</button>}
