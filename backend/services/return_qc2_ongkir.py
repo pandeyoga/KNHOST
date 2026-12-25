@@ -18,7 +18,8 @@
   dipotong; sisanya dipecah (`"<entri>:<penyelesaian>"`, `split_from`) — `perlu_ditagih` bila penyelesaian ini yang
   terakhir (semua roll diputus; pengembalian memang tidak cukup), selain itu tetap `terbuka` untuk penyelesaian
   berikutnya; penyelesaian terakhir juga mengubah entri `terbuka` lain → `perlu_ditagih`. Pembalikan
-  (`undo_deductions`) mengembalikan perubahan penyelesaian itu: `dipotong` → `terbuka`, bagian pecahan digabung kembali.
+  (`undo_deductions`) mengembalikan perubahan penyelesaian itu: `dipotong` → `terbuka`, bagian pecahan digabung kembali,
+  dan nominalnya mengikuti biaya kiriman SEKARANG (P2-C — biaya bisa sudah diubah sesudah dipotong).
 
 Keputusan "tidak dipotong dua kali": entri `dipotong`/`ditagih` tidak pernah berubah nominal. Biaya kiriman diubah →
 target = bagian baru − Σ yang sudah dipotong/ditagih; target > 0 masuk satu entri yang masih bisa diubah
@@ -27,6 +28,7 @@ target = bagian baru − Σ yang sudah dipotong/ditagih; target > 0 masuk satu e
 satu CAS (`ongkir_rev` + status + ada/tidaknya kunci saga) atas larik utuh.
 """
 import copy
+import inspect
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
@@ -189,10 +191,10 @@ async def undo_deductions(return_id: str, settlement_ids: List[str]) -> None:
     """Pembalikan penyelesaian qc2 (`reverse_all`): setiap entri yang keadaannya ditulis penyelesaian itu (`dipotong`,
     dialihkan ke `perlu_ditagih`, atau bagian sisa `terbuka`) dan belum `ditagih` kembali `terbuka`; bagian pecahan
     digabung ke entri akarnya (`split_from`) sehingga satu (kiriman, retur) kembali satu entri. Yang sudah `ditagih`
-    tetap. Idempoten."""
+    tetap. P2-C — nominal yang terbuka lagi = bagian biaya kiriman sekarang, bukan yang dulu dipotong. Idempoten."""
     sids = set(settlement_ids or [])
 
-    def ubah(ret: Dict[str, Any], entries: List[Dict[str, Any]]) -> Optional[List[Dict[str, Any]]]:
+    async def ubah(ret: Dict[str, Any], entries: List[Dict[str, Any]]) -> Optional[List[Dict[str, Any]]]:
         balik = [e for e in entries if e.get("settlement_id") in sids and e.get("status") in (DIPOTONG, PERLU, TERBUKA)]
         if not balik:
             return None
@@ -211,9 +213,38 @@ async def undo_deductions(return_id: str, settlement_ids: List[str]) -> None:
                 out.append({**bersih, "amount": from_cents(induk[id(e)]), "status": TERBUKA, "settlement_id": ""})
             elif id(e) not in dibalik:
                 out.append(e)
+        for mid, bagian in (await _bagian_kini(ret)).items():
+            if any(e.get("manifest_id") == mid for e in balik):
+                out = _setel(out, mid, bagian)[0]
         return out
 
-    await _tulis(return_id, ubah)
+    ret = await _tulis(return_id, ubah)
+    for mid, bagian in (await _bagian_kini(ret)).items():   # kelebihan potong yang dulu dilaporkan ikut disamakan
+        lebih = from_cents(max(-_setel(ret.get("ongkir_pelanggan") or [], mid, bagian)[1], 0))
+        await db.return_manifests.update_one({"id": mid, "allocations": {"$elemMatch": {"return_id": return_id, "kelebihan": {"$ne": lebih}}}},
+                                             {"$set": {"allocations.$.kelebihan": lebih}})
+
+
+async def _bagian_kini(ret: Dict[str, Any]) -> Dict[str, int]:
+    """{kiriman: bagian biaya yang ditanggung pelanggan retur ini sekarang, dalam sen} dari kiriman yang sudah berbiaya."""
+    out: Dict[str, int] = {}
+    async for m in db.return_manifests.find({"allocations.return_id": ret["id"], "status": {"$ne": "cancelled"}, "cost.rev": {"$gt": 0}},
+                                            {"_id": 0, "id": 1, "allocations": 1}):
+        a = next(x for x in m["allocations"] if x.get("return_id") == ret["id"])
+        out[m["id"]] = to_cents(a.get("amount") or 0) if bearer_of(ret) == "pelanggan" else 0
+    return out
+
+
+def _setel(entries: List[Dict[str, Any]], mid: str, bagian: int, status: str = "") -> Tuple[List[Dict[str, Any]], int]:
+    """Entri kiriman `mid` yang masih bisa diubah dijadikan satu, senilai `bagian` − yang sudah dipotong/ditagih (≤ 0 = dihapus);
+    `status` kosong = tetap. → (larik, nilai itu; negatif = kelebihan potong)."""
+    milik = [e for e in entries if e.get("manifest_id") == mid]
+    target = bagian - sum(to_cents(e.get("amount") or 0) for e in milik if e.get("status") in TETAP)
+    ubahan = [e for e in milik if e.get("status") in UBAH]
+    buang = {id(e) for e in ubahan}
+    pilih = ubahan[0] if ubahan and target > 0 else None
+    return [{**e, "amount": from_cents(target), "status": status or e.get("status")} if e is pilih else e
+            for e in entries if e is pilih or id(e) not in buang], target
 
 
 # ─── Biaya kiriman & antrean tagih ──────────────────────────────────────────────────────────────────────────────────
@@ -227,27 +258,17 @@ async def sync_share(manifest: Dict[str, Any], return_id: str, share: float, *, 
     info = {"kelebihan": 0.0}
 
     def ubah(ret: Dict[str, Any], entries: List[Dict[str, Any]]) -> Optional[List[Dict[str, Any]]]:
-        milik = [e for e in entries if e.get("manifest_id") == mid]
         bagian = to_cents(share) if bearer_of(ret) == "pelanggan" else 0
-        target = bagian - sum(to_cents(e.get("amount") or 0) for e in milik if e.get("status") in TETAP)
-        info["kelebihan"] = from_cents(max(-target, 0))
-        ubahan = [e for e in milik if e.get("status") in UBAH]
-        buang = {id(e) for e in ubahan}
         selesai = not potong or ret.get("status") in UANG_SELESAI
-        if target > 0 and ubahan:
-            pilih = ubahan[0]
-            status = PERLU if selesai else pilih.get("status")   # di bawah kunci langkah lain: status tetap
-            out = [{**e, "amount": from_cents(target), "status": status} if e is pilih else e
-                   for e in entries if e is pilih or id(e) not in buang]
-        elif target > 0:
+        out, target = _setel(entries, mid, bagian, PERLU if selesai else "")   # di bawah kunci langkah lain: status tetap
+        info["kelebihan"] = from_cents(max(-target, 0))
+        if target > 0 and not any(e.get("manifest_id") == mid and e.get("status") in UBAH for e in entries):
             eid = f"{mid}:{return_id}"
             eid = f"{eid}:r{rev}" if any(e.get("id") == eid for e in entries) else eid
             boleh = not selesai and LOCK not in ret
             out = entries + [{"id": eid, "manifest_id": mid, "manifest_number": manifest.get("number", ""),
                               "amount": from_cents(target), "status": TERBUKA if boleh else PERLU, "settlement_id": "",
                               "billed_ref": "", "at": at}]
-        else:
-            out = [e for e in entries if id(e) not in buang]
         return out if out != entries else None
 
     await _tulis(return_id, ubah)
@@ -300,8 +321,7 @@ async def mark_billed(return_id: str, entry_id: str, reference: str, actor: Dict
     return {"id": return_id, "number": doc.get("number", ""), "ongkir_pelanggan": doc.get("ongkir_pelanggan") or []}
 
 
-async def _tulis(return_id: str, ubah: Callable[[Dict[str, Any], List[Dict[str, Any]]],
-                                                Optional[List[Dict[str, Any]]]]) -> Dict[str, Any]:
+async def _tulis(return_id: str, ubah: Callable[[Dict[str, Any], List[Dict[str, Any]]], Any]) -> Dict[str, Any]:
     """SATU penulis `ongkir_pelanggan`: baca → `ubah(retur, salinan larik)` → CAS `ongkir_rev` + status + ada/tidaknya
     kunci saga (keputusan `terbuka` bergantung keduanya). `None` = tanpa perubahan. `updated_at` sengaja tidak disentuh
     (CAS putusan T2 memakainya). Kalah 5× → 409."""
@@ -310,6 +330,8 @@ async def _tulis(return_id: str, ubah: Callable[[Dict[str, Any], List[Dict[str, 
         if not ret:
             raise HTTPException(status_code=404, detail="Retur tidak ditemukan")
         baru = ubah(ret, copy.deepcopy(ret.get("ongkir_pelanggan") or []))
+        if inspect.isawaitable(baru):   # yang membaca dokumen lain dibaca ulang tiap percobaan
+            baru = await baru
         if baru is None:
             return ret
         rev = ret.get("ongkir_rev")

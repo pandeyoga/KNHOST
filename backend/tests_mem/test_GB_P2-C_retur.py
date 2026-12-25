@@ -15,7 +15,7 @@ import pytest
 from core_utils import now_iso
 from pembantu_g6c import NILAI, akun, pesanan
 from pembantu_g6c_mati import _larik, dunia, h_sales, mesin  # noqa: F401  — fixture
-from pembantu_rqc import KSC, balik, buat_qc2, proses_uang, setujui, uid
+from pembantu_rqc import KIRIMAN, KSC, balik, buat_kiriman, buat_qc2, proses_uang, setujui, uid
 
 pytestmark = pytest.mark.anyio
 
@@ -150,3 +150,37 @@ async def test_4_dokumen_yang_sudah_terbit_ditandai_perlu_dibatalkan(klien, kepa
     assert r.status_code == 200, r.text
     [f] = await _dok(db, so)
     assert f["status"] == "batal" and "perlu_diganti" not in f
+
+
+# ═══ 5. Ongkir pelanggan ═════════════════════════════════════════════════════════════════════════════════════════════
+@pytest.mark.parametrize("kini", [60_000, 150_000, None])
+async def test_5_ongkir_mengikuti_biaya_kiriman_terkini(klien, kepala_admin, h_sales, db, dunia, kini):  # noqa: F811
+    """Dipotong 100.000, biayanya diubah (None = pelanggan tidak jadi menanggung), returnya dibalik lalu diproses lagi."""
+    h, so = kepala_admin, await pesanan(db, dunia, bayar=1.0)
+    [r] = await buat_qc2(klien, h_sales, dunia, [{"kode": k} for k in so["kode"]], complaint_code="salah_pesan")
+    ret = r["id"]
+    await setujui(klien, h, ret)
+    m = await buat_kiriman(klien, h, dunia, so["kode"], asal="toko")
+    assert (await klien.post(f"{KIRIMAN}/{m['id']}/dispatch", headers=h, json={})).status_code == 200
+
+    async def biaya(n):
+        x = await klien.put(f"{KIRIMAN}/{m['id']}/cost", headers=h, json={"amount": n, "vat_amount": 0, "pay_account_code": ""})
+        assert x.status_code == 200, x.text
+
+    async def entri():
+        return [(e["status"], e["amount"]) for e in (await db.sales_returns.find_one({"id": ret}))["ongkir_pelanggan"]]
+    await biaya(100_000)
+    putusan = {roll: "refund" for roll in so["roll"]}
+    await _uang(klien, h, dunia, ret, putusan)
+    assert await entri() == [("dipotong", 100_000)]
+    await biaya(kini or 60_000)
+    if kini is None:
+        await db.sales_returns.update_one({"id": ret}, {"$set": {"ongkir_bearer": "kn"}})
+    assert (await balik(klien, h, ret)).status_code == 200
+    harap = kini or 0
+    assert await entri() == ([("terbuka", harap)] if harap else [])
+    assert (await db.return_manifests.find_one({"id": m["id"]}))["allocations"][0]["kelebihan"] == 0
+    awal = await akun(db)
+    await _uang(klien, h, dunia, ret, putusan)
+    assert await entri() == ([("dipotong", harap)] if harap else [])
+    assert round(awal["kas"] - (await akun(db))["kas"], 2) == 2 * NILAI - harap
