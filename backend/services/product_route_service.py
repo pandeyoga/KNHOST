@@ -754,12 +754,14 @@ async def usulan_makloon(prod: Dict[str, Any], partner_id: str, contract_id: str
                          entity_id: str) -> Dict[str, Any]:
     """Usulan rute satu langkah makloon untuk satu varian: `{name, steps}`. Bahan masuk = varian kain dasar spesifikasi yang
     bertahap asal tahap itu (bila ada). Kontrak atau bahan yang tidak lolos aturan rute dikosongkan. Tanpa `process_type`:
-    tahapnya diisi hanya bila satu-satunya tahap yang berakhir di tahap barang ini."""
+    tahapnya diisi hanya bila satu-satunya tahap yang berakhir di tahap barang ini, dimulai dari tahap kain dasarnya bila diketahui."""
     goal = _stage_of(prod, "finished")
     tu = "print" if goal == "pfp" else ("dye" if goal == "pfd" else "")
     meta = await mreg.stage_by_process_type(process_type, entity_id, tu) if process_type else None
     if not process_type:
         pilihan = [o for o in (await step_options(entity_id))["stages"] if o["to_stage"] == goal and o["from_stage"] != goal]
+        dasar = await db.product_templates.find_one({"id": prod.get("base_fabric_template_id") or "-"}, {"_id": 0, "stage": 1}) or {}
+        pilihan = [o for o in pilihan if o["from_stage"] == dr.normalize_stage(dasar.get("stage"))] or pilihan
         meta = await mreg.stage_meta(pilihan[0]["stage_code"], entity_id) if len(pilihan) == 1 else None
     if not meta or meta.get("kind") != "makloon":
         meta = {}

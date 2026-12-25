@@ -19,8 +19,9 @@ async def d(db):
 
 
 async def _kunci(klien, h, od, harga):
-    r = await klien.post(f"/api/special-orders/{od['id']}/lock-price", headers=h, json={"final_unit_price": harga})
-    assert r.status_code == 200, r.text
+    for jalur in ("pic-prices", "lock-price"):   # biaya belum lengkap: harga jualnya diisi petugas dulu
+        r = await klien.post(f"/api/special-orders/{od['id']}/{jalur}", headers=h, json={"unit_price": harga})
+        assert r.status_code == 200, r.text
 
 
 async def _harga(db, od):
@@ -56,7 +57,7 @@ async def test_biaya_masih_belum_lengkap_tidak_menambah_riwayat(klien, kepala_ad
     assert (await realisasi(klien, kepala_admin, od, d)).status_code == 200
     kini = await db.special_orders.find_one({"id": od["id"]}, {"_id": 0})
     assert kini["pricing"]["cost_incomplete"] is True and kini["pricing"]["cost_price"] == 9000
-    assert not any("iaya" in (h.get("note") or "") for h in kini["status_history"])
+    assert not any("dihitung ulang" in (h.get("note") or "") for h in kini["status_history"])
 
 
 async def _diterima(db, mko, *, hasil, status="partial", klaim="pending_approval"):

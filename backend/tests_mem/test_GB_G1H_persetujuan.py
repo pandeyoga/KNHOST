@@ -4,7 +4,6 @@ Dulu harga pemenang ditulis ke PO sesudah PO itu dinilai, tombol Realisasi menye
 halaman PR, dan jenjang kedua Aturan Persetujuan PR tidak pernah dijalankan."""
 import pytest
 
-from core_utils import now_iso
 from pembantu_g1h import KSC, pesanan, tanpa_rujukan_roll, uid
 from pembantu_rqc import larik_bertapis
 from test_GB_G1H_ganti_ke_beli import _kontrak_beli, d  # noqa: F401
@@ -33,7 +32,7 @@ async def _aturan(jenis, *jenjang):
 @pytest.fixture(scope="module")
 async def orang(akun, sesi, db, peran_tanpa_acuan):
     """Dua penyetuju PR jenjang 1, satu jenjang 2, dan satu yang boleh merealisasi tetapi tidak boleh menyetujui PR."""
-    izin = {"purchase_requisition": ["view", "create", "update", "approve", "reject"], "order": ["view"],
+    izin = {"approval": ["view"], "purchase_requisition": ["view", "create", "update", "approve", "reject"], "order": ["view"],
             "od_fulfillment": ["view", "choose_route", "override_default", "realize"], "purchase_order": ["view", "approve", "reject"]}
     satu, dua = await peran_tanpa_acuan(izin, label="Penyetuju Satu"), await peran_tanpa_acuan(izin, label="Penyetuju Dua")
     luar = await peran_tanpa_acuan({**izin, "purchase_requisition": ["view", "create"]}, label="Pengadaan")
@@ -140,7 +139,7 @@ async def test_po_dari_pr_dan_rfq_menjalankan_dua_jenjang(klien, kepala_admin, d
 
 # ═══ 2. Jenjang kedua PR ═════════════════════════════════════════════════════════════════════════════════════════════
 async def _dua_jenjang(orang):
-    await _aturan("purchase_requisition", (25 * JT, [orang["satu"]]), (60 * JT, [orang["dua"]]))
+    await _aturan("purchase_requisition", (25 * JT, [orang["satu"], "admin"]), (60 * JT, [orang["dua"], "admin"]))
 
 
 async def test_pr_dua_jenjang(klien, kepala_admin, db, d, orang):  # noqa: F811

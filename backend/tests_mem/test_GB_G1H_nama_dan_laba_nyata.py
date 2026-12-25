@@ -89,7 +89,7 @@ async def test_laba_nyata_ikut_pemetaan_akun_hpp(klien, kepala_admin, db, d):
     HPP pesanan tetap 1.900.000, laba 600.000. Akun yang hanya menjadi HPP di PT lain (5-1020) tidak ikut."""
     from services import gl_mapping_service as glm
     from services import gl_service as gl
-    from test_GB_G1F_akun_pemetaan import KANDA, _kembalikan, _petakan
+    from test_GB_G1F_akun_pemetaan import KANDA, _akun, _kembalikan, _petakan
     od = await pesanan(db, d, await warna(db, d))
     await _terkirim(db, od, jurnal=(0, 0))
     so = (await db.special_orders.find_one({"id": od["id"]}))["linked_sales_order_id"]
@@ -109,6 +109,7 @@ async def test_laba_nyata_ikut_pemetaan_akun_hpp(klien, kepala_admin, db, d):
     await jurnal(sj[0], 700_000)
     await _petakan(db, "persediaan.hpp", "5-1010", "expense")
     await _petakan(db, "persediaan.hpp", "5-1020", "expense", KANDA)
+    await _akun(db, "5-1020", "expense")   # di KSC akun biasa
     try:
         await jurnal(sj[1], 1_200_000, lain=33_000)
         baru = await db.journal_entries.find_one({"source_type": "shipment_cogs", "source_id": sj[1]})

@@ -99,13 +99,14 @@ async def test_tanpa_rute_ditolak_sebelum_apa_pun_lahir(klien, kepala_admin, db,
 
 @pytest.mark.parametrize("kasus", ["gramasi", "aturan"])
 async def test_data_lain_yang_kurang_juga_diperiksa_dulu(klien, kepala_admin, db, d, rilis, monkeypatch, kasus):
-    """Gramasi kosong (jumlah bahan tidak bisa dihitung) dan aturan pembuatan order makloon diperiksa sebelum SKU dan PR lahir."""
+    """Gramasi kosong (jumlah bahan per kg tidak bisa dihitung) dan aturan pembuatan order makloon diperiksa sebelum SKU dan PR lahir."""
     from fastapi import HTTPException
     from services import makloon_order_service as mko
     w = await _sku_baru(db, d)
     od = await pesanan(db, d, w)
     if kasus == "gramasi":
         await db.products.update_one({"id": w["v"]}, {"$set": {"gramasi": None}})
+        await db.products.update_one({"id": d["m"]}, {"$set": {"base_unit": "kg"}})
     else:
         async def _tolak(*_a, **_k):
             raise HTTPException(status_code=409, detail="Menyimpang dari rantai artikel.")
