@@ -113,7 +113,7 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
       const text = await file.text();
       const res = await axios.post(`${API}/pricelist/import`, { entity_id: entityId, csv_text: text });
       const d = res.data || {};
-      setNotice(`Impor selesai: ${d.applied || 0} harga diterapkan${d.skipped ? `, ${d.skipped} dilewati` : ""}.`);
+      setNotice(`Impor selesai: ${d.applied || 0} harga diterapkan${d.tidak_berubah ? `, ${d.tidak_berubah} tidak berubah` : ""}${d.skipped ? `, ${d.skipped} dilewati` : ""}.`);
       if ((d.errors || []).length) setError(d.errors.slice(0, 5).join(" "));
       load();
     } catch (e) {
