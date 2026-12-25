@@ -157,3 +157,73 @@ async def test_2_acak_kirim_retur_balik(klien, db, dunia, benih):
         elif await t.sisa() > 1:
             await t.bayar()
         await t.cocok()
+
+
+# ═══ 3. Harga khusus ═════════════════════════════════════════════════════════════════════════════════════════════════
+async def _checkout(klien, h, siap, *harga):  # noqa: F811
+    """Satu barang di beberapa baris (40 yard, 50 yard, …), `harga` = harga khusus yang diminta baris itu."""
+    r = await _pg._pesan(klien, h, siap["a"], siap["pid"], 0, allow_backorder=True, confirm_mixed_lot=True, items=[
+        {"product_id": siap["pid"], "quantity": 40 + 10 * n, "unit": "yard", **({"requested_price": x, "special_price_reason": "langganan"} if x else {})}
+        for n, x in enumerate(harga)])
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def _putus(klien, h, oid, entri, keputusan="approve"):  # noqa: F811
+    return await klien.post(f"/api/sales-orders/{oid}/approvals/{entri['id']}/decide", headers=h, json={"decision": keputusan, "notes": "uji"})
+
+
+def _khusus(so, status="pending"):
+    return [p for p in so["pending_approvals"] if p["type"] == "special_price" and p["status"] == status]
+
+
+@pytest.mark.parametrize("harga", [(0, 7_000), (6_000, 7_000), (6_000, 0, 7_000)])
+async def test_3_harga_khusus_di_baris_yang_memintanya(klien, db, h, siap, tanpa_qc, harga):
+    so = await _checkout(klien, h, siap, *harga)
+    normal = so["items"][0]["normal_price"] if so["items"][0].get("normal_price") else so["items"][0]["price"]
+    entri = _khusus(so)
+    assert [(p["requested_price"], p["item_index"]) for p in entri] == [(x, n) for n, x in enumerate(harga) if x], entri
+    assert len({p["product_name"] for p in entri}) == len(entri)   # yang memutuskan bisa membedakan barisnya
+    for p in reversed(entri):
+        r = await _putus(klien, h, so["id"], p)
+        assert r.status_code == 200, r.text
+    kini = await db.sales_orders.find_one({"id": so["id"]})
+    assert [i["price"] for i in kini["items"]] == [x or normal for x in harga]
+    assert kini["total_amount"] == sum((40 + 10 * n) * (x or normal) for n, x in enumerate(harga))
+
+
+async def test_3_ajukan_lagi_hanya_menggantikan_baris_yang_sama(klien, db, h, siap, tanpa_qc):
+    so = await _checkout(klien, h, siap, 6_000, 7_000)
+    satu, dua = _khusus(so)
+    assert (await _putus(klien, h, so["id"], satu, "reject")).status_code == 200
+    url = f"/api/sales-orders/{so['id']}/request-special-price"
+    r = await klien.post(url, headers=h, json={"product_id": siap["pid"], "requested_price": 6_500, "reason": "nego"})
+    assert r.status_code == 400 and "Pilih dulu barisnya" in r.text, r.text      # barisnya tidak ditebak
+    r = await klien.post(url, headers=h, json={"item_index": 1, "requested_price": 7_500, "reason": "nego"})
+    assert r.status_code == 200, r.text
+    kini = await db.sales_orders.find_one({"id": so["id"]})
+    assert [p["requested_price"] for p in _khusus(kini)] == [7_500] and [p["id"] for p in _khusus(kini, "rejected")] == [satu["id"]]
+    r = await klien.post(url, headers=h, json={"item_index": 0, "requested_price": 6_500, "reason": "nego"})
+    kini = await db.sales_orders.find_one({"id": so["id"]})
+    assert {p["requested_price"] for p in _khusus(kini)} == {6_500, 7_500} and not _khusus(kini, "rejected")
+
+
+async def test_3_server_mati_sebelum_pengajuannya_dipasang(klien, db, h, siap, tanpa_qc, monkeypatch):
+    """Pelanjut menyusulkan keduanya, masing-masing di barisnya. Niat lama tanpa `baris`: baris pertama, seperti dulu."""
+    from services import sales_order_niat as sn, so_special_price_service as sps
+    asli = sps.attach_checkout_requests
+
+    class Mati(BaseException):
+        pass
+
+    async def mati(*_a, **_k):
+        raise Mati
+    monkeypatch.setattr(sps, "attach_checkout_requests", mati)
+    with pytest.raises(BaseException):
+        await _checkout(klien, h, siap, 6_000, 7_000)
+    monkeypatch.setattr(sps, "attach_checkout_requests", asli)
+    n = await db["niat_transaksi"].find_one({"jenis": "sales_order", "gl_status": "pending"}, sort=[("created_at", -1)])
+    for _ in range(2):   # ditekan dua kali tidak menggandakan
+        await sn.lanjutkan_pesanan(n, {"id": "u", "name": "Penyapu"})
+    so = await db.sales_orders.find_one({"id": n["doc_id"]})
+    assert [(p["requested_price"], p["item_index"]) for p in _khusus(so)] == [(6_000, 0), (7_000, 1)]

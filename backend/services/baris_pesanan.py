@@ -43,6 +43,15 @@ def tanda(items: List[Dict[str, Any]], item: Dict[str, Any]) -> Dict[str, str]:
     return {"line_id": next(lid for lid, it in rk.kunci_baris(items) if it is item)}
 
 
+def cari(items: List[Dict[str, Any]], product_id: Any, line_id: Any = "", index: Optional[int] = None) -> Optional[int]:
+    """Urutan baris yang dituju di `items`: menurut id barisnya, lalu menurut `index` bila barangnya cocok, lalu baris pertama barang itu
+    (data lama, atau barisnya sudah berubah). None = barangnya tidak ada."""
+    isi = [(n, lid, bool(it.get("is_sample"))) for n, (lid, it) in enumerate(rk.kunci_baris(items)) if it.get("product_id") == product_id]
+    calon = [n for n, lid, _ in isi if line_id and lid == line_id] + [n for n, _, _ in isi if n == index] + \
+        [n for n, _, _ in sorted(isi, key=lambda x: x[2])]
+    return calon[0] if calon else None
+
+
 def baris(order: Dict[str, Any], product_id: Any) -> List[Tuple[str, Dict[str, Any]]]:
     """[(id baris, baris)] barang itu yang stoknya dicadangkan. Baris sample tidak ikut: panjangnya dipotong tugasnya sendiri."""
     semua = [(lid, it) for lid, it in rk.kunci_baris(order.get("items") or []) if it.get("product_id") == product_id]

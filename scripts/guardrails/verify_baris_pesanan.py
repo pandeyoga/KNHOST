@@ -7,10 +7,14 @@ KELAS CACAT YANG DICEGAH:
    kali. Yang mengambil harga lewat `_order_item_for` menagih kiriman baris kedua dengan harga baris pertama.
 2. Pesanan memegang roll dengan dua cara: seluruhnya (`reserved_ref`), atau sebagian panjangnya (`length_reservations`). Fungsi yang
    melepas dan hanya membaca cara pertama meninggalkan panjang yang terkunci selamanya.
+3. (P2-C) Retur menghabiskan baris menurut urutannya, jadi roll dari baris kedua dikreditkan dengan harga baris pertama. Harga khusus
+   mencari baris pertama yang barangnya sama, jadi permintaan baris kedua mengubah harga baris pertama.
 
 APA YANG DIPERIKSA (statik, `ast`) di `backend/routers/**` dan `backend/services/**`:
 * isian `x["reserved_qty"]` / `x["backorder_qty"]` hanya dari `services/baris_pesanan.py` atau fungsi di `PENULIS` (beserta alasannya);
 * `_order_item_for` hanya dipakai fungsi di `PEMBACA`; yang lain memakai `gl_service.porsi_kiriman` atau `baris_pesanan.nilai_kiriman`;
+* fungsi yang membaca harga per baris (`baris_berlaku`) juga membaca baris asal tiap roll (`baris_roll`), kecuali yang ada di `HARGA`;
+* urutan baris tidak dicari dengan `next(… enumerate(…) if product_id == …)`. Pakai `baris_pesanan.cari`;
 * fungsi yang melepas roll menurut `reserved_ref.id` juga menyebut `length_reservations`, `pending_cuts`, atau `reservation_id`, kecuali
   yang ada di `ROLL_UTUH`.
 Pengecualian yang tidak lagi terpakai = merah.
@@ -54,6 +58,10 @@ ROLL_UTUH: Dict[str, str] = {
     "services/return_service.py::_pindah_pt": _PINDAH, "services/roll_service.py::receive_wh_transfer_rolls": _PINDAH,
     "services/roll_service.py::release_transfer_rolls": _PINDAH,
 }
+HARGA: Dict[str, str] = {
+    "services/harga_berlaku.py::harga_banyak": "pesanan yang berisi barang kembar dibaca lewat `harga_pesanan`",
+    "services/return_replacement_service.py::obligation": "roll memakai `harga_item`; ini hanya batas atas untuk retur tanpa roll",
+}
 PENDING = {"bo"}   # nama variabel baris Pending itu sendiri (`order["backorders"]`), bukan baris barangnya
 SEBAGIAN = ("length_reservations", "pending_cuts", "reservation_id")
 
@@ -78,6 +86,17 @@ def _menulis_angka(isi: List[ast.AST]) -> bool:
                for t in tuju for x in (t.elts if isinstance(t, ast.Tuple) else [t]))
 
 
+def _mencari_urutan(isi: List[ast.AST]) -> bool:
+    """`next(… for n, it in enumerate(…) if it["product_id"] == …)` tanpa menyebut id baris atau id item pesanan khusus."""
+    for n in isi:
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "next" and n.args and isinstance(n.args[0], ast.GeneratorExp):
+            g = n.args[0].generators[0]
+            syarat = " ".join(ast.unparse(x) for x in g.ifs)
+            if ast.unparse(g.iter).startswith("enumerate(") and "product_id" in syarat and "line_id" not in syarat and "item_id" not in syarat:
+                return True
+    return False
+
+
 def _melepas(isi: List[ast.AST]) -> bool:
     for n in isi:
         kw = {k.arg: ast.unparse(k.value) for k in n.keywords} if isinstance(n, ast.Call) else {}
@@ -99,6 +118,9 @@ def pindai(sumber: str, rel: str) -> Tuple[List[str], set]:
                 (rel != PINTU and _menulis_angka(isi), PENULIS, "menulis jumlah dicadangkan atau Pending sendiri. Pakai `services/baris_pesanan.py`."),
                 ("_order_item_for" in nama, PEMBACA, "mencari baris pesanan lewat barangnya. Pakai `gl_service.porsi_kiriman` atau "
                                                      "`baris_pesanan.nilai_kiriman`."),
+                ("baris_berlaku" in nama and "baris_roll" not in nama, HARGA,
+                 "membaca harga per baris tanpa melihat roll itu dikirim di baris mana. Pakai `baris_pesanan.baris_roll`."),
+                (rel != PINTU and _mencari_urutan(isi), {}, "mencari urutan baris lewat barangnya. Pakai `baris_pesanan.cari`."),
                 (_melepas(isi) and not any(s in teks for s in SEBAGIAN), ROLL_UTUH,
                  "melepas roll tanpa melihat roll yang dipesan sebagian (`length_reservations`). Pakai `roll_service.release_order_rolls` "
                  "atau `lepas_reservasi`.")):
@@ -118,7 +140,7 @@ def main() -> int:
         pakai |= terpakai
         for s in salah:
             g.add(s)
-    for k in sorted({*PENULIS, *PEMBACA, *ROLL_UTUH} - pakai):
+    for k in sorted({*PENULIS, *PEMBACA, *HARGA, *ROLL_UTUH} - pakai):
         g.add(f"pengecualian {k} tidak terpakai lagi. Hapus.")
     return g.finish()
 
@@ -134,6 +156,14 @@ def self_test() -> int:
         ("baris Pending itu sendiri", "def f(bo, n):\n    bo['backorder_qty'] = n\n", "services/x.py", False),
         ("hanya membaca", "def f(it):\n    return it['reserved_qty'] == it['backorder_qty']\n", "services/x.py", False),
         ("harga lewat barangnya", "def f(o, s):\n    return gl._order_item_for(o, s['product_id'])['price']\n", "services/x.py", True),
+        ("harga baris tanpa asal rollnya", "async def f(r, o):\n    per = hb.baris_berlaku(o)\n    return ambil(per[r['product_id']], r['qty'])\n",
+         "services/x.py", True),
+        ("harga baris menurut asal rollnya", "async def f(r, o):\n    per, asal = hb.baris_berlaku(o), await baris_pesanan.baris_roll(o)\n"
+         "    return ambil(per, r, asal)\n", "services/x.py", False),
+        ("urutan baris lewat barangnya", "def f(o, p):\n    return next(((i, x) for i, x in enumerate(o['items']) if x.get('product_id') == p), None)\n",
+         "services/x.py", True),
+        ("urutan baris lewat id item", "def f(o, p):\n    return next(i for i, x in enumerate(o['items']) if x['special_order_item_id'] == p)\n",
+         "services/x.py", False),
         ("melepas roll utuh saja", f"async def f(r, o):\n{lepas}", "services/x.py", True),
         ("melepas keduanya", f"async def f(r, o):\n    for p in await pending_cuts(o):\n        await potong(p)\n{lepas}", "services/x.py", False),
         ("transfer beralasan", f"async def release_transfer_rolls(r, o):\n{lepas}", "services/roll_service.py", False),

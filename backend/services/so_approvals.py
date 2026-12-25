@@ -67,10 +67,12 @@ RESUBMITTABLE_TYPES = {"special_price", "kredit", "pembayaran_sampel"}
 
 def _resubmit_key(p: Dict[str, Any]) -> tuple:
     """Kunci "pengajuan yang sama": harga khusus per produk (dan per item Pesanan Khusus — UAT 24 Okt P2.2: dua item
-    OD ber-SKU sama adalah dua baris nego berbeda), kredit per tipe."""
+    OD ber-SKU sama adalah dua baris nego berbeda; P2-C: juga barang yang sama di dua baris pesanan biasa, `line_id`),
+    kredit per tipe."""
     if p.get("type") != "special_price":
         return (p.get("type"), None, None)
-    return (p.get("type"), p.get("product_id"), p.get("special_order_item_id") or "")
+    baris = p.get("line_id") or ""   # baris pertama = tanpa id, sama dengan pengajuan lama
+    return (p.get("type"), p.get("product_id"), p.get("special_order_item_id") or (baris if baris != p.get("product_id") else ""))
 
 
 def _mark_superseded(p: Dict[str, Any], by_id: str) -> None:

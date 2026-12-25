@@ -25,7 +25,7 @@ from core_utils import new_id, now_iso, safe_doc, strip_cost_fields, DEFAULT_ENT
 from entity_scope import entity_ctx, resolve_scope_ids
 from services import owner_scope   # G1-E — PT + cakupan pemilik satu pintu
 from schemas import SoSpecialPriceRequest, SoCreditApprovalRequest, SoApprovalDecision, LotApprovalIn
-from services import pintu_status, so_approvals, storage_service as storage
+from services import baris_pesanan, pintu_status, so_approvals, storage_service as storage
 from services.config_service import compute_order_pricing
 from services.doc_events import catat_tingkat
 from services.pesanan_tuntas import kunci_pesanan
@@ -123,20 +123,19 @@ async def _alloc_sig(order_id: str, item: Dict[str, Any]) -> str:
 
 
 def _line_index(items: List[Dict[str, Any]], product_id: str, od_item_id: str = "",
-                index_hint: Optional[int] = None) -> Optional[int]:
+                index_hint: Optional[int] = None, line_id: str = "") -> Optional[int]:
     """UAT 24 Okt (P2.2) — baris SO yang dituju: item Pesanan Khusus (`special_order_item_id`) bila ada — dua item OD
-    ber-SKU sama tidak lagi tertukar — lalu petunjuk indeks (bila produknya cocok), baru produk pertama."""
+    ber-SKU sama tidak lagi tertukar — selain itu `baris_pesanan.cari` (id baris, petunjuk indeks, baru produk pertama)."""
     if od_item_id:
         return next((i for i, it in enumerate(items) if it.get("special_order_item_id") == od_item_id
                      and (not product_id or it.get("product_id") == product_id)), None)
-    if index_hint is not None and 0 <= index_hint < len(items) and items[index_hint].get("product_id") == product_id:
-        return index_hint
-    return next((i for i, it in enumerate(items) if it.get("product_id") == product_id), None)
+    return baris_pesanan.cari(items, product_id, line_id, index_hint)
 
 
 async def _special_price_target(order_id: str, items: List[Dict[str, Any]], entry: Dict[str, Any]) -> int:
     """Baris yang dituju approval harga — dicari lewat produk (bukan posisi array) + versi alokasi."""
-    idx = _line_index(items, entry.get("product_id"), entry.get("special_order_item_id") or "", entry.get("item_index"))
+    idx = _line_index(items, entry.get("product_id"), entry.get("special_order_item_id") or "", entry.get("item_index"),
+                      entry.get("line_id") or "")
     if idx is None:
         raise HTTPException(status_code=409, detail="Produk pengajuan harga sudah tidak ada di pesanan — tolak lalu ajukan ulang.")
     if entry.get("alloc_sig") and entry["alloc_sig"] != await _alloc_sig(order_id, items[idx]):
@@ -162,7 +161,9 @@ async def request_special_price(order_id: str, payload: SoSpecialPriceRequest, r
     if sid:
         idx = _line_index(items, payload.product_id or "", sid)
     elif idx is None and payload.product_id:
-        idx = next((i for i, it in enumerate(items) if it.get("product_id") == payload.product_id), None)
+        if baris_pesanan.kembar(order, payload.product_id):   # P2-C — jangan menebak barisnya
+            raise HTTPException(status_code=400, detail="Barang ini ada di beberapa baris pesanan. Pilih dulu barisnya.")
+        idx = _line_index(items, payload.product_id)
     if idx is None or idx < 0 or idx >= len(items):
         raise HTTPException(status_code=400, detail="Item tidak ditemukan pada pesanan.")
     item = items[idx]
@@ -227,10 +228,14 @@ async def _catat_pengajuan_harga(order_id: str, pra: Dict[str, Any], actor: Dict
     kunci = claimed[_saga.LOCK]["token"]
     try:
         order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
+        ikat = baris_pesanan.tanda(order["items"], order["items"][_idx])   # P2-C — barang yang sama di beberapa baris: sebut barisnya
+        nama = item.get("product_name")
+        if ikat:
+            nama = f"{nama} (baris {_idx + 1}, {float(item.get('quantity') or 0):g} {item.get('unit') or ''})".replace(" )", ")")
         entry = so_approvals.make_approval(
             "special_price", required_role="manager", reason=(pra.get("reason") or "").strip(),
             requested_by=actor.get("name", ""), requested_by_id=actor.get("id", ""), ref_id=pra["id"],
-            product_id=pid, product_name=item.get("product_name"),
+            product_id=pid, product_name=nama, **ikat,
             normal_price=float(item.get("price", 0) or 0), requested_price=float(pra.get("requested_price") or 0),
             alloc_sig=await _alloc_sig(order_id, item), item_index=_idx,
             special_order_item_id=item.get("special_order_item_id", ""))
@@ -239,8 +244,7 @@ async def _catat_pengajuan_harga(order_id: str, pra: Dict[str, Any], actor: Dict
                      order_discount_percent=float(order.get("order_discount_percent") or 0))
         pa = list(order.get("pending_approvals") or [])
         stale = [p for p in pa if p.get("type") == "special_price" and p.get("status") == "pending"
-                 and p.get("product_id") == pid
-                 and (p.get("special_order_item_id") or "") == (item.get("special_order_item_id") or "")]
+                 and so_approvals._resubmit_key(p) == so_approvals._resubmit_key(entry)]
         for p in stale:
             p.update({"status": "superseded", "superseded_by": entry["id"], "decided_at": now_iso()})
         if stale:
