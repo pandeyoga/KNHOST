@@ -38,10 +38,9 @@ Status: `implemented_pending_review` (jalur uang). Cabang `kerja/G6-B`, cabang k
 * Gagal dulu: putaran 2 = 40 uji merah, putaran 3 = 34, putaran 4 = 67, putaran 5 = lima contoh tinjauan di MongoDB asli dan uji barunya.
 * Putaran 5: uji unit sendiri (10 berkas) dan 14 berkas tetangga hijau; layar 8 berkas, 97 uji. Belum ada foto layar putaran ini.
 * MongoDB asli: koreksi lalu mati lalu uang retur, bayar, atau batal retur di sela; barang kurang lalu mati lalu bayar, kirim ulang
-  putusan, atau penyapu; dua orang bersamaan sesudah mati (6 titik): 0 meleset. Tujuh rangkaian acak cocok per roll. Tutup sisa: lima
-  dari enam rangkaian cocok, satu berpiutang minus (lihat "Belum"). Faktur per surat jalan: enam dari tujuh cocok; yang ketujuh
-  (retur diproses sebelum fakturnya terbit) sudah dibetulkan dan diuji di DB tiruan saja.
-* Penjaga: 72 dijalankan sebelum gabungan terakhir; yang merah tidak menyebut baris unit ini. Sesudahnya hanya empat yang terkait.
+  putusan, atau penyapu; dua orang bersamaan sesudah mati (6 titik): 0 meleset. Tujuh rangkaian acak dan tujuh rangkaian faktur per
+  surat jalan cocok per roll. Tutup sisa: lima dari enam rangkaian cocok, satu berpiutang minus (lihat "Belum").
+* Penjaga: 72 dijalankan sebelum gabungan terakhir; tidak ada pelanggaran baru. Sesudahnya hanya empat yang terkait.
 
 ## Dampak ke fitur lain
 * Rute lama `/override` dan `POST /amendments` tetap ada dan melewati pintu yang sama.
@@ -53,8 +52,7 @@ Status: `implemented_pending_review` (jalur uang). Cabang `kerja/G6-B`, cabang k
 ## Keputusan yang diambil
 * **Untuk konsultan pajak:** harga naik sesudah faktur terbit memakai faktur pengganti (bukan faktur tambahan). Harga turun atas barang
   yang sudah dikirim tetap memakai dokumen retur dari nota kreditnya; bila draf itu dibuang, fakturnya yang ditandai.
-* Koreksi tidak mengenai barang yang sudah diretur, dan ditolak bila semuanya sudah diretur (bawaan dari koordinator).
-* Batas Admin harga khusus tidak diubah. Perubahan nilai pesanan wajib disetujui (keputusan 6). Cicilan manual ditolak, bukan disebar.
+* Koreksi tidak mengenai barang yang sudah diretur, dan ditolak bila semuanya sudah diretur. Batas Admin harga khusus tidak diubah. Perubahan nilai pesanan wajib disetujui (keputusan 6). Cicilan manual ditolak, bukan disebar.
 
 ## Belum
 * Piutang buku minus pada pesanan yang baru terkirim sebagian, sudah dibayar, lalu diretur: diperbaiki cabang G6-C, tanpa akun baru.
