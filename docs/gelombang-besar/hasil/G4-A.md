@@ -18,18 +18,16 @@ Status: `implemented_pending_review` (jalur uang dan stok). Cabang `kerja/G4-A`;
 ## Putaran 2 dan 3 (temuan peninjau)
 * **Truk tidak terkunci lagi**: surat jalan dicocokkan per kiriman, dan kiriman yang belum ada barangnya bisa dikeluarkan dari perjalanan.
 * **Gagal kirim bisa ganti truk, hari, atau kurir** dengan surat jalan yang sama; truk pertama tetap tercatat gagal dan tetap berongkir, juga bila
-  surat jalannya dibatalkan atau barangnya jadi diambil sendiri. **Kurang muat disebut** barang dan rollnya; sisanya kembali ke papan.
-* **Dua gudang di satu truk** menerbitkan bagiannya masing-masing. **Tab "Picking & Trip" dilebur ke Rencana kirim**.
+  surat jalannya dibatalkan atau barangnya jadi diambil sendiri. **Kurang muat disebut**; dua gudang di satu truk menerbitkan bagiannya masing-masing.
 * **Sopir melihat seluas PT** (keputusan pemilik 2 Sep 2026); `logistik.sopir_hanya_tugasnya` (bawaan mati) mempersempitnya. Di kedua keadaan sopir
-  hanya mengubah kirimannya sendiri dan tidak melihat harga atau biaya ekspedisi.
-* **Menagih ongkir dan membatalkannya tahan mati** sampai draf faktur pajaknya; yang terhenti diteruskan penyapu atau tombol Selesaikan.
+  hanya mengubah kirimannya sendiri tanpa melihat harga. **Menagih ongkir dan membatalkannya tahan mati** (penyapu atau tombol Selesaikan).
 
 ## Putaran 4
 * **Membatalkan pesanan ikut menarik tagihan ongkir truk yang gagal** dalam satu langkah; ongkirnya tetap biaya kita dan uang muka kembali utuh
   menjadi titipan. Bila ongkirnya sudah dibayar atau faktur pajaknya terbit, pembatalan ditolak dan layar menyebut nota, kwitansi, dan langkahnya.
-* **Uang muka tidak lagi dibalik dua kali** saat pesanan dibatalkan sesudah surat jalannya dibatalkan (`gl_service.reverse_order_journals`).
-* **Rincian pesanan dan kiriman** menyebut yang sudah diterima, di jalan, gagal, dan belum berangkat; jumlahnya sama dengan pesanan. Papan "Dalam
-  perjalanan" hanya menghitung truk yang sedang jalan.
+* **Uang muka pesanan batal**: jurnalnya tidak lagi dibalik dua kali sesudah surat jalannya dibatalkan, dan uangnya tidak hilang dari titipan bila
+  server mati tepat sebelum saldo titipan bertambah (keduanya juga terjadi tanpa ongkir).
+* **Rincian pesanan dan kiriman** menyebut yang diterima, di jalan, gagal, dan belum berangkat; jumlahnya = pesanan. Papan hanya menghitung truk yang jalan.
 * **Kiriman tanpa perjalanan** (biasa, gagal, gagal lalu diambil sendiri) dicatat ongkirnya dari rincian pengirimannya, komputer dan HP Gudang.
 * **Laba nyata** juga dikurangi ongkir pelanggan yang belum ditagih, dengan keterangannya. **Baris ongkir** menyebut nomor dan tanggal truknya.
 * **Balasan pintu tulis pengiriman** memakai penyaring pintu bacanya; dijaga `verify_scope_guard`.
@@ -46,18 +44,17 @@ Status: `implemented_pending_review` (jalur uang dan stok). Cabang `kerja/G4-A`;
 ## Keputusan yang diambil (bawaan, bisa diubah)
 * Tarif PPN ongkir hanya dari pengaturan, bawaan tanpa PPN. Sakelar penagihan ongkir per PT bawaan **mati**.
 * "Faktur sudah terbit" = faktur pajak terbit, faktur ditandatangani, atau pesanan sudah dibayar; ongkir sesudahnya menjadi nota tersendiri.
-* Batal surat jalan ditolak bila sedang di jalan atau diterima, ada retur, faktur pajaknya terbit, pembayarannya menunjuk surat itu, atau
-  periodenya sudah ditutup, atau harganya sudah dikoreksi lewat nota kredit yang mengurangi piutang surat itu.
+* Batal surat jalan ditolak bila sudah jalan atau diterima, ada retur, faktur pajaknya terbit, sudah dibayar atau dikreditkan, atau periodenya ditutup.
 * Pembatalan pesanan: uang yang masuk sesudah ongkirnya ditagih dianggap membayarnya; uang muka yang masuk sebelumnya tidak menghalangi.
 * Baris gagal kirim di papan tetap satu baris: truk berikutnya membawa yang gagal (surat jalan sama) dan sisanya (surat jalan baru).
 * Pesanan sample tidak dipecah; roll yang dipilih tidak dipotong. Tiap nomor surat jalan = satu baris tagihan dengan jatuh tempo sendiri.
 
 ## Bukti uji
-* Putaran 3, uji ditulis dulu: 42 dari 47 merah di salinan kode lama (41 karena sebab yang dituju), semuanya hijau di kode baru. Pohon gabungan: 153 uji server dan
-  48 uji layar lulus. Proses dimatikan di tiap tulisan (MongoDB asli, sebelum penggabungan terakhir): tagih 27, batal tagih 17, terbit 1–18 dan 60–73, batal 20–31, kirim ulang 12.
-* Peramban 1366 dan 390 px sampai berhasil: ubah kiriman, kirim ulang sampai berangkat, kode serah terima, ongkir truk gagal, Selesaikan tagihan.
+* Putaran 4, uji ditulis dulu dan merah di kode lama. Kode baru: 397 uji server dan 116 uji layar lulus. MongoDB asli, proses dimatikan di tiap tulisan:
+  batal pesanan 47 titik; tagih 23 dan batal tagih 17 dari 49 titik yang belum diuji peninjau; dua orang sekaligus 16 kali. Semuanya pulih.
+* Peramban 1366 dan 390 px: ubah kiriman, kirim ulang, serah terima, ongkir truk gagal, bagian kiriman, ongkir tanpa perjalanan sampai tersimpan.
 
 ## Belum
-* Perjalanan tanpa surat jalan terlihat semua petugas gudang (sengaja longgar). Laporan Profitabilitas tetap marjin kotor: tidak ada baris per pesanan.
-* Umur piutang tanggal lampau tidak menampilkan surat jalan yang dibatalkan sesudah tanggal itu.
+* Perjalanan tanpa surat jalan terlihat semua petugas gudang (sengaja longgar). Laporan Profitabilitas tetap marjin kotor. Umur piutang tanggal
+  lampau tidak menampilkan surat jalan yang dibatalkan sesudah tanggal itu.
 * Sesudah semua barang pesanan ber-surat jalan, tanggal perjalanan dan cara kirimnya baru bisa diganti bila surat jalannya dibatalkan dulu.
