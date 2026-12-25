@@ -59,6 +59,10 @@ test("ringkasan tampil dengan angka dari API", async () => {
 test("pengguna sales tidak melihat saringan Sales", async () => {
   await mount(<CustomerMovementView currentUser={{ role: "sales" }} selectedEntity="all" />);
   expect(q("movement-filter-sales")).toBeNull();
+  const tampilan = q("movement-tampilan");   // saringan status milik daftar toko
+  await act(async () => { tampilan.value = "toko"; tampilan.dispatchEvent(new Event("change", { bubbles: true })); });
+  await flush();
+  expect(q("movement-filter-sales")).toBeNull();
   expect(q("movement-filter-status")).not.toBeNull();
   expect(mockGet.mock.calls.some(([u]) => u.endsWith("/sales-users"))).toBe(false);
 });

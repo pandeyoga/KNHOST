@@ -168,7 +168,7 @@ export default function IntercoChargesPanel({ entityId = "", allowedEntityIds = 
           <KNSelect data-testid="icc-status-filter" aria-label="Status" className="field sm:w-52" value={status} options={PILIHAN_STATUS} onValueChange={(v) => { setStatus(v); setPage(1); }} />
         </ListToolbar>
         {msg && <div className="notice-bar success" role="status" data-testid="icc-msg"><span className="text-fs-12">{msg}</span></div>}
-        <ResponsiveTable testId="icc-table" what="tagihan antar-PT" loading={state === "loading"} error={state === "error" ? `Tagihan antar-PT gagal dimuat. ${err}`.trim() : null} onRetry={load}
+        <ResponsiveTable testId="icc-table" stickyActions what="tagihan antar-PT" loading={state === "loading"} error={state === "error" ? `Tagihan antar-PT gagal dimuat. ${err}`.trim() : null} onRetry={load}
           filtered={Boolean(status || cari.trim())} onReset={() => { setStatus(""); setCari(""); setPage(1); }} empty="Belum ada tagihan insentif antar-PT." activeKey={focusId || undefined}
           rows={items} rowTestId={(c) => `charge-row-${c.id}`} columns={KOLOM_TAGIHAN} actions={(c) => {
             const alasan = alasanLunas(c, { canSettle, allowed: allowedEntityIds });

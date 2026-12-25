@@ -104,7 +104,7 @@ function sediakan({ harga = HARGA, daftar = HAPUS_LIST } = {}) {
     if (url === "/api/bs/penghapusan/hx") return Promise.reject({ response: { status: 404, data: { detail: { code: "PENGHAPUSAN_TIDAK_DITEMUKAN", message: "Pengajuan hapus tidak ditemukan." } } } });
     if (url === "/api/bs/stok") return Promise.resolve(amplop([KARUNG1, ROLL]));
     if (url === "/api/customers") return Promise.resolve({ data: [{ id: "c1", name: "Toko Bima" }] });
-    if (url === "/api/customers/c1/grade-rules") return Promise.resolve({ data: { rule: { accept_bs: false } } });
+    if (url === "/api/customers/c1/grade-rules") return Promise.resolve({ data: { rule: { min_grade: "", accept_bs: false } } });
     if (url === "/api/enums") return Promise.resolve({ data: {} });
     return Promise.resolve({ data: {} });
   });
