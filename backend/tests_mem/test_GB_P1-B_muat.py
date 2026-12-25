@@ -284,3 +284,15 @@ async def test_potongan_sample_kiriman_lain_tidak_menahan(db, d):
     await db.wms_tasks.insert_one(dict(t))
     assert await pending_handoffs(oid) == ["R-POTONG"] == await pending_handoffs(oid, r2) == await pending_handoffs(oid, "", t["id"])
     assert await pending_handoffs(oid, r1) == [] == await pending_handoffs(oid, "", "tugas_lain")
+
+
+async def test_pesanan_satu_kiriman_tidak_menulis_kolom_tanpa_nama(klien, db, d):
+    """MongoDB asli menolak nama kolom kosong (DB uji menerimanya): izin dan cek muat pesanan yang tidak dipecah dulu gagal disimpan."""
+    a = await barang(db, d, "Katun Muat Utuh", rol=(25, 25))
+    await _tanpa_label(db, a)
+    so = await pesan(klien, db, d, [(a, 50)])
+    await ambil_semua(klien, db, d, so["id"])
+    lc = await _izinkan(klien, d, so)
+    kini = await so_kini(db, so["id"])
+    assert lc["rencana_ids"] == [] and not kini.get("loading_checks_kiriman") and kini["loading_checks"][d["wid"]]["result"] == "override"
+    assert (await _berangkat(klien, d, so)).status_code == 200

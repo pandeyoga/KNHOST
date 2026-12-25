@@ -336,7 +336,7 @@ def _manifest(rolls: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 def _kiriman_di(rolls: List[Dict[str, Any]], rencana_id: str = "") -> List[str]:
     """Kiriman yang rollnya ikut dinilai ([] bila pesanannya tidak dipecah)."""
-    return sorted({r["rencana_id"] for r in rolls} | {rencana_id} - {""})
+    return sorted(({r["rencana_id"] for r in rolls} | {rencana_id}) - {""})
 
 
 async def warehouse_policy(warehouse_id: Optional[str]) -> str:

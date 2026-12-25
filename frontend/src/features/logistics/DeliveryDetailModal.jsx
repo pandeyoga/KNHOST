@@ -249,7 +249,7 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
 
 function Field({ label, k, type = "text", edit, setEdit, editable, d }) {
   return (
-    <div className="grid gap-1"><label className="field-label">{label}</label>
+    <div className="grid content-start gap-1"><label className="field-label">{label}</label>
       {editable ? (type === "date"
         ? <KNDatePicker data-testid={`logistics-edit-${k}`} value={edit[k] ?? d[k] ?? ""} onChange={(v) => setEdit({ ...edit, [k]: v })} placeholder="Pilih tanggal" />
         : <input data-testid={`logistics-edit-${k}`} type={type} className="form-input" value={edit[k] ?? d[k] ?? ""} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} />)
