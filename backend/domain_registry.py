@@ -1278,11 +1278,12 @@ def apply_normalization(doc: Dict[str, Any]) -> Dict[str, Any]:
 
     Dipakai router & migrasi supaya penyimpanan SELALU memakai nilai enum resmi
     (mis. "Woven" -> "woven", "c" -> "BS"). Field yang tidak ada dibiarkan.
-    G3-C — `lebar` yang ditulis dalam cm (150, "150 cm") disimpan dalam meter (1,5), dari jalur masuk mana pun.
+    G3-C — `lebar` yang ditulis dalam cm (150, "150 cm") disimpan dalam meter (1,5), dari jalur masuk mana pun. Yang di luar batas
+    dibiarkan apa adanya: sesudah dijadikan meter, 16000 akan terbaca sebagai 160 cm dan lolos `validate_product`.
     """
-    if doc.get("lebar") not in (None, "", 0):
+    if doc.get("lebar") not in (None, "", 0) and lebar_wajar(doc["lebar"]):
         from services.uom_service import lebar_meter
-        doc["lebar"] = lebar_meter(doc["lebar"]) or doc["lebar"]
+        doc["lebar"] = lebar_meter(doc["lebar"])
     if "stage" in doc and str(doc.get("stage") or "").strip():
         norm = normalize_stage(doc["stage"])
         if norm:

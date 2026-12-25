@@ -178,7 +178,8 @@ async def test_dua_bagian_tidak_saling_menyentuh(klien, uji, db):
 
 async def test_isian_gabungan_menyimpan_foto_di_bagiannya(klien, uji, db):
     """Akun yang memegang kedua bagian mengirim semuanya sekaligus: foto kain tetap milik bagian warna, foto baru masuk bagian cacat."""
-    spk = await _spk(klien, uji["a"], "g3cu-r11")
+    spk = await _spk(klien, uji["admin"], "g3cu-r11")
+    await db.inspections.update_one({"id": spk["id"]}, {"$set": {"kind": "production_order", "md_only": False}})
     _ok(await _isi(klien, uji["admin"], spk, "g3cu-r11", grade="A", photos=[foto("c1")]))
     _ok(await _isi(klien, uji["admin"], spk, "g3cu-r11", part="md_quality", color_result="sesuai", photos=[foto("k1")]))
     ln = _baris(_ok(await _isi(klien, uji["admin"], spk, "g3cu-r11", part="", grade="A", color_result="sesuai", handfeel_result="sesuai",

@@ -378,6 +378,7 @@ async def import_products(
         # G3-C — kolom ukuran yang kosong di berkas tidak menghapus ukuran yang sudah tercatat.
         kosong = {f for f, keys in _KOLOM_UKURAN if not any(str(row.get(k) or "").strip() for k in keys)}
         update = {**existing, **{k: v for k, v in product_data.items() if k not in kosong}}
+        _dr.stamp_domain_defaults(update, source="import_csv")   # kelengkapannya dinilai dari hasil gabungan, bukan dari barisnya saja
         if existing.get('media'):
             update['image'] = existing.get('image', '')
         try:
