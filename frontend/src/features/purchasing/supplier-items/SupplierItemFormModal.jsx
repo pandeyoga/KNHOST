@@ -2,7 +2,7 @@
  * SupplierItemFormModal (FASE E) — tambah/ubah satu barang pemasok: kode dan nama versi pemasok, barang kita, isi satuannya (E-03).
  */
 import MoneyInput from "../../../components/MoneyInput";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { PackageSearch } from "lucide-react";
 import Button from "../../../components/Button";
 import { apiErrorText } from "../../../utils/apiError";
@@ -16,6 +16,8 @@ import useDomainEnums from "../../../hooks/useDomainEnums";
 import ProductSelect from "../../../components/ProductSelect";
 import { useBarangDikenal } from "../../../hooks/useKatalog";
 import { angkaKirim } from "../../../utils/isianTertutup";
+import { useSaatBuka } from "../../../hooks/useSaatBuka";
+import { parseDecimal, teksBaku } from "../../../utils/decimalInput";
 
 export default function SupplierItemFormModal({
   editing, suppliers, selectedEntity, onClose, onSaved,
@@ -32,8 +34,7 @@ export default function SupplierItemFormModal({
   const [ownPattern, setOwnPattern] = useState(false);
   const [labelPattern, setLabelPattern] = useState(DEFAULT_LABEL_PATTERN);
 
-  useEffect(() => {
-    if (!editing) return;
+  useSaatBuka(editing?.id, () => {
     setOwnPattern(Boolean(editing.label_pattern));
     setLabelPattern(editing.label_pattern || DEFAULT_LABEL_PATTERN);
     setForm({
@@ -45,23 +46,23 @@ export default function SupplierItemFormModal({
       supplier_color_code: editing.supplier_color_code || "",
       internal_color_code: editing.internal_color_code || "",
       supplier_uom: editing.supplier_uom || "",
-      conv_factor: String(editing.conv_factor ?? "1"),
-      last_price: String(editing.last_price ?? ""),
-      moq: String(editing.moq ?? ""),
+      conv_factor: teksBaku(editing.conv_factor ?? "1"),
+      last_price: teksBaku(editing.last_price ?? ""),
+      moq: teksBaku(editing.moq ?? ""),
       lead_time_days: String(editing.lead_time_days ?? ""),
       expected_grade: editing.expected_grade || "",
       barcode: editing.barcode || "",
       notes: editing.notes || "",
       status: editing.status || "active",
     });
-  }, [editing]);
+  });
 
   const set = (k, v) => setForm((p) => ({ ...p, [k]: v }));
   const [barang, ingatBarang] = useBarangDikenal([form.product_id]);   // G5-D — barang dicari di server
   const product = barang.find((p) => p.id === form.product_id) || null;
   const baseUnit = product?.base_unit || "";
   const convPreview = useMemo(() => {
-    const f = parseFloat(form.conv_factor);
+    const f = parseDecimal(form.conv_factor);
     if (!f || !baseUnit) return "";
     const uom = form.supplier_uom || baseUnit;
     return `1 ${uom} = ${f} ${baseUnit}`;
@@ -71,7 +72,7 @@ export default function SupplierItemFormModal({
     if (!form.supplier_id) { setErr("Pilih pemasoknya dulu."); return; }
     if (!form.product_id) { setErr("Pilih barang kita dulu."); return; }
     if (!form.supplier_sku.trim()) { setErr("Isi kode barang dari pemasok."); return; }
-    if (!(parseFloat(form.conv_factor) > 0)) { setErr("Isi satuan harus lebih dari 0."); return; }
+    if (!(parseDecimal(form.conv_factor) > 0)) { setErr("Isi satuan harus lebih dari 0."); return; }
     setBusy(true); setErr("");
     const body = {
       supplier_id: form.supplier_id,
@@ -82,9 +83,9 @@ export default function SupplierItemFormModal({
       supplier_color_code: (form.supplier_color_code || "").trim(),
       internal_color_code: (form.internal_color_code || "").trim(),
       supplier_uom: form.supplier_uom.trim(),
-      conv_factor: parseFloat(form.conv_factor),
+      conv_factor: parseDecimal(form.conv_factor),
       last_price: angkaKirim(form.last_price),
-      moq: parseFloat(form.moq) || 0,
+      moq: parseDecimal(form.moq) || 0,
       lead_time_days: parseInt(form.lead_time_days, 10) || 0,
       expected_grade: form.expected_grade,
       barcode: form.barcode.trim(),

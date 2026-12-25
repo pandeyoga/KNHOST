@@ -20,6 +20,7 @@ import apiErrorText from "../../../utils/apiError";
 import { formatCurrency, isMasked } from "../../../utils/formatters";
 import { adaNilai, angkaKirim } from "../../../utils/isianTertutup";
 import { Angka, Bagian, Isian } from "../daftarBagian";
+import { parseDecimal, teksBaku } from "../../../utils/decimalInput";
 
 const TYPE_OPTS = [
   { value: "makloon", label: "Ongkos makloon" },
@@ -66,22 +67,22 @@ export default function ContractFormModal({ contract, selectedEntity, onClose, o
     product_name: contract?.product_name || "",
     input_product_id: contract?.input_product_id || "",
     tariff_basis: contract?.tariff_basis || "meter",
-    tariff_rate: String(contract?.tariff_rate ?? ""),
+    tariff_rate: teksBaku(contract?.tariff_rate ?? ""),
     tariff_formula: contract?.tariff_formula || "",
     tariff_qty_source: contract?.tariff_qty_source || "output",
-    ppi: String(contract?.ppi ?? ""),
+    ppi: teksBaku(contract?.ppi ?? ""),
     min_charge: String(contract?.min_charge ?? ""),
-    shrinkage_pct: String(contract?.shrinkage_pct ?? ""),
-    tolerance_pct: contract?.tolerance_pct == null ? "" : String(contract.tolerance_pct),
-    yield_factor: String(contract?.yield_factor ?? ""),
-    byproduct_pct: String(contract?.byproduct_pct ?? ""),
-    moq: String(contract?.moq ?? ""),
+    shrinkage_pct: teksBaku(contract?.shrinkage_pct ?? ""),
+    tolerance_pct: contract?.tolerance_pct == null ? "" : teksBaku(contract.tolerance_pct),
+    yield_factor: teksBaku(contract?.yield_factor ?? ""),
+    byproduct_pct: teksBaku(contract?.byproduct_pct ?? ""),
+    moq: teksBaku(contract?.moq ?? ""),
     lead_time_days: String(contract?.lead_time_days ?? ""),
     valid_from: contract?.valid_from || "",
     valid_to: contract?.valid_to || "",
     status: contract?.status || "active",
     notes: contract?.notes || "",
-    aux_fees: (contract?.aux_fees || []).map((a) => ({ ...a, amount: String(a.amount ?? "") })),
+    aux_fees: (contract?.aux_fees || []).map((a) => ({ ...a, amount: teksBaku(a.amount ?? "") })),
   }));
   const set = (patch) => setF((p) => ({ ...p, ...patch }));
 
@@ -111,12 +112,12 @@ export default function ContractFormModal({ contract, selectedEntity, onClose, o
     }
     try {
       const res = await tariffPreview({
-        product_id: f.product_id, qty: parseFloat(simQty) || 0,
-        tariff_basis: f.tariff_basis, tariff_rate: parseFloat(f.tariff_rate) || 0,
-        tariff_formula: f.tariff_formula, min_charge: parseFloat(f.min_charge) || 0,
-        ppi: parseFloat(f.ppi) || 0, colors: 1, repeats: 1,
+        product_id: f.product_id, qty: parseDecimal(simQty) || 0,
+        tariff_basis: f.tariff_basis, tariff_rate: parseDecimal(f.tariff_rate) || 0,
+        tariff_formula: f.tariff_formula, min_charge: parseDecimal(f.min_charge) || 0,
+        ppi: parseDecimal(f.ppi) || 0, colors: 1, repeats: 1,
         aux_fees: (f.aux_fees || []).filter((a) => adaNilai(a.amount))
-          .map((a) => ({ ...a, amount: parseFloat(a.amount) || 0 })),
+          .map((a) => ({ ...a, amount: parseDecimal(a.amount) || 0 })),
       });
       setSim(res);
     } catch (e) { setErr(apiErrorText(e, "Hitungan belum bisa dicoba.")); }
@@ -133,11 +134,11 @@ export default function ContractFormModal({ contract, selectedEntity, onClose, o
       product_id: f.product_id, input_product_id: f.input_product_id,
       tariff_basis: f.tariff_basis, tariff_rate: angkaKirim(f.tariff_rate),
       tariff_formula: f.tariff_formula, tariff_qty_source: f.tariff_qty_source,
-      ppi: parseFloat(f.ppi) || 0, min_charge: angkaKirim(f.min_charge),
-      shrinkage_pct: parseFloat(f.shrinkage_pct) || 0,
-      yield_factor: parseFloat(f.yield_factor) || 0,
-      byproduct_pct: parseFloat(f.byproduct_pct) || 0,
-      moq: parseFloat(f.moq) || 0, lead_time_days: parseInt(f.lead_time_days, 10) || 0,
+      ppi: parseDecimal(f.ppi) || 0, min_charge: angkaKirim(f.min_charge),
+      shrinkage_pct: parseDecimal(f.shrinkage_pct) || 0,
+      yield_factor: parseDecimal(f.yield_factor) || 0,
+      byproduct_pct: parseDecimal(f.byproduct_pct) || 0,
+      moq: parseDecimal(f.moq) || 0, lead_time_days: parseInt(f.lead_time_days, 10) || 0,
       valid_from: f.valid_from, valid_to: f.valid_to, status: f.status, notes: f.notes,
       // Baris yang jumlahnya tidak tampil tetap ikut (tanpa jumlah); `line_id` = pengenal baris dari server.
       aux_fees: (f.aux_fees || []).filter((a) => adaNilai(a.amount))
@@ -145,7 +146,7 @@ export default function ContractFormModal({ contract, selectedEntity, onClose, o
                        basis: a.basis || "lumpsum", amount: angkaKirim(a.amount) })),
       entity_id: selectedEntity && selectedEntity !== "all" ? selectedEntity : "",
     };
-    if (f.tolerance_pct !== "") body.tolerance_pct = parseFloat(f.tolerance_pct);
+    if (f.tolerance_pct !== "") body.tolerance_pct = parseDecimal(f.tolerance_pct);
     try {
       if (isEdit) await patchContract(contract.id, body);
       else await createContract(body);

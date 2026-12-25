@@ -87,10 +87,15 @@ export default function CreditOverridesPanel({ currentUser }) {
       setConfirm(null); setBuka(null);
       setNotice(`Izin kredit ${row.customer_name} ${decision === "approve" ? "disetujui" : "ditolak"}.`);
       load();
+      return { ok: true };
     } catch (e) {
-      setConfirm(null); setBuka(null);
-      await load();   // G2-C — sudah diputus lewat pesanannya atau orang lain: daftar terbaru tampil bersama pesannya
-      setError(apiErrorText(e, "Gagal memproses keputusan."));
+      const error = apiErrorText(e, "Gagal memproses keputusan.");
+      if (e?.response?.status === 409) {   // G2-C — sudah diputus lewat pesanannya atau orang lain: daftar terbaru tampil bersama pesannya
+        setConfirm(null); setBuka(null);
+        await load();
+        setError(error);
+      }
+      return { ok: false, error };   // P1-D — galat lain tampil di dalam jendelanya, alasannya tetap
     }
   }
   const cRow = confirm?.row;

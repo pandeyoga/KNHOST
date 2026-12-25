@@ -220,7 +220,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
     }
     let qty = maxShip;
     if (partial) {
-      qty = parseDecimal(String(shipQty || ""));
+      qty = parseDecimal(shipQty);
       if (!qty || qty <= 0 || qty > maxShip + 0.01) {
         setError(`Jumlah kirim harus antara 1 dan ${formatQty(maxShip)} ${selectedTask.unit || ""}.`);
         return;

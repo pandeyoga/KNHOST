@@ -26,6 +26,9 @@ import MoneyInput from "../../components/MoneyInput";
 import { REASON_MIN_LENGTH } from "../../services/confirmService";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency } from "../../utils/formatters";
+import { useSaatBuka } from "../../hooks/useSaatBuka";
+import DecimalInput from "../../components/DecimalInput";
+import { parseDecimal, teksBaku } from "../../utils/decimalInput";
 
 export const TEKS_BERLAKU = "Tarif berlaku untuk pesanan yang dibuat sesudah disimpan; pesanan lama memakai tarif saat pesanan dibuat.";
 export const TEKS_PITA_DASAR = "Pita hanya dipakai bila dasar pengali harga PT ini = Selisih dari harga acuan.";
@@ -40,9 +43,8 @@ const SUMBER = [
 ];
 const CARA = [{ value: "ikut_pita", label: "Ikut cara harga" }, { value: "pengali_tetap", label: "Pengali tetap" }];
 
-/** "3,5" / "3.5" / 3.5 → 3.5; kosong/tidak sah → NaN. */
-export const angka = (v) => (v === "" || v === null || v === undefined ? NaN : Number(String(v).replace(",", ".")));
-const teksAngka = (v) => (v === null || v === undefined ? "" : String(v).replace(".", ","));
+/** Teks atau angka → angka; kosong atau tidak sah → NaN. */
+export const angka = (v) => (v === "" || v === null || v === undefined ? NaN : parseDecimal(v));
 
 /** Galat isian tarif & batas margin ("" = sah). */
 export function periksaTarif(jumlah, batas) {
@@ -53,12 +55,12 @@ export function periksaTarif(jumlah, batas) {
 }
 
 function pitaDari(rows) {
-  return (rows || []).map((r) => ({ sampai: r.sampai_pct === null || r.sampai_pct === undefined ? null : teksAngka(r.sampai_pct),
-    pengali: teksAngka(r.pengali) }));
+  return (rows || []).map((r) => ({ sampai: r.sampai_pct === null || r.sampai_pct === undefined ? null : teksBaku(r.sampai_pct),
+    pengali: teksBaku(r.pengali) }));
 }
 function sumberDari(rows) {
   const ada = Object.fromEntries((rows || []).map((r) => [r.sumber, r]));
-  return Object.fromEntries(SUMBER.map((s) => [s.key, { cara: ada[s.key]?.cara || "ikut_pita", pengali: teksAngka(ada[s.key]?.pengali ?? 1) }]));
+  return Object.fromEntries(SUMBER.map((s) => [s.key, { cara: ada[s.key]?.cara || "ikut_pita", pengali: teksBaku(ada[s.key]?.pengali ?? 1) }]));
 }
 
 /** Pita & aturan asal harga khusus satu artikel (null = ikut PT). */
@@ -82,11 +84,11 @@ function PengaliKhusus({ pita, setPita, sumber, setSumber, terkunci, petunjukPit
             <div key={i} className="flex flex-wrap items-center gap-2 text-fs-13">
               {r.sampai === null ? <span className="w-[210px] text-kn-text-2">Selebihnya</span> : (
                 <label className="flex w-[210px] items-center gap-1">Sampai
-                  <input className="field w-20 text-right" inputMode="decimal" data-testid={`rate-form-band-limit-${i}`}
-                    value={r.sampai} onChange={(e) => ubahPita(i, { sampai: e.target.value })} aria-label="Sampai selisih (%)" />
+                  <DecimalInput className="field w-20 text-right" data-testid={`rate-form-band-limit-${i}`}
+                    value={r.sampai} onChange={(v) => ubahPita(i, { sampai: v })} aria-label="Sampai selisih (%)" />
                   % di bawah acuan</label>)}
-              <label className="flex items-center gap-1">× <input className="field w-20 text-right" inputMode="decimal"
-                data-testid={`rate-form-band-factor-${i}`} value={r.pengali} onChange={(e) => ubahPita(i, { pengali: e.target.value })}
+              <label className="flex items-center gap-1">× <DecimalInput className="field w-20 text-right"
+                data-testid={`rate-form-band-factor-${i}`} value={r.pengali} onChange={(v) => ubahPita(i, { pengali: v })}
                 aria-label="Pengali komisi" /></label>
               {r.sampai !== null && (
                 <button type="button" className="icon-button" aria-label="Hapus pita" data-testid={`rate-form-band-remove-${i}`}
@@ -111,9 +113,9 @@ function PengaliKhusus({ pita, setPita, sumber, setSumber, terkunci, petunjukPit
               <div className="w-[170px]"><KNSelect data-testid={`rate-form-source-cara-${s.key}`} className="field" value={sumber[s.key].cara}
                 options={CARA} onValueChange={(v) => v && setSumber({ ...sumber, [s.key]: { ...sumber[s.key], cara: v } })} /></div>
               {sumber[s.key].cara === "pengali_tetap" && (
-                <label className="flex items-center gap-1">× <input className="field w-20 text-right" inputMode="decimal"
+                <label className="flex items-center gap-1">× <DecimalInput className="field w-20 text-right"
                   data-testid={`rate-form-source-factor-${s.key}`} value={sumber[s.key].pengali} aria-label={`Pengali tetap ${s.label}`}
-                  onChange={(e) => setSumber({ ...sumber, [s.key]: { ...sumber[s.key], pengali: e.target.value } })} /></label>)}
+                  onChange={(v) => setSumber({ ...sumber, [s.key]: { ...sumber[s.key], pengali: v } })} /></label>)}
             </div>
           ))}
         </div>
@@ -148,8 +150,8 @@ export default function RateFormModal({ sasaran, entityId, pt, bawaanBatas, semu
   /** Isi awal untuk lingkup `l`: tarif yang ada bila lingkupnya sama (diubah di tempat), selain itu isian baru. */
   const isiAwal = (l) => {
     const r = ada && l === lingkupAda ? sasaran.rate : null;
-    setJumlah(r ? String(r.per_unit_amount ?? 0) : "");
-    setBatas(r ? String(r.margin_cap_pct ?? 0) : bawaanBatas === null || bawaanBatas === undefined ? "" : String(bawaanBatas));
+    setJumlah(r ? teksBaku(r.per_unit_amount ?? 0) : "");
+    setBatas(r ? teksBaku(r.margin_cap_pct ?? 0) : bawaanBatas === null || bawaanBatas === undefined ? "" : teksBaku(bawaanBatas));
     setPita(null); setSumber(null); setErr(""); setKhusus("");
     const no = muatKe.current + 1;
     muatKe.current = no;
@@ -172,13 +174,12 @@ export default function RateFormModal({ sasaran, entityId, pt, bawaanBatas, semu
   };
   // Pop-up ditutup: jawaban muat yang masih berjalan tidak boleh mengisi pop-up berikutnya.
   useEffect(() => { if (!sasaran) muatKe.current += 1; }, [sasaran]);
-  useEffect(() => {
-    if (!sasaran) return;
+  useSaatBuka(sasaran && [sasaran.tingkat, sasaran.category, sasaran.template_id, sasaran.product_id, sasaran.nama].join("|"), () => {
     // R16 — tarif Semua PT dilihat dari satu PT: bawaan "PT ini"; "Semua PT" harus dipilih sendiri.
     const l = semuaPtSaja ? "semua_pt" : "pt";
     setLingkup(l);
     isiAwal(l);
-  }, [sasaran]); // eslint-disable-line react-hooks/exhaustive-deps
+  });
 
   if (!sasaran) return null;
   const ubah = ada && lingkup === lingkupAda;     // ubah tarif yang ada di tempat
@@ -247,8 +248,8 @@ export default function RateFormModal({ sasaran, entityId, pt, bawaanBatas, semu
             <MoneyInput id="rate-form-amount" testId="rate-form-amount" className="field" value={jumlah} onChange={setJumlah} />
             {ikut && <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="rate-form-inherit">{ikut}</p>}</div>
           <div><label className="field-label" htmlFor="rate-form-margin">Batas margin (%) <span className="req">*</span></label>
-            <input id="rate-form-margin" className="field text-right" inputMode="decimal" data-testid="rate-form-margin" value={batas}
-              onChange={(e) => setBatas(e.target.value)} />
+            <DecimalInput id="rate-form-margin" className="field text-right" data-testid="rate-form-margin" value={batas}
+              onChange={setBatas} />
             <p className="mt-1 text-fs-12 text-kn-text-2">Komisi satu baris paling banyak persen ini dari margin barisnya. 0 = tidak dibatasi.</p></div>
         </div>
         {artikel && <PengaliKhusus pita={pita} setPita={setPita} sumber={sumber} setSumber={setSumber} terkunci={khusus}
@@ -285,8 +286,8 @@ export function BulkRateModal({ ids, entityId, pt, onClose, onSaved }) {
           <div><label className="field-label" htmlFor="rates-bulk-amount">Tarif (Rp per satuan dasar) <span className="req">*</span></label>
             <MoneyInput id="rates-bulk-amount" testId="rates-bulk-amount" className="field" value={jumlah} onChange={setJumlah} /></div>
           <div><label className="field-label" htmlFor="rates-bulk-margin">Batas margin (%)</label>
-            <input id="rates-bulk-margin" className="field text-right" inputMode="decimal" data-testid="rates-bulk-margin" value={batas}
-              onChange={(e) => setBatas(e.target.value)} />
+            <DecimalInput id="rates-bulk-margin" className="field text-right" data-testid="rates-bulk-margin" value={batas}
+              onChange={setBatas} />
             <p className="mt-1 text-fs-12 text-kn-text-2">Kosong = batas tarif yang ada tidak diubah; tarif baru memakai bawaan PT.</p></div>
         </div>
         <div><label className="field-label" htmlFor="rates-bulk-reason">Alasan perubahan <span className="req">*</span></label>

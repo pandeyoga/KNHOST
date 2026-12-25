@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Plus, ScanLine, Undo2 } from "lucide-react";
 import { KNSelect } from "../../../components/KNSelect";
+import DecimalInput from "../../../components/DecimalInput";
 import useDomainEnums from "../../../hooks/useDomainEnums";
 import { ErrorBox, inputCls } from "./GrnBits";
 import { errText, grnApi } from "./grnApi";
@@ -40,7 +41,7 @@ function CountLine({ grn, ln, rolls, gradeOptions, run, canCount }) {
           <p className="text-fs-12 text-kn-text-2">{t.po_number || `${t.mko_number || ""} langkah ${t.step_seq || ""}`} · {t.sku} · satuan {t.unit}</p>
         </div>
         <p data-testid={`grn-count-total-${ln.line_no}`} className="text-right text-fs-12 font-bold tabular-nums">
-          {ln.counted?.rolls || 0} roll<span className="block text-fs-12 font-semibold text-kn-action">{ln.counted?.qty || 0} {t.unit}</span>
+          {ln.counted?.rolls || 0} roll<span className="block text-fs-12 font-semibold text-kn-action">{formatQty(ln.counted?.qty || 0)} {t.unit}</span>
         </p>
       </div>
       {(ln.expected_rolls || []).length > 0 && (
@@ -59,14 +60,14 @@ function CountLine({ grn, ln, rolls, gradeOptions, run, canCount }) {
             tanpa breakpoint → ±50px per kolom di HP, placeholder terpotong). */}
         <div className={`grid grid-cols-2 items-end gap-2 sm:grid-cols-3 ${{ 4: "lg:grid-cols-4", 5: "lg:grid-cols-5", 6: "lg:grid-cols-6" }[cols]}`}>
           {showLen && <label><span className="field-label">{sisa ? "Qty sisa" : `Panjang (${lenUnit})`}</span>
-            <input data-testid={`grn-count-length-${ln.line_no}`} type="number" className={inputCls} placeholder={sisa ? "Qty sisa (mis. kg)" : `Panjang (${lenUnit})`} value={m.length} onChange={(e) => setM({ ...m, length: e.target.value })} /></label>}
+            <DecimalInput data-testid={`grn-count-length-${ln.line_no}`} className={inputCls} placeholder={sisa ? "Qty sisa (mis. kg)" : `Panjang (${lenUnit})`} value={m.length} onChange={(v) => setM({ ...m, length: v })} /></label>}
           {!sisa && unitChoices.length > 1 && (
             <label><span className="field-label">Satuan panjang</span>
               <KNSelect data-testid={`grn-count-unit-${ln.line_no}`} value={lenUnit} onValueChange={setLenUnit} searchable={false}
                 options={unitChoices.map((u) => ({ value: u, label: u === t.unit ? `${u} (SJ/PO)` : `${u} (stok)` }))} /></label>
           )}
           <label><span className="field-label">Berat (kg)</span>
-            <input data-testid={`grn-count-kg-${ln.line_no}`} type="number" className={inputCls} placeholder="0" value={m.weight_kg} onChange={(e) => setM({ ...m, weight_kg: e.target.value })} /></label>
+            <DecimalInput data-testid={`grn-count-kg-${ln.line_no}`} className={inputCls} placeholder="0" value={m.weight_kg} onChange={(v) => setM({ ...m, weight_kg: v })} /></label>
           <label><span className="field-label">{sisa ? "Lot (opsional)" : "Lot"}</span>
             <input data-testid={`grn-count-lot-${ln.line_no}`} className={inputCls} value={m.lot} onChange={(e) => setM({ ...m, lot: e.target.value })} /></label>
           <label><span className="field-label">Grade</span>

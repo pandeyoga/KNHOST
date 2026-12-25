@@ -15,7 +15,10 @@
  * Pemisah antar roll: baris baru, titik koma, koma yang DIIKUTI spasi ("55, 48"), atau spasi di antara dua angka
  * ("55 48"). Koma TANPA spasi = koma desimal ("52,5"); titik juga diterima ("52.5"). Layar menampilkan hasil
  * ("3 roll · 157,5 yard") supaya "55,48" yang dimaksud dua roll langsung terlihat sebagai satu roll 55,48.
+ * "45.125" ditolak: di layar ini titik berarti ribuan (`utils/decimalInput`), tetapi roll 45 ribu yard hampir pasti salah ketik.
  */
+import { parseDecimal } from "../../../utils/decimalInput";
+
 //: Batas roll satu dokumen = batas server (`manual_receipt_service.MAKS_ROLL`, batas cetak label per dokumen).
 export const MAKS_ROLL = 500;
 
@@ -31,7 +34,7 @@ const KATA_SATUAN = /(\d)\s*(yards?|yds?|meters?|mtr|m)(?![a-z])/gi;
 const KATA_ROLL = /(\d)\s*(rolls?|rol)\s*(?=[x*])/gi;
 const kanonik = (u) => SATUAN[String(u || "").trim().toLowerCase()] || String(u || "").trim().toLowerCase();
 
-const nilai = (t) => Number(t.replace(",", "."));
+const nilai = (t) => parseDecimal(t);
 const gagal = (error) => ({ lengths: [], error });
 const terlaluBanyak = () => gagal(`Satu dokumen paling banyak ${MAKS_ROLL} roll — pecah jadi dua dokumen.`);
 
@@ -39,6 +42,7 @@ const terlaluBanyak = () => gagal(`Satu dokumen paling banyak ${MAKS_ROLL} roll 
 function periksa(t) {
   if (/^-/.test(t)) return `Panjang roll tidak boleh negatif (tertulis "${t}").`;
   if (!ANGKA.test(t)) return `"${t}" bukan panjang yang sah — ${CONTOH}.`;
+  if (/^[1-9]\d{0,2}\.\d{3}$/.test(t)) return `"${t}" bisa dibaca dua arti. Tulis ${t.replace(".", ",")} atau ${t.replace(".", "")}.`;
   if (!(nilai(t) > 0)) return `Panjang roll harus lebih dari 0 (tertulis "${t}").`;
   return "";
 }

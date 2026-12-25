@@ -57,7 +57,7 @@ STATUSES = ("draft", "confirmed", "shipped", "received", "invoiced", "settled",
             "returned", "disputed", "cancelled")
 STATUS_LABEL = {
     "draft": "Draf",
-    "confirmed": "Dikonfirmasi",
+    "confirmed": "Terkonfirmasi",
     "shipped": "Dikirim",
     "received": "Diterima",
     "invoiced": "Difakturkan",

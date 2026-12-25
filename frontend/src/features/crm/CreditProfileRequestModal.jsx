@@ -9,7 +9,7 @@
  * "cukup satu orang" melihat tombol kedua "Ajukan & setujui" (konfirmasi menyebut pelanggan, PT, plafon baru).
  * Galat server tampil di dalam pop-up (INV-UI-03); isian pengguna tidak dihapus.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Loader2, ShieldCheck, Send } from "lucide-react";
 import FormModal from "../../components/FormModal";
 import FormSection from "../../components/FormSection";
@@ -21,8 +21,9 @@ import useIntentKey from "../../hooks/useIntentKey";
 import { moneyPost } from "../../utils/moneyRequest";
 import { apiErrorText } from "../../utils/apiError";
 import { askConfirm } from "../../services/confirmService";
-import { parseDecimal } from "../../utils/decimalInput";
+import { parseDecimal, teksBaku } from "../../utils/decimalInput";
 import { formatCurrency } from "../../utils/formatters";
+import { useSaatBuka } from "../../hooks/useSaatBuka";
 import { CREDIT_STATUS_OPTIONS, LIMIT_MODE_OPTIONS, confirmSummary } from "./creditProfileUi";
 import {
   FIELD_WORD, PenaltyRuleFields, RULE_MODE_OPTIONS, formFromRule, normRule, numbersFromForm, ruleFromForm,
@@ -64,14 +65,14 @@ export default function CreditProfileRequestModal({ open, data, canApprove, onCl
   const aju = useIntentKey("aju-kredit");
   const putus = useIntentKey("putus-kredit");
 
-  useEffect(() => {
-    if (!open) return;
+  // Diisi saat dibuka (dan saat datanya baru selesai dimuat), bukan setiap data pelanggan segar sendiri.
+  useSaatBuka(open && (data ? "siap" : "menunggu"), () => {
     setF(base);
-    setLimitText(base.credit_limit === null ? "" : String(base.credit_limit));
+    setLimitText(base.credit_limit === null ? "" : teksBaku(base.credit_limit));
     setBlockDaysText(base.overdue_block_days === null ? "" : String(base.overdue_block_days));
     setReason(""); setAttachment(""); setTried(false); setError("");
     setPen(formFromRule(eff.penalty_rule));
-  }, [open, base, eff]);
+  });
 
   const terms = data?.term_options || [];
   const set = (k, v) => setF((s) => ({ ...s, [k]: v }));

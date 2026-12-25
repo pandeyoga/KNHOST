@@ -8,7 +8,7 @@ import { IconButton } from "../../../components/Button";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
 import { SOURCE_LABEL } from "../../../hooks/useUomConversions";
-import { formatDateTime, formatPct } from "../../../utils/formatters";
+import { formatDateTime, formatPct, formatDecimal } from "../../../utils/formatters";
 
 // Label tampilan dari katalog server ("Faktor tetap (fisika/standar)" → "Faktor tetap").
 // Kode mentah (fixed / gsm_width / length…) TIDAK boleh tampil ke pengguna.
@@ -27,7 +27,7 @@ export function RingkasanAturan({ rules, settings }) {
   return (
     <p className="text-fs-14 text-kn-text-2" data-testid="uom-ringkasan">
       {aktif.length} aturan aktif dari {rules.length}: {jenis("fixed")} faktor tetap, {jenis("pack")} ukuran kemasan.
-      {" "}Selisih diperingatkan di {Number(settings?.warn_pct ?? 0)}% dan ditolak di {Number(settings?.block_pct ?? 0)}%.
+      {" "}Selisih diperingatkan di {formatDecimal(settings?.warn_pct ?? 0)}% dan ditolak di {formatDecimal(settings?.block_pct ?? 0)}%.
     </p>
   );
 }

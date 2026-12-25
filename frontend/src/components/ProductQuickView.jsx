@@ -19,6 +19,7 @@ import SampleKindChooser from "./SampleKindChooser";
 import SalesStockSummary from "./SalesStockSummary";
 import StokSales, { bisaPesanDatang, useAngkaStok } from "./StokSales";
 import { bagiPasokan } from "../utils/pasokan";
+import DecimalInput from "./DecimalInput";
 
 /**
  * ProductQuickView — popup (desktop) detail produk + pemilih varian.
@@ -225,12 +226,12 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
           {mode === "qty" ? (
             /* Satuan mengikuti satuan dasar barang (F2 UoM SSOT) */
             <div>
-              <label className="field-label" htmlFor="quickview-qty">{isSampleKind ? `Panjang sample (paling banyak ${limit?.max_qty} ${limit?.unit})` : "Jumlah"}</label>
+              <label className="field-label" htmlFor="quickview-qty">{isSampleKind ? `Panjang sample (paling banyak ${formatQty(limit?.max_qty)} ${limit?.unit})` : "Jumlah"}</label>
               <div className="flex items-center gap-2">
                 <IconButton icon={Minus} label="Kurangi" testId="quickview-qty-minus" onClick={() => step(-1)} />
-                <input id="quickview-qty" data-testid="quickview-qty-input" type="number" min={isSampleKind ? "0.1" : "1"} step={isSampleKind ? "0.5" : "1"} max={isSampleKind ? limit?.max_qty : undefined}
+                <DecimalInput id="quickview-qty" data-testid="quickview-qty-input" min={isSampleKind ? "0.1" : "1"} max={isSampleKind ? limit?.max_qty : null}
                   className="field w-28 text-center tabular-nums" value={qty}
-                  onChange={(e) => setQty(isSampleKind ? clampSampleQty(selected, e.target.value, sampleKind) || 0.5 : Math.max(1, Number(e.target.value) || 1))} />
+                  rapikan={(v) => (isSampleKind ? clampSampleQty(selected, v, sampleKind) || 0.5 : Math.max(1, Number(v) || 1))} onChange={setQty} />
                 <IconButton icon={Plus} label="Tambah" testId="quickview-qty-plus" onClick={() => step(1)} />
                 <span data-testid="quickview-unit-fixed" className="text-kn-text-2">{baseUnit}</span>
               </div>

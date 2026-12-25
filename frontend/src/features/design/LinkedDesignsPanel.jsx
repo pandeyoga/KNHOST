@@ -16,6 +16,7 @@ import { designFileUrl, designLifecycle, uploadDesignKindFile } from "../rnd/rnd
 import DesignImage from "../rnd/design/DesignImage";
 import { DESIGN_STATUS_META, fmtScore, nadaPil } from "../rnd/rndMeta";
 import { createDesignFromRequest, getDesignRequest, linkDesignToRequest, linkableDesigns } from "./designRequestsApi";
+import { useTerbaru } from "../../hooks/useSaatBuka";
 
 /** Desain yang ronde berjalannya masih bisa diisi berkas. */
 const BISA_DIISI = ["draft", "revision"];
@@ -66,12 +67,13 @@ export default function LinkedDesignsPanel({ doc, canWork, onChanged, onError })
   const [menautkan, setMenautkan] = useState(false);
   const hasCats = !!doc.category_code && !!doc.design_category_code;
 
+  const galatInduk = useTerbaru(onError);
   useEffect(() => {
     if (!menautkan || choices) return;
     linkableDesigns().then((rows) => setChoices(rows.map((g) => ({
       value: g.id, label: [g.code || "Tanpa kode", g.title, (DESIGN_STATUS_META[g.status] || {}).label || g.status].filter(Boolean).join(", ") }))))
-      .catch((e) => { setChoices([]); onError?.(e); });
-  }, [menautkan, choices, onError]);
+      .catch((e) => { setChoices([]); galatInduk.current?.(e); });
+  }, [menautkan, choices, galatInduk]);
 
   /** Jalankan satu langkah lalu muat permintaan terbaru; galat ditampilkan di jendela, yang sudah tersimpan tetap tampil. */
   async function run(nama, fn) {

@@ -12,6 +12,8 @@ import { API } from "../../../services/apiClient";
 import { formatCurrency } from "../../../utils/formatters";
 import { moneyPost } from "../../../utils/moneyRequest";
 import useIntentKey from "../../../hooks/useIntentKey";
+import MoneyInput from "../../../components/MoneyInput";
+import { parseDecimal } from "../../../utils/decimalInput";
 
 // P1-A — `url` + `untuk` (nama nilainya) diisi pemanggil lain, mis. ongkos perbaikan di mitra; bawaannya langkah SPK `mkoId`.
 export default function MkoInvoiceMatchModal({ mkoId, bill, onClose, onDone, url = "", untuk = "" }) {
@@ -24,16 +26,16 @@ export default function MkoInvoiceMatchModal({ mkoId, bill, onClose, onDone, url
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const intent = useIntentKey("faktur-makloon");
-  const nilai = parseFloat(net) || 0;
+  const nilai = parseDecimal(net) || 0;
   const selisih = Math.round((nilai - expected) * 100) / 100;
   const beda = Math.abs(selisih) > 1;
-  const total = nilai + (parseFloat(ppn) || 0);
+  const total = nilai + (parseDecimal(ppn) || 0);
   const submit = async () => {
     setErr("");
     if (!no.trim()) { setErr("Isi nomor faktur mitra."); return; }
     setBusy(true);
     const body = {
-      supplier_invoice_no: no.trim(), invoice_date: date, net_amount: nilai, ppn_amount: parseFloat(ppn) || 0,
+      supplier_invoice_no: no.trim(), invoice_date: date, net_amount: nilai, ppn_amount: parseDecimal(ppn) || 0,
       bill_id: bill.id || "", alasan: beda ? alasan.trim() : "",
     };
     try {
@@ -58,10 +60,10 @@ export default function MkoInvoiceMatchModal({ mkoId, bill, onClose, onDone, url
         </label>
         <div className="grid grid-cols-2 gap-2">
           <label className="text-fs-12 font-semibold">Nilai jasa di faktur (tanpa PPN) *
-            <input className="field mt-1" inputMode="decimal" data-testid="mko-invoice-net" value={net} onChange={(e) => setNet(e.target.value)} />
+            <MoneyInput className="field mt-1" testId="mko-invoice-net" value={net} onChange={setNet} />
           </label>
           <label className="text-fs-12 font-semibold">PPN di faktur
-            <input className="field mt-1" inputMode="decimal" data-testid="mko-invoice-ppn" value={ppn} onChange={(e) => setPpn(e.target.value)} />
+            <MoneyInput className="field mt-1" testId="mko-invoice-ppn" value={ppn} onChange={setPpn} />
           </label>
         </div>
         {beda && (

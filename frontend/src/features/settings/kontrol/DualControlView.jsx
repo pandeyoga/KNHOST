@@ -69,7 +69,7 @@ export function itemsPerubahan(data, draft, layer, reason) {
   (data?.rows || []).forEach((r) => {
     const d = draft.rows[r.aksi] || {};
     if (d.min_orang !== undefined && d.min_orang !== r.min_orang) push(r.kunci_min_orang, d.min_orang);
-    const batas = d.batas_nominal === undefined ? null : (parseDecimal(String(d.batas_nominal || "0")) || 0);
+    const batas = d.batas_nominal === undefined ? null : (parseDecimal(d.batas_nominal) || 0);
     if (r.punya_nominal && batas !== null && batas !== Number(r.batas_nominal || 0)) push(r.kunci_batas, batas);
   });
   if (draft.admin_boleh_sendiri !== undefined && draft.admin_boleh_sendiri !== data?.admin_boleh_sendiri) {

@@ -4,6 +4,7 @@ import { KNSelect } from "../../../components/KNSelect";
 import useDomainEnums from "../../../hooks/useDomainEnums";
 import { askReason } from "../../../services/confirmService";
 import KNDatePicker from "../../../components/KNDatePicker";
+import DecimalInput from "../../../components/DecimalInput";
 import { ErrorBox, Field, inputCls } from "./GrnBits";
 import GrnPhotoPane from "./GrnPhotoPane";
 import GrnLineCard from "./GrnLineCard";
@@ -76,10 +77,10 @@ function LineForm({ grn, targets, gradeOptions, run }) {
       <Field label="Kode"><input data-testid="grn-line-code" className={inputCls} value={f.item_code} onChange={set("item_code")} /></Field>
       <div className="col-span-2"><Field label="Deskripsi"><input data-testid="grn-line-desc" className={inputCls} value={f.description} onChange={set("description")} /></Field></div>
       <Field label="PO di baris"><input data-testid="grn-line-po-ref" className={inputCls} value={f.po_ref} onChange={set("po_ref")} /></Field>
-      <Field label="Qty tertulis"><input data-testid="grn-line-qty" type="number" className={`${inputCls} font-mono`} value={f.qty} onChange={set("qty")} /></Field>
+      <Field label="Qty tertulis"><DecimalInput data-testid="grn-line-qty" className={`${inputCls} font-mono`} value={f.qty} onChange={set("qty")} /></Field>
       <Field label="Satuan"><input data-testid="grn-line-unit" placeholder="yd / m / kg" className={inputCls} value={f.unit} onChange={set("unit")} /></Field>
       <Field label="Roll"><input data-testid="grn-line-rolls" type="number" className={inputCls} value={f.rolls} onChange={set("rolls")} /></Field>
-      <Field label="Kg"><input data-testid="grn-line-kg" type="number" className={inputCls} value={f.weight_kg} onChange={set("weight_kg")} /></Field>
+      <Field label="Kg"><DecimalInput data-testid="grn-line-kg" className={inputCls} value={f.weight_kg} onChange={set("weight_kg")} /></Field>
       <Field label="Bruto/Netto">
         <KNSelect data-testid="grn-line-basis" value={f.weight_basis} onValueChange={set("weight_basis")} searchable={false}
           options={[{ value: "net", label: "Netto" }, { value: "gross", label: "Bruto" }, { value: "unknown", label: "Tidak tertulis" }]} placeholder="-" />

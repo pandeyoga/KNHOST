@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
-import { formatDateTime } from "../../../utils/formatters";
+import { formatDateTime, formatDecimal } from "../../../utils/formatters";
 
 const LABEL = { dn_number: "Nomor surat jalan", dn_date: "Tanggal", qty: "Jumlah", unit: "Satuan", rolls: "Roll/pcs", po_ref: "Nomor PO di baris" };
 const pct = (v) => (v == null ? "Tidak dinilai" : `${(Math.round(v * 1000) / 10).toLocaleString("id-ID")}%`);
@@ -66,7 +66,7 @@ export default function GrnOcrRunReport({ run }) {
       <ResponsiveTable testId="ocr-run-acc" rows={rows} what="isian" columns={[
         { key: "id", header: "Isian", mobile: "title", render: (r) => LABEL[r.id] },
         { key: "benar", header: "Benar", align: "right", mobile: "field", render: (r) => `${r.benar} dari ${r.semua}` },
-        { key: "target", header: "Target", align: "right", mobile: "field", render: (r) => (gate[r.id] ? `${gate[r.id] * 100}%` : "Tanpa target") },
+        { key: "target", header: "Target", align: "right", mobile: "field", render: (r) => (gate[r.id] ? `${formatDecimal(gate[r.id] * 100)}%` : "Tanpa target") },
         { key: "acc", header: "Ketepatan", align: "right", mobile: "amount", render: (r) => <b className={r.kurang ? "text-kn-danger-text" : ""}>{pct(acc[r.id])}</b> },
       ]} rowTestId={(r) => `ocr-run-acc-${r.id}`} empty="Uji belum menghasilkan angka." />
       <h4 className="cfg-section-title">Hasil tiap contoh</h4>

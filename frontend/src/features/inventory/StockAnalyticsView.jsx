@@ -17,7 +17,7 @@ import ResponsiveTable from "../../components/ResponsiveTable";
 import SearchInput from "../../components/SearchInput";
 import StatusBadge from "../../components/StatusBadge";
 import useDaftarLokal from "../../hooks/useDaftarLokal";
-import { formatCurrency, formatQty } from "../../utils/formatters";
+import { formatCurrency, formatQty, formatDecimal } from "../../utils/formatters";
 import { MUAT_ULANG_EVENT } from "../../utils/refreshSignal";
 
 const fmt = new Intl.NumberFormat("id-ID");
@@ -113,9 +113,9 @@ export function MethodNote({ th = {}, method = {} }) {
         <li><b>Ukuran laju jual</b> = rata-rata jumlah terjual per hari selama {w} hari terakhir,
           dalam satuan dasar barang, dari pesanan penjualan yang berjalan (tanpa batal, draf, kedaluwarsa, ditolak, dan
           tanpa pesanan sample). Rata-rata {th.trend_window_days ?? 30} hari ditampilkan untuk arah tren (naik/turun bila
-          berbeda lebih dari {th.trend_band_pct ?? 10}%).</li>
+          berbeda lebih dari {formatDecimal(th.trend_band_pct ?? 10)}%).</li>
         <li><b>Peringkat</b> = urutan di antara SKU yang terjual <b>pada satuan yang sama</b> — yard, meter, dan kg
-          tidak dibandingkan. <b>Best seller</b> = {th.best_seller_pct ?? 20}% teratas, <b>Slow moving</b> = {th.slow_moving_pct ?? 20}% terbawah,
+          tidak dibandingkan. <b>Best seller</b> = {formatDecimal(th.best_seller_pct ?? 20)}% teratas, <b>Slow moving</b> = {formatDecimal(th.slow_moving_pct ?? 20)}% terbawah,
           sisanya <b>Normal</b>.</li>
         <li><b>Tidak bergerak</b> = punya stok tetapi tidak terjual sama sekali dalam {w} hari.
           <b> Baru</b> = SKU berumur kurang dari {th.new_sku_age_days ?? 90} hari (sejak produk dibuat, roll pertama, atau
@@ -194,9 +194,9 @@ export default function StockAnalyticsView({ selectedEntity }) {
   const saring = classFilter !== "all" || !!d.q;
 
   const arti = {
-    best: `${th.best_seller_pct ?? 20}% teratas di satuannya`,
+    best: `${formatDecimal(th.best_seller_pct ?? 20)}% teratas di satuannya`,
     normal: "Di antara Best seller dan Slow moving",
-    slow: `${th.slow_moving_pct ?? 20}% terbawah yang masih terjual`,
+    slow: `${formatDecimal(th.slow_moving_pct ?? 20)}% terbawah yang masih terjual`,
     dead: `Ada stok, tidak terjual ${w} hari`,
     new: `Berumur di bawah ${th.new_sku_age_days ?? 90} hari`,
   };

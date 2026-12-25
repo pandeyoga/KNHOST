@@ -5,7 +5,8 @@
  * tidak bisa berbeda. Dulu tiap aplikasi HP menulis daftarnya sendiri: 141 dari 169 menu tidak punya pintu.
  * Di atas: kotak cari dan menu kerja sehari-hari. Kelompok lain terlipat dengan jumlahnya.
  *
- * Props: `user` · `onOpenFull(nav, view, { tab, preset })` · `kecuali(view, tab)` = sudah punya layar HP di aplikasi ini · `menuHp`
+ * Props: `user` · `onOpenFull(nav, view, { tab, preset })` · `kecuali(view, tab)` = sudah punya layar HP di aplikasi ini ·
+ * `kembar(view)` = versi komputer dari layar HP: hanya muncul di hasil cari, bertulis "Tampilan lengkap" · `menuHp`
  * [{ id, label, onOpen }] = layar HP milik aplikasi (ikut dicari) · `akhir` = isi sesudah kelompok terakhir · `testPrefix`.
  */
 import { useMemo, useState } from "react";
@@ -46,7 +47,7 @@ const Baris = ({ label, induk, onClick, testId }) => (
   </button>
 );
 
-export default function MenuHp({ user, onOpenFull, kecuali = null, menuHp = [], testPrefix = "mobile-full-", children = null, akhir = null }) {
+export default function MenuHp({ user, onOpenFull, kecuali = null, kembar = null, menuHp = [], testPrefix = "mobile-full-", children = null, akhir = null }) {
   const [q, setQ] = useState("");
   const role = user?.role;
   const kelompok = useMemo(() => menuLengkap(role, kecuali), [role, user?.permissions]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -59,7 +60,7 @@ export default function MenuHp({ user, onOpenFull, kecuali = null, menuHp = [], 
   const hasil = kata.length ? [
     ...menuHp.filter((m) => cocok(m.label)).map((m) => ({ ...m, kunci: `hp-${m.id}` })),
     ...kelompok.flatMap((g) => g.items.filter((m) => cocok(`${m.label} ${m.induk} ${g.label}`))
-      .map((m) => ({ ...m, kunci: `${m.view}-${m.tab || ""}`, induk: [g.label, m.induk].filter(Boolean).join(" › "), onOpen: () => buka(m) }))),
+      .map((m) => ({ ...m, kunci: `${m.view}-${m.tab || ""}`, induk: kembar?.(m.view) ? "Tampilan lengkap" : [g.label, m.induk].filter(Boolean).join(" › "), onOpen: () => buka(m) }))),
   ] : [];
   return (
     <div className="space-y-3" data-testid="menu-hp">
@@ -75,7 +76,7 @@ export default function MenuHp({ user, onOpenFull, kecuali = null, menuHp = [], 
           {menuHp.length > 0 && !children && (
             <div className="m-card px-4">{menuHp.map((m) => <Baris key={m.id} label={m.label} onClick={m.onOpen} testId={`menu-hp-${m.id}`} />)}</div>
           )}
-          {onOpenFull && kelompok.map((g) => (
+          {onOpenFull && kelompok.map((g) => ({ ...g, items: g.items.filter((m) => !kembar?.(m.view)) })).filter((g) => g.items.length).map((g) => (
             <MoreSection key={g.id} id={g.id} title={g.label} count={g.items.length} defaultOpen={g.terbuka}>
               {g.items.map((m) => <Baris key={`${m.nav}-${m.view}-${m.tab || ""}`} label={m.label} induk={m.induk} onClick={() => buka(m)} testId={`${testPrefix}${m.view}`} />)}
             </MoreSection>

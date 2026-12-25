@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Check, X } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { can } from "../../../config/roles";
-import { formatCurrency, formatQty } from "../../../utils/formatters";
+import { formatCurrency, formatQty, formatDecimal } from "../../../utils/formatters";
 import KNSelect from "../../../components/KNSelect";
 
 const STATUS = { pending_approval: "Menunggu persetujuan", posted: "Dibukukan", rejected: "Ditolak", auto: "Diproses" };
@@ -35,7 +35,7 @@ export default function MakloonLossList({ mkoId, step, currentUser, onDone, onEr
       {(step.material_losses || []).map((l) => (
         <div key={l.id} className="border-t border-kn-divider py-1.5 first:border-t-0" data-testid={`mko-loss-${l.id}`}>
           <p>
-            {formatQty(l.qty)} {step.input_unit} · {l.roll_ids.length} roll · toleransi {l.tolerance_pct}% →
+            {formatQty(l.qty)} {step.input_unit} · {l.roll_ids.length} roll · toleransi {formatDecimal(l.tolerance_pct)}% →
             dalam toleransi {formatQty(l.within_qty)} · di atas {formatQty(l.over_qty)}
             {l.status === "posted" && <> · beban {formatCurrency(l.expense_value)} · {l.settle === "potong_bon" ? "potong tagihan jasa" : "klaim mitra"} {formatCurrency(l.claim_value)}</>}
             {" "}<span className={l.status === "posted" ? "pill-success" : l.status === "rejected" ? "pill-muted" : "pill-warning"} data-testid={`mko-loss-status-${l.id}`}>{STATUS[l.status] || l.status}</span>

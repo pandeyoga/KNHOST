@@ -21,7 +21,10 @@ import { can } from "../../config/roles";
 import { notifySuccess } from "../../utils/feedback";
 import { formatCurrency, formatQty } from "../../utils/formatters";
 import SiteSelect from "../../components/SiteSelect";
+import MoneyInput from "../../components/MoneyInput";
+import DecimalInput from "../../components/DecimalInput";
 import { IsiHppPerkiraan, TandaPerkiraan } from "../catalog/HargaPokok";
+import { tampilAngka } from "../../utils/decimalInput";
 
 const NEGO_STATUS = { pending: "Menunggu Manajer", approved: "Disetujui", rejected: "Ditolak", superseded: "Diganti pengajuan baru", cancelled: "Lanjut harga normal" };
 const numMap = (m) => Object.fromEntries(Object.entries(m).filter(([, v]) => v !== "" && v != null && !Number.isNaN(Number(v))).map(([k, v]) => [k, Number(v)]));
@@ -129,8 +132,8 @@ export default function SpecialOrderPricingPanel({ order, currentUser, onUpdated
         : <StatusBadge testId="od-price-open" tone="warning" label="Belum dikunci" />}>
       {!locked && canSeeCost && (pv.needs_pic || (!multi && pv.basis === "cost_margin")) && (
         <label className="block"><span className="field-label">Margin usulan untuk barang tanpa induk (%)</span>
-          <input type="number" min="0" max="500" step="0.5" className="field w-28 text-right" value={margin}
-            onChange={(e) => setMargin(e.target.value)} disabled={!canLock && !canSetPrice} data-testid="od-price-margin" />
+          <DecimalInput min="0" max="500" className="field w-28 text-right" value={margin}
+            onChange={(v) => setMargin(v)} disabled={!canLock && !canSetPrice} data-testid="od-price-margin" />
           <span className="mt-1 block text-fs-12 text-kn-text-2">Hanya usulan. Harga final barang tanpa induk diputus PIC.</span>
         </label>
       )}
@@ -145,8 +148,8 @@ export default function SpecialOrderPricingPanel({ order, currentUser, onUpdated
             <Ket>{[pv.supplier_name, pv.contract_number, !pv.cost_incomplete && `pembanding Rp ${fmtNum(pv.comparator_unit_price)}`, pv.margin_actual_pct != null && `Perkiraan laba ${fmtNum(pv.margin_actual_pct)}%`].filter(Boolean).join(", ") || "—"}</Ket></Cell>}
           <Cell label="Harga final per satuan" testId="od-price-final">
             {priceInput(pv) ? (
-              <span className="inline-flex items-center gap-1">Rp <input type="number" min="0" aria-label="Harga final per satuan" className="field w-32 text-right" placeholder={String(Math.round((pv.final_unit_price || 0) * (pv.unit_factor || 1)))}
-                value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} data-testid="od-price-pic-unit" />/{pv.unit}</span>
+              <span className="inline-flex items-center gap-1">Rp <MoneyInput aria-label="Harga final per satuan" className="field w-32 text-right" placeholder={String(Math.round((pv.final_unit_price || 0) * (pv.unit_factor || 1)))}
+                value={unitPrice} onChange={(v) => setUnitPrice(v)} testId="od-price-pic-unit" showPreview={false} />/{pv.unit}</span>
             ) : <><b>Rp {fmtNum(pv.price_per_unit || pv.final_unit_price)}</b>/{pv.unit}</>}
             {canSeeCost && pv.loss && <span className="block text-fs-12 text-kn-danger-text" data-testid="od-price-loss">di bawah biaya barang, Manajer diberi peringatan</span>}
           </Cell>
@@ -232,14 +235,14 @@ function ItemPricingTable({ pv, berlaku, locked, canSeeCost, priceInput, margin,
         {!it.cost_incomplete && <Ket>pembanding Rp {fmtNum(it.comparator_unit_price)}{it.margin_actual_pct != null ? `. Perkiraan laba ${fmtNum(it.margin_actual_pct)}%` : ""}</Ket>}</span>
     ) : "—") },
     canSeeCost && !locked && { key: "margin", header: "Margin usulan (%)", align: "right", render: (it) => (it.basis === "cost_margin" ? (
-      <input type="number" min="0" max="500" step="0.5" className="field w-20 text-right" placeholder={String(margin)} aria-label={`Margin usulan ${it.description} (%)`}
-        value={itemMargins[it.item_id] ?? ""} onChange={(e) => onItemMargin(it.item_id, e.target.value)} data-testid={`od-price-item-margin-${it.line_no}`} />
+      <DecimalInput min="0" max="500" className="field w-20 text-right" placeholder={tampilAngka(margin)} aria-label={`Margin usulan ${it.description} (%)`}
+        value={itemMargins[it.item_id] ?? ""} onChange={(v) => onItemMargin(it.item_id, v)} data-testid={`od-price-item-margin-${it.line_no}`} />
     ) : "—") },
     { key: "harga", header: "Harga final", align: "right", render: (it) => (
       <span data-testid={`od-price-item-unit-${it.line_no}`}>
         {priceInput(it) ? (
-          <input type="number" min="0" className="field w-28 text-right" placeholder={String(Math.round(it.price_per_unit || 0))} aria-label={`Harga final ${it.description}`}
-            value={itemPrices[it.item_id] ?? ""} onChange={(e) => onItemPrice(it.item_id, e.target.value)} data-testid={`od-price-item-pic-${it.line_no}`} />
+          <MoneyInput className="field w-28 text-right" placeholder={String(Math.round(it.price_per_unit || 0))} aria-label={`Harga final ${it.description}`}
+            value={itemPrices[it.item_id] ?? ""} onChange={(v) => onItemPrice(it.item_id, v)} testId={`od-price-item-pic-${it.line_no}`} showPreview={false} />
         ) : it.price_per_unit ? `Rp ${fmtNum(it.price_per_unit)}` : "—"}/{it.unit}
         {canSeeCost && it.loss && <span className="block text-fs-12 text-kn-danger-text">{{ makloon: "di bawah biaya", beli: "di bawah harga beli" }[it.cost_kind] || "di bawah kontrak"}</span>}
         {it.negotiated && <Ket>nego dari Rp {fmtNum(it.negotiated.previous_price_per_unit)}</Ket>}
@@ -319,7 +322,7 @@ function NegoBox({ orderId, nego, canNego, onChanged }) {
               {open === k && (
                 <div className="flex flex-wrap items-end gap-2">
                   <label className="block"><span className="field-label">Harga nego (Rp/{ln.unit})</span>
-                    <input type="number" min="0" className="field w-36 text-right" value={price} onChange={(e) => setPrice(e.target.value)} placeholder={String(ln.price)} data-testid={`od-nego-price-${ln.index}`} /></label>
+                    <MoneyInput className="field w-36 text-right" value={price} onChange={(v) => setPrice(v)} placeholder={tampilAngka(ln.price)} testId={`od-nego-price-${ln.index}`} showPreview={false} /></label>
                   <label className="block min-w-[200px] flex-1"><span className="field-label">Alasan (wajib)</span>
                     <input className="field w-full" value={reason} onChange={(e) => setReason(e.target.value)} data-testid={`od-nego-reason-${ln.index}`} /></label>
                   <Button onClick={() => setOpen("")}>Batal</Button>

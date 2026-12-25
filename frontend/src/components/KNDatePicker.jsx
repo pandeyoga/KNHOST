@@ -14,6 +14,8 @@ export const formatDateId = (iso, pattern = "EEE, dd MMM yyyy") => {
   return isValid(d) ? format(d, pattern, { locale: localeId }) : String(iso);
 };
 
+const KELAS_KOTAK = new Set(["field", "form-input", "kn-input-touch", "field-touch"]);
+
 /** `tanpaHari` — tulis "24 Des 2026" tanpa nama hari, untuk isian sempit di bilah saringan. */
 export default function KNDatePicker({ value, onChange, placeholder = "Pilih tanggal", disabled = false, clearable = true, className = "", min, max, "data-testid": testId, id, tanpaHari = false }) {
   const [open, setOpen] = useState(false);
@@ -24,13 +26,17 @@ export default function KNDatePicker({ value, onChange, placeholder = "Pilih tan
     ...(minD && isValid(minD) ? [{ before: minD }] : []),
     ...(maxD && isValid(maxD) ? [{ after: maxD }] : []),
   ];
+  // S-14 — gaya kotak dari pemanggil dipasang di tombolnya; dulu di pembungkusnya, jadi tampak kotak di dalam kotak.
+  const kelas = String(className || "").split(/\s+/).filter(Boolean);
+  const kotak = kelas.filter((k) => KELAS_KOTAK.has(k)).join(" ");
+  const letak = kelas.filter((k) => !KELAS_KOTAK.has(k)).join(" ");
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <div className={`relative ${className}`}>
+      <div className={`relative ${letak}`}>
         {/* `id` (opsional) — supaya <label htmlFor> layar terikat ke pemicu (KA-9). */}
         <PopoverTrigger asChild>
           <button type="button" id={id} disabled={disabled} data-testid={testId} data-isian={value || ""}
-            className={`form-input flex w-full items-center gap-2 text-left ${!value ? "text-kn-text-2" : ""} ${clearable && value && !disabled ? "pr-7" : ""}`}>
+            className={`form-input ${kotak} flex w-full items-center gap-2 text-left ${!value ? "text-kn-text-2" : ""} ${clearable && value && !disabled ? "pr-7" : ""}`}>
             <CalendarDays size={14} className="shrink-0 text-kn-action" />
             <span className="flex-1 truncate">{value ? formatDateId(value, tanpaHari ? "dd MMM yyyy" : undefined) : placeholder}</span>
           </button>

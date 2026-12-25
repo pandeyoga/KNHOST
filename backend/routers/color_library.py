@@ -29,9 +29,14 @@ async def list_color_library(
     system: str = Query(""),
     status: str = Query("active"),
     scope: str = Query("", description="internal | customer | kosong = semua"),
+    customer_id: Optional[str] = Query(None, description="pemesan: hanya warna yang boleh dipakainya; kosong = belum ada pemesan"),
 ) -> List[Dict[str, Any]]:
     await require_permission(request, "color", "view")
-    return await svc.list_colors(q=q, family=family, system=system, status=status, scope=scope)
+    rows = await svc.list_colors(q=q, family=family, system=system, status=status, scope=scope)
+    if customer_id is None:
+        return rows
+    tutup = await lock.terkunci_untuk(customer_id)
+    return [r for r in rows if r["id"] not in tutup]
 
 
 @router.get("/color-library/customer-colors")
@@ -122,10 +127,11 @@ async def revoke_use_request(req_id: str, payload: DecisionIn, request: Request)
 
 
 @router.get("/color-library/nearest")
-async def nearest_color(request: Request, hex: str = Query(...), limit: int = Query(8)) -> Dict[str, Any]:
+async def nearest_color(request: Request, hex: str = Query(...), limit: int = Query(8),
+                        customer_id: Optional[str] = Query(None)) -> Dict[str, Any]:
     await require_permission(request, "color", "view")
     try:
-        return await svc.nearest(hex, limit)
+        return await svc.nearest(hex, limit, () if customer_id is None else await lock.terkunci_untuk(customer_id))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 

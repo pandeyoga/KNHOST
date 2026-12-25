@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { overlayDismiss } from "@/utils/overlayDismiss";
 import { useEscapeClose } from "@/utils/escapeLayers";
 import { useZLapis } from "@/utils/lapisan";
+import { hasilAksi } from "@/utils/tutupBilaBerhasil";
 
 /**
  * ConfirmModal — dialog konfirmasi generik (pengganti `window.confirm` / `window.prompt`).
@@ -28,7 +29,9 @@ import { useZLapis } from "@/utils/lapisan";
  *  - onChoose(key) -> dipanggil saat salah satu pilihan ditekan
  *  - inputType: "textarea" (baku) | "text" | "password"  ← FASE P5, menggantikan
  *    `window.prompt`. "password" menyamarkan karakter; `prompt()` tidak bisa.
- *  - onConfirm(reason) -> boleh async; busy state dikelola di sini
+ *  - onConfirm(reason) -> boleh async; busy state dikelola di sini. P1-D — bila melempar galat atau mengembalikan
+ *    `false` / `{ok: false, error}`, dialog TETAP terbuka dan galatnya tampil di dalamnya. Pemanggil menutup dialog hanya
+ *    bila berhasil: `onConfirm={(r) => tutupBilaBerhasil(() => act(r), () => setBuka(false))}`.
  *  - error: pesan galat dari aksi terakhir — tampil DI DALAM dialog (dialog & alasan tetap) (23 Okt)
  *  - onCancel()
  *  - testId (prefix data-testid)
@@ -68,13 +71,14 @@ export default function ConfirmModal({
 }) {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [galat, setGalat] = useState("");
   const inputRef = useRef(null);
   const confirmRef = useRef(null);
   const firstChoiceRef = useRef(null);
   const hasChoices = Array.isArray(choices) && choices.length > 0;
 
   useEffect(() => {
-    if (open) { setReason(""); setBusy(false); }
+    if (open) { setReason(""); setBusy(false); setGalat(""); }
   }, [open]);
 
   // Esc = Batal (lewat tumpukan lapisan `useEscapeClose` — INV-UI-10, supaya Esc di
@@ -109,22 +113,19 @@ export default function ConfirmModal({
 
   async function handleConfirm() {
     if (blocked) return;
-    setBusy(true);
-    try {
-      await onConfirm?.(reason.trim());
-    } finally {
-      setBusy(false);
-    }
+    jalankan(() => onConfirm?.(reason.trim()));
+  }
+
+  async function jalankan(aksi) {
+    setBusy(true); setGalat("");
+    const r = await hasilAksi(aksi, "Belum berhasil. Coba lagi.");
+    setBusy(false);
+    if (!r.ok) setGalat(r.error);
   }
 
   async function handleChoose(key) {
     if (busy) return;
-    setBusy(true);
-    try {
-      await onChoose?.(key);
-    } finally {
-      setBusy(false);
-    }
+    jalankan(() => onChoose?.(key));
   }
 
   // Enter pada isian satu baris = konfirmasi (kebiasaan `prompt()` yang memang enak).
@@ -215,9 +216,9 @@ export default function ConfirmModal({
             ))}
           </div>
         )}
-        {error && (
+        {(error || galat) && (
           <p className="kn-modal-error mt-2" role="alert"
-            data-testid={`${testId}-error`}>{error}</p>
+            data-testid={`${testId}-error`}>{error || galat}</p>
         )}
         <div className="modal-actions">
           <button type="button" className={hasChoices ? "secondary-button btn-touch" : "secondary-button"} onClick={onCancel} disabled={busy}

@@ -17,6 +17,7 @@ import { AttachmentThumb } from "../../components/AttachmentThumb";
 import MediaLightbox from "../../components/MediaLightbox";
 import { formatPeriodId } from "../../components/KNMonthPicker";
 import { entityShortById } from "../../utils/entityLabel";
+import { tutupBilaBerhasil } from "../../utils/tutupBilaBerhasil";
 import SettlementCashModal from "./SettlementCashModal";   // PK-24 — pop-up kas: bayar reimburse / terima sisa
 import Button, { IconButton } from "../../components/Button";
 
@@ -81,7 +82,10 @@ export default function SettlementDetail({ stl, currentUser, entities, catLabels
       const msg = typeof okMsg === "function" ? okMsg(res.data) : okMsg;
       flash(msg); onChanged(res.data);
       return res.data;
-    } catch (e) { setErr(apiErrorText(e, "Aksi gagal.")); return null; } finally { setBusy(false); }
+    } catch (e) {
+      if (path === "reject") throw e;   // P1-D — galat tolak tampil di jendela alasannya
+      setErr(apiErrorText(e, "Aksi gagal.")); return null;
+    } finally { setBusy(false); }
   }
 
   // PK-13 (FY-17) — setujui & posting bertanya dulu dengan nominal & PT.
@@ -262,7 +266,7 @@ export default function SettlementDetail({ stl, currentUser, entities, catLabels
 
       <ConfirmModal open={reject} title={`Tolak ${stl.number}`} message="Berikan alasan penolakan LPJ. Pembuatnya bisa memperbaiki dan mengajukannya lagi."
         confirmLabel="Tolak LPJ" danger withReason reasonLabel="Alasan" reasonPlaceholder="mis. Bukti tidak lengkap"
-        onConfirm={async (reason) => { setReject(false); await act("reject", { note: reason }, `${stl.number} ditolak.`); }}
+        onConfirm={(reason) => tutupBilaBerhasil(() => act("reject", { note: reason }, `${stl.number} ditolak.`), () => setReject(false), "LPJ belum ditolak. Coba lagi.")}
         onCancel={() => setReject(false)} testId="stl-reject-modal" />
 
       {kas && (

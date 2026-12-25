@@ -12,7 +12,8 @@
  */
 import { useState } from "react";
 import { API } from "../../../services/apiClient";
-import { formatCurrency, formatQty } from "../../../utils/formatters";
+import { formatCurrency, formatQty, formatDecimal } from "../../../utils/formatters";
+import { tutupBilaBerhasil } from "../../../utils/tutupBilaBerhasil";
 import { fmtDate, perluTugasGudang, RETURN_STATUS_LABEL, RETURN_STATUS_LOOK } from "./intercoApi";
 import IntercoReturnRollsModal from "./IntercoReturnRollsModal";
 import ReturnChainPanel from "../../sales/ReturnChainPanel";
@@ -93,7 +94,7 @@ export default function IntercoReturnsPanel({ rows, canWrite, canDecideRolls, ca
           <div className="space-y-4">
             <dl className="grid grid-cols-1 gap-3 text-fs-14 sm:grid-cols-2">
               <div><dt className="field-label">Dokumen pasangan</dt><dd>{rinci.counterpart_number || "—"}</dd></div>
-              <div><dt className="field-label">Nilai retur</dt><dd className="tabular-nums">{formatCurrency(rinci.grand_total)}{rinci.tax_apply ? `, termasuk PPN ${rinci.tax_rate}%` : ""}</dd></div>
+              <div><dt className="field-label">Nilai retur</dt><dd className="tabular-nums">{formatCurrency(rinci.grand_total)}{rinci.tax_apply ? `, termasuk PPN ${formatDecimal(rinci.tax_rate)}%` : ""}</dd></div>
               {rinci.reason && <div><dt className="field-label">Alasan</dt><dd>{rinci.reason}</dd></div>}
               {/* E9.6: sambungan ke retur pelanggan yang memicu retur ini. */}
               {rinci.source_sales_return_number && <div data-testid={`interco-ret-source-sr-${rinci.id}`}><dt className="field-label">Dari retur pelanggan</dt><dd>{rinci.source_sales_return_number}</dd></div>}
@@ -135,7 +136,7 @@ export default function IntercoReturnsPanel({ rows, canWrite, canDecideRolls, ca
         reasonMinLength={5}
         reasonLabel="Alasan pembatalan"
         reasonPlaceholder="Alasan pembatalan (minimal 5 huruf)"
-        onConfirm={async (reason) => { await onCancel?.(askCancel, (reason || "").trim()); setAskCancel(null); }}
+        onConfirm={(reason) => tutupBilaBerhasil(() => onCancel?.(askCancel, (reason || "").trim()), () => setAskCancel(null))}
         onCancel={() => setAskCancel(null)}
         testId="interco-ret-cancel-modal"
       />

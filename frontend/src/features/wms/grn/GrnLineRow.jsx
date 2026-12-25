@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { parseDecimal } from "../../../utils/decimalInput";
+import { parseDecimal, teksBaku } from "../../../utils/decimalInput";
 import { BookPlus, CheckCircle2, Pencil, Trash2 } from "lucide-react";
 import { KNSelect } from "../../../components/KNSelect";
 import Button, { IconButton } from "../../../components/Button";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import RowMenu from "../../../components/RowMenu";
 import StatusBadge from "../../../components/StatusBadge";
+import DecimalInput from "../../../components/DecimalInput";
 import { formatQty } from "../../../utils/formatters";
 import { LineDoubtBody, writtenQty } from "./GrnOcrBits";
 import { grnApi } from "./grnApi";
@@ -103,8 +104,8 @@ export function LineEditForm({ ln, gradeOptions, onSave, onCancel }) {
   const d = ln.declared || {};
   const [f, setF] = useState({ item_code: ln.read?.item_code || "", description: ln.read?.description || "", po_ref: ln.read?.po_ref || "",
     qty: d.qty ?? "", unit: d.unit || "", rolls: d.rolls ?? "", weight_kg: d.weight_kg ?? "", grade: d.grade || "", lot: d.lot || "", is_non_stock: !!ln.is_non_stock,
-    pl: (ln.expected_rolls || []).map((r) => r.length ?? "").join("\n"), pl_unit: (ln.expected_rolls || [])[0]?.length_unit || "" });
-  const plBefore = (ln.expected_rolls || []).map((r) => r.length ?? "").join("\n");
+    pl: (ln.expected_rolls || []).map((r) => teksBaku(r.length)).join("\n"), pl_unit: (ln.expected_rolls || [])[0]?.length_unit || "" });
+  const plBefore = (ln.expected_rolls || []).map((r) => teksBaku(r.length)).join("\n");
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e?.target ? (e.target.type === "checkbox" ? e.target.checked : e.target.value) : e }));
   const inp = "w-full rounded border border-kn-divider px-1.5 py-1.5 text-fs-12 sm:py-1 sm:text-fs-12 focus:border-kn-action focus:outline-none";
   const n = ln.line_no;
@@ -118,10 +119,10 @@ export function LineEditForm({ ln, gradeOptions, onSave, onCancel }) {
         <input data-testid={`grn-edit-code-${n}`} className={inp} placeholder="Kode" value={f.item_code} onChange={set("item_code")} />
         <input data-testid={`grn-edit-desc-${n}`} className={`${inp} col-span-2 max-sm:order-first`} placeholder="Deskripsi" value={f.description} onChange={set("description")} />
         <input data-testid={`grn-edit-po-${n}`} className={`${inp} font-mono`} placeholder="PO di baris" value={f.po_ref} onChange={set("po_ref")} />
-        <input data-testid={`grn-edit-qty-${n}`} type="number" inputMode="decimal" className={`${inp} font-mono`} placeholder="Qty" value={f.qty} onChange={set("qty")} />
+        <DecimalInput data-testid={`grn-edit-qty-${n}`} className={`${inp} font-mono`} placeholder="Qty" value={f.qty} onChange={set("qty")} />
         <input data-testid={`grn-edit-unit-${n}`} className={inp} placeholder="Satuan (yard/meter/kg)" value={f.unit} onChange={set("unit")} />
         <input data-testid={`grn-edit-rolls-${n}`} type="number" inputMode="numeric" className={inp} placeholder="Roll" value={f.rolls} onChange={set("rolls")} />
-        <input data-testid={`grn-edit-kg-${n}`} type="number" inputMode="decimal" className={inp} placeholder="Kg" value={f.weight_kg} onChange={set("weight_kg")} />
+        <DecimalInput data-testid={`grn-edit-kg-${n}`} className={inp} placeholder="Kg" value={f.weight_kg} onChange={set("weight_kg")} />
         <KNSelect data-testid={`grn-edit-grade-${n}`} value={f.grade} onValueChange={set("grade")} options={gradeOptions} placeholder="Grade" searchable={false} />
         <input data-testid={`grn-edit-lot-${n}`} className={inp} placeholder="Lot" value={f.lot} onChange={set("lot")} />
         <label className="col-span-2 flex items-center gap-1 font-semibold sm:col-span-1"><input data-testid={`grn-edit-nonstock-${n}`} type="checkbox" checked={f.is_non_stock} onChange={set("is_non_stock")} /> Non-stok</label>

@@ -36,7 +36,7 @@ import { AttachmentThumb } from "../../../components/AttachmentThumb";
 import CashAccountField, { cashAccountBlocked, cashAccountBlockReason } from "../../../components/CashAccountField";
 import { askConfirm } from "../../../services/confirmService";
 import { apiErrorText } from "../../../utils/apiError";
-import { parseDecimal } from "../../../utils/decimalInput";
+import { parseDecimal, teksBaku } from "../../../utils/decimalInput";
 import { formatDate, formatPeriod, todayWib } from "../../../utils/formatters";
 import { entityFullById } from "../../../utils/entityLabel";
 import { moneyDelete, moneyPatch, moneyPost } from "../../../utils/moneyRequest";
@@ -268,7 +268,7 @@ export default function TaxRemittancePanel({ period }) {
 
   const buka = (d = null) => {
     if (d) {
-      setForm({ id: d.id, jenis: d.jenis, masa: d.masa, nominal: String(d.nominal ?? ""), tanggal_setor: d.tanggal_setor,
+      setForm({ id: d.id, jenis: d.jenis, masa: d.masa, nominal: teksBaku(d.nominal ?? ""), tanggal_setor: d.tanggal_setor,
         cash_type: d.cash_type || "kas_besar", ntpn: d.ntpn || "", catatan: d.catatan || "" });
       setAcc(d.account_id || "");
     } else {

@@ -227,7 +227,7 @@ export default function IntercoView({ currentUser, selectedEntity, entities = []
   };
 
   const retAct = async (ret, action, body = { note: "" }, okMsg = "") => {
-    if (sending.current) return;
+    if (sending.current) return { ok: false, error: "Masih memproses. Tunggu sebentar." };
     sending.current = true;
     setBusy(true); setErr("");
     try {
@@ -240,8 +240,12 @@ export default function IntercoView({ currentUser, selectedEntity, entities = []
                 + "gudang yang menyetujui pengembalian barangnya");
       }
       refresh();
-    } catch (e) { setErr(apiErrorText(e)); }
-    finally { sending.current = false; setBusy(false); }
+      return { ok: true };
+    } catch (e) {
+      const error = apiErrorText(e);
+      if (action !== "cancel") setErr(error);   // batal: galatnya tampil di jendela alasannya
+      return { ok: false, error };
+    } finally { sending.current = false; setBusy(false); }
   };
 
   const remind = async (acc) => {

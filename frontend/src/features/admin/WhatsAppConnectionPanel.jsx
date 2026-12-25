@@ -79,7 +79,8 @@ export default function WhatsAppConnectionPanel({ canManage = false }) {
     try {
       isi((await axios.post(`${API}/admin/integrations/whatsapp/adopt`, { from: adoptFrom, reason })).data);
       setMsg(`Sambungan ${PEMAKAI[adoptFrom]} sekarang dipakai Pengingat dan Kirim Dokumen.`); setAdoptFrom("");
-    } catch (e) { setErr(apiErrorText(e, "Gagal memakai sambungan itu.")); setAdoptFrom(""); }
+      return { ok: true };
+    } catch (e) { return { ok: false, error: apiErrorText(e, "Gagal memakai sambungan itu.") }; }
   }
 
   const hasToken = form.provider === "fonnte" ? cfg?.has_fonnte_token : cfg?.has_access_token;

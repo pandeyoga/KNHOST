@@ -164,9 +164,10 @@ export default function SchedulerView({ currentUser, onNavigate, only = null }) 
       flash(patch.enabled === false
         ? "Pemberitahuan yang belum dibaca tidak lagi naik ke atasan."
         : `Tersimpan: naik ke atasan sesudah ${patch.after_hours} jam belum dibaca.`);
-      await load();
+      load();
+      return { ok: true };
     } catch (e) {
-      flash(apiErrorText(e, "Gagal menyimpan aturan naik ke atasan."), "err");
+      return { ok: false, error: apiErrorText(e, "Gagal menyimpan aturan naik ke atasan.") };
     } finally { setSavingEsc(false); }
   };
 

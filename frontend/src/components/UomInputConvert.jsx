@@ -21,7 +21,8 @@ import { AlertTriangle, ArrowRight, CheckCircle2, Info } from "lucide-react";
 import DecimalInput from "./DecimalInput";
 import KNSelect from "./KNSelect";
 import useUomConversions, { SOURCE_LABEL } from "../hooks/useUomConversions";
-import { parseDecimal } from "../utils/decimalInput";
+import { parseDecimal, teksBaku } from "../utils/decimalInput";
+import { formatQty, formatDecimal } from "../utils/formatters";
 
 export default function UomInputConvert({
   productId = "", baseUnit = "", gramasi = null, lebar = null,
@@ -41,11 +42,11 @@ export default function UomInputConvert({
     const q = parseDecimal(qty);
     if (!unit || !Number.isFinite(q) || q <= 0) { setTrail(null); setWarn(""); return; }
     try {
-      const body = { qty: String(qty), from_unit: unit, to_unit: baseUnit || "" };
+      const body = { qty: teksBaku(qty), from_unit: unit, to_unit: baseUnit || "" };
       if (productId) body.product_id = productId;
       if (!productId && baseUnit) body.base_unit = baseUnit;
-      if (gramasi !== null && gramasi !== "") body.gramasi = String(gramasi);
-      if (lebar !== null && lebar !== "") body.lebar = String(lebar);
+      if (gramasi !== null && gramasi !== "") body.gramasi = teksBaku(gramasi);
+      if (lebar !== null && lebar !== "") body.lebar = teksBaku(lebar);
       const res = await convert(body);
       setTrail(res); setWarn("");
       if (onResult) onResult(res);
@@ -92,10 +93,10 @@ export default function UomInputConvert({
       {trail && !warn && (
         <p data-testid={`${testId}-preview`}
           className="flex flex-wrap items-center gap-1 text-fs-12 text-kn-neutral">
-          <span className="tabular-nums font-semibold">{trail.doc_qty} {trail.doc_uom}</span>
+          <span className="tabular-nums font-semibold">{formatQty(trail.doc_qty)} {trail.doc_uom}</span>
           <ArrowRight size={10} className="text-kn-text-2" />
           <span data-testid={`${testId}-base`} className="tabular-nums font-bold text-kn-action">
-            {trail.base_qty} {trail.base_uom}
+            {formatQty(trail.base_qty)} {trail.base_uom}
           </span>
           <span className="text-kn-text-2">
             (faktor {Number(trail.factor).toLocaleString("id-ID", { maximumFractionDigits: 6 })}
@@ -115,8 +116,8 @@ export default function UomInputConvert({
       {variance && variance.level === "ok" && variance.variance_pct !== null && (
         <p data-testid={`${testId}-variance-ok`}
           className="flex items-center gap-1 text-fs-12 text-kn-success-text">
-          <CheckCircle2 size={11} /> Selisih {Math.abs(variance.variance_pct).toFixed(2)}% —
-          masih dalam toleransi {Number(settings?.warn_pct ?? variance.warn_pct)}%.
+          <CheckCircle2 size={11} /> Selisih {formatDecimal(Math.abs(variance.variance_pct), 2)}% —
+          masih dalam toleransi {formatDecimal(settings?.warn_pct ?? variance.warn_pct)}%.
         </p>
       )}
       {/* UAT 24 Okt (audit UI 013) — tanpa satuan tidak ada yang dihitung; dulu "Menghitung…" tampil selamanya. */}

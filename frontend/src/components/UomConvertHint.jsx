@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Scale } from "lucide-react";
 import useUomConversions, { SOURCE_LABEL } from "../hooks/useUomConversions";
 import { parseDecimal } from "../utils/decimalInput";
+import { formatQty } from "../utils/formatters";
 
 export default function UomConvertHint({
   productId = "", baseUnit = "", qty = "", unit = "", suffix = "",
@@ -53,7 +54,7 @@ export default function UomConvertHint({
       className="mt-1.5 flex flex-wrap items-center gap-1 text-fs-12 text-kn-action">
       <Scale size={11} />
       <span className="tabular-nums font-semibold">
-        {trail.doc_qty} {trail.doc_uom} = {trail.base_qty} {trail.base_uom}
+        {formatQty(trail.doc_qty)} {trail.doc_uom} = {formatQty(trail.base_qty)} {trail.base_uom}
       </span>
       <span className="text-kn-text-2">
         (faktor {Number(trail.factor).toLocaleString("id-ID", { maximumFractionDigits: 6 })} ·

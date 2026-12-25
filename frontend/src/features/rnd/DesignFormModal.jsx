@@ -15,6 +15,8 @@ import { createDesign, patchDesign, studioCategories, studioNextCode } from "./r
 import { errMsg } from "./rndMeta";
 import TagInput from "./design/TagInput";
 import CategoryManagerModal from "./design/CategoryManagerModal";
+import DecimalInput from "../../components/DecimalInput";
+import { parseDecimal } from "../../utils/decimalInput";
 
 export default function DesignFormModal({ mode = "create", design, canManageMaster = false, onClose, onSaved }) {
   const [f, setF] = useState({
@@ -46,7 +48,7 @@ export default function DesignFormModal({ mode = "create", design, canManageMast
       .then(setPreview).catch(() => setPreview(null));
   }, [f.category_code, f.design_category_code, isEdit]);
 
-  const num = (v) => (v === "" || v === null ? null : Number(String(v).replace(",", ".")));
+  const num = (v) => (v === "" || v === null ? null : parseDecimal(v));
 
   const save = async () => {
     setErr("");
@@ -120,8 +122,8 @@ export default function DesignFormModal({ mode = "create", design, canManageMast
 
           <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
             <Field label="Repeat (cm)">
-              <input className="field" data-testid="design-repeat-input" value={f.repeat_cm}
-                onChange={(e) => set("repeat_cm", e.target.value)} placeholder="32" />
+              <DecimalInput className="field" data-testid="design-repeat-input" value={f.repeat_cm}
+                onChange={(v) => set("repeat_cm", v)} placeholder="32" />
             </Field>
             <Field label="Jumlah screen">
               <input className="field" data-testid="design-screens-input" value={f.screen_count}

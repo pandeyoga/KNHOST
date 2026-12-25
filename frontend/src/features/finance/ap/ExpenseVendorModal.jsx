@@ -4,12 +4,13 @@
  * akun beban bawaan baris tagihan (`GET /expense-vendors/meta`), termin, rekening, catatan.
  * Simpan: `POST /expense-vendors` atau `PATCH /expense-vendors/{id}` (izin `vendor_biaya.create|update`).
  */
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Receipt } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import FormModal from "../../../components/FormModal";
 import KNSelect from "../../../components/KNSelect";
 import apiErrorText from "../../../utils/apiError";
+import { useSaatBuka } from "../../../hooks/useSaatBuka";
 import { SupplierBankFields } from "../../purchasing/SupplierBankFields";
 
 const KOSONG = { name: "", npwp: "", pic_name: "", phone: "", email: "", address: "", city: "", goods_type: "",
@@ -32,8 +33,7 @@ export default function ExpenseVendorModal({ open, vendor = null, onClose, onSav
   const [err, setErr] = useState("");
   const [pilihanErr, setPilihanErr] = useState("");
 
-  useEffect(() => {
-    if (!open) return;
+  useSaatBuka(open && (vendor?.id || "baru"), () => {
     setErr("");
     setForm(vendor ? { ...KOSONG, ...Object.fromEntries(Object.keys(KOSONG).map((k) => [k, vendor[k] ?? KOSONG[k]])) } : KOSONG);
     setPilihanErr("");
@@ -44,7 +44,7 @@ export default function ExpenseVendorModal({ open, vendor = null, onClose, onSav
       const gagal = [m, t].filter((x) => x.status === "rejected");
       if (gagal.length) setPilihanErr(apiErrorText(gagal[0].reason, "Pilihan akun/termin belum bisa dimuat."));
     });
-  }, [open, vendor]);
+  });
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e?.target ? e.target.value : e }));
 
