@@ -2,9 +2,12 @@ import { X, CheckCircle, PackageCheck } from "lucide-react";
 import FormModal from "../../../components/FormModal";
 import KNSelect from "../../../components/KNSelect";
 import { rollsText } from "../../../components/QtyDual";   // FASE U — satu aturan teks roll
+import DecimalInput from "../../../components/DecimalInput";
 import { formatQty } from "../inventory/inventoryConstants";
 import { kgPerBaseUnit } from "../../../utils/uom";
 import useDomainEnums from "../../../hooks/useDomainEnums";
+import { parseDecimal } from "../../../utils/decimalInput";
+import { formatDecimal } from "../../../utils/formatters";
 
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 // FASE B/C — berat per 1 BASE UNIT produk (yard ≠ meter!). Memakai util bersama agar
@@ -100,7 +103,7 @@ export default function GRCatchWeightModal({ task, product, rolls, setRolls, onS
         <>
           {task.sku} · {task.product_name} — diterima <b>{formatQty(expected)} {task.unit}</b>
           {kgm > 0
-            ? <span className="ml-1 text-kn-action">· catch-weight aktif: 1 {baseUnit} ≈ {kgm.toFixed(3)} kg</span>
+            ? <span className="ml-1 text-kn-action">· catch-weight aktif: 1 {baseUnit} ≈ {formatDecimal(kgm, 3, 3)} kg</span>
             : <span className="ml-1 text-kn-warning-text">· tanpa faktor kg/m (isi panjang & berat manual)</span>}
         </>
       )}
@@ -203,11 +206,11 @@ export default function GRCatchWeightModal({ task, product, rolls, setRolls, onS
           </div>
           {rolls.map((row, i) => (
             <div key={i} data-testid={`gr-roll-row-${i}`} className="grid grid-cols-2 sm:grid-cols-[1fr_1fr_1fr_90px_36px] gap-1 px-2 py-1.5 border-b border-kn-divider last:border-0 items-center">
-              <input data-testid={`gr-roll-length-${i}`} type="number" value={row.length} placeholder="m"
-                onChange={(e) => updateDerived(i, "length", parseFloat(e.target.value) || 0)}
+              <DecimalInput data-testid={`gr-roll-length-${i}`} value={row.length} placeholder="m"
+                onChange={(v) => updateDerived(i, "length", parseDecimal(v) || 0)}
                 className="field" />
-              <input data-testid={`gr-roll-weight-${i}`} type="number" value={row.weight} placeholder="kg"
-                onChange={(e) => updateDerived(i, "weight", parseFloat(e.target.value) || 0)}
+              <DecimalInput data-testid={`gr-roll-weight-${i}`} value={row.weight} placeholder="kg"
+                onChange={(v) => updateDerived(i, "weight", parseDecimal(v) || 0)}
                 className="field" />
               <input data-testid={`gr-roll-dyelot-${i}`} type="text" value={row.dye_lot} placeholder="DL-…"
                 onChange={(e) => setField(i, "dye_lot", e.target.value)}

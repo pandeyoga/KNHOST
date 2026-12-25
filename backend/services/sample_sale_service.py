@@ -16,7 +16,7 @@ from pymongo import ReturnDocument
 
 import logging
 
-from core_utils import new_id, now_iso, rupiah, safe_doc
+from core_utils import new_id, now_iso, qty_num_id, rupiah, safe_doc
 from db import db
 from services import pintu_status
 from services import atomic_claim as _saga
@@ -68,8 +68,8 @@ def assert_sample_qty(product: Dict[str, Any], base_qty: float, kind: str = "sta
     if base_qty > lim["max_qty"] + 0.0001:
         raise HTTPException(status_code=400, detail={
             "code": "SAMPLE_LIMIT", "product_id": product.get("id"), "max_qty": lim["max_qty"], "kind": kind,
-            "message": (f"Sample {lim['kind_label'].lower()} {product.get('name')}: maks {lim['max_qty']:g} {lim['limit_unit']} "
-                        f"untuk kain {lim['fabric_label']} (diminta {base_qty:g} {lim['base_unit']}). "
+            "message": (f"Sample {lim['kind_label'].lower()} {product.get('name')}: maks {qty_num_id(lim['max_qty'])} {lim['limit_unit']} "
+                        f"untuk kain {lim['fabric_label']} (diminta {qty_num_id(base_qty)} {lim['base_unit']}). "
                         "Lebih dari itu jual sebagai ECER berbayar (pesanan biasa).")})
 
 
@@ -364,7 +364,7 @@ async def _resolve_roll(product_id: str, sku: str, take: float, unit: str, roll_
                 else "dipesan pesanan lain (reservasi potong)")
         raise HTTPException(status_code=409, detail={"code": "ROLL_LENGTH_RESERVED", "message": (
             f"Roll {roll.get('roll_no')} sisa {roll.get('length_remaining')} {unit}, tetapi {roll.get('length_reserved')} "
-            f"sudah {held} — panjang bebas {free:g} < {take:g}. Pilih roll lain.")})
+            f"sudah {held} — panjang bebas {qty_num_id(free)} < {qty_num_id(take)}. Pilih roll lain.")})
     from services import hak_roll   # G5-B — bagian yang sudah dijanjikan ke pesanan yang menunggu (`sisakan` untuk CAS-nya)
     return {**roll, "sisakan": (await hak_roll.tolak({roll["id"]: take})).get(roll["id"], 0.0)}
 
@@ -427,13 +427,13 @@ async def payment_after_reprice(order_id: str, actor_name: str) -> Optional[Dict
             "$push": {"sample_payment_adjustments": adj,
                       "timeline": {"event": "sample_payment_auto_adjusted", "actor": actor_name, "at": now_iso(),
                                    "label": "Tagihan sample disesuaikan otomatis",
-                                   "note": f"{rupiah(base)} → {rupiah(new)} ({sign}{pct:g}% ≤ toleransi {tol:g}%)"}}})
+                                   "note": f"{rupiah(base)} → {rupiah(new)} ({sign}{qty_num_id(pct)}% ≤ toleransi {qty_num_id(tol)}%)"}}})
         return adj
     from services import so_approvals
     entry = so_approvals.make_approval(
         "pembayaran_sampel", required_role="finance",
-        reason=(f"Panjang aktual mengubah tagihan sample {rupiah(base)} → {rupiah(new)} ({sign}{pct:g}% > toleransi "
-                f"{tol:g}%) — perlu persetujuan ulang Finance/Admin Sample."),
+        reason=(f"Panjang aktual mengubah tagihan sample {rupiah(base)} → {rupiah(new)} ({sign}{qty_num_id(pct)}% > toleransi "
+                f"{qty_num_id(tol)}%) — perlu persetujuan ulang Finance/Admin Sample."),
         requested_by=actor_name, requested_by_id="", amount=new)
     await db.sales_orders.update_one({"id": order_id}, {
         "$set": {"sample_payment_status": "reapproval_required", "approval_required": True,
@@ -441,14 +441,14 @@ async def payment_after_reprice(order_id: str, actor_name: str) -> Optional[Dict
         "$push": {"sample_payment_adjustments": adj, "pending_approvals": entry,
                   "timeline": {"event": "sample_payment_reapproval_required", "actor": actor_name, "at": now_iso(),
                                "label": "Tagihan sample berubah melewati toleransi — perlu persetujuan ulang",
-                               "note": f"{rupiah(base)} → {rupiah(new)} ({sign}{pct:g}% > {tol:g}%)"}}})
+                               "note": f"{rupiah(base)} → {rupiah(new)} ({sign}{qty_num_id(pct)}% > {qty_num_id(tol)}%)"}}})
     try:
         from services import notification_service as notif
         for role in ("finance", "sample_admin"):
             await notif.create_notification(
                 notif_type="sample_payment_reapproval", ref=f"sample_reapprove:{order_id}:{role}:{new}",
                 title=f"Persetujuan ulang bayar sample {o.get('number', '')}",
-                body=f"{o.get('customer_name', '')} · {rupiah(base)} → {rupiah(new)} ({sign}{pct:g}%). Kiriman ditahan sampai disetujui.",
+                body=f"{o.get('customer_name', '')} · {rupiah(base)} → {rupiah(new)} ({sign}{qty_num_id(pct)}%). Kiriman ditahan sampai disetujui.",
                 severity="warning", link="sample-orders", entity_id=o.get("entity_id"), recipient_role=role)
     except Exception as exc:  # noqa: BLE001
         logger.warning("[payment_after_reprice] notifikasi gagal diabaikan: %s", exc)
@@ -524,7 +524,7 @@ async def cut_sample_task(task_id: str, payload: Dict[str, Any], actor: Dict[str
     payment_adj = None
     if abs(take - requested) > 0.005:
         await _reprice_order_line(order, task["product_id"], take, actor.get("name", ""),
-                                  f"{task.get('product_name')}: {requested:g} → {take:g} {unit} (roll {roll.get('roll_no')})")
+                                  f"{task.get('product_name')}: {qty_num_id(requested)} → {qty_num_id(take)} {unit} (roll {roll.get('roll_no')})")
         payment_adj = await payment_after_reprice(order["id"], actor.get("name", ""))   # F-15
     alloc = {"id": new_id("alloc"), "product_id": roll["product_id"], "warehouse_id": roll["warehouse_id"],
              "quantity": take, "roll_ids": [child["id"]], "lots": [roll.get("lot")] if roll.get("lot") else [],

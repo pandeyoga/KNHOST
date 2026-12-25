@@ -17,6 +17,7 @@ import SampleKindChooser from "../../../components/SampleKindChooser";
 import StokSales, { bisaPesanDatang, useAngkaStok } from "../../../components/StokSales";
 import { bagiPasokan } from "../../../utils/pasokan";
 import SalesStockSummary from "../../../components/SalesStockSummary";
+import DecimalInput from "../../../components/DecimalInput";
 
 /** EPIC-VAR — bottom-sheet detail produk + pemilih varian (versi MOBILE).
  * SALES REVAMP V2: mode "Per yard" / "Beli per Roll". G5-B: stok = tiga angka PT penjual (StokSales), sama dengan komputer.
@@ -120,7 +121,7 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
               ]} />
               {isSample && selected && <SampleKindChooser product={selected} kind={sampleKind} onKind={chooseSampleKind} templateId={selected.template_id || ""}
                 customerId={customerId} entityId={entityId} testIdPrefix="mobile-quickview" />}
-              {isSample && limit && <p data-testid="mobile-quickview-sample-hint" className="mt-1.5 text-fs-13 text-kn-text-2">Pesanan sample dibuat terpisah dari pesanan biasa, paling banyak {limit.max_qty} {limit.base_unit} ({limit.label}). Gratis atau berbayar dipilih saat checkout.</p>}
+              {isSample && limit && <p data-testid="mobile-quickview-sample-hint" className="mt-1.5 text-fs-13 text-kn-text-2">Pesanan sample dibuat terpisah dari pesanan biasa, paling banyak {formatQty(limit.max_qty)} {limit.base_unit} ({limit.label}). Gratis atau berbayar dipilih saat checkout.</p>}
             </div>
           )}
 
@@ -140,8 +141,9 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
               <label className="field-label" htmlFor="mobile-quickview-qty">Jumlah</label>
               <div className="flex items-center gap-2">
                 <IconButton icon={Minus} label="Kurangi" testId="mobile-quickview-qty-minus" onClick={() => step(-1)} />
-                <input id="mobile-quickview-qty" data-testid="mobile-quickview-qty-input" type="number" min={isSample ? "0.5" : "1"} step={isSample ? "0.5" : "1"} inputMode="decimal"
-                  className="field min-w-0 flex-1 text-center tabular-nums" value={qty} onChange={(e) => setQty(isSample && selected ? (clampSampleQty(selected, e.target.value, sampleKind) || 0.5) : Math.max(1, Number(e.target.value) || 1))} />
+                <DecimalInput id="mobile-quickview-qty" data-testid="mobile-quickview-qty-input" min={isSample ? "0.1" : "1"} max={isSample ? limit?.max_qty : null}
+                  className="field min-w-0 flex-1 text-center tabular-nums" value={qty} onChange={setQty}
+                  rapikan={(v) => (isSample && selected ? (clampSampleQty(selected, v, sampleKind) || 0.5) : Math.max(1, Number(v) || 1))} />
                 <IconButton icon={Plus} label="Tambah" testId="mobile-quickview-qty-plus" onClick={() => step(1)} />
                 <span data-testid="mobile-quickview-unit-fixed" className="text-fs-14 text-kn-text-2">{baseUnit}</span>
               </div>

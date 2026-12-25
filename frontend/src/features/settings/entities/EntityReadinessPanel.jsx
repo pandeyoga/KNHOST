@@ -16,6 +16,7 @@ import FilterSelect from "../../../components/FilterSelect";
 import ListToolbar from "../../../components/ListToolbar";
 import EntityCompletionSteps from "./EntityCompletionSteps";
 import { getReadiness, errText } from "./entityApi";
+import { formatDecimal } from "../../../utils/formatters";
 
 export default function EntityReadinessPanel({ entities = [], selectedEntity = "", canManage = false, onError, bantuan = null, muatUlang = null, versi = 0 }) {
   const active = entities.filter((e) => e.status === "active");
@@ -53,7 +54,7 @@ export default function EntityReadinessPanel({ entities = [], selectedEntity = "
           <span className="kn-toolbar-count" data-testid="readiness-summary"
             title={pct === 100 ? "PT ini sudah lengkap dan siap dipakai transaksi sehari-hari."
               : "Selama belum lengkap, sebagian layar bisa terlihat kosong karena datanya memang belum ada."}>
-            <b>{data.ready} dari {data.total} hal sudah siap</b> ({pct}%)
+            <b>{data.ready} dari {data.total} hal sudah siap</b> ({formatDecimal(pct)}%)
           </span>
         ) : null}
         {bantuan}

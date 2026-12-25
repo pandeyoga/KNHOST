@@ -17,12 +17,13 @@ import SearchInput from "../../../components/SearchInput";
 import useListSearch from "../../../hooks/useListSearch";
 import { errText, grnApi } from "./grnApi";
 import { LOCALE_LABEL } from "./GrnOcrBits";
+import { formatDecimal } from "../../../utils/formatters";
 
 const LOCALE_OPTIONS = [{ value: "unknown", label: "Otomatis, dipelajari dari surat jalan" }, { value: "id", label: "Indonesia: 1.250,00" }, { value: "en", label: "Inggris: 1,250.00" }];
 const BANTUAN = "Sistem mempelajari cara menulis angka, nama lain pengirim, dan barang yang sering dikirim tiap mitra dari surat "
   + "jalan yang sudah dicek. Hasil baca tetap wajib dicek orang.";
 const jenisMitra = (p) => (p.partner_type === "makloon" ? "Makloon" : "Pemasok");
-const ketepatan = (p) => (p.ocr_accuracy_pct == null ? "Belum dinilai" : `${p.ocr_accuracy_pct}%`);
+const ketepatan = (p) => (p.ocr_accuracy_pct == null ? "Belum dinilai" : `${formatDecimal(p.ocr_accuracy_pct)}%`);
 
 /** Satu mitra bisa punya profil di beberapa PT. */
 const berkunci = (r) => ({ ...r, kunci: `${r.entity_id || ""}|${r.partner_id}` });

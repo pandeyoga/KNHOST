@@ -8,7 +8,7 @@ import { AlertTriangle, Camera, CameraOff, ScanLine, FileQuestion, ShieldAlert }
 import axios, { API } from "../../../services/apiClient";
 import { apiErrorText } from "../../../utils/apiError";
 import { notifySuccess } from "../../../utils/feedback";
-import { formatQty } from "../../../utils/formatters";
+import { formatQty, formatDecimal } from "../../../utils/formatters";
 import ScannedRollRow from "./ScannedRollRow";
 import UnreadableLabelModal from "./UnreadableLabelModal";
 import RollLabelActions from "../../../components/RollLabelActions";
@@ -150,7 +150,7 @@ export default function ScanLabelPanel({ task, onTaskUpdated, onEscalate }) {
           <p className="font-semibold text-kn-text-2">Status</p>
           <p className="text-fs-12 font-semibold">
             {unconfirmed > 0 && <span className="text-kn-warning-text">{unconfirmed} belum dikonfirmasi</span>}
-            {flagged > 0 && <span className="ml-1 text-kn-danger-text">· {flagged} selisih &gt;{meta.tolerance_pct}%</span>}
+            {flagged > 0 && <span className="ml-1 text-kn-danger-text">· {flagged} selisih &gt;{formatDecimal(meta.tolerance_pct)}%</span>}
             {unconfirmed === 0 && flagged === 0 && rolls.length > 0 && <span className="text-kn-success-text">semua dikonfirmasi</span>}
             {rolls.length === 0 && <span className="text-kn-text-2">belum ada scan</span>}
           </p>
@@ -185,7 +185,7 @@ export default function ScanLabelPanel({ task, onTaskUpdated, onEscalate }) {
               <FileQuestion size={12} /> Label tidak terbaca
             </button>
             <span className="text-fs-12 text-kn-text-2">
-              Supplier: {meta.supplier_name || task.supplier_name || "-"} · toleransi selisih {meta.tolerance_pct}%
+              Supplier: {meta.supplier_name || task.supplier_name || "-"} · toleransi selisih {formatDecimal(meta.tolerance_pct)}%
               {(meta.item_label_patterns || []).length > 0 && (
                 <span data-testid="scan-label-item-patterns" className="ml-1 rounded border border-kn-divider bg-kn-action-soft px-1 py-0.5 font-semibold text-kn-action">
                   pola barang: {meta.item_label_patterns.map((p) => `${p.supplier_sku} (${p.format})`).join(", ")}

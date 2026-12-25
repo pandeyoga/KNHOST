@@ -67,14 +67,19 @@ const TITLES = { tanya: "Tanya KN", amendments: "Ubah pesanan", leads: "Prospek 
 // Fase 3 · P7 (D-26) — layar yang SUDAH punya layar HP di menu ini tidak diulang di daftar menu lengkap.
 // view hub → id layar HP (MENU) atau "tab" (tab bawah aplikasi HP); hanya dibuang bila layar HP itu tampil untuk peran.
 const HP_EQUIV = { orders: "tab", amendments: "amendments", "internal-requests": "internal", "customers-crm": "crm", "crm-leads": "leads",
-  "sales-dashboard": "order-dashboard", "hr-visits": "visits", "cs-price-list": "pricelist", "inventory-board": "stock", "stock-atp": "stock", "tanya-kn": "tanya", ekatalog: "ekatalog" };
-export const hasHpScreen = (view, role) => {
-  const id = HP_EQUIV[view];
+  "sales-dashboard": "order-dashboard", "hr-visits": "visits", "cs-price-list": "pricelist", "inventory-board": "stock", "stock-atp": "stock", "tanya-kn": "tanya", ekatalog: "ekatalog", "price-approvals": "price-status" };
+// S-14 — layar komputer untuk pekerjaan yang sudah punya layar HP: tidak diulang di daftar, tetapi tetap ketemu lewat "Cari menu".
+const VERSI_KOMPUTER = { sales: "tab", "special-orders": "special", "sample-orders": "sample-orders", returns: "returns" };
+const tampilDiHp = (id, role) => {
   if (!id) return false;
   if (id === "tab") return true;
   const m = MENU.find((x) => x.id === id);
   return !!m && roleOk(m, role);
 };
+export const hasHpScreen = (view, role) => {
+  return tampilDiHp(HP_EQUIV[view], role);
+};
+const versiKomputer = (view, role) => tampilDiHp(VERSI_KOMPUTER[view], role);
 /** Menu komputer peran ini yang belum punya layar HP sales → dibuka sebagai layar bersama. */
 export const fullViewsFor = (role) => menuLengkap(role, (v) => hasHpScreen(v, role)).flatMap((g) => g.items);
 
@@ -134,7 +139,7 @@ export default function MobileMore({ onOpenOrder, user, selectedEntity, entities
     <div data-testid="mobile-more">
       {/* L-09 — menu lengkap, profil, push/pasang, SATU "Tampilan desktop" (D-26) & Keluar = MobileAccountMenu. */}
       <MobileAccountMenu user={user} onOpenFull={onOpenFull} onForceDesktop={onForceDesktop} onLogout={onLogout} header={<MobilePendingQueue />}
-        kecuali={(v) => hasHpScreen(v, role)}
+        kecuali={(v) => hasHpScreen(v, role)} kembar={(v) => versiKomputer(v, role)}
         menuHp={MENU.filter((m) => roleOk(m, role) && berizin(m)).map((m) => ({ id: m.id, label: m.label, onOpen: () => setSub(m.id) }))}
         footer={`Kain Nusantara Mobile ${isSalesAdminLayout(role) ? "Admin Sales" : "Sales"}`}>
         {GROUPS.filter((g) => roleOk(g, role)).map((g) => {

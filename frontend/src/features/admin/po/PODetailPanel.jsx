@@ -2,7 +2,7 @@ import { useState } from "react";
 import { FileText, Printer } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { can, roleLabel } from "../../../config/roles";
-import { formatCurrency, formatDate } from "../../../utils/formatters";
+import { formatCurrency, formatDate, formatQty, formatDecimal } from "../../../utils/formatters";
 import { printRollLabelsBulk } from "../../../utils/rollLabels";
 import { taxBreakdownRows } from "../../../utils/taxBreakdown";
 import Button from "../../../components/Button";
@@ -75,8 +75,8 @@ function PenandaBaris({ item, i }) {   // FIX-6 — minta inspeksi & retur tolak
   return (
     <span className="mt-1 flex flex-wrap gap-1 text-fs-12" data-testid={`po-item-${i}-fix6`}>
       {item.inspection_requested && <StatusBadge tone="special" icon="tag" label="Minta inspeksi" />}
-      {ganti > 0 && <StatusBadge tone="info" icon="truck" testId={`po-item-${i}-replaced`}>ganti barang {item.replaced_qty} {item.unit}</StatusBadge>}
-      {retur > 0 && <StatusBadge tone="neutral" icon="archive" testId={`po-item-${i}-returned`}>diretur (potong tagihan) {item.returned_qty} {item.unit}</StatusBadge>}
+      {ganti > 0 && <StatusBadge tone="info" icon="truck" testId={`po-item-${i}-replaced`}>ganti barang {formatQty(item.replaced_qty)} {item.unit}</StatusBadge>}
+      {retur > 0 && <StatusBadge tone="neutral" icon="archive" testId={`po-item-${i}-returned`}>diretur (potong tagihan) {formatQty(item.returned_qty)} {item.unit}</StatusBadge>}
     </span>
   );
 }
@@ -89,7 +89,7 @@ const KOLOM_BARANG = [
   { key: "terima", header: "Diterima", align: "right",
     render: (it, i) => {
       const pesan = Number(it.quantity || 0); const persen = pesan > 0 ? Math.min(100, Math.round((Number(it.received_qty || 0) / pesan) * 100)) : 0;
-      return <><QtyDual rolls={it.received_rolls} measure={it.received_qty} unit={it.unit} compact testId={`po-item-${i}-recv-dual`} /><Samping>{persen}%</Samping></>;
+      return <><QtyDual rolls={it.received_rolls} measure={it.received_qty} unit={it.unit} compact testId={`po-item-${i}-recv-dual`} /><Samping>{formatDecimal(persen)}%</Samping></>;
     } },
   { key: "harga", header: "Harga", align: "right",
     render: (it, i) => (

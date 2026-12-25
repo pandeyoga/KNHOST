@@ -19,11 +19,14 @@ import EntityBadge from "../../components/EntityBadge";
 import ErrorNotice from "../../components/ErrorNotice";
 import ConfirmModal from "../../components/ConfirmModal";
 import FormModal from "../../components/FormModal";
+import DecimalInput from "../../components/DecimalInput";
 import { REQ_STATUS, recentMonths, wibToday, employeeOptions } from "./leaveUtils";
 import { can } from "../../config/roles";
 import { formatDate, formatDecimal, formatPeriod } from "../../utils/formatters";
+import { tutupBilaBerhasil } from "../../utils/tutupBilaBerhasil";
 import { askConfirm } from "../../services/confirmService";
 import { CSV_LEMBUR, unduhExcel } from "./hrCsv";
+import { parseDecimal } from "../../utils/decimalInput";
 
 const jam = (n) => `${formatDecimal(n)} jam`;
 
@@ -40,7 +43,7 @@ function OvertimeCreateModal({ open, onClose, employees, onSubmit }) {
 
   async function submit() {
     if (!empId) { setErr("Pilih karyawan dulu."); return; }
-    const h = parseFloat(hours);
+    const h = parseDecimal(hours);
     if (!(h > 0 && h <= 12)) { setErr("Jam lembur harus lebih dari 0 dan paling banyak 12."); return; }
     setBusy(true); setErr("");
     try { await onSubmit({ employee_id: empId, date, hours: h, reason }); onClose(); }
@@ -62,7 +65,7 @@ function OvertimeCreateModal({ open, onClose, employees, onSubmit }) {
             <div className="grid gap-1"><label className="field-label">Tanggal <span className="req">*</span></label>
               <KNDatePicker data-testid="overtime-form-date" value={date} onChange={setDate} /></div>
             <div className="grid gap-1"><label className="field-label">Jam (paling banyak 12) <span className="req">*</span></label>
-              <input data-testid="overtime-form-hours" type="number" step="0.5" min="0" max="12" className="form-input" value={hours} onChange={(e) => setHours(e.target.value)} /></div>
+              <DecimalInput data-testid="overtime-form-hours" min="0" max="12" className="form-input" value={hours} onChange={(v) => setHours(v)} /></div>
           </div>
           <div className="grid gap-1"><label className="field-label">Alasan</label>
             <textarea data-testid="overtime-form-reason" className="form-input" rows="2" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Opsional" /></div>
@@ -107,9 +110,9 @@ export default function OvertimeView({ currentUser, selectedEntity }) {
     catch (e) { setError(apiErrorText(e, "Gagal menyetujui.")); }
   }
   async function doReject(reason) {
-    const id = rejectTarget.id; setRejectTarget(null);
-    try { await axios.post(`${API}/hr/overtime/${id}/reject`, { reason }); setNotice("Lembur ditolak."); setError(""); setDetail(null); load(); }
-    catch (e) { setError(apiErrorText(e, "Gagal menolak.")); }
+    return tutupBilaBerhasil(() => axios.post(`${API}/hr/overtime/${rejectTarget.id}/reject`, { reason }), () => {
+      setRejectTarget(null); setNotice("Lembur ditolak."); setError(""); setDetail(null); load();
+    }, "Gagal menolak.");
   }
 
   const statusOpts = pilihanStatus(Object.fromEntries(Object.entries(REQ_STATUS).filter(([v]) => v !== "cancelled").map(([k, v]) => [k, v.label])), daftar.raw);

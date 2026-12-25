@@ -19,7 +19,7 @@ import ErrorNotice from "../../components/ErrorNotice";
 import { BilahMaju, Kotak, Pesan } from "../../components/Kotak";
 import { IconButton } from "../../components/Button";
 import StatusBadge from "../../components/StatusBadge";
-import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
+import { formatCurrency, formatDate, formatDecimal, formatQty } from "../../utils/formatters";
 import { carrierText } from "../logistics/logisticsApi";
 import { apiErrorText } from "../../utils/apiError";
 import { orderJourney } from "../sales_admin/workDeskApi";
@@ -112,7 +112,7 @@ export default function OrderJourneyPanel({ orderId, orderNumber, currentUser })
             <p data-testid="journey-revenue-prorata"
                className="mx-3 mb-2 rounded-lg bg-kn-warning-soft px-3 py-2 text-fs-12 text-kn-warning-text">
               Pendapatan diakui pro-rata <span className="font-semibold">{formatCurrency(data.revenue_recognized_total)}</span>
-              {" "}({data.revenue_recognized_pct}%) sesuai barang yang sudah keluar lewat surat jalan.
+              {" "}({formatDecimal(data.revenue_recognized_pct)}%) sesuai barang yang sudah keluar lewat surat jalan.
             </p>
           )}
           {data.advance_unrecognized > 0 && (
@@ -196,7 +196,7 @@ export default function OrderJourneyPanel({ orderId, orderNumber, currentUser })
                      </span>
                      <span className="text-fs-12 text-kn-text-2">
                        {s.product_name || "—"} · {s.qty_text || `${formatQty(s.qty)} ${s.unit}`}
-                       {s.qty_rolls != null ? ` · ${s.qty_rolls} roll` : ""}
+                       {s.qty_rolls != null ? ` · ${formatQty(s.qty_rolls)} roll` : ""}
                        {s.is_partial ? " · kiriman sebagian" : ""}
                      </span>
                    </>

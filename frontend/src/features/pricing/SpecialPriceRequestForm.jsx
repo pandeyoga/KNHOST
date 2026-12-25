@@ -4,6 +4,8 @@ import axios, { API } from "../../services/apiClient";
 import { formatCurrency, formatPct } from "../../utils/formatters";
 import KNDatePicker from "@/components/KNDatePicker";
 import MoneyInput from "@/components/MoneyInput";
+import DecimalInput from "../../components/DecimalInput";
+import { parseDecimal } from "../../utils/decimalInput";
 
 /**
  * §3-B — SATU komponen permintaan harga khusus, dipakai di 4 pintu (POS, detail SO,
@@ -32,7 +34,7 @@ export default function SpecialPriceRequestForm({ product, customer, entityId = 
   const [err, setErr] = useState("");
   const [done, setDone] = useState(null);
   const fileRef = useRef(null);
-  const priceNum = parseFloat(price);
+  const priceNum = parseDecimal(price);
 
   useEffect(() => {
     if (!(priceNum > 0) || !product?.id) { setHint(null); return undefined; }
@@ -55,7 +57,7 @@ export default function SpecialPriceRequestForm({ product, customer, entityId = 
     try {
       const { data: draft } = await axios.post(`${API}/price-approvals`, {
         customer_id: customer.id, product_id: product.id, requested_price: priceNum,
-        min_quantity: parseFloat(minQty) || 0, valid_until: standing ? (validUntil || "") : "",
+        min_quantity: parseDecimal(minQty) || 0, valid_until: standing ? (validUntil || "") : "",
         reason: reason || "", submit_now: false, entity_id: entityId || "",
         scope: standing ? "standing" : "order", so_id: soId || "",
       });
@@ -116,7 +118,7 @@ export default function SpecialPriceRequestForm({ product, customer, entityId = 
       {more && (
         <div className="space-y-2 rounded-md border border-kn-divider p-2">
           <label className="grid gap-1"><span className="field-label">Catatan / alasan</span><input className="field" value={reason} onChange={(e) => setReason(e.target.value)} data-testid="spr-reason-input" /></label>
-          <label className="grid gap-1"><span className="field-label">Jumlah minimum</span><input className="field tabular-nums" type="number" min="0" value={minQty} onChange={(e) => setMinQty(e.target.value)} data-testid="spr-minqty-input" /></label>
+          <label className="grid gap-1"><span className="field-label">Jumlah minimum</span><DecimalInput className="field tabular-nums" min="0" value={minQty} onChange={(v) => setMinQty(v)} data-testid="spr-minqty-input" /></label>
           {soId && (
             <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={standing} onChange={(e) => setStanding(e.target.checked)} data-testid="spr-standing-toggle" />
               Jadikan harga langganan pelanggan ini (berlaku untuk pesanan berikutnya)</label>

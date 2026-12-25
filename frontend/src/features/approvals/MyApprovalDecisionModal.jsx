@@ -9,10 +9,11 @@
  * KODE (22 Des, R-12) — ACC desain: isian Kode SKU mengikuti `item.kode_sku` dari antrean (induk berkode baru = kode
  * otomatis tanpa isian; induk format lama = wajib diketik; tanpa induk = arahan memilih induk, tombol Setujui mati).
  */
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Check, X } from "lucide-react";
 import FormModal from "../../components/FormModal";
 import { formatCurrency } from "../../utils/formatters";
+import { useSaatBuka } from "../../hooks/useSaatBuka";
 import { REASON_MIN_LENGTH } from "../../services/confirmService";
 import {
   apiErr, approveMakloonClaim, approveMakloonOrder, approvePr, approveSpec, kabarOrder, rejectMakloonClaim, rejectMakloonOrder, rejectPr, rejectSpec,
@@ -53,11 +54,10 @@ export default function MyApprovalDecisionModal({ modal, requesterText = (v) => 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const item = modal?.item;
-  useEffect(() => {
-    if (!modal) return;
+  useSaatBuka(modal && `${item?.id || item?.number || ""}|${item?.stage || ""}|${item?.step_seq ?? ""}|${modal.action}`, () => {
     setForm({ sku: "", name: modal.item?.title || "", note: "", reason: "" });
     setError("");
-  }, [modal]);
+  });
   if (!modal) return null;
 
   const approve = modal.action === "approve";

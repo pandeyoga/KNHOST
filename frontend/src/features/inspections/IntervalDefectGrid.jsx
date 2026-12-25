@@ -6,6 +6,7 @@ import Button, { IconButton } from "../../components/Button";
 import { Angka, Isian } from "../purchasing/daftarBagian";
 import KNSelect from "../../components/KNSelect";
 import { rapikanKode } from "./kodeCacat";
+import { formatQty } from "../../utils/formatters";
 
 export const intervalCount = (len, iv = 15, minPoints = 10) =>
   Math.max(minPoints, Math.ceil((Number(len) || 0) / iv - 1e-9));
@@ -26,7 +27,7 @@ export default function IntervalDefectGrid({ length, setLength, rows, setRows, s
           setLength(v);
           if (rows.some((r) => r.interval !== "" && r.interval >= m)) setRows(rows.map((r) => (r.interval !== "" && r.interval >= m ? { ...r, interval: "" } : r)));
         }} /></Isian>
-        <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="ins-stock-unit-note">Posisi cacat dalam yard: {n} bagian × {IV} yard. Stok roll tetap {stockQty} {stockUnit || ""}.</p>
+        <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="ins-stock-unit-note">Posisi cacat dalam yard: {n} bagian × {IV} yard. Stok roll tetap {formatQty(stockQty)} {stockUnit || ""}.</p>
       </div>
       {Object.keys(byIv).length > 0 && (
         <p className="text-fs-12 text-kn-text-2" data-testid="ins-interval-summary">

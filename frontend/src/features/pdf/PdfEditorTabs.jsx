@@ -16,12 +16,14 @@ import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
 import { Switch } from "@/components/ui/switch";
 import KNSelect from "../../components/KNSelect";
+import DecimalInput from "../../components/DecimalInput";
 import {
   PAPER_SIZES, ORIENTATIONS, FONT_FAMILIES, FONT_SIZES, COLOR_PRESETS, EDITOR_TABS,
   HEADER_MODES, FOOTER_MODES, TABLE_GRIDS, SECTION_LABELS,
 } from "./pdfConstants";
 import PdfScriptTab from "./PdfScriptTab";
 import { Plus, Trash2, Upload, ImageOff, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { formatDecimal } from "../../utils/formatters";
 
 function Toggle({ label, checked, onChange, testId, hint, disabled = false }) {
   return (
@@ -247,8 +249,8 @@ export default function PdfEditorTabs({
             <Row label="Margin (mm)" hint="Urutannya atas, kanan, bawah, kiri.">
               <div className="grid grid-cols-4 gap-2">
                 {["margin_top", "margin_right", "margin_bottom", "margin_left"].map((k) => (
-                  <input key={k} type="number" min="0" max="60" className="field w-full text-center"
-                    value={cf[k] ?? 0} onChange={(e) => patch(k, Number(e.target.value))}
+                  <DecimalInput key={k} min="0" max="60" className="field w-full text-center"
+                    value={cf[k] ?? 0} onChange={(v) => patch(k, Number(v))}
                     data-testid={`pdf-${k}`} />
                 ))}
               </div>
@@ -332,7 +334,7 @@ export default function PdfEditorTabs({
             <Toggle label="Sorot baris total" checked={tb.total_highlight !== false} onChange={(v) => patchNested("table", "total_highlight", v)} testId="pdf-table-total-highlight" />
             <div className="grid grid-cols-2 gap-2">
               <Row label="Ukuran huruf tabel (pt)">
-                <input type="number" min="6" max="14" step="0.5" className="field w-full" value={tb.font_size ?? 9} onChange={(e) => patchNested("table", "font_size", Number(e.target.value))} data-testid="pdf-table-font-size" />
+                <DecimalInput min="6" max="14" className="field w-full" value={tb.font_size ?? 9} onChange={(v) => patchNested("table", "font_size", Number(v))} data-testid="pdf-table-font-size" />
               </Row>
               <Row label="Warna garis">
                 <ColorField value={tb.grid_color || "#bbbbbb"} onChange={(v) => patchNested("table", "grid_color", v)} testId="pdf-table-grid-color" />
@@ -411,7 +413,7 @@ export default function PdfEditorTabs({
               <input className="field w-full" value={cf.watermark_text || ""} onChange={(e) => patch("watermark_text", e.target.value)}
                 placeholder="Contoh: SALINAN" data-testid="pdf-watermark-text" />
             </Row>
-            {cf.watermark_text && <Row label={<>{`Ketebalan tanda air (${cf.watermark_opacity ?? 6}%)`}<PtMark k="watermark_opacity" /></>}>
+            {cf.watermark_text && <Row label={<>{`Ketebalan tanda air (${formatDecimal(cf.watermark_opacity ?? 6)}%)`}<PtMark k="watermark_opacity" /></>}>
               <input type="range" min="1" max="40" value={cf.watermark_opacity ?? 6} onChange={(e) => patch("watermark_opacity", Number(e.target.value))} data-testid="pdf-watermark-opacity" className="w-full" />
             </Row>}
           </TabsContent>

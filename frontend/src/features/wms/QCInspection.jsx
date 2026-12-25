@@ -19,7 +19,8 @@ import OkNotice from "../../components/OkNotice";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import { Angka, Bagian, Isian } from "../purchasing/daftarBagian";
-import ReturnRemedyChoice, { remedyProblem } from "./ReturnRemedyChoice";   // FIX-6 (D2) — ganti barang / potong tagihan
+import ReturnRemedyChoice, { remedyProblem } from "./ReturnRemedyChoice";
+import { teksBaku } from "../../utils/decimalInput";   // FIX-6 (D2) — ganti barang / potong tagihan
 
 /**
  * Antrean pemeriksaan barang datang. Barang yang diterima gudang ditahan dulu; pemeriksa memutuskan:
@@ -96,7 +97,7 @@ export default function QCInspection({ currentUser, selectedEntity, onOpenSpk })
 
   function openInspect(task) {
     setActive(task);
-    setAccept(String(task.quarantine_qty ?? task.quantity ?? 0));
+    setAccept(teksBaku(task.quarantine_qty ?? task.quantity ?? 0));
     setReject("0");
     setDisposition("damaged");
     setRemedy("");
@@ -230,8 +231,8 @@ export default function QCInspection({ currentUser, selectedEntity, onOpenSpk })
               onOpenRolls={() => { const t = active; setActive(null); setRoll4pTask({ ...t, _fromDecision: true }); }} />
             <Bagian judul="Keputusan" kanan={(
               <span className="flex gap-2">
-                <Button kecil testId="qc-accept-all" onClick={() => { setAccept(String(maxQty)); setReject("0"); }}>Terima semua</Button>
-                <Button kecil testId="qc-reject-all" onClick={() => { setReject(String(maxQty)); setAccept("0"); }}>Tolak semua</Button>
+                <Button kecil testId="qc-accept-all" onClick={() => { setAccept(teksBaku(maxQty)); setReject("0"); }}>Terima semua</Button>
+                <Button kecil testId="qc-reject-all" onClick={() => { setReject(teksBaku(maxQty)); setAccept("0"); }}>Tolak semua</Button>
               </span>)}>
               <div className="grid grid-cols-2 gap-3">
                 <Isian label={`Diterima, ${activeUnit || "satuan"}`}><Angka penuh min="0" step="0.01" label="Jumlah diterima" testId="qc-accept-input" value={accept} onChange={setAccept} /></Isian>

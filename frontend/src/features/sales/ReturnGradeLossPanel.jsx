@@ -3,7 +3,7 @@ import { Kotak } from "../../components/Kotak";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import { TrendingDown } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
-import { formatCurrency, formatQty } from "../../utils/formatters";
+import { formatCurrency, formatQty, formatDecimal } from "../../utils/formatters";
 
 const rp = (n) => formatCurrency(n);
 
@@ -21,7 +21,7 @@ export default function ReturnGradeLossPanel({ ret }) {
       {biaya && <p className="mb-2 text-fs-13 text-kn-text-2">Dicatat sebagai beban kerugian persediaan (5-9500 pada 1-1300), terpisah dari kredit pelanggan. Faktur lama tidak diubah.</p>}
       <ResponsiveTable testId="grade-loss-table" rows={data.items} rowTestId={(x) => `grade-loss-row-${x.roll_id}`} what="roll" columns={[
         { key: "roll", header: "Roll", mobile: "title", render: (x) => x.roll_no || x.roll_id },
-        { key: "grade", header: "Grade", mobile: "subtitle", render: (x) => `${x.grade_before} (${x.factor_before}%) menjadi ${x.grade_after} (${x.factor_after}%)` },
+        { key: "grade", header: "Grade", mobile: "subtitle", render: (x) => `${x.grade_before} (${formatDecimal(x.factor_before)}%) menjadi ${x.grade_after} (${formatDecimal(x.factor_after)}%)` },
         { key: "jumlah", header: "Jumlah", align: "right", render: (x) => `${formatQty(x.qty)} ${x.unit}` },
         biaya && { key: "daftar", header: "Harga daftar", align: "right", render: (x) => rp(x.list_price) },
         biaya && { key: "selisih", header: "Selisih per satuan", align: "right", render: (x) => `${rp(x.unit_loss)}${x.capped_to_book ? ", dibatasi nilai buku" : ""}` },

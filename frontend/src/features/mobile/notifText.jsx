@@ -17,7 +17,7 @@ const STAGE_LABEL = {
   draft: "draf", submitted: "diajukan", in_review: "ditinjau", inspecting: "diperiksa", received: "diterima",
   completed: "selesai", done: "selesai", cancelled: "dibatalkan", waiting_stock: "Pending (menunggu barang)",
   // UAT 24 Okt (audit UI tahap 2, G5-10) — tahap giliran yang dulu tetap mentah ("tahap: shipped").
-  waiting_approval: "menunggu persetujuan", confirmed: "dikonfirmasi", picked: "sudah diambil", shipped: "dikirim",
+  waiting_approval: "menunggu persetujuan", confirmed: "terkonfirmasi", picked: "sudah diambil", shipped: "dikirim",
   partially_shipped: "dikirim sebagian", receiving: "sedang diterima", partial: "diterima sebagian",
   inspected: "selesai inspeksi", refund_settled: "selesai · pengembalian dana", credit_settled: "selesai · saldo pelanggan",
   nego_settled: "selesai · nego", settled: "selesai · per roll (campuran)",

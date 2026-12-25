@@ -19,7 +19,7 @@ from typing import Any, Dict, Iterable, Optional
 
 from fastapi import HTTPException
 
-from core_utils import now_iso, rupiah
+from core_utils import now_iso, qty_num_id, rupiah
 from db import db
 
 logger = logging.getLogger(__name__)
@@ -170,7 +170,7 @@ async def _tunai_dihitung(entity_id: str, cache: Dict) -> bool:
 
 def _message(st: Dict[str, Any]) -> str:
     msg = (f"Tertahan pembayaran: termin {st['term_name']} mewajibkan dibayar {rupiah(st['required'])} "
-           f"({st['dp_percent']:g}% dari {rupiah(st['grand_total'])}) sebelum kirim; baru dibayar "
+           f"({qty_num_id(st['dp_percent'])}% dari {rupiah(st['grand_total'])}) sebelum kirim; baru dibayar "
            f"{rupiah(st['paid'])} (kurang {rupiah(st['shortfall'])}). ")
     titipan = float(st.get("paid_titipan_pending") or 0)
     if titipan > EPS and st.get("paid_recorded", 0) > st["paid"] + EPS:

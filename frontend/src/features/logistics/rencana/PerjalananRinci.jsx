@@ -24,6 +24,7 @@ import OngkirForm from "./OngkirForm";
 import PerjalananForm from "./PerjalananForm";
 import { berangkatDenganTanya, KurangMuat } from "./berangkat";
 import { barangTeks, batalkanPerjalanan, batalkanSJ, cekSiap, isiPerjalanan, satuPerjalanan, simpanPerjalanan, tanggal, terbitkanSJ, unggahFoto } from "./rencanaApi";
+import { formatQty } from "../../../utils/formatters";
 
 /** Gagal di truk ini dan belum diteruskan: barangnya masih di sopir atau sudah dibawa kembali. */
 const menungguUlang = (m) => m.hasil?.keadaan === "gagal" && !m.hasil.lanjutan;
@@ -44,7 +45,7 @@ function KirimanBaris({ m, p, currentUser, canManage, onBatal, onKeluarkan, onUl
       {m.hasil?.keadaan === "gagal" && <p className="text-fs-13 text-kn-danger-text" data-testid={`rinci-gagal-${m.urut}`}>{[`Gagal kirim: ${m.hasil.alasan || "tanpa alasan"}`, m.hasil.lanjutan].filter(Boolean).join(". ").replace(/\.\.$/, ".")}</p>}
       {(m.surat_jalan || []).length === 0 ? <p className="text-fs-13 text-kn-text">{barangTeks(m.barang)}</p> : m.surat_jalan.map((s) => (
         <div key={s.id} className="grid gap-1.5 rounded-lg bg-kn-neutral-soft p-2.5" data-testid={`rinci-sj-${s.id}`}>
-          <p className="text-fs-13 text-kn-text"><b>{s.shipment_no}</b> · {s.qty_text}{s.qty_rolls ? `, ${s.qty_rolls} roll` : ""}</p>
+          <p className="text-fs-13 text-kn-text"><b>{s.shipment_no}</b> · {s.qty_text}{s.qty_rolls ? `, ${formatQty(s.qty_rolls)} roll` : ""}</p>
           {(s.barang || []).length > 1 && <p className="text-fs-12 text-kn-text-2">{barangTeks(s.barang)}</p>}
           {keterangan(s) && <p className="text-fs-12 text-kn-text-2">{keterangan(s)}</p>}
           <div className="flex flex-wrap items-center gap-2">

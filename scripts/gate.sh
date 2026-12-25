@@ -270,6 +270,14 @@ STATIK=(
   # berwarna, dan hex buatan sendiri per berkas hanya boleh TURUN (baselines/ui_baku.json).
   "guard:ui_baku SELF-TEST (ratchet dua arah, 13 kasus)|python scripts/guardrails/verify_ui_baku.py --self-test"
   "guard:ui_baku (INV-UI-15, layar memakai komponen baku)|python scripts/guardrails/verify_ui_baku.py"
+  # Des 2026 (unit P1-D) — "120,5" terbaca 1205 di peramban berbahasa Inggris: isian berkoma lewat DecimalInput/MoneyInput,
+  # `type="number"` hanya untuk bilangan bulat yang terdaftar beserta alasannya.
+  "guard:isian_angka SELF-TEST (dua arah, 16 kasus)|python scripts/guardrails/verify_isian_angka.py --self-test"
+  "guard:isian_angka (INV-UI-16, isian berkoma tidak memakai type=number)|python scripts/guardrails/verify_isian_angka.py"
+  # Des 2026 (unit P1-D) — ketikan orang tidak hilang: jendela yang mengirim tertutup hanya bila berhasil, dan isinya tidak
+  # dipasang ulang setiap layar induknya digambar ulang.
+  "guard:jendela_aman SELF-TEST (dua arah, 15 kasus)|python scripts/guardrails/verify_jendela_aman.py --self-test"
+  "guard:jendela_aman (INV-UI-17, jendela tertutup hanya bila berhasil & tidak mengosongkan diri)|python scripts/guardrails/verify_jendela_aman.py"
   # Des 2026 (unit G5-A) — satu definisi angka penjualan: penjumlahan nilai pesanan/terkirim baru di luar
   # `services/definisi_penjualan.py` ditolak; yang bukan angka penjualan terdaftar dengan alasannya.
   "guard:definisi_penjualan SELF-TEST (dua arah, 17 kasus)|python scripts/guardrails/verify_definisi_penjualan.py --self-test"

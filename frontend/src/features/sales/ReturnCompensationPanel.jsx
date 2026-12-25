@@ -10,6 +10,8 @@ import CutlossSplitPanel from "./CutlossSplitPanel";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatQty } from "../../utils/formatters";
 import { Panel } from "../../components/DetailParts";
+import MoneyInput from "../../components/MoneyInput";
+import DecimalInput from "../../components/DecimalInput";
 
 // 23 Okt — formatter baku (dulu toLocaleString tanpa batas desimal → "Rp 20.998,967").
 const rp = (v) => formatCurrency(v);
@@ -42,13 +44,13 @@ function CutlossForm({ ret, onDone }) {
           <KNSelect data-testid="cutloss-product" className="field w-full" value={f.product_id} options={opts} searchable={false}
             onValueChange={(v) => setF({ ...f, product_id: v, roll_id: onlyRoll(ret, v) })} /></label>
         <label className="block"><span className="field-label">Jumlah cacat (yard)</span>
-          <input data-testid="cutloss-defect-yard" type="number" min={0} step="0.01" className="field w-full" value={f.defect_yard} onChange={(e) => setF({ ...f, defect_yard: e.target.value })} /></label>
+          <DecimalInput data-testid="cutloss-defect-yard" min={0} className="field w-full" value={f.defect_yard} onChange={(v) => setF({ ...f, defect_yard: v })} /></label>
         <label className="block"><span className="field-label">Roll (wajib bila roll dipecah)</span>
           <KNSelect data-testid="cutloss-roll" className="field w-full" value={f.roll_id} searchable={false} onValueChange={(v) => setF({ ...f, roll_id: v })}
             options={[{ value: "", label: "Kain tetap di pelanggan" }, ...rolls]} /></label>
         <div><span className="field-label">Posisi cacat, yard awal sampai akhir (opsional)</span>
-          <span className="flex gap-2"><input data-testid="cutloss-defect-from" aria-label="Cacat dari yard" type="number" min={0} className="field w-full" placeholder="dari" value={f.defect_from} onChange={(e) => setF({ ...f, defect_from: e.target.value })} />
-            <input data-testid="cutloss-defect-to" aria-label="Cacat sampai yard" type="number" min={0} className="field w-full" placeholder="sampai" value={f.defect_to} onChange={(e) => setF({ ...f, defect_to: e.target.value })} /></span></div>
+          <span className="flex gap-2"><DecimalInput data-testid="cutloss-defect-from" aria-label="Cacat dari yard" min={0} className="field w-full" placeholder="dari" value={f.defect_from} onChange={(v) => setF({ ...f, defect_from: v })} />
+            <DecimalInput data-testid="cutloss-defect-to" aria-label="Cacat sampai yard" min={0} className="field w-full" placeholder="sampai" value={f.defect_to} onChange={(v) => setF({ ...f, defect_to: v })} /></span></div>
         <fieldset data-testid="cutloss-treatment"><legend className="field-label">Potongan cacat</legend>
           <span className="flex min-h-touch flex-wrap items-center gap-4">{[["bs", "Masuk stok BS"], ["dispose", "Dibuang"]].map(([v, l]) => (
             <label key={v} className="flex items-center gap-1.5"><input type="radio" name="cutloss-treatment" data-testid={`cutloss-treatment-${v}`} checked={f.treatment === v} onChange={() => setF({ ...f, treatment: v })} />{l}</label>))}</span></fieldset>
@@ -91,11 +93,11 @@ function DecideForm({ ret, pv, onDone }) {
             {/* Cek UI UAT v3 (S14) — dulu harga transaksi tak terlihat: Finance menghitung nominal diskon manual. */}
             {Number(it.unit_price_est) > 0 && <span className="block text-fs-12 text-kn-text-2" data-testid={`discount-price-${it.product_id}`}>harga transaksi {rp(it.unit_price_est)}/{it.unit}</span>}</span>
           <label className="block"><span className="field-label">Jumlah cacat yang didiskon ({it.unit})</span>
-            <input data-testid={`discount-qty-${it.product_id}`} type="number" className="field w-full" value={disc[it.product_id]?.qty || ""}
-                   onChange={(e) => setQty(it, e.target.value)} /></label>
+            <DecimalInput data-testid={`discount-qty-${it.product_id}`} className="field w-full" value={disc[it.product_id]?.qty || ""}
+                   onChange={(v) => setQty(it, v)} /></label>
           <label className="block"><span className="field-label">Nominal diskon (Rp)</span>
-            <input data-testid={`discount-amount-${it.product_id}`} type="number" className="field w-full" value={disc[it.product_id]?.amount || ""}
-                   onChange={(e) => setDisc({ ...disc, [it.product_id]: { ...disc[it.product_id], amount: e.target.value, manual: true } })} /></label>
+            <MoneyInput testId={`discount-amount-${it.product_id}`} showPreview={false} className="field w-full" value={disc[it.product_id]?.amount || ""}
+                   onChange={(v) => setDisc({ ...disc, [it.product_id]: { ...disc[it.product_id], amount: v, manual: true } })} /></label>
         </div>
       ))}
       {photos.length > 0 && (

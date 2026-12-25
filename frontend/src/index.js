@@ -6,6 +6,7 @@ import "@/styles/live.css";
 import App from "@/App";
 import { Toaster } from "@/components/ui/toaster";
 import ConfirmHost from "@/components/ConfirmHost";
+import AlasanTombolMati from "@/components/AlasanTombolMati";
 import { installOverlayStack } from "@/utils/overlayStack";
 
 installOverlayStack();
@@ -75,6 +76,7 @@ root.render(
           `askConfirm()/askReason()/askText()` bisa dipanggil dari layar & hook mana pun
           tanpa `window.confirm` yang memblokir peramban. Lihat services/confirmService.js. */}
       <ConfirmHost />
+      <AlasanTombolMati />
     </QueryClientProvider>
   </React.StrictMode>,
 );

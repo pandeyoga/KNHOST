@@ -167,11 +167,13 @@ export default function CreditDeskView({ currentUser, selectedEntity }) {
       }
       setDecision(null); setReview(null);
       done(`${row.kind === "izin_kredit" ? "Izin kredit" : "Pengajuan profil kredit"} ${row.customer_name} ${d === "approve" ? "disetujui" : "ditolak"}.`);
+      return { ok: true };
     } catch (e) {
-      setDecision(null);
-      if (e?.response?.status === 409) setReview(null);   // G2-C — sudah diputus orang lain: rincian lama tidak menawarkan tombolnya lagi
-      setActionError(apiErrorText(e, "Keputusan belum bisa disimpan."));
+      const error = apiErrorText(e, "Keputusan belum bisa disimpan.");
       refresh();
+      // G2-C — sudah diputus orang lain: tidak ada lagi yang diputus, rinciannya ikut tertutup dan sebabnya tampil di daftar.
+      if (e?.response?.status === 409) { setDecision(null); setReview(null); setActionError(error); }
+      return { ok: false, error };   // P1-D — galat lain tampil di dalam jendelanya, catatannya tetap
     } finally { setBusy(""); }
   }
 

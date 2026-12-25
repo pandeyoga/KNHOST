@@ -30,6 +30,7 @@ import { can } from "../../config/roles";
 import useListSearch from "../../hooks/useListSearch";
 import apiErrorText from "../../utils/apiError";
 import { formatDateTime, formatQty } from "../../utils/formatters";
+import { tutupBilaBerhasil, hasilAksi } from "../../utils/tutupBilaBerhasil";
 import Rincian from "../settings/Rincian";
 
 const DAYS = [[1, "Sen"], [2, "Sel"], [3, "Rab"], [4, "Kam"], [5, "Jum"], [6, "Sab"], [7, "Min"]];
@@ -173,18 +174,16 @@ export default function AttendanceSetupView({ currentUser, selectedEntity, only 
     finally { setSaving(false); }
   }
   async function doDeactivate(it) {
-    try { await axios.delete(ENDPOINTS[tab].item(it.id)); setNotice(`${it.name} dinonaktifkan.`); setBukaId(""); load(); }
-    catch (e) { setError(apiErrorText(e, "Gagal menonaktifkan.")); }
-    finally { setDeactivate(null); }
+    return tutupBilaBerhasil(() => axios.delete(ENDPOINTS[tab].item(it.id)), () => {
+      setDeactivate(null); setNotice(`${it.name} dinonaktifkan.`); setBukaId(""); load();
+    }, "Gagal menonaktifkan.");
   }
   function showToken(name, token) { setCopied(false); setShownToken({ name, token }); }
   function copyToken() { navigator.clipboard?.writeText(shownToken?.token || ""); setCopied(true); }
   async function doRotate(it) {
-    try {
-      const r = await axios.post(ENDPOINTS.device.rotate(it.id));
-      setBukaId(""); showToken(it.name, r.data.device_token); load();
-    } catch (e) { setError(apiErrorText(e, "Gagal mengganti kunci.")); }
-    finally { setRotate(null); }
+    const r = await hasilAksi(() => axios.post(ENDPOINTS.device.rotate(it.id)), "Gagal mengganti kunci.");
+    if (r.ok) { setRotate(null); setBukaId(""); showToken(it.name, r.hasil.data.device_token); load(); }
+    return r;
   }
 
   const tersaring = useMemo(() => items.filter((r) => !status || (status === "aktif") === aktif(r)), [items, status]);

@@ -35,7 +35,7 @@ const SYSTEMS = [
 export default function PantoneFinder({
   value = "", valueName = "", valueHex = "", onSelect,
   label = "Pilih warna…", allowCreate = true,
-  triggerTestId = "pantone-finder-trigger", disabled = false, compact = false,
+  triggerTestId = "pantone-finder-trigger", disabled = false, compact = false, customerId,
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -70,7 +70,7 @@ export default function PantoneFinder({
       )}
       {open && createPortal(
         <PantonePickerModal
-          allowCreate={allowCreate}
+          allowCreate={allowCreate} customerId={customerId}
           selectedCode={value}
           onClose={() => setOpen(false)}
           onPick={(c) => { onSelect?.(c); setOpen(false); }}
@@ -80,7 +80,9 @@ export default function PantoneFinder({
   );
 }
 
-function PantonePickerModal({ selectedCode, allowCreate, onClose, onPick }) {
+/** `customerId` (boleh "") = pemesannya: server hanya mengirim warna yang boleh dipakai pemesan itu. Tidak diisi = semua warna. */
+function PantonePickerModal({ selectedCode, allowCreate, customerId, onClose, onPick }) {
+  const untuk = useMemo(() => (customerId === undefined ? {} : { customer_id: customerId }), [customerId]);
   const [colors, setColors] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -94,12 +96,12 @@ function PantonePickerModal({ selectedCode, allowCreate, onClose, onPick }) {
   const load = useCallback(async () => {
     setLoading(true); setError("");
     try {
-      const res = await axios.get(`${API}/color-library`, { params: { status: "active" } });
+      const res = await axios.get(`${API}/color-library`, { params: { status: "active", ...untuk } });
       setColors(Array.isArray(res.data) ? res.data : []);
     } catch (e) {
       setError(apiErrorText(e, "Pustaka warna gagal dimuat."));
     } finally { setLoading(false); }
-  }, []);
+  }, [untuk]);
   useEffect(() => { load(); }, [load]);
 
   const families = useMemo(
@@ -125,7 +127,7 @@ function PantonePickerModal({ selectedCode, allowCreate, onClose, onPick }) {
     if (!/^[0-9a-fA-F]{6}$/.test(hx)) { setError("Kode warna harus 6 angka atau huruf, contohnya #1A2B3C."); return; }
     setError("");
     try {
-      const res = await axios.get(`${API}/color-library/nearest`, { params: { hex: hx, limit: 12 } });
+      const res = await axios.get(`${API}/color-library/nearest`, { params: { hex: hx, limit: 12, ...untuk } });
       setNearestOrder((res.data.results || []).map((r) => r.id));
     } catch (e) {
       setError(apiErrorText(e, "Warna terdekat gagal dicari."));
@@ -135,7 +137,7 @@ function PantonePickerModal({ selectedCode, allowCreate, onClose, onPick }) {
   const nearestTopId = nearestOrder?.[0];
 
   return (
-    <FormModal open onClose={onClose} testId="pantone-finder" size="lg" icon={Palette} title="Pilih warna" subtitle="Pustaka warna" {...(showCreate ? {} : { dirty: false })}>
+    <FormModal open onClose={onClose} testId="pantone-finder" size="lg" icon={Palette} title="Pilih warna" subtitle={customerId === undefined ? "Pustaka warna" : "Pustaka warna, warna milik pelanggan lain tidak ditampilkan"} {...(showCreate ? {} : { dirty: false })}>
       <div className="space-y-2.5 pb-3" data-testid="pantone-finder-modal">
         <div className="flex flex-wrap items-center gap-2">
           <SearchInput testId="pantone-finder-search-input" placeholder="Cari kode atau nama warna" value={q} onChange={setQ} className="min-w-[180px] !max-w-none flex-1" />
@@ -144,7 +146,7 @@ function PantonePickerModal({ selectedCode, allowCreate, onClose, onPick }) {
         </div>
         <div className="flex flex-wrap items-end gap-2">
           <label><span className="field-label">Cari yang paling mirip dengan kode warna</span>
-            <input data-testid="pantone-finder-hex-input" className="field w-32" placeholder="#RRGGBB" value={hexQuery} onChange={(e) => setHexQuery(e.target.value)} /></label>
+            <input data-testid="pantone-finder-hex-input" className="field w-32" placeholder="misalnya #1F4E79" value={hexQuery} onChange={(e) => setHexQuery(e.target.value)} /></label>
           <Button testId="pantone-finder-hex-search-button" onClick={runNearest}>Cari yang mirip</Button>
           {nearestOrder && <Button jenis="teks" onClick={() => { setNearestOrder(null); setHexQuery(""); }}>Hapus urutan mirip</Button>}
         </div>
@@ -166,7 +168,7 @@ function PantonePickerModal({ selectedCode, allowCreate, onClose, onPick }) {
               const active = c.code === selectedCode;
               const isNearest = c.id === nearestTopId;
               return (
-                <button key={c.id} type="button" data-testid={`pantone-finder-swatch-${c.id}`} onClick={() => onPick({ id: c.id, code: c.code, name: c.name, hex: c.hex })}
+                <button key={c.id} type="button" data-testid={`pantone-finder-swatch-${c.id}`} onClick={() => onPick({ id: c.id, code: c.code, name: c.name, hex: c.hex, exclusive_customer_id: c.exclusive_customer_id || "" })}
                   className={`relative flex flex-col items-center rounded-lg border bg-white p-2 text-center hover:border-kn-action ${active ? "border-kn-action ring-2 ring-kn-action" : isNearest ? "border-dashed border-kn-action" : "border-kn-divider"}`}
                   aria-label={`Pilih warna ${c.code} ${c.name}`}>
                   {active && <Check size={12} className="absolute right-1 top-1 text-kn-action" aria-hidden="true" />}
@@ -207,7 +209,7 @@ function CreateColorInline({ onCancel, onCreated }) {
         <div><span className="field-label">Warna *</span>
           <span className="flex items-center gap-1.5">
             <input type="color" aria-label="Pilih warna" data-testid="pantone-create-hex-picker" className="h-9 w-10 shrink-0 cursor-pointer rounded border border-kn-divider" value={/^#[0-9a-fA-F]{6}$/.test(form.hex) ? form.hex : "#888888"} onChange={(e) => setForm({ ...form, hex: e.target.value })} />
-            <input aria-label="Kode warna" data-testid="pantone-create-hex" className="field min-w-0 flex-1" placeholder="#RRGGBB" value={form.hex} onChange={set("hex")} />
+            <input aria-label="Kode warna" data-testid="pantone-create-hex" className="field min-w-0 flex-1" placeholder="misalnya #1F4E79" value={form.hex} onChange={set("hex")} />
           </span></div>
         <label><span className="field-label">Sistem</span><KNSelect data-testid="pantone-create-system" className="field w-full" value={form.system} onValueChange={(v) => setForm({ ...form, system: v })} options={SYSTEMS.filter((s) => s.value)} /></label>
         <label><span className="field-label">Kelompok</span><input data-testid="pantone-create-family" className="field w-full" placeholder="Contoh: Biru" value={form.family} onChange={set("family")} /></label>

@@ -89,12 +89,12 @@ export default function RollReconcileSheet({ open, productId, entityId, targetQt
                 return (
                   <li key={k}>
                     <button type="button" role="radio" aria-checked={on} data-testid={`reconcile-option-${k}`} onClick={() => !locked && setPick(k)} disabled={locked}
-                      title={locked ? "Potong roll hanya untuk yang berwenang" : undefined}
-                      className={`flex min-h-touch w-full items-start gap-3 px-3 py-2.5 text-left text-fs-13 disabled:opacity-50 ${on ? "bg-kn-info-soft" : "hover:bg-kn-app"}`}>
+                      className={`flex min-h-touch w-full items-start gap-3 px-3 py-2.5 text-left text-fs-13 ${locked ? "bg-kn-neutral-soft" : on ? "bg-kn-info-soft" : "hover:bg-kn-app"}`}>
                       <span aria-hidden="true" className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${on ? "border-kn-action bg-kn-action text-white" : "border-kn-divider-strong bg-kn-surface"}`}>{on && <Check size={14} />}</span>
                       <span className="min-w-0 flex-1 text-kn-text-2">
                         <span className="block font-semibold text-kn-text">{labelOpsi(k, opt, baseUnit)}</span>
                         <span className="block">{rincianOpsi(k, opt, baseUnit)}</span>
+                        {locked && <span className="block text-kn-warning-text" data-testid={`reconcile-locked-${k}`}>Potong roll hanya untuk yang berwenang.</span>}
                         {roll.length > 0 && <span className="block text-fs-12">
                           {roll.slice(0, 8).map((r) => `${r.roll_no} ${r.cut ? `dipotong ${formatQty(r.length)}` : formatQty(r.length)}${r.is_cross_entity ? " (PT lain)" : ""}`).join(", ")}
                           {roll.length > 8 ? `, dan ${roll.length - 8} roll lagi` : ""}

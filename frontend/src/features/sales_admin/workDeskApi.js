@@ -136,7 +136,7 @@ const BADGE_LABEL = {
   waiting_approval: "Menunggu persetujuan",
   waiting_stock: "Pending (menunggu barang)",
   approved: "Disetujui",
-  confirmed: "Dikonfirmasi",
+  confirmed: "Terkonfirmasi",
   partially_picked: "Sebagian diambil",
   picked: "Sudah diambil",
   partially_shipped: "Sebagian dikirim",

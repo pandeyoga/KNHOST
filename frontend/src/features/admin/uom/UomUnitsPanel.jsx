@@ -16,6 +16,7 @@ import KNSelect from "../../../components/KNSelect";
 import ListToolbar from "../../../components/ListToolbar";
 import FormModal from "../../../components/FormModal";
 import ResponsiveTable from "../../../components/ResponsiveTable";
+import DecimalInput from "../../../components/DecimalInput";
 import { invalidateUomCache } from "../../../hooks/useUomConversions";
 import { apiErrorText } from "../../../utils/apiError";
 
@@ -133,7 +134,7 @@ export default function UomUnitsPanel({ catalog, rules = [], canCreate, canEdit,
                   options={(catalog?.dimensions || []).filter((x) => ["length", "weight", "count"].includes(x.value))
                     .map((x) => ({ value: x.value, label: x.label }))} /></label>
               <label className="grid gap-1 text-fs-14 font-medium">Faktor ke satuan dasar *
-                <input data-testid="admin-uom-factor_to_base-input" className="field" type="number" step="any" min="0" placeholder="mis. 0.9144 untuk yard" value={d.factor_to_base} onChange={(e) => set({ factor_to_base: Number(e.target.value) })} /></label>
+                <DecimalInput data-testid="admin-uom-factor_to_base-input" className="field" min="0" placeholder="mis. 0,9144 untuk yard" value={d.factor_to_base} onChange={(v) => set({ factor_to_base: Number(v) })} /></label>
               <label className="grid gap-1 text-fs-14 font-medium">Angka desimal
                 <input data-testid="admin-uom-precision-input" className="field" type="number" min="0" max="6" value={d.precision} onChange={(e) => set({ precision: Number(e.target.value) })} /></label>
               <label className="grid gap-1 text-fs-14 font-medium">Alias (dipisah koma)
@@ -149,8 +150,8 @@ export default function UomUnitsPanel({ catalog, rules = [], canCreate, canEdit,
           </div>
         ) : (
           <label className="grid gap-1 text-fs-14 font-medium">Faktor ke satuan dasar *
-            <input data-testid="uom-unit-factor-input" className="field" type="number" step="any" min="0" value={d.factor_to_base}
-              onChange={(e) => set({ factor_to_base: e.target.value })} />
+            <DecimalInput data-testid="uom-unit-factor-input" className="field" min="0" value={d.factor_to_base}
+              onChange={(v) => set({ factor_to_base: v })} />
           </label>
         )}
       </FormModal>

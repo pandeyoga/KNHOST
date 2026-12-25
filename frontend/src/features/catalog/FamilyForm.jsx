@@ -12,6 +12,7 @@ import FormModal from "../../components/FormModal";
 import FormSection from "../../components/FormSection";
 import useDomainEnums from "../../hooks/useDomainEnums";
 import useCatalogMasters from "../../hooks/useCatalogMasters";
+import { parseDecimal } from "../../utils/decimalInput";
 
 /** Ringkasan sumbu varian untuk bagian terlipat & kaki form: "Asal (3) × Warna (5) · 15 kombinasi". */
 export function axesSummary(axes) {
@@ -108,7 +109,7 @@ export const FamilyForm = ({ template, onClose, onSaved, axisConfig = null, curr
     e?.preventDefault?.(); setError("");
     if (!f.name.trim()) { setError("Nama induk wajib diisi."); return; }
     if (!f.category) { setError("Pilih kategori dari Master Kategori."); return; }
-    const missing = fieldRules(f.stage, f.fabric_type).required.filter(k => !f[k] || (["gramasi", "lebar"].includes(k) && !(Number(String(f[k]).replace(",", ".")) > 0)));
+    const missing = fieldRules(f.stage, f.fabric_type).required.filter(k => !f[k] || (["gramasi", "lebar"].includes(k) && !(parseDecimal(f[k]) > 0)));
     if (missing.length) { setError(`Lengkapi ${missing.map(k => fieldLabels[k] || k).join(", ")}.`); return; }
     if (axes.some(a => !a.options.length)) { setAxesOpen(true); setError(`Atribut ${axes.filter(a => !a.options.length).map(a => a.label).join(", ")} memerlukan minimal satu pilihan (atau hapus atributnya).`); return; }
     if (buat) {   // KODE — isian pembentuk kode artikel (server juga menolak 400 KODE_BELUM_LENGKAP)

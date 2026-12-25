@@ -34,7 +34,7 @@ import StatusBadge from "../../components/StatusBadge";
 import KNSelect from "../../components/KNSelect";
 import KNDatePicker from "../../components/KNDatePicker";
 import MoneyInput from "../../components/MoneyInput";   // pelatihan 18 Nov (F15) — nominal rupiah seragam + pratinjau
-import { parseDecimal } from "../../utils/decimalInput";
+import { parseDecimal, teksBaku } from "../../utils/decimalInput";
 import CashAccountField, { cashAccountBlocked, cashAccountBlockReason } from "../../components/CashAccountField";
 import { askConfirm, askReason } from "../../services/confirmService";
 import { apiErrorText } from "../../utils/apiError";
@@ -252,7 +252,7 @@ export default function PayrollRemittancesView() {
   const sisaUntuk = (k, masa) => (masa === period ? sisaOf(k) : belum.find((r) => r.kind === k && r.period === masa)?.sisa ?? null);
   const buka = (k = "bpjs", masa = period) => {
     const sisa = sisaUntuk(k, masa);
-    setForm({ kind: k, period: masa, amount: sisa > 0 ? String(sisa) : "", paid_date: todayWib(), cash_type: "kas_besar",
+    setForm({ kind: k, period: masa, amount: sisa > 0 ? teksBaku(sisa) : "", paid_date: todayWib(), cash_type: "kas_besar",
       reference: "", notes: "" });
     setAcc(""); setFormErr(""); setOpen(true);
   };

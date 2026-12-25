@@ -25,6 +25,7 @@ import { DaftarFakta, StatusPengajuan, pilihanStatus } from "./hrShared";
 import { can } from "../../config/roles";
 import { askConfirm } from "../../services/confirmService";
 import { formatDate, formatPeriod } from "../../utils/formatters";
+import { tutupBilaBerhasil } from "../../utils/tutupBilaBerhasil";
 import { CSV_CUTI, unduhExcel } from "./hrCsv";
 
 const WEEKDAYS = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
@@ -141,14 +142,14 @@ export default function LeaveView({ currentUser, selectedEntity }) {
     catch (e) { setError(apiErrorText(e, "Gagal menyetujui.")); }
   }
   async function doReject(reason) {
-    const id = rejectTarget.id; setRejectTarget(null);
-    try { await axios.post(`${API}/hr/leave-requests/${id}/reject`, { reason }); setNotice("Cuti ditolak."); setError(""); setDetail(null); loadRequests(); }
-    catch (e) { setError(apiErrorText(e, "Gagal menolak.")); }
+    return tutupBilaBerhasil(() => axios.post(`${API}/hr/leave-requests/${rejectTarget.id}/reject`, { reason }), () => {
+      setRejectTarget(null); setNotice("Cuti ditolak."); setError(""); setDetail(null); loadRequests();
+    }, "Gagal menolak.");
   }
   async function doCancel(reason) {
-    const id = cancelTarget.id; setCancelTarget(null);
-    try { await axios.post(`${API}/hr/leave-requests/${id}/cancel`, { reason }); setNotice("Cuti dibatalkan."); setError(""); setDetail(null); loadRequests(); }
-    catch (e) { setError(apiErrorText(e, "Gagal membatalkan.")); }
+    return tutupBilaBerhasil(() => axios.post(`${API}/hr/leave-requests/${cancelTarget.id}/cancel`, { reason }), () => {
+      setCancelTarget(null); setNotice("Cuti dibatalkan."); setError(""); setDetail(null); loadRequests();
+    }, "Gagal membatalkan.");
   }
 
   const calMonthOpts = recentMonths(15).map((m) => ({ key: m, label: formatPeriod(m) }));

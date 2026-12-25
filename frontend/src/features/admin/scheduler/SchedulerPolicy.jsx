@@ -14,6 +14,7 @@ import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
 import { HelpTip } from "../../../components/ListPageParts";
 import { formatQty } from "../../../utils/formatters";
+import { useKirim } from "../../../hooks/useKirim";
 
 const SEVERITY_OPTS = [
   { value: "warning", label: "Perhatian dan penting (disarankan)" },
@@ -33,11 +34,10 @@ export function EscalationPanel({ esc = {}, stats = {}, perms, saving, onSave })
   const [form, setForm] = useState(null);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const aktif = esc.enabled !== false;
-  const buka = () => setForm({ enabled: aktif, after_hours: esc.after_hours ?? 8, min_severity: esc.min_severity || "warning", max_level: String(esc.max_level ?? 2) });
-  const submit = async () => {
-    await onSave({ enabled: form.enabled, after_hours: Number(form.after_hours), min_severity: form.min_severity, max_level: Number(form.max_level) });
-    setForm(null);
-  };
+  const buka = () => { setError(""); setForm({ enabled: aktif, after_hours: esc.after_hours ?? 8, min_severity: esc.min_severity || "warning", max_level: String(esc.max_level ?? 2) }); };
+  const { busy, error, kirim, setError } = useKirim();
+  const submit = () => kirim(() => onSave({ enabled: form.enabled, after_hours: Number(form.after_hours), min_severity: form.min_severity,
+    max_level: Number(form.max_level) }), () => setForm(null));
   return (
     <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-fs-13" data-testid="esc-panel">
       <span>{aktif ? <>Belum dibaca lebih dari <b>{esc.after_hours ?? 8} jam</b> naik ke atasan.</> : "Pemberitahuan yang belum dibaca tidak naik ke atasan."}</span>
@@ -50,7 +50,7 @@ export function EscalationPanel({ esc = {}, stats = {}, perms, saving, onSave })
       ) : null}
       <HelpTip text={BANTUAN} testId="esc-help" label="Tentang naik ke atasan" />
       {perms.configure ? <Button jenis="teks" kecil testId="esc-edit" onClick={buka}>Ubah aturan</Button> : null}
-      <FormModal open={!!form} onClose={() => setForm(null)} title="Naik ke atasan" size="md" testId="esc-modal" busy={saving} onSubmit={submit}
+      <FormModal open={!!form} onClose={() => setForm(null)} title="Naik ke atasan" size="md" testId="esc-modal" busy={busy || saving} error={error} onSubmit={submit}
         submitLabel="Simpan" submitTestId="esc-save-button">
         {form ? (
           <div className="grid gap-3">

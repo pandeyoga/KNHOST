@@ -21,6 +21,8 @@ import PerkiraanSelesai, { catatanRiwayat } from "../../../components/PerkiraanS
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import SaringHp from "../../../components/SaringHp";
 import StatusBadge from "../../../components/StatusBadge";
+import MoneyInput from "../../../components/MoneyInput";
+import DecimalInput from "../../../components/DecimalInput";
 import { usePagedList } from "../../../hooks/usePagedList";
 import usePagedRows from "../../../hooks/usePagedRows";
 import axios, { API } from "../../../services/apiClient";
@@ -254,7 +256,7 @@ function RoundAssess({ sample, round, onDone }) {
           <Button key={k} jenis={f.result === k ? "utama" : undefined} aria-pressed={f.result === k} onClick={() => setF({ ...f, result: k })} testId={`m-smp-assess-${round.id}-${k}`}>{l}</Button>
         ))}
       </div>
-      <Field label="Skor 0 sampai 100"><input type="number" inputMode="decimal" className="field" value={f.score} onChange={(e) => setF({ ...f, score: e.target.value })} data-testid={`m-smp-assess-${round.id}-score`} /></Field>
+      <Field label="Skor 0 sampai 100"><DecimalInput className="field" value={f.score} onChange={(v) => setF({ ...f, score: v })} data-testid={`m-smp-assess-${round.id}-score`} /></Field>
       <Field label="Catatan" req={f.result !== "acc"}><textarea className="field" rows={2} placeholder="Warna, rasa kain, tahan cuci" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} data-testid={`m-smp-assess-${round.id}-note`} /></Field>
       <ErrorNotice message={err} onDismiss={() => setErr("")} />
       <Button jenis="utama" className="w-full" sibuk={busy} disabled={f.result !== "acc" && !f.note.trim()} onClick={submit} testId={`m-smp-assess-${round.id}-submit`}>Simpan penilaian</Button>
@@ -285,9 +287,9 @@ function SampleDecide({ sample, reasons, onDone }) {
       ))}
       {cands.length > 0 && <>
         <Field label="Alasan memilih" req><KNSelect className="field" value={f.reason_code} onValueChange={(v) => setF({ ...f, reason_code: v })} options={(reasons || []).map((r) => ({ value: r.value, label: r.label }))} placeholder="Pilih alasan" data-testid="m-smp-decide-reason" /></Field>
-        <Field label="Harga"><input type="number" inputMode="decimal" className="field" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} data-testid="m-smp-decide-price" /></Field>
+        <Field label="Harga"><MoneyInput className="field" value={f.price} onChange={(v) => setF({ ...f, price: v })} testId="m-smp-decide-price" showPreview={false} /></Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Minimal pesan"><input type="number" inputMode="decimal" className="field" value={f.moq} onChange={(e) => setF({ ...f, moq: e.target.value })} data-testid="m-smp-decide-moq" /></Field>
+          <Field label="Minimal pesan"><DecimalInput className="field" value={f.moq} onChange={(v) => setF({ ...f, moq: v })} data-testid="m-smp-decide-moq" /></Field>
           <Field label="Lama kirim, hari"><input type="number" inputMode="numeric" className="field" value={f.lead_time_days} onChange={(e) => setF({ ...f, lead_time_days: e.target.value })} data-testid="m-smp-decide-lead" /></Field>
         </div>
         <Field label="Catatan"><textarea className="field" rows={2} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} data-testid="m-smp-decide-note" /></Field>

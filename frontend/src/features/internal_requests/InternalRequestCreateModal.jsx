@@ -23,6 +23,7 @@ import KNSelect from "../../components/KNSelect";
 import { formatCurrency, formatQty, mulMoney, sumMoney } from "../../utils/formatters";
 import { apiText, createInternalRequest, productAvailability } from "./internalRequestsApi";
 import ProductSelect from "../../components/ProductSelect";
+import DecimalInput from "../../components/DecimalInput";
 import { useBarangDikenal } from "../../hooks/useKatalog";
 
 export default function InternalRequestCreateModal({
@@ -164,9 +165,9 @@ export default function InternalRequestCreateModal({
                       )}
                     </div>
                     <div className="relative">
-                      <input data-testid={`pin-qty-${l.product_id}`} type="number" min="0" step="0.01" aria-label="Jumlah"
+                      <DecimalInput data-testid={`pin-qty-${l.product_id}`} min="0" aria-label="Jumlah"
                         className={`field text-right ${p.base_unit ? "pr-12" : ""}`} value={l.quantity}
-                        onChange={(e) => setLines(lines.map((x, ix) => ix === i ? { ...x, quantity: e.target.value } : x))} />
+                        onChange={(v) => setLines(lines.map((x, ix) => ix === i ? { ...x, quantity: v } : x))} />
                       {p.base_unit && <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-fs-12 font-semibold text-kn-text-2">{p.base_unit}</span>}
                     </div>
                     <input data-testid={`pin-note-${l.product_id}`} className="field" value={l.notes} aria-label="Catatan"

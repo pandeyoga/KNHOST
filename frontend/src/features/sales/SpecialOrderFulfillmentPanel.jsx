@@ -10,6 +10,7 @@ import StatusBadge from "../../components/StatusBadge";
 import { docStatus } from "./SpecialOrderShared";
 import { formatQty } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
+import { tutupBilaBerhasil } from "../../utils/tutupBilaBerhasil";
 import { IsiHppPerkiraan } from "../catalog/HargaPokok";
 
 const STATUS = {
@@ -70,7 +71,7 @@ function CancelDocs({ n, can, busy, onCancel }) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   if (!can.cancel || n.active_docs.length === 0) return null;
-  const submit = async () => { await onCancel(n.key, reason.trim()); setOpen(false); setReason(""); };
+  const submit = () => tutupBilaBerhasil(() => onCancel(n.key, reason.trim()), () => { setOpen(false); setReason(""); });
   if (!open) return <Button kecil onClick={() => setOpen(true)} testId={`od-ful-cancel-open-${n.key}`}>Batalkan dokumen aktif</Button>;
   return (
     <div className="w-full space-y-2 rounded-md bg-kn-neutral-soft p-3">
@@ -205,8 +206,8 @@ export default function SpecialOrderFulfillmentPanel({ order, onUpdated, onKuran
   const terima = (f) => setData((d) => ({ ...f, can: f.can || d?.can }));
   const act = async (key, fn) => {
     setBusy(true); setErr(""); setGalat({});
-    try { const r = await fn(); terima(r.data.fulfillment); const o = await axios.get(`${API}/special-orders/${order.id}`); onUpdated?.(o.data); }
-    catch (e) { setGalat({ [key]: apiErrorText(e, "Aksi gagal.") }); load(); } finally { setBusy(false); }
+    try { const r = await fn(); terima(r.data.fulfillment); const o = await axios.get(`${API}/special-orders/${order.id}`); onUpdated?.(o.data); return { ok: true }; }
+    catch (e) { const error = apiErrorText(e, "Aksi gagal."); setGalat({ [key]: error }); load(); return { ok: false, error }; } finally { setBusy(false); }
   };
   const onSave = (key, route, reason) => act(key, () => axios.post(`${API}/special-orders/${order.id}/fulfillment/${key}/route`, { route, reason }));
   const denganAlasan = (alasan) => (alasan ? { route_reason: alasan } : {});
