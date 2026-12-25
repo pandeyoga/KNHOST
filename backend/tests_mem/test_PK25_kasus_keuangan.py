@@ -26,6 +26,7 @@ import pytest
 
 from core_utils import now_iso
 from pembantu import aktifkan_akun, jurnal, nonaktifkan_akun, saldo_akun
+from pembantu_crt3 import jurnal_kirim
 
 pytestmark = pytest.mark.anyio
 
@@ -284,6 +285,8 @@ async def _titipan_kanda(db, nominal=2 * JT, tanggal=None) -> str:
 async def _kasus_salah_pt(klien, db, kepala):
     cus = await _pelanggan(db)
     a2 = await _pesanan(db, cus, 2 * JT)
+    # P1-F — pesanan terkirim punya jurnal pendapatan; tanpa itu uangnya dibukukan uang muka (2-1400), bukan pelunasan piutang.
+    await jurnal_kirim(a2["id"], KSC, 2 * JT, _hari(), _id("sj"))
     ln = await _titipan_kanda(db)
     r = await klien.post("/api/finance-cases", headers=_h(kepala, KANDA), json={
         "case_type": "salah_entitas", "amount": 2 * JT, "customer_id": cus, "order_ids": [a2["id"]],
