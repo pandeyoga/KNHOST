@@ -232,6 +232,9 @@ DOOR_QUEUE: Dict[str, str] = {
     # ber-`invoice_variance_request` menunggu), keputusannya di Order Makloon (tautan baris papan & daftar).
     "makloon_orders.py::/api/makloon-orders/{mko_id}/steps/{seq}/service-invoice/approve": "vendor_bill",
     "makloon_orders.py::/api/makloon-orders/{mko_id}/steps/{seq}/service-invoice/reject": "vendor_bill",
+    # P1-A — tagihan jasa perbaikan di mitra memakai pintu faktur yang sama; menunggunya dihitung baris `vendor_bill`.
+    "repair_orders.py::/api/repair-orders/{ro_id}/service-invoice/approve": "vendor_bill",
+    "repair_orders.py::/api/repair-orders/{ro_id}/service-invoice/reject": "vendor_bill",
     # Tagihan vendor kampanye = `vendor_bills` (`bill_type=campaign_expense`) berstatus `pending_approval` —
     # sudah dihitung baris `vendor_bill`, dan layar Tagihan Supplier memutusnya lewat aturan yang sama (COMM-04).
     "marketing.py::/api/marketing/campaigns/{cid}/vendor-bills/{bill_id}/approve": "vendor_bill",

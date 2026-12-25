@@ -285,6 +285,12 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   sesudah cek muat perlu cek atau izin baru; laporan selisih RFID paling lama 366 hari; perjalanan yang hanya menjemput retur diurus petugas lokasi
   yang menyusunnya (`gudang_pembuat`). Pelajaran uji: database tiruan menerima kolom bernama kosong, MongoDB asli menolak.
 
+- 25 Des · P1-E tergabung. Bawaan: barang kurang atau tidak sesuai diputus pemegang `wms.approve`, pilihan bawaannya "terima yang datang saja"; taksiran
+  permintaan internal memakai harga jual dan dokumen lama dihitung saat dibaca; Cakupan data di Pusat Export butuh `audit.view`; nama toko baru paling
+  panjang 160 huruf.
+- 25 Des · P1-C tergabung. Bawaan: harga, rekening, dan termin tanpa nilai yang dilihat ditolak; isian lain dari layar lama tetap diterima. 21 layar
+  sejenis yang jarang dipakai (anggaran, aset tetap, setelan gaji, BOM, dan lain-lain) belum dipasangi, terdaftar di `verify_simpan_usang.py`.
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:

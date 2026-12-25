@@ -303,3 +303,6 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   pesanan. Pintu `loading_check_service.roll_siap`. Satu kendaraan atau sopir hanya di satu kiriman yang berjalan
   (`kendaraan_service.sambil_pegang_armada`). Pemeriksa: `scripts/guardrails/verify_cek_muat.py`; uji `tests_mem/test_GB_P1-B_muat.py`, `…_armada.py`.
 - **INV-PERM-03 — hak yang ditanyakan layar ada di katalog izin.** Pemeriksa: `scripts/guardrails/verify_izin_layar.py`.
+- **INV-USANG-01 — simpanan yang dibuat dari angka lama tidak menimpa yang baru.** Harga, rekening, dan termin membawa nilai yang dilihat
+  (`dilihat`); berbeda dari yang tersimpan = 409 dengan angka terbaru. Pintu `services/simpan_usang.py`, layar `useSimpanUsang`. Pemeriksa:
+  `scripts/guardrails/verify_simpan_usang.py` (daftar BELUM hanya boleh mengecil). Uji: `tests_mem/test_GB_P1-C_*.py`.
