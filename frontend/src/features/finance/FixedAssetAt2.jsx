@@ -16,7 +16,7 @@ import { API } from "../../services/apiClient";
 import useIntentKey from "../../hooks/useIntentKey";
 import { moneyPost } from "../../utils/moneyRequest";
 import { apiErrorText } from "../../utils/apiError";
-import { parseDecimal } from "../../utils/decimalInput";
+import { parseDecimal, teksBaku } from "../../utils/decimalInput";
 import { formatCurrency, todayWib } from "../../utils/formatters";
 
 /** Nama lokasi kerja dari daftar meta (`meta.lokasi`); kosong = "—". */
@@ -86,7 +86,7 @@ function SelesaikanDialog({ asset, busy, error, onCancel, onSubmit }) {
 
 function TerimaDialog({ asset, busy, error, onCancel, onSubmit }) {
   const sisa = sisaPiutang(asset);
-  const [amount, setAmount] = useState(String(sisa || ""));
+  const [amount, setAmount] = useState(teksBaku(sisa || ""));
   const [acc, setAcc] = useState("");
   const [accState, setAccState] = useState("");
   const [date, setDate] = useState(todayWib());

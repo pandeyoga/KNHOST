@@ -24,6 +24,9 @@ import { moneyPost } from "../../../utils/moneyRequest";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { PRICING_MODES, PPN_MODES } from "./intercoApi";
 import ProductSelect from "../../../components/ProductSelect";
+import MoneyInput from "../../../components/MoneyInput";
+import DecimalInput from "../../../components/DecimalInput";
+import { parseDecimal } from "../../../utils/decimalInput";
 
 export default function IntercoCreateModal({
   entities = [], currentEntityId = "", onClose, onCreated, canOverride = false, onOpenContract,
@@ -72,7 +75,7 @@ export default function IntercoCreateModal({
   // sampai isian wajib lengkap (PT penjual, PT pembeli berbeda, ≥1 baris produk ber-qty).
   const buyerOptions = entOptions.filter((o) => o.value !== seller);
   const sellerOptions = entOptions.filter((o) => o.value !== buyer);
-  const validLines = items.filter((it) => it.product_id && (parseFloat(it.quantity) || 0) > 0).length;
+  const validLines = items.filter((it) => it.product_id && (parseDecimal(it.quantity) || 0) > 0).length;
   // PK-30 — menyimpang dari bawaan: mode dipilih & berbeda dari pengaturan PT penjual, atau harga diketik.
   const pricingChanged = !!pricingMode && pricingMode !== defaults.pricing_mode;
   const ppnChanged = !!ppnMode && ppnMode !== defaults.ppn_mode;
@@ -87,18 +90,18 @@ export default function IntercoCreateModal({
     ? ` (${labelOf(PPN_MODES, defaults.ppn_mode) || defaults.ppn_mode})` : ""}` }, ...PPN_MODES];
 
   const subtotalPreview = items.reduce(
-    (s, it) => s + (parseFloat(it.quantity) || 0) * (parseFloat(it.unit_price) || 0), 0);
+    (s, it) => s + (parseDecimal(it.quantity) || 0) * (parseDecimal(it.unit_price) || 0), 0);
 
   const submit = async () => {
     setErr("");
     if (!seller || !buyer) { setErr("PT penjual dan pembeli wajib dipilih."); return; }
     if (seller === buyer) { setErr("PT penjual dan pembeli harus berbeda."); return; }
     const cleanItems = items
-      .filter((it) => it.product_id && (parseFloat(it.quantity) || 0) > 0)
+      .filter((it) => it.product_id && (parseDecimal(it.quantity) || 0) > 0)
       .map((it) => ({
         product_id: it.product_id,
-        quantity: parseFloat(it.quantity),
-        unit_price: !canOverride || it.unit_price === "" ? null : parseFloat(it.unit_price),
+        quantity: parseDecimal(it.quantity),
+        unit_price: !canOverride || it.unit_price === "" ? null : parseDecimal(it.unit_price),
       }));
     if (cleanItems.length === 0) {
       setErr("Minimal satu baris produk dengan jumlah > 0."); return;
@@ -208,26 +211,21 @@ export default function IntercoCreateModal({
                   <ProductSelect compact value={it.product_id} label="Pilih produk" triggerTestId={`interco-create-product-${i}`}
                     onSelect={(p) => setItem(i, { product_id: p.id })} />
                 </div>
-                <input
-                  type="number"
+                <DecimalInput
                   min="0"
-                  step="0.01"
                   value={it.quantity}
-                  onChange={(e) => setItem(i, { quantity: e.target.value })}
+                  onChange={(v) => setItem(i, { quantity: v })}
                   placeholder="Qty"
                   data-testid={`interco-create-qty-${i}`}
                   className="col-span-2 px-3 py-2 text-fs-13 border border-kn-divider rounded-lg focus:outline-none focus:border-kn-action"
                 />
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
+                <MoneyInput
                   value={canOverride ? it.unit_price : ""}
-                  onChange={(e) => setItem(i, { unit_price: e.target.value })}
+                  onChange={(v) => setItem(i, { unit_price: v })}
                   placeholder={canOverride ? "Kosong = dari kontrak" : "Dari kontrak"}
                   disabled={!canOverride}
                   title={canOverride ? undefined : "Harga mengikuti kontrak internal"}
-                  data-testid={`interco-create-price-${i}`}
+                  testId={`interco-create-price-${i}`} showPreview={false}
                   className="col-span-3 px-3 py-2 text-fs-13 border border-kn-divider rounded-lg focus:outline-none focus:border-kn-action"
                 />
                 <button

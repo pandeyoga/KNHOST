@@ -1,8 +1,11 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { BadgePercent } from "lucide-react";
 import Button from "../../components/Button";
 import FormModal from "../../components/FormModal";
-import { formatCurrency } from "../../utils/formatters";
+import MoneyInput from "../../components/MoneyInput";
+import { formatCurrency, formatQty, formatDecimal } from "../../utils/formatters";
+import { useSaatBuka } from "../../hooks/useSaatBuka";
+import { teksBaku } from "../../utils/decimalInput";
 
 /**
  * Trial 22 Okt 2026 (E10, keputusan pemilik) — "Minta harga khusus UNTUK PESANAN INI" dari checkout.
@@ -13,7 +16,7 @@ import { formatCurrency } from "../../utils/formatters";
 export default function OrderPriceRequestModal({ open, item, normalPrice, value, onSave, onClear, onClose }) {
   const [price, setPrice] = useState("");
   const [reason, setReason] = useState("");
-  useEffect(() => { if (open) { setPrice(value?.price ? String(value.price) : ""); setReason(value?.reason || ""); } }, [open, value]);
+  useSaatBuka(open && (item?.product?.id || "baris"), () => { setPrice(value?.price ? teksBaku(value.price) : ""); setReason(value?.reason || ""); });
   if (!open || !item) return null;
   const unit = item.unit || item.product?.base_unit || "";
   const p = Number(price || 0);
@@ -21,7 +24,7 @@ export default function OrderPriceRequestModal({ open, item, normalPrice, value,
   const ok = p > 0 && reason.trim().length >= 5;   // K-14
   return (
     <FormModal open onClose={onClose} size="sm" testId="order-price-request-modal" icon={BadgePercent} title="Minta harga khusus untuk pesanan ini"
-      subtitle={`${item.product?.name || ""} · harga normal ${formatCurrency(normalPrice)}/${unit} · ${item.quantity} ${unit}`}
+      subtitle={`${item.product?.name || ""} · harga normal ${formatCurrency(normalPrice)}/${unit} · ${formatQty(item.quantity)} ${unit}`}
       footer={({ tutup }) => (
         <div className="kn-modal-actions">
           {value ? <Button testId="order-price-request-clear" className="mr-auto text-kn-danger-text" onClick={onClear}>Hapus permintaan</Button> : <Button onClick={tutup}>Batal</Button>}
@@ -30,12 +33,12 @@ export default function OrderPriceRequestModal({ open, item, normalPrice, value,
       )}>
       <div className="grid gap-3 text-fs-13">
         <label className="block"><span className="field-label">Harga diminta (per {unit})</span>
-          <input data-testid="order-price-request-price" type="number" min="0" inputMode="decimal" className="field"
-            value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Contoh: 105000" />
+          <MoneyInput testId="order-price-request-price" showPreview={false} className="field"
+            value={price} onChange={(v) => setPrice(v)} placeholder="Contoh: 105000" />
         </label>
         {pct != null && (
           <p data-testid="order-price-request-pct" className={pct < 0 ? "text-kn-warning-text" : "text-kn-text-2"}>
-            {pct > 0 ? "+" : ""}{pct}% dari harga normal, selisih {formatCurrency((p - normalPrice) * Number(item.quantity || 0))}
+            {pct > 0 ? "+" : ""}{formatDecimal(pct)}% dari harga normal, selisih {formatCurrency((p - normalPrice) * Number(item.quantity || 0))}
           </p>
         )}
         <label className="block"><span className="field-label">Alasan (wajib)</span>

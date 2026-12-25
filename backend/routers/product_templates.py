@@ -3,13 +3,13 @@
 Katalog SHARED lintas-entitas (D1). Akses: permission module "product"
 (create/update/delete = admin; view = semua). Kontrak respons OBJEK/ARRAY telanjang.
 """
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException, Request, Query
+from fastapi import APIRouter, Depends, HTTPException, Request, Query
 
 from dependencies import require_permission, audit, permission_matrix
 from entity_scope import entity_ctx
-from services import catalog_access, line_scope, product_exclusivity
+from services import catalog_access, line_scope, product_exclusivity, simpan_usang
 from db import db
 from schemas import ProductTemplateCreate, ProductTemplatePatch, VariantGenerateIn, AssignProductsIn
 from services import product_template_service as svc
@@ -101,19 +101,22 @@ async def create_template(payload: ProductTemplateCreate, request: Request) -> D
 
 
 @router.patch("/product-templates/{template_id}")
-async def patch_template(template_id: str, payload: ProductTemplatePatch, request: Request) -> Dict[str, Any]:
+async def patch_template(template_id: str, payload: ProductTemplatePatch, request: Request,
+                         dilihat: Optional[Dict[str, Any]] = Depends(simpan_usang.penanda)) -> Dict[str, Any]:
     actor = await require_permission(request, "product", "update")
     existing = await catalog_access.template_for(actor, template_id, manage=True)
     data = payload.model_dump(exclude_none=True)
     await line_scope.normalize_product(data, existing, (await entity_ctx(request)).active_entity_id)
     await product_exclusivity.normalize(db, data)
     try:
-        tpl = await svc.update_template(template_id, data)
+        tpl = await svc.update_template(template_id, data, dilihat)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     if tpl is None:
         raise HTTPException(status_code=404, detail="Template tidak ditemukan")
-    await audit(actor.get("name", ""), "product_template_updated", "product_template", template_id, {})
+    berubah = [k for k in data if not simpan_usang.sama(existing.get(k), tpl.get(k))]
+    await audit(actor.get("name", ""), "product_template_updated", "product_template", template_id,
+                {k: tpl.get(k) for k in berubah}, before={k: existing.get(k) for k in berubah})
     return tpl
 
 

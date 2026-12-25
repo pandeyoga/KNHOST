@@ -8,10 +8,11 @@ import { toast } from "../../hooks/use-toast";
 import { askConfirm } from "../../services/confirmService";
 import { docStatusLabel } from "../../utils/docStatus";
 import { entityShortById } from "../../utils/entityLabel";
-import { formatCurrency, formatDate, formatDateTime } from "../../utils/formatters";
+import { formatCurrency, formatDate, formatDateTime, formatQty } from "../../utils/formatters";
 import { kpiValueParts } from "../finance/financeShared";
 import { confirmAction, dismissAction, fetchAction, secondAction } from "./tanyaApi";
 import StatusBadge from "../../components/StatusBadge";
+import DecimalInput from "../../components/DecimalInput";
 
 // AG-T1 — status kartu = ikon + teks + warna (KN_37 §1 butir 3). `failed` dan `expired` tidak bisa diulang.
 // Label lewat `docStatusLabel` (peta lokal kartu didahulukan) → kode status tak dikenal tidak pernah tampil mentah.
@@ -56,10 +57,10 @@ function PoLines({ pos, qty, setQty, editable }) {
         <div key={ii} className="tanya-action-line">
           <span className="tanya-action-name">{it.product_name}</span>
           {editable ? (
-            <input type="number" min="0" step="any" className="tanya-action-qty" value={qty[`${pi}-${ii}`] ?? it.quantity}
+            <DecimalInput min="0" className="tanya-action-qty" value={qty[`${pi}-${ii}`] ?? it.quantity}
               aria-label={`Jumlah ${it.product_name}`}
-              onChange={(e) => setQty((q) => ({ ...q, [`${pi}-${ii}`]: e.target.value }))} data-testid={`tanya-action-qty-${pi}-${ii}`} />
-          ) : <b>{it.quantity}</b>}
+              onChange={(v) => setQty((q) => ({ ...q, [`${pi}-${ii}`]: v }))} data-testid={`tanya-action-qty-${pi}-${ii}`} />
+          ) : <b>{formatQty(it.quantity)}</b>}
           <span className="tanya-action-unit">{it.unit} × {formatCurrency(it.price)}</span>
         </div>
       ))}

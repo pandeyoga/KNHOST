@@ -49,8 +49,9 @@ def public_base() -> str:
 
 
 def doc_number(src: Dict[str, Any]) -> Optional[str]:
-    for k in ("number", "po_number", "so_number", "order_number", "bill_number",
-              "receipt_number", "return_number", "transfer_number", "code", "id"):
+    # nomor dokumennya sendiri dulu; nomor pesanan/PO yang ikut tercatat di dokumen lain hanya rujukan
+    for k in ("number", "shipment_no", "bill_number", "mko_number", "voucher_number", "receipt_number", "return_number", "transfer_number",
+              "po_number", "so_number", "order_number", "code", "id"):
         if src.get(k):
             return src[k]
     return None

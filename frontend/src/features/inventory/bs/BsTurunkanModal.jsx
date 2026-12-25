@@ -18,10 +18,12 @@ import { formatCurrency, formatQty } from "../../../utils/formatters";
 import { can } from "../../../config/roles";
 import { cariRoll, daftarGudang, daftarJenis, turunkanKeBs } from "./bsApi";
 import { TEKS_BERAT } from "./BsTerimaKarungModal";
+import DecimalInput from "../../../components/DecimalInput";
+import { parseDecimal } from "../../../utils/decimalInput";
 
 const HASIL = [{ key: "roll", label: "Tetap roll BS" }, { key: "karung", label: "Jadi karung (kiloan)" }];
 export const TEKS_ALASAN = "Isi alasan turun ke BS (minimal 5 huruf).";
-const angka = (v) => Number(String(v).replace(",", "."));
+const angka = (v) => (String(v ?? "").trim() === "" ? NaN : parseDecimal(v));
 
 export default function BsTurunkanModal({ open, onClose, entityId = "", perms = {}, onDone, rollAwal = [] }) {   // G3-B — roll dari kartu roll HP
   const lihatNilai = can(perms, "costing", "view");
@@ -141,8 +143,8 @@ export default function BsTurunkanModal({ open, onClose, entityId = "", perms = 
               {karung.map((k, i) => (
                 <div key={i} className="grid grid-cols-[110px_1fr_auto] items-end gap-2">
                   <label className="grid gap-1 text-fs-12">Berat (kg)
-                    <input className="field" inputMode="decimal" value={k.berat} data-testid={`bs-turun-berat-${i}`}
-                      onChange={(e) => ubah(i, { berat: e.target.value })} />
+                    <DecimalInput className="field" value={k.berat} data-testid={`bs-turun-berat-${i}`}
+                      onChange={(v) => ubah(i, { berat: v })} />
                   </label>
                   <label className="grid gap-1 text-fs-12">Jenis BS
                     <KNSelect value={k.product_id} onValueChange={(v) => ubah(i, { product_id: v })} data-testid={`bs-turun-jenis-${i}`}

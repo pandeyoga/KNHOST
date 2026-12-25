@@ -258,10 +258,11 @@ async def request_repeat_restock(order_id: str, items: List[Any], actor: Dict[st
                  "items": len(shims), "total_est": pr.get("total_est_amount", 0),
                  "notified_md": notified},
                 "PS-21 — repeat/restock 1-klik dari Sales Order")
+    from doc_status_registry import label
+    status = label("purchase_requisition", pr.get("status"), pr).lower()
     return {"ok": True, "pr": pr, "notified_md": notified,
-            "message": (f"PR {pr.get('number', '')} dibuat ({pr.get('status', '')}) "
-                        f"& MD sudah dinotifikasi." if notified else
-                        f"PR {pr.get('number', '')} dibuat ({pr.get('status', '')}).")}
+            "message": f"Permintaan pembelian {pr.get('number', '')} dibuat ({status})."
+                       + (" MD sudah diberi tahu." if notified else "")}
 
 
 async def _default_warehouse(order: Dict[str, Any]) -> str:

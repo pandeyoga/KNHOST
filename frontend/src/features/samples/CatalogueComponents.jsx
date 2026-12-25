@@ -2,6 +2,7 @@ import { useState } from "react";
 import { changeCatalogueSoft } from "./sampleApi";
 import { KNSelect } from "../../components/KNSelect";
 import { apiErrorText } from "../../utils/apiError";
+import { formatQty } from "../../utils/formatters";
 
 /** L06 LN-060 — komponen catalogue: dasar 1 yd per warna (tetap) + soft 2 yd (bisa diganti sebelum ke gudang). */
 export default function CatalogueComponents({ order, canEdit, onChanged }) {
@@ -16,7 +17,7 @@ export default function CatalogueComponents({ order, canEdit, onChanged }) {
   };
   return (
     <div data-testid="catalogue-components" className="rounded-md bg-kn-warning-soft p-2.5 text-fs-12">
-      <p className="text-fs-12 font-semibold text-kn-warning-text">Katalog · {cat.base.length} warna × 1 yd + soft 2 yd = {cat.total_qty} yd</p>
+      <p className="text-fs-12 font-semibold text-kn-warning-text">Katalog · {cat.base.length} warna × 1 yd + soft 2 yd = {formatQty(cat.total_qty)} yd</p>
       <p className="mt-1">Dasar: {cat.base.map((c) => c.color || c.product_name).join(", ")}</p>
       <div className="mt-1 flex items-center gap-2">
         <span>Soft:</span>

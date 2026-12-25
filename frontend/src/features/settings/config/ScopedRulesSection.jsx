@@ -20,6 +20,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { RotateCcw, Save, SlidersHorizontal, Users } from "lucide-react";
 import ErrorNotice from "../../../components/ErrorNotice";
+import { bentrokDari } from "../../../utils/simpanUsang";
 import LoadingLine from "../../../components/LoadingLine";
 import OkNotice from "../../../components/OkNotice";
 import { askConfirm } from "../../../services/confirmService";
@@ -71,13 +72,19 @@ export function ScopedRuleCard({ item, scopeType, scopeId, scopeLabel, induk, on
   const buka = () => { setDraft(undefined); setReason(""); setError(null); setEditing(true); };
   const tutup = () => { setEditing(false); setDraft(undefined); setReason(""); setError(null); };
 
+  // P1-C — orang lain mendahului: nilai terbarunya dibaca dan dialog tanggal ditutup supaya pesannya terbaca; ketikan di kartu tetap.
+  const gagal = async (e) => {
+    if (bentrokDari(e)) { setTanyaTanggal(false); await onDone(""); }
+    setError(e);
+  };
+
   const simpan = async (berlakuSejak = "", opsi = {}) => {
     // G3-B (P1-I3) — kunci bertanggal: dialog "Berlaku sejak" dulu (bawaan hari ini).
     if (item.bertanggal && !berlakuSejak) { setTanyaTanggal(true); return; }
     setBusy(true);
     setError(null);
     try {
-      const isi = { key: item.key, value: nilai, scope_type: scopeType, scope_id: scopeId, reason: reason.trim(),
+      const isi = { key: item.key, value: nilai, scope_type: scopeType, scope_id: scopeId, reason: reason.trim(), dilihat: item.layer_value ?? null,   // P1-C
         ...(berlakuSejak ? { effective_from: berlakuSejak } : {}) };
       // Tinjauan akhir G3 (B-I1) — "Berlakukan juga sejak …" dari dialog: satu baris lagi bernilai sama per titik ubah.
       await configApi.save([isi, ...(opsi.juga_sejak || []).map((t) => ({ ...isi, effective_from: t }))]);
@@ -85,7 +92,7 @@ export function ScopedRuleCard({ item, scopeType, scopeId, scopeLabel, induk, on
       tutup();
       await onDone("Aturan khusus tersimpan.");
     } catch (e) {
-      setError(e);
+      await gagal(e);
     } finally {
       setBusy(false);
     }
@@ -101,11 +108,11 @@ export function ScopedRuleCard({ item, scopeType, scopeId, scopeLabel, induk, on
     setBusy(true);
     setError(null);
     try {
-      await configApi.clear({ key: item.key, scope_type: scopeType, scope_id: scopeId, reason: "Kembali ikut aturan PT" });
+      await configApi.clear({ key: item.key, scope_type: scopeType, scope_id: scopeId, reason: "Kembali ikut aturan PT", dilihat: item.layer_value ?? null });
       tutup();
       await onDone("Kembali mengikuti aturan PT.");
     } catch (e) {
-      setError(e);
+      await gagal(e);
     } finally {
       setBusy(false);
     }

@@ -11,7 +11,7 @@ from entity_scope import entity_ctx, resolve_work_scope, assert_entity_access
 from core_utils import new_id, now_iso, safe_doc
 from schemas import POReceiveItem, GRCompletePayload
 from services.inbound_complete_service import complete_task, grade_or_400 as _grade_or_400
-from services import inbound_task_state as _its
+from services import approval_policy_service, inbound_task_state as _its, kendala_gudang
 from input_rules import KNIn, require_qty, require_reason, optional_reason
 
 router = APIRouter(prefix="/api")
@@ -244,6 +244,7 @@ async def escalate_inbound_task(
     escalation = {
         "pre_status": task.get("status"),
         "escalated_by": actor["name"],
+        "escalated_by_id": actor.get("id") or "",
         "escalated_at": now_iso(),
         "reason": reason,
         "status": "pending_review",
@@ -268,7 +269,7 @@ async def escalate_inbound_task(
         "received_qty": task.get("received_qty", 0),
         "expected_qty": task.get("expected_qty", 0)
     })
-    
+    await kendala_gudang.kabari_pemutus(updated_task, actor)   # P1-E (G-9) — dulu tidak ada kabar sama sekali
     return safe_doc(updated_task)
 
 
@@ -303,6 +304,7 @@ async def resolve_escalation(
         raise HTTPException(
             status_code=409,
             detail="Eskalasi sudah diselesaikan pihak lain. Muat ulang layar.")
+    await approval_policy_service.guard_door("wms_escalation", actor, doc=task)   # P1-E — Aturan Persetujuan
     
     escalation = task["escalation"]
     escalation["status"] = "resolved"
@@ -347,7 +349,7 @@ async def resolve_escalation(
         "adjusted_qty": adjusted_qty,
         "resolution_notes": resolution_notes
     })
-    
+    await kendala_gudang.kabari_pelapor(updated_task, actor)
     return safe_doc(updated_task)
 
 

@@ -39,6 +39,7 @@ import useDaftarLokal from "../../../hooks/useDaftarLokal";
 import { can } from "../../../config/roles";
 import { askConfirm } from "../../../services/confirmService";
 import ProductSelect from "../../../components/ProductSelect";
+import { teksBaku } from "../../../utils/decimalInput";
 
 const BAGIAN = [
   { key: "satuan", label: "Satuan dan faktor" },
@@ -104,7 +105,7 @@ export default function UomConversionView({ user }) {
     try {
       const body = {
         from_unit: d.from_unit, to_unit: d.to_unit, kind: d.kind,
-        factor: String(d.factor || "0"), formula: d.formula || "",
+        factor: teksBaku(d.factor || "0"), formula: d.formula || "",
         note: d.note || "", status: d.status || "active",
       };
       if (modal.mode === "create") {

@@ -20,6 +20,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Scale, Wallet, Wallet2 } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import { useSinyalMuatUlang } from "../../hooks/useMuatUlang";
 import { MetricRow } from "../../components/ListPageParts";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import { formatCurrency, formatDate } from "../../utils/formatters";
@@ -47,6 +48,8 @@ export function CustomerCardHead({ customer, selectedEntity, entityLabel, onOpen
     } catch { setState({ loading: false, error: true, exposure: null, balance: null }); }
   }, [customer.id, eid]);
   useEffect(() => { load(); }, [load]);
+  const [segar, setSegar] = useState(0);
+  useSinyalMuatUlang(() => { load(); setSegar((n) => n + 1); });   // P1-E (K-3)
   // G5-A T7 — posisi bersih per PT (dimuat sendiri: galatnya tidak mengosongkan angka lain).
   const allPt = !selectedEntity || selectedEntity === "all";
   const [net, setNet] = useState(null);
@@ -56,7 +59,7 @@ export function CustomerCardHead({ customer, selectedEntity, entityLabel, onOpen
       .then((r) => { if (alive) setNet(r.data); })
       .catch(() => { if (alive) setNet(null); });
     return () => { alive = false; };
-  }, [customer.id, selectedEntity, allPt]);
+  }, [customer.id, selectedEntity, allPt, segar]);
   const row = (k) => (state.exposure?.rows || []).find((r) => r.key === k) || {};
   const b = state.balance || {};
   const plafon = row("plafon");
@@ -112,6 +115,7 @@ function useLoad(fetcher, deps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
   useEffect(() => { load(); }, [load]);
+  useSinyalMuatUlang(load);   // P1-E (K-3)
   return { ...st, reload: load };
 }
 

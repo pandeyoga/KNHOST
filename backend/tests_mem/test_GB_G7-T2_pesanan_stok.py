@@ -99,7 +99,8 @@ async def test_pesanan_kedaluwarsa(db, klien, kepala_admin, pesanan, mesin):
     async def putaran(*_a, **_k):
         await inv.expire_old_reservations()
         return types.SimpleNamespace(status_code=200, text="")
-    await _jalankan(db, types.SimpleNamespace(post=putaran), kepala_admin, mesin, siapkan, lambda c: ("", {}), lambda c: _lihat_pesanan(db, c))
+    await _jalankan(db, types.SimpleNamespace(post=putaran), kepala_admin, mesin, siapkan,
+                    lambda c: ("/api/scheduler/jobs/reservation_expiry/run", {}), lambda c: _lihat_pesanan(db, c))
 
 
 # ── tugas ambil ───────────────────────────────────────────────────────────────────────────────────────

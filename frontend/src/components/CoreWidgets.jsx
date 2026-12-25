@@ -4,6 +4,7 @@ import { ArrowLeft, ChevronDown, ChevronRight, Clock, Layers3, LogOut, Menu, Sea
 import { roleLabel, canCurrent } from "../config/roles";
 import axios, { API } from "../services/apiClient";
 import LiveStatusDot from "./LiveStatusDot";
+import { angkaUtuh } from "./MetricRow";
 
 // Lencana jumlah posting gagal — pemegang accounting.view (= GET /finance/posting-failures/count), polling 60 dtk.
 // MN-T2 — lencana menempel pada entri **Tutup Buku** (`closing`; hub berisi tab Posting Gagal), bukan lagi pada grup
@@ -37,7 +38,7 @@ export function MetricCard({ icon: Icon, label, value, testId, onClick, hint }) 
       </div>
       <div className="metric-body">
         <span className="metric-label" data-testid={`${testId}-label`}>{label}</span>
-        <span className="metric-value" data-testid={`${testId}-value`}>{value}</span>
+        <span className="metric-value" data-testid={`${testId}-value`}>{angkaUtuh(value)}</span>
         {hint && <span className="metric-hint" data-testid={`${testId}-hint`}>{hint}</span>}
       </div>
     </button>

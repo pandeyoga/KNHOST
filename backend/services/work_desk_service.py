@@ -513,8 +513,10 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     pin = await db.internal_requests.find(
         _q(scope, {"status": {"$in": list(PIN_ANTREAN)}}),
         {"_id": 0, "id": 1, "number": 1, "reason": 1, "status": 1, "created_at": 1,
-         "est_value": 1, "items": 1, "requested_by_name": 1, "source_order_number": 1, "entity_id": 1}
+         "est_value": 1, "est_value_basis": 1, "items": 1, "requested_by_name": 1, "source_order_number": 1, "entity_id": 1}
     ).sort("created_at", 1).to_list(None)
+    from services import internal_request_service as _irs
+    pin = await _irs.saji(pin)   # P1-E — taksiran = harga jual × jumlah, juga untuk dokumen lama
     queues.append(_queue(
         "permintaan_internal", "Permintaan internal dari sales",
         "Sales meminta barang dari PT lain — Anda yang memilih sumbernya & mengesahkan.",
@@ -1447,19 +1449,20 @@ async def md_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     queues.extend(await makloon_queues(eq, nilai_terlihat=nilai_makloon))
 
     # 3c — M5: jasa makloon sudah diterima, menunggu faktur mitra (GR/IR, K-63/K-82)
-    bills = await db.vendor_bills.find({**eq, "status": "awaiting_invoice", "makloon_order_id": {"$nin": [None, ""]}},
-                                       {"_id": 0}).sort("created_at", 1).to_list(None)
+    # P1-A — juga ongkos perbaikan di mitra (`repair_order_id`): tagihannya sama-sama menunggu faktur.
+    bills = await db.vendor_bills.find({**eq, "status": "awaiting_invoice", "$or": [
+        {k: {"$nin": [None, ""]}} for k in ("makloon_order_id", "repair_order_id")]}, {"_id": 0}).sort("created_at", 1).to_list(None)
     mko_no = {m["id"]: m.get("mko_number") or m.get("number", "") for m in await db.makloon_orders.find(
-        {"id": {"$in": list({b["makloon_order_id"] for b in bills})}}, {"_id": 0, "id": 1, "mko_number": 1, "number": 1})
+        {"id": {"$in": list({b.get("makloon_order_id") or "-" for b in bills})}}, {"_id": 0, "id": 1, "mko_number": 1, "number": 1})
         .to_list(None)} if bills else {}
     queues.append(_queue(
-        "makloon_faktur", "SPK makloon menunggu faktur mitra",
+        "makloon_faktur", "Jasa mitra menunggu faktur",
         "Jasa sudah diterima; hutang lahir saat faktur mitra dicocokkan. Minta faktur ke mitra.",
-        [_row(ref_type="makloon_order", ref_id=b.get("makloon_order_id", ""),
-              number=mko_no.get(b.get("makloon_order_id"), "") or b.get("bill_number", ""),
+        [_row(ref_type="repair_order" if b.get("repair_order_id") else "makloon_order", ref_id=b.get("repair_order_id") or b.get("makloon_order_id", ""),
+              number=b.get("repair_number") or mko_no.get(b.get("makloon_order_id"), "") or b.get("bill_number", ""),
               title=b.get("supplier_name") or "Mitra makloon",
               subtitle=" · ".join(x for x in (b.get("bill_number") or "",
-                                              f"langkah {b['step_seq']}" if b.get("step_seq") else "",
+                                              "perbaikan" if b.get("repair_order_id") else f"langkah {b['step_seq']}" if b.get("step_seq") else "",
                                               b.get("stage_code") or "") if x),
               value=float(b.get("net_amount") or b.get("total_amount") or 0),
               age_days=_age_days(b.get("created_at")), at=b.get("created_at"),

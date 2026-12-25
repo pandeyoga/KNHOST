@@ -134,6 +134,8 @@ PELANJUT_KUNCI: Dict[str, str] = {
        for a in ("confirm", "repost", "cancel", "cancel_repost", "ship", "receive", "invoice", "warehouse_task")},
     "interco_return_approve": "services.interco_return_service:lanjutkan_kunci_retur",   # KB-09
     "interco_return_repost": "services.interco_return_service:lanjutkan_kunci_retur",
+    **{f"interco_return_{a}": "services.interco_return_service:lanjutkan_kunci_retur"   # P1-A
+       for a in ("ganti_roll", "batal_setuju", "tahan_lagi")},
     **{a: "services.return_roll_settlement_service:lanjutkan"   # G6-C, uang retur per roll (sama dengan "Lengkapi")
        for a in ("sales_return_roll_settle", "sales_return_roll_settle_complete")},
     "sales_return_settle": "services.return_service:lanjutkan_selesai",   # G6-C, retur gaya lama
@@ -150,6 +152,7 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "return_back_shipment": "services.return_roll_settlement_service:lanjutkan_kirim_balik",   # G7-T2
     "store_credit_return_reverse": "services.store_credit_service:lepas_terbitan",
     "repair_receive": "services.repair_order_service:lanjutkan",   # G7-T3 bagian kedua
+    "repair_bill_create": "services.repair_tagihan_service:lanjutkan",   # P1-A
     "special_order_create_sku": "services.special_order_service:lanjutkan_sku",
     "special_order_convert_to_so": "services.special_order_service:lanjutkan_jadi_pesanan",
     "putus_rekening": "services.bank_account_change_service:lanjutkan",
@@ -520,6 +523,7 @@ async def sapu() -> Dict[str, Any]:
             logger.warning("[niat] %s %s belum bisa dilanjutkan: %s", jenis, ref, _pesan(exc))
     from routers.purchase_orders import sapu_tugas_po
     from services.closing_service import sapu_terputus
+    from services.interco_return_roll_service import sapu_tugas_gugur
     from services.makloon_ap_service import sapu_cocok_faktur
     from services.pr_sourcing_service import sapu_realisasi
     from services.so_cancel_service import sapu_putusan
@@ -529,4 +533,5 @@ async def sapu() -> Dict[str, Any]:
             "pesanan_khusus_disamakan": await sapu_tautan(tua), "harga_khusus_diteruskan": await sapu_harga(tua),
             "tugas_po_dilengkapi": await sapu_tugas_po(tua, basi),
             "faktur_jasa_dituntaskan": await sapu_cocok_faktur(tua, basi), "tutup_buku_dibereskan": await sapu_terputus(basi),   # G7-T3
-            "putusan_batal_dicatat": await sapu_putusan(tua, basi)}   # G7-T2
+            "putusan_batal_dicatat": await sapu_putusan(tua, basi),   # G7-T2
+            "retur_antar_pt_ditahan_lagi": await sapu_tugas_gugur(tua, basi)}   # P1-A

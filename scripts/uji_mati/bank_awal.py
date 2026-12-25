@@ -40,15 +40,20 @@ def lihat(c):
             "tertahan": sum(j.get("reversed_by_entry_id") == "pending" for j in jurnal_awal(c["id"]))}
 
 
+def tampil(c):
+    """Saldo awal di layar penyimpannya (P1-C: isian uang dikirim bersama nilai yang dilihat)."""
+    return {"opening_balance": mdb.bank_accounts.find_one({"id": c["id"]})["opening_balance"]}
+
+
 def siap_balik():
     from services.book_date import tanggal_buku
     c = rekening()
-    wajib(sehat()("PATCH", f"/bank-accounts/{c['id']}", {"opening_balance": 150_000}, ent=PT), "ubah")
+    wajib(sehat()("PATCH", f"/bank-accounts/{c['id']}", {"opening_balance": 150_000, "dilihat": tampil(c)}, ent=PT), "ubah")
     return {**c, "je": jurnal_awal(c["id"])[-1]["id"], "hari": tanggal_buku()}
 
 
 def isi_ubah(nilai):
-    return lambda c: ("PATCH", f"/bank-accounts/{c['id']}", {"opening_balance": nilai}, {"ent": PT})
+    return lambda c: ("PATCH", f"/bank-accounts/{c['id']}", {"opening_balance": nilai, "dilihat": tampil(c)}, {"ent": PT})
 
 
 def isi_balik(c):

@@ -9,6 +9,7 @@ import SearchInput from "../../../components/SearchInput";
 import StatusBadge from "../../../components/StatusBadge";
 import KNSelect from "../../../components/KNSelect";
 import TandaJanjiRoll from "../../../components/TandaJanjiRoll";
+import MoneyInput from "../../../components/MoneyInput";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
 
@@ -106,14 +107,14 @@ export default function RepairCreateModal({ onClose, onCreated, preset = {} }) {
         <label><span className="field-label">Dasar biaya</span>
           <KNSelect data-testid="repair-basis" className="field" value={f.basis} options={BASIS_OPTIONS} searchable={false} onValueChange={(v) => set("basis", v)} /></label>
         <label><span className="field-label">Tarif (Rp)</span>
-          <input type="number" min="0" className="field" data-testid="repair-rate" value={f.rate} onChange={(e) => set("rate", e.target.value)} /></label>
+          <MoneyInput className="field" testId="repair-rate" showPreview={false} value={f.rate} onChange={(v) => set("rate", v)} /></label>
         <div><span className="field-label">Perkiraan biaya</span><p className="py-1.5 text-fs-13 font-bold tabular-nums" data-testid="repair-estimate">{formatCurrency(est)}</p></div>
       </div>
       <div className="mt-2 space-y-1.5">
         {others.map((o, i) => (
           <div key={i} className="flex gap-2">
             <input className="field" value={o.label} onChange={(e) => setOthers((xs) => xs.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} placeholder="Contoh: ongkos kirim" aria-label="Nama biaya" />
-            <input type="number" min="0" className="field !w-40" aria-label="Nilai biaya" value={o.amount} onChange={(e) => setOthers((xs) => xs.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))} />
+            <MoneyInput className="field !w-40" aria-label="Nilai biaya" value={o.amount} showPreview={false} onChange={(v) => setOthers((xs) => xs.map((x, j) => (j === i ? { ...x, amount: v } : x)))} />
             <IconButton icon={Trash2} label="Hapus biaya" onClick={() => setOthers((xs) => xs.filter((_, j) => j !== i))} />
           </div>))}
         <Button jenis="teks" kecil icon={Plus} onClick={() => setOthers((xs) => [...xs, { label: "Ongkos kirim", amount: "" }])} testId="repair-add-cost">Biaya lain</Button>

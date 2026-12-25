@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import FormModal from "../../components/FormModal";
 import KNSelect from "../../components/KNSelect";
 import KNDatePicker from "../../components/KNDatePicker";
+import DecimalInput from "../../components/DecimalInput";
 import useCatalogMasters from "../../hooks/useCatalogMasters";
 import axios, { API } from "../../services/apiClient";
 import { createSample, listColors, listDesigns, listSamples, rndMeta, sampleTypes } from "./rndApi";
@@ -241,8 +242,8 @@ export default function SampleFormModal({ selectedEntity, prefill, lockType = ""
             <input className="field" data-testid="sample-title-input" value={f.title} onChange={(e) => set("title", e.target.value)} onBlur={autoTitle} placeholder={ph.title} />
           </label>
           <Field label="Jumlah">
-            <input className="field text-right tabular-nums" type="number" min="0" step="any" inputMode="decimal" data-testid="sample-qty-input" value={f.qty_requested}
-              onChange={(e) => set("qty_requested", e.target.value)} placeholder="3" />
+            <DecimalInput className="field text-right tabular-nums" min="0" data-testid="sample-qty-input" value={f.qty_requested}
+              onChange={(v) => set("qty_requested", v)} placeholder="3" />
           </Field>
           <Field label="Satuan"><KNSelect data-testid="sample-unit-input" className="field" value={f.unit} options={masters.unitOptions} onValueChange={(v) => set("unit", v)} /></Field>
           <label className="block sm:col-span-2" data-testid="sample-section-when"><span className="field-label">Dibutuhkan tanggal</span>

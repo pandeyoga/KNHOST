@@ -609,6 +609,9 @@ async def pindahan_berubah(transfer: Optional[Dict[str, Any]]) -> None:
     """G5-B — tugas pindah barang (antar-gudang atau antar-PT) berangkat, tiba, ditolak, atau batal: rollnya berpindah tempat atau
     bebas lagi, jadi janji di PT pengirim dan penerima dihitung ulang. Dipanggil sesudah kunci tugasnya lepas."""
     t = transfer or {}
+    if t.get("interco_return_pair_id") and t.get("status") in ("rejected", "cancelled"):   # P1-A — returnya tetap berlaku
+        from services.interco_return_roll_service import sesudah_tugas_gugur
+        await sesudah_tugas_gugur(t)
     ids = {t.get("product_id"), *(i.get("product_id") for i in t.get("items") or [])} - {None, ""}
     for pt in dict.fromkeys(t.get(k) for k in ("entity_id", "owner_entity_id", "source_entity_id", "dest_entity_id")):
         if pt and ids:

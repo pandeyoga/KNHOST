@@ -17,6 +17,8 @@ import { notifySuccess } from "../../../utils/feedback";
 import { formatQty } from "../../../utils/formatters";
 import DocumentActionsBar from "../../documents/DocumentActionsBar";
 import { LIVE_TOPICS_WMS } from "../../wms/liveWmsTopics";
+import JendelaKendala, { terhenti } from "../../manager/JendelaKendala";
+import { rincianKirim } from "../../wms/SaringanKerja";
 import RollDitolak, { TandaDitolak, dariDaftar } from "../../wms/RollDitolak";
 import KotakPindai from "../pindai/KotakPindai";
 import usePindai, { samaKode } from "../pindai/usePindai";
@@ -29,6 +31,7 @@ export default function Ambil({ task, user, kodeAwal, onTutup, onBerubah, onMuat
   const [bagian, setBagian] = useState("belum");
   const [barusan, setBarusan] = useState([]);   // roll yang diambil di layar ini tetap tampil di tempatnya
   const [galat, setGalat] = useState("");
+  const [putus, setPutus] = useState(false);
   const [darurat, setDarurat] = useState(null);   // { qty, alasan }
   const rolls = daftar.data?.rolls || [];
   const potong = daftar.data?.pending_cuts || [];
@@ -66,7 +69,7 @@ export default function Ambil({ task, user, kodeAwal, onTutup, onBerubah, onMuat
     setGalat("");
     try {
       await axios.post(`${API}${jalur}`, null, { params: { actual_qty: parseDecimal(darurat.qty) || 0, reason: darurat.alasan } });
-      notifySuccess(`${darurat.qty} ${satuan} dicatat tanpa pindai`); setDarurat(null); daftar.muat({ quiet: true }); onBerubah?.();
+      notifySuccess(`${formatQty(darurat.qty)} ${satuan} dicatat tanpa pindai`); setDarurat(null); daftar.muat({ quiet: true }); onBerubah?.();
     } catch (e) { setGalat(apiErrorText(e, "Belum tercatat.")); }
   };
 
@@ -75,10 +78,17 @@ export default function Ambil({ task, user, kodeAwal, onTutup, onBerubah, onMuat
       {bisa && <KotakPindai testId="hp-ambil-pindai" terus onKode={pindai.terima} sibuk={pindai.sibuk} hasil={pindai.hasil} />}
       <div className="m-card space-y-3 p-3">
         <p className="kn-hp-title">{task.product_name || task.sku}</p>
-        <Rinci isi={[["Pesanan", task.order_number], ["Pelanggan", task.customer_name], ["Gudang", task.warehouse_name]]} />
+        <Rinci isi={[["Pesanan", task.order_number], ["Pelanggan", task.customer_name], ["Gudang", task.warehouse_name], ...rincianKirim(task)]} />
         <Kemajuan sudah={task.picked_qty} total={task.quantity} satuan={satuan} rinci={rolls.length ? `${nSudah} dari ${rolls.length} roll` : ""} testId="hp-ambil-kemajuan" />
       </div>
       {!bisa && <p className="notice-bar" data-testid={`mw-outbound-escalated-${task.id}`}>Menunggu keputusan Admin Gudang. Barang ini belum bisa diambil.</p>}
+      {!bisa && (
+        <div className="m-card space-y-3 p-3" data-testid="hp-ambil-kendala">
+          <Rinci isi={[["Yang terjadi", task.escalation?.reason], ["Dilaporkan", task.escalation?.escalated_by]]} />
+          {can(user?.permissions, "wms", "approve") && !terhenti(task) && <Button jenis="utama" className="btn-touch btn-primary-cta w-full" onClick={() => setPutus(true)} testId="hp-ambil-putuskan">Putuskan</Button>}
+        </div>
+      )}
+      {putus && <JendelaKendala task={{ ...task, task_type: "outbound" }} onClose={() => setPutus(false)} onSelesai={() => { setPutus(false); daftar.muat({ quiet: true }); onBerubah?.(); }} />}
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-ambil-galat" />
       <RollDitolak hp rolls={dariDaftar(rolls)} orderId={task.order_id} onBerubah={() => { daftar.muat({ quiet: true }); onBerubah?.(); }} testId="hp-ambil-ditolak" />
       {potong.length > 0 && (

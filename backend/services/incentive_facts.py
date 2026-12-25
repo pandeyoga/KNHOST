@@ -847,6 +847,25 @@ async def _revenue_codes(entity_id: str) -> Set[str]:
     return await kode_pendapatan_penjualan(entity_id)
 
 
+def _jurnal_omzet() -> Dict[str, Any]:
+    """P1-A (KM1) — saringan jurnal pembentuk omzet: `REVENUE_SOURCES`, pembalik tiap jenis itu, dan pembalikan manual."""
+    from services.gl_service import jenis_pembalik
+    return {"source_type": {"$in": [*REVENUE_SOURCES, *(jenis_pembalik(s) for s in REVENUE_SOURCES), "reversal"]}}
+
+
+async def _jurnal_asal(je: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Jurnal penjualan yang diwakili `je`: dirinya sendiri, atau jurnal yang dibaliknya. None = bukan jurnal penjualan."""
+    if je["source_type"] in REVENUE_SOURCES:
+        return je
+    dari = (je.get("ref") or {}).get("reverses_entry_id")
+    asal = await db.journal_entries.find_one({"id": dari}, {"_id": 0, "source_type": 1, "source_id": 1}) if dari else None
+    if asal:
+        return asal if asal["source_type"] in REVENUE_SOURCES else None
+    from services.gl_service import jenis_pembalik   # pembalik lama tanpa rujukan: jenisnya sendiri yang menyebut asalnya
+    jenis = next((s for s in REVENUE_SOURCES if jenis_pembalik(s) == je["source_type"]), "")
+    return {"source_type": jenis, "source_id": je.get("source_id") or ""} if jenis else None
+
+
 async def book_revenue_by_order(entity_id: str, period: str) -> Dict[str, float]:
     """Σ (kredit − debit) akun pendapatan penjualan per pesanan pada jurnal tidak batal bersumber penjualan, bulan WIB."""
     start, end = _month_bounds(period)
@@ -854,12 +873,17 @@ async def book_revenue_by_order(entity_id: str, period: str) -> Dict[str, float]
     out: Dict[str, float] = {}
     ret_ids: Set[str] = set()
     async for je in db.journal_entries.find(
-            {"entity_id": entity_id, "source_type": {"$in": list(REVENUE_SOURCES)}, "status": {"$ne": "void"},
+            {"entity_id": entity_id, **_jurnal_omzet(), "status": {"$ne": "void"},
              "date": {"$gte": start, "$lte": end}}, {"_id": 0, "source_type": 1, "source_id": 1, "ref": 1, "lines": 1}):
         val = sum(_f(ln.get("credit")) - _f(ln.get("debit")) for ln in je.get("lines") or []
                   if ln.get("account_code") in codes)
+        if not val:
+            continue
         ref = je.get("ref") or {}
-        st = je.get("source_type")
+        asal = await _jurnal_asal(je)   # P1-A (KM1) — jurnal pembalik masuk ke pesanan jurnal yang dibaliknya
+        if not asal:
+            continue
+        je, st = {**je, "source_id": asal["source_id"]}, asal["source_type"]
         if st == "sales_order":
             key = je.get("source_id") or ""
         elif st == "sales_return":
@@ -905,8 +929,8 @@ async def reconcile_revenue(entity_id: str, period: str) -> Dict[str, Any]:
         f, b = (facts.get(k) or {}).get("net", 0.0), book.get(k, 0.0)
         if abs(f - b) < 1:
             continue
-        if abs(b) < EPS:
-            ada = await db.journal_entries.find_one({"source_type": {"$in": list(REVENUE_SOURCES)},
+        if k not in book:
+            ada = await db.journal_entries.find_one({**_jurnal_omzet(),
                                                      "status": {"$ne": "void"},
                                                      "$or": [{"ref.order_id": k}, {"source_id": k}]}, {"_id": 0, "id": 1})
             alasan = "Jurnal pendapatan ada di bulan lain (tanggal beda bulan)." if ada else "Jurnal pendapatan belum terbit."

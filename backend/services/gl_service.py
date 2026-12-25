@@ -991,9 +991,8 @@ async def enforce_closed_period_guard(entity_id: str, date: str, *,
     plu = await _pus.find_active_unlock(entity_id, d)
     if not plu:
         raise ClosedPeriodError(
-            f"Periode {label} sudah DITUTUP (terkunci). Jurnal mundur ke tanggal {d} "
-            f"memerlukan izin 'Buka Periode' yang disetujui dua orang. "
-            f"Ajukan di Keuangan → Buka Periode (Unlock).")
+            f"Periode {label} sudah DITUTUP (terkunci). Jurnal bertanggal {d} baru bisa masuk sesudah periodenya dibuka "
+            f"sementara. {await _pus.cara_membuka(entity_id)}")
     if not can_backdate:
         raise ClosedPeriodError(
             f"Periode {label} sedang dibuka, tetapi Anda tidak memiliki izin "
@@ -1272,17 +1271,21 @@ async def _insert_entry(*, lines: List[Dict[str, Any]], description: str, date: 
 
 
 async def _mark_stale_closings(entity_id: str, date_iso: str) -> None:
-    """F-9 — posting backdate ke periode tertutup → tandai closing STALE (perlu re-close)."""
+    """F-9 — jurnal masuk ke periode yang sudah ditutup → penutupannya ditandai perlu ditutup ulang.
+    P1-A (C1) — juga semua penutupan SESUDAH tanggal itu: jurnal di bulan terbuka yang lebih awal mengubah neraca mereka."""
     d = (date_iso or "")[:10]
     if not d or not entity_id:
         return
-    await db.period_closings.update_many(
-        # PK-11 — juga catatan yang SEDANG ditutup (`closing`): jurnal yang menyusup selama proses tidak hilang tanpa tanda.
-        {"entity_id": entity_id, "status": {"$in": ["closed", "closing"]}, "stale": {"$ne": True},
-         "start_date": {"$lte": d}, "end_date": {"$gte": d}},
-        {"$set": {"stale": True, "stale_at": now_iso(),
-                  "stale_reason": f"Ada posting jurnal backdate ({d}) setelah periode ditutup",
-                  "updated_at": now_iso()}})
+    # PK-11 — juga catatan yang SEDANG ditutup (`closing`): jurnal yang menyusup selama proses tidak hilang tanpa tanda.
+    kena = {"entity_id": entity_id, "status": {"$in": ["closed", "closing"]}, "stale": {"$ne": True}, "end_date": {"$gte": d}}
+    if not await db.period_closings.find_one(kena, {"_id": 1}):
+        return
+    for saring, sebab in (
+            ({"start_date": {"$lte": d}}, f"Ada posting jurnal backdate ({d}) setelah periode ditutup"),
+            ({"start_date": {"$gt": d}}, f"Ada jurnal bertanggal {d}, sebelum periode ini, yang masuk sesudah periode ditutup")):
+        await db.period_closings.update_many(
+            {**kena, **saring},
+            {"$set": {"stale": True, "stale_at": now_iso(), "stale_reason": sebab, "updated_at": now_iso()}})
 
 
 async def create_manual_entry(payload, actor: Dict[str, Any],
@@ -2935,6 +2938,19 @@ async def post_subcon_service_invoice(*, bill_id: str, entity_id: str, net_amoun
         lines=lines, description=f"Faktur Jasa Makloon {invoice_no} {label}".strip(), date=date or now_iso(),
         source_type="subcon_service_invoice", source_id=bill_id, entity_id=entity_id,
         created_by="system", source_label=label, ref={"grir_mko_id": mko_id, "vendor_bill_id": bill_id})
+
+
+async def post_repair_order_reklas(*, ro_id: str, bill_id: str, entity_id: str, amount: float, label: str = "", date: str = "") -> Optional[Dict[str, Any]]:
+    """P1-A (RP1) — ongkos perbaikan lama yang terlanjur menjadi hutang tanpa tagihan: saat tagihannya dibuat, hutangnya dipindah ke
+    Belum Ditagih (Dr 2-1100 / Cr 2-1150) sampai faktur mitranya dicocokkan. Sekali per perbaikan."""
+    amount = round(float(amount or 0), 2)
+    if amount <= EPS or await _already_posted("repair_order_reklas", ro_id):
+        return None
+    await seed_default_coa()
+    return await _insert_entry(
+        lines=_balanced_pair(ACC_HUTANG, ACC_GRIR, amount, f"Ongkos perbaikan {label} menunggu faktur mitra".strip()),
+        description=f"Tagihan ongkos perbaikan {label} dibuat, menunggu faktur mitra".strip(), date=date or now_iso(), source_type="repair_order_reklas",
+        source_id=ro_id, entity_id=entity_id, created_by="system", source_label=label, ref={"grir_mko_id": ro_id, "vendor_bill_id": bill_id})
 
 
 def baris_selisih_faktur_makloon(split: Dict[str, Any], amount: float, desc: str) -> List[Dict[str, Any]]:
@@ -5928,12 +5944,22 @@ async def accounts_balance_cents(codes: List[str], entity_id: str, as_of: str = 
     return total
 
 
+async def _q_roll_di_buku(entity_id: str) -> Dict[str, Any]:
+    """Roll yang nilainya masih tercatat di akun persediaan PT ini. P1-A — termasuk yang ditolak QC dan sudah dipisah untuk pemasoknya
+    (`returned_supplier`), selama retur belinya belum disahkan: jurnal pengurangnya baru terbit saat disahkan (`gl_status` retur terisi).
+    Dulu roll itu langsung hilang dari nilai stok, sehingga daftar periksa menyebut selisih sebesar nilainya."""
+    menunggu = await db.purchase_returns.distinct("id", {
+        "entity_id": entity_id, "source": "qc_reject", "gl_status": {"$in": [None, ""]}, "status": {"$nin": ["rejected", "cancelled"]}})
+    milik: Dict[str, Any] = {"status": {"$in": OWNED_ROLL_STATUSES}}
+    return {"owner_entity_id": entity_id,
+            **({"$or": [milik, {"status": "returned_supplier", "returned_ref.id": {"$in": menunggu}}]} if menunggu else milik)}
+
+
 async def _owned_rolls_value_cents(entity_id: str) -> int:
-    """Nilai roll milik PT berstatus persediaan (`OWNED_ROLL_STATUSES`) dalam sen — kursor tanpa batas (`02` D4, GL-13);
+    """Nilai roll milik PT berstatus persediaan (`_q_roll_di_buku`) dalam sen — kursor tanpa batas (`02` D4, GL-13);
     nilai per roll dari SATU fungsi `roll_service.roll_value_cents` (`02` D5)."""
     total = 0
-    async for r in db.inventory_rolls.find(
-            {"owner_entity_id": entity_id, "status": {"$in": OWNED_ROLL_STATUSES}}, ROLL_VALUE_FIELDS):
+    async for r in db.inventory_rolls.find(await _q_roll_di_buku(entity_id), ROLL_VALUE_FIELDS):
         total += _roll_value_cents(r)
     return total
 
@@ -6169,7 +6195,7 @@ JOURNAL_SOURCE_LABEL["return_manifest"] = "Biaya Kiriman Retur"
 JOURNAL_SOURCE_LABEL["return_manifest_reversal"] = "Pembalik Biaya Kiriman Retur"
 # G1-I — sumber jurnal yang menyentuh akun persediaan, tampil di rincian saldo awal dan penjelas selisih
 JOURNAL_SOURCE_LABEL.update({
-    "repair_order": "Perbaikan", "inventory_writeoff_reversal": "Pembalik Hapus Persediaan",
+    "repair_order": "Perbaikan", "repair_order_reklas": "Ongkos Perbaikan Menunggu Faktur", "inventory_writeoff_reversal": "Pembalik Hapus Persediaan",
     "bs_penurunan_mutu": "Penurunan Nilai BS", "bs_penghapusan": "Penghapusan BS"})
 # RQC-T8 — koreksi panjang hasil QC saat nasib barang retur qc2 diterapkan
 JOURNAL_SOURCE_LABEL["return_qc_qty_adjust"] = "Koreksi Panjang Hasil QC Retur"
@@ -6211,7 +6237,7 @@ async def inventory_drift_explain(entity_id: str) -> Dict[str, Any]:
     toleransi = float(await nilai("finance.rounding_tolerance_rupiah"))   # KF-T7 — sama dengan rekonsiliasi
     ent = await db.business_entities.find_one(
         {"id": entity_id}, {"_id": 0, "id": 1, "name": 1, "legal_name": 1}) or {}
-    roll_q = {"owner_entity_id": entity_id, "status": {"$in": OWNED_ROLL_STATUSES}}
+    roll_q = await _q_roll_di_buku(entity_id)
     roll_fields = {"_id": 0, "id": 1, "roll_no": 1, "length_remaining": 1, "unit_cost": 1,
                    "base_unit_cost": 1, "acquired": 1, "origin_type": 1, "writeoff_je_id": 1,
                    "writeoff_tanpa_jurnal": 1, "writeoff_reversed": 1}

@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { UserPlus } from "lucide-react";
 import FormModal from "../../components/FormModal";
 import LocationFields, { locationIncomplete } from "../../components/LocationFields";
 import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
+import { useSaatBuka } from "../../hooks/useSaatBuka";
 import { alasanCukup } from "./customerReassign";
 import { bacaKembar } from "./CustomerDuplicateDialog";
 
@@ -26,12 +27,11 @@ export default function LeadConvertDialog({ lead, onClose, onDone, touch = false
   const [kembar, setKembar] = useState(null);     // { message, kembar } bila server minta alasan
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  useEffect(() => {
-    if (!lead) return;
+  useSaatBuka(lead?.id, () => {
     setF({ ...KOSONG, name: lead.company || "", pic_name: lead.name || "", phone: lead.phone || "", address: lead.address || "" });
     setLoc(Object.fromEntries(LOKASI.filter((k) => lead[k]).map((k) => [k, lead[k]])));
     setKembar(null); setError("");
-  }, [lead]);
+  });
   const set = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }));
   const siap = f.name.trim().length >= 2 && f.pic_name.trim() && f.phone.trim() && !locationIncomplete(loc, { sampaiKota: true })
     && (!kembar || alasanCukup(f.alasan));

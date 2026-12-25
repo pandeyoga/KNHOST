@@ -13,6 +13,11 @@
   box-shadow: var(--shadow-1);
 }
 
+/* Hasil baca isian angka (DecimalInput): selalu baris sendiri di bawah, juga bila isiannya sebaris dengan tombol, satuan, atau
+   kolom lain; tanpa ini kotaknya terdesak di layar HP. */
+.kn-terbaca { width: 100%; order: 9999; grid-column: 1 / -1; }
+:has(> .kn-terbaca) { flex-wrap: wrap; }
+
 /* === TOMBOL — 4 jenis (rancangan Des 2026, docs/gelombang-besar/KOMPONEN.md) ===
    utama (.primary-button) · biasa (.secondary-button) · bahaya (.danger-button) · teks (.ghost-button) + ikon (.icon-button).
    Nama lama `.btn-primary/.btn-secondary/.btn-danger` = tombol yang SAMA (satu aturan). Ukuran: 36 px; `.btn-sm` 28 px;
@@ -149,6 +154,9 @@
   font-size: 20px; line-height: 28px; font-weight: 700; color: var(--kn-text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
 }
 .metric-card .metric-value, .metric-card .metric-hint { grid-column: 1 / -1; }
+/* P1-E (T-3) — angka rupiah besar mengecil mengikuti lebar kartunya, bukan patah di tengah (`MetricRow.angkaUtuh`). */
+.metric-card { container-type: inline-size; }
+.metric-card .metric-value { font-size: clamp(14px, 9.6cqi, 20px); }
 .metric-hint { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--kn-text-2); }
 button.metric-card { cursor: pointer; transition: border-color .14s ease, background-color .14s ease; }
 button.metric-card:hover { border-color: var(--kn-action); }
@@ -157,7 +165,7 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
   .metric-card { min-height: 76px; padding: 10px 12px; }
   .metric-card .metric-icon { display: none; }
   .metric-card .metric-label { grid-column: 1 / -1; }
-  .metric-card .metric-value { font-size: 16px; line-height: 24px; }
+  .metric-card .metric-value { font-size: clamp(14px, 9.6cqi, 16px); line-height: 24px; }
 }
 
 @keyframes rise-in {
@@ -777,6 +785,32 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 .rt .data-table td.rt-actions > :is(button, a, span, div) { vertical-align: middle; }
 .rt .data-table td.rt-actions > * + :is(button, a, span) { margin-left: 6px; }
 .rt .data-table .rt-sticky { position: sticky; right: 0; background: #fff; box-shadow: -6px 0 8px -6px rgba(0,0,0,.12); }
+/* P1-E — tabel lebih lebar dari tempatnya (hooks/useKolomMuat.js). Dirapatkan: sel teks dan judul boleh lebih sempit, ANGKA
+   tetap utuh. Bila masih harus digeser: tepi kanannya memudar (di kiri kolom Aksi yang menempel), jadi angka yang berlanjut di
+   baliknya tidak terbaca seolah-olah sudah lengkap. */
+.rt .data-table.rt-rapat { --rt-cell-max: 180px; }
+.rt .data-table.rt-rapat thead th { white-space: normal; vertical-align: bottom; }
+.rt .data-table.rt-rapat :is(th, td) { padding-inline: 7px; }
+.rt .data-table.rt-susun { --rt-cell-max: 120px; }
+.rt .data-table.rt-susun tbody td:not(.rt-num, .rt-actions), .rt .data-table.rt-susun tbody td:not(.rt-num, .rt-actions) :is(span, b) { white-space: normal; overflow-wrap: break-word; }
+.rt .data-table td.rt-num { max-width: none; overflow: visible; }
+.rt-lipat { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; font-size: 12px; line-height: 16px; color: var(--kn-text-2); }
+.rt-lipat .link-button { min-height: 28px; }
+.rt-wadah { position: relative; min-width: 0; }
+.rt-wadah[data-geser]:not(:has(.rt-actions))::after, .rt-wadah[data-geser] .rt-sticky::before {
+  content: ""; position: absolute; top: 0; bottom: 0; width: 44px; pointer-events: none;
+  background: linear-gradient(to right, rgba(255,255,255,0), #fff 75%);
+}
+.rt-wadah[data-geser]:not(:has(.rt-actions))::after { right: 0; }
+.rt-wadah[data-geser] .rt-sticky::before { right: 100%; }
+/* Tabel lain yang digeser di dalam wadahnya (bukan ResponsiveTable): bayangan di tepi selama masih ada kolom di sebelahnya. */
+:is(.table-container, .table-wrap, .overflow-x-auto:has(> table)):not(.rt *) {
+  background:
+    linear-gradient(to right, #fff 40%, rgba(255,255,255,0)) left / 40px 100% no-repeat local,
+    linear-gradient(to left, #fff 40%, rgba(255,255,255,0)) right / 40px 100% no-repeat local,
+    linear-gradient(to right, rgba(0,0,0,.22), rgba(0,0,0,0)) left / 12px 100% no-repeat scroll,
+    linear-gradient(to left, rgba(0,0,0,.22), rgba(0,0,0,0)) right / 12px 100% no-repeat scroll, #fff;
+}
 .rt .data-table thead .rt-sticky { background: #fff; z-index: 2; }
 .rt .data-table tbody tr:hover .rt-sticky { background: var(--kn-side); }
 .rt .data-table tbody tr.rt-active .rt-sticky { background: var(--kn-action-soft); }

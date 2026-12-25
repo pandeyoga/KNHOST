@@ -386,11 +386,13 @@ async def preview_roll_reconcile(payload: RollReconcilePreviewIn, request: Reque
         customer = await db.customers.find_one({"id": payload.customer_id}, {"_id": 0}) if payload.customer_id else None
         city = _kota_pelanggan(customer)
         policy = {**await get_allocation_policy(selling, customer), **_tempat(payload)}
+    from services.repair_order_service import tandai_draf   # P1-B (S-10) — roll di draf perbaikan bertanda
     out: List[Dict[str, Any]] = []
     for it in payload.items:
         target = float(it.base_quantity or it.quantity or 0)
         rec = await compute_roll_reconcile(it.product_id, target, selling, all_entities=all_ent, policy=policy, city=city)
         rec["can_exact_cut"] = can_cut  # W2-REQ-09 — potong roll hanya peran ber-izin
+        await tandai_draf([x for o in {id(o): o for o in rec["options"].values()}.values() for x in o.get("snapshot") or []], "roll_id")
         out.append(rec)
     return out
 

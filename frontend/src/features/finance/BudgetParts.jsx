@@ -17,10 +17,13 @@ import FormModal from "../../components/FormModal";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import RowMenu from "../../components/RowMenu";
 import StatusBadge from "../../components/StatusBadge";
+import DecimalInput from "../../components/DecimalInput";
 import { openConfig } from "../settings/config/configDeepLink";
 import { angkaRp } from "./ReportTable";
 import { TraceValue } from "./traceLedger";
 import { Panel, fmtPct } from "./financeShared";
+import { teksBaku } from "../../utils/decimalInput";
+import { formatDecimal } from "../../utils/formatters";
 
 export const DIM_TABS = [
   { value: "account", label: "Per akun" },
@@ -141,7 +144,7 @@ export function BudgetRulesPanel({ rules, isAdmin, onSave, defaultAccount }) {
   const cur = rules || {};
   const meta = MODE_META[cur.mode] || MODE_META.warn;
   const d = draft || {
-    warn_threshold_pct: String(cur.warn_threshold_pct ?? 85),
+    warn_threshold_pct: teksBaku(cur.warn_threshold_pct ?? 85),
     unbudgeted_action: cur.unbudgeted_action || "allow",
     enforce_po_create: cur.enforce_po_create !== false,
     enforce_po_approve: cur.enforce_po_approve !== false,
@@ -162,7 +165,7 @@ export function BudgetRulesPanel({ rules, isAdmin, onSave, defaultAccount }) {
       <StatusBadge testId="budget-rules-mode" tone={meta.tone} icon={meta.icon} title={meta.hint}
         label={`Bila melampaui: ${cur.mode_label || MODE_LABEL[cur.mode] || MODE_LABEL.warn}`} />
       <span className="text-fs-12" data-testid="budget-rules-other">
-        Mendekati batas mulai {cur.warn_threshold_pct ?? 85}%. Tanpa pagu: {UNBUDGETED_LABEL[cur.unbudgeted_action || "allow"] || cur.unbudgeted_action}.
+        Mendekati batas mulai {formatDecimal(cur.warn_threshold_pct ?? 85)}%. Tanpa pagu: {UNBUDGETED_LABEL[cur.unbudgeted_action || "allow"] || cur.unbudgeted_action}.
         {" "}{saatPo ? `Pesanan beli diperiksa saat ${saatPo}.` : "Pesanan beli tidak diperiksa."}
       </span>
       <HelpTip label="Aturan anggaran" text={<span data-testid="budget-rules-mode-source">{`${meta.hint} Aturan ini dari ${cur.mode_source || "Pusat Pengaturan"}.`}</span>} />
@@ -177,8 +180,8 @@ export function BudgetRulesPanel({ rules, isAdmin, onSave, defaultAccount }) {
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <label className="field-label">Mendekati batas mulai (%)</label>
-            <input type="number" min="0" max="100" data-testid="budget-rules-threshold" className="field" value={d.warn_threshold_pct}
-              onChange={(e) => set("warn_threshold_pct", e.target.value)} />
+            <DecimalInput min="0" max="100" data-testid="budget-rules-threshold" className="field" value={d.warn_threshold_pct}
+              onChange={(v) => set("warn_threshold_pct", v)} />
           </div>
           <div>
             <label className="field-label">Bila belum ada pagu</label>

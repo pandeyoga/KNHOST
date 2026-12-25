@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { Undo2 } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
-import { diffMoney, formatCurrency, formatQty, sumMoney } from "../../../utils/formatters";
+import { diffMoney, formatCurrency, formatQty, sumMoney, formatDecimal } from "../../../utils/formatters";
+import DecimalInput from "../../../components/DecimalInput";
+import { parseDecimal, teksBaku } from "../../../utils/decimalInput";
 
 /** P05 DEC-13 + L00 — order batal: bahan tetap di mitra sampai retur (seluruh/sebagian roll) dicatat. */
 export function MakloonReturnHistory({ step }) {
@@ -35,13 +37,13 @@ export default function MakloonReturnMaterial({ mkoId, step, canAct, canLoss, ca
       setRolls(data.rolls || []);
       setTol(data.tolerance_pct ?? null);
       setCtol(data.contract_tolerance_pct ?? null);
-      setTolEdit((cur) => (cur === "" ? String(data.tolerance_pct ?? "") : cur));
+      setTolEdit((cur) => (cur === "" ? teksBaku(data.tolerance_pct ?? "") : cur));
       setPicked(Object.fromEntries((data.rolls || []).map((r) => [r.id, true])));
     } catch (e) { onError?.(e.response?.data?.detail || "Gagal memuat roll di mitra."); }
   }
 
   const ids = Object.keys(picked).filter((k) => picked[k]);
-  const num = (x) => { const t = String(x ?? "").trim().replace(",", "."); return /^\d+(\.\d+)?$/.test(t) ? Number(t) : NaN; };
+  const num = (x) => (String(x ?? "").trim() === "" ? NaN : parseDecimal(x));
   const partQty = (r) => { const v = num(part[r.id]); return v > 0 && v < Number(r.length_remaining || 0) ? v : null; };
   const qty = rolls.filter((r) => picked[r.id]).reduce((a, r) => a + (partQty(r) ?? Number(r.length_remaining || 0)), 0);
   const splitCount = rolls.filter((r) => picked[r.id] && partQty(r) != null).length;
@@ -51,7 +53,7 @@ export default function MakloonReturnMaterial({ mkoId, step, canAct, canLoss, ca
   async function saveTol(value) {
     setBusy(true);
     try {
-      const n = parseFloat(String(value).replace(",", "."));
+      const n = String(value).trim() === "" ? NaN : parseDecimal(value);
       if (Number.isNaN(n) || n < 0 || n > 100) { onError?.("Toleransi harus angka 0–100%."); return; }
       await axios.post(`${API}/makloon-orders/${mkoId}/steps/${step.seq}/tolerance`, { tolerance_pct: n, reason: reason.trim() || "Penyesuaian toleransi susut" });
       setTol(n);
@@ -91,9 +93,9 @@ export default function MakloonReturnMaterial({ mkoId, step, canAct, canLoss, ca
                 <input type="checkbox" checked={!!picked[r.id]} data-testid={`mko-return-roll-${r.id}`}
                   onChange={(e) => setPicked({ ...picked, [r.id]: e.target.checked })} />
                 <span className="flex-1">{r.roll_no || r.id}{r.lot ? ` · LOT ${r.lot}` : ""} — {formatQty(r.length_remaining)} {r.unit || step.input_unit}</span>
-                {canAct && picked[r.id] && <input className="field !w-20 !py-0.5 text-fs-12" inputMode="decimal" placeholder="semua" value={part[r.id] ?? ""}
+                {canAct && picked[r.id] && <DecimalInput className="field !w-20 !py-0.5 text-fs-12" placeholder="semua" value={part[r.id] ?? ""}
                   title="Isi bila hanya sebagian panjang roll yang kembali (roll dipecah)" data-testid={`mko-return-partial-${r.id}`}
-                  onChange={(e) => setPart({ ...part, [r.id]: e.target.value })} />}
+                  onChange={(v) => setPart({ ...part, [r.id]: v })} />}
               </label>
             ))}
             {!rolls.length && <p className="text-kn-text-2">Memuat roll…</p>}
@@ -103,11 +105,11 @@ export default function MakloonReturnMaterial({ mkoId, step, canAct, canLoss, ca
           {canLoss && canTol && (
             <div className="flex flex-wrap items-center gap-1.5" data-testid={`mko-tol-editor-${step.seq}`}>
               <span>Ubah toleransi langkah ini:</span>
-              <input className="field !w-16 !py-0.5 text-fs-12" inputMode="decimal" value={tolEdit} data-testid={`mko-tol-input-${step.seq}`} onChange={(e) => setTolEdit(e.target.value)} />
+              <DecimalInput className="field !w-16 !py-0.5 text-fs-12" value={tolEdit} data-testid={`mko-tol-input-${step.seq}`} onChange={setTolEdit} />
               <span>%</span>
-              <button type="button" disabled={busy || tolEdit === String(tol)} className="secondary-button !py-0.5 text-fs-12" data-testid={`mko-tol-save-${step.seq}`} onClick={() => saveTol(tolEdit)}>Simpan</button>
+              <button type="button" disabled={busy || (tolEdit !== "" && parseDecimal(tolEdit) === tol)} className="secondary-button !py-0.5 text-fs-12" data-testid={`mko-tol-save-${step.seq}`} onClick={() => saveTol(tolEdit)}>Simpan</button>
               {ctol != null && ctol !== tol && (
-                <button type="button" disabled={busy} className="secondary-button !py-0.5 text-fs-12" data-testid={`mko-tol-contract-${step.seq}`} onClick={() => { setTolEdit(String(ctol)); saveTol(ctol); }}>Pakai kontrak sekarang ({ctol}%)</button>
+                <button type="button" disabled={busy} className="secondary-button !py-0.5 text-fs-12" data-testid={`mko-tol-contract-${step.seq}`} onClick={() => { setTolEdit(teksBaku(ctol)); saveTol(ctol); }}>Pakai kontrak sekarang ({formatDecimal(ctol)}%)</button>
               )}
             </div>
           )}

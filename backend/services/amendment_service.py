@@ -32,7 +32,7 @@ bisa mengubahnya dari Pusat Pengaturan tanpa deploy — permintaan eksplisit pem
 """
 from typing import Any, Dict, List, Optional, Tuple
 
-from core_utils import new_id, next_doc_number, now_iso, safe_doc, timeline_entry, rupiah
+from core_utils import new_id, next_doc_number, now_iso, qty_num_id, rupiah, safe_doc, timeline_entry
 from db import db
 from services import atomic_claim as saga
 from services import baris_pesanan
@@ -381,7 +381,7 @@ def _apply_changes(items: List[Dict[str, Any]], changes: List[Dict[str, Any]],
             reserved = float(item.get("reserved_qty") or 0) + float(item.get("intercompany_pending_qty") or 0)
             if nb + 0.0001 < reserved:
                 raise AmendmentError(
-                    f"Jumlah baru {new:g} di bawah qty yang sudah direservasi/dikirim untuk "
+                    f"Jumlah baru {qty_num_id(new)} di bawah qty yang sudah direservasi/dikirim untuk "
                     f"'{item.get('product_name') or pid}'. Lepas reservasi atau short-pick dulu.")
             item["base_quantity"] = nb
             if "backorder_qty" in item:
@@ -448,7 +448,7 @@ def evaluate_policy(delta: float, base_amount: float, policy: Dict[str, Any],
             f"{policy['approval_threshold_amount']:,.0f}".replace(",", "."))
     if over_pct:
         reasons.append(
-            f"Dampak {pct:.2f}% mencapai ambang {policy['approval_threshold_pct']}%")
+            f"Dampak {qty_num_id(pct)}% mencapai ambang {qty_num_id(policy['approval_threshold_pct'])}%")
     if required_role == "admin" and abs_delta >= policy["admin_approval_above"] > 0:
         reasons.append(
             f"Dampak {rupiah(abs_delta)} di atas batas admin Rp "
@@ -584,7 +584,7 @@ def _tolak_jumlah_diretur(diff: List[Dict[str, Any]], items: List[Dict[str, Any]
     for d in diff:
         kini = sum(float(it.get("base_quantity") or it.get("quantity") or 0) for it in items if it.get("product_id") == d["product_id"])
         if d["field"] == "quantity" and kini + 0.005 < sudah.get(d["product_id"], 0):
-            raise AmendmentError(f"Jumlah baru {d['product_name']} lebih kecil dari yang sudah diretur ({sudah[d['product_id']]:g}). "
+            raise AmendmentError(f"Jumlah baru {d['product_name']} lebih kecil dari yang sudah diretur ({qty_num_id(sudah[d['product_id']])}). "
                                  "Isi jumlah yang tidak kurang dari itu.")
 
 

@@ -81,7 +81,30 @@ def lebar_pesanan(nilai: Any, di_mana: str) -> Optional[float]:
         raise ItemError(f"{di_mana}: {exc}") from exc
 
 
-async def rapikan_warna(sumber: Dict[str, Any], types: List[str], di_mana: str) -> Dict[str, Any]:
+async def periksa_kunci_warna(sumber: Dict[str, Any], customer_id: str, di_mana: str) -> None:
+    """S-12 — warna milik pelanggan lain butuh izin manajer (`color_lock_service`, aturan yang sama dengan R&D dan master barang).
+    Kode Pustaka yang diketik sebagai nama warna ikut diperiksa."""
+    from services import color_lock_service as kunci
+    from services.special_order_brief import baris_warna
+    for r in baris_warna(sumber):
+        kode = [{"color_id": r["color_id"]}] if r.get("color_id") else [{"code": str(r[k])} for k in ("code", "name", "pantone_code") if r.get(k)]
+        for k in kode:
+            try:
+                await kunci.assert_can_use(**k, target_customer_id=customer_id, context="pesanan khusus")
+            except kunci.ColorLockError as exc:
+                raise ItemError(f"{di_mana}: {exc}") from exc
+
+
+async def periksa_kunci_pesanan(od: Dict[str, Any]) -> None:
+    """Semua warna satu pesanan yang sudah tersimpan (spesifikasi dan barang yang masih berjalan)."""
+    cid = od.get("customer_id") or ""
+    await periksa_kunci_warna(od.get("spec") or {}, cid, "Spesifikasi")
+    for n, i in enumerate(od.get("items") or [], start=1):
+        if is_active_item(i):
+            await periksa_kunci_warna(i, cid, f"Item {i.get('line_no') or n}")
+
+
+async def rapikan_warna(sumber: Dict[str, Any], types: List[str], di_mana: str, customer_id: str) -> Dict[str, Any]:
     """G1-A — warna yang diminta pada satu item (atau spesifikasi pesanan): warna Pustaka (`color_id`) dan/atau warna bebas
     (`{name, hex, pantone_code, note}`). Hasil: `color_targets[]` terpotret + `color_id` = warna Pustaka pertama."""
     from services.color_service import warna_target
@@ -94,6 +117,7 @@ async def rapikan_warna(sumber: Dict[str, Any], types: List[str], di_mana: str) 
             raise ItemError(f"{di_mana}: {exc}") from exc
         if w and w not in out:
             out.append(w)
+    await periksa_kunci_warna({"color_targets": out}, customer_id, di_mana)
     if "labdip" in types and len(out) > 1:
         raise ItemError(f"{di_mana}: labdip hanya untuk satu warna — tambahkan item lain untuk warna berikutnya.")
     return {"color_targets": out, "color_id": next((w["color_id"] for w in out if w["color_id"]), "")}
@@ -121,7 +145,7 @@ async def build_items(raw: List[Dict[str, Any]], entity_id: str, customer_id: st
             "id": new_id("soi"), "line_no": i, "source_type": st, "source_type_label": SOURCE_TYPES[st],
             "description": (r.get("description") or "").strip() or f"Item {i}",
             "request_types": types, "quantity": qty, "unit": r.get("unit") or "meter",
-            "target_price": float(r.get("target_price") or 0), **await rapikan_warna(r, types, f"Item {i}"),
+            "target_price": float(r.get("target_price") or 0), **await rapikan_warna(r, types, f"Item {i}", customer_id),
             "fabric_type": (r.get("fabric_type") or "").strip().lower(), "gramasi": r.get("gramasi"),
             "lebar": lebar_pesanan(r.get("lebar"), f"Item {i}"),
             "notes": (r.get("notes") or "").strip(), "source_product_id": "", "source_template_id": "",

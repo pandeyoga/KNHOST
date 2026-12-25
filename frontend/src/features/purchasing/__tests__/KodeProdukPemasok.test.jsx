@@ -78,8 +78,12 @@ test("kode singkat terkunci: tampil di daftar, isian non-aktif + alasan, simpan 
   expect(q("supplier-kode-singkat-locked").textContent).toBe(ALASAN);
   await act(async () => { q("submit-supplier-button").click(); });
   await tunggu();
+  expect(mockPatch).not.toHaveBeenCalled();   // P1-C — tidak ada yang berubah, tidak ada yang dikirim
+  await ketik("supplier-pic-input", "Rina");
+  await act(async () => { q("submit-supplier-button").click(); });
+  await tunggu();
   expect(mockPatch).toHaveBeenCalledTimes(1);
-  expect(mockPatch.mock.calls[0][1].data).not.toHaveProperty("kode_singkat");
+  expect(mockPatch.mock.calls[0][1]).toEqual({ data: { pic_name: "Rina" }, dilihat: { pic_name: null } });
 });
 
 test("kode singkat belum diisi: usulan dari nama, 2 karakter ditolak, 3 karakter dikirim", async () => {

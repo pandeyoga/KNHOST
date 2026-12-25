@@ -129,8 +129,8 @@ export const DESIGN_STATUS_META = {
 export const DESIGN_LIFECYCLE_STEPS = [
   { key: "draft", label: "Draf" },
   { key: "pending_approval", label: "Diajukan" },
-  { key: "in_review", label: "Review" },
-  { key: "approved", label: "ACC" },
+  { key: "in_review", label: "Ditinjau" },
+  { key: "approved", label: "Disetujui" },
   { key: "final_submitted", label: "Berkas final" },
   { key: "active", label: "Aktif" },
 ];
@@ -139,8 +139,8 @@ export const DESIGN_LIFECYCLE_STEPS = [
 export const roundLabel = (version) => (Number(version || 1) <= 1 ? "Pengajuan awal" : `Revisi ${Number(version) - 1}`);
 
 export const DESIGN_EVENT_LABEL = {
-  created: "Desain dibuat", submit: "Diajukan untuk review", start_review: "Review dimulai",
-  request_revision: "Diminta revisi", approve: "Disetujui (ACC)",
+  created: "Desain dibuat", submit: "Diajukan untuk ditinjau", start_review: "Mulai ditinjau",
+  request_revision: "Diminta revisi", approve: "Disetujui",
   submit_final: "Berkas final diserahkan", return_final: "Berkas final dikembalikan",
   activate: "Diaktifkan untuk produksi",
   archive: "Diarsipkan", reopen: "Dibuka kembali", new_version: "Versi baru",

@@ -25,6 +25,7 @@ import {
   STATUS_LABEL, STATUS_TONE, STATUS_FILTERS, ROLE_FILTERS,
   fmtDate, nextStep, canCancel, canReturn, taxState,
 } from "./intercoApi";
+import { formatDecimal } from "../../../utils/formatters";
 
 /** Barang fisik: nomor tugas gudang ada di rincian; di daftar cukup keadaannya. */
 function BarangFisik({ r }) {
@@ -107,7 +108,7 @@ export function TransactionsPanel({
           { key: "lawan", header: "Lawan", mobile: "subtitle", lebar: 130,
             render: (r) => (r.role === "seller" ? r.buyer_entity_name : r.seller_entity_name) || "–" },
           { key: "grand_total", header: "Nilai (Rp)", align: "right", mobile: "amount", render: (r) => <Angka v={r.grand_total} tebal
-            title={r.tax_apply ? `Termasuk PPN ${r.tax_rate}%` : undefined} /> },
+            title={r.tax_apply ? `Termasuk PPN ${formatDecimal(r.tax_rate)}%` : undefined} /> },
           { key: "returned_amount", header: "Diretur (Rp)", align: "right",
             render: (r) => <Angka v={r.returned_amount} nada="perhatian" testId={`interco-returned-${r.id}`} /> },
           { key: "status", header: "Status", mobile: "badge",

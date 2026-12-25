@@ -4,7 +4,7 @@ Akses: permission module "cash" (admin/manager). Respons OBJEK/ARRAY telanjang.
 """
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Request, Query, HTTPException
+from fastapi import APIRouter, Depends, Request, Query, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
@@ -12,7 +12,7 @@ from dependencies import require_any_permission, require_permission, audit
 from entity_scope import entity_ctx, resolve_scope_ids
 from schemas import BankAccountCreate, BankAccountUpdate
 from schemas_finance import BankAccountChangeDecision
-from services import bank_service
+from services import bank_service, simpan_usang
 from role_registry import CROSS_ENTITY_ROLES   # PR-T6 — lintas PT dari pengaturan per peran (himpunan hidup)
 
 router = APIRouter(prefix="/api")
@@ -135,7 +135,8 @@ async def create_bank_account(payload: BankAccountCreate, request: Request) -> D
 
 
 @router.patch("/bank-accounts/{account_id}")
-async def patch_bank_account(account_id: str, payload: BankAccountUpdate, request: Request) -> Dict[str, Any]:
+async def patch_bank_account(account_id: str, payload: BankAccountUpdate, request: Request,
+                             dilihat: Optional[Dict[str, Any]] = Depends(simpan_usang.penanda)) -> Dict[str, Any]:
     """Ubah / nonaktifkan akun kas/bank (PM-T1: field peka + dua orang → 202 + pengajuan)."""
     actor = await require_permission(request, "cash", "configure", detail=PESAN_KELOLA_REKENING)
     data = payload.model_dump()
@@ -146,7 +147,7 @@ async def patch_bank_account(account_id: str, payload: BankAccountUpdate, reques
     prev = await _db.bank_accounts.find_one({"id": account_id}, {"_id": 0})
     await guard_doc(request, "bank_accounts", prev, not_found="Akun tidak ditemukan")
     from services import bank_account_change_service as bacs
-    status, body = await bacs.ubah(prev, data, actor, reason=data.get("reason") or "")
+    status, body = await bacs.ubah(prev, data, actor, reason=data.get("reason") or "", dilihat=dilihat)
     changed = {k: v for k, v in data.items() if v is not None and k != "reason"}
     if status == 202:
         await audit(actor["name"], "bank_account_change_requested", "bank_account", account_id,

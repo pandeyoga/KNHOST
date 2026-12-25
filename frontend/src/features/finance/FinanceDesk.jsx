@@ -422,7 +422,7 @@ export default function FinanceDesk({ currentUser, selectedEntity = "all", onOpe
     navigate(row);
   }
 
-  const reloadAll = () => { load(); setTick((t) => t + 1); };
+  const reloadAll = () => { load({ quiet: true }); setTick((t) => t + 1); };   // P1-E (K-3) — diam: kartu/pop-up yang terbuka tidak tertutup
   const SUMBER = { desk: "antrean uang masuk & pajak", boards: "antrean hutang pemasok", posting: "posting gagal",
     setoran: "setoran sales", aksi: "aksi" };
   const galat = Object.entries(errors);

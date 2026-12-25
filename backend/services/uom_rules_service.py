@@ -27,7 +27,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Tuple
 
 from db import db
-from core_utils import new_id, now_iso, parse_decimal
+from core_utils import new_id, now_iso, parse_decimal, qty_num_id
 from services import baca_sekali, uom_service
 
 SETTINGS_SCOPE = "uom"
@@ -425,6 +425,25 @@ async def convert_with_trail(product: Dict[str, Any], qty: Any, from_unit: str,
     }
 
 
+async def isian_dasar(product: Dict[str, Any], qty: Any, unit: str, *, lama: Optional[Dict[str, Any]] = None, line: Any = None,
+                      engine: Optional[Dict[str, Any]] = None, context: str = "") -> Dict[str, Any]:
+    """Jumlah dasar + jejaknya untuk baris yang jumlah atau satuannya diganti (P1-C, U1): keduanya selalu ditulis bersama. `lama` =
+    baris sebelum diganti; aturan satuannya sudah tidak ada → satuan yang sama memakai perbandingan baris itu sendiri."""
+    dasar, lama = product.get("base_unit") or "meter", lama or {}
+    satuan_sama = normalize_unit(lama.get("unit")) == normalize_unit(unit)
+    try:
+        t = await convert_with_trail(product, qty, unit, dasar, engine=engine, context=context, line=line or (lama if satuan_sama else None))
+    except UomRuleError:
+        q, b = parse_decimal(lama.get("quantity") or 0), parse_decimal(lama.get("quantity_base") or lama.get("quantity") or 0)
+        if not satuan_sama or q <= 0:
+            raise
+        jumlah = parse_decimal(qty)
+        t = {**(lama.get("uom_trail") or {}), "doc_uom": normalize_unit(unit), "doc_qty": round(jumlah, 2), "base_uom": normalize_unit(dasar),
+             "base_qty": round(jumlah * b / q, 2), "factor": round(b / q, 8), "context": context, "converted_at": now_iso()}
+        t.setdefault("source", "baris_dokumen")
+    return {"quantity_base": t["base_qty"], "uom_trail": t}
+
+
 def variance_pct(expected: Any, actual: Any) -> Optional[float]:
     """Selisih % actual vs expected (None bila expected 0/kosong)."""
     e, a = parse_decimal(expected), parse_decimal(actual)
@@ -454,13 +473,13 @@ async def check_variance(expected: Any, actual: Any, settings: Optional[Dict[str
     msg = ""
     if level != "ok":
         arah = "lebih besar" if pct > 0 else "lebih kecil"
-        msg = (f"Aktual {arah} {ab:.2f}% dari {label} "
-               f"(perkiraan {parse_decimal(expected):g} vs aktual {parse_decimal(actual):g}). "
+        msg = (f"Aktual {arah} {qty_num_id(ab)}% dari {label} "
+               f"(perkiraan {qty_num_id(parse_decimal(expected))} vs aktual {qty_num_id(parse_decimal(actual))}). "
                + ("Melebihi batas blokir "
-                  f"{float(st['block_pct']):g}% — periksa timbangan/ukuran atau perbaiki "
+                  f"{qty_num_id(float(st['block_pct']))}% — periksa timbangan/ukuran atau perbaiki "
                   "faktor konversi produk."
                   if level == "block" else
-                  f"Melebihi toleransi {float(st['warn_pct']):g}% — ditandai perlu ditinjau."))
+                  f"Melebihi toleransi {qty_num_id(float(st['warn_pct']))}% — ditandai perlu ditinjau."))
     return {"level": level, "variance_pct": pct, "message": msg,
             "warn_pct": st["warn_pct"], "block_pct": st["block_pct"],
             "allow_override": bool(st.get("allow_override", True))}

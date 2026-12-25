@@ -499,7 +499,8 @@ async def get_reads(request: Request, device_id: Optional[str] = None, result: O
     await require_permission(request, "wms", "view")
     # W2-010 — scope owner roll dari sesi server (registry `rfid_reads`), apa pun filter caller.
     from entity_scope import entity_ctx as _ectx, resolve_list_scope as _rls
-    scope = _rls("rfid_reads", {}, await _ectx(request))
+    ctx = await _ectx(request)
+    scope, warehouse_id = _rls("rfid_reads", {}, ctx), await _wh_filter(ctx, warehouse_id)   # P1-B — lokasi kerja, sama dengan `/rfid/passages`
     from pagination import clamp_limit   # FIX-5 (B3b LST-03) — `limit=-1` dulu → `to_list(-1)` → 500
     limit = clamp_limit(limit, 100, 300)
     reads = await rfid.list_reads(device_id, result, read_type, warehouse_id, limit, before, scope=scope)
@@ -511,6 +512,7 @@ async def get_reads(request: Request, device_id: Optional[str] = None, result: O
 async def get_gate_status(device_id: str, request: Request) -> Dict[str, Any]:
     await require_permission(request, "wms", "view")
     from services import rfid_ingest_service as ing
+    await _assert_doc_wh(await entity_ctx(request), "rfid_devices", device_id, "melihat gate gudang ini")
     return await ing.gate_status(device_id)
 
 
@@ -906,17 +908,17 @@ async def post_incident_resolve(incident_id: str, payload: IncidentNotePayload,
 
 
 @router.get("/rfid/shrinkage-report")
-async def get_shrinkage(request: Request, days: int = 30) -> Dict[str, Any]:
+async def get_shrinkage(request: Request, days: int = Query(30, ge=1, le=366), warehouse_id: Optional[str] = None) -> Dict[str, Any]:
     await require_permission(request, "wms", "view")
     from services import rfid_incident_service as inc
-    return await inc.shrinkage_report(days)
+    return await inc.shrinkage_report(days, await _wh_filter(await entity_ctx(request), warehouse_id))
 
 
 @router.get("/rfid/device-health")
-async def get_device_health(request: Request) -> Dict[str, Any]:
+async def get_device_health(request: Request, warehouse_id: Optional[str] = None) -> Dict[str, Any]:
     await require_permission(request, "wms", "view")
     from services import rfid_incident_service as inc
-    return await inc.device_health()
+    return await inc.device_health(await _wh_filter(await entity_ctx(request), warehouse_id))
 
 
 # ─── CYCLE COUNT RFID — stock opname kilat via sweep handheld ────────────────

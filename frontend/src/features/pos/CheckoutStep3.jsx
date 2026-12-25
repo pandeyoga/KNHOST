@@ -5,7 +5,7 @@ import KNDatePicker from "@/components/KNDatePicker";
 import { Receipt, Truck } from "lucide-react";
 import FilterChips from "../../components/FilterChips";
 import { Kotak } from "../../components/Kotak";
-import { formatCurrency, formatDate, todayWib } from "../../utils/formatters";
+import { formatCurrency, formatDate, todayWib, formatQty, formatDecimal } from "../../utils/formatters";
 import { Row } from "./CheckoutItemCard";
 import TitikWarna from "../../components/TitikWarna";
 import CreditOverrideRequest from "./CreditOverrideRequest";
@@ -29,8 +29,8 @@ export default function CheckoutStep3({
   const today = todayWib();   // batas bawah tanggal ambil/kirim = hari ini WIB (bukan zona perangkat)
   const [pickDate, setPickDate] = useState(!!deliveryDate);
   const freeSample = sampleMode && sampleBilling === "free";
-  // Sample gratis: tampilkan "Free", bukan "Rp 0".
-  const money = (v, isFreeLine = freeSample) => (isFreeLine && !(Number(v) > 0) ? "Free" : formatCurrency(v));
+  // Sample gratis: tampilkan "Gratis", bukan "Rp 0".
+  const money = (v, isFreeLine = freeSample) => (isFreeLine && !(Number(v) > 0) ? "Gratis" : formatCurrency(v));
   // Cek UI UAT v3 (S2) — termin bayar-sebelum-kirim (F-10): Sales tahu sejak awal barang ditahan sampai dibayar.
   const payFirstPct = !sampleMode ? Number(termInfo?.dp_percent || 0) : 0;
   return (
@@ -110,8 +110,8 @@ export default function CheckoutStep3({
             return (
               <li key={it.product?.id} data-testid={`checkout-review-line-${it.product?.id}`} className="flex items-start justify-between gap-2 py-1">
                 <span className="min-w-0">
-                  <span className="block truncate font-medium">{it.product?.color ? <TitikWarna barang={it.product} ukuran={12} className="mr-1.5" /> : null}{it.product?.name}{it.is_sample ? <span data-testid={`checkout-review-sample-${it.product?.id}`} className="ml-1 text-fs-12 font-medium text-kn-warning-text">Sampel</span> : null}</span>
-                  <span className="block text-fs-12 text-kn-text-2 tabular-nums">{it.quantity} {unit}{freeLine && !(price > 0) ? " · Free" : ` × ${formatCurrency(price)}`}{disc > 0 ? `, diskon ${disc}%` : ""}</span>
+                  <span className="block break-words font-medium">{it.product?.color ? <TitikWarna barang={it.product} ukuran={12} className="mr-1.5" /> : null}{it.product?.name}{it.is_sample ? <span data-testid={`checkout-review-sample-${it.product?.id}`} className="ml-1 text-fs-12 font-medium text-kn-warning-text">Sampel</span> : null}</span>
+                  <span className="block text-fs-12 text-kn-text-2 tabular-nums">{formatQty(it.quantity)} {unit}{freeLine && !(price > 0) ? " · Gratis" : ` × ${formatCurrency(price)}`}{disc > 0 ? `, diskon ${formatDecimal(disc)}%` : ""}</span>
                 </span>
                 <span className="shrink-0 tabular-nums" data-testid={`checkout-review-line-total-${it.product?.id}`}>{money(price * Number(it.quantity || 0) * (1 - disc / 100), freeLine)}</span>
               </li>
@@ -121,7 +121,7 @@ export default function CheckoutStep3({
         <div className="mt-1.5 space-y-1 border-t border-kn-divider pt-1.5 text-fs-13">
           <Row label="Subtotal (bruto)" value={money(p.gross)} />
           {p.discountTotal > 0 && <Row label="Diskon" value={`- ${formatCurrency(p.discountTotal)}`} />}
-          {p.ppn > 0 && <Row label={`PPN ${p.ppnRate}%${p.dppNilaiLain ? ` (DPP ${p.dppFactorLabel})` : ""}`} value={formatCurrency(p.ppn)} />}
+          {p.ppn > 0 && <Row label={`PPN ${formatDecimal(p.ppnRate)}%${p.dppNilaiLain ? ` (DPP ${p.dppFactorLabel})` : ""}`} value={formatCurrency(p.ppn)} />}
           {p.isPkp === false && <Row label="PPN" value={nonPpn?.on ? "Tanpa PPN (0)" : "Non-PKP (0)"} muted />}
           <Row label="Termin" value={termInfo?.name || paymentTerm || "Bawaan"} />
         </div>
@@ -144,7 +144,7 @@ export default function CheckoutStep3({
           <p className="mb-1 font-semibold text-kn-warning-text">Harga khusus diminta (pesanan ini)</p>
           {(pricedCart || cart).filter((it) => spReq[it.product?.id] && !it.is_sample).map((it) => (
             <p key={it.product.id} className="flex flex-wrap justify-between gap-1 tabular-nums" data-testid={`checkout-special-request-${it.product.id}`}>
-              <span className="min-w-0 truncate">{it.product.name} · {it.quantity} {it.unit || it.product.base_unit}</span>
+              <span className="min-w-0 break-words">{it.product.name} · {formatQty(it.quantity)} {it.unit || it.product.base_unit}</span>
               <span>Normal {formatCurrency(it.product.price)} → diminta <b className="text-kn-warning-text">{formatCurrency(spReq[it.product.id].price)}</b></span>
             </p>
           ))}
@@ -166,7 +166,7 @@ export default function CheckoutStep3({
           <input type="checkbox" className="mt-0.5" data-testid="checkout-tax-invoice-toggle" checked={!!needsTaxInvoice} onChange={(e) => setNeedsTaxInvoice(e.target.checked)} />
           <span>
             <span className="block font-semibold text-kn-text">Minta faktur pajak</span>
-            <span className="block text-fs-12 text-kn-text-2">PPN {p.ppnRate || 12}%{p.dppNilaiLain ? ` (DPP nilai lain ${p.dppFactorLabel}, efektif ${Number(p.effectiveRate || 0).toLocaleString("id-ID", { maximumFractionDigits: 2 })}%)` : ""} berlaku. Centang bila pelanggan memintanya.</span>
+            <span className="block text-fs-12 text-kn-text-2">PPN {formatDecimal(p.ppnRate || 12)}%{p.dppNilaiLain ? ` (DPP nilai lain ${p.dppFactorLabel}, efektif ${Number(p.effectiveRate || 0).toLocaleString("id-ID", { maximumFractionDigits: 2 })}%)` : ""} berlaku. Centang bila pelanggan memintanya.</span>
           </span>
         </label>
       ) : (
@@ -191,7 +191,7 @@ export default function CheckoutStep3({
       <Kotak judul="Pemenuhan" kelasIsi="text-fs-13 text-kn-text-2 space-y-1.5">
         {payFirstPct > 0 && (
           <p className="rounded-md bg-kn-danger-soft px-2.5 py-1.5 text-kn-danger-text" data-testid="checkout-pay-before-dispatch">
-            Termin <b>{termInfo.name || termInfo.code}</b> wajib dibayar {payFirstPct}% ({formatCurrency(Math.round(Number(p.grand || 0) * payFirstPct) / 100)}) sebelum kirim.
+            Termin <b>{termInfo.name || termInfo.code}</b> wajib dibayar {formatDecimal(payFirstPct)}% ({formatCurrency(Math.round(Number(p.grand || 0) * payFirstPct) / 100)}) sebelum kirim.
             Gudang boleh menyiapkan barang, tetapi pengiriman tertahan sampai Finance mencatat pembayaran atau memberi pengecualian.
           </p>
         )}

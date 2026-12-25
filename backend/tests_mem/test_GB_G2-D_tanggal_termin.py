@@ -98,7 +98,7 @@ async def test_kontrak_pemasok_baru_tidak_memakai_termin_nonaktif(klien, db, kep
     r = await klien.post("/api/supplier-contracts", headers=h, json={**isi, "payment_term_code": hidup})
     assert r.status_code == 200, r.text
     kid = (r.json().get("contract") or r.json())["id"]
-    r = await klien.patch(f"/api/supplier-contracts/{kid}", headers=h, json={"payment_term_code": mati})
+    r = await klien.patch(f"/api/supplier-contracts/{kid}", headers=h, json={"payment_term_code": mati, "dilihat": {"payment_term_code": hidup}})   # P1-C — isian uang wajib membawa nilai yang dilihat
     assert r.status_code == 400 and "sudah tidak dipakai" in r.text, r.text
     # Terminnya dinonaktifkan sesudah kontrak dibuat: kontrak tetap bisa disimpan dengan termin yang sudah disepakati.
     await db.payment_terms.update_one({"code": hidup}, {"$set": {"active": False}})

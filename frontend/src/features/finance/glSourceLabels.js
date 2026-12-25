@@ -28,7 +28,7 @@ export const SOURCE_LABELS = {
   // G1-I — sama dengan backend `gl_service.JOURNAL_SOURCE_LABEL`.
   inventory_writeoff_reversal: "Pembalik Hapus Persediaan", bs_penurunan_mutu: "Penurunan Nilai BS",
   bs_penghapusan: "Penghapusan BS",
-  repair_order: "Perbaikan", production_output: "Hasil Produksi", rnd_sample_issue: "Pemakaian Sample R&D",
+  repair_order: "Perbaikan", repair_order_reklas: "Ongkos Perbaikan Menunggu Faktur", production_output: "Hasil Produksi", rnd_sample_issue: "Pemakaian Sample R&D",
   subcon_issue: "Kirim ke Makloon", subcon_issue_reversal: "Pembalik Kirim Makloon", subcon_receipt: "Terima dari Makloon",
   subcon_service: "Jasa Makloon", subcon_service_unabsorbed: "Jasa Makloon Tak Terserap",
   makloon_claim: "Klaim Makloon", makloon_material_loss: "Susut Bahan Makloon",

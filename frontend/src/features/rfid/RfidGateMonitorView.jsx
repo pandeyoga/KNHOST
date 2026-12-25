@@ -137,7 +137,7 @@ export default function RfidGateMonitorView({ currentUser, selectedEntity }) {
     } catch (e) { setError(e); } finally { setBusy(false); }
   };
 
-  const gateOpts = devices.map((d) => ({ value: d.id, label: `${d.code}, ${directionLabel(d)}${d.warehouse_name ? `, ${d.warehouse_name}` : ""}` }));
+  const gateOpts = devices.map((d) => ({ value: d.id, label: `${d.name || d.code}, ${directionLabel(d)}${d.warehouse_name ? `, ${d.warehouse_name}` : ""}` }));
   const rollOpts = tags.map((t) => ({ value: t.roll_id, label: [t.roll_no, t.product_name || t.sku].filter(Boolean).join(", ") }));
   const gate = devices.find((d) => d.id === gateId);
   const noGate = devices.length === 0;

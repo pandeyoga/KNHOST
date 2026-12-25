@@ -20,6 +20,7 @@ import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
 import { notifySuccess } from "../../utils/feedback";
 import { formatCurrency, formatQty, todayWib } from "../../utils/formatters";
+import { tutupBilaBerhasil } from "../../utils/tutupBilaBerhasil";
 import { fmtDate } from "./pettyCashShared";
 import { JENIS, LogFormModal, VehicleFormModal } from "./VehicleLogForms";
 
@@ -86,13 +87,9 @@ export default function VehicleLogsView({ currentUser, selectedEntity = "all", e
 
   async function doDelete() {
     const { kind, item } = delTarget;
-    try {
-      if (kind === "log") await axios.delete(`${API}/vehicle-usage-logs/${item.id}`);
-      else await axios.delete(`${API}/vehicles/${item.id}`);
-      notifySuccess("Data dihapus");
-      loadAll();
-    } catch (e) { setError(apiErrorText(e, "Gagal menghapus.")); }
-    finally { setDelTarget(null); }
+    return tutupBilaBerhasil(() => axios.delete(kind === "log" ? `${API}/vehicle-usage-logs/${item.id}` : `${API}/vehicles/${item.id}`), () => {
+      setDelTarget(null); notifySuccess("Data dihapus"); loadAll();
+    }, "Gagal menghapus.");
   }
 
   const disaring = !!(plat || bulan);

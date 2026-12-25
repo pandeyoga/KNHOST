@@ -24,6 +24,8 @@ import ErrorNotice from "../../components/ErrorNotice";
 import { canCurrent } from "../../config/roles";
 import { bulanIni, pilihanBulan } from "./MyIncentiveCard";
 import { Bagian } from "../../components/Kotak";
+import MoneyInput from "../../components/MoneyInput";
+import DecimalInput from "../../components/DecimalInput";
 
 export const TEKS_TANPA_UBAH = "Menyimpan jenjang komisi butuh akses Ubah di modul Pengawasan Tim Sales & Kredit.";
 const BASIS = [
@@ -140,11 +142,11 @@ export default function LegacySchemeEditor() {
               columns={[
                 { key: "urut", header: "Jenjang", mobile: "title", render: (t) => `Jenjang ${t.urut}` },
                 { key: "min_achievement", header: "Capaian minimum (%)", align: "right", render: (t, i) => (
-                  <input type="number" min="0" step="1" className="field w-32 text-right" disabled={!canUpdate} value={t.min_achievement} aria-label={`Capaian minimum jenjang ${i + 1}`}
-                    data-testid={`legacy-tier-min-${i}`} onChange={(e) => ubahJenjang(i, "min_achievement", e.target.value)} />) },
+                  <DecimalInput min="0" className="field w-32 text-right" disabled={!canUpdate} value={t.min_achievement} aria-label={`Capaian minimum jenjang ${i + 1}`}
+                    data-testid={`legacy-tier-min-${i}`} onChange={(v) => ubahJenjang(i, "min_achievement", v)} />) },
                 { key: "rate", header: "Tarif komisi (%)", align: "right", render: (t, i) => (
-                  <input type="number" min="0" step="0.1" className="field w-32 text-right" disabled={!canUpdate} value={t.rate} aria-label={`Tarif komisi jenjang ${i + 1}`}
-                    data-testid={`legacy-tier-rate-${i}`} onChange={(e) => ubahJenjang(i, "rate", e.target.value)} />) },
+                  <DecimalInput min="0" className="field w-32 text-right" disabled={!canUpdate} value={t.rate} aria-label={`Tarif komisi jenjang ${i + 1}`}
+                    data-testid={`legacy-tier-rate-${i}`} onChange={(v) => ubahJenjang(i, "rate", v)} />) },
               ]}
               actions={canUpdate ? ({ urut }) => (
                 <IconButton icon={Trash2} label={`Hapus jenjang ${urut}`} testId={`legacy-tier-remove-${urut - 1}`}
@@ -177,8 +179,8 @@ function Angka({ label, value, onChange, testId, disabled }) {
   return (
     <div>
       <label className="field-label">{label}</label>
-      <input type="number" min="0" className="field" data-testid={testId} disabled={disabled}
-        value={value} onChange={(e) => onChange(e.target.value)} />
+      <MoneyInput className="field" testId={testId} showPreview={false} disabled={disabled}
+        value={value} onChange={(v) => onChange(v)} />
     </div>
   );
 }

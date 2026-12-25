@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, GraduationCap, Loader2, RotateCw, ScanText, Split } from "lucide-react";
 import { grnApi } from "./grnApi";
+import DecimalInput from "../../../components/DecimalInput";
+import { formatDecimal } from "../../../utils/formatters";
 
 const PHASES = ["Menyiapkan foto…", "Membaca surat jalan…", "Mencocokkan baris dengan PO…", "Memeriksa angka & total…"];
 const FIELD_LABEL = { dn_number: "Nomor SJ", dn_date: "Tanggal", po_refs: "Nomor PO" };
@@ -103,7 +105,7 @@ export function GrnExtractionNotice({ grn, run }) {
       )}
       {!x.read_failed && runs.length > 0 && (
         <p data-testid="grn-ocr-runs" className="text-fs-12 text-kn-text-2">
-          Dibaca otomatis ({x.prompt_version}) · {runs.map((r) => `${r.role === "second" ? "pembaca kedua" : "pembaca utama"} ${r.model}${r.status !== "ok" ? " gagal" : ""}`).join(" · ")} · biaya US${cost.toFixed(4)}
+          Dibaca otomatis ({x.prompt_version}) · {runs.map((r) => `${r.role === "second" ? "pembaca kedua" : "pembaca utama"} ${r.model}${r.status !== "ok" ? " gagal" : ""}`).join(" · ")} · biaya US${formatDecimal(cost, 4)}
         </p>
       )}
     </div>
@@ -148,7 +150,7 @@ export function LineDoubtBody({ ln, onPick }) {
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="font-semibold text-kn-danger-text">Angka ragu{q ? <> — tertulis <span className="font-mono">"{q.qty_text}"</span></> : ""}. Pilih yang benar:</span>
           {cands.map((c) => <button key={c} data-testid={`grn-line-pick-${ln.line_no}-${c}`} onClick={() => pick(c)} className="secondary-button btn-sm">{c} {unit}</button>)}
-          <input data-testid={`grn-line-fix-qty-${ln.line_no}`} type="number" inputMode="decimal" value={val} onChange={(e) => setVal(e.target.value)} placeholder="lainnya" className="field !w-20 font-mono" />
+          <DecimalInput data-testid={`grn-line-fix-qty-${ln.line_no}`} value={val} onChange={(v) => setVal(v)} placeholder="lainnya" className="field !w-20 font-mono" />
           <button data-testid={`grn-line-fix-save-${ln.line_no}`} disabled={val === ""} onClick={() => pick(val)} className="ghost-button btn-sm">Simpan</button>
         </div>
       )}

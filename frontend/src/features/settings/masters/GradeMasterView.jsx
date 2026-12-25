@@ -18,6 +18,7 @@ import ListToolbar from "../../../components/ListToolbar";
 import OkNotice from "../../../components/OkNotice";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
+import DecimalInput from "../../../components/DecimalInput";
 import { apiErrorText } from "../../../utils/apiError";
 import { can } from "../../../config/roles";
 import { invalidateDomainEnums } from "../../../hooks/useDomainEnums";
@@ -152,7 +153,7 @@ export default function GradeMasterView({ currentUser }) {
             <label className="grid content-start gap-1"><span className="form-label">Urutan mutu <span className="text-kn-danger-text">*</span></span>
               <input className="field" type="number" min="1" placeholder="1 = terbaik" data-testid="grade-new-rank" value={form.rank} onChange={isi("rank")} /></label>
             <label className="grid content-start gap-1"><span className="form-label">Batas poin</span>
-              <input className="field" type="number" min="0" placeholder="Kosong = ikut aturan mutu" data-testid="grade-new-points" value={form.max_points ?? ""} onChange={isi("max_points")} /></label>
+              <DecimalInput className="field" min="0" placeholder="Kosong = ikut aturan mutu" data-testid="grade-new-points" value={form.max_points ?? ""} onChange={(v) => setForm((f) => ({ ...f, max_points: v }))} /></label>
             <label className="grid gap-1 sm:col-span-2"><span className="form-label">Keterangan</span>
               <input className="field" maxLength={200} data-testid="grade-new-description" value={form.description || ""} onChange={isi("description")} /></label>
           </div>

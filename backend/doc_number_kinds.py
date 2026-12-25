@@ -53,7 +53,7 @@ KINDS_LIST: List[Dict[str, Any]] = [
     _k("amd", "Amandemen dokumen", "Penjualan", "doc_amendments", "number", "AMD-"),
     _k("sret", "Retur penjualan", "Penjualan", "sales_returns", "number", "SRET-", scope=_B),
     _k("cn_retur", "Nota kredit retur", "Penjualan", "credit_notes", "number", "CN-", scope=_B),
-    _k("scr", "Pemakaian saldo kredit pelanggan", "Penjualan", "store_credit_redemptions", "number", "SCR-"),
+    _k("scr", "Pemakaian saldo pelanggan", "Penjualan", "store_credit_redemptions", "number", "SCR-"),
     _k("cf", "Masukan pelanggan", "Penjualan", "customer_feedbacks", "number", "CF-"),
     _k("pin", "Permintaan internal", "Penjualan", "internal_requests", "number", "PIN-"),
     _k("sord", "Pesanan khusus", "Penjualan", "special_orders", "number", "SORD-", width=4, scope=_B,

@@ -6,7 +6,7 @@ import { groupByTemplate } from "../../../utils/variants";
 import { useKatalog, useSaringanKatalog } from "../../../hooks/useKatalog";
 import { idHargaKatalog } from "../../pos/hargaKartu";
 import MobileQuickView from "./MobileQuickView";
-import { formatCurrency, formatQty } from "../../../utils/formatters";
+import { formatCurrency } from "../../../utils/formatters";
 import { useEffectivePrices, pickPrice } from "../../../hooks/useEffectivePrices";
 import MobileCustomerBar from "./MobileCustomerBar";
 import Button from "../../../components/Button";
@@ -16,7 +16,7 @@ import SearchInput from "../../../components/SearchInput";
 import TombolEkatalog from "../ekatalog/TombolEkatalog";   // G8-A
 
 export default function MobileCatalog({ data, loading, onAdd, onInspect, entityId, cart, onOpenCart,
-  selectedCustomer = null, allowRollPick = true, onSelectCustomer, city = "", cityName = "", onChangeContext, onShareCatalog, cariAwal = "" }) {
+  selectedCustomer = null, allowRollPick = true, onSelectCustomer, city = "", cityName = "", onChangeContext, onShareCatalog, cariAwal = "", sampel = false, onAkhiriSampel }) {
   const [search, setSearch] = useState(cariAwal);
   const pt = entityId && entityId !== "all" ? entityId : (selectedCustomer?.entity_id || "");   // "Semua PT" = PT pelanggan (G5-B)
   const [cat, setCat] = useState("all");
@@ -31,6 +31,7 @@ export default function MobileCatalog({ data, loading, onAdd, onInspect, entityI
   const categories = ["all", ...opsi.categories];
   const siteStock = katalog.siteStock;
   const groups = useMemo(() => groupByTemplate(katalog.items), [katalog.items]);
+  const sedangMencari = Boolean(search.trim()) || cat !== "all";   // S-3 — hasil cari langsung di bawah kotak cari
   const memuat = loading || (katalog.loading && !katalog.items.length);
 
   // F1b — harga efektif pelanggan (harga khusus → pelanggan → PT → umum) dalam SATU panggilan.
@@ -41,13 +42,15 @@ export default function MobileCatalog({ data, loading, onAdd, onInspect, entityI
     productIds: catalogIds, delay: 450,
   });
 
-  const cartCount = (cart || []).reduce((s, it) => s + Number(it.quantity || 0), 0);
+  const cartCount = (cart || []).length;   // jumlah barang; yard dan kg tidak bisa dijumlahkan
   const cartSubtotal = (cart || []).reduce((s, it) => {
     const e = pickPrice(priceMap[it.product?.id], it.quantity);
     const unit = e && e.price != null ? Number(e.price) : Number(it.product?.price || 0);
     return s + unit * Number(it.quantity || 0);
   }, 0);
 
+  // P1-E (S-15) — katalog yang dibuka dari "Buat sample": tombol Tambah di kartu pun memasukkan sample, bukan barang ecer.
+  const tambah = sampel ? (p) => onAdd(p, 0, p.base_unit, { is_sample: true }) : onAdd;
   const handleOpen = (group) => { setActiveGroup(group); onInspect && onInspect(group.base); };
 
   return (
@@ -71,9 +74,15 @@ export default function MobileCatalog({ data, loading, onAdd, onInspect, entityI
         </div>
       </div>
 
+      {sampel && (
+        <div className="notice-bar info mx-3 mt-3 !mb-0 items-center" data-testid="mobile-catalog-sampel">
+          <span className="min-w-0 flex-1"><b>Membuat pesanan sample.</b> Barang yang ditambahkan menjadi sample.</span>
+          <Button jenis="teks" testId="mobile-catalog-sampel-batal" onClick={onAkhiriSampel}>Batal</Button>
+        </div>
+      )}
       <div className="px-3 pt-3" style={{ paddingBottom: cartCount > 0 ? "104px" : "16px" }}>
-        {!loading && <PosRecommended entityId={pt} customer={selectedCustomer} onAdd={onAdd} />}
-        {!loading && <DeretanEtalase entityId={pt} customerId={selectedCustomer?.id || ""} onAdd={onAdd} />}
+        {!loading && !sedangMencari && <PosRecommended entityId={pt} customer={selectedCustomer} onAdd={tambah} />}
+        {!loading && !sedangMencari && <DeretanEtalase entityId={pt} customerId={selectedCustomer?.id || ""} onAdd={tambah} />}
         {memuat ? (
           <div className="grid grid-cols-2 gap-2.5">
             {Array.from({ length: 6 }).map((_, i) => <div key={i} className="h-56 animate-pulse rounded-xl bg-kn-neutral-soft" />)}
@@ -81,7 +90,7 @@ export default function MobileCatalog({ data, loading, onAdd, onInspect, entityI
         ) : katalog.error ? (
           <EmptyState kind="error" text={katalog.error} onRetry={katalog.muatUlang} testId="mobile-catalog-error" />
         ) : groups.length === 0 ? (
-          <EmptyState kind={search || cat !== "all" ? "filtered" : "empty"} what="kain" onReset={() => { setSearch(""); setCat("all"); }} testId="mobile-catalog-empty" />
+          <EmptyState kind={sedangMencari ? "filtered" : "empty"} what="kain" onReset={() => { setSearch(""); setCat("all"); }} testId="mobile-catalog-empty" />
         ) : (
           <div className="grid grid-cols-2 gap-2.5">
             {groups.map((g) => (
@@ -103,7 +112,7 @@ export default function MobileCatalog({ data, loading, onAdd, onInspect, entityI
           <button data-testid="mobile-catalog-cart-bar" onClick={onOpenCart}
             className="m-press flex min-h-touch w-full items-center justify-between rounded-xl bg-kn-action px-4 text-white shadow-lg">
             <span className="flex items-center gap-2 text-fs-14 font-semibold">
-              <ShoppingCart size={17} /> Lihat keranjang ({formatQty(cartCount)})
+              <ShoppingCart size={17} /> Lihat keranjang ({cartCount} barang)
             </span>
             <span className="text-fs-14 font-bold tabular-nums">{formatCurrency(cartSubtotal)}</span>
           </button>
@@ -113,7 +122,7 @@ export default function MobileCatalog({ data, loading, onAdd, onInspect, entityI
       {activeGroup && (
         <MobileQuickView specialMap={priceMap} group={activeGroup} entityId={pt} onAdd={onAdd} customerId={selectedCustomer?.id || ""} city={city}
           rndEnforcement={data?.rnd_policy?.lifecycle_enforcement || "block"}
-          allowRollPick={allowRollPick}
+          allowRollPick={allowRollPick} sampel={sampel}
           onClose={() => setActiveGroup(null)} />
       )}
     </div>

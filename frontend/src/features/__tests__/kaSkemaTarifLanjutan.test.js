@@ -375,7 +375,8 @@ test("KA9 R16 sumber insentif: Berlaku mulai, Riwayat, pesan tetap sesudah simpa
   await klik(q(host, "scheme-source-save"));
   expect(mockReason.mock.calls[0][0].message).toContain("berlaku mulai");
   expect(mockPut).toHaveBeenLastCalledWith("/api/config/values", { items: [{ key: "hr.payroll_commission_mode", value: "sheet",
-    scope_type: "entity", scope_id: "ent_kanda", reason: "alasan uji", effective_from: nanti }] });
+    scope_type: "entity", scope_id: "ent_kanda", reason: "alasan uji", effective_from: nanti,
+    dilihat: "pay_on_invoice" }] });
   expect(dipanggil("/incentive/targets")).toHaveLength(nTarget + 1);
   // berjadwal: ditulis "Dijadwalkan: …"; pilihan kembali ke yang berlaku sekarang; Simpan mati sampai ada pilihan baru
   expect(txt(q(host, "scheme-source-scheduled"))).toMatch(/^Dijadwalkan: Dari Lembar Insentif yang disahkan mulai \S+/);

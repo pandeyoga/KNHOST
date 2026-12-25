@@ -21,6 +21,7 @@ import useUomConversions from "../../../hooks/useUomConversions";    // FASE U
 import { uomSelectOptions } from "../../../utils/uomCatalog";        // FASE U
 import useCatalogMasters from "../../../hooks/useCatalogMasters";
 import { parseDecimal } from "../../../utils/decimalInput";
+import { formatDecimal } from "../../../utils/formatters";
 import { useEntityScope } from "../../../context/EntityScopeContext";
 import HargaPokok from "../../catalog/HargaPokok";   // G1-H
 import ScopedRulesSection from "../../settings/config/ScopedRulesSection";   // KF-T5
@@ -355,7 +356,7 @@ export default function ProductMasterForm({
       </p>
       {kgPerMeter > 0 ? (
         <p data-testid="admin-product-kgm-info" className="-mt-0.5 text-fs-12 text-kn-success-text">
-          Catch-weight aktif: 1 {product.base_unit || "meter"} ≈ {kgPerMeter.toFixed(3)} kg
+          Catch-weight aktif: 1 {product.base_unit || "meter"} ≈ {formatDecimal(kgPerMeter, 3, 3)} kg
           <span className="text-kn-text-2"> (kg/m = gramasi × lebar ÷ 1000) · unit “kg” tersedia di penjualan</span>
         </p>
       ) : (

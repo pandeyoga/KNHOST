@@ -189,6 +189,8 @@ EXPECT = {
     "customer_verification": ("customers", {"verification.status": "menunggu"}),
     # BSK-T10 — pengajuan penghapusan barang BS menunggu persetujuan.
     "bs_hapus": ("bs_penghapusan", {"status": "menunggu"}),
+    # P1-E (G-9) — tugas gudang yang petugasnya minta keputusan (barang tidak sesuai jumlahnya).
+    "wms_escalation": ("wms_tasks", {"status": "escalated"}),
 }
 
 

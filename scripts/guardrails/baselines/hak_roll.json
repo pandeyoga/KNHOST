@@ -16,6 +16,7 @@
   "services/initial_registration_approve.py::_create": "Membatalkan roll yang baru dilahirkan di proses yang sama; belum ada yang menjanjikannya.",
   "services/roll_service.py::lepas_tahanan_lot": "Melepas pegangan atau penyisihan: roll menjadi lebih bebas, tidak ada bagian pesanan lain yang diambil.",
   "services/lepas_reservasi.py::_bebaskan": "Melepas roll pesanan sendiri, langsung disisihkan untuk pesanan pilihan orangnya bila ada; selebihnya dibagikan ke antrean (`pembagian`).",
+  "services/interco_return_roll_service.py::_tahan_kembali": "Roll yang barusan dilepas penolakan tugas gudang retur antar-PT ditahan lagi untuk retur yang sama di permintaan itu juga: haknya tidak pernah pindah ke pesanan.",
   "services/roll_service.py::release_order_rolls": "Melepas pegangan atau penyisihan: roll menjadi lebih bebas, tidak ada bagian pesanan lain yang diambil.",
   "services/roll_service.py::release_order_rolls_partial": "Melepas pegangan atau penyisihan: roll menjadi lebih bebas, tidak ada bagian pesanan lain yang diambil.",
   "services/roll_service.py::_rollback_reserved": "Melepas pegangan atau penyisihan: roll menjadi lebih bebas, tidak ada bagian pesanan lain yang diambil.",

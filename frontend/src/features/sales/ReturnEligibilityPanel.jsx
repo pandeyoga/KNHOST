@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import axios, { API } from "../../services/apiClient";
 import { AlertTriangle, CalendarClock, CheckCircle2, ShieldAlert } from "lucide-react";
 import { fmtDate } from "./ReturnShared";
+import { formatDecimal } from "../../utils/formatters";
 
 const ACTIVE = ["draft", "pending_approval", "approved", "inspecting", "inspected"];
 
@@ -53,7 +54,7 @@ export default function ReturnEligibilityPanel({ ret }) {
           </span>
         )}
         {el.restocking_fee_pct > 0 && (
-          <span className="font-normal">Biaya restocking <b>{el.restocking_fee_pct}%</b></span>
+          <span className="font-normal">Biaya restocking <b>{formatDecimal(el.restocking_fee_pct)}%</b></span>
         )}
         {(el.allowed_return_types || []).length > 0 && (
           <span className="font-normal">Tipe diizinkan: <b>{el.allowed_return_types.join(", ")}</b></span>

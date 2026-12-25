@@ -3,7 +3,7 @@ buang, nasib barang, roll hilang di jalan, dan pindah PT. Tiap titik diteruskan 
 
 Dulu pecah roll memendekkan induknya lalu melahirkan potongan satu per satu tanpa rencana yang tersimpan: mati di sela itu
 menghilangkan panjang kain, dan menekannya lagi memecah roll yang sudah pendek. Versi `kill -9` + MongoDB asli:
-`scripts/uji_mati/retur_roll.py`."""
+`scripts/uji_mati/gudang_roll.py`."""
 from __future__ import annotations
 
 import importlib

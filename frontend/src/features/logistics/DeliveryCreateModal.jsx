@@ -5,9 +5,10 @@ import FormModal from "../../components/FormModal";
 import Button from "../../components/Button";
 import KNSelect from "../../components/KNSelect";
 import MoneyInput from "../../components/MoneyInput";
+import ArmadaIsian from "./ArmadaIsian";
 import { createDelivery, fleetAvailability, unassignedShipments, MODE_LABEL } from "./logisticsApi";
 import { apiErrorText } from "../../utils/apiError";
-import { formatQty } from "../../utils/formatters";
+import { formatDate, formatQty } from "../../utils/formatters";
 
 // FB-02 — buat pengiriman dari Surat Jalan yang belum diangkut. L07 LN-071: satu armada boleh membawa SJ
 // dari beberapa pesanan (tiap pesanan tetap punya SJ sendiri); pesanan ambil sendiri tidak digabung.
@@ -69,15 +70,6 @@ export default function DeliveryCreateModal({ params, onClose, onCreated, presel
     else if (s.order_id !== pickedOrder) setF((x) => ({ ...x, destination: "" }));
   }
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
-  function pickDriver(uid) {
-    const u = fleet.drivers.find((x) => x.id === uid);
-    setF({ ...f, driver_user_id: uid, driver_name: u ? u.name : f.driver_name });
-  }
-  function pickVehicle(vid) {
-    const v = fleet.vehicles.find((x) => x.id === vid);
-    const drv = v?.default_driver_user_id ? fleet.drivers.find((x) => x.id === v.default_driver_user_id) : null;
-    setF({ ...f, vehicle_id: vid, vehicle_plate: v ? v.plate : f.vehicle_plate, ...(drv && !f.driver_user_id ? { driver_user_id: drv.id, driver_name: drv.name } : {}) });
-  }
 
   async function save() {
     if (!picked.length) { setErr("Pilih minimal 1 Surat Jalan."); return; }
@@ -87,7 +79,6 @@ export default function DeliveryCreateModal({ params, onClose, onCreated, presel
     finally { setBusy(false); }
   }
 
-  const vehicleOpts = [{ value: "", label: "Pilih kendaraan, atau ketik platnya" }, ...fleet.vehicles.map((v) => ({ value: v.id, label: `${v.plate}, ${v.type_label}${v.status !== "available" ? ` (${v.status_label})` : ""}`, disabled: v.status !== "available" }))];
   const modeOpts = isPickupOrder
     ? [{ value: "self_pickup", label: MODE_LABEL.self_pickup }]
     : [{ value: "expedition", label: "Ekspedisi" }, { value: "own_fleet", label: "Armada sendiri" }];
@@ -136,7 +127,7 @@ export default function DeliveryCreateModal({ params, onClose, onCreated, presel
       )}
       {isPickupOrder && (
         <div className="notice-bar info !mt-3 !py-1.5" data-testid="logistics-pickup-notice"><KeyRound size={13} />
-          <span className="text-fs-12">Pesanan ini <b>diambil sendiri oleh pelanggan</b>{pickedShip?.pickup_date ? ` (tgl ${pickedShip.pickup_date})` : ""}. Sistem akan membuat <b>kode pickup</b>; tidak ada alamat kirim, sopir, atau kendaraan.</span></div>
+          <span className="text-fs-12">Pesanan ini <b>diambil sendiri oleh pelanggan</b>{pickedShip?.pickup_date ? ` (${formatDate(pickedShip.pickup_date)})` : ""}. Sistem akan membuat <b>kode pickup</b>; tidak ada alamat kirim, sopir, atau kendaraan.</span></div>
       )}
 
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 mt-3">
@@ -157,16 +148,9 @@ export default function DeliveryCreateModal({ params, onClose, onCreated, presel
             <MoneyInput testId="logistics-shipping-cost" value={f.shipping_cost} onChange={(v) => setF((x) => ({ ...x, shipping_cost: v }))} /></div>
         </>)}
         {mode === "own_fleet" && (<>
-          <div className="grid gap-1"><label className="text-fs-12 font-bold text-kn-text-2 ">Kendaraan</label>
-            {fleet.vehicles.length ? <KNSelect data-testid="logistics-vehicle-select" value={f.vehicle_id} onValueChange={pickVehicle} className="field" options={vehicleOpts} /> : null}
-            <input data-testid="logistics-plate" className="field" placeholder="Plat, bila kendaraannya belum terdaftar" value={f.vehicle_plate} onChange={(e) => setF({ ...f, vehicle_plate: e.target.value, vehicle_id: "" })} />
-            {!fleet.vehicles.length && <p className="text-fs-12 text-kn-text-2">Belum ada kendaraan di Armada, jadi platnya diketik.</p>}</div>
-          <div className="grid gap-1"><label className="text-fs-12 font-bold text-kn-text-2">Sopir</label>
-            {fleet.drivers.length ? (
-              <KNSelect data-testid="logistics-driver-select" value={f.driver_user_id} onValueChange={pickDriver} className="field"
-                options={[{ value: "", label: "Pilih akun sopir" }, ...fleet.drivers.map((u) => ({ value: u.id, label: `${u.name}${u.status === "on_trip" ? " (di jalan)" : ""}` }))]} />
-            ) : null}
-            <input data-testid="logistics-driver" className="field" placeholder="Nama sopir (bila tidak punya akun)" value={f.driver_name} onChange={set("driver_name")} /></div>
+          <ArmadaIsian nilai={f} ubah={(isi) => setF((x) => ({ ...x, ...isi }))} armada={fleet} tanggal={f.eta}
+            namaTes={{ kendaraan: "logistics-vehicle-select", plat: "logistics-plate", sopir: "logistics-driver-select", nama: "logistics-driver" }} />
+          {!(f.vehicle_plate && f.driver_name) && <p className="text-fs-13 text-kn-text-2 sm:col-span-2" data-testid="logistics-armada-nanti">Kendaraan dan sopir boleh dipilih nanti di rincian pengiriman, tetapi wajib sebelum berangkat.</p>}
         </>)}
         {mode !== "self_pickup" && (
           <div className="grid gap-1 sm:col-span-2"><label className="text-fs-12 font-bold text-kn-text-2">Alamat tujuan</label>

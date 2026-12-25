@@ -31,7 +31,7 @@ import MoneyInput from "../../../components/MoneyInput";
 import ErrorNotice from "../../../components/ErrorNotice";
 import FormModal from "../../../components/FormModal";
 import { formatCurrency, formatDate, todayWib } from "../../../utils/formatters";
-import { parseDecimal } from "../../../utils/decimalInput";
+import { parseDecimal, teksBaku } from "../../../utils/decimalInput";
 import { apiErrorText } from "../../../utils/apiError";
 import { moneyPost } from "../../../utils/moneyRequest";
 import useIntentKey from "../../../hooks/useIntentKey";
@@ -131,7 +131,7 @@ export default function PaySupplierModal({ target, bankLineId = "", preset = nul
   const { selectedEntity, entities } = useEntityScope();
   const allPt = !selectedEntity || selectedEntity === "all";
   const fromLine = Boolean(bankLineId);
-  const [amount, setAmount] = useState(preset?.amount ? String(preset.amount) : "");
+  const [amount, setAmount] = useState(preset?.amount ? teksBaku(preset.amount) : "");
   const [paidAt, setPaidAt] = useState(preset?.date ? String(preset.date).slice(0, 10) : today());
   const [accountId, setAccountId] = useState(preset?.accountId || "");
   const [method, setMethod] = useState("transfer");

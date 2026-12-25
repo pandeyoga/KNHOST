@@ -18,7 +18,7 @@ import ErrorNotice from "../../../components/ErrorNotice";
 import FormModal from "../../../components/FormModal";
 import { KNSelect } from "../../../components/KNSelect";
 import { formatCurrency } from "../../../utils/formatters";
-import { parseDecimal } from "../../../utils/decimalInput";
+import { parseDecimal, teksBaku } from "../../../utils/decimalInput";
 
 // PK-42 (UX-18) — nominal alokasi (teks `MoneyInput`, koma desimal boleh) → angka; kosong/tak sah → 0.
 const amt = (v) => { const n = parseDecimal(v); return Number.isFinite(n) ? n : 0; };
@@ -36,7 +36,7 @@ export default function CasePlaybookWizard({ caseData, reasons, entities, suppli
     (caseData.resolution || {}).next_action || actions[0]?.code || "");
   const [reason, setReason] = useState("");
   const [note, setNote] = useState("");
-  const [amount, setAmount] = useState(String(caseData.amount || ""));
+  const [amount, setAmount] = useState(teksBaku(caseData.amount || ""));
   const [customerId, setCustomerId] = useState(caseData.customer_id || "");
   const [supplierId, setSupplierId] = useState(caseData.supplier_id || "");
   const [orderId, setOrderId] = useState((caseData.order_ids || [])[0] || "");

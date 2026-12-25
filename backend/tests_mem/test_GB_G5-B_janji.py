@@ -221,7 +221,9 @@ async def test_po_yang_dibuat_belakangan_langsung_terikat_menurut_antrean(klien,
 
 
 async def _ubah_po(klien, h, po, **isi):
-    r = await klien.post(f"/api/purchase-orders/{po}/amend", headers=h, json={"reason": "Pemasok mengubah jadwal kirim", **isi})
+    from db import db
+    versi = (await db.purchase_orders.find_one({"id": po})).get("version", 1)   # P1-C — layar revisi membawa versi yang dibuka
+    r = await klien.post(f"/api/purchase-orders/{po}/amend", headers=h, json={"reason": "Pemasok mengubah jadwal kirim", "expected_version": versi, **isi})
     assert r.status_code == 200, r.text
     return r.json()
 

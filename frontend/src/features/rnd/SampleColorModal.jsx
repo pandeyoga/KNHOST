@@ -20,7 +20,7 @@ export default function SampleColorModal({ sample, busy, error, onClose, onConfi
     <FormModal open size="sm" onClose={onClose} testId="sample-color-modal" title="Warna labdip" subtitle={sample.number} busy={busy} error={error}
       submitLabel="Simpan warna" submitDisabled={!adaAcuanWarna(rows)} onSubmit={kirim}>
       <span className="field-label">Warna *</span>
-      <WarnaDiminta value={rows} onChange={setRows} satu testId="sample-color" />
+      <WarnaDiminta customerId={sample.exclusive_customer_id || ""} value={rows} onChange={setRows} satu testId="sample-color" />
       <p className="mt-2 text-fs-12 text-kn-text-2">Pilih warnanya, tulis kode Pantone, atau ambil dari Pustaka. Nama saja belum cukup untuk pemasok.</p>
     </FormModal>
   );

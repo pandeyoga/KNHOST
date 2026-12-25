@@ -20,6 +20,7 @@ import SpecFormModal from "./SpecFormModal";
 import KodeSkuAcc, { bolehAccSku, skuKirimAcc } from "./KodeSkuAcc";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import useDomainEnums from "../../hooks/useDomainEnums";
+import { teksBaku } from "../../utils/decimalInput";
 
 export default function SpecDetailPanel({ specId, currentUser, types = [], onClose,
                                          onChanged }) {
@@ -43,7 +44,7 @@ export default function SpecDetailPanel({ specId, currentUser, types = [], onClo
       setSpec(d);
       setSku(d.sku_hint || "");
       setName(d.title || "");
-      setPrice(String(d.target_price || ""));
+      setPrice(teksBaku(d.target_price || ""));
       setErr("");
     } catch (e) { setErr(errMsg(e, "Spesifikasi belum bisa dimuat.")); }
   }, [specId]);

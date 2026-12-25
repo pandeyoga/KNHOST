@@ -96,8 +96,8 @@ export const profileSettingItems = (entityId = "") =>
     });
 
 /** Simpan satu kunci profil PT pada lapisan PT (jalur baku Pusat Pengaturan). */
-export const saveProfileSetting = (entityId, key, value, reason = "") =>
-  axios.put(`${API}/config/values`, { items: [{ key, value, scope_type: "entity", scope_id: entityId, reason }] })
+export const saveProfileSetting = (entityId, key, value, reason = "", dilihat = undefined) =>
+  axios.put(`${API}/config/values`, { items: [{ key, value, scope_type: "entity", scope_id: entityId, reason, dilihat }] })
     .then((r) => r.data);
 
 export const BULAN_ID = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September",

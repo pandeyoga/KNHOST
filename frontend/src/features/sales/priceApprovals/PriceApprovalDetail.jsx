@@ -28,6 +28,24 @@ export function SelisihHarga({ r, penuh = false }) {
   return <span data-testid={`price-approvals-diff-${penuh ? "d-" : ""}${r.id}`} className={d.above ? "text-kn-text-2" : "text-kn-warning-text"}>{penuh ? d.long : d.short}</span>;
 }
 
+/** Batas bawah harga dari penilai server; dipakai juga di Persetujuan HP (P1-E, M-1). */
+export function BatasHarga({ r }) {
+  if (!r.guard || !(Number(r.guard.floor) > 0)) return null;
+  const aman = r.guard.below_floor === false;
+  return (
+    <p data-testid={`price-approvals-guard-${r.id}`} className={`text-fs-13 ${aman ? "text-kn-text-2" : "text-kn-warning-text"}`}>
+      {r.guard.below_floor === true && <b>Di bawah batas harga. </b>}
+      Batas bawah {formatCurrency(r.guard.floor)}/{r.unit}
+      {r.guard.hpp > 0 && <> · HPP {formatCurrency(r.guard.hpp)}</>}
+      {(r.guard.reasons || []).length > 0 && <>. {r.guard.reasons.join(" ")}</>}
+    </p>
+  );
+}
+
+/** Lampiran bukti satu pengajuan dalam bentuk yang dibaca galeri/penampil. */
+export const buktiHarga = (r) => (r.attachments || []).filter((a) => !a.is_deleted).map((a) => ({
+  url: `${API}/price-approvals/${r.id}/attachments/${a.id}/download`, filename: a.original_filename, content_type: a.content_type }));
+
 export const bisaDiubah = (r) => ["draft", "pending"].includes(r?.status);
 /** Pengajuan yang lahir dari pesanan diubah lewat pesanannya, bukan di sini. */
 export const terkunciPesanan = (r) => r?.scope === "order" && !!r?.so_id && r?.status === "pending";
@@ -53,13 +71,7 @@ export function PriceApprovalBody({ r, onViewAttachment, onDeleteAttachment }) {
         <Isian label="Asal" testId={`price-approvals-source-${r.id}`}>{r.from_pricelist ? "Daftar harga pelanggan" : ""}</Isian>
       </dl>
       {r.reason && <p className="text-fs-13 text-kn-text"><span className="text-kn-text-2">Alasan: </span>{r.reason}</p>}
-      {r.guard && Number(r.guard.floor) > 0 && (
-        <p data-testid={`price-approvals-guard-${r.id}`} className={`text-fs-13 ${r.guard.below_floor === false ? "text-kn-text-2" : "text-kn-warning-text"}`}>
-          Batas bawah {formatCurrency(r.guard.floor)}/{r.unit}
-          {r.guard.hpp > 0 && <> · HPP {formatCurrency(r.guard.hpp)}</>}
-          {(r.guard.reasons || []).length > 0 && <>. {r.guard.reasons.join(" ")}</>}
-        </p>
-      )}
+      <BatasHarga r={r} />
       {r.decision_notes && (
         <p className="text-fs-13 text-kn-text"><span className="text-kn-text-2">Catatan keputusan: </span>{r.decision_notes}</p>
       )}

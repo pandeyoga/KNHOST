@@ -325,8 +325,8 @@ async def advance_task(task_id: str, request: Request, expected_status: Optional
         from services import loading_check_service as _lc   # pagar sama dengan jalur dispatch utama (QC & loading)
         from services import terbit_sj   # G4-A — kiriman yang sudah masuk perjalanan terbit sekaligus, bukan per barang
         await terbit_sj.tolak_per_tugas(task)
-        await _lc.dispatch_guard(task.get("order_id"), task.get("warehouse_id"))
-        updated_task, shipment = await dispatch_task(task, None, actor["name"])
+        await _lc.dispatch_guard(task.get("order_id"), task.get("warehouse_id"), task.get("rencana_id") or "", task_id)
+        updated_task, shipment = await dispatch_task(task, None, actor["name"], cek_muat=True)
         await audit(actor["name"], "wms_task_advanced", "wms_task", task_id,
                     {"status": updated_task["status"], "shipment_no": shipment["shipment_no"]})
         return updated_task

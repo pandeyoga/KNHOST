@@ -16,14 +16,14 @@ import SearchInput from "../../components/SearchInput";
 import useDaftarLokal from "../../hooks/useDaftarLokal";
 import { actorLabel } from "../../utils/actorLabel";
 import { notifySuccess } from "../../utils/feedback";
-import { formatCurrency, formatDate } from "../../utils/formatters";
+import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
 import InternalRequestCreateModal from "./InternalRequestCreateModal";
 import PermintaanInternalRincian, { PinStatus } from "./PermintaanInternalRincian";
 import { apiText, getInternalRequest, listInternalRequests, PIN_STATUS_LABEL, pinMeta } from "./internalRequestsApi";
 
 const teksBaris = (r) => [r.number, r.reason, r.source_entity_name, r.interco_number_buyer, r.interco_number_seller, r.requested_by, r.source_order_number,
   ...(r.items || []).map((it) => `${it.sku || ""} ${it.product_name || ""}`)].join(" ");
-const barangTeks = (r) => (r.items || []).map((it) => `${it.product_name} ${it.quantity} ${it.unit || ""}`.trim()).join("; ");
+const barangTeks = (r) => (r.items || []).map((it) => `${it.product_name} ${formatQty(it.quantity)} ${it.unit || ""}`.trim()).join("; ");
 const KOLOM_UNDUH = [
   { header: "Nomor", get: (r) => r.number }, { header: "Barang", get: barangTeks }, { header: "Dibutuhkan", get: (r) => r.needed_date || "" },
   { header: "Alasan", get: (r) => r.reason || "" }, { header: "PT sumber", get: (r) => r.source_entity_name || "" },

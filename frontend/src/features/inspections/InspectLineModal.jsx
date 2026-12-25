@@ -14,7 +14,7 @@
  * jumlah) supaya petugas tahu akibat isiannya sebelum menyimpan; yang disimpan tetap
  * hitungan server, dan panel rincian menampilkan hasil dari server itu.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { X } from "lucide-react";
 import FormModal from "../../components/FormModal";
 import { AttachmentThumb } from "../../components/AttachmentThumb";
@@ -32,6 +32,8 @@ import IntervalDefectGrid from "./IntervalDefectGrid";
 import Qc2FateFields, { qc2FromLine, qc2Payload, qc2Problem, QC2_KOSONG, useQc2Spk } from "./Qc2FateFields";   // RQC-T13
 import { roleLabel } from "../../config/roles";
 import useGrades, { GradeLoadNote } from "../../hooks/useGrades";   // FIX-8 (UI-49) — galat grade terlihat
+import { useSaatBuka } from "../../hooks/useSaatBuka";
+import { tampilAngka } from "../../utils/decimalInput";
 
 // Nilai poin 4-point yang sah (D-01): 1 · 2 · 3 · 4 — makin panjang cacatnya, makin besar.
 const POINT_ROWS = [
@@ -72,8 +74,7 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
 
   // Isi ulang setiap kali baris berganti — tanpa ini hasil roll sebelumnya
   // “menempel” di form roll berikutnya (kelas bug yang paling mudah lolos uji).
-  useEffect(() => {
-    if (!open || !line) return;
+  useSaatBuka(open && line && `${line.id}|${part || ""}`, () => {
     // Buka ulang baris yang sudah diinspeksi → muat hasil tersimpan (bukan form kosong yang menimpa data).
     const saved = line.defects || [];
     const c = { ...KOSONG };
@@ -99,7 +100,7 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
     setQc2v(qc2FromLine(line));
     setTitipan(nilaiBaris(line, part)); setFoto(fotoTercatat(line, part)); setLain(null);
     setErr(""); setMinta(0); setTerlihat(sudahTerlihat(line));
-  }, [open, line, part]);
+  });
 
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
 
@@ -224,8 +225,8 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
               ))}
             </div>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <Isian label="Gsm sebenarnya"><Angka penuh testId="ins-gsm-actual" step="0.1" value={form.gsm_actual} onChange={(v) => set({ gsm_actual: v })} placeholder={line.gsm_standard ? String(line.gsm_standard) : ""} /></Isian>
-              <Isian label="Lebar sebenarnya, cm"><Angka penuh testId="ins-width-actual" step="0.1" value={form.width_actual} onChange={(v) => set({ width_actual: v })} placeholder={line.width_standard ? String(line.width_standard) : ""} /></Isian>
+              <Isian label="Gsm sebenarnya"><Angka penuh testId="ins-gsm-actual" step="0.1" value={form.gsm_actual} onChange={(v) => set({ gsm_actual: v })} placeholder={line.gsm_standard ? tampilAngka(line.gsm_standard) : ""} /></Isian>
+              <Isian label="Lebar sebenarnya, cm"><Angka penuh testId="ins-width-actual" step="0.1" value={form.width_actual} onChange={(v) => set({ width_actual: v })} placeholder={line.width_standard ? tampilAngka(line.width_standard) : ""} /></Isian>
               <div><Isian label={`Grade${(line.roll_id || isReturn) && !gradeAuto ? " *" : ""}`}>{isiGrade}</Isian>{gradeKosong}</div>
             </div>
             <GradeLoadNote error={gradesError} testId="ins-grade-load-note" />

@@ -16,7 +16,7 @@ const LATAR = { neutral: "bg-kn-neutral-soft text-kn-text", info: "bg-kn-action-
 export const latarStatus = (status) => LATAR[statusTone(status, "konten")] || LATAR.neutral;
 export const NEXT_ACTIONS = {
   idea: [{ to: "draft", label: "Jadikan draf" }],
-  draft: [{ to: "review", label: "Ajukan review", primary: true }],
+  draft: [{ to: "review", label: "Ajukan untuk ditinjau", primary: true }],
   review: [{ to: "approved", label: "Setujui", primary: true, approver: true }, { to: "draft", label: "Kembalikan", reason: true }],
   approved: [{ to: "scheduled", label: "Jadwalkan", primary: true }, { to: "draft", label: "Kembalikan", reason: true }],
   scheduled: [{ to: "published", label: "Tandai tayang", primary: true, url: true }, { to: "approved", label: "Batal jadwal", reason: true }],

@@ -31,7 +31,7 @@ from pymongo import ReturnDocument
 from pymongo.errors import BulkWriteError, DuplicateKeyError
 from db import db
 from core_utils import new_id, now_iso, safe_doc
-from services import base_fabric
+from services import base_fabric, simpan_usang
 from services import kode_produk_service as kps
 from services.uom_service import lebar_isian, lebar_meter
 logger = logging.getLogger(__name__)
@@ -424,10 +424,14 @@ async def _patch_kode(tpl: Dict[str, Any], patch: Dict[str, Any], upd: Dict[str,
     return out
 
 
-async def update_template(template_id: str, patch: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+async def update_template(template_id: str, patch: Dict[str, Any], dilihat: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """`dilihat` = nilai isian saat layarnya dibuka (P1-C)."""
     tpl = await db.product_templates.find_one({"id": template_id}, {"_id": 0})
     if not tpl:
         return None
+    patch = await simpan_usang.periksa(tpl, patch, dilihat, uang=("base_price", "harga_pokok"))
+    if not patch:
+        return safe_doc(tpl)
     allowed = ["name", "category", "fabric_type", "motif", "description", "image", "line_code", "exclusivity", "owner_sales_ids",
                "base_unit", "base_price", "harga_pokok", "gramasi", "lebar", "yard_per_kg",
                "supplier", "sku_prefix", "status", "stage",
@@ -465,6 +469,8 @@ async def update_template(template_id: str, patch: Dict[str, Any]) -> Optional[D
     upd["updated_at"] = now_iso()
     from services.product_variant_service import family_lock
     async with family_lock(template_id, "template_update"):
+        # Diperiksa sebelum varian ikut disentuh: isian yang ditimpa masih seperti yang dibaca di awal.
+        await simpan_usang.tolak_bila_berubah(await db.product_templates.find_one({"id": template_id}, {"_id": 0}) or {}, tpl, upd)
         children = await db.products.find({"template_id": template_id}, {"_id": 0}).to_list(10000)
         if children:
             if upd.get('status', 'active') not in ('active', tpl.get('status')):   # status lama yang dikirim ulang bukan perubahan
@@ -482,8 +488,7 @@ async def update_template(template_id: str, patch: Dict[str, Any]) -> Optional[D
                         if not any(all(n.get(k, '') == opt.get(k, '') for k in ('code', 'label', 'value')) for n in new[key]['options']):
                             raise ValueError("Pilihan yang sudah dipakai tidak boleh dihapus atau diganti. Tambah pilihan baru.")
             await _teruskan_kain_dasar(template_id, tpl, upd)
-        await db.product_templates.update_one({"id": template_id}, {"$set": upd})
-    return safe_doc(await db.product_templates.find_one({"id": template_id}, {"_id": 0}))
+        return safe_doc(await simpan_usang.tulis_isian("product_templates", tpl, upd))
 
 
 async def delete_template(template_id: str) -> Dict[str, Any]:

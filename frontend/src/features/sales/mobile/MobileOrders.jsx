@@ -5,6 +5,7 @@ import AmendmentTrailPanel from "../../finance/amendments/AmendmentTrailPanel";
 import MobileOrderJourney from "./MobileOrderJourney";
 import MobileArReceipt from "./MobileArReceipt";
 import SoApprovalsPanel from "../../orders/SoApprovalsPanel";
+import DocumentActionsBar from "../../documents/DocumentActionsBar";
 import OrderLotApproval from "../../orders/OrderLotApproval";   // G1-D — sama dengan detail SO desktop
 import PasokanPesanan from "../../orders/PasokanPesanan";   // G5-B — sama dengan detail SO desktop
 import { useTempatPesanan } from "../../../components/KotaSelect";
@@ -181,6 +182,9 @@ export default function MobileOrders({ orders = KOSONG, loading, onBrowse, onRef
                         <Button icon={RotateCcw} onClick={() => onReturn(o)} testId={`mobile-order-return-${o.id}`}>Ajukan retur</Button>
                       )}
                     </div>
+                    {/* P1-E (S-17) — sales di toko mengirim bukti pesanan langsung dari kartunya: pratinjau, PDF, WhatsApp. */}
+                    <DocumentActionsBar docType="sales_order" sourceId={o.id} entityId={o.entity_id} number={o.number} label="Pesanan Penjualan" status={o.status}
+                      currentUser={user} hideEsign autoCheckSignature={false} className="mt-2" />
                     {/* Cek UI UAT v3 (2026-10-22) — sama dengan detail SO desktop: status persetujuan (harga khusus /
                         kredit / nilai) + [Ajukan Harga Khusus] per SO + [Minta Persetujuan Kredit]. Dulu HP sales tidak
                         punya jalur ini, sehingga harga khusus yang ditolak tidak bisa diajukan ulang dari HP. */}
@@ -199,7 +203,7 @@ export default function MobileOrders({ orders = KOSONG, loading, onBrowse, onRef
                     {bolehAjukanPerubahan(user?.permissions, o) && (
                       <div className="mt-2"><AmendmentTrailPanel key={`${o.id}-${putaranJejak}`} order={o} currentUser={user} onRefresh={onRefresh} /></div>
                     )}
-                    <MobileOrderJourney orderId={o.id} />
+                    <MobileOrderJourney orderId={o.id} versi={[o.updated_at, o.status, o.payment_status].join("|")} />
                   </div>
                 )}
               </div>

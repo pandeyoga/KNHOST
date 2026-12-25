@@ -17,6 +17,7 @@ import usePagedRows from "@/hooks/usePagedRows";
 
 import { reactivateEntity, errText } from "./entityApi";
 import ArchiveEntityDialog from "./ArchiveEntityDialog";
+import { formatDecimal } from "../../../utils/formatters";
 
 /** Kesiapan PT = satu lencana: "Siap" atau "Kurang 4 hal" (rinciannya saat disorot). */
 export function LencanaKesiapan({ readiness, testId }) {
@@ -25,7 +26,7 @@ export function LencanaKesiapan({ readiness, testId }) {
   const pct = readiness.percent ?? 0;
   if (pct === 100) return <StatusBadge tone="success" icon="check" label="Siap" testId={testId} />;
   return (
-    <StatusBadge tone="warning" icon="alert" testId={testId} label={kurang.length ? `Kurang ${kurang.length} hal` : `${pct}% siap`}
+    <StatusBadge tone="warning" icon="alert" testId={testId} label={kurang.length ? `Kurang ${kurang.length} hal` : `${formatDecimal(pct)}% siap`}
       title={kurang.length ? `Belum lengkap: ${kurang.join(", ")}` : undefined} />
   );
 }

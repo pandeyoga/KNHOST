@@ -272,7 +272,7 @@ async def create_special_order(payload: SpecialOrderCreate, request: Request) ->
     spec = payload.spec.model_dump() if payload.spec else {}
     if spec:
         try:
-            spec.update(await so_items.rapikan_warna(spec, [] if items else req_types, "Spesifikasi"),
+            spec.update(await so_items.rapikan_warna(spec, [] if items else req_types, "Spesifikasi", customer["id"]),
                         lebar=so_items.lebar_pesanan(spec.get("lebar"), "Spesifikasi"))
         except so_items.ItemError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -540,6 +540,14 @@ async def _fresh(order_id: str) -> Dict[str, Any]:
     return await _with_names(od)
 
 
+async def _periksa_warna(od: Dict[str, Any]) -> None:
+    """S-12 — draf lama bisa memuat warna yang kini milik pelanggan lain."""
+    try:
+        await so_items.periksa_kunci_pesanan(od)
+    except so_items.ItemError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @router.post("/special-orders/{order_id}/submit")
 async def submit_special_order(order_id: str, request: Request) -> Dict[str, Any]:
     """Ajukan OD draft ke persetujuan (Manager → Direksi bila nilai besar)."""
@@ -547,6 +555,7 @@ async def submit_special_order(order_id: str, request: Request) -> Dict[str, Any
     od = await _od_or_404(order_id, request)
     if od.get("status") != "draft":
         raise HTTPException(status_code=400, detail="Hanya OD draft yang bisa diajukan.")
+    await _periksa_warna(od)
     chain, _cfg = await amx.special_order_chain(od, od.get("entity_id", ""))
     await pintu_status.tulis("special_orders", {"id": order_id}, {
         "$set": {"status": "pending_approval", "approval_requested_at": now_iso(), "approval_chain": chain,
@@ -598,6 +607,7 @@ async def redesign_special_order(order_id: str, payload: RedesignBody, request: 
                 "source_label": f"{design.get('code') or ''} {design.get('title') or ''}".strip(),
                 "design_request_id": "", "sample_ids": []}
     new_item["color_targets"] = new_item.get("color_targets") or []   # pesanan lama belum punya daftar warna
+    await _periksa_warna({"customer_id": od.get("customer_id"), "spec": od.get("spec"), "items": [new_item]})
     new_item["quantity"] = float(new_item.get("quantity") or 1)
     new_item["unit"] = new_item.get("unit") or "meter"
     new_item["target_price"] = float(new_item.get("target_price") or 0)

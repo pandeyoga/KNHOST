@@ -95,14 +95,11 @@ async def test_kirim_pindah_gudang(klien, kepala_admin, db, mesin):
                     lambda c: (f"/api/transfers/{c['id']}/status", {"status": "dispatched"}), "warehouse_transfers")
 
 
-async def test_batal_pindah_gudang(klien, kepala_admin, db, mesin, monkeypatch):
-    asli = klien.post
-
-    async def hapus(jalur, **kw):   # batal memakai DELETE; mesinnya mengirim POST
-        return await (klien.delete(jalur, headers=kw["headers"]) if jalur.endswith("?reason=uji+batal") else asli(jalur, **kw))
-    monkeypatch.setattr(klien, "post", hapus)
-    await _jalankan(db, klien, kepala_admin, mesin, lambda: _benih(db, trf={"status": "staging"}, roll=_pegang("wh_transfer")),
-                    lambda c: (f"/api/transfers/{c['id']}?reason=uji+batal", {}), "warehouse_transfers")
+async def test_batal_pindah_gudang(klien, kepala_admin, db, mesin):
+    from importlib import import_module
+    semua_metode = import_module("tests_mem.test_GB_G7-T2_kiriman_retur").Klien(klien)
+    await _jalankan(db, semua_metode, kepala_admin, mesin, lambda: _benih(db, trf={"status": "staging"}, roll=_pegang("wh_transfer")),
+                    lambda c: (f"DELETE /api/transfers/{c['id']}?reason=uji+batal", {}), "warehouse_transfers")
 
 
 # ── perintah putaway ────────────────────────────────────────────────────────

@@ -13,6 +13,8 @@ import MediaLightbox from "../../../components/MediaLightbox";
 import { API } from "../../../services/apiClient";
 import { formatDate } from "../../../utils/formatters";
 import { isQc2, tandaHangtag } from "./qc2Labels";
+import DecimalInput from "../../../components/DecimalInput";
+import { parseDecimal, teksBaku } from "../../../utils/decimalInput";
 
 export const CATATAN_MIN = 5;
 export const ALASAN_BATAS_MIN = 10;   // = `ALASAN_MIN` di backend `return_exception_service.py`
@@ -141,11 +143,11 @@ export default function Qc2ApprovalFields({ ret, value, onChange }) {
   // sebab tombol Setujui belum bisa ditekan; tidak diulang bila kotak batas retur sudah menyebutnya
   const tahan = batas && !(batas.allowed && batas.has_photo) ? "" : qc2ApproveBlock(ret, value);
   const set = (patch) => onChange({ ...EMPTY_QC2, ...value, ...patch });
-  const draftOf = (r) => (drafts[r.rid] !== undefined ? drafts[r.rid] : String(r.est ?? ""));
+  const draftOf = (r) => (drafts[r.rid] !== undefined ? drafts[r.rid] : teksBaku(r.est));
 
   function setEstimate(r, text) {
     setDrafts((d) => ({ ...d, [r.rid]: text }));
-    const x = text.trim() === "" ? 0 : Number(text.replace(",", "."));
+    const x = parseDecimal(text);
     const next = { ...(value?.roll_qty_overrides || {}) };
     if (Number.isFinite(x) && Math.abs(x - Number(r.est ?? NaN)) < 1e-9) delete next[r.rid];
     else next[r.rid] = Number.isFinite(x) ? x : 0;   // di luar batas → ditahan `batasErrors`
@@ -185,8 +187,8 @@ export default function Qc2ApprovalFields({ ret, value, onChange }) {
           {cuts.map((r) => (
             <div key={r.rid} className="flex flex-wrap items-center gap-2">
               <span className="w-24 font-semibold">{r.no}</span>
-              <input type="text" inputMode="decimal" data-testid={`qc2-est-${r.rid}`} value={draftOf(r)}
-                onChange={(e) => setEstimate(r, e.target.value)}
+              <DecimalInput data-testid={`qc2-est-${r.rid}`} value={draftOf(r)}
+                onChange={(v) => setEstimate(r, v)}
                 className="w-24 rounded-lg border border-kn-field-border bg-white px-2 py-1 text-right tabular-nums outline-none focus:border-kn-action" />
               <span className="text-kn-text-2">{r.unit} (Surat Jalan {r.max} {r.unit})</span>
               {errs[r.rid] && <span role="alert" data-testid={`qc2-est-error-${r.rid}`} className="w-full text-kn-danger-text">{errs[r.rid]}</span>}

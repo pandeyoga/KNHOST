@@ -298,6 +298,8 @@ def tiap_titik(nama, siap, aksi, keadaan, ks=None, rinci=False, bertahap=None):
     utuh = keadaan(c)
     print(f"== {nama}: {len(log)} tulisan, utuh = {pendek(utuh, 300)}", flush=True)
     buruk = 0
+    if isinstance(ks, int):   # paling banyak sekian titik, tersebar rata dari yang pertama sampai yang terakhir
+        ks = sorted({1 + round(i * (len(log) - 1) / max(1, ks - 1)) for i in range(ks)})
     for k in ks or range(1, len(log) + 1):
         if k > len(log):
             break

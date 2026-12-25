@@ -88,7 +88,7 @@ URUTAN_JENIS = ("po", "grn", "manual_receipt", "registration", "cycle_count", "s
 _PT_FIELDS = ("entity_id", "owner_entity_id", "seller_entity_id", "buyer_entity_id", "source_entity_id",
               "dest_entity_id")
 _EXTRA_PROJ = {"cycle_count_sessions": ("mode",), "warehouse_transfers": ("transfer_kind", "interco_pair_id"),
-               "sales_orders": ("loading_check",), "inventory_rolls": ("length_remaining", "unit"),
+               "sales_orders": ("loading_check", "loading_checks_kiriman"), "inventory_rolls": ("length_remaining", "unit"),
                "goods_receipts": ("created_at",)}
 PT_LAIN = "dokumen PT lain"
 #: rujukan yang tidak bisa dibaca (id teknis tanpa awalan terdaftar, kode status, jenis rujukan tak dikenal): label
@@ -598,7 +598,11 @@ def _ev_muat(roll: Dict[str, Any], rj: _Rujukan):
     if not (isinstance(ref, dict) and ref.get("type") == "sales_order" and ref.get("id")):
         return []
     key = ("sales_order", ref["id"])
-    lc = (rj.doc.get(key) or {}).get("loading_check")
+    so = rj.doc.get(key) or {}
+    # P1-B — hasil yang memuat roll ini, bukan hasil kiriman lain pesanan yang sama
+    semua = [x for w in (so.get("loading_checks_kiriman") or {}).values() for x in w.values()] + [so.get("loading_check") or {}]
+    semua = [x for x in semua if x and (x.get("manifest") is None or roll.get("id") in {m.get("roll_id") for m in x["manifest"]})]
+    lc = max(semua, key=lambda x: str(x.get("checked_at") or ""), default=None)
     if not lc or not rj.dalam_pt(key):
         return []
     # DS-FR3 (ulasan akhir I2) — bersih karena operator C5 mengeluarkan bacaan merah ikut disebut.

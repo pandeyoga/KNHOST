@@ -31,6 +31,7 @@ import ErrorNotice from "../../components/ErrorNotice";
 import FormModal from "../../components/FormModal";
 import HelpTip from "../../components/HelpTip";
 import KNSelect from "../../components/KNSelect";
+import MoneyInput from "../../components/MoneyInput";
 import { ListToolbar } from "../../components/ListPageParts";
 import OkNotice from "../../components/OkNotice";
 import ResponsiveTable from "../../components/ResponsiveTable";
@@ -40,6 +41,7 @@ import StatusBadge from "../../components/StatusBadge";
 import { DaftarFakta } from "../hr/hrShared";
 import useIntentKey from "../../hooks/useIntentKey";
 import { moneyDelete, moneyPatch, moneyPost } from "../../utils/moneyRequest";
+import { moneyText } from "../../utils/parseMoney";
 import { askConfirm, askReason } from "../../services/confirmService";
 import { canCurrent } from "../../config/roles";
 import { useAppNav } from "../../context/AppNavContext";
@@ -75,19 +77,10 @@ export function StatusLembar({ status, testId }) {
 export const angka = (v) => (v === null || v === undefined || v === "" ? "—" : Math.round(Number(v)).toLocaleString("id-ID"));
 /** Persen satu desimal berkoma: 86.2 → "86,2 %"; kosong → "—". */
 export const persen = (v) => (v === null || v === undefined ? "—" : `${formatDecimal(v, 1, 1)} %`);
-/** Isian nominal berpemisah ribuan; negatif hanya untuk baris penyesuaian. "" = kosong. */
-export function tampilNominal(v) {
-  if (v === "" || v === null || v === undefined || v === "-") return v === "-" ? "-" : "";
-  const n = Number(v);
-  if (Number.isNaN(n)) return "";
-  return `${n < 0 ? "-" : ""}${Math.abs(Math.round(n)).toLocaleString("id-ID")}`;
-}
+/** Nominal yang diketik → teks angka; negatif hanya untuk baris penyesuaian. "" = kosong. */
 export function bacaNominal(teks, bolehNegatif) {
-  const s = String(teks || "").trim();
-  const neg = bolehNegatif && s.startsWith("-");
-  const d = s.replace(/[^\d]/g, "");
-  if (!d) return neg ? "-" : "";
-  return String((neg ? -1 : 1) * Number(d));
+  const t = moneyText(teks);
+  return bolehNegatif ? t : t.replace("-", "");
 }
 
 /** Konfirmasi Sahkan (N5): nomor, banyak baris, total, nama PT, dan akibatnya. */
@@ -242,8 +235,8 @@ function FormBaris({ open, onClose, sheet, penyesuaian, onSaved }) {
           </>
         )}
         <div><label className="field-label">Nominal (Rp)</label>
-          <input data-testid="isheet-form-amount" className="field text-right tabular-nums" inputMode="numeric"
-            value={tampilNominal(form.amount)} onChange={(e) => ubah({ amount: bacaNominal(e.target.value, penyesuaian) })}
+          <MoneyInput testId="isheet-form-amount" className="field text-right" ribuan showPreview={false} allowNegative={penyesuaian}
+            value={form.amount} onChange={(v) => ubah({ amount: bacaNominal(v, penyesuaian) })}
             placeholder={penyesuaian ? "Contoh: -500.000" : "Boleh diisi nanti"} aria-label="Nominal" />
           <p className="mt-1 text-fs-12 text-kn-text-2">{penyesuaian ? "Negatif = mengurangi insentif yang sudah disahkan." : "Diketik orang; sistem tidak mengusulkan angka."}</p></div>
         <div className={penyesuaian ? "" : "sm:col-span-2"}><label className="field-label">Catatan {penyesuaian && <span className="req">*</span>}</label>
@@ -412,14 +405,14 @@ export default function IncentiveSheetDetail({ sheetId, onClose, onChanged }) {
     { key: "cair", header: "Uang masuk (Rp)", align: "right", priority: 3, render: (x) => angka(x.snapshot?.uang_masuk) },
     { key: "pct_cair", header: "% target", mobileLabel: "Uang masuk, % target", align: "right", priority: 4, render: (x) => (x.snapshot?.target_collection ? persen(x.snapshot?.pct_pencairan) : "—") },
     { key: "amount", header: "Insentif (Rp)", mobile: "amount", align: "right", render: (x) => (bisaUbah ? (
-      <input className="field w-32 text-right tabular-nums" inputMode="numeric" data-testid={`isheet-amount-${x.id}`}
+      <MoneyInput className="field w-32 text-right" ribuan showPreview={false} allowNegative={!!x.is_adjustment} testId={`isheet-amount-${x.id}`}
         aria-label={`Nominal ${x.sales_name} ${x.component_name} ${x.basis_label}`} placeholder="Ketik nominal"
-        value={tampilNominal(nilaiEdit(x))} onChange={(e) => ubahEdit(x, { amount: bacaNominal(e.target.value, x.is_adjustment) })} />
+        value={nilaiEdit(x)} onChange={(v) => ubahEdit(x, { amount: bacaNominal(v, x.is_adjustment) })} />
     ) : bisaPutus ? (
-      <input className="field w-32 text-right tabular-nums" inputMode="numeric" data-testid={`isheet-correct-${x.id}`}
+      <MoneyInput className="field w-32 text-right" ribuan showPreview={false} allowNegative={!!x.is_adjustment} testId={`isheet-correct-${x.id}`}
         aria-label={`Koreksi nominal ${x.sales_name} ${x.component_name} ${x.basis_label}`}
-        value={tampilNominal(koreksi[x.id]?.amount !== undefined ? koreksi[x.id].amount : x.amount)}
-        onChange={(e) => ubahKoreksi(x, { amount: bacaNominal(e.target.value, x.is_adjustment) })} />
+        value={koreksi[x.id]?.amount !== undefined ? koreksi[x.id].amount : x.amount}
+        onChange={(v) => ubahKoreksi(x, { amount: bacaNominal(v, x.is_adjustment) })} />
     ) : <b data-testid={`isheet-amount-text-${x.id}`}>{angka(x.amount)}</b>) },
     { key: "note", header: "Catatan", lebar: 190, priority: 0, render: (x) => (bisaUbah ? (
       <input className="field w-full min-w-[120px]" data-testid={`isheet-note-${x.id}`} maxLength={500} aria-label={`Catatan ${x.sales_name}`}
