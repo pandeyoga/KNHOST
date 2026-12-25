@@ -3,7 +3,7 @@
  * satu baris teks per roll, angka rata kanan, klik baris = Jejak Barang roll itu (dulu tombol "Jejak" di tiap baris).
  */
 import { useState } from "react";
-import { formatQty, RollStatusBadge, MakloonLockBadge } from "./inventoryConstants";
+import { formatQty, RollStatusBadge, rollStatusLabel, MakloonLockBadge } from "./inventoryConstants";
 import RollJourneyPopup from "../RollJourneyPopup";
 import RollHoldControl from "./RollHoldControl";
 import Button from "../../../components/Button";
@@ -31,24 +31,27 @@ function beratRoll(r) {
     .filter(Boolean).join(" + ");
 }
 
+// Kolom Status sempit: sebutan lengkapnya di keterangan kursor.
+const STATUS_PENDEK = { in_transit_transfer: "Dalam perjalanan", in_transit_intercompany: "Jalan antar-PT" };
+
 const KOLOM = [
-  { key: "roll_no", header: "Nomor roll", mobile: "title", lebar: 150, render: (r) => {
+  { key: "roll_no", header: "Nomor roll", mobile: "title", lebar: 130, render: (r) => {
     // FASE SL — alias pemasok (telusur balik komplain warna → dye lot pabrik)
     const alias = [r.supplier_roll_no, r.supplier_sku].filter(Boolean).join(" · ");
     return <span title={alias ? `Kode pemasok: ${alias}` : undefined}><b className="text-kn-action">{r.roll_no}</b>
       {alias && <Abu data-testid={`roll-supplier-alias-${r.id}`}>{r.supplier_roll_no ? `sup: ${alias}` : alias}</Abu>}</span>;
   } },
-  { key: "product", header: "Produk", mobile: "subtitle", lebar: 180, render: (r) => (
-    <span title={[r.product_name, r.sku].filter(Boolean).join(" · ")}>{r.product_name}{r.sku && <Abu>{r.sku}</Abu>}</span>) },
+  { key: "product", header: "Produk", mobile: "subtitle", wrap: true, lebar: 150, render: (r) => (
+    <span title={[r.product_name, r.sku].filter(Boolean).join(" · ")}>{r.product_name}{r.sku && <span className="lg:hidden"><Abu>{r.sku}</Abu></span>}</span>) },
   { key: "length", header: "Panjang", align: "right", mobile: "amount", render: (r) => <b>{formatQty(r.length_remaining)} {r.unit}</b> },
   { key: "weight", header: "Berat", align: "right", priority: 4, render: (r) => <span data-testid={`roll-weight-${r.id}`}>{beratRoll(r) || "—"}</span> },
   { key: "status", header: "Status", mobile: "badge", render: (r) => (
     <span className="inline-flex items-center gap-1.5">
-      <RollStatusBadge status={r.status} />
+      <RollStatusBadge status={r.status} label={STATUS_PENDEK[r.status]} title={STATUS_PENDEK[r.status] && rollStatusLabel(r.status)} />
       <MakloonLockBadge roll={r} />{/* FIX-9 — panjang dikunci cadangan makloon (MKO/PR pemiliknya) */}
     </span>) },
-  { key: "check", header: "Pemeriksaan", mobileLabel: "Pemeriksaan", priority: 3, render: (r) => <RollCheckChips roll={r} sebaris testId={`roll-check-${r.id}`} /> },
-  { key: "warehouse", header: "Gudang", priority: 1, lebar: 130, render: (r) => <span title={r.warehouse_city || undefined}>{r.warehouse_name || "—"}</span> },
+  { key: "check", header: "Pemeriksaan", mobileLabel: "Pemeriksaan", priority: 3, wrap: true, lebar: 100, render: (r) => <RollCheckChips roll={r} testId={`roll-check-${r.id}`} /> },
+  { key: "warehouse", header: "Gudang", priority: 1, lebar: 115, render: (r) => <span title={r.warehouse_name}>{r.warehouse_name || "—"}</span> },
   { key: "lot", header: "Lot", priority: 2, lebar: 130, render: (r) => (
     <span data-testid={`roll-lot-${r.id}`}>{r.lot}
       {/* Fase C — roll belum bertaut lot kelas satu (mode peringatan) */}

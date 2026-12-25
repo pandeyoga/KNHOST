@@ -68,7 +68,7 @@ function Items({ t }) {
 const COLUMNS = [
   { key: "code", header: "Nomor", mobile: "title",
     render: (t) => <span className="inline-flex items-center gap-1.5"><span data-testid={`transfer-code-${t.id}`} className="text-kn-action"><DocNumber number={t.code} entityId={docEntityId(t)} /></span></span> },
-  { key: "kind", header: "Jenis", mobile: "badge", render: (t) => <KindPill t={t} /> },
+  { key: "kind", header: "Jenis", render: (t) => <KindPill t={t} /> },
   { key: "route", header: "Dari dan ke", mobile: "subtitle", lebar: 215, render: (t) => <Route t={t} /> },
   { key: "items", header: "Barang", priority: 1, lebar: 170, render: (t) => <Items t={t} /> },
   { key: "requested_by", header: "Diajukan", priority: 2,

@@ -376,11 +376,12 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
               <DocNumber number={t.order_number} entityId={docEntityId(t)} />
               {t.task_subtype === "sample_cut" && <StatusBadge tone="special" icon="tag" testId={`outbound-task-sample-${t.id}`}>Contoh</StatusBadge>}
             </span>) },
-          { key: "customer_name", header: "Pelanggan", lebar: 160 },
-          { key: "product_name", header: "Barang", mobile: "title", lebar: 170, render: (t) => <span title={t.sku}>{t.product_name || t.sku}</span> },
-          { key: "tanggal_kirim", header: "Kirim", lebar: 130, render: (t) => (
+          { key: "customer_name", header: "Pelanggan", lebar: 150 },
+          { key: "product_name", header: "Barang", mobile: "title", wrap: true, lebar: 160, render: (t) => <span title={t.sku}>{t.product_name || t.sku}</span> },
+          { key: "tanggal_kirim", header: "Kirim", lebar: 140, render: (t) => (
             <span title={[t.kota_tujuan, t.pengantar].filter(Boolean).join(", ") || undefined} className={t.terlambat ? "font-semibold text-kn-danger-text" : undefined} data-testid={`kerja-ket-${t.id}`}>
-              {[t.tanggal_kirim ? formatDateShort(t.tanggal_kirim) : "", t.terlambat ? "terlambat" : "", t.cara_kirim === "ambil" ? "ambil sendiri" : t.kota_tujuan].filter(Boolean).join(", ") || "Belum ditentukan"}
+              {[t.tanggal_kirim ? formatDateShort(t.tanggal_kirim) : "Belum ditentukan", t.terlambat ? "terlambat" : ""].filter(Boolean).join(", ")}
+              <span className="block truncate text-fs-12 font-normal text-kn-text-2">{t.cara_kirim === "ambil" ? "ambil sendiri" : t.kota_tujuan}</span>
             </span>) },
           { key: "warehouse_name", header: "Gudang", lebar: 110, priority: 5 },
           { key: "picked_qty", header: "Diambil", align: "right", mobile: "amount", render: (t) => (

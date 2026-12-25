@@ -157,8 +157,8 @@ export default function RfidGateMonitorView({ currentUser, selectedEntity }) {
         </div>
       )}
       <RfidHeader testId="rfid-gate-header" title="Monitor Gerbang" subtitle="Hijau berarti sah, kuning perlu diperiksa tetapi barang boleh jalan, merah ditahan.">
-        <KNSelect data-testid="rfid-gate-wh" value={whId} onValueChange={setWhId} options={whOpts} className="field !w-[190px] max-sm:!w-full" placeholder="Gudang" aria-label="Gudang" />
-        {devices.length > 0 && <KNSelect data-testid="rfid-gate-select" value={gateId} onValueChange={setGateId} options={gateOpts} className="field !w-[260px] max-sm:!w-full" placeholder="Pilih gerbang" aria-label="Gerbang" />}
+        <KNSelect data-testid="rfid-gate-wh" value={whId} onValueChange={setWhId} options={whOpts} className="field !w-[190px] max-sm:!w-[calc(100vw-2rem)]" placeholder="Gudang" aria-label="Gudang" />
+        {devices.length > 0 && <KNSelect data-testid="rfid-gate-select" value={gateId} onValueChange={setGateId} options={gateOpts} className="field !w-[260px] max-sm:!w-[calc(100vw-2rem)]" placeholder="Pilih gerbang" aria-label="Gerbang" />}
         <Button icon={Radio} testId="rfid-gate-live" jenis={live ? "bahaya" : "biasa"} aria-pressed={live} onClick={() => setLive((v) => !v)} disabled={!loading && noGate} title={!loading && noGate ? NO_GATE_REASON : undefined}>
           {live ? "Berhenti memantau" : "Pantau langsung"}</Button>
         <RowMenu teks="Lainnya" testId="rfid-gate-menu" items={[

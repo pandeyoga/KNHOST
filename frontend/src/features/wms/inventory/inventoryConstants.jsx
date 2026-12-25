@@ -94,8 +94,8 @@ export const ROLL_STATUS_META = Object.fromEntries(
 /** Label status roll (Indonesia); kode tak dikenal dirapikan lewat docStatusLabel, bukan tampil mentah. */
 export const rollStatusLabel = (status) => statusLabel(status, "roll");
 
-export const RollStatusBadge = ({ status }) => (
-  <StatusBadge status={status} domain="roll" testId={`roll-status-${status}`} />
+export const RollStatusBadge = ({ status, ...lain }) => (
+  <StatusBadge status={status} domain="roll" testId={`roll-status-${status}`} {...lain} />
 );
 
 // FIX-9 (B3a SSOT-4) — lencana "Dicadangkan makloon · MKO-…" (satu komponen bersama, dipakai juga pemilih roll).
