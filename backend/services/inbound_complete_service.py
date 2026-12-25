@@ -585,13 +585,14 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
             # KN-D01 — jangan menghidupkan kembali PO terminal (cancelled/closed_short/
             # completed) menjadi 'receiving'; received_qty tetap dicatat, status hanya
             # bergeser bila PO memang masih terbuka (recompute_po_status menutupnya lagi).
-            _TERMINAL_PO = ["cancelled", "closed_short", "completed", "rejected"]
+            # G1-H — PO yang menunggu persetujuan juga tidak dipindah: barangnya tercatat, persetujuannya tetap berjalan.
+            _PO_DIAM = ["cancelled", "closed_short", "completed", "rejected", "waiting_approval"]
             # G7-T — `terima_ids`: penerimaan ini sudah ditambahkan ke PO (ditulis bersama `$inc`-nya).
             _po_pred = {"id": task["po_id"], "items.product_id": task["product_id"], "terima_ids": {"$ne": _terima_id}}
             _tandai = {"$addToSet": {"terima_ids": _terima_id}}
             _res = await pintu_status.tulis("purchase_orders",
                 # G7-T3 — yang sudah "sedang diterima"/"sebagian" tidak ditulis mundur lalu maju lagi: riwayatnya satu baris.
-                {**_po_pred, "status": {"$nin": [*_TERMINAL_PO, "receiving", "partial"]}},
+                {**_po_pred, "status": {"$nin": [*_PO_DIAM, "receiving", "partial"]}},
                 {
                     **_tandai, "$inc": {"items.$.received_qty": final_qty},
                     "$set": {

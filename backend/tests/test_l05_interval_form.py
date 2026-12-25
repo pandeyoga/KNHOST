@@ -41,7 +41,9 @@ def fx():
 
 def _inspect(h, iid, body):
     # Trial 22 Okt (F5) — grade roll diisi petugas QC (`qc.grade_from_points` bawaan mati) → uji mengisi grade.
-    return requests.post(f"{BASE}/inspections/{iid}/lines/ln1/inspect", json={"part": "qc", "grade": "A", **body}, headers=h, timeout=30)
+    ada = DB.inspections.find_one({"id": iid})["lines"][0].get("qc_at")   # G3-C — layar terbaru menyebut hasil yang sudah dilihatnya
+    return requests.post(f"{BASE}/inspections/{iid}/lines/ln1/inspect", json={"part": "qc", "grade": "A", "seen": [ada] if ada else [], **body},
+                         headers=h, timeout=30)
 
 
 def test_t02_165_yard_multiple_defects_same_interval_kept(fx):

@@ -28,7 +28,7 @@ import { akibatSetujuPr, SOURCE_LABEL, kabarSetujuPr, tingkatPr } from "./prCons
 import { FULFILLMENT_META } from "./supplier-items/supplierItemsApi";
 
 /** Jendela rincian PR + tindakannya (ajukan, setujui, tolak, batalkan, jadikan PO). */
-export default function DetailPanel({ pr, canApprove, suppliers, warehouses, currentUser, onBack, onChanged, reload }) {
+export default function DetailPanel({ pr, suppliers, warehouses, currentUser, onBack, onChanged, reload }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [showConvert, setShowConvert] = useState(false);
@@ -111,16 +111,15 @@ export default function DetailPanel({ pr, canApprove, suppliers, warehouses, cur
     } finally { setBusy(false); }
   }
 
+  const putusan = pr.status === "pending_approval" ? pr.decision : null;   // G1-H — dinilai server untuk pengguna ini
   const bisaBatal = ["draft", "pending_approval", "approved"].includes(pr.status);
   const kaki = bisaBatal ? (
     <>
       <Button testId="pr-action-cancel" disabled={busy} onClick={cancel}>Batalkan</Button>
       {pr.status === "draft" && <Button jenis="utama" icon={Send} testId="pr-action-submit" disabled={busy} onClick={() => act("/submit")}>Ajukan</Button>}
-      {pr.status === "pending_approval" && canApprove && <>
-        <Button jenis="bahaya" icon={XCircle} testId="pr-action-reject" disabled={busy}
-          onClick={() => { setRejectReason(""); setDlgErr(""); setShowReject(true); }}>Tolak</Button>
-        <Button jenis="utama" icon={CheckCircle2} testId="pr-action-approve" disabled={busy} onClick={approve}>Setujui</Button>
-      </>}
+      {putusan?.can_reject && <Button jenis="bahaya" icon={XCircle} testId="pr-action-reject" disabled={busy}
+        onClick={() => { setRejectReason(""); setDlgErr(""); setShowReject(true); }}>Tolak</Button>}
+      {putusan?.can_approve && <Button jenis="utama" icon={CheckCircle2} testId="pr-action-approve" disabled={busy} onClick={approve}>Setujui</Button>}
       {pr.status === "approved" && <Button jenis="utama" icon={ShoppingCart} testId="pr-action-convert" disabled={busy || nonCatalog}
         title={nonCatalog ? "Ada barang yang belum terdaftar" : undefined}
         onClick={() => { setDlgErr(""); setShowConvert(true); }}>Jadikan PO</Button>}
@@ -149,6 +148,8 @@ export default function DetailPanel({ pr, canApprove, suppliers, warehouses, cur
         badges={<StatusBadge status={pr.status} domain="purchase_requisition" testId={`pr-status-pill-${pr.status}`} />} footer={kaki}>
         <div className="grid gap-4">
           <ErrorNotice message={err} onDismiss={() => setErr("")} testId="pr-detail-error" />
+          {putusan && !putusan.can_approve && <p className="notice-bar info" data-testid="pr-action-waiting">
+            <span>{`Menunggu ${putusan.waiting_for}.${putusan.message ? ` ${putusan.message}` : ""}`}</span></p>}
           <PeringatanPemasok isi={ingat} testId="pr-supplier-warnings" />
           <DaftarNilai isi={[
             ["Dikirim ke", [pr.ship_to_site_name, pr.warehouse_name].filter(Boolean).join(" · ")],

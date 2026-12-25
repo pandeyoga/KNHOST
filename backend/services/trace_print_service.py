@@ -2,10 +2,11 @@
 from typing import Any, Dict, List, Optional
 
 from core_utils import now_iso
+from services import cetak_pdf
 from services import doc_refs_service as refs
 from services import nama_pemasok
 from services import pdf_service as svc
-from services.pdf_engine import fmt_rp, render_html, render_pdf
+from services.pdf_engine import fmt_rp, render_html
 from services.pdf_resolvers import fmt_date
 
 
@@ -85,5 +86,4 @@ async def render_trace(doc_type: str, doc_id: str, depth: Optional[int], printed
     html = render_html(cfg, branding, doc)
     if fmt == "html":
         return html, "text/html", doc
-    pdf, _ = render_pdf(html)
-    return pdf, "application/pdf", doc
+    return await cetak_pdf.buat(html), "application/pdf", doc

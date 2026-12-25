@@ -13,6 +13,7 @@ import { DEFAULT_CODE } from "./pdfConstants";
 import { askConfirm, askReason } from "../../services/confirmService";
 import { can } from "../../config/roles";
 import { useAppNav } from "../../context/AppNavContext";
+import { renderErrorText } from "../documents/docTypesAccess";
 import {
   FileText, Download, Save, RotateCcw, Loader2, RefreshCw, FileWarning, Layers,
 } from "lucide-react";
@@ -268,7 +269,7 @@ export default function PdfTemplateDesigner({ currentUser, selectedEntity, entit
       document.body.appendChild(a); a.click(); a.remove();
       URL.revokeObjectURL(blobUrl);
       flashMsg("PDF diunduh.");
-    } catch (e) { setErr("Gagal mengunduh PDF."); }
+    } catch (e) { setErr(await renderErrorText(e, "Gagal mengunduh PDF.")); }
     finally { setDownloading(false); }
   }
 

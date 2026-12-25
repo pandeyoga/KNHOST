@@ -219,6 +219,9 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 25 Des: roll yang sudah dijanjikan ke pesanan tidak bisa diambil untuk makloon, WIP, perbaikan, atau produksi; menahan roll cacat dan retur ke pemasok tetap boleh, janjinya langsung pindah ke barang lain dan salesnya dikabari (G5-B putaran 5).
 - 25 Des: tahanan roll punya pemilik: QC hanya melepas tahanannya sendiri, tahanan MD Quality lepas lewat MD Quality atau orang berizin; SPK yang ditutup tidak membuat roll tersedia selama masih ada tahanan (G3-C putaran 4).
 - 25 Des: uji lama `test_GRG2_U10_izin_pt` mengikuti aturan "petugas gudang bekerja per gudang"; peran yang disetel per PT tetap tertutup untuk PT lain.
+- 25 Des: biaya olah SPK produksi tertutup bagi peran gudang (jumlah barangnya tetap tampil); yang tidak melihat harga masih boleh mengisi isian yang kosong, yang sudah terisi hanya diganti oleh yang melihatnya (G2-D putaran 2).
+- 25 Des: satu pintu PDF `services/cetak_pdf.py` dengan proses pekerja terpisah; batas 180 detik per PDF dan 240 detik termasuk antre lewat env, bukan Pusat Pengaturan, karena ini batas teknis (G3-A putaran 6).
+- 25 Des: sisa tahan mati dipecah menjadi G7-T2 (stok, gudang, pesanan) dan G7-T3 (uang, pembelian).
 
 ## Temuan di luar unit
 

@@ -7,7 +7,8 @@ penyimpan (`inspection_service`), arsip, dan pembanding membaca daftar yang sama
 HP dan komputer mengirim `seen` = tanda hasil yang sudah dilihat petugas waktu mulai mengisi: jam hasil yang tercatat (`qc_at` /
 `md_quality_at`), ditambah kunci kirimannya sendiri yang jawabannya belum sampai. Hasil yang tercatat tidak ada di situ →
 petugas belum pernah melihatnya → kirimannya ditolak (`BarisBerubah`) dan petugas memilih hasil mana yang dipakai.
-Tanpa `seen`: kiriman otomatis antrean HP dianggap belum melihat apa pun; layar lain berjalan seperti sebelumnya.
+Tanpa `seen` = layar versi lama: dianggap belum melihat apa pun, jadi baris yang sudah berisi tidak pernah ditulis ulang olehnya.
+Layar itu diminta dimuat ulang (`PESAN_VERSI_LAMA`); kiriman antrean dan draf HP versi lama masuk pembanding seperti biasa.
 
 Bagian cacat (QC) dan bagian warna (MD Quality) punya isian dan tandanya sendiri, jadi keduanya tidak saling menyentuh.
 Hasil yang digantikan disimpan seluruhnya di `lines[].hasil_lama` berikut fotonya.
@@ -22,6 +23,7 @@ from core_utils import now_iso
 KOLOM = {"qc": ("qc_at", "qc_by", "qc_kunci", "qc_photos", "qc_by_id"),
          "md_quality": ("md_quality_at", "md_quality_by", "md_kunci", "md_photos", "md_quality_by_id")}
 MAKS_LAMA = 20
+PESAN_VERSI_LAMA = "Layar ini versi lama. Muat ulang, lalu simpan lagi."
 # nama isian di kiriman → letaknya di baris SPK (`kolom` atau `kolom.anak`)
 ISIAN = {
     "qc": {"grade": "grade_after", "defects": "defects", "inspect_length_yard": "inspect_form.inspect_length_yard", "width_actual": "width_actual",
@@ -79,10 +81,8 @@ def milik(hasil: Dict[str, Any], actor: Dict[str, Any]) -> bool:
     return hasil["by_id"] == actor.get("id") if hasil.get("by_id") else bool(hasil.get("by")) and hasil["by"] == actor.get("name")
 
 
-def belum_dilihat(line: Dict[str, Any], part: str, seen: Optional[List[str]], otomatis: bool) -> Dict[str, Any]:
-    """Hasil tercatat yang belum pernah dilihat pengirim; kosong = boleh ditulis."""
-    if seen is None and not otomatis:
-        return {}
+def belum_dilihat(line: Dict[str, Any], part: str, seen: Optional[List[str]]) -> Dict[str, Any]:
+    """Hasil tercatat yang belum pernah dilihat pengirim; kosong = boleh ditulis. `seen` tidak dikirim = belum melihat apa pun."""
     dilihat = {str(s) for s in seen or [] if s}
     for b in bagian_dari(part):
         at, _by, kunci, _foto, _oleh = KOLOM[b]
@@ -113,8 +113,11 @@ def arsip(line: Dict[str, Any], baru: Dict[str, Any], part: str, oleh: str) -> D
     return {"hasil_lama": ([*(line.get("hasil_lama") or []), *lama])[-MAKS_LAMA:]} if lama else {}
 
 
-def kalimat_beda(line: Dict[str, Any], hasil: Dict[str, Any], actor: Dict[str, Any]) -> str:
-    """Kalimat penolakan `belum_dilihat`. Hasil sendiri dari layar lain tidak disebut milik orang lain."""
+def kalimat_beda(line: Dict[str, Any], hasil: Dict[str, Any], actor: Dict[str, Any], versi_lama: bool = False) -> str:
+    """Kalimat penolakan `belum_dilihat`. Hasil sendiri dari layar lain tidak disebut milik orang lain; layar versi lama belum punya
+    pembanding, jadi disuruh dimuat ulang."""
+    if versi_lama:
+        return PESAN_VERSI_LAMA
     nomor = line.get("roll_no") or "Barang ini"
     if milik(hasil, actor):
         return f"{nomor} sudah Anda periksa juga dari layar lain. Bandingkan kedua hasil Anda, lalu pilih yang dipakai."

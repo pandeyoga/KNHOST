@@ -126,7 +126,7 @@ async def test_kunci_harga_dua_barang_menyimpan_biaya_dan_harga_pokok(klien, kep
 
 async def test_biaya_bahan_belum_diketahui_tidak_menampilkan_untung(klien, kepala_admin, db):
     """Harga pokok bahan kosong → laba kosong + keterangan, tanpa usulan harga; harga isian PIC tetap bisa dikunci."""
-    d = await buat_dunia(db)
+    d = await buat_dunia(db, harga_bahan=0)
     w = await warna(db, d)
     od = await pesanan(db, d, w, kunci=False)
     p = await _harga(klien, kepala_admin, od)

@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { Printer } from "lucide-react";
 import Button from "../../components/Button";
 import axios, { API } from "../../services/apiClient";
-import { apiErrorText } from "../../utils/apiError";
+import { renderErrorText } from "../documents/docTypesAccess";
 import { Bagian } from "../purchasing/daftarBagian";
 import { sampleStatusMeta } from "./rndMeta";
 
@@ -28,7 +28,7 @@ export default function SampleWorkOrderBox({ sample, onOpenSample, onSendBatch, 
       .catch(() => setSiblings([]));
   }, [sample.color_batch_id, sample.id, sample.status]);
   const print = async (sid) => {
-    try { await openWorkOrder(sample.id, sid); } catch (e) { onError?.(apiErrorText(e, "Surat perintah belum bisa dibuat.")); }
+    try { await openWorkOrder(sample.id, sid); } catch (e) { onError?.(await renderErrorText(e, "Surat perintah belum bisa dibuat.")); }
   };
   const HASIL = (s) => (s.status === "decided" ? `Pemenang ${s.decision?.supplier_name || "dipilih"}` : sampleStatusMeta(s).label);
   return (
