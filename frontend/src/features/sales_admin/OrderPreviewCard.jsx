@@ -8,7 +8,7 @@
 import { CalendarDays, MapPin, Package, StickyNote, UserRound, Wallet } from "lucide-react";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
-import { NOMINAL_MASK, formatCurrency, formatQty, isMasked, wibDate } from "../../utils/formatters";
+import { NOMINAL_MASK, formatCurrency, formatDate, formatQty, isMasked } from "../../utils/formatters";
 import { taxBreakdownRows } from "../../utils/taxBreakdown";   // K-03 (26 Okt) — rincian PPN seragam layar & PDF
 
 // Satu baris per barang (di HP satu kartu): nama, jumlah, dan tanda stoknya cukup atau kurang.
@@ -43,7 +43,8 @@ export default function OrderPreviewCard({ preview, testPrefix = "order-preview"
   const isPickup = (preview.fulfillment_method || "kirim") === "ambil";
   // Cek UI UAT v3 (S15) — dulu potongan ISO UTC: pesanan 22 Okt dini hari tertulis 21 Okt. 15 Nov: tanggal WIB
   // (dulu zona perangkat — salah lagi di perangkat yang tidak berzona WIB).
-  const tanggal = wibDate(preview.created_at) || (preview.created_at || "").slice(0, 10);
+  const tanggal = preview.created_at ? formatDate(preview.created_at) : "";
+  const kiriman = (preview.kiriman || []).length > 1 ? preview.kiriman : [];      // P1-B — pesanan dipecah: semua kirimannya disebut
 
   return (
     <div className="rounded-lg border border-kn-divider" data-testid={testPrefix}>
@@ -59,9 +60,9 @@ export default function OrderPreviewCard({ preview, testPrefix = "order-preview"
         <InfoRow icon={UserRound} label="Pelanggan"
                  value={`${preview.customer_name || "—"}${preview.customer_city ? `, ${preview.customer_city}` : ""}`}
                  testId={`${testPrefix}-customer`} />
-        {isPickup ? (
+        {kiriman.length > 0 ? null : isPickup ? (
           <InfoRow icon={MapPin} label="Pemenuhan"
-                   value={`Ambil sendiri di gudang${preview.pickup_date ? `, ${preview.pickup_date}` : ""}`}
+                   value={`Ambil sendiri di gudang${preview.pickup_date ? `, ${formatDate(preview.pickup_date)}` : ""}`}
                    testId={`${testPrefix}-pickup`} />
         ) : (<>
         <InfoRow icon={UserRound} label="Penerima"
@@ -76,6 +77,9 @@ export default function OrderPreviewCard({ preview, testPrefix = "order-preview"
                    : "Belum diisi"}
                  warn={!addr.address}
                  testId={`${testPrefix}-address`} />
+        {preview.kiriman?.[0] && (
+          <InfoRow icon={CalendarDays} label="Tanggal kirim dan kurir" testId={`${testPrefix}-kirim`}
+                   value={`${preview.kiriman[0].tanggal ? formatDate(preview.kiriman[0].tanggal) : "Belum ditentukan"}, ${preview.kiriman[0].kurir || "kurir ditentukan logistik"}`} />)}
         </>)}
         <InfoRow icon={Wallet} label="Termin bayar"
                  value={preview.payment_term || "Belum dipilih"}
@@ -86,6 +90,20 @@ export default function OrderPreviewCard({ preview, testPrefix = "order-preview"
         <InfoRow icon={UserRound} label="Sales pembuat" value={preview.sales_name || "—"}
                  testId={`${testPrefix}-sales`} />
       </div>
+
+      {kiriman.length > 0 && (
+        <div className="grid gap-3 border-t border-kn-divider px-3 py-2.5" data-testid={`${testPrefix}-kiriman`}>
+          <p className="text-fs-14 font-semibold">{kiriman.length} kiriman</p>
+          {kiriman.map((k) => (
+            <div key={k.rencana_id} className="text-fs-14" data-testid={`${testPrefix}-kiriman-${k.kiriman_ke}`}>
+              <p className="font-medium">{k.kiriman_ke}. {k.cara === "ambil" ? "Diambil sendiri" : k.alamat_tujuan || <span className="text-kn-danger-text">Alamat belum diisi</span>}</p>
+              {k.cara !== "ambil" && <p className={k.penerima ? "text-kn-text" : "font-semibold text-kn-danger-text"}>{k.penerima ? [k.penerima, k.telepon].filter(Boolean).join(", ") : "Penerima belum diisi"}</p>}
+              <p className="text-fs-12 text-kn-text-2">{[k.tanggal ? formatDate(k.tanggal) : "Tanggal belum ditentukan", k.cara === "ambil" ? "" : k.kurir || "kurir ditentukan logistik"].filter(Boolean).join(" · ")}</p>
+              <p className="text-fs-12 text-kn-text-2">{(k.baris || []).map((b) => `${b.product_name} ${formatQty(b.qty)} ${b.unit}`).join(", ")}</p>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="border-t border-kn-divider">
         <ResponsiveTable testId={`${testPrefix}-items`} what="barang" empty="Belum ada barang pada pesanan ini." columns={KOLOM_BARANG} rowKey={(b) => b.kunci}

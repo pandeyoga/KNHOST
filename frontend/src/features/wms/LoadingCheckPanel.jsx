@@ -17,7 +17,7 @@ import { LIVE_TOPICS_WMS } from "./liveWmsTopics";
 import RollDitolak from "./RollDitolak";   // G3-C — roll yang ditolak MD Quality/QC sesudah disiapkan
 import LoadingCheckRadio, { excludedCount, rejectedCount } from "./LoadingCheckRadio";   // DS-T21 — jangkauan & bacaan dikeluarkan
 
-export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, onStatus }) => {
+export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, rencanaId = "", onStatus }) => {
   const [session, setSession] = useState(null);
   const [lastResult, setLastResult] = useState(null);
   const [epcInput, setEpcInput] = useState("");
@@ -38,7 +38,10 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, onStatus }) 
   const [simMsg, setSimMsg] = useState("");
   const [exOpen, setExOpen] = useState(false);   // DS-FR3 (I2) — rincian bacaan yang dikeluarkan operator C5
   const [rjOpen, setRjOpen] = useState(false);   // DS-FR4 — rincian pengecualian yang ditolak ERP
-  const whParams = warehouseId ? { params: { warehouse_id: warehouseId } } : {};
+  const [rolls, setRolls] = useState([]);           // P1-B — roll yang naik truk sekarang (sudah diambil, belum berangkat)
+  const [susulan, setSusulan] = useState([]);       // yang diambil sesudah cek muat atau izin terakhir
+  const lingkup = { ...(warehouseId ? { warehouse_id: warehouseId } : {}), ...(rencanaId ? { rencana_id: rencanaId } : {}) };
+  const whParams = { params: lingkup };
 
   // DS-T9 — giliran muat: jawaban status lama (mis. muat ulang seketika yang berangkat sebelum aksi) tidak menimpa sesi.
   const loadTurn = useLoadTurn();
@@ -55,6 +58,8 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, onStatus }) 
       setSimMode(!!r.data.rfid_simulation);
       setUntaggedNow(r.data.untagged_rolls || []);
       setDitolak(r.data.ditolak || []);
+      setRolls(r.data.rolls || []);
+      setSusulan(r.data.roll_susulan || []);
       setGateOut(!!r.data.gate_out_primary);
       setGateReason(r.data.gate_out_reason || "");
     } catch { /* noop */ } finally { turn.end(); }
@@ -64,7 +69,7 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, onStatus }) 
     setSimMsg(`${r.data.count} tag percobaan dibuat (${(r.data.created || []).map((c) => c.roll_no).join(", ")}). Roll siap dikirim.`);
     await loadStatus();
   });
-  useEffect(() => { if (orderId) loadStatus(); }, [orderId, warehouseId]); // eslint-disable-line
+  useEffect(() => { if (orderId) loadStatus(); }, [orderId, warehouseId, rencanaId]); // eslint-disable-line
 
   const run = async (fn) => {
     loadTurn();   // DS-T9 — status yang sedang dimuat ulang seketika sudah basi begitu aksi berangkat
@@ -106,7 +111,7 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, onStatus }) 
   });
   const override = () => run(async () => {
     if (overrideReason.trim().length < 5) throw new Error("Alasan izin minimal 5 huruf.");
-    await axios.post(`${API}/outbound/so/${orderId}/loading-check/override`, { reason: overrideReason, warehouse_id: warehouseId || null });
+    await axios.post(`${API}/outbound/so/${orderId}/loading-check/override`, { reason: overrideReason, ...lingkup, roll_ids: rolls.map((r) => r.id) });
     setOverrideReason(""); await loadStatus();
   });
   const untagged = session?.untagged || [];
@@ -128,6 +133,7 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, onStatus }) 
   const beda = lastResult ? `kurang ${lastResult.missing?.length || 0}, lebih ${lastResult.extra?.length || 0}, tanpa tag ${lastResult.untagged_unresolved?.length || 0}` : "";
   const lengkap = lastResult && !(lastResult.missing?.length || lastResult.extra?.length || lastResult.untagged_unresolved?.length);
   const hasil = !lastResult ? null
+    : susulan.length && ["clean", "override", "simulated"].includes(lastResult.result) ? ["warning", "Ada roll baru", `${susulan.length} roll diambil sesudah cek muat dan izinnya: ${susulan.slice(0, 5).join(", ")}${susulan.length > 5 ? " dan lainnya" : ""}. Cek muat lagi, atau minta izin baru.`]
     : lastResult.result === "clean" ? ["success", "Cocok", `${lastResult.matched} dari ${lastResult.expected} roll. Boleh dikirim selama rollnya tidak berubah.`]
       : lastResult.result === "override" ? ["warning", "Diizinkan", `Oleh ${lastResult.by}: ${lastResult.reason}. Berlaku untuk ${lastResult.manifest?.length || 0} roll saat ini.`]
         : lastResult.result === "manual_unverified" ? ["danger", "Belum terbukti", "Kode tagnya hanya diketik. Pindai dengan alat, atau minta izin."]
@@ -173,10 +179,11 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, onStatus }) 
         <div className="flex flex-wrap items-center gap-2">
           <Button testId="lc-start" sibuk={busy} onClick={start}>{lastResult ? "Ulangi cek muat" : "Mulai cek muat"}</Button>
           {/* A1 — izin tanpa cek = `wms.approve` di server; hanya akun berizin yang melihat isiannya. */}
-          {canCurrent("wms", "approve") ? (<>
+          {canCurrent("wms", "approve") ? rolls.length > 0 && (<>
             <input data-testid="lc-override-reason" value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)}
               placeholder="Alasan mengirim tanpa cek muat" aria-label="Alasan mengirim tanpa cek muat" className="field min-w-[200px] flex-1" />
-            <Button testId="lc-override" disabled={busy || overrideReason.trim().length < 5} onClick={override}>Izinkan kirim</Button>
+            <Button testId="lc-override" disabled={busy || overrideReason.trim().length < 5} onClick={override}>Izinkan kirim {rolls.length} roll</Button>
+            <p data-testid="lc-override-rolls" className="w-full text-fs-13 text-kn-text-2">Izin hanya untuk {rolls.slice(0, 8).map((r) => r.roll_no).join(", ")}{rolls.length > 8 ? `, dan ${rolls.length - 8} lagi` : ""}. Roll yang diambil sesudahnya perlu izin baru.</p>
           </>) : (
             <span data-testid="lc-override-hint" className="text-fs-13 text-kn-text-2">Tidak bisa dipindai? Minta izin Kepala Gudang atau Manajer.</span>
           )}
