@@ -15,21 +15,22 @@ import { berangkatDenganTanya, KurangMuat } from "../../logistics/rencana/berang
 import { barangTeks, unggahFoto } from "../../logistics/rencana/rencanaApi";
 import TombolFoto from "../gudang/TombolFoto";
 import { Judul, KartuKerja, Keadaan, Kemajuan, Subhalaman, TombolBawah, useMuat } from "../gudang/bagian";
-import JemputSopir from "./JemputSopir";
+import JemputSopir, { keGudang, keToko } from "./JemputSopir";
 import TujuanSopir, { TIBA } from "./TujuanSopir";
 
 const SELESAI = ["delivered", "completed"];
 const isiTruk = (p) => [p.jumlah_kiriman > 0 && `${p.jumlah_kiriman} kiriman`, p.jumlah_jemput > 0 && `${p.jumlah_jemput} jemput retur`].filter(Boolean).join(", ");
 
-/** Barang retur yang sudah diambil sopir dan belum dipindai gudang. */
-const masihDibawa = (j) => j.status === "dibawa" && (!j.posisi || j.posisi.kunci === "jalan");
+const diTruk = (j) => keGudang(j) || keToko(j);
+/** "tinggal 1 dari 2 roll" bila gudang baru memindai sebagian. */
+const tinggal = (j) => { const semua = (j.barang || []).reduce((n, b) => n + (b.rolls || 0), 0); const n = j.di_truk.gudang + j.di_truk.toko; return n < semua ? `, tinggal ${n} dari ${semua} roll` : ""; };
 
 /** Perjalanan milik sopir ini yang belum selesai, yang paling dekat lebih dulu. Semua tujuan sudah didatangi tetapi barang
- * returnya masih di truk = tetap tampil sampai gudang memindainya. */
+ * returnya masih di truk = tetap tampil sampai gudang memindai roll terakhirnya atau barangnya kembali ke pelanggan. */
 export function usePerjalananSaya(user) {
   const muat = useMuat("/logistics/perjalanan", { params: { page_size: 50, saya: true }, topik: ["logistics"] });
   const milik = muat.baris.filter((p) => p.driver_user_id === user?.id);
-  return { muat, jalan: milik.filter((p) => ["disusun", "berangkat"].includes(p.status) || (p.status === "selesai" && p.jemput.some((j) => j.posisi && masihDibawa(j))))
+  return { muat, jalan: milik.filter((p) => ["disusun", "berangkat"].includes(p.status) || (p.status === "selesai" && p.jemput.some(diTruk)))
     .sort((a, b) => (a.status === b.status ? String(a.tanggal).localeCompare(String(b.tanggal)) : a.status === "berangkat" ? -1 : 1)) };
 }
 
@@ -41,7 +42,7 @@ export function DaftarPerjalanan({ muat, jalan, onBuka }) {
       <Keadaan muat={muat} apa="perjalanan" jumlah={jalan.length} testId="sopir-perjalanan-daftar">
         {jalan.map((p) => (
           <KartuKerja key={p.id} testId={`sopir-jalan-${p.id}`} className={muat.segar(p.id)} onBuka={() => onBuka(p.id)}
-            judul={p.tanggal === todayWib() ? "Hari ini" : formatDate(p.tanggal) || "Tanggal belum ditentukan"} lencana={p.status === "selesai" ? <StatusBadge tone="warning" label="Bawa ke gudang" /> : <StatusBadge domain="perjalanan" status={p.status} />}
+            judul={p.tanggal === todayWib() ? "Hari ini" : formatDate(p.tanggal) || "Tanggal belum ditentukan"} lencana={p.status === "selesai" ? <StatusBadge tone="warning" label={p.jemput.some(keToko) ? "Kembalikan ke pelanggan" : "Bawa ke gudang"} /> : <StatusBadge domain="perjalanan" status={p.status} />}
             keterangan={[isiTruk(p), (p.kota || []).join(", "), [p.vehicle_plate, p.number].filter(Boolean).join(" · ")]} />))}
       </Keadaan>
     </section>
@@ -55,6 +56,7 @@ function Tujuan({ p, onKirim, onJemput }) {
   const nanti = kiriman.filter((d) => d.status === "in_transit"); const gagal = kiriman.filter((d) => d.status === "failed");
   const jemput = p.jemput.filter((j) => j.status === "rencana");
   const beres = kiriman.filter((d) => SELESAI.includes(d.status)); const dibawa = p.jemput.filter((j) => j.status !== "rencana");
+  const lepas = dibawa.filter((j) => j.status === "dibawa" && !diTruk(j)); const dikembalikan = lepas.filter((j) => j.dikembalikan_pada); const diterima = lepas.filter((j) => !j.dikembalikan_pada);
   const kartu = (d, utama = false) => (
     <KartuKerja key={d.id} testId={`sopir-tujuan-${d.id}`} judul={d.customer_name} onBuka={() => onKirim(d.id)}
       lencana={(d.positions || []).some((x) => x.note === TIBA) && d.status === "in_transit" ? <StatusBadge tone="info" label="Sudah tiba" /> : <StatusBadge domain="delivery" status={d.status} />}
@@ -68,16 +70,24 @@ function Tujuan({ p, onKirim, onJemput }) {
       {jemput.length > 0 && <section className="space-y-2"><Judul>Jemput barang retur</Judul>
         {jemput.map((j) => <KartuKerja key={j.return_id} testId={`sopir-jemput-${j.return_id}`} judul={j.customer_name} onBuka={() => onJemput(j.return_id)}
           lencana={<StatusBadge domain="jemput_retur" status={j.status} />} keterangan={[j.alamat, barangTeks(j.barang), j.return_number]} />)}</section>}
-      {(gagal.some((d) => !d.digantikan) || dibawa.some(masihDibawa)) && (
+      {dibawa.some(keToko) && <section className="space-y-2" data-testid="sopir-kembalikan"><Judul>Kembalikan ke pelanggan</Judul>
+        {dibawa.filter(keToko).map((j) => <KartuKerja key={j.return_id} testId={`sopir-kembali-${j.return_id}`} judul={j.customer_name} onBuka={() => onJemput(j.return_id)}
+          lencana={<StatusBadge tone="warning" label="Retur ditolak" />} keterangan={[j.alamat, `${barangTeks(j.barang)}${tinggal(j)}`, j.return_number]} />)}</section>}
+      {(gagal.some((d) => !d.digantikan) || dibawa.some(keGudang)) && (
         <section className="m-card space-y-1 p-3" data-testid="sopir-bawa-balik">
           <p className="kn-hp-title flex items-center gap-2"><RotateCcw size={18} aria-hidden="true" />Bawa ke gudang</p>
           {gagal.filter((d) => !d.digantikan).map((d) => <p key={d.id} className="kn-hp-info">{d.customer_name}: {[...new Set(d.shipment_nos || [])].join(", ")} (gagal kirim)</p>)}
-          {dibawa.filter(masihDibawa).map((j) => <p key={j.return_id} className="kn-hp-info">{j.customer_name}: retur {j.return_number}, {barangTeks(j.barang)}{j.posisi?.tujuan ? `. Antar ke ${j.posisi.tujuan}` : ""}</p>)}
+          {dibawa.filter(keGudang).map((j) => <p key={j.return_id} className="kn-hp-info">{j.customer_name}: retur {j.return_number}, {barangTeks(j.barang)}{tinggal(j)}{j.posisi?.tujuan ? `. Antar ke ${j.posisi.tujuan}` : ""}</p>)}
         </section>)}
-      {dibawa.some((j) => j.status === "dibawa" && !masihDibawa(j)) && (
+      {dikembalikan.length > 0 && (
+        <section className="m-card space-y-1 p-3" data-testid="sopir-retur-dikembalikan">
+          <p className="kn-hp-title">Retur sudah dikembalikan</p>
+          {dikembalikan.map((j) => <p key={j.return_id} className="kn-hp-info">{j.return_number}, {j.customer_name}</p>)}
+        </section>)}
+      {diterima.length > 0 && (
         <section className="m-card space-y-1 p-3" data-testid="sopir-retur-diterima">
           <p className="kn-hp-title">Retur sudah diterima gudang</p>
-          {dibawa.filter((j) => j.status === "dibawa" && !masihDibawa(j)).map((j) => <p key={j.return_id} className="kn-hp-info">{j.return_number}, {j.customer_name}: {j.posisi.teks}</p>)}
+          {diterima.map((j) => <p key={j.return_id} className="kn-hp-info">{j.return_number}, {j.customer_name}{j.posisi ? `: ${j.posisi.teks}` : ""}</p>)}
         </section>)}
       {beres.length + gagal.length > 0 && <section className="space-y-2"><Judul>Sudah didatangi</Judul>{[...beres, ...gagal].map((d) => kartu(d))}</section>}
     </>

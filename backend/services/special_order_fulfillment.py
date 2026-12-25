@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
 
+import penjaga_isian
 from db import db
 from core_utils import new_id, now_iso, rupiah
 from services import uom_rules_service as uomr
@@ -437,8 +438,9 @@ async def _set_route(od: Dict[str, Any], key: str, route: str, reason: str, acto
                                                        + (f". Permintaan yang dibatalkan: {dilepas}" if dilepas else "")}}
     if docs or arsip:
         push[f"fulfillment.{key}.history_docs"] = {"$each": [*({**d, "archived_at": hist["at"]} for d in docs), *arsip]}
-    res = await db.special_orders.update_one({"id": od["id"], f"fulfillment.{key}.version": st.get("version") if st.get("version") else {"$exists": False}},
-                                             {"$set": upd, "$push": push})
+    with penjaga_isian.boleh(GALAT_SELESAI):
+        res = await db.special_orders.update_one({"id": od["id"], f"fulfillment.{key}.version": st.get("version") if st.get("version") else {"$exists": False}},
+                                                 {"$set": upd, "$push": push})
     if res.matched_count == 0:
         raise FulfillmentConflict("Jalur baru saja diubah pengguna lain — muat ulang.")
     if tetap:   # PR manual yang sudah menunggu di jalur ini kini membawa isi pesanannya
@@ -503,9 +505,14 @@ async def _release(od_id: str, key: str, token: str) -> None:
     await db.special_orders.update_one({"id": od_id, f"{path}.token": token}, {"$unset": {path: ""}})
 
 
+#: Kalimat galat bisa memuat nilai yang disamarkan bagi pelakunya; hilangnya memang ditulis server (`penjaga_isian`).
+GALAT_SELESAI = "kalimat galat lama hilang begitu langkahnya diulang atau diganti"
+
+
 async def _save(od_id: str, key: str, fields: Dict[str, Any]) -> None:
-    await db.special_orders.update_one({"id": od_id}, {"$set": {**{f"fulfillment.{key}.{k}": v for k, v in fields.items()},
-                                                               "updated_at": now_iso()}})
+    with penjaga_isian.boleh(GALAT_SELESAI):
+        await db.special_orders.update_one({"id": od_id}, {"$set": {**{f"fulfillment.{key}.{k}": v for k, v in fields.items()},
+                                                                   "updated_at": now_iso()}})
 
 
 # ─── Rilis master (tanpa fallback lifecycle) ─────────────────────────────────
@@ -695,12 +702,13 @@ async def _catat_dokumen(od_id: str, n: Dict[str, Any], doc: Dict[str, Any], pr_
     if doc.get("revalidation_ref") is not None:
         await db.special_orders.update_one({"id": od_id, f"fulfillment.{key}.docs.id": doc["id"]},
                                            {"$set": {f"fulfillment.{key}.docs.$.revalidation_ref": doc["revalidation_ref"]}})
-    await db.special_orders.update_one({"id": od_id}, {"$set": {
-        f"fulfillment.{key}.status": "realized", f"fulfillment.{key}.error": "", "procurement_error": "",
-        "procurement_note": "", "updated_at": stamp,
-        **({"procurement_warehouse_id": warehouse_id} if warehouse_id else {}),
-        **({f"linked_{doc['type']}_id": doc["id"], f"linked_{doc['type']}_number": doc["number"]}
-           if not utama else {})}})
+    with penjaga_isian.boleh(GALAT_SELESAI):
+        await db.special_orders.update_one({"id": od_id}, {"$set": {
+            f"fulfillment.{key}.status": "realized", f"fulfillment.{key}.error": "", "procurement_error": "",
+            "procurement_note": "", "updated_at": stamp,
+            **({"procurement_warehouse_id": warehouse_id} if warehouse_id else {}),
+            **({f"linked_{doc['type']}_id": doc["id"], f"linked_{doc['type']}_number": doc["number"]}
+               if not utama else {})}})
     if od.get("status") == "confirmed":
         from services.special_order_service import transition_special_order_status
         try:

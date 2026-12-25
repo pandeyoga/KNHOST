@@ -52,6 +52,11 @@ class SourcingError(ValueError):
     `ValueError`) tetap mengembalikan **400 yang bisa ditindak**, bukan 500."""
 
 
+def belum_disetujui(pr: Dict[str, Any]) -> str:
+    from doc_status_registry import label
+    return f"{pr.get('number')} {label('purchase_requisition', pr.get('status'), pr).lower()}. Hanya permintaan yang sudah disetujui yang bisa direalisasikan."
+
+
 class PerluPersetujuan(SourcingError):
     """G1-H — order makloon belum boleh lahir: persetujuan PR-nya tidak mencakup nilainya, dan PR itu kini menunggu."""
 
@@ -520,12 +525,11 @@ async def _lahirkan_po(pr_refs: List[Dict[str, Any]], *, supplier_id: str, actor
             pr = await _load_pr(pid)
         tag = f"{pr.get('number')}: " if multi else ""
         if pr.get("status") not in ("approved", "converted"):
-            raise SourcingError(
-                f"{tag}Hanya PR 'approved' yang bisa direalisasikan (status sekarang: {pr.get('status')}).")
+            raise SourcingError(f"{tag}{belum_disetujui(pr)}")
         plines = _open_lines(pr, "purchase", want_lines.get(pid))
         if not plines:
             raise SourcingError(f"{tag}Tidak ada baris PEMBELIAN yang masih perlu direalisasikan "
-                                "(sudah terealisasi atau semua baris ber-mode makloon).")
+                                "(sudah terealisasi, atau semua barisnya lewat makloon).")
         if [it for it in plines if not it.get("product_id")]:
             raise SourcingError(f"{tag}Ada baris tanpa produk katalog. Bila berasal dari Pesanan Khusus, selesaikan ACC "
                                 "spesifikasi di R&D agar SKU lahir; selain itu pilih produk untuk baris tersebut dulu.")
@@ -943,6 +947,21 @@ async def release_po_realizations(po_id: str, *, actor_name: str = "Sistem", rea
     return out
 
 
+async def hidupkan_realisasi_po(po_id: str, *, actor_name: str = "Sistem") -> int:
+    """G1-H — PO yang sempat ditolak kini berlaku lagi: catatannya di PR dibuka dengan jumlah 0, lalu `samakan_realisasi_po`
+    mengisinya sebatas sisa yang masih terbuka. → jumlah PR yang catatannya dibuka."""
+    def buka(pr: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        n = 0
+        for it in pr.get("items") or []:
+            milik = [r for r in it.get("realizations") or [] if r.get("type") == "purchase_order" and r.get("ref_id") == po_id]
+            if milik and all(r.get("voided") for r in milik):
+                milik[-1].update({"qty_awal": milik[-1].get("qty_awal", milik[-1].get("qty")), "qty": 0.0, "voided": False, "dibuka_at": now_iso(), "dibuka_oleh": actor_name})
+                n += 1
+        return {} if n else None
+    ids = await db.purchase_requisitions.distinct("id", {"items.realizations": {"$elemMatch": {"ref_id": po_id, "voided": True}}})
+    return sum([bool(await _ubah_terkunci(pr_id, buka, actor_name=actor_name)) for pr_id in ids])
+
+
 # ─── G6-A: catatan realisasi = PO yang masih berlaku ─────────────────────────
 def jumlah_tercatat(pr: Dict[str, Any], ref_id: str) -> float:
     """Jumlah baris PR ini yang tercatat dibeli/dikerjakan lewat satu PO atau order makloon."""
@@ -1299,21 +1318,23 @@ async def makloon_prefill(pr_id: str, line_no: int) -> Dict[str, Any]:
     if not line:
         raise SourcingError(f"Baris {line_no} tidak ada pada {pr['number']}.")
     if line.get("fulfillment_mode") != "makloon":
-        raise SourcingError(f"Baris {line_no} ber-mode '{line.get('fulfillment_mode')}' — "
-                            "prefill makloon hanya untuk baris ber-mode 'makloon'.")
+        raise SourcingError(f"Baris {line_no} dibeli dari pemasok, bukan dikerjakan mitra makloon. Realisasikan ke PO.")
     if not line.get("product_id"):
         raise SourcingError("Baris non-katalog tidak bisa diprefill — tentukan produk output dulu.")
     remaining = round(float(line["quantity"]) - float(line.get("realized_qty") or 0), 3)
     if remaining <= EPS:
         raise SourcingError(f"Baris {line_no} sudah terealisasi penuh.")
-    return await rencana_makloon(pr, line, remaining)
+    from services.hpp_perkiraan import tanpa_harga
+    pre = await rencana_makloon(pr, line, remaining)
+    bahan = (pre.get("payload") or {}).get("material_product_id")
+    return {**pre, "bahan_tanpa_hpp": await tanpa_harga(bahan, pr.get("entity_id") or DEFAULT_ENTITY_ID) if bahan else None}
 
 
 async def rencana_makloon(pr: Dict[str, Any], line: Dict[str, Any], remaining: float) -> Dict[str, Any]:
     """Isi `makloon_prefill` untuk satu baris PR; `pr` boleh belum tersimpan (G1-H: kesiapan diperiksa sebelum PR lahir)."""
     pr_id, line_no = pr["id"], line["line_no"]
     entity_id = pr.get("entity_id") or DEFAULT_ENTITY_ID
-    # MP-T2 — rute utama barang (beberapa langkah, mitra/kontrak/resep per langkah) lebih dulu; resep tunggal = cadangan.
+    # MP-T2 — rute makloon barang (beberapa langkah, mitra/kontrak/resep per langkah) lebih dulu; resep tunggal = cadangan.
     from services import product_route_service as _routes
     from services import special_order_fulfillment as _ful
     menang = await _ful.kontrak_pemenang(pr, line_no)   # G1-H (X1-02) — pemenang sample pesanan khususnya didahulukan
@@ -1447,14 +1468,12 @@ def isian_order(pre: Dict[str, Any]) -> Dict[str, Any]:
 def _baris_makloon(pr: Dict[str, Any], line_no: int) -> Dict[str, Any]:
     """Baris PR yang masih boleh direalisasikan ke order makloon; selain itu ditolak dengan alasannya."""
     if pr.get("status") not in ("approved", "converted"):
-        raise SourcingError(
-            f"Hanya PR 'approved' yang bisa direalisasikan (status sekarang: {pr.get('status')}).")
+        raise SourcingError(belum_disetujui(pr))
     line = next((it for it in pr["items"] if int(it.get("line_no") or 0) == int(line_no)), None)
     if not line:
         raise SourcingError(f"Baris {line_no} tidak ada pada {pr['number']}.")
     if line.get("fulfillment_mode") != "makloon":
-        raise SourcingError(f"Baris {line_no} ber-mode '{line.get('fulfillment_mode')}' — "
-                            "pakai realisasi ke PO untuk baris pembelian.")
+        raise SourcingError(f"Baris {line_no} dibeli dari pemasok, bukan dikerjakan mitra makloon. Realisasikan ke PO.")
     if float(line["quantity"]) - float(line.get("realized_qty") or 0) <= EPS:
         raise SourcingError(f"Baris {line_no} sudah terealisasi penuh.")
     return line
@@ -1547,13 +1566,14 @@ async def _lahirkan_mko(pr: Dict[str, Any], line: Dict[str, Any], payload: Dict[
             "Output langkah terakhir harus sama dengan produk yang diminta PR "
             f"(baris {line_no}: {line.get('product_name')}).")
 
-    async def _penilai(rencana: Dict[str, Any]) -> float:
-        nilai = await pnm.nilai_order(rencana)
+    async def _penilai(rencana: Dict[str, Any]) -> Dict[str, Any]:
+        harga = await pnm.harga_bahan_order(rencana)
+        nilai = await pnm.nilai_order(rencana, harga)
         hasil = parse_decimal(rencana["steps"][-1].get("expected_output_qty"), 3)
         pesan = await pnm.tinjau(pr, line_no, nilai, await _tercakup(line, hasil), actor, token=token)
         if pesan:
             raise PerluPersetujuan(pesan)
-        return nilai
+        return {"approval_amount": nilai, "material_est_price": harga}   # nilai yang dicakup persetujuan PR-nya
     if not periksa_saja:
         from services import material_reservation_service as _mres
         await _mres.reserve_for_pr(pr_id, actor.get("name", ""))   # W2-REQ-07 — PR lama tanpa reservasi

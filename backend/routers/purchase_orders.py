@@ -22,6 +22,7 @@ from services.badan_permintaan import baca_json
 from services.alokasi_pesanan import kedatangan_berubah  # G5-B — ikatan pesanan yang menunggu barang PO
 # FASE E/F-1 — katalog barang supplier (nama/kode + satuan supplier) untuk baris PO
 from services import supplier_item_service as _sis
+from services.grir_service import po_status_label
 from services.doc_events import catat_dibuat, catat_tingkat, nama_pelaku
 from domain_registry import DomainValidationError
 logger = logging.getLogger(__name__)
@@ -1028,7 +1029,7 @@ async def approve_purchase_order(po_id: str, request: Request) -> Dict[str, Any]
     # PK-47 (PR-15) — penjaga PENUGASAN PT, sama dengan baca/ubah PO: PO PT lain = tidak ada.
     await guard_doc(request, "purchase_orders", po, strict=False, not_found="Purchase Order tidak ditemukan")
     if po.get("status") != "waiting_approval":
-        raise HTTPException(status_code=409, detail=f"PO status '{po.get('status')}' tidak menunggu approval")
+        raise HTTPException(status_code=409, detail=f"{po.get('po_number')} {po_status_label(po.get('status'))}, tidak sedang menunggu persetujuan.")
     await _assert_fresh_decision(po, request)
     required = po.get("required_approval_role")
     # KP-T4 (PR-05) — boleh memutus = izin `purchase_order.approve` + peran tercantum di Aturan Persetujuan untuk
@@ -1111,7 +1112,8 @@ async def approve_purchase_order(po_id: str, request: Request) -> Dict[str, Any]
     # Semua tingkat selesai → PO disetujui penuh.
     updated = await pintu_status.ambil("purchase_orders",
         _cas,
-        {"$set": {"status": "partial" if _ada_diterima(po) else "pending", "approval_status": "approved", "approval_chain": chain,
+        {"$unset": {"isi_berlaku": "", "perubahan_ditolak": ""},
+         "$set": {"status": "partial" if _ada_diterima(po) else "pending", "approval_status": "approved", "approval_chain": chain,
                   "approval_level_current": 0, "budget_check": budget_check,
                   "approved_by": actor["name"], "approved_at": now_iso(), "updated_at": now_iso()},
          "$push": {"timeline": timeline_entry(
@@ -1142,8 +1144,8 @@ async def approve_purchase_order(po_id: str, request: Request) -> Dict[str, Any]
 
 @router.post("/purchase-orders/{po_id}/reject")
 async def reject_purchase_order(po_id: str, request: Request) -> Dict[str, Any]:
-    """Fase 3 — tolak PO yang menunggu approval (role dinamis dari matriks).
-    PO → status 'rejected'; tidak ada inbound task yang dibuat."""
+    """Fase 3 — tolak PO yang menunggu persetujuan (wewenang dari Aturan Persetujuan). Akibatnya di `services/po_penolakan.py`:
+    perubahan yang ditolak mengembalikan PO ke isi yang terakhir disetujui."""
     actor = await current_user(request)
     po = safe_doc(await db.purchase_orders.find_one({"id": po_id}, {"_id": 0}))
     if not po:
@@ -1151,43 +1153,37 @@ async def reject_purchase_order(po_id: str, request: Request) -> Dict[str, Any]:
     # PK-47 (PR-15) — penjaga penugasan PT seperti setuju.
     await guard_doc(request, "purchase_orders", po, strict=False, not_found="Purchase Order tidak ditemukan")
     if po.get("status") != "waiting_approval":
-        raise HTTPException(status_code=409, detail=f"PO status '{po.get('status')}' tidak menunggu approval")
+        raise HTTPException(status_code=409, detail=f"{po.get('po_number')} {po_status_label(po.get('status'))}, tidak sedang menunggu persetujuan.")
     await _assert_po_policy(po, actor, "reject")   # KP-T4 (PR-05) — izin `purchase_order.reject` + Aturan Persetujuan
     body = await baca_json(request) or {}
     reason = (body or {}).get("reason", "")
     await _assert_fresh_decision(po, request, body)
-    # P20 DOC-03 — CAS: tolak vs setujui bersamaan / sesudah amandemen → keputusan basi 409.
-    _rcas = {"id": po_id, "status": "waiting_approval"}
-    if "approval_level_current" in po:
-        _rcas["approval_level_current"] = po["approval_level_current"]
-    if "version" in po:
-        _rcas["version"] = po["version"]
-    updated = await pintu_status.ambil("purchase_orders",
-        _rcas,
-        {"$set": {"status": "rejected", "approval_status": "rejected",
-                  "rejected_by": actor["name"], "rejection_reason": reason,
-                  "rejected_at": now_iso(), "updated_at": now_iso()},
-         "$push": {"timeline": timeline_entry("rejected", "Ditolak", actor["name"], reason)}},
-        aktor=actor, catatan=reason
-    )
-    if not updated:
-        raise HTTPException(status_code=409, detail="PO baru saja disetujui/berubah oleh pihak lain. Muat ulang.")
+    from services import po_penolakan
+    updated = await po_penolakan.tolak(po, actor, reason)
     await audit(actor["name"], "po_rejected", "purchase_order", po_id,
-                {"po_number": po.get("po_number"), "reason": reason})
-    try:   # Audit UI tahap 2 (G4-12) — PO ditolak → realisasi PR dilepas (idempoten)
-        from services import pr_sourcing_service as prs
-        await prs.release_po_realizations(po_id, actor_name=actor["name"], reason=reason, event="ditolak")
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("[reject_po] PR tidak dilepas: %s", exc)
-    from services.special_order_perkiraan import segarkan_dokumen
-    await segarkan_dokumen(updated)   # G6-A — perkiraan pesanan khususnya dihitung ulang saat itu juga
-    await kedatangan_berubah(updated)   # G5-B — PO yang diubah lalu ditolak: janji ke pesanan yang menunggu gugur
+                {"po_number": po.get("po_number"), "reason": reason, "hasil": updated["hasil_penolakan"], "status": updated["status"]})
     try:
         from services.notification_service import resolve_action
         await resolve_action("po_approve", po_id, outcome="ditolak", actor=actor["name"])
     except Exception as exc:  # noqa: BLE001
         logger.warning("[reject_purchase_order] efek samping gagal diabaikan: %s", exc)  # KN-C10
-    return safe_doc(updated)
+    return updated
+
+
+@router.post("/purchase-orders/{po_id}/lanjutkan-ditolak")
+async def continue_rejected_purchase_order(po_id: str, request: Request) -> Dict[str, Any]:
+    """G1-H — PO yang ditolak padahal barangnya sudah diterima: kembali ke isi yang terakhir disetujui, atau ditutup sebatas yang
+    sudah diterima bila belum pernah disetujui atau sisanya sudah dibeli lewat dokumen lain."""
+    actor = await require_permission(request, "purchase_order", "update")
+    po = safe_doc(await db.purchase_orders.find_one({"id": po_id}, {"_id": 0}))
+    if not po:
+        raise HTTPException(status_code=404, detail="Purchase Order tidak ditemukan")
+    await guard_doc(request, "purchase_orders", po, strict=False, not_found="Purchase Order tidak ditemukan")
+    from services import po_penolakan
+    updated = await po_penolakan.lanjutkan(po, actor)
+    await audit(actor["name"], "po_rejected_continued", "purchase_order", po_id,
+                {"po_number": po.get("po_number"), "hasil": updated["hasil_penolakan"], "status": updated["status"]})
+    return updated
 
 
 @router.get("/purchase-orders/{po_id}/order-references/{file_id}")

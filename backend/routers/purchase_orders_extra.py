@@ -19,6 +19,7 @@ from schemas import POPaymentCreate, POCloseRequest, BlanketPOCreate, CallOffCre
 from services import blanket_po_service
 from services.alokasi_pesanan import kedatangan_berubah
 from services.book_date import umur_hari
+from services.grir_service import po_status_label
 from routers.purchase_orders import _po_financials, _create_po_core, AP_LIABILITY_STATUSES
 
 router = APIRouter(prefix="/api")
@@ -135,10 +136,12 @@ async def close_purchase_order_short(po_id: str, payload: POCloseRequest, reques
     return await short_close_po(po, actor, payload.reason)
 
 
-async def short_close_po(po: Dict[str, Any], actor: Dict[str, Any], reason: str) -> Dict[str, Any]:
+async def short_close_po(po: Dict[str, Any], actor: Dict[str, Any], reason: str, *, syarat: Dict[str, Any] | None = None,
+                         isian: Dict[str, Any] | None = None, judul: str = "Ditutup-kurang") -> Dict[str, Any]:
+    """`syarat` + `isian` + `judul`: penutupan sebagai akibat keputusan lain (PO ditolak padahal barangnya sudah datang)."""
     po_id = po["id"]
-    if po.get("status") not in ("receiving", "partial", "pending"):
-        raise HTTPException(status_code=400, detail=f"PO status '{po.get('status')}' tidak bisa ditutup-kurang")
+    if not syarat and po.get("status") not in ("receiving", "partial", "pending"):
+        raise HTTPException(status_code=400, detail=f"PO yang sudah {po_status_label(po.get('status'))} tidak bisa ditutup-kurang")
     # KN-E06 — tugas yang sedang dihitung GRN tidak boleh dibatalkan diam-diam (GRN macet di closing).
     held = await db.wms_tasks.find_one({"po_id": po_id, "grn_active_id": {"$nin": [None, ""]},
                                         "status": {"$nin": ["completed", "cancelled"]}},
@@ -149,11 +152,11 @@ async def short_close_po(po: Dict[str, Any], actor: Dict[str, Any], reason: str)
             "Tutup atau batalkan kedatangan itu dulu."))
     # INV-ATOMIC-01 — CAS: prasyarat status di tulisan induk; task gudang menyusul idempoten ($nin).
     updated = await pintu_status.ambil("purchase_orders",
-        {"id": po_id, "status": {"$in": ["receiving", "partial", "pending"]}},
-        {"$set": {"status": "closed_short", "close_reason": reason,
+        {"id": po_id, "status": {"$in": ["receiving", "partial", "pending"]}, **(syarat or {})},
+        {"$set": {"status": "closed_short", "close_reason": reason, **(isian or {}),
                   "closed_by": actor["name"], "closed_at": now_iso(), "updated_at": now_iso()},
          "$push": {"timeline": timeline_entry(
-             "closed_short", "Ditutup-kurang", actor["name"], reason or "")}},
+             "closed_short", judul, actor["name"], reason or "")}},
         aktor=actor, catatan=reason)
     if not updated:
         raise HTTPException(status_code=409, detail="PO sudah berubah status oleh proses lain. Muat ulang layar.")
@@ -274,7 +277,7 @@ async def cancel_purchase_order(po_id: str, request: Request) -> Dict[str, Any]:
     po = await owner_scope.ambil_dokumen(request, "purchase_orders", po_id, tidak_ada="Purchase Order tidak ditemukan")
 
     if po["status"] not in ["pending", "receiving", "waiting_approval"]:
-        raise HTTPException(status_code=400, detail=f"PO dengan status {po['status']} tidak bisa dibatalkan")
+        raise HTTPException(status_code=400, detail=f"PO yang sudah {po_status_label(po['status'])} tidak bisa dibatalkan")
 
     # KN-E06 — tugas yang sedang dihitung GRN tidak boleh dibatalkan diam-diam (GRN macet di closing).
     held = await db.wms_tasks.find_one({"po_id": po_id, "grn_active_id": {"$nin": [None, ""]},

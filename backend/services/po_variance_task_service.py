@@ -171,6 +171,13 @@ async def decide(task_id: str, decision: str, reason: str, actor: Dict[str, Any]
     return safe_doc(await db.po_variance_tasks.find_one({"id": task_id}, {"_id": 0}))
 
 
+async def buka_lagi(po_id: str, alasan: str) -> int:
+    """G1-H — perubahan PO yang seharusnya menutup selisih ini ditolak: selisihnya masih ada, jadi tugasnya diputuskan lagi."""
+    r = await db.po_variance_tasks.update_many({"po_id": po_id, "status": "pending_amendment"}, {
+        "$set": {"status": "open", "amendment_rejected_reason": alasan, "updated_at": now_iso()}, "$unset": {"decision": "", "decision_label": "", "follow_up": ""}})
+    return r.modified_count
+
+
 async def close_amendment_tasks(po_id: str, actor_name: str) -> int:
     """G3 V3-PO-03 — tugas `pending_amendment` selesai HANYA bila PO sudah disetujui (bukan
     menunggu approval) DAN qty baris tugas itu kini = qty diterima (selisih benar-benar ditutup).

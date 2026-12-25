@@ -16,6 +16,7 @@ import { can } from "../../../config/roles";
 import { useDaftarLanjut } from "../../../hooks/useKatalog";
 import { notifySuccess } from "../../../utils/feedback";
 import { results, subscribe } from "../../../utils/offlineQueue";
+import KembalikanRetur from "../returns/KembalikanRetur";
 import MobileReturnQc2Bar from "./returns/MobileReturnQc2Bar";
 import FilterSelect from "../../../components/FilterSelect";
 import PosisiRetur, { PILIHAN_POSISI, PosisiSel } from "../../../components/PosisiRetur";   // G4-B — barangnya sekarang di mana
@@ -72,6 +73,7 @@ export function MobileReturns({ user, initialOrder = null, focusId = null }) {
         <div className="flex justify-between border-t border-[#EFF0F2] pt-1 font-bold"><span>Total</span><span className="tabular-nums">{returnValueText(sel)}</span></div>
       </div>
       <PosisiRetur posisi={sel.posisi} />
+      {sel.flow !== "qc2" && <KembalikanRetur hp ret={sel} user={user} onSelesai={load} testId="m-return-send-back" />}
       <InfoPengajuan ret={sel} />
       {sel.flow === "qc2" && <MobileReturnQc2Bar ret={sel} onChanged={load} />}
       <MobileReturnActions ret={sel} onChanged={load} />

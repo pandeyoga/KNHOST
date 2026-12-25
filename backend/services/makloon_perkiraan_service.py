@@ -101,9 +101,10 @@ async def _jasa_sisa(langkah: List[Dict[str, Any]], k: int, qty: float, entity_i
 
 async def biaya_per_satuan(product_id: str, qty: float, *, entity_id: str, kontrak_pilihan: str = "") -> Dict[str, Any]:
     """G1-H (X1-04) — perkiraan biaya makloon per satuan jadi untuk `qty` hasil: bahan (qty bahan rencana order × biaya
-    rata-rata stok bahan, atau harga pokoknya) dan jasa (tarif kontrak tiap langkah; borongan dibagi `qty`).
-    `kurang` = bagian yang belum bisa dihitung beserta alasannya; bagian itu None, tidak pernah nol diam-diam."""
-    from services import costing_service as cost
+    bahan menurut `hpp_perkiraan.biaya`) dan jasa (tarif kontrak tiap langkah; borongan dibagi `qty`).
+    `kurang` = bagian yang belum bisa dihitung beserta alasannya; bagian itu None, tidak pernah nol diam-diam.
+    `perkiraan` = harga bahannya dari HPP perkiraan; `tanpa_harga` = id bahan yang belum punya harga."""
+    from services import hpp_perkiraan as hpp
     from services import product_route_service as prs
     plan = await prs.plan_makloon(product_id, qty, entity_id, kontrak_pilihan)
     if not plan.get("ready"):
@@ -117,11 +118,13 @@ async def biaya_per_satuan(product_id: str, qty: float, *, entity_id: str, kontr
     tanpa = [str(lg["tahap"] or lg["seq"]) for lg in r["langkah"] if not lg["_fx"].get("contract")]
     if jasa is None or tanpa:
         kurang.append(f"tarif {', '.join(tanpa)} belum ada di kontrak" if tanpa else "tarif kontrak belum bisa dihitung")
-    wac = float((await cost.wac_for_product(p["material_product_id"], entity_id)).get("wac") or 0)
-    if wac <= 0:
-        kurang.append(f"harga pokok bahan {p.get('material_sku') or p.get('material_name') or ''} belum ada".replace("  ", " "))
-    return {"bahan": _r(wac * float(p["material_qty"]) / qty) if wac > 0 else None,
-            "jasa": _r(jasa / qty) if jasa is not None and not (tanpa and jasa <= 0) else None, "kurang": kurang}
+    bahan = await hpp.biaya(p["material_product_id"], entity_id)
+    sebutan = p.get("material_sku") or p.get("material_name") or ""
+    if bahan["harga"] <= 0:
+        kurang.append(f"harga pokok bahan {sebutan} belum ada, isi HPP perkiraannya di Master Produk".replace("  ", " "))
+    return {"bahan": _r(bahan["harga"] * float(p["material_qty"]) / qty) if bahan["harga"] > 0 else None,
+            "jasa": _r(jasa / qty) if jasa is not None and not (tanpa and jasa <= 0) else None, "kurang": kurang,
+            "perkiraan": sebutan if bahan["sumber"] == "perkiraan" else "", "tanpa_harga": "" if bahan["harga"] > 0 else p["material_product_id"]}
 
 
 async def _harga_po(rows: List[Dict[str, Any]]) -> Dict[tuple, float]:

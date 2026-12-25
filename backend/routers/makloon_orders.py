@@ -19,6 +19,7 @@ from schemas import (
 )
 from services import contract_service as cs
 from services import makloon_claim_service as mclaim
+from services import makloon_persetujuan as mpj
 from services import master_registry as mreg
 from services.lingkup_gudang import pt_isian   # G3-A
 from services.makloon_order_service import (
@@ -130,7 +131,8 @@ async def create_order(payload: MakloonOrderCreate, request: Request) -> Dict[st
     # HTTP. Router tinggal mencatat jejak auditnya setelah SPK lahir.
     # G2-E (O11-3) — menyimpang dari rantai artikel (mode PT `block`) butuh izin khusus; dibaca dari izin aktor.
     order = await create_makloon_order(data, entity_id=entity_id, actor_name=actor.get("name", ""),
-                                       can_deviate=await has_permission(actor, "makloon_order", "deviate_route"))
+                                       can_deviate=await has_permission(actor, "makloon_order", "deviate_route"),
+                                       penilai=mpj.penilai_wizard(actor))   # G1-H — batas persetujuan yang sama dengan PR
     for i, s in enumerate(data.get("steps") or [], start=1):
         if float(s.get("yield_factor") or 0) > 0:
             await audit(actor.get("name", ""), "makloon_yield_override", "makloon_order",
@@ -328,7 +330,34 @@ async def get_order(mko_id: str, request: Request) -> Dict[str, Any]:
     editable = await has_permission(actor, "vendor_bill", "create")
     for s in data.get("steps") or []:
         s["service_value_editable"] = editable
+    data["approval"] = await mpj.keputusan(data, actor)   # G1-H — tombol putusan atau siapa yang ditunggu
     return await _dengan_peringatan(data, actor)
+
+
+class OrderDecisionIn(BaseModel):
+    notes: str = Field("", max_length=500)
+
+
+async def _putuskan(putusan, mko_id: str, payload: OrderDecisionIn, request: Request, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Jenjang, aturan dua orang, jejak, dan audit ada di `services/makloon_persetujuan.py`."""
+    await _assert_access(mko_id, await entity_ctx(request))
+    order = await putusan(mko_id, actor, payload.notes.strip())
+    order["approval"] = await mpj.keputusan(order, actor)
+    return order
+
+
+@router.post("/makloon-orders/{mko_id}/approve")
+async def approve_order(mko_id: str, request: Request, payload: OrderDecisionIn = OrderDecisionIn()) -> Dict[str, Any]:
+    """G1-H — setujui order makloon (atau perubahan nilainya) yang melewati batas; jenjangnya sama dengan permintaan pembelian."""
+    actor = await require_permission(request, "purchase_requisition", "approve")
+    return await _putuskan(mpj.setujui, mko_id, payload, request, actor)
+
+
+@router.post("/makloon-orders/{mko_id}/reject")
+async def reject_order(mko_id: str, payload: OrderDecisionIn, request: Request) -> Dict[str, Any]:
+    """G1-H — tolak: order baru dibatalkan, perubahan pada order berjalan dikembalikan."""
+    actor = await require_permission(request, "purchase_requisition", "reject")
+    return await _putuskan(mpj.tolak, mko_id, payload, request, actor)
 
 
 @router.get("/makloon-orders/{mko_id}/shipments")

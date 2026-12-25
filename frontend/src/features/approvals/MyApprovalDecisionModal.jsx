@@ -15,11 +15,14 @@ import FormModal from "../../components/FormModal";
 import { formatCurrency } from "../../utils/formatters";
 import { REASON_MIN_LENGTH } from "../../services/confirmService";
 import {
-  apiErr, approveMakloonClaim, approvePr, approveSpec, rejectMakloonClaim, rejectPr, rejectSpec,
+  apiErr, approveMakloonClaim, approveMakloonOrder, approvePr, approveSpec, kabarOrder, rejectMakloonClaim, rejectMakloonOrder, rejectPr, rejectSpec,
 } from "./approvalsMatrixApi";
 import { STAGE_META } from "./myApprovalsParts";
 import { kabarSetujuPr } from "../purchasing/prConstants";
 import KodeSkuAcc, { bolehAccSku, skuKirimAcc } from "../rnd/KodeSkuAcc";
+
+/** G1-H — order makloon diputus di tahap yang sama dengan permintaan pembelian, lewat pintunya sendiri. */
+const orderMakloon = (item) => item.stage === "purchase_request" && item.doc_type === "makloon_order";
 
 async function send(item, action, form) {
   const approve = action === "approve";
@@ -27,6 +30,9 @@ async function send(item, action, form) {
     return approve
       ? approveSpec(item.id, { sku: skuKirimAcc(item.kode_sku, form.sku), name: form.name.trim(), note: form.note })
       : rejectSpec(item.id, { reason: form.reason });
+  }
+  if (orderMakloon(item)) {
+    return approve ? approveMakloonOrder(item.id, { notes: form.note }) : rejectMakloonOrder(item.id, { notes: form.reason });
   }
   if (item.stage === "purchase_request") {
     return approve ? approvePr(item.id, { notes: form.note }) : rejectPr(item.id, { notes: form.reason });
@@ -63,7 +69,7 @@ export default function MyApprovalDecisionModal({ modal, requesterText = (v) => 
     try {
       const hasil = await send(item, modal.action, form);
       const bertingkat = approve && item.stage === "purchase_request" && hasil?.status === "pending_approval";   // G1-H — tingkat berikutnya masih menunggu
-      onDone?.(bertingkat ? kabarSetujuPr(hasil) : `${item.number} — ${approve ? "disetujui" : "ditolak"}.`);
+      onDone?.(orderMakloon(item) ? kabarOrder(hasil) : bertingkat ? kabarSetujuPr(hasil) : `${item.number} — ${approve ? "disetujui" : "ditolak"}.`);
     } catch (e) {
       setError(apiErr(e, "Keputusan gagal disimpan."));
       onFailed?.(e);   // opsional: pemanggil (Meja MD) memuat ulang daftar — dokumen bisa sudah diputus orang lain
@@ -73,7 +79,7 @@ export default function MyApprovalDecisionModal({ modal, requesterText = (v) => 
   return (
     <FormModal open onClose={onClose} size="sm" busy={busy} error={error} testId="my-approvals-modal"
       icon={approve ? Check : X}
-      title={`${approve ? "Setujui" : "Tolak"} ${STAGE_META[item.stage]?.label || ""} · ${item.number}`}
+      title={`${approve ? "Setujui" : "Tolak"} ${orderMakloon(item) ? item.doc_label : STAGE_META[item.stage]?.label || ""} · ${item.number}`}
       subtitle={`${item.title || ""}${item.amount ? ` · ${formatCurrency(item.amount)}` : ""} · diajukan ${requesterText(item.requester)}`}
       onSubmit={submit} submitDisabled={!canSubmit} submitLabel={approve ? "Setujui" : "Tolak"}
       submitTestId="my-approvals-modal-submit">

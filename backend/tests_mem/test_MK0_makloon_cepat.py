@@ -16,6 +16,7 @@ from typing import Any, Dict
 import pytest
 
 from core_utils import now_iso
+from pembantu_batas import order_tanpa_batas
 
 KSC = "ent_ksc"
 ROOT = Path(__file__).resolve().parents[2]
@@ -273,6 +274,7 @@ async def buat_spk(klien, h, d, *, material, qty, steps, unit="kg", **lain):
         "length_remaining": float(qty), "unit_cost": 40_000.0, "base_unit_cost": 40_000.0, "grade": "A",
         "lot": f"LOT-{rid[-6:]}", "created_at": now_iso()})
     await rebuild_balance(material, d["wh"], KSC)
+    await order_tanpa_batas()
     r = await klien.post("/api/makloon-orders", headers=h, json={
         "mode": "process_only", "material_product_id": material, "material_qty": qty, "material_unit": unit,
         "from_warehouse_id": d["wh"], "target_warehouse_id": d["wh"], "manual_material_reason": "uji MK-0",

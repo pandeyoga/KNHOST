@@ -27,6 +27,7 @@ from core_utils import now_iso, safe_doc, DEFAULT_ENTITY_ID, timeline_entry
 from services import doc_refs_service as _refs   # INV-REF-04 — sapu tautan sebelum hapus
 from services import po_persetujuan   # G1-H — penilai yang sama dengan PO baru
 from services.config_service import compute_order_pricing
+from services.grir_service import po_status_label
 from services.supplier_service import ppn_mode_of   # PB-01 — harga termasuk/belum termasuk PPN
 
 AMENDABLE_STATUSES = {"waiting_approval", "pending", "receiving", "partial"}
@@ -229,7 +230,7 @@ async def amend_po(po_id: str, payload, actor: Dict[str, Any]) -> Dict[str, Any]
     if not po:
         raise HTTPException(status_code=404, detail="Purchase Order tidak ditemukan")
     if po.get("status") not in AMENDABLE_STATUSES:
-        raise HTTPException(status_code=400, detail=f"PO status '{po.get('status')}' tidak bisa diamandemen.")
+        raise HTTPException(status_code=400, detail=f"{po.get('po_number')} {po_status_label(po.get('status'))}, jadi isinya tidak bisa diubah.")
 
     entity_id = po.get("entity_id") or DEFAULT_ENTITY_ID
     old_items = po.get("items", [])
@@ -320,7 +321,11 @@ async def amend_po(po_id: str, payload, actor: Dict[str, Any]) -> Dict[str, Any]
         **({"perkiraan_selesai": "", "perkiraan_sebab": sebab_mundur or "lain", "perkiraan_alasan": reason, "perkiraan_at": now_iso()}
            if new_eta != (po.get("expected_delivery_date") or "") else {}),
     }
-    note = f"{reason} · {len(changes)} perubahan"
+    lebih = appr["lebih_kontrak"]
+    if lebih:   # G1-H — uraian yang sama dengan call-off baru yang berlebih (`create_call_off`)
+        alasan_harga = (po.get("call_off_note") or "").split("over-call:")[0].rstrip("; ")
+        update["call_off_note"] = "; ".join(x for x in (alasan_harga, "over-call: " + "; ".join(lebih)) if x)
+    note = f"{reason} · {len(changes)} perubahan" + (" · melewati sisa kontrak" if lebih else "")
     tl = timeline_entry("amended", f"PO diamandemen → v{new_version}", amendment["amended_by"],
                         f"{note} · perlu persetujuan ulang" if needs_approval else note)
     # P20 DOC-03 — CAS: amandemen atas PO yang baru saja disetujui/ditolak/diubah pihak lain ditolak 409.
@@ -328,8 +333,10 @@ async def amend_po(po_id: str, payload, actor: Dict[str, Any]) -> Dict[str, Any]
     if "approval_level_current" in po:
         _cas["approval_level_current"] = po["approval_level_current"]
     from services import special_order_beli as _odb
+    simpan = po_persetujuan.salinan_berlaku(po, needs_approval)   # menolak perubahan = kembali persis ke isi ini
     async with _odb.ditulis_langsung({**po, **update}, lama=po, over_reason=payload.over_reason, supplier_reason=reason, actor=actor) as khusus:
-        res = await pintu_status.tulis("purchase_orders", _cas, {"$set": {**update, **khusus}, "$push": {"amendments": amendment, "timeline": tl}},
+        res = await pintu_status.tulis("purchase_orders", _cas, {"$unset": simpan.pop("$unset"), "$set": {**update, **simpan, **khusus},
+                                                                 "$push": {"amendments": amendment, "timeline": tl}},
                                        aktor=actor, catatan=f"PO diubah: {reason}")
         if not res.modified_count:
             raise HTTPException(status_code=409, detail="PO baru saja disetujui/berubah oleh pihak lain. Muat ulang lalu ulangi amandemen.")

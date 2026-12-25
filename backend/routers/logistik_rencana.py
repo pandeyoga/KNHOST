@@ -14,7 +14,7 @@ from dependencies import audit, require_permission
 from entity_scope import cakupan_daftar, entity_ctx, pastikan_akses
 from pagination import envelope, get_page_params
 from schemas_kirim import AlasanIn, BerangkatIn, EkspedisiIn, PerjalananIn, TerbitSJIn, TetapkanIn
-from services import (batal_sj, ekspedisi_service, jemput_retur, kendaraan_service, owner_scope, papan_kirim, perjalanan_service,
+from services import (batal_sj, ekspedisi_service, jemput_niat, jemput_retur, kendaraan_service, owner_scope, papan_kirim, perjalanan_service,
                       rencana_ubah, terbit_sj)
 from services.lingkup_gudang import boleh_di_gudang, wajib_di_gudang
 
@@ -213,8 +213,21 @@ async def hasil_jemput(perjalanan_id: str, return_id: str, request: Request, has
     p = await _perjalanan_petugas(perjalanan_id, request, actor)
     foto = await perjalanan_service.simpan_foto(p, file.filename or "foto.jpg", file.content_type or "", await file.read(), actor,
                                                 kind="jemput", note="Foto jemput retur") if file is not None and hasil == "dibawa" else None
-    await jemput_retur.catat_hasil(p, return_id, hasil, catatan, foto, actor)
+    await jemput_niat.catat_hasil(p, return_id, hasil, catatan, foto, actor)
     await audit(actor["name"], f"return_pickup_{hasil}", "sales_return", return_id, {"perjalanan": p["number"]}, reason=catatan)
+    return await perjalanan_service.rinci(perjalanan_id)
+
+
+@router.post("/perjalanan/{perjalanan_id}/jemput/{return_id}/kembalikan")
+async def kembalikan_jemput(perjalanan_id: str, return_id: str, request: Request, catatan: str = Form(""),
+                            file: Optional[UploadFile] = File(None)) -> Dict[str, Any]:
+    """Retur yang ditolak selagi barangnya di truk: sopir menyerahkannya lagi ke pelanggan (berfoto), juga sesudah perjalanannya selesai."""
+    actor = await require_permission(request, "logistics", "update")
+    p = await _perjalanan_petugas(perjalanan_id, request, actor)
+    foto = await perjalanan_service.simpan_foto(p, file.filename or "foto.jpg", file.content_type or "", await file.read(), actor,
+                                                kind="jemput", note="Foto retur dikembalikan") if file is not None else None
+    hasil = await jemput_niat.kembalikan(return_id, actor, catatan=catatan, foto=foto, p=p)
+    await audit(actor["name"], "return_goods_sent_back", "sales_return", return_id, {"perjalanan": p["number"], "surat_jalan": hasil["shipment_no"]}, reason=catatan)
     return await perjalanan_service.rinci(perjalanan_id)
 
 

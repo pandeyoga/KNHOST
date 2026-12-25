@@ -235,3 +235,19 @@ async def test_po_yang_tercatat_separuh_dituntaskan_penyapu(klien, kepala_admin,
     doc, = kini["fulfillment"][od["items"][0]["id"]]["docs"]
     assert (kini["status"], doc["quantity"], doc["supplier_deviation"]["reason"]) == ("in_production", 100, "pemenang kehabisan benang")
     assert (await niat.sapu())["pesanan_khusus_disamakan"] == 0
+
+
+async def test_po_diubah_membeli_lebih_lalu_ditolak(klien, kepala_admin, db, d):  # noqa: F811
+    """Menolak perubahan PO mengembalikan juga hitungan di pesanan khususnya: jumlah tercatat, sisa beli, dan izin membeli lebih."""
+    from test_GB_G1H_persetujuan import JT, _aturan
+    await _aturan("purchase_order", (5 * JT, None))
+    od, v = await _pesanan(klien, kepala_admin, db, d)
+    assert (await _ketik(klien, kepala_admin, d, v, 60)).status_code == 200
+    po, = await po_hidup(db, v)
+    r = await ubah_jumlah_po(klien, kepala_admin, {**po, "items": [{**po["items"][0], "price": 60000}]}, 120, over_reason=ALASAN)
+    assert r.status_code == 200 and r.json()["status"] == "waiting_approval" and await _tercatat(db, od) == [120], r.text
+    r = await klien.post(f"/api/purchase-orders/{po['id']}/reject", headers=kepala_admin, json={"reason": "kemahalan"})
+    assert r.status_code == 200 and r.json()["hasil_penolakan"] == "dikembalikan", r.text
+    kini, n = await db.purchase_orders.find_one({"id": po["id"]}), await _barang(klien, kepala_admin, od)
+    assert (kini["items"][0]["quantity"], kini.get("over_need") or [], kini["tautan_tuntas"]) == (60, [], True)
+    assert (await _tercatat(db, od), n["sisa_beli"], n["belum_diminta"], n["lebih"]) == ([60], 40, 40, 0)
