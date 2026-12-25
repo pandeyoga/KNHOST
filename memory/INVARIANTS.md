@@ -280,6 +280,7 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
 - **INV-TAX-OUT-02 — PPN faktur terbit tiap pesanan, dikurangi dokumen returnya, sama dengan PPN nilai sesudah koreksi** (G6-B putaran 5),
   atau selisihnya persis tertulis di tanda `perlu_diganti`. Pemeriksa: `scripts/verify_data_integrity.py`; pintu
   `services/faktur_koreksi.py`. Uji: `tests_mem/test_GB_G6-B_ppn_faktur.py`.
+  Nota yang dibatalkan tidak punya dokumen pajak hidup: drafnya ikut batal, yang sudah terbit ditandai "Perlu dibatalkan" (P2-C).
 - **INV-PESANAN-TUNTAS-01 — pintu yang membaca harga atau jumlah pesanan menuntaskan dulu koreksi yang menggantung** (G6-B putaran 5) lewat
   `services/pesanan_tuntas.py` (`kunci_pesanan`). Uji `tests_mem/test_GB_G6-B_menggantung.py` memindai kode dan merah bila ada pintu yang
   melewatinya.
@@ -316,5 +317,5 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   `roll_state.transition`. Lepasnya lewat retur itu sendiri: dibatalkan, ditolak pemasok lalu barang kembali, atau sisa roll yang diretur
   sebagian. Penjaga: `verify_roll_status_writer.py`, `test_GB_P2-A_roll_dipegang.py`.
 - **INV-BARIS-01 — barang yang sama di dua baris pesanan dihitung per baris.** Kirim, tagih, jurnal, dan pajak memakai tanda baris (`line_id`), bukan
-  hanya `product_id`. Porsi satu kiriman lewat `porsi_kiriman`. Pemeriksa: `scripts/guardrails/verify_baris_pesanan.py`. Uji:
-  `tests_mem/test_GB_P1-G_baris_kembar.py`.
+  hanya `product_id`. Porsi satu kiriman lewat `porsi_kiriman`. Berlaku juga untuk nota kredit retur, pengganti retur, dan harga khusus.
+  Pemeriksa: `scripts/guardrails/verify_baris_pesanan.py`. Uji: `test_GB_P1-G_baris_kembar.py`, `test_GB_P2-C_baris_retur.py`.

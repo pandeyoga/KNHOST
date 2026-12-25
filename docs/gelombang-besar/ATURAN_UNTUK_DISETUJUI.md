@@ -21,6 +21,8 @@ Catatan lengkap: `LOG.md` dan `KEPUTUSAN.md`.
 | 11 | Ongkir belum ditagihkan ke pelanggan | Menunggu jawaban PPN ongkir dari konsultan pajak | Pengaturan per PT |
 | 27 | Pembayaran ke pemasok tidak bisa dibatalkan bila kelebihannya sudah dipakai sebagai uang muka | Pemakaiannya dibatalkan dulu; layar menyebut dokumennya | Kode |
 | 28 | Retur sebelum barangnya ditagih pemasok tidak bisa dipakai sebagai potongan kontrabon | Jumlahnya sudah dikurangkan dari tagihan, jadi potongannya akan dobel | Kode |
+| 30 | Pembalikan retur ditolak bila saldo pelanggan dari retur itu sudah dipakai | Pemakaiannya dibatalkan dulu, supaya saldo pelanggan tidak minus | Kode |
+| 31 | Diskon sebagai ganti retur paling banyak senilai barang yang diretur, sebelum PPN | Diskon yang lebih besar ditolak | Kode |
 
 ## Stok dan pengiriman
 
@@ -57,3 +59,5 @@ Catatan lengkap: `LOG.md` dan `KEPUTUSAN.md`.
 | Alasan saat melepas barang Keep | Tidak wajib |
 | Pesanan khusus dan kiriman milik sales lain di PT yang sama | Terlihat |
 | PPN atas ongkir, faktur pajak sesudah harga dikoreksi | Menunggu konsultan pajak |
+| Ongkir pelanggan bila returnya ditolak sesudah barang dikirim | Dibiarkan terbuka, tidak ditagih otomatis |
+| Uang bulan yang sudah ditutup lalu dibatalkan | Pembaliknya bertanggal hari ini; laporan bulan lama tidak berubah, tetapi daftar kas bulan lama ikut berubah |

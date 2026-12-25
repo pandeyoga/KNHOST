@@ -64,4 +64,4 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | R1–R3 | Tinjauan bebas versi gabungan: uang; stok dan pembelian; retur | R1 selesai (17 temuan → P1-F); R2 selesai (6 temuan → P1-G, P1-B, P1-C); R3 selesai (13 + 10 temuan → P2-A, P2-B, P2-C) | |
 | P2-A | Retur beli dan uang pemasok: potongan sekali, roll ditahan sejak disetujui, tolak retur tahan server mati | tergabung | [P2-A](hasil/P2-A.md) |
 | P2-B | Pesanan ke gudang, terima pindah gudang, dan saldo stok: lengkap walau server mati atau dua orang bersamaan | jalan | |
-| P2-C | Retur penjualan: saldo pelanggan, harga per baris, dokumen pajak, ongkir, roll hilang yang ketemu | jalan | |
+| P2-C | Retur penjualan: saldo pelanggan, harga per baris, dokumen pajak, ongkir, roll hilang yang ketemu | tergabung | [P2-C](hasil/P2-C.md) |

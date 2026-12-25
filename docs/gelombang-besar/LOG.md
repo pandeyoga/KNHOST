@@ -318,6 +318,9 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 25 Des · P2-A digabung. Roll retur lewat pemasok ditahan sejak disetujui; retur sebelum barang ditagih tidak bisa menjadi potongan kontrabon;
   retur yang disetujui tetapi belum dikirim bisa dibatalkan supaya rollnya lepas. Potong contoh MD Quality ikut menghormati tahanannya.
 - 25 Des · Perubahan PO dan PO yang ditolak kini memakai toleransi satuan PT dokumennya (dulu nilai grup), ditemukan uji server penuh.
+- 25 Des · P2-C digabung. Pembatalan uang bulan yang sudah ditutup: pembaliknya bertanggal hari ini di semua pintu kas (sudah begitu sejak dulu);
+  daftar kas bulan lama ikut berubah, buku besarnya tidak. Dibiarkan sama di semua pintu sampai pemilik memutuskan lain.
+- 25 Des · Diskon pengganti retur dibatasi nilai barang yang diretur sebelum PPN.
 
 ## Temuan di luar unit
 
