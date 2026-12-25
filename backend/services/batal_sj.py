@@ -25,7 +25,7 @@ from services import outbound_task_state as ots
 from services import pintu_status
 from services import rencana_kirim as rk
 from services.doc_events import catat_di_pesanan
-from services.kunci_pesanan import kunci_pesanan
+from services.pesanan_tuntas import kunci_pesanan
 
 JENIS = "batal_sj"
 MATI = ("cancelled", "void")
@@ -115,7 +115,6 @@ async def _piutang_sj(baris: List[Dict[str, Any]]) -> float:
 async def batalkan(shipment_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     """Batalkan satu NOMOR surat jalan (semua baris barangnya). → `{shipment_no, order_id, baris, qty}`."""
     from input_rules import require_reason
-    from services import amendment_service
     from services import niat as _niat
     alasan = require_reason(alasan, label="Alasan membatalkan surat jalan")
     satu = await db.shipments.find_one({"id": shipment_id or "__none__"}, {"_id": 0, "order_id": 1, "shipment_no": 1})
@@ -127,7 +126,6 @@ async def batalkan(shipment_id: str, alasan: str, actor: Dict[str, Any]) -> Dict
                                                   "gl_status": {"$in": ["pending", "failed"]}}, {"_id": 0, "id": 1})
         if terhenti:   # kunci pesanan di tangan: proses sebelumnya sudah mati, yang itu diteruskan
             return await _niat.lanjutkan(terhenti["id"], actor, paksa=True)
-        await amendment_service.tolak_bila_belum_tuntas(order_id)
         baris = await _baris(order_id, nomor)
         if not baris:
             raise rk.galat("SUDAH_BATAL", f"{nomor} sudah dibatalkan.", 409)
@@ -276,13 +274,7 @@ async def _balik_uang(order_id: str, baris: List[Dict[str, Any]], n: Dict[str, A
             source_type=gl.jenis_pembalik("shipment_revenue"), source_id=s["id"], field="batal_gl_status", raise_on_fail=True)
         await db.shipments.update_one({"id": s["id"]}, {"$set": {"gl_status": "not_required", "gl_error": "", "billing_status": "done"}})
     # uang muka yang sudah dipindah ke piutang kini melebihi piutangnya → selisihnya kembali jadi uang muka
-    order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or {}
-    piutang = max(0.0, (await gl.order_revenue_recognized(order_id, order))["ar"] - gl.order_direct_ar_paid(order))
-    lebih = round(await gl.order_advance_reclassed(order_id) - min(gl.order_advance_total(order), piutang), 2)
-    if lebih > EPS:
-        await gl.post_durable(
-            "shipments", baris[0]["id"], lambda: gl.post_advance_reclass_reversal(order, n["id"], lebih, label=isi["shipment_no"]),
-            source_type="advance_reclass_reversal", source_id=f"{order_id}:{n['id']}", field="reclass_void_gl_status", raise_on_fail=True)
+    await gl.seimbangkan_uang_muka(order_id)
     # draf faktur pajak surat jalan ini tidak berlaku lagi
     async for f in db.tax_invoices.find({"order_id": order_id, "shipment_no": isi["shipment_no"], "trigger": "surat_jalan", "status": "draf"},
                                         {"_id": 0, "id": 1}):

@@ -111,7 +111,7 @@ async def _rencana_pesanan(customer_id: str, entity_id: str, explicit: List[Dict
 async def _pegang_tujuan(payload: Dict[str, Any], customer_id: str, entity_id: str, total_funds: float):
     """G6-B — kunci HANYA pesanan yang menerima uangnya (pesanan lain pelanggan boleh sedang dikerjakan orang), lalu hitung
     lagi sesudah semuanya dipegang. Tujuannya bergeser selagi menunggu → lepas, tambahkan, ulangi. → rencana alokasinya."""
-    from services.kunci_pesanan import kunci_pesanan
+    from services.pesanan_tuntas import kunci_pesanan
 
     async def hitung() -> List[Any]:
         return await _rencana_alokasi(customer_id, entity_id, payload.get("allocations") or [], total_funds,
@@ -873,7 +873,7 @@ async def lanjutkan_kwitansi(n: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[
         from services import niat
         await niat.catat(n, batal="lapor bayarnya sudah ditolak")
     # G6-B — kunci pesanan yang sama dengan saat dicatat, diambil sebelum langkah apa pun diteruskan
-    from services.kunci_pesanan import kunci_pesanan
+    from services.pesanan_tuntas import kunci_pesanan
     pelaku = {**(n.get("actor") or {}), **(pencatat or {})}
     if n["langkah"].get("rencana"):
         rencana = n["langkah"]["rencana"].get("alokasi") or []
@@ -1166,7 +1166,7 @@ async def void_receipt(receipt_id: str, actor: Dict[str, Any], reason: str = "")
     `post_durable` (`void_gl_status`) → SELESAI `status="void"`, `void_intent.status="done"`. Kunci dilepas di
     `finally`: galat di tengah tidak meninggalkan kunci, dan panggilan ulang meneruskan dari langkah yang belum
     bertanda. `reason` (FASE P5) disimpan sebagai `voided_reason`. G6-B — semua pesanannya dikunci dalam satu panggilan."""
-    from services.kunci_pesanan import kunci_pesanan
+    from services.pesanan_tuntas import kunci_pesanan
     asal = await db.ar_receipts.find_one({"id": receipt_id}, {"_id": 0, "allocations.order_id": 1}) or {}
     async with kunci_pesanan([a.get("order_id") or "" for a in asal.get("allocations") or []], "batalkan uang masuk"):
         return await _batalkan_kwitansi(receipt_id, actor, reason)

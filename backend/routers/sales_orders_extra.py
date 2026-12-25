@@ -494,7 +494,7 @@ async def approve_order(order_id: str, request: Request) -> Dict[str, Any]:
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
     await owner_scope.pagari(order, "sales_orders", await entity_ctx(request), ubah=True)  # S#074 IDOR
     # G6-B — nilai yang disetujui = isi pesanan terbaru: koreksi yang sedang berjalan ditunggu dulu
-    from services.kunci_pesanan import kunci_pesanan
+    from services.pesanan_tuntas import kunci_pesanan
     async with kunci_pesanan(order_id, "setujui pesanan"):
         result, sudah = await _setujui_pesanan(safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0})) or order, actor)
     if sudah:

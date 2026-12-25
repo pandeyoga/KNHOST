@@ -35,7 +35,7 @@ const RETURN_TYPES = [
   { value: "garansi", label: "Garansi" },
 ];
 const OUTCOMES = [
-  { value: "refund", label: "Pengembalian dana tunai" }, { value: "store_credit", label: "Saldo kredit pelanggan" },
+  { value: "refund", label: "Pengembalian dana tunai" }, { value: "store_credit", label: "Saldo pelanggan" },
   { value: "nego", label: "Nego (diskon)" }, { value: "reject", label: "Tolak" },
 ];
 const EMPTY = {

@@ -25,7 +25,7 @@ from services import hak_roll   # G5-B — roll yang dilepas lalu dipegang lagi 
 from services import pesanan_ganti_kota as ganti_kota   # G1-D — jadi ambil sendiri: roll kota lain dilepas
 from services.doc_events import catat_tenggat
 from services.customer_identity import alamat_aktif, berpenerima, kekurangan_alamat
-from services.kunci_pesanan import kunci_pesanan
+from services.pesanan_tuntas import kunci_pesanan
 from services.roll_service import (allocations_from_reserved_rolls, pending_cuts, record_reservation_movements,
                                    release_order_rolls_partial)
 from services.so_status import stage_fields
@@ -721,6 +721,8 @@ async def _sesudah_ubah(order_id: str, nilai_lama: float, termin_lama: str, acto
     """Turunan sesudah perubahan tersimpan; `nilai_lama`/`termin_lama` = sebelum diubah."""
     from services import ar_allocation_service as _aas
     await _aas._segarkan(order_id)   # status bayar selalu dihitung lagi dari pesanan tersimpan, bukan dari uang yang terbaca tadi
+    from services import faktur_koreksi
+    await faktur_koreksi.segarkan_aman(order_id)
     # CR-T3 — titik `pesanan_diubah` SESUDAH perubahan tersimpan, hanya bila nilai tagihan naik atau termin lebih
     # longgar: perubahan tetap berlaku; gagal diperiksa → "Tahan kredit".
     from services import credit_gate as _cg

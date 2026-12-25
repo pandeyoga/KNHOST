@@ -23,12 +23,14 @@ from services import owner_scope   # G1-E — cakupan pemilik (toko & pesanan se
 from services.tax_invoice_service import (
     issue_tax_invoice, replace_tax_invoice, cancel_tax_invoice,
     set_nsfp, render_faktur_html, issue_draft, discard_draft, rebuild_drafts, output_reconciliation,
-    PESAN_PILIH_PT,
+    PESAN_PILIH_PT, pratinjau_pesanan,
 )
 
 router = APIRouter(prefix="/api")
 
 
+#: G6-B — "Perlu diganti" bukan status dokumen (fakturnya tetap berlaku), tetapi disaring seperti status di daftarnya.
+TANDA = {"perlu_diganti": {"perlu_diganti": {"$exists": True}}}
 KOLOM_CARI = ("number", "order_number", "customer_name", "nsfp", "shipment_no", "credit_note_number")
 
 
@@ -38,6 +40,7 @@ async def list_tax_invoices(request: Request, order_id: str = None, entity_id: s
     """Daftar Faktur Pajak — Sub-fase 1.9 (filter order_id/entity_id/status).
 
     TX-T2 — status `draf`/`diganti` dan `doc_kind` (`faktur` = termasuk dokumen lama tanpa field · `retur`).
+    G6-B — status `perlu_diganti` = faktur terbit yang nilainya sudah dikoreksi (`perlu_diganti` {ppn_seharusnya, selisih_ppn, nota}).
     G7-L5 — `?page=&page_size=&q=` → halaman dari server + `counts` (jumlah per status dalam jenis & pencarian yang sama);
     tanpa `page` tetap array seperti dulu."""
     await require_permission(request, "tax_invoice", "view")
@@ -51,9 +54,9 @@ async def list_tax_invoices(request: Request, order_id: str = None, entity_id: s
         query["doc_kind"] = {"$ne": "retur"}
     query = await owner_scope.saring_daftar("tax_invoices", query, ctx, pt_dokumen(entity_id, order_id))
     if is_paged(request):
-        return await paged_with_counts(request, db.tax_invoices, query, KOLOM_CARI, status)
+        return await paged_with_counts(request, db.tax_invoices, query, KOLOM_CARI, status, tanda=TANDA)
     if status:
-        query["status"] = status
+        query.update(TANDA.get(status) or {"status": status})
     return await db.tax_invoices.find(query, {"_id": 0}).sort("created_at", -1).to_list(500)
 
 
@@ -68,6 +71,14 @@ async def get_tax_invoice(fkt_id: str, request: Request) -> Dict[str, Any]:
     await require_permission(request, "tax_invoice", "view")
     return safe_doc(await owner_scope.ambil_dokumen(request, "tax_invoices", fkt_id,
                                                     tidak_ada="Faktur Pajak tidak ditemukan"))
+
+
+@router.get("/sales-orders/{order_id}/tax-invoice")
+async def preview_for_order(order_id: str, request: Request) -> Dict[str, Any]:
+    """G6-B — angka Faktur Pajak pesanan ini bila diterbitkan sekarang: sesudah koreksi harga dan ongkir yang ditagihkan."""
+    actor = await require_permission(request, "tax_invoice", "create")
+    await owner_scope.ambil_dokumen(request, "sales_orders", order_id, aktor=actor, tidak_ada="Order tidak ditemukan")
+    return await pratinjau_pesanan(order_id)
 
 
 @router.post("/sales-orders/{order_id}/tax-invoice")

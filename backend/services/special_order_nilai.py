@@ -68,7 +68,7 @@ def _nilai_awal(od: Dict[str, Any], so: Optional[Dict[str, Any]]) -> Optional[fl
                *[t for t in so.get("timeline") or [] if t.get("event") == "qty_adjusted"]] if so else \
         [it.get("nilai_batal") or {} for it in od.get("items") or []]
     catatan = sorted((c for c in catatan if c.get("grand_total_before") is not None), key=lambda c: str(c.get("at") or ""))
-    return round(_f(catatan[0]["grand_total_before"]), 2) if catatan else None
+    return round(_f(catatan[0].get("document_total_before") or catatan[0]["grand_total_before"]), 2) if catatan else None
 
 
 def hitung(od: Dict[str, Any], so: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:

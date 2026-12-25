@@ -28,7 +28,7 @@ from schemas import SoSpecialPriceRequest, SoCreditApprovalRequest, SoApprovalDe
 from services import pintu_status, so_approvals, storage_service as storage
 from services.config_service import compute_order_pricing
 from services.doc_events import catat_tingkat
-from services.kunci_pesanan import kunci_pesanan
+from services.pesanan_tuntas import kunci_pesanan
 from services.tax_config_service import potret_dokumen
 from services.so_status import stage_fields
 # Reuse transisi + commit roll dari source service (tak ada import balik → aman).

@@ -20,7 +20,7 @@ async def simulate_cutloss(p: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
     s = cutloss_split(p["roll_length"], p["defect_from"], p["defect_to"])
     return {**s, "unit_price": p["unit_price"], "compensation_value": round(s["compensation_qty"] * p["unit_price"], 2),
             "final": True, "rule": "KLR-01/KLR-02",
-            "note": "Customer menerima potongan baik; kompensasi = qty cacat × harga transaksi awal (neto). "
+            "note": "Customer menerima potongan baik; kompensasi = qty cacat × harga yang berlaku di pesanan (neto). "
                     "Qty cacat dicatat MD dalam yard saat QC; produk kg dikonversi otomatis."}
 
 
