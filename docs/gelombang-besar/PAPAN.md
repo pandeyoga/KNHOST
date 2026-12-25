@@ -49,7 +49,7 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G8-A | 8 | E-katalog | tergabung | [hasil](hasil/G8-A.md) |
 | G8-B | 8 | WorkHub | tergabung | [hasil](hasil/G8-B.md) |
 | G9-A | 9 | Foto dan berkas besar bisa disimpan di Cloudflare R2 (mati sampai kunci diisi) | tergabung | [hasil](hasil/G9-A.md) |
-| X2 | — | Pemeriksaan putaran kedua: layar, semua peran di HP, tablet, alur yang belum diuji | alur selesai diperiksa; HP semua peran berjalan | |
+| X2 | — | Pemeriksaan putaran kedua: layar, semua peran di HP, tablet, alur yang belum diuji | selesai diperiksa, temuan masuk putaran perbaikan 1 | |
 
 ## Putaran perbaikan 1 (temuan pemeriksaan, dikelompokkan menurut sebab)
 | ID | Isi | Status | Hasil |
@@ -58,5 +58,5 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | P1-B | Muat dan kirim per kiriman; sopir dan kendaraan bisa diganti; alamat kiriman jelas | jalan | |
 | P1-C | Simpanan orang lain tidak tertimpa diam-diam | jalan | |
 | P1-D | Isian layar tidak hilang dan angka berkoma terbaca benar | jalan | |
-| P1-E | Tabel lebar, kata mentah, teks terpotong, sisa temuan HP | menunggu G7-T2 dan pemeriksaan HP | |
+| P1-E | Tabel lebar, kata mentah, teks terpotong, sisa temuan HP | jalan | |
 | R1–R3 | Tinjauan bebas versi gabungan: uang; stok dan pembelian; retur | R1 dan R2 jalan; R3 menunggu G7-T2 | |
