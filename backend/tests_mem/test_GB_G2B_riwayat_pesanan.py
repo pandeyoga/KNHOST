@@ -284,7 +284,7 @@ async def test_ongkir_dicatat_ditagih_dan_dibatalkan(klien, db, d):
     p = await pk.perjalanan(klien, d, armada(d), [_muat(so, x.json())])
     await _terbit(klien, d, p["id"])
     sebelum = len(await _kiriman(so["id"]))
-    isi = {"jenis": "perjalanan", "sumber_id": p["id"], "amount": 123000}
+    isi = {"jenis": "perjalanan", "sumber_id": p["id"], "amount": 987650}
     for _ in range(2):      # klik kedua tidak menambah baris
         o = await klien.post(url, headers=d["h_log"], json=isi)
         assert o.status_code == 200, o.text
@@ -304,7 +304,7 @@ async def test_ongkir_dicatat_ditagih_dan_dibatalkan(klien, db, d):
     kini = (await _kiriman(so["id"]))[sebelum:]
     assert [x[0] for x in kini] == ["ongkir_dicatat", "ongkir_ditagih", "ongkir_tagih_batal", "ongkir_batal"], kini
     assert p["number"] in kini[0][1] and "Ditagih ke pelanggan" in kini[0][1] and nota in kini[1][1] and "Salah tagih toko" in kini[2][1]
-    assert "123" not in kini[0][1].replace(p["number"], ""), "nominal ongkir hanya untuk yang boleh melihat logistik"
+    assert not [x for x in kini if "987650" in x[1].replace(".", "").replace(",", "")], "nominal ongkir hanya untuk yang boleh melihat logistik"
     assert "Salah baca nota" in kini[3][1]
 
 

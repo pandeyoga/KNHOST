@@ -1,5 +1,5 @@
 # G2-B — Satu catatan kejadian dokumen dan satu kosakata status
-Status: putaran 4 selesai (temuan peninjau dibetulkan), menunggu tinjauan ulang. Kotak kerjanya sendiri ada di G8-B.
+Status: putaran 5 selesai (temuan peninjau dibetulkan), menunggu tinjauan ulang. Kotak kerjanya sendiri ada di G8-B.
 
 ## Yang berubah untuk pengguna
 - **Jejak Dokumen** punya bagian "Riwayat status": kapan, dari status apa ke apa, oleh siapa, siapa yang memegang sekarang, dan targetnya.
@@ -18,35 +18,32 @@ Status: putaran 4 selesai (temuan peninjau dibetulkan), menunggu tinjauan ulang.
 - `GET /documents/kejadian/{jenis}/{id}` memakai izin dan pagar yang sama dengan Jejak Dokumen. Notifikasi menyimpan
   `doc_type` dan `doc_id`; yang lama dilengkapi saat dibaca. Tidak ada data lama yang dimigrasi.
 
-## Putaran 4: temuan peninjau
+## Putaran 5: temuan peninjau di peramban
 | Temuan | Sesudah dibetulkan |
 |---|---|
-| Kirim bahan dan terima SPK makloon "tidak tercatat siapa" | lima tulisan akhirnya lewat pintu, urutan langkah tetap. Di server (KSC/MKO-00009): Draf → Diproses · Budi Santoso, Diproses → Selesai · Hendra Kepala Gudang |
-| Penjaga tidak mengenali tulisan lewat pembantu | fungsi pembantu ikut dibaca: yang merakit isi, menyalin dokumen, merakit daftar operasi, dan menulis ke koleksi kiriman pemanggil. Di kode lama ia menemukan tepat lima tempat itu dan tidak ada tempat lain; kini 0. Uji diri dua arah (15 kasus baru) |
-| Tindakan sistem memakai nama orang | pelakunya Sistem, pemicunya di keterangan: "Masa reservasi terlewati (dipicu oleh Budi Santoso)". Berlaku untuk semua tugas terjadwal yang ditekan "Jalankan sekarang", pesanan khusus yang siap/terkonfirmasi sendiri, pending yang terisi barang datang, pesanan yang dilepas otomatis, dan permintaan beli yang lolos tanpa persetujuan |
-| Kwitansi dan surat jalan: "perjalanannya tidak tercatat" | dokumen baru mencatat "Dibuat · Terposting/Dikirim"; dokumen lama menampilkan pembuat dan tanggalnya tanpa kalimat itu (juga faktur pajak masukan) |
-| Persetujuan PO tingkat 1 tidak muncul; tugas terima atas nama pembuat PO | "Disetujui satu tingkat · Tingkat 1 (Manajer). Berikutnya Direksi" (juga pesanan khusus); tugas terima dibuat atas nama penyetujunya. Tugas terima lama tidak diubah |
+| Baris palsu "tidak tercatat siapa" sesudah "Pasokan berkurang" atau "Tenggat diubah" | kejadian yang tidak memindahkan status tidak pernah lagi dibandingkan dengan status dokumen, di jalur mana pun. Baris palsu yang sudah tersimpan tidak ditampilkan; datanya dibiarkan |
+| Perpanjangan batas tahan tertulis dua kali, "Dibuat" di atas kejadian sesudahnya | satu baris dengan nama pemanjangnya; "Dibuat" selalu paling awal |
+| Tanggal kirim PO diubah "tidak tercatat siapa" | "Tenggat diubah · Budi Santoso · 1 Mar 2027 menjadi 5 Mei 2027. PO diubah: …". Baris lama mengambil nama dan alasannya dari catatan perubahan PO |
+| Kejadian kiriman (G4-A) belum ada di Riwayat pesanan | rencana diubah, ditetapkan, masuk/diubah/keluar/batal perjalanan, surat jalan terbit/batal, berangkat, gagal kirim, diterima sebagian, ongkir dicatat/ditagih/dibatalkan. Masing-masing sekali, juga bila langkahnya terhenti lalu diteruskan |
 
-- Uji: 17 uji baru, 16 merah di kode lama. 118 uji unit ini lulus; uji terkait yang ada lulus (makloon dan tahan mati G7-T 94; tahan gudang,
-  sisa beli, amandemen PO, tugas terima, lot 201; penjadwal 22; pesanan khusus, retur, kwitansi, tugas otomatis, koreksi pesanan sesudah gabung).
-- Ketemu saat menguji: jadwal yang disetel ulang lewat layar membuat tugas berikutnya tercatat atas nama penyetelnya. Dibetulkan.
-- Penjaga: `verify_pintu_status` hijau (0 di luar pintu, uji diri hijau); penjaga lain yang merah sama isinya dengan cabang utama.
+- Nominal ongkir tidak ditulis di Riwayat, karena hanya untuk yang boleh membuka Logistik.
+- Belum: surat jalan pengganti dari retur tidak masuk Riwayat pesanan asalnya. Tingkat persetujuan pesanan penjualan dikerjakan G2-D.
+- Uji: 15 uji baru, 15 merah di kode lama. 133 uji unit ini lulus, juga uji terkait: kiriman G4-A 44; batas tahan, tahan gudang, dan amandemen PO 78;
+  tahan mati, permintaan, janji, dan tugas otomatis 157; tahan bayar, surat jalan, dan gudang 139. `verify_pintu_status` hijau.
+- Dilihat di peramban 1366 px dan HP (Jejak Dokumen pesanan dan PO): tidak ada geser samping, tombol HP 44 px.
+
+## Putaran 4: temuan peninjau
+SPK makloon, kwitansi, surat jalan, dan persetujuan PO bertingkat menyebut pelaku sebenarnya · tindakan sistem memakai pelaku "Sistem", pemicunya
+di keterangan · penjaga `verify_pintu_status` ikut membaca fungsi pembantu · tugas terima dibuat atas nama penyetuju PO (yang lama tidak diubah).
 
 ## Putaran 3: temuan peninjau
-| Temuan | Sesudah dibetulkan |
-|---|---|
-| PO diterima gudang tanpa tercatat; "Selesai" atas nama orang yang hanya menandai tahap | 40 tulisan status yang tersisa lewat pintunya dengan pelaku sebenarnya |
-| Jaring menebak pelaku | nama hanya bila riwayat dokumen atau auditnya menyebut perpindahan itu; selain itu "tidak tercatat siapa", dan tandanya menetap |
-| PO lama tanpa riwayat, disetujui hari ini | perpindahannya tercatat dengan nama penyetujunya; "Dibuat" tetap atas nama pembuatnya |
-| Kalimat "ada perpindahan yang tidak tercatat" tanpa bukti | hanya bila status akhir sebelumnya diketahui dan tidak menyambung |
-| Isi aneh atau huruf rusak di antrean disk | dilewati; yang tidak akan pernah bisa disimpan dibuang dan terhitung |
-
-- Pekerjaan terhenti yang diteruskan (G7-T) dicatat atas nama yang memulainya, bukan yang menekan Lanjutkan (`doc_events.atas_nama`).
+40 tulisan status tersisa lewat pintunya dengan pelaku sebenarnya · jaring hanya menulis nama bila riwayat atau auditnya menyebut perpindahan itu,
+selain itu "tidak tercatat siapa" · isi rusak di antrean disk dibuang dan terhitung · pekerjaan terhenti yang diteruskan (G7-T) dicatat atas nama
+yang memulainya (`doc_events.atas_nama`).
 
 ## Putaran 2: temuan peninjau
 Opname RFID bisa diselesaikan lagi · giliran ditutup per orang · dokumen lama tidak ditulis "Dibuat · status sekarang" · kejadian yang hilang
 bertanda di linimasa dan terhitung di Kesehatan · jaring tidak lagi mencatat perpindahan yang tidak pernah terjadi (MongoDB asli: 0 dari 800).
-Belum: teks baru di Riwayat status dan Kesehatan hanya diuji lewat uji layar otomatis, belum dilihat di peramban.
 
 ## Dampak ke fitur lain
 - Tiap perpindahan status bertambah satu tulisan ke `doc_events` (di server uji yang padat: median 11,5 ms → 24,0 ms).
