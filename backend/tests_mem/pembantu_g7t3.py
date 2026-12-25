@@ -1,4 +1,4 @@
-"""Pembantu uji G7-T3: menjalankan skenario `scripts/uji_mati/keuangan.py` di database tiruan."""
+"""Pembantu uji G7-T3: menjalankan skenario `scripts/uji_mati/keuangan.py` dan `pembelian.py` di database tiruan."""
 from __future__ import annotations
 
 import os
@@ -8,6 +8,7 @@ import pytest
 
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "scripts", "uji_mati"))
 import keuangan as ku  # noqa: E402
+import pembelian as beli  # noqa: E402
 
 
 def serempak(db):
@@ -40,6 +41,7 @@ async def _tuakan_uang(db):
     from services.posting_registry import KINDS
     for c in {"purchase_orders", "period_closings", *(s["collection"] for s in KINDS.values())}:
         await db[c].update_many({}, {"$set": {"updated_at": lalu, "created_at": lalu}})
+    await db.special_orders.update_many({"pricing.locked_at": {"$exists": True}}, {"$set": {"pricing.locked_at": lalu}})
     for c, f in (("petty_float_locks", "mulai"), ("cash_advance_locks", "mulai"), ("period_close_locks", "started_at"), ("cash_count_locks", "mulai")):
         await db[c].update_many({f: {"$exists": True}}, {"$set": {f: lalu}})
 
@@ -52,7 +54,7 @@ async def mati_tiap_titik(nama, klien, h, db, w, mesin, monkeypatch):
         await asal(d)
         await _tuakan_uang(d)
     monkeypatch.setattr(tm, "_tuakan", tuakan)
-    siap, aksi, lihat = ku.S[nama]
+    siap, aksi, lihat = {**ku.S, **beli.S}[nama]
     m = serempak(db)
 
     async def siapkan():

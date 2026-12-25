@@ -55,12 +55,13 @@ async def belum_cukup(od: Dict[str, Any]) -> List[str]:
     """Barang yang tidak batal dan tidak ditutup tetapi belum tersedia cukup; kosong = pesanan boleh "Siap".
 
     Tersedia = yang terbesar dari: sudah diterima lewat PO/order makloon pesanan ini, sudah dicadangkan untuk pesanan
-    penjualannya, atau sudah dikirim. Yang diterima tetapi masih menunggu QC atau ditolak QC belum tersedia. Barang yang belum
-    punya dokumen = nol. Toleransinya sama dengan penerimaan PO. Semua
+    penjualannya, atau sudah dikirim. Yang diterima tetapi masih menunggu QC, ditolak QC, atau (G7-T3, juga tanpa QC kedatangan)
+    rollnya sedang ditahan belum tersedia. Barang yang belum punya dokumen = nol. Toleransinya sama dengan penerimaan PO. Semua
     jumlah dalam satuan dasar barang; dua barang ber-SKU sama dinilai bersama."""
     from services import special_order_fulfillment as ful
     from services.config_service import get_effective_settings
     from services.roll_hold_service import HOLD_STATUS
+    from services.roll_state import ditahan
     from services.special_order_fulfillment import milik_pesanan
     from services.special_order_tutup_sisa import MKO_SELESAI, PO_SELESAI
     so = await db.sales_orders.find_one({"id": od.get("linked_sales_order_id") or "-", "status": {"$nin": ["cancelled", "expired"]}},
@@ -106,8 +107,11 @@ async def belum_cukup(od: Dict[str, Any]) -> List[str]:
                                                       {"_id": 0, "id": 1, "product_id": 1, "qc_reject_qty": 1})} if dokumen else {}
     for t in qc.values():
         terima[t.get("product_id")] = terima.get(t.get("product_id"), 0.0) - float(t.get("qc_reject_qty") or 0)
-    async for r in db.inventory_rolls.find({"qc_task_id": {"$in": list(qc)}, "status": {"$in": ["quarantine", HOLD_STATUS]}},
-                                           {"_id": 0, "product_id": 1, "length_remaining": 1}):
+    asal = [{"qc_task_id": {"$in": list(qc)}}, {"acquired.ref_id": {"$in": dokumen}, "acquired.via": {"$ne": "subcon_receipt_byproduct"}}]
+    async for r in db.inventory_rolls.find({"$or": asal, "status": {"$nin": ["consumed", "shipped"]}},
+                                           {"_id": 0, "product_id": 1, "length_remaining": 1, "status": 1, "inspection.hold": 1, "tahanan_aktif": 1, "qc_hold_pending": 1}):
+        if r.get("status") not in ("quarantine", HOLD_STATUS) and not ditahan(r):
+            continue
         terima[r.get("product_id")] = terima.get(r.get("product_id"), 0.0) - float(r.get("length_remaining") or 0)
     pesan: Dict[str, float] = {}
     for a in so.get("allocations") or []:

@@ -523,6 +523,17 @@ async def _jalankan_qc(task: Dict[str, Any]) -> Dict[str, Any]:
             await mark_ready_if_all_received(_od_id, "Sistem (lulus QC)")
         except Exception as exc:  # noqa: BLE001 — keputusan QC tidak boleh gagal karena status pesanan
             logger.warning("[process_qc_decision] status pesanan khusus %s belum diperbarui: %s", _od_id, exc)
+    # MP-T4a — hasil makloon ditolak QC → klaim langkah itu terbuka ke mitra (dulu tidak tersambung sama sekali).
+    # G7-T3 — selagi tugasnya terkunci: proses yang mati di sini diteruskan, dan `putusan` menjaganya tercatat sekali.
+    if task.get("source_type") == "makloon_order" and task.get("mko_id") and float(result.get("rejected_qty") or 0) > 0.01:
+        try:
+            from services import makloon_claim_service as _mclaim
+            await _mclaim.open_from_qc(task["mko_id"], int(task.get("step_seq") or 1),
+                                       rejected_qty=float(result.get("rejected_qty") or 0),
+                                       unit=task.get("unit") or task.get("base_unit") or "", reason=reason or "",
+                                       task_id=task_id, putusan=len(prior), actor=actor.get("name", ""))
+        except Exception as exc:  # noqa: BLE001 — keputusan QC tetap jalan; klaim bisa dibuka manual
+            logger.warning("[process_qc_decision] klaim makloon dari tolak QC gagal dibuka: %s", exc)
     # 5) Update task — status + jejak QC + cabut kunci (tulisan akhir saga)
     from services import inbound_task_state as _its
     _fin = _saga.finish_set(set_fields)
@@ -536,16 +547,6 @@ async def _jalankan_qc(task: Dict[str, Any]) -> Dict[str, Any]:
             await bs_po.tandai_qc(task, result.get("roll_ids") or [], actor, reason)
         except Exception:  # noqa: BLE001
             logger.exception("[process_qc_decision] penanda bs_po tugas %s gagal", task_id)
-    # MP-T4a — hasil makloon ditolak QC → klaim langkah itu terbuka ke mitra (dulu tidak tersambung sama sekali).
-    if task.get("source_type") == "makloon_order" and task.get("mko_id") and float(result.get("rejected_qty") or 0) > 0.01:
-        try:
-            from services import makloon_claim_service as _mclaim
-            await _mclaim.open_from_qc(task["mko_id"], int(task.get("step_seq") or 1),
-                                       rejected_qty=float(result.get("rejected_qty") or 0),
-                                       unit=task.get("unit") or task.get("base_unit") or "", reason=reason or "",
-                                       task_id=task_id, actor=actor.get("name", ""))
-        except Exception as exc:  # noqa: BLE001 — keputusan QC sudah tersimpan; klaim bisa dibuka manual
-            logger.warning("[process_qc_decision] klaim makloon dari tolak QC gagal dibuka: %s", exc)
     # PREP-C (K-GDG-10) — QC lulus → DRAF Putaway Order per gedung tujuan (best-effort, idempoten per keputusan).
     if result.get("accepted_qty", 0) > 0.01:
         from services import inbound_qc_common as _iqc

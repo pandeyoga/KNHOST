@@ -1,12 +1,16 @@
-"""Titik mati alur keuangan (G7-T3 butir 10), `kill -9` dan MongoDB asli. Skenarionya di `keuangan.py`.
+"""Titik mati alur keuangan (G7-T3 butir 10), `kill -9` dan MongoDB asli. Skenarionya di `keuangan.py` dan `pembelian.py`.
     uang_keluar.py <skenario> [k,k,…]          server mati sebelum tiap tulisan
     uang_keluar.py balap <skenario> [putaran]  dua proses server menerima perintah yang sama bersamaan"""
 import sys
 import threading
 
+import keuangan
+import pembelian
 from alur import call
-from keuangan import KSC, S, dunia
+from keuangan import KSC, dunia
 from mati import Server, mdb, neraca, pendek, tiap_titik, tok
+
+S = {**keuangan.S, **pembelian.S}
 
 
 def jalan(g):
