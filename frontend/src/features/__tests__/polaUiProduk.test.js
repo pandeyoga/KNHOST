@@ -115,7 +115,7 @@ describe("M20 — Produk & Harga: katalog bersih, alat admin dipindah", () => {
   test.each([["tanpa izin pemasok", ["view"], undefined, 0], ["dengan izin pemasok", ["view"], ["view"], 1]])(
     "saringan pemasok %s", async (_nama, product, supplier, kali) => {
       await mount({ name: "Sales", role: "sales", permissions: { product, ...(supplier ? { supplier } : {}) } });
-      expect(q("catalog-grid")).not.toBeNull();
+      expect(q("catalog-tabel")).not.toBeNull();
       expect(mockGet.mock.calls.filter(([url]) => url === "/api/suppliers")).toHaveLength(kali);
       await click(q("catalog-filter-more"));
       expect(!!q("catalog-filter-supplier_id")).toBe(!!kali);
@@ -124,7 +124,7 @@ describe("M20 — Produk & Harga: katalog bersih, alat admin dipindah", () => {
 
   test("layar kerja tanpa panel tata kelola/perbaikan/restock; satu bilah daftar dengan satu tombol buat", async () => {
     await mount(MD);
-    expect(q("catalog-grid")).not.toBeNull();
+    expect(q("catalog-tabel")).not.toBeNull();
     ["master-governance-panel", "master-cleanup-panel", "restock-source-panel", "catalog-governance-toggle",
       "catalog-cleanup-toggle", "catalog-restock-toggle", "catalog-legacy-view"].forEach((id) => expect(q(id)).toBeNull());
     const toolbar = q("catalog-toolbar");
@@ -151,17 +151,17 @@ describe("M20 — Produk & Harga: katalog bersih, alat admin dipindah", () => {
     await click(q("catalog-tool-governance"));
     expect(q("catalog-tools-view")).not.toBeNull();
     expect(q("master-governance-panel")).not.toBeNull();
-    expect(q("catalog-grid")).toBeNull();                              // daftar tidak bertumpuk di bawah alat
+    expect(q("catalog-tabel")).toBeNull();                              // daftar tidak bertumpuk di bawah alat
     expect(q("master-cleanup-panel")).toBeNull();                      // satu alat sekaligus
     await click(q("catalog-tools-back"));
     expect(q("catalog-tools-view")).toBeNull();
-    expect(q("catalog-grid")).not.toBeNull();
+    expect(q("catalog-tabel")).not.toBeNull();
   });
 
   test("tanpa izin ubah/ekspor produk: tidak ada tombol Alat data master dan tidak ada tombol buat", async () => {
     caps = { create: false, update: false };
     await mount(SALES);
-    expect(q("catalog-grid")).not.toBeNull();
+    expect(q("catalog-tabel")).not.toBeNull();
     expect(q("catalog-tools")).toBeNull();
     expect(q("catalog-create")).toBeNull();
   });
