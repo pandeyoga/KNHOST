@@ -5792,7 +5792,7 @@ Key Fields:  id, epc, tag_id, roll_id, sku, product_name, roll_no, device_id, de
 | store_credit_ledger | scl_ | services/store_credit_service.py | Buku saldo kredit toko per pelanggan dan PT; satu baris per tambah/pakai, `running_balance` per (pelanggan, PT). |
 | store_credit_redemptions | scr_ | services/store_credit_service.py | Penukaran saldo kredit toko; `customer_id` + potret nama. Status `pending` (terhenti, dilanjutkan dari Posting Gagal jenis `store_credit_redeem`) → `posted` → `void`; `planned`, `chosen_orders`, `gl_status`. |
 | fact_ar_daily | — (tabel fakta) | services/analytics_snapshots.py, services/analytics_engine.py | Potret piutang harian per (PT, pelanggan, sales, kelompok umur). PLG-AKHIR (R-T14d, KP-6): baris dari `analytics_snapshots.baris_piutang` — piutang per pesanan dibagi porsi atribusi pesanan; `sales_id` = pemilik angka pesanan (potret / rantai bertanggal), "" = tanpa sales; Σ semua sales per (pelanggan, kelompok) = Umur Piutang. Potret sebelum 13 Des 2026 (`sales_id` = pemegang toko kini) TIDAK diisi ulang. |
-| logistics_deliveries | — | services/logistics_*.py, routers/documents.py | Pengiriman logistik; `orders[]` memuat id pelanggan bersarang (ikut dipindah gabung). |
+| logistics_deliveries | — | services/logistics_*.py, routers/documents.py | Pengiriman logistik; `orders[]` memuat id pelanggan bersarang (ikut dipindah gabung). `sj_gagal[]` = surat jalan yang dibatalkan sesudah truknya jalan, `truk_gagal` = perjalanan yang gagal sebelum barangnya jadi diambil sendiri (dasar ongkirnya, G4-A). `angkut_gagal` = kendaraan atau ekspedisi yang gagal itu, untuk pengiriman tanpa perjalanan. |
 
 ## ADDENDUM — Collections registered during copy+fix session (2026-07-05)
 
@@ -6706,7 +6706,7 @@ Layanan:     `services/permintaan_perubahan_service.py` (rancang, dampak, ajukan
 
 | Collection | Prefix/ID | Penulis utama | Catatan |
 |-----------|-----------|---------------|---------|
-| perjalanan_kirim | pjl_ (nomor `JLN-`) | services/perjalanan_service.py, services/terbit_sj.py, services/batal_sj.py | Satu armada sekali jalan. Bersama antar-PT (`entity_ids[]`, `warehouse_ids[]`); `muatan[]` = {pesanan, kiriman, barang (kosong = seluruh kiriman)}. Dibuka bila salah satu PT terjangkau, diubah bila semuanya. Status `disusun` → `berangkat` → `selesai`, atau `batal`. |
+| perjalanan_kirim | pjl_ (nomor `JLN-`) | services/perjalanan_service.py, services/terbit_sj.py, services/batal_sj.py | Satu armada sekali jalan. Bersama antar-PT (`entity_ids[]`, `gudang_ids[]`); `warehouse_id` = gudang asal, dipilih petugas atau terisi dari surat jalan pertamanya (`gudang_otomatis`); `muatan[]` = {pesanan, kiriman, barang (kosong = seluruh kiriman)}. Dibuka bila salah satu PT terjangkau, diubah bila semuanya. Status `disusun` → `berangkat` → `selesai`, atau `batal`. |
 | ekspedisi | eks_ | services/ekspedisi_service.py | Master ekspedisi: nama, `layanan[]`, kontak, `supplier_id` (pemasok penagih ongkir). Bersama semua PT. |
 | biaya_kirim | okr_ | services/ongkir_service.py, services/ongkir_nota.py | Ongkos kirim nyata satu perjalanan/pengiriman untuk satu PT: `rincian[]` per pesanan {ongkir, `ditanggung` kn/pelanggan, `nota`}, `bukti[]`, `dokumen[]` (draf tagihan ekspedisi `vendor_bills` atau `petty_expenses`). Tidak menjurnal; uangnya lewat dokumen itu dan nota debit `credit_notes.source: "ongkir_kirim"`. |
 

@@ -1,6 +1,6 @@
 # G3-C — Aplikasi HP untuk QC, inspeksi, dan MD Quality
 
-Dasar `a02c6cf1`, putaran 2 dari `f2df0cfc`, putaran 3 dari `b12abaa3`, putaran 4 dari `0a50fcdf`, cabang `kerja/G3-C`. Status: `implemented_pending_review`. Pemeriksa mutu tidak lagi memakai layar komputer yang disempitkan: masuk dari HP langsung ke aplikasinya.
+Dasar `a02c6cf1`, putaran 2 dari `f2df0cfc`, putaran 3 dari `b12abaa3`, putaran 4 dari `0a50fcdf`, putaran 5 dari `63bea84d`, cabang `kerja/G3-C`. Status: `implemented_pending_review`. Pemeriksa mutu tidak lagi memakai layar komputer yang disempitkan: masuk dari HP langsung ke aplikasinya.
 
 ## Yang berubah untuk pengguna
 1. **Tab bawah menurut izin**: Kedatangan, SPK, Pindai, Retur, Lainnya. Tab MD Quality mulai dari SPK.
@@ -24,37 +24,36 @@ Dasar `a02c6cf1`, putaran 2 dari `f2df0cfc`, putaran 3 dari `b12abaa3`, putaran 
 * `utils/offlineQueue.js`: foto dititip terpisah (`titip`), dan butir yang masuk antrean dicoba lagi sendiri sesudah 5 detik. Berlaku untuk semua pemakai antrean.
 * `public/sw.js` naik ke v4. Foto SPK memakai pintu simpan yang ada, awalan path baru `kn7/inspections/`. Tidak ada kolom dihapus atau data diubah.
 
-## Putaran 2 (perbaikan sesudah tinjauan)
-Dua petugas di roll yang sama dibandingkan dulu; satu kedatangan satu SPK 4 poin (kunci); lebar dibaca lewat `uom_service`; jenis dan letak cacat boleh kosong.
-* Dicatat, tidak diubah: kiriman hitungan opname yang lama bisa mengisi baris yang sedang diminta hitung ulang.
-* Belum: pagar gudang untuk akun QC dan MD Quality yang ditugaskan ke satu gudang masih mengikuti aturan lama; perlu keputusan pemilik.
-
-## Putaran 3: satu simpan = satu hasil utuh
-1. **Yang dilihat di pembanding = yang tersimpan**, di HP, isian satu roll, dan lembar. Satu daftar isian (`hasil_baris.ISIAN` = `isianHasil.js`, diuji) dipakai
-   pengirim, penyimpan, arsip, dan pembanding. Yang kosong berarti kosong. Seluruh hasil yang diganti masuk `hasil_lama`.
-2. **Isian tanpa kotak di layar itu** disebut "Ikut tersimpan". **Rak**: bila tercatat di rak lain, ada "Tetap taruh". Lebar di luar 30 cm sampai 5 meter ditolak.
-3. **Kode cacat** di Pusat Pengaturan (`qc.defect_codes`, bisa per PT). Artinya kosong sampai pemilik mengisi. Cetakan menyebut poin yang belum berletak.
-* Bukti: SPK sampai ditutup di MongoDB asli, kode lama 4 merah, kode baru 0; peramban untuk ketiga pintu, retur, MD Quality, rak, dan cetakan.
+## Putaran 2 dan 3: satu simpan = satu hasil utuh
+* Satu kedatangan satu SPK 4 poin. Yang dilihat di pembanding = yang tersimpan, di HP, isian satu roll, dan lembar; satu daftar isian
+  (`hasil_baris.ISIAN` = `isianHasil.js`, diuji). Yang kosong berarti kosong; hasil yang diganti masuk `hasil_lama`. Lebar di luar 30 cm sampai 5 meter ditolak.
+* Kode cacat di Pusat Pengaturan (`qc.defect_codes`, bisa per PT). Artinya kosong sampai pemilik mengisi.
+* Dicatat, tidak diubah: kiriman hitungan opname yang lama bisa mengisi baris yang sedang diminta hitung ulang. Pagar gudang untuk akun QC dan MD Quality perlu keputusan pemilik.
 
 ## Putaran 4: tahanan punya pemilik
-1. **Tahanan roll lewat satu pintu** (`roll_hold_service`): MD Quality, QC, periksa acak, gudang, dan transfer masing-masing memasang dan melepas tahanannya sendiri
-   (`tahanan`, `tahanan_aktif`, `tahanan_rev` di roll; bentuk lama tetap terbaca). Status dihitung dari semua tahanan yang masih berlaku, dalam satu tulisan
-   yang ditolak bila rollnya keburu berubah. `roll_state.transition` mendaratkan roll di Ditahan selama masih ada tahanan, dari jalur mana pun.
-2. **Putusan satu roll hanya menulis barisnya**: lepas, tolak, dan isi tidak lagi menulis ulang seluruh `lines`.
-3. **Satu bentuk kode cacat** (`kode_cacat.py` = `kodeCacat.js`, diuji): huruf dan angka, diawali huruf, paling panjang 10. Kode kosong, ganda, `X`, dan pasangan
-   seperti C dan C1 ditolak dengan sebabnya. Kode lama di hasil tersimpan tetap terbaca. Isian lembar yang tidak dikenal disebut di samping totalnya.
-4. **Layar versi lama** yang tidak menyebut hasil yang dilihatnya ditolak pada roll yang sudah terisi; isian antrean dan draf HP lama tampil di pembanding.
-5. **Lebar lama di luar batas** tidak menghalangi simpan bila tidak diubah (produk, induk, varian, impor CSV). Impor BMM memakai batas yang sama. Induk menerima "1,5 m".
-6. **Isian wajib yang kosong** dibawa ke layar dengan pesan di isian itu (HP, isian satu roll, lembar). Catatan QC di isian gabungan tidak disalin ke catatan MD Quality.
-* Keputusan: roll yang selesai diperbaiki lepas dari tahanan QC dan gudang, tahanan MD Quality tetap. Pelepas tahanan gudang tanpa izin MD Quality hanya melepas
-  tahanan lain. Roll yang disisihkan untuk pelanggan tetap Tersedia sampai sisihannya lepas, lalu Ditahan bila tahanannya masih berlaku.
-* Uji lama yang disesuaikan: mengisi ulang roll kini menyebut hasil yang dilihat (aturan 4); kode cacat kosong kini ditolak (aturan 3).
-* **Bukti, MongoDB asli, dua orang bersamaan**: tolakan MD Quality yang hilang sesudah kedua SPK ditutup 18 dari 24, sekarang 0 dari 24; hasil roll B yang
-  hilang saat roll A dilepas 7 dari 20, sekarang 0 dari 24 di empat kali jalan. Simpan utuh putaran 3 tetap 0 merah, saldo ditahan cocok.
-* **Bukti, uji**: uji kode dan lebar 25 merah dari 30 di kode lama. Kode akhir: uji unit 101 lulus, uji terkait 1.035 lulus, uji layar 105 lulus.
-  Penjaga yang merah tidak menunjuk baris yang diubah putaran ini: `approval_queues`, `config_fallback`, `entity_label`, `no_secrets`, `numeric_bounds`, `qty_dual`, `ref_unlink`, `ui_standard`.
-* **Bukti, peramban**: HP 390 px, isian satu roll, dan lembar 12 dari 12 cek; "KOTOR4 C12" dan "KOTOR2" tetap 8 poin sesudah disimpan dan di cetakan. Lebar kotak
-  lembar yang mengikuti isinya dibuat sesudah bangunan, dilihat dengan menempelkan gaya yang setara, bukan dari bangunan baru.
+* Tahanan roll lewat satu pintu (`roll_hold_service`): MD Quality, QC, periksa acak, gudang, dan transfer masing-masing memasang dan melepas miliknya.
+  Status dihitung dari semua tahanan yang masih berlaku dalam satu tulisan. Putusan satu roll hanya menulis barisnya.
+* Satu bentuk kode cacat (`kode_cacat.py` = `kodeCacat.js`). Layar versi lama yang tidak menyebut hasil yang dilihatnya ditolak pada roll yang sudah terisi.
+* Keputusan: roll yang selesai diperbaiki lepas dari tahanan QC dan gudang, tahanan MD Quality tetap.
+* Bukti, MongoDB asli: tolakan MD Quality yang hilang 18 dari 24 menjadi 0 dari 24; hasil roll lain yang terhapus 7 dari 20 menjadi 0 dari 24.
+
+## Putaran 5: roll yang ditolak tidak sampai ke pelanggan diam-diam
+1. **Roll yang ditahan siapa pun tidak masuk pesanan**, termasuk yang disisihkan. Satu syarat bersama (`roll_state.TIDAK_DITAHAN`, `ditahan`) dipakai semua pengambil:
+   pesanan, Pending, pilih roll, potong, transfer gudang dan antar-PT, makloon, produksi, sample, barang keluar lain. Pemilik sisihan dikabari; sisihannya tetap tercatat.
+2. **Roll yang sudah dipesan lalu ditolak** (`roll_ditolak_pesanan.py`). Belum disiapkan: bagiannya dipindah ke roll lain, sisanya Pending, sales dan gudang dikabari sekali.
+   Sudah disiapkan: bertanda "Ditolak MD Quality" di siapkan, muat, dan surat jalan; surat jalan tertahan sampai "Ganti roll" atau "Kirim dengan alasan"
+   (izin yang sama dengan melepas tahanan MD Quality). Sudah berangkat: hanya kabar ke sales dan MD Quality. Tolakannya sendiri tidak pernah gagal karena pesanannya.
+3. **Salinan roll ikut tahanannya**: celup ulang ke barang lain dan potongan. Pindah PT memakai dokumen roll yang sama; makloon dan belah lot lewat pintu potong yang sama.
+4. **Roll Ditahan apa pun punya pelepas**: data lama tanpa catatan tahanan dianggap tahanan gudang. 5. **Kirim perbaikan batal di tengah**: saldo dibangun ulang.
+* Keputusan: surat jalan yang sudah terbit dihitung "sudah berangkat"; bila truknya belum tercatat jalan, gudang ikut dikabari nomornya. Izin kirim gugur bila ada
+  tahanan baru. Potongan yang lahir sebelum roll asalnya ditolak ikut tolakan warna MD Quality (kainnya sama), tidak ikut cacat QC. Lepasnya juga bersama.
+* Daftar ambil kini hanya menyebut roll milik tugas itu; dulu dua tugas pesanan yang sama menyebut roll yang sama.
+* **Bukti, MongoDB asli** (kode lama → kode baru, jeda acak): roll ditahan masuk pesanan 10/20 → 0/24; ditolak sesudah dipesan 10/20 → 0/24; surat jalan bersamaan tolakan
+  20/20 → 0/24; celup ulang 2/20 → 0/24; potongan 20/20 → 0/24; saldo 17/20 → 0/24.
+* **Bukti, uji**: uji baru 34 merah dari 34 di kode lama, lulus semua di kode akhir. Uji terkait 597 lulus, uji layar 62 lulus; tidak ada uji lama yang disesuaikan. Penjaga yang merah sama
+  dengan putaran 4 dan tidak menunjuk berkas unit ini: `approval_queues`, `entity_label`, `no_secrets`, `numeric_bounds`, `qty_dual`, `ref_unlink`, `ui_standard`. INV-QC-03 di pemeriksa data kini membaca tahanan menurut pemiliknya.
+* **Bukti, peramban** 1366 dan 390 px, dari bangunan baru: tanda di siapkan dan muat (komputer dan HP), ganti roll, izin kirim, kabar sales, lebar kotak lembar mengikuti isinya
+  (44 sampai 161 px), catatan Poin terlipat di 105 px. Foto `r5_*`.
 
 ## Belum
 * Kamera HP sungguhan dan iPhone belum dicoba. Arti kode cacat menunggu pemilik. Tab halaman dokumen setinggi 39 px (layar bersama, di luar unit ini).

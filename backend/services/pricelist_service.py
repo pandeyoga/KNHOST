@@ -18,19 +18,15 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from db import db
 from core_utils import new_id, now_iso, safe_doc
+from services.baca_tanggal import batas_berlaku
 from services.book_date import tanggal_buku
 
 PREFIX = "epr"
 
 
 def _norm_dt(value: Optional[str], end_of_day: bool = False) -> str:
-    """Normalisasi tanggal: 'YYYY-MM-DD' → awal/akhir hari UTC. Kosong → ''."""
-    v = (value or "").strip()
-    if not v:
-        return ""
-    if len(v) == 10 and v.count("-") == 2:
-        return f"{v}T23:59:59+00:00" if end_of_day else f"{v}T00:00:00+00:00"
-    return v
+    """Isian masa berlaku → batas hari (`baca_tanggal.batas_berlaku`). Kosong → ''; tidak terbaca → `ValueError`."""
+    return batas_berlaku(value, akhir_hari=end_of_day, nama="Tanggal berlaku sampai" if end_of_day else "Tanggal berlaku dari")
 
 
 # Penanda batas hari dari isian tanggal saja (`_norm_dt`, `price_approval_service.norm_until`).
@@ -409,13 +405,13 @@ def parse_csv(text: str) -> Tuple[List[Dict[str, Any]], List[str]]:
             continue                          # tanpa harga = tidak diubah
         try:
             price = parse_money(price_cell)
-        except ValueError:
-            errors.append(f"Baris {i}: harga '{price_cell}' bukan angka.")
+        except ValueError as exc:
+            errors.append(f"Baris {i}: harga '{price_cell}' {exc}.")
             continue
-        rows.append({"sku": sku, "sell_price": price,
+        rows.append({"baris": i, "sku": sku, "sell_price": price,
                      "valid_from": (cells[4].strip() if len(cells) > 4 else ""),
                      "valid_until": (cells[5].strip() if len(cells) > 5 else ""),
-                     "note": (cells[6].strip() if len(cells) > 6 else "impor CSV")})
+                     "note": (cells[6].strip() if len(cells) > 6 else "")})
     return rows, errors
 
 
@@ -428,21 +424,34 @@ async def import_rows(entity_id: str, rows: List[Dict[str, Any]],
     # menang): satu aturan `kode_produk_service.cari_per_kode`.
     from services import kode_produk_service as _kps
     by_sku = await _kps.cari_per_kode("products", "sku", skus)
+    from services import impor_master as impor
+    now, catat = now_iso(), impor.Catatan(impor.LABEL_HARGA, harga="sell_price")
+    berjalan: Dict[str, List[Dict[str, Any]]] = {}
+    async for h in db.entity_prices.find({"entity_id": entity_id, "status": "active",
+                                          "product_id": {"$in": [p["id"] for p in by_sku.values()]}}, {"_id": 0}):
+        berjalan.setdefault(h["product_id"], []).append(h)
     applied, errors = 0, []
-    for r in rows:
+    for i, r in enumerate(rows, start=1):
         sku = str(r.get("sku") or "").strip().upper()
         p = by_sku.get(sku)
         if not p:
             errors.append(f"SKU '{sku}' tidak ada di master produk — dilewati.")
             continue
+        aktif = _active_candidates(berjalan.get(p["id"]) or [], now)
+        kini = pick_best(aktif) if aktif else None
         try:
+            ubah = impor.ubahan_harga(kini, r)
+            if not ubah:   # G2-D — sama dengan yang berlaku (mis. ekspor diimpor balik): tidak membuat catatan harga baru
+                catat.tetap()
+                continue
             await create_price({"product_id": p["id"], "sell_price": r.get("sell_price"),
                                 "valid_from": r.get("valid_from") or "",
                                 "valid_until": r.get("valid_until") or "",
-                                "note": r.get("note") or "impor CSV"},
+                                "note": r.get("note") or "impor CSV", **impor.warisan_harga(kini, r)},
                                entity_id, actor_name)
             applied += 1
+            catat.ubah(r.get("baris") or i, sku, p.get("name") or "", kini or {}, ubah)
         except ValueError as exc:
-            errors.append(f"SKU '{sku}': {exc}")
-    return {"applied": applied, "skipped": len(rows) - applied,
-            "errors": errors[:50], "total_rows": len(rows)}
+            errors.append(f"Baris {r.get('baris') or i} (SKU '{sku}'): {exc}")
+    return catat.ke({"applied": applied, "skipped": len(rows) - applied - catat.tidak_berubah,
+                     "errors": errors[:50], "total_rows": len(rows)})

@@ -25,7 +25,7 @@ import { BuktiPermintaan } from "../../orders/perubahan/BuktiUnggah";
 import { adalahPerubahan, daftarNama } from "../../orders/perubahan/perubahanApi";
 import AmendmentChangeList from "./AmendmentChangeList";
 import AmendmentImpactCard from "./AmendmentImpactCard";
-import { amendmentDetail, approverLabel, decideAmendment, errText, statusMeta } from "./amendmentApi";
+import { amendmentDetail, angkaBerubah, approverLabel, decideAmendment, errText, statusMeta } from "./amendmentApi";
 import { NoteNumber, NoteRecognitionHints, NoteStatusPill } from "./CreditNoteBadges";   // PK-32
 
 // UAT 24 Okt (audit UI tahap 2) — G1-05: jejak dokumen dulu mencetak kode mentah (APPLIED_TO, AMENDS, sales_order).
@@ -102,11 +102,12 @@ export default function AmendmentDetailPanel({ amdId, currentUser, onDecided, on
     setBusy(action);
     setError("");
     try {
-      const row = await decideAmendment(amdId, action, note.trim());
+      const row = await decideAmendment(amd, action, note.trim());
       setAmd(row);
       onDecided?.(row);
     } catch (e) {
       setError(errText(e, "Keputusan gagal disimpan."));
+      if (angkaBerubah(e)) await amendmentDetail(amdId).then(setAmd).catch(() => {});
     } finally {
       setBusy("");
     }

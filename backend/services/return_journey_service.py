@@ -274,6 +274,8 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
             out["stock_intake_error"] = perbaikan["stock_intake_error"]
     if qc2:   # RQC-T3 — dihitung ulang sesudah semuanya (nasib/QC yang berubah di sela pindai ini ikut terbaca)
         out["goods_stage"] = await qflow.refresh_goods_stage(return_id)
+    from services import kabar_retur   # G4-B — yang menunggu dan yang harus menerima
+    await kabar_retur.pindai({**res, **({"goods_stage": out["goods_stage"]} if qc2 else {})}, event)
     return out
 
 

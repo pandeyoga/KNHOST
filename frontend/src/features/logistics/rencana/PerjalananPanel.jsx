@@ -21,7 +21,7 @@ const KOLOM = [
   { key: "jumlah_kiriman", header: "Kiriman", align: "right", priority: 3, render: (p) => [p.jumlah_kiriman, p.jumlah_jemput ? `${p.jumlah_jemput} jemput` : ""].filter((x) => x !== "").join(" + ") },
   { key: "status", header: "Status", mobile: "badge", render: (p) => <StatusBadge domain="perjalanan" status={p.status} /> },
 ];
-const UNDUH = [{ key: "number", header: "Nomor" }, { key: "tanggal", header: "Tanggal", type: "date" }, { key: "armada", header: "Kendaraan / ekspedisi" },
+const UNDUH = [{ key: "number", header: "Nomor" }, { key: "tanggal", header: "Tanggal", type: "date" }, { key: "gudang_asal", header: "Gudang asal" }, { key: "armada", header: "Kendaraan / ekspedisi" },
   { header: "Tujuan", get: (p) => (p.kota || []).join(", ") }, { header: "Pesanan", get: (p) => (p.muatan || []).map((m) => m.order_number).join(", ") },
   { key: "jumlah_kiriman", header: "Kiriman", type: "int" }, { key: "status_label", header: "Status" }];
 const STATUS = [["", "Semua status"], ["disusun", "Disusun"], ["berangkat", "Berangkat"], ["selesai", "Selesai"], ["batal", "Dibatalkan"]];

@@ -16,6 +16,7 @@ Koleksi kanonik: `rfqs` (prefix rfq_). Status: draft → open → awarded | canc
 import logging
 from typing import Any, Dict, List, Optional
 from db import db
+from nominal_registry import MASK
 from core_utils import now_iso, new_id, DEFAULT_ENTITY_ID, safe_doc, timeline_entry, next_doc_number, rupiah
 from services import po_persetujuan
 from services.config_service import compute_order_pricing
@@ -312,13 +313,19 @@ async def award_rfq(rfq: Dict[str, Any], mode: str, full_supplier_id: str,
     # kumpulan baris PO per supplier
     grouped: Dict[str, List[Dict[str, Any]]] = {}
 
-    def _price_of(sid: str, lid: str) -> float:
-        s = sup_by_id.get(sid, {})
+    # G2-D — yang tidak melihat harga penawaran tidak bisa menggantinya: harga PO = harga yang ditawarkan pemasok.
+    from services.isian_tersembunyi import mata
+    pembaca = await mata(f"/api/rfqs/{rfq['id']}")
+    tampil = {s.get("supplier_id"): s for s in (await pembaca.tampak(rfq)).get("suppliers") or []} \
+        if any(float(la.get("price") or 0) for la in line_awards or []) else sup_by_id
+
+    def _price_of(sid: str, lid: str, sumber: Dict[str, Any] = sup_by_id) -> float:
+        s = sumber.get(sid, {})
         for ln in s.get("lines", []):
             if ln["line_id"] == lid:
                 if ln.get("available") is False:   # G3 D4-RFQ-01 — supplier menyatakan tak bisa memasok
                     return 0.0
-                return float(ln.get("price", 0) or 0)
+                return float(ln.get("price", 0) or 0) if ln.get("price") != MASK else 0.0
         return 0.0
 
     if mode == "full":
@@ -342,7 +349,10 @@ async def award_rfq(rfq: Dict[str, Any], mode: str, full_supplier_id: str,
                 raise ValueError(f"line_id {lid} tidak ada di RFQ")
             if sid not in sup_by_id or sup_by_id[sid].get("quote_status") != "quoted":
                 raise ValueError(f"Supplier {sid} belum quote untuk baris {lid}")
-            price = float(la.get("price", 0) or 0) or _price_of(sid, lid)
+            price = float(la.get("price", 0) or 0)
+            if price and _price_of(sid, lid) != _price_of(sid, lid, tampil):
+                pembaca.tolak("price")
+            price = price or _price_of(sid, lid)
             if price <= 0:
                 raise ValueError(f"Harga 0 untuk baris {lid}")
             grouped.setdefault(sid, []).append({**items_by_line[lid], "price": price})

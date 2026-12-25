@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional
 
 from db import db
 from core_utils import new_id, now_iso
+from services.baca_tanggal import parse_date
 logger = logging.getLogger(__name__)
 
 
@@ -147,12 +148,17 @@ def csv_to_rows(text: str) -> List[Dict[str, Any]]:
 
 
 def _parse_ts(raw: str) -> Optional[datetime]:
+    """Waktu ketukan mesin: ISO, atau tanggal cara apa pun yang dikenal `baca_tanggal` lalu jam (detik boleh tidak ada: Excel
+    membuangnya saat berkas disimpan ulang)."""
     raw = (raw or "").strip()
-    if not raw:
-        return None
-    for fmt in (None, "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%d/%m/%Y %H:%M:%S", "%d-%m-%Y %H:%M:%S"):
+    try:
+        return datetime.fromisoformat(raw)
+    except ValueError:
+        tgl, _, jam = raw.rpartition(" ")
+    hari = parse_date(tgl, wajib_tahun=True)
+    for fmt in ("%H:%M:%S", "%H:%M"):
         try:
-            return datetime.fromisoformat(raw) if fmt is None else datetime.strptime(raw, fmt)
+            return datetime.strptime(f"{hari} {jam}", f"%Y-%m-%d {fmt}")
         except ValueError:
             continue
     return None
@@ -176,6 +182,7 @@ def parse_zkteco_rows(rows: List[Dict[str, Any]], device_map: Dict[str, str]):
             continue
         ts = _parse_ts(r.get("timestamp") or r.get("time") or r.get("datetime") or "")
         if ts is None:
+            skipped += 1   # G2-D — dulu dilewati tanpa dihitung
             continue
         day = ts.date().isoformat()
         key = (emp, day)
@@ -196,6 +203,25 @@ def parse_zkteco_rows(rows: List[Dict[str, Any]], device_map: Dict[str, str]):
         })
     out.sort(key=lambda x: (x["date"], x["employee_id"]))
     return out, skipped
+
+
+def _waktu(raw: str) -> Optional[datetime]:
+    """Jam tersimpan (dengan atau tanpa zona) sebagai waktu yang bisa dibandingkan; tanpa zona = WIB."""
+    ts = _parse_ts(raw)
+    return ts if ts is None or ts.tzinfo else ts.replace(tzinfo=timezone(timedelta(hours=7)))
+
+
+def gabung_catatan_mesin(rec: Dict[str, Any], ada: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """G2-D — catatan mesin yang hanya memuat sebagian hari digabung dengan yang sudah tercatat: jam masuk = paling awal, jam
+    pulang = paling akhir. Dulu berkas berisi satu ketukan saja menghapus jam pulang, catatan, dan fotonya."""
+    if not ada:
+        return {}
+    jam = [(w, j) for j in (rec["clock_in"], rec["clock_out"], ada.get("clock_in"), ada.get("clock_out")) if j and (w := _waktu(j))]
+    if len({bool(_parse_ts(j).tzinfo) for _, j in jam}) > 1:   # sebagian berzona: disamakan supaya lamanya bisa dihitung
+        jam = [(w, w.isoformat()) for w, _ in jam]
+    masuk, pulang = min(jam, key=lambda x: x[0]), max(jam, key=lambda x: x[0])
+    rec["clock_in"], rec["clock_out"] = masuk[1], pulang[1] if pulang[0] != masuk[0] else ""
+    return {"note": ada.get("note") or "", "photo_url": ada.get("photo_url") or "", "geo": ada.get("geo") or None}
 
 
 def parse_zkteco_csv(text: str, device_map: Dict[str, str]):

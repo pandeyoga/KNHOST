@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, Optional
 
+from fastapi import HTTPException
+
 from db import db
 from core_utils import new_id, now_iso, safe_doc
 from services import pdf_service as pdfsvc
@@ -76,6 +78,29 @@ async def save_settings(data: Dict[str, Any], actor: str = "") -> Dict[str, Any]
     return await get_settings()
 
 
+async def pastikan_izin(user: Dict[str, Any], doc_type: str, source: Optional[Dict[str, Any]]) -> None:
+    """G2-D — satu aturan izin untuk saran nomor, riwayat kirim, dan kirim: izin melihat jenis dokumennya. SPK inspeksi retur
+    juga bagian dari returnya, jadi izin melihat retur ATAU melihat inspeksi sudah cukup."""
+    from services import owner_scope
+    jenis, nilai, _ = owner_scope.IKUT_RETUR.get((DOC_REGISTRY.get(doc_type) or {}).get("collection"), ("", "", ""))
+    if jenis and (source or {}).get(jenis) == nilai:
+        try:
+            await pdfsvc.assert_may_print(user, nilai)
+            return
+        except HTTPException:
+            pass   # tanpa izin retur: diputus izin jenis dokumennya sendiri di bawah
+    await pdfsvc.assert_may_print(user, doc_type)
+
+
+async def pastikan_cakupan(user: Dict[str, Any], doc_type: str, source: Dict[str, Any]) -> None:
+    """Cakupan per dokumen yang sama dengan cetak (lokasi manifest, "pesanan saya"); SPK inspeksi retur mengikuti pemilik returnya."""
+    from services import owner_scope
+    await pdfsvc.assert_doc_scope(user, doc_type, source)
+    koleksi = (DOC_REGISTRY.get(doc_type) or {}).get("collection")
+    if koleksi in owner_scope.IKUT_RETUR:
+        await owner_scope.pagari_jejak(user, koleksi, source)
+
+
 async def send_whatsapp(doc_type: str, source_id: str, entity_id: Optional[str],
                         to: str, caption: str, message: str, actor: str,
                         trigger: Optional[str] = None, auto: bool = False,
@@ -90,12 +115,11 @@ async def send_whatsapp(doc_type: str, source_id: str, entity_id: Optional[str],
     hidden = None
     nominal_hidden = None
     if user:
-        await pdfsvc.assert_may_print(user, doc_type)
-        # G1-fix (Z-I4/Z-I5) — cakupan per dokumen yang sama dengan cetak (lokasi manifest, "pesanan saya").
         source = await db[reg["collection"]].find_one({"id": source_id}, {"_id": 0})
+        await pastikan_izin(user, doc_type, source)   # izin dulu, baru "tidak ditemukan"
         if not source:
             raise LookupError("Dokumen sumber tidak ditemukan")
-        await pdfsvc.assert_doc_scope(user, doc_type, source)
+        await pastikan_cakupan(user, doc_type, source)
         from services.field_visibility import hidden_for_user
         from services.nominal import samar_cetak_untuk
         hidden = await hidden_for_user(user)

@@ -12,15 +12,32 @@ Kasus nyata yang WAJIB benar:
     "126.540,50" → 126540.5  (titik ribuan + koma desimal)
     "126540,5"   → 126540.5  (koma desimal)
     "Rp 126.540" → 126540    (orang menempel “Rp”)
+
+Yang DITOLAK karena bisa dibaca dua cara (G2-D): koma dengan tepat tiga angka di belakangnya ("126,540" = 126 ribu atau 126,54?)
+dan koma di depan titik ("1,265.40", gaya Inggris). Dulu terbaca Rp 126,54 dan Rp 1,27 tanpa pemberitahuan. Faktor dan
+konversi ("0,914") bukan rupiah: dibaca `core_utils.parse_decimal`, bukan di sini.
 """
 from __future__ import annotations
 
+import math
+import re
+
+
+class RupiahMeragukan(ValueError):
+    """Angkanya bisa berarti ribuan atau pecahan; penulisnya yang harus memperjelas."""
+
+
+BUKAN_ANGKA = "bukan angka"
+MERAGUKAN = "tidak jelas ribuan atau pecahan. Tulis titik untuk ribuan dan koma untuk sen, contoh 126.540 atau 126.540,50"
+
 
 def parse_money(text: str) -> float:
-    """Angka rupiah dari sel CSV. `ValueError` bila bukan angka."""
+    """Angka rupiah dari sel CSV. `ValueError` (alasannya siap ditulis sesudah isi selnya) bila bukan angka atau meragukan."""
     raw = (text or "").strip().replace(" ", "").replace("Rp", "").replace("rp", "")
     if not raw:
         raise ValueError("kosong")
+    if re.search(r",\d{3}(\D|$)|,.*\.", raw):
+        raise RupiahMeragukan(MERAGUKAN)
     if "," in raw and "." in raw:            # 126.540,50
         raw = raw.replace(".", "").replace(",", ".")
     elif "," in raw:                          # 126540,5
@@ -29,9 +46,16 @@ def parse_money(text: str) -> float:
         raw = raw.replace(".", "")
     elif raw.count(".") == 1:
         head, _, frac = raw.partition(".")
-        if len(frac) == 3 and head:           # 126.540 → ribuan
+        kepala = head.lstrip("+-")
+        if len(frac) == 3 and 1 <= len(kepala) <= 3 and kepala.strip("0"):   # 126.540 → ribuan; 60000.125 = desimal
             raw = head + frac
-    return float(raw)
+    try:
+        nilai = float(raw)
+    except ValueError:
+        nilai = math.nan
+    if not math.isfinite(nilai):
+        raise ValueError(BUKAN_ANGKA)
+    return nilai
 
 
 def sniff_delimiter(first_line: str) -> str:

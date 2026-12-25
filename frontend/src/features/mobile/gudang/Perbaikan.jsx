@@ -13,6 +13,7 @@ import { can } from "../../../config/roles";
 import useDomainEnums from "../../../hooks/useDomainEnums";
 import { apiErrorText } from "../../../utils/apiError";
 import { parseDecimal } from "../../../utils/decimalInput";
+import { gradeAwal, PILIHAN_GRADE_TETAP } from "../../wms/repair/RepairOrderDetail";
 import { notifySuccess } from "../../../utils/feedback";
 import { formatQty } from "../../../utils/formatters";
 import RepairCreateModal from "../../wms/repair/RepairCreateModal";
@@ -26,7 +27,7 @@ const jumlah = (r) => { const l = r.lines || []; return `${l.length} roll, ${for
 /** Hasil per roll: berapa yang kembali dan mutunya. Selisihnya dicatat server sebagai susut. */
 function TerimaHasil({ doc, onTutup, onJadi }) {
   const { options } = useDomainEnums();
-  const [isi, setIsi] = useState(() => Object.fromEntries(doc.lines.map((l) => [l.roll_id, { qty: String(l.qty_sent).replace(".", ","), grade: l.grade_before || "A", lot: "", ada: false }])));
+  const [isi, setIsi] = useState(() => Object.fromEntries(doc.lines.map((l) => [l.roll_id, { qty: String(l.qty_sent).replace(".", ","), grade: gradeAwal(l), lot: "", ada: false }])));
   const [hasil, setHasil] = useState(null);
   const [galat, setGalat] = useState("");
   const [sibuk, setSibuk] = useState(false);
@@ -56,7 +57,7 @@ function TerimaHasil({ doc, onTutup, onJadi }) {
           <p className="kn-hp-support">{l.product_name}. Dikirim {formatQty(l.qty_sent)} {l.unit}</p>
           <div className="grid grid-cols-2 gap-2">
             <label><span className="field-label">Kembali ({l.unit})</span><DecimalInput className="kn-input-touch" value={isi[l.roll_id].qty} onChange={(qty) => ubah(l.roll_id, { qty })} data-testid={`hp-perbaikan-qty-${l.roll_no}`} /></label>
-            <label><span className="field-label">Grade</span><KNSelect className="kn-input-touch text-left" value={isi[l.roll_id].grade} onValueChange={(grade) => ubah(l.roll_id, { grade })} options={options("grade")} data-testid={`hp-perbaikan-grade-${l.roll_no}`} /></label>
+            <label><span className="field-label">Grade</span><KNSelect className="kn-input-touch text-left" value={isi[l.roll_id].grade} onValueChange={(grade) => ubah(l.roll_id, { grade })} options={options("grade")} placeholder={PILIHAN_GRADE_TETAP} data-testid={`hp-perbaikan-grade-${l.roll_no}`} /></label>
             {doc.kind === "celup_ulang" && <label className="col-span-2"><span className="field-label">Lot celup baru</span><input className="kn-input-touch" value={isi[l.roll_id].lot} onChange={(e) => ubah(l.roll_id, { lot: e.target.value })} data-testid={`hp-perbaikan-lot-${l.roll_no}`} /></label>}
           </div>
         </div>))}

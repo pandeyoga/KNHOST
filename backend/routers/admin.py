@@ -15,28 +15,21 @@ from schemas import PermissionUpdate
 from permissions_config import DEFAULT_PERMISSIONS
 from services.demo_seed_service import run_demo_seed
 from role_registry import roles_in_category  # PR-T4 — kategori kerja dari sifat peran
-from services.kode_produk_service import urai_kode as kps_urai
 from services.uom_service import lebar_isian
-
-try:
-    import openpyxl
-    XLSX_AVAILABLE = True
-except ImportError:
-    XLSX_AVAILABLE = False
-
-import math
+from services import impor_master as impor
 from urllib.parse import urlparse
 
 DEFAULT_PRODUCT_IMG = ("https://images.unsplash.com/photo-1774679817333-decf0d988dd5"
                        "?crop=entropy&cs=srgb&fm=jpg&ixlib=rb-4.1.0&q=85")
-_FORMULA_PREFIX = ("=", "+", "-", "@", "\t", "\r")
 
 
 def _csv_safe(value: Any) -> str:
     """S#074 (IMP-CSV-INJECTION): cegah CSV/formula injection saat EXPORT — sel yang
     diawali =,+,-,@,TAB,CR diberi prefiks apostrof agar tidak dieksekusi Excel/Sheets."""
+    if isinstance(value, float):
+        return impor.sel(value)   # 126,125 ditulis "126.1250": tidak terbaca sebagai seratus ribu saat diimpor balik
     s = "" if value is None else str(value)
-    return ("'" + s) if s[:1] in _FORMULA_PREFIX else s
+    return ("'" + s) if s[:1] in impor.AWALAN_RUMUS else s
 
 
 def _sanitize_rows(rows: List[Dict[str, Any]], fields: List[str]) -> List[Dict[str, Any]]:
@@ -58,54 +51,24 @@ def _safe_image_url(raw: str) -> Optional[str]:
 router = APIRouter(prefix="/api")
 
 
-def _parse_csv_or_xlsx(content: bytes, filename: str) -> Tuple[List[str], List[Dict[str, str]]]:
-    """Parse CSV or XLSX, return (headers, rows)."""
-    if filename.endswith(".xlsx") and XLSX_AVAILABLE:
-        try:
-            wb = openpyxl.load_workbook(io.BytesIO(content), read_only=True, data_only=True)
-        except Exception:
-            raise HTTPException(status_code=400, detail="File XLSX tidak valid atau rusak.")
-        ws = wb.active
-        rows = list(ws.iter_rows(values_only=True))
-        if not rows:
-            return [], []
-        headers = [str(h).strip() for h in rows[0]]
-        data = []
-        for row in rows[1:]:
-            if any(cell is not None for cell in row):
-                data.append({headers[i]: str(row[i] or "").strip() for i in range(len(headers))})
-        return headers, data
-    else:
-        try:
-            text = content.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            raise HTTPException(status_code=400,
-                                detail="File bukan UTF-8. Simpan ulang sebagai CSV berenkoding UTF-8.")
-        reader = csv.DictReader(io.StringIO(text))
-        headers = reader.fieldnames or []
-        return list(headers), list(reader)
-
-
 _KOLOM_UKURAN = (("gramasi", ("gramasi", "gsm")), ("lebar", ("lebar", "width")))   # isian → judul kolom di berkas
 
 
-def _validate_and_enrich_product(row: Dict[str, str], idx: int, existing: Optional[Dict[str, Any]] = None) -> Tuple[Optional[Dict], Optional[str]]:
-    """Validate a product row. Returns (product_dict, error_msg). KODE — `sku` kosong = baris BARU (kode dibuat dari
-    kolom pt/category/asal/pemasok); `sku` terisi = memperbarui produk ber-SKU / ber-kode lama itu (`existing`)."""
+def _validate_and_enrich_product(row: Dict[str, str], idx: int) -> Tuple[Optional[Dict], Optional[str]]:
+    """Periksa satu baris produk BARU → (isian produk, galat). Kode dibuat dari kolom pt/category/asal/pemasok. Nilai bawaan
+    hanya di sini; SKU yang sudah ada lewat `impor_master.rencana_produk` (kolom kosong = tidak diubah)."""
+    row = {k: impor.sel(v) for k, v in row.items() if k}
     errors = []
-    sku = (row.get("sku") or "").strip()
-    name = (row.get("name") or "").strip()
+    sku = row.get("sku", "")
+    name = row.get("name", "")
     if not name:
         errors.append("Nama wajib diisi")
+    price = 0.0
     try:
-        price = float(row.get("price", 0) or 0)
-    except ValueError:
-        errors.append("Price harus angka")
-        price = 0
-    if not math.isfinite(price) or price < 0:                     # S#074 IMP-NEG/INF-PRICE
-        errors.append("Price harus angka >= 0 dan berhingga")
-    raw_img = row.get("image", "").strip()                        # S#074 IMP-IMG-XSS
-    img = _safe_image_url(raw_img)
+        price = impor.uang(row["price"]) if row.get("price") else 0.0     # S#074 IMP-NEG/INF-PRICE
+    except ValueError as exc:
+        errors.append(str(exc))
+    img = _safe_image_url(row.get("image", ""))                   # S#074 IMP-IMG-XSS
     if img is None:
         errors.append("URL gambar tidak valid (hanya http/https diizinkan)")
     if errors:
@@ -133,7 +96,7 @@ def _validate_and_enrich_product(row: Dict[str, str], idx: int, existing: Option
         for k in keys:
             raw = row.get(k, "") or raw
         try:   # G3-C — lebar: "150", "150 cm", dan "1,5" semuanya sah (`lebar_isian`)
-            prod[num_field] = lebar_isian(raw, (existing or {}).get("lebar")) if num_field == "lebar" else parse_decimal(str(raw).strip() or 0)
+            prod[num_field] = lebar_isian(raw) if num_field == "lebar" else parse_decimal(str(raw).strip() or 0)
         except ValueError as exc:
             return None, f"Baris {idx + 2}: {exc if num_field == 'lebar' else f'{num_field} harus angka (mis. 180,5)'}"
     try:
@@ -337,61 +300,52 @@ async def import_products(
     (SKU tidak pernah berubah); baris tanpa `sku` = produk BARU — kode dibuat dari kolom `pt`, `category`, `asal`,
     `pemasok` (kolom `induk` sama = satu artikel beberapa warna). SKU yang tidak dikenal ditolak (tidak diketik bebas)."""
     actor = await require_permission(request, "product", "import")
-    content = await file.read()
-    _, rows = _parse_csv_or_xlsx(content, file.filename or "")
+    _, rows = impor.baca_berkas(await file.read(), file.filename or "")
     if not rows:
         raise HTTPException(status_code=400, detail="File kosong atau format tidak dikenal")
+    from services import isian_tersembunyi
+    from services.product_variant_service import save_product
     ctx = await entity_ctx(request)
     results = {"total": len(rows), "created": 0, "updated": 0, "errors": [], "dry_run": dry_run, "kode_baru": []}
     # T-04: satu query $in untuk semua SKU (bukan find_one per baris).
-    by_sku = await _produk_per_kode(sorted({k for row in rows if (k := (row.get("sku") or "").strip())}))
-    parsed = [(idx, row, *_validate_and_enrich_product(row, idx, by_sku.get((row.get("sku") or "").strip()))) for idx, row in enumerate(rows)]
+    by_sku = await _produk_per_kode(sorted({k for row in rows if (k := row.get("sku", ""))}))
+    catat, mata = impor.Catatan(impor.LABEL_PRODUK), await isian_tersembunyi.mata("/api/products/impor")
     kelompok: Dict[str, List[Tuple[int, Dict[str, str], Dict[str, Any]]]] = {}
-    for idx, row, product_data, error in parsed:
-        if error:
-            results["errors"].append(error)
-            continue
-        if not product_data["sku"]:
+    for idx, row in enumerate(rows):
+        sku = row.get("sku", "")
+        if not sku:
+            product_data, error = _validate_and_enrich_product(row, idx)
+            if error:
+                results["errors"].append(error)
+                continue
             label = " ".join(str(row.get("induk") or "").split()).casefold()
             kelompok.setdefault(label or f"#baris{idx}", []).append((idx, row, product_data))
             continue
-        existing = by_sku.get(product_data["sku"])
+        existing = by_sku.get(sku)   # baris menyebut kode lama → produk itu, SKU-nya tetap
         if not existing:
             results["errors"].append(
-                f"Baris {idx + 2}: SKU/kode lama “{product_data['sku']}” tidak ditemukan. Untuk produk baru kosongkan "
+                f"Baris {idx + 2}: SKU/kode lama “{sku}” tidak ditemukan. Untuk produk baru kosongkan "
                 "kolom sku — kode dibuat dari kolom pt, category, asal, dan pemasok.")
             continue
-        product_data["sku"] = existing["sku"]   # baris menyebut kode lama → produk itu, SKU-nya tetap
-        if kps_urai(existing["sku"]):
-            product_data.pop("supplier", None)  # pemasok produk berkode baru = master pemasok induknya
-        if dry_run:
-            results["updated"] += 1
+        try:   # G2-D — hanya kolom yang berisi; pratinjau dan impor nyata memakai pemeriksaan yang sama
+            update, beda = await impor.rencana_produk(row, idx + 2, existing, actor, mata, catat, _safe_image_url)
+            if update and not dry_run:
+                update = await save_product(update, actor=actor["name"], existing=existing, strict=False)
+        except (HTTPException, ValueError) as exc:
+            results["errors"].append(f"Baris {idx + 2}: {_teks_galat(getattr(exc, 'detail', None) or str(exc))}")
             continue
-        # Never overwrite R&D-approved identity or managed media from a flat CSV.
-        if existing.get('spec_id'):
-            results['errors'].append(f"Baris {idx + 2}: SKU R&D harus diubah melalui alur spesifikasi.")
-            continue
-        from services.product_variant_service import save_product
-        from services import line_scope
-        line_scope.assert_can_touch(actor, existing)
-        # G3-C — kolom ukuran yang kosong di berkas tidak menghapus ukuran yang sudah tercatat.
-        kosong = {f for f, keys in _KOLOM_UKURAN if not any(str(row.get(k) or "").strip() for k in keys)}
-        update = {**existing, **{k: v for k, v in product_data.items() if k not in kosong}}
-        _dr.stamp_domain_defaults(update, source="import_csv", existing=existing)   # kelengkapannya dinilai dari hasil gabungan, bukan dari barisnya saja
-        if existing.get('media'):
-            update['image'] = existing.get('image', '')
-        try:
-            by_sku[product_data["sku"]] = await save_product(update, actor=actor['name'], existing=existing, strict=False)
-            results["updated"] += 1
-        except HTTPException as exc:
-            results['errors'].append(f"Baris {idx + 2}: {_teks_galat(exc.detail)}")
+        results["updated"] += 1
+        if update:
+            catat.ubah(idx + 2, existing["sku"], existing.get("name") or "", await mata.tampak(existing), beda)
+            by_sku.update({k: update for k, p in by_sku.items() if p["id"] == existing["id"]})
     for baris in kelompok.values():
         await _impor_kelompok(baris, actor, ctx, dry_run, results)
     results["errors"].sort(key=lambda e: int(e.split(":")[0].split()[-1]) if e.startswith("Baris ") else 0)
+    catat.ke(results)
     if not dry_run:
         await audit(actor["name"], "products_imported", "product", "bulk",
-                    {"total": results["total"], "created": results["created"],
-                     "updated": results["updated"], "errors": len(results["errors"])})
+                    {"total": results["total"], "created": results["created"], "updated": results["berubah"],
+                     "harga_berubah": results["harga_berubah"], "errors": len(results["errors"])})
     return results
 
 
@@ -402,8 +356,7 @@ async def import_customers(
     dry_run: bool = False
 ) -> Dict[str, Any]:
     actor = await require_permission(request, "customer", "import")
-    content = await file.read()
-    _, rows = _parse_csv_or_xlsx(content, file.filename or "")
+    _, rows = impor.baca_berkas(await file.read(), file.filename or "")
     if not rows:
         raise HTTPException(status_code=400, detail="File kosong")
     # FASE E-0 (L17) — impor pelanggan WAJIB masuk ke satu entitas (dulu lahir tanpa `entity_id`).
@@ -427,45 +380,47 @@ async def import_warehouses(
     dry_run: bool = False
 ) -> Dict[str, Any]:
     actor = await require_permission(request, "warehouse", "import")
-    content = await file.read()
-    _, rows = _parse_csv_or_xlsx(content, file.filename or "")
+    _, rows = impor.baca_berkas(await file.read(), file.filename or "")
     if not rows:
         raise HTTPException(status_code=400, detail="File kosong")
     results = {"total": len(rows), "created": 0, "updated": 0, "errors": [], "dry_run": dry_run}
+    catat = impor.Catatan({"name": "Nama", "city": "Kota"})
+    baru_di_berkas = set()
     for idx, row in enumerate(rows):
-        code = row.get("code", "").strip()
-        name = row.get("name", "").strip()
-        if not code or not name:
-            results["errors"].append(f"Baris {idx + 2}: Code dan nama wajib")
+        code, name, city = row.get("code", ""), row.get("name", ""), row.get("city", "")
+        existing = safe_doc(await db.warehouses.find_one({"code": code}, {"_id": 0})) if code else None
+        if not code or not (name or existing) or code in baru_di_berkas:
+            results["errors"].append(f"Baris {idx + 2}: " + (f"kode {code} ganda di berkas" if code in baru_di_berkas
+                                                             else "Code dan nama wajib"))
             continue
-        if dry_run:
-            existing = await db.warehouses.find_one({"code": code}, {"_id": 0})
-            if existing:
-                results["updated"] += 1
-            else:
-                results["created"] += 1
-            continue
-        existing = safe_doc(await db.warehouses.find_one({"code": code}, {"_id": 0}))
-        if existing:
-            await db.warehouses.update_one(
-                {"code": code},
-                {"$set": {"name": name, "city": row.get("city", "").strip(), "updated_at": now_iso()}}
-            )
+        if existing:   # G2-D — kolom kosong = tidak diubah
+            ubah = {k: v for k in ("name", "city") if (v := impor.isian(row, k)) and not impor.sama(existing.get(k), v)}
+            aktif = impor.isian(row, "active").lower()
+            if aktif and aktif != str(existing.get("active", True)).lower():
+                catat.abaikan(idx + 2, code, "Aktif", impor.LEWAT_IMPOR)
             results["updated"] += 1
-        else:
-            wh_id = new_id("wh")
-            await db.warehouses.insert_one({
-                "id": wh_id, "code": code, "name": name, "city": row.get("city", "").strip(),
-                "lat": None, "lng": None,
-                "zones": [{"id": new_id("zone"), "name": "Zone A",
-                           "racks": [{"id": new_id("rack"), "name": "Rack A1",
-                                      "bins": [{"id": new_id("bin"), "code": "A1-01", "capacity": 1000}]}]}],
-                "active": True, "created_at": now_iso()
-            })
-            results["created"] += 1
+            if not ubah:
+                catat.tetap()
+                continue
+            catat.ubah(idx + 2, code, existing.get("name") or "", existing, ubah)
+            if not dry_run:
+                await db.warehouses.update_one({"code": code}, {"$set": {**ubah, "updated_at": now_iso()}})
+            continue
+        baru_di_berkas.add(code)
+        results["created"] += 1
+        if dry_run:
+            continue
+        await db.warehouses.insert_one({
+            "id": new_id("wh"), "code": code, "name": name, "city": city, "lat": None, "lng": None,
+            "zones": [{"id": new_id("zone"), "name": "Zone A",
+                       "racks": [{"id": new_id("rack"), "name": "Rack A1",
+                                  "bins": [{"id": new_id("bin"), "code": "A1-01", "capacity": 1000}]}]}],
+            "active": True, "created_at": now_iso()
+        })
+    catat.ke(results)
     if not dry_run:
         await audit(actor["name"], "warehouses_imported", "warehouse", "bulk",
-                    {"total": results["total"], "created": results["created"]})
+                    {"total": results["total"], "created": results["created"], "updated": results["berubah"]})
     return results
 
 
@@ -549,7 +504,7 @@ async def export_customers(request: Request) -> Response:
 @router.get("/master-data/export-warehouses")
 async def export_warehouses(request: Request) -> Response:
     await require_permission(request, "warehouse", "export")
-    warehouses = await db.warehouses.find({}, {"_id": 0}).to_list(100)
+    warehouses = await db.warehouses.find({}, {"_id": 0}).to_list(None)
     fields = ["id", "code", "name", "city", "active"]
     out = io.StringIO()
     writer = csv.DictWriter(out, fieldnames=fields, extrasaction="ignore")

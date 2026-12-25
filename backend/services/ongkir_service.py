@@ -84,42 +84,78 @@ async def ubah(d: Dict[str, Any], isi: Dict[str, Any], actor: Dict[str, Any], ak
 
 
 # ── sumber: perjalanan atau satu pengiriman ─────────────────────────────────────────────────────────────────────────
+#: surat jalannya masih berlaku, atau truknya sudah jalan: gagal kirim lalu surat jalannya dibatalkan tetap berongkir
+_BERONGKIR = {"$or": [{"status": {"$nin": list(MATI)}}, {"departed_at": {"$nin": [None, ""]}}]}
+
+
+async def kiriman_truk(perjalanan_id: str) -> List[Dict[str, Any]]:
+    """Pengiriman yang dibawa perjalanan ini, termasuk yang sesudah gagal kirim menjadi diambil sendiri (`truk_gagal`)."""
+    return await db.logistics_deliveries.find({"$and": [{"$or": [{"perjalanan_id": perjalanan_id}, {"truk_gagal": perjalanan_id}]}, _BERONGKIR]},
+                                              {"_id": 0}).sort([("number", 1)]).to_list(200)
+
+
+def pernah_gagal(k: Dict[str, Any], order_id: str = "") -> bool:
+    """Truk pengiriman ini sudah jalan tetapi barangnya (barang `order_id`) tidak sampai: gagal kirim, dan sesudahnya boleh jadi
+    diambil sendiri atau surat jalannya dibatalkan."""
+    if not k.get("departed_at"):
+        return False
+    return k.get("status") in ("failed", *MATI) or k.get("mode") == "self_pickup" or bool(order_id and k.get("order_ids") and order_id not in k["order_ids"])
+
+
+def bisa_dicatat(k: Dict[str, Any]) -> bool:
+    """Pengiriman TANPA perjalanan yang ongkirnya dicatat dari sini; yang memakai perjalanan dicatat dari perjalanannya."""
+    if k.get("perjalanan_id") or (k.get("truk_gagal") and k.get("mode") == "self_pickup"):
+        return False
+    return pernah_gagal(k) if k.get("mode") == "self_pickup" or k.get("status") in MATI else bool(k.get("shipment_ids"))
+
+
 async def sumber(jenis: str, sumber_id: str) -> Dict[str, Any]:
     """Perjalanan/pengiriman beserta kiriman yang benar-benar dibawanya."""
-    aktif = {"status": {"$nin": list(MATI)}}
     if jenis == "perjalanan":
         from services import perjalanan_service
         p = await perjalanan_service.ambil(sumber_id)
-        kiriman = await db.logistics_deliveries.find({"perjalanan_id": sumber_id, **aktif}, {"_id": 0}).sort([("number", 1)]).to_list(200)
+        kiriman = await kiriman_truk(sumber_id)
     elif jenis == "pengiriman":
-        p = await db.logistics_deliveries.find_one({"id": sumber_id or "__none__", **aktif}, {"_id": 0})
+        p = await db.logistics_deliveries.find_one({"id": sumber_id or "__none__", **_BERONGKIR}, {"_id": 0})
         if not p:
             raise HTTPException(status_code=404, detail="Pengiriman tidak ditemukan.")
         if p.get("perjalanan_id"):
             return await sumber("perjalanan", p["perjalanan_id"])
+        if p.get("truk_gagal") and p.get("mode") == "self_pickup":      # truknya milik perjalanan itu; pengirimannya sendiri kini diambil pelanggan
+            return await sumber("perjalanan", p["truk_gagal"])
         kiriman = [p]
+        if pernah_gagal(p):      # gagal lalu diambil sendiri: ongkirnya milik truk yang gagal
+            p = {**p, **(p.get("angkut_gagal") or {})}
     else:
         raise HTTPException(status_code=404, detail="Pengiriman tidak ditemukan.")
-    if p.get("mode") == "self_pickup":
+    if p.get("mode") == "self_pickup" and not pernah_gagal(p):
         raise rk.galat("TANPA_ONGKIR", "Barang ini diambil sendiri oleh pelanggan, jadi tidak ada ongkirnya.")
     if not kiriman:
         raise rk.galat("SJ_BELUM_TERBIT", f"Surat jalan {p.get('number', '')} belum terbit. Ongkirnya dicatat sesudah itu.")
+    gudang = p.get("warehouse_id") or ""
+    if jenis == "perjalanan" and (not gudang or p.get("gudang_otomatis")):      # barang beberapa gudang: ongkirnya terbuka bagi semuanya
+        asal = [w for w in await db.shipments.distinct("warehouse_id", {"id": {"$in": [i for k in kiriman for i in _dibawa(k)]}}) if w]
+        gudang = asal[0] if len(asal) == 1 else ""
     eks = await db.ekspedisi.find_one({"id": p.get("ekspedisi_id") or "__none__"}, {"_id": 0, "id": 1, "nama": 1, "supplier_id": 1}) or {}
-    return {"jenis": jenis, "id": sumber_id, "number": p.get("number", ""), "mode": p.get("mode", ""), "warehouse_id": p.get("warehouse_id") or "",
+    return {"jenis": jenis, "id": sumber_id, "number": p.get("number", ""), "mode": p.get("mode", ""), "warehouse_id": gudang,
             "ekspedisi_id": eks.get("id", ""), "pengangkut": eks.get("nama") or p.get("courier_name") or p.get("vehicle_plate") or "",
             "supplier_id": eks.get("supplier_id") or "", "tracking_no": p.get("tracking_no") or "",
             "perkiraan": round(sum(float(k.get("shipping_cost") or 0) for k in kiriman), 2), "kiriman": kiriman}
 
 
+def _dibawa(k: Dict[str, Any]) -> List[str]:
+    """Surat jalan yang dibawa satu pengiriman; yang dibatalkan sesudah truknya jalan ada di `sj_gagal`."""
+    return [*(k.get("shipment_ids") or []), *(k.get("sj_gagal") or [])]
+
+
 async def _baris(kiriman: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Satu baris per pesanan yang dibawa: tujuan, nomor surat jalan, jumlah barang, dan siapa penanggung ongkirnya."""
     muat: Dict[Tuple[str, str], Dict[str, Any]] = {}
-    # gagal kirim lalu dibawa truk lain: surat jalannya sudah pindah, tetapi truk pertama tetap jalan dan tetap berongkir
-    pindah = {i: k["id"] for k in kiriman if k.get("digantikan") for i in k.get("shipment_ids") or []}
-    async for s in db.shipments.find({"$or": [{"logistics_id": {"$in": [k["id"] for k in kiriman]}}, {"id": {"$in": list(pindah)}}],
-                                      "status": {"$nin": list(MATI)}},
+    # sudah jalan lalu gagal: surat jalannya bisa sudah pindah ke truk lain atau dibatalkan, tetapi truk ini tetap berongkir
+    jalan = {i: k["id"] for k in kiriman if k.get("departed_at") for i in _dibawa(k)}
+    async for s in db.shipments.find({"$or": [{"id": {"$in": list(jalan)}}, {"logistics_id": {"$in": [k["id"] for k in kiriman]}, "status": {"$nin": list(MATI)}}]},
                                      {"_id": 0, "id": 1, "logistics_id": 1, "order_id": 1, "shipment_no": 1, "qty": 1}).sort("shipment_no", 1):
-        m = muat.setdefault((pindah.get(s["id"], s["logistics_id"]), s["order_id"]), {"qty": 0.0, "sj": []})
+        m = muat.setdefault((jalan.get(s["id"], s.get("logistics_id")), s["order_id"]), {"qty": 0.0, "sj": []})
         m["qty"] = round(m["qty"] + float(s.get("qty") or 0), 2)
         if s.get("shipment_no") not in m["sj"]:
             m["sj"].append(s.get("shipment_no"))
@@ -136,6 +172,15 @@ async def _baris(kiriman: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                         "entity_id": o.get("entity_id", ""), "rencana_id": r.get("id", ""), "shipment_nos": m["sj"], "qty": m["qty"],
                         "ditanggung": (r.get("ongkir") or {}).get("ditanggung") or "kn"})
     return out
+
+
+async def nama_baris(d: Dict[str, Any], r: Dict[str, Any]) -> str:
+    """Nama baris ongkir di tagihan dan faktur: surat jalan, nomor truknya, dan hari berangkatnya. Truk yang gagal dan penggantinya
+    membawa surat jalan yang sama, jadi nomor surat jalan saja terbaca seperti tertagih dua kali."""
+    from services.pdf_resolvers import fmt_date
+    k = await db.logistics_deliveries.find_one({"id": r.get("logistics_id") or ""}, {"_id": 0}) or {}
+    return f"Ongkos kirim {', '.join(r['shipment_nos'])}, {d['sumber']['number']} {fmt_date(k.get('departed_at') or d['tanggal'])}" \
+        + (" (gagal kirim)" if pernah_gagal(k, r["order_id"]) else "")
 
 
 def bagi(total: float, bobot: List[float]) -> List[float]:
@@ -378,12 +423,25 @@ async def lengkapi(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     nota = {n["id"]: n async for n in db.credit_notes.find(
         {"id": {"$in": [x["nota"]["id"] for r in rows for x in r["rincian"] if x.get("nota")]}},
         {"_id": 0, "id": 1, "number": 1, "status": 1, "gl_status": 1, "gross_amount": 1, "di_faktur": 1})}
+    terhenti = {(n["doc_id"], n["isi"]["baris_id"]) async for n in db.niat_transaksi.find(
+        {"jenis": ongkir_nota.TAGIH, "doc_id": {"$in": [r["id"] for r in rows]}, "gl_status": {"$in": ["pending", "failed"]}}, {"_id": 0, "doc_id": 1, "isi.baris_id": 1})}
+
+    def tuntas(d: Dict[str, Any], x: Dict[str, Any]) -> str:
+        """"" | "tagih" | "batal": langkah yang berhenti di tengah dan masih harus diteruskan."""
+        if x["nota"].get("batal"):
+            return "batal"
+        return "tagih" if (d["id"], x["id"]) in terhenti or (nota.get(x["nota"]["id"]) or {}).get("status") != "posted" else ""
+    from services import gl_service as gl
     from services.work_labels import entity_names
     pt = await entity_names(aktif)
+    batal = set(await db.sales_orders.distinct("id", {"id": {"$in": list({x["order_id"] for r in rows for x in r["rincian"]})}, "status": {"$in": list(gl.DEAD_STATUSES)}}))
+    truk = {k["id"]: k async for k in db.logistics_deliveries.find({"id": {"$in": list({x.get("logistics_id") or "" for r in rows for x in r["rincian"]})}}, {
+        "_id": 0, "id": 1, "status": 1, "mode": 1, "departed_at": 1, "order_ids": 1})}
     out = []
     for r in rows:
         dok = [x for x in [await _nyata(k) for k in r.get("dokumen") or []] if x]
-        baris = [{**x, "nota": ({**x["nota"], **(nota.get(x["nota"]["id"]) or {})} if x.get("nota") else None)} for x in r["rincian"]]
+        baris = [{**x, "nota": ({**x["nota"], **(nota.get(x["nota"]["id"]) or {}), "belum_tuntas": tuntas(r, x)} if x.get("nota") else None),
+                  "pesanan_batal": x["order_id"] in batal, "gagal": pernah_gagal(truk.get(x.get("logistics_id")) or {}, x["order_id"])} for x in r["rincian"]]
         kini = next((x for x in reversed(dok) if x["berlaku"]), None)
         hidup = r["status"] == "dicatat"
         out.append({**{k: v for k, v in r.items() if k not in ("bukti", "dokumen", "rincian")}, "entity_name": pt.get(r["entity_id"], ""), "rincian": baris, "dokumen": dok,
@@ -392,7 +450,7 @@ async def lengkapi(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                     "ditanggung_pelanggan": round(sum(x["amount"] for x in baris if x["ditanggung"] == "pelanggan"), 2),
                     "tagih_aktif": aktif[r["entity_id"]]["tagih_aktif"], "ppn_aktif": aktif[r["entity_id"]]["ppn_aktif"],
                     "perlu_dokumen": hidup and not kini,
-                    "perlu_tagih": hidup and any(x["ditanggung"] == "pelanggan" and x["amount"] > 0 and not x.get("nota") for x in baris)})
+                    "perlu_tagih": hidup and any(x["ditanggung"] == "pelanggan" and x["amount"] > 0 and not x.get("nota") and not x["pesanan_batal"] for x in baris)})
     return out
 
 
@@ -417,11 +475,18 @@ async def daftar(cakupan: Dict[str, Any], *, kelompok: str = "", dari: str = "",
             "total_amount": round(sum(r["amount"] for r in cocok), 2)}
 
 
-async def per_pesanan(order_ids: List[str]) -> Dict[str, float]:
-    """{pesanan: ongkir yang ditanggung KN} — dibaca laporan untung per pesanan."""
-    out: Dict[str, float] = {}
+async def per_pesanan(order_ids: List[str]) -> Dict[str, Dict[str, float]]:
+    """{pesanan: {ongkir, belum_ditagih}}, dibaca laporan untung per pesanan. `ongkir` = biaya kita: yang ditanggung KN, ditambah
+    yang ditanggung pelanggan tetapi belum ditagihkan (`belum_ditagih`), karena sampai ditagih uangnya keluar dari kita."""
+    out: Dict[str, Dict[str, float]] = {}
     async for d in db[COLL].find({"status": "dicatat", "rincian.order_id": {"$in": order_ids}}, {"_id": 0, "rincian": 1}):
         for r in d["rincian"]:
-            if r["order_id"] in order_ids and r["ditanggung"] == "kn":
-                out[r["order_id"]] = round(out.get(r["order_id"], 0.0) + r["amount"], 2)
+            if r["order_id"] not in order_ids:
+                continue
+            nota = r.get("nota") or {}
+            belum = 0.0 if r["ditanggung"] == "kn" else max(r["amount"] - (0.0 if nota.get("batal") else float(nota.get("net") or 0)), 0.0)
+            biaya = r["amount"] if r["ditanggung"] == "kn" else belum
+            if biaya > EPS:
+                x = out.setdefault(r["order_id"], {"ongkir": 0.0, "belum_ditagih": 0.0})
+                x["ongkir"], x["belum_ditagih"] = round(x["ongkir"] + biaya, 2), round(x["belum_ditagih"] + belum, 2)
     return out

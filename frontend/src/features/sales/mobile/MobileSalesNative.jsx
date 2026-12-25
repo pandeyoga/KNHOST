@@ -17,6 +17,9 @@ import { useDaftarLanjut } from "../../../hooks/useKatalog";
 import { notifySuccess } from "../../../utils/feedback";
 import { results, subscribe } from "../../../utils/offlineQueue";
 import MobileReturnQc2Bar from "./returns/MobileReturnQc2Bar";
+import FilterSelect from "../../../components/FilterSelect";
+import PosisiRetur, { PILIHAN_POSISI, PosisiSel } from "../../../components/PosisiRetur";   // G4-B — barangnya sekarang di mana
+import ReturnTimeline from "../../../components/ReturnTimeline";
 
 const fmtDate = (s) => (s ? new Date(s).toLocaleDateString("id-ID", { day: "2-digit", month: "short" }) : "-");
 
@@ -38,17 +41,18 @@ export function MobileReturns({ user, initialOrder = null, focusId = null }) {
   const [form, setForm] = useState(initialOrder ? { order: initialOrder } : null);   // null = tertutup
   const [sel, setSel] = useState(null);
   const [loadErr, setLoadErr] = useState(null);
-  const load = () => axios.get(`${API}/sales-returns`).then((r) => {
+  const [posisi, setPosisi] = useState("");
+  const load = () => axios.get(`${API}/sales-returns`, { params: posisi ? { posisi } : {} }).then((r) => {
     const list = Array.isArray(r.data) ? r.data : r.data.items || [];
     setRows(list);
     if (focusId) setSel((cur) => cur || list.find((x) => x.id === focusId) || null);
     setSel((cur) => (cur ? list.find((x) => x.id === cur.id) || cur : cur));
   }).catch((e) => { setRows([]); setLoadErr(e); });
-  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); }, [posisi]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {   // retur dari antrean baru saja terkirim → muncul di daftar tanpa membuka ulang layar
     let akhir = results()[0]?.at;
     return subscribe(() => { const at = results()[0]?.at; if (at && at !== akhir) { akhir = at; load(); } });
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [posisi]); // eslint-disable-line react-hooks/exhaustive-deps
   const headerBack = useSubpageBack(() => setSel(null), !!sel);   // satu tombol kembali
   const terkirim = ({ queued, doc, order }) => {
     setForm(null);
@@ -67,20 +71,23 @@ export function MobileReturns({ user, initialOrder = null, focusId = null }) {
         {(sel.items || []).map((it, i) => <div key={i} className="flex justify-between gap-3 border-t border-[#EFF0F2] pt-1"><span>{it.product_name}</span><span className="text-right tabular-nums">{formatQty(it.quantity_returned ?? it.quantity)} {it.unit}{it.reason ? ` · ${it.reason}` : ""}</span></div>)}
         <div className="flex justify-between border-t border-[#EFF0F2] pt-1 font-bold"><span>Total</span><span className="tabular-nums">{returnValueText(sel)}</span></div>
       </div>
+      <PosisiRetur posisi={sel.posisi} />
       <InfoPengajuan ret={sel} />
       {sel.flow === "qc2" && <MobileReturnQc2Bar ret={sel} onChanged={load} />}
       <MobileReturnActions ret={sel} onChanged={load} />
+      <ReturnTimeline ret={sel} ringkas posisi={false} />
     </div>);
   return (
     <div className="space-y-2 p-3" data-testid="m-returns">
       {loadErr && <ErrorNotice message={loadErr} onRetry={() => { setLoadErr(""); load(); }} testId="m-returns-load-error" />}
       {can(user?.permissions, "sales_return", "create") && <button className="primary-button w-full py-3 flex items-center justify-center gap-2" onClick={() => setForm({ order: null })} data-testid="m-return-new"><Plus size={16} /> Ajukan retur</button>}
       {form && <AjukanRetur hp orderAwal={form.order} onClose={() => setForm(null)} onSaved={terkirim} />}
+      <FilterSelect testId="m-return-position-filter" ariaLabel="Posisi barang" className="kn-input-touch !w-full text-left" value={posisi} onChange={setPosisi} options={PILIHAN_POSISI.jual} />
       {rows === null && <LoadingLine text="Memuat retur…" />}
-      {rows && rows.length === 0 && <p className="text-xs m-muted" data-testid="m-returns-empty">Belum ada retur.</p>}
+      {rows && rows.length === 0 && <p className="text-xs m-muted" data-testid="m-returns-empty">{posisi ? "Tidak ada retur di posisi ini." : "Belum ada retur."}</p>}
       {(rows || []).map((r) => (
         <button key={r.id} className="m-card m-press w-full p-3 text-left" onClick={() => setSel(r)} data-testid={`m-return-${r.id}`}>
-          <div className="flex items-center gap-2"><div className="min-w-0 flex-1"><p className="text-[13px] font-bold">{r.number} <span className="ml-1 inline-block max-w-full align-middle [&>span]:flex-wrap"><ReturnStatusPill status={r.status} flow={r.flow} goodsStage={r.goods_stage} /></span></p><p className="truncate text-[11px] m-muted">{r.customer_name} · {fmtDate(r.created_at)} · {returnValueText(r)}</p></div><ChevronRight size={16} className="text-[#C7C7CC]" /></div>
+          <div className="flex items-center gap-2"><div className="min-w-0 flex-1"><p className="text-[13px] font-bold">{r.number} <span className="ml-1 inline-block max-w-full align-middle [&>span]:flex-wrap"><ReturnStatusPill status={r.status} flow={r.flow} goodsStage={r.goods_stage} /></span></p><p className="truncate text-[11px] m-muted">{r.customer_name} · {fmtDate(r.created_at)} · {returnValueText(r)}</p>{r.posisi && <span className="block text-fs-13"><PosisiSel posisi={r.posisi} testId={`m-return-posisi-${r.id}`} /></span>}</div><ChevronRight size={16} className="text-[#C7C7CC]" /></div>
         </button>
       ))}
     </div>

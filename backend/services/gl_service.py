@@ -2248,9 +2248,10 @@ async def post_shipment_revenue(shipment: Dict[str, Any],
         rev = round(rev_total - done["revenue"], 2)
         ppn = round(ppn_total - done["ppn"], 2)
     else:
-        share = shipment_value_share(order, shipment)
-        rev = round(min(rev_total * share, rev_total - done["revenue"]), 2)
-        ppn = round(min(ppn_total * share, ppn_total - done["ppn"]), 2)
+        from services.koreksi_sesudah_retur import nilai_kirim   # G6-B putaran 4 — harga berlaku, bukan rata-rata sisa pesanan
+        share, pas = shipment_value_share(order, shipment), await nilai_kirim(order, shipment)
+        rev = round(min(pas["net"] if pas else rev_total * share, rev_total - done["revenue"]), 2)
+        ppn = round(min(pas["ppn"] if pas else ppn_total * share, ppn_total - done["ppn"]), 2)
     if rev <= EPS and ppn <= EPS:
         return None
     num, sj = order.get("number", oid), shipment.get("shipment_no", shid)
@@ -2703,6 +2704,11 @@ async def reverse_order_journals(order_id: str, reason: str = "",
                   "source_type": {"$in": ["shipment_revenue", "shipment_cogs", "advance_reclass"]}}],
          "status": {"$ne": "void"}}, {"_id": 0}).to_list(200)
     for je in entries:
+        # G4-A — pengakuan uang muka bisa sudah dibalik sebagian (surat jalan atau tagihan ongkirnya dibatalkan): yang sudah
+        # kembali tidak dibalik dua kali, sisanya dibalik sekaligus di bawah
+        if je["source_type"] == "advance_reclass" and not await reversal_of(je) \
+                and await order_advance_reclassed(order_id) < round(sum(float(x.get("debit") or 0) for x in je["lines"]), 2) - EPS:
+            continue
         rev_type = f"{je['source_type']}_reversal"
         rev_src = order_id if je["source_type"] in ("sales_order", "sales_cogs") else je["source_id"]
         rev, created = await _reverse_once_ex(   # PK-10 — satu jalur pembalik
@@ -2711,6 +2717,11 @@ async def reverse_order_journals(order_id: str, reason: str = "",
             source_label=je.get("source_label", ""), line_prefix="Reversal:", reason=reason)
         if created:
             out.append(rev)
+    if any(je["source_type"] == "advance_reclass" for je in entries):
+        order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or {"id": order_id, "entity_id": entries[0].get("entity_id", "")}
+        sisa = await post_advance_reclass_reversal(order, "batal", await order_advance_reclassed(order_id), label=reason or "order dibatalkan")
+        if sisa:
+            out.append(sisa)
     return out
 
 
@@ -6023,7 +6034,8 @@ async def zero_cost_rolls(entity_ids: List[str], *, page: int = 1, page_size: in
     q_roll["$and"].append({"bs_nilai": {"$exists": False}})   # BSK — roll BS yang sengaja bernilai 0 (spec §6.2)
     cari = re.escape((q or "").strip())
     if cari:
-        pids = [p["id"] async for p in db.products.find({"name": {"$regex": cari, "$options": "i"}}, {"_id": 0, "id": 1})]
+        from services.cari_dokumen import id_barang
+        pids = await id_barang(q)
         q_roll["$and"].append({"$or": [{"roll_no": {"$regex": cari, "$options": "i"}}, {"product_id": {"$in": pids}}]})
     total_roll = await db.inventory_rolls.count_documents(q_roll)
     rows = await (db.inventory_rolls.find(q_roll, {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1,

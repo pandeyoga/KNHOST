@@ -30,6 +30,7 @@ from db import db
 from services import atomic_claim, pintu_status
 from services import uom_service
 from services.book_date import tanggal_buku
+from services.isian_tersembunyi import beri_pengenal
 from services import uom_rules_service as uomr
 from services.process_recipe_service import safe_eval_formula
 
@@ -154,6 +155,25 @@ async def _product_snapshot(product_id: str) -> Dict[str, str]:
             "base_unit": p.get("base_unit", "")}
 
 
+def _aux_berpengenal(fees: Any) -> List[Dict[str, Any]]:
+    """G2-D — biaya tambahan yang disimpan selalu berpengenal: dua baris bernama sama tetap bisa dibedakan."""
+    out, dipakai = [], set()
+    for f, asal in zip(_validate_aux(fees), fees or []):
+        lid = str(asal.get("line_id") or "")
+        lid = lid if lid and lid not in dipakai else new_id("aux")
+        dipakai.add(lid)
+        out.append({"line_id": lid, **f})
+    return out
+
+
+def untuk_layar(doc: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Kontrak untuk layar: biaya tambahan yang tersimpan sebelum berpengenal mendapat pengenal turunan yang tetap."""
+    out = safe_doc(doc)
+    if out and out.get("aux_fees"):
+        out["aux_fees"] = beri_pengenal(out["aux_fees"])
+    return out
+
+
 def _validate_aux(fees: Any) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     for f in fees or []:
@@ -223,7 +243,7 @@ async def create_contract(payload: Dict[str, Any], *, entity_id: str,
         "tariff_formula": (payload.get("tariff_formula") or "").strip(),
         "tariff_qty_source": (payload.get("tariff_qty_source") or "output").strip().lower(),
         "ppi": parse_decimal(payload.get("ppi")),
-        "aux_fees": _validate_aux(payload.get("aux_fees")),
+        "aux_fees": _aux_berpengenal(payload.get("aux_fees")),
         "min_charge": parse_decimal(payload.get("min_charge"), 2),
         "currency": payload.get("currency") or "IDR",
         "shrinkage_pct": parse_decimal(payload.get("shrinkage_pct")),
@@ -249,7 +269,7 @@ async def create_contract(payload: Dict[str, Any], *, entity_id: str,
 
 
 async def get_contract(cid: str) -> Optional[Dict[str, Any]]:
-    return safe_doc(await db[COLL].find_one({"id": cid}, {"_id": 0}))
+    return untuk_layar(await db[COLL].find_one({"id": cid}, {"_id": 0}))
 
 
 async def patch_contract(cid: str, payload: Dict[str, Any], actor: str = "") -> Dict[str, Any]:
@@ -278,7 +298,7 @@ async def patch_contract(cid: str, payload: Dict[str, Any], actor: str = "") -> 
     if payload.get("lead_time_days") is not None:
         nxt["lead_time_days"] = int(payload["lead_time_days"] or 0)
     if payload.get("aux_fees") is not None:
-        nxt["aux_fees"] = _validate_aux(payload["aux_fees"])
+        nxt["aux_fees"] = _aux_berpengenal(payload["aux_fees"])
     if payload.get("product_id") is not None:
         snap = await _product_snapshot(payload["product_id"])
         nxt["product_sku"], nxt["product_name"] = snap["sku"], snap["name"]
@@ -289,7 +309,7 @@ async def patch_contract(cid: str, payload: Dict[str, Any], actor: str = "") -> 
     r = await db[COLL].replace_one({"id": cid, "status": cur.get("status"), "updated_at": cur.get("updated_at")}, nxt)
     if not r.matched_count:
         await atomic_claim.tolak_kalah(COLL, cid)
-    return safe_doc(nxt)
+    return untuk_layar(nxt)
 
 
 async def set_status(cid: str, status: str, reason: str = "", actor: str = "", dari: str = "") -> Dict[str, Any]:
@@ -311,11 +331,6 @@ async def set_status(cid: str, status: str, reason: str = "", actor: str = "", d
     return await get_contract(cid)
 
 
-def _rx(term: str) -> Dict[str, Any]:
-    import re
-    return {"$regex": re.escape(term.strip()), "$options": "i"}
-
-
 #: Isian yang dicari kotak cari layar Kontrak Harga.
 CARI = ("contract_number", "partner_name", "title", "product_sku", "product_name", "process_type")
 
@@ -328,15 +343,13 @@ def segera_berakhir(hari: int = 30) -> Dict[str, Any]:
 
 async def list_contracts(query: Dict[str, Any], *, q: str = "", limit: int = 200,
                          skip: int = 0, sort: str = "-created_at") -> List[Dict[str, Any]]:
-    flt = dict(query or {})
-    if q:
-        flt["$or"] = [{"contract_number": _rx(q)}, {"partner_name": _rx(q)},
-                      {"title": _rx(q)}, {"product_sku": _rx(q)}, {"product_name": _rx(q)}]
+    from services.cari_dokumen import saring_cari
+    flt = await saring_cari(COLL, query, q, CARI)
     field = sort.lstrip("-") or "created_at"
     direction = -1 if sort.startswith("-") else 1
     rows = await db[COLL].find(flt, {"_id": 0}).sort(field, direction) \
         .skip(max(skip, 0)).limit(max(min(limit, 500), 1)).to_list(500)
-    return [safe_doc(r) for r in rows]
+    return [untuk_layar(r) for r in rows]
 
 
 async def count_contracts(query: Dict[str, Any]) -> int:

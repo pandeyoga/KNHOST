@@ -45,7 +45,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from core_utils import now_iso, safe_doc, timeline_entry
-from pagination import search_pattern
+from services.cari_dokumen import saring_cari
 from services.book_date import tanggal_buku
 from db import db
 from services import line_scope
@@ -476,9 +476,7 @@ async def board(*, query: Dict[str, Any], page: int = 1, page_size: int = 50,
         else:
             q["status"] = status
     if search:
-        rx = {"$regex": search_pattern(search), "$options": "i"}
-        q["$or"] = [{"po_number": rx}, {"supplier_name": rx}, {"sales_name": rx},
-                    {"pr_number": rx}, {"items.product_name": rx}]
+        q = await saring_cari("purchase_orders", q, search, ["po_number", "supplier_name", "sales_name", "pr_number", "items.product_name"], actor)
 
     # G5-D — SEMUA PO hasil filter ikut dihitung, dikerjakan per potongan `POTONGAN` (dulu berhenti di 2.000 PO terbaru
     # sehingga kartu dan jumlah halamannya kurang); yang disimpan hanya baris halaman yang diminta.

@@ -244,3 +244,22 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   tarif, pemasok, atau atribut tersembunyi didaftarkan di `services/isian_tersembunyi.py`. Penjaga: `tests_mem/test_GB_G2-D_simpan.py`.
 - **INV-PDF-01 — PDF hanya dibuat lewat `services/cetak_pdf.py`** (G3-A), di proses terpisah dan satu per satu, supaya server tetap melayani
   orang lain. Penjaga: `tests_mem/test_GB_G3-A_p6_cetak_pdf.py`.
+- **INV-TAHAN-01 — tahanan roll punya pemilik, dan hanya ditulis lewat `services/roll_hold_service.py`** (G3-C). MD Quality, QC, periksa
+  acak, gudang, dan transfer masing-masing melepas tahanannya sendiri. Status roll dihitung dari semua tahanan yang masih berlaku, jadi
+  `roll_state.transition(..., "available")` bisa mendarat di Ditahan. Penjaga: `tests_mem/test_GB_G3-C_tahanan.py`.
+- **INV-NILAI-MAKLOON-01 — order makloon dari PR dinilai lengkap (jasa dan bahan) sebelum lahir** (G1-H), dan PO yang menunggu persetujuan
+  dibandingkan dengan isi terakhir yang disetujui. Penjaga: `tests_mem/test_GB_G1H_nilai_order_makloon.py`, `test_GB_G1H_ubah_po_menunggu.py`.
+- **INV-POSISI-RETUR-01 — posisi barang retur dibaca dari kejadian yang sudah tercatat** (`services/posisi_retur.py`, G4-B); tidak ada isian
+  posisi terpisah. Penjaga: `tests_mem/test_GB_G4B_posisi.py`.
+- **INV-CARI-01 — kotak cari mencocokkan kode/nama barang seperti terlihat pembacanya, lewat satu pintu** (G5-D): `katalog_service.lewat_cari`
+  dan `services/cari_dokumen.py`. Penjaga: `scripts/guardrails/verify_pintu_cari.py`.
+- **INV-SAMAR-BERKAS-01 — unduhan dan cetakan memuat kode/nama barang seperti terlihat pembacanya** (G5-D), lewat `services/samar_berkas.py`.
+  Penjaga: `scripts/guardrails/verify_samar_berkas.py`.
+- **INV-KOREKSI-RETUR-01 — koreksi harga hanya mengenai barang yang masih ditagih** (`services/koreksi_sesudah_retur.py`, G6-B): barang yang uang
+  returnya sudah dihitung tidak ikut; retur yang belum diproses memakai harga baru. Penjaga: `tests_mem/test_GB_G6-B_retur_koreksi.py`.
+- **INV-TOLAK-PESANAN-01 — roll yang ditahan tidak bisa masuk pesanan, dan roll pesanan yang ditahan tidak berangkat tanpa keputusan** (G3-C
+  putaran 5): syaratnya satu, `roll_state.TIDAK_DITAHAN`/`ditahan`; akibatnya diurus `services/roll_ditolak_pesanan.py`. Penjaga:
+  `scripts/guardrails/verify_hak_roll.py` dan `tests_mem/test_GB_G3-C_*`.
+- **INV-HRG-01 — harga jual hanya disimpan dengan tanggal yang terbaca, dan harga yang diubah lewat impor benar-benar berlaku** (G2-D putaran 4).
+  Satu pembaca tanggal `services/baca_tanggal.py`, satu pembaca rupiah `csv_money.py`. Penjaga: `scripts/integrity_harga.py` (dipanggil
+  `verify_data_integrity`).

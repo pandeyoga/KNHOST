@@ -251,6 +251,13 @@ async def prepare_call_off(blanket_id: str, payload, actor: Dict[str, Any]) -> D
     cmap = {i["product_id"]: i for i in draw["contract_items"]}
     over_call, over_items, has_override = False, [], False
     new_gross, out_items, seen = 0.0, [], set()
+    # G2-D — yang tidak melihat harga kontrak menarik dengan harga kontraknya; harga atau diskon ketikannya ditolak.
+    from services.isian_tersembunyi import mata, tertutup
+    pembaca = await mata(f"/api/purchase-orders/{blanket_id}")
+    tampil = await pembaca.tampak(blanket)
+    if any("contract_price" in tertutup(a, b) for a, b in zip(blanket.get("contract_items") or [], tampil.get("contract_items") or [])) and (
+            float(payload.order_discount_percent or 0) or any(float(it.price or 0) or float(it.discount_percent or 0) for it in payload.items)):
+        pembaca.tolak("price")
     for it in payload.items:
         ci = cmap.get(it.product_id)
         if not ci:

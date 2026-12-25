@@ -222,6 +222,23 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 25 Des: biaya olah SPK produksi tertutup bagi peran gudang (jumlah barangnya tetap tampil); yang tidak melihat harga masih boleh mengisi isian yang kosong, yang sudah terisi hanya diganti oleh yang melihatnya (G2-D putaran 2).
 - 25 Des: satu pintu PDF `services/cetak_pdf.py` dengan proses pekerja terpisah; batas 180 detik per PDF dan 240 detik termasuk antre lewat env, bukan Pusat Pengaturan, karena ini batas teknis (G3-A putaran 6).
 - 25 Des: sisa tahan mati dipecah menjadi G7-T2 (stok, gudang, pesanan) dan G7-T3 (uang, pembelian).
+- 25 Des: persetujuan makloon boleh terlewati sampai persen "Kenaikan harga beli yang wajib disetujui" (bawaan 10%) selama jenjang penyetujunya sama (G1-H putaran 6).
+- 25 Des: order makloon yang dibuat langsung dari Wizard tanpa PR, dan tarif yang diisi sesudah ordernya lahir, mengikuti batas persetujuan yang sama; dikerjakan di putaran lanjutan G1-H.
+- 25 Des: perubahan PO yang ditolak seharusnya mengembalikan PO ke isi terakhir yang disetujui, bukan menolak seluruh PO yang barangnya sudah datang (bawaan saya; dikerjakan di putaran lanjutan G1-H).
+- 25 Des: roll yang selesai diperbaiki lepas dari tahanan QC dan gudang, tahanan MD Quality tetap; roll yang disisihkan untuk pelanggan tetap Tersedia sampai sisihannya lepas (G3-C putaran 4).
+- 25 Des: jadwal jemput retur hanya tampil di posisi, tidak dikabarkan ke sales; perkiraan tiba memakai pengaturan ekspedisi 3 hari dan antar gudang 1 hari (G4-B).
+- 25 Des: izin kredit dan bayar sample diputus lewat satu pintu, dan aturan "satu keputusan sekali jadi" ditegakkan di `pintu_status` saat berjalan (G2-C putaran 3).
+- 25 Des: roll yang ditolak MD Quality atau QC sesudah dipesan diganti roll lain bila belum disiapkan; bila sudah disiapkan, surat jalannya ditahan sampai rollnya diganti atau dikirim dengan alasan oleh orang berizin (G3-C putaran 5).
+- 25 Des: melepas reservasi sebagian bisa menunjuk pesanan tujuan (dengan alasan); tanpa pilihan, barangnya ke pesanan yang menunggu paling lama (G5-B putaran 6).
+- 25 Des: isian "HPP perkiraan" untuk barang yang belum punya harga pokok, hanya untuk penilaian persetujuan dan perkiraan laba; harga pokok nyata tetap tidak diisi tangan (G1-H putaran 7).
+- 25 Des: impor ke data yang sudah ada: kolom kosong atau tidak ada = tidak diubah, dan pratinjaunya menyebut nilai lama ke baru (G2-D putaran 3).
+- 25 Des: koreksi harga sesudah retur hanya mengenai barang yang masih ditagih. Retur yang uangnya belum diproses ikut memakai harga baru; retur yang dibatalkan sesudah koreksi membuat koreksinya menyusul sendiri (G6-B putaran 4).
+- 25 Des: papan stok sales hanya menampilkan barang yang juga bisa dibuka sales di katalog (G5-D putaran 2).
+- 25 Des: kenaikan harga sesudah barang dikirim: faktur pajak yang belum terbit memakai nilai sesudah koreksi; yang sudah terbit ditandai "Perlu diganti" dan Ganti Faktur memuat nilai barunya (G6-B putaran 5). Bentuk dokumennya perlu dipastikan ke konsultan pajak.
+- 25 Des: impor harga membaca tanggal hari/bulan/tahun (17/12/2026) seperti impor mutasi bank; tanggal yang tidak terbaca ditolak per baris, tidak disimpan apa adanya. Rupiah dengan tepat tiga angka di belakang koma (126,540) ditolak dengan pesan (G2-D putaran 4).
+- 25 Des (pemilik: "ya ubah"): cara kerja diubah. Semua bagian diselesaikan dan digabung dulu dengan uji pendeknya sendiri; uji penuh, tinjauan bebas, dan jalan per peran dilakukan sekali di versi gabungan, lalu paling banyak dua putaran perbaikan.
+- 25 Des: roll yang ditolak sesudah surat jalannya terbit dianggap sudah berangkat (sales, MD Quality, dan gudang dikabari). Izin "Kirim dengan alasan" gugur bila ada tahanan baru. Potongan ikut tolakan warna MD Quality, tidak ikut cacat QC (G3-C putaran 5).
+- 25 Des: membatalkan pesanan ikut membatalkan tagihan ongkir truk gagalnya; ongkir ke ekspedisi tetap biaya perusahaan. Bila tagihannya sudah dibayar atau faktur pajaknya terbit, pembatalan ditahan dengan langkahnya. Uang yang masuk sesudah ongkir ditagih dianggap membayar ongkir; uang muka sebelumnya kembali menjadi titipan pelanggan (G4-A putaran 4).
 
 ## Temuan di luar unit
 

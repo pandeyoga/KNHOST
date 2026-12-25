@@ -157,10 +157,13 @@ async def pakai_harga_beli(od_id: str, key: str, harga: float, nomor_po: List[st
 
 
 async def laba_nyata(od: Dict[str, Any]) -> Optional[Dict[str, float]]:
-    """Nilai pesanan penjualannya (tanpa PPN) dikurangi HPP yang SUDAH dijurnal saat barangnya keluar gudang; bukan hitungan
-    baru. None selama belum seluruh barang terkirim atau masih ada surat jalan yang HPP-nya belum dijurnal. Di luar retur."""
+    """Nilai pesanan penjualannya (tanpa PPN) dikurangi HPP yang SUDAH dijurnal saat barangnya keluar gudang dan ongkir yang
+    ditanggung KN (`ongkir_service.per_pesanan`); bukan hitungan baru. Ongkir yang ditanggung pelanggan ikut mengurangi sampai
+    ditagihkan (`ongkir_belum_ditagih`); sesudah itu biayanya diganti tagihannya, dan tagihan itu bukan bagian nilai pesanan. None
+    selama belum seluruh barang terkirim atau masih ada surat jalan yang HPP-nya belum dijurnal. Di luar retur."""
     from services import gl_mapping_service as glm
     from services import gl_service as gl
+    from services import ongkir_service
     so = await db.sales_orders.find_one({"id": od.get("linked_sales_order_id") or "-", "status": {"$in": ["shipped", "done"]}},
                                         {"_id": 0, "id": 1, "entity_id": 1, "grand_total": 1, "ppn_amount": 1})
     if not so:
@@ -176,7 +179,12 @@ async def laba_nyata(od: Dict[str, Any]) -> Optional[Dict[str, float]]:
     hpp = round(sum(float(ln.get("debit") or 0) - float(ln.get("credit") or 0) for j in jurnal for ln in j["lines"]
                     if ln.get("account_code") in akun[j.get("entity_id") or so.get("entity_id")]), 2)
     nilai = round(float(so.get("grand_total") or 0) - float(so.get("ppn_amount") or 0), 2)
-    return {"revenue": nilai, "cogs": hpp, "profit": round(nilai - hpp, 2), "pct": round((nilai / hpp - 1) * 100, 2)} if hpp > 0 else None
+    if hpp <= 0:
+        return None
+    o = (await ongkir_service.per_pesanan([so["id"]])).get(so["id"]) or {"ongkir": 0.0, "belum_ditagih": 0.0}
+    laba = round(nilai - hpp - o["ongkir"], 2)
+    return {"revenue": nilai, "cogs": hpp, **({"ongkir": o["ongkir"]} if o["ongkir"] else {}),
+            **({"ongkir_belum_ditagih": o["belum_ditagih"]} if o["belum_ditagih"] else {}), "profit": laba, "pct": round(laba / hpp * 100, 2)}
 
 
 async def _harga_terkunci(od_id: str, key: str, jalur: str) -> Optional[Dict[str, Any]]:

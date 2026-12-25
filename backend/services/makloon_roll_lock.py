@@ -41,6 +41,7 @@ from pymongo.errors import DuplicateKeyError
 
 from db import db
 from core_utils import now_iso
+from services.roll_state import ditahan
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +50,7 @@ LOCK_EPS = 0.01          # panjang kunci dibulatkan 2 desimal (`_reserve_length`
 MUTEX_TTL_S = 60
 ROLL_PROJ = {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1, "warehouse_id": 1, "owner_entity_id": 1, "lot": 1,
              "unit": 1, "status": 1, "length_remaining": 1, "length_reserved": 1, "length_reservations": 1,
-             "active_movement": 1, "inspection": 1, "earmarked_for": 1, "received_date": 1, "created_at": 1}
+             "active_movement": 1, "inspection": 1, "tahanan_aktif": 1, "qc_hold_pending": 1, "earmarked_for": 1, "received_date": 1, "created_at": 1}
 
 
 # ── Pembaca entri kunci di roll ───────────────────────────────────────────────────────────────────────────────────
@@ -164,7 +165,7 @@ def _fifo_key(r: Dict[str, Any]) -> Tuple[str, str, str]:
 def lockable(roll: Dict[str, Any], base_unit: str = "", counted: Optional[set] = None) -> bool:
     if roll.get("status") != "available" or (roll.get("active_movement") or {}).get("id"):
         return False
-    if ((roll.get("inspection") or {}).get("hold") or {}).get("held"):
+    if ditahan(roll):   # G3-C — siapa pun yang menahan
         return False
     ear = roll.get("earmarked_for")
     if isinstance(ear, dict) and ear.get("id"):

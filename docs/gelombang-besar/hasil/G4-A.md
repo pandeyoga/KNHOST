@@ -1,31 +1,36 @@
 # G4-A — Rencana kirim, logistik final, ongkir, surat jalan per armada, HP sopir
 
-Status: `implemented_pending_review` (jalur uang dan stok). Cabang `kerja/G4-A`; putaran 2, cabang bersama digabung sampai `6f5a19ee`.
+Status: `implemented_pending_review` (jalur uang dan stok). Cabang `kerja/G4-A`; putaran 4 di atas cabang bersama `a91f3ca8`.
 
 ## Yang berubah untuk pengguna
 1. **Satu pesanan bisa dipecah menjadi beberapa kiriman sejak checkout** (komputer dan HP): tiap kiriman punya barang, cara (kirim/ambil), alamat,
    tanggal, dan kurir sendiri. Sales bisa mengubahnya dari rincian pesanan sampai gudang mulai menyiapkan.
 2. **Logistik › Rencana kirim**: semua kiriman per tanggal, kota, dan kurir. Logistik menetapkan alamat, tanggal, dan kurir akhir, termasuk
    mengganti kirim ↔ ambil, sampai truk berangkat; alasan wajib diisi dan sales diberi tahu.
-3. **Logistik › Perjalanan**: satu truk memuat kiriman beberapa pesanan dan beberapa PT; satu kiriman bisa dibagi ke beberapa armada. Surat jalan
-   terbit per armada per PT sesuai barang yang dibawa. Ada surat rekap satu perjalanan, dan "Rekap Pengiriman" untuk satu pesanan.
-4. **Batal surat jalan** sebelum berangkat: barang kembali ke status sebelum dimuat untuk pesanan yang sama, jurnal dibalik, dan surat
-   penggantinya bernomor baru yang tertaut ke yang lama.
-5. **Logistik › Ongkir**: satu catatan per perjalanan per PT, dengan bukti. Dibayar lewat draf tagihan ekspedisi atau draf kas kecil. Yang
+3. **Logistik › Perjalanan**: satu truk memuat beberapa pesanan dan PT; satu kiriman bisa dibagi ke beberapa armada. Surat jalan terbit per
+   armada per PT sesuai barang yang dibawa, dengan surat rekap per perjalanan dan per pesanan.
+4. **Batal surat jalan** sebelum berangkat: barang kembali ke pesanan yang sama, jurnal dibalik, surat penggantinya bernomor baru yang tertaut.
+5. **Logistik › Ongkir**: satu catatan per perjalanan per PT, dengan bukti; dibayar lewat draf tagihan ekspedisi atau draf kas kecil. Yang
    ditanggung pelanggan masuk ke tagihan pesanan, atau menjadi nota tersendiri bila fakturnya sudah terbit.
-6. **Logistik › Ekspedisi**: master ekspedisi dan layanannya. Kendaraan dari Armada dan dari Aset dibaca lewat satu daftar; datanya tidak dipindah.
-7. **HP Sopir**: perjalanan berurutan, isi truk per surat jalan, foto muatan, berangkat, tiba, serah terima dengan foto dan nama penerima, gagal
-   kirim beralasan, dan jemput barang retur. Sopir melihat kiriman yang ditugaskan kepadanya, untuk PT mana pun, dan **hanya itu** (sejak putaran 2). HP Sales menampilkan keadaan tiap kiriman.
+6. **Logistik › Ekspedisi**: master ekspedisi dan layanannya. Kendaraan dari Armada dan dari Aset dibaca lewat satu daftar.
+7. **HP Sopir**: perjalanan berurutan, isi truk, foto muatan, serah terima berfoto, gagal kirim beralasan, dan jemput retur. HP Sales: keadaan tiap kiriman.
 
-## Putaran 2 (temuan peninjau)
+## Putaran 2 dan 3 (temuan peninjau)
 * **Truk tidak terkunci lagi**: surat jalan dicocokkan per kiriman, dan kiriman yang belum ada barangnya bisa dikeluarkan dari perjalanan.
-* **Gagal kirim bisa ganti truk, hari, atau kurir**: surat jalannya sama, truk pertama tetap tercatat gagal, jurnal tidak bertambah. Bisa juga dibatalkan.
-* **Kurang muat disebut** barang dan rollnya; berangkat sesudah dikonfirmasi, sisanya kembali ke papan sebagai kiriman yang belum berangkat.
-* **Dua gudang di satu truk**: tiap gudang menerbitkan bagiannya sendiri, urutan bebas.
-* **PPN ongkir** (bila dinyalakan) ikut faktur pajak pesanan yang belum terbit; sesudah terbit menjadi draf faktur sendiri. Buku = faktur.
-* **Tab "Picking & Trip" dilebur ke Rencana kirim**: daftar ambil gabungan per gudang dan cetaknya, siap tidaknya tiap kiriman beserta
-  sebabnya, serah terima ambil sendiri, dan pesanan sample. Alamat lamanya diarahkan.
-* "Ubah kiriman" di rincian pesanan sebelumnya selalu galat; ditemukan di peramban, sudah dibetulkan. Checkout tidak meluber di 1366 dan 390 px.
+* **Gagal kirim bisa ganti truk, hari, atau kurir** dengan surat jalan yang sama; truk pertama tetap tercatat gagal dan tetap berongkir, juga bila
+  surat jalannya dibatalkan atau barangnya jadi diambil sendiri. **Kurang muat disebut**; dua gudang di satu truk menerbitkan bagiannya masing-masing.
+* **Sopir melihat seluas PT** (keputusan pemilik 2 Sep 2026); `logistik.sopir_hanya_tugasnya` (bawaan mati) mempersempitnya. Di kedua keadaan sopir
+  hanya mengubah kirimannya sendiri tanpa melihat harga. **Menagih ongkir dan membatalkannya tahan mati** (penyapu atau tombol Selesaikan).
+
+## Putaran 4
+* **Membatalkan pesanan ikut menarik tagihan ongkir truk yang gagal** dalam satu langkah; ongkirnya tetap biaya kita dan uang muka kembali utuh
+  menjadi titipan. Bila ongkirnya sudah dibayar atau faktur pajaknya terbit, pembatalan ditolak dan layar menyebut nota, kwitansi, dan langkahnya.
+* **Uang muka pesanan batal**: jurnalnya tidak lagi dibalik dua kali sesudah surat jalannya dibatalkan, dan uangnya tidak hilang dari titipan bila
+  server mati tepat sebelum saldo titipan bertambah (keduanya juga terjadi tanpa ongkir).
+* **Rincian pesanan dan kiriman** menyebut yang diterima, di jalan, gagal, dan belum berangkat; jumlahnya = pesanan. Papan hanya menghitung truk yang jalan.
+* **Kiriman tanpa perjalanan** (biasa, gagal, gagal lalu diambil sendiri) dicatat ongkirnya dari rincian pengirimannya, komputer dan HP Gudang.
+* **Laba nyata** juga dikurangi ongkir pelanggan yang belum ditagih, dengan keterangannya. **Baris ongkir** menyebut nomor dan tanggal truknya.
+* **Balasan pintu tulis pengiriman** memakai penyaring pintu bacanya; dijaga `verify_scope_guard`.
 
 ## Cara kerjanya (kontrak untuk unit lain)
 * `sales_orders.rencana_kirim[]` = rencana; keadaannya diturunkan dari tugas gudang dan surat jalan (`services/rencana_keadaan.py`), tidak disimpan.
@@ -39,22 +44,17 @@ Status: `implemented_pending_review` (jalur uang dan stok). Cabang `kerja/G4-A`;
 ## Keputusan yang diambil (bawaan, bisa diubah)
 * Tarif PPN ongkir hanya dari pengaturan, bawaan tanpa PPN. Sakelar penagihan ongkir per PT bawaan **mati**.
 * "Faktur sudah terbit" = faktur pajak terbit, faktur ditandatangani, atau pesanan sudah dibayar; ongkir sesudahnya menjadi nota tersendiri.
-* Batal surat jalan ditolak bila sudah berangkat atau diterima, ada retur, faktur pajaknya terbit, pembayarannya menunjuk surat itu, atau
-  periodenya sudah ditutup. Ditolak juga bila harganya sudah dikoreksi lewat nota kredit yang mengurangi piutang surat itu.
-* Pagar "gudang melayani PT pemilik barang" tidak dipasang saat mengirim keluar (`audit_warehouse_scope`, 3 pembebasan beralasan): stok bisa
-  terkurung dan truk dua gudang tertolak. Petugasnya tetap dibatasi gudang tempatnya bekerja.
-* Pesanan sample tidak dipecah. Barang yang dipilih per roll tidak dipotong untuk dibagi ke dua kiriman.
-* Tiap nomor surat jalan = satu baris tagihan dengan jatuh tempo sendiri, jadi kiriman yang dipecah punya beberapa jatuh tempo.
+* Batal surat jalan ditolak bila sudah jalan atau diterima, ada retur, faktur pajaknya terbit, sudah dibayar atau dikreditkan, atau periodenya ditutup.
+* Pembatalan pesanan: uang yang masuk sesudah ongkirnya ditagih dianggap membayarnya; uang muka yang masuk sebelumnya tidak menghalangi.
+* Baris gagal kirim di papan tetap satu baris: truk berikutnya membawa yang gagal (surat jalan sama) dan sisanya (surat jalan baru).
+* Pesanan sample tidak dipecah; roll yang dipilih tidak dipotong. Tiap nomor surat jalan = satu baris tagihan dengan jatuh tempo sendiri.
 
-## Bukti uji (putaran 2)
-* Pohon gabungan akhir: backend 96 uji lulus (semua uji G4-A, pagar G8-B, riwayat pesanan G2-B), layar 111 uji di 11 berkas lulus. Unit tetangga (sebelum gabung) 286 dari 287; satu merah (hitungan jenis foto) sudah dibetulkan di `78b98522`.
-* MongoDB asli: skenario tiap butir, balapan, dan uji mati (terbit 70 titik, batal 30, kirim ulang 11) lulus; tidak ada jurnal atau nomor ganda.
-* Peramban 1366 dan 390 px, dari checkout sampai serah terima sopir, `scrollWidth` diukur: tidak ada yang meluber.
-* Uji merah lebih dulu hanya ada untuk skenario peninjau; uji tetapnya ditulis bersama atau sesudah perbaikannya. Peramban sebelum gabung.
+## Bukti uji
+* Putaran 4, uji ditulis dulu dan merah di kode lama. Kode baru: 397 uji server dan 116 uji layar lulus. MongoDB asli, proses dimatikan di tiap tulisan:
+  batal pesanan 47 titik; tagih 23 dan batal tagih 17 dari 49 titik yang belum diuji peninjau; dua orang sekaligus 16 kali. Semuanya pulih.
+* Peramban 1366 dan 390 px: ubah kiriman, kirim ulang, serah terima, ongkir truk gagal, bagian kiriman, ongkir tanpa perjalanan sampai tersimpan.
 
 ## Belum
-* **Menunggu pemilik**: sopir dibatasi ke tugasnya sendiri, sedangkan keputusan 2 Sep 2026 "melihat seluas PT". Petugas gudang masih melihat
-  perjalanan gudang lain bila gudang perjalanan itu tidak diisi.
-* Laba per pesanan belum dikurangi ongkir: angkanya tersedia (`ongkir_service.per_pesanan`), layarnya belum ada.
-* Umur piutang untuk tanggal yang sudah lewat tidak menampilkan surat jalan yang baru dibatalkan sesudah tanggal itu.
-* Penerimaan barang retur yang dijemput sopir tetap lewat pindai gudang; perkiraan tiba retur dikerjakan G4-B.
+* Perjalanan tanpa surat jalan terlihat semua petugas gudang (sengaja longgar). Laporan Profitabilitas tetap marjin kotor. Umur piutang tanggal
+  lampau tidak menampilkan surat jalan yang dibatalkan sesudah tanggal itu.
+* Sesudah semua barang pesanan ber-surat jalan, tanggal perjalanan dan cara kirimnya baru bisa diganti bila surat jalannya dibatalkan dulu.

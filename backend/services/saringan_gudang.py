@@ -20,6 +20,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from db import db
 from services import rencana_kirim
 from services.book_date import tanggal_buku
+from services.cari_dokumen import seperti_terlihat
 
 #: Pilihan tanggal siap pakai (kunci → label layar). Urutan = urutan tampil.
 KAPAN: Dict[str, str] = {"terlambat": "Terlambat", "hari_ini": "Hari ini", "besok": "Besok", "7_hari": "7 hari ke depan",
@@ -176,7 +177,7 @@ async def lengkapi_kirim(tasks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return [_lengkap(t, info_tugas(info, t), kini) for t in tasks]
 
 
-_KOLOM = {"_id": 0, "id": 1, "order_id": 1, "po_id": 1, "status": 1, "created_at": 1, "order_number": 1, "po_number": 1,
+_KOLOM = {"_id": 0, "id": 1, "product_id": 1, "order_id": 1, "po_id": 1, "status": 1, "created_at": 1, "order_number": 1, "po_number": 1,
           "product_name": 1, "sku": 1, "warehouse_name": 1, "supplier_name": 1, "rencana_id": 1}
 
 
@@ -186,6 +187,8 @@ async def saring_kirim(query: Dict[str, Any], s: SaringKirim) -> Optional[List[s
     if not s.aktif():
         return None
     tasks = await db.wms_tasks.find(query, _KOLOM).sort("created_at", -1).to_list(None)
+    if s.cari:
+        tasks = await seperti_terlihat(tasks)
     info, kini = await info_kirim(t.get("order_id") for t in tasks), hari_ini()
     hasil: List[Tuple[str, str]] = []
     for t in tasks:
@@ -260,6 +263,8 @@ async def saring_datang(query: Dict[str, Any], s: SaringDatang) -> Optional[List
     if not s.aktif():
         return None
     tasks = await db.wms_tasks.find(query, _KOLOM).sort("created_at", -1).to_list(None)
+    if s.cari:
+        tasks = await seperti_terlihat(tasks)
     info, kini = await info_datang(t.get("po_id") for t in tasks), hari_ini()
     hasil: List[Tuple[str, str]] = []
     for t in tasks:

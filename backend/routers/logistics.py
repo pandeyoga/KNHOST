@@ -36,9 +36,11 @@ async def _guard(delivery_id: str, ctx) -> Dict[str, Any]:
 
 async def _cakupan(coll: str, ctx, entity_id: Optional[str]) -> Dict[str, Any]:
     from entity_scope import cakupan_daftar   # G3-A — orang gudang: semua PT di gudangnya
-    if coll in (lg.COLL, "shipments") and await tugas_sopir.hanya_tugasnya(ctx.user):   # G4-A — sopir: tugasnya saja
-        return await tugas_sopir.saring_milik({}, ctx.user, entity_id) if coll == lg.COLL else {"id": "__none__"}
-    return await cakupan_daftar(coll, {}, ctx, entity_id)
+    if coll == "shipments" and await tugas_sopir.hanya_tugasnya(ctx.user):
+        return {"id": "__none__"}
+    dasar = await cakupan_daftar(coll, {}, ctx, entity_id)
+    # G4-A — ringkasan, dasbor, dan riwayat menghitung kiriman yang sama dengan daftarnya
+    return await tugas_sopir.saring_milik(dasar, ctx.user, entity_id) if coll == lg.COLL else dasar
 
 
 def _pt_sopir(ctx, entity_id: Optional[str]) -> str:
@@ -46,11 +48,25 @@ def _pt_sopir(ctx, entity_id: Optional[str]) -> str:
     return entity_id or ("" if ctx.lintas_pt_gudang else ctx.active_entity_id)
 
 
+def _boleh_diurus(doc: Dict[str, Any], actor: Dict[str, Any]) -> bool:
+    return not own_scoped(actor) or owns_now(actor, doc.get("driver_user_id"))
+
+
+async def _balas(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Satu pengiriman seperti yang boleh dibaca akun ini. Pintu baca dan semua pintu tulis menjawab lewat sini, jadi yang
+    disembunyikan saat dibuka tidak ikut di jawaban sesudah disimpan (`verify_scope_guard`)."""
+    from services import ongkir_service
+    isi, = await tugas_sopir.tanpa_biaya([doc], actor)
+    return {**lg.redact_for(isi, await lg.boleh_lihat_kode_ambil(actor)), "boleh_diurus": _boleh_diurus(doc, actor),
+            "bisa_catat_ongkir": ongkir_service.bisa_dicatat(doc)}
+
+
 def _guard_driver_write(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
-    """P1-1 — sopir hanya boleh MENULIS (foto/posisi/tahapan) pada pengiriman yang ditugaskan padanya. Sejak G4-A yang
-    dibacanya pun hanya tugasnya (`tugas_sopir`; keputusan 2026-09-02 "melihat seluas PT" dipersempit, menunggu pemilik).
+    """P1-1 — sopir hanya boleh MENULIS (foto/posisi/tahapan/serah terima) pada pengiriman yang ditugaskan padanya.
+    Melihat daftar & detail tetap seluas entitas (keputusan pemilik 2026-09-02), kecuali pengaturan
+    `logistik.sopir_hanya_tugasnya` dinyalakan (`services/tugas_sopir.py`).
     PR-T4 — "sopir" = cakupan data peran bukan "semua" (bawaan Sopir: milik sendiri); pengemudi di luar `owner_ids`."""
-    if own_scoped(actor) and not owns_now(actor, doc.get("driver_user_id")):
+    if not _boleh_diurus(doc, actor):
         raise HTTPException(status_code=403, detail="Pengiriman ini bukan tugas Anda — hanya sopir yang ditugaskan yang boleh mengubahnya.")
 
 
@@ -75,7 +91,9 @@ async def logistics_dashboard(request: Request, entity_id: Optional[str] = Query
     data = await lg.dashboard(await _cakupan(lg.COLL, ctx, entity_id), await _cakupan("shipments", ctx, entity_id),
                               _pt_sopir(ctx, entity_id))
     boleh = await lg.boleh_lihat_kode_ambil(actor)   # G2-C1 Fase 0 (W2) — izin, bukan nama peran
-    data["active"] = [lg.redact_for(r, boleh) for r in data["active"]]
+    data["active"] = [{**lg.redact_for(r, boleh), "boleh_diurus": _boleh_diurus(r, actor)}
+                      for r in await tugas_sopir.tanpa_biaya(data["active"], actor)]
+    data["recent"] = await tugas_sopir.tanpa_biaya(data["recent"], actor)
     return data
 
 
@@ -84,9 +102,12 @@ async def logistics_history(request: Request, entity_id: Optional[str] = Query(N
                             date_from: str = Query(""), date_to: str = Query(""), mode: str = Query(""),
                             status: str = Query(""), q: str = Query(""),
                             page: int = Query(1, ge=1), size: int = Query(25, ge=1, le=200)) -> Dict[str, Any]:
-    await require_permission(request, "logistics", "view")
+    actor = await require_permission(request, "logistics", "view")
     ctx = await entity_ctx(request)
-    return await lg.history(await _cakupan(lg.COLL, ctx, entity_id), date_from, date_to, mode, status, q, page, size)
+    data = await lg.history(await _cakupan(lg.COLL, ctx, entity_id), date_from, date_to, mode, status, q, page, size)
+    if await tugas_sopir.pengantar(actor):
+        data["stats"].pop("shipping_cost_total", None)
+    return {**data, "rows": await tugas_sopir.tanpa_biaya(data["rows"], actor)}
 
 
 # ─── Armada internal ──────────────────────────────────────────────────────────
@@ -279,7 +300,7 @@ async def list_deliveries(request: Request, entity_id: Optional[str] = Query(Non
     from fastapi.encoders import jsonable_encoder
     from starlette.responses import JSONResponse
     boleh = await lg.boleh_lihat_kode_ambil(actor)
-    out = [lg.redact_for(r, boleh) for r in await label_rows(rows, kinds=False)]
+    out = [lg.redact_for(r, boleh) for r in await label_rows(await tugas_sopir.tanpa_biaya(rows, actor), kinds=False)]
     return JSONResponse(jsonable_encoder(out), headers=window_headers(window_meta(total, len(out), sk, lim)))
 
 
@@ -305,14 +326,14 @@ async def create_delivery(payload: DeliveryCreateIn, request: Request) -> Dict[s
         raise HTTPException(status_code=400, detail=str(e))
     await audit(actor["name"], "logistics_create", lg.COLL, doc["id"],
                 {"number": doc["number"], "shipments": doc["shipment_nos"], "mode": doc["mode"]})
-    return lg.redact_for(doc, await lg.boleh_lihat_kode_ambil(actor))
+    return await _balas(doc, actor)
 
 
 @router.get("/deliveries/{delivery_id}")
 async def get_delivery(delivery_id: str, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "logistics", "view")
     ctx = await entity_ctx(request)
-    return lg.redact_for(await _guard(delivery_id, ctx), await lg.boleh_lihat_kode_ambil(actor))
+    return await _balas(await _guard(delivery_id, ctx), actor)
 
 
 @router.post("/deliveries/{delivery_id}/pickup-handover")
@@ -321,6 +342,7 @@ async def pickup_handover(delivery_id: str, payload: PickupHandoverIn, request: 
     actor = await require_permission(request, "logistics", "update")
     ctx = await entity_ctx(request)
     before = await _guard(delivery_id, ctx)
+    _guard_driver_write(before, actor)
     try:
         doc = await lg.pickup_handover(delivery_id, payload.model_dump(), actor["name"])
     except ValueError as e:
@@ -329,7 +351,7 @@ async def pickup_handover(delivery_id: str, payload: PickupHandoverIn, request: 
         raise HTTPException(status_code=400, detail=str(e))
     await audit(actor["name"], "logistics_pickup_handover", lg.COLL, delivery_id,
                 {"from": before.get("status"), "picker_name": payload.picker_name, "picker_id_no": payload.picker_id_no})
-    return lg.redact_for(doc, await lg.boleh_lihat_kode_ambil(actor))
+    return await _balas(doc, actor)
 
 
 @router.patch("/deliveries/{delivery_id}")
@@ -342,7 +364,7 @@ async def update_delivery(delivery_id: str, payload: DeliveryUpdateIn, request: 
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     await audit(actor["name"], "logistics_update", lg.COLL, delivery_id, payload.model_dump(exclude_unset=True))
-    return doc
+    return await _balas(doc, actor)
 
 
 @router.post("/deliveries/{delivery_id}/photos")
@@ -396,7 +418,7 @@ async def add_position(delivery_id: str, payload: PositionIn, request: Request) 
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     await audit(actor["name"], "logistics_position", lg.COLL, delivery_id, {"location": payload.location})
-    return doc
+    return await _balas(doc, actor)
 
 
 @router.delete("/deliveries/{delivery_id}/positions/{pos_id}")
@@ -427,4 +449,4 @@ async def transition(delivery_id: str, payload: TransitionIn, request: Request) 
         raise HTTPException(status_code=400, detail=str(e))
     await audit(actor["name"], "logistics_status", lg.COLL, delivery_id,
                 {"from": before.get("status"), "to": payload.to}, reason=payload.reason or payload.note or "")
-    return doc
+    return await _balas(doc, actor)

@@ -20,7 +20,7 @@ from services.roll_service import (
 from services.config_service import (
     compute_order_pricing, evaluate_approval, get_allocation_policy, get_effective_settings,
 )
-from services import so_approvals
+from services import baca_sekali, so_approvals
 from services import alokasi_pesanan as ap, lot_checkout   # G1-D — satu pintu pencadangan roll + aturan lot toko
 from routers.price_approvals import get_effective_special_price
 from services.uom_service import to_base, load_fixed_factors
@@ -40,6 +40,7 @@ from services.sales_order_helpers import (
     assert_roll_rounding as _assert_roll_rounding,
     norm_backorder as _norm_backorder,
 )
+from services.serempak import serempak, serempak_per   # G5-D — bacaan & pencadangan tiap barang bersamaan
 from services.so_status import stage_fields
 from request_context import active_entity_or
 from role_registry import category_of  # PR-T4 — kategori kerja dari sifat peran
@@ -152,6 +153,7 @@ async def _price_refs(entity_id: str, product: Dict[str, Any], ref: Dict[str, An
 
 
 @router.post("/sales-orders")
+@baca_sekali.selama_jalan   # G5-D — pengaturan & gudang yang sama tidak dibaca ulang untuk setiap barang
 async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str, Any]:
     # L06 — Pesanan Sample cukup izin sample_order.create (Admin Sample tidak membuat SO roll biasa).
     is_sample_order = (payload.order_type or "").strip().lower() == "sample"
@@ -293,6 +295,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     raw_items = []
     special_count = 0
     stock_only_pids: set = set()
+    acuan: List[tuple] = []   # G5-D — (barang, harga, faktor, isian khusus) tiap baris; harga pembandingnya dibaca bersamaan
     for item_in in payload.items:
         product = products.get(item_in.product_id)
         if not product:
@@ -388,12 +391,13 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
                              if not special_meta else ("special_approval" if special_meta.get("special_price") else special_meta.get("sample_price_source", "global"))),
             "price_record_id": (entity_price_map.get(product["id"]) or {}).get("record_id") or "",
             **({"required_grade": item_in.required_grade.strip()} if item_in.required_grade.strip() else {}),
-            # KM-T1 (KM-01, K-23) — potret HARGA PEMBANDING di SEMUA baris (dulu `normal_price` hanya di baris harga
-            # khusus dan berisi harga langganan): harga daftar PT (bila PT belum punya harga: harga umum), harga umum,
-            # dan batas bawah `price_guard_service.floor_for` — per satuan jual, saat pesanan dibuat.
-            **(await _price_refs(entity_id, product, entity_price_map.get(product["id"]) or {}, sell_factor)),
-            **special_meta,
         })
+        acuan.append((product, entity_price_map.get(product["id"]) or {}, sell_factor, special_meta))
+    # KM-T1 (KM-01, K-23) — potret HARGA PEMBANDING di SEMUA baris (dulu `normal_price` hanya di baris harga khusus dan
+    # berisi harga langganan): harga daftar PT (bila PT belum punya harga: harga umum), harga umum, dan batas bawah
+    # `price_guard_service.floor_for` — per satuan jual, saat pesanan dibuat. Isian khusus baris menang.
+    for baris, refs, a in zip(raw_items, await serempak(acuan, lambda a: _price_refs(entity_id, *a[:3])), acuan):
+        baris.update({**refs, **a[3]})
     if _pesanan_bs:   # BSK — harga 0 pada Pesanan BS ditolak sebelum nomor diambil
         _bsp.periksa_harga(raw_items, products, await _bsp.nama_pt(entity_id))
     elif not is_sample_order:   # G1-I (X1-18) — barang tanpa harga jual tidak masuk pesanan
@@ -409,7 +413,14 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     pricing = await compute_order_pricing(raw_items, entity_id, 0, tax_override=tax_mode or None)
     items = pricing["items"]
     # Sub-fase 1.8 (UOM-safe, forward-compat 1.13): simpan base_unit + base_quantity per item.
-    for it in items:
+
+    async def _wac(it: Dict[str, Any]) -> float:
+        try:
+            return float((await costing_service.wac_for_product(it["product_id"], entity_id=entity_id,
+                                                                product=products.get(it["product_id"], {}))).get("wac") or 0)
+        except Exception:  # noqa: BLE001 — tanpa WAC dipakai harga pokok barangnya
+            return 0.0
+    for it, cost in zip(items, await serempak(items, _wac)):
         prod = products.get(it.get("product_id"), {})
         it["base_unit"] = prod.get("base_unit", "meter")
         # Sub-fase 1.13 — base_quantity = qty dikonversi ke base unit (meter).
@@ -424,11 +435,6 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
             it["quality_class"] = "bs"
         # P2-3 — snapshot cost-at-sale (per base unit) agar margin insentif STABIL
         # walau WAC/stok berubah kemudian. Prioritas: WAC saat ini → harga_pokok.
-        try:
-            w = await costing_service.wac_for_product(it["product_id"], entity_id=entity_id, product=prod)
-            cost = float(w.get("wac") or 0)
-        except Exception:
-            cost = 0.0
         if cost <= 0:
             cost = float(prod.get("harga_pokok") or 0)
         it["unit_cost"] = round(cost, 2)
@@ -580,7 +586,18 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     has_sample = False
     makloon_overlaps: List[Dict[str, Any]] = []   # W2-REQ-07 — baris yang memakai stok cadangan makloon
     warehouses_map = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(200)}
+    # ── Mode "qty" (per yard, FEFO auto) — roll tiap barang dicadangkan bersamaan (G5-D); dua baris barang yang sama tetap
+    # bergiliran. Pembagian antar-barang tidak saling memengaruhi, jadi hasilnya sama dengan satu per satu. ──
+    otomatis = [it for it in items if not it.get("is_sample") and it["product_id"] not in roll_mode_map]
+
+    async def _cadangkan_otomatis(it: Dict[str, Any]):
+        pid = it["product_id"]
+        return await ap.cadangkan(
+            lot_ctx, pid, it["base_quantity"], campur=lot_pilihan.campur, tunggu=lot_pilihan.tunggu(pid),
+            sebagian=(payload.allow_backorder or lot_pilihan.sisa_menunggu(pid)) and pid not in stock_only_pids,
+            makloon_override=payload.confirm_makloon_override, makloon_prompt=True)
     try:
+        dicadangkan = iter(await serempak_per(otomatis, lambda it: it["product_id"], _cadangkan_otomatis))
         for item in items:
             # ── §3-C Sample — TANPA reservasi FEFO: gudang memotong dari roll yang dipindai ──
             if item.get("is_sample"):
@@ -627,12 +644,8 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
                     has_backorder = True
                     backorders.append(ap.baris_kekurangan(item, entity_id, customer_city, reserved_qty, backorder_qty))
                 continue
-            # ── Mode "qty" (per yard, FEFO auto) — perilaku lama ──
             pid = item["product_id"]
-            allocs, lot_info = await ap.cadangkan(
-                lot_ctx, pid, item["base_quantity"], campur=lot_pilihan.campur, tunggu=lot_pilihan.tunggu(pid),
-                sebagian=(payload.allow_backorder or lot_pilihan.sisa_menunggu(pid)) and pid not in stock_only_pids,
-                makloon_override=payload.confirm_makloon_override, makloon_prompt=True)
+            allocs, lot_info = next(dicadangkan)
             reserved_qty = round(sum(float(a.get("quantity", 0) or 0) for a in allocs), 2)
             mk_overlap = round(sum(float(a.get("makloon_overlap_qty", 0) or 0) for a in allocs), 2)
             if mk_overlap > 0.01:
@@ -846,6 +859,8 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     if _pesanan_bs:   # BSK — penanda Pesanan BS (spec §6.6); tanpa field = pesanan reguler
         order["quality_class"] = "bs"
     await db.sales_orders.insert_one(order)
+    from services import roll_ditolak_pesanan as _rdt   # G3-C — roll yang ditolak tepat sebelum pesanannya tersimpan
+    await _rdt.susulkan([order_id])
     pasokan = await ap.ikat_kedatangan(order)   # G5-B — yang benar-benar terikat; sisanya Pending "belum ada pasokan"
     await customer_balance_service.refresh_safe(order["customer_id"], order["entity_id"])   # PLG-T6
     if any(it.get("sample_cut_status") == "awaiting_internal" for it in order["items"]):

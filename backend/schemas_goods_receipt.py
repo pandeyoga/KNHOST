@@ -72,6 +72,7 @@ class GRNLineIn(GRNVersionIn):
 
 
 class GRNExpectedRoll(BaseModel):
+    seq: Optional[int] = Field(None, ge=1)   # G2-D — nomor roll di packing list tersimpan; kosong = baris baru
     length: Optional[float] = Field(None, ge=0)
     length_unit: str = ""
     weight_kg: Optional[float] = Field(None, ge=0)

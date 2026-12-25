@@ -66,7 +66,8 @@ export default function ImportCustomerPriceModal({ customer, entityId, onClose, 
             <code className="mt-1 block break-all text-[11px] text-[#0058CC]">{TEMPLATE}</code>
             <p className="mt-1 text-[11px] text-[#6B6B73]">
               Angka boleh gaya Indonesia (<b>126.540</b>) maupun desimal titik
-              (<b>126540.00</b>) dan koma (<b>126.540,50</b>) — semuanya dibaca benar.
+              (<b>126540.00</b>) dan koma (<b>126.540,50</b>). Tanggal ditulis <b>31/12/2026</b> atau{" "}
+              <b>2026-12-31</b>. Isi yang tidak jelas ditolak per baris, bukan ditebak.
               Baris tanpa harga dilewati (harga lama tetap). Harga di bawah batas bawah
               masuk antrean persetujuan, bukan langsung berlaku.
             </p>
@@ -107,6 +108,7 @@ export default function ImportCustomerPriceModal({ customer, entityId, onClose, 
                 <CheckCircle2 size={13} />
                 {result.applied} harga langsung berlaku
                 {result.pending > 0 && ` · ${result.pending} menunggu persetujuan`}
+                {result.tidak_berubah > 0 && ` · ${result.tidak_berubah} tidak berubah`}
                 {result.skipped > 0 && ` · ${result.skipped} dilewati`}
                 {" "}dari {result.total_rows} baris
               </p>

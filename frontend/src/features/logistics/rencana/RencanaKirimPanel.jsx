@@ -13,25 +13,28 @@ import PaginationBar, { propHalaman } from "../../../components/PaginationBar";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
 import { usePagedList } from "../../../hooks/usePagedList";
-import { barangTeks, tanggal } from "./rencanaApi";
+import { barangKiriman, barisBarang, tanggal } from "./rencanaApi";
 import DaftarAmbil from "./DaftarAmbil";
 import PerjalananForm from "./PerjalananForm";
 import SerahAmbil from "./SerahAmbil";
 import TetapkanKiriman from "./TetapkanKiriman";
 
+// G4-B — lebar kolom dijaga supaya tabelnya muat di 1366 px: kolom Barang tidak tertutup tombol di ujung kanan.
 const KOLOM = [
-  { key: "order_number", header: "Pesanan", mobile: "subtitle", render: (r) => <span><b className="text-kn-action">{r.order_number}</b>{r.dari > 1 ? ` kiriman ${r.ke}/${r.dari}` : ""}
-    {r.sample && <StatusBadge tone="special" label="Sample" className="ml-1.5" />}{r.sisa && <span className="block text-fs-12 text-kn-warning-text">Sisa yang belum berangkat</span>}</span> },
-  { key: "customer_name", header: "Pelanggan", mobile: "title", lebar: 170 },
+  { key: "order_number", header: "Pesanan", mobile: "subtitle", render: (r) => <span><b className="text-kn-action">{r.order_number}</b>
+    {r.dari > 1 && <span className="block text-fs-12 text-kn-text-2">kiriman {r.ke}/{r.dari}</span>}
+    {r.sample && <StatusBadge tone="special" label="Sample" className="ml-1.5" />}{r.sisa && !r.gagal && <span className="block text-fs-12 text-kn-warning-text">Sisa yang belum berangkat</span>}</span> },
+  { key: "customer_name", header: "Pelanggan", mobile: "title", lebar: 150 },
   { key: "tanggal", header: "Tanggal", priority: 1, render: (r) => <span className={r.terlambat ? "text-kn-warning-text" : ""}>{tanggal(r.tanggal)}{r.terlambat ? ", terlambat" : ""}</span> },
-  { key: "kota", header: "Tujuan", priority: 2, render: (r) => (r.cara === "ambil" ? "Ambil sendiri" : r.kota || "Alamat belum diisi") },
+  { key: "kota", header: "Tujuan", priority: 2, lebar: 130, render: (r) => (r.cara === "ambil" ? "Ambil sendiri" : r.kota || "Alamat belum diisi") },
   { key: "keadaan", header: "Keadaan", mobile: "badge", render: (r) => <StatusBadge domain="kiriman" status={r.keadaan} /> },
   { key: "kurir_label", header: "Kurir", priority: 3, lebar: 140, render: (r) => (r.cara === "ambil" ? "" : (r.perjalanan || []).map((p) => p.vehicle_plate || p.courier_name || p.number).join(", ") || r.kurir_label) },
-  { key: "barang", header: "Barang", priority: 4, mobileWrap: true, lebar: 170, value: (r) => barangTeks(r.baris) },
+  { key: "barang", header: "Barang", priority: 4, mobileWrap: true, lebar: 150,
+    render: (r) => (r.gagal ? barisBarang(r).map((x) => <span key={x} className="block whitespace-normal">{x}</span>) : barangKiriman(r)) },
 ];
 const UNDUH = [{ key: "order_number", header: "Pesanan" }, { key: "ke", header: "Kiriman ke", type: "int" }, { key: "customer_name", header: "Pelanggan" },
   { key: "tanggal", header: "Tanggal kirim", type: "date" }, { key: "cara_label", header: "Cara" }, { key: "alamat_ringkas", header: "Alamat" },
-  { key: "kota", header: "Kota" }, { key: "kurir_label", header: "Kurir" }, { header: "Barang", get: (r) => barangTeks(r.baris) },
+  { key: "kota", header: "Kota" }, { key: "kurir_label", header: "Kurir" }, { header: "Barang", get: barangKiriman },
   { key: "keadaan_label", header: "Keadaan" }, { key: "sales_name", header: "Sales" }];
 const opsi = (semua, rows) => [{ key: "", label: semua }, ...(rows || []).map((x) => ({ key: x.value, label: x.label, count: x.jumlah }))];
 export const bisaDimuat = (r) => Boolean(r.bisa_dimuat) && !r.menunggu_setuju;

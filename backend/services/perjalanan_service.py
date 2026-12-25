@@ -11,6 +11,9 @@ tanda terima, gagal kirim, dan kabar ke sales tetap per toko.
 Kiriman yang GAGAL di truk lain boleh dimuat lagi dengan surat jalan yang sama (`muatan[].kirim_ulang`, `services/kirim_ulang.py`).
 Truk yang isinya kurang dari rencananya baru berangkat sesudah petugasnya menyetujui daftar yang tertinggal (`services/muat_truk.py`).
 
+Gudang asal (`warehouse_id`) = yang dipilih petugasnya, atau terisi sendiri dari surat jalan pertamanya (`isi_gudang`,
+`gudang_otomatis`). Yang masih kosong terlihat oleh semua petugas gudang.
+
 Menulis muatan selalu di bawah kunci semua pesanan yang terlibat, dan jumlahnya dihitung ulang di dalam kunci: dua orang
 yang memuat kiriman yang sama ke dua truk tidak bisa sama-sama berhasil melebihi isinya.
 """
@@ -63,10 +66,8 @@ async def ambil(perjalanan_id: str) -> Dict[str, Any]:
 async def pagari(p: Dict[str, Any], ctx: Any, *, ubah: bool = False, gudang_barang: bool = False) -> Optional[List[str]]:
     """Perjalanan milik beberapa PT: boleh dibuka bila salah satu PT-nya terjangkau; mengubahnya butuh semua PT-nya. Sopirnya sendiri
     selalu boleh membukanya. Petugas gudang membuka perjalanan gudangnya dan yang membawa barang gudangnya; mengubahnya hanya dari
-    gudang perjalanannya, kecuali `gudang_barang` (menerbitkan surat jalan barangnya sendiri).
+    gudang perjalanannya, kecuali `gudang_barang` (menerbitkan surat jalan barangnya sendiri) atau gudang asalnya terisi sendiri.
     Hasilnya id pesanan yang boleh tampil bagi akun bercakupan "milik saya"; `None` = semua muatannya."""
-    from services import owner_scope
-    from services.data_scope import own_scoped
     from services.lingkup_gudang import boleh_di_gudang, wajib_di_gudang
     if not ubah and p.get("driver_user_id") and p["driver_user_id"] == ctx.user.get("id"):
         return None
@@ -74,15 +75,44 @@ async def pagari(p: Dict[str, Any], ctx: Any, *, ubah: bool = False, gudang_bara
     if pts and not (pts <= boleh if ubah else pts & boleh):
         raise HTTPException(status_code=404 if not pts & boleh else 403, detail=(
             "Perjalanan tidak ditemukan." if not pts & boleh else "Perjalanan ini membawa barang PT di luar tugas Anda, jadi tidak bisa Anda ubah."))
-    if p.get("warehouse_id") and not ((gudang_barang or not ubah) and any(
+    if p.get("warehouse_id") and not ((gudang_barang or not ubah or p.get("gudang_otomatis")) and any(
             [await boleh_di_gudang(ctx, w) for w in await muat_truk.gudang_muatan(p.get("muatan") or [])])):
         await wajib_di_gudang(ctx, p["warehouse_id"], "mengurus perjalanan dari gudang ini")
-    if ubah or not own_scoped(ctx.user):
-        return None
-    saya = await owner_scope.pesanan_saya(ctx.user)
-    if not any(m["order_id"] in saya for m in p.get("muatan") or []):
+    saya = None if ubah else await pesanan_terlihat(ctx.user)
+    if saya is not None and not any(m["order_id"] in saya for m in p.get("muatan") or []):
         raise HTTPException(status_code=403, detail="Perjalanan ini tidak membawa pesanan Anda.")
     return saya
+
+
+async def isi_gudang(perjalanan_id: str) -> None:
+    """Gudang asal mengikuti surat jalan pertamanya; kosong lagi bila semuanya dibatalkan sebelum berangkat. Yang dipilih petugasnya
+    dan yang sudah berangkat tidak diganti. Aman diulang; nomor versinya tetap, jadi layar yang sedang terbuka tidak ditolak."""
+    p = await db[COLL].find_one({"id": perjalanan_id or "__none__"}, {"_id": 0, "id": 1, "status": 1, "muatan": 1, "warehouse_id": 1, "gudang_otomatis": 1})
+    semula = (p or {}).get("warehouse_id") or ""
+    if not p or (semula and (not p.get("gudang_otomatis") or p["status"] != "disusun")):
+        return
+    wid = (await muat_truk.gudang_asal([{**p, "warehouse_id": ""}])).get(p["id"], "")
+    if wid != semula:
+        await db[COLL].update_one({"id": p["id"], "$or": [{"warehouse_id": {"$in": ["", None]}}, {"gudang_otomatis": True}]},
+                                  {"$set": {"warehouse_id": wid, "gudang_otomatis": True}})
+
+
+async def isi_gudang_sj(baris: Iterable[Dict[str, Any]]) -> None:
+    """`isi_gudang` untuk semua perjalanan yang membawa surat jalan ini, termasuk yang memuatnya lagi sesudah gagal kirim."""
+    baris = list(baris)
+    ids = {s["perjalanan_id"] for s in baris if s.get("perjalanan_id")}
+    kirim = sorted({s["logistics_id"] for s in baris if s.get("logistics_id")})
+    ids |= set(await db[COLL].distinct("id", {"status": "disusun", "muatan.kirim_ulang": {"$in": kirim}})) if kirim else set()
+    for pid in sorted(ids):
+        await isi_gudang(pid)
+
+
+async def sebut_gudang(ps: List[Dict[str, Any]]) -> Dict[str, Dict[str, str]]:
+    """{perjalanan: gudang asalnya untuk ditampilkan}. Perjalanan lama yang kosong dibaca dari surat jalannya, datanya tidak diubah."""
+    from services.handheld_tasks import wh_names
+    asal = await muat_truk.gudang_asal(ps)
+    nama = await wh_names(list(asal.values()))
+    return {p["id"]: {"warehouse_id": asal.get(p["id"], ""), "gudang_asal": nama.get(asal.get(p["id"], ""), "")} for p in ps}
 
 
 def label(p: Dict[str, Any]) -> Dict[str, Any]:
@@ -286,6 +316,7 @@ async def simpan(isi: Dict[str, Any], actor: Dict[str, Any], perjalanan_id: str 
                      "created_at": kini, "timeline": [_acara("dibuat", actor, f"{_isi_truk(muatan, jemput)}, {sebut(angkut)}")]}
             await db[COLL].insert_one(dict(hasil))
     await _samakan_pengiriman(hasil)
+    await isi_gudang(hasil["id"])      # yang dikirim ulang sudah punya surat jalan
     semula_ = {(m["order_id"], m["rencana_id"]) for m in (lama or {}).get("muatan") or []}
     angkutan = f"{sebut(hasil)}{', ' + hasil['tanggal'] if hasil['tanggal'] else ''}."
     await _catat_di_pesanan(hasil, [m for m in muatan if (m["order_id"], m["rencana_id"]) not in semula_], "masuk_perjalanan",
@@ -359,15 +390,18 @@ async def saring_akun(user: Dict[str, Any], gudang: Optional[List[str]]) -> Dict
     """Perjalanan yang membawa barang PT tempat akun ini bertugas (dan dari gudangnya bila akunnya terikat gudang)."""
     from entity_scope import allowed_entities_for
     out: Dict[str, Any] = {"entity_ids": {"$in": await allowed_entities_for(user)}, **(di_gudang(gudang) if gudang is not None else {})}
-    saya = await _pesanan_terlihat(user)
-    return out if saya is None else {"$or": [{**out, "muatan.order_id": {"$in": saya}}, {"driver_user_id": user.get("id") or "__none__"}]}
+    saya = await pesanan_terlihat(user)
+    return {"$or": [out if saya is None else {**out, "muatan.order_id": {"$in": saya}}, {"driver_user_id": user.get("id") or "__none__"}]}
 
 
-async def _pesanan_terlihat(user: Dict[str, Any]) -> Optional[List[str]]:
-    """Akun bercakupan "milik saya" hanya melihat kiriman pesanannya; None = tidak dibatasi."""
-    from services import owner_scope
+async def pesanan_terlihat(user: Dict[str, Any]) -> Optional[List[str]]:
+    """Akun bercakupan "milik saya" (sales) hanya melihat kiriman pesanannya; None = tidak dibatasi. Pengantar melihat seluas PT-nya,
+    kecuali dipersempit ke tugasnya lewat pengaturan (`tugas_sopir`)."""
+    from services import owner_scope, tugas_sopir
     from services.data_scope import own_scoped
-    return await owner_scope.pesanan_saya(user) if own_scoped(user) else None
+    if not own_scoped(user) or (await tugas_sopir.pengantar(user) and not await tugas_sopir.hanya_tugasnya(user)):
+        return None
+    return await owner_scope.pesanan_saya(user)
 
 
 async def untuk_pembaca(p: Dict[str, Any], user: Dict[str, Any]) -> Dict[str, Any]:
@@ -375,7 +409,7 @@ async def untuk_pembaca(p: Dict[str, Any], user: Dict[str, Any]) -> Dict[str, An
     from entity_scope import allowed_entities_for
     if p.get("driver_user_id") and p["driver_user_id"] == (user or {}).get("id"):
         return p
-    return muat_truk.saring(p, await allowed_entities_for(user), await _pesanan_terlihat(user))
+    return muat_truk.saring(p, await allowed_entities_for(user), await pesanan_terlihat(user))
 
 
 def di_gudang(gudang: List[str]) -> Dict[str, Any]:
@@ -390,7 +424,7 @@ async def pastikan_boleh_dibuka(user: Dict[str, Any], p: Dict[str, Any]) -> None
         return
     if p.get("entity_ids") and not set(p["entity_ids"]) & set(await allowed_entities_for(user)):
         raise HTTPException(status_code=404, detail="Perjalanan tidak ditemukan.")
-    saya = await _pesanan_terlihat(user)
+    saya = await pesanan_terlihat(user)
     if saya is not None and not {m["order_id"] for m in p.get("muatan") or []} & set(saya):
         raise HTTPException(status_code=403, detail="Perjalanan ini tidak membawa pesanan Anda.")
     gudang = await location_scope.warehouse_ids_for(user)
@@ -400,19 +434,21 @@ async def pastikan_boleh_dibuka(user: Dict[str, Any], p: Dict[str, Any]) -> None
 
 # ── pembaca ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 async def daftar(ctx: Any, *, status: str = "", dari: str = "", sampai: str = "", q: str = "", page: int = 1, page_size: int = 25,
-                 pesanan: Optional[List[str]] = None) -> Dict[str, Any]:
+                 pesanan: Optional[List[str]] = None, saya: bool = False) -> Dict[str, Any]:
     """Perjalanan yang membawa barang PT & gudang yang terjangkau, tanggal terbaru dulu. `counts` = jumlah per status.
-    `pesanan` = batasi ke perjalanan yang membawa pesanan ini, atau yang sopirnya pembaca sendiri."""
+    `pesanan` = batasi ke perjalanan yang membawa pesanan ini. Yang sopirnya pembaca sendiri selalu ikut; `saya` = hanya itu."""
     from pagination import build_search, envelope
     from services.lingkup_gudang import lingkup_gudang
+    aku = {"driver_user_id": (ctx.user or {}).get("id") or "__none__"}
     syarat: List[Dict[str, Any]] = [{"entity_ids": {"$in": list(ctx.allowed_entity_ids)}}]
     if not ctx.view_all and not ctx.lintas_pt_gudang:
         syarat.append({"entity_ids": ctx.active_entity_id})
     if pesanan is not None:
-        syarat = [{"$or": [{"$and": [*syarat, {"muatan.order_id": {"$in": pesanan}}]}, {"driver_user_id": (ctx.user or {}).get("id") or "__none__"}]}]
+        syarat.append({"muatan.order_id": {"$in": pesanan}})
     gudang = await lingkup_gudang(ctx)
     if gudang is not None:
         syarat.append(di_gudang(gudang))
+    syarat = [aku if saya else {"$or": [{"$and": syarat}, aku]}]
     if dari or sampai:
         syarat.append({"tanggal": {**({"$gte": dari} if dari else {}), **({"$lte": sampai} if sampai else {})}})
     cari = build_search(q, ["number", "vehicle_plate", "driver_name", "courier_name", "tracking_no", "muatan.order_number", "muatan.customer_name"])
@@ -424,8 +460,14 @@ async def daftar(ctx: Any, *, status: str = "", dari: str = "", sampai: str = ""
     total = await db[COLL].count_documents(saring)
     rows = await db[COLL].find(saring, {"_id": 0, "timeline": 0}).sort([("tanggal", -1), ("number", -1)]).skip(
         (page - 1) * page_size).limit(page_size).to_list(page_size)
-    saya = (ctx.user or {}).get("id") or "__none__"
-    return {**envelope([_ringkas(label(p if p.get("driver_user_id") == saya else muat_truk.saring(p, ctx.allowed_entity_ids, pesanan)))
+    dibawa = [p for p in rows if p.get("driver_user_id") == aku["driver_user_id"] and any(j.get("status") == "dibawa" for j in p.get("jemput") or [])]
+    if dibawa:   # G4-B — sopir tetap melihat barang retur yang masih ia bawa, juga sesudah semua tujuannya didatangi
+        from services import jemput_retur
+        per = {j["return_id"]: j["posisi"] for j in await jemput_retur.lengkapi([j for p in dibawa for j in p["jemput"]])}
+        for p in dibawa:
+            p["jemput"] = [{**j, "posisi": per.get(j["return_id"])} for j in p["jemput"]]
+    asal = await sebut_gudang(rows)
+    return {**envelope([_ringkas(label({**(p if p.get("driver_user_id") == aku["driver_user_id"] else muat_truk.saring(p, ctx.allowed_entity_ids, pesanan)), **asal[p["id"]]}))
                         for p in rows], total, page, page_size), "counts": counts}
 
 
@@ -450,7 +492,8 @@ async def rinci(perjalanan_id: str, *, pts: Optional[Iterable[str]] = None, pesa
     membatasi yang ditampilkan ke PT dan pesanan pembacanya (`muat_truk.saring`)."""
     from services import rencana_keadaan as keadaan
     from services import shipment_load_service as sls
-    p = muat_truk.saring(await ambil(perjalanan_id), pts, pesanan)
+    p = await ambil(perjalanan_id)
+    p = muat_truk.saring({**p, **(await sebut_gudang([p]))[perjalanan_id]}, pts, pesanan)
     disusun = p["status"] == "disusun"
     oids = list(dict.fromkeys(m["order_id"] for m in p["muatan"]))
     orders = {o["id"]: o async for o in db.sales_orders.find({"id": {"$in": oids}}, {"_id": 0})}
@@ -480,14 +523,16 @@ async def rinci(perjalanan_id: str, *, pts: Optional[Iterable[str]] = None, pesa
         if jadi:      # riwayat truk ini, bukan keadaan kiriman itu sekarang
             baca.update({"keadaan": jadi["keadaan"], "keadaan_label": keadaan.KEADAAN[jadi["keadaan"]]})
         muatan.append({**m, "entity_name": pt.get(m.get("entity_id"), ""), "ada": bool(r), **{k: baca[k] for k in (
-            "keadaan", "keadaan_label", "versi", "jumlah", "tanggal", "kalimat", "alamat_ringkas", "ke", "dari", "status") if k in baca},
+            "keadaan", "keadaan_label", "versi", "jumlah", "tanggal", "kalimat", "alamat_ringkas", "ke", "dari", "status", "gagal") if k in baca},
                        "hasil": jadi, "barang": _barang_muatan(m, r, disusun), "semua_barang": _barang_muatan({}, r, disusun), "surat_jalan": surat,
                        "kurang": (m.get("kurang") or []) if not disusun else await muat_truk.kurang(m, perjalanan_id) if surat else []})
     from services import logistics_service as lg
-    return {**_ringkas(label(p)), "timeline": p.get("timeline") or [], "photos": [{k: f[k] for k in ("id", "kind", "filename", "at", "by")} for f in p["photos"]],
-            "muatan": muatan, "pengiriman": [{k: v for k, v in lg._enrich(d).items() if k not in ("timeline", "pickup_code")} for d in kirim],
+    from services import jemput_retur, ongkir_service
+    return {**_ringkas(label(p)), "jemput": await jemput_retur.lengkapi(p.get("jemput") or []), "timeline": p.get("timeline") or [], "photos": [{k: f[k] for k in ("id", "kind", "filename", "at", "by")} for f in p["photos"]],
+            "muatan": muatan, "pengiriman": [{k: v for k, v in lg._enrich(d).items() if k not in ("timeline", "pickup_code", "shipping_cost")} for d in kirim],
             "belum_tuntas": p["status"] == "berangkat" and (any(d["status"] in BELUM_JALAN and not d.get("departed_at") for d in semua) or any(
                 s.get("logistics_status") in BELUM_JALAN and status.get(s.get("logistics_id")) == "in_transit" for rows in sj.values() for s in rows)),
+            "bisa_catat_ongkir": bool(muatan and await ongkir_service.kiriman_truk(perjalanan_id)),
             "siap_berangkat": disusun and bool(muatan or p.get("jemput")) and all(m["surat_jalan"] for m in muatan)}
 
 

@@ -364,12 +364,15 @@ async def test_T10_nota_debit_tidak_ditagih_dua_kali(klien, db, dunia, kain, kir
     """Harga naik pada pesanan sebagian terkirim: bagian yang menunggu surat jalan berikutnya ditagih bersama surat jalannya."""
     so = await pesan(klien, db, dunia, kain)
     await kirim(so["id"], kain["linen"])
-    amd = await _menunggu(klien, dunia, so["id"], {"lines": [{"product_id": kain["linen"], "price": 16000}]})   # +55.500
+    # Masing-masing +55.500. Putaran 4: bagian yang sudah terkirim dihitung dari barangnya (dulu rata-rata pesanan), jadi kenaikan
+    # linen yang sudah dikirim ditagih sekarang seluruhnya dan kenaikan merah menunggu surat jalannya.
+    amd = await _menunggu(klien, dunia, so["id"], {"lines": [{"product_id": kain["linen"], "price": 16000},
+                                                             {"product_id": kain["merah"], "price": 10500}]})
     assert (await putus(klien, dunia["h_man"], amd["id"])).status_code == 200
-    assert await _akun(db, so["id"], "1-1200") == await _sisa_jadwal(so["id"]) < 832_500 + 55_500
+    assert await _akun(db, so["id"], "1-1200") == await _sisa_jadwal(so["id"]) == 832_500 + 55_500
     await kirim(so["id"])
-    assert -await _akun(db, so["id"], "4-1000") == 1_800_000
-    assert await _akun(db, so["id"], "1-1200") == await _sisa_jadwal(so["id"]) == 1_998_000
+    assert -await _akun(db, so["id"], "4-1000") == 1_850_000
+    assert await _akun(db, so["id"], "1-1200") == await _sisa_jadwal(so["id"]) == 2_053_500
 
 
 # ── 11. permintaan yang tidak mungkin lagi ──────────────────────────────────────────────────────────────────────────

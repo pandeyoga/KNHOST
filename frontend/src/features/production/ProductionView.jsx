@@ -70,7 +70,7 @@ export default function ProductionView({ selectedEntity, entities, currentUser }
     try {
       const [wh, bal] = await Promise.all([
         axios.get(`${API}/warehouses`),
-        axios.get(`${API}/inventory/balances`, { params: eParam }),
+        axios.get(`${API}/inventory/balances`, { params: { ...eParam, ringkas: 1 } }),
       ]);
       setWarehouses(Array.isArray(wh.data) ? wh.data : wh.data?.items || []);
       const bd = bal.data;

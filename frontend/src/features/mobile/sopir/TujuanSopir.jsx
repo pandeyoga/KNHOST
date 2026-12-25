@@ -14,6 +14,7 @@ import { formatDateTime } from "../../../utils/formatters";
 import DeliveryPhoto from "../../logistics/DeliveryPhoto";
 import { addPosition, mapsUrl, photoUrl, telUrl, transitionDelivery, uploadPhoto, waUrl } from "../../logistics/logisticsApi";
 import { barangTeks } from "../../logistics/rencana/rencanaApi";
+import Obrolan from "../../kerja/Obrolan";
 import TombolFoto from "../gudang/TombolFoto";
 import { Keadaan, Subhalaman, TombolBawah, useMuat } from "../gudang/bagian";
 
@@ -92,6 +93,7 @@ export default function TujuanSopir({ id, onTutup, onBerubah }) {
             </section>)}
           {d.pod && <p className="notice-bar success" data-testid="sopir-diterima">Diterima {d.pod.receiver_name}, {formatDateTime(d.pod.received_at)}</p>}
           {d.fail_reason && d.status === "failed" && <p className="notice-bar danger" data-testid="sopir-gagal-sebab">Gagal kirim: {d.fail_reason}. Bawa barangnya kembali ke gudang.</p>}
+          <Obrolan tipe="logistics_delivery" id={d.id} judul="Obrolan kiriman ini" />
           {d.status === "in_transit" && (<>
             <Button jenis="teks" className="btn-touch w-full" sibuk={sibuk === "gagal"} onClick={gagal} testId="sopir-gagal">Tidak bisa diserahkan</Button>
             <TombolBawah testId="sopir-tujuan-bawah">

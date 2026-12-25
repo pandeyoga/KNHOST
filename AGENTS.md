@@ -12,6 +12,22 @@ Bahasa kerja proyek: **Bahasa Indonesia** (UI, dokumen, pesan commit).
 Dokumen lama ditulis untuk lingkungan Emergent (path `/app/...`, `supervisorctl`).
 Terjemahan untuk lingkungan lokal ada di bawah.
 
+## Aturan tetap: satu aturan, satu pintu
+Berlaku untuk semua AI dan orang yang mengubah kode di sini (pemilik, 25 Des 2026).
+* **Cari dulu, baru menulis.** Sebelum menulis aturan baru, cari yang sudah ada: `memory/INVARIANTS.md`, `CODEBASE_MAP.md`,
+  `backend/services/`, `docs/blueprint/02_STANDAR.md`. Aturan yang sama tidak boleh ditulis dua kali.
+* **Satu pintu.** Stok, uang, status, dan persetujuan hanya diubah lewat pintunya di `backend/services/`. Layar dan rute hanya
+  memanggilnya.
+* **Jawab sebelum menulis kode:** tempat mana lagi yang melakukan atau membaca hal yang sama; apa jadinya kalau dibatalkan, ditolak, baru
+  sebagian, diubah belakangan, dua orang bersamaan, server mati di tengah, data lama, dan bulan sudah ditutup; layar, cetakan,
+  unduhan, dan laporan mana yang ikut berubah.
+* **Setiap aturan baru punya pemeriksa otomatis** yang gagal bila dilewati (`scripts/guardrails/verify_*.py` atau uji), didaftarkan di
+  `scripts/gate.sh` dan dicatat di `memory/INVARIANTS.md`.
+* **Uji yang gagal dulu.** Untuk uang dan stok, uji juga dua orang bersamaan dan proses yang mati di tengah, di MongoDB asli.
+* **Tebakan ditulis sebagai keputusan** yang bisa diubah pemilik, bukan disembunyikan di kode.
+* **Laporkan apa adanya:** yang gagal, yang dilewati, dan yang belum diuji. Perubahan uang, stok, dan akses ditinjau oleh yang bukan
+  pembuatnya.
+
 ## Review aktif
 Alur serah-terima: **review (Codex) → `docs/reviews/<tanggal>/` → implementasi (Claude Code)
 → bukti di `docs/reviews/<tanggal>/hasil/` + `docs/reviews/TRACKER.md` → validasi (Codex)**.

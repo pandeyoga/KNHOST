@@ -97,17 +97,19 @@ async def penghalang(order: Dict[str, Any], kurang: List[Dict[str, Any]], terkir
     return out
 
 
-async def catat_ditutup(order: Dict[str, Any], kurang: Dict[str, float], actor_name: str, alasan: str) -> None:
+async def catat_ditutup(order: Dict[str, Any], kurang: Dict[str, float], actor_name: str, alasan: str, rujukan: str = "") -> None:
     """Tulis "ditutup, kurang x" di pesanan khusus asal, lalu samakan statusnya dengan pesanan penjualan (Dikirim, atau
-    Selesai bila semua kirimannya sudah diterima pelanggan). `kurang` = {produk: jumlah satuan dasar yang tidak dikirim}."""
+    Selesai bila semua kirimannya sudah diterima pelanggan). `kurang` = {produk: jumlah satuan dasar yang tidak dikirim}.
+    `rujukan` (G6-B) = id putusan yang mencatat: putusan yang diteruskan sesudah servernya mati tidak mencatat dua kali."""
     from services import special_order_phase2 as p2
     od = await pesanan_khusus_dari(order)
     if not od:
         return
     baris = [{"item_id": it.get("special_order_item_id") or "", "product_id": it["product_id"], "product_name": it.get("product_name") or "",
-              "qty": round(kurang[it["product_id"]], 2), "unit": it.get("base_unit") or it.get("unit") or ""}
+              "qty": round(kurang[it["product_id"]], 2), "unit": it.get("base_unit") or it.get("unit") or "",
+              **({"rujukan": rujukan} if rujukan else {})}
              for it in order.get("items") or [] if baris_pesanan_khusus(it) and kurang.get(it.get("product_id") or "", 0.0) > EPS]
-    if baris:
+    if baris and not (rujukan and any(x.get("rujukan") == rujukan for x in (od.get("closed_short") or {}).get("lines") or [])):
         semua = [*((od.get("closed_short") or {}).get("lines") or []), *baris]
         satuan = {b["unit"] for b in semua}
         ditutup = {"lines": semua, "qty": round(sum(b["qty"] for b in semua), 2), "unit": satuan.pop() if len(satuan) == 1 else "",
