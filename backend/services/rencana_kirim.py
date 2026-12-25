@@ -163,6 +163,13 @@ def satu(order: Dict[str, Any], rencana_id: str) -> Optional[Dict[str, Any]]:
     return next((r for r in semua if r["id"] == rencana_id), semua[0] if len(semua) == 1 else None)
 
 
+def id_kiriman(order: Dict[str, Any], tugas: Dict[str, Any]) -> str:
+    """Id kiriman milik satu tugas gudang; "" bila pesanannya hanya satu kiriman. Tugas lama yang tidak menyebut kirimannya
+    milik kiriman pertama (sama dengan pembagian di `terbit_sj.rancang`)."""
+    semua = hidup(order)
+    return "" if len(semua) < 2 else str(tugas.get("rencana_id") or semua[0]["id"])
+
+
 def urut_tanggal(rencana: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Yang paling dulu dilayani: tanpa tanggal (secepatnya), lalu tanggal terdekat; sama → urutan pesanan."""
     return sorted(rencana, key=lambda r: r.get("tanggal") or "")
@@ -354,6 +361,25 @@ def sebut_kurir(r: Dict[str, Any]) -> str:
     if k.get("jenis") == "ekspedisi":
         return (k.get("ekspedisi_nama") or KURIR["ekspedisi"]) + (f" {k['layanan']}" if k.get("layanan") else "")
     return KURIR.get(k.get("jenis") or "", "")
+
+
+def tujuan(r: Dict[str, Any], ke: int = 0) -> Dict[str, Any]:
+    """P1-B — ke mana, untuk siapa, kapan, dan dibawa siapa: yang dibaca petugas supaya dua kiriman pesanan yang sama tidak
+    tertukar. Yang diambil sendiri tidak punya alamat."""
+    ambil = r.get("cara") == "ambil"
+    a = {} if ambil else r.get("alamat") or {}
+    return {"rencana_id": r.get("id") or "", "cara": "ambil" if ambil else "kirim",
+            "alamat_tujuan": "" if ambil else ringkas_alamat(a) or str(r.get("alamat_ringkas") or ""),
+            "penerima": str(a.get("recipient_name") or "").strip(), "telepon": str(a.get("phone") or "").strip(),
+            "tanggal": str(r.get("tanggal") or "")[:10], "kurir": sebut_kurir(r) if (r.get("kurir") or {}).get("jenis") else "",
+            **({"kiriman_ke": ke} if ke else {})}
+
+
+def semua_tujuan(order: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """`tujuan` tiap kiriman; bernomor (`kiriman_ke`) hanya bila pesanannya dipecah."""
+    semua = baca(order)
+    return [{**tujuan(r, i if len(semua) > 1 else 0), "baris": [{k: b[k] for k in ("product_name", "qty", "unit")} for b in r["baris"]]}
+            for i, r in enumerate(semua, 1)]
 
 
 def kalimat(r: Dict[str, Any]) -> str:

@@ -121,3 +121,21 @@ async def test_pengiriman(klien, db, orang):
     assert (dok["tracking_no"], dok["destination"]) == ("RESI-1", "Jl. Baru 2")
     r = await simpan("b", {**layar, "tracking_no": "RESI-2"}, layar)
     assert r.status_code == 409 and "Nomor resi" in r.json()["detail"]["message"] and "Budi Satu" in r.json()["detail"]["message"], r.text[:300]
+
+
+async def test_pengiriman_berubah_keadaan_di_tengah_simpan(klien, db, orang, monkeypatch):
+    """Gabungan dengan P1-B: isiannya masih sama, tetapi kirimannya keburu dibatalkan → tidak ikut tertulis."""
+    from services import simpan_usang
+    await db.logistics_deliveries.delete_one({"id": "dlv_t"})
+    await db.logistics_deliveries.insert_one({"id": "dlv_t", "number": "KSC/KRM-00002", "entity_id": KSC, "status": "planned", "mode": "expedition",
+                                              "courier_name": "JNE", "destination": "Jl. Lama 1", "notes": "", "timeline": [], "photos": []})
+    asli = simpan_usang.periksa
+
+    async def keburu_batal(*a, **k):
+        await db.logistics_deliveries.update_one({"id": "dlv_t"}, {"$set": {"status": "cancelled"}})
+        return await asli(*a, **k)
+    monkeypatch.setattr(simpan_usang, "periksa", keburu_batal)
+    r = await klien.patch("/api/logistics/deliveries/dlv_t", headers=orang["a"], json={"notes": "titip satpam", "dilihat": {"notes": ""}})
+    assert r.status_code == 409 and "Muat ulang" in str(r.json()["detail"]), r.text[:300]
+    dok = await db.logistics_deliveries.find_one({"id": "dlv_t"})
+    assert (dok["status"], dok["notes"]) == ("cancelled", "")

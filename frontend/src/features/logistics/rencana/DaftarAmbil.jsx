@@ -13,6 +13,7 @@ import StatusBadge from "../../../components/StatusBadge";
 import { canCurrent } from "../../../config/roles";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatQty } from "../../../utils/formatters";
+import { ringkasKirim } from "../../wms/SaringanKerja";
 import { TandaDitolak } from "../../wms/RollDitolak";
 import { renderErrorText } from "../../documents/docTypesAccess";
 import { cekSiap, cetakDaftarAmbil, daftarAmbil } from "./rencanaApi";
@@ -21,13 +22,13 @@ const KOLOM = [
   { key: "bin", header: "Rak", priority: 1, value: (r) => r.bin || "Belum di rak" },
   { key: "roll_no", header: "Nomor roll", mobile: "title", value: (r) => r.roll_no || "Belum ada roll" },
   { key: "product_name", header: "Barang", mobile: "subtitle", lebar: 190, value: (r) => r.product_name || "" },
-  { key: "order_number", header: "Pesanan", priority: 2, lebar: 200, value: (r) => [r.order_number, r.customer_name].filter(Boolean).join(", ") },
+  { key: "order_number", header: "Pesanan", priority: 2, lebar: 200, value: (r) => [r.order_number, r.customer_name, r.kiriman_ke ? `kiriman ${r.kiriman_ke}` : ""].filter(Boolean).join(", ") },
   { key: "length", header: "Jumlah", align: "right", priority: 3, render: (r) => `${formatQty(r.length)} ${r.unit || ""}${r.potong ? " (potong)" : ""}` },
   { key: "picked", header: "Keadaan", mobile: "badge", render: (r) => <span className="inline-flex flex-wrap gap-1"><StatusBadge tone={r.picked ? "success" : "neutral"} label={r.picked ? "Sudah diambil" : "Belum diambil"} />
     {r.ditolak && <TandaDitolak ditolak={r.ditolak} testId={`ditolak-${r.roll_id}`} />}
     {r.tagged === false && <StatusBadge tone="warning" icon="tag" label="Tanpa tag" testId={`tanpa-tag-${r.roll_id}`} />}</span> },
 ];
-const barisGudang = (w) => [...w.rolls, ...(w.tanpa_roll || []).map((x) => ({ ...x, roll_id: `tanpa-${x.order_id}-${x.sku}`, length: x.qty }))];
+const barisGudang = (w) => [...w.rolls, ...(w.tanpa_roll || []).map((x) => ({ ...x, roll_id: `tanpa-${x.order_id}-${x.rencana_id || ""}-${x.sku}`, length: x.qty }))];
 
 /** Kesiapan tiap kiriman beserta sebabnya; dipakai juga rincian perjalanan sebelum menerbitkan surat jalan. */
 export function KesiapanKiriman({ rows = [], testId = "kesiapan" }) {
@@ -37,6 +38,7 @@ export function KesiapanKiriman({ rows = [], testId = "kesiapan" }) {
         <li key={`${r.order_id}-${r.rencana_id}-${r.warehouse_id}`} className="flex flex-wrap items-start gap-2 text-fs-13" data-testid={`${testId}-${r.order_id}-${r.warehouse_id}`}>
           <StatusBadge tone={r.ready ? "success" : "warning"} label={r.ready ? "Siap" : "Belum siap"} />
           <span className="min-w-0 flex-1"><span className="block font-medium text-kn-text">{r.customer_name}</span>
+            {(r.alamat_tujuan || r.cara) && <span className="block text-kn-text" data-testid={`${testId}-tujuan-${r.rencana_id || r.order_id}`}>{ringkasKirim(r)}</span>}
             <span className="block text-fs-12 text-kn-text-2">{[r.order_number, r.warehouse_name, `${formatQty(r.diambil)} dari ${formatQty(r.butuh)} ${r.unit} sudah diambil`].filter(Boolean).join(" · ")}</span>
             {r.reason && <span className="block text-fs-12 text-kn-warning-text">{r.reason}</span>}</span>
         </li>))}

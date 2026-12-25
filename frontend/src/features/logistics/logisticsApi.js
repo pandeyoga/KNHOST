@@ -1,5 +1,6 @@
 // FB-02 — API modul Logistik (pengiriman, dasbor, riwayat, armada, serah terima pickup).
 import axios, { API } from "../../services/apiClient";
+import { formatDate } from "../../utils/formatters";
 import { DOMAIN_LABELS } from "../../utils/statusVocab";
 
 const L = `${API}/logistics`;
@@ -55,9 +56,10 @@ export const PICKUP_STEPS = ["prepared", "delivered", "completed"];
 export const VEHICLE_STATUS_PILL = { available: "pill-success", on_trip: "pill-warning", maintenance: "pill-danger" };
 // Ringkasan pengangkut per moda untuk tabel/kartu.
 export const carrierText = (d) => {
-  if (d.mode === "self_pickup") return d.pod?.receiver_name ? `Diambil: ${d.pod.receiver_name}` : `Ambil sendiri${d.pickup_date ? ` · tgl ${d.pickup_date}` : ""}`;
-  if (d.mode === "expedition") return `${d.courier_name || "—"} · ${d.tracking_no || "resi belum ada"}`;
-  return `${d.vehicle_plate || "—"} · ${d.driver_name || "—"}`;
+  if (d.mode === "self_pickup") return d.pod?.receiver_name ? `Diambil: ${d.pod.receiver_name}` : `Ambil sendiri${d.pickup_date ? `, ${formatDate(d.pickup_date)}` : ""}`;
+  if (d.mode === "expedition") return `${d.courier_name || "Ekspedisi belum diisi"} · ${d.tracking_no || "resi belum ada"}`;
+  if (!d.vehicle_plate && !d.driver_name) return "Kendaraan dan sopir belum dipilih";
+  return `${d.vehicle_plate || "Kendaraan belum dipilih"} · ${d.driver_name || "sopir belum dipilih"}`;
 };
 // Google Maps directions ke alamat tujuan (di ponsel otomatis membuka aplikasi Maps).
 export const mapsUrl = (address) => `https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${encodeURIComponent(address)}`;

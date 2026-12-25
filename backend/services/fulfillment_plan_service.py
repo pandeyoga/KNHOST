@@ -68,7 +68,8 @@ async def _tampil_roll(rows: List[Dict[str, Any]], usable_for: str = "") -> List
             row["usable"] = bool(w) and _whs.is_usable(w, usable_for)
             row["sharing_mode"] = _whs.mode_of(w) if w else ""
         out.append(row)
-    return out
+    from services.repair_order_service import tandai_draf   # P1-B (S-10)
+    return await tandai_draf(out)
 
 
 async def _periksa_roll_sendiri(order: Dict[str, Any], lines_in: List[Dict[str, Any]], opts: Dict[str, Any]) -> None:

@@ -2,7 +2,7 @@
 di truknya, dan retur yang ditolak di tengah jalan punya jalan pulang ke pelanggan.
 
 Matinya server di tiap tulisan diuji di MongoDB asli lewat `scripts/uji_mati/jemput_retur.py`."""
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -309,6 +309,9 @@ async def test_mati_sesudah_dibawa_perjalanannya_tetap_selesai(klien, db, kepala
         s = await _sapu()
         assert s["ditemukan"] >= 1 and not s["sisa"], s
     else:
+        from services import niat
+        dulu = (datetime.now(timezone.utc) - timedelta(minutes=niat.PAKSA_MENIT + 1)).isoformat()     # pegangan yang mati sudah lewat
+        await db.niat_transaksi.update_many({}, {"$set": {"created_at": dulu, "updated_at": dulu}})
         await db.order_work_locks.delete_many({})
         await _hasil(klien, d, p, rid)
     assert (await db.perjalanan_kirim.find_one({"id": p["id"]}))["status"] == "selesai"

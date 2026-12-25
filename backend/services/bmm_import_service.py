@@ -47,6 +47,7 @@ from fastapi import HTTPException
 
 from core_utils import now_iso
 from db import db
+from services.csv_money import parse_money
 from services import nama_pemasok
 
 logger = logging.getLogger(__name__)
@@ -113,16 +114,25 @@ def teks(v: Any) -> str:
 
 
 def angka(v: Any) -> Optional[float]:
-    """Angka sel (bilangan, atau teks angka "56" / "56,5"); selain itu None."""
+    """Angka sel (bilangan, atau teks angka dengan arti yang sama seperti CSV: `csv_money`); selain itu None."""
     if isinstance(v, bool):
         return None
     if isinstance(v, (int, float)):
         f = float(v)
         return f if math.isfinite(f) else None
-    s = teks(v).replace(" ", "")
-    if re.fullmatch(r"-?\d+(?:[.,]\d+)?", s):
-        return float(s.replace(",", "."))
-    return None
+    try:
+        return parse_money(teks(v))
+    except ValueError:
+        return None
+
+
+def panjang_roll(v: Any) -> Optional[float]:
+    """Panjang satu roll dari sel. None bila tidak terbaca, negatif, atau teksnya bisa dua arti ("45.125": titik = ribuan, padahal
+    roll 45 ribu hampir pasti salah ketik), sama dengan isian layar (`parseLengths.js`)."""
+    if isinstance(v, str) and re.fullmatch(r"[1-9]\d{0,2}\.\d{3}", v.strip()):
+        return None
+    q = angka(v)
+    return None if q is None or q < 0 else q
 
 
 def kunci_nama(s: Any) -> str:
@@ -220,8 +230,8 @@ def _baca_lembar(ws: Any) -> Optional[Dict[str, Any]]:
             v = r[j]
             if teks(v) == "":
                 continue
-            q = angka(v)
-            if q is None or q < 0:
+            q = panjang_roll(v)
+            if q is None:
                 salah.append([get_column_letter(j + 1), teks(v)])
                 continue
             if q == 0:

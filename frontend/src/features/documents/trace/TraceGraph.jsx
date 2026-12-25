@@ -9,7 +9,7 @@ import EntityBadge from "../../../components/EntityBadge";
 import MediaLightbox from "../../../components/MediaLightbox";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
-import { downloadFile } from "../../../hooks/useBlobUrl";
+import { unduhPdf } from "../cetakDokumen";
 import { API } from "../../../services/apiClient";
 import { ranahDokumen } from "../../../utils/statusVocab";
 import { formatCurrency } from "../../../utils/formatters";
@@ -27,10 +27,9 @@ function BarisDokumen({ node, isAnchor, onAnchor, onOpen }) {
   const [view, setView] = useState(false);
   const [busy, setBusy] = useState(false);
   const [galat, setGalat] = useState("");
-  const fname = `${node.pdf_doc_type}-${node.number || node.doc_id}.pdf`.replace(/[/]/g, "-");
   const download = async () => {
     setBusy(true); setGalat("");
-    try { await downloadFile(`${pdfUrl(node)}&download=true`, fname); }
+    try { await unduhPdf({ doc_type: node.pdf_doc_type, source_id: node.doc_id, number: node.number, entity_id: node.entity_id }); }
     catch (e) { setGalat(await renderErrorText(e, "Gagal mengunduh PDF.")); }
     finally { setBusy(false); }
   };
@@ -68,7 +67,7 @@ function BarisDokumen({ node, isAnchor, onAnchor, onOpen }) {
         {node.link?.view && <IconButton kecil icon={ExternalLink} label={openable ? `Buka ${nomorDok(node)}` : HIDDEN_AMOUNT_HINT} testId={`trace-open-${node.doc_id}`}
           disabled={!openable} onClick={() => openable && onOpen(node)} />}
       </div>
-      {view && <MediaLightbox items={[{ url: pdfUrl(node), downloadUrl: `${pdfUrl(node)}&download=true`, filename: fname,
+      {view && <MediaLightbox items={[{ url: pdfUrl(node), downloadUrl: `${pdfUrl(node)}&download=true`, filename: `${node.label || "Dokumen"} ${node.number || ""}`.trim().replace(/\//g, "-") + ".pdf",
         content_type: "application/pdf", caption: `${node.label || ""} ${nomorDok(node)}`.trim() }]} onClose={() => setView(false)} testId="trace-pdf-lightbox" />}
     </li>
   );

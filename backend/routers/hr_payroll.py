@@ -585,9 +585,9 @@ async def payslip_pdf(request: Request, slip_id: str):
     ent = await db.business_entities.find_one({"id": slip.get("entity_id")},
                                               {"_id": 0, "print_name": 1, "legal_name": 1, "short_name": 1}) or {}
     pdf = await cetak_pdf.buat_kecil(payslip_pdf_bytes, slip, ent.get("print_name") or ent.get("legal_name") or ent.get("short_name") or "Kain Nusantara")
-    fname = f"slip-{slip.get('number', slip_id)}.pdf"
+    fname = f"slip-{slip.get('number', slip_id)}.pdf".replace("/", "-")
     return StreamingResponse(iter([pdf]), media_type="application/pdf",
-                             headers={"Content-Disposition": f"inline; filename={fname}"})
+                             headers={"Content-Disposition": f'inline; filename="{fname}"'})
 
 
 async def _can_view_slip(request: Request, user, slip) -> bool:

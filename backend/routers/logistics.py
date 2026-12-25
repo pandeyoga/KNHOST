@@ -253,7 +253,7 @@ async def list_drivers(request: Request, entity_id: Optional[str] = Query(None))
     """Daftar akun sopir (peran `driver`) untuk ditugaskan ke pengiriman."""
     await require_permission(request, "logistics", "manage")
     ctx = await entity_ctx(request)
-    return await lg.list_drivers(_pt_sopir(ctx, entity_id))
+    return await fleet.daftar_sopir(await _cakupan(lg.COLL, ctx, entity_id), _pt_sopir(ctx, entity_id))
 
 
 @router.post("/my-route")

@@ -149,8 +149,10 @@ async def resolve(incident_id: str, actor: str, note: str = "") -> Dict[str, Any
     return await _transition(incident_id, "resolved", actor, note)
 
 
-async def shrinkage_report(days: int = 30) -> Dict[str, Any]:
-    """Rekap keamanan: red reads, insiden, roll gate_exception, akurasi cycle count."""
+async def shrinkage_report(days: int = 30, warehouse_id: Any = None) -> Dict[str, Any]:
+    """Rekap keamanan: red reads, insiden, roll gate_exception, akurasi cycle count. `warehouse_id` = saringan gudang dari
+    `location_scope.warehouse_filter` (satu gudang, `{"$in": …}`, atau None = semua)."""
+    wh = {"warehouse_id": warehouse_id} if warehouse_id else {}
     cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
     wh_names = {w["id"]: w.get("name", w["id"]) async for w in
                 db.warehouses.find({}, {"_id": 0, "id": 1, "name": 1})}
@@ -164,12 +166,12 @@ async def shrinkage_report(days: int = 30) -> Dict[str, Any]:
             "incidents_resolved": 0, "gate_exception_rolls": 0})
 
     async for r in db.rfid_reads.aggregate([
-        {"$match": {"result": "red", "timestamp": {"$gte": cutoff},
+        {"$match": {**wh, "result": "red", "timestamp": {"$gte": cutoff},
                     "read_type": {"$in": ["gate_in", "gate_out"]}}},
         {"$group": {"_id": "$warehouse_id", "n": {"$sum": 1}}}]):
         bucket(r["_id"])["red_reads"] = r["n"]
     async for r in db.rfid_incidents.aggregate([
-        {"$match": {"created_at": {"$gte": cutoff}}},
+        {"$match": {**wh, "created_at": {"$gte": cutoff}}},
         {"$group": {"_id": {"w": "$warehouse_id", "s": "$status"}, "n": {"$sum": 1}}}]):
         b = bucket(r["_id"]["w"])
         key = {"open": "incidents_open", "acknowledged": "incidents_ack",
@@ -177,11 +179,11 @@ async def shrinkage_report(days: int = 30) -> Dict[str, Any]:
         if key:
             b[key] = r["n"]
     async for r in db.inventory_rolls.aggregate([
-        {"$match": {"journey.stage": "gate_exception"}},
+        {"$match": {**wh, "journey.stage": "gate_exception"}},
         {"$group": {"_id": "$warehouse_id", "n": {"$sum": 1}}}]):
         bucket(r["_id"])["gate_exception_rolls"] = r["n"]
 
-    ccs = await db.rfid_cycle_counts.find({"created_at": {"$gte": cutoff}},
+    ccs = await db.rfid_cycle_counts.find({**wh, "created_at": {"$gte": cutoff}},
                                           {"_id": 0, "warehouse_id": 1, "warehouse_name": 1,
                                            "cc_number": 1, "accuracy_pct": 1, "missing_count": 1,
                                            "created_at": 1}).sort("created_at", -1).to_list(10)
@@ -198,10 +200,10 @@ async def shrinkage_report(days: int = 30) -> Dict[str, Any]:
     }
 
 
-async def device_health() -> Dict[str, Any]:
+async def device_health(warehouse_id: Any = None) -> Dict[str, Any]:
     now = datetime.now(timezone.utc)
     from services.rfid_service import DEVICE_SECRET_PROJECTION
-    devices = await db.rfid_devices.find({}, DEVICE_SECRET_PROJECTION).to_list(200)
+    devices = await db.rfid_devices.find({"warehouse_id": warehouse_id} if warehouse_id else {}, DEVICE_SECRET_PROJECTION).to_list(200)
     out = []
     for d in devices:
         hb = d.get("last_heartbeat")
