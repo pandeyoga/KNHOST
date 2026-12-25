@@ -1,15 +1,14 @@
 """G8-A — PDF e-katalog: isi yang sama persis dengan halaman umum (potret `publik`), ber-kop badan usaha."""
 from __future__ import annotations
 
-import asyncio
 import base64
 from typing import Any, Dict, Tuple
 
 from jinja2 import Environment
 
+from services import cetak_pdf
 from services.ekatalog_halaman import rak, spek
 from services.ekatalog_publik import foto_kecil
-from services.pdf_engine import render_pdf
 from services.pdf_resolvers import fmt_date
 from services.pdf_service import get_branding
 from services.penyimpanan_awan import PenyimpananTakTerhubung
@@ -59,6 +58,6 @@ async def pdf(d: Dict[str, Any]) -> Tuple[bytes, str]:
             foto[kunci] = "data:image/jpeg;base64," + base64.b64encode(data).decode()
     html = _TMPL.render(p=p, rak=rak(p["barang"]), spek=spek, foto=foto, branding=await get_branding(d["entity_id"]),
                         per=fmt_date(p["keadaan_per"]), sampai=fmt_date(p["berlaku_sampai"]))
-    isi, _ = await asyncio.to_thread(render_pdf, html)
+    isi = await cetak_pdf.buat(html)
     nama = "-".join("".join(c if c.isascii() and c.isalnum() else " " for c in p["judul"]).lower().split())[:60]
     return isi, f"katalog-{nama or 'kain'}.pdf"

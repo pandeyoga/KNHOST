@@ -67,7 +67,7 @@ afterEach(async () => {
   roots = []; document.body.innerHTML = ""; jest.clearAllMocks();
 });
 
-const rincian = (p, onChanged = jest.fn()) => mount(<DetailPanel pr={p} canApprove suppliers={PEMASOK} warehouses={[]} onBack={() => {}} onChanged={onChanged} reload={() => {}} />);
+const rincian = (p, onChanged = jest.fn()) => mount(<DetailPanel pr={p} suppliers={PEMASOK} warehouses={[]} onBack={() => {}} onChanged={onChanged} reload={() => {}} />);
 
 test("jadikan PO: alasan pemasok lain terkirim dan peringatannya tampil di jendela rincian", async () => {
   const kabar = jest.fn();

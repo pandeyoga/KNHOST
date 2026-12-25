@@ -22,7 +22,7 @@ FASE D (PS-03/PS-04/PS-08/PS-11 · keputusan D-04/D-05/D-07/D-09) menambahkan:
 """
 import copy
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from fastapi import HTTPException
 
@@ -604,11 +604,14 @@ async def step_forward_estimate(s: Dict[str, Any], *, seq: int, input_pid: str, 
 async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
                                actor_name: str, can_deviate: bool = False,
                                pesanan_khusus: Optional[Dict[str, Any]] = None,
-                               periksa_saja: bool = False) -> Dict[str, Any]:
+                               periksa_saja: bool = False,
+                               penilai: Optional[Callable[[Dict[str, Any]], Awaitable[float]]] = None) -> Dict[str, Any]:
     """Satu pintu SPK makloon (API, Wizard, realisasi PR, Pesanan Khusus, seed). `can_deviate` = aktor memegang izin
     `makloon_order.deviate_route` (dibaca pemanggil dari izin aktor, bukan nama peran) — G2-E rantai artikel.
     `pesanan_khusus` = tautan `special_order_*` dari PR asalnya (diisi server, bukan isian pengguna) — G1-H X1-01.
-    `periksa_saja` = jalankan semua pemeriksaan lalu berhenti sebelum menulis apa pun (Realisasi pesanan khusus)."""
+    `periksa_saja` = jalankan semua pemeriksaan lalu berhenti sebelum menulis apa pun (Realisasi pesanan khusus).
+    `penilai` = penilai nilai order dari isinya yang final, dijalankan sebelum menulis apa pun; menolak dengan melempar
+    galat, nilainya disimpan di order (`approval_amount`) — order dari PR (`pr_sourcing_service._lahirkan_mko`)."""
     mode = payload.get("mode") or "process_only"
     if mode not in ("process_only", "buy_process"):
         raise HTTPException(status_code=400, detail="Mode order harus 'Proses saja' atau 'Beli + Proses'.")
@@ -894,6 +897,10 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
     # G2-E (MK-3) — rantai artikel: SEMUA pembuat SPK (termasuk dari PR & Pesanan Khusus), sebelum efek samping (PO bahan).
     chain_check = await _periksa_rantai(steps, payload, final_output_pid=final_output_pid, entity_id=entity_id,
                                         actor_name=actor_name, can_deviate=can_deviate, warnings=order_warnings)
+    nilai = await penilai({
+        "entity_id": entity_id, "material_product_id": material_pid, "material_label": mat_snap["sku"] or mat_snap["name"],
+        "material_qty": material_qty, "steps": steps,
+        "material_price": float(payload.get("material_price") or 0) if mode == "buy_process" else 0.0}) if penilai else None
     if periksa_saja:
         return {}
     for st in steps:   # G1-H — ditandai terpakai sesudah semua pemeriksaan lolos
@@ -934,6 +941,7 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
         "planned_service_cost": round(sum(parse_decimal(st.get("tariff"), 2) for st in steps), 2),
         "pr_id": payload.get("pr_id") or "", "pr_number": payload.get("pr_number") or "",
         "pr_line_no": payload.get("pr_line_no") or None,
+        **({"approval_amount": nilai} if nilai is not None else {}),   # G1-H — nilai yang dicakup persetujuan PR-nya
         **(pesanan_khusus or {}),   # G1-H (X1-01) — QC, status Siap, dan surat jalan membaca `special_order_id` SPK
         **({"order_briefs": isi_pesanan} if isi_pesanan else {}),   # G1-A — isi pesanan khusus dari PR
         "claim_summary": {"open": 0, "pending_approval": 0, "approved": 0, "rejected": 0,
@@ -1063,11 +1071,16 @@ async def _spawn_material_po(payload, mat_snap, qty, entity_id, actor_name, mko_
 async def _source_stock_rows(product_id: str, entity_id: str, mko_id: str = "") -> List[Dict[str, Any]]:
     """Stok `available` bahan per gudang MILIK entitas SPK — dasar pilihan gudang issue.
     FIX-9 — `mko_id` (langkah 1): panjang yang dikunci cadangan MKO itu sendiri ikut dihitung (kunci keluar dari
-    `available_qty` saldo, tetapi memang untuk issue ini) + `locked_for_this_qty` per gudang."""
+    `available_qty` saldo, tetapi memang untuk issue ini) + `locked_for_this_qty` per gudang.
+    G5-B — `available_qty` tanpa bagian yang sudah dijanjikan ke pesanan (`hak_roll`); bagian itu di `dijanjikan_qty` + nomor
+    pesanannya di `dijanjikan_ke`."""
+    from services import hak_roll
     rows = await db.inventory_balances.find(
         {"product_id": product_id, "owner_entity_id": entity_id, "available_qty": {"$gt": 0}},
         {"_id": 0, "warehouse_id": 1, "available_qty": 1}).to_list(200)
-    avail = {r["warehouse_id"]: float(r.get("available_qty") or 0) for r in rows}
+    hak = await hak_roll.hitung([product_id], entity_id) if rows else hak_roll.Hak()
+    janji = {w: n for (_p, w, _e), (n, _r) in hak.per_gudang().items()}
+    avail = {r["warehouse_id"]: round(max(float(r.get("available_qty") or 0) - janji.get(r["warehouse_id"], 0.0), 0.0), 2) for r in rows}
     mine: Dict[str, float] = {}
     if mko_id:
         from services import material_reservation_service as _mres
@@ -1079,6 +1092,8 @@ async def _source_stock_rows(product_id: str, entity_id: str, mko_id: str = "") 
     out = [{"warehouse_id": w, "warehouse_name": whs.get(w, {}).get("name", w),
             "warehouse_code": whs.get(w, {}).get("code", ""),
             "available_qty": round(avail.get(w, 0.0) + mine.get(w, 0.0), 2),
+            **({"dijanjikan_qty": round(janji[w], 2), "dijanjikan_ke": list(dict.fromkeys(
+                b["number"] for b in hak.bagian if b["warehouse_id"] == w))} if janji.get(w) else {}),
             **({"locked_for_this_qty": round(mine[w], 2)} if mine.get(w) else {})}
            for w in dict.fromkeys(list(avail) + list(mine))]
     out.sort(key=lambda x: -x["available_qty"])
@@ -1098,14 +1113,16 @@ async def _assert_source_stock(product_id: str, wh: str, entity_id: str, qty: fl
     whdoc = await db.warehouses.find_one({"id": wh}, {"_id": 0, "name": 1}) or {}
     ent = await db.business_entities.find_one({"id": entity_id}, {"_id": 0, "short_name": 1, "legal_name": 1}) or {}
     unit = step.get("input_unit") or ""
-    others = [r for r in rows if r["warehouse_id"] != wh]
+    others = [r for r in rows if r["warehouse_id"] != wh and r["available_qty"] > 0]
     hint = (" Gudang lain yang punya stok: " + "; ".join(
         f"{r['warehouse_name']} {r['available_qty']:g} {unit}" for r in others[:3]) + "."
         if others else " Tidak ada gudang lain yang menyimpan bahan ini atas nama badan usaha tersebut — terima barang masuk/transfer lebih dulu.")
     raise HTTPException(status_code=409, detail=(
         f"Bahan {step.get('input_name') or product_id} di {whdoc.get('name') or wh} milik "
         f"{ent.get('short_name') or ent.get('legal_name') or entity_id} hanya tersedia {have:g} {unit}, "
-        f"butuh {qty:g} {unit} untuk langkah {step.get('seq')}.{hint}"))
+        f"butuh {qty:g} {unit} untuk langkah {step.get('seq')}."
+        + (f" {here['dijanjikan_qty']:g} {unit} lagi sudah tiba untuk {' dan '.join(here['dijanjikan_ke'])}." if (here or {}).get("dijanjikan_qty") else "")
+        + hint))
 
 
 async def issue_step(mko_id: str, seq: int, *, from_warehouse_id: str = "",

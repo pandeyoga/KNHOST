@@ -1,24 +1,47 @@
-"""QC-06 — Tahan (HOLD) & Lepas (RELEASE) manual satu roll.
+"""Tahanan roll: SATU pintu, dan tiap tahanan punya PEMILIK (G3-C putaran 4).
 
-HOLD: roll `available`/`quarantine` → `blocked` (bucket blocked_qty: fisik di gudang,
-tidak masuk ATP, tidak bisa dialokasikan/dijual, keputusan QC task-nya tertahan).
-RELEASE: `blocked` → status sebelum ditahan. Juga melepas tahanan inspeksi
-(`inspection.hold.held`, selisih warna/handfeel) yang dibaca pagar putaway.
-Semua perubahan di level roll + rebuild_balance (SSOT) + `hold_history` untuk jejak.
+Satu roll bisa ditahan beberapa pihak sekaligus: MD Quality menahan karena warnanya, QC karena gagal 4 poin, gudang karena
+alasannya sendiri. Tiap pihak hanya memasang dan melepas tahanannya sendiri; tahanan MD Quality hanya lepas lewat keputusan MD
+Quality atau orang yang berizin melepasnya. Status roll DIHITUNG dari semua tahanan yang masih berlaku, dan ditulis bersama
+tahanannya dalam satu tulisan ke dokumen roll (CAS atas status dan `tahanan_rev`; kalah cepat → dibaca lagi lalu dihitung ulang).
+Dulu hanya ada satu tempat `hold`, dan QC menulis ulang warna serta tahanan dari bacaan lamanya: tolakan MD Quality yang masuk
+bersamaan hilang, dan roll itu menjadi tersedia saat SPK-nya ditutup.
 
-FIX-2 (audit B3a SSOT-3, keputusan koordinator #2) — tahan INSPEKSI (MD Quality / 4-point: warna/handfeel beda dari
-sample, `inspection.hold.held`) kini juga mengubah status roll ke `blocked` lewat `sync_inspection_hold` (satu
-representasi "ditahan"): saldo, alokasi SO, pemilih roll, dan katalog otomatis tidak menghitungnya Tersedia. Pelepasan
-(MD Quality / manajer, atau QC-06 `release_roll`) mengembalikan status sebelum ditahan.
+    pasang / lepas / tulis_mutu / selaraskan     satu-satunya penulis tahanan
+    `roll_state.transition(..., "available")`    roll yang masih punya tahanan mendarat di `blocked` (dari jalur mana pun: pesanan
+                                                 dilepas, karantina diputus, perbaikan, opname, retur, bahan makloon kembali)
+
+Bentuk di dokumen roll: `inspection.hold` = tahanan MD Quality · `tahanan.{qc,periksa_acak,gudang,transfer}` = tahanan lain ·
+`tahanan_aktif` = daftar pemiliknya · `hold` = ringkasan untuk layar dan pembaca lama (`prev_status` = status sesudah semua
+tahanan lepas) · `qc_hold_pending` = gagal 4 poin selagi karantina: rollnya tetap karantina dan ditahan begitu karantinanya
+diputus. Data lama tanpa `tahanan` tetap terbaca (`aktif`).
+
+Roll yang disisihkan untuk pelanggan (`earmarked_for`) tetap `available` (syarat penyisihan); tahanan MD Quality-nya dibaca
+predikat stok. `blocked` = fisik di gudang, tidak dihitung tersedia, tidak bisa dialokasikan, tidak ikut keputusan karantina.
+
+G5-B: menahan roll tetap boleh walau rollnya sudah dijanjikan ke pesanan (kainnya memang bermasalah). Janjinya langsung pindah ke
+barang lain dan salesnya dikabari; begitu lepas, rollnya ditawarkan lagi ke pesanan yang menunggu (`hak_roll.sesudah_fakta`).
 """
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+
 from db import db
 from core_utils import now_iso, safe_doc
+from services import hak_roll
 from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll (CAS + jejak + saldo)
 
 HOLDABLE_STATUSES = ("available", "quarantine")
 HOLD_STATUS = "blocked"
 INSPECTION_HOLD_SOURCE = "inspection"
+MD, QC, ACAK, GUDANG, TRANSFER = "md_quality", "qc", "periksa_acak", "gudang", "transfer"
+PEMILIK = {MD: "MD Quality", QC: "QC 4 poin", ACAK: "periksa acak", GUDANG: "gudang", TRANSFER: "aturan gudang tujuan"}
+QC4_HOLD_PREFIX = "QC 4-point GAGAL"
+RANDOM_CHECK_HOLD_PREFIX = "Random check QC"
+_SUMBER = {MD: INSPECTION_HOLD_SOURCE, TRANSFER: "transfer_rule"}   # nama lama di `hold.source`
+#: Penyaring roll yang masih punya tahanan (dibaca `roll_state.transition` di tulisan yang sama).
+ADA_TAHANAN = [{"inspection.hold.held": True}, {"tahanan_aktif.0": {"$exists": True}}, {"qc_hold_pending.reason": {"$exists": True}}]
+KOLOM_BACA = {"_id": 0, "id": 1, "status": 1, "hold": 1, "tahanan": 1, "tahanan_aktif": 1, "tahanan_rev": 1, "inspection.hold": 1,
+              "qc_hold_pending": 1, "earmarked_for": 1}
+COBA = 20
 
 
 def _entry(action: str, reason: str, actor: Dict[str, Any], status_from: str, status_to: str) -> Dict[str, Any]:
@@ -26,95 +49,273 @@ def _entry(action: str, reason: str, actor: Dict[str, Any], status_from: str, st
             "at": now_iso(), "status_from": status_from, "status_to": status_to}
 
 
-async def hold_roll(roll: Dict[str, Any], reason: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+def _hold_md(roll: Dict[str, Any]) -> Dict[str, Any]:
+    ins = roll.get("inspection")
+    return (ins.get("hold") or {}) if isinstance(ins, dict) else {}
+
+
+def _pemilik_ringkasan(hold: Dict[str, Any]) -> str:
+    """Pemilik tahanan bentuk lama (satu `hold` untuk semua)."""
+    sumber, alasan = str(hold.get("source") or ""), str(hold.get("reason") or "")
+    if sumber in PEMILIK:
+        return sumber
+    dikenal = next((p for p, s in _SUMBER.items() if s == sumber), "")
+    return dikenal or (QC if alasan.startswith(QC4_HOLD_PREFIX) else ACAK if alasan.startswith(RANDOM_CHECK_HOLD_PREFIX) else GUDANG)
+
+
+def aktif(roll: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """`{pemilik: {reason, by, at, …}}` semua tahanan yang masih berlaku, menurut urutan `PEMILIK`; bentuk lama ikut terbaca."""
+    ada = {p: v for p, v in (roll.get("tahanan") or {}).items() if v}
+    if _hold_md(roll).get("held"):
+        ada[MD] = _hold_md(roll)
+    if roll.get("qc_hold_pending"):
+        ada.setdefault(QC, roll["qc_hold_pending"])
+    hold, st = roll.get("hold") or {}, roll.get("status")
+    if st in (HOLD_STATUS, "wip") and hold.get("held") and roll.get("tahanan_rev") is None:   # bentuk lama (`wip` = sedang diperbaiki)
+        if (p := _pemilik_ringkasan(hold)) != MD:
+            ada.setdefault(p, {k: hold.get(k) for k in ("reason", "by", "at")})
+    elif st == HOLD_STATUS and not hold.get("held") and not ada:   # diblokir tanpa catatan siapa pun: atas nama gudang
+        ada[GUDANG] = {"reason": "Diblokir di gudang", "by": "", "at": ""}
+    return {p: ada[p] for p in PEMILIK if p in ada}
+
+
+def _status(roll: Dict[str, Any], ada: Iterable[str]) -> Tuple[str, str]:
+    """(status menurut tahanan yang berlaku, status sesudah semuanya lepas). Status di luar Tersedia/Karantina/Ditahan tetap."""
+    st = roll.get("status") or ""
+    asal = st
+    if st == HOLD_STATUS:
+        asal = "quarantine" if (roll.get("hold") or {}).get("prev_status") == "quarantine" else "available"
+    if asal not in HOLDABLE_STATUSES or (st == "available" and roll.get("earmarked_for")):
+        return st, asal
+    menahan = [p for p in ada if not (p == QC and asal == "quarantine")]   # gagal 4 poin menunggu keputusan karantinanya
+    return (HOLD_STATUS if menahan else asal), asal
+
+
+def _kolom(roll: Dict[str, Any], ada: Dict[str, Dict[str, Any]], ke: str, asal: str, actor: Dict[str, Any], catatan: str) -> Dict[str, Any]:
+    """Semua kolom tahanan sesudah perubahan (selain `inspection.hold`, yang ditulis pemanggilnya)."""
+    lain = {p: v for p, v in ada.items() if p != MD}
+    out: Dict[str, Any] = {"tahanan": lain, "tahanan_aktif": list(ada), "tahanan_rev": int(roll.get("tahanan_rev") or 0) + 1}
+    hold = roll.get("hold") or {}
+    if ada and (ke == HOLD_STATUS or (hold.get("held") and ke not in HOLDABLE_STATUSES)):
+        utama = next(iter(ada))
+        out["hold"] = {"held": True, "reason": " · ".join(dict.fromkeys(str(v.get("reason") or PEMILIK[p]) for p, v in ada.items())),
+                       "source": _SUMBER.get(utama, utama), "by": ada[utama].get("by") or "", "at": ada[utama].get("at") or now_iso(),
+                       "prev_status": asal if ke == HOLD_STATUS else hold.get("prev_status") or "available"}
+    elif hold.get("held"):
+        out["hold"] = {**hold, "held": False, "released_by": actor.get("name", ""), "released_at": now_iso(), "release_note": catatan}
+    menunggu = ke == "quarantine" and QC in ada
+    if menunggu or roll.get("qc_hold_pending"):
+        out["qc_hold_pending"] = {k: ada[QC].get(k, "") for k in ("reason", "spk", "at")} if menunggu else None
+    return out
+
+
+def _saring_rev(roll: Dict[str, Any]) -> Dict[str, Any]:
+    return {"tahanan_rev": roll.get("tahanan_rev")}
+
+
+async def _tulis(roll_id: str, rancang: Callable[[Dict[str, Any]], Optional[Dict[str, Any]]], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """`rancang(roll)` → `{ada, set, catatan, aksi, sebab}` dari bacaan TERBARU, atau None bila tidak ada yang berubah. Tahanan,
+    ringkasan, dan status ditulis sekaligus; bila rollnya keburu berubah, dibaca dan dirancang ulang. → roll sesudahnya."""
+    for _ in range(COBA):
+        roll = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0})
+        if not roll:
+            raise ValueError("Roll ini sudah tidak ada di gudang.")
+        r = rancang(roll)
+        if r is None:
+            return safe_doc(roll)
+        ada = {p: r["ada"][p] for p in PEMILIK if r["ada"].get(p)}
+        st = roll.get("status") or ""
+        ke, asal = _status(roll, ada)
+        isi, saring = {**(r.get("set") or {}), **_kolom(roll, ada, ke, asal, actor, r["catatan"])}, _saring_rev(roll)
+        if not isinstance(roll.get("inspection"), dict):   # belum pernah diperiksa: `inspection` kosong diganti utuh
+            anak = {k.split(".", 1)[1]: isi.pop(k) for k in list(isi) if k.startswith("inspection.")}
+            if anak:
+                isi["inspection"], saring["inspection"] = _bertingkat(anak), roll.get("inspection")
+        push = {"hold_history": _entry(r["aksi"][0], r["catatan"], actor, st, ke)} if r.get("aksi") else None
+        if await _rs.transition(roll_id, ke, from_=st, extra_filter=saring, extra_set=isi, push=push, unset=r.get("buang"), reason=r["sebab"],
+                                actor=actor.get("name", ""), action=(r.get("aksi") or ("", "hold_sync"))[1], rebuild=ke != st,
+                                tahanan_dihitung=True):
+            if ke != st and "available" in (st, ke):
+                await hak_roll.sesudah_fakta([roll])
+            return safe_doc(await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0}))
+    raise ValueError("Roll ini sedang diubah orang lain. Muat ulang lalu coba lagi.")
+
+
+def _bertingkat(datar: Dict[str, Any]) -> Dict[str, Any]:
+    out: Dict[str, Any] = {}
+    for k, v in datar.items():
+        induk, _, anak = k.partition(".")
+        if anak:
+            out[induk] = {**(out.get(induk) or {}), anak: v}
+        else:
+            out[induk] = {**(out.get(induk) or {}), **v} if isinstance(v, dict) else v
+    return out
+
+
+async def pasang(roll_id: str, pemilik: str, reason: str, actor: Dict[str, Any], spk: str = "",
+                 syarat: Optional[Callable[[Dict[str, Any]], None]] = None) -> Dict[str, Any]:
+    """Pasang (atau perbarui) tahanan satu pemilik; tahanan pemilik lain tidak disentuh. `syarat(roll)` melempar `ValueError` bila
+    roll yang terbaru tidak boleh ditahan. Tahanan MD Quality lahir bersama hasilnya (`tulis_mutu`)."""
+    def rancang(roll: Dict[str, Any]) -> Dict[str, Any]:
+        if syarat:
+            syarat(roll)
+        isi = {"reason": reason, "by": actor.get("name", ""), "by_id": actor.get("id", ""), "at": now_iso(), **({"spk": spk} if spk else {})}
+        return {"ada": {**aktif(roll), pemilik: isi}, "catatan": reason, "aksi": ("hold", "hold"), "sebab": f"ditahan: {reason}"}
+    return await _tulis(roll_id, rancang, actor)
+
+
+async def lepas(roll_id: str, pemilik: Iterable[str], note: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Lepas tahanan milik `pemilik` saja. Roll kembali ke status semula hanya bila tidak ada tahanan lain yang tersisa."""
+    milik = set(pemilik)
+
+    def rancang(roll: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        ada = aktif(roll)
+        if not milik & set(ada):
+            return None
+        hanya_md = milik & set(ada) == {MD}
+        isi = {f"inspection.hold.{k}": v for k, v in (("held", False), ("released_by", actor.get("name", "")), ("released_at", now_iso()),
+                                                      ("release_reason", note))} if MD in milik & set(ada) else {}
+        return {"ada": {p: v for p, v in ada.items() if p not in milik}, "set": isi, "catatan": note,
+                "aksi": ("release_inspection_hold",) * 2 if hanya_md else ("release", "hold_release"),
+                "sebab": f"tahanan {'inspeksi ' if hanya_md else ''}dilepas: {note}"}
+    return await _tulis(roll_id, rancang, actor)
+
+
+async def tulis_mutu(roll_id: str, hasil: Dict[str, Any], hold: Dict[str, Any], actor: Dict[str, Any],
+                     lain: Optional[Dict[str, Any]] = None, buang: Iterable[str] = ()) -> Dict[str, Any]:
+    """Hasil warna dan handfeel (`inspection.<isian>`) berikut tahanan MD Quality-nya dalam satu tulisan. Hasil baru yang sesuai
+    TIDAK melepas tahanan yang sudah ada; melepasnya lewat keputusan (`lepas`). `lain`/`buang` = kolom roll lain yang ikut
+    ditulis/dihapus."""
+    def rancang(roll: Dict[str, Any]) -> Dict[str, Any]:
+        lama = _hold_md(roll)
+        jadi = {**{k: lama[k] for k in ("md_quality_rejected", "rejected_by", "rejected_at", "reject_reason") if lama.get("held") and k in lama},
+                **hold} if hold.get("held") else lama if lama.get("held") else hold
+        ada = aktif(roll)
+        ada.pop(MD, None)
+        baru = bool(jadi.get("held")) and not lama.get("held")
+        alasan = str(jadi.get("reason") or "Ditahan inspeksi (warna/handfeel beda dari sample)").strip()
+        return {"ada": {MD: jadi, **ada} if jadi.get("held") else ada, "catatan": alasan, "sebab": f"ditahan inspeksi: {alasan}",
+                "set": {**(lain or {}), **{f"inspection.{k}": v for k, v in hasil.items()}, "inspection.hold": jadi},
+                "aksi": ("hold_inspection",) * 2 if baru else None, "buang": buang}
+    return await _tulis(roll_id, rancang, actor)
+
+
+async def tolak_mutu(roll_id: str, reason: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """MD Quality menolak barangnya: tahanannya tetap berlaku dan bertanda ditolak. Roll yang tahanannya sudah keburu dilepas orang
+    lain dari kartu roll ditahan lagi, selama rollnya masih ada di gudang."""
+    def rancang(roll: Dict[str, Any]) -> Dict[str, Any]:
+        ada, lama = aktif(roll), _hold_md(roll)
+        lagi = MD not in ada and roll.get("status") in (*HOLDABLE_STATUSES, HOLD_STATUS)
+        jadi = {**lama, **({"held": True, "reason": lama.get("reason") or "Ditolak MD Quality", "by": actor.get("name", ""), "at": now_iso()} if lagi else {}),
+                "md_quality_rejected": True, "rejected_by": actor.get("name", ""), "rejected_at": now_iso(), "reject_reason": reason}
+        return {"ada": {**ada, MD: jadi} if jadi.get("held") else ada, "set": {"inspection.hold": jadi}, "catatan": reason,
+                "aksi": ("reject_inspection", "hold_inspection"), "sebab": f"ditolak MD Quality: {reason}"}
+    return await _tulis(roll_id, rancang, actor)
+
+
+async def selaraskan(roll_id: str, actor: Optional[Dict[str, Any]] = None) -> Optional[str]:
+    """Hitung ulang status satu roll dari tahanannya (sesudah kolomnya diubah di luar pintu ini, atau roll kembali dari perbaikan).
+    Idempoten; mengembalikan status baru bila berubah, selain itu None."""
+    sebelum: List[str] = []
+
+    def rancang(roll: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        ada = aktif(roll)
+        sebelum[:] = [roll.get("status") or ""]
+        if _status(roll, ada)[0] == sebelum[0]:
+            return None
+        note = "; ".join(str(v.get("reason") or "") for v in ada.values()) or _hold_md(roll).get("release_reason") or "Tahanan inspeksi dilepas"
+        aksi = "hold_inspection" if MD in ada else "hold" if ada else "release_inspection_hold"
+        return {"ada": ada, "catatan": note, "aksi": (aksi, aksi), "sebab": f"{'ditahan' if ada else 'tahanan dilepas'}: {note}"}
+    try:
+        roll = await _tulis(roll_id, rancang, actor or {"name": "Sistem"})
+    except ValueError:
+        return None
+    return roll["status"] if roll.get("status") != sebelum[0] else None
+
+
+sync_inspection_hold = selaraskan   # nama lama (FIX-2)
+
+
+async def disisihkan_dan_ditahan(saring: Dict[str, Any]) -> List[str]:
+    """Id roll yang disisihkan (statusnya tetap Tersedia) padahal ditahan. Sesudah sisihannya lepas, panggil `selaraskan` per roll."""
+    return await db.inventory_rolls.distinct("id", {**saring, "status": "available", "$or": [
+        {"tahanan_aktif.0": {"$exists": True}}, {"inspection.hold.held": True}, {"hold.held": True}]})
+
+
+def kolom_tetap_ditahan(roll: Dict[str, Any], *, tambah: Optional[Dict[str, Dict[str, Any]]] = None,
+                        actor: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """(kolom, saringan) untuk penulis status lain yang mendaratkan roll di `blocked` (`roll_state.transition`, transfer diterima
+    ditahan, potongan roll): tahanan yang berlaku + `tambah`, kembali ke Tersedia sesudah semuanya lepas."""
+    ada = {**aktif(roll), **(tambah or {})}
+    ada = {p: ada[p] for p in PEMILIK if p in ada}
+    return _kolom(roll, ada, HOLD_STATUS, "available", actor or {}, ""), _saring_rev(roll)
+
+
+def kolom_ditolak(roll: Dict[str, Any], actor: Dict[str, Any], note: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """(kolom, saringan) roll ditahan yang DITOLAK keputusan QC: tahanan lain selesai karena barangnya dikeluarkan, sedangkan
+    tahanan MD Quality tetap tercatat, supaya barang yang batal diretur tidak kembali sebagai stok bebas."""
+    return _kolom(roll, {p: v for p, v in aktif(roll).items() if p == MD}, "quarantine", "quarantine", actor, note), _saring_rev(roll)
+
+
+def lahirkan(roll: Dict[str, Any]) -> Dict[str, Any]:
+    """Roll baru yang menyalin roll lain (potongan, hasil celup ulang): bila tahanannya masih berlaku, lahir ditahan."""
+    if roll.get("status") != "available" or roll.get("earmarked_for") or not aktif(roll):
+        return roll
+    return {**roll, "status": HOLD_STATUS, **kolom_tetap_ditahan(roll)[0]}
+
+
+def status_kembali(roll: Dict[str, Any], semula: str) -> str:
+    """Status roll yang pulang dari perbaikan yang batal: status semula, kecuali semua tahanannya sudah dilepas selagi di luar."""
+    if semula != HOLD_STATUS or aktif(roll) or not (roll.get("hold") or {}).get("released_at"):
+        return semula
+    return _status({**roll, "status": HOLD_STATUS}, ())[0]
+
+
+async def hold_roll(roll: Dict[str, Any], reason: str, actor: Dict[str, Any], pemilik: str = GUDANG, spk: str = "") -> Dict[str, Any]:
+    """QC-06 — tahan satu roll Tersedia/Karantina."""
     reason = (reason or "").strip()
     if len(reason) < 5:   # keputusan K-14 (26 Okt) — alasan minimum seragam 5 huruf
         raise ValueError("Alasan tahan wajib diisi (min. 5 karakter).")
-    status = roll.get("status")
-    if status not in HOLDABLE_STATUSES:
-        raise ValueError(f"Roll berstatus '{status}' tidak dapat ditahan (hanya Tersedia/Karantina).")
-    if roll.get("earmarked_for"):
-        raise ValueError("Roll sedang di-peg untuk pelanggan — lepas peg dulu sebelum ditahan.")
-    now = now_iso()
-    hold = {"held": True, "reason": reason, "by": actor.get("name", ""), "at": now, "prev_status": status}
-    if not await _rs.transition(roll["id"], HOLD_STATUS, from_=status, reason=f"ditahan: {reason}",
-                                actor=actor.get("name", ""), action="hold", extra_set={"hold": hold},
-                                push={"hold_history": _entry("hold", reason, actor, status, HOLD_STATUS)}):
-        raise ValueError("Status roll berubah bersamaan — muat ulang lalu coba lagi.")
-    return safe_doc(await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0}))
+
+    def syarat(kini: Dict[str, Any]) -> None:
+        if kini.get("status") != roll.get("status") and kini.get("status") not in HOLDABLE_STATUSES:
+            raise ValueError("Status roll berubah bersamaan — muat ulang lalu coba lagi.")
+        if kini.get("earmarked_for"):
+            raise ValueError("Roll sedang di-peg untuk pelanggan — lepas peg dulu sebelum ditahan.")
+    if roll.get("status") not in HOLDABLE_STATUSES:
+        raise ValueError(f"Roll berstatus '{roll.get('status')}' tidak dapat ditahan (hanya Tersedia/Karantina).")
+    syarat(roll)
+    return await pasang(roll["id"], pemilik, reason, actor, spk, syarat)
 
 
-async def release_roll(roll: Dict[str, Any], note: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+def yang_bisa_dilepas(roll: Dict[str, Any], boleh_mutu: bool) -> List[str]:
+    """Pemilik tahanan yang boleh dilepas dari kartu roll. `boleh_mutu` = pelakunya berhak melepas tahanan MD Quality."""
+    if not ((roll.get("hold") or {}).get("held") or _hold_md(roll).get("held")):
+        return []
+    return [p for p in aktif(roll) if p != MD or boleh_mutu]
+
+
+async def release_roll(roll: Dict[str, Any], note: str, actor: Dict[str, Any], boleh_mutu: bool = True) -> Dict[str, Any]:
+    """QC-06 — lepas tahanan roll dari kartu roll: semua tahanan yang memang boleh dilepas pelakunya."""
     note = (note or "").strip()
     if len(note) < 5:     # keputusan K-14
         raise ValueError("Catatan pelepasan wajib diisi (min. 5 karakter).")
-    insp_hold = ((roll.get("inspection") or {}).get("hold") or {})
-    now = now_iso()
-    if roll.get("status") == HOLD_STATUS and (roll.get("hold") or {}).get("held"):
-        prev = roll["hold"].get("prev_status") or "available"
-        upd = {"$set": {"status": prev, "hold": {**roll["hold"], "held": False, "released_by": actor.get("name", ""),
-                                                 "released_at": now, "release_note": note},
-                        "updated_at": now},
-               "$push": {"hold_history": _entry("release", note, actor, HOLD_STATUS, prev)}}
-        if insp_hold.get("held"):
-            upd["$set"]["inspection.hold.held"] = False
-        if not await _rs.transition(roll["id"], prev, from_=HOLD_STATUS, reason=f"tahanan dilepas: {note}",
-                                    actor=actor.get("name", ""), action="hold_release",
-                                    extra_set={k: v for k, v in upd["$set"].items() if k not in ("status", "updated_at")},
-                                    push=upd["$push"]):
-            raise ValueError("Status roll berubah bersamaan — muat ulang lalu coba lagi.")
-    elif insp_hold.get("held"):
-        st = roll.get("status", "")
-        await db.inventory_rolls.update_one(
-            {"id": roll["id"]},
-            {"$set": {"inspection.hold.held": False, "inspection.hold.released_by": actor.get("name", ""),
-                      "inspection.hold.released_at": now, "updated_at": now},
-             "$push": {"hold_history": _entry("release_inspection_hold", note, actor, st, st)}})
-    else:
-        raise ValueError("Roll tidak sedang ditahan.")
-    return safe_doc(await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0}))
+    bisa = yang_bisa_dilepas(roll, boleh_mutu)
+    if not bisa:
+        raise ValueError(PESAN_MILIK_MD if MD in aktif(roll) else "Roll tidak sedang ditahan.")
+    return await lepas(roll["id"], bisa, note, actor)
+
+
+PESAN_MILIK_MD = ("Roll ini ditahan MD Quality karena warna atau handfeel-nya. Yang bisa melepas: MD Quality, atau orang dengan izin "
+                  "melepas tahanan barang.")
+
+
+async def boleh_lepas_mutu(actor: Dict[str, Any]) -> bool:
+    """Izin melepas tahanan MD Quality: `inspection.release`, atau pemutus MD Quality (`md_quality.decide`)."""
+    from dependencies import has_permission
+    return await has_permission(actor or {}, "inspection", "release") or await has_permission(actor or {}, "md_quality", "decide")
 
 
 async def held_rolls_for_task(task_id: str) -> list:
     return await db.inventory_rolls.find({"qc_task_id": task_id, "status": HOLD_STATUS},
                                          {"_id": 0, "id": 1, "roll_no": 1}).to_list(None)
-
-
-async def sync_inspection_hold(roll_id: str, actor: Optional[Dict[str, Any]] = None) -> Optional[str]:
-    """FIX-2 (B3a SSOT-3, keputusan #2) — selaraskan status roll dengan tahan inspeksi (`inspection.hold.held`).
-
-    * ditahan & status Tersedia/Karantina → `blocked` (`hold.source = "inspection"`, `prev_status` dicatat);
-    * tidak ditahan lagi & status `blocked` karena inspeksi → status sebelum ditahan.
-    Roll ber-peg pelanggan (`earmarked_for`) atau berstatus lain tidak diubah (bendera tetap dibaca predikat stok).
-    Idempoten. Mengembalikan status baru bila berubah, selain itu None."""
-    actor = actor or {"name": "Sistem"}
-    roll = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0})
-    if not roll:
-        return None
-    ih = ((roll.get("inspection") or {}).get("hold") or {})
-    st = roll.get("status")
-    hold = roll.get("hold") or {}
-    now = now_iso()
-    if ih.get("held"):
-        if st not in HOLDABLE_STATUSES or roll.get("earmarked_for"):
-            return None
-        reason = (ih.get("reason") or "Ditahan inspeksi (warna/handfeel beda dari sample)").strip()
-        new_hold = {"held": True, "reason": reason, "source": INSPECTION_HOLD_SOURCE,
-                    "by": ih.get("by") or actor.get("name", ""), "at": now, "prev_status": st}
-        if not await _rs.transition(roll_id, HOLD_STATUS, from_=st, reason=f"ditahan inspeksi: {reason}",
-                                    actor=actor.get("name", ""), action="hold_inspection", extra_set={"hold": new_hold},
-                                    push={"hold_history": _entry("hold_inspection", reason, actor, st, HOLD_STATUS)}):
-            return None
-        return HOLD_STATUS
-    if st == HOLD_STATUS and hold.get("held") and hold.get("source") == INSPECTION_HOLD_SOURCE:
-        prev = hold.get("prev_status") or "available"
-        note = (ih.get("release_reason") or "Tahanan inspeksi dilepas").strip()
-        if not await _rs.transition(
-                roll_id, prev, from_=HOLD_STATUS, reason=f"tahanan inspeksi dilepas: {note}", actor=actor.get("name", ""),
-                action="release_inspection_hold",
-                extra_set={"hold": {**hold, "held": False, "released_by": actor.get("name", ""), "released_at": now,
-                                    "release_note": note}},
-                push={"hold_history": _entry("release_inspection_hold", note, actor, HOLD_STATUS, prev)}):
-            return None
-        return prev
-    return None

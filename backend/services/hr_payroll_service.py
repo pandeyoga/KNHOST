@@ -1025,6 +1025,7 @@ async def recalculate_run(run_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
             if old:
                 keep = {k: old.get(k) for k in ("id", "number", "run_id", "entity_id", "period", "status", "pdf_url",
                                                  "created_at")}
+                # putus-ok: slip ikut penggajiannya, yang di sini sedang dipegang `recalc_claim`; menutup dan membatalkan penggajian menunggu klaim itu lepas
                 await db.hr_payslips.replace_one({"id": old["id"]}, {**keep, **sl, "updated_at": now_iso()})
             else:
                 snum = await next_doc_number("hr_payslips", "number", "SLIP-", entity_id=run["entity_id"])
@@ -1314,12 +1315,18 @@ async def void_run(run_id: str, actor: Dict[str, Any], reason: str, *, _lanjut: 
         raise _status_conflict(fresh, "dianulir")
     name = actor.get("name", "system")
     try:
+        await _icc.tahan_void(run)
+    except _icc.ChargeError as exc:
+        await db.hr_payroll_runs.update_one({"id": run_id, "status": "voiding"}, _kembali("posted"))
+        raise PayrollConflict(str(exc)) from exc
+    try:
         await gl_service.post_durable(
             "hr_payroll_runs", run_id,
             lambda: gl_service.reverse_document("payroll_run", src_id, reason=alasan, actor_name=name,
                                                 date=journal_date),
             source_type="payroll_run_reversal", source_id=src_id, field="void_gl_status", raise_on_fail=True)
     except Exception as exc:
+        await _icc.tahan_void(run, False)
         await db.hr_payroll_runs.update_one({"id": run_id, "status": "voiding"}, _kembali("posted"))
         raise PayrollConflict(f"Jurnal pembalik gaji gagal: {exc}. Penggajian tetap berstatus Diposting.") from exc
     rev = await db.journal_entries.find_one({"source_type": "payroll_run_reversal", "source_id": src_id,

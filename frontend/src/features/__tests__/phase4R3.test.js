@@ -72,14 +72,14 @@ const isFormModal = (id) => {
 
 const PR = {
   id: "pr1", number: "KSC/PR-00001", status: "pending_approval", source: "manual", entity_id: "ent1",
-  total_est_amount: 1000, items: [], approval_required: true,
+  total_est_amount: 1000, items: [], approval_required: true, decision: { can_approve: true, can_reject: true, waiting_for: "Manajer", message: "" },
 };
 
 describe("L-03 — PR: Konversi & Tolak = FormModal; galat di DALAM pop-up; alasan tolak ≥ 5 huruf (K-14)", () => {
   test("Tolak: tombol mati sampai 5 huruf, galat server tampil di pop-up (bukan bilah panel)", async () => {
     axios.get.mockResolvedValue({ data: [] });
     axios.post.mockRejectedValue({ response: { status: 400, data: { detail: "PR sudah diproses." } } });
-    await mount(<><ConfirmHost /><PurchaseRequisitionDetailPanel pr={PR} canApprove suppliers={[]} warehouses={[]}
+    await mount(<><ConfirmHost /><PurchaseRequisitionDetailPanel pr={PR} suppliers={[]} warehouses={[]}
       onBack={() => {}} onChanged={() => {}} reload={() => {}} /></>);
     await act(async () => { q("pr-action-reject").click(); });
     expect(isFormModal("pr-reject-modal")).toBe(true);
@@ -102,7 +102,7 @@ describe("L-03 — PR: Konversi & Tolak = FormModal; galat di DALAM pop-up; alas
 
   test("Konversi ke PO: pop-up baku, supplier kosong → galat di pop-up", async () => {
     axios.get.mockResolvedValue({ data: [] });
-    await mount(<PurchaseRequisitionDetailPanel pr={{ ...PR, status: "approved" }} canApprove suppliers={[{ id: "s1", name: "Sup" }]}
+    await mount(<PurchaseRequisitionDetailPanel pr={{ ...PR, status: "approved" }} suppliers={[{ id: "s1", name: "Sup" }]}
       warehouses={[]} onBack={() => {}} onChanged={() => {}} reload={() => {}} />);
     await act(async () => { q("pr-action-convert").click(); });
     expect(isFormModal("pr-convert-modal")).toBe(true);

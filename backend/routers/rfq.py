@@ -16,6 +16,7 @@ from core_utils import new_id, now_iso, safe_doc, timeline_entry, rupiah
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access
 from pagination import halaman_baris, is_paged
 from schemas import RFQCreate, RFQQuoteSubmit, RFQAward, RFQDecision
+from services.lingkup_gudang import bekerja_per_gudang
 from services.rfq_service import (
     ringkas_rfq, urut_rfq,
     next_rfq_number, build_items_from_products, build_suppliers, build_compare,
@@ -176,19 +177,29 @@ async def submit_quote(rfq_id: str, payload: RFQQuoteSubmit, request: Request) -
     sup = next((s for s in rfq.get("suppliers", []) if s["supplier_id"] == payload.supplier_id), None)
     if not sup:
         raise HTTPException(status_code=404, detail="Supplier tidak diundang pada RFQ ini")
+    if sup.get("quote_status") == "quoted" and sup.get("quoted_by_id") != actor.get("id") and bekerja_per_gudang(actor):
+        # G2-D — harga penawaran ini tidak tampil baginya (`nominal.kembalikan_isian_sendiri`), jadi tidak bisa ia ubah.
+        raise HTTPException(status_code=403, detail=(
+            f"Penawaran {sup.get('supplier_name') or 'pemasok ini'} dicatat {sup.get('quoted_by') or 'rekan lain'} dan harganya "
+            "tidak tampil untuk akun Anda. Minta pencatatnya atau bagian pembelian yang mengubahnya."))
 
+    # G2-D — isian yang tidak dikirim layar tetap seperti yang tersimpan (dulu catatan pemasok hilang saat harganya diubah).
+    dikirim, lama = payload.model_fields_set, {ln.get("line_id"): ln for ln in sup.get("lines") or []}
     valid_lines = {it["line_id"] for it in rfq.get("items", [])}
     lines = []
     for ln in payload.lines:
         if ln.line_id not in valid_lines:
             raise HTTPException(status_code=400, detail=f"line_id {ln.line_id} tidak ada di RFQ")
         lines.append({"line_id": ln.line_id, "price": round(float(ln.price or 0), 2),
-                      "available": bool(ln.available), "note": ln.note or ""})
+                      "available": bool(ln.available),
+                      "note": (ln.note if "note" in ln.model_fields_set else (lama.get(ln.line_id) or {}).get("note")) or ""})
+    lines += [ln for lid, ln in lama.items() if lid in valid_lines and lid not in {x["line_id"] for x in lines}]
     if not any(l["available"] and l["price"] > 0 for l in lines):
         raise HTTPException(status_code=400, detail="Minimal 1 baris dengan harga > 0")
 
-    sup.update({"lines": lines, "valid_until": payload.valid_until or "",
-                "lead_time_days": int(payload.lead_time_days or 0), "note": payload.note or "",
+    sup.update({"lines": lines, "valid_until": (payload.valid_until if "valid_until" in dikirim else sup.get("valid_until")) or "",
+                "lead_time_days": int((payload.lead_time_days if "lead_time_days" in dikirim else sup.get("lead_time_days")) or 0),
+                "note": (payload.note if "note" in dikirim else sup.get("note")) or "",
                 "quote_status": "quoted", "quoted_at": now_iso(),
                 "quoted_by": actor.get("name", ""), "quoted_by_id": actor.get("id", "")})
     sup["total"] = supplier_total(rfq, sup)

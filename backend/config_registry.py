@@ -674,7 +674,9 @@ VALUE_FORMATS = ("regex", "json_map", "tarif_berjenjang",
                  # G1-B (TAX-S) — `jenis_setor_pajak`: baris {aktif, kode, nama, akun} tabel jenis setor pajak.
                  "jenis_setor_pajak",
                  # G3-E2 (AT-1) — `kategori_aset`: baris tabel kategori aset tetap (metode, umur, residu, tarif).
-                 "kategori_aset")
+                 "kategori_aset",
+                 # G3-C — `kode_cacat`: baris {code, label} kode cacat kain yang bisa dibaca balik di Lembar Inspect.
+                 "kode_cacat")
 
 
 def _check_format(entry: Dict[str, Any], value: Any) -> Any:
@@ -713,6 +715,9 @@ def _check_format(entry: Dict[str, Any], value: Any) -> Any:
         return _jenis_setor_pajak(entry, value)
     if fmt == "kategori_aset":
         return _kategori_aset(entry, value)
+    if fmt == "kode_cacat":   # G3-C — bentuk kode yang bisa dibaca balik di Lembar Inspect
+        from services.kode_cacat import periksa_daftar
+        return periksa_daftar(f"'{entry['label']}'", value)
     if fmt == "date":
         import datetime as _dt
         teks = str(value or "").strip()

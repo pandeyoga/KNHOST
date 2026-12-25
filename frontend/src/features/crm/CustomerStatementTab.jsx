@@ -26,6 +26,7 @@ import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatDate, todayWib } from "../../utils/formatters";
 import { can } from "../../config/roles";
 import { openTrace } from "../documents/trace/traceDeepLink";
+import { renderErrorText } from "../documents/docTypesAccess";
 import DocLink from "../documents/preview/DocLink";   // Meja gelombang 2 — nomor pesanan / kwitansi membuka rincian
 import { copyText } from "../finance/creditDeskParts";
 import { OPSI_TANGGAL_PILIHAN, RENTANG_BAWAAN, RENTANG_OPSI, RENTANG_PILIHAN, rentangRekening } from "./statementRange";
@@ -175,7 +176,7 @@ export default function CustomerStatementTab({ customer, currentUser, selectedEn
       URL.revokeObjectURL(url);
       setNotice("PDF rekening koran sudah diunduh.");
     } catch (e) {
-      setError(apiErrorText(e, "PDF rekening koran belum bisa dibuat."));
+      setError(await renderErrorText(e, "PDF rekening koran belum bisa dibuat."));
     } finally { setBusy(""); }
   }
 

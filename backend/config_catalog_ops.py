@@ -1304,6 +1304,24 @@ E("returns.barang_kembali_terlambat_hari", group="retur-koreksi", section="retur
   example="7 → rencana dijemput tanggal 1, mulai tanggal 9 barisnya bertanda terlambat",
   consumers=("services/return_qc2_desk.py:not_back_rows",))
 
+# G4-B — perkiraan tiba barang retur di kolom Posisi dan linimasanya; tidak menahan langkah apa pun dan tidak mengubah uang.
+E("returns.perkiraan_hari_ekspedisi", group="retur-koreksi", section="retur-qc", type="int", default=3,
+  min=0, max=60, step=1, unit="hari", scopes=("global", "entity"), permission=("sales_return", "policy"),
+  bertanggal=False, risk="low",
+  label="Lama kirim barang retur dengan ekspedisi",
+  help="Dipakai bila lama kirim ekspedisinya belum diisi di daftar Ekspedisi. Berlaku untuk retur dari pelanggan dan retur ke pemasok. Isi 0 bila barang biasanya tiba di hari yang sama.",
+  impact="Dasar tanggal \"kira-kira tiba\" di daftar dan rincian retur. Lewat dari tanggal itu, posisinya ditandai terlambat.",
+  example="3 → dikirim tanggal 10, kira-kira tiba tanggal 13",
+  consumers=("services/posisi_retur.py:bahan",))
+E("returns.perkiraan_hari_antar_gudang", group="retur-koreksi", section="retur-qc", type="int", default=1,
+  min=0, max=30, step=1, unit="hari", scopes=("global", "entity"), permission=("sales_return", "policy"),
+  bertanggal=False, risk="low",
+  label="Lama kirim barang retur dengan armada sendiri",
+  help="Untuk barang retur yang dibawa sopir atau sales sendiri, termasuk pindah antar gudang. Isi 0 bila barang biasanya tiba di hari yang sama.",
+  impact="Dasar tanggal \"kira-kira tiba\" di daftar dan rincian retur. Lewat dari tanggal itu, posisinya ditandai terlambat.",
+  example="1 → berangkat tanggal 10, kira-kira tiba tanggal 11",
+  consumers=("services/posisi_retur.py:bahan",))
+
 # RQC-T6 — ongkir kiriman retur tanggungan pelanggan (alasan pelanggan, RQ-3c) dipotong dari pengembalian (RQ-3d); bawaan
 # nyala = keputusan pemilik 16 Des (P16).
 E("returns.ongkir_pelanggan_potong_retur", group="retur-koreksi", section="retur-qc", type="bool", default=True,

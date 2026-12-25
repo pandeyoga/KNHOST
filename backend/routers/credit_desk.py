@@ -117,9 +117,11 @@ async def customer_statement_pdf(customer_id: str, request: Request, entity_id: 
     html = await css.statement_html(st, viewer=actor)   # putaran susulan (M36 d) — nominal tersamar per pembaca
     if format == "html":
         return HTMLResponse(content=html)
-    from services.pdf_engine import render_pdf
+    from services import cetak_pdf
     try:
-        pdf, _engine = render_pdf(html)
+        pdf = await cetak_pdf.buat(html)
+    except HTTPException:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=f"Gagal membuat PDF rekening koran: {exc}") from exc
     nama = f"rekening-koran-{(st['customer'].get('code') or customer_id)}-{st['from']}-{st['to']}.pdf".replace("/", "-")
@@ -164,9 +166,11 @@ async def customer_statement_combined_pdf(customer_id: str, request: Request, en
     html = await pss.html(st, "pelanggan", viewer=actor)
     if format == "html":
         return HTMLResponse(content=html)
-    from services.pdf_engine import render_pdf
+    from services import cetak_pdf
     try:
-        pdf, _engine = render_pdf(html)
+        pdf = await cetak_pdf.buat(html)
+    except HTTPException:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=f"Gagal membuat PDF rekening koran: {exc}") from exc
     nama = (f"rekening-koran-gabungan-{(st['customer'].get('code') or customer_id)}-{st['from']}-{st['to']}.pdf"

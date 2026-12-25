@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Undo2, AlertTriangle, PackageCheck } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import FormModal from "../../../components/FormModal";
-import { formatCurrency, formatQty } from "../../../utils/formatters";
+import { formatCurrency, formatQty, isMasked, mulMoney, sumMoney } from "../../../utils/formatters";
 import { apiErrorText } from "../../../utils/apiError";
 import { moneyPost } from "../../../utils/moneyRequest";
 import useIntentKey from "../../../hooks/useIntentKey";
@@ -52,8 +52,8 @@ export default function IntercoReturnModal({ doc, onClose, onCreated }) {
     () => (info?.lines || []).filter((l) => l.qty_returnable > 0), [info]);
 
   const totals = useMemo(() => {
-    const sub = lines.reduce(
-      (a, l) => a + (parseFloat(qty[l.product_id] || 0) || 0) * l.unit_price, 0);
+    const sub = sumMoney(lines.map((l) => mulMoney(l.unit_price, parseFloat(qty[l.product_id] || 0))));
+    if (isMasked(sub)) return { sub, tax: sub, total: sub };   // G2-D — harga tersamar: tidak dihitung di layar
     const rate = info?.tax_apply ? (info?.tax_rate || 0) : 0;
     const tax = Math.round(sub * rate) / 100;
     return { sub: Math.round(sub * 100) / 100, tax, total: Math.round((sub + tax) * 100) / 100 };

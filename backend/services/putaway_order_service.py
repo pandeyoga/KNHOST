@@ -11,7 +11,7 @@ BERTAHAP per trip (`putaway_arrival_service`, status `partially_received`), stat
 `returned` (bukan `completed`). PA bertujuan gedung inspeksi (`purpose = inspection`) mengembalikan roll ke tahap
 terverifikasi saat tiba — roll itu nanti di-PA lagi ke gedung simpan sesudah inspeksi.
 """
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from fastapi import HTTPException
 
@@ -184,6 +184,13 @@ async def _release_claims(roll_ids: List[str], order_id: str) -> None:
         {"$unset": {"active_movement": ""}})
     for pid, wid, own in segs:
         await rebuild_balance(pid, wid, own)
+        await _bebas_lagi(own or "", {pid})
+
+
+async def _bebas_lagi(entity_id: str, product_ids: Iterable[str]) -> None:
+    """G5-B — roll yang selesai atau batal dipindah bisa dibagikan lagi: ke pemilik janjinya, lalu Pending tertua."""
+    from services import hak_roll
+    await hak_roll.sesudah_fakta({"product_id": p, "owner_entity_id": entity_id} for p in product_ids)
 
 
 def assert_same_site(wh_from: Dict[str, Any], wh_to: Dict[str, Any]) -> None:
@@ -497,6 +504,7 @@ async def _land_items(order: Dict[str, Any], items: List[Dict[str, Any]], actor_
                                 {"putaway_order_id": order["id"], "inspection_site": order["to_warehouse_id"]})
     elif landed:
         await set_journey([i["roll_id"] for i in landed], "stored", {"putaway_order_id": order["id"]})
+    await _bebas_lagi(order["owner_entity_id"], {i["product_id"] for i in landed})
     return landed
 
 
@@ -532,6 +540,7 @@ async def return_items_to_transit(order: Dict[str, Any], items: List[Dict[str, A
     await _back_to_verified(back, {"exception_resolved_by": actor_name})
     for pid, wid in segs:
         await rebuild_balance(pid, wid, order["owner_entity_id"])
+    await _bebas_lagi(order["owner_entity_id"], {p for p, _ in segs})
 
 
 MIN_OVERRIDE_REASON = 10

@@ -244,7 +244,8 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("status", A), ("updated_at", D)],
     ],
     # G4-A — perjalanan yang disusun (saringan status/tanggal) dan kiriman yang dibawanya
-    "perjalanan_kirim": [[("status", A), ("tanggal", D)], [("muatan.order_id", A)], [("driver_user_id", A), ("status", A)]],
+    "perjalanan_kirim": [[("status", A), ("tanggal", D)], [("muatan.order_id", A)], [("driver_user_id", A), ("status", A)],
+                         [("jemput.return_id", A)]],   # G4-B — perjalanan yang menjemput satu retur
     "biaya_kirim": [[("entity_id", A), ("tanggal", D)], [("sumber.id", A)], [("rincian.order_id", A)]],
     "repair_orders": [[("entity_id", A), ("created_at", D)]],
     "rfid_print_jobs": [[("owner_entity_id", A), ("created_at", D)]],

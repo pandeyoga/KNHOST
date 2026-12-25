@@ -4,7 +4,7 @@ import axios, { API } from "../../services/apiClient";
 import { askReason } from "../../services/confirmService";
 import { can } from "../../config/roles";
 import { apiErrorText } from "../../utils/apiError";
-import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
+import { diffMoney, formatCurrency, formatDate, formatQty } from "../../utils/formatters";
 import Button from "../../components/Button";
 import DetailPopup from "../../components/DetailPopup";
 import ErrorNotice from "../../components/ErrorNotice";
@@ -82,7 +82,7 @@ export default function BlanketPODetailPanel({ blanketId, currentUser, onClose, 
           <DaftarNilai testId="blanket-value-summary" isi={[
             ["Nilai kontrak", formatCurrency(po.contract_value_cap || 0)],
             ["Terpakai", formatCurrency(po.value_called || 0), "blanket-value-called"],
-            ["Sisa", formatCurrency(po.value_remaining ?? Math.max(Number(po.contract_value_cap || 0) - Number(po.value_called || 0), 0)), "blanket-value-remaining"],
+            ["Sisa", formatCurrency(po.value_remaining ?? diffMoney(po.contract_value_cap, po.value_called)), "blanket-value-remaining"],
             ["Berlaku", po.valid_from || po.valid_until ? `${po.valid_from ? `${formatDate(po.valid_from)} ` : ""}sampai ${po.valid_until ? formatDate(po.valid_until) : "tanpa batas"}` : "Tanpa batas waktu"],
             ["Gudang", [po.warehouse_name, po.warehouse_city].filter(Boolean).join(", ")],
             ["Kontak pemasok", po.supplier_contact],

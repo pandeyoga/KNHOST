@@ -179,9 +179,9 @@ async def _pasokan(orders: List[Dict[str, Any]], kurang: Dict[str, Dict[str, flo
 
 def _tahap(asal: Iterable[Dict[str, Any]]) -> str:
     """Keadaan yang mendahului tanggal: barang yang ditunggu sudah di gudang (diperiksa, atau menunggu dibagikan)."""
-    from services.pasokan_bebas import PERIKSA_MUTU, SIAP
+    from services.pasokan_bebas import DIPINDAH, PERIKSA_MUTU, SIAP
     ada = {k["tahap"] for a in asal for k in a["kedatangan"]}
-    return next((t for t in (SIAP, PERIKSA_MUTU) if t in ada), "")
+    return next((t for t in (SIAP, DIPINDAH, PERIKSA_MUTU) if t in ada), "")
 
 
 # ── Isi layar ────────────────────────────────────────────────────────────────────────────────────────────────────

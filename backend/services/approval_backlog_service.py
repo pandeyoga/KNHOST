@@ -589,6 +589,11 @@ async def oldest(entity_id: Optional[Any] = None, limit: int = 8,
 #: kartu "Paling Lama Menunggu" — yang harus seragam lintas 33 antrean — tidak berubah.
 #: Titik berarti bersarang (`custom_item.description`).
 DETAIL_META: Dict[str, Dict[str, List[str]]] = {
+    # G2-D — nilai PO (termasuk PPN, sama dengan layar Persetujuan Pembelian) ikut tampil di papan dan di HP.
+    "purchase_order": {
+        "amount": ["grand_total", "total_amount"],
+        "role": ["required_approval_role"],
+    },
     "special_order": {
         "amount": ["total_amount"],
         "note": ["custom_item.description", "notes"],

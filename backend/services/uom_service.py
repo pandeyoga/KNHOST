@@ -285,10 +285,13 @@ def lebar_meter(nilai: Any) -> Optional[float]:
     return round(v * (_SATUAN_LEBAR[cocok[2]] if cocok[2] else 0.01 if v > 10 else 1.0), 4) or None
 
 
-def lebar_isian(nilai: Any) -> float:
+def lebar_isian(nilai: Any, tercatat: Any = None) -> float:
     """Satu pintu isian lebar (produk, induk, varian, impor, pesanan khusus) → meter; 0 bila dikosongkan. Yang tidak terbaca atau
-    di luar batas wajar ditolak: `ValueError` berkalimat siap tampil."""
+    di luar batas wajar ditolak: `ValueError` berkalimat siap tampil. `tercatat` = lebar yang sudah tersimpan: bila isiannya sama,
+    lebar itu dikembalikan apa adanya dan batasnya tidak diperiksa."""
     import domain_registry as dr
+    if dr.lebar_sama(nilai, tercatat) and not dr.lebar_wajar(tercatat):
+        return tercatat
     if not str(nilai if nilai is not None else "").strip(" 0.,"):
         return 0.0
     if not dr.lebar_wajar(nilai):

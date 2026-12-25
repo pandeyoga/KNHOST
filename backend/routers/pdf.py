@@ -151,13 +151,13 @@ async def render_document(doc_type: str, source_id: str, request: Request,
     from services.field_visibility import hidden_for_user
     from services.nominal import samar_cetak_untuk
     hidden = await hidden_for_user(user)
-    # G3-C (M37 a) — cetak boleh, nominal kelompok tersembunyi jenis ini tersamar (kosong = tidak ada yang disamarkan)
-    nominal_hidden = await samar_cetak_untuk(user, doc_type)
     source = await db[reg["collection"]].find_one({"id": source_id}, {"_id": 0})
     if not source:
         raise HTTPException(status_code=404, detail="Dokumen sumber tidak ditemukan")
     await pastikan_akses(source, reg["collection"], ctx)
     await svc.assert_doc_scope(user, doc_type, source)   # G1-fix Z-I4/Z-I5 — lokasi manifest, "pesanan saya"
+    # G3-C (M37 a) — cetak boleh, nominal kelompok tersembunyi jenis ini tersamar (kosong = tidak ada yang disamarkan)
+    nominal_hidden = await samar_cetak_untuk(user, doc_type, source)
     alasan = svc.not_printable_reason(doc_type, source)   # ADAPTASI P1b — mis. surat jalan BKL hanya sesudah posting
     if alasan:
         raise HTTPException(status_code=409, detail=alasan)
@@ -173,6 +173,8 @@ async def render_document(doc_type: str, source_id: str, request: Request,
             doc_type, source_id, eid or source.get("entity_id"),
             fmt=format, public_base=_origin(request), hidden=hidden, **svc.argumen_pembaca(user, doc_type),
             **({"nominal_hidden": nominal_hidden} if nominal_hidden else {}))
+    except HTTPException:   # mis. `cetak_pdf.PdfTertunda`: kalimatnya sampai apa adanya
+        raise
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=f"Gagal render dokumen: {e}")
     if format == "html":
@@ -248,9 +250,14 @@ async def list_documents(doc_type: str, request: Request,
     from services import doc_refs_service as _refs
     trace_type = (doc_type if doc_type in _refs.DOC_TYPES
                   else _refs.type_of_collection(coll))
+    from nominal_registry import MASK
+    from services.nominal import daftar_tertutup
+    tertutup = await daftar_tertutup(user, doc_type, rows)
     out: List[Dict[str, Any]] = []
     for r in rows:
         summ = _summarize_doc(r)
+        if str(r.get("id")) in tertutup:   # G2-D — nilainya tertutup seperti di layar dan cetakannya
+            summ.update({k: MASK for k in ("amount", "amount_dpp", "ppn_amount", "dpp_nilai_lain") if summ.get(k)})
         if ql and ql not in _json.dumps(summ, default=str, ensure_ascii=False).lower():
             continue
         sid = r.get("id")

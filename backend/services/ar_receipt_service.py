@@ -928,7 +928,7 @@ async def _rollback_unfinished_receipt(receipt_id: str, r: Optional[Dict[str, An
     from services import gl_service as _gl
     # G7-T — termasuk kas yang sudah `void`: bila mati di sini, jurnal pembaliknya belum tentu sempat terbit (idempoten).
     async for c in db.cash_transactions.find({"ref_type": "ar_receipt", "ref_id": receipt_id}, {"_id": 0, "id": 1}):
-        await db.cash_transactions.update_one({"id": c["id"]}, {"$set": {"status": "void", "updated_at": now_iso()}})
+        await db.cash_transactions.update_one({"id": c["id"], "status": {"$ne": "void"}}, {"$set": {"status": "void", "updated_at": now_iso()}})
         try:
             await _gl.post_cash_void(c["id"], label=f"rollback {receipt_id}", created_by="system")
         except Exception as exc:  # noqa: BLE001
@@ -1333,8 +1333,9 @@ async def saringan_verifikasi(*, bank_verified: Optional[str] = None, older_than
     * `older_than_days` dikirim tanpa nilai → batas `payment.hari_wajar_verifikasi_bank` PT; angka → angka itu.
       Kwitansi bertanggal lebih lama dari batas saja yang tampil.
     * `method` = cara bayar (kode/alias; kata lama ikut ketemu)."""
-    from datetime import datetime, timedelta, timezone
+    from datetime import timedelta
     from services import payment_method_service as _pms
+    from services.book_date import akhir_hari, hari_ini
     syarat: List[Dict[str, Any]] = []
     bv = str(bank_verified or "").strip().lower()
     if bv in ("true", "1", "ya"):
@@ -1352,7 +1353,7 @@ async def saringan_verifikasi(*, bank_verified: Optional[str] = None, older_than
         else:
             from services.config_resolver import value_of
             hari = int(await value_of(KEY_HARI_WAJAR, {"entity_id": entity_id or ""}) or 0)
-        batas = (datetime.now(timezone.utc) - timedelta(days=max(hari, 0))).isoformat()
+        batas = akhir_hari(hari_ini() - timedelta(days=max(hari, 0)))   # G2-D — tanggal kwitansi = hari WIB
         syarat.append({"receipt_date": {"$lt": batas}})
     if method and str(method).strip():
         syarat.append({"method": {"$in": await _pms.kata_untuk(method)}})

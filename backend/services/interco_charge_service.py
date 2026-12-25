@@ -232,15 +232,33 @@ async def periksa_void(run: Dict[str, Any], journal_date: str) -> None:
         await gl.preflight_posting(c["to_entity_id"], c.get("journal_date") or journal_date)
 
 
+async def tahan_void(run: Dict[str, Any], tahan: bool = True) -> None:
+    """G2-C — sebelum jurnal gaji dibalik, tagihannya ditahan (`settle_status: void`) supaya tidak bisa dilunasi di tengah
+    anulir; dulu pelunasan yang masuk di antaranya tertimpa "dibatalkan" padahal uangnya sudah pindah. Ada yang sedang atau
+    sudah dilunasi → semua dilepas lagi dan 409. `tahan=False` = anulir batal, tagihannya kembali seperti semula."""
+    milik = {"source.run_id": run["id"], "status": {"$in": ["pending", "open"]}}
+    if tahan:
+        async for c in db[COLL].find(milik, {"_id": 0, "id": 1, "number": 1}):
+            res = await db[COLL].update_one({**milik, "id": c["id"], "settle_status": {"$in": ["none", None, "void"]},
+                                             "settlements.0": {"$exists": False}}, {"$set": {"settle_status": "void"}})
+            if not res.matched_count:
+                await tahan_void(run, False)
+                raise ChargeError(PESAN_DILUNASI.format(nomor=c.get("number") or ""), 409)
+    else:
+        await db[COLL].update_many({**milik, "settle_status": "void"}, {"$set": {"settle_status": "none"}})
+
+
 async def batal_void(run: Dict[str, Any], reason: str, actor_name: str, journal_date: str) -> int:
     """Anulir proses gaji PT penagih: jurnal PT tertagih dibalik (bertanggal jurnal asalnya, lewat `post_durable`
     field `void_gl_status`), tagihan → `cancelled`. Pembalik gagal → tampil di Posting Gagal (ulang = balik lagi)."""
     from services import gl_service as gl
     n = 0
     async for c in db[COLL].find({"source.run_id": run["id"], "status": {"$in": ["pending", "open"]}}, {"_id": 0}):
-        await db[COLL].update_one({"id": c["id"]}, {"$set": {
-            "status": "cancelled", "outstanding": 0.0, "cancel_reason": reason, "cancelled_by": actor_name,
+        r = await db[COLL].update_one({"id": c["id"], "status": c["status"]}, {"$set": {
+            "status": "cancelled", "settle_status": "none", "outstanding": 0.0, "cancel_reason": reason, "cancelled_by": actor_name,
             "cancelled_at": now_iso(), "updated_at": now_iso()}})
+        if not r.matched_count:   # sudah dibatalkan proses yang sama yang diteruskan orang lain
+            continue
         if c.get("gl_status") == "posted":
             await _balik(c, reason, actor_name, c.get("journal_date") or journal_date)
         await _sync({**c, "status": "cancelled", "outstanding": 0.0})

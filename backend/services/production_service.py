@@ -50,6 +50,12 @@ async def _warehouse(wid: str) -> Dict[str, Any]:
     return await db.warehouses.find_one({"id": wid}, {"_id": 0}) or {}
 
 
+async def _gudang_siap(warehouse_id: str, entity_id: str) -> None:
+    """G2-D — SPK produksi hanya di gudang yang masih dipakai dan melayani PT-nya (aturan yang sama dengan PO dan penerimaan)."""
+    from services.warehouse_scope_service import assert_usable
+    await assert_usable(warehouse_id, entity_id, action="dipakai produksi", field_label="Gudang produksi")
+
+
 # ═══ Validasi komponen BOM ═══════════════════════════════════════════════════
 async def _validate_components(comps_in: List[Dict[str, Any]], output_pid: str) -> List[Dict[str, Any]]:
     if not comps_in:
@@ -261,7 +267,7 @@ async def _available_qty(product_id: str, warehouse_id: str, owner_entity_id: st
     if bebas <= 0:
         return 0.0
     bersama = (await available_by_owner([product_id], [warehouse_id])).get((product_id, owner_entity_id))
-    return _r(min(bebas, bersama["qty"]) if bersama else bebas)
+    return _r(min(bebas, bersama["qty"])) if bersama else 0.0   # tidak ada di pintu bersama (mis. gudang nonaktif) = tidak tersedia
 
 
 def frozen_components(wo: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -310,6 +316,7 @@ async def create_work_order(payload: Dict[str, Any], entity_id: str,
     wh = await _warehouse(warehouse_id)
     if not wh:
         raise ValueError("Gudang produksi tidak ditemukan.")
+    await _gudang_siap(warehouse_id, entity_id)
     plan = await _material_plan(bom, planned_qty, warehouse_id, entity_id)
     doc = {
         "id": new_id("wo"),
@@ -375,6 +382,7 @@ async def release_work_order(wo_id: str, scope: Optional[Dict[str, Any]] = None,
         return wo
     if wo["status"] != WO_DRAFT:
         raise ValueError(f"Work Order status '{wo['status']}' tidak bisa dirilis.")
+    await _gudang_siap(wo["warehouse_id"], wo["entity_id"])
     comps = frozen_components(wo)
     plan = await _material_plan({"components": comps}, wo["planned_qty"], wo["warehouse_id"], wo["entity_id"])
     res = await db.mfg_work_orders.update_one(
@@ -421,6 +429,9 @@ async def _consume_material(product_id: str, warehouse_id: str, owner_entity_id:
         return 0.0, 0.0, []
     q = eligible_material_q(product_id, warehouse_id, owner_entity_id)
     consumed_qty, value, lot_ids = 0.0, 0.0, []
+    from services import hak_roll   # G5-B — yang sudah tiba untuk pesanan yang menunggu bukan bahan produksi
+    hak = await hak_roll.hitung([product_id], owner_entity_id)
+    dipakai: Dict[str, float] = {}
     for _attempt in range(3):
         # W2-024 — iterasi kursor UTUH (tanpa cap 5000); postcondition consumed==need di bawah.
         cursor = db.inventory_rolls.find(q, {"_id": 0}).sort(
@@ -429,7 +440,8 @@ async def _consume_material(product_id: str, warehouse_id: str, owner_entity_id:
             if need - consumed_qty <= EPS:
                 break
             free = float(r.get("length_remaining") or 0) - float(r.get("length_reserved") or 0)
-            take = round(min(free, need - consumed_qty), 2)
+            sisih = hak.lain(r["id"])
+            take = round(min(free - sisih, need - consumed_qty), 2)
             if take <= EPS:
                 continue
             uc = float(r.get("unit_cost") or r.get("base_unit_cost") or 0)
@@ -454,12 +466,12 @@ async def _consume_material(product_id: str, warehouse_id: str, owner_entity_id:
                     r["id"], "consumed", from_=q["status"], action="production_consume",
                     reason=f"bahan produksi terpakai habis ({wo_id})", ref={"type": "work_order", "id": wo_id},
                     extra_filter={**{k: v for k, v in q.items() if k != "status"},
-                                  "length_remaining": r["length_remaining"], "$expr": {"$gte": [_FREE, take - EPS]}},
+                                  "length_remaining": r["length_remaining"], "$expr": {"$gte": [_FREE, take + sisih - EPS]}},
                     pipeline=stages, rebuild=False, return_doc=True,
                     projection={"_id": 0, "id": 1})   # saldo dibangun ulang sesudah putaran
             else:
                 won = await db.inventory_rolls.find_one_and_update(
-                    {**q, "id": r["id"], "$expr": {"$gte": [_FREE, take - EPS]}},
+                    {**q, "id": r["id"], "$expr": {"$gte": [_FREE, take + sisih - EPS]}},
                     stages, projection={"_id": 0, "id": 1})
             if not won:
                 await db.inventory_movements.delete_one({"id": mov_id, "pending": True})
@@ -469,12 +481,15 @@ async def _consume_material(product_id: str, warehouse_id: str, owner_entity_id:
             if r.get("lot_id") and r["lot_id"] not in lot_ids:
                 lot_ids.append(r["lot_id"])
             consumed_qty = round(consumed_qty + take, 2)
+            dipakai[r["id"]] = round(dipakai.get(r["id"], 0.0) + take, 2)
         if need - consumed_qty <= EPS:
             break
     await roll_service.rebuild_balance(product_id, warehouse_id, owner_entity_id)
     if need - consumed_qty > EPS:
         raise MaterialShortage(f"Stok bahan {product_id} tidak cukup saat dikonsumsi: butuh {need:g}, "
                                f"terambil {consumed_qty:g} (dipakai proses lain/ditahan QC).")
+    if hak.bagian and not await hak_roll.masih_boleh(product_id, owner_entity_id, dipakai):
+        raise MaterialShortage(f"Stok bahan {product_id} baru saja diambil proses lain dan sisanya untuk pesanan yang menunggu.")
     return round(consumed_qty, 2), round(value, 2), lot_ids
 
 
@@ -571,10 +586,15 @@ async def complete_work_order(wo_id: str, scope: Optional[Dict[str, Any]] = None
     stage = (wo.get("completion") or {}).get("stage", "")
 
     if stage not in ("consumed", "output"):
+        await _gudang_siap(warehouse_id, entity_id)
         for c in comps:  # fail-fast 400 sebelum klaim & mutasi
             need = _r(c["qty_per_unit"] * planned_qty)
             avail = await _available_qty(c["material_product_id"], warehouse_id, entity_id)
             if avail + EPS < need:
+                from services import hak_roll   # G5-B — sebutkan pesanan yang berhak atas selebihnya
+                hak = await hak_roll.hitung([c["material_product_id"]], entity_id)
+                if untuk := [b["roll_id"] for b in hak.bagian if b["warehouse_id"] == warehouse_id]:
+                    raise hak_roll.galat_jumlah(hak, untuk, avail, need, c.get("unit", ""))
                 raise ValueError(f"Stok bahan {c.get('name') or c['material_product_id']} tidak cukup: "
                                  f"butuh {need:g} {c.get('unit', '')}, tersedia {avail:g} (roll ditahan QC/dipesan tidak dihitung).")
 

@@ -88,7 +88,7 @@ test("PR baru: alasan membeli lebih diminta sesudah server menghitungnya", async
 });
 
 test("jadikan PO dan PO dari baris pemenuhan: isian yang sama", async () => {
-  await mount(<DetailPanel pr={pr()} canApprove suppliers={PEMASOK} warehouses={[]} onBack={() => {}} onChanged={() => {}} reload={() => {}} />);
+  await mount(<DetailPanel pr={pr()} suppliers={PEMASOK} warehouses={[]} onBack={() => {}} onChanged={() => {}} reload={() => {}} />);
   await klik("pr-action-convert");
   await isi("pr-convert-supplier", "s1");
   await mintaAlasan("pr-convert-confirm", "pr-convert-over-reason", "/convert-to-po");

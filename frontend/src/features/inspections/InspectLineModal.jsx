@@ -23,7 +23,7 @@ import KNSelect from "../../components/KNSelect";
 import QtyDual from "../../components/QtyDual";
 import { Angka, Bagian, Isian } from "../purchasing/daftarBagian";
 import { API } from "../../services/apiClient";
-import DuaHasil from "./DuaHasil";
+import DuaHasil, { BelumDiisi } from "./DuaHasil";
 import IkutTersimpan from "./IkutTersimpan";
 import { catatanBaris, fotoTercatat, isiUtuh, kalimatTahanan, KEADAAN, nilaiBaris } from "./isianHasil";
 import MdqCutBox from "./MdqCutBox";
@@ -65,6 +65,7 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
   const { grades, error: gradesError } = useGrades();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [minta, setMinta] = useState(0);                // berapa kali Simpan ditekan selagi ada isian wajib yang kosong
   const [terlihat, setTerlihat] = useState([]);         // G3-C — hasil yang sudah dilihat pengisi form ini
   const qc2 = useQc2Spk(doc, open, line) && isReturn;   // RQC-T13 — SPK retur pemeriksaan dua tahap
   const [qc2v, setQc2v] = useState(QC2_KOSONG);
@@ -97,7 +98,7 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
     });
     setQc2v(qc2FromLine(line));
     setTitipan(nilaiBaris(line, part)); setFoto(fotoTercatat(line, part)); setLain(null);
-    setErr(""); setTerlihat(sudahTerlihat(line));
+    setErr(""); setMinta(0); setTerlihat(sudahTerlihat(line));
   }, [open, line, part]);
 
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
@@ -139,11 +140,13 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
     ...(showQuality ? { color_result: form.color_result, handfeel_result: form.handfeel_result, handfeel_score: angka(form.handfeel_score), delta_e: angka(form.delta_e) } : {}),
     remark: form.remark.trim(), photos: foto,
   });
+  const nasibKurang = qc2 && showQc ? qc2Problem(qc2v, form.actual_qty) : "";   // RQC-T13
+  const belum = (line?.roll_id || isReturn) && showQc && !gradeAuto && !form.grade ? { di: "grade", pesan: "Pilih grade roll dulu." } : nasibKurang ? { di: "nasib", pesan: nasibKurang } : null;
   async function simpan(timpa = false) {
     if (!line || (lain && !timpa)) return;
-    if ((line.roll_id || isReturn) && showQc && !gradeAuto && !form.grade) { setErr("Pilih grade roll dulu."); return; }
-    if (qc2 && showQc) { const m = qc2Problem(qc2v, form.actual_qty); if (m) { setErr(m); return; } }   // RQC-T13
-    setBusy(true); setErr("");
+    setErr("");
+    if (belum) { setMinta((n) => n + 1); return; }
+    setBusy(true);
     const seen = timpa ? [...terlihat, lain.at] : terlihat;
     try {
       onSaved?.(await inspectLine(doc.id, line.id, { ...isiUtuh(part, isian()), seen }));
@@ -166,6 +169,7 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
     <KNSelect data-testid="ins-grade-input" className="field" value={form.grade} onValueChange={(v) => set({ grade: v })} placeholder="Pilih grade"
       options={[...(gradeAuto && line.roll_id ? [{ value: "", label: "Ikuti saran dari total poin" }] : []), ...pilihanGrade]} />
   );
+  const gradeKosong = <BelumDiisi belum={belum} ke={minta} di="grade" testId="ins-line-belum-diisi" />;
   return (
     <FormModal
       open={open} onClose={onClose}
@@ -222,12 +226,12 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
               <Isian label="Gsm sebenarnya"><Angka penuh testId="ins-gsm-actual" step="0.1" value={form.gsm_actual} onChange={(v) => set({ gsm_actual: v })} placeholder={line.gsm_standard ? String(line.gsm_standard) : ""} /></Isian>
               <Isian label="Lebar sebenarnya, cm"><Angka penuh testId="ins-width-actual" step="0.1" value={form.width_actual} onChange={(v) => set({ width_actual: v })} placeholder={line.width_standard ? String(line.width_standard) : ""} /></Isian>
-              <Isian label={`Grade${(line.roll_id || isReturn) && !gradeAuto ? " *" : ""}`}>{isiGrade}</Isian>
+              <div><Isian label={`Grade${(line.roll_id || isReturn) && !gradeAuto ? " *" : ""}`}>{isiGrade}</Isian>{gradeKosong}</div>
             </div>
             <GradeLoadNote error={gradesError} testId="ins-grade-load-note" />
           </Bagian>
         ) : !showQc ? null : isReturn ? (
-          <div data-testid="ins-line-no-roll" className="sm:w-64"><Isian label="Grade barang retur">{isiGrade}</Isian><GradeLoadNote error={gradesError} testId="ins-grade-load-note-return" /></div>
+          <div data-testid="ins-line-no-roll" className="sm:w-64"><Isian label="Grade barang retur">{isiGrade}</Isian>{gradeKosong}<GradeLoadNote error={gradesError} testId="ins-grade-load-note-return" /></div>
         ) : (
           <p data-testid="ins-line-no-roll" className="text-fs-14 text-kn-text-2">Baris ini tidak menunjuk roll di gudang, jadi poin cacat tidak dihitung.</p>
         )}
@@ -238,7 +242,7 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
             <Isian label={`Jumlah sebenarnya, ${line.unit}`}><Angka penuh testId="ins-return-actual" min="0" step="0.01" value={form.actual_qty} onChange={(v) => set({ actual_qty: v })} /></Isian>
           </div>
         )}
-        {qc2 && showQc && <Qc2FateFields value={qc2v} onChange={setQc2v} actualQty={form.actual_qty} />}
+        {qc2 && showQc && <Qc2FateFields value={qc2v} onChange={setQc2v} actualQty={form.actual_qty} minta={minta} belum={belum} />}
 
         {berputusan && <div className="sm:w-64"><Isian label="Hasil roll ini"><KNSelect data-testid="ins-line-decision" className="field" searchable={false} value={form.decision || "terima"} onValueChange={(v) => set({ decision: v })} options={PUTUSAN} /></Isian></div>}
         {foto.length > 0 && (

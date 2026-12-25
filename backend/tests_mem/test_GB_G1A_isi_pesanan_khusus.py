@@ -365,7 +365,7 @@ async def test_isi_utuh_di_order_makloon(klien, db, kepala_admin, dunia, monkeyp
     async def tanpa_roll(*_a, **_k):   # saringan larik `update_many` belum didukung DB tiruan; di uji ini tidak ada roll terkunci
         return None
     monkeypatch.setattr(makloon_roll_lock, "update_refs", tanpa_roll)
-    bahan = await _produk(db, "Greige G1A", stage="greige")
+    bahan = await _produk(db, "Greige G1A", stage="greige", harga_pokok=20_000)
     hasil = await _produk(db, "Kain makloon G1A")
     mitra = uid("mkl")
     await db.makloons.insert_one({"id": mitra, "name": "Mitra G1A", "status": "active", "is_active": True})

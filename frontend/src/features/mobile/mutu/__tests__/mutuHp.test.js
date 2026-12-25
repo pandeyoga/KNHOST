@@ -323,3 +323,37 @@ test("urutan rincian cacat tidak bergeser: dirinci, disimpan, lalu dibuka lagi",
   const tambah = urai(ubahCacat(simpan, 2, 1)); expect(tambah.slice(0, satuan.length)).toEqual(satuan); expect(tambah).toHaveLength(6);
   expect(urai(ubahCacat(ubahCacat(simpan, 2, 1), 2, -1))).toEqual(satuan);
 });
+
+// ── Putaran 4 ────────────────────────────────────────────────────────────────────────────────────────────────────────
+const bukaRollSatu = async () => { await pasang(qc, { initialTab: "spk" }); await klik("hp-spk-INS-1-buka"); await klik("hp-roll-RL-1"); };
+test("Pakai hasil saya tertahan karena grade kosong: isian grade dibawa ke layar, pesannya di situ, dan hilang begitu dipilih", async () => {
+  await bukaRoll(); await klik("hp-poin-1-tambah"); budiMenyimpan(); await lepas(); await bukaRollSatu(); await tunggu(650);
+  const gulir = []; Element.prototype.scrollIntoView = function ke() { gulir.push(this.dataset.testid); };
+  await klik("hp-periksa-pakai-saya"); expect(kirim).toHaveLength(0);
+  expect(gulir).toEqual(["hp-periksa-galat"]); expect(q("hp-periksa-galat").parentElement.contains(q("hp-periksa-grade-A"))).toBe(true); expect(teks("hp-periksa-galat")).toBe("Pilih grade roll dulu.");
+  await klik("hp-periksa-pakai-saya"); expect(gulir).toHaveLength(2);
+  await klik("hp-periksa-grade-A"); expect(q("hp-periksa-galat")).toBeNull();
+  await klik("hp-periksa-pakai-saya"); expect(kirim[0][1]).toMatchObject({ grade: "A", seen: expect.arrayContaining([BUDI.at]) });
+});
+
+test("MD Quality: handfeel yang belum dipilih disebut di isiannya", async () => {
+  meta = { ...META, can_qc: false, can_qc_release: false, can_md_quality: true, can_md_quality_decide: true };
+  dok = spk({ kind: "po_receipt", md_only: true, sampling: { part: "md_quality", checked: 0, total: 2, required: "••••", required_rolls: 2 } });
+  await bukaRoll(md); const gulir = []; Element.prototype.scrollIntoView = function ke() { gulir.push(this.dataset.testid); };
+  await klik("hp-md-warna-sesuai"); await klik("hp-md-simpan"); expect(kirim).toHaveLength(0);
+  expect(gulir).toEqual(["hp-md-galat"]); expect(teks("hp-md-galat")).toBe("Pilih hasil handfeel dulu."); expect(q("hp-md-galat").parentElement.contains(q("hp-md-handfeel-sesuai"))).toBe(true);
+});
+
+test("draf HP versi lama belum menyebut hasil yang dilihatnya: isiannya tetap ada dan dibandingkan dengan yang tercatat", async () => {
+  const isi = { ...isianAwal(roll(1), "qc"), cacat: [{ point_value: 2, count: 3 }], grade: "B", catatan: "Isian lama" };
+  localStorage.setItem("kn_qc_draf:u1:l1:qc", JSON.stringify({ isi })); budiMenyimpan();
+  await bukaRollSatu(); const banding = teks("hp-dua-hasil"); ["Isian lama", "3 cacat, 6 poin", "Budi", "36 poin"].forEach((k) => expect(banding).toContain(k));
+  await tunggu(650); await klik("hp-periksa-pakai-saya"); expect(kirim[0][1]).toMatchObject({ grade: "B", remark: "Isian lama", seen: [BUDI.at] });
+});
+
+test("kode cacat berapa pun panjangnya yang diterima Pengaturan bisa dipilih di HP", async () => {
+  meta = { ...META, defect_codes: [{ code: "KOTOR", label: "" }, { code: "C1", label: "Coretan" }] };
+  await bukaRoll(); await klik("hp-poin-4-tambah"); await klik("hp-cacat-rinci"); await klik("hp-cacat-baris-1"); await klik("hp-cacat-kode-C1");
+  expect(teks("hp-cacat-baris-1")).toContain("C1 · Coretan"); await klik("mobile-sub-back"); await klik("hp-periksa-grade-A"); await klik("hp-periksa-simpan");
+  expect(kirim[0][1].defects).toEqual([{ point_value: 4, count: 1, code: "C1" }]);
+});

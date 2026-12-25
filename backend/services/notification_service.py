@@ -197,13 +197,15 @@ async def notify_po_awaiting_approval(po: Dict[str, Any]) -> Optional[Dict[str, 
     """
     role = po.get("required_approval_role") or "manager"
     dev = po.get("price_deviation") or {}
+    # G2-D — angka yang sama dengan layar Persetujuan Pembelian: yang dibayar, termasuk PPN bila ada.
+    nilai = rupiah(float(po.get("grand_total") or po.get("total_amount") or 0)) + (" termasuk PPN" if float(po.get("ppn_amount") or 0) > 0 else "")
     extra = ""
     if dev.get("flagged"):
         extra = f" Harga di atas price-list (+{dev.get('max_deviation_pct')}%)."
     return await create_notification(
         notif_type="po_approval", ref=f"po_appr:{po.get('id', '')}",
         title=f"PO menunggu persetujuan: {po.get('po_number', '')}",
-        body=(f"{po.get('supplier_name', '')} · {rupiah(float(po.get('total_amount', 0)))}.{extra} "
+        body=(f"{po.get('supplier_name', '')} · {nilai}.{extra} "
               f"Perlu persetujuan {role}."),
         severity="warning" if dev.get("flagged") else "info",
         link="purchase-approval", entity_id=po.get("entity_id"), recipient_role=role,

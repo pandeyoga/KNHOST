@@ -16,6 +16,7 @@ Ketiganya hanya untuk kedatangan yang memang boleh melayani pesanannya (`_boleh`
 barang yang tiba di kota lain, dan baris yang wajib grade tertentu tidak dijanjikan barang yang gradenya belum diketahui.
 Pembacaan dokumennya tetap satu tempat: `stock_figures.incoming_rows`, ditambah tahap yang bukan "di jalan" (`tahap`):
   periksa_mutu   barangnya sudah di gudang, belum diputus QC (`di_karantina`): tetap pasokan dokumen asalnya;
+  dipindah       rollnya sudah di gudang dan sedang dipindah ke tempat simpannya (putaway), jadi belum bisa dibagikan;
   siap           rollnya sudah bebas di gudang dan disimpan untuk pemilik janjinya (`hak_roll`), belum sempat dibagikan;
   setuju_ulang   PO yang diubah dan menunggu persetujuan lagi: janji lamanya tidak gugur, janji baru tidak diterima;
   diproses       penerimaan atau periksa mutunya sedang berjalan: angkanya belum utuh, jadi janji lama dibiarkan dan janji baru
@@ -33,8 +34,9 @@ EPS = 0.01
 SUMBER = ("po", "interco", "transfer", "makloon", "return")
 #: Sumber yang boleh dijanjikan ke pelanggan.
 DIJANJIKAN = ("po", "interco", "transfer", "makloon")
-PERIKSA_MUTU, SIAP, SETUJU_ULANG, DIPROSES = "periksa_mutu", "siap", "setuju_ulang", "diproses"
+PERIKSA_MUTU, DIPINDAH, SIAP, SETUJU_ULANG, DIPROSES = "periksa_mutu", "dipindah", "siap", "setuju_ulang", "diproses"
 LABEL_TAHAP = {PERIKSA_MUTU: "Sudah tiba, menunggu periksa mutu", SIAP: "Sudah tiba, menunggu dibagikan",
+               DIPINDAH: "Sudah tiba, sedang dipindah ke gudang simpan",
                SETUJU_ULANG: "PO diubah, menunggu persetujuan", DIPROSES: "Sedang diterima gudang"}
 #: Grade barang yang datang baru pasti sesudah diperiksa: hanya baris tanpa syarat grade (atau A) yang boleh dijanjikan.
 GRADE_DATANG = ("", "A")
@@ -273,6 +275,31 @@ async def _siap(ids: List[str], hak: Any = None) -> Dict[Tuple[str, str, str, st
     return out
 
 
+async def _dipindah(janji: Janji) -> Dict[Tuple[str, str, str, str, str], float]:
+    """{(sumber, dokumen, barang, PT, gudang tujuan): panjang roll kedatangan yang dijanjikan dan sedang dipindah ke gudang
+    simpannya}. Dulu selama perintah putaway berjalan pesanannya tertulis "belum ada pasokan", padahal barangnya di gudang."""
+    tanda = await penanda_roll({k[:2] for k in janji})
+    pa: Dict[str, str] = {}
+    out: Dict[Tuple[str, str, str, str, str], float] = {}
+    if not tanda:
+        return out
+    rolls = await db.inventory_rolls.find(
+        {"product_id": {"$in": sorted({k[2] for k in janji})}, "status": {"$in": ["available", "in_transit_transfer"]},
+         "active_movement.type": "putaway", "length_remaining": {"$gt": EPS}, **saring_asal(tanda)},
+        {"_id": 0, "po_id": 1, "acquired.ref_id": 1, "last_transfer.ref_id": 1, "returned_from_customer_ids": 1, "product_id": 1,
+         "owner_entity_id": 1, "warehouse_id": 1, "length_remaining": 1, "length_reserved": 1, "active_movement.id": 1}).to_list(None)
+    if rolls:
+        pa = {p["id"]: p.get("to_warehouse_id") or "" async for p in db.putaway_orders.find(
+            {"id": {"$in": sorted({r["active_movement"]["id"] for r in rolls})}}, {"_id": 0, "id": 1, "to_warehouse_id": 1})}
+    for r in rolls:
+        d = asal_roll(r, tanda)
+        k = (*(d or ("", "")), r["product_id"], r.get("owner_entity_id") or "",
+             pa.get(r["active_movement"]["id"]) or r.get("warehouse_id") or "")
+        if k[:4] in janji:
+            out[k] = round(out.get(k, 0.0) + float(r["length_remaining"]) - float(r.get("length_reserved") or 0), 2)
+    return out
+
+
 async def _sedang_diproses(ids: List[str]) -> set:
     """{(sumber, dokumen)} yang penerimaan atau periksa mutunya sedang berjalan: rollnya sudah berubah tetapi jumlah di dokumennya
     belum (atau sebaliknya), jadi dihitung sekarang hasilnya dua kali atau kurang."""
@@ -340,6 +367,11 @@ async def baris(product_ids: Iterable[str], *, include_tentative: bool = False, 
         sisa = round(sum(j["qty"] for j in daftar) - siap.get((sumber, dok, pid, pt), 0.0), 2)
         if (sumber, dok) in diproses and sisa > EPS:
             rows.insert(0, {**_baris_tahap(DIPROSES, sumber, dok, daftar[0]["number"], "", pid, pt, "", daftar[0]["eta"], sisa)})
+    for (sumber, dok, pid, pt, gudang), n in (await _dipindah(janji) if janji else {}).items():
+        sisa = round(sum(j["qty"] for j in janji[(sumber, dok, pid, pt)]) - siap.get((sumber, dok, pid, pt), 0.0), 2)
+        if (sumber, dok) not in diproses and min(n, sisa) > EPS:   # hanya untuk pemilik janjinya: selebihnya bukan kedatangan
+            nomor = next((j["number"] for j in janji[(sumber, dok, pid, pt)]), "")
+            rows.insert(0, _baris_tahap(DIPINDAH, sumber, dok, nomor, "", pid, pt, gudang, "", min(n, sisa)))
     for (sumber, dok, pid, pt), n in siap.items():
         nomor = next((j["number"] for j in janji.get((sumber, dok, pid, pt), [])), "")
         rows.insert(0, _baris_tahap(SIAP, sumber, dok, nomor, "", pid, pt, "", "", n))

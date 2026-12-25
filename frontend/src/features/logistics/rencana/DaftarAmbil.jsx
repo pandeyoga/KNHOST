@@ -13,6 +13,7 @@ import StatusBadge from "../../../components/StatusBadge";
 import { canCurrent } from "../../../config/roles";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatQty } from "../../../utils/formatters";
+import { renderErrorText } from "../../documents/docTypesAccess";
 import { cekSiap, cetakDaftarAmbil, daftarAmbil } from "./rencanaApi";
 
 const KOLOM = [
@@ -52,7 +53,7 @@ export default function DaftarAmbil({ kiriman, judul = "Daftar ambil", onClose }
   useEffect(() => { muat(); }, [muat]);
   const cetak = async () => {
     setSibuk(true); setGalat("");
-    try { await cetakDaftarAmbil(kiriman); } catch (e) { setGalat(apiErrorText(e, "Daftar ambil belum bisa dicetak.")); }
+    try { await cetakDaftarAmbil(kiriman); } catch (e) { setGalat(await renderErrorText(e, "Daftar ambil belum bisa dicetak.")); }
     setSibuk(false);
   };
   const gudang = isi?.daftar.warehouses || [];

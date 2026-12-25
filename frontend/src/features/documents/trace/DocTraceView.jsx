@@ -20,6 +20,7 @@ import { formatCurrency } from "../../../utils/formatters";
 import { ranahDokumen } from "../../../utils/statusVocab";
 import { openConfig } from "../../settings/config/configDeepLink";
 import Obrolan from "../../kerja/Obrolan";
+import { renderErrorText } from "../docTypesAccess";
 import RiwayatDokumen from "./RiwayatDokumen";
 import TraceBackfill from "./TraceBackfill";
 import TraceGraph from "./TraceGraph";
@@ -92,7 +93,7 @@ export default function DocTraceView({ currentUser, selectedEntity, anchor, anch
       el.href = url; el.download = `jejak-${nomor.replace(/\//g, "-")}.pdf`;
       document.body.appendChild(el); el.click(); el.remove();
       URL.revokeObjectURL(url);
-    } catch { setError("Gagal mencetak jejak dokumen."); }
+    } catch (e) { setError(await renderErrorText(e, "Gagal mencetak jejak dokumen.")); }
     finally { setPrinting(false); }
   };
   const nilai = () => { if (isAmountHidden(a)) return HIDDEN_AMOUNT; return hasAmount(a) ? formatCurrency(a.amount) : "—"; };

@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import axios, { API } from "../../services/apiClient";
 import KNSelect from "../../components/KNSelect";
+import { BelumDiisi } from "./DuaHasil";
 import { CAUSE_LABEL, CUT_TREATMENT_LABEL, FATE_LABEL, MIN_FINDING, PESAN_RENTANG, PESAN_TEMUAN, pesanBatas } from "../sales/returns/qc2Labels";
 
 export const QC2_KOSONG = { fate: "", cut_from: "", cut_to: "", cut_treatment: "", cause: "", finding: "" };
@@ -56,7 +57,8 @@ export function useQc2Spk(doc, open = true, line = null) {
   return Boolean(rid) && (hasil === "qc2" || (hasil === "" && !!line?.qc2));
 }
 
-export default function Qc2FateFields({ value, onChange, actualQty = 0 }) {
+/** `minta`, `belum`: berapa kali Simpan ditekan selagi masih ada isian wajib yang kosong, dan isian mana (lihat `BelumDiisi`). */
+export default function Qc2FateFields({ value, onChange, actualQty = 0, minta = 0, belum = null }) {
   const v = { ...QC2_KOSONG, ...(value || {}) };
   const set = (p) => onChange?.({ ...v, ...p });
   const masalah = qc2Problem(v, actualQty);
@@ -85,7 +87,8 @@ export default function Qc2FateFields({ value, onChange, actualQty = 0 }) {
           <textarea data-testid="qc2-finding" rows={2} className="field" maxLength={500} value={v.finding} onChange={(e) => set({ finding: e.target.value })}
             placeholder="Contoh: kain sudah dipotong pelanggan sebelum dikembalikan" /></label>
       </div>
-      {masalah && <p className="mt-2 text-fs-12 text-kn-danger-text" role="alert" data-testid="qc2-fate-error">{masalah}</p>}
+      <BelumDiisi belum={belum} ke={minta} di="nasib" testId="qc2-fate-error" />
+      {masalah && !(minta > 0 && belum?.di === "nasib") && <p className="mt-2 text-fs-12 text-kn-danger-text" role="alert" data-testid="qc2-fate-error">{masalah}</p>}
     </section>
   );
 }
