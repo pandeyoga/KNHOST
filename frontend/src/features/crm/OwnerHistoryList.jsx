@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import EmptyState from "../../components/EmptyState";
+import { Kotak } from "../../components/Kotak";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import axios, { API } from "../../services/apiClient";
 import { useEntityScope } from "../../context/EntityScopeContext";
@@ -32,8 +33,7 @@ export default function OwnerHistoryList({ customerId, rows: rowsAwal, testId = 
 
   const periode = (r) => `${formatDate(r.valid_from)} sampai ${r.valid_to ? formatDate(r.valid_to) : "sekarang"}`;
   return (
-    <div className="section-card" data-testid={testId}>
-      <div className="section-head"><h3>Riwayat pemegang</h3></div>
+    <Kotak testId={testId} judul="Riwayat pemegang" className="mt-3" tepi>
       <ResponsiveTable testId={`${testId}-tabel`} rows={rows} rowKey={(r, i) => r.id || i} rowTestId={() => `${testId}-row`} what="riwayat" error={err || null}
         empty={<EmptyState title="Belum ada riwayat" testId={`${testId}-empty`} />}
         columns={[
@@ -44,6 +44,6 @@ export default function OwnerHistoryList({ customerId, rows: rowsAwal, testId = 
           { key: "alasan", header: "Alasan", wrap: true, mobileWrap: true, render: (r) => r.reason },
           { key: "oleh", header: "Oleh", render: (r) => r.by_name },
         ]} />
-    </div>
+    </Kotak>
   );
 }

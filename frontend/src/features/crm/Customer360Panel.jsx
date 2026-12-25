@@ -2,7 +2,11 @@ import { AskKnButton } from "../../components/AskKnButton";
 import KNDatePicker from "@/components/KNDatePicker";
 import { useEffect, useState } from "react";
 import axios, { API } from "../../services/apiClient";
-import { Edit3, UserCog, ShieldAlert, PhoneCall, MapPin, X, Wallet, PiggyBank } from "lucide-react";
+import Button from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
+import FormModal from "../../components/FormModal";
+import { Kotak } from "../../components/Kotak";
+import OkNotice from "../../components/OkNotice";
 import { DetailBack } from "../../components/DetailParts";   // satu tombol kembali (gabung dengan layar asal)
 import KNSelect from "../../components/KNSelect";
 import { CreditStatusPill, SegmentBadge, paymentMethodLabel, lotPolicyLabel } from "./crmUtils";
@@ -84,8 +88,8 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
     } finally { setLoading(false); }
   }
 
-  if (loading && !data) return <div className="section-card section-pad text-center text-fs-12 text-kn-text-2" data-testid="customer-360-loading">Memuat kartu pelanggan…</div>;
-  if (loadErr) return <div className="section-card section-pad text-fs-13 text-kn-danger-text" role="alert" data-testid="customer-360-error">{loadErr}</div>;
+  if (loading && !data) return <EmptyState kind="loading" what="kartu pelanggan" testId="customer-360-loading" />;
+  if (loadErr) return <EmptyState kind="error" what="kartu pelanggan" text={loadErr} onRetry={load} testId="customer-360-error" />;
   if (!data) return null;
 
   const credit = data.credit || null;
@@ -94,14 +98,9 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
   const headEntity = allPt ? (ptLabel || "PT pelanggan") : entityShortById(entities, selectedEntity, "");
   const done = (msg) => { setModal(null); setNotice(msg || ""); onChanged?.(msg); load(); };
 
-  const receiveBtn = canReceive && (
-    <button type="button" data-testid="customer-360-receive" className="primary-button btn-sm whitespace-nowrap" disabled={allPt}
-      onClick={() => setModal("receive")}><Wallet size={13} aria-hidden="true" /> Terima pembayaran</button>
-  );
+  const receiveBtn = canReceive && <Button jenis="utama" testId="customer-360-receive" disabled={allPt} onClick={() => setModal("receive")}>Terima pembayaran</Button>;
   const titipanBtn = (canReceive || canLapor) && (
-    <button type="button" data-testid="customer-360-receive-deposit" className="secondary-button btn-sm whitespace-nowrap"
-      disabled={allPt} onClick={() => setModal(canReceive ? "titipan" : "lapor_titipan")}>
-      <PiggyBank size={13} aria-hidden="true" /> Terima titipan</button>
+    <Button testId="customer-360-receive-deposit" disabled={allPt} onClick={() => setModal(canReceive ? "titipan" : "lapor_titipan")}>Terima titipan</Button>
   );
 
   // G5-C (S15) — ringkasan belanja dan bagian-bagiannya satu komponen dengan HP (`crm/rincian/`).
@@ -116,7 +115,7 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
         canCredit && { key: "kredit", label: "Kredit", ket: "plafon, termin, izin kredit", render: () => (
           <><CustomerCreditTab customer={data} currentUser={currentUser} selectedEntity={selectedEntity} onChanged={load} />
             <CustomerOverrideSection rows={data.credit_overrides || []} /></>) },
-        canAudit && { key: "perubahan", label: "Riwayat Perubahan",
+        canAudit && { key: "perubahan", label: "Riwayat perubahan",
           render: () => <AuditHistoryPanel entityType="customer" entityId={customerId} testIdPrefix="customer-360-changes" /> },
       ].filter(Boolean)} />
   );
@@ -124,63 +123,53 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
   return (
     <div data-testid={isCard ? "customer-card-panel" : "customer-360-panel"}>
       {!isCard && <DetailBack onBack={onBack} label="Kembali ke daftar" testId="customer-360-back" className="secondary-button btn-sm mb-3" iconSize={13} />}
-      {notice && (
-        <div className="notice-bar success mb-3" data-testid="customer-360-notice">
-          <span>{notice}</span><button type="button" onClick={() => setNotice("")} aria-label="Tutup">×</button>
-        </div>
-      )}
+      <OkNotice message={notice} onDismiss={() => setNotice("")} testId="customer-360-notice" />
 
       {/* Kepala kartu: nama · PT · status, tombol di sisi kanan; angka di bilah sendiri (tidak menjejali kepala). */}
-      <div className="section-card mb-3">
-        <div className="section-head max-sm:flex-col max-sm:items-stretch">
+      <Kotak className="mb-3" kelasIsi="space-y-3">
+        <div className="flex items-start justify-between gap-3 max-sm:flex-col max-sm:items-stretch">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="truncate max-sm:whitespace-normal" data-testid="customer-360-name">{data.name}</h2>
+              <h2 className="truncate text-fs-16 font-semibold max-sm:whitespace-normal" data-testid="customer-360-name">{data.name}</h2>
               <SegmentBadge segment={data.segment} />
               {credit && <CreditStatusPill status={credit.status || "active"} testId="customer-360-credit-status" />}
               <DormancyBadge customerId={data.id} />
               <VerificationCardSlot customerId={data.id} entityId={data.entity_id || ""} canSend={can(perms, "customer", "update")} onSent={setNotice} />
             </div>
-            <p className="mt-0.5 text-fs-12 text-kn-text-2">
-              {[data.code, data.city].filter(Boolean).join(" · ")}{ptLabel ? ` · PT ${ptLabel}` : ""} · Sales: <b>{data.assigned_sales_name || "—"}</b>
+            <p className="mt-0.5 text-fs-13 text-kn-text-2">
+              {[data.code, data.city, ptLabel && `PT ${ptLabel}`, `sales ${data.assigned_sales_name || "belum ada"}`].filter(Boolean).join(", ")}
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-1.5 max-sm:justify-start">
             {receiveBtn}
             {titipanBtn}
-            {!isCard && <button data-testid="customer-360-edit" onClick={() => setShowEdit(true)} className="secondary-button btn-sm whitespace-nowrap"><Edit3 size={13} /> Ubah</button>}
+            {!isCard && <Button testId="customer-360-edit" onClick={() => setShowEdit(true)}>Ubah</Button>}
             {!isCard && <AskKnButton type="customer" id={data.id} label={data.name} />}
-            {!isCard && canReassign && <button data-testid="customer-360-reassign" onClick={() => setModal("reassign")} className="secondary-button btn-sm whitespace-nowrap"><UserCog size={13} /> Pindah Sales</button>}
+            {!isCard && canReassign && <Button testId="customer-360-reassign" onClick={() => setModal("reassign")}>Pindah sales</Button>}
           </div>
         </div>
         {(canReceive || canLapor) && allPt && (
-          <p className="section-body pt-0 text-fs-12 text-kn-text-2" data-testid="customer-360-receive-reason">{TEKS_PILIH_PT}</p>
+          <p className="text-fs-12 text-kn-text-2" data-testid="customer-360-receive-reason">{TEKS_PILIH_PT}</p>
         )}
         {allowed.has("ringkasan") && (
-          <div className="section-body pt-0">
-            <CustomerCardHead customer={data} selectedEntity={selectedEntity} entityLabel={allPt ? headEntity : ""}
-              onOpenStatement={allowed.has("rekening_koran") ? () => bukaBagian("rekening_koran") : undefined} />
-          </div>
+          <CustomerCardHead customer={data} selectedEntity={selectedEntity} entityLabel={allPt ? headEntity : ""}
+            onOpenStatement={allowed.has("rekening_koran") ? () => bukaBagian("rekening_koran") : undefined} />
         )}
-      </div>
+      </Kotak>
 
       {can(perms, "customer", "view") && <CustomerReturnFindings customerId={data.id} />}
       <div className="mb-3">{belanja}</div>
 
       {isCard ? body : (
         /* CR-T5 — dua kolom mulai 1280 px; di 1024 px ditumpuk supaya tabel bagian memakai lebar penuh. */
-        <div className="grid gap-3 xl:grid-cols-[320px_1fr]">
+        <div className="grid grid-cols-1 gap-3 xl:grid-cols-[320px_1fr]">
           <div className="space-y-3">
             {/* CR-T5 (K-31) — kotak Eksposur (nilai yang dipakai mesin = gerbang kredit). */}
             <CustomerExposureBox customerId={data.id} selectedEntity={selectedEntity}>
               {canAskCredit ? (
-                <div className="px-3 pb-3">
-                  <button data-testid="customer-360-override" onClick={() => setModal("override")} className="secondary-button btn-sm w-full justify-center whitespace-nowrap">
-                    <ShieldAlert size={13} /> Ajukan izin kredit
-                  </button>
-                </div>
+                <Button className="mt-3 w-full" testId="customer-360-override" onClick={() => setModal("override")}>Ajukan izin kredit</Button>
               ) : (
-                <p className="px-3 pb-3 text-fs-12 text-kn-text-2" data-testid="customer-360-override-none">Izin kredit diajukan pemegang akses mengajukan izin kredit.</p>
+                <p className="mt-3 text-fs-12 text-kn-text-2" data-testid="customer-360-override-none">Izin kredit diajukan oleh yang punya akses mengajukan izin kredit.</p>
               )}
             </CustomerExposureBox>
             {/* KF-T5 — aturan Pusat Pengaturan yang bisa dibedakan per pelanggan (denda, masa tenggang, selisih bayar); hanya
@@ -225,133 +214,82 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
       <CreditOverrideModal open={modal === "override"} customer={data}
         entityId={selectedEntity && selectedEntity !== "all" ? selectedEntity : data.entity_id || ""}
         onClose={() => setModal(null)} onSaved={(msg) => done(msg)} />
-      {modal === "followup" && <FollowupModal customer={data} onClose={() => setModal(null)}
-        onDone={(msg) => done(msg)} onError={onError || ((m) => setNotice(m))} />}
+      {modal === "followup" && <FollowupModal customer={data} onClose={() => setModal(null)} onDone={done} />}
     </div>
   );
 }
+
+const Butir = ({ label, testId, children }) => (
+  <div data-testid={testId}><p className="text-fs-12 text-kn-text-2">{label}</p>{children}</div>
+);
 
 function ProfileCard({ data, onAlamat }) {
   const pp = data.payment_profile || {};
   const ms = pp.allowed_methods || [];
+  const kontak = data.pic_name ? [{ name: data.pic_name, phone: data.phone, role: "PIC" }] : data.contacts || [];
+  const syarat = [pp.default_method ? paymentMethodLabel(pp.default_method) : "Belum diisi", ms.includes("tempo") && `termin ${pp.term_days ?? 0} hari`,
+    ms.includes("dp") && `DP ${pp.dp_percent ?? 0}%`].filter(Boolean).join(", ");
+  const tim = data.sales_team || [];
   return (
-    <div className="section-card">
-      <div className="section-head"><h3 className="text-fs-13 font-bold">Profil & Kontak</h3></div>
-      <div className="section-body space-y-2 text-fs-12">
-        <p className="field-label">PIC Toko (pihak pelanggan)</p>
-        {data.pic_name ? (
-          <div className="flex items-center gap-2" data-testid="customer-360-pic"><PhoneCall size={12} className="text-kn-text-2" aria-hidden="true" />
-            <span className="font-semibold">{data.pic_name}</span><span className="text-kn-text-2">PIC toko</span>
-            <span className="ml-auto text-kn-text-2">{data.phone}</span></div>
-        ) : (data.contacts || []).length > 0 ? (data.contacts || []).map((ct, i) => (
-          <div key={i} className="flex items-center gap-2"><PhoneCall size={12} className="text-kn-text-2" aria-hidden="true" />
-            <span className="font-semibold">{ct.name}</span><span className="text-kn-text-2">{ct.role === "PIC" ? "PIC toko" : ct.role}</span>
-            <span className="ml-auto text-kn-text-2">{ct.phone}</span></div>
-        )) : <p className="text-kn-text-2" data-testid="customer-360-pic">{data.phone}</p>}
-        <div className="flex items-start gap-2" data-testid="customer-360-kota"><MapPin size={12} className="mt-0.5 text-kn-text-2" aria-hidden="true" />
-          <span>{data.city || "Kota belum diisi"}</span></div>
-        <div className="border-t border-kn-divider pt-2">
-          <p className="field-label">Alamat</p>
-          <AlamatPelanggan customer={data} onUbah={(_, pesan) => onAlamat?.(pesan)} testId="customer-360-alamat" />
-        </div>
-        <div className="border-t border-kn-divider pt-2">
-          <p className="field-label">Profil Pembayaran</p>
-          <p data-testid="customer-360-pay-default">Metode utama: <b>{pp.default_method ? paymentMethodLabel(pp.default_method) : "—"}</b>
-            {ms.includes("tempo") && <> · Termin {pp.term_days ?? 0} hari</>}
-            {ms.includes("dp") && <> · DP {pp.dp_percent ?? 0}%</>}</p>
-          <p className="text-kn-text-2">Metode yang diizinkan: {ms.map(paymentMethodLabel).join(", ") || "—"}</p>
-        </div>
-        <div className="border-t border-kn-divider pt-2" data-testid="customer-360-sales-team">
-          <p className="field-label">Tim Sales (Split Insentif)</p>
-          {(data.sales_team || []).length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
-              {(data.sales_team || []).map((m, i) => (
-                <span key={i} data-testid={`customer-360-team-${i}`} className={`status-pill ${m.role === "pic" ? "status-confirmed" : "status-draft"}`}>
-                  {m.role === "pic" ? "Penanggung jawab · " : ""}{m.name || m.sales_id} · <b className="tabular-nums">{m.split_pct}%</b>
-                </span>
-              ))}
-            </div>
-          ) : (
-            <p className="text-kn-text-2">Sales penanggung jawab tunggal: <b>{data.assigned_sales_name || "—"}</b> (100%)</p>
-          )}
-        </div>
-        <div className="border-t border-kn-divider pt-2" data-testid="customer-360-lot-policy">
-          <p className="field-label">Kebijakan Lot</p>
-          <p className="text-kn-text-2">{lotPolicyLabel(data.lot_policy)}{data.enforce_single_dye_lot ? " · Paksa 1 dye lot" : ""}</p>
-        </div>
-        {(data.tags || []).length > 0 && (
-          <div className="flex flex-wrap gap-1 pt-1">
-            {data.tags.map((t) => <span key={t} className="status-pill status-draft">{t}</span>)}
-          </div>
-        )}
-      </div>
-    </div>
+    <Kotak judul="Profil dan kontak" kelasIsi="space-y-3 text-fs-13">
+      <Butir label="Orang yang dihubungi" testId="customer-360-pic">
+        {kontak.length > 0 ? kontak.map((ct, i) => (
+          <p key={i}>{[ct.name, ct.role === "PIC" ? "PIC toko" : ct.role, ct.phone].filter(Boolean).join(", ")}</p>
+        )) : <p>{data.phone || "Belum diisi"}</p>}
+      </Butir>
+      <Butir label="Kota" testId="customer-360-kota"><p>{data.city || "Kota belum diisi"}</p></Butir>
+      <Butir label="Alamat"><AlamatPelanggan customer={data} onUbah={(_, pesan) => onAlamat?.(pesan)} testId="customer-360-alamat" /></Butir>
+      <Butir label="Pembayaran" testId="customer-360-pay-default">
+        <p>{syarat}</p>
+        <p className="text-fs-12 text-kn-text-2">Boleh memakai: {ms.map(paymentMethodLabel).join(", ") || "belum diatur"}</p>
+      </Butir>
+      <Butir label="Tim sales" testId="customer-360-sales-team">
+        {tim.length > 0 ? tim.map((m, i) => (
+          <p key={i} data-testid={`customer-360-team-${i}`}>{m.name || m.sales_id} <span className="tabular-nums">{m.split_pct}%</span>{m.role === "pic" ? ", penanggung jawab" : ""}</p>
+        )) : <p>{data.assigned_sales_name || "Belum ada"} 100%</p>}
+      </Butir>
+      <Butir label="Aturan lot" testId="customer-360-lot-policy"><p>{lotPolicyLabel(data.lot_policy)}{data.enforce_single_dye_lot ? ", wajib satu lot celup" : ""}</p></Butir>
+      {(data.tags || []).length > 0 && <Butir label="Tanda"><p>{data.tags.join(", ")}</p></Butir>}
+    </Kotak>
   );
 }
 
-// G2-10 — tombol aksi di KAKI pop-up (dulu menempel di badan tanpa pemisah).
-function MiniModal({ title, icon, children, footer, onClose, testId }) {
-  return (
-    <div className="modal-overlay" data-testid={testId} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal-card" style={{ maxWidth: 440, width: "92vw" }}>
-        <div className="flex items-center justify-between px-4 py-3 border-b border-kn-divider">
-          <div className="flex items-center gap-2">{icon}<h2 className="text-fs-14 font-bold">{title}</h2></div>
-          <button onClick={onClose} className="icon-button" aria-label="Tutup"><X size={16} /></button>
-        </div>
-        <div className="p-4 space-y-3">{children}</div>
-        {footer && <div className="flex justify-end gap-2 border-t border-kn-divider px-4 py-3">{footer}</div>}
-      </div>
-    </div>
-  );
-}
-
-const MLabel = ({ children, req = false, optional = false }) => (
-  <label className="mb-1 block text-fs-12 font-semibold text-kn-neutral">{children}{req && <span className="text-red-500"> *</span>}{optional && <span className="font-normal text-kn-text-2"> (opsional)</span>}</label>
-);
-
-function FollowupModal({ customer, onClose, onDone, onError }) {
+function FollowupModal({ customer, onClose, onDone }) {
   const [note, setNote] = useState("");
   const [outcome, setOutcome] = useState("contacted");
   const [next, setNext] = useState("");
   const [promiseDate, setPromiseDate] = useState("");   // CR-T5 — wajib bila "Dijanjikan bayar"
   const [promiseAmount, setPromiseAmount] = useState("");
   const [busy, setBusy] = useState(false);
+  const [galat, setGalat] = useState("");
   async function go() {
-    if (!note.trim()) { onError?.("Catatan follow-up wajib diisi."); return; }
     const janji = outcome === "promised" ? promiseError(promiseDate, promiseAmount) : "";
-    if (janji) { onError?.(janji); return; }
-    setBusy(true);
+    if (janji) { setGalat(janji); return; }
+    setBusy(true); setGalat("");
     try {
       await axios.post(`${API}/customers/${customer.id}/followups`, {
         customer_id: customer.id, note, outcome, next_action_date: next,
         ...(outcome === "promised" ? { promise_date: promiseDate, promise_amount: Number(promiseAmount) } : {}) });
-      onDone?.("Follow-up penagihan dicatat.");
-    } catch (e) { onError?.(apiErrorText(e, "Gagal menyimpan tindak lanjut.")); } finally { setBusy(false); }
+      onDone?.("Tindak lanjut penagihan dicatat.");
+    } catch (e) { setGalat(apiErrorText(e, "Tindak lanjut gagal disimpan.")); } finally { setBusy(false); }
   }
   return (
-    <MiniModal title="Catat Tindak Lanjut Penagihan" icon={<PhoneCall size={16} className="text-kn-action" />} onClose={onClose} testId="followup-modal"
-      footer={<>
-        <button onClick={onClose} className="secondary-button">Batal</button>
-        <button data-testid="followup-submit" disabled={busy || !note.trim()} onClick={go} className="primary-button">{busy ? "Menyimpan…" : "Simpan"}</button>
-      </>}>
-      <div>
-        <MLabel req>Hasil kontak / catatan</MLabel>
-        <textarea data-testid="followup-note" value={note} onChange={(e) => setNote(e.target.value)} className="field" rows="2" placeholder="mis. janji transfer Jumat" />
+    <FormModal open onClose={onClose} testId="followup-modal" size="sm" title="Catat tindak lanjut penagihan" subtitle={customer.name} error={galat}
+      onSubmit={go} submitLabel="Simpan" submitTestId="followup-submit" busy={busy} submitDisabled={!note.trim()}>
+      <div className="space-y-3">
+        <label className="block"><span className="field-label">Hasil kontak atau catatan *</span>
+          <textarea data-testid="followup-note" value={note} onChange={(e) => setNote(e.target.value)} className="textarea w-full" rows="2" placeholder="Contoh: berjanji transfer hari Jumat" /></label>
+        <label className="block"><span className="field-label">Hasil</span>
+          <KNSelect value={outcome} onValueChange={setOutcome} className="field w-full" data-testid="followup-outcome"
+            options={[{ value: "contacted", label: "Dihubungi" }, { value: "promised", label: "Dijanjikan bayar" },
+              { value: "paid", label: "Sudah bayar" }, { value: "no_response", label: "Tidak ada respons" }, { value: "escalated", label: "Eskalasi" }]} /></label>
+        {outcome === "promised" && (
+          <PromiseFields date={promiseDate} amount={promiseAmount} onDate={setPromiseDate} onAmount={setPromiseAmount}
+            testIdPrefix="followup-promise" />
+        )}
+        <label className="block"><span className="field-label">Tindak lanjut berikutnya (opsional)</span>
+          <KNDatePicker data-testid="followup-next" value={next} onChange={setNext} /></label>
       </div>
-      <div>
-        <MLabel>Hasil</MLabel>
-        <KNSelect value={outcome} onValueChange={setOutcome} className="field" data-testid="followup-outcome"
-          options={[{ value: "contacted", label: "Dihubungi" }, { value: "promised", label: "Dijanjikan bayar" },
-            { value: "paid", label: "Sudah bayar" }, { value: "no_response", label: "Tak ada respon" }, { value: "escalated", label: "Eskalasi" }]} />
-      </div>
-      {outcome === "promised" && (
-        <PromiseFields date={promiseDate} amount={promiseAmount} onDate={setPromiseDate} onAmount={setPromiseAmount}
-          testIdPrefix="followup-promise" />
-      )}
-      <div>
-        <MLabel optional>Tindak lanjut berikutnya</MLabel>
-        <KNDatePicker data-testid="followup-next" value={next} onChange={setNext} />
-      </div>
-    </MiniModal>
+    </FormModal>
   );
 }

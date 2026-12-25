@@ -2,6 +2,7 @@
  *  Rancamalang ternyata kesalahan pelanggan. Hanya catatan; angka uang pelanggan tidak berubah. Kosong / gagal muat →
  *  tidak tampil (kartu pelanggan tetap utuh). */
 import { useEffect, useState } from "react";
+import { Kotak } from "../../components/Kotak";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import axios, { API } from "../../services/apiClient";
 import { formatDate } from "../../utils/formatters";
@@ -34,9 +35,8 @@ export default function CustomerReturnFindings({ customerId }) {
   if (loading) return <div className="mb-3 h-4 w-40 animate-pulse rounded bg-kn-neutral-soft" data-testid="customer-return-findings-loading" />;
   if (!rows.length) return null;
   return (
-    <div className="section-card mb-3" data-testid="customer-return-findings">
-      <div className="section-head"><h3>Temuan QC retur</h3></div>
+    <Kotak testId="customer-return-findings" judul="Temuan QC retur" className="mb-3" tepi>
       <ResponsiveTable testId="customer-return-findings-table" columns={KOLOM} rows={rows} rowTestId={(f) => `customer-return-finding-${f.id}`} what="temuan" />
-    </div>
+    </Kotak>
   );
 }

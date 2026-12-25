@@ -176,11 +176,11 @@ test("Riwayat Lain tanpa chip Pesanan", async () => {
 test("tabel dokumen ≤ 7 kolom, barang di td[colspan] (halaman 686 px tanpa gulir mendatar)", async () => {
   await mount(panel());
   for (const t of ["customer-card-orders-table", "customer-card-shipments-table"]) {
-    expect(q(t).querySelectorAll(":scope > thead > tr > th").length).toBeLessThanOrEqual(7);
+    expect(q(t).querySelector("thead").querySelectorAll("th").length).toBeLessThanOrEqual(7);
   }
   // G5-C — tanggal dan pembayaran turun ke baris kedua: 5 dan 6 kolom. Barang tetap selebar tabelnya.
   for (const [t, b] of [["customer-card-orders-table", "customer-card-order-items-so1"], ["customer-card-shipments-table", "customer-card-shipment-items-shp1"]]) {
-    expect(Number(q(b).querySelector("td").getAttribute("colspan"))).toBe(q(t).querySelectorAll(":scope > thead > tr > th").length);
+    expect(Number(q(b).closest("td").getAttribute("colspan"))).toBe(q(t).querySelector("thead").querySelectorAll("th").length);
   }
 });
 

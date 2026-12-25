@@ -346,7 +346,7 @@ export default function PdfTemplateDesigner({ currentUser, selectedEntity, entit
       </section>
 
       {/* Editor + Preview */}
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,440px)_minmax(0,1fr)] items-start">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,440px)_minmax(0,1fr)] items-start">
         {config ? (
           <PdfEditorTabs
             config={config} patch={patch}

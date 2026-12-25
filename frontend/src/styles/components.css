@@ -780,6 +780,10 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 .rt .data-table tbody tr.rt-active .rt-sticky { background: var(--kn-action-soft); }
 .rt .data-table tbody tr.rt-state-row:hover { background: transparent; }
 .rt .data-table tbody tr.rt-state-row > td { max-width: none; white-space: normal; padding: 0; border-bottom: 0; }
+/* `below`: isi selebar tabel di bawah barisnya (barang sebuah dokumen), menjorok dan tanpa garis di antaranya. */
+.rt .data-table tbody tr:has(+ tr.rt-below) > td { border-bottom: 0; }
+.rt .data-table tbody tr.rt-below:hover { background: transparent; }
+.rt .data-table tbody tr.rt-below > td { height: auto; max-width: none; white-space: normal; padding: 0 10px 8px 24px; }
 /* Kolom aksi lekat di kanan untuk tabel biasa (bukan ResponsiveTable): tombol Ubah tetap tampak saat tabel
    lebar bergulir di wadahnya (Penomoran Dokumen KP-T5 — cek visual 14 Nov). */
 .col-sticky-end { position: sticky; right: 0; background: #fff; box-shadow: -6px 0 8px -6px rgba(0,0,0,.12); }
