@@ -8,7 +8,7 @@ import pytest
 
 from pembantu_g6c import pesanan
 from pembantu_g6c_mati import _larik, dunia, h_sales, mesin  # noqa: F401  — fixture
-from pembantu_g6c_mati import disapu, jalankan, lihat, tiap_titik
+from pembantu_g6c_mati import disapu, jalankan, lihat, nyala_lagi, tiap_titik
 from pembantu_rqc import buat_qc2, proses_uang, setujui
 
 pytestmark = pytest.mark.anyio      # uji berparameter: tanpa ini parameternya hilang
@@ -95,10 +95,13 @@ async def test_G6C4_mati_saat_pindai_berikutnya(klien, kepala_admin, db, mesin, 
             r = await pindai(c, stage, **kw)
             assert r.status_code == 200, r.text
         if kembali:   # data lama: servernya dulu mati sebelum karantinanya dibalik, tanpa niat yang mencatatnya
-            for k in (2, 3):
+            for k in range(2, 8):   # titik pertama sesudah penolakannya tercatat (giliran pesanan ikut terhitung sebagai tulisan)
                 await jalankan(mesin, lambda: tolak(c), k)
+                await nyala_lagi(db)
                 if (await db.sales_returns.find_one({"id": c["id"]}))["status"] == "rejected":
                     break
+            else:
+                raise AssertionError("penolakannya tidak pernah tercatat")
             assert await db.inventory_rolls.count_documents({"return_intake.return_id": c["id"], "status": "quarantine"}) == 2
             await db.niat_transaksi.delete_many({"doc_id": c["id"], "jenis": "tolak_retur"})
         return c
