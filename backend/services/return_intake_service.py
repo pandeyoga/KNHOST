@@ -256,18 +256,21 @@ async def move(ret: Dict[str, Any], roll_ids: List[str], warehouse_id: str, acto
             continue
         cur = state_of(r)
         _assert("move_valued" if cur == "valued" else "move", cur)
+        # Mutasi dulu (id tetap per dokumen pindai), baru rollnya: roll yang sudah pindah tidak bisa dicatat belakangan.
+        qty, mids = float(r.get("length_remaining") or 0), []
+        for mtype, arah, wid, ket in (("return_quarantine_out", "out", r.get("warehouse_id", ""), "dikirim ke gudang lain"),
+                                      ("return_quarantine_in", "in", warehouse_id, "tiba")):
+            mids.append(await _movement(r, ret, mtype, arah, qty, wid, f"Retur {ret.get('number', '')}: karantina retur {ket}",
+                                        doc_no, kunci=(ret["id"], r["id"], doc_no, mtype) if doc_no else ()))
         res = await db.inventory_rolls.find_one_and_update(
             {"id": r["id"], "status": "quarantine", f"{KEY}.state": cur, "warehouse_id": r.get("warehouse_id")},
             {"$set": {"warehouse_id": warehouse_id, "bin_id": None, f"{KEY}.warehouse_id": warehouse_id,
                       "journey": {"stage": stage, "routing": "store", "updated_at": now_iso()}, "updated_at": now_iso()}},
             projection={"_id": 0}, return_document=True)
-        if not res:
+        if not res:   # rollnya berubah bersamaan; sudah dipindahkan pengulangan lain → mutasinya memang miliknya
+            if (await db.inventory_rolls.find_one({"id": r["id"]}, {"_id": 0, "warehouse_id": 1}) or {}).get("warehouse_id") != warehouse_id:
+                await db.inventory_movements.delete_many({"id": {"$in": mids}})
             continue
-        qty = float(r.get("length_remaining") or 0)
-        await _movement(r, ret, "return_quarantine_out", "out", qty, r.get("warehouse_id", ""),
-                        f"Retur {ret.get('number', '')}: karantina retur dikirim ke gudang lain", doc_no)
-        await _movement(res, ret, "return_quarantine_in", "in", qty, warehouse_id,
-                        f"Retur {ret.get('number', '')}: karantina retur tiba", doc_no)
         segs |= {(r.get("product_id"), r.get("warehouse_id"), r.get("owner_entity_id", "")),
                  (r.get("product_id"), warehouse_id, r.get("owner_entity_id", ""))}
         moved.append(r["id"])
@@ -319,6 +322,41 @@ async def reverse(ret: Dict[str, Any], source_roll_ids: Optional[List[str]], act
     if out:
         _log.info("[return-intake] %s: %d roll karantina retur dibalik (%s)", ret.get("number"), len(out), why)
     return {"reversed": out}
+
+
+async def mulai_tolak(ret: Dict[str, Any], roll_ids: Optional[List[str]], actor: str, why: str, at: str) -> Dict[str, Any]:
+    """G6-C — ditulis SEBELUM penolakannya (retur, atau sebagian rollnya) tercatat: karantinanya dibalik sesudah itu, jadi
+    server yang mati di antaranya meninggalkan roll yang tidak dibereskan siapa pun."""
+    from services import niat
+    return await niat.mulai("tolak_retur", ret["id"], entity_id=ret.get("entity_id", ""), number=ret.get("number", ""),
+                            actor={"name": actor}, isi={"roll_ids": roll_ids, "why": why, "at": at, "by": actor})
+
+
+async def tuntaskan_tolak(n: Dict[str, Any], ret: Dict[str, Any]) -> Dict[str, Any]:
+    """Penolakannya sudah tercatat: karantina retur rollnya dibalik, tahap barangnya mengikuti. Aman diulang."""
+    from services import niat
+    from services import return_qc2_flow as _qc2
+    isi = n["isi"]
+    try:
+        rev = await reverse(ret, isi["roll_ids"], isi["by"], isi["why"])
+        if _qc2.is_qc2(ret):   # RQC-T3 — barang yang dipegang KN menunggu dikembalikan; roll tertolak tidak ditunggu lagi
+            ret["goods_stage"] = await _qc2.refresh_goods_stage(ret["id"])
+        await niat.tutup(n)
+    except Exception as exc:
+        await niat.gagal(n, exc)
+        raise
+    return rev
+
+
+async def lanjutkan_tolak(n: Dict[str, Any], _aktor: Dict[str, Any]) -> None:
+    """Pelanjut `niat.PELANJUT_NIAT`. Penolakannya tidak pernah tercatat → tidak ada yang terjadi."""
+    from services import niat
+    ret = await db.sales_returns.find_one({"id": n["doc_id"]}, {"_id": 0}) or {}
+    if n["isi"]["at"] not in [ret.get("rejected_at"), *(e.get("at") for e in ret.get("roll_decision_log") or [])]:
+        await niat.tutup(n, batal=True)
+        return
+    await tuntaskan_tolak(n, ret)
+    await saldo_ulang(ret["id"])
 
 
 async def finalize(ret: Dict[str, Any], intake: Dict[str, Any], live: Dict[str, Any], template: Dict[str, Any],

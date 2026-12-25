@@ -332,17 +332,16 @@ async def decide_rolls(ret: Dict[str, Any], decisions: List[Dict[str, Any]], act
                     "reject_reason": f"Semua roll klaim ditolak: {rejected_summary(log)}"})
         from services import sales_return_transition as _srt   # FIX-6 — jejak status_history
         ops["$push"] = {"status_history": _srt.history_entry(st.REJECTED, who, upd["reject_reason"], "decide_rolls")}
+    from services import niat as _niat
+    from services import return_intake_service as _intake
+    rejected_ids = [x["roll_id"] for x in log if x["decision"] == "reject"]
+    n = await _intake.mulai_tolak(ret, rejected_ids, who, "Roll klaim ditolak sebelum retur disetujui", now)
     res = await pintu_status.tulis("sales_returns", {"id": ret["id"], "status": ret["status"]}, ops, aktor=actor,
                                    catatan=upd.get("reject_reason", ""))
     if not res.matched_count:
+        await _niat.tutup(n, batal=True)
         raise ValueError("Retur baru saja berubah oleh pengguna lain — muat ulang lalu ulangi keputusan.")
     fresh = await db.sales_returns.find_one({"id": ret["id"]}, {"_id": 0})
     # FIX-6 (D5) — roll klaim DITOLAK yang sudah masuk karantina retur saat dipindai → dibalik (tetap milik pelanggan).
-    rejected_ids = [x["roll_id"] for x in log if x["decision"] == "reject"]
-    if rejected_ids:
-        from services import return_intake_service as _intake
-        await _intake.reverse(fresh, rejected_ids, who, "Roll klaim ditolak sebelum retur disetujui")
-    from services import return_qc2_flow as _qc2   # RQC-T3 — roll tertolak keluar dari roll yang ditunggu
-    if _qc2.is_qc2(fresh):
-        fresh["goods_stage"] = await _qc2.refresh_goods_stage(fresh["id"])
+    await _intake.tuntaskan_tolak(n, fresh)
     return fresh
