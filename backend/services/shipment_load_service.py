@@ -219,7 +219,11 @@ async def loads_for_order(order_id: str) -> List[Dict[str, Any]]:
     ke = urutan(groups)
     out = [summarize(g, seq=ke[load_key(g[0])]) for g in groups]
     lgs = await lg_info(x["logistics_id"] for x in out)
+    from services.roll_ditolak_pesanan import tanda_banyak   # G3-C — rollnya ditolak sesudah surat jalannya terbit
+    isi = {x["id"]: {r.get("roll_id") for d in g for r in d.get("rolls") or []} for x, g in zip(out, groups) if x["stage"] in ("", "prepared", "loaded")}
+    ditolak = await tanda_banyak(r for ids in isi.values() for r in ids)
     for x in out:
+        x["ditolak"] = [{"roll_no": t["roll_no"], "label": t["label"]} for rid, t in ditolak.items() if rid in isi.get(x["id"], ())]
         lg = lgs.get(x["logistics_id"])
         x["logistics"] = ({k: lg.get(k) for k in ("number", "mode", "mode_label", "vehicle_plate", "driver_name",
                                                   "courier_name", "tracking_no", "status", "carrier")} if lg else None)

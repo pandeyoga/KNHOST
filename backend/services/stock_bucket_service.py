@@ -77,9 +77,10 @@ async def move_rolls_by_qty(product_id: str, warehouse_id: str, owner_entity_id:
     qty = round(float(qty), 2)
     if qty <= 0:
         raise HTTPException(status_code=400, detail="Qty harus lebih dari 0")
+    bebas = _rs.TIDAK_DITAHAN if from_status == "available" else {}   # G3-C — yang ditahan siapa pun tidak diambil
     found = await db.inventory_rolls.find(
         {"product_id": product_id, "warehouse_id": warehouse_id, "owner_entity_id": owner_entity_id,
-         "status": from_status, "length_remaining": {"$gt": 0}}, {"_id": 0}).to_list(None)
+         "status": from_status, **bebas, "length_remaining": {"$gt": 0}}, {"_id": 0}).to_list(None)
     rolls = [r for r in found if _mlk.foreign_reserved(r, own) <= 0.001]
     held = [r for r in found if _mlk.foreign_reserved(r, own) > 0.001]
     mine = [r for r in rolls if own and _mlk.roll_locks(r, own)]
@@ -113,6 +114,7 @@ async def move_rolls_by_qty(product_id: str, warehouse_id: str, owner_entity_id:
                "length_reservations": roll.get("length_reservations") or []} if roll.get("length_reservations") \
             else {"id": roll["id"], "status": from_status, "length_remaining": roll["length_remaining"],
                   "length_reserved": {"$not": {"$gt": 0}}}
+        cas.update(bebas)
         if rlen <= ambil + 0.01:
             unlock = {"length_reservations": [], "length_reserved": 0} if roll.get("length_reservations") else {}
             if not await _rs.transition(roll["id"], to_status, from_=from_status, reason=f"pindah ember ({movement_type})",
@@ -368,7 +370,7 @@ async def move_specific_rolls(rolls: List[Dict[str, Any]], from_status: str, to_
     for r in rolls:
         cas = {"id": r["id"], "status": from_status, "length_remaining": r["length_remaining"],
                "reserved_ref": {"$in": [None, ""]}, "length_reserved": {"$not": {"$gt": 0}},
-               "active_movement": None, "repair_open": {"$in": [None, ""]}}
+               "active_movement": None, "repair_open": {"$in": [None, ""]}, **(_rs.TIDAK_DITAHAN if from_status == "available" else {})}
         unlock: Dict[str, Any] = {}
         if own and _mlk.roll_locks(r, own) and _mlk.foreign_reserved(r, own) <= 0.001:
             # FIX-9 — roll dikunci cadangan MKO ini sendiri: boleh dikirim; kunci dilepas di tulisan CAS yang sama.

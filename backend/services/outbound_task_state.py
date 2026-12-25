@@ -44,6 +44,9 @@ TRANSITIONS: Dict[str, Dict[str, tuple]] = {
     "dispatch": {"from": ACTIVE_PICK, "to": ("partially_shipped", "dispatched")},
     "advance": {"from": ("created", "picking", "packing"), "to": ("picking", "packing", "staging")},
     "cancel": {"from": ("scheduled", "escalated") + ACTIVE_PICK, "to": ("cancelled",)},
+    # G3-C — roll tugas ini ditolak MD Quality/QC: jumlahnya turun sebesar roll itu, statusnya mengikuti progres; gantinya tugas baru.
+    "ganti_roll": {"from": ("scheduled", "escalated") + ACTIVE_PICK,
+                   "to": ("scheduled", "escalated", "dispatched", "cancelled") + ACTIVE_PICK},
     # BTP-4 — tutup sisa pesanan terkirim sebagian: tugas yang sudah mengirim sesuatu ditutup ke qty terkirimnya.
     "close_remaining": {"from": ("scheduled", "escalated") + ACTIVE_PICK, "to": ("dispatched", "cancelled")},
 }
@@ -54,7 +57,7 @@ LABEL = {"scheduled": "terjadwal (hold)", "created": "baru", "picking": "sedang 
 
 ACTION_LABEL = {"release": "Rilis tugas", "scan_pick": "Ambil barang", "escalate": "Eskalasi",
                 "resolve_escalation": "Selesaikan eskalasi", "dispatch": "Kirim", "advance": "Lanjut tahap",
-                "cancel": "Batal", "close_remaining": "Tutup sisa"}
+                "cancel": "Batal", "ganti_roll": "Ganti roll", "close_remaining": "Tutup sisa"}
 
 
 def allowed_from(action: str) -> tuple:

@@ -123,6 +123,22 @@ async def outbound_filter_options(request: Request, entity_id: str = None, wareh
     return await sg.pilihan_kirim(await resolve_work_scope("wms_tasks", query, await entity_ctx(request), entity_id))
 
 
+async def _roll_tugas_lain(task: Dict[str, Any], picked: set) -> set:
+    """G3-C — roll pesanan yang sama yang diambil lewat tugas lain (barang Pending yang terisi, ganti roll yang ditolak): yang sudah
+    dipindai di sana, dan yang menjadi bagian tugas yang belum selesai diambil. Dulu setiap tugas menyebut semua roll pesanannya."""
+    tugas = await db.wms_tasks.find({"order_id": task.get("order_id"), "flow_type": "outbound", "product_id": task.get("product_id"),
+                                     "warehouse_id": task.get("warehouse_id"), "status": {"$ne": "cancelled"}, "id": {"$ne": task["id"]}},
+                                    {"_id": 0, "allocation_id": 1, "quantity": 1, "picked_qty": 1, "scan_log": 1}).to_list(200)
+    if not tugas:
+        return set()
+    so = await db.sales_orders.find_one({"id": task.get("order_id")}, {"_id": 0, "allocations.id": 1, "allocations.rolls.roll_id": 1}) or {}
+    bagian = {a.get("id"): {r.get("roll_id") for r in a.get("rolls") or []} for a in so.get("allocations") or []}
+    dipindai = {e["roll_id"] for t in tugas for e in t.get("scan_log") or [] if e.get("scan_type") == "pick" and e.get("roll_id")}
+    dijatah = {r for t in tugas if float(t.get("quantity") or 0) - float(t.get("picked_qty") or 0) > 0.01
+               for r in bagian.get(t.get("allocation_id")) or ()}
+    return (dipindai | (dijatah - set(bagian.get(task.get("allocation_id")) or ()))) - picked
+
+
 @router.get("/outbound/tasks/{task_id}/pick-list")
 async def task_pick_list(task_id: str, request: Request) -> Dict[str, Any]:
     """Cek UI UAT v3 (2026-10-21) — roll yang HARUS diambil untuk tugas ini (dulu layar Barang Keluar hanya punya kolom
@@ -140,11 +156,15 @@ async def task_pick_list(task_id: str, request: Request) -> Dict[str, Any]:
          "warehouse_id": task.get("warehouse_id"), "status": {"$nin": ["delivered", "in_transit_sales", "cancelled"]}},
         {"_id": 0, "id": 1, "roll_no": 1, "lot": 1, "bin_id": 1, "bin_code": 1, "location_code": 1, "length_remaining": 1,
          "unit": 1, "status": 1}).sort("roll_no", 1).to_list(500)
+    lain = await _roll_tugas_lain(task, picked)
+    rolls = [r for r in rolls if r["id"] not in lain]
+    from services.roll_ditolak_pesanan import tanda_banyak   # G3-C — roll pesanan ini yang ditolak MD Quality/QC
+    ditolak = await tanda_banyak(r["id"] for r in rolls)
     from services.roll_service import pending_cuts
     cuts = [c for c in await pending_cuts(task.get("order_id"))
             if c["product_id"] == task.get("product_id") and c["warehouse_id"] == task.get("warehouse_id")]
     return {"task_id": task_id, "order_id": task.get("order_id"), "unit": task.get("unit") or "",
-            "rolls": [{**r, "picked": r["id"] in picked} for r in rolls],
+            "rolls": [{**r, "picked": r["id"] in picked, "ditolak": ditolak.get(r["id"])} for r in rolls],
             "pending_cuts": [{"roll_no": c["roll_no"], "lot": c.get("lot", ""), "qty": c["qty"]} for c in cuts]}
 
 
@@ -208,6 +228,12 @@ async def _resolve_pick_roll(task: Dict[str, Any], code: str, bin_id: str, lot: 
         raise HTTPException(status_code=400, detail=(
             f"Roll {roll.get('roll_no') or code} panjangnya {rlen:g} — ambil roll UTUH. Mengambil sebagian roll sama "
             "dengan memotong: pakai reservasi potong (Antrean Potong) lalu ambil roll anaknya."))
+    from services.roll_ditolak_pesanan import tanda   # G3-C
+    t = tanda(roll, task.get("order_id") or "")
+    if t and not t["izin"]:
+        raise HTTPException(status_code=409, detail=(
+            f"Roll {roll.get('roll_no') or code}: {t['label']}. Jangan diambil. Tekan Ganti roll, atau minta orang yang berizin "
+            "mengizinkannya dikirim."))
     already = {e.get("roll_id") for e in task.get("scan_log") or [] if e.get("scan_type") == "pick"}
     if roll["id"] in already:
         raise HTTPException(status_code=409, detail=f"Roll {roll.get('roll_no') or code} sudah dipindai di tugas ini.")
@@ -536,6 +562,39 @@ async def _gudang_muat(ctx: Any, warehouse_id: Optional[str] = None, session_id:
     if len(kerja) > 1 and not sesi:
         raise HTTPException(status_code=400, detail="Barang pesanan ini ada di beberapa gudang Anda. Pilih gudang muatnya dulu.")
     return kerja[0] if not sesi else None
+
+
+async def _roll_pesanan(order_id: str, roll_id: str, request: Request, aksi: str) -> None:
+    """Pagar dua tindakan di bawah: pesanannya boleh dibuka pembaca, rollnya di gudang tempat kerjanya."""
+    ctx = await entity_ctx(request)
+    so = await db.sales_orders.find_one({"id": order_id}, proyeksi_pagar("sales_orders", "number"))
+    roll = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0, "warehouse_id": 1})
+    if not so or not roll:
+        raise HTTPException(status_code=404, detail="Pesanan atau rollnya tidak ditemukan.")
+    await pastikan_akses(so, "sales_orders", ctx)
+    await _gudang_muat(ctx, roll.get("warehouse_id"), order_id=order_id, aksi=aksi)
+
+
+@router.post("/outbound/so/{order_id}/roll/{roll_id}/ganti")
+async def ganti_roll_ditolak(order_id: str, roll_id: str, request: Request) -> Dict[str, Any]:
+    """G3-C — roll yang sudah disiapkan lalu ditolak MD Quality/QC keluar dari pesanan; bagiannya diisi roll lain atau Pending."""
+    actor = await require_permission(request, "wms", "update")
+    await _roll_pesanan(order_id, roll_id, request, "mengganti roll di gudang ini")
+    from services import roll_ditolak_pesanan as _rdt
+    hasil = await _rdt.ganti(order_id, roll_id, actor)
+    await audit(actor["name"], "roll_ditolak_diganti", "sales_order", order_id,
+                {k: hasil.get(k) for k in ("roll_no", "qty", "unit", "tanda", "ganti", "pending")})
+    return hasil
+
+
+@router.post("/outbound/so/{order_id}/roll/{roll_id}/izin-kirim")
+async def izinkan_roll_ditolak(order_id: str, roll_id: str, payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
+    """G3-C — roll bertahanan boleh dikirim dengan alasan. Izinnya sama dengan melepas tahanan MD Quality (`boleh_lepas_mutu`)."""
+    from dependencies import current_user
+    from services import roll_ditolak_pesanan as _rdt
+    actor = await current_user(request)
+    await _roll_pesanan(order_id, roll_id, request, "mengizinkan roll di gudang ini dikirim")
+    return await _rdt.izinkan(order_id, roll_id, str((payload or {}).get("reason") or ""), actor)
 
 
 @router.post("/outbound/so/{order_id}/loading-check/start")

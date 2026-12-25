@@ -1,6 +1,7 @@
 {
  "_catatan": "G5-B — pintu yang mengubah roll bebas tanpa memanggil `hak_roll` sendiri, beserta alasannya. `diteruskan`: mesin di dalam; setiap pemanggilnya ikut diperiksa.",
  "diteruskan": {
+  "services/repair_order_service.py::_ganti_barang": "Celup ulang ke barang lain: rollnya sedang di perbaikan (bukan stok bebas), hasilnya diberitahukan pemanggil lewat `hak_roll.sesudah_fakta`.",
   "services/roll_service.py::_reserve_length": "Mesin pencadangan panjang: `sisakan` dari pemanggil ikut di saringan tulisannya.",
   "services/roll_service.py::_reserve_single_roll": "Mesin pencadangan satu roll utuh: rollnya sudah disaring pemanggil lewat `hak_roll`.",
   "services/roll_service.py::_split_roll": "Mesin belah roll: panjangnya sudah disaring pemanggil lewat `hak_roll`.",
