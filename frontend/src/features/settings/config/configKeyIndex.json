@@ -3113,6 +3113,10 @@
    "penjualan",
    "ongkir"
   ],
+  "logistik.sopir_hanya_tugasnya": [
+   "stok",
+   "kerja-gudang"
+  ],
   "finance.potong_uang_muka_pemasok": [
    "pembelian",
    "uang-muka-pemasok"

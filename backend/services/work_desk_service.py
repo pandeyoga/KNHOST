@@ -24,6 +24,7 @@ DUA MEJA, SESUAI KEPUTUSAN PEMILIK (E8.10b#2)
 Tiap baris membawa: konteks pelanggan · nilai · **umur (hari)** · tindakan tunggal.
 Umur dipakai sebagai isyarat SLA: makin tua, makin merah di layar.
 """
+import asyncio
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
@@ -156,7 +157,7 @@ def _queue(qid: str, label: str, hint: str, rows: List[Dict[str, Any]], *,
         rows = [{**r, "value": 0.0} for r in rows]
     total_value = (round(sum(r["value"] or 0 for r in rows), 2) if total else None)
     oldest = max([r["age_days"] for r in rows], default=0)
-    rows = rows[:ROW_LIMIT]
+    rows = [r for r in rows if not r.get("_hitung")][:ROW_LIMIT]   # G5-D — baris `_hitung` tanpa rincian, hanya ikut dihitung di atas
     return {
         "id": qid, "label": label, "hint": hint, "owner": owner,
         # `count`/`total_value` = SELURUH antrean; `shown` = baris yang dikirim (dibatasi ROW_LIMIT, tertua dulu).
@@ -269,9 +270,10 @@ def _so_extra(o: Dict[str, Any]) -> Dict[str, Any]:
 
 
 async def _orders(scope: Dict[str, Any], statuses, *, verified: Optional[bool] = None,
-                  saring: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+                  saring: Optional[Dict[str, Any]] = None, kolom: Optional[tuple] = None) -> List[Dict[str, Any]]:
+    """`kolom` (G5-D) = hanya kolom ini yang dibaca, untuk antrean yang dihitung semuanya tetapi tampil sebagian."""
     flt = _q(scope, {"status": {"$in": list(statuses)}, "order_type": {"$ne": "sample"}, **(saring or {})})
-    rows = await db.sales_orders.find(flt, {
+    rows = await db.sales_orders.find(flt, {"_id": 0, **{k: 1 for k in kolom}} if kolom else {
         "_id": 0, "id": 1, "number": 1, "customer_name": 1, "customer_city": 1,
         "grand_total": 1, "total_amount": 1, "created_at": 1, "status": 1, "stage": 1,
         "sales_name": 1, "verification": 1, "entity_id": 1, "is_pkp": 1, "ppn_amount": 1,
@@ -634,15 +636,31 @@ async def opname_kas_queue(entity_ids: List[str]) -> Dict[str, Any]:
         opk_rows, action_label="Opname", owner="finance", value_label="Saldo buku")
 
 
-async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
-                       entity_ids: List[str], perms: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """`perms` (izin pelaku) — G2-C2 (12-IZ-01/02): antrean disaring di server menurut tabel `desk_queue_access`;
-    angka ringkasan (`ap_overdue`, `advance_liability`) hanya bila antrean sumbernya terlihat. `None` = tanpa saringan."""
-    queues: List[Dict[str, Any]] = []
+async def _pt_faktur_per_pesanan(scope: Dict[str, Any], entity_ids: List[str], value_of: Any) -> Optional[Dict[str, Any]]:
+    """G5-D — cakupan antrean "Siap terbitkan Faktur Pajak": PT di `entity_ids` yang fakturnya terbit per pesanan
+    (`tax.pemicu_faktur`) dan punya pesanan ber-PPN. None = tidak ada."""
+    pt, batas = [], (scope or {}).get("entity_id")
+    boleh = {batas} if isinstance(batas, str) else set((batas or {}).get("$in") or entity_ids or [])
+    for eid in [e for e in entity_ids or [] if e in boleh]:   # `entity_ids` bisa lebih luas dari cakupan pesanan (orang gudang)
+        if await db.sales_orders.find_one({"entity_id": eid, "ppn_amount": {"$gt": 0}}, {"_id": 0, "id": 1}) and \
+                str(await value_of("tax.pemicu_faktur", {"entity_id": eid})) == "pesanan":
+            pt.append(eid)
+    return {**scope, "entity_id": {"$in": pt}} if pt else None
 
+
+# G5-D — Meja Keuangan dibaca per bagian yang saling bebas, bersamaan (`finance_desk`): dulu ±90 bacaan antre satu per satu.
+async def _keu_pajak(scope: Dict[str, Any], entity_ids: List[str]) -> List[Dict[str, Any]]:
+    queues: List[Dict[str, Any]] = []
     # 1 — siap terbitkan Faktur Pajak: pesanan layak pajak yang belum ber-faktur aktif
-    # G5-D — syarat ber-PPN disaring di database (dulu semua pesanan yang pernah dikonfirmasi dimuat lalu dibuang di sini)
-    layak = await _orders(scope, STATUS_PAJAK_LAYAK, saring={"is_pkp": {"$ne": False}, "ppn_amount": {"$gt": 0}})
+    # TX-T2 (K-32) — PT berpemicu `surat_jalan` tidak menerbitkan per pesanan (draf lahir per surat jalan di Faktur
+    # Keluaran); tombol "Terbitkan" di sini akan ditolak 409, jadi pesanannya tidak masuk antrean ini.
+    # G5-D — PT itu dan PT tanpa pesanan ber-PPN tidak dibaca sama sekali; dari PT lain semua pesanannya dihitung dengan kolom
+    # seperlunya, rincian barisnya (toko, NPWP, nilai pajak) hanya untuk yang tampil.
+    from services.config_resolver import value_of
+    lingkup_pajak = await _pt_faktur_per_pesanan(scope, entity_ids, value_of)
+    ber_ppn = {"is_pkp": {"$ne": False}, "ppn_amount": {"$gt": 0}}
+    layak = await _orders(lingkup_pajak, STATUS_PAJAK_LAYAK, saring=ber_ppn, kolom=(
+        "id", "created_at", "grand_total", "total_amount")) if lingkup_pajak is not None else []
     ids = [o["id"] for o in layak]
     ber_faktur = set()
     if ids:
@@ -650,15 +668,10 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
                 {"order_id": {"$in": ids}, "status": {"$ne": "batal"}, "trigger": {"$ne": "ongkir"}},
                 {"_id": 0, "order_id": 1}):
             ber_faktur.add(f["order_id"])
-    # TX-T2 (K-32) — PT berpemicu `surat_jalan` tidak menerbitkan per pesanan (draf lahir per surat jalan di Faktur
-    # Keluaran); tombol "Terbitkan" di sini akan ditolak 409, jadi pesanannya tidak masuk antrean ini.
-    from services.config_resolver import value_of
-    pemicu: Dict[str, str] = {}
-    for eid in {o.get("entity_id") or "" for o in layak}:
-        pemicu[eid] = str(await value_of("tax.pemicu_faktur", {"entity_id": eid}))
-    kandidat = [o for o in layak
-                if o.get("is_pkp") is not False and float(o.get("ppn_amount") or 0) > 0
-                and o["id"] not in ber_faktur and pemicu.get(o.get("entity_id") or "") == "pesanan"]
+    semua_kandidat = [o for o in layak if o["id"] not in ber_faktur]
+    tampil = [o["id"] for o in semua_kandidat[:ROW_LIMIT]]
+    rinci = {o["id"]: o for o in await _orders({"id": {"$in": tampil}}, STATUS_PAJAK_LAYAK)} if tampil else {}
+    kandidat = [rinci[i] for i in tampil if i in rinci]
     npwp_of: Dict[str, str] = {}
     cids = list({o.get("customer_id") for o in kandidat if o.get("customer_id")})
     if cids:
@@ -676,9 +689,15 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
               extra={"ppn_amount": float(o.get("ppn_amount") or 0),
                      "dpp": (float(o["dpp"]) if o.get("dpp") is not None else None),
                      "customer_id": o.get("customer_id") or "", "customer_npwp": npwp_of.get(o.get("customer_id") or "", "")},
-              entity_id=o.get("entity_id", "")) for o in kandidat],
+              entity_id=o.get("entity_id", "")) for o in kandidat]
+        # sisanya hanya ikut jumlah, nilai, dan umur tertua (`_queue` mengirim paling banyak ROW_LIMIT baris)
+        + [{"_hitung": True, "value": round(_doc_total(o), 2), "age_days": _age_days(o.get("created_at"))} for o in semua_kandidat[ROW_LIMIT:]],
         action_label="Terbitkan", owner="finance", value_label=TOTAL_LABEL))
+    return queues
 
+
+async def _keu_uang_masuk(actor: Dict[str, Any], scope: Dict[str, Any], entity_ids: List[str]) -> tuple:
+    queues: List[Dict[str, Any]] = []
     # 2 & 5 — uang masuk perlu dicatat + jatuh tempo (dari pengingat penagihan)
     from services.customer_service import collection_reminders
     tagih = await collection_reminders(actor, days_ahead=await jendela_tagih(),
@@ -725,11 +744,15 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
                      **({"tunai_belum_dicatat": True} if r.get("cash_unrecorded") else {})},
               entity_id=r.get("entity_id", "")) for r in tagih],
         action_label="Catat kwitansi", owner="finance"))
+    return queues, tagih
 
+
+async def _keu_bayar_sebelum_kirim(actor: Dict[str, Any], scope: Dict[str, Any]) -> List[Dict[str, Any]]:
+    queues: List[Dict[str, Any]] = []
     # 2b — cek UI UAT v3 (S2): SO bertermin CBD/DP yang TERTAHAN menunggu bayar (F-10). Sejak F-16 SO yang belum
     # dikirim tidak punya jatuh tempo → tidak masuk "Uang masuk"; tanpa antrean ini Finance tak punya pintu mencatat
     # pembayaran sebelum kirim.
-    from services import dispatch_payment_gate as _gate
+    from services import dispatch_payment_gate as _gate, sales_ownership as _own
     from core_utils import rupiah   # (impor lokal: nama ini juga diimpor lokal di bawah — hindari UnboundLocalError)
     cand = await db.sales_orders.find(
         _own.apply_scope({**_ent_q(scope), "status": {"$in": ["reserved", "waiting_approval", "approved", "confirmed",
@@ -756,7 +779,11 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
               action="Catat kwitansi", action_kind="receipt",
               extra={"order_id": o["id"], "row_key": o["id"]}, entity_id=o.get("entity_id", "")) for o, h in tahan],
         action_label="Catat kwitansi", owner="finance"))
+    return queues
 
+
+async def _keu_laporan_bayar(actor: Dict[str, Any], scope: Dict[str, Any]) -> List[Dict[str, Any]]:
+    queues: List[Dict[str, Any]] = []
     # 2c — LB-T4 (ketetapan R2): laporan bayar CBD/DP menunggu keputusan Finance (Terima → kwitansi otomatis; Tolak →
     # alasan). Antrean pintu `POST /payment-reports/{id}/terima|tolak` (terdaftar di `verify_approval_queues`).
     # `memproses` ikut tampil: laporan yang tertinggal di tengah Terima bisa dicoba lagi (klaim basi diambil alih) —
@@ -845,7 +872,11 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
             "Mutasi bank berkode bayar yang belum bisa menjadi kwitansi otomatis. Baca alasannya, lalu Catat kwitansi "
             "dari mutasi atau buka Rekonsiliasi.",
             baris_kartu, action_label="Catat kwitansi", owner="finance"))
+    return queues
 
+
+async def _keu_selisih_denda(scope: Dict[str, Any], entity_ids: List[str]) -> List[Dict[str, Any]]:
+    queues: List[Dict[str, Any]] = []
     # 3 — selisih bayar (lebih/kurang bayar) dalam batas kewenangan Finance
     from services import payment_variance_service as pvs
     ent_scope: Any = scope.get("entity_id") if isinstance(scope, dict) else ""
@@ -883,7 +914,11 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
               extra={"doc_type": d.get("doc_type", ""), "doc_id": d.get("doc_id", "")})
          for d in map(safe_doc, denda)],
         action_label="Terbitkan", owner="finance"))
+    return queues
 
+
+def _keu_jatuh_tempo(tagih: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    queues: List[Dict[str, Any]] = []
     lewat = [r for r in tagih if r.get("overdue")]
     queues.append(_queue(
         "jatuh_tempo", "Jatuh tempo (sudah lewat)",
@@ -899,7 +934,11 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
               extra={"customer_id": r.get("customer_id", ""), "order_id": r.get("order_id"),
                      "reminded": bool(r.get("reminded"))}, entity_id=r.get("entity_id", "")) for r in lewat],
         action_label="Tagih", owner="finance"))
+    return queues
 
+
+async def _keu_hutang(scope: Dict[str, Any], entity_ids: List[str], perms: Optional[Dict[str, Any]]) -> tuple:
+    queues: List[Dict[str, Any]] = []
     # 6 — HUTANG jatuh tempo (PB-01 lanjutan): PO ber-`payment_due_date` (turun dari termin
     # kontrak/supplier) yang belum lunas, lewat atau ≤ n hari lagi (`notif.ap_due_soon_days` PT, bawaan 7; G2-D) —
     # lencana merah bila lewat.
@@ -981,7 +1020,11 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         "Tagihan pemasok (dengan atau tanpa PO) dan PO yang belum ditagih, belum lunas, lewat / ≤7 hari menuju jatuh "
         "tempo bayar.",
         hutang_rows, action_label="Bayar", owner="finance"))
+    return queues, hutang_rows
 
+
+async def _keu_tagihan_biaya(scope: Dict[str, Any]) -> List[Dict[str, Any]]:
+    queues: List[Dict[str, Any]] = []
     # 6b — G4-C T9 (VB-2): tagihan BIAYA pemasok non-produk yang menunggu orang kedua (di atas batas satu orang,
     # `kontrol.tagihan_biaya.*`). Antrean sendiri (izin `expense_bill.approve` + `.view`, `desk_queue_access`); tagihan
     # pemasok produk menunggu ACC tetap di papan `/home/finance` (`vendor_bill`).
@@ -1011,7 +1054,11 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
               action="Buka", action_kind="open", entity_id=b.get("entity_id", ""),
               extra={"supplier_id": b.get("supplier_id", ""), "bill_id": b["id"]}) for b in biaya_tunggu],
         action_label="Buka", owner="finance"))
+    return queues
 
+
+async def _keu_uang_muka(scope: Dict[str, Any]) -> tuple:
+    queues: List[Dict[str, Any]] = []
     # 7 — KEB-PDPT: uang muka pesanan yang BELUM dikirim. Kebijakan: kas ini kewajiban
     # (2-1400) sampai barang keluar. Pesanan historis yang pendapatannya sudah diakui
     # sebelum kebijakan berlaku ditandai "diakui (historis)" — putuskan per kasus.
@@ -1049,7 +1096,11 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         "Kas sudah masuk, barang belum keluar: kewajiban sampai dikirim. Lencana merah = "
         "pendapatan historis yang diakui sebelum kebijakan baru.",
         um_rows, action_label="Buka", owner="finance"))
+    return queues, um_rows
 
+
+async def _keu_nota_sample_retur(scope: Dict[str, Any]) -> List[Dict[str, Any]]:
+    queues: List[Dict[str, Any]] = []
     # Keputusan owner 2026-10-21 — nota kredit batal item OD pada SO terbit menunggu tinjauan Finance.
     from core_utils import rupiah
     pend = await db.credit_notes.find({**_ent_q(scope), "source": "od_item_cancel", "status": "pending_finance"},
@@ -1100,7 +1151,11 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
               value=sr_val.get(r["id"], 0.0), age_days=_age_days(r.get("updated_at") or r.get("created_at")), at=r.get("updated_at") or r.get("created_at"),
               badge="selesai QC", action="Putuskan", action_kind="open", entity_id=r.get("entity_id", "")) for r in sr],
         action_label="Putuskan", owner="finance"))
+    return queues
 
+
+async def _keu_retur_opname_lpj(entity_ids: List[str]) -> List[Dict[str, Any]]:
+    queues: List[Dict[str, Any]] = []
     # RQC-T10 — retur alur qc2 (spec §5.5(3)/(7), P7/P9): uang pelanggan menunggu Finance, ongkir perlu ditagih, draf klaim
     from services import return_qc2_desk as _rqd
     queues.append(_queue("retur_qc2_proses_uang", "Retur disetujui — proses uang pelanggan", _rqd.HINT_UANG,
@@ -1134,6 +1189,18 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         "Uang muka karyawan yang sudah cair tetapi LPJ-nya belum diajukan sampai tenggat (diatur di Pengaturan › Bank & "
         "uang yang nyangkut › Uang muka karyawan (PD) & LPJ). Ingatkan pemegangnya.",
         lpj_rows, action_label="Buka", owner="finance", value_label="Nominal"))
+    return queues
+
+
+async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
+                       entity_ids: List[str], perms: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """`perms` (izin pelaku) — G2-C2 (12-IZ-01/02): antrean disaring di server menurut tabel `desk_queue_access`;
+    angka ringkasan (`ap_overdue`, `advance_liability`) hanya bila antrean sumbernya terlihat. `None` = tanpa saringan."""
+    pajak, (masuk, tagih), tahan, lapor, selisih, (hutang, hutang_rows), biaya, (muka, um_rows), nota, lain = await asyncio.gather(
+        _keu_pajak(scope, entity_ids), _keu_uang_masuk(actor, scope, entity_ids), _keu_bayar_sebelum_kirim(actor, scope),
+        _keu_laporan_bayar(actor, scope), _keu_selisih_denda(scope, entity_ids), _keu_hutang(scope, entity_ids, perms),
+        _keu_tagihan_biaya(scope), _keu_uang_muka(scope), _keu_nota_sample_retur(scope), _keu_retur_opname_lpj(entity_ids))
+    queues = [*pajak, *masuk, *tahan, *lapor, *selisih, *_keu_jatuh_tempo(tagih), *hutang, *biaya, *muka, *nota, *lain]
 
     if perms is not None:
         from services import desk_queue_access as _dqa

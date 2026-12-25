@@ -142,10 +142,10 @@ export default function DispatchDashboard({ params, refreshKey, canManage, canUp
           <p className="text-[12px] font-bold flex items-center gap-1.5"><KeyRound size={14} className="text-[#6B219A]" /> Menunggu diambil pelanggan <span className="tabular-nums text-[#6B6B73] font-semibold">({pickups.length})</span></p>
           {!pickups.length ? <p className="text-[11.5px] text-[#9A9BA3] mt-2">Tidak ada barang menunggu diambil.</p> : (
             <div className="mt-2 divide-y divide-[#F0F1F3] max-h-[200px] overflow-auto">
-              {pickups.map((r) => (
+              {pickups.map((r) => ({ ...r, urus: canUpdate && r.boleh_diurus !== false })).map((r) => (
                 <div key={r.id} className="flex items-center gap-2 py-1.5 text-[11.5px]" data-testid={`dispatch-pickup-${r.id}`}>
                   <span className="min-w-0 truncate"><b>{r.order_number}</b> · {r.customer_name}{r.pickup_date ? ` · tgl ${r.pickup_date}` : ""}</span>
-                  <button data-testid={`dispatch-handover-${r.id}`} className={`${canUpdate ? BTN_ACT : BTN_VIEW} !py-1 !px-2.5 !text-[11px] ml-auto shrink-0`} onClick={() => onOpen(r.id)}>{canUpdate ? "Serah terima" : "Lihat"}</button>
+                  <button data-testid={`dispatch-handover-${r.id}`} className={`${r.urus ? BTN_ACT : BTN_VIEW} !py-1 !px-2.5 !text-[11px] ml-auto shrink-0`} onClick={() => onOpen(r.id)}>{r.urus ? "Serah terima" : "Lihat"}</button>
                 </div>
               ))}
             </div>

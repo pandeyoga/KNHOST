@@ -9,6 +9,8 @@
  *    stok gudang tetap; bukan masuk/keluar), saldo akhir (qty & roll), dalam perjalanan, selisih buku. Klik baris →
  *    Kartu Stok (`StockCardPanel`) segmen itu.
  *  · Peringatan server (`SELISIH_BUKU`, `JENIS_TAK_DIKENAL`, …) tampil sebagai pita — angka tidak disembunyikan.
+ *    G5-D: ringkasan dimuat per halaman menurut SKU ("Muat berikutnya" = `sesudah`), pemeriksaan seluruh buku (jumlah baris,
+ *    selisih, jenis tak dikenal) dibaca SESUDAH halaman pertama tampil; berkas Excel tetap berisi semua baris.
  *  · Rincian berhalaman di server ("Muat berikutnya" = `skip`), terbaru dulu: waktu, jenis, dokumen (pratinjau), roll,
  *    lot, qty bertanda, asal → tujuan, pelaku. Unduh: Excel ringkasan (server) dan Unduh ▾ rincian (Pusat Export).
  * Semua angka & tanda dari server (`movement_report_service`) — layar tidak menjumlah mutasi sendiri.
@@ -40,7 +42,10 @@ import ProductSelect from "../../../components/ProductSelect";
 const PAGE = 50;
 const MAX_LIMIT = 200;      // = batas `limit` server per permintaan
 const MAX_RELOAD = 2000;    // muat ulang diam: baris "Muat berikutnya" yang sudah tampil dipertahankan s.d. batas ini
+const RINGKAS = 25;         // baris ringkasan per halaman
+const RINGKAS_MAX = 500;    // = batas `baris` server per permintaan
 const ROWS_URL = `${API}/inventory/movement-report/rows`;
+const SUMMARY_URL = `${API}/inventory/movement-report/summary`;
 
 /** Rincian `jumlah` baris teratas — dipecah per `MAX_LIMIT` (batas server), digabung tanpa baris ganda. */
 async function muatBaris(params, jumlah) {
@@ -99,7 +104,7 @@ function saveBlob(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function SummaryTable({ data, loading, error, onRetry, per, selected, onSelect }) {
+function SummaryTable({ data, jumlah, loading, error, onRetry, per, selected, onSelect, onMore, moreBusy }) {
   const rows = data?.rows || [];
   const kind = listStateKind({ loading, error, count: rows.length });
   const cols = 10 + (per === "gudang" || per === "lot" ? 1 : 0);
@@ -161,6 +166,14 @@ function SummaryTable({ data, loading, error, onRetry, per, selected, onSelect }
           })}
         </tbody>
       </table>
+      {data?.lanjut && rows.length > 0 && (
+        <div className="border-t border-kn-divider p-2 text-center">
+          <button type="button" className="secondary-button btn-sm" data-testid="mutasi-ringkasan-berikutnya"
+            disabled={moreBusy} onClick={onMore}>
+            {moreBusy ? "Memuat…" : `Muat berikutnya (${formatQty(rows.length)}${jumlah === null ? "" : ` dari ${formatQty(jumlah)}`})`}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -256,15 +269,18 @@ export default function MovementReport({ warehouseId = "", search = "", perms = 
   const [summary, setSummary] = useState(null);
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);          // galat MUAT (keadaan tabel)
+  const [periksa, setPeriksa] = useState(null);      // jumlah baris & peringatan seluruh buku — menyusul
+  const [loading, setLoading] = useState({ ringkas: true, rincian: true });
+  const [error, setError] = useState({});            // galat MUAT per tabel
   const [actionError, setActionError] = useState(""); // galat aksi (muat berikutnya, unduh)
-  const [moreBusy, setMoreBusy] = useState(false);
+  const [moreBusy, setMoreBusy] = useState("");      // "ringkas" | "rincian" yang sedang memuat halaman berikutnya
   const [xlsxBusy, setXlsxBusy] = useState(false);
   const [selected, setSelected] = useState(null);
   const [rowWarnings, setRowWarnings] = useState([]);   // peringatan rincian (mis. kata cari terpotong batas)
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
+  const summaryRef = useRef(summary);
+  summaryRef.current = summary;
   const { types } = useMovementTypes();
   const typeOptions = useMemo(() => movementTypeOptions(types), [types]);
   const turn = useLoadTurn();
@@ -288,45 +304,60 @@ export default function MovementReport({ warehouseId = "", search = "", perms = 
 
   const load = useCallback(async (opts) => {
     const t = turn(opts);
-    if (!t.quiet) setLoading(true);
+    if (!t.quiet) { setLoading({ ringkas: true, rincian: true }); setPeriksa(null); }
+    // Tiap tabel tampil begitu jawabannya tiba. Muat ulang diam mempertahankan baris "Muat berikutnya" yang sudah tampil
+    // (pola `liveLimit`), dipecah per batas server; muat biasa (saringan baru) = halaman pertama.
+    const isi = async (bagian, janji, pasang) => {
+      try {
+        const d = await janji;
+        if (!t.current()) return;
+        pasang(d);
+        setError((e) => ({ ...e, [bagian]: null }));
+      } catch (e) {
+        if (t.current() && !t.quiet) setError((x) => ({ ...x, [bagian]: e }));
+      }
+      if (t.current()) setLoading((v) => ({ ...v, [bagian]: false }));
+    };
+    const { limit = PAGE } = t.quiet ? liveLimit(rowsRef.current.length, PAGE, MAX_RELOAD) : {};
+    const { limit: jml = RINGKAS } = t.quiet ? liveLimit(summaryRef.current?.rows?.length, RINGKAS, RINGKAS_MAX) : {};
+    await Promise.all([
+      isi("ringkas", axios.get(SUMMARY_URL, { params: { ...base, per, bagian: "baris", baris: jml } }), (r) => setSummary(r.data)),
+      isi("rincian", muatBaris(base, limit), (r) => { setRows(r.rows); setTotal(r.total); setRowWarnings(r.peringatan); }),
+    ]);
+    if (!t.end()) return;
     try {
-      // Muat ulang diam mempertahankan baris "Muat berikutnya" yang sudah tampil (pola `liveLimit`), dipecah per batas
-      // server; muat biasa (saringan baru) = halaman pertama.
-      const { limit = PAGE } = t.quiet ? liveLimit(rowsRef.current.length, PAGE, MAX_RELOAD) : {};
-      const [s, r] = await Promise.all([
-        axios.get(`${API}/inventory/movement-report/summary`, { params: { ...base, per } }),
-        muatBaris(base, limit),
-      ]);
-      if (!t.current()) return;
-      setSummary(s.data);
-      setRows(r.rows);
-      setTotal(r.total);
-      setRowWarnings(r.peringatan);
-      setError(null);
-    } catch (e) {
-      if (t.current() && !t.quiet) setError(e);
-    } finally {
-      if (t.end()) setLoading(false);
-    }
+      const r = await axios.get(`${API}/inventory/movement-report/check`, { params: { ...base, per } });
+      if (t.current()) setPeriksa(r.data);
+    } catch (e) { if (t.current() && !t.quiet) setPeriksa({ peringatan: [{ kode: "PERIKSA", teks: apiErrorText(e, "Pemeriksaan selisih buku belum bisa dimuat.") }] }); }
   }, [base, per, turn]);
 
   useEffect(() => { load(); }, [load, refreshKey]);
   useLive(LIVE_TOPICS_WMS.stock, (o) => load(o), { anyEntity: true, minIntervalMs: LIVE_HEAVY_MIN_MS });
 
+  const loadMoreRingkas = async () => {
+    const lama = summary;
+    setMoreBusy("ringkas");
+    try {
+      const r = await axios.get(SUMMARY_URL, { params: { ...base, per, bagian: "baris", baris: RINGKAS, sesudah: lama.lanjut } });
+      // Saringan atau data berganti selagi memuat → halaman ini milik ringkasan lama, tidak digabung.
+      setSummary((kini) => (kini === lama ? { ...lama, rows: [...lama.rows, ...(r.data?.rows || [])], lanjut: r.data?.lanjut || "" } : kini));
+    } catch (e) { setActionError(apiErrorText(e, "Gagal memuat ringkasan berikutnya.")); } finally { setMoreBusy(""); }
+  };
+
   const loadMore = async () => {
-    setMoreBusy(true);
+    setMoreBusy("rincian");
     try {
       const r = await axios.get(ROWS_URL, { params: { ...base, skip: rows.length, limit: PAGE } });
       const seen = new Set(rows.map((m) => m.id));
       setRows([...rows, ...(r.data?.rows || []).filter((m) => !seen.has(m.id))]);
       setTotal(Number(r.data?.total) || 0);
-    } catch (e) { setActionError(apiErrorText(e, "Gagal memuat mutasi berikutnya.")); } finally { setMoreBusy(false); }
+    } catch (e) { setActionError(apiErrorText(e, "Gagal memuat mutasi berikutnya.")); } finally { setMoreBusy(""); }
   };
 
   const unduhRingkasan = async () => {
     setXlsxBusy(true);
     try {
-      const res = await axios.get(`${API}/inventory/movement-report/summary`, {
+      const res = await axios.get(SUMMARY_URL, {
         params: { ...base, per, format: "xlsx" }, responseType: "blob" });
       saveBlob(res.data, fileNameFromDisposition(res.headers?.["content-disposition"]) || `laporan-mutasi_${dari}_${sampai}.xlsx`);
     } catch (e) { setActionError(apiErrorText(e, "Gagal mengunduh ringkasan Excel.")); } finally { setXlsxBusy(false); }
@@ -335,7 +366,7 @@ export default function MovementReport({ warehouseId = "", search = "", perms = 
   const filtered = Boolean(productId || lot.trim() || arah || jenis || cari || warehouseId);
   const resetFilters = () => { setProductId(""); setLot(""); setArah(""); setJenis(""); };
   // Pita peringatan: ringkasan (selisih buku, jenis asing, …) + rincian (kata cari terpotong) tanpa kembar.
-  const peringatan = [...(summary?.peringatan || []), ...rowWarnings]
+  const peringatan = [...(summary?.peringatan || []), ...(periksa?.peringatan || []), ...rowWarnings]
     .filter((p, i, all) => all.findIndex((x) => x.kode === p.kode && x.teks === p.teks) === i);
 
   return (
@@ -371,12 +402,13 @@ export default function MovementReport({ warehouseId = "", search = "", perms = 
 
       <div className="grid grid-cols-1 gap-3">
         <div className="flex min-w-0 flex-col gap-3">
-          <SummaryTable data={summary} loading={loading} error={error} onRetry={() => load()} per={summary?.per || per}
-            selected={selected} onSelect={(r) => setSelected(r)} />
+          <SummaryTable data={summary} jumlah={periksa?.jumlah ?? null} loading={loading.ringkas} error={error.ringkas}
+            onRetry={() => load()} per={summary?.per || per} selected={selected} onSelect={(r) => setSelected(r)}
+            onMore={loadMoreRingkas} moreBusy={moreBusy === "ringkas"} />
           <div className="kn-list-toolbar">
             <span className="text-fs-13 font-semibold text-kn-text">Rincian mutasi</span>
             <span className="text-fs-12 text-kn-text-2" data-testid="mutasi-rincian-total">
-              {loading && !total ? "Memuat…" : `${formatQty(total)} mutasi`}
+              {loading.rincian && !total ? "Memuat…" : `${formatQty(total)} mutasi`}
             </span>
             <ExportMenu dataset="inventory_movements" label="mutasi-persediaan" locationView testId="mutasi-export"
               filters={[warehouseId && ["warehouse_id", "eq", warehouseId], productId && ["product_id", "eq", productId],
@@ -385,8 +417,8 @@ export default function MovementReport({ warehouseId = "", search = "", perms = 
               unsupported={cari ? "Kata cari (nomor roll/dokumen) belum bisa diikuti berkas Excel — kosongkan kotak cari atau pakai CSV." : ""}
               legacyCsv={async () => downloadCsv(csvFilename("mutasi-persediaan", "page"), buildCsv(rows, CSV_COLUMNS))} />
           </div>
-          <RowsTable rows={rows} total={total} loading={loading} error={error} onRetry={() => load()}
-            filtered={filtered} onReset={resetFilters} onMore={loadMore} moreBusy={moreBusy} perms={perms} types={types} />
+          <RowsTable rows={rows} total={total} loading={loading.rincian} error={error.rincian} onRetry={() => load()}
+            filtered={filtered} onReset={resetFilters} onMore={loadMore} moreBusy={moreBusy === "rincian"} perms={perms} types={types} />
         </div>
         {selected && (
           <DetailModal onClose={() => setSelected(null)} size="md" label="Kartu stok" testId="stock-card">

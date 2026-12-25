@@ -307,11 +307,17 @@ async def test_PK32_U2_koreksi_melebihi_nilai_pesanan_ditolak(klien, kepala_admi
     so = BAG.get("u1")
     assert so, "lanjutan U1"
     sebelum = await db.credit_notes.count_documents({"order_id": so["id"]})
-    d, amd = await koreksi(klien, kepala_admin, dunia["h2"], so, 7_500, dunia["pid"])
-    assert d.status_code == 409, d.text
-    assert "melebihi nilai pesanan" in d.json()["detail"] and "Rp 1.050.000" in d.json()["detail"], d.text
+    # G6-B putaran 4 (keputusan: koreksi tidak berlaku untuk barang yang sudah diretur) — semua barangnya sudah diretur, jadi
+    # ditolak sejak diajukan; dulu baru ditolak batas nota saat disetujui. Batas notanya sendiri tetap dijaga di bawah.
+    r = await klien.post("/api/amendments", headers=kepala_admin, json={
+        "doc_type": "sales_order", "doc_id": so["id"], "reason_code": "price_correction", "note": "uji PK-32",
+        "changes": [{"product_id": dunia["pid"], "field": "price", "to": 7_500}]})
+    assert r.status_code == 400 and "sudah diretur semua" in r.json()["detail"], r.text
+    from services import credit_note_service as cns
+    with pytest.raises(cns.CreditNoteError) as e:
+        await cns.assert_cap(so, 50_000)
+    assert "melebihi nilai pesanan" in str(e.value) and "Rp 1.050.000" in str(e.value)
     assert await db.credit_notes.count_documents({"order_id": so["id"]}) == sebelum
-    assert (await db.doc_amendments.find_one({"id": amd}))["status"] == "pending_approval"
 
 
 # ═══ U3–U5 — pendapatan hanya dibalik sebesar yang sudah diakui (FX-14) ════════════════════════════════════════════

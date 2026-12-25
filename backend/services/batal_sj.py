@@ -159,6 +159,7 @@ async def lanjutkan(n: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
 async def _jalankan(n: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     from services import logistics_service as lg
     from services import niat as _niat
+    from services import perjalanan_service
     isi = n["isi"]
     order_id, nomor, ids = isi["order_id"], isi["shipment_no"], isi["shipment_ids"]
     baris = await db.shipments.find({"id": {"$in": ids}}, {"_id": 0}).to_list(None)
@@ -185,6 +186,7 @@ async def _jalankan(n: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     await recompute_so_status(order_id)
     await segarkan_pesanan(order_id)
     await _pesanan_khusus(order_id, nomor, actor)
+    await perjalanan_service.isi_gudang_sj(baris)
     await catat_di_pesanan(order_id, "sj_batal", nomor, f"{nomor}: {isi['alasan']}. Barangnya kembali ke gudang.", aktor=isi["oleh"])
     await _niat.tutup(n)
     return {"shipment_no": nomor, "order_id": order_id, "baris": len(baris), "qty": round(sum(float(s.get("qty") or 0) for s in baris), 2),

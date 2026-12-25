@@ -7,7 +7,6 @@ from typing import Any, Dict, List, Optional
 
 from db import db
 from core_utils import parse_decimal
-from pagination import search_pattern
 from services import contract_service as cs
 from services import interco_service as ics
 from services import pricelist_service as pls
@@ -79,7 +78,8 @@ async def missing(seller: str, buyer: str, q: str = "", only_stock: bool = True)
         flt["id"] = {"$in": list(stock)}
     term = (q or "").strip()
     if term:
-        flt["$or"] = [{"sku": {"$regex": search_pattern(term), "$options": "i"}}, {"name": {"$regex": search_pattern(term), "$options": "i"}}]
+        from services.cari_dokumen import kueri_barang
+        flt = await kueri_barang(term, flt)
     prods = await db.products.find(flt, {"_id": 0, "id": 1, "sku": 1, "name": 1, "base_unit": 1, "price": 1}) \
         .sort("sku", 1).to_list(None)
     todo = [p for p in prods if p["id"] not in priced]

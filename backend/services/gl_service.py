@@ -2260,9 +2260,10 @@ async def post_shipment_revenue(shipment: Dict[str, Any],
         rev = round(rev_total - done["revenue"], 2)
         ppn = round(ppn_total - done["ppn"], 2)
     else:
-        share = shipment_value_share(order, shipment)
-        rev = round(min(rev_total * share, rev_total - done["revenue"]), 2)
-        ppn = round(min(ppn_total * share, ppn_total - done["ppn"]), 2)
+        from services.koreksi_sesudah_retur import nilai_kirim   # G6-B putaran 4 — harga berlaku, bukan rata-rata sisa pesanan
+        share, pas = shipment_value_share(order, shipment), await nilai_kirim(order, shipment)
+        rev = round(min(pas["net"] if pas else rev_total * share, rev_total - done["revenue"]), 2)
+        ppn = round(min(pas["ppn"] if pas else ppn_total * share, ppn_total - done["ppn"]), 2)
     if rev <= EPS and ppn <= EPS:
         return None
     num, sj = order.get("number", oid), shipment.get("shipment_no", shid)
@@ -5976,7 +5977,8 @@ async def zero_cost_rolls(entity_ids: List[str], *, page: int = 1, page_size: in
     q_roll["$and"].append({"bs_nilai": {"$exists": False}})   # BSK — roll BS yang sengaja bernilai 0 (spec §6.2)
     cari = re.escape((q or "").strip())
     if cari:
-        pids = [p["id"] async for p in db.products.find({"name": {"$regex": cari, "$options": "i"}}, {"_id": 0, "id": 1})]
+        from services.cari_dokumen import id_barang
+        pids = await id_barang(q)
         q_roll["$and"].append({"$or": [{"roll_no": {"$regex": cari, "$options": "i"}}, {"product_id": {"$in": pids}}]})
     total_roll = await db.inventory_rolls.count_documents(q_roll)
     rows = await (db.inventory_rolls.find(q_roll, {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1,

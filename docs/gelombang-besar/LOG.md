@@ -228,6 +228,10 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 25 Des: roll yang selesai diperbaiki lepas dari tahanan QC dan gudang, tahanan MD Quality tetap; roll yang disisihkan untuk pelanggan tetap Tersedia sampai sisihannya lepas (G3-C putaran 4).
 - 25 Des: jadwal jemput retur hanya tampil di posisi, tidak dikabarkan ke sales; perkiraan tiba memakai pengaturan ekspedisi 3 hari dan antar gudang 1 hari (G4-B).
 - 25 Des: izin kredit dan bayar sample diputus lewat satu pintu, dan aturan "satu keputusan sekali jadi" ditegakkan di `pintu_status` saat berjalan (G2-C putaran 3).
+- 25 Des: roll yang ditolak MD Quality atau QC sesudah dipesan diganti roll lain bila belum disiapkan; bila sudah disiapkan, surat jalannya ditahan sampai rollnya diganti atau dikirim dengan alasan oleh orang berizin (G3-C putaran 5).
+- 25 Des: melepas reservasi sebagian bisa menunjuk pesanan tujuan (dengan alasan); tanpa pilihan, barangnya ke pesanan yang menunggu paling lama (G5-B putaran 6).
+- 25 Des: isian "HPP perkiraan" untuk barang yang belum punya harga pokok, hanya untuk penilaian persetujuan dan perkiraan laba; harga pokok nyata tetap tidak diisi tangan (G1-H putaran 7).
+- 25 Des: impor ke data yang sudah ada: kolom kosong atau tidak ada = tidak diubah, dan pratinjaunya menyebut nilai lama ke baru (G2-D putaran 3).
 
 ## Temuan di luar unit
 

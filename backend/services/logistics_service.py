@@ -855,6 +855,7 @@ async def ikut_rencana(delivery_id: str, shipment_ids: List[str], r: Dict[str, A
     upd: Dict[str, Any] = {"updated_at": now_iso(), "fulfillment_method": r["cara"]}
     if ambil:
         upd.update({"mode": "self_pickup", "destination": "", "pickup_date": r["tanggal"], "eta": r["tanggal"],
+                    **({"truk_gagal": doc["perjalanan_id"]} if doc.get("departed_at") and doc.get("perjalanan_id") else {}),
                     **({} if dulu else {"pickup_code": _gen_pickup_code(), "pickup_attempts": 0}),
                     **{k: "" for k in ("vehicle_id", "vehicle_plate", "driver_name", "driver_user_id", "courier_name", "ekspedisi_id",
                                        "service_level", "tracking_no", "perjalanan_id")}})
@@ -904,6 +905,8 @@ async def keluarkan_sj(delivery_id: str, shipment_ids: List[str], actor: Dict[st
                     "customer_name": "; ".join(dict.fromkeys(o.get("customer_name", "") for o in orders))})
     if not sisa:
         upd["status"] = "cancelled"
+    if doc.get("departed_at"):      # truknya sudah jalan: ongkirnya tetap bisa dicatat (`ongkir_service._dibawa`)
+        upd["sj_gagal"] = list(dict.fromkeys([*(doc.get("sj_gagal") or []), *(s for s in doc.get("shipment_ids") or [] if s not in sisa)]))
     if doc["status"] != "cancelled":
         await pintu_status.tulis(COLL, {"id": delivery_id, "status": doc["status"]}, {
             "$set": upd, "$push": {"timeline": _event("shipment_removed", actor.get("name", ""), sebab)}})

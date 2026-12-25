@@ -284,6 +284,61 @@ test("muat ulang diam mempertahankan baris di atas 200 (dipecah per batas server
   expect(q(host, "mutasi-row-n250")).toBeNull();
 });
 
+describe("G5-D — ringkasan per halaman", () => {
+  const SUMMARY = "/api/inventory/movement-report/summary";
+  const CHECK = "/api/inventory/movement-report/check";
+  const barang = (i) => ({ ...RINGKASAN.rows[0], product_id: `p${i}`, sku: `K-${i}` });
+  function rute({ periksa } = {}) {
+    mockGet.mockImplementation((url, config = {}) => {
+      const p = config.params || {};
+      if (url === SUMMARY) {
+        const mulai = p.sesudah ? Number(p.sesudah.slice(1)) + 1 : 0;
+        const rows = Array.from({ length: Number(p.baris) || 60 }, (_, i) => barang(mulai + i)).filter((r) => Number(r.product_id.slice(1)) < 60);
+        const akhir = rows[rows.length - 1].product_id;
+        return Promise.resolve({ data: { ...RINGKASAN, peringatan: [], rows, lanjut: akhir === "p59" ? "" : akhir } });
+      }
+      if (url === CHECK) return periksa ? periksa() : Promise.resolve({ data: { jumlah: 60, jumlah_selisih: 1, peringatan: RINGKASAN.peringatan } });
+      if (url === "/api/inventory/movement-report/rows") return Promise.resolve({ data: { total: 1, rows: [baris("m1")] } });
+      return Promise.resolve({ data: KATALOG });
+    });
+  }
+
+  test("halaman pertama 25 baris, lalu Muat berikutnya menyambung sampai habis", async () => {
+    rute();
+    const host = await mount(<MovementReport />);
+    expect(params(SUMMARY)[0]).toMatchObject({ bagian: "baris", baris: 25 });
+    expect(q(host, "mutasi-ringkasan-24")).not.toBeNull();
+    expect(q(host, "mutasi-ringkasan-25")).toBeNull();
+    expect(q(host, "mutasi-ringkasan-berikutnya").textContent).toBe("Muat berikutnya (25 dari 60)");
+    await klik(q(host, "mutasi-ringkasan-berikutnya"));
+    expect(params(SUMMARY).pop()).toMatchObject({ sesudah: "p24", baris: 25 });
+    await klik(q(host, "mutasi-ringkasan-berikutnya"));
+    expect(q(host, "mutasi-ringkasan-59")).not.toBeNull();
+    expect(q(host, "mutasi-ringkasan-berikutnya")).toBeNull();
+  });
+
+  test("baris tampil sebelum pemeriksaan seluruh buku selesai; pitanya menyusul", async () => {
+    let selesai;
+    rute({ periksa: () => new Promise((r) => { selesai = r; }) });
+    const host = await mount(<MovementReport />);
+    expect(q(host, "mutasi-ringkasan-0")).not.toBeNull();
+    expect(q(host, "mutasi-ringkasan-berikutnya").textContent).toBe("Muat berikutnya (25)");
+    expect(host.querySelector('[data-testid^="mutasi-peringatan-SELISIH_BUKU"]')).toBeNull();
+    await act(async () => { selesai({ data: { jumlah: 60, jumlah_selisih: 1, peringatan: RINGKASAN.peringatan } }); });
+    await flush();
+    expect(host.querySelector('[data-testid^="mutasi-peringatan-SELISIH_BUKU"]').textContent).toContain("selisih 5 yard");
+  });
+
+  test("berkas Excel tetap diminta lengkap, bukan sehalaman", async () => {
+    rute();
+    const host = await mount(<MovementReport />);
+    await klik(q(host, "mutasi-xlsx"));
+    const p = params(SUMMARY).pop();
+    expect(p.format).toBe("xlsx");
+    expect(p.bagian).toBeUndefined();
+  });
+});
+
 describe("StockCardPanel", () => {
   test("jawaban lama (periode diganti cepat) diabaikan", async () => {
     const tunda = {};

@@ -24,8 +24,8 @@ from services import so_cancel_service      # BTP-2 — permintaan batal + perse
 from services import line_scope             # FASE L — pagar & penyaring lini produk
 from services import definisi_penjualan as penjualan   # G5-A — satu definisi angka penjualan
 from services import alert_ops_service as _alerts   # R5 — satu definisi Backorder (status) & baris pendingan
-from pagination import (is_paged, get_page_params, build_search, merge_query,
-                       fetch_page, envelope, parse_sort)
+from pagination import is_paged, get_page_params, fetch_page, envelope, parse_sort
+from services.cari_dokumen import saring_cari
 from services.inventory_service import expire_old_reservations  # noqa: F401 — dipakai penjadwal (FIX-3b)
 from services.roll_service import (
     release_order_rolls, set_order_rolls_status,
@@ -35,6 +35,8 @@ from services.roll_service import (
 from services.config_service import get_allocation_policy
 from services import so_approvals
 from services.kota import kunci_kota
+from services import baca_sekali   # G5-D — pengaturan & gudang sekali baca per pratinjau
+from services.serempak import serempak
 from services import alokasi_pesanan as ap, lot_checkout   # G1-D — satu pintu pencadangan roll pesanan (aturan lot toko)
 from services.fulfillment_service import classify_lines
 from services.so_status import stage_fields
@@ -118,6 +120,7 @@ def _kota_pelanggan(customer: Optional[Dict[str, Any]]) -> str:
 
 
 @router.post("/sales-orders/preview-lots")
+@baca_sekali.selama_jalan
 async def preview_lots(payload: AllocationPreviewIn, request: Request) -> Dict[str, Any]:
     """Mixed-Lot Confirmation (READ-ONLY) — rencana LOT per baris sebelum order dibuat.
 
@@ -142,15 +145,16 @@ async def preview_lots(payload: AllocationPreviewIn, request: Request) -> Dict[s
     prod_names = {pid: p.get("name", pid) for pid, p in products.items()}
     fixed_factors = await load_fixed_factors()
 
-    lines = []
-    requires_any = False
-    for it in payload.items:
+    def jumlah_dasar(it: Any) -> float:
         prod = products.get(it.product_id, {})
         try:
-            bq = to_base(prod, float(it.quantity or 0), it.unit, fixed_factors) if prod else float(it.quantity or 0)
+            return to_base(prod, float(it.quantity or 0), it.unit, fixed_factors) if prod else float(it.quantity or 0)
         except Exception:  # noqa: BLE001 — preview read-only
-            bq = float(it.quantity or 0)
-        plan = await ap.pratinjau(lot_ctx, it.product_id, bq)
+            return float(it.quantity or 0)
+    lines = []
+    requires_any = False
+    for it, plan in zip(payload.items, await serempak(
+            payload.items, lambda x: ap.pratinjau(lot_ctx, x.product_id, jumlah_dasar(x)))):   # G5-D — bersamaan
         plan["product_name"] = prod_names.get(it.product_id, it.product_id)
         requires_any = requires_any or plan["requires_confirmation"]
         lines.append(plan)
@@ -202,8 +206,8 @@ async def list_orders(request: Request, status: str = None, customer_id: str = N
     if is_paged(request):
         page, page_size, qs, sort_raw = get_page_params(request)
         if qs:
-            query = merge_query(query, build_search(
-                qs, ["number", "customer_name", "sales_name", "items.sku", "items.product_name"]))
+            query = await saring_cari("sales_orders", query, qs,
+                                      ["number", "customer_name", "sales_name", "items.sku", "items.product_name"])
         # N2-a — `sort` dibaca (dulu dibuang): daftar putih field; bawaan tetap terbaru dulu.
         sort_field, sort_dir = parse_sort(sort_raw, await _urut_boleh(actor))
         items, total = await fetch_page(db.sales_orders, query, page, page_size,

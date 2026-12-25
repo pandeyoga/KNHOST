@@ -142,11 +142,15 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         # G5-D — uang masuk & komisi satu periode (`komisi_kb0.saring_periode`): 25.006 → ±5.000 pesanan dibaca
         [("payments.date", A)], [("payments.created_at", A)], [("payments.recorded_at", A)],
         [("closed_short", A)], [("advance_to_deposit", A)],
+        # G5-D — Meja Keuangan: tagihan yang belum lunas, sample menunggu ACC bayar, dan ada tidaknya pesanan ber-PPN di satu PT
+        [("entity_id", A), ("payment_status", A), ("status", A)],
+        [("sample_payment_status", A), ("entity_id", A)], [("entity_id", A), ("ppn_amount", A)],
     ],
     "shipments": [
         [("entity_id", A), ("created_at", A)],
         # G4-A — kartu pelanggan › Surat Jalan (id pesanan → muatan) dan SJ per pesanan (`shipment_load_service`).
         [("order_id", A), ("created_at", A)],
+        [("perjalanan_id", A)],   # G4-A — surat jalan satu perjalanan
         [("updated_at", A)], [("created_at", A)],   # G5-A — dokumen berubah sejak penyusulan fakta terakhir
         # G5-D — surat jalan pemuat satu roll (gerbang & kartu roll) dan daftar per status terbaru dulu
         [("rolls.roll_id", A)],
@@ -158,6 +162,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("order_id", A), ("created_at", A)],   # G6-B — nota satu pesanan (nilai efektif, sisa kelebihan nota)
         [("updated_at", A)], [("created_at", A)],   # G5-A
         [("gl_status", A)],   # G5-D — lencana "jurnal gagal" di setiap layar
+        [("koreksi_susulan", A)],   # G6-B — koreksi harga yang belum menyusul sesudah retur dibatalkan, dibaca lencana yang sama
     ],
     # Tanya KN F1 — tabel fakta penjualan.
     "fact_sales_lines": [
@@ -241,6 +246,8 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("status", A), ("created_at", D)],
         [("created_at", D)],
         [("status", A), ("updated_at", D)],
+        [("perjalanan_id", A)],   # G4-A — kiriman satu perjalanan
+        [("truk_gagal", A)],   # G4-A — ongkir truk yang gagal, barangnya lalu diambil sendiri
     ],
     # G4-A — perjalanan yang disusun (saringan status/tanggal) dan kiriman yang dibawanya
     "perjalanan_kirim": [[("status", A), ("tanggal", D)], [("muatan.order_id", A)], [("driver_user_id", A), ("status", A)],
@@ -473,6 +480,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("customer_id", A)],
         [("number", A)],
         [("receipt_date", D)],
+        [("entity_id", A), ("receipt_date", A)],   # G5-D — pencocokan pencairan satu bulan (Capaian Insentif)
         # PM-T3 — daftar "Belum terverifikasi lebih dari N hari" per PT.
         [("entity_id", A), ("bank_verified", A), ("receipt_date", A)],
         [("updated_at", A)], [("created_at", A)], [("voided_at", A)],   # G5-A — penyusulan fakta insentif
@@ -709,6 +717,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("ref_type", A), ("ref_id", A), ("direction", A)],
         # G5-D — buku kas per PT dan per rekening, terbaru dulu
         [("entity_id", A), ("status", A), ("txn_date", D)],
+        [("entity_id", A), ("txn_date", A)],   # G5-D — pencocokan pencairan satu bulan, apa pun statusnya
         [("account_id", A), ("txn_date", D)],
         [("gl_status", A), ("entity_id", A)],   # G5-D — lencana "jurnal gagal" di setiap layar
         [("voiding", A)],                       # G5-D — lencana yang sama: pembatalan kas yang terhenti (G7-T)

@@ -3,13 +3,14 @@ preview dan penulisan file (XLSX berpartisi / CSV) yang aman dari formula inject
 import csv
 import io
 import re
+import time
 from datetime import date, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 
 import role_registry as reg
-from core_utils import COST_SAFE_ROLES, now_iso
+from core_utils import COST_SAFE_ROLES, new_id, now_iso
 from db import db
 from dependencies import permission_matrix
 from entity_scope import field_for, resolve_list_scope
@@ -288,7 +289,7 @@ async def build_plan(spec: Dict[str, Any], user: Dict[str, Any], ctx) -> Dict[st
             ands.append(layar["query"])
         screen_text = layar["text"]
         cari_ds = {**ds, "search_fields": layar.get("search_fields") or ds.get("search_fields")}
-    search, search_text = await _search_clause(cari_ds, spec.get("search"))
+    search, search_text = await _search_clause(cari_ds, spec.get("search"), {"$and": list(ands)} if ands else {}, user)
     if search:
         ands.append(search)
     owner = await _owner_clause(ds, user)
@@ -404,7 +405,8 @@ async def _scope_clause(ds: Dict[str, Any], spec: Dict[str, Any], ctx) -> Tuple[
     return pre, text
 
 
-async def _search_clause(ds: Dict[str, Any], text: Optional[str]) -> Tuple[Optional[Dict[str, Any]], str]:
+async def _search_clause(ds: Dict[str, Any], text: Optional[str], dasar: Optional[Dict[str, Any]] = None,
+                         user: Optional[Dict[str, Any]] = None) -> Tuple[Optional[Dict[str, Any]], str]:
     """Kotak cari daftar → kueri yang SAMA dengan endpoint daftarnya (FIX-4). Jalur cari didefinisikan registry
     (`search_fields`), bukan klien; nama produk/gudang/PT yang tidak tersimpan di dokumen diselesaikan ke id-nya
     (`search_product_paths` / `search_warehouse_paths` / `search_entity_paths`). Teks di-escape (bukan regex mentah)."""
@@ -412,7 +414,8 @@ async def _search_clause(ds: Dict[str, Any], text: Optional[str]) -> Tuple[Optio
     if not text:
         return None, ""
     rx = {"$regex": re.escape(text), "$options": "i"}
-    ors: List[Dict[str, Any]] = [{p: rx} for p in ds.get("search_fields") or []]
+    from services.cari_dokumen import id_barang, klausa_cari
+    ors: List[Dict[str, Any]] = list((await klausa_cari(ds["collection"], dasar, text, ds.get("search_fields") or [], user)).get("$or", []))
     lookups = (("search_product_paths", "products", ("name", "sku")),
                ("search_warehouse_paths", "warehouses", ("name", "code", "city")),
                ("search_entity_paths", "business_entities", ("short_name", "legal_name")))
@@ -420,10 +423,10 @@ async def _search_clause(ds: Dict[str, Any], text: Optional[str]) -> Tuple[Optio
         paths = ds.get(key) or []
         if not paths:
             continue
-        ids = await db[coll].distinct("id", {"$or": [{f: rx} for f in fields]})
+        ids = await id_barang(text, actor=user) if coll == "products" else await db[coll].distinct("id", {"$or": [{f: rx} for f in fields]})
         if ids:
             ors += [{p: {"$in": ids}} for p in paths]
-    if not ors and not any(ds.get(k) for k, _c, _f in lookups):
+    if not ds.get("search_fields") and not any(ds.get(k) for k, _c, _f in lookups):
         raise _err(422, "SEARCH_UNSUPPORTED", f"Dataset “{ds['label']}” belum mendukung pencarian teks — "
                                               "kosongkan kotak cari atau pakai Pusat Export.")
     return ({"$or": ors} if ors else {"_id": {"$exists": False}}), f"Cari “{text}”"
@@ -597,7 +600,7 @@ async def _shape(plan, docs, lookups) -> List[Dict[str, Any]]:
         rows.append(row)
     rows = _samar_baris(plan, rows)   # G3-C — kolom tetap ada, nominal "••••"
     if plan["hidden"]:
-        await ensure_product_grades()
+        await ensure_product_grades(rows, set(plan["hidden"]))
         rows = redact(rows, plan["hidden"])
     return rows
 
@@ -621,6 +624,9 @@ async def fetch(plan: Dict[str, Any], skip: int, limit: int) -> List[Dict[str, A
 # nilai join juga dari snapshot itu — perubahan sumber selama penulisan file (insert/hapus/ubah filter/urutan/
 # nilai) tidak menggeser, menggandakan, atau mencampur versi baris. Waktu snapshot dicatat di sheet Ringkasan.
 SNAP_PREFIX = "export_snap_"
+QUICK_PREFIX = "exq"
+#: Unduhan langsung dibatasi jumlah barisnya dan selesai jauh sebelum ini; lebih tua = prosesnya mati di tengah.
+SNAP_LANGSUNG_DETIK = 3600
 
 
 def _clean_proj(paths: List[str]) -> Dict[str, int]:
@@ -695,11 +701,26 @@ async def _snap_summary(sp, name: str) -> List[Dict[str, Any]]:
 
 
 async def sweep_snapshots() -> None:
-    """Snapshot yatim (proses mati di tengah) dibuang bila job-nya tidak sedang berjalan."""
+    """Snapshot yatim (proses mati di tengah) dibuang bila job-nya tidak sedang berjalan. G5-D — unduhan langsung tidak punya
+    catatan job; salinannya dibuang hanya bila sudah lebih tua dari batas, sehingga dua unduhan yang bersamaan tidak saling
+    membuang."""
+    kini = time.time()
     for n in await db.list_collection_names(filter={"name": {"$regex": f"^{SNAP_PREFIX}"}}):
-        job = await db.export_jobs.find_one({"id": n[len(SNAP_PREFIX):]}, {"_id": 0, "status": 1})
-        if not job or job.get("status") not in ("queued", "running"):
-            await db[n].drop()
+        jid = n[len(SNAP_PREFIX):]
+        if jid.startswith(QUICK_PREFIX):
+            dibuat = jid.rsplit("_", 1)[-1]
+            if dibuat.isdigit() and kini - int(dibuat) < SNAP_LANGSUNG_DETIK:
+                continue
+        else:
+            job = await db.export_jobs.find_one({"id": jid}, {"_id": 0, "status": 1})
+            if job and job.get("status") in ("queued", "running"):
+                continue
+        await db[n].drop()
+
+
+def id_unduhan_langsung() -> str:
+    """Id unduhan langsung = nama salinan sementaranya; waktu mulainya dibaca `sweep_snapshots`."""
+    return f"{new_id(QUICK_PREFIX)}_{int(time.time())}"
 
 
 def csv_cell(v: Any, id_dialect: bool = False) -> Any:

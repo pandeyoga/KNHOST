@@ -236,6 +236,7 @@ async def _satu_baris(k: Dict[str, Any], b: Dict[str, Any], nomor: str, actor: D
 
 async def _jalankan(n: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     from services import niat as _niat
+    from services import perjalanan_service
     from services.shipment_service import _next_shipment_no, catat_terbit
     hasil: List[Dict[str, Any]] = []
     for i, k in enumerate(n["isi"]["kelompok"]):
@@ -253,6 +254,7 @@ async def _jalankan(n: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
                       "logistics_number": (kirim or {}).get("number", ""), "lines": len(baris),
                       "qty": round(sum(float(x.get("qty") or 0) for x in baris), 2), "unit": baris[0].get("unit", ""),
                       "shipments": baris})
+    await perjalanan_service.isi_gudang_sj(s for h in hasil for s in h["shipments"])
     await _niat.tutup(n)
     semua = [s for h in hasil for s in h["shipments"]]
     kepala = hasil[0] if hasil else {"shipment_no": "", "batch_id": "", "unit": ""}

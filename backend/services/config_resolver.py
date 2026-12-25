@@ -44,6 +44,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import config_registry as registry
 from core_utils import new_id, now_iso
 from db import db
+from services import baca_sekali   # G5-D — sekali baca selama satu pekerjaan panjang
 logger = logging.getLogger(__name__)
 
 
@@ -201,7 +202,7 @@ def saat_tanggal(tanggal: Any = None) -> datetime:
 
 # ── baca lapisan ───────────────────────────────────────────────────────────
 async def _legacy_doc(scope: str) -> Dict[str, Any]:
-    return await db.system_settings.find_one({"scope": scope}, {"_id": 0}) or {}
+    return await baca_sekali.satu("system_settings", {"scope": scope}) or {}
 
 
 async def _stored_rows(keys: List[str], ctx: Dict[str, Any]) -> Dict[Tuple[str, str], List[Dict[str, Any]]]:
@@ -212,9 +213,8 @@ async def _stored_rows(keys: List[str], ctx: Dict[str, Any]) -> Dict[Tuple[str, 
         val = _scope_id_ctx(layer, ctx or {})
         if val:
             ors.append({"scope_type": layer, "scope_id": val})
-    cur = db[COLL].find({"key": {"$in": keys}, "$or": ors}, {"_id": 0})
     out: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
-    async for row in cur:
+    for row in await baca_sekali.semua(COLL, {"key": {"$in": keys}, "$or": ors}):
         if row.get("cancelled_at"):          # KF-T3 — jadwal yang dibatalkan tidak pernah berlaku
             continue
         out.setdefault((row["key"], row["scope_type"]), []).append(row)
@@ -779,6 +779,7 @@ async def set_value(key: str, value: Any, *, scope_type: str = "global", scope_i
         row["applied_at"] = row["changed_at"]
     else:
         _catat_jadwal(_as_dt(eff))           # KF-T3 — `ensure_due_applied` tahu kapan harus menerapkan
+    baca_sekali.lupakan()
     row.pop("_id", None)
     return row
 
@@ -958,6 +959,7 @@ async def clear_layer(key: str, *, scope_type: str, scope_id: str = "",
             elif kosong:
                 await db.system_settings.update_one(
                     {"_id": sisa["_id"]}, {"$unset": {k: "" for k in kosong}})
+    baca_sekali.lupakan()
     row.pop("_id", None)
     after = await resolve(key, _ctx_for(scope_type, scope_id))
     row["value_now"] = after["value"]
@@ -1036,6 +1038,8 @@ async def apply_due_values() -> Dict[str, int]:
                                         {"$set": {"applied_at": _iso_now()}})
         if getattr(res, "modified_count", 1):
             applied += 1
+    if pending:
+        baca_sekali.lupakan()
     await _muat_jadwal()
     return {"applied": applied, "pending": len(pending) - applied}
 
@@ -1128,6 +1132,7 @@ async def cancel_scheduled(row_id: str, *, actor: str = "system", actor_id: str 
         now = await db[COLL].find_one({"id": row_id}, {"_id": 0}) or {}
         raise ScheduleError(409, "Jadwal ini sudah dibatalkan." if now.get("cancelled_at") else sudah)
     _lupakan_jadwal()
+    baca_sekali.lupakan()
     return {**row, **tanda}
 
 
