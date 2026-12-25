@@ -178,7 +178,7 @@ def pola_kerja() -> str:
 async def _pesanan_berfaktur(ids: List[str], terbaca: set) -> set:
     """Faktur sudah terbit; pesanan yang tidak meminta faktur cukup diketahui (penagihannya punya antrean sendiri)."""
     beres = set(await db.tax_invoices.distinct("order_id", {"order_id": {"$in": ids},
-                                                            "status": {"$nin": ["draf", "batal", "diganti"]}}))
+                                                            "status": {"$nin": ["draf", "batal", "diganti"]}, "trigger": {"$ne": "ongkir"}}))
     return beres | set(await db.sales_orders.distinct("id", {"id": {"$in": sorted(terbaca)},
                                                              "needs_tax_invoice": {"$ne": True}}))
 

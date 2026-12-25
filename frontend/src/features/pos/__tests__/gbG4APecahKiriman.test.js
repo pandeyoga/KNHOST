@@ -49,7 +49,7 @@ beforeEach(() => {
   jest.clearAllMocks(); sessionStorage.clear();
   axios.post.mockImplementation(() => Promise.resolve({ data: { lines: [] } }));
   axios.get.mockImplementation((url) => Promise.resolve({ data: String(url).endsWith("/warehouse-sites") ? { sites: SITES }
-    : String(url).includes("/logistics/ekspedisi") ? { items: [EKS] } : String(url).endsWith("/customers/c1") ? TOKO : {} }));
+    : String(url).includes("/logistics/ekspedisi") ? { items: [EKS] } : {} }));
 });
 afterEach(() => { act(() => root?.unmount()); root = null; document.body.innerHTML = ""; });
 
@@ -133,10 +133,10 @@ describe("Checkout", () => {
 });
 
 describe("Kiriman di rincian pesanan", () => {
-  const RENCANA = { order_id: "so1", order_number: "SO-1", versi: "v1", dipecah: true, boleh_diubah: true, kota: "bandung", lokasi_ambil: SITES,
+  const RENCANA = { order_id: "so1", order_number: "SO-1", versi: "v1", dipecah: true, boleh_diubah: true, pelanggan: TOKO, kota: "bandung", lokasi_ambil: SITES,
     barang: [{ line_id: "p1", product_name: "Kain A", unit: "yard", quantity: 100 }],
     rencana: [{ id: "rk1", ke: 1, dari: 2, cara: "kirim", address_id: "a1", alamat_ringkas: "Jl. Braga 1, Bandung", tanggal: "2030-01-02", keadaan: "disiapkan", gudang_mulai: true, baris: [{ line_id: "p1", product_name: "Kain A", unit: "yard", qty: 60 }],
-      surat_jalan: [{ shipment_no: "SJ-9" }] },
+      surat_jalan: [{ shipment_no: "SJ-9" }], sisa: { baris: [{ line_id: "p1", product_name: "Kain A", unit: "yard", qty: 20 }] } },
     { id: "rk2", ke: 2, dari: 2, cara: "ambil", lokasi_ambil: "s1", tanggal: "2030-01-03", keadaan: "final", gudang_mulai: false, baris: [{ line_id: "p1", product_name: "Kain A", unit: "yard", qty: 40 }],
       final: { semula: "Dikirim ke Jakarta", alasan: "Toko minta ambil", oleh: "Logistik" } }] };
   beforeEach(() => {
@@ -146,7 +146,7 @@ describe("Kiriman di rincian pesanan", () => {
 
   test("tiap kiriman menyebut tujuan, surat jalan, dan perubahan logistik", async () => {
     await pasang(<KirimanPesanan order={{ id: "so1", customer_id: "c1", status: "processing" }} bolehUbah={false} />);
-    expect(q("kiriman-pesanan-1").textContent).toMatch(/Disiapkan gudang.*Jl\. Braga 1.*Surat jalan SJ-9/);
+    expect(q("kiriman-pesanan-1").textContent).toMatch(/Disiapkan gudang.*Jl\. Braga 1.*Surat jalan SJ-9.*Belum berangkat: Kain A 20 yard/);
     expect(q("kiriman-pesanan-2").textContent).toMatch(/Diubah logistik \(Logistik\): Toko minta ambil\. Semula Dikirim ke Jakarta/);
     expect(q("kiriman-pesanan-ubah")).toBeNull();
   });
@@ -155,6 +155,7 @@ describe("Kiriman di rincian pesanan", () => {
     axios.put.mockResolvedValue({ data: RENCANA });
     await pasang(<KirimanPesanan order={{ id: "so1", customer_id: "c1", status: "processing" }} bolehUbah />);
     await klik("kiriman-pesanan-ubah"); await wait(10);
+    expect(axios.get.mock.calls.some(([u]) => String(u).includes("/customers/"))).toBe(false);   // alamatnya ikut jawaban pesanan; `GET /customers/{id}` tidak ada
     expect(q("ubah-kiriman-isi-1-qty-p1").disabled).toBe(true);
     expect(q("ubah-kiriman-isi-2-qty-p1").disabled).toBe(false);
     await ubah("ubah-kiriman-isi-2-tanggal", "2030-01-09");
