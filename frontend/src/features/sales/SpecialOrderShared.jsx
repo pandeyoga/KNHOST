@@ -89,16 +89,16 @@ export const sisaDitutup = (order) => {
 };
 
 /** Jumlah terkirim & sisa pesanan khusus yang baru sebagian dikirim, dan sisa yang sudah ditutup (komputer & HP). */
-export function PartialShipping({ order, className = "text-fs-12" }) {
+export function PartialShipping({ order, className = "text-fs-13" }) {
   const p = odPhaseOf(order) === "partially_shipped" ? order.shipping_progress : null;
   const tutup = sisaDitutup(order);
   if (!p && !tutup) return null;
   return (
     <>
-      {p && <p className={`mt-1 font-semibold text-[color:var(--kn-warning-text)] ${className}`} data-testid="od-shipping-partial">
+      {p && <p className={`text-kn-warning-text ${className}`} data-testid="od-shipping-partial">
         Dikirim sebagian: {formatQty(p.shipped_qty)} dari {formatQty(p.total_qty)} {p.unit}. Sisa {formatQty(p.remaining_qty)} {p.unit} belum dikirim.
       </p>}
-      {tutup && <p className={`mt-1 font-semibold text-[color:var(--kn-warning-text)] ${className}`} data-testid="od-shipping-closed">
+      {tutup && <p className={`text-kn-warning-text ${className}`} data-testid="od-shipping-closed">
         {tutup}.{order.closed_short.reason ? ` Alasan: ${order.closed_short.reason}` : ""}
       </p>}
     </>

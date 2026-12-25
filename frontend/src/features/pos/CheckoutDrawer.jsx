@@ -584,7 +584,7 @@ export default function CheckoutDrawer({
         onSave={(v) => { setSpReq((r) => ({ ...r, [spModalItem.product.id]: v })); setSpModalItem(null); }}
         onClear={() => { setSpReq((r) => { const n = { ...r }; delete n[spModalItem.product.id]; return n; }); setSpModalItem(null); }}
       />
-      <MixedLotConfirmModal open={showMixedConfirm} lines={mixedLotLines} policy={lotPlan?.policy || {}} onCancel={() => setShowMixedConfirm(false)} onConfirm={() => { setShowMixedConfirm(false); doSubmit(true); }} />
+      <MixedLotConfirmModal open={showMixedConfirm} lines={mixedLotLines} onCancel={() => setShowMixedConfirm(false)} onConfirm={() => { setShowMixedConfirm(false); doSubmit(true); }} />
     </>
   );
 }

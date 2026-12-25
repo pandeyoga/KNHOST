@@ -1,6 +1,7 @@
 import KNDatePicker from "@/components/KNDatePicker";
 import MoneyInput from "@/components/MoneyInput";
-import { X, Send } from "lucide-react";
+import Button from "@/components/Button";
+import ErrorNotice from "@/components/ErrorNotice";
 import { formatCurrency } from "../../../utils/formatters";
 import { customerOptionLabel } from "./priceApprovalText";
 
@@ -18,100 +19,68 @@ export function PriceApprovalForm({
   barang,
   onClose,
   onSubmit,
-  variant = "card",
 }) {
-  // FASE P5 — `variant="modal"`: kartu & judulnya sendiri dilepas (FormModal yang
-  // menyediakannya). Tombolnya tetap di sini karena ada DUA aksi berbeda
-  // ("Simpan draft" vs "Ajukan") yang bukan satu tombol simpan.
-  const isModal = variant === "modal";
+  // Kartu dan judulnya dari FormModal; tombolnya di sini karena ada dua aksi ("Simpan draf" dan "Ajukan").
   const selectedProduct = barang?.price != null ? barang : null;
 
   return (
-    <section data-testid="price-approvals-form" className={isModal ? "" : "section-card p-4"}>
-      {!isModal && (
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-fs-14 font-semibold text-kn-text">{editId ? "Ubah pengajuan harga" : "Ajukan harga khusus"}</h3>
-          <button className="icon-button" onClick={onClose} aria-label="Tutup"><X size={14} /></button>
-        </div>
-      )}
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="grid gap-1 text-fs-12 text-kn-text-2">
-          Pelanggan *
-          <input data-testid="price-approvals-customer" className="field" disabled value={customerOptionLabel(toko)} />
+    <section data-testid="price-approvals-form">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <label className="block">
+          <span className="field-label">Pelanggan *</span>
+          <input data-testid="price-approvals-customer" className="field w-full" disabled value={customerOptionLabel(toko)} />
         </label>
-        <label className="grid gap-1 text-fs-12 text-kn-text-2">
-          Produk *
-          <input data-testid="price-approvals-product" className="field" disabled value={[barang?.name, barang?.sku && `(${barang.sku})`].filter(Boolean).join(" ")} />
+        <label className="block">
+          <span className="field-label">Barang *</span>
+          <input data-testid="price-approvals-product" className="field w-full" disabled value={[barang?.name, barang?.sku && `(${barang.sku})`].filter(Boolean).join(" ")} />
         </label>
-        <label className="grid gap-1 text-fs-12 text-kn-text-2">
-          Harga khusus per satuan *
-          {selectedProduct && (
-            <span className="text-fs-12 text-kn-text-2">Harga normal: {formatCurrency(selectedProduct.price)}</span>
-          )}
+        <label className="block">
+          <span className="field-label">Harga khusus per satuan *{selectedProduct ? ` (harga normal ${formatCurrency(selectedProduct.price)})` : ""}</span>
           <MoneyInput
             testId="price-approvals-price"
-            className="field tabular-nums"
-            placeholder="mis. 150.000"
+            className="field w-full tabular-nums"
+            placeholder="Contoh: 150.000"
             value={form.requested_price}
             onChange={(v) => setForm({ ...form, requested_price: v })}
           />
         </label>
-        <label className="grid gap-1 text-fs-12 text-kn-text-2">
-          Jumlah paling sedikit
+        <label className="block">
+          <span className="field-label">Jumlah paling sedikit</span>
           <input
             data-testid="price-approvals-minqty"
-            type="number" min="0" className="field tabular-nums"
+            type="number" min="0" className="field w-full tabular-nums"
             placeholder="0"
             value={form.min_quantity}
             onChange={(e) => setForm({ ...form, min_quantity: e.target.value })}
           />
         </label>
-        <label className="grid gap-1 text-fs-12 text-kn-text-2">
-          Berlaku sampai (opsional)
+        <label className="block">
+          <span className="field-label">Berlaku sampai (opsional)</span>
           <KNDatePicker
             data-testid="price-approvals-validuntil"
             value={form.valid_until}
             onChange={(v) => setForm({ ...form, valid_until: v })}
           />
         </label>
-        <label className="grid gap-1 text-fs-12 text-kn-text-2 sm:col-span-2">
-          Alasan
+        <label className="block sm:col-span-2">
+          <span className="field-label">Alasan</span>
           <textarea
             data-testid="price-approvals-reason"
-            className="field min-h-[56px]"
+            className="textarea w-full" rows={2}
             placeholder="Alasan harga ini diminta"
             value={form.reason}
             onChange={(e) => setForm({ ...form, reason: e.target.value })}
           />
         </label>
       </div>
-      {formErr && <p data-testid="price-approvals-form-error" className="mt-2 text-fs-13 text-kn-danger-text">{formErr}</p>}
+      <ErrorNotice message={formErr} testId="price-approvals-form-error" />
       {/* Audit UI 24 Okt (002) — kaki standar modal: Batal kiri, aksi kanan; tombol utama biru (dulu ungu). */}
       <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
-        <button type="button" data-testid="price-approvals-cancel" className="secondary-button"
-          disabled={busyId === "form"} onClick={onClose}>
-          Batal
-        </button>
-        <button
-          type="button"
-          data-testid="price-approvals-save"
-          disabled={busyId === "form"}
-          onClick={() => onSubmit(false)}
-          className={editId ? "primary-button" : "secondary-button"}
-        >
+        <Button testId="price-approvals-cancel" disabled={busyId === "form"} onClick={onClose}>Batal</Button>
+        <Button jenis={editId ? "utama" : "biasa"} testId="price-approvals-save" disabled={busyId === "form"} onClick={() => onSubmit(false)}>
           {editId ? "Simpan perubahan" : "Simpan draf"}
-        </button>
-        {!editId && (
-          <button
-            type="button"
-            data-testid="price-approvals-save-submit"
-            disabled={busyId === "form"}
-            onClick={() => onSubmit(true)}
-            className="primary-button"
-          >
-            <Send size={13} /> Ajukan
-          </button>
-        )}
+        </Button>
+        {!editId && <Button jenis="utama" testId="price-approvals-save-submit" disabled={busyId === "form"} onClick={() => onSubmit(true)}>Ajukan</Button>}
       </div>
     </section>
   );

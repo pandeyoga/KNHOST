@@ -164,7 +164,7 @@ export default function SoApprovalsPanel({ order, user, onRefresh }) {
               )}
 
               {entry.status === "rejected" && entry.type === "special_price" && canRequest && (canAskPrice || canUpdateSo || canCancelSo) && (
-                <div data-testid={`so-appr-rejected-actions-${entry.id}`} className="mt-2 grid gap-1.5 sm:grid-cols-3">
+                <div data-testid={`so-appr-rejected-actions-${entry.id}`} className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-3">
                   {canAskPrice && <Button kecil testId={`so-appr-ask-again-${entry.id}`} disabled={busy} onClick={() => askAgain(entry)}>Ajukan harga lain</Button>}
                   {canUpdateSo && <Button kecil testId={`so-appr-keep-normal-${entry.id}`} disabled={busy} onClick={() => keepNormal(entry)}>
                     Lanjut harga normal ({formatCurrency(entry.normal_price)})

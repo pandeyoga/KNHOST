@@ -73,7 +73,7 @@ export default function FeedbackFormModal({ order, meta, row, onClose, onDone })
                 <input className="field" value={f.title} onChange={(e) => set("title", e.target.value)}
                   data-testid="feedback-title-input" placeholder="Contoh: warna roll kedua lebih gelap dari sample" />
               </div>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="grid gap-1.5">
                   <label className="field-label !mb-0">Kategori</label>
                   <KNSelect data-testid="feedback-category" className="field" value={f.category} options={opts("categories")} onValueChange={(v) => set("category", v)} />
@@ -89,7 +89,7 @@ export default function FeedbackFormModal({ order, meta, row, onClose, onDone })
               </div>
             </>
           )}
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
               <label className="field-label !mb-0">Penanggung jawab</label>
               {users.length > 0 ? (
@@ -107,7 +107,7 @@ export default function FeedbackFormModal({ order, meta, row, onClose, onDone })
           </div>
           {isEdit && (
             <>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="grid gap-1.5">
                   <label className="field-label !mb-0">Status</label>
                   <KNSelect data-testid="feedback-status" className="field" value={f.status} options={opts("statuses")} onValueChange={(v) => set("status", v)} />
