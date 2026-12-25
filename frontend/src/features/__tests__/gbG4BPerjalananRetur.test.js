@@ -11,6 +11,8 @@ import JemputSopir from "../mobile/sopir/JemputSopir";
 import PerjalananSopir, { DaftarPerjalanan, usePerjalananSaya } from "../mobile/sopir/PerjalananSopir";
 import { notifDocTarget } from "../notifications/notifDocTarget";
 import PurchaseReturns from "../purchasing/PurchaseReturns";
+import ReturnLogisticsPanel from "../sales/ReturnLogisticsPanel";
+import KembalikanRetur from "../sales/returns/KembalikanRetur";
 import SalesReturns from "../sales/SalesReturns";
 import { MobileReturns } from "../sales/mobile/MobileSalesNative";
 
@@ -23,12 +25,14 @@ jest.mock("../../components/KNSelect", () => {
 });
 jest.mock("../kerja/Obrolan", () => (p) => <i data-testid={`obrolan-${p.tipe}-${p.id}`} />);
 jest.mock("../documents/DocumentActionsBar", () => () => null);
-jest.mock("../../components/ExportMenu", () => (p) => <i data-testid={`${p.testId}-uji`} data-tolak={p.unsupported || ""} data-kolom={(p.columns || []).map((c) => c.header).join("|")} />);
+jest.mock("../../components/ExportMenu", () => (p) => <i data-testid={`${p.testId}-uji`} data-tolak={p.unsupported || ""} data-saring={p.screenFilter || ""} data-kolom={(p.columns || []).map((c) => c.header).join("|")} />);
 jest.mock("../../components/LineFilter", () => () => null);
 jest.mock("../logistics/DeliveryPhoto", () => () => null);
 jest.mock("../logistics/PositionMap", () => () => null);
 jest.mock("../logistics/ManifestPanel", () => () => null);
+jest.mock("../../services/confirmService", () => ({ __esModule: true, askReason: jest.fn(), askConfirm: jest.fn(), askText: jest.fn(), askChoice: jest.fn(), subscribeConfirm: () => () => {} }));
 const axios = require("../../services/apiClient").default;
+const { askReason, askConfirm } = require("../../services/confirmService");
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 Element.prototype.scrollIntoView = Element.prototype.scrollIntoView || (() => {});
@@ -114,6 +118,7 @@ test("daftar retur jual: kolom Posisi dan saringannya dikerjakan server", async 
   await pilih("return-position-filter", "jalan"); await tunggu(350);
   expect(diminta.filter(([u]) => u === "/api/sales-returns").pop()[1].posisi).toBe("jalan");
   expect(diminta.filter(([u]) => u === "/api/sales-returns/status-counts").pop()[1].posisi).toBe("jalan");
+  expect([q("returns-pager-export-uji").dataset.saring, q("returns-pager-export-uji").dataset.tolak]).toEqual(["posisi:jalan", ""]);      // berkas Excel mengikuti saringannya
 });
 
 test("daftar retur ke pemasok: kolom Posisi dan saringannya", async () => {
@@ -123,6 +128,7 @@ test("daftar retur ke pemasok: kolom Posisi dan saringannya", async () => {
   expect(teks("pret-position-p1")).toMatch(/Di perjalanan ke PT Benang/);
   await pilih("pret-position-filter", "pemasok"); await tunggu(350);
   expect(diminta.filter(([u]) => u === "/api/purchase-returns").pop()[1].posisi).toBe("pemasok");
+  expect([q("pret-pager-export-uji").dataset.saring, q("pret-pager-export-uji").dataset.tolak]).toEqual(["posisi:pemasok", ""]);
 });
 
 test("HP sales: posisi di kartu daftar, saringan, dan rincian dengan linimasa yang sama", async () => {
@@ -140,25 +146,75 @@ test("HP sopir: titik jemput menyebut barangnya sedang di mana dan harus ke mana
   expect(teks("posisi-retur-langkah")).toMatch(/Terima barangnya di gudang/);
 });
 
-test("HP sopir: retur yang masih dibawa tetap tampil sesudah semua tujuan didatangi, hilang sesudah gudang memindainya", async () => {
-  const jalan = (posisi) => ({ id: "pjl9", number: "JLN-9", status: "selesai", tanggal: "2030-01-02", driver_user_id: "u1", photos: [], muatan: [], pengiriman: [], jumlah_jemput: 1,
-    jemput: [{ return_id: "r1", return_number: "SRET-1", status: "dibawa", customer_name: "Toko A", barang: [], posisi }] });
-  const Beranda = () => { const x = usePerjalananSaya({ id: "u1" }); return <DaftarPerjalanan muat={x.muat} jalan={x.jalan} onBuka={() => {}} />; };
-  jawab["/api/logistics/perjalanan"] = { items: [jalan(POSISI)], total: 1 };
-  jawab["/api/logistics/perjalanan/pjl9"] = jalan(POSISI);
-  await pasang(<Beranda />);
-  expect(teks("sopir-jalan-pjl9")).toMatch(/Bawa ke gudang/);
+const DI_JALAN = (isi) => ({ id: "pjl9", number: "JLN-9", status: "selesai", tanggal: "2030-01-02", driver_user_id: "u1", photos: [], muatan: [], pengiriman: [], jumlah_jemput: 1,
+  jemput: [{ return_id: "r1", return_number: "SRET-1", status: "dibawa", customer_name: "Toko A", barang: [{ product_name: "Katun", qty: 200, unit: "yard", rolls: 2 }], posisi: POSISI, ...isi }] });
+const Beranda = () => { const x = usePerjalananSaya({ id: "u1" }); return <DaftarPerjalanan muat={x.muat} jalan={x.jalan} onBuka={() => {}} />; };
+const lihatSopir = async (isi) => {      // [lencana di beranda, isi perjalanannya]
+  act(() => root?.unmount()); document.body.innerHTML = "";
+  jawab["/api/logistics/perjalanan"] = { items: [DI_JALAN(isi)], total: 1 }; jawab["/api/logistics/perjalanan/pjl9"] = DI_JALAN(isi);
+  await pasang(<Beranda />); const beranda = teks("sopir-jalan-pjl9");
   act(() => root.unmount()); document.body.innerHTML = "";
   await pasang(<PerjalananSopir id="pjl9" user={{ id: "u1" }} onTutup={() => {}} />);
-  expect(teks("sopir-bawa-balik")).toMatch(/SRET-1.*Antar ke Gudang Rancamalang/);
-  act(() => root.unmount()); document.body.innerHTML = "";
-  const tiba = { ...POSISI, kunci: "gudang", teks: "Di Gudang Rancamalang" };
-  jawab["/api/logistics/perjalanan"] = { items: [jalan(tiba)], total: 1 }; jawab["/api/logistics/perjalanan/pjl9"] = jalan(tiba);
-  await pasang(<Beranda />);
-  expect(q("sopir-jalan-pjl9")).toBeNull();
-  act(() => root.unmount()); document.body.innerHTML = "";
-  await pasang(<PerjalananSopir id="pjl9" user={{ id: "u1" }} onTutup={() => {}} />);
+  return beranda;
+};
+
+test("HP sopir: retur tampil selama masih ada rollnya di truk ini, dihitung per roll bukan dari status returnya", async () => {
+  expect(await lihatSopir({ di_truk: { gudang: 2, toko: 0 } })).toMatch(/Bawa ke gudang/);
+  expect(teks("sopir-bawa-balik")).toMatch(/SRET-1.*Antar ke Gudang Rancamalang/); expect(teks("sopir-bawa-balik")).not.toMatch(/tinggal/);
+  // gudang baru memindai satu roll: returnya sudah "di gudang", rollnya belum
+  expect(await lihatSopir({ di_truk: { gudang: 1, toko: 0 }, posisi: { ...POSISI, kunci: "gudang", teks: "Di Gudang Rancamalang" } })).toMatch(/Bawa ke gudang/);
+  expect(teks("sopir-bawa-balik")).toMatch(/tinggal 1 dari 2 roll/);
+  // roll terakhir sudah dipindai
+  expect(await lihatSopir({ di_truk: { gudang: 0, toko: 0 }, posisi: { ...POSISI, kunci: "gudang", teks: "Di Gudang Rancamalang" } })).toBe("");
   expect(q("sopir-bawa-balik")).toBeNull(); expect(teks("sopir-retur-diterima")).toMatch(/SRET-1, Toko A: Di Gudang Rancamalang/);
+  // dikirim lagi lewat ekspedisi: "di perjalanan", tetapi bukan di truk ini
+  expect(await lihatSopir({ di_truk: { gudang: 0, toko: 0 }, posisi: { ...POSISI, pemegang: "Ekspedisi JNE", teks: "Menuju Rancamalang" } })).toBe("");
+  expect(q("sopir-bawa-balik")).toBeNull();
+});
+
+test("HP sopir: retur yang ditolak di jalan menjadi tugas mengembalikan ke pelanggan, berfoto", async () => {
+  const pulang = { di_truk: { gudang: 0, toko: 2 }, posisi: { ...POSISI, kunci: "kembalikan", teks: "Dibawa sopir Asep, harus kembali ke pelanggan" } };
+  expect(await lihatSopir(pulang)).toMatch(/Kembalikan ke pelanggan/);
+  expect(q("sopir-bawa-balik")).toBeNull();
+  await klik("sopir-kembali-r1-buka");
+  expect(teks("sopir-jemput-ditolak")).toMatch(/Kembalikan barangnya ke Toko A, atau serahkan dulu ke gudang/);
+  expect(q("sopir-jemput-gagal")).toBeNull(); expect(q("sopir-jemput-foto")).toBeNull();
+  axios.post.mockResolvedValue({ data: {} });
+  const input = q("sopir-kembalikan-foto-isian");
+  await act(async () => { Object.defineProperty(input, "files", { value: [new File(["x"], "a.png", { type: "image/png" })], configurable: true }); input.dispatchEvent(new Event("change", { bubbles: true })); });
+  await tunggu(50);
+  expect(axios.post.mock.calls[0][0]).toBe("/api/logistics/perjalanan/pjl9/jemput/r1/kembalikan");
+  expect(axios.post.mock.calls[0][1].get("file")).toBeTruthy();
+  expect(await lihatSopir({ di_truk: { gudang: 0, toko: 0 }, dikembalikan_pada: "2030-01-02T09:00:00+00:00", posisi: { ...POSISI, kunci: "tuntas", teks: "Dikembalikan ke pelanggan" } })).toBe("");
+  expect(teks("sopir-retur-dikembalikan")).toMatch(/SRET-1, Toko A/); expect(q("sopir-retur-diterima")).toBeNull();
+});
+
+test("barang retur ditolak yang masih kita pegang: satu tombol mengembalikannya, surat jalannya disebut", async () => {
+  const ret = { id: "r1", number: "SRET-1", customer_name: "Toko A", posisi: { ...POSISI, kunci: "kembalikan" } };
+  const gudang = { permissions: { wms: ["scan"] } };
+  await pasang(<KembalikanRetur ret={{ ...ret, posisi: POSISI }} user={gudang} />); expect(q("return-send-back")).toBeNull();
+  act(() => root.unmount()); document.body.innerHTML = "";
+  await pasang(<KembalikanRetur ret={ret} user={{ permissions: { sales_return: ["view"] } }} />); expect(q("return-send-back")).toBeNull();
+  act(() => root.unmount()); document.body.innerHTML = "";
+  const selesai = jest.fn(); axios.post.mockResolvedValue({ data: { shipment_no: "SJ-9" } });
+  await pasang(<KembalikanRetur ret={ret} user={gudang} onSelesai={selesai} />);
+  askReason.mockResolvedValueOnce(null); await klik("return-send-back"); expect(axios.post).not.toHaveBeenCalled();
+  askReason.mockResolvedValueOnce("diambil Pak Dadang"); await klik("return-send-back");
+  expect(axios.post).toHaveBeenCalledWith("/api/sales-returns/r1/kembalikan", { note: "diambil Pak Dadang" }); expect(selesai).toHaveBeenCalled();
+});
+
+test("ongkir retur yang ditolak sesudah truknya jalan: hanya pemegang izin jurnal yang melihat tombol membatalkannya", async () => {
+  const isi = (can_post) => ({ logistics_costs: { tinjau: "Truknya sudah jalan saat retur ini ditolak.", costs: [] }, types: {}, modes: {}, can_post });
+  jawab["/api/sales-returns/r1/logistics"] = isi(false);
+  await pasang(<ReturnLogisticsPanel ret={{ id: "r1", status: "rejected" }} />);
+  expect(teks("logistics-tinjau")).toMatch(/Truknya sudah jalan/); expect(q("logistics-batalkan")).toBeNull();
+  act(() => root.unmount()); document.body.innerHTML = "";
+  jawab["/api/sales-returns/r1/logistics"] = isi(true); askConfirm.mockResolvedValueOnce(true);
+  axios.put.mockResolvedValue({ data: { costs: [], dibatalkan: { alasan: "tidak dibayar" } } });
+  await pasang(<ReturnLogisticsPanel ret={{ id: "r1", status: "rejected" }} />);
+  await klik("logistics-batalkan");
+  expect(axios.put).toHaveBeenCalledWith("/api/sales-returns/r1/logistics", { costs: [] });
+  expect(q("logistics-tinjau")).toBeNull(); expect(teks("logistics-dibatalkan")).toMatch(/tidak dibayar/);
 });
 
 test("linimasa: akun yang tidak boleh melihat returnya tidak diberi bilah galat", async () => {

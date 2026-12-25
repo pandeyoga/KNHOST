@@ -5,6 +5,7 @@
  * Isi: item + status potong, komponen katalog, subtotal/PPN/total, status bayar, riwayat penyesuaian tagihan, linimasa.
  * Tombol aksi hanya tampil bila callbacknya diberikan DAN pengguna memegang izin yang sama dengan pemeriksaan server:
  *   · Setujui (Ulang) Pembayaran → `sample_order.approve_payment` (`POST /sample-orders/{id}/approve-payment`)
+ *   · Ajukan Lagi Pembayaran     → izin yang sama             (`POST /sample-orders/{id}/resubmit-payment`), sesudah ditolak
  *   · Teruskan ke Gudang         → `sample_order.confirm`         (`POST /sample-orders/{id}/confirm`)
  *   · Batalkan                   → `sample_order.cancel`          (`POST /sample-orders/{id}/cancel`)
  * Tanpa callback (pratinjau) tidak ada tombol sama sekali.
@@ -14,19 +15,22 @@ import StatusBadge from "../../components/StatusBadge";
 import { can } from "../../config/roles";
 import { formatCurrency, formatDateTime, formatPct, formatQty, isMasked } from "../../utils/formatters";
 import CatalogueComponents from "./CatalogueComponents";
-import { sampleKurangBayar } from "./samplePayment";
+import { keadaanBayar, sampleKurangBayar } from "./samplePayment";
 
 const CUT = { requested: "menunggu potong", cut: "sudah dipotong", awaiting_internal: "menunggu pembelian internal (stok PT lain)" };
 // UAT 24 Okt (audit UI tahap 2) — G2-19: satu istilah "Katalog" (dulu "Catalogue").
 const KIND = { standard: "Standar", hanger: "Hanger", catalogue: "Katalog" };
 
-export default function SampleOrderDetailBody({ order, perms, busyId = "", onApprovePay, onForward, onCancel, onCatalogueChanged }) {
+export default function SampleOrderDetailBody({ order, perms, busyId = "", onApprovePay, onResubmitPay, onForward, onCancel, onCatalogueChanged }) {
   const sel = order;
   const canPay = can(perms, "sample_order", "approve_payment");
   const canConfirm = can(perms, "sample_order", "confirm");
   const canCancel = can(perms, "sample_order", "cancel");
   const canCreateCat = can(perms, "sample_order", "create");
   const sibuk = busyId === sel.id;
+  const { ditolak, menunggu } = keadaanBayar(sel);   // G2-C — ditolak: ajukan lagi atau batalkan, bukan Setujui
+  const beres = !ditolak && !menunggu;
+  const ulang = sel.sample_payment_status === "reapproval_required";
   return (
     <div className="grid gap-3 text-fs-13" data-testid="sample-order-detail-body">
       <ul data-testid="sample-detail-items" className="divide-y divide-kn-divider rounded-md border border-kn-divider">
@@ -57,11 +61,12 @@ export default function SampleOrderDetailBody({ order, perms, busyId = "", onApp
         </div>
       )}
       {sel.sample_billing === "paid" && (
-        <p data-testid="sample-detail-payment" className={`rounded-md px-2.5 py-1.5 text-fs-12 ${sel.sample_payment_status === "approved" ? "bg-kn-success-soft text-kn-success-text" : "bg-kn-warning-soft text-kn-warning-text"}`}>
-          {sel.sample_payment_status === "approved" ? <><CheckCircle2 size={12} className="inline" aria-hidden="true" /> Pembayaran disetujui {sel.sample_payment_approved_by}</>
+        <p data-testid="sample-detail-payment" className={`rounded-md px-2.5 py-1.5 text-fs-12 ${beres ? "bg-kn-success-soft text-kn-success-text" : "bg-kn-warning-soft text-kn-warning-text"}`}>
+          {beres ? <><CheckCircle2 size={12} className="inline" aria-hidden="true" /> Pembayaran disetujui {sel.sample_payment_approved_by}</>
+            : ditolak ? `Pembayaran ditolak${ditolak.decided_by ? ` oleh ${ditolak.decided_by}` : ""}${ditolak.decision_notes ? `: ${ditolak.decision_notes}` : ""}. Ajukan lagi bila keadaannya sudah berubah, atau batalkan pesanannya.`
             : sel.sample_payment_status === "reapproval_required" ? "Tagihan berubah melewati toleransi sesudah dipotong — perlu persetujuan ULANG Finance/Admin Sample. Kiriman sample ditahan."
             : "Pembayaran belum disetujui Finance/Admin Sample."}
-          {sel.sample_payment_status !== "approved" && (
+          {!beres && (
             <span className="block tabular-nums" data-testid="sample-detail-paid">
               Uang tercatat masuk: {formatCurrency(isMasked(sel.paid_total) ? sel.paid_total : Number(sel.paid_total) || 0)} dari {formatCurrency(sel.grand_total)}
               {[sel.grand_total, sel.paid_total].some(isMasked) ? "" : sampleKurangBayar(sel) > 0 ? ` — kurang ${formatCurrency(sampleKurangBayar(sel))}` : " — lunas"}
@@ -76,13 +81,16 @@ export default function SampleOrderDetailBody({ order, perms, busyId = "", onApp
         </p>
       ))}
       <div className="flex flex-wrap gap-2">
-        {onApprovePay && canPay && sel.status === "waiting_approval" && sel.sample_billing === "paid" && (
+        {onApprovePay && canPay && menunggu && !ulang && ["waiting_approval", "approved"].includes(sel.status) && (
           <button type="button" data-testid="sample-detail-approve-payment" className="primary-button" disabled={sibuk} onClick={() => onApprovePay(sel)}><Banknote size={14} aria-hidden="true" /> Setujui Pembayaran</button>
         )}
-        {onApprovePay && canPay && sel.sample_payment_status === "reapproval_required" && (
+        {onApprovePay && canPay && menunggu && ulang && (
           <button type="button" data-testid="sample-detail-reapprove-payment" className="primary-button" disabled={sibuk} onClick={() => onApprovePay(sel)}><Banknote size={14} aria-hidden="true" /> Setujui Ulang Pembayaran ({formatCurrency(sel.grand_total)})</button>
         )}
-        {onForward && canConfirm && sel.status === "approved" && (
+        {onResubmitPay && canPay && ditolak && !["cancelled", "expired"].includes(sel.status) && (
+          <button type="button" data-testid="sample-detail-resubmit-payment" className="primary-button" disabled={sibuk} onClick={() => onResubmitPay(sel)}><Banknote size={14} aria-hidden="true" /> Ajukan Lagi Pembayaran</button>
+        )}
+        {onForward && canConfirm && sel.status === "approved" && !menunggu && !ditolak && (
           <button type="button" data-testid="sample-detail-confirm" className="primary-button" disabled={sibuk} onClick={() => onForward(sel)}><Scissors size={14} aria-hidden="true" /> Teruskan ke Gudang</button>
         )}
         {onCancel && canCancel && ["waiting_approval", "approved"].includes(sel.status) && (

@@ -150,7 +150,7 @@ export default function MyApprovalsPanel({ currentUser, selectedEntity: entityPr
     <span title={it.requester_account || (String(it.requester || "").includes("@") ? it.requester : undefined)}
       data-testid={`my-approvals-requester-${it.id}`}>{personText(it.requester)}</span>
   );
-  const tahap = (it) => STAGE_META[it.stage]?.label || it.stage_label || it.stage;
+  const tahap = (it) => (it.doc_type === "makloon_order" && it.doc_label) || STAGE_META[it.stage]?.label || it.stage_label || it.stage;
   const kolom = [
     { key: "number", header: "Dokumen", mobile: "title",
       render: (it) => <><span className="font-semibold">{it.number}</span>{it.step_seq ? <span className="ml-1 text-kn-text-2">langkah {it.step_seq}</span> : null}</> },

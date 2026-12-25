@@ -34,6 +34,7 @@ import ForwardModal from "./makloon/MkoForwardModal";   // MP-T4a — teruskan k
 import InvoiceMatchModal from "./makloon/MkoInvoiceMatchModal";   // MP-T4b (K-78) — faktur mitra → hutang
 import SelisihFakturPutus from "./makloon/MkoSelisihFakturPutus";   // G6-B (O9-2) — selisih faktur di atas toleransi
 import MkoStepDeadline from "./makloon/MkoStepDeadline";   // G2-F — tenggat · janji kirim · progres
+import MkoPersetujuan, { bolehDiulang } from "./makloon/MkoPersetujuan";   // G1-H — order di atas batas persetujuan
 import { IssueModal, ReceiveModal, RecordServiceModal } from "./makloon/MkoStepModals";   // Fase 4 · R3 (L-03)
 import { Bagian, DaftarNilai } from "./daftarBagian";
 
@@ -61,6 +62,7 @@ export default function MakloonOrderDetailPanel({ mkoId, currentUser, onBack, on
   const { isGrn } = useReceivingMode();
   const [serviceStep, setServiceStep] = useState(null);   // FASE T — Catat Jasa
   const [galat, setGalat] = useState("");
+  const [kabar, setKabar] = useState("");
   const onError = setGalat;
   const { labelOf: processLabel } = useProcessTypes();
 
@@ -102,7 +104,7 @@ export default function MakloonOrderDetailPanel({ mkoId, currentUser, onBack, on
     try {
       await axios.post(`${API}/makloon-orders/${mkoId}/steps/${step.seq}/partner`, { makloon_id: m.id });
       await segar();
-    } catch (e) { onError(e.response?.data?.detail || "Mitra gagal disimpan."); }
+    } catch (e) { onError(apiErrorText(e, "Mitra gagal disimpan.")); }
     finally { setBusy(false); }
   }
 
@@ -114,7 +116,7 @@ export default function MakloonOrderDetailPanel({ mkoId, currentUser, onBack, on
       if (rollIds?.length) body.roll_ids = rollIds;   // issue per roll (pilih/pindai)
       await axios.post(`${API}/makloon-orders/${mkoId}/issue`, body);
       setIssueStep(null); await segar();
-    } catch (e) { throw new Error(apiErrorText(e, "Bahan tidak bisa dikirim ke mitra.")); }   // 23 Okt — tampil di modal
+    } catch (e) { segar(); throw new Error(apiErrorText(e, "Bahan tidak bisa dikirim ke mitra.")); }   // 23 Okt — tampil di modal
     finally { setBusy(false); }
   }
   async function doReceive(step, body) {
@@ -122,7 +124,7 @@ export default function MakloonOrderDetailPanel({ mkoId, currentUser, onBack, on
     try {
       await axios.post(`${API}/makloon-orders/${mkoId}/receive`, { step_seq: step.seq, ...body });
       setReceiveStep(null); await segar();
-    } catch (e) { throw new Error(e.response?.data?.detail || "Hasil makloon tidak bisa diterima."); }   // 23 Okt — tampil di modal
+    } catch (e) { segar(); throw new Error(apiErrorText(e, "Hasil makloon tidak bisa diterima.")); }   // 23 Okt — tampil di modal
     finally { setBusy(false); }
   }
   /**
@@ -163,11 +165,13 @@ export default function MakloonOrderDetailPanel({ mkoId, currentUser, onBack, on
       badges={data && <StatusBadge domain="makloon_order" status={data.status} testId="mko-detail-status" />}
       actions={data && <AskKnButton type="makloon_order" id={data.id} label={data.mko_number} />}
       footer={bisaBatal ? <Button testId="mko-cancel-button" disabled={busy} onClick={batalkan}>Batalkan order</Button> : null}>
+      {kabar && <p className="notice-bar success mb-3" role="status" data-testid="mko-kabar"><span>{kabar}</span></p>}
       <ErrorNotice message={galat} onRetry={data ? undefined : load} onDismiss={() => setGalat("")} testId="mko-detail-error" />
       {!data && !galat && <p className="py-10 text-center text-fs-14 text-kn-text-2" data-testid="mko-detail-loading">{loading ? "Memuat…" : ""}</p>}
       {data && (
       <div className="space-y-4">
         {!orderLive && <p className="notice-bar" data-testid="mko-cancelled-note"><span>Order ini dibatalkan{data.cancel_reason ? `: ${data.cancel_reason}` : ""}. SPK tidak bisa ditandatangani atau dikirim.</span></p>}
+        <MkoPersetujuan order={data} onError={setGalat} onDone={(teks) => { setGalat(""); setKabar(teks); segar(); }} />
         {/* T7 — hasil kurang dari perkiraan: SPK belum selesai sampai klaim selisihnya diputus. */}
         {data.completion_hold?.message && <p className="notice-bar danger" data-testid="mko-completion-hold"><span><b>SPK belum bisa selesai.</b> {data.completion_hold.message}</span></p>}
         {/* FASE T (3b) & KODE M-8 — peringatan yang tidak memblokir tetap terlihat oleh yang mengerjakan SPK. */}
@@ -249,12 +253,13 @@ export default function MakloonOrderDetailPanel({ mkoId, currentUser, onBack, on
     const siap = idx === 0 || langkah[idx - 1]?.status === "received";   // langkah sebelumnya sudah diterima
     // FASE T — jasa murni diselesaikan lewat "Catat jasa" (kain tidak keluar gudang), sisanya lewat kirim → terima.
     const jasaSaja = s.material_flow === "service_only";
+    const ditahan = !!data.approval && !bolehDiulang(data, s.seq);   // G1-H — menunggu persetujuan: sebabnya di atas
     const diterima = s.status === "received";
     const hasil = diterima ? s.actual_output_qty : s.expected_output_qty;
     const hpp = hppLangkah[s.seq];
     const berikut = langkah.find((x) => x.seq === s.seq + 1);
     // MP-T4a (K-62/K-66) — kain langsung dari mitra ini ke mitra langkah berikut, tanpa singgah di gudang.
-    const bisaTeruskan = canForward && s.status === "issued" && berikut?.status === "pending" && berikut.material_flow !== "service_only";
+    const bisaTeruskan = canForward && !ditahan && s.status === "issued" && berikut?.status === "pending" && berikut.material_flow !== "service_only";
     const rumus = [...(s.estimate?.explain || []), ...((s.tariff_actual || s.tariff_plan)?.explain || [])];
     // G3-A — nilai yang disembunyikan ditampilkan apa adanya, bukan dihitung jadi angka.
     const diMitra = isMasked(s.material_value) ? s.material_value : Number(s.material_value || 0) - (s.material_returns || []).reduce((t, r) => t + Number(r.value || 0), 0)
@@ -311,7 +316,7 @@ export default function MakloonOrderDetailPanel({ mkoId, currentUser, onBack, on
           </div>
         ))}
         {s.forwarded_to && <p className="text-fs-14 text-kn-text-2" data-testid={`forwarded-note-${s.seq}`}>Diteruskan langsung ke {s.forwarded_to.partner || `langkah ${s.forwarded_to.seq}`}, {formatQty(s.forwarded_to.qty)} {s.output_unit || ""}, oleh {s.forwarded_to.by}</p>}
-        {orderLive && siap && !!s.makloon_id && <MkoDaftarKirimSlot mkoId={mkoId} step={s} warehouses={warehouses} defaultWh={data.from_warehouse_id} perms={currentUser?.permissions} onChanged={segar} />}
+        {orderLive && !ditahan && siap && !!s.makloon_id && <MkoDaftarKirimSlot mkoId={mkoId} step={s} warehouses={warehouses} defaultWh={data.from_warehouse_id} perms={currentUser?.permissions} onChanged={segar} />}
         {s.status === "issued" && s.awaiting_return && (
           <MakloonReturnMaterial mkoId={data.id} step={s} canAct={can(currentUser?.permissions, "makloon_order", "cancel")}
             canLoss={can(currentUser?.permissions, "makloon_order", "record_loss")} canTol={can(currentUser?.permissions, "supplier_contract", "update")} onDone={segar} onError={onError} />
@@ -321,14 +326,14 @@ export default function MakloonOrderDetailPanel({ mkoId, currentUser, onBack, on
         {s.status === "returned" && <MakloonReturnHistory step={s} />}
         {(canIssue || canReceive) && s.status === "pending" && !siap && <p className="text-fs-14 text-kn-text-2">Menunggu hasil langkah sebelumnya diterima.</p>}
         <div className="flex flex-wrap items-center gap-2 empty:hidden">
-          {canIssue && s.status === "pending" && siap && !jasaSaja && !!s.makloon_id && (
+          {canIssue && !ditahan && s.status === "pending" && siap && !jasaSaja && !!s.makloon_id && (
             <Button jenis="utama" kecil icon={Send} testId={`issue-step-${s.seq}`} onClick={() => setIssueStep(s)}>Kirim bahan ke mitra</Button>)}
-          {canReceive && s.status === "pending" && siap && jasaSaja && <>
+          {canReceive && !ditahan && s.status === "pending" && siap && jasaSaja && <>
             <Button jenis="utama" kecil icon={Wrench} testId={`record-service-step-${s.seq}`} onClick={() => setServiceStep(s)}>Catat jasa</Button>
             <span className="text-fs-12 text-kn-text-2">Kain tetap di gudang, yang dicatat hanya ongkos mitra.</span>
           </>}
           {bisaTeruskan && <Button kecil icon={Send} testId={`forward-step-${s.seq}`} onClick={() => setFwdStep({ step: s, next: berikut })}>Teruskan ke {berikut.makloon_name || `mitra langkah ${berikut.seq}`}</Button>}
-          {canReceive && s.status === "issued" && !s.awaiting_return && <>
+          {canReceive && !ditahan && s.status === "issued" && !s.awaiting_return && <>
             {!isGrn(data.entity_id) && <Button jenis="utama" kecil icon={PackageCheck} testId={`receive-step-${s.seq}`} onClick={() => setReceiveStep(s)}>Terima hasil</Button>}
             <a data-testid={`receive-step-grn-${s.seq}`} className="secondary-button btn-sm"
               href={`?view=goods-receipts&mko=${data.id}&makloon=${s.makloon_id || ""}&wh=${s.from_warehouse_id || data.target_warehouse_id || ""}&entity=${data.entity_id || ""}`}>

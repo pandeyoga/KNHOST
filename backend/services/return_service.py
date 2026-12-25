@@ -2100,7 +2100,8 @@ async def settle_return(return_id: str, actor: str, outcome: str,
         await _intake.saldo_ulang(return_id)
     _fin = _saga.finish_set(update)
     _fin["$push"] = {"status_history": _srt.history_entry(target, actor, notes, "settle")}
-    await pintu_status.tulis("sales_returns", {"id": return_id}, _fin, aktor=actor, catatan=notes)
+    await pintu_status.tulis("sales_returns", {"id": return_id, f"{_saga.LOCK}.token": kunci["token"]}, _fin, aktor=actor, catatan=notes,
+                             hanya_dari=ret["status"])
     ret = await db.sales_returns.find_one({"id": return_id})
     ret.pop("_id", None)
     return ret
@@ -2279,7 +2280,8 @@ async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Di
     }
     _fin = _saga.finish_set(update)
     _fin["$push"] = {"status_history": _srt.history_entry(st.CANCELLED, actor, reason, "reverse_settlement")}
-    await pintu_status.tulis("sales_returns", {"id": return_id}, _fin, aktor=actor, catatan=reason)
+    await pintu_status.tulis("sales_returns", {"id": return_id, f"{_saga.LOCK}.token": kunci["token"]}, _fin, aktor=actor, catatan=reason,
+                             hanya_dari=status)
     ret = await db.sales_returns.find_one({"id": return_id})
     ret.pop("_id", None)
     ret["_reversal_summary"] = {"reversal_jes": len(rev_jes), "rolls_removed": len(rolls),

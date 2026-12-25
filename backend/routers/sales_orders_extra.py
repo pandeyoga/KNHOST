@@ -530,6 +530,12 @@ async def _setujui_pesanan(order: Dict[str, Any], actor: Dict[str, Any]) -> tupl
     if _entry or order.get("required_approval_role"):   # tanpa tuntutan apa pun = cukup izin (perilaku lama)
         _kind, _amt = await so_entry_kind(order, _entry or {"type": "nilai"})
         await _aps.assert_can_decide(_kind, order.get("entity_id"), _amt, actor)
+    # G2-C — pesanan sample berbayar: menyetujui pesanannya = menyetujui bayarnya, dengan aturan yang sama dengan Pusat Persetujuan.
+    _bayar = next((p for p in (order.get("pending_approvals") or [])
+                   if p.get("type") == "pembayaran_sampel" and p.get("status") == "pending"), None)
+    if _bayar:
+        _kind, _amt = await so_entry_kind(order, _bayar)
+        await _aps.assert_can_decide(_kind, order.get("entity_id"), _amt, actor)
     # KF-T6 — pembuat pesanan ≠ penyetuju nilai dari `kontrol.nilai_pesanan.*` (bawaan satu orang; `created_by` = id).
     from services import dual_control as _dc
     await _dc.tolak_bila_pelaku_sama("nilai_pesanan", order, actor, order.get("entity_id", ""),
@@ -555,7 +561,7 @@ async def _setujui_pesanan(order: Dict[str, Any], actor: Dict[str, Any]) -> tupl
             "message": "Ada permintaan persetujuan yang DITOLAK pada pesanan ini — pesanan tidak bisa "
                        "disetujui. Ajukan ulang harga khusus/kredit dari detail pesanan; pengajuan baru "
                        "menggantikan yang ditolak."})
-    if order.get("status") == "approved" and not _entry:   # already_approved → idempoten (T-11), tidak ada yang ditulis
+    if order.get("status") == "approved" and not _entry and not _bayar:   # already_approved → idempoten (T-11), tidak ada yang ditulis
         return order, True
     # G2-C — kunci yang sama dengan `decide_approval`, dan hanya bila isi pesanan masih seperti yang diperiksa di atas.
     # Dulu daftar persetujuannya ditulis utuh tanpa syarat: penolakan yang masuk di antaranya hilang dan pesanan naik.
@@ -563,12 +569,15 @@ async def _setujui_pesanan(order: Dict[str, Any], actor: Dict[str, Any]) -> tupl
     kunci = (await _saga.claim_terbaca("sales_orders", order, "so_approve", actor=actor["name"]))[_saga.LOCK]["token"]
     try:
         pa = list(order.get("pending_approvals") or [])
+        ikut: Dict[str, Any] = {}
         for p in pa:
-            if p.get("type") == "nilai" and p.get("status") == "pending":
+            if p.get("type") in ("nilai", "pembayaran_sampel") and p.get("status") == "pending":
                 p.update({"status": "approved", "decided_by": actor["name"],
                           "decided_by_id": actor["id"], "decided_at": now_iso()})
+                if p["type"] == "pembayaran_sampel":
+                    ikut = so_approvals.isian_bayar_sampel(order, p)
         res = await db.sales_orders.update_one({"id": order_id, f"{_saga.LOCK}.token": kunci},
-                                               {"$set": {"pending_approvals": pa, "updated_at": now_iso()}})
+                                               {"$set": {"pending_approvals": pa, "updated_at": now_iso(), **ikut}})
         if not res.matched_count:
             await _saga.tolak_kalah("sales_orders", order_id)
         result = await advance_so_if_all_approved(order_id, actor["name"])
@@ -703,7 +712,7 @@ async def reallocate_line_rolls(order_id: str, product_id: str, payload: SoReall
     # T-01 Opsi B (INV-ATOMIC-01) — klaim SO sebelum roll baru direservasi/roll lama dilepas;
     # dua "Ganti Roll" bersamaan pada baris yang sama tidak saling menimpa. Kunci dicabut finish_set.
     from services import atomic_claim as _saga, so_override_service as _mesin
-    await _saga.claim_terbaca("sales_orders", order, "so_line_reallocate",   # G1-D — hitungan dari isi lama ditolak
+    klaim = await _saga.claim_terbaca("sales_orders", order, "so_line_reallocate",   # G1-D — hitungan dari isi lama ditolak
                               precondition={"status": order["status"]}, actor=actor["name"],
                               niat={"pegang": await _mesin.pegangan(order_id, product_id)})   # G6-B — mati di tengah → dikembalikan
     # Urutan aman: reserve roll BARU dulu (atomik, rollback internal saat gagal),
@@ -802,7 +811,7 @@ async def reallocate_line_rolls(order_id: str, product_id: str, payload: SoReall
     if order["status"] in ("reserved", "waiting_stock"):
         update["status"] = "reserved" if total_reserved > 0.01 else "waiting_stock"
     update.update(stage_fields({**order, **update}))
-    saved = await ap.simpan_pesanan({"id": order_id}, _saga.finish_set(update))
+    saved = await ap.simpan_pesanan({"id": order_id, **_saga.milik(klaim)}, _saga.finish_set(update), hanya_dari=klaim["status"])
     await audit(actor["name"], "so_line_reallocated", "sales_order", order_id,
                 {"product_id": product_id, "kept": len(keep_ids), "new": len(newly),
                  "released": len(dropped), "reserved_qty": reserved_qty,
@@ -862,7 +871,7 @@ async def release_reservation(order_id: str, request: Request) -> Dict[str, Any]
     }
     # F4 — sinkronkan stage/sub_status untuk status baru (draft → Reserved/...).
     update_data.update(stage_fields({**order, **update_data}))
-    order = await ap.simpan_pesanan({"id": order_id}, _saga.finish_set(update_data))
+    order = await ap.simpan_pesanan({"id": order_id, **_saga.milik(order)}, _saga.finish_set(update_data), hanya_dari=order["status"])
     await audit(actor["name"], "reservation_released", "sales_order", order_id,
                 {"status": "draft", "note": "Reservasi dilepas manual"})
     return strip_cost_fields(order, actor.get("role"))

@@ -3,6 +3,7 @@ import datetime
 import uuid
 
 from core_utils import now_iso
+from pembantu_batas import order_tanpa_batas
 
 KSC = "ent_ksc"
 KSC2 = "ent_kanda"
@@ -85,6 +86,7 @@ async def buat_spk(klien, h, d, *, material, qty, steps, unit="kg", **lain):
     mengunci roll utuh (FIX-9), jadi tiap SPK uji butuh rollnya sendiri."""
     from db import db
     await roll(db, d, material, qty, unit=unit)
+    await order_tanpa_batas()
     r = await klien.post("/api/makloon-orders", headers=h, json={
         "mode": "process_only", "material_product_id": material, "material_qty": qty, "material_unit": unit,
         "from_warehouse_id": d["wh"], "target_warehouse_id": d["wh"], "manual_material_reason": "uji G5-D",

@@ -7,6 +7,8 @@ import doc_status_registry as kamus
 from db import db
 from services import doc_events, pintu_status
 
+UJI_CATATAN = "yang diuji pencatatan kejadiannya, bukan syarat statusnya"   # G2-C — pintu status menuntut asal atau alasan
+
 pytestmark = pytest.mark.anyio
 
 
@@ -72,7 +74,7 @@ async def test_gagal_mencatat_tidak_menggagalkan_aksi_dan_terlihat(aplikasi, mon
         async def update_one(self, *a, **k):
             raise RuntimeError("basis data penuh")
     monkeypatch.setattr(doc_events, "_koleksi", lambda: Rusak())
-    r = await pintu_status.tulis("sales_orders", {"id": "so_g2b"}, {"$set": {"status": "picked"}}, aktor=AKTOR)
+    r = await pintu_status.tulis("sales_orders", {"id": "so_g2b"}, {"$set": {"status": "picked"}}, aktor=AKTOR, tanpa_syarat=UJI_CATATAN)
     assert r.modified_count == 1
     assert (await db.sales_orders.find_one({"id": "so_g2b"}))["status"] == "picked"
     monkeypatch.undo()
@@ -119,7 +121,7 @@ async def test_pintu_ambil_mengembalikan_dokumen_sesudahnya(aplikasi):
 
 async def test_pintu_ambil_status_lama_tak_disebut_di_saringan(aplikasi):
     await _so()
-    await pintu_status.ambil("sales_orders", {"id": "so_g2b"}, {"$set": {"status": "cancelled"}}, aktor=AKTOR)
+    await pintu_status.ambil("sales_orders", {"id": "so_g2b"}, {"$set": {"status": "cancelled"}}, aktor=AKTOR, tanpa_syarat=UJI_CATATAN)
     assert [(b["status_dari"], b["status_ke"]) for b in await _jejak("so_g2b")] == [("confirmed", "cancelled")]
 
 
@@ -137,7 +139,7 @@ async def test_tugas_gudang_dimiliki_gudang(aplikasi):
     await db.wms_tasks.delete_many({"id": "wms_g2b"})
     await db.wms_tasks.insert_one({"id": "wms_g2b", "flow_type": "outbound", "order_number": "SO-9", "status": "created",
                                    "entity_id": "ent_ksc", "warehouse_id": "wh_jakarta", "created_by": "Rina"})
-    await pintu_status.tulis("wms_tasks", {"id": "wms_g2b"}, {"$set": {"status": "picking"}}, aktor={"name": "Budi"})
+    await pintu_status.tulis("wms_tasks", {"id": "wms_g2b"}, {"$set": {"status": "picking"}}, aktor={"name": "Budi"}, tanpa_syarat=UJI_CATATAN)
     b = (await _jejak("wms_g2b"))[0]
     assert b["doc_type"] == "picking_task" and b["warehouse_id"] == "wh_jakarta" and b["pic_id"] == ""
     assert kamus.pemegang("picking_task", {"warehouse_id": "wh_jakarta"})["pemilik"] == "gudang"
@@ -189,8 +191,8 @@ async def test_antrean_bertahan_saat_server_mati(aplikasi, monkeypatch):
     await _so("so_mati")
     with monkeypatch.context() as m:
         m.setattr(doc_events, "_koleksi", lambda: _Rusak())
-        await pintu_status.tulis("sales_orders", {"id": "so_mati"}, {"$set": {"status": "picked", "updated_at": "u1"}}, aktor=AKTOR)
-        await pintu_status.tulis("sales_orders", {"id": "so_mati"}, {"$set": {"status": "shipped", "updated_at": "u2"}}, aktor=AKTOR)
+        await pintu_status.tulis("sales_orders", {"id": "so_mati"}, {"$set": {"status": "picked", "updated_at": "u1"}}, aktor=AKTOR, tanpa_syarat=UJI_CATATAN)
+        await pintu_status.tulis("sales_orders", {"id": "so_mati"}, {"$set": {"status": "shipped", "updated_at": "u2"}}, aktor=AKTOR, tanpa_syarat=UJI_CATATAN)
     assert await _jejak("so_mati") == []
     _nyala_ulang()
     sehat = await doc_events.kesehatan()
@@ -213,7 +215,7 @@ async def test_berkas_rusak_atau_tidak_bisa_ditulis_tidak_mengganggu(aplikasi, m
     await _so("so_disk")
     with monkeypatch.context() as m:
         m.setattr(doc_events, "_koleksi", lambda: _Rusak())
-        r = await pintu_status.tulis("sales_orders", {"id": "so_disk"}, {"$set": {"status": "picked"}}, aktor=AKTOR)
+        r = await pintu_status.tulis("sales_orders", {"id": "so_disk"}, {"$set": {"status": "picked"}}, aktor=AKTOR, tanpa_syarat=UJI_CATATAN)
     assert r.modified_count == 1 and len(doc_events._TERTUNDA) == 1
     assert await doc_events.susulkan() == 1
 
@@ -325,7 +327,7 @@ async def test_jaring_tidak_mengarang_perpindahan(aplikasi, monkeypatch, saat):
     monkeypatch.setattr(doc_events, "MANTAP_DETIK", 0.01, raising=False)
 
     async def pindah():
-        await pintu_status.tulis("sales_orders", {"id": "so_selip"}, {"$set": {"status": "picked", "updated_at": "u2"}}, aktor=AKTOR)
+        await pintu_status.tulis("sales_orders", {"id": "so_selip"}, {"$set": {"status": "picked", "updated_at": "u2"}}, aktor=AKTOR, tanpa_syarat=UJI_CATATAN)
     with monkeypatch.context() as m:
         m.setattr(doc_events, "db", _Selip(db, saat, pindah))
         await doc_events.selaraskan("sales_orders", "so_selip")
@@ -350,7 +352,7 @@ async def test_jaring_menunggu_catatan_yang_sedang_ditulis(aplikasi, monkeypatch
         m.setattr(doc_events, "_tulis", lambat)
         m.setattr(doc_events, "MANTAP_DETIK", 0.02, raising=False)   # catatan pintu lebih lama daripada jeda jaring
         t = asyncio.create_task(pintu_status.tulis("sales_orders", {"id": "so_tulis"}, {"$set": {
-            "status": "picked", "updated_at": "u2"}}, aktor=AKTOR))
+            "status": "picked", "updated_at": "u2"}}, aktor=AKTOR, tanpa_syarat=UJI_CATATAN))
         await asyncio.sleep(0.03)
         await doc_events.selaraskan("sales_orders", "so_tulis")
         await t
@@ -368,7 +370,7 @@ async def test_jaring_tidak_mendahului_antrean(aplikasi, monkeypatch):
     with monkeypatch.context() as m:
         m.setattr(doc_events, "_koleksi", lambda: _Rusak())
         for i, st in enumerate(("confirmed", "picked")):
-            await pintu_status.tulis("sales_orders", {"id": "so_antre"}, {"$set": {"status": st, "updated_at": f"u{i}"}}, aktor=AKTOR)
+            await pintu_status.tulis("sales_orders", {"id": "so_antre"}, {"$set": {"status": st, "updated_at": f"u{i}"}}, aktor=AKTOR, tanpa_syarat=UJI_CATATAN)
     await doc_events.selaraskan("sales_orders", "so_antre")
     await doc_events.susulkan()
     assert sorted((b["status_dari"], b["status_ke"]) for b in await _jejak("so_antre")) == [

@@ -13,6 +13,7 @@ import uuid
 import pytest
 
 from core_utils import now_iso
+from pembantu_batas import order_tanpa_batas
 
 KSC = "ent_ksc"
 
@@ -118,13 +119,14 @@ async def test_MPT4b_U6_borongan_sekali_di_langkah_terakhir(klien, kepala_admin,
     for pid, st in ((g, "grey"), (p, "pfp"), (v, "finished")):
         await db.products.insert_one({"id": pid, "sku": f"M4B-{st}-{t}", "name": f"{st} {t}", "stage": st,
                                       "fabric_type": "woven", "gramasi": 120, "lebar": 1.5, "base_unit": "yard",
-                                      "status": "active", "lifecycle": "produksi"})
+                                      "status": "active", "lifecycle": "produksi", "harga_pokok": 20000})
     await db.makloons.insert_one({"id": mk, "name": "Mitra Borongan", "process_types": ["pre_treatment", "printing"],
                                   "entity_id": KSC, "status": "active"})
     await db.supplier_contracts.insert_one({"id": k, "contract_number": f"KSC/SCT-B{t}", "contract_type": "makloon",
                                             "partner_kind": "makloon", "partner_id": mk, "process_type": "",
                                             "tariff_basis": "lot", "tariff_rate": 2_500_000, "status": "active",
                                             "entity_id": KSC, "tariff_qty_source": "output"})
+    await order_tanpa_batas()
     r = await klien.post("/api/makloon-orders", headers=kepala_admin, json={
         "mode": "process_only", "material_product_id": g, "material_qty": 200, "material_unit": "yard",
         "from_warehouse_id": wh, "manual_material_reason": "uji", "purpose": {"kind": "stok"},

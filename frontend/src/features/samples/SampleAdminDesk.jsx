@@ -164,7 +164,7 @@ export default function SampleAdminDesk({ currentUser, selectedEntity = "all", o
       <DeskFrame deskKey={DESK_KEY} testPrefix={P} help={HELP} notMine={data?.not_my_desk || []}
         antrean={(hp && antreanHp) || antrean} pantau={pantau} ready={!loading} onReload={() => { load(); setTick((t) => t + 1); }} />
       {payRow && (
-        <SamplePaymentApproveDialog order={payRow} onClose={() => setPayRow(null)}
+        <SamplePaymentApproveDialog order={payRow} onClose={() => setPayRow(null)} onStale={() => reloadQueue(payRow._qid)}
           onDone={() => {
             const p = payRow; setPayRow(null);
             // F-15 — persetujuan ULANG (tagihan berubah > toleransi sesudah potong): kiriman sample dilepas

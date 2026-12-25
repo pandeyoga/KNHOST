@@ -304,6 +304,8 @@ async def simpan(mko_id: str, seq: int, *, warehouse_id: str, roll_ids: List[str
     if step.get("status") != "pending":
         _galat(409, "LANGKAH_SUDAH_DIKIRIM",
                f"Langkah {seq} sudah dikirim atau selesai — daftar kirim tidak bisa diubah.")
+    from services.makloon_persetujuan import tahan_langkah
+    await tahan_langkah(order, seq, "Bahan bisa disiapkan")   # G1-H
     wh = (warehouse_id or "").strip()
     if not wh:
         raise HTTPException(status_code=400, detail="Gudang sumber bahan wajib diisi")

@@ -17,6 +17,7 @@ from typing import Any, Dict
 import pytest
 
 from core_utils import now_iso
+from pembantu_batas import order_tanpa_batas
 
 KSC = "ent_ksc"
 KANDA = "ent_kanda"
@@ -125,6 +126,7 @@ async def roll_bahan(db, d, material, qty, unit="kg", unit_cost=40_000.0, entity
 async def buat_spk(klien, h, d, *, material, qty, steps, unit="kg", **lain):
     from db import db
     await roll_bahan(db, d, material, qty, unit)
+    await order_tanpa_batas()
     r = await klien.post("/api/makloon-orders", headers=h, json={
         "mode": "process_only", "material_product_id": material, "material_qty": qty, "material_unit": unit,
         "from_warehouse_id": d["wh"], "target_warehouse_id": d["wh"], "manual_material_reason": "uji G2-F",
@@ -537,6 +539,7 @@ async def test_G2F_T4_U1_spk_tenun_lalu_spk_celup_satu_rantai(klien, kepala_admi
     roll_a = [x["roll_id"] for x in langkah_ke(a, 1)["lots"]]
     await db.inventory_rolls.update_many({"id": {"$in": roll_a}}, {"$set": {"status": "available"}})   # fixture: QC lolos
     await rebuild_balance(d["g"], d["wh"], KSC)
+    await order_tanpa_batas()
     r = await klien.post("/api/makloon-orders", headers=kepala_admin, json={
         "mode": "process_only", "material_product_id": d["g"], "material_qty": 5893, "material_unit": "yard",
         "from_warehouse_id": d["wh"], "target_warehouse_id": d["wh"], "manual_material_reason": "uji G2-F rantai",

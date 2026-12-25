@@ -19,7 +19,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 
-from services.csv_money import parse_money, sniff_delimiter
+from core_utils import now_iso
+from services.csv_money import RupiahMeragukan, parse_money, sniff_delimiter
 
 try:
     import openpyxl
@@ -81,6 +82,8 @@ def uang(teks: str, nama: str = "Harga") -> float:
     """Rupiah dari sel (`csv_money`), 0 atau lebih; selain itu `ValueError` berkalimat."""
     try:
         v = parse_money(teks)
+    except RupiahMeragukan as exc:
+        raise RupiahMeragukan(f"{nama} “{teks}” {exc}.") from exc
     except ValueError:
         v = math.nan
     if not math.isfinite(v) or v < 0:
@@ -135,15 +138,17 @@ LABEL_HARGA = {"sell_price": "Harga jual", "valid_from": "Berlaku dari", "valid_
 
 
 def ubahan_harga(kini: Optional[Dict[str, Any]], baris: Dict[str, Any]) -> Dict[str, Any]:
-    """Isian berkas yang berbeda dari harga khusus yang sedang berlaku; `{}` = sama, jangan buat catatan harga baru."""
+    """Isian berkas yang berbeda dari harga khusus yang sedang berlaku; `{}` = sama, jangan buat catatan harga baru. Tanggal
+    dibandingkan sesudah dibaca (`17/12/2026` = `2026-12-17`); yang tidak terbaca = `ValueError`."""
+    from services.pricelist_service import _norm_dt
     if not kini:
         return {"sell_price": float(baris.get("sell_price") or 0)}
     out: Dict[str, Any] = {}
     if not sama(kini.get("sell_price"), round(float(baris.get("sell_price") or 0), 2)):
         out["sell_price"] = float(baris.get("sell_price") or 0)
     for k in ("valid_from", "valid_until"):
-        v = str(baris.get(k) or "").strip()
-        if v and v[:10] != str(kini.get(k) or "")[:10]:
+        v = _norm_dt(baris.get(k), end_of_day=k == "valid_until")[:10]
+        if v and v != str(kini.get(k) or "")[:10]:
             out[k] = v
     if (v := str(baris.get("note") or "").strip()) and v != str(kini.get("note") or "").strip():
         out["note"] = v
@@ -151,13 +156,22 @@ def ubahan_harga(kini: Optional[Dict[str, Any]], baris: Dict[str, Any]) -> Dict[
 
 
 def warisan_harga(kini: Optional[Dict[str, Any]], baris: Dict[str, Any]) -> Dict[str, Any]:
-    """Kolom kosong di berkas = tidak diubah: batas akhir dan tampil/tidaknya harga lama ikut ke catatan harga barunya."""
+    """Kolom kosong atau sama di berkas = tidak diubah: batas akhir, jam mulai, dan tampil/tidaknya harga lama ikut ke catatan
+    harga barunya. Berkas hanya memuat tanggal; tanpa jam mulai yang sama, harga lama yang dibuat siang hari tetap menang."""
+    from services.pricelist_service import _norm_dt, sudah_berakhir
     if not kini:
         return {}
     out: Dict[str, Any] = {"is_listed": kini.get("is_listed", True)}
-    akhir = str(kini.get("valid_until") or "")
-    if akhir and not str(baris.get("valid_until") or "").strip() and akhir[:10] >= str(baris.get("valid_from") or "")[:10]:
-        out["valid_until"] = akhir
+    mulai = _norm_dt(baris.get("valid_from"))
+    if mulai and mulai[:10] == str(kini.get("valid_from") or "")[:10]:
+        out["valid_from"] = mulai = kini["valid_from"]
+    if not str(baris.get("valid_until") or "").strip():
+        try:
+            akhir = _norm_dt(kini.get("valid_until"), end_of_day=True)
+        except ValueError:      # catatan lama yang tanggalnya tidak terbaca: memang tidak pernah berakhir (dilaporkan INV-HRG)
+            akhir = ""
+        if akhir and not sudah_berakhir(akhir, mulai or now_iso()):
+            out["valid_until"] = akhir
     return out
 
 

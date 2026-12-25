@@ -14,7 +14,7 @@ Ingest membandingkan hash token kiriman, lalu bentuk lama `device_token` polos (
 `scripts/migrate_kpt8_rahasia.py`), sehingga mesin terpasang tidak putus.
 """
 import secrets
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pymongo import ReturnDocument
 
@@ -491,15 +491,25 @@ async def manual_attendance(payload: ManualAttendanceInput, request: Request) ->
     return safe_doc(doc)
 
 
+class AttendancePatch(GenericPatch):
+    dari: Optional[str] = None
+
+
+PESAN_ABSEN_BERUBAH = "Absen ini baru saja diubah orang lain. Muat ulang lalu periksa lagi sebelum menyimpan."
+
+
 @router.patch("/hr/attendance/{att_id}")
-async def patch_attendance(att_id: str, payload: GenericPatch, request: Request) -> Dict[str, Any]:
-    """Adjust/approve kehadiran (mis. setujui flagged → set status & approved)."""
+async def patch_attendance(att_id: str, payload: AttendancePatch, request: Request) -> Dict[str, Any]:
+    """Adjust/approve kehadiran (mis. setujui flagged → set status & approved). G2-C — hanya bila rekamannya masih seperti yang
+    dibaca (`dari` = `updated_at` di layar pemakai): hadir dan alpha dari dua orang tidak saling menimpa, yang kalah 409."""
     actor = await require_permission(request, "hr", "manage_attendance")
     ctx = await entity_ctx(request)
     cur = safe_doc(await db.hr_attendance.find_one({"id": att_id}, {"_id": 0}))
     if not cur:
         raise HTTPException(status_code=404, detail="Rekaman absen tidak ditemukan")
     assert_entity_access(cur, "hr_attendance", ctx)
+    if payload.dari is not None and payload.dari != (cur.get("updated_at") or ""):
+        raise HTTPException(status_code=409, detail=PESAN_ABSEN_BERUBAH)
     updates = {k: v for k, v in (payload.data or {}).items() if k in ATT_PATCH_FIELDS}
     await master_status.periksa("hr_attendance", updates, att_id)
     if not updates:
@@ -523,7 +533,10 @@ async def patch_attendance(att_id: str, payload: GenericPatch, request: Request)
             updates[k] = m[k]
     updates["updated_at"] = now_iso()
     updated = await db.hr_attendance.find_one_and_update(
-        {"id": att_id}, {"$set": updates}, projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+        {"id": att_id, "updated_at": cur.get("updated_at"), "status": cur.get("status")}, {"$set": updates},
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if not updated:
+        raise HTTPException(status_code=409, detail=PESAN_ABSEN_BERUBAH)
     await audit(actor["name"], "hr_attendance_patched", "hr_attendance", att_id, updates)
     return safe_doc(updated)
 

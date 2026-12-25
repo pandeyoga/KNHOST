@@ -399,8 +399,11 @@ async def create_vendor_bill(payload: VendorBillCreate, request: Request) -> Dic
     if not po:
         raise HTTPException(status_code=404, detail="Purchase Order tidak ditemukan")
     if po.get("status") in ("waiting_approval", "rejected", "cancelled"):
-        raise HTTPException(status_code=400,
-                            detail=f"PO status '{po.get('status')}' belum bisa ditagih (perlu disetujui/diterima).")
+        from services.grir_service import po_status_label
+        from services.po_penolakan import ada_diterima
+        langkah = ("Barangnya sudah diterima: buka PO itu lalu tekan \"Lanjutkan PO ini\", sesudah itu bisa ditagih."
+                   if po["status"] == "rejected" and ada_diterima(po) else "Yang bisa ditagih hanya PO yang sudah disetujui dan diterima.")
+        raise HTTPException(status_code=400, detail=f"PO {po.get('po_number') or ''} {po_status_label(po['status'])}, belum bisa ditagih. {langkah}")
     if not payload.items:
         raise HTTPException(status_code=400, detail="Minimal 1 item untuk ditagih.")
 
@@ -608,7 +611,7 @@ async def _do_submit(bill_id: str, actor: Dict[str, Any], locked: bool = False) 
         finally:
             await _saga.release("purchase_orders", bill["po_id"])
     if bill.get("status") not in ("draft",):
-        raise HTTPException(status_code=409, detail=f"Bill status '{bill.get('status')}' tidak bisa di-submit.")
+        raise HTTPException(status_code=409, detail="Hanya tagihan draf yang bisa diajukan. Muat ulang untuk melihat keadaannya.")
     # Re-evaluasi 3-way match terhadap kondisi terkini (cegah race/over-billing antar draft).
     po = await db.purchase_orders.find_one({"id": bill["po_id"]}, {"_id": 0})
     if po:
@@ -739,7 +742,7 @@ async def approve_vendor_bill(bill_id: str, request: Request) -> Dict[str, Any]:
         from services import marketing_cost_service as _mcost
         return _hydrate(safe_doc(await _mcost.approve_campaign_bill(bill, actor)))
     if bill.get("status") != "pending_approval":
-        raise HTTPException(status_code=409, detail=f"Bill status '{bill.get('status')}' tidak menunggu approval.")
+        raise HTTPException(status_code=409, detail="Tagihan ini tidak sedang menunggu persetujuan. Muat ulang untuk melihat keadaannya.")
     # KP-T4 (PR-05) — izin `vendor_bill.approve` + Aturan Persetujuan (dulu hanya peringkat, tanpa izin).
     from services import approval_policy_service as _aps
     await _aps.assert_can_decide("vendor_bill", bill.get("entity_id"), float(bill.get("grand_total") or 0), actor)
@@ -787,7 +790,7 @@ async def reject_vendor_bill(bill_id: str, payload: VendorBillDecision, request:
                     {"bill_number": bill.get("bill_number"), "reason": payload.notes})
         return _hydrate(safe_doc(out))
     if bill.get("status") != "pending_approval":
-        raise HTTPException(status_code=409, detail=f"Bill status '{bill.get('status')}' tidak menunggu approval.")
+        raise HTTPException(status_code=409, detail="Tagihan ini tidak sedang menunggu persetujuan. Muat ulang untuk melihat keadaannya.")
     from services import approval_policy_service as _aps   # KP-T4 (PR-05) — izin `vendor_bill.reject` + Aturan
     await _aps.assert_can_decide("vendor_bill", bill.get("entity_id"), float(bill.get("grand_total") or 0), actor,
                                  action="reject")
@@ -952,7 +955,7 @@ async def cancel_vendor_bill(bill_id: str, payload: VendorBillDecision, request:
     if float(bill.get("amount_paid", 0) or 0) > 0.01:
         raise HTTPException(status_code=400, detail="Bill yang sudah ada pembayaran tidak bisa dibatalkan.")
     if bill.get("status") in ("cancelled", "paid"):
-        raise HTTPException(status_code=409, detail=f"Bill status '{bill.get('status')}' tidak bisa dibatalkan.")
+        raise HTTPException(status_code=409, detail=f"Tagihan yang sudah {'dibatalkan' if bill.get('status') == 'cancelled' else 'lunas'} tidak bisa dibatalkan.")
     # W2-004 + G1-D MK-0 (N9-01) — tagihan jasa makloon APA PUN statusnya (termasuk "menunggu faktur": GR/IR sudah lahir
     # saat terima) hanya dikoreksi lewat Order Makloon (cocokkan faktur / klaim potong bon).
     from services.makloon_ap_service import alasan_tolak_batal

@@ -260,7 +260,8 @@ async def patch_customer_price(price_id: str, payload: CustomerPricePatch,
 
 
 @router.delete("/customer-prices/{price_id}")
-async def delete_customer_price(price_id: str, request: Request) -> Dict[str, Any]:
+async def delete_customer_price(price_id: str, request: Request, dilihat: str = "") -> Dict[str, Any]:
+    """`dilihat` (G2-C) = status harga di layar saat tombolnya ditekan; sudah diputus manajer di antaranya → 409."""
     actor = await require_permission(request, "pricelist", "manage")
     ctx = await entity_ctx(request)
     rec = await svc.get_record(price_id)
@@ -268,7 +269,7 @@ async def delete_customer_price(price_id: str, request: Request) -> Dict[str, An
         raise HTTPException(status_code=404, detail="Harga pelanggan tidak ditemukan")
     await owner_scope.pagari(rec, "customer_prices", ctx)
     try:
-        res = await svc.deactivate_price(price_id, actor)
+        res = await svc.deactivate_price(price_id, actor, dilihat)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     if not res.get("deactivated"):

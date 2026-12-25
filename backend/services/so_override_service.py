@@ -674,7 +674,7 @@ async def _terapkan(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], 
         ubah.update({k: v for k, v in jejak.items() if k != "$set"})
         if minta.get("sebelum_simpan"):
             await minta["sebelum_simpan"](diff, dampak)
-        await ap.simpan_pesanan({"id": order_id}, ubah)
+        await ap.simpan_pesanan({"id": order_id, **saga.milik(terkunci)}, ubah, hanya_dari=terkunci.get("status"))
     except Exception:
         # galat sesudah pesanan tersimpan (merapikan roll tahanan) = perubahannya sudah berlaku: stok dan notanya tetap
         cap = patch.get("last_override_at")

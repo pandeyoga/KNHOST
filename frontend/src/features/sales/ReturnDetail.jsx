@@ -33,6 +33,7 @@ import ReturnEligibilityPanel from "./ReturnEligibilityPanel";
 import ReturnExceptionsPanel from "./ReturnExceptionsPanel"; // 2026-06 — jendela retur tampak
 import ReturnCompensationPanel from "./ReturnCompensationPanel"; // LN-092 — cutloss & diskon
 import ReturnReplacementPanel from "./ReturnReplacementPanel";   // LN-090 — pesanan pengganti
+import KembalikanRetur from "./returns/KembalikanRetur";
 import ReturnLogisticsPanel from "./ReturnLogisticsPanel";       // LN-091 KLR-11 — penanggung ongkir
 import DocumentActionsBar from "../documents/DocumentActionsBar";
 import { DetailHeader, Panel, Cell } from "../../components/DetailParts";
@@ -294,6 +295,7 @@ export default function ReturnDetail({
       {/* UI/UX 2026-06 — SEDANG DI MANA dokumen ini & APA langkah berikutnya (23 Okt: 5 langkah, dibaca dari data). */}
       <ReturnStepper ret={detailRet} draftDiscarded={ret.status === "cancelled" && !ret.reversed} />
       <PosisiRetur posisi={enriched?.posisi || ret.posisi} className="mb-3" onLinimasa={tab === "riwayat" ? undefined : () => setTab("riwayat")} />
+      <KembalikanRetur ret={{ ...ret, posisi: enriched?.posisi || ret.posisi }} user={currentUser} onSelesai={refetchReturn} />
       <EvidenceBanner ev={enriched?.evidence} hasFiles={attachments.length > 0} />
 
       <StatusTabs tabs={TABS} value={tab} onChange={setTab} testIdPrefix="return-tab" />

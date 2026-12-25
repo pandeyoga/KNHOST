@@ -62,7 +62,7 @@ def make_approval(
 
 # F-09 (uji pra-UAT 2026-10-21) — tipe yang boleh diajukan ulang sesudah DITOLAK. Pengajuan baru
 # untuk kunci yang sama menggantikan penolakan lama; tanpa ini `has_rejected` mengunci SO selamanya.
-RESUBMITTABLE_TYPES = {"special_price", "kredit"}
+RESUBMITTABLE_TYPES = {"special_price", "kredit", "pembayaran_sampel"}
 
 
 def _resubmit_key(p: Dict[str, Any]) -> tuple:
@@ -103,6 +103,27 @@ def repair_resubmitted_rejections(pa: List[Dict[str, Any]]) -> int:
             _mark_superseded(p, nxt.get("id"))
             n += 1
     return n
+
+
+def entri_bayar_sampel(order: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Permintaan persetujuan bayar sample yang berlaku: yang terakhir (persetujuan ulang F-15 lahir sebagai entri baru).
+    None = pesanan lama yang belum punya entri."""
+    return next((p for p in reversed(order.get("pending_approvals") or [])
+                 if p.get("type") == "pembayaran_sampel" and p.get("status") in ("pending", "approved", "rejected")), None)
+
+
+def bayar_sampel_ditolak(order: Dict[str, Any]) -> bool:
+    """Bayar sample ditolak dan belum diajukan lagi: tombolnya "Ajukan lagi" atau batal, bukan Setujui Bayar."""
+    return order.get("sample_payment_status") != "approved" and (entri_bayar_sampel(order) or {}).get("status") == "rejected"
+
+
+def isian_bayar_sampel(order: Dict[str, Any], putusan: Dict[str, Any]) -> Dict[str, Any]:
+    """G2-C — status bayar sample yang disetujui, dari putusan yang sama apa pun tombolnya (Setujui Bayar, Pusat Persetujuan,
+    Setujui pesanan). Ditulis bersama putusannya; dulu hanya Setujui Bayar yang mengisinya dan dua pintu lain membuat pesanan
+    buntu di "Teruskan ke gudang". F-15 — nominalnya = dasar toleransi saat panjang aktual potong berbeda."""
+    return {"sample_payment_status": "approved", "sample_payment_approved_by": putusan.get("decided_by") or "",
+            "sample_payment_approved_at": putusan.get("decided_at") or now_iso(),
+            "sample_payment_approved_amount": float(order.get("grand_total") or 0)}
 
 
 def cancel_for_removed_products(pa: List[Dict[str, Any]], product_ids, reason: str, actor_name: str = "",

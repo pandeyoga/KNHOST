@@ -241,5 +241,6 @@ class BudgetUpdate(BaseModel):
     year: Optional[int] = None
     note: Optional[str] = None
     reason: str = ""                       # PK-39 — alasan perubahan (opsional), masuk riwayat pagu
+    dari: Optional[float] = None           # G2-C — nominal di layar pemakai; sudah berubah → 409
 
 

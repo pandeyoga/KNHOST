@@ -39,6 +39,10 @@ class ClaimError(Exception):
     """Pelanggaran aturan klaim (dipetakan ke HTTP 400/403 di router)."""
 
 
+class ClaimConflict(ClaimError):
+    """Klaimnya sudah berubah sejak dibaca pemakai (HTTP 409)."""
+
+
 def _find_step(order: Dict[str, Any], seq: int) -> Dict[str, Any]:
     for s in order.get("steps", []):
         if int(s.get("seq")) == int(seq):
@@ -53,10 +57,45 @@ async def _get_order(mko_id: str) -> Dict[str, Any]:
     return o
 
 
-async def _pegang(order: Dict[str, Any], aksi: str, actor: str) -> Dict[str, Any]:
+async def _pegang(order: Dict[str, Any], aksi: str, actor: str, niat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """G2-C — klaim hidup di dalam order dan disimpan bersama seluruh isinya, jadi ordernya dipegang sebelum tulisan pertama (tagihan,
     jurnal, order). Dua putusan bersamaan: satu berhasil, yang lain 409 tanpa mengubah apa pun."""
-    return await _saga.claim_terbaca(COLL, order, aksi, actor=actor, sebutan="Order makloon ini")
+    return await _saga.claim_terbaca(COLL, order, aksi, actor=actor, sebutan="Order makloon ini", niat=niat)
+
+
+def _periksa_dilihat(claim: Dict[str, Any], dilihat: Optional[Dict[str, Any]]) -> None:
+    """G2-C — `dilihat` = klaim seperti di layar pemakai (`status`, `action`, `amount`; hanya yang dikirim yang diperiksa).
+    Diajukan ulang dengan nilai lain di antaranya → 409: yang diputus harus yang dibaca pemutusnya."""
+    d = {k: v for k, v in (dilihat or {}).items() if v is not None}
+    beda = ("status" in d and d["status"] != (claim.get("status") or "none")) or \
+        ("action" in d and d["action"] != (claim.get("action") or "")) or \
+        ("amount" in d and abs(float(d["amount"]) - float(claim.get("amount") or 0)) > 0.005)
+    if beda:
+        kini = (f" Pengajuan sekarang: {dr.label_of('claim_action', claim.get('action'))} {rupiah(claim.get('amount') or 0)}."
+                if claim.get("status") == "pending_approval" else "")
+        raise ClaimConflict(f"Klaim ini sudah berubah sejak Anda buka.{kini} Muat ulang lalu periksa lagi.")
+
+
+def _potongan(mko_id: str, seq: int) -> Dict[str, Any]:
+    """Tanda potongan bon klaim langkah ini di tagihan jasanya (potongan bahan hilang punya `loss_id`)."""
+    return {"mko_id": mko_id, "step_seq": seq, "loss_id": {"$exists": False}}
+
+
+async def _berefek(order: Dict[str, Any], step: Dict[str, Any]) -> bool:
+    """Persetujuan klaim langkah ini sudah menulis tagihan, biaya roll, atau jurnal (mungkin terhenti sebelum ordernya tersimpan)."""
+    mko_id, seq = order["id"], int(step["seq"])
+    ids = [x.get("roll_id") for x in step.get("lots") or [] if x.get("roll_id")]
+    return bool(await db.vendor_bills.find_one({"id": step.get("service_bill_id") or "", "deductions": {"$elemMatch": _potongan(mko_id, seq)}}, {"_id": 1})
+                or await db.journal_entries.find_one({"source_type": "makloon_claim", "source_id": f"{mko_id}:{seq}", "status": {"$ne": "void"}}, {"_id": 1})
+                or ids and await db.inventory_rolls.find_one({"$or": [{"id": {"$in": ids}}, {"root_roll_id": {"$in": ids}}],
+                                                              "claim_refs": f"{mko_id}:{seq}"}, {"_id": 1}))
+
+
+async def _tolak_bila_berjalan(order: Dict[str, Any], step: Dict[str, Any]) -> None:
+    """Persetujuannya terhenti di tengah: uangnya sudah tercatat, jadi hanya bisa dituntaskan, tidak diganti atau ditolak."""
+    if (step.get("claim") or {}).get("status") != "approved" and await _berefek(order, step):
+        raise ClaimConflict("Persetujuan klaim ini sudah berjalan dan tagihan atau jurnalnya sudah tercatat, tetapi belum tuntas. "
+                            "Tekan Setujui sekali lagi untuk menuntaskannya (tidak dipotong dua kali).")
 
 
 def blank_claim() -> Dict[str, Any]:
@@ -106,7 +145,8 @@ async def notify_claim_opened(order: Dict[str, Any], step: Dict[str, Any]) -> No
 
 
 async def propose_claim(mko_id: str, seq: int, *, action: str, amount: Any = None,
-                        reason: str = "", actor: str = "system", actor_id: str = "") -> Dict[str, Any]:
+                        reason: str = "", actor: str = "system", actor_id: str = "",
+                        dilihat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Ajukan tindakan klaim (butuh persetujuan manager/admin sebelum dieksekusi)."""
     action = (action or "").strip().lower()
     if action not in ACTIONS:
@@ -115,7 +155,9 @@ async def propose_claim(mko_id: str, seq: int, *, action: str, amount: Any = Non
     step = _find_step(order, seq)
     claim = step.get("claim") or blank_claim()
     if claim.get("status") == "approved":
-        raise ClaimError("Klaim langkah ini sudah disetujui & dieksekusi.")
+        raise ClaimConflict("Klaim langkah ini sudah disetujui & dieksekusi.")
+    _periksa_dilihat(claim, dilihat)
+    await _tolak_bila_berjalan(order, step)
     # MP-T4a — klaim menyangkut HASIL langkah; bahan yang hilang di mitra memakai "Catat susut/hilang".
     if step.get("status") != "received":
         raise ClaimError(f"Klaim hanya untuk langkah yang hasilnya sudah diterima (langkah {seq} masih "
@@ -186,27 +228,62 @@ async def _assert_policy(order: Dict[str, Any], claim: Dict[str, Any], actor_rol
 
 
 async def approve_claim(mko_id: str, seq: int, *, actor: str = "system",
-                        actor_role: str = "", note: str = "") -> Dict[str, Any]:
-    """Setujui & EKSEKUSI klaim (GL + potong tagihan). Hanya peran penyetuju (Aturan Persetujuan)."""
+                        actor_role: str = "", note: str = "", dilihat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Setujui & EKSEKUSI klaim (GL + potong tagihan). Hanya peran penyetuju (Aturan Persetujuan).
+
+    G2-C — tahan ulang dan tahan mati: potongan bon hanya sekali per klaim (ditandai di tagihannya), biaya roll dan jurnal sekali per
+    langkah. Terhenti di tengah → ordernya tetap dipegang; Setujui lagi atau penyapu (`lanjutkan_setuju`) menuntaskannya."""
     order = await _get_order(mko_id)
     step = _find_step(order, seq)
     claim = step.get("claim") or blank_claim()
     await _assert_policy(order, claim, actor_role, "approve")
     if claim.get("status") != "pending_approval":
-        raise ClaimError("Tidak ada pengajuan klaim yang menunggu persetujuan pada langkah ini.")
+        raise ClaimConflict("Tidak ada pengajuan klaim yang menunggu persetujuan pada langkah ini.")
+    _periksa_dilihat(claim, dilihat)
     # PK-37 (K-03) — PERIKSA periode buku hari ini sebelum tagihan dipotong / jurnal klaim (HTTP 409; ClaimError = 400).
     from services.book_date import periksa_periode_dokumen_409
     await periksa_periode_dokumen_409(order.get("entity_id") or "", None, jenis="klaim makloon")
-    order = await _pegang(order, "mko_claim_approve", actor)
-    token = order[_saga.LOCK]["token"]
+    return await _tuntaskan(await _saga.ambil_alih(COLL, mko_id, AKSI_SETUJU, seq=int(seq)) or await _pegang(
+        order, AKSI_SETUJU, actor, {"seq": int(seq), "note": note, "waktu": now_iso(), "pelaku": {"name": actor}}))
+
+
+AKSI_SETUJU = "mko_claim_approve"
+
+
+async def _tuntaskan(order: Dict[str, Any]) -> Dict[str, Any]:
+    """Jalankan persetujuan yang sedang dipegang. Galat sebelum ada yang tercatat → pegangan dilepas; sesudahnya → pegangan tinggal
+    dengan sebabnya supaya hanya bisa dituntaskan."""
+    mko_id, kunci = order["id"], order[_saga.LOCK]
+    n = kunci["niat"]
     try:
-        return await _setujui(order, seq, actor=actor, note=note)
-    finally:
-        await _saga.release(COLL, mko_id, token)
+        return await _setujui(order, n["seq"], actor=(n.get("pelaku") or {}).get("name", ""), note=n.get("note") or "", waktu=n["waktu"])
+    except Exception as exc:
+        kini = await _get_order(mko_id)
+        step = _find_step(kini, n["seq"])
+        if (step.get("claim") or {}).get("status") != "approved" and await _berefek(kini, step):
+            await _saga.mark_failed(COLL, mko_id, str(getattr(exc, "detail", "") or exc))
+        else:
+            await _saga.release(COLL, mko_id, kunci["token"])
+        raise
 
 
-async def _setujui(order: Dict[str, Any], seq: int, *, actor: str, note: str) -> Dict[str, Any]:
-    """Isi `approve_claim`, dijalankan sambil memegang ordernya (`_save` sekaligus melepasnya)."""
+async def lanjutkan_setuju(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    """Pelanjut `niat.PELANJUT_KUNCI`: persetujuan klaim yang prosesnya mati di tengah."""
+    from dependencies import audit
+    from services import niat as _niat
+    lk = await _niat.ambil_kunci(COLL, doc, AKSI_SETUJU)
+    n = dict(lk[_saga.LOCK]["niat"])
+    if _find_step(lk, n["seq"]).get("claim", {}).get("status") != "pending_approval":
+        await _saga.release(COLL, lk["id"], lk[_saga.LOCK]["token"])
+        return lk
+    res = await _tuntaskan(lk)
+    await audit((n.get("pelaku") or {}).get("name", ""), "makloon_claim_approved", "makloon_order", lk["id"],
+                {"step_seq": n["seq"], "note": n.get("note") or "", "dilanjutkan": True})
+    return res
+
+
+async def _setujui(order: Dict[str, Any], seq: int, *, actor: str, note: str, waktu: str) -> Dict[str, Any]:
+    """Isi `approve_claim`, dijalankan sambil memegang ordernya (`_save` sekaligus melepasnya). Tiap langkah aman diulang."""
     mko_id = order["id"]
     step = _find_step(order, seq)
     claim = step.get("claim") or blank_claim()
@@ -219,9 +296,19 @@ async def _setujui(order: Dict[str, Any], seq: int, *, actor: str, note: str) ->
     from services import makloon_ap_service as _ap
     _bill = await db.vendor_bills.find_one({"id": step.get("service_bill_id") or ""}, {"_id": 0}) or {}
     mode = _bill.get("ap_mode") or await _ap.ap_mode(order.get("entity_id") or "")
-    split = await _ap.claim_split(step, amount) if mode == _ap.MODE_FAKTUR and action in ("potong_bon", "tagih_ganti") \
-        else None
     ref = f"{mko_id}:{seq}"
+    sudah = next((x for x in _bill.get("deductions") or [] if x.get("mko_id") == mko_id and x.get("step_seq") == seq
+                  and not x.get("loss_id")), None) if action == "potong_bon" else None
+    if sudah and abs(float(sudah.get("amount") or 0) - amount) > 0.005:
+        raise ClaimConflict(f"Tagihan jasa langkah ini sudah dipotong {rupiah(sudah.get('amount'))} untuk klaim ini, berbeda dari "
+                            f"pengajuan {rupiah(amount)}. Minta Keuangan memeriksa tagihannya.")
+    # Pembagian ke roll dipotret sebelum tulisan pertama: diteruskan sesudah terhenti = angka yang sama walau rollnya sudah bergerak.
+    split = None
+    if mode == _ap.MODE_FAKTUR and action in ("potong_bon", "tagih_ganti"):
+        split = (sudah or {}).get("split") or (order[_saga.LOCK].get("langkah") or {}).get("pembagian")
+        if not split:
+            split = await _ap.claim_split(step, amount)
+            await _saga.catat(COLL, order, pembagian=split)
     if split:
         effect["claim_split"] = {k: split[k] for k in ("rate", "inventory_amount", "wip_amount", "income_amount")}
 
@@ -236,19 +323,21 @@ async def _setujui(order: Dict[str, Any], seq: int, *, actor: str, note: str) ->
         grand = parse_decimal(bill.get("grand_total"), 2)
         paid = parse_decimal(bill.get("amount_paid"), 2)
         max_deduct = round(grand - paid, 2)
-        if amount > max_deduct:
+        if amount > max_deduct and not sudah:
             raise ClaimError(f"Potongan {rupiah(amount)} melebihi sisa tagihan {rupiah(max_deduct)}.")
         # W2-005 — potongan diklaim ATOMIK pada saldo bill TERKINI (amount_paid + potongan ≤ grand)
         # sebelum jurnal; pembayaran bersamaan tidak bisa lolos melebihi grand baru.
-        claimed = await db.vendor_bills.find_one_and_update(
-            {"id": bill_id, "status": {"$in": ["posted", "approved", "draft", "pending_approval", "awaiting_invoice"]},
+        # G2-C — dan hanya bila klaim ini belum memotongnya: percobaan ulang meneruskan jurnalnya, bukan memotong lagi.
+        claimed = bill if sudah else await db.vendor_bills.find_one_and_update(
+            {"id": bill_id, "$nor": [{"deductions": {"$elemMatch": _potongan(mko_id, seq)}}],
+             "status": {"$in": ["posted", "approved", "draft", "pending_approval", "awaiting_invoice"]},
              "$expr": {"$lte": [{"$add": [{"$ifNull": ["$amount_paid", 0]}, amount]},
                                 {"$add": [{"$ifNull": ["$grand_total", 0]}, 0.01]}]}},
             {"$inc": {"net_amount": -amount, "grand_total": -amount, "claim_deduction": amount},
              "$set": {"updated_at": now_iso()},
              "$push": {"deductions": {"at": now_iso(), "amount": amount, "by": actor,
                                       "reason": claim.get("reason", ""),
-                                      "mko_id": mko_id, "step_seq": seq}}},
+                                      "mko_id": mko_id, "step_seq": seq, **({"split": split} if split else {})}}},
             projection={"_id": 0, "grand_total": 1}, return_document=True)
         if not claimed:
             raise ClaimError("Tagihan jasa baru saja berubah (pembayaran/potongan lain) — sisa tagihan tidak cukup. Muat ulang.")
@@ -258,17 +347,17 @@ async def _setujui(order: Dict[str, Any], seq: int, *, actor: str, note: str) ->
             je = await gl.post_makloon_claim(mko_id=mko_id, step_seq=seq,
                                              entity_id=order.get("entity_id", ""), action=action,
                                              amount=amount,
-                                             label=f"{order.get('mko_number')} step{seq}", split=split,
+                                             label=f"{order.get('mko_number')} step{seq}", split=split, date=waktu,
                                              debit_account=("2-1150" if split and bill.get("status") == "awaiting_invoice"
                                                             else ""))
         except Exception:
-            await db.vendor_bills.update_one({"id": bill_id}, {
+            await db.vendor_bills.update_one({"id": bill_id, "deductions": {"$elemMatch": _potongan(mko_id, seq)}}, {
                 "$inc": {"net_amount": amount, "grand_total": amount, "claim_deduction": -amount},
-                "$pull": {"deductions": {"mko_id": mko_id, "step_seq": seq, "amount": amount}}})
+                "$pull": {"deductions": _potongan(mko_id, seq)}})
             if split:
                 await _ap.apply_claim_to_rolls(ref, split["per_roll"], actor=actor, undo=True)
             raise
-        effect.update({"journal_id": (je or {}).get("id", ""), "bill_id": bill_id,
+        effect.update({"journal_id": await _id_jurnal(je, ref), "bill_id": bill_id,
                        "accounting_effect": "ap_reduced",
                        "bill_new_total": round(float(claimed.get("grand_total") or 0), 2)})
     elif action == "tagih_ganti":
@@ -277,13 +366,13 @@ async def _setujui(order: Dict[str, Any], seq: int, *, actor: str, note: str) ->
         try:
             je = await gl.post_makloon_claim(mko_id=mko_id, step_seq=seq,
                                              entity_id=order.get("entity_id", ""), action=action,
-                                             amount=amount,
+                                             amount=amount, date=waktu,
                                              label=f"{order.get('mko_number')} step{seq}", split=split)
         except Exception:
             if split:
                 await _ap.apply_claim_to_rolls(ref, split["per_roll"], actor=actor, undo=True)
             raise
-        effect.update({"journal_id": (je or {}).get("id", ""),
+        effect.update({"journal_id": await _id_jurnal(je, ref),
                        "accounting_effect": "claim_receivable"})
     else:  # terima_catatan
         # G6-B (O9-5) — PERIKSA perlakuan susut di atas toleransi (pengaturan PT pada tanggal terima, akun, periode)
@@ -307,7 +396,7 @@ async def _setujui(order: Dict[str, Any], seq: int, *, actor: str, note: str) ->
         {"at": now_iso(), "event": "approved", "actor": actor,
          "note": note or dr.label_of("claim_action", action)})
     step["claim"] = claim
-    await _save(order)
+    await _save(order, lepas_bila_galat=False)
     sa = effect.get("susut_abnormal") or {}
     if sa.get("perlakuan") == "ke_beban" and sa.get("per_roll"):   # G6-B (O9-5) — EFEK biaya roll + JURNAL tahan-gagal
         await _ap.terapkan_ke_roll(sa["ref"], sa["per_roll"], naik=False, actor=actor, alasan="makloon_susut_abnormal")
@@ -324,8 +413,15 @@ async def _setujui(order: Dict[str, Any], seq: int, *, actor: str, note: str) ->
     return safe_doc(order)
 
 
+async def _id_jurnal(je: Optional[Dict[str, Any]], ref: str) -> str:
+    """Id jurnal klaim: yang baru terbit, atau yang sudah ada dari percobaan sebelumnya."""
+    ada = je or await db.journal_entries.find_one({"source_type": "makloon_claim", "source_id": ref, "status": {"$ne": "void"}},
+                                                  {"_id": 0, "id": 1})
+    return (ada or {}).get("id", "")
+
+
 async def reject_claim(mko_id: str, seq: int, *, reason: str, actor: str = "system",
-                       actor_role: str = "") -> Dict[str, Any]:
+                       actor_role: str = "", dilihat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     if not (reason or "").strip():
         raise ClaimError("Alasan penolakan wajib diisi.")
     order = await _get_order(mko_id)
@@ -333,7 +429,9 @@ async def reject_claim(mko_id: str, seq: int, *, reason: str, actor: str = "syst
     claim = step.get("claim") or blank_claim()
     await _assert_policy(order, claim, actor_role, "reject")   # KP-T4
     if claim.get("status") != "pending_approval":
-        raise ClaimError("Tidak ada pengajuan klaim yang menunggu persetujuan pada langkah ini.")
+        raise ClaimConflict("Tidak ada pengajuan klaim yang menunggu persetujuan pada langkah ini.")
+    _periksa_dilihat(claim, dilihat)
+    await _tolak_bila_berjalan(order, step)
     order = await _pegang(order, "mko_claim_reject", actor)
     step = _find_step(order, seq)
     claim = step.get("claim") or blank_claim()
@@ -380,13 +478,15 @@ async def _close_claim_notices(mko_id: str, outcome: str, actor: str) -> None:
             continue
 
 
-async def _save(order: Dict[str, Any]) -> None:
-    """Simpan order yang sedang dipegang; tulisannya sekaligus melepas pegangan. Gagal menghitung → pegangan tetap dilepas."""
+async def _save(order: Dict[str, Any], *, lepas_bila_galat: bool = True) -> None:
+    """Simpan order yang sedang dipegang; tulisannya sekaligus melepas pegangan. Gagal menghitung → pegangan tetap dilepas, kecuali
+    persetujuan: tagihan dan jurnalnya sudah tercatat, jadi pemanggilnya yang memutus (`_tuntaskan`)."""
     kunci = (order.pop(_saga.LOCK, None) or {}).get("token", "")
     try:
         await _tulis(order, kunci)
     except Exception:
-        await _saga.release(COLL, order["id"], kunci)
+        if lepas_bila_galat:
+            await _saga.release(COLL, order["id"], kunci)
         raise
 
 

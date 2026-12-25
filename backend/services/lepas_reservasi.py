@@ -240,7 +240,8 @@ async def _simpan(order: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
             "is_split_warehouse": len({a["warehouse_id"] for a in alokasi}) > 1,
             "has_mixed_lot": any(a.get("lot_mode") == "mixed" for a in alokasi), "updated_at": now_iso()}
     ubah.update(stage_fields({**order, **ubah}))
-    saved = await ap.simpan_pesanan({"id": oid}, {"$set": ubah, "$push": {"reservation_releases": catatan}})
+    saved = await ap.simpan_pesanan({"id": oid, **saga.milik(order)}, {"$set": ubah, "$push": {"reservation_releases": catatan}},
+                                    hanya_dari=order["status"])
     await audit(who, "so_rolls_released_partial", "sales_order", oid, {
         "product_id": pid, "released": len(n["roll_ids"]), "kept": len(sisa), "qty": dilepas, "reserved_qty": dipegang,
         "backorder_qty": item["backorder_qty"], "untuk": (n["untuk"] or {}).get("number", "")}, reason=n["alasan"])
