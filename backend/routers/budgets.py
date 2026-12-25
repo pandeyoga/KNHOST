@@ -101,7 +101,7 @@ async def update_budget(request: Request, budget_id: str, patch: BudgetUpdate) -
     reason = str(body.pop("reason", "") or "").strip()
     try:   # PK-39 (FY-12) — layanan menulis riwayat pagu + jejak audit bernilai sebelum/sesudah (dulu kosong)
         res = await budget.update_budget(budget_id, body, scope, actor, reason)
-    except budget.DuplicateBudget as e:
+    except (budget.DuplicateBudget, budget.BudgetChanged) as e:
         raise HTTPException(status_code=409, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

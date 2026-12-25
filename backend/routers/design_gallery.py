@@ -160,11 +160,13 @@ class DesignClaimIn(BaseModel):
 class DesignClaimDecideIn(BaseModel):
     approve: bool
     reason: str = ""
+    dilihat_pemilik: Optional[str] = None   # G2-C — pemilik desain di layar pemakai ("" = white label); sudah berubah → 409
 
 
 class DesignOwnerIn(BaseModel):
     reason: str = ""
     customer_id: str = ""
+    dilihat_pemilik: Optional[str] = None
 
 
 class DesignLinkProductsIn(BaseModel):
@@ -173,7 +175,8 @@ class DesignLinkProductsIn(BaseModel):
 
 
 def _own_fail(exc: Exception) -> HTTPException:
-    return HTTPException(status_code=400, detail=str(exc))
+    from services.design_ownership_service import OwnershipConflict
+    return HTTPException(status_code=409 if isinstance(exc, OwnershipConflict) else 400, detail=str(exc))
 
 
 @router.get("/design-gallery/{gallery_id}/usage")
@@ -207,7 +210,7 @@ async def design_claim_decide(gallery_id: str, claim_id: str, payload: DesignCla
     await _guard(gallery_id, await entity_ctx(request))
     await _aps.guard_door("design_claim", actor, collection="design_gallery", doc_id=gallery_id)   # KP-T4
     try:
-        await own.decide_claim(gallery_id, claim_id, payload.approve, actor, payload.reason)
+        await own.decide_claim(gallery_id, claim_id, payload.approve, actor, payload.reason, payload.dilihat_pemilik)
     except own.OwnershipError as exc:
         raise _own_fail(exc) from exc
     await audit(actor["name"], "design_claim_decided", "design_gallery", gallery_id,
@@ -221,7 +224,7 @@ async def design_release_white(gallery_id: str, payload: DesignOwnerIn, request:
     actor = await require_permission(request, "design_ownership", "decide")
     await _guard(gallery_id, await entity_ctx(request))
     try:
-        await own.release_to_white(gallery_id, actor, payload.reason)
+        await own.release_to_white(gallery_id, actor, payload.reason, payload.dilihat_pemilik)
     except own.OwnershipError as exc:
         raise _own_fail(exc) from exc
     await audit(actor["name"], "design_released_white", "design_gallery", gallery_id, {"reason": payload.reason})
@@ -237,7 +240,7 @@ async def design_set_customer(gallery_id: str, payload: DesignOwnerIn, request: 
     if len((payload.reason or "").strip()) < 5:
         raise HTTPException(status_code=400, detail="Alasan wajib diisi (minimal 5 huruf).")
     try:
-        await own.set_customer_owner(gallery_id, payload.customer_id, "manual", actor, payload.reason.strip())
+        await own.set_customer_owner(gallery_id, payload.customer_id, "manual", actor, payload.reason.strip(), payload.dilihat_pemilik)
     except own.OwnershipError as exc:
         raise _own_fail(exc) from exc
     await audit(actor["name"], "design_set_customer", "design_gallery", gallery_id,

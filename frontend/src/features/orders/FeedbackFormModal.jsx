@@ -38,7 +38,7 @@ export default function FeedbackFormModal({ order, meta, row, onClose, onDone })
     try {
       if (isEdit) {
         const body = { assignee_id: f.assignee_id, assignee_name: f.assignee_name, due_date: f.due_date,
-          severity: f.severity, note: f.note };
+          severity: f.severity, note: f.note, dari: row.status };
         if (f.status !== row.status) body.status = f.status;
         if (["resolved", "closed"].includes(f.status)) body.resolution = f.resolution;
         await axios.patch(`${API}/customer-feedback/${row.id}`, body);

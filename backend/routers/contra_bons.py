@@ -300,7 +300,7 @@ async def approve_contra_bon(cb_id: str, request: Request) -> Dict[str, Any]:
     try:
         cb = await cbs.approve(cb_id, actor, await _scope(request))
     except cbs.ContraBonError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
+        raise HTTPException(status_code=409 if isinstance(exc, cbs.ContraBonConflict) else 403, detail=str(exc)) from exc
     await audit(actor["name"], "contra_bon_approved", "contra_bon", cb_id, {
         "number": cb.get("number"),
         "net_payable": (cb.get("totals") or {}).get("net_payable")})
