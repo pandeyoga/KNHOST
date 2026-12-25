@@ -84,8 +84,9 @@ async def _kirim_sebagian(klien, db, siap, monkeypatch, *, qty: float = 100.0, k
     a1, a2 = _id("alc"), _id("alc")
     so = {"id": _id("so"), "number": f"SO-BTP4-{uuid.uuid4().hex[:5]}", "entity_id": KSC, "customer_id": cus,
           "customer_name": "Uji BTP4 · Toko Kain", "status": "confirmed", "payment_term_code": termin,
-          "allocations": [{"id": a1, "product_id": siap["pid"], "warehouse_id": siap["wid"], "quantity": kirim},
-                          {"id": a2, "product_id": siap["pid"], "warehouse_id": siap["wid"], "quantity": sisa}],
+          "allocations": [{"id": a1, "product_id": siap["pid"], "warehouse_id": siap["wid"], "quantity": round(kirim + sisa, 2)}]
+          if satu_tugas else [{"id": a1, "product_id": siap["pid"], "warehouse_id": siap["wid"], "quantity": kirim},
+                              {"id": a2, "product_id": siap["pid"], "warehouse_id": siap["wid"], "quantity": sisa}],
           "payments": [], "paid_total": 0.0, "payment_status": "unpaid", "sales_id": siap["sales"]["id"],
           "sales_name": siap["sales"]["name"], "created_at": now_iso(), **pr}
     if backorder:
@@ -386,6 +387,19 @@ async def test_BTP4_tugas_terkirim_sebagian_ditutup_ke_terkirim(klien, db, siap,
     t1 = await db.wms_tasks.find_one({"id": k["t1"]["id"]}, {"_id": 0})
     assert t1["status"] == "dispatched" and t1["quantity"] == 40 and t1["shipped_qty"] == 40, t1
     assert (await _so(db, k["so"]))["status"] == "shipped"
+
+
+async def test_BTP4_sisa_yang_tugasnya_tidak_pernah_lahir_ikut_tertutup(klien, db, siap, monkeypatch):
+    """Pesanan lama yang servernya mati saat dilepas ke gudang: tugas keduanya tidak pernah ada. Sisanya ditutup → pesanan selesai,
+    bukan tertahan di "terkirim sebagian" menunggu barang yang tidak akan diambil."""
+    from services import fulfillment_status as fs
+    k = await _kirim_sebagian(klien, db, siap, monkeypatch)
+    await db.wms_tasks.delete_one({"id": k["t2"]["id"]})
+    assert await fs.recompute_so_status(k["so"]["id"]) == "partially_shipped"
+    r = await _tutup(klien, siap["hs"], k["so"])
+    assert r.status_code == 200, r.text
+    o = await _so(db, k["so"])
+    assert o["status"] == "shipped" and o["fulfillment"]["remaining_qty"] == 0 and not await fs.kurang_tugas(o), o["fulfillment"]
 
 
 async def test_BTP4_backorder_ikut_ditutup(klien, db, siap, monkeypatch):
