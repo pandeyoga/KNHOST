@@ -1,4 +1,5 @@
-"""G4-A putaran 3 — laba per pesanan dikurangi ongkir yang ditanggung KN.
+"""G4-A putaran 3 dan 4 — laba per pesanan dikurangi ongkir yang ditanggung KN, termasuk yang seharusnya ditanggung pelanggan tetapi
+belum ditagihkan (biaya KN sampai ditagih).
 
 Hitungan tangan: 50 m x Rp 10.000 = Rp 500.000 sebelum PPN, HPP 50 m x Rp 4.000 = Rp 200.000, jadi laba Rp 300.000 (150% dari HPP).
 Ongkir Rp 150.000 ditanggung KN → laba Rp 150.000 (75%)."""
@@ -56,13 +57,28 @@ async def test_ongkir_ditanggung_kn_mengurangi_laba(klien, db, d):
     assert await laba() == TANPA
 
 
-async def test_ongkir_yang_ditagih_ke_pelanggan_tidak_dihitung(klien, db, d, tagih_nyala):
-    """KN membayar ekspedisi lalu menagihkannya ke pelanggan: labanya tidak berubah, sebelum maupun sesudah ditagih."""
+async def test_ongkir_pelanggan_biaya_kita_sampai_ditagih(klien, db, d, tagih_nyala):
+    """KN membayar ekspedisi dulu. Belum ditagihkan: mengurangi laba, dengan keterangannya. Sesudah ditagih: diganti pelanggan. Tagihannya
+    ditarik lagi: kembali menjadi biaya."""
     so = await pesan(klien, db, d, [(await barang(db, d, "Laba Pelanggan"), 50)])
     p = await pk.kirim(klien, db, d, so, ditanggung="pelanggan", i=1)
     laba = await _dua_layar(klien, db, d, so)
     catatan, = await pk.catat(klien, d, p, 120_000)
-    assert catatan["ditanggung_pelanggan"] == 120_000 and await laba() == TANPA
-    r = await klien.post(f"{OK}/{catatan['id']}/tagih", headers=d["adm"], json={"baris_id": catatan["rincian"][0]["id"]})
+    belum = {**TANPA, "ongkir": 120_000, "ongkir_belum_ditagih": 120_000, "profit": 180_000, "pct": 90.0}
+    assert catatan["ditanggung_pelanggan"] == 120_000 and await laba() == belum
+    isi = {"baris_id": catatan["rincian"][0]["id"]}
+    r = await klien.post(f"{OK}/{catatan['id']}/tagih", headers=d["adm"], json=isi)
     assert r.status_code == 200 and (await so_kini(db, so["id"]))["extra_billing_lines"][0]["gross"] == 120_000, r.text
     assert await laba() == TANPA
+    r = await klien.post(f"{OK}/{catatan['id']}/tagih/batal", headers=d["adm"], json={**isi, "alasan": "Salah tagih toko"})
+    assert r.status_code == 200 and await laba() == belum, r.text
+
+
+async def test_ditagih_sebagian_sisanya_tetap_biaya_kita(klien, db, d, tagih_nyala):
+    so = await pesan(klien, db, d, [(await barang(db, d, "Laba Sebagian"), 50)])
+    p = await pk.kirim(klien, db, d, so, ditanggung="pelanggan")
+    laba = await _dua_layar(klien, db, d, so)
+    catatan, = await pk.catat(klien, d, p, 120_000)
+    r = await klien.post(f"{OK}/{catatan['id']}/tagih", headers=d["adm"], json={"baris_id": catatan["rincian"][0]["id"], "amount": 100_000})
+    assert r.status_code == 200, r.text
+    assert await laba() == {**TANPA, "ongkir": 20_000, "ongkir_belum_ditagih": 20_000, "profit": 280_000, "pct": 140.0}

@@ -80,6 +80,14 @@ test("laba nyata menyebut ongkir yang ditanggung KN", async () => {
     actual_profit: { revenue: 2216000, cogs: 1800000, ongkir: 150000, profit: 266000, pct: 14.78 } } });
   await pasang(<SpecialOrderPricingPanel order={OD} currentUser={pengguna} />);
   expect(q("od-actual-profit").textContent).toMatch(/Laba nyata Rp 266\.000.*HPP barang yang sudah dikirim Rp 1\.800\.000 dan ongkir yang ditanggung KN Rp 150\.000/);
+  expect(q("od-actual-profit").textContent).not.toMatch(/belum ditagih/);
+});
+
+test("laba nyata menyebut ongkir yang belum ditagih ke pelanggan", async () => {
+  axios.get.mockResolvedValue({ data: { mode: "items", locked: true, total: 5000000, items: [harga(1)],
+    actual_profit: { revenue: 2216000, cogs: 1800000, ongkir: 150000, ongkir_belum_ditagih: 120000, profit: 266000, pct: 14.78 } } });
+  await pasang(<SpecialOrderPricingPanel order={OD} currentUser={pengguna} />);
+  expect(q("od-actual-profit").textContent).toMatch(/ongkir yang ditanggung KN Rp 150\.000 \(Rp 120\.000 belum ditagih ke pelanggan\)\. Retur belum dihitung/);
 });
 
 test("panel harga: tanpa izin biaya tidak ada laba", async () => {
