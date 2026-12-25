@@ -126,6 +126,8 @@ PELANJUT_KUNCI: Dict[str, str] = {
 LEPAS_OTOMATIS: Dict[str, str] = {
     "mko_cancel": "statusnya belum tertulis; sesudah tertulis kuncinya `mko_batal`",
     "mko_claim_qc": "satu tulisan akhir",
+    "mko_claim_propose": "satu tulisan akhir",
+    "mko_claim_reject": "satu tulisan akhir",
     "lock_price": "satu tulisan akhir; harga ke barangnya disamakan penyapu berkala",
     "vendor_bill_create": "tagihannya sudah tersimpan atau belum lahir",
     "vendor_bill_submit": "status tagihan berpindah sekali",
