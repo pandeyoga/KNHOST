@@ -22,6 +22,7 @@ export const TYPE_LABEL = {
   titipan_pesanan_batal: "Uang muka jadi titipan",
   faktur_perlu_diganti: "Faktur pajak perlu diganti",
   titipan_pesanan_batal_gagal: "Uang muka gagal jadi titipan",
+  kwitansi_batal_tercatat: "Pembayaran batal tercatat",
   escalation: "Eskalasi",
   ar_overdue: "Piutang jatuh tempo",
   ap_due: "Hutang supplier",
