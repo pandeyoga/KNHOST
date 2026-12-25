@@ -31,7 +31,7 @@ async def dunia(db, klien, kepala_admin):
     for pid, stage, t in ((v, "finished", tpl), (g, "grey", ""), (p, "pfp", "")):
         await db.products.insert_one({"id": pid, "sku": f"MPT2-{pid[-6:].upper()}", "name": f"SPK {stage} {pid[-4:]}",
                                       "stage": stage, "fabric_type": "woven", "gramasi": 120, "lebar": 1.5,
-                                      "template_id": t, "base_unit": "yard", "status": "active",
+                                      "template_id": t, "base_unit": "yard", "status": "active", "harga_pokok": 20000,
                                       "lifecycle": "produksi", "created_at": now_iso()})
     await db.makloons.insert_many([
         {"id": a, "name": "Pretreat SPK", "process_types": ["pre_treatment"], "entity_id": KSC, "status": "active"},

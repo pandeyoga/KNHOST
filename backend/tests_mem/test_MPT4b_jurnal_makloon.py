@@ -119,7 +119,7 @@ async def test_MPT4b_U6_borongan_sekali_di_langkah_terakhir(klien, kepala_admin,
     for pid, st in ((g, "grey"), (p, "pfp"), (v, "finished")):
         await db.products.insert_one({"id": pid, "sku": f"M4B-{st}-{t}", "name": f"{st} {t}", "stage": st,
                                       "fabric_type": "woven", "gramasi": 120, "lebar": 1.5, "base_unit": "yard",
-                                      "status": "active", "lifecycle": "produksi"})
+                                      "status": "active", "lifecycle": "produksi", "harga_pokok": 20000})
     await db.makloons.insert_one({"id": mk, "name": "Mitra Borongan", "process_types": ["pre_treatment", "printing"],
                                   "entity_id": KSC, "status": "active"})
     await db.supplier_contracts.insert_one({"id": k, "contract_number": f"KSC/SCT-B{t}", "contract_type": "makloon",

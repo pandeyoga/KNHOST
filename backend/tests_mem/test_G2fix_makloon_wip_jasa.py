@@ -10,9 +10,9 @@ Fixture & alur = `test_G2F_stok_wip_mitra` (benang 1.000 kg @ Rp40.000, tarif te
 """
 import pytest
 
+from pembantu_batas import order_tanpa_batas
 from tests_mem.test_G2F_stok_wip_mitra import (  # noqa: F401 — fixture modul ikut terdaftar di sini
     KSC, baris_spk, buat_spk, filter_larik, kirim, langkah_celup, langkah_ke, langkah_pfd, langkah_tenun, posisi,
-from pembantu_batas import order_tanpa_batas
     rantai, terima, tiga_langkah)
 
 
