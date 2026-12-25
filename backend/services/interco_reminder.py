@@ -20,27 +20,26 @@ hari" berarti apa yang ia katakan.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from core_utils import now_iso, rupiah
 from db import db
 from services import interco_service as ics
 from services import notification_service as notif
+from services.book_date import tanggal_buku, umur_hari
 
 EPS = 0.01
 
 
 def _days_since(iso: str) -> int:
-    if not iso:
-        return 0
+    return max(0, umur_hari(iso))   # G2-D — hari WIB, sama dengan umur di daftar saldo
+
+
+def _hari(nilai: Any) -> str:
     try:
-        dt = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        return max(0, (datetime.now(timezone.utc) - dt).days)
-    except Exception:  # noqa: BLE001
-        return 0
+        return tanggal_buku(nilai) if nilai else ""
+    except ValueError:
+        return str(nilai)[:10]
 
 
 async def last_activity_at(seller_entity_id: str, buyer_entity_id: str) -> str:
@@ -57,7 +56,7 @@ async def last_activity_at(seller_entity_id: str, buyer_entity_id: str) -> str:
     for d in docs:
         for k in ("invoiced_at", "received_at", "confirmed_at", "created_at", "doc_date"):
             if d.get(k):
-                stamps.append(str(d[k])[:10])
+                stamps.append(_hari(d[k]))
                 break
     sets = await db[ics.COLL_ICS].find(
         {"$or": [
@@ -65,7 +64,7 @@ async def last_activity_at(seller_entity_id: str, buyer_entity_id: str) -> str:
             {"payer_entity_id": seller_entity_id, "payee_entity_id": buyer_entity_id},
         ]}, {"_id": 0, "settle_date": 1, "created_at": 1}).to_list(2000)
     for s in sets:
-        stamps.append(str(s.get("settle_date") or s.get("created_at") or "")[:10])
+        stamps.append(_hari(s.get("settle_date") or s.get("created_at")))
     stamps = [s for s in stamps if s]
     return max(stamps) if stamps else ""
 

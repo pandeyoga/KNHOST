@@ -577,10 +577,13 @@ async def save_result(result: Dict[str, Any], full_rows: List[Dict[str, Any]], t
         await db.ai_results.create_index("expires_at", expireAfterSeconds=0)
         await db.ai_results.create_index("result_id", unique=True)
         _ttl_ready = True
+    from services.nominal import saring_alat
+    bersih = (await saring_alat(user))({**result, "rows": full_rows[:cat.ROW_STORE_LIMIT]})   # G2-D — hasil yang dibuka lagi atau diunduh
+    result, full_rows = {**result, **bersih, "rows": result.get("rows")}, bersih["rows"]      # sama dengan jawabannya
     now = datetime.now(timezone.utc)
     await db.ai_results.insert_one({
         "result_id": result["result_id"], "session_id": session_id or "", "user_id": user.get("id"), "tool": tool,
-        "args": args, "title": result.get("title"), "columns": result["columns"], "rows": full_rows[:cat.ROW_STORE_LIMIT],
+        "args": args, "title": result.get("title"), "columns": result["columns"], "rows": full_rows,
         "totals": result.get("totals"), "compare": result.get("compare"), "period": result.get("period"),
         "definition": result.get("definition"), "created_at": now_iso(), "expires_at": now + timedelta(days=30),
         # AG-T2 — keterangan wajib hasil alat keuangan (PT, periode, catatan, tautan layar); hasil lain tidak memuatnya.

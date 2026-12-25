@@ -19,7 +19,7 @@ import { ArrowLeftRight, Plus, Trash2, Info } from "lucide-react";
 import FormModal from "../../components/FormModal";
 import axios, { API } from "../../services/apiClient";
 import KNSelect from "../../components/KNSelect";
-import { formatCurrency, formatQty } from "../../utils/formatters";
+import { formatCurrency, formatQty, mulMoney, sumMoney } from "../../utils/formatters";
 import { apiText, createInternalRequest, productAvailability } from "./internalRequestsApi";
 import ProductSelect from "../../components/ProductSelect";
 import { useBarangDikenal } from "../../hooks/useKatalog";
@@ -85,10 +85,10 @@ export default function InternalRequestCreateModal({
     setPick(""); setErr("");
   }
 
-  const estTotal = lines.reduce((s, l) => {
+  const estTotal = sumMoney(lines.map((l) => {
     const p = prodOf(l.product_id);
-    return s + (Number(p.harga_pokok || p.price || 0) * (Number(l.quantity) || 0));
-  }, 0);
+    return mulMoney(p.harga_pokok || p.price, l.quantity);
+  }));
 
   async function submit() {
     if (lines.length === 0) { setErr("Tambahkan minimal satu barang."); return; }

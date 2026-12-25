@@ -307,6 +307,7 @@ async def export_result(result_id: str, request: Request):
 @router.get("/export.xlsx")
 async def export_answer(request: Request, ids: str = ""):
     """Satu jawaban (template/chat) → satu workbook, satu sheet per hasil."""
+    await _ai_user(request)
     import re
     from openpyxl import Workbook
     rids = list(dict.fromkeys(x for x in ids.split(",") if x.strip()))[:20]

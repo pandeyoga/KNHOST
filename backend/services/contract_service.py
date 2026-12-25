@@ -202,6 +202,8 @@ async def create_contract(payload: Dict[str, Any], *, entity_id: str,
     partner_id = payload.get("partner_id") or ""
     psnap = await _partner_snapshot(ctype, partner_id)
     prod = await _product_snapshot(payload.get("product_id") or "")
+    from services.supplier_service import tolak_termin_nonaktif
+    await tolak_termin_nonaktif(payload.get("payment_term_code") or "", entity_id)   # G2-D — kontrak baru: termin yang masih dipakai
     tol = payload.get("tolerance_pct")
     doc: Dict[str, Any] = {
         "id": new_id("sct"),
@@ -254,6 +256,9 @@ async def patch_contract(cid: str, payload: Dict[str, Any], actor: str = "") -> 
     cur = await db[COLL].find_one({"id": cid}, {"_id": 0})
     if not cur:
         raise ContractError("Kontrak tidak ditemukan.")
+    if (payload.get("payment_term_code") or "") not in ("", cur.get("payment_term_code") or ""):   # termin kontrak lama tetap berlaku
+        from services.supplier_service import tolak_termin_nonaktif
+        await tolak_termin_nonaktif(payload["payment_term_code"], cur.get("entity_id") or "")
     nxt = dict(cur)
     for key in ("title", "partner_name", "process_type", "product_id", "input_product_id",
                 "tariff_basis", "tariff_formula", "tariff_qty_source", "payment_term_code",

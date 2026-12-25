@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional
 from db import db
 from services.notification_service import create_notification, generate_system_notifications
 from services import reminder_policy as policy
+from services.book_date import hari_ini
 from core_utils import from_cents, rupiah
 
 logger = logging.getLogger("alerts")
@@ -56,7 +57,7 @@ def _rp(v: Any) -> str:
 
 def _period_prev_month() -> str:
     """Periode YYYY-MM bulan LALU (penyusutan biasanya dijalankan setelah tutup bulan)."""
-    first_this = _now().replace(day=1)
+    first_this = hari_ini().replace(day=1)
     prev = first_this - timedelta(days=1)
     return prev.strftime("%Y-%m")
 
@@ -141,7 +142,9 @@ async def _term_days_map(entity_id: str = "") -> Dict[str, int]:
     sama saling menimpa secara acak — jatuh tempo AP bisa salah beberapa hari.
     """
     from services import entity_master_service as ems
-    rows = await ems.effective_rows("payment-terms", entity_id)
+    # G2-D — termin nonaktif ikut (yang aktif menang): tagihan lama tetap jatuh tempo menurut jangka waktunya.
+    rows = [*await ems.effective_rows("payment-terms", entity_id, include_inactive=True),
+            *await ems.effective_rows("payment-terms", entity_id)]
     return {t.get("code", ""): int(t.get("net_days", 0) or 0) for t in rows if t.get("code")}
 
 
@@ -278,7 +281,7 @@ async def job_depreciation_due() -> Dict[str, Any]:
 # ═══ JOB 4 — Peringatan anggaran (over / mendekati batas) ════════════════════
 async def job_budget_alert() -> Dict[str, Any]:
     from services import budget_service
-    year = _now().year
+    year = hari_ini().year
     created, scanned, gagal = 0, 0, 0
     maks = int(await policy.threshold("notif.max_alerts_per_run"))
     for ent in await _active_entities():

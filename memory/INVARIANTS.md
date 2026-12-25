@@ -228,7 +228,8 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
 ## 24 Des 2026 — keputusan sekali, turunan pesanan mati, dan batas pemeriksa (G2-C)
 - **INV-PUTUS-01 — keputusan dokumen hanya berhasil sekali.** Menyetujui, menolak, membatalkan, atau menutup dokumen
   selalu menulis status bersyarat lewat `services/pintu_status.py`; permintaan kedua ditolak dengan kalimat yang jelas.
-  Penjaga: `scripts/guardrails/verify_keputusan_sekali.py` (garis dasar tulisan lama hanya boleh turun).
+  Berlaku juga untuk daftar persetujuan dan baris berstatus di dalam dokumen: daftarnya hanya ditulis oleh pemegang kunci dokumennya.
+  Penjaga: `scripts/guardrails/verify_keputusan_sekali.py` (garis dasar 0; pengecualian ditulis `# putus-ok:` beserta alasannya).
 - **INV-TURUN-01 — pesanan batal atau kedaluwarsa tidak meninggalkan SPK QC atau sesi cek muat terbuka.**
   Pemeriksa: `scripts/verify_data_integrity.py` (`scripts/integrity_gudang.py`).
 - **INV-BATAS-01 — pemeriksa data yang mencapai batas bacanya gagal**, tidak lolos diam-diam.
@@ -236,3 +237,10 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   Penjaga: `scripts/guardrails/verify_hari_wib.py`.
 - **INV-NAMA-MODUL-01 — `modul.nama` yang dipakai benar-benar ada di modul itu** (G2-D). Nama yang dihapus di satu cabang dan masih
   dipakai cabang lain baru galat saat layarnya dibuka. Penjaga: `scripts/guardrails/verify_nama_modul.py`.
+- **INV-JANJI-01 — roll yang sudah dijanjikan ke pesanan hanya dipakai pesanan itu** (G5-B). Setiap pintu yang mengambil roll bebas bertanya
+  ke `services/hak_roll.py`; menahan, mengoreksi, atau mengembalikan kain cacat tetap boleh, dan janjinya langsung pindah ke barang lain.
+  Penjaga: `scripts/guardrails/verify_hak_roll.py`.
+- **INV-TULIS-BALIK-01 — menyimpan formulir tidak menghapus isian yang disembunyikan dari penyimpannya** (G2-D). Rute yang menimpa harga,
+  tarif, pemasok, atau atribut tersembunyi didaftarkan di `services/isian_tersembunyi.py`. Penjaga: `tests_mem/test_GB_G2-D_simpan.py`.
+- **INV-PDF-01 — PDF hanya dibuat lewat `services/cetak_pdf.py`** (G3-A), di proses terpisah dan satu per satu, supaya server tetap melayani
+  orang lain. Penjaga: `tests_mem/test_GB_G3-A_p6_cetak_pdf.py`.

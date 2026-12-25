@@ -12,7 +12,6 @@ Baris lapangan (roll + tag yang akan lahir) disimpan di koleksi `initial_registr
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
@@ -21,6 +20,7 @@ from core_utils import new_id, next_doc_number, now_iso, safe_doc
 from db import db
 from services import initial_registration_plan as plan_svc
 from services import registration_freeze as rfz
+from services.book_date import hari_ini
 from services import cycle_count_state as ccs   # FIX-10 — tabel transisi sesi pendaftaran awal + riwayat status
 
 LINES = "initial_registration_lines"   # sama dengan initial_registration_plan.LINES
@@ -80,7 +80,7 @@ async def create_session(payload: Dict[str, Any], actor: Dict[str, Any], ctx) ->
         "number": await next_doc_number("cycle_count_sessions", "number", "REG-", entity_id=ctx.active_entity_id),
         "entity_id": ctx.active_entity_id, "warehouse_id": wh["id"], "warehouse_name": wh.get("name", ""),
         "warehouse_city": wh.get("city", ""), "status": "draft", "items": [],
-        "name": (payload.get("name") or "").strip() or f"Pendaftaran awal {wh.get('name', '')} {datetime.now(timezone.utc):%Y%m%d}",
+        "name": (payload.get("name") or "").strip() or f"Pendaftaran awal {wh.get('name', '')} {hari_ini():%Y%m%d}",
         "notes": (payload.get("notes") or "").strip(),
         "registration": {"freeze_mode": fm, "epc_mode": em, "node_ids": node_ids, "node_labels": scope["labels"],
                          "full_scope": scope["full"], "bin_ids": scope["bin_ids"], "racks": scope["racks"],

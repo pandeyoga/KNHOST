@@ -18,6 +18,7 @@ from services import owner_scope   # G1-E — satu pengambil dokumen lewat id (P
 from schemas import POPaymentCreate, POCloseRequest, BlanketPOCreate, CallOffCreate, BlanketCloseRequest
 from services import blanket_po_service
 from services.alokasi_pesanan import kedatangan_berubah
+from services.book_date import umur_hari
 from routers.purchase_orders import _po_financials, _create_po_core, AP_LIABILITY_STATUSES
 
 router = APIRouter(prefix="/api")
@@ -219,7 +220,6 @@ async def payables_summary(request: Request, entity_id: str = None) -> Dict[str,
     """Depth 1C — ringkasan hutang (AP) ke supplier + aging per PO. G1-C (SKM-04) — dibayar & sisa per PO = tagihannya
     yang sudah diakui (`vendor_bill_service.hutang_per_po`), sama dengan unduhan Pesanan Pembelian."""
     await require_permission(request, "purchase_order", "view")
-    from datetime import datetime, timezone
     ctx = await entity_ctx(request)
     q: Dict[str, Any] = {"status": {"$in": list(AP_LIABILITY_STATUSES)}}
     q = resolve_list_scope("purchase_orders", q, ctx, entity_id)
@@ -229,7 +229,6 @@ async def payables_summary(request: Request, entity_id: str = None) -> Dict[str,
     hutang = await hutang_per_po([p["id"] async for p in db.purchase_orders.find(q, {"_id": 0, "id": 1})])
     bersisa = [i for i, h in hutang.items() if h["outstanding"] > 0.01]
     pos = await db.purchase_orders.find({"id": {"$in": bersisa}}, {"_id": 0}).sort([("created_at", 1), ("id", 1)]).to_list(None)
-    now = datetime.now(timezone.utc)
     by_supplier: Dict[str, Dict[str, Any]] = {}
     aging = {"0-30": 0.0, "31-60": 0.0, "61-90": 0.0, ">90": 0.0}
     total_outstanding = 0.0
@@ -241,15 +240,7 @@ async def payables_summary(request: Request, entity_id: str = None) -> Dict[str,
             continue
         total_outstanding += out
         # aging dari expected_delivery_date / created_at
-        ref_date = po.get("expected_delivery_date") or po.get("created_at") or ""
-        days = 0
-        try:
-            d = datetime.fromisoformat(ref_date.replace("Z", "+00:00"))
-            if d.tzinfo is None:
-                d = d.replace(tzinfo=timezone.utc)
-            days = (now - d).days
-        except Exception:  # noqa: BLE001
-            days = 0
+        days = umur_hari(po.get("expected_delivery_date") or po.get("created_at"))   # G2-D — hari WIB
         bucket = "0-30" if days <= 30 else "31-60" if days <= 60 else "61-90" if days <= 90 else ">90"
         aging[bucket] += out
         sid = po.get("supplier_id") or po.get("supplier_name") or "—"
