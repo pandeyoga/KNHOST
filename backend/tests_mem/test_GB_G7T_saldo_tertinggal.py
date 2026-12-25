@@ -95,3 +95,22 @@ async def test_kegagalan_mencocokkan_tidak_menggagalkan_pelanjut(db, basi, monke
         raise RuntimeError("uji")
     monkeypatch.setattr(saldo_tertinggal, "_cocokkan", meledak)
     assert await ac.ambil_alih("wms_tasks", "tgs_st", "uji")
+
+
+def test_penulis_roll_memperbarui_waktunya():
+    """Pencocok menemukan barang yang tersentuh lewat `inventory_rolls.updated_at`. Tulisan yang mengubah status, panjang,
+    gudang, pemilik, atau cadangan roll tanpa memperbaruinya membuat saldonya tidak ikut dicocokkan."""
+    import ast
+    import pathlib
+    akar, kena = pathlib.Path(__file__).resolve().parents[1], []
+    kolom = ("'status'", "'length_remaining'", "'length_reserved'", "'length_reservations'", "'warehouse_id'", "'owner_entity_id'",
+             "length_reservations.$[")
+    for berkas in [*(akar / "services").glob("*.py"), *(akar / "routers").glob("*.py")]:
+        for n in ast.walk(ast.parse(berkas.read_text(encoding="utf-8"))):
+            if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and "inventory_rolls" in ast.unparse(n.func.value)
+                    and n.func.attr in ("update_one", "update_many", "find_one_and_update")):
+                continue
+            tulis = ast.unparse(n.args[1]) if len(n.args) > 1 else ast.unparse(n)
+            if any(k in tulis for k in kolom) and not any(k in tulis for k in ("updated_at", "_recompute_reserved_stage", ".ref.", "disposition.")):   # dua terakhir: bukan kolom rollnya
+                kena.append(f"{berkas.name}:{n.lineno}")
+    assert not kena, kena

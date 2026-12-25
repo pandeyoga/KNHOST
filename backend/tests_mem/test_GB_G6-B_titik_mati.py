@@ -35,7 +35,7 @@ async def _keadaan(db, c) -> dict:
     for pid, n in nama.items():
         rolls = await db.inventory_rolls.find({"product_id": pid}).to_list(None)
         roll[n] = (_qty(await _held(oid, pid)), round(sum(r["length_remaining"] for r in rolls), 2))
-        saldo[n] = [(b.get("available_quantity"), b.get("reserved_quantity"), b.get("committed_quantity"))
+        saldo[n] = [(b.get("available_qty"), b.get("reserved_qty"), b.get("committed_qty"))
                     async for b in db.inventory_balances.find({"product_id": pid})]
     plan = await plans.get_active("sales_order", oid) or {}
     je = await db.journal_entries.find({"status": {"$ne": "void"}, "$or": [{"ref.order_id": oid}, {"source_id": oid}]}).to_list(None)
