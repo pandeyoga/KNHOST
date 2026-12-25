@@ -85,14 +85,16 @@ async def put_wa_settings(body: WASettingsBody, request: Request):
 
 
 async def _pagari_sumber(request: Request, user: dict, doc_type: str, source_id: str) -> None:
-    """G1-E — riwayat kirim & saran nomor penerima mengikuti pagar dokumennya: PT (404) lalu cakupan per dokumen yang sama
-    dengan cetak & kirim (`pdf_service.assert_doc_scope`). Jenis tak terdaftar dijawab layanannya."""
+    """G1-E — riwayat kirim & saran nomor penerima mengikuti pagar dokumennya: izin lihat jenis dokumennya (G2-D, sama
+    dengan `/whatsapp/send`), PT (404), lalu cakupan per dokumen yang sama dengan cetak & kirim
+    (`pdf_service.assert_doc_scope`). Jenis tak terdaftar dijawab layanannya."""
     reg = ds.DOC_REGISTRY.get(doc_type)
     if not reg:
         return
     from db import db
     from entity_scope import guard_doc
     from services import owner_scope, pdf_service as pdfsvc
+    await pdfsvc.assert_may_print(user, doc_type)
     src = await db[reg["collection"]].find_one({"id": source_id}, {"_id": 0})
     await guard_doc(request, reg["collection"], src, strict=False, not_found="Dokumen sumber tidak ditemukan")
     await pdfsvc.assert_doc_scope(user, doc_type, src)

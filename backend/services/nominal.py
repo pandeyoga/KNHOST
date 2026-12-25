@@ -185,6 +185,11 @@ def _walk(o: Any, aturan: Dict[str, Any], uang: bool) -> Any:
     return o
 
 
+def samarkan_semua(obj: Any) -> Any:
+    """Semua isian bernama uang dan kalimat ber-Rupiah tertutup (jumlah barang, hari, dan hitungan dokumen tetap)."""
+    return _walk(obj, {"kunci": reg.KUNCI_UANG_GUDANG, "pola": True, "teks": True}, False)
+
+
 def kena(kelompok: Any, hidden: FrozenSet[str]) -> FrozenSet[str]:
     """Kelompok tersembunyi yang mengenai aturan bertuple `kelompok` (kosong = tidak disamarkan)."""
     return frozenset(kelompok or ()) & frozenset(hidden or ())
@@ -783,6 +788,34 @@ async def samarkan_daftar_ai(record_type: str, rows: Any, cols: Any, user: Optio
             r = {k: (reg.MASK if k in idr and v is not None else samarkan_teks(v)) for k, v in r.items()}
         out.append(r)
     return out
+
+
+def _kolom_rupiah(o: Any) -> Any:
+    """Tabel hasil alat: semua kolom bersatuan Rupiah ditutup, di baris, jumlah, dan pembandingnya."""
+    if not isinstance(o, dict) or not isinstance(o.get("columns"), list):
+        return o
+    idr = {c.get("key") for c in o["columns"] if isinstance(c, dict) and c.get("unit") == "idr"}
+
+    def tutup(x: Any) -> Any:
+        if isinstance(x, list):
+            return [tutup(v) for v in x]
+        return {k: reg.MASK if k in idr and v is not None else tutup(v) for k, v in x.items()} if isinstance(x, dict) else x
+    return {k: tutup(v) if k in ("rows", "totals", "compare") else v for k, v in o.items()} if idr else o
+
+
+async def saring_alat(user: Optional[Dict[str, Any]]):
+    """G2-D — penyaring jawaban alat Tanya KN untuk `user`, dipasang di satu pintu (`ai_tools.execute`) dan pada hasil yang
+    disimpan. Nama pemasok mengikuti izinnya; bagi yang harga jual, beli, dan pokoknya tertutup semua, uang juga ditutup —
+    sama dengan layar dokumennya."""
+    from services import nama_pemasok
+    rx = await nama_pemasok.pola_untuk(user)
+    tutup = TERTUTUP_BAGI_GUDANG <= await tersembunyi_untuk(user)
+
+    def saring(o: Any) -> Any:
+        if tutup:
+            o = samarkan_gudang(_kolom_rupiah(o), "/api/makloon")   # kunci terluas: dokumen makloon memuat tarif dan tagihan jasa
+        return nama_pemasok.tanpa_pemasok(o, rx)
+    return saring
 
 
 async def samarkan_dokumen_ai(doc_type: str, doc: Any, user: Optional[Dict[str, Any]]) -> Any:

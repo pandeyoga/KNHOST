@@ -185,9 +185,11 @@ async def test_penawaran_rfq_terbaca_oleh_pencatatnya(klien, u, db):
     assert c["price_map"] == {"sup_lain": {"L1": "••••"}, "sup_dua": {"L1": 48_000}} and c["recommended_full_supplier_id"] == "sup_lain"
     daftar = (await klien.get("/api/rfqs", headers=u["warehouse"])).json()
     assert not isinstance(daftar, dict) or daftar["total"] == 1, "banyaknya RFQ bukan uang"
-    r = await klien.post("/api/rfqs/rfq_g2d/quote", headers=u["warehouse"],
-                         json={"supplier_id": "sup_lain", "lines": [{"line_id": "L1", "price": 45_500, "available": True}]})
-    assert r.status_code == 200 and r.json()["suppliers"][0]["lines"][0]["price"] == 45_500, r.text[:300]
+    isi = {"lines": [{"line_id": "L1", "price": 45_500, "available": True}]}
+    r = await klien.post("/api/rfqs/rfq_g2d/quote", headers=u["warehouse"], json={"supplier_id": "sup_dua", **isi})
+    assert r.status_code == 200 and r.json()["suppliers"][1]["lines"][0]["price"] == 45_500, r.text[:300]
+    r = await klien.post("/api/rfqs/rfq_g2d/quote", headers=u["warehouse"], json={"supplier_id": "sup_lain", **isi})
+    assert r.status_code == 403, "penawaran yang harganya tertutup baginya tidak bisa ia ganti"
 
 
 async def test_perkiraan_harga_kosong_tetap_bisa_diajukan_gudang(klien, u, db):
@@ -198,6 +200,89 @@ async def test_perkiraan_harga_kosong_tetap_bisa_diajukan_gudang(klien, u, db):
     assert r.json()["items"][0]["est_price"] == "••••" and r.json()["items"][0]["quantity"] == 3
     d = await db.purchase_requisitions.find_one({"id": r.json()["id"]})
     assert d["items"][0]["est_price"] == MODAL and d["items"][0]["est_price_source"] == "harga_pokok"
+
+
+# ─── 3b. Asisten, cetakan, dan jawaban antrean mengikuti pintu yang sama ─────────────────────────────────────────────
+async def test_asisten_mengikuti_izin_nama_pemasok(klien, u, db):
+    cari = {"kind": "supplier", "query": "Tenun"}
+    r = await klien.post("/api/ai/tools/find_entities", headers=u["sales"], json=cari)
+    assert r.status_code in (400, 403) and "Tenun Rahasia" not in r.text, r.text[:300]
+    r = await klien.post("/api/ai/tools/find_entities", headers=u["md"], json=cari)
+    assert r.status_code == 200 and "Tenun Rahasia" in r.text, r.text[:300]
+
+
+async def test_hasil_asisten_yang_disimpan_sama_dengan_jawabannya(u, db):
+    """Kolom pemasok dan harga dibuang/ditutup pada jawaban DAN pada hasil yang dibuka lagi atau diunduh."""
+    from services import analytics_engine as ae
+    hasil = {"columns": [{"key": "product", "label": "Produk"}, {"key": "supplier", "label": "Supplier"}, {"key": "nilai_beli", "label": "Nilai", "unit": "idr"}],
+             "rows": [], "totals": {"nilai_beli": 900}, "title": f"Perkiraan dari {PEMASOK}"}
+    baris = [{"product": "Kain G2D", "supplier": PEMASOK, "nilai_beli": 900}]
+    simpan = {}
+    for peran in ("sales", "warehouse_admin", "manager"):
+        hasil["result_id"] = f"res_g2d_{peran}"
+        await ae.save_result(dict(hasil), [dict(b) for b in baris], "forecast", {}, {"id": f"usr_{peran}", "role": peran}, None)
+        simpan[peran] = await db.ai_results.find_one({"result_id": hasil["result_id"]})
+    s = simpan["sales"]
+    assert s["rows"] == [{"product": "Kain G2D", "nilai_beli": 900}] and [c["key"] for c in s["columns"]] == ["product", "nilai_beli"]
+    assert "Tenun Rahasia" not in str(s)
+    g = simpan["warehouse_admin"]
+    assert g["rows"][0]["nilai_beli"] == g["totals"]["nilai_beli"] == "••••" and g["rows"][0]["supplier"] == PEMASOK
+    assert simpan["manager"]["rows"] == baris
+
+
+async def test_dokumen_lewat_asisten_sama_tertutupnya_dengan_layarnya(klien, u):
+    cari = {"doc_type": "purchase_order", "number": "KSC/PO-G2D"}
+    r = await klien.post("/api/ai/tools/get_document", headers=u["warehouse_admin"], json=cari)
+    if r.status_code == 200:
+        assert "1000" not in r.text, r.text[:400]
+    from services.nominal import saring_alat
+    dok = {"document": {"grand_total": 2_470_000, "items": [{"price": 19_500, "quantity": 126, "subtotal": 2_457_000}], "steps": [
+        {"claim": {"amount": 250_000, "history": [{"note": "Rp 425.672."}]}, "tariff_rate": 1_200, "actual_qty": 225.29}]}}
+    g = (await saring_alat({"role": "warehouse_admin"}))(dok)["document"]
+    assert g["grand_total"] == g["items"][0]["price"] == g["steps"][0]["claim"]["amount"] == g["steps"][0]["tariff_rate"] == "••••"
+    assert "425" not in str(g) and g["items"][0]["quantity"] == 126 and g["steps"][0]["actual_qty"] == 225.29
+    assert (await saring_alat({"role": "manager"}))(dok) == dok
+
+
+async def test_tujuan_kirim_surat_mengikuti_izin_dokumennya(klien, u):
+    alamat = "/api/whatsapp/recipient/purchase_order/po_g2d"
+    r = await klien.get(alamat, headers=u["sales"])
+    assert r.status_code == 403 and "Tenun Rahasia" not in r.text, r.text[:200]
+    assert (await klien.get(alamat, headers=u["manager"])).status_code == 200
+
+
+async def test_catatan_mutasi_stok_tanpa_nama_pemasok(klien, u, db):
+    await db.inventory_movements.insert_one({"id": "mov_g2d", "movement_type": "purchase_return", "product_id": "prod_g2d", "warehouse_id": "wh_ksc",
+                                             "owner_entity_id": KSC, "entity_id": KSC, "quantity": -5, "timestamp": now_iso(), "lot": "LOTG2D",
+                                             "source_document": "KSC/PRET-G2D", "notes": f"Retur beli KSC/PRET-G2D → {PEMASOK}"})
+    for kata, ada in (("Tenun Rahasia", 0), ("KSC/PRET-G2D", 1)):
+        r = await klien.get("/api/inventory/movements", params={"page": 1, "page_size": 20, "q": kata}, headers=u["sales"])
+        assert r.status_code in (200, 403) and "Tenun Rahasia" not in r.text, r.text[:300]
+        if r.status_code == 200:
+            assert len(r.json()["items"]) == ada, kata
+    r = await klien.get("/api/inventory/movements", params={"page": 1, "page_size": 20, "q": "Tenun Rahasia"}, headers=u["admin"])
+    assert len(r.json()["items"]) == 1
+
+
+async def test_nilai_tertutup_bagi_gudang_di_kontrabon_selisih_resep_dan_cetak_jejak(klien, u, db):
+    t = {"created_at": now_iso(), "updated_at": now_iso()}
+    await db.vendor_bills.insert_one({"id": "vb_g2d", "bill_number": "KSC/VB-G2D", "entity_id": KSC, "supplier_id": "sup_g2d", "supplier_name": PEMASOK,
+                                      "status": "posted", "grand_total": 7_654_321, "total_amount": 7_654_321, "amount_paid": 0, "due_date": "2026-01-01", **t})
+    await db.po_variance_tasks.insert_one({"id": "pvt_g2d", "entity_id": KSC, "po_id": "po_g2d", "po_number": "KSC/PO-G2D", "status": "open",
+                                           "unit_price": MODAL, "over_qty": 4.5, **t})
+    await db.process_recipes.insert_one({"id": "prcp_g2d", "entity_id": KSC, "code": "RS-G2D", "name": "Celup G2D", "status": "active",
+                                         "default_tariff": 2_750, "steps": [], **t})
+    await db.interco_settlements.insert_one({"id": "ics_g2d", "number": "ICS-G2D", "entity_id": KSC, "from_entity_id": KND, "to_entity_id": KSC,
+                                             "amount": 7_654_321, "status": "posted", "refs": [], "notes": "Rp 7.654.321 lunas", **t})
+    jalur = {"/api/contra-bons/prepare?supplier_id=sup_g2d": ("7654321", "7.654.321"), "/api/po-variance-tasks": ("31417",),
+             "/api/process-recipes": ("2750",), "/api/documents/trace/interco_settlement/ics_g2d/print?format=html": ("7.654.321", "7654321")}
+    for alamat, angka in jalur.items():
+        for peran in ("warehouse", "warehouse_admin"):
+            r = await klien.get(alamat, headers=u[peran])
+            assert r.status_code in (200, 403), (alamat, r.text[:200])
+            assert not any(a in r.text for a in angka), (peran, alamat, r.text[:600])
+        r = await klien.get(alamat, headers=u["admin"])
+        assert r.status_code == 200 and any(a in r.text for a in angka), (alamat, r.text[:600])
 
 
 # ─── 4. Pengaturan yang dibaca layar kasir dan formulir produk ──────────────────────────────────────────────────────

@@ -443,13 +443,16 @@ HITUNGAN_DOKUMEN = "/status-counts"
 #: pembacanya sendiri di permintaan pembelian & RFQ tetap terbaca (`nominal.kembalikan_isian_sendiri`).
 UANG_GUDANG_BACAAN = ("/api/sales-orders", "/api/purchase-orders", "/api/products", "/api/product-templates", "/api/sample-prices",
                       "/api/pos/", "/api/supplier", "/api/return-dispositions", "/api/purchase-requisitions", "/api/rfqs",
-                      "/api/interco", "/api/production", "/api/makloon", "/api/rnd")
+                      "/api/interco", "/api/production", "/api/makloon", "/api/rnd", "/api/process-recipes", "/api/po-variance-tasks",
+                      "/api/contra-bons")
 #: G2-D — kunci uang yang hanya berarti uang di jalur itu (di tempat lain namanya dipakai untuk jumlah barang).
 UANG_GUDANG_JALUR: Dict[str, frozenset] = {
     "/api/interco": frozenset({"cost", "cost_total", "returned_cost", "margin_pct", "assets", "liabilities", "equity", "opex", "cogs", "urp",
                                "ic_balance", "principal", "total_debit", "total_credit", "returned_tax", "refund_due",
                                "outstanding_total", "outstanding_lent", "outstanding_borrowed", "min_charge"}),
-    "/api/production": frozenset({"value", "produced_value", "material_cost"}),
+    "/api/production": frozenset({"value", "produced_value", "material_cost", "overhead_per_unit", "overhead_cost"}),
+    "/api/process-recipes": frozenset({"default_tariff", "aux_cost", "aux_cost_default", "min_charge"}),
+    "/api/supplier-contracts": frozenset({"min_charge"}),
     "/api/makloon": frozenset({"default_tariff", "aux_cost", "aux_cost_default", "bill_total", "service_bill_total",
                                "service_ap_outstanding", "total_service_cost", "min_charge"}),
     "/api/rnd": frozenset({"cost_total", "sample_cost", "material_cost", "margin_pct"}),
