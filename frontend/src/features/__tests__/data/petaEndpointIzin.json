@@ -782,6 +782,7 @@
 "GET /special-orders/*": {"salah_satu": [], "semua": [["order", "view"]]},
 "GET /special-orders/*/customer-decision/evidence/*": {"salah_satu": [], "semua": [["order", "view"]]},
 "GET /special-orders/*/fulfillment": {"salah_satu": [], "semua": [["order", "view"]]},
+"GET /special-orders/*/fulfillment/*/makloon-route": {"salah_satu": [], "semua": [["product_route", "update"]]},
 "GET /special-orders/*/lacak": {"salah_satu": [], "semua": [["order", "view"]]},
 "GET /special-orders/*/pricing": {"salah_satu": [], "semua": [["order", "view"]]},
 "GET /special-orders/*/references/*": {"salah_satu": [], "semua": [["order", "view"]]},

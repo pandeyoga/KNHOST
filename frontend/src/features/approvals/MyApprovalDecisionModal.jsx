@@ -18,6 +18,7 @@ import {
   apiErr, approveMakloonClaim, approvePr, approveSpec, rejectMakloonClaim, rejectPr, rejectSpec,
 } from "./approvalsMatrixApi";
 import { STAGE_META } from "./myApprovalsParts";
+import { kabarSetujuPr } from "../purchasing/prConstants";
 import KodeSkuAcc, { bolehAccSku, skuKirimAcc } from "../rnd/KodeSkuAcc";
 
 async function send(item, action, form) {
@@ -60,8 +61,9 @@ export default function MyApprovalDecisionModal({ modal, requesterText = (v) => 
   async function submit() {
     setBusy(true); setError("");
     try {
-      await send(item, modal.action, form);
-      onDone?.(`${item.number} — ${approve ? "disetujui" : "ditolak"}.`);
+      const hasil = await send(item, modal.action, form);
+      const bertingkat = approve && item.stage === "purchase_request" && hasil?.status === "pending_approval";   // G1-H — tingkat berikutnya masih menunggu
+      onDone?.(bertingkat ? kabarSetujuPr(hasil) : `${item.number} — ${approve ? "disetujui" : "ditolak"}.`);
     } catch (e) {
       setError(apiErr(e, "Keputusan gagal disimpan."));
       onFailed?.(e);   // opsional: pemanggil (Meja MD) memuat ulang daftar — dokumen bisa sudah diputus orang lain
