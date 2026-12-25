@@ -151,6 +151,9 @@ async def _jalankan(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, A
                                          {"$set": {"line_cancellations.$.credit_note_id": cn["id"],
                                                    "line_cancellations.$.credit_note_number": cn["number"]}})
         entry["credit_note"] = _ringkas(cn)
+    # P1-F (R1-10) — uang muka yang melebihi nilai barunya jadi titipan pelanggan, sekali per barang yang dibatalkan
+    from services.ar_receipt_service import kelebihan_harga_turun_ke_titipan
+    await kelebihan_harga_turun_ke_titipan(oid, actor, {"id": n["entry_id"], "reason_label": f"barang pesanan khusus dibatalkan: {reason}"})
     if n["dari"]["status"] in PROGRES_GUDANG:   # G1-H — jumlah & sisa kiriman tidak lagi menghitung barang yang batal
         from services.fulfillment_status import recompute_so_status
         await recompute_so_status(oid)

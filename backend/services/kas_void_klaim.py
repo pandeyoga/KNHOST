@@ -22,7 +22,7 @@ G6-A putaran perbaikan 1 — satu urutan untuk dua pintu batal bayar (kontrabon 
 Keduanya melempar `KasTidakDibatalkan` (kalimat untuk pengguna) dan tidak meninggalkan perubahan pada kas: pembalik yang
 gagal memulihkan kas ke status sebelum klaim selama memang belum ada pembalik (juga untuk pembatalan terputus).
 
-P1-F — SATU PINTU: kas hanya menjadi `void` lewat modul ini (`scripts/guardrails/verify_kas_batal_satu_pintu.py`), karena
+P1-F — SATU PINTU: kas hanya menjadi `void` lewat modul ini (`scripts/guardrails/verify_uang_mundur.py`), karena
 syarat "belum dicocokkan dengan mutasi bank" harus ikut di tulisannya, bukan hanya diperiksa sebelumnya:
 
     batal_kas(...)      kas satu dokumen; pembaliknya diterbitkan di sini (kas manual, kas kecil, opname, Pindah Dana,
@@ -30,12 +30,15 @@ syarat "belum dicocokkan dengan mutasi bank" harus ikut di tulisannya, bukan han
     batalkan(...)       batal bayar tagihan dan kontrabon
     void_dokumen(...)   dokumen yang menerbitkan pembaliknya sendiri lewat pintu tahan-gagal (kwitansi, keputusan selisih,
                         titipan bank, biaya/bunga bank); beberapa langkah lebih dulu → `tahan` kasnya sejak awal
+    selama_dibalik(...) retur jual dan retur beli: kasnya tidak berjurnal sendiri, ikut jurnal returnya. Kasnya ditahan
+                        sebelum jurnal itu dibalik, lalu `void_dokumen`
 
 Kas yang sedang dibatalkan (`voiding: true`) tidak bisa dicocokkan (`bank_recon_service._link`).
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from contextlib import asynccontextmanager
+from typing import Any, AsyncIterator, Dict, List
 
 from core_utils import new_id, now_iso
 from db import db
@@ -194,6 +197,33 @@ async def lepas(txn_ids: List[str], *, pemilik: str) -> None:
                                {"$unset": _BUANG_VOIDING, "$set": {"updated_at": now_iso()}})
 
 
+@asynccontextmanager
+async def selama_dibalik(jenis: str, ids: List[str], *, pemilik: str, dokumen: str) -> AsyncIterator[List[str]]:
+    """Jurnal dokumen `jenis` (`ids`) dibalik di dalam blok ini, sebagai tulisan PERTAMA pembatalannya; kas yang lahir dari
+    jurnal itu ditahan sejak sebelumnya. → kas yang ditahan, dibatalkan pemanggil lewat `void_dokumen`.
+
+    Kasnya sudah dicocokkan → `KasTidakDibatalkan` tanpa tulisan apa pun. Jurnalnya gagal dibalik dan belum satu pun terbalik
+    → kasnya dilepas lagi, tidak tertahan selamanya. `exc.terlanjur` = sebagian jurnalnya sudah terbalik (pembatalan yang
+    diteruskan): kunci dokumennya jangan dilepas."""
+    from services import gl_service as gl
+
+    async def terbalik() -> bool:
+        return bool(await db.journal_entries.find_one({"source_type": gl.jenis_pembalik(jenis), "source_id": {"$in": ids},
+                                                       "status": {"$ne": "void"}}, {"_id": 1}))
+    hidup = [k["id"] async for k in db[COLL].find({"ref_type": jenis, "ref_id": {"$in": ids}, "status": {"$ne": "void"}}, {"_id": 0, "id": 1})]
+    try:
+        kas = await tahan(hidup, pemilik=pemilik, dokumen=dokumen)
+    except KasTidakDibatalkan as exc:
+        exc.terlanjur = await terbalik()
+        raise
+    try:
+        yield kas
+    except Exception:
+        if not await terbalik():
+            await lepas(kas, pemilik=pemilik)
+        raise
+
+
 async def void_dokumen(txn_id: str, *, alasan: str, oleh: str, milik_baris: str = "") -> str:
     """Kas menjadi `void` dalam satu tulisan bersyarat: belum void dan belum dicocokkan dengan mutasi bank. Pembalik
     jurnalnya diterbitkan pemanggil lewat pintu tahan-gagal. `milik_baris` = kas yang lahir dari baris mutasi itu sendiri
@@ -223,6 +253,7 @@ async def lanjutkan_batal(kas: Dict[str, Any], actor: Dict[str, Any]) -> None:
 
 class KasTidakDibatalkan(Exception):
     """Kas tidak dibatalkan dan tidak berubah (pembalik belum terbit). `str(exc)` = kalimat untuk pengguna."""
+    terlanjur = False   # lihat `selama_dibalik`
 
 
 async def periksa_pembalik(txn: Dict[str, Any], entity_id: str, tgl: str) -> None:

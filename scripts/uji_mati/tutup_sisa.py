@@ -1,10 +1,11 @@
 """Titik mati dan balapan menutup sisa pesanan, dan batal satu barang pesanan khusus yang sudah diambil gudang (G7-T2 butir 3).
-    tutup_sisa.py koreksi|lunas|barang [k,k,…]   server mati sebelum tulisan ke-k
+    tutup_sisa.py koreksi|lunas|barang|barang_lunas [k,k,…]   server mati sebelum tulisan ke-k
     tutup_sisa.py balap [n]                      dua proses server: tutup sisa bersamaan dengan kirim, pindai-ambil, atau tutup sisa lagi
 koreksi  4 roll dipesan, 2 terkirim, harganya lalu dikoreksi lewat nota, 1 sudah diambil, 1 masih di rak
 lunas    sama tanpa koreksi, dibayar lunas di muka: kelebihannya jadi titipan pelanggan
 barang   batal satu barang: 1 roll utuh sudah diambil + panjang yang dicadangkan di roll yang belum dipotong. Yang diteruskan sendiri
          ialah pesanan penjualan dan stoknya ("sebagian utuh"); barang di pesanan khususnya ikut batal saat Batalkan ditekan lagi
+barang_lunas  sama, dibayar lunas di muka: nota kreditnya menunggu Finance, kelebihan uangnya jadi titipan pelanggan
 Satu per satu: penyapu tiap percobaan ikut meneruskan pekerjaan uji lain di DB yang sama, jadi bacaannya bisa separuh jalan."""
 import sys
 import threading
@@ -40,13 +41,17 @@ def pesan(items, c, **k):
     return so["id"]
 
 
+def lunasi(oid, c):
+    nilai = mdb.sales_orders.find_one({"id": oid})["grand_total"]
+    wajib(post("/ar-receipts", {"customer_id": c["id"], "entity_id": kp.PT, "amount": nilai, "method": "transfer", "account_id": BANK[kp.PT],
+                                "reference_no": kp.uid("R"), "allocations": [{"order_id": oid, "amount": nilai}]}), "lunas")
+
+
 def siap():
     merah, c = kp.barang("Katun Merah", 10000), pelanggan()
     oid = pesan([{"product_id": merah, "quantity": 200, "unit": "meter"}], c)
     if JENIS == "lunas":
-        nilai = mdb.sales_orders.find_one({"id": oid})["grand_total"]
-        wajib(post("/ar-receipts", {"customer_id": c["id"], "entity_id": kp.PT, "amount": nilai, "method": "transfer", "account_id": BANK[kp.PT],
-                                    "reference_no": kp.uid("R"), "allocations": [{"order_id": oid, "amount": nilai}]}), "lunas")
+        lunasi(oid, c)
     t = tugas(oid)[0]
     post(f"/outbound/tasks/{t['id']}/release", {})
     rolls = list(mdb.inventory_rolls.find({"reserved_ref.id": oid}).sort("id", 1))
@@ -67,6 +72,8 @@ def siap():
 def siap_barang():
     merah, linen, c = kp.barang("Katun Merah", 10000), kp.barang("Linen Polos", 15000), pelanggan()
     oid = pesan([{"product_id": merah, "quantity": 100, "unit": "meter"}, {"product_id": linen, "quantity": 70, "unit": "meter"}], c)
+    if JENIS == "barang_lunas":
+        lunasi(oid, c)
     mdb.sales_orders.update_one({"id": oid, "items.product_id": linen}, {"$set": {"items.$.special_order_item_id": "odi_" + oid}})
     od = {"id": kp.uid("od"), "number": kp.uid("OD"), "status": "in_fulfillment", "entity_id": kp.PT, "customer_id": c["id"], "linked_sales_order_id": oid,
           "created_at": kp.kini(), "updated_at": kp.kini(), "items": [
@@ -101,7 +108,7 @@ def lihat(c):
 
 
 def aksi(c):
-    if JENIS == "barang":
+    if JENIS.startswith("barang"):
         return "POST", f"/special-orders/{c['od']}/items/odi_{c['so']}/cancel", {"reason": "uji titik mati batal"}, {}
     return "POST", f"/sales-orders/{c['so']}/close-remaining", {"reason": "toko cukup sebagian"}, {}
 
@@ -110,7 +117,8 @@ def beres_barang(t):
     """Pesanan penjualan dan stok barang yang dibatalkan sudah tuntas: tidak ada roll, cadangan, tugas, atau kunci yang tersisa."""
     return t["so"][1] is False and t["so"][6] == 1 and [b[0] for b in t["baris"]] == ["merah"] and not t["roll"]["linen"][0] \
         and not any(x[4] for x in t["rak"]) and [x[3] for x in t["rak"]].count(True) == 1 and len(t["mutasi"]) == 2 \
-        and all(s[2:] == (0, 0, 0) for s in t["saldo_stok"] if s[0] == "linen") and len(t["tugas"]) == 1
+        and all(s[2:] == (0, 0, 0) for s in t["saldo_stok"] if s[0] == "linen") and len(t["tugas"]) == 1 \
+        and (JENIS == "barang" or t["paid"] == t["so"][2] and t["titipan"] > 0)
 
 
 def balap(n):
@@ -162,5 +170,5 @@ if __name__ == "__main__":
     if JENIS == "balap":
         sys.exit(bool(balap(int(sisa_arg[0]) if sisa_arg else 6)))
     ks = [int(x) for x in sisa_arg[0].split(",")] if sisa_arg else None
-    sys.exit(bool(tiap_titik("tutup sisa " + JENIS, siap_barang if JENIS == "barang" else siap, aksi, lihat, ks,
-                             bertahap=(lambda t: t["od"][0] == "active" and beres_barang(t)) if JENIS == "barang" else None)))
+    sys.exit(bool(tiap_titik("tutup sisa " + JENIS, siap_barang if JENIS.startswith("barang") else siap, aksi, lihat, ks,
+                             bertahap=(lambda t: t["od"][0] == "active" and beres_barang(t)) if JENIS.startswith("barang") else None)))

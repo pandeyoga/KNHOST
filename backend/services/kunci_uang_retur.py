@@ -11,7 +11,10 @@ Server mati di tengah: klaim di dokumen retur tertinggal dan menyimpan niatnya (
 penyapu, tombol Lanjutkan, atau orangnya menekan tombol yang sama lagi (`klaim_uang`).
 """
 import functools
-from typing import Any, Dict, Iterable, Optional
+from contextlib import asynccontextmanager
+from typing import Any, AsyncIterator, Dict, Iterable, List, Optional
+
+from fastapi import HTTPException
 
 from db import db
 from services import pegangan
@@ -60,3 +63,19 @@ async def klaim_uang(return_id: str, aksi: str, *, niat: Dict[str, Any], actor: 
             pegangan.pegang_kunci(COLL, doc)
             return doc
     return await saga.claim(COLL, return_id, aksi, precondition=precondition, actor=actor, niat=niat)
+
+
+@asynccontextmanager
+async def kas_retur_ditahan(return_id: str, ref_ids: List[str], token: str) -> AsyncIterator[List[str]]:
+    """P1-F — jurnal retur (`ref_ids`) dibalik di dalam blok ini, kas pengembalian uangnya ditahan sejak sebelumnya
+    (`kas_void_klaim.selama_dibalik`). Kasnya sudah dicocokkan dengan mutasi bank → klaim returnya dilepas, 409, tidak ada yang
+    berubah; pembatalan yang diteruskan dan jurnalnya sudah terbalik tetap memegang klaimnya."""
+    from services import atomic_claim as saga
+    from services import kas_void_klaim as kvk
+    try:
+        async with kvk.selama_dibalik("sales_return", ref_ids, pemilik=return_id, dokumen=COLL) as kas:
+            yield kas
+    except kvk.KasTidakDibatalkan as exc:
+        if not exc.terlanjur:
+            await saga.release(COLL, return_id, token)
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
