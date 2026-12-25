@@ -562,7 +562,7 @@ async def collection_worklist(
             "penanggung_jawab_id": penilai.penanggung_jawab(o),
             "peran_tagih": peran.get(o["id"]) or ptg.PERAN_PJ,
         })
-    rows.sort(key=lambda r: r["days_late"], reverse=True)
+    rows.sort(key=lambda r: (-r["days_late"], str(r["order_number"] or "")))   # G5-D — telat sama: nomor pesanan, urutannya tetap
     return rows
 
 
@@ -635,5 +635,4 @@ async def collection_reminders(
         batas = (now - timedelta(days=tenang.get(r.get("entity_id") or "", 0))).isoformat()
         r["reminded"] = terakhir.get(r["order_id"], "") >= batas if r["order_id"] in terakhir else False
         r["due_soon"] = (not r["overdue"]) and r["days_late"] >= -span
-    sel.sort(key=lambda r: r["days_late"], reverse=True)
     return sel

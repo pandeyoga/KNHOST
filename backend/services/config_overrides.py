@@ -16,6 +16,7 @@ Menambah penimpa baru = menambah satu butir di sini, BUKAN menulis ulang angka d
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from db import db
+from services import baca_sekali
 
 
 async def _pt_bukan_pkp(key: str, ctx: Dict[str, Any], nilai: Any) -> Optional[Any]:
@@ -23,7 +24,7 @@ async def _pt_bukan_pkp(key: str, ctx: Dict[str, Any], nilai: Any) -> Optional[A
     ent = (ctx or {}).get("entity_id") or ""
     if not ent or ent == "all":
         return None
-    entity = await db.business_entities.find_one({"id": ent}, {"_id": 0, "default_tax_mode": 1})
+    entity = await baca_sekali.satu("business_entities", {"id": ent}, {"_id": 0, "default_tax_mode": 1})
     if not entity or entity.get("default_tax_mode") == "ppn":
         return None
     return 0.0

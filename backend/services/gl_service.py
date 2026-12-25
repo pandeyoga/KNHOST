@@ -5953,7 +5953,8 @@ async def zero_cost_rolls(entity_ids: List[str], *, page: int = 1, page_size: in
     q_roll["$and"].append({"bs_nilai": {"$exists": False}})   # BSK — roll BS yang sengaja bernilai 0 (spec §6.2)
     cari = re.escape((q or "").strip())
     if cari:
-        pids = [p["id"] async for p in db.products.find({"name": {"$regex": cari, "$options": "i"}}, {"_id": 0, "id": 1})]
+        from services.cari_dokumen import id_barang
+        pids = await id_barang(q)
         q_roll["$and"].append({"$or": [{"roll_no": {"$regex": cari, "$options": "i"}}, {"product_id": {"$in": pids}}]})
     total_roll = await db.inventory_rolls.count_documents(q_roll)
     rows = await (db.inventory_rolls.find(q_roll, {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1,

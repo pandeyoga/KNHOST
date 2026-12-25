@@ -638,18 +638,13 @@ async def _check_alias(lot: Dict[str, Any], alias: str) -> None:
 # ═══════════════════════════════════════════════════════════════════════════
 # 7. DAFTAR & STATISTIK
 # ═══════════════════════════════════════════════════════════════════════════
-def _rx(term: str) -> Dict[str, Any]:
-    return {"$regex": re.escape(term), "$options": "i"}
-
-
 async def list_lots(query: Dict[str, Any], *, q: str = "", limit: int = 200,
                     skip: int = 0, sort: str = "-created_at") -> List[Dict[str, Any]]:
     flt = dict(query or {})
     if q:
-        flt["$or"] = [{"lot_number": _rx(q)}, {"supplier_lot": _rx(q)},
-                      {"dye_lot": _rx(q)}, {"sku": _rx(q)}, {"product_name": _rx(q)},
-                      {"legacy_lot_codes": _rx(q)}, {"note": _rx(q)},
-                      {"internal_alias": _rx(q)}]
+        from services.cari_dokumen import saring_cari
+        flt = await saring_cari(COLL, flt, q, ("lot_number", "supplier_lot", "dye_lot", "sku", "product_name", "legacy_lot_codes",
+                                               "note", "internal_alias"))
     field = sort.lstrip("-") or "created_at"
     direction = -1 if sort.startswith("-") else 1
     rows = await db[COLL].find(flt, {"_id": 0}).sort(field, direction).skip(

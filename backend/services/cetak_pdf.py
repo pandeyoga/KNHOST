@@ -5,7 +5,9 @@ semua orang selama itu; di utas, permintaan lain masih terasa berat karena bereb
 satu proses pekerja (`pdf_pekerja`) yang menatanya, satu PDF sekaligus, menurut urutan datang.
 
 Yang dikirim ke sana hanya HTML jadi. Izin, PT aktif, penyamaran nominal, dan bacaan database selesai lebih dulu di pemanggil.
-Penjaganya: `tests_mem/test_GB_G3-A_p6_cetak_pdf.py`.
+G5-D — `buat` sendiri menampilkan kode dan nama barang seperti terlihat pencetaknya (`samar_berkas.html_terlihat`) sebelum masuk
+antrean, jadi cetakan baru ikut dengan sendirinya: PDF tidak bisa disamarkan sesudah jadi.
+Penjaganya: `tests_mem/test_GB_G3-A_p6_cetak_pdf.py` dan `scripts/guardrails/verify_samar_berkas.py`.
 """
 from __future__ import annotations
 
@@ -142,6 +144,8 @@ def antrekan(html: str, batas: float) -> Future:
 
 async def buat(html: str) -> bytes:
     """PDF dari HTML jadi. `PdfTertunda` (503) bila tidak selesai pada waktunya; galat mesin cetak = `RuntimeError`."""
+    from services.samar_berkas import html_terlihat
+    html = await html_terlihat(html)
     giliran = antrekan(html, time.monotonic() + BATAS_TUNGGU)
     try:
         return await asyncio.wait_for(asyncio.wrap_future(giliran), BATAS_TUNGGU)
