@@ -271,6 +271,7 @@ async def resubmit_payment(order_id: str, payload: NoteIn, request: Request) -> 
     await _load(order_id, request)
     async with kunci_pesanan(order_id, "ajukan lagi bayar sample"):
         order = await _load(order_id, request)
+        sales_ownership.assert_may_open(order, actor)     # pagar pemilik yang sama dengan rincian & batal
         mati = so_approvals.closed_order_message(order)
         lama = so_approvals.entri_bayar_sampel(order)
         if mati or not lama or lama.get("status") != "rejected":
