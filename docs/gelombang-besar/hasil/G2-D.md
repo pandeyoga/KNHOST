@@ -34,15 +34,15 @@ ulang, dan celup ulang sudah benar sebelumnya (dibuktikan di MongoDB asli).
 
 ## Bukti uji
 * **Merah dulu:** di pohon tanpa perbaikannya, uji simpan gagal 23 dari 46; uji hari WIB, termin, akses, dan stok gagal 18 dari 58.
-* **Hijau di pohon akhir:** uji unit ini bersama riwayat status (G2-B) dan opname (G3-A), 122 lulus. Uji nominal, cetakan, PR, dan pesanan khusus
-  lulus 300 satu–dua gabungan sebelumnya; permintaan perubahan pesanan (G6-B) dan koreksi harga lulus bersama uji simpan, 154.
+* **Hijau di pohon akhir:** uji unit ini bersama uji putusan G2-C, 151 lulus. Uji nominal, cetakan, PR, dan pesanan khusus lulus 300 beberapa
+  gabungan sebelumnya; permintaan perubahan pesanan (G6-B) dan koreksi harga lulus bersama uji simpan, 154.
 * Kelompok uji di sekitarnya (nominal, cetakan, kontrabon, kontrak, RFQ, PR, retur, akun): empat putaran sebelum gabungan terakhir, 1.566 lulus dan 4 gagal; keempatnya
   dibetulkan (dua kalimat penolakan, satu izin kirim surat, satu sudah dibetulkan G1-H) lalu lulus saat diulang.
 * **MongoDB asli (`uji_g2d`), sapuan simpan:** 9 peran nyata, lalu akun gudang berizin penuh. 13 jenis dokumen berisi isian tersamar tersimpan;
   tidak ada uang, harga, atau pemasok yang berubah. Bedanya hanya pengelompokan varian dan catatan penyunting.
 * **MongoDB asli, sapuan baca:** jalur JSON, cetakan, tujuan kirim surat, dan jawaban asisten untuk sales, gudang, admin gudang, dan QC bersih, kecuali
-  yang disebut di "Belum". Untuk sales dan gudang diulang di pohon akhir.
-* Penjaga di pohon akhir: `verify_hari_wib` 1.016 cek, `verify_nama_modul` 895, `verify_auth_coverage` 2.391; semua 0 pelanggaran. Jest terarah: 56 suite, 516 uji lulus.
+  yang disebut di "Belum". Untuk sales dan gudang diulang sesudah G4-A dan G3-C, sebelum G2-C dan G5-B.
+* Penjaga di pohon akhir: `verify_hari_wib` 1.016 cek, `verify_nama_modul` 895, `verify_auth_coverage` 2.393; semua 0 pelanggaran. Jest terarah: 51 suite, 458 uji lulus.
 
 ## Keputusan
 * Biaya olah (overhead) SPK produksi ikut tertutup bagi peran gudang; jumlah barangnya tetap tampil. Putaran 1 masih menampilkannya.
