@@ -3,7 +3,7 @@ import { ChevronRight } from "lucide-react";
 import StatusBadge from "../../../components/StatusBadge";
 import { formatQty } from "../../../utils/formatters";
 import { INS_COLOR_LABEL, INS_HANDFEEL_LABEL } from "../../inspections/inspectionsApi";
-import { antreanRoll, sudahDiperiksa } from "./isiRoll";
+import { antreanRoll, perluUlang, sudahDiperiksa } from "./isiRoll";
 
 /** Hasil roll dalam satu baris teks; "" bila belum ada. */
 export const hasilRoll = (ln) => [ln.qc_at && [ln.grade_after && `grade ${ln.grade_after}`, ln.points_snapshot !== null && ln.points_snapshot !== undefined && `${formatQty(ln.points_snapshot)} poin`].filter(Boolean).join(", "),
@@ -11,7 +11,7 @@ export const hasilRoll = (ln) => [ln.qc_at && [ln.grade_after && `grade ${ln.gra
 
 function Tanda({ doc, line, bagian, antrean }) {
   const antre = antreanRoll(antrean, doc.id, line.id, bagian);
-  if (antre) return antre.galat ? <StatusBadge tone="danger" icon="alert">Perlu diperbaiki</StatusBadge> : <StatusBadge tone="warning" icon="clock">Menunggu sinyal</StatusBadge>;
+  if (antre) return antre.galat ? <StatusBadge tone="danger" icon="alert">{perluUlang(antre) ? "Perlu diperiksa ulang" : "Perlu diperbaiki"}</StatusBadge> : <StatusBadge tone="warning" icon="clock">Menunggu sinyal</StatusBadge>;
   if (line.md_quality_decision?.action === "reject") return <StatusBadge status="rejected">Ditolak</StatusBadge>;
   if (line.hold && line.random_check_result !== "lulus" && doc.kind !== "random_check") return <StatusBadge status="hold" tone="danger" icon="lock">Ditahan</StatusBadge>;
   if (line.decision === "tolak") return <StatusBadge status="failed" tone="danger">Tidak lolos</StatusBadge>;

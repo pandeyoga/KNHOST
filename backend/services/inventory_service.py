@@ -10,6 +10,7 @@ from typing import Any, Awaitable, Callable, Dict, Optional
 from fastapi import HTTPException
 from db import db
 from core_utils import now_iso, rupiah
+from services.book_date import hari_ini
 
 logger = logging.getLogger(__name__)
 
@@ -395,7 +396,7 @@ async def render_order_html(
             f"<div class='top'><div>{logo_html}<p class='muted'>"
             f"{template.get('header', 'Enterprise Textile Warehouse')}</p></div>"
             f"<div><h2>{title_map.get(document_type, document_type)}</h2>"
-            f"<p>{order.get('number','')}</p><p>{datetime.now(timezone.utc).strftime('%d %b %Y')}</p></div></div>"
+            f"<p>{order.get('number','')}</p><p>{hari_ini().strftime('%d %b %Y')}</p></div></div>"
         ),
         "customer": (
             f"<section><h3>Customer & Tujuan</h3><p><b>{escape(str(nama_pelanggan))}</b> — {escape(str(customer.get('pic_name') or ''))}<br/>"

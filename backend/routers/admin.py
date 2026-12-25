@@ -128,8 +128,8 @@ def _validate_and_enrich_product(row: Dict[str, str], idx: int) -> Tuple[Optiona
         raw = ""
         for k in keys:
             raw = row.get(k, "") or raw
-        try:
-            prod[num_field] = parse_decimal(str(raw).strip() or 0)
+        try:   # G3-C — lebar: "150", "150 cm", dan "1,5" semuanya sah; jadi meter di `stamp_domain_defaults`
+            prod[num_field] = parse_decimal((str(raw).lower().replace("cm", "") if num_field == "lebar" else str(raw)).strip() or 0)
         except ValueError:
             return None, f"Baris {idx + 2}: {num_field} harus angka (mis. 180,5)"
     try:
@@ -138,6 +138,8 @@ def _validate_and_enrich_product(row: Dict[str, str], idx: int) -> Tuple[Optiona
         _dr.stamp_domain_defaults(prod, source="import_csv")
     except _dr.DomainValidationError as exc:
         return None, f"Baris {idx + 2}: {exc.message}"
+    if prod["lebar"] and not _dr.lebar_wajar(prod["lebar"]):
+        return None, f"Baris {idx + 2}: lebar {row.get('lebar') or row.get('width')} tidak masuk akal (tulis cm, mis. 150, atau meter, mis. 1,5)"
     return prod, None
 
 

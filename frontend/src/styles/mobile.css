@@ -38,6 +38,13 @@
   padding: 14px 14px calc(100px + env(safe-area-inset-bottom));
 }
 .m-main.m-flush { padding: 0 0 calc(96px + env(safe-area-inset-bottom)); }
+/* Pita antrean kirim di atas isi layar: selebar kartunya, dan berjarak dari kartu pertama. */
+.m-main > .pita-antrean { margin-bottom: 12px; }
+.m-main.m-flush > .pita-antrean { margin: 12px 14px; }
+/* Pemberitahuan di HP turun ke bawah kepala layar supaya judul, tombol kembali, dan lonceng tetap terlihat dan bisa ditekan. */
+@media (max-width: 639px) {
+  body:has(.m-appbar) .kn-pemberitahuan, body:has(.app-hp) .kn-pemberitahuan { top: calc(56px + env(safe-area-inset-top)); padding: 8px 14px; }
+}
 
 /* Tab bawah: ikon + tulisan 12 px; yang aktif biru. */
 .m-tabbar {

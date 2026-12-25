@@ -66,7 +66,7 @@ PINTU: Dict[str, Tuple[str, str]] = {
     "fixed_asset": ("fixed_asset.view", "/api/fixed-assets/{id}"), "payroll_run": ("hr.view", "/api/hr/payroll/runs/{id}"),
     # antar PT
     "interco_transaction": ("interco.view", "/api/interco/transactions/{id}"), "interco_return": ("interco.view", "/api/interco/returns/{id}"),
-    "interco_loan": ("interco.view", "/api/interco/loans/{id}"),
+    "interco_loan": ("interco_finance.view", "/api/interco/loans/{id}"),
     "interco_settlement": ("interco_finance.view", "/api/interco/settlements/{id}"),
 }
 #: Isinya gaji orang: tidak dikirim ke penyedia asisten.

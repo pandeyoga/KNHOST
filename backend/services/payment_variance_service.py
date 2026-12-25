@@ -68,7 +68,7 @@ from db import db
 from services import pegangan
 from services import gl_service
 from services import payment_plan_service as plans
-from services.book_date import tanggal_buku
+from services.book_date import hari_ini, tanggal_buku
 from services.config_resolver import resolve
 logger = logging.getLogger(__name__)
 
@@ -1023,8 +1023,7 @@ async def decide_receipt(receipt_id: str, payload: Dict[str, Any],
         raise await _kalah_balapan_atau(receipt_id, exc) from exc
     if kind == "reschedule":
         due = str(payload.get("due_date") or "")[:10] or (
-            datetime.now(timezone.utc)
-            + timedelta(days=int(policy["reschedule_days"]))).date().isoformat()
+            hari_ini() + timedelta(days=int(policy["reschedule_days"]))).isoformat()
         chosen = next((t for t in targets if t.get("plan_id")), None)
         if payload.get("order_id"):
             chosen = next((t for t in targets if t["order_id"] == payload["order_id"]), chosen)

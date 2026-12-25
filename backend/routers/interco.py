@@ -627,6 +627,6 @@ async def margin_by_product(request: Request, entity_id: str = "",
                             pair: str = "", as_of: str = "") -> Dict[str, Any]:
     """FASE P3 — rapor margin antar-PT PER BARANG (urut margin terbesar) +
     penyaring pasangan PT (`pair` = 'seller_entity_id|buyer_entity_id')."""
-    await require_permission(request, "interco", "view")
+    await require_permission(request, "interco_finance", "view")   # G2-D — sama dengan rapor per pasangan PT
     scope = await _scope(request, entity_id)
     return await icmargin.margin_by_product(scope, entity_id=entity_id, pair=pair, as_of=as_of)

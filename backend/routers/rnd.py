@@ -805,13 +805,19 @@ async def revalidation_pic_queue(request: Request) -> Dict[str, Any]:
 @router.get("/rnd/revalidation/partners")
 async def revalidation_partners(request: Request, q: str = Query(""), product_id: str = Query("")) -> Dict[str, Any]:
     """L03 LN-034 — pilihan supplier/mitra makloon untuk form uji ulang SKU existing.
-    UAT 24 Okt (P4.6/P4-K1) — dengan `product_id`: hanya yang BERKONTRAK untuk produk/induknya, lalu "pernah PO"."""
-    await require_permission(request, "rnd", "create")
+    UAT 24 Okt (P4.6/P4-K1) — dengan `product_id`: hanya yang BERKONTRAK untuk produk/induknya, lalu "pernah PO".
+    G2-D — pembaca tanpa izin lihat pemasok memilih lewat nomor kontrak/PO-nya ("Pemasok 1"), dan kata cari diabaikan."""
+    actor = await require_permission(request, "rnd", "create")
+    from services import field_visibility, nama_pemasok
+    tutup = "supplier" in await field_visibility.hidden_for_user(actor)
+    cari = "" if tutup else q.strip()
     if product_id:
         from services import rnd_flow_service as _flow
-        return {"items": await _flow.contract_partners(product_id, q.strip()), "basis": "contract"}
+        rows = await _flow.contract_partners(product_id, cari)
+        return {"items": nama_pemasok.sebut_mitra(rows) if tutup else rows, "basis": "contract"}
     from services import rnd_revalidation_service as rv
-    return {"items": await rv.lookup_partners(q.strip())}
+    rows = await rv.lookup_partners(cari)   # tanpa barang tidak ada kontrak pembeda: yang tersisa mitra makloon
+    return {"items": [r for r in rows if r["partner_kind"] == "makloon"] if tutup else rows}
 
 
 @router.get("/rnd/products/{product_id}/supplier-eligibility")

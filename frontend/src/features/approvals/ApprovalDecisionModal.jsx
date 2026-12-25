@@ -23,6 +23,7 @@ import axios, { API } from "../../services/apiClient";
 import { Check, Clock, ExternalLink, Loader2, X } from "lucide-react";
 import { formatCurrency, formatPct } from "../../utils/formatters";
 import { RETURN_TYPE_LABEL } from "../sales/ReturnShared";
+import { docGrandTotal, docPpn } from "../../utils/taxBreakdown";
 import { discountInfo } from "../sales/priceApprovals/priceApprovalText";
 import { apiErrorText } from "../../utils/apiError";
 import { can, roleLabel } from "../../config/roles";
@@ -151,7 +152,7 @@ function DetailBody({ item, doc }) {
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Info label="Supplier">{doc?.supplier_name}</Info>
           <Info label="Gudang Tujuan">{doc?.warehouse_name}</Info>
-          <Info label="Total PO">{formatCurrency(doc?.total_amount)}</Info>
+          <Info label={docPpn(doc) > 0 ? "Total PO termasuk PPN" : "Total PO"}>{formatCurrency(docGrandTotal(doc))}</Info>
           <Info label="Termin">{doc?.payment_terms || "—"}</Info>
         </div>
         {doc?.notes && <p className="text-fs-12 text-kn-neutral"><b>Catatan:</b> {doc.notes}</p>}

@@ -17,7 +17,7 @@ import KNSelect from "../../components/KNSelect";
 import QtyDual from "../../components/QtyDual";
 import { Angka, Bagian, Isian } from "../purchasing/daftarBagian";
 import MdqCutBox from "./MdqCutBox";
-import { apiText, inspectLine, INS_COLOR_LABEL, INS_HANDFEEL_LABEL } from "./inspectionsApi";
+import { apiText, hasilLain, inspectLine, kalimatHasilLain, sudahTerlihat, INS_COLOR_LABEL, INS_HANDFEEL_LABEL } from "./inspectionsApi";
 import IntervalDefectGrid from "./IntervalDefectGrid";
 import Qc2FateFields, { qc2FromLine, qc2Payload, qc2Problem, QC2_KOSONG, useQc2Spk } from "./Qc2FateFields";   // RQC-T13
 import { roleLabel } from "../../config/roles";
@@ -50,6 +50,7 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
   const { grades, error: gradesError } = useGrades();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [terlihat, setTerlihat] = useState([]);         // G3-C — hasil yang sudah dilihat pengisi form ini
   const qc2 = useQc2Spk(doc, open, line) && isReturn;   // RQC-T13 — SPK retur pemeriksaan dua tahap
   const [qc2v, setQc2v] = useState(QC2_KOSONG);
 
@@ -63,7 +64,7 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
     const bare = (d) => d.interval == null && !d.code && !d.note;   // ringkasan cepat = tanpa posisi/kode/keterangan
     saved.filter(bare).forEach((d) => { c[d.point_value] = String((Number(c[d.point_value]) || 0) + Number(d.count || 0)); });
     setCounts(c);
-    setIvRows(saved.filter((d) => !bare(d)).map((d) => ({ interval: d.interval ?? "", code: d.code || "", point_value: d.point_value, count: d.count, note: d.note || "" })));
+    setIvRows(saved.filter((d) => !bare(d)).map((d) => ({ interval: d.interval ?? "", code: d.code || "", point_value: d.point_value, count: d.count, note: d.note || "", at_yard: d.at_yard ?? null })));
     setInspectLen(line.inspect_form?.inspect_length_yard ?? "");
     setForm({
       gsm_actual: line.gsm_actual ?? "",
@@ -79,7 +80,7 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
       actual_qty: line.actual_qty ?? line.quantity ?? "",
     });
     setQc2v(qc2FromLine(line));
-    setErr("");
+    setErr(""); setTerlihat(sudahTerlihat(line));
   }, [open, line, part]);
 
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
@@ -114,9 +115,9 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
       const defects = POINT_ROWS
         .filter((r) => Number(counts[r.value]) > 0)
         .map((r) => ({ point_value: r.value, count: Number(counts[r.value]) }))
-        .concat(ivRows.filter((r) => Number(r.count) > 0).map((r) => ({ ...r, count: Number(r.count), interval: r.interval === "" ? null : r.interval })));
+        .concat(ivRows.filter((r) => Number(r.count) > 0).map((r) => ({ ...r, count: Number(r.count), interval: r.interval === "" ? null : r.interval, at_yard: r.interval === "" ? null : r.at_yard })));
       const fresh = await inspectLine(doc.id, line.id, {
-        part,
+        part, seen: terlihat,
         defects,
         inspect_length_yard: inspectLen === "" ? null : Number(inspectLen),
         gsm_actual: form.gsm_actual === "" ? null : Number(form.gsm_actual),
@@ -132,7 +133,9 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
       });
       onSaved?.(fresh);
     } catch (e) {
-      setErr(apiText(e, "Hasil pemeriksaan belum tersimpan. Coba lagi."));
+      const lain = hasilLain(e);
+      if (lain) setTerlihat((x) => [...x, lain.at]);
+      setErr(lain ? kalimatHasilLain(lain) : apiText(e, "Hasil pemeriksaan belum tersimpan. Coba lagi."));
     } finally { setBusy(false); }
   }
 

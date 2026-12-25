@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { parseDecimal } from "../../utils/decimalInput";
 import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
 import { Bagian } from "../purchasing/daftarBagian";
-import { apiText, inspectLine } from "./inspectionsApi";
+import { apiText, hasilLain, inspectLine, kalimatHasilLain, sudahTerlihat } from "./inspectionsApi";
 import KNSelect from "../../components/KNSelect";
 import useGrades, { GradeLoadNote } from "../../hooks/useGrades";   // FIX-8 (UI-49) — galat grade terlihat
 
@@ -33,6 +33,20 @@ export const stdrt = (points, yards, widthInch) => {
   return y > 0 && w > 0 ? Math.round((Number(points || 0) * 3600 / (y * w)) * 100) / 100 : null;
 };
 
+const berletak = (d) => d.interval !== null && d.interval !== undefined;
+/** Isi kotak → daftar cacat. Keterangan dan letak persis yang ditulis di HP ikut dibawa, dan cacat yang letaknya belum ditulis tidak
+ *  hilang waktu lembar ini disimpan. */
+export function cacatLembar(r) {
+  const lama = (r?.asal || []).filter(berletak).flatMap((d) => Array.from({ length: Math.max(1, Number(d.count || 1)) }, () => d));
+  const kotak = Object.entries(r?.cells || {}).flatMap(([iv, c]) => parseCell(c).defects.map((d) => {
+    const i = lama.findIndex((x) => x.interval === Number(iv) && Number(x.point_value) === d.point_value && (x.code || "X") === d.code);
+    const [x] = i < 0 ? [] : lama.splice(i, 1);
+    return { ...d, ...(x ? { code: x.code || "" } : {}), interval: Number(iv), count: 1, note: x?.note || "", ...(x?.at_yard !== null && x?.at_yard !== undefined ? { at_yard: x.at_yard } : {}) };
+  }));
+  return [...kotak, ...(r?.asal || []).filter((d) => !berletak(d)).map((d) => ({ point_value: d.point_value, count: d.count, code: d.code || "", note: d.note || "" }))];
+}
+const tanpaLetak = (r) => (r?.asal || []).filter((d) => !berletak(d)).reduce((n, d) => n + Number(d.count || 0), 0);
+
 function rowFromLine(ln) {
   const cells = {};
   (ln.defects || []).forEach((d) => {
@@ -43,7 +57,7 @@ function rowFromLine(ln) {
   });
   const yd = ln.inspect_form?.inspect_length_yard ?? (String(ln.unit || "").toLowerCase() === "yard" ? ln.quantity : "");
   return {
-    cells, yards: n2(yd), widthInch: ln.width_actual ? n2(Math.round((ln.width_actual / 2.54) * 10) / 10) : "",
+    cells, asal: ln.defects || [], yards: n2(yd), widthInch: ln.width_actual ? n2(Math.round((ln.width_actual / 2.54) * 10) / 10) : "",
     A: n2(ln.yard_split?.A), A1: n2(ln.yard_split?.A1), B: n2(ln.yard_split?.B),
     grade: ln.grade_rule?.grade_source === "user" ? (ln.grade_after || "") : "",
     repair: ln.repair_note || "", remark: ln.qc_remark || ln.remark || "", reject: ln.decision === "tolak", dirty: false,
@@ -55,16 +69,23 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
   const [rows, setRows] = useState({});
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const terlihat = useRef({});   // G3-C — hasil tiap roll yang sudah dilihat pengisi lembar ini
   // FIX-8 (B1b UI-49) — 403 grade_master.view dulu = pemilih grade kosong tanpa kabar.
   const { grades, error: gradesError } = useGrades();
   const gradeAuto = Boolean(meta?.grade_auto);
   // KF-T7 — jarak titik inspeksi dari Pengaturan (`policy.inspection_points`, sama dengan server); 15 = cadangan.
   const IV = Number(meta?.policy?.inspection_points?.interval_yard) > 0 ? Number(meta.policy.inspection_points.interval_yard) : 15;
-  useEffect(() => { setRows(Object.fromEntries(lines.map((ln) => [ln.id, rowFromLine(ln)]))); }, [lines]);
+  // Petugas lain menyimpan roll lain → SPK dimuat ulang: baris yang sedang diketik di sini tidak ikut terhapus.
+  const barisKini = useRef(rows); barisKini.current = rows;
+  useEffect(() => {
+    const ketik = (ln) => barisKini.current[ln.id]?.dirty;
+    terlihat.current = Object.fromEntries(lines.map((ln) => [ln.id, ketik(ln) ? terlihat.current[ln.id] || [] : sudahTerlihat(ln)]));
+    setRows(Object.fromEntries(lines.map((ln) => [ln.id, ketik(ln) ? barisKini.current[ln.id] : rowFromLine(ln)])));
+  }, [lines]);
 
   const cols = Math.max(MIN_COLS, ...lines.map((ln) => Math.ceil(parseDecimal(rows[ln.id]?.yards || 0) / IV - 1e-9)));
   const upd = (id, patch) => setRows((r) => ({ ...r, [id]: { ...r[id], ...patch, dirty: true } }));
-  const points = (r) => Object.values(r?.cells || {}).reduce((s, c) => s + parseCell(c).defects.reduce((a, d) => a + d.point_value, 0), 0);
+  const points = (r) => cacatLembar(r).reduce((s, d) => s + Number(d.point_value) * Number(d.count || 0), 0);
   const codes = (meta?.defect_codes || []).map((c) => c.code);
 
   async function saveAll() {
@@ -74,21 +95,29 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
     const noGrade = gradeAuto ? [] : dirty.filter((ln) => !rows[ln.id].grade).map((ln) => ln.roll_no);
     if (noGrade.length) { setErr(`Pilih grade roll: ${noGrade.join(", ")}.`); return; }
     setBusy(true); setErr("");
+    let kini = null;
     try {
       let fresh = null;
       for (const ln of dirty) {
-        const r = rows[ln.id];
-        const defects = Object.entries(r.cells).flatMap(([iv, c]) => parseCell(c).defects.map((d) => ({ ...d, interval: Number(iv), count: 1, note: "" })));
+        const r = rows[ln.id]; kini = ln;
+        const defects = cacatLembar(r);
         fresh = await inspectLine(doc.id, ln.id, {
+          seen: terlihat.current[ln.id] || [],
           // FIX-3a (B3b INP-10) — "120,5" dulu NaN → 0 tersimpan; kini koma desimal diurai.
           part: "qc", defects, inspect_length_yard: r.yards === "" ? null : parseDecimal(r.yards),
           width_actual: r.widthInch === "" ? null : Math.round(parseDecimal(r.widthInch) * 2.54 * 10) / 10,
           yard_split: { A: parseDecimal(r.A || 0), A1: parseDecimal(r.A1 || 0), B: parseDecimal(r.B || 0) },
           repair_note: r.repair, remark: r.remark, decision: r.reject ? "tolak" : "", grade: r.grade || "",
         });
+        terlihat.current[ln.id] = sudahTerlihat(fresh?.lines?.find((x) => x.id === ln.id));
+        setRows((x) => ({ ...x, [ln.id]: { ...x[ln.id], dirty: false } }));   // roll berikutnya ditolak: yang ini tidak dikirim dua kali
       }
       if (fresh) onSaved?.(fresh);
-    } catch (e) { setErr(apiText(e, "Lembar pemeriksaan belum tersimpan.")); }
+    } catch (e) {
+      const lain = hasilLain(e);
+      if (lain) terlihat.current[kini.id] = [...(terlihat.current[kini.id] || []), lain.at];
+      setErr(lain ? `${kini.roll_no}. ${kalimatHasilLain(lain, "Simpan lembar")}` : apiText(e, "Lembar pemeriksaan belum tersimpan."));
+    }
     finally { setBusy(false); }
   }
 
@@ -152,7 +181,7 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
                         onChange={(e) => upd(ln.id, { cells: { ...r.cells, [i]: e.target.value } })} />
                     </td>
                   ))}
-                  <td className={`${cell} font-semibold tabular-nums`} data-testid={`ins-sheet-points-${ln.id}`}>{p}</td>
+                  <td className={`${cell} font-semibold tabular-nums`} data-testid={`ins-sheet-points-${ln.id}`}>{p}{tanpaLetak(r) > 0 && <span className="block whitespace-nowrap font-normal text-kn-text-2" data-testid={`ins-sheet-tanpa-letak-${ln.id}`}>{tanpaLetak(r)} tanpa letak</span>}</td>
                   <td className={`${cell} tabular-nums`} data-testid={`ins-sheet-stdrt-${ln.id}`}>{st ?? "—"}</td>
                   <td className={`${cell} ${!gradeAuto && r.dirty && !r.grade ? "bg-kn-warning-soft" : ""}`}>
                     <KNSelect className={`${inp} min-w-[52px] !h-auto`} disabled={ro} value={r.grade || ""} data-testid={`ins-sheet-grade-${ln.id}`}

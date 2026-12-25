@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, WifiOff, RefreshCw, CheckCircle2, CloudUpload } from "lucide-react";
 import FormModal from "../../components/FormModal";
-import { results, subscribe, syncQueue, clearResults, milikSaya } from "../../utils/offlineQueue";
+import { bentrok, results, subscribe, syncQueue, clearResults, milikSaya } from "../../utils/offlineQueue";
 import DaftarAntrean, { useAntrean } from "./antrean/DaftarAntrean";
 
 /** Banner antrean kirim (HP dan komputer): jumlah aksi menunggu / perlu diperbaiki, tombol kirim, dan daftarnya.
@@ -21,12 +21,13 @@ export default function OfflineBanner() {
   }, []);
   const sync = async () => { setBusy(true); try { await syncQueue(); } finally { setBusy(false); } };
   const macet = q.filter((it) => it.galat && milikSaya(it)).length;
+  const ulang = q.filter((it) => bentrok(it) && milikSaya(it)).length;
   const antre = q.length - macet;
   if (online && !q.length && !rs.length) return null;
-  const judul = [macet > 0 && `${macet} aksi perlu diperbaiki`, antre > 0 && (online ? `${antre} aksi menunggu dikirim` : `${antre} aksi tersimpan di perangkat ini`)]
+  const judul = [ulang > 0 && `${ulang} aksi perlu diperiksa ulang`, macet > ulang && `${macet - ulang} aksi perlu diperbaiki`, antre > 0 && (online ? `${antre} aksi menunggu dikirim` : `${antre} aksi tersimpan di perangkat ini`)]
     .filter(Boolean).join(" · ");
   return (
-    <div className={`mx-3 mt-2 rounded-xl border p-3 text-fs-14 ${online && !macet ? "border-kn-divider bg-kn-action-soft" : "border-kn-field-border bg-kn-danger-soft"}`} data-testid="mw-offline-banner">
+    <div className={`pita-antrean rounded-xl border p-3 text-fs-14 ${online && !macet ? "border-kn-divider bg-kn-action-soft" : "border-kn-field-border bg-kn-danger-soft"}`} data-testid="mw-offline-banner">
       <div className="flex flex-wrap items-center gap-2 font-semibold">
         {macet ? <AlertTriangle size={16} className="text-kn-danger-text" /> : online ? <CloudUpload size={16} /> : <WifiOff size={16} />}
         <span className="min-w-0 flex-1" data-testid="mw-offline-status">{online ? "" : "Offline · "}{judul || (online ? "Semua aksi terkirim" : "aksi akan disimpan di perangkat ini")}</span>
