@@ -365,7 +365,6 @@ async def _finalize_supplier_return_financials(ret: Dict[str, Any], actor: str, 
     diperiksa SEBELUM stok/AP/jurnal; kas refund lewat `cash_ledger.record_return_cash` (pembuat kas satu pintu)."""
     return_id = ret["id"]
     now = now_iso()
-    warehouse_id = ret["warehouse_id"]
     entity_id = ret["entity_id"]
     from services import gl_service as _glp
     await _glp.preflight_posting(entity_id, now)  # IX-17 — periode tertutup ditolak sebelum stok/AP
@@ -499,23 +498,15 @@ async def _tuntaskan_finalisasi(ret: Dict[str, Any], n: Dict[str, Any]) -> None:
     ak = await _cl.akun_refund(entity_id, refund_account_id,
                                refund_account_code or ret.get("refund_account_code") or "")
     acc = ak["kode_pilihan"]
-    try:
-        je = await gl_service.post_purchase_return(
-            fresh, amount=gross_value,
-            ppn=float(fresh.get("ppn_amount", 0) or fresh.get("ppn", 0) or 0),
-            label=debit_note or fresh.get("number", ""),   # ganti barang: tanpa Nota Debit → nomor retur
-            outcome=outcome, cash_account_code=(ak["account_code"] if is_refund else ""), ap_basis=ap_basis,
-            book_value=fresh.get("book_value"))
-    except Exception as exc:  # noqa: BLE001
-        await db.purchase_returns.update_one({"id": return_id}, {"$set": {
-            "gl_status": "failed", "gl_error": str(exc)[:300], "updated_at": now_iso()}})
+    jurnal = await gl_service.post_durable("purchase_returns", return_id, lambda: gl_service.post_purchase_return(
+        fresh, amount=gross_value,
+        ppn=float(fresh.get("ppn_amount", 0) or fresh.get("ppn", 0) or 0),
+        label=debit_note or fresh.get("number", ""),   # ganti barang: tanpa Nota Debit → nomor retur
+        outcome=outcome, cash_account_code=(ak["account_code"] if is_refund else ""), ap_basis=ap_basis,
+        book_value=fresh.get("book_value")), source_type="purchase_return", source_id=return_id)
+    if jurnal["gl_status"] == "failed":
         raise _niat.belum_berubah(ValueError(
-            f"Stok/AP retur tercatat, tetapi jurnal gagal: {exc}. Setujui ulang untuk melanjutkan posting."))
-    posted = je or await db.journal_entries.find_one(
-        {"source_type": "purchase_return", "source_id": return_id, "status": {"$ne": "void"}}, {"_id": 0, "id": 1})
-    await db.purchase_returns.update_one({"id": return_id}, {"$set": {
-        "gl_status": "posted" if posted else "not_required", "gl_error": "",
-        "journal_entry_id": (posted or {}).get("id", "")}})
+            f"Stok/AP retur tercatat, tetapi jurnal gagal: {jurnal['gl_error']}. Setujui ulang untuk melanjutkan posting."))
     await _record_book_value_posting(fresh, gross_value)   # PK-27
     # refund tunai → catat kas MASUK (buku kas/bank).
     if is_refund:
@@ -526,7 +517,7 @@ async def _tuntaskan_finalisasi(ret: Dict[str, Any], n: Dict[str, Any]) -> None:
                 category="Refund Retur Beli (Supplier)",
                 description=f"Refund tunai supplier — retur beli {debit_note} ({fresh.get('supplier_name', '')})",
                 entity_id=entity_id, ref_type="purchase_return", ref_id=return_id,
-                journal_entry_id=(posted or {}).get("id", ""), created_by=actor, account_id=refund_account_id)
+                journal_entry_id=jurnal["journal_entry_id"], created_by=actor, account_id=refund_account_id)
             if ctxn:
                 await db.purchase_returns.update_one({"id": return_id}, {"$set": {
                     "cash_txn_id": ctxn.get("id"), "cash_txn_number": ctxn.get("number"),
@@ -1417,9 +1408,11 @@ async def _tuntaskan_batal(terkunci: Dict[str, Any], n: Dict[str, Any]) -> Dict[
             f"{pemotong.get('number', '')}. Lepas dulu potongannya di kontrabon itu (atau batalkan kontrabonnya), baru "
             "retur ini bisa dibatalkan.")))
     # a) Balik JE retur beli.
-    rev_jes = await gl_service.reverse_document(
-        "purchase_return", return_id,
-        reason=reason or "Pembatalan/koreksi retur beli", actor_name=actor)
+    rev_jes: List[Dict[str, Any]] = []
+    await gl_service.post_durable(
+        "purchase_returns", return_id, lambda: gl_service.jurnal_pertama(gl_service.reverse_document(
+            "purchase_return", return_id, reason=reason or "Pembatalan/koreksi retur beli", actor_name=actor), rev_jes),
+        source_type=gl_service.jenis_pembalik("purchase_return"), source_id=return_id, field="batal_gl_status", raise_on_fail=True)
 
     # b) Kembalikan barang ke persediaan (undo konsumsi roll).
     combos: set = set()

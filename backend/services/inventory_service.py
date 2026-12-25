@@ -162,11 +162,12 @@ async def _tuntaskan_kedaluwarsa(order: Dict[str, Any], n: Dict[str, Any]) -> bo
     from dependencies import audit
     await audit("system", n["aksi_audit"], "sales_order", order["id"], {"status": "expired"}, n["catatan_audit"])
     # Gelombang 1 F-1 — jurnal balik bila order sempat berjurnal (best-effort).
-    try:
-        from services import gl_service
-        await gl_service.reverse_order_journals(order["id"], reason=n["alasan"])
-    except Exception as exc:  # noqa: BLE001
-        logger.error("Gagal reversal GL utk order expired %s: %s", order["id"], exc)
+    from services import gl_service
+    balik = await gl_service.post_durable(
+        "sales_orders", order["id"], lambda: gl_service.reverse_order_journals(order["id"], reason=n["alasan"]),
+        source_type=gl_service.jenis_pembalik("sales_order"), source_id=order["id"], field="batal_gl_status")
+    if balik["gl_status"] == "failed":
+        logger.error("Gagal reversal GL utk order expired %s: %s", order["id"], balik["gl_error"])
     if order.get("replacement_for_return"):
         try:
             from services import return_replacement_service as _rpl

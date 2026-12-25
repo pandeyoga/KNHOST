@@ -74,11 +74,10 @@ async def record(ret: Dict[str, Any], roll: Dict[str, Any], old_grade: str, new_
 async def _tuntaskan(doc: Dict[str, Any], roll: Dict[str, Any]) -> Dict[str, Any]:
     """Jurnal, biaya roll, dan jumlah di retur dari angka yang sudah tersimpan; tiap langkah tertulis sekali."""
     p = doc["proses"]
-    je = None
-    if not doc.get("tanpa_jurnal"):
-        je = await gl_service.post_return_grade_impairment(source_id=p["sid"], entity_id=doc["entity_id"], amount=doc["amount"], label=p["label"]) \
-            or await db.journal_entries.find_one({"source_type": "return_grade_impairment", "source_id": p["sid"], "status": {"$ne": "void"}},
-                                                 {"_id": 0, "id": 1, "number": 1})
+    h = await gl_service.post_durable(COLL, doc["id"], lambda: gl_service.post_return_grade_impairment(
+        source_id=p["sid"], entity_id=doc["entity_id"], amount=doc["amount"], label=p["label"]),
+        source_type="return_grade_impairment", source_id=p["sid"], raise_on_fail=True, tanpa_jurnal=bool(doc.get("tanpa_jurnal")))
+    je = await gl_service.jurnal_hasil(h)
     await db.inventory_rolls.update_one({"id": doc["roll_id"], "grade_impairment_id": {"$ne": doc["id"]}}, {"$set": {
         "unit_cost": doc["book_unit_after"], "base_unit_cost": p["base_sesudah"], "grade_impairment_id": doc["id"],
         "grade_impairment_amount": doc["amount"], "updated_at": now_iso()}})

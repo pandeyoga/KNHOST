@@ -5,6 +5,7 @@ Dulu roll sudah berstatus "dikembalikan ke pemasok" sebelum dokumennya mencatat 
 dan melepas kuncinya lalu menyetujui lagi mengeluarkan roll lain. Versi `kill -9` + MongoDB asli: `scripts/uji_mati/gudang_roll.py`."""
 from __future__ import annotations
 
+import asyncio
 import importlib
 import uuid
 
@@ -195,6 +196,42 @@ async def test_batalkan_retur_beli(klien, kepala_admin, db, mesin, hasil):
 
 
 # ── tolak QC: ganti barang atau potong tagihan ──────────────────────────────
+@pytest.mark.parametrize("langkah,pembuku,penanda", [("approve", "post_purchase_return", "gl_status"), ("reverse", "reverse_document", "batal_gl_status")])
+async def test_jurnal_satu_kali_walau_semua_mengulang(klien, kepala_admin, db, monkeypatch, langkah, pembuku, penanda):
+    """Jurnalnya sudah terbit, lalu sambungannya putus: returnya bertanda gagal. Penyapu, tombol Ulang di Posting Gagal, tombol Lanjutkan
+    di Kunci Saga (dua orang), dan orang yang menekan lagi sama-sama mengulang; jurnal, stok, dan hutangnya tetap satu kali."""
+    from services import gl_service, niat
+    siapkan = _lalu(db, klien, kepala_admin, lambda: _benih(db, ret={"qty": 70.0}), *([("approve", {})] if langkah == "reverse" else []))
+    aksi = _jalur(langkah, {"reason": "uji ulang", "notes": "uji ulang"})
+
+    async def tekan(c):
+        jalur, isi = aksi(c)
+        return await klien.post(jalur, headers=kepala_admin, json=isi)
+    c = await siapkan()
+    r = await tekan(c)
+    assert r.status_code == 200, r.text
+    utuh = await _lihat(db, c)
+    assert len(utuh["jurnal"]) == (2 if langkah == "reverse" else 1), utuh["jurnal"]
+
+    c, asli = await siapkan(), getattr(gl_service, pembuku)
+
+    async def terbit_lalu_putus(*a, **kw):
+        assert await asli(*a, **kw)
+        raise RuntimeError("sambungan putus")
+    with monkeypatch.context() as mp:
+        mp.setattr(gl_service, pembuku, terbit_lalu_putus)
+        await asyncio.gather(tekan(c), return_exceptions=True)
+    assert (await db.purchase_returns.find_one({"id": c["ret"]}))[penanda] == "failed"
+    assert (await _lihat(db, c))["jurnal"] == utuh["jurnal"]
+    await _g7t._tuakan(db)
+    lanjut = f"/api/saga-locks/purchase_returns/{c['ret']}/resume"
+    await asyncio.gather(niat.sapu(), klien.post(f"/api/finance/posting-failures/purchase_return/{c['ret']}/retry", headers=kepala_admin),
+                         *(klien.post(lanjut, headers=kepala_admin, json={}) for _ in "12"), tekan(c), niat.sapu(), return_exceptions=True)
+    await tekan(c)
+    assert await _lihat(db, c) == utuh
+    assert (await db.purchase_returns.find_one({"id": c["ret"]}))[penanda] == "posted"
+
+
 async def _tolak_qc(db, klien, h, pilihan):
     c = await _benih(db, panjang=(50.0,))
     tid = f"tsk_{c['t']}"

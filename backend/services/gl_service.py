@@ -1180,6 +1180,21 @@ async def post_durable(collection: str, doc_id: str, post: Callable[[], Awaitabl
             "journal": je if isinstance(je, dict) else None}
 
 
+async def jurnal_hasil(hasil: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """G7-T2 — jurnal dari hasil `post_durable`, juga yang sudah terbit sebelum prosesnya mati (hasilnya lalu hanya id)."""
+    return hasil["journal"] or (await db.journal_entries.find_one({"id": hasil["journal_entry_id"]}, {"_id": 0})
+                                if hasil["journal_entry_id"] else None)
+
+
+async def jurnal_pertama(kerja: Awaitable[Any], semua: Optional[List[Dict[str, Any]]] = None) -> Optional[Dict[str, Any]]:
+    """G7-T2 — untuk isi `post_durable` yang pembaliknya (`reverse_document`) mengembalikan daftar: jurnal pertamanya yang menjadi
+    penanda, seluruhnya ditaruh di `semua`. Yang sudah pernah dibalik mengembalikan pembaliknya yang lama, jadi aman diulang."""
+    hasil = await kerja
+    if semua is not None:
+        semua.extend(hasil)
+    return hasil[0] if hasil else None
+
+
 async def post_cash_durable(txn: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """FN-07/FN-10/CX-04 — posting jurnal kas dengan status TERLIHAT di dokumen kas
     (`gl_status` posted|failed + galat). Idempotent; kegagalan dilempar ke pemanggil.
