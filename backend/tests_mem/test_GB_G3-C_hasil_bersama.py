@@ -206,9 +206,8 @@ async def test_lebar_induk_dan_produk(klien, uji, db):
     ubah = klien.patch
     assert _ok(await ubah(alamat, headers=h, json={"lebar": 160}))["lebar"] == 1.6
     assert (await ubah(alamat, headers=h, json={"lebar": 16000})).status_code == 400
-    produk = f"/api/products/{varian['id']}"
-    ubah = klien.patch
-    assert _ok(await ubah(produk, headers=h, json={"data": {"lebar": "145"}}))["lebar"] == 1.45
+    produk = f"/api/products/{KAIN}"   # varian mengikuti lebar induknya; yang bisa diubah langsung hanya barang tanpa induk
+    assert _ok(await ubah(produk, headers=h, json={"data": {"lebar": "145", "fabric_type": "woven", "gramasi": 120}}))["lebar"] == 1.45
     assert (await ubah(produk, headers=h, json={"data": {"lebar": 14500}})).status_code == 400
 
 
@@ -216,8 +215,12 @@ async def test_lebar_induk_dan_produk(klien, uji, db):
 async def test_ambil_ditekan_dua_kali_oleh_orang_yang_sama(klien, uji, db):
     spk = await _spk(klien, uji["a"], roll_ids=["g3cb-r7"])
     await db.inspections.update_one({"id": spk["id"]}, {"$set": {"status": "draft", "assigned_to": "", "assigned_name": ""}})
-    for lain in ("gudang", "md"):   # yang boleh mengambil hanya yang boleh mengisi hasilnya
-        assert (await klien.post(f"/api/inspections/{spk['id']}/ambil", headers=uji[lain])).status_code == 403
+    # Yang boleh mengambil hanya yang boleh mengisi hasilnya: cacat = izin QC, warna dan handfeel = izin MD Quality.
+    alamat = f"/api/inspections/{spk['id']}/ambil"
+    assert (await klien.post(alamat, headers=uji["md"])).status_code == 403
+    await db.inspections.update_one({"id": spk["id"]}, {"$set": {"kind": "po_receipt", "md_only": True}})
+    assert [(await klien.post(alamat, headers=uji[x])).status_code for x in ("gudang", "a")] == [403, 403]
+    await db.inspections.update_one({"id": spk["id"]}, {"$set": {"kind": "qc_4point", "md_only": False}})
     satu = _ok(await klien.post(f"/api/inspections/{spk['id']}/ambil", headers=uji["a"]))
     dua = _ok(await klien.post(f"/api/inspections/{spk['id']}/ambil", headers=uji["a"]))
     assert dua["assigned_to"] == uji["akun_a"]["id"] == satu["assigned_to"] and len(dua["history"]) == len(satu["history"])
