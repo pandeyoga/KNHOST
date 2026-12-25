@@ -54,7 +54,7 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 ## Putaran perbaikan 1 (temuan pemeriksaan, dikelompokkan menurut sebab)
 | ID | Isi | Status | Hasil |
 |---|---|---|---|
-| P1-A | Retur antar-PT menahan rollnya dan bisa dibatalkan; tutup buku berurutan; ongkos perbaikan di mitra punya tagihan | jalan | |
+| P1-A | Retur antar-PT menahan rollnya dan bisa dibatalkan; tutup buku berurutan; ongkos perbaikan di mitra punya tagihan | tergabung | [hasil](hasil/P1-A.md) |
 | P1-B | Muat dan kirim per kiriman; sopir dan kendaraan bisa diganti; alamat kiriman jelas | jalan | |
 | P1-C | Simpanan orang lain tidak tertimpa diam-diam | jalan | |
 | P1-D | Isian layar tidak hilang dan angka berkoma terbaca benar | jalan | |
