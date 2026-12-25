@@ -24,7 +24,7 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G2-D | 2 | Akses dan sisa kecil, batas hari WIB, pagar otomatis | diperbaiki sesudah ditinjau | [hasil](hasil/G2-D.md) |
 | G3-A | 3 | Gudang bekerja per gudang, opname sekali jalan untuk semua PT | tergabung | [hasil](hasil/G3-A.md) |
 | G3-B | 3 | Aplikasi HP gudang lengkap | tergabung | [hasil](hasil/G3-B.md) |
-| G3-C | 3 | Aplikasi HP QC, inspeksi, MD Quality | diperbaiki sesudah ditinjau | [hasil](hasil/G3-C.md) |
+| G3-C | 3 | Aplikasi HP QC, inspeksi, MD Quality | tergabung | [hasil](hasil/G3-C.md) |
 | G4-A | 4 | Rencana kirim, logistik, ongkir, surat jalan per armada, HP sopir | diperbaiki sesudah ditinjau | [hasil](hasil/G4-A.md) |
 | G4-B | 4 | Info perjalanan retur | diperbaiki sesudah ditinjau | [hasil](hasil/G4-B.md) |
 | G5-B | 5 | Etalase: sorotan, titik warna, info stok tiga angka | diperbaiki sesudah ditinjau | [hasil](hasil/G5-B.md) |
@@ -37,9 +37,9 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G7-T | 7 | Tahan mati di tengah transaksi | diperbaiki sesudah ditinjau | [hasil](hasil/G7-T.md) |
 | G7-T2 | 7 | Lanjutan tahan mati: stok, gudang, dan pesanan | antre |  |
 | G7-T3 | 7 | Lanjutan tahan mati: uang dan pembelian | jalan |  |
-| G7-L1 | 7 | Layar penjualan, retur, marketing | antre | |
+| G7-L1 | 7 | Layar penjualan, retur, marketing | jalan | |
 | G7-L2 | 7 | Layar pembelian, R&D, desain, MD | tergabung | [hasil](hasil/G7-L2.md) |
-| G7-L3 | 7 | Layar gudang dan logistik | antre | |
+| G7-L3 | 7 | Layar gudang dan logistik | jalan | |
 | G7-L4 | 7 | Layar keuangan | tergabung | [hasil](hasil/G7-L4.md) |
 | G7-L5 | 7 | Layar akuntansi, pajak, SDM | tergabung | [hasil](hasil/G7-L5.md) |
 | G7-L6 | 7 | Layar pengaturan | tergabung | [hasil](hasil/G7-L6.md) |
