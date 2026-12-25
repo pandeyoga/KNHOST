@@ -30,6 +30,9 @@ makloon. Syaratnya satu: `TIDAK_DITAHAN` (saringan basis data) dan `ditahan(roll
 pencari roll. `transition` menegakkannya lagi di tulisannya (`available` → `reserved`/`subcon`), jadi tahanan yang masuk di
 antara mencari dan mengambil tetap menang.
 
+DIPEGANG RETUR KE PEMASOK (P2-A). Roll karantina bertanda `supplier_return_ref` hanya berpindah status lewat retur pemegangnya
+(`ref` = retur itu), atau bila returnya sudah selesai (`retur_beli_roll.penanda_boleh`). Pintu lain mendapat 0, seperti kalah balapan.
+
 Kelahiran roll (insert) bukan transisi; status lahir wajib anggota `STATUSES` (`assert_known`).
 Penjaga: `scripts/guardrails/verify_roll_status_writer.py` (INV-ROLL-02, ratchet — penulis di luar modul ini hanya
 boleh berkurang).
@@ -328,12 +331,18 @@ async def transition(roll_ids: Union[str, Iterable[str], None], to: str, *, from
     if to == "available":   # G5-B — sebelum rollnya bebas: pesanan yang menunggu barangnya menerimanya (`pembagian`)
         from services import pembagian
         await pembagian.catat_roll({**sel, "status": {"$in": list(froms)}}, extra)
+    pegang: Dict[str, Any] = {}
+    if "quarantine" in froms and to != "quarantine":   # P2-A
+        from services.retur_beli_roll import penanda_boleh
+        pegang = await penanda_boleh({**sel, "status": "quarantine"}, _ref_fields(ref).get("ref_id", ""))
     total = 0
     doc = None
     satu = isinstance(sel.get("id"), str)
     for f in froms:
         for _ in range(ULANG_TAHANAN):   # tahanan yang dipasang/dilepas tepat di antara baca dan tulis → dibaca lagi
             for flt, ke, kolom in await _pendaratan(sel, f, to, tahanan_dihitung):
+                if pegang and f == "quarantine":
+                    flt = {**flt, "$and": [*(flt.get("$and") or []), pegang]}
                 sebab = reason if ke == to else f"{reason} (rollnya masih ditahan)"
                 entry = history_entry(ke, f, reason=sebab, actor=actor, action=action, ref=ref) if f != ke else None
                 upd = _update(ke, {**extra, **kolom}, entry, unset, push, pipeline)

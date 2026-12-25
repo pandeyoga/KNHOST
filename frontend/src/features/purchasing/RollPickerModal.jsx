@@ -19,6 +19,7 @@ export default function RollPickerModal({
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
   const [sel, setSel] = useState(new Set(initialSelected));
+  const [diReturLain, setDiReturLain] = useState([]);
 
   useEffect(() => {
     if (!open || !productId) return;
@@ -32,7 +33,7 @@ export default function RollPickerModal({
         if (warehouseId) params.warehouse_id = warehouseId;
         if (entityId && entityId !== "all") params.entity_id = entityId;
         const r = await axios.get(`${API}/purchase-returns/source-rolls`, { params });
-        if (alive) { setRolls(r.data?.rolls || []); setSel(new Set(initialSelected)); }
+        if (alive) { setRolls(r.data?.rolls || []); setDiReturLain(r.data?.di_retur_lain || []); setSel(new Set(initialSelected)); }
       } catch (e) {
         if (alive) setErr(e.response?.data?.detail || "Gagal memuat roll asal.");
       } finally {
@@ -73,6 +74,10 @@ export default function RollPickerModal({
           </div>
         </div>
       )}>
+      {!loading && !err && diReturLain.length > 0 && (
+        <p className="mb-2 text-fs-12 text-kn-text-2" data-testid="roll-picker-di-retur-lain">
+          Tidak ditampilkan karena sudah ada di retur lain: {diReturLain.map((r) => `${r.roll_no} (${r.retur})`).join(", ")}.</p>
+      )}
       {loading ? (
         <p className="py-8 text-center text-fs-12 text-kn-text-2">Memuat roll…</p>
       ) : err ? (

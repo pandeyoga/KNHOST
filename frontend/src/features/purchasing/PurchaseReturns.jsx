@@ -287,11 +287,12 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
   async function act(id, action, body, lewatPemasok = false) {
     // UAT 24 Okt (audit UI tahap 2) — P-01: Setujui retur (stok keluar + nota debit) dulu sekali klik.
     if (action === "approve") {
-      // Alur RMA: barangnya baru keluar saat dikirim (pop-up kirim yang memberi tahu pesanan terdampaknya).
-      const janji = lewatPemasok ? "" : kalimatTerdampak(await pesananTerdampak(`/purchase-returns/${id}/janji-terdampak`));
+      // P2-A — lewat pemasok: rollnya ditahan sejak disetujui, jadi pesanan yang terdampak diberi tahu di sini juga.
+      const janji = kalimatTerdampak(await pesananTerdampak(`/purchase-returns/${id}/janji-terdampak`));
       const ok = await askConfirm({
         title: "Setujui retur ke supplier?",
-        message: ["Barang retur dikeluarkan dari stok dan nota debit ke supplier dibuat.", janji].filter(Boolean).join(" "),
+        message: [lewatPemasok ? "Rollnya ditahan untuk retur ini sampai pemasok menjawab. Nota debit dibuat sesudah pemasok menerima."
+          : "Barang retur dikeluarkan dari stok dan nota debit ke supplier dibuat.", janji].filter(Boolean).join(" "),
         confirmLabel: "Setujui retur",
       });
       if (!ok) return;

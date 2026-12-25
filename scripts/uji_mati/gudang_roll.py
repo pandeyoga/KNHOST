@@ -2,7 +2,7 @@
     gudang_roll.py mati [n] [potongan nama uji …]    server mati (SIGKILL) sebelum tiap tulisan, lalu menyala lagi dan ditekan lagi;
                                                      dengan `n` paling banyak n titik per aksi, tersebar rata
     gudang_roll.py balap [n] [potongan nama uji …]   dua proses server menerima perintah yang sama bersamaan, n kali (bawaan 6)
-Benih, perintah, dan keadaan yang dibandingkan sama persis dengan `backend/tests_mem/test_GB_G7-T2_*.py`: uji itu dijalankan di sini
+Benih, perintah, dan keadaan yang dibandingkan sama persis dengan `backend/tests_mem/test_GB_<BERKAS>.py`: uji itu dijalankan di sini
 terhadap MongoDB asli, hanya mesin titik matinya (`_g7t._tiap_titik`) yang diganti dengan `mati.tiap_titik`."""
 import asyncio
 import datetime
@@ -22,7 +22,8 @@ from pymongo.errors import DuplicateKeyError  # noqa: E402
 
 from db import client, db  # noqa: E402
 
-BERKAS = ("gudang", "pesanan_stok", "retur", "retur_beli", "kiriman_retur", "balik_asal")
+BERKAS = ("G7-T2_gudang", "G7-T2_pesanan_stok", "G7-T2_retur", "G7-T2_retur_beli", "G7-T2_kiriman_retur", "G7-T2_balik_asal",
+          "P2-A_roll_dipegang")
 putar = asyncio.new_event_loop()
 asyncio.set_event_loop(putar)
 os.register_at_fork(after_in_child=lambda: setattr(client, "_io_loop", None))   # proses anak memakai putarannya sendiri
@@ -99,7 +100,7 @@ def _tiap_kasus(f):
 def aksi_uji(saring):
     """(nama, siap, aksi, keadaan) tiap uji yang memakai mesin titik mati."""
     for berkas in BERKAS:
-        mod = importlib.import_module(f"tests_mem.test_GB_G7-T2_{berkas}")
+        mod = importlib.import_module(f"tests_mem.test_GB_{berkas}")
         sudah = {"klien": Klien(), "db": db, "sesi": sesi, "mesin": None, "kepala_admin": putar.run_until_complete(sesi("admin@kainnusantara.id"))}
         if hasattr(mod, "rekening"):   # benih otomatisnya; `_larik` hanya untuk MongoDB tiruan
             putar.run_until_complete(_isian(mod, "rekening", sudah))

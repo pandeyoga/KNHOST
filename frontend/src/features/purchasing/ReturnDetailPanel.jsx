@@ -120,7 +120,8 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
   // R5.4b — kelayakan reversal
   const isReversed = ret.reversed === true || ret.status === "cancelled";
   const isFinalized = ret.stock_adjusted && ret.supplier_status === "accepted_supplier";
-  const canReverse = canApprove && isFinalized && !isReversed;
+  const belumDikirim = Boolean(ret.supplier_flow) && ret.status === "approved" && ss === "requested_supplier";   // P2-A
+  const canReverse = canApprove && (isFinalized || belumDikirim) && !isReversed;
 
   // Rincian = DetailPopup; pop-up pembalikan = FormModal SAUDARA (bukan bersarang) supaya Esc menutup lapisan teratas saja.
   const kaki = ret.status === "draft" ? (
@@ -304,10 +305,11 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
         <Bagian garis testId="pr-reversal-box">
           {isReversed && ret.reversed ? (
             <p className="text-fs-13 text-kn-danger-text" data-testid="pr-reversed-chip">
-              Retur ini sudah <b>dibatalkan</b>{ret.reversed_by ? ` oleh ${ret.reversed_by}` : ""}. Jurnal dibalik, barang kembali ke stok, nota debit batal.
+              Retur ini sudah <b>dibatalkan</b>{ret.reversed_by ? ` oleh ${ret.reversed_by}` : ""}. {ret.debit_note_voided
+                ? "Jurnal dibalik, barang kembali ke stok, nota debit batal." : "Barangnya belum dikirim, jadi rollnya kembali seperti semula."}
               {ret.reversal_reason ? ` Alasan: ${ret.reversal_reason}` : ""}</p>
           ) : (
-            <p className="text-fs-13 text-kn-text-2">Retur sudah selesai: barang keluar, nota debit terbit, dan jurnalnya tercatat. Membatalkannya mengembalikan barang ke stok dan membalik jurnalnya.</p>
+            <p className="text-fs-13 text-kn-text-2">{belumDikirim ? "Rollnya sedang ditahan untuk retur ini. Membatalkannya sebelum dikirim melepas roll itu." : <>Retur sudah selesai: barang keluar, nota debit terbit, dan jurnalnya tercatat. Membatalkannya mengembalikan barang ke stok dan membalik jurnalnya.</>}</p>
           )}
         </Bagian>
       )}
@@ -325,8 +327,8 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
             disabled={reverseReason.trim().length < REASON_MIN_LENGTH} onClick={doReverse}>Batalkan retur</Button>
         </>
       )}>
-      <p className="mb-3 text-fs-13">Jurnal dibalik ({ret.supplier_outcome === "refund" ? "uang kembalian dibatalkan" : "potongan hutang dipulihkan"}),
-        barang kembali ke stok, dan nota debit{ret.debit_note_number ? ` ${ret.debit_note_number}` : ""} batal. Dokumennya tetap tersimpan.</p>
+      <p className="mb-3 text-fs-13">{belumDikirim ? "Barangnya belum dikirim. Rollnya kembali seperti semula, dan dokumennya tetap tersimpan." : <>Jurnal dibalik ({ret.supplier_outcome === "refund" ? "uang kembalian dibatalkan" : "potongan hutang dipulihkan"}),
+        barang kembali ke stok, dan nota debit{ret.debit_note_number ? ` ${ret.debit_note_number}` : ""} batal. Dokumennya tetap tersimpan.</>}</p>
       <label className="field-label" htmlFor="pr-reverse-alasan">Alasan pembatalan</label>
       <textarea id="pr-reverse-alasan" data-testid="pr-reverse-reason" className="textarea w-full" rows={3}
         placeholder="mis. salah input retur / barang tidak jadi diretur..."
