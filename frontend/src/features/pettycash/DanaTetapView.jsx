@@ -180,39 +180,24 @@ export function RincianDanaTetap({ pos, perms }) {
           <EmptyState compact kind="empty" title="Belum ada pengeluaran atau pengembalian sejak isi ulang terakhir."
             testId="dt-detail-empty" />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="data-table w-full" data-testid="dt-detail-rincian">
-              <thead><tr><th>Tanggal</th><th>Jenis</th><th>Nomor</th><th>Keterangan</th><th className="text-right">Pengaruh ke usulan</th></tr></thead>
-              <tbody>
-                {rincian.map((r, i) => (
-                  <tr key={`${r.kas_id || r.ref_id}-${i}`} data-testid={`dt-detail-row-${i}`}>
-                    <td className="whitespace-nowrap">{formatDate(r.tanggal)}</td>
-                    <td className="whitespace-nowrap">{r.label}</td>
-                    <td className="whitespace-nowrap">
-                      {r.ref_type === "fund_transfer" && r.ref_id ? (
-                        <DocLink docType="fund_transfer" docId={r.ref_id} number={r.nomor} entityId={pos.entity_id} perms={perms}
-                          className="tabular-nums" testId={`dt-detail-ref-${i}`} />
-                      ) : <span className="tabular-nums">{r.nomor || "—"}</span>}
-                    </td>
-                    <td className="min-w-[160px]">
-                      {r.keterangan || "—"}
-                      {r.jenis === "lpj" && Number(r.pengeluaran) > 0 && (
-                        <span className="block text-fs-12 text-kn-text-2">Belanja {formatCurrency(r.pengeluaran)} dari panjar {formatCurrency(r.panjar ?? r.nominal)}</span>
-                      )}
-                    </td>
-                    <td className={`whitespace-nowrap text-right tabular-nums ${Number(r.pengaruh) < 0 ? "text-kn-success-text" : "text-kn-text"}`}>
-                      {tandaRp(r.pengaruh)}</td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr data-testid="dt-detail-total">
-                  <td colSpan={4} className="font-semibold">Jumlah</td>
-                  <td className="text-right tabular-nums font-bold">{formatCurrency(pos.total_rincian)}</td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+          <ResponsiveTable testId="dt-detail-rincian" rowKey={(r, i) => `${r.kas_id || r.ref_id}-${i}`} what="mutasi" rows={rincian} rowTestId={(r, i) => `dt-detail-row-${i}`} columns={[
+            { key: "tanggal", header: "Tanggal", mobile: "subtitle", render: (r) => formatDate(r.tanggal) },
+            { key: "label", header: "Jenis", mobile: "title" },
+            { key: "nomor", header: "Nomor", render: (r, i) => (r.ref_type === "fund_transfer" && r.ref_id
+              ? <DocLink docType="fund_transfer" docId={r.ref_id} number={r.nomor} entityId={pos.entity_id} perms={perms} className="tabular-nums" testId={`dt-detail-ref-${i}`} />
+              : <span className="tabular-nums">{r.nomor || "—"}</span>) },
+            { key: "keterangan", header: "Keterangan", wrap: true, mobileWrap: true, render: (r) => (
+              <>{r.keterangan || "—"}
+                {r.jenis === "lpj" && Number(r.pengeluaran) > 0 && (
+                  <span className="block text-fs-12 text-kn-text-2">Belanja {formatCurrency(r.pengeluaran)} dari panjar {formatCurrency(r.panjar ?? r.nominal)}</span>
+                )}</>
+            ) },
+            { key: "pengaruh", header: "Pengaruh ke usulan", align: "right", mobile: "amount", render: (r) => <span className={Number(r.pengaruh) < 0 ? "text-kn-success-text" : ""}>{tandaRp(r.pengaruh)}</span> },
+          ]} footer={(
+            <p className="flex justify-between gap-3 border-t border-kn-divider px-3 py-2 text-fs-14 font-bold" data-testid="dt-detail-total">
+              <span>Jumlah</span><span className="tabular-nums">{formatCurrency(pos.total_rincian)}</span>
+            </p>
+          )} />
         )}
         {pos.rincian_terpotong && (
           <p className="text-fs-12 text-kn-text-2" data-testid="dt-detail-cut">Menampilkan 500 baris terbaru; jumlah dihitung dari semua baris.</p>

@@ -2,7 +2,7 @@
 // DILANJUTKAN (tanpa alasan/foto baru — memakai keputusan awal); tahap lain tidak berubah.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import { DispositionActionBar, DispositionRow } from "../sales/ReturnDispositionPanel";
+import { DispositionActionBar, TabelNasibRoll } from "../sales/ReturnDispositionPanel";
 
 jest.mock("../../services/apiClient", () => {
   const fn = { get: jest.fn(), post: jest.fn(), patch: jest.fn(), delete: jest.fn() };
@@ -24,7 +24,7 @@ const ROW = { roll_id: "r1", roll_no: "RTN-1", stage: "supplier_dispose_failed",
   supplier: { decision: "dispose", status: "failed", error: "gangguan movement" } };
 
 test("RET-01: baris terhenti bisa dipilih, menampilkan label & penyebab", async () => {
-  const { host, root } = await mount(<table><tbody><DispositionRow r={ROW} checked={false} onToggle={() => {}} /></tbody></table>);
+  const { host, root } = await mount(<TabelNasibRoll rows={[ROW]} sel={[]} onToggle={() => {}} />);
   expect(q(host, "disposition-stage-r1").textContent).toContain("terhenti");
   expect(q(host, "disposition-check-r1")).not.toBeNull();
   expect(q(host, "disposition-error-r1").textContent).toContain("gangguan movement");

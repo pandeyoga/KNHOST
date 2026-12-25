@@ -7,6 +7,7 @@
  * sisa panjang roll bertanda transaksi itu di gudang pembeli — data nyata, bukan
  * taksiran — dan angka itulah yang dieliminasi di Konsolidasi Grup (INV-IC-03).
  */
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import { useCallback, useEffect, useState } from "react";
 import { TrendingUp, Layers, AlertTriangle, Package, Filter } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
@@ -112,137 +113,45 @@ export default function IntercoMarginPanel({ report, entityId = "" }) {
         <div className="px-4 py-3 bg-kn-neutral-soft text-fs-13 font-medium text-kn-neutral flex items-center gap-2">
           <Layers size={15} /> Per Pasangan PT
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-fs-13" data-testid="interco-margin-pairs-table">
-            <thead className="bg-white text-kn-text-2 border-b border-kn-divider">
-              <tr>
-                <th className="text-left px-4 py-2.5 font-medium">Penjual → Pembeli</th>
-                <th className="text-right px-4 py-2.5 font-medium">Dokumen</th>
-                <th className="text-right px-4 py-2.5 font-medium">Nilai Jual Internal</th>
-                <th className="text-right px-4 py-2.5 font-medium">HPP Penjual</th>
-                <th className="text-right px-4 py-2.5 font-medium">Margin</th>
-                <th className="text-right px-4 py-2.5 font-medium">Belum Terealisasi</th>
-                <th className="text-right px-4 py-2.5 font-medium">Sudah Terealisasi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-kn-divider">
-              {pairs.length === 0 && (
-                <tr><td colSpan={7} className="px-4 py-10 text-center text-kn-text-2">
-                  Belum ada transaksi antar-PT yang menghasilkan margin.
-                </td></tr>
-              )}
-              {pairs.map((p) => (
-                <tr key={p.key} data-testid={`interco-margin-pair-${p.key}`} className="hover:bg-kn-neutral-soft">
-                  <td className="px-4 py-3">
-                    <div className="text-kn-text">{p.seller_entity_name}</div>
-                    <div className="text-fs-12 text-kn-text-2">→ {p.buyer_entity_name}</div>
-                  </td>
-                  <td className="px-4 py-3 text-right tabular-nums">{p.doc_count}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">{formatCurrency(p.subtotal)}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">
-                    {formatCurrency(p.cost)}
-                    {p.cost_estimated && (
-                      <div data-testid={`interco-margin-pair-est-${p.key}`}
-                           title={`${p.estimated_doc_count} dokumen HPP-nya belum diposting — taksiran WAC ${formatCurrency(p.cost_estimate || 0)}`}
-                           className="text-fs-12 text-kn-warning-text">
-                        + {p.estimated_doc_count} dok. HPP taksiran (≈ {formatCurrency(p.cost_estimate || 0)})
-                      </div>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-right tabular-nums font-medium text-kn-text">
-                    {formatCurrency(p.margin)}
-                    <div className="text-fs-12 text-kn-text-2">{formatPct(p.margin_pct || 0)}</div>
-                  </td>
-                  <td className="px-4 py-3 text-right tabular-nums text-kn-warning-text">
-                    {formatCurrency(p.unrealized_margin)}
-                  </td>
-                  <td className="px-4 py-3 text-right tabular-nums text-kn-success-text">
-                    {formatCurrency(p.realized_margin)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ResponsiveTable testId="interco-margin-pairs-table" rowKey="key" what="margin" empty="Belum ada transaksi antar-PT yang menghasilkan margin." rows={pairs} rowTestId={(p) => `interco-margin-pair-${p.key}`} columns={[
+          { key: "pasangan", header: "Penjual ke pembeli", wrap: true, render: (p) => <>{p.seller_entity_name}<span className="block text-fs-12 font-normal text-kn-text-2">ke {p.buyer_entity_name}</span></> },
+          { key: "doc_count", header: "Dokumen", align: "right" },
+          { key: "subtotal", header: "Nilai jual", align: "right", render: (p) => formatCurrency(p.subtotal) },
+          { key: "cost", header: "HPP penjual", align: "right", render: (p) => (
+            <>{formatCurrency(p.cost)}
+              {p.cost_estimated && (
+                <span className="block text-fs-12 text-kn-warning-text" data-testid={`interco-margin-pair-est-${p.key}`}
+                  title={`${p.estimated_doc_count} dokumen belum punya jurnal HPP, taksirannya ${formatCurrency(p.cost_estimate || 0)}`}>
+                  + {p.estimated_doc_count} dokumen taksiran {formatCurrency(p.cost_estimate || 0)}
+                </span>
+              )}</>
+          ) },
+          { key: "margin", header: "Margin", align: "right", mobile: "amount", render: (p) => <>{formatCurrency(p.margin)}<span className="block text-fs-12 font-normal text-kn-text-2">{formatPct(p.margin_pct || 0)}</span></> },
+          { key: "unrealized_margin", header: "Belum terealisasi", align: "right", render: (p) => formatCurrency(p.unrealized_margin) },
+          { key: "realized_margin", header: "Sudah terealisasi", align: "right", render: (p) => formatCurrency(p.realized_margin) },
+        ]} />
       </div>
 
       <div className="rounded-xl border border-kn-divider bg-white overflow-hidden">
         <div className="px-4 py-3 bg-kn-neutral-soft text-fs-13 font-medium text-kn-neutral flex items-center gap-2">
           <TrendingUp size={15} /> Per Transaksi
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-fs-13" data-testid="interco-margin-rows-table">
-            <thead className="bg-white text-kn-text-2 border-b border-kn-divider">
-              <tr>
-                <th className="text-left px-4 py-2.5 font-medium">Nomor</th>
-                <th className="text-left px-4 py-2.5 font-medium">Status</th>
-                <th className="text-right px-4 py-2.5 font-medium">Nilai Jual</th>
-                <th className="text-right px-4 py-2.5 font-medium">HPP</th>
-                <th className="text-right px-4 py-2.5 font-medium">Margin</th>
-                <th className="text-right px-4 py-2.5 font-medium">Masih di Pembeli</th>
-                <th className="text-right px-4 py-2.5 font-medium">Belum Terealisasi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-kn-divider">
-              {rows.length === 0 && (
-                <tr><td colSpan={7} className="px-4 py-10 text-center text-kn-text-2">
-                  Belum ada data.
-                </td></tr>
-              )}
-              {rows.map((r) => (
-                <tr key={r.pair_id} data-testid={`interco-margin-row-${r.pair_id}`} className="hover:bg-kn-neutral-soft">
-                  <td className="px-4 py-3">
-                    <div className="font-medium text-kn-text">{r.number}</div>
-                    <div className="text-fs-12 text-kn-text-2">{fmtDate(r.doc_date)}</div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <StatusBadge status={r.status} tone={STATUS_TONE[r.status] || "neutral"} label={STATUS_LABEL[r.status] || "Lainnya"} />
-                  </td>
-                  <td className="px-4 py-3 text-right tabular-nums">
-                    {formatCurrency(r.subtotal)}
-                  </td>
-                  <td className="px-4 py-3 text-right tabular-nums">
-                    {/* E7.3 — HPP taksiran WAJIB berlabel: yang dulu tampil "Rp 0 · margin
-                        100%" sekarang menampilkan taksiran WAC + alasannya. */}
-                    {r.cost_estimated ? (
-                      <>
-                        <span data-testid={`interco-margin-cost-est-${r.pair_id}`}
-                              title={r.cost_estimate_reason || ""}
-                              className="inline-flex items-center gap-1 rounded bg-kn-warning-soft px-1.5 py-0.5 text-fs-12 font-semibold text-kn-warning-text">
-                          ≈ {formatCurrency(r.cost_estimate || 0)}
-                        </span>
-                        <div className="text-fs-12 text-kn-warning-text">
-                          HPP taksiran (WAC) — jurnal HPP belum ada
-                        </div>
-                      </>
-                    ) : formatCurrency(r.cost)}
-                  </td>
-                  <td className="px-4 py-3 text-right tabular-nums font-medium">
-                    {r.cost_estimated ? (
-                      <>
-                        <span title={r.cost_estimate_reason || ""}>
-                          ≈ {formatCurrency(r.margin_estimate || 0)}
-                        </span>
-                        <div className="text-fs-12 text-kn-warning-text">
-                          belum final ({formatPct(r.margin_pct_estimate || 0)})
-                        </div>
-                      </>
-                    ) : formatCurrency(r.margin)}
-                  </td>
-                  <td className="px-4 py-3 text-right tabular-nums">
-                    {formatQty(r.qty_remaining)} / {formatQty(r.qty_base)}
-                    <div className="text-fs-12 text-kn-text-2">
-                      {Math.round((r.unsold_ratio || 0) * 100)}% belum terjual keluar
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 text-right tabular-nums text-kn-warning-text">
-                    {formatCurrency(r.unrealized_margin)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ResponsiveTable testId="interco-margin-rows-table" rowKey="pair_id" what="transaksi" rows={rows} rowTestId={(r) => `interco-margin-row-${r.pair_id}`} columns={[
+          { key: "number", header: "Nomor", render: (r) => <><b>{r.number}</b><span className="block text-fs-12 font-normal text-kn-text-2">{fmtDate(r.doc_date)}</span></> },
+          { key: "status", header: "Status", mobile: "badge", render: (r) => <StatusBadge status={r.status} tone={STATUS_TONE[r.status] || "neutral"} label={STATUS_LABEL[r.status] || "Lainnya"} /> },
+          { key: "subtotal", header: "Nilai jual", align: "right", render: (r) => formatCurrency(r.subtotal) },
+          /* E7.3: HPP taksiran wajib berlabel, supaya tidak dibaca sebagai angka jurnal. */
+          { key: "cost", header: "HPP", align: "right", render: (r) => (r.cost_estimated
+            ? <span className="text-kn-warning-text" title={r.cost_estimate_reason || ""}><span data-testid={`interco-margin-cost-est-${r.pair_id}`}>≈ {formatCurrency(r.cost_estimate || 0)}</span><span className="block text-fs-12">taksiran, jurnal HPP belum ada</span></span>
+            : formatCurrency(r.cost)) },
+          { key: "margin", header: "Margin", align: "right", mobile: "amount", render: (r) => (r.cost_estimated
+            ? <span title={r.cost_estimate_reason || ""}>≈ {formatCurrency(r.margin_estimate || 0)}<span className="block text-fs-12 font-normal text-kn-warning-text">belum final ({formatPct(r.margin_pct_estimate || 0)})</span></span>
+            : formatCurrency(r.margin)) },
+          { key: "sisa", header: "Masih di pembeli", align: "right", render: (r) => (
+            <>{formatQty(r.qty_remaining)} / {formatQty(r.qty_base)}<span className="block text-fs-12 text-kn-text-2">{Math.round((r.unsold_ratio || 0) * 100)}% belum terjual keluar</span></>
+          ) },
+          { key: "unrealized_margin", header: "Belum terealisasi", align: "right", render: (r) => formatCurrency(r.unrealized_margin) },
+        ]} />
       </div>
 
       {/* FASE P3 — RAPOR MARGIN PER BARANG (urut margin terbesar) + penyaring pasangan PT */}
@@ -273,54 +182,15 @@ export default function IntercoMarginPanel({ report, entityId = "" }) {
           <MiniKpi label="Margin" value={formatCurrency(bpTot.margin || 0)} hint={`${formatPct(bpTot.margin_pct || 0)} dari nilai jual`} testid="bp-kpi-margin" />
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-fs-13" data-testid="interco-margin-product-table">
-            <thead className="bg-white text-kn-text-2 border-b border-kn-divider">
-              <tr>
-                <th className="text-left px-4 py-2.5 font-medium">#</th>
-                <th className="text-left px-4 py-2.5 font-medium">Barang</th>
-                <th className="text-right px-4 py-2.5 font-medium">Qty</th>
-                <th className="text-right px-4 py-2.5 font-medium">Nilai Jual Internal</th>
-                <th className="text-right px-4 py-2.5 font-medium">HPP</th>
-                <th className="text-right px-4 py-2.5 font-medium">Margin</th>
-                <th className="text-right px-4 py-2.5 font-medium">Margin %</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-kn-divider">
-              {loadingBP && (
-                <tr><td colSpan={7} className="px-4 py-8 text-center text-kn-text-2">Memuat…</td></tr>
-              )}
-              {!loadingBP && bpRows.length === 0 && (
-                <tr><td colSpan={7} className="px-4 py-10 text-center text-kn-text-2">
-                  Belum ada barang antar-PT pada penyaring ini.
-                </td></tr>
-              )}
-              {!loadingBP && bpRows.map((r, i) => (
-                <tr key={r.product_id} data-testid={`bp-row-${r.product_id}`} className="hover:bg-kn-neutral-soft">
-                  <td className="px-4 py-3 tabular-nums text-kn-text-2">{i + 1}</td>
-                  <td className="px-4 py-3">
-                    <div className="text-kn-text">{r.product_name}</div>
-                    <div className="text-fs-12 text-kn-text-2">
-                      {r.sku ? `${r.sku} · ` : ""}{(r.pairs || []).join(", ")}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 text-right tabular-nums">{formatQty(r.qty)} {r.unit}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">{formatCurrency(r.revenue)}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">
-                    {formatCurrency(r.cost)}
-                    {r.cost_estimated && (
-                      <div className="text-fs-12 text-kn-warning-text">estimasi WAC (HPP belum posting)</div>
-                    )}
-                  </td>
-                  <td className={`px-4 py-3 text-right tabular-nums font-semibold ${r.margin >= 0 ? "text-kn-success-text" : "text-kn-danger-text"}`}>
-                    {formatCurrency(r.margin)}
-                  </td>
-                  <td className="px-4 py-3 text-right tabular-nums text-kn-text-2">{formatPct(r.margin_pct || 0)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ResponsiveTable testId="interco-margin-product-table" rowKey="product_id" what="barang antar-PT" loading={loadingBP} rows={bpRows} rowTestId={(r) => `bp-row-${r.product_id}`}
+          filtered={Boolean(pairFilter)} onReset={() => setPairFilter("")} columns={[
+          { key: "product_name", header: "Barang", wrap: true, render: (r) => <>{r.product_name}<span className="block text-fs-12 font-normal text-kn-text-2">{[r.sku, (r.pairs || []).join(", ")].filter(Boolean).join(" · ")}</span></> },
+          { key: "qty", header: "Jumlah", align: "right", render: (r) => `${formatQty(r.qty)} ${r.unit}` },
+          { key: "revenue", header: "Nilai jual", align: "right", render: (r) => formatCurrency(r.revenue) },
+          { key: "cost", header: "HPP", align: "right", render: (r) => <>{formatCurrency(r.cost)}{r.cost_estimated && <span className="block text-fs-12 text-kn-warning-text">taksiran, jurnal HPP belum ada</span>}</> },
+          { key: "margin", header: "Margin", align: "right", mobile: "amount", render: (r) => <span className={r.margin < 0 ? "text-kn-danger-text" : ""}>{formatCurrency(r.margin)}</span> },
+          { key: "margin_pct", header: "Margin (%)", align: "right", render: (r) => formatPct(r.margin_pct || 0) },
+        ]} />
         <div className="px-4 py-2 text-fs-12 text-kn-text-2">
           Nilai jual = harga internal penjual (sebelum retur). HPP dipecah proporsional dari HPP transaksi
           (otoritatif); bila HPP belum diposting (barang belum jalan) dipakai <b>estimasi WAC</b>.

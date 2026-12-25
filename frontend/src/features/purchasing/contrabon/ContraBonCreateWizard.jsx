@@ -11,6 +11,7 @@
  * FormModal, kaki Kembali/Batal/Lanjut menempel, layar penuh di HP). Langkah, isian & testid tetap
  * (`cb-create-wizard` kini kartu pop-up, `cb-create-*`).
  */
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import KNDatePicker from "@/components/KNDatePicker";
 import MoneyInput from "@/components/MoneyInput";
@@ -328,61 +329,25 @@ export default function ContraBonCreateWizard({ suppliers, presetSupplierId, sel
                 </p>
               )
               : (
-                <div className="overflow-hidden rounded-lg border border-kn-divider">
-                  <table className="w-full text-fs-12">
-                    <thead className="bg-kn-neutral-soft">
-                      <tr className="text-left text-fs-12 text-kn-text-2">
-                        <th className="px-3 py-2">Pilih</th>
-                        <th className="px-3 py-2">Tagihan</th>
-                        <th className="px-3 py-2">PO</th>
-                        <th className="px-3 py-2">Jatuh tempo</th>
-                        <th className="px-3 py-2 text-right">Sisa hutang</th>
-                        <th className="px-3 py-2 text-right">Ditarik ke kontrabon</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {bills.map((b) => (
-                        <tr key={b.bill_id} className="border-t border-kn-divider"
-                          data-testid={`cb-create-bill-${b.bill_id}`}>
-                          <td className="px-3 py-2">
-                            <input type="checkbox" data-testid={`cb-create-pick-${b.bill_id}`}
-                              checked={!!picked[b.bill_id]}
-                              onChange={(e) => setPicked((p) => ({
-                                ...p, [b.bill_id]: e.target.checked,
-                              }))} />
-                          </td>
-                          <td className="px-3 py-2">
-                            <p className="font-bold text-kn-action">{b.bill_number}</p>
-                            <p className="text-fs-12 text-kn-text-2">
-                              faktur supplier {b.supplier_invoice_no || "—"}
-                            </p>
-                          </td>
-                          <td className="px-3 py-2">{b.po_number || "—"}</td>
-                          <td className="px-3 py-2">{fmtDate(b.due_date)}</td>
-                          <td className="px-3 py-2 text-right tabular-nums">
-                            {formatCurrency(b.outstanding)}
-                            {Number(b.claim_deduction) > 0 && (
-                              <p className="text-fs-12 text-kn-warning-text">
-                                potongan makloon {formatCurrency(b.claim_deduction)} sudah menempel
-                              </p>
-                            )}
-                          </td>
-                          <td className="px-3 py-2 text-right">
-                            <MoneyInput
-                              testId={`cb-create-amount-${b.bill_id}`}
-                              className="input-field w-[140px] text-right"
-                              disabled={!picked[b.bill_id]}
-                              placeholder={isMasked(b.outstanding) ? "seluruhnya" : String(Math.round(Number(b.outstanding || 0)))}
-                              value={amounts[b.bill_id] ?? ""}
-                              onChange={(v) => setAmounts((a) => ({
-                                ...a, [b.bill_id]: v,
-                              }))} />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <ResponsiveTable testId="cb-create-bills" rowKey="bill_id" what="tagihan" rows={bills} rowTestId={(b) => `cb-create-bill-${b.bill_id}`} columns={[
+                  { key: "bill_number", header: "Tagihan", render: (b) => (
+                    <label className="flex min-h-11 cursor-pointer items-center gap-2">
+                      <input type="checkbox" className="h-5 w-5 shrink-0" data-testid={`cb-create-pick-${b.bill_id}`} checked={!!picked[b.bill_id]}
+                        onChange={(e) => { const ya = e.target.checked; setPicked((p) => ({ ...p, [b.bill_id]: ya })); }} />
+                      <span><b>{b.bill_number}</b><span className="block text-fs-12 font-normal text-kn-text-2">Faktur pemasok {b.supplier_invoice_no || "belum diisi"}</span></span>
+                    </label>
+                  ) },
+                  { key: "po_number", header: "PO" },
+                  { key: "due_date", header: "Jatuh tempo", render: (b) => fmtDate(b.due_date) },
+                  { key: "outstanding", header: "Sisa hutang", align: "right", mobile: "amount", render: (b) => (
+                    <>{formatCurrency(b.outstanding)}{Number(b.claim_deduction) > 0 && <span className="block text-fs-12 font-normal text-kn-warning-text">Sudah termasuk potongan makloon {formatCurrency(b.claim_deduction)}</span>}</>
+                  ) },
+                  { key: "ditarik", header: "Ditarik ke kontrabon", align: "right", mobileWrap: true, render: (b) => (
+                    <MoneyInput testId={`cb-create-amount-${b.bill_id}`} className="input-field w-[140px] text-right max-sm:w-full" disabled={!picked[b.bill_id]}
+                      placeholder={isMasked(b.outstanding) ? "seluruhnya" : String(Math.round(Number(b.outstanding || 0)))}
+                      value={amounts[b.bill_id] ?? ""} onChange={(v) => setAmounts((a) => ({ ...a, [b.bill_id]: v }))} />
+                  ) },
+                ]} />
               )}
 
             {(prep?.makloon_attached || []).length > 0 && (
