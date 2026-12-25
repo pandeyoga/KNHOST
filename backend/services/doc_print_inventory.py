@@ -54,7 +54,7 @@ _RFID = "Nomor internal RFID dekat gerbang (terkunci, H7); label ZPL lewat edito
 NOT_PRINTED: Dict[str, Dict[str, str]] = {
     # Penjualan
     "amd": _tunda("Amandemen dokumen dikirim ke pelanggan lewat nota kredit/debit yang lahir darinya; naskah amandemen sendiri belum dirancang.", "N3 tahap lanjut"),
-    "scr": _tdc("Pemakaian saldo kredit pelanggan: catatan internal, tampil di rekening koran."),
+    "scr": _tdc("Pemakaian saldo pelanggan: catatan internal, tampil di rekening koran."),
     "cf": _tdc("Masukan pelanggan: catatan internal CRM."),
     "pin": _tdc("Permintaan internal antar-PT: catatan internal; dokumen cetaknya adalah transaksi antar-PT."),
     # RQC-T6 — kiriman retur ke Rancamalang: daftar roll tampil di layar Kiriman (Task 12); naskah manifes belum dirancang.

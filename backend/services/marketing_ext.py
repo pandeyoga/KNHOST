@@ -186,7 +186,7 @@ async def dashboard(scope: Dict[str, Any], month: str) -> Dict[str, Any]:
 
 
 # ─── Ekspor PDF kalender ─────────────────────────────────────────────────────
-STATUS_ID = {"idea": "Ide", "draft": "Draft", "review": "Review", "approved": "Disetujui", "scheduled": "Terjadwal", "published": "Tayang", "cancelled": "Batal"}
+STATUS_ID = {"idea": "Ide", "draft": "Draf", "review": "Ditinjau", "approved": "Disetujui", "scheduled": "Terjadwal", "published": "Tayang", "cancelled": "Batal"}
 STATUS_COLOR = {"idea": "#8E8E93", "draft": "#3730A3", "review": "#B45309", "approved": "#0369A1", "scheduled": "#6D28D9", "published": "#1B7F4B", "cancelled": "#C0392B"}
 PLAT_SHORT = {"instagram": "IG", "tiktok": "TT", "facebook": "FB", "whatsapp": "WA", "shopee": "SP", "youtube": "YT"}
 
