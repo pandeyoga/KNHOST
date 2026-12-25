@@ -13,6 +13,7 @@ Hitung tangan:
 """
 from __future__ import annotations
 
+import json
 import uuid
 
 import pytest
@@ -183,7 +184,9 @@ async def test_KP1_U24_grn_hitung_buta(klien, data, peran_tanpa_acuan, akun, ses
                                                       label="KP1 GRN lihat")))
     r = await _get(klien, h, data["S"], "penerimaan")
     assert r.status_code == 200, r.text
-    teks = r.text
+    # Id dokumen acak dan jam pencatatan bisa kebetulan memuat angka yang dicari, jadi dibuang dulu.
+    acak = ("id", "warehouse_id", "created_at", "closed_at")
+    teks = json.dumps([{k: v for k, v in x.items() if k not in acak} for x in r.json()["items"]])
     for bocor in ("declared", "converted", "999", "998", "997", '"read"', '"recon"'):
         assert bocor not in teks, bocor
     buka = (await _get(klien, h, data["S"], "penerimaan", state="open")).json()

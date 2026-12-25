@@ -189,7 +189,8 @@ async def _foto_acuan_warna(foto: list) -> list:
 
 async def resolve_md_sample_work_order(doc, db) -> dict:
     from services.design_studio_service import SAMPLE_STATUS_LABEL
-    sid = WO_SUPPLIER.get() or ""
+    from services.penyaji_sample import pemasok_asli
+    sid = pemasok_asli(doc, WO_SUPPLIER.get() or "")
     parts = doc.get("participants") or []
     part = next((p for p in parts if p.get("supplier_id") == sid), None) or (parts[0] if parts else {})
     sid = part.get("supplier_id") or sid
