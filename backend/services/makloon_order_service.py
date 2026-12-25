@@ -603,10 +603,12 @@ async def step_forward_estimate(s: Dict[str, Any], *, seq: int, input_pid: str, 
 
 async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
                                actor_name: str, can_deviate: bool = False,
-                               pesanan_khusus: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                               pesanan_khusus: Optional[Dict[str, Any]] = None,
+                               periksa_saja: bool = False) -> Dict[str, Any]:
     """Satu pintu SPK makloon (API, Wizard, realisasi PR, Pesanan Khusus, seed). `can_deviate` = aktor memegang izin
     `makloon_order.deviate_route` (dibaca pemanggil dari izin aktor, bukan nama peran) — G2-E rantai artikel.
-    `pesanan_khusus` = tautan `special_order_*` dari PR asalnya (diisi server, bukan isian pengguna) — G1-H X1-01."""
+    `pesanan_khusus` = tautan `special_order_*` dari PR asalnya (diisi server, bukan isian pengguna) — G1-H X1-01.
+    `periksa_saja` = jalankan semua pemeriksaan lalu berhenti sebelum menulis apa pun (Realisasi pesanan khusus)."""
     mode = payload.get("mode") or "process_only"
     if mode not in ("process_only", "buy_process"):
         raise HTTPException(status_code=400, detail="Mode order harus 'Proses saja' atau 'Beli + Proses'.")
@@ -862,8 +864,6 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
             "absorbed_service_value": 0.0, "absorbed_service_steps": [],
             "status": "pending", "issued_at": "", "received_at": "", "lots": [],
         })
-        if contract:
-            await cs.mark_used(contract["id"])
         prev_output_qty = exp_out
         prev_output_pid = out_pid
 
@@ -894,6 +894,10 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
     # G2-E (MK-3) — rantai artikel: SEMUA pembuat SPK (termasuk dari PR & Pesanan Khusus), sebelum efek samping (PO bahan).
     chain_check = await _periksa_rantai(steps, payload, final_output_pid=final_output_pid, entity_id=entity_id,
                                         actor_name=actor_name, can_deviate=can_deviate, warnings=order_warnings)
+    if periksa_saja:
+        return {}
+    for st in steps:   # G1-H — ditandai terpakai sesudah semua pemeriksaan lolos
+        await cs.mark_used(st["contract_id"])
 
     # buy_process → buat PO bahan standar tertaut (best-effort; tak menggagalkan create).
     po_id, po_number = "", ""
@@ -2218,14 +2222,9 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     if (step.get("claim") or {}).get("status") == "open":
         await mclaim.notify_claim_opened(order, step)
     # L03 LN-033 — hasil makloon untuk Pesanan Khusus: korelasi MKO→OD (bukan SKU), lanjut pengiriman OD.
-    if order.get("special_order_id") and order.get("status") in ("completed", "done", "received"):
-        try:
-            from services import special_order_phase2 as _p2
-            await _p2.mark_ready_if_all_received(order["special_order_id"], "Sistem (MKO diterima)")
-            if not rq["qc"]:   # karantina → dilanjutkan saat QC meluluskan (qc_service membaca task.special_order_id)
-                await _p2.on_goods_received(order["special_order_id"])
-        except Exception as exc:  # noqa: BLE001 — stok tetap diterima; error terlihat di OD
-            await db.special_orders.update_one({"id": order["special_order_id"]}, {"$set": {"shipping_error": str(exc)}})
+    if order.get("special_order_id"):   # karantina → dilanjutkan saat QC meluluskan (qc_service membaca task.special_order_id)
+        from services import special_order_phase2 as _p2
+        await _p2.sesudah_mko_selesai(order, "Sistem (MKO diterima)", siapkan_kirim=not rq["qc"])
     from services.special_order_perkiraan import segarkan_dokumen
     await segarkan_dokumen(order)   # G6-A
     # Cek UI UAT v3 (S9) — hasil makloon langsung tersedia, tetapi SO backorder yang menunggunya dulu tidak

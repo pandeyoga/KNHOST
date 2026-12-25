@@ -207,6 +207,9 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - Tab lama "Picking & Trip" akan dilebur ke Rencana kirim dan Perjalanan (keputusan integrator), sesudah peninjau memastikan tidak ada kemampuan yang hilang.
 - G1-H putaran 4: membeli melebihi kebutuhan pesanan cukup dengan alasan tertulis, tanpa izin tambahan. Permintaan beli hasil pemisahan tetap atas nama pembuat asalnya.
 - G3-A putaran 3: opname yang sebagian sudah diterapkan boleh dibuka lagi lewat Hitung ulang, hanya untuk sisanya. Dokumen yang gudangnya belum diketahui tetap tampil di meja petugas PT-nya supaya tidak hilang dari semua orang.
+- 25 Des: koreksi harga atau diskon hanya berlaku untuk barang yang masih di tangan pelanggan atau belum dikirim; barang yang sudah diretur tetap memakai harga saat diretur (G6-B putaran 4). Harga pesanan pengganti = harga berlaku yang dipakai menghitung nilai returnya (G6-C putaran 4).
+- 25 Des: kirim bahan makloon, perbaikan, dan tahan stok per jumlah tidak memakai barang yang sudah dijanjikan ke pesanan; menahan atau meretur roll cacat tetap boleh dengan kabar ke sales (G5-B putaran 5).
+- 25 Des: kode opname yang ditutup "Bukan roll" tampil bagi penyetuju, tidak menahan persetujuan (G3-A putaran 5).
 
 ## Temuan di luar unit
 
