@@ -829,18 +829,29 @@ async def void_issue_entry(*, return_id: str, reason: str = "", actor: Any = Non
     return res.modified_count
 
 
-async def issued_from_return(return_id: str) -> Dict[str, Any]:
-    """Info store credit yang terbit dari sebuah retur (utk guard reversal): total terbit,
-    apakah sudah ada pemakaian (saldo turun di bawah nilai terbit)."""
-    issue_e = await db.store_credit_ledger.find_one(
-        {"type": "issue", "ref_type": "sales_return", "ref_id": return_id, "status": {"$ne": "void"}},
-        {"_id": 0})
-    if not issue_e:
+async def issued_from_return(*ref_ids: str) -> Dict[str, Any]:
+    """Saldo yang terbit dari sebuah retur, untuk pemeriksaan sebelum dibalik: `issued` = jumlah semua terbitannya. Retur per
+    roll punya satu terbitan per penyelesaian (`ref_ids`); sisanya dibandingkan dengan jumlahnya, per pelanggan dan PT.
+    `fully_available` = belum ada yang dipakai."""
+    terbit = [e async for e in db.store_credit_ledger.find(
+        {"type": "issue", "ref_type": "sales_return", "ref_id": {"$in": list(ref_ids)}, "status": {"$ne": "void"}}, {"_id": 0})]
+    if not terbit:
         return {"has_issue": False, "issued": 0.0, "balance": 0.0, "fully_available": True}
-    issued = round(float(issue_e.get("amount", 0) or 0), 2)
-    bal = await balance(issue_e["customer_id"], issue_e.get("entity_id", ""))
-    return {"has_issue": True, "issued": issued, "balance": bal,
-            "fully_available": bal + EPS >= issued, "entry_id": issue_e.get("id", "")}
+    per: Dict[tuple, float] = {}
+    for e in terbit:
+        milik = (e["customer_id"], e.get("entity_id", ""))
+        per[milik] = round(per.get(milik, 0.0) + float(e.get("amount", 0) or 0), 2)
+    sisa = {milik: await balance(*milik) for milik in per}
+    return {"has_issue": True, "issued": round(sum(per.values()), 2), "balance": round(sum(sisa.values()), 2),
+            "fully_available": all(sisa[k] + EPS >= v for k, v in per.items()), "entry_id": terbit[0].get("id", "")}
+
+
+def pesan_terpakai(info: Dict[str, Any]) -> str:
+    """Penolakan bila saldo terbitan (`issued_from_return`) sudah dipakai; kosong bila masih utuh."""
+    if not info.get("has_issue") or info.get("fully_available"):
+        return ""
+    return (f"Saldo pelanggan dari retur ini sudah dipakai sebagian (saldo {rupiah(info.get('balance', 0))} dari "
+            f"{rupiah(info.get('issued', 0))} yang diberikan), misalnya untuk pesanan pengganti. Batalkan pemakaiannya lebih dulu.")
 
 
 async def get_entry(entry_id: str) -> Optional[Dict[str, Any]]:

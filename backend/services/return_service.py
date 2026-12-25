@@ -2228,11 +2228,9 @@ async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Di
 
     from services import store_credit_service as _sc
     if outcome == st.OUTCOME_STORE_CREDIT:
-        sc_info = await _sc.issued_from_return(return_id)
-        if sc_info.get("has_issue") and not sc_info.get("fully_available"):
-            raise ValueError(
-                f"Saldo pelanggan dari retur ini sudah dipakai sebagian (saldo {rupiah(sc_info.get('balance', 0))} "
-                f"< terbit {rupiah(sc_info.get('issued', 0))}). Batalkan pemakaiannya lebih dulu.")
+        terpakai = _sc.pesan_terpakai(await _sc.issued_from_return(return_id))
+        if terpakai:
+            raise ValueError(terpakai)
 
     # ── ACTIONS (idempotent) ────────────────────────────────────────────────
     # INV-ATOMIC-01 (T-01 Opsi B) — klaim retur SESUDAH semua guard, SEBELUM JE dibalik/roll

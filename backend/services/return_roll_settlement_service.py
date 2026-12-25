@@ -779,18 +779,14 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
         if r.get("committed_to") or r.get("reserved_ref") or r.get("earmarked_for"):
             raise RollSettlementError(f"Roll {lbl} sudah dipesan/dikomit ke transaksi lain.")
     events = [e for e in ret.get("settlements") or [] if e.get("status") == "done"]
-    for e in events:
-        info = await db.store_credit_ledger.find_one({"type": "issue", "ref_type": "sales_return", "ref_id": f"{rid}:{e['id']}",
-                                                     "status": {"$ne": "void"}}, {"_id": 0})
-        if info:
-            bal = await _sc.balance(info["customer_id"], info.get("entity_id", ""))
-            if bal + 0.01 < float(info.get("amount") or 0):
-                raise RollSettlementError("Saldo dari retur ini sudah dipakai (mis. pesanan pengganti). Batalkan pemakaiannya dulu.")
+    ref_ids = [f"{rid}:{e['id']}" for e in events]
+    terpakai = _sc.pesan_terpakai(await _sc.issued_from_return(*ref_ids))   # P2-C — jumlah semua penyelesaian, bukan satu per satu
+    if terpakai:
+        raise RollSettlementError(terpakai)
     kunci = (await klaim_uang(rid, BALIK, niat={"reason": reason, "settlement_ids": [e["id"] for e in events]}, actor=actor,
                               penerus_dari=(BALIK, *LENGKAPI_DARI), precondition={"reversed": {"$ne": True}}))[saga.LOCK]
     now = now_iso()
     rev_jes: List[Dict[str, Any]] = []
-    ref_ids = [f"{rid}:{e['id']}" for e in events]
     async with kas_retur_ditahan(rid, ref_ids, kunci["token"]) as kas:   # P1-F
         for ref_id in ref_ids:
             rev_jes += await gl_service.reverse_document("sales_return", ref_id, reason=reason or "Koreksi penyelesaian retur", actor_name=actor)
