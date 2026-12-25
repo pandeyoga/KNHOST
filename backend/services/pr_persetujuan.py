@@ -75,7 +75,10 @@ def penandatangan(chain: List[Dict[str, Any]]) -> List[str]:
 async def siapa(pr: Dict[str, Any], tingkat: Dict[str, Any]) -> str:
     """Nama peran yang memutus satu jenjang, untuk kalimat di layar."""
     from services import approval_policy_service as aps
-    return " atau ".join(await aps.who_can_decide(JENIS, pr.get("entity_id"), nilai(pr), int(tingkat["level"]))) or "penyetuju jenjang itu"
+    nama = await aps.who_can_decide(JENIS, pr.get("entity_id"), nilai(pr), int(tingkat["level"]))
+    if len(nama) > 2:
+        return f"{', '.join(nama[:-1])}, atau {nama[-1]}"
+    return " atau ".join(nama) or "penyetuju jenjang itu"
 
 
 async def penunggu(pr: Dict[str, Any]) -> str:

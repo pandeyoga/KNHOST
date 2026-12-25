@@ -45,6 +45,7 @@ export default function SpecialOrderDetail({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [okMsg, setOkMsg] = useState(null);
+  const [dataKurang, setDataKurang] = useState(false);   // G1-H — rute makloon atau bahannya belum ada: PR menunggu datanya lengkap
   const refreshFull = async () => {
     try { const r = await axios.get(`${API}/special-orders/${order.id}`); onUpdate && onUpdate(r.data); } catch { /* biarkan tampilan lama */ }
   };
@@ -66,7 +67,7 @@ export default function SpecialOrderDetail({
   // OD terstruktur (Fase 1+): SKU lahir dari R&D, PR/SO hanya setelah harga final dikunci.
   const canCreateSku = canTransition && skuStages.includes(order.status) && !order.linked_product_id && !structured;
   // UAT 24 Okt (P2.1) — pengadaan = hak pembelian; OD multi-item (jenis uji per item) juga menunggu harga terkunci.
-  const canCreatePr = ["confirmed", "in_production"].includes(order.status) && !order.linked_pr_id
+  const canCreatePr = !dataKurang && ["confirmed", "in_production"].includes(order.status) && !order.linked_pr_id
     && (!(structured || (order.items || []).length > 0) || priceLocked) && can(perms, "purchase_requisition", "create");
   const odProductId = order.linked_product_id || (order.pricing || {}).product_id;
   const canConvert = canTransition && !!odProductId && !order.linked_sales_order_id
@@ -423,7 +424,7 @@ export default function SpecialOrderDetail({
           {/* G6-A — yang belum gilirannya tidak ditampilkan; tahap di atas sudah menyebut sedang menunggu siapa. */}
           {(!lacak || order.chain?.review?.ready || order.customer_decision || (order.customer_decisions || []).length > 0) && <SpecialOrderCustomerApprovalPanel order={order} canEdit={can(perms, "order", "update")} onUpdated={(o) => onUpdate && onUpdate(o)} />}
           {(!lacak || order.customer_decision === "acc" || order.pricing?.locked || order.chain?.pricing?.locked) && <SpecialOrderPricingPanel order={order} currentUser={currentUser} onUpdated={(o) => onUpdate && onUpdate(o)} />}
-          {(!lacak || priceLocked || order.status !== "confirmed" || Object.keys(order.fulfillment || {}).length > 0 || !(structured || (order.items || []).length)) && <SpecialOrderFulfillmentPanel order={order} onUpdated={(o) => onUpdate && onUpdate(o)} />}
+          {(!lacak || priceLocked || order.status !== "confirmed" || Object.keys(order.fulfillment || {}).length > 0 || !(structured || (order.items || []).length)) && <SpecialOrderFulfillmentPanel order={order} onUpdated={(o) => onUpdate && onUpdate(o)} onKurang={setDataKurang} />}
           <SpecialOrderShippingPanel order={order} currentUser={currentUser} onUpdated={(o) => onUpdate && onUpdate(o)} />
         </div>
       )}

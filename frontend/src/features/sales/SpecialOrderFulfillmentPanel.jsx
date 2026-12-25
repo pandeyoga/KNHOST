@@ -178,7 +178,7 @@ function NeedCard({ n, galat, can, busy, orderId, onSave, onRealize, onCancel, o
   );
 }
 
-export default function SpecialOrderFulfillmentPanel({ order, onUpdated }) {
+export default function SpecialOrderFulfillmentPanel({ order, onUpdated, onKurang }) {
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -192,6 +192,8 @@ export default function SpecialOrderFulfillmentPanel({ order, onUpdated }) {
     axios.get(`${API}/special-orders/${order.id}/fulfillment`).then((r) => setData(r.data)).catch((e) => setErr(apiErrorText(e, "Gagal memuat pemenuhan.")));
   }, [order.id]);
   useEffect(() => { if (show) load(); }, [show, load, order.updated_at]);
+  const kurang = (data?.items || []).some((n) => n.data_kurang);   // tombol "Buat PR Pengadaan" di kepala pesanan ikut ditahan
+  useEffect(() => { onKurang?.(kurang); }, [onKurang, kurang]);
   if (!show) return null;
   if (!data) return err ? <section className="section-card !p-3" data-testid="od-fulfillment"><p className="text-[11px] text-[#C0392B]" data-testid="od-ful-error">{err}</p></section> : null;
   // Jawaban aksi tidak membawa `can`; akses yang sudah dimuat dipertahankan.

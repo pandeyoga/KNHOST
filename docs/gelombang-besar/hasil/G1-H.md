@@ -1,5 +1,5 @@
 # G1-H — Pesanan khusus jalur makloon benar dari sample sampai laba
-Dasar temuan: X1-01 s.d. X1-07 dan tinjauan putaran 1 s.d. 4. Status: menunggu tinjauan ulang putaran 5.
+Dasar temuan: X1-01 s.d. X1-07 dan tinjauan putaran 1 s.d. 5. Status: menunggu tinjauan ulang putaran 6.
 
 ## Yang berubah untuk pengguna
 - **Realisasi (X1-01).** Realisasi dari pesanan khusus maupun Permintaan Pembelian (PR) melahirkan order makloon atau PO yang tertaut ke barangnya.
@@ -16,16 +16,23 @@ Dasar temuan: X1-01 s.d. X1-07 dan tinjauan putaran 1 s.d. 4. Status: menunggu t
 - **Ditolak QC:** panel "Butuh pengganti", tombolnya membeli penggantinya. Server mati di tengah: PO tetap tertaut tepat sekali.
 
 ### Putaran 5
-- **PO selalu dinilai dari isi finalnya.** Harga pemenang dipasang sebelum persetujuan, pajak, dan anggaran dihitung (`po_persetujuan`, juga untuk PO dari
-  penawaran dan revisi). PR yang jumlahnya naik atau baru diajukan dinilai ulang; PR hasil pemisahan dinilai dengan nilai PR asalnya.
-- **PR disetujui lewat satu pintu** (`pr_persetujuan`) dari halaman PR maupun Realisasi: izin, Aturan Persetujuan, dua orang, jejak, dan audit yang sama.
-  Realisasi yang belum boleh menyetujui ditolak sebelum PR campur dipisah.
-- **Aturan PR bertingkat dijalankan semua tingkatnya.** Mesinnya benar; PR tidak pernah menyimpan tingkatnya. Rincian PR, Persetujuan Saya, dan kabar
-  sesudah menyetujui menyebut siapa yang masih ditunggu.
-- **Realisasi makloon tidak melahirkan apa pun sebelum datanya cukup:** rute, jumlah bahan, dan semua syarat order diperiksa dulu tanpa menyimpan. Rute yang
-  belum ada dibuat dari panel pesanan ("Buat rute makloon", terisi menurut pemenang sample); rute utama "beli" tidak berubah.
-- **Kecil:** biaya yang belum lengkap saat dikunci dihitung ulang begitu datanya ada (rugi → pemberitahuan); pesanan ikut "Siap" sesudah klaim selisih makloon
-  diputus; bahan order makloon batal yang masih di mitra disebut di panel. "Laba nyata" membaca akun HPP menurut Pemetaan Akun PT-nya, juga jurnal lama.
+- **PO selalu dinilai dari isi finalnya** (`po_persetujuan`): harga pemenang dipasang sebelum persetujuan, pajak, dan anggaran dihitung. PR yang jumlahnya
+  naik dinilai ulang; PR hasil pemisahan dinilai dengan nilai PR asalnya.
+- **PR disetujui lewat satu pintu** (`pr_persetujuan`) dari halaman PR maupun Realisasi, dan aturan PR bertingkat dijalankan semua tingkatnya.
+- **Realisasi makloon tidak melahirkan apa pun sebelum datanya cukup.** Rute yang belum ada dibuat dari panel pesanan ("Buat rute makloon").
+- **Kecil:** biaya yang belum lengkap saat dikunci dihitung ulang begitu datanya ada; pesanan ikut "Siap" sesudah klaim selisih makloon diputus; bahan order
+  batal yang masih di mitra disebut di panel. "Laba nyata" membaca akun HPP menurut Pemetaan Akun PT-nya.
+
+### Putaran 6
+- **Order makloon dinilai lengkap (jasa + bahan) sebelum lahir** (`pr_nilai_makloon`), di satu-satunya tempat order makloon dari PR dibuat: Realisasi pesanan
+  khusus, tombol di PR, dan pengadaan otomatis. Dihitung bersama order lain dari PR itu, PR pecahannya, dan jumlah yang dinaikkan. Butuh jenjang yang belum
+  diberikan → PR kembali menunggu persetujuan dengan nilai sebenarnya, Realisasi berhenti dan menyebut siapa yang ditunggu.
+- **"Buat PR" ditahan** selama rute atau harga pokok bahannya belum ada; "Buat rute makloon" jadi tombol utamanya. Harga pokok kosong = data kurang, bukan nol.
+- **PO yang masih menunggu persetujuan tetap menunggu sesudah diubah lagi** (temuan G2-B): dibandingkan dengan isi terakhir yang berlaku, bukan versi terakhir.
+  Berlaku untuk sisa yang ditutup, nilai, harga di atas daftar harga, pemasok diganti, dan call-off berlebih. Mengembalikan isinya ke yang berlaku
+  menggugurkannya; sisa yang ditutup kini bisa diurungkan dari layar. Barang yang datang selagi PO menunggu tercatat, tetapi statusnya tidak berpindah.
+- **Kecil:** Setujui/Tolak PR hanya untuk yang sedang gilirannya, yang lain membaca "Menunggu …"; galat Realisasi menyebut nomor PR dan penyetujunya, tampil di
+  barangnya, dan hilang sesudah dimuat ulang; nilai PR di kalimatnya disamarkan bagi yang tidak boleh melihat biaya.
 
 ## Bukti
 | Kasus (server nyata, salinan data audit) | Dulu | Sekarang |

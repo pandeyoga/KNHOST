@@ -49,6 +49,18 @@ test("PO pesanan khusus yang mundur: tidak terkirim sebelum sebabnya dipilih, la
   expect(kirim.mock.calls[0][0]).toMatchObject({ sebab_mundur: "pengiriman", expected_delivery_date: "2027-01-20" });
 });
 
+// G1-H (tinjauan 6) — PO yang sisanya ditutup dan masih menunggu persetujuan: penutupannya bisa diurungkan ke jumlah yang berlaku.
+test("PO yang menunggu persetujuan: sisa yang ditutup bisa diurungkan, dan perubahan lain tidak menghapus persetujuannya", async () => {
+  const potret = (quantity, status_before) => ({ snapshot_before: { status_before, items: [{ sku: "A", quantity }] } });
+  await buka({ ...PO, status: "waiting_approval", items: [{ ...PO.items[0], quantity: 6, received_qty: 6 }],
+    amendments: [potret(12, "pending"), potret(10, "partial"), potret(6, "waiting_approval")] });
+  expect(q("po-amend-reapproval-warning").textContent).toContain("masih menunggu persetujuan");
+  expect(q("po-amend-item-close-0").textContent).toBe("Sisa 4 yard ditutup, 10 → 6. Urungkan");
+  await act(async () => q("po-amend-item-close-undo-0").click());
+  await act(async () => q("po-amend-submit").click());
+  expect(kirim.mock.calls[0][0].items[0].quantity).toBe(10);
+});
+
 test("PO biasa atau yang tanggalnya maju tidak ditanya sebabnya", async () => {
   await buka(PO);
   await isi(q("po-amend-eta"), "2027-01-20");

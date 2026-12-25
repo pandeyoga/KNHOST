@@ -98,9 +98,9 @@ describe("rute makloon dari panel pesanan khusus", () => {
   const ISIAN = { family: { id: "t1", name: "PARISIAN", stage: "finished", variants: [] },
     initial: { name: "Celup di Mitra A", steps: [{ kind: "makloon", stage_code: "celup", partner_id: "m1", contract_id: "", input_product_id: "b1", input_product_label: "PFD · Kain dasar" }] },
     opts: { stages: [{ stage_code: "celup", label: "Celup", from_stage: "pfd", to_stage: "finished", process_type: "celup", partners: [{ id: "m1", name: "Mitra A" }] }], suppliers: [], contracts: [], boms: [], stage_labels: {} } };
-  const panel = async (n, can = IZIN) => {
+  const panel = async (n, can = IZIN, lain = {}) => {
     mockApi.get.mockImplementation(async (url) => ({ data: url.endsWith("/makloon-route") ? ISIAN : { items: [n], can } }));
-    await mount(<SpecialOrderFulfillmentPanel order={{ id: "o1", status: "confirmed", pricing: { locked: true } }} onUpdated={() => {}} />);
+    await mount(<SpecialOrderFulfillmentPanel order={{ id: "o1", status: "confirmed", pricing: { locked: true } }} onUpdated={() => {}} {...lain} />);
   };
 
   test("tombol Realisasi diganti tawaran membuat rute, isian terisi, lalu panel ikut berubah", async () => {
@@ -127,7 +127,9 @@ describe("rute makloon dari panel pesanan khusus", () => {
   });
 
   test("selama rutenya belum ada, Buat PR tidak ditawarkan dan Buat rute menjadi langkah utamanya", async () => {
-    await panel(barang({ can_create_pr: false, belum_diminta: 100 }), { ...IZIN, create_pr: true });
+    const kurang = jest.fn();
+    await panel(barang({ can_create_pr: false, belum_diminta: 100 }), { ...IZIN, create_pr: true }, { onKurang: kurang });
+    expect(kurang).toHaveBeenLastCalledWith(true);   // menahan "Buat PR Pengadaan" di kepala pesanan
     expect(q("od-ful-create-pr-i1")).toBeNull();
     expect(q("od-ful-make-route-i1").className).toContain("primary-button");
   });
