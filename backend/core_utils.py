@@ -176,19 +176,66 @@ def new_id(prefix: str) -> str:
 # ── Fase A · PS-15 / R5 — input desimal seragam ───────────────────────────────
 # Aturan tunggal (KN_18 §0 R5): qty maksimum 3 desimal, uang 2 desimal, dan
 # input pengguna WAJIB menerima koma-desimal Indonesia ("10,5") maupun titik
-# ("10.5") serta pemisah ribuan ("1.234,5" / "1,234.5"). Pembulatan HANYA di
+# ("10.5") serta pemisah ribuan ("1.234,5" / "1.400"). Pembulatan HANYA di
 # titik simpan akhir. Dipakai lewat tipe `QtyDecimal` / `MoneyDecimal` di schema
 # agar tidak ada parsing ad-hoc di router (R4-style single path).
 QTY_PLACES = 3
 MONEY_PLACES = 2
+FACTOR_PLACES = 8   # faktor konversi satuan (0,9144); dibulatkan dua desimal seperti uang = stok salah
+
+
+_KELOMPOK = {t: re.compile(rf"[1-9]\d{{0,2}}(?:{re.escape(t)}\d{{3}})+") for t in ".,"}
+
+
+def baca_angka(teks: Any, *, uang: bool = False) -> float:
+    """Satu arti teks angka, sama dengan layar (`frontend/src/utils/decimalInput.js::bacaAngka`; tabel contoh bersama
+    `contohAngka.json`, INV-UI-16). `ValueError` bila bukan angka.
+
+    Titik = ribuan bila pengelompokan tiga angkanya sah ("1.400" = 1400, "1.250.000"); selain itu titik terakhir = koma ("60.5",
+    "1400.5", "1.400.5"). Koma = desimal ("1.400,5"); berulang dan berkelompok sah = ribuan. `uang`: "1,400" = 1400."""
+    t = re.sub(r"[\u00a0\u202f]", " ", str(teks)).replace("\u2212", "-").strip()
+    neg = False
+    for _ in range(2):   # tanda boleh sebelum atau sesudah "Rp"
+        if t[:1] in ("+", "-"):
+            neg, t = neg or t[0] == "-", t[1:].strip()
+        t = re.sub(r"(?i)^(?:rp|idr)\.?\s*", "", t)
+    t = re.sub(r"[.,]-$", "", t)
+    if re.fullmatch(r"\d{1,3}(?: \d{3})+(?:[.,]\d*)?", t):
+        t = t.replace(" ", "")
+    t = re.sub(r"[.,]$", "", t)
+    if not re.fullmatch(r"[\d.,]*\d[\d.,]*", t, flags=re.ASCII):
+        raise ValueError(f"'{teks}' bukan angka yang sah")
+    bulat, pecahan = t, ""
+    titik, koma = t.count("."), t.count(",")
+    if titik or koma:
+        tanda = max(".,", key=t.rfind)
+        kelompok = not (titik and koma) and _KELOMPOK[tanda].fullmatch(t)
+        if not (kelompok and (tanda == "." or uang or koma > 1)):
+            bulat, _, pecahan = t.rpartition(tanda)
+            if tanda == "," and "," in bulat:
+                raise ValueError(f"'{teks}' bukan angka yang sah")
+    if not (bulat.isdigit() or bulat == "" or any(p.fullmatch(bulat) for p in _KELOMPOK.values())):
+        raise ValueError(f"'{teks}' bukan angka yang sah")
+    nilai = float(f"{re.sub(r'[.,]', '', bulat) or 0}.{pecahan or 0}")
+    return -nilai if neg and nilai else nilai
+
+
+def teks_angka(n: Any) -> str:
+    """Angka → teks yang tidak bisa salah dibaca: titik desimal, dan pecahan tepat tiga angka diberi satu nol di belakang
+    ("1.2340"), karena "1.234" berarti seribu dua ratus tiga puluh empat. Dipakai saat angka menjadi teks (impor, ekspor)."""
+    s = repr(n) if isinstance(n, int) else repr(float(n))
+    if "e" in s:
+        s = format(Decimal(s), "f")
+    s = s[:-2] if s.endswith(".0") else s
+    return s + "0" if len(s.partition(".")[2]) == 3 else s
 
 
 def parse_decimal(value: Any, places: int = QTY_PLACES, default: float = 0.0) -> float:
     """Ubah input pengguna menjadi float desimal (mendukung koma-desimal).
 
-    Contoh: `"10,5"` → 10.5 · `"1.234,56"` → 1234.56 · `"1,234.56"` → 1234.56
-    · `" 12 "` → 12.0 · `None`/`""` → `default`.
-    Melempar `ValueError` bila jelas bukan angka (mis. `"abc"`).
+    Contoh: `"10,5"` → 10.5 · `"1.234,56"` → 1234.56 · `"1.400"` → 1400 · `"60.5"` → 60.5
+    · `" 12 "` → 12.0 · `None`/`""` → `default`. Arti teksnya: `baca_angka`; paling banyak dua desimal = nilai uang.
+    Angka (JSON) tidak ditafsirkan ulang. Melempar `ValueError` bila jelas bukan angka (mis. `"abc"`).
     """
     if value is None or value == "":
         return default
@@ -196,28 +243,9 @@ def parse_decimal(value: Any, places: int = QTY_PLACES, default: float = 0.0) ->
         raise ValueError("Nilai angka tidak boleh boolean")
     if isinstance(value, (int, float)):
         return round(float(value), places)
-    text = str(value).strip().replace(" ", "").replace("\u00a0", "")
-    if not text:
+    if not str(value).strip():
         return default
-    text = re.sub(r"(?i)^rp\.?", "", text).strip()
-    neg = text.startswith("-")
-    text = text.lstrip("+-")
-    has_dot, has_comma = "." in text, "," in text
-    if has_dot and has_comma:
-        # pemisah desimal = tanda yang muncul paling akhir
-        if text.rfind(",") > text.rfind("."):
-            text = text.replace(".", "").replace(",", ".")
-        else:
-            text = text.replace(",", "")
-    elif has_comma:
-        # satu koma → desimal; beberapa koma → ribuan
-        text = text.replace(",", ".") if text.count(",") == 1 else text.replace(",", "")
-    elif text.count(".") > 1:
-        text = text.replace(".", "")
-    if not re.fullmatch(r"\d*\.?\d*", text) or text in (".", ""):
-        raise ValueError(f"'{value}' bukan angka yang sah")
-    out = round(float(text), places)
-    return -out if neg else out
+    return round(baca_angka(value, uang=places <= MONEY_PLACES), places)
 
 
 def _qty_validator(value: Any) -> Any:
@@ -234,7 +262,12 @@ def _money_validator(value: Any) -> Any:
         raise ValueError(str(exc))
 
 
+def _factor_validator(value: Any) -> Any:
+    return parse_decimal(value, FACTOR_PLACES)
+
+
 QtyDecimal = Annotated[float, BeforeValidator(_qty_validator)]
+FactorDecimal = Annotated[float, BeforeValidator(_factor_validator)]
 MoneyDecimal = Annotated[float, BeforeValidator(_money_validator)]
 OptQtyDecimal = Annotated[Optional[float], BeforeValidator(
     lambda v: None if v in (None, "") else _qty_validator(v))]

@@ -5,45 +5,64 @@
  * `<input type="number">` membaca angka menurut bahasa peramban: di peramban berbahasa Inggris koma yang diketik dibuang,
  * jadi "120,5" menjadi 1205 tanpa peringatan. Kotak ini isian teks berpapan angka, hasilnya sama di semua peramban.
  *
- * P1-D (Des 2026) — sama seperti `MoneyInput`: yang DIKETIK tetap tampil apa adanya, tetapi `onChange` menerima teks
- * bertitik desimal ("120.5"; "" bila kosong atau belum angka). Pemanggil yang memakai `Number(v)`, `parseDecimal(v)`, atau
- * mengirimnya langsung ke server mendapat angka yang sama. Nilai dari pemanggil ditulis dengan koma (233.37 → "233,37").
- * "1.250" dibaca 1,25 (satu titik = desimal, sama dengan server), jadi kotak menyebut bacaannya.
+ * P1-D (Des 2026) — arti ketikan: titik = ribuan, koma = desimal, sama dengan tulisan angka di layar dan dengan server
+ * ("1.400,5" = 1400,5; "1.400" = 1400; "60.5" = 60,5; aturan lengkap di `utils/decimalInput.js`). Bila tulisannya bisa salah
+ * dibaca, hasil bacanya ditulis di bawah kotak ("= 1.400 kg") dengan tombol untuk arti yang lain, juga untuk papan angka HP
+ * yang tidak punya koma.
+ *
+ * `onChange` menerima teks baku ("1400.5"; "" bila kosong atau belum angka) yang artinya sama bagi `Number(v)`,
+ * `parseDecimal(v)`, dan server. Nilai dari pemanggil tampil berkelompok (1400.5 → "1.400,5"); selama diisi titiknya
+ * dilepas ("1400,5") supaya menghapus satu angka tidak mengubah ribuan menjadi pecahan.
+ * Nilai awal berupa angka dikirim apa adanya; bila harus teks, pakai `teksBaku(n)`, bukan `String(n)`.
  *
  * Props: value, onChange(teks), placeholder, className, disabled, data-testid, suffix (satuan),
  *        min/max (bingkai merah bila di luar batas), invalid (paksa bingkai merah),
  *        rapikan(teks) → angka: batas yang langsung berlaku bagi pemanggil (mis. paling sedikit 1). Kotak tetap menampilkan
  *        yang diketik dan baru menulis angka yang sudah dibatasi saat ditinggalkan; `onChange` menerima angka itu.
  */
-import { useState } from "react";
-import { isDecimalDraft, parseDecimal } from "../utils/decimalInput";
-import { formatDecimal, isMasked, NOMINAL_MASK } from "../utils/formatters";
+import { useLayoutEffect, useRef, useState } from "react";
+import { isDecimalDraft, parseDecimal, tampilAngka, teksBaku } from "../utils/decimalInput";
+import { isMasked, NOMINAL_MASK } from "../utils/formatters";
 import { PESAN_TERTUTUP } from "../utils/isianTertutup";
+import Button from "./Button";
 
-const berkoma = (v) => (/^-?\d+\.\d+$/.test(v) ? v.replace(".", ",") : v);
-const bertitik = (teks) => { const n = parseDecimal(teks); return teks === "" || Number.isNaN(n) ? "" : String(n); };
+const polos = (n) => tampilAngka(n).replace(/\./g, "");
+/** Nilai yang dipegang pemanggil: angka atau teks baku dibaca bertitik desimal; teks berkoma menurut aturan ketikan. */
+const dipegang = (v) => (v === "" ? NaN : /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : parseDecimal(v));
 /** Kosong dan nol dianggap nilai yang sama saat mengetik: pemanggil yang menyimpan "" sebagai 0 (atau 0 sebagai "") tidak
  *  menghapus "0," yang sedang diketik dan tidak menyisipkan 0 ke kotak yang baru dikosongkan. */
 const nol = (v) => v === "" || Number(v) === 0;
-const MIRIP_RIBUAN = /^-?[1-9]\d{0,2}\.\d{3}$/;
+const RAGU = /^-?[1-9]\d{0,2}\.\d{3}$/;
+const KOSONG = { draf: null, src: null, asal: "" };
 
 export default function DecimalInput({
   value, onChange, placeholder = "", className = "field", disabled = false,
-  suffix = "", min = null, max = null, invalid = false, rapikan = null, onBlur, ...rest
+  suffix = "", min = null, max = null, invalid = false, rapikan = null, onBlur, onFocus, ...rest
 }) {
   const pegang = value === null || value === undefined ? "" : String(value);
   // `src` = nilai yang terakhir dikirim untuk `draf`. Selama pemanggil memegang angka itu, teks ketikan yang tampil.
-  const [st, setSt] = useState({ draf: null, src: null });
+  const [st, setSt] = useState(KOSONG);
+  const [fokus, setFokus] = useState(false);
+  const pilih = useRef(null);
+  useLayoutEffect(() => { pilih.current?.select(); pilih.current = null; }, [fokus]);   // titik dilepas = teksnya ditulis ulang
   if (isMasked(value)) {   // G2-D — tidak tampil untuk akun ini: hanya dibaca, nilainya tidak berubah saat disimpan
     return <input {...rest} type="text" readOnly value={NOMINAL_MASK} title={PESAN_TERTUTUP} className={`${className} text-kn-text-2`} />;
   }
   const mengetik = st.src !== null && (st.src === pegang || (nol(st.src) && nol(pegang)));
-  const text = mengetik ? st.draf : berkoma(pegang);
-  const n = text === "" ? NaN : parseDecimal(text);
-  const bukanAngka = Number.isNaN(n) && !/^-?[.,]?$/.test(text);
+  const n = mengetik ? (st.draf.trim() === "" ? NaN : parseDecimal(st.draf)) : dipegang(pegang);
+  const text = mengetik ? st.draf : Number.isNaN(n) ? pegang : fokus ? polos(n) : tampilAngka(n);
+  const bukanAngka = Number.isNaN(n) && /\d/.test(text);
   const bad = invalid || bukanAngka || (!Number.isNaN(n) && ((min !== null && n < Number(min)) || (max !== null && n > Number(max))));
   const id = rest["data-testid"];
+  const asal = mengetik ? st.asal.trim() : "";
+  const ragu = RAGU.test(asal);
+  const sebutkan = ragu || (!Number.isNaN(n) && /[. ]|,\d{3}$/.test(asal) && !/[.,]$/.test(asal) && tampilAngka(n) !== asal);
 
+  const kirim = (teks) => {
+    const nilai = rapikan ? rapikan(teksBaku(teks)) : teksBaku(teks);
+    setSt({ draf: teks, src: String(nilai), asal: teks });
+    onChange?.(nilai);
+  };
   const kotak = (
     <input
       {...rest}
@@ -54,14 +73,23 @@ export default function DecimalInput({
       placeholder={placeholder}
       value={text}
       aria-invalid={bad || undefined}
-      onBlur={(e) => { if (rapikan) setSt({ draf: null, src: null }); onBlur?.(e); }}
+      onFocus={(e) => {
+        if (mengetik && !Number.isNaN(n)) setSt({ ...st, draf: polos(n), asal: "" });
+        if (text.includes(".")) pilih.current = e.currentTarget;
+        setFokus(true);
+        onFocus?.(e);
+      }}
+      onBlur={(e) => {
+        if (rapikan) setSt(KOSONG);
+        else if (mengetik && !Number.isNaN(n)) setSt({ ...st, draf: tampilAngka(n) });
+        setFokus(false);
+        onBlur?.(e);
+      }}
       onChange={(e) => {
-        const next = e.target.value.replace(/^(-?)0+(?=\d)/, "$1");   // "05" → "5"
+        // "05" → "5"; satuan yang ikut ditempel ("1.400,5 kg") dan baris baru dari Excel dilepas.
+        const next = e.target.value.replace(/^(-?)0+(?=\d)/, "$1").replace(/[\t\r\n]+$/, "").replace(/\s*[a-z%²³]+\.?$/i, "");
         // Teks yang belum selesai ("10,") boleh; huruf dan simbol lain diabaikan supaya tidak ikut terkirim.
-        if (!isDecimalDraft(next)) return;
-        const kirim = rapikan ? rapikan(bertitik(next)) : bertitik(next);
-        setSt({ draf: next, src: String(kirim) });
-        onChange?.(kirim);
+        if (isDecimalDraft(next) && next !== text) kirim(next);
       }}
       className={`${className} tabular-nums ${bad ? "!border-kn-danger-text" : ""} ${suffix ? "pr-12" : ""}`}
     />
@@ -76,9 +104,18 @@ export default function DecimalInput({
           </span>
         </div>
       ) : kotak}
-      {mengetik && MIRIP_RIBUAN.test(text) && (
-        <span role="status" data-testid={id ? `${id}-terbaca` : undefined} className="block text-fs-12 text-kn-warning-text">
-          Terbaca {formatDecimal(n, 3)}. Seribu ke atas ditulis tanpa titik.
+      {sebutkan && (
+        <span role="status" data-testid={id ? `${id}-terbaca` : undefined} className="block text-fs-12 tabular-nums text-kn-text-2">
+          = {tampilAngka(n)}{suffix ? ` ${suffix}` : ""}
+          {ragu && !disabled && (
+            <Button kecil jenis="teks" className="ml-1" testId={id ? `${id}-pecahan` : undefined}
+              onClick={() => kirim(tampilAngka(Number(asal)))}>Maksudnya {tampilAngka(Number(asal))}</Button>
+          )}
+        </span>
+      )}
+      {mengetik && bukanAngka && (
+        <span role="status" data-testid={id ? `${id}-belum-terbaca` : undefined} className="block text-fs-12 text-kn-danger-text">
+          Angkanya belum terbaca. Contoh: 1.400,5
         </span>
       )}
     </>

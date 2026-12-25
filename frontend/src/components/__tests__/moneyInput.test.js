@@ -136,4 +136,10 @@ test("P1-D · `ribuan`: nilai pemanggil tampil berpemisah ribuan, koma yang dike
   await ketik(q("m"), "1.250.000,50");
   expect(q("m").value).toBe("1.250.000,50");
   expect(q("held").textContent).toBe("1250000.5");
+  await type(q("m"), "1500");
+  await act(async () => { q("m").focus(); q("m").blur(); });
+  expect(q("m").value).toBe("1.500");
+  await act(async () => { q("m").focus(); });
+  await type(q("m"), q("m").value.slice(0, -1));   // satu nol dihapus: 150, bukan Rp 1,50
+  expect(q("held").textContent).toBe("150");
 });

@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { formatCurrency, isMasked, NOMINAL_MASK } from "../utils/formatters";
 import { PESAN_TERTUTUP } from "../utils/isianTertutup";
+import { tampilAngka } from "../utils/decimalInput";
 import { heldMoney, isMoneyDraft, moneyText } from "../utils/parseMoney";
 
 /**
@@ -21,18 +22,23 @@ import { heldMoney, isMoneyDraft, moneyText } from "../utils/parseMoney";
  * Bila pemanggil mengubah nilainya sendiri (dibatasi maksimum, diisi ulang), kotak menampilkan nilai pemanggil.
  *
  * P1-D — `ribuan`: nilai dari pemanggil tampil berpemisah ribuan ("80.000.000"), untuk kolom daftar tanpa pratinjau. Yang
- * sedang diketik tetap apa adanya. Menggantikan isian yang membuang semua tanda baca ("1.250.000,50" menjadi 125000050).
+ * sedang diketik tetap apa adanya, dan selama diisi titiknya dilepas (sama dengan `DecimalInput`) supaya menghapus satu
+ * angka dari "1.500" menjadi 150, bukan 1,5. Menggantikan isian yang membuang semua tanda baca ("1.250.000,50" menjadi 125000050).
  *
  * G2-D — nilai yang tidak tampil untuk akun ini ("••••") tidak bisa diketik ulang: kotaknya hanya dibaca, dengan keterangan.
  */
 export default function MoneyInput({ value, onChange, className = "field", testId, hint, showPreview = true,
-  invalid = false, allowNegative = false, ribuan = false, min: _min, suffix: _suffix, ...rest }) {
+  invalid = false, allowNegative = false, ribuan = false, min: _min, suffix: _suffix, onFocus, onBlur, ...rest }) {
   const held = value === null || value === undefined ? "" : String(value);
   // `src` = nilai kanonik yang terakhir dikirim untuk `draft`. Selama pemanggil memegang nilai itu, teks ketikan
   // ditampilkan; begitu pemanggil memegang nilai lain, nilai pemanggil yang tampil.
   const [st, setSt] = useState(() => (ribuan ? { draft: null, src: null } : { draft: held, src: held }));
+  const [fokus, setFokus] = useState(false);
+  const pilih = useRef(null);
+  useLayoutEffect(() => { pilih.current?.select(); pilih.current = null; }, [fokus]);
   const n = heldMoney(held);
-  const text = st.src === held ? st.draft : ribuan && !Number.isNaN(n) ? n.toLocaleString("id-ID", { maximumFractionDigits: 2 }) : held;
+  const kelompok = tampilAngka(n, 2);
+  const text = st.src === held ? st.draft : ribuan && !Number.isNaN(n) ? (fokus ? kelompok.replace(/\./g, "") : kelompok) : held;
   // Pelatihan 18 Nov — pratinjau menampilkan sen bila ada (Rp 40.864,50), dulu dibulatkan (Rp 40.865) sehingga berbeda
   // dari nilai yang tersimpan.
   const preview = held !== "" && !Number.isNaN(n)
@@ -56,6 +62,18 @@ export default function MoneyInput({ value, onChange, className = "field", testI
           autoComplete="off" data-testid={testId} value={text} style={{ paddingLeft: 34 }}
           className={`${className} tabular-nums ${bad ? "!border-kn-danger" : ""}`}
           aria-invalid={bad || undefined}
+          onFocus={(e) => {
+            if (ribuan) {
+              if (text.includes(".")) pilih.current = e.currentTarget;
+              setSt({ draft: null, src: null });
+              setFokus(true);
+            }
+            onFocus?.(e);
+          }}
+          onBlur={(e) => {
+            if (ribuan) { if (!Number.isNaN(n)) setSt({ draft: null, src: null }); setFokus(false); }
+            onBlur?.(e);
+          }}
           onChange={(e) => {
             // Awalan "Rp"/"IDR" yang ikut ditempel dibuang (kotak sudah berlabel "Rp"); nol di depan dirapikan.
             const next = e.target.value.replace(/^\s*(?:rp|idr)\.?\s*/i, "").replace(/^0+(?=\d)/, "");

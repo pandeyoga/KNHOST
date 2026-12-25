@@ -116,13 +116,66 @@ test("huruf dan simbol lain diabaikan; dikosongkan = teks kosong", async () => {
   expect(terkirim.at(-1)).toBe("");
 });
 
-test("titik yang bisa berarti ribuan disebut terbaca berapa", async () => {
-  await pasang(<PegangTeks />);
-  await ketik(q("j"), "1.250");
-  expect(q("pegang").textContent).toBe("1.25");
-  expect(q("j-terbaca").textContent).toContain("1,25");
-  await tulis(q("j"), "1.250,5");
+// X2-A S-4c — dulu "1.400,5" yang diketik menjadi 1,4005 dan "1.400" menjadi 1,4 (tersimpan sebagai permintaan restock 1,4 kg).
+test("titik = ribuan; yang bisa dua arti ditulis terbaca berapa, dan arti yang lain satu ketukan", async () => {
+  await pasang(<PegangTeks suffix="kg" />);
+  await ketik(q("j"), "1.400");
+  expect(q("pegang").textContent).toBe("1400");
+  expect(q("j-terbaca").textContent).toContain("= 1.400 kg");
+  await act(async () => { q("j-pecahan").click(); });
+  expect(q("j").value).toBe("1,4");
+  expect(q("pegang").textContent).toBe("1.4");
   expect(q("j-terbaca")).toBeNull();
+  await tulis(q("j"), "1.400,5");
+  expect(q("pegang").textContent).toBe("1400.5");
+  expect(q("j-terbaca")).toBeNull();
+});
+
+test("papan angka HP yang hanya punya titik: 60.5 dan 1.400.5 dibaca pecahan, hasil bacanya ditulis", async () => {
+  await pasang(<PegangTeks />);
+  await ketik(q("j"), "60.5");
+  expect(q("pegang").textContent).toBe("60.5");
+  expect(q("j-terbaca").textContent).toBe("= 60,5");
+  await tulis(q("j"), "");
+  await ketik(q("j"), "1.400.5");
+  expect(q("pegang").textContent).toBe("1400.5");
+  expect(q("j-terbaca").textContent).toBe("= 1.400,5");
+});
+
+test.each([["1.400,5 kg", "1400.5"], ["1,400.50", "1400.5"], ["1 400,5", "1400.5"], ["1.400,5\t", "1400.5"], ["1.250.000", "1250000"]])(
+  "tempel dari Excel %p", async (teks, baku) => {
+    await pasang(<PegangTeks />);
+    await tulis(q("j"), teks);
+    expect(q("pegang").textContent).toBe(baku);
+  });
+
+test("tulisan yang tidak masuk akal tidak dikirim sebagai angka, dan alasannya tampil", async () => {
+  await pasang(<PegangTeks awal={5} />);
+  await tulis(q("j"), "1.40,5");
+  expect(terkirim.at(-1)).toBe("");
+  expect(q("j").getAttribute("aria-invalid")).toBe("true");
+  expect(q("j-belum-terbaca").textContent).toContain("1.400,5");
+});
+
+test("pecahan tiga angka dikirim sebagai teks yang tidak bisa terbaca ribuan", async () => {
+  await pasang(<PegangTeks />);
+  await ketik(q("j"), "45,125");
+  expect(terkirim.at(-1)).toBe("45.1250");
+  expect(q("j").value).toBe("45,125");
+});
+
+test("nilai dari server tampil berkelompok; selama diisi titiknya dilepas supaya menghapus satu angka tetap ribuan", async () => {
+  await pasang(<PegangTeks awal={1400.5} />);
+  expect(q("j").value).toBe("1.400,5");
+  await act(async () => { q("j").focus(); });
+  expect(q("j").value).toBe("1400,5");
+  expect([q("j").selectionStart, q("j").selectionEnd]).toEqual([0, 6]);   // pindah dengan Tab lalu mengetik = mengganti
+  await tulis(q("j"), "1400");
+  await act(async () => { q("j").blur(); });
+  expect(q("j").value).toBe("1.400");
+  await act(async () => { q("j").focus(); });
+  await tulis(q("j"), q("j").value.slice(0, -1));
+  expect(q("pegang").textContent).toBe("140");
 });
 
 test("di bawah paling sedikit atau di atas paling banyak = bingkai merah", async () => {
