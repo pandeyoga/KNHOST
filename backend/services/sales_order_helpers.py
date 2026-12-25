@@ -130,6 +130,7 @@ ROUNDING_CHOICES = ("exact", "exact_whole", "round_up", "round_down", "exact_cut
 async def assert_roll_rounding(it_in: Any, actor: Dict[str, Any]) -> Dict[str, Any]:
     """W2-REQ-09 — finalisasi genapkan roll wajib pilihan eksplisit; potong roll hanya berizin."""
     from dependencies import has_permission
+    from services.pdf_resolvers import fmt_num   # P1-D — angka pesan bergaya Indonesia (233,37)
     lines = [rl.model_dump() for rl in (it_in.roll_lines or [])]
     rolls = {r["id"]: r for r in await db.inventory_rolls.find(
         {"id": {"$in": [ln["roll_id"] for ln in lines]}},
@@ -145,11 +146,11 @@ async def assert_roll_rounding(it_in: Any, actor: Dict[str, Any]) -> Dict[str, A
     choice = (it_in.rounding_choice or "").strip()
     target = it_in.target_quantity
     if choice and choice not in ROUNDING_CHOICES:
-        raise HTTPException(status_code=422, detail=f"Pilihan genapkan roll tidak dikenal: {choice}")
+        raise HTTPException(status_code=422, detail="Pilihan jumlah roll tidak dikenal. Pilih ulang jumlahnya di layar pesanan.")
     if cut:
         if choice != "exact_cut":
             raise HTTPException(status_code=422, detail=(
-                "Baris memotong roll — pilih eksplisit 'Potong roll (pas)' sebelum finalisasi."))
+                "Barang ini memotong roll. Pilih 'Potong roll (pas)' dulu."))
         if not await has_permission(actor, "order", "exact_cut"):
             from dependencies import denied   # PR-T6 (Z6)
             raise denied([("order", "exact_cut")])
@@ -157,18 +158,20 @@ async def assert_roll_rounding(it_in: Any, actor: Dict[str, Any]) -> Dict[str, A
         delta = round(final - float(target), 2)
         if not choice:
             raise HTTPException(status_code=422, detail=(
-                f"Total roll {final} vs diminta {target} (selisih {delta:+}) — pilih genapkan naik/turun/pas dulu."))
+                f"Jumlah roll yang dipilih {fmt_num(final)}, yang diminta {fmt_num(target)}. Pilih dulu: genapkan ke atas, ke bawah, atau pas."))
         want = ("exact", "exact_whole", "exact_cut") if abs(delta) <= 0.01 else (
             ("round_up",) if delta > 0 else ("round_down", "take_all"))
         if choice not in want:
             raise HTTPException(status_code=422, detail=(
-                f"Pilihan '{choice}' tidak cocok dengan hasil roll (total {final}, diminta {target}, selisih {delta:+})."))
+                f"Cara menggenapkan tidak sesuai dengan roll yang dipilih (jumlah roll {fmt_num(final)}, diminta {fmt_num(target)}). "
+                "Pilih ulang jumlahnya."))
     else:
         target, delta = final, 0.0
     qty = round(float(it_in.base_quantity or it_in.quantity or 0), 2)
     if choice and abs(qty - final) > 0.01:
         raise HTTPException(status_code=422, detail=(
-            f"Qty baris ({qty}) harus mengikuti total roll final ({final}) — qty faktur memakai hasil final."))
+            f"Jumlah barang ini harus sama dengan jumlah roll yang dipilih ({fmt_num(final)}), sekarang {fmt_num(qty)}. "
+            "Untuk mengubahnya, pilih ulang rollnya."))
     return {"target_qty": round(float(target), 2), "final_qty": final, "delta": delta,
             "choice": choice or "explicit_rolls", "roll_count": len(lines), "cut": cut,
             "confirmed_by": actor.get("name", ""), "confirmed_at": now_iso()}
