@@ -133,7 +133,6 @@ def periksa_kekurangan(sumber: str, nama: str) -> List[str]:
 #: (berkas, fungsi) → alasan hasil kunci boleh dibuang: tidak ada isi pesanan yang ditulis dari bacaan sebelum kunci.
 KUNCI_SAJA = {
     ("services/so_cancel_service.py", "_claim_new"): "hanya memasang `cancel_request`; belum adanya permintaan = prasyarat kunci",
-    ("routers/wms.py", "create_outbound_from_order"): "tugas gudang dibuat dari pesanan yang dibaca ulang sesudah kunci",
 }
 
 
