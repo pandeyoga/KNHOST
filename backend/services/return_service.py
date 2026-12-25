@@ -1524,11 +1524,11 @@ async def _lepas_karantina(_ret_doc: Dict[str, Any], n: Dict[str, Any]) -> Dict[
                 wo_note = f" · hapus nilai {rupiah(wo_amount)} tanpa jurnal (mode adaptasi)"
             elif wo_amount > 0.01:
                 je = await gl_service.jurnal_hasil(await gl_service.post_durable(
-                    "inventory_rolls", r["id"], lambda r=r, wo_amount=wo_amount: gl_service.post_inventory_writeoff(
+                    "sales_returns", return_id, lambda r=r, wo_amount=wo_amount: gl_service.post_inventory_writeoff(
                         roll_id=r["id"], entity_id=r.get("owner_entity_id", ""),
                         amount=wo_amount, reason=notes or "scrap retur",
                         label=f"{r.get('roll_no') or r['id']} (retur {ret_number})"),
-                    source_type="inventory_writeoff", source_id=r["id"], field="buang_gl_status", raise_on_fail=True))
+                    source_type="inventory_writeoff", source_id=r["id"], field=f"jurnal_buang.{r['id']}.gl_status", raise_on_fail=True))
                 if je:
                     roll_set["writeoff_je_id"] = je.get("id")
                     roll_set["writeoff_je_number"] = je.get("number")
@@ -2386,10 +2386,10 @@ async def _batal_buang(ret: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]
     for r in n["roll"]:
         rid = r["id"]
         rev_je = {} if r["tanpa_jurnal"] else await gl_service.jurnal_hasil(await gl_service.post_durable(
-            "inventory_rolls", rid, lambda r=r, rid=rid: gl_service.jurnal_pertama(gl_service.reverse_document(
+            "sales_returns", return_id, lambda r=r, rid=rid: gl_service.jurnal_pertama(gl_service.reverse_document(
                 "inventory_writeoff", rid, tanpa_asal=r["tanpa_asal"],
                 reason=reason or "Batalkan write-off (un-scrap) roll retur", actor_name=actor)),
-            source_type=gl_service.jenis_pembalik("inventory_writeoff"), source_id=rid, field="batal_buang_gl_status",
+            source_type=gl_service.jenis_pembalik("inventory_writeoff"), source_id=rid, field=f"jurnal_batal_buang.{rid}.gl_status",
             raise_on_fail=True)) or {}
         qty = round(float(r.get("length_remaining", r.get("length", 0)) or 0), 2)
         # PK-27 (IV-02) — scrap menolkan biaya roll; batal scrap memulihkannya dari biaya yang disimpan saat scrap.
