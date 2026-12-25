@@ -23,7 +23,7 @@ from starlette.responses import Response
 
 import nominal_registry as nreg
 from services import field_visibility as fv
-from services import nama_pemasok, nominal
+from services import nama_pemasok, nominal, samar_berkas
 from services import od_pricing_service as odp
 
 _log = logging.getLogger("redaksi")
@@ -43,6 +43,20 @@ def _ulang(response, body: bytes) -> Response:
     """Respons yang badannya sudah dibaca, dikirim lagi persis sama (header asli dipertahankan)."""
     out = Response(content=body, status_code=response.status_code)
     out.raw_headers = list(response.raw_headers)
+    return out
+
+
+async def _berkas(response, tipe_isi: str, hidden, path: str) -> Response:
+    """G5-D — berkas unduhan dan halaman cetak disamarkan sama dengan layarnya; gagal menyamarkan = berkasnya ditahan."""
+    body = b"".join([chunk async for chunk in response.body_iterator])
+    try:
+        content = await samar_berkas.samarkan(body, tipe_isi, hidden)
+    except Exception:  # noqa: BLE001 — apa pun galatnya, isi asli tidak boleh lolos
+        _log.exception("[redaksi] penyamaran berkas %s gagal — respons ditahan", path)
+        return Response(content=json.dumps({"detail": PESAN_GAGAL}, ensure_ascii=False).encode(), status_code=500, media_type="application/json")
+    out = Response(content=content, status_code=response.status_code)
+    out.raw_headers = [h for h in response.raw_headers if h[0].lower() not in (b"content-length", b"etag")] + [
+        (b"content-length", str(len(content)).encode()), (b"x-kn-fields-hidden", ",".join(sorted(hidden)).encode())]
     return out
 
 
@@ -87,7 +101,10 @@ class RedaksiResponsMiddleware(BaseHTTPMiddleware):
         if not (hidden_attr or od_redact or hidden_nom or hpp or gudang):
             return await call_next(request)
         response = await call_next(request)
-        if "application/json" not in response.headers.get("content-type", ""):
+        tipe_isi = response.headers.get("content-type", "")
+        if "application/json" not in tipe_isi:
+            if hidden_attr and samar_berkas.jenis(tipe_isi) and not path.startswith(samar_berkas.SUDAH_SAMAR):
+                return await _berkas(response, tipe_isi, hidden_attr, path)   # G5-D — unduhan seperti layarnya
             return response
         body = b"".join([chunk async for chunk in response.body_iterator])
         hpp = hpp and nominal.mungkin_ada_hpp(body)

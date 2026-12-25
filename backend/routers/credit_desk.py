@@ -17,6 +17,7 @@ PT selalu lewat konteks (`resolve_requested_entity`, N1). Antrean di mode "Semua
 (hanya-baca, N3); rekening koran dan naskah menuntut satu PT. Logika di `services/credit_desk_service.py` dan
 `services/customer_statement_service.py`.
 """
+import asyncio
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -118,8 +119,9 @@ async def customer_statement_pdf(customer_id: str, request: Request, entity_id: 
     if format == "html":
         return HTMLResponse(content=html)
     from services.pdf_engine import render_pdf
+    from services.samar_berkas import html_terlihat
     try:
-        pdf, _engine = render_pdf(html)
+        pdf, _engine = await asyncio.to_thread(render_pdf, await html_terlihat(html))
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=f"Gagal membuat PDF rekening koran: {exc}") from exc
     nama = f"rekening-koran-{(st['customer'].get('code') or customer_id)}-{st['from']}-{st['to']}.pdf".replace("/", "-")
@@ -165,8 +167,9 @@ async def customer_statement_combined_pdf(customer_id: str, request: Request, en
     if format == "html":
         return HTMLResponse(content=html)
     from services.pdf_engine import render_pdf
+    from services.samar_berkas import html_terlihat
     try:
-        pdf, _engine = render_pdf(html)
+        pdf, _engine = await asyncio.to_thread(render_pdf, await html_terlihat(html))
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=f"Gagal membuat PDF rekening koran: {exc}") from exc
     nama = (f"rekening-koran-gabungan-{(st['customer'].get('code') or customer_id)}-{st['from']}-{st['to']}.pdf"

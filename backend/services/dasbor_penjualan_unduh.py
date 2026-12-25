@@ -396,5 +396,6 @@ async def buat(s: dp.Saringan, format: str, *, butir: str, oleh: str, cakupan: s
         kepala_pt = await pdf_service.get_branding(kop)
         return await asyncio.to_thread(_tulis_excel, s, d, kepala, kepala_pt), nama, XLSX
     from services.pdf_engine import render_pdf
-    isi, _mesin = await asyncio.to_thread(render_pdf, await _html(s, d, kepala, kop))
+    from services.samar_berkas import html_terlihat
+    isi, _mesin = await asyncio.to_thread(render_pdf, await html_terlihat(await _html(s, d, kepala, kop)))
     return isi, nama, "application/pdf"

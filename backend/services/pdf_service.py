@@ -9,6 +9,7 @@ naskah, tempat, tanda tangan, dan tanda air (`PT_LAYER_KEYS`). Token `{{rekening
 (`register_token_provider`).
 """
 from __future__ import annotations
+import asyncio
 import base64
 import copy
 import hashlib
@@ -16,6 +17,7 @@ import io
 import json
 from db import db
 from services.pdf_engine import render_html, render_pdf
+from services.samar_berkas import html_terlihat
 from services.pdf_resolvers import DOC_REGISTRY, DOKUMEN_PELANGGAN, samarkan_kode_pelanggan
 
 # ─── Default template config per dokumen ─────────────────────────────────────
@@ -955,5 +957,5 @@ async def render_document(doc_type: str, source_id: str, entity_id: str | None,
     html = render_html(built["cfg"], built["branding"], built["doc"])
     if fmt == "html":
         return html, "text/html", built
-    pdf, engine = render_pdf(html)
+    pdf, engine = await asyncio.to_thread(render_pdf, await html_terlihat(html))
     return pdf, "application/pdf", built

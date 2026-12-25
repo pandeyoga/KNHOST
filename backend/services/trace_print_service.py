@@ -1,4 +1,5 @@
 """Cetak Jejak Dokumen — seluruh rantai dokumen satu jangkar sebagai satu PDF audit."""
+import asyncio
 from typing import Any, Dict, List, Optional
 
 from core_utils import now_iso
@@ -6,6 +7,7 @@ from services import doc_refs_service as refs
 from services import nama_pemasok
 from services import pdf_service as svc
 from services.pdf_engine import fmt_rp, render_html, render_pdf
+from services.samar_berkas import html_terlihat
 from services.pdf_resolvers import fmt_date
 
 
@@ -81,5 +83,5 @@ async def render_trace(doc_type: str, doc_id: str, depth: Optional[int], printed
     html = render_html(cfg, branding, doc)
     if fmt == "html":
         return html, "text/html", doc
-    pdf, _ = render_pdf(html)
+    pdf, _ = await asyncio.to_thread(render_pdf, await html_terlihat(html))
     return pdf, "application/pdf", doc
