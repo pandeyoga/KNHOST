@@ -33,6 +33,7 @@ from services import dual_control   # KF-T6 — kontrol "harus dua orang" (dulu 
 def _pengaju_harga(doc: Dict[str, Any]) -> List[str]:
     """KF-T6 — pengaju pengajuan harga: `requested_by` menyimpan id akun (field lama), `requested_by_id` bila ada."""
     return [doc.get("requested_by_id") or "", doc.get("requested_by") or ""]
+from services import customer_price_service as cps
 from services import price_approval_service as pas
 from services import price_guard_service as guard
 from services.harga_pesanan import harga_khusus   # G1-I — satu pemeriksaan harga khusus (sen, > 0)
@@ -408,7 +409,11 @@ async def approve_price_approval(approval_id: str, payload: PriceApprovalDecisio
         "decision_notes": (payload.decision_notes or "").strip(),
         "decided_at": now_iso(), "updated_at": now_iso(),
     }
-    updated = await pintu_status.ambil("price_approvals", {"id": approval_id}, {"$set": update}, hanya_dari=doc["status"])
+    # F1b — pengajuan dari Daftar Harga per Pelanggan: harga langganannya diaktifkan langsung sesudah putusannya (satu keputusan, satu
+    # jejak). P1-C — ditolak bila harga pelanggan itu sudah berubah sejak diajukan, supaya yang lebih baru tidak tertimpa.
+    async with cps.giliran_setuju(doc):
+        updated = await pintu_status.ambil("price_approvals", {"id": approval_id}, {"$set": update}, hanya_dari=doc["status"])
+        side = await pas.after_decision(updated or {}, user, "approved")
     # Override/replace: aturan STANDING yang baru disetujui menggantikan (supersede)
     # aturan approved lain untuk (entity, customer, product) yang sama → yang terbaru menang.
     superseded = 0
@@ -469,9 +474,6 @@ async def approve_price_approval(approval_id: str, payload: PriceApprovalDecisio
         "requested_price": doc.get("requested_price"), "approved_by": user.get("name", ""),
         "superseded_count": superseded,
     })
-    # F1b — efek lanjutan: bila pengajuan ini berasal dari Daftar Harga per Pelanggan,
-    # record harga langganannya diaktifkan sekarang (satu keputusan, satu jejak).
-    side = await pas.after_decision(updated or {}, user, "approved")
     out = _decorate(safe_doc(updated))
     if side:
         out["customer_price_effect"] = side

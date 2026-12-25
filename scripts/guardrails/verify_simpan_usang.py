@@ -93,7 +93,11 @@ WAJIB: Dict[str, Tuple[str, ...]] = {
     "routers/config.py::clear_value_layer": ("_satu_penyimpan", "_tolak_usang"),
     "services/po_amendment_service.py::amend_po": ("_tolak_layar_usang", "_tolak_tanpa_penanda"),
     "services/pricelist_service.py::create_price": ("periksa_berlaku",),
-    "services/customer_price_service.py::create_price": ("kunci_pesanan", "periksa_berlaku"),
+    "services/customer_price_service.py::_giliran": ("kunci_pesanan",),
+    "services/customer_price_service.py::create_price": ("_giliran", "_sudah_diajukan", "periksa_berlaku"),
+    "services/customer_price_service.py::patch_price": ("_giliran",),
+    "services/customer_price_service.py::giliran_setuju": ("_giliran", "_harga_berubah"),
+    "routers/price_approvals.py::approve_price_approval": ("giliran_setuju",),
 }
 
 

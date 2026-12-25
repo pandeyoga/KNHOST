@@ -50,6 +50,7 @@ export default function ImportCustomerPriceModal({ customer, entityId, onClose, 
   };
 
   const ringkas = result && [`${result.applied} harga langsung berlaku`, result.pending > 0 && `${result.pending} menunggu persetujuan`,
+    result.sudah_diajukan > 0 && `${result.sudah_diajukan} sudah diajukan sebelumnya`,
     result.tidak_berubah > 0 && `${result.tidak_berubah} tidak berubah`, result.skipped > 0 && `${result.skipped} dilewati`].filter(Boolean).join(", ");
 
   return (

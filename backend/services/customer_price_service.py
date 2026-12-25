@@ -24,6 +24,7 @@ Koleksi: `customer_prices` (prefix `cpr_`) — SCOPED via `entity_id`.
   {id, entity_id, customer_id, customer_name, product_id, sku, product_name,
    sell_price (per base unit), currency, valid_from, valid_until, is_listed,
    status (active|pending_approval|rejected|inactive), price_approval_id, guard,
+   harga_saat_diajukan ({id, sell_price} harga pelanggan yang berlaku saat pengajuannya dibuat; {} = belum ada),
    note, created_by, created_at, updated_at}
 
 Helper tanggal/status SENGAJA dipakai ulang dari `pricelist_service` supaya aturan
@@ -31,11 +32,12 @@ Helper tanggal/status SENGAJA dipakai ulang dari `pricelist_service` supaya atur
 """
 import csv
 import io
+from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 
-from core_utils import new_id, now_iso, safe_doc
+from core_utils import new_id, now_iso, rupiah, safe_doc
 from db import db
 from services import pintu_status, simpan_usang
 from services import price_approval_service as pas
@@ -234,12 +236,72 @@ def _actor_of(actor: Any) -> Dict[str, Any]:
     return {"id": "", "name": str(actor or "")}
 
 
-async def create_price(data: Dict[str, Any], entity_id: str, actor: Any, *, dilihat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Tetapkan harga langganan. Bila di bawah batas bawah → menunggu persetujuan. `dilihat` = harga pelanggan yang tampil saat
-    layarnya dibuka (P1-C): sudah diganti orang lain → 409. Satu penetap per pelanggan dan barang."""
+def _giliran(entity_id: str, customer_id: str, product_id: str, aksi: str):
+    """Satu orang pada satu waktu yang menetapkan, mengubah, atau menyetujui harga satu barang untuk satu pelanggan."""
     from services.kunci_pesanan import kunci_pesanan
+    return kunci_pesanan(f"harga-pelanggan:{entity_id}:{customer_id}:{product_id}", aksi, sebutan="Harga pelanggan ini")
+
+
+async def _harga_berubah(rec: Dict[str, Any]) -> Optional[Tuple[Optional[float], Dict[str, Any]]]:
+    """P1-C (R2-5) — seseorang mengganti, mengubah, atau menonaktifkan harga pelanggan yang berlaku sesudah pengajuan `rec` dibuat →
+    (harga saat diajukan, catatan yang berlaku sekarang atau `{}`); selain itu None. Harga yang habis masa berlakunya sendiri atau
+    yang sudah dijadwalkan sebelum pengajuan dibuat bukan perubahan: pengajunya sudah tahu."""
+    milik = (rec.get("entity_id") or "", rec.get("customer_id") or "", [rec.get("product_id")])
+    kini = (await _customer_candidates(*milik, now_iso())).get(rec.get("product_id")) or {}
+    sesudah = (kini.get("approved_at") or kini.get("created_at") or "") > (rec.get("created_at") or "")
+    awal = rec.get("harga_saat_diajukan")
+    if awal is None:   # pengajuan dari sebelum isian ini ada: harga yang ditutup oleh harga sekarang
+        awal = kini if not sesudah else await db[COLL].find_one(
+            {"entity_id": milik[0], "customer_id": milik[1], "product_id": rec.get("product_id"), "status": STATUS_ACTIVE,
+             "id": {"$ne": kini["id"]}, "valid_until": kini.get("valid_from")}, {"_id": 0}, sort=[("created_at", -1)]) or {}
+    lama = awal.get("sell_price")
+    if kini:
+        berubah = (sesudah or kini["id"] == awal.get("id")) and not simpan_usang.sama(kini.get("sell_price"), lama)
+    else:
+        berubah = bool(awal.get("id")) and (await get_record(awal["id"]) or {}).get("status") != STATUS_ACTIVE
+    return (lama, kini) if berubah else None
+
+
+@asynccontextmanager
+async def giliran_setuju(approval: Dict[str, Any]):
+    """P1-C (R2-5) — selama harga pelanggan disetujui: tidak ada yang mengganti harganya di sela-sela, dan pengajuan yang dibuat dari
+    harga yang sudah berubah ditolak (409) menyebut harga dulu dan sekarang. Persetujuan harga lain lewat begitu saja."""
+    cp_id = (approval or {}).get("customer_price_id") or ""
+    rec = await get_record(cp_id) if cp_id else None
+    if not rec or rec.get("status") != STATUS_PENDING:
+        yield
+        return
+    async with _giliran(rec.get("entity_id", ""), rec.get("customer_id", ""), rec.get("product_id", ""), "menyetujui harga"):
+        basi = await _harga_berubah(rec)
+        if basi:
+            lama, kini = basi
+            dulu = f"dulu {rupiah(lama)}" if lama is not None else "dulu belum ada harga pelanggan"
+            skrg = f"sekarang {rupiah(kini['sell_price'])}" if kini else "sekarang tidak ada harga pelanggan lagi"
+            raise HTTPException(status_code=409, detail=(
+                f"Harga {rec.get('product_name')} untuk {rec.get('customer_name')} sudah berubah sejak pengajuan ini dibuat: {dulu}, {skrg}. "
+                f"Pengajuan {rupiah(rec.get('sell_price'))} belum disetujui supaya harga yang lebih baru tidak tertimpa. "
+                "Tolak pengajuan ini, lalu ajukan lagi bila masih diperlukan."))
+        yield
+
+
+async def _sudah_diajukan(entity_id: str, customer_id: str, product_id: str, baris: Dict[str, Any]) -> bool:
+    """P1-C (R2-5) — baris impor ini sama persis dengan pengajuan yang masih menunggu dan masih bisa disetujui."""
+    from services import impor_master as impor
+    async for r in db[COLL].find({"entity_id": entity_id, "customer_id": customer_id, "product_id": product_id, "status": STATUS_PENDING}, {"_id": 0}):
+        if not impor.ubahan_harga(r, baris) and await pas.pending_for_customer_price(r["id"]) and not await _harga_berubah(r):
+            return True
+    return False
+
+
+async def create_price(data: Dict[str, Any], entity_id: str, actor: Any, *, dilihat: Optional[Dict[str, Any]] = None,
+                       baris: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Tetapkan harga langganan. Bila di bawah batas bawah → menunggu persetujuan. `dilihat` = harga pelanggan yang tampil saat
+    layarnya dibuka (P1-C): sudah diganti orang lain → 409. Satu penetap per pelanggan dan barang. `baris` = baris berkas impor:
+    sama persis dengan pengajuan yang menunggu → tidak diajukan lagi (`{"sudah_diajukan": True}`)."""
     cid, pid = (data.get("customer_id") or "").strip(), (data.get("product_id") or "").strip()
-    async with kunci_pesanan(f"harga-pelanggan:{entity_id}:{cid}:{pid}", "menetapkan harga", sebutan="Harga pelanggan ini"):
+    async with _giliran(entity_id, cid, pid, "menetapkan harga"):
+        if baris is not None and await _sudah_diajukan(entity_id, cid, pid, baris):
+            return {"sudah_diajukan": True}
         if dilihat is not None:
             simpan_usang.periksa_berlaku((await _customer_candidates(entity_id, cid, [pid], now_iso())).get(pid), dilihat)
         return await _tetapkan(data, entity_id, actor)
@@ -284,6 +346,9 @@ async def _tetapkan(data: Dict[str, Any], entity_id: str, actor: Any) -> Dict[st
         "created_by": who.get("name", ""), "created_by_id": who.get("id", ""),
         "created_at": now_iso(), "updated_at": now_iso(),
     }
+    if needs:   # P1-C (R2-5) — pembanding saat disetujui
+        kini = (await _customer_candidates(entity_id, cust["id"], [product["id"]], doc["created_at"])).get(product["id"]) or {}
+        doc["harga_saat_diajukan"] = {k: kini[k] for k in ("id", "sell_price") if k in kini}
     await db[COLL].insert_one(dict(doc))
     if needs:
         appr = await pas.open_for_customer_price(customer_price=doc, customer=cust,
@@ -387,7 +452,8 @@ async def patch_price(price_id: str, data: Dict[str, Any], dilihat: Optional[Dic
                          "summary", "tolerance_pct", "guard_on")}
     upd["updated_at"] = now_iso()
     # P17 COMM-05 — tulis hanya bila status masih sama (hapus bersamaan menang, bukan ditimpa diam-diam)
-    res = await db[COLL].update_one({"id": price_id, "status": rec.get("status"), **simpan_usang.syarat(rec, upd)}, {"$set": upd})
+    async with _giliran(rec.get("entity_id", ""), rec.get("customer_id", ""), rec.get("product_id", ""), "mengubah harga"):
+        res = await db[COLL].update_one({"id": price_id, "status": rec.get("status"), **simpan_usang.syarat(rec, upd)}, {"$set": upd})
     if res.matched_count != 1:
         await simpan_usang.tolak_bila_berubah(await get_record(price_id) or {}, rec, upd)
         raise HTTPException(status_code=409, detail="Harga ini baru saja diubah atau dinonaktifkan pengguna lain. Muat ulang layar.")
@@ -579,7 +645,8 @@ async def import_rows(entity_id: str, customer_id: str, rows: List[Dict[str, Any
     record harga baru (histori tetap utuh, record lama ditutup otomatis).
 
     Baris yang jatuh di bawah batas bawah TIDAK diterapkan diam-diam: ia masuk
-    antrean Persetujuan Harga dan dilaporkan terpisah pada `pending`.
+    antrean Persetujuan Harga dan dilaporkan terpisah pada `pending`. Yang sama persis dengan pengajuan yang masih menunggu
+    tidak diajukan lagi (`sudah_diajukan`).
     """
     await _customer(entity_id, customer_id)
     skus = [str(r.get("sku") or "").strip().upper() for r in rows if r.get("sku")]
@@ -591,7 +658,7 @@ async def import_rows(entity_id: str, customer_id: str, rows: List[Dict[str, Any
     catat = impor.Catatan(impor.LABEL_HARGA, harga="sell_price")
     berjalan = {r["product_id"]: r for r in await list_records({"entity_id": entity_id}, customer_id=customer_id)
                 if r.get("effective_status") == "current"}
-    applied, pending, errors = 0, 0, []
+    applied, pending, sudah, errors = 0, 0, 0, []
     for i, r in enumerate(rows, start=1):
         sku = str(r.get("sku") or "").strip().upper()
         p = by_sku.get(sku)
@@ -609,7 +676,11 @@ async def import_rows(entity_id: str, customer_id: str, rows: List[Dict[str, Any
                                       "valid_from": r.get("valid_from") or "",
                                       "valid_until": r.get("valid_until") or "",
                                       "note": r.get("note") or "impor CSV", **impor.warisan_harga(kini, r)},
-                                     entity_id, actor)
+                                     entity_id, actor, baris=r)
+            if rec.get("sudah_diajukan"):
+                sudah += 1
+                errors.append(f"SKU '{sku}': harga ini sudah diajukan dan masih menunggu persetujuan, jadi tidak diajukan lagi.")
+                continue
             catat.ubah(r.get("baris") or i, sku, p.get("name") or "", kini or {}, ubah)
             if rec.get("approval_required"):
                 pending += 1
@@ -619,6 +690,6 @@ async def import_rows(entity_id: str, customer_id: str, rows: List[Dict[str, Any
                 applied += 1
         except ValueError as exc:
             errors.append(f"Baris {r.get('baris') or i} (SKU '{sku}'): {exc}")
-    return catat.ke({"applied": applied, "pending": pending,
-                     "skipped": len(rows) - applied - pending - catat.tidak_berubah, "errors": errors[:50],
+    return catat.ke({"applied": applied, "pending": pending, "sudah_diajukan": sudah,
+                     "skipped": len(rows) - applied - pending - sudah - catat.tidak_berubah, "errors": errors[:50],
                      "total_rows": len(rows)})
