@@ -57,7 +57,7 @@ STATUSES = ("draft", "confirmed", "shipped", "received", "invoiced", "settled",
             "returned", "disputed", "cancelled")
 STATUS_LABEL = {
     "draft": "Draf",
-    "confirmed": "Dikonfirmasi",
+    "confirmed": "Terkonfirmasi",
     "shipped": "Dikirim",
     "received": "Diterima",
     "invoiced": "Difakturkan",
@@ -626,7 +626,7 @@ async def lanjutkan_pasangan(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Non
     aksi = niat["aksi"]
     if niat.get("return_pair_id"):
         from services import interco_return_service as irs
-        await irs.lanjutkan_setuju(niat["return_pair_id"], oleh)
+        await irs.lanjutkan_retur(niat["return_pair_id"], aksi, oleh)
         return
     async with kunci_pasangan(pair_id, aksi, oleh, niat=niat):
         seller, _ = await _pair_docs(pair_id)
@@ -650,6 +650,9 @@ async def _bereskan_tugas_gudang(coll: str, pasangan: Dict[str, Any], transfer_i
     """Penerbitan tugas gudang yang mati di tengah: tugasnya sudah tersimpan → tautkan; belum → lepas rollnya."""
     from services.roll_service import release_transfer_rolls
     tugas = await db.warehouse_transfers.find_one({"id": transfer_id}, {"_id": 0, "code": 1, "status": 1})
+    if not tugas and coll == "interco_returns":   # P1-A — roll retur ditahan sejak disetujui, bukan sejak tugasnya terbit
+        from services.interco_return_roll_service import tugas_tidak_jadi
+        return await tugas_tidak_jadi(pasangan["return_pair_id"], transfer_id)
     if not tugas:
         await release_transfer_rolls(transfer_id)
         return
@@ -795,22 +798,27 @@ async def _batalkan(pair_id: str, actor: str, reason: str, was_posted: bool) -> 
                                    sides=await _reversal_sides(pair_id, reason))
     # Tugas gudang yang masih menunggu persetujuan wajib ikut batal supaya roll penjual tidak terkunci selamanya.
     # Dibatalkan LEBIH DULU: bila gudang sedang/sudah menyetujuinya, transaksinya tidak jadi dibatalkan.
-    tugas = await db.warehouse_transfers.find_one(
-        {"interco_pair_id": pair_id, "status": {"$nin": ["rejected", "cancelled"]}}, {"_id": 0, "id": 1, "code": 1})
-    if tugas:
-        res = await db.warehouse_transfers.update_one(
-            {"id": tugas["id"], "status": "waiting_approval", "saga_lock": {"$exists": False}},
-            {"$set": {"status": "cancelled", "updated_at": now_iso(),
-                      "rejected_reason": f"Transaksi antar-PT dibatalkan: {reason}"}})
-        if not res.matched_count:
-            raise IntercoConflict(
-                f"Tugas gudang {tugas.get('code')} sedang atau sudah diproses gudang, jadi transaksi ini tidak "
-                "dibatalkan. Muat ulang; bila barangnya sudah pindah, pakai retur.")
+    await tutup_tugas_menunggu({"interco_pair_id": pair_id}, f"Transaksi antar-PT dibatalkan: {reason}",
+                               "jadi transaksi ini tidak dibatalkan. Muat ulang; bila barangnya sudah pindah, pakai retur.")
     await _set_pair_status(pair_id, "cancelled", actor,
                            {"cancelled_at": now_iso(), "cancelled_by": actor, "cancel_reason": reason,
                             # niat jurnal pembalik; terhenti di tengah → tampil di Posting Gagal (`interco_cancel`)
                             **({"gl_status_batal": "pending"} if was_posted else {})})
     return await _tuntaskan_batal(pair_id, actor, reason, berjurnal=was_posted)
+
+
+async def tutup_tugas_menunggu(saring: Dict[str, Any], alasan: str, akibat: str) -> str:
+    """Tutup tugas gudang antar-PT (transaksi atau retur) yang masih menunggu. → kodenya, "" bila tidak ada yang hidup.
+    Sedang atau sudah diproses gudang → 409 dengan `akibat`; rollnya dilepas pemanggil sesudah dokumennya batal."""
+    tugas = await db.warehouse_transfers.find_one({**saring, "status": {"$nin": ["rejected", "cancelled"]}}, {"_id": 0, "id": 1, "code": 1})
+    if not tugas:
+        return ""
+    res = await db.warehouse_transfers.update_one(
+        {"id": tugas["id"], "status": "waiting_approval", "saga_lock": {"$exists": False}},
+        {"$set": {"status": "cancelled", "updated_at": now_iso(), "rejected_reason": alasan}})
+    if not res.matched_count:
+        raise IntercoConflict(f"Tugas gudang {tugas.get('code')} sedang atau sudah diproses gudang, {akibat}")
+    return tugas.get("code") or ""
 
 
 async def _tuntaskan_batal(pair_id: str, actor: str, reason: str, *, berjurnal: bool = True) -> Dict[str, Dict[str, str]]:
@@ -1671,6 +1679,7 @@ async def _apply_refund_rows(doc: Dict[str, Any], actor: str) -> None:
         for _id in ids:
             res = await db[COLL_ICT].find_one_and_update(
                 {"id": _id, "status": {"$nin": ["draft", "cancelled"]}, "refund_ids": {"$ne": sid},
+                 "saga_lock": {"$exists": False},   # P1-A — returnya sedang disetujui atau dibatalkan: nilainya bisa berubah
                  "$expr": {"$lte": [{"$add": [{"$ifNull": ["$refund_paid", 0]}, amt, {"$ifNull": ["$grand_total", 0]}]},
                                     {"$add": [{"$ifNull": ["$returned_amount", 0]}, {"$ifNull": ["$settled_amount", 0]},
                                               EPS]}]}},
@@ -2124,13 +2133,18 @@ async def _link_refs(pair_id: str) -> None:
 async def _reversal_sides(pair_id: str, reason: str) -> List[Any]:
     """Rencana jurnal pembalik (Dr↔Cr ditukar) tiap jurnal pasangan ini yang SUDAH terbit, di buku PT-nya masing-masing.
     Kunci `{pair}:{jenis}:reversal` sama dengan pembalik lama. Statusnya di `gl_status_batal` dokumen sisi itu."""
-    from services.twin_journal import TwinSide
     seller, buyer = await _pair_docs(pair_id)
+    return await sisi_pembalik("interco_transaction", pair_id, COLL_ICT, (("seller", seller), ("cogs", seller), ("buyer", buyer), ("receipt", buyer)),
+                               reason)
+
+
+async def sisi_pembalik(source_type: str, base_id: str, koleksi: str, jenis_dok: Any, reason: str) -> List[Any]:
+    """Jurnal pembalik tiap `{base_id}:{jenis}` yang sudah terbit (transaksi dan retur antar-PT memakai bentuk yang sama)."""
+    from services.twin_journal import TwinSide
     sides: List[Any] = []
-    for jenis, dok in (("seller", seller), ("cogs", seller), ("buyer", buyer), ("receipt", buyer)):
-        src_id = f"{pair_id}:{jenis}"
-        je = await db.journal_entries.find_one(
-            {"source_type": "interco_transaction", "source_id": src_id, "status": "posted"}, {"_id": 0})
+    for jenis, dok in jenis_dok:
+        src_id = f"{base_id}:{jenis}"
+        je = await db.journal_entries.find_one({"source_type": source_type, "source_id": src_id, "status": "posted"}, {"_id": 0})
         if not je:
             continue
         lines = [{"account_code": l["account_code"], "debit": float(l.get("credit") or 0),
@@ -2138,7 +2152,7 @@ async def _reversal_sides(pair_id: str, reason: str) -> List[Any]:
                   "description": f"PEMBALIKAN: {l.get('description', '')}".strip()} for l in je.get("lines", [])]
         sides.append(TwinSide(jenis, je.get("entity_id", ""), lines,
                               f"Pembalikan {je.get('description', '')} — alasan: {reason}", je.get("source_label", ""),
-                              (COLL_ICT, dok["id"]), "_batal", source_id=f"{src_id}:reversal"))
+                              (koleksi, dok["id"]), "_batal", source_id=f"{src_id}:reversal"))
     return sides
 
 
@@ -2219,7 +2233,7 @@ async def pair_journal(pair_id: str) -> Dict[str, Any]:
     return_jes: List[Dict[str, Any]] = []
     seen_rp = {r["return_pair_id"] for r in returns}
     for rp in sorted(seen_rp):
-        for suffix in ("seller", "buyer", "goods_out", "goods_in"):
+        for suffix in ("seller", "buyer", "goods_out", "goods_in", "seller:reversal", "buyer:reversal"):
             je = await db.journal_entries.find_one(
                 {"source_type": "interco_return", "source_id": f"{rp}:{suffix}"},
                 {"_id": 0})

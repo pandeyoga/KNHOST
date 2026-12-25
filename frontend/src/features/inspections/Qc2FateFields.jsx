@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import axios, { API } from "../../services/apiClient";
 import KNSelect from "../../components/KNSelect";
+import DecimalInput from "../../components/DecimalInput";
 import { BelumDiisi } from "./DuaHasil";
 import { CAUSE_LABEL, CUT_TREATMENT_LABEL, FATE_LABEL, MIN_FINDING, PESAN_RENTANG, PESAN_TEMUAN, pesanBatas } from "../sales/returns/qc2Labels";
 
@@ -76,9 +77,9 @@ export default function Qc2FateFields({ value, onChange, actualQty = 0, minta = 
             onValueChange={(x) => set({ cause: x || "" })} options={opsi(CAUSE_LABEL)} /></label>
         {v.fate === "potong" && (<>
           <label className={f}><span className="field-label">Cacat dari, yard</span>
-            <input data-testid="qc2-cut-from" type="number" min="0" step="0.01" className="field text-right tabular-nums" value={v.cut_from} onChange={(e) => set({ cut_from: e.target.value })} /></label>
+            <DecimalInput data-testid="qc2-cut-from" min="0" className="field text-right tabular-nums" value={v.cut_from} onChange={(v) => set({ cut_from: v })} /></label>
           <label className={f}><span className="field-label">Cacat sampai, yard</span>
-            <input data-testid="qc2-cut-to" type="number" min="0" step="0.01" className="field text-right tabular-nums" value={v.cut_to} onChange={(e) => set({ cut_to: e.target.value })} /></label>
+            <DecimalInput data-testid="qc2-cut-to" min="0" className="field text-right tabular-nums" value={v.cut_to} onChange={(v) => set({ cut_to: v })} /></label>
           <label className={`${f} sm:col-span-2`}><span className="field-label">Potongan cacat</span>
             <KNSelect data-testid="qc2-cut-treatment" className="field" searchable={false} value={v.cut_treatment} placeholder="Pilih perlakuan"
               onValueChange={(x) => set({ cut_treatment: x || "" })} options={opsi(CUT_TREATMENT_LABEL)} /></label>

@@ -2,6 +2,7 @@ import KNDatePicker from "@/components/KNDatePicker";
 import MoneyInput from "@/components/MoneyInput";
 import Button from "@/components/Button";
 import ErrorNotice from "@/components/ErrorNotice";
+import DecimalInput from "../../../components/DecimalInput";
 import { formatCurrency } from "../../../utils/formatters";
 import { customerOptionLabel } from "./priceApprovalText";
 
@@ -46,12 +47,11 @@ export function PriceApprovalForm({
         </label>
         <label className="block">
           <span className="field-label">Jumlah paling sedikit</span>
-          <input
-            data-testid="price-approvals-minqty"
-            type="number" min="0" className="field w-full tabular-nums"
+          <DecimalInput
+            data-testid="price-approvals-minqty" min="0" className="field w-full tabular-nums"
             placeholder="0"
             value={form.min_quantity}
-            onChange={(e) => setForm({ ...form, min_quantity: e.target.value })}
+            onChange={(v) => setForm({ ...form, min_quantity: v })}
           />
         </label>
         <label className="block">

@@ -11,11 +11,13 @@ import ProductSelect from "../../components/ProductSelect";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import RowMenu from "../../components/RowMenu";
 import StatusBadge from "../../components/StatusBadge";
+import DecimalInput from "../../components/DecimalInput";
+import MoneyInput from "../../components/MoneyInput";
 import usePagedRows from "../../hooks/usePagedRows";
 import { can } from "../../config/roles";
 import { apiErrorText } from "../../utils/apiError";
-import { formatCurrency, isMasked } from "../../utils/formatters";
-import { angkaKirim, PESAN_TERTUTUP } from "../../utils/isianTertutup";
+import { formatCurrency } from "../../utils/formatters";
+import { angkaKirim } from "../../utils/isianTertutup";
 
 // ── Tombol dari IZIN efektif (PR-T7) — pasangan = `require_permission` di `backend/routers/production.py` ──────────
 // Dulu daftar nama peran tertulis: peran kustom (bahkan berdasar Gudang) tidak pernah mendapat tombol kerja.
@@ -111,7 +113,7 @@ export function BOMFormModal({ bom, onCancel, onSave }) {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label>
             <span className={labelCls}>Biaya olah per unit, Rp (opsional)</span>
-            <input data-testid="bom-overhead-input" type={isMasked(overhead) ? "text" : "number"} readOnly={isMasked(overhead)} title={isMasked(overhead) ? PESAN_TERTUTUP : undefined} min="0" className="field" value={overhead} onChange={(e) => setOverhead(e.target.value)} />
+            <MoneyInput testId="bom-overhead-input" value={overhead} onChange={setOverhead} showPreview={false} />
           </label>
           {bom?.id && (
             <div>
@@ -134,8 +136,8 @@ export function BOMFormModal({ bom, onCancel, onSave }) {
                   <ProductSelect triggerTestId={`bom-component-select-${i}`} value={r.material_product_id}
                     onSelect={(p) => setRow(i, { material_product_id: p.id })} label="Pilih bahan" />
                 </div>
-                <input data-testid={`bom-component-qty-${i}`} type="number" min="0" step="0.01" aria-label="Kebutuhan per unit"
-                  className="field !w-28 shrink-0" value={r.qty_per_unit} onChange={(e) => setRow(i, { qty_per_unit: e.target.value })} placeholder="Jumlah" />
+                <DecimalInput data-testid={`bom-component-qty-${i}`} min="0" aria-label="Kebutuhan per unit"
+                  className="field !w-28 shrink-0" value={r.qty_per_unit} onChange={(v) => setRow(i, { qty_per_unit: v })} placeholder="Jumlah" />
                 <IconButton icon={Trash2} label="Hapus bahan" bahaya testId={`bom-component-remove-${i}`} onClick={() => rmRow(i)} />
               </div>
             ))}

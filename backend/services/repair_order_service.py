@@ -7,8 +7,8 @@ Dikirim (roll kembali ke status semula).
 
 Keputusan pemilik (usulan bawaan §4):
 * P7-K1 — biaya perbaikan **dikapitalisasi** ke nilai persediaan roll hasil (HPP per satuan naik; susut ikut terserap).
-  Jurnal: Dr Persediaan / Cr Hutang usaha (mitra) — tagihan mitra memakai Vendor Bill yang ada; perbaikan internal:
-  Cr Overhead produksi diserap.
+  Jurnal: Dr Persediaan / Cr Belum Ditagih atau Hutang (mitra; tagihannya lahir bersamaan, `repair_tagihan_service`);
+  perbaikan internal: Cr Overhead produksi diserap.
 * P7-K2 — celup ulang **boleh berganti SKU** (warna lain): roll ANAK lahir ber-SKU baru, roll induk ditutup.
 """
 from __future__ import annotations
@@ -364,11 +364,12 @@ async def receive(ro_id: str, data: Dict[str, Any], actor: Dict[str, Any]) -> Di
     if total_cost < 0:
         raise RepairError("Biaya aktual tidak boleh negatif.")
     from services import atomic_claim as _saga, gl_service as gl, niat as _niat
+    from services import repair_tagihan_service as _tagih
     biaya: List[Dict[str, Any]] = []
-    if total_cost > EPS:   # P7-K1 — kapitalisasi biaya: Dr Persediaan / Cr Hutang (mitra) | Overhead diserap (internal)
+    tagihan = await _tagih.rencana(ro, total_cost)   # P1-A (RP1) — ongkos mitra selalu bertagihan
+    if total_cost > EPS:   # P7-K1 — kapitalisasi biaya: Dr Persediaan / Cr Belum Ditagih atau Hutang (mitra) | Overhead diserap (internal)
         await gl.seed_default_coa()
-        credit = gl.ACC_HUTANG if ro.get("partner_type") == "makloon" else gl.ACC_OVERHEAD_APPLIED
-        biaya = gl._balanced_pair(gl.ACC_PERSEDIAAN, credit, total_cost,  # noqa: SLF001
+        biaya = gl._balanced_pair(gl.ACC_PERSEDIAAN, _tagih.akun_lawan(tagihan), total_cost,  # noqa: SLF001
                                   f"Kapitalisasi biaya {_label(ro)}")
         try:   # diperiksa sebelum roll berubah (akun, periode tertutup)
             await gl.preflight_entry(lines=biaya, entity_id=ro["entity_id"], source_type="repair_order")
@@ -382,8 +383,9 @@ async def receive(ro_id: str, data: Dict[str, Any], actor: Dict[str, Any]) -> Di
     token, milik = kunci["saga_lock"]["token"], {"repair_open": ro["id"]}
     n_awal = await db.inventory_rolls.count_documents(milik)
     try:
-        n = {"hasil": await _nilai_hasil(ro, results, total_cost), "biaya": cost, "total": total_cost, "jurnal": biaya, "tanggal": now_iso(),
-             "pelaku": {"name": "", **_niat.pelaku(actor)}}
+        hasil = await _nilai_hasil(ro, results, total_cost)
+        n = {"hasil": hasil, "biaya": cost, "total": total_cost, "jurnal": [*biaya, *await _baris_hilang(ro, hasil, total_cost)], "tagihan": tagihan,
+             "tanggal": now_iso(), "pelaku": {"name": "", **_niat.pelaku(actor)}}
         await _saga.rencanakan("repair_orders", kunci, n)   # G7-T3 — sebelum roll pertama berubah
         return await _terapkan_hasil(kunci, n)
     except Exception as exc:
@@ -417,6 +419,23 @@ async def _nilai_hasil(ro: Dict[str, Any], results: List[Dict[str, Any]], total_
             "grade_before": r.get("grade_before", ""), "grade_after": r["grade_after"], "lot_before": r.get("lot_before", ""), "lot_after": r["lot_after"],
             "cost_allocated": alloc}})
     return out
+
+
+async def _baris_hilang(ro: Dict[str, Any], hasil: List[Dict[str, Any]], total_cost: float) -> List[Dict[str, Any]]:
+    """P1-A — nilai yang tidak lagi punya barang: roll yang rusak total (hasil 0), ditambah ongkosnya bila tidak ada hasil sama sekali.
+    Dihapus dari persediaan di jurnal perbaikannya; dulu nilainya tertinggal di akun persediaan. Diperiksa sebelum roll pertama berubah."""
+    from services import adaptasi_service, gl_service as gl
+    nilai = round(sum(h["baris"]["value_before"] for h in hasil if h["baris"]["qty_out"] <= EPS)
+                  + (total_cost if all(h["baris"]["qty_out"] <= EPS for h in hasil) else 0), 2)
+    if nilai <= EPS or await adaptasi_service.mode_aktif(ro["entity_id"]):
+        return []
+    await gl.seed_default_coa()
+    baris = gl._balanced_pair(gl.ACC_WRITEOFF, gl.ACC_PERSEDIAAN, nilai, f"Rusak total di perbaikan {ro['number']}")  # noqa: SLF001
+    try:
+        await gl.preflight_entry(lines=baris, entity_id=ro["entity_id"], source_type="repair_order")
+    except ValueError as exc:
+        raise RepairError(str(exc)) from exc
+    return baris
 
 
 async def _susut(roll: Dict[str, Any], r: Dict[str, Any], ro: Dict[str, Any], sekali: bool) -> None:
@@ -461,7 +480,7 @@ async def _ganti_barang(ro: Dict[str, Any], roll: Dict[str, Any], isi: Dict[str,
 async def _terapkan_hasil(lk: Dict[str, Any], n: Dict[str, Any], *, lanjut: bool = False) -> Dict[str, Any]:
     """Langkah tulis `receive` di bawah kunci `lk` menurut rencana `n`: roll hasil, mutasi, jurnal biaya, status selesai. Aman
     diulang: roll yang sudah lepas dari perbaikan ini tinggal dilengkapi mutasi dan roll hasilnya."""
-    from services import gl_service as gl
+    from services import gl_service as gl, repair_tagihan_service as _tagih
     from services.roll_service import rebuild_balance
     from services import roll_hold_service as _rh, roll_state as _rs   # FIX-10 (SSOT-1)
     ro, token, actor = lk, lk["saga_lock"]["token"], n["pelaku"]
@@ -541,7 +560,10 @@ async def _terapkan_hasil(lk: Dict[str, Any], n: Dict[str, Any], *, lanjut: bool
         je = je or await gl._insert_entry(  # noqa: SLF001 — pola posting dokumen operasional (lihat post_landed_cost)
             lines=n["jurnal"],
             description=f"{_label(ro)} · {ro.get('partner_name', '')}", date=n["tanggal"], source_type="repair_order",
-            source_id=ro["id"], entity_id=ro["entity_id"], created_by=actor["name"], source_label=ro["number"])
+            source_id=ro["id"], entity_id=ro["entity_id"], created_by=actor["name"], source_label=ro["number"],
+            ref=_tagih.ref_jurnal(ro, n.get("tagihan")))
+    # P1-A (RP1) — rencana dari sebelum aturan ini tidak punya tagihan: dokumennya tampil di daftar "perlu tagihan"
+    kolom_tagihan = await _tagih.terbitkan(ro, n["tagihan"], total_cost, n["tanggal"], actor["name"]) if n.get("tagihan") else {}
     total_shrink = round(sum(r["shrink"] for r in results), 2)
     sum_out = round(sum(r["qty_out"] for r in results), 2)
     await hak_roll.sesudah_fakta({"product_id": p, "owner_entity_id": o} for p, _, o in segs)   # bisa dipakai lagi
@@ -549,7 +571,7 @@ async def _terapkan_hasil(lk: Dict[str, Any], n: Dict[str, Any], *, lanjut: bool
                       f"Diterima · hasil {sum_out} (susut {total_shrink}) · biaya {rupiah(total_cost)} dikapitalisasi",
                       {"lines": results, "received_at": now_iso(), "received_by": actor["name"],
                        "actual_cost": total_cost, "cost": n["biaya"], "total_shrink": total_shrink,
-                       "journal_id": (je or {}).get("id", ""), "journal_number": (je or {}).get("number", "")},
+                       "journal_id": (je or {}).get("id", ""), "journal_number": (je or {}).get("number", ""), **kolom_tagihan},
                       "sent", token)
     from services import gate_txn_service as _gt   # PREP-D2 (K-RFID-10) — hasil diterima → sesi gate perbaikan dinilai
     await _gt.safe_close("repair_order", ro["id"], ("out", "in"), "repair_received")
@@ -558,8 +580,11 @@ async def _terapkan_hasil(lk: Dict[str, Any], n: Dict[str, Any], *, lanjut: bool
 
 async def _list_query(entity_ids: List[str], status: str = "", q: str = "", cakupan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """`cakupan` (G3-A) — saringan jadi dari `entity_scope.cakupan_daftar` menggantikan daftar PT."""
+    from services import repair_tagihan_service as _tagih
     query: Dict[str, Any] = dict(cakupan) if cakupan else {"entity_id": {"$in": entity_ids}}
-    if status:
+    if status == _tagih.PERLU_TAGIHAN:
+        query.update(_tagih.Q_PERLU_TAGIHAN)
+    elif status:
         query["status"] = status
     if q.strip():
         # FIX-7 (B3b matriks B.2 "regex tanpa escape") — kata kunci dicari apa adanya (karakter khusus di-escape);
@@ -586,6 +611,8 @@ async def status_counts(entity_ids: List[str], cakupan: Optional[Dict[str, Any]]
     async for g in db.repair_orders.aggregate([{"$match": await _list_query(entity_ids, cakupan=cakupan)},
                                                {"$group": {"_id": "$status", "n": {"$sum": 1}}}]):
         out[g["_id"]] = int(g["n"])
+    from services.repair_tagihan_service import PERLU_TAGIHAN
+    out[PERLU_TAGIHAN] = await db.repair_orders.count_documents(await _list_query(entity_ids, PERLU_TAGIHAN, cakupan=cakupan))
     return out
 
 

@@ -7,6 +7,7 @@ import Button from "../../components/Button";
 import FormModal from "../../components/FormModal";
 import { apiErrorText } from "../../utils/apiError";
 import { formatDateTime } from "../../utils/formatters";
+import { useSaatBuka } from "../../hooks/useSaatBuka";
 import { PenLine, CheckCircle2, ExternalLink } from "lucide-react";
 
 function SignaturePad({ onChange }) {
@@ -85,13 +86,12 @@ export default function ESignModal({ open, onClose, doc, currentUser, onSigned }
   const [err, setErr] = useState("");
   const [copied, setCopied] = useState(false);
 
-  useEffect(() => {
-    if (open) {
-      setStep("form"); setSignerName(currentUser?.name || ""); setSignerRole("");
-      setSignerContact(""); setSignature(""); setOtp(""); setReqInfo(null); setResult(null);
-      setErr(""); setCopied(false);
-    }
-  }, [open, currentUser]);
+  // P1-D (X2-A W-1) — diisi sekali saat dibuka, bukan setiap induknya digambar ulang.
+  useSaatBuka(open && `${doc?.doc_type || ""}:${doc?.source_id || ""}`, () => {
+    setStep("form"); setSignerName(currentUser?.name || ""); setSignerRole("");
+    setSignerContact(""); setSignature(""); setOtp(""); setReqInfo(null); setResult(null);
+    setErr(""); setCopied(false);
+  });
 
   const sendOtp = useCallback(async () => {
     setErr("");

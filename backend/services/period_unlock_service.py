@@ -189,6 +189,14 @@ async def request_unlock(*, period_type: str, period_key: str, entity_id: str,
     return safe_doc(doc)
 
 
+async def cara_membuka(entity_id: str) -> str:
+    """P1-A (C2) — satu kalimat "bagaimana membukanya", mengikuti jumlah penyetuju di Pengaturan PT itu."""
+    from services import dual_control as _dc
+    dua = await _dc.butuh_orang_kedua("buka_periode", entity_id)
+    return ("Ajukan di Keuangan › Buka Periode, lalu disetujui "
+            + ("orang lain (bukan pengusulnya)." if dua else "yang berwenang."))
+
+
 def _sudah(rec: Dict[str, Any]) -> str:
     kata = {"approved": "disetujui", "rejected": "ditolak"}.get(rec.get("status"), "ditutup kembali")
     oleh = {"disetujui": rec.get("approved_by"), "ditolak": rec.get("rejected_by")}.get(kata)

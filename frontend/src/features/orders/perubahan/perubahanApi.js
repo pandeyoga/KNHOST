@@ -34,7 +34,7 @@ export function buktiOf(amd) {
   };
 }
 
-export const angka = (v) => (v === "" || v === null || v === undefined || isMasked(v) ? null : parseDecimal(String(v)));
+export const angka = (v) => (v === "" || v === null || v === undefined || isMasked(v) ? null : parseDecimal(v));
 const beda = (baru, lama) => baru !== null && !Number.isNaN(baru) && Math.abs(baru - (Number(lama) || 0)) > 0.0001;
 
 /** Isian satu baris → bentuk server; null bila tidak ada yang diubah. */

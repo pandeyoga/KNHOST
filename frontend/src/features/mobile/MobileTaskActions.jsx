@@ -7,14 +7,16 @@ import useReceivingUom from "../../hooks/useReceivingUom";
 import useDomainEnums from "../../hooks/useDomainEnums";
 import { offlinePost } from "../../utils/offlineQueue";
 import { belumPasti } from "../../utils/intentKeys";
-import { parseDecimal } from "../../utils/decimalInput";
+import { parseDecimal, tampilAngka, teksBaku } from "../../utils/decimalInput";
 import KNSelect from "../../components/KNSelect";
 import BinSelect from "../../components/BinSelect";
+import DecimalInput from "../../components/DecimalInput";
 import ReceiveUomPanel from "../wms/inbound/ReceiveUomPanel";
 import GRCatchWeightModal from "../wms/inbound/GRCatchWeightModal";
 import InspectionRequestToggle from "../wms/inbound/InspectionRequestToggle";
 import PickListPanel from "../wms/PickListPanel";
 import { CetakUlangButton } from "../rfid/CetakUlangDialog";
+import { formatQty } from "../../utils/formatters";
 
 export { printSampleLabel, printInboundRollLabels, reprintRollLabel };
 
@@ -63,7 +65,7 @@ export function InboundActions({ task, onDone, onCompleted }) {
     return run(async () => {
       const body = { product_id: task.product_id, doc_uom: f.doc_uom || uom.options?.task_uom || "", doc_qty: f.doc_qty,
         batch: f.batch, lot: f.lot, dye_lot: f.dye_lot, grade: f.grade, roll_id: f.roll_id, bin_id: f.bin_id };
-      const r = await offlinePost(`${API}/inbound/tasks/${task.id}/scan-receive`, body, { label: `Terima ${task.product_name || task.sku || "tugas"} ${f.doc_qty} ${body.doc_uom}`, idempotencyKey: intent.current })
+      const r = await offlinePost(`${API}/inbound/tasks/${task.id}/scan-receive`, body, { label: `Terima ${task.product_name || task.sku || "tugas"} ${formatQty(f.doc_qty)} ${body.doc_uom}`, idempotencyKey: intent.current })
         // ditolak pasti → percobaan berikutnya niat baru (kunci lama hanya memutar ulang penolakannya)
         .catch((e) => { if (!belumPasti(e)) intent.current = null; throw e; });
       setF((p) => ({ ...EMPTY_RECEIVE, doc_uom: p.doc_uom })); intent.current = null;
@@ -175,7 +177,7 @@ export function OutboundActions({ task, onDone, currentUser }) {
   const run = async (fn, ok) => { setBusy(true); setMsg(null); try { const r = await fn(); setMsg(r?.queued ? { ok: true, text: "Offline — tersimpan di HP, akan dikirim saat sinyal kembali (tanpa dobel)." } : { ok: true, text: ok }); setCode(""); setQty(""); setReason(""); if (!r?.queued) onDone?.(); } catch (e) { setMsg({ ok: false, text: errText(e, "Gagal.") }); } finally { setBusy(false); } };
   const pick = () => run(() => offlinePost(`${API}/outbound/tasks/${task.id}/scan-pick`, null, {
     params: emergency ? { actual_qty: parseDecimal(qty) || 0, reason } : { roll_id: code.trim() },
-    label: emergency ? `Ambil darurat ${task.product_name || task.sku || "tugas"} ${qty}` : `Ambil roll ${code.trim()}` }),
+    label: emergency ? `Ambil darurat ${task.product_name || task.sku || "tugas"} ${tampilAngka(qty)}` : `Ambil roll ${code.trim()}` }),
   "Roll diambil. Lanjut pindai roll berikutnya atau Berangkatkan.");
   const dispatch = () => run(() => offlinePost(`${API}/outbound/tasks/${task.id}/dispatch`, null, { label: `Berangkatkan ${task.order_number || "tugas"}` }), "Diberangkatkan — surat jalan dibuat.");
   const picked = Number(task.picked_qty || 0); const shipped = Number(task.shipped_qty || 0); const total = Number(task.quantity || 0);
@@ -202,7 +204,7 @@ export function OutboundActions({ task, onDone, currentUser }) {
           ) : (
             <div className="rounded-lg border border-kn-field-border bg-kn-warning-soft p-2 space-y-2" data-testid={`mw-pick-emergency-${task.id}`}>
               <div className="text-fs-14 text-kn-warning-text">Jalur darurat (izin supervisor): qty tanpa pindai roll — tercatat beserta alasan.</div>
-              <input type="text" inputMode="decimal" className="kn-input-touch" value={qty} placeholder={`Hitung ambil (${task.unit || "qty"})`} onChange={(e) => setQty(e.target.value)} data-testid={`mw-pick-qty-${task.id}`} />
+              <DecimalInput className="kn-input-touch" value={qty} placeholder={`Hitung ambil (${task.unit || "qty"})`} onChange={setQty} data-testid={`mw-pick-qty-${task.id}`} />
               <input className="kn-input-touch" value={reason} placeholder="Alasan (min. 5 huruf), mis. label rusak & scanner mati" onChange={(e) => setReason(e.target.value)} data-testid={`mw-pick-reason-${task.id}`} />
               <button className="primary-button btn-touch w-full" disabled={busy || !(parseDecimal(qty) > 0) || !reasonOk} onClick={pick} data-testid={`mw-pick-emergency-btn-${task.id}`}>Ambil (darurat)</button>
             </div>
@@ -222,14 +224,14 @@ export function OutboundActions({ task, onDone, currentUser }) {
 }
 
 export function SampleCutActions({ task, onCut, onDone }) {
-  const [epc, setEpc] = useState(""); const [reason, setReason] = useState(""); const [length, setLength] = useState(String(task.quantity ?? ""));
+  const [epc, setEpc] = useState(""); const [reason, setReason] = useState(""); const [length, setLength] = useState(teksBaku(task.quantity ?? ""));
   const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false);
   const [antre, setAntre] = useState(false);   // G1-F — potongan sudah tersimpan di antrean HP: jangan sampai antre dua kali
   // Sudah dipotong (picked_qty > 0) → sisa langkahnya identik barang keluar (berangkatkan).
   if (Number(task.picked_qty || 0) > 0 || !["pending", "created", "picking"].includes(task.status)) {
     return (
       <div className="mt-2 space-y-2" data-testid={`mw-sample-actions-${task.id}`}>
-        <div className="text-fs-14 text-kn-success-text font-semibold">Dipotong dari {task.parent_roll_no} → {task.child_roll_no} · {task.picked_qty} {task.unit}</div>
+        <div className="text-fs-14 text-kn-success-text font-semibold">Dipotong dari {task.parent_roll_no} → {task.child_roll_no} · {formatQty(task.picked_qty)} {task.unit}</div>
         <OutboundActions task={task} onDone={onDone} />
       </div>
     );
@@ -237,7 +239,7 @@ export function SampleCutActions({ task, onCut, onDone }) {
   const cut = async (useSuggested) => {
     setBusy(true); setMsg(null);
     try {
-      const body = useSuggested ? { roll_id: task.suggested_roll_id, actual_length: parseFloat(length) || undefined } : { epc, actual_length: parseFloat(length) || undefined, reason };
+      const body = useSuggested ? { roll_id: task.suggested_roll_id, actual_length: parseDecimal(length) || undefined } : { epc, actual_length: parseDecimal(length) || undefined, reason };
       const r = await offlinePost(`${API}/outbound/tasks/${task.id}/cut-sample`, body, { label: `Potong sample ${task.order_number || "tugas"}` });
       if (r.queued) { setAntre(true); setMsg({ ok: true, text: "Offline — potongan tersimpan di HP; label bisa dicetak setelah sinkron." }); return; }
       // Hasil + tombol cetak diangkat ke induk (TaskList) supaya tetap tampil setelah kartu tugas hilang dari daftar.
@@ -246,9 +248,9 @@ export function SampleCutActions({ task, onCut, onDone }) {
   };
   return (
     <div className="mt-2 space-y-2" data-testid={`mw-sample-actions-${task.id}`}>
-      <div className="kn-hp-info">Untuk {task.customer_name} · diminta {task.quantity} {task.unit} · saran FIFO: <b>{task.suggested_roll_no || "tidak ada"}</b></div>
+      <div className="kn-hp-info">Untuk {task.customer_name} · diminta {formatQty(task.quantity)} {task.unit} · saran FIFO: <b>{task.suggested_roll_no || "tidak ada"}</b></div>
       <label className="block kn-hp-support">Panjang aktual dipotong ({task.unit})
-        <input type="number" step="0.1" className="kn-input-touch" value={length} onChange={(e) => setLength(e.target.value)} data-testid={`mw-sample-length-${task.id}`} /></label>
+        <DecimalInput className="kn-input-touch" value={length} onChange={(v) => setLength(v)} data-testid={`mw-sample-length-${task.id}`} /></label>
       {task.suggested_roll_id && <button className="primary-button btn-touch btn-primary-cta w-full" disabled={busy || antre} onClick={() => cut(true)} data-testid={`mw-sample-cut-suggested-${task.id}`}>Potong roll saran ({task.suggested_roll_no})</button>}
       <div className="rounded-lg border p-2 space-y-2">
         <div className="kn-hp-support">Roll lain (pindai EPC / QR atau ketik nomor roll) — wajib alasan bila bukan saran:</div>

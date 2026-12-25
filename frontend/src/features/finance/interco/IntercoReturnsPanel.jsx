@@ -12,8 +12,10 @@
  */
 import { useState } from "react";
 import { API } from "../../../services/apiClient";
-import { formatCurrency, formatQty } from "../../../utils/formatters";
-import { fmtDate, RETURN_STATUS_LABEL, RETURN_STATUS_LOOK } from "./intercoApi";
+import { formatCurrency, formatQty, formatDecimal } from "../../../utils/formatters";
+import { tutupBilaBerhasil } from "../../../utils/tutupBilaBerhasil";
+import { fmtDate, perluTugasGudang, RETURN_STATUS_LABEL, RETURN_STATUS_LOOK } from "./intercoApi";
+import IntercoReturnRollsModal from "./IntercoReturnRollsModal";
 import ReturnChainPanel from "../../sales/ReturnChainPanel";
 import ReturnRollsPanel from "../../sales/ReturnRollsPanel";
 import ConfirmModal from "../../../components/ConfirmModal";
@@ -31,8 +33,11 @@ const toPanelItems = (r) => (r.items || []).map((it) => ({
 
 const PERAN = { returner: "Mengembalikan", receiver: "Menerima kembali" };
 const selisihBarang = (r) => r.status === "completed" && Math.abs(Number(r.goods_value_gap || 0)) > 0.01;
-const barangFisik = (r) => (r.warehouse_transfer_code
-  ? `${r.warehouse_transfer_code}, ${r.warehouse_transfer_status === "completed" ? "sudah kembali" : "menunggu gudang"}` : "Belum dikirim balik");
+const TUGAS = { completed: "sudah kembali", rejected: "ditolak gudang", cancelled: "ditutup" };
+const barangFisik = (r) => [
+  r.warehouse_transfer_code && `${r.warehouse_transfer_code}, ${TUGAS[r.warehouse_transfer_status] || "menunggu gudang"}`,
+  perluTugasGudang(r) && (r.tahanan_transfer_id ? "Roll ditahan, belum dikirim balik" : "Roll belum ditahan, belum dikirim balik"),
+].filter(Boolean).join(". ") || (r.status === "cancelled" ? "Tidak jadi dikirim balik" : "Belum dikirim balik");
 const StatusRetur = ({ r }) => <StatusBadge {...RETURN_STATUS_LOOK[r.status]} label={RETURN_STATUS_LABEL[r.status] || "Lainnya"} />;
 
 const KOLOM = [
@@ -43,15 +48,16 @@ const KOLOM = [
     <>{formatCurrency(r.grand_total)}{selisihBarang(r) && <span className="block text-fs-12 font-normal text-kn-warning-text">nilai barang berbeda</span>}</>
   ) },
   { key: "status", header: "Status", mobile: "badge", render: (r) => <StatusRetur r={r} /> },
-  { key: "fisik", header: "Barang fisik", wrap: true, render: (r) => <span className={r.status === "approved" && r.warehouse_transfer_id && r.warehouse_transfer_status !== "completed" ? "text-kn-warning-text" : ""}>{barangFisik(r)}</span> },
+  { key: "fisik", header: "Barang fisik", wrap: true, render: (r) => <span className={r.status === "approved" ? "text-kn-warning-text" : ""}>{barangFisik(r)}</span> },
 ];
 
-export default function IntercoReturnsPanel({ rows, canWrite, canDecideRolls, activeEntityId, onApprove, onTask, onCancel, onChanged,
-  focusId = "", loading = false }) {
+export default function IntercoReturnsPanel({ rows, canWrite, canDecideRolls, canCancelApproved = false, canChangeRolls = false, activeEntityId, onApprove, onTask, onCancel, onChanged,
+  onRollsChanged, focusId = "", loading = false }) {
   const [buka, setBuka] = useState("");
   const [askCancel, setAskCancel] = useState(null);
+  const [gantiRoll, setGantiRoll] = useState(null);
   const rinci = rows.find((x) => x.id === buka);
-  const aksi = (r) => {
+  const aksi = (r, rinci = false) => {   // baris daftar: satu aksi; Batalkan dan Ganti roll retur yang disetujui ada di rinciannya
     if (r.role !== "returner") return null;
     if (r.status === "draft") return (
       <span className="inline-flex flex-wrap items-center gap-1.5">
@@ -59,8 +65,13 @@ export default function IntercoReturnsPanel({ rows, canWrite, canDecideRolls, ac
         <Button kecil title="Pembuat retur tidak bisa menyetujuinya sendiri" testId={`interco-ret-approve-${r.id}`} onClick={() => onApprove?.(r)}>Setujui</Button>
       </span>
     );
-    if (r.status === "approved" && !r.warehouse_transfer_id) return (
-      <Button kecil title="Kirim barangnya kembali lewat gudang" testId={`interco-ret-task-${r.id}`} onClick={() => onTask?.(r)}>Buat tugas gudang</Button>
+    if (r.status === "approved") return (   // P1-A — barangnya belum berangkat: masih bisa dibatalkan atau diganti rollnya
+      <span className="inline-flex flex-wrap items-center gap-1.5">
+        {rinci && canCancelApproved && !(r.mandatory_accept && activeEntityId === r.seller_entity_id) && (
+          <Button kecil jenis="teks" testId={`interco-ret-cancel-${r.id}`} onClick={() => setAskCancel(r)}>Batalkan</Button>)}
+        {rinci && canChangeRolls && <Button kecil jenis="teks" testId={`interco-ret-ganti-${r.id}`} onClick={() => setGantiRoll(r)}>Ganti roll</Button>}
+        {perluTugasGudang(r) && <Button kecil title="Kirim barangnya kembali lewat gudang" testId={`interco-ret-task-${r.id}`} onClick={() => onTask?.(r)}>Buat tugas gudang</Button>}
+      </span>
     );
     return null;
   };
@@ -75,15 +86,15 @@ export default function IntercoReturnsPanel({ rows, canWrite, canDecideRolls, ac
 
       <ResponsiveTable testId="interco-returns-table" what="retur antar-PT" loading={loading} rows={rows} rowTestId={(r) => `interco-ret-${r.id}`} activeKey={focusId || undefined}
         empty="Belum ada retur antar-PT. Retur dibuat dari Transaksi Antar-PT, tombol Retur pada transaksi yang barangnya sudah berpindah."
-        columns={KOLOM} onRowClick={(r) => setBuka(r.id)} actions={canWrite ? aksi : undefined} />
+        columns={KOLOM} onRowClick={(r) => setBuka(r.id)} actions={canWrite ? (r) => aksi(r) : undefined} />
 
       <DetailPopup open={!!rinci} onClose={() => setBuka("")} testId="interco-ret-rincian" maxWidth="max-w-4xl" title={rinci?.number || ""}
-        subtitle={rinci ? `Atas transaksi ${rinci.origin_number}, ${fmtDate(rinci.doc_date)}` : ""} badges={rinci && <StatusRetur r={rinci} />} footer={rinci && canWrite ? aksi(rinci) : null}>
+        subtitle={rinci ? `Atas transaksi ${rinci.origin_number}, ${fmtDate(rinci.doc_date)}` : ""} badges={rinci && <StatusRetur r={rinci} />} footer={rinci && canWrite ? aksi(rinci, true) : null}>
         {rinci && (
           <div className="space-y-4">
             <dl className="grid grid-cols-1 gap-3 text-fs-14 sm:grid-cols-2">
               <div><dt className="field-label">Dokumen pasangan</dt><dd>{rinci.counterpart_number || "—"}</dd></div>
-              <div><dt className="field-label">Nilai retur</dt><dd className="tabular-nums">{formatCurrency(rinci.grand_total)}{rinci.tax_apply ? `, termasuk PPN ${rinci.tax_rate}%` : ""}</dd></div>
+              <div><dt className="field-label">Nilai retur</dt><dd className="tabular-nums">{formatCurrency(rinci.grand_total)}{rinci.tax_apply ? `, termasuk PPN ${formatDecimal(rinci.tax_rate)}%` : ""}</dd></div>
               {rinci.reason && <div><dt className="field-label">Alasan</dt><dd>{rinci.reason}</dd></div>}
               {/* E9.6: sambungan ke retur pelanggan yang memicu retur ini. */}
               {rinci.source_sales_return_number && <div data-testid={`interco-ret-source-sr-${rinci.id}`}><dt className="field-label">Dari retur pelanggan</dt><dd>{rinci.source_sales_return_number}</dd></div>}
@@ -115,18 +126,22 @@ export default function IntercoReturnsPanel({ rows, canWrite, canDecideRolls, ac
 
       <ConfirmModal
         open={!!askCancel}
-        title={`Batalkan draf retur ${askCancel?.number || ""}`}
-        message="Hanya draf yang bisa dibatalkan — retur yang sudah disetujui jurnalnya sudah hidup di dua buku."
+        title={`Batalkan ${askCancel?.status === "approved" ? "retur" : "draf retur"} ${askCancel?.number || ""}`}
+        message={askCancel?.status === "approved"
+          ? `Jurnal retur dibalik di buku kedua PT, rollnya kembali tersedia di PT pembeli${perluTugasGudang(askCancel) ? "" : `, dan tugas gudang ${askCancel.warehouse_transfer_code} ditutup`}.`
+          : "Drafnya belum berjurnal. Barangnya tetap di PT pembeli."}
         confirmLabel="Batalkan Retur"
         danger
         withReason
         reasonMinLength={5}
         reasonLabel="Alasan pembatalan"
         reasonPlaceholder="Alasan pembatalan (minimal 5 huruf)"
-        onConfirm={async (reason) => { await onCancel?.(askCancel, (reason || "").trim()); setAskCancel(null); }}
+        onConfirm={(reason) => tutupBilaBerhasil(() => onCancel?.(askCancel, (reason || "").trim()), () => setAskCancel(null))}
         onCancel={() => setAskCancel(null)}
         testId="interco-ret-cancel-modal"
       />
+      {gantiRoll && <IntercoReturnRollsModal ret={gantiRoll} onClose={() => setGantiRoll(null)}
+        onDone={(hasil) => { setGantiRoll(null); onRollsChanged?.(gantiRoll, hasil); }} />}
     </div>
   );
 }

@@ -15,15 +15,18 @@ import axios, { API } from "../../services/apiClient";
 import Button, { IconButton } from "../../components/Button";
 import DetailPopup from "../../components/DetailPopup";
 import EntityScopeBanner from "../../components/EntityScopeBanner";
+import DecimalInput from "../../components/DecimalInput";
 import FilterSelect from "../../components/FilterSelect";
 import FormModal from "../../components/FormModal";
 import HelpTip from "../../components/HelpTip";
 import KNSelect from "../../components/KNSelect";
+import MoneyInput from "../../components/MoneyInput";
 import { ListToolbar, SearchInput } from "../../components/ListPageParts";
 import OkNotice from "../../components/OkNotice";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
 import { apiErrorText } from "../../utils/apiError";
+import { parseDecimal } from "../../utils/decimalInput";
 import { entityFullById } from "../../utils/entityLabel";
 import { canCurrent } from "../../config/roles";
 import { useEntityScope } from "../../context/EntityScopeContext";
@@ -80,7 +83,7 @@ export default function PayComponentsView() {
           ...(f.kind === "pendapatan" && f.bucket !== "commission" ? { account_code: f.account_code || "" } : {}) }
           : { name: f.name, sort: Number(f.sort) || 0, account_code: f.account_code || "", taxable: !!f.taxable, is_active: !!f.is_active,
             allowed_run_types: f.allowed_run_types, in_bpjs_base: f.in_bpjs_base, in_overtime_base: f.in_overtime_base, prorate: f.prorate,
-            ...(RATE_CALCS.includes(f.calc) ? { rate: Number(f.rate) } : {}) };
+            ...(RATE_CALCS.includes(f.calc) ? { rate: parseDecimal(f.rate) } : {}) };
         await axios.patch(`${API}/hr/payroll/components/${f.id}`, body);
         setMsg(`Komponen ${f.code} diperbarui.`);
       } else {
@@ -88,7 +91,7 @@ export default function PayComponentsView() {
         const body = { code: f.code, name: f.name, kind: f.kind, calc: f.calc || "masukan", account_code: f.account_code || "",
           taxable: f.kind === "pendapatan" ? !!f.taxable : false, allowed_run_types: rateCalc ? ["regular"] : f.allowed_run_types,
           sort: Number(f.sort) || 300, in_bpjs_base: f.in_bpjs_base, in_overtime_base: f.in_overtime_base, prorate: f.prorate,
-          ...(rateCalc ? { rate: Number(f.rate) } : {}) };
+          ...(rateCalc ? { rate: parseDecimal(f.rate) } : {}) };
         await axios.post(`${API}/hr/payroll/components`, body);
         setMsg(`Komponen ${f.code} ditambahkan.`);
       }
@@ -178,8 +181,9 @@ export default function PayComponentsView() {
             )}
             {RATE_CALCS.includes(f.calc) && (
               <div><label className="field-label">{f.calc === "per_hari_hadir" ? "Nilai per hari hadir (Rp)" : "Persen dari gaji pokok (%)"} <span className="req">*</span></label>
-                <input data-testid="paycomp-form-rate" className="field tabular-nums" inputMode="decimal" value={f.rate ?? ""}
-                  onChange={(e) => ubahKomp({ rate: e.target.value.replace(/[^\d.,]/g, "").replace(",", ".") })} placeholder={f.calc === "per_hari_hadir" ? "Contoh: 25000" : "Contoh: 1"} />
+                {f.calc === "per_hari_hadir"
+                  ? <MoneyInput testId="paycomp-form-rate" value={f.rate ?? ""} onChange={(rate) => ubahKomp({ rate })} placeholder="Contoh: 25.000" />
+                  : <DecimalInput data-testid="paycomp-form-rate" value={f.rate ?? ""} onChange={(rate) => ubahKomp({ rate })} placeholder="Contoh: 1" />}
                 <p className="text-fs-13 text-kn-text-2 mt-1">{f.calc === "per_hari_hadir" ? "Dikalikan hari hadir di absensi bulan itu. Hanya proses reguler." : "Dikalikan gaji pokok slip bulan itu. Hanya proses reguler."}</p></div>
             )}
             <div><label className="field-label">Akun{f.kind === "potongan" && f.calc !== "undang_undang" ? <span className="req"> *</span> : ""}</label>

@@ -14,6 +14,8 @@ import { Field, Footer, Hint } from "./RndField";
 import { sampleTypesOf } from "./sampleTypeMeta";
 import { sampleRequiredTests } from "./rndApi";
 import KodeSkuAcc, { modeSkuAcc, perluSkuAcc, skuKirimAcc } from "./KodeSkuAcc";
+import DecimalInput from "../../components/DecimalInput";
+import { tampilAngka } from "../../utils/decimalInput";
 
 export default function DecideModal({ sample, reasons, onClose, onConfirm, busy, error = "", canApproveSpec = true, specApprovers = "" }) {
   const accBySupplier = {};
@@ -74,7 +76,7 @@ export default function DecideModal({ sample, reasons, onClose, onConfirm, busy,
   const wajibWarna = isLabdip && hasColor ? " *" : "";
   const akanDibuat = [
     ["Kontrak harga", `${supplier?.supplier_name || "—"}, ${price ? formatCurrency(Number(price) || 0) : "harga belum diisi"} per ${supplierUom || sample.unit || "satuan"}`],
-    ["Barang pemasok", [supplierSku || "kode ikut barang kita", moq && `pesan paling sedikit ${moq}`, lead && `${lead} hari`].filter(Boolean).join(", ")],
+    ["Barang pemasok", [supplierSku || "kode ikut barang kita", moq && `pesan paling sedikit ${tampilAngka(moq)}`, lead && `${lead} hari`].filter(Boolean).join(", ")],
     ["Warna pemasok", hasColor ? (colorName || colorCode ? `${sample.color_target.code}: ${[colorName, colorCode].filter(Boolean).join(", ")}` : "isi nama atau kode warnanya")
       : isLabdip && sampleColors(sample).length ? `${colorText(sampleColors(sample)[0])} masuk Pustaka Warna` : "tidak ada warna target"],
     ["Barang baru", isRevalidation ? <span data-testid="decide-revalidation-sku">tidak ada, {sample.product_sku || "barang"} tetap</span>
@@ -140,7 +142,7 @@ export default function DecideModal({ sample, reasons, onClose, onConfirm, busy,
               <Field label={`Kode warna di pemasok${wajibWarna}`}>
                 <input className="field" data-testid="decide-supplier-color-code" value={colorCode} onChange={(e) => setColorCode(e.target.value)} placeholder="Contoh: NV-07" />
               </Field>
-              <Field label="Pesan paling sedikit"><input className="field" inputMode="decimal" data-testid="decide-moq" value={moq} onChange={(e) => setMoq(e.target.value)} placeholder="Boleh kosong" /></Field>
+              <Field label="Pesan paling sedikit"><DecimalInput className="field" data-testid="decide-moq" value={moq} onChange={setMoq} placeholder="Boleh kosong" /></Field>
               <Field label="Lama kirim, hari"><input className="field" inputMode="numeric" data-testid="decide-lead" value={lead} onChange={(e) => setLead(e.target.value)} placeholder="Boleh kosong" /></Field>
             </div>
           </Bagian>

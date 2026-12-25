@@ -19,6 +19,7 @@ import RincianCacat from "./RincianCacat";
 import { DeretFoto, Penghitung } from "./bagianMutu";
 import { cacatPerPoin, jalurPeriksa, kirimanQc, polos, TITIPAN, ubahCacat } from "./isiRoll";
 import useIsianRoll from "./useIsianRoll";
+import { teksBaku } from "../../../utils/decimalInput";
 
 const KEADAAN = Object.entries(NAMA_KEADAAN).map(([key, label]) => ({ key, label }));
 const PUTUSAN = [{ key: "terima", label: "Lolos" }, { key: "tolak", label: "Tidak lolos, tahan" }];
@@ -113,7 +114,7 @@ export default function PeriksaRoll({ user, doc, line, meta, grade, aturan, urut
   const klaim = retur && line.claim ? [line.claim.reason, line.claim.condition === "damaged" && "dilaporkan rusak", line.claim.hangtag_missing && "hangtag hilang", line.claim.cut_by_customer && "sudah dipotong"].filter(Boolean).join(", ") : "";
   const pilihanGrade = grade.grades.map((g) => ({ key: g.code, label: usulan?.grade === g.code ? `${g.code}, usulan` : g.code }));
 
-  const nasibKurang = dua ? qc2Problem(isi.nasib, String(isi.jumlah).replace(",", ".")) : "";
+  const nasibKurang = dua ? qc2Problem(isi.nasib, teksBaku(isi.jumlah)) : "";
   const belum = !meta?.grade_auto && !isi.grade ? { di: "grade", pesan: "Pilih grade roll dulu." } : nasibKurang ? { di: "nasib", pesan: nasibKurang } : null;
   const simpan = async (timpa = false) => {
     setGalat("");
@@ -152,7 +153,7 @@ export default function PeriksaRoll({ user, doc, line, meta, grade, aturan, urut
         <GradeLoadNote error={grade.error} testId="hp-periksa-grade-galat" />
         <BelumDiisi belum={belum} ke={minta} di="grade" testId="hp-periksa-galat" /></div>
       {berputusan && <div><p className="field-label">Hasil roll ini</p><ChipSaring label="Hasil roll ini" testId="hp-periksa-putusan" pilihan={PUTUSAN} nilai={isi.putusan || "terima"} onPilih={(v) => ubah({ putusan: v })} /></div>}
-      {dua && <div className="m-card p-3"><Qc2FateFields value={isi.nasib} onChange={(v) => ubah({ nasib: v })} actualQty={String(isi.jumlah).replace(",", ".")} minta={minta} belum={belum} /></div>}
+      {dua && <div className="m-card p-3"><Qc2FateFields value={isi.nasib} onChange={(v) => ubah({ nasib: v })} actualQty={teksBaku(isi.jumlah)} minta={minta} belum={belum} /></div>}
       <label className="block"><span className="field-label">Catatan</span>
         <textarea className="kn-input-touch" rows={2} value={isi.catatan} onChange={(e) => ubah({ catatan: e.target.value })} placeholder="Boleh kosong" data-testid="hp-periksa-catatan" /></label>
       <IkutTersimpan part="qc" isi={{ ...isi.titipan, decision: isi.putusan }} kunci={titipan} onKosongkan={() => ubah({ titipan: {}, ...(berputusan ? {} : { putusan: "" }) })} testId="hp-periksa-ikut" />

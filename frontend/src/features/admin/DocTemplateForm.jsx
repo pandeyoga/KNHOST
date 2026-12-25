@@ -14,6 +14,7 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import KNSelect from "../../components/KNSelect";
 import FormSection from "../../components/FormSection";
 import { IconButton } from "../../components/Button";
+import DecimalInput from "../../components/DecimalInput";
 import { namaJenisDokumen } from "../settings/masters/masterFieldsConfig";
 
 // G1-fix (Z-M7) — `surat_jalan` tidak ditawarkan lagi: cetakan Surat Jalan mesin lama dipensiunkan G1-E (pratinjau &
@@ -54,9 +55,9 @@ export default function DocTemplateForm({ values, setValues, lockType = false })
   };
   const input = (key, label, ph, extra = {}) => (
     <label key={key} className={`${L} ${extra.wide ? "sm:col-span-2" : ""}`}>{label}{extra.required ? " *" : ""}
-      <input data-testid={`admin-template-${key}-input`} className="field" placeholder={ph}
-        type={extra.number ? "number" : "text"} min={extra.number ? 0 : undefined} value={v[key] ?? ""}
-        onChange={(e) => set(key, extra.number ? Number(e.target.value) : e.target.value)} />
+      {extra.number
+        ? <DecimalInput data-testid={`admin-template-${key}-input`} placeholder={ph} min={0} value={v[key] ?? ""} onChange={(n) => set(key, Number(n))} />
+        : <input data-testid={`admin-template-${key}-input`} className="field" placeholder={ph} value={v[key] ?? ""} onChange={(e) => set(key, e.target.value)} />}
     </label>
   );
 

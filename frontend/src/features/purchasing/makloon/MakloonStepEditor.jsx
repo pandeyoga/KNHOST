@@ -21,9 +21,11 @@ import { ArrowRight, Calculator, FileText, Info, Layers, Trash2, TriangleAlert, 
 import MakloonSelect from "../../../components/MakloonSelect";
 import ProductSelect from "../../../components/ProductSelect";
 import KNSelect from "../../../components/KNSelect";
-import { formatCurrency, formatQty } from "../../../utils/formatters";
+import { formatCurrency, formatQty, formatDecimal } from "../../../utils/formatters";
 import { MATERIAL_FLOW_BADGE, MATERIAL_FLOW_LABELS, NEXT_ACTION_LABELS } from "../../../constants/makloonVocab";
 import { estimateStep, FALLBACK_BASIS_LABELS, AUX_BASIS_OPTIONS } from "./makloonApi";
+import DecimalInput from "../../../components/DecimalInput";
+import { parseDecimal, tampilAngka } from "../../../utils/decimalInput";
 
 const FLOW_PICK_OPTIONS = [
   { value: "moves", label: MATERIAL_FLOW_LABELS.moves },
@@ -103,7 +105,7 @@ export default function MakloonStepEditor({
 
   const runPreview = useCallback(async () => {
     const needOutput = !(stage?.changes_stage === false);
-    if (!inputProduct?.id || !(parseFloat(step.input_qty) > 0)
+    if (!inputProduct?.id || !(parseDecimal(step.input_qty) > 0)
         || (needOutput && !step.output_product_id)) {
       setPreview(null);
       return;
@@ -121,22 +123,22 @@ export default function MakloonStepEditor({
         // dan menampilkan angka yang berbeda dari yang akan tersimpan.
         stage_code: step.stage_code || "",
         material_flow: step.material_flow || "",
-        input_qty: parseFloat(step.input_qty) || 0,
-        byproduct_pct: parseFloat(step.byproduct_pct) || 0,
+        input_qty: parseDecimal(step.input_qty) || 0,
+        byproduct_pct: parseDecimal(step.byproduct_pct) || 0,
         colors: parseInt(step.colors, 10) || 0,
         repeats: parseInt(step.repeats, 10) || 0,
         entity_id: entityId && entityId !== "all" ? entityId : "",
       };
-      if (step.waste_pct !== "" && step.waste_pct != null) body.waste_pct = parseFloat(step.waste_pct);
-      if (step.tolerance_pct !== "" && step.tolerance_pct != null) body.tolerance_pct = parseFloat(step.tolerance_pct);
-      if (parseFloat(step.yield_factor) > 0) {
-        body.yield_factor = parseFloat(step.yield_factor);
+      if (step.waste_pct !== "" && step.waste_pct != null) body.waste_pct = parseDecimal(step.waste_pct);
+      if (step.tolerance_pct !== "" && step.tolerance_pct != null) body.tolerance_pct = parseDecimal(step.tolerance_pct);
+      if (parseDecimal(step.yield_factor) > 0) {
+        body.yield_factor = parseDecimal(step.yield_factor);
         body.yield_override_reason = step.yield_override_reason || "";
       }
       if (step.tariff_basis) body.tariff_basis = step.tariff_basis;
-      if (step.tariff_rate !== "" && step.tariff_rate != null) body.tariff_rate = parseFloat(step.tariff_rate);
+      if (step.tariff_rate !== "" && step.tariff_rate != null) body.tariff_rate = parseDecimal(step.tariff_rate);
       if (step.tariff_formula) body.tariff_formula = step.tariff_formula;
-      if (step.ppi !== "" && step.ppi != null) body.ppi = parseFloat(step.ppi);
+      if (step.ppi !== "" && step.ppi != null) body.ppi = parseDecimal(step.ppi);
       if ((step.aux_fees || []).length) body.aux_fees = step.aux_fees;
       const res = await estimateStep(body);
       setPreview(res);
@@ -245,25 +247,25 @@ export default function MakloonStepEditor({
 
         <div className="grid gap-2.5 md:grid-cols-4">
           <Field label={`Bahan Masuk (${inputProduct?.base_unit || "unit"})`}>
-            <input data-testid={`wizard-input-qty-${index + 1}`} className="field" value={step.input_qty}
-              onChange={(e) => set({ input_qty: e.target.value })} disabled={index > 0}
+            <DecimalInput data-testid={`wizard-input-qty-${index + 1}`} className="field" value={step.input_qty}
+              onChange={(v) => set({ input_qty: v })} disabled={index > 0}
               title={index > 0 ? "Otomatis = hasil langkah sebelumnya" : ""} />
           </Field>
           <Field label={noTransform ? "Susut (%) — tidak berlaku" : "Susut (%) — kosong = ikut kontrak"}>
-            <input data-testid={`wizard-waste-${index + 1}`} className="field" value={noTransform ? "" : (step.waste_pct ?? "")}
+            <DecimalInput data-testid={`wizard-waste-${index + 1}`} className="field" value={noTransform ? "" : (step.waste_pct ?? "")}
               disabled={noTransform}
-              placeholder={noTransform ? "0 — kain tidak berubah" : (est ? String(est.shrinkage_pct ?? "") : "kontrak")}
-              onChange={(e) => set({ waste_pct: e.target.value })} />
+              placeholder={noTransform ? "0 — kain tidak berubah" : (est ? tampilAngka(est.shrinkage_pct) : "kontrak")}
+              onChange={(v) => set({ waste_pct: v })} />
           </Field>
           <Field label="Toleransi selisih (%)">
-            <input data-testid={`wizard-tolerance-${index + 1}`} className="field" value={step.tolerance_pct ?? ""}
-              placeholder={preview ? String(preview.tolerance_pct ?? "") : "kontrak"}
-              onChange={(e) => set({ tolerance_pct: e.target.value })} />
+            <DecimalInput data-testid={`wizard-tolerance-${index + 1}`} className="field" value={step.tolerance_pct ?? ""}
+              placeholder={preview ? tampilAngka(preview.tolerance_pct) : "kontrak"}
+              onChange={(v) => set({ tolerance_pct: v })} />
           </Field>
           <Field label={noTransform ? "Barang sisa — tidak berlaku" : "Barang sisa (% bahan)"}>
-            <input data-testid={`wizard-byproduct-${index + 1}`} className="field"
+            <DecimalInput data-testid={`wizard-byproduct-${index + 1}`} className="field"
               value={noTransform ? "" : (step.byproduct_pct ?? "")} disabled={noTransform}
-              onChange={(e) => set({ byproduct_pct: e.target.value })} />
+              onChange={(v) => set({ byproduct_pct: v })} />
           </Field>
         </div>
 
@@ -283,7 +285,7 @@ export default function MakloonStepEditor({
               <span className="text-kn-success-text">
                 Kontrak aktif <b>{preview.contract.contract_number}</b> · basis{" "}
                 <b>{FALLBACK_BASIS_LABELS[preview.contract.tariff_basis] || preview.contract.tariff_basis}</b>
-                {" "}· tarif {formatCurrency(preview.contract.tariff_rate || 0)} · susut {preview.contract.shrinkage_pct}%
+                {" "}· tarif {formatCurrency(preview.contract.tariff_rate || 0)} · susut {formatDecimal(preview.contract.shrinkage_pct)}%
               </span>
             ) : (
               <span className="text-kn-warning-text">
@@ -310,8 +312,8 @@ export default function MakloonStepEditor({
                   onChange={(v) => set({ tariff_rate: v })} />
               </Field>
               <Field label="PPI (basis pick)">
-                <input data-testid={`wizard-ppi-${index + 1}`} className="field" value={step.ppi ?? ""}
-                  onChange={(e) => set({ ppi: e.target.value })} placeholder="dari konstruksi produk" />
+                <DecimalInput data-testid={`wizard-ppi-${index + 1}`} className="field" value={step.ppi ?? ""}
+                  onChange={(v) => set({ ppi: v })} placeholder="dari konstruksi produk" />
               </Field>
               <Field label="Formula custom (opsional)">
                 <input data-testid={`wizard-formula-${index + 1}`} className="field" value={step.tariff_formula ?? ""}
@@ -329,8 +331,8 @@ export default function MakloonStepEditor({
               {!noTransform && (
                 <>
                   <Field label="Override yield (0 = rumus GSM)">
-                    <input data-testid={`wizard-yield-${index + 1}`} className="field" value={step.yield_factor ?? ""}
-                      onChange={(e) => set({ yield_factor: e.target.value })} />
+                    <DecimalInput data-testid={`wizard-yield-${index + 1}`} className="field" value={step.yield_factor ?? ""}
+                      onChange={(v) => set({ yield_factor: v })} />
                   </Field>
                   <Field label="Alasan override yield (wajib bila diisi)">
                     <input data-testid={`wizard-yield-reason-${index + 1}`} className="field"
@@ -358,8 +360,8 @@ export default function MakloonStepEditor({
               <div className="mt-1.5 grid grid-cols-2 gap-2 md:grid-cols-4">
                 <Mini label={noTransform ? "Kain keluar (tidak berubah)" : "Perkiraan hasil"}
                   value={`${formatQty(est.expected_output_qty)} ${est.output_unit}`} tone="var(--kn-action)" />
-                <Mini label="Susut dipakai" value={`${est.shrinkage_pct}% (${est.shrinkage_source})`} />
-                <Mini label="Toleransi selisih" value={`${preview.tolerance_pct}%`} />
+                <Mini label="Susut dipakai" value={`${formatDecimal(est.shrinkage_pct)}% (${est.shrinkage_source})`} />
+                <Mini label="Toleransi selisih" value={`${formatDecimal(preview.tolerance_pct)}%`} />
                 <Mini label="Ongkos jasa" value={tariff ? formatCurrency(tariff.amount) : "—"} tone="var(--kn-success-text)" />
               </div>
               <details className="mt-2" data-testid={`wizard-explain-${index + 1}`}>

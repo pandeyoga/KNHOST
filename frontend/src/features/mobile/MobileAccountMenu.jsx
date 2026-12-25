@@ -6,7 +6,7 @@
  * Ganti PT ada di kepala layar (`MobileShell`), tidak diulang di sini.
  *
  * Props: `user` · `onOpenFull` · `onForceDesktop` · `onLogout` · `header` (paling atas, mis. antrean offline Sales)
- *   · `children` (menu khusus aplikasi) · `menuHp`/`kecuali`/`akhir`/`testPrefix` (lihat `MenuHp`) · `footer`.
+ *   · `children` (menu khusus aplikasi) · `menuHp`/`kecuali`/`kembar`/`akhir`/`testPrefix` (lihat `MenuHp`) · `footer`.
  * Testid baku: `mobile-account-menu`, `mobile-account-profile`, `mobile-force-desktop`, `mobile-ganti-sandi`, `mobile-logout`.
  */
 import { useState } from "react";
@@ -35,13 +35,13 @@ function ProfileCard({ user }) {
 }
 
 export default function MobileAccountMenu({
-  user, onOpenFull, onForceDesktop, onLogout, header = null, children = null, menuHp, kecuali, testPrefix, akhir = null, footer = "",
+  user, onOpenFull, onForceDesktop, onLogout, header = null, children = null, menuHp, kecuali, kembar, testPrefix, akhir = null, footer = "",
 }) {
   const [sandi, setSandi] = useState(false);
   return (
     <div className="space-y-3" data-testid="mobile-account-menu">
       {header}
-      <MenuHp user={user} onOpenFull={onOpenFull} menuHp={menuHp} kecuali={kecuali} testPrefix={testPrefix} akhir={akhir}>{children}</MenuHp>
+      <MenuHp user={user} onOpenFull={onOpenFull} menuHp={menuHp} kecuali={kecuali} kembar={kembar} testPrefix={testPrefix} akhir={akhir}>{children}</MenuHp>
       <ProfileCard user={user} />
       <MobilePushCard />
       <MobileInstallCard />

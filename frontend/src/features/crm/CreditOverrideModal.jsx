@@ -6,7 +6,7 @@
  * `POST /api/customers/{id}/credit-override` lewat `moneyPost` + `useIntentKey` (klik ganda = satu izin).
  * Galat server tampil di dalam pop-up (INV-UI-03); isian tidak dihapus.
  */
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Loader2, Send, ShieldAlert } from "lucide-react";
 import FormModal from "../../components/FormModal";
 import FormSection from "../../components/FormSection";
@@ -18,6 +18,7 @@ import { moneyPost } from "../../utils/moneyRequest";
 import { apiErrorText } from "../../utils/apiError";
 import { parseDecimal } from "../../utils/decimalInput";
 import { NOMINAL_MASK_RP, formatCurrency, isMasked } from "../../utils/formatters";
+import { useSaatBuka } from "../../hooks/useSaatBuka";
 
 const MIN_LETTERS = 5;
 const countLetters = (t) => (String(t || "").match(/\p{L}/gu) || []).length;
@@ -36,8 +37,7 @@ export default function CreditOverrideModal({ open, customer, entityId = "", ent
   const [error, setError] = useState("");
   const intent = useIntentKey("izin-kredit");
 
-  useEffect(() => {
-    if (!open) return undefined;
+  useSaatBuka(open && `${customer?.id || ""}|${order?.id || ""}`, () => {
     setScope(order ? "pesanan" : "pelanggan");
     setNominal(amount > 0 ? String(Math.round(Number(amount))) : "");
     setReasonCode(""); setNote(""); setTried(false); setError(""); setReasonErr("");
@@ -46,7 +46,7 @@ export default function CreditOverrideModal({ open, customer, entityId = "", ent
       .then((r) => { if (alive) setReasons(Array.isArray(r.data) ? r.data : []); })
       .catch((e) => { if (alive) setReasonErr(apiErrorText(e, "Daftar alasan izin kredit gagal dimuat.")); });
     return () => { alive = false; };
-  }, [open, order, amount]);
+  });
 
   if (!open || !customer?.id) return null;
   const num = nominal === "" ? 0 : parseDecimal(nominal);

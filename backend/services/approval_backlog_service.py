@@ -1016,14 +1016,16 @@ async def _row_links(key: str, docs: List[Dict[str, Any]]) -> Dict[str, Dict[str
     jadi barisnya membuka SPK itu (layar `makloon-orders`, fokus `makloon_order`), bukan layar Tagihan Supplier."""
     if key != "vendor_bill":
         return {}
-    tunggu = {d["id"]: d["makloon_order_id"] for d in docs
-              if (d.get("invoice_variance_request") or {}).get("status") == "menunggu" and d.get("makloon_order_id")}
+    beda = [d for d in docs if (d.get("invoice_variance_request") or {}).get("status") == "menunggu"]
+    perbaikan = {d["id"]: {"view": "repair-orders", "nav_id": "repair-orders", "focus_type": "repair_order", "focus_id": d["repair_order_id"],
+                           "number": d.get("repair_number", "")} for d in beda if d.get("repair_order_id")}   # P1-A — diputus di Perbaikan itu
+    tunggu = {d["id"]: d["makloon_order_id"] for d in beda if d.get("makloon_order_id")}
     if not tunggu:
-        return {}
+        return perbaikan
     nomor = {o["id"]: o.get("mko_number") or "" async for o in db.makloon_orders.find(
         {"id": {"$in": sorted(set(tunggu.values()))}}, {"_id": 0, "id": 1, "mko_number": 1})}
-    return {bid: {"view": "makloon-orders", "nav_id": "purchase-orders", "focus_type": "makloon_order",
-                  "focus_id": mko, "number": nomor.get(mko, "")} for bid, mko in tunggu.items()}
+    return {**perbaikan, **{bid: {"view": "makloon-orders", "nav_id": "purchase-orders", "focus_type": "makloon_order",
+                                  "focus_id": mko, "number": nomor.get(mko, "")} for bid, mko in tunggu.items()}}
 
 
 async def _kueri(key: str, query: Dict[str, Any], entity_id: Any, actor: Optional[Dict[str, Any]]) -> Dict[str, Any]:

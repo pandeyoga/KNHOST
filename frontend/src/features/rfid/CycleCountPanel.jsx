@@ -15,7 +15,7 @@ import StatusBadge from "../../components/StatusBadge";
 import usePagedRows from "../../hooks/usePagedRows";
 import axios, { API } from "../../services/apiClient";
 import { fmtTime } from "./rfidShared";
-import { formatQty } from "../../utils/formatters";
+import { formatQty, formatDecimal } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import ListLimitNote from "../wms/ListLimitNote";   // FIX-7 (B3b LST-01)
@@ -121,11 +121,11 @@ export default function CycleCountPanel({ whId, selectedEntity, warehouses = [],
           <h3 className="flex flex-wrap items-center gap-2 font-bold">Laporan {result.cc_number}
             {result.simulated && <StatusBadge tone="warning" testId="cc-simulated">Simulasi</StatusBadge>}</h3>
           <MetricRow testId="cc-metrics" items={[
-            { label: "Ketepatan", value: `${result.accuracy_pct}%`, hint: `${formatQty(result.found_count)} dari ${formatQty(result.expected_count)} label ditemukan` },
+            { label: "Ketepatan", value: `${formatDecimal(result.accuracy_pct)}%`, hint: `${formatQty(result.found_count)} dari ${formatQty(result.expected_count)} label ditemukan` },
             { label: "Tidak terbaca", value: formatQty(result.missing_count), tone: result.missing_count ? "var(--kn-danger-text)" : undefined },
-            { label: "Bukan dari gudang ini", value: formatQty(result.extra_count), hint: result.extra_rate_pct != null ? `${result.extra_rate_pct}% dari yang terbaca` : "" },
-            result.eligible_count != null && { label: "Roll berlabel", value: `${result.tag_coverage_pct}%`, hint: `${formatQty(result.untagged_count)} dari ${formatQty(result.eligible_count)} roll belum berlabel` },
-            result.eligible_count != null && { label: "Perlu ditindaklanjuti", value: formatQty(result.unresolved_count), tone: result.unresolved_count ? "var(--kn-danger-text)" : "var(--kn-success-text)", hint: `${result.read_recall_pct}% label terbaca` },
+            { label: "Bukan dari gudang ini", value: formatQty(result.extra_count), hint: result.extra_rate_pct != null ? `${formatDecimal(result.extra_rate_pct)}% dari yang terbaca` : "" },
+            result.eligible_count != null && { label: "Roll berlabel", value: `${formatDecimal(result.tag_coverage_pct)}%`, hint: `${formatQty(result.untagged_count)} dari ${formatQty(result.eligible_count)} roll belum berlabel` },
+            result.eligible_count != null && { label: "Perlu ditindaklanjuti", value: formatQty(result.unresolved_count), tone: result.unresolved_count ? "var(--kn-danger-text)" : "var(--kn-success-text)", hint: `${formatDecimal(result.read_recall_pct)}% label terbaca` },
           ].filter(Boolean)} />
           {result.missing_items?.length > 0 && (
             <div data-testid="cc-missing"><h4 className="mb-1 font-bold">Tidak terbaca, periksa barangnya</h4>
@@ -153,7 +153,7 @@ export default function CycleCountPanel({ whId, selectedEntity, warehouses = [],
           { key: "missing_count", header: "Tidak terbaca", align: "right", render: (c) => formatQty(c.missing_count) },
           { key: "extra_count", header: "Bukan dari sini", align: "right", render: (c) => formatQty(c.extra_count) },
           { key: "untagged_count", header: "Tanpa label", align: "right", render: (c) => formatQty(c.untagged_count || 0) },
-          { key: "accuracy_pct", header: "Ketepatan", align: "right", mobile: "amount", render: (c) => <b className={c.accuracy_pct >= 100 ? "text-kn-success-text" : c.accuracy_pct >= 95 ? "text-kn-warning-text" : "text-kn-danger-text"}>{c.accuracy_pct}%</b> },
+          { key: "accuracy_pct", header: "Ketepatan", align: "right", mobile: "amount", render: (c) => <b className={c.accuracy_pct >= 100 ? "text-kn-success-text" : c.accuracy_pct >= 95 ? "text-kn-warning-text" : "text-kn-danger-text"}>{formatDecimal(c.accuracy_pct)}%</b> },
         ]} />
       <ListLimitNote meta={histMeta} noun="riwayat sapu" onMore={loadMore} loading={moreBusy} testId="cc-rfid-limit" />
     </div>

@@ -13,6 +13,11 @@
   box-shadow: var(--shadow-1);
 }
 
+/* Hasil baca isian angka (DecimalInput): selalu baris sendiri di bawah, juga bila isiannya sebaris dengan tombol, satuan, atau
+   kolom lain; tanpa ini kotaknya terdesak di layar HP. */
+.kn-terbaca { width: 100%; order: 9999; grid-column: 1 / -1; }
+:has(> .kn-terbaca) { flex-wrap: wrap; }
+
 /* === TOMBOL — 4 jenis (rancangan Des 2026, docs/gelombang-besar/KOMPONEN.md) ===
    utama (.primary-button) · biasa (.secondary-button) · bahaya (.danger-button) · teks (.ghost-button) + ikon (.icon-button).
    Nama lama `.btn-primary/.btn-secondary/.btn-danger` = tombol yang SAMA (satu aturan). Ukuran: 36 px; `.btn-sm` 28 px;

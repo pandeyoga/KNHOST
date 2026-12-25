@@ -21,8 +21,11 @@ import { confirmMoney, rupiahText } from "../../utils/moneyConfirm";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { formatCurrency, todayWib } from "../../utils/formatters";
 import ExpenseBillLinesEditor, { BARIS_KOSONG, salahBarisAset } from "./ExpenseBillLinesEditor";
+import MoneyInput from "../../components/MoneyInput";
+import { parseMoney } from "../../utils/parseMoney";
+import { teksBaku } from "../../utils/decimalInput";
 
-const sen = (v) => Math.round((Number(String(v ?? "").replace(",", ".")) || 0) * 100);
+const sen = (v) => Math.round((parseMoney(v) || 0) * 100);
 
 /** Jumlah tagihan dalam SEN: harga = Σ baris, saran/batas PPN = ⌈harga × tarif efektif⌉ (tarif × DPP nilai lain bila
  *  dipakai PT; aturan server `expense_bill_service._pajak`, `meta.ppn_efektif`). `dpp` = harga sebelum PPN. */
@@ -122,7 +125,7 @@ export default function ExpenseBillModal({ open, selectedEntity, vendorId = "", 
   }
   function pilihPajak(v) {
     setForm((f) => ({ ...f, tax_mode: v || "non_ppn",
-      ppn_amount: v === "ppn" && !f.ppn_amount ? String(jumlah.batasPpn || "") : f.ppn_amount }));
+      ppn_amount: v === "ppn" && !f.ppn_amount ? teksBaku(jumlah.batasPpn || "") : f.ppn_amount }));
   }
 
   function periksa() {
@@ -197,8 +200,8 @@ export default function ExpenseBillModal({ open, selectedEntity, vendorId = "", 
         </Field>
         {form.tax_mode === "ppn" && (
           <Field label={`PPN sesuai faktur (paling banyak ${rupiahText(jumlah.batasPpn)})`}>
-            <input className="field text-right tabular-nums" inputMode="decimal" data-testid="expense-bill-ppn"
-              value={form.ppn_amount} onChange={set("ppn_amount")} />
+            <MoneyInput className="field text-right tabular-nums" testId="expense-bill-ppn"
+              value={form.ppn_amount} onChange={(v) => setForm((f) => ({ ...f, ppn_amount: v }))} />
           </Field>
         )}
       </div>

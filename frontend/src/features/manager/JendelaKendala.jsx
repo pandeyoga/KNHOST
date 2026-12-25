@@ -8,7 +8,7 @@ import { useState } from "react";
 import axios, { API } from "../../services/apiClient";
 import DecimalInput from "../../components/DecimalInput";
 import FormModal from "../../components/FormModal";
-import { apiErrorText } from "../../utils/apiError";
+import useKirim from "../../hooks/useKirim";
 import { isDecimalDraft, parseDecimal } from "../../utils/decimalInput";
 import { notifySuccess } from "../../utils/feedback";
 import { formatDateTime, formatQty } from "../../utils/formatters";
@@ -49,22 +49,17 @@ export default function JendelaKendala({ task, onClose, onSelesai }) {
   const [cara, setCara] = useState(pilihan[0].key);
   const [lain, setLain] = useState("");
   const [catatan, setCatatan] = useState("");
-  const [galat, setGalat] = useState("");
-  const [sibuk, setSibuk] = useState(false);
-  const simpan = async () => {
+  const { busy, error, kirim, setError } = useKirim();
+  const simpan = () => {
     const jumlah = cara === "lain" ? parseDecimal(lain) : pilihan.find((p) => p.key === cara).jumlah;
-    if (cara === "lain" && !(isDecimalDraft(lain) && jumlah > 0)) { setGalat("Isi jumlah barunya."); return; }
-    if (!catatan.trim()) { setGalat("Tulis dulu catatan penyelesaiannya, supaya gudang tahu alasannya."); return; }
-    setGalat(""); setSibuk(true);
-    try {
-      await axios.post(`${API}/${masuk(task) ? "inbound" : "outbound"}/tasks/${task.id}/resolve-escalation`, null,
-        { params: { ...(jumlah === null ? {} : { adjusted_qty: jumlah }), resolution_notes: catatan.trim() } });
-      notifySuccess("Sudah diputuskan", "Gudang bisa melanjutkan pekerjaannya.");
-      onSelesai?.();
-    } catch (e) { setGalat(apiErrorText(e, "Keputusan belum tersimpan.")); } finally { setSibuk(false); }
+    if (cara === "lain" && !(isDecimalDraft(lain) && jumlah > 0)) return setError("Isi jumlah barunya.");
+    if (!catatan.trim()) return setError("Tulis dulu catatan penyelesaiannya, supaya gudang tahu alasannya.");
+    return kirim(() => axios.post(`${API}/${masuk(task) ? "inbound" : "outbound"}/tasks/${task.id}/resolve-escalation`, null,
+      { params: { ...(jumlah === null ? {} : { adjusted_qty: jumlah }), resolution_notes: catatan.trim() } }),
+    () => { notifySuccess("Sudah diputuskan", "Gudang bisa melanjutkan pekerjaannya."); onSelesai?.(); }, "Keputusan belum tersimpan.");
   };
   return (
-    <FormModal open onClose={onClose} size="md" title={`Putuskan ${nomorTugas(task)}`} testId="escalation-resolve-modal" onSubmit={simpan} error={galat} busy={sibuk}
+    <FormModal open onClose={onClose} size="md" title={`Putuskan ${nomorTugas(task)}`} testId="escalation-resolve-modal" onSubmit={simpan} error={error} busy={busy}
       submitTestId="escalation-resolve-submit" submitLabel="Simpan keputusan">
       <div className="grid gap-4">
         <RingkasTugas t={task} />

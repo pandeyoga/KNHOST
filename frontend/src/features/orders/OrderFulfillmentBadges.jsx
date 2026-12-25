@@ -3,6 +3,7 @@
 // OrderDetailPanel agar file utama tetap di bawah batas guardrail.
 import { MapPin, PackageCheck, Truck, Users } from "lucide-react";
 import { useTempatPesanan } from "../../components/KotaSelect";
+import { formatDecimal } from "../../utils/formatters";
 
 export default function OrderFulfillmentBadges({ order: sel }) {
   const team = Array.isArray(sel?.sales_team) ? sel.sales_team : [];
@@ -32,7 +33,7 @@ export default function OrderFulfillmentBadges({ order: sel }) {
             <span className="font-semibold text-kn-text-2">Tim Sales (pesanan ini): </span>
             {team.map((m, i) => (
               <span key={i} data-testid={`order-sales-team-member-${i}`}>
-                {i > 0 ? " · " : ""}{m.name || m.sales_id}{m.role === "pic" ? " (PIC)" : ""} {Number(m.split_pct || 0)}%
+                {i > 0 ? " · " : ""}{m.name || m.sales_id}{m.role === "pic" ? " (PIC)" : ""} {formatDecimal(m.split_pct || 0)}%
               </span>
             ))}
           </span>

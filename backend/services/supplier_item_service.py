@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from core_utils import new_id, now_iso, parse_decimal, safe_doc
@@ -536,6 +537,8 @@ def _angka_impor(row: Dict[str, str], currency: str) -> Dict[str, Any]:
     from services.csv_money import RupiahMeragukan
     out: Dict[str, Any] = {}
     if (t := impor.isian(row, "conv_factor")):
+        if re.fullmatch(r"[1-9]\d{0,2}\.\d{3}", t):   # P1-D — faktor salah 1.000 kali = stok salah; di berkas tidak ada yang melihatnya
+            raise ValueError(f"Faktor konversi '{t}' bisa berarti ribuan atau pecahan. Tulis pecahan dengan koma, contoh 1,094.")
         try:
             out["conv_factor"] = parse_decimal(t, 6)
         except ValueError:

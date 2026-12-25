@@ -2,6 +2,8 @@ import { useState } from "react";
 import { Check, Pencil, X } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { formatQty } from "../../../utils/formatters";
+import DecimalInput from "../../../components/DecimalInput";
+import { parseDecimal } from "../../../utils/decimalInput";
 
 /** L01 — ubah toleransi susut kontrak (mitra × proses) langsung dari daftar kontrak. */
 export default function ContractToleranceInline({ contract, canEdit, onSaved, onError }) {
@@ -11,7 +13,7 @@ export default function ContractToleranceInline({ contract, canEdit, onSaved, on
   const shown = contract.tolerance_pct == null ? "kebijakan" : `${formatQty(contract.tolerance_pct)}%`;
   const save = async () => {
     const empty = String(val).trim() === "";
-    const n = parseFloat(String(val).replace(",", "."));
+    const n = parseDecimal(val);
     if (!empty && (Number.isNaN(n) || n < 0 || n > 100)) { onError?.("Toleransi harus 0–100% (kosongkan = ikut kebijakan global)."); return; }
     setBusy(true);
     try {
@@ -35,8 +37,8 @@ export default function ContractToleranceInline({ contract, canEdit, onSaved, on
   }
   return (
     <span className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-      <input className="field !w-16 !py-0.5 text-fs-12" autoFocus value={val} inputMode="decimal" placeholder="global"
-        data-testid={`contract-tol-input-${contract.id}`} onChange={(e) => setVal(e.target.value)}
+      <DecimalInput className="field !w-16 !py-0.5 text-fs-12" autoFocus value={val} placeholder="global"
+        data-testid={`contract-tol-input-${contract.id}`} onChange={setVal}
         onKeyDown={(e) => { if (e.key === "Enter") save(); if (e.key === "Escape") setEdit(false); }} />
       <span className="text-fs-12">%</span>
       <button type="button" disabled={busy} className="icon-button text-kn-success-text" data-testid={`contract-tol-save-${contract.id}`} onClick={save}><Check size={12} /></button>

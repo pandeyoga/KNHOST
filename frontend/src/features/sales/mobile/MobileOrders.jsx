@@ -203,7 +203,7 @@ export default function MobileOrders({ orders = KOSONG, loading, onBrowse, onRef
                     {bolehAjukanPerubahan(user?.permissions, o) && (
                       <div className="mt-2"><AmendmentTrailPanel key={`${o.id}-${putaranJejak}`} order={o} currentUser={user} onRefresh={onRefresh} /></div>
                     )}
-                    <MobileOrderJourney orderId={o.id} />
+                    <MobileOrderJourney orderId={o.id} versi={[o.updated_at, o.status, o.payment_status].join("|")} />
                   </div>
                 )}
               </div>

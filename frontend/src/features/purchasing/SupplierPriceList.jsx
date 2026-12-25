@@ -14,6 +14,7 @@ import apiErrorText from "../../utils/apiError";
 import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
 import { adaNilai, angkaKirim } from "../../utils/isianTertutup";
 import { Angka, Isian, Samping } from "./daftarBagian";
+import { parseDecimal, teksBaku } from "../../utils/decimalInput";
 
 /**
  * SupplierPriceList (Depth #3) — daftar harga beli per pemasok dan barang; dipakai mengisi harga PO/PR otomatis.
@@ -59,8 +60,8 @@ export default function SupplierPriceList({ supplierId, canManage }) {
     setFormErr("");
     setEditId(en.id);
     setForm({
-      product_id: en.product_id, price: String(en.price ?? ""), unit: en.unit || "",
-      min_qty: String(en.min_qty ?? "0"), lead_time_days: String(en.lead_time_days ?? "0"),
+      product_id: en.product_id, price: teksBaku(en.price ?? ""), unit: en.unit || "",
+      min_qty: teksBaku(en.min_qty ?? "0"), lead_time_days: String(en.lead_time_days ?? "0"),
       valid_from: (en.valid_from || "").slice(0, 10), valid_until: (en.valid_until || "").slice(0, 10),
       notes: en.notes || "",
     });
@@ -80,7 +81,7 @@ export default function SupplierPriceList({ supplierId, canManage }) {
         await axios.patch(`${API}/supplier-price-list/${editId}`, {
           data: {
             price: angkaKirim(form.price), unit: form.unit || "meter",
-            min_qty: parseFloat(form.min_qty) || 0, lead_time_days: parseInt(form.lead_time_days, 10) || 0,
+            min_qty: parseDecimal(form.min_qty) || 0, lead_time_days: parseInt(form.lead_time_days, 10) || 0,
             valid_from: form.valid_from, valid_until: form.valid_until, notes: form.notes,
           },
         });
@@ -88,7 +89,7 @@ export default function SupplierPriceList({ supplierId, canManage }) {
       } else {
         await axios.post(`${API}/suppliers/${supplierId}/price-list`, {
           product_id: form.product_id, price: angkaKirim(form.price), unit: form.unit || "",
-          min_qty: parseFloat(form.min_qty) || 0, lead_time_days: parseInt(form.lead_time_days, 10) || 0,
+          min_qty: parseDecimal(form.min_qty) || 0, lead_time_days: parseInt(form.lead_time_days, 10) || 0,
           valid_from: form.valid_from, valid_until: form.valid_until, notes: form.notes,
         });
         setNotice("Harga ditambahkan.");

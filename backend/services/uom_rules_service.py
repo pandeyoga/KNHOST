@@ -27,7 +27,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Tuple
 
 from db import db
-from core_utils import new_id, now_iso, parse_decimal
+from core_utils import new_id, now_iso, parse_decimal, qty_num_id
 from services import baca_sekali, uom_service
 
 SETTINGS_SCOPE = "uom"
@@ -454,13 +454,13 @@ async def check_variance(expected: Any, actual: Any, settings: Optional[Dict[str
     msg = ""
     if level != "ok":
         arah = "lebih besar" if pct > 0 else "lebih kecil"
-        msg = (f"Aktual {arah} {ab:.2f}% dari {label} "
-               f"(perkiraan {parse_decimal(expected):g} vs aktual {parse_decimal(actual):g}). "
+        msg = (f"Aktual {arah} {qty_num_id(ab)}% dari {label} "
+               f"(perkiraan {qty_num_id(parse_decimal(expected))} vs aktual {qty_num_id(parse_decimal(actual))}). "
                + ("Melebihi batas blokir "
-                  f"{float(st['block_pct']):g}% — periksa timbangan/ukuran atau perbaiki "
+                  f"{qty_num_id(float(st['block_pct']))}% — periksa timbangan/ukuran atau perbaiki "
                   "faktor konversi produk."
                   if level == "block" else
-                  f"Melebihi toleransi {float(st['warn_pct']):g}% — ditandai perlu ditinjau."))
+                  f"Melebihi toleransi {qty_num_id(float(st['warn_pct']))}% — ditandai perlu ditinjau."))
     return {"level": level, "variance_pct": pct, "message": msg,
             "warn_pct": st["warn_pct"], "block_pct": st["block_pct"],
             "allow_override": bool(st.get("allow_override", True))}

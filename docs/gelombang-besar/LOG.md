@@ -268,6 +268,15 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   Tinjauan bebas berjalan bersamaan: R1 alur uang, R2 alur stok dan pembelian; alur retur ditinjau sesudah G7-T2 masuk.
 - 25 Des · Tutup buku: bulan ditutup berurutan (bulan tanpa jurnal dilewati), bisa dimatikan di pengaturan. Boleh diubah pemilik.
 
+- 25 Des · Pemilik: rilis dilakukan SEBELUM uji besar (langkah 4), sesudah semua bagian tergabung, alur retur ditinjau, dan putaran perbaikan 1 masuk.
+  Di aplikasi yang dipakai, yang penting hanya data stok seminggu terakhir; sisanya data uji.
+- 25 Des · Latihan rilis di salinan data uji: stok yang dicatat versi lama sama persis di versi baru, draf lama bisa diselesaikan, dan versi lama tetap
+  bisa membuka data sesudah versi baru dipakai. Alat banding sebelum/sesudah: `scripts/rilis/potret_stok.py` (hanya membaca). Diulang di versi rilis akhir.
+
+- 25 Des · P1-A tergabung. Bawaan: tutup buku berurutan menyala, termasuk tahunan (`periode.tutup_berurutan`); membatalkan retur antar-PT yang disetujui
+  butuh izin membuat dan menyetujui; tagihan perbaikan di mitra mengikuti pengaturan jasa makloon; roll rusak total dari perbaikan menjadi kerugian (5-9500);
+  tab Perbaikan tampil untuk Finance. Selisih nilai stok terhadap buku: hitungan roll tolakan QC, sudah dibetulkan, selisih ketiga PT di data uji 0.
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:

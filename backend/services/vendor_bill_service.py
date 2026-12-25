@@ -505,7 +505,9 @@ _REV = "_reversal"
 #: MP-T4b (K-82) — jurnal makloon yang menyentuh GR/IR (jasa diterima belum difakturkan), dikelompokkan per SPK
 #: dengan kunci `mko:<id>` (dari `ref.grir_mko_id`; jurnal tanpa ref dicari lewat tagihan/sumbernya).
 MAKLOON_GRIR_SOURCES: Dict[str, str] = {"subcon_service": "received", "subcon_service_invoice": "billed",
-                                        "makloon_claim": "returned", "makloon_material_loss": "returned"}
+                                        "makloon_claim": "returned", "makloon_material_loss": "returned",
+                                        # P1-A — ongkos perbaikan di mitra, kunci `mko:<id perbaikan>`
+                                        "repair_order": "received", "repair_order_reklas": "received"}
 MKO_KEY = "mko:"
 
 
@@ -549,9 +551,9 @@ async def _makloon_links(groups: List[Dict[str, Any]]) -> Dict[tuple, str]:
         else:   # makloon_claim "<mko>:<seq>" · makloon_material_loss "<mko>:<seq>:<catatan>"
             out[(base, sid)] = sid.split(":", 1)[0]
     if bills:
-        async for d in db.vendor_bills.find({"id": {"$in": sorted(bills)}}, {"_id": 0, "id": 1, "makloon_order_id": 1}):
+        async for d in db.vendor_bills.find({"id": {"$in": sorted(bills)}}, {"_id": 0, "id": 1, "makloon_order_id": 1, "repair_order_id": 1}):
             for base in ("subcon_service", "subcon_service_invoice"):
-                out[(base, d["id"])] = d.get("makloon_order_id") or ""
+                out[(base, d["id"])] = d.get("makloon_order_id") or d.get("repair_order_id") or ""
     return out
 
 
@@ -609,7 +611,7 @@ async def grir_by_po(entity_id: str, po_id: str = "") -> Dict[str, dict]:
         d, c = float(g.get("debit") or 0), float(g.get("credit") or 0)
         if cat == "received":
             row["received_value"] += c - d
-            if st in ("goods_receipt", "subcon_service"):
+            if st in ("goods_receipt", "subcon_service", "repair_order", "repair_order_reklas"):
                 row["last_receipt_at"] = max(row["last_receipt_at"], str(g.get("last_date") or ""))
         else:
             row[f"{cat}_value"] += d - c if cat != "other" else c - d

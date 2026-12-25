@@ -9,10 +9,11 @@ import LoadingLine from "../../../components/LoadingLine";
 import ErrorNotice from "../../../components/ErrorNotice";
 import { moneyPost } from "../../../utils/moneyRequest";
 import useIntentKey from "../../../hooks/useIntentKey";
+import { perluTugasGudang } from "./intercoApi";
 
 const errText = (e) => e.response?.data?.detail?.message || e.response?.data?.detail || e.message;
 const ST = { draft: ["Menunggu diterima", "warning"], approved: ["Diterima, menunggu barang", "info"] };
-const TUGAS = { completed: "selesai", cancelled: "dibatalkan" };
+const TUGAS = { completed: "selesai", cancelled: "dibatalkan", rejected: "ditolak" };
 const KOLOM_MASUK = [
   { key: "number", header: "Nomor", render: (r) => <><b>{r.number}</b><span className="block text-fs-12 font-normal text-kn-text-2">Pasangan {r.counterpart_number}</span></> },
   { key: "dari", header: "Dari", mobile: "subtitle", render: (r) => `${r.buyer_entity_name}, ${formatDate(r.doc_date)}` },
@@ -48,7 +49,7 @@ function IncomingList({ rows, canAct, onDone }) {
       <ResponsiveTable testId="ic-inbox-incoming" what="retur antar-PT" empty="Tidak ada retur antar-PT yang menunggu diterima." rows={rows} rowTestId={(r) => `ic-inbox-incoming-${r.id}`} columns={KOLOM_MASUK}
         actions={canAct ? (r) => {
           if (r.status === "draft") return <Button kecil jenis="utama" sibuk={busy === r.id} testId={`ic-inbox-accept-${r.id}`} onClick={() => act(r, "approve")}>Terima retur</Button>;
-          if (r.status === "approved" && !r.warehouse_transfer_code) return <Button kecil sibuk={busy === r.id} testId={`ic-inbox-task-${r.id}`} onClick={() => act(r, "warehouse-task")}>Buat tugas gudang</Button>;
+          if (perluTugasGudang(r)) return <Button kecil sibuk={busy === r.id} testId={`ic-inbox-task-${r.id}`} onClick={() => act(r, "warehouse-task")}>Buat tugas gudang</Button>;
           return null;
         } : undefined} />
     </div>

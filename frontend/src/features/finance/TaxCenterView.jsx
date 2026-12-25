@@ -54,6 +54,7 @@ import { useEntityScope } from "../../context/EntityScopeContext";
 import { askConfirm, askReason } from "../../services/confirmService";
 import { formatDate, todayWib } from "../../utils/formatters";
 import StatusBadge from "../../components/StatusBadge";
+import { parseDecimal } from "../../utils/decimalInput";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 function fmtPeriod(p) {
@@ -466,14 +467,14 @@ function PphRecordModal({ item, entityId, period, onClose, onSaved }) {
   const [err, setErr] = useState("");
   // PK-12 — rekam PPh ber-Idempotency-Key (kirim ulang isi sama tidak membuat rekaman kedua).
   const intent = useIntentKey("pph");
-  const amount = (parseFloat(dpp) || 0) * (item.rate || 0) / 100;
+  const amount = (parseDecimal(dpp) || 0) * (item.rate || 0) / 100;
 
   const save = async () => {
     setSaving(true); setErr("");
     try {
       const body = {
         entity_id: entityId, period, code: item.code, name: item.name,
-        rate: item.rate, dpp: parseFloat(dpp) || 0, note,
+        rate: item.rate, dpp: parseDecimal(dpp) || 0, note,
       };
       await intent.send(body, (k) => moneyPost(`${API}/tax/pph-records`, body, k));
       onSaved();
@@ -487,7 +488,7 @@ function PphRecordModal({ item, entityId, period, onClose, onSaved }) {
     <FormModal open onClose={onClose} size="sm" icon={Plus} testId="tax-pph-modal"
       title={`Catat dasar ${item.name}`} subtitle={`Masa ${fmtPeriod(period)}, tarif ${persen(item.rate)}`}
       onSubmit={save} submitLabel={saving ? "Menyimpan…" : "Simpan"} submitTestId="tax-pph-modal-save"
-      busy={saving} submitDisabled={!(parseFloat(dpp) > 0)} error={err}>
+      busy={saving} submitDisabled={!(parseDecimal(dpp) > 0)} error={err}>
       <div className="grid gap-3">
         <label className="grid gap-1">
           <span className="field-label">Dasar pengenaan pajak (DPP)</span>

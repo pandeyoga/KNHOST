@@ -75,7 +75,10 @@ Paling banyak **4** kartu, isinya hal yang perlu dikerjakan, dan diklik = menyar
 | Tanggal / bulan / jam | `KNDatePicker` · `KNMonthPicker` · `KNTimePicker` · `KNDateTimePicker` | nilai `YYYY-MM-DD`; `KNDatePicker tanpaHari` untuk isian sempit |
 | Rentang tanggal | `DateRangeFilter start end onChange({start,end}) testId` | dua `KNDatePicker` yang saling membatasi; di dalam `ListToolbar` |
 | Rupiah | `MoneyInput value onChange(teksKanonik)` | "3.374.122,50" terbaca benar |
-| Jumlah berdesimal | `DecimalInput` | meter/yard/kg |
+| Jumlah berdesimal | `DecimalInput` | meter/yard/kg/persen; "1.400,5" = 1400,5, hasil baca yang bisa dua arti ditulis di bawah isian; nilai awal dari angka → `teksBaku(n)`, hitungan dari ketikan → `parseDecimal` |
+| Angka tampil | `formatQty`, `formatPct`, `formatDecimal` | "233,37 yard", "0,8%"; `toFixed` dan angka mentah di teks dilarang pemeriksa (`verify_isian_angka.py`) |
+| Kirim lalu tutup | `useKirim`, `tutupBilaBerhasil` | jendela tertutup hanya bila berhasil; galat tampil di dalamnya (`verify_jendela_aman.py`) |
+| Alasan tombol mati | `AlasanTombolMati` | tulisan di bawah tombol; `title` tidak terbaca di HP |
 | Pemilik barang (PT) untuk orang gudang | `usePemilikBarang()` + `<PemilikBarang pemilik testId>` | tampil hanya bila akunnya bekerja per gudang dan PT-nya lebih dari satu; kirim `...pemilik.isian()` |
 | Saringan pekerjaan gudang | `useSaringanKerja("kirim" / "masuk")` + `<SaringanKerja kerja>` · `SaringanRoll` | disaring server; sama di komputer dan HP; pasang `params={{ ...kerja.param }}` |
 | Teks | `<input className="field">`, `<textarea className="textarea">` | selalu dengan `<label>` |

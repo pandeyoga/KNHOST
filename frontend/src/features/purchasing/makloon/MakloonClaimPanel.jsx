@@ -10,9 +10,11 @@ import Button from "../../../components/Button";
 import KNSelect from "../../../components/KNSelect";
 import StatusBadge from "../../../components/StatusBadge";
 import { apiErrorText } from "../../../utils/apiError";
-import { formatCurrency, formatQty } from "../../../utils/formatters";
+import { formatCurrency, formatQty, formatDecimal } from "../../../utils/formatters";
 import { approveClaim, CLAIM_ACTION_LABELS, CLAIM_STATUS_META, proposeClaim, rejectClaim } from "./makloonApi";
 import { can } from "../../../config/roles";
+import MoneyInput from "../../../components/MoneyInput";
+import { parseDecimal, teksBaku } from "../../../utils/decimalInput";
 
 /** Kelas pil status klaim → nada lencana baku. */
 export const nadaKlaim = (meta) => ({ "pill-warning": "warning", "pill-info": "info", "pill-success": "success", "pill-danger": "danger" }[meta?.cls] || "neutral");
@@ -22,7 +24,7 @@ export default function MakloonClaimPanel({ mkoId, step, currentUser, onDone, on
   const claim = step.claim || {};
   const variance = step.variance || {};
   const [action, setAction] = useState(claim.action || "potong_bon");
-  const [amount, setAmount] = useState(String(claim.amount || claim.amount_suggested || 0));
+  const [amount, setAmount] = useState(teksBaku(claim.amount || claim.amount_suggested || 0));
   const [reason, setReason] = useState(claim.reason || "");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -35,7 +37,7 @@ export default function MakloonClaimPanel({ mkoId, step, currentUser, onDone, on
     return (
       <p className="mt-2 text-fs-13 text-kn-success-text" data-testid={`claim-ok-${step.seq}`}>
         <CheckCircle2 size={14} className="mr-1 inline" aria-hidden="true" />
-        Selisih {variance.variance_pct}% masih dalam toleransi {variance.tolerance_pct}%. Tidak ada klaim.
+        Selisih {formatDecimal(variance.variance_pct)}% masih dalam toleransi {formatDecimal(variance.tolerance_pct)}%. Tidak ada klaim.
       </p>
     );
   }
@@ -102,7 +104,7 @@ export default function MakloonClaimPanel({ mkoId, step, currentUser, onDone, on
       )}
       {(claim.qc_rejects || []).length > 0 && (
         <p className="mt-1 text-fs-13 text-kn-warning-text" data-testid={`claim-qc-rejects-${step.seq}`}>
-          Ditolak QC: {claim.qc_rejects.map((q) => `${q.qty} ${q.unit}${q.reason ? ` (${q.reason})` : ""}`).join(" · ")}
+          Ditolak QC: {claim.qc_rejects.map((q) => `${formatQty(q.qty)} ${q.unit}${q.reason ? ` (${q.reason})` : ""}`).join(" · ")}
         </p>
       )}
       {claim.status === "rejected" && (
@@ -115,15 +117,15 @@ export default function MakloonClaimPanel({ mkoId, step, currentUser, onDone, on
         <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-[1.2fr_0.8fr_1.5fr_auto]">
           <KNSelect data-testid={`claim-action-${step.seq}`} className="field" value={action}
             onValueChange={setAction} options={ACTION_OPTS} />
-          <input data-testid={`claim-amount-${step.seq}`} className="field" value={amount}
-            onChange={(e) => setAmount(e.target.value)} placeholder="Nilai klaim (Rp)"
+          <MoneyInput testId={`claim-amount-${step.seq}`} className="field" value={amount}
+            onChange={setAmount} placeholder="Nilai klaim (Rp)"
             disabled={action === "terima_catatan"} />
           <input data-testid={`claim-reason-${step.seq}`} className="field" value={reason}
             onChange={(e) => setReason(e.target.value)} placeholder="Alasan, wajib diisi" />
           <Button jenis="utama" testId={`claim-submit-${step.seq}`} sibuk={busy}
             onClick={() => act(proposeClaim, {
               step_seq: step.seq, action,
-              amount: action === "terima_catatan" ? 0 : parseFloat(amount) || 0,
+              amount: action === "terima_catatan" ? 0 : parseDecimal(amount) || 0,
               reason,
             }, "mengajukan klaim")}>Ajukan</Button>
         </div>

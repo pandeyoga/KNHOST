@@ -155,6 +155,11 @@ async def _retry_interco_return(doc: Dict[str, Any], actor: Dict[str, Any]) -> N
     _gagal_dari(await lanjutkan_setuju(doc["return_pair_id"], actor["name"]))
 
 
+async def _retry_interco_return_cancel(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    from services.interco_return_roll_service import ulang_batal
+    _gagal_dari(await ulang_batal(doc["return_pair_id"], actor["name"]))
+
+
 async def _retry_interco_settlement(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
     from services.interco_service import lanjutkan_pelunasan
     _gagal_dari(await lanjutkan_pelunasan(doc, actor["name"]))
@@ -303,6 +308,28 @@ async def post_makloon_step(order: Dict[str, Any], seq: int) -> None:
     for ret in step.get("material_returns") or []:
         await gl.reverse_subcon_issue(mko_id=mko, step_seq=int(seq), entity_id=eid,
                                       amount=float(ret.get("value") or 0), label=label, part=ret.get("gl_part") or "")
+
+
+async def post_repair_tagihan(ro: Dict[str, Any]) -> None:
+    """P1-A (RP1) — jurnal tagihan perbaikan sesudah hasilnya diterima: pindah dari hutang lama (dokumen susulan), faktur mitra, selisihnya. Aman
+    diulang."""
+    from services import gl_service as gl
+    from services import makloon_ap_service as ap
+    b = await db.vendor_bills.find_one({"id": ro.get("service_bill_id") or "-"}, {"_id": 0})
+    if not b:
+        return
+    isi = {"entity_id": ro["entity_id"], "label": ro.get("number", "")}
+    if b.get("reklas_hutang"):
+        await gl.post_repair_order_reklas(ro_id=ro["id"], bill_id=b["id"], amount=float(b["reklas_hutang"]), date=b.get("created_at") or "", **isi)
+    if b.get("ap_mode") != ap.MODE_FAKTUR or b.get("status") not in ("posted", "paid", "partially_paid") or not b.get("invoice_matched_at"):
+        return
+    faktur = {"bill_id": b["id"], "invoice_no": b.get("supplier_invoice_no") or "", "mko_id": ro["id"], **isi}
+    await gl.post_subcon_service_invoice(net_amount=float(b.get("net_amount") or 0), ppn=float(b.get("ppn_amount") or 0),
+                                         makloon_name=ro.get("partner_name", ""), **faktur)
+    iv = b.get("invoice_variance") or {}
+    if round(float(iv.get("amount") or 0), 2):
+        await ap.terapkan_selisih_faktur(b)
+        await gl.post_subcon_invoice_variance(split=iv.get("split") or {}, amount=float(iv["amount"]), date=iv.get("at") or "", **faktur)
 
 
 async def durable_makloon_step(order: Dict[str, Any], seq: int, *, raise_on_fail: bool = False) -> Dict[str, Any]:
@@ -686,6 +713,11 @@ async def _retry_makloon_step(doc: Dict[str, Any], actor: Dict[str, Any]) -> Non
     await durable_makloon_step(doc, seq, raise_on_fail=True)
 
 
+async def _retry_repair_tagihan(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    from services import repair_tagihan_service
+    await repair_tagihan_service.durable(doc["id"], raise_on_fail=True)
+
+
 async def _retry_cut_waste(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
     from services import gl_service as gl
     sid = doc.get("gl_source_id") or f"cutw:{doc['id'].removeprefix('mov_cutw_')}"
@@ -1039,6 +1071,12 @@ KINDS: Dict[str, Dict[str, Any]] = {
         "entity_field": "entity_id", "number_field": "number", "amount_field": _NOMINAL_LAMA,
         "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "updated_at",
         "doc_type": "interco_return", "posters": (), "retry": _retry_interco_return},
+    "interco_return_cancel": {   # P1-A — jurnal pembalik retur yang dibatalkan sesudah disetujui, per sisi
+        "label": "Batal Retur Antar-PT", "collection": "interco_returns",
+        "failed_query": {"status": "cancelled", "gl_status_batal": {"$in": ["failed", "pending"]}},
+        "entity_field": "entity_id", "number_field": "number", "amount_field": _NOMINAL_LAMA,
+        "status_field": "gl_status_batal", "error_field": "gl_error_batal", "failed_at_field": "updated_at",
+        "doc_type": "interco_return", "posters": (), "retry": _retry_interco_return_cancel},
     "interco_settlement_payer": {
         "label": "Pelunasan Antar-PT (pembayar)", "collection": "interco_settlements",
         "failed_query": {"gl_status_payer": "failed"}, "entity_field": "payer_entity_id", "number_field": "number",
@@ -1132,6 +1170,13 @@ KINDS: Dict[str, Dict[str, Any]] = {
                     "post_makloon_susut_abnormal",   # G6-B (O9-5) — susut di atas toleransi tanpa klaim ke beban
                     "post_subcon_tutup_kiriman"),   # G6-B R1 — langkah per kiriman ditutup: nilai penutup ke roll
         "retry": _retry_makloon_step},
+    # P1-A (RP1) — tagihan ongkos perbaikan di mitra: faktur dicocokkan (GR/IR → hutang, selisih), atau hutang lama yang dipindah ke
+    # Belum Ditagih saat tagihannya dibuat.
+    "repair_order_tagihan": {
+        "label": "Tagihan Perbaikan di Mitra", "collection": "repair_orders", "failed_query": {"gl_status": "failed"},
+        "entity_field": "entity_id", "number_field": "number", "amount_field": "actual_cost",
+        "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "gl_failed_at", "doc_type": "repair_order",
+        "posters": ("post_repair_order_reklas",), "retry": _retry_repair_tagihan},
     "cut_waste": {
         "label": "Susut Potong", "collection": "inventory_movements",
         "failed_query": {"movement_type": "cut_waste", "gl_status": "failed"}, "entity_field": "owner_entity_id",

@@ -16,11 +16,13 @@ import useIntentKey from "../../../hooks/useIntentKey";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatQty } from "../../../utils/formatters";
 import { daftarGudang, daftarJenis, daftarSpk, terimaKarung } from "./bsApi";
+import DecimalInput from "../../../components/DecimalInput";
+import { parseDecimal } from "../../../utils/decimalInput";
 
 export const TEKS_BERAT = "Isi berat setiap karung (kg, lebih dari 0).";
 const SUMBER = [{ key: "makloon", label: "Dari SPK makloon" }, { key: "stok_awal", label: "Stok BS lama" }];
 const baris = (product_id = "") => ({ berat: "", product_id });
-const angka = (v) => Number(String(v).replace(",", "."));
+const angka = (v) => (String(v ?? "").trim() === "" ? NaN : parseDecimal(v));
 
 export default function BsTerimaKarungModal({ open, onClose, entityId = "", onDone }) {
   const [sumber, setSumber] = useState("makloon");
@@ -109,8 +111,8 @@ export default function BsTerimaKarungModal({ open, onClose, entityId = "", onDo
             {rows.map((r, i) => (
               <div key={i} className="grid grid-cols-[110px_1fr_auto] items-end gap-2">
                 <label className="grid gap-1 text-fs-12">Berat (kg)
-                  <input className="field" inputMode="decimal" value={r.berat} data-testid={`bs-karung-berat-${i}`}
-                    onChange={(e) => ubah(i, { berat: e.target.value })} />
+                  <DecimalInput className="field" value={r.berat} data-testid={`bs-karung-berat-${i}`}
+                    onChange={(v) => ubah(i, { berat: v })} />
                 </label>
                 <label className="grid gap-1 text-fs-12">Jenis BS
                   <KNSelect value={r.product_id} onValueChange={(v) => ubah(i, { product_id: v })} data-testid={`bs-karung-jenis-${i}`}

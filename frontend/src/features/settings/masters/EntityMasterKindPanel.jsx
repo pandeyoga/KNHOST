@@ -31,6 +31,7 @@ import { HelpTip } from "../../../components/ListPageParts";
 import OkNotice from "../../../components/OkNotice";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import SearchInput from "../../../components/SearchInput";
+import DecimalInput from "../../../components/DecimalInput";
 import Rincian from "../Rincian";
 import useUomConversions from "../../../hooks/useUomConversions";   // FASE U
 import { uomSelectOptions } from "../../../utils/uomCatalog";        // FASE U
@@ -76,8 +77,11 @@ export function MasterFields({ kind, values, setValues, fieldOptions = {} }) {
             ) : type === "checkbox" ? (
               <input data-testid={`em-form-${f.key}`} type="checkbox" checked={Boolean(values[f.key])}
                 onChange={(e) => setValues({ ...values, [f.key]: e.target.checked })} className="h-4 w-4" />
+            ) : type === "number" ? (
+              <DecimalInput data-testid={`em-form-${f.key}`} value={toInputValue(f, values[f.key]) ?? ""} placeholder={f.placeholder || ""}
+                onChange={(v) => setValues({ ...values, [f.key]: parseFieldValue(f, v) })} />
             ) : (
-              <input data-testid={`em-form-${f.key}`} type={type === "number" ? "number" : "text"} className="field"
+              <input data-testid={`em-form-${f.key}`} type="text" className="field"
                 value={toInputValue(f, values[f.key]) ?? ""} placeholder={f.placeholder || ""}
                 onChange={(e) => setValues({ ...values, [f.key]: parseFieldValue(f, e.target.value) })} />
             )}

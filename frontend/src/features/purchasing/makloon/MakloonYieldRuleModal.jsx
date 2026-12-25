@@ -10,8 +10,10 @@ import KNSelect from "../../../components/KNSelect";
 import MakloonSelect from "../../../components/MakloonSelect";
 import BaseFabricPicker from "../../../components/BaseFabricPicker";
 import { fetchStages, saveYieldRule } from "./makloonApi";
+import DecimalInput from "../../../components/DecimalInput";
+import { parseDecimal } from "../../../utils/decimalInput";
 
-const angka = (v) => (String(v ?? "").trim() === "" ? null : Number(String(v).replace(",", ".")));
+const angka = (v) => (String(v ?? "").trim() === "" ? null : parseDecimal(v));
 
 export default function MakloonYieldRuleModal({ awal = null, hariIni, onClose, onDone }) {
   const [tahap, setTahap] = useState([]);
@@ -92,16 +94,16 @@ export default function MakloonYieldRuleModal({ awal = null, hariIni, onClose, o
         {f.aktif && (
           <>
             <label className="text-fs-12 font-semibold">Susut (%)
-              <input className="field mt-1" inputMode="decimal" data-testid="yield-rule-susut" value={f.susut_pct}
-                onChange={(e) => set("susut_pct", e.target.value)} placeholder="mis. 3" />
+              <DecimalInput className="field mt-1" data-testid="yield-rule-susut" value={f.susut_pct}
+                onChange={(v) => set("susut_pct", v)} placeholder="mis. 3" />
             </label>
             <label className="text-fs-12 font-semibold">Barang sisa (%) <span className="font-normal text-kn-text-2">opsional</span>
-              <input className="field mt-1" inputMode="decimal" data-testid="yield-rule-sisa" value={f.sisa_pct}
-                onChange={(e) => set("sisa_pct", e.target.value)} placeholder="mis. 1,5" />
+              <DecimalInput className="field mt-1" data-testid="yield-rule-sisa" value={f.sisa_pct}
+                onChange={(v) => set("sisa_pct", v)} placeholder="mis. 1,5" />
             </label>
             <label className="text-fs-12 font-semibold">Hasil per satuan bahan <span className="font-normal text-kn-text-2">opsional</span>
-              <input className="field mt-1" inputMode="decimal" data-testid="yield-rule-yield" value={f.yield_factor}
-                onChange={(e) => set("yield_factor", e.target.value)} placeholder="kosong = gramasi × lebar" />
+              <DecimalInput className="field mt-1" data-testid="yield-rule-yield" value={f.yield_factor}
+                onChange={(v) => set("yield_factor", v)} placeholder="kosong = gramasi × lebar" />
             </label>
           </>
         )}

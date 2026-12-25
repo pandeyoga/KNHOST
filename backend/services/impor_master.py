@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 
-from core_utils import now_iso
+from core_utils import now_iso, teks_angka
 from services.csv_money import RupiahMeragukan, parse_money, sniff_delimiter
 
 try:
@@ -37,11 +37,8 @@ def sel(v: Any) -> str:
     """Isi satu sel → teks. Angka dari Excel tetap angka: 0 jadi "0", 126,125 tidak terbaca sebagai ribuan."""
     if v is None:
         return ""
-    if isinstance(v, float) and not isinstance(v, bool):
-        if v.is_integer():
-            return str(int(v))
-        s = repr(v) if "e" not in repr(v) else format(v, "f")
-        return s + "0" if len(s.partition(".")[2]) == 3 else s
+    if isinstance(v, float):
+        return teks_angka(v)
     s = str(v).strip()
     return s[1:].strip() if s[:1] == "'" and s[1:2] in AWALAN_RUMUS else s
 

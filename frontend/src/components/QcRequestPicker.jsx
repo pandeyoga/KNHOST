@@ -1,4 +1,6 @@
 /** L05 LN-050-T01 — Request QC di checkout: tidak / seluruh roll / sampling. Kirim menunggu QC bila diminta. */
+import DecimalInput from "./DecimalInput";
+
 const OPTS = [["none", "Tanpa QC"], ["full", "QC seluruh roll"], ["sampling", "QC sampling"]];
 
 export default function QcRequestPicker({ value, onChange }) {
@@ -13,8 +15,8 @@ export default function QcRequestPicker({ value, onChange }) {
         ))}
         {v.mode === "sampling" && (
           <label className="flex items-center gap-1 text-fs-12">
-            <input type="number" min="1" max="100" className="field !w-16 !py-0.5" value={v.pct}
-              onChange={(e) => onChange({ ...v, pct: e.target.value })} data-testid="checkout-qc-pct" />% roll
+            <DecimalInput min="1" max="100" className="field !w-16 !py-0.5" value={v.pct}
+              onChange={(pct) => onChange({ ...v, pct })} data-testid="checkout-qc-pct" />% roll
           </label>
         )}
       </div>

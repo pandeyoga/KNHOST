@@ -7,6 +7,7 @@ import { formatCurrency, todayWib } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
 import { internalPriceBulk } from "./internalPriceApi";
 import useIntentKey from "../../hooks/useIntentKey";
+import { parseMoney } from "../../utils/parseMoney";
 
 const today = () => todayWib();
 
@@ -17,7 +18,7 @@ export default function InternalPriceModal({ target, onClose, onSaved }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const intent = useIntentKey("icp");   // PK-12 — satu niat simpan = satu Idempotency-Key
-  const value = Number(String(price).replace(",", ".")) || 0;
+  const value = parseMoney(price) || 0;
 
   async function save() {
     setBusy(true); setError("");

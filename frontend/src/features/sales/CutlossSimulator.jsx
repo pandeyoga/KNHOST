@@ -8,7 +8,8 @@ import axios, { API } from "../../services/apiClient";
 import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
 import MoneyInput from "../../components/MoneyInput";
-import { formatCurrency } from "../../utils/formatters";
+import DecimalInput from "../../components/DecimalInput";
+import { formatCurrency, formatQty } from "../../utils/formatters";
 import Rincian from "../settings/Rincian";
 
 export default function CutlossSimulator() {
@@ -28,8 +29,8 @@ export default function CutlossSimulator() {
   const num = (obj, set, k, label, tid, uang = false) => (
     <label className="grid content-start gap-1"><span className="form-label">{label}</span>
       {uang ? <MoneyInput testId={tid} value={obj[k]} showPreview={false} onChange={(v) => set({ ...obj, [k]: Number(v) || 0 })} />
-        : <input data-testid={tid} type="number" inputMode="decimal" value={obj[k]} className="field"
-          onChange={(e) => set({ ...obj, [k]: Number(e.target.value) })} />}
+        : <DecimalInput data-testid={tid} value={obj[k]} className="field"
+          onChange={(v) => set({ ...obj, [k]: Number(v) })} />}
     </label>
   );
   return (
@@ -56,10 +57,10 @@ export default function CutlossSimulator() {
         <div data-testid="cutloss-result">
           <Rincian testId="cutloss-pieces" isi={[
             ["Diterima pelanggan", `${res.customer_pieces.join(" yd + ")} yd`],
-            ["Bagian cacat", `${res.defect_qty} yd`],
+            ["Bagian cacat", `${formatQty(res.defect_qty)} yd`],
             ["Ganti rugi", formatCurrency(res.compensation_value)],
             ["Panjang cocok", res.reconciles ? "Ya, jumlah potongan sama dengan panjang roll" : "Tidak, periksa lagi angkanya"],
-            disc ? ["Diskon", `${formatCurrency(disc.discount_value)} untuk ${disc.qty_affected} yd cacat, stok tidak berubah`] : null,
+            disc ? ["Diskon", `${formatCurrency(disc.discount_value)} untuk ${formatQty(disc.qty_affected)} yd cacat, stok tidak berubah`] : null,
           ].filter(Boolean)} />
           <p className="mt-2 text-fs-12 text-kn-text-2" data-testid="cutloss-note">{[res.note, disc?.note].filter(Boolean).join(" ")}</p>
         </div>

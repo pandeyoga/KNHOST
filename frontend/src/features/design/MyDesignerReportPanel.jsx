@@ -17,6 +17,7 @@ import ErrorNotice from "../../components/ErrorNotice";
 import KNMonthPicker from "@/components/KNMonthPicker";
 import { DaftarNilai } from "../purchasing/daftarBagian";
 import { apiText, myDesignerReport } from "./designRequestsApi";
+import { formatDecimal } from "../../utils/formatters";
 
 const nOrDash = (v) => (v === null || v === undefined ? "—" : v);
 
@@ -56,7 +57,7 @@ export default function MyDesignerReportPanel({ selectedEntity = "all", line = "
           <>
             <DaftarNilai isi={[
               ["Ditugaskan", t.requests ?? 0, "dsr-myreport-total"], ["Diserahkan", t.delivered ?? 0, "dsr-myreport-delivered"],
-              ["Disetujui", t.approved ?? 0, "dsr-myreport-approved"], ["Bagian yang disetujui", `${me.acc_rate_pct ?? 0}%`, "dsr-myreport-acc-rate"],
+              ["Disetujui", t.approved ?? 0, "dsr-myreport-approved"], ["Bagian yang disetujui", `${formatDecimal(me.acc_rate_pct ?? 0)}%`, "dsr-myreport-acc-rate"],
               ["Ronde revisi", t.revision ?? 0, "dsr-myreport-revision"], ["Lewat tenggat", t.overdue ?? 0, "dsr-myreport-overdue"],
               ["Rata-rata lama mengerjakan", hari(me.avg_days), "dsr-myreport-avg-days"], ["Rata-rata nilai desain", nOrDash(me.avg_stars), "dsr-myreport-avg-stars"],
               ["Urutan menurut jumlah pekerjaan", data.rank ? `${data.rank} dari ${data.total_designers}` : "—", "dsr-myreport-rank"],

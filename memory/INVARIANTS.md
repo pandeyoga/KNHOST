@@ -286,3 +286,10 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
 - **INV-OPNAME-ULANG-01 — hitungan yang dibuat sebelum barangnya diminta dihitung lagi tidak mengisi hitungan itu** (G7-T2), dan
   persetujuan hanya menerapkan hitungan yang sudah dikirim. Umur kiriman dari HP dibaca lewat `idempotency.dibuat_pada`. Uji:
   `tests_mem/test_GB_G7-T2_opname_kiriman.py`.
+- **INV-ICR-TAHAN-01 — retur antar-PT yang disetujui selalu menahan rollnya** (`tahanan_transfer_id`) sejumlah barangnya sampai selesai atau
+  dibatalkan. Pintu `services/interco_return_roll_service.py`. Uji: `tests_mem/test_GB_P1-A_retur_antar_pt.py`, `scripts/uji_mati/balapan_retur.py`.
+- **INV-TUTUP-URUT-01 — bulan ditutup berurutan.** Penutupan ditolak bila bulan sebelumnya yang berjurnal masih terbuka; jurnal bertanggal d
+  menandai basi semua penutupan yang berakhir sejak d. Pintu `closing_service.periksa_urutan`, `gl_service._mark_stale_closings`. Uji:
+  `tests_mem/test_GB_P1-A_tutup_buku.py`.
+- **INV-RPR-TAGIH-01 — hutang ongkos perbaikan di mitra selalu punya tagihan** (`vendor_bills.repair_order_id`). Pintu
+  `services/repair_tagihan_service.py`. Uji: `tests_mem/test_GB_P1-A_tagihan_perbaikan.py`.

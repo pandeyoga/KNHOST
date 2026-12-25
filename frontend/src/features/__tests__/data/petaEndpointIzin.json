@@ -369,6 +369,7 @@
 "GET /interco/returns": {"salah_satu": [], "semua": [["interco", "view"]]},
 "GET /interco/returns/*": {"salah_satu": [], "semua": [["interco", "view"]]},
 "GET /interco/returns/*/attachments/*/download": {"salah_satu": [], "semua": [["interco", "view"]]},
+"GET /interco/returns/*/ganti-roll": {"salah_satu": [], "semua": [["interco", "return"]]},
 "GET /interco/returns/meta": {"salah_satu": [], "semua": [["interco", "view"]]},
 "GET /interco/settlements": {"salah_satu": [], "semua": [["interco_finance", "view"]]},
 "GET /interco/settlements/*": {"salah_satu": [], "semua": [["interco_finance", "view"]]},

@@ -280,7 +280,7 @@ function ColorModal({ mode, color, onClose, onSaved }) {
         <Field label="Hex, wajib" wadah="div">
           <span className="flex items-center gap-2">
             <input type="color" aria-label="Pilih warna" data-testid="color-form-hex-picker" className="h-11 w-12 shrink-0 cursor-pointer rounded border border-kn-divider" value={hexValid ? form.hex : "#888888"} onChange={set("hex")} />
-            <input data-testid="color-form-hex" aria-label="Hex" className="field" placeholder="#RRGGBB" value={form.hex} onChange={set("hex")} />
+            <input data-testid="color-form-hex" aria-label="Kode warna" className="field" placeholder="misalnya #1F4E79" value={form.hex} onChange={set("hex")} />
           </span>
         </Field>
         <Field label="Sistem"><KNSelect data-testid="color-form-system" className="field" value={form.system} onValueChange={(v) => setForm({ ...form, system: v })} options={SYSTEMS} /></Field>

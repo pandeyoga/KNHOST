@@ -57,7 +57,7 @@ export default function RollCountPanel({ session, canApprove, onChanged }) {
   const snapshot = () => run(() => axios.post(`${API}/cycle-count/sessions/${sid}/roll-scope`, { node_id: node }), (d) => `${d.expected_rolls} roll seharusnya ada di bagian ini. Mulai pindai.`);
   const doScan = async () => {
     if (!scan.code || !scan.bin_id) { setErr("Isi nomor roll dan rak tempat roll itu ditemukan."); return; }
-    const d = await run(() => axios.post(`${API}/cycle-count/sessions/${sid}/roll-scans`, { ...scan, measured_qty: scan.measured_qty === "" ? "" : parseDecimal(String(scan.measured_qty)) }),
+    const d = await run(() => axios.post(`${API}/cycle-count/sessions/${sid}/roll-scans`, { ...scan, measured_qty: scan.measured_qty === "" ? "" : parseDecimal(scan.measured_qty) }),
       (x) => (x.duplicate ? x.message : `Tercatat: ${x.scan.roll_no || x.scan.code} (${(x.scan.kinds || []).map((k) => rec?.labels?.[k] || k).join(", ")})`));
     if (d) setScan((s) => ({ ...s, code: "", measured_qty: "", tag: "ok" }));
   };

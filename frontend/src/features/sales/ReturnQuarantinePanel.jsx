@@ -20,7 +20,7 @@ import KNSelect from "../../components/KNSelect";
 import FormModal from "../../components/FormModal";
 import useDomainEnums from "../../hooks/useDomainEnums";
 import { isQc2 } from "./returns/qc2Labels";
-import { formatCurrency } from "../../utils/formatters";
+import { formatCurrency, formatQty } from "../../utils/formatters";
 
 // Fase A · PS-09/R7 — daftar grade DIAMBIL dari registry (`/api/enums`), bukan
 // konstanta lokal; A/B/C lama sudah tidak sah (enum resmi: A|A1|A2|B|BS).
@@ -249,7 +249,7 @@ export default function ReturnQuarantinePanel({ ret, canApprove, onReleased, onN
           <ul className="mb-1 divide-y divide-kn-divider" data-testid="return-legs">
             {legs.map((l, i) => (
               <li key={l.id || i} className="py-1" data-testid={`return-leg-${i}`}>
-                {(l.from_warehouses || []).join(", ")} ke <b>{l.to_warehouse_name}</b>, {l.roll_count} roll ({l.qty})
+                {(l.from_warehouses || []).join(", ")} ke <b>{l.to_warehouse_name}</b>, {l.roll_count} roll ({formatQty(l.qty)})
                 <span className="block text-fs-12 text-kn-text-2">{fmtDateTime(l.at)}, {l.by}{l.note ? `. ${l.note}` : ""}</span>
               </li>
             ))}

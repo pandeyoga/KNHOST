@@ -27,7 +27,7 @@ export function FormPotong({ it, potong, onSelesai }) {
           <DecimalInput data-testid={`pending-cut-waste-${id}`} className="field w-full" suffix={it.unit || ""} placeholder="0" value={f.waste ?? ""} onChange={set("waste")} />
         </Label>
       </div>
-      {Number(parseDecimal(String(f.waste ?? "")) || 0) > 0 && (
+      {parseDecimal(f.waste) > 0 && (
         <Label teks="Alasan susut, wajib bila di atas batas">
           <input data-testid={`pending-cut-waste-reason-${id}`} className="field" placeholder="Contoh: ujung kain sobek" value={f.waste_reason ?? ""} onChange={(e) => set("waste_reason")(e.target.value)} />
         </Label>

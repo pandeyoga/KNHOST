@@ -68,7 +68,7 @@ export default function Ambil({ task, user, kodeAwal, onTutup, onBerubah, onMuat
     setGalat("");
     try {
       await axios.post(`${API}${jalur}`, null, { params: { actual_qty: parseDecimal(darurat.qty) || 0, reason: darurat.alasan } });
-      notifySuccess(`${darurat.qty} ${satuan} dicatat tanpa pindai`); setDarurat(null); daftar.muat({ quiet: true }); onBerubah?.();
+      notifySuccess(`${formatQty(darurat.qty)} ${satuan} dicatat tanpa pindai`); setDarurat(null); daftar.muat({ quiet: true }); onBerubah?.();
     } catch (e) { setGalat(apiErrorText(e, "Belum tercatat.")); }
   };
 

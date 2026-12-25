@@ -36,7 +36,7 @@ test("per roll: retur tipe 'retur' + exchange_pending → panel & tombol penggan
   await mount(<ReturnReplacementPanel ret={{ id: "sret_1", return_type: "retur", status: "credit_settled", exchange_pending: true,
     roll_outcomes: { r1: { outcome: "exchange" } } }} />);
   expect(q("return-replacement-panel")).not.toBeNull();
-  expect(q("replacement-qty-p1").value).toBe("114.22");
+  expect(q("replacement-qty-p1").value).toBe("114,22");   // P1-D: isian jumlah tampil berkoma, yang dikirim tetap 114.22
   await act(async () => { q("replacement-create").dispatchEvent(new MouseEvent("click", { bubbles: true })); });
   await settle();
   expect(mockPost).toHaveBeenCalledWith("/api/sales-returns/sret_1/replacement-order", { items: [{ product_id: "p1", qty_yard: 114.22 }] });

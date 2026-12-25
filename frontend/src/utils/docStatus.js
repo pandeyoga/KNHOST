@@ -43,7 +43,7 @@ export const DOC_STATUS_LABEL = {
   putaway: "Disimpan ke rak",
   escalated: "Dieskalasi",
   created: "Dibuat",
-  confirmed: "Dikonfirmasi",
+  confirmed: "Terkonfirmasi",
   waiting_stock: "Pending (menunggu barang)",
   siap_disahkan: "Siap disahkan",
   posted: "Terposting",

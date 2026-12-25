@@ -15,7 +15,7 @@ import { Receipt, FileCheck2, AlertTriangle, RefreshCw, Ban } from "lucide-react
 import axios, { API } from "../../../services/apiClient";
 import FormModal from "../../../components/FormModal";
 import ErrorNotice from "../../../components/ErrorNotice";
-import { formatCurrency } from "../../../utils/formatters";
+import { formatCurrency, formatDecimal } from "../../../utils/formatters";
 import { apiErrorText } from "../../../utils/apiError";
 import { moneyPost } from "../../../utils/moneyRequest";
 import useIntentKey from "../../../hooks/useIntentKey";
@@ -74,7 +74,7 @@ export default function IntercoTaxModal({ doc, onClose, onDone }) {
   const inn = state?.in;
 
   const subtitle = `${doc.number} · ${state?.seller_entity_name || "…"} → ${state?.buyer_entity_name || "…"}`
-    + (state?.tax_apply ? ` · PPN ${state.tax_rate}%` : " · tanpa PPN");
+    + (state?.tax_apply ? ` · PPN ${formatDecimal(state.tax_rate)}%` : " · tanpa PPN");
 
   return (
     <FormModal open onClose={onClose} icon={Receipt} testId="interco-tax-modal" busy={sending}

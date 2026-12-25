@@ -31,6 +31,7 @@ import useIntentKey from "../../../hooks/useIntentKey";
 import { askReason } from "../../../services/confirmService";
 import { downloadFile } from "../../../hooks/useBlobUrl";   // berkas terlindung: Authorization + X-Entity-Id
 import { confirmMoney } from "../../../utils/moneyConfirm";
+import { useTerbaru } from "../../../hooks/useSaatBuka";
 import { useEntityScope } from "../../../context/EntityScopeContext";
 import TagihanDariMutasiForm, { cekTagihan, kirimTagihan, perluOrangKedua, tagihanAwal } from "./TagihanDariMutasiForm";
 
@@ -61,14 +62,15 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError, onBay
   const batalIntent = useIntentKey("brcatatbatal");
   const set = (p) => setIsi((cur) => ({ ...cur, ...p }));
 
+  const galatInduk = useTerbaru(onError);
   const load = useCallback(async () => {
     setErr("");
     try {
       const r = await axios.get(`${API}/bank-reconciliation/lines/${line.id}/catat-pilihan`);
       setData(r.data);
       setJenis((cur) => cur || (r.data?.jenis || []).find((j) => j.tersedia)?.id || "");
-    } catch (e) { setErr(apiErrorText(e)); setData({ jenis: [], lampiran: [] }); onError?.(e); }
-  }, [line.id, onError]);
+    } catch (e) { setErr(apiErrorText(e)); setData({ jenis: [], lampiran: [] }); galatInduk.current?.(e); }
+  }, [line.id, galatInduk]);
   useEffect(() => { load(); }, [load]);
 
   const pilih = useMemo(() => (data?.jenis || []).find((j) => j.id === jenis) || null, [data, jenis]);

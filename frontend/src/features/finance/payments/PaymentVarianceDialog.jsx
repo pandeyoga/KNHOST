@@ -106,10 +106,8 @@ export default function PaymentVarianceDialog({
       if (take > 0) { next[o.order_id] = Math.round(take * 100) / 100; left = Math.round((left - take) * 100) / 100; }
     });
     setAlloc(next);
-    // Alasan bawaan yang paling lazim untuk arah selisihnya.
-    const prefer = under ? ["bank_charge", "partial_payment_agreed"] : ["customer_overtransfer"];
-    const hit = prefer.find((c) => reasons.some((r) => r.code === c));
-    setReasonCode(hit || "");
+    // P1-D (S-11) — alasan tidak diisikan: catatan ini dipakai laporan, jadi harus pilihan orangnya. Yang lazim hanya disebut.
+    setReasonCode("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [a.direction, a.delta, options.length, reasons.length]);
 
@@ -145,6 +143,11 @@ export default function PaymentVarianceDialog({
   const canSubmit = !!kind && !!reasonCode && !busy && !allocInvalid
     && (kind !== "reschedule" || !!dueDate) && !refundBlocked && !ditolakWewenang(picked);
 
+  const lazim = reasons.find((r) => r.code === (under ? "partial_payment_agreed" : "customer_overtransfer"))?.label || "";
+  const sebabMati = canSubmit || busy ? "" : !kind ? "Pilih keputusannya dulu." : ditolakWewenang(picked) ? "Pilih keputusan lain, yang ini di luar wewenang Anda."
+    : allocInvalid ? "Periksa jumlah alokasinya." : kind === "reschedule" && !dueDate ? "Isi tanggal jatuh tempo baru."
+      : !reasonCode ? "Pilih alasannya dulu." : "";
+
   function submit() {
     const payload = { kind, reason_code: reasonCode, note };
     if (kind === "reschedule") payload.due_date = dueDate;
@@ -177,6 +180,7 @@ export default function PaymentVarianceDialog({
                 {cashAccountBlockReason(accState)}
               </span>
             )}
+            {!refundBlocked && sebabMati && <span className="text-fs-12 text-kn-warning-text" data-testid="pv-blocked">{sebabMati}</span>}
             <button type="button" className="secondary-button" onClick={onCancel}
               disabled={busy} data-testid="pv-cancel">Batal</button>
             <button type="button" className="primary-button" onClick={submit}
@@ -321,7 +325,7 @@ export default function PaymentVarianceDialog({
 
         <div className="grid gap-2 md:grid-cols-2">
           <div className="grid gap-1">
-            <label className="kicker">Label alasan (wajib)</label>
+            <label className="kicker">Alasan (wajib)</label>
             <KNSelect className="field" value={reasonCode} onValueChange={setReasonCode}
               data-testid="pv-reason" placeholder="Pilih alasan…"
               options={(reasons || []).map((r) => ({ value: r.code, label: r.label }))} />
@@ -336,7 +340,7 @@ export default function PaymentVarianceDialog({
 
         {!reasonCode && (
           <p className="flex items-center gap-1 text-fs-12 text-kn-warning-text" data-testid="pv-reason-hint">
-            <AlertTriangle size={11} /> Pilih label alasan dulu — server menolak keputusan tanpa alasan.
+            <AlertTriangle size={11} className="shrink-0" /> Pilih alasan yang sebenarnya.{lazim && ` Yang paling sering: ${lazim}.`}
           </p>
         )}
         {picked?.requires_role && (

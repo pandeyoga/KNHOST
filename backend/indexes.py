@@ -466,6 +466,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("supplier_id", A)],
         [("po_id", A)],
         [("makloon_order_id", A)],
+        [("repair_order_id", A)],
         [("bill_number", A)],
         [("bill_date", D)],
         [("gl_status", A), ("entity_id", A)], [("aset_status", A)], [("dari_mutasi.bayar_status", A)],   # G5-D — lencana "jurnal gagal" di setiap layar

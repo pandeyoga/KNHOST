@@ -16,6 +16,7 @@ import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency } from "../../utils/formatters";
 import { notifySuccess } from "../../utils/feedback";
 import { Field } from "../rnd/RndField";
+import { parseDecimal, teksBaku } from "../../utils/decimalInput";
 
 const KOLOM_UNDUH = [{ key: "template_name", header: "Induk produk" }, { key: "unit", header: "Satuan" },
   { key: "list_price", header: "Harga daftar", type: "money" }, { key: "price_per_unit", header: "Harga sample", type: "money" }];
@@ -37,7 +38,7 @@ export default function SamplePriceMaster({ canEdit, saringan = null }) {
   const save = async () => {
     setBusy(true); setGagal("");
     try {
-      await axios.put(`${API}/sample-prices/${ubah.row.template_id}`, { price_per_unit: parseFloat(ubah.harga) || 0 });
+      await axios.put(`${API}/sample-prices/${ubah.row.template_id}`, { price_per_unit: parseDecimal(ubah.harga) || 0 });
       notifySuccess(`Harga sample ${ubah.row.template_name} tersimpan.`); setUbah(null); load();
     } catch (e) { setGagal(apiErrorText(e, "Gagal menyimpan harga sample.")); } finally { setBusy(false); }
   };
@@ -56,7 +57,7 @@ export default function SamplePriceMaster({ canEdit, saringan = null }) {
             { key: "list_price", header: "Harga daftar", align: "right", render: (r) => formatCurrency(r.list_price) },
             { key: "price_per_unit", header: "Harga sample", align: "right", mobile: "amount", render: (r) => (r.price_per_unit > 0 ? formatCurrency(r.price_per_unit) : "Ikut harga daftar") },
           ]}
-          actions={canEdit ? (r) => <Button kecil testId={`sample-price-edit-${r.template_id}`} onClick={() => { setGagal(""); setUbah({ row: r, harga: String(r.price_per_unit || "") }); }}>Ubah harga</Button> : undefined}
+          actions={canEdit ? (r) => <Button kecil testId={`sample-price-edit-${r.template_id}`} onClick={() => { setGagal(""); setUbah({ row: r, harga: teksBaku(r.price_per_unit || "") }); }}>Ubah harga</Button> : undefined}
           footer={<PaginationBar {...d.pager} label="induk produk" testId="sample-price-halaman"
             exportConfig={{ columns: KOLOM_UNDUH, rows: d.pageRows, fetchAll: async () => d.shown, filename: "harga-sample" }} />} />
       </div>
