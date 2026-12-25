@@ -1,26 +1,19 @@
 /**
- * WarehouseModeDrawer (FASE E-4 · E4.1) — mengatur SIAPA yang boleh memakai gudang.
- *
- * Keputusan pemilik #3: gudang boleh **Bersama** (semua badan usaha) atau
- * **Khusus** (hanya badan usaha yang dipilih).
- *
- * Layar ini sengaja menampilkan **isi gudang per badan usaha** SEBELUM pengguna
- * menekan simpan. Alasannya nyata: menjadikan gudang “khusus” sementara di dalamnya
- * masih ada 18 roll milik badan usaha lain akan MENGURUNG barang itu — server
- * menolak (409) dan drawer ini menjelaskan sebabnya dengan angka, bukan sekadar
- * “gagal menyimpan”. Tombol pintas “Sertakan pemilik stok” menyelesaikannya
- * dalam satu klik.
+ * Siapa yang boleh memakai gudang: semua PT, atau PT tertentu saja (keputusan pemilik #3). Isi gudang per PT ditampilkan sebelum
+ * menyimpan, karena gudang yang dijadikan khusus sementara berisi barang PT lain ditolak server (409).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  Save, Users, Building2, AlertTriangle, Boxes, Loader2, Check,
-} from "lucide-react";
-
+import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
 import FormModal from "../../../components/FormModal";
+import LoadingLine from "../../../components/LoadingLine";
 import { entityFull, entityShort } from "../../../utils/entityLabel";
 import { formatQty } from "../../../utils/formatters";
+import { KelompokCentang, Pilihan } from "../formParts";
 import { errText, patchWarehouse, warehouseOccupancy } from "./warehouseApi";
+
+const jumlah = (o) => [o.rolls ? `${formatQty(o.rolls)} roll` : "",
+  ...Object.entries(o.qty_by_unit || {}).map(([u, v]) => `${formatQty(v)} ${u}`)].filter(Boolean).join(", ") || `${formatQty(o.balances || 0)} saldo stok`;
 
 export default function WarehouseModeDrawer({ warehouse, entities = [], onClose, onSaved }) {
   const [mode, setMode] = useState(warehouse.sharing_mode === "dedicated" ? "dedicated" : "shared");
@@ -63,7 +56,7 @@ export default function WarehouseModeDrawer({ warehouse, entities = [], onClose,
   const save = async () => {
     setError("");
     if (mode === "dedicated" && picked.length === 0) {
-      setError("Gudang khusus wajib memilih minimal satu badan usaha.");
+      setError("Pilih paling sedikit satu PT.");
       return;
     }
     setSaving(true);
@@ -73,156 +66,53 @@ export default function WarehouseModeDrawer({ warehouse, entities = [], onClose,
         entity_ids: mode === "dedicated" ? picked : [],
       });
       onSaved(updated, mode === "shared"
-        ? `${warehouse.name} sekarang bisa dipakai semua badan usaha.`
+        ? `${warehouse.name} sekarang bisa dipakai semua PT.`
         : `${warehouse.name} sekarang khusus ${picked.map((id) => entityShort(activeEntities.find((e) => e.id === id))).join(", ")}.`);
     } catch (e) {
-      setError(errText(e, "Gagal menyimpan mode gudang."));
+      setError(errText(e, "Gagal menyimpan pemakaian gudang."));
       setSaving(false);
     }
   };
 
-  // Fase 3 · P5 (L-03) — dulu laci `div fixed inset-0` buatan sendiri; kini FormModal baku (layar penuh di HP,
-  // Esc berlapis, kaki Simpan tetap). Isi & aturan sama.
   return (
-    <FormModal open onClose={onClose} title={`Mode pemakaian · ${warehouse.name}`} icon={Building2} size="md"
-      subtitle={[warehouse.code, warehouse.city].filter(Boolean).join(" · ")} testId="wh-mode-drawer" busy={saving}
-      footer={(
-        <div className="flex justify-end gap-2">
-          <button type="button" data-testid="wh-mode-close" className="secondary-button" onClick={onClose} disabled={saving}>Batal</button>
-          <button type="button" data-testid="wh-mode-save" className="primary-button" onClick={save} disabled={saving}>
-            <Save size={14} /> {saving ? "Menyimpan…" : "Simpan mode"}
-          </button>
-        </div>
+    <FormModal open onClose={onClose} title={`Pemakaian ${warehouse.name}`} size="md" testId="wh-mode-drawer" busy={saving}
+      footer={({ tutup }) => (
+        <>
+          <Button testId="wh-mode-close" onClick={tutup} disabled={saving}>Batal</Button>
+          <Button jenis="utama" testId="wh-mode-save" onClick={save} sibuk={saving}>Simpan</Button>
+        </>
       )}>
-        <div className="space-y-3">
-          <ErrorNotice message={error} onDismiss={() => setError("")} testId="wh-mode-error" />
-
-          {/* Pilihan mode */}
-          <div className="grid gap-2">
-            <ModeOption
-              testId="wh-mode-shared"
-              active={mode === "shared"}
-              icon={Users}
-              title="Bersama semua badan usaha"
-              desc="Semua badan usaha boleh menerima, menyimpan, dan mengirim barang dari gudang ini."
-              onClick={() => setMode("shared")}
-            />
-            <ModeOption
-              testId="wh-mode-dedicated"
-              active={mode === "dedicated"}
-              icon={Building2}
-              title="Khusus badan usaha tertentu"
-              desc="Hanya badan usaha yang dipilih di bawah yang melihat & memakai gudang ini."
-              onClick={() => setMode("dedicated")}
-            />
-          </div>
-
-          {mode === "dedicated" && (
-            <div className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2.5" data-testid="wh-mode-entity-picker">
-              <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">
-                Badan usaha yang boleh memakai
-              </p>
-              <div className="grid gap-1.5">
-                {activeEntities.map((e) => {
-                  const on = picked.includes(e.id);
-                  const holder = owners.find((o) => o.entity_id === e.id);
-                  return (
-                    <button
-                      key={e.id}
-                      type="button"
-                      data-testid={`wh-mode-entity-${e.id}`}
-                      onClick={() => toggle(e.id)}
-                      className={`flex items-center gap-2 rounded-md border px-2.5 py-2 text-left text-[12px] transition-colors ${
-                        on ? "border-[#0058CC] bg-[#EAF2FF]" : "border-[#E5E5EA] bg-white hover:border-[#0058CC]"
-                      }`}
-                    >
-                      <span className={`flex h-4 w-4 items-center justify-center rounded border ${
-                        on ? "border-[#0058CC] bg-[#0058CC] text-white" : "border-[#C7C7CC]"}`}>
-                        {on && <Check size={11} />}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate font-semibold text-[#1C1C1E]">{entityFull(e)}</span>
-                        {holder && (
-                          <span className="text-[10px] text-[#8E8E93]">
-                            punya {holder.rolls} roll di gudang ini
-                          </span>
-                        )}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Isi gudang — fakta sebelum memutuskan */}
-          <div className="rounded-md border border-[#EFF0F2] p-2.5" data-testid="wh-occupancy-panel">
-            <p className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">
-              <Boxes size={12} /> Isi gudang sekarang
-            </p>
-            {loadingOcc ? (
-              <p className="flex items-center gap-1.5 text-[11.5px] text-[#8E8E93]">
-                <Loader2 size={12} className="animate-spin" /> Menghitung…
-              </p>
-            ) : owners.length === 0 ? (
-              <p data-testid="wh-occupancy-empty" className="text-[11.5px] text-[#8E8E93]">
-                Gudang ini kosong — mode pemakaiannya bisa diubah tanpa risiko.
-              </p>
-            ) : (
-              <div className="grid gap-1">
+      <div className="space-y-4">
+        <ErrorNotice message={error} onDismiss={() => setError("")} testId="wh-mode-error" />
+        <div className="grid gap-3">
+          <Pilihan name="wh-mode-edit" testId="wh-mode-shared" checked={mode === "shared"} onChange={() => setMode("shared")}
+            label="Semua PT" ket="Semua PT boleh menerima, menyimpan, dan mengirim barang dari gudang ini." />
+          <Pilihan name="wh-mode-edit" testId="wh-mode-dedicated" checked={mode === "dedicated"} onChange={() => setMode("dedicated")}
+            label="PT tertentu" ket="Hanya PT yang dicentang yang melihat dan memakai gudang ini." />
+        </div>
+        {mode === "dedicated" && (
+          <KelompokCentang judul="PT yang boleh memakai" testId="wh-mode-entity-picker" nilai={picked} onToggle={toggle} testIdOf={(id) => `wh-mode-entity-${id}`}
+            items={activeEntities.map((e) => ({ key: e.id, label: entityFull(e) }))} />
+        )}
+        <div data-testid="wh-occupancy-panel">
+          <span className="field-label">Isi gudang sekarang</span>
+          {loadingOcc ? <LoadingLine text="Menghitung" /> : owners.length === 0
+            ? <p data-testid="wh-occupancy-empty" className="text-fs-13 text-kn-text-2">Gudang ini kosong.</p>
+            : (
+              <dl className="grid gap-1 text-fs-13">
                 {owners.map((o) => (
-                  <div key={o.entity_id || "none"} data-testid={`wh-occupancy-${o.entity_id}`}
-                    className="flex items-center justify-between rounded bg-[#FAFBFC] px-2 py-1.5 text-[11.5px]">
-                    <span className="font-semibold text-[#1C1C1E]">{o.entity_name}</span>
-                    <span className="tabular-nums text-[#6B6B73]">
-                      {o.rolls} roll · {formatQty(o.qty)}
-                    </span>
+                  <div key={o.entity_id || "none"} data-testid={`wh-occupancy-${o.entity_id}`} className="flex flex-wrap justify-between gap-x-4">
+                    <dt>{o.entity_name}</dt><dd className="tabular-nums">{jumlah(o)}</dd>
                   </div>
                 ))}
-              </div>
+              </dl>
             )}
-          </div>
-
-          {stranded.length > 0 && (
-            <div data-testid="wh-mode-warning"
-              className="rounded-md border border-[#F5C97B] bg-[#FFF7E6] p-2.5 text-[11.5px] text-[#8C4A00]">
-              <p className="flex items-center gap-1.5 font-bold">
-                <AlertTriangle size={13} /> Barang ini akan terkurung
-              </p>
-              <p className="mt-1">
-                {stranded.map((o) => `${o.rolls} roll milik ${o.entity_name}`).join(" dan ")}{" "}
-                ada di gudang ini. Kalau disimpan sebagai khusus, pemiliknya tidak bisa lagi
-                kirim atau terima dari sini — server akan menolak.
-              </p>
-              <button data-testid="wh-mode-include-owners" className="secondary-button mt-2 text-[11px]"
-                onClick={includeStranded}>
-                Sertakan pemilik stok tersebut
-              </button>
-            </div>
-          )}
         </div>
+        {stranded.length > 0 && (
+          <ErrorNotice testId="wh-mode-warning" actionLabel="Sertakan pemilik barang ini" onAction={includeStranded}
+            message={`Gudang ini berisi ${stranded.map((o) => `${formatQty(o.rolls)} roll milik ${o.entity_name}`).join(" dan ")}. Kalau pemiliknya tidak dicentang, mereka tidak bisa lagi mengirim atau menerima dari sini.`} />
+        )}
+      </div>
     </FormModal>
-  );
-}
-
-function ModeOption({ active, icon: Icon, title, desc, onClick, testId }) {
-  return (
-    <button
-      type="button"
-      data-testid={testId}
-      onClick={onClick}
-      className={`flex items-start gap-2.5 rounded-md border px-3 py-2.5 text-left transition-colors ${
-        active ? "border-[#0058CC] bg-[#EAF2FF]" : "border-[#E5E5EA] bg-white hover:border-[#0058CC]"
-      }`}
-    >
-      <span className={`mt-0.5 flex h-7 w-7 items-center justify-center rounded-lg ${
-        active ? "bg-[#0058CC] text-white" : "bg-[#F5F5F7] text-[#6B6B73]"}`}>
-        <Icon size={15} />
-      </span>
-      <span className="min-w-0">
-        <span className="block text-[12.5px] font-bold text-[#1C1C1E]">{title}</span>
-        <span className="block text-[11px] leading-snug text-[#6B6B73]">{desc}</span>
-      </span>
-    </button>
   );
 }
