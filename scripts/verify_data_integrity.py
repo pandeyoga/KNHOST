@@ -805,7 +805,9 @@ async def layer_shipment_invariants(db):
         o = orders.get(oid)
         if not o or o.get("status") in {"cancelled", "expired"}:
             continue
-        total = sum(float(t.get("quantity", 0) or 0) for t in ts)
+        # tugas batal untuk barang yang sudah tidak ada di pesanan (sisa ditutup atau barang dibatalkan) bukan lagi yang harus dikirim
+        ada = {i.get("product_id") for i in o.get("items") or []}
+        total = sum(float(t.get("quantity", 0) or 0) for t in ts if t.get("status") != "cancelled" or t.get("product_id") in ada)
         shipped = sum(float(t.get("shipped_qty", 0) or 0) for t in ts)
         st = o.get("status")
         if st in {"shipped", "done"} and not (total > 0 and shipped + EPS >= total):
