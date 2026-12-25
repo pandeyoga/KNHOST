@@ -277,7 +277,7 @@ async def _yang_sudah_lahir(ret: Dict[str, Any], order_id: str) -> Optional[Dict
 
 async def _tutup_izin_harga(return_id: str) -> None:
     """Harga khusus pengganti sekali pakai: tidak boleh dipakai pesanan lain."""
-    await db.price_approvals.update_many({"replacement_return_id": return_id, "valid_until": {"$gt": now_iso()}},
+    await db.price_approvals.update_many({"replacement_return_id": return_id, "scope": {"$ne": "order"}},
                                          {"$set": {"scope": "order", "valid_until": now_iso()}})
 
 
