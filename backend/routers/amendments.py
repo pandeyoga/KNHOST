@@ -222,7 +222,7 @@ async def decide(amd_id: str, payload: AmendmentDecisionIn,
         await owner_scope.pagari(existing, "doc_amendments", await entity_ctx(request))
         await _guard_doc(request, actor, existing.get("doc_type", ""), existing.get("doc_id", ""))
     try:
-        row = await amd_svc.decide(amd_id, payload.action, actor, payload.note)
+        row = await amd_svc.decide(amd_id, payload.action, actor, payload.note, payload.seen_delta)
     except amd_svc.AmendmentError as exc:
         raise _err(exc) from exc
     await audit(actor.get("name", ""), f"amendment_{payload.action}d", "doc_amendments",

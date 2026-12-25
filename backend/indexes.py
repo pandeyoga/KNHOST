@@ -162,6 +162,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("order_id", A), ("created_at", A)],   # G6-B — nota satu pesanan (nilai efektif, sisa kelebihan nota)
         [("updated_at", A)], [("created_at", A)],   # G5-A
         [("gl_status", A)],   # G5-D — lencana "jurnal gagal" di setiap layar
+        [("koreksi_susulan", A)],   # G6-B — koreksi harga yang belum menyusul sesudah retur dibatalkan, dibaca lencana yang sama
     ],
     # Tanya KN F1 — tabel fakta penjualan.
     "fact_sales_lines": [

@@ -2237,9 +2237,10 @@ async def post_shipment_revenue(shipment: Dict[str, Any],
         rev = round(rev_total - done["revenue"], 2)
         ppn = round(ppn_total - done["ppn"], 2)
     else:
-        share = shipment_value_share(order, shipment)
-        rev = round(min(rev_total * share, rev_total - done["revenue"]), 2)
-        ppn = round(min(ppn_total * share, ppn_total - done["ppn"]), 2)
+        from services.koreksi_sesudah_retur import nilai_kirim   # G6-B putaran 4 — harga berlaku, bukan rata-rata sisa pesanan
+        share, pas = shipment_value_share(order, shipment), await nilai_kirim(order, shipment)
+        rev = round(min(pas["net"] if pas else rev_total * share, rev_total - done["revenue"]), 2)
+        ppn = round(min(pas["ppn"] if pas else ppn_total * share, ppn_total - done["ppn"]), 2)
     if rev <= EPS and ppn <= EPS:
         return None
     num, sj = order.get("number", oid), shipment.get("shipment_no", shid)

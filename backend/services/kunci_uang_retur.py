@@ -27,7 +27,10 @@ def uang_retur_terkunci(fn):
     async def jalan(return_id: str, *args, **kwargs):
         ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0, "order_id": 1}) or {}
         async with kunci_pesanan(ret.get("order_id") or "", AKSI):
-            return await fn(return_id, *args, **kwargs)
+            hasil = await fn(return_id, *args, **kwargs)
+            from services.koreksi_sesudah_retur import susulkan_aman   # G6-B — retur batal: koreksi harganya menyusul
+            await susulkan_aman(ret.get("order_id") or "")
+            return hasil
     return jalan
 
 
