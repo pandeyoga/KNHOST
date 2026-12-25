@@ -39,6 +39,8 @@ function Kejadian({ e }) {
 function Langkah({ t, kejadian, terakhir, rinci }) {
   const { Ikon, bulat, teks, kata } = KEADAAN[t.keadaan] || KEADAAN.nanti;
   const kapan = t.keadaan === "selesai" || t.keadaan === "batal" ? [t.pada && formatDateTime(t.pada), t.oleh].filter(Boolean).join(", ") : "";
+  const berinci = rinci && kejadian.length > 0;
+  const keterangan = [kata, t.catatan].filter(Boolean).join(", ");   // sesudah waktu: gudang berikutnya bukan tempat penerimanya
   return (
     <li className="flex gap-3" data-testid={`return-timeline-step-${t.kunci}`} data-keadaan={t.keadaan}>
       <span className="flex flex-col items-center">
@@ -47,10 +49,9 @@ function Langkah({ t, kejadian, terakhir, rinci }) {
       </span>
       <div className="min-w-0 flex-1 pb-4">
         <p className={`text-fs-14 font-semibold ${teks}`}>{t.label}</p>
-        {(kata || t.catatan) && <p className="text-fs-12 text-kn-text-2">{[kata, t.catatan].filter(Boolean).join(", ")}</p>}
-        {rinci && kejadian.length > 0
-          ? <ul className="mt-1 space-y-1.5">{kejadian.map((e, i) => <Kejadian key={i} e={e} />)}</ul>
-          : kapan && <p className="text-fs-12 text-kn-text-2">{kapan}</p>}
+        {!berinci && kapan && <p className="text-fs-12 text-kn-text-2">{kapan}</p>}
+        {keterangan && <p className="text-fs-12 text-kn-text-2">{keterangan[0].toUpperCase() + keterangan.slice(1)}</p>}
+        {berinci && <ul className="mt-1 space-y-1.5">{kejadian.map((e, i) => <Kejadian key={i} e={e} />)}</ul>}
       </div>
     </li>
   );

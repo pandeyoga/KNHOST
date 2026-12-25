@@ -88,6 +88,12 @@ test("linimasa: langkah dan kejadian dari server; di HP kejadiannya dibuka lewat
   expect(q("return-timeline-event-dibawa")).not.toBeNull();
 });
 
+test("linimasa ringkas: waktu dan penerima di gudang pertama ditulis sebelum gudang berikutnya", async () => {
+  jawab["/api/sales-returns/r1/timeline"] = { ...LINIMASA, events: [], tahap: [{ kunci: "tiba", label: "Tiba di Jakarta", keadaan: "selesai", pada: "2030-01-02T03:00:00+00:00", oleh: "Eko", catatan: "lalu tiba di Rancamalang" }] };
+  await pasang(<ReturnTimeline ret={{ id: "r1" }} ringkas posisi={false} />);
+  expect(teks("return-timeline-step-tiba")).toMatch(/^Tiba di Jakarta.*Eko.*lalu tiba di Rancamalang$/i);
+});
+
 test("linimasa retur ke pemasok memakai komponen yang sama; gagal dimuat bisa dicoba lagi", async () => {
   jawab["/api/purchase-returns/p1/timeline"] = new Error("putus");
   await pasang(<ReturnTimeline ret={{ id: "p1" }} jenis="beli" />);
