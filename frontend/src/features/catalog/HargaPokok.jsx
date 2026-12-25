@@ -19,16 +19,16 @@ export const bolehIsiHpp = () => canCurrent("product", "update") && bolehLihat()
 export const TandaPerkiraan = ({ testId }) => <StatusBadge tone="warning" label="perkiraan" testId={testId} />;
 
 /** `nilai` undefined = belum diubah; formulir hanya mengirimnya bila `onChange` pernah dipanggil. */
-export default function HargaPokok({ productId, nilai, onChange }) {
+export default function HargaPokok({ productId, nilai, onChange, onTerbaca }) {
   const [info, setInfo] = useState(null);
   useEffect(() => {
     let hidup = true;
     setInfo(null);
     if (productId && bolehLihat()) {
-      axios.get(`${API}/products/${productId}/hpp-perkiraan`).then((r) => hidup && setInfo(r.data)).catch(() => {});
+      axios.get(`${API}/products/${productId}/hpp-perkiraan`).then((r) => { if (hidup) { setInfo(r.data); onTerbaca?.(r.data.hpp_perkiraan ?? null); } }).catch(() => {});
     }
     return () => { hidup = false; };
-  }, [productId]);
+  }, [productId]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!info) return null;
   const satuan = info.satuan ? ` / ${info.satuan}` : "";
   return (

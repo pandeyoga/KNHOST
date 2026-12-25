@@ -170,11 +170,13 @@ test("ubah induk berkode baru: kode & identitas terkunci dengan alasan, PATCH ta
   expect(q("family-sku_prefix")).toBeNull();
   expect(q("family-pt")).toBeNull();
   expect(panggilanPratinjau()).toHaveLength(0);
+  await ketik("family-name", "Rayon Twill Halus");   // P1-C — hanya isian yang diubah yang dikirim
   await act(async () => { q("family-save").click(); });
   await tunggu();
   expect(mockPatch).toHaveBeenCalledTimes(1);
   const body = mockPatch.mock.calls[0][1];
   for (const k of ["sku_prefix", "category", "pt_pendaftar", "asal", "supplier_id", "supplier"]) expect(body).not.toHaveProperty(k);
+  expect(body).toEqual({ name: "Rayon Twill Halus", dilihat: { name: "Rayon Twill" } });
 });
 
 test("ubah induk format lama: isian prefix SKU tetap seperti dulu", async () => {

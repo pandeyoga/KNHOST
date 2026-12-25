@@ -13,7 +13,7 @@ from fastapi import HTTPException
 
 from core_utils import new_id, now_iso, safe_doc
 from db import db
-from services import atomic_claim as _saga, pegangan
+from services import atomic_claim as _saga, pegangan, simpan_usang
 from services import bank_service as bs
 from services import payment_method_service as pms
 
@@ -206,6 +206,10 @@ async def _terapkan_buat(isi: Dict[str, Any], actor: Dict[str, Any], id_tetap: s
         raise _galat(400, str(exc))
 
 
+#: Isian rekening yang menentukan ke mana uang dikirim atau berapa isinya: layar lama tanpa penanda tidak boleh mengubahnya.
+UANG = ("account_number", "bank_name", "holder_name", "opening_balance", "dana_tetap")
+
+
 # ── Ubah ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 async def _nilai_sekarang(account_id: str, entity_id: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """(dokumen tersimpan, nilai yang BERLAKU untuk DASAR + BIDANG_PM)."""
@@ -224,11 +228,14 @@ async def _nilai_sekarang(account_id: str, entity_id: str) -> Tuple[Dict[str, An
     return acc, nilai
 
 
-async def ubah(prev: Dict[str, Any], data: Dict[str, Any], actor: Dict[str, Any],
-               reason: str = "") -> Tuple[int, Dict[str, Any]]:
-    """PATCH /api/bank-accounts/{id}. 200 + rekening (langsung), atau 202 + `{change}`."""
+async def ubah(prev: Dict[str, Any], data: Dict[str, Any], actor: Dict[str, Any], reason: str = "",
+               dilihat: Optional[Dict[str, Any]] = None) -> Tuple[int, Dict[str, Any]]:
+    """PATCH /api/bank-accounts/{id}. 200 + rekening (langsung), atau 202 + `{change}`. `dilihat` = nilai isian saat layarnya
+    dibuka (P1-C)."""
     eid = prev.get("entity_id") or ""
     acc, lama = await _nilai_sekarang(prev["id"], eid)
+    boleh = await simpan_usang.periksa({**acc, **lama}, {k: v for k, v in data.items() if v is not None and k in lama}, dilihat, uang=UANG)
+    data = {k: v if k not in lama or k in boleh else None for k, v in data.items()}
     baru: Dict[str, Any] = {}
     for f in DASAR:
         if data.get(f) is not None:
@@ -276,7 +283,13 @@ async def ubah(prev: Dict[str, Any], data: Dict[str, Any], actor: Dict[str, Any]
     catatan = await _susun_catatan(entity_id=eid, account_id=prev["id"], account_name=baru.get("name", lama["name"]),
                                    action="ubah", changes=changes, payload={c["field"]: c["to"] for c in changes},
                                    reason=reason, status="diterapkan", actor=actor)
-    hasil = await _terapkan_ubah(prev["id"], eid, changes, syarat_dari=None, actor=actor, catatan=catatan)
+    try:
+        hasil = await _terapkan_ubah(prev["id"], eid, changes, actor=actor, catatan=catatan,
+                                     syarat_dari={c["field"]: acc[c["field"]] for c in changes if c["field"] in acc})
+    except HTTPException as exc:
+        if exc.status_code == 409:   # diubah orang lain di antara baca dan tulis: sebut isian dan orangnya
+            await simpan_usang.tolak_bila_berubah({**acc, **(await _nilai_sekarang(prev["id"], eid))[1]}, {**acc, **lama}, [c["field"] for c in changes])
+        raise
     await simpan_catatan(catatan)
     return 200, hasil
 

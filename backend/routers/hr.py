@@ -7,8 +7,8 @@ RBAC modul `hr`: view | create | update | delete | view_pii | manage_org | manag
 ESS `/hr/employees/me` hanya butuh autentikasi (karyawan lihat data SENDIRI penuh).
 """
 from datetime import datetime
-from typing import Any, Dict, List
-from fastapi import APIRouter, HTTPException, Request
+from typing import Any, Dict, List, Optional
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pymongo import ReturnDocument
 
 from db import db
@@ -18,7 +18,7 @@ from pagination import get_page_params, is_paged, paginate_list
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access
 from schemas import GenericPatch
 from schemas_hr import HrOrgUnitCreate, HrEmployeeCreate, HrSettingsUpdate
-from services import master_status
+from services import master_status, simpan_usang
 from services import hr_service
 from services.text_normalize import nama_orang
 from services.wilayah_service import normalize_location, LOCATION_KEYS
@@ -440,7 +440,8 @@ async def get_employee_360(employee_id: str, request: Request) -> Dict[str, Any]
 
 
 @router.patch("/hr/employees/{employee_id}")
-async def update_employee(employee_id: str, payload: GenericPatch, request: Request) -> Dict[str, Any]:
+async def update_employee(employee_id: str, payload: GenericPatch, request: Request,
+                          dilihat: Optional[Dict[str, Any]] = Depends(simpan_usang.penanda)) -> Dict[str, Any]:
     """Update field karyawan (whitelist)."""
     actor = await require_permission(request, "hr", "update")
     ctx = await entity_ctx(request)
@@ -451,9 +452,14 @@ async def update_employee(employee_id: str, payload: GenericPatch, request: Requ
     if any(k in (payload.data or {}) for k in EMP_HISTORY_FIELDS):
         raise HTTPException(status_code=400, detail=EMP_HISTORY_MSG)
     updates = {k: v for k, v in (payload.data or {}).items() if k in EMP_UPDATE_FIELDS}
-    await master_status.periksa("hr_employees", updates, employee_id)
-    if not await _can_view_pii(request):
+    tertutup = () if await _can_view_pii(request) else hr_service.PII_FIELDS
+    if tertutup:
         updates = hr_service.tanpa_isian_tersembunyi(updates)
+    if updates:   # P1-C — isian yang tidak dilihat penyimpannya tidak dibandingkan dan nilainya tidak pernah disebut
+        updates = await simpan_usang.periksa(emp, updates, dilihat, uang=("bank_name", "bank_acc_no", "bank_acc_name"), tertutup=tertutup)
+        if not updates:
+            return await _jawab_karyawan(request, emp)
+    await master_status.periksa("hr_employees", updates, employee_id)
     if any(k in updates for k in LOCATION_KEYS):
         updates.update(normalize_location({**{k: emp.get(k, "") for k in LOCATION_KEYS}, **{k: v for k, v in updates.items() if k in LOCATION_KEYS}}))
     if not updates:
@@ -465,9 +471,7 @@ async def update_employee(employee_id: str, payload: GenericPatch, request: Requ
             raise HTTPException(status_code=409, detail="Akun user ini sudah terhubung ke karyawan lain")
     _apply_separation(emp, updates)
     updates["updated_at"] = now_iso()
-    updated = await db.hr_employees.find_one_and_update(
-        {"id": employee_id}, {"$set": updates},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    updated = await simpan_usang.tulis("hr_employees", emp, updates, tertutup=tertutup)
     await audit(actor["name"], "hr_employee_updated", "hr_employee", employee_id,
                 {k: v for k, v in updates.items() if k not in hr_service.PII_FIELDS},
                 before={k: emp.get(k) for k in updates if k not in hr_service.PII_FIELDS},

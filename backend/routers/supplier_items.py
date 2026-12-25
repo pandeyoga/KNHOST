@@ -10,7 +10,7 @@ kecuali saat paginasi diminta (`?page=`).
 """
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 
 from dependencies import audit, require_permission
@@ -20,6 +20,7 @@ from services.cari_dokumen import halaman_terlihat
 from schemas_supplier_items import (SupplierItemCreate, SupplierItemImportIn,
                                     SupplierItemPatch)
 from services import owner_scope   # G1-E — satu pengambil dokumen lewat id (PT + pemilik)
+from services import simpan_usang
 from services import supplier_item_service as sis
 
 router = APIRouter(prefix="/api")
@@ -178,16 +179,16 @@ async def create_supplier_item(request: Request, payload: SupplierItemCreate) ->
 
 
 @router.patch("/supplier-items/{sid}")
-async def patch_supplier_item(request: Request, sid: str,
-                              payload: SupplierItemPatch) -> Dict[str, Any]:
+async def patch_supplier_item(request: Request, sid: str, payload: SupplierItemPatch,
+                              dilihat: Optional[Dict[str, Any]] = Depends(simpan_usang.penanda)) -> Dict[str, Any]:
     actor = await require_permission(request, "supplier_item", "update")
     await _pagari(sid, request)
     body = {k: v for k, v in payload.model_dump().items() if v is not None}
     try:
-        row = await sis.patch_item(sid, body, actor=actor.get("name", ""))
+        row = await sis.patch_item(sid, body, actor=actor.get("name", ""), dilihat=dilihat)
     except sis.SupplierItemError as exc:
         raise _err(exc) from exc
-    await audit(actor, "update", "supplier_items", sid, "Barang supplier diperbarui")
+    await audit(actor.get("name", ""), "update", "supplier_items", sid, {k: row.get(k) for k in body})
     return row
 
 

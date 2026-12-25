@@ -21,6 +21,7 @@ import MoneyInput from "@/components/MoneyInput";
 import useIntentKey from "../../hooks/useIntentKey";
 import { moneyPatch, moneyPost } from "../../utils/moneyRequest";
 import { apiErrorText } from "../../utils/apiError";
+import useSimpanUsang from "../../hooks/useSimpanUsang";
 import { usePaymentMethods } from "../../config/paymentMethods";
 import { useSites } from "../../components/SiteSelect";
 import {
@@ -92,7 +93,6 @@ function LokasiKasField({ value, onChange, savedName = "" }) {
 }
 
 const toggle = (list, v) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
-const sameList = (a, b) => JSON.stringify([...(a || [])].sort()) === JSON.stringify([...(b || [])].sort());
 
 function CheckList({ items, value, onChange, testId, disabledReason = "" }) {
   return (
@@ -142,53 +142,45 @@ export default function BankAccountForm({ open, account = null, entityId = "", e
   const gantiJenis = (ct) => set({ cash_type: ct || "", ...(ct !== "kas_kecil" ? { dana_tetap: "" } : {}),
     ...(!JENIS_BERLOKASI.includes(ct) ? { location_id: "" } : {}) });
 
-  const body = () => {
+  const badan = (form) => {
+    const tunai = form.account_type === "cash", codes = form.payment_method_codes ?? served.map((s) => s.value);
+    const docBlocked = tunai || !form.holder_name.trim() || !form.account_number.trim();
     const full = {
       name: form.name.trim(), bank_name: form.account_type === "bank" ? form.bank_name.trim() : "",
       account_number: form.account_type === "bank" ? form.account_number.trim() : "",
       holder_name: form.holder_name.trim(), purposes: form.purposes, payment_method_codes: codes,
-      default_receiving_methods: form.default_receiving_methods.filter((c) => codes.includes(c) && !dipegangKasir(c)),
-      show_on_documents: form.show_on_documents && !docBlocked, reason: form.reason.trim(),
+      default_receiving_methods: form.default_receiving_methods.filter((c) => codes.includes(c)
+        && !bawaanDipegangKasir(rekeningPt, account?.id || "", form.cash_type, c)),
+      show_on_documents: form.show_on_documents && !docBlocked,
     };
     if (!isEdit) {
       return { ...full, account_type: form.account_type, opening_balance: Number(form.opening_balance || 0),
-        ...(tunai ? nilaiKas(form) : {}) };
+        ...(tunai ? nilaiKas(form) : {}), reason: form.reason.trim() };
     }
-    const out = {};
-    ["name", "bank_name", "account_number", "holder_name"].forEach((k) => {
-      if ((account[k] || "") !== full[k]) out[k] = full[k];
-    });
-    ["purposes", "payment_method_codes", "default_receiving_methods"].forEach((k) => {
-      if (!sameList(account[k], full[k])) out[k] = full[k];
-    });
-    if (Boolean(account.show_on_documents) !== full.show_on_documents) out.show_on_documents = full.show_on_documents;
-    if ((account.is_active !== false) !== form.is_active) out.is_active = form.is_active;
-    if (tunai) {   // Kas & Bank 3 — hanya yang berubah; jenis kas terkunci tidak pernah dikirim
-      const kas = nilaiKas(form);
-      if (!kunciJenis && kas.cash_type !== jenisKasRekening(account)) out.cash_type = kas.cash_type;
-      if (Math.round(kas.dana_tetap * 100) !== Math.round(Number(account.dana_tetap || 0) * 100)) out.dana_tetap = kas.dana_tetap;
-      if (kas.location_id !== (account.location_id || "")) out.location_id = kas.location_id;
-    }
-    if (full.reason) out.reason = full.reason;
-    return out;
+    // Kas & Bank 3 — jenis kas terkunci tidak pernah dikirim
+    return { ...full, is_active: form.is_active, ...(tunai ? { ...nilaiKas(form), ...(kunciJenis ? { cash_type: undefined } : {}) } : {}) };
   };
+  // P1-C — hanya isian yang diubah yang dikirim, beserta nilai yang dilihat saat dibuka.
+  const usang = useSimpanUsang(account, { isiDari: initial, badan, terapkan: (p) => set(p) });
 
   const submit = async (e) => {
     e?.preventDefault?.();
     if (!form.name.trim()) { setErr("Nama akun wajib diisi."); return; }
     if (tunai && !form.cash_type) { setErr("Pilih jenis kas: Kas Kasir atau Kas Kecil."); return; }
     if (tunai && form.cash_type === "kas_kecil" && Number(form.dana_tetap || 0) < 0) { setErr("Dana tetap tidak boleh negatif."); return; }
-    const payload = body();
-    if (isEdit && !Object.keys(payload).filter((k) => k !== "reason").length) { setErr("Belum ada yang diubah."); return; }
+    const { isi, dilihat, ada } = usang.susun(form);
+    if (isEdit && !ada) { setErr("Belum ada yang diubah."); return; }
+    const alasan = form.reason.trim();
+    const payload = isEdit ? { ...isi, ...(alasan ? { reason: alasan } : {}), dilihat } : badan(form);
     setSaving(true);
-    setErr("");
+    setErr(""); usang.lupakan();
     try {
       const r = await intent.send(payload, (key) => (isEdit
         ? moneyPatch(`${API}/bank-accounts/${account.id}`, payload, key)
         : moneyPost(`${API}/bank-accounts`, payload, key)));
       onSaved?.({ pending: r?.status === 202, data: r?.data });
     } catch (ex) {
-      setErr(apiErrorText(ex, isEdit ? "Gagal menyimpan perubahan rekening." : "Gagal membuat akun."));
+      if (!usang.tangkap(ex)) setErr(apiErrorText(ex, isEdit ? "Gagal menyimpan perubahan rekening." : "Gagal membuat akun."));
     } finally {
       setSaving(false);
     }
@@ -200,7 +192,7 @@ export default function BankAccountForm({ open, account = null, entityId = "", e
       subtitle={isEdit ? `Milik ${entityLabel || "PT ini"}. Perubahan nomor, atas nama, peruntukan, cara bayar, jenis kas, dana tetap, atau lokasi bisa butuh persetujuan orang lain.`
         : `Rekening bank atau kas tunai milik ${entityLabel || "PT aktif"}.`}
       testId="bank-add-form" onSubmit={submit} submitLabel={isEdit ? "Simpan Perubahan" : "Simpan Akun"}
-      submitTestId="bank-form-submit" busy={saving} error={err}>
+      submitTestId="bank-form-submit" busy={saving} error={err} usang={usang}>
       <FormSection number={1} title="Identitas rekening" testId="bank-form-sec-id">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>

@@ -9,19 +9,19 @@ hasil makloon memakai pemasok tertaut mitra langkah terakhir). Diubah pemegang i
 Jawaban memuat `tertaut` (bool) dan — HANYA untuk pemegang visibilitas `supplier` (P-4/R-11; sales tidak) —
 `supplier_id` + `pemasok_tertaut {id, name, kode_singkat}` (dihitung).
 """
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pymongo import ReturnDocument
 
 from db import db
-from services import master_status
+from services import master_status, simpan_usang
 from dependencies import require_permission, audit
 from core_utils import new_id, now_iso, safe_doc
 from entity_scope import entity_ctx, resolve_list_scope_inherit, assert_entity_access
 from pagination import halaman_berstatus, is_paged
 from schemas import MakloonCreate, GenericPatch
-from services.wilayah_service import normalize_location
+from services.wilayah_service import LOCATION_KEYS, normalize_location
 from services.makloon_service import makloon_360, compute_makloon_scorecard
 
 router = APIRouter(prefix="/api")
@@ -29,7 +29,7 @@ router = APIRouter(prefix="/api")
 _ALLOWED = {"name", "npwp", "pic_name", "phone", "email", "address", "city",
             "process_types", "capacity_note", "capacity_per_month", "capacity_unit",
             "default_tariff", "tariff_unit", "payment_term_code", "lead_time_days",
-            "entity_id", "notes", "status", "supplier_id"}
+            "entity_id", "notes", "status", "supplier_id", *LOCATION_KEYS}
 
 
 async def _pemasok_tersembunyi(actor: Dict[str, Any]) -> bool:
@@ -158,15 +158,22 @@ async def get_makloon(makloon_id: str, request: Request) -> Dict[str, Any]:
 
 
 @router.patch("/makloons/{makloon_id}")
-async def update_makloon(makloon_id: str, payload: GenericPatch, request: Request) -> Dict[str, Any]:
+async def update_makloon(makloon_id: str, payload: GenericPatch, request: Request,
+                         dilihat: Optional[Dict[str, Any]] = Depends(simpan_usang.penanda)) -> Dict[str, Any]:
     actor = await require_permission(request, "makloon", "update")
     mk = await db.makloons.find_one({"id": makloon_id}, {"_id": 0})
     if not mk:
         raise HTTPException(status_code=404, detail="Makloon tidak ditemukan")
     updates = {k: v for k, v in (payload.data or {}).items() if k in _ALLOWED}
-    await master_status.periksa("makloons", updates, makloon_id)
     if not updates:
         raise HTTPException(status_code=400, detail="Tidak ada field valid untuk diupdate")
+    updates = await simpan_usang.periksa(mk, updates, dilihat, uang=("default_tariff", "payment_term_code"),   # P1-C
+                                         tertutup=("supplier_id",) if await _pemasok_tersembunyi(actor) else ())
+    if not updates:
+        return (await _dengan_pemasok([safe_doc(mk)], actor))[0]
+    await master_status.periksa("makloons", updates, makloon_id)
+    if any(k in updates for k in LOCATION_KEYS):   # dulu provinsi dan kode pos yang diubah tidak tersimpan
+        updates.update(normalize_location({**{k: mk.get(k, "") for k in LOCATION_KEYS}, **{k: v for k, v in updates.items() if k in LOCATION_KEYS}}))
     if "lead_time_days" in updates:
         try:
             updates["lead_time_days"] = int(updates["lead_time_days"] or 0)
@@ -186,9 +193,7 @@ async def update_makloon(makloon_id: str, payload: GenericPatch, request: Reques
         else:
             updates["supplier_id"] = await _pemasok_tautan(updates["supplier_id"], actor, await entity_ctx(request))
     updates["updated_at"] = now_iso()
-    updated = await db.makloons.find_one_and_update(
-        {"id": makloon_id}, {"$set": updates},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    updated = await simpan_usang.tulis("makloons", mk, updates)
     await audit(actor.get("name", ""), "makloon_updated", "makloon", makloon_id, updates,
                 before={k: mk.get(k) for k in updates})
     return (await _dengan_pemasok([safe_doc(updated)], actor))[0]

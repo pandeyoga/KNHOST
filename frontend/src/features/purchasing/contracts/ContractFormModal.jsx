@@ -15,6 +15,8 @@ import {
   AUX_BASIS_OPTIONS, createContract, FALLBACK_BASIS_LABELS, fetchEnum, patchContract, tariffPreview,
 } from "../makloon/makloonApi";
 import Button, { IconButton } from "../../../components/Button";
+import { BELUM_BERUBAH } from "../../../utils/simpanUsang";
+import useSimpanUsang from "../../../hooks/useSimpanUsang";
 import FormModal from "../../../components/FormModal";
 import apiErrorText from "../../../utils/apiError";
 import { formatCurrency, isMasked } from "../../../utils/formatters";
@@ -56,33 +58,57 @@ export default function ContractFormModal({ contract, selectedEntity, onClose, o
   const [sim, setSim] = useState(null);
   const [simQty, setSimQty] = useState("100");
 
-  const [f, setF] = useState(() => ({
-    contract_type: contract?.contract_type || "makloon",
-    partner_id: contract?.partner_id || "",
-    partner_name: contract?.partner_name || "",
-    title: contract?.title || "",
-    process_type: contract?.process_type || "tenun",
-    product_id: contract?.product_id || "",
-    product_name: contract?.product_name || "",
-    input_product_id: contract?.input_product_id || "",
-    tariff_basis: contract?.tariff_basis || "meter",
-    tariff_rate: String(contract?.tariff_rate ?? ""),
-    tariff_formula: contract?.tariff_formula || "",
-    tariff_qty_source: contract?.tariff_qty_source || "output",
-    ppi: String(contract?.ppi ?? ""),
-    min_charge: String(contract?.min_charge ?? ""),
-    shrinkage_pct: String(contract?.shrinkage_pct ?? ""),
-    tolerance_pct: contract?.tolerance_pct == null ? "" : String(contract.tolerance_pct),
-    yield_factor: String(contract?.yield_factor ?? ""),
-    byproduct_pct: String(contract?.byproduct_pct ?? ""),
-    moq: String(contract?.moq ?? ""),
-    lead_time_days: String(contract?.lead_time_days ?? ""),
-    valid_from: contract?.valid_from || "",
-    valid_to: contract?.valid_to || "",
-    status: contract?.status || "active",
-    notes: contract?.notes || "",
-    aux_fees: (contract?.aux_fees || []).map((a) => ({ ...a, amount: String(a.amount ?? "") })),
-  }));
+  const isiDari = (k) => ({
+    contract_type: k?.contract_type || "makloon",
+    partner_id: k?.partner_id || "",
+    partner_name: k?.partner_name || "",
+    title: k?.title || "",
+    process_type: k?.process_type || "tenun",
+    product_id: k?.product_id || "",
+    product_name: k?.product_name || "",
+    input_product_id: k?.input_product_id || "",
+    tariff_basis: k?.tariff_basis || "meter",
+    tariff_rate: String(k?.tariff_rate ?? ""),
+    tariff_formula: k?.tariff_formula || "",
+    tariff_qty_source: k?.tariff_qty_source || "output",
+    ppi: String(k?.ppi ?? ""),
+    min_charge: String(k?.min_charge ?? ""),
+    shrinkage_pct: String(k?.shrinkage_pct ?? ""),
+    tolerance_pct: k?.tolerance_pct == null ? "" : String(k.tolerance_pct),
+    yield_factor: String(k?.yield_factor ?? ""),
+    byproduct_pct: String(k?.byproduct_pct ?? ""),
+    moq: String(k?.moq ?? ""),
+    lead_time_days: String(k?.lead_time_days ?? ""),
+    valid_from: k?.valid_from || "",
+    valid_to: k?.valid_to || "",
+    status: k?.status || "active",
+    notes: k?.notes || "",
+    aux_fees: (k?.aux_fees || []).map((a) => ({ ...a, amount: String(a.amount ?? "") })),
+  });
+  const [f, setF] = useState(() => isiDari(contract));
+  const badan = (f) => {
+    const body = {
+      contract_type: f.contract_type, partner_id: f.partner_id, partner_name: f.partner_name,
+      title: f.title, process_type: f.contract_type === "makloon" ? f.process_type : "",
+      product_id: f.product_id, input_product_id: f.input_product_id,
+      tariff_basis: f.tariff_basis, tariff_rate: angkaKirim(f.tariff_rate),
+      tariff_formula: f.tariff_formula, tariff_qty_source: f.tariff_qty_source,
+      ppi: parseFloat(f.ppi) || 0, min_charge: angkaKirim(f.min_charge),
+      shrinkage_pct: parseFloat(f.shrinkage_pct) || 0,
+      yield_factor: parseFloat(f.yield_factor) || 0,
+      byproduct_pct: parseFloat(f.byproduct_pct) || 0,
+      moq: parseFloat(f.moq) || 0, lead_time_days: parseInt(f.lead_time_days, 10) || 0,
+      valid_from: f.valid_from, valid_to: f.valid_to, status: f.status, notes: f.notes,
+      // Baris yang jumlahnya tidak tampil tetap ikut (tanpa jumlah); `line_id` = pengenal baris dari server.
+      aux_fees: (f.aux_fees || []).filter((a) => adaNilai(a.amount))
+        .map((a) => ({ line_id: a.line_id || "", code: a.code || a.label || "biaya", label: a.label || a.code || "Biaya",
+                       basis: a.basis || "lumpsum", amount: angkaKirim(a.amount) })),
+      entity_id: selectedEntity && selectedEntity !== "all" ? selectedEntity : "",
+    };
+    if (f.tolerance_pct !== "") body.tolerance_pct = parseFloat(f.tolerance_pct);
+    return body;
+  };
+  const usang = useSimpanUsang(contract, { isiDari, badan, terapkan: (p) => setF((x) => ({ ...x, ...p })) });   // P1-C
   const set = (patch) => setF((p) => ({ ...p, ...patch }));
 
   useEffect(() => {
@@ -126,32 +152,15 @@ export default function ContractFormModal({ contract, selectedEntity, onClose, o
     setErr("");
     if (!f.partner_id) { setErr(f.contract_type === "makloon" ? "Pilih mitranya dulu." : "Pilih pemasoknya dulu."); return; }
     if (f.contract_type === "makloon" && !f.process_type) { setErr("Pilih jenis prosesnya dulu."); return; }
-    setSaving(true);
-    const body = {
-      contract_type: f.contract_type, partner_id: f.partner_id, partner_name: f.partner_name,
-      title: f.title, process_type: f.contract_type === "makloon" ? f.process_type : "",
-      product_id: f.product_id, input_product_id: f.input_product_id,
-      tariff_basis: f.tariff_basis, tariff_rate: angkaKirim(f.tariff_rate),
-      tariff_formula: f.tariff_formula, tariff_qty_source: f.tariff_qty_source,
-      ppi: parseFloat(f.ppi) || 0, min_charge: angkaKirim(f.min_charge),
-      shrinkage_pct: parseFloat(f.shrinkage_pct) || 0,
-      yield_factor: parseFloat(f.yield_factor) || 0,
-      byproduct_pct: parseFloat(f.byproduct_pct) || 0,
-      moq: parseFloat(f.moq) || 0, lead_time_days: parseInt(f.lead_time_days, 10) || 0,
-      valid_from: f.valid_from, valid_to: f.valid_to, status: f.status, notes: f.notes,
-      // Baris yang jumlahnya tidak tampil tetap ikut (tanpa jumlah); `line_id` = pengenal baris dari server.
-      aux_fees: (f.aux_fees || []).filter((a) => adaNilai(a.amount))
-        .map((a) => ({ line_id: a.line_id || "", code: a.code || a.label || "biaya", label: a.label || a.code || "Biaya",
-                       basis: a.basis || "lumpsum", amount: angkaKirim(a.amount) })),
-      entity_id: selectedEntity && selectedEntity !== "all" ? selectedEntity : "",
-    };
-    if (f.tolerance_pct !== "") body.tolerance_pct = parseFloat(f.tolerance_pct);
+    const { isi, dilihat, ada } = usang.susun(f);
+    if (isEdit && !ada) { setErr(BELUM_BERUBAH); return; }
+    setSaving(true); usang.lupakan();
     try {
-      if (isEdit) await patchContract(contract.id, body);
-      else await createContract(body);
+      if (isEdit) await patchContract(contract.id, { ...isi, dilihat });
+      else await createContract(badan(f));
       onSaved?.();
     } catch (e) {
-      setErr(apiErrorText(e, "Kontrak belum tersimpan. Coba lagi."));
+      if (!usang.tangkap(e)) setErr(apiErrorText(e, "Kontrak belum tersimpan. Coba lagi."));
       setSaving(false);
     }
   };
@@ -170,7 +179,7 @@ export default function ContractFormModal({ contract, selectedEntity, onClose, o
     </Isian>
   );
   return (
-    <FormModal open onClose={onClose} size="lg" testId="contract-form-modal" busy={saving} error={err}
+    <FormModal open onClose={onClose} size="lg" testId="contract-form-modal" busy={saving} error={err} usang={usang}
       title={isEdit ? `Ubah kontrak ${contract.contract_number}` : "Buat kontrak harga"}
       footer={<div className="kn-modal-actions">
         <Button onClick={onClose} disabled={saving}>Batal</Button>

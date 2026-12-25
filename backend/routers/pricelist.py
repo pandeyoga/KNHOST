@@ -10,13 +10,14 @@ FASE E-4 (E4.7) menambah: grid **tiga angka + asal harga**, tombol
 """
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException, Request, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Query, Response
 
 from dependencies import require_permission, audit
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access
 from pagination import envelope, get_page_params, is_paged
 from schemas import EntityPriceCreate, EntityPriceImportIn, EntityPricePatch
 from services import pricelist_service as svc
+from services import simpan_usang
 
 router = APIRouter(prefix="/api")
 BATAS_TANPA_HALAMAN = 1000
@@ -123,13 +124,14 @@ async def revert_to_global(product_id: str, request: Request,
 
 
 @router.post("/pricelist")
-async def create_price(payload: EntityPriceCreate, request: Request) -> Dict[str, Any]:
+async def create_price(payload: EntityPriceCreate, request: Request,
+                       dilihat: Optional[Dict[str, Any]] = Depends(simpan_usang.penanda)) -> Dict[str, Any]:
     actor = await require_permission(request, "pricelist", "manage")
     ctx = await entity_ctx(request)
     eid = (payload.entity_id or "").strip() or ctx.active_entity_id
     _assert_entity(eid, ctx)
     try:
-        rec = await svc.create_price(payload.model_dump(), eid, actor.get("name", ""))
+        rec = await svc.create_price(payload.model_dump(), eid, actor.get("name", ""), dilihat=dilihat)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     await audit(actor.get("name", ""), "entity_price_created", "entity_price", rec["id"], {
@@ -140,7 +142,8 @@ async def create_price(payload: EntityPriceCreate, request: Request) -> Dict[str
 
 
 @router.patch("/pricelist/{price_id}")
-async def patch_price(price_id: str, payload: EntityPricePatch, request: Request) -> Dict[str, Any]:
+async def patch_price(price_id: str, payload: EntityPricePatch, request: Request,
+                      dilihat: Optional[Dict[str, Any]] = Depends(simpan_usang.penanda)) -> Dict[str, Any]:
     actor = await require_permission(request, "pricelist", "manage")
     ctx = await entity_ctx(request)
     rec = await svc.get_record(price_id)
@@ -148,11 +151,11 @@ async def patch_price(price_id: str, payload: EntityPricePatch, request: Request
         raise HTTPException(status_code=404, detail="Harga tidak ditemukan")
     assert_entity_access(rec, "entity_prices", ctx)
     try:
-        updated = await svc.patch_price(price_id, payload.model_dump(exclude_none=True))
+        updated = await svc.patch_price(price_id, payload.model_dump(exclude_none=True), dilihat)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     await audit(actor.get("name", ""), "entity_price_updated", "entity_price", price_id,
-                payload.model_dump(exclude_none=True))
+                {k: updated.get(k) for k in payload.model_dump(exclude_none=True) if not simpan_usang.sama(rec.get(k), updated.get(k))})
     return updated
 
 

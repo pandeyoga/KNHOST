@@ -18,6 +18,7 @@ import StatusBadge from "../../components/StatusBadge";
 import useDaftarLokal from "../../hooks/useDaftarLokal";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatDate, todayWib } from "../../utils/formatters";
+import useSimpanUsang from "../../hooks/useSimpanUsang";
 import { Field } from "../rnd/RndField";
 
 const KOLOM_RIWAYAT = [
@@ -39,6 +40,9 @@ export function SetPriceModal({ row, entityId, entityName, onClose, onSaved }) {
   const [saving, setSaving] = useState(false);
   const [localError, setLocalError] = useState("");
 
+  // P1-C — harga PT yang tampil saat layar ini dibuka ikut dikirim: sudah diganti orang lain → diberi tahu dulu.
+  const [dilihat] = useState({ sell_price: row.entity_price ?? null });
+  const usang = useSimpanUsang(dilihat, { terapkan: (p) => setPrice(p.sell_price != null ? String(p.sell_price) : "") });
   const numeric = parseFloat(price);
   const diff = Number.isFinite(numeric) ? numeric - Number(row.global_price || 0) : 0;
 
@@ -46,22 +50,22 @@ export function SetPriceModal({ row, entityId, entityName, onClose, onSaved }) {
     setLocalError("");
     const p = parseFloat(price);
     if (!p || p <= 0) { setLocalError("Harga jual harus lebih dari 0."); return; }
-    setSaving(true);
+    setSaving(true); usang.lupakan();
     try {
       await axios.post(`${API}/pricelist`, {
         product_id: row.product_id, sell_price: p, entity_id: entityId,
-        valid_from: validFrom, valid_until: validUntil, note,
+        valid_from: validFrom, valid_until: validUntil, note, dilihat: usang.acuan(),
       });
       onSaved();
     } catch (e) {
-      setLocalError(apiErrorText(e, "Gagal menyimpan harga."));
+      if (!usang.tangkap(e)) setLocalError(apiErrorText(e, "Gagal menyimpan harga."));
       setSaving(false);
     }
   };
 
   return (
     <FormModal open onClose={onClose} size="sm" title={`Harga ${entityName}`} subtitle={`${row.product_name} (${row.sku})`}
-      testId="pl-setprice-modal" busy={saving} error={localError} onSubmit={save} submitLabel="Simpan harga" submitTestId="pl-setprice-save">
+      testId="pl-setprice-modal" busy={saving} error={localError} usang={usang} onSubmit={save} submitLabel="Simpan harga" submitTestId="pl-setprice-save">
       <div className="space-y-3">
         <p className="text-fs-14 text-kn-text-2">
           Harga global {formatCurrency(row.global_price)} per {row.base_unit}{row.hpp_ref > 0 ? `, harga pokok ${formatCurrency(row.hpp_ref)}` : ""}

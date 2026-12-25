@@ -37,7 +37,7 @@ from fastapi import HTTPException
 
 from core_utils import new_id, now_iso, safe_doc
 from db import db
-from services import pintu_status
+from services import pintu_status, simpan_usang
 from services import price_approval_service as pas
 from services import price_guard_service as guard
 from services import pricelist_service as ep
@@ -234,9 +234,18 @@ def _actor_of(actor: Any) -> Dict[str, Any]:
     return {"id": "", "name": str(actor or "")}
 
 
-async def create_price(data: Dict[str, Any], entity_id: str,
-                       actor: Any) -> Dict[str, Any]:
-    """Tetapkan harga langganan. Bila di bawah batas bawah → menunggu persetujuan."""
+async def create_price(data: Dict[str, Any], entity_id: str, actor: Any, *, dilihat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Tetapkan harga langganan. Bila di bawah batas bawah → menunggu persetujuan. `dilihat` = harga pelanggan yang tampil saat
+    layarnya dibuka (P1-C): sudah diganti orang lain → 409. Satu penetap per pelanggan dan barang."""
+    from services.kunci_pesanan import kunci_pesanan
+    cid, pid = (data.get("customer_id") or "").strip(), (data.get("product_id") or "").strip()
+    async with kunci_pesanan(f"harga-pelanggan:{entity_id}:{cid}:{pid}", "menetapkan harga", sebutan="Harga pelanggan ini"):
+        if dilihat is not None:
+            simpan_usang.periksa_berlaku((await _customer_candidates(entity_id, cid, [pid], now_iso())).get(pid), dilihat)
+        return await _tetapkan(data, entity_id, actor)
+
+
+async def _tetapkan(data: Dict[str, Any], entity_id: str, actor: Any) -> Dict[str, Any]:
     who = _actor_of(actor)
     cust = await _customer(entity_id, (data.get("customer_id") or "").strip())
     product = await db.products.find_one({"id": (data.get("product_id") or "").strip()},
@@ -335,12 +344,15 @@ async def apply_approval_decision(cp_id: str, decision: str, approval: Dict[str,
             "customer_name": rec.get("customer_name", "")}
 
 
-async def patch_price(price_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+async def patch_price(price_id: str, data: Dict[str, Any], dilihat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     rec = await db[COLL].find_one({"id": price_id}, {"_id": 0})
     if not rec:
         raise ValueError("Harga pelanggan tidak ditemukan")
     if rec.get("status") not in (STATUS_ACTIVE, STATUS_PENDING):
         raise ValueError("Harga ini sudah tidak berlaku (nonaktif/ditolak) — buat harga baru bila perlu.")
+    kiriman, data = data, await simpan_usang.periksa(rec, data, dilihat, uang=("sell_price",))   # P1-C
+    if kiriman and not data:
+        return decorate(safe_doc(rec))
     if rec.get("status") == STATUS_PENDING and data.get("sell_price") is not None:
         raise ValueError("Harga ini masih menunggu persetujuan manajer — batalkan dulu "
                         "atau tunggu keputusannya sebelum mengubah nominal.")
@@ -375,8 +387,9 @@ async def patch_price(price_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
                          "summary", "tolerance_pct", "guard_on")}
     upd["updated_at"] = now_iso()
     # P17 COMM-05 — tulis hanya bila status masih sama (hapus bersamaan menang, bukan ditimpa diam-diam)
-    res = await db[COLL].update_one({"id": price_id, "status": rec.get("status")}, {"$set": upd})
+    res = await db[COLL].update_one({"id": price_id, "status": rec.get("status"), **simpan_usang.syarat(rec, upd)}, {"$set": upd})
     if res.matched_count != 1:
+        await simpan_usang.tolak_bila_berubah(await get_record(price_id) or {}, rec, upd)
         raise HTTPException(status_code=409, detail="Harga ini baru saja diubah atau dinonaktifkan pengguna lain. Muat ulang layar.")
     return decorate(safe_doc(await db[COLL].find_one({"id": price_id}, {"_id": 0})))
 

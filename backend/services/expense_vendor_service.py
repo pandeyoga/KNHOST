@@ -18,7 +18,7 @@ from fastapi import HTTPException
 
 from core_utils import new_id, now_iso, safe_doc
 from db import db
-from services import nama_pemasok
+from services import nama_pemasok, simpan_usang
 from services import vendor_kind as vk
 
 #: Field yang boleh diisi/diubah lewat layar Pemasok Non-produk.
@@ -142,13 +142,16 @@ async def ambil(vendor_id: str) -> Dict[str, Any]:
     return safe_doc(doc)
 
 
-async def ubah(vendor_id: str, data: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+async def ubah(vendor_id: str, data: Dict[str, Any], actor: Dict[str, Any], dilihat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     from dependencies import audit
-    from pymongo import ReturnDocument
-    lama = await ambil(vendor_id)
-    isi = _rapikan(data)
-    if not isi:
+    await ambil(vendor_id)
+    lama = await db.suppliers.find_one({"id": vendor_id}, {"_id": 0})
+    data = {k: v for k, v in data.items() if k in FIELD_UBAH}
+    if not data:
         raise HTTPException(status_code=400, detail="Tidak ada isian yang bisa diubah.")
+    isi = _rapikan(await simpan_usang.periksa(lama, data, dilihat, uang=("bank", "payment_term_code")))   # P1-C
+    if not isi:   # semua isian yang dikirim tidak diubah penyimpannya
+        return safe_doc(lama)
     if "name" in isi and not isi["name"]:
         raise HTTPException(status_code=400, detail="Nama pemasok wajib diisi.")
     if "name" in isi or "npwp" in isi:
@@ -157,8 +160,7 @@ async def ubah(vendor_id: str, data: Dict[str, Any], actor: Dict[str, Any]) -> D
     if "default_expense_account_code" in isi:
         isi["default_expense_account_code"] = await akun_beban(isi["default_expense_account_code"])
     isi["updated_at"] = now_iso()
-    baru = await db.suppliers.find_one_and_update({"id": vendor_id, **vk.Q_NON_PRODUK}, {"$set": isi},
-                                                  projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    baru = await simpan_usang.tulis("suppliers", lama, isi)
     nama_pemasok.lupakan()
     await audit(actor.get("name", ""), "expense_vendor_updated", "supplier", vendor_id,
                 {k: v for k, v in isi.items() if k != "updated_at"}, before={k: lama.get(k) for k in isi})

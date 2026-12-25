@@ -2,7 +2,7 @@
  * SupplierItemFormModal (FASE E) — tambah/ubah satu barang pemasok: kode dan nama versi pemasok, barang kita, isi satuannya (E-03).
  */
 import MoneyInput from "../../../components/MoneyInput";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { PackageSearch } from "lucide-react";
 import Button from "../../../components/Button";
 import { apiErrorText } from "../../../utils/apiError";
@@ -15,7 +15,27 @@ import FormModal from "../../../components/FormModal";
 import useDomainEnums from "../../../hooks/useDomainEnums";
 import ProductSelect from "../../../components/ProductSelect";
 import { useBarangDikenal } from "../../../hooks/useKatalog";
+import useSimpanUsang from "../../../hooks/useSimpanUsang";
 import { angkaKirim } from "../../../utils/isianTertutup";
+import { BELUM_BERUBAH } from "../../../utils/simpanUsang";
+
+const isiDari = (b) => ({
+  supplier_id: b.supplier_id || "", product_id: b.product_id || "", supplier_sku: b.supplier_sku || "",
+  supplier_item_name: b.supplier_item_name || "", supplier_color: b.supplier_color || "",
+  supplier_color_code: b.supplier_color_code || "", internal_color_code: b.internal_color_code || "",
+  supplier_uom: b.supplier_uom || "", conv_factor: String(b.conv_factor ?? "1"), last_price: String(b.last_price ?? ""),
+  moq: String(b.moq ?? ""), lead_time_days: String(b.lead_time_days ?? ""), expected_grade: b.expected_grade || "",
+  barcode: b.barcode || "", notes: b.notes || "", status: b.status || "active", label_pattern: b.label_pattern || null,
+});
+/** Badan kiriman dari isian formulir; pola label kosong ({}) = ikut pola pemasoknya. */
+const badan = (f) => ({
+  supplier_id: f.supplier_id, product_id: f.product_id, supplier_sku: f.supplier_sku.trim(),
+  supplier_item_name: f.supplier_item_name.trim(), supplier_color: f.supplier_color.trim(),
+  supplier_color_code: f.supplier_color_code.trim(), internal_color_code: f.internal_color_code.trim(),
+  supplier_uom: f.supplier_uom.trim(), conv_factor: parseFloat(f.conv_factor), last_price: angkaKirim(f.last_price),
+  moq: parseFloat(f.moq) || 0, lead_time_days: parseInt(f.lead_time_days, 10) || 0, expected_grade: f.expected_grade,
+  barcode: f.barcode.trim(), notes: f.notes, status: f.status, label_pattern: f.label_pattern || {},
+});
 
 export default function SupplierItemFormModal({
   editing, suppliers, selectedEntity, onClose, onSaved,
@@ -32,29 +52,15 @@ export default function SupplierItemFormModal({
   const [ownPattern, setOwnPattern] = useState(false);
   const [labelPattern, setLabelPattern] = useState(DEFAULT_LABEL_PATTERN);
 
-  useEffect(() => {
-    if (!editing) return;
-    setOwnPattern(Boolean(editing.label_pattern));
-    setLabelPattern(editing.label_pattern || DEFAULT_LABEL_PATTERN);
-    setForm({
-      supplier_id: editing.supplier_id || "",
-      product_id: editing.product_id || "",
-      supplier_sku: editing.supplier_sku || "",
-      supplier_item_name: editing.supplier_item_name || "",
-      supplier_color: editing.supplier_color || "",
-      supplier_color_code: editing.supplier_color_code || "",
-      internal_color_code: editing.internal_color_code || "",
-      supplier_uom: editing.supplier_uom || "",
-      conv_factor: String(editing.conv_factor ?? "1"),
-      last_price: String(editing.last_price ?? ""),
-      moq: String(editing.moq ?? ""),
-      lead_time_days: String(editing.lead_time_days ?? ""),
-      expected_grade: editing.expected_grade || "",
-      barcode: editing.barcode || "",
-      notes: editing.notes || "",
-      status: editing.status || "active",
-    });
-  }, [editing]);
+  const pasang = useCallback((p) => {   // pola label punya tempatnya sendiri di layar ini
+    const { label_pattern: pola, ...isi } = p;
+    setForm((f) => ({ ...f, ...isi }));
+    if (!("label_pattern" in p)) return;
+    setOwnPattern(Boolean(pola));
+    setLabelPattern(pola || DEFAULT_LABEL_PATTERN);
+  }, []);
+  const usang = useSimpanUsang(isEdit ? editing : null, { isiDari, badan, terapkan: pasang });   // P1-C
+  useEffect(() => { if (editing) pasang(isiDari(editing)); }, [editing, pasang]);
 
   const set = (k, v) => setForm((p) => ({ ...p, [k]: v }));
   const [barang, ingatBarang] = useBarangDikenal([form.product_id]);   // G5-D — barang dicari di server
@@ -72,40 +78,25 @@ export default function SupplierItemFormModal({
     if (!form.product_id) { setErr("Pilih barang kita dulu."); return; }
     if (!form.supplier_sku.trim()) { setErr("Isi kode barang dari pemasok."); return; }
     if (!(parseFloat(form.conv_factor) > 0)) { setErr("Isi satuan harus lebih dari 0."); return; }
-    setBusy(true); setErr("");
-    const body = {
-      supplier_id: form.supplier_id,
-      product_id: form.product_id,
-      supplier_sku: form.supplier_sku.trim(),
-      supplier_item_name: form.supplier_item_name.trim(),
-      supplier_color: (form.supplier_color || "").trim(),
-      supplier_color_code: (form.supplier_color_code || "").trim(),
-      internal_color_code: (form.internal_color_code || "").trim(),
-      supplier_uom: form.supplier_uom.trim(),
-      conv_factor: parseFloat(form.conv_factor),
-      last_price: angkaKirim(form.last_price),
-      moq: parseFloat(form.moq) || 0,
-      lead_time_days: parseInt(form.lead_time_days, 10) || 0,
-      expected_grade: form.expected_grade,
-      barcode: form.barcode.trim(),
-      notes: form.notes,
-      status: form.status,
-      entity_id: selectedEntity && selectedEntity !== "all" ? selectedEntity : "",
-      // FASE SL — pola label khusus barang ini; {} = hapus (ikut pola supplier)
-      label_pattern: ownPattern ? labelPattern : (isEdit && editing.label_pattern ? {} : undefined),
-    };
+    const kini = { ...form, label_pattern: ownPattern ? labelPattern : null };
+    const { isi, dilihat, ada } = usang.susun(kini);
+    if (isEdit && !ada) { setErr(BELUM_BERUBAH); return; }
+    setBusy(true); setErr(""); usang.lupakan();
     try {
-      const saved = isEdit ? await patchSupplierItem(editing.id, body) : await createSupplierItem(body);
+      const saved = isEdit ? await patchSupplierItem(editing.id, { ...isi, dilihat }) : await createSupplierItem({
+        ...badan(kini), entity_id: selectedEntity && selectedEntity !== "all" ? selectedEntity : "",
+        label_pattern: ownPattern ? labelPattern : undefined,   // FASE SL — tanpa pola khusus = ikut pola pemasoknya
+      });
       onSaved?.(saved);
     } catch (e) {
-      setErr(apiErrorText(e, "Barang pemasok belum tersimpan."));
+      if (!usang.tangkap(e)) setErr(apiErrorText(e, "Barang pemasok belum tersimpan."));
       setBusy(false);
     }
   }
 
   // Tanpa `onSubmit`: pembuat pola label di dalamnya punya tombol sendiri.
   return (
-    <FormModal open onClose={onClose} size="lg" icon={PackageSearch} testId="supplier-item-form-modal" busy={busy} error={err}
+    <FormModal open onClose={onClose} size="lg" icon={PackageSearch} testId="supplier-item-form-modal" busy={busy} error={err} usang={usang}
       title={isEdit ? "Ubah barang pemasok" : "Tambah barang pemasok"}
       footer={(
         <div className="kn-modal-actions">

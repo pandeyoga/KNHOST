@@ -13,6 +13,8 @@ import FormModal from "../../components/FormModal";
 import apiErrorText from "../../utils/apiError";
 import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
 import { adaNilai, angkaKirim } from "../../utils/isianTertutup";
+import { BELUM_BERUBAH } from "../../utils/simpanUsang";
+import useSimpanUsang from "../../hooks/useSimpanUsang";
 import { Angka, Isian, Samping } from "./daftarBagian";
 
 /**
@@ -22,6 +24,17 @@ const EMPTY = {
   product_id: "", price: "", unit: "", min_qty: "0", lead_time_days: "0",
   valid_from: "", valid_until: "", notes: "",
 };
+const isiDari = (en) => ({
+  product_id: en.product_id, price: String(en.price ?? ""), unit: en.unit || "",
+  min_qty: String(en.min_qty ?? "0"), lead_time_days: String(en.lead_time_days ?? "0"),
+  valid_from: (en.valid_from || "").slice(0, 10), valid_until: (en.valid_until || "").slice(0, 10),
+  notes: en.notes || "",
+});
+const badan = (f) => ({
+  price: angkaKirim(f.price), unit: f.unit || "meter",
+  min_qty: parseFloat(f.min_qty) || 0, lead_time_days: parseInt(f.lead_time_days, 10) || 0,
+  valid_from: f.valid_from, valid_until: f.valid_until, notes: f.notes,
+});
 const masa = (en) => (en.valid_from && en.valid_until ? `${formatDate(en.valid_from)} sampai ${formatDate(en.valid_until)}`
   : en.valid_until ? `sampai ${formatDate(en.valid_until)}` : en.valid_from ? `sejak ${formatDate(en.valid_from)}` : "Terus");
 
@@ -31,11 +44,14 @@ export default function SupplierPriceList({ supplierId, canManage }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [showForm, setShowForm] = useState(false);
-  const [editId, setEditId] = useState(null);
+  const [ubahan, setUbahan] = useState(null);   // baris yang sedang diubah; null = harga baru
+  const editId = ubahan?.id || null;
   const [form, setForm] = useState(EMPTY);
   const [showInactive, setShowInactive] = useState(false);
   const [formErr, setFormErr] = useState("");
   const [busy, setBusy] = useState(false);
+
+  const usang = useSimpanUsang(ubahan, { isiDari, badan, terapkan: (p) => setForm((f) => ({ ...f, ...p })) });   // P1-C
 
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [supplierId, showInactive]);
 
@@ -53,17 +69,12 @@ export default function SupplierPriceList({ supplierId, canManage }) {
   }
 
   function openCreate() {
-    setEditId(null); setForm(EMPTY); setFormErr(""); setShowForm(true);
+    setUbahan(null); setForm(EMPTY); setFormErr(""); setShowForm(true);
   }
   function openEdit(en) {
     setFormErr("");
-    setEditId(en.id);
-    setForm({
-      product_id: en.product_id, price: String(en.price ?? ""), unit: en.unit || "",
-      min_qty: String(en.min_qty ?? "0"), lead_time_days: String(en.lead_time_days ?? "0"),
-      valid_from: (en.valid_from || "").slice(0, 10), valid_until: (en.valid_until || "").slice(0, 10),
-      notes: en.notes || "",
-    });
+    setUbahan(en);
+    setForm(isiDari(en));
     setShowForm(true);
   }
 
@@ -74,29 +85,23 @@ export default function SupplierPriceList({ supplierId, canManage }) {
   async function handleSubmit() {
     if (!form.product_id) { setFormErr("Pilih barangnya dulu."); return; }
     if (!adaNilai(form.price)) { setFormErr("Harganya belum diisi."); return; }
-    setBusy(true);
+    const { isi, dilihat, ada } = usang.susun(form);
+    if (editId && !ada) { setFormErr(BELUM_BERUBAH); return; }
+    setBusy(true); setFormErr(""); usang.lupakan();
     try {
       if (editId) {
-        await axios.patch(`${API}/supplier-price-list/${editId}`, {
-          data: {
-            price: angkaKirim(form.price), unit: form.unit || "meter",
-            min_qty: parseFloat(form.min_qty) || 0, lead_time_days: parseInt(form.lead_time_days, 10) || 0,
-            valid_from: form.valid_from, valid_until: form.valid_until, notes: form.notes,
-          },
-        });
+        await axios.patch(`${API}/supplier-price-list/${editId}`, { data: isi, dilihat });
         setNotice("Harga disimpan.");
       } else {
         await axios.post(`${API}/suppliers/${supplierId}/price-list`, {
-          product_id: form.product_id, price: angkaKirim(form.price), unit: form.unit || "",
-          min_qty: parseFloat(form.min_qty) || 0, lead_time_days: parseInt(form.lead_time_days, 10) || 0,
-          valid_from: form.valid_from, valid_until: form.valid_until, notes: form.notes,
+          ...badan(form), product_id: form.product_id, unit: form.unit || "",
         });
         setNotice("Harga ditambahkan.");
       }
-      setShowForm(false); setEditId(null); setForm(EMPTY);
+      setShowForm(false); setUbahan(null); setForm(EMPTY);
       await load();
     } catch (e) {
-      setFormErr(apiErrorText(e, "Harga belum tersimpan. Coba lagi."));
+      if (!usang.tangkap(e)) setFormErr(apiErrorText(e, "Harga belum tersimpan. Coba lagi."));
     } finally {
       setBusy(false);
     }

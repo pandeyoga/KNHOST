@@ -16,6 +16,7 @@ import FormModal from "../../../components/FormModal";
 import { apiErrorText } from "../../../utils/apiError";
 import { Field, Hint } from "../../rnd/RndField";
 import { formatCurrency, formatQty, todayWib } from "../../../utils/formatters";
+import useSimpanUsang from "../../../hooks/useSimpanUsang";
 
 export default function SetCustomerPriceModal({
   row, customer, entityId, onClose, onSaved,
@@ -30,6 +31,9 @@ export default function SetCustomerPriceModal({
   const [floor, setFloor] = useState(null);
   const [checking, setChecking] = useState(false);
 
+  // P1-C — harga pelanggan yang tampil saat layar ini dibuka ikut dikirim: sudah diganti orang lain → diberi tahu dulu.
+  const [dilihat] = useState({ sell_price: row.customer_price ?? null });
+  const usang = useSimpanUsang(dilihat, { terapkan: (p) => setPrice(p.sell_price != null ? String(p.sell_price) : "") });
   const numPrice = Number(String(price).replace(/[^\d.,-]/g, "").replace(",", "."));
 
   const checkFloor = useCallback(async (value) => {
@@ -58,22 +62,22 @@ export default function SetCustomerPriceModal({
 
   const save = async () => {
     if (!(numPrice > 0)) { setError("Harga jual harus lebih dari 0."); return; }
-    setSaving(true); setError("");
+    setSaving(true); setError(""); usang.lupakan();
     try {
       const res = await axios.post(`${API}/customer-prices`, {
         customer_id: customer.id, product_id: row.product_id, sell_price: numPrice,
-        entity_id: entityId, valid_from: validFrom, valid_until: validUntil, note,
+        entity_id: entityId, valid_from: validFrom, valid_until: validUntil, note, dilihat: usang.acuan(),
       });
       onSaved(res.data);
     } catch (e) {
-      setError(apiErrorText(e, "Gagal menyimpan harga pelanggan."));
+      if (!usang.tangkap(e)) setError(apiErrorText(e, "Gagal menyimpan harga pelanggan."));
       setSaving(false);
     }
   };
 
   return (
     <FormModal open onClose={onClose} title={`Harga pelanggan ${customer.name}`} subtitle={`${row.product_name} (${row.sku})`} testId="cpl-setprice-modal"
-      onSubmit={save} submitTestId="cpl-setprice-save" busy={saving} error={error} submitLabel={willNeedApproval ? "Simpan dan ajukan" : "Simpan harga"}>
+      onSubmit={save} submitTestId="cpl-setprice-save" busy={saving} error={error} usang={usang} submitLabel={willNeedApproval ? "Simpan dan ajukan" : "Simpan harga"}>
       <div className="space-y-3">
         <p className="text-fs-14 text-kn-text-2">
           Harga umum {formatCurrency(row.global_price)} per {row.base_unit}{row.entity_price != null && `, harga PT ${formatCurrency(row.entity_price)}`}

@@ -176,7 +176,9 @@ function RincianSaran({ r, onClose, onSaved }) {
   async function simpan() {
     setSibuk(true); setGalat("");
     try {
-      await axios.patch(`${API}/products/${r.product_id}`, { data: { reorder_point: Number(titik), reorder_qty: Number(pesan) } });
+      await axios.patch(`${API}/products/${r.product_id}`, { data: {   // P1-C — hanya yang diubah
+        ...(Number(titik) !== Number(r.reorder_point) ? { reorder_point: Number(titik) } : {}),
+        ...(Number(pesan) !== Number(r.reorder_qty) ? { reorder_qty: Number(pesan) } : {}) } });
       onSaved(`Titik restock ${r.sku} diperbarui.`);
     } catch (e) { setGalat(apiErrorText(e, "Titik restock tidak tersimpan.")); setSibuk(false); }
   }
