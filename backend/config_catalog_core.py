@@ -686,7 +686,7 @@ E("purchasing.price_deviation_approval_percent", group="pembelian", section="mem
   label="Kenaikan harga beli yang wajib disetujui",
   help="Bila harga di PO lebih tinggi dari harga acuan pemasok melebihi persen ini, PO harus disetujui dulu. Isi 0 "
        "dibaca sistem sebagai 10%.",
-  impact="Menentukan PO mana yang tertahan menunggu persetujuan karena harga naik.",
+  impact="Menentukan PO mana yang tertahan menunggu persetujuan karena harga naik, dan sejauh mana nilai order makloon boleh melewati PR yang sudah disetujui.",
   example="Harga acuan Rp 100.000 · PO Rp 115.000 (+15%) · ambang 10% → wajib persetujuan",
   consumers=("routers/purchase_orders.py", "services/pr_sourcing_service.py"), risk="high")
 

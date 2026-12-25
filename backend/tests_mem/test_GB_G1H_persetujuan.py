@@ -222,11 +222,11 @@ async def test_realisasi_butuh_izin_menyetujui_pr(klien, kepala_admin, db, d, or
     await _semua_boleh()
     od, _w = await _pesanan(db, d)
     r = await _realisasi(klien, orang["h_x"], od, d)
-    assert r.status_code == 403 and "Permintaan Pembelian" in r.json()["detail"], r.text
+    assert r.status_code == 403 and "akses menyetujui permintaan pembelian" in r.json()["detail"], r.text
     pr = await db.purchase_requisitions.find_one({"source_ref_id": od["id"]}, {"_id": 0})
     assert pr["status"] == "pending_approval" and not pr.get("approved_by") and not await _po(db, od)
     pintu = await _putus(klien, orang["h_x"], pr["id"])
-    assert pintu.status_code == 403 and pintu.json()["detail"] == r.json()["detail"]   # kalimat halaman PR
+    assert pintu.status_code == 403 and pr["number"] in r.json()["detail"]   # pintu yang sama; di sini nomor PR-nya ikut disebut
     r = await _realisasi(klien, orang["h_a"], od, d)   # PR-nya dibuat orang lain dan ia berhak
     assert r.status_code == 200, r.text
     log, aud = await _jejak(db, pr["id"])
