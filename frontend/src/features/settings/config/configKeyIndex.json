@@ -1645,6 +1645,14 @@
    "retur-koreksi",
    "retur-qc"
   ],
+  "returns.perkiraan_hari_ekspedisi": [
+   "retur-koreksi",
+   "retur-qc"
+  ],
+  "returns.perkiraan_hari_antar_gudang": [
+   "retur-koreksi",
+   "retur-qc"
+  ],
   "returns.ongkir_pelanggan_potong_retur": [
    "retur-koreksi",
    "retur-qc"

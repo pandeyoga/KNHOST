@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
-from typing import Annotated, Any, Dict, Optional
+from typing import Annotated, Any, Dict, Optional, Union
 from pydantic import BeforeValidator
 import bcrypt
 import hashlib
@@ -240,6 +240,10 @@ OptQtyDecimal = Annotated[Optional[float], BeforeValidator(
     lambda v: None if v in (None, "") else _qty_validator(v))]
 OptMoneyDecimal = Annotated[Optional[float], BeforeValidator(
     lambda v: None if v in (None, "") else _money_validator(v))]
+
+
+#: G3-C — isian lebar kain: angka, atau teks bersatuan ("1,5 m", "60 inci"). Dibaca dan ditolak `uom_service.lebar_isian`.
+IsianLebar = Union[float, str]
 
 
 def to_cents(value: Any) -> int:

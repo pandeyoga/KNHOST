@@ -214,7 +214,7 @@ async def request_repeat_restock(order_id: str, items: List[Any], actor: Dict[st
         shims.append(_ItemShim(
             product_id=pid, quantity=round(qty, 2),
             unit=unit or prod.get("base_unit") or "meter",
-            est_price=round(est or float(prod.get("harga_pokok") or prod.get("price") or 0), 2),
+            est_price=round(est, 2),   # kosong = dihitung `purchase_requisition_service` (daftar harga, lalu harga pokok)
             description=prod.get("name", ""),
             note=note or f"Repeat/restock dari {order.get('number', '')}",
             fulfillment_mode=await _rss.auto_route(prod, order.get("entity_id") or ""),

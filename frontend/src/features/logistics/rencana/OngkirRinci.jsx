@@ -15,6 +15,7 @@ import { can } from "../../../config/roles";
 import { apiErrorText } from "../../../utils/apiError";
 import { notifySuccess } from "../../../utils/feedback";
 import { formatCurrency } from "../../../utils/formatters";
+import Obrolan from "../../kerja/Obrolan";
 import { DokumenStatus, LampiranBagian, PE_STATUS, opsiKategori, useKategori } from "../../pettycash/kasKecilDokumenParts";
 import { aksiOngkir, isianTagihan, satuOngkir, tanggal, urlOngkir } from "./rencanaApi";
 
@@ -167,6 +168,7 @@ export default function OngkirRinci({ id, currentUser, onClose, onChanged }) {
             onBatal={(b) => denganAlasan({ title: `Batalkan tagihan ongkir ${b.nota.number}?`, description: `Tagihan ${b.customer_name} berkurang ${formatCurrency(b.nota.net + b.nota.ppn)}.`,
               confirmLabel: "Batalkan tagihan" }, "tagih/batal", { baris_id: b.id }, `${b.nota.number} dibatalkan.`)} />)}</ul>
           <section className="border-t border-kn-divider pt-3"><LampiranBagian dasar={urlOngkir(d.id)} lampiran={d.bukti} bolehUbah={hidup && atur} bolehHapus={false} onChanged={muat} testId="ongkir-bukti" /></section>
+          <Obrolan tipe="biaya_kirim" id={d.id} judul="Obrolan ongkir ini" />
         </div>)}
       {form?.jenis === "tagihan" && <FormTagihan d={d} onClose={() => setForm(null)} onSelesai={selesai("Draf tagihan ekspedisi tersimpan.")} />}
       {form?.jenis === "kas" && <FormKas d={d} onClose={() => setForm(null)} onSelesai={selesai("Draf pengeluaran kas kecil tersimpan.")} />}

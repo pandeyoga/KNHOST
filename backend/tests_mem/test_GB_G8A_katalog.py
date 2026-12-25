@@ -215,9 +215,13 @@ async def test_daftar_berhalaman_dan_saringan(klien, sesi, db, data):
 
 
 async def test_pdf_dari_potret_yang_sama(klien, sesi, data, monkeypatch):
-    from services import ekatalog_pdf
+    from services import cetak_pdf
     lihat = {}
-    monkeypatch.setattr(ekatalog_pdf, "render_pdf", lambda html: (lihat.setdefault("html", html) and b"%PDF-uji", "uji"))
+
+    async def _pdf(html):
+        lihat["html"] = html
+        return b"%PDF-uji"
+    monkeypatch.setattr(cetak_pdf, "buat", _pdf)
     j = await _buat(klien, sesi, data["ani"], customer_id="cus_g8a_tujuan")
     r = await klien.get(f"/api/ekatalog/{j['id']}/pdf", headers=await sesi(data["ani"]))
     assert r.status_code == 200 and r.headers["content-type"] == "application/pdf" and r.content.startswith(b"%PDF")

@@ -12,7 +12,7 @@
 import { Banknote, CheckCircle2, Scissors, XCircle } from "lucide-react";
 import StatusBadge from "../../components/StatusBadge";
 import { can } from "../../config/roles";
-import { formatCurrency, formatDateTime, formatPct, formatQty } from "../../utils/formatters";
+import { formatCurrency, formatDateTime, formatPct, formatQty, isMasked } from "../../utils/formatters";
 import CatalogueComponents from "./CatalogueComponents";
 import { sampleKurangBayar } from "./samplePayment";
 
@@ -63,8 +63,8 @@ export default function SampleOrderDetailBody({ order, perms, busyId = "", onApp
             : "Pembayaran belum disetujui Finance/Admin Sample."}
           {sel.sample_payment_status !== "approved" && (
             <span className="block tabular-nums" data-testid="sample-detail-paid">
-              Uang tercatat masuk: {formatCurrency(Number(sel.paid_total) || 0)} dari {formatCurrency(sel.grand_total)}
-              {sampleKurangBayar(sel) > 0 ? ` — kurang ${formatCurrency(sampleKurangBayar(sel))}` : " — lunas"}
+              Uang tercatat masuk: {formatCurrency(isMasked(sel.paid_total) ? sel.paid_total : Number(sel.paid_total) || 0)} dari {formatCurrency(sel.grand_total)}
+              {[sel.grand_total, sel.paid_total].some(isMasked) ? "" : sampleKurangBayar(sel) > 0 ? ` — kurang ${formatCurrency(sampleKurangBayar(sel))}` : " — lunas"}
             </span>
           )}
         </p>

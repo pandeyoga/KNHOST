@@ -8,6 +8,7 @@ import { Camera } from "lucide-react";
 import Button from "../../../components/Button";
 import DetailPopup from "../../../components/DetailPopup";
 import ErrorNotice from "../../../components/ErrorNotice";
+import { PosisiSel } from "../../../components/PosisiRetur";
 import RowMenu from "../../../components/RowMenu";
 import StatusBadge from "../../../components/StatusBadge";
 import { can } from "../../../config/roles";
@@ -16,6 +17,7 @@ import { apiErrorText } from "../../../utils/apiError";
 import { notifySuccess } from "../../../utils/feedback";
 import { API } from "../../../services/apiClient";
 import DocumentActionsBar from "../../documents/DocumentActionsBar";
+import Obrolan from "../../kerja/Obrolan";
 import DeliveryPhoto from "../DeliveryPhoto";
 import DaftarAmbil, { KesiapanKiriman } from "./DaftarAmbil";
 import OngkirForm from "./OngkirForm";
@@ -156,7 +158,8 @@ export default function PerjalananRinci({ id, currentUser, canManage = false, ca
               {p.jemput.map((j) => (
                 <div key={j.return_id} className="flex flex-wrap items-start justify-between gap-2 text-fs-13" data-testid={`rinci-jemput-${j.return_id}`}>
                   <span className="min-w-0"><span className="block font-medium text-kn-text">{j.customer_name}</span>
-                    <span className="block text-fs-12 text-kn-text-2">{[j.return_number, j.alamat, barangTeks(j.barang), j.catatan].filter(Boolean).join(" · ")}</span></span>
+                    <span className="block text-fs-12 text-kn-text-2">{[j.return_number, j.alamat, barangTeks(j.barang), j.catatan].filter(Boolean).join(" · ")}</span>
+                    {j.posisi && <span className="block text-fs-13"><PosisiSel posisi={j.posisi} testId={`rinci-jemput-posisi-${j.return_id}`} /></span>}</span>
                   <StatusBadge domain="jemput_retur" status={j.status} /></div>))}
             </section>)}
           {adaSJ && (
@@ -173,6 +176,7 @@ export default function PerjalananRinci({ id, currentUser, canManage = false, ca
                 {disusun && petugas && langkah !== "foto" && <Button kecil icon={Camera} sibuk={sibuk === "foto"} onClick={() => foto.current?.click()}>Tambah foto</Button>}
               </div>
             </section>)}
+          <Obrolan tipe="perjalanan_kirim" id={p.id} judul="Obrolan perjalanan ini" />
           <input ref={foto} type="file" accept="image/*" capture="environment" className="hidden" data-testid="perjalanan-foto-berkas"
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) jalankan("foto", () => unggahFoto(id, f), "Foto muat tersimpan."); }} />
         </div>)}

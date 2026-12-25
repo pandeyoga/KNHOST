@@ -206,3 +206,21 @@ async def test_layar_menyebut_yang_belum_tuntas(klien, db, d, monkeypatch):
     assert await _baca() == ""
     await _mati_di(monkeypatch, d, c, "batal", BATAL["jadwal"])
     assert await _baca() == "batal"
+
+
+async def test_tombol_yang_meneruskan_hanya_mengambil_kunci_pesanan_sekali(klien, db, d, monkeypatch):
+    """Pelanjut berjalan di dalam kunci milik tombolnya; meminta kunci yang sama lagi berarti menunggu diri sendiri."""
+    from services import kunci_pesanan as kp
+    so, c = await _dunia(klien, db, d, "Niat Kunci")
+    asli, ambil = kp._ambil, []
+
+    async def hitung(order_id, *a, **k):
+        ambil.append(order_id)
+        return await asli(order_id, *a, **k)
+    monkeypatch.setattr(kp, "_ambil", hitung)
+    for aksi, titik in (("tagih", TAGIH["tuntas"]), ("batal", BATAL["piutang"])):
+        await _mati_di(monkeypatch, d, c, aksi, titik)
+        await db.order_work_locks.delete_many({})
+        ambil.clear()
+        assert (await _aksi(klien, d, c, aksi)).status_code == 200
+        assert ambil == [so["id"]], aksi

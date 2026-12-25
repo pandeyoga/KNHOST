@@ -296,9 +296,9 @@ STATIK=(
   "guard:to_list_bound (INV-PERF-01, to_list(n>20000) dilarang)|python scripts/guardrails/verify_to_list_bound.py"
   # G2-D (24 Des 2026) — INV-HARI-WIB-01: "hari ini" selalu hari WIB (`services/book_date.py`); antara 00.00 dan 07.00 WIB
   # tanggal UTC masih kemarin. INV-NAMA-MODUL-01: `modul.nama` yang sudah tidak ada baru ketahuan sebagai galat 500.
-  "guard:hari_wib SELF-TEST (bukti-merah + anti tuduh palsu, 16 kasus)|python scripts/guardrails/verify_hari_wib.py --self-test"
+  "guard:hari_wib SELF-TEST (bukti-merah + anti tuduh palsu, 26 kasus)|python scripts/guardrails/verify_hari_wib.py --self-test"
   "guard:hari_wib (INV-HARI-WIB-01, hari ini = hari WIB)|python scripts/guardrails/verify_hari_wib.py"
-  "guard:nama_modul SELF-TEST (bukti-merah + anti tuduh palsu, 9 kasus)|python scripts/guardrails/verify_nama_modul.py --self-test"
+  "guard:nama_modul SELF-TEST (bukti-merah + anti tuduh palsu, 15 kasus)|python scripts/guardrails/verify_nama_modul.py --self-test"
   "guard:nama_modul (INV-NAMA-MODUL-01, modul.nama benar-benar ada)|python scripts/guardrails/verify_nama_modul.py"
   # AUDIT 2026-09 T-07 — INV-DOC-01. CODEBASE_MAP.md adalah bacaan TIER 0 tiap sesi;
   # versi tulisan tangan menyimpang 10x (25 vs 123 router). Kini dihasilkan

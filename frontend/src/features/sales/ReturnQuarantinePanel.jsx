@@ -15,6 +15,7 @@ import KNSelect from "../../components/KNSelect";
 import FormModal from "../../components/FormModal";
 import useDomainEnums from "../../hooks/useDomainEnums";
 import { isQc2 } from "./returns/qc2Labels";
+import { formatCurrency } from "../../utils/formatters";
 
 const STATUS_PILL = {
   quarantine: { cls: "pill-warning", label: "Karantina" },
@@ -124,7 +125,7 @@ export default function ReturnQuarantinePanel({ ret, canApprove, onReleased, onN
       });
       const res = await axios.post(`${API}/sales-returns/${ret.id}/quarantine/release`, { decisions, notes: "" });
       const sum = res.data?._release_summary || {};
-      const woTxt = sum.writeoff_total ? `, write-off GL Rp${Number(sum.writeoff_total).toLocaleString("id-ID")}` : "";
+      const woTxt = sum.writeoff_total ? `, write-off GL ${formatCurrency(sum.writeoff_total)}` : "";
       setMsg(`Release selesai — ${sum.released || 0} ke stok, ${sum.scrapped || 0} scrap, ${sum.regraded || 0} regrade${woTxt}.`);
       await load();
       onReleased && onReleased();
@@ -310,7 +311,7 @@ export default function ReturnQuarantinePanel({ ret, canApprove, onReleased, onN
                           </span>
                           {r.writeoff_amount != null && (
                             <span className="ml-1 text-[10px] text-[#8A2A27]" data-testid={`writeoff-amt-${r.id}`}>
-                              Rp{Number(r.writeoff_amount).toLocaleString("id-ID")}
+                              {formatCurrency(r.writeoff_amount)}
                             </span>
                           )}
                         </div>

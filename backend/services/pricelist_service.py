@@ -171,7 +171,7 @@ async def create_price(data: Dict[str, Any], entity_id: str, actor_name: str) ->
     eid = (data.get("entity_id") or "").strip() or entity_id
     vfrom = _norm_dt(data.get("valid_from")) or now_iso()
     vuntil = _norm_dt(data.get("valid_until"), end_of_day=True)
-    if vuntil and vuntil < vfrom:
+    if sudah_berakhir(vuntil, vfrom):   # G2-D — isian tanggal = hari WIB
         raise ValueError("Tanggal berakhir tidak boleh sebelum tanggal mulai")
     # Auto-close record open-ended yang masih berlaku agar timeline tidak overlap.
     existing = await db.entity_prices.find(
@@ -180,8 +180,8 @@ async def create_price(data: Dict[str, Any], entity_id: str, actor_name: str) ->
         rf = r.get("valid_from") or ""
         ru = r.get("valid_until") or ""
         # `<=` (bukan `<`): memperbaiki harga di HARI YANG SAMA harus menutup harga
-        # sebelumnya. Dengan `<` keduanya tetap "berlaku" dan harga lama bisa menang.
-        if rf <= vfrom and (ru == "" or ru >= vfrom):
+        # sebelumnya. Dengan `<` keduanya tetap "berlaku" dan harga lama bisa menang. "Hari yang sama" = hari WIB (G2-D).
+        if not belum_mulai(rf, vfrom) and not sudah_berakhir(ru, vfrom):
             await db.entity_prices.update_one(
                 {"id": r["id"]}, {"$set": {"valid_until": vfrom, "updated_at": now_iso()}})
     doc = {

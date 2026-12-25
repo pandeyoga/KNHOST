@@ -70,6 +70,8 @@ export default function PrCreateModal({ open = true, warehouses, suppliers, sele
   const noEligible = !!eligible && !showAllSup && supplierChoices.length === 0;
 
   const total = useMemo(() => lines.reduce((s, l) => s + (Number(l.est_price) || 0) * (Number(l.quantity) || 0), 0), [lines]);
+  // G2-D — barang tanpa harga (atau harganya disamarkan untuk akun ini) dihitung server dari daftar harga pemasok.
+  const tanpaHarga = lines.some((l) => !(Number(l.est_price) > 0));
   // FASE E-7 (E7.2) — pemasok terpilih dipakai untuk lencana + mematikan tombol Simpan.
   const selectedSupplier = useMemo(
     () => suppliers.find((s) => s.id === supplierId) || null, [suppliers, supplierId]);
@@ -164,7 +166,7 @@ export default function PrCreateModal({ open = true, warehouses, suppliers, sele
             ))}
             <div className="flex items-center justify-between gap-3 border-t border-kn-divider py-2.5 text-fs-14">
               <span className="text-kn-text-2">Perkiraan total{satuan.length === 1 && lines.length > 1 && <>, <QtyDual rolls={jumlahRoll} measure={lines.reduce((n, l) => n + (Number(l.quantity) || 0), 0)} unit={satuan[0]} /></>}</span>
-              <b data-testid="pr-form-total" className="text-fs-16 tabular-nums">{formatCurrency(total)}</b>
+              <b data-testid="pr-form-total" className="text-fs-16 tabular-nums">{tanpaHarga && !total ? "Ikut daftar harga pemasok" : formatCurrency(total)}</b>
             </div>
           </div>
         )}

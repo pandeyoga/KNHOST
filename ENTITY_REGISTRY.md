@@ -481,6 +481,8 @@ Skrip data:  backend/scripts/mpt1_rute_awal.py (rute awal dari resep/BOM/sumber 
 >   inventory_amount, wip_amount, out_amount, per_roll[], ref, at}`.
 > * `inventory_rolls.biaya_refs[]` — rujukan koreksi biaya roll G6-B (selisih faktur `<tagihan>:selisih_faktur`, susut
 >   `<SPK>:<langkah>:susut`), idempoten.
+> * `inventory_rolls.tahanan {<pemilik>: {reason, by, at, spk}}`, `tahanan_aktif[]`, `tahanan_rev` (G3-C): tahanan roll per
+>   pemilik (`md_quality`, `qc`, `periksa_acak`, `gudang`, `transfer`), hanya ditulis `roll_hold_service`; `hold` = ringkasannya.
 > * Jurnal baru: `subcon_invoice_variance` (per tagihan), `makloon_susut_abnormal` (`<SPK>:<langkah>`),
 >   `subcon_receipt` `<SPK>:<langkah>:k<n>` (kiriman per kiriman), `subcon_tutup_kiriman` (`<SPK>:<langkah>`, langkah per
 >   kiriman ditutup tanpa hasil tambahan: Dr 1-1300 porsi roll di gudang / Dr 1-1350 porsi roll di mitra / Dr HPP
