@@ -106,12 +106,7 @@ async def _wh_filter(ctx, warehouse_id: Optional[str]):
 async def _assert_doc_wh(ctx, coll: str, doc_id: str, action: str) -> None:
     """Aksi tulis / detail by-id: gudang dokumen RFID harus di lokasi tugas petugas berpagar (STM-IN-02)."""
     from services import location_scope
-    if ctx.warehouse_ids is None:
-        return
-    doc = await db[coll].find_one({"id": doc_id}, {"_id": 0, "warehouse_id": 1, "target_warehouse_id": 1}) or {}
-    if doc.get("target_warehouse_id") and location_scope.doc_in_scope(coll, doc, ctx.warehouse_ids):
-        return   # G1-B — job cetak: petugas gudang roll ATAU gudang printer tujuannya
-    await location_scope.assert_warehouse(ctx.user, doc.get("warehouse_id") or "", action)
+    await location_scope.assert_dokumen(ctx, coll, doc_id, action)
 
 
 def _roll_out(roll: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:

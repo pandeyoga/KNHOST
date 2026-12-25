@@ -284,6 +284,8 @@ async def tag_scanned_roll(roll_id: str, payload: TagRfidIn, request: Request) -
     if not roll or not roll.get("grn_task_id"):
         raise HTTPException(status_code=404, detail="Roll hasil scan tidak ditemukan")
     ctx = await entity_ctx(request)
+    from services import location_scope
+    await location_scope.assert_dokumen(ctx, "inventory_rolls", roll_id, "memasang tag pada roll di gudang ini")   # P1-G
     from services import rfid_service as _rfid
     tag = await _rfid.encode_tag(roll_id, resolve_scope_ids(ctx, None), payload.epc or None, actor["name"])
     # Paket B (20 Des) — asal EPC dicatat: EPC dari handheld = chip lain → label RFID ber-EPC sama tidak pernah dicetak

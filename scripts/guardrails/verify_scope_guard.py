@@ -11,6 +11,8 @@ yang dikenal (langsung atau lewat helper modul berawalan `_`): `assert_entity_ac
 `_roll*`, `pa._get`/layanan PA bercakupan, `rps.*`/`rfid.*` bercakupan `resolve_scope_ids`), atau izin konfigurasi
 perangkat `require_permission(request, "rfid_device", …)` (infrastruktur; PR-T2 menggantikan `require_role(["admin"])`).
 Pengecualian SENGAJA dicatat di `ALLOW` beserta alasannya.
+P1-G — rute yang MENULIS lebih ketat: pemeriksaan LOKASI kerja (`PAGAR_LOKASI`) wajib dilewati di semua jalur (`_jalur.selalu`),
+bukan hanya PT dan bukan hanya di satu cabang; pengecualiannya `TANPA_LOKASI`, beralasan, baris basi = merah.
 Pelengkap RUNTIME: `backend/tests/test_fix1_cakupan.py::test_g_scope_01_sweep_get_by_id` (sapuan OpenAPI, id milik
 PT & lokasi lain → 403/404).
 
@@ -22,6 +24,9 @@ import ast
 import re
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _jalur import ada, selalu  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 ROUTERS = ROOT / "backend" / "routers"
@@ -50,6 +55,23 @@ ALLOW = {
     ("goods_receipts.py", "get_dn_profile"): "param = id mitra; profil dibaca per PT aktif pemanggil",
     ("goods_receipts.py", "patch_dn_profile"): "param = id mitra; profil ditulis per PT aktif pemanggil",
     ("cutting.py", "set_caps"): "kemampuan potong lokasi = konfigurasi (izin sample_order.cutting_config)",
+}
+#: P1-G — pemanggilan yang memeriksa GUDANG dokumennya terhadap lokasi kerja pelaku.
+PAGAR_LOKASI = {
+    "assert_entity_access", "assert_active_entity_access", "guard_doc", "pastikan_akses", "ambil_dokumen", "doc_in_scope",
+    "assert_dokumen", "assert_warehouse", "assert_doc_side", "warehouse_ids_for", "wajib_di_gudang", "wajib_barang_retur",
+    "resolve_list_scope", "resolve_work_scope", "authenticate"}
+#: Router yang meneruskan `ctx` ke layanannya; layanan itu memagari lokasi saat memuat dokumennya.
+LEWAT_LAYANAN = {"goods_receipts.py": "goods_receipt_service.load(grn_id, ctx) → assert_active_entity_access"}
+#: Rute tulis yang SENGAJA tanpa pemeriksaan lokasi — wajib beralasan, hanya boleh berkurang.
+_PERANGKAT = "pengaturan perangkat (izin rfid_device.configure), bukan pekerjaan gudang"
+TANPA_LOKASI = {
+    ("rfid.py", "patch_device"): _PERANGKAT, ("rfid.py", "del_device"): _PERANGKAT, ("rfid.py", "post_device_api_key"): _PERANGKAT,
+    ("rfid_printers.py", "put_printer_profile"): _PERANGKAT,
+    ("cutting.py", "set_caps"): "kemampuan potong lokasi = konfigurasi (izin sample_order.cutting_config)",
+    ("inventory.py", "set_opening_cost"): "mengisi HPP = pekerjaan kantor (izin product.create), PT-nya dipagari",
+    ("inbound_receiving.py", "complete_inbound_receiving"): "penjaga di layanan: complete_task(ctx=…) → assert_entity_access",
+    ("goods_receipts.py", "grn_dn_profile_patch"): "cara membaca surat jalan per mitra dan PT aktif, tanpa gudang",
 }
 # G4-A — `logistics.py`: pintu pengiriman yang menjawab dengan dokumen pengirimannya wajib lewat `_balas`, penyaring yang sama
 # dengan pintu bacanya (biaya kirim, kode ambil). Yang hanya menjawab potongan kecil (foto, tanda sudah dihapus) tidak ikut.
@@ -83,6 +105,28 @@ def scan_source(name: str, src: str):
         if not GUARD_RE.search(text):
             bad.append((name, node.name, routes[0][0].upper(), routes[0][1]))
     return bad
+
+
+def tulis_tanpa_lokasi(name: str, src: str):
+    """P1-G — rute tulis ber-id yang punya jalur tanpa pemeriksaan lokasi kerja."""
+    fungsi = {n.name: n for n in ast.parse(src).body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    rute = {k: [r for r in map(_route_path, n.decorator_list) if r] for k, n in fungsi.items()}
+    pagar = set(PAGAR_LOKASI)
+
+    def kena(n):
+        if not isinstance(n, ast.Call):
+            return False
+        nama = n.func.id if isinstance(n.func, ast.Name) else n.func.attr if isinstance(n.func, ast.Attribute) else ""
+        return nama in pagar or name in LEWAT_LAYANAN and isinstance(n.func, ast.Attribute) and any(
+            isinstance(a, ast.Name) and a.id == "ctx" for a in [*n.args, *[k.value for k in n.keywords]])
+
+    while True:   # pembantu berkas ini yang memuat pagar = pagar
+        baru = {k for k, n in fungsi.items() if k not in pagar and not rute[k] and ada(n, kena)}
+        if not baru:
+            break
+        pagar |= baru
+    return [(name, k, r[0][0].upper(), r[0][1]) for k, r in rute.items()
+            if any("{" in p for _, p in r) and any(m != "get" for m, _ in r) and not selalu(fungsi[k].body, kena)]
 
 
 def balasan_tanpa_saring(src: str):
@@ -119,27 +163,46 @@ def main() -> int:
               '    return await _qc_task(task_id, request)\n')
         caught = scan_source("demo.py", leak)
         clean = scan_source("demo.py", "from fastapi import APIRouter\nrouter = APIRouter()\n" + ok)
+        lokasi = ('async def _w(ctx, x):\n    if ctx.warehouse_ids:\n        await location_scope.assert_dokumen(ctx, "a", x, "b")\n'
+                  '@router.post("/r/{x}/tag")\nasync def f(x, request):\n    ctx = await entity_ctx(request)\n    %s\n    return await svc.tag(x)\n')
+        harap = (("resolve_scope_ids(ctx, None)", 1), ("await _w(ctx, x)", 0), ("assert_entity_access(d, 'inventory_rolls', ctx)", 0),
+                 ("if x == 'a':\n        await _w(ctx, x)", 1), ("await svc.baca(x, ctx)", 1))
+        salah = [isi for isi, n in harap if len(tulis_tanpa_lokasi("demo.py", lokasi % isi)) != n]
+        if salah or len(tulis_tanpa_lokasi("goods_receipts.py", lokasi % "await svc.baca(x, ctx)")) or tulis_tanpa_lokasi(
+                "demo.py", (lokasi % "pass").replace("post(", "get(")):
+            print(f"{R}[SELF-TEST GAGAL]{X} pagar lokasi rute tulis: {salah}")
+            return 1
         polos = '@router.post("/deliveries/{x}/transition")\nasync def f(x):\n    doc = await lg.transition(x)\n    return doc\n'
         if caught and not clean and balasan_tanpa_saring(polos) and not balasan_tanpa_saring(polos.replace("return doc", "return await _balas(doc, 1)")):
             print(f"{G}[SELF-TEST OK]{X} pola bocor tertangkap, pola berpenjaga lolos")
             return 0
         print(f"{R}[SELF-TEST GAGAL]{X} caught={caught} clean={clean}")
         return 1
-    bad = []
+    bad, tulis = [], []
     for name in SCOPE_ROUTERS:
         p = ROUTERS / name
         if p.exists():
             bad += scan_source(name, p.read_text(encoding="utf-8"))
+            tulis += tulis_tanpa_lokasi(name, p.read_text(encoding="utf-8"))
+    basi = sorted(set(TANPA_LOKASI) - {(x[0], x[1]) for x in tulis})
+    tulis = [x for x in tulis if (x[0], x[1]) not in TANPA_LOKASI]
     print(f"{B}G-SCOPE-01 — endpoint /{{id}} WMS-RFID wajib berpenjaga cakupan{X} ({len(SCOPE_ROUTERS)} router)")
     for name, fn, meth, path in bad:
         print(f"  {R}[TANPA PENJAGA]{X} {name}:{fn} {meth} {path}")
+    for name, fn, meth, path in tulis:
+        print(f"  {R}[TULIS TANPA PAGAR LOKASI]{X} {name}:{fn} {meth} {path} — pakai `location_scope.assert_dokumen` atau pagar "
+              "dokumennya di semua jalur")
+    for name, fn in basi:
+        print(f"  {R}[PENGECUALIAN BASI]{X} TANPA_LOKASI {name}:{fn} sudah berpagar atau tidak ada; hapus barisnya")
     polos = balasan_tanpa_saring((ROUTERS / "logistics.py").read_text(encoding="utf-8"))
     for baris in polos:
         print(f"  {R}[BALASAN TANPA SARING]{X} logistics.py:{baris} jawab lewat `_balas(doc, actor)`")
-    if bad or polos:
-        print(f"{R}MERAH{X}: {len(bad)} endpoint tanpa pemeriksa cakupan PT/lokasi, {len(polos)} balasan pengiriman tanpa penyaring")
+    if bad or polos or tulis or basi:
+        print(f"{R}MERAH{X}: {len(bad)} endpoint tanpa pemeriksa cakupan PT/lokasi, {len(tulis)} rute tulis tanpa pagar lokasi, "
+              f"{len(basi)} pengecualian basi, {len(polos)} balasan pengiriman tanpa penyaring")
         return 1
-    print(f"{G}HIJAU{X}: semua endpoint ber-parameter path memanggil penjaga (pengecualian beralasan: {len(ALLOW)})")
+    print(f"{G}HIJAU{X}: semua endpoint ber-parameter path memanggil penjaga (pengecualian beralasan: {len(ALLOW)}), "
+          f"rute tulisnya berpagar lokasi (pengecualian beralasan: {len(TANPA_LOKASI)})")
     return 0
 
 

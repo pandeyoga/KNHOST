@@ -122,6 +122,18 @@ async def assert_warehouse(user: Dict[str, Any], warehouse_id: str, action: str 
         "Minta supervisor gudang mengambil alih atau admin menambah penugasan lokasi Anda."))
 
 
+async def assert_dokumen(ctx: Any, koleksi: str, doc_id: str, aksi: str, kolom: Tuple[str, ...] = ()) -> Dict[str, Any]:
+    """P1-G — satu pemeriksaan gudang untuk tindakan atas SATU dokumen lewat id (dulu disalin per router RFID, dan pintu lain
+    lupa memakainya). Job cetak: gudang rollnya ATAU gudang printer tujuannya (G1-B). → dokumennya, sebatas gudang dan `kolom`
+    ({} = tidak ada, atau pemakainya tidak dibatasi lokasi dan `kolom` kosong)."""
+    if ctx.warehouse_ids is None and not kolom:
+        return {}
+    doc = await db[koleksi].find_one({"id": doc_id}, {"_id": 0, "warehouse_id": 1, "target_warehouse_id": 1, **{k: 1 for k in kolom}}) or {}
+    if ctx.warehouse_ids is not None and not (doc.get("target_warehouse_id") and doc_in_scope(koleksi, doc, ctx.warehouse_ids)):
+        await assert_warehouse(ctx.user, doc.get("warehouse_id") or "", aksi)
+    return doc
+
+
 async def summary(user: Dict[str, Any], choice: str = "", entity_id: Optional[str] = None) -> Dict[str, Any]:
     """`entity_id` (M33) — PT aktif di bilah atas; pilihan lokasi hanya gudang yang boleh dipakai PT itu."""
     ids = await warehouse_ids_for(user)
