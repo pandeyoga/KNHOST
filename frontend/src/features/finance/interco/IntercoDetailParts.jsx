@@ -6,7 +6,7 @@
  * sendiri: kartu per PT, blok jurnal, tabel jurnal, dan timeline.
  */
 import { FileText, BookOpen, Ruler, PenLine, AlertTriangle } from "lucide-react";
-import { formatCurrency, formatQty } from "../../../utils/formatters";
+import { formatCurrency, formatQty, isMasked, sumMoney } from "../../../utils/formatters";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
 import { Angka } from "../tabelUang";
@@ -166,8 +166,9 @@ export function JournalBlock({ title, je, testid }) {
 }
 
 export function JournalTable({ lines }) {
-  const td = lines.reduce((s, l) => s + (Number(l.debit) || 0), 0);
-  const tc = lines.reduce((s, l) => s + (Number(l.credit) || 0), 0);
+  const td = sumMoney(lines.map((l) => l.debit));   // nominal tersamar ("••••") tetap tersamar di jumlahnya
+  const tc = sumMoney(lines.map((l) => l.credit));
+  const isi = (v) => (isMasked(v) || Number(v) > 0 ? formatCurrency(v) : "—");
   return (
     <table className="w-full text-fs-12">
       <thead className="text-kn-text-2">
@@ -190,10 +191,10 @@ export function JournalTable({ lines }) {
               )}
             </td>
             <td className="px-3 py-1 text-right tabular-nums">
-              {Number(l.debit) > 0 ? formatCurrency(l.debit) : "—"}
+              {isi(l.debit)}
             </td>
             <td className="px-3 py-1 text-right tabular-nums">
-              {Number(l.credit) > 0 ? formatCurrency(l.credit) : "—"}
+              {isi(l.credit)}
             </td>
           </tr>
         ))}

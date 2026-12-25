@@ -41,7 +41,8 @@ async def simpan(line: Dict[str, Any], bagian: str, photos: Optional[List[Dict[s
     if photos is None:
         return {}, []
     k = kolom(bagian)
-    ada = {f.get("ref"): f for f in line.get(k) or []}
+    lama = [f for h in line.get("hasil_lama") or [] if h.get("part") == bagian for f in h.get("photos") or []]
+    ada = {f.get("ref"): f for f in [*lama, *(line.get(k) or [])]}   # foto dari hasil sendiri yang sempat digantikan orang lain tetap ada
     if len(photos) > MAKS:
         raise FotoTidakSah(f"Foto paling banyak {MAKS} untuk satu roll.")
     urut: List[Dict[str, Any]] = []
@@ -75,7 +76,8 @@ async def buang(paths: List[str]) -> None:
 
 
 async def buka(line: Dict[str, Any], foto_id: str) -> Tuple[bytes, str]:
-    f = next((x for k in KOLOM for x in line.get(k) or [] if x.get("id") == foto_id), None)
+    semua = [x for k in KOLOM for x in line.get(k) or []] + [x for h in line.get("hasil_lama") or [] for x in h.get("photos") or []]
+    f = next((x for x in semua if x.get("id") == foto_id), None)
     if not f:
         raise FileNotFoundError("Foto tidak ditemukan.")
     data, tipe = await storage.get_object(f["path"])

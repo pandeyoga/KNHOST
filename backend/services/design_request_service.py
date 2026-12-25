@@ -28,6 +28,7 @@ Melanggar batas itu berarti membuat dokumen ke-4 yang saling menimpa.
    woven; kode lini disnapshot di dokumen supaya riwayat tidak bergeser saat master
    produk diubah.
 """
+import logging
 from typing import Any, Dict, List, Optional, Tuple
 
 from db import db
@@ -36,6 +37,7 @@ from core_utils import new_id, next_doc_number, now_iso, safe_doc, timeline_entr
 from services.book_date import tanggal_buku
 from services import line_scope
 
+log = logging.getLogger(__name__)
 COLL = "design_requests"
 
 # ─── Status (mesin keadaan yang sengaja pendek) ───────────────────────────────
@@ -677,8 +679,10 @@ async def get_reference_bytes(req_id: str, file_id: str):
 async def _propagate_references(doc: Dict[str, Any], actor: Dict[str, Any],
                                 gallery_ids: Optional[List[str]] = None) -> int:
     """Salin referensi permintaan ke desain tertaut sebagai berkas `reference` (idempoten:
-    penanda `source_reference_id` mencegah salinan ganda)."""
+    penanda `source_reference_id` mencegah salinan ganda). Penyimpanan foto sedang putus (G2-D): gambarnya tetap ikut
+    sebagai rujukan ke berkas yang sama, jadi tampil lagi begitu penyimpanan tersambung."""
     from services import storage_service as storage
+    from services.penyimpanan_awan import PenyimpananTakTerhubung
     refs = list(doc.get("references") or [])
     ids = gallery_ids if gallery_ids is not None else list(doc.get("gallery_ids") or [])
     if not refs or not ids:
@@ -693,12 +697,16 @@ async def _propagate_references(doc: Dict[str, Any], actor: Dict[str, Any],
                 continue
             try:
                 data, ct = await storage.get_object(r["path"])
-            except Exception:  # noqa: BLE001 — berkas fisik hilang: lewati, jangan gagalkan aksi
+                path, ukuran = storage.build_path("design_gallery", storage.ext_of(r["filename"])), len(data)
+                await storage.put_object(path, data, r.get("content_type") or ct)
+            except PenyimpananTakTerhubung as exc:
+                log.warning("[desain] gambar acuan %s dirujuk, bukan disalin: %s", r["id"], exc.kode)
+                path, ukuran, ct = r["path"], int(r.get("size") or 0), ""
+            except FileNotFoundError:   # berkasnya memang hilang: tidak ada yang bisa ditampilkan
+                log.warning("[desain] gambar acuan %s hilang dari penyimpanan", r["id"])
                 continue
-            path = storage.build_path("design_gallery", storage.ext_of(r["filename"]))
-            await storage.put_object(path, data, r.get("content_type") or ct)
             fmeta = {"id": new_id("file"), "filename": r["filename"], "path": path,
-                     "content_type": r.get("content_type") or ct, "size": len(data), "uploaded_at": now_iso(),
+                     "content_type": r.get("content_type") or ct, "size": ukuran, "uploaded_at": now_iso(),
                      "kind": "reference", "caption": r.get("caption") or f"Referensi brief {doc.get('number', '')}",
                      "uploaded_by": r.get("uploaded_by") or actor.get("name", ""), "version": 1,
                      "colorway_id": "", "source_reference_id": r["id"]}

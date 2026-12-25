@@ -250,12 +250,18 @@ def eligible_material_q(product_id: str, warehouse_id: str, owner_entity_id: str
 
 
 async def _available_qty(product_id: str, warehouse_id: str, owner_entity_id: str) -> float:
-    # Panjang BEBAS (sisa − reservasi panjang) pada roll yang layak produksi.
+    """Panjang BEBAS (sisa − reservasi panjang) pada roll yang layak produksi, dan tidak lebih dari Tersedia gudang itu
+    (G2-D — pintu saldo bersama: bahan yang dicadangkan untuk SPK makloon tidak dipakai produksi)."""
+    from services.stock_figures import available_by_owner
     agg = await db.inventory_rolls.aggregate([
         {"$match": eligible_material_q(product_id, warehouse_id, owner_entity_id)},
         {"$group": {"_id": None, "total": {"$sum": {"$max": [_FREE, 0]}}}},
     ]).to_list(1)
-    return _r(float(agg[0]["total"]) if agg else 0.0)
+    bebas = float(agg[0]["total"]) if agg else 0.0
+    if bebas <= 0:
+        return 0.0
+    bersama = (await available_by_owner([product_id], [warehouse_id])).get((product_id, owner_entity_id))
+    return _r(min(bebas, bersama["qty"]) if bersama else bebas)
 
 
 def frozen_components(wo: Dict[str, Any]) -> List[Dict[str, Any]]:

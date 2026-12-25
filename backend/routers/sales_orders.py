@@ -463,8 +463,13 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     # FASE E-4 (E4.3) — syarat bayar BERLAPIS: override badan usaha menang atas global.
     # Tanpa ini pesanan CV Kanda Suka bisa memakai net_days milik baris global.
     from services import entity_master_service as _ems
-    term = (await _ems.resolve_row("payment-terms", term_code, entity_id)
-            or await _ems.resolve_row("payment-terms", term_code, entity_id, include_inactive=True))
+    term = await _ems.resolve_row("payment-terms", term_code, entity_id)
+    if not term:
+        term = await _ems.resolve_row("payment-terms", term_code, entity_id, include_inactive=True)
+        # G2-D — termin nonaktif tidak dipilih lagi untuk pesanan baru; pesanan lanjutan memakai termin pesanan asalnya.
+        if term and (payload.payment_term_code or "").strip() and not lanjutan_berjalan():
+            raise HTTPException(status_code=400, detail=(f"Termin “{term.get('name') or term_code}” sudah tidak dipakai. Pilih "
+                                                         "termin lain."))
     if not term:   # G1-F (SSOT-10) — sama dengan PO: kode yang tidak dikenal dulu diam-diam menjadi tempo 30 hari
         raise HTTPException(status_code=400, detail=f"Termin pembayaran '{term_code}' tidak ada di master Syarat Bayar.")
     # Fase 1B — kebutuhan approval dinamis dari approval_rules (basis grand_total)

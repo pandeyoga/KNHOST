@@ -17,7 +17,7 @@ E("sales.ongkir_tagih_aktif", group="penjualan", section="ongkir", type="bool", 
   impact=("Bila tidak, ongkir tetap dicatat sebagai biaya, tetapi tombol Tagihkan ditolak. Tagihan ongkir yang sudah terbit "
           "tidak berubah."),
   example="Ya untuk PT A · ongkir Rp 350.000 ditanggung Toko Sinar → tagihan Toko Sinar bertambah Rp 350.000",
-  consumers=("services/ongkir_nota.py:tagih",), risk="high", requires_reason=True)
+  consumers=("services/ongkir_nota.py:aturan",), risk="high", requires_reason=True)
 
 E("sales.ongkir_ppn_aktif", group="penjualan", section="ongkir", type="bool", default=False, scopes=_GE,
   permission=("settings", "manage"), bertanggal=False,
@@ -26,4 +26,4 @@ E("sales.ongkir_ppn_aktif", group="penjualan", section="ongkir", type="bool", de
         "pajak Anda."),
   impact="Hanya berlaku untuk tagihan ongkir baru. PT yang bukan PKP tetap tanpa PPN.",
   example="Tidak · ongkir Rp 350.000 → ditagih Rp 350.000",
-  consumers=("services/ongkir_nota.py:tagih",), risk="high", requires_reason=True)
+  consumers=("services/ongkir_nota.py:aturan",), risk="high", requires_reason=True)

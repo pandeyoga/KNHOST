@@ -80,17 +80,7 @@ MULTICOL = re.compile(r"grid-cols-\[[^\]]*[_ ][^\]]*\]|(?:sm|md|lg|xl|2xl):grid-
 ROWS_TEXT = re.compile(r"<table|<tbody|<tr\b|divide-y|grid-cols-")
 
 #: Pengecualian — WAJIB beralasan (dinilai orang, bukan dibisukan).
-DIBOLEHKAN: Dict[str, str] = {
-    "features/sales_admin/DeskQueueCard.jsx":
-        "baris membuka `DeskRowDetail` = `DetailModal` (pop-up rincian meja, keputusan pemilik 25 Nov, "
-        "rancangan meja §5.3) — overlay-nya ada di berkas anak features/desks/DeskRowDetail.jsx.",
-    "features/sales_admin/SoTrackerCard.jsx":
-        "baris Pelacak SO membuka `DeskRowDetail` = `DetailModal` (pop-up rincian meja, rancangan meja §5.1) — "
-        "overlay-nya ada di berkas anak features/desks/DeskRowDetail.jsx.",
-    "features/sales/mobile/MobileSalesAdminDesk.jsx":
-        "baris meja HP membuka `DeskRowDetail` = `DetailModal` (layar penuh ≤ 640 px; rancangan meja §5.8) — "
-        "overlay-nya ada di berkas anak features/desks/DeskRowDetail.jsx.",
-}
+DIBOLEHKAN: Dict[str, str] = {}
 
 
 def _indent(s: str) -> int:
@@ -114,11 +104,16 @@ def component_spans(src: str) -> Dict[str, Tuple[int, int]]:
     return out
 
 
-def imports_map(src: str) -> Dict[str, str]:
+def imports_map(raw: str, src: str) -> Dict[str, str]:
+    """{nama: jalur} dari baris `import`. Jalurnya hidup di dalam STRING, jadi dibaca dari sumber MENTAH; sumber terstrip
+    hanya memastikan barisnya kode, bukan komentar (G2-D — dulu dibaca dari yang terstrip, sehingga selalu kosong dan
+    berkas anak tidak pernah diperiksa)."""
     out: Dict[str, str] = {}
-    for m in re.finditer(r"import\s+(?:\{([^}]*)\}|(\w+))\s+from\s+[\"']([^\"']+)[\"']", src):
-        named, default, path = m.group(1), m.group(2), m.group(3)
-        if default:
+    for m in re.finditer(r"import\s+(?:(\w+)\s*,\s*)?(?:\{([^}]*)\}|(\w+))\s+from\s+[\"']([^\"']+)[\"']", raw):
+        if src[m.start():m.start() + 6] != "import":
+            continue
+        named, path = m.group(2), m.group(4)
+        for default in filter(None, (m.group(1), m.group(3))):
             out[default] = path
         for n in (named or "").split(","):
             n = n.strip().split(" as ")[-1].strip()
@@ -150,6 +145,21 @@ OVERLAY_CODE = re.compile(r"<(FormModal|ConfirmModal|DetailModal|Dialog|Drawer|S
 OVERLAY_TEXT = re.compile(r"className=[^>]{0,240}?modal-(?:overlay|card)")
 
 
+def _akar_popup(raw: str, comp: str) -> bool:
+    """Komponen `comp` di berkas anak merender overlay sebagai AKARNYA? Overlay yang hanya dipakai di dalam panel (mis.
+    `<ConfirmModal>` untuk satu tombol) tidak membuat panelnya pop-up."""
+    src = strip_comments_and_strings(raw)
+    a, b = component_spans(src).get(comp) or (0, len(src))   # ekspor bawaan bernama lain: seluruh berkas
+    potongan = [(a + m.end()) for m in re.finditer(r"\breturn\b", src[a:b])]
+    if re.match(r"\s*\(?\s*<", src[a:b]):   # `const X = () => (<…>)`
+        potongan.insert(0, a)
+    for awal, akhir in zip(potongan, potongan[1:] + [b]):
+        tag = re.search(r"<\w[^>]*>?", src[awal:akhir])   # tag pertama tiap `return` (`<>` dilewati) = akarnya
+        if tag and (OVERLAY_CODE.match(tag.group(0)) or OVERLAY_TEXT.search(raw[awal + tag.start():awal + tag.end()])):
+            return True
+    return False
+
+
 def is_popup(comp: str, spans, src: str, raw: str, imps: Dict[str, str], f) -> Tuple[bool, str]:
     """Apakah `comp` menghasilkan pop-up? Menelusuri sampai berkas ANAK."""
     if MODALISH.search(comp):
@@ -162,8 +172,7 @@ def is_popup(comp: str, spans, src: str, raw: str, imps: Dict[str, str], f) -> T
     if f is not None and comp in imps:
         child = _resolve(imps[comp], f)
         if child:
-            craw = child.read_text(encoding="utf-8", errors="ignore")
-            if OVERLAY_CODE.search(strip_comments_and_strings(craw)) or OVERLAY_TEXT.search(craw):
+            if _akar_popup(child.read_text(encoding="utf-8", errors="ignore"), comp):
                 return True, f"berkas anak {child.name} merender overlay"
     return False, "tidak menemukan overlay"
 
@@ -185,7 +194,7 @@ def analyze_text(raw: str, f=None, stats=None) -> List[Tuple[int, str, str, str]
               if SEL.match(m.group(1))}
     if not states:
         return []
-    bodies, imps = component_spans(src), imports_map(src)
+    bodies, imps = component_spans(src), imports_map(raw, src)
 
     out: List[Tuple[int, str, str, str]] = []
     for var in sorted(states):
@@ -321,6 +330,27 @@ def self_test() -> int:
         analyze_text(wrap("{/* {selected && <FooDetailPanel />} */}")) == [])
     cek("penyebutan di dalam STRING tidak dihitung",
         analyze_text(wrap("{'{selected && <FooDetailPanel />}'}")) == [])
+
+    # ── Lapis 2b — berkas ANAK benar-benar dibaca (G2-D — dulu jalur impornya selalu kosong) ──────────
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp)
+        induk = "import {FooDetailPanel} from './X';\n" + wrap("{selected && <FooDetailPanel id={selected} />}")
+        for nama, anak, merah in (
+                ("overlay di berkas anak → hijau",
+                 "export default function FooDetailPanel() {\n  const n = 1;\n  return (\n    <DetailModal onClose={x}><p/></DetailModal>\n  );\n}", 0),
+                ("overlay `.modal-card` di berkas anak (fungsi panah) → hijau",
+                 "export const FooDetailPanel = () => (\n  <div className=\"modal-card\"><p/></div>\n);", 0),
+                ("berkas anak hanya memakai <ConfirmModal> untuk satu tombol → MERAH",
+                 "export default function FooDetailPanel() {\n  return (<div><p/>{ask && <ConfirmModal />}</div>);\n}", 1),
+                ("berkas anak panel biasa → MERAH", "export default function FooDetailPanel() {\n  return <div/>;\n}", 1)):
+            (d / "X.jsx").write_text(anak, encoding="utf-8")
+            for bentuk in ("import {FooDetailPanel} from './X';", "import FooDetailPanel, { lain } from './X';"):
+                isi = induk.replace("import {FooDetailPanel} from './X';", bentuk)
+                cek(f"{nama} [{bentuk[7:21]}…]", len(analyze_text(isi, d / "V.jsx")) == merah)
+        (d / "X.jsx").write_text("export default function FooDetailPanel() {\n  return <DetailModal/>;\n}", encoding="utf-8")
+        cek("impor di dalam KOMENTAR tidak dipakai",
+            len(analyze_text(induk.replace("import {FooDetailPanel} from './X';", "// import FooDetailPanel from './X';"), d / "V.jsx")) == 1)
 
     # ── Lapis 3 — ATURAN pembebasan ───────────────────────────────────────────
     g = Guard("INV-UI-08", "self-test")

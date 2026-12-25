@@ -17,6 +17,7 @@ import { Tag, ShoppingCart, RotateCcw, ClipboardCheck, ShieldCheck, CreditCard, 
 import axios, { API } from "../../services/apiClient";
 import { can, roleLabel } from "../../config/roles";
 import { formatCurrency } from "../../utils/formatters";
+import { docGrandTotal, docPpn } from "../../utils/taxBreakdown";
 import { discountInfo } from "../sales/priceApprovals/priceApprovalText";
 import { SO_DEAD_STATUSES } from "./inboxTabs";
 
@@ -130,7 +131,8 @@ export async function loadInbox(perms) {
   const pos = arr(poRes.data).filter((p) => p.status === "waiting_approval").map((p) => ({
     kind: "po", id: p.id, title: p.po_number, subtitle: p.supplier_name,
     meta: `${p.warehouse_name || ""} · ${p.items?.length || 0} item`,
-    amount: p.total_amount, requester: p.created_by, role: p.required_approval_role,
+    // Keputusan pemilik K-03 — nilai PO = termasuk PPN, sama dengan layar Persetujuan Pembelian dan surat PO.
+    amount: docGrandTotal(p), amountNote: docPpn(p) > 0 ? "termasuk PPN" : "", requester: p.created_by, role: p.required_approval_role,
     at: p.created_at, target: "purchase-approval",
   }));
 

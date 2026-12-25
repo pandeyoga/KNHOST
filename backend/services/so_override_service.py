@@ -473,7 +473,7 @@ async def _kembalikan_roll(order: Dict[str, Any], pegang: Dict[str, Dict[str, fl
             await _release(order["id"], pid, sum(kini.values()) + 1)
         for rid, qty in semula.items():
             try:
-                rolls = await ap.cadangkan_roll(ctx, pid, [{"roll_id": rid, "take_qty": qty}], campur=True)
+                rolls = await ap.cadangkan_roll(ctx, pid, [{"roll_id": rid, "take_qty": qty}], campur=True, kembali=True)
                 await record_reservation_movements(pid, rolls, order["id"], gudang)
             except HTTPException as exc:
                 logger.warning("[so_override] roll %s tidak bisa dipegang lagi oleh %s: %s", rid,

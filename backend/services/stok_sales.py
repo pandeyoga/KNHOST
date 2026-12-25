@@ -17,7 +17,7 @@ from services.book_date import tanggal_buku
 EPS = 0.01
 DEFINISI = {
     "tersedia": "Bisa dipesan sekarang dari stok PT penjual.",
-    "dipesan": "Sudah dicadangkan atau disiapkan untuk pesanan, belum keluar gudang.",
+    "dipesan": "Sudah dicadangkan, disiapkan, atau tiba untuk pesanan yang menunggu; belum keluar gudang.",
     "akan_datang": "Sedang datang dan belum menjadi milik pesanan mana pun.",
 }
 TANPA_KOTA = "Lokasi belum ditentukan"
@@ -124,9 +124,10 @@ async def tiga_angka(product_id: str, scope: Dict[str, Any], segs: List[Dict[str
 
 async def satu_barang(product_id: str, scope: Dict[str, Any], *, city: str = "", customer_id: str = "") -> Dict[str, Any]:
     """`tiga_angka` untuk pemanggil yang belum membaca saldo dan pasokan barang itu."""
-    from services import pasokan_bebas
+    from services import hak_roll, pasokan_bebas
     from services import stock_figures as sf
-    return await tiga_angka(product_id, scope, await sf.segments([product_id]), await pasokan_bebas.baris([product_id]),
+    hak = await hak_roll.hitung([product_id])
+    return await tiga_angka(product_id, scope, await sf.segments([product_id], hak), await pasokan_bebas.baris([product_id], hak=hak),
                             city=city, customer_id=customer_id)
 
 
