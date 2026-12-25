@@ -39,12 +39,15 @@ Dasar temuan: X1-01 s.d. X1-07 dan tinjauan putaran 1 s.d. 5. Status: menunggu t
 | Rute makloon belum ada, "Buat PR" | PR dinilai jasanya saja dan langsung disetujui | ditolak, PR 0; sesudah rutenya ada PR menunggu persetujuan dengan nilai penuh |
 | PO 100, diterima 60, sisa ditutup, lalu catatannya diubah | langsung "Selesai" tanpa persetujuan | tetap menunggu; sisanya dibuka lagi → "Diterima sebagian"; disetujui orang lain → "Selesai" |
 
-Uji putaran 6: 31 uji backend baru, 27 merah tanpa perbaikannya (empat lainnya penjaga keadaan yang tidak boleh berubah), dan 5 uji layar. @@ANGKA@@
+Uji putaran 6: 31 uji backend baru, 27 merah tanpa perbaikannya (empat lainnya penjaga keadaan yang tidak boleh berubah), dan 5 uji layar.
+Regresi terarah: 63 berkas `tests_mem` dan 10 berkas jest (89 uji) lulus; 13 berkas terkait diulang sesudah penggabungan terakhir.
 Dua berkas `tests/test_l03_ln033_fulfillment*.py` di server uji sendiri: 20 lulus. Pemilihan datanya dibetulkan (pemasok pertama ternyata pemasok biaya,
 resepnya memakai tahap yang salah); arti ujinya tetap, kecuali galat tombol yang kini tidak tampil lagi sesudah dimuat ulang.
-Uji lama yang diubah: Realisasi tanpa harga pokok bahan kini ditolak; PO menunggu yang diubah catatannya tetap menunggu (`test_GB_G2B_status_pindah`).
-Penjaga: 25 lulus; `ui_standard`, `qty_dual`, `ref_unlink`, dan `no_secrets` merah di berkas lain. Layar dilihat di 1366 dan 390 px. Belum: `tests_mem`
-penuh, jest penuh, gate.
+Uji lama yang diubah: bahan di `test_GB_G1A_isi_pesanan_khusus`, `test_G2E_rantai_artikel`, dan uji G1-H kini berharga pokok (tanpa itu Realisasi ditolak);
+`test_GB_G2B_status_pindah` memakai alur nyata tutup sisa lalu dibuka lagi.
+Penjaga: 27 lulus. Merah di berkas yang tidak disentuh unit ini: `ui_standard`, `qty_dual`, `ref_unlink`, `no_secrets`; `approval_queues` merah karena data HR dan
+pemasaran di salinan data audit. Layar dilihat di 1366 dan 390 px. Server nyata dan `test_l03_*` dijalankan sebelum penggabungan terakhir (G5-B p5, G2-C p2).
+Belum: `tests_mem` penuh, jest penuh, gate.
 
 ## Dampak ke fitur lain
 - Nilai PR makloon = bahan + jasa, bisa melewati batas persetujuan. Data lama tidak diubah. PR berjenjang kini menunggu semua tingkatnya; PR lama yang masih menunggu mengikuti aturan yang berlaku sekarang.
