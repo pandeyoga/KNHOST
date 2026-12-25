@@ -49,4 +49,16 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G8-A | 8 | E-katalog | tergabung | [hasil](hasil/G8-A.md) |
 | G8-B | 8 | WorkHub | tergabung | [hasil](hasil/G8-B.md) |
 | G9-A | 9 | Foto dan berkas besar bisa disimpan di Cloudflare R2 (mati sampai kunci diisi) | tergabung | [hasil](hasil/G9-A.md) |
-| X2 | — | Pemeriksaan putaran kedua: layar, semua peran di HP, tablet, alur yang belum diuji | jalan (dibagi dua: HP semua peran, dan alur) | |
+| X2 | — | Pemeriksaan putaran kedua: layar, semua peran di HP, tablet, alur yang belum diuji | selesai diperiksa, temuan masuk putaran perbaikan 1 | |
+
+## Putaran perbaikan 1 (temuan pemeriksaan, dikelompokkan menurut sebab)
+| ID | Isi | Status | Hasil |
+|---|---|---|---|
+| P1-A | Retur antar-PT menahan rollnya dan bisa dibatalkan; tutup buku berurutan; ongkos perbaikan di mitra punya tagihan | tergabung | [hasil](hasil/P1-A.md) |
+| P1-B | Muat dan kirim per kiriman; sopir dan kendaraan bisa diganti; alamat kiriman jelas | jalan | |
+| P1-C | Simpanan orang lain tidak tertimpa diam-diam | jalan | |
+| P1-D | Isian layar tidak hilang dan angka berkoma terbaca benar | jalan | |
+| P1-E | Tabel lebar, kata mentah, teks terpotong, sisa temuan HP | jalan | |
+| P1-F | Uang: urutan tulis yang sama di semua pintu, satu pintu batal kas, uang muka pesanan selalu bertanda | jalan | |
+| P1-G | Pelepasan roll lengkap, hitungan per baris pesanan, pagar PT dan lokasi di rute tulis | jalan | |
+| R1–R3 | Tinjauan bebas versi gabungan: uang; stok dan pembelian; retur | R1 selesai (17 temuan → P1-F); R2 selesai (6 temuan → P1-G, P1-B, P1-C); R3 menunggu G7-T2 | |

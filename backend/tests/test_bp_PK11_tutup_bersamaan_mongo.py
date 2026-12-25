@@ -28,12 +28,20 @@ def _login():
     return {"Authorization": f"Bearer {r.json()['token']}", "X-Entity-Id": ENT}
 
 
+def _urutan(h, nyala: bool) -> None:
+    r = requests.put(f"{BASE}/config/values", headers=h, timeout=60, json={"items": [{
+        "key": "periode.tutup_berurutan", "value": nyala, "scope_type": "entity", "scope_id": ENT,
+        "reason": "uji PK-11 U13 tutup bersamaan"}]})
+    assert r.status_code == 200, r.text
+
+
 def test_U13_tutup_bersamaan_satu_berhasil():
     h = _login()
     kunci = _bulan_lalu()
     if DB.period_closings.find_one({"entity_id": ENT, "status": "closed", "start_date": {"$lte": f"{kunci}-28"},
                                     "end_date": {"$gte": f"{kunci}-01"}}):
         pytest.skip(f"periode {kunci} {ENT} sudah tertutup di database ini")
+    _urutan(h, False)   # P1-A — yang diuji kuncinya; aturan "tutup buku berurutan" (bawaan nyala) diuji di tempat lain
     sebelum = DB.journal_entries.count_documents({"entity_id": ENT, "source_type": "closing"})
     badan = {"period_type": "month", "period_key": kunci, "entity_id": ENT,
              # data acuan bisa bersaldo suspense; admin menembus dengan alasan (K-15) supaya yang diuji kuncinya
@@ -54,6 +62,7 @@ def test_U13_tutup_bersamaan_satu_berhasil():
         assert jp == (1 if recs[0].get("journal_entry_id") else 0)
         assert DB.journal_entries.count_documents({"entity_id": ENT, "source_type": "closing"}) - sebelum == jp
     finally:
+        _urutan(h, True)
         for r in hasil:
             if r.status_code == 200:
                 requests.post(f"{BASE}/finance/closing/{r.json()['id']}/reopen", headers=h, timeout=60)

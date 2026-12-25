@@ -211,7 +211,7 @@ export default function ClosingView({ selectedEntity, entities = [], currentUser
       title: `Tutup buku ${periodText} — ${entityText}?`,
       message: (
         <>
-          <span className="block">Jurnal penutup (laba/rugi {pv ? formatCurrency(pv.net_income) : "periode ini"} → Laba Ditahan) akan dibuat dan periode terkunci: jurnal baru pada periode ini ditolak. Membuka lagi hanya lewat Buka Kembali (Admin, di Riwayat) atau usul Buka Periode (sementara, dua orang).</span>
+          <span className="block">Jurnal penutup (laba/rugi {pv ? formatCurrency(pv.net_income) : "periode ini"} → Laba Ditahan) akan dibuat dan periode terkunci: jurnal baru pada periode ini ditolak. Membuka lagi hanya lewat Buka Kembali (Admin, di Riwayat) atau usul Buka Periode (sementara, sesudah disetujui).</span>
           {warnings.map((w) => <span key={w} className="block mt-1 font-semibold text-kn-warning-text" data-testid="closing-confirm-warning">⚠ {w}</span>)}
         </>
       ),
@@ -327,7 +327,7 @@ export default function ClosingView({ selectedEntity, entities = [], currentUser
                   )}
                   {!preview.can_close && !belumBerakhir && (
                     <div className="notice-bar danger mb-2" data-testid="closing-preview-block"><AlertTriangle size={16} className="shrink-0" aria-hidden="true" />
-                      <span>Periode ini sudah tercakup penutupan yang masih berlaku{preview.blocking_closing ? ` (${preview.blocking_closing.period_label})` : ""}. Buka kembali dulu untuk menutup ulang.</span></div>
+                      <span>{!preview.blocking_closing && preview.earlier_open?.blocks ? preview.earlier_open.message : `Periode ini sudah tercakup penutupan yang masih berlaku${preview.blocking_closing ? ` (${preview.blocking_closing.period_label})` : ""}. Buka kembali dulu untuk menutup ulang.`}</span></div>
                   )}
                   {preview.suspense_warning && (
                     <div className="notice-bar danger mb-2" data-testid="closing-preview-suspense"><AlertTriangle size={16} className="shrink-0" aria-hidden="true" />

@@ -329,6 +329,10 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
       return <Button kecil testId={`vb-open-mko-${b.id}`} title="Selisih faktur menunggu keputusan di Order Makloon"
         onClick={() => onOpenDocument(b.makloon_order_link)}>Putuskan selisih</Button>;
     }
+    if (b.repair_order_link && b.status === "awaiting_invoice" && onOpenDocument) {   // P1-A — ongkos perbaikan di mitra
+      return <Button kecil testId={`vb-open-rpr-${b.id}`} title={`Faktur mitranya dicocokkan di ${b.repair_number || "Perbaikan"}`}
+        onClick={() => onOpenDocument(b.repair_order_link)}>Buka perbaikan</Button>;
+    }
     if (b.status === "posted" && canPay(b) && sisa(b) > 0.01) {
       return <Button kecil testId={`vb-quick-pay-${b.id}`} onClick={() => setPayBill(b)}>Bayar</Button>;
     }

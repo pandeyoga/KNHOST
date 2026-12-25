@@ -15,7 +15,8 @@ import useIntentKey from "../../../hooks/useIntentKey";
 import MoneyInput from "../../../components/MoneyInput";
 import { parseDecimal } from "../../../utils/decimalInput";
 
-export default function MkoInvoiceMatchModal({ mkoId, bill, onClose, onDone }) {
+// P1-A — `url` + `untuk` (nama nilainya) diisi pemanggil lain, mis. ongkos perbaikan di mitra; bawaannya langkah SPK `mkoId`.
+export default function MkoInvoiceMatchModal({ mkoId, bill, onClose, onDone, url = "", untuk = "" }) {
   const expected = Number(bill.net_amount || 0);
   const [no, setNo] = useState("");
   const [date, setDate] = useState("");
@@ -38,7 +39,7 @@ export default function MkoInvoiceMatchModal({ mkoId, bill, onClose, onDone }) {
       bill_id: bill.id || "", alasan: beda ? alasan.trim() : "",
     };
     try {
-      const r = await intent.send(body, (k) => moneyPost(`${API}/makloon-orders/${mkoId}/steps/${bill.step_seq}/service-invoice`, body, k));
+      const r = await intent.send(body, (k) => moneyPost(url || `${API}/makloon-orders/${mkoId}/steps/${bill.step_seq}/service-invoice`, body, k));
       onDone?.(r?.data || {});
     } catch (e) {
       const d = e.response?.data?.detail;
@@ -48,7 +49,7 @@ export default function MkoInvoiceMatchModal({ mkoId, bill, onClose, onDone }) {
   return (
     <FormModal open onClose={onClose} size="md" icon={FileCheck2} testId="mko-invoice-modal" busy={busy} error={err}
       title={`Cocokkan faktur — ${bill.bill_number}`}
-      subtitle={`Nilai jasa yang diterima langkah ${bill.step_seq} (sesudah potongan klaim): ${formatCurrency(expected)}. Hutang ke ${bill.supplier_name || "mitra"} lahir saat faktur dicocokkan.`}
+      subtitle={`${untuk || `Nilai jasa yang diterima langkah ${bill.step_seq} (sesudah potongan klaim)`}: ${formatCurrency(expected)}. Hutang ke ${bill.supplier_name || "mitra"} lahir saat faktur dicocokkan.`}
       onSubmit={submit} submitLabel={beda ? "Cocokkan dengan selisih" : "Cocokkan"} submitTestId="mko-invoice-confirm">
       <div className="grid gap-3">
         <label className="text-fs-12 font-semibold">No. faktur mitra *

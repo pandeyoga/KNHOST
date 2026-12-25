@@ -273,7 +273,8 @@ async def test_PK43_U14_izin_daftar_periksa(klien, akun, sesi, peran_tanpa_acuan
 
 
 # ── Tambahan (bentuk jawaban & penolakan yang disebut spesifikasi) ─────────────────────────────────────────────────
-URUTAN_BULANAN = ["periode_berakhir", "tidak_bentrok", "suspense_nol", "posting_gagal", "neraca_saldo", "stok_cocok",
+URUTAN_BULANAN = ["periode_berakhir", "tidak_bentrok", "bulan_sebelumnya",   # P1-A — tutup buku berurutan
+                  "suspense_nol", "posting_gagal", "neraca_saldo", "stok_cocok",
                   "wip_makloon_cocok",   # G6-A T6 — WIP makloon & GR/IR (MK-1)
                   "bank_cocok", "dana_dalam_perjalanan",
                   "kas_menunggu", "tunai_belum_disetor", "reimbursement_belum_dibayar",   # G6-A T7
