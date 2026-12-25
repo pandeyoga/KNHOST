@@ -368,7 +368,9 @@ async def test_po_dikurangi_selagi_realisasinya_terhenti_lalu_dilanjutkan(klien,
 
 
 async def test_rfq_sisa_dimenangkan_bersamaan_dengan_tombol_pesanan(klien, kepala_admin, db, d, monkeypatch):
-    """Tombol pesanan menemukan PO RFQ yang belum sempat tercatat di PR-nya: dokumen di pesanan memakai jumlah PO itu."""
+    """Tombol pesanan menemukan PO RFQ yang belum sempat tercatat di PR-nya: dokumen di pesanan memakai jumlah PO itu.
+    G7-T3 — selama pemenang ditetapkan barangnya terkunci, jadi tombolnya diminta menunggu; sela itu hanya tersisa bila
+    kuncinya sudah lepas sendiri (prosesnya mati atau berjalan lebih dari 2 menit)."""
     from services import pr_sourcing_service as src
     od, pr, po = await _pesanan_dibeli(klien, kepala_admin, db, d)
     assert (await ubah_jumlah_po(klien, kepala_admin, po, 60)).status_code == 200
@@ -377,10 +379,12 @@ async def test_rfq_sisa_dimenangkan_bersamaan_dengan_tombol_pesanan(klien, kepal
     async def sela(*a, **kw):
         if not tombol:
             tombol.append(await _tombol(klien, kepala_admin, od, d))
+            await db.special_orders.update_one({"id": od["id"]}, {"$unset": {"fulfillment_locks": ""}})
+            tombol.append(await _tombol(klien, kepala_admin, od, d))
         return await asli(*a, **kw)
     monkeypatch.setattr(src, "catat_po_rfq", sela)
     r = await _menangkan(klien, kepala_admin, rfq, d)
-    assert r.status_code == 200 and tombol[0].status_code == 200, (r.text, tombol[0].text)
+    assert [r.status_code, *(t.status_code for t in tombol)] == [200, 409, 200], (r.text, tombol[0].text, tombol[1].text)
     assert await _keadaan(db, od, pr["id"]) == (100, "converted", [60, 40])
     assert [p["items"][0]["quantity"] for p in await po_hidup(db, po["items"][0]["product_id"])] == [60, 40]
 

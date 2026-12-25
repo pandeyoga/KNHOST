@@ -1149,12 +1149,33 @@ def _baris_rfq(pr: Dict[str, Any], ln: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [it for it in sama if ln.get("pr_line_no") and it.get("line_no") == ln["pr_line_no"]] or sama
 
 
+def periksa_sisa_rfq(pr: Dict[str, Any], baris: List[Dict[str, Any]], milik: Iterable[str] = ()) -> None:
+    """Yang dimenangkan masih ada sisanya di PR asalnya; sudah dibeli lewat PO lain → 409 menyebut PO itu. `milik` = PO
+    penetapan pemenang ini sendiri (kelanjutan yang terputus), tidak dihitung sebagai pembelian lain."""
+    from fastapi import HTTPException
+    milik = set(milik)
+    ensure_line_shape(pr)
+    for ln in baris:
+        asal = _baris_rfq(pr, ln)
+        total = sum(float(it.get("quantity") or 0) for it in asal)
+        sisa = sum(max(float(it.get("quantity") or 0) - float(it.get("realized_qty") or 0), 0.0) for it in asal)
+        sisa += sum(float(r.get("qty") or 0) for it in asal for r in it.get("realizations") or []
+                    if r.get("ref_id") in milik and not r.get("voided"))
+        if not asal or sisa + BEDA_MIN >= min(float(ln.get("quantity") or 0), total):
+            continue
+        nomor = ", ".join(dict.fromkeys(r.get("ref_number") or "" for it in asal for r in it.get("realizations") or []
+                                        if not r.get("voided") and float(r.get("qty") or 0) > 0))
+        raise HTTPException(status_code=409, detail=(
+            f"{ln.get('product_name') or ln.get('sku')} di {pr.get('number')} sudah dibeli lewat {nomor}, sisanya "
+            f"{angka(sisa)} dari {angka(total)} {asal[0].get('unit') or ''}. Batalkan RFQ ini, lalu buat RFQ baru dari "
+            "permintaannya bila sisanya masih perlu dibeli."))
+
+
 async def kunci_pr_rfq(rfq: Dict[str, Any], baris: List[Dict[str, Any]], actor: str, po_ids: Iterable[str] = ()) -> Optional[Dict[str, Any]]:
     """Kunci PR asal RFQ sebelum PO-nya lahir dan pastikan yang dimenangkan belum dibeli lewat PO lain. Dulu PR hanya
     ditandai "Jadi PO" tanpa jumlahnya, sehingga barang yang sama bisa dibeli dua kali. None = tidak ada PR yang dicatat.
     G7-T3 — `po_ids` = PO milik penetapan pemenang ini sendiri: pada kelanjutan yang terputus, kunci PR-nya diambil alih dan
     jumlah yang sudah tercatat lewat PO itu tidak dihitung sebagai pembelian lain."""
-    from fastapi import HTTPException
     from services import atomic_claim as _saga
     pr = await db.purchase_requisitions.find_one({"id": rfq.get("pr_id") or ""}, {"_id": 0, "id": 1, "status": 1})
     if not pr or pr.get("status") not in ("approved", "converted"):
@@ -1164,23 +1185,8 @@ async def kunci_pr_rfq(rfq: Dict[str, Any], baris: List[Dict[str, Any]], actor: 
         await segarkan_realisasi(pr["id"])
     pr = lanjutan or await _saga.claim("purchase_requisitions", pr["id"], "rfq_award", precondition={
         "status": {"$in": ["approved", "converted"]}}, actor=actor, niat={"rfq_id": rfq["id"]})
-    milik = set(po_ids)
     try:
-        ensure_line_shape(pr)
-        for ln in baris:
-            asal = _baris_rfq(pr, ln)
-            total = sum(float(it.get("quantity") or 0) for it in asal)
-            sisa = sum(max(float(it.get("quantity") or 0) - float(it.get("realized_qty") or 0), 0.0) for it in asal)
-            sisa += sum(float(r.get("qty") or 0) for it in asal for r in it.get("realizations") or []
-                        if r.get("ref_id") in milik and not r.get("voided"))
-            if not asal or sisa + BEDA_MIN >= min(float(ln.get("quantity") or 0), total):
-                continue
-            nomor = ", ".join(dict.fromkeys(r.get("ref_number") or "" for it in asal for r in it.get("realizations") or []
-                                            if not r.get("voided") and float(r.get("qty") or 0) > 0))
-            raise HTTPException(status_code=409, detail=(
-                f"{ln.get('product_name') or ln.get('sku')} di {pr.get('number')} sudah dibeli lewat {nomor}, sisanya "
-                f"{angka(sisa)} dari {angka(total)} {asal[0].get('unit') or ''}. Batalkan RFQ ini, lalu buat RFQ baru dari "
-                "permintaannya bila sisanya masih perlu dibeli."))
+        periksa_sisa_rfq(pr, baris, po_ids)
         return pr
     except Exception:
         await _saga.release("purchase_requisitions", pr["id"], pr[_saga.LOCK]["token"])

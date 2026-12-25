@@ -357,7 +357,13 @@ async def award_rfq(rfq: Dict[str, Any], mode: str, full_supplier_id: str,
     lanjutan = ((rfq.get(_saga.LOCK) or {}).get("niat") or {}).get("lebih")   # sudah dinilai sebelum prosesnya terhenti
     if lanjutan is not None:
         return await _tetapkan(rfq, mode, full_supplier_id, line_awards, actor, warehouse, grouped, _price_of, lanjutan)
-    pr = await db.purchase_requisitions.find_one({"id": rfq.get("pr_id") or "", "status": {"$in": ["approved", "converted"]}}, {"_id": 0}) or {}
+    from services import pr_sourcing_service as _srcg
+    q_pr = {"id": rfq.get("pr_id") or "", "status": {"$in": ["approved", "converted"]}}
+    if await db.purchase_requisitions.find_one(q_pr, {"_id": 1}):
+        # sudah dibeli lewat PO lain dari PR yang sama → disebut PO-nya, sebelum menilai lebih/tidaknya pembelian ini
+        await _srcg.segarkan_realisasi(q_pr["id"])
+        _srcg.periksa_sisa_rfq(await db.purchase_requisitions.find_one(q_pr, {"_id": 0}), [ln for lines in grouped.values() for ln in lines])
+    pr = await db.purchase_requisitions.find_one(q_pr, {"_id": 0}) or {}
     asal = pr.get("source_ref_id") if pr.get("source") == "special_order" else ""
     baris = [(asal or "", {**ln, "jumlah": float(ln.get("quantity") or 0), "pr_id": pr.get("id", "")}) for lines in grouped.values() for ln in lines]
     async with _minta.beli_langsung(baris, over_reason, actor.get("name", "Admin"), po=bool(pr)) as lebih:
