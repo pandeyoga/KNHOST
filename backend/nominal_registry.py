@@ -750,6 +750,7 @@ PAPAN_SETUJU: Dict[str, Optional[Tuple[str, ...]]] = {
     "reimbursement": ("kas_bank",),   # G5-C — klaim reimbursement karyawan menunggu persetujuan
     "hr_payroll": ("komisi_gaji",), "incentive_sheet": ("komisi_gaji",), "hr_leave": None, "hr_overtime": None,
     "cycle_count": None, "rnd_spec": None, "rnd_sample": None, "internal_request": None, "design_request": None,
+    "wms_escalation": None,   # P1-E — jumlah barang, tanpa nominal
     "inspection_hold": None, "ai_card_second": None, "design_gallery": None, "design_claim": None,
 }
 #: Antrean persetujuan yang ditunda: harga antar-PT (M41 c) dan nilai harga pokok di papan (penegakan harga pokok di

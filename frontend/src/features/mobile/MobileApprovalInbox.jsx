@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, ChevronDown, ExternalLink, X } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import AttachmentGallery from "../../components/AttachmentThumb";
 import Button from "../../components/Button";
 import EmptyState from "../../components/EmptyState";
 import ErrorNotice from "../../components/ErrorNotice";
@@ -21,8 +22,10 @@ import { apiErrorText, isForbiddenError } from "../../utils/apiError";
 import { approvePrice, approveSpecialOrder, decisionErrorText, rejectPrice, rejectSpecialOrder } from "../../services/approvalDecisions";
 import ApprovalDecisionModal from "../approvals/ApprovalDecisionModal";
 import MyApprovalDecisionModal from "../approvals/MyApprovalDecisionModal";
+import JendelaKendala, { terhenti, teruskanTerhenti } from "../manager/JendelaKendala";
 import { lamaTunggu, nadaTunggu, namaAntrean, putuskanBaris } from "../approvals/queueActions";
 import { actorLabel } from "../../utils/actorLabel";
+import { BatasHarga, buktiHarga } from "../sales/priceApprovals/PriceApprovalDetail";
 import { discountInfo } from "../sales/priceApprovals/priceApprovalText";
 import { barisHarga, barisKhusus, barisPapan, barisTahap, metaDokumen } from "./persetujuanHp";
 import { NoBreakNumbers } from "./notifText";
@@ -68,9 +71,12 @@ function Keterangan({ b }) {
     return (
       <div className="kn-hp-support grid gap-1">
         <p>Minta <b className="text-kn-text">{formatCurrency(p.requested_price)}</b> dari harga normal {formatCurrency(p.normal_price)}{b.satuan}{d ? <span className="text-kn-warning-text"> ({d.long})</span> : ""}</p>
-        <p>Paling sedikit {formatQty(p.min_quantity)} {p.unit || ""}, {p.scope === "standing" ? "berlaku terus" : "untuk pesanan ini"}</p>
+        <BatasHarga r={p} />
+        <p>{p.scope === "standing" ? "Berlaku terus" : "Untuk pesanan ini"}{Number(p.min_quantity) > 0 && `, paling sedikit ${formatQty(p.min_quantity)} ${p.unit || ""}`}</p>
         {(p.sales_name || p.requested_by_name) && <p>Diajukan {p.sales_name || p.requested_by_name}</p>}
         {p.reason && <p>Alasan: {p.reason}</p>}
+        <div className="flex flex-wrap items-center gap-2">Bukti:
+          <AttachmentGallery items={buktiHarga(p)} size={64} testId={`mo-harga-bukti-${p.id}`} emptyText="belum dilampirkan" /></div>
       </div>
     );
   }
@@ -111,7 +117,7 @@ function Baris({ b, terbuka, fokus, sibuk, onBuka, onPutus, onLayar }) {
             <div className="flex gap-2">
               {dua && <Button className="flex-1" icon={X} disabled={sibuk} testId={`${p}-reject-${b.id}`} onClick={() => onPutus(b, "tidak")}>Tolak</Button>}
               <Button jenis="utama" className="flex-1" icon={Check} sibuk={sibuk} testId={`${p}-approve-${b.id}`} onClick={() => onPutus(b, "ya")}>
-                {b.putus === "dokumen" ? "Periksa dan putuskan" : b.putus === "langsung" ? b.row.action.label : "Setujui"}</Button>
+                {b.putus === "dokumen" ? "Periksa dan putuskan" : b.putus === "kendala" ? "Putuskan" : b.putus === "langsung" ? b.row.action.label : "Setujui"}</Button>
             </div>
           )}
           {onLayar && <Button jenis={b.putus ? "teks" : "biasa"} icon={ExternalLink} testId={`${p}-open-${b.id}`} onClick={onLayar}>{b.putus ? "Buka dokumennya" : "Buka dan putuskan di layarnya"}</Button>}
@@ -176,11 +182,14 @@ export default function MobileApprovalInbox({ user = null, canPrice = true, canS
 
   const selesai = (b, text) => { setMsg({ ok: true, text }); setTerbuka(null); reload(); onUlangTahap?.(); antrean?.segarkan(b?.jenis); };
   async function putuskan(b, cara) {
+    if (b.putus === "kendala" && !terhenti(b.row.tugas)) { setJendela({ b }); return; }
     if (b.putus === "dokumen") { setJendela({ b }); return; }
     if (b.putus === "tahap") { setJendela({ b, tahap: { item: b.dok, action: cara === "ya" ? "approve" : "reject" } }); return; }
     setBusy(b.id); setMsg(null);
     try {
-      if (b.putus === "langsung") {
+      if (b.putus === "kendala") {
+        await teruskanTerhenti(b.row.tugas); selesai(b, `${b.nomor || b.judul}: putusan yang terhenti diteruskan.`);
+      } else if (b.putus === "langsung") {
         const res = await putuskanBaris(b.row, "mo-putuskan");
         if (res) selesai(b, `${b.nomor || b.judul}: ${res.label.toLowerCase()} tersimpan.`);
       } else {
@@ -223,7 +232,11 @@ export default function MobileApprovalInbox({ user = null, canPrice = true, canS
       )}
       {catatan && <p className="px-1 kn-hp-support" data-testid="mo-queue-note">{catatan}</p>}
 
-      {jendela && !jendela.tahap && (
+      {jendela?.b.putus === "kendala" && (
+        <JendelaKendala task={jendela.b.row.tugas} onClose={() => setJendela(null)}
+          onSelesai={() => { const { b } = jendela; setJendela(null); selesai(b, `${b.nomor || b.judul}: sudah diputuskan.`); }} />
+      )}
+      {jendela && !jendela.tahap && jendela.b.putus !== "kendala" && (
         <ApprovalDecisionModal item={jendela.b.dok} currentUser={user} meta={metaDokumen(jendela.b)} onClose={() => setJendela(null)}
           onOpenFull={bukaLayar?.(jendela.b) || undefined} onDecided={(t) => { const { b } = jendela; setJendela(null); selesai(b, t); }} />
       )}

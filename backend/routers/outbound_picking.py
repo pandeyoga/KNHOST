@@ -456,7 +456,8 @@ async def resolve_outbound_escalation(
         raise HTTPException(status_code=404, detail="Outbound task tidak ditemukan")
     assert_entity_access(task, "wms_tasks", await entity_ctx(request))
 
-    from services import kendala_ambil   # G6-B — satu niat yang bisa diteruskan bila servernya mati di tengah
+    from services import approval_policy_service, kendala_ambil   # G6-B — satu niat yang bisa diteruskan bila servernya mati di tengah
+    await approval_policy_service.guard_door("wms_escalation", actor, doc=task)   # P1-E — Aturan Persetujuan
     return await kendala_ambil.putuskan(task, actor, adjusted_qty, resolution_notes, close_remainder)
 
 

@@ -9,7 +9,7 @@ import axios, { API } from "../../services/apiClient";
 import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
 
-const NAMA = { transfer: "pindah gudang", cycle_count: "opname", inspection_hold: "barang ditahan" };
+const NAMA = { wms_escalation: "barang tidak sesuai", transfer: "pindah gudang", cycle_count: "opname", inspection_hold: "barang ditahan" };
 
 export default function MenungguKeputusan({ entityId = "all", onBuka, versi = 0 }) {
   const [papan, setPapan] = useState([]);
