@@ -380,6 +380,12 @@ async def apply_fate(return_id: str, roll_id: str, actor: Dict[str, Any], *, ove
         raise HTTPException(status_code=409, detail=PESAN_DITAHAN.format(roll=no, alasan=alasan))
     if not fate and stock.get("status") != "quarantine":
         raise HTTPException(status_code=409, detail=PESAN_BUKAN_KARANTINA.format(roll=no, status=stock.get("status")))
+    if not fate:
+        from services import retur_beli_roll
+        try:
+            await retur_beli_roll.tolak_bila_dipegang([stock])   # P2-A
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
     line = (await qflow.spk_lines(ret, db)).get(roll_id) or {}
     if not line.get("grade_after"):
         raise galat(409, "HASIL_QC_BELUM_ADA", PESAN_BELUM_QC.format(roll=no))

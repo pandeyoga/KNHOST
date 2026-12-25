@@ -363,6 +363,8 @@ async def process_qc_decision(
     qrolls = await get_quarantine_rolls(task_id) + [{**r, "status": "quarantine"} for r in held_reject_docs]
     if held_keep and not qrolls:
         raise ValueError("Semua roll tugas ini sedang DITAHAN — lepas tahanan, atau tandai roll ditahan yang ditolak.")
+    from services import retur_beli_roll
+    await retur_beli_roll.tolak_bila_dipegang(qrolls)   # P2-A — sedang diretur ke pemasok: ditolak sebelum ada yang tertulis
     if roll_order:
         rank = {rid: i for i, rid in enumerate(roll_order)}
         qrolls.sort(key=lambda r: rank.get(r.get("id"), len(rank)))

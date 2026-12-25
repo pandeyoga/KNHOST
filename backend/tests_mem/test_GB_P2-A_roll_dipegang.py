@@ -171,6 +171,38 @@ async def test_pintu_lain_tidak_bisa_memindahkan_roll_yang_dipegang(klien, kepal
     assert await rs.transition(rid, "available", from_="quarantine", reason="lepas karantina", ref={"type": "uji", "id": "x"}) == 1
 
 
+async def test_keputusan_qc_atas_roll_yang_dipegang_ditolak_sebelum_ada_yang_tertulis(klien, kepala_admin, db):
+    c = await _rma(db)
+    tid = f"tsk_{c['t']}"
+    await db.wms_tasks.insert_one({"id": tid, "flow_type": "inbound", "source_type": "purchase_order", "status": "qc_pending", "po_id": c["po"],
+                                   "product_id": c["pid"], "warehouse_id": c["wid"], "entity_id": KSC, "received_qty": 100, "unit": "yard",
+                                   "qc_plan": {"mode": "none"}, "created_at": now_iso()})
+    await db.inventory_rolls.update_many({"id": {"$in": c["rolls"]}}, {"$set": {"status": "quarantine", "qc_task_id": tid}})
+    assert (await _aksi(klien, kepala_admin, c["ret"], "approve")).status_code == 200
+    r = await klien.post(f"/api/inbound/tasks/{tid}/qc-decision", headers=kepala_admin, json={"accept_qty": 100, "reject_qty": 0, "accept_grade": "A"})
+    t = await db.wms_tasks.find_one({"id": tid})
+    assert r.status_code == 400 and f"RB/{c['t']}" in r.text and t["status"] == "qc_pending" and "saga_lock" not in t, r.text
+    assert (await _roll(db, c["rolls"][1]))["status"] == "quarantine"
+
+
+async def test_buang_bs_atas_roll_yang_dipegang_ditolak(klien, kepala_admin, db, monkeypatch):
+    """Tanpa pemeriksaan ini jurnal hapus-bukunya terbit walau rollnya sedang di pemasok. Tahap keputusannya dianggap sudah benar."""
+    from services import return_disposition_service as rds
+
+    async def terpilih(*_):
+        return []
+    monkeypatch.setattr(rds, "_pick", terpilih)
+    c = await _rma(db)
+    ret = {"id": f"sret_{c['t']}", "number": f"RJ/{c['t']}", "status": "settled", "entity_id": KSC, "items": [], "created_at": now_iso(),
+           "attachments": [{"id": "f1", "content_type": "image/jpeg"}]}
+    await db.sales_returns.insert_one(dict(ret))
+    await db.inventory_rolls.update_one({"id": c["rolls"][0]}, {"$set": {"status": "quarantine", "return_id": ret["id"], "origin_type": "return"}})
+    assert (await _aksi(klien, kepala_admin, c["ret"], "approve")).status_code == 200
+    with pytest.raises(ValueError, match=f"RB/{c['t']}"):
+        await rds.decide_supplier(ret, [c["rolls"][0]], "dispose", "kain sobek parah", ["f1"], "Penguji")
+    assert not await db.journal_entries.find_one({"source_id": c["rolls"][0]}) and not (await _roll(db, c["rolls"][0])).get("disposition")
+
+
 @pytest.mark.parametrize("pihak", ["mutu", "gudang"])
 async def test_ditahan_pihak_lain_selagi_dipegang_retur(klien, kepala_admin, db, pihak):
     """Tahanannya tetap tercatat, returnya tetap jalan, dan begitu returnya batal rollnya tertahan, bukan tersedia."""
