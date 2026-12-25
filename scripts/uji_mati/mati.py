@@ -210,7 +210,7 @@ def kini() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-WAKTU = ["updated_at", "created_at", "timestamp", "saga_lock.started_at", "reversed_claim_at", "recalc_claim"]
+WAKTU = ["updated_at", "created_at", "timestamp", "saga_lock.started_at", "reversed_claim_at", "recalc_claim", "pricing.locked_at"]
 SELALU = {"idempotency_keys", "niat_transaksi", "journal_entries", "cash_transactions", "shipments", "wms_tasks"}
 
 

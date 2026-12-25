@@ -6,28 +6,34 @@
   atau diretur, sisanya tidak diterima lagi.
 * PO yang belum pernah berlaku dan belum ada barangnya: Ditolak.
 
-PO lama yang telanjur "Ditolak" dengan barang diterima memakai jalan yang sama lewat `lanjutkan`."""
+PO lama yang telanjur "Ditolak" dengan barang diterima memakai jalan yang sama lewat `lanjutkan`.
+
+G7-T3 — ketiga hasilnya ditulis bersama kunci berniat `po_penolakan`; PR, izin membeli lebih, tugas terima barang, dan janji ke
+pesanan menyusul di `_akibat`, yang diteruskan penyapu bila prosesnya mati."""
 from __future__ import annotations
 
-import logging
 from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
 
 from core_utils import now_iso, safe_doc, timeline_entry
 from db import db
-from services import pintu_status
+from services import niat, pintu_status
+from services.atomic_claim import LOCK, kunci_baru, tolak_kalah
 from services.po_persetujuan import KOLOM_ISI, MENUNGGU, potret, potret_berlaku
-
-logger = logging.getLogger("po_penolakan")
 
 #: Dicatat dari kenyataan (penerimaan, retur) atau penanda baris, jadi tidak ikut mundur bersama isi PO-nya.
 KENYATAAN = ("received_qty", "received_rolls", "returned_qty", "replaced_qty", "line_id")
 BEDA_RP = 1.0
+AKSI = "po_penolakan"
 
 
 def _angka(x: Any) -> float:
     return float(x or 0)
+
+
+#: Sebutan di riwayat PO dan di catatan realisasi PR-nya.
+KEMBALI = "Perubahan ditolak, kembali ke isi yang disetujui"
 
 
 def ada_diterima(po: Dict[str, Any]) -> bool:
@@ -93,73 +99,103 @@ async def _dengan_kenyataan(po: Dict[str, Any], isi: Dict[str, Any]) -> Dict[str
     return {**isi, **await _hitung({**po, **{k: isi[k] for k in ("order_discount_percent", "tax_mode", "tax_snapshot") if k in isi}}, items + telanjur)}
 
 
+def _kunci(hasil: str, aktor: Dict[str, Any], jejak: Dict[str, Any]) -> Dict[str, Any]:
+    return kunci_baru(AKSI, aktor["name"], {"hasil": hasil, "jejak": jejak, "pelaku": niat.pelaku(aktor)})
+
+
 async def _kembalikan(po: Dict[str, Any], isi: Dict[str, Any], aktor: Dict[str, Any], *, jejak: Dict[str, Any]) -> Dict[str, Any]:
-    from routers.purchase_orders import _create_inbound_tasks_for_po, _settle_after_revision
-    from services import po_variance_task_service as pvt
-    from services.pr_sourcing_service import hidupkan_realisasi_po, samakan_realisasi_po
     from services.po_amendment_service import diff_po_items
-    from services.special_order_beli import segarkan_tautan_po, tautkan_po
-    from services.special_order_perkiraan import segarkan_dokumen
     isi = await _dengan_kenyataan(po, isi)
     # Isian yang belum ada di PO saat disetujui (mis. catatan) dan baru muncul di perubahannya ikut dihapus.
     muncul = [k for k in KOLOM_ISI if k in po and k not in isi] if po.get("isi_berlaku") else []
     versi, alasan = int(po.get("version") or 1) + 1, jejak["reason"]
-    judul = "Perubahan ditolak, kembali ke isi yang disetujui"
+    judul = KEMBALI
     revisi = {"version": versi, "reason": f"{judul}: {alasan}" if alasan else judul, "changes": diff_po_items(po.get("items") or [], isi["items"]),
               "snapshot_before": potret(po), "amended_by": jejak["by"], "amended_by_id": jejak.get("by_id", ""), "amended_at": now_iso(), "ditolak": True}
     if abs(_angka(po.get("grand_total")) - _angka(isi.get("grand_total"))) > 0.01:
         revisi["changes"].append({"field": "grand_total", "label": "Grand Total", "from": po.get("grand_total", 0), "to": isi["grand_total"]})
     updated = await pintu_status.ambil("purchase_orders", _syarat(po), {
-        "$set": {**isi, "status": "partial" if ada_diterima(isi) else "pending", "version": versi, "perubahan_ditolak": {**jejak, "version": versi},
+        "$set": {**isi, LOCK: _kunci("dikembalikan", aktor, jejak), "status": "partial" if ada_diterima(isi) else "pending", "version": versi, "perubahan_ditolak": {**jejak, "version": versi},
                  "rejected_by": jejak["by"], "rejection_reason": alasan, "rejected_at": jejak["at"], "updated_at": now_iso(),
                  "outstanding": round(max(_angka(isi["grand_total"]) - _angka(po.get("amount_paid")) - _angka(po.get("returned_amount")), 0), 2)},
         "$unset": {k: "" for k in ("isi_berlaku", *muncul)},
         "$push": {"amendments": revisi, "timeline": timeline_entry("change_rejected", judul, aktor["name"], alasan)}}, aktor=aktor, catatan=f"{judul}: {alasan}")
     if not updated:
-        raise HTTPException(status_code=409, detail="PO baru saja disetujui/berubah oleh pihak lain. Muat ulang.")
-    await pvt.buka_lagi(po["id"], alasan)
-    await _create_inbound_tasks_for_po(updated)
+        await tolak_kalah("purchase_orders", po["id"])
+    return updated
+
+
+async def _akibat_kembali(po: Dict[str, Any], aktor: Dict[str, Any], jejak: Dict[str, Any]) -> None:
+    from routers.purchase_orders import _create_inbound_tasks_for_po, _settle_after_revision
+    from services import po_variance_task_service as pvt
+    from services.pr_sourcing_service import hidupkan_realisasi_po, samakan_realisasi_po
+    from services.special_order_beli import segarkan_tautan_po, tautkan_po
+    from services.special_order_perkiraan import segarkan_dokumen
+    await pvt.buka_lagi(po["id"], jejak["reason"])
+    await _create_inbound_tasks_for_po(po)
     await hidupkan_realisasi_po(po["id"], actor_name=aktor["name"])
-    await samakan_realisasi_po(po["id"], actor_name=aktor["name"], alasan=judul)
-    if po.get("special_order_ids"):   # G7-T3 — jumlah dan tautan di pesanan khususnya ikut kembali, lewat pintu yang sama dengan perubahan PO
+    await samakan_realisasi_po(po["id"], actor_name=aktor["name"], alasan=KEMBALI)
+    if po.get("special_order_ids"):   # jumlah dan tautan di pesanan khususnya ikut kembali, lewat pintu yang sama dengan perubahan PO
         await segarkan_tautan_po(po["id"])
-        await tautkan_po(updated, "", aktor)
-    await segarkan_dokumen(updated)
-    return await _settle_after_revision(po["id"])
+        await tautkan_po(po, "", aktor)
+    await segarkan_dokumen(po)
+    await _settle_after_revision(po["id"])
 
 
 async def _tutup(po: Dict[str, Any], aktor: Dict[str, Any], *, jejak: Dict[str, Any]) -> Dict[str, Any]:
     from routers.purchase_orders_extra import short_close_po
+    return await short_close_po(po, aktor, _sebab_tutup(jejak), syarat=_syarat(po), judul="Ditolak, ditutup sebatas yang sudah diterima",
+                                isian={"approval_status": "rejected", "rejected_by": jejak["by"], "rejection_reason": jejak["reason"], "rejected_at": jejak["at"]},
+                                kunci=_kunci("ditutup", aktor, jejak))
+
+
+def _sebab_tutup(jejak: Dict[str, Any]) -> str:
+    return f"PO ditolak: {jejak['reason']}" if jejak["reason"] else "PO ditolak"
+
+
+async def _akibat_tutup(po: Dict[str, Any], aktor: Dict[str, Any], jejak: Dict[str, Any]) -> None:
+    from routers.purchase_orders_extra import akibat_tutup
     from services import po_variance_task_service as pvt
     from services.pr_sourcing_service import hidupkan_realisasi_po, samakan_realisasi_po
     await pvt.buka_lagi(po["id"], jejak["reason"])   # ikut diputuskan bersama penutupannya
-    await short_close_po(po, aktor, f"PO ditolak: {jejak['reason']}" if jejak["reason"] else "PO ditolak", syarat=_syarat(po), judul="Ditolak, ditutup sebatas yang sudah diterima",
-                         isian={"approval_status": "rejected", "rejected_by": jejak["by"], "rejection_reason": jejak["reason"], "rejected_at": jejak["at"]})
-    if await hidupkan_realisasi_po(po["id"], actor_name=aktor["name"]):
-        await samakan_realisasi_po(po["id"], actor_name=aktor["name"], alasan=jejak["reason"])
-    return await db.purchase_orders.find_one({"id": po["id"]}, {"_id": 0}) or {}
+    await akibat_tutup(po, aktor, _sebab_tutup(jejak))
+    await hidupkan_realisasi_po(po["id"], actor_name=aktor["name"])
+    await samakan_realisasi_po(po["id"], actor_name=aktor["name"], alasan=jejak["reason"])
 
 
 async def _tolak_saja(po: Dict[str, Any], aktor: Dict[str, Any], *, jejak: Dict[str, Any]) -> Dict[str, Any]:
-    from services.special_order_perkiraan import segarkan_dokumen
     alasan = jejak["reason"]
     updated = await pintu_status.ambil("purchase_orders", _syarat(po), {
-        "$set": {"status": "rejected", "approval_status": "rejected", "rejected_by": jejak["by"], "rejection_reason": alasan, "rejected_at": jejak["at"],
+        "$set": {LOCK: _kunci("ditolak", aktor, jejak), "status": "rejected", "approval_status": "rejected", "rejected_by": jejak["by"], "rejection_reason": alasan, "rejected_at": jejak["at"],
                  "updated_at": now_iso()}, "$push": {"timeline": timeline_entry("rejected", "Ditolak", aktor["name"], alasan)}}, aktor=aktor, catatan=alasan)
     if not updated:
-        raise HTTPException(status_code=409, detail="PO baru saja disetujui/berubah oleh pihak lain. Muat ulang.")
-    try:   # Audit UI tahap 2 (G4-12) — PO ditolak → realisasi PR dilepas (idempoten)
-        from services import pr_sourcing_service as prs
-        await prs.release_po_realizations(po["id"], actor_name=aktor["name"], reason=alasan, event="ditolak")
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("[tolak_po] PR tidak dilepas: %s", exc)
-    await segarkan_dokumen(updated)   # G6-A — perkiraan pesanan khususnya dihitung ulang saat itu juga
+        await tolak_kalah("purchase_orders", po["id"])
     return updated
+
+
+async def _akibat_tolak(po: Dict[str, Any], aktor: Dict[str, Any], jejak: Dict[str, Any]) -> None:
+    from services.special_order_perkiraan import segarkan_dokumen
+    from services.pr_sourcing_service import release_po_realizations, samakan_catatan_pesanan
+    await release_po_realizations(po["id"], actor_name=aktor["name"], reason=jejak["reason"], event="ditolak")   # Audit UI tahap 2 (G4-12)
+    await samakan_catatan_pesanan(po, actor_name=aktor["name"], event="ditolak")
+    await segarkan_dokumen(po)   # G6-A — perkiraan pesanan khususnya dihitung ulang saat itu juga
+
+
+async def _akibat(po: Dict[str, Any], n: Dict[str, Any]) -> None:
+    """Semua yang mengikuti penolakan, dari PO yang statusnya sudah tertulis. Tiap langkahnya aman diulang."""
+    from services.alokasi_pesanan import kedatangan_berubah
+    await {"dikembalikan": _akibat_kembali, "ditutup": _akibat_tutup, "ditolak": _akibat_tolak}[n["hasil"]](po, n["pelaku"], n["jejak"])
+    await kedatangan_berubah(await db.purchase_orders.find_one({"id": po["id"]}, {"_id": 0}))   # G5-B — janji mengikuti isi yang sekarang
+
+
+async def teruskan(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:
+    """G7-T3 — pelanjut `po_penolakan`."""
+    return await niat.teruskan("purchase_orders", doc, AKSI, _akibat)
 
 
 def _syarat(po: Dict[str, Any]) -> Dict[str, Any]:
     """P20 DOC-03 — tolak dan setujui bersamaan, atau sesudah diubah: keputusan yang basi ditolak 409."""
-    return {"id": po["id"], "status": po["status"], **{k: po[k] for k in ("approval_level_current", "version") if k in po}}
+    return {"id": po["id"], "status": po["status"], LOCK: {"$exists": False}, **{k: po[k] for k in ("approval_level_current", "version") if k in po}}
 
 
 def _pesan(po: Dict[str, Any], hasil: str) -> str:
@@ -172,9 +208,10 @@ def _pesan(po: Dict[str, Any], hasil: str) -> str:
 
 
 async def _selesai(po: Dict[str, Any], hasil: str) -> Dict[str, Any]:
-    from services.alokasi_pesanan import kedatangan_berubah
-    await kedatangan_berubah(po)   # G5-B — janji ke pesanan yang menunggu mengikuti isi PO yang sekarang
-    return {**safe_doc(po), "hasil_penolakan": hasil, "pesan": _pesan(po, hasil)}
+    tuntas = await niat.akibat("purchase_orders", po, _akibat)
+    kini = await db.purchase_orders.find_one({"id": po["id"]}, {"_id": 0, LOCK: 0}) or {}
+    return {**safe_doc(kini), "hasil_penolakan": hasil,
+            "pesan": _pesan(kini, hasil) + ("" if tuntas else " Catatan di permintaan pembelian dan gudang menyusul beberapa menit lagi.")}
 
 
 async def tolak(po: Dict[str, Any], aktor: Dict[str, Any], alasan: str) -> Dict[str, Any]:

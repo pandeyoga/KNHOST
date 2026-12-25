@@ -13,6 +13,7 @@ from fastapi import HTTPException
 
 from core_utils import new_id, now_iso, safe_doc
 from db import db
+from services import atomic_claim as _saga
 from services import bank_service as bs
 from services import payment_method_service as pms
 
@@ -193,14 +194,14 @@ async def buat(payload, actor: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
     return 200, acc
 
 
-async def _terapkan_buat(isi: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+async def _terapkan_buat(isi: Dict[str, Any], actor: Dict[str, Any], id_tetap: str = "") -> Dict[str, Any]:
     from schemas import BankAccountCreate
     eid = isi["entity_id"]
     await bs.isi_awal_bidang_rekening(tulis=True, entity_id=eid)   # rekening lama PT ini: nilai berlaku → tersimpan
     payload = BankAccountCreate(**{k: v for k, v in isi.items() if k in BankAccountCreate.model_fields})
     payload.entity_id = eid
     try:
-        return await bs.create_account(payload, actor, bidang={f: isi[f] for f in bs.BIDANG_PM})
+        return await bs.create_account(payload, actor, bidang={f: isi[f] for f in bs.BIDANG_PM}, id_tetap=id_tetap)
     except ValueError as exc:
         raise _galat(400, str(exc))
 
@@ -283,10 +284,10 @@ async def ubah(prev: Dict[str, Any], data: Dict[str, Any], actor: Dict[str, Any]
 async def _terapkan_ubah(account_id: str, entity_id: str, changes: List[Dict[str, Any]],
                          syarat_dari: Optional[Dict[str, Any]],
                          actor: Optional[Dict[str, Any]] = None,
-                         catatan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                         catatan: Optional[Dict[str, Any]] = None, tanda: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     await bs.isi_awal_bidang_rekening(tulis=True, entity_id=entity_id)
     try:
-        acc = await bs.update_account(account_id, {c["field"]: c["to"] for c in changes}, syarat=syarat_dari,
+        acc = await bs.update_account(account_id, {**{c["field"]: c["to"] for c in changes}, **(tanda or {})}, syarat=syarat_dari,
                                       actor=actor, catatan=catatan)
     except bs.RekeningBerubah:
         raise _galat(409, PESAN_DIPUTUS)
@@ -307,7 +308,7 @@ async def daftar(scope: Dict[str, Any], status: str, page: int, page_size: int,
     total = await db[COLL].count_documents(q)
     page = max(1, int(page or 1))
     size = max(1, min(int(page_size or 25), 100))
-    rows = await db[COLL].find(q, {"_id": 0, "payload": 0}).sort("created_at", -1).skip((page - 1) * size) \
+    rows = await db[COLL].find(q, {"_id": 0, "payload": 0, _saga.LOCK: 0}).sort("created_at", -1).skip((page - 1) * size) \
         .limit(size).to_list(size)
     for r in rows:
         r["label_changes"] = [{**c, "label": LABEL_BIDANG.get(c["field"], c["field"])} for c in r.get("changes") or []]
@@ -350,38 +351,70 @@ async def putuskan(ch: Dict[str, Any], decision: str, note: str, actor: Dict[str
         if not res:
             raise _galat(409, PESAN_DIPUTUS)
         return {"change": safe_doc(res)}
-    syarat: Optional[Dict[str, Any]] = None
     if ch.get("action") == "ubah":
-        await bs.isi_awal_bidang_rekening(tulis=True, entity_id=eid)
-        try:
-            acc, sekarang = await _nilai_sekarang(ch.get("account_id", ""), eid)
-        except HTTPException:
-            raise _galat(409, PESAN_DIPUTUS)
-        for c in ch.get("changes") or []:
-            if sekarang.get(c["field"]) != c.get("from"):
-                raise _galat(409, PESAN_DIPUTUS)
-        syarat = {c["field"]: acc[c["field"]] for c in ch.get("changes") or [] if c["field"] in acc}
-    klaim = await db[COLL].find_one_and_update({"id": ch["id"], "status": "menunggu"},
-                                               {"$set": {"status": "diterapkan", **putus}}, projection={"_id": 0},
-                                               return_document=True)
+        await _syarat_ubah(ch)
+    # G7-T3 — "diterapkan" lahir bersama kuncinya: mati sebelum rekeningnya berubah → diteruskan `lanjutkan`, jadi pengajuan
+    # tidak pernah berstatus diterapkan sementara rekeningnya masih yang lama.
+    from services import niat
+    klaim = await db[COLL].find_one_and_update({"id": ch["id"], "status": "menunggu", _saga.LOCK: {"$exists": False}}, {"$set": {
+        "status": "diterapkan", **putus, _saga.LOCK: _saga.kunci_baru("putus_rekening", actor.get("name", ""), {
+            "id_rekening": ch.get("account_id") or new_id("bank"), "pelaku": niat.pelaku(actor)})}}, projection={"_id": 0}, return_document=True)
     if not klaim:
         raise _galat(409, PESAN_DIPUTUS)
-    try:
-        if ch.get("action") == "ubah":
-            hasil = await _terapkan_ubah(ch["account_id"], eid, ch.get("changes") or [], syarat_dari=syarat,
-                                         actor=actor)
-        else:
-            hasil = await _terapkan_buat(dict(ch.get("payload") or {}), actor)
-            await db[COLL].update_one({"id": ch["id"]}, {"$set": {"account_id": hasil["id"]}})
-            klaim["account_id"] = hasil["id"]
-    except BaseException:
-        await db[COLL].update_one({"id": ch["id"], "status": "diterapkan"},
-                                  {"$set": {"status": "menunggu", "decided_by": "", "decided_by_id": "",
-                                            "decision_note": "", "decided_at": ""}})
-        raise
+    hasil = await _terapkan_putusan(klaim, klaim[_saga.LOCK]["niat"])
+    klaim.pop(_saga.LOCK)
+    klaim["account_id"] = hasil["id"]
     # Temuan tangkapan A (R7) — penetapan kas lama yang dipicu perubahan ini ikut di jawaban (juga di `account`).
     return {"change": safe_doc(klaim), "account": hasil,
             **{k: hasil[k] for k in ("kas_lama_ditetapkan", "kas_lama_tertinggal") if k in hasil}}
+
+
+async def _syarat_ubah(ch: Dict[str, Any]) -> Dict[str, Any]:
+    """Isi rekening masih sama dengan saat diajukan? → nilai lama yang harus masih tersimpan saat perubahannya ditulis."""
+    eid = ch.get("entity_id") or ""
+    await bs.isi_awal_bidang_rekening(tulis=True, entity_id=eid)
+    try:
+        acc, sekarang = await _nilai_sekarang(ch.get("account_id", ""), eid)
+    except HTTPException:
+        raise _galat(409, PESAN_DIPUTUS)
+    for c in ch.get("changes") or []:
+        if sekarang.get(c["field"]) != c.get("from"):
+            raise _galat(409, PESAN_DIPUTUS)
+    return {c["field"]: acc[c["field"]] for c in ch.get("changes") or [] if c["field"] in acc}
+
+
+async def _terapkan_putusan(ch: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
+    """Perubahan yang disetujui sampai ke rekeningnya, lalu kuncinya lepas. Ditolak aturan → pengajuannya menunggu lagi; galat
+    sesudah rekeningnya mulai ditulis → kuncinya tinggal dan penyapu meneruskannya."""
+    milik = {"id": ch["id"], f"{_saga.LOCK}.token": ch[_saga.LOCK]["token"]}
+    try:
+        if ch.get("action") == "ubah":
+            hasil = await _terapkan_ubah(ch["account_id"], ch.get("entity_id") or "", ch.get("changes") or [],
+                                         syarat_dari=await _syarat_ubah(ch), actor=n["pelaku"], tanda={"perubahan_terakhir": ch["id"]})
+        else:
+            hasil = await _terapkan_buat(dict(ch.get("payload") or {}), n["pelaku"], n["id_rekening"])
+    except BaseException:
+        if await db.bank_accounts.find_one({"id": n["id_rekening"], **({} if ch.get("action") != "ubah" else {
+                "$or": [{"perubahan_terakhir": ch["id"]}, {f"{_saga.LOCK}.niat.ubah.perubahan_terakhir": ch["id"]}]})}, {"_id": 1}):
+            raise
+        await db[COLL].update_one(milik, _saga.finish_set({"status": "menunggu", "decided_by": "", "decided_by_id": "", "decision_note": "", "decided_at": ""}))
+        raise
+    await db[COLL].update_one(milik, _saga.finish_set({"account_id": hasil["id"]}))
+    return hasil
+
+
+async def lanjutkan(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:
+    """G7-T3 — pelanjut `putus_rekening`: rekeningnya sudah berubah atau sudah lahir → tinggal kuncinya; belum → diterapkan sekarang."""
+    from services import niat
+
+    async def kerja(ch: Dict[str, Any], n: Dict[str, Any]) -> Any:
+        await bs.tuntaskan_rekening(n["id_rekening"])
+        acc = await db.bank_accounts.find_one({"id": n["id_rekening"]}, {"_id": 0, "id": 1, "perubahan_terakhir": 1}) or {}
+        sudah = acc.get("perubahan_terakhir") == ch["id"] if ch.get("action") == "ubah" else bool(acc)
+        if not sudah:
+            return await _terapkan_putusan(ch, n)
+        await db[COLL].update_one({"id": ch["id"], **_saga.milik(ch)}, {"$set": {"account_id": n["id_rekening"]}})
+    return await niat.teruskan(COLL, doc, "putus_rekening", kerja)
 
 
 async def daftar_penerima(entity_id: str, method: str) -> List[Dict[str, Any]]:
