@@ -126,6 +126,7 @@ async def kirim(ruang: Dict[str, Any], actor: Dict[str, Any], teks: str, sebut: 
 
 async def _beri_tahu(ruang: Dict[str, Any], p: Dict[str, Any], actor: Dict[str, Any]) -> None:
     """Yang disebut, lalu (di obrolan tugas) pelaksana, pemberi, dan yang meneruskannya. Tanpa isi pesan."""
+    from entity_scope import penugasan_pt
     from services import notification_service as ns
     dokumen = ruang["tipe"] not in (TUGAS, KANAL)
     alamat = {"link": "doc-trace" if dokumen else "my-desk", "entity_id": ruang["entity_id"]}
@@ -133,10 +134,13 @@ async def _beri_tahu(ruang: Dict[str, Any], p: Dict[str, Any], actor: Dict[str, 
         alamat.update(doc_type=ruang["tipe"], doc_id=ruang["id"])
     oleh = actor.get("name") or "Seseorang"
     try:
-        for x in p["sebut"]:
+        for x in p["sebut"]:   # ia bisa membuka ruangnya dari PT lain (sopirnya, petugas gudangnya): kabarnya tampil di semua PT-nya
+            orang = await db.users.find_one({"id": x["id"]}, {"_id": 0}) or {}
+            alamat["entity_id"] = ruang["entity_id"] if ruang["entity_id"] in await penugasan_pt(orang) else ""
             await ns.create_notification(notif_type="obrolan_sebut", title=f"{oleh} menyebut Anda di {ruang['judul']}"[:140],
                                          body="Buka obrolannya untuk membaca dan membalas.", recipient_role="", recipient_user=x["id"],
                                          ref=f"obrolan:{ruang['tipe']}:{ruang['id']}:{x['id']}", **alamat)
+        alamat["entity_id"] = ruang["entity_id"]
         if ruang["tipe"] == TUGAS:
             t = ruang["isi"]
             sudah = {actor["id"], *(x["id"] for x in p["sebut"])}

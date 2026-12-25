@@ -181,7 +181,7 @@
 "GET /documents/kejadian/*/*": {"salah_satu": [], "semua": [["document", "view"]]},
 "GET /documents/preview/*": {"salah_satu": [], "semua": [["document", "view"]]},
 "GET /documents/ref-types": {"salah_satu": [], "semua": [["document", "view"]]},
-"GET /documents/refs/*/*": {"salah_satu": [], "semua": [["document", "view"]]},
+"GET /documents/refs/*/*": {"salah_satu": [["document", "view"]], "semua": [["document", "view"]]},
 "GET /documents/trace-search": {"salah_satu": [], "semua": [["document", "view"]]},
 "GET /documents/trace/*/*": {"salah_satu": [], "semua": [["document", "view"]]},
 "GET /documents/trace/*/*/print": {"salah_satu": [], "semua": [["document", "print"]]},

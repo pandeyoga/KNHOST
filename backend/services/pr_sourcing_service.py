@@ -812,6 +812,7 @@ async def _lahirkan_po(pr_refs: List[Dict[str, Any]], *, supplier_id: str, actor
             "po_number": p.get("po_number") or po["po_number"],
             "converted_by": actor_name, "over_need": p["over_need"],
         }))
+    updated_all = [await sesudah_kunci_lepas(p["id"], actor_name) for p in updated_all]
     return {"pr": updated_all[0], "prs": updated_all, "po": safe_doc(po), "warnings": peringatan}
 
 
@@ -854,9 +855,7 @@ async def lanjutkan_realisasi(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Di
                                             "converted_by": kunci["by"], "over_need": pr.get("over_need") or []})
     if po["status"] in PO_DEAD_STATUSES:   # PO-nya keburu dibatalkan/ditolak: baris PR terbuka kembali
         await release_po_realizations(po["id"], actor_name=kunci["by"])
-    elif await samakan_realisasi_po(po["id"], actor_name=kunci["by"]):   # PO-nya keburu dikurangi: jatahnya masih jumlah semula
-        pr = await _load_pr(pr["id"])
-    return pr
+    return await sesudah_kunci_lepas(pr["id"], kunci["by"])   # PO ini atau PO lain milik PR-nya keburu dikurangi
 
 
 # UAT 24 Okt (audit UI tahap 2) — G4-12: PO yang DIBATALKAN/DITOLAK dulu tidak mengembalikan baris PR-nya,
@@ -1086,7 +1085,7 @@ async def samakan_realisasi_po(po_id: str, *, actor_name: str = "Sistem", alasan
         return []
 
 
-async def segarkan_realisasi(pr_id: str) -> Dict[str, Any]:
+async def segarkan_realisasi(pr_id: str, *, actor_name: str = "Sistem") -> Dict[str, Any]:
     """Sebelum PR dibeli/dikerjakan lagi: samakan dulu dengan semua dokumen yang pernah lahir darinya, termasuk data lama (PO
     dikurangi sebelum aturan ini, PO hasil RFQ tanpa catatan) dan penyamaan yang dulu gagal."""
     pr = await _load_pr(pr_id)
@@ -1098,12 +1097,35 @@ async def segarkan_realisasi(pr_id: str) -> Dict[str, Any]:
     mko_ids = rujukan("makloon_order")
     for po in await db.purchase_orders.find({"id": {"$in": sorted(po_ids)}}, {"_id": 0, "id": 1, "status": 1}).to_list(200) if po_ids else []:
         if po.get("status") in PO_DEAD_STATUSES:
-            await release_po_realizations(po["id"], event="sudah tidak berlaku")
+            await release_po_realizations(po["id"], actor_name=actor_name, event="sudah tidak berlaku")
         else:
-            await samakan_realisasi_po(po["id"])
+            await samakan_realisasi_po(po["id"], actor_name=actor_name)
     for mko_id in await db.makloon_orders.distinct("id", {"id": {"$in": sorted(mko_ids)}, "status": "cancelled"}) if mko_ids else []:
         await release_mko_realizations(mko_id, reason="order makloon sudah batal")
     return await _load_pr(pr_id)
+
+
+async def sesudah_kunci_lepas(pr_id: str, actor_name: str) -> Dict[str, Any]:
+    """Dipanggil pemegang kunci PR begitu kuncinya lepas. Selama terkunci, perubahan jumlah PO mana pun milik PR itu bisa
+    menyerah menunggu; semuanya disamakan di sini, bukan hanya PO pemegang kuncinya. Yang masih gagal menunggu penyapu berkala."""
+    try:
+        return await segarkan_realisasi(pr_id, actor_name=actor_name)
+    except Exception as exc:  # noqa: BLE001 — dokumennya sudah lahir, tidak dibatalkan oleh catatannya
+        logger.warning("[realisasi] PR %s belum disamakan: %s", pr_id, getattr(exc, "detail", None) or exc)
+        return await _load_pr(pr_id)
+
+
+async def sapu_realisasi(sejak: str) -> int:
+    """Penyapu berkala (`niat.sapu`): PO yang berubah sejak `sejak` tetapi belum tercatat di PR-nya, karena prosesnya mati atau
+    kunci PR-nya terlalu lama tertahan. Yang sudah sama tidak disentuh. → jumlah PR yang dibetulkan."""
+    dari_pr = {"$or": [{"pr_ids.0": {"$exists": True}}, {"pr_id": {"$nin": ["", None]}}, {"source_pr_id": {"$nin": ["", None]}}]}
+    beres = 0
+    async for po in db.purchase_orders.find({"updated_at": {"$gt": sejak}, **dari_pr}, {"_id": 0, "id": 1, "status": 1}):
+        try:
+            beres += len(await (release_po_realizations if po.get("status") in PO_DEAD_STATUSES else samakan_realisasi_po)(po["id"]))
+        except Exception as exc:  # noqa: BLE001 — satu kegagalan tidak menghentikan sisanya; dicoba lagi putaran berikutnya
+            logger.warning("[realisasi] PO %s belum disapu: %s", po["id"], getattr(exc, "detail", None) or exc)
+    return beres
 
 
 # ─── G6-A: PO hasil RFQ ─────────────────────────────────────────────────────
@@ -1174,6 +1196,7 @@ async def catat_po_rfq(pr: Optional[Dict[str, Any]], pos: List[Dict[str, Any]], 
     from services import special_order_beli as _odb
     for po in pos:
         await _odb.tautkan_po(po, f"Pemenang permintaan penawaran {po.get('source_rfq_number') or ''}".strip(), actor, prs=[baru])
+    await sesudah_kunci_lepas(pr["id"], nama)
 
 
 async def release_mko_realizations(mko_id: str, *, actor_name: str = "Sistem", reason: str = "") -> List[Dict[str, Any]]:
@@ -1516,6 +1539,7 @@ async def _catat_mko(pr: Dict[str, Any], line: Dict[str, Any], order: Dict[str, 
         actor.get("name", "Admin"),
         f"estimasi {expected:g} {order.get('final_output_unit') or ''}"))
     updated = await _save_realization(pr, extra={"converted_by": actor.get("name", "Admin")})
+    updated = await sesudah_kunci_lepas(updated["id"], actor.get("name", "Admin"))
     return {"pr": updated, "makloon_order": order,
             "covered_qty": covered, "expected_output_qty": expected}
 

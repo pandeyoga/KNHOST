@@ -39,7 +39,7 @@ Server nyata lain: biaya Rp9.000 yang belum lengkap saat dikunci menjadi Rp28.39
 pesanan "Siap"; order batal → panel menyebut 151,4 yard bahan di mitra; orang tanpa akses menyetujui PR ditolak sama di kedua pintu.
 Uji: 26 uji baru, 24 merah tanpa perbaikannya (dua lainnya penjaga keadaan yang tidak boleh berubah); termasuk HPP dipetakan ke akun lain, laba tetap 600.000.
 Pohon akhir: 466 lulus (semua G1-H, G6-A, G3-A, G1-F akun, dan lainnya); sebelum gabungan terakhir 403 lagi (persetujuan, dua orang, makloon, G2-C). 15 penjaga
-lulus, dua dilewati (butuh server), `no_secrets` 267 temuan lama di berkas lain. Uji layar terkait 187 lulus; layar dilihat di 1366 dan 390 px, tombol HP ≥ 44 px.
+lulus, dua dilewati (butuh server), `no_secrets` 267 temuan lama di berkas lain. Uji layar 187 lulus; layar dilihat di 1366 dan 390 px, tombol HP ≥ 44 px.
 Uji lama yang diubah: Realisasi tanpa rute kini 400 tanpa dokumen, dulu 200 dengan SKU dan PR yang tertinggal. Belum: `tests_mem` penuh, jest penuh, gate.
 
 ## Dampak ke fitur lain
@@ -58,4 +58,4 @@ Uji lama yang diubah: Realisasi tanpa rute kini 400 tanpa dokumen, dulu 200 deng
 - Barang diambil belum dikirim tidak bisa "dikembalikan"; batal barang belum melepas cadangan potong roll; MKO berklaim terbuka menahan tutup sisa.
 - PO yang diketik langsung tanpa PR belum tertaut; PO yang dinaikkan di atas PR-nya, dan RFQ untuk PR lama tanpa alasan, belum ditahan (panel memperingatkan
   bila PR-nya berlebih). PR manual jalur makloon ikut dihitung, tetapi ordernya belum tertaut. "Laba nyata" belum memperhitungkan retur.
-- Belum punya pelanjut bila server mati: `rfq_service.award_rfq`, "Siap" sesudah terima makloon tanpa QC, penyamaan PR dengan PO (fungsinya milik G6-A).
+- Belum punya pelanjut bila server mati: `rfq_service.award_rfq`, "Siap" sesudah terima makloon tanpa QC.

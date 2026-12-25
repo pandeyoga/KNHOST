@@ -225,7 +225,8 @@ def _pesan(exc: Exception) -> str:
 
 async def sapu() -> Dict[str, Any]:
     """Lanjutkan semua yang terhenti lebih dari `BASI_MENIT` (dan belum lebih tua dari `OTOMATIS_HARI`). Hanya yang
-    TERHENTI: yang gagal karena ditolak aturan menunggu orang. Satu kegagalan tidak menghentikan sisanya."""
+    TERHENTI: yang gagal karena ditolak aturan menunggu orang. Satu kegagalan tidak menghentikan sisanya. Sesudahnya jumlah
+    PO yang belum sempat tercatat di PR-nya disamakan."""
     from routers.saga_locks import LOCKED_COLLECTIONS
     from services import posting_registry as reg
     from services.atomic_claim import LOCK
@@ -257,4 +258,5 @@ async def sapu() -> Dict[str, Any]:
         except Exception as exc:  # noqa: BLE001 — tetap tampil di layar untuk dilanjutkan orang
             sisa.append({"jenis": jenis, "id": ref, "galat": _pesan(exc)})
             logger.warning("[niat] %s %s belum bisa dilanjutkan: %s", jenis, ref, _pesan(exc))
-    return {"ditemukan": len(jalan), "beres": beres, "sisa": sisa}
+    from services.pr_sourcing_service import sapu_realisasi
+    return {"ditemukan": len(jalan), "beres": beres, "sisa": sisa, "realisasi_disamakan": await sapu_realisasi(tua)}   # G6-A
