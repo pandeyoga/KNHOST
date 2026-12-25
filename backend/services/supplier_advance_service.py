@@ -169,7 +169,7 @@ async def _baca(entity_id: str, *, berdiri: bool = False, pt_luas: bool = True, 
     kasus = [] if ledger == BIAYA else [c async for c in db.finance_cases.find(
         {"entity_id": entity_id, "$or": [{"resolution_intent.action": {"$in": [AKSI_UANG_MUKA, AKSI_REFUND]}},
                                          {"resolution.action": {"$in": [AKSI_UANG_MUKA, AKSI_REFUND]}}]},
-        {"_id": 0, "id": 1, "number": 1, "supplier_id": 1, "resolution_intent": 1, "resolution": 1})]
+        {"_id": 0, "id": 1, "number": 1, "supplier_id": 1, "resolution_intent": 1, "resolution": 1, "uang_muka_ditarik": 1})]
     jurnal_kasus: Dict[str, List[Dict[str, Any]]] = {}
     if kasus:
         async for je in db.journal_entries.find({"source_type": "finance_case", "entity_id": entity_id,
@@ -256,14 +256,15 @@ async def _baca(entity_id: str, *, berdiri: bool = False, pt_luas: bool = True, 
         if aksi == AKSI_UANG_MUKA:
             for je in jurnal_kasus.get(c["id"], []):
                 keadaan = _keadaan(je, dibalik)
-                n = nilai(keadaan)
+                batal = bool(c.get("uang_muka_ditarik"))   # P1-F — ditarik bersama pembayaran asalnya, pembaliknya belum terbit
+                n = nilai(keadaan, batal)
                 if n == "hitung":
                     catat(sid, "dari_kasus", to_cents(je.get("total_debit")))
                 elif n == "tertunda" and ditahan:
                     ditandai.add(je["id"])   # gelombang akhir M5 — kasus ini sudah ditahan: satu kalimat per kasus
                 elif n == "tertunda":
                     tahan(je, "kasus_tertunda", nomor, (
-                        f"Jurnal {je.get('number') or je['id']} kasus {nomor} (uang muka pemasok) sedang dibalik. Muat "
+                        f"Jurnal {je.get('number') or je['id']} kasus {nomor} (uang muka pemasok) {_kata(keadaan, batal)}. Muat "
                         "ulang sebentar lagi; bila tidak berubah, laporkan nomornya ke Admin."))
             continue
         for t in kas_refund.get(c["id"], []):
@@ -641,6 +642,7 @@ async def sumber_uang_muka(entity_id: str, pihak_id: str, ledger: str) -> List[D
                         "tanggal": _tgl(t.get("txn_date")), "total": to_cents(t.get("amount"))})
     if _lg(ledger) == USAHA:
         async for c in db.finance_cases.find({"entity_id": entity_id, "resolution.action": AKSI_UANG_MUKA,
+                                              "uang_muka_ditarik": {"$exists": False},   # P1-F — `uang_muka_mundur`
                                               "$or": [{"supplier_id": pihak_id},
                                                       {"resolution.payload.supplier_id": pihak_id}]},
                                              {"_id": 0, "id": 1, "number": 1, "resolved_at": 1, "created_at": 1}):
@@ -662,10 +664,10 @@ async def sumber_uang_muka(entity_id: str, pihak_id: str, ledger: str) -> List[D
 
 
 async def _total_kasus(entity_id: str, case_id: str) -> int:
-    """Nilai uang muka kasus "lebih bayar pemasok" (sen) = Σ debit jurnal `ap_adv` kasus itu yang tidak void."""
+    """Nilai uang muka kasus "lebih bayar pemasok" (sen) = Σ debit jurnal `ap_adv` kasus itu yang tidak void dan tidak dibalik."""
     sen = 0
     async for je in db.journal_entries.find({"source_type": "finance_case", "entity_id": entity_id,
-                                             "source_id": {"$regex": f"^{case_id}:ap_adv(:|$)"},
+                                             "source_id": {"$regex": f"^{case_id}:ap_adv(:|$)"}, "reversed": {"$ne": True},
                                              "status": {"$ne": "void"}}, {"_id": 0, "total_debit": 1}):
         sen += to_cents(je.get("total_debit"))
     return sen
@@ -708,14 +710,14 @@ async def pemakaian_per_sumber(ref_ids: List[str]) -> Dict[str, int]:
     return out
 
 
-async def _refund_kasus(entity_id: str, pihak_id: str) -> int:
-    """Pengembalian dana lewat kasus (terjurnal + niat yang tertunda) pihak itu di PT itu — pengurang kolam usaha tanpa
-    rujukan dokumen sumber (dibagi tertua dulu)."""
-    sen = 0
+async def _refund_kasus(entity_id: str, pihak_id: str) -> List[Tuple[str, int]]:
+    """Pengembalian dana lewat kasus (terjurnal + niat yang tertunda) pihak itu di PT itu → `[(nomor kasus, sen)]` — pengurang
+    kolam usaha tanpa rujukan dokumen sumber (dibagi tertua dulu)."""
+    out = []
     async for c in db.finance_cases.find({"entity_id": entity_id,
                                           "$or": [{"resolution.action": AKSI_REFUND},
                                                   {"resolution_intent.action": AKSI_REFUND}]},
-                                         {"_id": 0, "id": 1, "supplier_id": 1, "resolution": 1,
+                                         {"_id": 0, "id": 1, "number": 1, "supplier_id": 1, "resolution": 1,
                                           "resolution_intent": 1}):
         r = (c.get("resolution_intent") or {}) if (c.get("resolution_intent") or {}).get("action") == AKSI_REFUND \
             else (c.get("resolution") or {})
@@ -723,8 +725,26 @@ async def _refund_kasus(entity_id: str, pihak_id: str) -> int:
             continue
         if r.get("status") in ("failed", "cancelled"):
             continue
-        sen += to_cents((r.get("payload") or {}).get("amount"))
-    return sen
+        out.append((c.get("number") or c["id"], to_cents((r.get("payload") or {}).get("amount"))))
+    return out
+
+
+async def pemakai_sumber(entity_id: str, pihak_id: str, ledger: str, ref_ids: List[str]) -> List[str]:
+    """P1-F — sebutan dokumen yang masih memakai uang muka dari sumber `ref_ids` (kosong = belum dipakai). Pengembalian dana lewat
+    kasus tidak menunjuk sumbernya: terhitung pemakai hanya bila sumber lain pihak itu tidak cukup menanggungnya."""
+    from services import contra_bon_service as cbs
+    out = [f"kontrabon {cb.get('number') or cb['id']}" async for cb in db.contra_bons.find(
+        {"status": {"$in": list(cbs.HOLDING_STATUSES)}, "deductions": {"$elemMatch": {"kind": "supplier_advance", "ref_id": {"$in": ref_ids}}}},
+        {"_id": 0, "id": 1, "number": 1})]
+    out += [f"tagihan {p.get('dokumen_nomor') or p['id']}" async for p in db.uang_muka_pemakaian.find(
+        {"status": {"$in": list(PEMAKAIAN_HIDUP)}, "sumber.id": {"$in": ref_ids}}, {"_id": 0, "id": 1, "dokumen_nomor": 1})]
+    refund = await _refund_kasus(entity_id, pihak_id) if _lg(ledger) == USAHA else []
+    if refund:
+        per, _ = await _pakai_bernama(entity_id, pihak_id, ledger)
+        lain = sum(max(0, x["total"] - per.get(x["id"], 0)) for x in await sumber_uang_muka(entity_id, pihak_id, ledger) if x["id"] not in ref_ids)
+        if sum(n for _k, n in refund) > lain:
+            out += [f"kasus pengembalian dana {k}" for k, _n in refund]
+    return out
 
 
 async def uang_muka_tersedia(entity_id: str, pihak_id: str, ledger: str = USAHA,
@@ -738,7 +758,7 @@ async def uang_muka_tersedia(entity_id: str, pihak_id: str, ledger: str = USAHA,
     versi = await versi_kolam(entity_id, pihak_id, ledger)
     sumber = await sumber_uang_muka(entity_id, pihak_id, ledger)
     per, _ = await _pakai_bernama(entity_id, pihak_id, ledger)
-    refund = await _refund_kasus(entity_id, pihak_id) if _lg(ledger) == USAHA else 0
+    refund = sum(n for _k, n in await _refund_kasus(entity_id, pihak_id)) if _lg(ledger) == USAHA else 0
     rows = []
     for x in sumber:
         dipakai = min(x["total"], per.get(x["id"], 0))
@@ -835,7 +855,8 @@ async def kelebihan_bayar(entity_id: str, supplier_id: str, *, bill_id: str = ""
     sudah dijadikan uang muka → `[{bill_id, nomor, sisa, rev}]`, tertua dulu. Kelebihan yang sudah diputus "Jadikan uang muka" saat
     membayar tidak ada di sini: uangnya dicatat terpisah dari tagihannya. Kasus lama yang belum menunjuk tagihan ikut mengurangi."""
     q: Dict[str, Any] = {"entity_id": entity_id, "supplier_id": supplier_id, "status": {"$in": ["posted", "paid"]},
-                         "ap_ledger": _q_ledger(USAHA), "amount_paid": {"$gt": 0}}
+                         "ap_ledger": _q_ledger(USAHA), "amount_paid": {"$gt": 0},
+                         "kelebihan_ditahan": {"$exists": False}}   # pembayarannya sedang dibatalkan (`uang_muka_mundur`)
     if bill_id:
         q["id"] = bill_id
     out: List[Dict[str, Any]] = []
@@ -851,7 +872,8 @@ async def kelebihan_bayar(entity_id: str, supplier_id: str, *, bill_id: str = ""
         async for c in db.finance_cases.find({"entity_id": entity_id, "$or": [{"supplier_id": supplier_id},
                                                                               {"resolution_intent.payload.supplier_id": supplier_id}],
                                               "resolution_intent.action": AKSI_UANG_MUKA,
-                                              "resolution_intent.steps.kelebihan_bayar": {"$exists": False}, "status": "resolved"},
+                                              "resolution_intent.steps.kelebihan_bayar": {"$exists": False}, "status": "resolved",
+                                              "uang_muka_ditarik": {"$exists": False}},
                                              {"_id": 0, "resolution": 1, "resolution_intent.payload.amount": 1}):
             lama += to_cents((c.get("resolution") or {}).get("amount") or ((c["resolution_intent"].get("payload") or {}).get("amount")))
     for x in out:
@@ -883,7 +905,7 @@ async def pakai_kelebihan(entity_id: str, supplier_id: str, nama: str, amount: f
             x = (await periksa_kelebihan(entity_id, supplier_id, nama, from_cents(kurang), bill_id=bill_id))[0]
             nominal = from_cents(min(kurang, to_cents(x["sisa"])))
             res = await db.vendor_bills.update_one(
-                {"id": x["bill_id"], "kelebihan_rev": x["rev"], "kelebihan_dipakai.kunci": {"$ne": kunci}},
+                {"id": x["bill_id"], "kelebihan_rev": x["rev"], "kelebihan_dipakai.kunci": {"$ne": kunci}, "kelebihan_ditahan": {"$exists": False}},
                 {"$push": {"kelebihan_dipakai": {"kunci": kunci, "nominal": nominal}}, "$inc": {"kelebihan_rev": 1}})
             if res.matched_count:
                 dapat.append({"bill_id": x["bill_id"], "nomor": x["nomor"], "nominal": nominal})

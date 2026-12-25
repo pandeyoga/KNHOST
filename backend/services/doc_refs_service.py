@@ -317,6 +317,7 @@ JOURNAL_SOURCE_TYPE: Dict[str, str] = {
     "payment_variance_writeoff": "payment_variance", "payment_variance_alloc": "payment_variance",
     "payment_variance_reversal": "payment_variance", "ap_variance_writeoff": "payment_variance",
     "cash_transaction_void": "cash_transaction", "vendor_bill_reversal": "vendor_bill",
+    "finance_case_reversal": "finance_case",   # P1-F
     "bs_penurunan_mutu": "bs_penurunan_nilai",   # BSK — jurnal penurunan nilai BS → dokumennya
 }
 # PK-44 — jurnal gaji: `source_id` = "{entity_id}:{period}" (satu penggajian aktif per PT per bulan), bukan id run.
