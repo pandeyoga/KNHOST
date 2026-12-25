@@ -68,6 +68,10 @@ PELANJUT_KUNCI: Dict[str, str] = {
        for a in ("putaway_dispatch", "putaway_confirm_arrival", "putaway_resolve_exception")},
     **{a: "services.putaway_arrival_service:lanjutkan" for a in ("putaway_arrival_trip", "putaway_close_remaining")},
     "putaway_publish": "services.putaway_draft_service:lanjutkan_terbit",
+    **{a: "services.purchase_return_service:lanjutkan" for a in (   # G7-T2, retur beli
+        "purchase_return_finalize_stock", "purchase_return_ship_to_supplier", "purchase_return_partial_goods_back",
+        "purchase_return_goods_back", "purchase_return_reverse")},
+    "sales_return_create_purchase_return": "services.purchase_return_service:lanjutkan_dari_retur_jual",
     "cycle_count_approve": "routers.cycle_count:lanjutkan_opname",   # G3-A — opname per barang
     "cycle_count_roll_finalize": "routers.cycle_count:lanjutkan_opname",   # G3-A — opname per roll
     "cash_advance_disburse": "services.cash_advance_service:lanjutkan_cair",

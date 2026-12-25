@@ -54,8 +54,10 @@ async def next_debit_note_number(entity_id: Optional[str] = None) -> str:
                                  scheme="shared", kind="dn_retur_beli")
 
 
-async def create_purchase_return(payload, created_by: str) -> Dict[str, Any]:
-    """Buat dokumen retur beli (draft/pending)."""
+async def create_purchase_return(payload, created_by: str, doc_id: str = "") -> Dict[str, Any]:
+    """Buat dokumen retur beli (draft/pending). `doc_id` (G7-T2) = id tetap: diulang sesudah server mati tidak membuat yang kedua."""
+    if doc_id and (ada := await db.purchase_returns.find_one({"id": doc_id}, {"_id": 0})):
+        return await _taut_asal(ada)
     supplier_id = payload.supplier_id
     supplier_name = ""
     sup: Dict[str, Any] = {}
@@ -187,7 +189,7 @@ async def create_purchase_return(payload, created_by: str) -> Dict[str, Any]:
     _ppn_rate = po_ppn_rate(po)
     supplier_flow = bool(getattr(payload, "supplier_flow", False))
     doc = {
-        "id": new_id("pret"), "number": number,
+        "id": doc_id or new_id("pret"), "number": number,
         "supplier_id": supplier_id, "supplier_name": supplier_name,
         "po_id": payload.po_id, "po_number": (po or {}).get("po_number", ""),
         "warehouse_id": warehouse_id,
@@ -221,7 +223,10 @@ async def create_purchase_return(payload, created_by: str) -> Dict[str, Any]:
         "created_at": now, "updated_at": now,
     }
     await db.purchase_returns.insert_one(doc)
-    from services import doc_refs_service as _refs
+    return await _taut_asal(doc)
+
+
+async def _taut_asal(doc: Dict[str, Any]) -> Dict[str, Any]:
     if doc.get("po_id"):
         await _refs.safe_link(("purchase_return", doc["id"]), ("purchase_order", doc["po_id"]),
                               "reverses", note="retur beli atas PO")
@@ -370,21 +375,49 @@ async def _finalize_supplier_return_financials(ret: Dict[str, Any], actor: str, 
         refund_account_id = (await _cl.periksa_rekening(
             entity_id, refund_account_id or ret.get("refund_account_id") or "", _cl.cash_type_for(_acc)))["account_id"]
 
+    # GN-07 — klaim retur sebelum roll dikurangi: dua finalisasi bersamaan → satu 409, bukan dua konsumsi. G7-T2 — kuncinya
+    # dipegang sampai jurnal dan kasnya tercatat, dan menyimpan isiannya: server yang mati di tengah diteruskan.
+    from services import atomic_claim as _saga
+    from services import niat as _niat
+    kunci = await _saga.claim("purchase_returns", return_id, "purchase_return_finalize_stock", actor=actor, precondition={
+        "status": ret.get("status"), "stock_adjusted": True if ret.get("stock_adjusted") else {"$ne": True}}, niat={
+        "actor": actor, "notes": notes, "outcome": outcome, "refund_account_code": refund_account_code,
+        "refund_account_id": refund_account_id})
+    await _niat.jalankan("purchase_returns", kunci, _tuntaskan_finalisasi)
+    return safe_doc(await db.purchase_returns.find_one({"id": return_id}, {"_id": 0}))
+
+
+async def lanjutkan(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Any:
+    """G7-T2 — retur beli yang servernya mati di tengah: setujui, kirim, barang kembali, dan batalkan."""
+    from services import niat as _niat
+    aksi = doc["saga_lock"]["action"]
+    return await _niat.teruskan("purchase_returns", doc, aksi, {
+        "purchase_return_finalize_stock": _tuntaskan_finalisasi, "purchase_return_ship_to_supplier": _tuntaskan_kirim,
+        "purchase_return_partial_goods_back": _tuntaskan_kembali, "purchase_return_goods_back": _tuntaskan_kembali,
+        "purchase_return_reverse": _tuntaskan_batal}[aksi])
+
+
+async def _tuntaskan_finalisasi(ret: Dict[str, Any], n: Dict[str, Any]) -> None:
+    """Semua tulisan finalisasi, di bawah kunci `ret`; tiap langkah aman diulang. Jurnal atau penyelesaian yang ditolak sesudah stoknya
+    tercatat melepas kuncinya (IX-17: returnya disetujui ulang untuk melanjutkan)."""
+    from services import gl_service as _glp
+    from services import niat as _niat
+    return_id, now, warehouse_id, entity_id = ret["id"], now_iso(), ret["warehouse_id"], ret["entity_id"]
+    actor, notes, outcome = n["actor"], n["notes"], n["outcome"]
+    refund_account_code, refund_account_id = n["refund_account_code"], n["refund_account_id"]
     if not ret.get("stock_adjusted"):
-        # GN-07 — klaim retur sebelum roll dikurangi: dua finalisasi bersamaan → satu 409, bukan dua konsumsi.
-        from services import atomic_claim as _saga
-        await _saga.claim("purchase_returns", return_id, "purchase_return_finalize_stock",
-                          precondition={"stock_adjusted": {"$ne": True}}, actor=actor)
         segments, effects = set(), []
         try:
-            for item in ret.get("items", []):
+            lama = await _sudah_keluar(ret)
+            for baris, item in enumerate(ret.get("items", [])):
                 if float(item.get("quantity", 0)) <= 0:
                     continue
-                effects += await _consume_return_rolls(item, warehouse_id, entity_id, ret)
-        except ValueError:
+                effects += await _consume_return_rolls(item, warehouse_id, entity_id, ret, baris=baris,
+                                                       lama=[e for e in lama if e["baris"] == baris])
+        except ValueError as exc:
             await _undo_return_effects(effects, ret)
-            await _saga.release("purchase_returns", return_id)
-            raise
+            await _saldo_produk(ret)
+            raise _niat.belum_berubah(exc)
         for e in effects:
             segments.add((e["product_id"], e["warehouse_id"], entity_id))
         for (pid, wid, eid) in segments:
@@ -425,7 +458,6 @@ async def _finalize_supplier_return_financials(ret: Dict[str, Any], actor: str, 
     elif not await _prds.transition(return_id, "approve", "approved", actor_name=actor, note=notes,
                                     frm=["draft", "pending_approval"], set_fields=_approved_set):
         raise ValueError("Retur baru saja berubah oleh pengguna lain — muat ulang.")
-    await db.purchase_returns.update_one({"id": return_id}, {"$unset": {"saga_lock": ""}})
     if remedy:
         # FIX-6 (keputusan pemilik 10 Nov, D2) — tolak QC + retur: efek AP & PO pilihan per kasus. Jurnalnya TIDAK di sini
         # (R0): lewat satu pintu `post_purchase_return` di bawah dengan `ap_basis` di atas.
@@ -436,8 +468,9 @@ async def _finalize_supplier_return_financials(ret: Dict[str, Any], actor: str, 
         except Exception as exc:  # noqa: BLE001 — terlihat & bisa dilanjutkan (IX-17: setujui ulang)
             await db.purchase_returns.update_one({"id": return_id}, {"$set": {
                 "gl_status": "failed", "gl_error": str(exc)[:300], "updated_at": now_iso()}})
-            raise ValueError(f"Retur tercatat, tetapi penyelesaian '{(fresh.get('remedy') or {}).get('label', '')}' "
-                             f"gagal: {exc}. Setujui ulang untuk melanjutkan.")
+            raise _niat.belum_berubah(ValueError(
+                f"Retur tercatat, tetapi penyelesaian '{(fresh.get('remedy') or {}).get('label', '')}' "
+                f"gagal: {exc}. Setujui ulang untuk melanjutkan."))
         await db.purchase_returns.update_one({"id": return_id}, {"$set": {"remedy_result": res}})
 
     is_refund = (outcome or "").lower() == prs.OUTCOME_REFUND
@@ -447,16 +480,12 @@ async def _finalize_supplier_return_financials(ret: Dict[str, Any], actor: str, 
     # ap_credit → kurangi hutang (AP) pada PO terkait. refund → AP tak berubah (supplier bayar tunai).
     # R0 — retur ber-pilihan FIX-6: AP sudah diurus `apply_on_approve` (ganti barang = tagihan tetap, D2).
     if ret.get("po_id") and not is_refund and not ret.get("ap_adjusted") and not remedy:
+        # KN-B20 — basis hutang PO termasuk PPN (grand_total), maka nilai retur yang
+        # dikurangkan juga termasuk PPN-nya; dulu PO yang diretur penuh menyisakan
+        # hutang sebesar PPN selamanya.
+        from services.purchase_return_remedy import hutang_po_sekali
+        await hutang_po_sekali(ret["po_id"], f"{return_id}:hutang", gross_value)
         await db.purchase_returns.update_one({"id": return_id}, {"$set": {"ap_adjusted": True}})
-        await db.purchase_orders.update_one(
-            {"id": ret["po_id"]},
-            # KN-B20 — basis hutang PO termasuk PPN (grand_total), maka nilai retur yang
-            # dikurangkan juga termasuk PPN-nya; dulu PO yang diretur penuh menyisakan
-            # hutang sebesar PPN selamanya.
-            {"$inc": {"returned_amount": gross_value},
-             "$set": {"updated_at": now}})
-        from routers.purchase_orders import recompute_po_payment_status
-        await recompute_po_payment_status(ret["po_id"])
 
     # R5.3 (PRET-GL) — pemisahan GL by outcome:
     #   ap_credit → Dr Hutang/GR-IR / Cr Persediaan [+ reversal PPN]  (potong AP via Nota Debit)
@@ -479,7 +508,8 @@ async def _finalize_supplier_return_financials(ret: Dict[str, Any], actor: str, 
     except Exception as exc:  # noqa: BLE001
         await db.purchase_returns.update_one({"id": return_id}, {"$set": {
             "gl_status": "failed", "gl_error": str(exc)[:300], "updated_at": now_iso()}})
-        raise ValueError(f"Stok/AP retur tercatat, tetapi jurnal gagal: {exc}. Setujui ulang untuk melanjutkan posting.")
+        raise _niat.belum_berubah(ValueError(
+            f"Stok/AP retur tercatat, tetapi jurnal gagal: {exc}. Setujui ulang untuk melanjutkan posting."))
     posted = je or await db.journal_entries.find_one(
         {"source_type": "purchase_return", "source_id": return_id, "status": {"$ne": "void"}}, {"_id": 0, "id": 1})
     await db.purchase_returns.update_one({"id": return_id}, {"$set": {
@@ -495,7 +525,7 @@ async def _finalize_supplier_return_financials(ret: Dict[str, Any], actor: str, 
                 category="Refund Retur Beli (Supplier)",
                 description=f"Refund tunai supplier — retur beli {debit_note} ({fresh.get('supplier_name', '')})",
                 entity_id=entity_id, ref_type="purchase_return", ref_id=return_id,
-                journal_entry_id=(je or {}).get("id", ""), created_by=actor, account_id=refund_account_id)
+                journal_entry_id=(posted or {}).get("id", ""), created_by=actor, account_id=refund_account_id)
             if ctxn:
                 await db.purchase_returns.update_one({"id": return_id}, {"$set": {
                     "cash_txn_id": ctxn.get("id"), "cash_txn_number": ctxn.get("number"),
@@ -505,8 +535,13 @@ async def _finalize_supplier_return_financials(ret: Dict[str, Any], actor: str, 
             import logging
             logging.getLogger("cash.refund").exception(
                 "Gagal catat kas refund retur beli %s: %s", return_id, e)
-    fresh = await db.purchase_returns.find_one({"id": return_id}, {"_id": 0})
-    return safe_doc(fresh)
+
+
+async def _saldo_produk(ret: Dict[str, Any]) -> None:
+    """Saldo semua gudang untuk barang retur ini dihitung ulang dari rollnya (sesudah pengeluaran yang diurungkan)."""
+    async for b in db.inventory_balances.find({"product_id": {"$in": [i.get("product_id") for i in ret.get("items") or []]},
+                                               "owner_entity_id": ret["entity_id"]}, {"_id": 0, "product_id": 1, "warehouse_id": 1}):
+        await rebuild_balance(b["product_id"], b["warehouse_id"], ret["entity_id"])
 
 
 async def _record_book_value_posting(ret: Dict[str, Any], gross_value: float) -> None:
@@ -577,10 +612,17 @@ async def ship_to_supplier(return_id: str, actor: str, notes: str = "",
     kirim = _isian_kirim(ship_method, carrier, tracking_no, ship_date)
     # INV-ATOMIC-01 — klaim retur beli (belum SHIPPED) sebelum roll dikarantina/balance ditulis.
     from services import atomic_claim as _saga
-    await _saga.claim("purchase_returns", return_id, "purchase_return_ship_to_supplier",
-                      precondition={"supplier_status": {"$ne": prs.SHIPPED}}, actor=actor)
+    from services import niat as _niat
+    kunci = await _saga.claim("purchase_returns", return_id, "purchase_return_ship_to_supplier", actor=actor,
+                              precondition={"supplier_status": {"$ne": prs.SHIPPED}},
+                              niat={"actor": actor, "notes": (notes or "").strip(), "kirim": kirim})
+    await _niat.jalankan("purchase_returns", kunci, _tuntaskan_kirim)
+    return safe_doc(await db.purchase_returns.find_one({"id": return_id}, {"_id": 0}))
 
-    now = now_iso()
+
+async def _tuntaskan_kirim(ret: Dict[str, Any], n: Dict[str, Any]) -> None:
+    from services import atomic_claim as _saga
+    return_id, actor, kirim, now = ret["id"], n["actor"], n["kirim"], now_iso()
     segments = set()
     for item in ret.get("items", []):
         for rid in (item.get("roll_ids") or []):
@@ -596,6 +638,8 @@ async def ship_to_supplier(return_id: str, actor: str, notes: str = "",
                         extra_set={"supplier_return_ref": {"type": "purchase_return", "id": return_id}},
                         rebuild=False):   # saldo segmen dibangun ulang di bawah
                     segments.add((roll.get("product_id"), roll.get("warehouse_id"), roll.get("owner_entity_id")))
+            elif (roll.get("supplier_return_ref") or {}).get("id") == return_id:   # G7-T2 — dikunci percobaan yang servernya mati
+                segments.add((roll.get("product_id"), roll.get("warehouse_id"), roll.get("owner_entity_id")))
     for (pid, wid, eid) in segments:
         if pid and wid and eid:
             await rebuild_balance(pid, wid, eid)
@@ -604,8 +648,7 @@ async def ship_to_supplier(return_id: str, actor: str, notes: str = "",
     claim_check = await _claim_window_check(ret, ret.get("submitted_at") or ret.get("created_at") or now)
     await db.purchase_returns.update_one({"id": return_id}, _saga.finish_set({
         "supplier_status": prs.SHIPPED, "shipped_at": now, "shipped_by": actor, "claim_window_check": claim_check,
-        "ship_notes": (notes or "").strip(), **kirim, "updated_at": now}))
-    return safe_doc(await db.purchase_returns.find_one({"id": return_id}, {"_id": 0}))
+        "ship_notes": n["notes"], **kirim, "updated_at": now}))
 
 
 async def supplier_accept(return_id: str, actor: str, outcome: str = prs.OUTCOME_AP_CREDIT,
@@ -722,33 +765,54 @@ async def supplier_rejected_goods_back(return_id: str, actor: str, regrade: List
     if not pending:
         raise ValueError("Tidak ada roll tolakan supplier yang menunggu barang kembali.")
     grade_by_roll = await _grade_kembali(regrade, [e["roll_id"] for e in pending])
+    return await _barang_kembali(ret, "purchase_return_partial_goods_back", [e["roll_id"] for e in pending], grade_by_roll, actor,
+                                 {"supplier_rejected_rolls": {"$elemMatch": {"goods_back_at": ""}}}, warehouse_id=warehouse_id,
+                                 notes=notes, pelaku=pelaku)
+
+
+async def _barang_kembali(ret: Dict[str, Any], aksi: str, barang: List[str], mutu: Dict[str, str], actor: str, syarat: Dict[str, Any], *,
+                          warehouse_id: str, notes: str, pelaku: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Kunci bersama "barang kembali" (semua atau yang ditolak pemasok sebagian). Gudang dan mutu asal tiap roll ikut tersimpan:
+    pelanjutnya (G7-T2) tahu asalnya walau rollnya sudah pindah."""
     from services import atomic_claim as _saga
-    await _saga.claim("purchase_returns", return_id, "purchase_return_partial_goods_back",
-                      precondition={"supplier_rejected_rolls": {"$elemMatch": {"goods_back_at": ""}}}, actor=actor)
-    now = now_iso()
-    segments: set = set()
+    from services import niat as _niat
+    asal = {r["id"]: {"gudang": r.get("warehouse_id") or "", "mutu": r.get("grade") or "A"} async for r in db.inventory_rolls.find(
+        {"id": {"$in": barang}}, {"_id": 0, "id": 1, "warehouse_id": 1, "grade": 1})}
+    kunci = await _saga.claim("purchase_returns", ret["id"], aksi, precondition=syarat, actor=actor, niat={
+        "perbuatan": new_id("kb"), "actor": actor, "barang": barang, "mutu": mutu, "asal": asal, "gudang": warehouse_id, "notes": notes,
+        "pelaku": {k: (pelaku or {"name": actor}).get(k) for k in ("id", "name", "role") if (pelaku or {"name": actor}).get(k)}})
+    await _niat.jalankan("purchase_returns", kunci, _tuntaskan_kembali)
+    return safe_doc(await db.purchase_returns.find_one({"id": ret["id"]}, {"_id": 0}))
+
+
+async def _tuntaskan_kembali(ret: Dict[str, Any], n: Dict[str, Any]) -> None:
+    from services import atomic_claim as _saga
+    kunci, now, actor, segments = ret["saga_lock"], now_iso(), n["actor"], set()
+    sebagian = kunci["action"] == "purchase_return_partial_goods_back"
     regraded = 0
-    for e in pending:
-        regraded += await _roll_back_to_stock(ret, e["roll_id"], warehouse_id, grade_by_roll.get(e["roll_id"]),
-                                              now, segments, label="Barang kembali (ditolak supplier sebagian)",
-                                              pelaku=pelaku or {"name": actor})
+    for rid in n["barang"]:
+        regraded += await _roll_back_to_stock(
+            ret, rid, n["gudang"], n["mutu"].get(rid), now, segments, asal=n["asal"].get(rid) or {}, pelaku=n["pelaku"],
+            sejak=kunci.get("sejak") or kunci["started_at"], perbuatan=n["perbuatan"],
+            label="Barang kembali (ditolak supplier sebagian)" if sebagian else "Barang kembali (supplier tolak)")
     for (pid, wid, eid) in segments:
         if pid and wid and eid:
             await rebuild_balance(pid, wid, eid)
-    done = {e["roll_id"] for e in pending}
-    rows = [{**e, "goods_back_at": now, "goods_back_by": actor} if e.get("roll_id") in done else e
-            for e in ret.get("supplier_rejected_rolls") or []]
-    await db.purchase_returns.update_one({"id": return_id}, _saga.finish_set({
-        "supplier_rejected_rolls": rows, "partial_goods_back_at": now, "partial_goods_back_by": actor,
-        "partial_goods_back_notes": notes,
-        "goods_back_regraded": int(ret.get("goods_back_regraded") or 0) + regraded, "updated_at": now}))
     await hak_roll.sesudah_fakta({"product_id": pid, "owner_entity_id": eid} for pid, _, eid in segments)
-    return safe_doc(await db.purchase_returns.find_one({"id": return_id}, {"_id": 0}))
+    if sebagian:
+        rows = [{**e, "goods_back_at": now, "goods_back_by": actor} if e.get("roll_id") in n["barang"] else e
+                for e in ret.get("supplier_rejected_rolls") or []]
+        akhir = {"supplier_rejected_rolls": rows, "partial_goods_back_at": now, "partial_goods_back_by": actor,
+                 "partial_goods_back_notes": n["notes"], "goods_back_regraded": int(ret.get("goods_back_regraded") or 0) + regraded}
+    else:
+        akhir = {"supplier_status": prs.GOODS_BACK, "goods_back_at": now, "goods_back_by": actor, "goods_back_notes": n["notes"],
+                 "goods_back_regraded": regraded}
+    await db.purchase_returns.update_one({"id": ret["id"]}, _saga.finish_set({**akhir, "updated_at": now}))
 
 
 async def _roll_back_to_stock(ret: Dict[str, Any], rid: str, warehouse_id: str, new_grade: Optional[str],
-                              now: str, segments: set, label: str = "Barang kembali (supplier tolak)",
-                              pelaku: Optional[Dict[str, Any]] = None) -> int:
+                              now: str, segments: set, *, label: str, pelaku: Dict[str, Any], asal: Dict[str, Any], sejak: str,
+                              perbuatan: str) -> int:
     """Satu roll retur supplier kembali tersedia di gudang KN (+regrade) + catatan mutasi. Return 1 bila di-regrade.
 
     SSOT-15 — grade diganti lewat pintu grade (`grade_service.set_roll_grade`, sesudah roll tersedia): riwayat grade dan
@@ -759,21 +823,24 @@ async def _roll_back_to_stock(ret: Dict[str, Any], rid: str, warehouse_id: str, 
     roll = await db.inventory_rolls.find_one({"id": rid}, {"_id": 0})
     if not roll:
         return 0
-    dest_wh = warehouse_id or roll.get("warehouse_id")
+    dari_wh = asal.get("gudang") or roll.get("warehouse_id")
+    dest_wh = warehouse_id or dari_wh
     upd = {"status": "available", "warehouse_id": dest_wh, "supplier_return_ref": None, "updated_at": now}
     regraded = 0
-    if new_grade and new_grade != (roll.get("grade") or "A"):
-        upd["regraded_from"] = roll.get("grade") or "A"
+    if new_grade and new_grade != (asal.get("mutu") or "A"):
+        upd["regraded_from"] = asal.get("mutu") or "A"
         regraded = 1
     # FIX-10 — CAS status seperti dibaca (dulu `{id}` saja) + jejak status roll; saldo oleh pemanggil (segments).
-    if not await _rs.transition(rid, "available", from_=roll.get("status") or "", action="purchase_return_goods_back",
+    if not _rs.sudah(roll, "purchase_return_goods_back", ret["id"], sejak) and not await _rs.transition(
+                                rid, "available", from_=roll.get("status") or "", action="purchase_return_goods_back",
                                 reason=f"{label} {ret.get('number', '')}".strip(),
                                 ref={"type": "purchase_return", "id": ret["id"], "no": ret.get("number", "")},
                                 extra_set={k: v for k, v in upd.items() if k not in ("status", "updated_at")},
                                 rebuild=False):
         return 0
-    await db.inventory_movements.insert_one({
-        "id": new_id("mov"), "product_id": roll.get("product_id", ""),
+    from services.return_intake_service import catat_mutasi, id_tetap
+    await catat_mutasi({
+        "product_id": roll.get("product_id", ""),
         "warehouse_id": dest_wh, "owner_entity_id": roll.get("owner_entity_id", ""),
         "type": "goods_back", "movement_type": "goods_back", "direction": "in",
         "quantity": float(roll.get("length_remaining", 0) or 0), "unit": roll.get("unit", "meter"),
@@ -782,26 +849,27 @@ async def _roll_back_to_stock(ret: Dict[str, Any], rid: str, warehouse_id: str, 
         "qty_rolls": 1, "ref_type": "purchase_return", "ref_id": ret["id"],
         "source_document": ret["number"],
         "notes": f"{label} {ret['number']}" + (f" · regrade {upd.get('regraded_from')}→{new_grade}" if regraded else ""),
-        "timestamp": now})
-    if roll.get("warehouse_id") and roll.get("warehouse_id") != dest_wh:
+        "timestamp": now}, (perbuatan, rid, "kembali"))
+    if dari_wh and dari_wh != dest_wh:
         from services.movement_service import record_movement
         qty = float(roll.get("length_remaining", 0) or 0)
-        for jenis, wh, q in (("transfer_out", roll["warehouse_id"], -qty), ("transfer_in", dest_wh, qty)):
+        for jenis, wh, q in (("transfer_out", dari_wh, -qty), ("transfer_in", dest_wh, qty)):
             await record_movement(product_id=roll.get("product_id", ""), warehouse_id=wh,
                                   owner_entity_id=roll.get("owner_entity_id", ""), movement_type=jenis, quantity=q,
                                   unit=roll.get("unit", "meter"), roll_id=rid, lot=roll.get("lot", ""),
                                   lot_id=roll.get("lot_id") or "", source_document=ret["number"],
-                                  from_warehouse_id=roll["warehouse_id"], to_warehouse_id=dest_wh,
+                                  from_warehouse_id=dari_wh, to_warehouse_id=dest_wh,
+                                  movement_id=id_tetap("mov", perbuatan, rid, jenis),
                                   extra={"ref_type": "purchase_return", "ref_id": ret["id"],
                                          "notes": f"{label} {ret['number']} — kembali ke gudang lain"})
     segments.add((roll.get("product_id"), dest_wh, roll.get("owner_entity_id")))
     # KN-B13 — gudang ASAL juga di-rebuild; dulu hanya tujuan → kuantitas karantina
     # hantu tertinggal selamanya di gudang asal.
-    if roll.get("warehouse_id") and roll.get("warehouse_id") != dest_wh:
-        segments.add((roll.get("product_id"), roll.get("warehouse_id"), roll.get("owner_entity_id")))
+    if dari_wh and dari_wh != dest_wh:
+        segments.add((roll.get("product_id"), dari_wh, roll.get("owner_entity_id")))
     if regraded:
         from services import grade_service
-        await grade_service.set_roll_grade(rid, new_grade, source="supplier_return", actor=pelaku,
+        await grade_service.set_roll_grade(rid, new_grade, source="supplier_return", actor=pelaku, sejak=sejak,
                                            reason=f"{label} {ret.get('number', '')}".strip())
     return regraded
 
@@ -834,26 +902,9 @@ async def goods_back(return_id: str, actor: str, regrade: List[Dict[str, Any]] =
     grade_by_roll = await _grade_kembali(regrade, [r for it in ret.get("items", []) for r in it.get("roll_ids") or []])
     # INV-ATOMIC-01 — klaim retur beli (supplier_status belum GOODS_BACK) sebelum roll/mutasi ditulis:
     # dua "barang kembali" bersamaan tidak boleh menulis mutasi masuk ganda.
-    from services import atomic_claim as _saga
-    await _saga.claim("purchase_returns", return_id, "purchase_return_goods_back",
-                      precondition={"supplier_status": ret.get("supplier_status")}, actor=actor)
-
-    now = now_iso()
-    segments = set()
-    regraded = 0
-    for item in ret.get("items", []):
-        for rid in (item.get("roll_ids") or []):
-            regraded += await _roll_back_to_stock(ret, rid, warehouse_id, grade_by_roll.get(rid), now, segments,
-                                                  pelaku=pelaku or {"name": actor})
-    for (pid, wid, eid) in segments:
-        if pid and wid and eid:
-            await rebuild_balance(pid, wid, eid)
-
-    await db.purchase_returns.update_one({"id": return_id}, _saga.finish_set({
-        "supplier_status": prs.GOODS_BACK, "goods_back_at": now, "goods_back_by": actor,
-        "goods_back_notes": notes, "goods_back_regraded": regraded, "updated_at": now}))
-    await hak_roll.sesudah_fakta({"product_id": pid, "owner_entity_id": eid} for pid, _, eid in segments)
-    return safe_doc(await db.purchase_returns.find_one({"id": return_id}, {"_id": 0}))
+    return await _barang_kembali(ret, "purchase_return_goods_back", [r for it in ret.get("items", []) for r in it.get("roll_ids") or []],
+                                 grade_by_roll, actor, {"supplier_status": ret.get("supplier_status")}, warehouse_id=warehouse_id,
+                                 notes=notes, pelaku=pelaku)
 
 
 async def delete_purchase_return(return_id: str, *, boleh: Tuple[str, ...] = ("draft",)) -> Dict[str, Any]:
@@ -969,13 +1020,28 @@ async def create_from_sales_return(sales_return_id: str, actor: str,
     # INV-ATOMIC-01 — klaim retur jual (belum tertaut retur beli) SESUDAH validasi, sebelum
     # retur beli lahir; dua klik → satu 409, bukan dua retur beli dari satu retur jual.
     from services import atomic_claim as _saga
-    await _saga.claim("sales_returns", sales_return_id, "sales_return_create_purchase_return",
-                      precondition={"linked_purchase_return_id": {"$in": [None, ""]}}, actor=actor)
+    from services import niat as _niat
+    kunci = await _saga.claim("sales_returns", sales_return_id, "sales_return_create_purchase_return", actor=actor,
+                              precondition={"linked_purchase_return_id": {"$in": [None, ""]}},
+                              niat={"actor": actor, "isian": [{"id": new_id("pret"), **p.model_dump()} for p in payloads]})
+    return await _niat.jalankan("sales_returns", kunci, _terbitkan_dari_retur_jual)
+
+
+async def lanjutkan_dari_retur_jual(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Any:
+    from services import niat as _niat
+    return await _niat.teruskan("sales_returns", doc, "sales_return_create_purchase_return", _terbitkan_dari_retur_jual)
+
+
+async def _terbitkan_dari_retur_jual(sr: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
+    from schemas_purchasing import PurchaseReturnCreate
+    from services import atomic_claim as _saga
+    from services import niat as _niat
+    sales_return_id, actor = sr["id"], n["actor"]
     created: List[Dict[str, Any]] = []
     failure: Exception = None
-    for p in payloads:
+    for p in n["isian"]:
         try:
-            pr = await create_purchase_return(p, created_by=actor)
+            pr = await create_purchase_return(PurchaseReturnCreate(**p), created_by=actor, doc_id=p["id"])
         except Exception as e:  # noqa: BLE001
             failure = e
             break
@@ -984,8 +1050,7 @@ async def create_from_sales_return(sales_return_id: str, actor: str,
         pr["origin_sales_return_number"] = sr.get("number", "")
         created.append(pr)
     if not created:
-        await _saga.release("sales_returns", sales_return_id)   # retur beli belum lahir → aman
-        raise failure
+        raise _niat.belum_berubah(failure)   # retur beli belum lahir → kuncinya lepas
 
     links = [{"id": p["id"], "number": p["number"], "supplier_id": p.get("supplier_id", ""),
               "supplier_name": p.get("supplier_name", ""), "po_id": p.get("po_id", ""),
@@ -1023,13 +1088,52 @@ RETURNABLE_STATUSES = ["available", "quarantine"]
 _FREE_LEN = {"$subtract": ["$length_remaining", {"$ifNull": ["$length_reserved", 0]}]}
 
 
-async def _consume_return_rolls(item: Dict[str, Any], warehouse_id: str, owner: str,
-                                ret: Dict[str, Any]) -> List[Dict[str, Any]]:
+async def _efek_keluar(roll: Dict[str, Any], ret: Dict[str, Any]) -> Dict[str, Any]:
+    """Satu roll (atau potongan) yang sudah berstatus dikembalikan untuk retur ini: mutasinya (sekali) dan keterangan untuk
+    mengurungkannya. Dibaca dari rollnya sendiri, jadi berlaku juga untuk yang keluar sebelum server mati (G7-T2)."""
+    from services.return_intake_service import catat_mutasi
+    ref, take = roll["returned_ref"], round(float(roll["length_remaining"]), 2)
+    induk = ref.get("induk") or None
+    mov_id = await catat_mutasi({
+        "product_id": roll["product_id"], "warehouse_id": roll.get("warehouse_id", ""),
+        "owner_entity_id": roll["owner_entity_id"], "type": "return_out", "movement_type": "return_out",
+        "direction": "out", "quantity": -take, "unit": roll.get("unit", "meter"),
+        "roll_id": roll["id"], "parent_roll_id": induk, "qty_rolls": 1,
+        "ref_type": "purchase_return", "ref_id": ret["id"], "source_document": ret["number"],
+        "lot": roll.get("lot", ""),
+        "notes": (f"Retur beli {ret['number']} (roll {ref.get('induk_no') if induk else roll.get('roll_no', '')}"
+                  f"{' → potongan' if induk else ''}) → {ret.get('supplier_name', '')}"),
+        "timestamp": now_iso()}, (ret["id"], roll["id"], "keluar"))
+    # PK-27 (IV-06) — biaya roll yang keluar (nilai buku), dipakai jurnal retur beli.
+    uc = float(roll.get("unit_cost") or roll.get("base_unit_cost") or 0)
+    return {"roll_id": roll["id"], "parent_roll_id": induk, "qty": take, "movement_id": mov_id, "baris": ref.get("baris", 0),
+            "prev_status": roll.get("returned_from_status") or "available", "product_id": roll["product_id"],
+            "warehouse_id": roll.get("warehouse_id", ""), "unit_cost": uc, "value_sen": to_cents(take * uc)}
+
+
+async def _sudah_keluar(ret: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """G7-T2 — roll yang sudah dikeluarkan percobaan sebelumnya yang servernya mati: dipakai lagi, bukan mengeluarkan roll lain."""
+    from services.roll_service import lanjutkan_belah
+    await lanjutkan_belah(ret["id"])
+    out = []
+    for r in await db.inventory_rolls.find({"returned_ref.type": "purchase_return", "returned_ref.id": ret["id"],
+                                            "status": RETURNED_STATUS}, {"_id": 0}).to_list(10000):
+        induk = r["returned_ref"].get("induk")
+        if induk and await db.inventory_rolls.find_one({"id": induk, "potongan_diurungkan": r["id"]}, {"_id": 1}):
+            await db.inventory_rolls.delete_one({"id": r["id"], "status": RETURNED_STATUS})   # panjangnya sudah kembali ke induk
+            continue
+        out.append(await _efek_keluar(r, ret))
+    return out
+
+
+async def _consume_return_rolls(item: Dict[str, Any], warehouse_id: str, owner: str, ret: Dict[str, Any], *, baris: int = 0,
+                                lama: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
     """GN-07 — satu jalur konsumsi retur beli: owner/produk/status divalidasi, qty dikonversi ke satuan
     dasar, CAS per roll atas panjang BEBAS. Penuh → roll itu returned_supplier; sebagian → potongan
     retur menjadi roll ANAK (identitas fisik sendiri), induk berkurang. applied ≠ requested → ValueError.
     G5-B — retur per jumlah memakai yang belum dijanjikan ke pesanan dulu; baru kalau kurang memakai yang sudah dijanjikan (barang
-    cacat tetap boleh dikembalikan). Janjinya dihitung ulang pemanggil sesudah semua barisnya selesai."""
+    cacat tetap boleh dikembalikan). Janjinya dihitung ulang pemanggil sesudah semua barisnya selesai.
+    `lama` = efek baris ini yang sudah terjadi (`_sudah_keluar`): hanya kekurangannya yang diambil."""
     from services.roll_service import insert_child_roll, to_base_qty
     prod = await db.products.find_one({"id": item["product_id"]}, {"_id": 0}) or {}
     need = round(await to_base_qty(prod, float(item["quantity"]), item.get("unit")), 2)
@@ -1049,8 +1153,9 @@ async def _consume_return_rolls(item: Dict[str, Any], warehouse_id: str, owner: 
     else:
         q = {**base_q, "warehouse_id": warehouse_id, "status": "available"}
         sort_key = lambda r: (r.get("created_at", ""), float(r.get("length_remaining", 0)))  # noqa: E731
-    ref = {"type": "purchase_return", "id": ret["id"]}
-    applied, effects = 0.0, []
+    ref = {"type": "purchase_return", "id": ret["id"], "baris": baris}
+    effects = list(lama or [])
+    applied = round(sum(e["qty"] for e in effects), 2)
     hak = await hak_roll.hitung([item["product_id"]], owner) if not roll_ids else hak_roll.Hak()
     for _attempt in range(4):
         rolls = sorted(await db.inventory_rolls.find(q, {"_id": 0}).to_list(10000), key=sort_key)
@@ -1070,14 +1175,15 @@ async def _consume_return_rolls(item: Dict[str, Any], warehouse_id: str, owner: 
                     extra_filter={**{k: v for k, v in q.items() if k not in ("id", "status")},
                                   "length_remaining": r["length_remaining"], "length_reserved": {"$not": {"$gt": 0}}},
                     extra_set={"returned_ref": ref, "returned_from_status": r["status"]}, rebuild=False,
-                    return_doc=True, projection={"_id": 0, "id": 1})   # saldo dibangun ulang pemanggil
+                    return_doc=True, projection={"_id": 0})   # saldo dibangun ulang pemanggil
                 if not won:
                     continue
-                take, piece_id, parent_id = round(rlen, 2), r["id"], None
+                keluar = won
             else:
                 from services.roll_service import tanda_belah
                 child = {**r, "id": new_id("roll"), "length_initial": take, "length_remaining": take,
-                         "status": RETURNED_STATUS, "returned_ref": ref, "returned_from_status": r["status"],
+                         "status": RETURNED_STATUS, "returned_from_status": r["status"],
+                         "returned_ref": {**ref, "induk": r["id"], "induk_no": r.get("roll_no", "")},
                          "is_remnant": False, "created_at": now_iso(), "updated_at": now_iso()}
                 won = await db.inventory_rolls.find_one_and_update(
                     {**q, "id": r["id"], "status": r["status"], "$expr": {"$gte": [_FREE_LEN, take - 0.001]}},
@@ -1088,26 +1194,9 @@ async def _consume_return_rolls(item: Dict[str, Any], warehouse_id: str, owner: 
                                "updated_at": now_iso()}}], projection={"_id": 0, "id": 1})
                 if not won:
                     continue
-                child = await insert_child_roll(child, r)
-                piece_id, parent_id = child["id"], r["id"]
-            mov_id = new_id("mov")
-            await db.inventory_movements.insert_one({
-                "id": mov_id, "product_id": r["product_id"], "warehouse_id": r.get("warehouse_id", ""),
-                "owner_entity_id": owner, "type": "return_out", "movement_type": "return_out",
-                "direction": "out", "quantity": -take, "unit": r.get("unit", "meter"),
-                "roll_id": piece_id, "parent_roll_id": parent_id, "qty_rolls": 1,
-                "ref_type": "purchase_return", "ref_id": ret["id"], "source_document": ret["number"],
-                "lot": r.get("lot", ""),
-                "notes": (f"Retur beli {ret['number']} (roll {r.get('roll_no', '')}"
-                          f"{' → potongan' if parent_id else ''}) → {ret.get('supplier_name', '')}"),
-                "timestamp": now_iso()})
-            # PK-27 (IV-06) — biaya roll yang keluar (nilai buku), dipakai jurnal retur beli.
-            uc = float(r.get("unit_cost") or r.get("base_unit_cost") or 0)
-            effects.append({"roll_id": piece_id, "parent_roll_id": parent_id, "qty": take, "movement_id": mov_id,
-                            "prev_status": r["status"], "product_id": r["product_id"],
-                            "warehouse_id": r.get("warehouse_id", ""),
-                            "unit_cost": uc, "value_sen": to_cents(take * uc)})
-            applied = round(applied + take, 2)
+                keluar = await insert_child_roll(child, r)
+            effects.append(await _efek_keluar(keluar, ret))
+            applied = round(applied + effects[-1]["qty"], 2)
         if need - applied <= 0.01:
             break
     if abs(need - applied) > 0.01:
@@ -1144,23 +1233,33 @@ async def janji_terdampak(ret: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 async def _undo_return_effects(effects: List[Dict[str, Any]], ret: Dict[str, Any]) -> None:
     """Balik HANYA kontribusi retur ini (finalisasi belum terjadi): roll penuh dipulihkan statusnya,
-    potongan anak dihapus dan panjangnya dikembalikan ke induk ($inc)."""
+    potongan anak dihapus dan panjangnya dikembalikan ke induk ($inc). G7-T2 — mutasinya dihapus dulu dan induknya mencatat potongan
+    yang dikembalikan: mati di sela mana pun, `_sudah_keluar` membacanya kembali tanpa kehilangan atau menggandakan panjang."""
     for e in effects:
+        await db.inventory_movements.delete_one({"id": e["movement_id"]})
         if e["parent_roll_id"]:
-            gone = await db.inventory_rolls.delete_one({"id": e["roll_id"], "status": RETURNED_STATUS})
-            if gone.deleted_count:
-                await db.inventory_rolls.update_one({"id": e["parent_roll_id"]}, {
-                    "$inc": {"length_remaining": e["qty"], "length_initial": e["qty"]},
-                    "$set": {"updated_at": now_iso()}})
+            anak = await db.inventory_rolls.find_one({"id": e["roll_id"], "status": RETURNED_STATUS}, {"_id": 0})
+            if anak:
+                await _kembalikan_ke_induk(e["parent_roll_id"], anak)
+                await db.inventory_rolls.delete_one({"id": e["roll_id"], "status": RETURNED_STATUS})
         else:
             await _rs.transition(e["roll_id"], e["prev_status"], from_=RETURNED_STATUS, action="purchase_return_undo",
                                  reason="retur beli batal di tengah — status asal dipulihkan",
                                  ref={"type": "purchase_return", "id": ret["id"], "no": ret.get("number", "")},
                                  extra_filter={"returned_ref.id": ret["id"]}, extra_set={"returned_ref": None},
                                  rebuild=False)   # saldo di bawah
-        await db.inventory_movements.delete_one({"id": e["movement_id"]})
     for seg in {(e["product_id"], e["warehouse_id"]) for e in effects}:
         await rebuild_balance(seg[0], seg[1], ret.get("entity_id", ""))
+
+
+async def _kembalikan_ke_induk(induk_id: str, anak: Dict[str, Any]) -> None:
+    """Panjang (dan taksiran berat) potongan kembali ke induknya, sekali per potongan."""
+    qty = round(float(anak["length_remaining"]), 2)
+    inc = {"length_remaining": qty, "length_initial": qty}
+    if (anak.get("weight_provenance") or {}).get("from_roll_id") == induk_id:
+        inc["weight_kg"] = float(anak.get("weight_kg") or 0)
+    await db.inventory_rolls.update_one({"id": induk_id, "potongan_diurungkan": {"$ne": anak["id"]}}, {
+        "$inc": inc, "$push": {"potongan_diurungkan": anak["id"]}, "$set": {"updated_at": now_iso()}})
 
 
 async def _po_item_price(po, prod) -> float:
@@ -1222,26 +1321,11 @@ async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Di
             f"yang bisa di-reversal. Status: '{ret.get('status')}' / supplier: "
             f"'{prs.SUPPLIER_STATUS_LABEL.get(ret.get('supplier_status') or '', '—')}'.")
 
-    now = now_iso()
-    outcome = (ret.get("supplier_outcome") or prs.OUTCOME_AP_CREDIT).lower()
-    is_refund = outcome == prs.OUTCOME_REFUND
-
-    # Kumpulkan movement konsumsi (return_out) sebagai SSOT roll yang dikeluarkan.
-    # FIX-3b (B2b PRT-01/02) — retur yang lahir dari TOLAK QC menulis mutasi `movement_type=qc_reject_return` (tanpa
-    # field `type`): dulu tidak ketemu → 0 roll dipulihkan padahal jurnal & AP tetap dibalik. Kini dua jenis dicari.
-    movements = await db.inventory_movements.find(
-        {"ref_type": "purchase_return", "ref_id": return_id,
-         "$or": [{"type": "return_out"}, {"movement_type": {"$in": ["return_out", "qc_reject_return"]}}]}, {"_id": 0}
-    ).to_list(10000)
+    movements, rolls_by_id = await _barang_keluar(return_id)
     if not movements:
         raise ValueError(
             "Tidak ada mutasi barang keluar untuk retur ini — reversal otomatis tidak aman (jurnal & AP tidak dibalik "
             "tanpa barang kembali). Lakukan koreksi manual.")
-    rolls_by_id: Dict[str, Dict[str, Any]] = {}
-    for rid in {m.get("roll_id") for m in movements if m.get("roll_id")}:
-        r = await db.inventory_rolls.find_one({"id": rid}, {"_id": 0})
-        if r:
-            rolls_by_id[rid] = r
 
     # ── GUARDS ──────────────────────────────────────────────────────────────
     # Roll retur harus masih ada agar bisa dikembalikan. (Roll yang dikonsumsi PENUH
@@ -1260,22 +1344,51 @@ async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Di
     await _prr.assert_can_undo(ret)
 
     # ── ACTIONS (idempotent) ─────────────────────────────────────────────────
-    from services import gl_service
     # INV-ATOMIC-01 (T-01 Opsi B) — klaim retur SESUDAH guard, SEBELUM JE/roll/AP/kas ditulis.
     from services import atomic_claim as _saga
+    from services import niat as _niat
     terkunci = await _saga.claim("purchase_returns", return_id, "purchase_return_reverse",
                                  precondition={"reversed": {"$ne": True}, "status": {"$ne": "cancelled"},
-                                               "stock_adjusted": True}, actor=actor)
+                                               "stock_adjusted": True}, actor=actor, niat={"actor": actor, "reason": reason})
+    ringkas = await _niat.jalankan("purchase_returns", terkunci, _tuntaskan_batal)
+    fresh = safe_doc(await db.purchase_returns.find_one({"id": return_id}, {"_id": 0}))
+    fresh["_reversal_summary"] = ringkas
+    return fresh
+
+
+async def _barang_keluar(return_id: str) -> Tuple[List[Dict[str, Any]], Dict[str, Dict[str, Any]]]:
+    """Mutasi keluar retur ini (SSOT roll yang dikeluarkan) dan rollnya kini."""
+    # FIX-3b (B2b PRT-01/02) — retur yang lahir dari TOLAK QC menulis mutasi `movement_type=qc_reject_return` (tanpa
+    # field `type`): dulu tidak ketemu → 0 roll dipulihkan padahal jurnal & AP tetap dibalik. Kini dua jenis dicari.
+    movements = await db.inventory_movements.find(
+        {"ref_type": "purchase_return", "ref_id": return_id,
+         "$or": [{"type": "return_out"}, {"movement_type": {"$in": ["return_out", "qc_reject_return"]}}]}, {"_id": 0}
+    ).to_list(10000)
+    return movements, {r["id"]: r async for r in db.inventory_rolls.find(
+        {"id": {"$in": [m.get("roll_id") for m in movements if m.get("roll_id")]}}, {"_id": 0})}
+
+
+async def _tuntaskan_batal(terkunci: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
+    """Semua tulisan pembatalan, di bawah kunci returnya; tiap langkah aman diulang (G7-T2)."""
+    from services import atomic_claim as _saga
+    from services import gl_service
+    from services import niat as _niat
+    from services import purchase_return_remedy as _prr
+    from services.return_intake_service import catat_mutasi
+    ret, return_id, actor, reason, now = terkunci, terkunci["id"], n["actor"], n["reason"], now_iso()
+    sejak = terkunci["saga_lock"].get("sejak") or terkunci["saga_lock"]["started_at"]
+    outcome = (ret.get("supplier_outcome") or prs.OUTCOME_AP_CREDIT).lower()
+    is_refund = outcome == prs.OUTCOME_REFUND
+    movements, rolls_by_id = await _barang_keluar(return_id)
     # G1-F (KB-14) — nota debitnya sudah memotong kontrabon: dinilai SESUDAH kunci nota dipegang (kunci yang sama dengan
     # `contra_bon_service.add_deduction`), jadi pemotongan dan pembatalan bersamaan tidak bisa sama-sama lolos.
     from services import contra_bon_service as _cbs
     pemotong = await _cbs.kontrabon_pemotong(return_id)
     if pemotong:
-        await _saga.release("purchase_returns", return_id, terkunci[_saga.LOCK]["token"])
-        raise HTTPException(status_code=409, detail=(
+        raise _niat.belum_berubah(HTTPException(status_code=409, detail=(
             f"Nota debit {ret.get('debit_note_number') or ret.get('number', '')} sudah menjadi potongan di kontrabon "
             f"{pemotong.get('number', '')}. Lepas dulu potongannya di kontrabon itu (atau batalkan kontrabonnya), baru "
-            "retur ini bisa dibatalkan."))
+            "retur ini bisa dibatalkan.")))
     # a) Balik JE retur beli.
     rev_jes = await gl_service.reverse_document(
         "purchase_return", return_id,
@@ -1290,7 +1403,9 @@ async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Di
         if not roll:
             continue
         qty = abs(round(float(m.get("quantity", 0) or 0), 2))
-        if roll.get("status") == RETURNED_STATUS:
+        if _rs.sudah(roll, "purchase_return_reverse", return_id, sejak):
+            pass   # sudah kembali sebelum server mati; mutasi dan saldonya dilengkapi di bawah
+        elif roll.get("status") == RETURNED_STATUS:
             # dikonsumsi PENUH → kembalikan status ASAL (length masih utuh). FIX-3b (PRT-05) — barang tolak QC kembali
             # ke KARANTINA (menunggu keputusan QC lagi), bukan langsung tersedia dijual. CAS status.
             back_to = "quarantine" if (m.get("movement_type") == "qc_reject_return") else "available"
@@ -1302,11 +1417,11 @@ async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Di
                                  rebuild=False)   # saldo dibangun ulang di bawah (combos)
         else:
             # dikonsumsi PARSIAL (length dikurangi) → tambahkan kembali length.
-            await db.inventory_rolls.update_one({"id": rid}, {
-                "$inc": {"length_remaining": qty, "length_initial": qty},
+            await db.inventory_rolls.update_one({"id": rid, "retur_dibatalkan": {"$ne": m["id"]}}, {
+                "$inc": {"length_remaining": qty, "length_initial": qty}, "$push": {"retur_dibatalkan": m["id"]},
                 "$set": {"updated_at": now}})
-        await db.inventory_movements.insert_one({
-            "id": new_id("mov"), "product_id": roll.get("product_id", ""),
+        await catat_mutasi({
+            "product_id": roll.get("product_id", ""),
             "warehouse_id": roll.get("warehouse_id", ""),
             "owner_entity_id": roll.get("owner_entity_id", ""),
             "type": "return_out_reversal", "movement_type": "return_out_reversal", "direction": "in",
@@ -1316,7 +1431,7 @@ async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Di
             "ref_type": "purchase_return", "ref_id": return_id,
             "source_document": ret.get("number", ""),
             "notes": f"Reversal retur beli {ret.get('number','')} — barang dikembalikan ke stok",
-            "timestamp": now})
+            "timestamp": now}, (return_id, m["id"], "batal"))
         restored += 1
         if roll.get("product_id") and roll.get("warehouse_id"):
             combos.add((roll["product_id"], roll["warehouse_id"], roll.get("owner_entity_id", "")))
@@ -1326,17 +1441,8 @@ async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Di
 
     # c) Pulihkan AP PO (ap_credit) — kembalikan returned_amount. FIX-6 — "ganti barang" tidak pernah memotong AP.
     if ret.get("po_id") and not is_refund and ret.get("ap_adjusted", True):
-        await db.purchase_orders.update_one(
-            {"id": ret["po_id"]},
-            {"$inc": {"returned_amount": -float(ret.get("grand_total") or
-                                                (float(ret.get("total_amount", 0) or 0)
-                                                 + float(ret.get("ppn_amount", 0) or 0)))},
-             "$set": {"updated_at": now}})
-        try:
-            from routers.purchase_orders import recompute_po_payment_status
-            await recompute_po_payment_status(ret["po_id"])
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("[reverse_settlement] efek samping gagal diabaikan: %s", exc)  # KN-C10
+        await _prr.hutang_po_sekali(ret["po_id"], f"{return_id}:hutang_balik", -float(ret.get("grand_total") or (
+            float(ret.get("total_amount", 0) or 0) + float(ret.get("ppn_amount", 0) or 0))))
 
     # d) Void refund kas (refund).
     if is_refund:
@@ -1358,8 +1464,4 @@ async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Di
     await pintu_status.tulis("purchase_returns", {"id": return_id, **_saga.milik(terkunci)}, _fin, aktor=actor, catatan=reason,
                              hanya_dari=terkunci.get("status"))
 
-    fresh = await db.purchase_returns.find_one({"id": return_id}, {"_id": 0})
-    fresh = safe_doc(fresh)
-    fresh["_reversal_summary"] = {"reversal_jes": len(rev_jes), "rolls_restored": restored,
-                                  "outcome": outcome, "refund_voided": is_refund}
-    return fresh
+    return {"reversal_jes": len(rev_jes), "rolls_restored": restored, "outcome": outcome, "refund_voided": is_refund}
