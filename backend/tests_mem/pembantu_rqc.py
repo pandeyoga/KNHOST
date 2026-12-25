@@ -55,19 +55,21 @@ async def _gudang(db, kode: str, nama: str, roles: List[str], entity_id: str, si
 
 
 async def _so_terkirim(db, w: Dict[str, Any], toko: Dict[str, Any],
-                       rolls: Sequence[Tuple[str, float, Dict[str, Any]]], bayar: float = 1.0) -> Dict[str, Any]:
+                       rolls: Sequence[Tuple[str, float, Dict[str, Any]]], bayar: float = 1.0,
+                       belum_kirim: float = 0.0) -> Dict[str, Any]:
     """SO lunas PPN 11 % + satu Surat Jalan GDJ berpotret biaya; roll `delivered`. → {id, number, …, rolls{nama}}.
-    G6-C — `bayar` < 1: hanya bagian itu dari nilai pesanan yang sudah dibayar (0 = belum dibayar)."""
+    G6-C — `bayar` < 1: hanya bagian itu dari nilai pesanan yang sudah dibayar (0 = belum dibayar); `belum_kirim` = yard
+    lain yang ikut dipesan tetapi belum dikirim (pesanan terkirim sebagian)."""
     from services import ar_receipt_service, config_service, gl_service
     eid, tag = w["entity_id"], w["tag"]
     qty = sum(p for _, p, _ in rolls)
     pr = await config_service.compute_order_pricing(
-        [{"product_id": w["produk"], "product_name": "Kain Uji RQC", "sku": w["sku"], "quantity": qty,
-          "base_quantity": qty, "unit": "yard", "price": HARGA}], entity_id=eid, tax_override="ppn")
-    assert round(pr["ppn_amount"], 2) == round(qty * HARGA * 0.11, 2), pr   # PPN efektif 11 % (spec §7)
+        [{"product_id": w["produk"], "product_name": "Kain Uji RQC", "sku": w["sku"], "quantity": qty + belum_kirim,
+          "base_quantity": qty + belum_kirim, "unit": "yard", "price": HARGA}], entity_id=eid, tax_override="ppn")
+    assert round(pr["ppn_amount"], 2) == round((qty + belum_kirim) * HARGA * 0.11, 2), pr   # PPN efektif 11 % (spec §7)
     so_id = uid("so")
     so = {"id": so_id, "number": f"SO/RQC/{tag}-{next(_N)}", "entity_id": eid, "customer_id": toko["id"],
-          "customer_name": toko["name"], "status": "shipped", "order_type": "regular", "payment_term_code": "NET30",
+          "customer_name": toko["name"], "status": "partially_shipped" if belum_kirim else "shipped", "order_type": "regular", "payment_term_code": "NET30",
           "payment_method": "kredit", "tax_override": "ppn", "payments": [], "paid_total": 0.0,
           "payment_status": "unpaid", "allocations": [{"warehouse_id": w["gdj"], "product_id": w["produk"], "qty": qty}],
           "sales_id": toko.get("assigned_sales_id") or "", "sales_name": toko.get("assigned_sales_name") or "",

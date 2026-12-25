@@ -268,7 +268,7 @@ async def issue(*, customer_id: str, entity_id: str, amount: float, ref_type: st
         return existing
     return await _append(customer_id=customer_id, entity_id=entity_id, kind="issue",
                          amount_signed=amount, ref_type=ref_type, ref_id=ref_id,
-                         ref_number=ref_number, note=note or "Terbit dari retur (store credit)",
+                         ref_number=ref_number, note=note or "Terbit dari retur",
                          actor=actor, je_id=je_id, customer_name=customer_name, sekali=True)
 
 
@@ -301,7 +301,7 @@ async def redeem(*, customer_id: str, entity_id: Optional[str], amount: float,
     `released_order_ids`."""
     amount = round(float(amount or 0), 2)
     if amount <= EPS:
-        raise HTTPException(status_code=400, detail="Jumlah pemakaian store credit harus > 0")
+        raise HTTPException(status_code=400, detail="Jumlah pemakaian saldo pelanggan harus > 0")
     customer = await db.customers.find_one({"id": customer_id}, {"_id": 0})
     if not customer:
         raise HTTPException(status_code=404, detail="Customer tidak ditemukan")
@@ -333,7 +333,7 @@ async def _redeem_locked(*, customer_id: str, entity_id: Optional[str], amount: 
                          customer: Dict[str, Any], sumber: str = "") -> Dict[str, Any]:
     avail = await balance(customer_id, entity_id)
     if amount > avail + EPS:
-        raise HTTPException(status_code=400, detail=f"Saldo store credit tidak cukup (tersedia {rupiah(avail)})")
+        raise HTTPException(status_code=400, detail=f"Saldo pelanggan tidak cukup (tersedia {rupiah(avail)})")
     redemption_id = new_id("scr")
     number = await next_doc_number("store_credit_redemptions", "number", "SCR-", entity_id=entity_id)
     now = now_iso()
@@ -348,7 +348,7 @@ async def _redeem_locked(*, customer_id: str, entity_id: Optional[str], amount: 
         for a in allocations:
             amt = round(float(a.get("amount", 0) or 0), 2)
             if amt <= 0:
-                raise HTTPException(status_code=400, detail="Nominal alokasi store credit harus > 0")
+                raise HTTPException(status_code=400, detail="Nominal alokasi saldo pelanggan harus > 0")
             oid = a.get("order_id") or ""
             merged[oid] = round(merged.get(oid, 0.0) + amt, 2)
         alloc_total = round(sum(merged.values()), 2)
@@ -388,7 +388,7 @@ async def _redeem_locked(*, customer_id: str, entity_id: Optional[str], amount: 
                          "ref_number": ref_number, "customer_id": customer_id})
     if not planned:
         raise HTTPException(status_code=400,
-                            detail="Tidak ada order piutang terbuka untuk dialokasikan store credit")
+                            detail="Tidak ada pesanan berpiutang yang bisa dipotong saldo pelanggan")
     # K1 — NIAT ditulis sebelum pesanan pertama berkurang (`status: pending`): proses yang mati di tengah meninggalkan
     # jejak yang tampil di Posting Gagal, dan mengulangnya melanjutkan pemakaian ini, bukan membuat yang kedua.
     doc = {
@@ -442,9 +442,9 @@ async def lanjutkan_tebus(redemption_id: str, actor: Any = None) -> Dict[str, An
     red = await db.store_credit_redemptions.find_one({"id": redemption_id}, {"_id": 0}) or {}
     async with kunci_saldo(red.get("customer_id", ""), "store_credit_redeem", actor):
         red = await db.store_credit_redemptions.find_one({"id": redemption_id}, {"_id": 0}) or {}
-        if red.get("status") != "pending":
+        if red.get("status") not in ("pending", "posted"):
             return safe_doc(red)
-        hasil = await _tuntaskan_tebus(red, actor)
+        hasil = await _tuntaskan_tebus(red, actor) if red["status"] == "pending" else safe_doc(red)
     from services import ar_receipt_service as _ars
     await _ars.buka_tahan_bayar([a.get("order_id") for a in hasil.get("allocations") or []], _aktor_dict(actor),
                                 f"saldo kredit {hasil.get('number', '')}".strip())
@@ -517,14 +517,14 @@ async def _tuntaskan_tebus(doc: Dict[str, Any], actor: Any) -> Dict[str, Any]:
             raise HTTPException(status_code=409, detail=f"Pemakaian saldo kredit {number} belum tuntas: {exc}. Ulangi dari "
                                                         "Keuangan › Posting Gagal.") from exc
         await urungkan()   # PK-19 — penebusan tidak pernah sah → barisnya dicabut
-        raise HTTPException(status_code=409, detail=f"Jurnal store credit gagal, penebusan dibatalkan: {exc}")
+        raise HTTPException(status_code=409, detail=f"Jurnal saldo pelanggan gagal, penebusan dibatalkan: {exc}")
     je = await db.journal_entries.find_one({"source_type": "store_credit_redeem", "source_id": redemption_id,
                                             "status": {"$ne": "void"}}, {"_id": 0, "id": 1}) or {}
 
     entry = entry or await _append(
         customer_id=customer_id, entity_id=entity_id, kind="redeem", amount_signed=-applied_total,
         ref_type=doc.get("ref_type") or "redemption", ref_id=doc.get("ref_id") or redemption_id,
-        ref_number=doc.get("ref_number") or number, note=doc.get("note") or "Pemakaian store credit",
+        ref_number=doc.get("ref_number") or number, note=doc.get("note") or "Pemakaian saldo pelanggan",
         actor=actor, je_id=je.get("id", ""), customer_name=doc.get("customer_name", ""), id_tetap=id_baris)
 
     await db.store_credit_redemptions.update_one({"id": redemption_id}, {"$set": {
@@ -618,7 +618,7 @@ async def _jurnal_penyesuaian(entry: Dict[str, Any], *, raise_on_fail: bool = Fa
     return await gl_service.post_durable(
         "store_credit_ledger", entry["id"],
         lambda: gl_service.reverse_document(
-            "store_credit_adjust", adjust_id, reason=entry.get("note") or "Pembatalan penyesuaian store credit",
+            "store_credit_adjust", adjust_id, reason=entry.get("note") or "Pembatalan penyesuaian saldo pelanggan",
             actor_name=entry.get("created_by") or "system"),
         source_type=gl_service.jenis_pembalik("store_credit_adjust"), source_id=adjust_id, raise_on_fail=raise_on_fail)
 
@@ -662,7 +662,7 @@ async def backfill_from_credit_notes() -> int:
             continue  # CN lama tanpa GL saldo kredit → lewati (tak buat ledger tanpa padanan GL)
         await issue(customer_id=cn["customer_id"], entity_id=cn.get("entity_id", ""),
                     amount=amt, ref_type="sales_return", ref_id=cn.get("return_id"),
-                    ref_number=cn.get("number", ""), note="Backfill store credit dari CN",
+                    ref_number=cn.get("number", ""), note="Disusulkan dari Nota Kredit",
                     je_id=cn.get("journal_entry_id", ""), customer_name=cn.get("customer_name", ""))
         created += 1
     return created
@@ -687,7 +687,7 @@ async def reverse_redemption(redemption_id: str, *, reason: str = "",
     G1-F (UANG-01) — di bawah kunci pelanggan: dua pembatalan bersamaan tidak mengembalikan saldo dua kali."""
     red = await db.store_credit_redemptions.find_one({"id": redemption_id}, {"_id": 0})
     if not red:
-        raise HTTPException(status_code=404, detail="Data pemakaian store credit tidak ditemukan")
+        raise HTTPException(status_code=404, detail="Data pemakaian saldo pelanggan tidak ditemukan")
     async with kunci_saldo(red.get("customer_id", ""), "store_credit_redeem_reverse", actor):
         return await _reverse_redemption_locked(redemption_id, reason, actor)
 
@@ -716,7 +716,7 @@ async def _reverse_redemption_locked(redemption_id: str, reason: str, actor: Any
     #    (baris pembalik bertanggal hari ini), tidak dihapus; periode lalu tidak berubah mundur.
     from services import ar_allocation_service as _aas
     await _aas.reverse(source_id=redemption_id, date=now_iso(), actor=_actor_name(actor),
-                       reason=reason or "Pembatalan pemakaian store credit")
+                       reason=reason or "Pembatalan pemakaian saldo pelanggan")
 
     # 2) Balik GL redeem (Dr 1-1200 / Dr 2-1400 uang muka / Cr 2-1450) — idempotent. Uang muka yang SUDAH direklas ke
     #    piutang saat surat jalan dikembalikan dulu ke piutang (Dr 1-1200 / Cr 2-1400), sama dengan batal kwitansi.
@@ -732,10 +732,13 @@ async def _reverse_redemption_locked(redemption_id: str, reason: str, actor: Any
     balik = await gl_service.post_durable(
         "store_credit_redemptions", redemption_id,
         lambda: gl_service.reverse_document("store_credit_redeem", redemption_id,
-                                            reason=reason or "Pembatalan pemakaian store credit",
+                                            reason=reason or "Pembatalan pemakaian saldo pelanggan",
                                             actor_name=_actor_name(actor)),
         source_type=gl_service.jenis_pembalik("store_credit_redeem"), source_id=redemption_id,
         field="void_gl_status", raise_on_fail=True)
+    # G6-C — piutang yang terbuka lagi ditutup dulu oleh uang muka lain pesanan itu yang masih menunggu
+    for oid in dict.fromkeys(a.get("order_id") for a in red.get("allocations") or [] if a.get("order_id")):
+        await gl_service.seimbangkan_uang_muka(oid)
 
     # 3) Tambahkan kembali saldo ledger (entri reversal +applied).
     entry = None
@@ -743,7 +746,7 @@ async def _reverse_redemption_locked(redemption_id: str, reason: str, actor: Any
         entry = await _pembalik_sekali(
             customer_id=red["customer_id"], entity_id=red.get("entity_id", ""), kind="reversal",
             amount_signed=applied_total, ref_type="redemption_reversal", ref_id=redemption_id,
-            ref_number=red.get("number", ""), note=reason or "Pembatalan pemakaian store credit",
+            ref_number=red.get("number", ""), note=reason or "Pembatalan pemakaian saldo pelanggan",
             actor=actor, je_id=balik["journal_entry_id"], customer_name=red.get("customer_name", ""))
 
     # 4) Tandai redemption + entri redeem asal sebagai dibatalkan (audit trail utuh).
@@ -766,7 +769,7 @@ async def reverse_adjust(entry_id: str, *, reason: str = "", actor: Any = None) 
     G1-F (UANG-01) — di bawah kunci pelanggan; baris pembatalannya ber-id tetap (paling banyak satu)."""
     e = await db.store_credit_ledger.find_one({"id": entry_id}, {"_id": 0})
     if not e:
-        raise HTTPException(status_code=404, detail="Entri store credit tidak ditemukan")
+        raise HTTPException(status_code=404, detail="Baris saldo pelanggan tidak ditemukan")
     if e.get("type") != "adjust":
         raise HTTPException(status_code=400, detail="Hanya entri penyesuaian (adjust) yang didukung di sini")
     async with kunci_saldo(e["customer_id"], "store_credit_adjust_reverse", actor):
@@ -799,7 +802,7 @@ async def _reverse_adjust_locked(entry_id: str, reason: str, actor: Any) -> Dict
         rev_entry = await _append(
             customer_id=customer_id, entity_id=entity_id, kind="reversal", amount_signed=-amt,
             ref_type="adjust_reversal", ref_id=entry_id, ref_number=e.get("ref_number", ""),
-            note=reason or "Pembatalan penyesuaian store credit", actor=actor,
+            note=reason or "Pembatalan penyesuaian saldo pelanggan", actor=actor,
             customer_name=e.get("customer_name", ""), sekali=True, gl_status="pending")
     await _jurnal_penyesuaian(rev_entry)
     now = now_iso()
@@ -846,7 +849,7 @@ async def reverse_ledger_entry(entry_id: str, *, reason: str = "", actor: Any = 
     """Dispatcher reversal dari 1 baris ledger (dipakai tombol UI 'Batalkan')."""
     e = await db.store_credit_ledger.find_one({"id": entry_id}, {"_id": 0})
     if not e:
-        raise HTTPException(status_code=404, detail="Entri store credit tidak ditemukan")
+        raise HTTPException(status_code=404, detail="Baris saldo pelanggan tidak ditemukan")
     if e.get("status") == "void" or e.get("reversed"):
         raise HTTPException(status_code=400, detail="Entri sudah dibatalkan/di-reversal")
     t = e.get("type")
@@ -857,5 +860,5 @@ async def reverse_ledger_entry(entry_id: str, *, reason: str = "", actor: Any = 
     if t == "issue":
         raise HTTPException(
             status_code=400,
-            detail="Store credit terbit dari retur. Batalkan lewat reversal Retur sumbernya.")
+            detail="Saldo pelanggan ini terbit dari retur. Batalkan lewat Pembalikan di returnya.")
     raise HTTPException(status_code=400, detail=f"Jenis entri '{t}' tidak dapat dibalik.")
