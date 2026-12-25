@@ -44,6 +44,14 @@ def _retur(rp, asal, qty=100):
             {**base, "id": f"{rp}_rcv", "role": "receiver", "entity_id": KSC, "number": f"RK/{rp}"}]
 
 
+async def roll_pembeli(db, qty, nama):
+    """P1-A (IC1) — menyetujui retur sekarang menahan rollnya, jadi barangnya harus sungguh ada di PT pembeli."""
+    await db.inventory_rolls.insert_one({
+        "id": f"rol_{nama}", "roll_no": f"R-{nama}", "product_id": "prd_g1f", "owner_entity_id": KANDA, "warehouse_id": "wh_g1f", "status": "available",
+        "length_initial": qty, "length_remaining": qty, "length_reserved": 0, "unit": "meter", "lot": "L1", "unit_cost": 50_000, "grade": "A",
+        "stage": "finished", "reserved_ref": None, "created_at": now_iso()})
+
+
 @pytest.fixture(scope="module")
 async def rekening(db):
     await db.bank_accounts.insert_many([
@@ -67,6 +75,7 @@ async def _hidup(db, pid):
 
 async def test_KB02_draf_kedua_untuk_barang_yang_sama_ditolak(aplikasi, db, klien, kepala_admin):
     await db.interco_transactions.insert_many(_pasangan("kb2a"))
+    await roll_pembeli(db, 100, "kb2a")
     for rp in ("kb2a_1", "kb2a_2"):
         await db.interco_returns.insert_many(_retur(rp, "kb2a"))
     a = await klien.post("/api/interco/returns/kb2a_1_ret/approve", headers=kepala_admin, json={"note": ""})
@@ -84,6 +93,7 @@ async def test_KB02_draf_kedua_untuk_barang_yang_sama_ditolak(aplikasi, db, klie
 async def test_KB02_dua_draf_sebagian_yang_masih_muat_tetap_boleh(aplikasi, db):
     from services import interco_return_service as icret
     await db.interco_transactions.insert_many(_pasangan("kb2b"))
+    await roll_pembeli(db, 80, "kb2b")
     for rp in ("kb2b_1", "kb2b_2"):
         await db.interco_returns.insert_many(_retur(rp, "kb2b", qty=40))
         await icret.approve(f"{rp}_ret", AKTOR_UJI)
@@ -94,6 +104,7 @@ async def test_KB02_dua_draf_sebagian_yang_masih_muat_tetap_boleh(aplikasi, db):
 async def test_KB02_dua_draf_disetujui_bersamaan_satu_yang_lolos(aplikasi, db, monkeypatch):
     from services import interco_return_service as icret
     await db.interco_transactions.insert_many(_pasangan("kb2c"))
+    await roll_pembeli(db, 300, "kb2c")
     for rp in ("kb2c_1", "kb2c_2", "kb2c_3"):
         await db.interco_returns.insert_many(_retur(rp, "kb2c"))
     asli = icret.repost_gl

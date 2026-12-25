@@ -10,6 +10,8 @@ import { formatCurrency } from "../../../utils/formatters";
 import { can } from "../../../config/roles";
 import { errText, reviewCreditNote } from "./amendmentApi";
 import { NoteStatusPill } from "./CreditNoteBadges";
+import MoneyInput from "../../../components/MoneyInput";
+import { teksBaku } from "../../../utils/decimalInput";
 
 // PK-32 — status nota memakai kosakata bersama (`CreditNoteBadges`: Menunggu Finance · Terbit · Selesai · Batal);
 // kelebihan bayar dan bagian tertangguh dengan kalimat yang sama dengan nota amandemen.
@@ -40,7 +42,7 @@ export function OdCancelNoteInfo({ note }) {
 
 export default function OdCancelNoteActions({ note, currentUser, onDone }) {
   const [mode, setMode] = useState("");          // "" | "adjust" | "void"
-  const [amount, setAmount] = useState(String(note.gross_amount ?? ""));
+  const [amount, setAmount] = useState(teksBaku(note.gross_amount ?? ""));
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -63,7 +65,7 @@ export default function OdCancelNoteActions({ note, currentUser, onDone }) {
         <div className="space-y-2 rounded-lg border border-kn-divider bg-white p-3">
           {mode === "adjust" && (
             <label className="block"><span className="field-label">Nilai nota, termasuk PPN</span>
-              <input className="field w-full" inputMode="decimal" value={amount} data-testid={`od-note-amount-${note.id}`} onChange={(e) => setAmount(e.target.value)} /></label>
+              <MoneyInput className="field w-full" value={amount} testId={`od-note-amount-${note.id}`} onChange={setAmount} /></label>
           )}
           <label className="block"><span className="field-label">Alasan, minimal 5 huruf</span>
             <input className="field w-full" value={reason} data-testid={`od-note-reason-${note.id}`} onChange={(e) => setReason(e.target.value)} /></label>

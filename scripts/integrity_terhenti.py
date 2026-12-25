@@ -61,9 +61,9 @@ async def _kas_batal(db) -> List[str]:
 
 
 async def saldo_kredit(db) -> Dict[tuple, float]:
-    """{(PT, pelanggan): saldo} dari buku saldo kredit."""
+    """{(PT, pelanggan): saldo} dari buku saldo pelanggan; baris batal tidak dihitung, sama dengan `store_credit_service.balance`."""
     out: Dict[tuple, float] = {}
-    async for g in db.store_credit_ledger.aggregate([{"$group": {
+    async for g in db.store_credit_ledger.aggregate([{"$match": {"status": {"$ne": "void"}}}, {"$group": {
             "_id": {"e": "$entity_id", "c": "$customer_id"}, "s": {"$sum": "$amount"}}}]):
         out[(g["_id"].get("e") or "", g["_id"].get("c") or "")] = round(float(g["s"] or 0), 2)
     return out

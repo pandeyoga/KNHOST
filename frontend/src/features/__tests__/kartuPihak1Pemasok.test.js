@@ -28,6 +28,7 @@ jest.mock("../finance/payments/PaySupplierModal", () => (p) => (
 
 /* eslint-disable import/first */
 import Supplier360Panel from "../purchasing/Supplier360Panel";
+import { kirimMuatUlang } from "../../utils/refreshSignal";
 /* eslint-enable import/first */
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -195,6 +196,7 @@ test("Bayar dari baris → daftar dimuat ulang + kepala dimuat ulang", async () 
   const n360 = panggil("/suppliers/s1/360").length;
   await click(q("supplier-360-pay-vb1"));
   await click(q("stub-pay-done"));
+  await act(async () => { kirimMuatUlang(); });   // P1-E (K-3): sesudah uang tersimpan `perubahanUang` mengirim SATU sinyal
   expect(panggil("/card/tagihan").length).toBe(nTagihan + 1);
   expect(panggil("/suppliers/s1/360").length).toBe(n360 + 1);
 });

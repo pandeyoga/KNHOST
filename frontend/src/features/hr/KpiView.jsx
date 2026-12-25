@@ -14,11 +14,14 @@ import ConfirmModal from "../../components/ConfirmModal";
 import FormModal from "../../components/FormModal";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import { ListToolbar } from "../../components/ListPageParts";
+import DecimalInput from "../../components/DecimalInput";
 import { formatDecimal, formatPeriod } from "../../utils/formatters";
+import { tutupBilaBerhasil } from "../../utils/tutupBilaBerhasil";
 import { DaftarFakta } from "./hrShared";
 import { activeEmployees } from "./leaveUtils";
 import { arahBelumDipilih, bacaSkor, curMonth, dugaanMakinKecil, isCalendarMonth, lastMonths, weightedAvg } from "./kpiUtils";
 import { can } from "../../config/roles";
+import { parseDecimal, teksBaku } from "../../utils/decimalInput";
 
 // FASE H5 — KPI Design (input KPI manual per karyawan/periode + rekap). Keputusan 2a.
 export default function KpiView({ currentUser, selectedEntity }) {
@@ -75,7 +78,7 @@ export default function KpiView({ currentUser, selectedEntity }) {
   function openCreate() { setEditing(null); setForm(blankForm()); setFErr(""); setOpen(true); }
   function openEdit(r) {
     setEditing(r);
-    setForm({ employee_id: r.employee_id, period: r.period, metric: r.metric, target: String(r.target ?? ""), actual: String(r.actual ?? ""), score: "", weight: String(r.weight ?? "1"), note: r.note || "",
+    setForm({ employee_id: r.employee_id, period: r.period, metric: r.metric, target: teksBaku(r.target ?? ""), actual: teksBaku(r.actual ?? ""), score: "", weight: teksBaku(r.weight ?? "1"), note: r.note || "",
       direction: r.direction || (dugaanMakinKecil(r.metric) ? "down" : "up") });
     setFErr(""); setOpen(true);
   }
@@ -87,10 +90,10 @@ export default function KpiView({ currentUser, selectedEntity }) {
     setBusy(true); setFErr("");
     const payload = {
       period: form.period, metric: form.metric.trim(),
-      target: parseFloat(form.target) || 0, actual: parseFloat(form.actual) || 0,
-      weight: form.weight === "" ? 1 : parseFloat(form.weight), note: form.note, direction: form.direction,
+      target: parseDecimal(form.target) || 0, actual: parseDecimal(form.actual) || 0,
+      weight: form.weight === "" ? 1 : parseDecimal(form.weight), note: form.note, direction: form.direction,
     };
-    if (form.score !== "" && !Number.isNaN(parseFloat(form.score))) payload.score = parseFloat(form.score);
+    if (form.score !== "" && !Number.isNaN(parseDecimal(form.score))) payload.score = parseDecimal(form.score);
     try {
       if (editing) await axios.put(`${API}/hr/kpi/${editing.id}`, payload);
       else await axios.post(`${API}/hr/kpi`, { ...payload, employee_id: form.employee_id });
@@ -100,9 +103,7 @@ export default function KpiView({ currentUser, selectedEntity }) {
     } finally { setBusy(false); }
   }
   async function doDelete(r) {
-    try { await axios.delete(`${API}/hr/kpi/${r.id}`); await load(); }
-    catch (e) { setError(apiErrorText(e, "Gagal menghapus KPI.")); }
-    finally { setDelTarget(null); }
+    return tutupBilaBerhasil(() => axios.delete(`${API}/hr/kpi/${r.id}`), () => { setDelTarget(null); load(); }, "Gagal menghapus KPI.");
   }
 
   const periodOpts = lastMonths(12).map((m) => ({ value: m, label: formatPeriod(m) }));
@@ -182,17 +183,17 @@ export default function KpiView({ currentUser, selectedEntity }) {
                 <label className="grid gap-1"><span className="field-label">Periode *</span>
                   <KNSelect data-testid="kpi-form-period" value={form.period} onValueChange={(v) => setForm({ ...form, period: v })} options={periodOpts} className="field" /></label>
                 <label className="grid gap-1"><span className="field-label">Bobot</span>
-                  <input data-testid="kpi-form-weight" type="number" step="0.5" min="0" className="form-input" value={form.weight} onChange={(e) => setForm({ ...form, weight: e.target.value })} /></label>
+                  <DecimalInput data-testid="kpi-form-weight" min="0" className="form-input" value={form.weight} onChange={(v) => setForm({ ...form, weight: v })} /></label>
               </div>
               <label className="grid gap-1"><span className="field-label">Ukuran *</span>
                 <input data-testid="kpi-form-metric" className="form-input" value={form.metric} onChange={(e) => setForm({ ...form, metric: e.target.value })} placeholder="mis. Jumlah Desain Baru" /></label>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 <label className="grid gap-1"><span className="field-label">Target</span>
-                  <input data-testid="kpi-form-target" type="number" step="any" className="form-input" value={form.target} onChange={(e) => setForm({ ...form, target: e.target.value })} /></label>
+                  <DecimalInput data-testid="kpi-form-target" className="form-input" value={form.target} onChange={(v) => setForm({ ...form, target: v })} /></label>
                 <label className="grid gap-1"><span className="field-label">Aktual</span>
-                  <input data-testid="kpi-form-actual" type="number" step="any" className="form-input" value={form.actual} onChange={(e) => setForm({ ...form, actual: e.target.value })} /></label>
+                  <DecimalInput data-testid="kpi-form-actual" className="form-input" value={form.actual} onChange={(v) => setForm({ ...form, actual: v })} /></label>
                 <label className="grid gap-1"><span className="field-label">Skor (opsional)</span>
-                  <input data-testid="kpi-form-score" type="number" step="any" className="form-input" value={form.score} onChange={(e) => setForm({ ...form, score: e.target.value })} placeholder="auto" /></label>
+                  <DecimalInput data-testid="kpi-form-score" className="form-input" value={form.score} onChange={(v) => setForm({ ...form, score: v })} placeholder="auto" /></label>
               </div>
               <label className="grid gap-1"><span className="field-label">Arah ukuran</span>
                 <KNSelect data-testid="kpi-form-direction" value={form.direction} onValueChange={(v) => setForm({ ...form, direction: v })} className="field"

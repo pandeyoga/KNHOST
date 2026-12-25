@@ -208,7 +208,7 @@ async def test_PMT1_U9_ubah_nomor_butuh_orang_kedua(klien, db, orang):
     await _atur_dua_orang("2")
     a = SIMPAN["a"]
     lama = (await db.bank_accounts.find_one({"id": a}))["account_number"]
-    r = await klien.patch(f"/api/bank-accounts/{a}", headers=orang["h_mgr"], json={"account_number": "999000111"})
+    r = await klien.patch(f"/api/bank-accounts/{a}", headers=orang["h_mgr"], json={"account_number": "999000111", "dilihat": {"account_number": lama}})   # P1-C — isian uang wajib membawa nilai yang dilihat
     assert r.status_code == 202, r.text
     ch = r.json()["change"]
     assert ch["status"] == "menunggu" and ch["action"] == "ubah"
@@ -232,8 +232,9 @@ async def test_PMT1_U9_ubah_nomor_butuh_orang_kedua(klien, db, orang):
 
 async def test_PMT1_U10_pt_lain_dan_bukan_field_peka_langsung(klien, db, orang):
     kanda = SIMPAN["kanda"]
+    lama = (await db.bank_accounts.find_one({"id": kanda}))["account_number"]
     r = await klien.patch(f"/api/bank-accounts/{kanda}", headers=orang["h_mgr_kanda"],
-                          json={"account_number": "777000222"})
+                          json={"account_number": "777000222", "dilihat": {"account_number": lama}})
     assert r.status_code == 200, r.text
     assert (await db.bank_accounts.find_one({"id": kanda}))["account_number"] == "777000222"
     assert await db.bank_account_changes.count_documents(
@@ -271,8 +272,10 @@ async def test_PMT1_U11_pengisian_awal_idempoten(db):
 # ── U12: dua pasangan izin dengan peran uji baku ─────────────────────────────────────────────────────────────────
 async def _perubahan_menunggu(klien, orang):
     await _atur_dua_orang("2")
+    from db import db
+    lama = (await db.bank_accounts.find_one({"id": SIMPAN["b"]})).get("holder_name")
     r = await klien.patch(f"/api/bank-accounts/{SIMPAN['b']}", headers=orang["h_mgr"],
-                          json={"holder_name": f"Atas nama {next(_n)}"})
+                          json={"holder_name": f"Atas nama {next(_n)}", "dilihat": {"holder_name": lama}})
     assert r.status_code == 202, r.text
     return r.json()["change"]["id"]
 

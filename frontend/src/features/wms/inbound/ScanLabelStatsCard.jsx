@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import axios, { API } from "../../../services/apiClient";
 import DetailPopup from "../../../components/DetailPopup";
 import ResponsiveTable from "../../../components/ResponsiveTable";
-import { formatQty } from "../../../utils/formatters";
+import { formatQty, formatDecimal } from "../../../utils/formatters";
 
 const warna = (p) => (p >= 20 ? "font-semibold text-kn-danger-text" : p >= 5 ? "font-semibold text-kn-warning-text" : undefined);
 
@@ -22,8 +22,8 @@ export default function ScanLabelStatsCard({ onClose }) {
         columns={[
           { key: "supplier_name", header: "Pemasok", mobile: "title", render: (r) => r.supplier_name || "Pemasok belum diisi" },
           { key: "total_rolls", header: "Roll dipindai", align: "right", mobile: "amount", render: (r) => formatQty(r.total_rolls) },
-          { key: "manual_pct", header: "Tidak terbaca", align: "right", render: (r) => <span className={warna(r.manual_pct)}>{r.manual_override} ({r.manual_pct}%)</span> },
-          { key: "variance_pct", header: "Beda dari label", align: "right", render: (r) => <span className={warna(r.variance_pct)}>{r.variance_flagged} ({r.variance_pct}%)</span> },
+          { key: "manual_pct", header: "Tidak terbaca", align: "right", render: (r) => <span className={warna(r.manual_pct)}>{r.manual_override} ({formatDecimal(r.manual_pct)}%)</span> },
+          { key: "variance_pct", header: "Beda dari label", align: "right", render: (r) => <span className={warna(r.variance_pct)}>{r.variance_flagged} ({formatDecimal(r.variance_pct)}%)</span> },
           { key: "confirmed", header: "Dikonfirmasi", align: "right", render: (r) => formatQty(r.confirmed) },
         ]} />
     </DetailPopup>

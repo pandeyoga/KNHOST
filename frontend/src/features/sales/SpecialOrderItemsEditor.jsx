@@ -137,7 +137,7 @@ function Barang({ it, n, banyak, ubah, templates, satuan, salin, hapus }) {
   );
 }
 
-export function WarnaMotifEditor({ items, onChange, artworks, foto, onFoto }) {
+export function WarnaMotifEditor({ items, onChange, customerId, artworks, foto, onFoto }) {
   const ubah = (idx, isi) => onChange(items.map((it, i) => (i === idx ? { ...it, ...isi } : it)));
   return (
     <div className="grid gap-4">
@@ -149,7 +149,7 @@ export function WarnaMotifEditor({ items, onChange, artworks, foto, onFoto }) {
             {perluWarna(it) && (
               <Isian kelompok label={minta(it, "labdip") ? "Warna *" : "Warna"} bantu={minta(it, "labdip")
                 && <HelpTip testId={`od-item-color-help-${n}`} text="Satu barang satu warna labdip. Untuk warna lain, salin barangnya lalu ganti warnanya." />}>
-                <WarnaDiminta value={it.warna} satu={minta(it, "labdip")} testId={`od-item-color-${n}`} onChange={(v) => ubah(idx, { warna: v })} />
+                <WarnaDiminta customerId={customerId} value={it.warna} satu={minta(it, "labdip")} testId={`od-item-color-${n}`} onChange={(v) => ubah(idx, { warna: v })} />
               </Isian>
             )}
             {minta(it, "printing") && (

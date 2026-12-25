@@ -1,6 +1,6 @@
 """Products router: CRUD products + stock breakdown."""
-from typing import Any, Dict, List
-from fastapi import APIRouter, HTTPException, Request, Response
+from typing import Any, Dict, List, Optional
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pymongo import ReturnDocument
 import domain_registry as dr
 from db import db
@@ -8,7 +8,7 @@ from dependencies import require_permission, audit
 from core_utils import new_id, now_iso, parse_decimal, safe_doc, strip_cost_fields
 from schemas import GenericPatch, ProductPayload
 from services.inventory_service import expire_old_reservations  # noqa: F401 — dipakai penjadwal (FIX-3b)
-from services import master_status
+from services import master_status, simpan_usang
 from services import pricelist_service
 from services import rnd_gate
 from services import product_exclusivity as pexcl
@@ -248,7 +248,8 @@ async def create_product(payload: ProductPayload, request: Request) -> Dict[str,
 
 
 @router.patch("/products/{product_id}")
-async def update_product(product_id: str, payload: GenericPatch, request: Request) -> Dict[str, Any]:
+async def update_product(product_id: str, payload: GenericPatch, request: Request,
+                         dilihat: Optional[Dict[str, Any]] = Depends(simpan_usang.penanda)) -> Dict[str, Any]:
     actor = await require_permission(request, "product", "update")
     allowed = ["sku", "name", "category", "variant", "color", "motif", "supplier",
                "color_code", "color_name", "color_hex",
@@ -267,7 +268,11 @@ async def update_product(product_id: str, payload: GenericPatch, request: Reques
     from services.catalog_access import product_for, template_for
     existing = await product_for(actor, product_id)
     hpp.tolak_yang_tidak_disimpan(payload.data, [*allowed, "hpp_perkiraan"], existing)
-    data = {k: v for k, v in payload.data.items() if k in allowed}
+    kiriman = await simpan_usang.periksa(existing, {k: v for k, v in payload.data.items() if k in allowed or k == "hpp_perkiraan"}, dilihat,
+                                         uang=("price", "hpp_perkiraan"))   # P1-C (D3)
+    if payload.data and not kiriman:   # semua isian yang dikirim tidak diubah penyimpannya
+        return safe_doc(existing)
+    data = {k: v for k, v in kiriman.items() if k in allowed}
     await master_status.periksa("products", data, product_id)
     _pajak_produk(data)
     if "lifecycle" in data:
@@ -312,8 +317,8 @@ async def update_product(product_id: str, payload: GenericPatch, request: Reques
         active_eid = getattr(ctx_l, "active_entity_id", "") or ""
     except Exception:                       # noqa: BLE001
         active_eid = ""
-    if "hpp_perkiraan" in payload.data and (payload.data["hpp_perkiraan"] or 0) != (existing.get("hpp_perkiraan") or 0):
-        data.update(await hpp.isian(actor, existing, payload.data["hpp_perkiraan"], active_eid))
+    if "hpp_perkiraan" in kiriman and (kiriman["hpp_perkiraan"] or 0) != (existing.get("hpp_perkiraan") or 0):
+        data.update(await hpp.isian(actor, existing, kiriman["hpp_perkiraan"], active_eid))
     await line_scope.normalize_product(data, existing, entity_id=active_eid)
     if "line_code" in data:
         line_scope.assert_can_order(actor, {**existing, **data})

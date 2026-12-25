@@ -19,7 +19,8 @@ import ErrorNotice from "../../components/ErrorNotice";
 import { BilahMaju, Kotak, Pesan } from "../../components/Kotak";
 import { IconButton } from "../../components/Button";
 import StatusBadge from "../../components/StatusBadge";
-import { formatCurrency, formatQty } from "../../utils/formatters";
+import { formatCurrency, formatDate, formatDecimal, formatQty } from "../../utils/formatters";
+import { carrierText } from "../logistics/logisticsApi";
 import { apiErrorText } from "../../utils/apiError";
 import { orderJourney } from "../sales_admin/workDeskApi";
 import { openLogistics } from "../logistics/logisticsDeepLink";
@@ -111,7 +112,7 @@ export default function OrderJourneyPanel({ orderId, orderNumber, currentUser })
             <p data-testid="journey-revenue-prorata"
                className="mx-3 mb-2 rounded-lg bg-kn-warning-soft px-3 py-2 text-fs-12 text-kn-warning-text">
               Pendapatan diakui pro-rata <span className="font-semibold">{formatCurrency(data.revenue_recognized_total)}</span>
-              {" "}({data.revenue_recognized_pct}%) sesuai barang yang sudah keluar lewat surat jalan.
+              {" "}({formatDecimal(data.revenue_recognized_pct)}%) sesuai barang yang sudah keluar lewat surat jalan.
             </p>
           )}
           {data.advance_unrecognized > 0 && (
@@ -195,7 +196,7 @@ export default function OrderJourneyPanel({ orderId, orderNumber, currentUser })
                      </span>
                      <span className="text-fs-12 text-kn-text-2">
                        {s.product_name || "—"} · {s.qty_text || `${formatQty(s.qty)} ${s.unit}`}
-                       {s.qty_rolls != null ? ` · ${s.qty_rolls} roll` : ""}
+                       {s.qty_rolls != null ? ` · ${formatQty(s.qty_rolls)} roll` : ""}
                        {s.is_partial ? " · kiriman sebagian" : ""}
                      </span>
                    </>
@@ -211,13 +212,11 @@ export default function OrderJourneyPanel({ orderId, orderNumber, currentUser })
                          tone={l.status === "delivered" || l.status === "completed" ? "success" : l.status === "failed" ? "danger" : "warning"} />
                      </span>
                      <span className="text-fs-12 text-kn-text-2">
-                       {l.mode === "expedition" ? `${l.courier_name || "Ekspedisi"} · resi ${l.tracking_no || "—"}`
-                         : l.mode === "self_pickup" ? `Diambil pelanggan${l.pickup_date ? ` · tgl ${l.pickup_date}` : ""}`
-                         : `Armada sendiri · ${l.vehicle_plate || "—"} · ${l.driver_name || "—"}`}
+                       {carrierText(l)}
                        {l.mode === "self_pickup" && l.pickup_code && (
                          <b className="ml-1 tracking-widest text-kn-special-text" data-testid={`journey-pickup-code-${l.id}`}>kode pickup {l.pickup_code}</b>
                        )}
-                       {l.eta ? ` · ETA ${l.eta}` : ""}
+                       {l.eta ? ` · perkiraan tiba ${formatDate(l.eta)}` : ""}
                      </span>
                      {l.last_position && (
                        <span className="text-fs-12 text-kn-text-2">Posisi terakhir: <b>{l.last_position.location}</b> ({String(l.last_position.at).slice(0, 16).replace("T", " ")})</span>

@@ -75,7 +75,7 @@ export default function SuspensePanel({ refreshKey, accounts = [], entities = []
   // UAT 24 Okt (audit UI tahap 2) — G1-27: validasi isian di dekat isiannya & tombol nonaktif sampai lengkap
   // (dulu tombol aktif tanpa akun tujuan, galatnya muncul sebagai pita merah halaman dengan "Coba lagi").
   const [touched, setTouched] = useState(false);
-  const amtNum = parseDecimal(String(form.amount ?? ""));
+  const amtNum = parseDecimal(form.amount);
   const fieldErr = {
     entity_id: form.entity_id ? "" : "Pilih entitas (PT).",
     amount: amtNum > 0 ? "" : "Nominal harus lebih dari 0.",

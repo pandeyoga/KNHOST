@@ -7,16 +7,18 @@ import DeliveryPhoto from "./DeliveryPhoto";
 import MediaLightbox from "../../components/MediaLightbox";
 import PositionMap from "./PositionMap";
 import { openOrderJourney } from "./logisticsDeepLink";
-import { addPosition, deletePhoto, deletePosition, getDelivery, photoUrl, transitionDelivery, updateDelivery, uploadPhoto, STATUS_LABEL, STEPS, PICKUP_STEPS, PICKUP_STATUS_LABEL, mapsUrl, telUrl, waUrl, shortWib, fileStampWib, uniqueNos } from "./logisticsApi";
+import { addPosition, deletePhoto, deletePosition, fleetAvailability, getDelivery, photoUrl, transitionDelivery, updateDelivery, uploadPhoto, STATUS_LABEL, STEPS, PICKUP_STEPS, PICKUP_STATUS_LABEL, mapsUrl, telUrl, waUrl, shortWib, fileStampWib, uniqueNos } from "./logisticsApi";
 import PickupHandoverPanel from "./PickupHandoverPanel";
 import ManifestPanel from "./ManifestPanel";
 import Obrolan from "../kerja/Obrolan";
+import ArmadaIsian from "./ArmadaIsian";
 import OngkirForm from "./rencana/OngkirForm";
 import Button from "../../components/Button";
 import StatusBadge from "../../components/StatusBadge";
 import MoneyInput from "../../components/MoneyInput";
 import { formatCurrency, formatDateTime } from "../../utils/formatters";
 import ErrorNotice from "../../components/ErrorNotice";
+import { apiErrorText } from "../../utils/apiError";
 
 // FB-02 — detail pengiriman: tahapan, foto muat/POD (wajib), posisi, data ekspedisi/armada,
 // serah terima pickup (kode + identitas) untuk pesanan yang diambil sendiri.
@@ -38,22 +40,37 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
       { enableHighAccuracy: true, timeout: 10000 });
   }
   const [receiver, setReceiver] = useState("");
-  const [edit, setEdit] = useState(null);
+  // P1-B (D4) — hanya isian yang diubah di layar ini; sisanya dibaca dari `d`, jadi simpanan orang lain tidak dikembalikan.
+  const [edit, setEdit] = useState({});
+  const [armada, setArmada] = useState(null);
   const [ongkir, setOngkir] = useState(false);
 
   async function refresh() {
-    try { const r = await getDelivery(id); setD(r); setReceiver((v) => v || r.receiver_name_hint || ""); setEdit({ courier_name: r.courier_name, tracking_no: r.tracking_no, service_level: r.service_level || "", shipping_cost: r.shipping_cost || 0, vehicle_plate: r.vehicle_plate, driver_name: r.driver_name, eta: r.eta, destination: r.destination, receiver_phone: r.receiver_phone || "" }); }
-    catch (e) { setErr(e.response?.data?.detail || "Gagal memuat pengiriman."); }
+    try { const r = await getDelivery(id); setD(r); setReceiver((v) => v || r.receiver_name_hint || ""); }
+    catch (e) { setErr(apiErrorText(e, "Gagal memuat pengiriman.")); }
   }
-  useEffect(() => { refresh(); }, [id]); // eslint-disable-line
+  useEffect(() => { setEdit({}); refresh(); }, [id]); // eslint-disable-line
+  const pakaiArmada = canManage && d?.mode === "own_fleet" && !d.perjalanan_id && !["delivered", "completed"].includes(d.status);
+  useEffect(() => { if (pakaiArmada) fleetAvailability({}).then(setArmada).catch(() => setArmada(null)); }, [pakaiArmada, d?.status]);
   // L-11 — Esc menutup lapisan teratas saja (kini lewat DetailModal); selama aksi berjalan pop-up tidak ditutup.
   const closeSafe = () => { if (!busy) onClose(); };
 
   async function run(label, fn, ok) {
     setBusy(label); setErr(""); setMsg("");
     try { await fn(); setMsg(ok); await refresh(); await onChanged(); }
-    catch (e) { setErr(e.response?.data?.detail || "Gagal memproses."); }
+    catch (e) { setErr(apiErrorText(e, "Gagal memproses.")); return e; }
     finally { setBusy(""); }
+    return null;
+  }
+  async function simpan() {
+    const isi = Object.fromEntries(Object.entries(edit).filter(([k, v]) => String(v ?? "") !== String(d[k] ?? "")));
+    if (!Object.keys(isi).length) { setMsg(""); setErr("Belum ada isian yang diubah."); return; }
+    const dilihat = Object.fromEntries(Object.keys(isi).map((k) => [k, d[k] ?? null]));
+    const galat = await run("save", () => updateDelivery(id, { ...isi, dilihat }).then(() => setEdit({})), "Data pengiriman tersimpan.");
+    const usang = galat?.response?.data?.detail?.isian;
+    if (!Array.isArray(usang)) return;      // isian yang baru saja diubah orang lain: nilai terbarunya yang tampil, ketikan lain tetap
+    setEdit((x) => Object.fromEntries(Object.entries(x).filter(([k]) => !usang.some((u) => u.field === k))));
+    await refresh();
   }
   const go = (to, extra = {}) => run(to, () => transitionDelivery(id, { to, ...extra }), `Keadaan menjadi ${STATUS_LABEL[to]}.`);
   const CONFIRM_TEXT = {
@@ -87,6 +104,7 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
   const photos = d.photos || [];
   const loadP = photos.filter((p) => p.kind === "load"), podP = photos.filter((p) => p.kind === "pod");
   const editable = canManage && !["delivered", "completed"].includes(d.status);
+  const armadaDiubah = editable && !d.perjalanan_id;      // armada kiriman yang ikut perjalanan diganti di perjalanannya
   const active = !isPickup && ["loaded", "in_transit"].includes(d.status);
 
   return (
@@ -142,7 +160,7 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
             {/* L-7 — syarat tahapan ditampilkan DI ATAS tombol, sebelum ditekan */}
             <p className="w-full text-fs-12 text-kn-text-2 -mb-0.5" data-testid="logistics-step-hint">
               {d.status === "prepared" ? (loadP.length ? "Foto muat sudah ada, siap ditandai dimuat." : "Unggah dulu foto barang naik kendaraan, baru bisa ditandai dimuat.")
-                : d.status === "loaded" ? (d.mode === "expedition" ? (d.tracking_no ? "Nomor resi sudah diisi, siap berangkat." : "Isi dulu nomor resi ekspedisi sebelum berangkat.") : (d.vehicle_plate && d.driver_name ? "Plat dan sopir sudah diisi, siap berangkat." : "Isi dulu plat kendaraan dan nama sopir sebelum berangkat."))
+                : d.status === "loaded" ? (d.mode === "expedition" ? (d.tracking_no ? "Nomor resi sudah diisi, siap berangkat." : "Isi dulu nomor resi ekspedisi sebelum berangkat.") : (d.vehicle_plate && d.driver_name ? "Plat dan sopir sudah diisi, siap berangkat." : "Pilih dulu kendaraan dan sopirnya di bawah, simpan, baru bisa berangkat."))
                 : d.status === "in_transit" ? `Sebelum ditandai terkirim: foto bukti terima ${podP.length ? "sudah ada" : "belum ada"}, nama penerima ${receiver.trim() ? "sudah diisi" : "belum diisi"}.` : ""}
             </p>
             {d.status === "prepared" && <button data-testid="logistics-act-loaded" className="primary-button !py-1.5" disabled={!!busy || !loadP.length} title={!loadP.length ? "Unggah foto muat dulu" : ""} onClick={() => goConfirmed("loaded")}><Truck size={13} /> Tandai dimuat</button>}
@@ -193,16 +211,20 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
         {/* Data ekspedisi / armada */}
         <div className="grid gap-2 sm:grid-cols-3 mt-3" data-testid="logistics-info">
           {d.mode === "expedition" ? (<>
-            <Field label="Ekspedisi" k="courier_name" edit={edit} setEdit={setEdit} editable={editable} d={d} />
+            <Field label="Ekspedisi" k="courier_name" edit={edit} setEdit={setEdit} editable={armadaDiubah} d={d} />
             <Field label="Nomor resi" k="tracking_no" edit={edit} setEdit={setEdit} editable={editable} d={d} />
             <Field label="Layanan" k="service_level" edit={edit} setEdit={setEdit} editable={editable} d={d} />
             {(editable || d.shipping_cost !== undefined) && <div className="grid gap-1"><label className="field-label">Biaya kirim</label>
-              {editable ? <MoneyInput testId="logistics-edit-shipping_cost" value={edit?.shipping_cost ?? 0} onChange={(v) => setEdit({ ...edit, shipping_cost: v })} />
+              {editable ? <MoneyInput testId="logistics-edit-shipping_cost" value={edit.shipping_cost ?? d.shipping_cost ?? 0} onChange={(v) => setEdit({ ...edit, shipping_cost: v })} />
                 : <p className="text-fs-12 font-semibold tabular-nums" data-testid="logistics-val-shipping_cost">{d.shipping_cost ? formatCurrency(d.shipping_cost) : "—"}</p>}</div>}
-          </>) : d.mode === "own_fleet" ? (<>
-            <Field label="Plat kendaraan" k="vehicle_plate" edit={edit} setEdit={setEdit} editable={editable} d={d} />
-            <Field label="Sopir" k="driver_name" edit={edit} setEdit={setEdit} editable={editable} d={d} />
-          </>) : (
+          </>) : d.mode === "own_fleet" ? (armadaDiubah ? (
+            <ArmadaIsian nilai={{ ...d, ...edit }} semula={d} ubah={(isi) => setEdit((x) => ({ ...x, ...isi }))} armada={armada} tanggal={d.status === "in_transit" ? "" : edit.eta ?? d.eta}
+              namaTes={{ kendaraan: "logistics-edit-vehicle_id", plat: "logistics-edit-vehicle_plate", sopir: "logistics-edit-driver_user_id", nama: "logistics-edit-driver_name" }} />
+          ) : (<>
+            <Field label="Kendaraan" k="vehicle_plate" d={d} />
+            <Field label="Sopir" k="driver_name" d={d} />
+            {editable && <p className="text-fs-13 text-kn-text-2 sm:col-span-3" data-testid="logistics-ikut-perjalanan">Kendaraan dan sopir kiriman ini mengikuti perjalanannya. Gantilah di perjalanan itu.</p>}
+          </>)) : (
             <div className="grid gap-1"><label className="field-label">Tanggal ambil di pesanan</label><p className="text-fs-12 font-semibold" data-testid="logistics-val-pickup_date">{d.pickup_date ? formatDateId(d.pickup_date) : "—"}</p></div>
           )}
           <Field label={isPickup ? "Tanggal ambil" : "Perkiraan tiba"} k="eta" type="date" edit={edit} setEdit={setEdit} editable={editable} d={d} />
@@ -211,7 +233,7 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
         </div>
         {(editable || (canManage && d.bisa_catat_ongkir)) && <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
           {canManage && d.bisa_catat_ongkir && <Button kecil disabled={!!busy} onClick={() => setOngkir(true)} testId="logistics-ongkir">Catat ongkir</Button>}
-          {editable && <button data-testid="logistics-save-info" className="secondary-button" disabled={!!busy} onClick={() => run("save", () => updateDelivery(id, { ...edit, shipping_cost: Number(edit.shipping_cost) || 0 }), "Data pengiriman tersimpan.")}><Save size={13} /> Simpan data</button>}</div>}
+          {editable && <button data-testid="logistics-save-info" className="secondary-button" disabled={!!busy} onClick={simpan}><Save size={13} /> Simpan data</button>}</div>}
         {ongkir && <OngkirForm sumber={{ jenis: "pengiriman", id: d.id, number: d.number }} onClose={() => setOngkir(false)} onSaved={() => setOngkir(false)} />}
 
         {/* Riwayat */}
@@ -227,10 +249,10 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
 
 function Field({ label, k, type = "text", edit, setEdit, editable, d }) {
   return (
-    <div className="grid gap-1"><label className="field-label">{label}</label>
+    <div className="grid content-start gap-1"><label className="field-label">{label}</label>
       {editable ? (type === "date"
-        ? <KNDatePicker data-testid={`logistics-edit-${k}`} value={edit?.[k] || ""} onChange={(v) => setEdit({ ...edit, [k]: v })} placeholder="Pilih tanggal" />
-        : <input data-testid={`logistics-edit-${k}`} type={type} className="form-input" value={edit?.[k] || ""} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} />)
+        ? <KNDatePicker data-testid={`logistics-edit-${k}`} value={edit[k] ?? d[k] ?? ""} onChange={(v) => setEdit({ ...edit, [k]: v })} placeholder="Pilih tanggal" />
+        : <input data-testid={`logistics-edit-${k}`} type={type} className="form-input" value={edit[k] ?? d[k] ?? ""} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} />)
         : <p className="text-fs-12 font-semibold" data-testid={`logistics-val-${k}`}>{type === "date" ? (d[k] ? formatDateId(d[k]) : "—") : (d[k] || "—")}</p>}
     </div>
   );

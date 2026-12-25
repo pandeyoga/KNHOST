@@ -17,6 +17,7 @@ import Button from "../../components/Button";
 import FormModal from "../../components/FormModal";
 import axios, { API } from "../../services/apiClient";
 import KNSelect from "../../components/KNSelect";
+import DecimalInput from "../../components/DecimalInput";
 import useProcessTypes from "../../hooks/useProcessTypes";
 import useUomConversions from "../../hooks/useUomConversions";
 import { uomSelectOptions } from "../../utils/uomCatalog";
@@ -24,8 +25,11 @@ import apiErrorText from "../../utils/apiError";
 import { PilihBanyak } from "../rnd/RndField";
 import { Isian } from "./daftarBagian";
 import { angkaKirim } from "../../utils/isianTertutup";
+import { BELUM_BERUBAH } from "../../utils/simpanUsang";
+import useSimpanUsang from "../../hooks/useSimpanUsang";
 import { TARIFF_UNITS } from "./RecipeFormModal";
 import { kodeApi, labelPemasokKode } from "../catalog/kodeProduk";
+import { parseDecimal, teksBaku } from "../../utils/decimalInput";
 
 export default function MakloonFormModal({ open, editTarget, entities = [], terms = [], selectedEntity, onClose, onSaved, onError,
   bolehPemasok = false }) {
@@ -43,20 +47,27 @@ export default function MakloonFormModal({ open, editTarget, entities = [], term
     dimensions: ["length", "weight", "count"],
     extra: [editTarget?.capacity_unit || "yard"],
   });
-  const [form, setForm] = useState(() => ({
-    name: editTarget?.name || "", npwp: editTarget?.npwp || "", pic_name: editTarget?.pic_name || "",
-    phone: editTarget?.phone || "", email: editTarget?.email || "", city: editTarget?.city || "", ...pickLoc(editTarget || {}),
-    address: editTarget?.address || "", process_types: editTarget?.process_types || [],
-    capacity_per_month: editTarget?.capacity_per_month ? String(editTarget.capacity_per_month) : "",
-    capacity_unit: editTarget?.capacity_unit || "yard",
-    default_tariff: editTarget?.default_tariff ? String(editTarget.default_tariff) : "",
-    tariff_unit: editTarget?.tariff_unit || "output",
-    payment_term_code: editTarget?.payment_term_code || "",
-    lead_time_days: editTarget?.lead_time_days != null ? String(editTarget.lead_time_days) : "",
-    entity_id: editTarget?.entity_id || (selectedEntity && selectedEntity !== "all" ? selectedEntity : ""),
-    notes: editTarget?.notes || "",
-    supplier_id: editTarget?.supplier_id || "",
-  }));
+  const isiDari = (t) => ({
+    name: t?.name || "", npwp: t?.npwp || "", pic_name: t?.pic_name || "",
+    phone: t?.phone || "", email: t?.email || "", city: t?.city || "", ...pickLoc(t || {}),
+    address: t?.address || "", process_types: t?.process_types || [],
+    capacity_per_month: t?.capacity_per_month ? teksBaku(t.capacity_per_month) : "",
+    capacity_unit: t?.capacity_unit || "yard",
+    default_tariff: t?.default_tariff ? teksBaku(t.default_tariff) : "",
+    tariff_unit: t?.tariff_unit || "output",
+    payment_term_code: t?.payment_term_code || "",
+    lead_time_days: t?.lead_time_days != null ? String(t.lead_time_days) : "",
+    entity_id: t?.entity_id || (selectedEntity && selectedEntity !== "all" ? selectedEntity : ""),
+    notes: t?.notes || "",
+    supplier_id: t?.supplier_id || "",
+  });
+  const badan = (f) => ({
+    ...f, capacity_per_month: parseDecimal(f.capacity_per_month) || 0, default_tariff: angkaKirim(f.default_tariff),
+    lead_time_days: parseInt(f.lead_time_days, 10) || 0,
+    supplier_id: bolehPemasok ? f.supplier_id : undefined,   // KODE P-11 — tanpa hak lihat pemasok: tautan tidak disentuh
+  });
+  const [form, setForm] = useState(() => isiDari(editTarget));
+  const usang = useSimpanUsang(editTarget, { isiDari, badan, terapkan: (p) => setForm((f) => ({ ...f, ...p })) });   // P1-C
   const [pemasok, setPemasok] = useState({ rows: [], galat: "" });   // KODE P-11 — pilihan pemasok tertaut
   useEffect(() => {
     if (!open || !bolehPemasok) return undefined;
@@ -85,26 +96,24 @@ export default function MakloonFormModal({ open, editTarget, entities = [], term
     if (!form.name.trim()) { setModalErr("Isi dulu nama mitranya."); return; }
     const locErr = locationIncomplete(pickLoc(form));
     if (locErr) { setModalErr(`Alamat: ${locErr}`); return; }
-    setSaving(true);
-    const payload = {
-      ...form,
-      capacity_per_month: parseFloat(form.capacity_per_month) || 0,
-      default_tariff: angkaKirim(form.default_tariff),
-      lead_time_days: parseInt(form.lead_time_days, 10) || 0,
-    };
-    if (!bolehPemasok) delete payload.supplier_id;   // KODE P-11 — tanpa hak lihat pemasok: tautan tidak disentuh
+    const { isi, dilihat, ada } = usang.susun(form);
+    if (isEdit && !ada) { setModalErr(BELUM_BERUBAH); return; }
+    setSaving(true); setModalErr(""); usang.lupakan();
     try {
-      if (isEdit) await axios.patch(`${API}/makloons/${editTarget.id}`, { data: payload });
-      else await axios.post(`${API}/makloons`, payload);
+      if (isEdit) await axios.patch(`${API}/makloons/${editTarget.id}`, { data: isi, dilihat });
+      else await axios.post(`${API}/makloons`, badan(form));
       onSaved?.();
-    } catch (e) { setModalErr(apiErrorText(e, "Data mitra tidak bisa disimpan.")); setSaving(false); }
+    } catch (e) {
+      if (!usang.tangkap(e)) setModalErr(apiErrorText(e, "Data mitra tidak bisa disimpan."));
+      setSaving(false);
+    }
   };
 
   // Fase 3 · P5 (L-03) — dulu `div fixed inset-0` buatan sendiri; kini FormModal baku (layar penuh 1 kolom di HP,
   // Esc berlapis, tombol simpan & galat di kaki yang selalu terlihat). Isian sama.
   return (
     <FormModal open={open} onClose={onClose} size="lg" testId="makloon-form-modal"
-      title={isEdit ? `Ubah ${editTarget.name}` : "Tambah mitra makloon"} busy={saving} error={modalErr}
+      title={isEdit ? `Ubah ${editTarget.name}` : "Tambah mitra makloon"} busy={saving} error={modalErr} usang={usang}
       footer={<div className="kn-modal-actions">
         <Button onClick={onClose} disabled={saving} testId="makloon-form-cancel">Batal</Button>
         <Button jenis="utama" testId="makloon-form-save" sibuk={saving} onClick={save}>{isEdit ? "Simpan" : "Tambah mitra"}</Button>
@@ -121,7 +130,7 @@ export default function MakloonFormModal({ open, editTarget, entities = [], term
           <PilihBanyak label="Mengerjakan" testId="makloon-process-types" awalan="makloon-proc" value={form.process_types} onToggle={toggleProc}
             options={procList.map(({ value, label }) => ({ key: value, label }))} />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Isian label="Kapasitas per bulan"><input data-testid="makloon-capacity-input" type="number" className="field" value={form.capacity_per_month} onChange={set("capacity_per_month")} placeholder="Contoh: 50000" /></Isian>
+            <Isian label="Kapasitas per bulan"><DecimalInput data-testid="makloon-capacity-input" className="field" value={form.capacity_per_month} onChange={(v) => setForm({ ...form, capacity_per_month: v })} placeholder="Contoh: 50000" /></Isian>
             <Isian label="Satuan kapasitas">
               <KNSelect data-testid="makloon-capacity-unit" className="field" value={form.capacity_unit} onValueChange={(v) => setForm({ ...form, capacity_unit: v })}
                 options={capacityUnitOptions} />

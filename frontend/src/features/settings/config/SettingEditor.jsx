@@ -14,8 +14,10 @@ import { useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, Lock, Plus, Trash2 } from "lucide-react";
 import KNSelect from "../../../components/KNSelect";
 import KNDatePicker from "../../../components/KNDatePicker";
+import DecimalInput from "../../../components/DecimalInput";
+import MoneyInput from "../../../components/MoneyInput";
 import SettingTableEditor from "./SettingTableEditor";
-import { formatValue, idNum } from "./configApi";
+import { formatValue } from "./configApi";
 
 /** "paling kecil … · paling besar …" dengan satuan kunci (KF-T4). */
 function Bounds({ entry }) {
@@ -29,44 +31,25 @@ function Bounds({ entry }) {
 }
 
 function NumberField({ entry, value, onChange, disabled, testId }) {
-  const step = entry.step ?? (entry.type === "int" || entry.type === "duration" ? 1 : 0.1);
+  const kirim = (v) => onChange(v === "" ? "" : Number(v));
+  const sama = { className: "form-input cfg-input", value: value ?? "", disabled, "data-testid": testId };
   return (
     <div className="cfg-num-wrap">
-      <input
-        type="number"
-        className="form-input cfg-input"
-        value={value ?? ""}
-        min={entry.min ?? undefined}
-        max={entry.max ?? undefined}
-        step={step}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value === "" ? "" : Number(e.target.value))}
-        data-testid={testId}
-      />
+      {entry.type === "int" || entry.type === "duration"
+        ? <input {...sama} type="number" step={entry.step ?? 1} min={entry.min ?? undefined} max={entry.max ?? undefined} onChange={(e) => kirim(e.target.value)} />
+        : <DecimalInput {...sama} min={entry.min ?? null} max={entry.max ?? null} onChange={kirim} />}
       {entry.unit ? <span className="cfg-unit">{entry.unit}</span> : null}
       <Bounds entry={entry} />
     </div>
   );
 }
 
-/** KF-T4 — rupiah: isian berpemisah ribuan ("1.000.000"), nilai tersimpan tetap angka. */
+/** KF-T4 — rupiah lewat isian uang bersama; dulu membuang semua tanda baca, jadi "120,5" menjadi 1205. */
 function MoneyField({ entry, value, onChange, disabled, testId }) {
-  const shown = value === "" || value === null || value === undefined ? "" : idNum(value, 0);
   return (
     <div className="cfg-num-wrap">
-      <span className="cfg-unit">Rp</span>
-      <input
-        type="text"
-        inputMode="numeric"
-        className="form-input cfg-input tabular-nums"
-        value={shown}
-        disabled={disabled}
-        onChange={(e) => {
-          const digits = e.target.value.replace(/[^\d]/g, "");
-          onChange(digits === "" ? "" : Number(digits));
-        }}
-        data-testid={testId}
-      />
+      <MoneyInput className="form-input cfg-input" value={value ?? ""} disabled={disabled} testId={testId} ribuan showPreview={false}
+        onChange={(v) => onChange(v === "" ? "" : Number(v))} />
       <Bounds entry={entry} />
     </div>
   );

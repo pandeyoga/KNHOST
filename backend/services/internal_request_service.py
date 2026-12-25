@@ -34,11 +34,12 @@ ia sudah dijaga `interco_service.create/confirm`. Permintaan internal bukan
 dokumen keuangan — ia surat permintaan; yang membentuk piutang/utang antar-PT
 tetap transaksi antar-PT-nya.
 """
+import re
 from typing import Any, Dict, List, Optional
 
 from db import db
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
-from core_utils import new_id, next_doc_number, now_iso, safe_doc, rupiah, timeline_entry
+from core_utils import new_id, next_doc_number, now_iso, safe_doc, timeline_entry
 from services.book_date import tanggal_buku
 from services import interco_service as ics
 from services import atomic_claim
@@ -58,6 +59,8 @@ STATUS_LABEL = {
     STATUS_CANCELLED: "Dibatalkan",
 }
 OPEN_STATUSES = (STATUS_SUBMITTED,)
+#: Cara harga antar-PT yang angkanya = harga modal PT penjual (dengan atau tanpa tambahan persen).
+MODE_DARI_MODAL = ("at_cost", "cost_plus_pct")
 
 
 class InternalRequestError(ValueError):
@@ -83,8 +86,38 @@ async def _entity_name(entity_id: str) -> str:
 
 async def _product(product_id: str) -> Optional[Dict[str, Any]]:
     return await db.products.find_one(
-        {"id": product_id}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "base_unit": 1, "price": 1,
-                             "harga_pokok": 1})
+        {"id": product_id}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "base_unit": 1, "price": 1, "line_code": 1})
+
+
+# ─── Taksiran nilai: satu sumber dengan formulirnya ─────────────────────────────────────────────────────────────────
+#: P1-E (X-1) — taksiran permintaan internal SELALU harga jual × jumlah, sama dengan angka di formulir, untuk semua
+#: pembaca. Harga pokok tidak pernah dipakai di dokumen ini: harga akhirnya mengikuti kontrak antar-PT.
+DASAR_TAKSIRAN = "Harga jual × jumlah (taksiran); harga akhir mengikuti kontrak antar-PT"
+#: Linimasa dan kabar dokumen ini tidak menyebut Rupiah (nilainya tampil di isian "Perkiraan nilai").
+_RP_CATATAN = re.compile(r"(?:\s*·\s*)?(?:taksiran\s+)?Rp\s?-?[\d.,]*\d")
+
+
+def _taksir(harga: Any, qty: Any) -> float:
+    return round(float(harga or 0) * float(qty or 0), 2)
+
+
+async def saji(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Dokumen permintaan seperti yang boleh dibaca siapa pun. Dokumen lama (dasar taksirannya lain) dihitung ulang dari
+    harga jual hari ini saat dibaca, tanpa mengubah isi yang tersimpan. SATU pintu baca: daftar, rincian, meja, ringkasan."""
+    lama = [r for r in rows if r.get("est_value_basis") != DASAR_TAKSIRAN]
+    if not lama:
+        return rows
+    ids = sorted({it.get("product_id") for r in lama for it in r.get("items") or [] if it.get("product_id")})
+    harga = {p["id"]: p.get("price") async for p in db.products.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "price": 1})}
+    out = []
+    for r in rows:
+        if r.get("est_value_basis") != DASAR_TAKSIRAN:
+            items = [{**it, "est_value": _taksir(harga.get(it.get("product_id")), it.get("quantity"))} for it in r.get("items") or []]
+            r = {**r, "items": items, "est_value": round(sum(it["est_value"] for it in items), 2), "est_value_basis": DASAR_TAKSIRAN}
+            if r.get("timeline"):
+                r["timeline"] = [{**t, "note": _RP_CATATAN.sub("", str(t.get("note") or "")).strip(" ·")} for t in r["timeline"]]
+        out.append(r)
+    return out
 
 
 # ─── Ketersediaan: angka gabungan untuk semua, rincian per PT hanya untuk lintas-entitas ──
@@ -165,7 +198,7 @@ async def create(payload: Dict[str, Any], actor: Dict[str, Any],
                 f"{prod.get('sku') or pid} — tidak ada stok tersedia di badan usaha lain "
                 f"saat ini, jadi permintaan internal tidak akan bisa dipenuhi. "
                 f"Pakai jalur pembelian ke pemasok (Permintaan Pembelian / PR).")
-        est = round(float(prod.get("harga_pokok") or prod.get("price") or 0) * qty, 2)
+        est = _taksir(prod.get("price"), qty)
         est_value = round(est_value + est, 2)
         items.append({
             "product_id": pid, "sku": prod.get("sku", ""),
@@ -212,7 +245,7 @@ async def create(payload: Dict[str, Any], actor: Dict[str, Any],
         "source_entity_name": await _entity_name(source_entity_id) if source_entity_id else "",
         "items": items,
         "est_value": est_value,
-        "est_value_basis": "HPP/harga master × jumlah — TAKSIRAN, harga final memakai kontrak internal",
+        "est_value_basis": DASAR_TAKSIRAN,
         "reason": reason,
         "needed_date": (payload.get("needed_date") or "").strip(),
         "notes": (payload.get("notes") or "").strip(),
@@ -229,7 +262,7 @@ async def create(payload: Dict[str, Any], actor: Dict[str, Any],
         "decided_by": "", "decided_at": "", "decision_reason": "",
         "timeline": [timeline_entry(STATUS_SUBMITTED, "Permintaan internal diajukan",
                                     actor.get("name", ""),
-                                    f"{len(items)} barang · taksiran {rupiah(est_value)} · {reason}")],
+                                    f"{len(items)} barang · {reason}")],
         "created_at": ts, "created_by": actor.get("name", ""),
         "updated_at": ts, "updated_by": actor.get("name", ""),
     }
@@ -260,8 +293,7 @@ async def _notify_queue(doc: Dict[str, Any]) -> None:
                 notif_type="internal_request_submitted",
                 title=f"Permintaan internal {doc['number']} menunggu ditindak",
                 body=(f"{doc['requested_by']} ({doc['requester_entity_name']}) meminta "
-                      f"{len(doc['items'])} barang dari badan usaha lain — taksiran "
-                      f"{rupiah(doc['est_value'])}. Alasan: {doc['reason']}"),
+                      f"{len(doc['items'])} barang dari badan usaha lain. Alasan: {doc['reason']}"),
                 severity="info", link="internal-requests",
                 entity_id=doc["entity_id"], recipient_role=role, ref=doc["id"])
     except Exception:  # noqa: BLE001 — notifikasi bukan syarat sahnya permintaan
@@ -271,12 +303,12 @@ async def _notify_queue(doc: Dict[str, Any]) -> None:
 # ─── BACA ───────────────────────────────────────────────────────────────────
 async def list_requests(query: Dict[str, Any], limit: int = 300) -> List[Dict[str, Any]]:
     rows = await db[COLL].find(query, {"_id": 0}).sort("created_at", -1).to_list(limit)
-    return [safe_doc(r) for r in rows]
+    return await saji([safe_doc(r) for r in rows])
 
 
 async def get_one(req_id: str) -> Optional[Dict[str, Any]]:
     row = await db[COLL].find_one({"id": req_id}, {"_id": 0})
-    return safe_doc(row) if row else None
+    return (await saji([safe_doc(row)]))[0] if row else None
 
 
 async def _load(req_id: str) -> Dict[str, Any]:
@@ -287,7 +319,7 @@ async def _load(req_id: str) -> Dict[str, Any]:
 
 
 # ─── KANDIDAT SUMBER (hanya peran lintas-entitas) ───────────────────────────
-async def sources(req_id: str) -> Dict[str, Any]:
+async def sources(req_id: str, lihat_modal: bool = True) -> Dict[str, Any]:
     """Badan usaha mana yang BISA memenuhi permintaan ini — beserta halangannya.
 
     Bukan sekadar daftar: setiap kandidat diuji **dua** hal yang biasanya baru
@@ -295,8 +327,10 @@ async def sources(req_id: str) -> Dict[str, Any]:
       1. stoknya cukup untuk setiap baris, dan
       2. **harga internalnya sudah ada** (mode `fixed_price` menuntut kontrak internal
          aktif per barang). Kalau belum, kalimatnya menuntun membuat kontrak dulu.
+
+    `lihat_modal=False` (P1-E) — harga antar-PT yang diturunkan dari harga modal PT sumber tidak dikirim (`price_hidden`).
     """
-    req = await _load(req_id)
+    req = (await saji([await _load(req_id)]))[0]
     buyer = req["entity_id"]
     ents = await db.business_entities.find({}, {"_id": 0}).to_list(200)
     candidates: List[Dict[str, Any]] = []
@@ -327,6 +361,7 @@ async def sources(req_id: str) -> Dict[str, Any]:
                 price_issues.append(str(exc))
             except Exception as exc:  # noqa: BLE001 — jangan bikin layar mati
                 price_issues.append(f"{it['sku'] or it['product_id']}: {exc}")
+        tutup = not lihat_modal and pricing_mode in MODE_DARI_MODAL
         candidates.append({
             "entity_id": ent["id"],
             "entity_name": ent.get("short_name") or ent.get("legal_name") or ent["id"],
@@ -338,7 +373,8 @@ async def sources(req_id: str) -> Dict[str, Any]:
             "pricing_mode": pricing_mode,
             "price_ready": not price_issues,
             "price_issues": price_issues,
-            "price_preview": price_preview,
+            "price_preview": None if tutup else price_preview,
+            "price_hidden": tutup,
             "can_fulfill": bool(enough_all and not price_issues
                                 and ent.get("status", "active") == "active"),
         })
@@ -469,8 +505,7 @@ async def convert(req_id: str, actor: Dict[str, Any], *, source_entity_id: str =
                  "updated_at": now_iso(), "updated_by": actor.get("name", "")},
         "$push": {"timeline": timeline_entry(
             STATUS_CONVERTED, "Jadi transaksi antar-PT", actor.get("name", ""),
-            f"{buyer_doc.get('number', '')} ⇄ {seller_doc.get('number', '')} · "
-            f"{rupiah(float(seller_doc.get('grand_total') or 0))}")}})
+            f"{buyer_doc.get('number', '')} ⇄ {seller_doc.get('number', '')}")}})
 
     # Jejak dua arah (mesin G-4): transaksi antar-PT MEMENUHI permintaan internal.
     from services import doc_refs_service as refs
@@ -511,7 +546,8 @@ async def _notify_requester(req: Dict[str, Any], outcome: str, detail: str) -> N
 
 
 async def summary(query: Dict[str, Any]) -> Dict[str, Any]:
-    rows = await db[COLL].find(query, {"_id": 0, "status": 1, "est_value": 1}).to_list(2000)
+    rows = await saji(await db[COLL].find(query, {"_id": 0, "status": 1, "est_value": 1, "est_value_basis": 1, "items.product_id": 1,
+                                                  "items.quantity": 1}).to_list(2000))
     by_status: Dict[str, int] = {}
     for r in rows:
         by_status[r.get("status", "?")] = by_status.get(r.get("status", "?"), 0) + 1

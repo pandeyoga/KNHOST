@@ -267,7 +267,7 @@ async def test_harga_yang_tertutup_tidak_bisa_diketik_ulang(klien, db, u, izin_p
     r = await klien.patch("/api/products/prod_s", headers=u["warehouse"], json={"data": {"price": 1}})
     assert r.status_code == 403 and "Harga sudah terisi" in r.json()["detail"], r.text[:300]
     assert (await db.products.find_one({"id": "prod_s"}))["price"] == 60_000.0
-    r = await klien.patch("/api/supplier-contracts/ctr_s", headers=u["admin"], json={"tariff_rate": 2_750})
+    r = await klien.patch("/api/supplier-contracts/ctr_s", headers=u["admin"], json={"tariff_rate": 2_800, "dilihat": {"tariff_rate": (await db.supplier_contracts.find_one({"id": "ctr_s"}))["tariff_rate"]}})
     assert r.status_code == 200, "yang melihat tarifnya tetap bisa menyimpannya"
 
 

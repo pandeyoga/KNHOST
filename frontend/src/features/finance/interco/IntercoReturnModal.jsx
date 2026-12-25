@@ -13,11 +13,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Undo2, AlertTriangle, PackageCheck } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import FormModal from "../../../components/FormModal";
-import { formatCurrency, formatQty, isMasked, mulMoney, sumMoney } from "../../../utils/formatters";
+import DecimalInput from "../../../components/DecimalInput";
+import { formatCurrency, formatQty, isMasked, mulMoney, sumMoney, formatDecimal } from "../../../utils/formatters";
 import { apiErrorText } from "../../../utils/apiError";
 import { moneyPost } from "../../../utils/moneyRequest";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { PickedRollClaims, claimDetails, emptyClaim, pickedClaimErrors } from "../../sales/ReturnRollClaims";
+import { parseDecimal } from "../../../utils/decimalInput";
 
 export default function IntercoReturnModal({ doc, onClose, onCreated }) {
   const [info, setInfo] = useState(null);
@@ -52,16 +54,16 @@ export default function IntercoReturnModal({ doc, onClose, onCreated }) {
     () => (info?.lines || []).filter((l) => l.qty_returnable > 0), [info]);
 
   const totals = useMemo(() => {
-    const sub = sumMoney(lines.map((l) => mulMoney(l.unit_price, parseFloat(qty[l.product_id] || 0))));
+    const sub = sumMoney(lines.map((l) => mulMoney(l.unit_price, parseDecimal(qty[l.product_id] || 0))));
     if (isMasked(sub)) return { sub, tax: sub, total: sub };   // G2-D — harga tersamar: tidak dihitung di layar
     const rate = info?.tax_apply ? (info?.tax_rate || 0) : 0;
     const tax = Math.round(sub * rate) / 100;
     return { sub: Math.round(sub * 100) / 100, tax, total: Math.round((sub + tax) * 100) / 100 };
   }, [lines, qty, info]);
 
-  const picked = lines.filter((l) => (parseFloat(qty[l.product_id] || 0) || 0) > 0);
+  const picked = lines.filter((l) => (parseDecimal(qty[l.product_id] || 0) || 0) > 0);
   const overflow = lines.some(
-    (l) => (parseFloat(qty[l.product_id] || 0) || 0) > l.qty_returnable + 0.0001);
+    (l) => (parseDecimal(qty[l.product_id] || 0) || 0) > l.qty_returnable + 0.0001);
   const rollsOf = (l) => (l.rolls || []).filter((r) => (pickedRolls[l.product_id] || []).includes(r.roll_id))
     .map((r) => ({ roll_id: r.roll_id, roll_no: r.roll_no, lot: r.lot, remaining: Number(r.qty || 0), unit: r.unit || l.unit }));
   const rollErrs = picked.flatMap((l) => pickedClaimErrors(rollsOf(l), claims[l.product_id] || {}));
@@ -95,7 +97,7 @@ export default function IntercoReturnModal({ doc, onClose, onCreated }) {
         interco_id: doc.id,
         items: picked.map((l) => ({
           product_id: l.product_id,
-          quantity: parseFloat(qty[l.product_id]),
+          quantity: parseDecimal(qty[l.product_id]),
           roll_ids: pickedRolls[l.product_id] || [],
           roll_details: claimDetails(claims[l.product_id]),
         })),
@@ -150,7 +152,7 @@ export default function IntercoReturnModal({ doc, onClose, onCreated }) {
             <div className="space-y-3" data-testid="interco-return-lines">
               {lines.map((l) => {
                 const v = qty[l.product_id] || "";
-                const bad = (parseFloat(v || 0) || 0) > l.qty_returnable + 0.0001;
+                const bad = (parseDecimal(v || 0) || 0) > l.qty_returnable + 0.0001;
                 const mine = pickedRolls[l.product_id] || [];
                 return (
                   <div key={l.product_id} className="rounded-lg border border-kn-divider" data-testid={`interco-return-line-${l.product_id}`}>
@@ -162,9 +164,9 @@ export default function IntercoReturnModal({ doc, onClose, onCreated }) {
                       <div className="flex items-end gap-3 text-fs-12 tabular-nums">
                         <span className="text-kn-text-2">dikirim {formatQty(l.qty_total)} · sudah diretur {formatQty(l.qty_returned)} {l.unit}</span>
                         <label className="text-fs-12 font-semibold text-kn-text-2">Retur sekarang
-                          <input type="number" min="0" step="0.01" max={l.qty_returnable} value={v}
+                          <DecimalInput min="0" max={l.qty_returnable} value={v}
                             disabled={mine.length > 0} title={mine.length ? "Qty = total roll yang dipilih" : ""}
-                            onChange={(e) => setQty((s) => ({ ...s, [l.product_id]: e.target.value }))}
+                            onChange={(v) => setQty((s) => ({ ...s, [l.product_id]: v }))}
                             data-testid={`interco-return-qty-${l.product_id}`}
                             className={`form-input mt-1 block w-28 text-right tabular-nums ${bad ? "!border-kn-danger" : ""}`}
                             placeholder={`maks ${formatQty(l.qty_returnable)}`} />
@@ -217,7 +219,7 @@ export default function IntercoReturnModal({ doc, onClose, onCreated }) {
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3" data-testid="interco-return-totals">
               <Box label="Nilai barang" value={formatCurrency(totals.sub)} />
-              <Box label={`PPN ${info.tax_apply ? `${info.tax_rate}%` : "—"}`} value={formatCurrency(totals.tax)} />
+              <Box label={`PPN ${info.tax_apply ? `${formatDecimal(info.tax_rate)}%` : "—"}`} value={formatCurrency(totals.tax)} />
               <Box label="Utang antar-PT berkurang" value={formatCurrency(totals.total)} />
             </div>
 

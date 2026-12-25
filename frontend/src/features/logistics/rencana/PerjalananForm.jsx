@@ -15,6 +15,7 @@ import { toDecimalText } from "../../../utils/decimalInput";
 import { formatQty, todayWib } from "../../../utils/formatters";
 import { notifySuccess } from "../../../utils/feedback";
 import { angka } from "../../../utils/rencanaKirim";
+import { bentrokJalan, pilihanKendaraan, pilihanSopir } from "../ArmadaIsian";
 import { barangTeks, daftarKendaraan, daftarSopir, MODE_PERJALANAN, returJemput, simpanPerjalanan, tanggal } from "./rencanaApi";
 
 /** Baris papan / muatan lama → bentuk isian. `bagian` null = seluruh sisa kiriman. */
@@ -77,6 +78,8 @@ export default function PerjalananForm({ kiriman = [], perjalanan = null, alasan
       .then(([kendaraan, sopir]) => { if (hidup) setArmada({ kendaraan, sopir: Array.isArray(sopir) ? sopir : sopir?.items || [] }); });
     return () => { hidup = false; };
   }, []);
+  const cek = (kolom, daftar) => (p && p[kolom] === f[kolom] && p.tanggal === f.tanggal ? "" : bentrokJalan(daftar.find((x) => x.id === f[kolom]), f.tanggal));
+  const bentrok = f.mode === "own_fleet" ? cek("vehicle_id", armada.kendaraan) || cek("driver_user_id", armada.sopir) : "";
   const titik = [...(p?.jemput || []), ...siapJemput.filter((j) => !(p?.jemput || []).some((x) => x.return_id === j.return_id))];
   const ubah = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
   const layanan = ekspedisi.find((e) => e.id === f.ekspedisi_id)?.layanan || [];
@@ -109,10 +112,11 @@ export default function PerjalananForm({ kiriman = [], perjalanan = null, alasan
           {f.mode === "own_fleet" ? (<>
             <label className="block"><span className="field-label">Kendaraan</span>
               <KNSelect className="field" value={f.vehicle_id} onValueChange={ubah("vehicle_id")} data-testid="perjalanan-kendaraan" unknownLabel={() => p?.vehicle_plate || "Kendaraan lama"}
-                options={[{ value: "", label: "Tentukan nanti" }, ...armada.kendaraan.map((v) => ({ value: v.id, label: [v.plate, v.name || v.type_label, v.status !== "available" ? v.status_label : ""].filter(Boolean).join(", "), disabled: v.status !== "available" }))]} /></label>
+                options={[{ value: "", label: "Tentukan nanti" }, ...pilihanKendaraan(armada.kendaraan)]} /></label>
             <label className="block"><span className="field-label">Sopir</span>
               <KNSelect className="field" value={f.driver_user_id} onValueChange={ubah("driver_user_id")} data-testid="perjalanan-sopir" unknownLabel={() => p?.driver_name || "Sopir lama"}
-                options={[{ value: "", label: "Tentukan nanti" }, ...armada.sopir.map((x) => ({ value: x.id, label: x.name }))]} /></label>
+                options={[{ value: "", label: "Tentukan nanti" }, ...pilihanSopir(armada.sopir)]} /></label>
+            {bentrok && <p className="text-fs-13 text-kn-warning-text sm:col-span-2" role="status" data-testid="perjalanan-bentrok">{bentrok}</p>}
           </>) : (<>
             <label className="block"><span className="field-label">Ekspedisi *</span>
               <KNSelect className="field" value={f.ekspedisi_id} placeholder="Pilih ekspedisi" onValueChange={(v) => setF((x) => ({ ...x, ekspedisi_id: v, service_level: "" }))} data-testid="perjalanan-ekspedisi"

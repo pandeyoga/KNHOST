@@ -3,6 +3,8 @@
  * K-RFID-09: Merah = pelanggaran (gate terkunci) · Kuning = perlu diperiksa, barang jalan, gate tidak terkunci ·
  * Batal = lintasan kosong/mundur tanpa alarm.
  */
+import { formatDecimal } from "../../utils/formatters";
+
 export const VERDICT = {
   GREEN: { label: "Hijau — sesuai dokumen", short: "Hijau", color: "green" },
   REVIEW: { label: "Kuning — perlu diperiksa", short: "Kuning", color: "orange" },
@@ -192,5 +194,5 @@ export const ACTION_LABEL = {
 export const codesText = (codes) => (codes || []).map(reasonText).filter((t, i, a) => a.indexOf(t) === i).join(" · ");
 
 export function fmtRssi(v) {
-  return v === null || v === undefined ? "—" : `${Number(v).toFixed(1)} dBm`;
+  return v === null || v === undefined ? "—" : `${formatDecimal(v, 1, 1)} dBm`;
 }

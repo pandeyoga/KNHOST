@@ -28,18 +28,23 @@
  *   lalu sub-judul + lencana. Kartu menampilkan `cardFields` isian (bawaan 4)
  *   dengan `priority` terkecil lebih dulu; sisanya di balik tombol "+N lainnya" — tidak ada kolom yang hilang.
  * Props lain: `rows` · `rowKey` (nama field atau fungsi; bawaan "id") · `onRowClick(row)` · `actions(row)`
- *   (kolom terakhir di desktop, kaki kartu di HP; `actionsHeader` bawaan "Aksi"; `stickyActions` = kolom aksi
- *   menempel kanan saat tabel bergulir) · `loading` · `empty` · `footer` (pager — di LUAR wadah gulir, P-05)
+ *   (kolom terakhir di desktop, kaki kartu di HP; `actionsHeader` bawaan "Aksi"; kolom aksi selalu menempel kanan saat tabel
+ *   bergulir, `stickyActions` = menempel walau muat) · `loading` · `empty` · `footer` (pager — di LUAR wadah gulir, P-05)
  *   · FIX-8: `error` (+ `onRetry`; 403 → "tanpa akses") · `filtered` (+ `onReset`) · `what` (kata benda keadaan)
  *   · `below(row)` (isi selebar tabel di bawah barisnya, mis. barang sebuah tagihan; di HP di kaki kartunya; kosong = tanpa baris)
  *   · `activeKey` (baris yang rinciannya sedang terbuka disorot) · `testId` (baris: `${testId}-row-${key}`) · `rowTestId(row)` · `rowClassName(row)` · `breakpoint` (bawaan
  *   640) · `mode` ("auto" | "table" | "cards") · `cardFields`.
+ *
+ * P1-E — TABEL LEBIH LEBAR DARI TEMPATNYA (`hooks/useKolomMuat.js`): kolom kurang penting dilipat otomatis (menurut `priority`
+ * dan `mobile`), namanya disebut di atas tabel dan bisa dibuka; kolom uang utama (`mobile: "amount"`), status, dan Aksi tetap.
+ * `tetap: true` = kolom ini jangan pernah dilipat.
  *
  * Des 2026 — KEPALA TABEL SELALU ADA: memuat / kosong / galat tampil sebagai satu baris di dalam tabel, jadi kolomnya tetap
  * terbaca dan halaman tidak melompat saat data datang. Di HP keadaan itu tampil tanpa tabel.
  */
 import { Fragment, useState } from "react";
 import useIsMobile from "../hooks/useIsMobile";
+import useKolomMuat, { namaKolom } from "../hooks/useKolomMuat";
 import EmptyState, { listStateKind } from "./EmptyState";
 
 const EMPTY_CELL = "—";
@@ -158,7 +163,10 @@ export default function ResponsiveTable({
   const clsOf = (row, i) => [clickable ? "rt-clickable" : "", activeKey != null && keyOf(rowKey, row, i) === activeKey ? "rt-active" : "",
     rowClassName?.(row, i) || ""].filter(Boolean).join(" ");
   const colCls = (c, extra) => [alignCls(c.align), c.wrap ? "rt-wrap" : "", extra || ""].filter(Boolean).join(" ") || undefined;
-  const aksiCls = `rt-actions${stickyActions ? " rt-sticky" : ""}`;
+  const muat = useKolomMuat({ cols, aktif: !cards, kunciIsi: `${cols.map((c) => c.key).join()}|${list.length}|${list.length ? `${keyOf(rowKey, list[0], 0)}|${keyOf(rowKey, list[list.length - 1], list.length - 1)}` : kind}` });
+  const tampil = muat.lipat.length ? cols.filter((c) => !muat.lipat.includes(c.key)) : cols;
+  const aksiCls = `rt-actions${stickyActions || muat.geser ? " rt-sticky" : ""}`;
+  const lebarBaris = tampil.length + (actions ? 1 : 0);
 
   let body;
   if (cards) {
@@ -173,17 +181,26 @@ export default function ResponsiveTable({
     );
   } else {
     body = (
-      <div className="table-container">
-        <table className="data-table">
+      <>
+      {(muat.lipat.length > 0 || muat.semua) && (
+        <div className="rt-lipat" data-testid={testId ? `${testId}-lipat` : undefined}>
+          <span>{muat.semua ? (muat.geser ? "Geser tabel ke samping untuk melihat kolom lainnya." : "Semua kolom tampil.")
+            : `Kolom dilipat: ${cols.filter((c) => muat.lipat.includes(c.key)).map(namaKolom).join(", ")}`}</span>
+          <button type="button" className="link-button" onClick={() => muat.setSemua((x) => !x)}>{muat.semua ? "Ringkas lagi" : "Tampilkan semua"}</button>
+        </div>
+      )}
+      <div className="rt-wadah" data-geser={muat.geser ? "" : undefined}>
+      <div className="table-container" ref={muat.wadah}>
+        <table className={`data-table${muat.rapat ? " rt-rapat" : ""}${muat.susun ? " rt-susun" : ""}`}>
           <thead>
             <tr>
-              {cols.map((c) => <th key={c.key} scope="col" className={colCls(c, c.headerClassName)}>{c.header}</th>)}
+              {tampil.map((c) => <th key={c.key} scope="col" className={colCls(c, c.headerClassName)}>{c.header}</th>)}
               {actions && <th scope="col" className={aksiCls}>{actionsHeader}</th>}
             </tr>
           </thead>
           <tbody>
             {state ? (
-              <tr className="rt-state-row"><td colSpan={cols.length + (actions ? 1 : 0)}>{state}</td></tr>
+              <tr className="rt-state-row"><td colSpan={lebarBaris}>{state}</td></tr>
             ) : list.map((row, i) => {
               const bawah = below?.(row, i);
               const baris = (
@@ -191,7 +208,7 @@ export default function ResponsiveTable({
                 tabIndex={clickable ? 0 : undefined}
                 onClick={clickable ? () => onRowClick(row) : undefined}
                 onKeyDown={clickable ? (e) => { if (e.key === "Enter" && e.target === e.currentTarget) onRowClick(row); } : undefined}>
-                {cols.map((c) => {
+                {tampil.map((c) => {
                   const isi = cellOf(c, row, i);
                   return <td key={c.key} title={tipOf(isi)} className={colCls(c, c.className)} style={c.lebar ? { maxWidth: c.lebar } : undefined}>{isi}</td>;
                 })}
@@ -200,12 +217,14 @@ export default function ResponsiveTable({
               );
               // `below` dipakai → bungkusnya tetap, supaya baris (dan fokus tombolnya) tidak dipasang ulang saat dibuka/ditutup.
               return below
-                ? <Fragment key={keyOf(rowKey, row, i)}>{baris}{bawah && <tr className="rt-below"><td colSpan={cols.length + (actions ? 1 : 0)}>{bawah}</td></tr>}</Fragment>
+                ? <Fragment key={keyOf(rowKey, row, i)}>{baris}{bawah && <tr className="rt-below"><td colSpan={lebarBaris}>{bawah}</td></tr>}</Fragment>
                 : baris;
             })}
           </tbody>
         </table>
       </div>
+      </div>
+      </>
     );
   }
 

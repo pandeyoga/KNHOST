@@ -11,6 +11,7 @@ import apiErrorText from "../../utils/apiError";
 import { formatQty } from "../../utils/formatters";
 import { adaNilai, angkaKirim } from "../../utils/isianTertutup";
 import { Angka, Bagian, Isian } from "./daftarBagian";
+import { parseDecimal, teksBaku } from "../../utils/decimalInput";
 
 const STAGE_OPTS = Object.entries(STAGE_LABELS).map(([value, label]) => ({ value, label }));
 export const TARIFF_UNITS = [{ value: "output", label: "Per satuan hasil" }, { value: "input", label: "Per satuan bahan" }, { value: "roll", label: "Per roll" }];
@@ -36,14 +37,14 @@ export default function RecipeFormModal({ editTarget, makloons = [], selectedEnt
     input_product_id: editTarget?.input_product_id || "", input_name: editTarget?.input_name || "", input_stage: editTarget?.input_stage || "yarn",
     output_product_id: editTarget?.output_product_id || "", output_name: editTarget?.output_name || "", output_stage: editTarget?.output_stage || "grey",
     byproduct_product_id: editTarget?.byproduct_product_id || "", byproduct_name: editTarget?.byproduct_name || "",
-    yield_factor: editTarget?.yield_factor != null ? String(editTarget.yield_factor) : "1",
-    waste_pct: editTarget?.waste_pct != null ? String(editTarget.waste_pct) : "0",
-    byproduct_pct: editTarget?.byproduct_pct != null ? String(editTarget.byproduct_pct) : "0",
+    yield_factor: editTarget?.yield_factor != null ? teksBaku(editTarget.yield_factor) : "1",
+    waste_pct: editTarget?.waste_pct != null ? teksBaku(editTarget.waste_pct) : "0",
+    byproduct_pct: editTarget?.byproduct_pct != null ? teksBaku(editTarget.byproduct_pct) : "0",
     default_makloon_id: editTarget?.default_makloon_id || "", default_makloon_name: editTarget?.default_makloon_name || "",
     // G4-23 — nol = kosong (dulu "0" memunculkan pratinjau "Rp 0" ganda di bawah dua isian).
-    default_tariff: adaNilai(editTarget?.default_tariff) ? String(editTarget.default_tariff) : "",
+    default_tariff: adaNilai(editTarget?.default_tariff) ? teksBaku(editTarget.default_tariff) : "",
     tariff_unit: editTarget?.tariff_unit || "output",
-    aux_cost_default: adaNilai(editTarget?.aux_cost_default) ? String(editTarget.aux_cost_default) : "",
+    aux_cost_default: adaNilai(editTarget?.aux_cost_default) ? teksBaku(editTarget.aux_cost_default) : "",
     formula: editTarget?.formula || "", notes: editTarget?.notes || "",
     entity_id: editTarget?.entity_id || (selectedEntity && selectedEntity !== "all" ? selectedEntity : ""),
   }));
@@ -56,8 +57,8 @@ export default function RecipeFormModal({ editTarget, makloons = [], selectedEnt
   const runForecast = async () => {
     try {
       const res = await axios.post(`${API}/process-recipes/forecast`, {
-        input_qty: parseFloat(testQty) || 0, yield_factor: parseFloat(f.yield_factor) || 0,
-        waste_pct: parseFloat(f.waste_pct) || 0, byproduct_pct: parseFloat(f.byproduct_pct) || 0, formula: f.formula,
+        input_qty: parseDecimal(testQty) || 0, yield_factor: parseDecimal(f.yield_factor) || 0,
+        waste_pct: parseDecimal(f.waste_pct) || 0, byproduct_pct: parseDecimal(f.byproduct_pct) || 0, formula: f.formula,
       });
       setPreview(res.data);
     } catch (e) { setModalErr(apiErrorText(e, "Perkiraan belum bisa dihitung.")); }
@@ -72,8 +73,8 @@ export default function RecipeFormModal({ editTarget, makloons = [], selectedEnt
       input_product_id: f.input_product_id, input_stage: f.input_stage,
       output_product_id: f.output_product_id, output_stage: f.output_stage,
       byproduct_product_id: f.byproduct_product_id,
-      yield_factor: parseFloat(f.yield_factor) || 0, waste_pct: parseFloat(f.waste_pct) || 0,
-      byproduct_pct: parseFloat(f.byproduct_pct) || 0, default_makloon_id: f.default_makloon_id,
+      yield_factor: parseDecimal(f.yield_factor) || 0, waste_pct: parseDecimal(f.waste_pct) || 0,
+      byproduct_pct: parseDecimal(f.byproduct_pct) || 0, default_makloon_id: f.default_makloon_id,
       default_tariff: angkaKirim(f.default_tariff), tariff_unit: f.tariff_unit,
       aux_cost_default: angkaKirim(f.aux_cost_default), formula: f.formula, notes: f.notes, entity_id: f.entity_id,
     };

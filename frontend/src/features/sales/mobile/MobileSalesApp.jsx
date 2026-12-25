@@ -68,7 +68,10 @@ export default function MobileSalesApp(props) {
   useEffect(() => { if (initialSub) openSub(initialSub); }, [initialSub]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const cartCount = (cart || []).length;   // L01 — jumlah BARIS, bukan qty
-  const goCatalog = () => setTab("catalog");
+  // P1-E (S-15) — "Buat sample" membawa jenisnya ke katalog; berakhir saat dibatalkan, pesanan jadi, atau katalog dibuka biasa.
+  const [sampel, setSampel] = useState(false);
+  const goCatalog = () => { setSampel(false); setTab("catalog"); };
+  const goSampel = () => { setSampel(true); setTab("catalog"); };
   const gated = gateForce || !city || !selectedCustomer;
 
   const home = isAdmin
@@ -93,7 +96,7 @@ export default function MobileSalesApp(props) {
         onCreateCustomer={async (c) => { await onCreateCustomer(c); setNewCustOpen(false); }} />
     </div>
   ) : (
-    <MobileCatalog key={cariAwal} cariAwal={cariAwal} data={data} loading={loading} onAdd={onAdd} onInspect={onInspect}
+    <MobileCatalog key={cariAwal} cariAwal={cariAwal} sampel={sampel} onAkhiriSampel={() => setSampel(false)} data={data} loading={loading} onAdd={onAdd} onInspect={onInspect}
       entityId={selectedEntity} cart={cart} onOpenCart={() => setTab("cart")}
       allowRollPick={allowRollPick}
       selectedCustomer={selectedCustomer} city={city} cityName={cityName} onChangeContext={() => setGateForce(true)}
@@ -109,7 +112,8 @@ export default function MobileSalesApp(props) {
         selectedAddress={selectedAddress} setSelectedAddress={setSelectedAddress}
         paymentTerms={paymentTerms} onSubmitOrder={(extra = {}) => onSubmitOrder({ ...extra, fulfillment_city: city })} city={city} onAdd={onAdd} user={user} onRefresh={onRefresh}
         settings={settings} onCreateCustomer={onCreateCustomer}
-        entityId={selectedEntity} onBrowse={goCatalog} onDone={() => setTab("orders")} />) },
+        entityId={selectedEntity} onBrowse={() => setTab("catalog")}
+        onDone={(jadiSampel) => { setSampel(false); if (jadiSampel) openSub("sample-orders"); else setTab("orders"); }} />) },   // S-16 — sample punya daftarnya sendiri
     orders: { render: () => (
       <MobileOrders orders={data?.orders || []} loading={loading} onBrowse={goCatalog} onRefresh={onRefresh}
         role={user?.role} user={user} focusId={orderFocus} onReturn={(o) => openSubWith("returns", { order: o })} onDashboard={() => openSub("order-dashboard")} />) },
@@ -118,7 +122,7 @@ export default function MobileSalesApp(props) {
   const moreTab = { render: () => (
     <MobileMore onOpenOrder={openOrder} user={user} selectedEntity={selectedEntity} entities={entities} orders={data?.orders || []} onRefresh={onRefresh}
       onLogout={onLogout} onForceDesktop={onForceDesktop} sub={moreSub} setSub={(s) => { setSubParam(null); setMoreSub(s); }} onOpenFull={onOpenFull}
-      subParam={subParam} onCatalog={goCatalog}
+      subParam={subParam} onCatalog={goCatalog} onSampel={goSampel}
       onStartOrder={(c, barang) => {   // G5-C (S15) — "Pesan lagi" membawa barangnya ke pencarian katalog
         setSelectedCustomer?.(c); setSelectedAddress?.(alamatUtama(c)?.id || "");
         setCariAwal(barang?.product_name || barang?.sku || ""); setTab("catalog");

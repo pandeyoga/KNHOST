@@ -492,7 +492,7 @@ export default function AppViewRouter(props) {
       {activeView === "cs-design-gallery" && <DesignGalleryView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "cs-bi-hrd" && <HrAnalyticsView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "cs-stock-analytics" && <StockAnalyticsView currentUser={user} selectedEntity={selectedEntity} />}
-      {activeView === "export-center" && <ExportCenterView selectedEntity={selectedEntity} />}
+      {activeView === "export-center" && <ExportCenterView selectedEntity={selectedEntity} currentUser={user} />}
       {activeView === "goods-receipts" && <GoodsReceiptsView currentUser={user} selectedEntity={selectedEntity} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} onOpenDocument={openDocument} onOpenPO={(poId) => openDocument({ view: "purchasing", nav_id: "purchase-orders", focus_type: "purchase_order", focus_id: poId })} />}
       {activeView === "wms-outbound" && <OutboundView user={user} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} />}
       {activeView === "wms-cutting" && <CuttingOpsView />}

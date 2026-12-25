@@ -2,6 +2,7 @@ import { AskKnButton } from "../../components/AskKnButton";
 import KNDatePicker from "@/components/KNDatePicker";
 import { useEffect, useState } from "react";
 import axios, { API } from "../../services/apiClient";
+import { useSinyalMuatUlang } from "../../hooks/useMuatUlang";
 import Button from "../../components/Button";
 import EmptyState from "../../components/EmptyState";
 import FormModal from "../../components/FormModal";
@@ -37,7 +38,8 @@ import { useEntityScope } from "../../context/EntityScopeContext";
 import DormancyBadge from "./dormancy/DormancyBadge";
 import VerificationCardSlot from "./verification/VerificationCardSlot";   // PLB-T10
 import { entityShortById } from "../../utils/entityLabel";
-import CustomerReturnFindings from "./CustomerReturnFindings";   // RQC-T12 — temuan QC retur
+import CustomerReturnFindings from "./CustomerReturnFindings";
+import { formatDecimal } from "../../utils/formatters";   // RQC-T12 — temuan QC retur
 
 /**
  * Kartu pelanggan (dulu "Detail pelanggan 360") — MN-T3.
@@ -75,6 +77,7 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
   const allPt = !selectedEntity || selectedEntity === "all";
 
   useEffect(() => { load(); }, [customerId]); // eslint-disable-line
+  useSinyalMuatUlang(() => load());   // P1-E (K-3) — uang berubah → kartu ikut segar
 
   async function load() {
     setLoading(true);
@@ -228,7 +231,7 @@ function ProfileCard({ data, onAlamat }) {
   const ms = pp.allowed_methods || [];
   const kontak = data.pic_name ? [{ name: data.pic_name, phone: data.phone, role: "PIC" }] : data.contacts || [];
   const syarat = [pp.default_method ? paymentMethodLabel(pp.default_method) : "Belum diisi", ms.includes("tempo") && `termin ${pp.term_days ?? 0} hari`,
-    ms.includes("dp") && `DP ${pp.dp_percent ?? 0}%`].filter(Boolean).join(", ");
+    ms.includes("dp") && `DP ${formatDecimal(pp.dp_percent ?? 0)}%`].filter(Boolean).join(", ");
   const tim = data.sales_team || [];
   return (
     <Kotak judul="Profil dan kontak" kelasIsi="space-y-3 text-fs-13">
@@ -245,7 +248,7 @@ function ProfileCard({ data, onAlamat }) {
       </Butir>
       <Butir label="Tim sales" testId="customer-360-sales-team">
         {tim.length > 0 ? tim.map((m, i) => (
-          <p key={i} data-testid={`customer-360-team-${i}`}>{m.name || m.sales_id} <span className="tabular-nums">{m.split_pct}%</span>{m.role === "pic" ? ", penanggung jawab" : ""}</p>
+          <p key={i} data-testid={`customer-360-team-${i}`}>{m.name || m.sales_id} <span className="tabular-nums">{formatDecimal(m.split_pct)}%</span>{m.role === "pic" ? ", penanggung jawab" : ""}</p>
         )) : <p>{data.assigned_sales_name || "Belum ada"} 100%</p>}
       </Butir>
       <Butir label="Aturan lot" testId="customer-360-lot-policy"><p>{lotPolicyLabel(data.lot_policy)}{data.enforce_single_dye_lot ? ", wajib satu lot celup" : ""}</p></Butir>

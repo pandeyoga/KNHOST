@@ -270,6 +270,14 @@ STATIK=(
   # berwarna, dan hex buatan sendiri per berkas hanya boleh TURUN (baselines/ui_baku.json).
   "guard:ui_baku SELF-TEST (ratchet dua arah, 13 kasus)|python scripts/guardrails/verify_ui_baku.py --self-test"
   "guard:ui_baku (INV-UI-15, layar memakai komponen baku)|python scripts/guardrails/verify_ui_baku.py"
+  # Des 2026 (unit P1-D) — "120,5" terbaca 1205 di peramban berbahasa Inggris: isian berkoma lewat DecimalInput/MoneyInput,
+  # `type="number"` hanya untuk bilangan bulat yang terdaftar beserta alasannya.
+  "guard:isian_angka SELF-TEST (dua arah, 16 kasus)|python scripts/guardrails/verify_isian_angka.py --self-test"
+  "guard:isian_angka (INV-UI-16, isian berkoma tidak memakai type=number)|python scripts/guardrails/verify_isian_angka.py"
+  # Des 2026 (unit P1-D) — ketikan orang tidak hilang: jendela yang mengirim tertutup hanya bila berhasil, dan isinya tidak
+  # dipasang ulang setiap layar induknya digambar ulang.
+  "guard:jendela_aman SELF-TEST (dua arah, 15 kasus)|python scripts/guardrails/verify_jendela_aman.py --self-test"
+  "guard:jendela_aman (INV-UI-17, jendela tertutup hanya bila berhasil & tidak mengosongkan diri)|python scripts/guardrails/verify_jendela_aman.py"
   # Des 2026 (unit G5-A) — satu definisi angka penjualan: penjumlahan nilai pesanan/terkirim baru di luar
   # `services/definisi_penjualan.py` ditolak; yang bukan angka penjualan terdaftar dengan alasannya.
   "guard:definisi_penjualan SELF-TEST (dua arah, 17 kasus)|python scripts/guardrails/verify_definisi_penjualan.py --self-test"
@@ -469,6 +477,8 @@ STATIK=(
   # "diperiksa dinamis" bertanda berkas pemeriksanya); tiap sumber daya tepat satu modul & berlabel; tiap aksi berlabel.
   "guard:permission_checked SELF-TEST (bukti-merah sisipan izin tanpa pemeriksa)|python scripts/guardrails/verify_permission_checked.py --self-test"
   "guard:permission_checked (INV-PERM-01, izin di katalog diperiksa server)|python scripts/guardrails/verify_permission_checked.py"
+  "guard:izin_layar SELF-TEST (bukti-merah hak yang tidak ada di katalog)|python scripts/guardrails/verify_izin_layar.py --self-test"
+  "guard:izin_layar (INV-PERM-03, hak yang ditanyakan layar ada di katalog)|python scripts/guardrails/verify_izin_layar.py"
   # INV-UI-04 — field TURUNAN (hanya ada di respons DETAIL) tak boleh dibaca dari
   # objek hasil DAFTAR. Terukur 2026-08-15 (penutupan E-6, ditemukan uji LAYAR):
   # pita "Dipenuhi dari Badan Usaha Lain" (E9.2 · US23/US24 — "diambil dari CV Kanda
@@ -842,6 +852,14 @@ if [ $AUTH_READY -eq 1 ]; then
   # tulisan lama yang belum begitu dihitung per berkas dan hanya boleh berkurang.
   run_gate "guard:keputusan_sekali SELF-TEST (bukti-merah dua arah)" "python scripts/guardrails/verify_keputusan_sekali.py --self-test"
   run_gate "guard:keputusan_sekali (INV-PUTUS-01, keputusan hanya berhasil sekali)" "python scripts/guardrails/verify_keputusan_sekali.py"
+  # INV-USANG-01 (P1-C, 25 Des 2026) — layar ubah yang memuat uang atau rekening menyebut nilai yang dilihatnya; yang sudah diganti
+  # orang lain ditolak, bukan ditimpa. Rute yang belum memakai pintunya terdaftar beralasan dan jumlahnya hanya boleh berkurang.
+  run_gate "guard:simpan_usang SELF-TEST (bukti-merah, 14 kasus)" "python scripts/guardrails/verify_simpan_usang.py --self-test"
+  run_gate "guard:simpan_usang (INV-USANG-01, simpanan orang lain tidak tertimpa)" "python scripts/guardrails/verify_simpan_usang.py"
+  # INV-MUAT-01 (P1-B, 25 Des 2026) — cek muat, label, dan izin dihitung dari roll yang sudah diambil per kiriman, dan diulang di
+  # dalam kunci pesanan saat surat jalan terbit.
+  run_gate "guard:cek_muat SELF-TEST (bukti-merah dua arah)" "python scripts/guardrails/verify_cek_muat.py --self-test"
+  run_gate "guard:cek_muat (INV-MUAT-01, roll yang naik truk diperiksa per kiriman)" "python scripts/guardrails/verify_cek_muat.py"
   # D2 (2026-08-25) — POC PERILAKU untuk Papan PO Custom. Papan ini lahir sesi
   # 2026-08-24 dan hijau di seluruh gate, lalu audit mandiri menemukan 6 cacat yang
   # tak satu pun tertangkap: buktinya hanya penjaga statik/HTTP terhadap data demo

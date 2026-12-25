@@ -3,17 +3,19 @@ import { Printer } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
+import DecimalInput from "../../components/DecimalInput";
 import { apiErrorText } from "../../utils/apiError";
 import { notifySuccess } from "../../utils/feedback";
 import { formatQty } from "../../utils/formatters";
 import { printSampleLabel } from "../../utils/rollLabels";
+import { teksBaku } from "../../utils/decimalInput";
 
 const Label = ({ teks, children }) => <label className="block"><span className="mb-1 block text-fs-13 font-semibold">{teks}</span>{children}</label>;
 
 /** §3-C — potong contoh dari roll induk: roll saran, atau roll lain yang dipindai/diketik (wajib beralasan); panjang sebenarnya dicatat. */
 export default function SampleCutPanel({ task, onCut }) {
   const [code, setCode] = useState("");
-  const [length, setLength] = useState(String(task.quantity ?? ""));
+  const [length, setLength] = useState(teksBaku(task.quantity ?? ""));
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -43,7 +45,7 @@ export default function SampleCutPanel({ task, onCut }) {
       <p>Potong <b>{formatQty(task.quantity)} {task.unit}</b> {task.product_name || ""} untuk {task.customer_name}. Roll saran: <b data-testid={`sample-cut-suggested-${task.id}`}>{task.suggested_roll_no || "tidak ada"}</b>.</p>
       <div className="flex flex-wrap items-end gap-3">
         <Label teks={`Panjang sebenarnya (${task.unit})`}>
-          <input data-testid={`sample-cut-length-${task.id}`} type="number" step="0.1" min="0" value={length} onChange={(e) => setLength(e.target.value)} className="field !w-40" />
+          <DecimalInput data-testid={`sample-cut-length-${task.id}`} min="0" value={length} onChange={(v) => setLength(v)} className="field !w-40" />
         </Label>
         {task.suggested_roll_id && (
           <Button jenis="utama" sibuk={busy} testId={`sample-cut-use-suggested-${task.id}`} onClick={() => cut(true)}>Potong roll {task.suggested_roll_no}</Button>

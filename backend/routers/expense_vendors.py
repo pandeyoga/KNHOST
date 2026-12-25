@@ -5,13 +5,14 @@ Izin `vendor_biaya.view|create|update|delete` (bawaan Admin, Manajer; Finance le
 """
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from db import db
 from dependencies import has_permission, require_permission
 from pagination import build_search, envelope, fetch_page, get_page_params, is_paged, merge_query
 from services import expense_vendor_service as evs
+from services import simpan_usang
 from services import vendor_kind as vk
 
 router = APIRouter(prefix="/api")
@@ -90,7 +91,8 @@ async def get_expense_vendor(vendor_id: str, request: Request) -> Dict[str, Any]
 
 
 @router.patch("/expense-vendors/{vendor_id}")
-async def update_expense_vendor(vendor_id: str, payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
+async def update_expense_vendor(vendor_id: str, payload: Dict[str, Any], request: Request,
+                                dilihat: Optional[Dict[str, Any]] = Depends(simpan_usang.penanda)) -> Dict[str, Any]:
     actor = await require_permission(request, "vendor_biaya", "update")
     data = dict((payload.get("data") if isinstance(payload.get("data"), dict) else payload) or {})
     # G4-C R1 (T2a) — `status`: "active" = aktifkan kembali (`update`); "inactive" = menonaktifkan, izin SENSITIF
@@ -104,7 +106,7 @@ async def update_expense_vendor(vendor_id: str, payload: Dict[str, Any], request
                                                          "Minta Admin menambahkan akses 'Pemasok Non-produk & Tagihan "
                                                          "Biaya' (hapus/nonaktifkan)."))
         data["status"] = st
-    return await evs.ubah(vendor_id, data, actor)
+    return await evs.ubah(vendor_id, data, actor, dilihat)
 
 
 @router.delete("/expense-vendors/{vendor_id}")

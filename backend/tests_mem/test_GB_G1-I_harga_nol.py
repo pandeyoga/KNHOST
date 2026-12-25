@@ -124,7 +124,7 @@ async def test_G1I_X118_U6_barang_impor_bmm_bertanda(klien, db, h):  # noqa: F81
     r = await klien.patch(f"/api/products/{p['id']}", headers=h, json={"data": {"description": "diperiksa"}})
     assert r.status_code == 200, r.text
     assert any("Harga jual belum ada" in x for x in (await db.products.find_one({"id": p["id"]}))["needs_review_reasons"])
-    r = await klien.patch(f"/api/products/{p['id']}", headers=h, json={"data": {"price": 17_500}})
+    r = await klien.patch(f"/api/products/{p['id']}", headers=h, json={"data": {"price": 17_500}, "dilihat": {"price": 0}})   # P1-C — isian uang wajib membawa nilai yang dilihat
     assert r.status_code == 200, r.text
     assert not any("Harga jual belum ada" in x
                    for x in (await db.products.find_one({"id": p["id"]}))["needs_review_reasons"])

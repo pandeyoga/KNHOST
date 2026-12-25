@@ -800,6 +800,8 @@ async def build_document(doc_type: str, source_id: str, entity_id: str | None,
     doc = await sembunyikan_pelanggan(doc, doc_type, source, db)   # surat ke pemasok menyebut nomor pesanan, bukan nama pelanggan
     chash = content_hash(doc)  # CX-10 — hash isi sebelum template/branding/esign/refs
     snapshot = canonical_content(doc)
+    from services.pdf_lampiran import susun
+    doc = susun(doc, cfg)   # P1-E (N2) — tata letak saja, sesudah sidik isi
     tokens = await token_values(cfg, eid, doc, doc_type)   # KP-T6 — sebelum naskah diisi
     doc = _apply_cfg_to_doc(doc, cfg, branding, tokens)
     doc = await _attach_esign(doc, doc_type, source_id, public_base, chash)
@@ -807,6 +809,15 @@ async def build_document(doc_type: str, source_id: str, entity_id: str | None,
         doc = await attach_document_refs(doc, doc_type, source_id, source, public_base)
     return {"source": source, "cfg": cfg, "branding": branding, "doc": doc, "reg": reg,
             "content_hash": chash, "content_snapshot": snapshot}
+
+
+def nama_berkas(doc_type: str, nomor: str = "") -> str:
+    """P1-B (W-2) — nama berkas PDF untuk unduhan dan lampiran WhatsApp: "Surat Jalan KSC-SJ-00048.pdf". Nama jenis dari registri; tanda
+    yang tidak boleh ada di nama berkas diganti."""
+    import re
+    label = re.sub(r"\s*\([^)]*\)", "", (DOC_REGISTRY.get(doc_type) or {}).get("label") or "Dokumen")
+    teks = re.sub(r"\s*/\s*", "-", f"{label} {str(nomor or '').strip()}".strip())
+    return re.sub(r'[\\:*?"<>|\x00-\x1f]+', "-", teks).encode("ascii", "ignore").decode() + ".pdf"
 
 
 async def assert_may_print(user: dict, doc_type: str) -> None:

@@ -90,6 +90,7 @@ export default function OperationsView({
       {/* Daftar dan keputusannya di Persetujuan / rincian dokumen; di sini cukup jumlahnya. D-28: barang ditahan dibuka di Inspeksi. */}
       <MenungguKeputusan entityId={selectedEntity} onBuka={(key) => {
         if (key === "inspection_hold") go("inspections", { preset: { hold: true } });
+        else if (key === "wms_escalation") go("escalations");
         else setWmsTab(key === "cycle_count" ? "cycle" : "transfer");
       }} />
 

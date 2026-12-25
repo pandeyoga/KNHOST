@@ -6,10 +6,12 @@ import { moneyPost } from "../../utils/moneyRequest";
 import useIntentKey from "../../hooks/useIntentKey";
 import { Scale, AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
 import FormModal from "@/components/FormModal";
-import { formatCurrency, formatQty } from "../../utils/formatters";
+import { formatCurrency, formatQty, formatDecimal } from "../../utils/formatters";
 import KNSelect from "../../components/KNSelect";
+import DecimalInput from "../../components/DecimalInput";
 import GrnDocVariance from "./GrnDocVariance";
 import POReceiptVariancePanel from "../admin/po/POReceiptVariancePanel";
+import { teksBaku } from "../../utils/decimalInput";
 
 /**
  * VendorBillCreateModal (Fase 5.2) — buat Tagihan Supplier dari PO + 3-way match LIVE.
@@ -80,8 +82,8 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, onClo
       setCtx(r.data);
       setItems((r.data.items || []).map((it) => ({
         ...it,
-        billed_qty: it.billable_received > 0 ? String(it.billable_received) : "",
-        price: String(it.po_price || ""),
+        billed_qty: it.billable_received > 0 ? teksBaku(it.billable_received) : "",
+        price: teksBaku(it.po_price || ""),
         include: it.billable_received > 0,
       })));
     } catch (e) {
@@ -237,15 +239,15 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, onClo
                     <span className="text-fs-12 tabular-nums text-right">{formatQty(r.ordered_qty)}</span>
                     <span className="text-fs-12 tabular-nums text-right">{formatQty(r.received_qty)}</span>
                     <span data-testid={`vb-item-remaining-${i}`} className="text-fs-12 tabular-nums text-right font-semibold">{formatQty(r.remaining)}</span>
-                    <input data-testid={`vb-item-billed-${i}`} type="number" value={r.billed_qty}
-                      onChange={(e) => updateItem(i, { billed_qty: e.target.value })}
+                    <DecimalInput data-testid={`vb-item-billed-${i}`} value={r.billed_qty}
+                      onChange={(v) => updateItem(i, { billed_qty: v })}
                       className="field text-right" placeholder="0" disabled={!r.include} />
                     <MoneyInput testId={`vb-item-price-${i}`} value={r.price}
                       onChange={(v) => updateItem(i, { price: v })}
                       className="field text-right" placeholder="harga" disabled={!r.include} />
                     <div className="flex flex-col gap-0.5">
                       <MatchBadge status={r.include && r.billed > 0 ? r.status : "ok"} />
-                      {r.include && r.priceVar && <span className="text-fs-12 text-amber-600 tabular-nums">{r.pvar > 0 ? "+" : ""}{r.pvar.toFixed(1)}%</span>}
+                      {r.include && r.priceVar && <span className="text-fs-12 text-amber-600 tabular-nums">{r.pvar > 0 ? "+" : ""}{formatDecimal(r.pvar, 1)}%</span>}
                     </div>
                   </div>
                 ))}
@@ -257,7 +259,7 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, onClo
                 <div className="flex flex-wrap items-center gap-2" data-testid="vb-overall-match">
                   <OIcon size={15} className={overall === "matched" ? "text-green-600" : overall === "warning" ? "text-amber-500" : "text-red-500"} />
                   <span className={`status-pill ${oCls}`}>{oLabel}</span>
-                  <span className="text-fs-12 text-kn-text-2" data-testid="vb-tolerance-note">toleransi qty {qTol}% · harga ±{pTol}%{vTol > 0 ? ` · selisih ≤ ${formatCurrency(vTol)} diabaikan` : ""}</span>
+                  <span className="text-fs-12 text-kn-text-2" data-testid="vb-tolerance-note">toleransi qty {formatDecimal(qTol)}% · harga ±{formatDecimal(pTol)}%{vTol > 0 ? ` · selisih ≤ ${formatCurrency(vTol)} diabaikan` : ""}</span>
                 </div>
                 <div className="text-right">
                   <p className="text-fs-12 font-bold text-kn-text-2">Subtotal (sebelum PPN)</p>

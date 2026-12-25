@@ -1,4 +1,4 @@
-import { formatDate } from "../../../utils/formatters";
+import { formatDate, formatDecimal } from "../../../utils/formatters";
 
 const fmt = (n) => new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 }).format(Number(n || 0));
 
@@ -30,7 +30,7 @@ export default function POReceiptVariancePanel({ variances, testId = "po-receipt
         {list.map((v, i) => (
           <span key={i} data-testid={`${testId}-item-${i}`} className="block">{v.note || "Ada selisih"}
             {!compact && <span className="block text-fs-12">{[
-              `dipesan ${fmt(v.expected_qty)} ${v.unit}, diterima ${fmt(v.received_qty)} ${v.unit}${v.diff_pct != null ? ` (${v.diff_pct > 0 ? "+" : ""}${v.diff_pct}%)` : ""}`,
+              `dipesan ${fmt(v.expected_qty)} ${v.unit}, diterima ${fmt(v.received_qty)} ${v.unit}${v.diff_pct != null ? ` (${v.diff_pct > 0 ? "+" : ""}${formatDecimal(v.diff_pct)}%)` : ""}`,
               v.expected_rolls != null && `${v.received_rolls} dari ${v.expected_rolls} roll`,
               (v.label_variance_rolls || []).length > 0 && `perlu diperiksa QC: ${v.label_variance_rolls.join(", ")}`,
               v.recorded_by, v.recorded_at && formatDate(v.recorded_at)].filter(Boolean).join(", ")}</span>}

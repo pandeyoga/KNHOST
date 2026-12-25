@@ -16,6 +16,7 @@ import EntityScopeBanner from "../../components/EntityScopeBanner";
 import ErrorNotice from "../../components/ErrorNotice";
 import FilterSelect from "../../components/FilterSelect";
 import { ListToolbar, SearchInput } from "../../components/ListPageParts";
+import MoneyInput from "../../components/MoneyInput";
 import OkNotice from "../../components/OkNotice";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import { askConfirm } from "../../services/confirmService";
@@ -65,8 +66,7 @@ export function pilihanPeriode(type, cur) {
   return out.sort().reverse().map((v) => ({ value: v, label: labelPeriode(type, v) }));
 }
 
-/** Angka isian dengan pemisah ribuan (L4); simpan sebagai string digit. */
-const tampilAngka = (v) => (v === "" || v == null ? "" : Number(v).toLocaleString("id-ID"));
+/** Bilangan bulat (jumlah orang): hanya angka yang diterima. */
 const digit = (s) => String(s || "").replace(/[^\d]/g, "");
 
 /** Baris tabel target = daftar sales PT ∪ target yang sudah tersimpan. */
@@ -151,10 +151,13 @@ export default function IncentiveSetupView() {
     } catch (e) { setSaveErr(apiErrorText(e) || "Target gagal disalin."); } finally { setBusy(false); }
   };
 
-  const isian = (r, f, id, label, uang) => (
-    <input data-testid={`ins-target-${id}-${r.sales_id}`} className={`field text-right tabular-nums ${uang ? "!w-36" : "!w-20"}`} inputMode="numeric" disabled={!!alasan}
-      value={uang ? tampilAngka(r[f]) : r[f]} onChange={(e) => ubah(r.sales_id, { [f]: digit(e.target.value) })} aria-label={`${label} ${r.sales_name}`} />
-  );
+  const isian = (r, f, id, label, uang) => (uang ? (
+    <MoneyInput testId={`ins-target-${id}-${r.sales_id}`} className="field text-right !w-36" disabled={!!alasan} ribuan showPreview={false}
+      value={r[f]} onChange={(v) => ubah(r.sales_id, { [f]: v })} aria-label={`${label} ${r.sales_name}`} />
+  ) : (
+    <input data-testid={`ins-target-${id}-${r.sales_id}`} className="field text-right tabular-nums !w-20" inputMode="numeric" disabled={!!alasan}
+      value={r[f]} onChange={(e) => ubah(r.sales_id, { [f]: digit(e.target.value) })} aria-label={`${label} ${r.sales_name}`} />
+  ));
   const siap = state === "ready";
   return (
     <div data-testid="incentive-setup-view">

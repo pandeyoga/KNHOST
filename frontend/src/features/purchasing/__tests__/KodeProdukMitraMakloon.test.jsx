@@ -104,10 +104,16 @@ test("tautan yang ada tampil (juga bila pemasoknya tidak ada di daftar); lepas t
   expect(mockPatch.mock.calls[0][1].data.supplier_id).toBe("");
 });
 
+const ketikNama = (nilai) => act(async () => {
+  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(q("makloon-name-input"), nilai);
+  q("makloon-name-input").dispatchEvent(new Event("input", { bubbles: true }));
+});
+
 test("daftar pemasok gagal dimuat (mis. tanpa izin lihat pemasok) → pesan, isian lain tetap bisa disimpan", async () => {
   mockGet.mockImplementation(() => Promise.reject({ response: { status: 403, data: { detail: "Anda belum punya akses melihat pemasok." } } }));
   await pasang(modal(MITRA));
   expect(q("makloon-supplier-galat").textContent).toContain("akses");
+  await ketikNama("Mitra Baru");   // P1-C — hanya isian yang diubah yang dikirim
   await act(async () => { q("makloon-form-save").click(); });
   await tunggu();
   expect(mockPatch).toHaveBeenCalledTimes(1);
@@ -137,8 +143,9 @@ test("tanpa hak lihat pemasok (sales): baris pemasok tidak tampil, isian tautan 
   await pasang(modal({ ...MITRA, supplier_id: undefined, pemasok_tertaut: undefined, tertaut: true }, false));
   expect(q("makloon-supplier-select")).toBeNull();
   expect(mockGet.mock.calls.some(([u, c]) => u === "/api/suppliers" && c?.params?.per_identitas)).toBe(false);
+  await ketikNama("Mitra Baru");
   await act(async () => { q("makloon-form-save").click(); });
   await tunggu();
   expect(mockPatch).toHaveBeenCalledTimes(1);
-  expect(mockPatch.mock.calls[0][1].data).not.toHaveProperty("supplier_id");
+  expect(mockPatch.mock.calls[0][1]).toEqual({ data: { name: "Mitra Baru" }, dilihat: { name: MITRA.name } });
 });

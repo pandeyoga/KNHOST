@@ -6,6 +6,7 @@ import Button from "./Button";
 import ErrorNotice from "./ErrorNotice";
 import FormModal from "./FormModal";
 import KNSelect from "./KNSelect";
+import { formatQty } from "../utils/formatters";
 
 /**
  * LabelPrinterModal
@@ -95,7 +96,7 @@ export default function LabelPrinterModal({ product, warehouse = null, onClose }
         {labelData && (
           <div data-testid="label-result" className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-kn-text-2">{labelData.meta.qty} label {labelData.meta.sku}, ukuran {labelData.meta.label_size}, barcode {labelData.meta.barcode_type}</span>
+              <span className="text-kn-text-2">{formatQty(labelData.meta.qty)} label {labelData.meta.sku}, ukuran {labelData.meta.label_size}, barcode {labelData.meta.barcode_type}</span>
               <span className="flex gap-2">
                 <Button kecil testId="copy-button" onClick={handleCopy}>{copied ? "Tersalin" : "Salin"}</Button>
                 <Button kecil testId="download-button" onClick={handleDownload}>Unduh .txt</Button>

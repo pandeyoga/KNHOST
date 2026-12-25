@@ -30,7 +30,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from db import db
-from core_utils import new_id, now_iso, parse_decimal, safe_doc
+from core_utils import new_id, now_iso, parse_decimal, qty_num_id, safe_doc
 from services import uom_rules_service as _uomr
 from services import supplier_item_service as _sis
 logger = logging.getLogger(__name__)
@@ -222,7 +222,7 @@ async def convert_doc_qty(task: Dict[str, Any], doc_uom: str, doc_qty: Any,
                                             task_uom, engine, line=task)
             task_qty = hop_trail["base_qty"]
             hop = (f"{base_uom} → {task_uom} faktor "
-                   f"{hop_trail['factor']:g} ({hop_trail['source']})")
+                   f"{qty_num_id(hop_trail['factor'], 4)} ({hop_trail['source']})")
         source, rule_id = "supplier_item", ""
         factor = round(task_qty / q, 8) if q else 0.0
         path = [f"barang supplier {sup_item.get('supplier_sku')}: 1 {src_uom} = "
@@ -508,8 +508,8 @@ async def preflight_scan(task: Dict[str, Any], payload: Any, *, can_override: bo
         if prep["trail"]:
             over_msg = await over_limit_message(task, prep, max_qty, new_received)
         else:
-            over_msg = (f"Qty terima ({new_received:g}) melebihi toleransi +{tol_pct:g}% dari PO "
-                        f"({expected:g}, maks {max_qty:g}).")
+            over_msg = (f"Qty terima ({qty_num_id(new_received)}) melebihi toleransi +{qty_num_id(tol_pct)}% dari PO "
+                        f"({qty_num_id(expected)}, maks {qty_num_id(max_qty)}).")
         # GRN Fase 0.6 — pemegang `wms.approve` boleh melanjutkan dengan alasan (tercatat audit).
         override_reason = (getattr(payload, "variance_override_reason", "") or "").strip()
         if block and not (can_override and override_reason):

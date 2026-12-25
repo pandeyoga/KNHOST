@@ -46,6 +46,7 @@ async def pola() -> Any:
 
 
 def lupakan() -> None:
+    """Wajib dipanggil setiap nama pemasok dibuat atau diganti: nama barunya langsung ikut disamarkan."""
     global _simpan
     _simpan = (0.0, None)
 

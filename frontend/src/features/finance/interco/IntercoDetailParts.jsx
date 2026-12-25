@@ -6,7 +6,7 @@
  * sendiri: kartu per PT, blok jurnal, tabel jurnal, dan timeline.
  */
 import { FileText, BookOpen, Ruler, PenLine, AlertTriangle } from "lucide-react";
-import { diffMoney, formatCurrency, formatQty, isMasked, sumMoney } from "../../../utils/formatters";
+import { diffMoney, formatCurrency, formatQty, isMasked, sumMoney, formatDecimal } from "../../../utils/formatters";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
 import { Angka } from "../tabelUang";
@@ -72,7 +72,7 @@ export function SidePanel({ role, doc, journal, extraJournal, extraLabel, adjJou
           ]} />
         <dl className="border-t border-kn-divider bg-kn-neutral-soft px-3 py-2 text-fs-13">
           <Baris label="Subtotal" nilai={formatCurrency(doc.subtotal)} />
-          {doc.tax_apply && <Baris label={`PPN ${doc.tax_rate}%`} nilai={formatCurrency(doc.tax_amount)} />}
+          {doc.tax_apply && <Baris label={`PPN ${formatDecimal(doc.tax_rate)}%`} nilai={formatCurrency(doc.tax_amount)} />}
           <Baris label="Total" nilai={formatCurrency(doc.grand_total)} tebal />
           {doc.settled_amount > 0 && <Baris label="Terlunasi" nilai={`−${formatCurrency(doc.settled_amount)}`} kelas="text-kn-success-text" />}
         </dl>

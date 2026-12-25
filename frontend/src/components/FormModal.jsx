@@ -5,6 +5,7 @@ import { useEscapeClose } from "@/utils/escapeLayers";
 import { useZLapis } from "@/utils/lapisan";
 import { isianBeda, rekamIsian } from "@/utils/isianBerubah";
 import { askConfirm } from "@/services/confirmService";
+import BentrokIsian from "@/components/BentrokIsian";
 
 /**
  * FormModal — **standar pop-up "Buat/Ubah"** untuk seluruh layar KN (FASE P4).
@@ -44,6 +45,9 @@ import { askConfirm } from "@/services/confirmService";
  * yang SUDAH DIISI bertanya "Buang isian?"; form yang belum disentuh langsung tertutup. Terdeteksi sendiri dari isian yang
  * tampil (`utils/isianBerubah`). Isian di luar kotak isian (mis. daftar hasil pindai): kirim `dirty={true|false}`.
  *
+ * SIMPANAN ORANG LAIN (P1-C) — formulir ubah menyerahkan hasil `useSimpanUsang` lewat `usang`: bila isian yang sama sudah diubah
+ * orang lain, kaki form menyebut siapa dan kapan, dengan pilihan memakai nilai terbaru atau tetap isian sendiri.
+ *
  * Fase 3 · P1 (L-03/L-04) — di layar ≤640 px pop-up ini LAYAR PENUH (tinggi 100dvh, kepala & kaki tetap,
  * badan bergulir; grid `sm:grid-cols-*` tanpa kolom dasar → 1 kolom). Isian TIDAK diringkas (keputusan
  * pemilik: form HP = form desktop). API tidak berubah; gaya di `styles/components.css` (`.kn-modal-*`).
@@ -74,6 +78,7 @@ export default function FormModal({
   testId = "form-modal",
   submitTestId = "",
   cancelTestId = "",
+  usang = null,
 }) {
   const cardRef = useRef(null);
   const asal = useRef(new Map());        // potret isian sebelum pengguna menyentuh apa pun
@@ -158,13 +163,17 @@ export default function FormModal({
     return () => { document.body.style.overflow = sebelumnya; };
   }, [open]);
 
-  // Fokus ke isian pertama yang bisa diisi (bukan tombol) begitu modal terbuka.
+  // Fokus ke isian pertama yang bisa diisi (bukan tombol) begitu modal terbuka. Isian yang letaknya di bawah layar tidak dituju:
+  // jendela yang isinya dibaca dulu (daftar periksa) terbuka dari atas, dan HP tidak langsung memunculkan papan ketik.
   useEffect(() => {
     if (!open) return;
     const t = setTimeout(() => {
       const el = cardRef.current?.querySelector(
         "input:not([type=hidden]):not([disabled]), textarea:not([disabled]), select:not([disabled])");
-      el?.focus();
+      const badan = cardRef.current?.querySelector(".kn-modal-body");
+      const diBawah = el && badan && badan.clientHeight > 0 && el.getBoundingClientRect().bottom > badan.getBoundingClientRect().bottom;
+      if (diBawah) cardRef.current.focus({ preventScroll: true });
+      else el?.focus();
     }, 60);
     return () => clearTimeout(t);
   }, [open]);
@@ -185,9 +194,9 @@ export default function FormModal({
   return (
     <div className="modal-overlay kn-modal-overlay fixed inset-0 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:items-center" style={{ zIndex: z }}
       data-testid={`${testId}-overlay`} {...overlayDismiss(busy ? undefined : tutup)}>
-      <div ref={cardRef} role="dialog" aria-modal="true" aria-label={title}
+      <div ref={cardRef} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}
         data-testid={testId}
-        className={`kn-modal-card kn-form-modal flex max-h-[calc(100dvh-2rem)] w-full flex-col ${SIZES[size] || SIZES.md} my-auto`}
+        className={`kn-modal-card kn-form-modal outline-none flex max-h-[calc(100dvh-2rem)] w-full flex-col ${SIZES[size] || SIZES.md} my-auto`}
         onClickCapture={tekan} onKeyDownCapture={tekan}
         onClick={(e) => e.stopPropagation()}>
         {/* KEPALA — menempel supaya judul tetap terlihat saat isi di-scroll */}
@@ -219,6 +228,7 @@ export default function FormModal({
           {/* KAKI — galat + aksi, menempel di bawah */}
           {(kaki || onSubmit) && (
             <div className="kn-modal-foot shrink-0">
+              <BentrokIsian usang={usang} testId={testId} />
               {error && <p data-testid={`${testId}-error`} role="alert" className="kn-modal-error">{error}</p>}
               {kaki || (
                 <div className="kn-modal-actions">

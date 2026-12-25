@@ -13,12 +13,14 @@ import { formatCurrency } from "../../../utils/formatters";
 import ExpenseBillLinesEditor, { BARIS_KOSONG } from "../../purchasing/ExpenseBillLinesEditor";
 import { barisKirim, catatanBatas, hitungTagihan, periksaBaris } from "../../purchasing/ExpenseBillModal";
 import KNDatePicker from "../../../components/KNDatePicker";
+import MoneyInput from "../../../components/MoneyInput";
+import { teksBaku } from "../../../utils/decimalInput";
 
 const sen = (v) => Math.round((Number(v) || 0) * 100);
 
 /** Isian awal: satu baris senilai nominal mutasi, tanggal tagihan = tanggal mutasi. */
 export const tagihanAwal = (line) => ({ vendor_id: "", supplier_invoice_no: "", bill_date: line?.stmt_date || "",
-  tax_mode: "non_ppn", ppn_amount: "", lines: [{ ...BARIS_KOSONG, amount: line?.amount ? String(line.amount) : "" }] });
+  tax_mode: "non_ppn", ppn_amount: "", lines: [{ ...BARIS_KOSONG, amount: line?.amount ? teksBaku(line.amount) : "" }] });
 
 /** "" = isian siap dikirim; selain itu kalimat yang menahan tombol. */
 export function cekTagihan(t, line, ppnRate) {
@@ -90,14 +92,14 @@ export default function TagihanDariMutasiForm({ pilih, line, value, onChange }) 
           <label className="field-label">Pajak</label>
           <KNSelect data-testid="recon-tb-tax" value={value.tax_mode} className="field"
             onValueChange={(v) => set({ tax_mode: v || "non_ppn",
-              ppn_amount: v === "ppn" && !value.ppn_amount ? String(jumlah.batasPpn || "") : value.ppn_amount })}
+              ppn_amount: v === "ppn" && !value.ppn_amount ? teksBaku(jumlah.batasPpn || "") : value.ppn_amount })}
             options={[{ value: "non_ppn", label: "Tanpa PPN" }, { value: "ppn", label: "Dengan PPN masukan" }]} />
         </div>
         {value.tax_mode === "ppn" && (
           <div>
             <label className="field-label" htmlFor="recon-tb-ppn">PPN sesuai faktur (paling banyak {formatCurrency(jumlah.batasPpn)})</label>
-            <input id="recon-tb-ppn" className="field text-right tabular-nums" inputMode="decimal" data-testid="recon-tb-ppn"
-              value={value.ppn_amount} onChange={(e) => set({ ppn_amount: e.target.value })} />
+            <MoneyInput id="recon-tb-ppn" className="field text-right tabular-nums" testId="recon-tb-ppn"
+              value={value.ppn_amount} onChange={(v) => set({ ppn_amount: v })} />
           </div>
         )}
       </div>

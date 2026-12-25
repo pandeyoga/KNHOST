@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { PackageMinus } from "lucide-react";
 import FormModal from "../../components/FormModal";
 import KNSelect from "../../components/KNSelect";
+import DecimalInput from "../../components/DecimalInput";
 import { formatCurrency, formatQty, mulMoney } from "../../utils/formatters";
 import { listRolls } from "./rndApi";
 import { errMsg } from "./rndMeta";
@@ -37,7 +38,7 @@ export default function IssueMaterialModal({ onClose, onConfirm, busy, error = "
         </Field>
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <Field label="Jumlah diambil *">
-            <input className="field" type="number" min="0" step="any" data-testid="issue-qty" value={qty} onChange={(e) => setQty(e.target.value)} placeholder="3" />
+            <DecimalInput className="field" min="0" data-testid="issue-qty" value={qty} onChange={(v) => setQty(v)} placeholder="3" />
           </Field>
           <Field label="Catatan">
             <input className="field" data-testid="issue-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Contoh: swatch labdip" />

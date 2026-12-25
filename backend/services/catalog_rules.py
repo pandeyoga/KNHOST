@@ -9,6 +9,8 @@ import json
 import math
 import re
 
+from core_utils import baca_angka
+
 MAX_AXES = 6
 MAX_OPTIONS = 50
 MAX_COMBINATIONS = 200
@@ -96,7 +98,7 @@ def combination(template, product):
 
 def finite_number(value, label):
     try:
-        num = float(str(value).replace(",", "."))
+        num = baca_angka(value) if isinstance(value, str) else float(value)
     except (TypeError, ValueError):
         raise ValueError(f"{label} harus berupa angka.")
     if not math.isfinite(num) or num < 0:

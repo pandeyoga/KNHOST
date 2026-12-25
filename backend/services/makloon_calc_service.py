@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from core_utils import parse_decimal, rupiah
+from core_utils import parse_decimal, qty_num_id, rupiah
 from services import uom_service
 from services import uom_rules_service as uomr
 
@@ -54,8 +54,8 @@ def kg_per_satuan(product: Dict[str, Any], fixed: Dict[str, Any], konversi: str 
 
 def _teks_konversi(product: Dict[str, Any], unit: str, kg: float, sumber: str) -> str:
     if sumber == "yard_per_kg":
-        return f"{parse_decimal(product.get('yard_per_kg')):g} yard per kg artikel"
-    return (f"GSM {parse_decimal(product.get('gramasi')):g} × lebar {parse_decimal(product.get('lebar')):g} m")
+        return f"{qty_num_id(parse_decimal(product.get('yard_per_kg')), 4)} yard per kg artikel"
+    return (f"GSM {qty_num_id(parse_decimal(product.get('gramasi')))} × lebar {qty_num_id(parse_decimal(product.get('lebar')))} m")
 
 
 async def estimate_output(*, input_product: Dict[str, Any], output_product: Dict[str, Any],
@@ -100,7 +100,7 @@ async def estimate_output(*, input_product: Dict[str, Any], output_product: Dict
         explain.append(
             f"Tahap {label} TIDAK mengubah kain — hanya biaya jasanya yang dibayar. "
             f"Susut dipaksa 0% dan yield 1, jadi qty keluar = qty masuk "
-            f"({qty_in:g} {in_unit}).")
+            f"({qty_num_id(qty_in)} {in_unit}).")
         if flow == "service_only":
             explain.append(
                 "Aliran kain: JASA MURNI — tidak ada bahan yang keluar gudang"
@@ -111,15 +111,15 @@ async def estimate_output(*, input_product: Dict[str, Any], output_product: Dict
                 + (f" ({material_flow_source})" if material_flow_source else "") + ".")
         if yf > 0:
             warnings.append(
-                f"Yield {yf:g} diisi pada tahap {label} yang tidak mengubah kain — "
+                f"Yield {qty_num_id(yf, 4)} diisi pada tahap {label} yang tidak mengubah kain — "
                 "diabaikan supaya qty keluar tetap sama dengan qty masuk.")
         if shrink > 0:
             warnings.append(
-                f"Susut {shrink:g}% diisi pada tahap {label} yang tidak mengubah kain — "
+                f"Susut {qty_num_id(shrink)}% diisi pada tahap {label} yang tidak mengubah kain — "
                 "diabaikan (kainnya tidak diproses).")
         if parse_decimal(byproduct_pct) > 0:
             warnings.append(
-                f"Barang sisa {parse_decimal(byproduct_pct):g}% diabaikan: tahap {label} "
+                f"Barang sisa {qty_num_id(parse_decimal(byproduct_pct))}% diabaikan: tahap {label} "
                 "tidak memotong/memproses kain sehingga tidak melahirkan sisa.")
         return {
             "method": "no_transform", "process_type": process_type,
@@ -145,10 +145,10 @@ async def estimate_output(*, input_product: Dict[str, Any], output_product: Dict
     kg_per_in, src_in = kg_per_satuan(input_product, fixed, konversi)
     input_kg = round(qty_in * kg_per_in, 3) if kg_per_in > 0 else 0.0
     if in_unit == "kg":
-        explain.append(f"Bahan masuk {qty_in:g} kg.")
+        explain.append(f"Bahan masuk {qty_num_id(qty_in)} kg.")
     elif kg_per_in > 0:
-        explain.append(f"Bahan masuk {qty_in:g} {in_unit} × {kg_per_in:g} kg/{in_unit} "
-                       f"({_teks_konversi(input_product, in_unit, kg_per_in, src_in)}) = {input_kg:g} kg.")
+        explain.append(f"Bahan masuk {qty_num_id(qty_in)} {in_unit} × {qty_num_id(kg_per_in, 4)} kg/{in_unit} "
+                       f"({_teks_konversi(input_product, in_unit, kg_per_in, src_in)}) = {qty_num_id(input_kg)} kg.")
     else:
         warnings.append(
             f"Produk bahan '{input_product.get('sku') or input_product.get('name') or '-'}' "
@@ -157,7 +157,7 @@ async def estimate_output(*, input_product: Dict[str, Any], output_product: Dict
     # 2) Susut proses (dari kontrak mitra — D-05)
     kg_eff = round(input_kg * (1 - shrink / 100.0), 3)
     if input_kg > 0:
-        explain.append(f"Susut {shrink:g}% ({shrinkage_source}) → berat efektif {kg_eff:g} kg.")
+        explain.append(f"Susut {qty_num_id(shrink)}% ({shrinkage_source}) → berat efektif {qty_num_id(kg_eff)} kg.")
 
     # 3) Konversi berat efektif → satuan output
     kg_per_out, src_out = kg_per_satuan(output_product, fixed, konversi)
@@ -166,19 +166,19 @@ async def estimate_output(*, input_product: Dict[str, Any], output_product: Dict
     if yf > 0:
         method = "yield_override"
         expected = round(qty_in * yf * (1 - shrink / 100.0), 3)
-        explain.append(f"OVERRIDE yield {yf:g} {out_unit}/{in_unit} dipakai → "
-                       f"{qty_in:g} × {yf:g} − susut {shrink:g}% = {expected:g} {out_unit}"
+        explain.append(f"OVERRIDE yield {qty_num_id(yf, 4)} {out_unit}/{in_unit} dipakai → "
+                       f"{qty_num_id(qty_in)} × {qty_num_id(yf, 4)} − susut {qty_num_id(shrink)}% = {qty_num_id(expected)} {out_unit}"
                        + (f" · alasan: {yield_reason}" if yield_reason else ""))
         if not yield_reason:
             warnings.append("Override yield tanpa alasan — wajib diisi agar bisa diaudit (PS-03).")
     elif kg_per_out > 0 and kg_eff > 0:
         expected = round(kg_eff / kg_per_out, 3) if out_unit != "kg" else kg_eff
         if out_unit == "kg":
-            explain.append(f"Output rajut/berat → {expected:g} kg (D-04: kg sebagai satuan dasar).")
+            explain.append(f"Output rajut/berat → {qty_num_id(expected)} kg (D-04: kg sebagai satuan dasar).")
         else:
             explain.append(
-                f"Output {out_unit}: {kg_eff:g} kg ÷ {kg_per_out:g} kg/{out_unit} "
-                f"({_teks_konversi(output_product, out_unit, kg_per_out, src_out)}) = {expected:g} {out_unit}.")
+                f"Output {out_unit}: {qty_num_id(kg_eff)} kg ÷ {qty_num_id(kg_per_out, 4)} kg/{out_unit} "
+                f"({_teks_konversi(output_product, out_unit, kg_per_out, src_out)}) = {qty_num_id(expected)} {out_unit}.")
         if "yard_per_kg" in (src_in, src_out):
             method = "yard_per_kg"
     elif in_unit == out_unit:
@@ -186,8 +186,8 @@ async def estimate_output(*, input_product: Dict[str, Any], output_product: Dict
         expected = round(qty_in * (1 - shrink / 100.0), 3)
         warnings.append("GSM/lebar produk belum lengkap — estimasi memakai satuan yang sama "
                         "dikurangi susut. Lengkapi gramasi & lebar agar akurat (PS-03).")
-        explain.append(f"Estimasi satuan sama: {qty_in:g} {in_unit} − susut {shrink:g}% "
-                       f"= {expected:g} {out_unit}.")
+        explain.append(f"Estimasi satuan sama: {qty_num_id(qty_in)} {in_unit} − susut {qty_num_id(shrink)}% "
+                       f"= {qty_num_id(expected)} {out_unit}.")
     else:
         method = "unknown"
         warnings.append(
@@ -209,8 +209,8 @@ async def estimate_output(*, input_product: Dict[str, Any], output_product: Dict
 
     byp = round(qty_in * parse_decimal(byproduct_pct) / 100.0, 3)
     if byp:
-        explain.append(f"Barang sisa diperkirakan {byp:g} {in_unit} "
-                       f"({parse_decimal(byproduct_pct):g}% dari bahan).")
+        explain.append(f"Barang sisa diperkirakan {qty_num_id(byp)} {in_unit} "
+                       f"({qty_num_id(parse_decimal(byproduct_pct))}% dari bahan).")
 
     return {
         "method": method, "process_type": process_type,
@@ -254,11 +254,11 @@ def evaluate_variance(*, expected_qty: Any, actual_qty: Any, tolerance_pct: Any,
     value = round(shortfall * parse_decimal(unit_value), 2)
     msg = ""
     if level == "shortfall":
-        msg = (f"Hasil kurang {abs(pct):.2f}% dari estimasi "
-               f"({act:g} vs {exp:g} {unit}) — melewati toleransi {tol:g}%. "
-               f"Kekurangan {shortfall:g} {unit} ≈ {rupiah(value)}.")
+        msg = (f"Hasil kurang {qty_num_id(abs(pct))}% dari estimasi "
+               f"({qty_num_id(act)} vs {qty_num_id(exp)} {unit}) — melewati toleransi {qty_num_id(tol)}%. "
+               f"Kekurangan {qty_num_id(shortfall)} {unit} ≈ {rupiah(value)}.")
     elif level == "over_delivery":
-        msg = (f"Hasil lebih {pct:.2f}% dari estimasi ({act:g} vs {exp:g} {unit}) — "
+        msg = (f"Hasil lebih {qty_num_id(pct)}% dari estimasi ({qty_num_id(act)} vs {qty_num_id(exp)} {unit}) — "
                f"periksa timbangan/ukuran atau perbarui standar susut kontrak.")
     return {
         "expected_qty": exp, "actual_qty": act, "unit": unit,

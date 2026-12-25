@@ -19,6 +19,7 @@ import FormModal from "../../../components/FormModal";
 import { apiErrorText } from "../../../utils/apiError";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { moneyPost } from "../../../utils/moneyRequest";
+import { useTerbaru } from "../../../hooks/useSaatBuka";
 
 // PK-42 (UX-18) — satu pemformat tanggal WIB bersama ("23 Okt 2026"); dulu zona perangkat & tahun dua angka.
 const fmtDate = (s) => formatDate(s);
@@ -39,14 +40,15 @@ export default function ReconMatchModal({ line, onClose, onDone, onError }) {
 
   // Uji rekonsiliasi R4 (18 Nov) — mode pecah meminta kandidat `split`: transaksi yang LEBIH KECIL dari transfer
   // (dulu kandidat hanya transaksi bernominal ≈ transfer, sehingga kwitansi-kwitansi pecahannya tidak pernah tampil).
+  const galatInduk = useTerbaru(onError);
   const load = useCallback(async () => {
     setBusy("load");
     try {
       const r = await axios.get(`${API}/bank-reconciliation/lines/${line.id}/candidates`,
         { params: { limit: 25, mode } });
       setData(r.data);
-    } catch (e) { setMErr(apiErrorText(e)); onError?.(e); } finally { setBusy(""); }
-  }, [line.id, mode, onError]);
+    } catch (e) { setMErr(apiErrorText(e)); galatInduk.current?.(e); } finally { setBusy(""); }
+  }, [line.id, mode, galatInduk]);
 
   useEffect(() => { load(); }, [load]);
 

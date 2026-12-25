@@ -5,6 +5,7 @@ import pytest
 
 from core_utils import now_iso
 from pembantu_plg import pelanggan
+from services import nama_pemasok
 
 pytestmark = pytest.mark.anyio
 KSC, KND = "ent_ksc", "ent_kanda"
@@ -15,6 +16,7 @@ MODAL = 31_417.0
 @pytest.fixture(scope="module")
 async def u(db, akun, sesi):
     """Satu rantai pesanan → permintaan → PO, satu pinjaman, satu transaksi antar-PT, satu perintah kerja, satu sample."""
+    nama_pemasok.lupakan()   # datanya ditulis langsung ke basis data, bukan lewat pintu pemasok
     ayu = await akun("sales")
     orang = {r: await akun(r) for r in ("warehouse", "warehouse_admin", "sales_admin", "finance", "manager", "md")}
     out = {r: await sesi(o) for r, o in orang.items()}
@@ -324,3 +326,21 @@ async def test_sorotan_kasir_hanya_pt_penugasan(klien, u, akun, sesi):
     assert (await klien.get("/api/pos/highlights-config", headers=h)).status_code == 200
     r = await klien.get("/api/pos/highlights-config", params={"entity_id": KND}, headers=h)
     assert r.status_code == 403, r.text[:200]
+
+
+async def test_nama_pemasok_baru_langsung_tertutup(klien, u, db):
+    """Daftar nama yang disamarkan disimpan semenit; pemasok yang baru dibuat atau berganti nama tidak menunggu selama itu."""
+    async def pesan(nama):
+        await db.sales_orders.update_one({"id": "so_g2d"}, {"$set": {"refs.0.note": f"dibeli dari {nama}"}})
+        return (await klien.get("/api/documents/refs/sales_order/so_g2d", headers=u["sales"])).text
+
+    await nama_pemasok.pola()   # simpanan sudah terisi sebelum pemasoknya lahir
+    r = await klien.post("/api/suppliers", headers=u["admin"], json={"name": "PT Benang Sembunyi", "entity_id": KSC})
+    assert r.status_code == 200, r.text
+    r2 = await klien.patch(f"/api/suppliers/{r.json()['id']}", headers=u["admin"], json={"data": {"name": "PT Benang Berganti"}})
+    assert r2.status_code == 200, r2.text
+    assert "Benang Berganti" not in await pesan("PT Benang Berganti")
+    r = await klien.post("/api/suppliers", headers=u["admin"], json={"name": "PT Pewarna Sembunyi", "entity_id": KSC})
+    assert r.status_code == 200, r.text
+    assert "Pewarna Sembunyi" not in await pesan("PT Pewarna Sembunyi")
+    await db.sales_orders.update_one({"id": "so_g2d"}, {"$set": {"refs.0.note": f"dibeli dari {PEMASOK}"}})

@@ -105,6 +105,8 @@ export function SalesPortal({
   const siteStock = katalog.siteStock;
   // Grup SKU → kartu (per template_id). Produk tanpa template = grup tunggal.
   const groups = useMemo(() => groupByTemplate(katalog.items), [katalog.items]);
+  // S-3 — hasil cari langsung terlihat: deretan anjuran hilang saat ada kata cari atau saringan (urutan bukan saringan).
+  const sedangMencari = Boolean(search.trim()) || onlySite || Object.keys(DEFAULT_FACETS).some((k) => k !== "sort" && String(facets[k]) !== String(DEFAULT_FACETS[k]));
   const memuat = loading || (katalog.loading && !katalog.items.length);
 
   // F1b — harga EFEKTIF per pelanggan dalam SATU panggilan (harga khusus → pelanggan →
@@ -235,11 +237,11 @@ export function SalesPortal({
           </ListToolbar>
           <SupersedeHint query={search} testId="pos-supersede-hint" onPick={(t) => setSearch(t.sku)} />
 
-          <ReorderStrip customer={selectedCustomer} onAdd={onAdd} entityId={catalogEntityId} />
+          {!sedangMencari && <ReorderStrip customer={selectedCustomer} onAdd={onAdd} entityId={catalogEntityId} />}
 
-          <PosRecommended entityId={catalogEntityId} customer={selectedCustomer} onAdd={onAdd} />
+          {!sedangMencari && <PosRecommended entityId={catalogEntityId} customer={selectedCustomer} onAdd={onAdd} />}
 
-          <DeretanEtalase entityId={catalogEntityId} customerId={selectedCustomer?.id || ""} onAdd={onAdd} />
+          {!sedangMencari && <DeretanEtalase entityId={catalogEntityId} customerId={selectedCustomer?.id || ""} onAdd={onAdd} />}
 
           <div data-testid="product-grid" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {memuat && <div className="col-span-full"><EmptyState kind="loading" what="katalog" testId="products-loading" /></div>}

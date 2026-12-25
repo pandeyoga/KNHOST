@@ -22,6 +22,8 @@ import useDomainEnums from "../../../hooks/useDomainEnums";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatQty } from "./inventoryConstants";
 import PilihPrinter, { usePrinterTujuan } from "../../rfid/PilihPrinter";
+import DecimalInput from "../../../components/DecimalInput";
+import { parseDecimal, teksBaku } from "../../../utils/decimalInput";
 
 /** Cetak ulang label roll (roll ber-tag hidup: ganti tag, EPC baru) sesudah data dikoreksi → data job. Galat dilempar ke pemanggil. */
 export async function cetakUlangLabel(rollId, note, printerId = "") {
@@ -36,13 +38,9 @@ const dasarDari = (exp, r = {}) => ({
   length_remaining: exp.length_remaining, lot: exp.lot || "", grade: exp.grade || "", bin_id: exp.bin_id || null,
   bin_code: exp.bin_code ?? r.bin_code ?? "", note: exp.note ?? r.note ?? "", unit: exp.unit || r.unit || "",
 });
-const formDari = (d) => ({ qty: String(d.length_remaining ?? ""), lot: d.lot, grade: d.grade, bin_id: d.bin_id || "", note: d.note });
-/** Qty ketikan ("52,5" / "52.5") → angka; kosong/bukan angka → NaN. */
-const angka = (s) => {
-  const t = String(s ?? "").trim().replace(/\s/g, "");
-  if (!t) return NaN;
-  return Number(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t);
-};
+const formDari = (d) => ({ qty: teksBaku(d.length_remaining ?? ""), lot: d.lot, grade: d.grade, bin_id: d.bin_id || "", note: d.note });
+/** Qty ketikan → angka; kosong/bukan angka → NaN. */
+const angka = (s) => (String(s ?? "").trim() === "" ? NaN : parseDecimal(s));
 
 /** G3-B — printer tujuan dipilih dulu (gudang roll ini tidak selalu punya printer), lalu label barunya dicetak. */
 function CetakSesudahKoreksi({ roll, sibuk, onCetak }) {
@@ -151,8 +149,8 @@ export default function RollCorrectionDialog({ roll, expected, aturan, canReprin
         <div className="grid gap-2">
           <div className="grid grid-cols-2 gap-2">
             <label className="text-fs-12 font-semibold">Qty ({dasar.unit})
-              <input className="field mt-0.5 w-full" inputMode="decimal" value={form.qty} data-testid="roll-correction-qty"
-                onChange={(e) => set("qty")(e.target.value)} />
+              <DecimalInput className="field mt-0.5 w-full" value={form.qty} data-testid="roll-correction-qty"
+                onChange={set("qty")} />
             </label>
             <label className="text-fs-12 font-semibold">Lot
               <input className="field mt-0.5 w-full" value={form.lot} data-testid="roll-correction-lot"

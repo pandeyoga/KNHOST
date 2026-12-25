@@ -83,6 +83,7 @@ export default function SettingCard({
   const [showSched, setShowSched] = useState(false);
   const [showMore, setShowMore] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [usang, setUsang] = useState("");   // P1-C — orang lain sudah mengubah pengaturan ini sejak kartunya terbuka
   const [tanyaTanggal, setTanyaTanggal] = useState(false);   // G3-B (P1-I3) — dialog Berlaku sejak kunci bertanggal
 
   // G5-61 — setting usang berlabel "(Lama) … TIDAK DIPAKAI LAGI" dulu tetap berlencana hijau "Aktif & tersambung".
@@ -115,7 +116,7 @@ export default function SettingCard({
 
   // KF-T4 (KF-UX-23) — draf, alasan, dan jadwal milik cakupan lama dikosongkan saat cakupan berganti.
   useEffect(() => {
-    setDraft(undefined); setReason(""); setEffFrom(""); setShowSched(false);
+    setDraft(undefined); setReason(""); setEffFrom(""); setShowSched(false); setUsang("");
   }, [scopeType, scopeId]);
   // KF-T4 — "Pulihkan nilai ini" dari riwayat mengisi draf (penyimpanan tetap lewat Simpan).
   useEffect(() => {
@@ -129,13 +130,15 @@ export default function SettingCard({
 
   const scopeName = forPt ? (scopeLabel || "PT ini") : "Semua PT";
   const simpan = async (effectiveFrom, opsi = {}) => {
-    setBusy(true);
+    setBusy(true); setUsang("");
     // Tinjauan akhir G3 (B-I1) — "Berlakukan juga sejak …" dari dialog: tanggal titik ubah yang ikut ditimpa.
     const juga = (opsi.juga_sejak || []).length ? { juga_sejak: opsi.juga_sejak } : {};
     const ok = await onSave({
-      key: item.key, value: draft, ...saveScope, reason, effective_from: effectiveFrom,
+      key: item.key, value: draft, ...saveScope, reason, effective_from: effectiveFrom, dilihat: baseValue,
     }, { bertanggal: !!item.bertanggal, ...juga });
     setBusy(false);
+    // P1-C — nilainya baru saja berganti: dialog tanggal ditutup dan pemberitahuannya di kartu, supaya terbaca sebelum disimpan lagi.
+    if (ok?.usang) { setUsang(ok.usang); setTanyaTanggal(false); return; }
     if (ok) { setDraft(undefined); setReason(""); setEffFrom(""); setShowSched(false); setTanyaTanggal(false); }
   };
   const submit = async () => {
@@ -368,6 +371,7 @@ export default function SettingCard({
           ) : null}
           {dirty ? (
             <div className="cfg-dirty-box" data-testid={`cfg-dirty-${item.key}`}>
+              {usang ? <p className="cfg-dirty-line" role="alert" data-testid={`cfg-usang-${item.key}`}><b>{usang}</b></p> : null}
               <p className="cfg-dirty-line">
                 Akan berubah: <b>{formatValue(item, baseValue)}</b> →{" "}
                 <b className="cfg-new">{formatValue(item, draft)}</b>

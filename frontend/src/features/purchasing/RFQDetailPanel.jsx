@@ -186,7 +186,7 @@ export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged 
                 <KNSelect value={fullSupplier} onValueChange={setFullSupplier} className="field" placeholder="Pilih pemasok pemenang" data-testid="rfq-award-full-select"
                   options={quotedSuppliers.map((s) => ({ value: s.supplier_id, label: `${s.supplier_name}, ${formatCurrency(s.total)}` }))} />
               ) : (rfq.items || []).map((it) => (
-                <Isian key={it.line_id} label={`${it.sku}, ${it.quantity} ${it.unit || ""}`}>
+                <Isian key={it.line_id} label={`${it.sku}, ${formatQty(it.quantity)} ${it.unit || ""}`}>
                   <KNSelect value={lineAwards[it.line_id] || ""} onValueChange={(v) => setLineAwards((l) => ({ ...l, [it.line_id]: v }))}
                     className="field" placeholder="Pilih pemasok" data-testid={`rfq-award-line-${it.line_id}`}
                     options={quotedSuppliers.filter((s) => priceMap[s.supplier_id]?.[it.line_id] != null)

@@ -153,7 +153,7 @@ test("4e: panel lokasi — pilih lokasi, simpan lapisan lokasi, kembali ikut atu
   await type(q(`scoped-${KUNCI}-input`), "3");
   await click(q(`scoped-${KUNCI}-save`));
   expect(mockPut).toHaveBeenCalledWith("/api/config/values", { items: [
-    { key: KUNCI, value: 3, scope_type: "location", scope_id: "ent_ksc|site_l", reason: "" }] });
+    { key: KUNCI, value: 3, scope_type: "location", scope_id: "ent_ksc|site_l", reason: "", dilihat: null }] });
   expect(q(`scoped-${KUNCI}-status`).textContent).toBe("Khusus lokasi ini: 3 hari (aturan PT KSC: 7 hari)");
   expect(q(`cfg-loc-${KUNCI}-ok`).textContent).toContain("Aturan khusus tersimpan.");
 
@@ -163,7 +163,7 @@ test("4e: panel lokasi — pilih lokasi, simpan lapisan lokasi, kembali ikut atu
     .toBe("Soreang · PT KSC akan kembali mengikuti aturan PT.");
   await click(q(`scoped-${KUNCI}-clear-confirm-confirm`));
   expect(mockPost).toHaveBeenCalledWith("/api/config/values/clear",
-    { key: KUNCI, scope_type: "location", scope_id: "ent_ksc|site_l", reason: "Kembali ikut aturan PT" });
+    { key: KUNCI, scope_type: "location", scope_id: "ent_ksc|site_l", reason: "Kembali ikut aturan PT", dilihat: 3 });
   expect(q(`scoped-${KUNCI}-status`).textContent).toBe("Mengikuti aturan PT KSC: 7 hari");
 });
 

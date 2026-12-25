@@ -5,6 +5,7 @@ import { FileQuestion } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import FormModal from "../../../components/FormModal";
 import KNSelect from "../../../components/KNSelect";
+import DecimalInput from "../../../components/DecimalInput";
 
 const REASONS = [
   { value: "label_unreadable", label: "Barcode/QR tidak terbaca scanner" },
@@ -69,16 +70,16 @@ export default function UnreadableLabelModal({ task, supplierId, busy, onClose, 
           <label className="block">
             <span className="mb-0.5 block text-fs-12 font-semibold text-kn-text-2">Panjang di label</span>
             <div className="flex gap-1">
-              <input type="number" step="0.01" data-testid="unreadable-length-input" value={f.declared_length}
-                onChange={(e) => setF({ ...f, declared_length: e.target.value })} className="field flex-1 tabular-nums" placeholder="120" />
+              <DecimalInput data-testid="unreadable-length-input" value={f.declared_length}
+                onChange={(v) => setF({ ...f, declared_length: v })} className="field flex-1 tabular-nums" placeholder="120" />
               <KNSelect data-testid="unreadable-length-unit" value={f.length_unit} onValueChange={(v) => setF({ ...f, length_unit: v })}
                 className="field !w-20" options={uomLengthOptions} />
             </div>
           </label>
           <label className="block">
             <span className="mb-0.5 block text-fs-12 font-semibold text-kn-text-2">Berat di label (kg)</span>
-            <input type="number" step="0.001" data-testid="unreadable-weight-input" value={f.declared_weight_kg}
-              onChange={(e) => setF({ ...f, declared_weight_kg: e.target.value })} className="field tabular-nums" placeholder="opsional" />
+            <DecimalInput data-testid="unreadable-weight-input" value={f.declared_weight_kg}
+              onChange={(v) => setF({ ...f, declared_weight_kg: v })} className="field tabular-nums" placeholder="opsional" />
           </label>
           <label className="block">
             <span className="mb-0.5 block text-fs-12 font-semibold text-kn-text-2">Kode warna supplier</span>

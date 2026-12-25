@@ -141,7 +141,7 @@ describe("S2 — amandemen PO: tutup sisa baris yang sudah diterima", () => {
     expect(q("po-amend-item-close-0").textContent).toMatch(/1\.000 → 600/);
     await act(async () => { q("po-amend-item-close-undo-0").click(); });
     await flush();
-    expect(q("po-amend-item-qty-0").value).toBe("1000");
+    expect(q("po-amend-item-qty-0").value).toBe("1.000");   // P1-D S-4c: isian menulis angka seperti layar, titik = ribuan
     await act(async () => { q("po-amend-item-close-rest-0").click(); });
     const ta = q("po-amend-reason");
     await act(async () => {

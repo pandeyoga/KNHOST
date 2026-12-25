@@ -263,6 +263,45 @@ async def _blocking_closing(entity_id: str, period_type: str, start: str, end: s
     return None
 
 
+async def _bulan_terbuka_sebelum(entity_id: str, start: str) -> Optional[str]:
+    """P1-A (C1) — bulan ("TTTT-BB") paling awal sebelum `start` yang berisi jurnal dan belum tercakup penutupan mana pun
+    (bulanan atau tahunan). Bulan tanpa jurnal tidak dihitung. Jurnal batal dan jurnal penutup tidak dihitung."""
+    tutup = await db.period_closings.find(
+        {"entity_id": entity_id, "status": "closed", "start_date": {"$lt": start}},
+        {"_id": 0, "start_date": 1, "end_date": 1}).to_list(500)
+    q: Dict[str, Any] = {"entity_id": entity_id, "status": {"$ne": "void"}, "source_type": {"$ne": "closing"},
+                         "date": {"$gt": "", "$lt": start}}
+    if tutup:
+        q["$nor"] = [{"date": {"$gte": r["start_date"], "$lt": _earliest_close_date(r["end_date"])}} for r in tutup]
+    je = await db.journal_entries.find_one(q, {"_id": 0, "date": 1}, sort=[("date", 1)])
+    return je["date"][:7] if je else None
+
+
+async def periksa_urutan(entity_id: str, period_type: str, period_key: str, start: str) -> Optional[Dict[str, Any]]:
+    """P1-A (C1) — bulan sebelumnya yang masih terbuka → `{period_key, period_label, message, blocks}`; `blocks` mengikuti
+    pengaturan `periode.tutup_berurutan`. None = urut. Pintu ini dipakai pratinjau, daftar periksa, dan tutup buku."""
+    from services.config_resolver import value_of
+    bulan = await _bulan_terbuka_sebelum(entity_id, start)
+    if not bulan:
+        return None
+    label = _period_label("month", bulan)
+    pesan = (f"{label} belum ditutup dan ada jurnalnya. Tutup {label} dulu, baru {_period_label(period_type, period_key)}.")
+    y, m = int(bulan[:4]), int(bulan[5:7])
+    for tahun in (y, y + 1):   # tahun buku yang memuat bulan itu; ditawarkan bila seluruhnya sebelum periode ini
+        a, z = await period_bounds("year", str(tahun), entity_id)
+        if a <= f"{y}-{m:02d}-01" <= z:
+            pesan += f" Bisa juga sekaligus: tutup Tahun {tahun}." if z < start else ""
+            break
+    return {"period_key": bulan, "period_label": label, "message": pesan,
+            "blocks": bool(await value_of("periode.tutup_berurutan", {"entity_id": entity_id}))}
+
+
+async def _tolak_bila_melompat(entity_id: str, period_type: str, period_key: str, start: str) -> None:
+    lama = await periksa_urutan(entity_id, period_type, period_key, start)
+    if lama and lama["blocks"]:
+        raise ValueError(lama["message"])
+
+
 async def preview(period_type: str, period_key: str, entity_id: str) -> Dict[str, Any]:
     start, end = await period_bounds(period_type, period_key, entity_id)
     scope = {"entity_id": entity_id}
@@ -272,6 +311,7 @@ async def preview(period_type: str, period_key: str, entity_id: str) -> Dict[str
     blocking = await _blocking_closing(entity_id, period_type, start, end)
     suspense = await gl_service.suspense_balance(entity_id, as_of=end)
     period_ended = end < _today_wib()   # PK-11 — periode yang belum lewat tidak bisa ditutup
+    lama = await periksa_urutan(entity_id, period_type, period_key, start)   # P1-A (C1)
     return {
         "period_type": period_type,
         "period_key": period_key,
@@ -285,10 +325,11 @@ async def preview(period_type: str, period_key: str, entity_id: str) -> Dict[str
         "residual_net_income": _residual_net(lines),
         "closing_lines": lines,
         "retained_earnings_account": RETAINED_EARNINGS,
-        "can_close": blocking is None and period_ended,
+        "can_close": blocking is None and period_ended and not (lama and lama["blocks"]),
         "period_ended": period_ended,
         "earliest_close_date": _earliest_close_date(end),
         "blocking_closing": blocking,
+        "earlier_open": lama,
         "suspense_balance": suspense,
         "suspense_warning": abs(suspense) > EPS,
         # K-15 — suspense ≠ 0 MEMBLOKIR tutup buku (bukan sekadar peringatan); admin dapat menembus dengan alasan.
@@ -405,6 +446,7 @@ async def _close_period_locked(period_type: str, period_key: str, actor: Dict[st
         raise ValueError(
             f"Periode tumpang tindih dengan penutupan aktif ({_period_label(blocking['period_type'], blocking['period_key'])}). "
             "Buka kembali (reopen) periode tersebut lebih dulu.")
+    await _tolak_bila_melompat(entity_id, period_type, period_key, start)
     # K-15 — Suspense ≠ 0 memblokir; tembus hanya admin + alasan (dicek sebelum jurnal penutup dibuat).
     override = await check_suspense_gate(entity_id, end, suspense_override_reason, can_override_suspense,
                                          actor.get("name", ""))
@@ -437,6 +479,9 @@ async def _close_period_locked(period_type: str, period_key: str, actor: Dict[st
     }
     await db.period_closings.insert_one(dict(rec))
     try:
+        # Diperiksa lagi sesudah catatannya ada: jurnal bulan lalu yang masuk di antaranya terlihat di sini, dan yang masuk
+        # sesudah ini menandai catatan itu.
+        await _tolak_bila_melompat(entity_id, period_type, period_key, start)
         scope = {"entity_id": entity_id}
         stmt = await fs.income_statement(start=start, end=end, scope=scope)
         already = await _already_closed_amounts(entity_id, start, end)

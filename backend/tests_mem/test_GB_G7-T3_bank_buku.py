@@ -49,7 +49,9 @@ async def _jurnal_awal(db, rid: str):
 
 
 async def _ubah(klien, kepala, rid: str, nilai: float):
-    return await klien.patch(f"/api/bank-accounts/{rid}", headers=kepala, json={"opening_balance": nilai})
+    from db import db
+    return await klien.patch(f"/api/bank-accounts/{rid}", headers=kepala, json={
+        "opening_balance": nilai, "dilihat": {"opening_balance": (await db.bank_accounts.find_one({"id": rid})).get("opening_balance")}})   # P1-C
 
 
 async def _balik(klien, kepala, je: str, alasan: str = "salah ketik saldo awal"):
@@ -189,6 +191,9 @@ async def test_G7T3_A1_U3b_orang_mengulang_tanpa_menunggu_pelanjut(klien, db, se
         await bs.update_account(rek["id"], {"opening_balance": 130_000}, actor=AKTOR_UJI)
     monkeypatch.setattr(gl, "_insert_entry", asli)
     await db.order_work_locks.delete_many({})
+    # P1-C — perubahan yang mati itu dirampungkan dulu, jadi angka di layar pengulang sudah usang: ia diberi tahu, lalu ulangannya masuk.
+    r = await _ubah(klien, kepala, rek["id"], 140_000)
+    assert r.status_code == 409 and r.json()["detail"]["terkini"] == {"opening_balance": 130_000}, r.text
     assert (await _ubah(klien, kepala, rek["id"], 140_000)).status_code == 200
     await _cocok(db, rek["id"], ent, 140_000)
 

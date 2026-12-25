@@ -7,6 +7,7 @@ import { Plus, Trash2, Wallet } from "lucide-react";
 import { formatCurrency, todayWib } from "../../utils/formatters";
 import KNSelect from "../../components/KNSelect";
 import FormModal from "../../components/FormModal";
+import DecimalInput from "../../components/DecimalInput";
 import { SATUAN_OPTIONS } from "./pettyCashShared";
 import useIntentKey from "../../hooks/useIntentKey";
 import { moneyPatch, moneyPost } from "../../utils/moneyRequest";
@@ -217,7 +218,7 @@ export default function CashAdvanceForm({ record, entities, selectedEntity, curr
             {lines.map((l, i) => (
               <div key={i} data-testid={`ca-line-${i}`} className="grid grid-cols-[1.6fr_90px_110px_130px_120px_36px] items-center gap-1 px-3 py-2 border-t border-kn-divider">
                 <input data-testid={`ca-line-desc-${i}`} className="form-input" value={l.description} onChange={(e) => updLine(i, "description", e.target.value)} placeholder="Uraian item / biaya" />
-                <input type="number" data-testid={`ca-line-qty-${i}`} className="form-input text-right" value={l.qty} onChange={(e) => updLine(i, "qty", e.target.value)} placeholder="0" />
+                <DecimalInput data-testid={`ca-line-qty-${i}`} className="form-input text-right" value={l.qty} onChange={(v) => updLine(i, "qty", v)} placeholder="0" />
                 <KNSelect data-testid={`ca-line-satuan-${i}`} className="form-input" value={l.satuan} onValueChange={(v) => updLine(i, "satuan", v)} options={SATUAN_OPTIONS} searchable={false} />
                 <MoneyInput testId={`ca-line-price-${i}`} className="form-input text-right" value={l.unit_price} placeholder="0" onChange={(v) => updLine(i, "unit_price", v)} />
                 <span className="text-fs-12 tabular-nums text-right font-semibold">{formatCurrency((Number(l.qty) || 0) * (Number(l.unit_price) || 0))}</span>

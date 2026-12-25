@@ -4,7 +4,7 @@ RBAC modul `logistics`: view (lihat), manage (buat/ubah/hapus — gudang, admin,
 update (foto, posisi, tahapan — termasuk peran `driver`).
 """
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
 
 from dependencies import require_permission, audit
@@ -16,7 +16,7 @@ from schemas_logistics import (DeliveryCreateIn, DeliveryUpdateIn, MyRouteIn, Pi
 from services import logistics_service as lg
 from services import fleet_service as fleet
 from services import trip_service as trips
-from services import tugas_sopir
+from services import simpan_usang, tugas_sopir
 from pydantic import BaseModel, Field
 from services.data_scope import own_scoped, owns_now   # PR-T4 — cakupan data peran
 
@@ -253,7 +253,7 @@ async def list_drivers(request: Request, entity_id: Optional[str] = Query(None))
     """Daftar akun sopir (peran `driver`) untuk ditugaskan ke pengiriman."""
     await require_permission(request, "logistics", "manage")
     ctx = await entity_ctx(request)
-    return await lg.list_drivers(_pt_sopir(ctx, entity_id))
+    return await fleet.daftar_sopir(await _cakupan(lg.COLL, ctx, entity_id), _pt_sopir(ctx, entity_id))
 
 
 @router.post("/my-route")
@@ -355,15 +355,17 @@ async def pickup_handover(delivery_id: str, payload: PickupHandoverIn, request: 
 
 
 @router.patch("/deliveries/{delivery_id}")
-async def update_delivery(delivery_id: str, payload: DeliveryUpdateIn, request: Request) -> Dict[str, Any]:
+async def update_delivery(delivery_id: str, payload: DeliveryUpdateIn, request: Request,
+                          dilihat: Optional[Dict[str, Any]] = Depends(simpan_usang.penanda)) -> Dict[str, Any]:
     actor = await require_permission(request, "logistics", "manage")
     ctx = await entity_ctx(request)
-    await _guard(delivery_id, ctx)
+    before = await _guard(delivery_id, ctx)
     try:
-        doc = await lg.update_delivery(delivery_id, payload.model_dump(exclude_unset=True), actor["name"], armada_bersama=ctx.lintas_pt_gudang)
+        doc = await lg.update_delivery(delivery_id, payload.model_dump(exclude_unset=True), actor["name"], armada_bersama=ctx.lintas_pt_gudang, dilihat=dilihat)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    await audit(actor["name"], "logistics_update", lg.COLL, delivery_id, payload.model_dump(exclude_unset=True))
+    await audit(actor["name"], "logistics_update", lg.COLL, delivery_id,   # hanya yang benar-benar berubah: "diubah siapa" dibaca dari sini
+                {k: doc.get(k) for k in payload.model_dump(exclude_unset=True) if not simpan_usang.sama(before.get(k), doc.get(k))})
     return await _balas(doc, actor)
 
 

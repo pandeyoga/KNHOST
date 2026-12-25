@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { History, ShieldCheck, ShieldAlert, ShieldQuestion, RefreshCw } from "lucide-react";
 import axios, { API } from "../services/apiClient";
-import { auditActionInfo } from "../config/auditLabels";
+import { auditActionInfo, auditFieldLabel } from "../config/auditLabels";
 import { roleLabel } from "../config/roles";
 import { apiErrorText } from "../utils/apiError";
 import { IconButton } from "./Button";
@@ -64,7 +64,7 @@ function DiffTable({ diff, testId }) {
   return (
     <ResponsiveTable testId={`${testId}-diff`} mode="table" rows={diff} rowKey="field" rowTestId={(d) => `${testId}-field-${d.field}`}
       columns={[
-        { key: "field", header: "Isian", wrap: true, render: (d) => <>{d.field}{d.masked && <span className="ml-1 text-kn-warning-text" data-testid={`${testId}-masked-${d.field}`}>(disamarkan)</span>}</> },
+        { key: "field", header: "Isian", wrap: true, render: (d) => <>{auditFieldLabel(d.field)}{d.masked && <span className="ml-1 text-kn-warning-text" data-testid={`${testId}-masked-${d.field}`}>(disamarkan)</span>}</> },
         { key: "from", header: "Sebelumnya", wrap: true, render: (d) => <span className="text-kn-text-2" data-testid={`${testId}-from-${d.field}`}>{fmtValue(d.from)}</span> },
         { key: "to", header: "Menjadi", wrap: true, render: (d) => <span className="font-semibold" data-testid={`${testId}-to-${d.field}`}>{fmtValue(d.to)}</span> },
       ]} />

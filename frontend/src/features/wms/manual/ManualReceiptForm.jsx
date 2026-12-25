@@ -27,6 +27,7 @@ import { denganKunci, ringkasPanjang, teksGalat, useIsianBerubah } from "./manua
 import { lengthsText, parseLengths } from "./parseLengths";
 import ProductSelect from "../../../components/ProductSelect";
 import { useBarangDikenal } from "../../../hooks/useKatalog";
+import { teksBaku } from "../../../utils/decimalInput";
 
 let nomorBaris = 0;
 const barisBaru = () => ({ key: `b${(nomorBaris += 1)}`, line_id: "", product_id: "", lot: "", grade: "", unit: "",
@@ -34,7 +35,7 @@ const barisBaru = () => ({ key: `b${(nomorBaris += 1)}`, line_id: "", product_id
 const dariDokumen = (ln) => ({ ...barisBaru(), line_id: ln.line_id || "", product_id: ln.product_id || "",
   lot: ln.lot || "", grade: ln.grade || "", unit: ln.unit || "", bin_id: ln.bin_id || "",
   // MoneyInput memegang teks KANONIK ("45000", "1250.5"): "45.000" yang diketik = Rp 45.000, bukan 45 (tinjauan P1c 3)
-  unit_cost: ln.unit_cost === null || ln.unit_cost === undefined ? "" : String(ln.unit_cost),
+  unit_cost: ln.unit_cost === null || ln.unit_cost === undefined ? "" : teksBaku(ln.unit_cost),
   panjang: lengthsText(ln.lengths) });
 
 export default function ManualReceiptForm({ doc = null, user, warehouses = [], petunjuk, onClose, onSaved }) {

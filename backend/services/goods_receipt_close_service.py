@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 
-from core_utils import new_id, now_iso, safe_doc
+from core_utils import new_id, now_iso, qty_num_id, safe_doc
 from db import db
 from dependencies import audit, has_permission
 from entity_scope import EntityContext
@@ -75,14 +75,14 @@ async def compute_recon(grn: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List
         cls: List[Tuple[str, str]] = []
         if decl <= 0:
             if cnt > 0:
-                cls.append(("not_on_dn", f"Dihitung {cnt:g} {unit} padahal baris ini tidak punya qty di surat jalan."))
+                cls.append(("not_on_dn", f"Dihitung {qty_num_id(cnt)} {unit} padahal baris ini tidak punya qty di surat jalan."))
         elif cnt <= 0:
-            cls.append(("not_arrived", f"Surat jalan {decl:g} {unit}, tidak ada roll yang dihitung."))
+            cls.append(("not_arrived", f"Surat jalan {qty_num_id(decl)} {unit}, tidak ada roll yang dihitung."))
         elif cnt < decl - tol:
-            cls.append(("short_vs_dn", f"Dihitung {cnt:g} {unit}, surat jalan {decl:g} {unit} "
-                                       f"(kurang {decl - cnt:g} {unit}, toleransi ±{tol:g} {unit} · aturan {pct:g}%, min 0,5)."))   # D5 — satuan & persen
+            cls.append(("short_vs_dn", f"Dihitung {qty_num_id(cnt)} {unit}, surat jalan {qty_num_id(decl)} {unit} "
+                                       f"(kurang {qty_num_id(decl - cnt)} {unit}, toleransi ±{qty_num_id(tol)} {unit} · aturan {qty_num_id(pct)}%, min 0,5)."))   # D5 — satuan & persen
         elif cnt > decl + tol:
-            cls.append(("over_vs_dn", f"Dihitung {cnt:g} {unit}, surat jalan {decl:g} {unit} (lebih {cnt - decl:g} {unit}, toleransi ±{tol:g} {unit})."))
+            cls.append(("over_vs_dn", f"Dihitung {qty_num_id(cnt)} {unit}, surat jalan {qty_num_id(decl)} {unit} (lebih {qty_num_id(cnt - decl)} {unit}, toleransi ±{qty_num_id(tol)} {unit})."))
         d_rolls = (ln.get("declared") or {}).get("rolls")
         if d_rolls not in (None, 0) and cnt > 0 and int(d_rolls) != int(c.get("rolls") or 0):
             cls.append(("rolls_mismatch", f"Roll dihitung {c.get('rolls') or 0}, surat jalan {d_rolls}."))
@@ -90,7 +90,7 @@ async def compute_recon(grn: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List
         c_wt = float(c.get("weight_kg") or 0)
         if d_wt > 0 and c_wt > 0 and (ln.get("declared") or {}).get("weight_basis") == "net" \
                 and abs(c_wt - d_wt) > max(0.5, d_wt * pct / 100):
-            cls.append(("weight_mismatch", f"Berat netto dihitung {c_wt:g} kg, surat jalan {d_wt:g} kg."))
+            cls.append(("weight_mismatch", f"Berat netto dihitung {qty_num_id(c_wt)} kg, surat jalan {qty_num_id(d_wt)} kg."))
         rc = ln.get("roll_check") or {}
         if rc.get("missing") or rc.get("diffs"):
             parts = []
@@ -98,7 +98,7 @@ async def compute_recon(grn: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List
                 parts.append(f"{len(rc['missing'])} roll belum diukur (#{', #'.join(str(x) for x in rc['missing'])})")
             if rc.get("diffs"):
                 parts.append(f"{len(rc['diffs'])} roll beda panjang (" + ", ".join(
-                    f"#{d['seq']} {d['measured']:g} vs {d['expected']:g}" for d in rc["diffs"][:5]) + ")")
+                    f"#{d['seq']} {qty_num_id(d['measured'])} vs {qty_num_id(d['expected'])}" for d in rc["diffs"][:5]) + ")")
             cls.append(("packing_list_mismatch", "Packing list: " + "; ".join(parts) + "."))
         tid = (ln.get("target") or {}).get("task_id")
         vs_rem = None
@@ -106,7 +106,7 @@ async def compute_recon(grn: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List
             vs_rem = round(remaining.get(tid, 0.0) - per_task.get(tid, 0.0), 2)
             rem = remaining.get(tid, 0.0)
             if tid not in seen_task and per_task.get(tid, 0.0) > rem + max(0.5, rem * pct / 100):
-                cls.append(("over_remaining", f"Total dihitung {per_task[tid]:g} {unit} melebihi sisa PO {rem:g} {unit}."))
+                cls.append(("over_remaining", f"Total dihitung {qty_num_id(per_task[tid])} {unit} melebihi sisa PO {qty_num_id(rem)} {unit}."))
             seen_task.add(tid)
         ln["recon"] = {"classes": [k for k, _ in cls] or ["match"], "diff_qty": round(cnt - decl, 2),
                        "diff_pct": round((cnt - decl) / decl * 100, 2) if decl else None,

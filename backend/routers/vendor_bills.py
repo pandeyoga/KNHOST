@@ -53,6 +53,9 @@ def _hydrate(bill: Dict[str, Any]) -> Dict[str, Any]:
         # Tinjauan akhir G6 M-1 — selisih faktur jasa makloon diputus di Order Makloon: baris membawa tautannya.
         from services.doc_refs_service import link_of
         bill["makloon_order_link"] = link_of("makloon_order", {"id": bill["makloon_order_id"]})
+    if bill.get("repair_order_id"):   # P1-A — faktur mitranya dicocokkan di dokumen Perbaikan itu
+        from services.doc_refs_service import link_of
+        bill["repair_order_link"] = link_of("repair_order", {"id": bill["repair_order_id"], "number": bill.get("repair_number", "")})
     return bill
 
 

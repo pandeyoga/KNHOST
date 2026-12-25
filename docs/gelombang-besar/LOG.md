@@ -263,6 +263,34 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 25 Des · Uang yang sama = tercatat sesudah proses pertama mulai, dengan pelanggan, rekening, nomor referensi, dan jumlah yang sama; uji lama disesuaikan.
 - 25 Des · Order makloon lama tanpa bahan (jasa saja) dinilai dari jasanya; order baru tetap wajib berbahan.
 
+- 25 Des · Putaran perbaikan 1 dimulai sebelum G7-T2 tergabung, hanya di berkas yang tidak disentuh G7-T2: P1-A (retur antar-PT, urutan tutup buku, ongkos perbaikan
+  di mitra), P1-B (muat dan kirim per kiriman, logistik), P1-C (simpanan orang lain tidak tertimpa diam-diam), P1-D (isian layar yang hilang atau salah baca).
+  Tinjauan bebas berjalan bersamaan: R1 alur uang, R2 alur stok dan pembelian; alur retur ditinjau sesudah G7-T2 masuk.
+- 25 Des · Tutup buku: bulan ditutup berurutan (bulan tanpa jurnal dilewati), bisa dimatikan di pengaturan. Boleh diubah pemilik.
+
+- 25 Des · Pemilik: rilis dilakukan SEBELUM uji besar (langkah 4), sesudah semua bagian tergabung, alur retur ditinjau, dan putaran perbaikan 1 masuk.
+  Di aplikasi yang dipakai, yang penting hanya data stok seminggu terakhir; sisanya data uji.
+- 25 Des · Latihan rilis di salinan data uji: stok yang dicatat versi lama sama persis di versi baru, draf lama bisa diselesaikan, dan versi lama tetap
+  bisa membuka data sesudah versi baru dipakai. Alat banding sebelum/sesudah: `scripts/rilis/potret_stok.py` (hanya membaca). Diulang di versi rilis akhir.
+
+- 25 Des · P1-A tergabung. Bawaan: tutup buku berurutan menyala, termasuk tahunan (`periode.tutup_berurutan`); membatalkan retur antar-PT yang disetujui
+  butuh izin membuat dan menyetujui; tagihan perbaikan di mitra mengikuti pengaturan jasa makloon; roll rusak total dari perbaikan menjadi kerugian (5-9500);
+  tab Perbaikan tampil untuk Finance. Selisih nilai stok terhadap buku: hitungan roll tolakan QC, sudah dibetulkan, selisih ketiga PT di data uji 0.
+
+- 25 Des · P1-D tergabung. Bawaan: titik di antara tiga angka = ribuan ("1.400" = seribu empat ratus), hasil bacanya tampil, dan ada tombol "Maksudnya
+  1,4"; daftar panjang roll dan berkas unggahan menolak tulisan yang bisa dua arti, termasuk Excel Barang Masuk Manual. Pesanan khusus lama yang sudah
+  menunggu persetujuan tidak diperiksa ulang warnanya. Sebelum rilis: periksa aturan konversi khusus yang tersimpan dua desimal (hanya dibaca).
+
+- 25 Des · P1-B tergabung. Bawaan: armada dengan tanggal sama atau kosong dianggap bentrok, dan berangkat menunggu armadanya pulang; roll yang diambil
+  sesudah cek muat perlu cek atau izin baru; laporan selisih RFID paling lama 366 hari; perjalanan yang hanya menjemput retur diurus petugas lokasi
+  yang menyusunnya (`gudang_pembuat`). Pelajaran uji: database tiruan menerima kolom bernama kosong, MongoDB asli menolak.
+
+- 25 Des · P1-E tergabung. Bawaan: barang kurang atau tidak sesuai diputus pemegang `wms.approve`, pilihan bawaannya "terima yang datang saja"; taksiran
+  permintaan internal memakai harga jual dan dokumen lama dihitung saat dibaca; Cakupan data di Pusat Export butuh `audit.view`; nama toko baru paling
+  panjang 160 huruf.
+- 25 Des · P1-C tergabung. Bawaan: harga, rekening, dan termin tanpa nilai yang dilihat ditolak; isian lain dari layar lama tetap diterima. 21 layar
+  sejenis yang jarang dipakai (anggaran, aset tetap, setelan gaji, BOM, dan lain-lain) belum dipasangi, terdaftar di `verify_simpan_usang.py`.
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:

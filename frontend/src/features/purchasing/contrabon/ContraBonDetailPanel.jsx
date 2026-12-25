@@ -20,7 +20,7 @@ import { IconButton } from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
 import StatusBadge from "../../../components/StatusBadge";
 import { apiErrorText } from "../../../utils/apiError";
-import { formatCurrency } from "../../../utils/formatters";
+import { formatCurrency, formatDecimal } from "../../../utils/formatters";
 import DocumentActionsBar from "../../documents/DocumentActionsBar";
 import DocRefsPanel from "../../documents/trace/DocRefsPanel";
 import {
@@ -242,7 +242,7 @@ export default function ContraBonDetailPanel({ cb, meta, currentUser, entityLabe
 
         {cb.policy_snapshot_live && (
           <p className="text-fs-12 text-kn-text-2" data-testid="cb-detail-policy">
-            Toleransi berlaku {cb.policy_snapshot_live.qty_tolerance_percent}% /{" "}
+            Toleransi berlaku {formatDecimal(cb.policy_snapshot_live.qty_tolerance_percent)}% /{" "}
             {formatCurrency(cb.policy_snapshot_live.value_tolerance_rupiah)} · ambang persetujuan{" "}
             {formatCurrency(cb.policy_snapshot_live.approval_threshold)} (di atasnya butuh peran{" "}
             {cb.policy_snapshot_live.high_value_role}) — toleransi diatur di Pengaturan → Kontrabon, penyetuju di Pengaturan → Persetujuan → Aturan Persetujuan.

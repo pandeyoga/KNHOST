@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import axios, { API } from "../../services/apiClient";
+import { useSinyalMuatUlang } from "../../hooks/useMuatUlang";
 import { Truck, Building2, Clock, Wallet, AlertTriangle, PiggyBank, FileText, Scale } from "lucide-react";
 import { formatCurrency, formatDate } from "../../utils/formatters";
 import RecordDetailModal from "../documents/RecordDetailModal";
@@ -77,7 +78,7 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
   const [other, setOther] = useState("prices");
   const [record, setRecord] = useState(null);
   const [payFor, setPayFor] = useState(null);
-  const [refreshKey, setRefreshKey] = useState(0);   // G4-A — naik sesudah Bayar → daftar kartu dimuat ulang
+  const [refreshKey, setRefreshKey] = useState(0);   // naik tiap sinyal muat ulang
   const [notice, setNotice] = useState("");
   const perms = currentUser?.permissions;
   const canManage = can(perms, "supplier", "update");
@@ -90,6 +91,8 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
   const allPt = !selectedEntity || selectedEntity === "all";
 
   useEffect(() => { load(); }, [supplierId]); // eslint-disable-line
+  // P1-E (K-3) — uang berubah di mana pun → kepala, posisi bersih, dan daftar kartu ikut segar lewat SATU sinyal.
+  useSinyalMuatUlang(() => { setRefreshKey((k) => k + 1); load(); });
   // G5-A T7 — posisi bersih per PT (buku pembantu; galat tidak mengosongkan kepala lain).
   const [net, setNet] = useState(null);
   // G5 perbaikan akhir (M-3) — posisi bersih: salah satu izin lihat jenis hutang (server menyaring per jenis).
@@ -101,7 +104,7 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
       .then((r) => { if (alive) setNet(r.data); })
       .catch(() => { if (alive) setNet(null); });
     return () => { alive = false; };
-  }, [supplierId, canNet, selectedEntity]);
+  }, [supplierId, canNet, selectedEntity, refreshKey]);
   async function load() {
     setLoading(true);
     try { const r = await axios.get(`${API}/suppliers/${supplierId}/360`); setData(r.data); setLoadErr(""); }
@@ -208,7 +211,7 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
     </div>
   );
 
-  const listProps = { supplierId: data.id, perms, allPt, ptOf, refreshKey };
+  const listProps = { supplierId: data.id, perms, allPt, ptOf };
   const body = (
     <div className="min-w-0" data-testid="supplier-360-sections">
       <PageTabs testId="supplier-360-section" ariaLabel="Bagian kartu pemasok" value={active} onChange={setSection} tabTestId={(k) => `supplier-360-tab-${k}`}
@@ -266,7 +269,7 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
       <RecordDetailModal open={!!record} onClose={() => setRecord(null)} currentUser={currentUser} onChanged={load} {...(record || {})} />
       {payFor && (
         <PaySupplierModal target={payFor} onClose={() => setPayFor(null)}
-          onPaid={(_, msg) => { setPayFor(null); setNotice(msg || "Pembayaran dicatat."); setRefreshKey((k) => k + 1); load(); }} />
+          onPaid={(_, msg) => { setPayFor(null); setNotice(msg || "Pembayaran dicatat."); }} />
       )}
     </div>
   );

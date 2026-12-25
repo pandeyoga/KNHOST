@@ -4,7 +4,7 @@ import MoneyInput from "@/components/MoneyInput";
 import axios, { API } from "../../services/apiClient";
 import { Plus, Trash2, FileStack } from "lucide-react";
 import FormModal from "../../components/FormModal";
-import { formatCurrency } from "../../utils/formatters";
+import { formatCurrency, formatDecimal } from "../../utils/formatters";
 import Button, { IconButton } from "../../components/Button";
 import KNSelect from "../../components/KNSelect";
 import ResponsiveTable from "../../components/ResponsiveTable";
@@ -154,7 +154,7 @@ export default function BlanketPOCreateModal({ open, selectedEntity, onClose, on
   if (!open) return null;
 
   const IKUT_PT = "Ikut pengaturan badan usaha";
-  const teksTermin = (t) => [t.code, t.name, t.net_days && `${t.net_days} hari`, t.dp_percent && `uang muka ${t.dp_percent}%`].filter(Boolean).join(", ");
+  const teksTermin = (t) => [t.code, t.name, t.net_days && `${t.net_days} hari`, t.dp_percent && `uang muka ${formatDecimal(t.dp_percent)}%`].filter(Boolean).join(", ");
   const kolom = [
     { key: "produk", header: "Barang", mobile: "title", lebar: 300, render: (r, i) => <ProductSelect compact value={r.product_id} label="Pilih barang"
       triggerTestId={`blanket-item-product-${i}`} onSelect={(p) => { ingatBarang(p); setRow(i, { product_id: p.id }, p); }} /> },

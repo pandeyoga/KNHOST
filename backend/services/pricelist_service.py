@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from db import db
 from core_utils import new_id, now_iso, safe_doc
 from services.baca_tanggal import batas_berlaku
+from services import simpan_usang
 from services.book_date import tanggal_buku
 
 PREFIX = "epr"
@@ -157,14 +158,24 @@ async def resolve_many(entity_id: Optional[str], product_ids: List[str],
     return out
 
 
-async def create_price(data: Dict[str, Any], entity_id: str, actor_name: str) -> Dict[str, Any]:
+async def create_price(data: Dict[str, Any], entity_id: str, actor_name: str, *, dilihat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """`dilihat` = harga PT yang tampil saat layarnya dibuka (P1-C): sudah diganti orang lain → 409. Satu penetap per barang."""
+    from services.kunci_pesanan import kunci_pesanan
+    eid = (data.get("entity_id") or "").strip() or entity_id
+    async with kunci_pesanan(f"harga-pt:{eid}:{data.get('product_id')}", "menetapkan harga", sebutan="Harga barang ini"):
+        if dilihat is not None:
+            rows = await db.entity_prices.find({"entity_id": eid, "product_id": data.get("product_id"), "status": "active"}, {"_id": 0}).to_list(300)
+            simpan_usang.periksa_berlaku(pick_best(_active_candidates(rows, now_iso())), dilihat)
+        return await _tetapkan(data, eid, actor_name)
+
+
+async def _tetapkan(data: Dict[str, Any], eid: str, actor_name: str) -> Dict[str, Any]:
     product = await db.products.find_one({"id": data.get("product_id")}, {"_id": 0})
     if not product:
         raise ValueError("Produk tidak ditemukan")
     price = round(float(data.get("sell_price") or 0), 2)
     if price <= 0:
         raise ValueError("Harga jual harus lebih dari 0")
-    eid = (data.get("entity_id") or "").strip() or entity_id
     vfrom = _norm_dt(data.get("valid_from")) or now_iso()
     vuntil = _norm_dt(data.get("valid_until"), end_of_day=True)
     if sudah_berakhir(vuntil, vfrom):   # G2-D — isian tanggal = hari WIB
@@ -193,10 +204,13 @@ async def create_price(data: Dict[str, Any], entity_id: str, actor_name: str) ->
     return decorate(safe_doc(doc))
 
 
-async def patch_price(price_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+async def patch_price(price_id: str, data: Dict[str, Any], dilihat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     rec = await db.entity_prices.find_one({"id": price_id}, {"_id": 0})
     if not rec:
         raise ValueError("Harga tidak ditemukan")
+    kiriman, data = data, await simpan_usang.periksa(rec, data, dilihat, uang=("sell_price",))   # P1-C
+    if kiriman and not data:
+        return decorate(safe_doc(rec))
     upd: Dict[str, Any] = {}
     if data.get("sell_price") is not None:
         p = round(float(data["sell_price"]), 2)
@@ -212,8 +226,7 @@ async def patch_price(price_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
     if not upd:
         raise ValueError("Tidak ada perubahan valid untuk disimpan")
     upd["updated_at"] = now_iso()
-    await db.entity_prices.update_one({"id": price_id}, {"$set": upd})
-    return decorate(safe_doc(await db.entity_prices.find_one({"id": price_id}, {"_id": 0})))
+    return decorate(safe_doc(await simpan_usang.tulis_isian("entity_prices", rec, upd)))
 
 
 async def deactivate_price(price_id: str) -> Dict[str, Any]:

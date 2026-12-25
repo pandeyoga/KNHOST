@@ -10,7 +10,7 @@ import { moneyPost } from "../../../utils/moneyRequest";
 import { entityShortFromCtx } from "../../../utils/entityLabel";
 import useIntentKey from "../../../hooks/useIntentKey";
 
-export default function MkoSelisihFakturPutus({ mkoId, bill, entityId, canDecide, onDone }) {
+export default function MkoSelisihFakturPutus({ mkoId, bill, entityId, canDecide, onDone, url = "" }) {
   const rq = bill.invoice_variance_request || {};
   const [mode, setMode] = useState("");   // "" | "setuju" | "tolak"
   const [catatan, setCatatan] = useState("");
@@ -25,7 +25,7 @@ export default function MkoSelisihFakturPutus({ mkoId, bill, entityId, canDecide
     // Putaran perbaikan 1 (T3-I1) — keputusan terikat pada pengajuan yang tampil: id + nominal selisihnya.
     const body = { bill_id: bill.id, catatan: catatan.trim(), request_id: rq.id || "", nominal: selisih };
     try {
-      await intent.send({ aksi, ...body }, (k) => moneyPost(`${API}/makloon-orders/${mkoId}/steps/${bill.step_seq}/service-invoice/${aksi}`, body, k));
+      await intent.send({ aksi, ...body }, (k) => moneyPost(`${url || `${API}/makloon-orders/${mkoId}/steps/${bill.step_seq}/service-invoice`}/${aksi}`, body, k));
       setMode(""); setCatatan("");
       onDone?.();
     } catch (e) {

@@ -258,7 +258,7 @@ describe("Form rekening — jenis kas, dana tetap, lokasi", () => {
     await submit(host, "bank-form-submit");
     const [url, body] = mockPatch.mock.calls[0];
     expect(url).toBe("/api/bank-accounts/kk_9");
-    expect(body).toEqual({ dana_tetap: 3000000 });
+    expect(body).toEqual({ dana_tetap: 3000000, dilihat: { dana_tetap: 1000000 } });
     expect(onSaved).toHaveBeenCalledWith({ pending: true, data: { change: { id: "bac_1" } } });
   });
 
@@ -273,7 +273,8 @@ describe("Form rekening — jenis kas, dana tetap, lokasi", () => {
     await choose(q(host, "bank-form-cash-type"), "kas_kasir");
     await choose(q(host, "bank-form-location"), "");
     await submit(host, "bank-form-submit");
-    expect(mockPatch.mock.calls[0][1]).toEqual({ cash_type: "kas_kasir", dana_tetap: 0, location_id: "" });
+    expect(mockPatch.mock.calls[0][1]).toEqual({ cash_type: "kas_kasir", dana_tetap: 0, location_id: "",
+      dilihat: { cash_type: "kas_kecil", dana_tetap: 750000, location_id: "site_bdg" } });
   });
 
   test("PT berkas kasir: bawaan Tunai di rekening bukan kasir mati berkalimat; rekening kas kasir boleh", async () => {

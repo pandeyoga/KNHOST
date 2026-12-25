@@ -26,7 +26,9 @@ async def _produk(db, pid):
 
 
 async def _ubah(klien, h, pid, **isi):
-    return await klien.patch(f"/api/products/{pid}", headers=h, json={"data": isi})
+    from db import db
+    kini = await db.products.find_one({"id": pid}, {"_id": 0}) or {}   # P1-C — isian uang wajib membawa nilai yang dilihat
+    return await klien.patch(f"/api/products/{pid}", headers=h, json={"data": isi, "dilihat": {k: kini.get(k) for k in isi}})
 
 
 async def _harga(db, pid):

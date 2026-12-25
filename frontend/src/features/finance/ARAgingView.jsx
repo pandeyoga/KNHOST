@@ -19,6 +19,7 @@ import { apiErrorText } from "../../utils/apiError";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, Plus, RefreshCw, Scale } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import { useSinyalMuatUlang } from "../../hooks/useMuatUlang";
 import Button, { IconButton } from "../../components/Button";
 import DetailModal from "../../components/DetailModal";
 import DetailPopup from "../../components/DetailPopup";
@@ -30,7 +31,7 @@ import ResponsiveTable from "../../components/ResponsiveTable";
 import SearchInput from "../../components/SearchInput";
 import StatusBadge from "../../components/StatusBadge";
 import useIsMobile from "../../hooks/useIsMobile";
-import { formatCurrency } from "../../utils/formatters";
+import { formatCurrency, formatDecimal } from "../../utils/formatters";
 import ARAgingDetail from "./ARAgingDetail";
 // Fase 3 · P4 (D-12 B) — kelompok umur dari util bersama (sama dengan Uang Muka Pelanggan). PK-41 — judul dari server.
 import { bucketColumns } from "./agingBuckets";
@@ -103,11 +104,11 @@ export default function ARAgingView({ selectedEntity, currentUser, focusDoc, onC
     onClearFocus?.();
   }, [focusDoc?.focus_id]); // eslint-disable-line
 
-  const openDetail = useCallback(async (cid) => {
+  const openDetail = useCallback(async (cid, { diam = false } = {}) => {
     setSelected(cid);
-    setDetail(null);
+    if (!diam) setDetail(null);
     setDetailError("");
-    setDetailLoading(true);
+    setDetailLoading(!diam);
     try {
       const res = await axios.get(`${API}/ar/aging/${cid}`);
       setDetail(res.data || null);
@@ -118,6 +119,9 @@ export default function ARAgingView({ selectedEntity, currentUser, focusDoc, onC
       setDetailLoading(false);
     }
   }, []);
+
+  // P1-E (K-3) — uang berubah → daftar piutang dan rincian yang terbuka ikut segar.
+  useSinyalMuatUlang(() => { load(); if (selected) openDetail(selected, { diam: true }); });
 
   // FASE G-3 — ubah estimasi denda menjadi NOTA DENDA nyata (usulan, belum berjurnal).
   const accrue = useCallback(async (cid) => {
@@ -214,12 +218,12 @@ export default function ARAgingView({ selectedEntity, currentUser, focusDoc, onC
       <MetricRow testId="ar-kpi" items={[
         { label: "Belum lunas", value: formatCurrency(totals.total), hint: `${totals.customers || 0} pelanggan · ${totals.orders || 0} pesanan`,
           testId: "ar-kpi-total", onClick: () => setKartu("semua"), active: kartu === "semua" },
-        { label: "Lewat jatuh tempo", value: formatCurrency(totals.overdue), hint: `${overduePct}% dari belum lunas`,
+        { label: "Lewat jatuh tempo", value: formatCurrency(totals.overdue), hint: `${formatDecimal(overduePct)}% dari belum lunas`,
           tone: "var(--kn-danger-text)", testId: "ar-kpi-overdue", onClick: pilih("lewat"), active: kartu === "lewat" },
         { label: "Belum jatuh tempo", value: formatCurrency(totals.current), hint: "termasuk pesanan belum dikirim",
           testId: "ar-kpi-current", onClick: pilih("belum"), active: kartu === "belum" },
         { label: "Nota denda", value: formatCurrency(totals.penalty_actual),
-          hint: <span data-testid="ar-kpi-denda">{totals.penalty_docs || 0} nota · taksiran {formatCurrency(totals.denda)} ({dendaRate}%/bulan)</span>,
+          hint: <span data-testid="ar-kpi-denda">{totals.penalty_docs || 0} nota · taksiran {formatCurrency(totals.denda)} ({formatDecimal(dendaRate)}%/bulan)</span>,
           testId: "ar-kpi-denda-doc", onClick: pilih("denda"), active: kartu === "denda" },
       ]} />
 
@@ -357,7 +361,7 @@ function CocokkanBukuBesar({ rec, totals, cols, dendaRate, policy }) {
         </p>
         <p>
           Umur dihitung per surat jalan: tanggal surat jalan ditambah termin. Bagian pesanan yang belum dikirim belum jatuh tempo.
-          Taksiran denda {dendaRate}% per bulan dihitung harian dari {BASE_LABEL[policy.base] || "aturan PT"}
+          Taksiran denda {formatDecimal(dendaRate)}% per bulan dihitung harian dari {BASE_LABEL[policy.base] || "aturan PT"}
           {Number(policy.grace_days || 0) > 0 ? `, tenggang ${policy.grace_days} hari` : ""}; pelanggan atau rencana bayar dengan
           aturan denda sendiri memakai aturannya.
         </p>

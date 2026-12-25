@@ -1,7 +1,10 @@
 import { useState } from "react";
+import DrafPerbaikan from "../../components/DrafPerbaikan";
 import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
+import DecimalInput from "../../components/DecimalInput";
+import { parseDecimal } from "../../utils/decimalInput";
 
-const num = (v) => Math.max(0, Number(String(v).replace(",", ".")) || 0);
+const num = (v) => Math.max(0, parseDecimal(v) || 0);
 
 // UAT 24 Okt (audit UI tahap 2) — G2-07: grid 2 kolom (bukan flex-wrap) → isian qty + "maks" selalu di kanan
 // walau petunjuk gudang panjang; satuan tampil di samping isian.
@@ -13,9 +16,9 @@ function QtyRow({ label, hint, max, value, onChange, testId, unit = "" }) {
         {hint && <p className="text-fs-12 text-kn-text-2">{hint}</p>}
       </div>
       <div className="flex items-center gap-1.5">
-        <input data-testid={testId} type="number" min={0} step="0.01" className="field !h-8 w-[96px] text-right text-fs-12"
+        <DecimalInput data-testid={testId} min={0} className="field !h-8 w-[96px] text-right text-fs-12"
           aria-label={`${label}${unit ? ` (${unit})` : ""}`}
-          value={value || ""} placeholder="0" disabled={max <= 0} onChange={(e) => onChange(num(e.target.value))} />
+          value={value || ""} placeholder="0" disabled={max <= 0} onChange={(v) => onChange(num(v))} />
         {unit && <span className="w-9 text-fs-12 text-kn-text-2" data-testid={`${testId}-unit`}>{unit}</span>}
         <button type="button" data-testid={`${testId}-max`} disabled={max <= 0} onClick={() => onChange(max)}
           className="rounded-full border border-kn-divider px-2 py-0.5 text-fs-12 font-medium text-kn-action disabled:opacity-40">maks</button>
@@ -46,6 +49,7 @@ function RollPick({ rolls = [], picked = [], onChange, testId, unit }) {
                 <span className="font-semibold">{r.roll_no}</span>
                 <span className="tabular-nums">{formatQty(r.length_remaining)} {r.unit || unit}</span>
                 <span className="text-kn-text-2">lot {r.lot || "—"}{r.grade ? ` · grade ${r.grade}` : ""} · {r.site_name && !String(r.warehouse_name || "").startsWith(r.site_name) ? `${r.site_name} · ` : ""}{r.warehouse_name}</span>
+                <DrafPerbaikan roll={r} />
                 {blocked && <span data-testid={`${testId}-roll-${r.id}-blocked`} className="ml-auto rounded-full bg-kn-warning-soft px-1.5 text-fs-12 font-medium text-kn-warning-text">gudang khusus PT ini, pindahkan dulu</span>}
               </label>
             );
