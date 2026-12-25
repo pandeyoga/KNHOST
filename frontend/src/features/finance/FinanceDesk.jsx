@@ -518,7 +518,7 @@ export default function FinanceDesk({ currentUser, selectedEntity = "all", onOpe
       )}
 
       {sampleRow && (
-        <SamplePaymentApproveDialog order={sampleRow} onClose={() => setSampleRow(null)}
+        <SamplePaymentApproveDialog order={sampleRow} onClose={() => setSampleRow(null)} onStale={() => reloadQueue(sampleRow.qid)}
           onDone={() => {
             const p = sampleRow; setSampleRow(null);
             done(p.sample_payment_status === "reapproval_required"

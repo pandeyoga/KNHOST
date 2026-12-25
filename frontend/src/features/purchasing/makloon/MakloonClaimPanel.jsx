@@ -7,6 +7,7 @@
 import { useState } from "react";
 import { CheckCircle2, Scale, ShieldCheck, TriangleAlert, XCircle } from "lucide-react";
 import KNSelect from "../../../components/KNSelect";
+import { apiErrorText } from "../../../utils/apiError";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
 import { approveClaim, CLAIM_ACTION_LABELS, CLAIM_STATUS_META, proposeClaim, rejectClaim } from "./makloonApi";
 import { can } from "../../../config/roles";
@@ -36,13 +37,16 @@ export default function MakloonClaimPanel({ mkoId, step, currentUser, onDone, on
     );
   }
 
+  // G2-C — yang diputus harus yang dibaca: klaim di layar ikut dikirim, dan server menolak (409) bila sudah berubah.
+  const dilihat = { status: claim.status, action: claim.action || "", amount: Number(claim.amount) || 0 };
   const act = async (fn, payload, label) => {
     setBusy(true);
     try {
-      await fn(mkoId, payload);
+      await fn(mkoId, { ...payload, dilihat });
       onDone?.();
     } catch (e) {
-      onError?.(e.response?.data?.detail || `Gagal ${label}.`);
+      onError?.(apiErrorText(e, `Gagal ${label}.`));
+      if (e.response?.status === 409) onDone?.();   // G2-C — sudah diputus atau diajukan ulang orang lain: tampilkan yang terbaru
     } finally {
       setBusy(false);
     }

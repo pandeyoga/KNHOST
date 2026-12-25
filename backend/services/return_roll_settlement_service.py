@@ -743,7 +743,9 @@ async def _apply(return_id: str, settlement_id: str, actor: Dict[str, Any], *, d
     if diteruskan:
         await _intake.saldo_ulang(return_id)
     # Kuncinya belum dilepas di sini: `_penutup` yang melepasnya sesudah pekerjaan ikutannya selesai.
-    await pintu_status.tulis("sales_returns", {"id": return_id}, {"$set": upd, **({"$push": _push} if _push else {})},
+    from services.atomic_claim import milik
+    await pintu_status.tulis("sales_returns", {"id": return_id, **milik(ret)}, {"$set": upd, **({"$push": _push} if _push else {})},
+                             **({"hanya_dari": ret.get("status")} if final else {}),
                              array_filters=[{"ev.id": settlement_id}])
     await _penutup(return_id, settlement_id, actor)
     return await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
@@ -858,7 +860,8 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
         upd.update({"status": st.CANCELLED, "reversed": True, "reversed_by": actor, "reversed_at": now, "reversal_reason": reason})
         from services import sales_return_transition as _srt
         _fin["$push"] = {"status_history": _srt.history_entry(st.CANCELLED, actor, reason, "roll_reverse")}
-    await pintu_status.tulis("sales_returns", {"id": rid}, _fin)
+    await pintu_status.tulis("sales_returns", {"id": rid, f"{saga.LOCK}.token": kunci["token"]}, _fin,
+                             **({"hanya_dari": ret["status"]} if fully else {}))
     await penutup_balik(rid, kunci["token"])
     out = await db.sales_returns.find_one({"id": rid}, {"_id": 0})
     out["_reversal_summary"] = {"reversal_jes": len(rev_jes), "rolls_removed": len(rolls), "outcome": ret.get("outcome", ""),

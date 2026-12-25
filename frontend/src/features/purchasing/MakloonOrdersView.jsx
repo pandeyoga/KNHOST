@@ -42,6 +42,7 @@ const KOLOM = [
   { key: "status", header: "Status", mobile: "badge",
     render: (o) => (
       <><StatusBadge domain="makloon_order" status={o.status} />
+        {o.approval_status === "pending" && <Samping perlu testId={`mko-approval-badge-${o.id}`}>menunggu persetujuan</Samping>}
         {(o.claim_summary?.needs_action || 0) > 0 && <Samping perlu testId={`mko-claim-badge-${o.id}`}>{o.claim_summary.needs_action} klaim</Samping>}</>) },
 ];
 

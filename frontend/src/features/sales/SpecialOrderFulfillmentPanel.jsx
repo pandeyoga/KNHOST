@@ -6,6 +6,7 @@ import KNSelect from "../../components/KNSelect";
 import { docStatus } from "./SpecialOrderShared";
 import { formatQty } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
+import { IsiHppPerkiraan } from "../catalog/HargaPokok";
 
 const STATUS = {
   ready: ["Siap direalisasi", "#0058CC", "#EAF2FF"], blocked: ["Belum bisa", "#8A5A00", "#FFF6E0"],
@@ -143,6 +144,7 @@ function NeedCard({ n, galat, can, busy, orderId, onSave, onRealize, onCancel, o
       {n.blockers.length > 0 && n.status !== "realized" && <ul className="mt-1 list-disc pl-4 text-[11px] text-[#8A5A00]" data-testid={`od-ful-blockers-${n.key}`}>{n.blockers.map((b) => <li key={b}>{b}</li>)}</ul>}
       {galat && <p className="mt-1 text-fs-12 text-kn-danger-text" data-testid={`od-ful-error-${n.key}`}>{galat}</p>}
       {!galat && n.error && n.status !== "realized" && !(mintaAlasan && n.error.includes(n.butuh_alasan_jalur)) && !(newSku && /tidak berwenang merilis/i.test(n.error)) && <p className="mt-1 text-[11px] text-[#C0392B]" data-testid={`od-ful-error-${n.key}`}>{n.error}</p>}
+      <IsiHppPerkiraan bahan={n.bahan_tanpa_hpp} testId={`od-ful-isi-hpp-${n.key}`} />
       {(n.warnings || []).map((w) => <p key={w} className="mt-1 text-[11px] text-[#B45309]" data-testid={`od-ful-warning-${n.key}`}>{w}</p>)}
       <DaftarPr n={n} />
       {n.docs.map((d) => <DocRow key={d.id} d={d} satuanDasar={n.base_unit} />)}

@@ -18,7 +18,7 @@ from db import db
 from services import pintu_status
 from core_utils import new_id, now_iso, parse_decimal, rupiah
 from services import storage_service as storage
-from services.od_biaya_service import KUNCI as KUNCI_RINCI_BIAYA, biaya_barang
+from services.od_biaya_service import KUNCI as KUNCI_RINCI_BIAYA, biaya_barang, pasti as biaya_pasti
 from services import rnd_spec_service as spec_svc
 from services import special_order_routing as routing
 from services.book_date import tanggal_buku
@@ -464,7 +464,7 @@ async def _sync_item_skus(od: Dict[str, Any], pricing: Dict[str, Any]) -> None:
         costs = {r["cost_price"] for r in rows}
         if len(prices) == 1:
             upd["price"] = next(iter(prices))
-        if len(costs) == 1 and not any(r.get("cost_incomplete") for r in rows):   # biaya separuh bukan harga pokok
+        if len(costs) == 1 and all(biaya_pasti(r) for r in rows):   # biaya separuh atau perkiraan bukan harga pokok
             upd["harga_pokok"] = next(iter(costs))
         await db.products.update_one({"id": pid}, {"$set": upd})
     await db.special_orders.update_one({"id": od["id"]}, {"$set": {"pricing.sku_synced": True}})
@@ -631,7 +631,7 @@ async def _sync_od_sku(od: Dict[str, Any], pricing: Dict[str, Any], pid_final: s
     if pid_final:
         await db.products.update_one({"id": pid_final}, {"$set": {
             "price": pricing["final_unit_price"],
-            **({} if pricing.get("cost_incomplete") else {"harga_pokok": pricing["cost_price"]}),
+            **({"harga_pokok": pricing["cost_price"]} if biaya_pasti(pricing) else {}),
             "exclusive_customer_id": od.get("customer_id", ""), "exclusive_customer_name": od.get("customer_name", ""),
             "special_order_id": od["id"], "special_order_number": od.get("number", ""), "updated_at": now_iso()}})
     await db.special_orders.update_one({"id": od["id"]}, {"$set": {"pricing.sku_synced": True}})

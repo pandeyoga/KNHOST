@@ -13,7 +13,7 @@ import { cekUangMasukSample } from "./samplePayment";
  *
  * order: { id, number, title | customer_name, sample_billing, grand_total, paid_total, sample_payment_status }
  */
-export default function SamplePaymentApproveDialog({ order, onClose, onDone, testId = "sample-approve" }) {
+export default function SamplePaymentApproveDialog({ order, onClose, onDone, onStale, testId = "sample-approve" }) {
   const o = order || {};
   const ulang = o.sample_payment_status === "reapproval_required";
   const { total, masuk, kurang } = cekUangMasukSample(o);
@@ -28,6 +28,7 @@ export default function SamplePaymentApproveDialog({ order, onClose, onDone, tes
       onDone?.(hasil);
     } catch (e) {
       setErr(apiErrorText(e, "Aksi gagal."));
+      if (e?.response?.status === 409) onStale?.();   // G2-C — sudah diputus di pintu lain: daftar di belakangnya dimuat ulang
     } finally {
       setBusy(false);
     }

@@ -255,6 +255,7 @@ async def terima_per_kiriman(grn: Dict[str, Any], mko_id: str, seq: int, entry: 
     from services import posting_registry as _preg
     from services.book_date import periksa_periode_dokumen_409
     from services.makloon_order_service import _next_service_bill_no
+    from services.makloon_persetujuan import tolak_bila_menunggu
     from services.roll_service import create_inbound_roll
     q = round(float(entry.get("out_qty") or 0), 2)
     rolls_in = entry.get("rolls") or []
@@ -270,6 +271,7 @@ async def terima_per_kiriman(grn: Dict[str, Any], mko_id: str, seq: int, entry: 
         if step.get("status") != "issued":
             raise HTTPException(status_code=409, detail=f"Langkah MKO #{seq} sudah tidak menunggu kiriman.")
         await tolak_bila_kiriman_tertunda(step, kecuali_grn=grn["id"])   # I-2 — sebelum tulisan apa pun
+        await tolak_bila_menunggu(order, "Hasilnya bisa diterima")   # G1-H
         if float(step.get("expected_output_qty") or 0) <= 0:
             return None
         eid = order.get("entity_id") or ""

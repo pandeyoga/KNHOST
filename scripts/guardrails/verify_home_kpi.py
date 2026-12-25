@@ -111,6 +111,7 @@ EXPECT = {
                                                           "pending_finance"]}}),
     "cash_advance_settlement": ("cash_advance_settlements", {"status": "submitted"}),
     "makloon_claim": ("makloon_orders", {"steps.claim.status": "pending_approval"}),
+    "makloon_order": ("makloon_orders", {"approval_status": "pending", "status": {"$ne": "cancelled"}}),   # G1-H
     "period_unlock": ("period_unlock_requests", {"status": "pending"}),
     "journal_proposal": ("journal_proposals", {"status": "pending"}),   # KF-T6 — jurnal manual dua orang
     "ai_card_second": ("ai_action_proposals", {"status": "awaiting_second"}),   # AG-T5 — kartu asisten orang kedua
