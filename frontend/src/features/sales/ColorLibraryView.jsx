@@ -16,7 +16,7 @@ import FilterSelect from "../../components/FilterSelect";
 import FormModal from "../../components/FormModal";
 import KNSelect from "../../components/KNSelect";
 import ListToolbar from "../../components/ListToolbar";
-import PageTabs from "../../components/PageTabs";
+import FilterChips from "../../components/FilterChips";
 import PaginationBar from "../../components/PaginationBar";
 import SearchInput from "../../components/SearchInput";
 import StatusBadge from "../../components/StatusBadge";
@@ -121,7 +121,7 @@ export default function ColorLibraryView({ currentUser }) {
 
   return (
     <div data-testid="color-library-view">
-      <PageTabs testId="color-subtab" ariaLabel="Jenis warna" value={tab} onChange={setTab} className="mb-3" tabs={[
+      <FilterChips testId="color-subtab" ariaLabel="Jenis warna" value={tab} onChange={setTab} className="mb-3" options={[
         { key: "internal", label: "Warna internal", count: activeInternalCount },
         { key: "customer", label: "Warna pelanggan", count: customerCount },
         { key: "supplier", label: "Warna pemasok", count: activeColors.reduce((n, c) => n + (c.supplier_variants || []).length, 0) },
