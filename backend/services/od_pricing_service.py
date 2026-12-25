@@ -304,7 +304,9 @@ _KUNCI_NAMA = ("supplier_name", "partner_name", "winner_name", "makloon_name", "
 #: Kalimat lama yang tersimpan beserta nama mitranya.
 _KALIMAT_LAMA = re.compile(r"(Mengikuti pemenang sample(?: [^\s(]+)?) \(.+\)$|(mitra makloon) \(.+?\)(?=, belum ada)")
 #: Kalimat bebas: nama pemasok/mitra mana pun di daftar ikut dicabut (alasan lama bisa menyebut mitra yang bukan pemenangnya lagi).
-_KUNCI_KALIMAT = ("reason", "note", "blockers", "warnings", "eta_warning", "procurement_error", "shipping_error", "detail")
+_KUNCI_KALIMAT = ("reason", "note", "blockers", "warnings", "eta_warning", "procurement_error", "shipping_error", "detail", "error")
+#: G1-H — nilai permintaan pembelian di kalimat persetujuannya = biaya barang pesanan ini.
+_NILAI_PR = re.compile(r"((?:permintaan(?: pembelian)?(?: \(PR\))?|makloonnya|disetujui|tertulis) senilai )Rp\s?\d[\d.]*(?<!\.)", re.I)
 NAMA_DISAMARKAN = "(nama disamarkan)"
 _nama_mitra: Tuple[float, Tuple[str, ...]] = (0.0, ())
 
@@ -337,7 +339,7 @@ def _tanpa_nama(obj: Any, pola: Any, kalimat: Any) -> Any:
         return [_tanpa_nama(v, pola, kalimat) for v in obj]
     if not isinstance(obj, str):
         return obj
-    obj = _KALIMAT_LAMA.sub(lambda m: m.group(1) or m.group(2), obj)
+    obj = _NILAI_PR.sub(r"\1(disamarkan)", _KALIMAT_LAMA.sub(lambda m: m.group(1) or m.group(2), obj))
     return pola.sub(NAMA_DISAMARKAN, obj) if pola else obj
 
 

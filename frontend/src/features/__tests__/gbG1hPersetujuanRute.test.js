@@ -34,7 +34,7 @@ async function mount(el) {
 const klik = async (id) => { await act(async () => { q(id).click(); }); await tunggu(); };
 const RANTAI = [{ level: 1, label: "Manajer", status: "approved", approved_by: "Dewi" }, { level: 2, label: "Keuangan", status: "pending" }];
 const pr = (lain = {}) => ({ id: "pr1", number: "PR-1", status: "pending_approval", source: "manual", total_est_amount: 72000000, approval_required: true,
-  required_approval_role: "finance", approval_chain: RANTAI, items: [{ line_no: 1, product_id: "p1", sku: "K-1", product_name: "Kain", quantity: 1, unit: "yard" }], ...lain });
+  required_approval_role: "finance", approval_chain: RANTAI, decision: { can_approve: true, can_reject: true, waiting_for: "Keuangan", message: "" }, items: [{ line_no: 1, product_id: "p1", sku: "K-1", product_name: "Kain", quantity: 1, unit: "yard" }], ...lain });
 
 beforeEach(() => { mockApi.get.mockReset(); mockApi.post.mockReset(); mockApi.get.mockResolvedValue({ data: {} }); });
 afterEach(async () => { for (const r of roots) await act(async () => r.unmount()); roots = []; document.body.innerHTML = ""; });
@@ -43,7 +43,7 @@ describe("persetujuan PR per tingkat", () => {
   const buka = async (p, jawab) => {
     const kabar = jest.fn();
     mockApi.post.mockResolvedValue({ data: jawab });
-    await mount(<DetailPanel pr={p} canApprove suppliers={[]} warehouses={[]} currentUser={{ role: "admin" }} onBack={() => {}} onChanged={kabar} reload={() => {}} />);
+    await mount(<DetailPanel pr={p} suppliers={[]} warehouses={[]} currentUser={{ role: "admin" }} onBack={() => {}} onChanged={kabar} reload={() => {}} />);
     return kabar;
   };
 
@@ -64,6 +64,18 @@ describe("persetujuan PR per tingkat", () => {
     expect(mockTanya.mock.calls[0][0].message).toContain("sesudah semua tingkat menyetujui: Manajer, lalu Keuangan.");
     expect(mockApi.post).toHaveBeenCalledWith("/api/purchase-requisitions/pr1/approve", {});
     expect(kabar).toHaveBeenCalledWith("PR-1 disetujui di tingkat 1 dari 2. Masih menunggu Keuangan.");
+  });
+
+  test("yang bukan gilirannya melihat siapa yang ditunggu, bukan tombolnya", async () => {
+    await buka(pr({ decision: { can_approve: false, can_reject: false, waiting_for: "Keuangan", message: "Jenjang ini harus disetujui orang lain." } }), pr());
+    expect([q("pr-action-approve"), q("pr-action-reject")]).toEqual([null, null]);
+    expect(q("pr-action-waiting").textContent).toBe("Menunggu Keuangan. Jenjang ini harus disetujui orang lain.");
+  });
+
+  test("sedang gilirannya: tombolnya tampil tanpa kalimat menunggu", async () => {
+    await buka(pr(), pr());
+    expect(q("pr-action-approve")).not.toBeNull();
+    expect([q("pr-action-reject") === null, q("pr-action-waiting")]).toEqual([false, null]);
   });
 
   test.each([[pr(), "PR-1 disetujui di tingkat 1 dari 2. Masih menunggu Keuangan."], [pr({ status: "approved" }), "PR-1 — disetujui."]])(
@@ -112,6 +124,22 @@ describe("rute makloon dari panel pesanan khusus", () => {
     await panel(barang(), { ...IZIN, makloon_route: false });
     expect(q("od-ful-make-route-i1")).toBeNull();
     expect(q("od-ful-route-ask-i1").textContent).toContain("mengubah rute produk");
+  });
+
+  test("selama rutenya belum ada, Buat PR tidak ditawarkan dan Buat rute menjadi langkah utamanya", async () => {
+    await panel(barang({ can_create_pr: false, belum_diminta: 100 }), { ...IZIN, create_pr: true });
+    expect(q("od-ful-create-pr-i1")).toBeNull();
+    expect(q("od-ful-make-route-i1").className).toContain("primary-button");
+  });
+
+  test("galat Realisasi tampil di barangnya dan hilang sesudah dimuat ulang", async () => {
+    await panel(barang({ status: "ready", error: "", data_kurang: "", tawarkan_rute: false }));
+    mockApi.post.mockRejectedValue({ response: { status: 403, data: { detail: "PR-1 menunggu persetujuan Manajer." } } });
+    await klik("od-ful-realize-i1");
+    expect(q("od-ful-error-i1").textContent).toBe("PR-1 menunggu persetujuan Manajer.");
+    expect(q("od-ful-error")).toBeNull();
+    await klik("od-ful-refresh");
+    expect(q("od-ful-error-i1")).toBeNull();
   });
 
   test("yang kurang bukan rutenya: hanya sebabnya yang disebut", async () => {

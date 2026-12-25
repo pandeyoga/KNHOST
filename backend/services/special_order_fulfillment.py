@@ -231,8 +231,10 @@ async def progress(od: Dict[str, Any], *, periksa_makloon: bool = True) -> Dict[
         n["revalidation"] = await _rv.latest_for(n["product_id"], (_pemasok_lain(n) or n)["supplier_id"])
         n["warnings"] = _warnings(n) + di_mitra.get(n["key"], [])
         n.update(await mkl.kurang(od, n) if periksa_makloon and not n["blockers"] else {"data_kurang": "", "tawarkan_rute": False})
+        if n["can_create_pr"] and periksa_makloon:   # nilai PR-nya baru bisa dihitung sesudah datanya lengkap
+            n["can_create_pr"] = not (n["data_kurang"] or await mkl.halangan_pr(od, n))
         # Yang kurang dinilai dari data sekarang; catatan lama gugur begitu datanya dilengkapi.
-        n["error"] = n["data_kurang"] or ("" if periksa_makloon and st.get("status") == "needs_data" else st.get("error", ""))
+        n["error"] = n["data_kurang"] or ("" if periksa_makloon and st.get("status") == "needs_data" else _galat_berlaku(n))
         n["status"] = _need_status(n)
     for n in rows:
         n.pop("prs_dok")
@@ -240,6 +242,14 @@ async def progress(od: Dict[str, Any], *, periksa_makloon: bool = True) -> Dict[
         "partial" if any(r["active_docs"] for r in rows) else "not_started")
     return {"special_order_id": od["id"], "number": od.get("number", ""), "aggregate": agg, "items": rows,
             "routes": [{"value": k, "label": v} for k, v in ROUTE_LABEL.items()]}
+
+
+def _galat_berlaku(n: Dict[str, Any]) -> str:
+    """Galat pengadaan yang masih perlu ditampilkan. Galat dari tombol sudah dibaca orang yang menekannya: jejaknya disimpan,
+    tetapi tidak tampil lagi sesudah dimuat ulang. Galat pengadaan otomatis tampil sampai PR-nya berubah atau diulang."""
+    st = n["state"]
+    berubah = max([str(p.get("updated_at") or "") for p, _b in n["prs_dok"]], default="")
+    return st.get("error", "") if st.get("error_auto") and berubah <= str(st.get("error_at") or "") else ""
 
 
 def _pemasok_lain(n: Dict[str, Any]) -> Dict[str, Any]:
@@ -592,7 +602,7 @@ async def _setujui(od: Dict[str, Any], n: Dict[str, Any], pr: Dict[str, Any], ac
         return pr
     halangan = await pintu.halangan_langsung_setuju(pr, actor, otomatis=otomatis)
     if halangan:
-        raise FulfillmentError(f"{pr.get('number')} belum disetujui. {halangan}")
+        raise FulfillmentError(halangan)
     pr = await minta.khusus_barang(od, n, pr, actor.get("name", ""))
     await _save(od["id"], n["key"], {"pr_id": pr["id"], "pr_number": pr.get("number", "")})
     try:
@@ -641,7 +651,14 @@ async def realize(od: Dict[str, Any], key: str, actor: Dict[str, Any], warehouse
         from services import warehouse_scope_service as whs
         await whs.assert_usable(wh, od.get("entity_id", ""), action="menerima barang di sini", field_label="Gudang tujuan")
         await _renew(od["id"], key, token)
-        pr = await _setujui(od, n, await ensure_pr(od, n, route, actor, wh), actor, otomatis=not check_perm)
+        pr = await ensure_pr(od, n, route, actor, wh)
+        if route == "makloon":   # yang disetujui di bawah ini = nilai order yang akan lahir, bukan taksiran lama PR-nya
+            from services import pr_sourcing_service as srcg
+            try:
+                pr = await srcg.nilai_ulang_makloon(pr, int(_baris_mko(pr, n).get("line_no") or 1), actor)
+            except srcg.SourcingError as exc:
+                raise FulfillmentError(str(exc)) from exc
+        pr = await _setujui(od, n, pr, actor, otomatis=not check_perm)
         await _renew(od["id"], key, token)
         doc = await (_realize_po(od, n, pr["id"], wh, actor) if route == "purchase" else _realize_mko(od, n, pr["id"], actor))
         from services import rnd_revalidation_service as _rv   # L03 LN-034 — referensi hasil uji per produk/supplier/versi
@@ -652,7 +669,7 @@ async def realize(od: Dict[str, Any], key: str, actor: Dict[str, Any], warehouse
         pesan = getattr(exc, "detail", None) or str(exc)
         if isinstance(pesan, dict):   # 409 "sedang diproses": pihak lain yang mengerjakannya, bukan kegagalan item ini
             raise
-        await _save(od["id"], key, {"error": pesan, "error_at": now_iso(), **({"status": "needs_data"} if isinstance(exc, mkl.DataKurang) else {})})
+        await _save(od["id"], key, {"error": pesan, "error_at": now_iso(), "error_auto": not check_perm, **({"status": "needs_data"} if isinstance(exc, mkl.DataKurang) else {})})
         raise
     finally:
         await _release(od["id"], key, token)
@@ -918,11 +935,15 @@ async def _cost_in_unit(n: Dict[str, Any], unit: str, entity_id: str) -> float:
     return await price_in_unit(prod, cost, (prod.get("base_unit") or "").lower(), (unit or "").lower())
 
 
+def _baris_mko(pr: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
+    milik = _baris_barang(pr, n)   # PR bisa memuat barang lain
+    return next((it for it in pr.get("items") or [] if it.get("line_no") in milik), (pr.get("items") or [{}])[0])
+
+
 async def _realize_mko(od, n, pr_id, actor) -> Dict[str, Any]:
     from services import pr_sourcing_service as srcg
     pr = await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0, "id": 1, "items": 1, "number": 1}) or {}
-    milik = _baris_barang(pr, n)   # PR bisa memuat barang lain
-    line = next((it for it in pr.get("items") or [] if it.get("line_no") in milik), (pr.get("items") or [{}])[0])
+    line = _baris_mko(pr, n)
     # G1-H (X1-01) — catatan realisasi ditulis dengan kunci "type" (`pr_sourcing_service._record`); dulu dibaca "kind"
     # sehingga order yang sudah ada tidak pernah ketemu dan realisasi ulang ditolak "sudah terealisasi penuh".
     rz = [r for r in line.get("realizations") or []

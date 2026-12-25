@@ -1412,6 +1412,7 @@ async def create_pr_from_special_order(
     cadangan = pr_price_locked or float(ci.get("target_price", 0) or 0)
     # L03 LN-033 — PR manual memakai layanan routing yang sama (jalur per item: purchase/makloon).
     from services import special_order_fulfillment as ful
+    from services import special_order_makloon as mkl
     from services import special_order_permintaan as minta
     satu_barang = len(await ful.needs(so)) == 1
     rows = await ful.butuh_pr(so, payload.item_key)   # G1-H — dinilai per barang: PR barang lain tidak lagi menahan
@@ -1423,6 +1424,9 @@ async def create_pr_from_special_order(
             raise HTTPException(status_code=400, detail=f"Item {n['line_no']}: pilih jalur pemenuhan (supplier/makloon) dulu di panel Pemenuhan.")
         if not n["product_id"] and n["effective_route"] == "makloon":
             raise HTTPException(status_code=400, detail=f"Item {n['line_no']}: jalur makloon butuh SKU hasil di katalog.")
+        kurang = await mkl.halangan_pr(so, n)
+        if kurang:
+            raise HTTPException(status_code=400, detail=f"Item {n['line_no']}: {kurang}")
     wh_pr = payload.warehouse_id or await p2.default_warehouse_id(so.get("entity_id", ""))
     from services import atomic_claim as _saga
     await _saga.claim("special_orders", order_id, "special_order_create_pr",

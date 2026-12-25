@@ -61,7 +61,7 @@ async def penilaian(pr: Dict[str, Any], actor: Dict[str, Any], action: str = "ap
                                snapshot_roles=kini.get("roles"))
     pesan = "" if res["allowed"] else res["message"]
     # Pengaju bukan pemutus, dan satu orang tidak menandatangani dua jenjang: aturan yang sama (`kontrol.permintaan_pembelian.*`).
-    for pengaju in ((None, penandatangan(chain)) if action == "approve" else ()):
+    for pengaju in ((None, penandatangan(chain)) if action == "approve" else (None,)):
         if not pesan:
             cek = await dc.periksa(AKSI, pr, actor, ent, nominal=nilai(pr), pengaju=pengaju)
             pesan = (cek["pesan"] if pengaju is None else SUDAH_MENYETUJUI) if cek["ditolak"] else ""
@@ -76,6 +76,23 @@ async def siapa(pr: Dict[str, Any], tingkat: Dict[str, Any]) -> str:
     """Nama peran yang memutus satu jenjang, untuk kalimat di layar."""
     from services import approval_policy_service as aps
     return " atau ".join(await aps.who_can_decide(JENIS, pr.get("entity_id"), nilai(pr), int(tingkat["level"]))) or "penyetuju jenjang itu"
+
+
+async def penunggu(pr: Dict[str, Any]) -> str:
+    """Yang bisa memutus jenjang yang sedang berjalan, untuk kalimat "menunggu persetujuan …"."""
+    kini = current_pending_level(await rantai(pr))
+    nama = await siapa(pr, kini) if kini else ""
+    return "siapa pun yang punya akses menyetujui permintaan pembelian" if nama == "Semua pemegang akses" else nama
+
+
+async def keputusan(pr: Dict[str, Any], actor: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Tombol putusan PR untuk pengguna ini: yang bukan gilirannya melihat siapa yang ditunggu. None = tidak sedang menunggu."""
+    from dependencies import has_permission
+    if pr.get("status") != "pending_approval":
+        return None
+    boleh = {x: await has_permission(actor, JENIS, x) and not (await penilaian(pr, actor, x))["pesan"] for x in ("approve", "reject")}
+    alasan = "" if boleh["approve"] or not await has_permission(actor, JENIS, "approve") else (await penilaian(pr, actor))["pesan"]
+    return {"can_approve": boleh["approve"], "can_reject": boleh["reject"], "waiting_for": await penunggu(pr), "message": alasan}
 
 
 async def _jaga(pr: Dict[str, Any], actor: Dict[str, Any], action: str) -> Dict[str, Any]:
@@ -134,15 +151,23 @@ async def tolak(pr_id: str, actor: Dict[str, Any], notes: str = "") -> Dict[str,
 
 async def halangan_langsung_setuju(pr: Dict[str, Any], actor: Dict[str, Any], *, otomatis: bool = False) -> Optional[str]:
     """Alasan PR ini belum bisa disetujui TUNTAS oleh pelaku dari halaman lain; None = bisa. Yang ditolak pintunya melempar 403
-    yang sama dengan halaman PR; `otomatis` (tidak ada orang yang menekan tombol) hanya mengembalikan kalimatnya."""
-    from dependencies import denied_message, has_permission
+    dengan aturan dan jejak yang sama seperti halaman PR, tetapi menyebut nomor PR dan siapa yang bisa menyetujuinya; `otomatis`
+    (tidak ada orang yang menekan tombol) hanya mengembalikan kalimatnya."""
+    from dependencies import has_permission
     izin = await has_permission(actor, JENIS, "approve")
     hasil = await penilaian(pr, actor)
     if not izin or hasil["pesan"]:
-        if not otomatis:
+        tunggu = f"{pr.get('number')} menunggu persetujuan {await penunggu(pr)}."
+        if otomatis:
+            return f"{tunggu} Sesudah disetujui, tekan Realisasi di pesanannya."
+        try:
             await _jaga(pr, actor, "approve")   # menolak dengan jejaknya
-        return hasil["pesan"] if izin else denied_message([(JENIS, "approve")])
+        except HTTPException as exc:
+            sebab = exc.detail if izin else "Anda belum punya akses menyetujui permintaan pembelian. Sesudah disetujui, ulangi realisasi."
+            raise HTTPException(status_code=exc.status_code, detail=f"{tunggu} {sebab}", headers=exc.headers) from exc
+        return hasil["pesan"]
     if not hasil["sisa"]:
         return None
     urut = ", lalu ".join([f"{x.get('label') or 'Jenjang ' + str(x['level'])} ({await siapa(pr, x)})" for x in [hasil["tingkat"], *hasil["sisa"]]])
-    return f"Permintaan senilai {rupiah(nilai(pr))} ini perlu disetujui berurutan: {urut}. Setujui lewat Permintaan Pembelian, lalu ulangi realisasi."
+    return (f"{pr.get('number')} belum disetujui. Permintaan senilai {rupiah(nilai(pr))} ini perlu disetujui berurutan: {urut}. "
+            "Setujui lewat Permintaan Pembelian, lalu ulangi realisasi.")
