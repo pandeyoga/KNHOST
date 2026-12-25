@@ -20,7 +20,7 @@ export default function DuplicatePostModal({ post, onClose, onDone }) {
   };
 
   return (
-    <FormModal open title={`Duplikat · ${post.title}`} subtitle="Caption, hashtag, platform, PIC & bahan disalin. Status kembali ke Ide; lampiran, performa & riwayat tidak ikut." icon={Copy}
+    <FormModal open title={`Duplikat ${post.title}`} subtitle="Isi konten disalin sebagai ide baru. Gambar, performa, dan riwayat tidak ikut." icon={Copy}
       onClose={onClose} onSubmit={submit} busy={busy} error={err} submitLabel="Buat salinan" testId="mkt-duplicate-form" submitTestId="mkt-duplicate-submit" cancelTestId="mkt-duplicate-cancel">
       <Field label="Jadwal tayang salinan (boleh dikosongkan)">
         <KNDateTimePicker className="w-full" value={when} onChange={setWhen} data-testid="mkt-duplicate-publish-at" />

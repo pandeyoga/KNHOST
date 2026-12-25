@@ -24,6 +24,14 @@ export const TONES = ["neutral", "info", "success", "warning", "danger", "specia
 // ── 1. Label per ranah (dipindah 1:1 dari peta lama; istilah tidak diubah) ─────────────────────────────────────
 export const DOMAIN_LABELS = {
   /** G8-A — e-katalog untuk pelanggan (status dihitung server) */
+  // G7-L1 — konten dan kampanye marketing (kampanye "selesai" = lewat tanggal selesainya, dihitung layar)
+  konten: { idea: "Ide", draft: "Draf", review: "Ditinjau", approved: "Disetujui", scheduled: "Terjadwal", published: "Tayang", cancelled: "Batal" },
+  kampanye: { active: "Berjalan", upcoming: "Belum mulai", finished: "Selesai", archived: "Arsip" },
+  biaya_kampanye: { posted: "Tercatat", void: "Dibatalkan", pending_approval: "Menunggu persetujuan", paid: "Lunas", cancelled: "Ditolak" },
+  pelanggan: { active: "Aktif", inactive: "Nonaktif", merged: "Digabung" },
+  kredit_pelanggan: { active: "Sehat", warning: "Perhatian", blocked: "Terblokir" },
+  hasil_tagih: { paid: "Lunas", promised: "Dijanjikan", contacted: "Dihubungi", no_response: "Tidak merespons", escalated: "Dinaikkan" },
+  akun_sosmed: { active: "Aktif", inactive: "Nonaktif" },
   etalase: { tampil: "Tampil", terjadwal: "Terjadwal", selesai: "Selesai", mati: "Dimatikan" },   // G5-B
   ekatalog: { aktif: "Aktif", kedaluwarsa: "Lewat masa berlaku", dicabut: "Dicabut" },
   /** dulu `features/wms/inventory/inventoryConstants.jsx` ROLL_STATUS_META */
@@ -140,6 +148,12 @@ export const DOMAIN_TONE = {
   sales_order: { reserved: "neutral", confirmed: "info", picked: "info", shipped: "info", cancelled: "danger" },
   sales_return: { inspecting: "info", inspected: "warning", refund_settled: "success", credit_settled: "success", nego_settled: "success" },
   payment: { unpaid: "neutral" },
+  konten: { idea: "neutral", draft: "neutral", review: "warning", approved: "info", scheduled: "info", published: "success", cancelled: "danger" },
+  kampanye: { active: "info", upcoming: "neutral", finished: "success", archived: "neutral" },
+  pelanggan: { merged: "warning" },
+  kredit_pelanggan: { blocked: "danger" },
+  hasil_tagih: { promised: "info", contacted: "neutral", no_response: "warning", escalated: "danger" },
+  biaya_kampanye: { posted: "info", void: "neutral", pending_approval: "warning", paid: "success", cancelled: "danger" },
   etalase: { tampil: "success", terjadwal: "info", selesai: "neutral", mati: "neutral" },
   kiriman: { rencana: "neutral", final: "info", disiapkan: "info", siap: "info", sj: "info", jalan: "info", gagal: "danger", selesai: "success", batal: "neutral" },
   perjalanan: { disusun: "neutral", berangkat: "info", selesai: "success", batal: "neutral" },
