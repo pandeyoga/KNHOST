@@ -174,7 +174,7 @@ export default function ReallocateRollsModal({ order, item, onClose, onDone }) {
       <div className="grid gap-3 text-fs-13">
         {reco && (
           <p data-testid="so-realloc-recommendation" className="notice-bar info !mb-0">
-            <span>Saran grade <b>{reco.grade || "—"}</b>: {reco.reason}</span>
+            <span>{reco.grade ? <>Saran grade <b>{reco.grade}</b>: </> : null}{reco.reason}</span>
           </p>
         )}
         {legacyAllocQty > 0 && (

@@ -249,7 +249,7 @@ export function OrderDetailPanel({
 
         {/* Rancangan Des 2026 — yang paling sering dicari (barang & harga) di atas; dokumen, bayar, dan jejak menyusul. */}
         <div className="rounded-md border border-kn-divider overflow-hidden">
-          <div className="px-2.5 py-1.5 text-fs-13 font-bold text-kn-text-2 border-b border-kn-divider">Item</div>
+          <div className="px-2.5 py-1.5 text-fs-13 font-bold text-kn-text-2 border-b border-kn-divider">Barang</div>
           {(sel.items || []).map((item, idx) => (
             <div
               data-testid={`order-item-${sel.id}-${item.id || item.product_id || idx}`}
@@ -433,7 +433,7 @@ export function OrderDetailPanel({
           </div>
         )}
 
-        {/* Sub-fase 1.7 — Alokasi Stok (Lot & Gudang) + penjelasan (CLARITY).
+        {/* Sub-fase 1.7 — Alokasi stok (lot dan gudang) + penjelasan (CLARITY).
             G2-06 — SO batal/kedaluwarsa: alokasi tidak lagi berlaku → hanya catatan singkat. */}
         {closed && (sel.allocations || []).length > 0 && (
           <p data-testid="order-allocation-closed" className="rounded-md border border-kn-divider px-2.5 py-1.5 text-fs-12 text-kn-text-2">
@@ -443,7 +443,7 @@ export function OrderDetailPanel({
         {!closed && (sel.allocations || []).length > 0 && (
           <div data-testid="order-allocation-panel" className="rounded-md border border-kn-divider overflow-hidden">
             <div className="px-2.5 py-1.5 text-fs-13 font-bold text-kn-text-2 border-b border-kn-divider flex items-center justify-between gap-2">
-              <span>Alokasi Stok (Lot & Gudang)</span>
+              <span>Alokasi stok (lot dan gudang)</span>
               {sel.allocation_policy?.lot_selection && (
                 <span className="text-fs-12 font-semibold text-kn-text-2 normal-case">{lotSelectionLabel(sel.allocation_policy.lot_selection)} · {lotModeLabel(sel.allocation_policy.lot_mode)}</span>
               )}
@@ -632,7 +632,7 @@ export function OrderDetailPanel({
           {/* PK-19 (SL-05) — tombol simulasi bayar dihapus: pembayaran pesanan dicatat lewat kwitansi. */}
           {["reserved", "waiting_approval", "approved", "waiting_stock"].includes(sel.status) && (
             <button data-testid={`release-reservation-button-${sel.id}`} className="secondary-button" onClick={() => onReleaseReservation(sel.id)}>
-              <PackageX size={13} /> Lepas Reservasi
+              <PackageX size={13} /> Lepas reservasi
             </button>
           )}
           {sel.status === "shipped" && onMarkDelivered && canDeliver && (

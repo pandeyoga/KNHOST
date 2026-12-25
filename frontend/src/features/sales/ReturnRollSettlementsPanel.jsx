@@ -38,7 +38,7 @@ export default function ReturnRollSettlementsPanel({ ret, canShip, onChanged }) 
               <ul className="mt-1 space-y-0.5">
                 {(e.plan?.rolls || []).map((r) => (
                   <li key={r.roll_id} className="flex flex-wrap justify-between gap-x-3">
-                    <span>{[`${r.roll_no}: ${r.outcome_label}`, r.qty_stock && `${formatQty(r.qty_stock)} ${r.unit} ke stok`, r.qty_cut && `${formatQty(r.qty_cut)} ${r.unit} dipotong`,
+                    <span>{[`${r.roll_no}: ${r.outcome === "store_credit" ? "Saldo pelanggan" : r.outcome_label}`, r.qty_stock && `${formatQty(r.qty_stock)} ${r.unit} ke stok`, r.qty_cut && `${formatQty(r.qty_cut)} ${r.unit} dipotong`,
                       r.qty_back && `${formatQty(r.qty_back)} ${r.unit} kembali ke pelanggan`].filter(Boolean).join(", ")}</span>
                     <span className="tabular-nums">{formatCurrency(r.credit_amount)}</span>
                   </li>))}

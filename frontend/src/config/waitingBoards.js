@@ -15,59 +15,59 @@ export const BOARD_LOOK = {
     focusType: "special_order",
     // Fase 3 · P3 (D-07) — papan beranda = TAUTAN ke layar keputusan satu-satunya (Pesanan Khusus); aksen biru baku.
     icon: Scissors,
-    title: "Papan PO Custom — menunggu keputusan",
+    title: "Pesanan khusus menunggu keputusan",
     goto: "Buka Pesanan Khusus →",
-    empty: "Tidak ada PO custom yang menunggu keputusan",
+    empty: "Tidak ada pesanan khusus yang menunggu keputusan",
   },
   contra_bon_dispute: {
     icon: ReceiptText,
-    title: "Kontrabon bersengketa — menunggu keputusan",
+    title: "Kontrabon bersengketa menunggu keputusan",
     goto: "Buka Kontrabon →",
     empty: "Tidak ada kontrabon bersengketa",
   },
   interco_return: {
     icon: PackageOpen,
-    title: "Retur antar-PT — menunggu persetujuan",
+    title: "Retur antar-PT menunggu persetujuan",
     goto: "Buka Antar Entitas →",
     empty: "Tidak ada retur antar-PT yang menunggu persetujuan",
   },
   // ── Papan SALES (2026-06) ────────────────────────────────────────────────
   sales_order: {
     icon: FileCheck2,
-    title: "Pesanan menunggu ACC — pelanggan sudah dijanjikan",
+    title: "Pesanan menunggu persetujuan, pelanggan sudah dijanjikan",
     goto: "Buka Pusat Persetujuan →",
     empty: "Tidak ada pesanan yang tertahan di persetujuan",
   },
   price: {
     icon: Tags,
-    title: "Permintaan harga khusus — menunggu keputusan",
+    title: "Permintaan harga khusus menunggu keputusan",
     goto: "Buka Persetujuan Harga →",
     empty: "Tidak ada permintaan harga khusus yang menggantung",
   },
   // ── Papan GUDANG (2026-06) ───────────────────────────────────────────────
   transfer: {
     icon: ArrowLeftRight,
-    title: "Transfer gudang menunggu ACC — barang belum boleh jalan",
+    title: "Transfer gudang menunggu persetujuan, barang belum boleh jalan",
     goto: "Buka tab Transfer →",
     empty: "Tidak ada tugas transfer yang menunggu persetujuan",
   },
   cycle_count: {
     icon: ClipboardCheck,
-    title: "Stock opname menunggu ACC",
+    title: "Stock opname menunggu persetujuan",
     goto: "Buka tab Stock Opname →",
     empty: "Tidak ada hasil opname yang menunggu persetujuan",
   },
   inspection_hold: {
     focusType: "inspection",
     icon: ShieldAlert,
-    title: "Barang ditahan QC — hanya manajer boleh melepas",
+    title: "Barang ditahan QC, hanya manajer boleh melepas",
     goto: "Buka Inspeksi →",
     empty: "Tidak ada barang yang ditahan QC",
   },
   // ── Papan KEUANGAN (2026-06) — dokumen yang MENAHAN UANG ─────────────────
   contra_bon_approve: {
     icon: ReceiptText,
-    title: "Kontrabon menunggu persetujuan — pemasok belum bisa dibayar",
+    title: "Kontrabon menunggu persetujuan, pemasok belum bisa dibayar",
     goto: "Buka Kontrabon →",
     empty: "Tidak ada kontrabon yang menunggu persetujuan",
   },
@@ -79,9 +79,9 @@ export const BOARD_LOOK = {
   },
   vendor_bill: {
     icon: ReceiptText,
-    title: "Tagihan pemasok menunggu ACC",
+    title: "Tagihan pemasok menunggu persetujuan",
     goto: "Buka Tagihan Pemasok →",
-    empty: "Tidak ada tagihan pemasok yang menunggu ACC",
+    empty: "Tidak ada tagihan pemasok yang menunggu persetujuan",
   },
 };
 
