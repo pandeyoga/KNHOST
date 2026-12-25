@@ -326,6 +326,11 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 25 Des · Saldo lama tanpa satu roll pun tidak dinolkan, dan dua baris saldo yang angkanya berbeda tanpa roll dibiarkan (dicatat di log).
 - 25 Des · Papan stok tetap menghitung roll di draf perbaikan sebagai Tersedia; jawaban "cukup atau tidak" untuk pesanan yang menguranginya.
 
+- 25 Des (latihan rilis) — penjadwal versi rilis tidak menyala (`datetime.now` dengan zona berupa teks); dibetulkan 686b40b4, ujinya menyalakan penjadwal sungguhan.
+- 25 Des (latihan rilis) — pesanan yang sisanya ditutup tidak menunggu tugas yang tidak pernah lahir; "Buat tugas ambil" menuntaskan koreksi pesanan yang terhenti lebih dulu; terima pindah gudang tidak (satu pesanan yang terhenti tidak boleh menahan satu truk).
+- 25 Des (gambar produksi) — `deploy/Dockerfile.backend` tidak memasang Pango, jadi WeasyPrint tidak jalan di VPS dan setiap PDF menjadi satu halaman "PDF fallback". Kode: halaman palsu itu dihapus, sekarang galat yang menyebut sebabnya. Berkas produksinya **menunggu izin pemilik**: tambah `libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core fonts-liberation` (sudah dicoba di salinan, PDF pesanan jadi).
+- 25 Des — migrasi bentuk riwayat lot (`scripts/migrate_lot_status_history_keys.py`) selalu dilewati di VPS karena folder `scripts/` tidak ikut ke gambar. Dibiarkan: penulis riwayat di versi lama sudah memakai bentuk baru.
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:

@@ -44,11 +44,13 @@ docker exec -i kn-backend python - < /tmp/potret_stok.py > /opt/kainnusantara/de
 cd /opt/kainnusantara/deploy/backups && python3 /tmp/potret_stok.py banding stok_sebelum.json stok_sesudah.json
 ```
 
+Baris `Baris saldo kembar digabung` boleh muncul dan bukan masalah: dua catatan saldo untuk barang yang sama disatukan, jumlahnya tetap.
 Baris terakhir harus `STOK SAMA PERSIS`. Kalau tertulis `ADA … PERBEDAAN`, kirim hasilnya dan jangan lanjut memakai aplikasi.
 
 ## 5. Coba masuk
 
 Masuk sebagai Admin, Sales, Gudang, dan Finance, di komputer dan di HP. Buka daftar stok Gudang Woven dan cocokkan beberapa roll.
+Unduh satu PDF, misalnya konfirmasi pesanan, dan pastikan isinya lengkap.
 Di HP yang masih menampilkan versi lama: tutup aplikasinya, lalu buka lagi.
 
 ## Kembali ke versi lama
