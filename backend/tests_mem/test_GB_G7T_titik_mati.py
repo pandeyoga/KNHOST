@@ -57,6 +57,7 @@ async def _tuakan(db):
     for c in ("purchase_requisitions", "supplier_prepayments", "cash_transactions", "sales_orders", "payment_variance_decisions",
               "makloon_orders", "wms_tasks"):
         await db[c].update_many({"saga_lock": {"$exists": True}}, {"$set": {"saga_lock.started_at": lalu}})
+        await db[c].update_many({"saga_lock.sejak": {"$exists": True}}, {"$set": {"saga_lock.sejak": lalu}})   # ditulis detak
     await db.cash_transactions.update_many({}, {"$set": {"updated_at": lalu, "created_at": lalu}})
     await db.supplier_prepayments.update_many({}, {"$set": {"updated_at": lalu}})
     await db.journal_entries.update_many({"reversed_claim_at": {"$exists": True}}, {"$set": {"reversed_claim_at": lalu}})
