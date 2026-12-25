@@ -33,8 +33,12 @@ def _berkas_sementara(tmp_path_factory):
 
 
 @pytest.fixture(scope="module")
-async def d(db, akun, sesi, kepala_admin):
-    return await pk.buat_dunia(db, akun, sesi, kepala_admin)
+async def d(klien, db, akun, sesi, kepala_admin):
+    r = await klien.post("/api/bank-accounts", headers=kepala_admin, json={
+        "account_type": "bank", "bank_name": "BCA", "purposes": ["penerimaan_pelanggan"], "payment_method_codes": ["transfer"], "name": "BCA Uji Batal Ongkir",
+        "account_number": "440-011-0022", "holder_name": "PT Kain Suka Cita", "default_receiving_methods": ["transfer"], "entity_id": KSC})
+    assert r.status_code == 200, r.text
+    return {**await pk.buat_dunia(db, akun, sesi, kepala_admin), "bank": r.json()["id"]}
 
 
 @pytest.fixture(autouse=True)
@@ -51,7 +55,7 @@ async def _nyala(db, d):
 
 async def _bayar(klien, d, so, amount):
     r = await klien.post("/api/ar-receipts", headers=d["adm"], json={
-        "customer_id": so["customer_id"], "amount": amount, "method": "transfer", "entity_id": KSC, "reference_no": f"TRF-{so['number']}-{amount}",
+        "customer_id": so["customer_id"], "amount": amount, "method": "transfer", "entity_id": KSC, "account_id": d["bank"], "reference_no": f"TRF-{so['number']}-{amount}",
         "allocations": [{"order_id": so["id"], "amount": amount}]})
     assert r.status_code == 200, r.text
     return r.json()
@@ -111,7 +115,7 @@ async def _potret(db, so, titipan_semula=0.0):
         "jadwal": round(sum(float(b.get("outstanding") or 0) for b in [x async for x in db.payment_plans.find({"$or": [{"doc_id": oid}, {"order_id": oid}], "status": {"$ne": "void"}}, {"_id": 0})]), 2),
         "titipan": round(await _titipan(db, so) - titipan_semula, 2),
         "ongkir": sorted((c["status"], c["amount"], c["perlu_tagih"], bool(c["rincian"][0]["nota"])) for c in catatan),
-        "biaya kita": (await ok.per_pesanan([oid])).get(oid),
+        "biaya kita": (await ok.per_pesanan([oid]))[oid]["ongkir"],
         "niat": await db.niat_transaksi.count_documents({"isi.order_id": oid, "gl_status": {"$in": ["pending", "failed"]}}),
         "kunci": bool(kini.get("saga_lock")), "roll": await db.inventory_rolls.count_documents({"reserved_ref.id": oid})}
 

@@ -8,9 +8,10 @@ dibatalkan: tagihan ongkirnya ikut dibalik dan uang mukanya seluruhnya menjadi t
     ongkir_tagih.py [tagih|batal|pesanan|dua] [titik: 5 = dari 5 sampai habis, atau 3,8,12]
 
 Sakelar penagihan dan PPN ongkir KSC dinyalakan selama uji lalu dimatikan lagi (bawaannya mati). Pengaturan berlaku untuk seluruh DB
-uji: jangan dijalankan bersamaan dengan uji lain di DB yang sama.
+uji: jangan dijalankan bersamaan dengan uji lain di DB yang sama. PELANGGAN=<id> mengganti pelanggannya.
 """
 import collections
+import os
 import sys
 
 from alur import *  # noqa: F403
@@ -22,6 +23,7 @@ APA = sys.argv[1] if sys.argv[1:] and sys.argv[1] in ("tagih", "batal", "pesanan
 TITIK = [int(x) for x in sys.argv[2].split(",")] if "," in "".join(sys.argv[2:]) else range(int(sys.argv[2]) if sys.argv[2:] else 1, 1000)
 LOG, FIN = {"u": "wh.admin"}, {"u": "finance"}
 DP = 100000
+PEL = {"cust": os.environ["PELANGGAN"]} if os.environ.get("PELANGGAN") else {}      # titipan diukur per pelanggan: tiap proses pelanggannya sendiri
 SAKELAR = ("sales.ongkir_tagih_aktif", "sales.ongkir_ppn_aktif")
 
 
@@ -32,7 +34,7 @@ def atur(nilai):
 
 def pesanan_berangkat():
     """Satu pesanan terkirim lewat ekspedisi, ongkirnya ditanggung pelanggan. → (pesanan, perjalanan)."""
-    isi = badan_so(roll_bebas(1))
+    isi = badan_so(roll_bebas(1), **PEL)
     isi["rencana_kirim"] = [{"cara": "kirim", "address_id": isi["shipping_address_id"], "tanggal": hari(2), "ongkir": {"ditanggung": "pelanggan"},
                              "baris": [{"line_id": x["product_id"], "qty": x["quantity"]} for x in isi["items"]]}]
     so = wajib(post("/sales-orders", isi), "SO")["id"]

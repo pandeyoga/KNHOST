@@ -127,8 +127,9 @@ async def test_kiriman_biasa_tanpa_perjalanan(klien, db, d):
     assert (await _lihat(klien, d, k))["bisa_catat_ongkir"] is True
     c, = await _catat(klien, d, k)
     assert (c["pengangkut"], c["sumber"]["number"], [r["order_id"] for r in c["rincian"]]) == ("Dakota", k["number"], [so["id"]])
-    kini = await _lihat(klien, d, k)
-    assert [(o["id"], o["amount"]) for o in kini["ongkir"]] == [(c["id"], 25000)], "layarnya membuka catatan yang ada, bukan mencatat dua kali"
+    x = await klien.get(f"{OKR}/rancang", headers=d["h_log"], params={"jenis": "pengiriman", "sumber_id": k["id"]})
+    assert x.status_code == 200, x.text
+    assert [o["id"] for o in x.json()["tercatat"]] == [c["id"]], "layarnya menyebut catatan yang ada, bukan mencatat dua kali diam-diam"
 
 
 async def test_gagal_tanpa_perjalanan_lalu_diambil_sendiri(klien, db, d):
@@ -221,7 +222,7 @@ async def test_balasan_tulis_disaring_seperti_pintu_bacanya(klien, db, d):
     assert x.status_code in (200, 400) and (x.status_code == 400 or x.json()["shipping_cost"] == 87654), x.text
 
 
-def test_semua_pintu_tulis_pengiriman_lewat_satu_penyaring():
+async def test_semua_pintu_tulis_pengiriman_lewat_satu_penyaring():
     import sys
     from pathlib import Path
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "guardrails"))
