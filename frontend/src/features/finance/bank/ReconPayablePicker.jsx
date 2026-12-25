@@ -15,7 +15,7 @@
  * biaya") membuka tab Tagihan berisi tagihan biaya saja.
  */
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Receipt, CheckCircle2 } from "lucide-react";
+import { Receipt } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { formatCurrency, formatDate } from "../../../utils/formatters";
 import ErrorNotice from "../../../components/ErrorNotice";
@@ -24,6 +24,8 @@ import FilterChips from "../../../components/FilterChips";
 import { apiErrorText } from "../../../utils/apiError";
 import { can } from "../../../config/roles";
 import PaySupplierModal from "../payments/PaySupplierModal";
+import StatusBadge from "../../../components/StatusBadge";
+import Button from "../../../components/Button";
 
 const near = (a, b) => Math.abs(Number(a || 0) - Number(b || 0)) < 0.5;
 /** Jenis hutang satu tagihan — sama dengan server `vendor_kind.ledger_tagihan`. */
@@ -99,16 +101,13 @@ export default function ReconPayablePicker({ line, perms, onClose, onDone, onErr
         ) : rows.map((r) => (
           <div key={r.id} data-testid={`recon-payable-${r.id}`} className="flex flex-wrap items-center justify-between gap-2 border-b border-kn-divider px-3 py-2 last:border-0">
             <div className="min-w-0">
-              <p className="truncate text-fs-13"><b>{r.number}</b> · {r.supplier}</p>
-              <p className="text-fs-12 text-kn-text-2">{r.note} · sisa <span className="whitespace-nowrap">{formatCurrency(r.outstanding)}</span></p>
+              <p className="truncate text-fs-13"><b>{r.number}</b>, {r.supplier}</p>
+              <p className="text-fs-12 text-kn-text-2">{r.note}, sisa <span className="whitespace-nowrap">{formatCurrency(r.outstanding)}</span></p>
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              <span className={`status-pill ${r.exact ? "status-done" : "status-pending"} inline-flex items-center gap-1`}>
-                {r.exact ? <CheckCircle2 size={12} aria-hidden="true" /> : <AlertTriangle size={12} aria-hidden="true" />}
-                {r.exact ? "nominal tepat" : `selisih ${formatCurrency(Math.abs(Number(r.outstanding) - Number(line.amount)))}`}
-              </span>
-              <button type="button" className="primary-button btn-sm whitespace-nowrap" data-testid={`recon-payable-pick-${r.id}`}
-                onClick={() => setTarget({ type: kind, id: r.id })}>Pilih</button>
+              <StatusBadge tone={r.exact ? "success" : "warning"} icon={r.exact ? "check" : "alert"}
+                label={r.exact ? "nominal tepat" : `selisih ${formatCurrency(Math.abs(Number(r.outstanding) - Number(line.amount)))}`} />
+              <Button jenis="utama" kecil testId={`recon-payable-pick-${r.id}`} onClick={() => setTarget({ type: kind, id: r.id })}>Pilih</Button>
             </div>
           </div>
         ))}

@@ -34,7 +34,7 @@ test("status nota seragam: empat label + ikon; `offset` lama dibaca Selesai", as
     const { host, root } = await mount(<NoteStatusPill note={{ id: "n1", status }} />);
     const pill = q(host, "note-status-n1");
     expect(teks(pill)).toBe(label);
-    expect(pill.className).toMatch(/status-pill/);
+    expect(pill.className).toMatch(/kn-badge/);
     expect(pill.querySelector("svg")).not.toBeNull();   // ikon + teks + warna, bukan warna saja
     await act(async () => { root.unmount(); });
   }

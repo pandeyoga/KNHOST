@@ -41,7 +41,7 @@
  * statusnya.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Banknote, CheckCheck, FileText, Plus, ReceiptText, RefreshCw, Send, Wallet } from "lucide-react";
+import { Plus, ReceiptText, RefreshCw, Wallet } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatDate } from "../../utils/formatters";
@@ -72,14 +72,15 @@ import DanaTetapView from "./DanaTetapView";   // Kas & Bank 3 — chip Dana tet
 import UangMukaTerbukaView from "./UangMukaTerbukaView";   // Kas & Bank 4 — chip Uang muka terbuka
 import PengeluaranKasKecilView from "./PengeluaranKasKecilView";   // G5-C — chip Pengeluaran
 import ReimbursementView from "./ReimbursementView";   // G5-C — chip Reimbursement
+import StatusBadge from "../../components/StatusBadge";
 
 export const PAGE_SIZE = 25;
-/** Tahap kas kecil (kunci = `stage` server). Status = ikon + teks + warna (`status-pill` dengan kelas yang ada). */
+/** Tahap kas kecil (kunci = `stage` server). Status = ikon + teks + warna lewat `StatusBadge`. */
 export const STAGES = [
-  { key: "diajukan", label: "Diajukan", cls: "status-draft", icon: Send },
-  { key: "dicairkan", label: "Dicairkan", cls: "status-shipped", icon: Banknote },
-  { key: "dipertanggungjawabkan", label: "Dipertanggungjawabkan", cls: "status-pending", icon: ReceiptText },
-  { key: "selesai", label: "Selesai", cls: "status-done", icon: CheckCheck },
+  { key: "diajukan", label: "Diajukan", tone: "neutral", icon: "circle" },
+  { key: "dicairkan", label: "Dicairkan", tone: "info", icon: "dot" },
+  { key: "dipertanggungjawabkan", label: "Dipertanggungjawabkan", tone: "warning", icon: "clock" },
+  { key: "selesai", label: "Selesai", tone: "success", icon: "check" },
 ];
 const STAGE_OF = Object.fromEntries(STAGES.map((s) => [s.key, s]));
 /** `preset.bagian` alias lama (MN-T1) → chip tahap. "" = Semua. */
@@ -103,13 +104,8 @@ const TEKS_TANPA_AKSES = "Anda belum punya akses untuk melihat kas kecil. Minta 
   + "(pengajuan dana & pertanggungjawaban)'.";
 
 export function StagePill({ stage, testId }) {
-  const s = STAGE_OF[stage] || { label: stage || "—", cls: "status-draft", icon: FileText };
-  const Icon = s.icon;
-  return (
-    <span className={`status-pill ${s.cls}`} data-testid={testId}>
-      <Icon size={12} aria-hidden="true" />{s.label}
-    </span>
-  );
+  const s = STAGE_OF[stage] || { label: stage || "—", tone: "neutral", icon: "draft" };
+  return <StatusBadge testId={testId} tone={s.tone} icon={s.icon} label={s.label} />;
 }
 
 /** Lencana satu baris = tahap SEBENARNYA: PD yang belum cair memakai status persetujuannya (Draf, Menunggu Atasan, Ditolak…),

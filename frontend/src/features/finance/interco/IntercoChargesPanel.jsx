@@ -10,7 +10,7 @@
  * PT (N5); kirim lewat `moneyPost` + `useIntentKey` (N4).
  */
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Clock, HandCoins, Wallet, XCircle } from "lucide-react";
+import { HandCoins } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import Button from "../../../components/Button";
 import FormModal from "../../../components/FormModal";
@@ -27,13 +27,14 @@ import { askConfirm } from "../../../services/confirmService";
 import { apiErrorText } from "../../../utils/apiError";
 import { canCurrent } from "../../../config/roles";
 import { formatCurrency, todayWib } from "../../../utils/formatters";
+import StatusBadge from "../../../components/StatusBadge";
 
-/** Status tagihan = ikon + teks + warna, kelas `status-*` yang ADA di `styles/components.css`. */
+/** Status tagihan = ikon + teks + warna lewat `StatusBadge`. */
 export const STATUS_TAGIHAN = {
-  pending: { cls: "status-pending", Icon: Clock, label: "Menunggu jurnal gaji" },
-  open: { cls: "status-shipped", Icon: Wallet, label: "Belum lunas" },
-  settled: { cls: "status-done", Icon: CheckCircle2, label: "Lunas" },
-  cancelled: { cls: "status-cancelled", Icon: XCircle, label: "Dibatalkan" },
+  pending: { tone: "warning", icon: "clock", label: "Menunggu jurnal gaji" },
+  open: { tone: "info", icon: "dot", label: "Belum lunas" },
+  settled: { tone: "success", icon: "check", label: "Lunas" },
+  cancelled: { tone: "danger", icon: "x", label: "Dibatalkan" },
 };
 const PILIHAN_STATUS = [{ value: "", label: "Semua status" },
   ...Object.entries(STATUS_TAGIHAN).map(([value, m]) => ({ value, label: m.label }))];
@@ -57,12 +58,7 @@ export function alasanLunas(c, { canSettle, allowed }) {
 
 export function StatusTagihan({ status, testId }) {
   const m = STATUS_TAGIHAN[status] || STATUS_TAGIHAN.open;
-  const { Icon } = m;
-  return (
-    <span className={`status-pill ${m.cls} inline-flex items-center gap-1 whitespace-nowrap`} data-testid={testId}>
-      <Icon size={12} aria-hidden="true" />{m.label}
-    </span>
-  );
+  return <StatusBadge testId={testId} status={status} tone={m.tone} icon={m.icon} label={m.label} />;
 }
 
 function FormLunas({ charge, onClose, onDone }) {

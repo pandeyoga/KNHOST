@@ -13,6 +13,7 @@ import { errText, grnApi, sampleApi } from "./grnApi";
 import { DetailHeader } from "../../../components/DetailParts";   // FIX-8 (UI-60) — kepala detail sebaris baku
 import EmptyState, { isForbidden } from "../../../components/EmptyState";
 import DocNumber from "../../../components/DocNumber";
+import PageTabs from "../../../components/PageTabs";
 
 const STEP_NO = { review: 1, count: 2, recon: 3 };
 const STEP_TITLE = { review: "Periksa surat jalan", count: "Hitung roll fisik", recon: "Cocokkan lalu tutup" };
@@ -75,21 +76,16 @@ export default function GrnDetail({ grnId, user, onBack }) {
           ) : null} />
         <div className="mt-2"><GrnStepper status={grn.status} /></div>
       </div>
-      {(grn.reject_reason || grn.cancel_reason) && <p className="rounded-lg bg-kn-neutral-soft px-3 py-2 text-fs-12">Alasan: {grn.reject_reason || grn.cancel_reason}</p>}
+      {(grn.reject_reason || grn.cancel_reason) && <p className="text-fs-13">Alasan: {grn.reject_reason || grn.cancel_reason}</p>}
       {/* FIX-6 (keputusan pemilik 10 Nov, D9) — satu SJ supplier dipecah per PT: kedatangan saudara (PT lain). */}
       {(grn.arrival?.siblings || []).length > 1 && (
-        <p data-testid="grn-arrival-siblings" className="rounded-lg bg-kn-neutral-soft px-3 py-2 text-fs-12 text-kn-text-2">
+        <p data-testid="grn-arrival-siblings" className="text-fs-13 text-kn-text-2">
           Satu kedatangan dengan: {grn.arrival.siblings.filter((s) => s.id !== grn.id)
             .map((s) => `${s.number} (${s.entity_name || entityShortFromCtx(s.entity_id, "PT lain")}${(s.po_numbers || []).length ? ` · ${s.po_numbers.join(", ")}` : ""})`).join("; ")}
         </p>
       )}
-      {/* UAT 24 Okt (P16.1) — tab langkah standar (`tab-bar`) + isi langkah dalam kartu putih ber-judul. */}
-      <div className="tab-bar !mb-0" role="tablist">
-        {tabs.map(([k, label]) => (
-          <button key={k} role="tab" aria-selected={tab === k} data-testid={`grn-tab-${k}`} onClick={() => setTab(k)}
-            className={`tab-button ${tab === k ? "active" : ""}`}><span className="text-fs-12 font-bold text-kn-text-2">{STEP_NO[k]}</span> {label}</button>
-        ))}
-      </div>
+      <PageTabs value={tab} onChange={setTab} testId="grn-tab" ariaLabel="Langkah pencocokan" className="!mb-0"
+        tabs={tabs.map(([k, label]) => ({ key: k, label: `${STEP_NO[k]} ${label}` }))} />
       <ErrorBox text={err} />
       {(!canReview || tab !== "review") && <GrnOcrDraft grn={grn} />}
       <section data-testid={`grn-step-${tab}`}>

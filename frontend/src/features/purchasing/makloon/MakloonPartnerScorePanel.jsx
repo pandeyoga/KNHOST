@@ -28,7 +28,7 @@ function Kpi({ label, value, tone = "var(--kn-text)", testId }) {
   );
 }
 
-function PartnerDetail({ partner, onClose }) {
+function PartnerScoreModal({ partner, onClose }) {
   const [card, setCard] = useState(null);
   const [err, setErr] = useState("");
   useEffect(() => {
@@ -125,7 +125,7 @@ export default function MakloonPartnerScorePanel({ selectedEntity, focusPartner 
           error={loadErr} onRetry={load} what="skor mitra makloon"
           rowTestId={(s) => `scorecard-row-${s.makloon_id}`} columns={COLUMNS} onRowClick={setOpen}
           empty={<span data-testid="scorecard-empty">Belum ada penerimaan makloon untuk dinilai.</span>} />
-      {open && <PartnerDetail partner={open} onClose={() => setOpen(null)} />}
+      {open && <PartnerScoreModal partner={open} onClose={() => setOpen(null)} />}
     </Bagian>
   );
 }
