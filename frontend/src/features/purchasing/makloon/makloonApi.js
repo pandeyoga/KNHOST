@@ -24,8 +24,9 @@ export const createContract = (body) =>
   axios.post(`${API}/supplier-contracts`, body).then((r) => r.data);
 export const patchContract = (id, body) =>
   axios.patch(`${API}/supplier-contracts/${id}`, body).then((r) => r.data);
-export const setContractStatus = (id, status, reason = "") =>
-  axios.post(`${API}/supplier-contracts/${id}/status`, { status, reason }).then((r) => r.data);
+// `dari` = status yang terlihat di layar; bila sudah diputus orang lain, server menolak dengan penjelasan.
+export const setContractStatus = (id, status, reason = "", dari = "") =>
+  axios.post(`${API}/supplier-contracts/${id}/status`, { status, reason, dari }).then((r) => r.data);
 export const deleteContract = (id) =>
   axios.delete(`${API}/supplier-contracts/${id}`).then((r) => r.data);
 

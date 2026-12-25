@@ -67,7 +67,7 @@ export default function ContentCalendar({ currentUser, selectedEntity = "all" })
     const to = `${day}T${post.publish_at.slice(11, 16) || "10:00"}`;
     setPosts((l) => l.map((p) => (p.id === post.id ? { ...p, publish_at: to } : p)));
     try {
-      await mktApi.reschedule(post.id, to);
+      await mktApi.reschedule(post.id, to, post.publish_at);
       setMoveMsg({ ok: true, text: `"${post.title}" dipindah ke ${Number(day.slice(8))}/${Number(day.slice(5, 7))} jam ${to.slice(11)}.` });
     } catch (e) {
       setMoveMsg({ ok: false, text: apiErrorText(e, "Gagal memindah jadwal.") });

@@ -8,7 +8,6 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 
 from db import db
-from core_utils import now_iso
 from pagination import search_pattern
 from dependencies import audit, has_permission, require_any_permission, require_permission
 from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope
@@ -355,6 +354,7 @@ class DuplicateBody(BaseModel):
 
 class RescheduleBody(BaseModel):
     publish_at: str
+    dari: Optional[str] = None   # jadwal yang terlihat di layar saat digeser; sudah dipindah orang lain → 409 (G2-C)
 
 
 @router.get("/marketing/templates")
@@ -471,13 +471,14 @@ async def reschedule_post(pid: str, payload: RescheduleBody, request: Request) -
     old_at = cur.get("publish_at") or ""
     if new_at == old_at:
         return cur
+    if payload.dari is not None and payload.dari != old_at:
+        raise HTTPException(status_code=409, detail=f"Jadwal unggahan ini sudah dipindah orang lain ke {old_at.replace('T', ' ') or 'tanpa jadwal'}. "
+                                                    "Muat ulang lalu geser lagi bila masih perlu.")
     try:
-        await mkt.update_post(pid, {"publish_at": new_at}, user)
+        await mkt.update_post(pid, {"publish_at": new_at}, user, dibaca=cur, riwayat=(
+            f"jadwal digeser {old_at.replace('T', ' ') or '(belum dijadwalkan)'} → {new_at.replace('T', ' ')}"))
     except mkt.MarketingError as exc:
         raise _err(exc) from exc
-    await db.mkt_posts.update_one({"id": pid}, {"$push": {"history": {
-        "status": cur.get("status", ""), "from": cur.get("status", ""), "at": now_iso(), "by": user.get("name", ""),
-        "note": f"jadwal digeser {old_at.replace('T', ' ') or '(belum dijadwalkan)'} → {new_at.replace('T', ' ')}"}}})
     await audit(user.get("name", ""), "mkt_post_reschedule", "mkt_post", pid, {"from": old_at, "to": new_at})
     return await _post_or_404(pid, request)
 
