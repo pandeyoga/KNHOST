@@ -56,7 +56,7 @@ test("entri ditolak menampilkan catatan pemutus", async () => {
 });
 
 test("daftar retur HP: tanpa nilai rupiah tampil qty klaim, bukan Rp 0", () => {
-  expect(returnValueText({ items: [{ quantity_returned: 2, unit: "yard" }, { quantity_returned: 1.5, unit: "kg" }] })).toMatch(/klaim 2 yard · 1,5 kg/);
+  expect(returnValueText({ items: [{ quantity_returned: 2, unit: "yard" }, { quantity_returned: 1.5, unit: "kg" }] })).toMatch(/klaim 2 yard, 1,5 kg/);
   expect(returnValueText({ total_amount: 50000, items: [] })).toMatch(/50\.000/);
   expect(returnValueText({ items: [] })).toBe("—");
 });

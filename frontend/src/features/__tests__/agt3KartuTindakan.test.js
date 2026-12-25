@@ -97,7 +97,7 @@ test("kartu golongan B: kepala, PT + batas berlaku, tabel Rencana, catatan jurna
   expect(txt(q("tanya-action-meta"))).not.toMatch(/WIB WIB/);
   const heads = [...q("tanya-card-plan").querySelectorAll("th")].map((th) => th.textContent);
   expect(heads).toEqual(["Hal", "Sekarang", "Sesudah"]);
-  expect(q("tanya-card-plan").querySelector("table").className).toContain("head-wrap");
+  expect(q("tanya-card-plan").querySelector("table").className).toContain("data-table");
   const sel = [...q("tanya-card-row-0").querySelectorAll("td")].map(txt);
   expect(sel).toEqual(["Sisa tagihan SO-1", "Rp 8.000.000", "Rp 3.000.000"]);
   expect(q("tanya-card-row-0").querySelector(".whitespace-nowrap").textContent).toBe("8.000.000");   // angka tak dipatah
