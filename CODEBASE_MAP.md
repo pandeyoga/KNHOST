@@ -1,5 +1,5 @@
 <!-- DIHASILKAN OTOMATIS oleh scripts/gen_codebase_map.py — JANGAN EDIT TANGAN -->
-<!-- Dihasilkan dari commit: 3dd6250b pada 2026-12-25 -->
+<!-- Dihasilkan dari commit: 3b931bd0 pada 2026-12-25 -->
 # CODEBASE MAP — Kain Nusantara (dihasilkan otomatis)
 
 Peta ini dihitung dari kode oleh `scripts/gen_codebase_map.py`. Kalau angka di sini
@@ -183,7 +183,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `customer_verification.py` | 4 | 104 | `/customers/{customer_id}/verification`, `/customers/{customer_id}/verification/decide`, `/customers/{customer_id}/verification/photo` |
 | `customers.py` | 6 | 227 | `/customers`, `/customers/{customer_id}`, `/customers/{customer_id}/credit`, `/customers/{customer_id}/merge`, `/customers/{customer_id}/merge-preview` |
 | `cutting.py` | 5 | 79 | `/desk`, `/locations`, `/locations/{wid}`, `/orders/{order_id}/receive`, `/tasks/{task_id}/receive` |
-| `cycle_count.py` | 15 | 800 | `/cycle-count/sessions`, `/cycle-count/sessions/{session_id}`, `/cycle-count/sessions/{session_id}/approve`, `/cycle-count/sessions/{session_id}/items`, `/cycle-count/sessions/{session_id}/items/{item_id}`, `/cycle-count/sessions/{session_id}/reject` … |
+| `cycle_count.py` ⚠️>800 | 15 | 816 | `/cycle-count/sessions`, `/cycle-count/sessions/{session_id}`, `/cycle-count/sessions/{session_id}/approve`, `/cycle-count/sessions/{session_id}/items`, `/cycle-count/sessions/{session_id}/items/{item_id}`, `/cycle-count/sessions/{session_id}/reject` … |
 | `dasbor_penjualan.py` | 6 | 136 | `/dokumen`, `/opsi`, `/rincian`, `/ringkasan`, `/tren`, `/unduh` |
 | `dashboard.py` | 1 | 183 | `/dashboard` |
 | `data_hygiene.py` | 9 | 86 | `/data-hygiene/location/{collection}/{doc_id}`, `/data-hygiene/log`, `/data-hygiene/log/{log_id}/revert`, `/data-hygiene/preview`, `/data-hygiene/run`, `/data-hygiene/summary` … |
@@ -514,7 +514,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `customer_statement_service.py` | 177 | CR-T5 (RP-05) — REKENING KORAN PELANGGAN disusun dari BARIS JURNAL akun piutang, bukan dari dokumen. |
 | `customer_verification.py` | 199 | PLB-T9 (Tahap 2, T4 spec §6.7) — verifikasi toko: foto depan toko + lokasi, diputus orang lain (Admin Sales). |
 | `customer_write_service.py` | 561 | PLG-T4 — PINTU TULIS TUNGGAL pelanggan (toko): buat, ubah, dan cek kembar lintas PT. |
-| `cutting_service.py` | 324 | L06 LN-061 — Meja Cutting/Admin Cutting: kemampuan lokasi, antrean potong, serah-terima hasil potong. |
+| `cutting_service.py` | 326 | L06 LN-061 — Meja Cutting/Admin Cutting: kemampuan lokasi, antrean potong, serah-terima hasil potong. |
 | `cycle_count_service.py` | 204 | CYCLE COUNT RFID — stock opname kilat via sweep handheld. |
 | `cycle_count_state.py` | 132 | FIX-10 — TABEL TRANSISI status sesi OPNAME (`cycle_count_sessions`: opname per item & per roll, PENDAFTARAN AW |
 | `dasbor_penjualan.py` | 659 | G5-A — angka Dasbor Penjualan: kartu, tren, rincian yang bisa dibelah, dan dokumen pembentuk angka. |
@@ -781,7 +781,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `ongkir_nota.py` | 358 | G4-A — ongkir yang ditanggung pelanggan → tagihan tambahan pesanannya. |
 | `ongkir_retur_niat.py` | 223 | G4-B — jurnal ongkir retur yang tahan mati (`services/niat.py`). |
 | `ongkir_service.py` | 492 | G4-A — ongkos kirim yang benar-benar dibayar, per PT, dan siapa yang menanggungnya. |
-| `opname_per_pt.py` | 435 | G3-A — OPNAME SATU KALI JALAN untuk semua PT di satu gudang. |
+| `opname_per_pt.py` | 461 | G3-A — OPNAME SATU KALI JALAN untuk semua PT di satu gudang. |
 | `order_journey_service.py` | 386 | FASE E-8 (E8.14 · US12) — **PERJALANAN PESANAN** (read-only, untuk sales lapangan). |
 | `outbound_task_state.py` | 156 | FIX-3b — TABEL TRANSISI status tugas ambil BARANG KELUAR (`wms_tasks`, `flow_type=outbound`, sumber SO & sampe |
 | `owner_scope.py` | 445 | G1-E — SATU PINTU cakupan pemilik: siapa yang boleh membuka, mendaftar, dan mengubah dokumen ber-pemilik. |
@@ -1106,7 +1106,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `logistics` | 31 | 3175 |
 | `manager` | 2 | 385 |
 | `marketing` | 13 | 1308 |
-| `mobile` | 84 | 8464 |
+| `mobile` | 85 | 8550 |
 | `notifications` | 1 | 70 |
 | `orders` | 39 | 5421 |
 | `pdf` | 5 | 1073 |
@@ -1134,7 +1134,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 
 ## Berkas melewati batas ukuran
 
-29 berkas.
+30 berkas.
 
 | Berkas | Baris | Batas |
 |---|---:|---:|
@@ -1148,6 +1148,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `backend/routers/sales_orders.py` | 988 | 800 |
 | `backend/routers/rfid.py` | 983 | 800 |
 | `backend/routers/transfers.py` | 837 | 800 |
+| `backend/routers/cycle_count.py` | 816 | 800 |
 | `frontend/src/features/orders/OrderDetailPanel.jsx` | 746 | 500 |
 | `frontend/src/features/purchasing/PurchaseReturns.jsx` | 692 | 500 |
 | `frontend/src/features/finance/payments/ReceivePaymentModal.jsx` | 687 | 500 |

@@ -21,6 +21,8 @@ import { buangFoto, fotoDititip, pasangFoto, titipIsi } from "./fotoTitipan";
  * dipasang lagi saat dikirim.
  * G3-C — orang lain sudah mengerjakan barang yang sama (`BENTROK`): server menolak, dan pemakainya memilih hasil mana yang
  * dipakai ("Perlu diperiksa ulang"). Mengirim lagi begitu saja tidak ditawarkan karena pasti ditolak lagi.
+ * G7-T2 — tiap kiriman menyebut umurnya dalam detik (`X-Antre-Detik`, dihitung dari jam HP sendiri), supaya server tahu hitungan opname
+ * mana yang dibuat sebelum barangnya berubah. Yang ditolak karena itu (`HITUNG_LAGI`) digantikan pindaian baru (`usang`).
  */
 const Q_KEY = "kn_offline_queue";
 const R_KEY = "kn_offline_results";
@@ -56,7 +58,7 @@ export const milikSaya = (it) => !(it.user_id && it.user_id !== userNow());
 
 export function enqueue(item) {
   const q = read(Q_KEY);
-  q.push({ ...item, entity_id: item.entity_id ?? entityNow(), user_id: item.user_id ?? userNow(), queued_at: new Date().toISOString() });
+  q.push({ dibuat_at: new Date().toISOString(), ...item, entity_id: item.entity_id ?? entityNow(), user_id: item.user_id ?? userNow(), queued_at: new Date().toISOString() });
   write(Q_KEY, q);
   return item.key;
 }
@@ -86,6 +88,9 @@ const BENTROK = {
   BARIS_BERUBAH: { ya: "Pakai hasil saya", tidak: "Pakai yang tercatat", isi: (d, g) => ({ photos: [], ...d, seen: [...(d.seen || []), g.tercatat?.at].filter(Boolean) }) },
   RAK_BERUBAH: { ya: "Tetap taruh di sini", tidak: "Biarkan di rak itu", isi: ({ seen_bin_id: _lama, ...d }) => d },
 };
+/** Hitungannya sudah kedaluwarsa menurut server: mengirimnya lagi pasti ditolak, yang diperlukan pindaian baru. */
+export const usang = (it) => it?.galat?.kode === "HITUNG_LAGI";
+const umurDetik = (it) => Math.max(0, Math.ceil((Date.now() - Date.parse(it.dibuat_at || it.queued_at)) / 1000)) || 0;
 export const bentrok = (it) => (it?.galat && BENTROK[it.galat.kode]) || null;
 
 let syncing = false;
@@ -121,7 +126,7 @@ export async function syncQueue() {
       try { isi = await pasangFoto(it.data); } catch (e) { tandai(it, { status: 0, pasti: true, detail: e.message }); continue; }
       try {
         const res = await axios({ method: it.method || "post", url: it.url, data: isi, params: it.params,
-                                  headers: { "Idempotency-Key": it.key, "X-Entity-Id": it.entity_id, "X-Idempotency-Auto": "true" } });
+                                  headers: { "Idempotency-Key": it.key, "X-Entity-Id": it.entity_id, "X-Idempotency-Auto": "true", "X-Antre-Detik": String(umurDetik(it)) } });
         const replay = res.headers?.["x-idempotent-replay"] === "true";
         if (replay && it.tanya) {
           tandai(it, { status: 409, pasti: true, detail: `${kalimatTercatat(it.url, keteranganDari(res))}. Tekan Hapus bila memang yang itu, atau Kirim lagi bila ini yang lain.` });
@@ -183,6 +188,7 @@ export async function offlinePost(url, data, { params, label, idempotencyKey, ba
   const key = idempotencyKey || lama || newKey();  // KN-E49 — kunci per niat, bukan per ketukan
   if (niat) { catatPengirim(key, niat[0], !lama); tahanKunci(...niat, key); }
   const lepas = () => { if (niat) { lepasKunci(...niat); lupakanPengirim(key); } };
+  const dibuat_at = new Date().toISOString();   // sinyal lemah bisa menunggu lama sebelum dinyatakan putus
   try {
     const res = await axios.post(url, data, { params, headers: { "Idempotency-Key": key, ...(pt ? { "X-Entity-Id": pt } : {}) } });
     lepas();
@@ -192,7 +198,7 @@ export async function offlinePost(url, data, { params, label, idempotencyKey, ba
       if (!belumPasti(e)) lepas();
       throw e;
     }
-    enqueue({ key: kunciTerakhir(key), method: "post", url, data: titip ? await titipIsi(data) : data, params, label, ...(pt ? { entity_id: pt } : {}), ...(baris ? { baris } : {}), ...(dariFormBaru(key) ? { tanya: true } : {}) });
+    enqueue({ key: kunciTerakhir(key), method: "post", url, data: titip ? await titipIsi(data) : data, params, label, dibuat_at, ...(pt ? { entity_id: pt } : {}), ...(baris ? { baris } : {}), ...(dariFormBaru(key) ? { tanya: true } : {}) });
     lepas();   // kuncinya kini milik antrean; isian sama berikutnya = aksi baru
     cobaNanti(1);   // sinyal lemah sering tidak ditandai "terputus" oleh HP: jangan menunggu tanda tersambung
     return { queued: true, key };

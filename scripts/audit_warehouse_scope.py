@@ -9,8 +9,11 @@ hidup lama tanpa ketahuan.
 
 Cara kerja (STATIK, tanpa server): baca `backend/routers/*.py` dengan AST,
 temukan fungsi endpoint POST/PUT/PATCH yang menyentuh `payload.*warehouse_id`,
-lalu pastikan fungsi itu memanggil `assert_usable`. Yang sengaja dibebaskan
-ditulis EKSPLISIT di `EXEMPT` beserta alasannya — bukan didiamkan.
+lalu pastikan fungsi itu memanggil `assert_usable`. Yang pagarnya ada di layanan
+didaftarkan di `LAYANAN` dan ditelusuri: endpoint harus memanggil fungsi layanan
+itu, dan fungsinya (atau pembantu di berkas yang sama) harus memanggil pagarnya.
+Yang sengaja dibebaskan ditulis EKSPLISIT di `EXEMPT` beserta alasannya — bukan
+didiamkan.
 
 Bukti-merah: `python scripts/audit_warehouse_scope.py --self-test` menyuntik
 endpoint palsu tanpa pagar dan memastikan gate MEMERAH.
@@ -20,13 +23,31 @@ from __future__ import annotations
 import ast
 import sys
 from pathlib import Path
+from typing import Callable
 
 ROOT = Path(__file__).resolve().parents[1]
 ROUTERS = ROOT / "backend" / "routers"
+SERVICES = ROOT / "backend" / "services"
 
 WRITE_DECORATORS = ("post", "put", "patch")
 # `assert_melayani` (G3-A) = `assert_usable` untuk PT pemilik tiap barangnya.
 GUARD_CALLS = ("assert_usable", "assert_many_usable", "assert_melayani")
+
+# G7-T2 — pagarnya di layanan: PT yang dinilai (pemilik barang atau dokumennya) baru diketahui di sana.
+# "berkas router::endpoint" → (berkas layanan, fungsi yang dipanggil endpoint itu).
+LAYANAN: dict[str, tuple[str, str]] = {
+    "cutting.py::receive": ("cutting_service.py", "receive"),
+    "cutting.py::receive_order": ("cutting_service.py", "receive_order"),
+    "initial_registration.py::create_reg_session": ("initial_registration_service.py", "create_session"),
+    "manual_issue.py::create_manual_issue": ("manual_issue_service.py", "create"),
+    "manual_issue.py::update_manual_issue": ("manual_issue_service.py", "update"),
+    "manual_receipt.py::create_manual_receipt": ("manual_receipt_service.py", "create"),
+    "manual_receipt.py::update_manual_receipt": ("manual_receipt_service.py", "update"),
+    "putaway_orders.py::patch_draft": ("putaway_draft_service.py", "update_draft"),
+    "special_orders.py::fulfillment_realize": ("special_order_fulfillment.py", "realize"),
+}
+# Di layanan juga sah: `placement_rules.warehouse_violations` menolak gudang khusus PT lain untuk tiap roll.
+GUARD_LAYANAN = (*GUARD_CALLS, "warehouse_violations")
 
 # Dibebaskan dengan alasan per baris. Kunci = "berkas.py::nama_fungsi".
 EXEMPT: dict[str, str] = {
@@ -57,6 +78,13 @@ EXEMPT: dict[str, str] = {
         "pratinjau saja — tidak menulis apa pun",
     "logistik_rencana.py::terbitkan_surat_jalan":
         "mengeluarkan barang yang tugas ambilnya memang di gudang itu — tidak menaruh stok di gudang mana pun",
+    # G7-T2 — tiga pintu yang tidak menaruh barang ke gudang mana pun.
+    "handheld.py::create_device":
+        "mendaftarkan alat pindai di gudang itu — tidak menyentuh stok",
+    "putaway_orders.py::post_verify_labels":
+        "menandai label roll yang sudah di gudang itu — tidak menaruh/menggeser stok",
+    "sample_sales.py::cut_order_samples":
+        "memotong roll PT pesanannya yang sudah di gudang itu — tidak menaruh/menggeser stok",
 }
 
 
@@ -78,17 +106,38 @@ def _touches_warehouse_payload(fn: ast.AST) -> bool:
     return False
 
 
+def _dipanggil(fn: ast.AST) -> set[str]:
+    """Nama yang disebut di badan fungsi (`modul.nama` maupun `nama`)."""
+    return {n.attr if isinstance(n, ast.Attribute) else n.id for n in ast.walk(fn) if isinstance(n, (ast.Attribute, ast.Name))}
+
+
 def _has_guard(fn: ast.AST) -> bool:
-    for node in ast.walk(fn):
-        if isinstance(node, ast.Attribute) and node.attr in GUARD_CALLS:
+    return bool(_dipanggil(fn) & set(GUARD_CALLS))
+
+
+def _baca_layanan(berkas: str) -> str:
+    return (SERVICES / berkas).read_text()
+
+
+def _layanan_berpagar(source: str, fungsi: str) -> bool:
+    """`fungsi`, atau pembantu di berkas yang sama yang dipanggilnya, memanggil pagar gudang."""
+    isi = {f.name: _dipanggil(f) for f in ast.parse(source).body if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    antre, sudah = [fungsi], set()
+    while antre:
+        nama = antre.pop()
+        if nama in sudah or nama not in isi:
+            continue
+        sudah.add(nama)
+        if isi[nama] & set(GUARD_LAYANAN):
             return True
-        if isinstance(node, ast.Name) and node.id in GUARD_CALLS:
-            return True
+        antre += isi[nama]
     return False
 
 
-def scan_source(name: str, source: str) -> list[tuple[str, str]]:
+def scan_source(name: str, source: str, layanan: dict[str, tuple[str, str]] | None = None,
+                baca: Callable[[str], str] = _baca_layanan) -> list[tuple[str, str]]:
     """→ daftar (kunci, keterangan) endpoint tulis TANPA pagar."""
+    layanan = LAYANAN if layanan is None else layanan
     findings: list[tuple[str, str]] = []
     tree = ast.parse(source)
     for fn in ast.walk(tree):
@@ -102,9 +151,16 @@ def scan_source(name: str, source: str) -> list[tuple[str, str]]:
         key = f"{name}::{fn.name}"
         if key in EXEMPT:
             continue
-        if not _has_guard(fn):
+        if _has_guard(fn):
+            continue
+        berkas, fungsi = layanan.get(key, ("", ""))
+        if not berkas:
             findings.append((key, f"memakai payload gudang tetapi tidak memanggil "
                                   f"{' / '.join(GUARD_CALLS)}"))
+        elif fungsi not in _dipanggil(fn):
+            findings.append((key, f"tidak lagi memanggil {fungsi} di services/{berkas}, tempat pagarnya"))
+        elif not _layanan_berpagar(baca(berkas), fungsi):
+            findings.append((key, f"pagar gudang di services/{berkas}::{fungsi} hilang"))
     return findings
 
 
@@ -125,7 +181,7 @@ def run() -> int:
     print("=" * 78)
     print("  GATE E4.1 — PAGAR PEMAKAIAN GUDANG PER BADAN USAHA")
     print("=" * 78)
-    print(f"  {guarded} endpoint tulis berpagar · {len(EXEMPT)} dibebaskan dengan alasan")
+    print(f"  {guarded} endpoint tulis berpagar · {len(LAYANAN)} berpagar di layanannya · {len(EXEMPT)} dibebaskan dengan alasan")
     for key, why in EXEMPT.items():
         print(f"    - bebas: {key:52} ({why})")
     if findings:
@@ -134,7 +190,7 @@ def run() -> int:
             print(f"    ✗ {key:56} {why}")
         print("\n  Perbaiki: panggil "
               "`await whscope.assert_usable(payload.warehouse_id, <entity_id>, action=…)`, "
-              "atau daftarkan di EXEMPT beserta alasannya.")
+              "daftarkan di LAYANAN bila pagarnya di layanan, atau di EXEMPT beserta alasannya.")
         return 1
     print("\n  HIJAU — semua endpoint tulis pemilih gudang berpagar.")
     return 0
@@ -156,8 +212,23 @@ async def simpan_sesuatu(payload, request):
 '''
 
 
+FAKE_LEWAT_LAYANAN = '''
+@router.post("/gudang-baru-lewat-layanan")
+async def simpan_sesuatu(payload, request):
+    return await svc.create(payload.warehouse_id)
+'''
+
+
 def self_test() -> int:
     fails = 0
+    peta = {"palsu.py::simpan_sesuatu": ("palsu_service.py", "create")}
+    lewat = [scan_source("palsu.py", FAKE_LEWAT_LAYANAN, peta, lambda _b, isi=isi: f"async def create(b):\n    await {isi}(b, 'e')\n")
+             for isi in ("assert_usable", "simpan_saja")]
+    if not lewat[0] and len(lewat[1]) == 1:
+        print("  [PASS] pagar di layanan ditelusuri; hilang = TERTANGKAP")
+    else:
+        print(f"  [FAIL] pagar di layanan tidak ditelusuri ({lewat})")
+        fails += 1
     bad = scan_source("palsu.py", FAKE_UNGUARDED)
     ok = scan_source("palsu.py", FAKE_GUARDED)
     print("== SELF-TEST audit_warehouse_scope (gate harus bisa MEMERAH) ==")
