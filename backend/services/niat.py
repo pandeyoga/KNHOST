@@ -109,6 +109,14 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "sales_return_replacement_order": "services.return_replacement_service:lanjutkan",   # G6-C, pesanan pengganti
     "sales_return_reverse": "services.return_service:lanjutkan_balik",   # G6-C, pembalikan uang retur
     "sales_return_roll_reverse": "services.return_service:lanjutkan_balik",
+    **{a: "services.return_cutloss_split_service:lanjutkan"   # G7-T2, pecah roll cacat dan surat jalan potongan baiknya
+       for a in ("sales_return_cutloss_split", "sales_return_cutloss_sj")},
+    "sales_return_quarantine_release": "services.return_service:lanjutkan_lepas_karantina",   # G7-T2
+    "sales_return_reverse_writeoff": "services.return_service:lanjutkan_batal_buang",   # G7-T2
+    "transfer_ownership": "services.return_service:lanjutkan_pindah_pt",   # G7-T2
+    "sales_return_qc2_fate": "services.return_qc2_nasib:lanjutkan",   # G7-T2
+    "sales_return_qc2_lost": "services.return_qc2_transit:lanjutkan_hilang",   # G7-T2
+    "return_back_shipment": "services.return_roll_settlement_service:lanjutkan_kirim_balik",   # G7-T2
     "store_credit_return_reverse": "services.store_credit_service:lepas_terbitan",
     "makloon_kiriman": "services.makloon_kiriman_service:lanjutkan_kiriman",   # KB-06, lewat kedatangannya
 }
@@ -315,11 +323,37 @@ async def teruskan(collection: str, doc: Dict[str, Any], aksi: str,
         with saga.meneruskan(collection, lk, aksi):
             hasil = await kerja(lk, lk[saga.LOCK]["niat"])
     except Exception as exc:
-        await saga.mark_failed(collection, lk["id"], _pesan(exc), token)
+        if getattr(exc, "belum_berubah", False):   # G7-T2 — belum ada yang tertulis: tidak ada yang perlu diteruskan
+            await saga.release(collection, lk["id"], token)
+        else:
+            await saga.mark_failed(collection, lk["id"], _pesan(exc), token)
         if isinstance(exc, ValueError) and not isinstance(exc, HTTPException):   # galat bisnis layanan: kalimatnya untuk layar
             raise HTTPException(status_code=409, detail=_pesan(exc)) from exc
         raise
     await saga.release(collection, lk["id"], token)   # sudah tuntas sebelum mati, tinggal kuncinya
+    return hasil
+
+
+def belum_berubah(exc: Exception) -> Exception:
+    """G7-T2 — tandai galat yang datang sebelum ada satu pun tulisan: kuncinya dilepas, dokumennya utuh, orangnya bisa mencoba lagi."""
+    exc.belum_berubah = True   # type: ignore[attr-defined]
+    return exc
+
+
+async def jalankan(collection: str, doc: Dict[str, Any], kerja: Callable[[Dict[str, Any], Dict[str, Any]], Awaitable[Any]]) -> Any:
+    """G7-T2 — percobaan pertama `kerja` yang sama dengan yang dijalankan `teruskan`, di bawah kunci `doc` (hasil `claim(niat=…)`).
+    Tuntas → kunci lepas; gagal sesudah ada yang tertulis → sebabnya tercatat di kuncinya dan bisa diteruskan."""
+    from services import atomic_claim as saga
+    token = doc[saga.LOCK]["token"]
+    try:
+        hasil = await kerja(doc, doc[saga.LOCK]["niat"])
+    except Exception as exc:
+        if getattr(exc, "belum_berubah", False):
+            await saga.release(collection, doc["id"], token)
+        else:
+            await saga.mark_failed(collection, doc["id"], _pesan(exc), token)
+        raise
+    await saga.release(collection, doc["id"], token)
     return hasil
 
 

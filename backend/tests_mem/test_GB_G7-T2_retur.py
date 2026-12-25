@@ -125,6 +125,37 @@ async def test_pindah_pt_roll_retur(klien, kepala_admin, db, mesin):
         f"/api/sales-returns/{c['ret']}/rolls/{c['roll']}/transfer-ownership", {"dest_entity_id": "ent_kanda", "notes": "uji"}))
 
 
+async def test_kirim_balik_roll_ditolak_satu_surat(klien, kepala_admin, db, mesin):
+    async def siapkan():
+        c = await _benih(db, status="settled", roll={"status": "delivered"})
+        await db.sales_returns.update_one({"id": c["ret"]}, {"$set": {
+            f"roll_outcomes.{c['roll']}": {"outcome": "tolak", "back_pending": True, "qty_back": 120.0},
+            f"roll_locations.{c['roll']}": {"stage": "received", "warehouse_id": c["wid"], "at": now_iso()}}})
+        return c
+    await _jalankan(db, klien, kepala_admin, mesin, siapkan, lambda c: (
+        f"/api/sales-returns/{c['ret']}/roll-settlement/back-shipment", {"roll_ids": [c["roll"]]}))
+
+
+async def test_roll_hilang_di_jalan_satu_jurnal(klien, kepala_admin, db, mesin):
+    """Ditandai hilang: nilai dalam perjalanannya dihapus sekali dan tahap barang returnya ikut maju."""
+    async def siapkan():
+        c = await _benih(db, status="credit_settled", flow="qc2", roll={"status": "delivered"})
+        await db.inventory_rolls.update_one({"id": c["roll"]}, {"$unset": {"return_intake": ""}})
+        await db.sales_returns.update_one({"id": c["ret"]}, {"$set": {f"roll_locations.{c['roll']}": {"stage": "with_holder", "holder": {"type": "ekspedisi", "name": "Uji"}, "at": now_iso()}}})
+        await db.return_transit_values.insert_one({
+            "id": f"{c['ret']}:{c['roll']}", "return_id": c["ret"], "return_number": f"RJ/{c['t']}", "roll_id": c["roll"], "roll_no": f"R{c['t']}",
+            "entity_id": KSC, "qty": 120.0, "value": 3_600_000.0, "unit_cost": 30_000.0, "status": "open", "created_at": now_iso()})
+        return c
+
+    async def lihat(c):
+        t = await db.return_transit_values.find_one({"return_id": c["ret"]})
+        ret = await db.sales_returns.find_one({"id": c["ret"]})
+        return (t["status"], t.get("loss_gl_status"), "saga_lock" in ret, ret.get("goods_stage"),
+                ret["roll_locations"][c["roll"]]["stage"], await db.journal_entries.count_documents({"source_id": t["id"]}))
+    await _g7t._tiap_titik(db, klien, kepala_admin, mesin, siapkan, lambda c: (
+        f"/api/sales-returns/{c['ret']}/qc2/rolls/{c['roll']}/lost", {"reason": "hilang di ekspedisi"}), lihat)
+
+
 NASIB = {
     "stok": {"grade_after": "B", "actual_qty": 118.0, "qc2": {"fate": "stok", "cause": "pengiriman"}},
     "buang": {"grade_after": "BS", "actual_qty": 120.0, "qc2": {"fate": "buang", "cause": "tidak_diketahui"}},

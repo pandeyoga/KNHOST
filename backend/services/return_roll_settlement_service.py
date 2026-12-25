@@ -885,39 +885,51 @@ async def back_shipment(ret: Dict[str, Any], roll_ids: List[str], actor: Dict[st
     """Surat jalan pengembalian roll ke pelanggan untuk outcome Diskon / Tolak klaim yang barangnya sempat diterima
     gudang. Roll tidak pernah kembali ke persediaan (milik pelanggan) → tanpa jurnal."""
     from services import atomic_claim as _saga
-    from services.alamat_cetak import potret_kiriman
-    from services.shipment_service import _next_shipment_no, catat_kirim_balik
+    from services import niat as _niat
     outcomes = ret.get("roll_outcomes") or {}
     pend = [r for r in roll_ids if (outcomes.get(r) or {}).get("back_pending")]
     if not pend:
         raise RollSettlementError("Tidak ada roll Diskon/Tolak yang menunggu dikirim balik.")
-    entity = ret.get("entity_id", "")
     # PK-33 (INV-ATOMIC-01) — klaim retur berprasyarat roll-roll ini MASIH menunggu dikirim balik, sesudah validasi dan
     # sebelum nomor surat jalan diambil: dua "Kirim balik" bersamaan (dokumen dibaca keduanya sebelum ada tulisan) tidak
     # lagi menerbitkan dua surat jalan untuk roll yang sama — yang kalah 409. Tulisan akhir `finish_set` mencabut kunci.
-    await _saga.claim("sales_returns", ret["id"], "return_back_shipment",
-                      precondition={f"roll_outcomes.{r}.back_pending": True for r in pend}, actor=actor.get("name", ""))
-    try:
-        no = await _next_shipment_no(entity)
-        docs = {r["id"]: r async for r in db.inventory_rolls.find({"id": {"$in": pend}}, {"_id": 0, "id": 1, "roll_no": 1, "unit": 1})}
-        rolls = [{"roll_id": r, "roll_no": (docs.get(r) or {}).get("roll_no", ""), "qty": outcomes[r]["qty_back"],
-                  "unit": (docs.get(r) or {}).get("unit", "")} for r in pend]
-        doc = {"id": new_id("shp"), "shipment_no": no, "kind": "return_back", "entity_id": entity, "order_id": "",
-               "ref_order_id": ret.get("order_id", ""), "ref_order_number": ret.get("order_number", ""), "return_id": ret["id"],
-               "return_number": ret.get("number", ""), "customer_id": ret.get("customer_id", ""),
-               "customer_name": ret.get("customer_name", ""), "rolls": rolls, "quantity": round(sum(x["qty"] for x in rolls), 2),
-               "ship_to": await potret_kiriman(ret.get("order_id", ""), ret.get("customer_id", "")),
-               "status": "dispatched", "created_by": actor.get("name", ""), "created_at": now_iso(), "logistics_id": ""}
-        await db.shipments.insert_one(dict(doc))
-        await catat_dibuat("shipments", doc, actor)
-    except Exception as exc:  # noqa: BLE001 — kunci dibiarkan + alasan tercatat (terlihat di Kunci Saga)
-        await _saga.mark_failed("sales_returns", ret["id"], f"back_shipment: {exc}")
-        raise
+    # G7-T2 — surat jalannya ber-id tetap di kunci itu: mati di tengah diteruskan dengan surat yang sama.
+    kunci = await _saga.claim(
+        "sales_returns", ret["id"], "return_back_shipment", precondition={f"roll_outcomes.{r}.back_pending": True for r in pend},
+        actor=actor.get("name", ""), niat={"roll": pend, "sj": new_id("shp"), "waktu": now_iso(),
+                                           "pelaku": {k: actor.get(k) for k in ("id", "name", "role")}})
+    return await _niat.jalankan("sales_returns", kunci, _kirim_balik)
+
+
+async def lanjutkan_kirim_balik(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    from services import niat as _niat
+    return await _niat.teruskan("sales_returns", doc, "return_back_shipment", _kirim_balik)
+
+
+async def _kirim_balik(ret: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
+    """Langkah kirim balik di bawah kunci returnya; tiap langkah aman diulang."""
+    from services import atomic_claim as _saga
+    from services.alamat_cetak import potret_kiriman
+    from services.shipment_service import _next_shipment_no, catat_kirim_balik
+    outcomes, entity, actor, pend = ret.get("roll_outcomes") or {}, ret.get("entity_id", ""), n["pelaku"], n["roll"]
+    if not (ret[_saga.LOCK].get("langkah") or {}).get("nomor"):
+        await _saga.catat("sales_returns", ret, nomor=await _next_shipment_no(entity))
+    no = ret[_saga.LOCK]["langkah"]["nomor"]
+    docs = {r["id"]: r async for r in db.inventory_rolls.find({"id": {"$in": pend}}, {"_id": 0, "id": 1, "roll_no": 1, "unit": 1})}
+    rolls = [{"roll_id": r, "roll_no": (docs.get(r) or {}).get("roll_no", ""), "qty": outcomes[r]["qty_back"],
+              "unit": (docs.get(r) or {}).get("unit", "")} for r in pend]
+    doc = {"id": n["sj"], "shipment_no": no, "kind": "return_back", "entity_id": entity, "order_id": "",
+           "ref_order_id": ret.get("order_id", ""), "ref_order_number": ret.get("order_number", ""), "return_id": ret["id"],
+           "return_number": ret.get("number", ""), "customer_id": ret.get("customer_id", ""),
+           "customer_name": ret.get("customer_name", ""), "rolls": rolls, "quantity": round(sum(x["qty"] for x in rolls), 2),
+           "ship_to": await potret_kiriman(ret.get("order_id", ""), ret.get("customer_id", "")),
+           "status": "dispatched", "created_by": actor.get("name", ""), "created_at": n["waktu"], "logistics_id": ""}
+    await db.shipments.update_one({"id": doc["id"]}, {"$setOnInsert": doc}, upsert=True)
+    await catat_dibuat("shipments", doc, actor)
+    await catat_kirim_balik(doc, "roll")
     upd = {f"roll_outcomes.{r}.back_pending": False for r in pend}
     upd.update({f"roll_outcomes.{r}.back_shipment_no": no for r in pend})
     upd.update({f"roll_locations.{r}.stage": "returned_to_customer" for r in pend})
     upd["updated_at"] = now_iso()
     await db.sales_returns.update_one({"id": ret["id"]}, _saga.finish_set(upd))
-    await catat_kirim_balik(doc, "roll")
-    doc.pop("_id", None)
     return doc

@@ -1442,12 +1442,42 @@ async def release_quarantine(return_id: str, actor: str,
     from services.adaptasi_service import penyesuaian_tanpa_jurnal
     adaptasi = {e: await penyesuaian_tanpa_jurnal(e) for e in {r.get("owner_entity_id") or "" for r in q_rolls}}
     dmap = {d.get("roll_id"): d for d in (decisions or []) if d.get("roll_id")}
+    for d in dmap.values():   # Fase A · PS-09/D-01 — grade hasil release WAJIB nilai enum resmi (sebelum apa pun dikunci)
+        if d.get("grade"):
+            grade_service.normalize_or_raise(d["grade"], "Grade release karantina")
     # INV-ATOMIC-01 — klaim retur sesudah roll karantina ditentukan, sebelum roll/JE/mutasi
     # ditulis: dua pelepasan karantina bersamaan tidak boleh menulis write-off ganda.
+    # G7-T2 — keadaan rollnya sebelum dilepas ikut tersimpan: mati di tengah diteruskan dari sini.
     from services import atomic_claim as _saga
-    await _saga.claim("sales_returns", return_id, "sales_return_quarantine_release",
-                      precondition={"quarantine_released": {"$ne": True}}, actor=actor)
-    now = now_iso()
+    from services import niat as _niat
+    kunci = await _saga.claim(
+        "sales_returns", return_id, "sales_return_quarantine_release", precondition={"quarantine_released": {"$ne": True}},
+        actor=actor, niat={"pelaku": {"name": actor}, "waktu": now_iso(), "notes": notes, "putusan": list(dmap.values()),
+                           "roll": [{**_potret_roll(r), "adaptasi": adaptasi[r.get("owner_entity_id") or ""],
+                                     # UAT 23 Okt — grade SAAT DIJUAL (penyelesaian retur sudah menurunkan roll ke grade QC)
+                                     "sold_grade": next((h.get("grade_before") for h in reversed(r.get("return_history") or [])
+                                                         if h.get("return_id") == return_id and h.get("grade_before")), "")}
+                                    for r in q_rolls]})
+    return await _niat.jalankan("sales_returns", kunci, _lepas_karantina)
+
+
+def _potret_roll(r: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: r.get(k) for k in ("id", "roll_no", "grade", "product_id", "warehouse_id", "owner_entity_id", "unit", "length",
+                                  "length_remaining", "unit_cost", "base_unit_cost") if k in r}
+
+
+async def lanjutkan_lepas_karantina(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    from services import niat as _niat
+    return await _niat.teruskan("sales_returns", doc, "sales_return_quarantine_release", _lepas_karantina)
+
+
+async def _lepas_karantina(_ret_doc: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
+    """Langkah lepas karantina di bawah kunci returnya; tiap langkah aman diulang."""
+    from services import atomic_claim as _saga
+    from services import return_intake_service as _intake
+    return_id, ret_number = _ret_doc["id"], _ret_doc.get("number", _ret_doc["id"])
+    actor, notes, now, q_rolls = n["pelaku"]["name"], n["notes"], n["waktu"], n["roll"]
+    dmap = {d["roll_id"]: d for d in n["putusan"]}
     combos: set = set()
     released, scrapped, regraded = 0, 0, 0
     writeoff_total = 0.0
@@ -1489,7 +1519,7 @@ async def release_quarantine(return_id: str, actor: str,
             qty_wo = float(r.get("length_remaining", r.get("length", 0)) or 0)
             unit_cost = float(r.get("unit_cost") or r.get("base_unit_cost") or 0)
             wo_amount = round(qty_wo * unit_cost, 2)
-            if wo_amount > 0.01 and adaptasi[r.get("owner_entity_id") or ""]:
+            if wo_amount > 0.01 and r["adaptasi"]:
                 roll_set.update({"writeoff_tanpa_jurnal": True, "writeoff_amount": wo_amount, "writeoff_at": now})
                 writeoff_total = round(writeoff_total + wo_amount, 2)
                 wo_note = f" · hapus nilai {rupiah(wo_amount)} tanpa jurnal (mode adaptasi)"
@@ -1497,7 +1527,9 @@ async def release_quarantine(return_id: str, actor: str,
                 je = await gl_service.post_inventory_writeoff(
                     roll_id=r["id"], entity_id=r.get("owner_entity_id", ""),
                     amount=wo_amount, reason=notes or "scrap retur",
-                    label=f"{r.get('roll_no') or r['id']} (retur {ret_number})")
+                    label=f"{r.get('roll_no') or r['id']} (retur {ret_number})") or \
+                    await db.journal_entries.find_one(   # sudah terbit sebelum prosesnya mati
+                        {"source_type": "inventory_writeoff", "source_id": r["id"], "status": {"$ne": "void"}}, {"_id": 0, "id": 1, "number": 1})
                 if je:
                     roll_set["writeoff_je_id"] = je.get("id")
                     roll_set["writeoff_je_number"] = je.get("number")
@@ -1507,15 +1539,6 @@ async def release_quarantine(return_id: str, actor: str,
                     writeoff_jes.append({"roll_id": r["id"], "je_id": je.get("id"),
                                          "je_number": je.get("number"), "amount": wo_amount})
                     wo_note = f" · write-off {je.get('number')} {rupiah(wo_amount)}"
-                else:
-                    # sudah pernah diposting (idempotent) — tetap tandai untuk UI
-                    prior = await db.journal_entries.find_one(
-                        {"source_type": "inventory_writeoff", "source_id": r["id"]},
-                        {"_id": 0, "id": 1, "number": 1})
-                    if prior:
-                        roll_set["writeoff_je_id"] = prior.get("id")
-                        roll_set["writeoff_je_number"] = prior.get("number")
-                        roll_set["writeoff_amount"] = wo_amount
             if roll_set.get("writeoff_je_id") or roll_set.get("writeoff_tanpa_jurnal"):
                 # PK-27 (IV-02) — jurnal hapus-buku sudah mengeluarkan nilai roll dari 1-1300 → roll bernilai 0 di
                 # tulisan yang sama (status `damaged` tetap dinilai rekonsiliasi). Biaya sebelum scrap disimpan untuk
@@ -1525,8 +1548,10 @@ async def release_quarantine(return_id: str, actor: str,
                                  "unit_cost": 0.0, "base_unit_cost": 0.0})
         # FIX-10 — CAS karantina (dulu `{id}` saja sesudah dibaca) + jejak status roll; saldo dibangun ulang di bawah.
         # R0 — kolom biaya PK-27 (penolan saat scrap) ikut di tulisan yang sama lewat `extra_set`.
-        if not await _rs.transition(
-                r["id"], new_status, from_="quarantine", actor=actor, action=f"return_quarantine_{action}",
+        gerak = f"return_quarantine_{action}"
+        if not _rs.sudah(await db.inventory_rolls.find_one({"id": r["id"]}, {"_id": 0, "status_history": 1}), gerak, return_id, now) \
+                and not await _rs.transition(
+                r["id"], new_status, from_="quarantine", actor=actor, action=gerak,
                 reason=f"karantina retur {ret_number} → {'scrap' if action == 'scrap' else 'dilepas'}"
                        + (f": {notes}" if notes else ""),
                 ref={"type": "sales_return", "id": return_id, "no": ret_number},
@@ -1538,20 +1563,18 @@ async def release_quarantine(return_id: str, actor: str,
             from services import roll_cost_history as _rch
             await _rch.record(r, 0.0, "scrap_writeoff", actor=actor, ref_type="sales_return", ref_id=return_id,
                               ref_number=ret_number, note="tanpa jurnal (mode adaptasi)" if "writeoff_tanpa_jurnal" in
-                              roll_set else f"jurnal hapus-buku {roll_set.get('writeoff_je_number') or ''}")
-        # UAT 23 Okt — kerugian turun grade dibanding grade SAAT DIJUAL: penyelesaian retur sudah menurunkan roll ke grade
-        # QC (mis. A→B) sebelum release, sehingga dulu release B→B tidak pernah mencatat kerugian dan persediaan grade B
-        # tetap bernilai seperti grade A.
-        sold_grade = next((h.get("grade_before") for h in reversed(r.get("return_history") or [])
-                           if h.get("return_id") == return_id and h.get("grade_before")), "") or old_grade
+                              roll_set else f"jurnal hapus-buku {roll_set.get('writeoff_je_number') or ''}",
+                              kunci=f"{return_id}_{r['id']}_buang")
+        # UAT 23 Okt — kerugian turun grade dibanding grade SAAT DIJUAL, bukan grade QC yang sudah dituliskan penyelesaian retur.
+        sold_grade = r.get("sold_grade") or old_grade
         if action != "scrap" and grade != sold_grade:
             from services import return_grade_impairment as _rgi
             imp = await _rgi.record({"id": return_id, "number": ret_number, "entity_id": _ret_doc.get("entity_id", "")},
-                                    r, sold_grade, grade, actor, tanpa=adaptasi[r.get("owner_entity_id") or ""])
+                                    r, sold_grade, grade, actor, tanpa=r["adaptasi"])
             if imp:
                 impairment_total = round(impairment_total + imp["amount"], 2)
-        await db.inventory_movements.insert_one({
-            "id": new_id("mov"), "product_id": r["product_id"], "warehouse_id": r["warehouse_id"],
+        await _intake.catat_mutasi({
+            "product_id": r["product_id"], "warehouse_id": r["warehouse_id"],
             "owner_entity_id": r["owner_entity_id"],
             "type": "quarantine_release" if new_status == "available" else "quarantine_scrap",
             "movement_type": ("quarantine_release" if new_status == "available"
@@ -1562,11 +1585,18 @@ async def release_quarantine(return_id: str, actor: str,
  "qty_rolls": (1 if r["id"] else None), "ref_type": "sales_return", "ref_id": return_id,
             "notes": f"Release karantina retur → {new_status} (grade {grade}){regrade_note}{wo_note}",
             "source_document": return_id, "timestamp": now,
-            **({"adaptasi": True} if adaptasi[r.get("owner_entity_id") or ""] else {}),
-        })
+            **({"adaptasi": True} if r["adaptasi"] else {}),
+        }, (return_id, r["id"], now, "lepas_karantina"))
         combos.add((r["product_id"], r["warehouse_id"], r["owner_entity_id"]))
     for (pid, wid, eid) in combos:
         await rebuild_balance(pid, wid, eid)
+    # KODE Task 7 (P-13) — roll yang dilepas ber-grade lain dari grade kode produknya (`…-002` dilepas B) PINDAH ke
+    # varian grade-nya (mode kait: tidak menggagalkan pelepasan), SEBELUM pengarahan di bawah. Roll yang di-scrap (rusak,
+    # dihapus-buku) tidak dipindah — saringan sama dengan pengarahan. G7-T2 — sebelum kuncinya lepas, jadi ikut diteruskan.
+    from services import grade_variant_service as _gvs
+    _gv = await _gvs.selaraskan_roll(
+        [r["id"] for r in q_rolls if dmap.get(r["id"], {}).get("action", "release") != "scrap"], actor={"name": actor},
+        reason=f"Lepas karantina retur {ret_number}", source="quarantine_release")
     await db.sales_returns.update_one(
         {"id": return_id},
         _saga.finish_set({"quarantine_released": True, "quarantine_released_by": actor,
@@ -1574,13 +1604,6 @@ async def release_quarantine(return_id: str, actor: str,
                           "updated_at": now}))
     ret = await db.sales_returns.find_one({"id": return_id})
     ret.pop("_id", None)
-    # KODE Task 7 (P-13) — roll yang dilepas ber-grade lain dari grade kode produknya (`…-002` dilepas B) PINDAH ke
-    # varian grade-nya (mode kait: tidak menggagalkan pelepasan yang sudah final), SEBELUM pengarahan di bawah. Roll
-    # yang di-scrap (rusak, dihapus-buku) tidak dipindah — saringan sama dengan pengarahan.
-    from services import grade_variant_service as _gvs
-    _gv = await _gvs.selaraskan_roll(
-        [r["id"] for r in q_rolls if dmap.get(r["id"], {}).get("action", "release") != "scrap"], actor={"name": actor},
-        reason=f"Lepas karantina retur {ret_number}", source="quarantine_release")
     # FIX-3a (FLW-IN-09, D6) — arah roll yang lepas sesuai grade (tetap di Gedung Retur / draf PA ke gudang simpan).
     try:
         routing = await route_released_return_rolls(
@@ -1660,8 +1683,12 @@ async def transfer_return_roll_ownership(return_id: str, roll_id: str,
     # → LANJUTKAN dokumen transfer yang sama (JE per sisi idempoten), jangan ditolak/diulang.
     pending_x = await db.warehouse_transfers.find_one(
         {"origin_sales_return_id": return_id, "origin_roll_id": roll_id, "status": "executing"}, {"_id": 0})
+    from services import atomic_claim as _saga
+    from services import niat as _niat
     if pending_x:
-        return await _finish_return_transfer(pending_x, return_id, roll_id, actor)
+        kunci = await _saga.claim("sales_returns", return_id, "transfer_ownership", actor=actor, niat={
+            "pelaku": {"name": actor}, "transfer": {k: v for k, v in pending_x.items() if k != "items"}, "roll_id": roll_id})
+        return await _niat.jalankan("sales_returns", kunci, _pindah_pt)
     src = roll.get("owner_entity_id") or ""
     if dest_entity_id == src:
         raise ValueError("Entitas tujuan harus berbeda dari pemilik saat ini")
@@ -1687,20 +1714,6 @@ async def transfer_return_roll_ownership(return_id: str, roll_id: str,
 
     now = now_iso()
     transfer_id = new_id("xfer")
-    qty = round(float(roll.get("length_remaining", roll.get("length", 0)) or 0), 2)
-    # Sesi 11 — klaim saga atas dokumen retur SESUDAH semua validasi, SEBELUM roll/JE/transfer ditulis.
-    from services import atomic_claim as _saga
-    await _saga.claim("sales_returns", return_id, "transfer_ownership", actor=actor)
-    # Reservasi roll SPESIFIK ini untuk transfer (agar execute_ownership_transfer memindah tepat roll ini).
-    upd_n = await _rs.transition(
-        roll_id, "reserved", from_="available", actor=actor, action="reserve",
-        reason="roll retur dipesan untuk pindah kepemilikan", ref={"type": "transfer", "id": transfer_id},
-        extra_filter={"active_movement": None, "length_reserved": {"$not": {"$gt": 0}}},
-        extra_set={"reserved_ref": {"type": "transfer", "id": transfer_id}}, rebuild=False)
-    if upd_n != 1:
-        await _saga.release("sales_returns", return_id)
-        raise ValueError("Roll berubah status saat memulai transfer. Coba lagi.")
-
     transfer = {
         "id": transfer_id,
         "code": f"RTNX-{ret['number'][-5:]}-{roll_id[-4:]}",
@@ -1715,13 +1728,46 @@ async def transfer_return_roll_ownership(return_id: str, roll_id: str,
         "approved_by": actor, "approved_at": now,
         "created_by": actor, "created_at": now, "updated_at": now,
     }
-    from services import line_scope as _lines            # FASE L
-    await _lines.stamp_doc(db, transfer)
-    transfer["items"] = [{"product_id": roll["product_id"], "qty": qty, "quantity": qty}]
-    await db.warehouse_transfers.insert_one(dict(transfer))   # intent DURABLE sebelum efek
+    # Sesi 11 — klaim saga atas dokumen retur SESUDAH semua validasi, SEBELUM roll/JE/transfer ditulis. G7-T2 — surat pindahnya
+    # tersimpan di kuncinya: mati di tengah diteruskan dengan surat yang sama.
+    kunci = await _saga.claim("sales_returns", return_id, "transfer_ownership", actor=actor, niat={
+        "pelaku": {"name": actor}, "transfer": transfer, "roll_id": roll_id})
+    return await _niat.jalankan("sales_returns", kunci, _pindah_pt)
+
+
+async def lanjutkan_pindah_pt(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    from services import niat as _niat
+    return await _niat.teruskan("sales_returns", doc, "transfer_ownership", _pindah_pt)
+
+
+async def _pindah_pt(ret: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
+    """Langkah pindah PT satu roll retur di bawah kunci returnya; tiap langkah aman diulang."""
+    from services import niat as _niat
+    from services.roll_service import execute_ownership_transfer
+    transfer, roll_id, actor = dict(n["transfer"]), n["roll_id"], n["pelaku"]["name"]
+    return_id, transfer_id, src = ret["id"], transfer["id"], transfer["source_entity_id"]
+    ada = await db.warehouse_transfers.find_one({"id": transfer_id}, {"_id": 0})
+    if not ada:
+        # Reservasi roll SPESIFIK ini untuk transfer (agar execute_ownership_transfer memindah tepat roll ini).
+        roll = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0}) or {}
+        if (roll.get("reserved_ref") or {}).get("id") != transfer_id and await _rs.transition(
+                roll_id, "reserved", from_="available", actor=actor, action="reserve",
+                reason="roll retur dipesan untuk pindah kepemilikan", ref={"type": "transfer", "id": transfer_id},
+                extra_filter={"active_movement": None, "length_reserved": {"$not": {"$gt": 0}}},
+                extra_set={"reserved_ref": {"type": "transfer", "id": transfer_id}}, rebuild=False) != 1:
+            raise _niat.belum_berubah(ValueError("Roll berubah status saat memulai transfer. Coba lagi."))
+        qty = round(float(roll.get("length_remaining", roll.get("length", 0)) or 0), 2)
+        from services import line_scope as _lines            # FASE L
+        await _lines.stamp_doc(db, transfer)
+        transfer["items"] = [{"product_id": roll["product_id"], "qty": qty, "quantity": qty}]
+        await db.warehouse_transfers.insert_one(dict(transfer))   # intent DURABLE sebelum efek
+        ada = transfer
+    transfer = ada
+    if transfer.get("status") == "cancelled":   # pemindahannya ditolak dan rollnya sudah dikembalikan sebelum prosesnya mati
+        raise _niat.belum_berubah(ValueError("Pindah kepemilikannya sudah dibatalkan. Ulangi bila masih diperlukan."))
     try:
         moved = await execute_ownership_transfer(transfer)
-    except Exception:
+    except Exception as exc:
         # rollback reservasi bila gagal SEBELUM kepemilikan pindah
         still_src = await db.inventory_rolls.find_one({"id": roll_id, "owner_entity_id": src}, {"_id": 1})
         if still_src:
@@ -1730,15 +1776,11 @@ async def transfer_return_roll_ownership(return_id: str, roll_id: str,
                                  ref={"type": "transfer", "id": transfer_id},
                                  extra_filter={"reserved_ref.id": transfer_id}, extra_set={"reserved_ref": None})
             await db.warehouse_transfers.update_one({"id": transfer_id}, {"$set": {"status": "cancelled"}})
-        await _saga.release("sales_returns", return_id)
+            _niat.belum_berubah(exc)
         raise
     await db.warehouse_transfers.update_one({"id": transfer_id}, {"$set": {"ownership_moved": moved}})
     transfer["ownership_moved"] = moved
-    try:
-        return await _finish_return_transfer(transfer, return_id, roll_id, actor)
-    except Exception:
-        await _saga.release("sales_returns", return_id)   # kepemilikan sudah pindah: retry MELANJUTKAN
-        raise
+    return await _finish_return_transfer(transfer, return_id, roll_id, actor)
 
 
 async def _finish_return_transfer(transfer: Dict[str, Any], return_id: str, roll_id: str,
@@ -1757,7 +1799,6 @@ async def _finish_return_transfer(transfer: Dict[str, Any], return_id: str, roll
         "from_entity": src, "to_entity": dest_entity_id, "qty": qty,
         "je_posted": je.get("posted"), "je_total": je.get("total", 0), "at": now}}
     await db.sales_returns.update_one({"id": return_id, "ownership_transfers.transfer_id": {"$ne": transfer_id}}, fin)
-    await _saga.release("sales_returns", return_id)
     updated_roll = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0})
     return {"transfer_id": transfer_id, "code": transfer["code"], "from_entity": src,
             "to_entity": dest_entity_id, "qty": qty, "moved": moved, "je": je, "roll": updated_roll}
@@ -2320,16 +2361,33 @@ async def reverse_writeoff(return_id: str, actor: str, roll_ids: List[str] = Non
 
     # INV-ATOMIC-01 — klaim retur SESUDAH target ditentukan, SEBELUM JE dibalik/roll dipulihkan:
     # dua un-scrap bersamaan tidak boleh sama-sama membalik jurnal write-off.
+    # G7-T2 — keadaan rollnya saat dibuang ikut tersimpan: mati di tengah diteruskan dari sini.
     from services import atomic_claim as _saga
-    await _saga.claim("sales_returns", return_id, "sales_return_reverse_writeoff", actor=actor)
-    now = now_iso()
+    from services import niat as _niat
+    kunci = await _saga.claim("sales_returns", return_id, "sales_return_reverse_writeoff", actor=actor, niat={
+        "pelaku": {"name": actor}, "waktu": now_iso(), "reason": reason, "restore_status": restore_status,
+        "roll": [{**_potret_roll(r), **{k: r[k] for k in ("writeoff_unit_cost", "writeoff_base_unit_cost", "writeoff_amount") if k in r},
+                  "tanpa_jurnal": tanpa_jurnal[r["id"]], "tanpa_asal": tanpa_asal.get(r["id"])} for r in targets]})
+    return await _niat.jalankan("sales_returns", kunci, _batal_buang)
+
+
+async def lanjutkan_batal_buang(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    from services import niat as _niat
+    return await _niat.teruskan("sales_returns", doc, "sales_return_reverse_writeoff", _batal_buang)
+
+
+async def _batal_buang(ret: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
+    """Langkah batal buang di bawah kunci returnya; tiap langkah aman diulang."""
+    from services import atomic_claim as _saga
+    from services import return_intake_service as _intake
+    return_id, actor, now, reason, restore_status = ret["id"], n["pelaku"]["name"], n["waktu"], n["reason"], n["restore_status"]
     combos: set = set()
     detail: List[Dict[str, Any]] = []
     total = 0.0
-    for r in targets:
+    for r in n["roll"]:
         rid = r["id"]
-        rev = None if tanpa_jurnal[rid] else await gl_service.reverse_document(
-            "inventory_writeoff", rid, tanpa_asal=tanpa_asal.get(rid),
+        rev = None if r["tanpa_jurnal"] else await gl_service.reverse_document(
+            "inventory_writeoff", rid, tanpa_asal=r["tanpa_asal"],
             reason=reason or "Batalkan write-off (un-scrap) roll retur", actor_name=actor)
         rev_je = rev[0] if rev else {}
         qty = round(float(r.get("length_remaining", r.get("length", 0)) or 0), 2)
@@ -2353,9 +2411,9 @@ async def reverse_writeoff(return_id: str, actor: str, roll_ids: List[str] = Non
             from services import roll_cost_history as _rch
             await _rch.record(r, pulih["unit_cost"], "scrap_writeoff_reversal", actor=actor, ref_type="sales_return",
                               ref_id=return_id, ref_number=ret.get("number", ""),
-                              note=f"jurnal pembalik {rev_je.get('number', '')}")
-        await db.inventory_movements.insert_one({
-            "id": new_id("mov"), "product_id": r.get("product_id"),
+                              note=f"jurnal pembalik {rev_je.get('number', '')}", kunci=f"{return_id}_{rid}_batal_buang")
+        await _intake.catat_mutasi({
+            "product_id": r.get("product_id"),
             "warehouse_id": r.get("warehouse_id"), "owner_entity_id": r.get("owner_entity_id"),
             "type": "writeoff_reversal", "movement_type": "writeoff_reversal", "direction": "in",
             "quantity": qty, "unit": r.get("unit") or "", "roll_id": rid,   # audit pola Lurik — satuan roll
@@ -2364,7 +2422,7 @@ async def reverse_writeoff(return_id: str, actor: str, roll_ids: List[str] = Non
             "ref_type": "sales_return", "ref_id": return_id, "source_document": return_id,
             "notes": f"Batalkan write-off (un-scrap) roll {r.get('roll_no') or rid} — "
                      f"kembali ke stok ({restore_status})",
-            "timestamp": now, **({"adaptasi": True} if tanpa_jurnal[rid] else {})})
+            "timestamp": now, **({"adaptasi": True} if r["tanpa_jurnal"] else {})}, (return_id, rid, now, "batal_buang"))
         total = round(total + float(r.get("writeoff_amount", 0) or 0), 2)
         detail.append({"roll_id": rid, "roll_no": r.get("roll_no", ""),
                        "reversal_je": rev_je.get("number", ""),

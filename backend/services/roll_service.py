@@ -204,6 +204,12 @@ async def lanjutkan_belah(ref_id: str = "") -> int:
     return n
 
 
+async def lahirkan_potongan(child: Dict[str, Any], parent: Dict[str, Any], weight_basis: Dict[str, float]) -> Dict[str, Any]:
+    """G7-T2 — `insert_child_roll` untuk potongan ber-id tetap: yang sudah lahir sebelum server mati tinggal dituntaskan."""
+    ada = await db.inventory_rolls.find_one({"id": child["id"]}, {"_id": 0})
+    return await _lahir(parent, ada) if ada else await insert_child_roll(child, parent, weight_basis)
+
+
 def _split_weight(doc: Dict[str, Any], parent: Dict[str, Any],
                   basis: Optional[Dict[str, float]] = None) -> Optional[float]:
     """W2-019 / G3 V3-WEIGHT-01 — potongan mendapat estimasi proporsional dari kepadatan berat

@@ -15,17 +15,24 @@ Status retur qc2 yang boleh dipecah = status uang selesai (`SPLIT_STATUSES_QC2`)
 dan penurunan nilai potongan qc2 ditulis SESUDAH semua potongan tertulis dan pecah `done` (`post_split_values`,
 idempoten — gagal di tengah diulang tanpa pecah ulang). Retur lama: perilaku persis seperti sebelumnya (bawaan
 `good_to_stock=False`); retur qc2 lewat pintu lama (`good_to_stock=False`) ditolak.
+
+G7-T2 — rencana potongannya (id roll anak, potret induk) tersimpan di `cutloss[].split` berstatus `proses` SEBELUM induknya
+dipendekkan, dan tiap langkah aman diulang di bawah kunci returnya: server yang mati di tengah diteruskan dari rencana itu.
 """
 from typing import Any, Dict, List
 
 from core_utils import new_id, now_iso
 from db import db
+from services import atomic_claim as _saga
 from services import gl_service
+from services import niat as _niat
+from services import return_intake_service as _ri
 from services import return_state as _st
 from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll
 from services.adaptasi_service import penyesuaian_tanpa_jurnal
 from services.doc_events import catat_dibuat
-from services.roll_service import PHYSICAL_ROLL_STATUSES, insert_child_roll, rebuild_balance, to_base_qty
+from services.return_intake_service import catat_mutasi as _catat_mutasi
+from services.roll_service import PHYSICAL_ROLL_STATUSES, lahirkan_potongan, rebuild_balance, to_base_qty
 
 TREATMENTS = {"bs": "Masuk stok BS", "dispose": "Dibuang"}
 # UAT 23 Okt — pecah roll juga sesudah retur diselesaikan Nego: kerja fisik MD boleh menyusul keputusan uang.
@@ -34,6 +41,8 @@ SPLIT_STATUSES = ("inspected", "nego_settled", "settled")
 SPLIT_STATUSES_QC2 = tuple(sorted(_st.SETTLED_STATES))
 PESAN_QC2_PINTU_LAMA = ("Retur pemeriksaan dua tahap: potong bagian cacat lewat Terapkan nasib di panel Nasib barang "
                         "(potongan baik masuk stok).")
+PESAN_SEDANG_DIPECAH = "Roll ini sedang dipecah. Tunggu sebentar lalu muat ulang."
+AKSI_PECAH, AKSI_SJ = "sales_return_cutloss_split", "sales_return_cutloss_sj"
 EPS = 0.001
 #: G1-I — jurnal pecah yang hanya persediaan lawan beban/persediaan BS; PT mode adaptasi tidak menulisnya. Masuk gudang
 #: (persediaan / HPP) dan kirim balik membalik nilai penjualan, jadi tetap berjurnal.
@@ -120,12 +129,15 @@ async def _intake(ret: Dict[str, Any], e: Dict[str, Any], roll: Dict[str, Any]) 
     Dr Persediaan / Cr HPP (qty × biaya roll). Jurnal pecah yang sudah ada lalu tepat: potongan baik dikirim balik
     (Dr HPP / Cr Persediaan → netto nol), potongan BS tetap di persediaan (HPP qty cacat dibalik), potongan dibuang
     (netto Dr Beban cutloss dibuang / Cr HPP)."""
-    wh = _received_at(ret, roll["id"])
+    masuk = roll.get("cutloss_intake") or {}
+    if roll.get("status") != "delivered" and masuk.get("ctl_id") != e["id"]:
+        return
+    wh = masuk["warehouse_id"] if masuk.get("ctl_id") == e["id"] else _received_at(ret, roll["id"])
     entity = roll.get("owner_entity_id") or ret.get("entity_id", "")
     qty = float(roll.get("length_remaining") or 0)
     cost = float(roll.get("unit_cost") or roll.get("base_unit_cost") or 0)
     value = round(qty * cost, 2)
-    claim = await _rs.transition(
+    claim = masuk.get("ctl_id") == e["id"] or await _rs.transition(   # sudah masuk sebelum prosesnya mati: tinggal catatannya
         roll["id"], "hold", from_="delivered", action="cutloss_intake",
         reason=f"roll cutloss retur {ret.get('number', '')} masuk gudang untuk dipecah",
         ref={"type": "sales_return", "id": ret["id"], "no": ret.get("number", "")},
@@ -134,30 +146,32 @@ async def _intake(ret: Dict[str, Any], e: Dict[str, Any], roll: Dict[str, Any]) 
         rebuild=False, return_doc=True)   # saldo segmen dibangun ulang sesudah pecah (execute)
     if not claim:
         raise ValueError("Roll sedang diubah proses lain — muat ulang.")
-    await db.inventory_movements.insert_one({
-        "id": new_id("mov"), "product_id": roll["product_id"], "warehouse_id": wh, "owner_entity_id": entity,
+    await _catat_mutasi({
+        "product_id": roll["product_id"], "warehouse_id": wh, "owner_entity_id": entity,
         "type": "return_cutloss_intake", "movement_type": "return_cutloss_intake", "direction": "in",
         "quantity": qty, "unit": roll.get("unit", ""), "roll_id": roll["id"], "qty_rolls": 1, "ref_type": "sales_return",
         "ref_id": ret["id"], "source_document": ret["id"], "timestamp": now_iso(),
-        "notes": f"Roll cutloss masuk gudang untuk dipecah (retur {ret.get('number', '')})"})
+        "notes": f"Roll cutloss masuk gudang untuk dipecah (retur {ret.get('number', '')})"}, (e["id"], roll["id"], "masuk"))
     if value > 0:
-        await _post(("persediaan.persediaan", "persediaan.hpp"), value, f"{e['id']}:{roll['id']}:intake", entity,
-                    f"Roll cutloss masuk gudang · retur {ret.get('number', '')} · {roll.get('roll_no', '')}")
+        await _post_once(("persediaan.persediaan", "persediaan.hpp"), value, f"{e['id']}:{roll['id']}:intake", entity,
+                         f"Roll cutloss masuk gudang · retur {ret.get('number', '')} · {roll.get('roll_no', '')}", False)
 
 
 async def preview(ret: Dict[str, Any], ctl_id: str) -> Dict[str, Any]:
     e = _entry(ret, ctl_id)
+    if (e.get("split") or {}).get("status") == "proses":
+        raise ValueError(PESAN_SEDANG_DIPECAH)
     p = await _plan(ret, e, e.get("source") == "qc2")   # RQC-T8 — entri nasib qc2: potongan baik masuk stok
     return {"roll_no": p["roll"].get("roll_no", ""), "length": p["roll"].get("length_remaining"),
             "pieces": p["pieces"], "summary": p["summary"]}
 
 
-def _child(parent: Dict[str, Any], piece: Dict[str, Any], ret: Dict[str, Any], status: str) -> Dict[str, Any]:
-    c = {**parent, "id": new_id("roll"), "length": piece["qty"], "length_initial": piece["qty"],
+def _child(parent: Dict[str, Any], piece: Dict[str, Any], ret: Dict[str, Any], status: str, ctl_id: str) -> Dict[str, Any]:
+    c = {**parent, "id": piece["roll_id"], "length": piece["qty"], "length_initial": piece["qty"],
          "length_remaining": piece["qty"], "grade": piece["grade"], "status": status, "updated_at": now_iso(),
-         "created_at": now_iso(), "cutloss_piece": {"return_id": ret["id"], "kind": piece["kind"],
+         "created_at": now_iso(), "cutloss_piece": {"return_id": ret["id"], "ctl_id": ctl_id, "kind": piece["kind"],
                                                     "treatment": piece["treatment"], "from": piece["from"], "to": piece["to"]}}
-    for k in ("return_history", "acquired_history", "return_restore"):
+    for k in ("return_history", "acquired_history", "return_restore", "cutloss_split_lock"):
         c.pop(k, None)
     return c
 
@@ -215,21 +229,41 @@ async def _impair_piece(ret: Dict[str, Any], e: Dict[str, Any], doc: Dict[str, A
 
 async def execute(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, Any],
                   good_to_stock: bool = False) -> Dict[str, Any]:
+    """Pintu pecah roll. `good_to_stock` (nasib retur qc2) berjalan di bawah kunci returnya yang sudah dipegang pemanggil."""
     e = _entry(ret, ctl_id)
-    if e.get("split", {}).get("status") == "done":
+    if (e.get("split") or {}).get("status") == "done" and not good_to_stock:
         raise ValueError("Roll cutloss ini sudah dipecah.")
     if _is_qc2(ret) and not good_to_stock:   # RQC-T8 — retur qc2 dipotong lewat Terapkan nasib saja
         raise ValueError(PESAN_QC2_PINTU_LAMA)
     await assert_can_choose(actor, ret.get("entity_id", ""))
+    if good_to_stock:
+        return await _pecah(ret, ctl_id, actor, True)
+    if not e.get("split"):
+        await _plan(ret, e)   # ditolak aturan sebelum returnya dikunci
+    kunci = await _saga.claim("sales_returns", ret["id"], AKSI_PECAH, precondition={"status": ret["status"]}, actor=actor.get("name", ""),
+                              niat={"ctl": ctl_id, "pelaku": {k: actor.get(k) for k in ("id", "name", "role")}})
+    return await _niat.jalankan("sales_returns", kunci, _kerja_pecah)
+
+
+async def _kerja_pecah(ret: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
+    return await _pecah(ret, n["ctl"], n["pelaku"], False)
+
+
+async def lanjutkan(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    """Pelanjut pecah roll dan surat jalan potongan baik yang servernya mati di tengah."""
+    aksi = doc[_saga.LOCK]["action"]
+    return await _niat.teruskan("sales_returns", doc, aksi, _kerja_pecah if aksi == AKSI_PECAH else _terbitkan_sj)
+
+
+async def _rencanakan(ret: Dict[str, Any], e: Dict[str, Any], actor: Dict[str, Any], good_to_stock: bool) -> Dict[str, Any]:
+    """Roll masuk gudang bila perlu, dikunci, lalu rencana potongannya disimpan di returnya. → `split` berstatus `proses`."""
     plan = await _plan(ret, e, good_to_stock)
     # FIX-6 (D5) — roll yang sudah masuk KARANTINA RETUR (nilai nol) saat dipindai: karantina dibalik dulu supaya
     # pemecahan memakai jalur nilai yang sudah ada (`_intake` → Dr Persediaan / Cr HPP sebesar biaya roll).
-    from services import return_intake_service as _ri
     if (await _ri.reverse(ret, [e["roll_id"]], actor.get("name", ""), "Roll dipecah cutloss"))["reversed"]:
         plan = await _plan(ret, e, good_to_stock)
-    if plan["roll"].get("status") == "delivered":
-        await _intake(ret, e, plan["roll"])
-        plan = await _plan(ret, e, good_to_stock)
+    await _intake(ret, e, plan["roll"])
+    plan = await _plan(ret, e, good_to_stock)
     parent, pieces = plan["roll"], plan["pieces"]
     # FIX-10 — semua perubahan status potongan diperiksa tabel roll_state SEBELUM roll dikunci / jurnal ditulis.
     for i, pc in enumerate(pieces):
@@ -237,79 +271,102 @@ async def execute(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, Any],
         _rs.assert_allowed([parent.get("status") if i == 0 else st_pc], st_pc)
         if pc["treatment"] == "dispose":
             _rs.assert_allowed([st_pc], "damaged")
+        pc["roll_id"] = parent["id"] if i == 0 else _ri.id_tetap("roll", ret["id"], e["id"], i)
     # G1-I — PT mode adaptasi: mutasi potongan dibuang bertanda, jurnalnya tidak ada (dibaca sebelum roll dikunci)
     # Pecah dari nasib retur qc2 memakai keputusan nasibnya (`tanpa_jurnal` entri).
     tanpa = e["tanpa_jurnal"] if "tanpa_jurnal" in e else \
         await penyesuaian_tanpa_jurnal(parent.get("owner_entity_id") or ret.get("entity_id", ""))
     claim = await db.inventory_rolls.find_one_and_update(
-        {"id": parent["id"], "length_remaining": parent.get("length_remaining"), "cutloss_split_lock": {"$exists": False}},
-        {"$set": {"cutloss_split_lock": ctl_id}})
+        {"id": parent["id"], "length_remaining": parent.get("length_remaining"), "cutloss_split_lock": {"$in": [None, e["id"]]}},
+        {"$set": {"cutloss_split_lock": e["id"]}})
     if not claim:
         raise ValueError("Roll sedang diubah proses lain — muat ulang.")
-    entity, num, out = parent.get("owner_entity_id") or ret.get("entity_id", ""), ret.get("number", ""), []
-    basis = {"w": float(parent.get("weight_kg") or 0), "len": float(parent.get("length_remaining") or 0)}
-    who, now = actor.get("name", ""), now_iso()
-    for i, pc in enumerate(pieces):
-        status = _piece_status(pc)
-        # RQC-T8 — potongan qc2 yang masuk stok: field & jejak grade pelepasan karantina
-        rel = _release_fields(parent, pc, who, now) if good_to_stock and status == "available" else {}
-        gh = _grade_entry(parent, pc, num, who) if rel else None
-        if i == 0:
-            # FIX-10 — CAS status induk seperti dibaca + kunci pecah milik operasi ini (dulu `{id}` saja).
-            if not await _rs.transition(
-                    parent["id"], status, from_=parent.get("status"), actor=actor.get("name", ""), action="cutloss_split",
-                    reason=f"cutloss retur {num} dipecah — potongan {pc.get('kind') or pc['treatment']}",
-                    ref={"type": "sales_return", "id": ret["id"], "no": num}, extra_filter={"cutloss_split_lock": ctl_id},
-                    extra_set={"length_remaining": pc["qty"], "length": pc["qty"], "grade": pc["grade"],
-                               "cutloss_piece": _child(parent, pc, ret, status)["cutloss_piece"], **rel},
-                    unset=["cutloss_split_lock"], push={"grade_history": gh} if gh else None,
-                    rebuild=False):   # saldo segmen di bawah
-                raise ValueError("Roll sedang diubah proses lain — muat ulang.")
-            doc = {**parent, "length_remaining": pc["qty"], "status": status, "grade": pc["grade"]}
-        else:
-            child = {**_child(parent, pc, ret, status), **rel}
-            if gh:
-                child["grade_history"] = list(parent.get("grade_history") or []) + [gh]
-            doc = await insert_child_roll(child, parent, basis)
-        pc.update(roll_id=doc["id"], roll_no=doc.get("roll_no", ""), status=status)
-        lbl = f"Cutloss {num} · {doc.get('roll_no', '')}"
-        if pc["treatment"] == "dispose" and pc["value"] > 0 and not good_to_stock:   # qc2: `post_split_values`
-            je = await _post(("retur.cutloss_dibuang", "persediaan.persediaan"), pc["value"], f"{ctl_id}:{doc['id']}:dispose",
-                             entity, f"Potongan cacat dibuang · {lbl}", tanpa)
-            pc["journal_entry_number"] = je.get("number", "")
-        if pc["treatment"] == "dispose":
-            await _rs.transition(doc["id"], "damaged", from_=status, actor=actor.get("name", ""), action="cutloss_dispose",
-                                 reason=f"potongan cacat cutloss dibuang (retur {num})",
-                                 ref={"type": "sales_return", "id": ret["id"], "no": num},
-                                 extra_set={"length_remaining": 0, "disposed_qty": pc["qty"], "disposed_at": now_iso(),
-                                            "writeoff_amount": pc["value"]}, rebuild=False)   # saldo di bawah
-            pc["status"] = "damaged"
-            await db.inventory_movements.insert_one({
-                "id": new_id("mov"), "product_id": parent["product_id"], "warehouse_id": parent.get("warehouse_id", ""),
-                "owner_entity_id": entity, "type": "return_disposal", "movement_type": "return_disposal", "direction": "out",
-                "quantity": pc["qty"], "unit": pc["unit"], "roll_id": doc["id"], "qty_rolls": 1, "ref_type": "sales_return",
-                "ref_id": ret["id"], "source_document": ret["id"], "timestamp": now_iso(),
-                "notes": f"Potongan cacat cutloss dibuang (retur {num})", **({"adaptasi": True} if tanpa else {})})
-        if pc["treatment"] == "bs" and pc["value"] > 0 and not good_to_stock and \
-                await gl_service.account_for("retur.cutloss_bs", entity) != await gl_service.account_for("persediaan.persediaan", entity):
-            je = await _post(("retur.cutloss_bs", "persediaan.persediaan"), pc["value"], f"{ctl_id}:{doc['id']}:bs",
-                             entity, f"Reklas potongan BS · {lbl}", tanpa)
-            pc["journal_entry_number"] = je.get("number", "")
-        out.append(pc)
-    await db.inventory_rolls.update_one({"id": parent["id"]}, {"$unset": {"cutloss_split_lock": ""}})
-    await rebuild_balance(parent["product_id"], parent.get("warehouse_id", ""), entity)
-    split = {"status": "done", "pieces": out, "summary": plan["summary"], "by": actor.get("name", ""), "at": now_iso(),
-             "tanpa_jurnal": tanpa}
+    split = {"status": "proses", "pieces": pieces, "summary": plan["summary"], "by": actor.get("name", ""), "at": now_iso(),
+             "tanpa_jurnal": tanpa, "induk": {k: v for k, v in parent.items() if k != "cutloss_split_lock"}}
     if good_to_stock:   # RQC-T8 — potongan baik sudah masuk stok (tanpa Surat Jalan kirim balik)
         split.update(good_to_stock=True, source="qc2")
+    await _simpan_pecah(ret, e["id"], split)
+    return split
+
+
+async def _simpan_pecah(ret: Dict[str, Any], ctl_id: str, split: Dict[str, Any]) -> None:
     await db.sales_returns.update_one({"id": ret["id"], "cutloss.id": ctl_id},
                                       {"$set": {"cutloss.$.split": split, "updated_at": now_iso()}})
+
+
+async def _potongan(ret: Dict[str, Any], ctl_id: str, split: Dict[str, Any], i: int, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Satu potongan: rollnya (induk dipendekkan atau roll anak lahir), yang dibuang keluar stok, dan jurnalnya. Aman diulang."""
+    parent, pc, num, tanpa = split["induk"], split["pieces"][i], ret.get("number", ""), split["tanpa_jurnal"]
+    entity, who = parent.get("owner_entity_id") or ret.get("entity_id", ""), actor.get("name", "")
+    gts, status = bool(split.get("good_to_stock")), _piece_status(pc)
+    # RQC-T8 — potongan qc2 yang masuk stok: field & jejak grade pelepasan karantina
+    rel = _release_fields(parent, pc, who, split["at"]) if gts and status == "available" else {}
+    gh = _grade_entry(parent, pc, num, who) if rel else None
+    ref = {"type": "sales_return", "id": ret["id"], "no": num}
+    child = {**_child(parent, pc, ret, status, ctl_id), **rel}
+    if i == 0:
+        kini = await db.inventory_rolls.find_one({"id": parent["id"]}, {"_id": 0}) or {}
+        # FIX-10 — CAS status induk seperti dibaca + kunci pecah milik operasi ini (dulu `{id}` saja).
+        if (kini.get("cutloss_piece") or {}).get("ctl_id") != ctl_id and not await _rs.transition(
+                parent["id"], status, from_=parent.get("status"), actor=who, action="cutloss_split",
+                reason=f"cutloss retur {num} dipecah — potongan {pc.get('kind') or pc['treatment']}", ref=ref,
+                extra_filter={"cutloss_split_lock": ctl_id},
+                extra_set={"length_remaining": pc["qty"], "length": pc["qty"], "grade": pc["grade"],
+                           "cutloss_piece": child["cutloss_piece"], **rel},
+                push={"grade_history": gh} if gh else None, rebuild=False):   # saldo segmen di bawah
+            raise ValueError("Roll sedang diubah proses lain — muat ulang.")
+        doc = {**parent, "length_remaining": pc["qty"], "status": status, "grade": pc["grade"]}
+    else:
+        if gh:
+            child["grade_history"] = list(parent.get("grade_history") or []) + [gh]
+        doc = await lahirkan_potongan(child, dict(parent), {"w": float(parent.get("weight_kg") or 0),
+                                                      "len": float(parent.get("length_remaining") or 0)})
+    pc.update(roll_no=doc.get("roll_no", ""), status=status)
+    lbl = f"Cutloss {num} · {doc.get('roll_no', '')}"
+    if pc["treatment"] == "dispose":
+        if pc["value"] > 0 and not gts:   # qc2: `post_split_values`
+            je = await _post_once(("retur.cutloss_dibuang", "persediaan.persediaan"), pc["value"], f"{ctl_id}:{doc['id']}:dispose",
+                                  entity, f"Potongan cacat dibuang · {lbl}", tanpa)
+            pc["journal_entry_number"] = je.get("number", "")
+        await _rs.transition(doc["id"], "damaged", from_=status, actor=who, action="cutloss_dispose",
+                             reason=f"potongan cacat cutloss dibuang (retur {num})", ref=ref,
+                             extra_filter={"cutloss_piece.ctl_id": ctl_id},
+                             extra_set={"length_remaining": 0, "disposed_qty": pc["qty"], "disposed_at": now_iso(),
+                                        "writeoff_amount": pc["value"]}, rebuild=False)   # saldo di bawah
+        pc["status"] = "damaged"
+        await _catat_mutasi({
+            "product_id": parent["product_id"], "warehouse_id": parent.get("warehouse_id", ""),
+            "owner_entity_id": entity, "type": "return_disposal", "movement_type": "return_disposal", "direction": "out",
+            "quantity": pc["qty"], "unit": pc["unit"], "roll_id": doc["id"], "qty_rolls": 1, "ref_type": "sales_return",
+            "ref_id": ret["id"], "source_document": ret["id"], "timestamp": now_iso(),
+            "notes": f"Potongan cacat cutloss dibuang (retur {num})", **({"adaptasi": True} if tanpa else {})},
+            (ctl_id, doc["id"], "dibuang"))
+    if pc["treatment"] == "bs" and pc["value"] > 0 and not gts and \
+            await gl_service.account_for("retur.cutloss_bs", entity) != await gl_service.account_for("persediaan.persediaan", entity):
+        je = await _post_once(("retur.cutloss_bs", "persediaan.persediaan"), pc["value"], f"{ctl_id}:{doc['id']}:bs",
+                              entity, f"Reklas potongan BS · {lbl}", tanpa)
+        pc["journal_entry_number"] = je.get("number", "")
+    return pc
+
+
+async def _pecah(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, Any], good_to_stock: bool) -> Dict[str, Any]:
+    ret = await db.sales_returns.find_one({"id": ret["id"]}, {"_id": 0}) or ret
+    e = _entry(ret, ctl_id)
+    split = dict(e.get("split") or {}) or await _rencanakan(ret, e, actor, good_to_stock)
+    if split["status"] != "done":
+        parent = split["induk"]
+        out = [await _potongan(ret, ctl_id, split, i, actor) for i in range(len(split["pieces"]))]
+        await db.inventory_rolls.update_one({"id": parent["id"], "cutloss_split_lock": ctl_id}, {"$unset": {"cutloss_split_lock": ""}})
+        await rebuild_balance(parent["product_id"], parent.get("warehouse_id", ""),
+                              parent.get("owner_entity_id") or ret.get("entity_id", ""))
+        split = {**{k: v for k, v in split.items() if k != "induk"}, "status": "done", "pieces": out}
+        await _simpan_pecah(ret, ctl_id, split)
     # KODE Task 7 (P-13) — potongan yang MASUK STOK (`available`: BS & potongan baik qc2) ber-grade lain dari grade kode
     # produknya pindah ke varian grade-nya (mode kait). Potongan baik yang ditahan untuk SJ kirim balik ke customer
     # (`hold`) dan potongan dibuang tidak dipindah — saringan sama dengan pengarahan (`return_qc2_nasib._route`).
     from services import grade_variant_service as _gvs
-    await _gvs.selaraskan_roll([pc["roll_id"] for pc in out if pc.get("roll_id") and pc.get("status") == "available"],
-                               actor=actor, reason=f"Pecah cutloss retur {num}", source="quarantine_release")
+    await _gvs.selaraskan_roll([pc["roll_id"] for pc in split["pieces"] if pc.get("roll_id") and pc.get("status") == "available"],
+                               actor=actor, reason=f"Pecah cutloss retur {ret.get('number', '')}", source="quarantine_release")
     if good_to_stock:   # RQC-T8 — nilai potongan SESUDAH semua potongan tertulis (bisa diulang bila gagal)
         return await post_split_values(ret, ctl_id, actor)
     return split
@@ -377,14 +434,34 @@ async def create_return_sj(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, An
     good = [p for p in split.get("pieces", []) if p["kind"] == "good"]
     if not good:
         raise ValueError("Tidak ada potongan baik untuk dikirim balik.")
+    kunci = await _saga.claim("sales_returns", ret["id"], AKSI_SJ, precondition={"status": ret["status"]}, actor=actor.get("name", ""),
+                              niat={"ctl": ctl_id, "waktu": now_iso(), "sj": new_id("shp"),
+                                    "pelaku": {k: actor.get(k) for k in ("id", "name", "role")}})
+    return await _niat.jalankan("sales_returns", kunci, _terbitkan_sj)
+
+
+async def _terbitkan_sj(ret: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
+    """Langkah surat jalan potongan baik di bawah kunci returnya; tiap langkah aman diulang."""
     from services.alamat_cetak import potret_kiriman
     from services.shipment_service import _next_shipment_no, catat_kirim_balik
-    entity = ret.get("entity_id", "")
+    ctl_id, actor, waktu = n["ctl"], n["pelaku"], n["waktu"]
+    e = _entry(ret, ctl_id)
+    split = e["split"]
+    if split.get("shipment_no") and split.get("shipment_id") != n["sj"]:   # terbit lebih dulu lewat permintaan lain
+        raise _niat.belum_berubah(ValueError(f"Surat Jalan sudah dibuat: {split['shipment_no']}"))
+    good, entity = [p for p in split["pieces"] if p["kind"] == "good"], ret.get("entity_id", "")
     orig = await _orig_shipment(ret, e["roll_id"])
-    no = await _next_shipment_no(entity)
+    if not (ret[_saga.LOCK].get("langkah") or {}).get("nomor"):
+        siap = await db.inventory_rolls.count_documents({"id": {"$in": [p["roll_id"] for p in good]}, "status": "hold"})
+        if siap != len(good):
+            raise _niat.belum_berubah(ValueError("Potongan baiknya tidak lagi menunggu kirim balik. Muat ulang."))
+        await _saga.catat("sales_returns", ret, nomor=await _next_shipment_no(entity))
+    no = ret[_saga.LOCK]["langkah"]["nomor"]
     rolls, total_val = [], 0.0
     for p in good:
-        r = await _rs.transition(p["roll_id"], "delivered", from_="hold", actor=actor.get("name", ""),
+        kini = await db.inventory_rolls.find_one({"id": p["roll_id"]}, {"_id": 0}) or {}
+        r = kini if _rs.sudah(kini, "cutloss_return_sj", ret["id"], waktu) else \
+            await _rs.transition(p["roll_id"], "delivered", from_="hold", actor=actor.get("name", ""),
                                  action="cutloss_return_sj", reason=f"potongan baik cutloss dikirim balik — SJ {no}",
                                  ref={"type": "sales_return", "id": ret["id"], "no": ret.get("number", "")},
                                  extra_set={"delivered_at": now_iso()}, rebuild=False,
@@ -393,24 +470,25 @@ async def create_return_sj(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, An
             raise ValueError(f"Roll {p.get('roll_no')} tidak lagi menunggu kirim balik.")
         rolls.append({"roll_id": r["id"], "roll_no": r.get("roll_no", ""), "qty": p["qty"], "unit": p["unit"]})
         total_val += p["value"]
-        await db.inventory_movements.insert_one({
-            "id": new_id("mov"), "product_id": r["product_id"], "warehouse_id": r.get("warehouse_id", ""),
+        await _catat_mutasi({
+            "product_id": r["product_id"], "warehouse_id": r.get("warehouse_id", ""),
             "owner_entity_id": r.get("owner_entity_id", ""), "type": "cutloss_return_customer",
             "movement_type": "cutloss_return_customer", "direction": "out", "quantity": p["qty"], "unit": p["unit"],
             "roll_id": r["id"], "qty_rolls": 1, "ref_type": "sales_return", "ref_id": ret["id"], "source_document": no,
-            "timestamp": now_iso(), "notes": f"Potongan baik cutloss dikirim balik (retur {ret.get('number', '')})"})
+            "timestamp": now_iso(), "notes": f"Potongan baik cutloss dikirim balik (retur {ret.get('number', '')})"},
+            (ctl_id, r["id"], "kirim_balik"))
         await rebuild_balance(r["product_id"], r.get("warehouse_id", ""), r.get("owner_entity_id", ""))
     if total_val > 0:
-        await _post(("persediaan.hpp", "persediaan.persediaan"), round(total_val, 2), f"{ctl_id}:sj", entity,
-                    f"Potongan baik cutloss dikirim balik · {no}")
-    doc = {"id": new_id("shp"), "shipment_no": no, "kind": "cutloss_return", "entity_id": entity, "order_id": "",
+        await _post_once(("persediaan.hpp", "persediaan.persediaan"), round(total_val, 2), f"{ctl_id}:sj", entity,
+                         f"Potongan baik cutloss dikirim balik · {no}", False)
+    doc = {"id": n["sj"], "shipment_no": no, "kind": "cutloss_return", "entity_id": entity, "order_id": "",
            "ref_order_id": ret.get("order_id", ""), "ref_order_number": ret.get("order_number", ""),
            "ref_shipment_id": orig.get("id", ""), "ref_shipment_no": orig.get("shipment_no", ""),
            "return_id": ret["id"], "return_number": ret.get("number", ""), "customer_id": ret.get("customer_id", ""),
            "customer_name": ret.get("customer_name", ""), "rolls": rolls, "quantity": round(sum(x["qty"] for x in rolls), 2),
            "ship_to": await potret_kiriman(ret.get("order_id", ""), ret.get("customer_id", "")),
-           "status": "dispatched", "created_by": actor.get("name", ""), "created_at": now_iso(), "logistics_id": ""}
-    await db.shipments.insert_one(dict(doc))
+           "status": "dispatched", "created_by": actor.get("name", ""), "created_at": waktu, "logistics_id": ""}
+    await db.shipments.update_one({"id": doc["id"]}, {"$setOnInsert": doc}, upsert=True)
     await catat_dibuat("shipments", doc, actor)
     await catat_kirim_balik(doc, "potongan baik")
     await db.sales_returns.update_one({"id": ret["id"], "cutloss.id": ctl_id}, {"$set": {

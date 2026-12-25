@@ -243,6 +243,13 @@ async def rebuild_segments(segs: Iterable[Tuple[str, str, str]]) -> int:
     return n
 
 
+def sudah(roll: Optional[Dict[str, Any]], action: str, ref_id: str, sejak: str) -> bool:
+    """G7-T2 — perpindahan `action` untuk dokumen `ref_id` sudah tertulis oleh perbuatan yang dimulai `sejak`. Dibaca pelanjut
+    sesudah server mati: jejaknya ditulis bersama perpindahannya, jadi langkah ini tidak pernah jalan dua kali."""
+    return any(h.get("action") == action and h.get("ref_id") == ref_id and str(h.get(sh.TIME_KEY) or "") >= sejak
+               for h in (roll or {}).get("status_history") or [])
+
+
 def _update(to: str, extra: Dict[str, Any], entry: Optional[Dict[str, Any]], unset: Optional[Iterable[str]],
             push: Optional[Dict[str, Any]], pipeline: Optional[List[Dict[str, Any]]]) -> Any:
     now = now_iso()
