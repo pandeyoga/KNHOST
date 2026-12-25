@@ -13,7 +13,7 @@ import pytest
 from core_utils import now_iso
 
 _g7t = importlib.import_module("tests_mem.test_GB_G7T_titik_mati")
-mesin = _g7t.mesin
+mesin, mesin_mati = _g7t.mesin, _g7t.mesin_mati
 pytestmark = pytest.mark.anyio
 KSC, BANK = "ent_ksc", "rek_g7rb"
 
@@ -119,7 +119,7 @@ async def test_setujui_retur_per_jumlah(klien, kepala_admin, db, mesin):
     await _jalankan(db, klien, kepala_admin, mesin, lambda: _benih(db, ret={"qty": 70.0}), _jalur("approve"))
 
 
-async def test_setujui_saat_stok_kurang_tidak_mengubah_apa_pun(klien, kepala_admin, db, mesin):
+async def test_setujui_saat_stok_kurang_tidak_mengubah_apa_pun(klien, kepala_admin, db, mesin_mati):
     """Dua baris, 70 lalu 60, ada 100: baris pertama sempat memotong roll kedua, baris kedua kurang. Ditolak, dan semua roll kembali
     seperti semula, termasuk bila mati selagi mengurungkannya."""
     from services import niat
@@ -131,24 +131,24 @@ async def test_setujui_saat_stok_kurang_tidak_mengubah_apa_pun(klien, kepala_adm
         return c
     c = await benih()
     awal = await _lihat(db, c)
-    mesin.update(aktif=True, n=0, k=0)
+    mesin_mati.update(aktif=True, n=0, k=0)
     r = await klien.post(f"/api/purchase-returns/{c['ret']}/approve", headers=kepala_admin, json={})
-    mesin.update(aktif=False)
+    mesin_mati.update(aktif=False)
     assert r.status_code == 400 and await _lihat(db, c) == awal, r.text
     rusak = []
-    for k in range(1, mesin["n"] + 1):
+    for k in range(1, mesin_mati["n"] + 1):
         c = await benih()
-        mesin.update(aktif=True, n=0, k=k)
+        mesin_mati.update(aktif=True, n=0, k=k)
         try:
             await klien.post(f"/api/purchase-returns/{c['ret']}/approve", headers=kepala_admin, json={})
         except BaseException:  # noqa: BLE001 — proses mati
             pass
-        mesin.update(aktif=False)
+        mesin_mati.update(aktif=False)
         await _g7t._tuakan(db)
         await niat.sapu()
         if (kini := await _lihat(db, c)) != awal:
             rusak.append((k, kini))
-    assert not rusak, f"{len(rusak)} dari {mesin['n']}; awal={awal}\n" + "\n".join(map(str, rusak))
+    assert not rusak, f"{len(rusak)} dari {mesin_mati['n']}; awal={awal}\n" + "\n".join(map(str, rusak))
 
 
 async def test_pemasok_menerima_dan_mengembalikan_uang(klien, kepala_admin, db, mesin):

@@ -70,6 +70,8 @@ async def roll_rows(ret: Dict[str, Any]) -> List[Dict[str, Any]]:
     for c in ret.get("cutloss") or []:
         if c.get("roll_id"):
             cut_by_roll.setdefault(c["roll_id"], []).append(c)
+    # G7-T2 (M2) — retur dua tahap tetap `approved` sesudah QC Rancamalang; selesainya QC dibaca per roll
+    selesai_qc = await qflow.qc_done_rolls(ret, db) if qflow.is_qc2(ret) else frozenset()
     rows: List[Dict[str, Any]] = []
     for i, it in enumerate(ret.get("items") or []):
         insp = it.get("inspection") or {}
@@ -97,7 +99,7 @@ async def roll_rows(ret: Dict[str, Any]) -> List[Dict[str, Any]]:
                         "Nominal diskon barang ini belum diputus Finance." if not disc_line else
                         "Diskon barang ini sudah dipakai di penyelesaian sebelumnya." if (disc_line or {}).get("used_by") else
                         "Sebelum QC hanya diskon dari foto/video (bukti terlampir di keputusan Finance)."
-                        if status == "approved" and not (disc_line or {}).get("evidence_ids") else "")
+                        if status == "approved" and rid not in selesai_qc and not (disc_line or {}).get("evidence_ids") else "")
             opts = []
             for v, why in (("refund", stock_why), ("store_credit", stock_why),
                            ("exchange", stock_why or ("" if exchange_ok else "Kebijakan retur tidak mengizinkan tukar barang.")),

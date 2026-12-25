@@ -16,7 +16,7 @@ from test_GB_G1H_tutup_sisa import _batal, _dua, _od, _pesanan_khusus, _baris  #
 _g7t = importlib.import_module("tests_mem.test_GB_G7T_titik_mati")
 _da = importlib.import_module("tests_mem.test_GB_G6-B_dua_arah")
 _g7t.ABAIKAN.add("order_work_locks")
-mesin, dunia, _larik = _g7t.mesin, _da.dunia, getattr(_da, "_larik", None) or importlib.import_module("tests_mem.test_GB_G6-B_retur_koreksi")._larik
+mesin_mati, dunia, _larik = _g7t.mesin_mati, _da.dunia, getattr(_da, "_larik", None) or importlib.import_module("tests_mem.test_GB_G6-B_retur_koreksi")._larik
 KSC = "ent_ksc"
 pytestmark = pytest.mark.anyio
 LUNAS = 11_100_000
@@ -53,7 +53,7 @@ async def _keadaan(db, k) -> dict:
 
 
 @pytest.mark.parametrize("ambil_sisa", [60.0, 0.0], ids=["sisanya sudah diambil", "sisanya masih di rak"])
-async def test_mati_di_tiap_titik_lalu_diteruskan(klien, db, siap, monkeypatch, mesin, ambil_sisa):
+async def test_mati_di_tiap_titik_lalu_diteruskan(klien, db, siap, monkeypatch, mesin_mati, ambil_sisa):
     """Lunas di muka 100 m, 40 m terkirim: kelebihan Rp 6,66 jt jadi titipan, roll sisa bebas, permintaannya tercatat disetujui."""
     from services import niat
 
@@ -68,22 +68,22 @@ async def test_mati_di_tiap_titik_lalu_diteruskan(klien, db, siap, monkeypatch, 
                                   json={"decision": "approve", "note": "ok"})
     k = await siapkan()
     belum = await _keadaan(db, k)
-    st, teks = await _jalankan(mesin, setujui(k))
+    st, teks = await _jalankan(mesin_mati, setujui(k))
     assert st == 200, teks
-    utuh, banyak = await _keadaan(db, k), mesin["n"]
+    utuh, banyak = await _keadaan(db, k), mesin_mati["n"]
     assert utuh["pesanan"][0] == "shipped" and utuh["titipan"] == 6_660_000 and banyak >= 10
     assert utuh["roll"][1] == ("available", False, None if ambil_sisa else "bin_a", "bin_a" if ambil_sisa else None)
     rusak = []
     for n in range(1, banyak + 1):
         k = await siapkan()
-        await _jalankan(mesin, setujui(k), n)
+        await _jalankan(mesin_mati, setujui(k), n)
         await _g7t._tuakan(db)
         lama = (await _so(db, k["so"])).get("cancel_request") or {}
         if lama.get("deciding"):
             await db.sales_orders.update_one({"id": k["so"]["id"]}, {"$set": {"cancel_request.deciding.at": niat.batas_basi(60)}})
         ringkas = await niat.sapu()
         sesudah = await _keadaan(db, k)
-        st, teks = await _jalankan(mesin, setujui(k))   # orangnya menekan lagi
+        st, teks = await _jalankan(mesin_mati, setujui(k))   # orangnya menekan lagi
         akhir = await _keadaan(db, k)
         if sesudah not in (utuh, belum) or akhir != utuh or st != (200 if sesudah != utuh else 409):
             rusak.append((n, {f: (sesudah[f], akhir[f], utuh[f]) for f in utuh if not sesudah[f] == akhir[f] == utuh[f]}, st, teks[:140], ringkas["sisa"]))
@@ -171,12 +171,12 @@ async def _tanpa_mati(t):
     return pytest.approx(sebelum, abs=0.05), pytest.approx(cs["grand_total_before"] - cs["grand_total_after"], abs=0.05)
 
 
-async def test_belum_menulis_apa_pun_lalu_ditolak_aturan(klien, db, siap, monkeypatch, mesin):
+async def test_belum_menulis_apa_pun_lalu_ditolak_aturan(klien, db, siap, monkeypatch, mesin_mati):
     """Diteruskan ketika sudah tidak boleh (faktur terbit di sela itu): kuncinya lepas, pesanannya utuh, bukan macet."""
     from services import niat
     k = await _kirim_sebagian(klien, db, siap, monkeypatch)
     for n in range(1, 40):
-        await _jalankan(mesin, lambda: _tutup(klien, siap["hs"], k["so"]), n)
+        await _jalankan(mesin_mati, lambda: _tutup(klien, siap["hs"], k["so"]), n)
         if "saga_lock" in await db.sales_orders.find_one({"id": k["so"]["id"]}):
             break
     await db.tax_invoices.insert_one({"id": f"fkt_{k['so']['id']}", "number": "FKT-UJI", "order_id": k["so"]["id"], "entity_id": KSC,

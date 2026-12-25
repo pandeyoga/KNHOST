@@ -424,6 +424,7 @@ async def _tuntaskan_finalisasi(ret: Dict[str, Any], n: Dict[str, Any]) -> None:
             await rebuild_balance(pid, wid, eid)
         await hak_roll.sesudah_fakta({"product_id": e["product_id"], "owner_entity_id": entity_id} for e in effects
                                      if e["prev_status"] == "available")
+        await _lepas_sisa(ret)
         # PK-27 (IV-06) — nilai buku roll yang keluar (potret, ditulis sekali bersama `stock_adjusted`, `02` D3);
         # panggilan ulang (stok sudah disesuaikan) memakai nilai tersimpan.
         book = {"book_value": from_cents(sum(e["value_sen"] for e in effects)),
@@ -535,6 +536,30 @@ async def _tuntaskan_finalisasi(ret: Dict[str, Any], n: Dict[str, Any]) -> None:
             import logging
             logging.getLogger("cash.refund").exception(
                 "Gagal catat kas refund retur beli %s: %s", return_id, e)
+
+
+async def _lepas_sisa(ret: Dict[str, Any]) -> None:
+    """G7-T2 — sisa roll yang hanya sebagian diretur: kunci karantinanya selama retur berjalan (`_tuntaskan_kirim`) selesai bersama
+    returnya. Dulu sisanya tertinggal di karantina tanpa ada yang bisa membebaskannya."""
+    ditolak = {e.get("roll_id") for e in ret.get("supplier_rejected_rolls") or []}
+    await _rs.transition([r for it in ret.get("items") or [] for r in it.get("roll_ids") or [] if r not in ditolak],
+                         "available", from_="quarantine", action="purchase_return_leftover", actor="Sistem",
+                         reason=f"sisa roll yang tidak ikut diretur ({ret.get('number', '')})",
+                         ref={"type": "purchase_return", "id": ret["id"], "no": ret.get("number", "")},
+                         extra_filter={"supplier_return_ref.id": ret["id"]}, extra_set={"supplier_return_ref": None})
+
+
+def _status_asal(roll: Dict[str, Any], ret: Dict[str, Any], jenis: str = "") -> str:
+    """G7-T2 (B1) — status roll sebelum retur ini menyentuhnya. Kunci karantina selama retur berjalan bukan status asal; potongan
+    tidak mewarisi riwayat induknya, jadi dibaca dari kunci dan catatan yang disalin saat dipotong."""
+    jejak = [h["from"] for h in roll.get("status_history") or [] if h.get("ref_id") == ret["id"] and h.get("from")]
+    if jejak:
+        return jejak[0]
+    if (roll.get("supplier_return_ref") or {}).get("id") == ret["id"]:
+        return "available"
+    if roll.get("status") != RETURNED_STATUS:   # belum pernah keluar untuk retur ini
+        return roll.get("status") or "available"
+    return "quarantine" if jenis == "qc_reject_return" else roll.get("returned_from_status") or "available"
 
 
 async def _saldo_produk(ret: Dict[str, Any]) -> None:
@@ -825,14 +850,16 @@ async def _roll_back_to_stock(ret: Dict[str, Any], rid: str, warehouse_id: str, 
         return 0
     dari_wh = asal.get("gudang") or roll.get("warehouse_id")
     dest_wh = warehouse_id or dari_wh
-    upd = {"status": "available", "warehouse_id": dest_wh, "supplier_return_ref": None, "updated_at": now}
+    # G7-T2 (B1) — yang belum diperiksa QC kedatangan menunggu QC lagi, kecuali gudang menilai mutunya saat barang kembali
+    ke = "quarantine" if roll.get("qc_task_id") and not new_grade and _status_asal(roll, ret) == "quarantine" else "available"
+    upd = {"status": ke, "warehouse_id": dest_wh, "supplier_return_ref": None, "updated_at": now}
     regraded = 0
     if new_grade and new_grade != (asal.get("mutu") or "A"):
         upd["regraded_from"] = asal.get("mutu") or "A"
         regraded = 1
     # FIX-10 — CAS status seperti dibaca (dulu `{id}` saja) + jejak status roll; saldo oleh pemanggil (segments).
     if not _rs.sudah(roll, "purchase_return_goods_back", ret["id"], sejak) and not await _rs.transition(
-                                rid, "available", from_=roll.get("status") or "", action="purchase_return_goods_back",
+                                rid, ke, from_=roll.get("status") or "", action="purchase_return_goods_back",
                                 reason=f"{label} {ret.get('number', '')}".strip(),
                                 ref={"type": "purchase_return", "id": ret["id"], "no": ret.get("number", "")},
                                 extra_set={k: v for k, v in upd.items() if k not in ("status", "updated_at")},
@@ -1403,23 +1430,25 @@ async def _tuntaskan_batal(terkunci: Dict[str, Any], n: Dict[str, Any]) -> Dict[
         if not roll:
             continue
         qty = abs(round(float(m.get("quantity", 0) or 0), 2))
-        if _rs.sudah(roll, "purchase_return_reverse", return_id, sejak):
-            pass   # sudah kembali sebelum server mati; mutasi dan saldonya dilengkapi di bawah
-        elif roll.get("status") == RETURNED_STATUS:
-            # dikonsumsi PENUH → kembalikan status ASAL (length masih utuh). FIX-3b (PRT-05) — barang tolak QC kembali
-            # ke KARANTINA (menunggu keputusan QC lagi), bukan langsung tersedia dijual. CAS status.
-            back_to = "quarantine" if (m.get("movement_type") == "qc_reject_return") else "available"
-            await _rs.transition(rid, back_to, from_=RETURNED_STATUS, actor=actor, action="purchase_return_reverse",
+        kembali = _rs.sudah(roll, "purchase_return_reverse", return_id, sejak)   # sebelum server mati; mutasi dan saldonya dilengkapi di bawah
+        if not kembali and roll.get("status") == RETURNED_STATUS:
+            kembali = True
+            # dikonsumsi PENUH → kembalikan status ASAL (length masih utuh): yang belum diperiksa QC atau ditolak QC (FIX-3b
+            # PRT-05) kembali ke KARANTINA, bukan langsung tersedia dijual. CAS status.
+            await _rs.transition(rid, _status_asal(roll, ret, m.get("movement_type")), from_=RETURNED_STATUS, actor=actor, action="purchase_return_reverse",
                                  reason=f"retur beli {ret.get('number', '')} dibatalkan — barang kembali ke stok"
                                         + (f": {reason}" if reason else ""),
                                  ref={"type": "purchase_return", "id": return_id, "no": ret.get("number", "")},
-                                 extra_set={"returned_ref": None, "unreturned_at": now, "unreturned_by": actor},
+                                 extra_set={"returned_ref": None, "supplier_return_ref": None, "unreturned_at": now, "unreturned_by": actor},
                                  rebuild=False)   # saldo dibangun ulang di bawah (combos)
-        else:
+        elif not kembali:
             # dikonsumsi PARSIAL (length dikurangi) → tambahkan kembali length.
             await db.inventory_rolls.update_one({"id": rid, "retur_dibatalkan": {"$ne": m["id"]}}, {
                 "$inc": {"length_remaining": qty, "length_initial": qty}, "$push": {"retur_dibatalkan": m["id"]},
                 "$set": {"updated_at": now}})
+        if kembali:
+            from services.roll_hold_service import selaraskan
+            await selaraskan(rid)   # yang kembali ke karantina tetapi ditahan MD Quality selagi di pemasok tetap ditahan
         await catat_mutasi({
             "product_id": roll.get("product_id", ""),
             "warehouse_id": roll.get("warehouse_id", ""),
