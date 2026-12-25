@@ -55,24 +55,24 @@ export default function ReturnManifestModal({ open, manifestId, currentUser, onC
   const draft = m?.status === "draft";
   const jalan = m && ["dispatched", "partially_arrived"].includes(m.status);
   const third = m?.mode === "third_party";
-  const fld = "block text-[10.5px] font-semibold uppercase tracking-wide text-[#6B6B73]";
+  const fld = "block text-fs-12 font-semibold text-kn-text-2";
   return (
     <FormModal open={open} onClose={onClose} size="lg" icon={Truck} testId="krt-modal"
       title={m ? `Kiriman ${m.number}` : "Kiriman baru ke Rancamalang"}
       subtitle={m ? `${m.origin?.kind === "gudang" ? `Gudang ${m.origin.warehouse_name || ""}` : "Toko / pemegang barang"} → ${m.destination_warehouse_name || "gudang tujuan"} · ${m.mode_label || ""}` : "Satu roll hanya boleh ada di satu kiriman terbuka."}>
       {!manifestId && <ReturnManifestCreate busy={busy} error={err} onSubmit={buat} />}
-      {manifestId && !m && (err ? <p className="text-[12px] text-[#A8221A]" role="alert" data-testid="krt-error">{err}</p> : <p className="text-[12px] text-muted">Memuat…</p>)}
+      {manifestId && !m && (err ? <p className="text-fs-12 text-kn-danger-text" role="alert" data-testid="krt-error">{err}</p> : <p className="text-fs-12 text-muted">Memuat…</p>)}
       {m && (
         <div className="space-y-3" data-testid="krt-detail">
-          <div className="flex flex-wrap items-center gap-2 text-[12px]">
+          <div className="flex flex-wrap items-center gap-2 text-fs-12">
             <span className={`status-pill ${MANIFEST_STATUS_TONE[m.status] || "pill-muted"}`} data-testid="krt-status">{MANIFEST_STATUS_LABEL[m.status] || m.status}</span>
             {third && m.carrier && <span>Ekspedisi {m.carrier}{m.tracking_no ? ` · resi ${m.tracking_no}` : ""}</span>}
             {!third && m.driver && <span>Sopir {m.driver}{m.vehicle ? ` · ${m.vehicle}` : ""}</span>}
           </div>
-          {err && <p className="rounded-md bg-[#FDECEA] px-3 py-2 text-[12px] text-[#A8221A]" role="alert" data-testid="krt-error">{err}</p>}
+          {err && <p className="rounded-md bg-kn-danger-soft px-3 py-2 text-fs-12 text-kn-danger-text" role="alert" data-testid="krt-error">{err}</p>}
           {(draft || jalan) && (
             <div data-testid={draft ? "krt-scan-add" : "krt-scan-receive"}>
-              <p className="mb-1 text-[11.5px] font-semibold">{draft ? "Pindai roll yang masuk kiriman" : `Pindai roll yang tiba di ${m.destination_warehouse_name || "Rancamalang"}`}</p>
+              <p className="mb-1 text-fs-12 font-semibold">{draft ? "Pindai roll yang masuk kiriman" : `Pindai roll yang tiba di ${m.destination_warehouse_name || "Rancamalang"}`}</p>
               <QrCameraScan testId="krt-scan" disabled={busy} onCode={pindai} />
             </div>
           )}

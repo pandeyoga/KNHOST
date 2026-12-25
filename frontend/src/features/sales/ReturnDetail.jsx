@@ -289,7 +289,7 @@ export default function ReturnDetail({
       {fullView && (
         <DocumentActionsBar docType="sales_return" sourceId={ret.id} entityId={ret.entity_id}
           number={ret.number} label="Nota Retur Jual" esignable={false} currentUser={currentUser}
-          className="mb-3 rounded-lg border border-[#EDEEF1] bg-[#FAFBFC] px-2.5 py-2" />
+          className="mb-3 rounded-lg border border-kn-divider bg-kn-neutral-soft px-2.5 py-2" />
       )}
 
       {/* UI/UX 2026-06 — SEDANG DI MANA dokumen ini & APA langkah berikutnya (23 Okt: 5 langkah, dibaca dari data). */}
@@ -347,7 +347,7 @@ export default function ReturnDetail({
                         testId={`attachment-thumb-${att.id}`} />
                       <button type="button" className="link-button" onClick={() => setAttOpen(viewable.indexOf(att))}>{att.filename}</button>
                     </>) : <><Paperclip size={11} /><span>{att.filename}</span></>}
-                    {att.roll_id && <span className="text-[10.5px] text-[#6B6B73]">· roll {(detailRet.items || []).map((it) => (it.roll_nos || {})[att.roll_id]).find(Boolean) || ""}</span>}
+                    {att.roll_id && <span className="text-fs-12 text-kn-text-2">· roll {(detailRet.items || []).map((it) => (it.roll_nos || {})[att.roll_id]).find(Boolean) || ""}</span>}
                     <span className="text-muted text-xs tabular-nums">{(att.size / 1024).toFixed(0)} KB</span>
                   </div>
                 ))}
@@ -372,7 +372,7 @@ export default function ReturnDetail({
                     journalEntryId={creditNote?.journal_entry_id} testId="credit-note-journal" />
                 </span>
               </Cell>
-              <Cell label="Nilai bruto" tone="#0058CC"><span className="tabular-nums" data-testid="credit-note-gross">{formatCurrency(creditNote?.gross_amount ?? ret.credit_note_amount)}</span></Cell>
+              <Cell label="Nilai bruto" tone="var(--kn-action)"><span className="tabular-nums" data-testid="credit-note-gross">{formatCurrency(creditNote?.gross_amount ?? ret.credit_note_amount)}</span></Cell>
               <Cell label="DPP / PPN"><span className="tabular-nums">{formatCurrency(creditNote?.net_amount)} / {formatCurrency(creditNote?.ppn_amount)}</span></Cell>
               <Cell label="Penyelesaian">
                 <span className={`feature-badge ${creditNote?.settlement === "cash" ? "badge-green" : "badge-blue"}`}>

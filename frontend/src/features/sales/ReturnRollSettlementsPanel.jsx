@@ -41,12 +41,12 @@ export default function ReturnRollSettlementsPanel({ ret, canApprove, canShip, o
   });
   return (
     <Panel icon={Layers} title={`Penyelesaian per roll · ${events.length}`} testId="return-roll-settlements">
-      <div className="space-y-2.5 text-[12px]">
+      <div className="space-y-2.5 text-fs-12">
         {events.map((e) => (
-          <div key={e.id} className="rounded-lg border border-[#E4ECF7] p-2.5" data-testid={`roll-settlement-${e.seq}`}>
+          <div key={e.id} className="rounded-lg border border-kn-divider p-2.5" data-testid={`roll-settlement-${e.seq}`}>
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <span className="font-semibold">P{e.seq} · {e.status === "done" ? (e.credit_note_number || "tanpa Nota Kredit") : "Belum tuntas"}</span>
-              <span className="text-[11px] text-[#6B6B73]">{fmtDateTime(e.at)} · {e.by}{e.decision_note ? ` · ${e.decision_note}` : ""}</span>
+              <span className="text-fs-12 text-kn-text-2">{fmtDateTime(e.at)} · {e.by}{e.decision_note ? ` · ${e.decision_note}` : ""}</span>
             </div>
             <ul className="mt-1 space-y-0.5">
               {(e.plan?.rolls || []).map((r) => (
@@ -59,7 +59,7 @@ export default function ReturnRollSettlementsPanel({ ret, canApprove, canShip, o
                 </li>))}
             </ul>
             {(e.plan?.split || []).length > 0 && (
-              <p className="mt-1 text-[11px] text-[#3F4652]">
+              <p className="mt-1 text-fs-12 text-kn-text">
                 Nota Kredit {formatCurrency(e.plan.gross_amount)} → {e.plan.split.map((x) => `${x.label} ${formatCurrency(x.amount)}`).join(" · ")}
               </p>
             )}
@@ -76,7 +76,7 @@ export default function ReturnRollSettlementsPanel({ ret, canApprove, canShip, o
           </div>
         ))}
         {back.length > 0 && (
-          <div className="rounded-lg border border-[#F5D9A8] bg-[#FFF8EC] p-2.5" data-testid="roll-settlement-back">
+          <div className="rounded-lg border border-kn-warning-text bg-kn-warning-soft p-2.5" data-testid="roll-settlement-back">
             <p>Roll menunggu dikirim balik ke pelanggan: {back.map((id) => `${rollNo[id]?.roll_no || id} (${rollNo[id]?.outcome_label || ""})`).join(", ")}</p>
             {canShip && (
               <button type="button" className="primary-button mt-1.5 text-xs" data-testid="roll-settlement-back-btn" disabled={!!busy}
@@ -86,7 +86,7 @@ export default function ReturnRollSettlementsPanel({ ret, canApprove, canShip, o
             )}
           </div>
         )}
-        {msg && <p className="text-[#A8221A]" data-testid="roll-settlement-error">{msg}</p>}
+        {msg && <p className="text-kn-danger-text" data-testid="roll-settlement-error">{msg}</p>}
       </div>
     </Panel>
   );

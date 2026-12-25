@@ -13,19 +13,19 @@ export default function TemplateFamilySummary({ templateId }) {
       .catch((e) => setErr(e.response?.data?.detail || "Ringkasan induk tidak bisa dimuat."));
   }, [templateId]);
   if (err) return <div className="notice-bar danger mt-2" data-testid="tpl-family-error">{String(err)}</div>;
-  if (!d) return <div className="text-[12px] text-[#9A9BA3] p-3 animate-pulse">Memuat ringkasan induk…</div>;
+  if (!d) return <div className="text-fs-12 text-kn-text-2 p-3 animate-pulse">Memuat ringkasan induk…</div>;
   const t = d.totals || {};
   return (
     <div className="mt-2" data-testid="tpl-family-summary">
       <div className="grid grid-cols-4 gap-2 mb-2">
         {[["Varian", t.variants], ["Tersedia", t.available], ["Dipesan", t.reserved], ["Roll", t.rolls]].map(([l, v]) => (
-          <div key={l} className="metric-tile"><div className="text-[11px] text-[#6E6E73]">{l}</div><div className="text-lg font-bold tabular-nums" data-testid={`tpl-family-${l.toLowerCase()}`}>{v ?? 0}</div></div>
+          <div key={l} className="metric-tile"><div className="text-fs-12 text-kn-text-2">{l}</div><div className="text-lg font-bold tabular-nums" data-testid={`tpl-family-${l.toLowerCase()}`}>{v ?? 0}</div></div>
         ))}
       </div>
       {!d.variants?.length ? (
-        <div className="text-[12px] text-[#6B6B73] p-3" data-testid="tpl-family-empty">Belum ada varian pada induk ini — buat varian (warna/grade) lewat tombol "Buat Varian".</div>
+        <div className="text-fs-12 text-kn-text-2 p-3" data-testid="tpl-family-empty">Belum ada varian pada induk ini — buat varian (warna/grade) lewat tombol "Buat Varian".</div>
       ) : (
-        <table className="data-table text-[12px]">
+        <table className="data-table text-fs-12">
           <thead><tr><th>SKU</th><th>Varian</th><th className="text-right">Harga</th><th className="text-right">Tersedia</th><th className="text-right">Dipesan</th><th className="text-right">Roll (bertag)</th></tr></thead>
           <tbody>
             {d.variants.map((v) => (

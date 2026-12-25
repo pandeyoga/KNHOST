@@ -25,24 +25,24 @@ export default function SpecialOrderShippingPanel({ order, currentUser, onUpdate
   return (
     <section className="section-card !p-3" data-testid="od-shipping">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <p className="flex items-center gap-1 text-[10.5px] font-bold uppercase tracking-wide text-[#8E8E93]"><Truck size={12} /> Pengiriman ke pelanggan</p>
-        {canPrepare && <button type="button" className="primary-button !py-1 text-[11px]" disabled={busy} onClick={prepare} data-testid="od-prepare-shipment-button">{busy ? <Loader2 size={12} className="spin" /> : <Truck size={12} />} Siapkan pengiriman</button>}
+        <p className="flex items-center gap-1 text-fs-12 font-bold text-kn-text-2"><Truck size={12} /> Pengiriman ke pelanggan</p>
+        {canPrepare && <button type="button" className="primary-button !py-1 text-fs-12" disabled={busy} onClick={prepare} data-testid="od-prepare-shipment-button">{busy ? <Loader2 size={12} className="spin" /> : <Truck size={12} />} Siapkan pengiriman</button>}
       </div>
       <PartialShipping order={order} />
-      {order.shipping_error && <p className="mt-1 text-[11px] text-[#C0392B]" data-testid="od-shipping-error">{order.shipping_error}</p>}
-      {err && <p className="mt-1 text-[11px] text-[#C0392B]">{err}</p>}
+      {order.shipping_error && <p className="mt-1 text-fs-12 text-kn-danger-text" data-testid="od-shipping-error">{order.shipping_error}</p>}
+      {err && <p className="mt-1 text-fs-12 text-kn-danger-text">{err}</p>}
       <div className="mt-2 grid gap-2 sm:grid-cols-2">
-        <div className="rounded-lg border border-[#EFF0F2] p-2 text-[11px]" data-testid="od-outbound-tasks">
-          <p className="text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">Tugas Surat Jalan · {tasks.length}</p>
-          {tasks.length === 0 ? <p className="text-[#9A9BA3]">{order.status === "ready" ? "belum lahir — tekan Siapkan pengiriman" : "lahir otomatis saat hasil PO/MKO diterima gudang"}</p>
+        <div className="rounded-lg border border-kn-divider p-2 text-fs-12" data-testid="od-outbound-tasks">
+          <p className="text-fs-12 font-bold text-kn-text-2">Tugas Surat Jalan · {tasks.length}</p>
+          {tasks.length === 0 ? <p className="text-kn-text-2">{order.status === "ready" ? "belum lahir — tekan Siapkan pengiriman" : "lahir otomatis saat hasil PO/MKO diterima gudang"}</p>
             : tasks.map((t) => <p key={t.id} data-testid={`od-task-${t.id}`}>
               {/* 23 Okt — OD multi-item: sebut item & satuan (dulu "100 (0 terkirim)" tanpa nama barang) */}
               {(t.product_sku || t.sku) && <b className="font-mono">{t.product_sku || t.sku}</b>}{(t.product_sku || t.sku) ? " · " : ""}
               {t.warehouse_name || "Gudang"} · {formatQty(t.quantity)}{t.unit ? ` ${t.unit}` : ""} ({formatQty(t.shipped_qty || 0)} terkirim) · <b>{TASK_LABEL[t.status] || t.status}</b></p>)}
         </div>
-        <div className="rounded-lg border border-[#EFF0F2] p-2 text-[11px]" data-testid="od-shipments">
-          <p className="text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">Surat Jalan terbit · {ships.length}</p>
-          {ships.length === 0 ? <p className="text-[#9A9BA3]">belum ada</p>
+        <div className="rounded-lg border border-kn-divider p-2 text-fs-12" data-testid="od-shipments">
+          <p className="text-fs-12 font-bold text-kn-text-2">Surat Jalan terbit · {ships.length}</p>
+          {ships.length === 0 ? <p className="text-kn-text-2">belum ada</p>
             : ships.map((s) => <p key={s.id} data-testid={`od-shipment-${s.id}`}><b className="font-mono">{s.shipment_no}</b> · {s.status}{s.logistics_status ? ` · logistik ${s.logistics_status}` : ""}</p>)}
         </div>
       </div>

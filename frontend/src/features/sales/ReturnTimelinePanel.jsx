@@ -50,7 +50,7 @@ function ScanForm({ ret, warehouses, onDone }) {
     } catch (e2) { setErr(apiErrorText(e2, "Scan gagal.")); } finally { setBusy(false); }
   }
   return (
-    <form onSubmit={submit} className="grid gap-2 rounded-lg border border-[#D9E4F5] bg-[#F7FAFF] p-2.5" data-testid="journey-scan-form">
+    <form onSubmit={submit} className="grid gap-2 rounded-lg border border-kn-action bg-kn-action-soft p-2.5" data-testid="journey-scan-form">
       {err && <ErrorNotice message={err} onDismiss={() => setErr("")} testId="journey-scan-error" />}
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         <label><span className="field-label">Tahap scan</span>
@@ -77,7 +77,7 @@ function ScanForm({ ret, warehouses, onDone }) {
 }
 
 function RollTable({ rolls }) {
-  if (!rolls.length) return <p className="text-[11px] text-[#8E8E93]">Retur ini tidak memakai roll terkirim (baris lama).</p>;
+  if (!rolls.length) return <p className="text-fs-12 text-kn-text-2">Retur ini tidak memakai roll terkirim (baris lama).</p>;
   return (
     <div className="overflow-x-auto">
       <table className="data-table" data-testid="return-timeline-rolls" style={{ minWidth: 760 }}>
@@ -89,20 +89,20 @@ function RollTable({ rolls }) {
         <tbody>
           {rolls.map((r) => (
             <tr key={r.roll_id} data-testid={`timeline-roll-${r.roll_id}`}>
-              <td className="font-mono">{r.roll_no}<div className="text-[10px] text-[#8E8E93]">{r.product_name}</div></td>
+              <td className="font-mono">{r.roll_no}<div className="text-fs-12 text-kn-text-2">{r.product_name}</div></td>
               <td className="tabular-nums">{formatQty(r.qty_claimed)} {r.unit}</td>
               <td data-testid={`timeline-roll-location-${r.roll_id}`}>
-                <MapPin size={11} className="inline mr-1 text-[#0058CC]" />{r.location}
-                {r.location_doc && <div className="font-mono text-[10px] text-[#8E8E93]">{r.location_doc}</div>}
+                <MapPin size={11} className="inline mr-1 text-kn-action" />{r.location}
+                {r.location_doc && <div className="font-mono text-fs-12 text-kn-text-2">{r.location_doc}</div>}
               </td>
               <td className="tabular-nums">{r.qc_actual == null ? "—" : `${formatQty(r.qc_actual)} ${r.unit}`}</td>
               <td data-testid={`timeline-roll-grade-${r.roll_id}`}>
                 {r.qc_grade || "—"}
                 {r.qc_grade && r.qc_grade_source === "line" && (
-                  <div className="text-[10px] text-[#8E8E93]" title="QC lama tanpa hasil per roll: grade terburuk baris item ini">grade baris</div>
+                  <div className="text-fs-12 text-kn-text-2" title="QC lama tanpa hasil per roll: grade terburuk baris item ini">grade baris</div>
                 )}
                 {r.qc_grade_source === "roll" && r.qc_line_grade && r.qc_line_grade !== r.qc_grade && (
-                  <div className="text-[10px] text-[#8E8E93]">baris: {r.qc_line_grade} (terburuk)</div>
+                  <div className="text-fs-12 text-kn-text-2">baris: {r.qc_line_grade} (terburuk)</div>
                 )}
               </td>
               <td>{r.stock_roll_no ? `${r.stock_roll_no} · ${r.stock_status} · ${r.stock_warehouse}` : "belum masuk stok"}</td>
@@ -118,11 +118,11 @@ function UnitSummary({ summary }) {
   return (
     <div className="flex flex-wrap gap-2" data-testid="return-timeline-summary">
       {summary.per_unit.map((g) => (
-        <div key={g.unit} className="rounded-lg border border-[#EFF0F2] bg-white px-2.5 py-1.5 text-[11px]" data-testid={`timeline-unit-${g.unit}`}>
+        <div key={g.unit} className="rounded-lg border border-kn-divider bg-white px-2.5 py-1.5 text-fs-12" data-testid={`timeline-unit-${g.unit}`}>
           <b className="uppercase">{g.unit}</b> · klaim {formatQty(g.claimed)} · lolos QC {formatQty(g.accepted)} · diselesaikan {formatQty(g.settled)} · {g.rolls} roll
         </div>
       ))}
-      <span className="self-center text-[10px] text-[#8E8E93]">{summary.value_basis}</span>
+      <span className="self-center text-fs-12 text-kn-text-2">{summary.value_basis}</span>
     </div>
   );
 }
@@ -144,7 +144,7 @@ export default function ReturnTimelinePanel({ ret, canEdit = false, onChanged })
     <Panel icon={Route} title="Perjalanan & scan per roll" testId="return-timeline-panel">
       <div className="grid gap-3">
         {err && <ErrorNotice message={err} onDismiss={() => setErr("")} testId="return-timeline-error" />}
-        {!data && !err && <p className="text-[11.5px] text-[#6B6B73]" data-testid="return-timeline-loading">Memuat perjalanan retur…</p>}
+        {!data && !err && <p className="text-fs-12 text-kn-text-2" data-testid="return-timeline-loading">Memuat perjalanan retur…</p>}
         {data && <UnitSummary summary={data.summary} />}
         {canScan && <ScanForm ret={ret} warehouses={warehouses} onDone={() => { load(); onChanged?.(); }} />}
         {data && <RollTable rolls={data.rolls} />}

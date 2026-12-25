@@ -393,7 +393,7 @@ export default function SpecialOrderDetail({
       <DocumentActionsBar docType="special_order" sourceId={order.id} entityId={order.entity_id}
         number={order.number} label="Pesanan Khusus" esignable currentUser={currentUser}
         onChanged={() => onUpdate && onUpdate(order)}
-        className="mb-3 rounded-lg border border-[#EDEEF1] bg-[#FAFBFC] px-2.5 py-2" />
+        className="mb-3 rounded-lg border border-kn-divider bg-kn-neutral-soft px-2.5 py-2" />
 
       {/* Main content */}
       <SpecialOrderItemsPanel order={order} lacak={lacak} canEdit={can(perms, "order", "create")}
@@ -409,9 +409,9 @@ export default function SpecialOrderDetail({
           onUpdate && onUpdate(res.special_order);
         }} />
       {(order.redesigns || []).length > 0 && (
-        <div className="mb-3 flex flex-wrap gap-1.5 text-[11px]" data-testid="special-order-redesign-links">
+        <div className="mb-3 flex flex-wrap gap-1.5 text-fs-12" data-testid="special-order-redesign-links">
           {(order.redesigns || []).map((r) => (
-            <button key={r.id} className="secondary-button !py-1 text-[11px]" data-testid={`special-order-open-redesign-${r.id}`}
+            <button key={r.id} className="secondary-button !py-1 text-fs-12" data-testid={`special-order-open-redesign-${r.id}`}
               onClick={async () => { try { const x = await axios.get(`${API}/special-orders/${r.id}`); onUpdate && onUpdate(x.data); } catch { /* tetap */ } }}>
               Buka {r.number} (ubah motif)
             </button>

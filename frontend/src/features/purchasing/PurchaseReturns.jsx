@@ -437,14 +437,14 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
 
             {/* Items */}
             <ErrorNotice message={pesanBarang} onRetry={cobaLagiBarang} testId="return-barang-error" />
-            <div className="rounded-md border border-[#EFF0F2] overflow-hidden">
-              <div className="grid grid-cols-[1.6fr_80px_110px_1fr_110px_36px] px-2.5 py-1.5 bg-[#FAFBFC] text-[10px] font-bold uppercase text-[#6B6B73] border-b border-[#EFF0F2]">
+            <div className="rounded-md border border-kn-divider overflow-hidden">
+              <div className="grid grid-cols-[1.6fr_80px_110px_1fr_110px_36px] px-2.5 py-1.5 bg-kn-neutral-soft text-fs-12 font-bold text-kn-text-2 border-b border-kn-divider">
                 <span>Produk</span><span>Qty (satuan stok)</span><span>Harga / satuan stok</span><span>Alasan</span><span>Kondisi</span><span></span>
               </div>
               {form.items.map((it, i) => {
                 const picked = it.roll_ids?.length || 0;
                 return (
-                  <div key={i} className="border-b border-[#EFF0F2] last:border-0">
+                  <div key={i} className="border-b border-kn-divider last:border-0">
                     <div className="grid grid-cols-[1.6fr_80px_110px_1fr_110px_36px] gap-1.5 items-center px-2.5 py-1.5">
                       <ProductSelect compact triggerTestId={`return-item-product-${i}`} value={it.product_id} label="Produk"
                         valueName={namaBarang(products.find((p) => p.id === it.product_id))} onSelect={(p) => updateItemProduct(i, p)} />
@@ -457,12 +457,12 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
                         className={`field !py-1 ${picked > 0 || lingkupGudang ? "opacity-70 cursor-not-allowed" : ""}`} placeholder={lingkupGudang ? "otomatis" : "harga"} />
                       <KNSelect value={it.reason} onValueChange={(v) => updateItem(i, { reason: v })} className="field !py-1" options={ALASAN_RETUR_BELI} />
                       {picked > 0 ? (
-                        <span className="text-[10.5px] text-[#6B6B73]" title="Kondisi diisi per roll di bawah">per roll ↓</span>
+                        <span className="text-fs-12 text-kn-text-2" title="Kondisi diisi per roll di bawah">per roll ↓</span>
                       ) : (
                         <KNSelect value={it.condition} onValueChange={(v) => updateItem(i, { condition: v })} className="field !py-1"
                           options={[{ value: "damaged", label: "Rusak" }, { value: "ok", label: "Baik" }]} />
                       )}
-                      <button className="icon-button text-red-400" onClick={() => setForm((f) => ({ ...f, items: f.items.filter((_, idx) => idx !== i) }))}><X size={13} /></button>
+                      <button className="icon-button text-kn-danger-text" onClick={() => setForm((f) => ({ ...f, items: f.items.filter((_, idx) => idx !== i) }))}><X size={13} /></button>
                     </div>
 
                     {/* Retur presisi: pilih roll/lot spesifik */}
@@ -472,7 +472,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
                         data-testid={`return-pick-rolls-${i}`}
                         disabled={!it.product_id}
                         onClick={() => it.product_id && setRollPicker({ itemIndex: i })}
-                        className="inline-flex items-center gap-1 rounded border border-[#E4D4F0] bg-[#FBF5FF] px-2 py-0.5 text-[10.5px] font-semibold text-[#6B219A] hover:bg-[#F3E7FB] disabled:opacity-40 disabled:cursor-not-allowed"
+                        className="inline-flex items-center gap-1 rounded border border-kn-special-text bg-kn-special-soft px-2 py-0.5 text-fs-12 font-semibold text-kn-special-text hover:bg-kn-special-soft disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         <Layers size={11} /> {picked ? `${picked} roll dipilih` : "Pilih Roll (retur presisi)"}
                       </button>
@@ -480,15 +480,15 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
                         <>
                           {it.rolls.slice(0, 6).map((r) => (
                             <span key={r.roll_id} data-testid={`return-item-${i}-roll-${r.roll_id}`}
-                              className="inline-flex items-center gap-1 rounded border border-[#EFF0F2] bg-white px-1.5 py-0.5 text-[10px] text-[#6B6B73]">
-                              <span className="font-mono text-[#6B219A]">{r.roll_no || r.roll_id}</span>
-                              {r.lot && <span className="text-[#B0B0B8]">·{r.lot}</span>}
+                              className="inline-flex items-center gap-1 rounded border border-kn-divider bg-white px-1.5 py-0.5 text-fs-12 text-kn-text-2">
+                              <span className="font-mono text-kn-special-text">{r.roll_no || r.roll_id}</span>
+                              {r.lot && <span className="text-kn-text-2">·{r.lot}</span>}
                               <span className="tabular-nums">· {formatQty(r.qty_remaining)}</span>
                             </span>
                           ))}
-                          {it.rolls.length > 6 && <span className="text-[10px] text-[#8E8E93]">+{it.rolls.length - 6} lagi</span>}
+                          {it.rolls.length > 6 && <span className="text-fs-12 text-kn-text-2">+{it.rolls.length - 6} lagi</span>}
                           <button type="button" data-testid={`return-clear-rolls-${i}`} onClick={() => clearRolls(i)}
-                            className="text-[10px] text-[#C0392B] underline hover:no-underline">hapus roll</button>
+                            className="text-fs-12 text-kn-danger-text underline hover:no-underline">hapus roll</button>
                         </>
                       )}
                     </div>
@@ -501,7 +501,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
                   </div>
                 );
               })}
-              <button data-testid="return-add-item" onClick={() => setForm((f) => ({ ...f, items: [...f.items, blankItem] }))} className="w-full py-1.5 text-[11px] text-[#0058CC] font-semibold hover:bg-[#F5F9FF]">+ Tambah Item</button>
+              <button data-testid="return-add-item" onClick={() => setForm((f) => ({ ...f, items: [...f.items, blankItem] }))} className="w-full py-1.5 text-fs-12 text-kn-action font-semibold hover:bg-kn-action-soft">+ Tambah Item</button>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -513,7 +513,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
                 <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="field" placeholder="Catatan tambahan" />
               </Field>
             </div>
-            <label className="flex items-center gap-2 text-[11.5px] text-[#3C3C43]">
+            <label className="flex items-center gap-2 text-fs-12 text-kn-neutral">
               <input data-testid="return-submit-now" type="checkbox" checked={form.submit_now} onChange={(e) => setForm({ ...form, submit_now: e.target.checked })} />
               Langsung ajukan persetujuan (jika tidak dicentang, disimpan sebagai draf)
             </label>
@@ -553,15 +553,15 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
                     <StatusPill status={r.status} />
                     {r.supplier_flow && r.supplier_status && SUP_LABEL[r.supplier_status] && (
                       <span data-testid={`pret-supplier-status-${r.id}`}
-                        className="inline-flex items-center rounded px-1.5 py-0.5 text-[10.5px] font-semibold bg-[#F1F5FF] text-[#1B4F9C] border border-[#DBE7FF]">
+                        className="inline-flex items-center rounded px-1.5 py-0.5 text-fs-12 font-semibold bg-kn-action-soft text-kn-action border border-kn-divider">
                         {SUP_LABEL[r.supplier_status]}
                       </span>
                     )}
                     {r.origin_sales_return_number && (
-                      <span className="text-[10.5px] text-[#6B219A]" title="Dari retur jual">↩ {r.origin_sales_return_number}</span>
+                      <span className="text-fs-12 text-kn-special-text" title="Dari retur jual">↩ {r.origin_sales_return_number}</span>
                     )}
                     {(r.status === "approved" || r.status === "rejected") && (r.approved_by || r.rejected_by) && (
-                      <span className="text-[10.5px] text-[#8E8E93]" data-testid={`pret-decided-by-${r.id}`}>
+                      <span className="text-fs-12 text-kn-text-2" data-testid={`pret-decided-by-${r.id}`}>
                         oleh {actorLabel(r.status === "approved" ? (r.approved_by || r.rejected_by) : (r.rejected_by || r.approved_by))}
                       </span>
                     )}
@@ -574,20 +574,20 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
                   <div className="flex items-center justify-end gap-1.5" >
                     {r.status === "draft" && (
                       <>
-                        <button data-testid={`return-submit-${r.id}`} onClick={() => act(r.id, "submit")} className="secondary-button !px-2 !py-1 text-[11px]"><Send size={11} /> Ajukan</button>
+                        <button data-testid={`return-submit-${r.id}`} onClick={() => act(r.id, "submit")} className="secondary-button !px-2 !py-1 text-fs-12"><Send size={11} /> Ajukan</button>
                         {canDelete && (
-                          <button data-testid={`return-delete-${r.id}`} onClick={() => setDeleteTarget(r)} className="secondary-button !px-2 !py-1 text-[11px] !text-[#C0392B]" title="Hapus retur draf"><Trash2 size={11} /> Hapus</button>
+                          <button data-testid={`return-delete-${r.id}`} onClick={() => setDeleteTarget(r)} className="secondary-button !px-2 !py-1 text-fs-12 !text-kn-danger-text" title="Hapus retur draf"><Trash2 size={11} /> Hapus</button>
                         )}
                       </>
                     )}
                     {r.status === "pending_approval" && (canApprove || canReject) && (
                       <>
-                        {canApprove && <button data-testid={`return-approve-${r.id}`} onClick={() => act(r.id, "approve", { notes: "" }, r.supplier_flow)} className="secondary-button !px-2 !py-1 text-[11px] !text-[#1B7F4B]"><CheckCircle size={11} /> Setujui</button>}
-                        {canReject && <button data-testid={`return-reject-${r.id}`} onClick={() => setRejectTarget(r)} className="secondary-button !px-2 !py-1 text-[11px] !text-[#C0392B]"><XCircle size={11} /> Tolak</button>}
+                        {canApprove && <button data-testid={`return-approve-${r.id}`} onClick={() => act(r.id, "approve", { notes: "" }, r.supplier_flow)} className="secondary-button !px-2 !py-1 text-fs-12 !text-kn-success-text"><CheckCircle size={11} /> Setujui</button>}
+                        {canReject && <button data-testid={`return-reject-${r.id}`} onClick={() => setRejectTarget(r)} className="secondary-button !px-2 !py-1 text-fs-12 !text-kn-danger-text"><XCircle size={11} /> Tolak</button>}
                       </>
                     )}
                     {/* Audit UI 24 Okt (036) — kolom AKSI dulu berisi nama penyetuju; nama kini di kolom Status. */}
-                    <button type="button" data-testid={`return-open-${r.id}`} onClick={() => setDetail(r)} className="secondary-button !px-2 !py-1 text-[11px]">
+                    <button type="button" data-testid={`return-open-${r.id}`} onClick={() => setDetail(r)} className="secondary-button !px-2 !py-1 text-fs-12">
                       <FileText size={11} /> Rincian
                     </button>
                   </div>
@@ -685,7 +685,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
 function Field({ label, req, children }) {
   return (
     <div>
-      <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">{label} {req && <span className="req">*</span>}</label>
+      <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">{label} {req && <span className="req">*</span>}</label>
       {children}
     </div>
   );
