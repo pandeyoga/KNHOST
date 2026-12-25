@@ -1,11 +1,10 @@
 /**
- * LotDetailPanel (FASE C · D-10) — panel detail lot dengan 4 tab:
- * Ringkasan (identitas + status + aksi) · Roll · Silsilah · Recall.
+ * LotDetailPanel (FASE C · D-10) — jendela rincian lot dengan 4 tab:
+ * Ringkasan (identitas + status) · Roll (label) · Asal dan turunan · Tarik kembali.
  * Dipisah dari view utama agar tiap file di bawah batas guardrail (<500 baris).
  */
 import { useEffect, useState } from "react";
-import { AlertTriangle, GitBranch, Layers3, Printer, RefreshCw, Save, Scissors,
-         Merge, Repeat, ShieldCheck, X } from "lucide-react";
+import { Printer } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { formatDateTime, formatQty } from "../../../utils/formatters";
 import { entityShortFromCtx } from "../../../utils/entityLabel";
@@ -16,30 +15,35 @@ import { CetakUlangButton } from "../../rfid/CetakUlangDialog";
 import { PrintRfidButton } from "../../rfid/PrintRfidDialog";   // Paket B — cetak label RFID dari lot
 import LotGenealogyTree from "./LotGenealogyTree";
 import LotRecallPanel from "./LotRecallPanel";
-import { LotSourcePill, LotStatusPill } from "./LotParts";
+import { LotStatusPill } from "./LotParts";
+import Button, { IconButton } from "../../../components/Button";
+import DetailPopup from "../../../components/DetailPopup";
+import LoadingLine from "../../../components/LoadingLine";
 import PageTabs from "../../../components/PageTabs";
-import { lotApi, shortDateTime } from "./lotApi";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import RowMenu from "../../../components/RowMenu";
+import { shortDateTime } from "./lotApi";
 
 // UAT 24 Okt (audit UI tahap 2) — dulu "Dokumen sumber: cycle_count_found" (kode mentah) bila lot tanpa nomor dokumen.
 const SOURCE_REF_LABEL = {
-  cycle_count_found: "Temuan stock opname",
+  cycle_count_found: "Temuan opname",
   initial: "Stok awal",
-  legacy_roll: "Roll lama (migrasi)",
+  legacy_roll: "Roll lama",
   makloon_order: "Order makloon",
-  manual: "Input manual",
+  manual: "Diketik",
   sales_return: "Retur penjualan",
-  transfer: "Transfer gudang",
+  transfer: "Pindah gudang",
   wms_task: "Tugas penerimaan gudang",
-  purchase_order: "Pesanan pembelian (PO)",
-  grn: "Penerimaan barang (GRN)",
+  purchase_order: "Pesanan pembelian",
+  grn: "Kedatangan barang",
   production: "Produksi",
 };
 const sourceRefText = (ref) => {
   const r = ref || {};
-  return r.number || SOURCE_REF_LABEL[r.type] || (r.type ? String(r.type).replace(/_/g, " ") : "—");
+  return r.number || SOURCE_REF_LABEL[r.type] || "dokumen lain";
 };
 // Roll terikat: nomor dokumen bila ada; id teknis (so_…) hanya di tooltip.
-const BOUND_TYPE = { sales_order: "Pesanan penjualan", sample_order: "Pesanan sample", transfer: "Transfer", makloon_order: "Order makloon" };
+const BOUND_TYPE = { sales_order: "Pesanan penjualan", sample_order: "Pesanan sample", transfer: "Pindah gudang", makloon_order: "Order makloon" };
 const boundText = (r) => {
   const ref = (r.reserved_ref && r.reserved_ref.id) ? r.reserved_ref : (r.earmarked_for || {});
   if (!ref.id && !ref.number) return "—";
@@ -51,14 +55,14 @@ const cleanWarning = (w) => String(w || "").replace(/\s*\((?:supplier_lot|dye_lo
 const TABS = [
   { id: "ringkasan", label: "Ringkasan" },
   { id: "rolls", label: "Roll" },
-  { id: "silsilah", label: "Silsilah" },
-  { id: "recall", label: "Recall" },
+  { id: "silsilah", label: "Asal dan turunan" },
+  { id: "recall", label: "Tarik kembali" },
 ];
 
 export default function LotDetailPanel({
   lot, loading, genealogy, genealogyLoading, recall, recallLoading,
-  tab, setTab, onClose, onRefresh, onOpenLot, canEdit, labelOf, warehouses = [],
-  onSaveIdentity, onSplit, onMerge, onRework, onStatus, onLabel, savingIdentity, saveMsg,
+  tab, setTab, onClose, onOpenLot, canEdit, labelOf, warehouses = [],
+  onSaveIdentity, onSplit, onMerge, onRework, onStatus, onLabel, savingIdentity,
 }) {
   const [draft, setDraft] = useState({ supplier_lot: "", dye_lot: "", shade_ref: "", note: "", internal_alias: "", reason: "" });
 
@@ -91,290 +95,151 @@ export default function LotDetailPanel({
     });
   }, [lot?.id, lot?.supplier_lot, lot?.dye_lot, lot?.shade_ref, lot?.note, lot?.internal_alias]);
 
-  if (!lot) return null;
+  if (!lot) {
+    return (
+      <DetailPopup open onClose={onClose} title="Lot" testId="lot-detail" maxWidth="max-w-5xl">
+        {loading ? <LoadingLine text="Memuat lot…" testId="lot-detail-loading" /> : <p>Lot ini belum bisa dibuka. Tutup lalu coba lagi.</p>}
+      </DetailPopup>
+    );
+  }
   const rolls = lot.rolls || [];
   const warnings = lot.warnings || [];
 
+  const labelRoll = (r) => ({ ...r, product_name: lot.product_name, lot: lot.lot_number, supplier_lot: r.supplier_lot || lot.supplier_lot,
+    supplier_dn_number: r.supplier_dn_number || (lot.supplier_dn_numbers || []).join(", ") });
+  const aksi = (
+    <>
+      {canEdit && <Button kecil testId="lot-action-status" onClick={onStatus}>Ubah status</Button>}
+      {canEdit && (
+        <RowMenu testId="lot-aksi" label="Aksi lain" items={[
+          { key: "split", label: "Pisahkan sebagian roll", testId: "lot-action-split", disabled: rolls.length < 2, title: rolls.length < 2 ? "Butuh paling sedikit 2 roll" : undefined, onClick: onSplit },
+          { key: "merge", label: "Gabungkan dengan lot lain", testId: "lot-action-merge", onClick: onMerge },
+          { key: "rework", label: "Buat lot hasil proses ulang", testId: "lot-action-rework", onClick: onRework },
+        ]} />
+      )}
+    </>
+  );
   return (
-    <div data-testid="lot-detail-panel" className="rounded-md border border-[#0058CC]/25 bg-white shadow-[0_6px_20px_rgba(20,28,45,0.08)]">
-      {/* Kepala */}
-      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#EFF0F2] bg-[#F7FAFF] px-2.5 py-2">
-        <div className="min-w-0">
-          <p className="flex items-center gap-1.5 text-[13px] font-bold text-[#1C1C1E]">
-            <Layers3 size={14} className="text-[#0058CC]" /> {lot.lot_number}
-            <LotStatusPill value={lot.lot_status} label={labelOf("lot_status", lot.lot_status)}
-              testId="lot-detail-status" />
-            <LotSourcePill value={lot.source} label={labelOf("lot_source", lot.source)} />
-          </p>
-          <p className="text-[10.5px] text-[#6B6B73]">
-            {lot.sku} · {lot.product_name} · {labelOf("stage", lot.stage)} ·{" "}
-            {labelOf("fabric_type", lot.fabric_type)} · {lot.roll_count} roll ·{" "}
-            sisa <b>{formatQty(lot.qty_remaining)} {lot.unit}</b>
-          </p>
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <button data-testid="lot-detail-refresh" className="icon-button" onClick={onRefresh}
-            aria-label="Muat ulang lot"><RefreshCw size={13} /></button>
-          <button data-testid="lot-detail-close" className="icon-button" onClick={onClose}
-            aria-label="Tutup detail"><X size={14} /></button>
-        </div>
-      </div>
-
-      {/* Aksi */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-[#EFF0F2] px-2.5 py-1.5">
-        {canEdit && (
-          <>
-            <button data-testid="lot-action-split" className="btn-secondary !px-2 !py-1 !text-[10.5px]"
-              disabled={rolls.length < 2} onClick={onSplit}
-              title={rolls.length < 2 ? "Butuh minimal 2 roll untuk split" : "Pecah sebagian roll ke lot anak"}>
-              <span className="flex items-center gap-1"><Scissors size={11} /> Split</span>
-            </button>
-            <button data-testid="lot-action-merge" className="btn-secondary !px-2 !py-1 !text-[10.5px]"
-              onClick={onMerge} title="Gabungkan dengan lot lain (produk & pemilik sama)">
-              <span className="flex items-center gap-1"><Merge size={11} /> Merge</span>
-            </button>
-            <button data-testid="lot-action-rework" className="btn-secondary !px-2 !py-1 !text-[10.5px]"
-              onClick={onRework} title="Bentuk lot anak hasil proses ulang">
-              <span className="flex items-center gap-1"><Repeat size={11} /> Rework</span>
-            </button>
-            <button data-testid="lot-action-status" className="btn-secondary !px-2 !py-1 !text-[10.5px]"
-              onClick={onStatus} title="Ubah status mutu lot">
-              <span className="flex items-center gap-1"><ShieldCheck size={11} /> Status</span>
-            </button>
-          </>
-        )}
-        <button data-testid="lot-action-label" className="btn-secondary !px-2 !py-1 !text-[10.5px]"
-          onClick={onLabel} title="Cetak label / QR lot">
-          <span className="flex items-center gap-1"><Printer size={11} /> Label / QR</span>
-        </button>
-        <button data-testid="lot-action-print-roll-labels" className="btn-secondary !px-2 !py-1 !text-[10.5px]"
-          disabled={rolls.length === 0} onClick={() => printRollLabelsBulk(rolls.map((r) => ({ ...r, product_name: lot.product_name, lot: lot.lot_number, supplier_lot: r.supplier_lot || lot.supplier_lot, supplier_dn_number: r.supplier_dn_number || (lot.supplier_dn_numbers || []).join(", "), dye_lot: r.dye_lot || lot.dye_lot })))}
-          title="Cetak label QR semua roll di lot ini (58×40 mm per roll)">
-          <span className="flex items-center gap-1"><Printer size={11} /> Label {rolls.length} roll</span>
-        </button>
-        <KirimLabelQrButton rolls={rolls} source={`lot:${lot.id}`} testId="lot-action-queue-roll-labels" infoTestId="lot-action-queue-info"
-          className="btn-secondary btn-sm" disabled={rolls.length === 0} label="Antrean printer" />
-        {rolls.length > 0 && <CetakUlangButton source={`lot:${lot.id}`} testId="lot-action-cetak-ulang" ikon={11} className="btn-secondary btn-sm" />}
-        {rolls.length > 0 && <PrintRfidButton source={`lot:${lot.id}`} testId="lot-action-print-rfid"
-          className="btn-secondary !px-2 !py-1 !text-[10.5px]" title={`Cetak label RFID — Lot ${lot.lot_number || ""}`.trim()} />}
-      </div>
-
-      {/* Fase 4 · R3 (L-01) — tab rincian dulu pil biru bercampur tombol aksi di bilah yang sama; kini PageTabs baku di
-          barisnya sendiri (garis bawah, satu baris bergulir di HP). Testid `lot-tab-<id>` tetap. */}
-      <PageTabs className="px-2.5" value={tab} onChange={setTab} ariaLabel="Rincian lot" testId="lot-tabs"
-        tabTestId={(k) => `lot-tab-${k}`} tabs={TABS.map((t) => ({ key: t.id, label: t.label }))} />
-
-      <div className="px-2.5 py-2">
-        {loading && <p data-testid="lot-detail-loading" className="py-4 text-center text-[11px] text-[#6B6B73]">Memuat detail lot…</p>}
+    <DetailPopup open onClose={onClose} testId="lot-detail" maxWidth="max-w-5xl" title={lot.lot_number}
+      subtitle={[lot.product_name, labelOf("stage", lot.stage), `${lot.roll_count} roll, sisa ${formatQty(lot.qty_remaining)} ${lot.unit}`].filter(Boolean).join(" · ")}
+      badges={<LotStatusPill value={lot.lot_status} label={labelOf("lot_status", lot.lot_status)} testId="lot-detail-status" />} actions={aksi}>
+      <div data-testid="lot-detail-panel" className="grid gap-4 text-fs-14">
+        <PageTabs value={tab} onChange={setTab} ariaLabel="Rincian lot" testId="lot-tabs"
+          tabTestId={(k) => `lot-tab-${k}`} tabs={TABS.map((t) => ({ key: t.id, label: t.label }))} />
+        {loading && <LoadingLine text="Memuat lot…" testId="lot-detail-loading" />}
 
         {!loading && tab === "ringkasan" && (
-          <div className="space-y-2" data-testid="lot-tabpanel-ringkasan">
-            {warnings.length > 0 && (
-              <div data-testid="lot-detail-warnings" className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5">
-                {warnings.map((w) => (
-                  <p key={w} className="flex items-start gap-1.5 text-[10.5px] text-amber-800">
-                    <AlertTriangle size={11} className="mt-[2px] shrink-0" /> {cleanWarning(w)}
-                  </p>
-                ))}
-              </div>
-            )}
-            <div className="grid grid-cols-2 gap-1.5 md:grid-cols-4">
-              {[["Pemilik (badan usaha)", lot.owner_entity_name || entityShortFromCtx(lot.owner_entity_id, "—")],
+          <div className="grid gap-4" data-testid="lot-tabpanel-ringkasan">
+            {warnings.length > 0 && <div data-testid="lot-detail-warnings" className="text-kn-warning-text">{warnings.map((w) => <p key={w}>{cleanWarning(w)}</p>)}</div>}
+            <dl className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
+              {[["Pemilik", lot.owner_entity_name || entityShortFromCtx(lot.owner_entity_id, "Belum diisi")],
                 ["Gudang", lot.warehouse_name || whName(lot.warehouse_id)],
-                ["Supplier", lot.supplier_name || "—"],
-                ["Dokumen sumber", sourceRefText(lot.source_ref)],
-                ["Qty awal", `${formatQty(lot.qty_initial)} ${lot.unit}`],
+                ["Pemasok", lot.supplier_name || "Belum diisi"],
+                ["Asal", `${labelOf("lot_source", lot.source)}, ${sourceRefText(lot.source_ref)}`],
+                ["Jumlah awal", `${formatQty(lot.qty_initial)} ${lot.unit}`],
                 ["Sisa tersedia", `${formatQty(lot.qty_available)} ${lot.unit}`],
-                ["Roll aktif", `${lot.active_roll_count ?? 0} / ${lot.roll_count ?? 0}`],
-                ["Dibuat", `${shortDateTime(lot.created_at)} · ${lot.created_by_name || lot.created_by || "—"}`],
-              ].map(([k, v]) => (
-                <div key={k} className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] px-2 py-1.5">
-                  <p className="text-[9px] font-bold uppercase tracking-wide text-[#8E8E93]">{k}</p>
-                  <p className="truncate text-[11px] font-semibold" title={String(v)}>{v}</p>
-                </div>
+                ["Roll aktif", `${lot.active_roll_count ?? 0} dari ${lot.roll_count ?? 0}`],
+                ["Dibuat", [shortDateTime(lot.created_at), lot.created_by_name || lot.created_by].filter(Boolean).join(", ")],
+                ["Jenis kain", labelOf("fabric_type", lot.fabric_type)],
+                (lot.legacy_lot_codes || []).length > 0 && ["Kode lot lama", <span key="l" data-testid="lot-detail-legacy">{lot.legacy_lot_codes.join(", ")}</span>],
+                (lot.supplier_dn_numbers || []).length > 0 && ["Surat jalan pemasok", <span key="s" data-testid="lot-supplier-dn-view">{lot.supplier_dn_numbers.join(", ")}</span>],
+                (lot.process || {}).process_type && ["Proses pembentuk", [labelOf("process_type", lot.process.process_type), lot.process.partner_name].filter(Boolean).join(", ")],
+              ].filter(Boolean).map(([k, v]) => (
+                <div key={k} className="flex justify-between gap-3 border-b border-kn-divider pb-1"><dt className="text-kn-text-2">{k}</dt><dd className="text-right font-semibold">{v}</dd></div>
+              ))}
+            </dl>
+            <div data-testid="lot-direct-relations" className="grid gap-1">
+              {[["Berasal dari", lot.parents, "lot-parent"], ["Menjadi", lot.children, "lot-child"]].map(([label, daftar, tid]) => (daftar || []).length > 0 && (
+                <p key={tid} className="flex flex-wrap items-center gap-2">{label}
+                  {daftar.map((p) => <Button key={p.id} kecil testId={`${tid}-${p.id}`} onClick={() => onOpenLot(p.id)}>{p.lot_number}</Button>)}</p>
               ))}
             </div>
-
-            {(lot.legacy_lot_codes || []).length > 0 && (
-              <p data-testid="lot-detail-legacy" className="text-[10.5px] text-[#6B6B73]">
-                Kode lot lama (jejak migrasi): <b>{(lot.legacy_lot_codes || []).join(", ")}</b>
-              </p>
-            )}
-
-            <div className="rounded-md border border-[#EFF0F2]">
-              <div className="border-b border-[#EFF0F2] bg-[#FAFBFC] px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]">
-                Identitas lot (dipakai label, silsilah, dan recall)
-              </div>
-              <p className="px-2.5 pt-2 text-[10.5px] text-[#3C3C43]" data-testid="lot-canonical-number">
-                Nomor lot internal (kanonik, tidak bisa diubah): <b className="font-mono">{lot.lot_number}</b>
-                {lot.supplier_lot ? <> · LOT pabrik <b className="font-mono" data-testid="lot-supplier-lot-view">{lot.supplier_lot}</b></> : null}
-                {lot.internal_alias ? <> · LOT KN <b data-testid="lot-alias-view">{lot.internal_alias}</b></> : null}
-                {(lot.supplier_dn_numbers || []).length ? <> · SJ supplier <b className="font-mono" data-testid="lot-supplier-dn-view">{lot.supplier_dn_numbers.join(", ")}</b></> : null}
-              </p>
-              <div className="grid gap-2 px-2.5 py-2 md:grid-cols-2">
-                {[["supplier_lot", "LOT pabrik (supplier)", "mis. 234"],
-                  ["dye_lot", "Dye lot / batch warna", "mis. DL-RED-01"],
-                  ["shade_ref", "Referensi shade", "mis. SHADE-A / Pantone 18-1663"],
-                  ["note", "Catatan", "mis. hasil kiriman kedua supplier A"],
-                  ["internal_alias", "LOT KN (diisi pengguna)", "mis. KN A"],
-                  ["reason", "Alasan perubahan identitas", "wajib bila lot sudah berisi roll"]].map(([k, label, ph]) => (
-                  <label key={k} className="grid gap-1">
-                    <span className="text-[9.5px] font-bold uppercase tracking-wide text-[#8E8E93]">{label}</span>
-                    <input data-testid={`lot-edit-${k}`} className="field" disabled={!canEdit}
-                      value={draft[k]} placeholder={ph}
+            <form className="grid gap-3 border-t border-kn-divider pt-4" onSubmit={(e) => { e.preventDefault(); onSaveIdentity(draft); }}>
+              <p data-testid="lot-canonical-number"><b>Identitas lot.</b> Nomor {lot.lot_number} tidak bisa diubah
+                {lot.supplier_lot ? <>; lot pabrik <b data-testid="lot-supplier-lot-view">{lot.supplier_lot}</b></> : null}
+                {lot.internal_alias ? <>; alias <b data-testid="lot-alias-view">{lot.internal_alias}</b></> : null}.</p>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {[["supplier_lot", "Lot pabrik (pemasok)", "Contoh: 234"],
+                  ["dye_lot", "Dye lot", "Contoh: DL-RED-01"],
+                  ["shade_ref", "Acuan warna", "Contoh: Pantone 18-1663"],
+                  ["note", "Catatan", "Contoh: kiriman kedua"],
+                  ["internal_alias", "Alias KN", "Contoh: KN A"],
+                  ["reason", "Alasan perubahan", "Wajib bila lot sudah berisi roll"]].map(([k, label, ph]) => (
+                  <label key={k} className="block">
+                    <span className="mb-1 block text-fs-13 font-semibold">{label}</span>
+                    <input data-testid={`lot-edit-${k}`} className="field" disabled={!canEdit} value={draft[k]} placeholder={ph}
                       onChange={(e) => setDraft({ ...draft, [k]: e.target.value })} />
                   </label>
                 ))}
               </div>
-              {canEdit && (
-                <div className="flex items-center gap-2 border-t border-[#EFF0F2] px-2.5 py-1.5">
-                  <button data-testid="lot-edit-save" className="primary-button !px-2.5 !py-1 !text-[10.5px]"
-                    disabled={savingIdentity} onClick={() => onSaveIdentity(draft)}>
-                    <span className="flex items-center gap-1">
-                      <Save size={11} /> {savingIdentity ? "Menyimpan…" : "Simpan Identitas Lot"}
-                    </span>
-                  </button>
-                  {saveMsg && <span data-testid="lot-edit-msg" className="text-[10.5px] font-semibold text-emerald-600">{saveMsg}</span>}
-                </div>
-              )}
-            </div>
-
+              {canEdit && <div><Button jenis="utama" type="submit" sibuk={savingIdentity} testId="lot-edit-save">Simpan identitas</Button></div>}
+            </form>
             <LotIdentityHistory items={lot.identity_history || []} />
-
-            <div className="grid gap-2 md:grid-cols-2">
-              <div className="rounded-md border border-[#EFF0F2]">
-                <div className="border-b border-[#EFF0F2] bg-[#FAFBFC] px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]">
-                  Riwayat status mutu
-                </div>
-                <div className="max-h-[160px] divide-y divide-[#F5F5F7] overflow-y-auto" data-testid="lot-status-history">
-                  {(lot.status_history || []).slice().reverse().map((h, i) => (
-                    <div key={i} className="px-2.5 py-1.5 text-[10.5px]">
-                      <span className="font-semibold">{labelOf("lot_status", h.status)}</span>
-                      {h.status_before && <span className="text-[#8E8E93]"> ← {labelOf("lot_status", h.status_before)}</span>}
-                      <span className="block text-[9.5px] text-[#8E8E93]">
-                        {shortDateTime(h.timestamp)} · {h.user || "—"}{h.reason ? ` · ${h.reason}` : ""}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              <div className="rounded-md border border-[#EFF0F2]">
-                <div className="flex items-center gap-1.5 border-b border-[#EFF0F2] bg-[#FAFBFC] px-2.5 py-1.5">
-                  <GitBranch size={11} className="text-[#0058CC]" />
-                  <span className="text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]">Relasi langsung</span>
-                </div>
-                <div className="space-y-1.5 px-2.5 py-2 text-[10.5px]" data-testid="lot-direct-relations">
-                  <p><b>Induk:</b>{" "}
-                    {(lot.parents || []).length === 0 ? <span className="text-[#8E8E93]">tidak ada</span>
-                      : (lot.parents || []).map((p) => (
-                        <button key={p.id} data-testid={`lot-parent-${p.id}`}
-                          className="mr-1 rounded-full border border-[#E5E5EA] px-1.5 py-0.5 text-[10px] hover:border-[#0058CC]"
-                          onClick={() => onOpenLot(p.id)}>{p.lot_number}</button>))}
-                  </p>
-                  <p><b>Turunan:</b>{" "}
-                    {(lot.children || []).length === 0 ? <span className="text-[#8E8E93]">tidak ada</span>
-                      : (lot.children || []).map((c) => (
-                        <button key={c.id} data-testid={`lot-child-${c.id}`}
-                          className="mr-1 rounded-full border border-[#E5E5EA] px-1.5 py-0.5 text-[10px] hover:border-[#0058CC]"
-                          onClick={() => onOpenLot(c.id)}>{c.lot_number}</button>))}
-                  </p>
-                  {(lot.process || {}).process_type && (
-                    <p><b>Proses pembentuk:</b> {labelOf("process_type", lot.process.process_type)}
-                      {lot.process.partner_name ? ` · ${lot.process.partner_name}` : ""}</p>
-                  )}
-                </div>
-              </div>
-            </div>
+            <section className="grid gap-2">
+              <h4 className="font-bold">Riwayat status mutu</h4>
+              <ResponsiveTable testId="lot-status-history" rows={(lot.status_history || []).slice().reverse()} rowKey={(h, i) => `${h.timestamp}-${i}`} empty="Status belum pernah diubah."
+                columns={[
+                  { key: "status", header: "Status", mobile: "title", render: (h) => `${labelOf("lot_status", h.status)}${h.status_before ? `, dari ${labelOf("lot_status", h.status_before)}` : ""}` },
+                  { key: "timestamp", header: "Waktu", mobile: "subtitle", render: (h) => shortDateTime(h.timestamp) },
+                  { key: "user", header: "Oleh" },
+                  { key: "reason", header: "Alasan", wrap: true, mobileWrap: true },
+                ]} />
+            </section>
           </div>
         )}
 
         {!loading && tab === "rolls" && (
-          <div data-testid="lot-tabpanel-rolls" className="overflow-x-auto">
-            {rolls.length === 0 ? (
-              <p data-testid="lot-rolls-empty" className="py-6 text-center text-[11px] text-[#6B6B73]">
-                Lot ini tidak lagi memiliki roll (mis. seluruh roll sudah pindah ke lot turunan
-                setelah split/merge/rework). Lihat tab <b>Silsilah</b> untuk menelusuri.
-              </p>
-            ) : (
-              <table className="w-full min-w-[620px] text-[11px]">
-                <thead>
-                  <tr className="border-b border-[#EFF0F2] bg-[#FAFBFC] text-left text-[9.5px] uppercase tracking-wide text-[#8E8E93]">
-                    <th className="px-2 py-1.5 font-bold">Roll</th>
-                    <th className="px-2 py-1.5 font-bold">Status</th>
-                    <th className="px-2 py-1.5 font-bold">Grade</th>
-                    <th className="px-2 py-1.5 text-right font-bold">Awal</th>
-                    <th className="px-2 py-1.5 text-right font-bold">Sisa</th>
-                    <th className="px-2 py-1.5 font-bold">Gudang / Bin</th>
-                    <th className="px-2 py-1.5 font-bold">Dye lot</th>
-                    <th className="px-2 py-1.5 font-bold">Terikat</th>
-                    <th className="px-2 py-1.5 font-bold">Terakhir dipindai</th>
-                    <th className="px-2 py-1.5 font-bold">Label</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rolls.map((r) => (
-                    <tr key={r.id} data-testid={`lot-roll-${r.id}`} className="border-b border-[#F5F5F7] last:border-0">
-                      <td className="px-2 py-1.5 font-semibold">{r.roll_no}</td>
-                      <td className="px-2 py-1.5"><RollStatusBadge status={r.status} /></td>
-                      <td className="px-2 py-1.5">{r.grade || "—"}</td>
-                      <td className="px-2 py-1.5 text-right tabular-nums">{formatQty(r.length_initial)}</td>
-                      <td className="px-2 py-1.5 text-right tabular-nums">{formatQty(r.length_remaining)} {r.unit}</td>
-                      <td className="px-2 py-1.5">{whName(r.warehouse_id)}{r.bin_id ? ` / ${binName(r.bin_id)}` : ""}</td>
-                      <td className="px-2 py-1.5">{r.dye_lot || "—"}</td>
-                      <td className="px-2 py-1.5 text-[10px] text-[#6B6B73]" title={(r.reserved_ref || {}).id || (r.earmarked_for || {}).id || ""}>
-                        {boundText(r)}
-                      </td>
-                      <td className="px-2 py-1.5 text-[10px] text-[#3C3C43]" data-testid={`lot-roll-last-scan-${r.id}`}>
-                        {r.last_scan ? `${r.last_scan.warehouse_id ? whName(r.last_scan.warehouse_id) : ""}${r.last_scan.bin_id ? ` · bin ${binName(r.last_scan.bin_id)}` : ""} · ${formatDateTime(r.last_scan.at)}` : "—"}
-                      </td>
-                      <td className="px-2 py-1.5">
-                        <button type="button" className="icon-button" data-testid={`lot-roll-reprint-${r.id}`}
-                          aria-label={`Cetak ulang label QR ${r.roll_no}`} title="Cetak ulang label QR (rusak/hilang)"
-                          onClick={() => reprintRollLabel({ ...r, lot: lot.lot_number, supplier_lot: r.supplier_lot || lot.supplier_lot, supplier_dn_number: r.supplier_dn_number || (lot.supplier_dn_numbers || []).join(", "), dye_lot: r.dye_lot || lot.dye_lot }, lot.product_name)}>
-                          <Printer size={12} />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
+          <div data-testid="lot-tabpanel-rolls" className="grid gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button kecil icon={Printer} testId="lot-action-label" onClick={onLabel}>Label lot</Button>
+              <Button kecil icon={Printer} testId="lot-action-print-roll-labels" disabled={rolls.length === 0} onClick={() => printRollLabelsBulk(rolls.map(labelRoll))}>Label {rolls.length} roll</Button>
+              <KirimLabelQrButton rolls={rolls} source={`lot:${lot.id}`} testId="lot-action-queue-roll-labels" infoTestId="lot-action-queue-info"
+                className="secondary-button btn-sm" disabled={rolls.length === 0} label="Kirim ke printer" />
+              {rolls.length > 0 && <PrintRfidButton source={`lot:${lot.id}`} testId="lot-action-print-rfid"
+                className="secondary-button btn-sm" title={`Cetak label RFID lot ${lot.lot_number || ""}`.trim()} />}
+              {rolls.length > 0 && <CetakUlangButton source={`lot:${lot.id}`} testId="lot-action-cetak-ulang" ikon={14} className="secondary-button btn-sm" />}
+            </div>
+            <ResponsiveTable testId="lot-rolls" rows={rolls} rowKey="id" rowTestId={(r) => `lot-roll-${r.id}`} empty="Rollnya sudah pindah ke lot turunan. Lihat tab Asal dan turunan."
+              actions={(r) => <IconButton kecil icon={Printer} testId={`lot-roll-reprint-${r.id}`} label={`Cetak ulang label ${r.roll_no}`} onClick={() => reprintRollLabel(labelRoll(r))} />}
+              columns={[
+                { key: "roll_no", header: "Roll", mobile: "title", render: (r) => <b>{r.roll_no}</b> },
+                { key: "tempat", header: "Gudang, rak", mobile: "subtitle", lebar: 200, render: (r) => `${whName(r.warehouse_id)}${r.bin_id ? `, ${binName(r.bin_id)}` : ""}` },
+                { key: "grade", header: "Grade" },
+                { key: "dye_lot", header: "Dye lot" },
+                { key: "length_initial", header: "Awal", align: "right", render: (r) => formatQty(r.length_initial) },
+                { key: "length_remaining", header: "Sisa", align: "right", mobile: "amount", render: (r) => `${formatQty(r.length_remaining)} ${r.unit || ""}` },
+                { key: "terikat", header: "Disisihkan untuk", render: (r) => boundText(r) },
+                { key: "last_scan", header: "Terakhir dipindai", lebar: 190, render: (r) => (r.last_scan ? <span data-testid={`lot-roll-last-scan-${r.id}`} title={[whName(r.last_scan.warehouse_id), r.last_scan.bin_id ? binName(r.last_scan.bin_id) : ""].filter(Boolean).join(", ")}>{formatDateTime(r.last_scan.at)}</span> : "") },
+                { key: "status", header: "Status", mobile: "badge", render: (r) => <RollStatusBadge status={r.status} /> },
+              ]} />
           </div>
         )}
-
         {!loading && tab === "silsilah" && (
-          <div data-testid="lot-tabpanel-silsilah">
-            <LotGenealogyTree data={genealogy} loading={genealogyLoading}
-              onOpenLot={onOpenLot} labelOf={labelOf} />
-          </div>
+          <div data-testid="lot-tabpanel-silsilah"><LotGenealogyTree data={genealogy} loading={genealogyLoading} onOpenLot={onOpenLot} labelOf={labelOf} /></div>
         )}
-
         {!loading && tab === "recall" && (
-          <div data-testid="lot-tabpanel-recall">
-            <LotRecallPanel data={recall} loading={recallLoading} />
-          </div>
+          <div data-testid="lot-tabpanel-recall"><LotRecallPanel data={recall} loading={recallLoading} /></div>
         )}
       </div>
-    </div>
+    </DetailPopup>
   );
 }
 
-const FIELD_LABEL = { supplier_lot: "Lot supplier", dye_lot: "Dye lot", supplier_id: "Supplier", supplier_name: "Nama supplier", internal_alias: "Alias internal" };
+const FIELD_LABEL = { supplier_lot: "Lot pemasok", dye_lot: "Dye lot", supplier_id: "Pemasok", supplier_name: "Nama pemasok", internal_alias: "Alias KN" };
 
 // LN-014 — riwayat pemetaan identitas lot (sebelum → sesudah, alasan, pengubah).
 function LotIdentityHistory({ items }) {
   if (!items.length) return null;
   return (
-    <div className="rounded-md border border-[#EFF0F2]" data-testid="lot-identity-history">
-      <div className="border-b border-[#EFF0F2] bg-[#FAFBFC] px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]">Riwayat identitas lot</div>
-      <div className="max-h-[160px] divide-y divide-[#F5F5F7] overflow-y-auto">
-        {items.slice().reverse().map((h, i) => (
-          <div key={i} className="px-2.5 py-1.5 text-[10.5px]">
-            <b>{FIELD_LABEL[h.field] || h.field}</b>: {h.before || "—"} → {h.after || "—"}
-            <span className="text-[#6B6B73]"> · {h.by} · {formatDateTime(h.at)}{h.reason ? ` · ${h.reason}` : ""}</span>
-          </div>
-        ))}
-      </div>
-    </div>
+    <section className="grid gap-2" data-testid="lot-identity-history">
+      <h4 className="font-bold">Riwayat identitas</h4>
+      <ResponsiveTable testId="lot-identitas" rows={items.slice().reverse()} rowKey={(h, i) => `${h.at}-${i}`} columns={[
+        { key: "field", header: "Isian", mobile: "title", render: (h) => FIELD_LABEL[h.field] || h.field },
+        { key: "before", header: "Sebelum", render: (h) => h.before || "Kosong" },
+        { key: "after", header: "Sesudah", render: (h) => h.after || "Kosong" },
+        { key: "by", header: "Oleh", mobile: "subtitle", render: (h) => [h.by, formatDateTime(h.at)].filter(Boolean).join(", ") },
+        { key: "reason", header: "Alasan", wrap: true, mobileWrap: true },
+      ]} />
+    </section>
   );
 }
