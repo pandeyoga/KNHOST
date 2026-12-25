@@ -244,3 +244,10 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   tarif, pemasok, atau atribut tersembunyi didaftarkan di `services/isian_tersembunyi.py`. Penjaga: `tests_mem/test_GB_G2-D_simpan.py`.
 - **INV-PDF-01 — PDF hanya dibuat lewat `services/cetak_pdf.py`** (G3-A), di proses terpisah dan satu per satu, supaya server tetap melayani
   orang lain. Penjaga: `tests_mem/test_GB_G3-A_p6_cetak_pdf.py`.
+- **INV-TAHAN-01 — tahanan roll punya pemilik, dan hanya ditulis lewat `services/roll_hold_service.py`** (G3-C). MD Quality, QC, periksa
+  acak, gudang, dan transfer masing-masing melepas tahanannya sendiri. Status roll dihitung dari semua tahanan yang masih berlaku, jadi
+  `roll_state.transition(..., "available")` bisa mendarat di Ditahan. Penjaga: `tests_mem/test_GB_G3-C_tahanan.py`.
+- **INV-NILAI-MAKLOON-01 — order makloon dari PR dinilai lengkap (jasa dan bahan) sebelum lahir** (G1-H), dan PO yang menunggu persetujuan
+  dibandingkan dengan isi terakhir yang disetujui. Penjaga: `tests_mem/test_GB_G1H_nilai_order_makloon.py`, `test_GB_G1H_ubah_po_menunggu.py`.
+- **INV-POSISI-RETUR-01 — posisi barang retur dibaca dari kejadian yang sudah tercatat** (`services/posisi_retur.py`, G4-B); tidak ada isian
+  posisi terpisah. Penjaga: `tests_mem/test_GB_G4B_posisi.py`.
