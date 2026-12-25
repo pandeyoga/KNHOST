@@ -21,7 +21,7 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G2-A | 2 | Pelanggan cukup sampai kota, alamat boleh banyak | tergabung | [hasil](hasil/G2-A.md) |
 | G2-B | 2 | Satu catatan kejadian dokumen, satu kosakata status | tergabung | [hasil](hasil/G2-B.md) |
 | G2-C | 2 | Keputusan sekali jadi, satu sumber angka, ganti sandi sendiri | diperbaiki sesudah ditinjau | [hasil](hasil/G2-C.md) |
-| G2-D | 2 | Akses dan sisa kecil, batas hari WIB, pagar otomatis | tergabung, ditinjau ulang | [hasil](hasil/G2-D.md) |
+| G2-D | 2 | Akses dan sisa kecil, batas hari WIB, pagar otomatis | diperbaiki sesudah ditinjau | [hasil](hasil/G2-D.md) |
 | G3-A | 3 | Gudang bekerja per gudang, opname sekali jalan untuk semua PT | tergabung | [hasil](hasil/G3-A.md) |
 | G3-B | 3 | Aplikasi HP gudang lengkap | tergabung | [hasil](hasil/G3-B.md) |
 | G3-C | 3 | Aplikasi HP QC, inspeksi, MD Quality | diperbaiki sesudah ditinjau | [hasil](hasil/G3-C.md) |
