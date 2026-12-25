@@ -1,5 +1,5 @@
 /** OngkirForm (G4-A) — catat ongkir yang benar-benar dibayar untuk satu perjalanan/pengiriman, dibagi ke tiap kirimannya. */
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import FormModal from "../../../components/FormModal";
 import KNDatePicker from "../../../components/KNDatePicker";
 import KNSelect from "../../../components/KNSelect";
@@ -8,6 +8,7 @@ import { apiErrorText } from "../../../utils/apiError";
 import { notifySuccess } from "../../../utils/feedback";
 import { formatCurrency, todayWib } from "../../../utils/formatters";
 import { PENANGGUNG } from "../../../utils/rencanaKirim";
+import { useSaatBuka } from "../../../hooks/useSaatBuka";
 import { catatOngkir, rancangOngkir } from "./rencanaApi";
 
 /** Bagi total sebanding jumlah barang, bulat rupiah; sisanya ke kiriman terbesar. Cara yang sama dengan server. */
@@ -28,12 +29,12 @@ export default function OngkirForm({ sumber, onClose, onSaved }) {
   const [f, setF] = useState({ tanggal: todayWib(), nomor_tagihan: "", catatan: "" });
   const [sibuk, setSibuk] = useState(false);
   const [galat, setGalat] = useState("");
-  useEffect(() => {
+  useSaatBuka(`${sumber.jenis}:${sumber.id}`, () => {
     let hidup = true;
     rancangOngkir(sumber).then((x) => { if (hidup) { setR(x); setAmount(x.amount || ""); setBaris(x.baris); } })
       .catch((e) => { if (hidup) setGalat(apiErrorText(e, "Kiriman perjalanan ini belum bisa dimuat.")); });
     return () => { hidup = false; };
-  }, [sumber]);
+  });
   const isi = (k) => (v) => setF((s) => ({ ...s, [k]: v?.target ? v.target.value : v }));
   const total = Number(amount) || 0;
   const ubahTotal = (v) => {

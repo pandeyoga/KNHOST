@@ -12,6 +12,7 @@ import { CustomerSalesTeam, customerTeamError } from "./CustomerSalesTeam";
 import { can, categoryOf } from "../../config/roles";
 import { apiErrorText } from "../../utils/apiError";
 import { parseDecimal } from "../../utils/decimalInput";
+import { useSaatBuka } from "../../hooks/useSaatBuka";
 import { PAYMENT_METHODS as METHODS, LOT_POLICY_OPTIONS, lotPolicyLabel, paymentMethodLabel } from "./crmUtils";
 import CustomerTaxSection, { taxFormFromProfile, taxProfileFromForm, TAX_FORM_BLANK } from "./CustomerTaxSection";
 import CustomerDuplicateDialog, { bacaKembar } from "./CustomerDuplicateDialog";
@@ -101,8 +102,7 @@ export default function CustomerFormModal({
       default_method: "tempo", term_days: 30, dp_percent: 30, ...TAX_FORM_BLANK };
   }
 
-  useEffect(() => {
-    if (!open) return;
+  useSaatBuka(open && (editTarget?.id || "baru"), () => {
     setTried(false);
     setError("");
     setKembar(null);
@@ -132,7 +132,7 @@ export default function CustomerFormModal({
       setMethods(["tunai", "tempo"]);
       setSalesTeam([]);
     }
-  }, [open, editTarget]);
+  });
 
   // TX-T1 — pilihan "Kode transaksi bawaan" = daftar kode PT pelanggan (Pengaturan › Keuangan & Pajak) + "Ikut PT".
   const taxEntity = (editTarget?.entity_id) || ((selectedEntity && selectedEntity !== "all") ? selectedEntity : "");

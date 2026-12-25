@@ -23,6 +23,7 @@ export function CheckoutItemCard({
 }) {
   const pid = item.product.id;
   const isSample = !!item.is_sample;
+  const perRoll = !isSample && item.purchase_mode === "roll";   // P1-D — jumlahnya panjang roll pilihan: tidak diketik
   const lim = isSample ? sampleLimit(item.product, item.sample_kind) : null;
   const isSpecial = !isSample && !!(sp && sp.has_special);
   const baseUnit = item.product.base_unit || "meter";
@@ -74,8 +75,13 @@ export function CheckoutItemCard({
         </div>
       </div>
       <div className="mt-2">
+        {perRoll ? (
+          <p data-testid={`cart-item-roll-${pid}`} className="text-fs-13"><b className="tabular-nums">{formatQty(item.quantity)} {baseUnit}</b>
+            <span className="text-kn-text-2"> dari {(item.roll_lines || []).length} roll yang dipilih. Untuk mengubahnya, pilih ulang rollnya di katalog.</span></p>
+        ) : (<>
         <label className="field-label" htmlFor={`qty-${pid}`} data-testid={isSample ? `sample-badge-${pid}` : undefined}>{isSample ? `Panjang sample (${baseUnit}), paling banyak ${lim.max_qty}` : `Jumlah (${baseUnit})`}</label>
         <DecimalInput id={`qty-${pid}`} data-testid={`cart-item-qty-input-${pid}`} className="field" min={isSample ? "0.1" : "1"} max={isSample ? lim.max_qty : undefined} value={item.quantity} onChange={(v) => onUpdateQty(pid, v)} />
+        </>)}
         <p data-testid={`cart-item-rolls-${pid}`} className={`mt-1 text-fs-12 ${short > 0 ? "text-kn-warning-text" : "text-kn-text-2"}`}>{stockText}{isSample ? `, dipotong gudang dari roll. Kain ${lim.label} paling banyak ${lim.max_qty} ${lim.unit}` : ""}</p>
         {!isSample && bagi.datang + bagi.kurang > 0 && (
           <p data-testid={`cart-item-pasokan-${pid}`} className="mt-0.5 text-fs-12 text-kn-warning-text">{kalimatPasokan(bagi, al.unit || baseUnit)}</p>

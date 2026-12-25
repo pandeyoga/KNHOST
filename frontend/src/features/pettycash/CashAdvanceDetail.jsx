@@ -19,6 +19,7 @@ import { moneyPost } from "../../utils/moneyRequest";
 import { usePaymentMethods } from "../../config/paymentMethods";   // PM-T1 — label cara bayar dari daftar induk
 import CashAccountField, { cashAccountBlocked, cashAccountBlockReason, cashAccountLabel } from "../../components/CashAccountField";   // PK-20
 import { confirmMoney } from "../../utils/moneyConfirm";   // PK-24 — konfirmasi cairkan menyebut nominal & PT
+import { tutupBilaBerhasil } from "../../utils/tutupBilaBerhasil";
 import { askReason } from "../../services/confirmService";   // Kas & Bank 4 — Batalkan PD beralasan
 import { Bagian } from "../../components/Kotak";
 import Button from "../../components/Button";
@@ -51,6 +52,7 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
   const [err, setErr] = useState("");
   const [reject, setReject] = useState(false);
   const [disburse, setDisburse] = useState(false);
+  const [errCair, setErrCair] = useState("");
   const [cashType, setCashType] = useState("kas_kecil");
   const [accountId, setAccountId] = useState("");   // PK-20 — rekening sumber pencairan (wajib)
   const [accState, setAccState] = useState("memuat");
@@ -92,8 +94,11 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
         (k) => moneyPost(`${API}/cash-advances/${ca.id}/${path}`, b, k));
       flash(okMsg);
       onChanged(res.data);
+      return { ok: true };
     } catch (e) {
-      setErr(apiErrorText(e, "Aksi gagal."));
+      const error = apiErrorText(e, "Aksi gagal.");
+      if (!["reject", "disburse"].includes(path)) setErr(error);   // tolak & cairkan: galatnya tampil di jendelanya
+      return { ok: false, error };
     } finally { setBusy(false); }
   }
 
@@ -222,13 +227,13 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
         title={`Tolak ${ca.number}`}
         message="Berikan alasan penolakan. PD akan kembali ke status Ditolak dan dapat direvisi."
         confirmLabel="Tolak PD" danger withReason reasonLabel="Alasan penolakan" reasonPlaceholder="mis. Nominal melebihi anggaran"
-        onConfirm={async (reason) => { setReject(false); await act("reject", { note: reason }, `${ca.number} ditolak.`); }}
+        onConfirm={(reason) => tutupBilaBerhasil(() => act("reject", { note: reason }, `${ca.number} ditolak.`), () => setReject(false))}
         onCancel={() => setReject(false)}
         testId="ca-reject-modal"
       />
 
       {disburse && (
-        <FormModal open onClose={() => setDisburse(false)} size="sm" icon={Banknote} testId="ca-disburse-modal"
+        <FormModal open onClose={() => { setDisburse(false); setErrCair(""); }} size="sm" icon={Banknote} testId="ca-disburse-modal" error={errCair}
           title={`Cairkan ${ca.number}`}
           subtitle={`Pencairan mencatat kas keluar ${formatCurrency(ca.total_amount)} & jurnal Uang Muka otomatis.`}
           busy={busy} submitLabel="Cairkan Dana" submitTestId="ca-disburse-confirm"
@@ -242,9 +247,10 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
               confirmLabel: "Cairkan Dana", testId: "ca-disburse-money-confirm",
             });
             if (!ok) return;
-            setDisburse(false);
-            await act("disburse", { cash_type: cashType, ...(accountId ? { account_id: accountId } : {}) },
-              `${ca.number} dicairkan (${formatCurrency(ca.total_amount)}).`);
+            setErrCair("");
+            const r = await tutupBilaBerhasil(() => act("disburse", { cash_type: cashType, ...(accountId ? { account_id: accountId } : {}) },
+              `${ca.number} dicairkan (${formatCurrency(ca.total_amount)}).`), () => setDisburse(false));
+            if (!r.ok) setErrCair(r.error);
           }}>
           <div className="grid gap-1.5">
             <label className="text-fs-12 font-bold text-kn-text-2">Sumber Kas</label>

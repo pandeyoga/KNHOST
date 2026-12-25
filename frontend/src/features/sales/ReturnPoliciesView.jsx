@@ -25,6 +25,7 @@ import DecimalInput from "../../components/DecimalInput";
 import useListSearch from "../../hooks/useListSearch";
 import { can } from "../../config/roles";
 import { apiErrorText } from "../../utils/apiError";
+import { tutupBilaBerhasil } from "../../utils/tutupBilaBerhasil";
 import Rincian from "../settings/Rincian";
 import ReturnGeneralLimits from "./ReturnGeneralLimits";   // KF-T2 — pengganti panel "Asumsi retur" (PUT /api/settings)
 import CutlossSimulator from "./CutlossSimulator";
@@ -153,10 +154,9 @@ export default function ReturnPoliciesView({ currentUser, selectedEntity, entiti
   }
 
   async function doDelete(p) {
-    try {
-      await axios.delete(`${API}/sales-return-policies/${p.id}`);
-      setNotice(`Kebijakan "${p.name}" dinonaktifkan.`); setDelTarget(null); await load();
-    } catch (e) { setError(apiErrorText(e, "Gagal menonaktifkan.")); setDelTarget(null); }
+    return tutupBilaBerhasil(() => axios.delete(`${API}/sales-return-policies/${p.id}`), () => {
+      setNotice(`Kebijakan "${p.name}" dinonaktifkan.`); setDelTarget(null); load();
+    }, "Gagal menonaktifkan.");
   }
 
   const tersaring = useMemo(() => (cakupan ? rows.filter((p) => p.scope === cakupan) : rows), [rows, cakupan]);

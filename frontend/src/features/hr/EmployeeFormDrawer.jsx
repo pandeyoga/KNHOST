@@ -1,6 +1,6 @@
 import KNDatePicker from "@/components/KNDatePicker";
 import apiErrorText from "../../utils/apiError";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import LocationFields from "@/components/LocationFields";
 const LOC_KEYS = ["country", "country_code", "province", "province_code", "city", "city_code", "district", "district_code", "postal_code"];
 const pickLoc = (o = {}) => Object.fromEntries(LOC_KEYS.map((k) => [k, o[k] || ""]));
@@ -12,6 +12,7 @@ import FormModal from "../../components/FormModal";
 import FormSection from "../../components/FormSection";
 import { Switch } from "@/components/ui/switch";
 import { formatCurrency } from "../../utils/formatters";
+import { useSaatBuka } from "../../hooks/useSaatBuka";
 
 // Fase 3 · P6 (L-03/L-10) — dulu `Sheet` samping (kaki terbalik, satu dinding isian). Kini FormModal baku
 // (layar penuh 1 kolom di HP, Esc/latar aman) dengan 4 bagian bernomor. Isian & testid TIDAK berubah.
@@ -77,8 +78,7 @@ export function EmployeeFormDrawer({ open, onClose, onSaved, editEmployee, depar
   const petunjuk = (teks) => (tersembunyi ? "Tersembunyi. Isi hanya untuk mengganti" : teks);
   const empTypes = settings?.employment_types || ["tetap", "kontrak", "harian", "borongan"];
 
-  useEffect(() => {
-    if (!open) return;
+  useSaatBuka(open && (editId || "baru"), () => {
     if (editEmployee) {
       setForm({
         ...EMPTY, ...Object.fromEntries(Object.entries(editEmployee).filter(([, v]) => v !== null)),
@@ -89,7 +89,7 @@ export function EmployeeFormDrawer({ open, onClose, onSaved, editEmployee, depar
       setForm({ ...EMPTY, entity_id: defaultEntity && defaultEntity !== "all" ? defaultEntity : "" });
     }
     setError("");
-  }, [open, editEmployee]); // eslint-disable-line
+  });
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const deptPositions = positions.filter((p) => p.parent_id === form.department_id);

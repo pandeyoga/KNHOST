@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import apiErrorText from "../../utils/apiError";
+import { tutupBilaBerhasil } from "../../utils/tutupBilaBerhasil";
 import axios, { API } from "../../services/apiClient";
 import { Network, Pencil, Plus, Power } from "lucide-react";
 import Button from "../../components/Button";
@@ -100,15 +101,11 @@ export default function OrgUnitsView({ currentUser, selectedEntity }) {
   const delBlocker = [subCount > 0 && `${subCount} jabatan aktif`, empCount > 0 && `${empCount} karyawan aktif`].filter(Boolean).join(" & ");
 
   async function doDelete(unit) {
-    try {
-      await axios.delete(`${API}/hr/org-units/${unit.id}`);
+    return tutupBilaBerhasil(() => axios.delete(`${API}/hr/org-units/${unit.id}`), () => {
       setNotice(`${unit.name} dinonaktifkan.`);
       setDelTarget(null);
-      await loadAll();
-    } catch (e) {
-      setError(apiErrorText(e, "Gagal menonaktifkan unit."));
-      setDelTarget(null);
-    }
+      loadAll();
+    }, "Gagal menonaktifkan unit.");
   }
 
   // G7-L5 — departemen dan jabatannya jadi satu daftar bertingkat yang bisa dilipat dan dicari.

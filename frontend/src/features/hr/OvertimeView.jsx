@@ -23,6 +23,7 @@ import DecimalInput from "../../components/DecimalInput";
 import { REQ_STATUS, recentMonths, wibToday, employeeOptions } from "./leaveUtils";
 import { can } from "../../config/roles";
 import { formatDate, formatDecimal, formatPeriod } from "../../utils/formatters";
+import { tutupBilaBerhasil } from "../../utils/tutupBilaBerhasil";
 import { askConfirm } from "../../services/confirmService";
 import { CSV_LEMBUR, unduhExcel } from "./hrCsv";
 
@@ -108,9 +109,9 @@ export default function OvertimeView({ currentUser, selectedEntity }) {
     catch (e) { setError(apiErrorText(e, "Gagal menyetujui.")); }
   }
   async function doReject(reason) {
-    const id = rejectTarget.id; setRejectTarget(null);
-    try { await axios.post(`${API}/hr/overtime/${id}/reject`, { reason }); setNotice("Lembur ditolak."); setError(""); setDetail(null); load(); }
-    catch (e) { setError(apiErrorText(e, "Gagal menolak.")); }
+    return tutupBilaBerhasil(() => axios.post(`${API}/hr/overtime/${rejectTarget.id}/reject`, { reason }), () => {
+      setRejectTarget(null); setNotice("Lembur ditolak."); setError(""); setDetail(null); load();
+    }, "Gagal menolak.");
   }
 
   const statusOpts = pilihanStatus(Object.fromEntries(Object.entries(REQ_STATUS).filter(([v]) => v !== "cancelled").map(([k, v]) => [k, v.label])), daftar.raw);

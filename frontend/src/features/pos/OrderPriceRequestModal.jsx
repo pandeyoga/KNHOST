@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { BadgePercent } from "lucide-react";
 import Button from "../../components/Button";
 import FormModal from "../../components/FormModal";
 import MoneyInput from "../../components/MoneyInput";
 import { formatCurrency } from "../../utils/formatters";
+import { useSaatBuka } from "../../hooks/useSaatBuka";
 
 /**
  * Trial 22 Okt 2026 (E10, keputusan pemilik) — "Minta harga khusus UNTUK PESANAN INI" dari checkout.
@@ -14,7 +15,7 @@ import { formatCurrency } from "../../utils/formatters";
 export default function OrderPriceRequestModal({ open, item, normalPrice, value, onSave, onClear, onClose }) {
   const [price, setPrice] = useState("");
   const [reason, setReason] = useState("");
-  useEffect(() => { if (open) { setPrice(value?.price ? String(value.price) : ""); setReason(value?.reason || ""); } }, [open, value]);
+  useSaatBuka(open && (item?.product?.id || "baris"), () => { setPrice(value?.price ? String(value.price) : ""); setReason(value?.reason || ""); });
   if (!open || !item) return null;
   const unit = item.unit || item.product?.base_unit || "";
   const p = Number(price || 0);

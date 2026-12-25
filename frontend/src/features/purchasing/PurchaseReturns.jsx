@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
 import MoneyInput from "@/components/MoneyInput";
+import { apiErrorText } from "../../utils/apiError";
 import axios, { API } from "../../services/apiClient";
 import { RotateCcw, Plus, CheckCircle, Send, FileText, Layers, Trash2, Clock } from "lucide-react";
 import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../components/ListPageParts";   // pola UI 16 Nov
@@ -67,6 +68,7 @@ import { ambilBarang, useBarangDikenal } from "../../hooks/useKatalog";
 import { PickedRollClaims, claimDetails, pickedClaimErrors } from "../sales/ReturnRollClaims";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { kalimatPecahan } from "../../utils/pecahanPt";
+import { tutupBilaBerhasil } from "../../utils/tutupBilaBerhasil";
 
 /**
  * PurchaseReturns (Depth #1B) — Retur Beli / Nota Debit.
@@ -305,8 +307,11 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
       setNotice(`Retur ${res.data.number} ${labels[action]}.${res.data.debit_note_number ? ` Nota debit: ${res.data.debit_note_number}` : ""}`);
       setDetail(null);
       await loadAll();
+      return { ok: true };
     } catch (e) {
-      setError(e.response?.data?.detail || `Gagal ${action}.`);
+      const error = apiErrorText(e, "Retur belum berubah. Coba lagi.");
+      if (action !== "reject") setError(error);   // tolak: galatnya tampil di jendela alasannya
+      return { ok: false, error };
     }
   }
 
@@ -316,8 +321,9 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
       setNotice(`Retur ${res.data?.number || ""} dihapus.`);
       setDetail(null);
       await loadAll();
+      return { ok: true };
     } catch (e) {
-      setError(e.response?.data?.detail || "Gagal menghapus retur.");
+      return { ok: false, error: apiErrorText(e, "Gagal menghapus retur.") };
     }
   }
 
@@ -594,7 +600,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
         withReason
         reasonLabel="Alasan penolakan"
         reasonPlaceholder="Mis. barang tidak memenuhi syarat retur supplier."
-        onConfirm={async (reason) => { await act(rejectTarget.id, "reject", { notes: reason }); setRejectTarget(null); }}
+        onConfirm={(reason) => tutupBilaBerhasil(() => act(rejectTarget.id, "reject", { notes: reason }), () => setRejectTarget(null))}
         onCancel={() => setRejectTarget(null)}
         testId="return-reject-modal"
       />
@@ -605,7 +611,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
         message="Retur draf ini akan dihapus permanen. Tindakan tidak dapat dibatalkan."
         confirmLabel="Hapus Retur"
         danger
-        onConfirm={async () => { await handleDelete(deleteTarget.id); setDeleteTarget(null); }}
+        onConfirm={() => tutupBilaBerhasil(() => handleDelete(deleteTarget.id), () => setDeleteTarget(null))}
         onCancel={() => setDeleteTarget(null)}
         testId="return-delete-modal"
       />

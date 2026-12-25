@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
 import { toast } from "../../hooks/use-toast";
+import { useSaatBuka } from "../../hooks/useSaatBuka";
 import { createMyTemplate, createSchedule } from "./tanyaApi";
 import { PERIOD_LABELS, WEEKDAYS } from "./tanyaFormat";
 
@@ -21,9 +22,9 @@ function Chips({ options, value, onChange, testPrefix }) {
 export function TanyaScheduleDialog({ target, periodPresets, onClose, onSaved }) {
   const tpl = target?.template;
   const [form, setForm] = useState({});
-  useEffect(() => {
-    if (tpl) setForm({ title: tpl.title, frequency: "daily", weekday: 0, time: "07:00", period: target.params?.period || "mtd" });
-  }, [tpl, target]);
+  useSaatBuka(tpl?.id, () => {
+    setForm({ title: tpl.title, frequency: "daily", weekday: 0, time: "07:00", period: target.params?.period || "mtd" });
+  });
   const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
   const save = async () => {
     try {

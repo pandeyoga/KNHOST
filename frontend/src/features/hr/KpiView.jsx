@@ -16,6 +16,7 @@ import ResponsiveTable from "../../components/ResponsiveTable";
 import { ListToolbar } from "../../components/ListPageParts";
 import DecimalInput from "../../components/DecimalInput";
 import { formatDecimal, formatPeriod } from "../../utils/formatters";
+import { tutupBilaBerhasil } from "../../utils/tutupBilaBerhasil";
 import { DaftarFakta } from "./hrShared";
 import { activeEmployees } from "./leaveUtils";
 import { arahBelumDipilih, bacaSkor, curMonth, dugaanMakinKecil, isCalendarMonth, lastMonths, weightedAvg } from "./kpiUtils";
@@ -101,9 +102,7 @@ export default function KpiView({ currentUser, selectedEntity }) {
     } finally { setBusy(false); }
   }
   async function doDelete(r) {
-    try { await axios.delete(`${API}/hr/kpi/${r.id}`); await load(); }
-    catch (e) { setError(apiErrorText(e, "Gagal menghapus KPI.")); }
-    finally { setDelTarget(null); }
+    return tutupBilaBerhasil(() => axios.delete(`${API}/hr/kpi/${r.id}`), () => { setDelTarget(null); load(); }, "Gagal menghapus KPI.");
   }
 
   const periodOpts = lastMonths(12).map((m) => ({ value: m, label: formatPeriod(m) }));

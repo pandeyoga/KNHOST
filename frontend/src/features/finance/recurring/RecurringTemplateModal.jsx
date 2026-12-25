@@ -7,7 +7,7 @@
  * dibuat), tanggal berakhir (wajib untuk tagihan). Server memeriksa ulang semuanya (akun, PPN, periode).
  * Simpan ber-Idempotency-Key; "Semua PT" → simpan mati (templat milik satu PT).
  */
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Plus, Repeat, Trash2 } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import FormModal from "../../../components/FormModal";
@@ -19,6 +19,7 @@ import apiErrorText from "../../../utils/apiError";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { moneyPatch, moneyPost } from "../../../utils/moneyRequest";
 import { formatCurrency, todayWib } from "../../../utils/formatters";
+import { useSaatBuka } from "../../../hooks/useSaatBuka";
 import { JENIS_TEMPLAT, totalJurnal, totalTagihan } from "./recurringShared";
 
 const BARIS = { tagihan: { description: "", expense_account_code: "", amount: "" },
@@ -44,8 +45,7 @@ export default function RecurringTemplateModal({ open, kind = "tagihan", templat
   const [err, setErr] = useState("");
   const niat = useIntentKey(kind === "tagihan" ? "rtb" : "rtj");
 
-  useEffect(() => {
-    if (!open) return;
+  useSaatBuka(open && `${kind}|${selectedEntity || ""}|${template?.id || "baru"}`, () => {
     setErr("");
     const t = template || {};
     setForm({ name: t.name || "", vendor_id: t.vendor_id || "", description: t.description || "",
@@ -66,7 +66,7 @@ export default function RecurringTemplateModal({ open, kind = "tagihan", templat
           .filter((a) => a.is_postable !== false && a.is_active !== false).map((a) => ({ code: a.code, name: a.name })) }))
         .catch((e) => setErr(apiErrorText(e, "Bagan akun belum bisa dimuat.")));
     }
-  }, [open, template, kind, satuPt, selectedEntity]);
+  });
 
   const total = useMemo(() => (kind === "tagihan" ? totalTagihan(lines) : totalJurnal(lines).debit), [kind, lines]);
   const seimbang = kind === "jurnal" ? totalJurnal(lines).seimbang : true;

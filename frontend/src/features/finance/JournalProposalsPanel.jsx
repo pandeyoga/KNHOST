@@ -27,6 +27,7 @@ import apiErrorText from "../../utils/apiError";
 import { labelBerulang, totalJurnal } from "./recurring/recurringShared";
 import { confirmMoney, reasonMoney } from "../../utils/moneyConfirm";
 import { formatCurrency, formatDate, formatDateTime } from "../../utils/formatters";
+import { useSaatBuka } from "../../hooks/useSaatBuka";
 import KNDatePicker from "../../components/KNDatePicker";
 
 /** Kolom CSV layar (INV-UI-07); Excel lewat Pusat Export dataset `journal_proposals`. */
@@ -150,12 +151,11 @@ export function JournalDraftModal({ draft, onClose, onSaved }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const niat = useIntentKey("jpd");
-  useEffect(() => {
-    if (!draft) return;
+  useSaatBuka(draft?.id, () => {
     setErr("");
     setForm({ date: draft.payload?.date || "", description: draft.payload?.description || "",
       lines: (draft.payload?.lines || []).map((l) => ({ ...l, debit: String(l.debit || ""), credit: String(l.credit || "") })) });
-  }, [draft]);
+  });
   const t = totalJurnal(form.lines);
   const setBaris = (i, k, v) => setForm((f) => ({ ...f, lines: f.lines.map((l, j) => (j === i ? { ...l, [k]: v } : l)) }));
   async function simpan() {

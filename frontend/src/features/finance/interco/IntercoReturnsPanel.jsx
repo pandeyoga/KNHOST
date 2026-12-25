@@ -13,6 +13,7 @@
 import { useState } from "react";
 import { API } from "../../../services/apiClient";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
+import { tutupBilaBerhasil } from "../../../utils/tutupBilaBerhasil";
 import { fmtDate, RETURN_STATUS_LABEL, RETURN_STATUS_LOOK } from "./intercoApi";
 import ReturnChainPanel from "../../sales/ReturnChainPanel";
 import ReturnRollsPanel from "../../sales/ReturnRollsPanel";
@@ -123,7 +124,7 @@ export default function IntercoReturnsPanel({ rows, canWrite, canDecideRolls, ac
         reasonMinLength={5}
         reasonLabel="Alasan pembatalan"
         reasonPlaceholder="Alasan pembatalan (minimal 5 huruf)"
-        onConfirm={async (reason) => { await onCancel?.(askCancel, (reason || "").trim()); setAskCancel(null); }}
+        onConfirm={(reason) => tutupBilaBerhasil(() => onCancel?.(askCancel, (reason || "").trim()), () => setAskCancel(null))}
         onCancel={() => setAskCancel(null)}
         testId="interco-ret-cancel-modal"
       />

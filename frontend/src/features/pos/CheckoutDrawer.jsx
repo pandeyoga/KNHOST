@@ -28,6 +28,7 @@ import { gateBlocked } from "./CreditGateBox";
 import CheckoutPaymentDestination from "./CheckoutPaymentDestination";
 import { SalesTeamEditor, salesTeamError, customerDefaultTeam, useSalesTeamRules } from "./SalesTeamEditor";
 import { useEffectivePrices, pickPrice, sourceMeta } from "../../hooks/useEffectivePrices";
+import { useKirim } from "../../hooks/useKirim";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { canSeeSourcing } from "../../utils/sourcingVisibility";
 import { can } from "../../config/roles";
@@ -87,6 +88,7 @@ export default function CheckoutDrawer({
   const ekspedisi = useEkspedisi(open && step === 3);
   const [deliveryDate, setDeliveryDate] = useState("");   // F-SHIP — request tgl pengiriman (opsional, metode kirim)
   const [salesTeam, setSalesTeam] = useState([]);         // F-4c REVISI — tim sales PER ORDER (prefill dari customer)
+  const { busy: menyimpan, error: galat, kirim, setError: setGalat } = useKirim();   // P1-D — tertutup hanya bila pesanan jadi
   const teamRules = useSalesTeamRules(user);              // G2-B (M31) — batas anggota PT & izin atur tim
   const [spModalItem, setSpModalItem] = useState(null);  // item yg sedang diajukan harga khusus
   // Trial 22 Okt (E10) — permintaan harga khusus UNTUK PESANAN INI: {productId: {price, reason}} → ikut baris SO.
@@ -99,7 +101,7 @@ export default function CheckoutDrawer({
 
   const defaultTerm = settings?.finance?.default_payment_term_code || "";
   useEffect(() => { if (!paymentTerm && defaultTerm) setPaymentTerm(defaultTerm); }, [defaultTerm]); // eslint-disable-line
-  useEffect(() => { if (open) { setStep(1); setSpReq({}); setSampleBilling(""); setQcReq({ mode: "none", pct: 10 }); setPayDest({ method: "", account: "" }); setLotPilih({}); setKiriman(null); setKurir(KURIR_KOSONG); setOngkir(ONGKIR_KOSONG); } }, [open]);
+  useEffect(() => { if (open) { setStep(1); setGalat(""); setSpReq({}); setSampleBilling(""); setQcReq({ mode: "none", pct: 10 }); setPayDest({ method: "", account: "" }); setLotPilih({}); setKiriman(null); setKurir(KURIR_KOSONG); setOngkir(ONGKIR_KOSONG); } }, [open]);
   // isi keranjang berubah → pembagian lama tidak berlaku lagi
   useEffect(() => { setKiriman(null); }, [cart]);
   // F-4c REVISI — prefill tim sales dari default customer saat customer dipilih (boleh di-override per order).
@@ -256,7 +258,7 @@ export default function CheckoutDrawer({
     if (pick) setPaymentTerm(pick);
   }, [allowedTerms.join(","), paymentTerm]); // eslint-disable-line
 
-  const updateQty = (id, q) => setCart(cart.map((it) => it.product.id === id ? { ...it, quantity: it.is_sample ? clampSampleQty(it.product, q, it.sample_kind) : (Number(q) || 0) } : it));
+  const updateQty = (id, q) => setCart(cart.map((it) => it.product.id === id ? { ...it, quantity: it.is_sample ? clampSampleQty(it.product, q, it.sample_kind) : it.purchase_mode === "roll" ? it.quantity : (Number(q) || 0) } : it));
   const updateDiscount = (id, d) => setCart(cart.map((it) => it.product.id === id ? { ...it, discount_percent: Math.max(0, Math.min(100, Number(d) || 0)) } : it));
   const remove = (id) => setCart(cart.filter((it) => it.product.id !== id));
   // §3-C — toggle per baris dilepas (REVISI SAMPEL: keranjang satu jenis; sample dipilih di QuickView).
@@ -267,7 +269,9 @@ export default function CheckoutDrawer({
     if (it.is_sample) return { ...it, is_sample: false, sample_kind: undefined, sample_price: null };
     if (!canSample(it.product)) return it;
     const kind = it.sample_kind || "standard";
-    return { ...it, is_sample: true, sample_kind: kind, quantity: clampSampleQty(it.product, it.quantity, kind) };
+    // P1-D — baris per roll yang dijadikan sample melepas roll pilihannya (jumlahnya bukan lagi panjang roll itu).
+    const { purchase_mode: _cara, roll_lines: _roll, rolls_snapshot: _snap, rounding_choice: _bulat, target_quantity: _target, ...potong } = it;
+    return { ...potong, is_sample: true, sample_kind: kind, quantity: clampSampleQty(it.product, it.quantity, kind) };
   }));
 
   // G4-A — satu kiriman tetap memakai isian pesanan (kurir & ongkir ikut bila diisi); dipecah = daftar kiriman.
@@ -279,7 +283,8 @@ export default function CheckoutDrawer({
       jumlah: Object.fromEntries(barangKiriman.map((b) => [b.line_id, String(b.jumlah)])) }]) : [];
 
   const doSubmit = (confirmMixed) => {
-    onSubmitOrder({
+    setShowMixedConfirm(false);
+    return kirim(() => onSubmitOrder({
       order_discount_percent: 0, payment_term_code: paymentTerm,
       payment_method_code: payDest.method, receiving_account_id: payDest.method ? payDest.account : "",
       allow_backorder: allowBackorder, special_prices: linePrices, special_requests: spReq, confirm_mixed_lot: !!confirmMixed, ...qcPayload(qcReq),
@@ -295,8 +300,7 @@ export default function CheckoutDrawer({
       sales_team: salesTeam,
       order_type: sampleMode ? "sample" : "regular",
       sample_billing: sampleMode ? sampleBilling : "",
-    });
-    onClose();
+    }), onClose, "Pesanan belum dibuat. Coba lagi.");
   };
   const handleSubmitClick = () => { if (requiresLotConfirmation) setShowMixedConfirm(true); else doSubmit(false); };
 
@@ -356,19 +360,20 @@ export default function CheckoutDrawer({
 
   return (
     <>
-      <FormModal open onClose={onClose} testId="checkout-drawer" icon={sampleMode ? Scissors : ShoppingCart} dirty={false}
+      <FormModal open onClose={onClose} testId="checkout-drawer" icon={sampleMode ? Scissors : ShoppingCart} dirty={false} busy={menyimpan}
         title={sampleMode ? "Checkout pesanan sample" : "Checkout"} subtitle={`Langkah ${step} dari ${STEPS.length}: ${STEPS[step - 1].label}`}
         footer={(
           <>
+            {galat && <p role="alert" data-testid="checkout-drawer-error" className="kn-modal-error">{galat}</p>}
             {priceError && <ErrorNotice testId="checkout-price-error" onRetry={retryPrices}
               message={`Harga kontrak pelanggan gagal dimuat (${String(priceError)}). Angka di layar bisa berbeda dari yang disimpan.`} />}
             <div className="kn-modal-actions">
-              {step > 1 && <Button testId="checkout-back" className="mr-auto" onClick={() => setStep(step - 1)}>Kembali</Button>}
+              {step > 1 && <Button testId="checkout-back" className="mr-auto" disabled={menyimpan} onClick={() => setStep(step - 1)}>Kembali</Button>}
               {step < 3 ? (
                 <Button jenis="utama" testId="checkout-next" disabled={step === 1 ? !canNext1 : !canNext2} onClick={() => setStep(step + 1)}>Lanjut</Button>
               ) : (
-                <Button jenis="utama" testId="checkout-submit" disabled={!canWrite || kurangPecah.length > 0 || mixedCart || hargaKosong.length > 0 || !selectedCustomer || alamatKurang || cart.length === 0 || lotPlan.loading || creditBlocked || pickupInvalid || lotInvalid || deliveryInvalid || teamInvalid || billingInvalid || payMethodMissing || nonPpnInvalid || !!priceError}
-                  title={priceError ? "Harga pelanggan gagal dimuat, muat ulang dulu." : writeBlockHint} onClick={handleSubmitClick}>{judulTombol}</Button>
+                <Button jenis="utama" testId="checkout-submit" disabled={menyimpan || !canWrite || kurangPecah.length > 0 || mixedCart || hargaKosong.length > 0 || !selectedCustomer || alamatKurang || cart.length === 0 || lotPlan.loading || creditBlocked || pickupInvalid || lotInvalid || deliveryInvalid || teamInvalid || billingInvalid || payMethodMissing || nonPpnInvalid || !!priceError}
+                  title={priceError ? "Harga pelanggan gagal dimuat, muat ulang dulu." : writeBlockHint} onClick={handleSubmitClick}>{menyimpan ? "Menyimpan…" : judulTombol}</Button>
               )}
             </div>
           </>
@@ -585,7 +590,7 @@ export default function CheckoutDrawer({
         onSave={(v) => { setSpReq((r) => ({ ...r, [spModalItem.product.id]: v })); setSpModalItem(null); }}
         onClear={() => { setSpReq((r) => { const n = { ...r }; delete n[spModalItem.product.id]; return n; }); setSpModalItem(null); }}
       />
-      <MixedLotConfirmModal open={showMixedConfirm} lines={mixedLotLines} onCancel={() => setShowMixedConfirm(false)} onConfirm={() => { setShowMixedConfirm(false); doSubmit(true); }} />
+      <MixedLotConfirmModal open={showMixedConfirm} lines={mixedLotLines} onCancel={() => setShowMixedConfirm(false)} onConfirm={() => doSubmit(true)} />
     </>
   );
 }

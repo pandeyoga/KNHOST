@@ -26,6 +26,7 @@ import MoneyInput from "../../components/MoneyInput";
 import { REASON_MIN_LENGTH } from "../../services/confirmService";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency } from "../../utils/formatters";
+import { useSaatBuka } from "../../hooks/useSaatBuka";
 
 export const TEKS_BERLAKU = "Tarif berlaku untuk pesanan yang dibuat sesudah disimpan; pesanan lama memakai tarif saat pesanan dibuat.";
 export const TEKS_PITA_DASAR = "Pita hanya dipakai bila dasar pengali harga PT ini = Selisih dari harga acuan.";
@@ -172,13 +173,12 @@ export default function RateFormModal({ sasaran, entityId, pt, bawaanBatas, semu
   };
   // Pop-up ditutup: jawaban muat yang masih berjalan tidak boleh mengisi pop-up berikutnya.
   useEffect(() => { if (!sasaran) muatKe.current += 1; }, [sasaran]);
-  useEffect(() => {
-    if (!sasaran) return;
+  useSaatBuka(sasaran && [sasaran.tingkat, sasaran.category, sasaran.template_id, sasaran.product_id, sasaran.nama].join("|"), () => {
     // R16 — tarif Semua PT dilihat dari satu PT: bawaan "PT ini"; "Semua PT" harus dipilih sendiri.
     const l = semuaPtSaja ? "semua_pt" : "pt";
     setLingkup(l);
     isiAwal(l);
-  }, [sasaran]); // eslint-disable-line react-hooks/exhaustive-deps
+  });
 
   if (!sasaran) return null;
   const ubah = ada && lingkup === lingkupAda;     // ubah tarif yang ada di tempat

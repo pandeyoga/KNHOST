@@ -22,6 +22,7 @@ import ErrorNotice from "../../../components/ErrorNotice";
 import FormModal from "../../../components/FormModal";
 import FilterChips from "../../../components/FilterChips";
 import { apiErrorText } from "../../../utils/apiError";
+import { useTerbaru } from "../../../hooks/useSaatBuka";
 import { can } from "../../../config/roles";
 import PaySupplierModal from "../payments/PaySupplierModal";
 import StatusBadge from "../../../components/StatusBadge";
@@ -45,6 +46,7 @@ export default function ReconPayablePicker({ line, perms, onClose, onDone, onErr
   const [err, setErr] = useState("");
   const [target, setTarget] = useState(null);
 
+  const galatInduk = useTerbaru(onError);
   const load = useCallback(async () => {
     setRows(null); setErr("");
     try {
@@ -65,8 +67,8 @@ export default function ReconPayablePicker({ line, perms, onClose, onDone, onErr
           .sort((a, b) => Number(b.exact) - Number(a.exact) || Math.abs(a.outstanding - line.amount) - Math.abs(b.outstanding - line.amount));
         setRows(list);
       }
-    } catch (e) { setErr(apiErrorText(e)); setRows([]); onError?.(e); }
-  }, [kind, line, onError, ledger, jenisKunci]);
+    } catch (e) { setErr(apiErrorText(e)); setRows([]); galatInduk.current?.(e); }
+  }, [kind, line.id, line.entity_id, line.amount, galatInduk, ledger, jenisKunci]);
   useEffect(() => { load(); }, [load]);
 
   const options = [canCb && { key: "contra_bon", label: "Kontrabon" },

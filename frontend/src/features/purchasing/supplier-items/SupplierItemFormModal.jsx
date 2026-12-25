@@ -2,7 +2,7 @@
  * SupplierItemFormModal (FASE E) — tambah/ubah satu barang pemasok: kode dan nama versi pemasok, barang kita, isi satuannya (E-03).
  */
 import MoneyInput from "../../../components/MoneyInput";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { PackageSearch } from "lucide-react";
 import Button from "../../../components/Button";
 import { apiErrorText } from "../../../utils/apiError";
@@ -16,6 +16,7 @@ import useDomainEnums from "../../../hooks/useDomainEnums";
 import ProductSelect from "../../../components/ProductSelect";
 import { useBarangDikenal } from "../../../hooks/useKatalog";
 import { angkaKirim } from "../../../utils/isianTertutup";
+import { useSaatBuka } from "../../../hooks/useSaatBuka";
 
 export default function SupplierItemFormModal({
   editing, suppliers, selectedEntity, onClose, onSaved,
@@ -32,8 +33,7 @@ export default function SupplierItemFormModal({
   const [ownPattern, setOwnPattern] = useState(false);
   const [labelPattern, setLabelPattern] = useState(DEFAULT_LABEL_PATTERN);
 
-  useEffect(() => {
-    if (!editing) return;
+  useSaatBuka(editing?.id, () => {
     setOwnPattern(Boolean(editing.label_pattern));
     setLabelPattern(editing.label_pattern || DEFAULT_LABEL_PATTERN);
     setForm({
@@ -54,7 +54,7 @@ export default function SupplierItemFormModal({
       notes: editing.notes || "",
       status: editing.status || "active",
     });
-  }, [editing]);
+  });
 
   const set = (k, v) => setForm((p) => ({ ...p, [k]: v }));
   const [barang, ingatBarang] = useBarangDikenal([form.product_id]);   // G5-D — barang dicari di server
