@@ -4,13 +4,15 @@
  * status kerja (Keep, Menunggu ACC, …), saring, urut, dan halaman semuanya dikerjakan SERVER; layar tidak menyalin daftar
  * status dan tidak menghitung ulang uang (nominal tersamar tampil "Rp ••••" lewat `formatCurrency`).
  *
- * Pola UI 04 §2.A: kepala satu baris (+ ?), kartu angka = saringan cepat kelompok status, bilah (cari · urut · jumlah),
+ * Pola UI 04 §2.A: kepala satu baris (+ ?), bilah (cari · kelompok status · urut · jumlah),
  * tabel berhalaman. Outstanding: pilihan per SO | per pelanggan; baris co-sales diberi tanda "co-sales" (melihat, tidak menagih).
  */
 import { useEffect, useMemo, useState } from "react";
-import { Loader2, UserRound } from "lucide-react";
+import { UserRound } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
+import FilterSelect from "../../components/FilterSelect";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import EntityScopeBanner from "../../components/EntityScopeBanner";
 import KNSelect from "../../components/KNSelect";
 import PaginationBar from "../../components/PaginationBar";
@@ -52,7 +54,7 @@ const URUT_PEL = [
 const TAB = [
   { key: "pesanan", label: "Pesanan" },
   { key: "retur", label: "Retur" },
-  { key: "outstanding", label: "Outstanding" },
+  { key: "outstanding", label: "Sisa tagihan" },
 ];
 /** Kolom CSV per tab (kolom layar; uang tetap "Rp ••••" bila tersamar — formatter yang sama). */
 const CSV = {
@@ -68,7 +70,7 @@ const FILE = { pesanan: "penjualan-saya-pesanan", retur: "penjualan-saya-retur",
 /** Excel per tab lewat Pusat Export; saringan "milik saya" + kelompok status dihitung server (G1-C). */
 const UNDUH = { pesanan: { dataset: "sales_orders" }, retur: { dataset: "sales_returns" } };
 const TEKS_BANTU = "Pesanan, retur, dan sisa tagihan yang menjadi milik Anda: pesanan buatan Anda, atas nama Anda, atau tempat "
-  + "Anda co-sales. Outstanding = sisa tagihan yang Anda tagih (penanggung jawab tagih) atau yang Anda lihat sebagai co-sales. "
+  + "Anda co-sales. Sisa tagihan = yang Anda tagih (penanggung jawab tagih) atau yang Anda lihat sebagai co-sales. "
   + "Keep = barangnya ada dan ditahan; Pending = barangnya belum ada; Belum diverifikasi Admin Sales = pesanannya belum diperiksa. Pantau seluruh tim di daftar Pesanan (SO).";
 
 function BarisStatus({ r }) {
@@ -79,6 +81,40 @@ function BarisStatus({ r }) {
     </>
   );
 }
+
+const tanggal = (v) => (v ? formatDate(v) : "—");
+const TABEL = { pesanan: "ps-table-pesanan", retur: "ps-table-retur", so: "ps-table-outstanding-so", pelanggan: "ps-table-outstanding-pelanggan" };
+/** Kolom tiap daftar; tautan nomor membuka dokumennya menurut izin (`DocLink`). */
+const KOLOM = {
+  pesanan: (perms) => [
+    { key: "number", header: "Nomor", mobile: "subtitle", render: (r) => <DocLink docType="sales_order" docId={r.id} number={r.number} entityId={r.entity_id} perms={perms} testId={`ps-open-${r.id}`} /> },
+    { key: "customer_name", header: "Pelanggan", mobile: "title" },
+    { key: "status", header: "Status", mobile: "badge", render: (r) => <BarisStatus r={r} /> },
+    { key: "grand_total", header: "Total", align: "right", mobile: "amount", render: (r) => <span data-testid={`ps-total-${r.id}`}>{formatCurrency(r.grand_total)}</span> },
+    { key: "created_at", header: "Dibuat", render: (r) => tanggal(r.created_at) },
+  ],
+  retur: (perms) => [
+    { key: "number", header: "Nomor", mobile: "subtitle", render: (r) => <DocLink docType="sales_return" docId={r.id} number={r.number} perms={perms} testId={`ps-open-${r.id}`} /> },
+    { key: "customer_name", header: "Pelanggan", mobile: "title" },
+    { key: "order_number", header: "Pesanan" },
+    { key: "status", header: "Status", mobile: "badge", render: (r) => <ReturnStatusPill status={r.status} flow={r.flow} goodsStage={r.goods_stage} /> },
+    { key: "created_at", header: "Dibuat", render: (r) => tanggal(r.created_at) },
+  ],
+  so: (perms) => [
+    { key: "order_number", header: "Pesanan", mobile: "subtitle", render: (r) => <DocLink docType="sales_order" docId={r.order_id} number={r.order_number} entityId={r.entity_id} perms={perms} testId={`ps-open-${r.order_id}`} /> },
+    { key: "customer_name", header: "Pelanggan", mobile: "title" },
+    { key: "outstanding", header: "Sisa tagihan", align: "right", mobile: "amount", render: (r) => <span data-testid={`ps-sisa-${r.order_id}`}>{formatCurrency(r.outstanding)}</span> },
+    { key: "due_date", header: "Jatuh tempo", render: (r) => <>{tanggal(r.due_date)}{r.days_late > 0 && <span className="block text-fs-12 text-kn-danger-text">lewat {r.days_late} hari</span>}</> },
+    { key: "peran", header: "Peran", render: (r) => (r.peran_tagih === "co_sales" ? "Co-sales, hanya melihat" : "Penagih") },
+  ],
+  pelanggan: () => [
+    { key: "customer_name", header: "Pelanggan" },
+    { key: "so_count", header: "Pesanan", align: "right" },
+    { key: "outstanding", header: "Sisa tagihan", align: "right", mobile: "amount", render: (r) => <span data-testid={`ps-sisa-${r.customer_id}`}>{formatCurrency(r.outstanding)}</span> },
+    { key: "nearest_due", header: "Jatuh tempo terdekat", render: (r) => tanggal(r.nearest_due) },
+    { key: "terlambat", header: "Terlambat", render: (r) => (r.max_days_late > 0 ? `${r.overdue_count} pesanan, paling lama ${r.max_days_late} hari` : "—") },
+  ],
+};
 
 export default function PenjualanSayaView({ currentUser, selectedEntity }) {
   const perms = currentUser?.permissions;
@@ -114,16 +150,16 @@ export default function PenjualanSayaView({ currentUser, selectedEntity }) {
   }), [scoped, selectedEntity, urutAktif, tab, kelompok, pilihOut]);
   const paged = usePagedList(endpoint, { pageSize: 20, params, search: cari });
   const rows = paged.items || [];
+  const jenis = tab === "outstanding" ? pilihOut : tab;
+  const kolom = useMemo(() => KOLOM[jenis](perms), [jenis, perms]);
   const uangTersamar = rows.some((r) => r.grand_total === "••••" || r.outstanding === "••••");
   const opsiUrut = daftarUrut.filter((o) => !(o.uang && uangTersamar)).map(({ value, label }) => ({ value, label }));
 
-  const kartu = useMemo(() => {
+  // Kelompok status dan hitungannya dari server; di layar jadi satu pilihan (dulu sembilan kartu angka di atas daftar).
+  const pilihanKelompok = useMemo(() => {
     const k = ringkas?.kelompok || {};
-    return (ringkas?.urutan || []).map((key) => ({
-      label: k[key]?.label || key, value: k[key]?.count ?? 0, testId: `ps-kartu-${key}`, active: kelompok === key,
-      onClick: () => setKelompok(key),
-    }));
-  }, [ringkas, kelompok]);
+    return (ringkas?.urutan || []).map((key) => ({ key, label: key === "semua" ? "Semua status" : k[key]?.label || "Lainnya", count: k[key]?.count ?? 0 }));
+  }, [ringkas]);
   const ro = ringkas?.outstanding;
   const tabs = TAB.filter((t) => t.key !== "retur" || bolehRetur).map((t) => ({
     ...t, count: t.key === "pesanan" ? ringkas?.kelompok?.semua?.count : t.key === "retur" ? ringkas?.retur?.count
@@ -136,20 +172,9 @@ export default function PenjualanSayaView({ currentUser, selectedEntity }) {
       <ErrorNotice message={err} onDismiss={() => setErr("")} testId="ps-error" />
       <StatusTabs tabs={tabs} value={tab} showZero onChange={(k) => { setTab(k); setCari(""); setUrut(""); }} testIdPrefix="ps-tab" />
 
-      {tab === "pesanan" && kartu.length > 0 && <MetricRow testId="ps-kartu" items={kartu.slice(0, 6)} />}
-      {tab === "pesanan" && kartu.length > 6 && (
-        <div className="flex flex-wrap gap-2" data-testid="ps-kartu-lain">
-          {kartu.slice(6).map((c) => (
-            <button key={c.testId} type="button" data-testid={c.testId} onClick={c.onClick} aria-pressed={c.active}
-              className={`metric-card text-left ${c.active ? "!border-kn-action ring-1 ring-kn-action" : ""}`}>
-              <span className="metric-label">{c.label}</span> <span className="metric-value tabular-nums">{c.value}</span>
-            </button>
-          ))}
-        </div>
-      )}
       {tab === "outstanding" && ro && (
         <MetricRow testId="ps-ringkas-outstanding" items={[
-          { label: "SO bersisa tagihan", value: ro.so, testId: "ps-out-so" },
+          { label: "Pesanan bersisa tagihan", value: ro.so, testId: "ps-out-so" },
           { label: "Pelanggan", value: ro.pelanggan, testId: "ps-out-pelanggan" },
           { label: "Sisa tagihan", value: formatCurrency(ro.total), testId: "ps-out-total" },
           { label: "Lewat jatuh tempo", value: ro.terlambat, testId: "ps-out-terlambat" },
@@ -157,90 +182,25 @@ export default function PenjualanSayaView({ currentUser, selectedEntity }) {
       )}
 
       <ListToolbar testId="ps-toolbar" count={paged.total > 0 ? <span data-testid="ps-count">{paged.total} baris</span> : null}>
-        <SearchInput testId="ps-search" placeholder={tab === "outstanding" ? "Cari pelanggan / nomor SO" : "Cari nomor / pelanggan"}
-          value={cari} onChange={setCari} className="min-w-[200px] flex-1 sm:max-w-[300px]" />
+        <SearchInput testId="ps-search" placeholder={tab === "outstanding" ? "Cari pelanggan atau nomor pesanan" : "Cari nomor atau pelanggan"}
+          value={cari} onChange={setCari} />
+        {tab === "pesanan" && pilihanKelompok.length > 0 && (
+          <FilterSelect testId="ps-kelompok" ariaLabel="Status pesanan" value={kelompok} onChange={setKelompok} options={pilihanKelompok} />
+        )}
         {tab === "outstanding" && (
           <KNSelect data-testid="ps-by" aria-label="Tampilan outstanding" className="field !w-auto min-w-[170px]" value={pilihOut}
-            options={[{ value: "so", label: "Per SO" }, { value: "pelanggan", label: "Per pelanggan" }]}
+            options={[{ value: "so", label: "Per pesanan" }, { value: "pelanggan", label: "Per pelanggan" }]}
             onValueChange={(v) => { setPilihOut(v || "so"); setUrut(""); }} />
         )}
         <KNSelect data-testid="ps-urut" aria-label="Urutan" className="field !w-auto min-w-[200px]" value={urutAktif}
           options={opsiUrut} onValueChange={(v) => setUrut(v || "")} />
       </ListToolbar>
 
-      <div className="section-card" data-testid="ps-list">
-        {paged.error ? (
-          <div className="section-pad"><ErrorNotice message={paged.error} onRetry={paged.refresh} testId="ps-list-error" /></div>
-        ) : paged.loading && rows.length === 0 ? (
-          <div className="section-pad text-fs-13 text-kn-text-2" role="status"><Loader2 size={16} className="spin" /> Memuat…</div>
-        ) : rows.length === 0 ? (
-          <div className="section-pad text-center text-fs-13 text-kn-text-2" data-testid="ps-empty">
-            {cari.trim() ? "Tidak ada yang cocok dengan pencarian." : "Belum ada data untuk Anda di bagian ini."}
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            {tab === "pesanan" && (
-              <table className="data-table head-wrap w-full" data-testid="ps-table-pesanan">
-                <thead><tr><th>Nomor</th><th>Pelanggan</th><th>Status</th><th className="text-right">Total</th><th>Dibuat</th></tr></thead>
-                <tbody>{rows.map((r) => (
-                  <tr key={r.id} data-testid={`ps-row-${r.id}`}>
-                    <td className="whitespace-nowrap"><DocLink docType="sales_order" docId={r.id} number={r.number}
-                      entityId={r.entity_id} perms={perms} className="font-mono font-semibold" testId={`ps-open-${r.id}`} /></td>
-                    <td>{r.customer_name}</td>
-                    <td><BarisStatus r={r} /></td>
-                    <td className="text-right tabular-nums" data-testid={`ps-total-${r.id}`}>{formatCurrency(r.grand_total)}</td>
-                    <td className="whitespace-nowrap">{r.created_at ? formatDate(r.created_at) : "—"}</td>
-                  </tr>))}</tbody>
-              </table>
-            )}
-            {tab === "retur" && (
-              <table className="data-table head-wrap w-full" data-testid="ps-table-retur">
-                <thead><tr><th>Nomor</th><th>Pesanan</th><th>Pelanggan</th><th>Status</th><th>Dibuat</th></tr></thead>
-                <tbody>{rows.map((r) => (
-                  <tr key={r.id} data-testid={`ps-row-${r.id}`}>
-                    <td className="whitespace-nowrap"><DocLink docType="sales_return" docId={r.id} number={r.number}
-                      perms={perms} className="font-mono font-semibold" testId={`ps-open-${r.id}`} /></td>
-                    <td className="font-mono">{r.order_number || "—"}</td>
-                    <td>{r.customer_name}</td>
-                    <td><ReturnStatusPill status={r.status} flow={r.flow} goodsStage={r.goods_stage} /></td>
-                    <td className="whitespace-nowrap">{r.created_at ? formatDate(r.created_at) : "—"}</td>
-                  </tr>))}</tbody>
-              </table>
-            )}
-            {tab === "outstanding" && pilihOut === "so" && (
-              <table className="data-table head-wrap w-full" data-testid="ps-table-outstanding-so">
-                <thead><tr><th>SO</th><th>Pelanggan</th><th className="text-right">Sisa tagihan</th><th>Jatuh tempo</th><th>Peran</th></tr></thead>
-                <tbody>{rows.map((r) => (
-                  <tr key={r.order_id || r.id} data-testid={`ps-row-${r.order_id}`}>
-                    <td className="whitespace-nowrap"><DocLink docType="sales_order" docId={r.order_id} number={r.order_number}
-                      entityId={r.entity_id} perms={perms} className="font-mono font-semibold" testId={`ps-open-${r.order_id}`} /></td>
-                    <td>{r.customer_name}</td>
-                    <td className="text-right tabular-nums" data-testid={`ps-sisa-${r.order_id}`}>{formatCurrency(r.outstanding)}</td>
-                    <td className="whitespace-nowrap">{r.due_date ? formatDate(r.due_date) : "—"}
-                      {r.days_late > 0 && <span className="block text-fs-12 text-kn-danger-text">lewat {r.days_late} hari</span>}</td>
-                    <td>{r.peran_tagih === "co_sales" ? <StatusBadge tone="neutral" label="Co-sales (melihat)" /> : "Penagih"}</td>
-                  </tr>))}</tbody>
-              </table>
-            )}
-            {tab === "outstanding" && pilihOut === "pelanggan" && (
-              <table className="data-table head-wrap w-full" data-testid="ps-table-outstanding-pelanggan">
-                <thead><tr><th>Pelanggan</th><th className="text-right">SO</th><th className="text-right">Sisa tagihan</th>
-                  <th>Jatuh tempo terdekat</th><th>Terlambat</th></tr></thead>
-                <tbody>{rows.map((r) => (
-                  <tr key={r.customer_id || r.customer_name || r.id} data-testid={`ps-row-${r.customer_id}`}>
-                    <td>{r.customer_name}</td>
-                    <td className="text-right tabular-nums">{r.so_count}</td>
-                    <td className="text-right tabular-nums" data-testid={`ps-sisa-${r.customer_id}`}>{formatCurrency(r.outstanding)}</td>
-                    <td className="whitespace-nowrap">{r.nearest_due ? formatDate(r.nearest_due) : "—"}</td>
-                    <td>{r.max_days_late > 0 ? `${r.overdue_count} SO · maks ${r.max_days_late} hari` : "—"}</td>
-                  </tr>))}</tbody>
-              </table>
-            )}
-          </div>
-        )}
-        {!paged.error && paged.total > 0 && (
-          <div className="px-3 pb-3">
-            <PaginationBar page={paged.page} pageSize={paged.pageSize} total={paged.total} hasMore={paged.hasMore}
+      <ResponsiveTable testId={TABEL[jenis]} what={tab === "retur" ? "retur" : tab === "pesanan" ? "pesanan" : "tagihan"} columns={kolom} rows={rows} rowKey={(r) => r.id || r.order_id || r.customer_id}
+        rowTestId={(r) => `ps-row-${tab === "outstanding" ? (pilihOut === "so" ? r.order_id : r.customer_id) : r.id}`}
+        loading={paged.loading} error={paged.error} onRetry={paged.refresh} filtered={Boolean(cari.trim()) || (tab === "pesanan" && kelompok !== "semua")}
+        onReset={() => { setCari(""); setKelompok("semua"); }} footer={paged.total > 0 ? (
+          <PaginationBar page={paged.page} pageSize={paged.pageSize} total={paged.total} hasMore={paged.hasMore}
               loading={paged.loading} onPrev={paged.prev} onNext={paged.next} testId="ps-pager" label="baris"
               exportConfig={{ columns: tab === "outstanding" && pilihOut === "pelanggan"
                 ? [{ key: "customer_name", header: "Pelanggan" }, { key: "so_count", header: "SO" }, { key: "outstanding", header: "Sisa tagihan" },
@@ -248,9 +208,7 @@ export default function PenjualanSayaView({ currentUser, selectedEntity }) {
                 rows, fetchAll: paged.fetchAll, filename: FILE[tab] }}
               exportSpec={UNDUH[tab] ? { ...UNDUH[tab], label: FILE[tab], search: cari, sort: sortFromParam(urutAktif),
                 screenFilter: tab === "pesanan" ? `penjualan_saya:${kelompok}` : "penjualan_saya" } : null} />
-          </div>
-        )}
-      </div>
+        ) : null} />
     </div>
   );
 }

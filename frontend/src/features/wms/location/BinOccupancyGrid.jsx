@@ -1,44 +1,58 @@
-import { Boxes } from "lucide-react";
+/** Isi tiap bin: jumlah roll terhadap kapasitas roll; isi ditulis per satuan (tidak dijumlah lintas satuan). */
+import { useMemo, useState } from "react";
+import FilterSelect from "../../../components/FilterSelect";
+import ListToolbar from "../../../components/ListToolbar";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import SearchInput from "../../../components/SearchInput";
+import StatusBadge from "../../../components/StatusBadge";
+import usePagedRows from "../../../hooks/usePagedRows";
+import { formatQty } from "../../../utils/formatters";
 import { fmtUnits, FUNCTION_LABEL } from "./locUtils";
 
-function UtilBar({ util }) {
-  if (util == null) return <span className="text-[11px] text-[#8E8E93]">kapasitas belum diatur</span>;
-  const color = util > 100 ? "#C0341D" : util >= 90 ? "#E8590C" : util >= 70 ? "#FF9500" : "#34C759";
-  return (
-    <div className="flex items-center gap-2 min-w-[120px]">
-      <div className="flex-1 h-1.5 rounded-full bg-[#EFF0F2] overflow-hidden">
-        <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${Math.min(util, 100)}%`, background: color }} />
-      </div>
-      <span className="text-[11px] tabular-nums" style={{ color }}>{util}%</span>
-    </div>
-  );
-}
+const KEADAAN = {
+  terisi: (b) => (b.roll_count || 0) > 0,
+  kosong: (b) => !b.roll_count,
+  penuh: (b) => b.utilization != null && b.utilization >= 100,
+};
+const toneOf = (u) => (u > 100 ? "danger" : u >= 90 ? "warning" : "neutral");
 
-// Okupansi per bin: jumlah roll vs kapasitas roll; isi ditampilkan per satuan (tidak dijumlah lintas satuan).
-export default function BinOccupancyGrid({ bins }) {
-  if (!bins?.length) {
-    return <div className="flex flex-col items-center gap-2 py-10 text-[12px] text-[#6B6B73]"><Boxes size={22} className="text-[#8E8E93]" />Belum ada bin.</div>;
-  }
+export default function BinOccupancyGrid({ bins = [], loading }) {
+  const [cari, setCari] = useState("");
+  const [isi, setIsi] = useState("");
+  const rows = useMemo(() => {
+    const t = cari.trim().toLowerCase();
+    return bins.filter((b) => (!isi || KEADAAN[isi](b)) && (!t || `${b.code} ${b.path}`.toLowerCase().includes(t)));
+  }, [bins, cari, isi]);
+  const { pageRows, pager } = usePagedRows(rows, { pageSize: 25, testId: "lp-bin-pager" });
+  const jumlah = (k) => bins.filter(KEADAAN[k]).length;
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2" data-testid="lp-bin-grid">
-      {bins.map((b) => (
-        <div key={b.bin_id} data-testid={`lp-bin-card-${b.bin_id}`} className="rounded-lg border border-[#EFF0F2] p-2 hover:border-[#C7D8F5] transition-colors">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[12px] font-mono font-semibold">{b.code || "tanpa kode"}</span>
-            <span className="text-[10px] text-[#6B6B73] tabular-nums" data-testid={`lp-bin-card-count-${b.bin_id}`}>
-              {b.roll_count || 0}{b.capacity_rolls ? ` / ${b.capacity_rolls}` : ""} roll
+    <div className="space-y-2">
+      <ListToolbar testId="lp-bin-toolbar" count={`${formatQty(rows.length)} bin`}>
+        <SearchInput value={cari} onChange={setCari} placeholder="Cari kode atau alamat bin" testId="lp-bin-search" />
+        <FilterSelect value={isi} onChange={setIsi} ariaLabel="Isi bin" testId="lp-bin-filter" options={[
+          { key: "", label: "Semua bin" },
+          { key: "terisi", label: "Terisi", count: jumlah("terisi") },
+          { key: "kosong", label: "Kosong", count: jumlah("kosong") },
+          { key: "penuh", label: "Penuh", count: jumlah("penuh") },
+        ]} />
+      </ListToolbar>
+      <ResponsiveTable testId="lp-bin-grid" rows={pageRows} rowKey="bin_id" rowTestId={(b) => `lp-bin-card-${b.bin_id}`} what="bin"
+        loading={loading} filtered={!!(cari || isi)} onReset={() => { setCari(""); setIsi(""); }} empty="Belum ada bin di gudang ini."
+        footer={pager} columns={[
+          { key: "code", header: "Bin", render: (b) => <b className="font-mono">{b.code || "Tanpa kode"}</b> },
+          { key: "path", header: "Alamat", mobile: "subtitle", lebar: 320 },
+          { key: "rolls", header: "Isi", align: "right", mobile: "amount", render: (b) => (
+            <span data-testid={`lp-bin-card-count-${b.bin_id}`}>
+              {formatQty(b.roll_count || 0)}{b.capacity_rolls ? ` dari ${formatQty(b.capacity_rolls)}` : ""} roll
             </span>
-          </div>
-          <p className="text-[10px] text-[#8E8E93] mb-1 truncate" title={b.path}>{b.path}</p>
-          <UtilBar util={b.utilization} />
-          <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px]">
-            <span className="text-[#6B6B73]">{fmtUnits(b.occupied_by_unit)}</span>
-            {b.mixed_units && <span className="rounded bg-[#FFF4E5] px-1 text-[#B45309]">satuan campur</span>}
-            {b.function && b.function !== "storage" && <span className="rounded bg-[#EEF4FF] px-1 text-[#0058CC]">{FUNCTION_LABEL[b.function]}</span>}
-            {b.single_lot ? <span className="rounded bg-[#F3E9FA] px-1 text-[#6B219A]">1 lot</span> : b.single_sku ? <span className="rounded bg-[#F3E9FA] px-1 text-[#6B219A]">1 SKU</span> : null}
-          </div>
-        </div>
-      ))}
+          ) },
+          { key: "util", header: "Terpakai", align: "right", mobile: "badge", render: (b) => (b.utilization == null
+            ? <span className="text-kn-text-2">Belum diatur</span> : <StatusBadge tone={toneOf(b.utilization)}>{`${formatQty(b.utilization)}%`}</StatusBadge>) },
+          { key: "qty", header: "Jumlah kain", align: "right", wrap: true, mobileWrap: true, render: (b) => fmtUnits(b.occupied_by_unit) },
+          { key: "note", header: "Aturan", wrap: true, mobileWrap: true, render: (b) => [
+            b.mixed_units && "satuan campur", b.function && b.function !== "storage" && FUNCTION_LABEL[b.function],
+            b.single_lot ? "satu lot" : b.single_sku && "satu barang"].filter(Boolean).join(", ") },
+        ]} />
     </div>
   );
 }

@@ -1,38 +1,24 @@
-/**
- * WarehouseCreateModal — form "Gudang baru" (fase 3 · P5, L-03 md-warehouses).
- *
- * Audit UI tahap 2: Master Gudang memakai EMPAT pola edit di satu halaman — "Lokasi" pop-up FormModal, "Gudang baru"
- * form inline yang mendorong tabel ke bawah, "Atur mode" laci kanan, "Profil" laci lain tanpa Batal. Kini keempatnya
- * FormModal baku. Form ini diekstrak dari WarehouseMasterView (batas 500 baris); isian & aturan simpan TIDAK berubah
- * (state & `onSubmit` tetap milik induk).
- */
-import { Save, Warehouse } from "lucide-react";
+/** Formulir "Gudang baru". Isian dan aturan simpannya milik `WarehouseMasterView`. */
+import Button from "../../../components/Button";
 import FormModal from "../../../components/FormModal";
 import LocationFields from "../../../components/LocationFields";
 import PemilikBarang from "../../../components/PemilikBarang";
 import { entityFullById } from "../../../utils/entityLabel";
+import { Pilihan } from "../formParts";
 
 export default function WarehouseCreateModal({
   open, onClose, form, setForm, pickLoc, locTried, saving, canWrite, writeBlockHint, entities, selectedEntity,
   pemilik = null, onSubmit, error,
 }) {
   return (
-    <FormModal open={open} onClose={onClose} title="Gudang baru" icon={Warehouse} size="lg" testId="wh-create-form"
-      subtitle="Kode, alamat, bin pertama & siapa yang boleh memakai" busy={saving} error={error}
-      footer={(
-        <div className="grid gap-1">
-          <div className="flex justify-end gap-2">
-            <button type="button" className="secondary-button" onClick={onClose} disabled={saving}>Batal</button>
-            <button type="button" data-testid="wh-form-save" className="primary-button" onClick={onSubmit}
-              disabled={saving || (!canWrite && form.sharing_mode === "dedicated")}
-              title={!canWrite ? writeBlockHint : ""}>
-              <Save size={14} /> {saving ? "Menyimpan…" : "Simpan gudang"}
-            </button>
-          </div>
-          {!canWrite && (
-            <p data-testid="wh-form-scope-note" className="text-right text-[11px] text-[#8C4A00]">{writeBlockHint}</p>
-          )}
-        </div>
+    <FormModal open={open} onClose={onClose} title="Gudang baru" size="lg" testId="wh-create-form" busy={saving} error={error}
+      footer={({ tutup }) => (
+        <>
+          {!canWrite && <p data-testid="wh-form-scope-note" className="mr-auto text-fs-12 text-kn-warning-text">{writeBlockHint}</p>}
+          <Button onClick={tutup} disabled={saving}>Batal</Button>
+          <Button jenis="utama" testId="wh-form-save" onClick={onSubmit} sibuk={saving} disabled={!canWrite && form.sharing_mode === "dedicated"}
+            title={canWrite ? undefined : writeBlockHint}>Simpan gudang</Button>
+        </>
       )}>
       <div className="grid gap-2 sm:grid-cols-2">
         {[["code", "Kode gudang *", "mis. WH-SMG"], ["name", "Nama gudang *", "mis. Gudang Semarang"],
@@ -46,7 +32,7 @@ export default function WarehouseCreateModal({
         <label className="block">
           <span className="field-label">Kapasitas bin pertama (roll)</span>
           <input data-testid="wh-form-bin_capacity" className="field" type="number"
-            placeholder="mis. 1000" value={form.bin_capacity}
+            value={form.bin_capacity}
             onChange={(e) => setForm({ ...form, bin_capacity: e.target.value })} />
         </label>
         <LocationFields testId="wh-form-loc" compact showErrors={locTried} value={pickLoc(form)} onChange={(p) => setForm((f) => ({ ...f, ...p }))} />
@@ -66,26 +52,17 @@ export default function WarehouseCreateModal({
         </div>
       </div>
 
-      <div className="mt-3 grid gap-1.5">
-        <p className="text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">Siapa yang boleh memakai?</p>
-        <div className="grid gap-1.5 sm:grid-cols-2">
-          <button type="button" data-testid="wh-form-mode-dedicated"
-            onClick={() => setForm({ ...form, sharing_mode: "dedicated" })}
-            className={`rounded-md border px-2.5 py-2 text-left text-[12px] ${
-              form.sharing_mode === "dedicated" ? "border-[#6B219A] bg-[#F3E9FA]" : "border-[#E5E5EA] bg-white"}`}>
-            <span className="block font-bold">Khusus {pemilik?.tampil && !selectedEntity ? "satu PT" : entityFullById(entities, selectedEntity)}</span>
-            <span className="block text-[11px] text-[#6B6B73]">Bawaan — badan usaha lain tidak melihat gudang ini.</span>
-          </button>
-          <button type="button" data-testid="wh-form-mode-shared"
-            onClick={() => setForm({ ...form, sharing_mode: "shared" })}
-            className={`rounded-md border px-2.5 py-2 text-left text-[12px] ${
-              form.sharing_mode === "shared" ? "border-[#0058CC] bg-[#EAF2FF]" : "border-[#E5E5EA] bg-white"}`}>
-            <span className="block font-bold">Bersama semua badan usaha</span>
-            <span className="block text-[11px] text-[#6B6B73]">Dipakai bergantian oleh semua badan usaha.</span>
-          </button>
+      <fieldset className="mt-4 grid gap-2">
+        <legend className="field-label">Siapa yang boleh memakai?</legend>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Pilihan name="wh-mode" testId="wh-form-mode-shared" checked={form.sharing_mode === "shared"} label="Semua PT"
+            ket="Dipakai bersama oleh semua PT." onChange={() => setForm({ ...form, sharing_mode: "shared" })} />
+          <Pilihan name="wh-mode" testId="wh-form-mode-dedicated" checked={form.sharing_mode === "dedicated"}
+            label={`Khusus ${pemilik?.tampil && !selectedEntity ? "satu PT" : entityFullById(entities, selectedEntity)}`}
+            ket="PT lain tidak melihat gudang ini." onChange={() => setForm({ ...form, sharing_mode: "dedicated" })} />
         </div>
         {form.sharing_mode === "dedicated" && <PemilikBarang pemilik={pemilik} label="Khusus untuk PT" testId="wh-form-pt" />}
-      </div>
+      </fieldset>
     </FormModal>
   );
 }

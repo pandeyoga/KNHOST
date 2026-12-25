@@ -125,10 +125,13 @@ async def unearmark_roll(roll_id: str, request: Request) -> Dict[str, Any]:
     """Lepas pegging dari satu roll."""
     actor = await require_permission(request, *PEG_PERM)
     roll = await _roll(roll_id, request)
+    from services import hak_roll, pembagian
+    from services.roll_hold_service import selaraskan
+    await pembagian.catat_roll({"id": roll_id})   # G5-B — tanpa penyisihan rollnya untuk pesanan yang menunggu
     await db.inventory_rolls.update_one(
         {"id": roll_id}, {"$set": {"earmarked_for": None, "updated_at": now_iso()}})
-    from services.roll_hold_service import selaraskan
     await selaraskan(roll_id, actor)   # G3-C — roll yang masih ditahan tidak kembali sebagai stok bebas
+    await hak_roll.sesudah_fakta([roll])
     await audit(actor.get("name", "system"), "unearmark", "inventory_roll", roll_id,
                 {"roll_no": roll.get("roll_no")}, "Lepas pegging")
     return {"message": f"Pegging roll {roll.get('roll_no')} dilepas", "id": roll_id}

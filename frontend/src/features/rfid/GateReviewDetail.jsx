@@ -5,7 +5,9 @@
  * minta pindai ulang handheld · akui kunci gate · tutup kasus · ulangi transaksi yang gagal.
  */
 import { useCallback, useEffect, useState } from "react";
-import { Lock, RefreshCw, X } from "lucide-react";
+import { Lock, X } from "lucide-react";
+import Button, { IconButton } from "../../components/Button";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import FormModal from "../../components/FormModal";
 import ErrorNotice from "../../components/ErrorNotice";
 import axios, { API } from "../../services/apiClient";
@@ -18,25 +20,25 @@ import {
 
 const ACTIONS = {
   accept: { title: "Terima roll sebagai lewat/tiba", label: "Alasan menerima (hasil cek fisik)", submit: "Terima",
-    hint: "Transaksi dicatat lewat jalur yang sama dengan gate (tiba Putaway / terima transfer / bukti keluar)." },
+    hint: "Transaksi dicatat lewat jalur yang sama dengan gerbang: tiba di rak, terima pindah gudang, atau bukti keluar." },
   reject: { title: "Tolak roll", label: "Alasan menolak", submit: "Tolak",
-    hint: "Roll dianggap TIDAK sah lewat; tanda lewat dari lintasan ini dilepas. Stok tidak berubah." },
+    hint: "Roll dianggap tidak sah lewat dan tanda lewatnya dilepas. Stok tidak berubah." },
   ignore: { title: "Abaikan roll", label: "Alasan mengabaikan", submit: "Abaikan", hint: "Tidak ada perubahan data roll." },
   rescan: { title: "Minta pindai ulang dengan handheld", label: "Catatan untuk petugas gudang", submit: "Kirim permintaan",
     hint: "Petugas gudang mendapat notifikasi; roll selesai otomatis bila handheld melengkapinya." },
   dismiss: { title: "Tutup kasus", label: "Catatan hasil pemeriksaan", submit: "Tutup kasus",
     hint: "Roll yang masih terbuka ditandai diabaikan." },
-  latch: { title: "Akui kunci gate", label: "Catatan pemeriksaan fisik & dokumen", submit: "Buka kunci gate",
+  latch: { title: "Akui kunci gerbang", label: "Catatan pemeriksaan fisik & dokumen", submit: "Buka kunci gerbang",
     hint: "Membuka kunci tidak mengubah hasil lintasan menjadi hijau dan tidak mengubah stok." },
 };
 
 function Evidence({ ev }) {
-  if (!ev) return <span className="text-[11px] text-[#8E8E93]">tanpa bacaan</span>;
+  if (!ev) return <span className="text-fs-12 text-kn-text-2">tanpa bacaan</span>;
   return (
-    <div className="text-[11px] text-[#3C3C43]">
-      <div>puncak {fmtRssi(ev.peak_rssi)} · {ev.count}× baca</div>
-      <div className="text-[#6B6B73]">{(ev.antennas || []).map((a) => `antena ${a.antenna}: ${fmtRssi(a.peak_rssi)}`).join(" · ")}</div>
-      <div className="text-[#6B6B73]">{fmtTime(ev.first_seen)} – {fmtTime(ev.last_seen)}</div>
+    <div className="text-fs-12 text-kn-neutral">
+      <div>puncak {fmtRssi(ev.peak_rssi)}, {ev.count} kali terbaca</div>
+      <div className="text-kn-text-2">{(ev.antennas || []).map((a) => `antena ${a.antenna}: ${fmtRssi(a.peak_rssi)}`).join(", ")}</div>
+      <div className="text-kn-text-2">{fmtTime(ev.first_seen)} sampai {fmtTime(ev.last_seen)}</div>
     </div>
   );
 }
@@ -91,12 +93,11 @@ export default function GateReviewDetail({ caseId, onClose, onChanged }) {
   return (
     <section className="section-card" data-testid="gate-review-detail">
       <div className="section-head flex-wrap">
-        <h2>{CASE_KIND[data?.kind] || "Kasus antrean periksa"}{data?.device_name ? ` — ${data.device_name}` : ""}</h2>
+        <h2>{CASE_KIND[data?.kind] || "Kasus antrean periksa"}{data?.device_name ? `, ${data.device_name}` : ""}</h2>
         <span className="flex items-center gap-2">
           <Pill color={v.color} testId="gate-review-verdict">{v.short}</Pill>
           <Pill color={open ? "orange" : "green"}>{open ? "Terbuka" : "Selesai"}</Pill>
-          <button type="button" className="secondary-button !py-1 text-[12px]" onClick={load} disabled={busy}><RefreshCw size={12} /> Perbarui</button>
-          <button type="button" aria-label="Tutup rincian" className="secondary-button !py-1" onClick={onClose}><X size={14} /></button>
+          <IconButton icon={X} label="Tutup rincian" onClick={onClose} />
         </span>
       </div>
       <div className="section-body space-y-3">
@@ -104,74 +105,50 @@ export default function GateReviewDetail({ caseId, onClose, onChanged }) {
         {aksiError && <ErrorNotice message={aksiError} onDismiss={() => setAksiError("")} testId="gate-review-detail-action-error" />}
         {data && (
           <>
-            <p className="text-[12px] text-[#3C3C43]" data-testid="gate-review-meta">
-              {fmtTime(data.created_at)} · arah {DIRECTION[data.direction] || "—"} · dokumen {docs || "—"}
-              <br /><span className="text-[11px] text-[#6B6B73]">{TXN_MODE[data.txn_mode] || ""}</span>
+            <p className="text-fs-13" data-testid="gate-review-meta">
+              {[fmtTime(data.created_at), DIRECTION[data.direction] && `arah ${DIRECTION[data.direction].toLowerCase()}`, docs ? `dokumen ${docs}` : "tanpa dokumen"].filter(Boolean).join(", ")}
+              {TXN_MODE[data.txn_mode] && <span className="block text-kn-text-2">{TXN_MODE[data.txn_mode]}</span>}
             </p>
             {data.latch_open && (
-              <div className="rounded-lg border border-[#F3C5BD] bg-[#FBE9E7] p-2 text-[12px] text-[#C0341D]" data-testid="gate-review-latch">
-                <Lock size={12} className="inline" /> Gate TERKUNCI oleh lintasan merah ini — periksa fisik lalu akui kunci gate.
-                {approver && <button type="button" className="primary-button !py-1 ml-2 text-[12px]" data-testid="gate-review-ack"
-                  disabled={busy} onClick={() => ask("latch")}>Akui kunci gate</button>}
+              <div className="flex flex-wrap items-center gap-2 rounded-lg bg-kn-danger-soft p-3 text-fs-13 text-kn-danger-text" data-testid="gate-review-latch">
+                <Lock size={14} aria-hidden="true" /> <span>Gerbang TERKUNCI oleh lintasan merah ini. Periksa barangnya dulu, lalu buka kuncinya.</span>
+                {approver && <Button kecil testId="gate-review-ack" disabled={busy} onClick={() => ask("latch")}>Akui kunci gerbang</Button>}
               </div>
             )}
             {(data.reasons || []).length > 0 && (
               <ul className="space-y-0.5" data-testid="gate-review-reasons">
                 {data.reasons.map((r) => (
-                  <li key={r.code} className="text-[12px]"><Pill color={r.level === "RED" ? "red" : "orange"}>{r.level === "RED" ? "pelanggaran" : "periksa"}</Pill>{" "}
-                    <b>{reasonText(r.code)}</b>{r.message ? ` — ${r.message}` : ""}</li>
+                  <li key={r.code} className="text-fs-12"><Pill color={r.level === "RED" ? "red" : "orange"}>{r.level === "RED" ? "pelanggaran" : "periksa"}</Pill>{" "}
+                    <b>{reasonText(r.code)}</b>{r.message ? `. ${r.message}` : ""}</li>
                 ))}
               </ul>
             )}
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-[12px]" data-testid="gate-review-rolls">
-                <thead><tr className="text-[11px] text-[#6B6B73]">
-                  <th className="p-2" /><th className="p-2">Roll</th><th className="p-2">Alasan</th><th className="p-2">Bukti bacaan</th>
-                  <th className="p-2">Status</th>
-                </tr></thead>
-                <tbody>
-                  {(data.rolls || []).map((r) => {
-                    const st = ROLL_STATE[r.state] || ROLL_STATE.open;
-                    const can = open && ["open", "rescan"].includes(r.state);
-                    return (
-                      <tr key={r.key} className="border-t border-[#EFF0F2] align-top" data-testid={`gate-review-roll-${r.key}`}>
-                        <td className="p-2">{can && approver && (
-                          <input type="checkbox" aria-label={`Pilih roll ${r.roll_no || r.epc || ""}`} checked={picked.includes(r.key)}
-                            onChange={() => toggle(r.key)} />)}</td>
-                        <td className="p-2"><b>{r.roll_no || "Tag tak dikenal"}</b>
-                          <div className="text-[10px] text-[#6B6B73]">{r.epc || "—"}</div>
-                          <div className="text-[10px] text-[#6B6B73]">{r.source_ref?.display_ref || "tanpa dokumen"}</div></td>
-                        <td className="p-2">{codesText(r.codes)}
-                          {(r.messages || []).slice(0, 2).map((m) => <div key={m} className="text-[11px] text-[#6B6B73]">{m}</div>)}</td>
-                        <td className="p-2"><Evidence ev={r.evidence} /></td>
-                        <td className="p-2"><Pill color={st.color}>{st.label}</Pill>
-                          {(r.actions || []).slice(-2).map((a) => (
-                            <div key={`${a.type}-${a.at}`} className="text-[10px] text-[#6B6B73]">
-                              {ACTION_LABEL[a.type] || "Tindakan"} · {a.by || "Sistem"} · {fmtTime(a.at)}{a.reason ? ` — ${a.reason}` : ""}</div>))}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable testId="gate-review-rolls" rows={data.rolls || []} rowKey="key" rowTestId={(x) => `gate-review-roll-${x.key}`} what="roll" empty="Tidak ada roll dalam kasus ini." columns={[
+              ...(open && approver ? [{ key: "pilih", header: "Pilih", lebar: 56, mobileLabel: "Pilih", render: (x) => (["open", "rescan"].includes(x.state) ? (
+                <input type="checkbox" className="h-5 w-5" aria-label={`Pilih roll ${x.roll_no || x.epc || ""}`} checked={picked.includes(x.key)} onChange={() => toggle(x.key)} />) : null) }] : []),
+              { key: "roll_no", header: "Roll", mobile: "title", render: (x) => <><b>{x.roll_no || "Tag tak dikenal"}</b>
+                <span className="block text-fs-12 text-kn-text-2">{x.source_ref?.display_ref || "tanpa dokumen"}</span>
+                {!x.roll_no && x.epc && <span className="block font-mono text-fs-12 text-kn-text-2">{x.epc}</span>}</> },
+              { key: "codes", header: "Alasan", wrap: true, mobileWrap: true, lebar: 230, render: (x) => <>{codesText(x.codes)}
+                {(x.messages || []).slice(0, 2).map((m) => <span key={m} className="block text-fs-12 text-kn-text-2">{m}</span>)}</> },
+              { key: "evidence", header: "Bukti bacaan", wrap: true, mobileWrap: true, lebar: 230, render: (x) => <Evidence ev={x.evidence} /> },
+              { key: "state", header: "Status", mobile: "badge", wrap: true, lebar: 210, render: (x) => { const st = ROLL_STATE[x.state] || ROLL_STATE.open; return <><Pill color={st.color}>{st.label}</Pill>
+                {(x.actions || []).slice(-2).map((a) => (
+                  <span key={`${a.type}-${a.at}`} className="block text-fs-12 text-kn-text-2">
+                    {ACTION_LABEL[a.type] || "Tindakan"} oleh {a.by || "Sistem"}, {fmtTime(a.at)}{a.reason ? `. ${a.reason}` : ""}</span>))}</>; } },
+            ]} />
             {open && approver && (
               <div className="flex flex-wrap gap-2" data-testid="gate-review-actions">
-                <button type="button" className="primary-button !py-1 text-[12px]" data-testid="gate-review-accept"
-                  disabled={busy || !picked.length} onClick={() => ask("accept")}>Terima sebagai lewat/tiba</button>
-                <button type="button" className="secondary-button !py-1 text-[12px]" data-testid="gate-review-reject"
-                  disabled={busy || !picked.length} onClick={() => ask("reject")}>Tolak</button>
-                <button type="button" className="secondary-button !py-1 text-[12px]" disabled={busy || !picked.length}
-                  onClick={() => ask("ignore")}>Abaikan</button>
-                <button type="button" className="secondary-button !py-1 text-[12px]" data-testid="gate-review-rescan"
-                  disabled={busy || !picked.length} onClick={() => ask("rescan")}>Minta pindai ulang handheld</button>
-                {failed && <button type="button" className="secondary-button !py-1 text-[12px]" disabled={busy} onClick={retry}>Ulangi transaksi</button>}
-                <button type="button" className="secondary-button !py-1 text-[12px]" data-testid="gate-review-dismiss"
-                  disabled={busy || data.latch_open} onClick={() => ask("dismiss")}>Tutup kasus</button>
+                <Button jenis="utama" testId="gate-review-accept" disabled={busy || !picked.length} onClick={() => ask("accept")}>Terima sebagai lewat/tiba</Button>
+                <Button testId="gate-review-reject" disabled={busy || !picked.length} onClick={() => ask("reject")}>Tolak</Button>
+                <Button disabled={busy || !picked.length} onClick={() => ask("ignore")}>Abaikan</Button>
+                <Button testId="gate-review-rescan" disabled={busy || !picked.length} onClick={() => ask("rescan")}>Minta pindai ulang</Button>
+                {failed && <Button disabled={busy} onClick={retry}>Ulangi transaksi</Button>}
+                <Button testId="gate-review-dismiss" disabled={busy || data.latch_open} title={data.latch_open ? "Buka kunci gerbangnya dulu" : undefined} onClick={() => ask("dismiss")}>Tutup kasus</Button>
               </div>
             )}
             {open && !approver && actionable.length > 0 && (
-              <p className="text-[11px] text-[#6B6B73]">Tindak lanjut antrean butuh izin persetujuan gudang (Admin Gudang / Manajer).</p>
+              <p className="text-fs-12 text-kn-text-2">Tindak lanjut antrean butuh izin persetujuan gudang (Admin Gudang / Manajer).</p>
             )}
           </>
         )}
@@ -179,12 +156,12 @@ export default function GateReviewDetail({ caseId, onClose, onChanged }) {
       <FormModal open={!!modal} onClose={() => setModal(null)} title={cfg.title || ""} subtitle={cfg.hint || ""}
         onSubmit={submit} submitLabel={cfg.submit || "Simpan"} busy={busy} error={modalError}
         submitDisabled={text.trim().length < 5} testId="gate-review-form" size="sm">
-        <label className="block text-[12px] text-[#6B6B73]">{cfg.label}
-          <textarea className="field mt-1 w-full" rows={3} value={text} data-testid="gate-review-reason"
+        <label className="block"><span className="field-label">{cfg.label}</span>
+          <textarea className="field w-full" rows={3} value={text} data-testid="gate-review-reason"
             onChange={(e) => setText(e.target.value)} placeholder="Minimal 5 huruf" />
         </label>
         {["accept", "reject", "ignore", "rescan"].includes(modal) && (
-          <p className="mt-1 text-[11px] text-[#6B6B73]">{picked.length} roll dipilih.</p>
+          <p className="mt-1 text-fs-12 text-kn-text-2">{picked.length} roll dipilih.</p>
         )}
       </FormModal>
     </section>

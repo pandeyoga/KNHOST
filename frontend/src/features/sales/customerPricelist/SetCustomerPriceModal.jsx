@@ -9,16 +9,16 @@
  * keputusan server, jadi peringatan di layar tidak mungkin berbeda.
  */
 import { useCallback, useEffect, useState } from "react";
-import { overlayDismiss } from "@/utils/overlayDismiss";
-import { useEscapeClose } from "@/utils/escapeLayers";
 import KNDatePicker from "@/components/KNDatePicker";
 import MoneyInput from "@/components/MoneyInput";
-import { AlertTriangle, Save, ShieldAlert, Tag, TrendingUp, X } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
+import FormModal from "../../../components/FormModal";
+import { apiErrorText } from "../../../utils/apiError";
+import { Field, Hint } from "../../rnd/RndField";
 import { formatCurrency, formatQty, todayWib } from "../../../utils/formatters";
 
 export default function SetCustomerPriceModal({
-  row, customer, entityId, onClose, onSaved, onError,
+  row, customer, entityId, onClose, onSaved,
 }) {
   const today = todayWib();
   const [price, setPrice] = useState(row.customer_price != null ? String(row.customer_price) : "");
@@ -26,7 +26,7 @@ export default function SetCustomerPriceModal({
   const [validUntil, setValidUntil] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
-  useEscapeClose(true, onClose, saving);
+  const [error, setError] = useState("");
   const [floor, setFloor] = useState(null);
   const [checking, setChecking] = useState(false);
 
@@ -57,8 +57,8 @@ export default function SetCustomerPriceModal({
   const belowNoGuard = !!(floor && numPrice > 0 && floor.below_floor && !floor.needs_approval);
 
   const save = async () => {
-    if (!(numPrice > 0)) { onError("Harga jual harus lebih dari 0."); return; }
-    setSaving(true);
+    if (!(numPrice > 0)) { setError("Harga jual harus lebih dari 0."); return; }
+    setSaving(true); setError("");
     try {
       const res = await axios.post(`${API}/customer-prices`, {
         customer_id: customer.id, product_id: row.product_id, sell_price: numPrice,
@@ -66,129 +66,53 @@ export default function SetCustomerPriceModal({
       });
       onSaved(res.data);
     } catch (e) {
-      onError(e.response?.data?.detail || "Gagal menyimpan harga pelanggan.");
+      setError(apiErrorText(e, "Gagal menyimpan harga pelanggan."));
       setSaving(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/40 p-4"
-      data-testid="cpl-setprice-modal" {...overlayDismiss(onClose)}>
-      <div className="w-full max-w-lg rounded-xl bg-white shadow-xl">
-        <div className="flex items-center gap-2 border-b border-[#EFF0F2] px-4 py-3">
-          <Tag size={16} className="text-[#0058CC]" />
-          <h3 className="truncate text-[14px] font-bold">Harga Pelanggan · {customer.name}</h3>
-          <button data-testid="cpl-setprice-close" className="icon-button ml-auto" onClick={onClose}
-            aria-label="Tutup"><X size={15} /></button>
+    <FormModal open onClose={onClose} title={`Harga pelanggan ${customer.name}`} subtitle={`${row.product_name} (${row.sku})`} testId="cpl-setprice-modal"
+      onSubmit={save} submitTestId="cpl-setprice-save" busy={saving} error={error} submitLabel={willNeedApproval ? "Simpan dan ajukan" : "Simpan harga"}>
+      <div className="space-y-3">
+        <p className="text-fs-14 text-kn-text-2">
+          Harga umum {formatCurrency(row.global_price)} per {row.base_unit}{row.entity_price != null && `, harga PT ${formatCurrency(row.entity_price)}`}
+        </p>
+        {floor && (
+          <dl data-testid="cpl-floor-info" className="grid grid-cols-1 gap-2 text-fs-14 sm:grid-cols-3">
+            {/* G1-E — tanpa izin lihat harga pokok server tidak mengirim HPP dan batas yang berasal darinya. */}
+            <Fact label="Batas bawah" testId="cpl-floor-value" value={floor.floor > 0 ? formatCurrency(floor.floor)
+              : floor.floor === undefined ? "Diperiksa saat harga diisi" : "—"} />
+            {floor.hpp !== undefined && <Fact label="Harga pokok" value={floor.hpp > 0 ? formatCurrency(floor.hpp) : "Belum ada"} />}
+            <Fact label="Dasar batas" value={floor.basis_label} />
+          </dl>
+        )}
+        <Field label={`Harga pelanggan per ${row.base_unit}`}>
+          <MoneyInput testId="cpl-input-price" placeholder="Contoh: 165.000" value={price} onChange={(v) => setPrice(v)} autoFocus />
+          {checking && <span className="mt-1 block text-fs-12 text-kn-text-2">Memeriksa batas bawah…</span>}
+        </Field>
+        {willNeedApproval && (
+          <Hint tone="warn" testId="cpl-approval-warning">
+            <b>Harga ini perlu persetujuan manajer.</b> {(floor.reasons || []).join(" ")} Sesudah disimpan harganya belum berlaku; pengajuannya
+            muncul di Persetujuan Harga dan diputuskan manajer atau admin selain Anda.
+          </Hint>
+        )}
+        {belowNoGuard && <Hint tone="warn" testId="cpl-below-noguard"><b>Di bawah batas, tetapi penjagaan harga sedang dimatikan.</b> Harga langsung berlaku. {floor.summary}</Hint>}
+        {floor && numPrice > 0 && !floor.below_floor && (
+          <p data-testid="cpl-price-ok" className="text-fs-14 text-kn-success-text">
+            Aman, langsung berlaku.{floor.margin_pct != null && ` Margin terhadap harga pokok ${formatQty(floor.margin_pct)}%.`}
+          </p>
+        )}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div><span className="field-label">Berlaku mulai</span><KNDatePicker data-testid="cpl-input-from" value={validFrom} onChange={setValidFrom} /></div>
+          <div><span className="field-label">Berlaku sampai (boleh kosong)</span><KNDatePicker data-testid="cpl-input-until" value={validUntil} onChange={setValidUntil} /></div>
         </div>
-
-        <div className="space-y-3 p-4 text-[12px]">
-          <div className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] px-3 py-2">
-            <p className="font-semibold text-[#1C1C1E]">{row.product_name}</p>
-            <p className="text-[11px] text-[#9A9BA3]">
-              {row.sku} · harga umum {formatCurrency(row.global_price)}/{row.base_unit}
-              {row.entity_price != null && <> · harga PT {formatCurrency(row.entity_price)}</>}
-            </p>
-          </div>
-
-          {floor && (
-            <div data-testid="cpl-floor-info"
-              className="grid grid-cols-3 gap-2 rounded-md border border-[#E5E5EA] px-3 py-2">
-              {/* G1-E — tanpa izin lihat harga pokok server tidak mengirim HPP dan batas yang berasal darinya. */}
-              <Fact label="Batas bawah" value={floor.floor > 0 ? formatCurrency(floor.floor)
-                : floor.floor === undefined ? "Diperiksa saat harga diisi" : "—"}
-                tone="#0058CC" testId="cpl-floor-value" />
-              {floor.hpp !== undefined && <Fact label="Biaya pokok (HPP)"
-                value={floor.hpp > 0 ? formatCurrency(floor.hpp) : "belum ada"} />}
-              <Fact label="Dasar batas" value={floor.basis_label} small />
-            </div>
-          )}
-
-          <div>
-            <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
-              Harga pelanggan (per {row.base_unit}) <span className="text-red-500">*</span>
-            </label>
-            <MoneyInput testId="cpl-input-price" className="field py-2 text-[13px]"
-              placeholder="Mis. 165000" value={price} onChange={(v) => setPrice(v)}
-              autoFocus />
-            {checking && <p className="mt-1 text-[10.5px] text-[#8E8E93]">Memeriksa batas bawah…</p>}
-          </div>
-
-          {willNeedApproval && (
-            <div data-testid="cpl-approval-warning"
-              className="rounded-md border border-[#F3D7A0] bg-[#FFF6E5] px-3 py-2 text-[11.5px] text-[#8C4A00]">
-              <p className="flex items-center gap-1.5 font-bold">
-                <ShieldAlert size={13} /> Harga ini butuh persetujuan manajer
-              </p>
-              <ul className="mt-1 list-disc space-y-0.5 pl-5">
-                {(floor.reasons || []).map((rs, i) => <li key={i}>{rs}</li>)}
-              </ul>
-              <p className="mt-1">
-                Setelah disimpan, harga <b>belum berlaku</b>. Pengajuan otomatis muncul di
-                {" "}<b>Pusat Persetujuan › Persetujuan Harga</b> memakai alur Harga Khusus
-                yang sudah ada. Yang boleh memutuskan: <b>manajer atau admin selain Anda</b>
-                {" "}(pemisahan tugas).
-              </p>
-            </div>
-          )}
-          {belowNoGuard && (
-            <div data-testid="cpl-below-noguard"
-              className="rounded-md border border-[#F3D7A0] bg-[#FFFBF0] px-3 py-2 text-[11.5px] text-[#8C4A00]">
-              <p className="flex items-center gap-1.5 font-bold">
-                <AlertTriangle size={13} /> Di bawah batas, tetapi penjagaan sedang dimatikan
-              </p>
-              <p className="mt-0.5">Harga akan langsung berlaku. {floor.summary}</p>
-            </div>
-          )}
-          {floor && numPrice > 0 && !floor.below_floor && (
-            <p data-testid="cpl-price-ok"
-              className="flex items-center gap-1.5 text-[11.5px] text-[#1B7F4B]">
-              <TrendingUp size={13} /> Aman — langsung berlaku.
-              {floor.margin_pct != null && <> Margin terhadap HPP {formatQty(floor.margin_pct)}%.</>}
-            </p>
-          )}
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">Berlaku mulai</label>
-              <KNDatePicker data-testid="cpl-input-from" value={validFrom} onChange={setValidFrom} />
-            </div>
-            <div>
-              <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
-                Berlaku sampai <span className="font-normal text-[#9A9BA3]">(opsional)</span>
-              </label>
-              <KNDatePicker data-testid="cpl-input-until" value={validUntil} onChange={setValidUntil} />
-            </div>
-          </div>
-          <div>
-            <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
-              Catatan <span className="font-normal text-[#9A9BA3]">(opsional)</span>
-            </label>
-            <input data-testid="cpl-input-note" className="field py-2 text-[13px]"
-              placeholder="Mis. kesepakatan kontrak 2026" value={note}
-              onChange={(e) => setNote(e.target.value)} />
-          </div>
-        </div>
-
-        <div className="flex justify-end gap-2 border-t border-[#EFF0F2] px-4 py-3">
-          <button className="btn-secondary px-4 py-1.5 text-[12px]" onClick={onClose}>Batal</button>
-          <button data-testid="cpl-setprice-save" onClick={save} disabled={saving}
-            className="btn-primary inline-flex items-center gap-1 px-4 py-1.5 text-[12px] disabled:opacity-50">
-            <Save size={14} />
-            {saving ? "Menyimpan…" : willNeedApproval ? "Simpan & Ajukan" : "Simpan Harga"}
-          </button>
-        </div>
+        <Field label="Catatan (boleh kosong)">
+          <input data-testid="cpl-input-note" className="field" placeholder="Contoh: kesepakatan kontrak 2026" value={note} onChange={(e) => setNote(e.target.value)} />
+        </Field>
       </div>
-    </div>
+    </FormModal>
   );
 }
 
-function Fact({ label, value, tone = "#1C1C1E", small = false, testId }) {
-  return (
-    <div data-testid={testId}>
-      <p className="text-[9.5px] font-bold uppercase tracking-wide text-[#8E8E93]">{label}</p>
-      <p className={`${small ? "text-[11px]" : "text-[13px]"} font-bold tabular-nums`}
-        style={{ color: tone }}>{value}</p>
-    </div>
-  );
-}
+const Fact = ({ label, value, testId }) => <div data-testid={testId}><dt className="text-fs-12 text-kn-text-2">{label}</dt><dd className="font-semibold">{value}</dd></div>;

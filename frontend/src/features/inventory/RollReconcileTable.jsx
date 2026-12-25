@@ -1,68 +1,66 @@
-/** L10 LN-101 — ringkasan rekonsiliasi opname per roll; tiap situasi dibedakan. */
+/** L10 LN-101 — ringkasan rekonsiliasi opname per roll; tiap keadaan dibedakan dan bisa disaring. */
+import { useState } from "react";
+import Button from "../../components/Button";
+import FilterSelect from "../../components/FilterSelect";
+import HelpTip from "../../components/HelpTip";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import { formatQty } from "../../utils/formatters";
 import { kalimatTemuan, kodeTakDikenal } from "./temuanOpname";
 
 const TONE = {
-  matched: "text-[#1B7E3B]", missing: "text-[#C0392B]", wrong_address: "text-[#B26A00]", qty_diff: "text-[#B26A00]",
-  tag_damaged: "text-[#B26A00]", unreadable: "text-[#6B6B73]", foreign: "text-[#C0392B]", unknown: "text-[#C0392B]",
-  moved_after_cutoff: "text-[#0058CC]", delta_in: "text-[#0058CC]",
+  matched: "text-kn-success-text", missing: "text-kn-danger-text", wrong_address: "text-kn-warning-text", qty_diff: "text-kn-warning-text",
+  tag_damaged: "text-kn-warning-text", unreadable: "text-kn-text-2", foreign: "text-kn-danger-text", unknown: "text-kn-danger-text",
+  moved_after_cutoff: "text-kn-action", delta_in: "text-kn-action",
 };
 
+/** Nama keadaan dalam bahasa gudang; yang belum ada di sini memakai label server. */
+const NAMA = { matched: "Cocok", missing: "Belum ketemu", wrong_address: "Salah rak", qty_diff: "Panjangnya beda", tag_damaged: "Label rusak", unreadable: "Label tidak terbaca",
+  foreign: "Dari rak lain", unknown: "Kode tidak dikenal", moved_after_cutoff: "Bergerak sesudah hitung dimulai", delta_in: "Baru masuk sesudah hitung dimulai" };
+
 export default function RollReconcileTable({ rec, open, onRecount, binName, owners = [] }) {
+  const [jenis, setJenis] = useState("");
   const entities = owners.map((o) => ({ id: o.value, short_name: o.label }));
   const L = rec.labels || {};
-  const chips = Object.entries(rec.counts || {}).filter(([, n]) => n > 0);
+  const ukuran = (n, unit) => `${formatQty(n)} ${unit || ""}`.trim();
+  const sesudah = (s) => {
+    const adj = s.adjustment;
+    if (!adj) return kodeTakDikenal(s) ? kalimatTemuan(s, entities) || "belum diisi produk dan PT-nya" : "";
+    if (adj.status === "proses") return "belum tuntas, selesaikan lagi";
+    if (adj.status !== "applied") return adj.message;
+    return [adj.new_roll_no && `menjadi roll ${adj.new_roll_no}, ${ukuran(adj.qty, s.unit)}`,
+      adj.relocated && `dipindah ke rak ${binName?.(adj.relocated.to) || "tujuan"}`,
+      adj.qty_diff && `panjang ${adj.qty_diff > 0 ? "+" : ""}${formatQty(adj.qty_diff)}`].filter(Boolean).join(", ") || "stok sudah disesuaikan";
+  };
+  const semua = [
+    ...(rec.lines || []).map((s) => ({ key: `l-${s.id}`, tid: `roll-line-${s.roll_id || s.code}`, roll: s.roll_no || s.code, kinds: s.kinds || [],
+      sistem: s.roll_id ? ukuran(s.live_qty, s.unit) : "", fisik: s.measured_qty != null ? formatQty(s.measured_qty) : "",
+      ket: <span data-testid={`roll-line-adj-${s.roll_id || s.code}`}>{sesudah(s)}</span> })),
+    ...(rec.missing || []).map((e) => ({ key: `m-${e.roll_id}`, tid: `roll-missing-${e.roll_id}`, roll: e.roll_no, kinds: ["missing"], sistem: ukuran(e.qty, e.unit), fisik: "",
+      ket: <span data-testid={`roll-missing-state-${e.roll_id}`}>{e.adjustment ? `dikeluarkan dari stok (${ukuran(e.adjustment.written_off, e.unit)})`
+        : e.recount ? `sudah dicari ulang oleh ${e.recount.by}, keluar dari stok saat diselesaikan`
+          : open ? <Button kecil testId={`roll-missing-recount-${e.roll_id}`} onClick={() => onRecount(e.roll_id)}>Sudah dicari, tetap tidak ada</Button>
+            : "belum dicari ulang, jadi tidak dihapus"}</span> })),
+    ...(rec.moved_after_cutoff || []).map((e) => ({ key: `p-${e.roll_id}`, tid: `roll-moved-${e.roll_id}`, roll: e.roll_no, kinds: ["moved_after_cutoff"],
+      sistem: `${formatQty(e.qty)} menjadi ${ukuran(e.live_qty, e.unit)}`, fisik: "", ket: "sudah tercatat, tidak diulang" })),
+  ];
+  const nama = (k) => NAMA[k] || L[k] || "Lainnya";
+  const pilihan = Object.entries(rec.counts || {}).filter(([, n]) => n > 0).map(([k, n]) => ({ key: k, label: nama(k), count: n }));
   return (
     <div className="grid gap-2" data-testid="roll-reconcile">
-      <div className="flex flex-wrap gap-2 text-[11.5px]">
-        <span data-testid="roll-reconcile-expected">Diharapkan <b>{rec.expected_rolls}</b></span>
-        <span data-testid="roll-reconcile-scanned">· Discan <b>{rec.scanned_rolls}</b></span>
-        <span data-testid="roll-reconcile-duplicates">· Scan ganda <b>{rec.duplicates}</b> (tidak menambah stok)</span>
+      <div className="flex flex-wrap items-center gap-3">
+        {pilihan.length > 1 && <FilterSelect testId="roll-kind" ariaLabel="Keadaan roll" value={jenis} onChange={setJenis} options={[{ key: "", label: "Semua keadaan", count: semua.length }, ...pilihan]} />}
+        <span className="text-kn-text-2" data-testid="roll-reconcile-scanned">{formatQty(rec.scanned_rolls)} dari {formatQty(rec.expected_rolls)} roll sudah dipindai{rec.duplicates > 0 ? `, ${rec.duplicates} pindaian ganda tidak dihitung` : ""}</span>
+        <HelpTip testId="roll-policy" text="Roll yang hilang dicari ulang dulu, baru keluar dari stok saat opname disetujui. Roll dari rak lain di gudang yang sama dipindah ke rak tempat ditemukan. Kode yang tidak dikenal menjadi roll baru sesudah barang dan PT pemiliknya diisi; yang belum diisi dilanjutkan di opname hitung ulang." />
       </div>
-      <div className="flex flex-wrap gap-1.5">
-        {chips.map(([k, n]) => (
-          <span key={k} data-testid={`roll-kind-${k}`} className={`rounded border border-[#EFF0F2] px-2 py-0.5 text-[11px] font-semibold ${TONE[k] || ""}`}>{L[k] || k}: {n}</span>
-        ))}
-      </div>
-      <div className="max-h-72 overflow-auto rounded border border-[#EFF0F2]">
-        <table className="w-full text-[11.5px]">
-          <thead className="bg-[#FAFBFC] text-[10px] uppercase text-[#6B6B73]"><tr><th className="p-1.5 text-left">Roll</th><th className="text-left">Situasi</th><th className="text-right">Sistem</th><th className="text-right">Fisik</th><th className="text-left pl-2">Penerapan</th></tr></thead>
-          <tbody>
-            {(rec.lines || []).map((s) => (
-              <tr key={s.id} className="border-t border-[#F2F3F5]" data-testid={`roll-line-${s.roll_id || s.code}`}>
-                <td className="p-1.5 font-mono">{s.roll_no || s.code}</td>
-                <td>{s.kinds.map((k) => <span key={k} className={`mr-1 ${TONE[k] || ""}`}>{L[k] || k}</span>)}</td>
-                <td className="text-right tabular-nums">{s.roll_id ? `${s.live_qty} ${s.unit}` : "—"}</td>
-                <td className="text-right tabular-nums">{s.measured_qty ?? "—"}</td>
-                <td className="pl-2" data-testid={`roll-line-adj-${s.roll_id || s.code}`}>{s.adjustment ? (s.adjustment.status === "applied"
-                  ? [s.adjustment.new_roll_no && `roll baru ${s.adjustment.new_roll_no} · ${s.adjustment.qty} ${s.unit || ""}`,
-                     s.adjustment.relocated && `dipindah ke ${binName?.(s.adjustment.relocated.to) || s.adjustment.relocated.to}`,
-                     s.adjustment.qty_diff && `qty ${s.adjustment.qty_diff > 0 ? "+" : ""}${s.adjustment.qty_diff}`].filter(Boolean).join(" · ") || "diterapkan"
-                  : s.adjustment.status === "proses" ? "belum tuntas, finalisasi lagi" : s.adjustment.message)
-                  : kodeTakDikenal(s) ? kalimatTemuan(s, entities) || "belum diisi produk dan PT-nya" : ""}</td>
-              </tr>
-            ))}
-            {(rec.missing || []).map((e) => (
-              <tr key={e.roll_id} className="border-t border-[#F2F3F5]" data-testid={`roll-missing-${e.roll_id}`}>
-                <td className="p-1.5 font-mono">{e.roll_no}</td><td className={TONE.missing}>{L.missing}</td>
-                <td className="text-right tabular-nums">{e.qty} {e.unit}</td><td className="text-right">—</td>
-                <td className="pl-2 text-[#6B6B73]" data-testid={`roll-missing-state-${e.roll_id}`}>
-                  {e.adjustment ? `dihapus dari stok (${e.adjustment.written_off} ${e.unit})`
-                    : e.recount ? `dihitung ulang oleh ${e.recount.by} — dihapus saat finalisasi`
-                      : open ? <button className="secondary-button !py-0.5 !text-[11px]" data-testid={`roll-missing-recount-${e.roll_id}`} onClick={() => onRecount(e.roll_id)}>Hitung ulang: tetap tidak ada</button>
-                        : "belum dihitung ulang — tidak dihapus"}
-                </td>
-              </tr>
-            ))}
-            {(rec.moved_after_cutoff || []).map((e) => (
-              <tr key={e.roll_id} className="border-t border-[#F2F3F5]" data-testid={`roll-moved-${e.roll_id}`}>
-                <td className="p-1.5 font-mono">{e.roll_no}</td><td className={TONE.moved_after_cutoff}>{L.moved_after_cutoff}</td>
-                <td className="text-right tabular-nums">{e.qty} → {e.live_qty} {e.unit}</td><td className="text-right">—</td><td className="pl-2 text-[#6B6B73]">sudah diposting, tidak diulang</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <p className="text-[10.5px] text-[#6B6B73]" data-testid="roll-policy">{rec.policy}</p>
+      <ResponsiveTable testId="roll-reconcile-table" rows={jenis ? semua.filter((r) => r.kinds.includes(jenis)) : semua} rowKey="key" rowTestId={(r) => r.tid}
+        empty="Belum ada roll yang dipindai." filtered={!!jenis} onReset={() => setJenis("")}
+        columns={[
+          { key: "roll", header: "Roll", mobile: "title", render: (r) => <b>{r.roll}</b> },
+          { key: "kinds", header: "Keadaan", mobile: "subtitle", render: (r) => r.kinds.map((k, i) => <span key={k} className={TONE[k] || ""}>{i ? ", " : ""}{nama(k)}</span>) },
+          { key: "sistem", header: "Di sistem", align: "right" },
+          { key: "fisik", header: "Diukur", align: "right" },
+          { key: "ket", header: "Hasil", wrap: true, mobileWrap: true },
+        ]} />
     </div>
   );
 }

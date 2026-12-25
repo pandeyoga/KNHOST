@@ -16,8 +16,13 @@ import { Lock, Power, Pencil, Plus, RefreshCw, Tag } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import KNSelect from "../../components/KNSelect";
 import FormModal from "../../components/FormModal";
-import ErrorNotice from "../../components/ErrorNotice";
-import useListSearch from "@/hooks/useListSearch";
+import Button, { IconButton } from "../../components/Button";
+import ListToolbar from "../../components/ListToolbar";
+import PaginationBar from "../../components/PaginationBar";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import SearchInput from "../../components/SearchInput";
+import StatusBadge from "../../components/StatusBadge";
+import useDaftarLokal from "../../hooks/useDaftarLokal";
 import useUomConversions from "../../hooks/useUomConversions";
 import { uomSelectOptions } from "../../utils/uomCatalog";
 import { askConfirm } from "@/services/confirmService";
@@ -122,15 +127,14 @@ export default function CategoryManager({ onChanged }) {
     }
   };
 
-  const srch = useListSearch(rows, null, { testId: "category", placeholder: "Cari kode / nama kategori…" });
-  const activeRows = srch.pageRows;
+  const daftar = useDaftarLokal(rows, null, { pageSize: 25 });
 
   return (
     <section className="grid items-start gap-3" data-testid="category-manager">
       <FormModal open={formOpen} onClose={resetForm} testId="category-form" icon={Tag} size="md"
-        title={editingId ? "Ubah Kategori" : "Kategori Baru"} subtitle="Kategori produk, kode produknya (mis. WV), dan satuan dasar bawaan untuk produk barunya."
+        title={editingId ? "Ubah kategori" : "Kategori baru"} subtitle="Kategori produk, kode produknya (mis. WV), dan satuan dasar bawaan untuk produk barunya."
         onSubmit={save} busy={saving} error={formError}
-        submitLabel={saving ? "Menyimpan…" : editingId ? "Simpan Perubahan" : "Simpan Kategori"}
+        submitLabel={saving ? "Menyimpan…" : editingId ? "Simpan perubahan" : "Simpan kategori"}
         submitTestId="category-save-button" cancelTestId="category-cancel-edit-button">
         <div className="grid gap-2">
           <label className="field-label" htmlFor="category-name-field">Nama kategori *</label>
@@ -142,11 +146,11 @@ export default function CategoryManager({ onChanged }) {
             maxLength={2} disabled={!!kunci} title={kunci || undefined}
             value={form.kode2} onChange={(e) => setForm({ ...form, kode2: e.target.value.toUpperCase().replace(/[^A-Z]/g, "") })} />
           {kunci ? (
-            <p data-testid="category-kode2-locked" className="flex items-start gap-1 text-[11px] text-[#8C4A00]">
+            <p data-testid="category-kode2-locked" className="flex items-start gap-1 text-fs-12 text-kn-warning-text">
               <Lock size={11} className="mt-0.5 shrink-0" aria-hidden="true" />{kunci}
             </p>
           ) : (
-            <p data-testid="category-kode2-hint" className="text-[11px] text-[#6B6B73]">
+            <p data-testid="category-kode2-hint" className="text-fs-12 text-kn-text-2">
               Dipakai di kode produk, mis. <span className="font-mono">KF-<b>WV</b>26000001-L-ABC</span>. Terkunci sesudah dipakai satu kode artikel.
             </p>
           )}
@@ -163,7 +167,7 @@ export default function CategoryManager({ onChanged }) {
           <input id="category-description-field" data-testid="category-description-input" className="field" placeholder="Deskripsi singkat"
             value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
 
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <div>
               <label className="field-label" htmlFor="category-sort-field">Urutan tampil</label>
               <input id="category-sort-field" data-testid="category-sort-order-input" className="field" type="number"
@@ -179,119 +183,52 @@ export default function CategoryManager({ onChanged }) {
         </div>
       </FormModal>
 
-      {/* ─── List ─── */}
-      <div className="section-card">
-        <div className="section-head">
-          <h2>Daftar Kategori {rows.length > 0 ? `(${rows.length})` : ""}</h2>
-          <div className="ml-auto flex items-center gap-2">
-            <button data-testid="category-create-button" className="primary-button" onClick={openCreate}>
-              <Plus size={14} /> Kategori Baru
-            </button>
-            <button data-testid="category-refresh-button" className="icon-button" onClick={load} aria-label="Muat ulang" title="Muat ulang">
-              <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
-            </button>
-          </div>
-        </div>
-        <div className="section-body">
-          <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="category-list-error" />
-          {srch.toolbar}
-
-          {loading ? (
-            <div className="grid gap-2" data-testid="category-loading">
-              {[0, 1, 2, 3].map((i) => <div key={i} className="h-10 bg-[#F5F5F7] rounded animate-pulse" />)}
-            </div>
-          ) : activeRows.length === 0 ? (
-            <div data-testid="category-empty" className="flex flex-col items-center justify-center gap-2 py-10 text-center">
-              <Tag size={28} className="text-[#C7C7CC]" />
-              <p className="text-[13px] text-[#8E8E93]">Belum ada kategori. Tambahkan kategori pertama Anda.</p>
-              <button className="secondary-button" data-testid="category-empty-add-button" onClick={openCreate}>
-                <Plus size={14} /> Buat Kategori
-              </button>
-            </div>
-          ) : (
-            <>
-              {/* HP: kartu ringkas — status & tombol ubah/nonaktifkan selalu terlihat tanpa gulir samping. */}
-              <div className="grid gap-2 md:hidden" data-testid="category-cards">
-                {activeRows.map((row) => (
-                  <div key={row.id} data-testid={`category-card-${row.id}`} className="flex items-center gap-2 rounded-md border border-[#EFF0F2] bg-white p-2.5">
-                    <div className="min-w-0 flex-1">
-                      <p className="flex items-center gap-1.5 text-[13px] font-semibold text-[#1C1C1E]">
-                        <span className="truncate">{row.name}</span>
-                        <span className={`status-pill shrink-0 ${row.status === "active" ? "pill-success" : "pill-muted"}`}>
-                          {row.status === "active" ? "Aktif" : "Nonaktif"}
-                        </span>
-                      </p>
-                      <p className="truncate text-[11px] text-[#6B6B73]">
-                        <span className="font-mono">{row.code}</span> · kode produk <KodeProduk row={row} /> · satuan {row.base_unit || "—"} · {row.product_count ?? 0} produk
-                      </p>
-                    </div>
-                    <button className="icon-button shrink-0" onClick={() => startEdit(row)} aria-label={`Ubah ${row.name}`}>
-                      <Pencil size={13} />
-                    </button>
-                    <button className="icon-button shrink-0" onClick={() => remove(row)} aria-label={`Nonaktifkan ${row.name}`} title="Nonaktifkan">
-                      {/* G4-17 — ikon ⏻ (nonaktifkan) seperti master lain; tempat sampah = hapus. */}
-                      <Power size={13} className="text-[#D14343]" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-              <div className="hidden overflow-x-auto md:block">
-                <table className="data-table" data-testid="category-table">
-                  <thead>
-                    <tr>
-                      <th>Kode</th>
-                      <th>Kode produk</th>
-                      <th>Nama</th>
-                      <th>Satuan Dasar</th>
-                      <th className="text-right">Jumlah Produk</th>
-                      <th className="text-center">Status</th>
-                      <th className="text-right">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {activeRows.map((row) => (
-                      <tr key={row.id} data-testid={`category-row-${row.id}`}>
-                        <td className="font-mono text-[11px] text-[#6B6B73]">{row.code}</td>
-                        <td data-testid={`category-kode2-${row.id}`}><KodeProduk row={row} /></td>
-                        <td className="font-semibold text-[#1C1C1E]">{row.name}</td>
-                        <td className="text-[#3C3C43]">{row.base_unit}</td>
-                        <td className="text-right tabular-nums" data-testid={`category-count-${row.id}`}>{row.product_count ?? 0}</td>
-                        <td className="text-center">
-                          <span className={`status-pill ${row.status === "active" ? "pill-success" : "pill-muted"}`}>
-                            {row.status === "active" ? "Aktif" : "Nonaktif"}
-                          </span>
-                        </td>
-                        <td>
-                          <div className="flex items-center justify-end gap-1">
-                            <button data-testid={`category-edit-${row.id}`} className="icon-button" onClick={() => startEdit(row)} aria-label={`Ubah ${row.name}`} title="Ubah">
-                              <Pencil size={13} />
-                            </button>
-                            <button data-testid={`category-delete-${row.id}`} className="icon-button" onClick={() => remove(row)} aria-label={`Nonaktifkan ${row.name}`} title="Nonaktifkan">
-                              {/* G4-17 — ikon ⏻ (nonaktifkan) seperti master lain; tempat sampah = hapus. */}
-                      <Power size={13} className="text-[#D14343]" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </>
+      <div>
+        <ListToolbar testId="category-toolbar" count={loading ? null : `${daftar.shown.length} kategori`} actions={(
+          <>
+            <IconButton icon={RefreshCw} label="Muat ulang" testId="category-refresh-button" onClick={load} />
+            <Button jenis="utama" icon={Plus} testId="category-create-button" onClick={openCreate}>Buat kategori</Button>
+          </>
+        )}>
+          <SearchInput testId="category-search" value={daftar.q} onChange={daftar.setQ} placeholder="Cari kode atau nama kategori" />
+        </ListToolbar>
+        <ResponsiveTable testId="category-table" what="kategori" rows={daftar.pageRows} rowTestId={(row) => `category-row-${row.id}`} loading={loading}
+          error={error} onRetry={load} filtered={Boolean(daftar.q.trim())} onReset={() => daftar.setQ("")} empty="Belum ada kategori. Buat kategori pertama Anda."
+          columns={KOLOM} actions={(row) => (
+            <span className="inline-flex gap-1">
+              <IconButton icon={Pencil} label={`Ubah ${row.name}`} testId={`category-edit-${row.id}`} onClick={() => startEdit(row)} />
+              {/* G4-17 — ikon ⏻ (nonaktifkan) seperti master lain; tempat sampah = hapus. */}
+              <IconButton icon={Power} className="text-kn-danger-text" label={`Nonaktifkan ${row.name}`} testId={`category-delete-${row.id}`} onClick={() => remove(row)} />
+            </span>
           )}
-        </div>
+          footer={daftar.shown.length > daftar.pager.pageSize ? (
+            <PaginationBar {...daftar.pager} label="kategori" testId="category-pager" exportConfig={{ filename: "kategori-produk", rows: daftar.pageRows, fetchAll: async () => daftar.shown, columns: EKSPOR }} />
+          ) : null} />
       </div>
     </section>
   );
 }
 
+const KOLOM = [
+  { key: "name", header: "Nama" },
+  { key: "code", header: "Kode", mobile: "subtitle" },
+  { key: "kode2", header: "Kode produk", render: (row) => <span data-testid={`category-kode2-${row.id}`}><KodeProduk row={row} /></span> },
+  { key: "base_unit", header: "Satuan dasar" },
+  { key: "product_count", header: "Jumlah produk", align: "right", render: (row) => <span data-testid={`category-count-${row.id}`}>{row.product_count ?? 0}</span> },
+  { key: "status", header: "Status", mobile: "badge", render: (row) => (row.status === "active" ? <StatusBadge tone="success" label="Aktif" /> : <StatusBadge tone="neutral" label="Nonaktif" />) },
+];
+const EKSPOR = [
+  { key: "name", header: "Nama" }, { key: "code", header: "Kode" }, { key: "kode2", header: "Kode produk" }, { key: "base_unit", header: "Satuan dasar" },
+  { key: "product_count", header: "Jumlah produk" }, { key: "status", header: "Status", get: (r) => (r.status === "active" ? "Aktif" : "Nonaktif") },
+];
+
 /** Kode produk kategori (`kode2`) di daftar: kosong = belum diisi (induk baru di kategori ini belum bisa dibuat). */
 function KodeProduk({ row }) {
   const kunci = alasanKunci(row.kode2_kunci);
-  if (!row.kode2) return <span className="text-[11px] font-semibold text-[#8C4A00]">belum diisi</span>;
+  if (!row.kode2) return <span className="text-kn-warning-text">belum diisi</span>;
   return (
-    <span className="inline-flex items-center gap-1 font-mono text-[11.5px] font-bold text-[#1C1C1E]" title={kunci || undefined}>
-      {row.kode2}{kunci && <Lock size={10} className="text-[#8C4A00]" aria-label="terkunci" />}
+    <span className="inline-flex items-center gap-1 font-mono font-semibold" title={kunci || undefined}>
+      {row.kode2}{kunci && <Lock size={12} className="text-kn-warning-text" aria-label="terkunci" />}
     </span>
   );
 }

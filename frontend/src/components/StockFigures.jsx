@@ -23,7 +23,7 @@ import StokSales from "./StokSales";
 import { formatQty } from "../utils/formatters";
 
 const STATE_TEXT = { habis: "Habis", rendah: "Stok rendah", ada: "Tersedia" };
-const STATE_CLS = { habis: "text-[#A8221A]", rendah: "text-[#8C4A00]", ada: "text-[#126E2C]" };
+const STATE_CLS = { habis: "text-kn-danger-text", rendah: "text-kn-warning-text", ada: "text-kn-success-text" };
 export const FIGURE_HINTS = {
   local: "Tersedia di cakupan kerja Anda: PT aktif × lokasi kerja (POS: lokasi jualan; gudang: lokasi tugas).",
   global: "Tersedia benar-benar total: semua PT dan semua gudang aktif.",
@@ -102,14 +102,14 @@ function FigureLine({ kind, fig, unit, label, big, testId }) {
     // Kartu HP sempit: bila label dan angka tidak muat sebaris, angkanya turun ke baris sendiri. `grid-cols-1` di wadahnya
     // menahan lebar baris selebar kartu, jadi tidak pernah terpotong.
     <div className="flex flex-wrap items-baseline justify-between gap-x-2" data-testid={testId}>
-      <span className={`inline-flex min-w-0 max-w-full items-center gap-1 ${big ? "text-[14px]" : "text-[12px]"} text-[#6B6B73]`}
+      <span className={`inline-flex min-w-0 max-w-full items-center gap-1 ${big ? "text-fs-14" : "text-fs-12"} text-kn-text-2`}
         title={FIGURE_HINTS[kind]}>
         <Icon size={big ? 14 : 12} className="shrink-0" aria-hidden="true" />
         <span className="truncate">{label}</span>
       </span>
-      <span className={`ml-auto min-w-0 max-w-full text-right [&>span>span:last-child]:whitespace-nowrap ${big ? "text-[16px]" : "text-[13px]"} ${kind === "local" ? STATE_CLS[state] : "text-[#1C1C1E]"}`}>
+      <span className={`ml-auto min-w-0 max-w-full text-right [&>span>span:last-child]:whitespace-nowrap ${big ? "text-fs-16" : "text-fs-13"} ${kind === "local" ? STATE_CLS[state] : "text-kn-text"}`}>
         {fig ? <QtyDual rolls={fig.rolls ?? null} measure={fig.qty ?? 0} unit={unit} testId={testId ? `${testId}-qty` : ""} />
-          : <span className="text-[#6B6B73]">—</span>}
+          : <span className="text-kn-text-2">—</span>}
       </span>
     </div>
   );
@@ -127,14 +127,14 @@ export default function StockFigures({
   const body = (
     <>
       <div className="flex items-center justify-between gap-2">
-        <span className={`inline-flex items-center gap-1 font-semibold ${big ? "text-[14px]" : "text-[12px]"} text-[#1C1C1E]`}
+        <span className={`inline-flex items-center gap-1 font-semibold ${big ? "text-fs-14" : "text-fs-12"} text-kn-text`}
           title={FIGURE_HINTS.available}>
-          {title} <Info size={big ? 14 : 12} className="text-[#6B6B73]" aria-hidden="true" />
+          {title} <Info size={big ? 14 : 12} className="text-kn-text-2" aria-hidden="true" />
           {showState && (
             <span data-testid={`${testId}-state`} className={`ml-1 font-semibold ${STATE_CLS[state]}`}>· {STATE_TEXT[state]}</span>
           )}
         </span>
-        {ids.length > 0 && <ChevronRight size={big ? 18 : 14} className="text-[#6B6B73]" aria-hidden="true" />}
+        {ids.length > 0 && <ChevronRight size={big ? 18 : 14} className="text-kn-text-2" aria-hidden="true" />}
       </div>
       <FigureLine kind="local" fig={local} unit={unit} label={localLabel || "Cakupan saya"} big={big} testId={`${testId}-local`} />
       <FigureLine kind="global" fig={global} unit={unit} label={globalLabel} big={big} testId={`${testId}-global`} />
@@ -144,12 +144,12 @@ export default function StockFigures({
     <>
       {ids.length > 0 ? (
         <button type="button" data-testid={testId}
-          className={`grid w-full grid-cols-1 gap-0.5 rounded-lg border border-[#E5E5EA] bg-white px-2.5 py-1.5 text-left hover:border-[#0058CC] ${big ? "min-h-[48px]" : ""} ${className}`}
+          className={`grid w-full grid-cols-1 gap-0.5 rounded-lg border border-kn-divider bg-white px-2.5 py-1.5 text-left hover:border-kn-action ${big ? "min-h-[48px]" : ""} ${className}`}
           aria-label={`${title}: lihat rincian stok`} onClick={(e) => { e.stopPropagation(); setOpen(true); }}>
           {body}
         </button>
       ) : (
-        <div data-testid={testId} className={`grid grid-cols-1 gap-0.5 rounded-lg border border-[#E5E5EA] bg-white px-2.5 py-1.5 ${className}`}>{body}</div>
+        <div data-testid={testId} className={`grid grid-cols-1 gap-0.5 rounded-lg border border-kn-divider bg-white px-2.5 py-1.5 ${className}`}>{body}</div>
       )}
       {open && (
         // Klik di dalam pop-up tidak boleh merambat ke baris/kartu induk (mis. baris papan stok yang bisa dibuka-tutup).
@@ -168,8 +168,8 @@ const SOURCE_TEXT = { po: "PO terbuka", transfer: "Transfer dalam perjalanan", i
 function Section({ title, hint, children, testId }) {
   return (
     <section className="mt-3" data-testid={testId}>
-      <h3 className="mb-1 flex items-center gap-1 text-[13px] font-bold text-[#1C1C1E]">{title}
-        {hint && <span title={hint} aria-label={hint} className="inline-flex"><Info size={12} className="text-[#6B6B73]" /></span>}</h3>
+      <h3 className="mb-1 flex items-center gap-1 text-fs-13 font-bold text-kn-text">{title}
+        {hint && <span title={hint} aria-label={hint} className="inline-flex"><Info size={12} className="text-kn-text-2" /></span>}</h3>
       {children}
     </section>
   );
@@ -195,7 +195,7 @@ export function StockFiguresDetail({ productIds = [], productLabels = {}, city =
     return () => { alive = false; };
   }, [pid, city]);
   const unit = data?.unit || "";
-  const txt = big ? "text-[14px]" : "text-[12px]";
+  const txt = big ? "text-fs-14" : "text-fs-12";
   const statusRows = useMemo(() => {
     if (!data) return [];
     const g = Object.fromEntries((data.global_status || []).map((r) => [r.key, r]));
@@ -205,32 +205,32 @@ export function StockFiguresDetail({ productIds = [], productLabels = {}, city =
   return (
     <DetailModal open onClose={onClose} size="lg" label="Rincian stok" testId={testId} framed>
       <div className={`p-4 ${txt}`}>
-        <h2 className="text-[16px] font-bold">Rincian stok{data ? ` — ${data.product_name}` : ""}</h2>
-        {data?.sku && <p className="text-[12px] text-[#6B6B73]">{data.sku} · satuan {unit || "—"}</p>}
+        <h2 className="text-fs-16 font-bold">Rincian stok{data ? ` — ${data.product_name}` : ""}</h2>
+        {data?.sku && <p className="text-fs-12 text-kn-text-2">{data.sku} · satuan {unit || "—"}</p>}
         {productIds.length > 1 && (
           <div className="mt-2 flex flex-wrap gap-1.5" data-testid={`${testId}-variants`}>
             {productIds.map((id) => (
               <button key={id} type="button" onClick={() => setPid(id)}
-                className={`rounded-full border px-2.5 py-1 text-[12px] ${big ? "min-h-[48px]" : ""} ${id === pid ? "border-[#0058CC] bg-[#E8F1FF] font-semibold text-[#0058CC]" : "border-[#E5E5EA]"}`}>
+                className={`rounded-full border px-2.5 py-1 text-fs-12 ${big ? "min-h-[48px]" : ""} ${id === pid ? "border-kn-action bg-kn-action-soft font-semibold text-kn-action" : "border-kn-divider"}`}>
                 {productLabels[id] || id}
               </button>
             ))}
           </div>
         )}
-        {err && <p className="mt-3 rounded-md bg-[#FDECEA] px-3 py-2 text-[#A8221A]" role="alert">{err}</p>}
-        {!data && !err && <p className="mt-3 text-[#6B6B73]">Memuat rincian…</p>}
+        {err && <p className="mt-3 rounded-md bg-kn-danger-soft px-3 py-2 text-kn-danger-text" role="alert">{err}</p>}
+        {!data && !err && <p className="mt-3 text-kn-text-2">Memuat rincian…</p>}
         {data && (
           <>
             <div className="mt-3 grid gap-2 sm:grid-cols-2" data-testid={`${testId}-pair`}>
-              <div className="rounded-lg bg-[#F5F9FF] p-3" title={data.definitions?.local}>
-                <p className="flex items-center gap-1 font-semibold text-[#0058CC]"><MapPin size={13} /> LOKAL · {data.scope?.label}</p>
-                <p className="mt-1 text-[16px] font-bold"><Qty rolls={data.local.rolls} qty={data.local.qty} unit={unit} /></p>
-                <p className="text-[12px] text-[#6B6B73]">Stok Fisik <Qty rolls={data.on_hand?.local?.rolls} qty={data.on_hand?.local?.qty} unit={unit} /></p>
+              <div className="rounded-lg bg-kn-action-soft p-3" title={data.definitions?.local}>
+                <p className="flex items-center gap-1 font-semibold text-kn-action"><MapPin size={13} /> LOKAL · {data.scope?.label}</p>
+                <p className="mt-1 text-fs-16 font-bold"><Qty rolls={data.local.rolls} qty={data.local.qty} unit={unit} /></p>
+                <p className="text-fs-12 text-kn-text-2">Stok Fisik <Qty rolls={data.on_hand?.local?.rolls} qty={data.on_hand?.local?.qty} unit={unit} /></p>
               </div>
-              <div className="rounded-lg bg-[#F5F5F7] p-3" title={data.definitions?.global}>
+              <div className="rounded-lg bg-kn-neutral-soft p-3" title={data.definitions?.global}>
                 <p className="flex items-center gap-1 font-semibold"><Globe2 size={13} /> GLOBAL · semua PT & gudang aktif</p>
-                <p className="mt-1 text-[16px] font-bold"><Qty rolls={data.global.rolls} qty={data.global.qty} unit={unit} /></p>
-                <p className="text-[12px] text-[#6B6B73]">Stok Fisik <Qty rolls={data.on_hand?.global?.rolls} qty={data.on_hand?.global?.qty} unit={unit} /></p>
+                <p className="mt-1 text-fs-16 font-bold"><Qty rolls={data.global.rolls} qty={data.global.qty} unit={unit} /></p>
+                <p className="text-fs-12 text-kn-text-2">Stok Fisik <Qty rolls={data.on_hand?.global?.rolls} qty={data.on_hand?.global?.qty} unit={unit} /></p>
               </div>
             </div>
 
@@ -243,10 +243,10 @@ export function StockFiguresDetail({ productIds = [], productLabels = {}, city =
 
             <Section title="Per status" hint={data.definitions?.on_hand} testId={`${testId}-status`}>
               <table className="w-full">
-                <thead><tr className="text-left text-[12px] text-[#6B6B73]"><th className="py-1">Status</th><th className="py-1 text-right">Lokal</th><th className="py-1 text-right">Global</th></tr></thead>
+                <thead><tr className="text-left text-fs-12 text-kn-text-2"><th className="py-1">Status</th><th className="py-1 text-right">Lokal</th><th className="py-1 text-right">Global</th></tr></thead>
                 <tbody>
                   {statusRows.map((r) => (
-                    <tr key={r.key} className="border-t border-[#F2F2F7]" title={r.hint}>
+                    <tr key={r.key} className="border-t border-kn-divider" title={r.hint}>
                       <td className="py-1">{r.label}</td>
                       <td className="py-1 text-right"><Qty rolls={r.rolls} qty={r.qty} unit={unit} /></td>
                       <td className="py-1 text-right"><Qty rolls={r.g.rolls} qty={r.g.qty} unit={unit} /></td>
@@ -257,15 +257,15 @@ export function StockFiguresDetail({ productIds = [], productLabels = {}, city =
             </Section>
 
             <Section title="Per lokasi (site → gedung)" testId={`${testId}-sites`}>
-              {(data.by_site || []).length === 0 && <p className="text-[#6B6B73]">Belum ada stok di gudang aktif.</p>}
+              {(data.by_site || []).length === 0 && <p className="text-kn-text-2">Belum ada stok di gudang aktif.</p>}
               {(data.by_site || []).map((s) => (
-                <div key={s.site_id || "none"} className="mt-1 rounded-md border border-[#EFF0F2] p-2">
+                <div key={s.site_id || "none"} className="mt-1 rounded-md border border-kn-divider p-2">
                   <p className="flex justify-between gap-2 font-semibold">
                     <span>{s.site_name}{s.local ? " · lokasi Anda" : ""}</span>
                     <Qty rolls={s.available_rolls} qty={s.available_qty} unit={unit} />
                   </p>
                   {(s.warehouses || []).map((w) => (
-                    <div key={w.warehouse_id} className="mt-0.5 flex flex-wrap justify-between gap-x-3 text-[12px] text-[#3A3A3C]">
+                    <div key={w.warehouse_id} className="mt-0.5 flex flex-wrap justify-between gap-x-3 text-fs-12 text-kn-text">
                       <span>{w.name}</span>
                       <span>
                         Tersedia <Qty rolls={w.available_rolls} qty={w.available_qty} unit={unit} />
@@ -284,7 +284,7 @@ export function StockFiguresDetail({ productIds = [], productLabels = {}, city =
               <table className="w-full">
                 <tbody>
                   {(data.by_entity || []).map((e) => (
-                    <tr key={e.entity_id} className="border-t border-[#F2F2F7]">
+                    <tr key={e.entity_id} className="border-t border-kn-divider">
                       <td className="py-1">{e.entity_name}{e.own ? " · PT aktif" : ""}{!e.visible ? " · angka saja" : ""}</td>
                       <td className="py-1 text-right"><Qty rolls={e.available_rolls} qty={e.available_qty} unit={unit} /></td>
                     </tr>
@@ -294,16 +294,16 @@ export function StockFiguresDetail({ productIds = [], productLabels = {}, city =
             </Section>
 
             <Section title="Akan datang" hint={data.definitions?.incoming} testId={`${testId}-incoming`}>
-              {(data.incoming || []).length === 0 && <p className="text-[#6B6B73]">Tidak ada barang yang sedang datang.</p>}
+              {(data.incoming || []).length === 0 && <p className="text-kn-text-2">Tidak ada barang yang sedang datang.</p>}
               {(data.incoming || []).map((r, i) => (
-                <div key={`${r.source}-${r.doc_id}-${i}`} className="flex flex-wrap justify-between gap-x-3 border-t border-[#F2F2F7] py-1">
+                <div key={`${r.source}-${r.doc_id}-${i}`} className="flex flex-wrap justify-between gap-x-3 border-t border-kn-divider py-1">
                   <span>
                     <b>{SOURCE_TEXT[r.source] || r.label}</b>{r.tentative ? " (draf)" : ""} {r.number || ""}
-                    <span className="text-[#6B6B73]"> · {r.owner_entity_name}{r.warehouse_name ? ` → ${r.warehouse_name}` : ""}
+                    <span className="text-kn-text-2"> · {r.owner_entity_name}{r.warehouse_name ? ` → ${r.warehouse_name}` : ""}
                       {r.warehouse_id && !r.warehouse_active ? " (gudang non-aktif)" : ""}{r.eta ? ` · ETA ${r.eta}` : ""}</span>
                   </span>
                   <span>{r.rolls ? `${formatQty(r.rolls)} roll · ` : ""}{formatQty(r.qty)} {unit}
-                    <span className="ml-1 text-[12px] text-[#6B6B73]">{r.in_atp ? "· masuk ATP" : "· info"}</span></span>
+                    <span className="ml-1 text-fs-12 text-kn-text-2">{r.in_atp ? "· masuk ATP" : "· info"}</span></span>
                 </div>
               ))}
             </Section>
@@ -312,14 +312,14 @@ export function StockFiguresDetail({ productIds = [], productLabels = {}, city =
               {["local", "global"].map((k) => {
                 const a = data.atp?.[k] || {};
                 return (
-                  <p key={k} className="flex flex-wrap justify-between gap-x-3 border-t border-[#F2F2F7] py-1">
+                  <p key={k} className="flex flex-wrap justify-between gap-x-3 border-t border-kn-divider py-1">
                     <span className="font-semibold">{k === "local" ? "Lokal" : "Global"}</span>
                     <span>{formatQty(a.available)} + datang {formatQty(a.incoming_in_horizon)} − menunggu {formatQty(a.pending_demand)} = <b>{formatQty(a.atp)} {unit}</b></span>
                   </p>
                 );
               })}
             </Section>
-            <p className="mt-3 text-[12px] text-[#6B6B73]">{data.definitions?.available}</p>
+            <p className="mt-3 text-fs-12 text-kn-text-2">{data.definitions?.available}</p>
           </>
         )}
       </div>

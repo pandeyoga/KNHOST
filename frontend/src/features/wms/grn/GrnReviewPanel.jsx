@@ -30,24 +30,24 @@ function DnForm({ grn, run, busy }) {
   useEffect(() => { if (!dirty) setDn(grn.dn || {}); }, [grn.dn, dirty]);
   const set = (k) => (e) => { setDirty(true); setDn((d) => ({ ...d, [k]: e?.target ? e.target.value : e })); };
   const hd = new Set((grn.extraction?.header_diff || []).map((d) => d.field));
-  const warn = (f) => (hd.has(f) ? " !border-[#E5B34A] !bg-[#FFF6E0]" : "");
+  const warn = (f) => (hd.has(f) ? " !border-kn-warning-text !bg-kn-warning-soft" : "");
   const save = async () => { if (await run(() => grnApi.patch(grn.id, "dn", { expected_version: grn.version, number: dn.number || "", date: dn.date || "",
     supplier_name_printed: dn.supplier_name_printed || "", recipient_name: dn.recipient_name || "", vehicle_plate: dn.vehicle_plate || "",
     po_refs: String(dn.po_refs_text ?? (dn.po_refs || []).join(", ")).split(",").map((s) => s.trim()).filter(Boolean) }))) setDirty(false); };
   const pending = !readOnly && grn.dn?.source === "ocr" && !grn.dn?.verified;
   return (
-    <div data-testid="grn-dn-form" className={`grid grid-cols-1 gap-2 sm:grid-cols-2 rounded-xl border p-3 ${pending ? "border-[#F1D08A] bg-[#FFFCF5]" : "border-[#EFF0F2]"}`}>
-      {pending && <p data-testid="grn-dn-pending" className="col-span-full text-[11px] font-semibold text-[#8A5300]">Kepala SJ diisi dari baca otomatis — cocokkan dengan foto, perbaiki bila salah, lalu konfirmasi.</p>}
-      {readOnly && <p data-testid="grn-dn-readonly" className="col-span-full text-[11px] text-[#6B6B73]">Dokumen {(grn.status === "closing" ? "sedang diposting" : grn.status === "closed" ? "sudah ditutup" : grn.status === "rejected" ? "ditolak" : "dibatalkan")} — kepala surat jalan hanya bisa dibaca.</p>}
+    <div data-testid="grn-dn-form" className={`grid grid-cols-1 gap-2 sm:grid-cols-2 rounded-xl border p-3 ${pending ? "border-kn-divider bg-kn-warning-soft" : "border-kn-divider"}`}>
+      {pending && <p data-testid="grn-dn-pending" className="col-span-full text-fs-12 font-semibold text-kn-warning-text">Kepala SJ diisi dari baca otomatis — cocokkan dengan foto, perbaiki bila salah, lalu konfirmasi.</p>}
+      {readOnly && <p data-testid="grn-dn-readonly" className="col-span-full text-fs-12 text-kn-text-2">Dokumen {(grn.status === "closing" ? "sedang diposting" : grn.status === "closed" ? "sudah ditutup" : grn.status === "rejected" ? "ditolak" : "dibatalkan")} — kepala surat jalan hanya bisa dibaca.</p>}
       <Field label="Nomor surat jalan *"><input data-testid="grn-dn-number" disabled={readOnly} className={`${inputCls} font-mono${warn("dn_number")}`} value={dn.number || ""} onChange={set("number")} /></Field>
       {/* UAT 24 Okt (audit UI tahap 2) — pemilih tanggal aplikasi, bukan <input type=date> bawaan peramban ("dd/mm/yyyy"). */}
-      <Field label="Tanggal kirim"><div className={warn("dn_date") ? "rounded-lg ring-1 ring-[#E5B34A]" : ""}><KNDatePicker data-testid="grn-dn-date" value={dn.date || ""} onChange={set("date")} disabled={readOnly} placeholder="Pilih tanggal kirim" /></div></Field>
+      <Field label="Tanggal kirim"><div className={warn("dn_date") ? "rounded-lg ring-1 ring-kn-warning-text" : ""}><KNDatePicker data-testid="grn-dn-date" value={dn.date || ""} onChange={set("date")} disabled={readOnly} placeholder="Pilih tanggal kirim" /></div></Field>
       <Field label="Nama pengirim tercetak"><input data-testid="grn-dn-supplier-printed" disabled={readOnly} className={inputCls} value={dn.supplier_name_printed || ""} onChange={set("supplier_name_printed")} /></Field>
       <Field label="Penerima"><input data-testid="grn-dn-recipient" disabled={readOnly} className={inputCls} value={dn.recipient_name || ""} onChange={set("recipient_name")} /></Field>
       <Field label="Nomor PO di SJ (pisah koma)"><input data-testid="grn-dn-po-refs" disabled={readOnly} className={`${inputCls}${warn("po_refs")}`} value={dn.po_refs_text ?? (dn.po_refs || []).join(", ")} onChange={set("po_refs_text")} /></Field>
       <Field label="Plat kendaraan"><input data-testid="grn-dn-plate" disabled={readOnly} className={inputCls} value={dn.vehicle_plate || ""} onChange={set("vehicle_plate")} /></Field>
       <div className="col-span-full flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[10.5px] text-[#0F766E]" data-testid="grn-dn-verified">{grn.dn?.verified ? <><CheckCircle2 size={11} className="mr-0.5 inline" />Dikonfirmasi {grn.dn.verified_by}{(grn.dn.corrected_fields || []).length ? ` · dikoreksi: ${grn.dn.corrected_fields.join(", ")}` : ""}</> : ""}</span>
+        <span className="text-fs-12 text-kn-success-text" data-testid="grn-dn-verified">{grn.dn?.verified ? <><CheckCircle2 size={11} className="mr-0.5 inline" />Dikonfirmasi {grn.dn.verified_by}{(grn.dn.corrected_fields || []).length ? ` · dikoreksi: ${grn.dn.corrected_fields.join(", ")}` : ""}</> : ""}</span>
         {!readOnly && <button data-testid="grn-dn-save" className={pending ? BTN_STRONG : BTN_PLAIN} disabled={busy} onClick={save}>{pending ? <><CheckCircle2 size={13} /> Konfirmasi kepala SJ</> : <><Save size={13} /> Simpan kepala SJ</>}</button>}
       </div>
     </div>
@@ -72,7 +72,7 @@ function LineForm({ grn, targets, gradeOptions, run }) {
   };
   const hints = !f.target && !f.is_non_stock ? suggestTargets(targets, f.item_code, f.description) : [];
   return (
-    <div data-testid="grn-line-form" className="grid grid-cols-2 gap-2 sm:grid-cols-6 rounded-xl border border-dashed border-[#CFE0FF] bg-[#F9FBFF] p-3">
+    <div data-testid="grn-line-form" className="grid grid-cols-2 gap-2 sm:grid-cols-6 rounded-xl border border-dashed border-kn-divider bg-kn-neutral-soft p-3">
       <Field label="Kode"><input data-testid="grn-line-code" className={inputCls} value={f.item_code} onChange={set("item_code")} /></Field>
       <div className="col-span-2"><Field label="Deskripsi"><input data-testid="grn-line-desc" className={inputCls} value={f.description} onChange={set("description")} /></Field></div>
       <Field label="PO di baris"><input data-testid="grn-line-po-ref" className={inputCls} value={f.po_ref} onChange={set("po_ref")} /></Field>
@@ -86,17 +86,17 @@ function LineForm({ grn, targets, gradeOptions, run }) {
       </Field>
       <Field label="Grade"><KNSelect data-testid="grn-line-grade" value={f.grade} onValueChange={set("grade")} options={gradeOptions} placeholder="-" searchable={false} /></Field>
       <Field label="Lot"><input data-testid="grn-line-lot" className={inputCls} value={f.lot} onChange={set("lot")} /></Field>
-      <label className="flex items-end gap-1 pb-2 text-[11px] font-semibold"><input data-testid="grn-line-nonstock" type="checkbox" checked={f.is_non_stock} onChange={set("is_non_stock")} /> Non-stok</label>
+      <label className="flex items-end gap-1 pb-2 text-fs-12 font-semibold"><input data-testid="grn-line-nonstock" type="checkbox" checked={f.is_non_stock} onChange={set("is_non_stock")} /> Non-stok</label>
       {grn.partner_type === "makloon" && <Field label="Peran"><KNSelect data-testid="grn-line-role" value={f.role} onValueChange={set("role")} options={ROLE_OPTIONS} searchable={false} /></Field>}
       <div className={`col-span-2 ${grn.partner_type === "makloon" ? "sm:col-span-4" : "sm:col-span-5"}`}><Field label="Target (tugas PO / langkah MKO)">
         <KNSelect data-testid="grn-line-target" value={f.target} onValueChange={pickTarget} options={opts} placeholder={f.is_non_stock ? "Tidak perlu target" : "Pilih target… (cari PO, nama, atau kode supplier)"} disabled={f.is_non_stock} />
       </Field></div>
       {hints.length > 0 && (
-        <div data-testid="grn-line-target-hints" className="col-span-full flex flex-wrap items-center gap-1.5 text-[10.5px]">
-          <span className="font-semibold text-[#6B6B73]">Saran target:</span>
+        <div data-testid="grn-line-target-hints" className="col-span-full flex flex-wrap items-center gap-1.5 text-fs-12">
+          <span className="font-semibold text-kn-text-2">Saran target:</span>
           {hints.map(({ t, why }) => (
             <button key={tgtKey(t)} type="button" data-testid={`grn-line-target-hint-${tgtKey(t)}`} onClick={() => pickTarget(tgtKey(t))}
-              className="rounded-full border border-[#CFE0FF] bg-white px-2 py-0.5 font-semibold text-[#0058CC]">{targetLabel(t)} · {why}</button>
+              className="secondary-button btn-sm">{targetLabel(t)} · {why}</button>
           ))}
         </div>
       )}
@@ -133,14 +133,14 @@ export default function GrnReviewPanel({ grn, onChange, canReview }) {
           <div className="space-y-2 md:hidden" data-testid="grn-lines-cards">
             {(grn.lines || []).map((ln) => <GrnLineCard key={ln.line_no} grn={grn} ln={ln} targets={targets} gradeOptions={gradeOptions} run={run} />)}
           </div>
-          <div className="table-container hidden overflow-x-auto rounded-xl border border-[#EFF0F2] bg-white md:block">
-            <table className="data-table text-left !text-[11.5px]" data-testid="grn-lines-table">
-              <thead className="bg-[#FAFBFC] text-[10px] font-bold uppercase text-[#6B6B73]">
+          <div className="table-container hidden overflow-x-auto rounded-xl border border-kn-divider bg-white md:block">
+            <table className="data-table text-left !text-fs-12" data-testid="grn-lines-table">
+              <thead className="bg-kn-neutral-soft text-fs-12 font-bold text-kn-text-2">
                 <tr>{["No", "Kode", "Deskripsi", "PO", "Tertulis", "Qty", "Satuan", "Roll", "Kg", "Grade", "Lot", "Target", "Status", ""].map((h) => <th key={h} className="px-2 py-1.5">{h}</th>)}</tr>
               </thead>
               <tbody>{(grn.lines || []).map((ln) => <GrnLineRow key={ln.line_no} grn={grn} ln={ln} targets={targets} gradeOptions={gradeOptions} run={run} />)}</tbody>
             </table>
-            {!(grn.lines || []).length && <p className="p-3 text-[11px] text-[#6B6B73]">Belum ada baris. Salin baris barang dari surat jalan di bawah.</p>}
+            {!(grn.lines || []).length && <p className="p-3 text-fs-12 text-kn-text-2">Belum ada baris. Salin baris barang dari surat jalan di bawah.</p>}
           </div>
           <LineForm grn={grn} targets={targets} gradeOptions={gradeOptions} run={run} />
           <div className="flex flex-wrap justify-end gap-2 max-sm:[&>button]:flex-1 max-sm:[&>button]:justify-center">

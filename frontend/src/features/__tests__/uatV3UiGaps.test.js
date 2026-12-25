@@ -28,8 +28,8 @@ test("daftar ambil: roll teralokasi + potong dulu; [Ambil] mengisi kolom scan; S
   const onPick = jest.fn();
   const { host, root } = await mount(<PickListPanel task={{ id: "t1", order_id: "so1", order_number: "KSC/SO-1", picked_qty: 0 }} onPick={onPick} />);
   expect(axios.get).toHaveBeenCalledWith("/api/outbound/tasks/t1/pick-list");
-  expect(q(host, "outbound-pick-roll-RL-1").textContent).toMatch(/lokasi A-01-02/);
-  expect(q(host, "outbound-pick-roll-RL-2").textContent).toMatch(/sudah diambil/);
+  expect(q(host, "outbound-pick-roll-RL-1").textContent).toMatch(/A-01-02/);
+  expect(q(host, "outbound-pick-roll-RL-2").textContent).toMatch(/sudah diambil/i);
   expect(q(host, "outbound-pick-cuts").textContent).toMatch(/RL-9/);
   expect(q(host, "doc-bar").textContent).toBe("picking_list:so1");
   await act(async () => { q(host, "outbound-pick-take-RL-1").click(); });

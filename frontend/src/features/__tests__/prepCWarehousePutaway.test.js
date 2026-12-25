@@ -20,7 +20,7 @@ jest.mock("../../components/KNSelect", () => ({ value, onValueChange, options = 
   </select>
 ));
 jest.mock("../../components/FormModal", () => ({ children, footer, error }) => (
-  <div>{error ? <p data-testid="modal-error">{error}</p> : null}{children}{footer}</div>
+  <div>{error ? <p data-testid="modal-error">{error}</p> : null}{children}{typeof footer === "function" ? footer({ tutup: () => {} }) : footer}</div>
 ));
 jest.mock("../../hooks/useDomainEnums", () => () => ({ options: () => [{ value: "A" }, { value: "B" }], labelOf: (_k, v) => v }));
 jest.mock("../../services/confirmService", () => ({ askReason: jest.fn(), askConfirm: jest.fn() }));
@@ -59,9 +59,9 @@ const click = async (el) => { await act(async () => { el.click(); }); };
 test("gate: data lama {physical_gate} terbaca; tanpa gate = handheld; ringkasan & penengah pasangan berdampingan", () => {
   expect(normalizeGate({ physical_gate: true })).toMatchObject({ has_gate: true, confirm_mode: "gate", pairs: [] });
   expect(gatePayload({ has_gate: false, confirm_mode: "gate", pairs: [] }).confirm_mode).toBe("handheld");
-  expect(gateSummary({ stock_mode: "quantity", gate_config: { has_gate: true } })).toMatch(/gate tidak berlaku/);
+  expect(gateSummary({ stock_mode: "quantity", gate_config: { has_gate: true } })).toMatch(/tanpa tag/);
   expect(gateSummary({ gate_config: { has_gate: true, pairs: [{ in_device_id: "a" }] } })).toMatch(/1 pasang/);
-  expect(gateSummary({ gate_config: {} })).toBe("pindai genggam");
+  expect(gateSummary({ gate_config: {} })).toBe("Alat genggam");
   expect(needsArbitration({ has_gate: true, pairs: [{ layout: "berdampingan_sekat" }] })).toBe(true);
   expect(needsArbitration({ has_gate: true, pairs: [{ layout: "terpisah" }] })).toBe(false);
 });
@@ -84,7 +84,7 @@ test("putaway: status draf/tiba sebagian/dikembalikan, hitung menunggu, pesan tr
     items: [{ status: "arrived" }, { status: "pending" }, { status: "pending" }],
     trip: { arrived_roll_nos: ["R1"], already_roll_nos: ["R0"], unknown_epcs: ["X"] } };
   expect(pendingCount(o)).toBe(2);
-  expect(tripMessage(o)).toBe("1 roll tiba · 1 sudah tiba sebelumnya · 1 kode bukan milik PA ini · 2 roll masih menunggu — BTG BTG-1");
+  expect(tripMessage(o)).toBe("1 roll tiba, 1 sudah tiba sebelumnya, 1 kode bukan milik perintah ini, 2 roll masih menunggu. Bukti BTG-1.");
   expect(tripMessage({ duplicate_trip: true })).toMatch(/sudah tercatat/);
   expect(parseCodes("A, B;C\nD  ")).toEqual(["A", "B", "C", "D"]);
   expect(draftReadiness({ items: [{ ready: true }, { ready: false, inspection_requested: true }] }))
@@ -134,11 +134,13 @@ test("panel draf: kesiapan per roll, terbitkan yang siap saja (split_unready)", 
   const onChanged = jest.fn(() => Promise.resolve());
   const { host, root } = await mount(<PutawayDraftsPanel drafts={[draft]} whId="wh_t" onChanged={onChanged} />);
   await click(q(host, "pa-draft-toggle-pa1"));
-  expect(q(host, "pa-draft-readiness-pa1").textContent).toMatch(/1 siap · 1 belum siap · 1 diminta inspeksi/);
-  expect(q(host, "pa-draft-publish-pa1").disabled).toBe(true);
-  await click(q(host, "pa-draft-publish-ready-pa1"));
+  // rincian draf = jendela di <body>; roll yang belum siap → hanya "Terbitkan yang siap"
+  expect(q(document, "pa-draft-readiness-pa1").textContent).toMatch(/1 siap, 1 belum/);
+  expect(q(document, "pa-draft-detail").textContent).toMatch(/Minta inspeksi/);
+  expect(q(document, "pa-draft-publish-pa1")).toBeNull();
+  await click(q(document, "pa-draft-publish-ready-pa1"));
   expect(axios.post).toHaveBeenCalledWith("/api/putaway-orders/pa1/publish", { split_unready: true });
-  expect(q(host, "pa-drafts-msg").textContent).toMatch(/PA-00001 diterbitkan/);
+  expect(q(document, "pa-draft-detail")).toBeNull();
   expect(onChanged).toHaveBeenCalled();
   await act(async () => { root.unmount(); });
 });

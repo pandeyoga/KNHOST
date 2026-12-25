@@ -360,9 +360,7 @@ async def post_receipt_void(receipt: Dict[str, Any], created_by: str = "system")
     hasil.append(await gl.reverse_deposit_only_receipt(receipt["id"], label=label, created_by=created_by))
     # G6-B — uang muka lain pesanannya yang masih menunggu menutup piutang yang terbuka lagi oleh pembatalan ini
     for oid in dict.fromkeys(a.get("order_id") for a in receipt.get("allocations") or [] if a.get("order_id")):
-        segar = await db.sales_orders.find_one({"id": oid}, {"_id": 0})
-        if segar:
-            await gl.post_advance_reclass(segar)
+        await gl.seimbangkan_uang_muka(oid)
     return next((je for je in hasil if isinstance(je, dict) and je.get("id")), None)
 
 
@@ -616,6 +614,8 @@ async def post_variance_decision_reversal(d: Dict[str, Any], created_by: str = "
                                                  debit_acc=gl.ACC_PIUTANG, credit_acc=gl.ACC_UANG_MUKA_PELANGGAN,
                                                  label=label, created_by=created_by) or await _je(*rev)
             first = je or first
+        for row in _alloc_rows(d):   # G6-C — uang muka lain pesanannya menutup piutang yang terbuka lagi
+            await gl.seimbangkan_uang_muka(row["order_id"])
         return first
     if kind == "refund":
         cash_id = ((d.get("effect") or {}).get("refund") or {}).get("cash_txn_id") or ""

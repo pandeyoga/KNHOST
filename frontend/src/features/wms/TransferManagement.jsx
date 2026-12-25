@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { Truck, Plus, ArrowRight } from "lucide-react";
+import { Plus } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { rememberDocEntities } from "../../services/docEntityRegistry";
+import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
+import ListToolbar from "../../components/ListToolbar";
 import FilterSelect from "../../components/FilterSelect";   // pola UI 16 Nov — saringan dropdown
 import LineFilter from "../../components/LineFilter";
 import { apiErrorText } from "../../utils/apiError";
@@ -18,7 +20,7 @@ import { JUDUL_TRANSFER_DISETUJUI, JUDUL_TRANSFER_DITOLAK, setujuiTransfer, tola
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import ListLimitNote, { metaFromHeaders } from "./ListLimitNote";   // FIX-5 (LST-01)
 import KNSelect from "../../components/KNSelect";
-import { SearchInput } from "../../components/ListPageParts";   // FIX-8 — satu kotak cari baku
+import SearchInput from "../../components/SearchInput";
 import SavedViewsMenu from "../../components/SavedViewsMenu";   // FIX-8 (K-B4-12) — tampilan tersimpan
 import useSavedViews from "../../hooks/useSavedViews";
 import { ROLE_OPTIONS } from "../../config/roles";
@@ -187,8 +189,7 @@ export default function TransferManagement({
       setLoadErr(null);
     } catch (error) {
       if (!turn.current() || turn.quiet) return;
-      setError(apiErrorText(error, "Gagal memuat daftar transfer."));
-      setLoadErr(error);
+      setLoadErr(error);   // tampil di dalam tabel (satu tempat)
     } finally {
       if (turn.end()) setLoading(false);
     }
@@ -298,7 +299,7 @@ export default function TransferManagement({
         + "di gudang asal. Transfer yang sudah dibatalkan tidak bisa dijalankan lagi.",
       reasonLabel: "Alasan pembatalan",
       reasonPlaceholder: "Contoh: permintaan gudang tujuan dibatalkan",
-      confirmLabel: "Batalkan Transfer",
+      confirmLabel: "Batalkan transfer",
       danger: true,
       testId: "transfer-cancel-confirm",
     });
@@ -315,46 +316,9 @@ export default function TransferManagement({
   };
 
   return (
-    <div data-testid="transfer-management-panel" className="space-y-4">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="flex items-center justify-center w-10 h-10 shrink-0 rounded-full bg-[#007AFF]/10">
-            <Truck className="text-[#007AFF]" size={20} />
-          </div>
-          <div className="min-w-0">
-            <h2 data-testid="panel-title" className="text-lg font-semibold text-[#000000]">
-              Transfer
-            </h2>
-            <p data-testid="panel-subtitle" className="text-sm text-[#3C3C43]">
-              Antar gudang dan antar badan usaha (PT) — satu daftar
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Pola UI 16 Nov (M24/M35) — satu bilah daftar: jenis · status (DROPDOWN, dulu dua deret chip) · lini · cari · urut ·
-          tampilan · unduh · + Buat Transfer di ujung kanan (dulu di kepala halaman). */}
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
-        <div className="flex flex-wrap items-center gap-2" data-testid="trf-toolbar">
-          <FilterSelect testId="trf-kind" ariaLabel="Jenis transfer" value={kind} onChange={(v) => setKind(v || "all")}
-            options={[
-              { key: "all", label: "Semua jenis", count: kindCounts.all },
-              { key: "intra_entity", label: "Antar gudang", count: kindCounts.intra_entity },
-              { key: "inter_entity", label: "Antar PT", count: kindCounts.inter_entity },
-            ]} />
-          <FilterSelect testId="filter-status" ariaLabel="Status transfer" value={filterStatus} onChange={(v) => setFilterStatus(v || "all")}
-            options={TRANSFER_STATUS_FILTERS.map((st) => ({ key: st, label: st === "all" ? "Semua status" : statusLabel(st) }))} />
-          <LineFilter value={lineFilter} onChange={setLineFilter} storageKey="transfers"
-            allowed={user?.allowed_line_codes} testId="trf-line-filter" />
-          {/* FIX-8 — kotak cari baku (dulu isian buatan layar) */}
-          <SearchInput className="kn-search-grow sm:max-w-xs" testId="trf-search" value={search} onChange={setSearch}
-            placeholder="Cari kode / gudang / PT / produk…" />
-          <div className="w-40" title="Urutan daftar (di atas transfer yang sudah dimuat)">
-            <KNSelect data-testid="trf-sort" className="field" aria-label="Urutkan transfer" options={SORTS}
-              value={sort ? `${sort.key}:${sort.dir}` : ""}
-              onValueChange={(v) => { const [key, dir] = String(v || "").split(":"); setSort(key ? { key, dir: dir || "asc" } : null); }} />
-          </div>
+    <div data-testid="transfer-management-panel">
+      <ListToolbar testId="trf-toolbar" actions={(
+        <>
           <SavedViewsMenu sv={sv} testId="trf-views" columns={TRANSFER_OPTIONAL_COLUMNS} hidden={hiddenCols}
             onColumnsChange={setHiddenCols} shareRoles={ROLE_OPTIONS} shareEntities={sharedEntities()} />
           <ExportMenu dataset="warehouse_transfers" label="transfer" scope="work" testId="trf-export" search={search}
@@ -362,11 +326,24 @@ export default function TransferManagement({
               kind === "inter_entity" && ["transfer_kind", "eq", "inter_entity"],
               kind === "intra_entity" && ["transfer_kind", "ne", "inter_entity"], lineFilter && ["line_codes", "eq", lineFilter]]}
             sort={sort ? [sort] : [{ key: "created_at", dir: "desc" }]} />
-          <button data-testid="create-transfer-button" onClick={() => setShowCreateForm(true)} className="primary-button ml-auto">
-            <Plus size={14} /> Buat Transfer
-          </button>
-        </div>
-      </div>
+          <Button jenis="utama" icon={Plus} testId="create-transfer-button" onClick={() => setShowCreateForm(true)}>Buat transfer</Button>
+        </>
+      )}>
+        <SearchInput testId="trf-search" value={search} onChange={setSearch} placeholder="Cari nomor, gudang, PT, atau barang" />
+        <FilterSelect testId="trf-kind" ariaLabel="Jenis transfer" value={kind} onChange={(v) => setKind(v || "all")}
+          options={[
+            { key: "all", label: "Semua jenis", count: kindCounts.all },
+            { key: "intra_entity", label: "Antar gudang", count: kindCounts.intra_entity },
+            { key: "inter_entity", label: "Antar PT", count: kindCounts.inter_entity },
+          ]} />
+        <FilterSelect testId="filter-status" ariaLabel="Status transfer" value={filterStatus} onChange={(v) => setFilterStatus(v || "all")}
+          options={TRANSFER_STATUS_FILTERS.map((st) => ({ key: st, label: st === "all" ? "Semua status" : statusLabel(st) }))} />
+        <LineFilter value={lineFilter} onChange={setLineFilter} storageKey="transfers"
+          allowed={user?.allowed_line_codes} testId="trf-line-filter" />
+        <KNSelect data-testid="trf-sort" className="field" aria-label="Urutkan transfer" options={SORTS}
+          value={sort ? `${sort.key}:${sort.dir}` : ""}
+          onValueChange={(v) => { const [key, dir] = String(v || "").split(":"); setSort(key ? { key, dir: dir || "asc" } : null); }} />
+      </ListToolbar>
 
       {/* Create Form */}
       {/* FASE P4 — form transfer menjadi POP-UP: daftar transfer di belakang tetap
@@ -374,13 +351,11 @@ export default function TransferManagement({
       <FormModal
         open={showCreateForm}
         onClose={() => { setShowCreateForm(false); setFormError(""); resetForm(); }}
-        title="Transfer Gudang Baru"
-        subtitle="Pilih gudang asal & tujuan, lalu tambahkan barang yang dipindah"
-        icon={ArrowRight}
+        title="Buat transfer"
         size="lg"
         testId="transfer-form"
         onSubmit={handleCreateTransfer}
-        submitLabel="Buat Transfer"
+        submitLabel="Buat transfer"
         submitTestId="submit-transfer-button"
         cancelTestId="cancel-form-button"
         busy={saving}
@@ -390,7 +365,6 @@ export default function TransferManagement({
           || formData.source_warehouse_id === formData.dest_warehouse_id || !(formData.items || []).length}
       >
         <TransferCreateForm
-          variant="modal"
           formData={formData}
           setFormData={setFormData}
           newItem={newItem}
@@ -400,8 +374,6 @@ export default function TransferManagement({
           onAddItem={handleAddItem}
           onAddItems={(list) => setFormData((f) => ({ ...f, items: [...f.items, ...list] }))}
           onRemoveItem={handleRemoveItem}
-          onSubmit={handleCreateTransfer}
-          onClose={() => { setShowCreateForm(false); setFormError(""); resetForm(); }}
         />
       </FormModal>
 
@@ -414,7 +386,7 @@ export default function TransferManagement({
         error={loadErr} onRetry={fetchTransfers} filtered={filteredActive} onReset={resetFilters}
         onOpen={(transfer) => { setSelectedTransfer(transfer); setActionError(""); }} />
       <ListLimitNote meta={listMeta} noun="transfer" onMore={loadMoreTransfers} loading={moreBusy}
-        hint="saringan & pencarian di atas hanya mencakup transfer yang sudah dimuat." testId="transfer-list-limit" />
+        hint="saringan dan pencarian di atas hanya mencakup transfer yang sudah dimuat." testId="transfer-list-limit" />
 
       {/* Detail Modal */}
       {selectedTransfer && (

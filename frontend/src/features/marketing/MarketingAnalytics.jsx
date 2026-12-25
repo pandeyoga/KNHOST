@@ -1,126 +1,137 @@
-/** MarketingAnalytics — Dashboard sosmed: KPI vs bulan lalu, tren 6 bulan, per platform/akun/PT, terbaik, 7 hari ke depan, terlambat. */
-import { useEffect, useState } from "react";
-import apiErrorText from "../../utils/apiError";
-import { ChevronLeft, ChevronRight, TrendingDown, TrendingUp, Minus } from "lucide-react";
+/** MarketingAnalytics — kinerja konten sebulan: empat angka utama, tren enam bulan, jadwal dekat, perbandingan, dan rincian per kanal. */
+import { useCallback, useEffect, useState } from "react";
+import { ChevronLeft, ChevronRight, Eye, Clock3, Heart, Send } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
-import { monthKey, monthLabel, fmtN, PLATFORM_STYLE, STATUS_STYLE, fmtWhen, PlatformChip } from "./marketingShared";
+import { IconButton } from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
+import ErrorNotice from "../../components/ErrorNotice";
+import FilterSelect from "../../components/FilterSelect";
+import HelpTip from "../../components/HelpTip";
+import ListToolbar from "../../components/ListToolbar";
+import MetricRow from "../../components/MetricRow";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
+import { monthKey, monthLabel, fmtN, fmtWhen, namaKanal, namaPlatform, StatusKonten, STATUS_KONTEN } from "./marketingShared";
+
+const adaTepat = (x) => Boolean((x.on_time || 0) + (x.late || 0));
+const persen = (x) => (adaTepat(x) ? `${x.on_time_rate_pct}%` : "—");
+const tanda = (n) => `${n > 0 ? "+" : ""}${fmtN(n)}`;
+const banding = (kini, lalu) => {
+  const beda = (kini || 0) - (lalu || 0);
+  if (!beda) return "sama dengan bulan lalu";
+  return `${tanda(beda)}${lalu ? ` (${beda > 0 ? "+" : ""}${Math.round((beda / lalu) * 100)}%)` : ""} dari bulan lalu`;
+};
+const UKURAN = [["posts", "Konten dibuat", "mkt-kpi-total"], ["published", "Konten tayang", "mkt-kpi-published"], ["reach", "Jangkauan", "mkt-kpi-reach"],
+  ["engagement", "Interaksi", "mkt-kpi-engagement"], ["clicks", "Klik", "mkt-kpi-clicks"], ["leads", "Prospek", "mkt-kpi-leads"]];
+
+function Bagian({ judul, bantuan, aksi, testId, className = "", children }) {
+  return (
+    <section className={`section-card ${className}`} data-testid={testId}>
+      <div className="section-head"><div className="flex items-center gap-1.5"><h2>{judul}</h2>{bantuan && <HelpTip text={bantuan} />}</div>{aksi}</div>
+      <div className="section-body">{children}</div>
+    </section>
+  );
+}
 
 export default function MarketingAnalytics({ selectedEntity = "all" }) {
   const [month, setMonth] = useState(monthKey());
   const [d, setD] = useState(null);
-  const [err, setErr] = useState("");
-  useEffect(() => {
+  const [err, setErr] = useState(null);
+  const [menurut, setMenurut] = useState("platform");
+  const load = useCallback(() => {
     const params = { month }; if (selectedEntity) params.entity_id = selectedEntity;
-    axios.get(`${API}/marketing/dashboard`, { params }).then((r) => { setD(r.data); setErr(""); }).catch((e) => setErr(apiErrorText(e, "Gagal memuat dasbor.")));
+    return axios.get(`${API}/marketing/dashboard`, { params }).then((r) => { setD(r.data); setErr(null); }).catch(setErr);
   }, [month, selectedEntity]);
+  useEffect(() => { load(); }, [load]);
   const shift = (x) => { const [y, m] = month.split("-").map(Number); setMonth(monthKey(new Date(y, m - 1 + x, 1))); };
-  const loading = !d;
-  if (err) return <p className="text-[12px] text-[#C0392B]">{err}</p>;
-  if (loading) return <p className="text-[12px] text-[#9A9BA3] animate-pulse" data-testid="mkt-dashboard-loading">Memuat…</p>;
+  if (err) return <ErrorNotice message={err} onRetry={load} />;
+  if (!d) return <div data-testid="mkt-dashboard-loading"><EmptyState kind="loading" what="analitik konten" /></div>;
   const k = d.kpi, p = d.kpi_prev;
   const maxTrend = Math.max(1, ...d.trend.map((t) => t.reach));
   const multi = Object.keys(d.by_entity || {}).length > 1;
+  const jadwal = [...d.overdue.map((o) => ({ ...o, terlambat: true })), ...d.upcoming];
+  const alur = Object.entries(d.pipeline).filter(([, n]) => n > 0);
+  const rincian = {
+    platform: Object.entries(d.by_platform).map(([c, v]) => ({ id: c, nama: namaPlatform(c), ...v })),
+    account: Object.entries(d.by_account).map(([id, v]) => ({ id, nama: `@${v.handle}`, sub: [namaPlatform(v.platform), multi && v.entity_name].filter(Boolean).join(" · "), ...v })),
+    entity: Object.entries(d.by_entity).map(([id, v]) => ({ id, nama: v.entity_name, ...v })),
+  };
   return (
     <div className="grid gap-3" data-testid="mkt-dashboard">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex items-center gap-1 rounded-full border border-[#E5E5EA] bg-white p-0.5">
-          <button type="button" className="rounded-full p-1.5 hover:bg-[#F2F2F7]" onClick={() => shift(-1)} data-testid="mkt-an-prev"><ChevronLeft size={14} /></button>
-          <span className="min-w-[150px] text-center text-[13px] font-bold" data-testid="mkt-an-month">{monthLabel(month)}</span>
-          <button type="button" className="rounded-full p-1.5 hover:bg-[#F2F2F7]" onClick={() => shift(1)} data-testid="mkt-an-next"><ChevronRight size={14} /></button>
+      <ListToolbar testId="mkt-an-bilah" count={<span data-testid="mkt-an-scope">{selectedEntity === "all" ? "Semua badan usaha" : "Badan usaha aktif"}, dibanding {monthLabel(d.prev_month)}</span>}>
+        <div className="flex items-center gap-1">
+          <IconButton icon={ChevronLeft} label="Bulan sebelumnya" onClick={() => shift(-1)} testId="mkt-an-prev" />
+          <span className="min-w-[130px] text-center text-fs-14 font-bold" data-testid="mkt-an-month">{monthLabel(month)}</span>
+          <IconButton icon={ChevronRight} label="Bulan berikutnya" onClick={() => shift(1)} testId="mkt-an-next" />
         </div>
-        <span className="text-[11px] text-[#6B6B73]" data-testid="mkt-an-scope">{selectedEntity === "all" ? "Semua badan usaha (pilih PT di header untuk memfokuskan)" : "Badan usaha aktif"} · dibanding {monthLabel(d.prev_month)}</span>
-      </div>
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-7">
-        <Kpi label="Konten" v={k.posts} pv={p.posts} testId="mkt-kpi-total" />
-        <Kpi label="Tayang" v={k.published} pv={p.published} testId="mkt-kpi-published" />
-        <Kpi label="Jangkauan" v={k.reach} pv={p.reach} testId="mkt-kpi-reach" />
-        <Kpi label="Interaksi" v={k.engagement} pv={p.engagement} sub={k.reach ? `${k.engagement_rate_pct}% dari jangkauan` : "belum ada jangkauan"} testId="mkt-kpi-engagement" />
-        <Kpi label="Klik" v={k.clicks} pv={p.clicks} testId="mkt-kpi-clicks" />
-        <Kpi label="Prospek" v={k.leads} pv={p.leads} testId="mkt-kpi-leads" />
-        <Kpi label="Tepat waktu tayang" v={k.on_time_rate_pct} pv={p.on_time_rate_pct} pct
-          na={!((k.on_time || 0) + (k.late || 0))} naPrev={!((p.on_time || 0) + (p.late || 0))}
-          sub={(k.on_time || 0) + (k.late || 0) ? `${k.on_time} tepat · ${k.late} terlambat` : "belum ada konten tayang bulan ini"} testId="mkt-kpi-ontime" />
-      </div>
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-        <section className="rounded-xl border border-[#EFF0F2] bg-white p-3 lg:col-span-2" data-testid="mkt-trend">
-          <p className="mb-2 text-[10.5px] font-bold uppercase tracking-wide text-[#8E8E93]">Tren 6 bulan · jangkauan (batang) & konten tayang</p>
-          {/* UAT 24 Okt (audit UI tahap 2) — G5-54: batang dulu tak terlihat (tinggi persen di kolom flex tanpa tinggi).
-              Kini tiap kolom setinggi wadah, batang di area tumbuh `flex-1` dan diposisikan absolut dari bawah. */}
-          <div className="flex h-40 items-stretch gap-3">
+      </ListToolbar>
+      <MetricRow testId="mkt-angka" items={[
+        { label: "Konten tayang", value: fmtN(k.published), hint: banding(k.published, p.published), icon: Send },
+        { label: "Jangkauan", value: fmtN(k.reach), hint: banding(k.reach, p.reach), icon: Eye },
+        { label: "Interaksi", value: fmtN(k.engagement), hint: k.reach ? `${k.engagement_rate_pct}% dari jangkauan` : "belum ada jangkauan", icon: Heart },
+        { label: "Tayang tepat waktu", value: persen(k), hint: adaTepat(k) ? `${k.on_time} tepat, ${k.late} terlambat` : "belum ada konten tayang", icon: Clock3 },
+      ]} />
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <Bagian judul="Jangkauan enam bulan" testId="mkt-trend">
+          <div className="flex h-52 items-stretch gap-3">
             {d.trend.map((t) => (
-              <div key={t.month} className="flex h-full flex-1 flex-col items-center gap-1" data-testid={`mkt-trend-${t.month}`} title={`${t.label}: jangkauan ${fmtN(t.reach)} · interaksi ${fmtN(t.engagement)} · ${t.published}/${t.posts} tayang`}>
-                <span className="text-[10.5px] text-[#6B6B73]">{fmtN(t.reach)}</span>
+              <div key={t.month} className="flex h-full min-w-0 flex-1 flex-col items-center gap-1 text-fs-12" data-testid={`mkt-trend-${t.month}`} title={`${t.label}: jangkauan ${fmtN(t.reach)}, interaksi ${fmtN(t.engagement)}, ${t.published} dari ${t.posts} konten tayang`}>
+                <span className="text-kn-text-2">{fmtN(t.reach)}</span>
                 <div className="relative w-full flex-1">
-                  <div className="absolute inset-x-0 bottom-0 rounded-t-md bg-[#0058CC]" data-testid={`mkt-trend-bar-${t.month}`}
-                    style={{ height: `${Math.max(3, (t.reach / maxTrend) * 100)}%`, opacity: t.month === month ? 1 : 0.55 }} />
+                  <div className={`absolute inset-x-0 bottom-0 rounded-t ${t.month === month ? "bg-kn-action" : "bg-kn-action opacity-40"}`} data-testid={`mkt-trend-bar-${t.month}`}
+                    style={{ height: `${Math.max(2, (t.reach / maxTrend) * 100)}%` }} />
                 </div>
-                <span className="text-[10.5px] font-bold">{t.label}</span>
-                <span className="text-[10.5px] text-[#8E8E93]">{t.published}/{t.posts} tayang</span>
+                <span className={t.month === month ? "font-bold" : ""}>{t.label}</span>
               </div>
             ))}
           </div>
-        </section>
-        <section className="rounded-xl border border-[#EFF0F2] bg-white p-3" data-testid="mkt-pipeline">
-          <p className="mb-2 text-[10.5px] font-bold uppercase tracking-wide text-[#8E8E93]">Alur konten bulan ini</p>
-          <div className="flex flex-wrap gap-1.5">{Object.entries(d.pipeline).map(([s, n]) => <span key={s} className={`rounded-full border px-2 py-0.5 text-[10.5px] font-bold ${STATUS_STYLE[s]?.cls}`}>{STATUS_STYLE[s]?.label} · {n}</span>)}</div>
-          {d.overdue.length > 0 && (
-            <div className="mt-3 rounded-lg border border-[#FCE1B6] bg-[#FFF4E5] p-2 text-[11px]" data-testid="mkt-an-overdue">
-              <p className="font-bold text-[#B45309]">Terlambat tayang · {d.overdue.length}</p>
-              {d.overdue.map((o) => <p key={o.id}>{fmtWhen(o.publish_at)} · {o.title} · {o.pic_name || "tanpa PIC"}{multi ? ` · ${o.entity_name}` : ""}</p>)}
-            </div>
-          )}
-          <p className="mt-3 mb-1 text-[10.5px] font-bold uppercase tracking-wide text-[#8E8E93]">7 hari ke depan · {d.upcoming.length}</p>
-          <div className="grid gap-0.5 text-[11px]" data-testid="mkt-upcoming">
-            {d.upcoming.length === 0 && <p className="text-[#9A9BA3]">tidak ada jadwal</p>}
-            {d.upcoming.map((u) => <p key={u.id} className="flex flex-wrap items-center gap-1"><span className="font-mono text-[#6B6B73]">{fmtWhen(u.publish_at)}</span>{(u.platforms || []).map((c) => <PlatformChip key={c} code={c} small />)}<span className="font-semibold">{u.title}</span><span className="text-[#8E8E93]">· {u.pic_name || "tanpa PIC"}{multi ? ` · ${u.entity_name}` : ""}</span></p>)}
-          </div>
-        </section>
+        </Bagian>
+        <Bagian judul="Perbandingan dengan bulan lalu" testId="mkt-banding">
+          <ResponsiveTable testId="mkt-banding-tabel" rowKey="key" mode="table" rowTestId={(r) => r.testId}
+            rows={[...UKURAN.map(([key, nama, testId]) => ({ key, nama, testId, kini: fmtN(k[key]), lalu: fmtN(p[key]), beda: tanda((k[key] || 0) - (p[key] || 0)) })),
+              { key: "tepat", nama: "Tayang tepat waktu", testId: "mkt-kpi-ontime", kini: persen(k), lalu: persen(p),
+                beda: adaTepat(k) && adaTepat(p) ? `${Math.round((k.on_time_rate_pct - p.on_time_rate_pct) * 10) / 10} poin` : "—" }]}
+            columns={[{ key: "nama", header: "Ukuran" }, { key: "kini", header: monthLabel(month), align: "right", render: (r) => <b>{r.kini}</b> },
+              { key: "lalu", header: monthLabel(d.prev_month), align: "right" }, { key: "beda", header: "Selisih", align: "right" }]} />
+        </Bagian>
       </div>
-      <p className="text-[10.5px] text-[#8E8E93] -mb-1" data-testid="mkt-breakdown-note">Per platform &amp; per akun: metrik post multi-kanal diatribusikan penuh ke tiap kanal (atribusi bersama) — angka tidak dapat dijumlah menjadi total.</p>
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-        <Breakdown title="Per platform (atribusi bersama)" testId="mkt-by-platform" rows={Object.entries(d.by_platform).map(([c, v]) => ({ key: c, head: <PlatformChip code={c} />, ...v, color: PLATFORM_STYLE[c]?.fg }))} />
-        <Breakdown title="Per akun (atribusi bersama)" testId="mkt-by-account" rows={Object.entries(d.by_account).map(([id, v]) => ({ key: id, head: <span className="text-[11px]"><PlatformChip code={v.platform} small /> <b>@{v.handle}</b>{multi ? <span className="text-[#8E8E93]"> · {v.entity_name}</span> : null}</span>, ...v, color: PLATFORM_STYLE[v.platform]?.fg }))} empty="belum ada konten yang ditautkan ke akun" />
-        <Breakdown title="Per badan usaha" testId="mkt-by-entity" rows={Object.entries(d.by_entity).map(([id, v]) => ({ key: id, head: <b className="text-[11px]">{v.entity_name}</b>, ...v, color: "#0F766E" }))} />
-      </div>
-      <section className="rounded-xl border border-[#EFF0F2] bg-white p-3" data-testid="mkt-an-top">
-        <p className="mb-2 text-[10.5px] font-bold uppercase tracking-wide text-[#8E8E93]">Konten terbaik bulan ini (interaksi)</p>
-        {d.top_posts.length === 0 ? <p className="text-[11px] text-[#9A9BA3]">belum ada post tayang dengan angka performa</p> : d.top_posts.map((t, i) => (
-          <div key={t.id} className="flex flex-wrap items-center gap-2 border-b border-[#F2F2F7] py-1 text-[11.5px] last:border-0"><span className="w-5 font-bold text-[#8E8E93]">#{i + 1}</span><span className="flex-1 font-semibold">{t.title}</span>{(t.platforms || []).map((c) => <PlatformChip key={c} code={c} small />)}{t.accounts?.map((a) => <span key={a.id} className="text-[10px] text-[#6B6B73]">@{a.handle}</span>)}{multi && <span className="rounded-full bg-[#F2F2F7] px-2 py-px text-[10px]">{t.entity_name}</span>}<span className="text-[#6B6B73]">{fmtWhen(t.publish_at)} · suka {fmtN(t.metrics?.likes)} · komentar {fmtN(t.metrics?.comments)} · jangkauan {fmtN(t.metrics?.reach)}</span></div>
-        ))}
-      </section>
+      <Bagian judul="Jadwal terdekat" testId="mkt-pipeline" bantuan="Konten yang terlambat tayang dan yang dijadwalkan tujuh hari ke depan."
+        aksi={alur.length > 0 && <span className="text-fs-12 text-kn-text-2" data-testid="mkt-alur">Bulan ini: {alur.map(([s, n]) => `${STATUS_KONTEN[s] || s} ${n}`).join(", ")}</span>}>
+        <ResponsiveTable testId="mkt-upcoming" rows={jadwal} rowKey={(r) => `${r.terlambat ? "t" : "j"}-${r.id}`} empty="Tidak ada jadwal tayang."
+          rowTestId={(r) => (r.terlambat ? `mkt-an-overdue-${r.id}` : `mkt-upcoming-${r.id}`)}
+          columns={[
+            { key: "title", header: "Konten", mobile: "title", lebar: 360, render: (r) => <b>{r.title}</b> },
+            { key: "publish_at", header: "Tayang", mobile: "subtitle", render: (r) => fmtWhen(r.publish_at) },
+            { key: "platforms", header: "Platform", priority: 1, render: (r) => namaKanal(r.platforms) },
+            { key: "pic_name", header: "Penanggung jawab", priority: 2, render: (r) => r.pic_name || "Belum ada" },
+            multi && { key: "entity_name", header: "Badan usaha", priority: 3 },
+            { key: "status", header: "Status", mobile: "badge", render: (r) => (r.terlambat ? <StatusBadge tone="warning" label="Terlambat" icon="clock" /> : <StatusKonten status={r.status || "scheduled"} />) },
+          ]} />
+      </Bagian>
+      <Bagian judul="Rincian kinerja" testId={`mkt-by-${menurut}`} bantuan="Satu konten bisa tayang di beberapa kanal. Angkanya dihitung penuh di tiap kanal, jadi jumlah antarkanal tidak sama dengan total."
+        aksi={<FilterSelect value={menurut} onChange={setMenurut} ariaLabel="Rincian menurut" testId="mkt-rincian-menurut"
+          options={[{ key: "platform", label: "Per platform" }, { key: "account", label: "Per akun" }, { key: "entity", label: "Per badan usaha" }]} />}>
+        <ResponsiveTable testId="mkt-rincian-tabel" rows={[...rincian[menurut]].sort((a, b) => (b.reach || 0) - (a.reach || 0))}
+          empty={menurut === "account" ? "Belum ada konten yang ditautkan ke akun." : "Belum ada konten."}
+          columns={[
+            { key: "nama", header: { platform: "Platform", account: "Akun", entity: "Badan usaha" }[menurut], mobile: "title", render: (r) => <><b>{r.nama}</b>{r.sub && <span className="text-kn-text-2"> · {r.sub}</span>}</> },
+            { key: "published", header: "Tayang", align: "right", priority: 2, render: (r) => `${fmtN(r.published)} dari ${fmtN(r.posts)}` },
+            { key: "reach", header: "Jangkauan", align: "right", mobile: "amount", render: (r) => fmtN(r.reach) },
+            { key: "engagement", header: "Interaksi", align: "right", priority: 1, render: (r) => fmtN(r.engagement) },
+          ]} />
+      </Bagian>
+      <Bagian judul="Konten terbaik bulan ini" testId="mkt-an-top" bantuan="Diurutkan dari interaksi terbanyak.">
+        <ResponsiveTable testId="mkt-top-tabel" rows={d.top_posts} empty="Belum ada konten tayang yang angkanya dicatat."
+          columns={[
+            { key: "title", header: "Konten", mobile: "title", lebar: 340, render: (t) => <b>{t.title}</b> },
+            { key: "kanal", header: "Kanal", mobile: "subtitle", render: (t) => [namaKanal(t.platforms), (t.accounts || []).map((a) => `@${a.handle}`).join(", ")].filter(Boolean).join(" · ") },
+            multi && { key: "entity_name", header: "Badan usaha", priority: 5 },
+            { key: "publish_at", header: "Tayang", priority: 4, render: (t) => fmtWhen(t.publish_at) },
+            { key: "likes", header: "Suka", align: "right", priority: 1, render: (t) => fmtN(t.metrics?.likes) },
+            { key: "comments", header: "Komentar", align: "right", priority: 2, render: (t) => fmtN(t.metrics?.comments) },
+            { key: "reach", header: "Jangkauan", align: "right", priority: 3, render: (t) => fmtN(t.metrics?.reach) },
+          ]} />
+      </Bagian>
     </div>
-  );
-}
-
-function Kpi({ label, v, pv, sub, pct, testId, na = false, naPrev = false }) {
-  const diff = (v || 0) - (pv || 0);
-  const Icon = diff > 0 ? TrendingUp : diff < 0 ? TrendingDown : Minus;
-  const color = diff > 0 ? "text-[#1B7F4B]" : diff < 0 ? "text-[#C0392B]" : "text-[#8E8E93]";
-  const rel = pv ? ` (${diff > 0 ? "+" : ""}${Math.round((diff / pv) * 100)}%)` : "";
-  return (
-    <div className="rounded-xl border border-[#EFF0F2] bg-white p-3" data-testid={testId}>
-      <p className="text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">{label}</p>
-      <p className="text-[18px] font-bold">{na ? "—" : pct ? `${v}%` : fmtN(v)}</p>
-      {na || naPrev
-        ? <p className="text-[10.5px] text-[#8E8E93]">{na ? "tidak bisa dihitung" : "bulan lalu tanpa data"}</p>
-        : <p className={`flex items-center gap-1 text-[10.5px] ${color}`}><Icon size={11} /> {diff > 0 ? "+" : ""}{pct ? `${Math.round(diff * 10) / 10} poin` : fmtN(diff)}{rel} vs bulan lalu</p>}
-      {sub && <p className="text-[10.5px] text-[#6B6B73]">{sub}</p>}
-    </div>
-  );
-}
-
-function Breakdown({ title, rows, testId, empty = "belum ada konten" }) {
-  const max = Math.max(1, ...rows.map((r) => r.reach || 0));
-  return (
-    <section className="rounded-xl border border-[#EFF0F2] bg-white p-3" data-testid={testId}>
-      <p className="mb-2 text-[10.5px] font-bold uppercase tracking-wide text-[#8E8E93]">{title}</p>
-      {rows.length === 0 && <p className="text-[11px] text-[#9A9BA3]">{empty}</p>}
-      {rows.map((r) => (
-        <div key={r.key} className="mb-2">
-          <div className="flex items-center justify-between gap-2 text-[11px]">{r.head}<span className="text-[#6B6B73]">{r.published}/{r.posts} tayang · jangkauan {fmtN(r.reach)} · interaksi {fmtN(r.engagement)}</span></div>
-          <div className="mt-0.5 h-1.5 rounded-full bg-[#F2F2F7]"><div className="h-1.5 rounded-full" style={{ width: `${((r.reach || 0) / max) * 100}%`, background: r.color || "#0058CC" }} /></div>
-        </div>
-      ))}
-    </section>
   );
 }

@@ -7,17 +7,23 @@
  * `balance` (opsional) = baris saldo tab Stok → angka Stok Fisik / Dipesan / Tersedia segmen itu tetap tampil.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, ArrowRight, History, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, X } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { formatDate, todayWib } from "../../../utils/formatters";
-import KNDatePicker from "../../../components/KNDatePicker";
-import EmptyState, { listStateKind } from "../../../components/EmptyState";
+import DateRangeFilter from "../../../components/DateRangeFilter";
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import QtyDual from "../../../components/QtyDual";
 import DocLink from "../../documents/preview/DocLink";
 import { formatQty, movTone, teksLot } from "./inventoryConstants";
 
 const awalBulan = () => `${todayWib().slice(0, 8)}01`;
 const signed = (v) => `${Number(v) > 0 ? "+" : ""}${formatQty(v)}`;
+
+const Saldo = ({ label, testId, nilai, unit, ada }) => (
+  <div className="flex items-center justify-between px-3 py-2 text-fs-13 font-semibold">
+    <span>{label}</span><span className="tabular-nums" data-testid={testId}>{ada ? <QtyDual measure={nilai} unit={unit} /> : "Memuat…"}</span>
+  </div>
+);
 
 export default function StockCardPanel({
   productId, sku = "", productName = "", warehouseId = "", warehouseName = "", lot = "", entityId = "",
@@ -54,8 +60,6 @@ export default function StockCardPanel({
   // uji pakai T1 — lot staf (label/Excel) + kode ERP: "lot LOT 9 (KANDA/LOT-2612-0005)"
   const scope = [warehouseName || balance?.warehouse_name, lot && `lot ${teksLot(lot, card?.lot_label)}`]
     .filter(Boolean).join(" · ");
-  // Keadaan baku (sama dengan Laporan Mutasi): memuat ≠ kosong ≠ galat ≠ tanpa izin (403 → "forbidden").
-  const stateKind = listStateKind({ loading: loading && !card, error, count: rows.length });
   return (
     <div className="max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-xl bg-white">
       <div className="kn-modal-head sticky top-0 z-10">
@@ -82,12 +86,9 @@ export default function StockCardPanel({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-kn-divider px-3 py-2">
-          <div className="w-[150px]"><KNDatePicker value={dari} onChange={(v) => setDari(v || awalBulan())} max={sampai}
-            clearable={false} data-testid={`${testId}-dari`} /></div>
-          <span className="text-fs-12 text-kn-text-2">s/d</span>
-          <div className="w-[150px]"><KNDatePicker value={sampai} onChange={(v) => setSampai(v || todayWib())} min={dari}
-            clearable={false} data-testid={`${testId}-sampai`} /></div>
+        <div className="px-3 pt-3">
+          <DateRangeFilter start={dari} end={sampai} startTestId={`${testId}-dari`} endTestId={`${testId}-sampai`} clearable={false}
+            onChange={({ start, end }) => { setDari(start || awalBulan()); setSampai(end || todayWib()); }} />
         </div>
 
         {(card?.peringatan || []).map((p, i) => (
@@ -97,58 +98,28 @@ export default function StockCardPanel({
           </div>
         ))}
 
-        <div className="flex items-center justify-between bg-kn-neutral-soft px-3 py-1.5 text-fs-12">
-          <span className="font-semibold text-kn-text">Saldo awal {formatDate(card?.periode?.dari || dari)}</span>
-          <span className="font-semibold tabular-nums" data-testid={`${testId}-saldo-awal`}>
-            {card ? <QtyDual measure={card.saldo_awal} unit={unit} /> : "—"}
-          </span>
-        </div>
-        <div className="divide-y divide-kn-divider">
-          {stateKind && <EmptyState kind={stateKind} what="mutasi fisik di periode ini" error={error} onRetry={load}
-            icon={History} compact testId={`${testId}-state`} />}
-          {rows.map((m) => {
-            const tone = movTone(m.ganti_varian ? "pindah" : m.arah);   // KODE Task 7 — pindah varian grade
-            return (
-              <div key={m.id} className="px-3 py-2" data-testid={`${testId}-row-${m.id}`}>
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className={`text-fs-12 font-semibold ${tone.color}`}>{m.label}</p>
-                    {m.ganti_varian && <p className="text-fs-12 text-kn-text-2">pindah varian grade — stok gudang tetap</p>}
-                    <p className="text-fs-12 text-kn-text-2">
-                      {formatDate(m.tanggal)}
-                      {m.dokumen && <> · <DocLink docType={m.dokumen_link?.doc_type} docId={m.dokumen_link?.doc_id}
-                        number={m.dokumen} link={m.dokumen_link} perms={perms} testId={`${testId}-doc-${m.id}`} /></>}
-                      {m.roll_no && ` · ${m.roll_no}`}
-                      {m.lot && ` · lot ${teksLot(m.lot, m.lot_label)}`}
-                    </p>
-                    {(m.dari || m.ke) && (
-                      <p className="inline-flex items-center gap-1 text-fs-12 text-kn-text-2">
-                        {m.dari || "—"} <ArrowRight size={11} aria-hidden="true" /> {m.ke || "—"}
-                        {m.pelaku && ` · ${m.pelaku}`}
-                      </p>
-                    )}
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <p className={`text-fs-13 font-semibold tabular-nums ${Number(m.efek_saldo) < 0 ? "text-kn-danger-text"
-                      : Number(m.efek_saldo) > 0 ? "text-kn-success-text" : "text-kn-text-2"}`}>{signed(m.efek_saldo)}</p>
-                    <p className="text-fs-12 tabular-nums text-kn-text-2" data-testid={`${testId}-berjalan-${m.id}`}>
-                      saldo {formatQty(m.saldo_berjalan)}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-        <div className="flex items-center justify-between border-t border-kn-divider bg-kn-neutral-soft px-3 py-1.5 text-fs-12">
-          <span className="font-semibold text-kn-text">Saldo akhir {formatDate(card?.periode?.sampai || sampai)}</span>
-          <span className="font-semibold tabular-nums" data-testid={`${testId}-saldo-akhir`}>
-            {card ? <QtyDual measure={card.saldo_akhir} unit={unit} /> : "—"}
-          </span>
-        </div>
+        <Saldo label={`Saldo awal ${formatDate(card?.periode?.dari || dari)}`} testId={`${testId}-saldo-awal`} nilai={card?.saldo_awal} unit={unit} ada={Boolean(card)} />
+        {/* Keadaan baku (sama dengan Laporan Mutasi): memuat ≠ kosong ≠ galat ≠ tanpa izin. */}
+        <ResponsiveTable testId={testId} rows={rows} rowKey="id" what="mutasi" empty="Tidak ada mutasi di periode ini." loading={loading && !card}
+          error={error} onRetry={load} cardFields={3} columns={[
+            { key: "tanggal", header: "Tanggal", mobile: "subtitle", render: (m) => formatDate(m.tanggal) },
+            { key: "label", header: "Mutasi", mobile: "title", lebar: 190, render: (m) => (
+              // KODE Task 7 — ganti grade: saldo barang berpindah, stok gudang tetap.
+              <b className={movTone(m.ganti_varian ? "pindah" : m.arah).color} title={m.ganti_varian ? "Ganti grade, stok gudang tetap" : undefined}>{m.label}</b>) },
+            { key: "dokumen", header: "Dokumen", render: (m) => (m.dokumen
+              ? <DocLink docType={m.dokumen_link?.doc_type} docId={m.dokumen_link?.doc_id} number={m.dokumen} link={m.dokumen_link} perms={perms} testId={`${testId}-doc-${m.id}`} />
+              : <span className="text-kn-text-2">Tidak ada</span>) },
+            { key: "roll_no", header: "Roll dan lot", lebar: 170, render: (m) => [m.roll_no, m.lot && `lot ${teksLot(m.lot, m.lot_label)}`].filter(Boolean).join(", ") },
+            { key: "dari", header: "Dari dan ke", lebar: 170, render: (m) => ((m.dari || m.ke)
+              ? <span className="inline-flex items-center gap-1" title={m.pelaku ? `Oleh ${m.pelaku}` : undefined}>{m.dari || "luar"}<ArrowRight size={12} aria-label="ke" />{m.ke || "luar"}</span> : m.pelaku || "") },
+            { key: "efek_saldo", header: "Perubahan", align: "right", render: (m) => (
+              <b className={Number(m.efek_saldo) < 0 ? "text-kn-danger-text" : Number(m.efek_saldo) > 0 ? "text-kn-success-text" : "text-kn-text-2"}>{signed(m.efek_saldo)}</b>) },
+            { key: "saldo_berjalan", header: "Saldo", align: "right", mobile: "amount", render: (m) => <span data-testid={`${testId}-berjalan-${m.id}`}>{formatQty(m.saldo_berjalan)}</span> },
+          ]} />
+        <Saldo label={`Saldo akhir ${formatDate(card?.periode?.sampai || sampai)}`} testId={`${testId}-saldo-akhir`} nilai={card?.saldo_akhir} unit={unit} ada={Boolean(card)} />
         {card && Number(card.dalam_perjalanan) > 0 && (
           <p className="px-3 pb-2 text-fs-12 text-kn-text-2" data-testid={`${testId}-perjalanan`}>
-            Dalam perjalanan (tidak termasuk saldo): {formatQty(card.dalam_perjalanan)} {unit}
+            Di jalan, belum termasuk saldo: {formatQty(card.dalam_perjalanan)} {unit}
           </p>
         )}
       </div>

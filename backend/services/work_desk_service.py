@@ -85,13 +85,9 @@ async def return_claim_values(returns: List[Dict[str, Any]]) -> Dict[str, float]
     diisi → Rp0). Harga = harga satuan baris SO untuk produk itu (sebelum PPN); `total_refund` tetap menang bila ada."""
     # Audit pola Lurik (23 Okt, uji layar) — qty retur dalam SATUAN DASAR (yard/kg); dulu dikali harga baris SO
     # per satuan pesanan (mis. per meter) → antrean Manajer/Finance/Admin Sales menulis nilai ±9% lebih besar.
-    from services.return_compensation_service import _net_unit_price
-    oids = list({r.get("order_id") for r in returns if r.get("order_id")})
-    prices: Dict[Any, float] = {}
-    for o in await db.sales_orders.find({"id": {"$in": oids}}, {"_id": 0, "id": 1, "items": 1,
-                                                               "order_discount_percent": 1}).to_list(len(oids) or 1):
-        for pid in {it.get("product_id") for it in o.get("items") or []}:
-            prices[(o["id"], pid)] = await _net_unit_price(o, pid)
+    from services.harga_berlaku import harga_banyak
+    prices = {(oid, pid): h for oid, per in (await harga_banyak([r.get("order_id") or "" for r in returns])).items()
+              for pid, h in per.items()}
     out: Dict[str, float] = {}
     for r in returns:
         if float(r.get("total_refund") or 0) > 0:

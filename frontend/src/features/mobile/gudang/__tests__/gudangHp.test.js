@@ -6,6 +6,7 @@ import MobileWarehouseApp from "../../MobileWarehouseApp";
 import { LAYAR_HP, layarHpUntuk } from "../../layarHp";
 import { setAccessContext } from "../../../../config/roles";
 import { EntityScopeProvider } from "../../../../context/EntityScopeContext";
+import { pengambilTerakhir } from "../Keluar";
 
 const mockGet = jest.fn(); const mockPost = jest.fn();
 jest.mock("../../../../services/apiClient", () => ({ __esModule: true, API: "/api", setLocationScope: () => {},
@@ -274,4 +275,19 @@ describe("Opname di HP: kode yang tidak dikenal", () => {   // G3-A putaran 4
     expect(teks("hp-opname-catatan")).toContain("dilanjutkan di opname"); await klik("hp-opname-catatan-buka");
     expect(document.body.textContent).toContain("Hitung ulang A7"); expect(q("hp-opname-pindai")).not.toBeNull();
   });
+});
+
+test("Keluar: barang yang baru sebagian diambil menyebut pengambil terakhirnya, yang belum atau sudah lengkap tidak", () => {
+  const log = [{ scan_type: "pick", actor: "Eko", timestamp: "2026-12-16T05:47:00+00:00" }, { scan_type: "pick", actor: "Gilang", timestamp: "2026-12-16T06:10:00+00:00" }, { scan_type: "dispatch", actor: "Sopir", timestamp: "2026-12-16T07:00:00+00:00" }];
+  expect(pengambilTerakhir({ quantity: 10, picked_qty: 4, scan_log: log })).toMatch(/^Terakhir diambil Gilang, 16 Des 2026/);
+  expect(pengambilTerakhir({ quantity: 10, picked_qty: 0, scan_log: log })).toBe("");
+  expect(pengambilTerakhir({ quantity: 10, picked_qty: 10, scan_log: log })).toBe("");
+});
+
+test("opname per barang di HP: tombolnya membuka layar Opname bersama, bukan jalan buntu", async () => {
+  const sesi = { id: "cc5", name: "Opname rak A", status: "open", item_count: 8, warehouse_id: "w1" }; const onOpenFull = jest.fn();
+  jawab["/api/cycle-count/sessions"] = [sesi]; jawab["/api/cycle-count/sessions/cc5"] = sesi; jawab["/api/cycle-count/sessions/cc5/roll-reconcile"] = { enabled: false };
+  await pasang(staf, { onOpenFull }); await klik("mobile-tab-btn-more"); await klik("hp-menu-opname"); await klik("hp-opname-cc5-buka");
+  expect(teks("hp-opname-per-barang")).toBe("Hitung per barang"); await klik("hp-opname-per-barang");
+  expect(onOpenFull).toHaveBeenCalledWith(expect.anything(), "operations", { tab: "cycle", lengkap: true });
 });

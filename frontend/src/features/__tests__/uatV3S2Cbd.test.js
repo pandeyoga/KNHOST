@@ -66,18 +66,18 @@ test("Barang Keluar: setelah [Kirim Pengambilan] nama pelanggan & status Tertaha
   // respons scan-pick = tugas MENTAH (tanpa pengayaan daftar: nama pelanggan, status bayar)
   axios.post.mockResolvedValue({ data: { id: "t1", order_id: "so1", order_number: "KSC/SO-1", status: "packing",
     quantity: 10, picked_qty: 10, shipped_qty: 0, unit: "yard", warehouse_id: "wh1" } });
-  const { host, root } = await mount(<OutboundScanInterface user={{ permissions: {} }} />);
-  await act(async () => { q(host, "outbound-task-t1").click(); });
+  const { root } = await mount(<OutboundScanInterface user={{ permissions: {} }} />);
+  await act(async () => { q(document.body, "outbound-task-t1").click(); });
   await tick();
-  expect(host.textContent).toMatch(/Customer: Toko Kain Sejahtera/);
-  await act(async () => { q(host, "outbound-pick-take-RL-1").click(); });
+  expect(q(document.body, "outbound-panel").textContent).toMatch(/Toko Kain Sejahtera/);
+  await act(async () => { q(document.body, "outbound-pick-take-RL-1").click(); });
   await tick();
-  await act(async () => { q(host, "scan-task-t1").click(); });
+  await act(async () => { q(document.body, "scan-task-t1").click(); });
   await tick();
   expect(axios.post).toHaveBeenCalledWith("/api/outbound/tasks/t1/scan-pick", null, expect.anything());
-  expect(host.textContent).toMatch(/Customer: Toko Kain Sejahtera/);                        // dulu: "Customer:" kosong
-  expect(q(host, "outbound-gate-summary").textContent).toMatch(/Tertahan/);                 // dulu: panel hilang
-  expect([...host.querySelectorAll("button")].find((b) => /Kirim Semua/.test(b.textContent)).disabled).toBe(true);
+  expect(q(document.body, "outbound-panel").textContent).toMatch(/Toko Kain Sejahtera/);                        // dulu: nama kosong
+  expect(q(document.body, "outbound-gate-summary").textContent).toMatch(/Tertahan/);                 // dulu: panel hilang
+  expect([...document.body.querySelectorAll("button")].find((b) => /Kirim semua/.test(b.textContent)).disabled).toBe(true);
   await act(async () => { root.unmount(); });
 });
 

@@ -4,50 +4,52 @@ Dasar `274c1ef3`, cabang `kerja/G6-C`. Form yang sama (`features/sales/retur/Aju
 jendela pesanan, HP › Lainnya › Retur Penjualan, dan kartu pesanan HP. Form lama dan layar pemeriksaan awal HP dihapus.
 
 ## Yang berubah untuk pengguna
-1. **Satu form, satu kali kirim**. Pesanan dicari lewat nomor, nama toko, atau nomor roll; dari kartu pesanan sudah terpilih.
-2. **Alasan dan foto ditanya satu kali**. Cara barang kembali, tanggal, dan alamat jemput dipilih saat mengajukan.
-3. **HP tanpa sinyal**: retur berikut fotonya tersimpan di HP, terkirim sendiri saat sinyal kembali, dan langsung muncul di daftar.
+1. **Satu form, satu kali kirim**: alasan, foto, cara barang kembali, tanggal, dan alamat jemput ditanya satu kali saat mengajukan.
+2. **HP tanpa sinyal**: retur berikut fotonya tersimpan di HP, terkirim sendiri saat sinyal kembali, dan langsung muncul di daftar.
 
-## Putaran 2 (sesudah tinjauan)
-1. **Rincian retur** menuntun menurut keadaan barang, bukan status uang. Tombol jalur lama tidak muncul di retur dua tahap.
-2. **Komisi** dipotong menurut putusan per roll. Permintaan "Ganti barang" yang diputus Refund atau Saldo pelanggan kini memotong komisi.
-3. **Barang belum kembali**: antrean di Meja Admin Sales dan Meja Saya, kartu di beranda HP sales, dan tanda "Barang belum kembali" di daftar
-   retur. Terlambat dihitung dari tanggal rencana atau persetujuan, mana yang lebih akhir (`returns.barang_kembali_terlambat_hari`, 7 hari, per PT).
-4. **Pesanan pengganti** hanya untuk roll Tukar Barang yang masih menunggu. **Perbaikan** tidak ditawarkan lagi; data lamanya tetap terbaca.
-5. **Lewat batas**: alasan ditulis di dialog Setujui dan tercatat saat itu juga. **Angka biaya** mengikuti izin harga pokok, dijaga uji.
-6. **Barang tanpa nomor roll** diajukan lewat form yang sama dengan mengisi jumlah; uangnya sesudah QC.
-7. **Hangtag dan label** satu tanda per roll ("Hangtag atau label hilang/rusak"), menonjol di dialog Setujui dan wajib dicentang sudah diperiksa.
+## Putaran 2 dan 3 (sesudah tinjauan)
+1. **Rincian retur** menuntun menurut keadaan barang. **Komisi** dipotong menurut putusan per roll. **Barang belum kembali** punya antrean di
+   Meja Admin Sales, Meja Saya, dan beranda HP sales (`returns.barang_kembali_terlambat_hari`, 7 hari, per PT).
+2. **Pesanan pengganti** hanya untuk roll Tukar Barang yang masih menunggu. **Barang tanpa nomor roll** diajukan dengan mengisi jumlah.
+   **Lewat batas**: alasan ditulis di dialog Setujui. **Hangtag dan label** wajib dicentang sudah diperiksa saat menyetujui.
+3. **Dua retur dari satu pesanan** diproses bergiliran (`kunci_uang_retur.py`). Kelebihan nota masuk ke tunai atau saldo sesuai putusan.
+4. **Membatalkan pesanan pengganti** (juga kedaluwarsa) mengembalikan saldo retur lebih dulu; bila gagal, pesanannya tidak jadi batal.
+5. **Server mati di tengah** proses uang, pembalikan, dan penerimaan roll diteruskan sendiri sesudah 10 menit.
 
-## Putaran 3 (uang retur)
-1. **Dua retur dari satu pesanan** diproses bergiliran (`kunci_uang_retur.py`, memakai `kunci_pesanan`): proses uang, Lengkapi, pembalikan,
-   dan retur gaya lama. Sisa tagihan dibaca dan pembagiannya dihitung ulang di dalam giliran itu.
-2. **Nota retur tidak memotong lebih sedikit diam-diam.** Bila sisa tagihan sudah berkurang, kelebihannya masuk ke tunai atau saldo sesuai
-   putusan. "Lengkapi" menilai ulang yang belum tertulis, dan meminta rekening bila kini ada uang tunai yang harus keluar.
-3. **Membatalkan pesanan pengganti** (juga kedaluwarsa) mengembalikan saldo retur lebih dulu, lalu pesanannya batal dan retur bisa dibuatkan
-   pengganti lagi. Bila saldonya gagal kembali, pesanannya tidak jadi batal. Uang lain di pesanan itu tetap menjadi titipan.
-4. **Server mati di tengah**: proses uang, "Selesaikan" gaya lama, dan pembalikannya menyimpan niat (`services/niat.py`) dan diteruskan sendiri
-   sesudah 10 menit, atau langsung lewat "Lengkapi" atau tombol yang sama. Pembagiannya dinilai ulang; barang, nota, dan uang tidak kembar.
-5. **Penerimaan roll yang terputus** tampil di Posting Gagal sesudah 10 menit dengan sebabnya; "Lanjutkan" menuntaskannya. Tahap barang ikut tulisan pindainya.
-6. Retur gaya lama yang nota atau saldonya gagal tercatat tidak lagi berstatus selesai. Tolak menunggu proses uang yang belum tuntas.
-7. Istilah "Store Credit" di layar retur, meja Finance, HP, status, dan cetakan menjadi **"Saldo pelanggan"**; nama akun tetap.
+## Putaran 4 (sisa jalur uang retur)
+1. **Satu harga** (`services/harga_berlaku.py`): nilai retur, perkiraan di layar, dan harga pesanan pengganti membaca harga yang berlaku sesudah
+   koreksi. Barang yang sama tidak pernah ditagih lagi; bila harganya turun, selisihnya tetap saldo pelanggan. Pajak pengganti ikut pesanan asal.
+2. **Satu aturan uang muka dan piutang** (`gl_service.seimbangkan_uang_muka`): uang muka menutup piutang barang yang sudah dikirim, dua arah,
+   dihitung ulang sesudah kirim, retur, pembalikan, batal pakai saldo, dan tutup sisa. Nota retur hanya memotong tagihan barang terkirim.
+3. **Membuat pesanan pengganti** menyimpan niat; bila servernya mati, pesanan yang sudah lahir dipakai lagi, tidak dibuat dua kali.
+   Retur yang sudah punya pesanan pengganti tidak bisa dibalik sebelum penggantinya dibatalkan.
+4. **Pindai dan penolakan retur** yang terputus diteruskan sampai rollnya pindah, ongkirnya diputus (pintu G4-B), dan kabarnya terkirim satu kali.
+   Barang retur yang sudah ditolak lalu dititip di gudang tidak masuk stok, juga saat diteruskan sesudah server mati.
+5. **Layar**: "Lengkapi" tampil di layar utama retur; selama belum tuntas, "Selesaikan" dan "Pembalikan" tidak ditawarkan. Istilah
+   "Saldo pelanggan" kini juga di Finance (Titipan & Saldo Pelanggan), Kebijakan Retur, pesan galat, dan keterangan jurnal.
+6. **Roll retur yang ditahan** (gudang atau MD Quality) tetap ikut alur returnya: pindah gudang, dinilai, atau kembali ke pelanggan. Dulu
+   terlewat, dan bisa lahir roll kedua. Nasibnya menunggu tahanannya lepas; roll pengganti yang batal selagi ditahan tetap Ditahan.
+7. **Koreksi harga dan tukar barang** (aturan G6-B) cocok dalam urutan mana pun: harga turun ikut turun, harga naik tidak menagih barang yang
+   sama, dan retur yang dibalik membuat rollnya menyusul dikoreksi.
 
 ## Aturan yang ditegakkan
 * Satu kiriman = satu retur utuh yang langsung menunggu persetujuan. Isian salah tidak menyimpan apa pun; kiriman ulang tidak menggandakan.
 * Retur baru memakai alur ringkas (`returns.alur_dua_tahap` bawaan nyala, tetap bisa dimatikan per PT). Retur yang sudah ada tidak pindah alur.
 
 ## Bukti uji
-* Putaran 3 pada pohon akhir, tanpa gagal: uji G6-C dan catatan kejadian 134 lulus; retur, nota, dan koreksi 362 lulus; layar 17 berkas,
-  118 lulus. Pada kode sebelumnya: uang bersamaan 10 gagal, batal pengganti 4 gagal, penerimaan terputus 2 gagal.
-* MongoDB asli: dua retur bersamaan 16 kali (jeda 0/100/200/400 ms) 0 salah; kode lama 4 dari 4 salah. Batal pengganti lewat HTTP: buku persis kembali.
-* MongoDB asli, server dimatikan sebelum tiap tulisan (`scripts/uji_mati/retur.py`, 8 jalur) lalu diteruskan: lulus. Ulangannya menemukan tahap
-  barang yang tertinggal (kini ditulis bersama pindainya) dan pemeriksa saldo gudang di skrip yang keliru kolom (dibetulkan, lalu diulang di pohon akhir).
-* Penjaga pintu status, klaim atomik, dan cakupan posting: 0 pelanggaran. `gate.sh` dan uji penuh tidak dijalankan.
-* Peramban 1366 dan 390 px: istilah baru tampil di daftar dan rincian retur. Isian rekening saat "Lengkapi" hanya lewat uji layar.
+* Uji milik unit ini di pohon gabungan akhir (memuat G2-C r3, G3-C r5, G4-A r4, G4-B r2): 125 lulus. Pada kode sebelumnya: uang muka 5 dari 5
+  gagal, harga pengganti 7 dari 7, mati di tengah 5 dari 5, urutan acak 21 dari 24, tahanan dan kabar 5 dari 8.
+* Tetangga di pohon yang sama, 8 berkas (ongkir dan truk retur, batal pesanan, koreksi sesudah retur, retur dua tahap): 126 lulus. Layar 20
+  berkas: 136 lulus. Sepuluh penjaga statis yang tersentuh: 0 pelanggaran.
+* MongoDB asli di pohon akhir: 15 pasangan bersamaan (tolak dan uang, koreksi dan retur, dua retur), 0 salah; server mati saat tolak, tolak
+  berongkir, kembali, tiba: lulus. Sebelum gabungan terakhir: 50 rangkaian acak, 65 pasangan, mati saat gudang, ganti, balik, dan peramban 1366/390 px: lulus.
+* **Belum diuji** sesudah gabungan terakhir: rangkaian acak dan mati saat gudang, ganti, balik di MongoDB asli; tutup sisa, uang muka PT,
+  posting terhenti, dan uji retur lama lainnya; peramban. Roll ditahan dan barang titipan retur ditolak baru diuji di DB tiruan.
 
 ## Dampak ke fitur lain
 * `POST /sales-returns` dan `/sales-returns-precheck*` tetap ada untuk aplikasi HP versi lama.
-* Putaran 3 menyentuh `so_cancel_service`, `inventory_service` (kedaluwarsa), `credit_note_service` (hanya nota retur), `store_credit_service`
-  (kunci saldo tinggalan server mati bisa diteruskan), `posting_registry`, dan `niat`.
+* Tersentuh: batal dan kedaluwarsa pesanan, nota kredit, saldo pelanggan, `niat`, pembuatan pesanan (hanya pesanan pengganti), dan satu
+  aturan uang muka di `batal_sj`, `ongkir_nota`, `posting_registry`, `so_close_remaining_service`. Gudang: `return_qc2_nasib` (roll ditahan).
 
 ## Keputusan yang diambil
 * **Perlu diketahui pemilik**: dengan alur ringkas sebagai bawaan, uang retur baru di semua PT diproses Finance sebelum QC Rancamalang.
@@ -55,6 +57,4 @@ jendela pesanan, HP › Lainnya › Retur Penjualan, dan kartu pesanan HP. Form 
 * Diskon "kurangi tagihan" yang tidak lagi muat di tagihan menjadi saldo pelanggan.
 
 ## Belum dikerjakan
-* Angka retur yang terlanjur salah sebelum putaran 3 tidak dibetulkan otomatis; perlu diperiksa Finance.
-* Halaman Titipan di Finance masih menulis "Saldo kredit", dan pop-upnya "Store Credit" (`StoreCreditModals.jsx`).
-* Materi pelatihan retur (`docs/pelatihan/2026-12-17_sales`, `2026-11-18_keuangan`) masih bergambar form lama; skrip fotonya perlu disesuaikan.
+* Angka retur dan titipan yang terlanjur salah tidak dibetulkan otomatis; perlu diperiksa Finance. Kartu kredit pelanggan masih menulis "Titipan & saldo kredit" (unit lain). Materi pelatihan retur masih bergambar form lama.

@@ -23,6 +23,7 @@ import ReturnSpkPanel from "./ReturnSpkPanel";       // 23 Okt — QC retur lewa
 import ReturnSettleModal from "./ReturnSettleModal";
 import ReturnRollSettleModal from "./ReturnRollSettleModal";          // UAT 23 Okt — penyelesaian per roll
 import ReturnRollSettlementsPanel from "./ReturnRollSettlementsPanel";
+import ReturnSettlementResume, { penyelesaianTertunda } from "./ReturnSettlementResume";
 import ReturnQuarantinePanel from "./ReturnQuarantinePanel";
 import ReturnChainPanel from "./ReturnChainPanel";
 import ReturnGradeLossPanel from "./ReturnGradeLossPanel";
@@ -80,6 +81,7 @@ export default function ReturnDetail({
   const canReject = ["pending_approval", "approved", "inspecting", "inspected"].includes(ret.status)
     && !moneyProcessed && can(currentUser?.permissions, "sales_return", "reject");
   const isSettled = ["refund_settled", "credit_settled", "nego_settled", "settled"].includes(ret.status);
+  const tertunda = penyelesaianTertunda(ret);   // G6-C — dilengkapi dulu sebelum roll lain diputus
   const partlySettled = !isSettled && moneyEvents.some((e) => e.status === "done");
   // UAT 23 Okt — penyelesaian PER ROLL bila semua baris menunjuk roll klaim (retur lama tanpa roll = per barang).
   const rollMode = (ret.items || []).length > 0 && (ret.items || []).every((it) => (it.roll_ids || []).length > 0);
@@ -237,7 +239,7 @@ export default function ReturnDetail({
               <Check size={13} /> Setujui (Manager)
             </button>
           )}
-          {((qc2 ? ret.status === "approved" : ret.status === "inspected") && canFin) && (   // RQC-T12 — qc2: Finance sesudah ACC
+          {((qc2 ? ret.status === "approved" : ret.status === "inspected") && canFin && !tertunda) && (   // RQC-T12 — qc2: Finance sesudah ACC
             <button data-testid="open-settle-btn" className="primary-button" disabled={!!busyAction} onClick={() => setShowSettleModal(true)}>
               <Receipt size={13} /> {rollMode && settledRolls ? `Selesaikan roll berikutnya (${settledRolls}/${claimRolls} sudah)` : "Selesaikan (Pilih Outcome)"}
             </button>
@@ -258,7 +260,7 @@ export default function ReturnDetail({
               {ret.settled_by ? ` · oleh ${ret.settled_by}` : ""}
             </div>
           )}
-          {(isSettled || partlySettled) && canFin && (   // RQC-FIX I1 — juga penyelesaian sebagian
+          {(isSettled || partlySettled) && canFin && !tertunda && (   // RQC-FIX I1 — juga penyelesaian sebagian
             <button data-testid="reverse-return-btn" className="danger-button" onClick={() => { setReverseErr(""); setShowReverseModal(true); }}>
               <RotateCcw size={13} /> Batal / Pembalikan
             </button>
@@ -289,7 +291,7 @@ export default function ReturnDetail({
       {fullView && (
         <DocumentActionsBar docType="sales_return" sourceId={ret.id} entityId={ret.entity_id}
           number={ret.number} label="Nota Retur Jual" esignable={false} currentUser={currentUser}
-          className="mb-3 rounded-lg border border-[#EDEEF1] bg-[#FAFBFC] px-2.5 py-2" />
+          className="mb-3 rounded-lg border border-kn-divider bg-kn-neutral-soft px-2.5 py-2" />
       )}
 
       {/* UI/UX 2026-06 — SEDANG DI MANA dokumen ini & APA langkah berikutnya (23 Okt: 5 langkah, dibaca dari data). */}
@@ -297,6 +299,7 @@ export default function ReturnDetail({
       <PosisiRetur posisi={enriched?.posisi || ret.posisi} className="mb-3" onLinimasa={tab === "riwayat" ? undefined : () => setTab("riwayat")} />
       <KembalikanRetur ret={{ ...ret, posisi: enriched?.posisi || ret.posisi }} user={currentUser} onSelesai={refetchReturn} />
       <EvidenceBanner ev={enriched?.evidence} hasFiles={attachments.length > 0} />
+      {tertunda && <ReturnSettlementResume key={tertunda.id} ret={ret} canComplete={canFin} onChanged={refetchReturn} />}
 
       <StatusTabs tabs={TABS} value={tab} onChange={setTab} testIdPrefix="return-tab" />
 
@@ -347,7 +350,7 @@ export default function ReturnDetail({
                         testId={`attachment-thumb-${att.id}`} />
                       <button type="button" className="link-button" onClick={() => setAttOpen(viewable.indexOf(att))}>{att.filename}</button>
                     </>) : <><Paperclip size={11} /><span>{att.filename}</span></>}
-                    {att.roll_id && <span className="text-[10.5px] text-[#6B6B73]">· roll {(detailRet.items || []).map((it) => (it.roll_nos || {})[att.roll_id]).find(Boolean) || ""}</span>}
+                    {att.roll_id && <span className="text-fs-12 text-kn-text-2">· roll {(detailRet.items || []).map((it) => (it.roll_nos || {})[att.roll_id]).find(Boolean) || ""}</span>}
                     <span className="text-muted text-xs tabular-nums">{(att.size / 1024).toFixed(0)} KB</span>
                   </div>
                 ))}
@@ -372,7 +375,7 @@ export default function ReturnDetail({
                     journalEntryId={creditNote?.journal_entry_id} testId="credit-note-journal" />
                 </span>
               </Cell>
-              <Cell label="Nilai bruto" tone="#0058CC"><span className="tabular-nums" data-testid="credit-note-gross">{formatCurrency(creditNote?.gross_amount ?? ret.credit_note_amount)}</span></Cell>
+              <Cell label="Nilai bruto" tone="var(--kn-action)"><span className="tabular-nums" data-testid="credit-note-gross">{formatCurrency(creditNote?.gross_amount ?? ret.credit_note_amount)}</span></Cell>
               <Cell label="DPP / PPN"><span className="tabular-nums">{formatCurrency(creditNote?.net_amount)} / {formatCurrency(creditNote?.ppn_amount)}</span></Cell>
               <Cell label="Penyelesaian">
                 <span className={`feature-badge ${creditNote?.settlement === "cash" ? "badge-green" : "badge-blue"}`}>
@@ -410,7 +413,7 @@ export default function ReturnDetail({
         <div hidden={tab !== "keputusan"} className="mt-3 space-y-3" data-testid="return-tabpanel-keputusan">
           <ReturnEligibilityPanel ret={ret} />
           <ReturnExceptionsPanel ret={ret} canApprove={canApprove} onChanged={refetchReturn} />
-          <ReturnRollSettlementsPanel ret={ret} canApprove={canFin} canShip={canFin || canScan} onChanged={refetchReturn} />
+          <ReturnRollSettlementsPanel ret={ret} canShip={canFin || canScan} onChanged={refetchReturn} />
           <ReturnCompensationPanel ret={ret} canApprove={canApprove} onChanged={refetchReturn} />
           <ReturnReplacementPanel ret={ret} onChanged={refetchReturn} onNavigate={onNavigate} />
           <ReturnDispositionPanel ret={ret} canApprove={canApprove} onChanged={refetchReturn} />

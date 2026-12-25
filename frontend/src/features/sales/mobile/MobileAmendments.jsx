@@ -1,94 +1,102 @@
 import { useEffect, useMemo, useState } from "react";
-import { ChevronRight, FileEdit, Search } from "lucide-react";
-import { formatCurrency } from "../../../utils/formatters";
-import { listAmendments, statusMeta } from "../../finance/amendments/amendmentApi";
-import PermintaanPerubahan from "../../orders/perubahan/PermintaanPerubahan";   // G6-B — jendela yang sama dengan komputer
-import { bolehAjukanPerubahan } from "../../orders/perubahan/perubahanApi";
 import AmendmentDetailPanel from "../../finance/amendments/AmendmentDetailPanel";
-import DetailModal from "../../../components/DetailModal";
+import Button from "../../../components/Button";
+import DetailPopup from "../../../components/DetailPopup";
+import EmptyState from "../../../components/EmptyState";
 import ErrorNotice from "../../../components/ErrorNotice";
+import FilterSelect from "../../../components/FilterSelect";
+import ListToolbar from "../../../components/ListToolbar";
+import PageTabs from "../../../components/PageTabs";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import SearchInput from "../../../components/SearchInput";
+import StatusBadge from "../../../components/StatusBadge";
+import { useDaftarLanjut } from "../../../hooks/useKatalog";
+import { formatCurrency, formatDate } from "../../../utils/formatters";
+import { listAmendments, statusMeta } from "../../finance/amendments/amendmentApi";
+import PermintaanPerubahan from "../../orders/perubahan/PermintaanPerubahan";   // G6-B: jendela yang sama dengan komputer
+import { bolehAjukanPerubahan } from "../../orders/perubahan/perubahanApi";
 
-const fmtDate = (s) => (s ? new Date(s).toLocaleDateString("id-ID", { day: "2-digit", month: "short" }) : "-");
+const KEADAAN = [
+  { key: "pending", label: "Menunggu", status: ["pending_approval"] },
+  { key: "applied", label: "Diterapkan", status: ["applied", "auto_applied", "approved"] },
+  { key: "rejected", label: "Ditolak", status: ["rejected"] },
+];
 
-function HistoryCard({ a, onBuka }) {
-  const meta = statusMeta(a.status);
-  const d = Number(a.impact?.delta || 0);
-  return (
-    <div className="m-card overflow-hidden" data-testid={`m-amd-history-${a.id}`}>
-      <button className="m-press flex w-full items-center gap-2 p-3 text-left" onClick={() => onBuka(a.id)}>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <b className="text-[12.5px] text-[#0058CC]">{a.number}</b>
-            <span className="rounded px-1.5 py-0.5 text-[9.5px] font-bold uppercase" style={{ background: meta.bg, color: meta.fg }}>{meta.label}</span>
-          </div>
-          <p className="truncate text-[11.5px]">{a.doc_number} · {a.reason_label}</p>
-          <p className="text-[10.5px] m-muted">{fmtDate(a.created_at)} · {a.proposed_by_name || a.proposed_by || ""}</p>
-        </div>
-        <span className={`text-[12.5px] font-bold tabular-nums ${d < 0 ? "text-[#C0392B]" : "text-[#1A7A3A]"}`}>{d > 0 ? "+" : ""}{formatCurrency(d)}</span>
-        <ChevronRight size={15} className="text-kn-text-2" aria-hidden="true" />
-      </button>
-    </div>
-  );
-}
+const KOLOM_PESANAN = [
+  { key: "pelanggan", header: "Pelanggan", mobile: "title", render: (o) => o.customer_name || "Pelanggan umum" },
+  { key: "nomor", header: "Pesanan", mobile: "subtitle", render: (o) => `${o.number} · ${formatDate(o.created_at)}` },
+  { key: "nilai", header: "Nilai", align: "right", mobile: "amount", render: (o) => formatCurrency(o.grand_total ?? o.total_amount) },
+];
 
-/** Ubah pesanan versi HP: pilih pesanan → permintaan perubahan; riwayat permintaan beserta statusnya. */
-export default function MobileAmendments({ orders = [], user, onRefresh }) {
+const KOLOM_RIWAYAT = [
+  { key: "dokumen", header: "Pesanan", mobile: "title", render: (a) => a.doc_number },
+  { key: "alasan", header: "Alasan", mobile: "subtitle", render: (a) => a.reason_label },
+  { key: "selisih", header: "Selisih", align: "right", mobile: "amount", render: (a) => {
+    const d = Number(a.impact?.delta || 0);
+    return <span className={d < 0 ? "text-kn-danger-text" : ""}>{d > 0 ? "+" : ""}{formatCurrency(d)}</span>;
+  } },
+  { key: "status", header: "Status", mobile: "badge", render: (a) => {
+    const meta = statusMeta(a.status);
+    return <StatusBadge status={a.status} tone={meta.tone} label={meta.label} />;
+  } },
+  { key: "nomor", header: "Permintaan", render: (a) => a.number },
+  { key: "pengaju", header: "Diajukan", render: (a) => [formatDate(a.created_at), a.proposed_by_name || a.proposed_by].filter(Boolean).join(", ") },
+];
+
+/** Ubah pesanan versi HP: pilih pesanan lalu isi permintaan; riwayat permintaan beserta statusnya. */
+export default function MobileAmendments({ orders = null, user, onRefresh }) {
   const [tab, setTab] = useState("new");
   const [rows, setRows] = useState(null);
   const [q, setQ] = useState("");
+  const [keadaan, setKeadaan] = useState("all");
   const [sel, setSel] = useState(null);
   const [rincian, setRincian] = useState("");
   const [loadErr, setLoadErr] = useState(null);
   const load = () => { setLoadErr(null); listAmendments({ doc_type: "sales_order", limit: 100 }).then(setRows).catch((e) => { setRows([]); setLoadErr(e); }); };
   useEffect(() => { load(); }, []);
-  const eligible = useMemo(() => orders.filter((o) => bolehAjukanPerubahan(user?.permissions, o) && (o.items || []).length
-    && (!q || `${o.number} ${o.customer_name}`.toLowerCase().includes(q.toLowerCase()))), [orders, q, user?.permissions]);
-  const count = (s) => (rows || []).filter((a) => s.includes(a.status)).length;
+  // Pesanan dicari di server, jadi pesanan lama tetap ketemu (dulu hanya yang sudah termuat di HP).
+  const daftar = useDaftarLanjut({ jalur: "/sales-orders", pageSize: 20, params: { q: q.trim() }, segar: orders });
+  const bisaDiubah = useMemo(() => daftar.items.filter((o) => bolehAjukanPerubahan(user?.permissions, o) && (o.items || []).length), [daftar.items, user?.permissions]);
+  const jumlah = (k) => (rows || []).filter((a) => k.status.includes(a.status)).length;
+  const riwayat = useMemo(() => {
+    const s = KEADAAN.find((k) => k.key === keadaan)?.status;
+    return (rows || []).filter((a) => !s || s.includes(a.status));
+  }, [rows, keadaan]);
   const close = (done) => { setSel(null); if (done) setTab("history"); };
+  const memuat = daftar.loading && !daftar.items.length;
 
   return (
-    <div className="space-y-3" data-testid="m-amendments">
-      {loadErr && <ErrorNotice message={loadErr} onRetry={load} testId="m-amendments-load-error" />}
-      <div className="grid grid-cols-3 gap-2">
-        {[["pending", "Menunggu", ["pending_approval"]], ["applied", "Diterapkan", ["applied", "auto_applied", "approved"]], ["rejected", "Ditolak", ["rejected"]]].map(([k, label, s]) => (
-          <div key={k} className="m-card p-2.5 text-center" data-testid={`m-amd-stat-${k}`}>
-            <p className="text-[18px] font-bold tabular-nums">{rows ? count(s) : "–"}</p>
-            <p className="text-[10.5px] m-muted">{label}</p>
-          </div>
-        ))}
-      </div>
-      <div className="flex rounded-xl bg-[#E9E9EE] p-1">
-        {[["new", "Ubah pesanan"], ["history", "Riwayat"]].map(([k, label]) => (
-          <button key={k} onClick={() => setTab(k)} data-testid={`m-amd-tab-${k}`}
-            className={`flex-1 rounded-lg py-2 text-[12.5px] font-semibold ${tab === k ? "bg-white shadow-sm" : "text-[#6B6B73]"}`}>{label}</button>
-        ))}
-      </div>
+    <div className="space-y-3 p-3" data-testid="m-amendments">
+      <ErrorNotice message={loadErr} onRetry={load} testId="m-amendments-load-error" />
+      <PageTabs ariaLabel="Ubah pesanan" testId="m-amd-tab" value={tab} onChange={setTab}
+        tabs={[{ key: "new", label: "Ubah pesanan" }, { key: "history", label: "Riwayat", count: rows?.length || 0 }]} />
       {tab === "new" && (<>
-        <div className="m-card flex items-center gap-2 px-3 py-2"><Search size={15} className="m-muted" />
-          <input className="w-full bg-transparent text-sm outline-none" placeholder="Cari nomor / pelanggan" value={q} onChange={(e) => setQ(e.target.value)} data-testid="m-amd-search" /></div>
-        {eligible.length === 0 && <p className="py-8 text-center text-[12px] m-muted" data-testid="m-amd-empty">Tidak ada pesanan yang bisa diubah.</p>}
-        {eligible.map((o) => (
-          <button key={o.id} className="m-card m-press flex w-full items-center gap-2 p-3 text-left" onClick={() => setSel(o)} data-testid={`m-amd-order-${o.id}`}>
-            <FileEdit size={16} className="text-[#0058CC]" />
-            <div className="min-w-0 flex-1">
-              <p className="text-[12.5px] font-bold">{o.number}</p>
-              <p className="truncate text-[11px] m-muted">{o.customer_name} · {(o.items || []).length} item</p>
-            </div>
-            <span className="text-[12.5px] font-bold tabular-nums">{formatCurrency(o.grand_total ?? o.total_amount)}</span>
-            <ChevronRight size={15} className="text-[#C7C7CC]" />
-          </button>
-        ))}
+        <ListToolbar testId="m-amd-bilah">
+          <SearchInput testId="m-amd-search" value={q} onChange={setQ} placeholder="Cari nomor atau pelanggan" />
+        </ListToolbar>
+        <ErrorNotice message={daftar.error} onRetry={daftar.muatUlang} testId="m-amd-orders-error" />
+        {memuat && <EmptyState kind="loading" what="pesanan" />}
+        {!memuat && !daftar.error && !bisaDiubah.length && (
+          <EmptyState kind={q ? "filtered" : "empty"} what="pesanan" text={q ? undefined : "Belum ada pesanan yang bisa diubah."} onReset={() => setQ("")} testId="m-amd-empty" />
+        )}
+        {bisaDiubah.length > 0 && (
+          <ResponsiveTable mode="cards" testId="m-amd-orders" what="pesanan" columns={KOLOM_PESANAN} rows={bisaDiubah} onRowClick={setSel} rowTestId={(o) => `m-amd-order-${o.id}`} />
+        )}
+        {daftar.hasMore && <Button className="w-full" sibuk={daftar.loading} onClick={daftar.muatLagi} testId="m-amd-more">Muat lagi</Button>}
       </>)}
-      {tab === "history" && (
-        rows === null ? <p className="text-center text-[12px] m-muted">Memuat…</p>
-          : rows.length === 0 ? <p className="py-8 text-center text-[12px] m-muted" data-testid="m-amd-history-empty">Belum ada permintaan perubahan.</p>
-            : rows.map((a) => <HistoryCard key={a.id} a={a} onBuka={setRincian} />)
-      )}
-      {sel && <PermintaanPerubahan order={sel} onClose={close} onDone={() => { load(); onRefresh?.(); }} />}
+      {tab === "history" && (<>
+        <ListToolbar testId="m-amd-riwayat-bilah" count={rows ? `${riwayat.length} permintaan` : ""}>
+          <FilterSelect testId="m-amd-filter" ariaLabel="Status permintaan" value={keadaan} onChange={setKeadaan}
+            options={[{ key: "all", label: "Semua status", count: rows?.length || 0 }, ...KEADAAN.map((k) => ({ key: k.key, label: k.label, count: jumlah(k) }))]} />
+        </ListToolbar>
+        <ResponsiveTable mode="cards" testId="m-amd-history" what="permintaan perubahan" loading={rows === null} columns={KOLOM_RIWAYAT} rows={riwayat} cardFields={2}
+          filtered={keadaan !== "all"} onReset={() => setKeadaan("all")} onRowClick={(a) => setRincian(a.id)} rowTestId={(a) => `m-amd-history-${a.id}`} />
+      </>)}
+      {sel && <PermintaanPerubahan order={sel} onClose={close} onDone={() => { load(); daftar.muatUlang(); onRefresh?.(); }} />}
       {rincian && (
-        <DetailModal open onClose={() => setRincian("")} size="lg" label="Rincian perubahan" testId="m-amd-rincian">
-          <AmendmentDetailPanel amdId={rincian} currentUser={user} onDecided={() => { load(); onRefresh?.(); }} onClose={() => setRincian("")} />
-        </DetailModal>)}
+        <DetailPopup open onClose={() => setRincian("")} title="Rincian perubahan" testId="m-amd-rincian">
+          <AmendmentDetailPanel amdId={rincian} currentUser={user} onDecided={() => { load(); daftar.muatUlang(); onRefresh?.(); }} />
+        </DetailPopup>)}
     </div>
   );
 }

@@ -2,15 +2,20 @@ import { ReturnStatusPill } from "../ReturnShared";
 import AjukanRetur from "../retur/AjukanRetur";
 import InfoPengajuan from "../retur/InfoPengajuan";
 import CreateSpecialOrderForm from "../CreateSpecialOrderForm";
-import { useEffect, useMemo, useState } from "react";
-import { Search, ChevronRight, ArrowLeft, Plus } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowLeft, Plus } from "lucide-react";
+import Button from "../../../components/Button";
+import EmptyState from "../../../components/EmptyState";
+import ListToolbar from "../../../components/ListToolbar";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import SearchInput from "../../../components/SearchInput";
+import StatusBadge from "../../../components/StatusBadge";
 import axios, { API } from "../../../services/apiClient";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
 import MobileTokoPicker from "./MobileTokoPicker";
 import { MobileReturnActions, MobileSpecialOrderDetail } from "./MobileSalesFlows";
 import DaftarPesananKhusus from "../DaftarPesananKhusus";
 import { useSubpageBack } from "./subpageBack";
-import LoadingLine from "../../../components/LoadingLine";
 import ErrorNotice from "../../../components/ErrorNotice";
 import { can } from "../../../config/roles";
 import { useDaftarLanjut } from "../../../hooks/useKatalog";
@@ -32,8 +37,16 @@ export const returnValueText = (r) => {
   const by = {};
   (r.items || []).forEach((it) => { const u = it.unit || ""; by[u] = (by[u] || 0) + Number(it.quantity_returned || it.quantity || 0); });
   const parts = Object.entries(by).filter(([, q]) => q > 0).map(([u, q]) => `${formatQty(q)} ${u}`.trim());
-  return parts.length ? `klaim ${parts.join(" · ")}` : "—";
+  return parts.length ? `klaim ${parts.join(", ")}` : "—";
 };
+
+const KOLOM_RETUR = [
+  { key: "pelanggan", header: "Pelanggan", mobile: "title", render: (r) => r.customer_name },
+  { key: "nomor", header: "Nomor", mobile: "subtitle", render: (r) => `${r.number}, ${fmtDate(r.created_at)}` },
+  { key: "nilai", header: "Nilai", align: "right", mobile: "amount", render: (r) => returnValueText(r) },
+  { key: "status", header: "Status", mobile: "badge", render: (r) => <ReturnStatusPill status={r.status} flow={r.flow} goodsStage={r.goods_stage} /> },
+  { key: "posisi", header: "Posisi barang", mobileWrap: true, render: (r) => r.posisi && <PosisiSel posisi={r.posisi} testId={`m-return-posisi-${r.id}`} /> },
+];
 
 /** Retur jual versi HP: daftar kartu, rincian, dan form "Ajukan retur" yang sama dengan komputer (G6-C). `initialOrder` = dari
  *  kartu pesanan: form langsung terbuka untuk pesanan itu. Sesudah diajukan → rincian returnya (tombol Ambil barang di sana). */
@@ -63,14 +76,14 @@ export function MobileReturns({ user, initialOrder = null, focusId = null }) {
   };
   if (sel) return (
     <div className="space-y-2 p-3" data-testid="m-return-detail">
-      {!headerBack && <button className="m-subpage-back" onClick={() => setSel(null)} data-testid="m-return-back"><ArrowLeft size={17} /> Retur</button>}
-      <div className="m-card p-4 space-y-1 text-[12.5px]">
-        <p className="text-[15px] font-bold">{sel.number}</p>
+      {!headerBack && <Button jenis="teks" icon={ArrowLeft} testId="m-return-back" onClick={() => setSel(null)}>Retur</Button>}
+      <div className="m-card p-4 space-y-1 text-fs-14">
+        <p className="text-fs-16 font-bold">{sel.number}</p>
         <p className="m-muted">{sel.customer_name} · {fmtDate(sel.created_at)} · <ReturnStatusPill status={sel.status} flow={sel.flow} goodsStage={sel.goods_stage} /></p>
         {!sel.customer_wish && <p className="m-muted">Alasan: {sel.complaint_label || sel.reason || sel.complaint_reason || sel.complaint_note || sel.notes || "-"}</p>}
         {sel.order_number && <p className="m-muted">Atas pesanan {sel.order_number}</p>}
-        {(sel.items || []).map((it, i) => <div key={i} className="flex justify-between gap-3 border-t border-[#EFF0F2] pt-1"><span>{it.product_name}</span><span className="text-right tabular-nums">{formatQty(it.quantity_returned ?? it.quantity)} {it.unit}{it.reason ? ` · ${it.reason}` : ""}</span></div>)}
-        <div className="flex justify-between border-t border-[#EFF0F2] pt-1 font-bold"><span>Total</span><span className="tabular-nums">{returnValueText(sel)}</span></div>
+        {(sel.items || []).map((it, i) => <div key={i} className="flex justify-between gap-3 border-t border-kn-divider pt-1"><span>{it.product_name}</span><span className="text-right tabular-nums">{formatQty(it.quantity_returned ?? it.quantity)} {it.unit}{it.reason ? ` · ${it.reason}` : ""}</span></div>)}
+        <div className="flex justify-between border-t border-kn-divider pt-1 font-bold"><span>Total</span><span className="tabular-nums">{returnValueText(sel)}</span></div>
       </div>
       <PosisiRetur posisi={sel.posisi} />
       {sel.flow !== "qc2" && <KembalikanRetur hp ret={sel} user={user} onSelesai={load} testId="m-return-send-back" />}
@@ -81,17 +94,12 @@ export function MobileReturns({ user, initialOrder = null, focusId = null }) {
     </div>);
   return (
     <div className="space-y-2 p-3" data-testid="m-returns">
-      {loadErr && <ErrorNotice message={loadErr} onRetry={() => { setLoadErr(""); load(); }} testId="m-returns-load-error" />}
-      {can(user?.permissions, "sales_return", "create") && <button className="primary-button w-full py-3 flex items-center justify-center gap-2" onClick={() => setForm({ order: null })} data-testid="m-return-new"><Plus size={16} /> Ajukan retur</button>}
+      {loadErr && <ErrorNotice message={loadErr} onRetry={() => { setLoadErr(null); load(); }} testId="m-returns-load-error" />}
+      {can(user?.permissions, "sales_return", "create") && <Button jenis="utama" className="w-full" icon={Plus} testId="m-return-new" onClick={() => setForm({ order: null })}>Ajukan retur</Button>}
       {form && <AjukanRetur hp orderAwal={form.order} onClose={() => setForm(null)} onSaved={terkirim} />}
-      <FilterSelect testId="m-return-position-filter" ariaLabel="Posisi barang" className="kn-input-touch !w-full text-left" value={posisi} onChange={setPosisi} options={PILIHAN_POSISI.jual} />
-      {rows === null && <LoadingLine text="Memuat retur…" />}
-      {rows && rows.length === 0 && <p className="text-xs m-muted" data-testid="m-returns-empty">{posisi ? "Tidak ada retur di posisi ini." : "Belum ada retur."}</p>}
-      {(rows || []).map((r) => (
-        <button key={r.id} className="m-card m-press w-full p-3 text-left" onClick={() => setSel(r)} data-testid={`m-return-${r.id}`}>
-          <div className="flex items-center gap-2"><div className="min-w-0 flex-1"><p className="text-[13px] font-bold">{r.number} <span className="ml-1 inline-block max-w-full align-middle [&>span]:flex-wrap"><ReturnStatusPill status={r.status} flow={r.flow} goodsStage={r.goods_stage} /></span></p><p className="truncate text-[11px] m-muted">{r.customer_name} · {fmtDate(r.created_at)} · {returnValueText(r)}</p>{r.posisi && <span className="block text-fs-13"><PosisiSel posisi={r.posisi} testId={`m-return-posisi-${r.id}`} /></span>}</div><ChevronRight size={16} className="text-[#C7C7CC]" /></div>
-        </button>
-      ))}
+      <FilterSelect testId="m-return-position-filter" ariaLabel="Posisi barang" value={posisi} onChange={setPosisi} options={PILIHAN_POSISI.jual} />
+      <ResponsiveTable mode="cards" testId="m-returns-daftar" what="retur" columns={KOLOM_RETUR} rows={rows || []} loading={rows === null} filtered={!!posisi} onReset={() => setPosisi("")}
+        onRowClick={setSel} rowTestId={(r) => `m-return-${r.id}`} empty={<EmptyState title="Belum ada retur" testId="m-returns-empty" />} />
     </div>
   );
 }
@@ -114,7 +122,15 @@ export function MobileSpecialOrders({ user, focusId = null }) {
 }
 
 const hargaPakai = (r) => r.special_price ?? r.customer_price ?? r.entity_price ?? r.global_price;
-const asalHarga = (r) => (r.special_price != null ? ["Harga khusus", "#B25E00", "#FFF4E5"] : r.customer_price != null ? ["Harga pelanggan", "#0058CC", "#EAF2FF"] : r.entity_price != null ? ["Harga PT", "#1B7F4B", "#E6F6EC"] : ["Harga umum", "#6B6B73", "#F2F3F5"]);
+const asalHarga = (r) => (r.special_price != null ? ["Harga khusus", "warning"] : r.customer_price != null ? ["Harga pelanggan", "info"]
+  : r.entity_price != null ? ["Harga PT", "success"] : ["Harga umum", "neutral"]);
+const KOLOM_HARGA = [
+  { key: "barang", header: "Barang", mobile: "title", render: (r) => r.product_name },
+  { key: "sku", header: "SKU", mobile: "subtitle", render: (r) => [r.sku, r.category].filter(Boolean).join(", ") },
+  { key: "harga", header: "Harga", align: "right", mobile: "amount", render: (r) => <span data-testid={`m-price-eff-${r.product_id}`}>{formatCurrency(hargaPakai(r))} per {r.base_unit}</span> },
+  { key: "asal", header: "Asal harga", mobile: "badge", render: (r) => { const [label, tone] = asalHarga(r); return <StatusBadge status="asal" tone={tone} label={label} testId={`m-price-src-${r.product_id}`} />; } },
+  { key: "umum", header: "Harga umum", align: "right", render: (r) => (hargaPakai(r) !== r.global_price ? formatCurrency(r.global_price) : null) },
+];
 
 /** Harga satu toko. G5-D — dicari di server, 30 kartu sekali muat (dulu hanya 1.000 barang pertama yang bisa dicari). */
 function HargaToko({ customerId, entityId }) {
@@ -123,23 +139,17 @@ function HargaToko({ customerId, entityId }) {
     params: { customer_id: customerId, entity_id: entityId, search: q.trim() } });
   return (
     <>
-      <div className="m-card flex items-center gap-2 px-3 py-2"><Search size={15} className="m-muted" /><input className="w-full bg-transparent text-sm outline-none" placeholder="Cari produk / SKU" value={q} onChange={(e) => setQ(e.target.value)} data-testid="m-pricelist-search" /></div>
-      {error && <div className="notice-bar danger text-xs">{String(error)}</div>}
-      {loading && items.length === 0 && <p className="text-xs m-muted">Memuat harga…</p>}
-      {items.map((r) => { const [l, fg, bg] = asalHarga(r); return (
-        <div key={r.product_id} className="m-card p-3" data-testid={`m-price-${r.product_id}`}>
-          <div className="flex items-start gap-2"><div className="min-w-0 flex-1"><p className="truncate text-[13px] font-bold">{r.product_name}</p><p className="text-[10.5px] m-muted">{r.sku} · {r.category || ""} · per {r.base_unit}</p></div>
-            <div className="text-right"><p className="text-[14px] font-bold tabular-nums" data-testid={`m-price-eff-${r.product_id}`}>{formatCurrency(hargaPakai(r))}</p>{hargaPakai(r) !== r.global_price && <p className="text-[10px] m-muted line-through tabular-nums">{formatCurrency(r.global_price)}</p>}</div></div>
-          <span className="mt-1 inline-block rounded px-1.5 text-[9.5px] font-bold" style={{ color: fg, background: bg }} data-testid={`m-price-src-${r.product_id}`}>{l}</span>
-        </div>); })}
-      {hasMore && <button type="button" className="secondary-button min-h-[44px] w-full justify-center" disabled={loading} onClick={muatLagi}
-        data-testid="m-pricelist-lagi">{loading ? "Memuat…" : `Tampilkan lagi (${items.length} dari ${total})`}</button>}
-      {!loading && !error && items.length === 0 && <p className="text-xs m-muted" data-testid="m-pricelist-empty">Tidak ada produk.</p>}
+      <ListToolbar testId="m-pricelist-bilah" count={total ? `${total} barang` : ""}>
+        <SearchInput testId="m-pricelist-search" value={q} onChange={setQ} placeholder="Cari barang atau SKU" />
+      </ListToolbar>
+      <ResponsiveTable mode="cards" testId="m-pricelist-daftar" what="barang" columns={KOLOM_HARGA} rows={items} rowKey="product_id" rowTestId={(r) => `m-price-${r.product_id}`}
+        loading={loading && items.length === 0} error={error} filtered={!!q} onReset={() => setQ("")} empty={<EmptyState title="Belum ada barang" testId="m-pricelist-empty" />} />
+      {hasMore && <Button className="w-full" testId="m-pricelist-lagi" sibuk={loading} onClick={muatLagi}>{`Tampilkan lagi (${items.length} dari ${total})`}</Button>}
     </>
   );
 }
 
-/** Daftar harga versi HP: harga efektif per pelanggan (umum → PT → pelanggan → khusus) dalam kartu. */
+/** Daftar harga versi HP: harga efektif per pelanggan (khusus, pelanggan, PT, lalu umum) dalam kartu. */
 export function MobilePricelist({ selectedEntity }) {
   const [cust, setCust] = useState(null);   // PLB-T4 — baris pemilih toko (server)
   const pt = selectedEntity && selectedEntity !== "all" ? selectedEntity : cust?.entity_id || "";
@@ -147,7 +157,7 @@ export function MobilePricelist({ selectedEntity }) {
     <div className="space-y-2 p-3" data-testid="m-pricelist">
       <MobileTokoPicker entityId={selectedEntity} value={cust} onPick={setCust} onClear={() => setCust(null)} testId="m-pricelist-customer" />
       {cust?.id ? <HargaToko key={`${cust.id}|${pt}`} customerId={cust.id} entityId={pt} />
-        : <p className="text-xs m-muted p-2" data-testid="m-pricelist-hint">Pilih pelanggan: harga yang tampil adalah harga yang akan dipakai di keranjang (umum → PT → pelanggan → khusus disetujui).</p>}
+        : <p className="p-2 text-fs-14 text-kn-text-2" data-testid="m-pricelist-hint">Pilih pelanggan dulu. Harga yang tampil adalah harga yang akan dipakai di keranjang.</p>}
     </div>
   );
 }

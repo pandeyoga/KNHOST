@@ -4261,10 +4261,11 @@ Collection:  tax_invoices             Prefix: fkt_   (No. Internal: FKT-##### + 
 Router:      routers/tax_invoices.py (GET /tax-invoices?status=&doc_kind=, POST /sales-orders/{id}/tax-invoice,
              PATCH /tax-invoices/{id}/nsfp, POST .../replace, POST .../cancel, GET .../document;
              TX-T2: POST .../{id}/issue, POST .../{id}/discard, POST /tax-invoices/drafts/rebuild,
-             GET /tax/output-reconciliation)
+             GET /tax/output-reconciliation; G6-B: GET /sales-orders/{id}/tax-invoice = pratinjau, status=perlu_diganti)
 Service:     services/tax_invoice_service.py (issue/replace/cancel/set_nsfp/render_faktur_html; TX-T2:
              draft_for_shipment, draft_for_credit_note, issue_draft, discard_draft, rebuild_drafts,
-             output_reconciliation, job_tax_draft_backfill)
+             output_reconciliation, job_tax_draft_backfill) · services/faktur_koreksi.py (G6-B: nilai sesudah koreksi harga,
+             tanda "Perlu diganti", `periksa` = INV-TAX-OUT-02)
 Component:   features/finance/TaxInvoices.jsx, features/finance/TaxOutputRecon.jsx, features/orders/OrderDetailPanel.jsx
 Key Fields:
   id, number (FKT-#####), nsfp (16-digit resmi, opsional/menyusul), kode_transaksi (01..09),
@@ -4281,7 +4282,10 @@ Key Fields:
   is_pkp, created_by, created_at, updated_at,
   active_key (PK-40: HANYA pada dokumen hidup — `so:{order_id}` / `ic:{interco_pair_id}`; TX-T2 + `sj:{order_id}:{nomor
   surat jalan}` / `retur:{credit_note_id}`; dimiliki draf/normal/pengganti, dicabut saat diganti/batal),
-  nsfp_key (PK-40: digit NSFP faktur aktif ber-NSFP)
+  nsfp_key (PK-40: digit NSFP faktur aktif ber-NSFP),
+  nota_ongkir_ids[], nota_koreksi_ids[] (nota yang nilainya sudah dimuat faktur ini; tidak mendapat dokumen pajak lagi),
+  perlu_diganti {ppn_seharusnya, selisih_ppn, nota[], sejak} (G6-B: faktur TERBIT yang nilai pesanannya berubah; bukan status,
+  dihitung `faktur_koreksi.segarkan`, hilang sesudah diganti)
 Dibuat saat:  MANUAL (opsional — pajak TIDAK wajib) dari Order detail; PKP-only + ppn_amount>0; idempotent (1 aktif/order).
   TX-T2 (K-32): pengaturan `tax.pemicu_faktur` per PT — `pesanan` (bawaan = perilaku di atas) · `surat_jalan` (draf
   otomatis sesudah jurnal tiap surat jalan, `shipment_service.dispatch_task`; angka dari jurnal surat jalan; pemulih
@@ -4302,6 +4306,8 @@ INVARIAN (verify_data_integrity L4-FKT):
   `active_key` (sj:/retur: ikut; pesanan tidak boleh berfaktur per pesanan sekaligus per surat jalan) ·
   INV-TAX-OUT-01 (wajib hijau): tiap PT PKP × masa — selisih faktur − retur vs buku besar akun pemetaan
   `penjualan.ppn_keluaran` terjelaskan seluruhnya (`output_reconciliation.unexplained == 0`; sebab terjelaskan = WARN).
+  INV-TAX-OUT-02 (G6-B): PPN faktur terbit tiap pesanan − dokumen returnya = PPN nilai pesanan sesudah nota koreksi = PPN buku
+  (terkirim penuh), atau selisihnya persis yang tertulis di `perlu_diganti`.
 ⚠️ Penomoran HYBRID: FKT-##### internal + NSFP resmi diisi menyusul (alokasi DJP/Coretax e-Faktur).
 ⚠️ JANGAN BUAT: faktur, faktur_pajak, bills, tagihan — gunakan tax_invoices.
 ```

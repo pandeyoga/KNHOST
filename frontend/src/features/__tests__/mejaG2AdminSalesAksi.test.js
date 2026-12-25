@@ -239,11 +239,14 @@ test("retur tetap pindah layar: pop-up dulu, aksi bertanda ikon pindah layar", a
 });
 
 // ── HP ──
+// Antrean selain Periksa, Penuhi stok, dan Keep ada di pilihan "Lainnya" dalam keadaan terlipat.
+const bukaAntrean = async (id) => { await klik("m-desk-kelompok-lain"); await klik(`m-desk-queue-toggle-${id}`); };
 test("HP: tetapkan sales (berizin) → dialog yang sama; kirim; toast; antrean dimuat ulang", async () => {
   routeGet(PETA);
   mockPost.mockResolvedValue({ data: {} });
   await mount(<MobileSalesAdminDesk selectedEntity="ent_ksc" currentUser={ADMIN} />);
   const awal = jumlahMuat();
+  await bukaAntrean("pelanggan_tanpa_sales");
   await klik("m-desk-action-pelanggan_tanpa_sales-c1"); await tunggu();
   expect(q("assign-sales-dialog")).not.toBeNull();
   await ubah("assign-sales-select", "s1"); await ubah("assign-sales-reason", "wilayah");
@@ -258,13 +261,16 @@ test("HP: catat sudah diingatkan, tolak PIN dari pop-up, 'Lihat' hanya pop-up", 
   mockPost.mockResolvedValue({ data: {} });
   const onOpenOrder = jest.fn();
   await mount(<MobileSalesAdminDesk selectedEntity="ent_ksc" currentUser={ADMIN} onOpenOrder={onOpenOrder} />);
+  await bukaAntrean("jatuh_tempo");
   await klik("m-desk-action-jatuh_tempo-so1"); await tunggu();
   expect(mockPost).toHaveBeenCalledWith("/api/collection-reminders/mark", expect.objectContaining({ customer_id: "cus1", order_id: "so1" }));
   mockPost.mockClear();
+  await bukaAntrean("permintaan_internal");
   await klik("m-desk-number-permintaan_internal-ir1");
   mockReason.mockResolvedValueOnce("tidak ada stok");
   await klik("m-desk-detail-action-0"); await tunggu();
   expect(mockPost).toHaveBeenCalledWith("/api/internal-requests/ir1/reject", { reason: "tidak ada stok" });
+  await bukaAntrean("menunggu_manajer");
   await klik("m-desk-action-menunggu_manajer-so5");
   expect(q("m-desk-detail")).not.toBeNull();
   expect(onOpenOrder).not.toHaveBeenCalled();
@@ -273,6 +279,7 @@ test("HP: catat sudah diingatkan, tolak PIN dari pop-up, 'Lihat' hanya pop-up", 
 test("HP: tanpa izin assign → pop-up dulu (tujuan layar desktop), tanpa dialog", async () => {
   routeGet(PETA);
   await mount(<MobileSalesAdminDesk selectedEntity="ent_ksc" currentUser={TANPA_IZIN} />);
+  await bukaAntrean("pelanggan_tanpa_sales");
   await klik("m-desk-action-pelanggan_tanpa_sales-c1");
   expect(q("assign-sales-dialog")).toBeNull();
   expect(q("m-desk-detail")).not.toBeNull();

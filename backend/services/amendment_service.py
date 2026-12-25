@@ -39,6 +39,7 @@ from services import config_service
 from services import pintu_status
 from services.config_resolver import resolve
 from services.kunci_pesanan import kunci_pesanan
+from services.pesanan_tuntas import ambil_yang_mati, kunci_pesanan as kunci_tuntas
 from services.tax_config_service import potret_dokumen
 
 AMD_COLL = "doc_amendments"
@@ -508,7 +509,11 @@ async def _note_baseline(order: Dict[str, Any], exclude_id: str = ""
     rows = await db[AMD_COLL].find(
         {"doc_id": order["id"], "method": {"$in": list(_NOTE_METHODS)}, "id": {"$ne": exclude_id},
          "status": {"$in": ["pending_approval", "approved", "applied", "auto_applied"]}},
-        {"_id": 0, "changes": 1, "status": 1, "created_at": 1}).sort("created_at", 1).to_list(1000)
+        {"_id": 0, "id": 1, "changes": 1, "status": 1, "created_at": 1}).sort("created_at", 1).to_list(1000)
+    # disetujui dan notanya sudah terbit, tetapi prosesnya mati sebelum tercatat berlaku: harganya sudah berlaku
+    terbit = {n["amendment_id"] async for n in db.credit_notes.find(
+        {"amendment_id": {"$in": [r["id"] for r in rows if r["status"] == "approved"]}, "status": {"$ne": "void"}},
+        {"_id": 0, "amendment_id": 1})} if any(r["status"] == "approved" for r in rows) else set()
     items = [dict(it) for it in order.get("items") or []]
     by_pid = {it.get("product_id"): it for it in items}
     disc = float(order.get("order_discount_percent", 0) or 0)
@@ -516,7 +521,7 @@ async def _note_baseline(order: Dict[str, Any], exclude_id: str = ""
     for r in rows:
         for c in r.get("changes") or []:
             key = (c.get("product_id") or "", c.get("field"))
-            if r["status"] in ("pending_approval", "approved"):
+            if r["status"] in ("pending_approval", "approved") and r["id"] not in terbit:
                 pending.add(key)
                 continue
             applied = True
@@ -665,7 +670,7 @@ async def preview(doc_type: str, doc_id: str, changes: List[Dict[str, Any]],
         basis = await ksr.hitung(order, (base_items, base_disc), (new_items, disc), diretur, tersentuh)
         before_doc, after_doc = basis.pop("before"), basis.pop("after")
     elif lewat_nota:
-        basis = {"porsi_terkirim": await ksr.porsi_terkirim(order, (base_items, base_disc), (new_items, disc))}
+        basis = {"bagian": await ksr.bagian_nota(order, (base_items, base_disc), (new_items, disc))}
     before, after = before_doc["grand_total"], after_doc["grand_total"]
     delta = round(after - before, 2)
 
@@ -701,6 +706,14 @@ async def preview(doc_type: str, doc_id: str, changes: List[Dict[str, Any]],
         cicilan = await alasan_rencana_cicilan(doc_id)
         if cicilan:
             raise AmendmentError(cicilan)
+    label = {
+        "re_derive": "Dokumen dihitung ulang (belum terbit)",
+        "credit_note": "Terbit Nota Kredit (nilai turun) — dokumen asal tidak diubah",
+        "debit_note": "Terbit Nota Debit (nilai naik) — dokumen asal tidak diubah",
+    }[verdict["method"]]
+    if verdict["method"] in _NOTE_METHODS and len(basis.get("bagian") or []) > 1:   # G6-B putaran 5
+        label = "Terbit Nota Debit dan Nota Kredit — dokumen asal tidak diubah"
+        verdict["explain"] = [*verdict["explain"], _kalimat_dua_nota(basis["bagian"])]
 
     return {
         "doc_type": doc_type, "doc_id": doc_id,
@@ -716,15 +729,16 @@ async def preview(doc_type: str, doc_id: str, changes: List[Dict[str, Any]],
         "requires_approval": verdict["requires_approval"],
         "required_role": verdict["required_role"],
         "approval_amount": verdict.get("approval_amount", abs(delta)),
-        "method": verdict["method"],
-        "method_label": {
-            "re_derive": "Dokumen dihitung ulang (belum terbit)",
-            "credit_note": "Terbit Nota Kredit (nilai turun) — dokumen asal tidak diubah",
-            "debit_note": "Terbit Nota Debit (nilai naik) — dokumen asal tidak diubah",
-        }[verdict["method"]],
+        "method": verdict["method"], "method_label": label,
         "explain": verdict["explain"],
         "_priced": priced, "_new_items": new_items, "_order_discount_percent": disc,
     }
+
+
+def _kalimat_dua_nota(bagian: List[Dict[str, Any]]) -> str:
+    arah = lambda x: f"{'naik' if x['gross'] > 0 else 'turun'} {rupiah(abs(x['gross']))}"  # noqa: E731
+    kirim, belum = sorted(bagian, key=lambda x: -x["porsi"])
+    return f"Barang yang sudah dikirim {arah(kirim)} dan yang belum dikirim {arah(belum)}, jadi notanya dua."
 
 
 # ── Usul ─────────────────────────────────────────────────────────────────────
@@ -734,7 +748,7 @@ async def propose(doc_type: str, doc_id: str, reason_code: str,
                   order_discount_percent: Optional[float] = None, wajib_setuju: bool = False) -> Dict[str, Any]:
     """`wajib_setuju` (G6-B) — dari satu pintu "Permintaan perubahan": nota pun menunggu persetujuan bila pengaturannya
     menyala, bukan hanya di atas ambang. Pintu untuk orang hanya `permintaan_perubahan_service.ajukan`."""
-    async with kunci_pesanan(doc_id if doc_type == "sales_order" else "", "ubah pesanan"):
+    async with kunci_tuntas(doc_id if doc_type == "sales_order" else "", "ubah pesanan"):
         return await _usulkan(doc_type, doc_id, reason_code, changes, actor, note, attachments, order_discount_percent,
                               wajib_setuju)
 
@@ -950,7 +964,7 @@ async def decide(amd_id: str, action: str, actor: Dict[str, Any],
     Putus satu permintaan. G6-B — seluruh putusan berjalan di dalam kunci bersama pesanannya: pengiriman, faktur, dan uang
     masuk menunggu, dan caranya diterapkan dinilai dari keadaan pesanan saat itu (`permintaan_perubahan_service.nilai_ulang`)."""
     dok = await db[AMD_COLL].find_one({"id": amd_id}, {"_id": 0, "doc_type": 1, "doc_id": 1}) or {}
-    async with kunci_pesanan(dok.get("doc_id", "") if dok.get("doc_type") == "sales_order" else "", "putusan perubahan"):
+    async with kunci_tuntas(dok.get("doc_id", "") if dok.get("doc_type") == "sales_order" else "", "putusan perubahan", kecuali=amd_id):
         return await _putuskan(amd_id, action, actor, note, dilihat)
 
 
@@ -963,9 +977,7 @@ async def _putuskan(amd_id: str, action: str, actor: Dict[str, Any], note: str, 
                                 + str(amd.get("decision_note") or "").replace("Ditutup sendiri: ", "", 1))
     if amd["status"] == "approved" and action == "approve" and saga.LOCK in amd:   # sudah disetujui, penerapannya belum tuntas
         await _wewenang(amd, actor, action)
-        if saga.terhenti(amd[saga.LOCK]):
-            return await lanjutkan_penerapan(amd, actor)
-        raise AmendmentError(f"Permintaan {amd['number']} sedang diterapkan. Tunggu sebentar, lalu muat ulang.")
+        return await lanjutkan_penerapan(amd, actor)   # kunci pesanannya di tangan: penerapan sebelumnya pasti sudah mati
     if amd["status"] != "pending_approval":
         raise AmendmentError(
             f"Amandemen {amd['number']} sudah berstatus '{amd['status']}' — "
@@ -1074,9 +1086,9 @@ async def lanjutkan_penerapan(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Di
     """G7-T — teruskan permintaan yang prosesnya mati sesudah diputus. Belum ada yang berlaku → yang separuh jalan
     dikembalikan, lalu diputus lagi oleh orang yang sama: keadaan pesanan bisa sudah berubah selama terhenti. Sudah berlaku
     (pesanan tersimpan, atau nota susulannya terbit) → tinggal turunannya."""
-    from services import niat
-    async with kunci_pesanan(doc["doc_id"] if doc.get("doc_type") == "sales_order" else "", "putusan perubahan"):
-        amd = safe_doc(await niat.ambil_kunci(AMD_COLL, doc, AKSI_TERAP))
+    pesanan = doc["doc_id"] if doc.get("doc_type") == "sales_order" else ""
+    async with kunci_pesanan(pesanan, "putusan perubahan"):
+        amd = safe_doc(await ambil_yang_mati(AMD_COLL, doc, AKSI_TERAP, pesanan))
         n = amd[saga.LOCK]["niat"]
         pelaku = await db.users.find_one({"id": n["pelaku"].get("id") or "__none__"}, {"_id": 0, "password_hash": 0}) or {}
         pelaku.update({k: v for k, v in n["pelaku"].items() if v})
@@ -1102,22 +1114,11 @@ async def lanjutkan_lewat_pesanan(doc: Dict[str, Any], aktor: Dict[str, Any]) ->
     return amd
 
 
-async def tolak_bila_belum_tuntas(order_id: str) -> None:
-    """409 bila perubahan pesanan ini terhenti di tengah: roll dan tugas gudangnya belum tentu cocok dengan isi pesanan.
-    Dipanggil sambil memegang kunci pesanan, jadi penerapan yang masih berjalan tidak pernah terlihat di sini."""
-    amd = await db[AMD_COLL].find_one({"doc_id": order_id, f"{saga.LOCK}.action": AKSI_TERAP}, {"_id": 0, "number": 1, "doc_number": 1})
-    if amd:
-        from fastapi import HTTPException
-        raise HTTPException(status_code=409, detail={"code": "SAGA_IN_PROGRESS", "message": (
-            f"Perubahan pesanan {amd.get('doc_number')} belum tuntas. Tunggu beberapa menit, atau minta Admin menekan "
-            "Lanjutkan di Pengaturan › Kunci Saga.")})
-
-
-async def nota_permintaan(amd_id: str) -> Optional[Dict[str, Any]]:
-    """Nota hidup yang sudah terbit dari permintaan ini (penerapannya tidak menerbitkan nota kedua); bukan nota susulannya
-    (`koreksi_sesudah_retur`)."""
-    return await db.credit_notes.find_one({"amendment_id": amd_id, "status": {"$ne": "void"}, "susulan_untuk": {"$exists": False}},
-                                          {"_id": 0})
+async def nota_permintaan(amd_id: str, jenis: str = "") -> Optional[Dict[str, Any]]:
+    """Nota hidup yang sudah terbit dari permintaan ini (penerapannya tidak menerbitkannya sekali lagi); bukan nota susulannya
+    (`koreksi_sesudah_retur`). `jenis` = nota debit atau kredit saja: satu permintaan bisa menerbitkan keduanya."""
+    return await db.credit_notes.find_one({"amendment_id": amd_id, "status": {"$ne": "void"}, "susulan_untuk": {"$exists": False},
+                                           **({"kind": jenis} if jenis else {})}, {"_id": 0})
 
 
 async def sudah_berlaku(amd: Dict[str, Any]) -> bool:
@@ -1323,58 +1324,50 @@ async def _hitung_ulang(amd: Dict[str, Any], order: Dict[str, Any], actor: Dict[
              "doc_number": order.get("number", ""), "note": "dihitung ulang"}]
 
 
+def _bagian_nota(amd: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Nota yang diterbitkan permintaan ini (`koreksi_sesudah_retur.bagian_nota`). Permintaan lama tanpa rinciannya: satu nota
+    sebesar dampaknya."""
+    basis = amd.get("nota_basis") or {}
+    if basis.get("bagian"):
+        return basis["bagian"]
+    delta = float(amd["impact"]["delta"])
+    ppn = round(float(amd["after"].get("ppn_amount") or 0) - float(amd["before"].get("ppn_amount") or 0), 2)
+    return [{"gross": round(delta, 2), "ppn": ppn, **({"porsi": basis["porsi_terkirim"]} if "porsi_terkirim" in basis else {})}]
+
+
 async def _apply_note(amd: Dict[str, Any], actor: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Dokumen sudah terbit → TERBITKAN NOTA. Dokumen asal TIDAK disentuh angkanya.
 
     PK-32 — nota lahir lewat mesin nota (`credit_note_service.issue` lalu `settle`): batas total nota kredit, bagian
     pendapatan yang benar-benar diakui (sisanya tertangguh ke surat jalan berikutnya), kelebihan bayar tetap uang muka,
-    nota debit langsung menjadi tagihan tambahan (K-14), jurnal lewat pintu tahan-gagal. Penomoran tidak berubah."""
+    nota debit langsung menjadi tagihan tambahan (K-14), jurnal lewat pintu tahan-gagal. Penomoran tidak berubah.
+    G6-B putaran 5 — dua nota bila barang yang sudah terkirim dan yang belum berlawanan arah; yang satu tuntas dulu baru yang
+    lain terbit, dan yang sudah terbit sebelum prosesnya mati tidak terbit lagi."""
     from services import credit_note_service as cns
-    order = await _load_order(amd["doc_id"])
-    entity_id = order.get("entity_id") or ""
-    kind = "credit_note" if amd["method"] == "credit_note" else "debit_note"
-    note_doc = await nota_permintaan(amd["id"])   # sudah terbit sebelum prosesnya terhenti
-    prefix = "CN-" if kind == "credit_note" else "DN-"
-    delta = float(amd["impact"]["delta"])
-    gross = round(abs(delta), 2)
-    before = amd["before"]
-    after = amd["after"]
-    basis = amd.get("nota_basis") or {}   # G6-B putaran 4 — bagian yang sudah terkirim dan barang diretur yang dilewati
-    ppn_delta = round(abs(float(after.get("ppn_amount", 0) or 0)
-                          - float(before.get("ppn_amount", 0) or 0)), 2)
-    net = round(gross - ppn_delta, 2)
-    if not note_doc:
-        if kind == "credit_note":   # PERIKSA sebelum nomor diambil (409 tanpa nota baru)
-            await cns.assert_cap(order, gross)
-        note_doc = await cns.issue(
-            kind=kind, source="amendment", order=order, net=net, ppn=ppn_delta, actor=actor,
-            number=await next_doc_number("credit_notes", "number", prefix, entity_id=entity_id or None),
-            lines=[{"product_id": c.get("product_id"), "product_name": c.get("product_name"),
-                    "field": c.get("field"), "label": c.get("label"), "from": c.get("from"), "to": c.get("to")}
-                   for c in amd.get("changes") or []],
-            refs={"amendment_id": amd["id"], "amendment_number": amd["number"], "reason_code": amd["reason_code"],
-                  "reason_label": amd["reason_label"], "note": amd.get("note", "")},
-            extra={"created_by": actor.get("name", ""), "direction": "decrease" if delta < 0 else "increase",
-                   **({"porsi_diakui": basis["porsi_terkirim"], "retur_dikecualikan": basis.get("retur_dikecualikan") or []} if basis else {})})
     from services import koreksi_sesudah_retur as ksr
-    await ksr.tandai_nota_retur(note_doc)
-    note_doc = await cns.settle(note_doc["id"], actor)
-    number = note_doc["number"]
+    order = await _load_order(amd["doc_id"])
+    bagian, nota = _bagian_nota(amd), []
+    pertama = next((b for b in bagian if b.get("porsi") == 1.0), bagian[0])   # barang diretur = barang yang sudah terkirim
+    for b in bagian:
+        jenis = "credit_note" if b["gross"] < 0 else "debit_note"
+        dok = await nota_permintaan(amd["id"], jenis) or await _terbit_nota(
+            amd, order, b, jenis, actor, (amd.get("nota_basis") or {}).get("retur_dikecualikan") or [] if b is pertama else [])
+        await ksr.tandai_nota_retur(dok)
+        nota.append(await cns.settle(dok["id"], actor))
     now = now_iso()
 
     # Dokumen asal HANYA menerima jejak — nominalnya sengaja tidak diubah sama sekali (tagihan tambahan nota debit
     # berdiri di `extra_billing_lines`, bukan di `grand_total`/`items`).
+    sebutan = lambda n: f"{'Nota Kredit' if n['kind'] == 'credit_note' else 'Nota Debit'} {n['number']}"  # noqa: E731
     await db.sales_orders.update_one({"id": order["id"], "applied_change_ids": {"$ne": amd["id"]}}, {
         "$inc": {"amendment_count": 1}, "$addToSet": {"applied_change_ids": amd["id"]},
         "$set": {"last_amendment_id": amd["id"], "last_amendment_number": amd["number"],
                  "updated_at": now},
         "$push": {
             "timeline": timeline_entry(
-                "amended_by_note",
-                f"{'Nota Kredit' if kind == 'credit_note' else 'Nota Debit'} {number} "
-                f"diterbitkan — {amd['reason_label']}",
+                "amended_by_note", f"{' dan '.join(sebutan(n) for n in nota)} diterbitkan — {amd['reason_label']}",
                 actor.get("name", ""),
-                f"{rupiah(gross)} (dokumen asal tidak diubah)"),
+                f"{' dan '.join(rupiah(n['gross_amount']) for n in nota)} (dokumen asal tidak diubah)"),
         },
     })
     # FASE G-4 — nota koreksi WAJIB menyebut dokumen yang dikoreksi DAN amandemen
@@ -1384,15 +1377,35 @@ async def _apply_note(amd: Dict[str, Any], actor: Dict[str, Any]) -> List[Dict[s
     # ditolak diam-diam dan surat lahir tanpa jejak.
     from services import doc_refs_service as _refs
     _rt = "credit_note"
-    await _refs.safe_link((_rt, note_doc["id"]), ("sales_order", order["id"]),
-                          "corrects", note=amd["reason_label"])
-    await _refs.safe_link((_rt, note_doc["id"]), ("doc_amendment", amd["id"]),
-                          "issued_by", note=amd["reason_label"])
+    for n in nota:
+        await _refs.safe_link((_rt, n["id"]), ("sales_order", order["id"]), "corrects", note=amd["reason_label"])
+        await _refs.safe_link((_rt, n["id"]), ("doc_amendment", amd["id"]), "issued_by", note=amd["reason_label"])
     await _refs.safe_link(("doc_amendment", amd["id"]), ("sales_order", order["id"]),
                           "amends", note=amd["reason_label"])
     await ksr.susulkan(order["id"], actor)   # returnya dibatalkan selagi penerapan ini terhenti
-    return [{"rel": "issued", "doc_type": kind, "doc_id": note_doc["id"],
-             "doc_number": number, "note": f"{rupiah(gross)}"}]
+    return [{"rel": "issued", "doc_type": n["kind"], "doc_id": n["id"], "doc_number": n["number"],
+             "note": rupiah(n["gross_amount"])} for n in nota]
+
+
+async def _terbit_nota(amd: Dict[str, Any], order: Dict[str, Any], bagian: Dict[str, Any], jenis: str, actor: Dict[str, Any],
+                       dikecualikan: List[Dict[str, Any]]) -> Dict[str, Any]:
+    from services import credit_note_service as cns
+    gross, ppn = round(abs(bagian["gross"]), 2), round(abs(bagian["ppn"]), 2)
+    if jenis == "credit_note":   # PERIKSA sebelum nomor diambil (409 tanpa nota baru)
+        await cns.assert_cap(order, gross)
+    barang = {r["product_id"] for r in bagian.get("rincian") or []}
+    return await cns.issue(
+        kind=jenis, source="amendment", order=order, net=round(gross - ppn, 2), ppn=ppn, actor=actor,
+        number=await next_doc_number("credit_notes", "number", "CN-" if jenis == "credit_note" else "DN-",
+                                     entity_id=order.get("entity_id") or None),
+        lines=[{"product_id": c.get("product_id"), "product_name": c.get("product_name"),
+                "field": c.get("field"), "label": c.get("label"), "from": c.get("from"), "to": c.get("to")}
+               for c in amd.get("changes") or [] if not c.get("product_id") or not barang or c["product_id"] in barang],
+        refs={"amendment_id": amd["id"], "amendment_number": amd["number"], "reason_code": amd["reason_code"],
+              "reason_label": amd["reason_label"], "note": amd.get("note", "")},
+        extra={"created_by": actor.get("name", ""), "direction": "decrease" if jenis == "credit_note" else "increase",
+               **({"porsi_diakui": bagian["porsi"], "retur_dikecualikan": dikecualikan} if "porsi" in bagian else {}),
+               **({"rincian": bagian["rincian"]} if bagian.get("rincian") else {})})
 
 
 async def _close_approval_notice(amd_id: str, outcome: str, actor: Dict[str, Any]) -> None:

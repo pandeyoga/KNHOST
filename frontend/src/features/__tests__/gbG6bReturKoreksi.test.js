@@ -120,6 +120,7 @@ test.each([["resolved", "Putusan dituntaskan"], ["pending_review", "Bisa diputus
     escalation: { status: "resolving", reason: "kurang", escalated_at: "2026-12-25T00:00:00Z", resolving_at: "2026-12-25T01:00:00Z" } }] }));
   mockPost.mockResolvedValue({ data: { id: "t1", escalation: { status } } });
   await mount(<EscalationManagement user={{}} />);
+  await klik("escalated-task-t1");   // G7-L3 — rincian kendala ada di jendela baris
   expect(teks("escalation-hanging-t1")).toContain("diteruskan sendiri dalam 10 menit");
   await klik("reopen-task-t1");
   expect(notifySuccess).toHaveBeenLastCalledWith(judul, expect.any(String));

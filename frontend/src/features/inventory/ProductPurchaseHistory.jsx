@@ -5,12 +5,14 @@
  * Sumber: GET /api/products/{id}/purchase-history
  */
 import { useEffect, useState } from "react";
-import { PackageSearch, ChevronDown, ChevronRight, FileText } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import DetailPopup from "../../components/DetailPopup";
+import ErrorNotice from "../../components/ErrorNotice";
+import LoadingLine from "../../components/LoadingLine";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
 import { formatDate, formatQty, formatCurrency } from "../../utils/formatters";
 
-// FIX-8 (B3b INP-15 · G-OUT-01) — tanggal lewat formatter tunggal WIB (dulu zona perangkat).
-const fmtDate = (s) => formatDate(s);
 function rp(v) {
   const n = Number(v || 0);
   return n ? formatCurrency(n) : "—";   // 23 Okt — dulu tanpa batas desimal
@@ -40,104 +42,42 @@ export default function ProductPurchaseHistory({ productId, ownerEntityId }) {
     return () => { alive = false; };
   }, [productId, ownerEntityId]);
 
-  if (loading) return <div className="px-3 py-2 text-[11px] text-[#9A9BA3]" data-testid="pph-loading">Memuat kartu asal…</div>;
-  if (err) return <div className="px-3 py-2 text-[11px] text-[#C0392B]" data-testid="pph-error">{err}</div>;
+  if (loading) return <LoadingLine testId="pph-loading" text="Memuat riwayat pembelian…" />;
+  if (err) return <ErrorNotice message={err} testId="pph-error" />;
   if (!data) return null;
 
-  const events = data.events || [];
   const s = data.summary || {};
-
   return (
-    <div className="mt-3 pt-3 border-t border-[#EFE6F6]" data-testid={`product-purchase-history-${productId}`}>
-      <div className="flex items-center gap-2 mb-2">
-        <PackageSearch size={13} className="text-[#6B219A]" />
-        <span className="text-[11px] font-bold uppercase tracking-wide text-[#6B219A]">Kartu Asal / Riwayat Pembelian</span>
-      </div>
-
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-2">
-        <Mini label="Total Diterima" value={formatQty(s.total_received)} />
-        <Mini label="Sisa" value={formatQty(s.total_remaining)} />
-        <Mini label="Event Beli" value={s.event_count ?? 0} />
-        <Mini label="Supplier" value={s.supplier_count ?? 0} />
-      </div>
-
-      {events.length === 0 ? (
-        <p className="text-[11px] text-[#9A9BA3]" data-testid="pph-empty">Belum ada riwayat penerimaan untuk produk ini.</p>
-      ) : (
-        <div className="overflow-x-auto rounded-md border border-[#EFF0F2] bg-white">
-          <table className="w-full text-[11px]">
-            <thead>
-              <tr className="bg-[#FBFAFD] text-left text-[#8E8E93]">
-                <th className="px-2 py-1.5 font-semibold">Tanggal</th>
-                <th className="px-2 py-1.5 font-semibold">Supplier</th>
-                <th className="px-2 py-1.5 font-semibold">PO</th>
-                <th className="px-2 py-1.5 font-semibold">No. Faktur</th>
-                <th className="px-2 py-1.5 font-semibold">Lot</th>
-                <th className="px-2 py-1.5 font-semibold text-right">Qty</th>
-                <th className="px-2 py-1.5 font-semibold text-right">Sisa</th>
-                <th className="px-2 py-1.5 font-semibold text-right">Harga</th>
-                <th className="px-2 py-1.5 font-semibold text-center">Roll</th>
-              </tr>
-            </thead>
-            <tbody>
-              {events.map((e, idx) => (
-                <>
-                  <tr
-                    key={idx}
-                    data-testid={`pph-event-${idx}`}
-                    className="border-t border-[#F1F1F4] cursor-pointer hover:bg-[#FBFAFD]"
-                    onClick={() => setOpen(open === idx ? null : idx)}
-                  >
-                    <td className="px-2 py-1.5 whitespace-nowrap">{fmtDate(e.date)}</td>
-                    <td className="px-2 py-1.5">{e.supplier_name || "—"}</td>
-                    <td className="px-2 py-1.5 font-mono text-[#0058CC]">{e.po_number || "—"}</td>
-                    <td className="px-2 py-1.5">
-                      {e.supplier_invoice_no
-                        ? <span className="inline-flex items-center gap-1 text-[#1B7F4B]"><FileText size={11} />{e.supplier_invoice_no}</span>
-                        : <span className="text-[#B0B0B8]">belum ditagih</span>}
-                    </td>
-                    <td className="px-2 py-1.5 font-mono">{e.lot || "—"}</td>
-                    <td className="px-2 py-1.5 text-right tabular-nums font-semibold">{formatQty(e.qty_received)}</td>
-                    <td className="px-2 py-1.5 text-right tabular-nums">{formatQty(e.qty_remaining)}</td>
-                    <td className="px-2 py-1.5 text-right tabular-nums">{rp(e.avg_unit_cost)}</td>
-                    <td className="px-2 py-1.5 text-center">
-                      <span className="inline-flex items-center gap-0.5">
-                        {open === idx ? <ChevronDown size={12} /> : <ChevronRight size={12} />}{e.roll_count}
-                      </span>
-                    </td>
-                  </tr>
-                  {open === idx && (
-                    <tr key={`${idx}-rolls`} className="bg-[#FBFAFD]">
-                      <td colSpan={9} className="px-3 py-2">
-                        <div className="flex flex-wrap gap-1.5" data-testid={`pph-rolls-${idx}`}>
-                          {(e.rolls || []).map((r) => (
-                            <span key={r.roll_id}
-                              className="inline-flex items-center gap-1 rounded border border-[#E4D4F0] bg-white px-1.5 py-0.5 text-[10px]">
-                              <span className="font-mono text-[#6B219A]">{r.roll_no || "tanpa nomor"}</span>
-                              <span className="text-[#8E8E93]">· {formatQty(r.qty_remaining)}/{formatQty(r.qty_received)}</span>
-                              {r.grade && <span className="text-[#8E8E93]">· {r.grade}</span>}
-                              <span className={`ml-0.5 rounded px-1 ${r.status === "available" ? "bg-[#E7F6EE] text-[#1B7F4B]" : "bg-[#F0F0F2] text-[#8E8E93]"}`}>{r.status}</span>
-                            </span>
-                          ))}
-                        </div>
-                      </td>
-                    </tr>
-                  )}
-                </>
-              ))}
-            </tbody>
-          </table>
-        </div>
+    <section data-testid={`product-purchase-history-${productId}`} className="border-t border-kn-divider pt-4">
+      <h4 className="mb-1 text-fs-14 font-bold">Riwayat pembelian</h4>
+      <p className="mb-2 text-fs-13 text-kn-text-2">
+        Diterima {formatQty(s.total_received)}, tersisa {formatQty(s.total_remaining)}, dari {s.event_count ?? 0} penerimaan dan {s.supplier_count ?? 0} pemasok.
+      </p>
+      <ResponsiveTable testId="pph" rows={data.events || []} rowKey={(e, i) => i} rowTestId={(e, i) => `pph-event-${i}`}
+        empty="Belum ada riwayat penerimaan untuk barang ini." onRowClick={setOpen}
+        columns={[
+          { key: "date", header: "Tanggal", mobile: "subtitle", render: (e) => formatDate(e.date) },
+          { key: "supplier_name", header: "Pemasok", mobile: "title", lebar: 200 },
+          { key: "po_number", header: "PO" },
+          { key: "supplier_invoice_no", header: "Faktur", render: (e) => e.supplier_invoice_no || <span className="text-kn-text-2">Belum ditagih</span> },
+          { key: "lot", header: "Lot" },
+          { key: "qty_received", header: "Diterima", align: "right", mobile: "amount", render: (e) => formatQty(e.qty_received) },
+          { key: "qty_remaining", header: "Sisa", align: "right", render: (e) => formatQty(e.qty_remaining) },
+          { key: "avg_unit_cost", header: "Harga", align: "right", render: (e) => rp(e.avg_unit_cost) },
+          { key: "roll_count", header: "Roll", align: "right" },
+        ]} />
+      {open && (
+        <DetailPopup open onClose={() => setOpen(null)} testId="pph-rolls" maxWidth="max-w-xl"
+          title={open.po_number || "Penerimaan"} subtitle={[open.supplier_name, formatDate(open.date), open.lot && `lot ${open.lot}`].filter(Boolean).join(" · ")}>
+          <ResponsiveTable testId="pph-roll" rows={open.rolls || []} rowKey="roll_id" empty="Tidak ada roll." columns={[
+            { key: "roll_no", header: "Roll", mobile: "title", render: (r) => r.roll_no || "Tanpa nomor" },
+            { key: "grade", header: "Grade" },
+            { key: "qty_received", header: "Diterima", align: "right", render: (r) => formatQty(r.qty_received) },
+            { key: "qty_remaining", header: "Sisa", align: "right", mobile: "amount", render: (r) => formatQty(r.qty_remaining) },
+            { key: "status", header: "Status", mobile: "badge", render: (r) => <StatusBadge domain="roll" status={r.status} /> },
+          ]} />
+        </DetailPopup>
       )}
-    </div>
-  );
-}
-
-function Mini({ label, value }) {
-  return (
-    <div className="bg-white border border-[#EFF0F2] rounded-md px-2 py-1.5">
-      <p className="text-[9px] font-bold uppercase text-[#8E8E93]">{label}</p>
-      <p className="tabular-nums text-[13px] font-semibold text-[#3C3C43]">{value}</p>
-    </div>
+    </section>
   );
 }

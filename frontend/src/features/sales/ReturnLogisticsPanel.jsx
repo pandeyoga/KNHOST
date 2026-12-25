@@ -30,7 +30,7 @@ export default function ReturnLogisticsPanel({ ret, onChanged }) {
   }, [ret.id, ret.status]);
   if (!ctx) return (
     <Panel icon={Truck} title="Biaya logistik retur" testId="return-logistics-panel">
-      <p className={`text-[11.5px] ${msg ? "font-semibold text-[#A8221A]" : "text-[#6B6B73]"}`}>{msg || "Memuat biaya logistik…"}</p>
+      <p className={`text-fs-12 ${msg ? "font-semibold text-kn-danger-text" : "text-kn-text-2"}`}>{msg || "Memuat biaya logistik…"}</p>
     </Panel>
   );
   const save = async () => {
@@ -55,9 +55,9 @@ export default function ReturnLogisticsPanel({ ret, onChanged }) {
   };
   return (
     <Panel icon={Truck} title="Biaya logistik retur" testId="return-logistics-panel"
-      right={lc.costs?.length > 0 && <span className="text-[11px] tabular-nums text-[#6B6B73]" data-testid="logistics-totals">pelanggan {formatCurrency(lc.customer_total)} · perusahaan {formatCurrency(lc.company_total)}</span>}>
+      right={lc.costs?.length > 0 && <span className="text-fs-12 tabular-nums text-kn-text-2" data-testid="logistics-totals">pelanggan {formatCurrency(lc.customer_total)} · perusahaan {formatCurrency(lc.company_total)}</span>}>
       <div className="space-y-2 text-xs">
-      <p className="text-[11px] text-[#6B6B73]">{qc2 ? "Ongkir retur ini dicatat di kiriman ke Rancamalang (menu Kiriman Retur)." : <>Dicatat saat awal pengiriman. Ongkir ditanggung KN langsung dijurnal; akun pembayaran dipilih Finance. Ongkir armada KN yang dibayar pelanggan ditagih terpisah.</>}</p>
+      <p className="text-fs-12 text-kn-text-2">{qc2 ? "Ongkir retur ini dicatat di kiriman ke Rancamalang (menu Kiriman Retur)." : <>Dicatat saat awal pengiriman. Ongkir ditanggung KN langsung dijurnal; akun pembayaran dipilih Finance. Ongkir armada KN yang dibayar pelanggan ditagih terpisah.</>}</p>
       {lc.dibatalkan && <p className="notice-bar" data-testid="logistics-dibatalkan">Ongkir retur ini sudah dibatalkan: {lc.dibatalkan.alasan}</p>}
       {lc.tinjau && (
         <div className="notice-bar warning flex flex-wrap items-center justify-between gap-2" data-testid="logistics-tinjau"><span>{lc.tinjau}</span>
@@ -65,9 +65,9 @@ export default function ReturnLogisticsPanel({ ret, onChanged }) {
       {Object.entries(ctx.types).map(([t, label]) => f[t] && (!qc2 || f[t].filled) && (
         <LogisticsCostRow key={t} type={t} label={label} v={f[t]} ctx={ctx} locked={locked}
           onChange={(nv) => setF({ ...f, [t]: { ...nv, filled: true } })} />))}
-      <div className="flex flex-wrap items-center gap-2 border-t border-[#F2F3F5] pt-2.5">
+      <div className="flex flex-wrap items-center gap-2 border-t border-kn-divider pt-2.5">
         {!locked && <button type="button" data-testid="logistics-save" onClick={save} className="secondary-button text-xs">Simpan biaya logistik</button>}
-        {msg && <span className="text-[11.5px] text-[#3C3C43]" data-testid="logistics-msg">{msg}</span>}
+        {msg && <span className="text-fs-12 text-kn-neutral" data-testid="logistics-msg">{msg}</span>}
       </div>
       </div>
     </Panel>

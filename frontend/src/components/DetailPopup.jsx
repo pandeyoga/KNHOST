@@ -22,26 +22,27 @@ export default function DetailPopup({
       style={{ zIndex: z }}
       data-testid={`${testId}-overlay`} {...overlayDismiss(onClose)}>
       <div role="dialog" aria-modal="true" aria-label={title} data-testid={testId}
-        className={`kn-modal-card kn-sheet my-auto w-full ${maxWidth}`}
+        className={`kn-modal-card kn-sheet my-auto flex max-h-[calc(100dvh-2rem)] w-full flex-col ${maxWidth}`}
         onClick={(e) => e.stopPropagation()}>
-        <div className="kn-modal-head sticky top-0 z-10">
-          <div className="min-w-0">
+        <div className="kn-modal-head z-10 shrink-0 max-sm:flex-wrap">
+          <div className="min-w-0 max-sm:flex-1">
             <h3 className="kn-modal-title flex flex-wrap items-center gap-2" data-testid={`${testId}-title`}>
               <span className="min-w-0 truncate max-sm:whitespace-normal">{title}</span>{badges}
             </h3>
             {subtitle && <p className="kn-modal-subtitle">{subtitle}</p>}
           </div>
-          {/* `actions` = tombol dokumen di kepala jendela (Cetak, Bagikan, satu tombol utama); tombol tutup selalu paling kanan. */}
-          <div className="flex shrink-0 items-center gap-2">
-            {actions}
+          {/* `actions` = tombol dokumen di kepala jendela (Cetak, Bagikan, satu tombol utama); tombol tutup selalu paling kanan.
+              Di HP tombolnya turun ke baris kedua, supaya judul dan nama pelanggan tidak terjepit. */}
+          <div className="flex shrink-0 items-center gap-2 max-sm:contents">
+            {actions && <div className="flex items-center gap-2 max-sm:order-last max-sm:w-full max-sm:flex-wrap">{actions}</div>}
             <button type="button" className="icon-button btn-sm" aria-label="Tutup" title="Tutup (Esc)"
               data-testid={`${testId}-close`} onClick={onClose}><X size={16} /></button>
           </div>
         </div>
-        <div className={`kn-sheet-body ${footer ? "max-h-[calc(100dvh-12rem)]" : "max-h-[calc(100dvh-9rem)]"} overflow-y-auto px-[18px] py-4`} data-testid={`${testId}-body`}>
+        <div className="kn-sheet-body min-h-0 flex-1 overflow-y-auto px-[18px] py-4" data-testid={`${testId}-body`}>
           {children}
         </div>
-        {footer && <div className="kn-modal-foot sticky bottom-0"><div className="kn-modal-actions">{footer}</div></div>}
+        {footer && <div className="kn-modal-foot shrink-0"><div className="kn-modal-actions">{footer}</div></div>}
       </div>
     </div>,
     document.body

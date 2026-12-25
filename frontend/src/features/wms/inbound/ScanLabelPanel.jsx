@@ -132,26 +132,26 @@ export default function ScanLabelPanel({ task, onTaskUpdated, onEscalate }) {
   return (
     <div data-testid="scan-label-panel" className="space-y-2.5">
       {/* Ringkasan diharapkan vs di-scan */}
-      <div className="grid grid-cols-3 gap-2 rounded-lg border border-[#E5F0FF] bg-[#F5F9FF] p-2 text-[10.5px]">
+      <div className="grid grid-cols-3 gap-2 rounded-lg border border-kn-divider bg-kn-action-soft p-2 text-fs-12">
         <div>
-          <p className="font-semibold uppercase text-[#6B6B73]">Diharapkan</p>
-          <p data-testid="scan-label-expected" className="text-[12px] font-bold text-[#1C1C1E]">
+          <p className="font-semibold text-kn-text-2">Diharapkan</p>
+          <p data-testid="scan-label-expected" className="text-fs-12 font-bold text-kn-text">
             {task.expected_rolls ? `${task.expected_rolls} roll · ` : ""}{formatQty(task.expected_qty)} {task.unit}
           </p>
         </div>
         <div>
-          <p className="font-semibold uppercase text-[#6B6B73]">Di-scan</p>
-          <p data-testid="scan-label-scanned" className="text-[12px] font-bold text-[#0058CC]">
+          <p className="font-semibold text-kn-text-2">Di-scan</p>
+          <p data-testid="scan-label-scanned" className="text-fs-12 font-bold text-kn-action">
             {rolls.length} roll · {formatQty(sumTask)} {task.unit}
           </p>
         </div>
         <div>
-          <p className="font-semibold uppercase text-[#6B6B73]">Status</p>
-          <p className="text-[11px] font-semibold">
-            {unconfirmed > 0 && <span className="text-amber-700">{unconfirmed} belum dikonfirmasi</span>}
-            {flagged > 0 && <span className="ml-1 text-red-700">· {flagged} selisih &gt;{meta.tolerance_pct}%</span>}
-            {unconfirmed === 0 && flagged === 0 && rolls.length > 0 && <span className="text-emerald-700">semua dikonfirmasi</span>}
-            {rolls.length === 0 && <span className="text-[#8E8E93]">belum ada scan</span>}
+          <p className="font-semibold text-kn-text-2">Status</p>
+          <p className="text-fs-12 font-semibold">
+            {unconfirmed > 0 && <span className="text-kn-warning-text">{unconfirmed} belum dikonfirmasi</span>}
+            {flagged > 0 && <span className="ml-1 text-kn-danger-text">· {flagged} selisih &gt;{meta.tolerance_pct}%</span>}
+            {unconfirmed === 0 && flagged === 0 && rolls.length > 0 && <span className="text-kn-success-text">semua dikonfirmasi</span>}
+            {rolls.length === 0 && <span className="text-kn-text-2">belum ada scan</span>}
           </p>
         </div>
       </div>
@@ -161,35 +161,35 @@ export default function ScanLabelPanel({ task, onTaskUpdated, onEscalate }) {
           {/* Input scanner HID + kamera */}
           <div className="flex items-stretch gap-2">
             <div className="relative flex-1">
-              <ScanLine size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#0058CC]" />
+              <ScanLine size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-kn-action" />
               <input ref={inputRef} autoFocus value={raw} onChange={(e) => setRaw(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); submitRaw(raw); } }}
                 data-testid="scan-label-input" disabled={busy}
                 placeholder="Arahkan scanner ke label supplier (GS1 / QR / teks) lalu Enter…"
-                className="w-full rounded-lg border-2 border-[#0058CC]/40 bg-white py-2 pl-8 pr-3 font-mono text-[12px] focus:border-[#0058CC] focus:outline-none" />
+                className="field w-full font-mono" />
             </div>
             <button type="button" onClick={() => submitRaw(raw)} disabled={busy || !raw.trim()}
               data-testid="scan-label-submit"
-              className="rounded-lg bg-[#0058CC] px-3 text-[11.5px] font-semibold text-white disabled:opacity-40">
+              className="primary-button btn-sm">
               Scan
             </button>
             <button type="button" onClick={cameraActive ? stopCamera : startCamera}
               data-testid="scan-label-camera-toggle"
-              className={`flex items-center gap-1 rounded-lg px-2.5 text-[11px] font-medium ${cameraActive ? "bg-red-500 text-white" : "border border-[#007AFF]/30 bg-[#F5F7FF] text-[#007AFF]"}`}>
+              className={`flex items-center gap-1 rounded-lg px-2.5 text-fs-12 font-medium ${cameraActive ? "bg-kn-danger text-white" : "border border-kn-action bg-kn-action-soft text-kn-action"}`}>
               {cameraActive ? <><CameraOff size={12} /> Stop</> : <><Camera size={12} /> Kamera</>}
             </button>
           </div>
-          <video id="scan-label-video" className={`w-full rounded-lg border border-[#007AFF]/30 ${cameraActive ? "block" : "hidden"}`} style={{ maxHeight: 180 }} />
+          <video id="scan-label-video" className={`w-full rounded-lg border border-kn-action ${cameraActive ? "block" : "hidden"}`} style={{ maxHeight: 180 }} />
 
           <div className="flex items-center justify-between">
             <button type="button" onClick={() => setShowManual(true)} data-testid="scan-label-unreadable-btn"
-              className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-[10.5px] font-semibold text-amber-800 hover:bg-amber-100">
+              className="secondary-button btn-sm">
               <FileQuestion size={12} /> Label tidak terbaca
             </button>
-            <span className="text-[10px] text-[#8E8E93]">
+            <span className="text-fs-12 text-kn-text-2">
               Supplier: {meta.supplier_name || task.supplier_name || "-"} · toleransi selisih {meta.tolerance_pct}%
               {(meta.item_label_patterns || []).length > 0 && (
-                <span data-testid="scan-label-item-patterns" className="ml-1 rounded border border-[#CFE3FF] bg-[#F0F6FF] px-1 py-0.5 font-semibold text-[#0058CC]">
+                <span data-testid="scan-label-item-patterns" className="ml-1 rounded border border-kn-divider bg-kn-action-soft px-1 py-0.5 font-semibold text-kn-action">
                   pola barang: {meta.item_label_patterns.map((p) => `${p.supplier_sku} (${p.format})`).join(", ")}
                 </span>
               )}
@@ -201,7 +201,7 @@ export default function ScanLabelPanel({ task, onTaskUpdated, onEscalate }) {
       {/* Galat scan — layar merah */}
       {err && (
         <div data-testid="scan-label-error" role="alert"
-          className="rounded-lg border border-red-300 bg-red-50 p-2.5 text-[11px] text-red-800">
+          className="rounded-lg border border-kn-divider bg-kn-danger-soft p-2.5 text-fs-12 text-kn-danger-text">
           <div className="flex items-start gap-2">
             <ShieldAlert size={14} className="mt-0.5 shrink-0" />
             <div className="min-w-0 flex-1">
@@ -210,16 +210,16 @@ export default function ScanLabelPanel({ task, onTaskUpdated, onEscalate }) {
               <div className="mt-1.5 flex gap-2">
                 {["UNMAPPED", "NOT_IN_TASK", "OVER_PO"].includes(err.code) && onEscalate && (
                   <button type="button" onClick={onEscalate} data-testid="scan-label-escalate-btn"
-                    className="inline-flex items-center gap-1 rounded-md bg-orange-500 px-2 py-1 text-[10.5px] font-semibold text-white">
+                    className="primary-button btn-sm">
                     <AlertTriangle size={11} /> Eskalasi ke purchasing
                   </button>
                 )}
                 {["UNDECODABLE", "NO_ROLL_NO", "NO_QTY"].includes(err.code) && (
                   <button type="button" onClick={() => setShowManual(true)} data-testid="scan-label-error-manual-btn"
-                    className="rounded-md bg-amber-500 px-2 py-1 text-[10.5px] font-semibold text-white">Isi dari label fisik</button>
+                    className="primary-button btn-sm">Isi dari label fisik</button>
                 )}
                 <button type="button" onClick={() => setErr(null)} data-testid="scan-label-error-dismiss"
-                  className="rounded-md border border-red-300 px-2 py-1 text-[10.5px] font-semibold">Tutup</button>
+                  className="secondary-button btn-sm">Tutup</button>
               </div>
             </div>
           </div>
@@ -227,33 +227,33 @@ export default function ScanLabelPanel({ task, onTaskUpdated, onEscalate }) {
       )}
 
       {/* Daftar roll hasil scan */}
-      <div className="overflow-hidden rounded-lg border border-[#EFF0F2]">
-        <div className="flex items-center justify-between bg-[#FAFBFC] px-2.5 py-1.5">
-          <span className="text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]">Roll hasil scan ({rolls.length})</span>
+      <div className="overflow-hidden rounded-lg border border-kn-divider">
+        <div className="flex items-center justify-between bg-kn-neutral-soft px-2.5 py-1.5">
+          <span className="text-fs-12 font-bold text-kn-text-2">Roll hasil scan ({rolls.length})</span>
           <div className="flex items-center gap-1.5">
             {!closed && untagged.length > 0 && (
               <button type="button" onClick={tagAll} disabled={busy} data-testid="scan-label-tag-all"
-                className="inline-flex items-center gap-1 rounded-md bg-[#1B7F4B] px-2 py-0.5 text-[10px] font-semibold text-white disabled:opacity-50">
+                className="primary-button btn-sm">
                 <Radio size={10} /> Tag RFID {untagged.length} roll
               </button>
             )}
-            <span className="text-[9.5px] text-[#8E8E93]">hanya kolom aktual & grade yang bisa diubah</span>
+            <span className="text-fs-12 text-kn-text-2">hanya kolom aktual & grade yang bisa diubah</span>
           </div>
         </div>
         {rolls.length > 0 && (
-          <div className="border-b border-[#EFF0F2] px-2.5 pb-1.5">
+          <div className="border-b border-kn-divider px-2.5 pb-1.5">
             <RollLabelActions rolls={labelRolls} ctx={{ product_name: meta.product_name || task.product_name, po_number: task.po_number, warehouse_id: task.warehouse_id }}
               source={`inbound_scan:${task.id}`} testPrefix="scan-label-print" compact />
             {/* Paket B — label RFID 70 × 22 roll penerimaan ini, urutan pindai; "Tag RFID N roll" (EPC tanpa chip) tetap */}
             <div className="mt-1 flex flex-wrap items-center gap-1.5"><PrintRfidButton source={`grn:${task.id}`} testId="scan-label-print-rfid"
-              className="btn-secondary !px-2 !py-1 !text-[10.5px]" title="Cetak label RFID — penerimaan" />
+              className="secondary-button btn-sm" title="Cetak label RFID penerimaan" />
               <CetakUlangButton source={`grn:${task.id}`} testId="scan-label-cetak-ulang" ikon={11} /></div>
           </div>
         )}
         {rolls.length === 0 ? (
-          <p className="py-6 text-center text-[11px] text-[#8E8E93]">Belum ada roll. Scan label supplier untuk mulai.</p>
+          <p className="py-6 text-center text-fs-12 text-kn-text-2">Belum ada roll. Scan label supplier untuk mulai.</p>
         ) : (
-          <div className="divide-y divide-[#EFF0F2]">
+          <div className="divide-y divide-kn-divider">
             {rolls.map((r) => (
               <ScannedRollRow key={r.id} roll={r} taskUnit={task.unit} bins={meta.bins || []}
                 tolerance={meta.tolerance_pct} readOnly={closed} highlight={lastOk?.id === r.id}

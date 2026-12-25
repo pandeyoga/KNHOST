@@ -39,7 +39,7 @@ export default function PositionMap({ positions = [], height = 220 }) {
   useEffect(() => () => { if (mapRef.current) { mapRef.current.remove(); mapRef.current = null; } }, []);
 
   if (pts.length === 0) {
-    return <p className="text-[10.5px] text-[#9A9BA3]" data-testid="logistics-map-empty">Belum ada posisi ber-GPS. Sopir dapat menekan "Ambil GPS" saat mencatat posisi.</p>;
+    return <p className="text-fs-12 text-kn-text-2" data-testid="logistics-map-empty">Belum ada posisi ber-GPS. Sopir dapat menekan "Ambil GPS" saat mencatat posisi.</p>;
   }
-  return <div ref={ref} data-testid="logistics-map" className="w-full rounded-md overflow-hidden border border-[#E1E4EA]" style={{ height }} />;
+  return <div ref={ref} data-testid="logistics-map" className="w-full rounded-md overflow-hidden border border-kn-divider" style={{ height }} />;
 }

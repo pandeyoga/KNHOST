@@ -270,13 +270,13 @@ describe("Barang Keluar (OutboundView › OutboundScanInterface)", () => {
     const host = await mount(<OutboundView user={{ name: "Gita", permissions: {} }} />);
     await klik(q(host, "outbound-task-o1"));
 
-    await ketik(q(host, "outbound-roll-code"), "R-1");
+    await ketik(q(document.body, "outbound-roll-code"), "R-1");
     await kirim(["outbound"]);
     await maju(600);
     expect(panggilan("/api/outbound/tasks")).toHaveLength(2);
-    expect(q(host, "outbound-roll-code").value).toBe("R-1");   // isian operator tidak tersentuh muat ulang diam
-    await enter(q(host, "outbound-roll-code"));
-    expect(q(host, "outbound-roll-info")).not.toBeNull();
+    expect(q(document.body, "outbound-roll-code").value).toBe("R-1");   // isian operator tidak tersentuh muat ulang diam
+    await enter(q(document.body, "outbound-roll-code"));
+    expect(q(document.body, "outbound-roll-info")).not.toBeNull();
 
     const lama = ditunda();
     tunda = lama;                                   // muat ulang diam berikutnya membaca SEBELUM ambil, jawabannya tertahan
@@ -284,7 +284,7 @@ describe("Barang Keluar (OutboundView › OutboundScanInterface)", () => {
     await maju(600);
     expect(panggilan("/api/outbound/tasks")).toHaveLength(3);
     picked = 30;
-    await klik(q(host, `scan-task-o1`));            // POST scan-pick → server: picked 30
+    await klik(q(document.body, "scan-task-o1"));            // POST scan-pick → server: picked 30
     await act(async () => { lama.lepas({ data: [o1(0)], headers: {} }); });
     await flush();
     expect(q(host, "outbound-task-o1").textContent).toMatch(/30\/100/);
@@ -311,7 +311,7 @@ describe("Barang Keluar (OutboundView › OutboundScanInterface)", () => {
     expect(adaPemuat(host)).toBeNull();
     await act(async () => { tunda.lepas({ data: [tugas("o1")], headers: {} }); });
     await flush();
-    expect(segar(q(host, "outbound-task-o1").parentElement)).toBe(true);
+    expect(segar(q(host, "outbound-task-o1"))).toBe(true);
   });
 
   test("muat ulang diam yang berhasil tidak menghapus galat aksi yang sedang dibaca (cari roll gagal)", async () => {
@@ -321,19 +321,19 @@ describe("Barang Keluar (OutboundView › OutboundScanInterface)", () => {
     });
     const host = await mount(<OutboundView user={{ name: "Gita", permissions: {} }} />);
     await klik(q(host, "outbound-task-o1"));
-    const kode = q(host, "outbound-roll-code");
+    const kode = q(document.body, "outbound-roll-code");
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(kode, "R-404");
       kode.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await act(async () => { kode.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
     await flush();
-    expect(q(host, "outbound-scan-error").textContent).toMatch(/R-404/);
+    expect(q(document.body, "outbound-scan-error").textContent).toMatch(/R-404/);
 
     await kirim(["outbound"]);
     await maju(600);
     expect(panggilan("/api/outbound/tasks")).toHaveLength(2);
-    expect(q(host, "outbound-scan-error").textContent).toMatch(/R-404/);
+    expect(q(document.body, "outbound-scan-error").textContent).toMatch(/R-404/);
   });
 
   test("sinyal wms (SO dikonfirmasi → tugas keluar) juga memuat ulang", async () => {
@@ -499,7 +499,7 @@ describe("Pendaftaran awal gedung (InitialRegistration)", () => {
     });
     const host = await mount(<InitialRegistration warehouses={[]} />);
     await klik(q(host, "reg-session-cc_1"));
-    expect(q(host, "reg-rack-k1").textContent).toMatch(/3/);
+    expect(q(document, "reg-rack-k1").textContent).toMatch(/3/);
     expect(panggilan("/api/registration/sessions/cc_1")).toHaveLength(1);
 
     lines = 7;
@@ -510,8 +510,8 @@ describe("Pendaftaran awal gedung (InitialRegistration)", () => {
     await kirim(["handheld", "cycle-count", "inventory"], ["cc_1"]);
     await maju(600);
     expect(panggilan("/api/registration/sessions/cc_1")).toHaveLength(2);
-    expect(q(host, "reg-detail")).not.toBeNull();
-    expect(q(host, "reg-rack-k1").textContent).toMatch(/7/);
+    expect(q(document, "reg-detail")).not.toBeNull();
+    expect(q(document, "reg-rack-k1").textContent).toMatch(/7/);
     expect(panggilan("/api/registration/sessions")).toHaveLength(1);   // daftar tidak ikut sinyal handheld
   });
 });

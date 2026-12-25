@@ -18,7 +18,8 @@
  *        · `testId` (bilah; bawaan testid tab = `${testId}-${key}`) · `tabTestId(key)` · `ariaLabel` · `className`.
  * `count` 0 tidak ditampilkan kecuali `showZero: true` pada tab itu.
  */
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
+import useTabTerlihat from "../hooks/useTabTerlihat";
 
 export default function PageTabs({
   tabs = [], value, onChange, testId, tabTestId, ariaLabel = "Tab halaman", className = "",
@@ -27,18 +28,7 @@ export default function PageTabs({
   const visible = (tabs || []).filter((t) => t && !t.hidden);
   const activeIdx = visible.findIndex((t) => t.key === value);
 
-  // Tab aktif selalu terlihat di bilah yang bergulir (HP). Sengaja TIDAK memakai scrollIntoView supaya
-  // halaman tidak ikut melompat secara vertikal.
-  useEffect(() => {
-    const bar = barRef.current;
-    if (!bar || bar.scrollWidth <= bar.clientWidth) return;
-    const el = bar.querySelector('[aria-selected="true"]');
-    if (!el) return;
-    const left = el.offsetLeft;
-    const right = left + el.offsetWidth;
-    if (left < bar.scrollLeft) bar.scrollLeft = Math.max(0, left - 8);
-    else if (right > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = right - bar.clientWidth + 8;
-  }, [value]);
+  useTabTerlihat(barRef, '[aria-selected="true"]', value, visible.length);
 
   if (visible.length === 0) return null;
 

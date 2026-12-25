@@ -84,7 +84,7 @@ function App() {
     configFocus, clearConfigFocus, traceAnchor, clearTraceAnchor, rndFocus, clearRndFocus,
     caseFocus, clearCaseFocus, logisticsFocus, clearLogisticsFocus,
   } = useDeepLinks({
-    setActiveNavId, setActiveView, setSidebarOpen, ready: Boolean(user),
+    setActiveNavId, setActiveView, setSidebarOpen, ready: Boolean(user), onPindah: () => hp.keBersama(),
     role: user?.role,   // fase 3 · P2 — openConfig → layar Pengaturan domain yang boleh dibuka peran ini
     // FB-02 — dari Logistik → detail Pesanan (reuse jalur focusDoc EPIC6).
     onOpenOrder: (orderId) => openDocument({ view: "orders", nav_id: "sales-orders", focus_type: "sales_order", focus_id: orderId }),
@@ -191,7 +191,7 @@ function App() {
   });
   // Klasifikasi view (SSOT di navigationConfig): coming-soon & halaman landing role.
   const isComingSoon = isComingSoonView(activeView);
-  const showHomeWidgets = isHomeView(activeView) && activeView !== "reports";   // G7-L7 — Analitik memuat angka ini di layarnya sendiri
+  const showHomeWidgets = isHomeView(activeView) && !["reports", "sales"].includes(activeView);   // G7 — Analitik memuat angka ini di layarnya sendiri; POS langsung memilih pelanggan
 
   const nav = navGroups; // passed to new Sidebar (groups prop)
   // Poin 11 — highlight sidebar SELALU turunan dari activeView (cegah desync saat navigasi non-sidebar).

@@ -17,7 +17,7 @@ export default function LabelPreview({ layout, testId = "label-preview", maxWidt
   return (
     <figure className="space-y-1" data-testid={testId}>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Pratinjau label ${layout.width_mm} × ${layout.height_mm} mm`}
-        style={{ width: "100%", maxWidth, background: "#fff", border: "1px solid #D1D1D6", borderRadius: 6 }}>
+        className="w-full rounded border border-kn-divider" style={{ maxWidth }}>
         <rect x="0" y="0" width={W} height={H} fill="#fff" />
         <g transform={`translate(${ox},${oy})`}>
           {(layout.elements || []).map((e, i) => (e.type === "qr" ? (
@@ -38,14 +38,14 @@ export default function LabelPreview({ layout, testId = "label-preview", maxWidt
           )))}
         </g>
       </svg>
-      <figcaption className="text-[10.5px] text-[#6B6B73]" data-testid={`${testId}-caption`}>
+      <figcaption className="text-fs-12 text-kn-text-2" data-testid={`${testId}-caption`}>
         {layout.width_mm} × {layout.height_mm} mm · {layout.dpi} dpi = {W} × {H} dot
-        {layout.rfid ? " · menulis EPC ke chip" : " · tanpa tulis chip"}
-        {layout.epc_display ? ` · EPC ${layout.epc_display}` : ""}
+        {layout.rfid ? ", kode tag ditulis ke chip" : ", tanpa tulis chip"}
+        {layout.epc_display ? `, kode tag ${layout.epc_display}` : ""}
       </figcaption>
       {(layout.warnings || []).length > 0 && (
-        <ul className="text-[10.5px] text-[#8C4A00]" data-testid={`${testId}-warnings`}>
-          {layout.warnings.map((w) => <li key={w}>⚠ {w}</li>)}
+        <ul className="text-fs-12 text-kn-warning-text" data-testid={`${testId}-warnings`}>
+          {layout.warnings.map((w) => <li key={w}>{w}</li>)}
         </ul>
       )}
     </figure>

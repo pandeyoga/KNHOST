@@ -304,26 +304,10 @@ async def _cn_figures(ret: Dict[str, Any], items: List[Dict] = None, post_stock:
     PK-32 (FX-12) — harga per baris dan rasio PPN dari NILAI EFEKTIF pesanan (`amendment_service.effective_order`:
     baris asal + koreksi nota yang sudah terbit), bukan harga asal. `fig["order"]` tetap dokumen pesanan apa adanya
     (sisa tagihan, metode bayar)."""
-    from services.amendment_service import effective_order
+    from services import harga_berlaku as hb   # G6-C — harga yang sama dengan perkiraan di layar dan pesanan pengganti
     raw_order = await db.sales_orders.find_one({"id": ret["order_id"]}, {"_id": 0}) or {}
-    order = await effective_order(raw_order) if raw_order else {}
-    price_by_pid: Dict[str, float] = {}
-    lines_by_pid: Dict[str, List[List[float]]] = {}  # CX-11 — [qty_dasar, harga neto] per BARIS SO
-    for it in order.get("items", []):
-        # KN-B23 — harga NETO per unit (line_total ÷ qty) supaya diskon tidak ikut
-        # dikembalikan ke pelanggan; jatuh ke `price` bruto hanya bila line_total tak ada.
-        _q = float(it.get("base_quantity") or it.get("quantity", 0) or 0)   # KN-B22 — per satuan DASAR
-        _oq = float(it.get("quantity", 0) or 0)
-        _lt = it.get("line_total")
-        if _lt is not None and _q > 0:
-            _net = float(_lt or 0) / _q
-        else:
-            _net = float(it.get("price", it.get("unit_price", 0)) or 0)
-            if _q > 0 and _oq > 0 and abs(_q - _oq) > 1e-9:
-                _net = _net * _oq / _q   # harga per unit pesanan → per satuan dasar
-        _hdr = float(order.get("order_discount_percent", 0) or 0) if isinstance(order, dict) else 0.0
-        price_by_pid[it.get("product_id")] = round(_net * (1 - _hdr / 100.0), 4) if _hdr > 0 else _net
-        lines_by_pid.setdefault(it.get("product_id"), []).append([_q, price_by_pid[it.get("product_id")]])
+    order = await hb.pesanan_berlaku(raw_order)
+    lines_by_pid = hb.baris_berlaku(order)   # CX-11 — [qty_dasar, harga neto] per BARIS SO
     # CX-11 — qty yang sudah dikreditkan (CN lain atas order ini) mengonsumsi baris SO lebih dulu (FIFO).
     async for cn in db.credit_notes.find({"order_id": ret["order_id"], "status": {"$ne": "void"}},
                                          {"_id": 0, "lines": 1}):
@@ -347,8 +331,7 @@ async def _cn_figures(ret: Dict[str, Any], items: List[Dict] = None, post_stock:
             line_net = round(_consume_lines(lines_by_pid[pid], qty), 2)
             unit_price = round(line_net / qty, 4)
         else:
-            unit_price = price_by_pid.get(pid, 0.0)
-            line_net = round(qty * unit_price, 2)
+            unit_price = line_net = 0.0   # barang di luar pesanan asal tidak punya harga
         net += line_net
         # COGS reversal hanya bila barang benar-benar masuk stok (post_stock) & kondisi bukan rusak.
         if post_stock and item.get("condition", "ok") != "damaged":
@@ -364,11 +347,7 @@ async def _cn_figures(ret: Dict[str, Any], items: List[Dict] = None, post_stock:
     net = round(net, 2)
     cogs = round(cogs, 2)
     ppn_rate = float(order.get("ppn_rate", 0) or 0)
-    # F-10 — pakai RASIO PPN efektif dari order asal (dukung DPP Nilai Lain 11/12;
-    # sekaligus fix bug lama net × ppn_rate tanpa /100)
-    order_ppn = float(order.get("ppn_amount", 0) or 0)
-    order_net = round(float(order.get("grand_total", 0) or 0) - order_ppn, 2)
-    eff_frac = (order_ppn / order_net) if (order_ppn > 0 and order_net > 0) else 0.0
+    eff_frac = hb.rasio_ppn(order)
     has_ppn = eff_frac > 0 and net > 0
     ppn = round(net * eff_frac, 2) if has_ppn else 0.0
     gross = round(net + ppn, 2)
@@ -402,9 +381,8 @@ async def _source_bill_split(ret: Dict[str, Any], order: Dict[str, Any], settlem
         from services.return_policy_service import return_assumptions
         bill_first = bool((await return_assumptions(ret.get("entity_id", ""))).get("bill_first", True))
     if (settlement in ("ar", "nego") or bill_first) and gross > 0 and order:
-        from services.customer_service import _order_grand_total   # PK-32 — nilai tagihan (+ tagihan tambahan)
-        open_amt = round(_order_grand_total(order) - sum(float(p.get("amount") or 0) for p in order.get("payments") or []), 2)
-        return True, round(min(gross, max(open_amt, 0.0)), 2)
+        from services.credit_note_service import outstanding_terkirim   # barang yang belum dikirim belum menjadi tagihan
+        return True, round(min(gross, await outstanding_terkirim(order)), 2)
     return False, 0.0
 
 
@@ -2178,6 +2156,11 @@ async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Di
     # Idempotent: sudah dibatalkan/di-reversal.
     if ret.get("reversed") or status == st.CANCELLED:
         return ret
+    from services.return_replacement_service import pengganti_hidup
+    ganti = await pengganti_hidup(ret)
+    if ganti:
+        raise ValueError(f"Retur ini sudah punya pesanan pengganti {ganti.get('number') or ''}. Batalkan pesanan itu dulu, "
+                         "baru returnya bisa dibalik.")
     if any(e.get("status") == "done" for e in ret.get("settlements") or []):   # UAT 23 Okt — penyelesaian per roll
         return await _rrs.reverse_all(ret, actor, reason)
     if status not in st.SETTLED_STATES:
@@ -2270,6 +2253,7 @@ async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Di
         {"return_id": return_id, "status": {"$ne": "void"}},
         {"$set": {"status": "void", "reversed": True, "reversed_at": now,
                   "reversal_reason": reason, "updated_at": now}}, aktor=actor, catatan=reason)
+    await gl_service.seimbangkan_uang_muka(ret["order_id"])   # G6-C — piutang yang terbuka lagi ditutup uang muka yang ada
 
     # f) Retur → cancelled + metadata reversal (append-only).
     st.assert_transition(status, st.CANCELLED)
@@ -2439,6 +2423,9 @@ async def reject_return(return_id: str, rejected_by: str, reason: str) -> Dict[s
     now = now_iso()
     # CAS juga pada `settlement_seq` dan kunci saga penyelesaian: Finance yang mulai memproses uang di sela pembacaan
     # dan tulisan ini membuat penolakan kalah (dibaca ulang → 409 di atas), bukan menolak retur yang uangnya berjalan.
+    from services import niat as _niat
+    from services import return_intake_service as _intake
+    n = await _intake.mulai_tolak(ret, None, rejected_by, f"Retur {ret.get('number', '')} ditolak: {reason}", now)
     ret = await _srt.transition(return_id, ret["status"], st.REJECTED, actor_name=rejected_by, note=reason,
                                 action="reject", set_fields={"outcome": st.OUTCOME_REJECT, "rejected_by": rejected_by,
                                                              "rejected_at": now, "reject_reason": reason},
@@ -2446,6 +2433,7 @@ async def reject_return(return_id: str, rejected_by: str, reason: str) -> Dict[s
                                               "saga_lock.action": {"$nin": list(AKSI_UANG)}},
                                 flow=flow)
     if not ret:
+        await _niat.tutup(n, batal=True)
         cur = await db.sales_returns.find_one({"id": return_id}, {"_id": 0}) or {}
         assert_belum_ada_uang(cur)
         if (cur.get("saga_lock") or {}).get("action") in AKSI_UANG:   # gaya lama: belum ada barisnya di `settlements`
@@ -2453,13 +2441,9 @@ async def reject_return(return_id: str, rejected_by: str, reason: str) -> Dict[s
         raise ValueError("Retur baru saja berubah oleh pengguna lain — muat ulang lalu ulangi.")
     # FIX-6 (D5) — retur DITOLAK sebelum settle: roll karantina retur hasil pindai diterima dibalik (roll utuh kembali
     # "di pelanggan", potongan dihapus) — barangnya bukan stok perusahaan.
-    from services import return_intake_service as _intake
-    rev = await _intake.reverse(ret, None, rejected_by, f"Retur {ret.get('number', '')} ditolak: {reason}")
+    rev = await _intake.tuntaskan_tolak(n, ret)
     if rev.get("reversed"):
         ret["_intake_reversed"] = rev
-    from services import return_qc2_flow as _qc2   # RQC-T3 — barang yang dipegang KN menunggu dikembalikan
-    if _qc2.is_qc2(ret):
-        ret["goods_stage"] = await _qc2.refresh_goods_stage(return_id)
     return ret
 
 

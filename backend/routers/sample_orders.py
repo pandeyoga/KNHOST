@@ -202,7 +202,7 @@ async def sample_desk(request: Request, entity_id: str = None) -> Dict[str, Any]
 @router.post("/sample-orders/{order_id}/approve-payment")
 async def approve_payment(order_id: str, payload: NoteIn, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "sample_order", "approve_payment")   # PR-T2 — gerbang nama peran dicabut
-    from services.kunci_pesanan import kunci_pesanan
+    from services.pesanan_tuntas import kunci_pesanan
     await _load(order_id, request)
     async with kunci_pesanan(order_id, "setujui bayar sample"):
         order = await _load(order_id, request)   # dibaca ulang di dalam kunci: putusan lewat pintu lain ikut terlihat
@@ -267,10 +267,11 @@ async def resubmit_payment(order_id: str, payload: NoteIn, request: Request) -> 
     actor = await require_permission(request, "sample_order", "approve_payment")
     from routers.so_approvals import _persist_pending
     from services import atomic_claim as _saga
-    from services.kunci_pesanan import kunci_pesanan
+    from services.pesanan_tuntas import kunci_pesanan
     await _load(order_id, request)
     async with kunci_pesanan(order_id, "ajukan lagi bayar sample"):
         order = await _load(order_id, request)
+        sales_ownership.assert_may_open(order, actor)     # pagar pemilik yang sama dengan rincian & batal
         mati = so_approvals.closed_order_message(order)
         lama = so_approvals.entri_bayar_sampel(order)
         if mati or not lama or lama.get("status") != "rejected":

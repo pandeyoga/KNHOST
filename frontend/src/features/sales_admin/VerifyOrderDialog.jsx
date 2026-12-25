@@ -17,6 +17,8 @@ import {
   AlertTriangle, CheckCircle2, ClipboardCheck, ExternalLink, Info, XCircle,
 } from "lucide-react";
 import { apiErrorText } from "../../utils/apiError";
+import Button from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
 import FormModal from "../../components/FormModal";
 import OrderPreviewCard from "./OrderPreviewCard";
 import { releaseMessage, reviewRelease, verificationPreview } from "./workDeskApi";
@@ -61,47 +63,35 @@ export default function VerifyOrderDialog({
 
   const footer = (
     <div className="flex items-center justify-end gap-2">
-      <button type="button" className="secondary-button" data-testid="verify-cancel" onClick={onClose}
-              disabled={busy}>
-        {bisa ? "Batal" : "Tutup"}
-      </button>
+      <Button testId="verify-cancel" onClick={onClose} disabled={busy}>{bisa ? "Batal" : "Tutup"}</Button>
       {(bisa || !sudah) && (
-        <button type="button" data-testid="verify-submit" className="primary-button"
-                disabled={busy || loading || !bisa}
+        <Button jenis="utama" testId="verify-submit" sibuk={busy} disabled={loading || !bisa}
                 title={!data?.verifiable
                   ? "Pesanan ini sudah dilepas ke gudang / ditutup."
                   : gaps.length > 0
-                    ? `Lengkapi dulu: ${gaps.join(" · ")}`
+                    ? `Lengkapi dulu: ${gaps.join(", ")}`
                     : ""}
                 onClick={submit}>
-          {busy ? "Memproses…" : hold ? "Periksa & tahan" : "Periksa & lepas ke gudang"}
-        </button>
+          {hold ? "Periksa & tahan" : "Periksa & lepas ke gudang"}
+        </Button>
       )}
     </div>
   );
 
   return (
     <FormModal open onClose={onClose} size="xl" icon={ClipboardCheck} testId="verify-dialog"
-      title={`Periksa & lepas ke gudang · ${orderNumber}`}
-      subtitle={<>
-        {customerName} · cocokkan data pesanan (kiri) dengan daftar periksa (kanan). Harga khusus & nilai
-        tetap diputus manajer — bila masih menunggu, pesanan dilepas <b>otomatis</b> sesudah ACC.
-      </>}
+      title={`Periksa & lepas ke gudang ${orderNumber}`}
+      subtitle={<>{customerName}. Bila masih menunggu keputusan manajer, pesanan dilepas otomatis sesudah disetujui.</>}
       busy={busy} error={actionError || error} footer={footer}>
       {onOpenFull && (
         <div className="flex justify-end">
-          <button type="button" data-testid="verify-open-full" onClick={onOpenFull}
-                  className="link-button btn-sm inline-flex shrink-0 items-center gap-1">
-            <ExternalLink size={11} /> Buka Pesanan Lengkap
-          </button>
+          <Button jenis="teks" icon={ExternalLink} testId="verify-open-full" onClick={onOpenFull}>Buka pesanan lengkap</Button>
         </div>
       )}
         {loading ? (
-          <div className="py-10 text-center text-fs-12 text-kn-text-2" data-testid="verify-loading">
-            Memuat data pesanan & daftar periksa…
-          </div>
+          <EmptyState kind="loading" what="data pesanan" testId="verify-loading" />
         ) : (
-          <div className="mt-3 grid items-start gap-3 lg:grid-cols-[1.15fr_1fr]">
+          <div className="mt-3 grid grid-cols-1 items-start gap-3 lg:grid-cols-[1.15fr_1fr]">
             {/* ── KIRI: data pesanan yang sedang diperiksa ── */}
             <OrderPreviewCard preview={data?.order_preview} testPrefix="verify-preview" />
 
@@ -125,13 +115,13 @@ export default function VerifyOrderDialog({
                 <div data-testid="verify-gaps"
                      className="rounded-lg border border-kn-danger-soft bg-kn-danger-soft px-3 py-2">
                   <p className="text-fs-12 font-semibold text-kn-danger-text">
-                    Belum bisa diverifikasi — lengkapi dulu:
+                    Belum bisa diperiksa, lengkapi dulu:
                   </p>
                   <ul className="mt-0.5 list-disc pl-4 text-fs-12 text-kn-danger-text">
                     {gaps.map((g) => <li key={g}>{g}</li>)}
                   </ul>
                   <p className="mt-1 text-fs-12 text-kn-danger-text">
-                    Perbaiki lewat “Buka Pesanan Lengkap”, lalu buka dialog ini lagi.
+                    Perbaiki lewat "Buka pesanan lengkap", lalu buka lagi jendela ini.
                   </p>
                 </div>
               )}
@@ -140,18 +130,14 @@ export default function VerifyOrderDialog({
                 <div data-testid="verify-warnings"
                      className="rounded-lg border border-kn-warning-soft bg-kn-warning-soft px-3 py-2">
                   <p className="text-fs-12 font-semibold text-kn-warning-text">
-                    Boleh diverifikasi, tapi catat ini: {warnings.join(" · ")}
+                    Boleh dilepas, tetapi perhatikan: {warnings.join(", ")}
                   </p>
                 </div>
               )}
 
               <div className="divide-y divide-kn-divider rounded-lg border border-kn-divider"
                    data-testid="verify-checklist">
-                <div className="bg-kn-neutral-soft px-3 py-1.5">
-                  <p className="text-fs-12 font-semibold text-kn-text-2">
-                    Daftar Periksa
-                  </p>
-                </div>
+                <h3 className="bg-kn-neutral-soft px-3 py-2 text-fs-14 font-semibold">Daftar periksa</h3>
                 {checks.map((c) => <CheckRow key={c.id} check={c} />)}
                 {checks.length === 0 && (
                   <p className="px-3 py-6 text-center text-fs-12 text-kn-text-2">
@@ -163,13 +149,12 @@ export default function VerifyOrderDialog({
               {!sudah && (
                 <textarea data-testid="verify-note" className="field" rows={2}
                   value={note} onChange={(e) => setNote(e.target.value)}
-                  placeholder="Catatan pemeriksaan (opsional) — mis. alamat dikonfirmasi lewat telepon" />
+                  placeholder="Catatan pemeriksaan (boleh kosong), misalnya alamat sudah dikonfirmasi lewat telepon" />
               )}
               {bisa && (
-                <label data-testid="verify-hold" className="flex items-start gap-2 rounded-lg border border-kn-divider px-3 py-2 text-fs-12">
-                  <input type="checkbox" className="mt-0.5" checked={hold} onChange={(e) => setHold(e.target.checked)} />
-                  <span><b>Tahan dulu</b> — sudah diperiksa, tetapi jangan dilepas ke gudang sekarang (mis. pelanggan minta
-                    kirim ditunda). Lepas nanti dari antrean "Ditahan".</span>
+                <label data-testid="verify-hold" className="flex min-h-11 items-start gap-2 rounded-lg border border-kn-divider px-3 py-2 text-fs-14">
+                  <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0" checked={hold} onChange={(e) => setHold(e.target.checked)} />
+                  <span><b>Tahan dulu.</b> Sudah diperiksa, tetapi belum dilepas ke gudang. Lepas nanti dari antrean "Ditahan".</span>
                 </label>
               )}
             </div>
@@ -190,7 +175,7 @@ function CheckRow({ check }) {
       <Icon size={14} className="mt-0.5 shrink-0" style={{ color }} />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-1.5">
-          <p className="text-fs-12 font-semibold text-kn-text">{check.label}</p>
+          <p className="text-fs-14 font-semibold text-kn-text">{check.label}</p>
           {!blocking && (
             <span className="rounded-full border border-kn-divider bg-kn-neutral-soft px-1.5 py-0.5 text-fs-12 font-medium text-kn-text-2"
                   data-testid={`verify-nonblocking-${check.id}`}>

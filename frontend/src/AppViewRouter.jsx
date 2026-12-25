@@ -6,7 +6,6 @@
 // utama tidak lagi memuat SELURUH view sekaligus (dulu main.js ~3.0 MB). Hanya chunk
 // view aktif yang di-fetch saat dibutuhkan. Semua render dibungkus <Suspense> tunggal.
 import { Suspense, useEffect, useState } from "react";
-import { can } from "./config/roles";   // INV-ROLE-01 — wewenang dari izin, bukan literal peran
 import { Loader2 } from "lucide-react";
 import HubTabs from "./components/HubTabs";
 import PengaturanCari from "./features/settings/cari/PengaturanCari";
@@ -24,7 +23,7 @@ import { DocPreviewHost } from "./features/documents/preview/DocPreviewModal";
 import { configDeepLinkTarget } from "./hooks/useDeepLinks";
 
 // ── Lazy views (dipisah per chunk) — daftar di ./appViewImports.js (fase 3 · P1, batas 500 baris) ──
-import { SalesPortal, PriceApprovals, OrdersView, CrmView, CustomerMovementView, OperationsView, QcHubView, InspectionsView,
+import { SalesPortal, PriceApprovals, OrdersView, CrmView, LeadsPipeline, OmnichannelInteractions, CustomerMovementView, OperationsView, QcHubView, InspectionsView,
   AdminView, IntegrationsAuditView, CostingView, ARAgingView, BankAccountsView,
   BankReconciliationView, FinanceCasesView, FixedAssetsView, ProductionView, SchedulerView, ChartOfAccounts,
   GeneralLedger, GroupConsolidationView, FinancialStatementsView, ClosingView, PeriodUnlockView,
@@ -32,7 +31,7 @@ import { SalesPortal, PriceApprovals, OrdersView, CrmView, CustomerMovementView,
   TaxCenterView, ManagerDashboard, SalesHome, AdminHome, ManagerHome, ReturnDeskSummaryCard,
   PurchaseOrderManagement, BlanketPOView, InventoryStatusBoard, StockBucketsView, LotsView,
   InterCompanyTransfers, EscalationManagement, TaxInvoices, TaxOutputRecon, SalesReturns, ReturnManifestsTab, ReturnClaimsTab, ReturnPoliciesView, SpecialOrders,
-  SamplePriceMaster, PricelistView, CustomerPricelistView, CatalogWorkspace, ColorLibraryView,
+  PricelistView, CustomerPricelistView, CatalogWorkspace, ColorLibraryView,
   DomainRegistryView, UomConversionView, ApprovalInbox, MyApprovalsView, SalesAdminDesk, FinanceDesk,
   AmendmentCenterView, ApprovalRulesSettings, EntityMastersView, MakloonClaimRecapView, MakloonWipView, BarangBsView, MakloonYieldRulesView, MakloonEstimateView, DasborPenjualan, PenjualanSayaView, EtalaseView, EkatalogView, KotakKerjaView, ClientDatasetImportView,
   GradeMasterView, EntitiesAccessView, WarehouseMasterView, SettingsHub, SuppliersView, MakloonsView,
@@ -328,7 +327,7 @@ export default function AppViewRouter(props) {
       {activeView === "return-policies" && <ReturnPoliciesView currentUser={user} selectedEntity={selectedEntity} entities={entities} />}
       {activeView === "amendments" && <AmendmentCenterView currentUser={user} selectedEntity={selectedEntity} {...focusDocProps} />}
       {activeView === "special-orders" && <SpecialOrders currentUser={user} focusDoc={focusDoc?.focus_type === "special_order" ? focusDoc : null} onClearFocus={() => setFocusDoc(null)} />}
-      {activeView === "pricelist" && <><PricelistView entities={entities} selectedEntity={selectedEntity} currentUser={user} /><div className="mt-4"><SamplePriceMaster canEdit={can(user?.permissions || {}, "product", "update")} /></div></>}
+      {activeView === "pricelist" && <PricelistView entities={entities} selectedEntity={selectedEntity} currentUser={user} />}
       {/* F1b — Daftar Harga per Pelanggan: harga langganan (pelanggan → PT → umum) */}
       {activeView === "cs-price-list" && (
         <CustomerPricelistView entities={entities} selectedEntity={selectedEntity} currentUser={user}
@@ -339,6 +338,8 @@ export default function AppViewRouter(props) {
       {activeView === "domain-registry" && <DomainRegistryView />}
       {activeView === "uom-conversions" && <UomConversionView user={user} />}
       {activeView === "customers-crm" && <CrmView currentUser={user} selectedEntity={selectedEntity} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} />}
+      {activeView === "crm-leads" && <LeadsPipeline currentUser={user} selectedEntity={selectedEntity} />}
+      {activeView === "crm-interactions" && <OmnichannelInteractions currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "approval-inbox" && <ApprovalInbox currentUser={user} onNavigate={(navId, view, tab, opts) => onNavSelect(navId, view, tab, opts)} onOpenDocument={openDocument} />}
       {/* Fase 3 · P8 (D-06) — `my-approvals` = alias ke tab Matriks divisi; rute cadangan = panel yang sama. */}
       {activeView === "my-approvals" && <MyApprovalsView currentUser={user} selectedEntity={selectedEntity} onNavigate={(view) => onNavSelect(APPROVAL_HUB_OF[view] || view, view)} />}

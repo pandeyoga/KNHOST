@@ -7,7 +7,7 @@ import { apiErrorText } from "../../../utils/apiError";
 import { MANIFEST_MODES } from "./qc2Labels";
 
 const QC_ROLES = ["inspection", "return"];
-const LBL = "block text-[10.5px] font-semibold uppercase tracking-wide text-[#6B6B73]";
+const LBL = "block text-fs-12 font-semibold text-kn-text-2";
 
 export default function ReturnManifestCreate({ busy, error, onSubmit, formId = "krt-create-form" }) {
   const [warehouses, setWarehouses] = useState([]);
@@ -52,7 +52,7 @@ export default function ReturnManifestCreate({ busy, error, onSubmit, formId = "
         <label className={LBL}>Kendaraan<input data-testid="krt-vehicle" className="field mt-1" value={f.vehicle} onChange={(e) => set({ vehicle: e.target.value })} /></label>
       </>)}
       <label className={`${LBL} sm:col-span-2`}>Catatan<input data-testid="krt-note" className="field mt-1" value={f.note} onChange={(e) => set({ note: e.target.value })} placeholder="opsional" /></label>
-      {(loadErr || error) && <p className="text-[11.5px] text-[#A8221A] sm:col-span-2" role="alert" data-testid="krt-create-error">{error || loadErr}</p>}
+      {(loadErr || error) && <p className="text-fs-12 text-kn-danger-text sm:col-span-2" role="alert" data-testid="krt-create-error">{error || loadErr}</p>}
       <div className="sm:col-span-2">
         <button type="submit" className="primary-button" disabled={!valid || busy} data-testid="krt-create-submit">Buat kiriman</button>
       </div>

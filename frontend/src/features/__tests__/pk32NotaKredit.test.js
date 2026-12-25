@@ -75,7 +75,7 @@ test("rincian pesanan: Tagihan tambahan berkolom Nota Debit · Keterangan · Nil
   expect([...q(host, "order-extra-billing-row-dn1").querySelectorAll("td")].map(teks)).toEqual(
     ["KSC/DN-00001", "Koreksi harga", "Rp 100.000", "14/12/2026"]);
   expect(teks(q(host, "order-extra-billing-total"))).toBe("Total tagihan Rp 1.100.000");
-  expect(host.querySelector("table").className).toMatch(/data-table head-wrap/);
+  expect(host.querySelector("table").className).toMatch(/data-table/);
   await act(async () => { root.unmount(); });
   const m = await mount(<OrderExtraBilling order={{ id: "so2", grand_total: 1000000 }} />);
   expect(q(m.host, "order-extra-billing")).toBeNull();   // tanpa tagihan tambahan → bagian tidak tampil

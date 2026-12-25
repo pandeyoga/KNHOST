@@ -51,10 +51,14 @@ import TaxIssueDialog from "./TaxIssueDialog";
  * G7-L5 — satu baris teks per faktur; klik baris = jendela rincian (barang, aturan pajak, pembeli, dokumen). Sembilan ikon per
  * baris jadi satu tombol + menu (`RowMenu`). Halaman, pencarian, dan jumlah per status dari server. Pencocokan PPN keluaran
  * (`TaxOutputRecon`) punya tab sendiri di hub Pajak.
+ *
+ * G6-B — faktur terbit yang harga pesanannya dikoreksi sesudahnya bertanda "Perlu diganti" (`perlu_diganti` dari server) beserta
+ * selisih PPN-nya: di samping status, di pilihan saringan, dan di rincian. Tombol barisnya langsung Terbitkan pengganti.
  */
 const FILTERS = [
   { id: "all", label: "Semua status" },
   { id: "draf", label: "Draf" },
+  { id: "perlu_diganti", label: "Perlu diganti" },
   { id: "normal", label: "Normal" },
   { id: "pengganti", label: "Pengganti" },
   { id: "diganti", label: "Diganti" },
@@ -70,6 +74,21 @@ const KURANG_LABEL = { identitas_pajak: "Identitas pajak (NPWP/NIK) belum diisi"
 const ID_LABEL = { npwp: "NPWP", nik: "NIK" };
 
 const StatusFaktur = ({ status }) => <StatusBadge domain="tax_invoice" status={status} testId="fkt-status" />;
+
+/** G6-B — selisih PPN bertanda antara nilai pesanan sekarang dan faktur yang sudah terbit. */
+const selisihPpn = (t) => `PPN ${Number(t.selisih_ppn) > 0 ? "kurang" : "lebih"} ${formatCurrency(Math.abs(Number(t.selisih_ppn) || 0))}`;
+
+/** Status di daftar: "Perlu diganti" menggantikan Normal/Pengganti selama nilainya belum sama. */
+function StatusBaris({ fkt }) {
+  const t = fkt.perlu_diganti;
+  if (!t) return <StatusFaktur status={fkt.status} />;
+  return (
+    <span className="inline-flex flex-col items-start gap-0.5" data-testid={`fkt-ganti-${fkt.id}`}>
+      <StatusBadge tone="warning" label="Perlu diganti" testId="fkt-status" title={`Seharusnya PPN ${formatCurrency(t.ppn_seharusnya)}`} />
+      <span className="whitespace-nowrap text-fs-12 text-kn-warning-text">{selisihPpn(t)}</span>
+    </span>
+  );
+}
 
 /** Data pajak pembeli belum lengkap — teks oranye di samping nama; membuka kartu pelanggan (lengkapi di sana). */
 function DataKurang({ fkt, onOpen, ringkas = false }) {
@@ -102,6 +121,7 @@ const CSV_FAKTUR = [
   { key: "number", header: "Nomor" }, { key: "status", header: "Status" }, { key: "nsfp", header: "NSFP" },
   { key: "faktur_date", header: "Tanggal faktur", type: "date" }, { key: "order_number", header: "Pesanan" },
   { key: "customer_name", header: "Pembeli" }, { header: "NPWP/NIK", get: (f) => buyerId(f) },
+  { header: "Perlu diganti, selisih PPN", type: "num", get: (f) => f.perlu_diganti?.selisih_ppn ?? "" },
   { header: "DPP", type: "num", get: (f) => docDpp(f) }, { key: "ppn_amount", header: "PPN", type: "num" },
   { key: "grand_total", header: "Total", type: "num" },
 ];
@@ -167,7 +187,8 @@ export default function TaxInvoices({ currentUser = {}, focusDoc, onClearFocus }
   const daftar = usePagedList("/tax-invoices", { params, search, pageSize: 20 });
   const load = daftar.refresh;
   const counts = daftar.raw?.counts || {};
-  const semua = Object.values(counts).reduce((n, x) => n + Number(x || 0), 0);
+  // "Perlu diganti" bukan status dokumen: fakturnya sudah terhitung di Normal atau Pengganti.
+  const semua = Object.entries(counts).reduce((n, [k, x]) => n + (k === "perlu_diganti" ? 0 : Number(x || 0)), 0);
   // Rincian yang sedang terbuka mengikuti data terbaru sesudah aksi (NSFP terisi, status berganti).
   useEffect(() => {
     setDetail((d) => (d ? daftar.items.find((x) => x.id === d.id) || d : d));
@@ -231,21 +252,23 @@ export default function TaxInvoices({ currentUser = {}, focusDoc, onClearFocus }
     const draf = f.status === "draf";
     const aktif = !["batal", "diganti", "draf"].includes(f.status) && !f.replaced_by_id;
     const buka = (type) => () => openModal(type, f);
+    const ganti = aktif && !isRetur(f) && canReplace && { key: "replace", label: "Terbitkan pengganti", labelBaris: "Ganti faktur", icon: Copy, onClick: buka("replace") };
     return [
+      f.perlu_diganti && ganti,
       draf && canIssue && { key: "issue", label: "Terbitkan", icon: Send, onClick: buka("issue") },
       !draf && f.status !== "batal" && canSetNsfp && { key: "nsfp", label: f.nsfp ? "Ubah NSFP" : "Isi NSFP", icon: Hash, onClick: buka("nsfp") },
-      aktif && !isRetur(f) && canReplace && { key: "replace", label: "Terbitkan pengganti", icon: Copy, onClick: buka("replace") },
+      !f.perlu_diganti && ganti,
       draf && canCancel && { key: "discard", label: "Buang draf", icon: Trash2, bahaya: true, onClick: buka("discard") },
       !draf && f.status !== "batal" && canCancel && { key: "cancel", label: "Batalkan faktur", icon: Ban, bahaya: true, onClick: buka("cancel") },
     ].filter(Boolean).map((a) => ({ ...a, testId: `fkt-${a.key}-${f.id}` }));
   };
-  // Tombol di baris hanya untuk pekerjaan yang menunggu: terbitkan draf atau isi NSFP yang masih kosong.
+  // Tombol di baris hanya untuk pekerjaan yang menunggu: ganti faktur yang nilainya berubah, terbitkan draf, isi NSFP kosong.
   const aksiBaris = (f) => {
     const semuaAksi = aksiFaktur(f);
-    const utama = semuaAksi[0] && (semuaAksi[0].key === "issue" || (semuaAksi[0].key === "nsfp" && !f.nsfp)) ? semuaAksi[0] : null;
+    const utama = semuaAksi[0] && (["issue", "replace"].includes(semuaAksi[0].key) || (semuaAksi[0].key === "nsfp" && !f.nsfp)) ? semuaAksi[0] : null;
     return (
       <>
-        {utama && <Button kecil onClick={utama.onClick} testId={utama.testId}>{utama.label}</Button>}
+        {utama && <Button kecil onClick={utama.onClick} testId={utama.testId}>{utama.labelBaris || utama.label}</Button>}
         <RowMenu label={`Aksi lain ${f.number}`} testId={`fkt-menu-${f.id}`} items={[
           { key: "detail", label: "Lihat rincian", icon: Eye, onClick: () => setDetail(f), testId: `fkt-detail-${f.id}` },
           ...semuaAksi.filter((a) => a !== utama),
@@ -257,16 +280,16 @@ export default function TaxInvoices({ currentUser = {}, focusDoc, onClearFocus }
 
   const columns = [
     { key: "number", header: "Nomor", mobile: "subtitle", render: (f) => <b className="text-kn-action">{f.number}</b> },
-    { key: "customer_name", header: "Pembeli", mobile: "title", lebar: 230,
+    { key: "customer_name", header: "Pembeli", mobile: "title", lebar: 170,
       render: (f) => <span className="flex min-w-0 items-center gap-1.5"><span className="min-w-0 truncate" title={f.customer_name}>{f.customer_name || "—"}</span><DataKurang fkt={f} onOpen={openCustomer} ringkas /></span> },
-    { key: "source", header: "Sumber", priority: 2, lebar: 190, render: (f) => <SumberFaktur fkt={f} perms={perms} /> },
+    { key: "source", header: "Sumber", priority: 2, lebar: 150, render: (f) => <SumberFaktur fkt={f} perms={perms} /> },
     { key: "nsfp", header: "NSFP", priority: 1,
       render: (f) => <span data-testid={`fkt-nsfp-text-${f.id}`} className={f.nsfp ? "tabular-nums" : "text-kn-warning-text"}>{f.nsfp || "Belum diisi"}</span> },
     // Keputusan pemilik K-03 (26 Okt) — DPP = harga sebelum PPN; DPP nilai lain (11/12) dibaca di rincian faktur.
     { key: "dpp", header: "DPP (Rp)", align: "right", priority: 3, render: (f) => <span data-testid={`fkt-dpp-${f.id}`}>{angkaRp(docDpp(f))}</span> },
     { key: "ppn", header: "PPN (Rp)", align: "right", priority: 4, render: (f) => <span data-testid={`fkt-ppn-${f.id}`}>{angkaRp(f.ppn_amount)}</span> },
     { key: "total", header: "Total (Rp)", align: "right", mobile: "amount", render: (f) => <b data-testid={`fkt-total-${f.id}`}>{angkaRp(f.grand_total)}</b> },
-    { key: "status", header: "Status", mobile: "badge", render: (f) => <StatusFaktur status={f.status} /> },
+    { key: "status", header: "Status", mobile: "badge", render: (f) => <StatusBaris fkt={f} /> },
   ];
   const disaring = Boolean(search || filter !== "all");
   const bersihkan = () => { setSearch(""); setFilter("all"); };
@@ -285,7 +308,7 @@ export default function TaxInvoices({ currentUser = {}, focusDoc, onClearFocus }
         <FilterSelect testId="fkt-filter" ariaLabel="Saring status faktur" value={filter} onChange={setFilter}
           options={FILTERS.map((f) => ({ key: f.id, label: f.label, count: daftar.raw ? (f.id === "all" ? semua : counts[f.id] || 0) : undefined }))} />
       </ListToolbar>
-      <ResponsiveTable testId="fkt-table" columns={columns} rows={daftar.items} loading={daftar.loading} error={daftar.error}
+      <ResponsiveTable testId="fkt-table" stickyActions columns={columns} rows={daftar.items} loading={daftar.loading} error={daftar.error}
         onRetry={load} filtered={disaring} onReset={bersihkan} what={benda} onRowClick={setDetail} activeKey={detail?.id}
         rowTestId={(f) => `fkt-row-${f.id}`} actions={aksiBaris}
         empty={filter === "draf" && !search ? "Tidak ada draf faktur." : disaring ? `Tidak ada ${benda} yang cocok.` : (
@@ -297,7 +320,7 @@ export default function TaxInvoices({ currentUser = {}, focusDoc, onClearFocus }
 
       <DetailPopup open={Boolean(detail)} onClose={() => setDetail(null)} testId="fkt-detail"
         title={detail?.number || ""} subtitle={[detail?.customer_name, detail?.order_number].filter(Boolean).join(" · ")}
-        badges={detail && <StatusFaktur status={detail.status} />}
+        badges={detail && <><StatusFaktur status={detail.status} />{detail.perlu_diganti && <StatusBadge tone="warning" label="Perlu diganti" />}</>}
         footer={detail && (
           <div className="flex flex-wrap items-center justify-end gap-2">
             <RowMenu label={`Aksi lain ${detail.number}`} testId="fkt-detail-menu" items={[
@@ -332,13 +355,13 @@ export default function TaxInvoices({ currentUser = {}, focusDoc, onClearFocus }
           subtitle={`${modal.fkt.number} · ${modal.fkt.order_number || "—"}`}
           testId="fkt-modal" busy={busyId === modal.fkt.id}
           footer={({ tutup }) => (
-            <>
+            <div className="kn-modal-actions">
               <Button onClick={tutup} disabled={busyId === modal.fkt.id}>Batal</Button>
               <Button jenis={["cancel", "discard"].includes(modal.type) ? "bahaya" : "utama"} testId="fkt-modal-submit"
                 sibuk={busyId === modal.fkt.id} onClick={submitModal}>
                 {{ nsfp: "Simpan NSFP", replace: "Terbitkan pengganti", cancel: "Batalkan faktur", discard: "Buang draf" }[modal.type]}
               </Button>
-            </>
+            </div>
           )}>
           <ErrorNotice message={modalErr} onDismiss={() => setModalErr("")} testId="fkt-modal-error" />
           {modal.type === "nsfp" && (
@@ -361,6 +384,7 @@ export default function TaxInvoices({ currentUser = {}, focusDoc, onClearFocus }
 
           {modal.type === "replace" && (
             <div className="space-y-2">
+              {modal.fkt.perlu_diganti && <GantiKarena fkt={modal.fkt} testId="fkt-ganti-angka" />}
               <label className="field-label">Alasan Pengganti (opsional)</label>
               <input data-testid="fkt-reason-input" value={reasonVal} onChange={(e) => setReasonVal(e.target.value)}
                 placeholder="mis. Koreksi alamat / nilai"
@@ -409,6 +433,18 @@ const Fakta = ({ label, children, testId }) => (
 const DAFTAR_FAKTA = "grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] gap-x-3 gap-y-1 text-fs-13";
 const JudulBagian = ({ children }) => <h4 className="mb-1 text-fs-13 font-bold text-kn-text">{children}</h4>;
 
+/** G6-B — kenapa faktur ini perlu diganti, dan angka PPN sebelum dan sesudahnya. */
+function GantiKarena({ fkt, testId }) {
+  const t = fkt.perlu_diganti;
+  return (
+    <div className="notice-bar warning" data-testid={testId}>
+      <span>Nilai pesanan sudah berubah, faktur ini masih memuat nilai lama{(t.nota || []).length > 0 ? ` (${t.nota.join(", ")})` : ""}. PPN di faktur{" "}
+        {formatCurrency(fkt.ppn_amount)}, seharusnya <b>{formatCurrency(t.ppn_seharusnya)}</b>: {selisihPpn(t).replace("PPN ", "")}. Faktur
+        pengganti memuat nilai sesudah koreksi.</span>
+    </div>
+  );
+}
+
 /** Isi jendela rincian: dokumen, angka, barang, aturan pajak saat terbit (potret), data pajak pembeli + kekurangannya. */
 function IsiFaktur({ fkt, currentUser, perms, onOpenCustomer }) {
   const aturan = taxRuleRows(fkt);
@@ -418,6 +454,7 @@ function IsiFaktur({ fkt, currentUser, perms, onOpenCustomer }) {
     <div className="space-y-4">
       <DocumentActionsBar docType="tax_invoice" sourceId={fkt.id} entityId={fkt.entity_id} number={fkt.number}
         label="Faktur Pajak" currentUser={currentUser} status={fkt.status === "batal" ? "cancelled" : ""} />
+      {fkt.perlu_diganti && <GantiKarena fkt={fkt} testId="fkt-detail-ganti" />}
       <dl className={DAFTAR_FAKTA}>
         <Fakta label="Sumber"><SumberFaktur fkt={{ ...fkt, id: `rincian-${fkt.id}` }} perms={perms} /></Fakta>
         <Fakta label="NSFP">{fkt.nsfp ? <span className="tabular-nums">{fkt.nsfp}</span> : <span className="text-kn-warning-text">Belum diisi</span>}</Fakta>

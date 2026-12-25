@@ -13,15 +13,15 @@ import { roleLabel } from "../../../config/roles";
 
 // ── Label status (SSOT tampilan) ────────────────────────────────────────────
 export const AMD_STATUS_META = {
-  pending_approval: { label: "Menunggu persetujuan", fg: "#8A6D00", bg: "#FFF3CD" },
-  approved: { label: "Disetujui", fg: "#1B7A43", bg: "#E5F6EC" },
-  applied: { label: "Diterapkan", fg: "#1B7A43", bg: "#E5F6EC" },
-  auto_applied: { label: "Diterapkan otomatis", fg: "#0058CC", bg: "#EFF4FF" },
-  rejected: { label: "Ditolak", fg: "#9B1C1C", bg: "#FDE2E2" },
+  pending_approval: { label: "Menunggu persetujuan", tone: "warning" },
+  approved: { label: "Disetujui", tone: "success" },
+  applied: { label: "Diterapkan", tone: "success" },
+  auto_applied: { label: "Diterapkan otomatis", tone: "info" },
+  rejected: { label: "Ditolak", tone: "danger" },
 };
 
 export function statusMeta(status) {
-  return AMD_STATUS_META[status] || { label: status || "—", fg: "#6B6B73", bg: "#F2F2F7" };
+  return AMD_STATUS_META[status] || { label: status ? "Lainnya" : "—", tone: "neutral" };
 }
 
 /** Status yang berarti "angka dokumen sudah benar-benar berubah / nota terbit". */
@@ -31,22 +31,22 @@ export const METHOD_META = {
   re_derive: {
     label: "Dihitung ulang",
     help: "Dokumen belum terbit, jadi nilainya dihitung ulang memakai mesin harga yang sama.",
-    fg: "#0058CC", bg: "#EFF4FF",
+    tone: "info",
   },
   credit_note: {
     label: "Nota Kredit",
-    help: "Dokumen sudah terbit — angkanya TIDAK diubah. Selisih turun diterbitkan sebagai Nota Kredit.",
-    fg: "#9B1C1C", bg: "#FDE2E2",
+    help: "Dokumen sudah terbit, angkanya tidak diubah. Selisih turun diterbitkan sebagai Nota Kredit.",
+    tone: "danger",
   },
   debit_note: {
     label: "Nota Debit",
-    help: "Dokumen sudah terbit — angkanya TIDAK diubah. Selisih naik diterbitkan sebagai Nota Debit.",
-    fg: "#1B7A43", bg: "#E5F6EC",
+    help: "Dokumen sudah terbit, angkanya tidak diubah. Selisih naik diterbitkan sebagai Nota Debit.",
+    tone: "success",
   },
 };
 
 export function methodMeta(method) {
-  return METHOD_META[method] || { label: method || "—", help: "", fg: "#6B6B73", bg: "#F2F2F7" };
+  return METHOD_META[method] || { label: method ? "Lainnya" : "—", help: "", tone: "neutral" };
 }
 
 /** Pelatihan 18 Nov (S1) — peran penyetuju untuk dibaca orang: "Manajer", bukan kode peran `manager`. */

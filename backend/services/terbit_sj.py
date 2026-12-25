@@ -20,7 +20,7 @@ from fastapi import HTTPException
 from core_utils import new_id
 from db import db
 from services import rencana_kirim as rk
-from services.kunci_pesanan import kunci_pesanan
+from services.pesanan_tuntas import kunci_pesanan
 from services.rencana_tugas import _pas, _sen
 
 JENIS = "terbit_sj"
@@ -174,7 +174,6 @@ async def rancang(order_id: str, warehouse_id: str, *, rencana_id: str = "", per
 # ── menerbitkan ─────────────────────────────────────────────────────────────────────────────────────────────────────
 async def terbitkan(order_id: str, warehouse_id: str, actor: Dict[str, Any], *, rencana_id: str = "", perjalanan_id: str = "",
                     muat: Optional[Dict[str, List[str]]] = None) -> Dict[str, Any]:
-    from services import amendment_service
     from services import niat as _niat
     from services.shipment_service import TUNGGU_KIRIM   # G6-B — dua gudang satu pesanan: yang kedua menunggu gilirannya
     async with kunci_pesanan(order_id, "menerbitkan surat jalan", tunggu=TUNGGU_KIRIM):
@@ -183,7 +182,6 @@ async def terbitkan(order_id: str, warehouse_id: str, actor: Dict[str, Any], *, 
                                                   "gl_status": {"$in": list(BERJALAN)}}, {"_id": 0, "id": 1})
         if terhenti:
             return await _niat.lanjutkan(terhenti["id"], actor, paksa=True)
-        await amendment_service.tolak_bila_belum_tuntas(order_id)   # koreksi pesanan yang terhenti dituntaskan dulu
         from services.roll_ditolak_pesanan import periksa_kirim   # G3-C — sebelum nomor surat jalan pertama dipakai
         await periksa_kirim(order_id, warehouse_id)
         r = await rancang(order_id, warehouse_id, rencana_id=rencana_id, perjalanan_id=perjalanan_id, muat=muat)

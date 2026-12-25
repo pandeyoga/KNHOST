@@ -229,13 +229,9 @@ export const ROLE_NAV = {
       // jangan diperluas sendiri"). Hasilnya layar mati. Obat yang benar =
       // mencabut menunya, BUKAN melebarkan izinnya.
       "accounts-payable",
-      // "Kunjungan Sales" DICABUT. `VisitsView` bercabang: peran `sales` melihat
-      // kunjungan MILIKNYA (`/hr/visits/mine`), peran lain masuk ke Log Kunjungan
-      // yang memanggil `/hr/visits` + `/hr/employees` (izin HR — bukan milik peran
-      // ini). Karena menunya terwarisi dari `sales`, Admin Sales mendarat di layar
-      // yang selalu 403. Kunjungan lapangan memang bukan wilayahnya.
-      "hr-visits",
     ],
+    // G7-L1 — Kunjungan Sales kembali mengikuti warisan `sales`: layarnya kini cukup `customer.view` dan server yang
+    // menyaring cakupannya. Dulu dicabut karena layar lamanya menuntut izin SDM.
   },
   designer: {
     // Desainer TIDAK mewarisi siapa pun: wilayahnya sengaja sempit — papan

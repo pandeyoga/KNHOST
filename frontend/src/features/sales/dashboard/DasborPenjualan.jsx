@@ -59,7 +59,7 @@ export default function DasborPenjualan({ user, onOpenOrder }) {
   const teksPeriode = d ? d.periode.teks : "";
 
   return (
-    <div className="flex flex-col gap-4 max-sm:pt-1" data-testid="dasbor-penjualan">
+    <div className="flex flex-col gap-4" data-testid="dasbor-penjualan">
       <SaringanPenjualan saringan={saringan} onSaringan={(s) => ubah({ saringan: s })} daftarPt={daftarPt} tanpaSales={tanpaSales}
         aksi={d?.bisa_unduh && (
           <ExportMenu label="laporan penjualan" disabled={Boolean(galat)} testId="penjualan-unduh"

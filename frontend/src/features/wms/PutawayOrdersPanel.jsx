@@ -1,52 +1,52 @@
 /**
- * PutawayOrdersPanel (FASE R2) — Putaway Order (PA) antar-gedung + BTG.
- * Saran per (pemilik × kategori) berbasis storage_rules → buat PA → kirim →
- * konfirmasi tiba (validasi EPC gate/handheld) → BTG terbit; mismatch = exception.
- * PREP-C (K-GDG-10) — draf otomatis (panel draf), tiba BERTAHAP per trip ("Catat trip"), penutupan sisa
- * (kembali ke transit / exception), status "Tiba Sebagian" & "Dikembalikan".
+ * Simpan antar gedung: perintah simpan yang berjalan, roll yang siap dibuatkan perintah, dan draf otomatis.
+ * Barang tiba dicatat per muatan; roll yang tidak terbaca ditandai bermasalah dan diputuskan di rincian perintah.
  */
 import { useEffect, useState } from "react";
-import { Truck, ClipboardList, CheckCircle2, AlertTriangle, Send, Zap, RotateCcw, PackageCheck } from "lucide-react";
-import KNSelect from "../../components/KNSelect";
-import axios, { API } from "../../services/apiClient";
-import { rememberDocEntities } from "../../services/docEntityRegistry";
+import { ScanLine, Send } from "lucide-react";
+import Button from "../../components/Button";
+import DocNumber, { docEntityId } from "../../components/DocNumber";   // FIX-8 (UI-58): nomor dokumen satu skema tampilan
 import EntityBadge from "../../components/EntityBadge";
-import { askReason } from "../../services/confirmService";
-import PutawayDraftsPanel from "./PutawayDraftsPanel";
-import ListLimitNote from "./ListLimitNote";   // FIX-5 (LST-01)
-import { ARRIVAL_STATUSES, groupKey, parseCodes, pendingCount, statusOf, tripMessage } from "./putawayUtils";
-import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
-import StatusBadge from "../../components/StatusBadge";   // FIX-8 — lencana status baku
-import EmptyState, { listStateKind } from "../../components/EmptyState";   // FIX-8 — memuat/kosong/galat/tanpa izin
-import DocNumber, { docEntityId } from "../../components/DocNumber";   // FIX-8 (UI-58) — nomor dokumen satu skema tampilan
+import ErrorNotice from "../../components/ErrorNotice";
+import ExportMenu from "../../components/ExportMenu";   // FIX-4: tombol baku Unduh (Excel/CSV, Pusat Export)
+import KNSelect from "../../components/KNSelect";
+import ListToolbar from "../../components/ListToolbar";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
 import { freshClass, liveLimit, useFreshIds, useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9
+import axios, { API } from "../../services/apiClient";
+import { askReason } from "../../services/confirmService";
+import { rememberDocEntities } from "../../services/docEntityRegistry";
+import { apiErrorText } from "../../utils/apiError";
+import { notifySuccess } from "../../utils/feedback";
+import { formatDateShort, formatQty } from "../../utils/formatters";
+import ListLimitNote from "./ListLimitNote";   // FIX-5 (LST-01)
 import { LIVE_TOPICS_WMS } from "./liveWmsTopics";
+import PutawayDraftsPanel from "./PutawayDraftsPanel";
+import LabelRollDialog from "./putaway/LabelRollDialog";
+import PutawayOrderDetail from "./putaway/PutawayOrderDetail";
+import { ARRIVAL_STATUSES, countBy, groupKey, pendingCount, statusOf, tripMessage } from "./putawayUtils";
 
-const nf = new Intl.NumberFormat("id-ID");
-const q = (v) => nf.format(Math.round((v || 0) * 100) / 100);
-// G3 D4-PA-03 — total per satuan; meter/kg/yard tidak pernah dijumlah jadi satu angka
+// G3 D4-PA-03: total per satuan; meter/kg/yard tidak pernah dijumlah jadi satu angka
 const qtyLabel = (o) => {
-  const byUnit = o.qty_by_unit && Object.keys(o.qty_by_unit).length ? o.qty_by_unit : null;
-  if (byUnit) return Object.entries(byUnit).map(([u, v]) => `${q(v)} ${u}`).join(" + ");
-  const units = [...new Set((o.items || []).map((i) => i.unit || "meter"))];
-  if (units.length > 1) return units.map((u) => `${q((o.items || []).filter((i) => (i.unit || "meter") === u).reduce((s, i) => s + (i.qty || 0), 0))} ${u}`).join(" + ");
-  return `${q(o.total_qty)} ${units[0] || "m"}`;
+  const byUnit = { ...(o.qty_by_unit || {}) };
+  if (!Object.keys(byUnit).length) (o.items || []).forEach((i) => { const u = i.unit || "meter"; byUnit[u] = (byUnit[u] || 0) + (i.qty || 0); });
+  const teks = Object.entries(byUnit).map(([u, v]) => `${formatQty(v)} ${u}`).join(" + ");
+  return teks || `${formatQty(o.total_qty)} meter`;
 };
+
 export default function PutawayOrdersPanel({ whId, selectedEntity }) {
   const [suggest, setSuggest] = useState(null);
   const [orders, setOrders] = useState([]);
   const [destByGroup, setDestByGroup] = useState({});
-  const [confirmFor, setConfirmFor] = useState(null);
-  const [epcInput, setEpcInput] = useState("");
+  const [bukaId, setBukaId] = useState(null);
+  const [pindai, setPindai] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [msg, setMsg] = useState("");
-  // FIX-8 (B1b UI-49/UI-50) — keadaan muat daftar PA: sebelum data datang = "Memuat", bukan "Belum ada …"; 403 = tanpa akses.
+  // Sebelum data datang = "Memuat", bukan "Belum ada"; 403 = tanpa akses (FIX-8).
   const [listState, setListState] = useState({ loading: true, error: null });
 
-  // FIX-5 (B3b LST-01) — dulu 100 PA terbaru (termasuk draf/selesai) dipotong diam-diam → PA yang MASIH BERJALAN tetapi
-  // lebih lama hilang dari layar. Kini: SEMUA PA berjalan (`status=live`, ≤ 500) + riwayat 100 terbaru dengan jumlah
-  // sungguhan & "Muat berikutnya".
+  // FIX-5 (B3b LST-01): SEMUA perintah berjalan (`status=live`, ≤ 500) + riwayat 100 terbaru dengan jumlah sungguhan.
   const [histMeta, setHistMeta] = useState(null);
   const [moreBusy, setMoreBusy] = useState(false);
   const merge = (a, b) => {
@@ -78,7 +78,7 @@ export default function PutawayOrdersPanel({ whId, selectedEntity }) {
       setListState({ loading: false, error: null });
     } catch (e) {
       if (!turn.current() || turn.quiet) return;
-      setError(e.response?.data?.detail || e.message); setListState({ loading: false, error: e });
+      setListState({ loading: false, error: e });
     } finally { turn.end(); }
   };
   useLive(LIVE_TOPICS_WMS.putaway, (o) => load(o), { anyEntity: true });   // daftar lintas PT
@@ -90,293 +90,150 @@ export default function PutawayOrdersPanel({ whId, selectedEntity }) {
         skip: histMeta.shown } });
       setOrders((prev) => merge(prev, rememberDocEntities(o.data.orders || [])));
       setHistMeta({ total: o.data.total, truncated: !!o.data.truncated, shown: histMeta.shown + (o.data.orders || []).length, skip: 0 });
-    } catch (e) { setError(e.response?.data?.detail || e.message); } finally { setMoreBusy(false); }
+    } catch (e) { setError(apiErrorText(e)); } finally { setMoreBusy(false); }
   };
-  useEffect(() => { load(); setConfirmFor(null); }, [whId, selectedEntity]); // eslint-disable-line
+  useEffect(() => { load(); setBukaId(null); }, [whId, selectedEntity]); // eslint-disable-line
 
-  const flash = (m) => { setMsg(m); setTimeout(() => setMsg(""), 3500); };
-  // UAT 24 Okt (P9.3b) — gudang tanpa RFID: pindai label QR roll di transit → roll siap masuk Putaway Order.
-  const [labelInput, setLabelInput] = useState("");
-  const [labelRes, setLabelRes] = useState(null);
-  const verifyLabels = async () => {
-    const codes = labelInput.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
-    if (!codes.length || !whId) return;
+  const jalan = async (fn, gagal, tutup) => {
     setBusy(true); setError("");
     try {
-      const r = await axios.post(`${API}/putaway-orders/verify-labels`, { warehouse_id: whId, codes });
-      setLabelRes(r.data); setLabelInput("");
-      flash(`${r.data.verified.length} roll terverifikasi lewat label QR.`);
-      await load();
-    } catch (e) { fail(e, "Gagal memverifikasi label."); } finally { setBusy(false); }
+      const teks = await fn();
+      if (teks) notifySuccess("Tersimpan", teks);
+      if (tutup) setBukaId(null);
+      await load({ quiet: true });
+      return true;
+    } catch (e) { setError(apiErrorText(e, gagal)); return false; } finally { setBusy(false); }
   };
-  const fail = (e, f) => {   // detail objek (mis. 409 SAGA_IN_PROGRESS) → kalimatnya, bukan objek mentah
-    const d = e.response?.data?.detail;
-    setError(typeof d === "string" ? d : (d?.message || f));
-  };
-  const active = orders.filter((o) => !["draft", "cancelled"].includes(o.status));   // draf tampil di panel draf
+  const url = (id, langkah) => `${API}/putaway-orders/${id}/${langkah}`;
 
-  const createPA = async (gi, group) => {
+  const createPA = (group) => {
     const to = destByGroup[groupKey(group)] || group.candidates?.[0]?.warehouse_id;
     if (!to) { setError("Pilih gudang tujuan dulu."); return; }
-    setBusy(true); setError("");
-    try {
-      const r = await axios.post(`${API}/putaway-orders`, {
-        from_warehouse_id: whId, to_warehouse_id: to,
-        roll_ids: group.rolls.map((x) => x.id),
+    jalan(async () => {
+      const r = await axios.post(`${API}/putaway-orders`, { from_warehouse_id: whId, to_warehouse_id: to, roll_ids: group.rolls.map((x) => x.id) });
+      return `${r.data.pa_number} dibuat ke ${r.data.to_warehouse_name}, ${r.data.item_count} roll.`;
+    }, "Gagal membuat perintah simpan");
+  };
+
+  const aksi = {
+    dispatch: (id) => jalan(async () => { await axios.post(url(id, "dispatch")); return "Barang dikirim ke gudang tujuan."; }, "Gagal mengirim", true),
+    // FIX-3a (K-B3b-09): simulasi dikirim sebagai penanda; server yang menentukan roll & menandai hasilnya.
+    confirm: (pa, epcs, manualReason, simulated = false) => jalan(async () => {
+      const body = manualReason ? { manual_all: true, reason: manualReason } : (simulated ? { simulated: true } : { scanned_epcs: epcs || [] });
+      const d = (await axios.post(url(pa.id, "confirm-arrival"), body)).data;
+      return d.btg_number
+        ? `${d.arrived_count} roll tiba${d.exception_count ? `, ${d.exception_count} roll bermasalah` : ""}. Bukti ${d.btg_number}.`
+        : "Semua roll ditandai bermasalah. Cek ulang rollnya.";
+    }, "Gagal mencatat barang tiba", true),
+    // PREP-C: satu muatan tiba; yang terbaca tiba, sisanya TETAP menunggu.
+    trip: async (pa, epcs) => {
+      if (!epcs.length) { setError("Pindai atau tempel paling sedikit satu kode roll."); return false; }
+      let selesai = false;
+      const ok = await jalan(async () => {
+        const r = await axios.post(url(pa.id, "arrival-trips"), { epcs, client_trip_id: `ui-${Date.now()}` });
+        selesai = !ARRIVAL_STATUSES.includes(r.data.status);
+        return tripMessage(r.data);
+      }, "Gagal mencatat muatan");
+      if (ok && selesai) setBukaId(null);
+      return ok;
+    },
+    closeRest: async (pa, action) => {
+      const kembali = action === "return_transit";
+      const why = await askReason({
+        title: kembali ? "Kembalikan roll yang belum tiba?" : "Tandai roll yang belum tiba bermasalah?",
+        message: `${pendingCount(pa)} roll belum tiba. Perintah ini ditutup sesudah keputusan ini.`,
+        confirmLabel: "Tutup perintah", reasonMinLength: 10, testId: "pa-close-dialog",   // server: MIN_CLOSE_REASON = 10
       });
-      flash(`${r.data.pa_number} dibuat → ${r.data.to_warehouse_name} (${r.data.item_count} roll).`);
-      await load();
-    } catch (e) { fail(e, "Gagal membuat PA"); } finally { setBusy(false); }
+      if (why?.trim()) await jalan(async () => { await axios.post(url(pa.id, "close"), { action, reason: why.trim() }); return "Perintah ditutup."; }, "Gagal menutup perintah", true);
+    },
+    resolve: async (pa, rollIds, action) => {
+      // FIX-3a (K-14): alasan wajib ≥ 5 huruf, ditegakkan server.
+      const terima = action === "accept";
+      const why = await askReason({
+        title: terima ? "Terima roll ini?" : "Kembalikan roll ini ke gudang asal?", message: "Tulis hasil cek ulangnya. Alasan ini tercatat di perintah.",
+        confirmLabel: terima ? "Terima" : "Kembalikan", reasonMinLength: 5, testId: "pa-exc-dialog",
+      });
+      if (why?.trim()) await jalan(async () => {
+        await axios.post(url(pa.id, "resolve-exception"), { roll_ids: rollIds, action, reason: why.trim() });
+        return terima ? "Roll masuk ke gudang tujuan." : "Roll kembali ke gudang asal.";
+      }, "Gagal menyimpan keputusan");
+    },
   };
 
-  const dispatch = async (id) => {
-    setBusy(true);
-    try { await axios.post(`${API}/putaway-orders/${id}/dispatch`); flash("PA dikirim — barang menuju gudang tujuan."); await load(); }
-    catch (e) { fail(e, "Gagal dispatch"); } finally { setBusy(false); }
-  };
-
-  const confirm = async (pa, epcs, manualReason, simulated = false) => {
-    setBusy(true);
-    try {
-      // FIX-3a (K-B3b-09) — simulasi dikirim sebagai penanda; server yang menentukan roll & menandai hasilnya.
-      const body = manualReason ? { manual_all: true, reason: manualReason }
-        : (simulated ? { simulated: true } : { scanned_epcs: epcs || [] });
-      const r = await axios.post(`${API}/putaway-orders/${pa.id}/confirm-arrival`, body);
-      const d = r.data;
-      flash(d.btg_number
-        ? `Tiba tervalidasi — BTG ${d.btg_number} terbit (${d.arrived_count} roll${d.exception_count ? `, ${d.exception_count} EXCEPTION` : ""}).`
-        : "Semua item EXCEPTION — cek ulang dengan handheld.");
-      setConfirmFor(null); setEpcInput(""); await load();
-    } catch (e) { fail(e, "Gagal konfirmasi tiba"); } finally { setBusy(false); }
-  };
-
-  // PREP-C — satu trip tiba (handheld): yang terbaca tiba, sisanya TETAP menunggu (bukan exception).
-  const trip = async (pa, epcs) => {
-    if (!epcs.length) { setError("Tempel/pindai minimal satu EPC atau label roll untuk trip ini."); return; }
-    setBusy(true);
-    try {
-      const r = await axios.post(`${API}/putaway-orders/${pa.id}/arrival-trips`, { epcs, client_trip_id: `ui-${Date.now()}` });
-      flash(tripMessage(r.data)); setEpcInput("");
-      if (!ARRIVAL_STATUSES.includes(r.data.status)) setConfirmFor(null);
-      await load();
-    } catch (e) { fail(e, "Gagal mencatat trip tiba"); } finally { setBusy(false); }
-  };
-  const closeRest = async (pa, action) => {
-    const why = await askReason({
-      title: action === "return_transit" ? "Kembalikan roll yang belum tiba ke transit?" : "Jadikan roll yang belum tiba EXCEPTION?",
-      message: `${pendingCount(pa)} roll belum tiba. PA ditutup sesudah keputusan ini.`,
-      confirmLabel: "Tutup PA", reasonMinLength: 10, testId: "pa-close-dialog",   // server: MIN_CLOSE_REASON = 10
-    });
-    if (!why || !why.trim()) return;
-    setBusy(true);
-    try {
-      await axios.post(`${API}/putaway-orders/${pa.id}/close`, { action, reason: why.trim() });
-      flash("PA ditutup."); setConfirmFor(null); await load();
-    } catch (e) { fail(e, "Gagal menutup PA"); } finally { setBusy(false); }
-  };
-
-  const resolve = async (pa, rollIds, action) => {
-    // FIX-3a (K-14) — alasan wajib ≥ 5 huruf, ditegakkan server.
-    const why = await askReason({
-      title: action === "accept" ? "Terima roll exception (scan ulang OK)?" : "Kembalikan roll exception ke transit?",
-      message: "Tulis hasil pengecekan ulang — tercatat di jejak perintah putaway.",
-      confirmLabel: action === "accept" ? "Terima" : "Kembalikan", reasonMinLength: 5, testId: "pa-exc-dialog",
-    });
-    if (!why || !why.trim()) return;
-    setBusy(true);
-    try {
-      await axios.post(`${API}/putaway-orders/${pa.id}/resolve-exception`, { roll_ids: rollIds, action, reason: why.trim() });
-      flash(action === "accept" ? "Exception diterima — barang masuk gudang tujuan." : "Barang dikembalikan ke antrean transit.");
-      await load();
-    } catch (e) { fail(e, "Gagal resolve exception"); } finally { setBusy(false); }
-  };
+  const active = orders.filter((o) => !["draft", "cancelled"].includes(o.status));   // draf tampil di bagian draf
+  const buka = active.find((o) => o.id === bukaId);
+  const groups = suggest?.groups || [];
+  const tujuan = (g) => destByGroup[groupKey(g)] || g.candidates?.[0]?.warehouse_id || "";
+  const nomor = (g) => groups.indexOf(g);
+  const bukaPerintah = (o) => { setError(""); setBukaId(o.id); };
 
   return (
-    <div className="space-y-3" data-testid="pa-panel">
-      {error && <div data-testid="pa-error" className="rounded-lg bg-[#FBE9E7] px-3 py-2 text-[12px] font-semibold text-[#C0341D]">{error}</div>}
-      {msg && <div data-testid="pa-msg" className="rounded-lg bg-[#E7F7EC] px-3 py-2 text-[12px] font-semibold text-[#1B7E3B]">{msg}</div>}
+    <div className="space-y-5" data-testid="pa-panel">
+      {error && !buka && <ErrorNotice message={error} onDismiss={() => setError("")} testId="pa-error" />}
 
-      {/* P9.3b — verifikasi label QR (tanpa RFID) */}
+      <section className="space-y-2">
+        <ListToolbar testId="pa-bilah" count={`${formatQty(active.length)} perintah`}
+          actions={(
+            <>
+              {whId && <Button icon={ScanLine} testId="pa-label-open" onClick={() => setPindai(true)}>Pindai label roll</Button>}
+              <ExportMenu dataset="putaway_orders" label="perintah-simpan-rak" scope="work" testId="pa-export"
+                filters={[["status", "ne", "draft"], ["status", "ne", "cancelled"],
+                  whId && { op: "or", items: [["from_warehouse_id", "eq", whId], ["to_warehouse_id", "eq", whId]] }]}
+                sort={[{ key: "created_at", dir: "desc" }]} />
+            </>
+          )}>
+          <h3 className="text-fs-14 font-bold">Perintah simpan antar gedung</h3>
+        </ListToolbar>
+        <ResponsiveTable testId="pa-list" rows={active} rowTestId={(o) => `pa-row-${o.id}`} rowClassName={(o) => freshClass(freshIds, o.id)}
+          what="perintah simpan" loading={listState.loading} error={listState.error} onRetry={load} empty="Belum ada perintah simpan antar gedung."
+          onRowClick={bukaPerintah} activeKey={bukaId}
+          actions={(o) => (o.status === "open"
+            ? <Button kecil icon={Send} testId={`pa-dispatch-${o.id}`} disabled={busy} onClick={() => aksi.dispatch(o.id)}>Kirim</Button>
+            : ARRIVAL_STATUSES.includes(o.status)
+              ? <Button kecil testId={`pa-confirm-${o.id}`} onClick={() => bukaPerintah(o)}>Barang tiba</Button> : null)}
+          columns={[
+            { key: "pa_number", header: "Nomor", render: (o) => <DocNumber number={o.pa_number} entityId={docEntityId(o)} testId={`pa-number-${o.id}`} /> },
+            { key: "pt", header: "PT", render: (o) => o.work_entity_id && <span data-testid={`pa-pt-${o.id}`}><EntityBadge entityId={o.work_entity_id} /></span> },
+            { key: "rute", header: "Dari dan ke", mobile: "subtitle", lebar: 320, render: (o) => `${o.from_warehouse_name || ""} → ${o.to_warehouse_name || ""}` },
+            { key: "rolls", header: "Roll", align: "right", render: (o) => formatQty(o.item_count) },
+            { key: "qty", header: "Jumlah", align: "right", mobile: "amount", render: (o) => <span data-testid={`pa-qty-${o.id}`}>{qtyLabel(o)}</span> },
+            { key: "sisa", header: "Belum tiba", align: "right", render: (o) => (ARRIVAL_STATUSES.includes(o.status)
+              ? <span data-testid={`pa-trips-${o.id}`}>{pendingCount(o)} roll</span> : null) },
+            { key: "status", header: "Status", mobile: "badge", render: (o) => {
+              const [tone, label] = statusOf(o);
+              const masalah = countBy(o.items, "exception");
+              return <StatusBadge status={o.status} tone={masalah ? "warning" : tone} label={masalah ? `${masalah} roll bermasalah` : label} testId={`pa-status-${o.id}`} />;
+            } },
+            { key: "created_at", header: "Dibuat", priority: 9, render: (o) => formatDateShort(o.created_at) },
+          ]}
+          footer={<ListLimitNote meta={histMeta} noun="riwayat perintah" onMore={loadMore} loading={moreBusy}
+            hint="semua perintah yang masih berjalan sudah tampil." testId="pa-list-limit" />} />
+      </section>
+
       {whId && (
-        <section className="section-card" data-testid="pa-label-verify">
-          <div className="section-head"><h2 className="text-[13px] font-bold">Pindai label QR roll (gudang tanpa RFID)</h2></div>
-          <div className="section-body">
-            <p className="mb-2 text-[11.5px] text-[#6B6B73]">Pindai label roll yang baru dihitung di transit (nomor roll). Roll yang cocok menjadi <b>siap disimpan ke rak</b> dan muncul di saran di bawah.</p>
-            <div className="flex flex-wrap items-center gap-2">
-              <input data-testid="pa-label-input" className="field min-w-[260px] flex-1" value={labelInput}
-                onChange={(e) => setLabelInput(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") verifyLabels(); }}
-                placeholder="Pindai / ketik nomor roll (pisahkan spasi)" aria-label="Nomor roll dari label QR" />
-              <button type="button" className="primary-button" data-testid="pa-label-verify-btn" disabled={busy || !labelInput.trim()} onClick={verifyLabels}>Verifikasi label</button>
-            </div>
-            {labelRes && (
-              <p data-testid="pa-label-result" className="mt-2 text-[11.5px] text-[#4A4A52]">
-                Terverifikasi {labelRes.verified.length}
-                {labelRes.skipped.length > 0 && <> · dilewati {labelRes.skipped.map((x) => `${x.roll_no} (${x.why})`).join(", ")}</>}
-                {labelRes.not_found.length > 0 && <> · tidak ada di gudang ini: {labelRes.not_found.join(", ")}</>}
-              </p>
-            )}
-          </div>
+        <section className="space-y-2">
+          <h3 className="text-fs-14 font-bold">Siap dibuatkan perintah dari {suggest?.warehouse_from?.name || "gudang ini"} ({formatQty(suggest?.ready_count ?? 0)} roll)</h3>
+          <ResponsiveTable testId="pa-suggest" rows={groups} rowKey={groupKey} rowTestId={(g) => `pa-group-${nomor(g)}`} what="roll siap simpan" loading={listState.loading}
+            empty="Tidak ada roll yang siap. Roll harus punya tag yang sudah dicek atau label yang sudah dipindai."
+            actions={(g) => <Button kecil testId={`pa-create-${nomor(g)}`} disabled={busy || !(g.candidates || []).length} onClick={() => createPA(g)}>Buat perintah</Button>}
+            columns={[
+              { key: "category", header: "Kategori", render: (g) => <b>{g.category || "Tanpa kategori"}</b> },
+              { key: "grade", header: "Grade", mobile: "badge", render: (g) => g.grade || "A" },
+              { key: "rolls", header: "Roll", mobile: "subtitle", lebar: 260, render: (g) => `${g.rolls.length} roll: ${g.rolls.map((r) => r.roll_no).join(", ")}` },
+              { key: "qty", header: "Jumlah", align: "right", mobile: "amount", render: (g) => `${formatQty(g.qty)} ${g.unit || g.rolls[0]?.unit || "meter"}` },
+              { key: "tujuan", header: "Gudang tujuan", mobileWrap: true, wrap: true, render: (g) => ((g.candidates || []).length ? (
+                <KNSelect data-testid={`pa-dest-${nomor(g)}`} value={tujuan(g)} aria-label="Gudang tujuan" className="field min-w-[200px]"
+                  onValueChange={(v) => setDestByGroup((d) => ({ ...d, [groupKey(g)]: v }))}
+                  options={g.candidates.map((c) => ({ value: c.warehouse_id, label: `${c.warehouse_name}${c.same_site ? " (lokasi sama)" : ""}` }))} />
+              ) : <span className="text-kn-danger-text">Tidak ada gudang yang aturannya cocok. Atur di Data gudang.</span>) },
+            ]} />
         </section>
       )}
 
-      {/* PREP-C — draf otomatis (K-GDG-10) */}
       <PutawayDraftsPanel drafts={orders.filter((o) => o.status === "draft")} whId={whId} onChanged={load} />
 
-      {/* Saran putaway */}
-      <section className="section-card">
-        <div className="section-head"><h2 className="text-[13px] font-bold flex items-center gap-1.5">
-          <ClipboardList size={15} className="text-[#0058CC]" /> Siap Simpan ke Rak dari {suggest?.warehouse_from?.name || "—"} ({suggest?.ready_count ?? 0} roll)</h2></div>
-        <div className="section-body">
-          {!suggest || suggest.groups.length === 0 ? (
-            <p className="py-6 text-center text-[12px] text-[#8E8E93]" data-testid="pa-suggest-empty">
-              Tidak ada roll siap disimpan ke rak (perlu tag RFID terverifikasi atau label QR terpindai, routing SIMPAN).
-            </p>
-          ) : suggest.groups.map((g, gi) => (
-            <div key={gi} data-testid={`pa-group-${gi}`} className="mb-2 rounded-lg border border-[#EFF0F2] p-2.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="min-w-0 flex-1">
-                  <p className="text-[12.5px] font-bold">Kategori: {g.category || "—"} <span className="rounded bg-[#F3E9FA] px-1 text-[10px] font-bold text-[#6B219A]">Grade {g.grade || "A"}</span> <span className="font-normal text-[#6B6B73]">· {g.rolls.length} roll · {q(g.qty)} {g.unit || g.rolls[0]?.unit || "m"}</span></p>
-                  <p className="truncate text-[10.5px] text-[#8E8E93]">{g.rolls.slice(0, 4).map((r) => r.roll_no).join(", ")}{g.rolls.length > 4 ? ` +${g.rolls.length - 4} lagi` : ""}</p>
-                </div>
-                <KNSelect data-testid={`pa-dest-${gi}`} value={destByGroup[groupKey(g)] || g.candidates?.[0]?.warehouse_id || ""}
-                  onValueChange={(v) => setDestByGroup((d) => ({ ...d, [groupKey(g)]: v }))}
-                  options={(g.candidates || []).map((c) => ({
-                    value: c.warehouse_id,
-                    label: `${c.warehouse_name}${c.same_site ? " · site sama" : ""}`,
-                  }))}
-                  className="field !py-1 !px-2 w-auto text-[12px]" placeholder="Gudang tujuan" />
-                <button data-testid={`pa-create-${gi}`} disabled={busy || !(g.candidates || []).length}
-                  onClick={() => createPA(gi, g)}
-                  className="flex items-center gap-1 rounded-lg bg-[#0058CC] px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-40">
-                  <Send size={12} /> Buat PA
-                </button>
-              </div>
-              {(g.candidates || []).length === 0 && (
-                <p className="mt-1 text-[11px] font-semibold text-[#C0341D]">Tidak ada gudang tujuan yang aturannya cocok — atur aturannya di Master Gudang.</p>
-              )}
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Daftar PA */}
-      <section className="section-card">
-        <div className="section-head"><h2 className="text-[13px] font-bold flex items-center gap-1.5">
-          <Truck size={15} className="text-[#0058CC]" /> Putaway Orders ({active.length})</h2>
-          <ExportMenu dataset="putaway_orders" label="perintah-simpan-rak" scope="work" testId="pa-export"
-            filters={[["status", "ne", "draft"], ["status", "ne", "cancelled"],
-              whId && { op: "or", items: [["from_warehouse_id", "eq", whId], ["to_warehouse_id", "eq", whId]] }]}
-            sort={[{ key: "created_at", dir: "desc" }]} /></div>
-        <div className="section-body space-y-2">
-          {active.length === 0 && (
-            <EmptyState kind={listStateKind({ ...listState, count: 0 })} what="Perintah Simpan ke Rak" error={listState.error}
-              onRetry={load} compact testId="pa-list-state" />
-          )}
-          <ListLimitNote meta={histMeta} noun="riwayat PA" onMore={loadMore} loading={moreBusy}
-            hint="semua PA yang masih berjalan sudah tampil; riwayat lama dimuat bertahap." testId="pa-list-limit" />
-          {active.map((o) => {
-            const [tone, label] = statusOf(o);
-            const excItems = (o.items || []).filter((i) => i.status === "exception");
-            const waiting = pendingCount(o);
-            return (
-              <div key={o.id} data-testid={`pa-row-${o.id}`} className={`rounded-lg border border-[#EFF0F2] p-2.5 ${freshClass(freshIds, o.id)}`.trim()}>
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[12.5px] font-bold"><DocNumber number={o.pa_number} entityId={docEntityId(o)} testId={`pa-number-${o.id}`} />
-                      {o.work_entity_id && <span className="ml-2" data-testid={`pa-pt-${o.id}`}><EntityBadge entityId={o.work_entity_id} /></span>}
-                      {o.btg_number && <span className="ml-2 rounded bg-[#E6F6EC] px-1.5 py-0.5 text-[10px] font-bold text-[#1B7F4B]">BTG {o.btg_number}</span>}
-                    </p>
-                    <p className="text-[11px] text-[#6B6B73]">{o.from_warehouse_name} → <b>{o.to_warehouse_name}</b> · {o.item_count} roll · <span data-testid={`pa-qty-${o.id}`}>{qtyLabel(o)}</span>
-                      {(o.arrival_trips || []).length > 0 && <span data-testid={`pa-trips-${o.id}`}> · {o.arrival_trips.length} trip · {waiting} roll menunggu</span>}</p>
-                  </div>
-                  <StatusBadge status={o.status} tone={tone} label={label} testId={`pa-status-${o.id}`} />
-                  {o.status === "open" && (
-                    <button data-testid={`pa-dispatch-${o.id}`} disabled={busy} onClick={() => dispatch(o.id)}
-                      className="rounded-lg bg-[#FF9500] px-3 py-1.5 text-[11px] font-semibold text-white disabled:opacity-40">Kirim</button>
-                  )}
-                  {ARRIVAL_STATUSES.includes(o.status) && (
-                    <button data-testid={`pa-confirm-${o.id}`} disabled={busy}
-                      onClick={() => { setConfirmFor(confirmFor === o.id ? null : o.id); setEpcInput(""); }}
-                      className="rounded-lg bg-[#1B7F4B] px-3 py-1.5 text-[11px] font-semibold text-white disabled:opacity-40">
-                      Konfirmasi Tiba
-                    </button>
-                  )}
-                </div>
-
-                {confirmFor === o.id && (
-                  <div className="mt-2 rounded-lg border border-[#DCE6F5] bg-[#F7FAFF] p-2.5" data-testid={`pa-confirm-box-${o.id}`}>
-                    <p className="text-[11.5px] font-semibold">Validasi gate-in gudang tujuan — tempel EPC/label hasil baca. <b>Catat trip</b> = muatan ini saja (roll lain tetap menunggu); <b>Validasi & tutup</b> = roll yang tidak terbaca menjadi exception.</p>
-                    <textarea data-testid={`pa-epc-input-${o.id}`} className="field mt-1 h-14 w-full font-mono text-[11px]"
-                      value={epcInput} onChange={(e) => setEpcInput(e.target.value)} placeholder="E2XX-XXXX-…" />
-                    <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      <button data-testid={`pa-trip-submit-${o.id}`} disabled={busy} onClick={() => trip(o, parseCodes(epcInput))}
-                        className="flex items-center gap-1 rounded-lg bg-[#0058CC] px-3 py-1.5 text-[11px] font-semibold text-white disabled:opacity-40">
-                        <PackageCheck size={12} /> Catat trip (tiba sebagian)
-                      </button>
-                      <button data-testid={`pa-confirm-submit-${o.id}`} disabled={busy}
-                        onClick={() => confirm(o, parseCodes(epcInput))}
-                        className="rounded-lg bg-[#1B7F4B] px-3 py-1.5 text-[11px] font-semibold text-white disabled:opacity-40">
-                        <CheckCircle2 size={12} className="mr-1 inline" /> Validasi & tutup (BTG)
-                      </button>
-                      {o.rfid_simulation && (   /* FIX-3a (FRM-10) — hanya saat mode simulasi RFID PT aktif */
-                        <button data-testid={`pa-confirm-sim-${o.id}`} disabled={busy}
-                          onClick={() => confirm(o, null, "", true)}
-                          className="flex items-center gap-1 rounded-lg border border-[#1B7F4B] px-3 py-1.5 text-[11px] font-semibold text-[#1B7F4B] disabled:opacity-40">
-                          <Zap size={12} /> Simulasi Scan Semua
-                        </button>
-                      )}
-                      <button data-testid={`pa-confirm-manual-${o.id}`} disabled={busy}
-                        onClick={async () => {
-                          const why = await askReason({
-                            title: "Konfirmasi MANUAL semua roll tiba tanpa scan?",
-                            message: "Butuh izin approve. Roll dianggap tiba tanpa hasil scan EPC.",
-                            confirmLabel: "Konfirmasi manual", reasonMinLength: 10,   // server: MIN_OVERRIDE_REASON = 10
-                            testId: "pa-confirm-manual-dialog",
-                          });
-                          if (why && why.trim()) confirm(o, null, why.trim());
-                        }}
-                        className="rounded-lg border border-[#8C4A00] px-3 py-1.5 text-[11px] font-semibold text-[#8C4A00] disabled:opacity-40">
-                        Manual (tanpa scan)
-                      </button>
-                    </div>
-                    {o.status === "partially_received" && waiting > 0 && (
-                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5" data-testid={`pa-close-box-${o.id}`}>
-                        <span className="text-[11px] text-[#6B6B73]">{waiting} roll belum tiba —</span>
-                        <button data-testid={`pa-close-return-${o.id}`} disabled={busy} onClick={() => closeRest(o, "return_transit")}
-                          className="rounded border border-[#8C4A00] px-2 py-1 text-[10.5px] font-semibold text-[#8C4A00] disabled:opacity-40">Kembali ke transit & tutup</button>
-                        <button data-testid={`pa-close-exception-${o.id}`} disabled={busy} onClick={() => closeRest(o, "exception")}
-                          className="rounded border border-[#C0341D] px-2 py-1 text-[10.5px] font-semibold text-[#C0341D] disabled:opacity-40">Jadikan exception & tutup</button>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {excItems.length > 0 && (
-                  <div className="mt-2 rounded-lg bg-[#FFF4E5] p-2.5" data-testid={`pa-exceptions-${o.id}`}>
-                    <p className="flex items-center gap-1 text-[11.5px] font-bold text-[#8C4A00]">
-                      <AlertTriangle size={13} /> {excItems.length} roll EXCEPTION (EPC tak terbaca saat tiba)</p>
-                    {excItems.map((i) => (
-                      <div key={i.roll_id} className="mt-1 flex flex-wrap items-center gap-2 text-[11.5px]">
-                        <span className="flex-1">{i.roll_no} · {i.sku} <span className="font-mono text-[10px] text-[#8E8E93]">{i.epc}</span></span>
-                        <button data-testid={`pa-exc-accept-${i.roll_id}`} disabled={busy}
-                          onClick={() => resolve(o, [i.roll_id], "accept")}
-                          className="rounded bg-[#1B7F4B] px-2 py-1 text-[10.5px] font-semibold text-white disabled:opacity-40">
-                          Scan ulang OK → Terima
-                        </button>
-                        <button data-testid={`pa-exc-return-${i.roll_id}`} disabled={busy}
-                          onClick={() => resolve(o, [i.roll_id], "return_transit")}
-                          className="flex items-center gap-1 rounded border border-[#8C4A00] px-2 py-1 text-[10.5px] font-semibold text-[#8C4A00] disabled:opacity-40">
-                          <RotateCcw size={11} /> Kembali ke transit
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </section>
+      {buka && <PutawayOrderDetail key={buka.id} order={buka} qty={qtyLabel(buka)} busy={busy} error={error} aksi={aksi} onClose={() => { setBukaId(null); setError(""); }} />}
+      {pindai && <LabelRollDialog whId={whId} onClose={() => setPindai(false)} onDone={() => load({ quiet: true })} />}
     </div>
   );
 }

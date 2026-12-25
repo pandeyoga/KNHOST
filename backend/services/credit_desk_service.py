@@ -564,7 +564,7 @@ async def exposure(customer: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
         baris("terkirim", "Piutang barang terkirim", terkirim),
         baris("belum_kirim", "Pesanan belum dikirim", belum, counted_=counted["belum_kirim"]),
         baris("giro", "Giro belum cair", giro, counted_=counted["giro"]),
-        baris("titipan", "Titipan & saldo kredit", titipan, counted_=counted["titipan"], sign="-"),
+        baris("titipan", "Titipan & saldo pelanggan", titipan, counted_=counted["titipan"], sign="-"),
         baris("eksposur", "Eksposur", eks, sign="="),
         baris("plafon", "Plafon", plafon if plafon > 0 else None, sign="",
               note="" if plafon > 0 else "tanpa batas"),

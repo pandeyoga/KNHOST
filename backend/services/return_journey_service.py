@@ -239,7 +239,14 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
         naik = {"$inc": {"goods_rev": 1}}   # penyegar yang membaca sebelum pindai ini kalah lalu membaca ulang
     # G6-C — ditandai SEBELUM pindainya tercatat: di titik mana pun servernya mati, penerimaannya tampil di Posting Gagal.
     from services import return_qc2_transit as _rq2t
+    tanpa_stok = ended and stage == "received"   # G4-B — barang pelanggan yang dititip di gudang, bukan stok kita
     mulai = await _rq2t.tandai_terima(return_id, rids) if qc2 and stage == "received" and not ended else ""
+    niat = None
+    if stage in ("received", "arrived", "returned"):   # stok dan kabarnya menyusul sesudah pindai tercatat
+        from services import niat as _niat
+        niat = await _niat.mulai("pindai_retur", return_id, entity_id=ret.get("entity_id", ""), actor={"name": actor},
+                                 number=doc_no, isi={"event_id": event["id"], "stage": stage, "roll_ids": rids, "tanpa_stok": tanpa_stok,
+                                                     "warehouse_id": warehouse_id, "doc_no": doc_no, "by": actor})
     res = await db.sales_returns.find_one_and_update(
         {"id": return_id, "status": ret["status"],
          "journey_rev": ret.get("journey_rev") if "journey_rev" in ret else {"$exists": False}},
@@ -247,33 +254,27 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
         projection={"_id": 0}, return_document=True)
     if not res:
         await _rq2t.batal_tandai(return_id, rids, mulai)
+        if niat:
+            await _niat.tutup(niat, batal=True)
         raise JourneyConflict("Retur ini baru saja discan oleh pengguna lain. Muat ulang lalu ulangi scan.")
     out = {"event": event, "roll_locations": res.get("roll_locations", {})}
     # FIX-6 (keputusan pemilik 10 Nov, D5) — barang retur MASUK STOK saat dipindai diterima: karantina retur di gudang
     # pindai (tidak tersedia dijual; nilai & jurnal tetap saat settle). Tiba di gudang lain → ikut pindah gudang.
     # Sesudah CAS dokumen (pindai ganda sudah ditolak di atas); kegagalan TERLIHAT di hasil, tidak membatalkan pindai —
     # penyelesaian tetap aman (roll yang belum masuk karantina diproses jalur lama saat settle, tanpa jurnal ganda).
-    if stage in ("received", "arrived") and not (ended and stage == "received"):
-        from services import return_intake_service as _intake
+    # `returned` (RQC-T3): karantina retur roll ini (bila masih ada) dibalik — barang milik pelanggan lagi.
+    # G6-C — server mati atau galat di sini tercatat di niatnya: diteruskan penyapu / tombol di Posting Gagal.
+    if stage in ("received", "arrived", "returned") and not tanpa_stok:
         try:
-            out["stock_intake"] = (await _intake.receive(res, rids, warehouse_id, actor, doc_no) if stage == "received"
-                                   else await _intake.move(res, rids, warehouse_id, actor, doc_no,
-                                                           include_valued=qc2))   # RQC-T5 — qc2: roll bernilai ikut
+            out["stock_intake"] = await _stok_pindai(res, stage, rids, warehouse_id, actor, doc_no)
         except Exception as exc:  # noqa: BLE001 — dicatat & dikembalikan
             import logging
             logging.getLogger(__name__).error("[return-intake] %s %s gagal: %s", ret.get("number"), stage, exc)
             out["stock_intake_error"] = str(exc)[:300]
+            await _niat.gagal(niat, exc)
         if qc2 and stage == "received":   # RQC-T5 — nilai dalam perjalanan roll yang baru masuk karantina mendarat
             out["transit_landed"] = await _rq2t.land_after_receive(
                 res, (out.get("stock_intake") or {}).get("received") or [], actor, sekarang=sekarang)
-    if stage == "returned":   # RQC-T3 — karantina retur roll ini (bila masih ada) dibalik: barang milik pelanggan lagi
-        from services import return_intake_service as _intake
-        try:   # idempoten (hanya karantina `received`); gagal terlihat di hasil, pindai sudah tercatat
-            out["stock_intake"] = await _intake.reverse(res, rids, actor, f"dikembalikan ke pelanggan ({doc_no})")
-        except Exception as exc:  # noqa: BLE001
-            import logging
-            logging.getLogger(__name__).error("[return-intake] %s returned gagal: %s", ret.get("number"), exc)
-            out["stock_intake_error"] = str(exc)[:300]
     if ulang:   # RQC-FIX T4 — roll lain di pindai yang sama yang penerimaan stoknya dulu gagal
         perbaikan = await _terima_ulang(res, ulang, locs, warehouse_id, actor, nos, sekarang)
         out["intake_repaired"] = perbaikan["intake_repaired"]
@@ -284,7 +285,50 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
         out["goods_stage"] = await qflow.refresh_goods_stage(return_id)
     from services import kabar_retur   # G4-B — yang menunggu dan yang harus menerima
     await kabar_retur.pindai({**res, **({"goods_stage": out["goods_stage"]} if qc2 else {})}, event)
+    if niat and (tanpa_stok or "stock_intake" in out):   # terakhir: server yang mati sebelum ini tetap meneruskan stok dan kabarnya
+        await _niat.tutup(niat)
     return out
+
+
+async def _stok_pindai(ret: Dict[str, Any], stage: str, rids: List[str], wid: str, actor: str, doc_no: str) -> Dict[str, Any]:
+    """Roll karantina retur mengikuti pindainya. Aman diulang."""
+    from services import return_intake_service as _intake
+    if stage == "received":
+        return await _intake.receive(ret, rids, wid, actor, doc_no)
+    if stage == "returned":
+        return await _intake.reverse(ret, rids, actor, f"dikembalikan ke pelanggan ({doc_no})")
+    return await _intake.move(ret, rids, wid, actor, doc_no, include_valued=qflow.is_qc2(ret))   # RQC-T5 — qc2: roll bernilai ikut
+
+
+async def lanjutkan_pindai(n: Dict[str, Any], _aktor: Dict[str, Any]) -> None:
+    """Pelanjut `niat.PELANJUT_NIAT` — pindai yang stoknya belum sempat (atau gagal) ikut. Pindainya tidak pernah tercatat →
+    tidak ada yang terjadi. Roll yang sesudah itu sudah dipindai lagi mengikuti pindai terakhirnya; kabarnya terkirim satu kali."""
+    from services import kabar_retur
+    from services import niat as _niat
+    from services import return_intake_service as _intake
+    from services import return_qc2_transit as _rq2t
+    isi = n["isi"]
+    ret = await db.sales_returns.find_one({"id": n["doc_id"]}, {"_id": 0}) or {}
+    event = next((e for e in ret.get("journey_events") or [] if e.get("id") == isi["event_id"]), None)
+    if not event:
+        await _niat.tutup(n, batal=True)
+        return
+    lokasi = ret.get("roll_locations") or {}
+    rids = [r for r in isi["roll_ids"] if (lokasi.get(r) or {}).get("doc_no") == isi["doc_no"]]
+    titipan = isi["stage"] == "received" and (isi.get("tanpa_stok") or ret.get("status") in qflow.END_STATUSES)
+    if titipan:   # returnya sudah ditolak atau dibatalkan: barangnya milik pelanggan, tidak masuk stok
+        pass
+    elif isi["stage"] == "received" and qflow.is_qc2(ret):   # pintu yang sama dengan pindai terima ulang, berikut nilainya
+        for rid in rids:
+            await _rq2t.tuntaskan_terima(ret, {"status": "open", "roll_id": rid}, isi["by"])
+    elif rids:
+        await _stok_pindai(ret, isi["stage"], rids, isi["warehouse_id"], isi["by"], isi["doc_no"])
+    await _intake.saldo_ulang(ret["id"])
+    if qflow.is_qc2(ret):
+        ret["goods_stage"] = await qflow.refresh_goods_stage(ret["id"])
+    if rids:
+        await kabar_retur.pindai(ret, event)
+    await _niat.tutup(n)
 
 
 #: RQC-FIX T4 — teks perbaikan penerimaan stok yang gagal (layar pindai, panel Nasib barang, langkah nasib)
