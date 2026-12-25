@@ -27,7 +27,7 @@ import MakloonYieldRuleModal from "./MakloonYieldRuleModal";
 const pct = (v) => (v == null ? "—" : `${formatQty(v)}%`);
 
 function Pembanding({ p }) {
-  if (!p) return "—";
+  if (!p) return <span className="text-kn-text-2">belum ada penerimaan</span>;
   if (p.susut_nyata_pct == null) {
     return <span>{(p.per_satuan || []).map((x) => `${pct(x.susut_nyata_pct)} (${x.satuan})`).join(", ")}</span>;
   }
