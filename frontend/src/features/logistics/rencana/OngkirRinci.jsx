@@ -103,7 +103,7 @@ function FormTagih({ d, baris, onClose, onSelesai }) {
   );
 }
 
-function KirimanOngkir({ d, x, boleh, onTagih, onBatal }) {
+function KirimanOngkir({ d, x, boleh, onTagih, onBatal, onLanjut }) {
   const menunggu = x.ditanggung === "pelanggan" && !x.nota && d.status === "dicatat" && x.amount > 0;
   return (
     <li className="grid gap-1 border-t border-kn-divider py-3 first:border-t-0 first:pt-0" data-testid={`ongkir-rinci-${x.order_number}`}>
@@ -112,7 +112,11 @@ function KirimanOngkir({ d, x, boleh, onTagih, onBatal }) {
       {x.nota && (
         <p className="flex flex-wrap items-center gap-2 text-fs-13 text-kn-text">
           <span>{x.nota.di_faktur ? "Masuk faktur pesanan" : "Nota tersendiri"} · {x.nota.number} · {formatCurrency(x.nota.net + x.nota.ppn)}</span>
-          {boleh && <Button kecil jenis="teks" onClick={() => onBatal(x)} testId={`ongkir-tagih-batal-${x.order_number}`}>Batalkan tagihan</Button>}</p>)}
+          {boleh && x.nota.belum_tuntas !== "batal" && <Button kecil jenis="teks" onClick={() => onBatal(x)} testId={`ongkir-tagih-batal-${x.order_number}`}>Batalkan tagihan</Button>}</p>)}
+      {x.nota?.belum_tuntas && (
+        <p className="flex flex-wrap items-center gap-2 text-fs-13 text-kn-warning-text" role="status">
+          <span>{x.nota.belum_tuntas === "batal" ? "Pembatalannya belum selesai dicatat." : "Tagihannya belum selesai dicatat."}</span>
+          {boleh && <Button kecil onClick={() => onLanjut(x)} testId={`ongkir-lanjut-${x.order_number}`}>Selesaikan</Button>}</p>)}
       {menunggu && (d.tagih_aktif
         ? boleh && <Button kecil className="justify-self-start" onClick={() => onTagih(x)} testId={`ongkir-tagihkan-${x.order_number}`}>Tagihkan ke pelanggan</Button>
         : <p className="text-fs-12 text-kn-text-2" data-testid="ongkir-tagih-mati">Penagihan ongkir belum dinyalakan untuk {d.entity_name}.</p>)}
@@ -136,6 +140,11 @@ export default function OngkirRinci({ id, currentUser, onClose, onChanged }) {
     if (!alasan) return;
     try { selesai(kabar)(await aksiOngkir(id, aksi, { ...isi, alasan })); } catch (e) { setGalat(apiErrorText(e, "Belum berhasil dibatalkan.")); }
   };
+  const lanjut = async (b) => {      // server terhenti di tengah: langkah yang sama diteruskan dengan alasan semula
+    const batal = b.nota.belum_tuntas === "batal";
+    try { selesai(batal ? `${b.nota.number} dibatalkan.` : "Ongkir ditagihkan ke pelanggan.")(await aksiOngkir(id, batal ? "tagih/batal" : "tagih", { baris_id: b.id, ...(batal ? { alasan: b.nota.batal.alasan } : {}) })); }
+    catch (e) { setGalat(apiErrorText(e, "Belum berhasil diselesaikan.")); }
+  };
   const hidup = d?.status === "dicatat";
   const ekspedisi = d?.mode === "expedition";
   const tombol = [bisaTagihan && ["tagihan", "Buat tagihan ekspedisi"], bisaKas && ["kas", "Bayar dari kas kecil"]].filter(Boolean);
@@ -154,7 +163,7 @@ export default function OngkirRinci({ id, currentUser, onClose, onChanged }) {
           <p className="flex flex-wrap items-center gap-2 text-fs-13 text-kn-text" data-testid="ongkir-dokumen">
             {d.dokumen_aktif ? <><span>{NAMA_DOKUMEN[d.dokumen_aktif.jenis]} {d.dokumen_aktif.number}</span><LencanaDokumen dok={d.dokumen_aktif} /></>
               : hidup && "Pembayarannya ke pengangkut belum dicatat."}</p>
-          <ul className="grid">{d.rincian.map((x) => <KirimanOngkir key={x.id} d={d} x={x} boleh={bisaTagih} onTagih={(b) => setForm({ jenis: "tagih", baris: b })}
+          <ul className="grid">{d.rincian.map((x) => <KirimanOngkir key={x.id} d={d} x={x} boleh={bisaTagih} onTagih={(b) => setForm({ jenis: "tagih", baris: b })} onLanjut={lanjut}
             onBatal={(b) => denganAlasan({ title: `Batalkan tagihan ongkir ${b.nota.number}?`, description: `Tagihan ${b.customer_name} berkurang ${formatCurrency(b.nota.net + b.nota.ppn)}.`,
               confirmLabel: "Batalkan tagihan" }, "tagih/batal", { baris_id: b.id }, `${b.nota.number} dibatalkan.`)} />)}</ul>
           <section className="border-t border-kn-divider pt-3"><LampiranBagian dasar={urlOngkir(d.id)} lampiran={d.bukti} bolehUbah={hidup && atur} bolehHapus={false} onChanged={muat} testId="ongkir-bukti" /></section>

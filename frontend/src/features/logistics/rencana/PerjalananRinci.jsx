@@ -122,7 +122,7 @@ export default function PerjalananRinci({ id, currentUser, canManage = false, ca
   const menu = [
     disusun && canManage && { key: "ubah", label: "Ubah perjalanan", onClick: () => setUbah(true), testId: "perjalanan-ubah" },
     disusun && canManage && p.muatan.length > 0 && { key: "ambil", label: "Daftar ambil barang", onClick: () => setAmbil(p.muatan), testId: "perjalanan-daftar-ambil" },
-    adaSJ && canManage && { key: "ongkir", label: "Catat ongkir", onClick: () => setOngkir(true), testId: "perjalanan-ongkir" },
+    p?.bisa_catat_ongkir && canManage && { key: "ongkir", label: "Catat ongkir", onClick: () => setOngkir(true), testId: "perjalanan-ongkir" },
     disusun && canManage && { key: "batal", label: "Batalkan perjalanan", bahaya: true, disabled: adaSJ, title: adaSJ ? "Batalkan dulu surat jalannya." : "", onClick: batal, testId: "perjalanan-batal" },
   ].filter(Boolean);
   return (

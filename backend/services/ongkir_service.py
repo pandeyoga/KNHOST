@@ -84,15 +84,24 @@ async def ubah(d: Dict[str, Any], isi: Dict[str, Any], actor: Dict[str, Any], ak
 
 
 # ── sumber: perjalanan atau satu pengiriman ─────────────────────────────────────────────────────────────────────────
+#: surat jalannya masih berlaku, atau truknya sudah jalan: gagal kirim lalu surat jalannya dibatalkan tetap berongkir
+_BERONGKIR = {"$or": [{"status": {"$nin": list(MATI)}}, {"departed_at": {"$nin": [None, ""]}}]}
+
+
+async def kiriman_truk(perjalanan_id: str) -> List[Dict[str, Any]]:
+    """Pengiriman yang dibawa perjalanan ini, termasuk yang sesudah gagal kirim menjadi diambil sendiri (`truk_gagal`)."""
+    return await db.logistics_deliveries.find({"$and": [{"$or": [{"perjalanan_id": perjalanan_id}, {"truk_gagal": perjalanan_id}]}, _BERONGKIR]},
+                                              {"_id": 0}).sort([("number", 1)]).to_list(200)
+
+
 async def sumber(jenis: str, sumber_id: str) -> Dict[str, Any]:
     """Perjalanan/pengiriman beserta kiriman yang benar-benar dibawanya."""
-    aktif = {"status": {"$nin": list(MATI)}}
     if jenis == "perjalanan":
         from services import perjalanan_service
         p = await perjalanan_service.ambil(sumber_id)
-        kiriman = await db.logistics_deliveries.find({"perjalanan_id": sumber_id, **aktif}, {"_id": 0}).sort([("number", 1)]).to_list(200)
+        kiriman = await kiriman_truk(sumber_id)
     elif jenis == "pengiriman":
-        p = await db.logistics_deliveries.find_one({"id": sumber_id or "__none__", **aktif}, {"_id": 0})
+        p = await db.logistics_deliveries.find_one({"id": sumber_id or "__none__", **_BERONGKIR}, {"_id": 0})
         if not p:
             raise HTTPException(status_code=404, detail="Pengiriman tidak ditemukan.")
         if p.get("perjalanan_id"):
@@ -106,7 +115,7 @@ async def sumber(jenis: str, sumber_id: str) -> Dict[str, Any]:
         raise rk.galat("SJ_BELUM_TERBIT", f"Surat jalan {p.get('number', '')} belum terbit. Ongkirnya dicatat sesudah itu.")
     gudang = p.get("warehouse_id") or ""
     if jenis == "perjalanan" and (not gudang or p.get("gudang_otomatis")):      # barang beberapa gudang: ongkirnya terbuka bagi semuanya
-        asal = [w for w in await db.shipments.distinct("warehouse_id", {"id": {"$in": [i for k in kiriman for i in k.get("shipment_ids") or []]}}) if w]
+        asal = [w for w in await db.shipments.distinct("warehouse_id", {"id": {"$in": [i for k in kiriman for i in _dibawa(k)]}}) if w]
         gudang = asal[0] if len(asal) == 1 else ""
     eks = await db.ekspedisi.find_one({"id": p.get("ekspedisi_id") or "__none__"}, {"_id": 0, "id": 1, "nama": 1, "supplier_id": 1}) or {}
     return {"jenis": jenis, "id": sumber_id, "number": p.get("number", ""), "mode": p.get("mode", ""), "warehouse_id": gudang,
@@ -115,15 +124,19 @@ async def sumber(jenis: str, sumber_id: str) -> Dict[str, Any]:
             "perkiraan": round(sum(float(k.get("shipping_cost") or 0) for k in kiriman), 2), "kiriman": kiriman}
 
 
+def _dibawa(k: Dict[str, Any]) -> List[str]:
+    """Surat jalan yang dibawa satu pengiriman; yang dibatalkan sesudah truknya jalan ada di `sj_gagal`."""
+    return [*(k.get("shipment_ids") or []), *(k.get("sj_gagal") or [])]
+
+
 async def _baris(kiriman: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Satu baris per pesanan yang dibawa: tujuan, nomor surat jalan, jumlah barang, dan siapa penanggung ongkirnya."""
     muat: Dict[Tuple[str, str], Dict[str, Any]] = {}
-    # gagal kirim lalu dibawa truk lain: surat jalannya sudah pindah, tetapi truk pertama tetap jalan dan tetap berongkir
-    pindah = {i: k["id"] for k in kiriman if k.get("digantikan") for i in k.get("shipment_ids") or []}
-    async for s in db.shipments.find({"$or": [{"logistics_id": {"$in": [k["id"] for k in kiriman]}}, {"id": {"$in": list(pindah)}}],
-                                      "status": {"$nin": list(MATI)}},
+    # sudah jalan lalu gagal: surat jalannya bisa sudah pindah ke truk lain atau dibatalkan, tetapi truk ini tetap berongkir
+    jalan = {i: k["id"] for k in kiriman if k.get("departed_at") for i in _dibawa(k)}
+    async for s in db.shipments.find({"$or": [{"id": {"$in": list(jalan)}}, {"logistics_id": {"$in": [k["id"] for k in kiriman]}, "status": {"$nin": list(MATI)}}]},
                                      {"_id": 0, "id": 1, "logistics_id": 1, "order_id": 1, "shipment_no": 1, "qty": 1}).sort("shipment_no", 1):
-        m = muat.setdefault((pindah.get(s["id"], s["logistics_id"]), s["order_id"]), {"qty": 0.0, "sj": []})
+        m = muat.setdefault((jalan.get(s["id"], s.get("logistics_id")), s["order_id"]), {"qty": 0.0, "sj": []})
         m["qty"] = round(m["qty"] + float(s.get("qty") or 0), 2)
         if s.get("shipment_no") not in m["sj"]:
             m["sj"].append(s.get("shipment_no"))
@@ -382,12 +395,21 @@ async def lengkapi(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     nota = {n["id"]: n async for n in db.credit_notes.find(
         {"id": {"$in": [x["nota"]["id"] for r in rows for x in r["rincian"] if x.get("nota")]}},
         {"_id": 0, "id": 1, "number": 1, "status": 1, "gl_status": 1, "gross_amount": 1, "di_faktur": 1})}
+    terhenti = {(n["doc_id"], n["isi"]["baris_id"]) async for n in db.niat_transaksi.find(
+        {"jenis": ongkir_nota.TAGIH, "doc_id": {"$in": [r["id"] for r in rows]}, "gl_status": {"$in": ["pending", "failed"]}}, {"_id": 0, "doc_id": 1, "isi.baris_id": 1})}
+
+    def tuntas(d: Dict[str, Any], x: Dict[str, Any]) -> str:
+        """"" | "tagih" | "batal": langkah yang berhenti di tengah dan masih harus diteruskan."""
+        if x["nota"].get("batal"):
+            return "batal"
+        return "tagih" if (d["id"], x["id"]) in terhenti or (nota.get(x["nota"]["id"]) or {}).get("status") != "posted" else ""
     from services.work_labels import entity_names
     pt = await entity_names(aktif)
     out = []
     for r in rows:
         dok = [x for x in [await _nyata(k) for k in r.get("dokumen") or []] if x]
-        baris = [{**x, "nota": ({**x["nota"], **(nota.get(x["nota"]["id"]) or {})} if x.get("nota") else None)} for x in r["rincian"]]
+        baris = [{**x, "nota": ({**x["nota"], **(nota.get(x["nota"]["id"]) or {}), "belum_tuntas": tuntas(r, x)} if x.get("nota") else None)}
+                 for x in r["rincian"]]
         kini = next((x for x in reversed(dok) if x["berlaku"]), None)
         hidup = r["status"] == "dicatat"
         out.append({**{k: v for k, v in r.items() if k not in ("bukti", "dokumen", "rincian")}, "entity_name": pt.get(r["entity_id"], ""), "rincian": baris, "dokumen": dok,
