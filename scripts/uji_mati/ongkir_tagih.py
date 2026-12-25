@@ -14,7 +14,9 @@ import collections
 import sys
 
 from alur import *  # noqa: F403
-from mati import tiap_titik
+from mati import WAKTU, tiap_titik
+
+WAKTU.append("cancel_request.deciding.at")      # tanda permintaan batal yang sedang diputus, lepas sendiri sesudah beberapa menit
 
 APA = sys.argv[1] if sys.argv[1:] and sys.argv[1] in ("tagih", "batal", "pesanan", "dua") else "tagih"
 TITIK = [int(x) for x in sys.argv[2].split(",")] if "," in "".join(sys.argv[2:]) else range(int(sys.argv[2]) if sys.argv[2:] else 1, 1000)

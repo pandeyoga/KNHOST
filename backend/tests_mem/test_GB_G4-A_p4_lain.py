@@ -9,7 +9,7 @@ import importlib
 import pytest
 
 from tests_mem import pembantu_kirim as pk
-from tests_mem.pembantu_kirim import KSC, ambil_semua, atur, barang, catat, hari, pesan, sj
+from tests_mem.pembantu_kirim import ambil_semua, atur, barang, catat, hari, pesan, sj
 
 pg = importlib.import_module("tests_mem.test_GB_G4-A_p3_gagal")
 
