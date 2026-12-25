@@ -41,10 +41,10 @@ export default function DecimalInput({
           // tolak karakter non-angka agar tidak ada sampah masuk ke payload.
           if (isDecimalDraft(next)) onChange(next);
         }}
-        className={`${className} tabular-nums ${bad ? "!border-[#D14343]" : ""} ${suffix ? "pr-12" : ""}`}
+        className={`${className} tabular-nums ${bad ? "!border-kn-danger-text" : ""} ${suffix ? "pr-12" : ""}`}
       />
       {suffix && (
-        <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10.5px] font-semibold text-[#8E8E93]">
+        <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-fs-12 font-semibold text-kn-text-2">
           {suffix}
         </span>
       )}

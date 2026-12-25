@@ -251,7 +251,7 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
         onRowClick={(x) => { setErr(""); loadSession(x.id).then(() => setView("detail")).catch((e) => setErr(apiErrorText(e, "Opname ini belum bisa dibuka."))); }}
         columns={[
           { key: "name", header: "Opname", mobile: "title", lebar: 260, render: (x) => (
-            <span className="inline-flex items-center gap-2"><b>{namaSesi(x)}</b>{!lingkupGudang && x.work_entity_id && <EntityBadge entityId={x.work_entity_id} />}</span>) },
+            <span className="flex min-w-0 items-center gap-2"><b className="truncate">{namaSesi(x)}</b>{!lingkupGudang && x.work_entity_id && <EntityBadge entityId={x.work_entity_id} />}</span>) },
           { key: "warehouse_name", header: "Gudang", mobile: "subtitle" },
           { key: "hitung", header: "Dihitung", align: "right", render: (x) => ((x.roll_mode ?? !!x.roll_count)
             ? `${formatQty(x.scan_count ?? (x.roll_count?.scans || []).length)} roll` : `${formatQty(x.item_count ?? (x.items || []).length)} barang`) },

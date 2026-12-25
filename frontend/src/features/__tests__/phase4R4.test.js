@@ -148,7 +148,7 @@ test("L-03: Transfer Kepemilikan roll retur = FormModal; galat server tampil DI 
   expect(dlg.contains(q("transfer-ownership-modal-error"))).toBe(true);
   expect(document.body.querySelector(".modal-card")).toBeNull();
   // tabel 8 kolom bergulir di dalam kartu (tidak melebarkan halaman HP)
-  expect(q("quarantine-roll-r1").closest(".overflow-x-auto")).toBeTruthy();
+  expect(q("quarantine-roll-r1").closest(".table-container, .overflow-x-auto")).toBeTruthy();
 });
 
 test("L-06: tabel roll retur — .data-table tanpa min-width 760; kondisi + checklist satu kolom", async () => {
@@ -280,7 +280,7 @@ test("grid HP: di himpunan berkas R4 tidak ada `grid … <bp>:grid-cols-…` tan
   ["rnd", "design", "designer", "hr", "marketing", "catalog"].forEach((d) => walk(path.join(base, d)));
   fs.readdirSync(path.join(base, "sales")).filter((f) => /^(Return.*|SalesReturns|CreateReturnForm|LogisticsCostRow)\.jsx$/.test(f))
     .forEach((f) => files.push(path.join(base, "sales", f)));
-  const skip = ["DesignShowcaseModal.jsx"];   // berkas yatim (tak diimpor); AiIllustrationPanel.jsx dihapus G2-C1
+  const skip = [];   // berkas yatim DesignShowcaseModal.jsx dihapus G7-L9
   const bad = [];
   files.filter((f) => !skip.includes(path.basename(f))).forEach((f) => {
     const src = fs.readFileSync(f, "utf8");

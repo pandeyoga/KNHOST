@@ -118,7 +118,7 @@ export const VIEW_ALIASES = {
   },
   "store-credit": {
     to: "customer-credit", nav: "ar-aging", preset: { bagian: "saldo" },
-    label: "Saldo Kredit", since: "MN-T1",
+    label: "Saldo Pelanggan", since: "MN-T1",
   },
   "cash-advances": {
     to: "petty-cash", nav: "cash-bank", preset: { bagian: "pengajuan" },

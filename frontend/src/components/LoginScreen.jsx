@@ -29,7 +29,7 @@ export function LoginScreen({ onLogin, notice }) {
       <section className="login-card">
         <div className="login-left">
           <div className="login-brand-mark"><Layers3 size={20} /></div>
-          <p className="mt-5 text-[10.5px] font-bold uppercase tracking-wider text-[#0058CC]">Akses sesuai peran</p>
+          <p className="mt-5 text-fs-12 font-semibold text-kn-action">Akses sesuai peran</p>
           <h1 data-testid="login-title" className="login-title">Kain Nusantara Control Center</h1>
           <p data-testid="login-subtitle" className="login-sub">Masuk sesuai peran Anda — Admin, Manajer, Admin Sales, Finance, Sales, atau Gudang — untuk akses menu dan aksi sesuai izin.</p>
           <div className="mt-5 grid grid-cols-2 gap-2">
@@ -46,11 +46,11 @@ export function LoginScreen({ onLogin, notice }) {
           <p data-testid="login-notice" className="login-form-sub">{notice || `Password demo (semua akun): ${DEMO_PASSWORD}`}</p>
           <div className="grid gap-3">
             <label className="grid gap-1">
-              <span className="text-[11px] font-semibold text-[#3C3C43]">Email</span>
+              <span className="text-fs-12 font-semibold text-kn-neutral">Email</span>
               <input data-testid="login-email-input" className="field" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="email@perusahaan.id" autoComplete="email" />
             </label>
             <label className="grid gap-1">
-              <span className="text-[11px] font-semibold text-[#3C3C43]">Password</span>
+              <span className="text-fs-12 font-semibold text-kn-neutral">Password</span>
               <input data-testid="login-password-input" className="field" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" autoComplete="current-password" />
             </label>
             <button data-testid="login-submit-button" className="primary-button w-full" onClick={() => onLogin(email, password)}><ShieldCheck size={16} /> Masuk</button>

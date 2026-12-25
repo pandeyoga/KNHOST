@@ -13,7 +13,7 @@ import MetricRow from "../../components/MetricRow";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import { WARNA_SERI } from "../../utils/warnaGrafik";
 import apiErrorText from "../../utils/apiError";
-import { formatCurrency, formatDecimal, formatPct } from "../../utils/formatters";
+import { formatCurrency, formatDecimal, formatPct, formatPeriod } from "../../utils/formatters";
 import { MUAT_ULANG_EVENT } from "../../utils/refreshSignal";
 
 const rupiah = (v) => formatCurrency(Math.round(v || 0));
@@ -22,10 +22,6 @@ const BELUM = "Belum ada";
 const EMP_TYPE_LABEL = { tetap: "Tetap", kontrak: "Kontrak", harian: "Harian", borongan: "Borongan" };
 const ATT_LABEL = { hadir: "Hadir", telat: "Telat", flagged: "Perlu ditinjau", izin: "Izin", cuti: "Cuti", "cuti/izin": "Cuti atau izin", alpha: "Tanpa kabar", libur: "Libur" };
 const cap = (s) => { const t = String(s || "").replace(/_/g, " "); return t ? t.charAt(0).toUpperCase() + t.slice(1) : "—"; };
-const namaBulan = (p, opsi = { month: "long", year: "numeric" }) => {
-  const [t, b] = String(p || "").split("-").map(Number);
-  return t && b ? new Date(t, b - 1, 1).toLocaleDateString("id-ID", opsi) : p || "—";
-};
 
 /** Batang mendatar: nama utuh di kiri, angkanya di kanan. `ket` menggantikan batang bila datanya belum ada. */
 function BatangNama({ rows, satuan = "", testId }) {
@@ -89,7 +85,7 @@ export default function HrAnalyticsView({ selectedEntity }) {
   const jenis = orang(hc.by_type, (t) => EMP_TYPE_LABEL[t.type] || cap(t.type));
   const departemen = orang(hc.by_department, (d) => d.name || "Tanpa departemen");
   const kehadiran = (att.by_status || []).filter((s) => s.count > 0).map((s) => ({ nama: ATT_LABEL[String(s.status || "").toLowerCase()] || cap(s.status), nilai: s.count }));
-  const lembur = (data?.overtime_trend || []).map((o) => ({ nama: namaBulan(o.period), nilai: o.hours || 0, teks: formatDecimal(o.hours || 0, 1), ket: o.minutes > 0 ? "" : BELUM }));
+  const lembur = (data?.overtime_trend || []).map((o) => ({ nama: formatPeriod(o.period), nilai: o.hours || 0, teks: formatDecimal(o.hours || 0, 1), ket: o.minutes > 0 ? "" : BELUM }));
   const trenGaji = (data?.payroll_trend || []).map((p) => ({ ...p, ada: p.gross > 0 || p.employees > 0 }));
   const isi = (rows, kosong, tampil) => { if (memuat) return <div className="h-40 animate-pulse rounded-lg bg-kn-neutral-soft" />; return rows.length ? tampil : <Pesan>{kosong}</Pesan>; };
 
@@ -97,7 +93,7 @@ export default function HrAnalyticsView({ selectedEntity }) {
     <div data-testid="hr-analytics-view" className="view-container">
       <ListToolbar testId="hr-analytics-toolbar">
         <FilterSelect testId="hr-analytics-period" ariaLabel="Bulan" value={bulan || ""} onChange={setPeriod}
-          options={(data?.periods || []).map((p) => ({ key: p, label: namaBulan(p) }))} />
+          options={(data?.periods || []).map((p) => ({ key: p, label: formatPeriod(p) }))} />
       </ListToolbar>
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="hr-analytics-error" />
       <MetricRow testId="hr-analytics-kpis" items={[
@@ -112,20 +108,20 @@ export default function HrAnalyticsView({ selectedEntity }) {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Kotak judul="Karyawan per departemen" jumlah={hc.total}>{isi(departemen, "Belum ada data karyawan.", <BatangNama testId="hr-analytics-departemen" rows={departemen} satuan="orang" />)}</Kotak>
         <Kotak judul="Karyawan menurut status kerja">{isi(jenis, "Belum ada data karyawan.", <BatangNama testId="hr-analytics-jenis" rows={jenis} satuan="orang" />)}</Kotak>
-        <Kotak judul={`Kehadiran ${namaBulan(bulan)}`} bantuan={`${att.total ?? 0} catatan absensi. Telat ikut dihitung hadir.`}>
+        <Kotak judul={`Kehadiran ${formatPeriod(bulan)}`} bantuan={`${att.total ?? 0} catatan absensi. Telat ikut dihitung hadir.`}>
           {isi(kehadiran, "Belum ada absensi bulan ini.", <BatangNama testId="hr-analytics-kehadiran" rows={kehadiran} satuan="hari" />)}
         </Kotak>
         <Kotak judul="Lembur enam bulan">{isi(lembur, "Belum ada lembur disetujui.", <BatangNama testId="hr-analytics-lembur" rows={lembur} satuan="jam" />)}</Kotak>
         <Kotak judul="Biaya gaji enam bulan" testId="hr-analytics-gaji" bantuan="Hanya penggajian yang sudah diposting ke pembukuan yang dihitung.">
           <ResponsiveTable testId="hr-analytics-gaji-tabel" rows={trenGaji} rowKey="period" what="bulan" loading={memuat} empty="Belum ada penggajian terposting."
             columns={[
-              { key: "period", header: "Bulan", mobile: "title", render: (p) => namaBulan(p.period) },
+              { key: "period", header: "Bulan", mobile: "title", render: (p) => formatPeriod(p.period) },
               { key: "employees", header: "Karyawan", align: "right", render: (p) => (p.ada ? p.employees : BELUM) },
               { key: "gross", header: "Bruto", align: "right", render: (p) => (p.ada ? rupiah(p.gross) : BELUM) },
               { key: "net", header: "Bersih", align: "right", mobile: "amount", render: (p) => (p.ada ? <span className="font-semibold">{rupiah(p.net)}</span> : BELUM) },
             ]} />
         </Kotak>
-        <Kotak judul={`Kewajiban dan perputaran ${namaBulan(bulan)}`} testId="hr-analytics-statutory">
+        <Kotak judul={`Kewajiban dan perputaran ${formatPeriod(bulan)}`} testId="hr-analytics-statutory">
           <AngkaPendukung items={[
             { nama: "BPJS bagian karyawan", nilai: gaji(stat.bpjs_emp) },
             { nama: "BPJS bagian perusahaan", nilai: gaji(stat.bpjs_er) },
@@ -137,7 +133,7 @@ export default function HrAnalyticsView({ selectedEntity }) {
             { nama: "Tingkat perputaran", nilai: angka(memuat, formatPct(tn.turnover_rate ?? 0, 1, { trim: true })) },
           ]} />
           {tn.missing_separation_date > 0 && <p className="mt-3 text-fs-13 text-kn-warning-text" data-testid="hr-turnover-missing-sep">{tn.missing_separation_date} karyawan nonaktif belum diisi tanggal keluar, jadi tidak dihitung dalam perputaran.</p>}
-          {!memuat && !hasPayroll && <p className="mt-3 text-fs-13 text-kn-text-2">BPJS dan PPh 21 belum ada karena {alasanGaji.charAt(0).toLowerCase() + alasanGaji.slice(1)} untuk {namaBulan(bulan)}.</p>}
+          {!memuat && !hasPayroll && <p className="mt-3 text-fs-13 text-kn-text-2">BPJS dan PPh 21 belum ada karena {alasanGaji.charAt(0).toLowerCase() + alasanGaji.slice(1)} untuk {formatPeriod(bulan)}.</p>}
         </Kotak>
       </div>
     </div>

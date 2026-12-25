@@ -99,7 +99,8 @@ MUST_USE_QTY_DUAL: Dict[str, str] = {
     "features/admin/po/POListTable.jsx": "daftar PO (dipesan vs diterima; papan per lini digabung ke sini, G7-L2)",
     "features/purchasing/MakloonOrderDetailPanel.jsx": "langkah SPK makloon (masuk & keluar)",
     "features/sales/ReturnDetail.jsx": "baris retur jual",
-    "features/transfers/InterCompanyTransfers.jsx": "baris transfer antar-PT",
+    # D-16: transfer antar-PT memakai daftar yang sama; `features/transfers/InterCompanyTransfers.jsx` hanya membungkusnya.
+    "features/wms/transfer/TransferList.jsx": "daftar transfer, antar gudang dan antar-PT",
     "features/wms/transfer/TransferDetailModal.jsx": "baris transfer antar-gudang",
     "features/wms/inbound/InboundTaskPanel.jsx": "tugas penerimaan gudang",
     # ADAPTASI P2 — `LedgerTable` (60 mutasi) diganti Laporan Mutasi + Kartu Stok (spec 2026-12-20 §6.3).

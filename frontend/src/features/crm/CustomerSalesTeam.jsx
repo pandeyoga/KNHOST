@@ -60,33 +60,33 @@ export function CustomerSalesTeam({ salesUsers = [], assignedSalesId = "", assig
   ];
 
   return (
-    <div data-testid="customer-sales-team" className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-3">
-      <label className="flex items-center gap-2 text-[11.5px] font-semibold text-[#1C1C1E]">
+    <div data-testid="customer-sales-team" className="rounded-md border border-kn-divider bg-kn-neutral-soft p-3">
+      <label className="flex items-center gap-2 text-fs-12 font-semibold text-kn-text">
         <input
           type="checkbox" data-testid="customer-team-toggle"
           disabled={!assignedSalesId}
           checked={enabled}
           onChange={(e) => toggle(e.target.checked)}
         />
-        <Users size={14} className="text-[#0058CC]" /> Join / Group Sales — bagi insentif dengan co-sales
+        <Users size={14} className="text-kn-action" /> Sales lain yang ikut berbagi insentif
       </label>
-      {!assignedSalesId && <p className="mt-1 text-[10px] text-[#9A5B00]">Pilih Sales penanggung jawab dulu untuk mengatur tim.</p>}
+      {!assignedSalesId && <p className="mt-1 text-fs-12 text-kn-warning-text">Pilih Sales penanggung jawab dulu untuk mengatur tim.</p>}
 
       {enabled && (
         <div className="mt-2.5 space-y-2">
           {/* PIC row (locked) */}
           <div data-testid="customer-team-pic-row" className="flex items-center gap-1.5">
-            <div className="flex flex-1 items-center gap-1.5 rounded-md border border-[#0058CC] bg-[#EAF2FF] px-2 py-1.5 text-[12px] font-semibold text-[#0058CC]">
-              <Crown size={12} /> {picName} <span className="text-[10px] font-normal text-[#6B6B73]">(Penanggung jawab)</span>
+            <div className="flex flex-1 items-center gap-1.5 rounded-md border border-kn-action bg-kn-action-soft px-2 py-1.5 text-fs-12 font-semibold text-kn-action">
+              <Crown size={12} /> {picName} <span className="text-fs-12 font-normal text-kn-text-2">(Penanggung jawab)</span>
             </div>
-            <div className="flex items-center rounded-md border border-[#E5E5EA] px-1">
+            <div className="flex items-center rounded-md border border-kn-divider px-1">
               <input
                 type="number" min="0" max="100" data-testid="customer-team-pic-split"
                 value={pic ? pic.split_pct : 100}
                 onChange={(e) => setPicSplit(e.target.value)}
-                className="w-12 bg-transparent py-1 text-right text-[12px] tabular-nums outline-none"
+                className="w-12 bg-transparent py-1 text-right text-fs-12 tabular-nums outline-none"
               />
-              <span className="pr-1 text-[11px] text-[#8E8E93]">%</span>
+              <span className="pr-1 text-fs-12 text-kn-text-2">%</span>
             </div>
             <span className="w-[30px]" />
           </div>
@@ -97,35 +97,35 @@ export function CustomerSalesTeam({ salesUsers = [], assignedSalesId = "", assig
               <div className="flex-1">
                 <KNSelect
                   data-testid={`customer-team-co-rep-${i}`}
-                  className="field py-1.5 text-[12px]"
+                  className="field py-1.5 text-fs-12"
                   value={c.sales_id || ""}
                   onValueChange={(sid) => setCoRep(i, sid)}
                   placeholder="Pilih co-sales"
                   options={repOptions(c.sales_id)}
                 />
               </div>
-              <div className="flex items-center rounded-md border border-[#E5E5EA] px-1">
+              <div className="flex items-center rounded-md border border-kn-divider px-1">
                 <input
                   type="number" min="0" max="100" data-testid={`customer-team-co-split-${i}`}
                   value={c.split_pct}
                   onChange={(e) => updateCo(i, { split_pct: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })}
-                  className="w-12 bg-transparent py-1 text-right text-[12px] tabular-nums outline-none"
+                  className="w-12 bg-transparent py-1 text-right text-fs-12 tabular-nums outline-none"
                 />
-                <span className="pr-1 text-[11px] text-[#8E8E93]">%</span>
+                <span className="pr-1 text-fs-12 text-kn-text-2">%</span>
               </div>
-              <button type="button" data-testid={`customer-team-co-remove-${i}`} onClick={() => removeCo(i)} className="icon-button px-1.5 text-[#C0392B]" aria-label="Hapus co-sales"><Trash2 size={13} /></button>
+              <button type="button" data-testid={`customer-team-co-remove-${i}`} onClick={() => removeCo(i)} className="icon-button px-1.5 text-kn-danger-text" aria-label="Hapus co-sales"><Trash2 size={13} /></button>
             </div>
           ))}
 
-          <button type="button" data-testid="customer-team-add-co" onClick={addCo} className="secondary-button w-full justify-center py-1.5 text-[11.5px]">
+          <button type="button" data-testid="customer-team-add-co" onClick={addCo} className="secondary-button w-full justify-center py-1.5 text-fs-12">
             <Plus size={12} /> Tambah Co-Sales
           </button>
 
-          <div className="flex items-center justify-between text-[11.5px]">
-            <span className="text-[#6B6B73]">Total split</span>
-            <span data-testid="customer-team-total" className={`font-bold tabular-nums ${err ? "text-[#C0392B]" : "text-[#126E2C]"}`}>{total}%</span>
+          <div className="flex items-center justify-between text-fs-12">
+            <span className="text-kn-text-2">Total split</span>
+            <span data-testid="customer-team-total" className={`font-bold tabular-nums ${err ? "text-kn-danger-text" : "text-kn-success-text"}`}>{total}%</span>
           </div>
-          {err && <p data-testid="customer-team-error" className="text-[11px] text-[#C0392B]">{err}</p>}
+          {err && <p data-testid="customer-team-error" className="text-fs-12 text-kn-danger-text">{err}</p>}
         </div>
       )}
     </div>

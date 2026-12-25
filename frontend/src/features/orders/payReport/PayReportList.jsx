@@ -109,7 +109,7 @@ function Row({ r, canDecide, canCreate, onAct, busyId }) {
       </p>
       {r.note && <p className="text-fs-12 text-kn-text-2">Catatan: {r.note}</p>}
       {r.instruction_mismatch && r.mismatch_note && (
-        <p className="text-fs-12 text-kn-warning-text">Rekening berbeda dari instruksi — alasan: {r.mismatch_note}</p>
+        <p className="text-fs-12 text-kn-warning-text">Rekening berbeda dari instruksi, alasan: {r.mismatch_note}</p>
       )}
       {atts.length > 0 && (
         <div className="flex flex-wrap gap-2">
@@ -118,7 +118,7 @@ function Row({ r, canDecide, canCreate, onAct, busyId }) {
       )}
       {noProof && (
         <div className="space-y-1" data-testid={`${tp}-noproof`}>
-          <p className="text-fs-12 font-semibold text-kn-warning-text">Bukti belum terunggah — unggah ulang</p>
+          <p className="text-fs-12 font-semibold text-kn-warning-text">Bukti belum terunggah, unggah ulang</p>
           {canCreate && (
             <input ref={retryRef} type="file" className="field" data-testid={`${tp}-retry-file`} disabled={busy}
               accept="image/jpeg,image/png,image/webp,image/gif,application/pdf"
@@ -143,7 +143,7 @@ function Row({ r, canDecide, canCreate, onAct, busyId }) {
       )}
       {canDecide && stuck && (
         <p className="text-fs-12 font-semibold text-kn-warning-text" data-testid={`${tp}-stale`}>
-          Macet sejak {formatDateTime(r.claim_at)}{r.claim_by_name ? ` (${r.claim_by_name})` : ""} — ulangi Terima / Tolak
+          Macet sejak {formatDateTime(r.claim_at)}{r.claim_by_name ? ` (${r.claim_by_name})` : ""}, ulangi Terima / Tolak
         </p>
       )}
       {canDecide && isDecidable(r) && (
@@ -223,7 +223,7 @@ export default function PayReportList({ reports = [], canDecide = false, canCrea
 
   return (
     <div className="space-y-2" data-testid="pay-report-list">
-      <p className="text-fs-12 font-bold uppercase tracking-wide text-kn-text-2">Laporan bayar</p>
+      <p className="text-fs-12 font-semibold text-kn-text-2">Laporan bayar</p>
       <ErrorNotice message={error} onDismiss={() => setError("")} testId="pay-report-error" />
       {info && <p className="notice-bar info text-fs-12" data-testid="pay-report-notice">{info}</p>}
       <ul className="space-y-2">

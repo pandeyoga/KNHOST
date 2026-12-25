@@ -56,7 +56,7 @@ export default function OrderPaymentInstructionCard({ order }) {
   const salin = async () => {
     const ok = await salinTeks(state.data?.text || "");
     setFlash(ok ? { ok: true, text: PESAN_DISALIN }
-      : { ok: false, text: "Instruksi bayar gagal disalin — pilih teksnya di dokumen lalu salin manual." });
+      : { ok: false, text: "Instruksi bayar gagal disalin. Pilih teksnya di dokumen lalu salin manual." });
   };
 
   return (
@@ -68,7 +68,7 @@ export default function OrderPaymentInstructionCard({ order }) {
         <dd data-testid="order-receiving-account" className="font-semibold text-kn-text break-words">{accLabel}</dd>
       </dl>
       <div className="border-t border-kn-divider pt-2">
-        <p className="mb-1.5 flex items-center gap-1.5 text-fs-12 font-bold uppercase tracking-wide text-kn-action">
+        <p className="mb-1.5 flex items-center gap-1.5 text-fs-12 font-semibold text-kn-action">
           <Landmark size={13} /> Instruksi Pembayaran
         </p>
         {state.loading ? (
@@ -90,7 +90,7 @@ export default function OrderPaymentInstructionCard({ order }) {
                   </div>
                   <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-kn-text-2">
                     <span>Jatuh tempo: {it.due_label}</span>
-                    <span>Kode bayar: <b className="font-mono text-kn-text" data-testid={`order-pay-code-${it.pay_code}`}>{it.pay_code}</b></span>
+                    <span>Kode bayar: <b className="text-kn-text" data-testid={`order-pay-code-${it.pay_code}`}>{it.pay_code}</b></span>
                   </div>
                 </li>
               ))}

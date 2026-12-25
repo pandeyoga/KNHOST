@@ -166,7 +166,7 @@ test("Qc2FateFields: potong tanpa rentang -> pesan; pelanggan tanpa temuan -> pe
   expect(qc2Problem({ fate: "potong", cut_from: "10", cut_to: "60", cut_treatment: "bs", cause: "pemasok" }, 50))
     .toBe("Rentang cacat harus 0 ≤ dari < sampai ≤ panjang aktual (50).");
   expect(qc2Problem({ fate: "stok", cause: "pelanggan", finding: "abc" }, 50))
-    .toBe("Penyebab Kesalahan pelanggan wajib disertai catatan temuan (minimal 5 huruf) — dicatat di kartu pelanggan.");
+    .toBe("Penyebab Kesalahan pelanggan wajib disertai catatan temuan (minimal 5 huruf). Dicatat di kartu pelanggan.");
   expect(qc2Problem({ fate: "stok", cause: "pelanggan", finding: "Dipotong pelanggan" }, 50)).toBe("");
   expect(qc2Problem({ fate: "potong", cut_from: "10", cut_to: "20", cut_treatment: "dispose", cause: "makloon" }, 50)).toBe("");
   expect(qc2Problem({ fate: "", cause: "" }, 50)).toBe("Pilih usulan nasib barang: Masuk stok, Potong bagian cacat, atau Dibuang.");

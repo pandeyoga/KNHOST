@@ -186,9 +186,9 @@ export default function LiveTrackingView({ currentUser, selectedEntity }) {
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[320px_minmax(0,1fr)]">
         {/* Peta — di HP tampil lebih dulu, daftar karyawan di bawahnya. */}
-        <div className="section-card overflow-hidden lg:order-2">
+        <div className="lg:order-2">
           <div ref={containerRef} data-testid="live-tracking-map" role="application" aria-label="Peta posisi karyawan lapangan" className="h-[340px] w-full lg:h-[560px]" />
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-fs-14 text-kn-text-2">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2 text-fs-13 text-kn-text-2">
             <span className="inline-flex items-center gap-1.5"><Titik aktif /> Aktif (kurang dari 10 menit)</span>
             <span className="inline-flex items-center gap-1.5"><Titik /> Tidak aktif</span>
             {positions[0]?.ts && <span className="lg:ml-auto">Posisi terakhir pukul {fmtTime(positions[0].ts)}</span>}
@@ -196,7 +196,7 @@ export default function LiveTrackingView({ currentUser, selectedEntity }) {
         </div>
 
         {/* Daftar karyawan lapangan */}
-        <div className="section-card lg:order-1">
+        <div className="lg:order-1 lg:border-r lg:border-kn-divider lg:pr-3">
           {loading ? (
             <div className="py-10 text-center text-fs-14 text-kn-text-2" data-testid="live-tracking-loading">Memuat posisi…</div>
           ) : positions.length === 0 ? (

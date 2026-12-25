@@ -15,7 +15,7 @@ test("kartu mutasi 'diajukan_batal' berlabel dan bernada perlu dicek", () => {
 test("releaseMessage: lepas ditunda selama diajukan batal, dibedakan dari menunggu bayar", () => {
   const batal = { order: { number: "SO-9", status: "approved" }, released: false, release_state: { waiting: "batal" } };
   expect(releaseMessage(batal)).toBe(
-    "SO-9 diperiksa — sedang diajukan batal/tutup sisa; dilepas ke gudang otomatis bila permintaannya ditolak atau ditarik.");
+    "SO-9 diperiksa, sedang diajukan batal/tutup sisa; dilepas ke gudang otomatis bila permintaannya ditolak atau ditarik.");
   expect(releaseMessage({ ...batal, release_state: { waiting: "bayar" } })).toMatch(/menunggu pembayaran dicek Finance/);
 });
 

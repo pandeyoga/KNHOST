@@ -78,7 +78,7 @@ describe("Modal Radio C5", () => {
     await buka();
     expect(q("radio-outbound_so-normal").value).toBe("10");
     expect(q("radio-outbound_so-strong").value).toBe("-60");
-    expect(q("handheld-radio-help").textContent).toContain("±6 dB");
+    expect(q("handheld-radio-help").textContent).toContain("Turun 6 dBm kira-kira separuh jarak");
     await ketik("radio-outbound_so-normal", "12");
     await act(async () => { q("handheld-radio-save").click(); }); await flush();
     expect(mockPut).toHaveBeenCalledTimes(1);

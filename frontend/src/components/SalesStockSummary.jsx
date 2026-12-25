@@ -27,7 +27,7 @@ export default function SalesStockSummary({ productId, entityId, hanyaBs = false
           <span>Dikunci {formatQty(r.reserved)} {u}</span>
           <span className="font-semibold text-kn-success-text" data-testid={`sales-stock-${r.class}-free`}>Bebas {formatQty(r.free)} {u}</span>
           {Number(r.makloon_reserved || 0) > 0 && (
-            <span className="text-kn-warning-text" data-testid={`sales-stock-${r.class}-makloon`} title="Bahan dicadangkan untuk order makloon — tidak bisa dijanjikan">
+            <span className="text-kn-warning-text" data-testid={`sales-stock-${r.class}-makloon`} title="Bahan dicadangkan untuk order makloon, tidak bisa dijanjikan">
               Cadangan makloon {formatQty(r.makloon_reserved)} {u}
             </span>
           )}

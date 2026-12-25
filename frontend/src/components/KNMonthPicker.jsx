@@ -22,8 +22,8 @@ export default function KNMonthPicker({ value, onChange, placeholder = "Pilih pe
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button type="button" disabled={disabled} data-testid={testId}
-          className={`form-input flex items-center gap-2 text-left ${!value ? "text-[#9A9BA3]" : ""} ${className}`}>
-          <CalendarDays size={14} className="shrink-0 text-[#0058CC]" />
+          className={`form-input flex items-center gap-2 text-left ${!value ? "text-kn-text-2" : ""} ${className}`}>
+          <CalendarDays size={14} className="shrink-0 text-kn-action" />
           <span className="flex-1 truncate">{value ? formatPeriodId(value) : placeholder}</span>
         </button>
       </PopoverTrigger>
@@ -31,7 +31,7 @@ export default function KNMonthPicker({ value, onChange, placeholder = "Pilih pe
         <div className="mb-2 flex items-center justify-between">
           <button type="button" className="icon-button" aria-label="Tahun sebelumnya" onClick={() => setYear((y) => y - 1)}
             data-testid={testId ? `${testId}-prev-year` : undefined}><ChevronLeft size={14} /></button>
-          <span className="text-[12px] font-semibold tabular-nums" data-testid={testId ? `${testId}-year` : undefined}>{year}</span>
+          <span className="text-fs-12 font-semibold tabular-nums" data-testid={testId ? `${testId}-year` : undefined}>{year}</span>
           <button type="button" className="icon-button" aria-label="Tahun berikutnya" onClick={() => setYear((y) => y + 1)}
             data-testid={testId ? `${testId}-next-year` : undefined}><ChevronRight size={14} /></button>
         </div>
@@ -41,7 +41,7 @@ export default function KNMonthPicker({ value, onChange, placeholder = "Pilih pe
             return (
               <button key={b} type="button" data-testid={testId ? `${testId}-month-${String(i + 1).padStart(2, "0")}` : undefined}
                 onClick={() => { onChange(`${year}-${String(i + 1).padStart(2, "0")}`); setOpen(false); }}
-                className={`rounded-md px-2 py-1.5 text-[11.5px] transition-colors ${active ? "bg-[#0058CC] text-white" : "hover:bg-[#F2F3F5] text-[#1C1C1E]"}`}>
+                className={`rounded-md px-2 py-1.5 text-fs-12 transition-colors ${active ? "bg-kn-action text-white" : "hover:bg-kn-neutral-soft text-kn-text"}`}>
                 {b}
               </button>
             );

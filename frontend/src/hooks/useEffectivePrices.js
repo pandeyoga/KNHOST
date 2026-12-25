@@ -20,10 +20,10 @@ import axios, { API } from "../services/apiClient";
 const ID_PER_PANGGILAN = 300;
 
 export const PRICE_SOURCE_META = {
-  special_approval: { label: "Harga khusus", short: "Khusus", fg: "#6B219A", bg: "#F3E9FA" },
-  customer: { label: "Harga pelanggan", short: "Pelanggan", fg: "#0058CC", bg: "#E7F0FF" },
-  entity: { label: "Harga PT", short: "PT", fg: "#1B7F4B", bg: "#E6F6EC" },
-  global: { label: "Harga umum", short: "Umum", fg: "#6B6B73", bg: "#F5F5F7" },
+  special_approval: { label: "Harga khusus", short: "Khusus", kelas: "text-kn-special-text" },
+  customer: { label: "Harga pelanggan", short: "Pelanggan", kelas: "text-kn-action" },
+  entity: { label: "Harga PT", short: "PT", kelas: "text-kn-success-text" },
+  global: { label: "Harga umum", short: "Umum", kelas: "text-kn-text-2" },
 };
 
 export const sourceMeta = (source) => PRICE_SOURCE_META[source] || PRICE_SOURCE_META.global;

@@ -21,12 +21,13 @@ export default function DetailPopup({
     <div className="modal-overlay kn-sheet-overlay fixed inset-0 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:items-center"
       style={{ zIndex: z }}
       data-testid={`${testId}-overlay`} {...overlayDismiss(onClose)}>
-      <div role="dialog" aria-modal="true" aria-label={title} data-testid={testId}
+      <div role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : undefined}
+        aria-labelledby={typeof title === "string" ? undefined : `${testId}-title`} data-testid={testId}
         className={`kn-modal-card kn-sheet my-auto flex max-h-[calc(100dvh-2rem)] w-full flex-col ${maxWidth}`}
         onClick={(e) => e.stopPropagation()}>
         <div className="kn-modal-head z-10 shrink-0 max-sm:flex-wrap">
           <div className="min-w-0 max-sm:flex-1">
-            <h3 className="kn-modal-title flex flex-wrap items-center gap-2" data-testid={`${testId}-title`}>
+            <h3 id={`${testId}-title`} className="kn-modal-title flex flex-wrap items-center gap-2" data-testid={`${testId}-title`}>
               <span className="min-w-0 truncate max-sm:whitespace-normal">{title}</span>{badges}
             </h3>
             {subtitle && <p className="kn-modal-subtitle">{subtitle}</p>}

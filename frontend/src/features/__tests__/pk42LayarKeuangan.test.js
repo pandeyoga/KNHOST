@@ -214,7 +214,7 @@ describe("U5 — WorklistFollowup", () => {
     const { host } = await mount(<WorklistFollowup row={ROW} onClose={jest.fn()} onDone={jest.fn()} />);
     const modal = q(host, "worklist-followup-modal");
     expect(modal.getAttribute("role")).toBe("dialog");
-    expect(q(host, "worklist-followup-modal-title").textContent).toBe("Tindak Lanjut Penagihan — Toko Melati");
+    expect(q(host, "worklist-followup-modal-title").textContent).toBe("Tindak lanjut penagihan, Toko Melati");
     expect(q(host, "worklist-followup-submit").textContent).toContain("Simpan");
     await click(q(host, "worklist-followup-submit"));
     expect(modal.textContent).toContain("Catatan wajib diisi.");

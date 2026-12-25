@@ -12,6 +12,7 @@ import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
 import apiErrorText from "../../utils/apiError";
 import { formatCurrency } from "../../utils/formatters";
+import ResponsiveTable from "../../components/ResponsiveTable";
 
 function Baris({ label, nilai, tegas = false, testId }) {
   return (
@@ -48,19 +49,19 @@ export default function MakloonWipReconPanel({ selectedEntity, refreshKey = 0 })
   const w = data?.wip || {};
   const g = data?.gr_ir || {};
   return (
-    <div className="grid gap-3 text-fs-12" data-testid="wip-recon">
+    <div className="grid gap-3 text-fs-13" data-testid="wip-recon">
       <div className="grid gap-3 sm:grid-cols-2">
-        <section className="rounded-md border border-kn-divider p-3" data-testid="wip-recon-wip">
-          <h4 className="mb-1 font-bold">WIP makloon {w.akun} · <span data-testid="wip-recon-wip-status">{statusCocok(w)}</span></h4>
+        <section data-testid="wip-recon-wip">
+          <h4 className="mb-1 font-bold">WIP makloon {w.akun}: <span data-testid="wip-recon-wip-status">{statusCocok(w)}</span></h4>
           <Baris label="Saldo akun" nilai={w.saldo_akun} tegas testId="wip-recon-wip-saldo" />
-          <Baris label="Barang di mitra — terikat langkah berjalan" nilai={w.terikat_langkah} />
-          <Baris label="Barang di mitra — tidak terikat langkah (yatim)" nilai={w.roll_yatim} />
+          <Baris label="Barang di mitra, terikat langkah berjalan" nilai={w.terikat_langkah} />
+          <Baris label="Barang di mitra, tidak terikat langkah mana pun" nilai={w.roll_yatim} />
           <Baris label="Jasa murni belum menempel ke kain" nilai={w.jasa_murni_tertunda} />
           <Baris label="Buku pembantu" nilai={w.buku_pembantu} tegas />
           <Baris label="Selisih" nilai={w.selisih} tegas testId="wip-recon-wip-selisih" />
         </section>
-        <section className="rounded-md border border-kn-divider p-3" data-testid="wip-recon-grir">
-          <h4 className="mb-1 font-bold">GR/IR {g.akun} · <span data-testid="wip-recon-grir-status">{statusCocok(g)}</span></h4>
+        <section data-testid="wip-recon-grir">
+          <h4 className="mb-1 font-bold">GR/IR {g.akun}: <span data-testid="wip-recon-grir-status">{statusCocok(g)}</span></h4>
           <Baris label="Saldo akun" nilai={g.saldo_akun} tegas />
           <Baris label="Barang PO diterima belum ditagih" nilai={g.po} />
           <Baris label="Jasa makloon diterima belum difakturkan" nilai={g.makloon} />
@@ -71,22 +72,14 @@ export default function MakloonWipReconPanel({ selectedEntity, refreshKey = 0 })
           <Baris label="Selisih" nilai={g.selisih} tegas testId="wip-recon-grir-selisih" />
         </section>
       </div>
-      <div className="table-wrap">
-        <table className="data-table" data-testid="wip-recon-spk">
-          <thead><tr><th>SPK</th><th>Status</th><th className="text-right">Barang di mitra</th>
-            <th className="text-right">Jasa tertunda</th><th className="text-right">Nilai WIP sekarang</th></tr></thead>
-          <tbody>
-            {(data?.per_spk || []).map((s) => (
-              <tr key={s.mko_id}><td className="font-mono">{s.mko_number}</td><td>{s.status}</td>
-                <td className="text-right tabular-nums">{formatCurrency(s.nilai_di_mitra)}</td>
-                <td className="text-right tabular-nums">{formatCurrency(s.jasa_murni_tertunda)}</td>
-                <td className="text-right tabular-nums font-semibold">{formatCurrency(s.nilai_wip)}</td></tr>
-            ))}
-            {!(data?.per_spk || []).length && <tr><td colSpan={5} className="text-kn-text-2">Tidak ada barang di mitra makloon.</td></tr>}
-          </tbody>
-        </table>
-      </div>
-      <p className="text-kn-text-2">Keadaan hari ini ({data?.dinilai_per}); selisih = buku besar − buku pembantu.</p>
+      <ResponsiveTable testId="wip-recon-spk" rows={data?.per_spk || []} rowKey="mko_id" what="SPK" empty="Tidak ada barang di mitra makloon." columns={[
+        { key: "mko_number", header: "SPK", mobile: "title" },
+        { key: "status", header: "Status", mobile: "subtitle" },
+        { key: "nilai_di_mitra", header: "Barang di mitra", align: "right", render: (s) => formatCurrency(s.nilai_di_mitra) },
+        { key: "jasa_murni_tertunda", header: "Jasa tertunda", align: "right", render: (s) => formatCurrency(s.jasa_murni_tertunda) },
+        { key: "nilai_wip", header: "Nilai WIP sekarang", align: "right", mobile: "amount", render: (s) => <b>{formatCurrency(s.nilai_wip)}</b> },
+      ]} />
+      <p className="text-kn-text-2">Keadaan hari ini ({data?.dinilai_per}). Selisih = buku besar − buku pembantu.</p>
     </div>
   );
 }

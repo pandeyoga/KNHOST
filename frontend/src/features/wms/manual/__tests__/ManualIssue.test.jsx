@@ -257,7 +257,7 @@ test("posting ditolak 409 berbentuk objek → teks; POSTING_TERHENTI menyuruh hu
   rute({ "/api/inventory/manual-issues/bkl1": () => ok(DRAFT), "/api/inventory/manual-issues": () => ok(DAFTAR) });
   await tampil();
   await klik(q("bkl-row-bkl1"));
-  expect(teks("bkl-gate-note")).toBe("Gate keluar RFID belum mengenali dokumen ini — bila gate aktif, lapor ke admin.");
+  expect(teks("bkl-gate-note")).toBe("Gate keluar RFID belum mengenali dokumen ini. Bila gate aktif, lapor ke admin.");
   mockConfirm.mockResolvedValue(true);
   mockPost.mockImplementationOnce(() => galat(409, { code: "ROLL_DICADANGKAN",
     message: "Baris 2: Roll RL-002 dicadangkan pesanan KND/SO-2612-0007 — lepas dulu dari dokumen itu." }));
@@ -329,7 +329,7 @@ test("sesudah posting: Cetak surat jalan + Label sisa perlu dicetak ulang; semua
 
     expect(teks("bkl-label-sisa")).toContain("Label sisa perlu dicetak ulang");
     expect(teks("bkl-label-sisa-r1")).toContain("RL-001");
-    expect(teks("bkl-label-sisa-r1-state")).toBe("Label tercetak 50,29 · sisa sekarang 29,79 yard");
+    expect(teks("bkl-label-sisa-r1-state")).toBe("Label tercetak 50,29, sisa sekarang 29,79 yard");
     expect(teks("bkl-label-sisa-r3")).toContain("RL-003");
     expect(teks("bkl-reprint-all")).toContain("Cetak ulang semua (2)");
     const tunda = {};

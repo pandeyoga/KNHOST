@@ -1,5 +1,5 @@
 // KM-T5 — kartu "Capaian & Insentif Saya" dan pencabutan layar insentif lama (sisi layar tanpa peramban):
-//  · U13: kartu dengan data U2 — "Insentif Bulanan — Okt 2026", "Rp 2.000.000", "Dibayar bersama gaji November 2026";
+//  · U13: kartu dengan data U2 — "Insentif Bulanan, Okt 2026", "Rp 2.000.000", "Dibayar bersama gaji November 2026";
 //    tanpa kata "Komisi"; angka dasar dari potret; penyesuaian; dibayar; target 0; kosong; memuat; galat; komisi otomatis;
 //  · U14: CRM tanpa sub-tab Kinerja Sales / Skema (Arsip); hub Pengaturan › Penjualan dan SDM › Kinerja & Insentif tanpa
 //    `incentive-rates`; id lama = alias (sales tidak mendapat pintu ke Capaian);
@@ -120,13 +120,13 @@ test("U13 kartu: baris lembar disahkan, dibayar bersama gaji November, tanpa kat
   const host = await mount(<MyIncentiveCard period="2026-11" />);
   expect(mockGet).toHaveBeenCalledWith("/api/incentive/me", { params: { period: "2026-11" } });
   const t = txt(host);
-  expect(txt(q(host, "my-incentive-title"))).toBe("Capaian & Insentif Saya — November 2026");
-  expect(t).toContain("Insentif Bulanan — Okt 2026");
+  expect(txt(q(host, "my-incentive-title"))).toBe("Capaian & Insentif Saya, November 2026");
+  expect(t).toContain("Insentif Bulanan, Okt 2026");
   expect(t).toContain("Rp 2.000.000");
   expect(t).toContain("Dibayar bersama gaji November 2026");
   expect(t).not.toMatch(/Komisi/);
   expect(txt(q(host, "my-incentive-sheet-0-total"))).toBe("Rp 5.000.000");
-  expect(q(host, "my-incentive-sheet-0-pay").querySelector(".status-pill.status-done svg")).not.toBeNull();
+  expect(q(host, "my-incentive-sheet-0-pay").querySelector(".kn-badge.tone-success svg")).not.toBeNull();
   // capaian: "Rp … dari target Rp … (persen %)"; target 0 → "target belum diisi"; persen satu desimal berkoma
   expect(txt(q(host, "my-incentive-omzet"))).toBe("OmzetRp 450.000.000 dari target Rp 900.000.000 (50,0 %)");
   expect(txt(q(host, "my-incentive-uang"))).toBe("Uang masukRp 0, target belum diisi");
@@ -212,7 +212,7 @@ test("U15 Beranda Sales PT Lembar Insentif: kartu Capaian & Insentif Saya tampil
   rute({ "/home/sales": BERANDA(), "/incentive/me": KARTU() });
   const host = await mount(<SalesHome token="t" user={{ id: "u1", role: "sales", name: "Andi" }} onNavigate={() => {}} />);
   expect(q(host, "sales-home-my-incentive")).not.toBeNull();
-  expect(txt(q(host, "sales-home-my-incentive-title"))).toMatch(/^Capaian & Insentif Saya — /);
+  expect(txt(q(host, "sales-home-my-incentive-title"))).toMatch(/^Capaian & Insentif Saya, /);
   expect(txt(host)).not.toMatch(/Komisi MTD|Tren Komisi|Rincian Komisi/);
   expect(q(host, "kpi-penjualan-mtd")).not.toBeNull();   // kartu lain tetap
 });

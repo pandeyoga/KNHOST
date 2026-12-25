@@ -91,7 +91,7 @@ export default function ManualReceiptList({ user, selectedEntity, warehouses = [
           options={PILIHAN_STATUS} searchable={false} onValueChange={(v) => setStatus(v || "")} />
       </ListToolbar>
       <ErrorNotice testId="bmm-import-template-error" message={galatTemplat} onDismiss={() => setGalatTemplat("")} />
-      <div className="section-card section-pad">
+      <div>
         <ResponsiveTable testId="bmm" rows={daftar.items} columns={KOLOM} loading={daftar.loading} error={daftar.error}
           onRetry={daftar.reload} filtered={Boolean(cari.trim() || status)} onReset={() => { setCari(""); setStatus(""); }}
           what="Barang Masuk Manual" empty="Belum ada Barang Masuk Manual." onRowClick={(d) => setBuka(d.id)} />

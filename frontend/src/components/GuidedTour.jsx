@@ -321,7 +321,7 @@ function GuidedTour({ isActive, onClose, steps = [], onComplete, tourId }) {
       {/* Tooltip card */}
       {step && (
         <div
-          className="fixed z-[10000] w-[380px] max-w-[92vw] rounded-xl border border-[#007AFF] bg-white shadow-2xl"
+          className="fixed z-[10000] w-[380px] max-w-[92vw] rounded-xl border border-kn-action bg-white shadow-2xl"
           data-testid="tour-tooltip"
           style={{
             top: tooltipPosition.top,
@@ -336,23 +336,23 @@ function GuidedTour({ isActive, onClose, steps = [], onComplete, tourId }) {
           }}
         >
           {/* Header */}
-          <div className="flex items-start gap-3 border-b border-[#EFF0F2] p-4 pb-3">
-            <div className={`flex-shrink-0 rounded-lg p-2 ${targetMissing ? "bg-orange-100" : "bg-[#EFF4FF]"}`}>
+          <div className="flex items-start gap-3 border-b border-kn-divider p-4 pb-3">
+            <div className={`flex-shrink-0 rounded-lg p-2 ${targetMissing ? "bg-orange-100" : "bg-kn-action-soft"}`}>
               {targetMissing
                 ? <AlertTriangle size={18} className="text-orange-500" />
-                : <Lightbulb size={18} className="text-[#007AFF]" />}
+                : <Lightbulb size={18} className="text-kn-action" />}
             </div>
             <div className="flex-1 min-w-0">
-              <h3 className="text-[14px] font-bold text-[#1C1C1E]" data-testid="tour-step-title">
+              <h3 className="text-fs-14 font-bold text-kn-text" data-testid="tour-step-title">
                 {step.title}
               </h3>
-              <p className="text-[11px] text-[#6B6B73] mt-0.5">
+              <p className="text-fs-12 text-kn-text-2 mt-0.5">
                 Langkah {currentStep + 1} of {steps.length}{loading ? " · memuat…" : ""}
               </p>
             </div>
             <button
               onClick={handleSkip}
-              className="flex-shrink-0 text-[#8E8E93] hover:text-black transition-colors"
+              className="flex-shrink-0 text-kn-text-2 hover:text-black transition-colors"
               data-testid="tour-close-button"
               aria-label="Tutup panduan"
             >
@@ -362,9 +362,9 @@ function GuidedTour({ isActive, onClose, steps = [], onComplete, tourId }) {
 
           {/* Content */}
           <div className="p-4">
-            <p className="text-[13px] text-[#3C3C43] leading-relaxed">{step.content}</p>
+            <p className="text-fs-13 text-kn-neutral leading-relaxed">{step.content}</p>
             {targetMissing && (
-              <div className="mt-3 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-[11.5px] text-orange-700">
+              <div className="mt-3 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-fs-12 text-orange-700">
                 Elemen tidak ditemukan di halaman aktif. Tutorial mungkin perlu data dummy
                 atau halaman tertentu agar elemen ini muncul. Klik <b>Lanjut</b> untuk melanjutkan
                 atau <b>Skip</b> untuk menutup.
@@ -373,11 +373,11 @@ function GuidedTour({ isActive, onClose, steps = [], onComplete, tourId }) {
           </div>
 
           {/* Footer */}
-          <div className="flex items-center justify-between border-t border-[#EFF0F2] p-3">
+          <div className="flex items-center justify-between border-t border-kn-divider p-3">
             <button
               onClick={handlePrev}
               disabled={isFirstStep}
-              className="secondary-button !py-1.5 !text-[12px]"
+              className="secondary-button !py-1.5 !text-fs-12"
               data-testid="tour-prev-button"
             >
               <ChevronLeft size={14} /> Prev
@@ -389,10 +389,10 @@ function GuidedTour({ isActive, onClose, steps = [], onComplete, tourId }) {
                   key={idx}
                   className={`h-1.5 rounded-full transition-all ${
                     idx === currentStep
-                      ? "w-6 bg-[#007AFF]"
+                      ? "w-6 bg-kn-action"
                       : idx < currentStep
-                      ? "w-1.5 bg-[#34C759]"
-                      : "w-1.5 bg-[#E5E5EA]"
+                      ? "w-1.5 bg-kn-success-solid"
+                      : "w-1.5 bg-kn-neutral-soft"
                   }`}
                 />
               ))}
@@ -400,7 +400,7 @@ function GuidedTour({ isActive, onClose, steps = [], onComplete, tourId }) {
 
             <button
               onClick={handleNext}
-              className="primary-button !py-1.5 !text-[12px]"
+              className="primary-button !py-1.5 !text-fs-12"
               data-testid="tour-next-button"
             >
               {isLastStep ? (<><Check size={14} /> Complete</>) : (<>Lanjut <ChevronRight size={14} /></>)}

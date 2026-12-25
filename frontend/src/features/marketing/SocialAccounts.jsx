@@ -9,6 +9,7 @@ import FilterSelect from "../../components/FilterSelect";
 import FormModal from "../../components/FormModal";
 import HelpTip from "../../components/HelpTip";
 import { PageHeader } from "../../components/ListPageParts";
+import { Kotak } from "../../components/Kotak";
 import ListToolbar from "../../components/ListToolbar";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import SearchInput from "../../components/SearchInput";
@@ -51,8 +52,7 @@ export default function SocialAccounts({ currentUser, selectedEntity = "all" }) 
     <div className="grid grid-cols-1 gap-3" data-testid="mkt-accounts">
       <PageHeader icon={AtSign} title="Akun Sosmed" testId="mkt-accounts-head"
         actions={canCreate ? <Button jenis="utama" icon={Plus} onClick={() => setEditing({})} testId="mkt-new-account">Akun baru</Button> : null} />
-      <section className="section-card" data-testid="mkt-accounts-card">
-        <div className="section-body grid grid-cols-1 gap-3">
+      <Kotak testId="mkt-accounts-card" kelasIsi="grid grid-cols-1 gap-3">
           <ListToolbar testId="mkt-accounts-bilah"
             count={<span data-testid="mkt-accounts-count">{tampil.length} akun · {berisi(tampil.map((a) => a.entity_name)).length} badan usaha</span>}
             actions={<HelpTip text={`Akun sosial media resmi tiap badan usaha. Akun baru dibuat untuk ${meta?.active_entity_name || "badan usaha aktif"}.`} />}>
@@ -75,8 +75,7 @@ export default function SocialAccounts({ currentUser, selectedEntity = "all" }) 
               { key: "posts_total", header: "Konten", align: "right", priority: 4, render: (a) => fmtN(a.posts_total) },
               { key: "active", header: "Status", mobile: "badge", render: (a) => <StatusBadge domain="akun_sosmed" status={a.active ? "active" : "inactive"} /> },
             ]} />
-        </div>
-      </section>
+      </Kotak>
       {rincian && (
         <DetailPopup open onClose={() => setRincian(null)} title={`@${rincian.handle}`} testId="mkt-account-rincian" maxWidth="max-w-lg"
           subtitle={[namaPlatform(rincian.platform), rincian.entity_name].filter(Boolean).join(" · ")}

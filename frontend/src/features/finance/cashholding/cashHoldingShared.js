@@ -12,19 +12,19 @@ export const CASH_HOLDING_LABELS = {
 };
 
 const STATUS_LOOK = {
-  dipegang: { icon: Wallet, cls: "bg-kn-warning-soft text-kn-warning-text" },
-  sebagian_disetor: { icon: Clock, cls: "bg-kn-action-soft text-kn-action" },
-  disetor: { icon: CheckCircle2, cls: "bg-kn-success-soft text-kn-success-text" },
-  batal: { icon: Ban, cls: "bg-kn-neutral-soft text-kn-text-2" },
-  diajukan: { icon: Clock, cls: "bg-kn-action-soft text-kn-action" },
-  diterima: { icon: CheckCircle2, cls: "bg-kn-success-soft text-kn-success-text" },
-  ditolak: { icon: XCircle, cls: "bg-kn-danger-soft text-kn-danger-text" },
-  dibatalkan: { icon: Ban, cls: "bg-kn-neutral-soft text-kn-text-2" },
+  dipegang: { icon: Wallet, cls: "bg-kn-warning-soft text-kn-warning-text", tone: "warning", ikon: "dot" },
+  sebagian_disetor: { icon: Clock, cls: "bg-kn-action-soft text-kn-action", tone: "info", ikon: "clock" },
+  disetor: { icon: CheckCircle2, cls: "bg-kn-success-soft text-kn-success-text", tone: "success", ikon: "check" },
+  batal: { icon: Ban, cls: "bg-kn-neutral-soft text-kn-text-2", tone: "neutral", ikon: "ban" },
+  diajukan: { icon: Clock, cls: "bg-kn-action-soft text-kn-action", tone: "info", ikon: "clock" },
+  diterima: { icon: CheckCircle2, cls: "bg-kn-success-soft text-kn-success-text", tone: "success", ikon: "check" },
+  ditolak: { icon: XCircle, cls: "bg-kn-danger-soft text-kn-danger-text", tone: "danger", ikon: "x" },
+  dibatalkan: { icon: Ban, cls: "bg-kn-neutral-soft text-kn-text-2", tone: "neutral", ikon: "ban" },
 };
 
-/** → { label, icon, cls } untuk `status-pill`. */
+/** → { label, tone, ikon } untuk `StatusBadge`; { icon, cls } masih dipakai kartu HP. */
 export function cashHoldingStatus(status) {
-  const look = STATUS_LOOK[status] || { icon: Clock, cls: "bg-kn-neutral-soft text-kn-text" };
+  const look = STATUS_LOOK[status] || { icon: Clock, cls: "bg-kn-neutral-soft text-kn-text", tone: "neutral", ikon: "clock" };
   return { label: docStatusLabel(status, CASH_HOLDING_LABELS), ...look };
 }
 

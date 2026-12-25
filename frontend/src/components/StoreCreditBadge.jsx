@@ -28,7 +28,7 @@ export default function StoreCreditBadge({ customerId, entityId, testId = "store
   return (
     <span
       data-testid={testId}
-      className="inline-flex items-center gap-1 rounded-md border border-[#D9C7EC] bg-[#F3EAFB] px-2 py-0.5 text-[11px] font-semibold text-[#6B219A]"
+      className="inline-flex items-center gap-1 rounded-md bg-kn-special-soft px-2 py-0.5 text-fs-12 font-semibold text-kn-special-text"
       title="Saldo pelanggan (dapat dipakai melunasi piutang pesanan)"
     >
       <Wallet size={11} /> Saldo pelanggan: {formatCurrency(bal)}

@@ -173,7 +173,7 @@ export function galatForm(f, sisa) {
 function KartuKewajiban({ item, testId }) {
   const lunas = Math.abs(Number(item.sisa) || 0) <= 0.005;
   return (
-    <div className="section-card section-pad" data-testid={testId}>
+    <div className="border-t border-kn-divider pt-3" data-testid={testId}>
       <div className="mb-2 flex items-center justify-between gap-2">
         <h4 className="text-fs-14 font-bold text-kn-text">{item.label}</h4>
         {Number(item.kewajiban) > 0 && <StatusBadge tone={lunas ? "success" : "warning"} icon={lunas ? "check" : "clock"} label={lunas ? "Sudah disetor penuh" : "Masih ada sisa"} testId={`${testId}-status`} />}

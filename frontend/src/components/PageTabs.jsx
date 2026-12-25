@@ -3,7 +3,7 @@
  *
  * Aturan tab maksimal 2 tingkat: tingkat 1 = HubTabs (bilah hub, di atas layar), tingkat 2 = PageTabs.
  * Saringan BUKAN tab — pakai `FilterChips` atau KNSelect. Kebutuhan tingkat ke-3 → chip, seksi berjudul,
- * atau pop-up. Pil hitam (`rounded-full … bg-[#1C1C1E]`), tombol-toggle `primary-button !py-1.5`, `TabBtn`
+ * atau pop-up. Pil hitam (`rounded-full … bg-kn-text`), tombol-toggle `primary-button !py-1.5`, `TabBtn`
  * buatan sendiri dan `cfg-group-btn` dijaga ratchet `scripts/guardrails/verify_page_tabs.py` (hanya boleh turun).
  *
  * Tampilan = `.tab-bar` + `.tab-button` (garis bawah biru, sama dengan StatusTabs). Di layar ≤640 px bilah

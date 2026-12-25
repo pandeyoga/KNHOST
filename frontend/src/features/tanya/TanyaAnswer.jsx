@@ -12,6 +12,7 @@ import { TanyaNarrative } from "./TanyaNarrative";
 import { TanyaSummaryCards, TanyaTable } from "./TanyaTable";
 import { downloadAnswerXlsx, fetchResult } from "./tanyaApi";
 import { splitAnswer } from "./tanyaFormat";
+import StatusBadge from "../../components/StatusBadge";
 
 function Block({ block, result }) {
   if (!result) return null;
@@ -84,14 +85,8 @@ function ChatParts({ parts, chatResults, onFollowup }) {
 /** AG-T2 — lencana pemeriksa angka mode Keuangan (ikon + teks + warna). */
 function FinanceVerifyPill({ ver }) {
   const ok = Boolean(ver?.ok);
-  const Icon = ok ? ShieldCheck : AlertTriangle;
-  return (
-    <span className={`status-pill ${ok ? "bg-kn-success-soft text-kn-success-text" : "bg-kn-warning-soft text-kn-warning-text"}`}
-      data-testid="tanya-finance-verify">
-      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-      {ok ? "Angka diperiksa: semua cocok dengan data" : "Angka tidak bisa dipastikan"}
-    </span>
-  );
+  return <StatusBadge testId="tanya-finance-verify" tone={ok ? "success" : "warning"} icon={ok ? "check" : "alert"}
+    label={ok ? "Angka diperiksa: semua cocok dengan data" : "Angka tidak bisa dipastikan"} />;
 }
 
 /** AG-T2 — bagian Sumber jawaban keuangan: satu baris per hasil alat (disusun server), catatan, tombol ke layarnya. */
@@ -145,10 +140,10 @@ export function TanyaAnswer({ answer, entityLabel, onFollowup, aiEnabled, onSave
   const extra = isTpl ? [] : Object.values(chatResults).filter((r) => !inText.includes(r.result_id) && r.columns?.length);
   const title = isTpl ? answer.data.template.title : answer.question;
   return (
-    <article className={`tanya-answer section-card ${isTpl ? "is-tpl" : "is-chat"}`} data-testid="tanya-answer">
+    <article className={`tanya-answer ${isTpl ? "is-tpl" : "is-chat"}`} data-testid="tanya-answer">
       <header className="tanya-answer-head">
         <div>
-          <div className="tanya-kicker">{isTpl ? answer.data.template.group : finance ? "Asisten Keuangan" : "Jawaban asisten"}{answer.data?.cached ? " · dari cache" : ""}</div>
+          <div className="tanya-kicker">{isTpl ? answer.data.template.group : finance ? "Asisten Keuangan" : "Jawaban asisten"}{answer.data?.cached ? ", dari simpanan" : ""}</div>
           <h2 className="tanya-answer-title">{title}</h2>
         </div>
         <div className="tanya-answer-actions">

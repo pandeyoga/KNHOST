@@ -4,7 +4,7 @@ import { fmtInt, fmtUsd } from "./tanyaFormat";
 /** Rincian biaya per fitur / pengguna / model dalam rentang terpilih. */
 export function TanyaCostTable({ title, nameLabel, rows, testId }) {
   return (
-    <section className="tanya-cost-card section-card" data-testid={testId}>
+    <section className="tanya-cost-card" data-testid={testId}>
       <h3 className="tanya-block-title">{title}</h3>
       <ResponsiveTable rows={rows || []} rowKey="key" what="pemakaian" rowTestId={(r) => `${testId}-row-${r.key}`} empty="Belum ada pemakaian pada rentang ini."
         columns={[

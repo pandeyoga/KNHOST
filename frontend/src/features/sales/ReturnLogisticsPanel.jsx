@@ -5,6 +5,7 @@ import Button from "../../components/Button";
 import { askConfirm } from "../../services/confirmService";
 import LogisticsCostRow from "./LogisticsCostRow";
 import { Panel } from "../../components/DetailParts";
+import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency } from "../../utils/formatters";
 import { isQc2 } from "./returns/qc2Labels";
 
@@ -26,11 +27,11 @@ export default function ReturnLogisticsPanel({ ret, onChanged }) {
         vat_amount: cur[t]?.vat_amount || "", pay_account_code: cur[t]?.pay_account_code || "",
         charged_entity_id: cur[t]?.charged_entity_id || r.data.default_entity_id, note: cur[t]?.note || "",
         journal_entry_number: cur[t]?.journal_entry_number || "", filled: !!cur[t] }])));
-    }).catch((e) => setMsg(e.response?.data?.detail || e.message));
+    }).catch((e) => setMsg(apiErrorText(e)));
   }, [ret.id, ret.status]);
   if (!ctx) return (
-    <Panel icon={Truck} title="Biaya logistik retur" testId="return-logistics-panel">
-      <p className={`text-fs-12 ${msg ? "font-semibold text-kn-danger-text" : "text-kn-text-2"}`}>{msg || "Memuat biaya logistik…"}</p>
+    <Panel icon={Truck} title="Ongkir retur" testId="return-logistics-panel">
+      <p className={`text-fs-13 ${msg ? "text-kn-danger-text" : "text-kn-text-2"}`}>{msg || "Memuat ongkir retur…"}</p>
     </Panel>
   );
   const save = async () => {
@@ -42,8 +43,8 @@ export default function ReturnLogisticsPanel({ ret, onChanged }) {
       const r = await axios.put(`${API}/sales-returns/${ret.id}/logistics`, { costs });
       const je = Object.fromEntries(r.data.costs.map((c) => [c.type, c.journal_entry_number]));
       setF(Object.fromEntries(Object.entries(f).map(([t, v]) => [t, { ...v, journal_entry_number: je[t] || "" }])));
-      setMsg("Tersimpan — jurnal ongkir diperbarui."); onChanged?.();
-    } catch (e) { setMsg(e.response?.data?.detail || e.message); }
+      setMsg("Tersimpan. Jurnal ongkirnya diperbarui."); onChanged?.();
+    } catch (e) { setMsg(apiErrorText(e)); }
   };
   const lc = ctx.logistics_costs || {};
   // G4-B — returnya ditolak sesudah truknya jalan: ongkirnya tetap tercatat, Finance yang memutus
@@ -51,13 +52,13 @@ export default function ReturnLogisticsPanel({ ret, onChanged }) {
     if (!(await askConfirm({ title: "Batalkan ongkir retur ini?", message: "Jurnal ongkirnya dibalik. Pakai ini hanya bila ongkirnya memang tidak dibayar.", confirmLabel: "Batalkan ongkir", danger: true }))) return;
     setMsg("");
     try { const r = await axios.put(`${API}/sales-returns/${ret.id}/logistics`, { costs: [] }); setCtx({ ...ctx, logistics_costs: r.data }); setMsg("Ongkir dibatalkan. Jurnalnya sudah dibalik."); onChanged?.(); }
-    catch (e) { setMsg(e.response?.data?.detail || e.message); }
+    catch (e) { setMsg(apiErrorText(e)); }
   };
   return (
-    <Panel icon={Truck} title="Biaya logistik retur" testId="return-logistics-panel"
-      right={lc.costs?.length > 0 && <span className="text-fs-12 tabular-nums text-kn-text-2" data-testid="logistics-totals">pelanggan {formatCurrency(lc.customer_total)} · perusahaan {formatCurrency(lc.company_total)}</span>}>
-      <div className="space-y-2 text-xs">
-      <p className="text-fs-12 text-kn-text-2">{qc2 ? "Ongkir retur ini dicatat di kiriman ke Rancamalang (menu Kiriman Retur)." : <>Dicatat saat awal pengiriman. Ongkir ditanggung KN langsung dijurnal; akun pembayaran dipilih Finance. Ongkir armada KN yang dibayar pelanggan ditagih terpisah.</>}</p>
+    <Panel icon={Truck} title="Ongkir retur" testId="return-logistics-panel"
+      right={lc.costs?.length > 0 && <span className="text-fs-13 tabular-nums text-kn-text-2" data-testid="logistics-totals">pelanggan {formatCurrency(lc.customer_total)}, perusahaan {formatCurrency(lc.company_total)}</span>}>
+      <div className="space-y-3 text-fs-13">
+      <p className="text-kn-text-2">{qc2 ? "Ongkir retur ini dicatat di kiriman ke Rancamalang (menu Kiriman Retur)." : "Dicatat saat awal pengiriman. Ongkir yang kita tanggung langsung dijurnal, akun pembayarannya dipilih Finance. Ongkir armada kita yang dibayar pelanggan ditagih terpisah."}</p>
       {lc.dibatalkan && <p className="notice-bar" data-testid="logistics-dibatalkan">Ongkir retur ini sudah dibatalkan: {lc.dibatalkan.alasan}</p>}
       {lc.tinjau && (
         <div className="notice-bar warning flex flex-wrap items-center justify-between gap-2" data-testid="logistics-tinjau"><span>{lc.tinjau}</span>
@@ -66,8 +67,8 @@ export default function ReturnLogisticsPanel({ ret, onChanged }) {
         <LogisticsCostRow key={t} type={t} label={label} v={f[t]} ctx={ctx} locked={locked}
           onChange={(nv) => setF({ ...f, [t]: { ...nv, filled: true } })} />))}
       <div className="flex flex-wrap items-center gap-2 border-t border-kn-divider pt-2.5">
-        {!locked && <button type="button" data-testid="logistics-save" onClick={save} className="secondary-button text-xs">Simpan biaya logistik</button>}
-        {msg && <span className="text-fs-12 text-kn-neutral" data-testid="logistics-msg">{msg}</span>}
+        {!locked && <Button testId="logistics-save" onClick={save}>Simpan ongkir</Button>}
+        {msg && <span data-testid="logistics-msg">{msg}</span>}
       </div>
       </div>
     </Panel>

@@ -633,6 +633,7 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 .section-card.section-pad { padding: 14px 16px; overflow: visible; min-width: 0; }
 @media (max-width: 640px) { .section-card.section-pad { padding: 12px; } }
 .field-label { display: block; font-size: 12px; line-height: 16px; font-weight: 700; color: var(--kn-neutral); margin-bottom: 4px; }
+.field-label.flex { display: flex; }
 
 .chip {
   display: inline-flex; align-items: center; gap: 4px;
@@ -774,12 +775,17 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 .rt .data-table th.rt-num, .rt .data-table td.rt-num { text-align: right; font-variant-numeric: tabular-nums; }
 .rt .data-table th.rt-actions, .rt .data-table td.rt-actions { text-align: right; white-space: nowrap; max-width: none; overflow: visible; }
 .rt .data-table td.rt-actions > :is(button, a, span, div) { vertical-align: middle; }
+.rt .data-table td.rt-actions > * + :is(button, a, span) { margin-left: 6px; }
 .rt .data-table .rt-sticky { position: sticky; right: 0; background: #fff; box-shadow: -6px 0 8px -6px rgba(0,0,0,.12); }
 .rt .data-table thead .rt-sticky { background: #fff; z-index: 2; }
 .rt .data-table tbody tr:hover .rt-sticky { background: var(--kn-side); }
 .rt .data-table tbody tr.rt-active .rt-sticky { background: var(--kn-action-soft); }
 .rt .data-table tbody tr.rt-state-row:hover { background: transparent; }
 .rt .data-table tbody tr.rt-state-row > td { max-width: none; white-space: normal; padding: 0; border-bottom: 0; }
+/* `below`: isi selebar tabel di bawah barisnya (barang sebuah dokumen), menjorok dan tanpa garis di antaranya. */
+.rt .data-table tbody tr:has(+ tr.rt-below) > td { border-bottom: 0; }
+.rt .data-table tbody tr.rt-below:hover { background: transparent; }
+.rt .data-table tbody tr.rt-below > td { height: auto; max-width: none; white-space: normal; padding: 0 10px 8px 24px; }
 /* Kolom aksi lekat di kanan untuk tabel biasa (bukan ResponsiveTable): tombol Ubah tetap tampak saat tabel
    lebar bergulir di wadahnya (Penomoran Dokumen KP-T5 — cek visual 14 Nov). */
 .col-sticky-end { position: sticky; right: 0; background: #fff; box-shadow: -6px 0 8px -6px rgba(0,0,0,.12); }
@@ -927,6 +933,8 @@ thead .col-sticky-end { background: #fff; z-index: 2; }
     height: 100dvh; max-height: 100dvh !important; border-radius: 0 !important; box-shadow: none !important;
     padding-top: calc(56px + env(safe-area-inset-top)) !important; overscroll-behavior: contain;
   }
+  /* Panel yang membawa tombol tutup sendiri (`showClose={false}`) tidak perlu ruang untuk × melayang. */
+  .kn-detail-framed:not(:has(> .kn-detail-close)) .kn-detail-frame { padding-top: calc(12px + env(safe-area-inset-top)) !important; }
   .kn-detail-close { width: 44px !important; height: 44px !important; top: calc(8px + env(safe-area-inset-top)) !important; right: 8px !important; }
 }
 /* Cek layar 14 Nov — sub-bagian form berlatar abu muda (sama dengan blok "Badan usaha tambahan"/"Lini produk" di form akun)
@@ -950,11 +958,14 @@ thead .col-sticky-end { background: #fff; z-index: 2; }
   padding: 12px 18px; border-top: 1px solid var(--kn-divider); background: #fff; border-radius: 0 0 var(--r-xl) var(--r-xl);
 }
 .kn-modal-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+/* Tombol yang ditaruh langsung di kaki jendela (tanpa pembungkus) tetap rata kanan dan berjarak. */
+.kn-modal-foot:has(> button) { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.kn-modal-foot:has(> button) > :is(.kn-modal-error, [role="alert"]) { flex: 1 0 100%; }
 .kn-modal-error {
   margin: 0 0 8px; padding: 8px 10px; border-radius: var(--r-md); background: var(--kn-danger-soft); color: var(--kn-danger-text);
   font-size: 13px; line-height: 18px; font-weight: 600;
 }
-@media (max-width: 640px) { .kn-modal-actions > * { flex: 1 1 0; } }
+@media (max-width: 640px) { .kn-modal-actions > *, .kn-modal-foot:has(> button) > button { flex: 1 1 0; } }
 
 /* ── Bilah daftar baku (ListToolbar): cari · pilihan saringan · jumlah … aksi. Satu tinggi, turun baris bila sempit. ── */
 .kn-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; min-width: 0; }

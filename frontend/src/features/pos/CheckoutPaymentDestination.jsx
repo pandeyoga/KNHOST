@@ -14,7 +14,7 @@ export const accountText = (a) => {
 };
 
 export const PESAN_REKENING_KOSONG =
-  "Belum ada rekening penerimaan untuk cara bayar ini — minta Finance mengaturnya di Kas & Bank.";
+  "Belum ada rekening penerimaan untuk cara bayar ini. Minta Finance mengaturnya di Kas & Bank.";
 
 /**
  * PM-T2 — "Cara bayar" + "Rekening tujuan" di checkout (desktop & keranjang HP memakai `CheckoutDrawer` yang sama).
@@ -78,7 +78,7 @@ export default function CheckoutPaymentDestination({ entityId = "", value, onCha
           ) : accounts.failed ? (
             <p className="flex items-start gap-1.5 text-fs-12 text-kn-warning-text" data-testid="receiving-account-failed">
               <AlertTriangle size={13} className="mt-0.5 shrink-0" />
-              Daftar rekening gagal dimuat. Pesanan tetap bisa dibuat — rekening bawaan PT diisi otomatis.
+              Daftar rekening gagal dimuat. Pesanan tetap bisa dibuat. Rekening bawaan PT diisi otomatis.
             </p>
           ) : rows.length === 0 ? (
             <p className="flex items-start gap-1.5 text-fs-12 text-kn-warning-text" data-testid="receiving-account-empty">

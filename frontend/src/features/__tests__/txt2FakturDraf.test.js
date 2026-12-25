@@ -151,6 +151,7 @@ test("Draf: status ikon+teks, kolom Sumber, saringan Draf/Diganti, sakelar jenis
   expect(q("fkt-nsfp-d1")).toBeNull();                                 // draf: NSFP diisi saat terbit
   expect(q("fkt-cancel-d1")).toBeNull();
   await click(q("fkt-menu-d1"));
+  await act(async () => { await new Promise((r) => setTimeout(r, 50)); });   // fokus menu pertama kembali dulu; tanpa jeda uji ini goyah di mesin sibuk
   await click(q("fkt-menu-f0"));
   expect(q("fkt-print-f0")).not.toBeNull();
   expect(q("fkt-replace-f0")).toBeNull();                              // diganti: tidak bisa diganti lagi

@@ -22,8 +22,7 @@
  * (`kode_produk_kunci` dari server; server menolak 409 `KODE_SUDAH_DIPAKAI`).
  */
 import { useCallback, useEffect, useState } from "react";
-import { Save, Lock, History, ClipboardCheck,
-  ShieldCheck, Building2, CalendarClock, Landmark, Network } from "lucide-react";
+import { Save, Lock, Building2, CalendarClock } from "lucide-react";
 
 import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
@@ -40,6 +39,7 @@ import { getEntity, patchEntity, getReadiness, getEntityAudit, errText, cancelTa
 import TaxStatusDialog from "./TaxStatusDialog";
 import ProfileSettingDialog from "./ProfileSettingDialog";
 import EntityCompletionSteps from "./EntityCompletionSteps";
+import { Bagian } from "../../../components/Kotak";
 
 const EDITABLE = [
   ["legal_name", "Nama legal"],
@@ -254,264 +254,222 @@ export default function EntityDetailDrawer({ entityId, canManage, onClose, onCha
           ) : (
             <>
               {/* Identitas & kontak */}
-              <div className="section-card">
-                <div className="section-body py-3">
-                  <p className="mb-2 text-fs-14 font-bold text-kn-text">Identitas & kontak</p>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {EDITABLE.filter(([key]) => PERSONAL_TYPES.includes(entity?.type)
-                      || !PERSONAL_FIELDS.includes(key)).map(([key, label, hint]) => (
-                      <div key={key} className="grid gap-1">
-                        <label className="form-label">
-                          {label}
-                        </label>
-                        <input
-                          className="field"
-                          data-testid={`entity-detail-${key}-input`}
-                          disabled={!canManage || entity?.status !== "active"}
-                          value={form[key] ?? ""}
-                          placeholder={key === "print_name" ? (entity?.legal_name || "") : undefined}
-                          onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
-                        />
-                        {hint && <p className="text-fs-13 text-kn-text-2" data-testid={`entity-detail-${key}-hint`}>{hint}</p>}
-                      </div>
-                    ))}
-                  </div>
-                  <div className="mt-2 grid grid-cols-1 gap-1" data-testid="entity-detail-location">
-                    <p className="form-label">Lokasi</p>
-                    {canManage && entity?.status === "active" ? (
-                      <LocationFields testId="entity-detail-loc" compact required={false} labelStyle="caps" value={pickLoc(form)}
-                        onChange={(patch) => setForm((f) => ({ ...f, ...patch }))} />
-                    ) : (
-                      <p className="text-fs-13 text-kn-text" data-testid="entity-detail-location-text">
-                        {locationSummary(entity || {}) || "—"}
-                      </p>
-                    )}
-                    {entity?.city && !entity?.city_code && !form.city_code && (
-                      <p className="text-fs-13 text-kn-warning-text" data-testid="entity-detail-location-legacy">
-                        Kota tersimpan “{entity.city}” belum memakai daftar wilayah. Pilih provinsi &amp; kota
-                        dari daftar.
-                      </p>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* KP-T1 — Pajak: status PKP yang dibaca mesin + tindakan bertanggal berlaku */}
-              <div className="section-card" data-testid="entity-detail-tax">
-                <div className="section-body py-3">
-                  <div className="mb-2 flex items-center gap-2">
-                    <ShieldCheck size={14} className="text-kn-action" />
-                    <p className="text-fs-14 font-bold text-kn-text">Pajak</p>
-                  </div>
-                  <p className="text-fs-13 text-kn-text" data-testid="entity-detail-tax-status">
-                    Status: <b>{TAX_STATUS_LABEL[entity?.default_tax_mode] || "—"}</b>
-                  </p>
-                  <p className="text-fs-13 text-kn-text-2" data-testid="entity-detail-tax-since">
-                    {lastTax ? `Berlaku sejak ${formatDateId(lastTax.effective_date)} — ${lastTax.reason}`
-                      : "Sejak PT dibuat (belum pernah diubah)."}
-                  </p>
-                  {pendingTax && (
-                    <p className="mt-1 flex flex-wrap items-center gap-2 rounded-md bg-kn-warning-soft px-2.5 py-1.5 text-fs-13 text-kn-warning-text"
-                       data-testid="entity-detail-tax-pending">
-                      <CalendarClock size={13} />
-                      Akan menjadi {TAX_STATUS_LABEL[pendingTax.to] || pendingTax.to} mulai {formatDateId(pendingTax.effective_date)}
-                      {canWrite && (
-                        <Button jenis="teks" kecil testId="entity-detail-tax-cancel" disabled={busy} onClick={cancelPending}>Batalkan jadwal</Button>
-                      )}
-                    </p>
-                  )}
-                  {canWrite && !pendingTax && (
-                    <Button kecil className="mt-2" testId="entity-detail-tax-change" onClick={() => setTaxOpen(true)}>Ubah status PKP</Button>
-                  )}
-                </div>
-              </div>
-
-              {/* KP-T1 — Tahun buku & mata uang: nilai Pusat Pengaturan yang dipakai mesin (lapisan PT) */}
-              <div className="section-card" data-testid="entity-detail-profile">
-                <div className="section-body py-3">
-                  <div className="mb-2 flex items-center gap-2">
-                    <Landmark size={14} className="text-kn-action" />
-                    <p className="text-fs-14 font-bold text-kn-text">Tahun buku &amp; mata uang</p>
-                  </div>
-                  {[
-                    { id: "fiscal", item: profile?.fiscalYear,
-                      text: `Tahun buku: ${fiscalYearText(entity?.fiscal_year_end_month)}`,
-                      source: entity?.fiscal_year_end_month_source },
-                    { id: "currency", item: profile?.currency,
-                      text: `Mata uang pembukuan: ${(profile?.currency?.options || []).find(
-                        (o) => o.value === entity?.base_currency)?.label || entity?.base_currency || "—"}`,
-                      source: entity?.base_currency_source },
-                  ].map((row) => (
-                    <div key={row.id} className="flex flex-wrap items-center gap-2 border-b border-kn-divider py-1.5 last:border-0"
-                         data-testid={`entity-detail-profile-${row.id}`}>
-                      <span className="text-fs-13 text-kn-text">{row.text}</span>
-                      <span className="text-fs-13 text-kn-text-2">({sourceText(row.source)})</span>
-                      {canWrite && row.item?.can_edit && (
-                        <span className="ml-auto"><Button jenis="teks" kecil testId={`entity-detail-profile-${row.id}-edit`} onClick={() => setProfileEdit(row.item)}>Ubah</Button></span>
-                      )}
+              <Bagian garis judul="Identitas dan kontak">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {EDITABLE.filter(([key]) => PERSONAL_TYPES.includes(entity?.type)
+                    || !PERSONAL_FIELDS.includes(key)).map(([key, label, hint]) => (
+                    <div key={key} className="grid gap-1">
+                      <label className="form-label">
+                        {label}
+                      </label>
+                      <input
+                        className="field"
+                        data-testid={`entity-detail-${key}-input`}
+                        disabled={!canManage || entity?.status !== "active"}
+                        value={form[key] ?? ""}
+                        placeholder={key === "print_name" ? (entity?.legal_name || "") : undefined}
+                        onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
+                      />
+                      {hint && <p className="text-fs-13 text-kn-text-2" data-testid={`entity-detail-${key}-hint`}>{hint}</p>}
                     </div>
                   ))}
                 </div>
-              </div>
-
-              {/* KP-T1 — Grup & konsolidasi (K-10) */}
-              <div className="section-card" data-testid="entity-detail-group">
-                <div className="section-body py-3">
-                  <div className="mb-2 flex items-center gap-2">
-                    <Network size={14} className="text-kn-action" />
-                    <p className="text-fs-14 font-bold text-kn-text">Grup &amp; konsolidasi</p>
-                  </div>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <div className="grid gap-1">
-                      <label className="flex items-center gap-2 text-fs-13 text-kn-text">
-                        <input type="checkbox" data-testid="entity-detail-is_group-input" disabled={!canWrite}
-                               checked={Boolean(form.is_group)}
-                               onChange={(e) => setForm((f) => ({ ...f, is_group: e.target.checked }))} />
-                        PT induk (konsolidasi)
-                      </label>
-                      <p className="text-fs-13 text-kn-text-2">
-                        PT induk tidak ikut dijumlahkan sebagai baris di laporan konsolidasi dan tidak muncul di
-                        pilihan PT pada tutup buku.
-                      </p>
-                    </div>
-                    <div className="grid gap-1">
-                      <label className="form-label">Persen kepemilikan (%)</label>
-                      <input className="field" type="number" min="0.01" max="100" step="0.01"
-                             data-testid="entity-detail-ownership_pct-input"
-                             disabled={!canWrite || Boolean(form.is_group)}
-                             value={form.ownership_pct ?? ""}
-                             onChange={(e) => setForm((f) => ({ ...f, ownership_pct: e.target.value }))} />
-                      <p className="text-fs-13 text-kn-text-2">
-                        Dipakai Konsolidasi Grup: bagian non-pengendali = laba dan ekuitas PT ini × (100 % − persen ini).
-                      </p>
-                    </div>
-                  </div>
+                <div className="mt-2 grid grid-cols-1 gap-1" data-testid="entity-detail-location">
+                  <p className="form-label">Lokasi</p>
+                  {canManage && entity?.status === "active" ? (
+                    <LocationFields testId="entity-detail-loc" compact required={false} labelStyle="caps" value={pickLoc(form)}
+                      onChange={(patch) => setForm((f) => ({ ...f, ...patch }))} />
+                  ) : (
+                    <p className="text-fs-13 text-kn-text" data-testid="entity-detail-location-text">
+                      {locationSummary(entity || {}) || "—"}
+                    </p>
+                  )}
+                  {entity?.city && !entity?.city_code && !form.city_code && (
+                    <p className="text-fs-13 text-kn-warning-text" data-testid="entity-detail-location-legacy">
+                      Kota tersimpan “{entity.city}” belum memakai daftar wilayah. Pilih provinsi &amp; kota
+                      dari daftar.
+                    </p>
+                  )}
                 </div>
-              </div>
+              </Bagian>
 
-              {/* KODE — kode PT di kode produk baru (terkunci sesudah dipakai satu kode artikel) */}
-              <div className="section-card" data-testid="entity-detail-kode-produk">
-                <div className="section-body py-3">
-                  <p className="mb-2 text-fs-14 font-bold text-kn-text">Kode produk</p>
-                  <div className="grid gap-1 sm:max-w-sm">
-                    <label className="form-label" htmlFor={`kode-produk-${entityId}`}>
-                      Kode PT di kode produk (2 huruf)
-                    </label>
-                    <input id={`kode-produk-${entityId}`} className="field font-mono uppercase" maxLength={2}
-                           data-testid="entity-detail-kode_produk-input"
-                           disabled={!canWrite || !!kodeKunci} title={kodeKunci || undefined}
-                           value={form.kode_produk ?? ""} placeholder="mis. KF"
-                           onChange={(e) => setForm((f) => ({ ...f, kode_produk: e.target.value.toUpperCase().replace(/[^A-Z]/g, "") }))} />
-                    {kodeKunci ? (
-                      <p className="flex items-start gap-1 text-fs-13 text-kn-warning-text" data-testid="entity-detail-kode_produk-locked">
-                        <Lock size={11} className="mt-0.5 shrink-0" aria-hidden="true" />{kodeKunci}
-                      </p>
-                    ) : (
-                      <p className="text-fs-13 text-kn-text-2" data-testid="entity-detail-kode_produk-hint">
-                        Dipakai di kode produk artikel yang didaftarkan PT ini, mis. <span className="font-mono"><b>KF</b>-WV26000001-L-ABC</span>.
-                        {" "}{form.kode_produk ? "Terkunci sesudah dipakai satu kode artikel." : "Belum diisi — induk artikel baru untuk PT ini belum bisa dibuat."}
-                      </p>
+              {/* KP-T1 — Pajak: status PKP yang dibaca mesin + tindakan bertanggal berlaku */}
+              <Bagian garis judul="Pajak" testId="entity-detail-tax">
+                <p className="text-fs-13 text-kn-text" data-testid="entity-detail-tax-status">
+                  Status: <b>{TAX_STATUS_LABEL[entity?.default_tax_mode] || "—"}</b>
+                </p>
+                <p className="text-fs-13 text-kn-text-2" data-testid="entity-detail-tax-since">
+                  {lastTax ? `Berlaku sejak ${formatDateId(lastTax.effective_date)}, ${lastTax.reason}`
+                    : "Sejak PT dibuat (belum pernah diubah)."}
+                </p>
+                {pendingTax && (
+                  <p className="mt-1 flex flex-wrap items-center gap-2 text-fs-13 text-kn-warning-text"
+                     data-testid="entity-detail-tax-pending">
+                    <CalendarClock size={13} />
+                    Akan menjadi {TAX_STATUS_LABEL[pendingTax.to] || pendingTax.to} mulai {formatDateId(pendingTax.effective_date)}
+                    {canWrite && (
+                      <Button jenis="teks" kecil testId="entity-detail-tax-cancel" disabled={busy} onClick={cancelPending}>Batalkan jadwal</Button>
+                    )}
+                  </p>
+                )}
+                {canWrite && !pendingTax && (
+                  <Button kecil className="mt-2" testId="entity-detail-tax-change" onClick={() => setTaxOpen(true)}>Ubah status PKP</Button>
+                )}
+              </Bagian>
+
+              {/* KP-T1 — Tahun buku & mata uang: nilai Pusat Pengaturan yang dipakai mesin (lapisan PT) */}
+              <Bagian garis judul="Tahun buku dan mata uang" testId="entity-detail-profile">
+                {[
+                  { id: "fiscal", item: profile?.fiscalYear,
+                    text: `Tahun buku: ${fiscalYearText(entity?.fiscal_year_end_month)}`,
+                    source: entity?.fiscal_year_end_month_source },
+                  { id: "currency", item: profile?.currency,
+                    text: `Mata uang pembukuan: ${(profile?.currency?.options || []).find(
+                      (o) => o.value === entity?.base_currency)?.label || entity?.base_currency || "—"}`,
+                    source: entity?.base_currency_source },
+                ].map((row) => (
+                  <div key={row.id} className="flex flex-wrap items-center gap-2 border-b border-kn-divider py-1.5 last:border-0"
+                       data-testid={`entity-detail-profile-${row.id}`}>
+                    <span className="text-fs-13 text-kn-text">{row.text}</span>
+                    <span className="text-fs-13 text-kn-text-2">({sourceText(row.source)})</span>
+                    {canWrite && row.item?.can_edit && (
+                      <span className="ml-auto"><Button jenis="teks" kecil testId={`entity-detail-profile-${row.id}-edit`} onClick={() => setProfileEdit(row.item)}>Ubah</Button></span>
                     )}
                   </div>
+                ))}
+              </Bagian>
+
+              {/* KP-T1 — Grup & konsolidasi (K-10) */}
+              <Bagian garis judul="Grup dan konsolidasi" testId="entity-detail-group">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div className="grid gap-1">
+                    <label className="flex items-center gap-2 text-fs-13 text-kn-text">
+                      <input type="checkbox" data-testid="entity-detail-is_group-input" disabled={!canWrite}
+                             checked={Boolean(form.is_group)}
+                             onChange={(e) => setForm((f) => ({ ...f, is_group: e.target.checked }))} />
+                      PT induk (konsolidasi)
+                    </label>
+                    <p className="text-fs-13 text-kn-text-2">
+                      PT induk tidak ikut dijumlahkan sebagai baris di laporan konsolidasi dan tidak muncul di
+                      pilihan PT pada tutup buku.
+                    </p>
+                  </div>
+                  <div className="grid gap-1">
+                    <label className="form-label">Persen kepemilikan (%)</label>
+                    <input className="field" type="number" min="0.01" max="100" step="0.01"
+                           data-testid="entity-detail-ownership_pct-input"
+                           disabled={!canWrite || Boolean(form.is_group)}
+                           value={form.ownership_pct ?? ""}
+                           onChange={(e) => setForm((f) => ({ ...f, ownership_pct: e.target.value }))} />
+                    <p className="text-fs-13 text-kn-text-2">
+                      Dipakai Konsolidasi Grup: bagian non-pengendali = laba dan ekuitas PT ini × (100 % − persen ini).
+                    </p>
+                  </div>
                 </div>
-              </div>
+              </Bagian>
+
+              {/* KODE — kode PT di kode produk baru (terkunci sesudah dipakai satu kode artikel) */}
+              <Bagian garis judul="Kode produk" testId="entity-detail-kode-produk">
+                <div className="grid gap-1 sm:max-w-sm">
+                  <label className="form-label" htmlFor={`kode-produk-${entityId}`}>
+                    Kode PT di kode produk (2 huruf)
+                  </label>
+                  <input id={`kode-produk-${entityId}`} className="field font-mono uppercase" maxLength={2}
+                         data-testid="entity-detail-kode_produk-input"
+                         disabled={!canWrite || !!kodeKunci} title={kodeKunci || undefined}
+                         value={form.kode_produk ?? ""} placeholder="mis. KF"
+                         onChange={(e) => setForm((f) => ({ ...f, kode_produk: e.target.value.toUpperCase().replace(/[^A-Z]/g, "") }))} />
+                  {kodeKunci ? (
+                    <p className="flex items-start gap-1 text-fs-13 text-kn-warning-text" data-testid="entity-detail-kode_produk-locked">
+                      <Lock size={11} className="mt-0.5 shrink-0" aria-hidden="true" />{kodeKunci}
+                    </p>
+                  ) : (
+                    <p className="text-fs-13 text-kn-text-2" data-testid="entity-detail-kode_produk-hint">
+                      Dipakai di kode produk artikel yang didaftarkan PT ini, mis. <span className="font-mono"><b>KF</b>-WV26000001-L-ABC</span>.
+                      {" "}{form.kode_produk ? "Terkunci sesudah dipakai satu kode artikel." : "Belum diisi, jadi induk artikel baru untuk PT ini belum bisa dibuat."}
+                    </p>
+                  )}
+                </div>
+              </Bagian>
 
               {/* Penomoran + kunci prefix */}
-              <div className="section-card">
-                <div className="section-body py-3">
-                  <p className="mb-2 text-fs-14 font-bold text-kn-text">Penomoran dokumen</p>
-                  {prefixLocked ? (
-                    <div className="flex items-start gap-1.5 rounded-md border border-kn-warning-text bg-kn-warning-soft p-2.5"
-                         data-testid="entity-detail-prefix-locked">
-                      <Lock size={13} className="mt-0.5 shrink-0 text-kn-warning-text" />
-                      <div>
-                        <p className="text-fs-13 font-bold text-kn-text">
-                          Kode dokumen <span className="font-mono">{entity?.doc_prefix}</span> terkunci
+              <Bagian garis judul="Penomoran dokumen">
+                {prefixLocked ? (
+                  <div className="flex items-start gap-1.5"
+                       data-testid="entity-detail-prefix-locked">
+                    <Lock size={13} className="mt-0.5 shrink-0 text-kn-warning-text" />
+                    <div>
+                      <p className="text-fs-13 font-bold text-kn-text">
+                        Kode dokumen <span className="font-mono">{entity?.doc_prefix}</span> terkunci
+                      </p>
+                      <p className="text-fs-13 text-kn-text">
+                        {entity?.prefix_lock?.reason}
+                      </p>
+                      {firstDoc && (
+                        <p className="mt-1 text-fs-13 text-kn-text-2"
+                           data-testid="entity-detail-first-doc">
+                          Dokumen pertama: <b>{firstDoc.number}</b> ({firstDoc.label})
+                          {firstDoc.created_at ? `, ${fmtTime(firstDoc.created_at)}` : ""}
                         </p>
-                        <p className="text-fs-13 text-kn-text">
-                          {entity?.prefix_lock?.reason}
-                        </p>
-                        {firstDoc && (
-                          <p className="mt-1 text-fs-13 text-kn-text-2"
-                             data-testid="entity-detail-first-doc">
-                            Dokumen pertama: <b>{firstDoc.number}</b> ({firstDoc.label})
-                            {firstDoc.created_at ? ` · ${fmtTime(firstDoc.created_at)}` : ""}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex flex-wrap items-end gap-2"
-                         data-testid="entity-detail-prefix-editable">
-                      <div className="grid gap-1">
-                        <label className="form-label">
-                          Kode dokumen (masih bisa diubah, belum ada dokumen terbit)
-                        </label>
-                        <input className="field font-mono" defaultValue={entity?.doc_prefix}
-                               data-testid="entity-detail-prefix-input"
-                               id={`prefix-${entityId}`} />
-                      </div>
-                      {canManage && (
-                        <Button testId="entity-detail-prefix-save" disabled={busy}
-                          onClick={() => savePrefix(document.getElementById(`prefix-${entityId}`)?.value || "")}>Simpan kode</Button>
                       )}
                     </div>
-                  )}
-                  {/* G5-25 — dulu "Contoh nomor berikutnya: KSC/SO-00001" padahal sudah KSC/SO-00505 (bukan penghitung nyata). */}
-                  <p className="mt-2 text-fs-13 text-kn-text-2">
-                    Format nomor dokumen:{" "}
-                    <b className="font-mono">{entity?.doc_prefix}/SO-nnnnn</b> (nomor urut per jenis dokumen)
-                  </p>
-                </div>
-              </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-end gap-2"
+                       data-testid="entity-detail-prefix-editable">
+                    <div className="grid gap-1">
+                      <label className="form-label">
+                        Kode dokumen (masih bisa diubah, belum ada dokumen terbit)
+                      </label>
+                      <input className="field font-mono" defaultValue={entity?.doc_prefix}
+                             data-testid="entity-detail-prefix-input"
+                             id={`prefix-${entityId}`} />
+                    </div>
+                    {canManage && (
+                      <Button testId="entity-detail-prefix-save" disabled={busy}
+                        onClick={() => savePrefix(document.getElementById(`prefix-${entityId}`)?.value || "")}>Simpan kode</Button>
+                    )}
+                  </div>
+                )}
+                {/* G5-25 — dulu "Contoh nomor berikutnya: KSC/SO-00001" padahal sudah KSC/SO-00505 (bukan penghitung nyata). */}
+                <p className="mt-2 text-fs-13 text-kn-text-2">
+                  Format nomor dokumen:{" "}
+                  <b className="font-mono">{entity?.doc_prefix}/SO-nnnnn</b> (nomor urut per jenis dokumen)
+                </p>
+              </Bagian>
 
               {/* Kesiapan — KP-T2: satu komponen dengan langkah "Lengkapi PT" wizard dan tab Kesiapan */}
-              <div className="section-card">
-                <div className="section-body py-3">
-                  <div className="mb-2 flex items-center gap-2">
-                    <ClipboardCheck size={14} className="text-kn-special-text" />
-                    <p className="text-fs-14 font-bold text-kn-text">Kesiapan</p>
-                    <span className="ml-auto text-fs-13 font-bold tabular-nums text-kn-text"
-                          data-testid="entity-detail-readiness-percent">
-                      {readiness?.percent ?? 0}% ({readiness?.ready ?? 0}/{readiness?.total ?? 0})
-                    </span>
-                  </div>
-                  <EntityCompletionSteps entityId={entityId} data={readiness} canRetry={canWrite}
-                    onUpdated={(r) => { if (r) setReadiness(r); else load(); }}
-                    testId="entity-detail-completion" />
-                </div>
-              </div>
+              <Bagian garis judul="Kesiapan" ket={(
+                <span data-testid="entity-detail-readiness-percent">{readiness?.percent ?? 0}% ({readiness?.ready ?? 0}/{readiness?.total ?? 0})</span>)}>
+                <EntityCompletionSteps entityId={entityId} data={readiness} canRetry={canWrite}
+                  onUpdated={(r) => { if (r) setReadiness(r); else load(); }}
+                  testId="entity-detail-completion" />
+              </Bagian>
 
               {/* Riwayat perubahan */}
-              <div className="section-card">
-                <div className="section-body py-3">
-                  <div className="mb-2 flex items-center gap-2">
-                    <History size={14} className="text-kn-action" />
-                    <p className="text-fs-14 font-bold text-kn-text">Riwayat perubahan</p>
+              <Bagian garis judul="Riwayat perubahan">
+                {auditDenied ? (
+                  <p className="text-fs-13 text-kn-text-2" data-testid="entity-detail-audit-denied">
+                    Riwayat perubahan hanya bisa dibaca pemegang akses Riwayat Audit.
+                  </p>
+                ) : audit.length === 0 ? (
+                  <p className="text-fs-13 text-kn-neutral" data-testid="entity-detail-audit-empty">
+                    Belum ada perubahan tercatat untuk PT ini.
+                  </p>
+                ) : (
+                  <div className="grid gap-1" data-testid="entity-detail-audit">
+                    {audit.slice(0, 12).map((a) => (
+                      <p key={a.id} className="flex flex-wrap gap-2 border-b border-kn-divider py-1 text-fs-13 last:border-0">
+                        <span className="font-semibold text-kn-text" title={a.action}>{auditActionInfo(a.action).label}</span>
+                        <span className="text-kn-text-2">oleh {a.actor}</span>
+                        <span className="ml-auto text-fs-13 text-kn-neutral tabular-nums">
+                          {fmtTime(a.timestamp)}
+                        </span>
+                      </p>
+                    ))}
                   </div>
-                  {auditDenied ? (
-                    <p className="text-fs-13 text-kn-text-2" data-testid="entity-detail-audit-denied">
-                      Riwayat perubahan hanya bisa dibaca pemegang akses Riwayat Audit.
-                    </p>
-                  ) : audit.length === 0 ? (
-                    <p className="text-fs-13 text-kn-neutral" data-testid="entity-detail-audit-empty">
-                      Belum ada perubahan tercatat untuk PT ini.
-                    </p>
-                  ) : (
-                    <div className="grid gap-1" data-testid="entity-detail-audit">
-                      {audit.slice(0, 12).map((a) => (
-                        <p key={a.id} className="flex flex-wrap gap-2 border-b border-kn-divider py-1 text-fs-13 last:border-0">
-                          <span className="font-semibold text-kn-text" title={a.action}>{auditActionInfo(a.action).label}</span>
-                          <span className="text-kn-text-2">oleh {a.actor}</span>
-                          <span className="ml-auto text-fs-13 text-kn-neutral tabular-nums">
-                            {fmtTime(a.timestamp)}
-                          </span>
-                        </p>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
+                )}
+              </Bagian>
             </>
           )}
         </div>

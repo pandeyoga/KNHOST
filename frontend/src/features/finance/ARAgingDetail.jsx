@@ -20,22 +20,20 @@
  * tindak lanjut penagihan yang sama dengan Penagihan & Penerimaan `WorklistFollowup`, izin `order.update` =
  * `POST /customers/{id}/followups`). Terima pembayaran (beberapa pesanan, titipan) tetap form `ReceivePaymentModal`.
  */
-import { Fragment, useState } from "react";
-import {
-  FileText, Loader2, Receipt, X, BadgeDollarSign, Wallet, ChevronDown, ChevronRight, AlertTriangle,
-  BookOpen, PhoneCall,
-} from "lucide-react";
+import { useState } from "react";
+import { BookOpen, ChevronDown, ChevronRight, PhoneCall, Receipt, Wallet, X } from "lucide-react";
+import Button, { IconButton } from "../../components/Button";
+import ErrorNotice from "../../components/ErrorNotice";
+import { Bagian } from "../../components/Kotak";
 import { formatCurrency, formatDate } from "../../utils/formatters";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
 import StoreCreditBadge from "../../components/StoreCreditBadge";
-import useIsMobile from "../../hooks/useIsMobile";
 import { BarisSuratJalan, BillingSchedule } from "./ARAgingJadwal";
 import PenaltyPanel from "./payments/PenaltyPanel";
 import { Angka } from "./tabelUang";
 import { openTrace } from "../documents/trace/traceDeepLink";
 import DocLink from "../documents/preview/DocLink";   // Meja gelombang 2 — nomor pesanan membuka rincian barang
-import { penaltyMeta } from "./payments/paymentApi";
 // INV-ROLE-01 — wewenang dibaca dari IZIN, bukan dari daftar nama peran.
 import { can } from "../../config/roles";
 import { AskKnButton } from "../../components/AskKnButton";
@@ -53,7 +51,6 @@ export default function ARAgingDetail({ detail, customerId, loading, currentUser
   // INV-ROLE-01 — sama seperti di layar induk: izin, bukan nama peran.
   const canAccrue = can(currentUser?.permissions || {}, "penalty", "issue");
   const canPay = Boolean(onPay) && can(currentUser?.permissions || {}, "ar_receipt", "create");   // PK-43
-  const hp = useIsMobile(640);
   const [open, setOpen] = useState({});   // PK-41 — pesanan yang rincian surat jalannya dibuka
   const toggle = (oid) => setOpen((o) => ({ ...o, [oid]: !o[oid] }));
   // S5 — rekening koran (izin baca sama dengan server `IZIN_RK`) & janji bayar (izin `order.update`).
@@ -73,46 +70,32 @@ export default function ARAgingDetail({ detail, customerId, loading, currentUser
   const adaDenda = (detail?.items || []).some((it) => it.denda_estimate > 0 || (it.penalties || []).length > 0);
   // Isi sel yang sama untuk tabel (komputer) dan kartu (HP).
   const nomor = (it) => (<>
-    <button type="button" className="icon-button mr-1 align-middle" onClick={() => toggle(it.order_id)}
-      aria-expanded={!!open[it.order_id]} data-testid={`ar-detail-toggle-${it.order_id}`}
-      aria-label={`${open[it.order_id] ? "Tutup" : "Buka"} rincian surat jalan ${it.order_number}`}>
-      {open[it.order_id] ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
-    </button>
+    <IconButton kecil className="mr-1 align-middle" icon={open[it.order_id] ? ChevronDown : ChevronRight} aria-expanded={!!open[it.order_id]}
+      testId={`ar-detail-toggle-${it.order_id}`} label={`${open[it.order_id] ? "Tutup" : "Buka"} rincian surat jalan ${it.order_number}`}
+      onClick={() => toggle(it.order_id)} />
     <DocLink docType="sales_order" docId={it.order_id} number={it.order_number} entityId={it.entity_id}
       perms={perms} testId={`ar-aging-order-${it.order_id}`} />
     {it.has_plan && (
-      <span className="ml-1 rounded bg-kn-action-soft px-1 text-fs-12 font-bold text-kn-action"
-        title={`Rencana pembayaran ${it.plan_number}`}>RPB</span>
+      <span className="ml-1 text-fs-12 text-kn-text-2" title={`Rencana pembayaran ${it.plan_number}`}>(cicilan)</span>
     )}
   </>);
-  const nota = (it) => ((it.penalties || []).length === 0 ? (
-    it.denda_estimate > 0
-      ? <span className="text-fs-12 font-semibold text-kn-text-2">belum jadi nota</span>
-      : <span className="text-kn-text-2">—</span>
-  ) : (
-    <div className="flex flex-wrap items-center gap-1">
-      {(it.penalties || []).map((p) => {
-        const pm = penaltyMeta(p.status);
-        return (
-          <button key={p.id} type="button"
-            data-testid={`ar-detail-penalty-${p.id}`}
-            title={`${p.line_label || ""} · ${formatCurrency(p.amount)}${p.je_number ? ` · jurnal ${p.je_number}` : ""}`}
-            onClick={() => openTrace({ docType: "penalty", docId: p.id, number: p.number })}
-            className="rounded px-1.5 py-0.5 text-fs-12 font-bold hover:underline"
-            style={{ background: pm.bg, color: pm.fg }}>
-            {p.number} · {formatCurrency(p.amount)}
-          </button>
-        );
-      })}
-    </div>
-  ));
+  // Denda satu pesanan: taksiran, lalu nomor nota yang sudah dibuat (nilainya di bagian Nota denda di bawah tabel).
+  const denda = (it) => (
+    <span className="inline-block text-right" data-testid={`ar-detail-penalties-${it.order_id}`}>
+      <Angka v={it.denda_estimate} />
+      {(it.penalties || []).length === 0 && it.denda_estimate > 0 && <span className="block text-fs-12 text-kn-text-2">belum jadi nota</span>}
+      {(it.penalties || []).map((p) => (
+        <button key={p.id} type="button" data-testid={`ar-detail-penalty-${p.id}`}
+          title={`${p.line_label || ""} ${formatCurrency(p.amount)}${p.je_number ? `, jurnal ${p.je_number}` : ""}`.trim()}
+          onClick={() => openTrace({ docType: "penalty", docId: p.id, number: p.number })}
+          className="ml-auto block text-fs-12 text-kn-action hover:underline">{p.number}</button>
+      ))}
+    </span>
+  );
   const aksi = (it) => (<>
     {canPromise && Number(it.outstanding || 0) > 0.005 && (
-      <button type="button" className="secondary-button btn-sm whitespace-nowrap"
-        data-testid={`ar-aging-promise-${it.order_id}`} title="Catat janji bayar / tindak lanjut penagihan"
-        onClick={() => { setFollowMsg(""); setFollowFor(it); }}>
-        <PhoneCall size={12} aria-hidden="true" /> Janji bayar
-      </button>
+      <IconButton kecil icon={PhoneCall} testId={`ar-aging-promise-${it.order_id}`} label="Catat janji bayar atau tindak lanjut penagihan"
+        onClick={() => { setFollowMsg(""); setFollowFor(it); }} />
     )}
     {canPay && Number(it.outstanding || 0) > 0.005 && (
       <EntityGatedButton selectedEntity={selectedEntity} what={PAY_WHAT} hint={false}
@@ -123,21 +106,20 @@ export default function ARAgingDetail({ detail, customerId, loading, currentUser
     )}
   </>);
   return (
-    <div className="section-card mt-3" data-testid="ar-aging-detail">
-      <div className="section-head flex-wrap items-start gap-x-2 gap-y-1.5">
+    <div data-testid="ar-aging-detail">
+      <div className="flex flex-wrap items-start gap-x-2 gap-y-2 border-b border-kn-divider pb-3" data-testid="ar-aging-detail-head">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-          <FileText size={15} className="flex-shrink-0 text-kn-action" />
-          <h2 className="min-w-0 normal-case break-words" data-testid="ar-aging-detail-customer">{detail?.customer_name || "Rincian Piutang"}</h2>
+          <h2 className="min-w-0 break-words text-fs-18 font-bold" data-testid="ar-aging-detail-customer">{detail?.customer_name || "Rincian piutang"}</h2>
           <StoreCreditBadge customerId={customerId} testId="ar-aging-store-credit" />
         </div>
-        <button data-testid="ar-aging-detail-close" className="icon-button flex-shrink-0" onClick={onClose} aria-label="Tutup"><X size={14} /></button>
+        <IconButton icon={X} label="Tutup" testId="ar-aging-detail-close" onClick={onClose} />
         {(detail || canAccrue || canPay) && (
           <div className="flex basis-full flex-wrap items-center gap-x-3 gap-y-1.5">
             {detail && (
-              <span className="min-w-0 text-fs-12 text-kn-text-2" data-testid="ar-aging-detail-summary">
+              <span className="min-w-0 text-fs-13 text-kn-text-2" data-testid="ar-aging-detail-summary">
                 Belum lunas <b className="tabular-nums">{formatCurrency(t.total)}</b>{" "}
                 (tercatat <b className="tabular-nums" data-testid="ar-detail-ledger-total">{formatCurrency(t.ar_ledger || 0)}</b>
-                {" "}· belum dikirim <b className="tabular-nums" data-testid="ar-detail-exposure-total">{formatCurrency(t.exposure || 0)}</b>)
+                {", "}belum dikirim <b className="tabular-nums" data-testid="ar-detail-exposure-total">{formatCurrency(t.exposure || 0)}</b>)
               </span>
             )}
             <div className="ml-auto flex flex-wrap items-center gap-2">
@@ -145,18 +127,12 @@ export default function ARAgingDetail({ detail, customerId, loading, currentUser
               <AskKnButton type="ar_receipt" id={customerId} label={detail?.customer_name || ""}
                 buttonLabel="Tanya soal layar ini" className="secondary-button btn-sm" />
               {canStatement && (
-                <button type="button" className="secondary-button btn-sm whitespace-nowrap" data-testid="ar-aging-statement"
-                  aria-pressed={showStatement} onClick={() => setShowStatement((v) => !v)}>
-                  <BookOpen size={13} aria-hidden="true" /> {showStatement ? "Tutup rekening koran" : "Rekening koran"}
-                </button>
+                <Button kecil icon={BookOpen} testId="ar-aging-statement" aria-pressed={showStatement} onClick={() => setShowStatement((v) => !v)}>
+                  {showStatement ? "Tutup rekening koran" : "Rekening koran"}</Button>
               )}
               {canAccrue && (
-                <button type="button" className="secondary-button btn-sm whitespace-nowrap" data-testid="ar-aging-accrue"
-                  disabled={accruing || Boolean(accrueReason)} title={accrueReason || undefined}
-                  aria-describedby={accrueReason ? "ar-aging-accrue-reason" : undefined} onClick={onAccrue}>
-                  {accruing ? <Loader2 size={13} className="animate-spin" /> : <Receipt size={13} />}
-                  Buat Nota Denda
-                </button>
+                <Button kecil icon={Receipt} sibuk={accruing} testId="ar-aging-accrue" disabled={Boolean(accrueReason)} title={accrueReason || undefined}
+                  aria-describedby={accrueReason ? "ar-aging-accrue-reason" : undefined} onClick={onAccrue}>Buat nota denda</Button>
               )}
               {canPay && (
                 <EntityGatedButton selectedEntity={selectedEntity} what={PAY_WHAT} hint={false}
@@ -170,7 +146,7 @@ export default function ARAgingDetail({ detail, customerId, loading, currentUser
           </div>
         )}
       </div>
-      <div className="section-body space-y-3">
+      <div className="space-y-3 pt-3">
         {/* PK-43 — alasan tombol bayar yang mati di "Semua PT" di bilah sendiri (kepala panel sudah berisi aksi). */}
         {canPay && <EntityGateNote selectedEntity={selectedEntity} what={PAY_WHAT} testId="ar-aging-pay-scope-note" className="!mb-0" />}
         {notice && <div className="notice-bar success" role="status" data-testid="ar-aging-detail-notice">{notice}</div>}
@@ -180,10 +156,9 @@ export default function ARAgingDetail({ detail, customerId, loading, currentUser
         )}
         {followMsg && <div className="notice-bar success" role="status" data-testid="ar-aging-followup-notice">{followMsg}</div>}
         {canStatement && showStatement && (
-          <div className="rounded-lg border border-kn-divider p-2" data-testid="ar-aging-statement-panel">
-            <h3 className="mb-1.5 flex items-center gap-1.5 text-fs-13 font-bold text-kn-text"><BookOpen size={14} aria-hidden="true" />Rekening koran</h3>
+          <Bagian judul="Rekening koran" testId="ar-aging-statement-panel">
             <CustomerStatementTab customer={stmtCustomer} currentUser={currentUser} selectedEntity={selectedEntity} />
-          </div>
+          </Bagian>
         )}
         {canAccrue && accrueReason && (
           <p id="ar-aging-accrue-reason" className="text-fs-12 text-kn-neutral" data-testid="ar-aging-accrue-reason">
@@ -193,110 +168,37 @@ export default function ARAgingDetail({ detail, customerId, loading, currentUser
         {loading ? (
           <div className="grid gap-2" data-testid="ar-aging-detail-loading">{[0, 1, 2].map((i) => <div key={i} className="h-9 bg-kn-neutral-soft rounded animate-pulse" />)}</div>
         ) : error ? (
-          <div className="notice-bar danger flex flex-wrap items-center gap-2" role="alert" data-testid="ar-aging-detail-error">
-            <AlertTriangle size={14} aria-hidden="true" />
-            <span className="min-w-0 flex-1">{error}</span>
-            {onRefresh && <button type="button" className="secondary-button btn-sm whitespace-nowrap" onClick={onRefresh}>Coba lagi</button>}
-          </div>
+          <ErrorNotice message={error} onRetry={onRefresh} testId="ar-aging-detail-error" />
         ) : !detail || (detail.items || []).length === 0 ? (
           <div className="py-8 text-center text-fs-12 text-kn-text-2" data-testid="ar-aging-detail-empty">Tidak ada pesanan terbuka.</div>
         ) : (
           <>
-            {hp ? (
-              <div data-testid="ar-aging-detail-cards">
-                {detail.items.map((it) => (
-                  <div key={it.order_id}>
-                    <ResponsiveTable mode="cards" testId={`ar-detail-hp-${it.order_id}`} rows={[it]} rowKey="order_id" rowTestId={() => `ar-detail-row-${it.order_id}`} what="pesanan"
-                      actions={canPay || canPromise ? aksi : undefined} columns={[
-                        { key: "nomor", header: "Pesanan", mobile: "title", render: nomor },
-                        { key: "sisa", header: "Belum lunas", mobile: "amount", render: (x) => <Angka v={x.outstanding} tebal /> },
-                        { key: "umur", header: "Umur", mobile: "badge", render: (x) => <AgeStatus it={x} /> },
-                        { key: "tempo", header: "Jatuh tempo", mobile: "subtitle", render: (x) => (x.due_date ? `Tempo ${fmtDate(x.due_date)}` : "") },
-                        { key: "total", header: "Total (Rp)", render: (x) => <Angka v={x.grand_total} /> },
-                        { key: "bayar", header: "Terbayar (Rp)", render: (x) => <Angka v={x.paid_total} /> },
-                        { key: "tercatat", header: "Tercatat (Rp)", render: (x) => <Angka v={x.ar_ledger} /> },
-                        { key: "belum", header: "Belum dikirim (Rp)", render: (x) => <Angka v={x.exposure} /> },
-                        it.denda_estimate > 0 && { key: "denda", header: "Taksiran denda (Rp)", render: (x) => <Angka v={x.denda_estimate} /> },
-                        (it.penalties || []).length > 0 && { key: "nota", header: "Nota denda", render: nota },
-                      ]} />
-                    {open[it.order_id] && <div className="border-b border-kn-divider pb-2 pl-3" data-testid={`ar-detail-lines-${it.order_id}`}><BarisSuratJalan it={it} /></div>}
-                  </div>
-                ))}
-              </div>
-            ) : (
-            <div className="table-wrap">
-              <table className="data-table head-wrap" data-testid="ar-aging-detail-table">
-                <thead>
-                  <tr>
-                    <th>Pesanan</th>
-                    <th>Jatuh tempo</th>
-                    <th>Umur</th>
-                    <th className="text-right">Total (Rp)</th>
-                    <th className="text-right">Terbayar (Rp)</th>
-                    <th className="text-right">Belum lunas (Rp)</th>
-                    <th className="text-right" title="Barang sudah dikirim dan tercatat sebagai piutang">Tercatat (Rp)</th>
-                    <th className="text-right" title="Nilai pesanan yang belum dikirim">Belum dikirim (Rp)</th>
-                    {adaDenda && <th className="text-right">Taksiran denda (Rp)</th>}
-                    {adaDenda && <th>Nota denda</th>}
-                    {(canPay || canPromise) && <th className="col-sticky-end"><span className="sr-only">Aksi</span></th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {detail.items.map((it) => (
-                    <Fragment key={it.order_id}>
-                    <tr data-testid={`ar-detail-row-${it.order_id}`}>
-                      <td className="px-3 py-2 font-semibold whitespace-nowrap">{nomor(it)}</td>
-                      {/* PK-41 — jatuh tempo surat jalan tertua yang masih bersisa (per surat jalan + termin) */}
-                      <td className="whitespace-nowrap px-3 py-2 text-kn-neutral" data-testid={`ar-detail-due-${it.order_id}`}>
-                        {it.due_date ? fmtDate(it.due_date) : "–"}
-                      </td>
-                      <td className="px-3 py-2"><AgeStatus it={it} /></td>
-                      <td className="px-3 py-2 text-right"><Angka v={it.grand_total} /></td>
-                      <td className="px-3 py-2 text-right"><Angka v={it.paid_total} /></td>
-                      <td className="px-3 py-2 text-right"><Angka v={it.outstanding} tebal /></td>
-                      <td className="px-3 py-2 text-right" data-testid={`ar-detail-split-${it.order_id}`}><Angka v={it.ar_ledger} /></td>
-                      <td className="px-3 py-2 text-right"><Angka v={it.exposure} /></td>
-                      {adaDenda && <td className="px-3 py-2 text-right"><Angka v={it.denda_estimate} /></td>}
-                      {adaDenda && <td className="px-3 py-2" data-testid={`ar-detail-penalties-${it.order_id}`}>{nota(it)}</td>}
-                      {(canPay || canPromise) && (
-                        <td className="col-sticky-end text-right">
-                          <div className="flex items-center justify-end gap-1.5">{aksi(it)}</div>
-                        </td>
-                      )}
-                    </tr>
-                    {open[it.order_id] && (
-                      <tr data-testid={`ar-detail-lines-${it.order_id}`}>
-                        <td colSpan={8 + (adaDenda ? 2 : 0) + (canPay || canPromise ? 1 : 0)} className="bg-kn-neutral-soft px-3 py-2"><BarisSuratJalan it={it} /></td>
-                      </tr>
-                    )}
-                    </Fragment>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            )}
+            <ResponsiveTable testId="ar-aging-detail-table" rows={detail.items} rowKey="order_id" rowTestId={(it) => `ar-detail-row-${it.order_id}`} what="pesanan"
+              actions={canPay || canPromise ? aksi : undefined} stickyActions columns={[
+                { key: "nomor", header: "Pesanan", mobile: "title", render: nomor },
+                // PK-41: jatuh tempo surat jalan tertua yang masih bersisa (per surat jalan dan termin).
+                { key: "tempo", header: "Jatuh tempo", mobile: "subtitle", render: (it) => (
+                  <span data-testid={`ar-detail-due-${it.order_id}`}>{it.due_date ? fmtDate(it.due_date) : "–"}</span>) },
+                { key: "umur", header: "Umur", mobile: "badge", render: (it) => <AgeStatus it={it} /> },
+                { key: "total", header: "Total (Rp)", align: "right", render: (it) => <Angka v={it.grand_total} /> },
+                { key: "bayar", header: "Terbayar (Rp)", align: "right", render: (it) => <Angka v={it.paid_total} /> },
+                { key: "sisa", header: <>Belum<br />lunas (Rp)</>, align: "right", mobile: "amount", render: (it) => <Angka v={it.outstanding} tebal /> },
+                { key: "tercatat", header: <span title="Barang sudah dikirim dan tercatat sebagai piutang">Tercatat (Rp)</span>, align: "right",
+                  render: (it) => <span data-testid={`ar-detail-split-${it.order_id}`}><Angka v={it.ar_ledger} /></span> },
+                { key: "belum", header: <span title="Nilai pesanan yang belum dikirim">Belum<br />dikirim (Rp)</span>, align: "right", render: (it) => <Angka v={it.exposure} /> },
+                adaDenda && { key: "denda", header: <span title="Taksiran denda dan nota denda yang sudah dibuat">Denda (Rp)</span>, align: "right", render: denda },
+              ]}
+              below={(it) => open[it.order_id] && <div data-testid={`ar-detail-lines-${it.order_id}`}><BarisSuratJalan it={it} /></div>} />
 
             <BillingSchedule items={detail.items || []} perms={perms} />
 
             {/* Nota denda nyata + keputusannya (terbitkan / ubah / bebaskan / catat bayar) */}
-            <div>
-              <div className="mb-1.5 flex flex-wrap items-center gap-2">
-                <BadgeDollarSign size={14} className="text-kn-warning-text" />
-                <h3 className="text-fs-12 font-bold text-kn-text">Nota Denda Pelanggan Ini</h3>
-                <span className="text-fs-12 text-kn-text-2">
-                  usulan {formatCurrency(t.penalty_draft)} · terbit belum dibayar{" "}
-                  {formatCurrency(t.penalty_issued)} · dibebaskan {formatCurrency(t.penalty_waived)}
-                </span>
-                {(t.denda_undocumented || 0) > 0.01 && (
-                  <span className="rounded bg-kn-warning-soft px-1.5 py-0.5 text-fs-12 font-bold text-kn-warning-text"
-                    data-testid="ar-aging-undocumented">
-                    est. {formatCurrency(t.denda_undocumented)} belum jadi nota
-                  </span>
-                )}
-              </div>
+            <Bagian garis judul="Nota denda pelanggan ini" ket={`usulan ${formatCurrency(t.penalty_draft)}, terbit belum dibayar ${formatCurrency(t.penalty_issued)}, dibebaskan ${formatCurrency(t.penalty_waived)}`}
+              kanan={(t.denda_undocumented || 0) > 0.01 && (
+                <span className="text-fs-13 text-kn-warning-text" data-testid="ar-aging-undocumented">taksiran {formatCurrency(t.denda_undocumented)} belum jadi nota</span>)}>
               <PenaltyPanel rows={detail.penalties || []} currentUser={currentUser}
                 entityId={detail.entity_id || ""} onChanged={onRefresh} />
-            </div>
+            </Bagian>
           </>
         )}
       </div>

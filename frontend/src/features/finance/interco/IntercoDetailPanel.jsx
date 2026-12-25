@@ -32,11 +32,12 @@ import ResponsiveTable from "../../../components/ResponsiveTable";
 import DocumentActionsBar from "../../documents/DocumentActionsBar";
 import { Angka } from "../tabelUang";
 import {
-  FAKTUR_LABEL, RETURN_STATUS_CLASS, RETURN_STATUS_LABEL, fmtDate,
+  FAKTUR_LABEL, RETURN_STATUS_LABEL, RETURN_STATUS_LOOK, fmtDate,
 } from "./intercoApi";
 import {
   Section, SidePanel, JournalTable, Timeline, IntercoTermsNotes,
 } from "./IntercoDetailParts";
+import StatusBadge from "../../../components/StatusBadge";
 
 const EMPTY_J = {
   seller: null, buyer: null, cogs: null, receipt: null, adj_seller: null, adj_buyer: null, reversals: [],
@@ -312,7 +313,7 @@ export default function IntercoDetailPanel({ intercoId, currentUser, onClose, ak
                   { key: "number", header: "Nomor", mobile: "title", render: (r) => <span className="font-medium">{r.number}</span> },
                   { key: "role", header: "Peran", mobile: "subtitle", render: (r) => (r.role === "returner" ? "Mengembalikan" : "Menerima kembali") },
                   { key: "status", header: "Status", mobile: "badge", render: (r) => (
-                    <span className={`inline-flex rounded px-2 py-0.5 text-fs-12 ${RETURN_STATUS_CLASS[r.status] || ""}`}>{RETURN_STATUS_LABEL[r.status] || "Lainnya"}</span>) },
+                    <StatusBadge {...RETURN_STATUS_LOOK[r.status]} label={RETURN_STATUS_LABEL[r.status] || "Lainnya"} />) },
                   { key: "reason", header: "Alasan", lebar: 200, render: (r) => (r.reason ? <span className="max-sm:whitespace-normal">{r.reason}</span> : "–") },
                   { key: "grand_total", header: "Nilai (Rp)", align: "right", mobile: "amount", render: (r) => <Angka v={r.grand_total} tebal /> },
                 ]}

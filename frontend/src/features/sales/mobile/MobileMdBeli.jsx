@@ -32,7 +32,7 @@ import { fmtDate, fmtTgl, list, Notice } from "./mdMobileParts";
 // berkontrak / terdaftar, bisa "Tampilkan semua"), alasan jalur restock, "Langsung ajukan" opsional, total estimasi.
 // Data master dimuat SAMA dengan desktop (`PurchaseRequisitions.loadMasters`: /warehouses, /suppliers;
 // gagal = daftar kosong) — bedanya hanya waktunya: saat "Buat PR bahan" pertama diketuk (hemat kuota HP).
-const PR_STATUS_TEXT = { approved: "diajukan & langsung disetujui", pending_approval: "diajukan — menunggu persetujuan", draft: "tersimpan sebagai draf" };
+const PR_STATUS_TEXT = { approved: "diajukan & langsung disetujui", pending_approval: "diajukan, menunggu persetujuan", draft: "tersimpan sebagai draf" };
 export const prCreatedText = (pr) => `${pr?.number || "PR"} ${PR_STATUS_TEXT[pr?.status] || "tersimpan"}.`;
 
 // Fase 4 · R1 (permintaan koordinator, temuan R7) — PR bisa terealisasi ke PO ATAU Order Makloon (mis. PR-00005 Kanda →

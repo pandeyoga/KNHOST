@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { Check, Loader2 } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
+import Button from "../../components/Button";
+import ErrorNotice from "../../components/ErrorNotice";
 import KNSelect from "../../components/KNSelect";
+import { Kotak } from "../../components/Kotak";
 import StatusBadge from "../../components/StatusBadge";
 import { HelpTip, ListToolbar, SearchInput } from "../../components/ListPageParts";
 
@@ -36,17 +38,15 @@ function SourceRow({ t, canEdit, onSaved }) {
     <li className="flex flex-wrap items-center gap-2 px-3 py-2" data-testid={`restock-row-${t.id}`}>
       <div className="min-w-[160px] flex-1">
         <p className="text-fs-13 font-semibold">{t.name}</p>
-        <p className="text-fs-12 text-kn-text-2">{t.sku_prefix || "—"} · {t.line_code || "—"}</p>
+        <p className="text-fs-12 text-kn-text-2">{[t.sku_prefix, t.line_code && `lini ${t.line_code}`].filter(Boolean).join(", ") || "Kode belum ada"}</p>
       </div>
       {!cur && <StatusBadge tone="warning" icon="alert" label="belum diatur" testId={`restock-unmapped-${t.id}`} />}
       <KNSelect data-testid={`restock-mode-${t.id}`} disabled={!canEdit} className={COMPACT} value={mode} onValueChange={setMode}
-        placeholder="— pilih —" options={MODES.map((m) => ({ value: m.value, label: m.label }))} />
+        placeholder="Pilih sumber" aria-label={`Sumber restock ${t.name}`} options={MODES.map((m) => ({ value: m.value, label: m.label }))} />
       {canEdit && <input data-testid={`restock-note-${t.id}`} className="field w-44 text-fs-13" placeholder="Catatan (opsional)"
         aria-label="Catatan sumber restock" value={note} onChange={(e) => setNote(e.target.value)} />}
       {canEdit && (
-        <button type="button" data-testid={`restock-save-${t.id}`} disabled={!mode || busy} onClick={save} className="primary-button btn-sm">
-          {busy ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />} Simpan
-        </button>
+        <Button kecil testId={`restock-save-${t.id}`} sibuk={busy} disabled={!mode || busy} onClick={save}>Simpan</Button>
       )}
       {err && <p className="w-full text-fs-12 text-kn-danger-text" data-testid={`restock-error-${t.id}`}>{err}</p>}
     </li>
@@ -64,19 +64,19 @@ export default function RestockSourcePanel({ canEdit = false }) {
   }, [status, q]);
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
   return (
-    <section className="section-card section-pad" data-testid="restock-source-panel">
+    <Kotak testId="restock-source-panel">
       <ListToolbar testId="restock-toolbar">
         <SearchInput testId="restock-search" placeholder="Cari artikel…" value={q} onChange={setQ} className="min-w-[200px] flex-1 sm:max-w-[280px]" />
         <KNSelect data-testid="restock-filter" aria-label="Status sumber restock" className={COMPACT} value={status}
           onValueChange={(v) => setStatus(v || "")} options={STATUS} />
-        <span className="whitespace-nowrap text-fs-12 text-kn-text-2" data-testid="restock-counts">{data ? `${data.mapped} diatur · ${data.unmapped} belum diatur` : ""}</span>
-        <HelpTip testId="restock-help" text={'Berlaku untuk barang jadi. Artikel "Keduanya" wajib alasan setiap kali PR/PO/Order Makloon dibuat.'} />
+        <span className="whitespace-nowrap text-fs-12 text-kn-text-2" data-testid="restock-counts">{data ? `${data.mapped} diatur, ${data.unmapped} belum diatur` : ""}</span>
+        <HelpTip testId="restock-help" text={'Berlaku untuk barang jadi. Artikel "Keduanya" wajib memakai alasan setiap kali permintaan, pesanan pembelian, atau order makloon dibuat.'} />
       </ListToolbar>
-      {error && <p className="py-1 text-fs-12 text-kn-danger-text" data-testid="restock-load-error">{error}</p>}
+      <ErrorNotice message={error} onRetry={load} testId="restock-load-error" />
       <ul className="max-h-[420px] divide-y divide-kn-divider overflow-y-auto">
         {(data?.items || []).map((t) => <SourceRow key={`${t.id}-${t.restock_source?.mode || ""}`} t={t} canEdit={canEdit} onSaved={load} />)}
         {data && !data.items.length && <li className="py-6 text-center text-fs-12 text-kn-text-2" data-testid="restock-empty">Tidak ada artikel.</li>}
       </ul>
-    </section>
+    </Kotak>
   );
 }

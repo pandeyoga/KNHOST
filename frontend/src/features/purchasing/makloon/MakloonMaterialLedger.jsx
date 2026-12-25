@@ -21,12 +21,12 @@ export default function MakloonMaterialLedger({ mkoId, version }) {
   const vals = { forecast_need: d.forecast_need, reserved: d.reservation.active, ...d.material };
   return (
     <Panel icon={Scale} title={`Buku bahan · ${d.material_name}`} testId="mko-material-ledger" className="max-sm:!pb-14"
-      right={<span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${d.reconciled ? "bg-[#E7F6F3] text-[#0F766E]" : "bg-[#FDECEC] text-[#B4231F]"}`} data-testid="mko-ledger-reconciled">{d.reconciled ? "Seimbang" : "Ada selisih"}</span>}>
+      right={<span className={`rounded-full px-2 py-0.5 text-fs-12 font-semibold ${d.reconciled ? "bg-kn-success-soft text-kn-success-text" : "bg-kn-danger-soft text-kn-danger-text"}`} data-testid="mko-ledger-reconciled">{d.reconciled ? "Seimbang" : "Ada selisih"}</span>}>
       <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-7">
         {CELLS.map(([k, label]) => (
-          <div key={k} className="rounded-lg bg-[#FAFBFC] p-1.5">
-            <p className="text-[9.5px] font-bold uppercase tracking-wide text-[#8E8E93]">{label}</p>
-            <p className="text-[12.5px] font-bold tabular-nums" data-testid={`mko-ledger-${k}`}>{formatQty(vals[k] || 0)} {d.unit}</p>
+          <div key={k} className="rounded-lg bg-kn-neutral-soft p-1.5">
+            <p className="text-fs-12 font-semibold text-kn-text-2">{label}</p>
+            <p className="text-fs-13 font-bold tabular-nums" data-testid={`mko-ledger-${k}`}>{formatQty(vals[k] || 0)} {d.unit}</p>
           </div>
         ))}
       </div>
@@ -38,7 +38,7 @@ export default function MakloonMaterialLedger({ mkoId, version }) {
         </p>
       )}
       {d.reservation.unlocked > 0 && <p className="mt-1 text-fs-12 text-kn-warning-text" data-testid="mko-ledger-unlocked">Belum terkunci {formatQty(d.reservation.unlocked)} {d.unit} — stok roll bebas di gudang sumber tidak cukup; tetap dikurangkan dari Tersedia.</p>}
-      {d.reservation.shortage > 0 && <p className="mt-1.5 text-[11px] text-[#B26A00]" data-testid="mko-ledger-shortage">Kekurangan cadangan {formatQty(d.reservation.shortage)} {d.unit} — stok bebas tidak cukup saat komitmen dibuat.</p>}
+      {d.reservation.shortage > 0 && <p className="mt-1.5 text-fs-12 text-kn-warning-text" data-testid="mko-ledger-shortage">Kekurangan cadangan {formatQty(d.reservation.shortage)} {d.unit} — stok bebas tidak cukup saat komitmen dibuat.</p>}
       <details className="mt-1.5" data-testid="mko-ledger-details">
         <summary className="cursor-pointer text-fs-12 font-semibold text-kn-action" data-testid="mko-ledger-details-toggle">
           Lihat penjelasan angka</summary>
@@ -55,7 +55,7 @@ export default function MakloonMaterialLedger({ mkoId, version }) {
         </div>
       </details>
       {d.steps.filter((s) => !s.reconciled).map((s) => (
-        <p key={`u${s.seq}`} className="mt-1 text-[11px] font-semibold text-[#B4231F]" data-testid={`mko-ledger-gap-${s.seq}`}>Langkah {s.seq}: {formatQty(s.unexplained)} {s.input_unit} belum dijelaskan.</p>
+        <p key={`u${s.seq}`} className="mt-1 text-fs-12 font-semibold text-kn-danger-text" data-testid={`mko-ledger-gap-${s.seq}`}>Langkah {s.seq}: {formatQty(s.unexplained)} {s.input_unit} belum dijelaskan.</p>
       ))}
     </Panel>
   );

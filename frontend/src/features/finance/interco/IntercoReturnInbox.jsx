@@ -87,8 +87,7 @@ export default function IntercoReturnInbox({ entityId, canAct }) {
   useEffect(() => { load(); }, [load]);
   if (!data) return <LoadingLine text="Memuat retur internal…" testId="ic-inbox-loading" />;
   return (
-    // G1-32 — tab Retur Masuk dibungkus kartu seperti tab lain (dulu teks lepas di latar halaman).
-    <div className="section-card"><div className="section-body space-y-4" data-testid="ic-return-inbox">
+    <div className="space-y-4" data-testid="ic-return-inbox">
       {err && <ErrorNotice message={err} onRetry={load} testId="ic-inbox-error" />}
       <div>
         <h3 className="mb-2 text-fs-14 font-semibold">Retur antar-PT masuk ({data.counts.incoming || 0}), wajib diterima</h3>
@@ -99,6 +98,6 @@ export default function IntercoReturnInbox({ entityId, canAct }) {
         {!data.cases.length && <p className="text-fs-14 text-kn-text-2" data-testid="ic-inbox-cases-empty">Tidak ada roll yang menunggu keputusan disimpan, diretur ke pemasok, atau dibuang.</p>}
         <div className="space-y-3">{data.cases.map((c) => <CaseCard key={c.return_id} c={c} canAct={canAct} onDone={load} />)}</div>
       </div>
-    </div></div>
+    </div>
   );
 }

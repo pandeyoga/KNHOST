@@ -2,7 +2,7 @@
  * DesignGalleryView — PEMBUNGKUS TIPIS (fase 3 · P6, D-09).
  *
  * Dulu: layar showcase sendiri ("Galeri Desain ACC", `cs-design-gallery`) yang membaca data SAMA dengan
- * Desain & Pattern (`/design-gallery`) dengan saringan & pop-up rincian sendiri (`DesignShowcaseModal`).
+ * Desain & Pattern (`/design-gallery`) dengan saringan dan jendela rincian sendiri.
  * Keputusan pemilik 26 Okt: satu galeri desain — kini `RndDesignsView` mode **Galeri** (hanya desain ACC,
  * saringan kepemilikan/diproduksi), klik kartu membuka rincian desain yang sama dengan mode Master
  * (kepemilikan & klaim = tab "Kepemilikan & Pemakaian" di rincian).

@@ -4,7 +4,11 @@
 // mengerjakan prosesnya, kontrak hanya milik mitra itu, bahan/hasil hanya produk bertahap sesuai. Aturan yang sama
 // diperiksa server (`services/product_route_service.validate`); pesan server ditampilkan apa adanya.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowRight, GitBranch, Plus, Sparkles, Trash2 } from "lucide-react";
+import { ArrowRight, GitBranch, Plus } from "lucide-react";
+import Button from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
+import ErrorNotice from "../../components/ErrorNotice";
+import OkNotice from "../../components/OkNotice";
 import StatusBadge from "../../components/StatusBadge";
 import FormModal from "../../components/FormModal";
 import ProductSelect from "../../components/ProductSelect";
@@ -22,7 +26,7 @@ function stageText(labels, v) { return (labels || {})[v] || v || "—"; }
 function RouteChain({ route, labels }) {
   const steps = route.steps || [];
   const start = steps[0]?.kind === "purchase" ? null : steps[0]?.from_stage;
-  return <div className="flex flex-wrap items-center gap-1.5 text-xs" data-testid={`route-chain-${route.id}`}>
+  return <div className="flex flex-wrap items-center gap-1.5 text-fs-12" data-testid={`route-chain-${route.id}`}>
     {start && <span className="rounded bg-kn-neutral-soft px-2 py-0.5 font-semibold">{stageText(labels, start)}</span>}
     {steps.map((s) => <span key={s.seq} className="contents">
       {start || s.seq > 1 ? <ArrowRight size={12} className="text-kn-text-2" /> : null}
@@ -49,48 +53,48 @@ function StepEditor({ step, index, prevTo, opts, onChange, onRemove }) {
   const tid = `route-step-${index + 1}`;
   return <div className="rounded-lg border border-kn-divider p-3" data-testid={tid}>
     <div className="mb-2 flex items-center justify-between gap-2">
-      <strong className="text-sm">Langkah {index + 1}</strong>
-      <button type="button" className="secondary-button" data-testid={`${tid}-remove`} onClick={onRemove}><Trash2 size={13} />Hapus langkah</button>
+      <strong className="text-fs-13">Langkah {index + 1}</strong>
+      <Button kecil testId={`${tid}-remove`} onClick={onRemove}>Hapus langkah</Button>
     </div>
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-      <label className="text-xs font-semibold">Jenis langkah
+      <label className="text-fs-12 font-semibold">Jenis langkah
         <select className="field mt-1" data-testid={`${tid}-kind`} value={step.kind} onChange={(e) => onChange(emptyStep(e.target.value))}>
           {index === 0 && <option value="purchase">{KIND_LABEL.purchase}</option>}
           <option value="makloon">{KIND_LABEL.makloon}</option>
           <option value="inhouse">{KIND_LABEL.inhouse}</option>
         </select>
       </label>
-      {step.kind === "makloon" && <label className="text-xs font-semibold">Tahap
+      {step.kind === "makloon" && <label className="text-fs-12 font-semibold">Tahap
         <select className="field mt-1" data-testid={`${tid}-stage`} value={step.stage_code} onChange={(e) => set({ stage_code: e.target.value, partner_id: "", contract_id: "", input_product_id: "", input_product_label: "", output_product_id: "", output_product_label: "" })}>
           <option value="">Pilih tahap…</option>
           {stages.map((o) => <option key={o.stage_code} value={o.stage_code}>{o.label} ({stageText(labels, o.from_stage)} → {stageText(labels, o.to_stage)})</option>)}
         </select>
         {prevTo && !stages.length && <span className="mt-1 block font-normal text-kn-warning-text">Tidak ada tahap makloon yang menerima bahan {stageText(labels, prevTo)}.</span>}
       </label>}
-      {step.kind === "inhouse" && <label className="text-xs font-semibold">BOM produksi
+      {step.kind === "inhouse" && <label className="text-fs-12 font-semibold">BOM produksi
         <select className="field mt-1" data-testid={`${tid}-bom`} value={step.bom_id} onChange={(e) => set({ bom_id: e.target.value })}>
           <option value="">Pilih BOM…</option>
           {(opts?.boms || []).map((b) => <option key={b.id} value={b.id}>{b.code || b.name || "BOM tanpa nama"}</option>)}
         </select>
       </label>}
-      {step.kind !== "inhouse" && <label className="text-xs font-semibold">{step.kind === "purchase" ? "Pemasok" : "Mitra makloon"} (boleh menyusul)
+      {step.kind !== "inhouse" && <label className="text-fs-12 font-semibold">{step.kind === "purchase" ? "Pemasok" : "Mitra makloon"} (boleh menyusul)
         <select className="field mt-1" data-testid={`${tid}-partner`} value={step.partner_id} disabled={step.kind === "makloon" && !step.stage_code}
           onChange={(e) => set({ partner_id: e.target.value, contract_id: "" })}>
           <option value="">{step.kind === "makloon" && !step.stage_code ? "Pilih tahap dulu" : "Belum diisi"}</option>
           {partners.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
         </select>
       </label>}
-      {step.kind !== "inhouse" && <label className="text-xs font-semibold">Kontrak (boleh menyusul)
+      {step.kind !== "inhouse" && <label className="text-fs-12 font-semibold">Kontrak (boleh menyusul)
         <select className="field mt-1" data-testid={`${tid}-contract`} value={step.contract_id} onChange={(e) => set({ contract_id: e.target.value })}>
           <option value="">Belum ada kontrak</option>
           {contracts.map((k) => <option key={k.id} value={k.id}>{k.contract_number}{k.title ? ` — ${k.title}` : ""}</option>)}
         </select>
       </label>}
-      {step.kind === "makloon" && step.stage_code && <div className="text-xs font-semibold">Bahan masuk ({stageText(labels, stage?.from_stage)}, boleh kosong)
+      {step.kind === "makloon" && step.stage_code && <div className="text-fs-12 font-semibold">Bahan masuk ({stageText(labels, stage?.from_stage)}, boleh kosong)
         <div className="mt-1"><ProductSelect stage={stage?.from_stage || ""} value={step.input_product_id} valueName={step.input_product_label}
           triggerTestId={`${tid}-input`} label="Pilih bahan…" onSelect={(p) => set({ input_product_id: p.id, input_product_label: `${p.sku} · ${p.name}` })} /></div>
       </div>}
-      {step.kind === "purchase" && <div className="text-xs font-semibold">Barang yang dibeli (boleh kosong)
+      {step.kind === "purchase" && <div className="text-fs-12 font-semibold">Barang yang dibeli (boleh kosong)
         <div className="mt-1"><ProductSelect value={step.output_product_id} valueName={step.output_product_label} triggerTestId={`${tid}-output`}
           label="Pilih barang…" onSelect={(p) => set({ output_product_id: p.id, output_product_label: `${p.sku} · ${p.name}` })} /></div>
       </div>}
@@ -118,13 +122,13 @@ export function RouteForm({ family, route, initial, opts, onClose, onSaved, onCr
       onSaved(saved);
     } catch (e) { setError(catalogError(e)); } finally { setBusy(false); }
   };
-  return <FormModal open onClose={onClose} title={route ? "Ubah rute" : "Buat rute"} subtitle={`${family.name} · tahap akhir ${stageText(labels, family.stage || "finished")}`}
+  return <FormModal open onClose={onClose} title={route ? "Ubah rute" : "Buat rute"} subtitle={`${family.name}, tahap akhir ${stageText(labels, family.stage || "finished")}`}
     icon={GitBranch} size="lg" testId="route-form" onSubmit={submit} submitLabel={route ? "Simpan rute" : "Buat rute"} busy={busy} error={error}>
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-      <label className="text-xs font-semibold">Nama rute
-        <input className="field mt-1" data-testid="route-name" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder="mis. Printing di mitra langganan" />
+      <label className="text-fs-12 font-semibold">Nama rute
+        <input className="field mt-1" data-testid="route-name" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder="Contoh: Printing di mitra langganan" />
       </label>
-      <label className="text-xs font-semibold">Berlaku untuk
+      <label className="text-fs-12 font-semibold">Berlaku untuk
         <select className="field mt-1" data-testid="route-scope" value={productId} disabled={!!route} onChange={(e) => setProductId(e.target.value)}>
           <option value="">Semua varian artikel ini</option>
           {(family.variants || []).map((v) => <option key={v.id} value={v.id}>Khusus {v.sku}</option>)}
@@ -134,7 +138,7 @@ export function RouteForm({ family, route, initial, opts, onClose, onSaved, onCr
     <div className="mt-3 grid gap-3">
       {steps.map((s, i) => <StepEditor key={i} step={s} index={i} prevTo={i ? toOf(i - 1) : ""} opts={opts}
         onChange={(n) => setSteps(steps.map((x, j) => (j === i ? n : x)))} onRemove={() => setSteps(steps.filter((_, j) => j !== i))} />)}
-      <button type="button" className="secondary-button justify-self-start" data-testid="route-add-step" onClick={() => setSteps([...steps, emptyStep("makloon")])}><Plus size={14} />Tambah langkah</button>
+      <Button className="justify-self-start" testId="route-add-step" icon={Plus} onClick={() => setSteps([...steps, emptyStep("makloon")])}>Tambah langkah</Button>
     </div>
   </FormModal>;
 }
@@ -167,35 +171,35 @@ export default function FamilyRoutesTab({ family, currentUser, selectedEntity })
   const items = data?.items || [];
   return <section className="mt-3" data-testid="catalog-routes">
     <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-      <div><h2 className="text-base font-semibold">Rute di PT ini</h2>
-        <p className="text-xs text-kn-text-2">Jalan beli atau buat barang ini. Rute utama dipakai pembelian dan SPK makloon; produk hasil R&D baru bisa dirilis bila punya rute utama.</p></div>
+      <div><h2 className="text-fs-16 font-semibold">Rute di PT ini</h2>
+        <p className="text-fs-12 text-kn-text-2">Jalan beli atau buat barang ini. Rute utama dipakai pembelian dan SPK makloon; produk hasil R&D baru bisa dirilis bila punya rute utama.</p></div>
       {canEdit && <div className="flex flex-wrap gap-2">
-        <button className="secondary-button" data-testid="route-suggest" disabled={allPt} onClick={suggest}><Sparkles size={14} />Usulkan dari data lama</button>
-        <button className="primary-button" data-testid="route-create" disabled={allPt} onClick={() => setForm({})}><Plus size={14} />Buat rute</button>
+        <Button testId="route-suggest" disabled={allPt} onClick={suggest}>Usulkan dari data lama</Button>
+        <Button jenis="utama" icon={Plus} testId="route-create" disabled={allPt} onClick={() => setForm({})}>Buat rute</Button>
       </div>}
     </div>
-    {allPt && canEdit && <p className="mb-2 text-xs text-kn-warning-text">Pilih satu PT untuk membuat atau mengubah rute.</p>}
-    {error && <p className="mb-2 rounded bg-kn-danger-soft px-3 py-2 text-sm text-kn-danger-text" data-testid="route-error">{error}</p>}
-    {notice && <p className="mb-2 rounded bg-kn-action-soft px-3 py-2 text-sm text-kn-action" data-testid="route-notice">{notice}</p>}
-    {warns.length > 0 && <ul className="mb-2 list-disc rounded bg-kn-warning-soft py-2 pl-7 pr-3 text-sm text-kn-warning-text" data-testid="route-warn">
+    {allPt && canEdit && <p className="mb-2 text-fs-12 text-kn-warning-text">Pilih satu PT untuk membuat atau mengubah rute.</p>}
+    <ErrorNotice message={error} onDismiss={() => setError("")} testId="route-error" />
+    <OkNotice message={notice} onDismiss={() => setNotice("")} testId="route-notice" />
+    {warns.length > 0 && <ul className="mb-2 list-disc rounded bg-kn-warning-soft py-2 pl-7 pr-3 text-fs-13 text-kn-warning-text" data-testid="route-warn">
       {warns.map((w) => <li key={w}>{w}</li>)}</ul>}
-    {!data ? <p className="text-sm text-kn-text-2" data-testid="route-loading">Memuat rute…</p>
-      : !items.length ? <div className="rounded-lg border border-dashed border-kn-divider p-4 text-sm text-kn-text-2" data-testid="route-empty">Artikel ini belum punya rute di PT ini.</div>
+    {!data ? <EmptyState kind="loading" what="rute" compact testId="route-loading" />
+      : !items.length ? <EmptyState kind="empty" compact title="Artikel ini belum punya rute di PT ini." testId="route-empty" />
         : <div className="grid gap-2">{items.map((r) => <div key={r.id} className="rounded-lg border border-kn-divider p-3" data-testid={`route-card-${r.id}`}>
           <div className="mb-2 flex flex-wrap items-center gap-2">
-            <strong className="text-sm">{r.name}</strong>
+            <strong className="text-fs-13">{r.name}</strong>
             {r.is_primary && <StatusBadge tone="success" label="Utama" testId={`route-primary-${r.id}`} />}
             {r.product_id && <StatusBadge tone="warning" label={`Khusus varian ${variantSku(r.product_id)}`} />}
-            {ORIGIN_LABEL[r.origin] && <span className="text-xs text-kn-text-2">{ORIGIN_LABEL[r.origin]}</span>}
+            {ORIGIN_LABEL[r.origin] && <span className="text-fs-12 text-kn-text-2">{ORIGIN_LABEL[r.origin]}</span>}
           </div>
           <RouteChain route={r} labels={labels} />
           {canEdit && !allPt && <div className="mt-2 flex flex-wrap gap-2">
-            <button className="secondary-button" data-testid={`route-edit-${r.id}`} onClick={() => setForm({ route: r })}>Ubah</button>
-            {!r.is_primary && <button className="secondary-button" data-testid={`route-make-primary-${r.id}`} onClick={() => act(() => catalogApi.routePrimary(r.id), `“${r.name}” kini rute utama.`)}>Jadikan utama</button>}
-            <button className="secondary-button" data-testid={`route-deactivate-${r.id}`} onClick={async () => {
-              if (!await askConfirm({ title: "Nonaktifkan rute ini?", message: `${r.name}${r.is_primary ? " — ini rute utama; pilih rute utama lain sesudahnya." : ""}`, confirmLabel: "Nonaktifkan", danger: true })) return;
+            <Button kecil testId={`route-edit-${r.id}`} onClick={() => setForm({ route: r })}>Ubah</Button>
+            {!r.is_primary && <Button kecil testId={`route-make-primary-${r.id}`} onClick={() => act(() => catalogApi.routePrimary(r.id), `“${r.name}” kini rute utama.`)}>Jadikan utama</Button>}
+            <Button kecil testId={`route-deactivate-${r.id}`} onClick={async () => {
+              if (!await askConfirm({ title: "Nonaktifkan rute ini?", message: `${r.name}.${r.is_primary ? " Ini rute utama; pilih rute utama lain sesudahnya." : ""}`, confirmLabel: "Nonaktifkan", danger: true })) return;
               act(() => catalogApi.routeUpdate(r.id, { status: "inactive" }), `“${r.name}” dinonaktifkan.`);
-            }}>Nonaktifkan</button>
+            }}>Nonaktifkan</Button>
           </div>}
         </div>)}</div>}
     {form && <RouteForm family={family} route={form.route} initial={form.initial} opts={opts} onClose={() => setForm(null)}

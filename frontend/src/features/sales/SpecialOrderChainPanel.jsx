@@ -10,6 +10,7 @@ import { SAMPLE_STATUS_META } from "../rnd/rndMeta";
 import { docStatus } from "./SpecialOrderShared";
 import { alamatFoto, fotoLain } from "./SpecialOrderItemsPanel";
 import Button from "../../components/Button";
+import { Kotak } from "../../components/Kotak";
 import { formatDate } from "../../utils/formatters";
 
 const TYPE_LABEL = { printing: "Kain printing", labdip: "Warna khusus (labdip)", handfeel: "Handfeel", proofing: "Proofing" };
@@ -47,12 +48,12 @@ export default function SpecialOrderChainPanel({ order, canEdit, canRoute = canE
       {/* M14/M15 (pemilik 16 Nov) — dulu 13 lencana tahap berderet mendatar + "Rantai dokumen" terpisah. Kini SATU lini
           masa VERTIKAL: tiap tahap = status (✓ selesai · ● berjalan · ○ belum), tanggal & pelaku / "menunggu sejak …",
           dokumen tahap itu (rantai dokumen dilebur ke sini), dan aksi HANYA di tahap yang berjalan. */}
-      <section className="section-card !p-3" data-testid="od-chain">
-        <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-fs-12 text-kn-text-2" data-testid="od-request-meta">
-          <span className="text-fs-14 font-semibold text-kn-text">Dokumen tiap tahap</span>
-          {!ringkas && (order.request_types || []).length > 0 && <span>{order.request_types.map((t) => TYPE_LABEL[t] || t).join(", ")}</span>}
+      <Kotak testId="od-chain" judul="Dokumen tiap tahap" kanan={(
+        <span className="flex items-center gap-2 text-fs-12 text-kn-text-2" data-testid="od-request-meta">
+          {!ringkas && (order.request_types || []).length > 0 && order.request_types.map((t) => TYPE_LABEL[t] || t).join(", ")}
           {ringkas && <Button jenis="teks" kecil testId="od-chain-toggle" aria-expanded={buka} onClick={() => setPilihan(!buka)}>{buka ? "Tutup" : "Lihat"}</Button>}
-        </div>
+        </span>
+      )}>
         {order.spec && Object.values(order.spec).some((v) => (Array.isArray(v) ? v.length : v)) && (
           <p className="mb-2 text-fs-12 text-kn-text" data-testid="od-spec-summary">
             Spesifikasi: {[order.spec.fabric_type, order.spec.gramasi && `${order.spec.gramasi} gsm`, order.spec.lebar && `lebar ${order.spec.lebar} cm`, order.spec.sku_hint && `SKU ${order.spec.sku_hint}`, order.spec.color_new_note && `warna baru: ${order.spec.color_new_note}`, order.spec.notes].filter(Boolean).join(" · ") || "—"}
@@ -64,21 +65,17 @@ export default function SpecialOrderChainPanel({ order, canEdit, canRoute = canE
           action={approved && !routed && canRoute ? (   /* POST /route → order.approve */
             <Button jenis="utama" kecil icon={Send} sibuk={busy} testId="od-route-button" onClick={route}>Teruskan ke desain dan R&amp;D</Button>
           ) : null} />}
-      </section>
+      </Kotak>
 
-      {(canEdit || foto.length > 0) && <section className="section-card !p-3" data-testid="od-references">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-fs-14 font-semibold text-kn-text">Foto dan berkas lain</p>
-          {canEdit && (
-            <label className="secondary-button btn-sm cursor-pointer" data-testid="od-reference-upload-label">
-              <Upload size={14} aria-hidden="true" /> {busy ? "Mengunggah…" : "Tambah foto"}
-              <input type="file" accept="image/*,.pdf" multiple className="hidden" disabled={busy} data-testid="od-reference-upload" onChange={(e) => { const fs = Array.from(e.target.files || []); if (fs.length) upload(fs); e.target.value = ""; }} />
-            </label>
-          )}
-        </div>
+      {(canEdit || foto.length > 0) && <Kotak testId="od-references" judul="Foto dan berkas lain" kanan={canEdit && (
+        <label className="secondary-button btn-sm cursor-pointer" data-testid="od-reference-upload-label">
+          <Upload size={14} aria-hidden="true" /> {busy ? "Mengunggah…" : "Tambah foto"}
+          <input type="file" accept="image/*,.pdf" multiple className="hidden" disabled={busy} data-testid="od-reference-upload" onChange={(e) => { const fs = Array.from(e.target.files || []); if (fs.length) upload(fs); e.target.value = ""; }} />
+        </label>
+      )}>
         {/* UAT 24 Okt (P17) — foto dibuka di halaman ini, bukan tab baru. Foto milik satu barang tampil di barangnya. */}
-        {foto.length > 0 && <div className="mt-2"><AttachmentGallery size={72} testId="od-reference" items={foto.map((r) => alamatFoto(order, r))} /></div>}
-      </section>}
+        {foto.length > 0 ? <AttachmentGallery size={72} testId="od-reference" items={foto.map((r) => alamatFoto(order, r))} /> : <p className="text-fs-13 text-kn-text-2">Belum ada foto.</p>}
+      </Kotak>}
     </div>
   );
 }
@@ -110,8 +107,8 @@ function PhaseDocs({ k, order, ch }) {
     if (!ch.design_request) return (order.request_types || []).includes("printing") ? <Doc muted>Dibuat saat pesanan disetujui</Doc> : null;
     return (
       <Doc testId="od-node-design">
-        Permintaan desain <b className="font-mono">{ch.design_request.number}</b> · {ch.design_request.status_label || docStatus(ch.design_request.status)}
-        {ch.design && <> · desain <b className="font-mono">{ch.design.code}</b> ({docStatus(ch.design.status)})</>}
+        Permintaan desain <b>{ch.design_request.number}</b> · {ch.design_request.status_label || docStatus(ch.design_request.status)}
+        {ch.design && <> · desain <b>{ch.design.code}</b> ({docStatus(ch.design.status)})</>}
       </Doc>
     );
   }
@@ -121,9 +118,9 @@ function PhaseDocs({ k, order, ch }) {
     return (
       <div data-testid="od-node-samples">
         {samples.map((x) => (
-          <button key={x.id} type="button" className="block text-left text-fs-12 hover:underline" data-testid={`od-sample-${x.id}`}
+          <button key={x.id} type="button" className="block min-h-touch text-left text-fs-13 hover:underline" data-testid={`od-sample-${x.id}`}
             onClick={() => openRnd({ view: "rnd-samples", sampleId: x.id, sampleNumber: x.number })}>
-            Sample <b className="font-mono">{x.number}</b> · {x.customer_revised ? <span className="font-semibold text-kn-warning-text" data-testid={`od-sample-revised-${x.id}`}>ditolak pelanggan (revisi)</span> : ((SAMPLE_STATUS_META[x.status] || {}).label || x.status)} · {(x.sample_types || []).join("+")}
+            Sample <b>{x.number}</b> · {x.customer_revised ? <span className="font-semibold text-kn-warning-text" data-testid={`od-sample-revised-${x.id}`}>ditolak pelanggan (revisi)</span> : ((SAMPLE_STATUS_META[x.status] || {}).label || x.status)} · {(x.sample_types || []).join("+")}
             {x.decision?.supplier_name ? ` · pemenang ${x.decision.supplier_name}` : ""} <ExternalLink size={10} className="inline text-kn-action" />
           </button>
         ))}
@@ -135,8 +132,8 @@ function PhaseDocs({ k, order, ch }) {
     return (
       <div data-testid="od-node-products">
         {ch.products.map((p) => (
-          <Doc key={p.id}>SKU <b className="font-mono">{p.sku}</b> {p.name} <ProductColorChip product={p} compact />
-            {p.exclusive_customer_name ? <span className="ml-1 status-pill pill-warning" data-testid={`od-product-exclusive-${p.id}`}>Eksklusif: {p.exclusive_customer_name}</span> : null}</Doc>
+          <Doc key={p.id}>SKU <b>{p.sku}</b> {p.name} <ProductColorChip product={p} compact />
+            {p.exclusive_customer_name ? <span className="ml-1 text-kn-text-2" data-testid={`od-product-exclusive-${p.id}`}>khusus {p.exclusive_customer_name}</span> : null}</Doc>
         ))}
       </div>
     );
@@ -146,13 +143,13 @@ function PhaseDocs({ k, order, ch }) {
     if (!prs.length && !(ch.po || []).length) return null;
     return (
       <div data-testid="od-node-purchasing">
-        {prs.map((p) => <Doc key={p.id} testId={`od-pr-${p.id}`}>PR <b className="font-mono">{p.number}</b> · {docStatus(p.status)}</Doc>)}
-        {(ch.po || []).map((p) => <Doc key={p.id} testId={`od-po-${p.id}`}>PO <b className="font-mono">{p.po_number}</b> · {p.supplier_name} · {docStatus(p.status)}</Doc>)}
+        {prs.map((p) => <Doc key={p.id} testId={`od-pr-${p.id}`}>PR <b>{p.number}</b> · {docStatus(p.status)}</Doc>)}
+        {(ch.po || []).map((p) => <Doc key={p.id} testId={`od-po-${p.id}`}>PO <b>{p.po_number}</b> · {p.supplier_name} · {docStatus(p.status)}</Doc>)}
       </div>
     );
   }
   if (k === "in_production" && ch.so) {
-    return <Doc testId="od-node-so">SO <b className="font-mono">{ch.so.order_number || ch.so.number}</b> · {docStatus(ch.so.status)}</Doc>;
+    return <Doc testId="od-node-so">SO <b>{ch.so.order_number || ch.so.number}</b> · {docStatus(ch.so.status)}</Doc>;
   }
   return null;
 }
@@ -172,8 +169,8 @@ function PhaseTimeline({ order, ch, phases, idx, parallel, action }) {
     <ol className="relative" data-testid="od-phases">
       {!showDone && done.length > 0 && (
         <li className="mb-1 pl-7">
-          <button type="button" className="link-button text-fs-12" data-testid="od-phases-show-done" onClick={() => setShowDone(true)}>
-            {done.length} tahap selesai — lihat
+          <button type="button" className="link-button" data-testid="od-phases-show-done" onClick={() => setShowDone(true)}>
+            Lihat {done.length} tahap yang selesai
           </button>
         </li>
       )}
@@ -189,10 +186,10 @@ function PhaseTimeline({ order, ch, phases, idx, parallel, action }) {
             {!last && <span className="absolute left-[7px] top-5 bottom-0 w-px bg-kn-divider" aria-hidden="true" />}
             <span className="relative z-10 mt-0.5 flex w-4 shrink-0 justify-center">{dot}</span>
             <div className="min-w-0 flex-1">
-              <p className={`text-fs-13 ${r.state === "now" ? "font-bold text-kn-text" : r.state === "done" ? "font-semibold text-kn-text" : "text-kn-text-2"}`}>
+              <p className={`text-fs-13 ${r.state === "now" ? "font-semibold text-kn-text" : r.state === "done" ? "text-kn-text" : "text-kn-text-2"}`}>
                 {r.label}
-                {r.state === "parallel" && <span className="ml-1 text-fs-12 font-normal text-kn-action">· berjalan bersamaan</span>}
-                {r.state === "skip" && <span className="ml-1 text-fs-12 font-normal">· tidak dilanjutkan</span>}
+                {r.state === "parallel" && <span className="ml-1 text-fs-12 font-normal text-kn-action">berjalan bersamaan</span>}
+                {r.state === "skip" && <span className="ml-1 text-fs-12 font-normal">tidak dilanjutkan</span>}
               </p>
               {r.state === "done" && ev?.at && (
                 <p className="text-fs-12 text-kn-text-2">{fmtTgl(ev.at)}{ev.by ? ` · ${ev.by}` : ""}</p>

@@ -17,7 +17,7 @@ export function diajukan(res) {
 
 /** Pesan layar untuk jawaban 202. */
 export function pesanDiajukan(order, data) {
-  return `${order?.number || "Pesanan"}: ${data?.message || "Permintaan diajukan — menunggu persetujuan."}`;
+  return `${order?.number || "Pesanan"}: ${data?.message || "Permintaan diajukan, menunggu persetujuan."}`;
 }
 
 /** I3 (tinjauan akhir) — rincian hasil eksekusi batal / tutup sisa dari jawaban server (eksekusi langsung, disetujui

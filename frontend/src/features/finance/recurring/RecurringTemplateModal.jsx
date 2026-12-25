@@ -157,7 +157,7 @@ export default function RecurringTemplateModal({ open, kind = "tagihan", templat
       </div>
 
       <div className="mt-3 rounded-md border border-kn-divider" data-testid="recurring-lines">
-        <div className={`grid ${kolom} gap-2 border-b border-kn-divider bg-kn-neutral-soft px-2.5 py-1.5 text-fs-11 font-bold uppercase text-kn-text-2`}>
+        <div className={`grid ${kolom} gap-2 border-b border-kn-divider bg-kn-neutral-soft px-2.5 py-1.5 text-fs-11 font-semibold text-kn-text-2`}>
           {kind === "tagihan" ? (<><span>Uraian</span><span>Akun beban</span><span className="text-right">Nilai (Rp)</span><span /></>)
             : (<><span>Akun</span><span className="text-right">Debit</span><span className="text-right">Kredit</span><span>Keterangan</span><span /></>)}
         </div>

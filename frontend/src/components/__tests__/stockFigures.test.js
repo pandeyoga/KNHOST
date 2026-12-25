@@ -100,7 +100,7 @@ describe("StockFigures", () => {
     const btn = q("sf");
     expect(btn.tagName).toBe("BUTTON");
     expect(btn.className).toMatch(/min-h-\[48px\]/);
-    expect(btn.innerHTML).toMatch(/text-\[16px\]/);
+    expect(btn.innerHTML).toMatch(/text-fs-16/);
     await act(async () => { btn.click(); });
     await act(async () => { await Promise.resolve(); });
     const api = require("../../services/apiClient").default;

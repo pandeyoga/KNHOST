@@ -161,7 +161,7 @@ export default function BankLineQueuePanel({ row, queue, currentUser, testPrefix
 
       {tampilLaporan && (
         <div className="rounded-md border border-kn-divider p-2.5" data-testid={`${p}-bankline-report`}>
-          <p className="text-fs-12 font-bold uppercase tracking-wide text-kn-text-2">Laporan bayar menunggu</p>
+          <p className="text-fs-12 font-semibold text-kn-text-2">Laporan bayar menunggu</p>
           {laporan.loading && <p className="text-fs-12 text-kn-text-2" role="status">Memuat laporan…</p>}
           {!laporan.loading && items.map((rep) => {
             const hambatan = hambatanTerima(rep, row);

@@ -11,7 +11,7 @@
  * Keadaan memuat · galat (+ Coba lagi) · kosong dibedakan; tombol mati menulis alasannya di sampingnya.
  */
 import { useCallback, useEffect, useState } from "react";
-import { ArrowRightLeft, Ban, Building2, CalendarClock, CheckCircle2, Clock, History as HistoryIcon, Plus, RefreshCw,
+import { ArrowRightLeft, X, CheckCircle2, Plus, RefreshCw,
   Trash2, Wallet, XCircle } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
@@ -27,15 +27,19 @@ import { moneyPost } from "../../utils/moneyRequest";
 import useIntentKey from "../../hooks/useIntentKey";
 import { can } from "../../config/roles";
 import { useEntityScope } from "../../context/EntityScopeContext";
+import { Bagian } from "../../components/Kotak";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
+import Button, { IconButton } from "../../components/Button";
 
 /** Lencana baris riwayat: ikon + teks + warna (bukan warna saja). */
 export const ROW_BADGE = {
-  pending: { label: "Menunggu disahkan", cls: "status-pending", Icon: Clock },
-  berlaku: { label: "Berlaku", cls: "status-done", Icon: CheckCircle2 },
-  akan: { label: "Akan berlaku", cls: "status-shipped", Icon: CalendarClock },
-  berakhir: { label: "Berakhir", cls: "status-draft", Icon: HistoryIcon },
-  rejected: { label: "Ditolak", cls: "status-rejected", Icon: XCircle },
-  cancelled: { label: "Dibatalkan", cls: "status-cancelled", Icon: Ban },
+  pending: { label: "Menunggu disahkan", tone: "warning", icon: "clock" },
+  berlaku: { label: "Berlaku", tone: "success", icon: "check" },
+  akan: { label: "Akan berlaku", tone: "info", icon: "clock" },
+  berakhir: { label: "Berakhir", tone: "neutral", icon: "archive" },
+  rejected: { label: "Ditolak", tone: "danger", icon: "x" },
+  cancelled: { label: "Dibatalkan", tone: "neutral", icon: "ban" },
 };
 
 /** Kunci lencana baris pada tanggal `today` (YYYY-MM-DD, WIB). Baris sah: belum mulai → Akan berlaku; sudah lewat
@@ -50,8 +54,7 @@ export function rowBadge(row, today) {
 
 export function RowBadge({ row, today, testId }) {
   const b = ROW_BADGE[rowBadge(row, today)] || ROW_BADGE.pending;
-  const { Icon } = b;
-  return <span className={`status-pill ${b.cls} inline-flex items-center gap-1 whitespace-nowrap`} data-testid={testId}><Icon size={12} aria-hidden="true" />{b.label}</span>;
+  return <StatusBadge tone={b.tone} icon={b.icon} label={b.label} testId={testId} />;
 }
 
 /** Galat isian usulan kompensasi; "" = siap kirim. */
@@ -194,7 +197,7 @@ export default function EmployeeCompensationSection({ employee, currentUser, onC
   async function tolak(jalur, row) {
     const reason = await askReason({
       title: jalur === "compensation" ? "Tolak perubahan gaji?" : "Tolak pemindahan PT?",
-      description: `${nama} · berlaku ${formatDate(row.effective_from)}. Baris yang ditolak tidak dipakai proses gaji.`,
+      description: `${nama}, berlaku ${formatDate(row.effective_from)}. Baris yang ditolak tidak dipakai proses gaji.`,
       confirmLabel: "Tolak", reasonPlaceholder: "Contoh: nominal belum disetujui direksi", danger: true,
     });
     if (!reason) return;
@@ -208,15 +211,17 @@ export default function EmployeeCompensationSection({ employee, currentUser, onC
   }
 
   const aksi = (jalur, r) => (r.status === "pending" ? (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <button type="button" className="primary-button btn-sm whitespace-nowrap" data-testid={`emp-hist-approve-${r.id}`} disabled={!!busy} onClick={() => sahkan(jalur, r)}><CheckCircle2 size={12} /> Sahkan</button>
-      <button type="button" className="secondary-button btn-sm whitespace-nowrap" data-testid={`emp-hist-reject-${r.id}`} disabled={!!busy} onClick={() => tolak(jalur, r)}><XCircle size={12} /> Tolak</button>
-    </div>) : null);
+    <>
+      <Button kecil icon={CheckCircle2} testId={`emp-hist-approve-${r.id}`} disabled={!!busy} onClick={() => sahkan(jalur, r)}>Sahkan</Button>
+      <Button kecil jenis="bahaya" icon={XCircle} testId={`emp-hist-reject-${r.id}`} disabled={!!busy} onClick={() => tolak(jalur, r)}>Tolak</Button>
+    </>) : null);
+  const kolomTanggal = { key: "effective_from", header: "Berlaku sejak", mobile: "title", render: (r) => (
+    <>{formatDate(r.effective_from)}{r.effective_to && <span className="block text-fs-12 text-kn-text-2">s.d. {formatDate(r.effective_to)}</span>}</>) };
 
   const body = state === "loading" ? (
-    <div className="section-pad text-fs-13 text-kn-text-2" role="status" data-testid="emp-comp-loading">Memuat riwayat kompensasi…</div>
+    <p className="text-fs-13 text-kn-text-2" role="status" data-testid="emp-comp-loading">Memuat riwayat kompensasi…</p>
   ) : state === "error" ? (
-    <div className="section-pad"><ErrorNotice testId="emp-comp-error" message={`Riwayat kompensasi tidak bisa dimuat atau diproses. ${err}`.trim()} onRetry={load} /></div>
+    <ErrorNotice testId="emp-comp-error" message={`Riwayat kompensasi tidak bisa dimuat atau diproses. ${err}`.trim()} onRetry={load} />
   ) : null;
   const deps = units.filter((u) => u.unit_type === "department");
   const poss = units.filter((u) => u.unit_type === "position" && (!asgForm?.department_id || u.parent_id === asgForm.department_id));
@@ -224,88 +229,53 @@ export default function EmployeeCompensationSection({ employee, currentUser, onC
 
   return (
     <div className="space-y-3" data-testid="emp-comp-section">
-      {msg && <div className="notice-bar success" data-testid="emp-comp-msg"><span className="text-fs-12">{msg}</span><button type="button" className="icon-button" aria-label="Tutup" onClick={() => setMsg("")}>×</button></div>}
+      {msg && <div className="notice-bar success" data-testid="emp-comp-msg"><span className="text-fs-12">{msg}</span><IconButton icon={X} label="Tutup" onClick={() => setMsg("")} /></div>}
 
       {/* ── Riwayat Kompensasi ── */}
-      <div className="section-card">
-        <div className="section-head flex-wrap gap-2">
-          <h3 className="flex items-center gap-2" data-testid="emp-comp-title"><Wallet size={14} className="text-kn-action" aria-hidden="true" />Riwayat Kompensasi</h3>
-          <button type="button" data-testid="emp-comp-refresh" onClick={load} className="secondary-button btn-sm ml-auto whitespace-nowrap"><RefreshCw size={13} /> Muat ulang</button>
-        </div>
-        <div className="section-body space-y-2">
-          <p className="text-fs-12 text-kn-text-2">Gaji pokok dan komponen tetap bertanggal berlaku. Proses gaji memakai baris yang berlaku pada periodenya; perubahan berlaku sesudah disahkan.</p>
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="button" data-testid="emp-comp-add" disabled={!!alasanUbah || state !== "ready"} onClick={bukaKompensasi} className="primary-button btn-sm whitespace-nowrap"><Plus size={13} /> Ajukan perubahan</button>
-            {alasanUbah && <span className="text-fs-12 text-kn-text-2" data-testid="emp-comp-add-why">{alasanUbah}</span>}
-          </div>
-        </div>
-        {body || (comp.length === 0 ? (
-          <div className="section-pad py-6 text-center text-fs-13 text-kn-text-2" data-testid="emp-comp-empty">Belum ada riwayat kompensasi. Gaji dibaca dari data karyawan sampai baris pertama dibuat.</div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="data-table head-wrap w-full" data-testid="emp-comp-table">
-              {/* Cek layar — muat di kartu 1024 px: gaji pokok + komponen tetap satu sel; pengaju + pengesah satu sel. */}
-              <thead><tr>
-                <th>Berlaku sejak</th><th>Gaji pokok · komponen tetap</th><th>Status</th><th>Alasan</th><th>Diajukan · disahkan oleh</th>
-                {canApprove && <th className="col-sticky-end">Aksi</th>}
-              </tr></thead>
-              <tbody>
-                {comp.map((r) => (
-                  <tr key={r.id} data-testid={`emp-comp-row-${r.id}`}>
-                    <td className="whitespace-nowrap">{formatDate(r.effective_from)}{r.effective_to && <span className="block text-fs-12 text-kn-text-2">s.d. {formatDate(r.effective_to)}</span>}</td>
-                    <td className="min-w-[150px]"><span className="font-semibold tabular-nums">{formatCurrency(r.base_salary)}</span>
-                      {fixedText(r).map((t, i) => <span key={`${r.id}-${i}`} className="block text-fs-12 text-kn-text-2 tabular-nums">{t}</span>)}
-                      {!fixedText(r).length && <span className="block text-fs-12 text-kn-text-2">Tanpa komponen tetap</span>}</td>
-                    <td><RowBadge row={r} today={today} testId={`emp-comp-status-${r.id}`} /></td>
-                    <td className="max-w-[160px] break-words">{r.reason || "—"}{r.decision_reason && <span className="block text-fs-12 text-kn-text-2">{r.decision_reason}</span>}</td>
-                    <td className="whitespace-nowrap">{who(r.proposed_by)}<span className="block text-fs-12 text-kn-text-2">{r.status === "approved" ? who(r.approved_by) : "Belum disahkan"}</span></td>
-                    {canApprove && <td className="col-sticky-end">{aksi("compensation", r)}</td>}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ))}
-        {!canApprove && state === "ready" && comp.some((r) => r.status === "pending") && <p className="section-pad !pt-2 text-fs-12 text-kn-text-2" data-testid="emp-comp-no-approve">Mengesahkan perubahan gaji butuh izin mengesahkan gaji.</p>}
-      </div>
+      <Bagian judul={<span data-testid="emp-comp-title">Riwayat kompensasi</span>} kanan={(
+        <div className="flex flex-wrap items-center gap-2">
+          {alasanUbah && <span className="text-fs-12 text-kn-text-2" data-testid="emp-comp-add-why">{alasanUbah}</span>}
+          <Button kecil icon={Plus} testId="emp-comp-add" disabled={!!alasanUbah || state !== "ready"} onClick={bukaKompensasi}>Ajukan perubahan</Button>
+          <IconButton kecil icon={RefreshCw} label="Muat ulang" testId="emp-comp-refresh" onClick={load} />
+        </div>)}>
+        <p className="mb-2 text-fs-13 text-kn-text-2">Gaji pokok dan komponen tetap bertanggal berlaku. Proses gaji memakai baris yang berlaku pada periodenya; perubahan berlaku sesudah disahkan.</p>
+        {body || (
+          <ResponsiveTable testId="emp-comp-table" rows={comp} rowTestId={(r) => `emp-comp-row-${r.id}`} what="riwayat kompensasi"
+            empty={<span data-testid="emp-comp-empty">Belum ada riwayat kompensasi. Gaji dibaca dari data karyawan sampai baris pertama dibuat.</span>}
+            columns={[
+              kolomTanggal,
+              { key: "base_salary", header: "Gaji pokok dan komponen tetap", mobileWrap: true, render: (r) => (
+                <><b>{formatCurrency(r.base_salary)}</b>
+                  {fixedText(r).map((t, i) => <span key={`${r.id}-${i}`} className="block text-fs-12 text-kn-text-2">{t}</span>)}
+                  {!fixedText(r).length && <span className="block text-fs-12 text-kn-text-2">Tanpa komponen tetap</span>}</>) },
+              { key: "status", header: "Status", mobile: "badge", render: (r) => <RowBadge row={r} today={today} testId={`emp-comp-status-${r.id}`} /> },
+              { key: "reason", header: "Alasan", wrap: true, mobileWrap: true, render: (r) => <>{r.reason || "—"}{r.decision_reason && <span className="block text-fs-12 text-kn-text-2">{r.decision_reason}</span>}</> },
+              { key: "oleh", header: "Diajukan dan disahkan oleh", mobileWrap: true, render: (r) => (
+                <>{who(r.proposed_by)}<span className="block text-fs-12 text-kn-text-2">{r.status === "approved" ? who(r.approved_by) : "Belum disahkan"}</span></>) },
+            ]} stickyActions actions={canApprove ? (r) => aksi("compensation", r) : undefined} />
+        )}
+        {!canApprove && state === "ready" && comp.some((r) => r.status === "pending") && <p className="mt-2 text-fs-12 text-kn-text-2" data-testid="emp-comp-no-approve">Mengesahkan perubahan gaji butuh izin mengesahkan gaji.</p>}
+      </Bagian>
 
       {/* ── Penugasan PT ── */}
-      <div className="section-card">
-        <div className="section-head flex-wrap gap-2">
-          <h3 className="flex items-center gap-2" data-testid="emp-asg-title"><Building2 size={14} className="text-kn-action" aria-hidden="true" />Penugasan PT</h3>
-        </div>
-        <div className="section-body space-y-2">
-          <p className="text-fs-12 text-kn-text-2">PT yang menggaji karyawan ini menurut tanggal berlaku. Pindah PT di tengah bulan dibayar menurut pengaturan "Gaji berubah di tengah bulan".</p>
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="button" data-testid="emp-asg-add" disabled={!!alasanUbah || state !== "ready"} onClick={bukaPenugasan} className="primary-button btn-sm whitespace-nowrap"><ArrowRightLeft size={13} /> Pindahkan ke PT lain</button>
-            {alasanUbah && <span className="text-fs-12 text-kn-text-2">{alasanUbah}</span>}
-          </div>
-        </div>
-        {state === "ready" && (asg.length === 0 ? (
-          <div className="section-pad py-6 text-center text-fs-13 text-kn-text-2" data-testid="emp-asg-empty">Belum ada riwayat penugasan. PT dibaca dari data karyawan: {ptName(employee?.entity_id)}.</div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="data-table head-wrap w-full" data-testid="emp-asg-table">
-              <thead><tr>
-                <th>Berlaku sejak</th><th>PT</th><th>Departemen</th><th>Jabatan</th><th>Status</th>
-                {canApprove && <th className="col-sticky-end">Aksi</th>}
-              </tr></thead>
-              <tbody>
-                {asg.map((r) => (
-                  <tr key={r.id} data-testid={`emp-asg-row-${r.id}`}>
-                    <td className="whitespace-nowrap">{formatDate(r.effective_from)}{r.effective_to && <span className="block text-fs-12 text-kn-text-2">s.d. {formatDate(r.effective_to)}</span>}</td>
-                    <td className="min-w-[140px]">{ptName(r.entity_id)}</td>
-                    <td>{r.department_name || "—"}</td>
-                    <td>{r.position_name || "—"}</td>
-                    <td><RowBadge row={r} today={today} testId={`emp-asg-status-${r.id}`} /></td>
-                    {canApprove && <td className="col-sticky-end">{aksi("assignments", r)}</td>}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ))}
-      </div>
+      <Bagian garis judul={<span data-testid="emp-asg-title">Penugasan PT</span>} kanan={(
+        <div className="flex flex-wrap items-center gap-2">
+          {alasanUbah && <span className="text-fs-12 text-kn-text-2">{alasanUbah}</span>}
+          <Button kecil icon={ArrowRightLeft} testId="emp-asg-add" disabled={!!alasanUbah || state !== "ready"} onClick={bukaPenugasan}>Pindahkan ke PT lain</Button>
+        </div>)}>
+        <p className="mb-2 text-fs-13 text-kn-text-2">PT yang menggaji karyawan ini menurut tanggal berlaku. Pindah PT di tengah bulan dibayar menurut pengaturan "Gaji berubah di tengah bulan".</p>
+        {state === "ready" && (
+          <ResponsiveTable testId="emp-asg-table" rows={asg} rowTestId={(r) => `emp-asg-row-${r.id}`} what="riwayat penugasan"
+            empty={<span data-testid="emp-asg-empty">Belum ada riwayat penugasan. PT dibaca dari data karyawan: {ptName(employee?.entity_id)}.</span>}
+            columns={[
+              kolomTanggal,
+              { key: "entity_id", header: "PT", mobile: "subtitle", wrap: true, render: (r) => ptName(r.entity_id) },
+              { key: "department_name", header: "Departemen" },
+              { key: "position_name", header: "Jabatan" },
+              { key: "status", header: "Status", mobile: "badge", render: (r) => <RowBadge row={r} today={today} testId={`emp-asg-status-${r.id}`} /> },
+            ]} stickyActions actions={canApprove ? (r) => aksi("assignments", r) : undefined} />
+        )}
+      </Bagian>
 
       {/* ── Pop-up ajukan perubahan kompensasi ── */}
       <FormModal open={!!compForm} onClose={() => setCompForm(null)} title="Ajukan perubahan kompensasi" subtitle={nama} icon={Wallet}
@@ -322,12 +292,11 @@ export default function EmployeeCompensationSection({ employee, currentUser, onC
                   <KNSelect value={c.component_code} onValueChange={(v) => ubahBaris(i, { component_code: v })} className="field" options={opts} placeholder="Komponen" />
                   <input className="field" value={c.label || ""} onChange={(e) => ubahBaris(i, { label: e.target.value })} placeholder="Keterangan, mis. Transport" aria-label="Keterangan komponen" />
                   <MoneyInput value={c.amount} onChange={(v) => ubahBaris(i, { amount: v })} className="field tabular-nums" />
-                  <button type="button" className="icon-button" aria-label="Hapus baris komponen" onClick={() => ubahKomp({ fixed_components: compForm.fixed_components.filter((_, j) => j !== i) })}><Trash2 size={13} /></button>
+                  <IconButton icon={Trash2} label="Hapus baris komponen" onClick={() => ubahKomp({ fixed_components: compForm.fixed_components.filter((_, j) => j !== i) })} />
                 </div>
               ))}
               <div className="flex flex-wrap items-center gap-2">
-                <button type="button" className="secondary-button btn-sm whitespace-nowrap" data-testid="emp-comp-form-add-fixed" disabled={!opts.length}
-                  onClick={() => ubahKomp({ fixed_components: [...compForm.fixed_components, { component_code: opts[0]?.value || "", label: "", amount: "" }] })}><Plus size={12} /> Tambah komponen tetap</button>
+                <Button kecil icon={Plus} testId="emp-comp-form-add-fixed" disabled={!opts.length} onClick={() => ubahKomp({ fixed_components: [...compForm.fixed_components, { component_code: opts[0]?.value || "", label: "", amount: "" }] })}>Tambah komponen tetap</Button>
                 {!opts.length && <span className="text-fs-12 text-kn-text-2">Belum ada komponen tetap bulanan di PT ini.</span>}
               </div>
               <p className="text-fs-12 text-kn-text-2">Terisi dari baris yang berlaku sekarang. Hapus baris untuk menghentikan komponennya mulai tanggal berlaku.</p>
@@ -350,10 +319,10 @@ export default function EmployeeCompensationSection({ employee, currentUser, onC
               <KNDatePicker data-testid="emp-asg-form-date" value={asgForm.effective_from} onChange={(v) => setAsgForm((f) => ({ ...f, effective_from: v || "" }))} placeholder="Tanggal berlaku" /></div>
             <div><label className="field-label">Departemen</label>
               <KNSelect value={asgForm.department_id} onValueChange={(v) => setAsgForm((f) => ({ ...f, department_id: v, position_id: "" }))} className="field"
-                options={[{ value: "", label: "— Tidak ditentukan —" }, ...deps.map((d) => ({ value: d.id, label: d.name }))]} disabled={!asgForm.entity_id} /></div>
+                options={[{ value: "", label: "Tidak ditentukan" }, ...deps.map((d) => ({ value: d.id, label: d.name }))]} disabled={!asgForm.entity_id} /></div>
             <div><label className="field-label">Jabatan</label>
               <KNSelect value={asgForm.position_id} onValueChange={(v) => setAsgForm((f) => ({ ...f, position_id: v }))} className="field"
-                options={[{ value: "", label: "— Tidak ditentukan —" }, ...poss.map((p) => ({ value: p.id, label: p.name }))]} disabled={!asgForm.entity_id} /></div>
+                options={[{ value: "", label: "Tidak ditentukan" }, ...poss.map((p) => ({ value: p.id, label: p.name }))]} disabled={!asgForm.entity_id} /></div>
             <div className="sm:col-span-2"><label className="field-label">Alasan <span className="req">*</span></label>
               <input data-testid="emp-asg-form-reason" className="field" value={asgForm.reason} onChange={(e) => setAsgForm((f) => ({ ...f, reason: e.target.value }))} placeholder="Contoh: mutasi ke gudang Kanda per SK 12/2026" /></div>
           </div>

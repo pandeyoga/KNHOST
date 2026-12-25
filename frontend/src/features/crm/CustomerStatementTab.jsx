@@ -12,16 +12,20 @@
  *  · Lebar tabel ±650 px (Tanggal 84 · Dokumen 130 · Keterangan 132 · Tagihan 96 · Pembayaran 104 · Saldo 104) — muat di
  *    kolom kanan kartu 1280 px; di 1024 px kartu ditumpuk (lebar penuh ±728). Kolom Saldo menempel kanan.
  *  · Mode "Semua PT": rekening koran memakai PT pemilik data pelanggan (server menolak gabungan).
- *  · G5-A T7 (keputusan pemilik E5) — dropdown "Tampilan": **Gabungan** (piutang + titipan & saldo kredit + posisi bersih,
+ *  · G5-A T7 (keputusan pemilik E5) — dropdown "Tampilan": **Gabungan** (piutang + titipan & saldo pelanggan + posisi bersih,
  *    `GET …/statement/combined`, tabel `PartyStatementTable`) | **Piutang saja** (tabel lama). Prop `bawaan` (kartu
  *    pelanggan = "gabungan"; rincian piutang = "piutang"). Cetak PDF mengikuti tampilan (`…/statement/combined.pdf`).
  */
 import { useCallback, useEffect, useState } from "react";
-import { Copy, FileDown, Route, Search } from "lucide-react";
+import { Route } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import Button, { IconButton } from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
 import ErrorNotice from "../../components/ErrorNotice";
 import KNDatePicker from "../../components/KNDatePicker";
 import KNSelect from "../../components/KNSelect";
+import OkNotice from "../../components/OkNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatDate, todayWib } from "../../utils/formatters";
 import { can } from "../../config/roles";
@@ -58,64 +62,34 @@ export function StatementTable({ part, from, to, testId, perms, entityId, labelD
         previewTypes={PREVIEW_TYPES} />
     );
   }
+  // Saldo awal dan akhir = baris pertama dan terakhir tabel yang sama, supaya kolom Saldo terbaca lurus dari atas ke bawah.
+  const jejak = (r) => openTrace({ docType: r.trace_type, docId: r.doc_id, number: r.doc_number });
   return (
-    <div className="table-wrap">
-      <table className="data-table head-wrap" data-testid={testId}>
-        <thead>
-          <tr>
-            <th>Tanggal</th><th>Dokumen</th><th>Keterangan</th>
-            <th className="text-right">{labelDebit}</th><th className="text-right">{labelCredit}</th>
-            <th className="text-right col-sticky-end">Saldo</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr data-testid={`${testId}-opening`}>
-            <td className="whitespace-nowrap">{formatDate(from)}</td><td /><td className="font-semibold">Saldo awal</td>
-            <td /><td /><td className="text-right font-semibold col-sticky-end"><Money v={part.opening_balance} /></td>
-          </tr>
-          {part.rows.map((r) => (
-            <tr key={`${r.je_id}:${r.doc_id}`} data-testid={`${testId}-row-${r.je_id}`}>
-              <td className="whitespace-nowrap">{formatDate(r.date)}</td>
-              <td className="min-w-[120px]">
-                <span className="block text-fs-12 text-kn-text-2">{r.doc_label}</span>
-                {PREVIEW_TYPES.includes(r.trace_type) ? (
-                  <>
-                    <DocLink docType={r.trace_type} docId={r.doc_id} number={r.doc_number} entityId={entityId} perms={perms}
-                      className="font-semibold" testId={`${testId}-doc-${r.je_id}`} />
-                    {r.doc_id && (
-                      <button type="button" className="icon-button ml-1 align-middle" title="Jejak Dokumen"
-                        aria-label={`Jejak dokumen ${r.doc_number || ""}`} data-testid={`${testId}-trace-${r.je_id}`}
-                        onClick={() => openTrace({ docType: r.trace_type, docId: r.doc_id, number: r.doc_number })}>
-                        <Route size={13} aria-hidden="true" />
-                      </button>
-                    )}
-                  </>
-                ) : (
-                  <button type="button" className="link-button font-semibold" data-testid={`${testId}-doc-${r.je_id}`}
-                    onClick={() => openTrace({ docType: r.trace_type, docId: r.doc_id, number: r.doc_number })}>
-                    {r.doc_number || "—"}
-                  </button>
-                )}
-                {r.je_number && (
-                  <button type="button" className="link-button block text-fs-12" data-testid={`${testId}-je-${r.je_id}`}
-                    onClick={() => openTrace({ docType: "journal_entry", docId: r.je_id, number: r.je_number })}>
-                    Jurnal {r.je_number}
-                  </button>
-                )}
-              </td>
-              <td className="min-w-[120px]"><p className="line-clamp-2 break-words">{r.description}</p></td>
-              <td className="text-right">{r.debit ? <Money v={r.debit} /> : ""}</td>
-              <td className="text-right">{r.credit ? <Money v={r.credit} /> : ""}</td>
-              <td className="text-right col-sticky-end"><Money v={r.balance} /></td>
-            </tr>
-          ))}
-          <tr data-testid={`${testId}-closing`}>
-            <td className="whitespace-nowrap">{formatDate(to)}</td><td /><td className="font-semibold">Saldo akhir</td>
-            <td /><td /><td className="text-right font-bold col-sticky-end"><Money v={part.closing_balance} /></td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+    <ResponsiveTable testId={testId} mode="table" what="gerak rekening"
+      rows={[{ ujung: "opening", nama: "Saldo awal", date: from, balance: part.opening_balance }, ...part.rows,
+        { ujung: "closing", nama: "Saldo akhir", date: to, balance: part.closing_balance }]}
+      rowKey={(r) => r.ujung || `${r.je_id}:${r.doc_id}`} rowTestId={(r) => `${testId}-${r.ujung || `row-${r.je_id}`}`} columns={[
+        { key: "date", header: "Tanggal", render: (r) => formatDate(r.date) },
+        { key: "dokumen", header: "Dokumen", lebar: 200, render: (r) => (r.ujung ? " " : (
+          <>
+            <span className="block text-fs-12 text-kn-text-2">{r.doc_label}</span>
+            {PREVIEW_TYPES.includes(r.trace_type) ? (
+              <>
+                <DocLink docType={r.trace_type} docId={r.doc_id} number={r.doc_number} entityId={entityId} perms={perms}
+                  className="font-semibold" testId={`${testId}-doc-${r.je_id}`} />
+                {r.doc_id && <IconButton kecil className="ml-1 align-middle" icon={Route} label={`Jejak dokumen ${r.doc_number || ""}`} testId={`${testId}-trace-${r.je_id}`} onClick={() => jejak(r)} />}
+              </>
+            ) : <button type="button" className="kn-tautan font-semibold" data-testid={`${testId}-doc-${r.je_id}`} onClick={() => jejak(r)}>{r.doc_number || "—"}</button>}
+            {r.je_number && (
+              <button type="button" className="kn-tautan block text-fs-12" data-testid={`${testId}-je-${r.je_id}`}
+                onClick={() => openTrace({ docType: "journal_entry", docId: r.je_id, number: r.je_number })}>Jurnal {r.je_number}</button>
+            )}
+          </>)) },
+        { key: "description", header: "Keterangan", wrap: true, render: (r) => (r.ujung ? <b>{r.nama}</b> : r.description) },
+        { key: "debit", header: labelDebit, align: "right", render: (r) => (r.debit ? <Money v={r.debit} /> : " ") },
+        { key: "credit", header: labelCredit, align: "right", render: (r) => (r.credit ? <Money v={r.credit} /> : " ") },
+        { key: "balance", header: "Saldo", align: "right", render: (r) => (r.ujung ? <b><Money v={r.balance} /></b> : <Money v={r.balance} />) },
+      ]} />
   );
 }
 
@@ -185,8 +159,8 @@ export default function CustomerStatementTab({ customer, currentUser, selectedEn
     try {
       const r = await axios.get(`${API}/customers/${customer.id}/reminder-text`, { params: { entity_id: entityId || undefined } });
       if (!r.data?.text) { setNotice(r.data?.note || "Tidak ada tagihan untuk diingatkan."); return; }
-      setNotice((await copyText(r.data.text)) ? "Naskah pengingat disalin — tempel di pesan ke pelanggan."
-        : "Naskah belum bisa disalin otomatis; salin dari kotak di bawah.");
+      setNotice((await copyText(r.data.text)) ? "Naskah pengingat sudah disalin. Tempel di pesan ke pelanggan."
+        : "Naskah belum bisa disalin otomatis. Salin dari kotak di bawah.");
       setData((d) => ({ ...(d || {}), reminder: r.data.text }));
     } catch (e) {
       setError(apiErrorText(e, "Naskah pengingat belum bisa disusun."));
@@ -215,29 +189,22 @@ export default function CustomerStatementTab({ customer, currentUser, selectedEn
           <label className="field-label">Sampai</label>
           <KNDatePicker value={to} onChange={ubahTanggal(setTo)} min={from} clearable={false} data-testid="customer-statement-to" />
         </div>
-        <button type="button" className="primary-button btn-sm" onClick={() => load()} disabled={loading}
-          data-testid="customer-statement-show"><Search size={13} aria-hidden="true" />Tampilkan</button>
-        {can(perms, "document", "print") && (
-          <button type="button" className="secondary-button btn-sm" onClick={cetak} disabled={busy === "pdf" || !data}
-            data-testid="customer-statement-pdf"><FileDown size={13} aria-hidden="true" />Cetak PDF</button>
-        )}
-        {can(perms, "order", "view") && (
-          <button type="button" className="secondary-button btn-sm" onClick={salin} disabled={busy === "copy"}
-            data-testid="customer-statement-copy"><Copy size={13} aria-hidden="true" />Salin pengingat</button>
-        )}
+        <Button jenis="utama" onClick={() => load()} disabled={loading} testId="customer-statement-show">Tampilkan</Button>
+        {can(perms, "document", "print") && <Button onClick={cetak} disabled={busy === "pdf" || !data} testId="customer-statement-pdf">Cetak PDF</Button>}
+        {can(perms, "order", "view") && <Button onClick={salin} disabled={busy === "copy"} testId="customer-statement-copy">Salin pengingat</Button>}
       </div>
-      {notice && <p className="mb-2 text-fs-12 text-kn-success-text" role="status" data-testid="customer-statement-notice">{notice}</p>}
+      <OkNotice message={notice} onDismiss={() => setNotice("")} testId="customer-statement-notice" />
       {data?.entity && (
-        <p className="mb-2 text-fs-12 text-kn-text-2" data-testid="customer-statement-pt">
-          Rekening koran di <b>{data.entity.legal_name || data.entity.short_name}</b> · {formatDate(data.from)} – {formatDate(data.to)}
+        <p className="mb-2 text-fs-13 text-kn-text-2" data-testid="customer-statement-pt">
+          {data.entity.legal_name || data.entity.short_name}, {formatDate(data.from)} sampai {formatDate(data.to)}
         </p>
       )}
       {error ? <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="customer-statement-error" />
-        : loading && !data ? <p className="py-6 text-center text-fs-13 text-kn-text-2" data-testid="customer-statement-loading">Memuat rekening koran…</p>
+        : loading && !data ? <EmptyState kind="loading" what="rekening koran" compact testId="customer-statement-loading" />
           : data && (
             <>
               {gabungan && data.opening
-                ? <PartyStatementTable data={data} a="piutang" b="titipan" labelA="Piutang" labelB="Titipan & kredit"
+                ? <PartyStatementTable data={data} a="piutang" b="titipan" labelA="Piutang" labelB="Titipan dan saldo"
                   testId="customer-statement-combined" perms={perms} entityId={entityId} previewTypes={PREVIEW_TYPES} />
                 : !gabungan && <StatementTable part={data} from={data.from} to={data.to} testId="customer-statement-table" perms={perms} entityId={entityId} />}
               {data.rows.length === 0 && (
@@ -246,12 +213,12 @@ export default function CustomerStatementTab({ customer, currentUser, selectedEn
                 </p>
               )}
               <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="customer-statement-note">{data.note}</p>
-              <h4 className="mb-1 mt-3 text-fs-13 font-bold text-kn-text">Denda</h4>
+              <h4 className="mb-1 mt-4 text-fs-14 font-semibold text-kn-text">Denda</h4>
               {pen && (pen.rows.length > 0 || pen.opening_balance || pen.closing_balance)
                 ? <StatementTable part={pen} from={data.from} to={data.to} testId="customer-statement-penalty" perms={perms} entityId={entityId} />
-                : <p className="text-fs-12 text-kn-text-2" data-testid="customer-statement-penalty-empty">Tidak ada denda pada periode ini.</p>}
+                : <p className="text-fs-13 text-kn-text-2" data-testid="customer-statement-penalty-empty">Tidak ada denda pada periode ini.</p>}
               {data.reminder && (
-                <pre className="mt-3 whitespace-pre-wrap rounded-lg border border-kn-divider bg-kn-neutral-soft p-2 text-fs-12"
+                <pre className="mt-3 whitespace-pre-wrap rounded-md bg-kn-neutral-soft p-3 text-fs-13"
                   data-testid="customer-statement-reminder">{data.reminder}</pre>
               )}
             </>

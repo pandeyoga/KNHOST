@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react";
-import { AlertTriangle, Building2, Calculator, CheckCircle2, FileSpreadsheet, Loader2, MinusCircle, ShieldCheck } from "lucide-react";
+import { AlertTriangle, Building2, Calculator, FileSpreadsheet, Loader2, ShieldCheck } from "lucide-react";
 import KNSelect from "../../components/KNSelect";
 import { kpiValueParts } from "../finance/financeShared";
+import Button from "../../components/Button";
+import StatusBadge from "../../components/StatusBadge";
 
 /** AG-T4 — paket tutup buku (Tanya KN › Laporan › Keuangan): kartu pemilih bulan + hasil di panel utama. */
 const BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober",
@@ -63,10 +65,9 @@ export function TanyaClosingPackCard({ combined, ptLabel, busy, onBuild }) {
       <KNSelect value={period} onValueChange={setPeriod} options={months} className="field" disabled={busy}
         data-testid="tanya-pack-month" />
       <div className="tanya-pack-actions">
-        <button type="button" className="primary-button btn-sm" disabled={combined || busy} onClick={() => onBuild(period)}
-          data-testid="tanya-pack-build">
+        <Button jenis="utama" kecil disabled={combined || busy} onClick={() => onBuild(period)} testId="tanya-pack-build">
           {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />} Buat paket
-        </button>
+        </Button>
         {combined && (
           <span className="text-fs-12 text-kn-text-2" data-testid="tanya-pack-combined-reason">Pilih satu PT. Paket dibuat per PT.</span>
         )}
@@ -82,14 +83,8 @@ function SheetRow({ n, sec }) {
     <li className="tanya-pack-sheet" data-testid={`tanya-pack-sheet-${sec.key}`}>
       <span className="tanya-pack-sheet-name">{n}. {sec.title}</span>
       <span className="tanya-pack-sheet-state">
-        <span className={`status-pill normal-case ${ok ? "bg-kn-success-soft text-kn-success-text"
-          : sec.status === "error" ? "bg-kn-warning-soft text-kn-warning-text" : "bg-kn-neutral-soft text-kn-neutral"}`}
-          data-testid={`tanya-pack-sheet-status-${sec.key}`}>
-          {ok ? <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-            : sec.status === "error" ? <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-              : <MinusCircle className="h-3.5 w-3.5" aria-hidden="true" />}
-          {ok ? "Disertakan" : "Tidak disertakan"}
-        </span>
+        <StatusBadge testId={`tanya-pack-sheet-status-${sec.key}`} label={ok ? "Disertakan" : "Tidak disertakan"}
+          tone={ok ? "success" : sec.status === "error" ? "warning" : "neutral"} icon={ok ? "check" : sec.status === "error" ? "alert" : "ban"} />
         {!ok && reason && <span className="tanya-pack-sheet-reason" data-testid={`tanya-pack-sheet-reason-${sec.key}`}>— {reason}</span>}
       </span>
     </li>
@@ -108,12 +103,12 @@ export function TanyaClosingPackResult({ state, onRetry, onDownload, downloading
   }
   if (state.status === "error") {
     return (
-      <div className="tanya-answer section-card" data-testid="tanya-pack-error">
+      <div className="tanya-answer" data-testid="tanya-pack-error">
         <div className="tanya-pack-error">
           <AlertTriangle className="h-4 w-4" aria-hidden="true" />
           <span>{state.error || "Paket tidak bisa disusun. Coba lagi."}</span>
         </div>
-        <div><button type="button" className="secondary-button btn-sm" onClick={onRetry} data-testid="tanya-pack-retry">Coba lagi</button></div>
+        <div><Button kecil onClick={onRetry} testId="tanya-pack-retry">Coba lagi</Button></div>
       </div>
     );
   }
@@ -122,18 +117,17 @@ export function TanyaClosingPackResult({ state, onRetry, onDownload, downloading
   const secs = pack.sections || [];
   const model = pack.summary_source === "model";
   return (
-    <article className="tanya-answer section-card" data-testid="tanya-pack-result">
+    <article className="tanya-answer" data-testid="tanya-pack-result">
       <header className="tanya-answer-head">
         <div className="min-w-0">
-          <div className="tanya-kicker">Asisten Keuangan · Paket tutup buku</div>
+          <div className="tanya-kicker">Asisten Keuangan, paket tutup buku</div>
           <h2 className="tanya-answer-title">Paket tutup buku {pack.period_label}</h2>
         </div>
         <div className="tanya-answer-actions">
-          <button type="button" className="secondary-button btn-sm" onClick={() => onDownload(pack)} disabled={downloading}
-            data-testid="tanya-pack-download">
+          <Button kecil onClick={() => onDownload(pack)} disabled={downloading} testId="tanya-pack-download">
             {downloading ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />}
             Unduh Excel
-          </button>
+          </Button>
         </div>
       </header>
       <PtBanner combined={false} label={pack.entity_label} testId="tanya-pack-result-scope" />

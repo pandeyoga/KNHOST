@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Users, Plus, Trash2, Crown } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
+import Button, { IconButton } from "../../components/Button";
 import axios, { API } from "../../services/apiClient";
 import KNSelect from "../../components/KNSelect";
 import { can } from "../../config/roles";
@@ -66,7 +67,7 @@ export function customerDefaultTeam(customer) {
 /** Tampilan hanya-baca tim pelanggan untuk pelaku tanpa izin "Atur tim sales pesanan" (G2-B, M31). */
 function TimTerkunci({ members }) {
   return (
-    <div data-testid="sales-team-locked" className="rounded-lg border border-kn-divider bg-kn-neutral-soft p-2.5 text-fs-12">
+    <div data-testid="sales-team-locked" className="rounded-lg bg-kn-neutral-soft p-2.5 text-fs-13">
       {members.length ? (
         <ul className="space-y-0.5">
           {members.map((m, i) => (
@@ -123,10 +124,10 @@ export function SalesTeamEditor({ value = [], onChange, rules: rulesProp }) {
   if (!rules.can_set_team) return <TimTerkunci members={members} />;
 
   return (
-    <div data-testid="sales-team-editor" className="rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] p-2.5">
-      <label className="flex items-center gap-2 text-[12px] font-semibold">
+    <div data-testid="sales-team-editor" className="text-fs-13">
+      <label className="flex items-center gap-2 max-sm:min-h-touch">
         <input type="checkbox" data-testid="sales-team-toggle" checked={enabled} onChange={(e) => toggle(e.target.checked)} />
-        <Users size={14} className="text-[#0058CC]" /> Join / Group Sales (split insentif)
+        Dikerjakan bersama dan insentif dibagi
       </label>
 
       {enabled && (
@@ -136,49 +137,33 @@ export function SalesTeamEditor({ value = [], onChange, rules: rulesProp }) {
               <div className="flex-1">
                 <KNSelect
                   data-testid={`sales-team-rep-${i}`}
-                  className="field py-1.5 text-[12px]"
+                  className="field" aria-label={`Sales ${i + 1}`}
                   value={m.sales_id || ""}
                   onValueChange={(sid) => setRep(i, sid)}
                   placeholder="Pilih sales"
                   options={[{ value: "", label: "Pilih sales" }, ...repOptions]}
                 />
               </div>
-              <button
-                type="button"
-                data-testid={`sales-team-pic-${i}`}
-                onClick={() => update(i, { role: "pic" })}
-                className={`flex items-center gap-1 rounded-md border px-2 py-1.5 text-[11px] font-semibold ${m.role === "pic" ? "border-[#0058CC] bg-[#0058CC] text-white" : "border-[#E5E5EA] text-[#6B6B73]"}`}
-                title="Jadikan PIC"
-              >
-                <Crown size={11} /> {m.role === "pic" ? "PIC" : "co"}
-              </button>
-              <div className="flex items-center rounded-md border border-[#E5E5EA] px-1">
-                <input
-                  type="number" min="0" max="100"
-                  data-testid={`sales-team-split-${i}`}
-                  value={m.split_pct}
-                  onChange={(e) => update(i, { split_pct: Number(e.target.value) })}
-                  className="w-12 bg-transparent py-1 text-right text-[12px] tabular-nums outline-none"
-                />
-                <span className="pr-1 text-[11px] text-[#8E8E93]">%</span>
-              </div>
-              <button type="button" data-testid={`sales-team-remove-${i}`} onClick={() => removeMember(i)} className="icon-button px-1.5 text-[#C0392B]" aria-label="Hapus anggota"><Trash2 size={13} /></button>
+              <button type="button" data-testid={`sales-team-pic-${i}`} aria-pressed={m.role === "pic"} onClick={() => update(i, { role: "pic" })}
+                className={`filter-chip ${m.role === "pic" ? "active" : ""}`.trim()} title="Jadikan PIC">{m.role === "pic" ? "PIC" : "Pendamping"}</button>
+              <input type="number" min="0" max="100" aria-label={`Bagian sales ${i + 1} (%)`} data-testid={`sales-team-split-${i}`} value={m.split_pct}
+                onChange={(e) => update(i, { split_pct: Number(e.target.value) })} className="field !w-[72px] text-right tabular-nums" />
+              <span className="text-kn-text-2">%</span>
+              <IconButton icon={Trash2} kecil label="Hapus anggota" testId={`sales-team-remove-${i}`} onClick={() => removeMember(i)} />
             </div>
           ))}
           {members.length < maxMembers ? (
-            <button type="button" data-testid="sales-team-add" onClick={addMember} className="secondary-button w-full justify-center py-1.5 text-[11.5px]">
-              <Plus size={12} /> Tambah Co-Sales (split otomatis 50-50)
-            </button>
+            <Button kecil icon={Plus} testId="sales-team-add" onClick={addMember}>Tambah pendamping (dibagi rata)</Button>
           ) : (
-            <p data-testid="sales-team-max-note" className="text-[10.5px] text-[#8E8E93]">Maksimal {maxMembers} orang per group sales. Split dibagi rata 50-50; ubah angka bila perlu.</p>
+            <p data-testid="sales-team-max-note" className="text-fs-12 text-kn-text-2">Paling banyak {maxMembers} orang. Bagian dibagi rata, ubah angkanya bila perlu.</p>
           )}
-          <div className="flex items-center justify-between text-[11.5px]">
-            <span className="text-[#6B6B73]">Total split</span>
-            <span data-testid="sales-team-total" className={`font-bold tabular-nums ${err ? "text-[#C0392B]" : "text-[#126E2C]"}`}>
+          <div className="flex items-center justify-between">
+            <span className="text-kn-text-2">Total bagian</span>
+            <span data-testid="sales-team-total" className={`font-semibold tabular-nums ${err ? "text-kn-danger-text" : "text-kn-success-text"}`}>
               {Math.round(members.reduce((s, m) => s + Number(m.split_pct || 0), 0) * 100) / 100}%
             </span>
           </div>
-          {err && <p data-testid="sales-team-error" className="text-[11px] text-[#C0392B]">{err}</p>}
+          {err && <p data-testid="sales-team-error" className="text-fs-12 text-kn-danger-text">{err}</p>}
         </div>
       )}
     </div>

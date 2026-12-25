@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCw, Scissors } from "lucide-react";
 import ErrorNotice from "../../components/ErrorNotice";
+import EmptyState from "../../components/EmptyState";
+import { Kotak } from "../../components/Kotak";
 import LinkCard from "../../components/LinkCard";
 import { HelpTip } from "../../components/ListPageParts";
 import { useEntityScope } from "../../context/EntityScopeContext";
@@ -9,7 +11,7 @@ import { entityShortById } from "../../utils/entityLabel";
 import { apiErrorText } from "../../utils/apiError";
 import { formatQty } from "../../utils/formatters";
 import { toast } from "@/hooks/use-toast";
-import DeskQueueCard, { DESK_CARD_CLASS, DeskQueueCardSkeleton, inPlaceOf } from "../sales_admin/DeskQueueCard";
+import DeskQueueCard, { DESK_CARD_CLASS, DESK_CARD_BODY, DeskQueueCardSkeleton, inPlaceOf } from "../sales_admin/DeskQueueCard";
 import { queueMeta } from "../sales_admin/workDeskApi";
 import { DESK_GRID_CLASS } from "../desks/DeskFrame";
 import { cuttingDesk, cuttingLocations } from "./sampleApi";
@@ -46,7 +48,7 @@ export function toCuttingQueues(data, { canReceive = false, entities = [] } = {}
         wait,
         r.warehouse_name || r.warehouse_id,
         r.child_roll_no ? `potongan ${r.child_roll_no} dari ${r.parent_roll_no}` : "",
-        r.source_owner_entity_id ? `stok milik ${entityShortById(entities, r.source_owner_entity_id, "PT lain")} — tunggu pembelian internal` : "",
+        r.source_owner_entity_id ? `stok milik ${entityShortById(entities, r.source_owner_entity_id, "PT lain")}, tunggu pembelian internal` : "",
         r.handoff ? `diterima ${r.handoff.received_by}${r.handoff.transferred ? " (tiba lewat transfer)" : ""}` : "",
         r.handoff_pending ? `Menunggu transfer ${r.handoff_pending.transfer_code} ke ${r.handoff_pending.to_warehouse_name || r.handoff_pending.to_warehouse_id}` : "",
       ].filter(Boolean).join(" · "),
@@ -108,10 +110,9 @@ export default function CuttingDesk({ selectedEntity = "all", canReceive, curren
       {/* FIX-7 (B3b LST-02, P1) — server kini hanya memuat tugas TERBUKA (500 terbaru) dan memberi jumlah sungguhan; bila
           antrean terbuka melebihi batas, tanda ini muncul (dulu tugas baru hilang diam-diam setelah 500 tugas sample). */}
       <ListLimitNote meta={data?.truncated ? { total: data.total_open, truncated: true, shown: data.shown, skip: 0 } : null}
-        noun="tugas potong terbuka" hint="yang tampil = tugas terbuka TERBARU; tugas terbuka paling lama tidak ikut — tuntaskan atau batalkan di Operasi Gudang › Cutting." testId="cutting-desk-limit" />
+        noun="tugas potong terbuka" hint="yang tampil = tugas terbuka TERBARU; tugas terbuka paling lama tidak ikut. Tuntaskan atau batalkan di Operasi Gudang › Cutting." testId="cutting-desk-limit" />
       {!data && error ? (
-        <div data-testid="cutting-empty" className="section-card section-pad text-center text-fs-13 text-kn-text-2">
-          Meja Cutting belum bisa dimuat — gunakan tombol muat ulang.</div>
+        <EmptyState kind="error" what="Meja Cutting" text="Tekan Coba lagi pada pesan di atas atau tombol muat ulang." testId="cutting-empty" />
       ) : !data ? (
         <div data-testid="cutting-loading" className={DESK_GRID_CLASS}>
           {[0, 1].map((i) => <DeskQueueCardSkeleton key={i} testPrefix={P} index={i} />)}
@@ -147,7 +148,7 @@ function ToCutSummary({ queue }) {
   const meta = queueMeta(queue.key);
   const Icon = meta.icon;
   return (
-    <div data-testid={`cutting-queue-${queue.key}`} className={`section-card ${DESK_CARD_CLASS}`}>
+    <Kotak tepi testId={`cutting-queue-${queue.key}`} className={DESK_CARD_CLASS} kelasIsi={DESK_CARD_BODY}>
       <header className="flex h-11 shrink-0 items-center gap-2 px-3">
         <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg" style={{ background: meta.bg }}>
           <Icon size={15} style={{ color: meta.tone }} aria-hidden="true" />
@@ -166,8 +167,8 @@ function ToCutSummary({ queue }) {
         <LinkCard testId="cutting-to-cut-link" icon={Scissors} what="Pemotongan oleh gudang"
           where="Gudang › Operasi Gudang › Cutting" view="wms-cutting" label="Buka Cutting gudang"
           preset={{ stage: "cut", q: numbers.length === 1 ? numbers[0] : "" }}
-          readOnlyText="Dipotong oleh gudang di Operasi Gudang › Cutting — hasilnya muncul di antrean penerimaan di sebelah." />
+          readOnlyText="Dipotong oleh gudang di Operasi Gudang › Cutting. Hasilnya muncul di antrean penerimaan di sebelah." />
       </div>
-    </div>
+    </Kotak>
   );
 }

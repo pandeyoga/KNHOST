@@ -9,7 +9,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { CreditCard } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import EmptyState from "../../components/EmptyState";
 import ErrorNotice from "../../components/ErrorNotice";
+import { Kotak } from "../../components/Kotak";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency } from "../../utils/formatters";
 
@@ -43,23 +45,15 @@ export default function CustomerExposureBox({ customerId, selectedEntity, childr
 
   const pt = data?.entity?.short_name || data?.entity?.legal_name || "";
   return (
-    <div className="section-card" data-testid="customer-exposure">
-      <div className="section-head">
-        <div className="flex min-w-0 items-center gap-2">
-          <CreditCard size={14} aria-hidden="true" className="text-kn-action" />
-          <h3 className="text-fs-13 font-bold">Eksposur</h3>
-        </div>
-        {pt && <span className="text-fs-12 text-kn-text-2" data-testid="customer-exposure-pt">{pt}</span>}
-      </div>
-      <div className="section-body">
+    <Kotak testId="customer-exposure" ikon={CreditCard} judul="Eksposur" kanan={pt && <span className="text-fs-12 text-kn-text-2" data-testid="customer-exposure-pt">{pt}</span>}>
         {error ? <ErrorNotice message={error} onRetry={load} testId="customer-exposure-error" />
-          : loading && !data ? <p className="py-3 text-fs-12 text-kn-text-2" data-testid="customer-exposure-loading">Memuat eksposur…</p>
+          : loading && !data ? <EmptyState kind="loading" what="eksposur" compact testId="customer-exposure-loading" />
             : (
               <>
                 <dl className="grid gap-1 text-fs-13" data-testid="customer-exposure-rows">
                   {(data?.rows || []).map((r) => (
                     <div key={r.key} data-testid={`customer-exposure-${r.key}`}
-                      className={`flex items-baseline justify-between gap-3 ${r.key === "eksposur" ? "border-t border-kn-divider pt-1 font-bold" : ""}`}>
+                      className={`flex items-baseline justify-between gap-3 ${r.key === "eksposur" ? "border-t border-kn-divider pt-1 font-semibold" : ""}`}>
                       <dt className={r.counted ? "text-kn-text" : "text-kn-text-2"}>{r.label}</dt>
                       <dd className="text-right">
                         <Amount row={r} />
@@ -80,8 +74,7 @@ export default function CustomerExposureBox({ customerId, selectedEntity, childr
                 {data?.note && <p className="mt-1 text-fs-12 text-kn-text-2">{data.note}</p>}
               </>
             )}
-      </div>
-      {children}
-    </div>
+        {children}
+    </Kotak>
   );
 }

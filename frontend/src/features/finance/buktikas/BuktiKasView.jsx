@@ -8,7 +8,7 @@
  * Izin: bagian tampil untuk `cash_voucher.view`; Gabung untuk `cash_voucher.create` (pemanggil yang memasang bagian ini).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FileStack, FolderOpen, Layers, RefreshCw } from "lucide-react";
+import { FolderOpen, Layers, RefreshCw } from "lucide-react";
 import ErrorNotice from "../../../components/ErrorNotice";
 import FilterSelect from "../../../components/FilterSelect";
 import ResponsiveTable from "../../../components/ResponsiveTable";
@@ -25,6 +25,8 @@ import { apiErrorText } from "../../../utils/apiError";
 import { formatCurrency, formatDate } from "../../../utils/formatters";
 import BuktiKasModal from "./BuktiKasModal";
 import { JENIS_BUKTI, STATUS_BUKTI, buatBukti, calonBukti, daftarBukti, izinBukti, modeBukti } from "./buktiKasApi";
+import { Bagian } from "../../../components/Kotak";
+import Button, { IconButton } from "../../../components/Button";
 
 export const BUKTI_PAGE_SIZE = 25;
 export const TEKS_KOSONG_BUKTI = "Belum ada bukti kas. Buat dari tombol Bukti kas di baris transaksi, atau gabungkan beberapa transaksi.";
@@ -58,22 +60,15 @@ export default function BuktiKasView({ currentUser, selectedEntity = "all", enti
   const rows = data?.items || [];
   const kosong = qDebounced ? `Tidak ada bukti kas yang cocok dengan “${qDebounced}”.` : TEKS_KOSONG_BUKTI;
   return (
-    <section className="section-card" data-testid="bukti-kas-section">
-      <div className="section-head">
-        <div className="flex min-w-0 items-center gap-2">
-          <FileStack size={15} aria-hidden="true" className="text-kn-action" />
-          <h2 data-testid="bukti-kas-section-title">Bukti kas</h2>
-        </div>
-        <div className="flex items-center gap-2">
-          <button type="button" data-testid="bukti-kas-refresh" className="icon-button" onClick={load} aria-label="Muat ulang">
-            <RefreshCw size={14} className={state === "loading" ? "animate-spin" : ""} /></button>
-          {izin.buat && (
-            <EntityGatedButton selectedEntity={selectedEntity} what="menggabung transaksi ke satu bukti kas" hint={false}
-              data-testid="bukti-kas-gabung-btn" className="secondary-button btn-sm whitespace-nowrap" onClick={() => setGabung(true)}>
-              <Layers size={13} aria-hidden="true" /> Gabung transaksi</EntityGatedButton>)}
-        </div>
-      </div>
-      <div className="section-body grid gap-3">
+    <Bagian garis testId="bukti-kas-section" judul={<span data-testid="bukti-kas-section-title">Bukti kas</span>} kanan={(
+      <div className="flex items-center gap-2">
+        <IconButton icon={RefreshCw} label="Muat ulang" testId="bukti-kas-refresh" onClick={load} disabled={state === "loading"} />
+        {izin.buat && (
+          <EntityGatedButton selectedEntity={selectedEntity} what="menggabung transaksi ke satu bukti kas" hint={false}
+            data-testid="bukti-kas-gabung-btn" className="secondary-button btn-sm whitespace-nowrap" onClick={() => setGabung(true)}>
+            <Layers size={13} aria-hidden="true" /> Gabung transaksi</EntityGatedButton>)}
+      </div>)}>
+      <div className="grid gap-3">
         <SearchBox value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Cari nomor bukti, nomor transaksi, uraian…"
           testId="bukti-kas-search" />
         <FilterSelect testId="bukti-kas-jenis" ariaLabel="Jenis bukti kas" value={jenis || "all"}
@@ -103,8 +98,7 @@ export default function BuktiKasView({ currentUser, selectedEntity = "all", enti
               } },
             ]}
             actions={(r) => (
-              <button type="button" data-testid={`bukti-kas-open-${r.id}`} className="secondary-button btn-sm whitespace-nowrap"
-                onClick={() => setBuka(r.id)}><FolderOpen size={13} aria-hidden="true" /> Buka</button>)}
+              <Button kecil icon={FolderOpen} testId={`bukti-kas-open-${r.id}`} onClick={() => setBuka(r.id)}>Buka</Button>)}
             footer={data && data.total > 0 ? (
               <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-fs-12 text-kn-text-2">
                 <span data-testid="bukti-kas-total">{data.total} bukti kas</span>
@@ -119,7 +113,7 @@ export default function BuktiKasView({ currentUser, selectedEntity = "all", enti
       {gabung && (
         <GabungBuktiModal selectedEntity={selectedEntity} onClose={() => setGabung(false)}
           onDone={(doc) => { setGabung(false); setBuka(doc.id); load(); onChanged?.(); }} />)}
-    </section>
+    </Bagian>
   );
 }
 
@@ -196,7 +190,7 @@ export function GabungBuktiModal({ selectedEntity, onClose, onDone }) {
           </ul>)}
         {pilih.length > 0 && (
           <p className="text-right text-fs-13 font-bold text-kn-text" data-testid="bukti-kas-gabung-total">
-            {pilih.length} transaksi · Total {formatCurrency(total)}</p>)}
+            {pilih.length} transaksi, total {formatCurrency(total)}</p>)}
       </div>
     </FormModal>
   );

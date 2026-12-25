@@ -12,7 +12,7 @@ export default function RollLabelActions({ rolls, ctx = {}, source = "", testPre
     await printRollLabelsBulk(rolls.map((r) => ({ ...r, product_name: r.product_name || ctx.product_name })), ctx);
     await Promise.allSettled(rolls.filter((r) => r.id).map((r) => axios.post(`${API}/rfid/rolls/${r.id}/label-prints`, { channel: "browser" })));
   };
-  const cls = compact ? "btn-secondary !px-2 !py-1 !text-[10.5px]" : "secondary-button text-[11px]";
+  const cls = compact ? "btn-secondary !px-2 !py-1 !text-fs-12" : "secondary-button text-fs-12";
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-1.5" data-testid={`${testPrefix}-actions`}>
       <button type="button" className={cls} onClick={popup} data-testid={`${testPrefix}-popup`} title="Cetak dari browser (popup)">

@@ -154,7 +154,7 @@ describe("Kas Kecil — Uang muka terbuka", () => {
     expect(q(host, "pc-title")).toBeNull();
     expect(teks(q(host, "umt-mode"))).toBe("Sukacita memakai akun uang muka pemasok 1-1410 sejak 28 Nov 2026.");
     const a1400 = q(host, "umt-account-1-1400");
-    expect(teks(a1400)).toContain("1-1400 · Uang Muka");
+    expect(teks(a1400)).toContain("1-1400 Uang Muka");
     expect(teks(a1400)).toContain("uang muka karyawan");
     expect(teks(a1400)).toContain(rp(1160000));
     expect(teks(q(host, "umt-account-diff-1-1400"))).toBe(rp(60000));
@@ -187,7 +187,7 @@ describe("Kas Kecil — Uang muka terbuka", () => {
     expect(pd2).not.toContain("Sari Staf");   // nama pemegang sekali per kelompok
     expect(pd2).toContain("LPJ-KSC/PD-0002");
     expect(pd2).toContain(rp(200000));
-    expect(pd2).toContain("LPJ terjurnal — sisa belum kembali");
+    expect(pd2).toContain("LPJ terjurnal, sisa belum kembali");
     // Nomor PD = DocLink jenis `cash_advance` (belum di registri pratinjau → teks biasa, bukan tautan mati).
     expect(q(host, "umt-pd-number-ca1")).toBeNull();
     expect(teks(q(host, "umt-pd-number-ca1-text"))).toBe("KSC/PD-0001");
@@ -208,7 +208,7 @@ describe("Kas Kecil — Uang muka terbuka", () => {
     routeGet({ "/petty-cash/worklist": WL, "/expense-categories": [], "/uang-muka/terbuka": UMT_BELUM });
     let host = await kasKecil(SEMUA_IZIN, "ent_ksc", { view: "petty-cash", bagian: "uang-muka-terbuka", nonce: 4 });
     expect(q(host, "pc-bagian-uang-muka-terbuka").getAttribute("aria-pressed")).toBe("true");   // preset butir tutup buku
-    expect(teks(q(host, "umt-mode"))).toBe("Sukacita belum memisah uang muka pemasok — akun 1-1400 memuat uang muka karyawan dan pemasok.");
+    expect(teks(q(host, "umt-mode"))).toBe("Sukacita belum memisah uang muka pemasok. Akun 1-1400 memuat uang muka karyawan dan pemasok.");
     expect(teks(q(host, "umt-account-1-1400"))).toContain("uang muka karyawan + uang muka pemasok");
     expect(teks(q(host, "umt-account-note-1-1400"))).toContain("masih memuat uang muka pemasok sampai PT ini memindah saldonya");
     expect(q(host, "umt-account-1-1410")).toBeNull();
@@ -284,7 +284,7 @@ describe("Pindah saldo uang muka pemasok — pratinjau, siapkan, setujui dengan 
     mockAskConfirm.mockResolvedValue(true);
     mockPost.mockResolvedValue({ data: USULAN });
     const host = await alat();
-    expect(teks(q(host, "pum-mode"))).toBe(`Sukacita belum memisah uang muka pemasok · akan dipindah ${rp(2700000)}`);
+    expect(teks(q(host, "pum-mode"))).toBe(`Sukacita belum memisah uang muka pemasok, akan dipindah ${rp(2700000)}`);
     expect(teks(q(host, "pum-suppliers-sisa-sup_a"))).toBe(rp(2300000));
     expect(teks(q(host, "pum-suppliers-total"))).toBe(rp(2700000));
     expect(teks(q(host, "pum-card-info-sup_a"))).toBe(INFO[0].kalimat);
@@ -300,7 +300,7 @@ describe("Pindah saldo uang muka pemasok — pratinjau, siapkan, setujui dengan 
     expect(tanya.message.replace(/\u00a0/g, " ")).toContain(`Uang muka pemasok ${rp(2700000)} di Sukacita (2 pemasok)`);
     expect(tanya.message).toContain("dari akun 1-1400 ke akun 1-1410");
     expect(posts("/uang-muka-pemasok/pindah/ent_ksc/siapkan")).toHaveLength(1);
-    expect(notifySuccess).toHaveBeenCalledWith(`Usulan ${USULAN.label} disiapkan — menunggu persetujuan orang lain.`);
+    expect(notifySuccess).toHaveBeenCalledWith(`Usulan ${USULAN.label} disiapkan, menunggu persetujuan orang lain.`);
     expect(gets(URL_PV)).toHaveLength(2);   // dimuat ulang sesudah disiapkan
   });
 
@@ -353,7 +353,7 @@ describe("Pindah saldo uang muka pemasok — pratinjau, siapkan, setujui dengan 
     const host = await alat();
     expect(q(host, "pum-prepare").disabled).toBe(true);
     expect(teks(q(host, "pum-prepare-why"))).toBe("Sukacita sudah memakai akun uang muka pemasok sendiri sejak 28 Nov 2026 — pindah saldo hanya sekali per PT.");
-    expect(teks(q(host, "pum-mode"))).toBe(`Sukacita memakai akun uang muka pemasok 1-1410 sejak 28 Nov 2026 · dipindah ${rp(2730000)} (jurnal JE-77)`);
+    expect(teks(q(host, "pum-mode"))).toBe(`Sukacita memakai akun uang muka pemasok 1-1410 sejak 28 Nov 2026, dipindah ${rp(2730000)} (jurnal JE-77)`);
     expect(teks(q(host, "pum-active-check"))).toBe(`Saldo akun 1-1410 sama dengan buku pembantu uang muka pemasok (${rp(2700000)}).`);
     // M16 — keadaan cocok = status (bukan bilah sukses permanen).
     expect(q(host, "pum-active-ok")).not.toBeNull();
@@ -409,7 +409,7 @@ describe("Pindah saldo uang muka pemasok — pratinjau, siapkan, setujui dengan 
     expect(q(document.body, "pum-approve-submit").disabled).toBe(false);
     await submit(document.body, "pum-approve-submit");
     expect(posts("/uang-muka-pemasok/pindah/pum_ent_ksc_001/setujui")[0][1]).toEqual({ sidik: "sidik_a" });
-    expect(notifySuccess).toHaveBeenCalledWith("Pindah saldo uang muka pemasok Sukacita disetujui — jurnal JE-77.");
+    expect(notifySuccess).toHaveBeenCalledWith("Pindah saldo uang muka pemasok Sukacita disetujui, jurnal JE-77.");
     expect(q(document.body, "pum-approve-form")).toBeNull();
   });
 

@@ -109,7 +109,7 @@ test("kartu golongan B: kepala, PT + batas berlaku, tabel Rencana, catatan jurna
   const pill = q("tanya-action-pill");
   expect(pill.textContent).toBe("Menunggu");
   expect(pill.querySelector("svg")).not.toBeNull();
-  expect(pill.className).toContain("text-kn-warning-text");
+  expect(pill.className).toContain("tone-warning");
 });
 
 test("tombol setujui mati dengan alasan tertulis sampai alasan & ketik ulang benar; pop-up menyebut nominal dan PT", async () => {
@@ -183,10 +183,10 @@ test("golongan A tingkat rendah: tanpa isian alasan, tanpa pop-up nominal", asyn
 
 test.each([
   [{ status: "failed", error: "Data sudah berubah sejak kartu disiapkan. Minta asisten menyiapkannya lagi." },
-    "Gagal: Data sudah berubah sejak kartu disiapkan. Minta asisten menyiapkannya lagi.", "Gagal", "text-kn-danger-text"],
-  [{ status: "expired" }, "Kedaluwarsa", "Kedaluwarsa", "text-kn-neutral"],
-  [{ status: "superseded" }, "Diganti kartu yang lebih baru", "Diganti", "text-kn-neutral"],
-  [{ status: "dismissed" }, "Diabaikan", "Diabaikan", "text-kn-neutral"],
+    "Gagal: Data sudah berubah sejak kartu disiapkan. Minta asisten menyiapkannya lagi.", "Gagal", "tone-danger"],
+  [{ status: "expired" }, "Kedaluwarsa", "Kedaluwarsa", "tone-neutral"],
+  [{ status: "superseded" }, "Diganti kartu yang lebih baru", "Diganti", "tone-neutral"],
+  [{ status: "dismissed" }, "Diabaikan", "Diabaikan", "tone-neutral"],
 ])("hasil kartu %#: teks hasil, pil ikon + teks + warna, tanpa tombol", async (over, hasil, pil, warna) => {
   mockFetch.mockResolvedValue(KARTU(over));
   await mount(<TanyaActionCard proposalId="aiact_9" />);

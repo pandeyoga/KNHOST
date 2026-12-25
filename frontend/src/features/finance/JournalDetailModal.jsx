@@ -31,6 +31,8 @@ import { openTrace } from "../documents/trace/traceDeepLink";
 import { useAppNav } from "../../context/AppNavContext";
 import { can } from "../../config/roles";
 import BuktiKasModal from "./buktikas/BuktiKasModal";   // G5-C (BK-1)
+import ResponsiveTable from "../../components/ResponsiveTable";
+import { KakiTotal } from "./tabelUang";
 
 
 /** PK-10 — sama dengan `gl_service.is_reversal_type`: jurnal penutup/pembalik tidak bisa dibalik lagi. */
@@ -108,18 +110,18 @@ export default function JournalDetailModal({ je, sourceMeta, entities = [], sele
       testId="gl-journal-detail">
       <div className="sticky -top-4 z-10 -mx-4 -mt-4 mb-3 flex items-center gap-2 border-b border-kn-divider bg-white px-4 py-3">
         <FileStack size={16} className="shrink-0 text-kn-action" />
-        <h3 className="min-w-0 font-bold text-fs-14">Jurnal <span className="font-mono tabular-nums text-kn-text-2">{je.number}</span></h3>
+        <h3 className="min-w-0 text-fs-16 font-bold">Jurnal {je.number}</h3>
         <span className={`text-fs-12 font-bold rounded px-1.5 py-0.5 ${sm.tone}`}>{sm.label}</span>
         <button type="button" data-testid="gl-journal-detail-close" className="icon-button ml-auto" onClick={onClose} aria-label="Tutup"><X size={15} /></button>
       </div>
 
       <ErrorNotice message={err} onDismiss={() => setErr("")} testId="gl-journal-detail-error" />
       <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-fs-12 text-kn-text-2">
-        <span className="min-w-0">{formatDate(je.date)} · {je.description}</span>
+        <span className="min-w-0">{formatDate(je.date)}, {je.description}</span>
         <span>oleh {je.created_by}</span>
       </div>
       {srcDoc && (
-        <div className="mb-2 flex flex-wrap items-center gap-2 rounded-md bg-kn-neutral-soft px-3 py-2 text-fs-12"
+        <div className="mb-2 flex flex-wrap items-center gap-2 text-fs-13"
           data-testid="gl-journal-source">
           <span className="text-kn-text-2">Dokumen sumber</span>
           {srcDoc.link && openDoc ? (
@@ -135,45 +137,24 @@ export default function JournalDetailModal({ je, sourceMeta, entities = [], sele
           )}
         </div>
       )}
-      <div className="table-wrap">
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>Akun</th>
-              <th className="text-right">Debit</th>
-              <th className="text-right">Kredit</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(je.lines || []).map((l, i) => (
-              <tr key={i}>
-                <td><span className="font-mono text-fs-12 text-kn-text-2">{l.account_code}</span> {l.account_name}{l.description ? <span className="block text-fs-12 text-kn-text-2">{l.description}</span> : null}</td>
-                <td className="text-right tabular-nums">{l.debit > 0 ? formatCurrency(l.debit) : "—"}</td>
-                <td className="text-right tabular-nums">{l.credit > 0 ? formatCurrency(l.credit) : "—"}</td>
-              </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr className="font-bold">
-              <td className="text-right text-fs-12">Total</td>
-              <td className="text-right tabular-nums">{formatCurrency(je.total_debit)}</td>
-              <td className="text-right tabular-nums">{formatCurrency(je.total_credit)}</td>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
+      <ResponsiveTable testId="gl-journal-lines" rows={je.lines || []} rowKey={(l, i) => `${l.account_code}-${i}`} what="baris jurnal" columns={[
+        { key: "akun", header: "Akun", mobile: "title", wrap: true, render: (l) => <><span className="mr-1 text-kn-text-2">{l.account_code}</span>{l.account_name}
+          {l.description ? <span className="block text-fs-12 text-kn-text-2">{l.description}</span> : null}</> },
+        { key: "debit", header: "Debit", align: "right", render: (l) => (l.debit > 0 ? formatCurrency(l.debit) : null) },
+        { key: "credit", header: "Kredit", align: "right", render: (l) => (l.credit > 0 ? formatCurrency(l.credit) : null) },
+      ]} footer={<KakiTotal label="Jumlah" butir={[{ label: "Debit", nilai: je.total_debit }, { label: "Kredit", nilai: je.total_credit }]} />} />
       {(je.reversed_by_entry_id || je.reversed) && (
         <p data-testid="gl-journal-reversed-note" className="mt-2 text-fs-12 font-semibold text-kn-action">
-          Sudah dibalik oleh {je.reversed_by_entry_number || je.reversed_by_entry_id || je.reversal_id}{je.reversal_reason ? ` · ${je.reversal_reason}` : ""}</p>)}
+          Sudah dibalik oleh {je.reversed_by_entry_number || je.reversed_by_entry_id || je.reversal_id}{je.reversal_reason ? `. ${je.reversal_reason}` : ""}</p>)}
       {je.status === "void" && (
         <p data-testid="gl-journal-void-note" className="mt-2 text-fs-12 font-semibold text-kn-danger-text">
-          Dianulir{je.voided_by ? ` oleh ${je.voided_by}` : ""}{je.voided_at ? ` · ${formatDate(je.voided_at)}` : ""}{je.void_reason ? ` · ${je.void_reason}` : ""}</p>)}
+          Dianulir{je.voided_by ? ` oleh ${je.voided_by}` : ""}{je.voided_at ? `, ${formatDate(je.voided_at)}` : ""}{je.void_reason ? `. ${je.void_reason}` : ""}</p>)}
       {je.ref?.reverses_entry_number && (
         <p data-testid="gl-journal-reverses-note" className="mt-2 text-fs-12 font-semibold text-kn-action">
-          Jurnal pembalik atas {je.ref.reverses_entry_number}{je.ref.reason ? ` · ${je.ref.reason}` : ""}</p>)}
+          Jurnal pembalik atas {je.ref.reverses_entry_number}{je.ref.reason ? `. ${je.ref.reason}` : ""}</p>)}
       {revOpen && (
-        <div data-testid="gl-reverse-form" className="mt-3 grid gap-2 rounded-lg border border-kn-divider bg-kn-action-soft p-3 text-fs-12">
-          <p className="font-bold">Jurnal pembalik (debit ↔ kredit) — tanggal wajib di periode terbuka; jurnal asli tidak diubah.</p>
+        <div data-testid="gl-reverse-form" className="mt-3 grid gap-2 border-t border-kn-divider pt-3 text-fs-13">
+          <p className="font-bold">Jurnal pembalik (debit dan kredit ditukar). Tanggalnya harus di periode yang terbuka; jurnal asli tidak diubah.</p>
           <KNDatePicker data-testid="gl-reverse-date" clearable={false} value={revDate} onChange={setRevDate} />
           <textarea data-testid="gl-reverse-reason" className="field" rows={2} placeholder="Alasan pembalikan (wajib, minimal 5 huruf)"
             value={revReason} onChange={(e) => setRevReason(e.target.value)} />

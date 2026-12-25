@@ -260,7 +260,7 @@ describe("L-08 & kepala panel piutang", () => {
     const host = await mount(<ARAgingDetail customerId="c1" loading={false} onClose={() => {}} onAccrue={() => {}}
       currentUser={{ permissions: { penalty: ["issue"] } }}
       detail={{ customer_name: "Butik Bali", totals: { total: 100, ar_ledger: 60, exposure: 40 }, items: [] }} />);
-    const head = q(host, "ar-aging-detail").querySelector(".section-head");
+    const head = q(host, "ar-aging-detail-head");
     expect(head.className).toContain("flex-wrap");
     expect(head.children[1].getAttribute("data-testid")).toBe("ar-aging-detail-close");
     // PK-42 (UX-18) — "ledger · eksposur" → bahasa sehari-hari "tercatat · belum dikirim".

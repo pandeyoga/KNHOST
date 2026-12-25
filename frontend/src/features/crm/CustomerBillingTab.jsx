@@ -13,7 +13,7 @@
  * G4-A (E3) — keduanya berhalaman di server dengan "Tampilkan: Semua | Terbuka" (bawaan Semua): jadwal tagihan lewat
  * `status=all|open&page&page_size=10`; nota denda lewat `GET /api/customers/{id}/card/penalties` (`penalty.view`).
  */
-import { AlertTriangle, CheckCircle2, Clock3, Route, ShieldAlert, XCircle } from "lucide-react";
+import { AlertTriangle, Route, ShieldAlert } from "lucide-react";
 import { formatCurrency, formatDate } from "../../utils/formatters";
 import { docStatusLabel } from "../../utils/docStatus";
 import { can } from "../../config/roles";
@@ -25,6 +25,7 @@ import { SCOPE_LABEL } from "./creditOverrideUi";   // CR-T3 — lingkup izin kr
 import { CardListBar, CardListBody, CardListFoot, useCardList } from "../finance/cards/cardListParts";   // G4-A
 
 const Money = ({ v, strong }) => <span className={`whitespace-nowrap tabular-nums ${strong ? "font-semibold" : ""}`}>{formatCurrency(v)}</span>;
+import StatusBadge from "../../components/StatusBadge";
 
 /** "Surat jalan KSC/SJ-1", bukan "Surat jalan · Surat jalan KSC/SJ-1". */
 const namaTagihan = (ln) => (!ln.label ? ln.kind_label : ln.label.startsWith(ln.kind_label || "") ? ln.label : `${ln.kind_label} · ${ln.label}`);
@@ -120,15 +121,9 @@ function PenaltySection({ customer, currentUser, entityId }) {
   );
 }
 
-const OV_STATUS = { approved: ["status-done", CheckCircle2], rejected: ["status-rejected", XCircle] };
-
 function OverrideStatus({ status }) {
-  const [cls, Icon] = OV_STATUS[status] || ["status-pending", Clock3];
-  return (
-    <span className={`status-pill ${cls} inline-flex items-center gap-1`}>
-      <Icon size={12} aria-hidden="true" />{docStatusLabel(status)}
-    </span>
-  );
+  const [tone, icon] = { approved: ["success", "check"], rejected: ["danger", "x"] }[status] || ["warning", "clock"];
+  return <StatusBadge status={status} tone={tone} icon={icon} label={docStatusLabel(status)} />;
 }
 
 /** Bagian "Izin kredit" di tab Kredit — riwayat izin kredit pelanggan (dulu tab "Override Kredit" / "Izin Kredit"):

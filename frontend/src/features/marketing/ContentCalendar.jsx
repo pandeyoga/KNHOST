@@ -7,6 +7,7 @@ import axios, { API } from "../../services/apiClient";
 import Button, { IconButton } from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
 import FilterSelect from "../../components/FilterSelect";
+import { Kotak } from "../../components/Kotak";
 import ListToolbar from "../../components/ListToolbar";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import PageTabs from "../../components/PageTabs";
@@ -156,10 +157,9 @@ export default function ContentCalendar({ currentUser, selectedEntity = "all" })
       )}
 
       {unscheduled.length > 0 && mode === "month" && (
-        <section className="section-card" data-testid="mkt-unscheduled">
-          <div className="section-head"><h2>Ide dan draf belum berjadwal ({unscheduled.length})</h2></div>
-          <div className="section-body flex flex-wrap gap-2">{unscheduled.map((p) => <KotakKonten key={p.id} post={p} lebar onClick={() => setDetailId(p.id)} />)}</div>
-        </section>
+        <Kotak testId="mkt-unscheduled" judul="Ide dan draf belum berjadwal" jumlah={unscheduled.length} kelasIsi="flex flex-wrap gap-2">
+          {unscheduled.map((p) => <KotakKonten key={p.id} post={p} lebar onClick={() => setDetailId(p.id)} />)}
+        </Kotak>
       )}
 
       {creating && <PostFormModal meta={meta} campaigns={campaigns} initial={creating} currentUser={currentUser} onClose={() => setCreating(null)} onSaved={(p) => { setCreating(null); load(); setDetailId(p.id); }} />}

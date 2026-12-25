@@ -17,17 +17,17 @@ export default function OrderTransferLinks({ orderId }) {
   if (!rows.length) return null;
   return (
     <div data-testid="order-transfer-links" className="mb-2 space-y-1">
-      <p className="text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]">Transfer pemenuhan</p>
+      <p className="text-fs-12 font-semibold text-kn-text-2">Transfer pemenuhan</p>
       {rows.map((t) => (
-        <div key={t.id} data-testid={`order-transfer-${t.id}`} className="flex items-center justify-between gap-2 rounded border border-[#E5EEFB] bg-white px-2 py-1.5">
-          <p className="min-w-0 text-[10.5px]">
-            <ArrowRightLeft size={10} className="mr-1 inline text-[#0058CC]" />
-            <b>{t.code}</b> <span className="text-[#6B6B73]">{t.source_warehouse_name} → {t.dest_warehouse_name}</span>
+        <div key={t.id} data-testid={`order-transfer-${t.id}`} className="flex items-center justify-between gap-2 rounded border border-kn-divider bg-white px-2 py-1.5">
+          <p className="min-w-0 text-fs-12">
+            <ArrowRightLeft size={10} className="mr-1 inline text-kn-action" />
+            <b>{t.code}</b> <span className="text-kn-text-2">{t.source_warehouse_name} → {t.dest_warehouse_name}</span>
           </p>
           <StatusBadge status={t.status} />
         </div>
       ))}
-      <p className="text-[9.5px] text-[#8E8E93]">Barang tiba di gudang tujuan belum berarti terkirim ke pelanggan — lihat surat jalan di bawah.</p>
+      <p className="text-fs-12 text-kn-text-2">Barang tiba di gudang tujuan belum berarti terkirim ke pelanggan. Lihat surat jalan di bawah.</p>
     </div>
   );
 }

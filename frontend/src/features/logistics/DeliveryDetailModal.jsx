@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { X, Camera, MapPin, CheckCircle2, Truck, PackageCheck, Flag, AlertTriangle, RotateCcw, Save, LocateFixed, Navigation, Phone, MessageCircle, ExternalLink } from "lucide-react";
 import { askConfirm, askReason } from "../../services/confirmService";
 import KNDatePicker, { formatDateId } from "../../components/KNDatePicker";
-import DetailModal from "../../components/DetailModal";
+import DetailPopup from "../../components/DetailPopup";
 import DeliveryPhoto from "./DeliveryPhoto";
 import MediaLightbox from "../../components/MediaLightbox";
 import PositionMap from "./PositionMap";
@@ -16,6 +16,7 @@ import Button from "../../components/Button";
 import StatusBadge from "../../components/StatusBadge";
 import MoneyInput from "../../components/MoneyInput";
 import { formatCurrency, formatDateTime } from "../../utils/formatters";
+import ErrorNotice from "../../components/ErrorNotice";
 
 // FB-02 — detail pengiriman: tahapan, foto muat/POD (wajib), posisi, data ekspedisi/armada,
 // serah terima pickup (kode + identitas) untuk pesanan yang diambil sendiri.
@@ -77,7 +78,7 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
     return (e) => { const file = e.target.files?.[0]; e.target.value = ""; if (!file) return; run(`photo-${kind}`, () => uploadPhoto(id, file, kind), kind === "load" ? "Foto muat terunggah." : "Foto bukti terima terunggah."); };
   }
 
-  if (!d) return <DetailModal onClose={closeSafe} size="md" framed label="Rincian pengiriman" testId="logistics-detail-modal"><p className="text-fs-12 text-kn-text-2">{err || "Memuat…"}</p></DetailModal>;
+  if (!d) return <DetailPopup open onClose={closeSafe} title="Rincian pengiriman" testId="logistics-detail"><p className="text-fs-13 text-kn-text-2">{err || "Memuat…"}</p></DetailPopup>;
   const isPickup = d.mode === "self_pickup";
   const urus = canUpdate && d.boleh_diurus !== false;      // sopir melihat kiriman se-PT, mengisi hanya yang ditugaskan kepadanya
   const steps = isPickup ? PICKUP_STEPS : STEPS;
@@ -89,32 +90,28 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
   const active = !isPickup && ["loaded", "in_transit"].includes(d.status);
 
   return (
-    <DetailModal onClose={closeSafe} size="lg" framed showClose={false} label={`Pengiriman ${d.number}`} testId="logistics-detail-modal">
+    <DetailPopup open onClose={closeSafe} title={d.number} maxWidth="max-w-4xl" testId="logistics-detail"
+      subtitle={[d.customer_name, `surat jalan ${uniqueNos(d).join(", ")}`].filter(Boolean).join(", ")}
+      badges={(
+        <>
+          <StatusBadge status={d.status} domain="delivery" label={d.status_label} testId="logistics-detail-status" />
+          <span className="text-fs-13 font-normal text-kn-text-2" data-testid="logistics-detail-mode">{d.mode_label}</span>
+          {d.is_multi_order && <span className="text-fs-13 font-normal text-kn-text-2" data-testid="logistics-detail-multi">{(d.order_ids || []).length} pesanan</span>}
+        </>)}
+      actions={canOpenOrder ? (
+        <Button icon={ExternalLink} testId="logistics-detail-open-order" title="Buka perjalanan pesanan"
+          onClick={() => { onClose(); openOrderJourney(d.order_id); }}>Pesanan {d.order_number}</Button>
+      ) : <span className="text-fs-13 text-kn-text-2">Pesanan {d.order_number}</span>}>
       <div>
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <p className="modal-title !mb-0">{d.number}</p>
-            <StatusBadge status={d.status} domain="delivery" label={d.status_label} testId="logistics-detail-status" />
-            <span className="text-fs-13 text-kn-text-2" data-testid="logistics-detail-mode">{d.mode_label}</span>
-          </div>
-          <button type="button" className="icon-button" aria-label="Tutup" data-testid="logistics-detail-close" onClick={closeSafe}><X size={16} /></button>
-        </div>
-        <p className="text-fs-12 text-kn-text-2 mt-0.5 flex items-center gap-1.5 flex-wrap">
-          {canOpenOrder ? (
-            <button type="button" data-testid="logistics-detail-open-order" className="inline-flex items-center gap-1 font-semibold text-kn-action hover:underline" title="Buka perjalanan pesanan" onClick={() => { onClose(); openOrderJourney(d.order_id); }}>{d.order_number} <ExternalLink size={11} /></button>
-          ) : <span className="font-semibold">{d.order_number}</span>}
-          <span>{d.customer_name}, surat jalan {uniqueNos(d).join(", ")}</span>
-          {d.is_multi_order && <span className="status-pill pill-info" data-testid="logistics-detail-multi">{(d.order_ids || []).length} pesanan</span>}
-        </p>
         {!isPickup && <ManifestPanel deliveryId={d.id} currentUser={currentUser} />}
         {!isPickup && d.destination && (
           <div className="flex items-center gap-2 mt-1.5 flex-wrap">
             <span className="flex items-center gap-1 text-fs-12 text-kn-neutral"><MapPin size={12} className="text-kn-action" /> {d.destination}</span>
-            <a data-testid="logistics-detail-nav" href={mapsUrl(d.destination)} target="_blank" rel="noopener noreferrer" className="secondary-button !py-1 !px-2 !text-fs-12" title="Buka Google Maps ke alamat tujuan"><Navigation size={12} /> Navigasi</a>
+            <a data-testid="logistics-detail-nav" href={mapsUrl(d.destination)} target="_blank" rel="noopener noreferrer" className="secondary-button btn-sm" title="Buka Google Maps ke alamat tujuan"><Navigation size={12} /> Navigasi</a>
             {d.receiver_phone && (<>
               <span className="flex items-center gap-1 text-fs-12 text-kn-neutral ml-1" data-testid="logistics-detail-phone"><Phone size={12} className="text-kn-action" /> {d.receiver_name_hint ? `${d.receiver_name_hint}, ` : ""}{d.receiver_phone}</span>
-              <a data-testid="logistics-detail-call" href={telUrl(d.receiver_phone)} className="secondary-button !py-1 !px-2 !text-fs-12"><Phone size={12} /> Telepon</a>
-              <a data-testid="logistics-detail-wa" href={waUrl(d.receiver_phone)} target="_blank" rel="noopener noreferrer" className="secondary-button !py-1 !px-2 !text-fs-12 !border-kn-success-text !text-kn-success-text"><MessageCircle size={12} /> WA</a>
+              <a data-testid="logistics-detail-call" href={telUrl(d.receiver_phone)} className="secondary-button btn-sm"><Phone size={12} /> Telepon</a>
+              <a data-testid="logistics-detail-wa" href={waUrl(d.receiver_phone)} target="_blank" rel="noopener noreferrer" className="secondary-button btn-sm "><MessageCircle size={12} /> WhatsApp</a>
             </>)}
           </div>
         )}
@@ -129,7 +126,7 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
           ))}
         </div>
         {d.status === "failed" && <div className="notice-bar danger !my-2 !py-1.5" data-testid="logistics-fail-reason"><AlertTriangle size={13} /><span className="text-fs-12"><b>Gagal kirim:</b> {d.fail_reason}{d.digantikan ? `. Dikirim ulang dengan ${d.digantikan.perjalanan} (${d.digantikan.number}).` : ""}</span></div>}
-        {err && <div className="notice-bar danger !my-2 !py-1.5" data-testid="logistics-detail-error"><span className="text-fs-12">{err}</span></div>}
+        <ErrorNotice message={err} testId="logistics-detail-error" />
         {msg && <div className="notice-bar success !my-2 !py-1.5" data-testid="logistics-detail-msg"><span className="text-fs-12">{msg}</span></div>}
 
         {canUpdate && !urus && <p className="mt-2 text-fs-12 text-kn-text-2" data-testid="logistics-bukan-tugas">Kiriman ini bukan tugas Anda, jadi hanya bisa dilihat.</p>}
@@ -171,7 +168,7 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
         {d.pod && !isPickup && <p className="text-fs-12 text-kn-success-text mt-1.5" data-testid="logistics-pod-info"><b>Diterima oleh {d.pod.receiver_name}</b>, {formatDateTime(d.pod.received_at)}</p>}
 
         {/* Posisi */}
-        {!isPickup && <div className="mt-3 rounded-lg border border-kn-divider p-2.5" data-testid="logistics-positions">
+        {!isPickup && <div className="mt-4 border-t border-kn-divider pt-3" data-testid="logistics-positions">
           <div className="flex items-center justify-between"><span className="flex items-center gap-1.5 text-fs-12 font-semibold"><MapPin size={14} /> Riwayat posisi ({(d.positions || []).length})</span></div>
           {urus && active && (
             <div className="flex flex-wrap gap-2 mt-2">
@@ -199,14 +196,14 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
             <Field label="Ekspedisi" k="courier_name" edit={edit} setEdit={setEdit} editable={editable} d={d} />
             <Field label="Nomor resi" k="tracking_no" edit={edit} setEdit={setEdit} editable={editable} d={d} />
             <Field label="Layanan" k="service_level" edit={edit} setEdit={setEdit} editable={editable} d={d} />
-            {(editable || d.shipping_cost !== undefined) && <div className="grid gap-1"><label className="text-fs-12 font-bold text-kn-text-2">Biaya kirim</label>
+            {(editable || d.shipping_cost !== undefined) && <div className="grid gap-1"><label className="field-label">Biaya kirim</label>
               {editable ? <MoneyInput testId="logistics-edit-shipping_cost" value={edit?.shipping_cost ?? 0} onChange={(v) => setEdit({ ...edit, shipping_cost: v })} />
                 : <p className="text-fs-12 font-semibold tabular-nums" data-testid="logistics-val-shipping_cost">{d.shipping_cost ? formatCurrency(d.shipping_cost) : "—"}</p>}</div>}
           </>) : d.mode === "own_fleet" ? (<>
             <Field label="Plat kendaraan" k="vehicle_plate" edit={edit} setEdit={setEdit} editable={editable} d={d} />
             <Field label="Sopir" k="driver_name" edit={edit} setEdit={setEdit} editable={editable} d={d} />
           </>) : (
-            <div className="grid gap-1"><label className="text-fs-12 font-bold text-kn-text-2">Tanggal ambil di pesanan</label><p className="text-fs-12 font-semibold" data-testid="logistics-val-pickup_date">{d.pickup_date ? formatDateId(d.pickup_date) : "—"}</p></div>
+            <div className="grid gap-1"><label className="field-label">Tanggal ambil di pesanan</label><p className="text-fs-12 font-semibold" data-testid="logistics-val-pickup_date">{d.pickup_date ? formatDateId(d.pickup_date) : "—"}</p></div>
           )}
           <Field label={isPickup ? "Tanggal ambil" : "Perkiraan tiba"} k="eta" type="date" edit={edit} setEdit={setEdit} editable={editable} d={d} />
           {!isPickup && <div className="sm:col-span-2"><Field label="Tujuan" k="destination" edit={edit} setEdit={setEdit} editable={editable} d={d} /></div>}
@@ -224,13 +221,13 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
           </div></details>
         <div className="mt-3"><Obrolan tipe="logistics_delivery" id={d.id} judul="Obrolan kiriman ini" /></div>
       </div>
-    </DetailModal>
+    </DetailPopup>
   );
 }
 
 function Field({ label, k, type = "text", edit, setEdit, editable, d }) {
   return (
-    <div className="grid gap-1"><label className="text-fs-12 font-bold text-kn-text-2">{label}</label>
+    <div className="grid gap-1"><label className="field-label">{label}</label>
       {editable ? (type === "date"
         ? <KNDatePicker data-testid={`logistics-edit-${k}`} value={edit?.[k] || ""} onChange={(v) => setEdit({ ...edit, [k]: v })} placeholder="Pilih tanggal" />
         : <input data-testid={`logistics-edit-${k}`} type={type} className="form-input" value={edit?.[k] || ""} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} />)
@@ -243,7 +240,7 @@ function PhotoBlock({ title, hint, kind, list, d, canUpdate, onPick, onDel, busy
   const locked = ["delivered", "completed"].includes(d.status);
   const [view, setView] = useState(-1);   // UAT 24 Okt (P17) — foto bisa diperbesar
   return (
-    <div className="rounded-lg border border-kn-divider p-2.5" data-testid={`logistics-photos-${kind}`}>
+    <div className="border-t border-kn-divider pt-3" data-testid={`logistics-photos-${kind}`}>
       <div className="flex items-center justify-between"><span className="flex items-center gap-1.5 text-fs-12 font-semibold"><Camera size={14} /> {title} ({list.length})</span><span className="text-fs-12 text-kn-text-2">{hint}</span></div>
       <div className="flex flex-wrap gap-2 mt-2">
         {list.map((p) => (

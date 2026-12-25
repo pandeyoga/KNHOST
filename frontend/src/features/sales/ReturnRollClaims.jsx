@@ -89,7 +89,7 @@ export function PickedRollClaims({ rolls, claims, onChange, testId, cutLabel = "
         return (
           <div key={r.roll_id} className="px-3 py-2" data-testid={rt}>
             <p className="flex flex-wrap items-center gap-x-2 text-fs-12">
-              <span className="font-mono font-semibold text-kn-text">{r.roll_no || r.roll_id}</span>
+              <span className="font-semibold text-kn-text">{r.roll_no || r.roll_id}</span>
               <span className="text-fs-12 text-kn-text-2">{[r.lot, `${formatQty(r.remaining)} ${r.unit || ""}`].filter(Boolean).join(" · ")}</span>
             </p>
             <RollClaimFields claim={c} testId={rt} cutLabel={cutLabel}

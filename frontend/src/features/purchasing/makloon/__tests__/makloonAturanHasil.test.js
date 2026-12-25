@@ -82,7 +82,7 @@ afterEach(async () => {
 
 test("Aturan Hasil: tingkat, susut, status berlaku, hasil nyata; tanpa izin ubah tidak ada tombol", async () => {
   await mount(<MakloonYieldRulesView currentUser={pengguna({ makloon_order: ["view"] })} selectedEntity="ent_ksc" />);
-  expect(q("yield-rule-tingkat-myr_1").textContent).toContain("Mitra × artikel · Jadi Lurik · Pencelup Jaya");
+  expect(q("yield-rule-tingkat-myr_1").textContent).toContain("Mitra × artikel, Jadi Lurik, Pencelup Jaya");
   expect(q("yield-rule-row-myr_1").textContent).toContain("4,5%");
   expect(q("yield-rule-status-myr_1").textContent).toBe("Berlaku");
   expect(q("yield-rule-status-myr_2").textContent).toBe("Mendatang");

@@ -21,7 +21,7 @@ export const SOURCE_LABELS = {
   advance_reclass: "Reklas Uang Muka", advance_reclass_reversal: "Pembalik Reklas Uang Muka",
   payment_variance_alloc: "Alokasi Selisih Bayar", payment_variance_reversal: "Pembalik Selisih Bayar",
   payment_variance_writeoff: "Hapus Selisih Bayar", amendment_credit_note: "Nota Kredit Koreksi",
-  store_credit_adjust: "Penyesuaian Saldo Kredit", store_credit_redeem: "Pemakaian Saldo Kredit",
+  store_credit_adjust: "Penyesuaian Saldo Pelanggan", store_credit_redeem: "Pemakaian Saldo Pelanggan",
   penalty: "Denda", penalty_payment: "Pembayaran Denda", penalty_reversal: "Pembalik Denda",
   inventory_opening: "Saldo Awal Persediaan", inventory_writeoff: "Hapus Persediaan", cycle_count_variance: "Selisih Stok Opname",
   return_cutloss: "Rugi Retur (cut-loss)", return_grade_impairment: "Penurunan Grade Retur", return_logistics: "Ongkir Retur",

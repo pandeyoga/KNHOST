@@ -195,7 +195,7 @@ describe("Meja Keuangan — lapor_bayar", () => {
     askReason.mockResolvedValue("Bukti tidak cocok");
     mockPost.mockResolvedValue({ data: { ...REPORT, status: "ditolak" } });
     await klik("fin-desk-uang_masuk-action-lb1"); await tunggu();
-    expect(teks(q("pay-report-lb1-stale"))).toMatch(/Macet sejak .* — ulangi Terima \/ Tolak/);
+    expect(teks(q("pay-report-lb1-stale"))).toMatch(/Macet sejak .*, ulangi Terima \/ Tolak/);
     expect(q("pay-report-lb1-terima")).not.toBeNull();
     await klik("pay-report-lb1-tolak"); await tunggu();
     const [url, body] = mockPost.mock.calls[0];
@@ -341,7 +341,7 @@ describe("HP sales", () => {
     await mount(<MobileArReceipt customer={{ id: "c1", name: "Toko A", focus_order_id: "so1" }} order={ORDER} user={USER}
       onClose={() => {}} onDone={() => {}} />);
     await tunggu();
-    expect(teks(q("m-ar-receipt-held"))).toContain("Pesanan ini menunggu lapor bayar — pakai Lapor bayar di rincian pesanan");
+    expect(teks(q("m-ar-receipt-held"))).toContain("Pesanan ini menunggu lapor bayar. Pakai Lapor bayar di rincian pesanan");
     expect(q("ar-receipt-modal")).toBeNull();
   });
 

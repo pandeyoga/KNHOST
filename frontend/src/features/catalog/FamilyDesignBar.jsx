@@ -41,7 +41,7 @@ export default function FamilyDesignBar({ family, canEdit, onChanged }) {
       <Palette size={13} className="text-kn-action" aria-hidden="true" />
       {v.design_id ? (
         <>
-          <span>Desain <b className="font-mono text-kn-text" data-testid="catalog-family-design-code">{v.design_code || "—"}</b>{v.design_title ? ` · ${v.design_title}` : ""}</span>
+          <span>Desain <b className="text-kn-text" data-testid="catalog-family-design-code">{v.design_code || "—"}</b>{v.design_title ? ` · ${v.design_title}` : ""}</span>
           {v.pattern_category_name && <span>· Pattern: <b className="text-kn-text">{v.pattern_category_name}</b></span>}
           {v.design_category_name && <span>· Design: <b className="text-kn-text">{v.design_category_name}</b></span>}
           {v.exclusive_source === "design" && (

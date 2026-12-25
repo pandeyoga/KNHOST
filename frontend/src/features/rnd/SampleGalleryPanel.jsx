@@ -12,6 +12,7 @@ import SampleTypeCard from "./SampleTypeCard";
 import {
   cardTypeOf, EMPTY_GALLERY_FILTER, galleryMatch, PROOF_OPTS, RESULT_OPTS, SCORE_OPTS, suppliersOf,
 } from "./sampleViewUtils";
+import Button from "../../components/Button";
 
 export default function SampleGalleryPanel({ rows, code = "", label = "", loading = false, emptyNode = null, onOpen }) {
   const [g, setG] = useState(EMPTY_GALLERY_FILTER);
@@ -23,12 +24,10 @@ export default function SampleGalleryPanel({ rows, code = "", label = "", loadin
   const what = label ? `sample ${label.toLowerCase()}` : "sample";
 
   return (
-    <div className="section-card" data-testid="sample-gallery-panel">
-      <div className="section-body space-y-2.5">
+    <div className="space-y-2.5" data-testid="sample-gallery-panel">
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className="secondary-button" onClick={() => setShowFilters((s) => !s)} data-testid="sample-gallery-toggle-filters">
-            <Filter size={13} /> Saring hasil &amp; bukti {active ? `(${active})` : ""}
-          </button>
+          <Button icon={Filter} aria-expanded={showFilters} onClick={() => setShowFilters((s) => !s)} testId="sample-gallery-toggle-filters">
+            Saring hasil &amp; bukti {active ? `(${active})` : ""}</Button>
           {active > 0 && (
             <button type="button" className="link-button text-fs-12" onClick={() => setG(EMPTY_GALLERY_FILTER)} data-testid="sample-gallery-reset-filter">
               Hapus saringan
@@ -62,7 +61,6 @@ export default function SampleGalleryPanel({ rows, code = "", label = "", loadin
             {shown.map((s) => <SampleTypeCard key={s.id} s={s} code={cardTypeOf(s, code)} onOpen={() => onOpen(s.id, cardTypeOf(s, code))} />)}
           </div>
         )}
-      </div>
     </div>
   );
 }

@@ -13,7 +13,6 @@ import DetailModal from "../../components/DetailModal";
 import FilterSelect from "../../components/FilterSelect";
 import HelpTip from "../../components/HelpTip";
 import ListToolbar from "../../components/ListToolbar";
-import PageTabs from "../../components/PageTabs";
 import SearchInput from "../../components/SearchInput";
 import { useState, useMemo } from "react";
 import useFocusDoc from "../../hooks/useFocusDoc";
@@ -88,8 +87,9 @@ const emptyForm = {
   unit: "", lot: "", grade: "A", batch: "", roll_no: "", bin_id: "",
 };
 
+/** `tab`: balances (saldo) | rolls | ledger (mutasi); dipilih dari satu baris tab di Operasi Gudang. */
 export default function InventoryStockView({ warehouses = [], entities = [], selectedEntity = "all", user,
-  focusDoc = null, onClearFocus }) {
+  tab = "balances", focusDoc = null, onClearFocus }) {
   const { lingkupGudang } = useEntityScope() || {};
   // ADAPTASI (tinjauan akhir I2) — tautan Koreksi Data Roll (`focus_type` "inventory_roll", id = roll) → Jejak Barang
   // roll itu (tempat Ubah data & riwayat koreksinya).
@@ -104,7 +104,6 @@ export default function InventoryStockView({ warehouses = [], entities = [], sel
   const [stockFormError, setStockFormError] = useState("");
   const [stockForm, setStockForm]     = useState({ ...emptyForm });
   const [submitting, setSubmitting]   = useState(false);
-  const [tab, setTab]                 = useState("balances"); // balances | rolls | ledger (Laporan Mutasi)
   const [reportKey, setReportKey]     = useState(0);          // tombol muat ulang → Laporan Mutasi ikut dimuat ulang
   // Pegging (Sub-fase 1.7)
   const [pegRoll, setPegRoll]         = useState(null);   // roll yang sedang dibuka di modal
@@ -287,12 +286,6 @@ export default function InventoryStockView({ warehouses = [], entities = [], sel
         availHint={lowSummary?.available_label || ""}
       />
 
-      {/* Tiga isi berbeda = tab; saringan = dropdown di satu bilah (rancangan Des 2026). PT aktif sudah tertulis di bilah atas. */}
-      <PageTabs testId="inventory-tabs" value={tab} onChange={setTab} ariaLabel="Isi layar stok" tabs={[
-        { key: "balances", label: "Saldo", testId: "inventory-tab-balances" },
-        { key: "rolls", label: "Roll", testId: "inventory-tab-rolls" },
-        { key: "ledger", label: "Mutasi", testId: "inventory-tab-ledger" },
-      ]} />
 
       <ListToolbar testId="inventory-toolbar" count={jumlah}
         actions={(
@@ -334,7 +327,7 @@ export default function InventoryStockView({ warehouses = [], entities = [], sel
         {tab === "rolls" && (
           <FilterSelect testId="roll-tampilan" ariaLabel="Tampilan roll" value={pegOnly ? "pegged" : rollView}
             onChange={(v) => { setPegOnly(v === "pegged"); if (v !== "pegged") chooseRollView(v); }}
-            options={[{ key: "list", label: "Semua roll" }, { key: "group", label: "Dikelompokkan per produk" },
+            options={[{ key: "list", label: "Semua roll" }, { key: "group", label: "Dikelompokkan per barang" },
               { key: "pegged", label: "Hanya yang dipatok", count: peggedScoped.length }]} />
         )}
       </ListToolbar>

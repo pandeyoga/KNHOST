@@ -40,7 +40,7 @@ export default function MobileReturnPickup({ ret, mode = "pickup", onBack, onDon
   if (receipt) return <ReturnReceiptSlip retId={ret.id} receipt={receipt} onDone={onDone} />;
   if (okMsg) return (
     <div className="space-y-2 p-3" data-testid="m-rqc-returned">
-      <div className="notice-bar success text-xs">{okMsg}</div>
+      <div className="notice-bar success">{okMsg}</div>
       <button type="button" className="primary-button w-full py-2.5" onClick={onDone} data-testid="m-rqc-returned-done">Selesai</button>
     </div>
   );
@@ -70,7 +70,7 @@ export default function MobileReturnPickup({ ret, mode = "pickup", onBack, onDon
           </div>
         ))}
       </div>
-      {err && <div className="notice-bar danger text-xs" data-testid="m-rqc-pickup-error">{err}</div>}
+      {err && <div className="notice-bar danger" data-testid="m-rqc-pickup-error">{err}</div>}
       <button type="button" className="primary-button w-full py-3" disabled={!siap} onClick={kirim} data-testid="m-rqc-pickup-go">{busy ? "Mengirim…" : pickup ? "Catat diambil" : "Catat dikembalikan"}</button>
     </div>
   );

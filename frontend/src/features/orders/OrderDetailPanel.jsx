@@ -9,6 +9,7 @@ import { StagePill, SubStatusChips } from "../../components/SoStatusBadges";
 import { QcStatusBadge, soQcStatus } from "../../components/QcStatusBadge";
 import PaymentBadge from "../../components/PaymentBadge";
 import Button, { IconButton } from "../../components/Button";
+import StatusBadge from "../../components/StatusBadge";
 import QtyDual from "../../components/QtyDual";      // FASE U — dua satuan
 import axios, { API } from "../../services/apiClient";
 import DocumentActionsBar from "../documents/DocumentActionsBar";
@@ -72,10 +73,6 @@ export function OrderDetailPanel({
   onSubmitForApproval,
   onMarkDelivered,
   onOpenDocument,
-  onClose,
-  // UAT 24 Okt (audit UI tahap 2) — G2-06: true bila dibungkus pop-up (DetailPopup) yang sudah punya ×,
-  // nomor & pelanggan di kepalanya → panel tidak mengulang kepala kartu & tombol tutup sendiri.
-  embedded = false,
 }) {
   const [taxInvoices, setTaxInvoices] = useState([]);
   // Pelatihan 18 Nov (S1): dulu "Belum ada Faktur Pajak" + [Terbitkan Faktur Pajak] tampil selama daftar faktur dimuat.
@@ -160,10 +157,10 @@ export function OrderDetailPanel({
   const closed = isClosedSo(sel);
   const unitOf = (pid) => (sel.items || []).find((it) => it.product_id === pid)?.unit || "";
   return (
-    <aside data-testid="order-detail-panel" className={embedded ? "self-start" : "section-card self-start"}>
-      <div className={embedded ? "flex items-start justify-between gap-2 pb-2" : "section-head"}>
+    <aside data-testid="order-detail-panel" className="self-start">
+      {/* Nomor, pelanggan, dan tombol tutup ada di kepala jendela (`OrderWindow`). */}
+      <div className="flex items-start justify-between gap-2 pb-2">
         <div className="min-w-0">
-          {!embedded && <p className="text-fs-13 font-bold text-kn-action">{sel.number}</p>}
           <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
             <StagePill order={sel} testId="order-stage-pill" />
             <SubStatusChips order={sel} testIdPrefix="order-substatus" />
@@ -181,14 +178,11 @@ export function OrderDetailPanel({
             )}
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <AskKnButton type="sales_order" id={sel.id} label={sel.number} />
-          {!embedded && <IconButton icon={XCircle} label="Tutup" onClick={onClose} />}
-        </div>
+        <AskKnButton type="sales_order" id={sel.id} label={sel.number} />
       </div>
-      <div className={embedded ? "space-y-3" : "section-body space-y-3"}>
+      <div className="space-y-3">
         <div>
-          <p data-testid="order-customer-detail" className={embedded ? "sr-only" : "text-fs-12 font-semibold"}>
+          <p data-testid="order-customer-detail" className="sr-only">
             {/* MN-T3 — nama pelanggan membuka kartu pelanggan (izin `customer.view`). */}
             <CustomerCardLink id={sel.customer_id} name={sel.customer_name} perms={user?.permissions} testId="order-customer-card" /></p>
           <p className="text-fs-12 text-kn-text-2">{sel.customer_city || sel.shipping_city || "—"} · Sales: {sel.sales_name || "—"}</p>
@@ -204,7 +198,7 @@ export function OrderDetailPanel({
             bukan hanya di Meja Admin Sales: siapa memeriksa kelengkapan, kapan. */}
         {sel.verification?.status === "verified" ? (
           <div data-testid="order-verification-badge"
-               className="flex items-start gap-2 rounded-md border border-kn-divider bg-kn-success-soft px-2.5 py-1.5 text-fs-12 text-kn-success-text">
+               className="flex items-start gap-2 rounded-md bg-kn-success-soft px-2.5 py-1.5 text-fs-12 text-kn-success-text">
             <ClipboardCheck size={13} className="mt-0.5 shrink-0" />
             <span>
               <b>Terverifikasi Admin Sales</b> — {sel.verification.by}
@@ -217,7 +211,7 @@ export function OrderDetailPanel({
           <div data-testid="order-verification-pending"
                className="flex items-center gap-2 rounded-md border border-kn-divider px-2.5 py-1.5 text-fs-12 text-kn-text-2">
             <ClipboardCheck size={12} className="shrink-0" />
-            Belum diverifikasi Admin Sales (kelengkapan alamat · termin · isi) — dilakukan lewat Meja Admin Sales.
+            Belum diverifikasi Admin Sales (kelengkapan alamat, termin, dan isi). Dilakukan lewat Meja Admin Sales.
           </div>
         ) : null}
 
@@ -225,11 +219,11 @@ export function OrderDetailPanel({
             pesanannya; tanpa baris ini keputusan hanya terlihat di Meja Admin Sales. */}
         {sel.fulfillment_decision && (
           <div data-testid="order-fulfillment-decision"
-               className="flex items-start gap-2 rounded-md border border-kn-divider bg-kn-action-soft px-2.5 py-1.5 text-fs-12 text-kn-text">
+               className="flex items-start gap-2 rounded-md bg-kn-action-soft px-2.5 py-1.5 text-fs-12 text-kn-text">
             <PackageSearch size={13} className="mt-0.5 shrink-0 text-kn-action" />
             <span>
               <b className="text-kn-action">Keputusan pemenuhan:</b> {sel.fulfillment_decision.summary}
-              {" — "}oleh {sel.fulfillment_decision.by || "—"}
+              {", "}oleh {sel.fulfillment_decision.by || "—"}
               {sel.fulfillment_decision.ref_number ? ` · ref ${sel.fulfillment_decision.ref_number}` : ""}
               {sel.fulfillment_decision.note ? ` · “${sel.fulfillment_decision.note}”` : ""}
             </span>
@@ -239,7 +233,7 @@ export function OrderDetailPanel({
         {/* Sub-fase 1.6 — banner backorder (waiting_stock). R5 — SO hidup di tahap lain = "Sebagian menunggu stok";
             SO tutup (batal/selesai) dengan penanda basi tidak lagi memunculkan banner. */}
         {(isBackorderSo(sel) || hasPartialBackorder(sel)) && sel.has_backorder && (sel.backorders || []).length > 0 && (
-          <div data-testid="order-backorder-panel" className="rounded-md border border-kn-divider bg-kn-warning-soft p-2.5">
+          <div data-testid="order-backorder-panel" className="rounded-md bg-kn-warning-soft p-2.5">
             <div className="flex items-center gap-1.5 mb-1.5">
               <AlertTriangle size={13} className="text-kn-warning-text" />
               <p className="text-fs-13 font-bold text-kn-warning-text">{isBackorderSo(sel) ? "Pending (menunggu barang)" : "Sebagian Pending"}</p>
@@ -255,14 +249,14 @@ export function OrderDetailPanel({
 
         {/* Rancangan Des 2026 — yang paling sering dicari (barang & harga) di atas; dokumen, bayar, dan jejak menyusul. */}
         <div className="rounded-md border border-kn-divider overflow-hidden">
-          <div className="px-2.5 py-1.5 text-fs-13 font-bold text-kn-text-2 border-b border-kn-divider">Item</div>
+          <div className="px-2.5 py-1.5 text-fs-13 font-bold text-kn-text-2 border-b border-kn-divider">Barang</div>
           {(sel.items || []).map((item, idx) => (
             <div
               data-testid={`order-item-${sel.id}-${item.id || item.product_id || idx}`}
               key={item.id || item.product_id || idx}
               className="px-2.5 py-1.5 border-b border-kn-divider last:border-0"
             >
-              <p className="text-fs-12 font-bold text-kn-action">{item.sku}{item.is_sample && <span data-testid={`order-item-sample-${item.product_id}`} className="ml-1.5 rounded-full bg-kn-warning-soft px-1.5 py-0.5 text-fs-12 font-bold text-kn-warning-text">SAMPEL</span>}</p>
+              <p className="text-fs-12 font-bold text-kn-action">{item.sku}{item.is_sample && <span data-testid={`order-item-sample-${item.product_id}`} className="ml-1.5 rounded-full bg-kn-warning-soft px-1.5 py-0.5 text-fs-12 font-bold text-kn-warning-text">Sampel</span>}</p>
               <div className="flex justify-between">
                 <p className="text-fs-12">{item.product_name}</p>
                 <p className="text-fs-12 font-semibold"><QtyDual rolls={item.qty_rolls} measure={item.quantity} unit={item.unit} factor={item.unit_factor} factorTo={item.unit_factor_to} testId={`order-item-qty-${item.product_id}`} /></p>
@@ -302,10 +296,10 @@ export function OrderDetailPanel({
               </div>
               {canReallocate && (
                 <div className="mt-1 flex flex-wrap gap-1">
-                  <Button kecil icon={Repeat} onClick={() => setReallocItem(item)} testId={`order-item-realloc-${item.product_id}`}>Ganti Roll</Button>
+                  <Button kecil icon={Repeat} onClick={() => setReallocItem(item)} testId={`order-item-realloc-${item.product_id}`}>Ganti roll</Button>
                   {(sel.allocations || []).some((a) => a.product_id === item.product_id && (a.rolls || []).length > 0) && (
                     <Button kecil icon={Unlock} onClick={() => setReleaseItem(item)} testId={`order-item-release-${item.product_id}`}
-                      title="Lepas sebagian roll ter-reserve baris ini (status pesanan tetap)">Lepas Roll</Button>
+                      title="Lepas sebagian roll ter-reserve baris ini (status pesanan tetap)">Lepas roll</Button>
                   )}
                 </div>
               )}
@@ -315,7 +309,7 @@ export function OrderDetailPanel({
 
         {/* Ringkasan harga + pajak (Fase 1B) */}
         <div data-testid="order-pricing-breakdown" className="rounded-md border border-kn-divider p-2.5 space-y-1 text-fs-12">
-          <p className="text-fs-13 font-bold text-kn-text-2 mb-1">Ringkasan Harga</p>
+          <p className="text-fs-13 font-bold text-kn-text-2 mb-1">Ringkasan harga</p>
           <BreakRow label="Subtotal (bruto)" value={formatCurrency(sel.total_amount)} />
           {Number(sel.discount_total) > 0 && (
             <BreakRow label="Diskon" value={`− ${formatCurrency(sel.discount_total)}`} amber />
@@ -346,7 +340,7 @@ export function OrderDetailPanel({
           )}
           {sel.tax_override === "non_ppn" && (
             <p className="rounded-md bg-kn-neutral-soft px-2 py-1 text-fs-12 text-kn-text" data-testid="order-non-ppn-note">
-              Pesanan tanpa PPN{sel.tax_override_by ? ` — dibuat ${sel.tax_override_by}` : ""}
+              Pesanan tanpa PPN{sel.tax_override_by ? `, dibuat ${sel.tax_override_by}` : ""}
               {sel.tax_override_reason ? `. Alasan: ${sel.tax_override_reason}` : ""}
             </p>
           )}
@@ -404,7 +398,7 @@ export function OrderDetailPanel({
         <OrderIntercoSupplyPanel orderId={sel.id} fallback={sel.interco_supply} />
 
         {/* PS-21 — pendingan + repeat/restock 1 klik (SO → PR + notifikasi MD) */}
-        <RestockPanel key={`${sel.id}-${(sel.lot_approvals || []).length}`} order={sel} currentUser={user} onNavigate={onOpenDocument}
+        <RestockPanel key={`pending-${sel.id}-${(sel.lot_approvals || []).length}`} order={sel} currentUser={user} onNavigate={onOpenDocument}
           onChanged={onRefresh} />
 
         {/* CR-T3 — gerbang kredit: lencana Tahan kredit + alasan + Periksa ulang kredit */}
@@ -439,17 +433,17 @@ export function OrderDetailPanel({
           </div>
         )}
 
-        {/* Sub-fase 1.7 — Alokasi Stok (Lot & Gudang) + penjelasan (CLARITY).
+        {/* Sub-fase 1.7 — Alokasi stok (lot dan gudang) + penjelasan (CLARITY).
             G2-06 — SO batal/kedaluwarsa: alokasi tidak lagi berlaku → hanya catatan singkat. */}
         {closed && (sel.allocations || []).length > 0 && (
           <p data-testid="order-allocation-closed" className="rounded-md border border-kn-divider px-2.5 py-1.5 text-fs-12 text-kn-text-2">
-            Pesanan {sel.status === "expired" ? "kedaluwarsa" : "dibatalkan"} — alokasi stok tidak berlaku lagi.
+            Pesanan {sel.status === "expired" ? "kedaluwarsa" : "dibatalkan"}, alokasi stok tidak berlaku lagi.
           </p>
         )}
         {!closed && (sel.allocations || []).length > 0 && (
           <div data-testid="order-allocation-panel" className="rounded-md border border-kn-divider overflow-hidden">
             <div className="px-2.5 py-1.5 text-fs-13 font-bold text-kn-text-2 border-b border-kn-divider flex items-center justify-between gap-2">
-              <span>Alokasi Stok (Lot & Gudang)</span>
+              <span>Alokasi stok (lot dan gudang)</span>
               {sel.allocation_policy?.lot_selection && (
                 <span className="text-fs-12 font-semibold text-kn-text-2 normal-case">{lotSelectionLabel(sel.allocation_policy.lot_selection)} · {lotModeLabel(sel.allocation_policy.lot_mode)}</span>
               )}
@@ -486,20 +480,11 @@ export function OrderDetailPanel({
               <p className="text-fs-13 font-bold text-kn-action">Pemenuhan & Pengiriman</p>
             </div>
             {ff.total_qty != null && (
-              <div className="grid grid-cols-3 gap-2 mb-2 text-center">
-                <div className="rounded bg-white px-1.5 py-1">
-                  <p className="text-fs-12 text-kn-text-2">Total</p>
-                  <p data-testid="ff-total" className="text-fs-12 font-bold tabular-nums">{formatQty(ff.total_qty)}</p>
-                </div>
-                <div className="rounded bg-white px-1.5 py-1">
-                  <p className="text-fs-12 text-kn-text-2">Dikirim</p>
-                  <p data-testid="ff-shipped" className="text-fs-12 font-bold tabular-nums text-kn-action">{formatQty(ff.shipped_qty)}</p>
-                </div>
-                <div className="rounded bg-white px-1.5 py-1">
-                  <p className="text-fs-12 text-kn-text-2">Sisa</p>
-                  <p data-testid="ff-remaining" className="text-fs-12 font-bold tabular-nums text-kn-warning-text">{formatQty(ff.remaining_qty)}</p>
-                </div>
-              </div>
+              <p className="mb-2 flex flex-wrap gap-x-4 text-fs-13 tabular-nums">
+                <span>Total <b data-testid="ff-total">{formatQty(ff.total_qty)}</b></span>
+                <span>Dikirim <b data-testid="ff-shipped">{formatQty(ff.shipped_qty)}</b></span>
+                <span>Sisa <b data-testid="ff-remaining" className="text-kn-warning-text">{formatQty(ff.remaining_qty)}</b></span>
+              </p>
             )}
             {/* G1-E (SJ-1/SJ-2) — satu baris per nomor SJ (muatan) + cetak Surat Jalan per muatan (lampiran daftar
                 kemasan). Dulu satu baris per barang dengan cetakan HTML lama per barang. */}
@@ -567,26 +552,11 @@ export function OrderDetailPanel({
                     <div className="min-w-0">
                       <p className="text-fs-12 font-bold text-kn-action">
                         {f.number}
-                        <span
-                          className={`ml-1 rounded px-1 py-0.5 text-fs-12 font-bold ${
-                            f.status === "batal"
-                              ? "bg-kn-danger-soft text-kn-danger-text"
-                              : f.status === "pengganti"
-                              ? "bg-kn-warning-soft text-kn-warning-text"
-                              : f.status === "draf"
-                              ? "bg-kn-action-soft text-kn-action"
-                              : f.status === "diganti"
-                              ? "bg-kn-neutral-soft text-kn-neutral"
-                              : "bg-kn-success-soft text-kn-success-text"
-                          }`}
-                        >
-                          {FKT_STATUS_LABEL[f.status] || "Lainnya"}
-                        </span>
+                        <StatusBadge className="ml-1" domain="tax_invoice" status={f.status} label={FKT_STATUS_LABEL[f.status] || "Lainnya"} />
                         {f.doc_kind === "retur" && <span className="ml-1 text-fs-12 font-normal text-kn-text-2">dokumen retur</span>}
                         {f.shipment_no && <span className="ml-1 text-fs-12 font-normal text-kn-text-2">· {f.shipment_no}</span>}
                         {f.perlu_diganti && (
-                          <span className="ml-1 rounded bg-kn-warning-soft px-1 py-0.5 text-fs-12 font-bold text-kn-warning-text"
-                            data-testid={`tax-invoice-ganti-${f.id}`}>Perlu diganti</span>
+                          <span className="ml-1 text-fs-12 font-normal text-kn-warning-text" data-testid={`tax-invoice-ganti-${f.id}`}>Perlu diganti</span>
                         )}
                       </p>
                       <p className="text-fs-12 text-kn-text-2 truncate">
@@ -594,14 +564,7 @@ export function OrderDetailPanel({
                         {f.perlu_diganti && `, seharusnya ${formatCurrency(f.perlu_diganti.ppn_seharusnya)}`}
                       </p>
                     </div>
-                    <button
-                      data-testid={`tax-invoice-doc-btn-${f.id}`}
-                      className="icon-button"
-                      title="Cetak Faktur Pajak"
-                      onClick={() => openFakturDocument(f.id)}
-                    >
-                      <FileText size={13} />
-                    </button>
+                    <IconButton icon={FileText} kecil label="Cetak faktur pajak" testId={`tax-invoice-doc-btn-${f.id}`} onClick={() => openFakturDocument(f.id)} />
                   </div>
                 ))}
               </div>
@@ -615,7 +578,7 @@ export function OrderDetailPanel({
 
         {/* Badge kebutuhan approval (Fase 1B) */}
         {sel.approval_required && sel.required_approval_role && ["reserved", "waiting_approval"].includes(sel.status) && (
-          <div data-testid="order-approval-badge" className="flex items-center gap-2 rounded-md border border-kn-divider bg-kn-warning-soft px-2.5 py-1.5 text-fs-12 text-kn-warning-text">
+          <div data-testid="order-approval-badge" className="flex items-center gap-2 rounded-md bg-kn-warning-soft px-2.5 py-1.5 text-fs-12 text-kn-warning-text">
             <ShieldAlert size={13} />
             <span>Butuh persetujuan <b>{roleLabel(sel.required_approval_role)}</b> ({formatCurrency(sel.approval_amount || sel.grand_total)})</span>
           </div>
@@ -628,7 +591,7 @@ export function OrderDetailPanel({
         {sel.status === "shipped" && <PodProgressNote key={sel.id} orderId={sel.id} />}
 
         {/* FASE G-1 — Koreksi & Amandemen: tidak ada perubahan angka secara diam-diam. */}
-        <AmendmentTrailPanel key={`${sel.id}-${putaranJejak}`} order={sel} currentUser={user} onRefresh={onRefresh} />
+        <AmendmentTrailPanel key={`jejak-${sel.id}-${putaranJejak}`} order={sel} currentUser={user} onRefresh={onRefresh} />
 
 
         {/* BTP-6 — permintaan batal / tutup sisa yang menunggu keputusan */}
@@ -669,7 +632,7 @@ export function OrderDetailPanel({
           {/* PK-19 (SL-05) — tombol simulasi bayar dihapus: pembayaran pesanan dicatat lewat kwitansi. */}
           {["reserved", "waiting_approval", "approved", "waiting_stock"].includes(sel.status) && (
             <button data-testid={`release-reservation-button-${sel.id}`} className="secondary-button" onClick={() => onReleaseReservation(sel.id)}>
-              <PackageX size={13} /> Lepas Reservasi
+              <PackageX size={13} /> Lepas reservasi
             </button>
           )}
           {sel.status === "shipped" && onMarkDelivered && canDeliver && (

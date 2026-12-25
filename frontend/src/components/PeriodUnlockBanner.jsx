@@ -47,24 +47,24 @@ export default function PeriodUnlockBanner({ currentUser, onNavigate }) {
   return (
     <div
       data-testid="period-unlock-banner"
-      className="mb-3 rounded-md border border-[#F5C6C0] bg-[#FDEDE7] text-[#B02A1E] px-3 py-2 flex items-center gap-2 text-[12px]"
+      className="mb-3 rounded-md bg-kn-danger-soft text-kn-danger-text px-3 py-2 flex items-center gap-2 text-fs-12"
       role="alert"
     >
       <ShieldAlert size={16} className="shrink-0" />
       <div className="min-w-0 flex-1">
         <span className="font-bold">Periode dibuka sementara:</span>{" "}
         <span className="font-semibold">{first.period_label}</span>
-        {" — jendela posting mundur aktif hingga "}
+        {", jendela posting mundur aktif hingga "}
         <span className="inline-flex items-center gap-1 font-semibold"><Clock size={11} /> {fmtTime(first.window_until)}</span>
         {first.approved_by ? ` (disetujui ${first.approved_by})` : ""}
-        {first.reason ? <span className="text-[#8a5049]"> · alasan: {first.reason}</span> : null}
+        {first.reason ? <span className="text-kn-danger-text"> · alasan: {first.reason}</span> : null}
         {extra > 0 ? <span className="font-semibold"> · +{extra} periode lain</span> : null}
       </div>
       {onNavigate && (
         <button
           data-testid="period-unlock-banner-link"
           onClick={() => onNavigate("period-unlock")}
-          className="shrink-0 inline-flex items-center gap-1 font-bold underline decoration-dotted hover:text-[#8a1f14]"
+          className="shrink-0 inline-flex items-center gap-1 font-bold underline decoration-dotted hover:text-kn-danger-text"
         >
           Kelola <ArrowRight size={12} />
         </button>

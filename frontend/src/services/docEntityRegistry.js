@@ -11,7 +11,7 @@ export const allowedEntityIds = () => {
   try { return JSON.parse(localStorage.getItem("kn_entity_ctx") || "null")?.allowed_entity_ids || []; } catch { return []; }
 };
 
-export const docEntityOf = (r) => (r && (r.work_entity_id || r.owner_entity_id || r.entity_id)) || "";
+export const docEntityOf = (r) => [r?.work_entity_id, r?.owner_entity_id, r?.entity_id].find(Boolean) || "";
 
 export function rememberDocEntities(rows, pick = docEntityOf, idOf = (r) => r?.id) {
   (Array.isArray(rows) ? rows : []).forEach((r) => {

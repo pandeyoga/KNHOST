@@ -59,14 +59,14 @@ test("U11 — dua baris riwayat Reguler & THR; rincian reguler berkomponen dan G
   expect(teks(q(host, "ess-payslip-type-slip_thr"))).toBe("THR");
   // ringkasan slip terakhir = baris pertama (THR, dibayar paling akhir)
   const ringkas = teks(q(host, "ess-payslip-latest"));
-  expect(ringkas).toContain("Periode Oktober 2026 · THR");
+  expect(ringkas).toContain("Periode Oktober 2026, THR");
   expect(ringkas).toContain("Gaji bersih diterima");
   expect(ringkas).toContain("Rp 7.314.000");
   expect(ringkas).toContain("Dibayar");
   expect(teks(q(host, "ess-payslip-pdf"))).toBe("Lihat slip (PDF)");
   // status bayar = ikon + teks + warna (status-pill berkelas yang ada)
   const pil = q(host, "ess-payslip-paid-slip_reg");
-  expect(pil.className).toContain("status-pill status-paid");
+  expect(pil.className).toContain("tone-success");
   expect(pil.querySelector("svg")).not.toBeNull();
   expect(teks(pil)).toContain("Dibayar");
   // buka rincian baris reguler

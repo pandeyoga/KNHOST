@@ -15,6 +15,7 @@ import RollLabelActions from "../../../components/RollLabelActions";
 import { PrintRfidButton } from "../../rfid/PrintRfidDialog";   // Paket B — cetak label RFID dari penerimaan
 import { CetakUlangButton } from "../../rfid/CetakUlangDialog";   // G1-B — centang roll lalu cetak ulang
 import { Radio } from "lucide-react";
+import Button from "../../../components/Button";
 
 const errDetail = (e) => {
   const d = e?.response?.data?.detail;
@@ -173,11 +174,8 @@ export default function ScanLabelPanel({ task, onTaskUpdated, onEscalate }) {
               className="primary-button btn-sm">
               Scan
             </button>
-            <button type="button" onClick={cameraActive ? stopCamera : startCamera}
-              data-testid="scan-label-camera-toggle"
-              className={`flex items-center gap-1 rounded-lg px-2.5 text-fs-12 font-medium ${cameraActive ? "bg-kn-danger text-white" : "border border-kn-action bg-kn-action-soft text-kn-action"}`}>
-              {cameraActive ? <><CameraOff size={12} /> Stop</> : <><Camera size={12} /> Kamera</>}
-            </button>
+            <Button kecil jenis={cameraActive ? "bahaya" : "biasa"} icon={cameraActive ? CameraOff : Camera} testId="scan-label-camera-toggle"
+              onClick={cameraActive ? stopCamera : startCamera}>{cameraActive ? "Tutup kamera" : "Kamera"}</Button>
           </div>
           <video id="scan-label-video" className={`w-full rounded-lg border border-kn-action ${cameraActive ? "block" : "hidden"}`} style={{ maxHeight: 180 }} />
 

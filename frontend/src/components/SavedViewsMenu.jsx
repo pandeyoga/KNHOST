@@ -54,7 +54,7 @@ export default function SavedViewsMenu({
   const removeActive = async () => {
     if (!active) return;
     const yes = await askConfirm({ title: `Hapus tampilan “${active.name}”?`,
-      message: active.shared ? "Tampilan ini dibagikan — penerimanya tidak akan melihatnya lagi." : "Saringan di layar tidak berubah.",
+      message: active.shared ? "Tampilan ini dibagikan. Penerimanya tidak akan melihatnya lagi." : "Saringan di layar tidak berubah.",
       confirmLabel: "Hapus tampilan", danger: true });
     if (yes && await sv.remove(active.id)) notifySuccess("Tampilan dihapus", active.name);
   };
@@ -121,7 +121,7 @@ export default function SavedViewsMenu({
               </label>
               {sv.canShare && (shareRoles.length > 0 || shareEntities.length > 0) && (
                 <fieldset data-testid={`${testId}-share`}>
-                  <legend className="field-label">Bagikan (admin) — kosongkan untuk pribadi</legend>
+                  <legend className="field-label">Bagikan (admin), kosongkan untuk pribadi</legend>
                   {shareRoles.length > 0 && <div className="kn-views-cols">
                     {shareRoles.map((r) => (
                       <label key={r.value}><input type="checkbox" checked={form.roles.has(r.value)}

@@ -403,15 +403,14 @@ async def sapu() -> Dict[str, Any]:
     basi, tua = batas_basi(), batas_basi(OTOMATIS_HARI * 24 * 60)
     jalan: List[tuple] = [("belah_roll", "", lanjutkan_belah)] if await db.inventory_rolls.find_one(
         {"belah_tertunda.at": {"$lt": basi}}, {"_id": 1}) else []
-    lepas = set()
+    lepas: List[tuple] = []   # kunci yang tinggal dilepas: didahulukan, karena bisa menahan kelanjutan dokumen lain
     for coll in LOCKED_COLLECTIONS:
         async for d in db[coll].find({f"{LOCK}.started_at": {"$lt": basi, "$gt": tua}, f"{LOCK}.failed_at": None},
                                      {"_id": 0, "id": 1, LOCK: 1}):
             if "niat" in d[LOCK] and pelanjut_kunci(d[LOCK].get("action")):
                 jalan.append((coll, d["id"], lambda c=coll, i=d["id"]: lanjutkan_kunci(c, i)))
             elif "niat" not in d[LOCK] and d[LOCK].get("action") in LEPAS_OTOMATIS:
-                lepas.add(d["id"])
-                jalan.append((coll, d["id"], lambda c=coll, i=d["id"], t=d[LOCK].get("token"): lepas_terhenti(c, i, t)))
+                lepas.append((coll, d["id"], lambda c=coll, i=d["id"], t=d[LOCK].get("token"): lepas_terhenti(c, i, t)))
     for kind, spec in reg.KINDS.items():
         q = {"$and": [reg.terhenti(kind), reg.sesudah(kind, tua)]}
         async for d in db[spec["collection"]].find(q, {"_id": 0}).limit(200):
@@ -421,7 +420,7 @@ async def sapu() -> Dict[str, Any]:
                 if baris.get("terhenti"):
                     jalan.append((kind, baris["id"], lambda s=spec, x=d, b=baris["id"]: s["retry"]({**x, "_baris": b}, SISTEM)))
     beres, sisa = 0, []
-    jalan.sort(key=lambda j: j[1] not in lepas)   # kunci yang tinggal dilepas lebih dulu: ia bisa menahan kelanjutan dokumen lain
+    jalan = lepas + jalan
     for jenis, ref, kerja in jalan:
         try:
             with pegangan.lingkup():

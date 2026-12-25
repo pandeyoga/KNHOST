@@ -22,6 +22,7 @@ import { apiErrorText } from "../../../utils/apiError";
 import { formatCurrency } from "../../../utils/formatters";
 import { KasTanpaRekening, TabelRekening } from "./PindahSaldoTables";
 import { PILIH_SUBAKUN_BARU, akunPilihan, angkaBerubah, rekeningBerselisih, selisihBelumDicentang } from "./cutoverShared";
+import ResponsiveTable from "../../../components/ResponsiveTable";
 
 export function SiapkanModal({ open, pv, entityId, pt, onClose, onDone }) {
   const [akun, setAkun] = useState([]);
@@ -69,24 +70,14 @@ export function SiapkanModal({ open, pv, entityId, pt, onClose, onDone }) {
       subtitle={`Akun buku besar per rekening untuk ${pt}`} onSubmit={siapkan} submitLabel="Siapkan usulan"
       submitTestId="ps-prepare-submit" busy={busy} error={err} submitDisabled={!rekening.length}>
       <div className="grid gap-3">
-        <div className="overflow-x-auto">
-          <table className="data-table w-full" data-testid="ps-prepare-accounts">
-            <thead><tr><th>Rekening</th><th>Akun buku besar tujuan</th><th className="text-right">Dipindah</th></tr></thead>
-            <tbody>
-              {rekening.map((r) => (
-                <tr key={r.id}>
-                  <td className="font-semibold">{r.nama}</td>
-                  <td className="min-w-[240px]">
-                    <KNSelect data-testid={`ps-prepare-account-${r.id}`} className="field" value={pilihan[r.id] || ""}
-                      options={opsi(r)} onValueChange={(v) => setPilihan((p) => ({ ...p, [r.id]: v || "" }))} />
-                  </td>
-                  <td className="text-right tabular-nums">{formatCurrency(r.dipindah)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="rounded-md border border-kn-divider px-3 py-2 text-fs-13 text-kn-text" data-testid="ps-prepare-summary">
+        <ResponsiveTable testId="ps-prepare-accounts" rows={rekening} what="rekening" columns={[
+          { key: "nama", header: "Rekening", mobile: "title", render: (r) => <b>{r.nama}</b> },
+          { key: "akun", header: "Akun buku besar tujuan", lebar: 360, wrap: true, render: (r) => (
+            <KNSelect data-testid={`ps-prepare-account-${r.id}`} className="field" value={pilihan[r.id] || ""}
+              options={opsi(r)} onValueChange={(v) => setPilihan((p) => ({ ...p, [r.id]: v || "" }))} />) },
+          { key: "dipindah", header: "Dipindah", align: "right", mobile: "amount", render: (r) => formatCurrency(r.dipindah) },
+        ]} />
+        <p className="text-fs-13 text-kn-text" data-testid="ps-prepare-summary">
           Saldo kas <b className="tabular-nums">{formatCurrency(pv?.total_dipindah)}</b> di {pt} akan dipindah dari akun kas
           lama ke akun buku besar tiap rekening. Usulan ini baru berlaku sesudah disetujui orang lain; angkanya dihitung
           ulang saat disetujui dan jurnalnya bertanggal hari persetujuan.
@@ -148,13 +139,13 @@ export function SetujuiModal({ usulan, entityId, pt, onClose, onDone }) {
 
   return (
     <FormModal open onClose={onClose} title={`Setujui ${usulan.label || "pindah saldo"}`} icon={CheckCircle2} size="lg"
-      testId="ps-approve-form" subtitle={`Disiapkan ${usulan.disiapkan_oleh || "—"} · angka terbaru dihitung ulang sekarang`}
+      testId="ps-approve-form" subtitle={`Disiapkan ${usulan.disiapkan_oleh || "—"}, angka terbaru dihitung ulang sekarang`}
       onSubmit={setujui} submitLabel="Setujui pindah saldo" submitTestId="ps-approve-submit" busy={busy} error={err}
       submitDisabled={muat !== "siap" || (perluCentang && !centang)}>
       {muat === "memuat" && <p className="text-fs-13 text-kn-text-2" role="status" data-testid="ps-approve-loading">Menghitung ulang…</p>}
       {pv && muat === "siap" && (
         <div className="grid gap-3">
-          <p className="rounded-md border border-kn-divider px-3 py-2 text-fs-13 text-kn-text" data-testid="ps-approve-summary">
+          <p className="text-fs-13 text-kn-text" data-testid="ps-approve-summary">
             <b className="tabular-nums" data-testid="ps-approve-total">{formatCurrency(pv.total_dipindah)}</b> dipindah ke akun
             buku besar per rekening {pt}. Jurnalnya bertanggal hari ini; sesudah disetujui kas baru {pt} masuk akun rekening
             masing-masing dan langkah ini tidak bisa diulang.
@@ -162,7 +153,7 @@ export function SetujuiModal({ usulan, entityId, pt, onClose, onDone }) {
           <TabelRekening pv={pv} testId="ps-approve-accounts" />
           <KasTanpaRekening pv={pv} />
           {perluCentang && (
-            <div className="rounded-md border border-kn-warning-soft bg-kn-warning-soft px-3 py-2" data-testid="ps-approve-diff">
+            <div className="border-t border-kn-divider pt-3" data-testid="ps-approve-diff">
               {selisih.length > 0 && (
                 <ul className="mb-1 grid gap-0.5 text-fs-13">
                   {selisih.map((r) => (

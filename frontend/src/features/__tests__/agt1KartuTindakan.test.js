@@ -65,7 +65,7 @@ test("U18 — kartu gagal: pesan galat, hasil sebagian, tidak bisa diulang, tanp
   expect(q("tanya-action-dismiss")).toBeNull();
   const pill = q("tanya-action-pill");
   expect(pill.textContent).toBe("Gagal");
-  expect(pill.className).toContain("text-kn-danger-text");
+  expect(pill.className).toContain("tone-danger");
   expect(pill.querySelector("svg")).not.toBeNull();            // ikon + teks + warna
   expect(q("tanya-action-meta").textContent).toBe("PT: Sukacita");
 });

@@ -158,14 +158,3 @@ export function LineDoubtBody({ ln, onPick }) {
     </div>
   );
 }
-
-export function LineDoubtRow({ ln, colSpan, onPick }) {
-  const doubt = ["ambiguous", "mismatch"].includes(ln.checks?.qty_parse);
-  if (!doubt && !(ln.checks?.second_reader_diff || []).length) return null;
-  return (
-    <tr data-testid={`grn-line-doubt-${ln.line_no}`} className="bg-kn-warning-soft">
-      <td />
-      <td colSpan={colSpan} className="px-2 py-1.5"><LineDoubtBody ln={ln} onPick={onPick} /></td>
-    </tr>
-  );
-}

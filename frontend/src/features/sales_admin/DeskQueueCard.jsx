@@ -19,6 +19,7 @@ import { Inbox } from "lucide-react";
 import { formatCurrency, formatDate, formatQty, isMasked } from "../../utils/formatters";
 import { formatUnitTotals } from "../../utils/qtyByUnit";
 import Button from "../../components/Button";
+import { Kotak } from "../../components/Kotak";
 import { HelpTip } from "../../components/ListPageParts";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { entityShortById } from "../../utils/entityLabel";
@@ -39,7 +40,7 @@ export const DESK_ROW_CLASS = "sm:h-14";
 
 /**
  * Tinggi tetap kartu di desktop — dihitung dari tinggi NYATA bagian-bagiannya (R10), satu-satunya tempat angka ini:
- *   bingkai `section-card` (garis atas + bawah)                       1 + 1 =   2
+ *   bingkai `Kotak` (garis atas + bawah)                              1 + 1 =   2
  *   kepala `h-16` (judul + baris umur & nilai)                                64
  *   garis + bilah saring `TableFilterBar` (`py-2` 16 + kontrol `h-8` 32)  1 + 48 =  49
  *   garis + 5 baris × `sm:h-14` 56 (garis pemisah di dalam tinggi baris)  1 + 280 = 281
@@ -48,6 +49,8 @@ export const DESK_ROW_CLASS = "sm:h-14";
  * Tailwind memerlukan nama kelas utuh di sumber, jadi angkanya tertulis langsung — ubah bersama bila satu bagian berubah.
  */
 export const DESK_CARD_CLASS = "flex flex-col sm:h-[440px]";
+/** Isi `Kotak` pembungkusnya: memenuhi tinggi kartu, bagian-bagiannya bersusun ke bawah. */
+export const DESK_CARD_BODY = "flex min-h-0 flex-1 flex-col";
 
 /** `inPlace` dari daftar jenis aksi yang dikerjakan di meja tanpa pindah layar. */
 export const inPlaceOf = (kinds) => (row) => kinds.includes(row?.action_kind);
@@ -116,14 +119,14 @@ function SkeletonRows({ testId }) {
 /** Kartu kerangka (memuat awal meja) — ukuran sama dengan kartu antrean. */
 export function DeskQueueCardSkeleton({ testPrefix = "desk", index = 0 }) {
   return (
-    <section data-testid={`${testPrefix}-skeleton-${index}`} aria-busy="true" className={`section-card ${DESK_CARD_CLASS}`}>
+    <Kotak tepi testId={`${testPrefix}-skeleton-${index}`} aria-busy="true" className={DESK_CARD_CLASS} kelasIsi={DESK_CARD_BODY}>
       <div className="flex h-16 shrink-0 items-center gap-2 px-3">
         <div className="h-7 w-7 shrink-0 animate-pulse rounded-lg bg-kn-neutral-soft" />
         <div className="h-4 w-2/5 animate-pulse rounded bg-kn-neutral-soft" />
       </div>
       <div className="min-h-0 flex-1 overflow-hidden border-t border-kn-divider"><SkeletonRows /></div>
       <div className="h-11 shrink-0 border-t border-kn-divider" />
-    </section>
+    </Kotak>
   );
 }
 
@@ -212,7 +215,7 @@ export default function DeskQueueCard({
   const truncated = count > rows.length;
 
   return (
-    <section data-testid={`${p}-queue-${id}`} className={`section-card ${DESK_CARD_CLASS} !overflow-visible`}>
+    <Kotak tepi testId={`${p}-queue-${id}`} className={`${DESK_CARD_CLASS} !overflow-visible`} kelasIsi={DESK_CARD_BODY}>
       <header className="flex min-h-16 shrink-0 flex-col justify-center gap-0.5 px-3 py-1.5 sm:h-16">
         <div className="flex min-w-0 items-center gap-2">
           <Icon size={16} className="shrink-0" style={{ color: meta.tone }} aria-hidden="true" />
@@ -295,7 +298,7 @@ export default function DeskQueueCard({
         <DeskRowDetail row={detail} queue={queue} testPrefix={p} inPlace={inPlace} currentUser={currentUser} onAction={onAction}
           onOpenFull={onOpenFull} canOpenFull={canOpenFull} onRowChanged={onRowChanged} onClose={() => setDetail(null)} />
       )}
-    </section>
+    </Kotak>
   );
 }
 

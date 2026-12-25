@@ -47,7 +47,7 @@ export default function PosisiRetur({ posisi, onLinimasa, className = "", testId
   const sejak = posisi.sejak ? `sejak ${formatDateTime(posisi.sejak)}` : "";
   const ket = [pemegang, sejak].filter(Boolean).join(", ");
   return (
-    <section className={`flex items-start gap-3 rounded-lg border border-kn-divider bg-kn-action-soft p-3 ${className}`} aria-label="Posisi barang sekarang" data-testid={testId}>
+    <section className={`flex items-start gap-3 rounded-lg bg-kn-action-soft p-3 ${className}`} aria-label="Posisi barang sekarang" data-testid={testId}>
       <MapPin size={20} className="mt-0.5 shrink-0 text-kn-action" aria-hidden="true" />
       <div className="min-w-0 flex-1 space-y-0.5 break-words">
         <p className="text-fs-14 font-semibold text-kn-text" data-testid={`${testId}-teks`}>{posisi.teks}</p>

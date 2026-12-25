@@ -27,6 +27,7 @@ import ExportCenterView from "../export/ExportCenterView";
 import GroupConsolidationView from "../finance/GroupConsolidationView";
 import { askConfirm, askReason } from "../../services/confirmService";
 
+global.ResizeObserver = global.ResizeObserver || class { observe() {} unobserve() {} disconnect() {} };   // saklar di dalam form
 const mockGet = jest.fn();
 const mockPost = jest.fn(() => Promise.resolve({ data: {} }));
 // Pola UI 16 Nov — saringan status kini dropdown (FilterSelect → KNSelect); di jsdom = <select> setara.

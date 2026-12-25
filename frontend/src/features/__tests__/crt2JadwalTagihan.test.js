@@ -15,6 +15,7 @@ jest.mock("../../components/AskKnButton", () => ({ __esModule: true, AskKnButton
 jest.mock("../finance/payments/PenaltyPanel", () => () => null);
 jest.mock("../../components/StoreCreditBadge", () => () => null);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
 
 const q = (id) => document.body.querySelector(`[data-testid="${id}"]`);
 const norm = (s) => String(s || "").replace(/\s+/g, " ").trim();

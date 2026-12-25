@@ -342,37 +342,30 @@ export function PengeluaranDetail({ doc, currentUser, entities = [], flash, onRe
     : doc.status === "dianulir" ? doc.alasan_anulir : "";
   return (
     <div className="grid gap-4" data-testid="pe-detail">
-      <section className="section-card">
-        <div className="section-head">
-          <div className="flex min-w-0 items-center gap-2">
-            <ReceiptText size={15} aria-hidden="true" className="text-kn-action" />
-            <h2 data-testid="pe-detail-number">{doc.number}</h2>
+      <section>
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 border-b border-kn-divider pb-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h2 className="text-fs-18 font-bold" data-testid="pe-detail-number">{doc.number}</h2>
             <DokumenStatus status={doc.status} map={PE_STATUS} testId="pe-detail-status" />
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {isDraf && pengaju && canCreate && onEdit && (
-              <button type="button" data-testid="pe-edit-btn" className="secondary-button btn-sm whitespace-nowrap" disabled={busy}
-                onClick={() => onEdit(doc)}><Pencil size={13} aria-hidden="true" /> Ubah</button>)}
+              <Button kecil icon={Pencil} testId="pe-edit-btn" disabled={busy} onClick={() => onEdit(doc)}>Ubah</Button>)}
             {isDraf && pengaju && canCreate && (
-              <button type="button" data-testid="pe-catat-btn" className="primary-button btn-sm whitespace-nowrap" disabled={busy}
-                onClick={catat}>{dua ? <Send size={13} aria-hidden="true" /> : <CheckCircle2 size={13} aria-hidden="true" />}
-                {dua ? " Ajukan" : " Catat"}</button>)}
+              <Button jenis="utama" kecil testId="pe-catat-btn" disabled={busy} onClick={catat}>{dua ? <Send size={13} aria-hidden="true" /> : <CheckCircle2 size={13} aria-hidden="true" />}
+                {dua ? " Ajukan" : " Catat"}</Button>)}
             {menunggu && canApprove && !pengaju && (
-              <button type="button" data-testid="pe-approve-btn" className="primary-button btn-sm whitespace-nowrap" disabled={busy}
-                onClick={setujui}><CheckCircle2 size={13} aria-hidden="true" /> Setujui</button>)}
+              <Button jenis="utama" kecil icon={CheckCircle2} testId="pe-approve-btn" disabled={busy} onClick={setujui}>Setujui</Button>)}
             {menunggu && canApprove && !pengaju && (
-              <button type="button" data-testid="pe-reject-btn" className="danger-button btn-sm whitespace-nowrap" disabled={busy}
-                onClick={tolak}><XCircle size={13} aria-hidden="true" /> Tolak</button>)}
+              <Button jenis="bahaya" kecil icon={XCircle} testId="pe-reject-btn" disabled={busy} onClick={tolak}>Tolak</Button>)}
             {bolehBatal && (
-              <button type="button" data-testid="pe-batal-btn" className="secondary-button btn-sm whitespace-nowrap" disabled={busy}
-                onClick={batal}><Ban size={13} aria-hidden="true" /> Batalkan</button>)}
+              <Button kecil icon={Ban} testId="pe-batal-btn" disabled={busy} onClick={batal}>Batalkan</Button>)}
             {doc.status === "dicatat" && canVoid && (
-              <button type="button" data-testid="pe-anulir-btn" className="danger-button btn-sm whitespace-nowrap" disabled={busy}
-                onClick={anulir}><RotateCcw size={13} aria-hidden="true" /> Anulir</button>)}
+              <Button jenis="bahaya" kecil icon={RotateCcw} testId="pe-anulir-btn" disabled={busy} onClick={anulir}>Anulir</Button>)}
           </div>
         </div>
-        {err && <div className="notice-bar danger mx-3 mb-3" data-testid="pe-detail-error"><span>{err}</span><button type="button" onClick={() => setErr("")} aria-label="Tutup">×</button></div>}
-        <div className="section-body grid gap-4">
+        {err && <div className="notice-bar danger mt-2" data-testid="pe-detail-error"><span>{err}</span><button type="button" onClick={() => setErr("")} aria-label="Tutup">×</button></div>}
+        <div className="grid gap-4 pt-3">
           {isDraf && !pengaju && (
             <p className="text-fs-12 text-kn-text-2" data-testid="pe-draf-bukan-pengaju">
               Draf ini dicatat oleh pembuatnya ({doc.pengaju?.name || "pembuatnya"}).</p>)}
@@ -403,8 +396,7 @@ export function PengeluaranDetail({ doc, currentUser, entities = [], flash, onRe
             <p className="text-fs-12 text-kn-text-2" data-testid="pe-detail-note">{catatanOrangKedua(aturan, doc.amount)}</p>)}
           <KasTerbit kas={doc.kas} testId="pe-kas">
             {can(perms, "cash_voucher", "view") && (
-              <button type="button" data-testid="pe-kas-bukti-btn" className="secondary-button btn-sm whitespace-nowrap"
-                onClick={() => setBukti(true)}>Bukti kas</button>)}
+              <Button kecil testId="pe-kas-bukti-btn" onClick={() => setBukti(true)}>Bukti kas</Button>)}
           </KasTerbit>
           {bukti && doc.kas?.id && (
             <BuktiKasModal cashId={doc.kas.id} currentUser={currentUser} entities={entities}

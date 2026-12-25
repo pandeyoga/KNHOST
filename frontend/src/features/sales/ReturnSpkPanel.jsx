@@ -3,10 +3,14 @@
  *  penerimaan. SPK lahir otomatis saat retur di-ACC (satu baris per roll yang disetujui); retur lama tanpa SPK bisa
  *  diterbitkan di sini. Hasil per roll (grade, poin, kondisi, qty aktual) menjadi hasil retur saat SPK ditutup. */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ClipboardCheck, ExternalLink, Loader2, UserCheck } from "lucide-react";
+import { ClipboardCheck } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { Panel } from "../../components/DetailParts";
+import Button from "../../components/Button";
+import ErrorNotice from "../../components/ErrorNotice";
 import KNSelect from "../../components/KNSelect";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
 import { can } from "../../config/roles";
 import { formatQty } from "../../utils/formatters";
 import { isQc2 } from "./returns/qc2Labels";
@@ -72,73 +76,53 @@ export default function ReturnSpkPanel({ ret, currentUser, onOpenDocument, onCha
     focus_id: ret.inspection_id, number: ret.inspection_number || spk?.number || "" });
   const status = spk?.status;
 
+  const KOLOM = [
+    { key: "roll", header: "Roll", mobile: "title", render: (r) => <b>{r.roll}</b> },
+    { key: "klaim", header: "Jumlah diklaim", align: "right", render: (r) => (r.claim != null ? `${formatQty(r.claim)} ${r.unit || ""}` : "—") },
+    { key: "aktual", header: "Jumlah sebenarnya", align: "right", mobile: "amount", render: (r) => (r.actual != null ? `${formatQty(r.actual)} ${r.unit || ""}` : "—") },
+    { key: "poin", header: "Poin", align: "right", render: (r) => (r.points != null ? formatQty(r.points) : "—") },
+    { key: "grade", header: "Grade", render: (r) => (r.grade ? <b>{r.grade}</b> : <span className="text-kn-text-2">belum</span>) },
+    { key: "kondisi", header: "Kondisi", render: (r) => (r.condition ? COND[r.condition] || r.condition : "—") },
+    { key: "petugas", header: "Petugas", render: (r) => r.by || "—" },
+  ];
+
   return (
-    <Panel icon={ClipboardCheck} title="QC retur · SPK inspeksi per roll" testId="return-spk-panel">
-      {!ret.inspection_id ? (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-fs-12 text-kn-text-2">Belum ada SPK QC untuk retur ini (retur disetujui sebelum SPK otomatis berlaku).</p>
-          {canCreate && (
-            <button type="button" className="primary-button" onClick={issue} disabled={busy} data-testid="return-spk-issue">
-              {busy ? <Loader2 size={13} className="spin" /> : <ClipboardCheck size={13} />} Terbitkan SPK QC
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="space-y-2.5">
+    <Panel icon={ClipboardCheck} title="QC retur per roll" testId="return-spk-panel"
+      right={ret.inspection_id && onOpenDocument && canView && <Button kecil testId="return-spk-open" onClick={openSpk}>Buka SPK</Button>}>
+      <div className="space-y-3 text-fs-13">
+        <ErrorNotice message={err} testId="return-spk-error" />
+        {!ret.inspection_id ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-fs-12">
-              <span className="font-mono font-semibold text-kn-text" data-testid="return-spk-number">{ret.inspection_number || spk?.number}</span>
-              {status && <span className="rounded-full bg-kn-action-soft px-2 py-0.5 text-fs-12 font-semibold text-kn-action" data-testid="return-spk-status">{INS_STATUS_LABEL[status] || status}</span>}
-              <span className="text-kn-text-2">Petugas: <b className="text-kn-text">{spk?.assigned_name || (spk ? "belum ditugaskan" : "—")}</b></span>
+            <p className="text-kn-text-2">Belum ada SPK QC untuk retur ini.</p>
+            {canCreate && <Button jenis="utama" testId="return-spk-issue" sibuk={busy} onClick={issue}>Terbitkan SPK QC</Button>}
+          </div>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <b data-testid="return-spk-number">{ret.inspection_number || spk?.number}</b>
+              {status && <StatusBadge domain="inspection" status={status} label={INS_STATUS_LABEL[status]} testId="return-spk-status" />}
+              <span className="text-kn-text-2">Petugas: {spk?.assigned_name || (spk ? "belum ditugaskan" : "—")}</span>
               <span className="tabular-nums text-kn-text-2" data-testid="return-spk-progress">{done}/{rows.length || claimed.length} roll diperiksa</span>
             </div>
-            {onOpenDocument && canView && (
-              <button type="button" className="secondary-button" onClick={openSpk} data-testid="return-spk-open">
-                <ExternalLink size={13} /> Buka SPK
-              </button>
-            )}
-          </div>
-          {canAssign && ["draft", "assigned"].includes(status) && (
-            <div className="flex flex-wrap items-center gap-2" data-testid="return-spk-assign">
-              <div className="min-w-[240px] flex-1">
-                <KNSelect className="form-select" value={officer} onValueChange={setOfficer} placeholder="Pilih petugas QC…"
-                  data-testid="return-spk-officer" options={officers} />
+            {canAssign && ["draft", "assigned"].includes(status) && (
+              <div className="flex flex-wrap items-center gap-2" data-testid="return-spk-assign">
+                <div className="min-w-[240px] flex-1">
+                  <KNSelect className="field" value={officer} onValueChange={setOfficer} placeholder="Pilih petugas QC" aria-label="Petugas QC"
+                    data-testid="return-spk-officer" options={officers} />
+                </div>
+                <Button testId="return-spk-assign-btn" sibuk={busy} onClick={assign}>{status === "assigned" ? "Ganti petugas" : "Tugaskan"}</Button>
               </div>
-              <button type="button" className="primary-button" onClick={assign} disabled={busy} data-testid="return-spk-assign-btn">
-                {busy ? <Loader2 size={13} className="spin" /> : <UserCheck size={13} />} {status === "assigned" ? "Ganti petugas" : "Tugaskan"}
-              </button>
-            </div>
-          )}
-          {claimed.length > 0 && ret.status !== "inspected" && (
-            <p className="text-fs-12 text-kn-text-2" data-testid="return-spk-gate">
-              {qc2 ? "Roll tiba di Rancamalang" : "Roll diterima gudang"}: <b className="tabular-nums text-kn-text">{received}/{claimed.length}</b> — QC per roll bisa diisi
-              begitu roll itu {qc2 ? "tiba" : "discan terima"}; SPK ditutup sesudah semua roll diperiksa.
-            </p>
-          )}
-          {rows.length > 0 && (
-            <div className="overflow-x-auto">
-              <table className="data-table" style={{ minWidth: 640 }} data-testid="return-spk-rows">
-                <thead><tr><th>Roll</th><th className="text-right">Qty klaim</th><th className="text-right">Qty aktual</th>
-                  <th className="text-right">Poin</th><th>Grade</th><th>Kondisi</th><th>Petugas</th></tr></thead>
-                <tbody>
-                  {rows.map((r) => (
-                    <tr key={r.key}>
-                      <td className="font-mono text-fs-12 font-semibold">{r.roll}</td>
-                      <td className="text-right tabular-nums">{r.claim != null ? `${formatQty(r.claim)} ${r.unit || ""}` : "—"}</td>
-                      <td className="text-right tabular-nums">{r.actual != null ? `${formatQty(r.actual)} ${r.unit || ""}` : "—"}</td>
-                      <td className="text-right tabular-nums">{r.points != null ? formatQty(r.points) : "—"}</td>
-                      <td className="font-semibold">{r.grade || <span className="font-normal text-kn-text-2">belum</span>}</td>
-                      <td>{r.condition ? COND[r.condition] || r.condition : "—"}</td>
-                      <td className="text-fs-12 text-kn-text-2">{r.by || "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
-      {err && <p className="mt-2 text-fs-12 font-semibold text-kn-danger-text" data-testid="return-spk-error">{err}</p>}
+            )}
+            {claimed.length > 0 && ret.status !== "inspected" && (
+              <p className="text-kn-text-2" data-testid="return-spk-gate">
+                {qc2 ? "Roll tiba di Rancamalang" : "Roll diterima gudang"}: <b className="tabular-nums text-kn-text">{received}/{claimed.length}</b>. QC per roll bisa diisi
+                begitu roll itu {qc2 ? "tiba" : "dipindai terima"}, dan SPK ditutup sesudah semua roll diperiksa.
+              </p>
+            )}
+            {rows.length > 0 && <ResponsiveTable testId="return-spk-rows" columns={KOLOM} rows={rows} rowKey="key" what="roll" />}
+          </>
+        )}
+      </div>
     </Panel>
   );
 }

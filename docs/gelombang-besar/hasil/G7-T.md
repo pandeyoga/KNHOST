@@ -1,5 +1,5 @@
 # G7-T — Tahan mati di tengah transaksi
-Status: **SELESAI DENGAN CATATAN**, putaran 2 (hasil tinjauan). Dasar `e87c7ec2`, cabang `kerja/G7-T`, memuat cabang utama `ba2d4c00`. Jalur uang dan stok; menunggu tinjauan.
+Status: **SELESAI DENGAN CATATAN**, putaran 2 (hasil tinjauan). Dasar `e87c7ec2`, cabang `kerja/G7-T`, memuat cabang utama `bfe41588`. Jalur uang dan stok; menunggu tinjauan.
 ## Yang berubah bagi pengguna
 1. **Server mati di tengah simpan tidak lagi meninggalkan uang/stok separuh** di alur yang disebut di Bukti. Niat ditulis dulu; sesudah 10 menit
    prosesnya diteruskan sendiri (saat server menyala, lalu tiap 10 menit) atau lewat tombol **Lanjutkan**. Hasilnya satu.
@@ -21,16 +21,15 @@ Status: **SELESAI DENGAN CATATAN**, putaran 2 (hasil tinjauan). Dasar `e87c7ec2`
   makloon 19, batal pesanan 20, persetujuan perubahan pesanan 31 dan 26. Semua utuh. Sebelumnya kirim rusak di 7 titik, makloon kirim di 3.
 * **Batal order makloon** (`kill -9`): 19 dari 19 utuh; sebelumnya 15 dari 16 menyisakan cadangan. Saldo gudang sesudah batal pesanan dulu berbeda di 5 dari 20 titik, kini cocok.
 * **Titipan dobel:** pelanjut berhenti dan menyebut nomor kwitansinya. **Terima Hasil dua kali:** 200 dan 409, empat dari empat; tidak ada galat 500.
-  `kill -9` lain: kirim 29, PR ke PO 10, uang muka pemasok 9 dan karyawan 12; contoh kwitansi 11, PR ke makloon 8, makloon kirim 9 dan terima 9.
+  `kill -9` lain: kirim 29, PR ke PO 10, uang muka 9 dan 12; contoh kwitansi 11, PR ke makloon 8, makloon kirim 9 dan terima 9.
 * **Diulang selama gabungan bertahap** (beku, semua titik): surat jalan armada terbit 70, QC retur 35 dan rusak 23, koreksi roll 19, perubahan pesanan 31, PR ke PO 10; titik contoh:
   batal surat jalan 6, kirim 9, terima langsung 8, makloon kirim 9 dan terima 12, PR ke makloon 9, batal order makloon 10, batal pesanan 9, uang retur 9 dan pembalikannya 6.
   Pada gabungan `3dd6250b`: batal pesanan 3, batal order makloon asal PR 3, kirim 2, barang kurang 1. Pada **gabungan terakhir**: batal order makloon 6, kirim 1. Semua utuh, saldo cocok.
 ## Uji
 * Baru: `test_GB_G7T_pegangan.py`, `..._uang_dobel.py`, `..._impor_lokal.py`, `..._saldo_tertinggal.py`; `..._titik_mati.py` mengulang tiap titik dengan cara mati dan beku.
-  Terhadap kode sebelum putaran 2, 14 di antaranya merah; tanpa pencocok saldo, 8 merah.
-* Sebelum gabungan: 362 berkas yang menyentuh kunci, uang, atau stok, 4.141 lulus. Selama gabungan: 2.607 lulus, 1 merah
-  (`test_GRG2_U10_izin_pt`, uji lama, dibetulkan unit gudang) dan 3 merah karena kunci tiruan uji G5-B terbawa ke uji berikutnya (alat ujinya dibetulkan). 
-* **Pohon akhir: 170 lulus, 0 gagal** (uji unit ini kecuali tiga berkas, dan delapan berkas tetangga G1-H, G5-B, G6-B, G7-T3). Penjaga `doc_fence`, `atomic_claim`, `pintu_status`,
+  Terhadap kode sebelum putaran 2, 14 di antaranya merah; tanpa pencocok saldo, 8 merah. Sebelum gabungan: 362 berkas yang menyentuh kunci, uang, atau stok, 4.141 lulus. Selama gabungan: 2.607 lulus, 1 merah
+  (`test_GRG2_U10_izin_pt`, uji lama, dibetulkan unit gudang) dan 3 merah karena kunci tiruan uji G5-B terbawa ke uji berikutnya (alat ujinya dibetulkan).
+* **Pohon akhir: 170 lulus, 0 gagal** (uji unit ini kecuali tiga berkas, dan tujuh berkas tetangga G1-H, G5-B, G6-B, G7-T3; sesudahnya hanya layar dari G7-L8 dan G7-L9 yang masuk). Penjaga `doc_fence`, `atomic_claim`, `pintu_status`,
   `posting_coverage`, `alokasi_pesanan` hijau. Merah hanya bila bersama berkas lain, bukan dari unit ini: `test_DS4_live_stream`, `test_DS5_tanda_eksplisit`, `test_RFID_ABCD`.
 ## Cara kerja pagar (`backend/services/pegangan.py`, dipasang `server.py` dan `db.py` sebelum `penjaga_isian`, supaya diperiksa tepat sebelum tulisan)
 * Detak tiap 30 detik memperpanjang `saga_lock.started_at` atau `niat_transaksi.updated_at` (`saga_lock.sejak` = permintaan pertama). Tiap tulisan selama memegang

@@ -122,10 +122,10 @@ export default function CustomerCreditTab({ customer, currentUser, selectedEntit
       <section className="mb-3" aria-labelledby="customer-credit-effective-title">
         <h4 id="customer-credit-effective-title" className="mb-1.5 text-fs-13 font-bold text-kn-text">Profil kredit yang berlaku</h4>
         {eff.limit_source === "kedaluwarsa" && (
-          <p className="mb-2 flex items-start gap-1.5 rounded-lg border border-kn-divider bg-kn-warning-soft px-3 py-2 text-fs-12 text-kn-warning-text"
+          <p className="mb-2 flex items-start gap-1.5 rounded-lg bg-kn-warning-soft px-3 py-2 text-fs-12 text-kn-warning-text"
             data-testid="customer-credit-expired">
             <AlertTriangle size={14} aria-hidden="true" className="mt-0.5 shrink-0" />
-            Plafon khusus berakhir {formatDate(eff.limit_valid_until)} — sekarang memakai bawaan PT.
+            Plafon khusus berakhir {formatDate(eff.limit_valid_until)}, sekarang memakai bawaan PT.
           </p>
         )}
         {eff.data_lama && (
@@ -159,7 +159,7 @@ export default function CustomerCreditTab({ customer, currentUser, selectedEntit
           </button>
           {pending && (
             <span id="customer-credit-request-why" className="text-fs-12 text-kn-text-2" data-testid="customer-credit-request-why">
-              Masih ada pengajuan yang menunggu keputusan — putuskan atau batalkan dulu.
+              Masih ada pengajuan yang menunggu keputusan. Putuskan atau batalkan dulu.
             </span>
           )}
         </div>
@@ -207,7 +207,7 @@ export default function CustomerCreditTab({ customer, currentUser, selectedEntit
               </button>
               {canApprove && pending.blocked_reason && (
                 <span className="text-fs-12 text-kn-text-2" data-testid="customer-credit-blocked">
-                  Anda yang mengajukan — rekan lain yang memutus (aturan dua orang di PT ini).
+                  Anda yang mengajukan. Rekan lain yang memutus (aturan dua orang di PT ini).
                 </span>
               )}
             </div>

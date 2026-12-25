@@ -78,7 +78,7 @@ export default function ManualIssueList({ user, selectedEntity, warehouses = [],
         <KNSelect data-testid="bkl-tujuan-filter" aria-label="Tujuan" className="field !w-auto min-w-[170px]"
           value={kodeTujuan} options={opsiTujuan} searchable={false} onValueChange={(v) => setKodeTujuan(v || "")} />
       </ListToolbar>
-      <div className="section-card section-pad">
+      <div>
         <ResponsiveTable testId="bkl" rows={daftar.items} columns={KOLOM} loading={daftar.loading} error={daftar.error}
           onRetry={daftar.reload} filtered={Boolean(cari.trim() || status || kodeTujuan)}
           onReset={() => { setCari(""); setStatus(""); setKodeTujuan(""); }}

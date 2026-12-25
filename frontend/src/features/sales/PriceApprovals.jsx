@@ -284,7 +284,6 @@ export default function PriceApprovals({ currentUser = {}, focusDoc = null, onCl
           </div>
         ) : (
         <PriceApprovalForm
-          variant="modal"
           editId={editId}
           form={form}
           setForm={setForm}
