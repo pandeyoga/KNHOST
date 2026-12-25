@@ -15,6 +15,7 @@ from core_utils import now_iso
 from db import db
 from services import price_approval_service as pas
 from services import return_state as st
+from services.book_date import hari_ini
 from services.return_compensation_service import _net_unit_price
 
 QC_UNIT = "yard"
@@ -153,7 +154,7 @@ async def create(ret: Dict[str, Any], items: List[Dict[str, Any]], request, acto
                                fulfillment_city=order.get("fulfillment_city") or "",
                                fulfillment_site_id=order.get("fulfillment_site_id") or "",
                                # Cek UI UAT v3 (S15) — SO asal "ambil sendiri": pengganti dulu gagal (tanggal ambil kosong).
-                               pickup_date=(datetime.now(timezone.utc) + timedelta(days=1)).date().isoformat() if method == "ambil" else "",
+                               pickup_date=(hari_ini() + timedelta(days=1)).isoformat() if method == "ambil" else "",
                                payment_term_code=term,
                                lot_choice="split")   # G1-D — toko wajib satu lot: sisanya menunggu persetujuan toko
     # PLG-T10 (KP-5, Review Focus 2) — pengganti = LANJUTAN pesanan asal: penjaga pesanan tidak memeriksa PT pengelola

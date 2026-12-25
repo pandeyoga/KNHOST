@@ -172,8 +172,8 @@ async def test_pt_lain_tidak_menerima(klien, akun, sesi):
         bus.publish(["sales-orders"], entity_ids=["ent_ksc"], ids=["so_ksc"])
         bus.publish(["deliveries"], entity_ids=["ent_kanda"], ids=["dl_kanda"])    # pembanding: PT sendiri sampai
     evs = _urai((await _stream_sambil(klien, "/api/live", kepala, aksi)).text)
-    assert _jenis(evs) == ["hello", "change", "bye"]
-    assert evs[1]["data"]["ids"] == ["dl_kanda"]
+    assert _jenis(evs) == ["hello", "change", "bye"], [(e.get("event"), e.get("data")) for e in evs]   # isi ikut dicetak: bocor atau hanya telat
+    assert "so_ksc" not in str(evs) and evs[1]["data"]["ids"] == ["dl_kanda"]
 
 
 async def test_replay_last_event_id(klien, kepala_admin):

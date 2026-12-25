@@ -4,7 +4,7 @@ import { Award, Pencil, Send } from "lucide-react";
 import KNDatePicker from "@/components/KNDatePicker";
 import MoneyInput from "@/components/MoneyInput";
 import axios, { API } from "../../services/apiClient";
-import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
+import { formatCurrency, formatDate, formatQty, isMasked } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
 import { can } from "../../config/roles";
 import { askConfirm, askReason } from "../../services/confirmService";
@@ -59,7 +59,7 @@ export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged 
 
   function openQuote(sup) {
     setQuoteFor(sup.supplier_id);
-    setQuoteLines((sup.lines || []).reduce((a, l) => ({ ...a, [l.line_id]: l.price || "" }), {}));
+    setQuoteLines((sup.lines || []).reduce((a, l) => ({ ...a, [l.line_id]: isMasked(l.price) ? "" : l.price || "" }), {}));
     setQuoteMeta({ lead_time_days: sup.lead_time_days || "", valid_until: sup.valid_until || "" });
   }
 

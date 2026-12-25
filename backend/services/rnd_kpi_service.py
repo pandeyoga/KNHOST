@@ -34,6 +34,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from db import db
 from config_divisions import DIVISION_BY_ID
 from services import rnd_gate
+from services.book_date import hari_ini
 from config_registry import default_of
 
 COLL = "md_samples"
@@ -115,7 +116,7 @@ def normalize_period(period: str = "") -> str:
 
 def period_start(period: str = "all", today: Optional[date] = None) -> Optional[date]:
     """Tanggal awal periode (None = semua waktu)."""
-    today = today or date.today()
+    today = today or hari_ini()
     p = normalize_period(period)
     if p == "month":
         return today.replace(day=1)
@@ -147,7 +148,7 @@ def days_late(rd: Dict[str, Any], today: Optional[date] = None) -> int:
     due = _as_date(rd.get("due_date"))
     if not due:
         return 0
-    today = today or date.today()
+    today = today or hari_ini()
     return max((today - due).days, 0)
 
 
@@ -302,7 +303,7 @@ async def designer_kpi(query: Optional[Dict[str, Any]] = None, *, period: str = 
     disaring ke divisi itu (peringkat tetap peringkat GLOBAL agar tetap bermakna).
     """
     per = normalize_period(period)
-    today = date.today()
+    today = hari_ini()
     start = period_start(per, today)
     w = await weights(entity_id)
     admin_days = int(w["escalate_admin_days"])
@@ -490,7 +491,7 @@ async def my_rounds(query: Optional[Dict[str, Any]] = None, *, name: str,
     key = _norm(name)
     if not key:
         return []
-    today = date.today()
+    today = hari_ini()
     start = period_start(normalize_period(period), today)
     rows = await db[COLL].find(dict(query or {}), {
         "_id": 0, "id": 1, "number": 1, "title": 1, "sample_types": 1, "sample_type": 1,
@@ -586,7 +587,7 @@ def _month_label(key: str) -> str:
 
 def _last_months(n: int, today: Optional[date] = None) -> List[str]:
     """Daftar kunci bulan (YYYY-MM) dari n bulan lalu s.d. bulan berjalan (urut naik)."""
-    today = today or date.today()
+    today = today or hari_ini()
     y, m, keys = today.year, today.month, []
     for _ in range(max(1, n)):
         keys.append(f"{y:04d}-{m:02d}")
@@ -604,7 +605,7 @@ async def designer_kpi_trend(query: Optional[Dict[str, Any]] = None, *, months: 
     if metric in ("design", "design_score"):
         return await design_score_trend(query, months=months)
     metric = "avg_score" if metric in ("avg_score", "score") else "grade"
-    today = date.today()
+    today = hari_ini()
     keys = _last_months(months, today)
     keyset = set(keys)
     w = await weights(entity_id)
@@ -736,7 +737,7 @@ async def _design_month_buckets(query: Optional[Dict[str, Any]], keyset: set) ->
 
 async def design_score_trend(query: Optional[Dict[str, Any]] = None, *, months: int = 6) -> Dict[str, Any]:
     """Tren rata-rata nilai versi desain (0–2) per desainer per bulan untuk grafik."""
-    keys = _last_months(months, date.today())
+    keys = _last_months(months, hari_ini())
     buckets = await _design_month_buckets(query, set(keys))
     designers: set = set()
     for mk in keys:

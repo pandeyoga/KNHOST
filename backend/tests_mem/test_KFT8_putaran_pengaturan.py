@@ -50,9 +50,6 @@ KUNCI = [e["key"] for e in registry.all_entries()]
 #: "Di luar lingkup"): {kunci: (kode gagal yang diketahui, alasan "<ID> — …")}. Kasusnya `xfail` HANYA bila gagal dengan
 #: kode itu saja; kode lain tetap merah, dan begitu pemiliknya memperbaiki (kasus lulus) tes merah sampai butir dicabut.
 TEMUAN = {
-    "allocation.allow_intercompany": ("P8", (
-        "KF-04 — P8: pembaca lama (get_effective_settings) tidak menerapkan penimpa wajib_transfer_antar_pt; nilai PT "
-        "true tetap terbaca padahal value_of = false (hanya get_allocation_policy yang menerapkannya sendiri)")),
     "returns.grade_price_factors": ("P2", (
         "KF-04 — P2: pembaca lama (get_effective_settings) menggabung tabel PT dengan tabel grup (deep-merge); "
         "pasangan yang tidak ada di tabel PT tetap terbaca dari grup, value_of benar")),

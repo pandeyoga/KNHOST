@@ -63,9 +63,8 @@ async def demand_rows(entity_ids: List[str], line_q: Dict[str, Any], horizon_wee
     if not agg:
         return []
     pids = [a["_id"] for a in agg]
-    avail = {b["_id"]: b["v"] async for b in db.inventory_balances.aggregate([
-        {"$match": {"owner_entity_id": {"$in": entity_ids}, "product_id": {"$in": pids}}},
-        {"$group": {"_id": "$product_id", "v": {"$sum": "$available_qty"}}}])}
+    from services import stock_availability as _sa   # G2-D — Tersedia yang sama dengan layar stok
+    avail = await _sa.available_by_product(idx=await _sa.available_index(pids, entity_ids))
     incoming, sup = await _incoming(entity_ids), await _first_supplier(pids)
     rows = []
     for a in agg:

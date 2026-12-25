@@ -258,8 +258,7 @@ async def _context(grn: Dict[str, Any]) -> Dict[str, Any]:
         items = []
     prof = await db.supplier_dn_profiles.find_one({"entity_id": grn["entity_id"], "partner_id": grn["partner_id"]},
                                                   {"_id": 0}) or {}
-    ent = (await db.entities.find_one({"id": grn["entity_id"]}, {"_id": 0}) or
-           await db.business_entities.find_one({"id": grn["entity_id"]}, {"_id": 0}) or {})
+    ent = await db.business_entities.find_one({"id": grn["entity_id"]}, {"_id": 0}) or {}
     return {"pos": docs, "tasks": tasks, "items": items, "profile": prof, "entity": ent}
 
 

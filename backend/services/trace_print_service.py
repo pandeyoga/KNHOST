@@ -3,6 +3,7 @@ from typing import Any, Dict, List, Optional
 
 from core_utils import now_iso
 from services import doc_refs_service as refs
+from services import nama_pemasok
 from services import pdf_service as svc
 from services.pdf_engine import fmt_rp, render_html, render_pdf
 from services.pdf_resolvers import fmt_date
@@ -73,6 +74,8 @@ async def render_trace(doc_type: str, doc_id: str, depth: Optional[int], printed
     """PK-17 — `viewer_perms` = izin peran pencetak (`None` = sistem): nominal disaring seperti layar jejak. G1-E —
     `pembaca` = akun pencetak: simpul di luar cakupan pemiliknya terkunci."""
     doc = await build_trace_doc(doc_type, doc_id, depth, printed_by, viewer_perms, pembaca)
+    if nama_pemasok.tersembunyi(viewer_perms):   # sama dengan layarnya (judul simpul sudah diganti `redact_node`)
+        doc = nama_pemasok.samarkan(doc, await nama_pemasok.pola())
     cfg = await svc.get_template_cfg(svc.DEFAULT_CODE)
     branding = await svc.get_branding(doc.pop("entity_id") or None)
     html = render_html(cfg, branding, doc)

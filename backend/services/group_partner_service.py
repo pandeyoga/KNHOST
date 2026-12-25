@@ -89,11 +89,11 @@ async def _all_entities() -> List[Dict[str, Any]]:
 
 
 async def _next_supplier_code(taken: set) -> str:
-    """KN-D15 — SATU generator kode supplier (atomik, sama dengan routers/suppliers.py);
+    """KN-D15 — SATU generator kode supplier (`supplier_service.kode_pemasok_baru`);
     dulu dua aturan berbeda dan versi router tidak memfilter pola `SUP-` → kode kembar."""
-    from core_utils import next_doc_number
+    from services.supplier_service import kode_pemasok_baru
     while True:
-        code = await next_doc_number("suppliers", "code", "SUP-", scheme="shared")
+        code = await kode_pemasok_baru()
         if code not in taken:
             taken.add(code)
             return code

@@ -117,8 +117,9 @@ async def create_blanket(payload, actor: Dict[str, Any]) -> Dict[str, Any]:
         cap = round(sum(i["contract_qty"] * i["contract_price"] for i in items), 2)
 
     # PB-01 — syarat komersial kontrak: termin (kode payload → supplier), PPN, harga incl/excl.
-    from services.supplier_service import resolve_payment_term
+    from services.supplier_service import resolve_payment_term, tolak_termin_nonaktif
     term_code = (payload.payment_term_code or "").strip().upper()
+    await tolak_termin_nonaktif(term_code, entity_id)
     if not term_code and sid:
         sup = await db.suppliers.find_one({"id": sid}, {"_id": 0, "payment_term_code": 1})
         term_code = str((sup or {}).get("payment_term_code") or "").upper()

@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ShoppingCart } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
-import { formatCurrency, formatDateShort, formatQty } from "../../utils/formatters";
+import { formatCurrency, formatDateShort, formatQty, isMasked, sumMoney } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
 import { LIFECYCLE_LABEL } from "../../utils/lifecycle";
 import usePagedRows from "../../hooks/usePagedRows";
@@ -67,7 +67,7 @@ export default function ReorderSuggestions({ selectedEntity = "all" }) {
 
   const diminta = (r) => Array.isArray(r.existing_prs) && r.existing_prs.length > 0;
   const terpilih = useMemo(() => rows.filter((r) => checked[r.product_id]), [rows, checked]);
-  const nilai = terpilih.reduce((s, r) => s + (Number(editQty[r.product_id]) || 0) * (r.est_price || 0), 0);
+  const nilai = sumMoney(terpilih.map((r) => (isMasked(r.est_price) ? r.est_price : (Number(editQty[r.product_id]) || 0) * (r.est_price || 0))));
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
     return rows.filter((r) => (saring === "belum" ? !diminta(r) : saring === "pilih" ? checked[r.product_id] : true)
@@ -86,7 +86,8 @@ export default function ReorderSuggestions({ selectedEntity = "all" }) {
       const pemasok = [...new Set(terpilih.map((r) => r.preferred_supplier_id).filter(Boolean))];
       const res = await axios.post(`${API}/purchase-requisitions`, {
         items: terpilih.map((r) => ({
-          product_id: r.product_id, quantity: Number(editQty[r.product_id]) || r.suggested_qty, unit: r.unit, est_price: r.est_price,
+          product_id: r.product_id, quantity: Number(editQty[r.product_id]) || r.suggested_qty, unit: r.unit,
+          est_price: isMasked(r.est_price) ? 0 : r.est_price,   // harga tersamar tidak dikirim balik: server mengisinya sendiri
         })),
         warehouse_id: warehouseId,
         entity_id: selectedEntity && selectedEntity !== "all" ? selectedEntity : "",
