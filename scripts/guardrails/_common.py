@@ -136,13 +136,10 @@ class DbSnapshot:
         changed = 0
         for c, docs in self.data.items():
             try:
-                now = self.db[c].count_documents({})
-                if now == len(docs):
-                    # cek cepat: apakah isinya identik? (bandingkan himpunan _id)
-                    ids_now = {d["_id"] for d in self.db[c].find({}, {"_id": 1})}
-                    if ids_now == {d["_id"] for d in docs}:
-                        # jumlah & _id sama — tetap restore isi karena field bisa berubah
-                        pass
+                # Isinya masih sama → jangan disentuh. Dulu koleksi yang tidak berubah pun dikosongkan lalu diisi lagi, jadi
+                # penjaga yang mati di antaranya (atau salah alamat DB) bisa menghilangkan data yang tidak ia ubah sama sekali.
+                if list(self.db[c].find({})) == docs:
+                    continue
                 self.db[c].delete_many({})
                 if docs:
                     self.db[c].insert_many(docs, ordered=False)
@@ -150,7 +147,7 @@ class DbSnapshot:
             except Exception as ex:  # noqa: BLE001
                 print(f"{R}  [snapshot] gagal memulihkan '{c}': {ex}{X}")
         if self.verbose:
-            print(f"{G}  [snapshot] {changed} koleksi dipulihkan ke keadaan sebelum uji "
+            print(f"{G}  [snapshot] {changed} koleksi yang berubah dipulihkan ke keadaan sebelum uji "
                   f"— nol residu.{X}")
 
 

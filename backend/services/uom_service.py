@@ -71,6 +71,8 @@ CANONICAL_LENGTH_FACTORS: Dict[str, float] = {
     "cm": 0.01, "centimeter": 0.01,
     "inch": 0.0254, "in": 0.0254,
 }
+#: Satu-satunya tempat faktor yard di server (SSOT-20); pemakai lain mengimpor ini, tidak menulis angkanya sendiri.
+METER_PER_YARD: float = CANONICAL_LENGTH_FACTORS["yard"]
 
 
 def _norm(u: Optional[str]) -> str:

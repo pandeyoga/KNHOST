@@ -131,7 +131,7 @@ async def _transition(req_id: str, allowed_from: str, to: str, note: str, actor:
     req.update(upd)
     if req.get("requested_by_id"):
         await create_notification(
-            notif_type="color_use_decided", severity="success" if to == "approved" else "warning", link="?view=color-library",
+            notif_type="color_use_decided", severity="info" if to == "approved" else "warning", link="?view=color-library",
             title=f"Izin warna {color['code']} {STATUS_LABEL[to].lower()}",
             body=f"Izin memakai {color['code']} · {color['name']} untuk {_target_label(req['target_customer_id'], req['target_customer_name'])} "
                  f"{STATUS_LABEL[to].lower()} oleh {upd['decided_by']}" + (f": {upd['decision_note']}" if upd["decision_note"] else ""),

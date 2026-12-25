@@ -148,11 +148,12 @@ class CocokIn(BaseModel):
 async def daftar_pencocokan(request: Request, tampil: str = Query("belum", description="belum | cocok")) -> Dict[str, Any]:
     """G5-B (S16) — tab "Cocokkan Warna": nama warna di barang yang belum punya padanan di pustaka, beserta sarannya.
     G5-D — dengan `page`: satu halaman (cari lewat `q`); tanpa `page` semua baris seperti dulu."""
-    await require_permission(request, "color", "view")
+    actor = await require_permission(request, "color", "view")
     from pagination import envelope, get_page_params
     from services import warna_varian
+    from services.field_visibility import hidden_for_user
     page, page_size, q, _ = get_page_params(request)
-    isi = await warna_varian.pencocokan(tampil, q)
+    isi = await warna_varian.pencocokan(tampil, q, await hidden_for_user(actor))
     if "page" not in request.query_params:
         return isi
     rows = isi["items"]

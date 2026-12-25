@@ -19,13 +19,13 @@ async def list_wac(request: Request, entity_id: Optional[str] = Query(None), kat
                    ringkas: bool = False, segar: bool = False, batas_rendah: float = 15.0) -> Any:
     """WAC + margin produk aktif. entity_id opsional (cost per entitas). G5-D — dengan `page`: satu halaman (cari `q`, `kategori`,
     `masalah` = rendah | tanpa); `ringkas=1`: angka kartu saja. Tanpa keduanya: semua barang sebagai larik (bentuk lama)."""
-    await require_permission(request, "costing", "view")
+    actor = await require_permission(request, "costing", "view")
     if ringkas:
         r = await costing_service.ringkasan_wac(entity_id, batas_rendah, segar)
         return {**r, "rendah": len(r["rendah"]), "tanpa": len(r["tanpa"])}
     if "page" in request.query_params:
         page, page_size, q, _ = get_page_params(request)
-        rows, total = await costing_service.wac_halaman(page, page_size, q, kategori, masalah, entity_id, batas_rendah)
+        rows, total = await costing_service.wac_halaman(actor, page, page_size, q, kategori, masalah, entity_id, batas_rendah)
         return envelope(rows, total, page, page_size)
     return await costing_service.wac_all(entity_id=entity_id)
 

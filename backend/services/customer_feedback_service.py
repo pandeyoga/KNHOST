@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 
 from db import db
 from core_utils import new_id, now_iso, safe_doc, timeline_entry
+from services.book_date import tanggal_buku
 
 COLL = "customer_feedbacks"
 CATEGORIES = ["kualitas", "pengiriman", "layanan", "harga", "dokumen", "lainnya"]
@@ -143,7 +144,7 @@ async def update_feedback(fb_id: str, payload: Dict[str, Any], actor: Dict[str, 
 
 async def summary(scope: Dict[str, Any]) -> Dict[str, Any]:
     rows = await db[COLL].find(dict(scope or {}), {"_id": 0, "status": 1, "severity": 1, "due_date": 1}).to_list(5000)
-    today = now_iso()[:10]
+    today = tanggal_buku()
     return {
         "total": len(rows),
         "open": sum(1 for r in rows if r["status"] in ("open", "in_progress")),

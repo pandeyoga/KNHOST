@@ -190,6 +190,12 @@ class UserResetPasswordBody(BaseModel):
     new_password: str
 
 
+class GantiSandiBody(BaseModel):
+    """G2-C (D9) — ganti sandi akun sendiri."""
+    current_password: str
+    new_password: str
+
+
 class RoleReclassifyBody(BaseModel):
     """Terapkan peran USULAN dari layar "Cek Kenyataan Peran" (utang migrasi (ii) E-8).
 

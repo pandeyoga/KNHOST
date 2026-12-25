@@ -59,7 +59,8 @@ const kolomInbox = (semua) => [
   { key: "ket", header: "Pihak dan alasan", mobile: "subtitle", lebar: semua ? 240 : 220, render: keterangan },
   { key: "amount", header: "Nilai", align: "right", mobile: "amount",
     render: (it) => (it.amount == null ? null
-      : <>{formatCurrency(it.amount)}{HARGA_SATUAN.has(it.kind) && <span className="text-fs-12 text-kn-text-2"> /satuan</span>}</>) },
+      : <>{formatCurrency(it.amount)}{HARGA_SATUAN.has(it.kind) && <span className="text-fs-12 text-kn-text-2"> /satuan</span>}
+        {it.amountNote && <span className="block text-fs-12 text-kn-text-2">{it.amountNote}</span>}</>) },
   // Pengaju dan pemutus tampil saat satu jenis dipilih dan di jendela putusannya; di "Semua" tempatnya untuk jenis dan alasan.
   !semua && { key: "requester", header: "Pengaju", priority: 1, lebar: 120, render: (it) => actorLabel(it.requester) },
   !semua && { key: "butuh", header: "Pemutus", priority: 2, lebar: 110, render: (it) => butuhLabel(it) },

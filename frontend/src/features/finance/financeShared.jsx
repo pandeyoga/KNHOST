@@ -3,7 +3,7 @@
  * (Arus Kas, Profitabilitas, Proyeksi Kas, Anggaran, Control Tower).
  * Konsisten dgn gaya existing (section-card, #6B219A, recharts, formatCurrency).
  */
-import { formatCurrency, formatCompactIDR, formatPct, todayWib } from "../../utils/formatters";
+import { formatCurrency, formatCompactIDR, formatPct, isMasked, todayWib } from "../../utils/formatters";
 import { ChevronRight } from "lucide-react";
 import { isZeroMetric } from "../../components/ListPageParts";
 
@@ -35,7 +35,7 @@ export const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "A
 
 // UAT 24 Okt (audit UI tahap 2) — G1-14: sumbu/ringkas & persen keuangan dulu "150.0 jt", "1.4 M", "32.4%".
 // Kini satu sumber id-ID (utils/formatters G0-14): "150 jt", "1,4 M", "32,4%".
-export const compactIDR = (v) => formatCompactIDR(Number(v || 0));
+export const compactIDR = (v) => formatCompactIDR(isMasked(v) ? v : Number(v || 0));
 
 export const entityParam = (se) => (se && se !== "all" ? { entity_id: se } : {});
 export const fmtPct = (v, d = 1) => (v == null ? "—" : formatPct(Number(v), d));

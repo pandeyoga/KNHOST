@@ -8,6 +8,7 @@ from typing import Any, Dict, List
 from fastapi import APIRouter, HTTPException, Request
 from pymongo import ReturnDocument
 from db import db
+from services import pintu_status
 from dependencies import require_permission, current_user, audit
 from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope, guard_doc
 from pagination import halaman_berstatus, is_paged
@@ -222,13 +223,12 @@ async def _do_submit(voucher_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
         raise HTTPException(status_code=404, detail="Biaya masuk tidak ditemukan")
     if v.get("status") != "draft":
         raise HTTPException(status_code=409, detail="Biaya masuk ini sudah dikirim atau selesai, jadi tidak bisa dikirim lagi.")
-    updated = await db.landed_cost_vouchers.find_one_and_update(
-        {"id": voucher_id},
+    updated = await pintu_status.ambil(
+        "landed_cost_vouchers", {"id": voucher_id},
         {"$set": {"status": "pending_approval", "approval_status": "pending", "updated_at": now_iso()},
          "$push": {"timeline": timeline_entry(
              "submitted_for_approval", "Dikirim untuk disetujui", actor.get("name", ""),
-             "Harga pokok roll berubah sesudah disetujui")}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+             "Harga pokok roll berubah sesudah disetujui")}}, hanya_dari="draft")
     await audit(actor["name"], "landed_cost_submitted", "landed_cost", voucher_id,
                 {"voucher_number": v.get("voucher_number"), "to": "pending_approval"})
     return _hydrate(safe_doc(updated))
@@ -329,13 +329,13 @@ async def reject_landed_cost(voucher_id: str, payload: LandedCostDecision, reque
     from services import approval_policy_service as _aps   # KP-T4 (PR-05) — izin `landed_cost.reject` + Aturan
     await _aps.assert_can_decide("landed_cost", v.get("entity_id"), float(v.get("total_cost") or 0), actor,
                                  action="reject")
-    updated = await db.landed_cost_vouchers.find_one_and_update(
-        {"id": voucher_id},
+    updated = await pintu_status.ambil(
+        "landed_cost_vouchers", {"id": voucher_id},
         {"$set": {"status": "cancelled", "approval_status": "rejected",
                   "rejected_by": actor["name"], "rejection_reason": payload.notes,
                   "rejected_at": now_iso(), "updated_at": now_iso()},
          "$push": {"timeline": timeline_entry("rejected", "Biaya masuk ditolak", actor["name"], payload.notes or "")}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+        hanya_dari="pending_approval")
     await audit(actor["name"], "landed_cost_rejected", "landed_cost", voucher_id,
                 {"voucher_number": v.get("voucher_number"), "reason": payload.notes})
     return _hydrate(safe_doc(updated))
@@ -427,12 +427,12 @@ async def cancel_landed_cost(voucher_id: str, payload: LandedCostDecision, reque
     if v.get("status") not in ("draft", "pending_approval"):
         raise HTTPException(status_code=409,
                             detail="Biaya masuk ini sudah dibebankan ke harga pokok roll, jadi tidak bisa dibatalkan.")
-    updated = await db.landed_cost_vouchers.find_one_and_update(
-        {"id": voucher_id},
+    updated = await pintu_status.ambil(
+        "landed_cost_vouchers", {"id": voucher_id},
         {"$set": {"status": "cancelled", "cancelled_by": actor["name"],
                   "cancel_reason": payload.notes, "cancelled_at": now_iso(), "updated_at": now_iso()},
          "$push": {"timeline": timeline_entry("cancelled", "Biaya masuk dibatalkan", actor["name"], payload.notes or "")}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+        hanya_dari=v["status"])
     await audit(actor["name"], "landed_cost_cancelled", "landed_cost", voucher_id,
                 {"voucher_number": v.get("voucher_number")})
     return _hydrate(safe_doc(updated))

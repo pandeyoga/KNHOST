@@ -16,8 +16,9 @@ from db import db
 from services import gl_service as gl
 from services.adaptasi_service import penyesuaian_tanpa_jurnal
 from services.roll_service import rebuild_balance
+from services.uom_service import METER_PER_YARD
 
-YARD_TO_METER = 0.9144
+YARD_TO_METER = METER_PER_YARD
 
 
 def _ago(sec: int) -> str:

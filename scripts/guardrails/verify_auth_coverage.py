@@ -49,6 +49,15 @@ dituduh palsu. Hanya bentuk panggilan persis itu yang diterima: `core.device_fro
 perangkat saja) atau alias lain tetap MERAH (`--self-test`).
 Ulasan akhir data seketika: pengenalan itu dibatasi ke berkas `routers/handheld.py` — router lain yang
 kebetulan memberi alias `core` pada modul lain tetap MERAH (`--self-test`).
+
+CATATAN 2026-12-25 (G2-D — pembantu di modul lain ditelusuri SATU tingkat)
+--------------------------------------------------------------------------
+Tujuh rute dituduh palsu karena izinnya diperiksa di pembantu yang diimpor (`_ai_user`, `_do_transition`), di fungsi rute
+lain pada berkas yang sama (`get_result`), atau lewat kunci perangkat (`core.device_from`). Kini panggilan yang MEMBAWA
+`request` diikuti ke isi fungsinya: fungsi di berkas yang sama, atau yang diimpor (`from m import f`, `m.f`). Yang sah hanya
+fungsi yang ISINYA SENDIRI menegakkan auth: enforcer di atas, pembantu ber-auth di modul itu, atau menolak 401 sendiri.
+Pembantu yang meneruskan lagi ke modul ketiga, yang tidak menerima `request`, atau yang panggilannya ditelan try/except
+tetap MERAH (`--self-test`). Tidak ada daftar nama yang dikecualikan.
 """
 import os
 import re
@@ -191,10 +200,73 @@ def _auth_helpers(blocks, fname=""):
     return auth
 
 
-def scan_source(fname, lines, g):
-    """Nilai SATU sumber router. Dipisah dari main() supaya bisa diuji-merah."""
+TOLAK_401 = re.compile(r"\braise\s+[\w.]+\(\s*(?:status_code\s*=\s*)?401\b")
+IMPOR = re.compile(r"^[ \t]*from\s+([\w.]+)\s+import\s+(\([^)]*\)|[^\n#]+)", re.M)
+
+
+def baca_modul(nama):
+    """Isi modul backend bernama titik (`services.handheld_core`), atau None bila bukan modul repo ini."""
+    fp = BACKEND.joinpath(*nama.split(".")).with_suffix(".py")
+    return fp.read_text() if fp.is_file() else None
+
+
+def _impor(text):
+    """{nama di berkas: (modul, nama asli)} dari semua `from … import …`, termasuk yang di dalam fungsi."""
+    out = {}
+    for m in IMPOR.finditer(text):
+        for bagian in m.group(2).strip("()").split(","):
+            kata = bagian.split("#")[0].split()
+            if kata:
+                out[kata[-1]] = (m.group(1), kata[0])
+    return out
+
+
+def _isi_ber_auth(blocks, nama, fname=""):
+    """Fungsi `nama` di modul ini menegakkan auth di isinya sendiri (langsung atau lewat pembantu `_x` modul itu)?"""
+    pembantu = _auth_helpers(blocks, fname)
+    for n, _, body in blocks:
+        text = "\n".join(body)
+        if n == nama and (_direct_enforced(text, body, fname) or TOLAK_401.search(text)
+                          or any(re.search(r"(?<![\w.])" + h + r"\s*\(", text) for h in pembantu - {nama})):
+            return True
+    return False
+
+
+def _argumen(text, awal):
+    """Isi kurung panggilan yang dibuka tepat sebelum `awal` (kurung bersarang ikut)."""
+    dalam = 1
+    for i in range(awal, len(text)):
+        dalam += {"(": 1, ")": -1}.get(text[i], 0)
+        if not dalam:
+            return text[awal:i]
+    return ""
+
+
+def _lewat_pembantu(text, body, blocks, impor, modul, fname=""):
+    """Panggilan ber-`request` di badan rute yang fungsinya menegakkan auth (satu tingkat, lihat catatan G2-D)."""
+    for m in re.finditer(r"(?<![\w.])((?:(\w+)\.)?(\w+))\(", text):
+        (utuh, alias, nama), arg = m.groups(), _argumen(text, m.end())
+        if re.search(r"\bdef\s+$", text[:m.start()]) or not re.search(r"\brequest\b(?!\s*:)", arg) or swallowed(body, utuh):
+            continue
+        if alias:
+            asal = impor.get(alias)
+            isi = modul(".".join(asal)) if asal else None
+        elif nama in impor:
+            isi, nama = modul(impor[nama][0]), impor[nama][1]
+        else:
+            if _isi_ber_auth(blocks, nama, fname):
+                return True
+            continue
+        if isi and _isi_ber_auth(list(_blocks(isi.splitlines())), nama):
+            return True
+    return False
+
+
+def scan_source(fname, lines, g, modul=baca_modul):
+    """Nilai SATU sumber router. Dipisah dari main() supaya bisa diuji-merah (`modul` = pembaca isi modul lain)."""
     blocks = list(_blocks(lines))
     helpers = _auth_helpers(blocks, fname)
+    impor = _impor("\n".join(lines))
     decs = [(i, m.group(1).upper(), m.group(2)) for i, ln in enumerate(lines)
             for m in [DEC_RE.search(ln)] if m]
     for idx, (i, method, path) in enumerate(decs):
@@ -208,6 +280,8 @@ def scan_source(fname, lines, g):
         if _direct_enforced(text, body, fname):
             continue
         if any((h + "(") in text for h in helpers):  # delegasi ke helper auth
+            continue
+        if _lewat_pembantu(text, body, blocks, impor, modul, fname):
             continue
         soft_hit = [s for s in SOFT if (s + "(") in text]
         if soft_hit:
@@ -223,8 +297,41 @@ def scan_source(fname, lines, g):
 def _case(src, fname="fake.py"):
     g = Guard("INV-AUTH-01", "self-test")
     g.violations, g.checks = [], 0
-    scan_source(fname, src.strip("\n").splitlines(), g)
+    scan_source(fname, src.strip("\n").splitlines(), g, MODUL_UJI.get)
     return len(g.violations)
+
+
+#: Modul tiruan untuk kasus "pembantu di modul lain".
+MODUL_UJI = {
+    "routers.lain": '''
+async def _izin(request):
+    return await require_permission(request, "design", "manage")
+
+async def _pakai(gid, request):
+    actor = await _izin(request)
+    return actor
+
+async def _tanpa(gid, request):
+    return await db.x.find_one({"id": gid})
+
+async def _dua_tingkat(gid, request):
+    return await jauh.periksa(request)
+''',
+    "services.perangkat": '''
+async def device_from(request):
+    key = request.headers.get("X-Device-Key")
+    if not key:
+        raise err(401, "DEVICE_KEY_REQUIRED", "wajib")
+    return key
+
+async def config(request):
+    return {}
+''',
+    "services.jauh": '''
+async def periksa(request):
+    return await current_user(request)
+''',
+}
 
 
 def self_test():
@@ -310,6 +417,76 @@ async def bukan_handheld(request: Request):
 async def bukan_handheld_batch(payload: BatchIn, request: Request):
     return await sync.submit(await core.kind_context(request, payload.kind), payload)
 ''', 2, "lain.py"),
+        ("pembantu ber-auth yang diimpor → hijau", '''
+from routers.lain import _pakai
+
+@router.post("/d/{gid}/submit")
+async def submit(gid: str, request: Request):
+    return await _pakai(gid, request)
+''', 0),
+        ("pembantu yang diimpor TIDAK menegakkan auth → MERAH", '''
+from routers.lain import _tanpa
+
+@router.post("/d/{gid}/bocor")
+async def bocor2(gid: str, request: Request):
+    return await _tanpa(gid, request)
+''', 1),
+        ("pembantu yang meneruskan ke modul ketiga → MERAH (satu tingkat saja)", '''
+from routers.lain import _dua_tingkat
+
+@router.post("/d/{gid}/dua")
+async def dua(gid: str, request: Request):
+    return await _dua_tingkat(gid, request)
+''', 1),
+        ("pembantu ber-auth ditelan try/except → MERAH", '''
+from routers.lain import _pakai
+
+@router.post("/d/{gid}/telan")
+async def telan(gid: str, request: Request):
+    try:
+        await _pakai(gid, request)
+    except Exception:
+        pass
+    return {}
+''', 1),
+        ("kunci perangkat ditolak 401 di layanannya → hijau", '''
+from services import perangkat as pr
+
+@router.get("/device/config")
+async def cfg(request: Request):
+    return await pr.device_from(request)
+''', 0),
+        ("layanan lain di modul yang sama tanpa auth → MERAH", '''
+from services import perangkat as pr
+
+@router.get("/device/lain")
+async def cfg2(request: Request):
+    return await pr.config(request)
+''', 1),
+        ("memakai fungsi rute lain yang ber-auth → hijau", '''
+@router.get("/hasil/{rid}")
+async def get_result(rid: str, request: Request):
+    await require_permission(request, "ai", "view")
+    return {}
+
+@router.get("/hasil/{rid}/export")
+async def export_result(rid: str, request: Request):
+    return await get_result(rid.strip(), request)
+''', 0),
+        ("nama sama milik objek lain, atau tanpa `request` → MERAH", '''
+@router.get("/hasil/{rid}")
+async def get_result(rid: str, request: Request):
+    await require_permission(request, "ai", "view")
+    return {}
+
+@router.get("/a/{rid}")
+async def a(rid: str, request: Request):
+    return await mesin.get_result(rid, request)
+
+@router.get("/b/{rid}")
+async def b(rid: str):
+    return await get_result(rid)
+''', 2),
     ]
     gagal = 0
     print(f"{B}== SELF-TEST INV-AUTH-01 (penjaga auth harus bisa MEMERAH) =={X}")

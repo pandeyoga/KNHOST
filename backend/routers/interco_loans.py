@@ -1,7 +1,8 @@
 """FASE E-7 (E7f) — router **PINJAMAN UANG ANTAR-PT** (`/api/interco/loans`).
 
-Izin memakai modul `interco` yang sudah ada (sisi UANG antar-PT = admin/manajer):
-  * `interco.view`     — melihat daftar & detail
+Pinjaman = UANG antar-PT: semua pintunya menuntut `interco_finance.view` (sama dengan saldo dan pelunasan antar-PT), dan
+yang menulis juga menuntut aksi modul `interco`:
+  * `interco_finance.view` — melihat daftar & detail
   * `interco.create`   — membuat draf pinjaman
   * `interco.approve`  — mencairkan (ambang `antar_entitas.approval_threshold_rupiah`)
   * `interco.settle`   — mencatat angsuran
@@ -22,13 +23,19 @@ from services import interco_money_service as money
 router = APIRouter(prefix="/api")
 
 
+async def _wajib(request: Request, aksi: str = "") -> Dict[str, Any]:
+    """Pemegang izin uang antar-PT; `aksi` = izin tulis modul `interco` yang juga dibutuhkan."""
+    pelaku = await require_permission(request, "interco_finance", "view")
+    return await require_permission(request, "interco", aksi) if aksi else pelaku
+
+
 def _fail(exc: Exception) -> HTTPException:
     return HTTPException(status_code=400, detail=str(exc))
 
 
 @router.get("/interco/loans/meta")
 async def loans_meta(request: Request) -> Dict[str, Any]:
-    await require_permission(request, "interco", "view")
+    await require_permission(request, "interco_finance", "view")
     return {"statuses": [{"id": k, "label": v} for k, v in svc.STATUS_LABEL.items()],
             "open_statuses": list(svc.OPEN_STATUSES),
             # PK-25 — jenis dokumen kembar (pinjaman · titipan salah transfer dari kasus keuangan)
@@ -38,7 +45,7 @@ async def loans_meta(request: Request) -> Dict[str, Any]:
 @router.get("/interco/loans")
 async def list_loans(request: Request, status: Optional[str] = Query(None),
                      entity_id: Optional[str] = Query(None)) -> Dict[str, Any]:
-    await require_permission(request, "interco", "view")
+    await require_permission(request, "interco_finance", "view")
     ctx = await entity_ctx(request)
     q: Dict[str, Any] = {}
     if status:
@@ -50,7 +57,7 @@ async def list_loans(request: Request, status: Optional[str] = Query(None),
 
 @router.post("/interco/loans")
 async def create_loan(payload: IntercoLoanCreate, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "interco", "create")
+    actor = await _wajib(request, "create")
     ctx = await entity_ctx(request)
     if payload.lender_entity_id not in ctx.allowed_entity_ids and \
             payload.borrower_entity_id not in ctx.allowed_entity_ids:
@@ -71,7 +78,7 @@ async def create_loan(payload: IntercoLoanCreate, request: Request) -> Dict[str,
 
 @router.get("/interco/loans/{loan_id}")
 async def get_loan(loan_id: str, request: Request) -> Dict[str, Any]:
-    await require_permission(request, "interco", "view")
+    await require_permission(request, "interco_finance", "view")
     return await _guard_loan(loan_id, request)
 
 
@@ -89,7 +96,7 @@ async def _guard_loan(loan_id: str, request: Request) -> Dict[str, Any]:
 
 @router.post("/interco/loans/{loan_id}/disburse")
 async def disburse_loan(loan_id: str, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "interco", "approve")
+    actor = await _wajib(request, "approve")
     await _guard_loan(loan_id, request)
     try:
         res = await svc.disburse(loan_id, actor)
@@ -102,7 +109,7 @@ async def disburse_loan(loan_id: str, request: Request) -> Dict[str, Any]:
 
 @router.post("/interco/loans/{loan_id}/repay")
 async def repay_loan(loan_id: str, payload: IntercoLoanRepay, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "interco", "settle")
+    actor = await _wajib(request, "settle")
     await _guard_loan(loan_id, request)
     try:
         res = await svc.repay(loan_id, actor, float(payload.amount or 0), payload.note)
@@ -117,7 +124,7 @@ async def repay_loan(loan_id: str, payload: IntercoLoanRepay, request: Request) 
 @router.post("/interco/loans/{loan_id}/cancel")
 async def cancel_loan(loan_id: str, request: Request,
                       payload: IntercoLoanDecision = IntercoLoanDecision()) -> Dict[str, Any]:
-    actor = await require_permission(request, "interco", "cancel")
+    actor = await _wajib(request, "cancel")
     await _guard_loan(loan_id, request)
     try:
         res = await svc.cancel(loan_id, actor, payload.reason)

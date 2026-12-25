@@ -29,6 +29,7 @@ from schemas_hr_attendance import (
     ClockInInput, ClockOutInput, ManualAttendanceInput,
     AttendanceImportInput, AttendanceIngestInput,
 )
+from services import master_status
 from services import hr_attendance_service as att
 from services import hr_service
 from services import secret_box
@@ -104,6 +105,7 @@ async def update_shift(shift_id: str, payload: GenericPatch, request: Request) -
         raise HTTPException(status_code=404, detail="Shift tidak ditemukan")
     assert_entity_access(cur, "hr_shifts", ctx)
     updates = {k: v for k, v in (payload.data or {}).items() if k in SHIFT_FIELDS}
+    await master_status.periksa("hr_shifts", updates, shift_id)
     if not updates:
         raise HTTPException(status_code=400, detail="Tidak ada field valid untuk diupdate")
     updates["updated_at"] = now_iso()
@@ -164,6 +166,7 @@ async def update_geofence(geo_id: str, payload: GenericPatch, request: Request) 
         raise HTTPException(status_code=404, detail="Geofence tidak ditemukan")
     assert_entity_access(cur, "hr_geofences", ctx)
     updates = {k: v for k, v in (payload.data or {}).items() if k in GEO_FIELDS}
+    await master_status.periksa("hr_geofences", updates, geo_id)
     if not updates:
         raise HTTPException(status_code=400, detail="Tidak ada field valid untuk diupdate")
     for nf in ("lat", "lon"):
@@ -274,6 +277,7 @@ async def update_device(dev_id: str, payload: GenericPatch, request: Request) ->
         raise HTTPException(status_code=404, detail="Perangkat tidak ditemukan")
     assert_entity_access(cur, "hr_devices", ctx)
     updates = {k: v for k, v in (payload.data or {}).items() if k in DEVICE_FIELDS}
+    await master_status.periksa("hr_devices", updates, dev_id)
     if not updates:
         raise HTTPException(status_code=400, detail="Tidak ada field valid untuk diupdate")
     updates["updated_at"] = now_iso()
@@ -476,6 +480,7 @@ async def manual_attendance(payload: ManualAttendanceInput, request: Request) ->
     assert_entity_access(emp, "hr_employees", ctx)
     if not payload.date:
         raise HTTPException(status_code=400, detail="Tanggal wajib diisi")
+    await master_status.periksa("hr_attendance", {"status": payload.status})
     ci_iso = f"{payload.date}T{payload.clock_in}:00+07:00" if payload.clock_in else ""
     co_iso = f"{payload.date}T{payload.clock_out}:00+07:00" if payload.clock_out else ""
     doc = await att.upsert_attendance(
@@ -496,6 +501,7 @@ async def patch_attendance(att_id: str, payload: GenericPatch, request: Request)
         raise HTTPException(status_code=404, detail="Rekaman absen tidak ditemukan")
     assert_entity_access(cur, "hr_attendance", ctx)
     updates = {k: v for k, v in (payload.data or {}).items() if k in ATT_PATCH_FIELDS}
+    await master_status.periksa("hr_attendance", updates, att_id)
     if not updates:
         raise HTTPException(status_code=400, detail="Tidak ada field valid untuk diupdate")
     if "approved" in updates:

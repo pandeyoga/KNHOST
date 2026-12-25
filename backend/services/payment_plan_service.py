@@ -37,6 +37,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core_utils import new_id, next_doc_number, now_iso, safe_doc, rupiah
 from db import db
+from services import pintu_status
 from services.book_date import tanggal_buku
 from services.config_resolver import resolve
 
@@ -525,10 +526,10 @@ async def void_plan(plan_id: str, reason: str, actor: Dict[str, Any]) -> Dict[st
         raise PlanError(PESAN_JADWAL_MESIN)
     if not (reason or "").strip():
         raise PlanError("Alasan pembatalan rencana wajib diisi.")
-    await db[COLL].update_one({"id": plan_id}, {"$set": {
-        "status": "void", "void_reason": reason.strip(), "rev": int(plan.get("rev") or 0) + 1,
+    await pintu_status.tulis(COLL, {"id": plan_id}, {"$inc": {"rev": 1}, "$set": {
+        "status": "void", "void_reason": reason.strip(),
         "voided_by": actor.get("name", ""), "voided_at": now_iso(),
-        "updated_at": now_iso()}})
+        "updated_at": now_iso()}}, hanya_dari={"status": {"$ne": "void"}})
     await _kode_bayar_aman(plan["doc_type"], plan["doc_id"], actor, "rencana pembayaran dibatalkan")
     return await get(plan_id)
 

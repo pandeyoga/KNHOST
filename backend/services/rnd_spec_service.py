@@ -16,7 +16,9 @@ from typing import Any, Dict, List, Optional
 
 import domain_registry as dr
 from core_utils import new_id, next_doc_number, now_iso, parse_decimal, safe_doc, timeline_entry
+from pagination import search_pattern
 from db import db
+from services import pintu_status
 from services import doc_refs_service as refs
 from services import rnd_gate
 from services import base_fabric
@@ -319,7 +321,7 @@ async def list_specs(query: Dict[str, Any], *, q: str = "", status: str = "",
     if lifecycle:
         flt["lifecycle"] = lifecycle
     if q:
-        rx = {"$regex": q.strip(), "$options": "i"}
+        rx = {"$regex": search_pattern(q), "$options": "i"}
         flt["$or"] = [{"number": rx}, {"title": rx}, {"sku_hint": rx},
                       {"color_target.name": rx}, {"color_target.code": rx}]
     rows = await db[COLL].find(flt, {"_id": 0}).sort("created_at", -1).to_list(limit)
@@ -375,10 +377,10 @@ async def submit_spec(spec_id: str, actor: str = "") -> Dict[str, Any]:
         raise RndError("Spesifikasi tidak ditemukan.")
     if cur.get("status") != "draft":
         raise RndError(f"Hanya spesifikasi draft yang bisa diajukan (sekarang '{cur.get('status')}').")
-    await db[COLL].update_one({"id": spec_id}, {
+    await pintu_status.tulis(COLL, {"id": spec_id}, {
         "$set": {"status": "review", "submitted_by": actor, "submitted_at": now_iso(),
                  "updated_at": now_iso()},
-        "$push": {"timeline": timeline_entry("submitted", "Diajukan untuk persetujuan", actor)}})
+        "$push": {"timeline": timeline_entry("submitted", "Diajukan untuk persetujuan", actor)}}, hanya_dari="draft")
     return await get_spec(spec_id)
 
 
@@ -543,10 +545,10 @@ async def reject_spec(spec_id: str, reason: str, actor: Dict[str, Any]) -> Dict[
     await _assert_role(actor, "spec_approval_roles", cur.get("entity_id", ""),
                        "menolak spesifikasi")
     name = (actor or {}).get("name", "")
-    await db[COLL].update_one({"id": spec_id}, {
+    await pintu_status.tulis(COLL, {"id": spec_id}, {
         "$set": {"status": "rejected", "reject_reason": reason, "rejected_by": name,
                  "rejected_at": now_iso(), "updated_at": now_iso()},
-        "$push": {"timeline": timeline_entry("rejected", "Ditolak", name, reason)}})
+        "$push": {"timeline": timeline_entry("rejected", "Ditolak", name, reason)}}, hanya_dari=cur["status"])
     return await get_spec(spec_id)
 
 

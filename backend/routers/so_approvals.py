@@ -28,6 +28,7 @@ from services import owner_scope   # G1-E — PT + cakupan pemilik satu pintu
 from schemas import SoSpecialPriceRequest, SoCreditApprovalRequest, SoApprovalDecision, LotApprovalIn
 from services import pintu_status, so_approvals, storage_service as storage
 from services.config_service import compute_order_pricing
+from services.doc_events import catat_tingkat
 from services.kunci_pesanan import kunci_pesanan
 from services.tax_config_service import potret_dokumen
 from services.so_status import stage_fields
@@ -467,6 +468,12 @@ async def _apply_decision(order_id, order, pa, entry, approval_id, new_status, p
             await db.sales_orders.update_one({"id": order_id}, {"$set": {"credit_override_id": ref or ""}})
 
     result = await _persist_pending(order_id, pa)
+    berikut = next((p for p in pa if p.get("status") == "pending"), None)
+    if new_status == "approved" and berikut:   # G2-D — tingkat yang belum terakhir ikut tercatat di Riwayat
+        label = so_approvals.TYPE_LABELS
+        await catat_tingkat("sales_orders", result,
+                            {"level": sum(p.get("status") == "approved" for p in pa), "label": label.get(atype, atype)},
+                            {"label": label.get(berikut.get("type"), berikut.get("type"))}, actor)
     # F5 — bila SEMUA approved → SO otomatis naik ke Approved + commit roll.
     if new_status == "approved" and so_approvals.all_approved(result):
         if result.get("status") in ("reserved", "waiting_approval", "waiting_stock"):

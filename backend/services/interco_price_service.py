@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional
 
 from db import db
 from core_utils import parse_decimal
+from pagination import search_pattern
 from services import contract_service as cs
 from services import interco_service as ics
 from services import pricelist_service as pls
@@ -45,10 +46,8 @@ async def _seller_stock(seller: str) -> Dict[str, float]:
     aktif → "21 tanpa harga dari 135" vs "6 belum · 116 sudah". Kini saldo milik barang yang
     tidak ada/nonaktif di master dikeluarkan di sini, sehingga keduanya memakai himpunan sama.
     """
-    out: Dict[str, float] = {}
-    async for b in db.inventory_balances.find({"owner_entity_id": seller, "available_qty": {"$gt": 0}},
-                                              {"_id": 0, "product_id": 1, "available_qty": 1}):
-        out[b["product_id"]] = round(out.get(b["product_id"], 0.0) + float(b.get("available_qty") or 0), 2)
+    from services.stock_availability import available_by_product   # G2-D — Tersedia yang sama dengan layar stok
+    out = {pid: q for pid, q in (await available_by_product(seller)).items() if q > 0} if seller else {}
     if not out:
         return out
     live = {p["id"] async for p in db.products.find(
@@ -80,7 +79,7 @@ async def missing(seller: str, buyer: str, q: str = "", only_stock: bool = True)
         flt["id"] = {"$in": list(stock)}
     term = (q or "").strip()
     if term:
-        flt["$or"] = [{"sku": {"$regex": term, "$options": "i"}}, {"name": {"$regex": term, "$options": "i"}}]
+        flt["$or"] = [{"sku": {"$regex": search_pattern(term), "$options": "i"}}, {"name": {"$regex": search_pattern(term), "$options": "i"}}]
     prods = await db.products.find(flt, {"_id": 0, "id": 1, "sku": 1, "name": 1, "base_unit": 1, "price": 1}) \
         .sort("sku", 1).to_list(None)
     todo = [p for p in prods if p["id"] not in priced]

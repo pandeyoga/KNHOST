@@ -6,9 +6,9 @@ from typing import Any, Dict, List
 
 from fastapi import APIRouter, File, Request, Response, UploadFile
 
-from core_utils import now_iso
 from dependencies import require_permission, audit
 from services import master_governance_service as mg
+from services.book_date import tanggal_buku
 
 router = APIRouter(prefix="/api")
 XLSX_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -51,7 +51,7 @@ async def cleanup_sheet(request: Request, format: str = "xlsx") -> Response:
     actor = await require_permission(request, "product", "export")
     from services import master_cleanup_sheet as sh
     cols, rows, meta = await sh.build_rows(actor)
-    stamp = now_iso()[:10]
+    stamp = tanggal_buku()
     if format != "csv" and sh.XLSX_AVAILABLE:
         body, media, ext = sh.render_xlsx(cols, rows, meta), XLSX_MEDIA, "xlsx"
     else:
