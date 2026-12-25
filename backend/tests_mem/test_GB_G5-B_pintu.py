@@ -260,16 +260,19 @@ async def test_roll_yang_lepas_ditawarkan_ke_pending_tertua(klien, db, h, siap, 
     assert [(await _lihat(klien, h, x))[0] for x in (b, c, baru)] == [b_dapat, c_dapat, 0]
 
 
-async def test_tutup_sisa_memindahkan_janji_ke_yang_menunggu(klien, db, h, siap):
-    po = await _po(db, siap, 300, "2027-01-05")
-    a = await _pending(klien, h, siap["a"], siap, 300)
-    b = await _pending(klien, h, siap["b"], siap, 200)
-    assert (await _ikatan(db, a), await _ikatan(db, b)) == ([(po, 300)], [])
+async def test_tutup_sisa_memindahkan_janji_ke_yang_menunggu(klien, db, h, siap, akun, monkeypatch):
+    """A 100 sudah dikirim 40, 20 dijanjikan dari PO 100; B 100 kebagian 80. Sisa A ditutup → 20 itu milik B."""
+    from services import alokasi_pesanan as ap
+    bt = import_module("test_BTP4_tutup_sisa")
+    k = await bt._kirim_sebagian(klien, db, {"h": h, "pid": siap["pid"], "wid": siap["wh"], "sales": await akun("sales")}, monkeypatch, backorder=20.0)
+    a = k["so"]
+    po = await _po(db, siap, 100, "2027-01-05")
+    await ap.barang_berubah(KSC, [siap["pid"]])
+    b = await _pending(klien, h, siap["b"], siap, 100)
+    assert (await _ikatan(db, a), await _ikatan(db, b)) == ([(po, 20)], [(po, 80)])
     r = await klien.post(f"/api/sales-orders/{a['id']}/close-remaining", headers=h, json={"reason": "toko tidak menunggu lagi"})
-    if r.status_code == 200:
-        assert await _ikatan(db, a) == [] and await _ikatan(db, b) == [(po, 200)] and await _lihat(klien, h, b) == (0, 200, 0)
-    else:   # belum ada yang terkirim: pintunya pembatalan, dan janjinya tidak boleh berubah
-        assert r.status_code in (400, 409) and await _ikatan(db, a) == [(po, 300)], r.text
+    assert r.status_code == 200, r.text
+    assert await _ikatan(db, a) == [] and await _ikatan(db, b) == [(po, 100)]
 
 
 # ── butir 5: selama dipindah ke gudang simpan ───────────────────────────────────────────────────────────────────────
