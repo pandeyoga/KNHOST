@@ -256,6 +256,7 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 25 Des: tiga kartu angka di atas POS dan lima kartu angka di Koreksi dihapus; jumlahnya ada di saringan. Pembatalan Permintaan Internal meminta alasan (G7-L1).
 - 25 Des: Kunjungan Sales masuk menu Admin Sales; datanya tetap disaring server menurut cakupan sales dan PT (G7-L1, aksesnya ditinjau integrator).
 - 25 Des: pemilih roll mendahulukan kota jualan; kota lain tetap bisa dipilih (G7-L1).
+- 25 Des: PO yang perubahannya ditolak tidak bisa diubah selagi akibat penolakannya belum tuntas. Akibat yang tertahan karena dokumen lain sedang dipakai disusulkan sendiri, bukan jadi galat. Klaim ke makloon dari tolak QC dibuka sebelum keputusan QC ditutup.
 
 ## Temuan di luar unit
 
