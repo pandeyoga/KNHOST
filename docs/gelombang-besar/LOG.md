@@ -277,6 +277,10 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   butuh izin membuat dan menyetujui; tagihan perbaikan di mitra mengikuti pengaturan jasa makloon; roll rusak total dari perbaikan menjadi kerugian (5-9500);
   tab Perbaikan tampil untuk Finance. Selisih nilai stok terhadap buku: hitungan roll tolakan QC, sudah dibetulkan, selisih ketiga PT di data uji 0.
 
+- 25 Des · P1-D tergabung. Bawaan: titik di antara tiga angka = ribuan ("1.400" = seribu empat ratus), hasil bacanya tampil, dan ada tombol "Maksudnya
+  1,4"; daftar panjang roll dan berkas unggahan menolak tulisan yang bisa dua arti, termasuk Excel Barang Masuk Manual. Pesanan khusus lama yang sudah
+  menunggu persetujuan tidak diperiksa ulang warnanya. Sebelum rilis: periksa aturan konversi khusus yang tersimpan dua desimal (hanya dibaca).
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:
