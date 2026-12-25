@@ -55,8 +55,9 @@ async def _gudang(db, kode: str, nama: str, roles: List[str], entity_id: str, si
 
 
 async def _so_terkirim(db, w: Dict[str, Any], toko: Dict[str, Any],
-                       rolls: Sequence[Tuple[str, float, Dict[str, Any]]]) -> Dict[str, Any]:
-    """SO lunas PPN 11 % + satu Surat Jalan GDJ berpotret biaya; roll `delivered`. → {id, number, …, rolls{nama}}."""
+                       rolls: Sequence[Tuple[str, float, Dict[str, Any]]], bayar: float = 1.0) -> Dict[str, Any]:
+    """SO lunas PPN 11 % + satu Surat Jalan GDJ berpotret biaya; roll `delivered`. → {id, number, …, rolls{nama}}.
+    G6-C — `bayar` < 1: hanya bagian itu dari nilai pesanan yang sudah dibayar (0 = belum dibayar)."""
     from services import ar_receipt_service, config_service, gl_service
     eid, tag = w["entity_id"], w["tag"]
     qty = sum(p for _, p, _ in rolls)
@@ -96,12 +97,14 @@ async def _so_terkirim(db, w: Dict[str, Any], toko: Dict[str, Any],
            "unit": "yard", "rolls": snap, "status": "dispatched", "created_at": now_iso(), "gl_status": "pending"}
     await db.shipments.insert_one(dict(shp))
     await gl_service.post_order_revenue_and_cogs(so_id)
-    await ar_receipt_service.create_receipt({
-        "customer_id": toko["id"], "amount": so["grand_total"], "method": "transfer", "entity_id": eid,
-        "use_deposit_amount": 0, "account_id": w["rekening"], "reference_no": f"UJI-RQC-{so_id[-8:]}",
-        "allocations": [{"order_id": so_id, "amount": so["grand_total"]}]}, AKTOR_UJI)
+    uang = round(so["grand_total"] * bayar, 2)
+    if uang > 0:
+        await ar_receipt_service.create_receipt({
+            "customer_id": toko["id"], "amount": uang, "method": "transfer", "entity_id": eid,
+            "use_deposit_amount": 0, "account_id": w["rekening"], "reference_no": f"UJI-RQC-{so_id[-8:]}",
+            "allocations": [{"order_id": so_id, "amount": uang}]}, AKTOR_UJI)
     fresh = await db.sales_orders.find_one({"id": so_id}, {"_id": 0})
-    assert fresh["payment_status"] == "paid", fresh.get("payment_status")   # SO lunas
+    assert fresh["payment_status"] == ("paid" if bayar == 1 else "partial" if uang else "unpaid"), fresh.get("payment_status")
     return {"id": so_id, "number": so["number"], "grand_total": so["grand_total"], "customer_id": toko["id"],
             "shipment_id": shp["id"], "shipment_no": shp["shipment_no"], "rolls": out_rolls}
 
@@ -359,6 +362,8 @@ def larik_bertapis():
 
     def update_one(self, filter, update, upsert=False, bypass_document_validation=False, collation=None,
                    array_filters=None, hint=None, session=None, let=None):
+        if isinstance(update, list):   # pembaruan ber-pipeline (pelepasan roll pesanan): tanpa larik bersaringan
+            return asli(self, filter, update, upsert=upsert)
         def bawaan(op, j):   # `$push` ke unsur yang dipilih `$elemMatch` sudah didukung mongomock apa adanya
             syarat = filter.get(j.split(".$.", 1)[0])
             return op == "$push" and isinstance(syarat, dict) and "$elemMatch" in syarat

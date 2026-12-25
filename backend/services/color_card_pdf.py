@@ -1,12 +1,13 @@
 """Kartu Warna Pelanggan (PDF) — swatch, kode, versi supplier per warna + kop badan usaha aktif."""
 import asyncio
-from typing import Tuple
+from typing import Any, Dict, Optional, Tuple
 
 from jinja2 import Environment
 
 from db import db
 from core_utils import now_iso
 from services.color_service import hex_to_rgb, list_customer_colors
+from services.field_visibility import hidden_for_user, redact
 from services.pdf_engine import render_pdf
 from services.samar_berkas import html_terlihat
 from services.pdf_service import get_branding
@@ -63,9 +64,11 @@ td.empty { border:none; }
 </body></html>""")
 
 
-async def render_customer_color_card(customer_id: str, entity_id: str) -> Tuple[bytes, str]:
+async def render_customer_color_card(customer_id: str, entity_id: str, pembaca: Optional[Dict[str, Any]] = None) -> Tuple[bytes, str]:
     customer = await db.customers.find_one({"id": customer_id}, {"_id": 0, "id": 1, "name": 1, "code": 1, "entity_id": 1}) or {}
     groups = await list_customer_colors(None, customer_id)
+    if pembaca:   # G6-A — cetakan mengikuti hak pencetaknya, sama dengan layarnya
+        groups = redact(groups, await hidden_for_user(pembaca))
     colors = groups[0]["colors"] if groups else []
     for c in colors:
         rgb = hex_to_rgb(c.get("hex", ""))

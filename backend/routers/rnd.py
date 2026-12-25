@@ -27,8 +27,8 @@ from services import approval_matrix_service as amx  # PS-20 — matriks persetu
 from services import master_registry as mreg         # FASE S — master jenis sampling
 from services import rnd_gate
 from services import rnd_required_tests as rtests
+from services.penyaji_sample import pemasok_asli
 from services import line_scope as _lines
-from services import penyaji_sample as penyaji
 from services import rnd_kpi_export as kpi_export
 from services import rnd_kpi_service as kpi
 from services import rnd_sample_service as smp
@@ -242,7 +242,7 @@ async def get_spec(spec_id: str, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "rnd", "view")
     ctx = await entity_ctx(request)
     doc = await _spec_guard(spec_id, ctx)
-    doc["samples"] = await penyaji.sajikan(actor, await smp.list_samples({"spec_id": spec_id}, limit=50))
+    doc["samples"] = await smp.list_samples({"spec_id": spec_id}, limit=50)
     doc["kode_sku"] = await spec_svc.kode_sku_acc(doc)   # KODE (Task 3) — layar ACC: SKU otomatis / wajib / tanpa induk
     if doc.get("product_id"):
         from services.catalog_access import product_for, public_product
@@ -381,7 +381,7 @@ async def list_samples(request: Request, entity_id: Optional[str] = Query(None),
     rows = await smp.list_samples(scope, q=q, status=status, sample_type=sample_type,
                                   spec_id=spec_id, so_id=so_id, limit=limit)
     await smp.attach_spec_summaries(rows)
-    return {"count": len(rows), "items": await penyaji.sajikan(actor, rows), "stats": await penyaji.sajikan(actor, await smp.stats(scope))}
+    return {"count": len(rows), "items": rows, "stats": await smp.stats(scope)}
 
 
 @router.post("/rnd/samples/{sample_id}/spec")
@@ -397,7 +397,7 @@ async def attach_sample_spec(sample_id: str, payload: SpecInput, request: Reques
         _validate_spec_for_types(spec_body, doc.get("sample_types") or [])
         spec_doc = await spec_svc.create_spec(spec_body, entity_id=doc.get("entity_id") or ctx.active_entity_id,
                                               actor=actor.get("name", ""))
-        return await penyaji.sajikan(actor, await smp.link_spec(sample_id, spec_doc, actor=actor.get("name", "")))
+        return await smp.link_spec(sample_id, spec_doc, actor=actor.get("name", ""))
     except RndError as exc:
         raise _err(exc) from exc
 
@@ -468,7 +468,7 @@ async def _create_color_batch(payload: SampleInput, body: Dict[str, Any], colors
         raise _err(exc) from exc
     await audit(actor.get("name", ""), "rnd_labdip_batch_created", "md_samples", docs[0]["id"],
                 {"batch": batch, "numbers": [d["number"] for d in docs]})
-    return {**await penyaji.sajikan(actor, docs[0]), "color_batch": {"id": batch, "samples": [{"id": d["id"], "number": d["number"],
+    return {**docs[0], "color_batch": {"id": batch, "samples": [{"id": d["id"], "number": d["number"],
                                                                 "color": d.get("color_target")} for d in docs]}}
 
 
@@ -494,7 +494,7 @@ async def send_color_batch(sample_id: str, payload: SampleSendBody, request: Req
         raise HTTPException(status_code=400, detail=" · ".join(errors[:4]))
     await audit(actor.get("name", ""), "rnd_labdip_batch_sent", "md_samples", sample_id,
                 {"sent": sent, "errors": errors, "suppliers": payload.supplier_ids})
-    return {"sent": sent, "errors": errors, "sample": await penyaji.sajikan(actor, await smp.get_sample(sample_id))}
+    return {"sent": sent, "errors": errors, "sample": await smp.get_sample(sample_id)}
 
 
 @router.get("/rnd/base-fabrics")
@@ -542,7 +542,7 @@ async def create_sample(payload: SampleInput, request: Request) -> Dict[str, Any
                  # K-16 (26 Okt) — labdip tanpa handfeel ACC: alasan ikut jejak audit.
                  **({"chain_override": override.get("missing", "")} if override else {})},
                 **({"reason": override.get("reason", "")} if override else {}))
-    return await penyaji.sajikan(actor, doc)
+    return doc
 
 
 @router.get("/rnd/samples/{sample_id}")
@@ -554,7 +554,7 @@ async def get_sample(sample_id: str, request: Request) -> Dict[str, Any]:
         doc["spec"] = await spec_svc.get_spec(doc["spec_id"])
     doc["master_data"] = await smp.master_data_of(doc)
     doc["caps"] = await smp.caps_for(doc, actor)   # PR-T7 — bendera tombol dari pemeriksa server
-    return await penyaji.sajikan(actor, doc)
+    return doc
 
 
 @router.get("/rnd/samples/{sample_id}/performers")
@@ -575,7 +575,7 @@ async def sample_required_tests(sample_id: str, request: Request,
     """W2-REQ-03 — pratinjau uji wajib sebelum keputusan pemenang (peringatan)."""
     await require_permission(request, "rnd", "view")
     doc = await _sample_guard(sample_id, await entity_ctx(request))
-    return await rtests.for_sample(doc, supplier_id)
+    return await rtests.for_sample(doc, pemasok_asli(doc, supplier_id))
 
 
 @router.patch("/rnd/samples/{sample_id}")
@@ -590,7 +590,7 @@ async def patch_sample(sample_id: str, payload: SamplePatch, request: Request) -
         raise _err(exc) from exc
     await audit(actor.get("name", ""), "rnd_sample_updated", "md_samples", sample_id,
                 payload.model_dump(exclude_unset=True))
-    return await penyaji.sajikan(actor, doc)
+    return doc
 
 
 @router.get("/rnd/samples/{sample_id}/partner-options")
@@ -619,7 +619,7 @@ async def send_sample(sample_id: str, payload: SampleSendBody, request: Request)
     await audit(actor.get("name", ""), "rnd_sample_sent", "md_samples", sample_id,
                 {"number": doc.get("number"), "suppliers": payload.supplier_ids,
                  "types": payload.type_codes or (doc.get("sample_types") or [])})
-    return await penyaji.sajikan(actor, doc)
+    return doc
 
 
 @router.post("/rnd/samples/{sample_id}/rounds")
@@ -638,7 +638,7 @@ async def open_round(sample_id: str, payload: RoundOpenBody, request: Request) -
     await audit(actor.get("name", ""), "rnd_round_opened", "md_samples", sample_id,
                 {"supplier_id": payload.supplier_id, "type_code": payload.type_code},
                 reason=payload.reason or "")
-    return await penyaji.sajikan(actor, doc)
+    return doc
 
 
 @router.post("/rnd/samples/{sample_id}/rounds/{round_id}/attachments")
@@ -699,7 +699,7 @@ async def submit_round(sample_id: str, round_id: str, payload: RoundSubmitBody,
                 {"round_id": round_id, "performed_by": performer["name"],
                  "performed_by_user_id": performer["id"], "recorded_by": actor.get("name", "")},
                 reason=payload.note or "")
-    return await penyaji.sajikan(actor, doc)
+    return doc
 
 
 @router.post("/rnd/samples/{sample_id}/rounds/{round_id}/assess")
@@ -715,7 +715,7 @@ async def assess_round(sample_id: str, round_id: str, payload: RoundAssessBody,
     await audit(actor.get("name", ""), "rnd_round_assessed", "md_samples", sample_id,
                 {"round_id": round_id, "result": payload.result, "score": payload.score},
                 reason=payload.note or "")
-    return await penyaji.sajikan(actor, doc)
+    return doc
 
 
 @router.post("/rnd/samples/{sample_id}/decide")
@@ -733,7 +733,7 @@ async def decide_sample(sample_id: str, payload: SampleDecideBody,
             raise _err(exc) from exc
         await audit(actor.get("name", ""), "rnd_revalidation_decided", "md_samples", sample_id,
                     {"number": doc.get("number"), "decision": doc.get("decision")}, reason=payload.note)
-        return await penyaji.sajikan(actor, doc)
+        return doc
     from dependencies import has_permission
     if not await has_permission(actor, "rnd", "decide"):
         from dependencies import denied   # PR-T6 (Z6)
@@ -754,7 +754,7 @@ async def decide_sample(sample_id: str, payload: SampleDecideBody,
     await audit(actor.get("name", ""), "rnd_sample_decided", "md_samples", sample_id,
                 {"number": doc.get("number"), "decision": doc.get("decision")},
                 reason=payload.note or payload.reason_code)
-    return await penyaji.sajikan(actor, doc)
+    return doc
 
 
 class PicDecisionBody(BaseModel):
@@ -781,7 +781,7 @@ async def revalidation_pic_decision(sample_id: str, payload: PicDecisionBody, re
     await audit(actor.get("name", ""), "rnd_revalidation_pic_decision", "md_samples", sample_id,
                 {"number": cur.get("number"), "action": payload.action, "scope": payload.scope,
                  "retest": (out.get("retest") or {}).get("number", "")}, reason=payload.reason)
-    return {**out, "sample": await penyaji.sajikan(actor, out["sample"]), "retest": await penyaji.sajikan(actor, out["retest"])}
+    return out
 
 
 @router.get("/rnd/samples/{sample_id}/contract-options")
@@ -841,8 +841,7 @@ async def issue_material(sample_id: str, payload: IssueMaterialBody,
         raise _err(exc) from exc
     await audit(actor.get("name", ""), "rnd_sample_material_issued", "md_samples", sample_id,
                 {"issue": res["issue"]}, reason=payload.note or "")
-    bahan = await penyaji.sajikan(actor, {"material_issues": [res["issue"]]})
-    return {**res, "issue": bahan["material_issues"][0], "sample": await penyaji.sajikan(actor, res["sample"])}
+    return res
 
 
 @router.post("/rnd/samples/{sample_id}/cancel")
@@ -856,7 +855,7 @@ async def cancel_sample(sample_id: str, payload: ReasonBody, request: Request) -
         raise _err(exc) from exc
     await audit(actor.get("name", ""), "rnd_sample_cancelled", "md_samples", sample_id,
                 {"number": doc.get("number")}, reason=payload.reason)
-    return await penyaji.sajikan(actor, doc)
+    return doc
 
 
 # ═══ FASE S — PELAKSANAAN: sample JADI → DIKIRIM (user story S.F-4) ════════
@@ -884,7 +883,7 @@ async def finish_sample(sample_id: str, payload: SampleFinishBody,
     await audit(actor.get("name", ""), "rnd_sample_finished", "md_samples", sample_id,
                 {"number": doc.get("number"), "finished_at": doc.get("finished_at")},
                 reason=payload.note or "")
-    return await penyaji.sajikan(actor, doc)
+    return doc
 
 
 @router.post("/rnd/samples/{sample_id}/deliver")
@@ -904,7 +903,7 @@ async def deliver_sample(sample_id: str, payload: SampleDeliverBody,
                  "to_name": doc.get("delivered_to_name"),
                  "delivered_at": doc.get("delivered_at")},
                 reason=payload.note or "")
-    return await penyaji.sajikan(actor, doc)
+    return doc
 
 
 # ═══ LAPORAN ═══════════════════════════════════════════════════════════════
@@ -916,7 +915,7 @@ async def performer_report(request: Request,
     ctx = await entity_ctx(request)
     scope = _lines.narrow(resolve_list_scope("md_samples", {}, ctx, entity_id), actor)
     rows = await smp.performer_report(scope)
-    return {"count": len(rows), "items": rows, "stats": await penyaji.sajikan(actor, await smp.stats(scope))}
+    return {"count": len(rows), "items": rows, "stats": await smp.stats(scope)}
 
 
 @router.get("/rnd/reports/designer-kpi")

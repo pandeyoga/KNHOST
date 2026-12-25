@@ -9,6 +9,7 @@
  * dua lagi, semuanya dikumpulkan di sini (tanpa JSX → mudah diuji).
  */
 import { sampleRevisionCount } from "../../components/RevisionProgress";
+import { pemasokDisamarkan } from "./rndMeta";
 import { roundTypeOf, sampleTypesOf } from "./sampleTypeMeta";
 
 /** Mode tampilan (PageTabs tingkat-2). Kunci = nilai preset `mode` (alias `rnd-labdip` dkk. → "gallery"). */
@@ -122,10 +123,10 @@ export function galleryKpis(rows, code) {
   };
 }
 
-/** Pemasok yang muncul di baris termuat (pilihan saringan galeri). */
+/** Pemasok yang muncul di baris termuat (pilihan saringan galeri); yang namanya disamarkan tidak bisa disaring. */
 export function suppliersOf(rows) {
   const m = new Map();
-  (rows || []).forEach((s) => (s.participants || []).forEach((p) => { if (p.supplier_id) m.set(p.supplier_id, p.supplier_name); }));
+  (rows || []).forEach((s) => (s.participants || []).forEach((p) => { if (p.supplier_id && !pemasokDisamarkan(p.supplier_id)) m.set(p.supplier_id, p.supplier_name); }));
   return [...m.entries()];
 }
 

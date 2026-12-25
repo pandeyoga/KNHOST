@@ -178,9 +178,12 @@ async def validate_targets(kind: str, rows: List[Dict[str, Any]], *, customer_id
 
 
 # ── EFEK ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
-async def _segarkan(order_id: str, order: Optional[Dict[str, Any]] = None) -> str:
-    """`payment_status` dari Σ baris + rencana bayar dihitung ulang (turunan; galat rencana tidak menggagalkan)."""
+async def _segarkan(order_id: str, order: Optional[Dict[str, Any]] = None, saldo: bool = True) -> str:
+    """`payment_status` dari Σ baris + rencana bayar dihitung ulang (turunan; galat rencana tidak menggagalkan).
+    `saldo=False` = pemanggil menghitung saldo pelanggannya sekali sesudah semua pesanannya."""
     o = order or await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or {}
+    from services import credit_note_service as _cns   # G6-B — kelebihan nota koreksi dipakai dulu bila tagihannya terbuka lagi
+    o = await _cns.pakai_sisa_nota(o) or o
     status = payment_status(order_grand_total(o), round(order_paid(o), 2))
     kini = o.get("payment_status")
     if o and kini != status and not (status == "unpaid" and kini in (None, "", "pending")):   # G6-B — pesanan yang
@@ -196,8 +199,9 @@ async def _segarkan(order_id: str, order: Optional[Dict[str, Any]] = None) -> st
     from services import payment_code_service as _pcs
     await _pcs.segarkan_aman(order_id, alasan="pembayaran pesanan berubah")
     # CR-T2 — sesudah langkah efek: saldo piutang tersimpan pasangan (pelanggan, PT) dihitung ulang penuh (turunan)
-    from services import customer_balance_service as _cbs
-    await _cbs.refresh_safe(o.get("customer_id") or "", o.get("entity_id") or "")
+    if saldo:
+        from services import customer_balance_service as _cbs
+        await _cbs.refresh_safe(o.get("customer_id") or "", o.get("entity_id") or "")
     return status
 
 
@@ -216,7 +220,7 @@ def _baris(order: Dict[str, Any], row_id: str) -> Optional[Dict[str, Any]]:
 
 async def allocate(*, kind: str, order_id: str, amount: float, source_id: str, source_number: str, customer_id: str,
                    entity_id: str, date: str, actor: Any, method: str = "", plan_line_seq: int = 0, seq: str = "",
-                   extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                   extra: Optional[Dict[str, Any]] = None, saldo: bool = True) -> Dict[str, Any]:
     """Tempelkan `amount` dari dokumen sumber `source_id` ke pesanan `order_id`.
 
     Urutan: baris ber-id sama sudah ada → dikembalikan apa adanya (aman diulang) → `validate_targets` → pembaruan
@@ -226,19 +230,19 @@ async def allocate(*, kind: str, order_id: str, amount: float, source_id: str, s
     async with kunci_pesanan(order_id, "catat uang masuk"):
         return await _tempelkan(kind=kind, order_id=order_id, amount=amount, source_id=source_id,
                                 source_number=source_number, customer_id=customer_id, entity_id=entity_id, date=date,
-                                actor=actor, method=method, plan_line_seq=plan_line_seq, seq=seq, extra=extra)
+                                actor=actor, method=method, plan_line_seq=plan_line_seq, seq=seq, extra=extra, saldo=saldo)
 
 
 async def _tempelkan(*, kind: str, order_id: str, amount: float, source_id: str, source_number: str, customer_id: str,
                      entity_id: str, date: str, actor: Any, method: str, plan_line_seq: int, seq: str,
-                     extra: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+                     extra: Optional[Dict[str, Any]], saldo: bool = True) -> Dict[str, Any]:
     amt = round(float(amount or 0), 2)
     if not source_id:
         raise HTTPException(status_code=400, detail="Dokumen sumber dana wajib disebut.")
     pid = payment_id(kind, source_id, order_id, seq)
     ada = await db.sales_orders.find_one({"id": order_id, "payments.id": pid}, {"_id": 0})
     if ada:
-        await _segarkan(order_id, ada)   # G7-T — mati sesudah baris tertulis: status bayar & rencananya belum tentu ikut
+        await _segarkan(order_id, ada, saldo)   # G7-T — mati sesudah baris tertulis: status bayar & rencananya belum tentu ikut
         return _hasil(ada, _baris(ada, pid), replayed=True)
     [o] = await validate_targets(kind, [{"order_id": order_id, "amount": amt}],
                                  customer_id=customer_id, entity_id=entity_id)
@@ -266,7 +270,7 @@ async def _tempelkan(*, kind: str, order_id: str, amount: float, source_id: str,
             return _hasil(lain, _baris(lain, pid), replayed=True)
         raise HTTPException(status_code=409, detail=(
             f"Alokasi ke pesanan {_nomor(o)} gagal karena sisa tagihannya baru berubah. Muat ulang lalu coba lagi."))
-    await _segarkan(order_id, updated)
+    await _segarkan(order_id, updated, saldo)
     return _hasil(updated, row, replayed=False)
 
 
@@ -423,8 +427,8 @@ async def _balik_di(oid: str, source_id: str, tgl: str, actor: Any, reason: str)
         else:
             raise HTTPException(status_code=409, detail=(
                 f"Pesanan {_nomor(o)} terus berubah bersamaan. Muat ulang lalu coba batalkan lagi."))
+    status = await _segarkan(oid)
     fresh = await db.sales_orders.find_one({"id": oid}, {"_id": 0}) or o
-    status = await _segarkan(oid, fresh)
     return {"order_id": oid, "order_number": _nomor(fresh), "entity_id": fresh.get("entity_id", ""),
             "reversed": total, "rows": dibalik, "payment_status": status,
             "outstanding_after": round(order_grand_total(fresh) - order_paid(fresh), 2)}

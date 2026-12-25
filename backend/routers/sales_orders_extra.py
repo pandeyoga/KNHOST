@@ -493,6 +493,29 @@ async def approve_order(order_id: str, request: Request) -> Dict[str, Any]:
     if not order:
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
     await owner_scope.pagari(order, "sales_orders", await entity_ctx(request), ubah=True)  # S#074 IDOR
+    # G6-B — nilai yang disetujui = isi pesanan terbaru: koreksi yang sedang berjalan ditunggu dulu
+    from services.kunci_pesanan import kunci_pesanan
+    async with kunci_pesanan(order_id, "setujui pesanan"):
+        result, sudah = await _setujui_pesanan(safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0})) or order, actor)
+    if sudah:
+        return result
+    # Fase 5 — auto-kirim WhatsApp bila ada aturan aktif (best-effort, non-blocking).
+    try:
+        from services import delivery_service as _ds
+        await _ds.dispatch_event("sales_order", order_id, "approved",
+                                 order.get("entity_id"), actor["name"])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[approve_order] efek samping gagal diabaikan: %s", exc)  # KN-C10
+    # Trial 22 Okt (E8) — sudah diperiksa Admin Sales → langsung dilepas ke gudang sesudah ACC terakhir.
+    from services import so_release_service as _rel
+    if await _rel.auto_release(order_id, actor):
+        return strip_cost_fields(safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0})), actor.get("role"))
+    return result
+
+
+async def _setujui_pesanan(order: Dict[str, Any], actor: Dict[str, Any]) -> tuple:
+    """Isi `approve_order` sambil memegang kunci pesanannya → (pesanan, sudah disetujui sebelumnya)."""
+    order_id = order["id"]
     # Fase 4 · R8 — SO mati: dulu entri `nilai` ditandai disetujui DULU baru transisi menolak (409) → keputusan basi
     # tertulis di pesanan batal/kedaluwarsa. Tolak sebelum menyentuh apa pun.
     dead = so_approvals.closed_order_message(order)
@@ -545,25 +568,14 @@ async def approve_order(order_id: str, request: Request) -> Dict[str, Any]:
         # disetujui → hasil tercapai → idempoten 200, bukan 409 INVALID_TRANSITION.
         kini = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
         if kini and kini.get("status") == "approved":   # already_approved → idempoten (T-11)
-            return kini
+            return kini, True
         result = await _transition(order_id, ["reserved", "waiting_approval"], "approved",
                                    actor["name"], "order_approved", {"approved_by": actor["name"]})
         await set_order_rolls_status(order_id, "committed")
         from services import pay_hold_service as _phs
         if await _phs.start(result, actor):   # LB-T2 — tahan sebelum gudang + kode bayar sejak disetujui (B1)
             result = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0})) or result
-    # Fase 5 — auto-kirim WhatsApp bila ada aturan aktif (best-effort, non-blocking).
-    try:
-        from services import delivery_service as _ds
-        await _ds.dispatch_event("sales_order", order_id, "approved",
-                                 order.get("entity_id"), actor["name"])
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("[approve_order] efek samping gagal diabaikan: %s", exc)  # KN-C10
-    # Trial 22 Okt (E8) — sudah diperiksa Admin Sales → langsung dilepas ke gudang sesudah ACC terakhir.
-    from services import so_release_service as _rel
-    if await _rel.auto_release(order_id, actor):
-        return strip_cost_fields(safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0})), actor.get("role"))
-    return result
+    return result, False
 
 
 @router.post("/sales-orders/{order_id}/confirm")

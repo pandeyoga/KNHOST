@@ -1943,18 +1943,6 @@ async def _order_shipments(order_id: str) -> List[Dict[str, Any]]:
     ).sort("created_at", 1).to_list(500)
 
 
-async def _sum_lines(flt: Dict[str, Any], account: str, side: str) -> float:
-    """Σ debit/credit satu akun dari JE non-void yang cocok filter."""
-    return await _sum_lines_any(flt, [account], side)
-
-
-async def _sum_lines_any(flt: Dict[str, Any], codes: Sequence[str], side: str) -> float:   # BSK
-    """BSK — `_sum_lines` untuk sekumpulan akun (mis. semua kode satu kebutuhan pemetaan, `known_codes`)."""
-    from services.muat_data import jumlah_per_akun
-    per = await jumlah_per_akun({**flt, "status": {"$ne": "void"}}, set(codes))   # G5-D — dijumlah di database
-    return round(sum(v[side] for v in per.values()), 2)
-
-
 async def kode_akun_rekening(entity_id: str) -> set:
     """Kas & Bank 1 — kode akun rekening (akun bagan PT ber-`bank_account_id`) PT `entity_id`."""
     if not entity_id:
@@ -1978,14 +1966,23 @@ AMENDMENT_NOTE_SOURCES = ("amendment_credit_note", "amendment_debit_note")
 
 async def order_amendment_recognized(order_id: str) -> Dict[str, float]:
     """PK-32 — {revenue, ppn, ar} neto jurnal nota koreksi pesanan: nota debit menambah (Cr 4-1000 / Cr 2-1200 /
-    Dr 1-1200), nota kredit mengurangi (Dr 4-1000 / Dr 2-1200 / Cr 1-1200)."""
+    Dr 1-1200), nota kredit mengurangi (Dr 4-1000 / Dr 2-1200 / Cr 1-1200). G6-B — bagian nota kredit yang kembali ke uang
+    muka (Cr 2-1400) ikut mengurangi `ar`: piutangnya sudah ditutup uang muka itu, dan reklasnya berkurang sebesar yang sama
+    (`order_advance_reclassed`), jadi 1-1200 = `ar` − pelunasan langsung − reklas."""
+    from services.muat_data import jumlah_per_akun
+    flt = {"source_type": {"$in": list(AMENDMENT_NOTE_SOURCES)}, "ref.order_id": order_id, "reversed": {"$ne": True},
+           "status": {"$ne": "void"}}
+    semua = await jumlah_per_akun(flt, {ACC_PENDAPATAN, ACC_PPN_OUT, ACC_PIUTANG, ACC_UANG_MUKA_PELANGGAN})
+    if not semua:
+        return {"revenue": 0.0, "ppn": 0.0, "ar": 0.0}
     # G4-A — nota ongkir ikut piutang pesanan, tetapi bukan penjualan barang: pendapatan & PPN-nya tidak dihitung di sini.
-    flt = {"source_type": {"$in": list(AMENDMENT_NOTE_SOURCES)}, "ref.order_id": order_id, "reversed": {"$ne": True}}
-    barang = {**flt, "ref.jenis": {"$ne": "ongkir"}}
-    rev = await _sum_lines(barang, ACC_PENDAPATAN, "credit") - await _sum_lines(barang, ACC_PENDAPATAN, "debit")
-    ppn = await _sum_lines(barang, ACC_PPN_OUT, "credit") - await _sum_lines(barang, ACC_PPN_OUT, "debit")
-    ar = await _sum_lines(flt, ACC_PIUTANG, "debit") - await _sum_lines(flt, ACC_PIUTANG, "credit")
-    return {"revenue": round(rev, 2), "ppn": round(ppn, 2), "ar": round(ar, 2)}
+    barang = await jumlah_per_akun({**flt, "ref.jenis": {"$ne": "ongkir"}}, {ACC_PENDAPATAN, ACC_PPN_OUT})
+
+    def kredit(per: Dict[str, Dict[str, float]], akun: str) -> float:
+        v = per.get(akun) or {}
+        return float(v.get("credit") or 0) - float(v.get("debit") or 0)
+    return {"revenue": round(kredit(barang, ACC_PENDAPATAN), 2), "ppn": round(kredit(barang, ACC_PPN_OUT), 2),
+            "ar": round(-kredit(semua, ACC_PIUTANG) - kredit(semua, ACC_UANG_MUKA_PELANGGAN), 2)}
 
 
 async def order_revenue_recognized(order_id: str, order: Optional[Dict[str, Any]] = None) -> Dict[str, float]:
@@ -1998,9 +1995,12 @@ async def order_revenue_recognized(order_id: str, order: Optional[Dict[str, Any]
     flt = {"$or": [{"source_type": "sales_order", "source_id": order_id},
                    {**JURNAL_SJ, "ref.order_id": order_id}]}
     from services import bs_penjualan as _bsp   # BSK
-    rev = await _sum_lines_any(flt, await _bsp.kode_pendapatan_pesanan(order, order_id), "credit")   # BSK
-    ppn = await _sum_lines(flt, ACC_PPN_OUT, "credit")
-    ar = await _sum_lines(flt, ACC_PIUTANG, "debit") + await _sum_lines(flt, ACC_KAS_BESAR, "debit")
+    from services.muat_data import jumlah_per_akun
+    kode = set(await _bsp.kode_pendapatan_pesanan(order, order_id))   # BSK
+    per = await jumlah_per_akun({**flt, "status": {"$ne": "void"}}, kode | {ACC_PPN_OUT, ACC_PIUTANG, ACC_KAS_BESAR})
+    rev = sum(v["credit"] for a, v in per.items() if a in kode)
+    ppn = (per.get(ACC_PPN_OUT) or {}).get("credit", 0.0)
+    ar = sum((per.get(a) or {}).get("debit", 0.0) for a in (ACC_PIUTANG, ACC_KAS_BESAR))
     amd = await order_amendment_recognized(order_id)
     return {"revenue": round(rev + amd["revenue"], 2), "ppn": round(ppn + amd["ppn"], 2),
             "ar": round(ar + amd["ar"], 2)}
@@ -2053,13 +2053,14 @@ def order_direct_ar_paid(order: Dict[str, Any], exclude_receipt_id: str = "") ->
 
 
 async def order_ar_room(order_id: str, exclude_receipt_id: str = "") -> float:
-    """Piutang yang sudah LAHIR (pendapatan diakui) dan belum dilunasi langsung —
-    batas aman Cr 1-1200 untuk kwitansi baru; sisanya uang muka (2-1400)."""
+    """Piutang yang sudah LAHIR (pendapatan diakui) dan belum dilunasi, langsung maupun oleh uang muka yang sudah direklas —
+    batas aman Cr 1-1200 untuk kwitansi baru; sisanya uang muka (2-1400). G6-B — dulu uang muka yang direklas tidak
+    dihitung: uang kedua sesudah sebagian terkirim melunasi piutang yang sama sekali lagi."""
     if not await order_revenue_posted(order_id):
         return 0.0
     order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "payments": 1}) or {}
     ar = (await order_revenue_recognized(order_id))["ar"]
-    return round(max(0.0, ar - order_direct_ar_paid(order, exclude_receipt_id)), 2)
+    return round(max(0.0, ar - order_direct_ar_paid(order, exclude_receipt_id) - await order_advance_reclassed(order_id)), 2)
 
 
 async def tag_advance_payment(order_id: str, receipt_id: str) -> None:
@@ -2077,20 +2078,30 @@ async def tag_advance_payment(order_id: str, receipt_id: str) -> None:
 
 
 async def order_advance_reclassed(order_id: str) -> float:
-    """Netto uang muka yang sudah direklas ke Piutang (reklas − pembalik)."""
-    flt = {"source_type": {"$in": ["advance_reclass", "advance_reclass_reversal"]},
+    """Netto uang muka yang sudah direklas ke Piutang (reklas − pembalik − bagian nota kredit yang kembali ke uang muka).
+    G6-B — negatif = uang yang melunasi piutang langsung lalu jadi lebih karena notanya; menunggu piutang berikutnya."""
+    flt = {"source_type": {"$in": ["advance_reclass", "advance_reclass_reversal", "amendment_credit_note"]},
            "$or": [{"ref.order_id": order_id}, {"source_id": order_id},
                    {"source_id": {"$regex": f"^{re.escape(order_id)}:"}}]}
-    plus = await _sum_lines(flt, ACC_UANG_MUKA_PELANGGAN, "debit")
-    minus = await _sum_lines(flt, ACC_UANG_MUKA_PELANGGAN, "credit")
-    return round(plus - minus, 2)
+    from services.muat_data import jumlah_per_akun
+    per = (await jumlah_per_akun({**flt, "status": {"$ne": "void"}}, {ACC_UANG_MUKA_PELANGGAN})).get(ACC_UANG_MUKA_PELANGGAN)
+    return round(per["debit"] - per["credit"], 2) if per else 0.0
+
+
+#: G6-B — penanda baris bayar pesanan yang mungkin punya uang di 2-1400: uang muka, dan nota kredit yang membuat uang yang
+#: sudah melunasi piutang jadi lebih (`post_amendment_credit_note`)
+BUCKET_UANG_MUKA = (ADVANCE_BUCKET, "nota_koreksi")
+
+
+def _mungkin_uang_muka(order: Dict[str, Any]) -> bool:
+    return any(p.get("gl_bucket") in BUCKET_UANG_MUKA for p in order.get("payments") or [])
 
 
 async def order_advance_unrecognized(order: Dict[str, Any]) -> float:
     """Uang muka yang MASIH kewajiban di 2-1400 (belum direklas karena barang belum keluar)."""
-    adv = order_advance_total(order)
-    if adv <= EPS:
+    if not _mungkin_uang_muka(order):
         return 0.0
+    adv = order_advance_total(order)
     return round(max(0.0, adv - await order_advance_reclassed(order.get("id", ""))), 2)
 
 
@@ -2102,7 +2113,7 @@ async def post_advance_reclass(order: Dict[str, Any]) -> Optional[Dict[str, Any]
     yang sama, yang kedua ditolak lalu menghitung ulang sisanya."""
     sid = order.get("id")
     adv = order_advance_total(order)
-    if not sid or adv <= EPS:
+    if not sid or not _mungkin_uang_muka(order):
         return None
     for ke in range(3):
         try:
@@ -2118,10 +2129,7 @@ async def _reklas_uang_muka(order: Dict[str, Any], sid: str, adv: float) -> Opti
         {"source_type": "advance_reclass", "$or": [{"ref.order_id": sid}, {"source_id": sid}]})
     ar = (await order_revenue_recognized(sid))["ar"]
     # Piutang yang sudah dilunasi LANGSUNG (bukan lewat uang muka) tak boleh direklas lagi.
-    ar = round(ar - order_direct_ar_paid(order), 2)
-    if ar <= EPS:
-        return None
-    target = round(min(adv, ar), 2)
+    target = round(min(adv, ar - order_direct_ar_paid(order)), 2)   # < 0 = sebagian pelunasan langsungnya sudah lebih
     done = await order_advance_reclassed(sid)
     delta = round(target - done, 2)
     if delta <= EPS:
@@ -4453,6 +4461,7 @@ async def post_amendment_credit_note(note: Dict[str, Any], *, ar_part: float,
                                      store_credit_part: float) -> Optional[Dict[str, Any]]:
     """L02 LN-022-T03 — Nota Kredit amandemen (harga/qty turun setelah terbit).
       Dr Pendapatan (net) + Dr PPN Keluaran (ppn) / Cr Piutang (ar_part) + Cr Saldo Kredit (sisa).
+    G6-B — `ar_part` yang melebihi piutang terbuka pesanan (sudah ditutup uang muka) kembali ke Uang Muka Pelanggan.
     Idempotent (source_type='amendment_credit_note', source_id=note.id)."""
     nid = note.get("id")
     if not nid or await _already_posted("amendment_credit_note", nid):
@@ -4466,6 +4475,10 @@ async def post_amendment_credit_note(note: Dict[str, Any], *, ar_part: float,
     ar_part, sc_part = round(float(ar_part or 0), 2), round(float(store_credit_part or 0), 2)
     if net + ppn <= EPS:
         return None
+    um_part = 0.0
+    if note.get("source") == "amendment" and "revenue_reversed_net" in note and ar_part > EPS:
+        um_part = round(max(0.0, ar_part - await order_ar_room(note.get("order_id") or "")), 2)
+        ar_part = round(ar_part - um_part, 2)
     label = note.get("number", nid)
     lines = [{"account_code": ACC_PENDAPATAN, "debit": net, "credit": 0.0,
               "description": f"Koreksi penjualan {label}"}]
@@ -4475,6 +4488,9 @@ async def post_amendment_credit_note(note: Dict[str, Any], *, ar_part: float,
     if ar_part > EPS:
         lines.append({"account_code": ACC_PIUTANG, "debit": 0.0, "credit": ar_part,
                       "description": f"Pengurang piutang {label}"})
+    if um_part > EPS:
+        lines.append({"account_code": ACC_UANG_MUKA_PELANGGAN, "debit": 0.0, "credit": um_part,
+                      "description": f"Kembali ke uang muka pesanan {label}"})
     if sc_part > EPS:
         lines.append({"account_code": ACC_STORE_CREDIT, "debit": 0.0, "credit": sc_part,
                       "description": f"Saldo kredit pelanggan {label}"})
@@ -5025,7 +5041,7 @@ async def backfill_journals(entity_id: Optional[str] = None, *, sejak: str = "",
                 posted_cash += 1
     # KEB-PDPT — setelah kas (penanda uang muka) terposting: reklas uang muka pesanan
     # yang sudah berpendapatan ke Piutang.
-    uang_muka_q: Dict[str, Any] = {**pesanan_q, "payments.gl_bucket": ADVANCE_BUCKET}
+    uang_muka_q: Dict[str, Any] = {**pesanan_q, "payments.gl_bucket": {"$in": list(BUCKET_UANG_MUKA)}}
     if sejak:
         uang_muka_q["updated_at"] = {"$gte": sejak}
     async for o in db.sales_orders.find(uang_muka_q, {"_id": 0}):

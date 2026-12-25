@@ -374,8 +374,8 @@ async def amend_po(po_id: str, payload, actor: Dict[str, Any]) -> Dict[str, Any]
     _cas = {"id": po_id, "status": po.get("status"), "updated_at": po.get("updated_at")}
     if "approval_level_current" in po:
         _cas["approval_level_current"] = po["approval_level_current"]
-    res = await pintu_status.tulis("purchase_orders", _cas, {"$set": update,
-                                                            "$push": {"amendments": amendment, "timeline": tl}})
+    res = await pintu_status.tulis("purchase_orders", _cas, {"$set": update, "$push": {"amendments": amendment, "timeline": tl}},
+                                   aktor=actor, catatan=f"PO diubah: {reason}")
     if not res.modified_count:
         raise HTTPException(status_code=409, detail="PO baru saja disetujui/berubah oleh pihak lain. Muat ulang lalu ulangi amandemen.")
     _dead_tasks = [t["id"] async for t in db.wms_tasks.find(
