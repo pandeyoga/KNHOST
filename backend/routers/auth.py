@@ -245,5 +245,6 @@ async def change_own_password(payload: GantiSandiBody, request: Request) -> Dict
         await _register_failure(pengenal)
         raise HTTPException(status_code=400, detail="Kata sandi lama tidak sesuai.")
     await db.login_attempts.delete_one({"identifier": pengenal})
-    await audit(user["name"], "user_password_changed", "user", user["id"], hasil, scope_entity_id=user.get("home_entity_id") or "")
+    await audit(user["name"], "user_password_changed", "user", user["id"],
+                {"perangkat_keluar": hasil["sessions_revoked"]}, scope_entity_id=user.get("home_entity_id") or "")
     return {**hasil, "message": "Kata sandi berhasil diganti."}
