@@ -32,7 +32,10 @@ def open_backorder_qty(order: Dict[str, Any], product_id: str = "") -> float:
 def belum_bertugas(order: Dict[str, Any], tugas: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """P2-B — (alokasi, baris contoh) yang tugas ambilnya belum pernah lahir; tugas yang dibatalkan tetap terhitung pernah.
     Alokasi hasil potong contoh lahir dari tugasnya sendiri. Tugas lama yang tidak menyebut alokasinya menutup alokasi barang
-    itu sampai jumlahnya habis, supaya barang yang sama tidak diambil dua kali."""
+    itu sampai jumlahnya habis, supaya barang yang sama tidak diambil dua kali. Pesanan yang sisanya sudah ditutup tidak menunggu
+    apa pun lagi: yang tugasnya tidak pernah lahir ikut tertutup."""
+    if order.get("closed_short"):
+        return [], []
     bertanda, lama, contoh = {t.get("allocation_id") for t in tugas} - {None, ""}, {}, []
     for t in tugas:
         if t.get("task_subtype") == "sample_cut":
