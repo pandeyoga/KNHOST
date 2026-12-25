@@ -62,7 +62,7 @@ async def _susun_ulang(po: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     pemasok = "supplier_id" if "supplier_id" in lama else "supplier_name"
     if (lama.get(pemasok) or "") != (po.get(pemasok) or "") or (lama.get("warehouse_name") or "") != (po.get("warehouse_name") or ""):
         return None
-    kini, mesin, items = {i.get("sku"): i for i in po.get("items") or []}, await uomr.load_engine(), []
+    kini, mesin, items = {i.get("sku"): i for i in po.get("items") or []}, await uomr.load_engine(po.get("entity_id") or ""), []
     for b in lama.get("items") or []:
         produk = await db.products.find_one({"id": (kini.get(b.get("sku")) or {}).get("product_id")} if b.get("sku") in kini else {"sku": b.get("sku")}, {"_id": 0})
         if not produk:

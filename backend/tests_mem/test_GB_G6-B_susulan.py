@@ -136,8 +136,9 @@ async def test_S4_status_bayar_dan_kelebihan_sesudah_harga_khusus(klien, db, dun
     assert r.status_code == 200, r.text
     kini = await so_kini(db, so["id"])
     assert (kini["grand_total"], kini["payment_status"], kini.get("dp_ikut_nilai")) == (1_887_000, "paid", True), kini
-    [k] = await _kabar(db, e["id"])
-    assert k["recipient_role"] == "finance" and "lebih Rp 55.500" in k["body"], k
+    # kelebihannya langsung menjadi titipan pelanggan; pemegang Meja Finance dikabari lewat pintu titipan
+    kabar = [n async for n in db.notifications.find({"ref": {"$regex": f"^titipan_pesanan_batal:{so['id']}"}}, {"_id": 0})]
+    assert kabar and all("Rp 55.500 sekarang menjadi titipan" in k["body"] for k in kabar), kabar
 
 
 async def test_S4_harga_khusus_naik_membuka_sisa_tagihan(klien, db, dunia, kain):

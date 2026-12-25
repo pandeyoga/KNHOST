@@ -36,6 +36,11 @@ ASLI = {
     "services/gl_service.py": "kuncinya saldo awal persediaan satu PT",
     "services/inspection_service.py": "kuncinya baris SPK",
     "services/bank_service.py": "kuncinya rekening",
+    "routers/config.py": "kuncinya layar pengaturan",
+    "routers/sample_sales.py": "kuncinya harga sample satu artikel",
+    "services/customer_price_service.py": "kuncinya harga satu pelanggan untuk satu barang",
+    "services/pricelist_service.py": "kuncinya harga satu barang di satu PT",
+    "services/kendaraan_service.py": "kuncinya kendaraan dan sopir",
 }
 
 

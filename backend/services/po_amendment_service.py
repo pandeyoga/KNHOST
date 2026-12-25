@@ -152,7 +152,7 @@ async def _build_items(payload, old_items, received_map, supplier_id, old_suppli
         from services.special_order_beli import bebas_rilis
         _bebas = await bebas_rilis(_new)   # G7-T3
         await rnd_gate.assert_orderable([p for p in _new if p["id"] not in _bebas], entity_id=entity_id or "", where="Amandemen PO")
-    engine = await uomr.load_engine()
+    engine = await uomr.load_engine(entity_id or "")   # KF-T3 — toleransi PT dokumennya
     new_pids = {it.product_id for it in payload.items}
     # Tidak boleh hapus item yang sudah diterima.
     for pid, rq in received_map.items():
