@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import EmptyState from "../../components/EmptyState";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import axios, { API } from "../../services/apiClient";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { apiErrorText } from "../../utils/apiError";
@@ -8,7 +10,7 @@ import { LABEL_JENIS_PEMEGANG } from "./customerReassign";
 
 /**
  * OwnerHistoryList — riwayat pemegang toko (PLB-T7, spec §6.6): `GET /customers/{id}/owner-history`.
- * Kolom: Periode (`valid_from`–`valid_to` atau "sekarang"), Sales, PT, Jenis, Alasan, Oleh. Baris terbaru di atas.
+ * Kolom: Periode (`valid_from` sampai `valid_to` atau "sekarang"), Sales, PT, Jenis, Alasan, Oleh. Baris terbaru di atas.
  * Pemanggil memasang ulang (`key`) bila pemegang berubah. `rows` (opsional) = data sudah ada, tanpa memuat.
  */
 export default function OwnerHistoryList({ customerId, rows: rowsAwal, testId = "owner-history" }) {
@@ -28,31 +30,20 @@ export default function OwnerHistoryList({ customerId, rows: rowsAwal, testId = 
     return () => { aktif = false; };
   }, [customerId, rowsAwal]);
 
-  const periode = (r) => `${formatDate(r.valid_from)} – ${r.valid_to ? formatDate(r.valid_to) : "sekarang"}`;
+  const periode = (r) => `${formatDate(r.valid_from)} sampai ${r.valid_to ? formatDate(r.valid_to) : "sekarang"}`;
   return (
     <div className="section-card" data-testid={testId}>
-      <div className="section-head"><h3 className="text-fs-13 font-semibold">Riwayat pemegang</h3></div>
-      {err && <p role="alert" className="section-body text-fs-12 text-kn-danger-text" data-testid={`${testId}-error`}>{err}</p>}
-      {!err && rows.length === 0 && <p className="section-body text-fs-12 text-kn-text-2" data-testid={`${testId}-empty`}>Belum ada riwayat.</p>}
-      {rows.length > 0 && (
-        <div className="overflow-x-auto">
-          <table className="data-table w-full text-fs-12">
-            <thead><tr><th>Periode</th><th>Sales</th><th>PT</th><th>Jenis</th><th>Alasan</th><th>Oleh</th></tr></thead>
-            <tbody>
-              {rows.map((r, i) => (
-                <tr key={r.id || i} data-testid={`${testId}-row`}>
-                  <td>{periode(r)}</td>
-                  <td>{r.sales_name || "—"}</td>
-                  <td>{entityShortById(entities, r.entity_id, "—")}</td>
-                  <td>{LABEL_JENIS_PEMEGANG[r.kind] || r.kind || "—"}</td>
-                  <td>{r.reason || "—"}</td>
-                  <td>{r.by_name || "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <div className="section-head"><h3>Riwayat pemegang</h3></div>
+      <ResponsiveTable testId={`${testId}-tabel`} rows={rows} rowKey={(r, i) => r.id || i} rowTestId={() => `${testId}-row`} what="riwayat" error={err || null}
+        empty={<EmptyState title="Belum ada riwayat" testId={`${testId}-empty`} />}
+        columns={[
+          { key: "periode", header: "Periode", mobile: "subtitle", render: periode },
+          { key: "sales", header: "Sales", mobile: "title", render: (r) => r.sales_name },
+          { key: "pt", header: "PT", mobile: "badge", render: (r) => entityShortById(entities, r.entity_id, "—") },
+          { key: "jenis", header: "Jenis", render: (r) => LABEL_JENIS_PEMEGANG[r.kind] || r.kind },
+          { key: "alasan", header: "Alasan", wrap: true, mobileWrap: true, render: (r) => r.reason },
+          { key: "oleh", header: "Oleh", render: (r) => r.by_name },
+        ]} />
     </div>
   );
 }

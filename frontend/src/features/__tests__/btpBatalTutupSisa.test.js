@@ -82,9 +82,9 @@ describe("dialog tutup sisa", () => {
     await render(<CloseRemainingDialog order={PESANAN} onClose={() => {}} onDone={() => {}} />);
     expect(mockGet).toHaveBeenCalledWith("/api/sales-orders/so_1/cancel-check", { params: { action: "close_remaining" } });
     const baris = teks(q("close-remaining-lines"));
-    expect(baris).toMatch(/100 → 40,12/);
+    expect(baris).toMatch(/100 .*40,12/);
     expect(baris).not.toMatch(/40,123/);
-    expect(teks(q("close-remaining-total"))).toMatch(/Rp\s?11\.100\.000.*→.*Rp\s?4\.440\.000/);
+    expect(teks(q("close-remaining-total"))).toMatch(/Rp\s?11\.100\.000.*menjadi.*Rp\s?4\.440\.000/);
     expect(teks(q("close-remaining-deposit"))).toMatch(/jadi titipan/i);
     expect(teks(q("close-remaining-confirm"))).toBe("Ajukan tutup sisa");
   });

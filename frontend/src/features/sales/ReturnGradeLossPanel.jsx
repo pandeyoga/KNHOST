@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import { TrendingDown } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
-import { formatCurrency } from "../../utils/formatters";
+import { formatCurrency, formatQty } from "../../utils/formatters";
 
 const rp = (n) => formatCurrency(n);
 
@@ -19,27 +20,16 @@ export default function ReturnGradeLossPanel({ ret }) {
         <span className="inline-flex items-center gap-1.5"><TrendingDown size={14} /> {biaya ? "Kerugian turun grade" : "Turun grade"}</span>
         {biaya && <b className="text-kn-danger-text" data-testid="grade-loss-total">{rp(data.total)}</b>}
       </div>
-      {biaya && <p className="px-1 text-fs-12 text-kn-text-2">Dicatat sebagai beban kerugian persediaan (Dr 5-9500 / Cr 1-1300) — terpisah dari kredit pelanggan, invoice lama tidak diubah.</p>}
-      <div className="overflow-x-auto">
-        <table className="w-full text-fs-12" data-testid="grade-loss-table">
-          <thead className="bg-kn-neutral-soft text-fs-12 text-kn-text-2"><tr>
-            <th className="px-2 py-1.5 text-left">Roll</th><th className="px-2 py-1.5 text-left">Grade</th><th className="px-2 py-1.5 text-right">Qty</th>
-            {biaya && <><th className="px-2 py-1.5 text-right">Harga daftar</th><th className="px-2 py-1.5 text-right">Selisih/satuan</th><th className="px-2 py-1.5 text-right">Kerugian</th><th className="px-2 py-1.5 text-left">Jurnal</th></>}</tr></thead>
-          <tbody className="divide-y divide-kn-divider">
-            {data.items.map((x) => (
-              <tr key={x.id} data-testid={`grade-loss-row-${x.roll_id}`}>
-                <td className="px-2 py-1.5">{x.roll_no || x.roll_id}</td>
-                <td className="px-2 py-1.5">{x.grade_before} ({x.factor_before}%) → {x.grade_after} ({x.factor_after}%)</td>
-                <td className="px-2 py-1.5 text-right tabular-nums">{x.qty} {x.unit}</td>
-                {biaya && <><td className="px-2 py-1.5 text-right tabular-nums">{rp(x.list_price)}</td>
-                <td className="px-2 py-1.5 text-right tabular-nums">{rp(x.unit_loss)}{x.capped_to_book ? <span className="block text-fs-12 text-kn-text-2">dibatasi nilai buku</span> : null}</td>
-                <td className="px-2 py-1.5 text-right tabular-nums font-semibold">{rp(x.amount)}</td>
-                <td className="px-2 py-1.5 font-mono text-fs-12">{x.je_number || "—"}</td></>}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {biaya && <p className="px-1 text-fs-12 text-kn-text-2">Dicatat sebagai beban kerugian persediaan (5-9500 pada 1-1300), terpisah dari kredit pelanggan. Faktur lama tidak diubah.</p>}
+      <ResponsiveTable testId="grade-loss-table" rows={data.items} rowTestId={(x) => `grade-loss-row-${x.roll_id}`} what="roll" columns={[
+        { key: "roll", header: "Roll", mobile: "title", render: (x) => x.roll_no || x.roll_id },
+        { key: "grade", header: "Grade", mobile: "subtitle", render: (x) => `${x.grade_before} (${x.factor_before}%) menjadi ${x.grade_after} (${x.factor_after}%)` },
+        { key: "jumlah", header: "Jumlah", align: "right", render: (x) => `${formatQty(x.qty)} ${x.unit}` },
+        biaya && { key: "daftar", header: "Harga daftar", align: "right", render: (x) => rp(x.list_price) },
+        biaya && { key: "selisih", header: "Selisih per satuan", align: "right", render: (x) => `${rp(x.unit_loss)}${x.capped_to_book ? ", dibatasi nilai buku" : ""}` },
+        biaya && { key: "rugi", header: "Kerugian", align: "right", mobile: "amount", render: (x) => rp(x.amount) },
+        biaya && { key: "jurnal", header: "Jurnal", render: (x) => x.je_number },
+      ].filter(Boolean)} />
     </div>
   );
 }
