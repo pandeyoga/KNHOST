@@ -5,6 +5,7 @@ import { PageHeader } from "../../components/ListPageParts";
 import StatusBadge from "../../components/StatusBadge";
 import { formatDateTime } from "../../utils/formatters";
 import { LEGACY_TONE } from "../../utils/statusVocab";
+import { Bagian } from "../../components/Kotak";
 
 export const nf = new Intl.NumberFormat("id-ID");
 export const q = (v) => nf.format(Math.round((v || 0) * 100) / 100);
@@ -34,21 +35,9 @@ export function Pill({ color = "gray", children, testId, status, icon }) {
 /** Hasil pembacaan gerbang → nada lencana baku; hasil lain = "info". */
 export const NADA_HASIL = { green: "success", yellow: "warning", red: "danger" };
 
-// Fase 4 · R3 (L-02) — kartu seksi & kepala halaman RFID memakai kelas baku (`.section-card` + `.section-head`, dan
-// `PageHeader`). Dulu kartu `rounded-xl … p-4` dan judul h1 20 px berkicker "RFID & KETERTELUSURAN" buatan sendiri —
-// lokasi kini dibaca dari breadcrumb menu. Tab dalam layar = `PageTabs` (TabBtn buatan sendiri dicabut).
+// Satu bagian layar RFID: judul dan isinya di atas latar putih, tanpa kotak (bentuknya dari `Bagian` baku).
 export function SectionCard({ title, right, children, testId }) {
-  return (
-    <section className="section-card" data-testid={testId}>
-      {(title || right) && (
-        <div className="section-head flex-wrap">
-          <h2>{title}</h2>
-          {right}
-        </div>
-      )}
-      <div className="section-body">{children}</div>
-    </section>
-  );
+  return <Bagian judul={title} kanan={right} testId={testId}>{children}</Bagian>;
 }
 
 // Header standar view RFID (judul + kontrol kanan) = PageHeader baku.

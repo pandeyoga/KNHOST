@@ -7,7 +7,7 @@ import KNDatePicker from "../../../components/KNDatePicker";
 import { ErrorBox, Field, inputCls } from "./GrnBits";
 import GrnPhotoPane from "./GrnPhotoPane";
 import GrnLineCard from "./GrnLineCard";
-import GrnLineRow, { ROLE_OPTIONS, VerifySummary, tgtBody, tgtKey } from "./GrnLineRow";
+import GrnLinesTable, { ROLE_OPTIONS, VerifySummary, tgtBody, tgtKey } from "./GrnLineRow";
 import { GrnDraftActions, GrnExtractionNotice } from "./GrnOcrBits";
 import { errText, grnApi } from "./grnApi";
 import { fillFromTarget, suggestTargets, targetLabel } from "./grnTargets";
@@ -133,15 +133,7 @@ export default function GrnReviewPanel({ grn, onChange, canReview }) {
           <div className="space-y-2 md:hidden" data-testid="grn-lines-cards">
             {(grn.lines || []).map((ln) => <GrnLineCard key={ln.line_no} grn={grn} ln={ln} targets={targets} gradeOptions={gradeOptions} run={run} />)}
           </div>
-          <div className="table-container hidden overflow-x-auto rounded-xl border border-kn-divider bg-white md:block">
-            <table className="data-table text-left !text-fs-12" data-testid="grn-lines-table">
-              <thead className="bg-kn-neutral-soft text-fs-12 font-bold text-kn-text-2">
-                <tr>{["No", "Kode", "Deskripsi", "PO", "Tertulis", "Qty", "Satuan", "Roll", "Kg", "Grade", "Lot", "Target", "Status", ""].map((h) => <th key={h} className="px-2 py-1.5">{h}</th>)}</tr>
-              </thead>
-              <tbody>{(grn.lines || []).map((ln) => <GrnLineRow key={ln.line_no} grn={grn} ln={ln} targets={targets} gradeOptions={gradeOptions} run={run} />)}</tbody>
-            </table>
-            {!(grn.lines || []).length && <p className="p-3 text-fs-12 text-kn-text-2">Belum ada baris. Salin baris barang dari surat jalan di bawah.</p>}
-          </div>
+          <div className="hidden md:block"><GrnLinesTable grn={grn} targets={targets} gradeOptions={gradeOptions} run={run} /></div>
           <LineForm grn={grn} targets={targets} gradeOptions={gradeOptions} run={run} />
           <div className="flex flex-wrap justify-end gap-2 max-sm:[&>button]:flex-1 max-sm:[&>button]:justify-center">
             <button data-testid="grn-reject" className="secondary-button" onClick={reject}>Tolak kedatangan</button>

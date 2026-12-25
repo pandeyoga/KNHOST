@@ -21,6 +21,7 @@ import { apiErrorText } from "../../../utils/apiError";
 import { formatCurrency, formatQty, formatStamp, todayWib } from "../../../utils/formatters";
 import { can } from "../../../config/roles";
 import { HAPUS_ENDPOINT, HAPUS_STATUS_LABEL, HAPUS_STATUS_OPSI, putuskanHapus, rincianHapus } from "./bsApi";
+import Button from "../../../components/Button";
 
 export const TEKS_KOSONG_HAPUS = "Belum ada pengajuan hapus barang BS. Ajukan dari Stok BS: pilih barang, lalu Ajukan hapus.";
 const tanggalDok = (r) => r.tanggal || formatStamp(r.diajukan_pada).slice(0, 10);
@@ -110,8 +111,8 @@ export default function BsPenghapusanView({ entityId = "", perms = {}, refreshKe
 
   const aksiBisa = bolehSetuju && detail?.status === "menunggu";
   return (
-    <section className="section-card" data-testid="bs-hapus-list">
-      <div className="section-body grid gap-3">
+    <section className="grid gap-3" data-testid="bs-hapus-list">
+      <div className="grid gap-3">
         <FilterChips testId="bs-hapus-status" ariaLabel="Status pengajuan hapus" value={status} onChange={(k) => setStatus(k || "")} clearable options={HAPUS_STATUS_OPSI} />
         {fokusGalat && <ErrorNotice message={fokusGalat} onDismiss={() => setFokusGalat("")} testId="bs-hapus-fokus-galat" />}
         {galat && !detail && <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="bs-hapus-galat" />}
@@ -130,29 +131,27 @@ export default function BsPenghapusanView({ entityId = "", perms = {}, refreshKe
       )}
       <FormModal open={Boolean(detail)} onClose={() => { setDetail(null); setGalat(""); }} title={detail ? `Penghapusan ${detail.number}` : ""} icon={Trash2}
         testId="bs-hapus-detail" size="md" busy={sibuk} error={galat}
-        subtitle={detail ? `${HAPUS_STATUS_LABEL[detail.status] || detail.status} · ${detail.pt || ""}` : ""}
+        subtitle={detail ? [HAPUS_STATUS_LABEL[detail.status] || detail.status, detail.pt].filter(Boolean).join(", ") : ""}
         footer={(
           <div className="flex flex-wrap items-center justify-end gap-2">
             {aksiBisa && (
               <>
-                <button type="button" className="secondary-button" disabled={sibuk} onClick={() => putuskan(false)} data-testid="bs-hapus-tolak">
-                  <X size={13} aria-hidden="true" /> Tolak</button>
-                <button type="button" className="primary-button" disabled={sibuk} onClick={() => putuskan(true)} data-testid="bs-hapus-setujui">
-                  <Check size={13} aria-hidden="true" /> Setujui</button>
+                <Button icon={X} disabled={sibuk} onClick={() => putuskan(false)} testId="bs-hapus-tolak">Tolak</Button>
+                <Button jenis="utama" icon={Check} disabled={sibuk} onClick={() => putuskan(true)} testId="bs-hapus-setujui">Setujui</Button>
               </>)}
-            <button type="button" className="secondary-button" onClick={() => { setDetail(null); setGalat(""); }} data-testid="bs-hapus-tutup">Tutup</button>
+            <Button onClick={() => { setDetail(null); setGalat(""); }} testId="bs-hapus-tutup">Tutup</Button>
           </div>)}>
         {detail && (
           <div className="grid gap-2 text-fs-13">
             <p><b>Alasan:</b> {detail.alasan || "—"}</p>
-            <p className="text-fs-12 text-kn-text-2">Diajukan oleh {detail.diajukan_oleh?.name || "—"}{detail.diputus_oleh?.name ? ` · Diputus oleh ${detail.diputus_oleh.name}` : ""}
-              {detail.alasan_putusan ? ` · Alasan putusan: ${detail.alasan_putusan}` : ""}</p>
+            <p className="text-fs-12 text-kn-text-2">Diajukan oleh {detail.diajukan_oleh?.name || "—"}{detail.diputus_oleh?.name ? `, diputus oleh ${detail.diputus_oleh.name}` : ""}
+              {detail.alasan_putusan ? `. Alasan putusan: ${detail.alasan_putusan}` : ""}</p>
             {lihatNilai && <p>Total nilai buku: <b>{formatCurrency(detail.total_nilai)}</b></p>}
             <ul className="grid gap-1" data-testid="bs-hapus-detail-barang">
               {(detail.items || []).map((it) => (
                 <li key={it.roll_id} data-testid={`bs-hapus-detail-${it.roll_id}`}>
-                  <b>{it.roll_no}</b> · {it.produk || "—"} · {formatQty(it.qty)} {it.unit}{it.bentuk === "karung" ? " · karung" : ""}
-                  {lihatNilai && it.nilai !== undefined ? ` · ${formatCurrency(it.nilai)}` : ""}
+                  <b>{it.roll_no}</b>{it.produk ? `, ${it.produk}` : ""}, {formatQty(it.qty)} {it.unit}{it.bentuk === "karung" ? " (karung)" : ""}
+                  {lihatNilai && it.nilai !== undefined ? `, ${formatCurrency(it.nilai)}` : ""}
                 </li>))}
             </ul>
           </div>)}

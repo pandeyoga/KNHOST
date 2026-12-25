@@ -15,7 +15,7 @@ import EmptyState, { isForbidden } from "../../../components/EmptyState";
 import DocNumber from "../../../components/DocNumber";
 
 const STEP_NO = { review: 1, count: 2, recon: 3 };
-const STEP_TITLE = { review: "Periksa surat jalan", count: "Hitung roll fisik", recon: "Rekonsiliasi & tutup" };
+const STEP_TITLE = { review: "Periksa surat jalan", count: "Hitung roll fisik", recon: "Cocokkan lalu tutup" };
 const TAB_FOR = { draft: "review", reading: "review", review: "review", counting: "count", reconcile: "recon", closing: "recon", closed: "recon", rejected: "review", cancelled: "review" };
 
 export default function GrnDetail({ grnId, user, onBack }) {
@@ -23,7 +23,6 @@ export default function GrnDetail({ grnId, user, onBack }) {
   const [tab, setTab] = useState("review");
   const [err, setErr] = useState("");
   const [sampled, setSampled] = useState(false);
-  const role = user?.role;
   // FE-04 — izin efektif per aksi (review / count / close dipisah seperti di server).
   const canReview = can(user?.permissions, "goods_receipt", "review");
   const canCount = can(user?.permissions, "goods_receipt", "count");
@@ -57,13 +56,13 @@ export default function GrnDetail({ grnId, user, onBack }) {
     try { await sampleApi.fromGrn(grn.id, label || `${grn.partner_name} ${grn.dn?.number || ""}`.trim()); setSampled(true); } catch (e) { setErr(errText(e)); }
   };
   const canSample = canReview && (grn.files || []).length > 0 && ["review", "counting", "reconcile", "closing", "closed"].includes(grn.status);
-  const tabs = [["review", "Surat jalan"], ["count", "Hitung"], ["recon", "Rekonsiliasi"]].filter(([k]) => canReview || k === "count" || (k === "recon" && grn.status === "closed"));
+  const tabs = [["review", "Surat jalan"], ["count", "Hitung"], ["recon", "Cocokkan"]].filter(([k]) => canReview || k === "count" || (k === "recon" && grn.status === "closed"));
   return (
     <div className="space-y-3" data-testid="grn-detail">
       {/* FIX-8 (B1b UI-60, B4 §3.7) — GRN = dokumen kerja bertahap → halaman detail sebaris dengan kepala baku
           `DetailHeader` (bilah "Kembali ke daftar …" ≥ 32 px, dulu ikon panah 16 × 16), sama dengan Perbaikan/Retur/
           Makloon; "Batalkan" (merusak) dipisah di ujung kanan, tidak bersebelahan dengan "Tanya KN". */}
-      <div className="rounded-xl border border-kn-divider bg-white p-3">
+      <div className="border-b border-kn-divider pb-3">
         <DetailHeader onBack={onBack} backLabel="Kembali ke daftar Kedatangan" backTestId="grn-detail-back" icon={PackageCheck}
           title={<span data-testid="grn-detail-number" className="font-mono"><DocNumber number={grn.number} entityId={grn.entity_id} /></span>}
           badges={<><GrnStatusBadge status={grn.status} testId="grn-detail-status" /><AskKnButton type="goods_receipt" id={grn.id} label={grn.number} /></>}
@@ -93,13 +92,11 @@ export default function GrnDetail({ grnId, user, onBack }) {
       </div>
       <ErrorBox text={err} />
       {(!canReview || tab !== "review") && <GrnOcrDraft grn={grn} />}
-      <section className="section-card" data-testid={`grn-step-${tab}`}>
-        <div className="section-head"><h2><span className="kicker">Langkah {STEP_NO[tab]}</span>{STEP_TITLE[tab]}</h2></div>
-        <div className="section-body">
+      <section data-testid={`grn-step-${tab}`}>
+        <h2 className="mb-2 text-fs-16 font-bold">Langkah {STEP_NO[tab]}: {STEP_TITLE[tab]}</h2>
           {tab === "review" && canReview && <GrnReviewPanel grn={grn} onChange={onChange} canReview={canReview} />}
           {tab === "count" && <GrnCountPanel grn={grn} onChange={onChange} canCount={canCount} />}
           {tab === "recon" && <GrnReconPanel grn={grn} onChange={onChange} canReview={canReview} canClose={canClose} />}
-        </div>
       </section>
     </div>
   );

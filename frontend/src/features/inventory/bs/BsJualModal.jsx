@@ -25,6 +25,7 @@ import { can } from "../../../config/roles";
 import PilihAlamatKirim from "../../crm/alamat/PilihAlamatKirim";
 import { alamatSiapKirim } from "../../../utils/alamatPelanggan";
 import { TEKS_BEDA_PT, buatPesananBs, hargaBs, ptTunggal } from "./bsApi";
+import KNDatePicker from "../../../components/KNDatePicker";
 
 const CARA = [{ key: "kirim", label: "Kirim" }, { key: "ambil", label: "Ambil sendiri" }];
 const angka = (v) => Number(String(v).replace(",", "."));
@@ -175,7 +176,7 @@ export default function BsJualModal({ open, onClose, entityId = "", items = [], 
           {pt && <CheckoutPaymentDestination entityId={pt} value={bayar} onChange={setBayar} />}
           <FilterChips testId="bs-jual-cara" ariaLabel="Cara serah" value={cara} onChange={(k) => { setCara(k || "kirim"); setTgl(""); }} options={CARA} />
           <label className="grid gap-1 text-fs-12">{cara === "ambil" ? "Tanggal ambil (wajib)" : "Tanggal kirim (boleh kosong)"}
-            <input type="date" className="field" value={tgl} min={cara === "kirim" ? todayWib() : undefined} data-testid="bs-jual-tgl" onChange={(e) => setTgl(e.target.value)} />
+            <KNDatePicker value={tgl} min={cara === "kirim" ? todayWib() : undefined} data-testid="bs-jual-tgl" onChange={(v) => setTgl(v || "")} />
           </label>
           {cara === "kirim" && toko && (
             <div className="grid gap-1"><span className="text-fs-12">Alamat kirim</span>

@@ -91,16 +91,16 @@ export default function GateReviewDetail({ caseId, onClose, onChanged }) {
   const failed = (data?.rolls || []).some((r) => (r.codes || []).includes("TXN_FAILED") && ["open", "rescan"].includes(r.state));
   const cfg = ACTIONS[modal] || {};
   return (
-    <section className="section-card" data-testid="gate-review-detail">
-      <div className="section-head flex-wrap">
-        <h2>{CASE_KIND[data?.kind] || "Kasus antrean periksa"}{data?.device_name ? `, ${data.device_name}` : ""}</h2>
+    <section data-testid="gate-review-detail">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-fs-18 font-bold">{CASE_KIND[data?.kind] || "Kasus antrean periksa"}{data?.device_name ? `, ${data.device_name}` : ""}</h2>
         <span className="flex items-center gap-2">
           <Pill color={v.color} testId="gate-review-verdict">{v.short}</Pill>
           <Pill color={open ? "orange" : "green"}>{open ? "Terbuka" : "Selesai"}</Pill>
           <IconButton icon={X} label="Tutup rincian" onClick={onClose} />
         </span>
       </div>
-      <div className="section-body space-y-3">
+      <div className="space-y-3">
         {error && <ErrorNotice message={error} onRetry={load} />}
         {aksiError && <ErrorNotice message={aksiError} onDismiss={() => setAksiError("")} testId="gate-review-detail-action-error" />}
         {data && (
@@ -110,7 +110,7 @@ export default function GateReviewDetail({ caseId, onClose, onChanged }) {
               {TXN_MODE[data.txn_mode] && <span className="block text-kn-text-2">{TXN_MODE[data.txn_mode]}</span>}
             </p>
             {data.latch_open && (
-              <div className="flex flex-wrap items-center gap-2 rounded-lg bg-kn-danger-soft p-3 text-fs-13 text-kn-danger-text" data-testid="gate-review-latch">
+              <div className="flex flex-wrap items-center gap-2 text-fs-13 text-kn-danger-text" data-testid="gate-review-latch">
                 <Lock size={14} aria-hidden="true" /> <span>Gerbang TERKUNCI oleh lintasan merah ini. Periksa barangnya dulu, lalu buka kuncinya.</span>
                 {approver && <Button kecil testId="gate-review-ack" disabled={busy} onClick={() => ask("latch")}>Akui kunci gerbang</Button>}
               </div>

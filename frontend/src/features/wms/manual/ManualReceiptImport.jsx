@@ -19,8 +19,8 @@
  * ketikan dipertahankan); `KODE_PEMASOK_WAJIB`/`KODE_PEMASOK_TIDAK_SAH`/`KODE_SUDAH_DIPAKAI` → kalimat server di baris
  * pemasok yang bersangkutan; selebihnya kalimat `apiErrorText`. Layar tidak pernah menampilkan id teknis (`ent_…`).
  */
-import { Fragment, useMemo, useState } from "react";
-import { Download, FileSpreadsheet, FolderOpen, Loader2, RefreshCw } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Download, FileSpreadsheet, FolderOpen, RefreshCw } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import ErrorNotice from "../../../components/ErrorNotice";
 import FormModal from "../../../components/FormModal";
@@ -31,6 +31,8 @@ import { apiErrorText } from "../../../utils/apiError";
 import { formatQty } from "../../../utils/formatters";
 import { asalLabel } from "../../catalog/kodeProduk";
 import { statusDokumen } from "./manualShared";
+import Button from "../../../components/Button";
+import ResponsiveTable from "../../../components/ResponsiveTable";
 
 const BASE = `${API}/inventory/manual-receipts/import`;
 export const NAMA_TEMPLAT = "Templat_Impor_Barang_Masuk_Manual.xlsx";
@@ -199,33 +201,22 @@ function TabelBaris({ rows, status, testId }) {
   const st = STATUS_BARIS[status];
   return (
     <>
-      <div className="overflow-x-auto">
-        <table className="data-table head-wrap w-full" data-testid={`${testId}-table`}>
-          <thead><tr><th>Lembar · baris</th><th>Barang</th><th>Pemasok</th><th>Lot</th>
-            <th className="text-right">Roll</th><th className="text-right">Yard</th><th>Alasan</th></tr></thead>
-          <tbody>
-            {lihat.map((r, i) => (
-              <tr key={`${r.lembar}-${r.baris}-${i}`} data-testid={`${testId}-${i}`}>
-                <td className="whitespace-nowrap">{r.lembar || "—"} · {formatQty(r.baris)}</td>
-                <td className="min-w-[150px] break-words">{r.artikel || "—"}{r.warna ? ` · ${r.warna}` : ""}
-                  {r.pt && <span className="block text-fs-12 text-kn-text-2">PT {r.pt}</span>}</td>
-                <td>{r.pemasok || "—"}</td>
-                <td className="font-mono">{r.lot || "—"}</td>
-                <td className="text-right tabular-nums">{formatQty(r.roll)}</td>
-                <td className="whitespace-nowrap text-right tabular-nums">{formatQty(r.yard)}</td>
-                <td className="min-w-[180px] break-words">
-                  <StatusBadge tone={st.tone} icon={st.icon} label={st.label} testId={`${testId}-${i}-status`} />
-                  <span className="block text-fs-12 text-kn-text-2" data-testid={`${testId}-${i}-alasan`}>{r.alasan || "—"}</span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <ResponsiveTable testId={`${testId}-table`} rows={lihat} rowKey={(r, i) => `${r.lembar}-${r.baris}-${i}`} rowTestId={(_r, i) => `${testId}-${i}`} what="baris"
+        columns={[
+          { key: "lembar", header: "Lembar", mobile: "subtitle" },
+          { key: "baris", header: "Baris", align: "right", render: (r) => formatQty(r.baris) },
+          { key: "pt", header: "PT" },
+          { key: "artikel", header: "Barang", mobile: "title", lebar: 220, render: (r) => [r.artikel, r.warna].filter(Boolean).join(", ") },
+          { key: "pemasok", header: "Pemasok", lebar: 160 },
+          { key: "lot", header: "Lot" },
+          { key: "roll", header: "Roll", align: "right", render: (r) => formatQty(r.roll) },
+          { key: "yard", header: "Yard", align: "right", mobile: "amount", render: (r) => formatQty(r.yard) },
+          { key: "status", header: "Hasil", mobile: "badge", render: (r, i) => <StatusBadge tone={st.tone} icon={st.icon} label={st.label} testId={`${testId}-${i}-status`} /> },
+          { key: "alasan", header: "Alasan", wrap: true, mobileWrap: true, priority: 1, render: (r, i) => <span data-testid={`${testId}-${i}-alasan`}>{r.alasan || "—"}</span> },
+        ]} />
       {rows.length > BATAS_BARIS && (
-        <button type="button" className="link-button" data-testid={`${testId}-more`} onClick={() => setSemua((x) => !x)}>
-          {semua ? "Tampilkan lebih sedikit" : `Tampilkan semua ${formatQty(rows.length)} baris`}
-        </button>
+        <Button jenis="teks" kecil testId={`${testId}-more`} onClick={() => setSemua((x) => !x)}>
+          {semua ? "Tampilkan lebih sedikit" : `Tampilkan semua ${formatQty(rows.length)} baris`}</Button>
       )}
     </>
   );
@@ -256,6 +247,17 @@ export default function ManualReceiptImport({ warehouses = [], hidden = false, o
   const barisDilewati = (pratinjau?.baris || []).filter((b) => b.status === "dilewati");
   const barisDitolak = (pratinjau?.baris || []).filter((b) => b.status === "ditolak");
   const artikel = pratinjau?.artikel || [];
+  // Satu tabel: artikel (latar abu), lalu warna dan grade-nya tepat di bawahnya.
+  const barisArtikel = artikel.flatMap((a, i) => {
+    const kp = baru.some((p) => p.nama === a.pemasok_nama) ? kode[a.pemasok_nama] : "";
+    const varian = a.varian || [];
+    const jumlah = (k) => varian.reduce((s, v) => s + (Number(v[k]) || 0), 0);
+    return [{ tid: `bmm-impor-artikel-${i}`, induk: true, pt: a.pt_kode, nama: a.nama, pemasok: a.pemasok_nama, status: a.status,
+      ket: [a.kategori, asalLabel(a.asal), a.pemasok_nama].filter((x) => x && x !== "—").join(", "),
+      kode: tampilKode(a.kode, a.kode_perkiraan, kp), roll: jumlah("roll"), yard: jumlah("yard"), lebarPerkiraan: lebarPerkiraan(a) },
+    ...varian.map((v, j) => ({ tid: `bmm-impor-varian-${i}-${j}`, nama: [v.warna || "—", v.grade && `Grade ${v.grade}`].filter(Boolean).join(", "),
+      status: v.status, kode: tampilKode(v.kode, v.kode_perkiraan, kp), roll: v.roll, yard: v.yard }))];
+  });
   const nPerkiraan = artikel.filter(lebarPerkiraan).length;
   const butuhIzin = perluIzin(pratinjau);
   const kemasan = kemasanLain(pratinjau?.baris);
@@ -329,9 +331,8 @@ export default function ManualReceiptImport({ warehouses = [], hidden = false, o
     footer = (
       <div className="flex flex-wrap items-center justify-end gap-2">
         {kurang && <span className="mr-auto text-fs-12 text-kn-text-2" data-testid="bmm-impor-why">{kurang}</span>}
-        <button type="button" className="secondary-button" data-testid="bmm-impor-cancel" disabled={busy} onClick={onClose}>Batal</button>
-        <button type="button" className="primary-button" data-testid="bmm-impor-periksa" disabled={busy || Boolean(kurang)}
-          onClick={periksa}>{busy && <Loader2 size={13} className="animate-spin" aria-hidden="true" />} Periksa berkas</button>
+        <Button testId="bmm-impor-cancel" disabled={busy} onClick={onClose}>Batal</Button>
+        <Button jenis="utama" testId="bmm-impor-periksa" sibuk={busy} disabled={Boolean(kurang)} onClick={periksa}>Periksa berkas</Button>
       </div>
     );
   } else if (langkah === "pratinjau") {
@@ -343,34 +344,30 @@ export default function ManualReceiptImport({ warehouses = [], hidden = false, o
         )}
         <div className="flex flex-wrap items-center justify-end gap-2">
           {alasanMati && <span className="mr-auto text-fs-12 text-kn-text-2" data-testid="bmm-impor-why">{alasanMati}</span>}
-          <button type="button" className="secondary-button" data-testid="bmm-impor-back" disabled={busy}
-            onClick={() => { setLangkah("pilih"); setErr(""); setUlang(""); }}>Kembali</button>
-          <button type="button" className="primary-button" data-testid="bmm-impor-confirm" disabled={busy || Boolean(alasanMati)}
-            onClick={buat}>{busy && <Loader2 size={13} className="animate-spin" aria-hidden="true" />} Buat draf BMM</button>
+          <Button testId="bmm-impor-back" disabled={busy} onClick={() => { setLangkah("pilih"); setErr(""); setUlang(""); }}>Kembali</Button>
+          <Button jenis="utama" testId="bmm-impor-confirm" sibuk={busy} disabled={Boolean(alasanMati)} onClick={buat}>Buat draf BMM</Button>
         </div>
       </div>
     );
   } else {
     footer = (
-      <div className="flex items-center justify-end gap-2">
-        <button type="button" className="primary-button" data-testid="bmm-impor-done" onClick={onClose}>Selesai</button>
-      </div>
+      <Button jenis="utama" testId="bmm-impor-done" onClick={onClose}>Selesai</Button>
     );
   }
 
-  const subtitle = langkah === "pilih" ? "Langkah 1 dari 3 · pilih gudang & berkas opname"
-    : langkah === "pratinjau" ? `Langkah 2 dari 3 · periksa sebelum dibuat${namaGudang ? ` · ${namaGudang}` : ""}`
-      : "Langkah 3 dari 3 · draf BMM sudah dibuat";
+  const subtitle = langkah === "pilih" ? "Langkah 1 dari 3: pilih gudang dan berkas opname"
+    : langkah === "pratinjau" ? `Langkah 2 dari 3: periksa sebelum dibuat${namaGudang ? `, ${namaGudang}` : ""}`
+      : "Langkah 3 dari 3: draf sudah dibuat";
 
   return (
     <FormModal open={!hidden} onClose={onClose} size="xl" icon={FileSpreadsheet} testId="bmm-impor"
       title="Impor Excel Barang Masuk Manual" subtitle={subtitle} footer={footer} busy={busy} error={err}>
       {langkah === "pilih" && (
         <div className="grid gap-3" data-testid="bmm-impor-step-pilih">
-          <p className="rounded-lg bg-kn-action-soft px-3 py-2 text-fs-12 text-kn-text">
+          <p className="text-fs-13 text-kn-text-2">
             Berkas opname: satu lembar per kelompok, kolom PT, Kode Barang, Kelompok, Import / Lokal, Grade, Nama Barang, LOT,
-            Warna, SUPLIER (atau Keterangan), Total Qty Roll, Total Yard, lalu yard per roll. Hasilnya <b>draf</b> BMM per PT
-            dan pemasok — stok baru bertambah sesudah draf diposting dari rinciannya. Baris yang sudah pernah diimpor
+            Warna, SUPLIER (atau Keterangan), Total Qty Roll, Total Yard, lalu yard per roll. Hasilnya <b>draf</b> per PT
+            dan pemasok; stok baru bertambah sesudah draf diposting dari rinciannya. Baris yang sudah pernah diimpor
             dilewati otomatis.
           </p>
           <div className="grid gap-2 sm:grid-cols-2">
@@ -413,12 +410,8 @@ export default function ManualReceiptImport({ warehouses = [], hidden = false, o
               onClick: () => lompatKe("bmm-impor-dilewati") },
             { label: "Ditolak", value: formatQty(r.ditolak), hint: "perlu dibetulkan di Excel", testId: "bmm-impor-sum-ditolak",
               tone: Number(r.ditolak) > 0 ? "var(--kn-danger-text)" : undefined, onClick: () => lompatKe("bmm-impor-ditolak") },
-            { label: "Roll", value: formatQty(r.roll), hint: "akan masuk", testId: "bmm-impor-sum-roll",
-              onClick: () => lompatKe("bmm-impor-artikel") },
-            { label: "Yard", value: formatQty(r.yard), hint: "total panjang", testId: "bmm-impor-sum-yard",
-              onClick: () => lompatKe("bmm-impor-artikel") },
-            { label: "Draf BMM", value: formatQty(r.dokumen), hint: "per PT · pemasok", testId: "bmm-impor-sum-dokumen",
-              onClick: () => lompatKe("bmm-impor-dokumen") },
+            { label: "Roll yang masuk", value: formatQty(r.roll), testId: "bmm-impor-sum-roll", onClick: () => lompatKe("bmm-impor-artikel"),
+              hint: <><span data-testid="bmm-impor-sum-yard">{yard(r.yard)}</span>, <span data-testid="bmm-impor-sum-dokumen">{formatQty(r.dokumen)} draf</span></> },
           ]} />
           {(Number(r.pemasok_baru) > 0 || Number(r.induk_baru) > 0 || Number(r.varian_baru) > 0) && (
             <p className="text-fs-12 text-kn-text-2" data-testid="bmm-impor-master-baru">
@@ -449,97 +442,53 @@ export default function ManualReceiptImport({ warehouses = [], hidden = false, o
           {baru.length > 0 && (
             <Bagian title="Pemasok baru" count={baru.length} testId="bmm-impor-pemasok"
               note="Kode singkat (3 huruf/angka) menjadi bagian kode produk, mis. KF-WV26000001-L-ABC, dan terkunci sesudah dipakai. Usulan bisa diubah.">
-              <div className="overflow-x-auto">
-                <table className="data-table head-wrap w-full" data-testid="bmm-impor-pemasok-table">
-                  <thead><tr><th>Pemasok</th><th>PT</th><th>Artikel</th><th>Kode singkat <span className="req">*</span></th></tr></thead>
-                  <tbody>
-                    {baru.map((p, i) => {
-                      const salah = galatKode[p.nama] || galatIsian[p.nama];
-                      const nArtikel = artikel.filter((a) => a.pemasok_nama === p.nama).length;
-                      const ptTeks = p.pt.map(namaPt).filter(Boolean).join(", ");
-                      return (
-                        <tr key={p.nama} data-testid={`bmm-impor-pemasok-${i}`}>
-                          <td className="min-w-[140px] break-words font-semibold">{p.nama}
-                            {p.butuh_izin && <span className="ml-1"><StatusBadge tone="warning" icon="lock" label="Butuh izin"
-                              testId={`bmm-impor-pemasok-${i}-izin`} /></span>}</td>
-                          <td>{ptTeks || "—"}</td>
-                          <td className="tabular-nums">{formatQty(nArtikel)}</td>
-                          <td className="min-w-[200px]">
-                            <input className="field w-24 font-mono" data-testid={`bmm-impor-kode-${i}`}
-                              aria-label={`Kode singkat ${p.nama}`} aria-invalid={salah ? "true" : "false"}
-                              value={kode[p.nama] || ""} maxLength={3} placeholder={p.kode_usulan || "ABC"} disabled={busy}
-                              onChange={(e) => ubahKode(p.nama, e.target.value)} />
-                            {salah ? (
-                              <span role="alert" className="mt-0.5 block text-fs-12 text-kn-danger-text"
-                                data-testid={`bmm-impor-kode-${i}-error`}>{salah}</span>
-                            ) : p.kode_usulan && kode[p.nama] === p.kode_usulan ? (
-                              <span className="mt-0.5 block text-fs-12 text-kn-text-2">usulan dari nama</span>
-                            ) : null}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              <ResponsiveTable testId="bmm-impor-pemasok-table" rows={baru} rowKey="nama" rowTestId={(_p, i) => `bmm-impor-pemasok-${i}`} what="pemasok"
+                columns={[
+                  { key: "nama", header: "Pemasok", mobile: "title", lebar: 300, render: (p, i) => (
+                    <span className="font-semibold">{p.nama}
+                      {p.butuh_izin && <StatusBadge className="ml-1" tone="warning" icon="lock" label="Butuh izin" testId={`bmm-impor-pemasok-${i}-izin`} />}</span>) },
+                  { key: "pt", header: "PT", mobile: "subtitle", render: (p) => p.pt.map(namaPt).filter(Boolean).join(", ") },
+                  { key: "artikel", header: "Artikel", align: "right", render: (p) => formatQty(artikel.filter((a) => a.pemasok_nama === p.nama).length) },
+                  { key: "kode", header: <>Kode singkat <span className="req">*</span></>, wrap: true, mobileWrap: true, priority: 0, render: (p, i) => {
+                    const salah = galatKode[p.nama] || galatIsian[p.nama];
+                    return (
+                      <div className="min-w-[200px]">
+                        <input className="field !w-24" data-testid={`bmm-impor-kode-${i}`}
+                          aria-label={`Kode singkat ${p.nama}`} aria-invalid={salah ? "true" : "false"}
+                          value={kode[p.nama] || ""} maxLength={3} placeholder={p.kode_usulan || "ABC"} disabled={busy}
+                          onChange={(e) => ubahKode(p.nama, e.target.value)} />
+                        {salah ? (
+                          <span role="alert" className="mt-0.5 block text-fs-12 text-kn-danger-text" data-testid={`bmm-impor-kode-${i}-error`}>{salah}</span>
+                        ) : p.kode_usulan && kode[p.nama] === p.kode_usulan ? (
+                          <span className="ml-2 text-fs-12 text-kn-text-2">usulan dari nama</span>
+                        ) : null}
+                      </div>);
+                  } },
+                ]} />
             </Bagian>
           )}
 
           <Bagian title="Artikel & varian" count={artikel.length} testId="bmm-impor-artikel"
             note="Kode bertanda perkiraan baru pasti saat draf dibuat (nomor urut dipesan server).">
             {artikel.length > 0 ? (
-              <div className="overflow-x-auto">
-                <table className="data-table head-wrap w-full" data-testid="bmm-impor-artikel-table">
-                  <thead><tr><th>PT</th><th>Barang</th><th>Status</th><th>Kode</th>
-                    <th className="text-right">Roll</th><th className="text-right">Yard</th></tr></thead>
-                  <tbody>
-                    {artikel.map((a, i) => {
-                      const kp = baru.some((p) => p.nama === a.pemasok_nama) ? kode[a.pemasok_nama] : "";
-                      const ka = tampilKode(a.kode, a.kode_perkiraan, kp);
-                      const sa = STATUS_MASTER[a.status] || STATUS_MASTER.baru;
-                      const varian = a.varian || [];
-                      const roll = varian.reduce((s, v) => s + (Number(v.roll) || 0), 0);
-                      const yd = varian.reduce((s, v) => s + (Number(v.yard) || 0), 0);
-                      return (
-                        <Fragment key={`${a.pt}-${a.nama}-${a.pemasok_nama}-${i}`}>
-                          <tr className="bg-kn-neutral-soft" data-testid={`bmm-impor-artikel-${i}`}>
-                            <td className="font-semibold">{a.pt_kode || "—"}</td>
-                            <td className="min-w-[180px] break-words">
-                              <span className="font-semibold">{a.nama}</span>
-                              <span className="block text-fs-12 text-kn-text-2">
-                                {[a.kategori, asalLabel(a.asal), a.pemasok_nama].filter((x) => x && x !== "—").join(" · ")}</span>
-                              {lebarPerkiraan(a) && (
-                                <StatusBadge tone="warning" icon="alert" label="Lebar/gramasi PERKIRAAN"
-                                  testId={`bmm-impor-artikel-${i}-perkiraan`} />
-                              )}
-                            </td>
-                            <td><StatusBadge tone={sa.tone} icon={sa.icon} label={sa.label} testId={`bmm-impor-artikel-${i}-status`} /></td>
-                            <td className="font-mono" data-testid={`bmm-impor-artikel-${i}-kode`}>{ka.teks || "—"}
-                              {ka.perkiraan && <span className="block font-sans text-fs-12 text-kn-text-2">perkiraan</span>}</td>
-                            <td className="text-right tabular-nums">{formatQty(roll)}</td>
-                            <td className="whitespace-nowrap text-right tabular-nums">{formatQty(yd)}</td>
-                          </tr>
-                          {varian.map((v, j) => {
-                            const kv = tampilKode(v.kode, v.kode_perkiraan, kp);
-                            const sv = STATUS_MASTER[v.status] || STATUS_MASTER.baru;
-                            return (
-                              <tr key={`${v.warna}-${v.grade}-${j}`} data-testid={`bmm-impor-varian-${i}-${j}`}>
-                                <td />
-                                <td className="pl-6">{v.warna || "—"}{v.grade ? ` · Grade ${v.grade}` : ""}</td>
-                                <td><StatusBadge tone={sv.tone} icon={sv.icon} label={sv.label} testId={`bmm-impor-varian-${i}-${j}-status`} /></td>
-                                <td className="font-mono" data-testid={`bmm-impor-varian-${i}-${j}-kode`}>{kv.teks || "—"}
-                                  {kv.perkiraan && <span className="block font-sans text-fs-12 text-kn-text-2">perkiraan</span>}</td>
-                                <td className="text-right tabular-nums">{formatQty(v.roll)}</td>
-                                <td className="whitespace-nowrap text-right tabular-nums">{formatQty(v.yard)}</td>
-                              </tr>
-                            );
-                          })}
-                        </Fragment>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              <ResponsiveTable testId="bmm-impor-artikel-table" rows={barisArtikel} rowKey="tid" rowTestId={(x) => x.tid} what="artikel"
+                rowClassName={(x) => (x.induk ? "bg-kn-neutral-soft" : "")}
+                columns={[
+                  { key: "pt", header: "PT", mobile: "field", render: (x) => x.pt },
+                  { key: "nama", header: "Barang", mobile: "title", lebar: 260, render: (x) => (
+                    <span className={x.induk ? "font-semibold" : "pl-4"} title={x.ket || undefined}>{x.nama}</span>) },
+                  { key: "pemasok", header: "Pemasok", mobile: "subtitle", lebar: 160 },
+                  { key: "status", header: "Status", mobile: "badge", render: (x) => {
+                    const s = STATUS_MASTER[x.status] || STATUS_MASTER.baru;
+                    return <StatusBadge tone={s.tone} icon={s.icon} label={s.label} testId={`${x.tid}-status`} />;
+                  } },
+                  { key: "kode", header: "Kode", render: (x) => (
+                    <span data-testid={`${x.tid}-kode`}>{x.kode.teks || "—"}{x.kode.perkiraan && <span className="ml-1 text-kn-text-2">perkiraan</span>}</span>) },
+                  { key: "roll", header: "Roll", align: "right", render: (x) => formatQty(x.roll) },
+                  { key: "yard", header: "Yard", align: "right", mobile: "amount", render: (x) => formatQty(x.yard) },
+                  nPerkiraan > 0 && { key: "perkiraan", header: "Catatan", render: (x) => (x.lebarPerkiraan
+                    ? <StatusBadge tone="warning" icon="alert" label="Lebar dan gramasi perkiraan" testId={`${x.tid}-perkiraan`} /> : null) },
+                ]} />
             ) : (
               <p className="text-fs-13 text-kn-text-2" data-testid="bmm-impor-artikel-empty">
                 Belum ada barang yang akan masuk dari berkas ini.</p>
@@ -550,10 +499,10 @@ export default function ManualReceiptImport({ warehouses = [], hidden = false, o
             <Bagian title="Draf BMM yang akan dibuat" count={pratinjau.dokumen.length} testId="bmm-impor-dokumen">
               <ul className="grid gap-1 text-fs-13">
                 {pratinjau.dokumen.map((d, i) => (
-                  <li key={`${d.pt}-${d.pemasok_nama}-${i}`} className="rounded-lg border border-kn-divider px-2.5 py-1.5"
+                  <li key={`${d.pt}-${d.pemasok_nama}-${i}`} className="border-b border-kn-divider py-1.5"
                     data-testid={`bmm-impor-dokumen-${i}`}>
-                    <span className="font-semibold">{[namaPt(d.pt), d.pemasok_nama].filter(Boolean).join(" · ") || "Draf BMM"}</span>
-                    <span className="ml-2 tabular-nums text-kn-text-2">{formatQty(d.baris)} baris · {formatQty(d.roll)} roll · {yard(d.yard)}</span>
+                    <span className="font-semibold">{[namaPt(d.pt), d.pemasok_nama].filter(Boolean).join(", ") || "Draf"}</span>
+                    <span className="ml-2 tabular-nums text-kn-text-2">{formatQty(d.baris)} baris, {formatQty(d.roll)} roll, {yard(d.yard)}</span>
                   </li>
                 ))}
               </ul>
@@ -585,35 +534,21 @@ export default function ManualReceiptImport({ warehouses = [], hidden = false, o
               {Number(hasil.dilewati) > 0 && ` · ${formatQty(hasil.dilewati)} baris dilewati`}
             </span>
           </div>
-          <p className="rounded-lg bg-kn-warning-soft px-3 py-2 text-fs-13 text-kn-warning-text" data-testid="bmm-impor-hasil-hint">
+          <p className="text-fs-13" data-testid="bmm-impor-hasil-hint">
             Periksa lalu Posting di rincian BMM, kemudian Cetak label RFID.
           </p>
           {(hasil.bmm || []).length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="data-table head-wrap w-full" data-testid="bmm-impor-hasil-table">
-                <thead><tr><th>Nomor</th><th>Pemasok</th><th>Status</th><th className="text-right">Roll</th>
-                  <th className="text-right">Yard</th><th aria-label="Aksi" /></tr></thead>
-                <tbody>
-                  {hasil.bmm.map((b) => (
-                    <tr key={b.id} data-testid={`bmm-impor-hasil-${b.id}`}>
-                      <td className="font-mono font-semibold">{b.number}</td>
-                      <td>{b.pemasok || "—"}</td>
-                      <td>{(() => {
-                        const st = statusDokumen(b);
-                        return <StatusBadge status={b.status} label={st.label} tone={st.tone} icon={st.icon}
-                          testId={`bmm-impor-hasil-${b.id}-status`} />;
-                      })()}</td>
-                      <td className="text-right tabular-nums">{formatQty(b.roll)}</td>
-                      <td className="whitespace-nowrap text-right tabular-nums">{formatQty(b.yard)}</td>
-                      <td className="text-right">
-                        <button type="button" className="secondary-button btn-sm" data-testid={`bmm-impor-open-${b.id}`}
-                          onClick={() => onOpenBmm?.(b.id)}>Buka rincian</button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable testId="bmm-impor-hasil-table" rows={hasil.bmm} rowTestId={(b) => `bmm-impor-hasil-${b.id}`} what="draf"
+              columns={[
+                { key: "number", header: "Nomor", mobile: "title", render: (b) => <b>{b.number}</b> },
+                { key: "pemasok", header: "Pemasok", mobile: "subtitle" },
+                { key: "status", header: "Status", mobile: "badge", render: (b) => {
+                  const st = statusDokumen(b);
+                  return <StatusBadge status={b.status} label={st.label} tone={st.tone} icon={st.icon} testId={`bmm-impor-hasil-${b.id}-status`} />;
+                } },
+                { key: "roll", header: "Roll", align: "right", render: (b) => formatQty(b.roll) },
+                { key: "yard", header: "Yard", align: "right", mobile: "amount", render: (b) => formatQty(b.yard) },
+              ]} actions={(b) => <Button kecil testId={`bmm-impor-open-${b.id}`} onClick={() => onOpenBmm?.(b.id)}>Buka rincian</Button>} />
           ) : (
             <p className="text-fs-13 text-kn-text-2" data-testid="bmm-impor-hasil-empty">
               Tidak ada draf baru — semua baris sudah terdaftar sebelumnya.</p>

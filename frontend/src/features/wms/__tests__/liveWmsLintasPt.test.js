@@ -13,7 +13,7 @@ import PutawayOrdersPanel from "../PutawayOrdersPanel";
 import OutboundView from "../OutboundView";
 import LoadingCheckPanel from "../LoadingCheckPanel";
 import PickListPanel from "../PickListPanel";
-import InventoryStockView from "../InventoryStockView";
+import StokBertab from "./stokBertab";
 import CycleCount from "../../inventory/CycleCount";
 import MobileWarehouseApp from "../../mobile/MobileWarehouseApp";
 import InitialRegistration from "../../inventory/registration/InitialRegistration";
@@ -188,7 +188,7 @@ describe("B2 — sinyal exact PT lain tetap memuat ulang layar gudang (tab di en
       "/api/inventory/movement-report/summary": () => ok({ periode: {}, per: "produk", rows: [], peringatan: [] }),
       "/api/inventory/movement-report/rows": () => ok({ total: 0, skip: 0, limit: 50, rows: [] }),
     });
-    const host = await mount(<InventoryStockView warehouses={[]} products={[]} entities={[]} customers={[]}
+    const host = await mount(<StokBertab warehouses={[]} products={[]} entities={[]} customers={[]}
       selectedEntity="all" user={{ permissions: {} }} />);
     await harusMuatUlang("/api/inventory/balances", ["inventory"]);
     await klik(q(host, "inventory-tab-rolls"));
@@ -218,7 +218,7 @@ describe("B3 — layar stok: hanya tab yang tampil, pemuat berat dijarakkan", ()
     "/api/inventory/movement-report/summary": () => ok({ periode: {}, per: "produk", rows: [], peringatan: [] }),
     "/api/inventory/movement-report/rows": () => ok({ total: 0, skip: 0, limit: 50, rows: [] }),
   });
-  const pasang = () => mount(<InventoryStockView warehouses={[]} products={[]} entities={[]} customers={[]}
+  const pasang = () => mount(<StokBertab warehouses={[]} products={[]} entities={[]} customers={[]}
     selectedEntity="all" user={{ permissions: {} }} />);
 
   test("tab Roll tampil → saldo tidak dimuat (roll & pegging saja); saldo basi dimuat diam sekali saat tab Stok dibuka", async () => {

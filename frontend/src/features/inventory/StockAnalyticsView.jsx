@@ -105,7 +105,7 @@ export function MethodNote({ th = {}, method = {} }) {
   const w = th.velocity_window_days ?? 90;
   const groups = method.rank_groups || [];
   return (
-    <details data-testid="sa-method" className="section-card px-4 py-3 text-fs-13 text-kn-text">
+    <details data-testid="sa-method" className="border-y border-kn-divider py-3 text-fs-13 text-kn-text">
       <summary className="flex cursor-pointer select-none items-center gap-1.5 font-semibold text-kn-action">
         <Info size={14} aria-hidden="true" /> Cara menentukan kelas: rata-rata penjualan {w} hari, dibandingkan antarbarang bersatuan sama
       </summary>
