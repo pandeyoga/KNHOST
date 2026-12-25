@@ -53,7 +53,7 @@ Cabang `kerja/G3-A`, enam putaran (lima yang terakhir sesudah ditinjau). Rincian
 * Uji merah dulu tiap putaran. Lulus: putaran 3 638 backend + 30 layar; putaran 4 520 + 46; putaran 5 139 + 79; putaran 6 127 + 101.
 * Penjaga status, klaim atomik, dan pagar cakupan hijau; sembilan penjaga lain dan `audit_warehouse_scope` (12) merah, sama dengan pohon dasar.
 * Aplikasi sungguhan, 1366 dan 390 px: opname tiga PT dari HP sampai kertas, gagal di tengah, setujui bersamaan; roll, saldo, dan jurnal cocok.
-* Selama PDF 1.000 baris dibuat, permintaan akun lain dulu menunggu 15–21 detik; kini sama dengan tanpa PDF. Isi 49 jenis cetakan tetap sama.
+* Selama PDF 1.000 baris dibuat, permintaan akun lain dulu menunggu 15–21 detik; kini sama dengan tanpa PDF. Isi 50 jenis cetakan tetap sama.
 
 ## Belum
 * Angka uang masih tampil bagi peran gudang di permintaan pembelian, RFQ, antar-PT, produksi, tarif makloon, kontra bon, dan R&D, menurut izin
