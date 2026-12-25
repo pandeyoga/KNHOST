@@ -233,7 +233,7 @@ REVIEWED: dict[tuple[str, str], tuple[str, str]] = {
     # ── PK-33 (14 Nov 2026) — penggolongan endpoint yang muncul sesudah pencacah & kunci diperbaiki ─────────────────
     # Golongan 1 — sudah berklaim/CAS (dicatat, kode tidak diubah).
     ("cycle_count.py", "POST /cycle-count/sessions/{session_id}/roll-finalize"): ("claim", "PK-33: klaim cycle_count_sessions (status open) sesudah validasi izin/cakupan PT/spesifikasi roll/alasan/periode buku, sebelum penyesuaian roll, hapus roll hilang & roll temuan; mark_failed bila gagal; release bila ada roll yang harus dihitung ulang; finish_set status approved*"),
-    ("sales_return_exceptions.py", "POST /sales-returns/{return_id}/replacement-order"): ("claim", "PK-33: klaim sales_returns berprasyarat replacement_order_id kosong sebelum harga khusus + SO pengganti lahir; release di finally (galat 400 di dalam try ikut melepas); pemanggil kedua kalah klaim atau prasyarat → 409"),
+    ("sales_return_exceptions.py", "POST /sales-returns/{return_id}/replacement-order"): ("service", "PK-33 + G6-C: di bawah kunci pesanan asal, klaim sales_returns berprasyarat masih ada roll Tukar Barang yang menunggu, dengan niat berisi id pesanan yang akan lahir; dilepas bila gagal sebelum pesanannya lahir, selain itu diteruskan", "return_replacement_service.buat+_jaga"),
     ("sales_returns.py", "POST /sales-returns/{return_id}/settle"): ("service", "PK-33: klaim sales_returns berprasyarat status seperti dibaca di settle_return sesudah assert_transition + pemeriksaan rekening, sebelum stok/nota kredit/kas; finish_set; tulisan router sesudahnya ($set decision/return_type nilai sama) idempoten — jalur nota kredit milik PK-32", "return_service.settle_return"),
     ("vendor_bills.py", "POST /vendor-bills/{bill_id}/payments/{payment_id}/void"): ("service", "G6-C putaran perbaikan 1 + G6-A putaran perbaikan 1 — SATU layanan batal bayar tagihan: PERIKSA (X-1, alasan, niat selesai, selisih/uang muka, kas belum dicocokkan, periode & baris pembalik kas_void_klaim.periksa_pembalik) → klaim saga vendor_bills berprasyarat $elemMatch pembayaran belum batal (kalah → 409) → kas diklaim bersyarat + pembalik post_durable(raise_on_fail) lewat kas_void_klaim.batalkan (gagal → kas dipulihkan, release, 409, tagihan tidak dibuka) → pembayaran ditandai batal bersyarat token kunci + $unset saga_lock; sync_po_billing idempoten", "bill_payment_void_service.jalankan"),
     ("goods_receipts.py", "POST /goods-receipts/{grn_id}/start-count"): ("service_cas", "PK-33: CAS goods_receipts status review + versi (`cas(grn, [review], expected_version)`) → 409; tugas PO diambil find_one_and_update berprasyarat status hidup + grn_active_id kosong/sama, kalah → tugas dilepas + GRN kembali review + 409", "goods_receipt_service.start_count"),
@@ -313,8 +313,9 @@ RE_KEY = re.compile(r"^(POST|PUT|PATCH|DELETE) /")
 # atomic_claim.claim() + release() (klaim per keluarga produk). Diakui sebagai klaim
 # + pencabut kunci yang sah — bukan allowlist per fungsi.
 # G1-D — `claim_terbaca(` (klaim + isi masih sama dengan yang dibaca) dan `claim_tunggu(` (klaim dengan coba lagi) = klaim.
-RE_CLAIM = re.compile(r"atomic_claim|_saga\.claim(_\w+)?\(|family_lock\(")
-RE_CLAIM_LINE = re.compile(r"(saga|atomic_claim)\.claim(_terbaca|_tunggu)?\(")
+# G6-C — `klaim_uang(` (`services/kunci_uang_retur.py`) = `atomic_claim.claim(` beserta niatnya, untuk uang retur.
+RE_CLAIM = re.compile(r"atomic_claim|_saga\.claim(_\w+)?\(|family_lock\(|\bklaim_uang\(")
+RE_CLAIM_LINE = re.compile(r"(saga|atomic_claim)\.claim(_terbaca|_tunggu)?\(|\bklaim_uang\(")
 # PK-33 — pencabut kunci lewat alias modul (`from services import atomic_claim as saga` → `saga.release(`) dan nama
 # kanoniknya (`atomic_claim.release(`) juga sah; dulu hanya `_saga.release(` yang dikenali.
 # FIX-10 — `claimed=True` (`cycle_count_state.transition`) & `_pst.finish_claimed(` (`putaway_state`) = tulisan akhir

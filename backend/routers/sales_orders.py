@@ -161,7 +161,11 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     _lahir = await _so_niat.pesanan_dari_kiriman_sama(_kunci)
     if _lahir:
         return strip_cost_fields(safe_doc(_lahir), actor.get("role"))
-    tax_mode, tax_reason = await _periksa_tax_override(actor, payload)   # PK-45 — sebelum apa pun dihitung/dinomori
+    from services.customer_order_guard import warisan_pesanan
+    _warisan = warisan_pesanan()   # G6-C — pengganti retur: pajaknya sama dengan pesanan asal (kosong untuk pesanan biasa)
+    _pajak = _warisan.get("pajak") or {}
+    tax_mode, tax_reason = (_pajak["tax_override"], _pajak["tax_override_reason"]) if _pajak else \
+        await _periksa_tax_override(actor, payload)   # PK-45 — sebelum apa pun dihitung/dinomori
     from services.komisi_kb0 import penerima_komisi as _cek_penerima
     _penerima_komisi = await _cek_penerima(actor)   # G2-B (KB-0) — satu penentu "berkomisi" (izin penanda)
     # Diskon manual DIHAPUS untuk SEMUA role — potongan harga HANYA via "Ajukan Harga
@@ -406,7 +410,8 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     customer_city = address.get("city") or customer.get("city") or ""
     from services.alamat_cetak import potret_tagih   # G2-A — alamat faktur saat pesanan dibuat
     # Fase 1B — pricing engine (diskon item/order + PPN, ikut PKP entitas). INVARIAN-SAFE.
-    pricing = await compute_order_pricing(raw_items, entity_id, 0, tax_override=tax_mode or None)
+    pricing = await compute_order_pricing(raw_items, entity_id, 0, tax_override=tax_mode or None,
+                                          snapshot=_pajak.get("tax_snapshot"))
     items = pricing["items"]
     # Sub-fase 1.8 (UOM-safe, forward-compat 1.13): simpan base_unit + base_quantity per item.
     for it in items:
@@ -513,7 +518,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
            for _it in payload.items):
         from services.nominal import wajib_lihat
         await wajib_lihat(actor, "harga_jual", "mengajukan harga khusus atau mengetik harga sample")
-    order_id = new_id("so")
+    order_id = _warisan.get("id") or new_id("so")
     # Sub-fase 1.7 — resolve allocation policy (system→customer→order override)
     alloc_policy = await get_allocation_policy(entity_id, customer)
     # UAT 24 Okt (P9.6) + G1-D — alokasi roll: KOTA pesanan dulu (ambil sendiri: hanya kota itu), lalu kota cadangan;
@@ -555,6 +560,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     # keduanya; mati sesudahnya → pelanjut menyusulkan pengajuan harga khususnya.
     _n = await _niat.mulai("sales_order", order_id, entity_id=entity_id, number=number, actor=actor, kunci=_kunci,
                            amount=float(pricing["grand_total"]), isi={
+                               **(_warisan.get("niat") or {}),
                                "izin": (credit_gate.get("override") or {}).get("id") or "",
                                "harga_khusus": [it.model_dump() for it in payload.items if it.requested_price and not it.is_sample]})
     if (credit_gate.get("override") or {}).get("id") and not credit_gate.get("override_used_before"):
@@ -751,7 +757,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         "tax_override_reason": tax_reason,   # PK-45 (K-33) — terisi hanya bila tax_override == "non_ppn"
         # TX-T1 — pembuat pesanan tanpa PPN (melengkapi alasan PK-45) + potret aturan pajak saat pesanan dibuat (D3;
         # tidak pernah dihitung ulang — override/amandemen menghitung ulang DARI potret ini).
-        "tax_override_by": (actor.get("name") or "") if tax_mode else "",
+        "tax_override_by": _pajak.get("tax_override_by") or ((actor.get("name") or "") if tax_mode else ""),
         "tax_snapshot": pricing["tax_snapshot"],
         "tax_mode": "non_ppn" if not pricing["is_pkp"] else "ppn",
         # Term pembayaran
@@ -845,6 +851,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         order, customer, {actor.get("id") or "": actor} if _penerima_komisi else {}, "team_split")]
     if _pesanan_bs:   # BSK — penanda Pesanan BS (spec §6.6); tanpa field = pesanan reguler
         order["quality_class"] = "bs"
+    order.update(_warisan.get("isi") or {})
     await db.sales_orders.insert_one(order)
     pasokan = await ap.ikat_kedatangan(order)   # G5-B — yang benar-benar terikat; sisanya Pending "belum ada pasokan"
     await customer_balance_service.refresh_safe(order["customer_id"], order["entity_id"])   # PLG-T6

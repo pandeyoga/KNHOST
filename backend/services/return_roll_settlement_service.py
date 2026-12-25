@@ -117,10 +117,8 @@ async def roll_rows(ret: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 async def _net_price(order: Dict[str, Any], pid: str) -> float:
-    """Harga neto per satuan pada NILAI EFEKTIF pesanan (PK-32: harga asal + koreksi nota yang sudah terbit)."""
-    from services.amendment_service import effective_order
-    from services.return_compensation_service import _net_unit_price
-    return await _net_unit_price(await effective_order(order) if order else order, pid)
+    from services.harga_berlaku import harga_pesanan
+    return (await harga_pesanan(order)).get(pid, 0.0)
 
 
 async def _bagi_uang(ret: Dict[str, Any], order: Dict[str, Any], group_net: Dict[str, float], net: float, ppn: float,
@@ -140,11 +138,11 @@ async def _bagi_uang(ret: Dict[str, Any], order: Dict[str, Any], group_net: Dict
         top = max(group_gross, key=group_gross.get)
         group_gross[top] = round(group_gross[top] + resid, 2)
 
-    from services.customer_service import _order_grand_total   # PK-32 — nilai tagihan (+ tagihan tambahan)
-    open_amt = round(_order_grand_total(order) - sum(float(p.get("amount") or 0) for p in order.get("payments") or []), 2)
+    from services.credit_note_service import outstanding_terkirim   # barang yang belum dikirim belum menjadi tagihan
+    open_amt = await outstanding_terkirim(order) if order else 0.0
     from services.return_policy_service import return_assumptions
     bill_first = terpotong is not None or bool((await return_assumptions(eid)).get("bill_first", True))
-    cap = (max(open_amt, 0.0) if terpotong is None else round(terpotong, 2)) if order else 0.0
+    cap = (open_amt if terpotong is None else round(terpotong, 2)) if order else 0.0
     bill: Dict[str, float] = {}
     for g in BILL_ORDER:
         eligible = (g == "nego" and payout == "") or bill_first
@@ -163,7 +161,7 @@ async def _bagi_uang(ret: Dict[str, Any], order: Dict[str, Any], group_net: Dict
         rest["exchange"] = min(rest["exchange"], round(saldo, 2))
     problem = ""
     if ar_rest > 0.01:
-        problem = (f"Sisa tagihan {ret.get('order_number') or 'SO asal'} hanya {rupiah(max(open_amt, 0))} — kompensasi "
+        problem = (f"Sisa tagihan {ret.get('order_number') or 'SO asal'} hanya {rupiah(open_amt)} — kompensasi "
                    f"cutloss/diskon {rupiah(group_gross['nego'])} melebihinya. Pilih 'Jadi saldo' atau 'Refund tunai'.")
     # Kas & Bank 1 — kode pemilih refund (jenis kas) disimpan di rencana; akun jurnal = `cash_ledger.akun_refund` saat
     # posting (`_settlement_credits`, rekening penerima diisi `execute`). Pratinjau di sini belum tahu rekeningnya.
@@ -181,7 +179,7 @@ async def _bagi_uang(ret: Dict[str, Any], order: Dict[str, Any], group_net: Dict
     return {"split": split, "credits": credits, "problem": problem,
             "refund_account_code": cash_acc if cash > 0 else "", "bill_total": bill_total, "cash_total": round(cash, 2),
             "saldo_total": round(saldo, 2), "ar_rest": round(ar_rest, 2), "exchange_credit": rest["exchange"],
-            "source_open": max(open_amt, 0.0), **q6}
+            "source_open": open_amt, **q6}
 
 
 async def _jurnal_pratinjau(ret: Dict[str, Any], lines: List[Dict[str, Any]], net: float, ppn: float, cogs: float,
@@ -801,6 +799,7 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
         await pintu_status.tulis("credit_notes", {"id": cn["id"], "status": {"$ne": "void"}}, {"$set": {
                                                                           "status": "void", "reversed": True, "reversed_at": now,
                                                                           "reversal_reason": reason, "updated_at": now}})
+    await gl_service.seimbangkan_uang_muka(ret["order_id"])   # G6-C — piutang yang terbuka lagi ditutup uang muka yang ada
     if qc2:   # RQC-T5 — nilai dalam perjalanan: open/landed/lost → reversed (+ jurnalnya dibalik); tak melempar karena
         try:  # balapan/jurnal gagal. Galat tak terduga → kunci dilepas: langkah uang di atas idempoten, ulang meneruskan.
             for e in events:

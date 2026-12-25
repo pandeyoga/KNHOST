@@ -175,25 +175,12 @@ async def replacement_preview(return_id: str, request: Request) -> Any:
 async def create_replacement_order(return_id: str, payload: ReplacementIn, request: Request) -> Any:
     user = await require_permission(request, "order", "create")
     await require_permission(request, "sales_return", "update")
-    ret = await _ret(return_id, request)
-    from services import atomic_claim as saga
+    await _ret(return_id, request)
     from services import return_replacement_service as rr
-    # G6-C — syarat sama dengan antrean meja (`return_state.menunggu_pengganti`): penyelesaian per roll bisa bertahap, jadi
-    # roll yang diputus Tukar sesudah pengganti pertama dibuat tetap diterima.
-    from services import return_state as st
-    if ret.get("roll_outcomes") and not st.menunggu_pengganti(ret):
-        raise HTTPException(status_code=400, detail="Tidak ada roll Tukar Barang yang menunggu pesanan pengganti.")
-    syarat = {"exchange_pending": True} if ret.get("roll_outcomes") else {"replacement_order_id": {"$in": [None, ""]}}
-    await saga.claim("sales_returns", return_id, "sales_return_replacement_order",
-                     precondition=syarat, actor=user.get("name", ""))
     try:
-        out = await rr.create(ret, [x.dict() for x in payload.items], request, user)
+        return await rr.buat(return_id, [x.dict() for x in payload.items], request, user)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    finally:
-        await saga.release("sales_returns", return_id)
-    await audit(user.get("name", ""), "sales_return_replacement_order", "sales_return", return_id, out)
-    return out
 
 
 @router.post("/sales-returns/{return_id}/cutloss")
