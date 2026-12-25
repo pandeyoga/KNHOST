@@ -220,6 +220,8 @@ async def test_server_mati_sesudah_pengiriman_berangkat_surat_jalannya_menyusul(
     assert {z["logistics_status"] for z in await sj(db, so["id"])} == {"in_transit"}
     assert (await db.fleet_vehicles.find_one({"id": d["mobil"][1]}))["status"] == "on_trip"
     assert await _buku(db, so["id"]) == semula
+    assert (await _status(klien, d, x.json()["pengiriman"][0]["id"], to="delivered", receiver_name="Bu Ani")).status_code == 200
+    assert (await db.fleet_vehicles.find_one({"id": d["mobil"][1]}))["status"] == "available"
 
 
 async def test_berangkat_kurang_muat_disebut_dan_sisanya_kembali_ke_papan(klien, db, d):

@@ -92,6 +92,9 @@ async def picking_list(order_ids: List[str], entity_ids: List[str], warehouse_id
     sos = await _orders_in_scope(order_ids, entity_ids, warehouse_ids)
     tasks = await _tugas_terbuka(sos, kiriman, warehouse_ids)
     picked = {rid for t in tasks for rid in picked_roll_ids(t)}
+    # sample tidak dipindai ambil: hasil potongannya tercatat di tugasnya
+    picked |= {t["roll_id"] for t in tasks if t.get("task_subtype") == "sample_cut" and t.get("roll_id")
+               and float(t.get("picked_qty") or 0) - float(t.get("shipped_qty") or 0) > EPS}
     punya = await _roll_tugas(tasks, picked)
     pasang = {(t["order_id"], t["product_id"], t["warehouse_id"]) for t in tasks}
     rolls = await db.inventory_rolls.find(
