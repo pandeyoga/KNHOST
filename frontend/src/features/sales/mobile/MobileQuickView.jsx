@@ -172,6 +172,7 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
             <div className="mt-3">
               <RollPicker
                 productId={selected.id}
+                city={city}
                 entityId={entityId}
                 unitPrice={baseUnitPrice}
                 baseUnit={baseUnit}

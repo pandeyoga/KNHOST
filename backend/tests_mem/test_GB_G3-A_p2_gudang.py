@@ -369,6 +369,11 @@ async def test_pemilih_roll_hanya_gudangnya(klien, uji):
     pemilik = {x["owner_entity_id"] for x in _ok(await lihat("sales"))["items"]}
     assert pemilik == {KSC}
     assert (await lihat("luar", warehouse_id=WH)).status_code == 403
+    # G7-L1 — sales memilih kota: hanya roll di kota itu, dan jumlah "Tersedia" ikut kota yang sama
+    from services.kota import kota_lokasi
+    dua = _ok(await lihat("sales", city=kota_lokasi({"name": "site_gp2_dua"})))
+    assert {x["warehouse_id"] for x in dua["items"]} == {LUAR} and dua["total"] == 1 and dua["available_total"] == 40.0
+    assert _ok(await lihat("sales", city="Kota Tanpa Gudang"))["total"] == 0
 
 
 async def test_bahan_dicadangkan_hanya_gudangnya(klien, db, uji):

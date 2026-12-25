@@ -266,6 +266,7 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
           </>) : selected && !blocked ? (
             <RollPicker
               productId={selected.id}
+              city={city}
               entityId={entityId}
               unitPrice={unitPrice}
               baseUnit={baseUnit}
