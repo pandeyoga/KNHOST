@@ -302,7 +302,7 @@ export default function SalesReturns({ currentUser, onNavigate, onOpenDocument, 
               fetchAll: paged.fetchAll, filename: "retur-jual" }}
             exportSpec={{ dataset: "sales_returns", label: "retur-jual", search,
               filters: [filterStatus !== "all" && ["status", filterStatus.includes(",") ? "in" : "eq", filterStatus], returnType !== "all" && ["return_type", "eq", returnType]],
-              sort: [{ key: "created_at", dir: "desc" }], unsupported: lineFilter || posisi ? "Saringan lini dan posisi belum bisa diikuti berkas Excel. Kosongkan dulu atau pakai CSV." : "" }}
+              sort: [{ key: "created_at", dir: "desc" }], screenFilter: posisi ? `posisi:${posisi}` : "", unsupported: lineFilter ? "Saringan lini belum bisa diikuti berkas Excel. Kosongkan dulu atau pakai CSV." : "" }}
           />
         )} />
 
