@@ -1185,18 +1185,19 @@ async def reject_return(
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
     await owner_scope.pagari(existing, "sales_returns", ctx)
-    try:
-        doc = await return_service.reject_return(
-            return_id=return_id,
-            rejected_by=user.get("name", user.get("email", "")),
-            reason=payload.notes,
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    await audit(user.get("name", ""), "sales_return_rejected", "sales_return", return_id,
-                {"reason": payload.notes})
     from services import return_logistics_service as _rl  # GL-01 — jurnal ongkir dibalik saat retur ditolak
-    await _rl.reverse_all(existing, f"Retur {existing.get('number', '')} ditolak", user)
+    async with _rl.pegang(existing, "menolak retur"):   # G4-B — ongkir yang sedang disimpan tidak tertinggal di retur yang ditolak
+        try:
+            doc = await return_service.reject_return(
+                return_id=return_id,
+                rejected_by=user.get("name", user.get("email", "")),
+                reason=payload.notes,
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        await audit(user.get("name", ""), "sales_return_rejected", "sales_return", return_id,
+                    {"reason": payload.notes})
+        await _rl.reverse_all(existing, f"Retur {existing.get('number', '')} ditolak", user)
     return doc
 
 
