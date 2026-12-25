@@ -20,6 +20,8 @@ Fungsi itu harus salah satu dari:
     salesnya dikabari; atau
   * terdaftar di `baselines/hak_roll.json` beserta alasannya. Alasan yang tidak berlaku lagi (fungsinya hilang, tidak lagi menulis,
     atau sudah bertanya) = merah, jadi daftarnya tidak menyimpan pengecualian basi. Skrip didaftar per berkas.
+Arah sebaliknya (putaran 6): roll yang mendarat di Tersedia ditawarkan sendiri oleh `roll_state.transition`; yang bebas tanpa berganti
+status, yaitu penyisihannya (`earmarked_for`) dihapus, harus memanggil `pembagian` di fungsi yang sama.
 
     python scripts/guardrails/verify_hak_roll.py
     python scripts/guardrails/verify_hak_roll.py --list        # semua pintu beserta golongannya
@@ -274,6 +276,26 @@ def _titipan(n: ast.Call, titip: Titip, konteks: Any, f: Any) -> Set[str]:
     return out
 
 
+def penyisihan_diam(sumber: str, berkas: str) -> List[str]:
+    """Fungsi yang menghapus penyisihan roll (rollnya jadi bebas) tanpa menawarkannya ke pesanan yang menunggu."""
+    out = []
+    for f in [n for n in ast.walk(ast.parse(sumber)) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]:
+        semua = [n for n in ast.walk(f) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)]
+        if any(ast.unparse(n.func.value).endswith("pembagian") for n in semua):
+            continue
+        for n in semua:
+            for d in ast.walk(n) if n.func.attr in TULIS and ROLL in ast.unparse(n.func) else ():
+                isi = {_const(k): v for k, v in zip(d.keys, d.values)} if isinstance(d, ast.Dict) else {}
+                hapus = isinstance(isi.get("$unset"), ast.Dict) and "earmarked_for" in {_const(k) for k in isi["$unset"].keys}
+                v = isi.get("earmarked_for")
+                kosong = isinstance(v, ast.Constant) and v.value in (None, "") and "status" not in isi and d not in n.args[:1]
+                if hapus or kosong:
+                    out.append(f"{berkas}:{n.lineno} {f.name}: penyisihan roll dihapus tanpa ditawarkan ke pesanan yang menunggu. "
+                               "Panggil `pembagian.catat_roll(…)` sebelum menulisnya.")
+                    break
+    return out
+
+
 def _nama_diteruskan(teruskan: Dict[str, str], rel: str, src: str) -> Set[str]:
     """Nama yang berarti mesin itu di berkas ini: berkasnya sendiri, atau yang menyebut modulnya (nama sama di modul lain bukan)."""
     return {n for k in teruskan for b, n in [k.split("::")] if b == rel or (n in src and Path(b).stem in src)}
@@ -353,6 +375,11 @@ def run(listing: bool = False) -> int:
     salah, golongan = nilai(pintu, hak, daftar)
     if listing:
         print("\n".join("  " + x for x in golongan))
+    for d in ("routers", "services"):
+        for p in sorted((BACKEND / d).rglob("*.py")):
+            if "earmarked_for" in (src := p.read_text(encoding="utf-8")):
+                g.bump()
+                salah += penyisihan_diam(src, p.relative_to(BACKEND).as_posix())
     for s in salah:
         g.add(s)
     return g.finish()
@@ -441,7 +468,19 @@ def self_test() -> int:
         milik = {g: {k: v for k, v in d.items() if k.split("::")[0] == rel} for g, d in daftar.items()}
         periksa(f"{rel} apa adanya", src, rel, milik, False)
         periksa(f"{rel} tanpa `hak_roll`", re.sub(r"\bhak_roll\.", "lain.", src), rel, milik, True)
-    print(f"{'GAGAL ' + str(len(gagal)) if gagal else 'LULUS'}: {len(kasus) + 10} kasus")
+    hapus = "async def f(r):\n    await db.inventory_rolls.update_one({'id': r}, %s)\n"
+    diam = [("penyisihan dihapus diam-diam", hapus % "{'$set': {'earmarked_for': None}}", True),
+            ("penyisihan dihapus dengan $unset", hapus % "{'$unset': {'earmarked_for': 1}}", True),
+            ("penyisihan dihapus lalu ditawarkan", "async def f(r):\n    await pembagian.catat_roll({'id': r})\n"
+             "    await db.inventory_rolls.update_one({'id': r}, {'$set': {'earmarked_for': None}})\n", False),
+            ("rollnya langsung dipakai", hapus % "{'$set': {'earmarked_for': None, 'status': 'reserved'}}", False),
+            ("hanya disaring", "async def f(r):\n    await db.inventory_rolls.update_one({'id': r, 'earmarked_for': None}, {'$set': {'grade': 'B'}})\n", False)]
+    for nama, isi, merah in diam:
+        cocok = bool(penyisihan_diam(isi, "services/x.py")) == merah
+        print(f"  {'ok  ' if cocok else 'GAGAL'} {'merah' if merah else 'hijau'}: {nama}")
+        if not cocok:
+            gagal.append(nama)
+    print(f"{'GAGAL ' + str(len(gagal)) if gagal else 'LULUS'}: {len(kasus) + 10 + len(diam)} kasus")
     return 1 if gagal else 0
 
 
