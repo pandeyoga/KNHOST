@@ -138,10 +138,12 @@ async def transition(task_id: str, action: str, to_status: Optional[str], *, act
     return hasil
 
 
-async def cancel_for_order(order_id: str, actor_name: str, reason: str) -> int:
+async def cancel_for_order(order_id: str, actor_name: str, reason: str, product_id: str = "") -> int:
     """Batal SO → semua tugas ambil yang belum terminal `cancelled` (CAS daftar-izin) dan eskalasi yang menunggu
-    ikut ditutup (`escalation.status = cancelled`) supaya tidak bisa diselesaikan lalu menghidupkan tugas batal."""
-    flt = {"order_id": order_id, "flow_type": "outbound", "status": {"$in": list(allowed_from("cancel"))}}
+    ikut ditutup (`escalation.status = cancelled`) supaya tidak bisa diselesaikan lalu menghidupkan tugas batal.
+    `product_id` (G7-T2) = tugas satu barang saja (batal satu barang pesanan khusus)."""
+    flt = {"order_id": order_id, "flow_type": "outbound", "status": {"$in": list(allowed_from("cancel"))},
+           **({"product_id": product_id} if product_id else {})}
     now = now_iso()
     n = 0
     async for t in db.wms_tasks.find(flt, {"_id": 0, "id": 1, "status": 1, "escalation": 1}):

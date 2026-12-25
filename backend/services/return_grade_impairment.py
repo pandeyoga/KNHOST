@@ -38,7 +38,7 @@ async def record(ret: Dict[str, Any], roll: Dict[str, Any], old_grade: str, new_
     adaptasi yang tersimpan di dokumen pemanggil (G1-I); kosong → diputuskan di sini."""
     prior = await db[COLL].find_one({"return_id": ret["id"], "roll_id": roll["id"]}, {"_id": 0})
     if prior:
-        return prior
+        return await _tuntaskan(prior, roll) if prior.get("proses") else prior
     owner = roll.get("owner_entity_id") or ret.get("entity_id", "")
     factors = await grade_factors(owner)
     f_old, f_new = factors.get(old_grade, 100.0), factors.get(new_grade, 100.0)
@@ -55,28 +55,40 @@ async def record(ret: Dict[str, Any], roll: Dict[str, Any], old_grade: str, new_
     # G1-I — PT mode adaptasi: nilai roll tetap turun, buku besar tidak disentuh
     if tanpa is None:
         tanpa = await penyesuaian_tanpa_jurnal(owner)
-    je = None if tanpa else await gl_service.post_return_grade_impairment(
-        source_id=sid, entity_id=owner, amount=calc["amount"], label=label)
     new_unit = round(book - calc["unit_loss"], 2)
     base = float(roll.get("base_unit_cost") or book)
-    upd = await db.inventory_rolls.update_one({"id": roll["id"]}, {"$set": {
-        "unit_cost": new_unit, "base_unit_cost": round(max(base - calc["unit_loss"], 0.0), 2),
-        "grade_impairment_amount": calc["amount"], "updated_at": now_iso()}})
-    if upd.modified_count:
-        await _cost_history.record(roll, new_unit, "return_grade_impairment", actor=actor,
-                                   ref_type="sales_return", ref_id=ret["id"], ref_number=ret.get("number", ""))
+    # G7-T2 — angkanya disimpan dulu, baru jurnal, biaya roll, dan jumlah di returnya: mati di tengah diteruskan dari angka ini
+    # (dulu biaya roll yang sudah turun dihitung turun sekali lagi).
     doc = {"id": new_id("rgi"), "return_id": ret["id"], "return_number": ret.get("number", ""),
            "roll_id": roll["id"], "roll_no": roll.get("roll_no", ""), "product_id": roll.get("product_id", ""),
            "entity_id": owner, "grade_before": old_grade, "grade_after": new_grade, "qty": round(qty, 2),
            "unit": roll.get("unit", ""), "list_price": float(prod.get("price") or 0),
            "factor_before": f_old, "factor_after": f_new, "book_unit_before": round(book, 2),
-           "book_unit_after": new_unit, **calc, "je_id": (je or {}).get("id", ""),
-           "je_number": (je or {}).get("number", ""), "created_by": actor, "created_at": now_iso(),
-           **({"tanpa_jurnal": True} if tanpa else {})}
+           "book_unit_after": new_unit, **calc, "je_id": "", "je_number": "", "created_by": actor, "created_at": now_iso(),
+           **({"tanpa_jurnal": True} if tanpa else {}),
+           "proses": {"sid": sid, "label": label, "base_sesudah": round(max(base - calc["unit_loss"], 0.0), 2)}}
     await db[COLL].insert_one(dict(doc))
-    await db.sales_returns.update_one({"id": ret["id"]}, {"$inc": {"grade_impairment_total": calc["amount"]},
-                                                         "$set": {"updated_at": now_iso()}})
-    return doc
+    return await _tuntaskan(doc, roll)
+
+
+async def _tuntaskan(doc: Dict[str, Any], roll: Dict[str, Any]) -> Dict[str, Any]:
+    """Jurnal, biaya roll, dan jumlah di retur dari angka yang sudah tersimpan; tiap langkah tertulis sekali."""
+    p = doc["proses"]
+    h = await gl_service.post_durable(COLL, doc["id"], lambda: gl_service.post_return_grade_impairment(
+        source_id=p["sid"], entity_id=doc["entity_id"], amount=doc["amount"], label=p["label"]),
+        source_type="return_grade_impairment", source_id=p["sid"], raise_on_fail=True, tanpa_jurnal=bool(doc.get("tanpa_jurnal")))
+    je = await gl_service.jurnal_hasil(h)
+    await db.inventory_rolls.update_one({"id": doc["roll_id"], "grade_impairment_id": {"$ne": doc["id"]}}, {"$set": {
+        "unit_cost": doc["book_unit_after"], "base_unit_cost": p["base_sesudah"], "grade_impairment_id": doc["id"],
+        "grade_impairment_amount": doc["amount"], "updated_at": now_iso()}})
+    await _cost_history.record({**roll, "unit_cost": doc["book_unit_before"]}, doc["book_unit_after"], "return_grade_impairment",
+                               actor=doc["created_by"], ref_type="sales_return", ref_id=doc["return_id"],
+                               ref_number=doc["return_number"], kunci=doc["id"])
+    await db.sales_returns.update_one({"id": doc["return_id"], "grade_impairment_ids": {"$ne": doc["id"]}}, {
+        "$inc": {"grade_impairment_total": doc["amount"]}, "$push": {"grade_impairment_ids": doc["id"]}, "$set": {"updated_at": now_iso()}})
+    jurnal = {"je_id": (je or {}).get("id", ""), "je_number": (je or {}).get("number", "")}
+    await db[COLL].update_one({"id": doc["id"]}, {"$set": jurnal, "$unset": {"proses": ""}})
+    return {**{k: v for k, v in doc.items() if k != "proses"}, **jurnal}
 
 
 #: G6-C — kerugian dibatasi nilai buku, jadi angkanya bisa sama dengan harga modal.

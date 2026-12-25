@@ -45,8 +45,9 @@ REASONS: Dict[str, str] = {
 
 async def record(roll: Dict[str, Any], new_unit_cost: float, reason: str,
                  actor: str = "sistem", ref_type: str = "", ref_id: str = "",
-                 ref_number: str = "", note: str = "") -> Optional[Dict[str, Any]]:
-    """Catat SATU perubahan HPP. Nilai yang tidak berubah tidak dicatat (hindari bising).
+                 ref_number: str = "", note: str = "", kunci: str = "") -> Optional[Dict[str, Any]]:
+    """Catat SATU perubahan HPP. Nilai yang tidak berubah tidak dicatat (hindari bising). `kunci` (G7-T2) = id tetap
+    barisnya, untuk langkah yang bisa diulang sesudah server mati.
 
     `roll` = dokumen roll SEBELUM diperbarui (butuh `id`, `roll_no`, `unit_cost`).
     """
@@ -54,7 +55,11 @@ async def record(roll: Dict[str, Any], new_unit_cost: float, reason: str,
                         ref_number=ref_number, note=note)
     if entry is None:
         return None
-    await db[COLLECTION].insert_one(dict(entry))
+    if kunci:
+        entry["id"] = f"rch_{kunci}"
+        await db[COLLECTION].update_one({"id": entry["id"]}, {"$setOnInsert": entry}, upsert=True)
+    else:
+        await db[COLLECTION].insert_one(dict(entry))
     return entry
 
 

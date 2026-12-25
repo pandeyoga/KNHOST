@@ -12,7 +12,6 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
-from pymongo import ReturnDocument
 
 import logging
 
@@ -20,7 +19,7 @@ from core_utils import new_id, now_iso, qty_num_id, rupiah, safe_doc
 from db import db
 from services import pintu_status
 from services import atomic_claim as _saga
-from services.roll_service import insert_child_roll, rebuild_balance, tanda_belah
+from services.roll_service import rebuild_balance, tanda_belah
 from services.roll_state import TIDAK_DITAHAN, ditahan   # G3-C — roll yang ditahan siapa pun tidak dipotong untuk pesanan
 
 logger = logging.getLogger(__name__)
@@ -391,10 +390,13 @@ async def _reprice_order_line(order: Dict[str, Any], product_id: str, take: floa
         "grand_total": pricing["grand_total"], "approval_amount": pricing["grand_total"], "updated_at": now_iso()},
         "$push": {"timeline": {"event": "qty_adjusted", "label": "Panjang sample disesuaikan saat potong",
                                "actor": actor_name, "at": now_iso(), "note": note}}})
-    # G2-fix (tinjauan akhir uang M-2) — nilai pesanan berubah → jadwal tagihan & kode bayar disegarkan.
+    await _segarkan_tagihan(order["id"], actor_name)
+
+
+async def _segarkan_tagihan(order_id: str, actor_name: str) -> None:
+    """G2-fix (tinjauan akhir uang M-2) — nilai pesanan berubah → jadwal tagihan & kode bayar disegarkan."""
     from services import billing_schedule_service as _bss
-    await _bss.kait_aman("panjang sample disesuaikan", _bss.on_order_changed, order["id"],
-                         {"id": "", "name": actor_name})
+    await _bss.kait_aman("panjang sample disesuaikan", _bss.on_order_changed, order_id, {"id": "", "name": actor_name})
 
 
 async def payment_after_reprice(order_id: str, actor_name: str) -> Optional[Dict[str, Any]]:
@@ -486,73 +488,97 @@ async def cut_sample_task(task_id: str, payload: Dict[str, Any], actor: Dict[str
         raise HTTPException(status_code=400, detail={"code": "REASON_REQUIRED",
                             "message": f"Roll ini bukan saran FIFO ({task.get('suggested_roll_no')}). Isi alasan mengapa roll lain dipotong."})
     # INV-ATOMIC-01 — klaim tugas SEBELUM roll dipotong / SO ditulis.
-    klaim = await _saga.claim("wms_tasks", task_id, "sample_cut", precondition={"status": {"$in": ["created", "picking"]}}, actor=actor.get("name", ""))
-    now, sisakan = now_iso(), roll.pop("sisakan", 0.0)
-    child = dict(roll)
-    child.update({"id": new_id("roll"), "length_initial": take, "length_remaining": take, "status": "reserved",
-                  "reserved_ref": {"type": "sales_order", "id": order["id"]}, "earmarked_for": None,
-                  "is_remnant": False, "is_sample_cut": True, "parent_roll_id": roll["id"], "parent_roll_no": roll.get("roll_no"),
-                  "created_at": now, "updated_at": now})
-    # FIX-3b (CUT-1, STM-OUT-6) — CAS terhadap PANJANG BEBAS (sisa − reservasi potong SO lain) dan pengurangan +
-    # pembulatan dalam SATU update (pipeline) — dulu filter hanya sisa fisik lalu pembulatan ditulis terpisah tanpa CAS.
-    parent = await db.inventory_rolls.find_one_and_update(
-        {"id": roll["id"], "status": "available", **TIDAK_DITAHAN, "active_movement": None,
-         "$expr": {"$gte": [{"$subtract": ["$length_remaining", {"$ifNull": ["$length_reserved", 0]}]}, take + sisakan - 0.001]}},
-        [{"$set": {"length_remaining": {"$round": [{"$subtract": ["$length_remaining", take]}, 2]},
-                   "length_initial": {"$round": [{"$subtract": [{"$ifNull": ["$length_initial", "$length_remaining"]},
-                                                                take]}, 2]},
-                   "belah_tertunda": {"$concatArrays": [{"$ifNull": ["$belah_tertunda", []]},   # G7-T
-                                                        [{"$literal": tanda_belah(child, roll, order["id"])}]]},
-                   "updated_at": now_iso()}}],
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
-    if not parent:
-        await _saga.release("wms_tasks", task_id)
-        raise HTTPException(status_code=409, detail=(
-            "Roll baru saja dipakai proses lain / panjang bebasnya sudah dipesan pesanan lain — pindai ulang."))
-    rem = round(float(parent.get("length_remaining") or 0), 2)
-    from services.roll_service import apply_remnant_rule   # FIX-3b (CUT-4) — satu aturan sisa potong SO & sample
+    from services import niat as _niat
+    klaim = await _saga.claim("wms_tasks", task_id, "sample_cut", precondition={"status": {"$in": ["created", "picking"]}}, actor=actor.get("name", ""), niat={
+        "sisakan": roll.pop("sisakan", 0.0), "roll": {k: v for k, v in roll.items() if k not in ("status_history", "belah_tertunda")}, "take": take,
+        "requested": requested, "unit": unit, "anak": new_id("roll"), "alokasi": new_id("alloc"), "epc": (payload.get("epc") or "").strip(),
+        "alasan": reason if off_suggestion else "", "pelaku": _niat.pelaku(actor), "at": now_iso()})
+    return await _niat.jalankan("wms_tasks", klaim, _tuntaskan_potong)
+
+
+async def lanjutkan_potong(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    from services import niat as _niat
+    return await _niat.teruskan("wms_tasks", doc, "sample_cut", _tuntaskan_potong)
+
+
+async def _tuntaskan_potong(task: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
+    """G7-T2 — semua tulisan sesudah klaim; potongan, alokasi, dan mutasinya ber-id tetap di niatnya, jadi aman diulang. Dulu server
+    yang mati di tengahnya meninggalkan potongan yang tidak tercatat di pesanannya."""
+    from services import niat as _niat
+    from services.return_intake_service import catat_mutasi
+    from services.roll_service import apply_remnant_rule, lahirkan_potongan   # FIX-3b (CUT-4) — satu aturan sisa potong SO & sample
+    roll, take, unit, now, actor = n["roll"], n["take"], n["unit"], n["at"], n["pelaku"]
+    order = await db.sales_orders.find_one({"id": task["order_id"]}, {"_id": 0})
+    child = {**roll, "id": n["anak"], "length_initial": take, "length_remaining": take, "status": "reserved",
+             "reserved_ref": {"type": "sales_order", "id": order["id"]}, "earmarked_for": None,
+             "is_remnant": False, "is_sample_cut": True, "parent_roll_id": roll["id"], "parent_roll_no": roll.get("roll_no"),
+             "created_at": now, "updated_at": now}
+    tanda = tanda_belah(child, roll, order["id"])
+    if not await db.inventory_rolls.find_one({"$or": [{"id": child["id"]}, {"id": roll["id"], "belah_tertunda.id": child["id"]}]}, {"_id": 1}):
+        # FIX-3b (CUT-1, STM-OUT-6) — CAS terhadap PANJANG BEBAS (sisa − reservasi potong SO lain) dan pengurangan +
+        # pembulatan dalam SATU update (pipeline) — dulu filter hanya sisa fisik lalu pembulatan ditulis terpisah tanpa CAS.
+        if not await db.inventory_rolls.find_one_and_update(
+                {"id": roll["id"], "status": "available", **TIDAK_DITAHAN, "active_movement": None,
+                 "$expr": {"$gte": [{"$subtract": ["$length_remaining", {"$ifNull": ["$length_reserved", 0]}]}, take + n["sisakan"] - 0.001]}},
+                [{"$set": {"length_remaining": {"$round": [{"$subtract": ["$length_remaining", take]}, 2]},
+                           "length_initial": {"$round": [{"$subtract": [{"$ifNull": ["$length_initial", "$length_remaining"]}, take]}, 2]},
+                           "belah_tertunda": {"$concatArrays": [{"$ifNull": ["$belah_tertunda", []]}, [{"$literal": tanda}]]},   # G7-T
+                           "updated_at": now_iso()}}], projection={"_id": 0, "id": 1}):
+            raise _niat.belum_berubah(HTTPException(status_code=409, detail=(
+                "Roll baru saja dipakai proses lain / panjang bebasnya sudah dipesan pesanan lain — pindai ulang.")))
     await apply_remnant_rule(roll["id"], roll["product_id"], roll.get("owner_entity_id") or "")
-    child = await insert_child_roll(child, roll)   # P-1: potongan lahir TANPA tag
-    await db.inventory_movements.insert_one({
-        "id": new_id("mov"), "product_id": roll["product_id"], "warehouse_id": roll["warehouse_id"],
+    child = await lahirkan_potongan(child, roll, tanda["basis"])   # P-1: potongan lahir TANPA tag
+    await catat_mutasi({
+        "product_id": roll["product_id"], "warehouse_id": roll["warehouse_id"],
         "owner_entity_id": roll.get("owner_entity_id"), "movement_type": "sample_cut", "quantity": 0.0,
         "cut_length": take, "unit": unit, "roll_id": child["id"], "parent_roll_id": roll["id"], "qty_rolls": 1,
         "lot": roll.get("lot") or "", "lot_id": roll.get("lot_id") or "",
-        "source_document": order["number"], "reference_id": order["id"], "timestamp": now, "created_by": actor.get("name", "")})
+        "source_document": order["number"], "reference_id": order["id"], "timestamp": now, "created_by": actor.get("name", "")},
+        (task["id"], child["id"], "potong"))
     await rebuild_balance(roll["product_id"], roll["warehouse_id"], roll.get("owner_entity_id") or order.get("entity_id"))
 
-    payment_adj = None
-    if abs(take - requested) > 0.005:
-        await _reprice_order_line(order, task["product_id"], take, actor.get("name", ""),
-                                  f"{task.get('product_name')}: {qty_num_id(requested)} → {qty_num_id(take)} {unit} (roll {roll.get('roll_no')})")
+    payment_adj, langkah = None, task[_saga.LOCK].get("langkah") or {}
+    if abs(take - n["requested"]) > 0.005 and not langkah.get("harga"):
+        catatan = f"{task.get('product_name')}: {qty_num_id(n['requested'])} → {qty_num_id(take)} {unit} (roll {roll.get('roll_no')})"
+        if any(e.get("event") == "qty_adjusted" and e.get("note") == catatan and str(e.get("at") or "") >= now for e in order.get("timeline") or []):
+            await _segarkan_tagihan(order["id"], actor.get("name", ""))   # nilainya sudah tersimpan sebelum server mati
+        else:
+            await _reprice_order_line(order, task["product_id"], take, actor.get("name", ""), catatan)
         payment_adj = await payment_after_reprice(order["id"], actor.get("name", ""))   # F-15
-    alloc = {"id": new_id("alloc"), "product_id": roll["product_id"], "warehouse_id": roll["warehouse_id"],
+        await _saga.catat("wms_tasks", task, harga=True)
+    alloc = {"id": n["alokasi"], "product_id": roll["product_id"], "warehouse_id": roll["warehouse_id"],
              "quantity": take, "roll_ids": [child["id"]], "lots": [roll.get("lot")] if roll.get("lot") else [],
              "lot": roll.get("lot"), "source": "sample_cut"}
-    await db.sales_orders.update_one({"id": order["id"]}, {"$push": {"allocations": alloc}})
+    await db.sales_orders.update_one({"id": order["id"], "allocations.id": {"$ne": alloc["id"]}}, {"$push": {"allocations": alloc}})
     await db.sales_orders.update_one(
         {"id": order["id"], "items": {"$elemMatch": {"product_id": task["product_id"], "is_sample": True}}},
         {"$set": {"items.$.reserved_qty": take, "items.$.sample_cut_status": "cut", "items.$.cut_roll_id": roll["id"],
                   "items.$.cut_roll_no": roll.get("roll_no"), "items.$.child_roll_id": child["id"], "items.$.child_roll_no": child.get("roll_no"),
                   "items.$.cut_by": actor.get("name", ""), "items.$.cut_at": now,
-                  "items.$.off_suggestion_reason": reason if off_suggestion else "", "updated_at": now}})
-    updated = await pintu_status.ambil(
-        "wms_tasks", {"id": task_id, **_saga.milik(klaim)},
-        {**_saga.finish_set({"status": "packing", "picked_qty": take, "quantity": take, "roll_id": child["id"],
-                             "allocation_id": alloc["id"], "warehouse_id": roll["warehouse_id"], "lot": roll.get("lot") or "",
-                             "parent_roll_id": roll["id"], "parent_roll_no": roll.get("roll_no"), "child_roll_no": child.get("roll_no"),
-                             "off_suggestion_reason": reason if off_suggestion else "",
-                             "cut_by": actor.get("name", ""), "cut_at": now, "updated_at": now}),
-         "$push": {"scan_log": {"id": new_id("scan"), "scan_type": "cut", "actual_qty": take, "epc": (payload.get("epc") or "").strip(),
-                                "roll_id": roll["id"], "roll_no": roll.get("roll_no"), "actor": actor.get("name", ""), "timestamp": now}}},
-        aktor=actor, catatan="Sample dipotong", hanya_dari=klaim["status"])
+                  "items.$.off_suggestion_reason": n["alasan"], "updated_at": now}})
+    updated = task
+    if task["status"] != "packing":
+        updated = await pintu_status.ambil(
+            "wms_tasks", {"id": task["id"], **_saga.milik(task)},
+            {"$set": {"status": "packing", "picked_qty": take, "quantity": take, "roll_id": child["id"],
+                      "allocation_id": alloc["id"], "warehouse_id": roll["warehouse_id"], "lot": roll.get("lot") or "",
+                      "parent_roll_id": roll["id"], "parent_roll_no": roll.get("roll_no"), "child_roll_no": child.get("roll_no"),
+                      "off_suggestion_reason": n["alasan"], "cut_by": actor.get("name", ""), "cut_at": now, "updated_at": now},
+             "$push": {"scan_log": {"id": new_id("scan"), "scan_type": "cut", "actual_qty": take, "epc": n["epc"],
+                                    "roll_id": roll["id"], "roll_no": roll.get("roll_no"), "actor": actor.get("name", ""), "timestamp": now}}},
+            aktor=actor, catatan="Sample dipotong", hanya_dari=task["status"])
+        if not updated:
+            await _saga.tolak_kalah("wms_tasks", task["id"])
     from services.fulfillment_status import recompute_so_status
     await recompute_so_status(order["id"])
-    return {"task": safe_doc(updated), "cut": {
+    parent = await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0, "length_remaining": 1}) or {}
+    updated = safe_doc(updated)
+    updated.pop(_saga.LOCK, None)
+    return {"task": updated, "cut": {
         "cut_roll_no": roll.get("roll_no"), "child_roll_no": child.get("roll_no"), "child_roll_id": child["id"],
-        "length": take, "unit": unit, "requested_length": requested, "customer_name": order.get("customer_name"),
+        "length": take, "unit": unit, "requested_length": n["requested"], "customer_name": order.get("customer_name"),
         "product_name": task.get("product_name"), "sku": task.get("sku"), "sales_order_number": order.get("number"),
-        "parent_remaining": rem}, "payment_adjustment": payment_adj}
+        "parent_remaining": round(float(parent.get("length_remaining") or 0), 2)}, "payment_adjustment": payment_adj}
 
 
 async def cut_order_samples(order_id: str, warehouse_id: str, lines: List[Dict[str, Any]],

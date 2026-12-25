@@ -27,7 +27,8 @@ from services.kunci_pesanan import dipegang, kunci_pesanan as _kunci
 logger = logging.getLogger(__name__)
 #: perbuatan yang mengubah nilai pesanan dan meninggalkan niat bila prosesnya mati: (koleksi, isian pesanannya, aksi, sebutannya)
 NIAT = (("doc_amendments", "doc_id", "amendment_apply", "Perubahan"),
-        ("wms_tasks", "order_id", "outbound_escalation_resolve", "Putusan barang kurang di gudang untuk"))
+        ("wms_tasks", "order_id", "outbound_escalation_resolve", "Putusan barang kurang di gudang untuk"),
+        ("sales_orders", "id", "order_close_remaining", "Tutup sisa"))   # G7-T2, sejak nota penarikannya terbit nilainya sudah lain
 
 
 @asynccontextmanager
@@ -48,8 +49,8 @@ async def tuntaskan_menggantung(order_id: str, *, kecuali: str = "") -> int:
     from services import niat
     n = 0
     for koleksi, isian, aksi, sebutan in NIAT:
-        for d in await db[koleksi].find({isian: order_id, f"{saga.LOCK}.action": aksi, "id": {"$ne": kecuali}},
-                                        {"_id": 0, "id": 1, "doc_number": 1, "order_number": 1}).to_list(50):
+        for d in await db[koleksi].find({"$and": [{isian: order_id}, {"id": {"$ne": kecuali}}], f"{saga.LOCK}.action": aksi},
+                                        {"_id": 0, "id": 1, "doc_number": 1, "order_number": 1, "number": 1}).to_list(50):
             sebab: Any = None
             try:
                 await niat.lanjutkan_kunci(koleksi, d["id"])
@@ -57,7 +58,7 @@ async def tuntaskan_menggantung(order_id: str, *, kecuali: str = "") -> int:
                 sebab = exc
                 logger.warning("[G6-B] %s %s pesanan %s belum tuntas: %s", koleksi, d["id"], order_id, niat._pesan(exc))
             if await db[koleksi].find_one({"id": d["id"], f"{saga.LOCK}.action": aksi}, {"_id": 1}):
-                raise _belum_tuntas(f"{sebutan} pesanan {d.get('doc_number') or d.get('order_number') or ''}".strip(), sebab)
+                raise _belum_tuntas(f"{sebutan} pesanan {d.get('doc_number') or d.get('order_number') or d.get('number') or ''}".strip(), sebab)
             n += 1
     if await db.credit_notes.find_one({"order_id": order_id, "status": "void", "koreksi_susulan": "pending"}, {"_id": 1}):
         from services.koreksi_sesudah_retur import susulkan

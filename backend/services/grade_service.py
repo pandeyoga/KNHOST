@@ -75,7 +75,7 @@ async def set_roll_grade(roll_id: str, new_grade: Any, *, source: str, reason: s
                         actor: Optional[Dict[str, Any]] = None,
                         extra: Optional[Dict[str, Any]] = None,
                         write_audit: bool = True,
-                        cas: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                        cas: Optional[Dict[str, Any]] = None, sejak: str = "") -> Dict[str, Any]:
     """Ubah grade sebuah roll dengan jejak lengkap (PS-09).
 
     `source` WAJIB salah satu enum `grade_change_source`. Untuk
@@ -83,6 +83,8 @@ async def set_roll_grade(roll_id: str, new_grade: Any, *, source: str, reason: s
     Turun ke BS menurunkan nilai lewat `bs_nilai.turunkan_nilai`, yang membaca sendiri mode adaptasi PT roll (tanpa
     jurnal, A-1). ADAPTASI P4 (koreksi roll): `cas` = syarat tulis tambahan (kunci koreksi + grade yang dilihat); tidak
     cocok → `GradeChanged`, tanpa tulisan apa pun.
+    `sejak` (G7-T2) = saat perbuatannya dimulai: grade yang sudah tersimpan sejak itu tidak ditulis lagi, hanya langkah
+    lanjutannya (pindah varian, turun nilai BS) yang dituntaskan.
     KODE Task 7 (P-13) — produk yang kodenya membawa grade (kode baru `…-002-B`, varian lama bersumbu grade): roll
     PINDAH ke varian grade baru di tulisan yang sama (`grade_variant_service`; roll dicadangkan / varian nonaktif → 409
     sebelum tulisan apa pun; roll menunggu QC kedatangan dipindah saat keputusan QC). Hasil `varian` = ringkasan pindah
@@ -112,6 +114,14 @@ async def set_roll_grade(roll_id: str, new_grade: Any, *, source: str, reason: s
     from services import grade_variant_service as gvs
     roll = await gvs.lanjutkan(roll)
     grade_before = roll.get("grade") or ""
+    lama = (roll.get("grade_history") or [{}])[-1] if sejak else {}
+    if (lama.get("grade_after"), lama.get("source")) == (grade_after, source) and (lama.get("changed_at") or "") >= sejak:
+        from services import bs_regrade, hak_roll
+        await bs_regrade.kait_grade(roll_id, lama.get("grade_before"), grade_after, source=source, actor=actor,
+                                    changed_at=lama["changed_at"], alasan=lama.get("reason") or "")
+        await hak_roll.sesudah_fakta([roll] if roll.get("status") == "available" else [])
+        return {"roll": safe_doc(await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0})), "grade_before": lama.get("grade_before"),
+                "grade_after": grade_after, "history_entry": lama, "varian": None}
     pindah = await gvs.siapkan(roll, grade_after, actor=actor, reason=reason, source=source)
     entry = history_entry(grade_before, grade_after, source, reason, actor, {**(extra or {}), **gvs.riwayat(pindah)})
     sets = {"grade": grade_after, "grade_source": source, "grade_updated_at": entry["changed_at"], "updated_at": now_iso()}

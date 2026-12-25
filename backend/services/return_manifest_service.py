@@ -234,11 +234,26 @@ def _periksa_roll(m: Dict[str, Any], ret: Dict[str, Any], rid: str, no: str) -> 
         raise galat(409, "BARANG_TIDAK_DI_TEMPAT", custody.PESAN_TIDAK_DI_TEMPAT.format(roll=no, tempat=_tempat(m)))
 
 
+async def lanjutkan(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    """G7-T2 — kiriman retur yang servernya mati di tengah: pintu aslinya dijalankan lagi dengan isian yang tersimpan (tiap retur yang
+    sudah selesai dilewati)."""
+    from services import niat as _niat
+    aksi = doc[atomic_claim.LOCK]["action"]
+    pintu = {"return_manifest_rolls": add_rolls, "return_manifest_roll_remove": remove_roll, "return_manifest_cancel": cancel,
+             "return_manifest_dispatch": dispatch, "return_manifest_receive": receive, "return_manifest_cost": set_cost}[aksi]
+    return await _niat.teruskan(COLL, doc, aksi, lambda d, n: pintu(d["id"], **n["isian"]))
+
+
+def niat_isian(actor: Dict[str, Any], **isian: Any) -> Dict[str, Any]:
+    return {"isian": {**isian, "actor": {k: actor.get(k) for k in ("id", "name", "email", "role") if actor.get(k)}}}
+
+
 async def _kunci_roll(return_id: str, rids: List[str], m: Dict[str, Any]) -> bool:
-    """CAS: semua roll retur ini belum terkunci kiriman mana pun → dikunci ke kiriman `m` (semua-atau-tidak)."""
+    """CAS: semua roll retur ini belum terkunci kiriman lain → dikunci ke kiriman `m` (semua-atau-tidak)."""
     kunci = {"manifest_id": m["id"], "number": m["number"]}
     res = await db.sales_returns.update_one(
-        {"id": return_id, **{f"manifest_rolls.{r}": {"$exists": False} for r in rids}},
+        {"id": return_id, "$and": [{"$or": [{f"manifest_rolls.{r}": {"$exists": False}}, {f"manifest_rolls.{r}.manifest_id": m["id"]}]}
+                                   for r in rids]},
         {"$set": {f"manifest_rolls.{r}": kunci for r in rids}})
     return bool(res.matched_count)
 
@@ -277,8 +292,14 @@ async def add_rolls(manifest_id: str, codes: List[str], actor: Dict[str, Any], *
         baru.setdefault(ret["id"], (ret, []))[1].append((rid, no))
     if not baru:
         return m
-    await atomic_claim.claim(COLL, m["id"], "return_manifest_rolls", precondition={"status": DRAFT},
-                             actor=_who(actor))
+    kini = await atomic_claim.claim(COLL, m["id"], "return_manifest_rolls", precondition={"status": DRAFT},
+                                    actor=_who(actor), niat=niat_isian(actor, codes=codes))
+    # G7-T2 — dibaca lagi di bawah kunci: orang lain bisa baru saja mengisi roll yang sama (dulu ditolak 409 "terkunci kiriman ini")
+    dalam = {x["roll_id"] for x in kini.get("rolls") or []}
+    baru = {k: (ret, sisa) for k, (ret, rolls) in baru.items() if (sisa := [x for x in rolls if x[0] not in dalam])}
+    if not baru:
+        await atomic_claim.release(COLL, m["id"])
+        return await get(m["id"])
     diambil: List[Tuple[str, List[str]]] = []
     try:
         for ret_id, (ret, rolls) in baru.items():
@@ -310,7 +331,7 @@ async def remove_roll(manifest_id: str, roll_id: str, actor: Dict[str, Any], *,
         raise HTTPException(status_code=404, detail="Roll tidak termasuk kiriman ini.")
     await _belum_berangkat(m, [row])
     await atomic_claim.claim(COLL, m["id"], "return_manifest_roll_remove", precondition={"status": DRAFT},
-                             actor=_who(actor))
+                             actor=_who(actor), niat=niat_isian(actor, roll_id=roll_id))
     try:
         await _lepas_roll(row["return_id"], [row["roll_id"]], m["id"])
         return await db[COLL].find_one_and_update(
@@ -332,7 +353,8 @@ async def cancel(manifest_id: str, reason: str, actor: Dict[str, Any], *,
         raise galat(400, "ALASAN_WAJIB", PESAN_ALASAN_BATAL)
     await _belum_berangkat(m, m.get("rolls") or [])
     at, who = sekarang or now_iso(), _who(actor)
-    await atomic_claim.claim(COLL, m["id"], "return_manifest_cancel", precondition={"status": DRAFT}, actor=who)
+    await atomic_claim.claim(COLL, m["id"], "return_manifest_cancel", precondition={"status": DRAFT}, actor=who,
+                             niat=niat_isian(actor, reason=alasan))
     try:
         for ret_id, rr in _kelompok(m.get("rolls") or []).items():
             await _lepas_roll(ret_id, [r["roll_id"] for r in rr], m["id"])

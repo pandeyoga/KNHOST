@@ -145,7 +145,7 @@ function Hitung({ awal, user, onTutup, onBuka, bukaLengkap }) {
   const baris = d.lines || []; const hilang = d.missing || [];
   const pindai = usePindai({
     cocokAntre: (it) => (String(it.url).includes(jalur) ? it.data?.code : ""),
-    sudah: (kode) => { const x = baris.find((l) => samaKode(l.roll_no, kode) || samaKode(l.code, kode)); return x && x.adjustment?.status !== "recount" ? `${x.roll_no || x.code} sudah dihitung` : ""; },
+    sudah: (kode) => { const x = baris.find((l) => samaKode(l.roll_no, kode) || samaKode(l.code, kode)); return x && !x.hitung_lagi ? `${x.roll_no || x.code} sudah dihitung` : ""; },
     kirim: (kode, t) => ({ url: `${API}${jalur}`, data: { code: kode, bin_id: t.rak.bin_id, tag: "ok", ...(t.ukur ? { measured_qty: t.ukur } : {}) }, label: `Hitung ${kode} di rak ${t.rak.code}` }),
     berhasil: (r, kode) => {
       rec.muat({ quiet: true });

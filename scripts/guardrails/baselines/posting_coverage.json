@@ -138,13 +138,6 @@
    "alasan": "twin_je lama — tinggal pinjaman antar-PT (interco_loan_service: cair & angsuran); pindah aset dan pembayarannya lewat twin_journal sejak PK-23"
   },
   {
-   "lokasi": "services/inventory_service.py:_kedaluwarsakan_terkunci",
-   "fungsi_gl": "reverse_order_journals",
-   "jumlah": 1,
-   "pemilik": "belum ada",
-   "alasan": "pembalik jurnal pesanan kedaluwarsa (reservasi lewat / batas bayar lewat LB-T5) — panggilan yang sama, dipindah dari expire_old_reservations ke rantai bersama"
-  },
-  {
    "lokasi": "services/makloon_claim_service.py:_setujui",
    "fungsi_gl": "post_makloon_claim",
    "jumlah": 2,
@@ -201,32 +194,11 @@
    "alasan": "hasil produksi"
   },
   {
-   "lokasi": "services/purchase_return_service.py:_finalize_supplier_return_financials",
-   "fungsi_gl": "post_purchase_return",
-   "jumlah": 1,
-   "pemilik": "belum ada",
-   "alasan": "penanda gaya lama; jenis purchase_return terdaftar"
-  },
-  {
-   "lokasi": "services/purchase_return_service.py:reverse_settlement",
-   "fungsi_gl": "reverse_document",
-   "jumlah": 1,
-   "pemilik": "belum ada",
-   "alasan": "penanda gaya lama; jenis purchase_return terdaftar"
-  },
-  {
    "lokasi": "services/return_disposition_service.py:_dispose",
    "fungsi_gl": "post_inventory_writeoff",
    "jumlah": 1,
    "pemilik": "belum ada",
    "alasan": "scrap retur"
-  },
-  {
-   "lokasi": "services/return_grade_impairment.py:record",
-   "fungsi_gl": "post_return_grade_impairment",
-   "jumlah": 1,
-   "pemilik": "belum ada",
-   "alasan": "turun grade"
   },
   {
    "lokasi": "services/return_roll_settlement_service.py:reverse_all",
@@ -243,21 +215,7 @@
    "alasan": "retur: transfer antar-PT, scrap, pembalik"
   },
   {
-   "lokasi": "services/return_service.py:release_quarantine",
-   "fungsi_gl": "post_inventory_writeoff",
-   "jumlah": 1,
-   "pemilik": "belum ada",
-   "alasan": "retur: transfer antar-PT, scrap, pembalik"
-  },
-  {
    "lokasi": "services/return_service.py:reverse_settlement",
-   "fungsi_gl": "reverse_document",
-   "jumlah": 1,
-   "pemilik": "belum ada",
-   "alasan": "retur: transfer antar-PT, scrap, pembalik"
-  },
-  {
-   "lokasi": "services/return_service.py:reverse_writeoff",
    "fungsi_gl": "reverse_document",
    "jumlah": 1,
    "pemilik": "belum ada",

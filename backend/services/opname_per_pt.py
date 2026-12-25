@@ -249,6 +249,29 @@ def tolak_hitungan_lama(sebutan: str, dibuat: Optional[str], diminta: str) -> No
                            "Hitung lagi barangnya.")
 
 
+def diminta_ulang(session: Dict[str, Any], scan: Dict[str, Any]) -> str:
+    """Saat hitungan roll ini diminta diulang, atau "" bila tidak. Rollnya diminta dihitung lagi saat diterapkan, atau sesinya
+    dibuka kembali sesudah ia dihitung: pindaian baru menggantikannya, sekali tiap kali diminta. Yang stoknya sudah atau sedang
+    disesuaikan opname ini tidak digantikan; selisih sesudahnya dihitung di opname baru."""
+    if f"scan_{scan.get('roll_id')}" in ((session.get("roll_count") or {}).get("ops") or {}):
+        return ""
+    if status_sesuai(scan) == "recount":
+        return scan["adjustment"].get("at") or "0"
+    dibuka = session.get("reopened_at") or ""
+    dihitung = scan.get("dibuat_at") or scan.get("at") or ""
+    return dibuka if scan.get("roll_id") and status_sesuai(scan) in ("", "exception") and dihitung < dibuka else ""
+
+
+def pastikan_diukur(lama: Dict[str, Any], baru: Dict[str, Any]) -> None:
+    """409 bila hitungan lama mencatat panjang yang berbeda dan pindaian penggantinya tanpa ukuran: selisihnya tidak boleh
+    hilang diam-diam."""
+    ukur = lama.get("measured_qty")
+    if baru.get("measured_qty") is None and ukur is not None and abs(_angka(ukur) - _angka(lama.get("live_qty"))) > EPS:
+        satuan = {"meter": "m"}.get(baru.get("unit") or "", baru.get("unit") or "")
+        raise _hitung_lagi(f"{baru.get('roll_no') or baru.get('code')} sebelumnya diukur " + f"{_angka(ukur):g} {satuan}".strip().replace(".", ",")
+                           + ", beda dengan catatan. Ukur lagi, isi panjangnya, lalu pindai.")
+
+
 async def tolak_bila_roll_berubah(scan: Dict[str, Any], kinds: Iterable[str], dibuat: Optional[str]) -> None:
     """409 bila hitungan ini berbeda dengan catatan stok karena rollnya sendiri berubah sesudah dihitung (dipotong, dipindah,
     keluar): menerapkannya akan mengembalikan keadaan yang sudah lewat. Hitungan yang cocok dengan catatan kini diterima."""

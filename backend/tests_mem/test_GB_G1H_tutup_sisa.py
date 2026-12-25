@@ -221,12 +221,13 @@ async def test_batal_item_terakhir_yang_belum_terkirim_menuntaskan_pesanan(klien
     assert kini["status"] == "shipped" and "shipping_progress" not in kini and "closed_short" not in kini
 
 
-async def test_barang_sudah_diambil_atau_terkirim_penuh_pesannya_tidak_menunjuk_balik(klien, db, siap, monkeypatch):
+async def test_barang_sedang_dikirim_atau_terkirim_penuh_pesannya_tidak_menunjuk_balik(klien, db, siap, monkeypatch):
+    """G7-T2 — aturan "sudah diambil = ditolak" diganti: barang yang sudah diambil tetapi belum dikirim boleh dibatalkan dan rollnya
+    kembali ke rak (`test_GB_G7-T2_tutup_sisa`). Yang tetap ditolak: sedang keluar gudang, dan yang sudah terkirim."""
     od, k, a, b, roll, tugas = await _dua(klien, db, siap, monkeypatch)
-    await db.wms_tasks.update_one({"id": tugas}, {"$set": {"picked_qty": 10.0, "status": "picking"}})
-    await db.inventory_rolls.update_one({"id": roll}, {"$set": {"status": "picked"}})
+    await db.inventory_rolls.update_one({"id": roll}, {"$set": {"status": "in_transit_sales"}})
     r = await _batal(klien, siap["h"], od, b)
-    assert r.status_code == 409 and "sudah diambil gudang" in _teks(r) and "Tutup sisa" in _teks(r), _teks(r)
+    assert r.status_code == 409 and "sedang dikirim" in _teks(r), _teks(r)
     await db.wms_tasks.update_one({"id": k["t2"]["id"]}, {"$set": {"status": "dispatched", "picked_qty": 69.36, "shipped_qty": 69.36}})
     r = await _batal(klien, siap["h"], od, a)
     assert r.status_code == 409 and "sudah terkirim semua" in _teks(r) and "retur" in _teks(r) and "Tutup sisa" not in _teks(r), _teks(r)

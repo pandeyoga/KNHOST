@@ -15,7 +15,8 @@ const jumlah = (n) => (Number(n) > 0 ? formatQty(n) : "0");
  *  (`onBuka` = tombol membukanya), dan barang PT lain yang tidak ditampilkan untuk peran yang bekerja per PT. */
 export function CatatanOpname({ session, onBuka, testId = "opname-catatan" }) {
   const { terhenti, barang_pt_lain: lain, tindak_lanjut: lanjut, lanjutan } = session || {};
-  if (!terhenti && !lain && !lanjut?.kalimat && !lanjutan) return null;
+  const dibuka = session?.status === "open" && session.reopened_at && session.roll_count;   // G7-T2
+  if (!terhenti && !lain && !lanjut?.kalimat && !lanjutan && !dibuka) return null;
   return (
     <div className="grid gap-1 text-fs-13" data-testid={testId}>
       {terhenti && (
@@ -25,6 +26,8 @@ export function CatatanOpname({ session, onBuka, testId = "opname-catatan" }) {
           {session.status === "submitted" ? " Setujui lagi untuk menuntaskan sisanya, atau Hitung ulang bila sisanya perlu dihitung lagi."
             : " Finalisasi lagi untuk menuntaskan sisanya."}
         </p>)}
+      {dibuka && <p className="font-semibold text-kn-warning-text" data-testid={`${testId}-dibuka`}>
+        Opname ini dibuka kembali untuk dihitung ulang. Pindai lagi roll yang salah dan ukur panjangnya: hitungan barunya menggantikan yang lama.</p>}
       {lanjut?.kalimat && <p className="font-semibold text-kn-warning-text" data-testid={`${testId}-tindak-lanjut`}>{lanjut.kalimat}</p>}
       {lanjutan && onBuka && (
         <Button className="justify-self-start" onClick={() => onBuka(lanjutan)} testId={`${testId}-buka`}>
