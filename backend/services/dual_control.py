@@ -324,7 +324,7 @@ async def aturan(entity_id: str = "") -> Dict[str, Any]:
     from services import ar_reduction_guard as _arg
     for r in rows:
         if r["aksi"] == _arg.AKSI and r["sumber_batas"] == "default":
-            r["batas_nominal"] = await _arg.batas(eid)
+            r["batas_tersimpan"], r["batas_nominal"] = r["batas_nominal"], await _arg.batas(eid)   # P1-C — pembanding saat disimpan
     tetap = res[K_ADMIN_TETAP]["value"]
     return {"rows": rows, "bagian": list(BAGIAN), "entity_id": eid,
             "admin_boleh_sendiri": bool(res[K_ADMIN_BOLEH]["value"]),

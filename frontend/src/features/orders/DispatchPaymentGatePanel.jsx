@@ -18,7 +18,7 @@ import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
 import axios, { API } from "../../services/apiClient";
 import { can } from "../../config/roles";
-import { formatCurrency, formatDate } from "../../utils/formatters";
+import { formatCurrency, formatDate, formatDecimal } from "../../utils/formatters";
 import ReceivePaymentModal from "../finance/payments/ReceivePaymentModal";   // MN-T3 — satu form terima pembayaran
 import LaporBayarDialog from "./payReport/LaporBayarDialog";
 import PayReportList from "./payReport/PayReportList";
@@ -55,7 +55,7 @@ export function GateSummary({ gate, testPrefix = "gate", held = false }) {
         {gate.blocked ? "Tertahan, belum dibayar sesuai termin" : rel ? "Boleh kirim, pengecualian berizin" : "Boleh kirim, termin terpenuhi"}
       </p>
       <p className="mt-0.5">
-        Termin <b>{gate.term_name}</b>: wajib dibayar {formatCurrency(gate.required)} ({gate.dp_percent}%) sebelum kirim ·
+        Termin <b>{gate.term_name}</b>: wajib dibayar {formatCurrency(gate.required)} ({formatDecimal(gate.dp_percent)}%) sebelum kirim ·
         sudah dibayar <b data-testid={`${testPrefix}-paid`}>{formatCurrency(gate.paid)}</b>
         {gate.shortfall > 0 && <> · kurang <b data-testid={`${testPrefix}-shortfall`}>{formatCurrency(gate.shortfall)}</b></>}
       </p>

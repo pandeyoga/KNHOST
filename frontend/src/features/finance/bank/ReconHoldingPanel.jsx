@@ -31,6 +31,7 @@ import { askConfirm } from "../../../services/confirmService";
 import { openFinanceCase, caseNumberFromText } from "../cases/caseDeepLink";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { moneyPost } from "../../../utils/moneyRequest";
+import { useTerbaru } from "../../../hooks/useSaatBuka";
 import PelangganSelect from "../../crm/picker/PelangganSelect";
 
 // PK-42 (UX-18) — satu pemformat tanggal WIB bersama ("23 Okt 2026"); dulu zona perangkat & tahun dua angka.
@@ -70,6 +71,7 @@ export default function ReconHoldingPanel({ holding, busy, onAction, onReload, o
   // induk berada di belakang lapisan modal ini, jadi tak terlihat pengguna.
   const [mErr, setMErr] = useState("");
 
+  const galatInduk = useTerbaru(onError);
   useEffect(() => {
     if (!customerId) { setOrders([]); return; }
     (async () => {
@@ -77,9 +79,9 @@ export default function ReconHoldingPanel({ holding, busy, onAction, onReload, o
         const r = await axios.get(`${API}/ar-receipts/open-orders`,
           { params: { customer_id: customerId } });
         setOrders(Array.isArray(r.data) ? r.data : []);
-      } catch (e) { setMErr(apiErrorText(e)); onError?.(e); }
+      } catch (e) { setMErr(apiErrorText(e)); galatInduk.current?.(e); }
     })();
-  }, [customerId, onError]);
+  }, [customerId, galatInduk]);
 
   const items = holding?.items || [];
   // KN-G8-ALLOC-CROSSPT: titipan pada rekening satu PT hanya boleh melunasi pesanan PT yang

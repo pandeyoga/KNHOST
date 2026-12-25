@@ -34,8 +34,14 @@ export const susunWarna = (rows) => (rows || []).filter((r) => r.color_id || r.t
 /** Warna yang bisa dipakai pemasok sebagai acuan labdip (nama saja belum cukup). */
 export const adaAcuanWarna = (rows) => susunWarna(rows).some((w) => w.color_id || w.hex || w.pantone_code);
 
-/** `value` selalu berisi paling sedikit satu baris (`[warnaKosong()]`); `satu` = barang labdip, satu warna saja. */
-export default function WarnaDiminta({ value: rows, onChange, satu = false, testId = "od-item-color-1" }) {
+/** Pelanggan diganti: warna milik pelanggan lain dilepas, sisanya tetap (selalu paling sedikit satu baris). */
+export const lepasWarnaMilikLain = (rows, customerId) => {
+  const sisa = (rows || []).filter((r) => !r.milik || r.milik === customerId);
+  return sisa.length ? sisa : [warnaKosong()];
+};
+
+/** `value` selalu berisi paling sedikit satu baris (`[warnaKosong()]`); `satu` = barang labdip, satu warna saja; `customerId` = pemesannya. */
+export default function WarnaDiminta({ value: rows, onChange, satu = false, customerId, testId = "od-item-color-1" }) {
   const ubah = (i, isi) => onChange(rows.map((r, j) => (j === i ? { ...r, ...isi } : r)));
   return (
     <div className="grid gap-2" data-testid={testId}>
@@ -57,8 +63,8 @@ export default function WarnaDiminta({ value: rows, onChange, satu = false, test
               : <input className="field min-w-0 flex-1" aria-label={`Nama atau kode Pantone warna ${i + 1}`} data-testid={`${id}-teks`} value={r.teks}
                 placeholder="Nama / Pantone" onChange={(e) => ubah(i, { teks: e.target.value })} />}
             {!isi && (
-              <PantoneFinder compact allowCreate={false} label="Pustaka" triggerTestId={`${id}-dari-pustaka`}
-                onSelect={(c) => ubah(i, { color_id: c.id, teks: `${c.code} · ${c.name}`, hex: c.hex || "" })} />
+              <PantoneFinder compact allowCreate={false} customerId={customerId} label="Pustaka" triggerTestId={`${id}-dari-pustaka`}
+                onSelect={(c) => ubah(i, { color_id: c.id, teks: `${c.code} · ${c.name}`, hex: c.hex || "", milik: c.exclusive_customer_id || "" })} />
             )}
             {isi && (
               <IconButton icon={X} label={`Hapus warna ${i + 1}`} testId={`${id}-hapus`}

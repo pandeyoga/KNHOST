@@ -10,6 +10,7 @@ import { Bagian } from "../purchasing/daftarBagian";
 import { Field, Footer, Hint } from "./RndField";
 import { measurementFieldsOf, measurementMeta, typeLabel } from "./sampleTypeMeta";
 import { samplePerformers } from "./rndApi";
+import DecimalInput from "../../components/DecimalInput";
 
 const RESULT_OPTS = [
   { value: "acc", label: "ACC, diterima" },
@@ -83,7 +84,7 @@ export default function RoundActionModal({ mode, sampleId, round, types, measure
         ) : (
           <>
             <Field label="Hasil"><KNSelect data-testid="round-result-select" className="field" value={result} options={RESULT_OPTS} onValueChange={setResult} /></Field>
-            <Field label={`Nilai 0 sampai 100${result === "acc" ? "" : ", boleh kosong"}`}><input className="field" inputMode="decimal" data-testid="round-score-input" value={score} onChange={(e) => setScore(e.target.value)} placeholder="92" /></Field>
+            <Field label={`Nilai 0 sampai 100${result === "acc" ? "" : ", boleh kosong"}`}><DecimalInput className="field" data-testid="round-score-input" value={score} onChange={setScore} placeholder="92" /></Field>
             <Field label="Catatan"><textarea className="field" rows={2} data-testid="round-assess-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Boleh kosong" /></Field>
           </>
         )}

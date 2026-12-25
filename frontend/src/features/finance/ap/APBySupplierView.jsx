@@ -19,6 +19,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { HandCoins, Loader2, RefreshCw, Truck } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
+import { useSinyalMuatUlang } from "../../../hooks/useMuatUlang";
 import ErrorNotice from "../../../components/ErrorNotice";
 import Button, { IconButton } from "../../../components/Button";
 import FilterSelect from "../../../components/FilterSelect";
@@ -124,7 +125,8 @@ export default function APBySupplierView({ currentUser, selectedEntity }) {
 
   function buka(row) { setOpen(row); setDetail(null); setNotice(""); loadDetail(row); }
   function tutup() { setOpen(null); setDetail(null); setNotice(""); setDetailError(""); }
-  function sesudahBayar(msg) { setNotice(msg); loadDetail(open); load(); }
+  useSinyalMuatUlang(() => { load(); if (open) loadDetail(open); });   // P1-E (K-3)
+  function sesudahBayar(msg) { setNotice(msg); }
 
   const cols = useMemo(() => apBucketColumns(data?.aging_labels), [data]);
   const rows = useMemo(() => filterSupplierRows(data?.rows, { q, saring, urut }), [data, q, saring, urut]);

@@ -271,6 +271,8 @@ async def candidates(order: Dict[str, Any], product_id: str, limit: int = 120) -
                     "warehouse_name": whs.get(r.get("warehouse_id"), ""), "owner_entity_name": ents.get(r.get("owner_entity_id"), ""),
                     "current": mine, "eligible": eligible or mine, "reasons": reasons,
                     "other_lot": bool(lot_acuan) and kelompok_lot(r, lot_ctx.kebijakan) not in lot_boleh})
+    from services.repair_order_service import tandai_draf   # P1-B (S-10)
+    await tandai_draf(out, terlihat=[order.get("entity_id")])
     return {"order_id": order["id"], "product_id": product_id, "unit": item.get("base_unit") or item.get("unit") or "",
             "line_is_bs": line_is_bs, "rule": rule, "recommendation": recommend(rule, by_grade), "items": out,
             "lot_rule": {"mode": "strict_single" if lot_ctx.wajib_satu else lot_ctx.kebijakan.get("lot_mode", ""),

@@ -31,6 +31,10 @@ async function pasang(el) {
 beforeEach(() => { mockGet.mockReset(); mockPatch.mockReset(); mockPost.mockReset(); mockGet.mockResolvedValue({ data: {} }); });
 afterEach(async () => { if (root) await act(async () => { root.unmount(); }); host?.remove(); root = null; host = null; });
 const q = (id) => document.body.querySelector(`[data-testid="${id}"]`);
+const ketik = async (id, nilai) => { await act(async () => {
+  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(q(id), nilai);
+  q(id).dispatchEvent(new Event("input", { bubbles: true }));
+}); };
 const klik = async (id) => { await act(async () => { q(id).click(); }); await act(async () => {}); };
 
 test("pembantu isian: tersamar tidak pernah menjadi angka", () => {
@@ -51,10 +55,12 @@ test("Kontrak Harga: biaya tambahan yang jumlahnya tersembunyi tetap terkirim, t
   const kontrak = { id: "c1", contract_type: "makloon", partner_id: "m1", partner_name: "Celup", process_type: "celup", tariff_basis: "meter", tariff_rate: M, min_charge: M,
     aux_fees: [{ line_id: "b1", code: "obat", label: "Obat", basis: "lumpsum", amount: M }, { line_id: "b2", code: "obat", label: "Obat", basis: "lumpsum", amount: M }] };
   await pasang(<ContractFormModal contract={kontrak} selectedEntity="ent_ksc" onClose={() => {}} onSaved={() => {}} />);
+  await ketik("contract-aux-label-0", "Obat pelembut");   // P1-C — hanya isian yang diubah yang dikirim
   await klik("contract-save");
   const badan = JSON.parse(JSON.stringify(mockPatch.mock.calls[0][1]));
   expect(badan.aux_fees.map((a) => [a.line_id, a.code, "amount" in a])).toEqual([["b1", "obat", false], ["b2", "obat", false]]);
   expect("tariff_rate" in badan).toBe(false); expect("min_charge" in badan).toBe(false);
+  expect(badan.dilihat.aux_fees.map((a) => a.amount)).toEqual(["(tidak tampil)", "(tidak tampil)"]);
   expect(JSON.stringify(badan)).not.toContain("•");
 });
 
@@ -63,9 +69,10 @@ test("Kontrak Harga: yang melihat harganya tetap mengirim angkanya, dan biaya ko
   await pasang(<ContractFormModal contract={{ id: "c1", contract_type: "makloon", partner_id: "m1", process_type: "celup", tariff_rate: 2750, min_charge: 0,
     aux_fees: [{ line_id: "b1", code: "obat", label: "Obat", basis: "lumpsum", amount: 150000 }, { line_id: "b2", code: "x", label: "X", basis: "lumpsum", amount: 0 }] }}
     selectedEntity="ent_ksc" onClose={() => {}} onSaved={() => {}} />);
+  await ketik("contract-rate", "2800"); await ketik("contract-aux-amount-0", "160000");
   await klik("contract-save");
   const badan = mockPatch.mock.calls[0][1];
-  expect([badan.tariff_rate, badan.min_charge, badan.aux_fees.length, badan.aux_fees[0].amount]).toEqual([2750, 0, 1, 150000]);
+  expect([badan.tariff_rate, "min_charge" in badan, badan.aux_fees.length, badan.aux_fees[0].amount, badan.dilihat.tariff_rate]).toEqual([2800, false, 1, 160000, 2750]);
 });
 
 test("Terima perbaikan: grade lama yang tidak tampil tidak dikirim sebagai A", async () => {

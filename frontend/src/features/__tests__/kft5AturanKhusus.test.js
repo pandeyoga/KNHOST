@@ -110,7 +110,7 @@ test("U14 (komponen): Atur khusus 10 hari → Simpan → Khusus pelanggan ini �
   await click(q("scoped-ar.grace_days-save"));
   expect(mockPut).toHaveBeenCalledTimes(1);
   expect(mockPut.mock.calls[0]).toEqual(["/api/config/values", { items: [
-    { key: "ar.grace_days", value: 10, scope_type: "customer", scope_id: "cus_a", reason: "" }] }]);
+    { key: "ar.grace_days", value: 10, scope_type: "customer", scope_id: "cus_a", reason: "", dilihat: null }] }]);
   expect(q("scoped-ar.grace_days-status").textContent).toBe("Khusus pelanggan ini: 10 hari (aturan PT: 0 hari)");
   expect(q("scoped-rules-customer-ok").textContent).toContain("Aturan khusus tersimpan.");
 
@@ -120,7 +120,7 @@ test("U14 (komponen): Atur khusus 10 hari → Simpan → Khusus pelanggan ini �
     .toBe("Toko Abadi akan kembali mengikuti aturan PT.");
   await click(q("scoped-ar.grace_days-clear-confirm-confirm"));
   expect(mockPost).toHaveBeenCalledWith("/api/config/values/clear",
-    { key: "ar.grace_days", scope_type: "customer", scope_id: "cus_a", reason: "Kembali ikut aturan PT" });
+    { key: "ar.grace_days", scope_type: "customer", scope_id: "cus_a", reason: "Kembali ikut aturan PT", dilihat: 10 });
   expect(q("scoped-ar.grace_days-status").textContent).toBe("Mengikuti aturan PT: 0 hari");
   expect(document.body.textContent).not.toContain("cus_a");
   expect(document.body.textContent).not.toContain("ar.grace_days");
@@ -146,7 +146,7 @@ test("kunci berisiko tinggi: Simpan mati sampai alasan diisi; alasan ikut terkir
   expect(q("scoped-payment.variance_tolerance_rupiah-save").disabled).toBe(false);
   await click(q("scoped-payment.variance_tolerance_rupiah-save"));
   expect(mockPut.mock.calls[0][1].items[0]).toEqual({ key: "payment.variance_tolerance_rupiah", value: 20000,
-    scope_type: "customer", scope_id: "cus_a", reason: "Biaya transfer bank pelanggan ini" });
+    scope_type: "customer", scope_id: "cus_a", reason: "Biaya transfer bank pelanggan ini", dilihat: null });
 });
 
 test("tanpa izin ubah: kartu hanya-baca, tombol tidak tampil", async () => {
@@ -233,4 +233,19 @@ test("label lapisan & cakupan riwayat tanpa id", () => {
   expect(scopeText("customer", "cus_a", "Toko Abadi")).toBe("Pelanggan: Toko Abadi");
   expect(scopeText("product", "prd_a")).toBe("Barang");
   expect(kalimatStatus({ ...GRACE, layer_value: 0 }, "customer")).toBe("Khusus pelanggan ini: 0 hari (aturan PT: 0 hari)");
+});
+
+test("P1-C: orang lain sudah mengubah aturan khusus yang sama → diberi tahu, ketikan tetap, simpan lagi membawa nilai terbarunya", async () => {
+  mockGet.mockResolvedValueOnce(efektif([GRACE])).mockResolvedValue(efektif([{ ...GRACE, layer_value: 7 }]));
+  mockPut.mockRejectedValueOnce({ response: { status: 409, data: { detail: { code: "ISIAN_USANG",
+    message: "Masa tenggang sebelum denda sudah diubah Dewi Manager (09.12 WIB) sejak layar ini dibuka.", isian: [] } } } })
+    .mockResolvedValue({ data: {} });
+  await mount(pelanggan({ scopeId: "cus_c" }));   // uji di atas meninggalkan permintaan cus_a yang tidak pernah selesai
+  await click(q("scoped-ar.grace_days-edit"));
+  await type(q("scoped-ar.grace_days-input"), "10");
+  await click(q("scoped-ar.grace_days-save"));
+  expect(document.body.textContent).toContain("sudah diubah Dewi Manager");
+  expect(q("scoped-ar.grace_days-input").value).toBe("10");
+  await click(q("scoped-ar.grace_days-save"));
+  expect(mockPut.mock.calls[1][1].items[0]).toMatchObject({ value: 10, dilihat: 7 });
 });

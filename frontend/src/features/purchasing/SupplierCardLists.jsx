@@ -13,9 +13,8 @@
  *    Status; barang: Barang · Jumlah diterima · Satuan · Roll (ringkasan hitung; angka SJ pemasok tidak pernah dikirim).
  * Nomor dokumen = `DocLink` (pratinjau) bila jenisnya ada di registri pratinjau; GRN = teks + Jejak.
  * Nominal: kolom uang selalu tampil — penanda server "••••" → "Rp ••••" (12-NM-07).
- * `refreshKey` naik → daftar dimuat ulang (mis. sesudah Bayar dari baris).
+ * Sesudah uang berubah daftar dimuat ulang lewat sinyal muat ulang (`usePagedList` mendengarkannya sendiri).
  */
-import { useEffect, useRef } from "react";
 import { Route } from "lucide-react";
 import { IconButton } from "../../components/Button";
 import ResponsiveTable from "../../components/ResponsiveTable";
@@ -31,15 +30,8 @@ import { PO_PAYMENT_LABEL } from "../admin/po/poUtils";
 
 const tgl = (s) => (s ? formatDate(s) : "—");
 
-function useDaftar(supplierId, daftar, { tampilKey = null, refreshKey = 0 } = {}) {
+function useDaftar(supplierId, daftar, { tampilKey = null } = {}) {
   const list = useCardList(`/suppliers/${supplierId}/card/${daftar}`, { tampilKey });
-  const awal = useRef(refreshKey);
-  const { refresh } = list;
-  useEffect(() => {
-    if (awal.current === refreshKey) return;
-    awal.current = refreshKey;
-    refresh();
-  }, [refreshKey, refresh]);
   return list;
 }
 
@@ -79,8 +71,8 @@ const KOLOM_BARANG_TAGIHAN = [
   { key: "total", label: "Jumlah", align: "right", render: (r) => formatCurrency(r.line_total ?? r.subtotal) },
 ];
 
-export function SupplierBills({ supplierId, perms, allPt, ptOf, PayBtn, payNote, refreshKey }) {
-  const list = useDaftar(supplierId, "tagihan", { tampilKey: "pemasok_tagihan", refreshKey });
+export function SupplierBills({ supplierId, perms, allPt, ptOf, PayBtn, payNote }) {
+  const list = useDaftar(supplierId, "tagihan", { tampilKey: "pemasok_tagihan" });
   const lihat = useLihat(perms);
   return (
     <Daftar list={list} testId="supplier-360-bills" label="tagihan" empty="Belum ada tagihan pemasok."
@@ -105,8 +97,8 @@ export function SupplierBills({ supplierId, perms, allPt, ptOf, PayBtn, payNote,
   );
 }
 
-export function SupplierContraBons({ supplierId, perms, allPt, ptOf, PayBtn, payNote, refreshKey }) {
-  const list = useDaftar(supplierId, "kontrabon", { tampilKey: "pemasok_kontrabon", refreshKey });
+export function SupplierContraBons({ supplierId, perms, allPt, ptOf, PayBtn, payNote }) {
+  const list = useDaftar(supplierId, "kontrabon", { tampilKey: "pemasok_kontrabon" });
   return (
     <Daftar list={list} testId="supplier-360-cbs" label="kontrabon" empty="Belum ada kontrabon."
       emptyOpen="Tidak ada kontrabon terbuka." placeholder="Cari nomor kontrabon atau tagihan" catatan={payNote}
@@ -135,8 +127,8 @@ export function SupplierContraBons({ supplierId, perms, allPt, ptOf, PayBtn, pay
   );
 }
 
-export function SupplierPayments({ supplierId, allPt, ptOf, refreshKey }) {
-  const list = useDaftar(supplierId, "pembayaran", { refreshKey });
+export function SupplierPayments({ supplierId, allPt, ptOf }) {
+  const list = useDaftar(supplierId, "pembayaran");
   return (
     <Daftar list={list} testId="supplier-360-payments" label="pembayaran" empty="Belum ada pembayaran." saring={false}
       placeholder="Cari nomor tagihan, kas, atau kontrabon" rowKey={(p) => `${p.bill_id}:${p.id}`}
@@ -159,8 +151,8 @@ const KOLOM_BARANG_PO = [
   { key: "subtotal", label: "Subtotal", align: "right", render: (r) => formatCurrency(r.line_total ?? r.subtotal) },
 ];
 
-export function SupplierPos({ supplierId, perms, allPt, ptOf, refreshKey }) {
-  const list = useDaftar(supplierId, "po", { tampilKey: "pemasok_po", refreshKey });
+export function SupplierPos({ supplierId, perms, allPt, ptOf }) {
+  const list = useDaftar(supplierId, "po", { tampilKey: "pemasok_po" });
   const lihat = useLihat(perms);
   return (
     <Daftar list={list} testId="supplier-360-po" label="PO" empty="Belum ada pesanan pembelian."
@@ -190,8 +182,8 @@ const KOLOM_BARANG_RETUR = [
   { key: "subtotal", label: "Subtotal", align: "right", render: (it) => formatCurrency(it.subtotal) },
 ];
 
-export function SupplierReturns({ supplierId, perms, allPt, ptOf, refreshKey }) {
-  const list = useDaftar(supplierId, "retur", { tampilKey: "pemasok_retur", refreshKey });
+export function SupplierReturns({ supplierId, perms, allPt, ptOf }) {
+  const list = useDaftar(supplierId, "retur", { tampilKey: "pemasok_retur" });
   const lihat = useLihat(perms);
   return (
     <Daftar list={list} testId="supplier-360-returns" label="retur" empty="Belum ada retur pembelian."
@@ -213,8 +205,8 @@ export function SupplierReturns({ supplierId, perms, allPt, ptOf, refreshKey }) 
   );
 }
 
-export function SupplierLanded({ supplierId, allPt, ptOf, refreshKey }) {
-  const list = useDaftar(supplierId, "biaya_masuk", { refreshKey });
+export function SupplierLanded({ supplierId, allPt, ptOf }) {
+  const list = useDaftar(supplierId, "biaya_masuk");
   return (
     <Daftar list={list} testId="supplier-360-landed" label="biaya masuk" empty="Belum ada biaya masuk barang." saring={false}
       placeholder="Cari nomor voucher" baris={(v) => `supplier-360-landed-${v.id}`} columns={[
@@ -238,8 +230,8 @@ const KOLOM_BARANG_GRN = [
 
 const jejak = (g) => openTrace({ docType: "goods_receipt", docId: g.id, number: g.number });
 
-export function SupplierReceipts({ supplierId, allPt, ptOf, refreshKey }) {
-  const list = useDaftar(supplierId, "penerimaan", { tampilKey: "pemasok_penerimaan", refreshKey });
+export function SupplierReceipts({ supplierId, allPt, ptOf }) {
+  const list = useDaftar(supplierId, "penerimaan", { tampilKey: "pemasok_penerimaan" });
   return (
     <Daftar list={list} testId="supplier-360-receipts" label="penerimaan" empty="Belum ada penerimaan barang."
       emptyOpen="Tidak ada penerimaan yang masih berjalan." placeholder="Cari nomor penerimaan, surat jalan, atau PO"

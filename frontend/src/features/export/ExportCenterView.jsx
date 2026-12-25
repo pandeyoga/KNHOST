@@ -12,6 +12,7 @@ import KNDatePicker from "../../components/KNDatePicker";
 import KNSelect from "../../components/KNSelect";
 import OkNotice from "../../components/OkNotice";
 import PageTabs from "../../components/PageTabs";
+import { can } from "../../config/roles";
 import { askText } from "../../services/confirmService";
 import ColumnPicker from "./ColumnPicker";
 import CoveragePanel from "./CoveragePanel";
@@ -101,7 +102,9 @@ const freshSpec = (ds) => ({
   filter: emptyGroup(), date_field: "", date_from: "", date_to: "", sort: [], group_by: [],
 });
 
-export default function ExportCenterView({ selectedEntity }) {
+export default function ExportCenterView({ selectedEntity, currentUser }) {
+  // P1-E (S-8) — cakupan data = alat pengawas (menyebut nama penyimpanan); pengunduh biasa tidak membutuhkannya.
+  const awasi = can(currentUser?.permissions, "audit", "view");
   const [meta, setMeta] = useState(null);
   const [tab, setTab] = useState("builder");
   const [langkah, setLangkah] = useState(1);
@@ -174,12 +177,12 @@ export default function ExportCenterView({ selectedEntity }) {
   return (
     <div data-testid="export-center-view" className="view-container">
       <PageTabs testId="export-tabs" ariaLabel="Pusat Export" value={tab} onChange={setTab}
-        tabs={[["builder", "Buat berkas"], ["templates", "Template"], ["jobs", "Pekerjaan"], ["coverage", "Cakupan data"]]
+        tabs={[["builder", "Buat berkas"], ["templates", "Template"], ["jobs", "Pekerjaan"], ...(awasi ? [["coverage", "Cakupan data"]] : [])]
           .map(([id, label]) => ({ key: id, label, testId: `export-tab-${id}` }))} />
       <ErrorNotice message={error} onDismiss={() => setError(null)} testId="export-error" />
       <OkNotice message={notice} onDismiss={() => setNotice("")} testId="export-notice" />
       {tab === "jobs" && <JobsPanel refreshKey={jobsKey} />}
-      {tab === "coverage" && <CoveragePanel />}
+      {tab === "coverage" && awasi && <CoveragePanel />}
       {tab === "templates" && <TemplatesPanel refreshKey={tplKey} onUse={openTemplate} siap={!!meta} onRan={() => setJobsKey((k) => k + 1)} />}
       {tab === "builder" && !meta && !error && <div className="h-64 animate-pulse rounded-xl bg-kn-neutral-soft" role="status" aria-label="Memuat pilihan data" />}
       {tab === "builder" && meta && !meta.datasets.length && <p className="py-10 text-center text-fs-14 text-kn-text-2" data-testid="export-empty">Belum ada data yang boleh diunduh dengan hak akses Anda.</p>}

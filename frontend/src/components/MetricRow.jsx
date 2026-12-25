@@ -16,11 +16,10 @@ export function isZeroMetric(value) {
   return /^(Rp\s?)?0([.,]0+)?\s*(%|[A-Za-z]\w*)?$/.test(value.trim());
 }
 
-/** "-Rp 236.048.300": tanda minus dan "Rp" dikunci satu baris; isi teks tidak berubah. */
-function metricText(value) {
-  if (typeof value !== "string" || !/^-\s*Rp/.test(value)) return value;
-  const m = value.match(/^(-\s*Rp)(.*)$/s);
-  return <><span className="whitespace-nowrap">{m[1]}</span>{m[2]}</>;
+/** Satu angka tidak pernah dipatah di tengah ("Rp 4.627.821.0 / 21" terbaca seperti dua angka, P1-E T-3); kata boleh turun baris. */
+export function angkaUtuh(value) {
+  if (typeof value !== "string") return value;
+  return value.split(/(-\s*Rp|\d[\d.,]*)/).map((p, i) => (i % 2 ? <span key={i} className="whitespace-nowrap">{p}</span> : p));
 }
 
 // Banyak kolom diatur `.kn-metrics[data-jumlah]` (styles/components.css): lima/enam kartu (layar lama) dibagi 3+2 / 3+3 di layar
@@ -41,7 +40,7 @@ export default function MetricRow({ items = [], testId }) {
             <div className="metric-body">
               <div className="metric-label">{label}</div>
               <div className={`metric-value tabular-nums${nol ? " metric-zero" : ""}`}
-                style={tone && !nol ? { color: tone } : undefined}>{metricText(value)}</div>
+                style={tone && !nol ? { color: tone } : undefined}>{angkaUtuh(value)}</div>
               {hint && <div className="metric-hint">{hint}</div>}
             </div>
           </Tag>

@@ -8,14 +8,16 @@ import MoneyInput from "../../components/MoneyInput";
 import PaginationBar from "../../components/PaginationBar";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import SearchInput from "../../components/SearchInput";
+import DecimalInput from "../../components/DecimalInput";
 import useDaftarLokal from "../../hooks/useDaftarLokal";
 import useIntentKey from "../../hooks/useIntentKey";
 import { formatCurrency, formatQty } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
 import { notifySuccess } from "../../utils/feedback";
 import { internalPriceBulk, internalPriceMissing } from "./internalPriceApi";
+import { parseMoney } from "../../utils/parseMoney";
 
-const num = (v) => Number(String(v ?? "").replace(",", ".")) || 0;
+const num = (v) => parseMoney(v) || 0;
 const KOLOM_UNDUH = [{ key: "sku", header: "Kode" }, { key: "product_name", header: "Barang" }, { key: "seller_stock", header: "Stok penjual", type: "num" },
   { key: "unit", header: "Satuan" }, { key: "sell_price", header: "Harga jual penjual", type: "money" }];
 
@@ -78,8 +80,8 @@ export default function InternalPriceBulkPanel({ seller, buyer, cariAwal = "", c
       {canSet && (
         <div className="flex flex-wrap items-center gap-2 text-fs-14">
           <label htmlFor="ic-bulk-pct-input">Isi yang kosong dengan</label>
-          <input id="ic-bulk-pct-input" data-testid="ic-bulk-pct" type="number" min={1} max={500} className="field !w-[84px] text-right"
-            value={pct} onChange={(e) => setPct(num(e.target.value))} />
+          <DecimalInput id="ic-bulk-pct-input" data-testid="ic-bulk-pct" min={1} max={500} className="field !w-[84px] text-right"
+            value={pct} onChange={(v) => setPct(num(v))} />
           <span>% dari harga jual</span>
           <Button icon={Wand2} testId="ic-bulk-fill-pct" onClick={fillPct} disabled={!d.shown.length || pct <= 0}>Isi harga</Button>
         </div>

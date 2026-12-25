@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from typing import Any, Dict, List, Optional
 from db import db
 from services import pintu_status
-from core_utils import new_id, now_iso, safe_doc, parse_decimal
+from core_utils import new_id, now_iso, safe_doc, parse_decimal, teks_angka
 import domain_registry as _dr        # Fase A · R7 — SSOT domain (stamp defaults)
 from services.uom_service import lebar_meter
 from services import status_history as sh
@@ -254,7 +254,7 @@ async def create_sku_from_special_order(special_order_id: str,
             for variant in (k, k.lower(), k.capitalize(), k.upper()):
                 val = specs.get(variant)
                 if val not in (None, ""):
-                    return str(val)
+                    return teks_angka(val) if isinstance(val, float) else str(val)
         return default
 
     number = so.get("number", "") or ""

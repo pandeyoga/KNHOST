@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from dependencies import audit, require_permission
 from entity_scope import assert_entity_access, entity_ctx, resolve_scope_ids
 from services import repair_order_service as svc
+from services import repair_tagihan_service as tagih
 
 router = APIRouter(prefix="/api")
 
@@ -25,7 +26,7 @@ async def _load(request: Request, ro_id: str) -> Dict[str, Any]:
         raise _http(exc) from exc
     from entity_scope import guard_doc   # G3-A — orang gudang: PT lain lewat roll di gudangnya
     await guard_doc(request, "repair_orders", ro, strict=False)
-    return ro
+    return await tagih.lampirkan(ro)
 
 
 async def _entity(request: Request, roll_ids: List[str] = ()) -> str:
@@ -193,6 +194,72 @@ async def receive_back_repair(ro_id: str, request: Request, payload: Optional[Re
         raise _http(exc) from exc
     await audit(actor.get("name", ""), "repair_order_received_back", "repair_order", ro_id,
                 {"number": ro["number"], "status": ro["status"]})
+    return ro
+
+
+# ── P1-A (RP1) — tagihan ongkos perbaikan di mitra: pintu dan izin yang sama dengan faktur jasa makloon ──
+class FakturIn(BaseModel):
+    supplier_invoice_no: str = Field(..., min_length=1, max_length=80)
+    invoice_date: str = ""
+    net_amount: float = Field(..., ge=0)
+    ppn_amount: float = Field(0, ge=0)
+    bill_id: str = Field("", max_length=80)
+    alasan: str = Field("", max_length=300)
+
+
+@router.post("/repair-orders/{ro_id}/service-invoice")
+async def match_repair_invoice(ro_id: str, payload: FakturIn, request: Request) -> Dict[str, Any]:
+    """Cocokkan faktur mitra ke tagihan perbaikan yang menunggu faktur."""
+    actor = await require_permission(request, "vendor_bill", "create")
+    await _load(request, ro_id)
+    from services import makloon_ap_service as ap
+    out = await ap.match_invoice(ro_id, tagih.SEQ, payload.model_dump(), actor_name=actor.get("name", ""), actor=actor)
+    await audit(actor.get("name", ""), "repair_invoice_variance_requested" if out.get("status") == "menunggu_persetujuan"
+                else "repair_invoice_matched", "repair_order", ro_id,
+                {"supplier_invoice_no": payload.supplier_invoice_no.strip(), "net_amount": payload.net_amount, "ppn_amount": payload.ppn_amount,
+                 "bill_id": out["bill_id"], "selisih": out.get("selisih", 0), "alasan": payload.alasan.strip()})
+    return out
+
+
+class PutusFakturIn(BaseModel):
+    bill_id: str = Field("", max_length=80)
+    catatan: str = Field("", max_length=300)
+    request_id: str = Field("", max_length=80)
+    nominal: Optional[float] = None
+
+
+async def _putus(ro_id: str, payload: PutusFakturIn, request: Request, actor: Dict[str, Any], setuju: bool) -> Dict[str, Any]:
+    await _load(request, ro_id)
+    from services import makloon_ap_service as ap
+    out = await ap.putus_selisih(ro_id, tagih.SEQ, payload.bill_id, setuju=setuju, actor=actor, catatan=payload.catatan,
+                                 request_id=payload.request_id, nominal=payload.nominal)
+    await audit(actor.get("name", ""), f"repair_invoice_variance_{'approved' if setuju else 'rejected'}", "repair_order", ro_id,
+                {"bill_id": out.get("bill_id"), "catatan": payload.catatan})
+    return out
+
+
+@router.post("/repair-orders/{ro_id}/service-invoice/approve")
+async def approve_repair_invoice(ro_id: str, payload: PutusFakturIn, request: Request) -> Dict[str, Any]:
+    """Setujui selisih faktur mitra di atas toleransi."""
+    actor = await require_permission(request, "vendor_bill", "approve")
+    return await _putus(ro_id, payload, request, actor, True)
+
+
+@router.post("/repair-orders/{ro_id}/service-invoice/reject")
+async def reject_repair_invoice(ro_id: str, payload: PutusFakturIn, request: Request) -> Dict[str, Any]:
+    """Tolak selisih faktur mitra (alasan wajib); tagihannya kembali menunggu faktur."""
+    actor = await require_permission(request, "vendor_bill", "approve")
+    return await _putus(ro_id, payload, request, actor, False)
+
+
+@router.post("/repair-orders/{ro_id}/service-bill")
+async def create_repair_bill(ro_id: str, request: Request) -> Dict[str, Any]:
+    """Buat tagihan untuk perbaikan lama yang ongkosnya sudah tercatat sebagai hutang tetapi belum punya tagihan."""
+    actor = await require_permission(request, "vendor_bill", "create")
+    await _load(request, ro_id)
+    ro = await tagih.lampirkan(await tagih.buat_susulan(ro_id, actor))
+    await audit(actor.get("name", ""), "repair_bill_created", "repair_order", ro_id,
+                {"number": ro.get("number"), "bill_id": ro.get("service_bill_id"), "nilai": ro.get("actual_cost")})
     return ro
 
 

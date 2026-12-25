@@ -5,6 +5,7 @@ import { formatQty } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
 import FormModal from "../../components/FormModal";
 import { Angka, DaftarNilai, Isian } from "./daftarBagian";
+import { teksBaku } from "../../utils/decimalInput";
 
 /**
  * PrLineQtyModal (AS-02) — MD/pembelian mengubah qty beli satu baris PR. Qty boleh NAIK
@@ -12,7 +13,7 @@ import { Angka, DaftarNilai, Isian } from "./daftarBagian";
  * sudah terealisasi. PATCH /purchase-requisitions/{id}/lines/{line_no}.
  */
 export default function PrLineQtyModal({ pr, line, onClose, onDone }) {
-  const [qty, setQty] = useState(String(line.quantity ?? ""));
+  const [qty, setQty] = useState(teksBaku(line.quantity ?? ""));
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");

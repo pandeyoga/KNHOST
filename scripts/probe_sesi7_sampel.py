@@ -45,7 +45,8 @@ async def main():
 
     # master harga sampel per induk
     r = await admin.get("/sample-prices"); check("GET /sample-prices → daftar induk", r.status_code == 200 and any(x["template_id"] == prod["template_id"] for x in r.json()), f"{r.status_code}")
-    r = await admin.put(f"/sample-prices/{prod['template_id']}", json={"price_per_unit": 12345})
+    r = await admin.put(f"/sample-prices/{prod['template_id']}", json={
+        "price_per_unit": 12345, "dilihat": {"price_per_unit": next(x["price_per_unit"] for x in r.json() if x["template_id"] == prod["template_id"])}})
     check("PUT /sample-prices → 200", r.status_code == 200, r.text[:100])
     r = await sales.put(f"/sample-prices/{prod['template_id']}", json={"price_per_unit": 1})
     check("sales tidak boleh ubah master harga (403)", r.status_code == 403, str(r.status_code))

@@ -11,6 +11,7 @@ import FormModal from "../../../components/FormModal";
 import KNSelect from "../../../components/KNSelect";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
+import MoneyInput from "../../../components/MoneyInput";
 import { can } from "../../../config/roles";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { moneyPost } from "../../../utils/moneyRequest";
@@ -90,7 +91,7 @@ export default function ReturnClaimModal({ open, claimId, currentUser, onClose, 
     ...(money ? [
       { key: "basis", header: "Dasar harga", render: (l) => BASIS[l.basis] || l.basis || "—" },
       { key: "harga", header: "Harga satuan", align: "right", render: (l) => (edit && !isMasked(l.unit_price)
-        ? <input type="number" min="0" className="field w-32 text-right tabular-nums" aria-label={`Harga satuan ${l.roll_no}`} data-testid={`krp-price-${l.roll_no}`} value={prices[l.roll_id] ?? ""} onChange={(e) => setPrices({ ...prices, [l.roll_id]: e.target.value })} />
+        ? <MoneyInput className="field w-32 text-right tabular-nums" aria-label={`Harga satuan ${l.roll_no}`} testId={`krp-price-${l.roll_no}`} showPreview={false} value={prices[l.roll_id] ?? ""} onChange={(v) => setPrices({ ...prices, [l.roll_id]: v })} />
         : formatCurrency(l.unit_price)) },
       { key: "jumlah", header: "Nilai", align: "right", mobile: "amount", render: (l) => formatCurrency(l.amount) },
     ] : []),
@@ -119,7 +120,7 @@ export default function ReturnClaimModal({ open, claimId, currentUser, onClose, 
           <ResponsiveTable testId="krp-lines" columns={KOLOM} rows={k.lines || []} rowKey="roll_id" rowTestId={(l) => `krp-line-${l.roll_no}`} what="roll" />
           {money && (edit && !isMasked(k.ongkir_amount)
             ? <label className="block"><span className="field-label">Ongkir ditagihkan (Rp)</span>
-              <input type="number" min="0" className="field w-40 text-right tabular-nums" data-testid="krp-ongkir" value={ongkir} onChange={(e) => setOngkir(e.target.value)} /></label>
+              <MoneyInput className="field w-40 text-right tabular-nums" testId="krp-ongkir" showPreview={false} value={ongkir} onChange={(v) => setOngkir(v)} /></label>
             : <p>Ongkir ditagihkan <span className="tabular-nums">{formatCurrency(k.ongkir_amount)}</span></p>)}
           {open_ && canPost && (
             <div className="space-y-2 border-t border-kn-divider pt-3" data-testid="krp-actions">

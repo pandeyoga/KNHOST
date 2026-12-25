@@ -1,6 +1,8 @@
 import KNDatePicker from "@/components/KNDatePicker";
 import apiErrorText from "../../utils/apiError";
-import { useEffect, useState } from "react";
+import { BELUM_BERUBAH } from "../../utils/simpanUsang";
+import useSimpanUsang from "@/hooks/useSimpanUsang";
+import { useState } from "react";
 import LocationFields from "@/components/LocationFields";
 const LOC_KEYS = ["country", "country_code", "province", "province_code", "city", "city_code", "district", "district_code", "postal_code"];
 const pickLoc = (o = {}) => Object.fromEntries(LOC_KEYS.map((k) => [k, o[k] || ""]));
@@ -12,6 +14,8 @@ import FormModal from "../../components/FormModal";
 import FormSection from "../../components/FormSection";
 import { Switch } from "@/components/ui/switch";
 import { formatCurrency } from "../../utils/formatters";
+import { useSaatBuka } from "../../hooks/useSaatBuka";
+import { parseDecimal } from "../../utils/decimalInput";
 
 // Fase 3 · P6 (L-03/L-10) — dulu `Sheet` samping (kaki terbalik, satu dinding isian). Kini FormModal baku
 // (layar penuh 1 kolom di HP, Esc/latar aman) dengan 4 bagian bernomor. Isian & testid TIDAK berubah.
@@ -51,12 +55,19 @@ export const FIELD_RIWAYAT = ["base_salary", "allowances", "entity_id"];
 export function badanKaryawan(form, isEdit) {
   const payload = {
     ...form,
-    base_salary: parseFloat(form.base_salary) || 0,
-    allowances: (form.allowances || []).filter((a) => a.name).map((a) => ({ name: a.name, amount: parseFloat(a.amount) || 0 })),
+    base_salary: parseDecimal(form.base_salary) || 0,
+    allowances: (form.allowances || []).filter((a) => a.name).map((a) => ({ name: a.name, amount: parseDecimal(a.amount) || 0 })),
   };
   if (isEdit) FIELD_RIWAYAT.forEach((k) => { delete payload[k]; });
   return payload;
 }
+
+const isiDari = (e) => ({
+  ...EMPTY, ...Object.fromEntries(Object.entries(e).filter(([, v]) => v !== null)),
+  base_salary: e.base_salary != null ? String(e.base_salary) : "",
+  allowances: Array.isArray(e.allowances) ? e.allowances : [],
+});
+const badanUbah = (form) => badanKaryawan(form, true);
 
 function Section({ number, title, children }) {
   return (
@@ -77,19 +88,16 @@ export function EmployeeFormDrawer({ open, onClose, onSaved, editEmployee, depar
   const petunjuk = (teks) => (tersembunyi ? "Tersembunyi. Isi hanya untuk mengganti" : teks);
   const empTypes = settings?.employment_types || ["tetap", "kontrak", "harian", "borongan"];
 
-  useEffect(() => {
-    if (!open) return;
+  const usang = useSimpanUsang(editEmployee, { isiDari, badan: badanUbah, kunci: open && (editId || "baru"), terapkan: (p) => setForm((f) => ({ ...f, ...p })) });   // P1-C
+
+  useSaatBuka(open && (editId || "baru"), () => {
     if (editEmployee) {
-      setForm({
-        ...EMPTY, ...Object.fromEntries(Object.entries(editEmployee).filter(([, v]) => v !== null)),
-        base_salary: editEmployee.base_salary != null ? String(editEmployee.base_salary) : "",
-        allowances: Array.isArray(editEmployee.allowances) ? editEmployee.allowances : [],
-      });
+      setForm(isiDari(editEmployee));
     } else {
       setForm({ ...EMPTY, entity_id: defaultEntity && defaultEntity !== "all" ? defaultEntity : "" });
     }
     setError("");
-  }, [open, editEmployee]); // eslint-disable-line
+  });
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const deptPositions = positions.filter((p) => p.parent_id === form.department_id);
@@ -97,7 +105,7 @@ export function EmployeeFormDrawer({ open, onClose, onSaved, editEmployee, depar
   const addAllowance = () => set("allowances", [...(form.allowances || []), { name: "", amount: 0 }]);
   const updAllowance = (i, k, v) => {
     const a = [...form.allowances];
-    a[i] = { ...a[i], [k]: k === "amount" ? (parseFloat(v) || 0) : v };
+    a[i] = { ...a[i], [k]: k === "amount" ? (parseDecimal(v) || 0) : v };
     set("allowances", a);
   };
   const delAllowance = (i) => set("allowances", form.allowances.filter((_, idx) => idx !== i));
@@ -105,17 +113,18 @@ export function EmployeeFormDrawer({ open, onClose, onSaved, editEmployee, depar
   async function submit() {
     if (!form.name.trim()) { setError("Nama karyawan wajib diisi."); return; }
     if (toggles.npwp_required && !tersembunyi && !String(form.npwp || "").trim()) { setError("NPWP wajib diisi (sesuai pengaturan HR)."); return; }
-    const payload = badanKaryawan(form, !!editId);
-    setSaving(true);
+    const { isi, dilihat, ada } = usang.susun(form);
+    if (editId && !ada) { setError(BELUM_BERUBAH); return; }
+    setSaving(true); setError(""); usang.lupakan();
     try {
-      if (editId) await axios.patch(`${API}/hr/employees/${editId}`, { data: payload });
-      else await axios.post(`${API}/hr/employees`, payload);
+      if (editId) await axios.patch(`${API}/hr/employees/${editId}`, { data: isi, dilihat });
+      else await axios.post(`${API}/hr/employees`, badanKaryawan(form, false));
       setSaving(false);
       onSaved?.(editId ? "Data karyawan diperbarui." : "Karyawan baru dibuat.");
       onClose?.();
     } catch (e) {
       setSaving(false);
-      setError(apiErrorText(e, "Gagal menyimpan karyawan."));
+      if (!usang.tangkap(e)) setError(apiErrorText(e, "Gagal menyimpan karyawan."));
     }
   }
 
@@ -123,7 +132,7 @@ export function EmployeeFormDrawer({ open, onClose, onSaved, editEmployee, depar
   const entityOptions = [{ value: "", label: "— Entitas default —" }, ...entities.map((e) => ({ value: e.id, label: e.short_name || e.legal_name || e.id }))];
 
   return (
-    <FormModal open={open} onClose={() => onClose?.()} busy={saving} size="lg" icon={UserRound} testId="employee-form-drawer"
+    <FormModal open={open} onClose={() => onClose?.()} busy={saving} size="lg" icon={UserRound} testId="employee-form-drawer" usang={usang}
       title={editId ? `Ubah Karyawan · ${editEmployee?.code || ""}` : "Tambah Karyawan"}
       subtitle="Data pribadi, kepegawaian, pajak & BPJS, serta rekening dan komponen gaji."
       footer={(

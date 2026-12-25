@@ -106,6 +106,13 @@ DOOR_EXPLICIT: Dict[str, str] = {
     "supplier_advance_cutover.py::/api/uang-muka-pemasok/pindah/{usulan_id}/tolak":
         "Menolak usulan pindah saldo uang muka pemasok dengan alasan (izin accounting.manage) — keputusan orang atas "
         "`supplier_advance_cutovers` berstatus `menunggu`.",
+    # P1-E (G-9) — barang gudang tidak sesuai.
+    "inbound_receiving.py::/api/inbound/tasks/{task_id}/resolve-escalation":
+        "Memutus barang datang yang tidak sesuai (izin wms.approve): lanjut, atau jumlahnya disamakan dengan yang datang "
+        "— keputusan orang atas `wms_tasks` berstatus `escalated`; path berakhiran `resolve-escalation`.",
+    "outbound_picking.py::/api/outbound/tasks/{task_id}/resolve-escalation":
+        "Memutus barang diambil yang tidak sesuai (izin wms.approve) — keputusan orang atas `wms_tasks` berstatus "
+        "`escalated`; path berakhiran `resolve-escalation`.",
     # BSK-T10 — Penghapusan BS: pintu berbahasa Indonesia (`putuskan` = setujui/tolak dengan `setuju`).
     "bs.py::/api/bs/penghapusan/{doc_id}/putuskan":
         "Setujui/tolak pengajuan penghapusan barang BS (izin bs.approve; pengaju ≠ pemutus dijaga "
@@ -225,6 +232,9 @@ DOOR_QUEUE: Dict[str, str] = {
     # ber-`invoice_variance_request` menunggu), keputusannya di Order Makloon (tautan baris papan & daftar).
     "makloon_orders.py::/api/makloon-orders/{mko_id}/steps/{seq}/service-invoice/approve": "vendor_bill",
     "makloon_orders.py::/api/makloon-orders/{mko_id}/steps/{seq}/service-invoice/reject": "vendor_bill",
+    # P1-A — tagihan jasa perbaikan di mitra memakai pintu faktur yang sama; menunggunya dihitung baris `vendor_bill`.
+    "repair_orders.py::/api/repair-orders/{ro_id}/service-invoice/approve": "vendor_bill",
+    "repair_orders.py::/api/repair-orders/{ro_id}/service-invoice/reject": "vendor_bill",
     # Tagihan vendor kampanye = `vendor_bills` (`bill_type=campaign_expense`) berstatus `pending_approval` —
     # sudah dihitung baris `vendor_bill`, dan layar Tagihan Supplier memutusnya lewat aturan yang sama (COMM-04).
     "marketing.py::/api/marketing/campaigns/{cid}/vendor-bills/{bill_id}/approve": "vendor_bill",
@@ -261,6 +271,9 @@ DOOR_QUEUE: Dict[str, str] = {
     # BSK-T10 — pengajuan penghapusan barang BS menunggu persetujuan: baris QUEUES `bs_hapus` (layar Stok & ATP › Barang
     # BS › Penghapusan) + jenis `approval_kinds` `bs_penghapusan` + `guard_door` (pintu di `DOOR_EXPLICIT`).
     "bs.py::/api/bs/penghapusan/{doc_id}/putuskan": "bs_hapus",
+    # P1-E (G-9) — barang gudang tidak sesuai: baris QUEUES `wms_escalation` + jenis `approval_kinds` + `guard_door`.
+    "inbound_receiving.py::/api/inbound/tasks/{task_id}/resolve-escalation": "wms_escalation",
+    "outbound_picking.py::/api/outbound/tasks/{task_id}/resolve-escalation": "wms_escalation",
 }
 
 #: pintu yang SENGAJA tak punya antrean — alasannya WAJIB ditulis (dan diperiksa).

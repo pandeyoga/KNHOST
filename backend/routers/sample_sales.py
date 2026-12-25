@@ -6,7 +6,7 @@ dan aksi potong atas tugas outbound bersubtipe `sample_cut`.
 """
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from core_utils import now_iso
@@ -14,6 +14,8 @@ from db import db
 from dependencies import audit, require_permission
 from entity_scope import assert_entity_access, entity_ctx, pastikan_akses, proyeksi_pagar, resolve_scope_ids
 from services import sample_sale_service as svc
+from services import simpan_usang
+from services.kunci_pesanan import kunci_pesanan
 
 router = APIRouter(prefix="/api")
 
@@ -47,13 +49,18 @@ async def list_sample_prices(request: Request) -> List[Dict[str, Any]]:
 
 
 @router.put("/sample-prices/{template_id}")
-async def put_sample_price(template_id: str, payload: SamplePriceIn, request: Request) -> Dict[str, Any]:
+async def put_sample_price(template_id: str, payload: SamplePriceIn, request: Request,
+                           dilihat: Optional[Dict[str, Any]] = Depends(simpan_usang.penanda)) -> Dict[str, Any]:
     actor = await require_permission(request, "product", "update")
     if not await db.product_templates.find_one({"id": template_id}, {"_id": 0, "id": 1}):
         raise HTTPException(status_code=404, detail="Induk produk tidak ditemukan")
     doc = {"template_id": template_id, "price_per_unit": float(payload.price_per_unit),
            "updated_at": now_iso(), "updated_by": actor.get("name", "")}
-    await db.sample_price_master.update_one({"template_id": template_id}, {"$set": doc}, upsert=True)
+    async with kunci_pesanan(f"harga-sample:{template_id}", "menetapkan harga sample", sebutan="Harga sample artikel ini"):   # P1-C
+        lama = await db.sample_price_master.find_one({"template_id": template_id}, {"_id": 0}) or {}
+        await simpan_usang.periksa(lama, {"price_per_unit": doc["price_per_unit"]}, dilihat, uang=("price_per_unit",),
+                                   jejak={"entity_type": "sample_price_master", "entity_id": template_id})
+        await db.sample_price_master.update_one({"template_id": template_id}, {"$set": doc}, upsert=True)
     await audit(actor.get("name", ""), "sample_price_set", "sample_price_master", template_id, doc)
     return doc
 

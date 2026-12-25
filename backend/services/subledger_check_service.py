@@ -41,7 +41,7 @@ BUKU: Dict[str, Tuple[str, str, str, int]] = {
     "piutang": ("Piutang usaha", "penjualan.piutang", "pelanggan", 1),
     "piutang_denda": ("Piutang denda", "penjualan.piutang_denda", "pelanggan", 1),
     "titipan": ("Titipan & uang muka pelanggan", "penjualan.uang_muka_pelanggan", "pelanggan", -1),
-    "saldo_kredit": ("Saldo kredit pelanggan", "retur.store_credit", "pelanggan", -1),
+    "saldo_kredit": ("Saldo pelanggan", "retur.store_credit", "pelanggan", -1),
     "hutang_usaha": ("Hutang usaha", "pembelian.hutang", "pemasok", -1),
     "hutang_biaya": ("Hutang biaya", "hutang.biaya", "pemasok", -1),
     "uang_muka_pemasok": ("Uang muka pemasok", "hutang.uang_muka_pemasok", "pemasok", 1),
@@ -309,7 +309,7 @@ async def _nama_pihak(ids: List[str]) -> Dict[str, str]:
 
 
 # ─── Satu PT ──────────────────────────────────────────────────────────────────────────────────────────────────────────
-PESAN_HANYA_HARI_INI = ("Cek buku pembantu hanya per hari ini: rincian per pihak (denda, titipan, saldo kredit, hutang, "
+PESAN_HANYA_HARI_INI = ("Cek buku pembantu hanya per hari ini: rincian per pihak (denda, titipan, saldo pelanggan, hutang, "
                        "uang muka) hanya tersedia per keadaan sekarang.")
 
 

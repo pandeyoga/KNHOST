@@ -59,6 +59,7 @@ import { listCustomerReports } from "../../orders/payReport/payReportApi";
 import { judulJenisKas } from "../jenisKas";
 import PelangganSelect from "../../crm/picker/PelangganSelect";
 import StatusBadge from "../../../components/StatusBadge";
+import { teksBaku } from "../../../utils/decimalInput";
 
 export const TEKS_PILIH_PT = "Pilih satu PT untuk mencatat pembayaran.";
 export const ALOKASI = [{ key: "auto", label: "Tertua dulu" }, { key: "manual", label: "Atur sendiri" }];
@@ -160,7 +161,7 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
   const [mode, setMode] = useState("auto");
-  const [amount, setAmount] = useState(hintAmount ? String(hintAmount) : "");
+  const [amount, setAmount] = useState(hintAmount ? teksBaku(hintAmount) : "");
   // Uji variasi isian (pelatihan 18 Nov) — kolom Nominal diterima sudah bisa diketik selagi tagihan terbuka dimuat.
   // Dulu isian otomatis (sisa tagihan) sesudah muat MENIMPA ketikan ("50.000" lalu bercampur jadi "832.500"). Kini
   // isian otomatis hanya bila pengguna belum menyentuh kolom itu (`amountTouched`); ketikannya yang dipakai.
@@ -241,7 +242,7 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
         setAlloc({ [pre.order_id]: take });
         setAmount(String(take));
       } else if (hintAmount) {
-        setAmount(String(hintAmount));
+        setAmount(teksBaku(hintAmount));
       } else {
         setAmount(list.some((o) => isMasked(o.outstanding)) ? ""
           : String(list.reduce((s, o) => s + Number(o.outstanding || 0), 0)));

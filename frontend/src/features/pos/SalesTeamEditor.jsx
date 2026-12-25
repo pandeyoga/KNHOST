@@ -3,8 +3,10 @@ import { Plus, Trash2 } from "lucide-react";
 import Button, { IconButton } from "../../components/Button";
 import axios, { API } from "../../services/apiClient";
 import KNSelect from "../../components/KNSelect";
+import DecimalInput from "../../components/DecimalInput";
 import { can } from "../../config/roles";
 import { permsOf } from "../desks/deskPerms";
+import { formatDecimal } from "../../utils/formatters";
 
 /** K-5 — group sales bawaan 2 orang; split dibagi rata otomatis (50-50). G2-B (M31) — batas sebenarnya = pengaturan PT
  *  `sales.group_sales_max_members` dari `GET /api/sales-team/rules`; angka ini hanya cadangan sebelum aturan termuat. */
@@ -43,7 +45,7 @@ export function salesTeamError(team, max = MAX_GROUP_SALES) {
   if (t.some((m) => Number(m.split_pct) <= 0)) return "Setiap anggota harus punya split > 0%.";
   if (t.filter((m) => m.role === "pic").length !== 1) return "Harus ada tepat 1 PIC.";
   const total = Math.round(t.reduce((s, m) => s + Number(m.split_pct || 0), 0) * 100) / 100;
-  if (Math.abs(total - 100) > 0.01) return `Total split harus 100% (saat ini ${total}%).`;
+  if (Math.abs(total - 100) > 0.01) return `Total split harus 100% (saat ini ${formatDecimal(total)}%).`;
   return "";
 }
 
@@ -73,7 +75,7 @@ function TimTerkunci({ members }) {
           {members.map((m, i) => (
             <li key={m.sales_id || i} data-testid={`sales-team-locked-${i}`} className="flex justify-between text-kn-text">
               <span>{m.name || "Sales"}{m.role === "pic" ? " (PIC)" : ""}</span>
-              <span className="tabular-nums text-kn-text-2">{Number(m.split_pct || 0)}%</span>
+              <span className="tabular-nums text-kn-text-2">{formatDecimal(m.split_pct || 0)}%</span>
             </li>
           ))}
         </ul>
@@ -146,8 +148,8 @@ export function SalesTeamEditor({ value = [], onChange, rules: rulesProp }) {
               </div>
               <button type="button" data-testid={`sales-team-pic-${i}`} aria-pressed={m.role === "pic"} onClick={() => update(i, { role: "pic" })}
                 className={`filter-chip ${m.role === "pic" ? "active" : ""}`.trim()} title="Jadikan PIC">{m.role === "pic" ? "PIC" : "Pendamping"}</button>
-              <input type="number" min="0" max="100" aria-label={`Bagian sales ${i + 1} (%)`} data-testid={`sales-team-split-${i}`} value={m.split_pct}
-                onChange={(e) => update(i, { split_pct: Number(e.target.value) })} className="field !w-[72px] text-right tabular-nums" />
+              <DecimalInput min="0" max="100" aria-label={`Bagian sales ${i + 1} (%)`} data-testid={`sales-team-split-${i}`} value={m.split_pct}
+                onChange={(v) => update(i, { split_pct: Number(v) })} className="field !w-[72px] text-right tabular-nums" />
               <span className="text-kn-text-2">%</span>
               <IconButton icon={Trash2} kecil label="Hapus anggota" testId={`sales-team-remove-${i}`} onClick={() => removeMember(i)} />
             </div>
@@ -160,7 +162,7 @@ export function SalesTeamEditor({ value = [], onChange, rules: rulesProp }) {
           <div className="flex items-center justify-between">
             <span className="text-kn-text-2">Total bagian</span>
             <span data-testid="sales-team-total" className={`font-semibold tabular-nums ${err ? "text-kn-danger-text" : "text-kn-success-text"}`}>
-              {Math.round(members.reduce((s, m) => s + Number(m.split_pct || 0), 0) * 100) / 100}%
+              {formatDecimal(Math.round(members.reduce((s, m) => s + Number(m.split_pct || 0), 0) * 100) / 100)}%
             </span>
           </div>
           {err && <p data-testid="sales-team-error" className="text-fs-12 text-kn-danger-text">{err}</p>}

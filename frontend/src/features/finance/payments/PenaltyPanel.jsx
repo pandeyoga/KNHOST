@@ -28,6 +28,7 @@ import {
 import { can } from "../../../config/roles";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { sourceText } from "./penaltyRuleUi";
+import { teksBaku } from "../../../utils/decimalInput";
 
 /** CR-T4 — nota per pelanggan, urut nama (nota tanpa nama pelanggan dikelompokkan terakhir). */
 function groupByCustomer(rows) {
@@ -183,7 +184,7 @@ export default function PenaltyPanel({ rows = [], currentUser, entityId = "", on
                     {(canAdjust || canWaive) && ["draft", "issued", "adjusted"].includes(p.status) && (
                       <>
                         {canAdjust && <button type="button" className="secondary-button btn-sm" data-testid={`penalty-adjust-${p.id}`}
-                          onClick={() => { setErr(""); setDialog({ kind: "adjust", row: p }); setAmount(String(p.amount)); }}>
+                          onClick={() => { setErr(""); setDialog({ kind: "adjust", row: p }); setAmount(teksBaku(p.amount)); }}>
                           <PencilLine size={12} /> Ubah Nominal
                         </button>}
                         {canWaive && <button type="button" className="secondary-button btn-sm" data-testid={`penalty-waive-${p.id}`}

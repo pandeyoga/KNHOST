@@ -4,6 +4,9 @@
  *  · Bilah tab bawah sama di keduanya (`mobileTabs.tabHp`); menekan tab membuka aplikasi HP di tab itu atau layar bersamanya.
  *  · Tombol **Kembali** HP dan panah di kepala = layar SEBELUMNYA (dulu keluar dari aplikasi / kembali ke tab pertama). Tiap
  *    pindah layar menitipkan satu langkah mundur (`riwayatKembali`); pindah tab di dalam aplikasi HP dicatat `MobileShell`.
+ *  · Pindah layar dari layar bersama tetap di layar bersama: `pindah()` dipanggil SATU pintu navigasi (`useAppNavigation.
+ *    handleNavSelect`), bukan oleh tiap tombol. Dulu halaman awal yang berupa layar bersama (Meja Keuangan, Permintaan desain)
+ *    tidak tercatat, jadi ketukan pertamanya mendarat di tab aplikasi HP (P1-E, K-1).
  *  · "Tampilan desktop" (`kn_force_desktop`) = pintu keluar ke susunan komputer, diingat di perangkat.
  */
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -34,7 +37,13 @@ export default function useTampilanHp({ user, rolesVersion, activeView, activeNa
   const tampilApp = hp && !bersama && (Boolean(tabApp) || !(layarBersama || akarBersama));
 
   const keBersama = () => { setBersama(true); setTabApp(""); };
-  const keApp = (tab) => { setBersama(false); setTabApp(tab || tabTerakhir.current || ""); handleNavSelect("home"); };
+  const menujuApp = useRef(false);   // perpindahan ini memang ke aplikasi HP
+  const pindah = () => { if (hp && !tampilApp && !menujuApp.current) keBersama(); };
+  const keApp = (tab) => {
+    menujuApp.current = true;
+    try { handleNavSelect("home"); } finally { menujuApp.current = false; }
+    setBersama(false); setTabApp(tab || tabTerakhir.current || "");
+  };
   // Layar yang punya layar HP sendiri dibuka di aplikasi HP; `opts.lengkap` = sengaja meminta tampilan lengkapnya.
   const bukaLayar = (navId, view, opts = {}) => {
     const milikHp = opts.lengkap ? null : layarHpUntuk(user, view, opts.tab);
@@ -70,14 +79,15 @@ export default function useTampilanHp({ user, rolesVersion, activeView, activeNa
     tabApp: tabApp || undefined,
     // Tab yang sedang tampil dicatat juga di `tabApp`, supaya membuka tab yang dulu dipilih (mis. dari notifikasi) tetap berpindah.
     catatTab: (id) => { tabTerakhir.current = id; if (lalu.current?.app) lalu.current.tab = id; setTabApp((t) => (t ? id : t)); },
-    bukaLayar, keBersama, pilihTab,
+    bukaLayar, keBersama, pindah, pilihTab,
     // Layar yang menjadi tab tidak punya panah kembali (bilah bawah pintunya); layar lain punya.
     kembali: hp && !tabBersama ? kembali : null,
     bukaDariAlamat: (navId, view, tab, opts) => {
       const milikHp = hp ? layarHpUntuk(user, view, tab) : null;
       if (milikHp && (view !== akar || tab)) { keApp(milikHp.id); return; }
       if (hp && view && view !== akar && view !== "tanya-kn") keBersama();
-      handleNavSelect(navId, view, tab, opts);
+      menujuApp.current = view === "tanya-kn";   // Tanya punya tab sendiri di aplikasi HP
+      try { handleNavSelect(navId, view, tab, opts); } finally { menujuApp.current = false; }
     },
     keDesktop: () => { localStorage.setItem("kn_force_desktop", "1"); setForceDesktop(true); },
     keHp: () => { localStorage.removeItem("kn_force_desktop"); setForceDesktop(false); setBersama(false); },

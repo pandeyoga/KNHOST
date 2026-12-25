@@ -47,7 +47,7 @@ export const SARINGAN = [
 /** `preset.bagian` alias lama (MN-T1) → saringan. */
 export const BAGIAN_KE_SARINGAN = { titipan: "uang_muka", saldo: "saldo_kredit" };
 const STATUS_PESANAN = {
-  draft: "Draf", waiting_approval: "Menunggu persetujuan", approved: "Disetujui", confirmed: "Dikonfirmasi",
+  draft: "Draf", waiting_approval: "Menunggu persetujuan", approved: "Disetujui", confirmed: "Terkonfirmasi",
   partially_picked: "Sebagian diambil", picked: "Diambil", partially_shipped: "Dikirim sebagian",
 };
 const JENIS_MUTASI = {

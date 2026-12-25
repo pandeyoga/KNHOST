@@ -6,6 +6,7 @@ import { Kotak } from "../../components/Kotak";
 import KNSelect from "../../components/KNSelect";
 import HelpTip from "../../components/HelpTip";
 import TitikWarna from "../../components/TitikWarna";
+import MoneyInput from "../../components/MoneyInput";
 
 export const DEFAULT_FACETS = {
   categories: [], grades: [], colors: [],
@@ -90,8 +91,8 @@ export function FacetRail({ opts = OPSI_KOSONG, facets, setFacets, selectedEntit
         <div>
           <span className="field-label">Rentang harga (Rp)</span>
           <div className="grid grid-cols-2 gap-2">
-            <input data-testid="facet-price-min" aria-label="Harga paling rendah" type="number" min="0" className="field" placeholder="Dari" value={facets.priceMin} onChange={(e) => setFacets((f) => ({ ...f, priceMin: e.target.value }))} />
-            <input data-testid="facet-price-max" aria-label="Harga paling tinggi" type="number" min="0" className="field" placeholder="Sampai" value={facets.priceMax} onChange={(e) => setFacets((f) => ({ ...f, priceMax: e.target.value }))} />
+            <MoneyInput testId="facet-price-min" showPreview={false} aria-label="Harga paling rendah" className="field" placeholder="Dari" value={facets.priceMin} onChange={(v) => setFacets((f) => ({ ...f, priceMin: v }))} />
+            <MoneyInput testId="facet-price-max" showPreview={false} aria-label="Harga paling tinggi" className="field" placeholder="Sampai" value={facets.priceMax} onChange={(v) => setFacets((f) => ({ ...f, priceMax: v }))} />
           </div>
         </div>
 
@@ -149,9 +150,9 @@ function AllFiltersModal({ open, onClose, facets, setFacets, opts, toggle, activ
       <div className="space-y-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <label className="block"><span className="field-label">Harga dari (Rp)</span>
-            <input data-testid="facet-modal-price-min" type="number" min="0" className="field" value={facets.priceMin} onChange={(e) => setFacets((f) => ({ ...f, priceMin: e.target.value }))} /></label>
+            <MoneyInput testId="facet-modal-price-min" showPreview={false} className="field" value={facets.priceMin} onChange={(v) => setFacets((f) => ({ ...f, priceMin: v }))} /></label>
           <label className="block"><span className="field-label">Harga sampai (Rp)</span>
-            <input data-testid="facet-modal-price-max" type="number" min="0" className="field" value={facets.priceMax} onChange={(e) => setFacets((f) => ({ ...f, priceMax: e.target.value }))} /></label>
+            <MoneyInput testId="facet-modal-price-max" showPreview={false} className="field" value={facets.priceMax} onChange={(v) => setFacets((f) => ({ ...f, priceMax: v }))} /></label>
           <label className="block"><span className="field-label">Ketersediaan</span>
             <KNSelect data-testid="facet-modal-availability" className="field" value={facets.availability} onValueChange={(v) => setFacets((f) => ({ ...f, availability: v }))} options={AVAIL_OPTIONS} /></label>
         </div>

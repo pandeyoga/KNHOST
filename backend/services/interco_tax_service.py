@@ -95,6 +95,13 @@ def _net_amounts(seller: Dict[str, Any]) -> Dict[str, float]:
             "total": round(max(dpp, 0.0) + max(ppn, 0.0), 2)}
 
 
+def _perlu_pengganti(out: Optional[Dict[str, Any]], seller: Dict[str, Any]) -> bool:
+    """Faktur yang berlaku tidak lagi sama dengan nilai bersih transaksinya."""
+    net = _net_amounts(seller)
+    return bool(out and (abs(float(out.get("dpp") or 0) - _faktur_dpp(seller, net["dpp"])) > EPS
+                         or abs(float(out.get("ppn_amount") or 0) - net["ppn"]) > EPS))
+
+
 def _items_for_faktur(seller: Dict[str, Any]) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     for it in seller.get("items", []):
@@ -151,9 +158,7 @@ async def state(pair_id: str) -> Dict[str, Any]:
         reason = ("Seluruh nilai transaksi sudah diretur — tidak ada DPP yang tersisa "
                   "untuk difakturkan.")
 
-    needs_replacement = bool(
-        out and (abs(float(out.get("dpp") or 0) - _faktur_dpp(seller, net["dpp"])) > EPS
-                 or abs(float(out.get("ppn_amount") or 0) - net["ppn"]) > EPS))
+    needs_replacement = _perlu_pengganti(out, seller)
 
     return {
         "pair_id": pair_id,
@@ -477,6 +482,19 @@ async def cancel(pair_id: str, reason: str, actor: str = "") -> Dict[str, Any]:
 # ═══════════════════════════════════════════════════════════════════════════
 # RETUR → tandai faktur perlu pengganti (tidak diedit diam-diam)
 # ═══════════════════════════════════════════════════════════════════════════
+async def segarkan_perlu_pengganti(pair_id: str, note: str = "") -> None:
+    """P1-A — tanda "perlu pengganti" mengikuti nilainya: dipasang saat retur mengubah nilai bersihnya, dan hilang lagi bila
+    returnya dibatalkan sebelum faktur penggantinya terbit."""
+    seller, _ = await ics._pair_docs(pair_id)
+    out = await _active_out(pair_id)
+    if _perlu_pengganti(out, seller):
+        await flag_needs_replacement(pair_id, note)
+    elif out and out.get("needs_replacement"):
+        await db[COLL_OUT].update_one({"id": out["id"]}, {"$set": {"needs_replacement": False, "needs_replacement_note": "", "updated_at": now_iso()}})
+        await db[ics.COLL_ICT].update_many({"pair_id": pair_id, "tax_faktur_status": "needs_replacement"},
+                                           {"$set": {"tax_faktur_status": "issued", "updated_at": now_iso()}})
+
+
 async def flag_needs_replacement(pair_id: str, note: str = "") -> None:
     out = await _active_out(pair_id)
     if not out:

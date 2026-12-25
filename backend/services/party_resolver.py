@@ -314,6 +314,7 @@ _LEWAT_DOKUMEN_PEMASOK: Dict[str, Tuple[str, str, str, str]] = {
     # = mitra di tagihan itu.
     "subcon_invoice_variance": ("vendor_bills", DOC_TAGIHAN, "vendor_bill", "bill_number"),
     "repair_order": ("repair_orders", DOC_TAGIHAN, "", "number"),
+    "repair_order_reklas": ("repair_orders", DOC_TAGIHAN, "", "number"),   # P1-A
 }
 #: G6-D T2 — jurnal makloon ber-`source_id` = `{SPK}:{langkah}[:bagian]`: pihak = mitra langkah itu.
 _LEWAT_LANGKAH_MAKLOON = {"makloon_claim": DOC_PENYESUAIAN, "makloon_material_loss": DOC_PENYESUAIAN}
@@ -527,7 +528,7 @@ KLASIFIKASI: Dict[str, str] = {
     "vendor_bill": "pemasok", "contra_bon_deduction": "pemasok", "purchase_return": "pemasok",
     "ap_variance_writeoff": "pemasok", "uang_muka_pemakaian": "pemasok", "subcon_service": "pemasok",
     "subcon_service_invoice": "pemasok", "makloon_claim": "pemasok", "makloon_material_loss": "pemasok",
-    "repair_order": "pemasok", "subcon_invoice_variance": "pemasok",
+    "repair_order": "pemasok", "repair_order_reklas": "pemasok", "subcon_invoice_variance": "pemasok",
     # karyawan (akun opsional)
     "petty_cash_settlement": "karyawan", "reimbursement_claim": "karyawan",
     # kas & kasus: pihak menurut dokumen kas / kasus

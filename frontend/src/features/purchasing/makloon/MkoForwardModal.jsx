@@ -5,6 +5,8 @@ import { useState } from "react";
 import { Plus, Send, Trash2 } from "lucide-react";
 import FormModal from "../../../components/FormModal";
 import axios, { API } from "../../../services/apiClient";
+import DecimalInput from "../../../components/DecimalInput";
+import { parseDecimal } from "../../../utils/decimalInput";
 
 export default function MkoForwardModal({ mkoId, step, next, onClose, onDone }) {
   const [qty, setQty] = useState("");
@@ -13,17 +15,17 @@ export default function MkoForwardModal({ mkoId, step, next, onClose, onDone }) 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const unit = step.output_unit || step.input_unit || "";
-  const sum = rolls.reduce((a, r) => a + (parseFloat(r.length) || 0), 0);
+  const sum = rolls.reduce((a, r) => a + (parseDecimal(r.length) || 0), 0);
   const submit = async () => {
     setErr("");
-    const q = parseFloat(qty);
+    const q = parseDecimal(qty);
     if (!(q > 0)) { setErr("Isi jumlah kain yang diteruskan."); return; }
     if (rolls.length && Math.abs(sum - q) > 0.5) { setErr(`Total panjang roll (${sum}) belum sama dengan jumlah (${q}).`); return; }
     setBusy(true);
     try {
       await axios.post(`${API}/makloon-orders/${mkoId}/steps/${step.seq}/forward`, {
         actual_output_qty: q, note,
-        rolls: rolls.filter((r) => parseFloat(r.length) > 0).map((r) => ({ length: parseFloat(r.length), lot: r.lot || "", grade: r.grade || "A" })),
+        rolls: rolls.filter((r) => parseDecimal(r.length) > 0).map((r) => ({ length: parseDecimal(r.length), lot: r.lot || "", grade: r.grade || "A" })),
       });
       onDone?.();
     } catch (e) {
@@ -38,14 +40,14 @@ export default function MkoForwardModal({ mkoId, step, next, onClose, onDone }) 
       onSubmit={submit} submitLabel="Teruskan" submitTestId="mko-forward-confirm">
       <div className="grid gap-3">
         <label className="text-fs-12 font-semibold">Jumlah diteruskan ({unit}) *
-          <input className="field mt-1" data-testid="mko-forward-qty" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} placeholder="mis. 190" />
+          <DecimalInput className="field mt-1" data-testid="mko-forward-qty" value={qty} onChange={setQty} placeholder="mis. 190" />
         </label>
         <div>
           <p className="text-fs-12 font-semibold">Rincian roll dari surat jalan mitra (boleh kosong bila mitra hanya melapor jumlah)</p>
           {rolls.map((r, i) => (
             <div key={i} className="mt-1 grid grid-cols-[1fr_1fr_auto] gap-2">
-              <input className="field" data-testid={`mko-forward-len-${i}`} inputMode="decimal" placeholder={`Panjang (${unit})`} value={r.length}
-                onChange={(e) => setRolls(rolls.map((x, j) => (j === i ? { ...x, length: e.target.value } : x)))} />
+              <DecimalInput className="field" data-testid={`mko-forward-len-${i}`} placeholder={`Panjang (${unit})`} value={r.length}
+                onChange={(v) => setRolls(rolls.map((x, j) => (j === i ? { ...x, length: v } : x)))} />
               <input className="field" data-testid={`mko-forward-lot-${i}`} placeholder="Lot (boleh kosong)" value={r.lot}
                 onChange={(e) => setRolls(rolls.map((x, j) => (j === i ? { ...x, lot: e.target.value } : x)))} />
               <button type="button" className="secondary-button" aria-label="Hapus roll" onClick={() => setRolls(rolls.filter((_, j) => j !== i))}><Trash2 size={13} /></button>

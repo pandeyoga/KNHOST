@@ -10,13 +10,13 @@ memakai SATU kode bersama; mengisi/mengubah kode di satu salinan → semua salin
 yang diubah dari layar ini (identitas dari Profil PT).
 """
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pymongo import ReturnDocument
 from db import db
 from dependencies import require_permission, audit
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID
 from entity_scope import entity_ctx, resolve_list_scope_inherit, assert_entity_access
-from services import master_status, nama_pemasok
+from services import master_status, nama_pemasok, simpan_usang
 from services import owner_scope   # G1-E — satu pengambil dokumen lewat id (PT + pemilik)
 from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope
 from schemas import SupplierCreate, SupplierPriceListCreate, GenericPatch
@@ -225,7 +225,8 @@ async def get_supplier(supplier_id: str, request: Request) -> Dict[str, Any]:
 
 
 @router.patch("/suppliers/{supplier_id}")
-async def update_supplier(supplier_id: str, payload: GenericPatch, request: Request) -> Dict[str, Any]:
+async def update_supplier(supplier_id: str, payload: GenericPatch, request: Request,
+                          dilihat: Optional[Dict[str, Any]] = Depends(simpan_usang.penanda)) -> Dict[str, Any]:
     """Update field supplier (whitelist)."""
     actor = await require_permission(request, "supplier", "update")
     sup = await db.suppliers.find_one({"id": supplier_id}, {"_id": 0})
@@ -236,6 +237,11 @@ async def update_supplier(supplier_id: str, payload: GenericPatch, request: Requ
                "goods_type", "payment_term_code", "lead_time_days", "entity_id", "notes", "status",
                "origin_type", "country", "return_policy", "bank", "label_pattern", "kode_singkat", *LOCATION_KEYS}
     updates = {k: v for k, v in (payload.data or {}).items() if k in allowed}
+    if not updates:
+        raise HTTPException(status_code=400, detail="Tidak ada field valid untuk diupdate")
+    updates = await simpan_usang.periksa(sup, updates, dilihat, uang=("bank", "payment_term_code"))   # P1-C (D2)
+    if not updates:   # semua isian yang dikirim tidak diubah penyimpannya
+        return safe_doc(sup)
     await master_status.periksa("suppliers", updates, supplier_id)
     if "name" in updates:
         updates["name"] = nama_usaha(str(updates["name"] or ""))
@@ -260,10 +266,7 @@ async def update_supplier(supplier_id: str, payload: GenericPatch, request: Requ
         updates["label_pattern"] = _normalize_label_pattern(
             updates["label_pattern"] if isinstance(updates["label_pattern"], dict) else None)
     if any(k in updates for k in LOCATION_KEYS):
-        _ex = await db.suppliers.find_one({"id": supplier_id}, {"_id": 0, **{k: 1 for k in LOCATION_KEYS}}) or {}
-        updates.update(normalize_location({**{k: _ex.get(k, "") for k in LOCATION_KEYS}, **{k: v for k, v in updates.items() if k in LOCATION_KEYS}}))
-    if not updates:
-        raise HTTPException(status_code=400, detail="Tidak ada field valid untuk diupdate")
+        updates.update(normalize_location({**{k: sup.get(k, "") for k in LOCATION_KEYS}, **{k: v for k, v in updates.items() if k in LOCATION_KEYS}}))
     from services import vendor_kind as _vk
     if _vk.non_produk(sup) and "entity_id" in updates and updates["entity_id"] != "all":   # G4-C R1 (T2b), F4
         raise HTTPException(status_code=409, detail=("Pemasok non-produk dipakai semua PT (tagihannya per PT), jadi PT-nya "
@@ -308,10 +311,7 @@ async def update_supplier(supplier_id: str, payload: GenericPatch, request: Requ
     prep = await _kode.siapkan_kode_pemasok(sup, kode_baru) if kode_baru is not None else None
     updates["updated_at"] = now_iso()
     try:
-        updated = await db.suppliers.find_one_and_update(
-            {"id": supplier_id}, {"$set": updates},
-            projection={"_id": 0}, return_document=ReturnDocument.AFTER,
-        )
+        updated = await simpan_usang.tulis_isian("suppliers", sup, updates)
     except Exception:
         await _kode.batalkan_kode_pemasok(prep, kode_baru or "")
         raise
@@ -419,8 +419,8 @@ async def create_supplier_price(supplier_id: str, payload: SupplierPriceListCrea
 
 
 @router.patch("/supplier-price-list/{entry_id}")
-async def update_supplier_price(entry_id: str, payload: GenericPatch,
-                                request: Request) -> Dict[str, Any]:
+async def update_supplier_price(entry_id: str, payload: GenericPatch, request: Request,
+                                dilihat: Optional[Dict[str, Any]] = Depends(simpan_usang.penanda)) -> Dict[str, Any]:
     """Update entri price-list (whitelist field)."""
     actor = await require_permission(request, "supplier", "update")
     entry = await owner_scope.ambil_dokumen(request, "supplier_price_lists", entry_id,
@@ -428,9 +428,13 @@ async def update_supplier_price(entry_id: str, payload: GenericPatch,
     allowed = {"price", "unit", "min_qty", "lead_time_days", "valid_from",
                "valid_until", "currency", "notes", "status"}
     updates = {k: v for k, v in (payload.data or {}).items() if k in allowed}
-    await master_status.periksa("supplier_price_lists", updates, entry_id)
     if not updates:
         raise HTTPException(status_code=400, detail="Tidak ada field valid untuk diupdate")
+    jejak = {"entity_id": entry.get("supplier_id", ""), "after.entry_id": entry_id}
+    updates = await simpan_usang.periksa(entry, updates, dilihat, uang=("price",), jejak=jejak)   # P1-C
+    if not updates:
+        return safe_doc(entry)
+    await master_status.periksa("supplier_price_lists", updates, entry_id)
     if "price" in updates:
         updates["price"] = round(float(updates["price"] or 0), 2)
     if "min_qty" in updates:
@@ -441,9 +445,7 @@ async def update_supplier_price(entry_id: str, payload: GenericPatch,
         except (ValueError, TypeError):
             updates["lead_time_days"] = 0
     updates["updated_at"] = now_iso()
-    updated = await db.supplier_price_lists.find_one_and_update(
-        {"id": entry_id}, {"$set": updates},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    updated = await simpan_usang.tulis_isian("supplier_price_lists", entry, updates, jejak=jejak)
     await audit(actor["name"], "supplier_price_updated", "supplier",
                 entry.get("supplier_id", ""), {"entry_id": entry_id, **updates})
     return safe_doc(updated)

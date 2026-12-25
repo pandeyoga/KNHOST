@@ -173,7 +173,9 @@ async def rancang(order_id: str, warehouse_id: str, *, rencana_id: str = "", per
 
 # ── menerbitkan ─────────────────────────────────────────────────────────────────────────────────────────────────────
 async def terbitkan(order_id: str, warehouse_id: str, actor: Dict[str, Any], *, rencana_id: str = "", perjalanan_id: str = "",
-                    muat: Optional[Dict[str, List[str]]] = None) -> Dict[str, Any]:
+                    muat: Optional[Dict[str, List[str]]] = None, cek_muat: bool = False) -> Dict[str, Any]:
+    """`cek_muat` (P1-B, wajib bagi pemanggil dari layar) — label, cek muat, dan izin dinilai lagi di dalam kunci pesanan, jadi roll
+    yang diambil sesudah pemeriksaan pertama tidak ikut terbawa tanpa dicek."""
     from services import niat as _niat
     from services.shipment_service import TUNGGU_KIRIM   # G6-B — dua gudang satu pesanan: yang kedua menunggu gilirannya
     async with kunci_pesanan(order_id, "menerbitkan surat jalan", tunggu=TUNGGU_KIRIM):
@@ -182,8 +184,12 @@ async def terbitkan(order_id: str, warehouse_id: str, actor: Dict[str, Any], *, 
                                                   "gl_status": {"$in": list(BERJALAN)}}, {"_id": 0, "id": 1})
         if terhenti:
             return await _niat.lanjutkan(terhenti["id"], actor, paksa=True)
-        from services.roll_ditolak_pesanan import periksa_kirim   # G3-C — sebelum nomor surat jalan pertama dipakai
-        await periksa_kirim(order_id, warehouse_id)
+        from services import loading_check_service as lcs
+        if cek_muat:
+            await lcs.pastikan_muat(order_id, warehouse_id, rencana_id)
+        else:      # G3-C — roll yang ditahan tetap diperiksa sebelum nomor surat jalan pertama dipakai
+            from services.roll_ditolak_pesanan import periksa_kirim
+            await periksa_kirim(order_id, warehouse_id, [r["id"] for r in await lcs.roll_siap(order_id, warehouse_id, rencana_id) if r["pasti"]])
         r = await rancang(order_id, warehouse_id, rencana_id=rencana_id, perjalanan_id=perjalanan_id, muat=muat)
         if not r["kelompok"]:
             raise rk.galat("TIDAK_ADA_MUATAN", "Tidak ada roll yang bisa dimuat ke armada yang dipilih. Periksa jumlah di perjalanannya.")

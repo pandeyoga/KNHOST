@@ -8,7 +8,7 @@ import Button, { IconButton } from "../../../components/Button";
 import EmptyState from "../../../components/EmptyState";
 import ErrorNotice from "../../../components/ErrorNotice";
 import MetricRow from "../../../components/MetricRow";
-import { formatCurrency } from "../../../utils/formatters";
+import { formatCurrency, formatDecimal } from "../../../utils/formatters";
 import { getStage, stageMeta } from "../../../utils/soStatus";
 import KeepPendingPanel from "../../sales_admin/KeepPendingPanel";
 import { can, dataScopeOf } from "../../../config/roles";
@@ -121,14 +121,14 @@ export default function MobileSalesHome({ token, user, onNewOrder, onOpenTab, on
   const adaPapan = (b) => boardsUnreadable || Number(b.count) > 0 || (b.rows || []).length > 0;   // papan kosong tidak memakan layar
   const angka = [
     { label: "Pesanan bulan ini, termasuk PPN", value: isi(formatCurrency(kpi.total_sales)), hint: isi(`${kpi.orders_count || 0} pesanan`) },
-    { label: "Tertagih", value: isi(formatCurrency(kpi.total_collected)), hint: isi(`${Math.round((kpi.collection_rate || 0) * 1000) / 10}% tertagih`) },
+    { label: "Tertagih", value: isi(formatCurrency(kpi.total_collected)), hint: isi(`${formatDecimal(Math.round((kpi.collection_rate || 0) * 1000) / 10)}% tertagih`) },
     { label: "Belum Lunas", value: isi(formatCurrency(kpi.ar_outstanding)), hint: isi(`Tercatat ${formatCurrency(kpi.ar_ledger || 0)} · belum dikirim ${formatCurrency(kpi.exposure || 0)}`) },
     { label: "Lewat Jatuh Tempo", value: isi(formatCurrency(kpi.overdue_amount)), hint: "Lewat 1 hari atau lebih", tone: data && Number(kpi.overdue_amount) > 0 ? "var(--kn-danger-text)" : undefined },
   ].map((x) => ({ ...x, testId: kpiId(x.label) }));
   const rincian = [
     !tanpaMesin && ["Komisi MTD", "Komisi bulan ini", isi(formatCurrency(comm.mtd_accrual)), "Yang sudah terbentuk"],
     !tanpaMesin && ["Proyeksi", "Perkiraan akhir bulan", isi(formatCurrency(comm.projection_month_end)), ""],
-    !tanpaMesin && ["Capaian Target", "Capaian target penagihan", isi(`${target.achievement_pct || 0}%`), isi(`Tertagih ${formatCurrency(kpi.total_collected)} dari ${formatCurrency(target.amount)}`)],
+    !tanpaMesin && ["Capaian Target", "Capaian target penagihan", isi(`${formatDecimal(target.achievement_pct || 0)}%`), isi(`Tertagih ${formatCurrency(kpi.total_collected)} dari ${formatCurrency(target.amount)}`)],
     ["Pelanggan Saya", "Pelanggan saya", isi(kpi.customers_count || 0), isi(`${kpi.new_customers || 0} baru bulan ini`)],
   ].filter(Boolean);
 

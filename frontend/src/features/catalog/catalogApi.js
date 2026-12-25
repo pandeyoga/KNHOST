@@ -7,7 +7,7 @@ export const catalogApi = {
   save: (id, data) => (id ? axios.patch(`${API}/product-templates/${id}`, data) : axios.post(`${API}/product-templates`, data)).then(r => r.data),
   generate: (id, data) => axios.post(`${API}/product-templates/${id}/generate-variants`, data).then(r => r.data),
   archive: id => axios.delete(`${API}/product-templates/${id}`).then(r => r.data),
-  product: (id, data) => (id ? axios.patch(`${API}/products/${id}`, { data }) : axios.post(`${API}/products`, data)).then(r => r.data),
+  product: (id, data, dilihat) => (id ? axios.patch(`${API}/products/${id}`, { data, dilihat }) : axios.post(`${API}/products`, data)).then(r => r.data),
   media: id => axios.get(`${API}/products/${id}/media`).then(r => r.data),
   upload: (id, file, kind) => { const fd = new FormData(); fd.append("file", file); fd.append("kind", kind); return axios.post(`${API}/products/${id}/media`, fd).then(r => r.data); },
   mediaPatch: (id, mid, data) => axios.patch(`${API}/products/${id}/media/${mid}`, data).then(r => r.data),

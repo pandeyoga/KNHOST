@@ -18,6 +18,7 @@ import TokoPicker from "../crm/picker/TokoPicker";
 import PilihAlamatKirim from "../crm/alamat/PilihAlamatKirim";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { BarangEditor, blankItem, Isian, itemProblems, susunBarang, WarnaMotifEditor } from "./SpecialOrderItemsEditor";
+import { lepasWarnaMilikLain } from "./WarnaDiminta";
 
 const MOTIF_SIAP = ["approved", "final_submitted", "active"];
 const kosong = () => ({ pelanggan: null, items: [blankItem()], dibutuhkan: "", alamat: "", arahan: "", catatan: "" });
@@ -75,8 +76,8 @@ export default function CreateSpecialOrderForm({ onCreated, onCancel }) {
   };
   const motifPelanggan = artworks.filter((d) => d.ownership !== "customer" || d.owner_customer_id === f.pelanggan?.id);
   const pilihPelanggan = (row) => setF((p) => ({ ...p, pelanggan: row, alamat: "",
-    // motif milik pelanggan sebelumnya tidak boleh terbawa
-    items: p.items.map((it) => (artworks.some((d) => d.id === it.source_design_id && d.ownership === "customer" && d.owner_customer_id !== row?.id) ? { ...it, source_design_id: "" } : it)) }));
+    // motif dan warna milik pelanggan sebelumnya tidak boleh terbawa
+    items: p.items.map((it) => ({ ...it, warna: lepasWarnaMilikLain(it.warna, row?.id || "") })).map((it) => (artworks.some((d) => d.id === it.source_design_id && d.ownership === "customer" && d.owner_customer_id !== row?.id) ? { ...it, source_design_id: "" } : it)) }));
 
   const kurang = [...(f.pelanggan ? [] : ["pelanggan"]), ...f.items.flatMap((it, i) => itemProblems(it, i, (foto[it.key] || []).filter((x) => x.type?.startsWith("image/")).length)),
     ...(f.dibutuhkan ? [] : ["tanggal dibutuhkan"])];
@@ -123,7 +124,7 @@ export default function CreateSpecialOrderForm({ onCreated, onCancel }) {
           <BarangEditor items={f.items} onChange={(v) => isi("items", v)} templates={templates} unitOptionsFor={satuanUntuk} />
         </Bagian>
         <Bagian judul="Warna & motif">
-          <WarnaMotifEditor items={f.items} onChange={(v) => isi("items", v)} artworks={motifPelanggan} foto={foto}
+          <WarnaMotifEditor customerId={f.pelanggan?.id || ""} items={f.items} onChange={(v) => isi("items", v)} artworks={motifPelanggan} foto={foto}
             onFoto={(k, berkas) => setFoto((p) => ({ ...p, [k]: berkas }))} />
         </Bagian>
         <Bagian judul="Kebutuhan">

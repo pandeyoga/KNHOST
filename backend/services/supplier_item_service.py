@@ -19,10 +19,12 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from core_utils import new_id, now_iso, parse_decimal, safe_doc
 from db import db
+from services import simpan_usang
 
 try:  # opsional — impor XLSX
     import openpyxl
@@ -283,10 +285,11 @@ async def get_item(sid: str) -> Optional[Dict[str, Any]]:
     return safe_doc(await db[COLL].find_one({"id": sid}, {"_id": 0}))
 
 
-async def patch_item(sid: str, payload: Dict[str, Any], actor: str = "") -> Dict[str, Any]:
+async def patch_item(sid: str, payload: Dict[str, Any], actor: str = "", dilihat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     cur = await db[COLL].find_one({"id": sid}, {"_id": 0})
     if not cur:
         raise SupplierItemError("Barang supplier tidak ditemukan.")
+    payload = await simpan_usang.periksa(cur, payload, dilihat, uang=("last_price",))   # P1-C
     upd: Dict[str, Any] = {}
     if payload.get("supplier_sku") not in (None, ""):
         new_sku = str(payload["supplier_sku"]).strip()
@@ -331,8 +334,7 @@ async def patch_item(sid: str, payload: Dict[str, Any], actor: str = "") -> Dict
         upd.update(_review_fields(await color_review(cur["supplier_id"], merged.get("supplier_color_code", ""),
                                                      merged.get("internal_color_code", ""), prod, exclude_id=sid)))
     upd.update({"updated_at": now_iso(), "updated_by": actor})
-    await db[COLL].update_one({"id": sid}, {"$set": upd})
-    return safe_doc(await db[COLL].find_one({"id": sid}, {"_id": 0}))
+    return safe_doc(await simpan_usang.tulis_isian(COLL, cur, upd))
 
 
 async def delete_item(sid: str) -> Dict[str, Any]:
@@ -536,6 +538,8 @@ def _angka_impor(row: Dict[str, str], currency: str) -> Dict[str, Any]:
     from services.csv_money import RupiahMeragukan
     out: Dict[str, Any] = {}
     if (t := impor.isian(row, "conv_factor")):
+        if re.fullmatch(r"[1-9]\d{0,2}\.\d{3}", t):   # P1-D — faktor salah 1.000 kali = stok salah; di berkas tidak ada yang melihatnya
+            raise ValueError(f"Faktor konversi '{t}' bisa berarti ribuan atau pecahan. Tulis pecahan dengan koma, contoh 1,094.")
         try:
             out["conv_factor"] = parse_decimal(t, 6)
         except ValueError:

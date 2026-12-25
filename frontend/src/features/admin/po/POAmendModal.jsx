@@ -1,5 +1,5 @@
 import KNDatePicker from "@/components/KNDatePicker";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import MoneyInput from "@/components/MoneyInput";
 import Button from "../../../components/Button";
 import FormModal from "../../../components/FormModal";
@@ -8,6 +8,7 @@ import { Angka, Bagian, DaftarNilai, Isian } from "../../purchasing/daftarBagian
 import { formatCurrency, isMasked } from "../../../utils/formatters";
 import { angkaKirim } from "../../../utils/isianTertutup";
 import { computeOrderPreview } from "../../../utils/pricing";
+import { gabungRevisi, isianRevisi, pakaiTerbaru } from "./gabungRevisi";
 import SiteSelect from "../../../components/SiteSelect";
 import KNSelect from "../../../components/KNSelect";
 import { milikPesananKhusus, SEBAB } from "../../../components/PerkiraanSelesai";   // G6-A
@@ -17,6 +18,8 @@ import { useBarangDikenal } from "../../../hooks/useKatalog";
 import { unitOptions } from "../../../utils/uom";
 import axios, { API } from "../../../services/apiClient";                  // FASE U — satuan dari master
 import useUomConversions from "../../../hooks/useUomConversions";  // FASE U — memuat katalog
+import { useSaatBuka } from "../../../hooks/useSaatBuka";
+import { parseDecimal } from "../../../utils/decimalInput";
 
 /**
  * POAmendModal — Phase 7.2: form revisi / amandemen Purchase Order.
@@ -29,6 +32,8 @@ import useUomConversions from "../../../hooks/useUomConversions";  // FASE U —
  *  - 5.a: alasan WAJIB.
  *
  * Props: po, warehouses, suppliers, onSubmit(payload), onClose, submitting
+ * P1-C (D1) — `usang` = penolakan server karena PO sudah direvisi orang lain sejak formulir dibuka; pemanggilnya lalu memberi `po`
+ * terbaru, dan formulir menggabungnya tanpa menghilangkan ketikan (`gabungRevisi`).
  */
 function unitOptionsFor(product, currentUnit) {
   // FASE U — satuan dari MASTER (`utils/uom.unitOptions` sudah menggabungkan master
@@ -46,7 +51,7 @@ const fq = (n) => Number(n || 0).toLocaleString("id-ID", { maximumFractionDigits
 
 export default function POAmendModal({
   po, warehouses = [], suppliers = [],
-  onSubmit, onClose, submitting = false, error = "", alasan = null,
+  onSubmit, onClose, submitting = false, error = "", alasan = null, usang = null,
 }) {
   const hasReceipt = (po.items || []).some((it) => Number(it.received_qty || 0) > 0);
   const activeSuppliers = suppliers.filter((s) => s.status !== "inactive");
@@ -55,26 +60,40 @@ export default function POAmendModal({
   useUomConversions();
 
   const [reason, setReason] = useState("");
-  const [supplierId, setSupplierId] = useState(po.supplier_id || "");
-  const [supplierName, setSupplierName] = useState(po.supplier_name || "");
-  const [supplierContact, setSupplierContact] = useState(po.supplier_contact || "");
-  const [siteId, setSiteId] = useState(po.ship_to_site_id || "");
-  const [eta, setEta] = useState(String(po.expected_delivery_date || "").slice(0, 10));
+  const [awal] = useState(() => isianRevisi(po));
+  const [supplierId, setSupplierId] = useState(awal.supplierId);
+  const [supplierName, setSupplierName] = useState(awal.supplierName);
+  const [supplierContact, setSupplierContact] = useState(awal.supplierContact);
+  const [siteId, setSiteId] = useState(awal.siteId);
+  const [eta, setEta] = useState(awal.eta);
   const [sebab, setSebab] = useState("");
   const etaLama = String(po.perkiraan_selesai || po.expected_delivery_date || "").slice(0, 10);
   // Sales pesanan khusus membaca sebab umum ini; alasan revisi di atas (bisa memuat harga atau nama pemasok) tidak sampai ke sales.
   const perluSebab = milikPesananKhusus(po) && Boolean(eta && etaLama && eta > etaLama);
-  const [notes, setNotes] = useState(po.notes || "");
-  const [orderDisc, setOrderDisc] = useState(isMasked(po.order_discount_percent) ? 0 : Number(po.order_discount_percent || 0));
-  const [taxMode, setTaxMode] = useState(po.tax_mode || "");
-  const [items, setItems] = useState(() => (po.items || []).map((it) => ({
-    product_id: it.product_id, sku: it.sku, product_name: it.product_name,
-    quantity: Number(it.quantity || 0), unit: it.unit || "meter",
-    price: isMasked(it.price) ? it.price : Number(it.price || 0), discount_percent: isMasked(it.discount_percent) ? it.discount_percent : Number(it.discount_percent || 0),
-    received_qty: Number(it.received_qty || 0),
-  })));
+  const [notes, setNotes] = useState(awal.notes);
+  const [orderDisc, setOrderDisc] = useState(awal.orderDisc);
+  const [taxMode, setTaxMode] = useState(awal.taxMode);
+  const [items, setItems] = useState(awal.items);
   const [newItem, setNewItem] = useState({ product_id: "", quantity: 0, unit: "meter", price: 0, discount_percent: 0 });
   const [localErr, setLocalErr] = useState("");
+  const [bentrok, setBentrok] = useState(null);
+  const dasar = useRef(po);
+  const isian = { supplierId, supplierName, supplierContact, siteId, eta, notes, orderDisc, taxMode, items };
+  const terapkan = (x) => {
+    setSupplierId(x.supplierId); setSupplierName(x.supplierName); setSupplierContact(x.supplierContact); setSiteId(x.siteId); setEta(x.eta);
+    setNotes(x.notes); setOrderDisc(x.orderDisc); setTaxMode(x.taxMode); setItems(x.items);
+  };
+  // Sekali per versi PO: saat dibuka belum ada yang digabung, dan daftar yang segar sendiri tidak mengusik ketikan.
+  useSaatBuka(`${po.id}|${po.version || 1}`, () => {
+    if (dasar.current === po) return;
+    const g = gabungRevisi(dasar.current, po, isian);
+    dasar.current = po;
+    terapkan(g.isian);
+    setBentrok({ message: usang?.message || "PO ini baru saja berubah.", digabung: true, daftar: g.bentrok, isian: g.bentrok.map(({ field, label }) => ({ field, label })),
+      terkini: Object.fromEntries(g.bentrok.map((b) => [b.field, b.nilai])) });
+  });
+  const pilihan = { bentrok, tetapSaya: () => setBentrok(null),
+    pakaiTerbaru: () => { terapkan(pakaiTerbaru(po, isian, bentrok.daftar)); setBentrok(null); } };
   // G5-D — barang dicari di server; yang disimpan hanya barang pada baris PO ini.
   const [products, ingatBarang] = useBarangDikenal([newItem.product_id, ...items.map((it) => it.product_id)]);
   const barangBaru = products.find((p) => p.id === newItem.product_id);
@@ -148,9 +167,9 @@ export default function POAmendModal({
       }
       if (Number(it.quantity) <= 0) { setLocalErr(`Jumlah ${it.sku} harus lebih dari 0.`); return; }
     }
-    setLocalErr("");
+    setLocalErr(""); setBentrok(null);
     onSubmit({
-      reason: reason.trim(),
+      reason: reason.trim(), expected_version: Number(po.version || 1),
       items: items.map((it) => ({
         product_id: it.product_id, quantity: Number(it.quantity), unit: it.unit,
         price: angkaKirim(it.price), discount_percent: isMasked(it.discount_percent) ? undefined : clampPct(it.discount_percent),
@@ -163,7 +182,7 @@ export default function POAmendModal({
       expected_delivery_date: eta,
       sebab_mundur: perluSebab ? sebab : "",
       notes,
-      order_discount_percent: clampPct(orderDisc),
+      order_discount_percent: isMasked(po.order_discount_percent) && !orderDisc ? undefined : clampPct(orderDisc),   // tidak tampil = tidak diubah
       tax_mode: taxMode,
     });
   }
@@ -178,7 +197,7 @@ export default function POAmendModal({
   const baris = items.map((it, i) => ({ ...it, i, kunci: terima(it) > 0, p: products.find((x) => x.id === it.product_id) }));
   const diskonMati = [!est.allowItem && "barang", !est.allowOrder && "pesanan"].filter(Boolean).join(" dan ");
   return (
-    <FormModal open onClose={onClose} size="xl" testId="po-amend-modal" busy={submitting} error={localErr || error}
+    <FormModal open onClose={onClose} size="xl" testId="po-amend-modal" busy={submitting} error={localErr || error} usang={pilihan}
       title={`Revisi ${po.po_number}`} subtitle={`Menjadi revisi ke-${Number(po.version || 1)}`}
       footer={(
         <div className="kn-modal-actions">
@@ -238,23 +257,23 @@ export default function POAmendModal({
                   </>
                 ); } },
               { key: "quantity", header: "Jumlah", align: "right", render: (r) => <Angka label={`Jumlah ${r.sku}`} testId={`po-amend-item-qty-${r.i}`} min={r.received_qty || 0} value={r.quantity} disabled={r.kunci}
-                title={r.kunci ? alasanKunci : undefined} onChange={(v) => updateItem(r.i, { quantity: parseFloat(v) || 0 })} /> },
+                title={r.kunci ? alasanKunci : undefined} onChange={(v) => updateItem(r.i, { quantity: parseDecimal(v) || 0 })} /> },
               { key: "unit", header: "Satuan", render: (r) => <KNSelect data-testid={`po-amend-item-unit-${r.i}`} value={r.unit} disabled={r.kunci} onValueChange={(v) => updateItem(r.i, { unit: v })} className="field !h-7 !w-24 max-sm:!h-11" options={unitOptionsFor(r.p, r.unit)} /> },
               { key: "price", header: "Harga", align: "right", render: (r) => <MoneyInput testId={`po-amend-item-price-${r.i}`} value={r.price} disabled={r.kunci} title={r.kunci ? alasanKunci : undefined}
                 onChange={(v) => updateItem(r.i, { price: v })} className="field !h-7 !w-28 text-right max-sm:!h-11" /> },
               { key: "disc", header: "Diskon, %", align: "right", render: (r) => <Angka label={`Diskon ${r.sku}`} testId={`po-amend-item-disc-${r.i}`} min="0" max="100" value={r.discount_percent} disabled={r.kunci}
-                title={r.kunci ? alasanKunci : undefined} onChange={(v) => updateItem(r.i, { discount_percent: parseFloat(v) || 0 })} /> },
+                title={r.kunci ? alasanKunci : undefined} onChange={(v) => updateItem(r.i, { discount_percent: parseDecimal(v) || 0 })} /> },
               { key: "received", header: "Diterima", align: "right", render: (r) => <span data-testid={`po-amend-item-received-${r.i}`}>{r.kunci ? fq(r.received_qty) : "—"}</span> },
             ]} actions={(r) => <Button kecil disabled={r.kunci} title={r.kunci ? alasanKunci : undefined} testId={`po-amend-item-remove-${r.i}`} onClick={() => removeItem(r.i)}>Hapus</Button>} />
           )}
           <div className="mt-3 grid grid-cols-2 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_96px_110px_130px_80px_auto]">
             <Isian label="Tambah barang" className="col-span-2 sm:col-span-1"><ProductSelect compact triggerTestId="po-amend-new-product" value={newItem.product_id} label="Pilih barang" supplierId={supplierId} onSelect={handleNewProductSelect}
               valueName={barangBaru ? `${barangBaru.sku} - ${barangBaru.name}${supplierCodesLabel(barangBaru)}` : ""} /></Isian>
-            <Isian label="Jumlah"><Angka penuh testId="po-amend-new-qty" value={newItem.quantity || ""} onChange={(v) => setNewItem({ ...newItem, quantity: parseFloat(v) || 0 })} /></Isian>
+            <Isian label="Jumlah"><Angka penuh testId="po-amend-new-qty" value={newItem.quantity || ""} onChange={(v) => setNewItem({ ...newItem, quantity: parseDecimal(v) || 0 })} /></Isian>
             <Isian label="Satuan"><KNSelect data-testid="po-amend-new-unit" value={newItem.unit} onValueChange={(v) => setNewItem({ ...newItem, unit: v })} className="field"
               options={unitOptionsFor(barangBaru, newItem.unit)} /></Isian>
             <Isian label="Harga"><MoneyInput testId="po-amend-new-price" value={newItem.price || ""} onChange={(v) => setNewItem({ ...newItem, price: v })} className="field text-right" /></Isian>
-            <Isian label="Diskon, %"><Angka penuh testId="po-amend-new-disc" min="0" max="100" value={newItem.discount_percent || ""} onChange={(v) => setNewItem({ ...newItem, discount_percent: parseFloat(v) || 0 })} /></Isian>
+            <Isian label="Diskon, %"><Angka penuh testId="po-amend-new-disc" min="0" max="100" value={newItem.discount_percent || ""} onChange={(v) => setNewItem({ ...newItem, discount_percent: parseDecimal(v) || 0 })} /></Isian>
             <Button testId="po-amend-add-item" onClick={addItem}>Tambahkan</Button>
           </div>
         </Bagian>
@@ -262,7 +281,7 @@ export default function POAmendModal({
         {alasan}
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
           <div className="grid content-start gap-3">
-            <Isian label="Diskon pesanan, %"><Angka penuh testId="po-amend-order-discount" min="0" max="100" value={orderDisc} onChange={(v) => setOrderDisc(parseFloat(v) || 0)} /></Isian>
+            <Isian label="Diskon pesanan, %"><Angka penuh testId="po-amend-order-discount" min="0" max="100" value={orderDisc} onChange={(v) => setOrderDisc(parseDecimal(v) || 0)} /></Isian>
             <Isian label="PPN"><KNSelect data-testid="po-amend-tax-mode" value={taxMode || ""} onValueChange={(v) => setTaxMode(v)} className="field"
               options={[{ value: "", label: "Mengikuti pengaturan" }, { value: "non_ppn", label: "Tanpa PPN (pemasok bukan PKP)" }]} /></Isian>
           </div>

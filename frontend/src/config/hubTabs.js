@@ -173,7 +173,7 @@ export const HUB_TABS = {
     // Trial 22 Okt (F1) — operasi potong (sample/catalogue + potong roll SO) DIPISAH dari Barang Keluar (order biasa).
     { view: "wms-cutting",       label: "Cutting",               roles: ["admin", "warehouse", "manager", "warehouse_admin"] },
     // UAT 24 Okt (P7) — roll cacat / warna meleset diperbaiki, dicelup ulang, atau di-finishing ulang lalu kembali ke stok.
-    { view: "repair-orders",     label: "Perbaikan",             roles: ["admin", "warehouse", "manager", "warehouse_admin", "md"] },
+    { view: "repair-orders",     label: "Perbaikan",             roles: ["admin", "warehouse", "manager", "warehouse_admin", "md", "finance"] },   // P1-A: Finance membuat dan mencocokkan tagihan mitranya
     // 2026-10 (T5.2) — Transfer Antar-PT kini sub-tab di "Stok, Transfer & Opname" › Transfer.
     { view: "interco-transfers", label: "Transfer Antar-PT", roles: ["admin", "warehouse", "manager"], hidden: true, aliasOf: "operations" },
     // M30 (pemilik 16 Nov) — menu "Eskalasi Gudang" dihapus; layar keputusannya dibuka dari kartu "Perlu keputusan"

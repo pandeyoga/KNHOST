@@ -13,10 +13,12 @@ import KNSelect from "../../components/KNSelect";
 import KNMonthPicker from "@/components/KNMonthPicker";
 import MoneyInput from "../../components/MoneyInput";
 import FormModal from "../../components/FormModal";
+import DecimalInput from "../../components/DecimalInput";
 import useIntentKey from "../../hooks/useIntentKey";
 import { moneyPost } from "../../utils/moneyRequest";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatPeriod, todayWib } from "../../utils/formatters";
+import { parseDecimal, teksBaku } from "../../utils/decimalInput";
 
 export const METHODS_FALLBACK = [
   { value: "straight_line", label: "Garis lurus" },
@@ -54,16 +56,16 @@ export function MethodFields({ form, set, cat, methods }) {
       {form.method === "declining_balance" && (
         <label className="grid gap-1">
           <span className="field-label">Tarif Saldo Menurun (% per tahun) *</span>
-          <input data-testid="asset-rate-input" className="field tabular-nums" type="number" min={1} max={100}
-            value={form.declining_rate_pct} onChange={(e) => set("declining_rate_pct", e.target.value)} />
+          <DecimalInput data-testid="asset-rate-input" className="field tabular-nums" min={1} max={100}
+            value={form.declining_rate_pct} onChange={(v) => set("declining_rate_pct", v)} />
         </label>
       )}
       {form.method === "units_of_production" && (
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="grid gap-1">
             <span className="field-label">Kapasitas Total *</span>
-            <input data-testid="asset-units-input" className="field tabular-nums" type="number" min={1}
-              value={form.units_total} placeholder="mis. 90000" onChange={(e) => set("units_total", e.target.value)} />
+            <DecimalInput data-testid="asset-units-input" className="field tabular-nums" min={1}
+              value={form.units_total} placeholder="mis. 90000" onChange={(v) => set("units_total", v)} />
           </label>
           <label className="grid gap-1">
             <span className="field-label">Satuan</span>
@@ -89,9 +91,9 @@ export function useSchedulePreview(entityId, form, cost) {
         const params = { entity_id: entityId, category: form.category, acquisition_cost: cost,
           acquisition_date: form.acquisition_date, useful_life_months: parseInt(form.useful_life_months || 0, 10) || 0,
           method: form.method };
-        if (form.salvage_value !== "") params.salvage_value = parseFloat(form.salvage_value) || 0;
-        if (form.method === "declining_balance") params.declining_rate_pct = parseFloat(form.declining_rate_pct) || 0;
-        if (form.method === "units_of_production") params.units_total = parseFloat(form.units_total) || 0;
+        if (form.salvage_value !== "") params.salvage_value = parseDecimal(form.salvage_value) || 0;
+        if (form.method === "declining_balance") params.declining_rate_pct = parseDecimal(form.declining_rate_pct) || 0;
+        if (form.method === "units_of_production") params.units_total = parseDecimal(form.units_total) || 0;
         const res = await axios.get(`${API}/fixed-assets/schedule-preview`, { params });
         const d = res?.data;
         if (!batal) setPreview(d && !Array.isArray(d) && typeof d === "object" ? d : null);
@@ -148,8 +150,8 @@ export function EstimateDialog({ asset, methods, busy, error = "", onCancel, onS
   const [life, setLife] = useState(String(asset?.useful_life_months || ""));
   const [salvage, setSalvage] = useState(String(asset?.salvage_value ?? ""));
   const [method, setMethod] = useState(asset?.method || "straight_line");
-  const [rate, setRate] = useState(String(asset?.declining_rate_pct || ""));
-  const [units, setUnits] = useState(String(asset?.units_total || ""));
+  const [rate, setRate] = useState(teksBaku(asset?.declining_rate_pct || ""));
+  const [units, setUnits] = useState(teksBaku(asset?.units_total || ""));
   const [reason, setReason] = useState("");
   const done = Number(asset?.depreciated_months || 0);
   const lifeN = parseInt(life || 0, 10) || 0;
@@ -187,15 +189,15 @@ export function EstimateDialog({ asset, methods, busy, error = "", onCancel, onS
         {method === "declining_balance" && (
           <label className="grid gap-1">
             <span className="field-label">Tarif Saldo Menurun (% per tahun) *</span>
-            <input data-testid="asset-estimate-rate" className="field tabular-nums" type="number" min={1} max={100}
-              value={rate} onChange={(e) => setRate(e.target.value)} />
+            <DecimalInput data-testid="asset-estimate-rate" className="field tabular-nums" min={1} max={100}
+              value={rate} onChange={(v) => setRate(v)} />
           </label>
         )}
         {method === "units_of_production" && (
           <label className="grid gap-1">
             <span className="field-label">Kapasitas Total ({asset?.unit_label || "unit"}) *</span>
-            <input data-testid="asset-estimate-units" className="field tabular-nums" type="number" min={1}
-              value={units} onChange={(e) => setUnits(e.target.value)} />
+            <DecimalInput data-testid="asset-estimate-units" className="field tabular-nums" min={1}
+              value={units} onChange={(v) => setUnits(v)} />
           </label>
         )}
         <label className="grid gap-1">
@@ -227,8 +229,8 @@ export function UsageDialog({ asset, busy, error = "", onCancel, onSubmit }) {
         </label>
         <label className="grid gap-1">
           <span className="field-label">Pemakaian ({asset?.unit_label || "unit"}) *</span>
-          <input data-testid="asset-usage-qty" className="field tabular-nums" type="number" min={0} value={qty}
-            onChange={(e) => setQty(e.target.value)} />
+          <DecimalInput data-testid="asset-usage-qty" className="field tabular-nums" min={0} value={qty}
+            onChange={(v) => setQty(v)} />
         </label>
         <label className="grid gap-1">
           <span className="field-label">Catatan</span>

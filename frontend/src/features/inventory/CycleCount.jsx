@@ -149,10 +149,10 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
   };
 
   const updateActualQty = async (itemId) => {
-    if (actualQty[itemId] === undefined || Number.isNaN(parseDecimal(String(actualQty[itemId])))) return;
+    if (actualQty[itemId] === undefined || Number.isNaN(parseDecimal(actualQty[itemId]))) return;
     try {
       await axios.patch(`${API}/cycle-count/sessions/${selectedSession.id}/items/${itemId}`,
-        { actual_qty: parseDecimal(String(actualQty[itemId])), notes: "" }, { headers });
+        { actual_qty: parseDecimal(actualQty[itemId]), notes: "" }, { headers });
     } catch (e) {
       setErr(apiErrorText(e, "Hitungan belum tersimpan.")); return;
     }

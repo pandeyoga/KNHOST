@@ -286,3 +286,23 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
 - **INV-OPNAME-ULANG-01 — hitungan yang dibuat sebelum barangnya diminta dihitung lagi tidak mengisi hitungan itu** (G7-T2), dan
   persetujuan hanya menerapkan hitungan yang sudah dikirim. Umur kiriman dari HP dibaca lewat `idempotency.dibuat_pada`. Uji:
   `tests_mem/test_GB_G7-T2_opname_kiriman.py`.
+- **INV-ICR-TAHAN-01 — retur antar-PT yang disetujui selalu menahan rollnya** (`tahanan_transfer_id`) sejumlah barangnya sampai selesai atau
+  dibatalkan. Pintu `services/interco_return_roll_service.py`. Uji: `tests_mem/test_GB_P1-A_retur_antar_pt.py`, `scripts/uji_mati/balapan_retur.py`.
+- **INV-TUTUP-URUT-01 — bulan ditutup berurutan.** Penutupan ditolak bila bulan sebelumnya yang berjurnal masih terbuka; jurnal bertanggal d
+  menandai basi semua penutupan yang berakhir sejak d. Pintu `closing_service.periksa_urutan`, `gl_service._mark_stale_closings`. Uji:
+  `tests_mem/test_GB_P1-A_tutup_buku.py`.
+- **INV-RPR-TAGIH-01 — hutang ongkos perbaikan di mitra selalu punya tagihan** (`vendor_bills.repair_order_id`). Pintu
+  `services/repair_tagihan_service.py`. Uji: `tests_mem/test_GB_P1-A_tagihan_perbaikan.py`.
+- **INV-UI-16 — satu arti teks angka di layar, server, dan berkas.** Titik berkelompok tiga = ribuan, koma = desimal. Pintu:
+  `frontend/src/utils/decimalInput.js`, `core_utils.baca_angka`, `services/csv_money.py`; tabel contoh bersama
+  `frontend/src/utils/__tests__/contohAngka.json`. Isian memakai `DecimalInput`/`MoneyInput`, bukan `type="number"`. Pemeriksa:
+  `scripts/guardrails/verify_isian_angka.py`; uji `tests_mem/test_GB_P1D_arti_angka.py`, `test_GB_P1D_impor_barang_masuk.py`.
+- **INV-UI-17 — jendela isian tidak menutup atau mengosongkan diri sebelum server menerima.** Pintu `utils/tutupBilaBerhasil.js`,
+  `hooks/useKirim.js`, `hooks/useSaatBuka.js`. Pemeriksa: `scripts/guardrails/verify_jendela_aman.py`.
+- **INV-MUAT-01 — roll yang naik truk hanya yang lolos cek muat kiriman itu.** Izin berangkat tanpa cek berlaku untuk satu kiriman, bukan seluruh
+  pesanan. Pintu `loading_check_service.roll_siap`. Satu kendaraan atau sopir hanya di satu kiriman yang berjalan
+  (`kendaraan_service.sambil_pegang_armada`). Pemeriksa: `scripts/guardrails/verify_cek_muat.py`; uji `tests_mem/test_GB_P1-B_muat.py`, `…_armada.py`.
+- **INV-PERM-03 — hak yang ditanyakan layar ada di katalog izin.** Pemeriksa: `scripts/guardrails/verify_izin_layar.py`.
+- **INV-USANG-01 — simpanan yang dibuat dari angka lama tidak menimpa yang baru.** Harga, rekening, dan termin membawa nilai yang dilihat
+  (`dilihat`); berbeda dari yang tersimpan = 409 dengan angka terbaru. Pintu `services/simpan_usang.py`, layar `useSimpanUsang`. Pemeriksa:
+  `scripts/guardrails/verify_simpan_usang.py` (daftar BELUM hanya boleh mengecil). Uji: `tests_mem/test_GB_P1-C_*.py`.

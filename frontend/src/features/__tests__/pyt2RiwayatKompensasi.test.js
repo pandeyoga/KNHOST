@@ -179,9 +179,15 @@ describe("Form karyawan", () => {
     expect(document.querySelector("[data-testid='employee-entity-select']").disabled).toBe(true);
     expect(document.querySelector("[data-testid='employee-allowance-hint']").textContent).toBe(PETUNJUK_RIWAYAT);
     expect(document.querySelector("[data-testid='employee-add-allowance']")).toBeNull();
+    const telepon = document.querySelector("[data-testid='employee-phone-input']");   // P1-C — hanya isian yang diubah yang dikirim
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(telepon, "0812");
+      telepon.dispatchEvent(new Event("input", { bubbles: true }));
+    });
     await click(document.querySelector("[data-testid='employee-save-button']"));
     const [url, body] = mockPatch.mock.calls[0];
     expect(url).toBe("/api/hr/employees/emp_k1");
+    expect(body.data.phone).toBe("0812");
     expect(body.data).not.toHaveProperty("base_salary");
     expect(body.data).not.toHaveProperty("allowances");
     expect(body.data).not.toHaveProperty("entity_id");

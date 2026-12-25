@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import KNDatePicker from "@/components/KNDatePicker";
 import { API } from "../../services/apiClient";
 import { Percent } from "lucide-react";
-import { formatCurrency } from "../../utils/formatters";
+import { formatCurrency, formatDecimal } from "../../utils/formatters";
 import KNSelect from "../../components/KNSelect";
 import FormModal from "../../components/FormModal";
 import useIntentKey from "../../hooks/useIntentKey";
@@ -82,7 +82,7 @@ export default function InputTaxCreateModal({ open, bills, onClose, onCreated, o
           {bill && (
             <div className="grid grid-cols-2 gap-3 rounded-md bg-kn-neutral-soft border border-kn-divider p-3 sm:grid-cols-3" data-testid="it-bill-preview">
               <Info label="DPP" value={formatCurrency(bill.dpp)} />
-              <Info label={`PPN (${bill.ppn_rate || 0}%)`} value={formatCurrency(bill.ppn_amount)} strong />
+              <Info label={`PPN (${formatDecimal(bill.ppn_rate || 0)}%)`} value={formatCurrency(bill.ppn_amount)} strong />
               <Info label="Total Tagihan" value={formatCurrency(bill.grand_total)} />
               <Info label="Supplier" value={bill.supplier_name} />
               <Info label="NPWP" value={bill.supplier_npwp || "—"} />

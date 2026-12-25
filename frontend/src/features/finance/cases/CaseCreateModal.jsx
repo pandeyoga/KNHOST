@@ -47,7 +47,7 @@ export default function CaseCreateModal({ playbooks, suppliers, onClose,
   // G1-36 — isian wajib: jenis kasus & cerita kejadian (≥ 5 huruf).
   // Keputusan pemilik B4 (26 Okt) — nominal OPSIONAL: boleh kosong/0 (mis. kasus dokumen/data tanpa angka);
   // server memang menerima 0 (`amount ≥ 0`) → batas waktu memakai tingkat nominal terendah.
-  const amountNum = parseDecimal(String(amount ?? "")) || 0;
+  const amountNum = parseDecimal(amount) || 0;
   const canSubmit = !!caseType && amountNum >= 0 && description.trim().length >= 5;
 
   async function submit() {

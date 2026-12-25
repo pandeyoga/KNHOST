@@ -14,6 +14,7 @@ import ErrorNotice from "../../../components/ErrorNotice";
 import KNSelect from "../../../components/KNSelect";
 import KNDatePicker from "../../../components/KNDatePicker";
 import ResponsiveTable from "../../../components/ResponsiveTable";
+import DecimalInput from "../../../components/DecimalInput";
 import { configApi, errMsg, formatValue, idNum, scopeText, shortVal, LAYER_TONE, VERDICT_TONE } from "./configApi";
 import { formatDateTime } from "../../../utils/formatters";
 import { waktuBerlaku } from "./BerlakuSejakModal";
@@ -222,15 +223,15 @@ export function SimulatorPanel({ entry, ctx, draftValue, onClose }) {
                 <input type="checkbox" checked={!!sample[inp.name]}
                   onChange={(e) => setSample({ ...sample, [inp.name]: e.target.checked })}
                   data-testid={`cfg-sim-in-${inp.name}`} />
+              ) : inp.type !== "text" ? (
+                <DecimalInput className="form-input cfg-input" value={sample[inp.name] ?? inp.default ?? ""}
+                  onChange={(v) => setSample({ ...sample, [inp.name]: Number(v) })} data-testid={`cfg-sim-in-${inp.name}`} />
               ) : (
                 <input
                   className="form-input cfg-input"
-                  type={inp.type === "text" ? "text" : "number"}
+                  type="text"
                   value={sample[inp.name] ?? inp.default ?? ""}
-                  onChange={(e) => setSample({
-                    ...sample,
-                    [inp.name]: inp.type === "text" ? e.target.value : Number(e.target.value),
-                  })}
+                  onChange={(e) => setSample({ ...sample, [inp.name]: e.target.value })}
                   data-testid={`cfg-sim-in-${inp.name}`}
                 />
               )}

@@ -3,10 +3,12 @@
  * konfirmasi → ambil → kirim → terima, plus posisi bayar. Hanya-baca; tidak butuh
  * akses layar gudang. Endpoint sama dengan panel desktop (`/sales-orders/{id}/journey`).
  */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, Circle, Loader2 } from "lucide-react";
 import { formatCurrency, formatDate, formatDateTime } from "../../../utils/formatters";
 import { orderJourney } from "../../sales_admin/workDeskApi";
+import { useLive } from "../../../hooks/useLive";
+import { apiErrorText } from "../../../utils/apiError";
 
 // tanggal bisnis (mis. tanggal bayar) tanpa jam → tanggal saja; stempel waktu → tanggal + jam WIB.
 const fmt = (s) => (!s ? "" : String(s).length <= 10 ? formatDate(`${s}T00:00:00+07:00`) : formatDateTime(s));
@@ -16,13 +18,24 @@ const MONEY_STEPS = ["ditagih", "dibayar"];
 // `state: "skipped"` oleh server: bukan "dilewati", cukup tidak ditampilkan.
 const TIDAK_BERLAKU = ["bayar_dicek"];
 
-export default function MobileOrderJourney({ orderId }) {
+const TOPIK = ["sales-orders", "wms", "deliveries"];
+
+/** `versi` = penanda pesanan berubah (mis. `updated_at`): perjalanan dimuat ulang tanpa menutup kartunya. */
+export default function MobileOrderJourney({ orderId, versi = "" }) {
   const [j, setJ] = useState(null);
   const [err, setErr] = useState("");
-  useEffect(() => {
-    orderJourney(orderId).then(setJ).catch((e) => setErr(e?.response?.data?.detail || "Perjalanan pesanan tidak bisa dimuat."));
+  const giliran = useRef(0);
+  const muat = useCallback(async () => {
+    const no = ++giliran.current;
+    try {
+      const x = await orderJourney(orderId);
+      if (no === giliran.current) { setJ(x); setErr(""); }
+    } catch (e) { if (no === giliran.current) setErr(apiErrorText(e, "Perjalanan pesanan tidak bisa dimuat.")); }
   }, [orderId]);
-  if (err) return <p className="py-2 text-fs-12 text-kn-danger-text" data-testid={`m-journey-error-${orderId}`}>{String(err)}</p>;
+  useEffect(() => { setJ(null); }, [orderId]);
+  useEffect(() => { muat(); }, [muat, versi]);
+  useLive(TOPIK, muat, { ids: [orderId] });
+  if (err && !j) return <p className="py-2 text-fs-12 text-kn-danger-text" data-testid={`m-journey-error-${orderId}`}>{String(err)}</p>;
   if (!j) return <p className="py-2 text-fs-12 m-muted"><Loader2 size={12} className="mr-1 inline animate-spin" />Memuat perjalanan…</p>;
   // Server menandai langkah `state: "skipped"` (tidak berlaku / terlewati) — dihormati: tidak pernah jadi langkah aktif.
   const steps = (j.steps || []).filter((s) => !(s.state === "skipped" && TIDAK_BERLAKU.includes(s.key)));

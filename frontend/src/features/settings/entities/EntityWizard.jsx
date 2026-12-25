@@ -26,9 +26,11 @@ import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
 import FormModal from "../../../components/FormModal";
 import KNSelect from "../../../components/KNSelect";
+import DecimalInput from "../../../components/DecimalInput";
 import { BULAN_ID, createEntity, entityTypes, errText, fiscalYearText, NPWP_MESSAGE, npwpValid,
   profileSettingItems } from "./entityApi";
-import { PREVIEW_KINDS, useDocNumberPreview } from "./docNumberPreview";   // KP-T5 — contoh nomor dari server
+import { PREVIEW_KINDS, useDocNumberPreview } from "./docNumberPreview";
+import { formatDecimal } from "../../../utils/formatters";   // KP-T5 — contoh nomor dari server
 
 const STEPS = [
   { key: 1, label: "Identitas" },
@@ -354,9 +356,9 @@ export default function EntityWizard({ entities = [], onClose, onCreated, onDone
                 </Field>
                 <Field label="Persen kepemilikan (%)" testId="entity-wizard-ownership"
                        hint="Dipakai Konsolidasi Grup: bagian non-pengendali = laba dan ekuitas PT ini × (100 % − persen ini).">
-                  <input className="field" type="number" min="0.01" max="100" step="0.01"
+                  <DecimalInput className="field" min="0.01" max="100"
                          data-testid="entity-wizard-ownership-input" disabled={form.is_group}
-                         value={form.ownership_pct} onChange={(e) => set({ ownership_pct: e.target.value })} />
+                         value={form.ownership_pct} onChange={(v) => set({ ownership_pct: v })} />
                 </Field>
               </div>
               <p className="text-fs-13 text-kn-text-2" data-testid="entity-wizard-coa-note">
@@ -412,7 +414,7 @@ export default function EntityWizard({ entities = [], onClose, onCreated, onDone
                   ["Tahun buku", profile && form.fiscal_year_end_month
                     ? fiscalYearText(form.fiscal_year_end_month) : "Mengikuti pengaturan grup"],
                   ["PT induk (konsolidasi)", form.is_group ? "Ya" : "Tidak"],
-                  ["Persen kepemilikan", form.is_group ? "—" : `${form.ownership_pct} %`],
+                  ["Persen kepemilikan", form.is_group ? "—" : `${formatDecimal(form.ownership_pct)} %`],
                   ["Kode dokumen", effectivePrefix],
                   ["Contoh nomor", contohNomor("so", "SO-00001")],
                 ].map(([k, v]) => (

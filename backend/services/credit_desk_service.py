@@ -576,7 +576,7 @@ async def exposure(customer: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
         catatan.append(f"Titipan {rupiah(from_cents(tunggu))} menunggu kepastian (tunai belum disetor, giro belum cair, "
                        "atau transfer belum cocok mutasi bank) belum mengurangi eksposur.")
     if toko > 0:
-        catatan.append(f"Saldo kredit toko {rupiah(from_cents(toko))} tidak mengurangi eksposur.")
+        catatan.append(f"Saldo pelanggan {rupiah(from_cents(toko))} tidak mengurangi eksposur.")
     pt = (await cps.ringkas_pt([entity_id]) or [{"id": entity_id}])[0]
     return {"customer_id": cid, "entity_id": entity_id, "entity": pt, "rows": rows,
             "penalty": {"label": "Denda belum dibayar (tidak mengurangi plafon)",

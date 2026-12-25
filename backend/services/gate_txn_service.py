@@ -682,8 +682,10 @@ async def _completed(source_type: str, doc: Dict[str, Any], direction: str, roll
             elif direction == 'in' and (r.get('last_transfer') or {}).get('ref_id') == doc['id']:
                 out[r['id']] = 'handheld'
     elif source_type == 'shipment':
-        so = await db.sales_orders.find_one({'id': doc.get('order_id')}, {'_id': 0, 'loading_checks': 1, 'loading_check': 1})
-        lc = ((so or {}).get('loading_checks') or {}).get(doc.get('warehouse_id')) or (so or {}).get('loading_check') or {}
+        so = await db.sales_orders.find_one({'id': doc.get('order_id')}, {'_id': 0, 'loading_checks': 1, 'loading_check': 1,
+                                                                             'loading_checks_kiriman': 1, 'rencana_kirim': 1})
+        from services.loading_check_service import hasil_muat   # P1-B — hasil cek muat milik kiriman surat jalan ini
+        lc = hasil_muat(so, doc.get('warehouse_id'), doc.get('rencana_id') or '') or {}
         if lc.get('result') in ('clean', 'override', 'simulated'):
             checked = {m.get('roll_id') for m in lc.get('manifest') or []}
             out.update({r: 'loading_check' for r in roll_ids if r in checked})

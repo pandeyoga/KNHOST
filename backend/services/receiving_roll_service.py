@@ -210,11 +210,12 @@ async def create_label_roll(*, task: Dict[str, Any], decoded: Dict[str, Any], si
     expected = float(task.get("expected_qty") or 0)
     new_received = round(float(task.get("received_qty") or 0) + task_qty, 2)
     over = expected > 0 and new_received > expected * (1 + tol_recv / 100)
+    from services.pdf_resolvers import fmt_num
     if over and block_over and enforce_over_po:
         raise HTTPException(status_code=400, detail={
-            "code": "OVER_PO", "message": (f"Roll ini membuat total {new_received:g} {task_unit} melebihi PO "
-                                          f"{expected:g} {task_unit} + toleransi {tol_recv:g}%. Eskalasi ke "
-                                          f"manajer bila kiriman memang lebih."), "decoded": decoded})
+            "code": "OVER_PO", "message": (f"Roll ini membuat jumlah diterima {fmt_num(new_received)} {task_unit}, melebihi pesanan "
+                                          f"{fmt_num(expected)} {task_unit} (kelonggaran {fmt_num(tol_recv)}%). Minta persetujuan "
+                                          f"atasan bila kirimannya memang lebih."), "decoded": decoded})
 
     # KN-E16 — klaim atomik (supplier, no roll supplier): cek-lalu-sisip di atas kalah oleh scan ganda.
     from pymongo.errors import DuplicateKeyError

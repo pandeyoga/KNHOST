@@ -27,7 +27,7 @@ from typing import Any, Dict, List, Optional
 import domain_registry as dr
 from core_utils import new_id, next_doc_number, now_iso, parse_decimal, safe_doc, rupiah
 from db import db
-from services import atomic_claim, pintu_status
+from services import atomic_claim, pintu_status, simpan_usang
 from services import uom_service
 from services.book_date import tanggal_buku
 from services.isian_tersembunyi import beri_pengenal
@@ -272,10 +272,15 @@ async def get_contract(cid: str) -> Optional[Dict[str, Any]]:
     return untuk_layar(await db[COLL].find_one({"id": cid}, {"_id": 0}))
 
 
-async def patch_contract(cid: str, payload: Dict[str, Any], actor: str = "") -> Dict[str, Any]:
+async def patch_contract(cid: str, payload: Dict[str, Any], actor: str = "", dilihat: Optional[Dict[str, Any]] = None,
+                         ulang: int = 2) -> Dict[str, Any]:
+    """`dilihat` = nilai isian saat layarnya dibuka (P1-C). Isian lain yang disimpan orang lain bersamaan digabung (`ulang` kali)."""
     cur = await db[COLL].find_one({"id": cid}, {"_id": 0})
     if not cur:
         raise ContractError("Kontrak tidak ditemukan.")
+    kiriman, payload = payload, await _periksa_usang(cur, payload, dilihat)
+    if not payload:
+        return untuk_layar(cur)
     if (payload.get("payment_term_code") or "") not in ("", cur.get("payment_term_code") or ""):   # termin kontrak lama tetap berlaku
         from services.supplier_service import tolak_termin_nonaktif
         await tolak_termin_nonaktif(payload["payment_term_code"], cur.get("entity_id") or "")
@@ -308,8 +313,25 @@ async def patch_contract(cid: str, payload: Dict[str, Any], actor: str = "") -> 
     # sementara itu dihentikan.
     r = await db[COLL].replace_one({"id": cid, "status": cur.get("status"), "updated_at": cur.get("updated_at")}, nxt)
     if not r.matched_count:
+        kini = await db[COLL].find_one({"id": cid}, {"_id": 0, "status": 1}) or {}
+        if ulang and kini.get("status") == cur.get("status"):
+            return await patch_contract(cid, kiriman, actor, {**{k: cur.get(k) for k in _UANG}, **(dilihat or {})}, ulang - 1)
         await atomic_claim.tolak_kalah(COLL, cid)
     return untuk_layar(nxt)
+
+
+_UANG = ("tariff_rate", "min_charge", "aux_fees", "payment_term_code")
+
+
+async def _periksa_usang(cur: Dict[str, Any], payload: Dict[str, Any], dilihat: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """P1-C — isian yang diubah masih seperti yang dilihat? `reset_tolerance` = toleransi susut dikosongkan."""
+    isian = {k: v for k, v in payload.items() if k != "reset_tolerance"}
+    if payload.get("reset_tolerance"):
+        isian["tolerance_pct"] = None
+    boleh = await simpan_usang.periksa(cur, isian, dilihat, uang=_UANG, nol_bermakna=("tolerance_pct",))
+    if payload.get("reset_tolerance") and boleh.pop("tolerance_pct", 0) is None:
+        boleh["reset_tolerance"] = True
+    return boleh
 
 
 async def set_status(cid: str, status: str, reason: str = "", actor: str = "", dari: str = "") -> Dict[str, Any]:

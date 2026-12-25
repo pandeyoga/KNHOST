@@ -5,6 +5,8 @@
  *   labelBerulang({recurring_template_id: "rtpl_1", period: "2026-12"}) → "Berulang · Des 2026"
  *   totalJurnal([{debit: 500000}, {credit: 500000}]) → {debit: 500000, credit: 500000, seimbang: true}
  */
+import { parseMoney } from "../../../utils/parseMoney";
+
 const BULAN = ["", "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 
 export function labelPeriode(p) {
@@ -19,7 +21,7 @@ export function labelBerulang(doc) {
   return p ? `Berulang · ${p}` : "Berulang";
 }
 
-const sen = (v) => Math.round((Number(String(v ?? "").replace(",", ".")) || 0) * 100);
+const sen = (v) => Math.round((parseMoney(v) || 0) * 100);
 
 export function totalJurnal(lines) {
   const d = (lines || []).reduce((s, l) => s + sen(l.debit), 0);

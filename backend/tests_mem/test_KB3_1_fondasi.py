@@ -404,7 +404,7 @@ async def test_KB3_1_U9_ubah_dana_tetap_dan_lokasi(klien, db, lama):
     h = lama["h"]
     kecil = SIMPAN["kecil_soreang"]
     r = await klien.patch(f"/api/bank-accounts/{kecil['id']}", headers=h,
-                          json={"dana_tetap": 3_000_000, "location_id": LOKASI_B})
+                          json={"dana_tetap": 3_000_000, "location_id": LOKASI_B, "dilihat": {"dana_tetap": 2_000_000}})   # P1-C — isian uang wajib membawa nilai yang dilihat
     assert r.status_code == 200, r.text
     assert (r.json()["dana_tetap"], r.json()["location_id"]) == (3_000_000.0, LOKASI_B)
     ch = await db.bank_account_changes.find_one({"account_id": kecil["id"], "action": "ubah"}, {"_id": 0},
@@ -413,12 +413,12 @@ async def test_KB3_1_U9_ubah_dana_tetap_dan_lokasi(klien, db, lama):
                              {"field": "location_id", "from": LOKASI_A, "to": LOKASI_B}]
     r = await klien.patch(f"/api/bank-accounts/{kecil['id']}", headers=h, json={"dana_tetap": -5})
     assert r.status_code == 422, r.text
-    r = await klien.patch(f"/api/bank-accounts/{SIMPAN['kasir_ksc']['id']}", headers=h, json={"dana_tetap": 100})
+    r = await klien.patch(f"/api/bank-accounts/{SIMPAN['kasir_ksc']['id']}", headers=h, json={"dana_tetap": 100, "dilihat": {"dana_tetap": 0}})
     assert (r.status_code, r.json()["detail"]) == (400, "Dana tetap hanya untuk rekening kas kecil."), r.text
     r = await klien.patch(f"/api/bank-accounts/{lama['bank']['id']}", headers=h, json={"location_id": LOKASI_B})
     assert (r.status_code, r.json()["detail"]) == (400, "Lokasi hanya untuk rekening kas kasir dan kas kecil."), r.text
     # Dana tetap di rekening lama (tanpa bidang) lewat ubah rekening: hanya rekening itu yang tertulis.
-    r = await klien.patch("/api/bank-accounts/rek_kb3_lama", headers=h, json={"dana_tetap": 1_000_000})
+    r = await klien.patch("/api/bank-accounts/rek_kb3_lama", headers=h, json={"dana_tetap": 1_000_000, "dilihat": {"dana_tetap": None}})
     assert r.status_code == 200 and r.json()["dana_tetap"] == 1_000_000.0, r.text
     assert (await db.bank_accounts.find_one({"id": "rek_kb3_lama"}))["dana_tetap"] == 1_000_000.0
     assert (await db.bank_accounts.find_one({"id": lama["tunai"]["id"]}))["dana_tetap"] == 0.0
@@ -433,7 +433,8 @@ async def test_KB3_1_U10_dana_tetap_ikut_kontrol_dua_orang(klien, db, akun, sesi
     await resolver.set_value("kontrol.ubah_rekening.min_orang", "2", scope_type="entity", scope_id=KSC, actor="uji",
                              reason="uji KB3")
     try:
-        r = await klien.patch(f"/api/bank-accounts/{kecil['id']}", headers=h_mgr, json={"dana_tetap": 2_500_000})
+        r = await klien.patch(f"/api/bank-accounts/{kecil['id']}", headers=h_mgr,
+                              json={"dana_tetap": 2_500_000, "dilihat": {"dana_tetap": 3_000_000}})
         assert r.status_code == 202, r.text
         ch = r.json()["change"]
         assert ch["changes"] == [{"field": "dana_tetap", "from": 3_000_000.0, "to": 2_500_000.0}]

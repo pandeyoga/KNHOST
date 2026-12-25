@@ -33,7 +33,7 @@ import { ROLE_OPTIONS } from "../../config/roles";
 import ListLimitNote, { metaFromHeaders } from "./ListLimitNote";   // FIX-7 (B3b LST-01)
 import { freshClass, liveLimit, useFreshIds, useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9
 import { LIVE_TOPICS_WMS } from "./liveWmsTopics";
-import SaringanKerja, { useSaringanKerja } from "./SaringanKerja";   // G3-A — tanggal kirim, kota, pengantar
+import SaringanKerja, { kirimanTugas, ringkasKirim, useSaringanKerja } from "./SaringanKerja";   // G3-A — tanggal kirim, kota, pengantar
 
 const HELP = "Klik satu tugas, pindai roll yang disebut, lalu kirim. Surat jalan terbit sendiri. Potong contoh dan potong roll ada di tab "
   + "Cutting; contoh muncul di sini sesudah diterima Admin Cutting.";
@@ -220,7 +220,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
     }
     let qty = maxShip;
     if (partial) {
-      qty = parseDecimal(String(shipQty || ""));
+      qty = parseDecimal(shipQty);
       if (!qty || qty <= 0 || qty > maxShip + 0.01) {
         setError(`Jumlah kirim harus antara 1 dan ${formatQty(maxShip)} ${selectedTask.unit || ""}.`);
         return;
@@ -265,10 +265,10 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
     });
   }, [tasks, q, kind, whFilter]);
   const warehousesInList = useMemo(() => warehouseOptions(tasks, whFilter), [tasks, whFilter]);
-  // Trial 22 Okt (A2) — semua tugas pesanan ini di gudang ini yang siap kirim → SATU Surat Jalan.
+  // Trial 22 Okt (A2) — semua tugas kiriman ini di gudang ini yang siap kirim → SATU Surat Jalan.
   // G1-E (SJ-2, keputusan O13-1) — itulah SATU MUATAN: semua barang yang dipindai untuk truk ini → satu nomor SJ.
   const siblingsReady = selectedTask ? (tasks || []).filter((t) => t.order_id === selectedTask.order_id
-    && t.warehouse_id === selectedTask.warehouse_id && !["dispatched", "cancelled", "escalated"].includes(t.status) && readyToShip(t)) : [];
+    && t.warehouse_id === selectedTask.warehouse_id && kirimanTugas(t) === kirimanTugas(selectedTask) && !["dispatched", "cancelled", "escalated"].includes(t.status) && readyToShip(t)) : [];
   const handleDispatchBatch = async () => {
     const ok = await askConfirm({
       title: `Kirim satu muatan ${selectedTask.order_number}?`,
@@ -279,7 +279,8 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
     if (!ok) return;
     setSubmitting(true);
     try {
-      const { data } = await axios.post(`${API}/outbound/so/${selectedTask.order_id}/dispatch-batch`, null, { params: { warehouse_id: selectedTask.warehouse_id } });
+      const { data } = await axios.post(`${API}/outbound/so/${selectedTask.order_id}/dispatch-batch`, null, { params: {
+        warehouse_id: selectedTask.warehouse_id, ...(kirimanTugas(selectedTask) ? { rencana_id: kirimanTugas(selectedTask) } : {}) } });
       setLastShipment((data.shipments || [])[0] || null);
       await fetchTasks();
       setError("");
@@ -379,9 +380,9 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
           { key: "customer_name", header: "Pelanggan", lebar: 150 },
           { key: "product_name", header: "Barang", mobile: "title", wrap: true, lebar: 160, render: (t) => <span title={t.sku}>{t.product_name || t.sku}</span> },
           { key: "tanggal_kirim", header: "Kirim", lebar: 140, render: (t) => (
-            <span title={[t.kota_tujuan, t.pengantar].filter(Boolean).join(", ") || undefined} className={t.terlambat ? "font-semibold text-kn-danger-text" : undefined} data-testid={`kerja-ket-${t.id}`}>
+            <span title={ringkasKirim(t)} className={t.terlambat ? "font-semibold text-kn-danger-text" : undefined} data-testid={`kerja-ket-${t.id}`}>
               {[t.tanggal_kirim ? formatDateShort(t.tanggal_kirim) : "Belum ditentukan", t.terlambat ? "terlambat" : ""].filter(Boolean).join(", ")}
-              <span className="block truncate text-fs-12 font-normal text-kn-text-2">{t.cara_kirim === "ambil" ? "ambil sendiri" : t.kota_tujuan}</span>
+              <span className="block truncate text-fs-12 font-normal text-kn-text-2">{t.cara_kirim === "ambil" ? "ambil sendiri" : (t.kiriman_ke && t.alamat_tujuan) || t.kota_tujuan}</span>
             </span>) },
           { key: "warehouse_name", header: "Gudang", lebar: 110, priority: 5 },
           { key: "picked_qty", header: "Diambil", align: "right", mobile: "amount", render: (t) => (

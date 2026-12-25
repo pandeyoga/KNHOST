@@ -18,6 +18,7 @@ import { docStatusLabel } from "../../../utils/docStatus";
 import useReceivingMode, { notifyReceivingModeChanged } from "../../../hooks/useReceivingMode";
 import Rincian from "../../settings/Rincian";
 import { errText } from "./grnApi";
+import { formatQty } from "../../../utils/formatters";
 
 const BANTUAN = "Kedatangan Barang: setiap kiriman pemasok atau makloon dicatat dengan surat jalan, dihitung, dan dicocokkan sebelum "
   + "menambah stok. Cara lama: diterima per tugas di Barang Masuk.";
@@ -92,7 +93,7 @@ export default function GrnModePanel() {
               <div data-testid={`grn-mode-inflight-${buka.entity_id}`} className="mt-3 text-fs-13">
                 <h4 className="cfg-section-title">Tugas lama yang masih boleh diselesaikan</h4>
                 <ul className="grid gap-1">
-                  {buka.legacy_in_flight.map((t) => <li key={t.id}>{t.po_number}, {t.product_name}: {t.received_qty || 0} dari {t.expected_qty} {t.unit} ({docStatusLabel(t.status)})</li>)}
+                  {buka.legacy_in_flight.map((t) => <li key={t.id}>{t.po_number}, {t.product_name}: {formatQty(t.received_qty || 0)} dari {formatQty(t.expected_qty)} {t.unit} ({docStatusLabel(t.status)})</li>)}
                 </ul>
                 <p className="mt-1 text-kn-text-2">Buka Operasi WMS, lalu Terima Cepat.</p>
               </div>

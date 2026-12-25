@@ -14,10 +14,11 @@ import QtyDual from "../../components/QtyDual";
 import useUomConversions from "../../hooks/useUomConversions";
 import useDomainEnums from "../../hooks/useDomainEnums";
 import axios, { API } from "../../services/apiClient";
-import { parseDecimal } from "../../utils/decimalInput";
+import { parseDecimal, teksBaku } from "../../utils/decimalInput";
 import { apiErrorText } from "../../utils/apiError";
 import { uomSelectOptions } from "../../utils/uomCatalog";
 import { canonicalEpc, recalledBin, regApi, rememberBin, splitCodes } from "../inventory/registration/registrationApi";
+import DecimalInput from "../../components/DecimalInput";
 
 const BIG = "kn-input-touch";   // FIX-4 — isian HP baku (≥ 48 px, 16 px, batas #8A8A8E)
 
@@ -105,7 +106,7 @@ function FieldForm({ session }) {
     try {
       const d = await regApi.labelDecode(sid, label.trim());
       if (d.product) { setProduct(d.product); setUnit(d.length_unit || d.product.base_unit); setUnrec(false); }
-      if (d.length) { setQty(String(d.length)); setFromLabel(true); }
+      if (d.length) { setQty(teksBaku(d.length)); setFromLabel(true); }
       setMore((m) => ({ ...m, lot: d.lot || m.lot, old_roll_no: d.old_roll_no || m.old_roll_no }));
       setMsg(d.redirected_from ? `Produk ${d.redirected_from.sku} sudah digantikan → ${d.product?.sku}.` : (d.message || "Label terbaca."));
       setErr("");
@@ -187,7 +188,7 @@ function FieldForm({ session }) {
           </>
         )}
         <div className="grid grid-cols-[1fr_120px] gap-2">
-          <input inputMode="decimal" className={BIG} placeholder="Panjang" value={qty} onChange={(e) => { setQty(e.target.value); setFromLabel(false); }} data-testid="mreg-qty" />
+          <DecimalInput className={BIG} placeholder="Panjang" value={qty} onChange={(v) => { setQty(v); setFromLabel(false); }} data-testid="mreg-qty" />
           <KNSelect data-testid="mreg-unit" className={BIG} value={unit || product?.base_unit || ""} placeholder="Satuan" onValueChange={setUnit} options={unitOpts} />
         </div>
         <div className="kn-hp-support" data-testid="mreg-length-state">{fromLabel ? "Panjang dari label (terverifikasi)." : "Panjang belum terverifikasi — diukur saat diambil/dipotong."}</div>

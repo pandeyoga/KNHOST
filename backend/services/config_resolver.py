@@ -699,6 +699,21 @@ def alasan_wajib(entry: Dict[str, Any]) -> str:
     return f"'{entry['label']}' berisiko tinggi — alasan wajib diisi."
 
 
+async def tersimpan_kini(key: str, scope_type: str = "global", scope_id: str = "",
+                         ctx: Optional[Dict[str, Any]] = None) -> Tuple[Any, Dict[str, Any]]:
+    """(nilai tersimpan sekarang, perubahan terakhirnya `{changed_by, changed_by_id, changed_at}`) — pembanding `dilihat` (P1-C)."""
+    hasil = await resolve(key, {**(ctx or {}), **_ctx_for(scope_type, scope_id)})
+    lapisan = [{"scope_type": scope_type, "scope_id": scope_id}]
+    if scope_type in ("global", "entity"):   # lapisan PT tanpa nilai sendiri menampilkan nilai grup
+        nilai = hasil["stored_value"]
+        lapisan.append({"scope_type": "global"})
+    else:
+        nilai = next((x["value"] for x in hasil["explain"] if x["layer"] == scope_type and x["present"]), None)
+    akhir = await db[COLL].find_one({"key": key, "$or": lapisan, "applied_at": {"$ne": ""}, "cancelled_at": {"$exists": False}},
+                                    {"_id": 0, "changed_by": 1, "changed_by_id": 1, "changed_at": 1}, sort=[("changed_at", -1)])
+    return nilai, akhir or {}
+
+
 async def set_value(key: str, value: Any, *, scope_type: str = "global", scope_id: str = "",
                     actor: str = "system", actor_id: str = "", reason: str = "",
                     effective_from: str = "", ctx: Optional[Dict[str, Any]] = None,

@@ -45,6 +45,18 @@ def _granted(color: Dict[str, Any], target: str) -> bool:
                for r in color.get("use_requests") or [])
 
 
+def bisa_dipakai(color: Dict[str, Any], target: str) -> bool:
+    """Warna umum, milik `target` sendiri, atau yang izinnya sudah disetujui untuk `target` ("" = produk umum)."""
+    owner = color.get("exclusive_customer_id") or ""
+    return not owner or owner == target or _granted(color, target)
+
+
+async def terkunci_untuk(target_customer_id: str = "") -> set:
+    """Id warna yang TIDAK boleh dipakai `target_customer_id`: tidak ditawarkan di pemilih warna pesanannya."""
+    target = (target_customer_id or "").strip()
+    return {c["id"] async for c in db.color_library.find({"exclusive_customer_id": {"$nin": ["", None]}}, _PROJ) if not bisa_dipakai(c, target)}
+
+
 async def assert_can_use(*, color_id: str = "", code: str = "", target_customer_id: str = "", context: str = "") -> None:
     """Tolak pemakaian warna milik pelanggan lain tanpa izin manajer yang disetujui."""
     color = await _color(color_id, code)
@@ -52,7 +64,7 @@ async def assert_can_use(*, color_id: str = "", code: str = "", target_customer_
         return
     owner = color.get("exclusive_customer_id") or ""
     target = (target_customer_id or "").strip()
-    if not owner or owner == target or _granted(color, target):
+    if bisa_dipakai(color, target):
         return
     tname = (await db.customers.find_one({"id": target}, {"_id": 0, "name": 1}) or {}).get("name", target) if target else ""
     raise ColorLockError(

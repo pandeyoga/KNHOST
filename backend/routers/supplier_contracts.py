@@ -11,7 +11,7 @@ Semua endpoint ber-prefix `/api` (aturan ingress) dan mengembalikan ARRAY/OBJEK 
 """
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from db import db
 from dependencies import audit, current_user, require_permission
@@ -21,6 +21,7 @@ from services.cari_dokumen import saring_cari
 from schemas_contracts import (ContractStatusIn, MakloonPolicyIn, SupplierContractCreate,
                                SupplierContractPatch, TariffPreviewIn)
 from services import contract_service as cs
+from services import simpan_usang
 from services import owner_scope   # G1-E — satu pengambil dokumen lewat id (PT + pemilik)
 from services import doc_refs_service as _refs  # INV-REF-04 — sapu tautan sebelum hapus
 from services import makloon_claim_service as mcs
@@ -159,17 +160,18 @@ async def create_contract(payload: SupplierContractCreate, request: Request) -> 
 
 
 @router.patch("/supplier-contracts/{contract_id}")
-async def patch_contract(contract_id: str, payload: SupplierContractPatch,
-                         request: Request) -> Dict[str, Any]:
+async def patch_contract(contract_id: str, payload: SupplierContractPatch, request: Request,
+                         dilihat: Optional[Dict[str, Any]] = Depends(simpan_usang.penanda)) -> Dict[str, Any]:
     actor = await require_permission(request, "supplier_contract", "update")
-    await _pagari(contract_id, request)
+    lama = await _pagari(contract_id, request)
     try:
         doc = await cs.patch_contract(contract_id, payload.model_dump(exclude_none=True),
-                                      actor=actor.get("name", ""))
+                                      actor=actor.get("name", ""), dilihat=dilihat)
     except cs.ContractError as exc:
         raise _err(exc) from exc
     await audit(actor.get("name", ""), "supplier_contract_updated", "supplier_contract",
-                contract_id, payload.model_dump(exclude_none=True))
+                contract_id, {k: doc.get(k) for k in doc if k != "line_id" and k not in simpan_usang.CAP
+                              and not simpan_usang.sama(lama.get(k), doc.get(k), nol_bermakna=k == "tolerance_pct")})
     return doc
 
 

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import axios, { API } from "../../services/apiClient";
 import { can } from "../../config/roles";
 import { Printer, Hash, Copy, Ban, AlertTriangle, Eye, Send, Trash2 } from "lucide-react";
-import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
+import { formatCurrency, formatDate, formatQty, formatDecimal } from "../../utils/formatters";
 import { docDpp, usesDppNilaiLain, dppFactorText, taxRuleRows } from "../../utils/taxBreakdown";
 import Button from "../../components/Button";
 import DetailPopup from "../../components/DetailPopup";
@@ -484,7 +484,7 @@ function IsiFaktur({ fkt, currentUser, perms, onOpenCustomer }) {
           </dl>
         ) : (
           <p className="text-fs-13 text-kn-text-2" data-testid="fkt-detail-rules-lama">
-            Faktur ini terbit sebelum aturan pajak disimpan bersama faktur: tarif {Number(fkt.ppn_rate || 0)}%,
+            Faktur ini terbit sebelum aturan pajak disimpan bersama faktur: tarif {formatDecimal(fkt.ppn_rate || 0)}%,
             DPP nilai lain {fkt.dpp_nilai_lain ? "11/12" : "tidak dipakai"}, dua angka di belakang koma.
           </p>
         )}

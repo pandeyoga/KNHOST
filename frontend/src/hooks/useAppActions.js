@@ -331,7 +331,7 @@ export function useAppActions(state) {
       const len = clampSampleQty(product, Number(qty) > 0 ? Number(qty) : lim.max_qty, kind) || lim.max_qty;
       setCart((current) => [...current.filter((item) => item.product.id !== product.id),
         { product, quantity: len, unit: product.base_unit, is_sample: true, sample_kind: kind, sample_price: null }]);
-      setNotice(`${product.name} — sample ${SAMPLE_KINDS[kind]?.label.toLowerCase() || ""} ${len} ${product.base_unit} masuk keranjang sample (maks ${lim.max_qty} ${lim.unit} untuk ${lim.label}).`);
+      setNotice(`${product.name} — sample ${SAMPLE_KINDS[kind]?.label.toLowerCase() || ""} ${formatQty(len)} ${product.base_unit} masuk keranjang sample (maks ${formatQty(lim.max_qty)} ${lim.unit} untuk ${lim.label}).`);
       return;
     }
     // SALES REVAMP V2 — Mode "Beli per Roll": pilih roll spesifik (utuh), qty = Σ panjang roll.
@@ -347,7 +347,7 @@ export function useAppActions(state) {
           rounding_choice: extra.rounding_choice || "", target_quantity: extra.target_quantity ?? null,
         }];
       });
-      setNotice(`${product.name} — ${rollLines.length} roll (${total} ${product.base_unit}) masuk keranjang.`);
+      setNotice(`${product.name} — ${rollLines.length} roll (${formatQty(total)} ${product.base_unit}) masuk keranjang.`);
       return;
     }
     const addQty = Number(qty) > 0 ? Number(qty) : Math.min(10, Math.max(1, product.available_qty || 1));
@@ -371,13 +371,14 @@ export function useAppActions(state) {
       }
       return [...current, { product, quantity: addQty, unit: useUnit }];
     });
-    setNotice(`${product.name} (${addQty} ${useUnit}) masuk keranjang.`);
+    setNotice(`${product.name} (${formatQty(addQty)} ${useUnit}) masuk keranjang.`);
   };
 
   // Fase 3 · P3 (D-05) — "Pelanggan Baru" = form lengkap CustomerFormModal yang menyimpan sendiri; aksi ini memilih
   // pelanggan tersimpan (atau jalur form lama). Lihat features/pos/customerCreateAction.js.
   const createCustomer = makeCreateCustomer({ entityValue, setSelectedCustomer, setSelectedAddress, setNotice, loadAll });
 
+  /** Hasil: `{ ok: true }` atau `{ ok: false, error }`; galatnya ditampilkan jendela checkout yang tetap terbuka (P1-D). */
   const submitOrder = async (extra = {}) => {
     try {
       const payload = {
@@ -436,9 +437,9 @@ export function useAppActions(state) {
         baris: cart.map((i) => i.product.name) });
       if (r.queued) {
         // Offline (HP sales): pesanan antre dengan Idempotency-Key — dikirim sekali saat sinyal kembali.
-        setNotice("Offline — pesanan tersimpan di HP dan akan dikirim otomatis saat sinyal kembali (tanpa dobel).");
+        setNotice("Tidak ada sinyal. Pesanan tersimpan di HP dan dikirim sendiri, satu kali, saat sinyal kembali.");
         setCart([]);
-        return true;
+        return { ok: true };
       }
       const response = { data: r.data };
       const o = response.data;
@@ -453,16 +454,16 @@ export function useAppActions(state) {
           + (o.pasokan?.length ? ` Pending: ${kalimatTerikat(o.pasokan)}.` : ""));   // G5-B — yang benar-benar terikat
       setCart([]);
       setActiveView(isSmp ? "sample-orders" : "orders");
-      await loadAll();
-      return true;
+      // P1-D — pesanan sudah jadi: jendela tidak menunggu daftar dimuat ulang, dan gagal memuatnya bukan pesanan gagal.
+      Promise.resolve(loadAll()).catch(() => {});
+      return { ok: true };
     } catch (error) {
       const detail = error.response?.data?.detail;
       // KN_17 — 409 gate kredit (customer terblokir tanpa override approved)
       if (typeof detail === "object" && detail && detail.code === "CREDIT_BLOCKED") {
         // CR-T3 — alasan kini {code, message}
         const reasons = (detail.reasons || []).map((r) => (typeof r === "string" ? r : r?.message || "")).filter(Boolean).join(" ");
-        setNotice(`⛔ ${detail.message}${reasons ? " — " + reasons : ""}`);
-        return false;
+        return { ok: false, error: `${detail.message}${reasons ? ` ${reasons}` : ""}` };
       }
       // W2-REQ-07 — stok dicadangkan makloon: mode "approve" → konfirmasi lalu kirim ulang (butuh ACC manajer).
       if (typeof detail === "object" && detail && detail.code === "MAKLOON_RESERVED_APPROVAL") {
@@ -472,23 +473,17 @@ export function useAppActions(state) {
           confirmLabel: "Lanjut & minta persetujuan",
         });
         if (ok) return submitOrder({ ...extra, confirm_makloon_override: true });
-        setNotice("Pesanan dibatalkan — stok cadangan makloon tidak dipakai.");
-        return false;
+        return { ok: false, error: "Pesanan belum dibuat: stoknya dicadangkan untuk makloon." };
       }
       // G1-D — aturan "wajib satu lot": tanya pilihannya (stok bisa berubah sesudah layar checkout dibuka), lalu kirim ulang.
       if (["SINGLE_LOT_NOT_ENOUGH", "LOT_NEEDS_APPROVAL"].includes(detail?.code) && detail.options?.length) {
         const isian = await tanyaPilihanLot(detail);
         if (isian) return submitOrder({ ...extra, ...isian });
-        setNotice(`Pesanan belum dibuat. ${detail.message}`);
-        return false;
+        return { ok: false, error: `Pesanan belum dibuat. ${detail.message}` };
       }
       // Sub-fase 1.7 — 409 mixed-lot terstruktur (detail object). UI dialog menangani konfirmasi;
       // pesan fallback bila sampai ke sini tanpa konfirmasi.
-      const msg = typeof detail === "object" && detail
-        ? (detail.message || "Pesanan butuh konfirmasi lintas-lot.")
-        : (detail || "Gagal membuat order/reservasi.");
-      setNotice(msg);
-      return false;
+      return { ok: false, error: apiErrorText(error, "Pesanan belum dibuat. Coba lagi.") };
     }
   };
 

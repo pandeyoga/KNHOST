@@ -12,8 +12,11 @@ import { API } from "../../../services/apiClient";
 import { formatCurrency } from "../../../utils/formatters";
 import { moneyPost } from "../../../utils/moneyRequest";
 import useIntentKey from "../../../hooks/useIntentKey";
+import MoneyInput from "../../../components/MoneyInput";
+import { parseDecimal } from "../../../utils/decimalInput";
 
-export default function MkoInvoiceMatchModal({ mkoId, bill, onClose, onDone }) {
+// P1-A — `url` + `untuk` (nama nilainya) diisi pemanggil lain, mis. ongkos perbaikan di mitra; bawaannya langkah SPK `mkoId`.
+export default function MkoInvoiceMatchModal({ mkoId, bill, onClose, onDone, url = "", untuk = "" }) {
   const expected = Number(bill.net_amount || 0);
   const [no, setNo] = useState("");
   const [date, setDate] = useState("");
@@ -23,20 +26,20 @@ export default function MkoInvoiceMatchModal({ mkoId, bill, onClose, onDone }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const intent = useIntentKey("faktur-makloon");
-  const nilai = parseFloat(net) || 0;
+  const nilai = parseDecimal(net) || 0;
   const selisih = Math.round((nilai - expected) * 100) / 100;
   const beda = Math.abs(selisih) > 1;
-  const total = nilai + (parseFloat(ppn) || 0);
+  const total = nilai + (parseDecimal(ppn) || 0);
   const submit = async () => {
     setErr("");
     if (!no.trim()) { setErr("Isi nomor faktur mitra."); return; }
     setBusy(true);
     const body = {
-      supplier_invoice_no: no.trim(), invoice_date: date, net_amount: nilai, ppn_amount: parseFloat(ppn) || 0,
+      supplier_invoice_no: no.trim(), invoice_date: date, net_amount: nilai, ppn_amount: parseDecimal(ppn) || 0,
       bill_id: bill.id || "", alasan: beda ? alasan.trim() : "",
     };
     try {
-      const r = await intent.send(body, (k) => moneyPost(`${API}/makloon-orders/${mkoId}/steps/${bill.step_seq}/service-invoice`, body, k));
+      const r = await intent.send(body, (k) => moneyPost(url || `${API}/makloon-orders/${mkoId}/steps/${bill.step_seq}/service-invoice`, body, k));
       onDone?.(r?.data || {});
     } catch (e) {
       const d = e.response?.data?.detail;
@@ -46,7 +49,7 @@ export default function MkoInvoiceMatchModal({ mkoId, bill, onClose, onDone }) {
   return (
     <FormModal open onClose={onClose} size="md" icon={FileCheck2} testId="mko-invoice-modal" busy={busy} error={err}
       title={`Cocokkan faktur — ${bill.bill_number}`}
-      subtitle={`Nilai jasa yang diterima langkah ${bill.step_seq} (sesudah potongan klaim): ${formatCurrency(expected)}. Hutang ke ${bill.supplier_name || "mitra"} lahir saat faktur dicocokkan.`}
+      subtitle={`${untuk || `Nilai jasa yang diterima langkah ${bill.step_seq} (sesudah potongan klaim)`}: ${formatCurrency(expected)}. Hutang ke ${bill.supplier_name || "mitra"} lahir saat faktur dicocokkan.`}
       onSubmit={submit} submitLabel={beda ? "Cocokkan dengan selisih" : "Cocokkan"} submitTestId="mko-invoice-confirm">
       <div className="grid gap-3">
         <label className="text-fs-12 font-semibold">No. faktur mitra *
@@ -57,10 +60,10 @@ export default function MkoInvoiceMatchModal({ mkoId, bill, onClose, onDone }) {
         </label>
         <div className="grid grid-cols-2 gap-2">
           <label className="text-fs-12 font-semibold">Nilai jasa di faktur (tanpa PPN) *
-            <input className="field mt-1" inputMode="decimal" data-testid="mko-invoice-net" value={net} onChange={(e) => setNet(e.target.value)} />
+            <MoneyInput className="field mt-1" testId="mko-invoice-net" value={net} onChange={setNet} />
           </label>
           <label className="text-fs-12 font-semibold">PPN di faktur
-            <input className="field mt-1" inputMode="decimal" data-testid="mko-invoice-ppn" value={ppn} onChange={(e) => setPpn(e.target.value)} />
+            <MoneyInput className="field mt-1" testId="mko-invoice-ppn" value={ppn} onChange={setPpn} />
           </label>
         </div>
         {beda && (

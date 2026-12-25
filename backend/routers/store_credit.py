@@ -62,7 +62,7 @@ async def _write_entity(request: Request, entity_id: Optional[str]) -> str:
     if not target or target == "all":
         raise HTTPException(
             status_code=400,
-            detail=("Pilih dulu satu badan usaha untuk aksi ini — saldo kredit pelanggan "
+            detail=("Pilih dulu satu badan usaha untuk aksi ini — saldo pelanggan "
                     "melekat pada badan usaha penerbitnya, bukan pada gabungan."))
     if target not in resolve_scope_ids(ctx, None) and target not in (ctx.allowed_entity_ids or []):
         raise HTTPException(status_code=403, detail="Tidak berwenang atas badan usaha ini")

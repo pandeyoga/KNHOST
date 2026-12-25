@@ -26,9 +26,11 @@ import PilihAlamatKirim from "../../crm/alamat/PilihAlamatKirim";
 import { alamatSiapKirim } from "../../../utils/alamatPelanggan";
 import { TEKS_BEDA_PT, buatPesananBs, hargaBs, ptTunggal } from "./bsApi";
 import KNDatePicker from "../../../components/KNDatePicker";
+import DecimalInput from "../../../components/DecimalInput";
+import { parseDecimal } from "../../../utils/decimalInput";
 
 const CARA = [{ key: "kirim", label: "Kirim" }, { key: "ambil", label: "Ambil sendiri" }];
-const angka = (v) => Number(String(v).replace(",", "."));
+const angka = (v) => (String(v ?? "").trim() === "" ? NaN : parseDecimal(v));
 const bulat2 = (n) => Math.round(Number(n) * 100) / 100;
 
 /** Barang → baris per produk: `{product_id, nama, unit, rows: [{r, ambil, take}], jumlah}`. Roll BS tanpa yard = utuh (take 0). */
@@ -155,8 +157,8 @@ export default function BsJualModal({ open, onClose, entityId = "", items = [], 
                       <span><b>{r.nomor}</b> · {formatQty(r.qty)} {r.unit}{r.bentuk === "karung" ? " · karung utuh" : ""}</span>
                       {r.bentuk !== "karung" && bolehPotong && (
                         <label className="flex items-center gap-1">Yard
-                          <input className="field !w-24" inputMode="decimal" placeholder="utuh" value={yard[r.id] ?? ""} aria-invalid={salah}
-                            data-testid={`bs-jual-yard-${r.id}`} onChange={(e) => ubahYard(r.id, e.target.value)} />
+                          <DecimalInput className="field !w-24" placeholder="utuh" value={yard[r.id] ?? ""} invalid={salah}
+                            data-testid={`bs-jual-yard-${r.id}`} onChange={(v) => ubahYard(r.id, v)} />
                         </label>)}
                     </li>))}
                 </ul>

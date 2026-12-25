@@ -2,29 +2,30 @@
  * Isian aksi antrean dalam bahasa pengguna (G1-F, UANG-04). Hanya kolom yang dikenal di sini yang ditampilkan;
  * sisanya (id, lokasi, dan sejenisnya) dikirim apa adanya. `ubah: false` = tampil saja.
  */
-import { parseDecimal } from "../../../utils/decimalInput";
+import { parseDecimal, teksBaku } from "../../../utils/decimalInput";
 import { formatCurrency } from "../../../utils/formatters";
 import { INS_COLOR_LABEL, INS_HANDFEEL_LABEL } from "../../inspections/inspectionsApi";
 
 const KOLOM = [
   ["data", "customer_name", "Pelanggan / toko"], ["data", "name", "Nama kontak"], ["data", "company", "Toko / perusahaan"],
-  ["data", "phone", "Telepon / WhatsApp"], ["data", "est_value", "Perkiraan nilai (Rp)"],
+  ["data", "phone", "Telepon / WhatsApp"], ["data", "est_value", "Perkiraan nilai (Rp)", { jumlah: true }],
   ["data", "amount", "Nominal", { ubah: false, uang: true }], ["data", "reference_no", "No. referensi"],
   ["data", "code", "Kode yang dipindai"], ["params", "roll_id", "No. roll"], ["data", "roll_id", "No. roll"],
-  ["data", "doc_qty", "Jumlah diterima"], ["data", "doc_uom", "Satuan", { ubah: false }], ["params", "actual_qty", "Jumlah"],
-  ["data", "actual_length", "Panjang dipotong"], ["data", "batch", "Batch"], ["data", "lot", "Lot"], ["data", "dye_lot", "Dye lot"],
+  ["data", "doc_qty", "Jumlah diterima", { jumlah: true }], ["data", "doc_uom", "Satuan", { ubah: false }], ["params", "actual_qty", "Jumlah", { jumlah: true }],
+  ["data", "actual_length", "Panjang dipotong", { jumlah: true }], ["data", "batch", "Batch"], ["data", "lot", "Lot"], ["data", "dye_lot", "Dye lot"],
   ["data", "supplier_lot", "Lot pemasok"], ["data", "lot_number", "Nomor lot"], ["data", "supplier_dn", "No. surat jalan pemasok"],
-  ["data", "inspect_length_yard", "Panjang diukur (yard)"], ["data", "width_actual", "Lebar (cm)"], ["data", "gsm_actual", "Gramasi (g/m²)"],
+  ["data", "inspect_length_yard", "Panjang diukur (yard)", { jumlah: true }], ["data", "width_actual", "Lebar (cm)", { jumlah: true }], ["data", "gsm_actual", "Gramasi (g/m²)", { jumlah: true }],
   ["data", "grade", "Grade", { ubah: false }], ["data", "color_result", "Warna", { ubah: false, nama: INS_COLOR_LABEL }], ["data", "handfeel_result", "Handfeel", { ubah: false, nama: INS_HANDFEEL_LABEL }],
   ["data", "reason", "Alasan"], ["params", "reason", "Alasan"], ["data", "notes", "Catatan"], ["data", "remark", "Catatan"],
 ];
 const DAFTAR = { items: [["quantity", "Jumlah"]], rolls: [["length", "Panjang"], ["weight", "Berat"]] };
 
-/** Baris isian: `{ id, jalur, label, nilai, ubah, angka }`; `jalur` = letaknya di dalam butir antrean. */
+/** Baris isian: `{ id, jalur, label, nilai, ubah, angka, jumlah }`; `jalur` = letaknya di dalam butir antrean, `angka` = tersimpan sebagai
+ *  angka, `jumlah` = isian berkoma. */
 export function kolomIsian(it) {
   return KOLOM.filter(([g, k]) => it[g] && it[g][k] !== undefined && it[g][k] !== null && it[g][k] !== "")
-    .map(([g, k, label, o = {}]) => ({ id: `${g}.${k}`, jalur: [g, k], label, ubah: o.ubah !== false, angka: typeof it[g][k] === "number",
-      nilai: o.uang ? formatCurrency(it[g][k]) : o.nama?.[it[g][k]] || String(it[g][k]) }));
+    .map(([g, k, label, o = {}]) => ({ id: `${g}.${k}`, jalur: [g, k], label, ubah: o.ubah !== false, angka: typeof it[g][k] === "number", jumlah: Boolean(o.jumlah),
+      nilai: o.uang ? formatCurrency(it[g][k]) : o.nama?.[it[g][k]] || (o.jumlah ? teksBaku(it[g][k]) : String(it[g][k])) }));
 }
 
 /** Baris barang / roll. Baris "beli per roll" tidak bisa diubah jumlahnya (mengikuti roll yang dipilih), hanya dihapus. */
@@ -34,7 +35,7 @@ export function barisIsian(it) {
   return { kunci, baris: it.data[kunci].map((b, i) => ({
     i, nama: kunci === "rolls" ? `Roll ${i + 1}` : (it.baris?.[i] || `Barang ${i + 1}`), satuan: b.unit || "",
     kolom: DAFTAR[kunci].filter(([k]) => Number(b[k]) > 0).map(([k, label]) => ({ id: `${kunci}.${i}.${k}`, k, label,
-      ubah: b.purchase_mode !== "roll", nilai: String(b[k]) })) })) };
+      ubah: b.purchase_mode !== "roll", jumlah: true, nilai: teksBaku(b[k]) })) })) };
 }
 
 /** Isi baru dari ubahan form: `nilai` = {id: teks}, `buang` = Set indeks baris. Jenis datanya (angka/teks) dipertahankan. */

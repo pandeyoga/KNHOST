@@ -136,7 +136,7 @@ const BADGE_LABEL = {
   waiting_approval: "Menunggu persetujuan",
   waiting_stock: "Pending (menunggu barang)",
   approved: "Disetujui",
-  confirmed: "Dikonfirmasi",
+  confirmed: "Terkonfirmasi",
   partially_picked: "Sebagian diambil",
   picked: "Sudah diambil",
   partially_shipped: "Sebagian dikirim",
@@ -346,6 +346,7 @@ export const ROLE_DESK_TARGET = {
   wms_task:           { view: "wms-outbound",          nav_id: "wms-operations", focus_type: "wms_task" },
   // M5 — kartu SPK makloon di Meja MD membuka daftar Order Makloon tersorot.
   makloon_order:      { view: "makloon-orders",        nav_id: "purchase-orders", focus_type: "makloon_order" },
+  repair_order:       { view: "repair-orders",         nav_id: "wms-operations", focus_type: "repair_order" },   // P1-A — antrean yang sama
   // M30 — kartu "Perlu keputusan" membuka layar keputusan eskalasi (menu terpisahnya dihapus).
   wms_escalation:     { view: "escalations",           nav_id: "wms-operations", focus_type: "wms_task" },
   cycle_count:        { view: "operations",            nav_id: "wms-operations", focus_type: "cycle_count", tab: "cycle" },

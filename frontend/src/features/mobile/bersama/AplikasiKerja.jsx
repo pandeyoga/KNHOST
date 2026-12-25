@@ -12,7 +12,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { can } from "../../../config/roles";
-import { resolveDeepLinkTarget } from "../../../config/navigationConfig";
+import { HUB_TABS, resolveDeepLinkTarget } from "../../../config/navigationConfig";
 import MoreSection from "../../sales/mobile/MoreSection";
 import MobileAccountMenu from "../MobileAccountMenu";
 import MobileShell from "../MobileShell";
@@ -75,7 +75,7 @@ export default function AplikasiKerja({ rancangan, ...props }) {
   const diBilah = tabs.filter((t) => !t.tersembunyi).map((t) => t.id);
   const menu = milik.filter((l) => !l.lewat && !diBilah.includes(l.id));
   const pintu = (l) => <Baris key={l.id} label={l.judul} jumlah={jumlah[l.hitung]} onClick={() => buka(l.id)} testId={`hp-menu-${l.id}`} />;
-  const lengkap = milik.filter((l) => !["tugas", "absen"].includes(l.id));
+  const lengkap = milik.filter((l) => !["tugas", "absen"].includes(l.id) && !HUB_TABS[l.view]);   // kelompok menu bukan layar
   const lainnya = () => (
     <MobileAccountMenu user={user} onOpenFull={penuh} onForceDesktop={onForceDesktop} onLogout={onLogout} kecuali={(view, t) => Boolean(layarHpUntuk(user, view, t))}
       menuHp={milik.filter((l) => !l.lewat).map((l) => ({ id: l.id, label: l.judul, onOpen: () => buka(l.id) }))}

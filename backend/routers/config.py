@@ -29,7 +29,8 @@ from schemas_config import (
 from services import config_health, config_simulator
 from services import config_resolver as resolver
 from services import config_scoped_rules as aturan_khusus   # KF-T5
-from services import adaptasi_service, titik_pesan
+from services import adaptasi_service, simpan_usang, titik_pesan
+from services.kunci_pesanan import kunci_pesanan
 
 router = APIRouter(prefix="/api/config", tags=["config"])
 
@@ -411,6 +412,32 @@ async def _periksa_mode_adaptasi(request: Request, payload: ConfigBulkValuesIn, 
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+async def _tolak_usang(items: List[ConfigValueIn]) -> None:
+    """P1-C — pengaturan yang ditimpa masih seperti yang terbaca di layar? Diperiksa untuk semua butir sebelum satu pun ditulis."""
+    usang: List[Dict[str, Any]] = []
+    terkini: Dict[str, Any] = {}
+    for it in items:
+        entry = registry.get(it.key)
+        if not entry or "dilihat" not in it.model_fields_set or it.key in terkini:
+            continue
+        kini, akhir = await resolver.tersimpan_kini(it.key, it.scope_type, it.scope_id, _ctx(it.ctx))
+        pilihan = [o.get("value") for o in entry.get("options") or []]
+        if isinstance(kini, str) and pilihan and kini not in pilihan:   # nilai lama yang tidak dikenal: layarnya menampilkan pilihan lain
+            continue
+        if kini == it.dilihat or ("value" in it.model_fields_set and kini == it.value):
+            continue
+        terkini[it.key] = kini
+        usang.append({"field": it.key, "label": entry["label"],
+                      **simpan_usang.siapa(akhir.get("changed_by_id"), akhir.get("changed_by"), akhir.get("changed_at"))})
+    if usang:
+        raise simpan_usang.galat_usang(usang, terkini)
+
+
+def _satu_penyimpan():
+    """Pemeriksaan `dilihat` dan tulisannya tidak diselingi simpanan pengaturan orang lain."""
+    return kunci_pesanan("pengaturan", "menyimpan pengaturan", sebutan="Pengaturan ini")
+
+
 @router.put("/values")
 async def write_values(payload: ConfigBulkValuesIn, request: Request) -> Dict[str, Any]:
     """Simpan perubahan (bisa beberapa sekaligus). Append-only + langsung aktif di mesin."""
@@ -419,6 +446,16 @@ async def write_values(payload: ConfigBulkValuesIn, request: Request) -> Dict[st
     if not payload.items:
         raise HTTPException(status_code=400, detail="Tidak ada perubahan yang dikirim")
     await _periksa_mode_adaptasi(request, payload, actor, perms)
+    async with _satu_penyimpan():
+        return await _tulis_semua(payload, request, actor, perms)
+
+
+async def _tulis_semua(payload: ConfigBulkValuesIn, request: Request, actor: Dict[str, Any], perms: Any) -> Dict[str, Any]:
+    for item in payload.items:   # wewenang dulu: alasan penolakan `_tolak_usang` tidak terbaca orang yang tidak berhak
+        entry = registry.get(item.key)
+        if entry and not _may_edit(entry, actor, perms):
+            raise HTTPException(status_code=403, detail=_perm_error(entry))
+    await _tolak_usang(payload.items)
     saved: List[Dict[str, Any]] = []
     for item in payload.items:
         entry = registry.get(item.key)
@@ -473,10 +510,12 @@ async def reset_value(payload: ConfigValueIn, request: Request) -> Dict[str, Any
     if not alasan and entry["requires_reason"]:
         raise HTTPException(status_code=400, detail=resolver.alasan_wajib(entry))
     try:
-        row = await resolver.set_value(
-            payload.key, entry["default"], scope_type=payload.scope_type,
-            scope_id=payload.scope_id, actor=actor.get("name", ""), actor_id=actor.get("id", ""),
-            reason=alasan or resolver.ALASAN_BAWAAN_RESET)
+        async with _satu_penyimpan():
+            await _tolak_usang([payload])
+            row = await resolver.set_value(
+                payload.key, entry["default"], scope_type=payload.scope_type,
+                scope_id=payload.scope_id, actor=actor.get("name", ""), actor_id=actor.get("id", ""),
+                reason=alasan or resolver.ALASAN_BAWAAN_RESET)
     except resolver.ConfigWriteError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await audit(actor.get("name", ""), "config_value_reset", "config_values", row["id"],
@@ -500,10 +539,12 @@ async def clear_value_layer(payload: ConfigValueIn, request: Request) -> Dict[st
         raise HTTPException(status_code=403, detail=_perm_error(entry))
     await _assert_scope_write(request, entry, payload.scope_type, payload.scope_id)
     try:
-        row = await resolver.clear_layer(
-            payload.key, scope_type=payload.scope_type, scope_id=payload.scope_id,
-            actor=actor.get("name", ""), actor_id=actor.get("id", ""),
-            reason=payload.reason or "")
+        async with _satu_penyimpan():
+            await _tolak_usang([payload])
+            row = await resolver.clear_layer(
+                payload.key, scope_type=payload.scope_type, scope_id=payload.scope_id,
+                actor=actor.get("name", ""), actor_id=actor.get("id", ""),
+                reason=payload.reason or "")
     except resolver.ConfigWriteError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await audit(actor.get("name", ""), "config_value_cleared", "config_values", row["id"],

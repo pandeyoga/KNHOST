@@ -3,6 +3,7 @@ import { Plus } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { parseDecimal } from "../../utils/decimalInput";
 import { apiErrorText } from "../../utils/apiError";
+import { bentrokDari } from "../../utils/simpanUsang";
 import { askConfirm, askReason } from "../../services/confirmService";
 import useViewPreset from "../../hooks/useViewPreset";
 import { AskKnButton } from "../../components/AskKnButton";
@@ -61,6 +62,7 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
   const [creating, setCreating] = useState(false);
   const [amendPO, setAmendPO] = useState(null);  // Phase 7.2 — PO yang sedang direvisi
   const [amending, setAmending] = useState(false);
+  const [amendUsang, setAmendUsang] = useState(null);   // P1-C — PO direvisi orang lain sejak formulirnya dibuka
   const alasan = useAlasanPO();   // G7-T3 — barang pesanan khusus: melebihi kebutuhan, atau pemasoknya bukan pemenang
 
   // P2 — paginasi server-side + pencarian (po_number / supplier).
@@ -283,7 +285,7 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
     } catch (e) { setError(apiErrorText(e, "Gagal menutup PO.")); }
   };
 
-  const mulaiRevisi = (po) => { setError(""); setSelectedPO(null); setAmendPO(po); };
+  const mulaiRevisi = (po) => { setError(""); setSelectedPO(null); setAmendUsang(null); setAmendPO(po); };
 
   const handleCloseForm = () => {
     setShowCreateForm(false);
@@ -294,7 +296,7 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
   // Phase 7.2 — submit amandemen PO (re-approval penuh di backend).
   const handleSubmitAmend = async (payload) => {
     if (!amendPO) return;
-    setAmending(true);
+    setAmending(true); setError("");
     try {
       const res = await axios.post(`${API}/purchase-orders/${amendPO.id}/amend`, { ...payload, over_reason: alasan.kirim.over_reason });
       const po = res.data;
@@ -306,7 +308,10 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
       await fetchPOs();
       await handleViewDetail(po.id);
     } catch (e) {
-      setError(alasan.galat(e, "Revisi belum tersimpan. Coba lagi."));
+      const usang = bentrokDari(e);   // muat isi terbarunya; formulir menggabungnya dengan ketikan yang sudah ada
+      const terbaru = usang && await axios.get(`${API}/purchase-orders/${amendPO.id}`).then((r) => r.data).catch(() => null);
+      if (terbaru) { setAmendUsang(usang); setAmendPO(terbaru); }
+      else setError(alasan.galat(e, "Revisi belum tersimpan. Coba lagi."));
     } finally {
       setAmending(false);
     }
@@ -385,7 +390,7 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
           po={amendPO}
           warehouses={warehouses}
           suppliers={suppliers}
-          submitting={amending} error={error} alasan={<AlasanPO alasan={alasan} testId="po-amend" />}
+          submitting={amending} error={error} usang={amendUsang} alasan={<AlasanPO alasan={alasan} testId="po-amend" />}
           onSubmit={handleSubmitAmend}
           onClose={() => { const id = amendPO?.id; setAmendPO(null); setError(""); alasan.kosongkan(); if (id) handleViewDetail(id); }}
         />

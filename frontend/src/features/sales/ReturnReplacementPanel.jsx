@@ -6,6 +6,7 @@ import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
 import { Kotak } from "../../components/Kotak";
 import ResponsiveTable from "../../components/ResponsiveTable";
+import DecimalInput from "../../components/DecimalInput";
 import { formatCurrency, formatQty } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
 import { isQc2 } from "./returns/qc2Labels";
@@ -54,8 +55,8 @@ export default function ReturnReplacementPanel({ ret, onChanged, onNavigate }) {
     { key: "harga", header: "Harga asal", align: "right", render: (o) => `${rp(o.unit_price_base)}/${o.unit_base}` },
     { key: "nilai", header: "Nilai", align: "right", mobile: "amount", render: (o) => rp(o.value) },
     { key: "ganti", header: "Pengganti (yard)", align: "right", mobileWrap: true, render: (o) => (canCreate && !o.conversion_error
-      ? <input data-testid={`replacement-qty-${o.product_id}`} aria-label={`Pengganti ${o.product_name} (yard)`} type="number" className="field w-28 text-right" value={qty[o.product_id] ?? ""}
-          onChange={(e) => setQty({ ...qty, [o.product_id]: e.target.value })} /> : "—") },
+      ? <DecimalInput data-testid={`replacement-qty-${o.product_id}`} aria-label={`Pengganti ${o.product_name} (yard)`} className="field w-28 text-right" value={qty[o.product_id] ?? ""}
+          onChange={(v) => setQty({ ...qty, [o.product_id]: v })} /> : "—") },
   ];
   return (
     <Kotak testId="return-replacement-panel" ikon={Repeat} judul="Pesanan pengganti" kelasIsi="space-y-3 text-fs-13">

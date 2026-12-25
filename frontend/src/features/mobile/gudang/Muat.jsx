@@ -1,5 +1,5 @@
 /**
- * Muat — barang satu pesanan yang sudah diambil di satu gudang: periksa rollnya, cek saat naik truk, lalu berangkatkan.
+ * Muat — barang satu kiriman yang sudah diambil di satu gudang: periksa rollnya, cek saat naik truk, lalu berangkatkan.
  * Satu kali berangkat = satu nomor surat jalan. Syarat berangkatnya (bayar, mutu, label, cek muat) dinilai server.
  */
 import { useState } from "react";
@@ -16,6 +16,7 @@ import { offlinePost } from "../../../utils/offlineQueue";
 import SuratJalanMuatanList from "../../logistics/SuratJalanMuatanList";
 import { PrintRfidButton } from "../../rfid/PrintRfidDialog";
 import { LIVE_TOPICS_WMS } from "../../wms/liveWmsTopics";
+import { kirimanTugas, rincianKirim } from "../../wms/SaringanKerja";
 import RollDitolak, { TandaDitolak } from "../../wms/RollDitolak";
 import KotakPindai from "../pindai/KotakPindai";
 import { samaKode } from "../pindai/usePindai";
@@ -24,9 +25,12 @@ import { Judul, Rinci, Subhalaman, TombolBawah, useMuat } from "./bagian";
 
 const jumlah = (t) => (Number(t.picked_qty) || 0) - (Number(t.shipped_qty) || 0);
 
-/** Kalimat hasil cek muat terakhir → `{ baik, teks }`. */
-export function kalimatCek(h, simulasi = false) {
+/** Kalimat hasil cek muat terakhir → `{ baik, teks }`. `susulan` = nomor roll yang diambil sesudah cek atau izinnya. */
+export function kalimatCek(h, simulasi = false, susulan = []) {
   if (!h) return null;
+  if (["clean", "override", "simulated"].includes(h.result) && susulan.length) {
+    return { baik: false, teks: `${susulan.length} roll diambil sesudah cek muat dan izinnya: ${susulan.slice(0, 5).join(", ")}${susulan.length > 5 ? `, dan ${susulan.length - 5} lagi` : ""}. Cek muat lagi, atau minta izin baru.` };
+  }
   const n = (k) => h[k]?.length || 0;
   if (h.result === "clean") return { baik: true, teks: `Cek muat cocok: ${h.manifest?.length || h.expected || 0} roll.` };
   if (h.result === "override") return { baik: true, teks: `Boleh berangkat tanpa cek muat, disetujui ${h.by || "atasan"}: ${h.reason || ""}` };
@@ -41,7 +45,7 @@ export function kalimatCek(h, simulasi = false) {
 export function kalimatDitolak(teks, d = {}) {
   if (!/Loading Check|bertag/i.test(teks)) return teks;
   const n = (d.untagged_rolls || []).length;
-  if (d.last_result) return `Belum boleh berangkat. ${kalimatCek(d.last_result, d.rfid_simulation).teks}`;
+  if (d.last_result) return `Belum boleh berangkat. ${kalimatCek(d.last_result, d.rfid_simulation, d.roll_susulan).teks}`;
   return n ? `Belum boleh berangkat. ${n} roll belum bertag: cetak labelnya, atau minta Admin Gudang mengecek muatannya.` : "Belum boleh berangkat. Cek dulu roll yang naik ke truk.";
 }
 
@@ -49,7 +53,8 @@ export default function Muat({ muatan, user, buka, onTutup, onBerubah }) {
   const t = muatan.tugas[0];
   const gudang = t.warehouse_id;
   const dasar = `/outbound/so/${t.order_id}/loading-check`;
-  const cek = useMuat(dasar, { params: { warehouse_id: gudang }, topik: LIVE_TOPICS_WMS.loadingCheck });
+  const lingkup = { warehouse_id: gudang, ...(kirimanTugas(t) ? { rencana_id: kirimanTugas(t) } : {}) };   // satu kiriman, bukan seluruh pesanan
+  const cek = useMuat(dasar, { params: lingkup, topik: LIVE_TOPICS_WMS.loadingCheck });
   const [galat, setGalat] = useState("");
   const [sibuk, setSibuk] = useState("");
   const [hasil, setHasil] = useState(null);
@@ -62,7 +67,7 @@ export default function Muat({ muatan, user, buka, onTutup, onBerubah }) {
     setSibuk(kunci); setGalat("");
     try { const r = await fn(); await cek.muat({ quiet: true }); return r; } catch (e) { setGalat(kalimatDitolak(apiErrorText(e, kalimat), cek.data || {})); return null; } finally { setSibuk(""); }
   };
-  const mulai = () => { setHasil(null); return jalan("cek", () => axios.post(`${API}${dasar}/start`, null, { params: { warehouse_id: gudang } })); };
+  const mulai = () => { setHasil(null); return jalan("cek", () => axios.post(`${API}${dasar}/start`, null, { params: lingkup })); };
   const terbaca = new Set([...(sesi?.scanned_epcs || [])]);
   const beres = new Set(sesi?.untagged_resolved || []);
   const barisCek = !sesi ? [] : [...(sesi.expected || []).map((e) => ({ id: e.epc, roll_no: e.roll_no, epc: e.epc, ada: terbaca.has(e.epc) })),
@@ -98,12 +103,13 @@ export default function Muat({ muatan, user, buka, onTutup, onBerubah }) {
     if (reason) await jalan("batal", () => axios.post(`${API}/outbound/loading-check/${sesi.id}/cancel`, { reason }));
   };
   const setujui = async () => {
-    const reason = await askReason({ title: "Berangkat tanpa cek muat?", message: "Persetujuan ini berlaku untuk roll yang dimuat sekarang.", reasonLabel: "Kenapa?", confirmLabel: "Setujui" });
-    if (reason) await jalan("setuju", () => axios.post(`${API}${dasar}/override`, { reason, warehouse_id: gudang }));
+    const roll = d.rolls || [];
+    const reason = await askReason({ title: "Berangkat tanpa cek muat?", message: `Persetujuan ini hanya untuk ${roll.length} roll: ${roll.map((r) => r.roll_no).join(", ")}. Roll yang diambil sesudah ini perlu persetujuan baru.`, reasonLabel: "Kenapa?", confirmLabel: "Setujui" });
+    if (reason) await jalan("setuju", () => axios.post(`${API}${dasar}/override`, { reason, ...lingkup, roll_ids: roll.map((r) => r.id) }));
   };
   const berangkat = async () => {
     if (!(await askConfirm({ title: "Berangkatkan muatan ini?", message: `${muatan.tugas.map((x) => `${formatQty(jumlah(x))} ${x.unit || ""} ${x.product_name}`).join(", ")}. Surat jalan langsung dibuat.`, confirmLabel: "Berangkatkan" }))) return;
-    const r = await jalan("berangkat", () => offlinePost(`${API}/outbound/so/${t.order_id}/dispatch-batch`, null, { params: { warehouse_id: gudang }, label: `Berangkatkan ${t.order_number || "muatan"}` }));
+    const r = await jalan("berangkat", () => offlinePost(`${API}/outbound/so/${t.order_id}/dispatch-batch`, null, { params: lingkup, label: `Berangkatkan ${t.order_number || "muatan"}` }));
     if (!r) return;
     if (r.queued) { notifySuccess("Tersimpan di HP", "Surat jalan dibuat begitu sinyal kembali."); onTutup(); return; }
     setSj(r.data); onBerubah?.();
@@ -115,12 +121,12 @@ export default function Muat({ muatan, user, buka, onTutup, onBerubah }) {
         <div className="m-card space-y-2 p-4 text-center"><CheckCircle2 size={40} className="mx-auto text-kn-success-text" aria-hidden="true" />
           <p className="kn-hp-title" data-testid="hp-muat-sj">Surat jalan {sj.shipment_no}</p><p className="kn-hp-support">{formatQty(sj.qty)} {sj.unit} untuk {t.customer_name || t.order_number}</p></div>
         <SuratJalanMuatanList orderId={t.order_id} warehouseId={gudang} currentUser={user} testId="hp-muat-cetak" />
-        {can(user?.permissions, "logistics", "create") && <Button jenis="utama" className="btn-touch btn-primary-cta w-full" icon={Truck} onClick={() => buka("pengiriman", { shipment_id: sj.shipments?.[0]?.id })} testId="hp-muat-pengiriman">Buat pengiriman</Button>}
+        {can(user?.permissions, "logistics", "manage") && <Button jenis="utama" className="btn-touch btn-primary-cta w-full" icon={Truck} onClick={() => buka("pengiriman", { shipment_id: sj.shipments?.[0]?.id })} testId="hp-muat-pengiriman">Buat pengiriman</Button>}
         <Button className="btn-touch w-full" onClick={onTutup} testId="hp-muat-kembali">Kembali ke daftar</Button>
       </Subhalaman>
     );
   }
-  const terakhir = kalimatCek(d.last_result, d.rfid_simulation);
+  const terakhir = kalimatCek(d.last_result, d.rfid_simulation, d.roll_susulan);
   const belumTag = d.untagged_rolls || [];
   const nAda = barisCek.filter((b) => b.ada).length;
   const ditolak = d.ditolak || [];
@@ -130,7 +136,7 @@ export default function Muat({ muatan, user, buka, onTutup, onBerubah }) {
       {sesi && <KotakPindai testId="hp-muat-pindai" terus onKode={pindaiMuat} sibuk={sibuk === "pindai"} hasil={hasil} />}
       <div className="m-card space-y-3 p-3">
         <p className="kn-hp-title">{t.customer_name || t.order_number}</p>
-        <Rinci isi={[["Pesanan", t.customer_name && t.order_number], ["Gudang", t.warehouse_name], ["Kirim ke", t.kota_tujuan], ["Pengantar", t.pengantar]]} />
+        <Rinci isi={[["Pesanan", t.customer_name && t.order_number], ["Gudang", t.warehouse_name], ...rincianKirim(t)]} />
         <div className="space-y-1 border-t border-kn-divider pt-2">
           {muatan.tugas.map((x) => <p key={x.id} className="flex justify-between gap-2 kn-hp-info"><span className="min-w-0 break-words">{x.product_name}</span><b className="shrink-0 tabular-nums">{formatQty(jumlah(x))} {x.unit}</b></p>)}
         </div>
@@ -155,7 +161,7 @@ export default function Muat({ muatan, user, buka, onTutup, onBerubah }) {
           {belumTag.length > 0 && !terakhir?.baik && <CetakLabelMuatan tugas={muatan.tugas} nomor={belumTag} onSelesai={() => cek.muat({ quiet: true })} />}
           {d.rfid_simulation && belumTag.length > 0 && <Button className="btn-touch w-full" sibuk={sibuk === "tag"} onClick={() => jalan("tag", () => axios.post(`${API}${dasar}/simulate-tags`, { warehouse_id: gudang }))} testId="hp-muat-tag-latihan">Buat label latihan</Button>}
           <Button className="btn-touch w-full" icon={ScanLine} sibuk={sibuk === "cek"} onClick={mulai} testId="hp-muat-cek-mulai">{terakhir ? "Cek muat lagi" : "Cek roll saat naik truk"}</Button>
-          {!terakhir?.baik && izin("approve") && <Button jenis="teks" className="btn-touch w-full" sibuk={sibuk === "setuju"} onClick={setujui} testId="hp-muat-setujui">Setujui tanpa cek muat</Button>}
+          {!terakhir?.baik && izin("approve") && (d.rolls || []).length > 0 && <Button jenis="teks" className="btn-touch w-full" sibuk={sibuk === "setuju"} onClick={setujui} testId="hp-muat-setujui">Setujui tanpa cek muat</Button>}
         </section>
       )}
       <TombolBawah testId="hp-muat-bawah">

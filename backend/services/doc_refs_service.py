@@ -155,7 +155,7 @@ DOC_TYPES: Dict[str, Dict[str, Any]] = {d["doc_type"]: d for d in [
     _T("landed_cost", "landed_cost_vouchers", "voucher_number", "Biaya Masuk (Landed Cost)", "landed-cost",
        order=27, needs_parent=True, source_fk=["po_ids"], perm=("landed_cost", "view")),
     _T("vendor_bill", "vendor_bills", "bill_number", "Tagihan Pemasok",
-       "vendor-bills", order=30, needs_parent=True, source_fk=["po_id", "makloon_order_id"],
+       "vendor-bills", order=30, needs_parent=True, source_fk=["po_id", "makloon_order_id", "repair_order_id"],
        perm=("vendor_bill", "view")),
     # FASE G-7 — kontrabon: satu dokumen menggabungkan banyak faktur supplier satu siklus.
     _T("contra_bon", "contra_bons", "number", "Kontrabon (Tukar Faktur)", "contra-bons",
@@ -305,6 +305,7 @@ JOURNAL_SOURCE_TYPE: Dict[str, str] = {
     "shipment_revenue": "shipment", "shipment_cogs": "shipment",
     "subcon_issue": "makloon_order", "subcon_receipt": "makloon_order",
     "subcon_service": "vendor_bill", "subcon_service_invoice": "vendor_bill", "goods_receipt": "grn",   # MP-T4b
+    "repair_order_reklas": "repair_order",   # P1-A
     "advance_reclass": "sales_order", "contra_bon_deduction": "contra_bon",
     # PK-44 (IA-10)
     "petty_cash_settlement": "cash_settlement",
@@ -1054,6 +1055,8 @@ async def backfill(dry_run: bool = True) -> Dict[str, Any]:
                note="kontrak makloon")
     await rule("vendor_bill", "makloon_order", "settles", "vendor_bills", "makloon_order_id",
                note="tagihan jasa makloon")
+    await rule("vendor_bill", "repair_order", "settles", "vendor_bills", "repair_order_id",
+               note="ongkos perbaikan di mitra")   # P1-A
 
     # Rantai penjualan
     await rule("sales_order", "special_order", "parent", "sales_orders",

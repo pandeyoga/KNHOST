@@ -37,6 +37,7 @@ import MkoStepDeadline from "./makloon/MkoStepDeadline";   // G2-F — tenggat �
 import MkoPersetujuan, { bolehDiulang } from "./makloon/MkoPersetujuan";   // G1-H — order di atas batas persetujuan
 import { IssueModal, ReceiveModal, RecordServiceModal } from "./makloon/MkoStepModals";   // Fase 4 · R3 (L-03)
 import { Bagian, DaftarNilai } from "./daftarBagian";
+import { parseDecimal } from "../../utils/decimalInput";
 
 const STEP_STATUS = {
   pending: ["Bahan belum dikirim", "neutral"], issued: ["Dikerjakan mitra", "info"], received: ["Diterima", "success"],
@@ -112,7 +113,7 @@ export default function MakloonOrderDetailPanel({ mkoId, currentUser, onBack, on
     setBusy(true);
     try {
       const body = { step_seq: step.seq, from_warehouse_id: whId, ...(reason ? { deviation_reason: reason } : {}) };
-      if (docUom && parseFloat(docQty) > 0) { body.doc_uom = docUom; body.doc_qty = parseFloat(docQty); }
+      if (docUom && parseDecimal(docQty) > 0) { body.doc_uom = docUom; body.doc_qty = parseDecimal(docQty); }
       if (rollIds?.length) body.roll_ids = rollIds;   // issue per roll (pilih/pindai)
       await axios.post(`${API}/makloon-orders/${mkoId}/issue`, body);
       setIssueStep(null); await segar();

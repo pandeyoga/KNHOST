@@ -18,6 +18,8 @@
 import { useState } from "react";
 import { AlertTriangle, Plus, Trash2 } from "lucide-react";
 import KNSelect from "../../../components/KNSelect";
+import DecimalInput from "../../../components/DecimalInput";
+import MoneyInput from "../../../components/MoneyInput";
 import { ROLE_REGISTRY, roleLabel } from "../../../config/roles";   // KP-T7 — pilihan peran kustom
 
 /**
@@ -94,19 +96,12 @@ function CellInput({ col, value, disabled, onChange, testId }) {
       />
     );
   }
-  if (col.type === "pct" || col.type === "money" || col.type === "int" || col.type === "decimal") {
-    return (
-      <input
-        type="number"
-        step={col.type === "int" ? 1 : 0.01}
-        className="form-input cfg-tbl-input"
-        value={value ?? ""}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value === "" ? "" : num(e.target.value))}
-        data-testid={testId}
-        aria-label={col.label}
-      />
-    );
+  if (["pct", "money", "int", "decimal"].includes(col.type)) {
+    const sama = { className: "form-input cfg-tbl-input", value: value ?? "", disabled, "aria-label": col.label };
+    const kirim = (v) => onChange(num(v));
+    if (col.type === "money") return <MoneyInput {...sama} testId={testId} showPreview={false} ribuan allowNegative onChange={kirim} />;
+    if (col.type === "int") return <input {...sama} type="number" step={1} data-testid={testId} onChange={(e) => kirim(e.target.value)} />;
+    return <DecimalInput {...sama} data-testid={testId} onChange={kirim} />;
   }
   return (
     <input

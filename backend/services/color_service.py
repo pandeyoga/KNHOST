@@ -7,7 +7,7 @@ Dipakai lintas menu (Master Produk, Template Varian, POS, Special Order, Makloon
 Backward-compat: produk lama pakai `color` teks bebas; color_code opsional.
 """
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 from db import db
 from core_utils import new_id, now_iso, safe_doc
@@ -296,8 +296,8 @@ async def delete_color(color_id: str) -> Dict[str, Any]:
     return {"deleted": True, "id": color_id}
 
 
-async def nearest(hex_value: str, limit: int = 8) -> Dict[str, Any]:
-    """Cari warna terdekat by hex (ΔE redmean sederhana)."""
+async def nearest(hex_value: str, limit: int = 8, kecuali: Iterable[str] = ()) -> Dict[str, Any]:
+    """Cari warna terdekat by hex (ΔE redmean sederhana); `kecuali` = id warna yang tidak ditawarkan."""
     target = hex_to_rgb(hex_value)
     if target is None:
         raise ValueError("Hex tidak valid (mis. #1A2B3C)")
@@ -306,7 +306,7 @@ async def nearest(hex_value: str, limit: int = 8) -> Dict[str, Any]:
     scored = []
     for r in rows:
         rgb = hex_to_rgb(r.get("hex", ""))
-        if rgb is None:
+        if rgb is None or r.get("id") in kecuali:
             continue
         d = color_distance(target, rgb)
         scored.append({**safe_doc(r), "distance": round(d, 2)})

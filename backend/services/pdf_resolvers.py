@@ -1066,8 +1066,22 @@ _KETENTUAN_SJ = (
 )
 
 
+def tabel_kiriman(kiriman: list) -> dict:
+    """P1-B — tujuan tiap kiriman di surat gudang, supaya barang dua kiriman pesanan yang sama tidak tertukar."""
+    kolom = [_col(k, label) for k, label in (("pesanan", "Pesanan"), ("tujuan", "Kirim ke"), ("penerima", "Penerima"), ("tanggal", "Tanggal"), ("kurir", "Kurir"))]
+    return {"title": "Tujuan kiriman", "columns": kolom, "items": [
+        {"pesanan": " · ".join(x for x in (k.get("order_number"), f"kiriman {k['kiriman_ke']}" if k.get("kiriman_ke") else "") if x),
+         "tujuan": "Diambil sendiri" if k["cara"] == "ambil" else k["alamat_tujuan"] or "Belum diisi",
+         "penerima": k["penerima"] or ("-" if k["cara"] == "ambil" else "Belum diisi"), "tanggal": fmt_date(k["tanggal"]) or "Belum ditentukan",
+         "kurir": k["kurir"] or ("-" if k["cara"] == "ambil" else "Belum ditentukan")} for k in kiriman]}
+
+
 # ── Surat Pengambilan Barang (Picking List) — dari sales_orders ──────────────
 async def resolve_picking_list(doc, db):
+    from services import saringan_gudang as sg
+    from services.rencana_kirim import semua_tujuan
+    info = await sg.info_kirim([doc.get("id")])
+    kiriman = [{"order_number": doc.get("number", ""), **sg.tujuan_kiriman(info, doc.get("id"), k["rencana_id"])} for k in semua_tujuan(doc)] if info else []
     rows, _ = await _wms_scan_rows(db, {"order_id": doc.get("id")}, "outbound")
     rows = await _isi_roll_dicadangkan(db, doc.get("id"), rows)
     items = [{"no": i, "sku": r["sku"], "desc": r["product_name"], "bin": r["bin_id"],
@@ -1086,7 +1100,7 @@ async def resolve_picking_list(doc, db):
         "columns": [_col("no", "No", "num"), _col("sku", "SKU"), _col("desc", "Nama Barang"),
                     _col("bin", "Lokasi Bin", "ctr"), _col("roll", "Roll ID", "ctr"),
                     _col("lot", "Lot", "ctr"), _col("qty", "Qty Ambil", "num")],
-        "items": items,
+        "items": items, "extra_tables": [tabel_kiriman(kiriman)] if kiriman else [],
         "totals": [{"label": "Jumlah Baris", "value": str(len(rows))},
                    {"label": "Total Kuantitas", "value": total, "strong": True}],
         "notes": (doc.get("picking_notes") or "Ambil sesuai lokasi bin & roll ID. Scan setiap roll saat pengambilan untuk validasi.") if items else "⚠ Belum ada alokasi pengambilan (outbound) untuk order ini. Konfirmasi & proses picking di gudang terlebih dahulu.",
@@ -1223,8 +1237,8 @@ async def resolve_delivery_note(doc, db):
 # (T3); packing list = lampiran SJ "Lampiran x/y" berkolom no roll, lot, warna, grade & berat bila datanya ada (T4).
 # Sumber = dokumen `shipments` bernomor sama (`shipment_load_service`); `source_id` = kepala nomor itu. SJ tidak
 # memuat harga. Jumlah baris per lembar lampiran adalah TATA LETAK cetak (A4 tegak, huruf tabel 9 pt — setara ukuran
-# huruf templat), bukan aturan bisnis (`02_STANDAR.md` §2). Diukur dengan WeasyPrint pada templat bawaan: 34 baris masih
-# satu lembar, 36 sudah dua; 30 menyisakan ruang untuk nama kain dua baris, sehingga "Lampiran x/y" = lembar kertas.
+# huruf templat), bukan aturan bisnis (`02_STANDAR.md` §2). Angka ini hanya pembagian isi yang disidik tanda tangan (tidak
+# boleh berubah); lembar yang benar-benar dicetak dibagi ulang menurut tinggi barisnya oleh `pdf_lampiran.susun`.
 LAMPIRAN_BARIS = 30
 
 
@@ -1300,8 +1314,8 @@ async def resolve_shipment(doc, db):
               "rolls": _rolls_cell(p["rolls"]), "jumlah": f"{fmt_num(p['qty'])} {p['unit']}".strip()}
              for i, p in enumerate(load["products"], 1)]
     number = load["shipment_no"] or head["id"]
-    rows, pages, appendix = _daftar_kemasan(
-        rolls, number, f"{so_no} · {pengiriman}" if balik else f"{so_no} · Pengiriman ke-{seq}")
+    keterangan = f"{so_no} · {pengiriman}" if balik else f"{so_no} · Pengiriman ke-{seq}"
+    rows, pages, appendix = _daftar_kemasan(rolls, number, keterangan)
     return {
         "title": "Surat Jalan", "number": number,
         "date": fmt_date(head.get("dispatched_at") or head.get("created_at")),
@@ -1327,7 +1341,7 @@ async def resolve_shipment(doc, db):
                        {"label": "Pengemudi / Ekspedisi", "role": "Sopir",
                         "name": ((lg or {}).get("driver_name") or (lg or {}).get("courier_name") or "")},
                        {"label": "Diterima Oleh", "role": "Pelanggan", "name": ""}],
-        "appendix": appendix,
+        "appendix": appendix, "_kemasan": {"number": number, "keterangan": keterangan},   # P1-E (N2) — dibagi ulang `pdf_lampiran`
         "_amount": 0,
     }
 
@@ -1384,7 +1398,8 @@ async def resolve_manual_issue(doc, db):
               "rolls": _rolls_cell(g["rolls"]), "jumlah": f"{fmt_num(g['qty'])} {g['unit']}".strip()}
              for i, g in enumerate(per_prod.values(), 1)]
     number = doc.get("number") or doc.get("id")
-    rows, pages, appendix = _daftar_kemasan(rolls, number, doc.get("tujuan_label") or "-")
+    keterangan = doc.get("tujuan_label") or "-"
+    rows, pages, appendix = _daftar_kemasan(rolls, number, keterangan)
     wh = await db.warehouses.find_one({"id": doc.get("warehouse_id")}, {"_id": 0, "name": 1}) or {}
     # Alamat = potret `ship_to` dokumen; dokumen lama tanpa potret memakai alamat utama pelanggan (`addresses[]`).
     cust = await db.customers.find_one({"id": doc.get("customer_id")}, {
@@ -1414,7 +1429,7 @@ async def resolve_manual_issue(doc, db):
         "signatures": [{"label": "Dikirim Oleh", "role": "Gudang", "name": (doc.get("posted_by") or {}).get("name") or ""},
                        {"label": "Pengemudi / Ekspedisi", "role": "Sopir", "name": doc.get("driver") or ""},
                        {"label": "Diterima Oleh", "role": "Penerima", "name": ""}],
-        "appendix": appendix,
+        "appendix": appendix, "_kemasan": {"number": number, "keterangan": keterangan},   # P1-E (N2) — dibagi ulang `pdf_lampiran`
         "_amount": 0,
     }
 

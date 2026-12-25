@@ -193,8 +193,9 @@ async def test_biaya_tambahan_bernama_sama_tidak_tertukar(klien, db, u, gudang_p
     assert len({x["line_id"] for x in (a, b, c)}) == 3 and a["amount"] == MASK
     assert (await klien.get(alamat, headers=gudang_plus)).json()["aux_fees"][1]["line_id"] == b["line_id"], "pengenalnya tetap dari baca ke baca"
 
-    async def simpan(baris):
-        r = await klien.patch(alamat, headers=gudang_plus, json={"aux_fees": [{k: v for k, v in x.items() if k != "amount"} for x in baris]})
+    async def simpan(baris):   # P1-C — layar mengirim biaya yang dilihatnya; nominal yang tidak tampil disebut begitu
+        lihat = [{**x, "amount": "(tidak tampil)"} for x in (a, b, c)]
+        r = await klien.patch(alamat, headers=gudang_plus, json={"aux_fees": [{k: v for k, v in x.items() if k != "amount"} for x in baris], "dilihat": {"aux_fees": lihat}})
         d = await db.supplier_contracts.find_one({"id": "ctr_p"})
         await db.supplier_contracts.replace_one({"_id": asli["_id"]}, asli)
         return r, [x["amount"] for x in d["aux_fees"]]
@@ -216,7 +217,7 @@ async def test_biaya_tambahan_bernama_sama_tidak_tertukar(klien, db, u, gudang_p
     hal = (await klien.get("/api/supplier-contracts?page=1&page_size=50", headers=gudang_plus)).json()["items"]
     assert [x["line_id"] for k in hal if k["id"] == "ctr_p" for x in k["aux_fees"]] == [a["line_id"], b["line_id"], c["line_id"]]
     # sekali disimpan yang melihat harganya, pengenalnya tetap milik barisnya
-    r = await klien.patch(alamat, headers=u["admin"], json={"aux_fees": [{**x, "amount": n["amount"]} for x, n in zip((a, b, c), AUX)]})
+    r = await klien.patch(alamat, headers=u["admin"], json={"aux_fees": [{**x, "amount": n["amount"]} for x, n in zip((a, b, c), AUX)], "dilihat": {"aux_fees": AUX}})
     assert r.status_code == 200 and [x["line_id"] for x in (await db.supplier_contracts.find_one({"id": "ctr_p"}))["aux_fees"]] == [a["line_id"], b["line_id"], c["line_id"]]
     await db.supplier_contracts.replace_one({"_id": asli["_id"]}, asli)
 
@@ -345,7 +346,7 @@ async def test_penjaga_menemukan_rute_yang_lupa_didaftarkan(klien, db, u, gudang
     async def lewati(_me, _pa, mentah, _to):
         return mentah
     monkeypatch.setattr(it, "jaga", lewati)
-    r = await klien.patch("/api/supplier-contracts/ctr_p", headers=gudang_plus, json={"tariff_rate": 0, "title": "X"})
+    r = await klien.patch("/api/supplier-contracts/ctr_p", headers=gudang_plus, json={"tariff_rate": 0, "title": "X", "dilihat": {"tariff_rate": 2_750, "title": asli.get("title")}})
     assert r.status_code == 200, r.text[:200]
     hasil = list(penjaga_isian.CATATAN)
     penjaga_isian.CATATAN.clear()

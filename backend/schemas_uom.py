@@ -6,7 +6,7 @@ from typing import List, Optional
 
 from pydantic import BaseModel, Field
 
-from core_utils import MoneyDecimal, QtyDecimal
+from core_utils import FactorDecimal, QtyDecimal
 
 
 class UomRuleIn(BaseModel):
@@ -14,7 +14,7 @@ class UomRuleIn(BaseModel):
     from_unit: str
     to_unit: str
     kind: str = "fixed"                 # fixed | pack | formula
-    factor: MoneyDecimal = Field(0.0, ge=0)    # wajib > 0 untuk fixed/pack
+    factor: FactorDecimal = Field(0.0, ge=0)   # wajib > 0 untuk fixed/pack
     formula: str = ""                   # gsm_width (kind=formula)
     dimension: str = ""                 # length | weight | count | area | cross
     label: str = ""
@@ -26,7 +26,7 @@ class UomRulePatch(BaseModel):
     from_unit: Optional[str] = None
     to_unit: Optional[str] = None
     kind: Optional[str] = None
-    factor: Optional[MoneyDecimal] = None
+    factor: Optional[FactorDecimal] = None
     formula: Optional[str] = None
     dimension: Optional[str] = None
     label: Optional[str] = None

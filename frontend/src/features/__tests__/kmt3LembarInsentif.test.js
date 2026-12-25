@@ -8,7 +8,7 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import IncentiveSheetsView, { alasanBuat, TEKS_KOSONG } from "../incentive/IncentiveSheetsView";
-import IncentiveSheetDetail, { alasanAjukan, bacaNominal, tampilNominal, teksBerubah, teksKonfirmasiSahkan }
+import IncentiveSheetDetail, { alasanAjukan, bacaNominal, teksBerubah, teksKonfirmasiSahkan }
   from "../incentive/IncentiveSheetDetail";
 import CapaianView, { alasanBuatLembar } from "../incentive/CapaianView";
 import { AppNavProvider } from "../../context/AppNavContext";
@@ -84,7 +84,6 @@ test("teks bantu: konfirmasi Sahkan, selisih potret, isian nominal, alasan tombo
     .toBe("Berubah sejak dipotret: Omzet bersih −Rp 50.000.000");
   expect(teksBerubah({ field: "realisasi_harga_pct", label: "Realisasi harga", diff: 1.5, current: 87.7 }))
     .toBe("Berubah sejak dipotret: Realisasi harga +1,5 poin");
-  expect(tampilNominal("2000000")).toBe("2.000.000");
   expect(bacaNominal("-500.000", true)).toBe("-500000");
   expect(bacaNominal("-500.000", false)).toBe("500000");   // negatif hanya baris penyesuaian
   expect(alasanBuat({ canWrite: false, canPrepare: true })).toBe("Pilih satu PT dulu.");

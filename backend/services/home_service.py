@@ -320,7 +320,8 @@ SALES_BOARD_KEYS = ("special_order", "sales_order", "price")
 #: hanya manajer boleh lepas. Ketiganya sebelumnya hanya terlihat kalau petugas membuka
 #: tab yang tepat pada layar Operasi — barang bisa berhenti berhari-hari tanpa satu
 #: layar pun menyebutnya.
-WAREHOUSE_BOARD_KEYS = ("transfer", "cycle_count", "inspection_hold")
+#: P1-E (G-9) — + barang yang datang/diambil tidak sesuai dan menunggu keputusan (`wms.approve`).
+WAREHOUSE_BOARD_KEYS = ("wms_escalation", "transfer", "cycle_count", "inspection_hold")
 
 #: FINANCE (2026-06) — keputusan yang MENAHAN UANG di Meja Finance: kontrabon yang
 #: menunggu verifikasi/persetujuan/keputusan sengketa (pemasok tidak dibayar sampai

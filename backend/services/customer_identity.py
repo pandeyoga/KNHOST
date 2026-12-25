@@ -35,8 +35,14 @@ def _galat(status: int, code: str, message: str) -> HTTPException:
     return HTTPException(status_code=status, detail={"code": code, "message": message})
 
 
-def periksa_nama_toko(name: str, pic_name: str) -> str:
-    """Nama toko/brand sah → kembalikan `nama_usaha(name)`; kalau tidak, 400."""
+#: P1-E (N1) — batas longgar untuk nama BARU, supaya cetakan dan daftar tetap terbaca; nama lama yang lebih panjang tetap sah.
+MAKS_NAMA_TOKO = 160
+
+
+def periksa_nama_toko(name: str, pic_name: str, *, baru: bool = False) -> str:
+    """Nama toko/brand sah → kembalikan `nama_usaha(name)`; kalau tidak, 400. `baru` = nama yang sedang disimpan."""
+    if baru and len((name or "").strip()) > MAKS_NAMA_TOKO:
+        raise _galat(400, "NAMA_TERLALU_PANJANG", f"Nama toko paling panjang {MAKS_NAMA_TOKO} huruf.")
     huruf_angka = re.sub(r"[\W_]+", "", name or "")
     kunci = kunci_nama(name)
     if len(huruf_angka) < 2 or not kunci:

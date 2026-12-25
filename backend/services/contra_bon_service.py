@@ -46,7 +46,7 @@ INVARIAN (dijaga `scripts/verify_data_integrity.py` lapisan `contrabon`)
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
-from core_utils import DEFAULT_ENTITY_ID, new_id, next_doc_number, now_iso, rupiah, safe_doc
+from core_utils import DEFAULT_ENTITY_ID, new_id, next_doc_number, now_iso, qty_num_id, rupiah, safe_doc
 from pymongo import ReturnDocument
 from db import db
 from pagination import search_pattern
@@ -271,9 +271,9 @@ def evaluate_bill_exceptions(bill: Dict[str, Any], po: Optional[Dict[str, Any]],
                     "type": "qty_over_billed",
                     "billed_qty": billed, "received_qty": received,
                     "qty_diff": qty_diff, "variance_percent": pct, "amount": value,
-                    "detail": (f"Ditagih {billed:g} {it.get('unit', '')} padahal diterima "
-                               f"{received:g} — selisih {qty_diff:g} senilai {_rp(value)} "
-                               f"({pct:g}% > toleransi {qty_tol:g}%)"),
+                    "detail": (f"Ditagih {qty_num_id(billed)} {it.get('unit', '')} padahal diterima "
+                               f"{qty_num_id(received)} — selisih {qty_num_id(qty_diff)} senilai {_rp(value)} "
+                               f"({qty_num_id(pct)}% > toleransi {qty_num_id(qty_tol)}%)"),
                 })
         # (2) harga faktur menyimpang dari harga PO
         if po_price > 0 and abs(price - po_price) > EPS:
@@ -288,8 +288,8 @@ def evaluate_bill_exceptions(bill: Dict[str, Any], po: Optional[Dict[str, Any]],
                     "bill_price": price, "po_price": po_price,
                     "variance_percent": pct, "amount": value,
                     "detail": (f"Harga faktur {_rp(price)} vs harga PO {_rp(po_price)} — "
-                               f"selisih {pct:g}% senilai {_rp(value)} "
-                               f"(toleransi {price_tol:g}% / {_rp(val_tol)})"),
+                               f"selisih {qty_num_id(pct)}% senilai {_rp(value)} "
+                               f"(toleransi {qty_num_id(price_tol)}% / {_rp(val_tol)})"),
                 })
     return out
 
@@ -1318,7 +1318,7 @@ async def verify(cb_id: str, actor: Dict[str, Any],
     cb.setdefault("timeline", []).append(_tl(
         "diverifikasi", "3-way match diverifikasi", actor.get("name", ""),
         f"{cb['match_summary']['exceptions_count']} selisih · "
-        f"toleransi {pol['qty_tolerance_percent']:g}% / {_rp(pol['value_tolerance_rupiah'])}"))
+        f"toleransi {qty_num_id(pol['qty_tolerance_percent'])}% / {_rp(pol['value_tolerance_rupiah'])}"))
     await _save(cb)
     return await decorate(cb, pol)
 

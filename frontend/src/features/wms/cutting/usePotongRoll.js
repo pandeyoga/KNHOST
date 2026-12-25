@@ -14,7 +14,7 @@ import { LIVE_HEAVY_MIN_MS } from "../../../hooks/useLive";
 import { RFID_TOPICS, useRfidLive } from "../../rfid/useRfidLive";   // DS-T17 — data seketika
 
 // UAT 24 Okt — desimal koma diterima; isian kosong = pakai angka reservasi.
-const num = (v) => { const n = parseDecimal(String(v ?? "")); return Number.isNaN(n) ? null : n; };
+const num = (v) => { const n = parseDecimal(v); return Number.isNaN(n) ? null : n; };
 /** Sumber dokumen label RFID roll anak = roll induknya (Review M-10). */
 export const sumberPotong = (k) => (k.parent_roll_id ? `cut:${k.parent_roll_id}` : "");
 
