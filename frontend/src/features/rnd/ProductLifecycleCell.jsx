@@ -10,6 +10,8 @@
  */
 import { useState } from "react";
 import { Rocket } from "lucide-react";
+import Button from "../../components/Button";
+import StatusBadge from "../../components/StatusBadge";
 import { lifecycleMeta } from "./rndMeta";
 import { releaseProduct } from "./rndApi";
 import { specOverride } from "./requiredTests";
@@ -37,19 +39,11 @@ export default function ProductLifecycleCell({ product, canManage, onPatch, onDo
   return (
     <span className="inline-flex flex-wrap items-center gap-1"
       data-testid={`product-lifecycle-${product?.id}`}>
-      <span className="status-pill" title={life.sellable
-        ? "Boleh dipesan dan dijual" : "Belum boleh dipesan atau dijual"}
-        style={{ background: `${life.tone}1A`, color: life.tone }}>
-        {life.label}
-      </span>
+      <StatusBadge tone={life.nada} label={life.label}
+        title={life.sellable ? "Boleh dipesan dan dijual" : "Belum boleh dipesan atau dijual"} />
       {!life.sellable && canManage && (
-        <button className="secondary-button !px-1.5 !py-0.5 text-fs-12" disabled={busy}
-          data-testid={`product-release-${product?.id}`} onClick={release}
-          title={product?.spec_id
-            ? "Rilis lewat spesifikasi asalnya"
-            : "Ubah tahap barang menjadi produksi"}>
-          <Rocket size={10} /> {busy ? "…" : "Rilis ke produksi"}
-        </button>
+        <Button kecil icon={Rocket} sibuk={busy} testId={`product-release-${product?.id}`} onClick={release}
+          title={product?.spec_id ? "Rilis lewat spesifikasi asalnya" : "Ubah tahap barang menjadi produksi"}>Rilis ke produksi</Button>
       )}
       {err && (
         <span className="text-fs-12 font-semibold text-kn-danger-text"

@@ -15,31 +15,31 @@ export const PERIOD_OPTIONS = [
 
 /** Warna & arti huruf grade — memakai palet yang sudah dipakai layar R&D. */
 export const GRADE_META = {
-  A: { cls: "pill-success", tone: "#1B7F4B", label: "A" },
-  B: { cls: "pill-info", tone: "#0058CC", label: "B" },
-  C: { cls: "pill-warning", tone: "#B26A00", label: "C" },
-  D: { cls: "pill-danger", tone: "#C0392B", label: "D" },
-  "—": { cls: "pill-muted", tone: "#8E8E93", label: "—" },
+  A: { cls: "pill-success", tone: "var(--kn-success-text)", label: "A" },
+  B: { cls: "pill-info", tone: "var(--kn-action)", label: "B" },
+  C: { cls: "pill-warning", tone: "var(--kn-warning-text)", label: "C" },
+  D: { cls: "pill-danger", tone: "var(--kn-danger-text)", label: "D" },
+  "—": { cls: "pill-muted", tone: "var(--kn-text-2)", label: "—" },
 };
 
 export const gradeMeta = (letter) => GRADE_META[letter] || GRADE_META["—"];
 
 /** Warna angka persentase: makin tinggi makin baik (on-time, ACC). */
 export function goodPctTone(value) {
-  if (value === null || value === undefined) return "#8E8E93";
-  if (value >= 90) return "#1B7F4B";
-  if (value >= 70) return "#0058CC";
-  if (value >= 50) return "#B26A00";
-  return "#C0392B";
+  if (value === null || value === undefined) return "var(--kn-text-2)";
+  if (value >= 90) return "var(--kn-success-text)";
+  if (value >= 70) return "var(--kn-action)";
+  if (value >= 50) return "var(--kn-warning-text)";
+  return "var(--kn-danger-text)";
 }
 
 /** Warna angka persentase: makin tinggi makin BURUK (rework). */
 export function badPctTone(value) {
-  if (value === null || value === undefined) return "#8E8E93";
-  if (value <= 10) return "#1B7F4B";
-  if (value <= 30) return "#0058CC";
-  if (value <= 50) return "#B26A00";
-  return "#C0392B";
+  if (value === null || value === undefined) return "var(--kn-text-2)";
+  if (value <= 10) return "var(--kn-success-text)";
+  if (value <= 30) return "var(--kn-action)";
+  if (value <= 50) return "var(--kn-warning-text)";
+  return "var(--kn-danger-text)";
 }
 
 /** Tampilkan angka atau tanda "belum ada data" — jangan pernah 0 palsu. */
@@ -95,3 +95,6 @@ export function pesanEskalasi(run) {
   return dibuat > 0 ? `${dibuat} peringatan terkirim: ${run?.detail || ""}`
     : `Tidak ada peringatan baru: ${run?.detail || "semua sudah dikirim hari ini"}. Satu ronde hanya diperingatkan sekali per hari.`;
 }
+
+/** Warna garis tiap desainer di grafik (deret data, jadi bukan warna keadaan); cukup berbeda satu sama lain. */
+export const WARNA_DERET = ["#0058CC", "#1B7F4B", "#B8860B", "#C0392B", "#7E57C2", "#0097A7", "#EF6C00", "#5D4037"];

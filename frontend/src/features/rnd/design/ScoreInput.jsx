@@ -1,5 +1,6 @@
 /** ScoreInput — nilai 0–2 kelipatan 0,25 (9 pilihan), tampilan segmen. */
 import { SCORE_STEPS, fmtScore } from "../rndMeta";
+import Button from "../../../components/Button";
 
 export default function ScoreInput({ value, onChange, disabled = false, testId = "score-input", minAcc }) {
   return (
@@ -10,13 +11,8 @@ export default function ScoreInput({ value, onChange, disabled = false, testId =
           // baru dibuka (lalu galat "Beri nilai akhir…"). Kosong = tidak ada yang terpilih.
           const active = value !== null && value !== undefined && value !== "" && Number(value) === s;
           return (
-            <button key={s} type="button" disabled={disabled} onClick={() => onChange(s)}
-              data-testid={`${testId}-${String(s).replace(".", "_")}`}
-              className={`h-9 min-w-[44px] rounded-md max-sm:h-11 border px-2 text-fs-14 font-semibold tabular-nums ${active
-                ? "border-kn-action bg-kn-action text-white"
-                : "border-kn-divider bg-white text-kn-text hover:border-kn-action"}`}>
-              {fmtScore(s)}
-            </button>
+            <Button key={s} jenis={active ? "utama" : "biasa"} aria-pressed={active} disabled={disabled} onClick={() => onChange(s)}
+              testId={`${testId}-${String(s).replace(".", "_")}`} className="!min-w-[44px] !px-2 tabular-nums">{fmtScore(s)}</Button>
           );
         })}
       </div>
