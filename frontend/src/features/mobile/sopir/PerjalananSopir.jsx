@@ -10,6 +10,7 @@ import StatusBadge from "../../../components/StatusBadge";
 import { apiErrorText } from "../../../utils/apiError";
 import { notifySuccess } from "../../../utils/feedback";
 import { formatDate, todayWib } from "../../../utils/formatters";
+import Obrolan from "../../kerja/Obrolan";
 import { berangkatDenganTanya, KurangMuat } from "../../logistics/rencana/berangkat";
 import { barangTeks, unggahFoto } from "../../logistics/rencana/rencanaApi";
 import TombolFoto from "../gudang/TombolFoto";
@@ -20,11 +21,15 @@ import TujuanSopir, { TIBA } from "./TujuanSopir";
 const SELESAI = ["delivered", "completed"];
 const isiTruk = (p) => [p.jumlah_kiriman > 0 && `${p.jumlah_kiriman} kiriman`, p.jumlah_jemput > 0 && `${p.jumlah_jemput} jemput retur`].filter(Boolean).join(", ");
 
-/** Perjalanan milik sopir ini yang belum selesai, yang paling dekat lebih dulu. */
+/** Barang retur yang sudah diambil sopir dan belum dipindai gudang. */
+const masihDibawa = (j) => j.status === "dibawa" && (!j.posisi || j.posisi.kunci === "jalan");
+
+/** Perjalanan milik sopir ini yang belum selesai, yang paling dekat lebih dulu. Semua tujuan sudah didatangi tetapi barang
+ * returnya masih di truk = tetap tampil sampai gudang memindainya. */
 export function usePerjalananSaya(user) {
   const muat = useMuat("/logistics/perjalanan", { params: { page_size: 50 }, topik: ["logistics"] });
   const milik = muat.baris.filter((p) => p.driver_user_id === user?.id);
-  return { muat, jalan: milik.filter((p) => ["disusun", "berangkat"].includes(p.status))
+  return { muat, jalan: milik.filter((p) => ["disusun", "berangkat"].includes(p.status) || (p.status === "selesai" && p.jemput.some((j) => j.posisi && masihDibawa(j))))
     .sort((a, b) => (a.status === b.status ? String(a.tanggal).localeCompare(String(b.tanggal)) : a.status === "berangkat" ? -1 : 1)) };
 }
 
@@ -36,7 +41,7 @@ export function DaftarPerjalanan({ muat, jalan, onBuka }) {
       <Keadaan muat={muat} apa="perjalanan" jumlah={jalan.length} testId="sopir-perjalanan-daftar">
         {jalan.map((p) => (
           <KartuKerja key={p.id} testId={`sopir-jalan-${p.id}`} className={muat.segar(p.id)} onBuka={() => onBuka(p.id)}
-            judul={p.tanggal === todayWib() ? "Hari ini" : formatDate(p.tanggal) || "Tanggal belum ditentukan"} lencana={<StatusBadge domain="perjalanan" status={p.status} />}
+            judul={p.tanggal === todayWib() ? "Hari ini" : formatDate(p.tanggal) || "Tanggal belum ditentukan"} lencana={p.status === "selesai" ? <StatusBadge tone="warning" label="Bawa ke gudang" /> : <StatusBadge domain="perjalanan" status={p.status} />}
             keterangan={[isiTruk(p), (p.kota || []).join(", "), [p.vehicle_plate, p.number].filter(Boolean).join(" · ")]} />))}
       </Keadaan>
     </section>
@@ -63,11 +68,16 @@ function Tujuan({ p, onKirim, onJemput }) {
       {jemput.length > 0 && <section className="space-y-2"><Judul>Jemput barang retur</Judul>
         {jemput.map((j) => <KartuKerja key={j.return_id} testId={`sopir-jemput-${j.return_id}`} judul={j.customer_name} onBuka={() => onJemput(j.return_id)}
           lencana={<StatusBadge domain="jemput_retur" status={j.status} />} keterangan={[j.alamat, barangTeks(j.barang), j.return_number]} />)}</section>}
-      {(gagal.some((d) => !d.digantikan) || dibawa.some((j) => j.status === "dibawa")) && (
+      {(gagal.some((d) => !d.digantikan) || dibawa.some(masihDibawa)) && (
         <section className="m-card space-y-1 p-3" data-testid="sopir-bawa-balik">
           <p className="kn-hp-title flex items-center gap-2"><RotateCcw size={18} aria-hidden="true" />Bawa ke gudang</p>
           {gagal.filter((d) => !d.digantikan).map((d) => <p key={d.id} className="kn-hp-info">{d.customer_name}: {[...new Set(d.shipment_nos || [])].join(", ")} (gagal kirim)</p>)}
-          {dibawa.filter((j) => j.status === "dibawa").map((j) => <p key={j.return_id} className="kn-hp-info">{j.customer_name}: retur {j.return_number}, {barangTeks(j.barang)}</p>)}
+          {dibawa.filter(masihDibawa).map((j) => <p key={j.return_id} className="kn-hp-info">{j.customer_name}: retur {j.return_number}, {barangTeks(j.barang)}{j.posisi?.tujuan ? `. Antar ke ${j.posisi.tujuan}` : ""}</p>)}
+        </section>)}
+      {dibawa.some((j) => j.status === "dibawa" && !masihDibawa(j)) && (
+        <section className="m-card space-y-1 p-3" data-testid="sopir-retur-diterima">
+          <p className="kn-hp-title">Retur sudah diterima gudang</p>
+          {dibawa.filter((j) => j.status === "dibawa" && !masihDibawa(j)).map((j) => <p key={j.return_id} className="kn-hp-info">{j.return_number}, {j.customer_name}: {j.posisi.teks}</p>)}
         </section>)}
       {beres.length + gagal.length > 0 && <section className="space-y-2"><Judul>Sudah didatangi</Judul>{[...beres, ...gagal].map((d) => kartu(d))}</section>}
     </>
@@ -104,6 +114,7 @@ export default function PerjalananSopir({ id, user, onTutup, onBerubah }) {
   if (buka?.kirim) return <TujuanSopir id={buka.kirim} user={user} onTutup={() => setBuka(null)} onBerubah={segarkan} />;
   const j = p && buka?.jemput && p.jemput.find((x) => x.return_id === buka.jemput);
   if (j) return <JemputSopir perjalananId={p.id} j={j} onTutup={() => setBuka(null)} onBerubah={segarkan} />;
+  const obrolan = p && <Obrolan tipe="perjalanan_kirim" id={p.id} judul="Obrolan perjalanan ini" />;
   const perluFoto = p?.muatan.length > 0 && !p.photos.length;
   return (
     <Subhalaman judul={p?.number || "Perjalanan"} onTutup={onTutup} testId="sopir-perjalanan-rinci">
@@ -115,6 +126,7 @@ export default function PerjalananSopir({ id, user, onTutup, onBerubah }) {
           {p.status === "disusun" ? (<>
             {!p.siap_berangkat && <p className="notice-bar warning" data-testid="sopir-tunggu">Menunggu gudang menerbitkan surat jalan yang belum siap.</p>}
             <IsiTruk p={p} />
+            {obrolan}
             {p.siap_berangkat && (
               <TombolBawah testId="sopir-bawah">
                 {perluFoto ? <TombolFoto testId="sopir-foto-muat" onFoto={([f]) => jalan("foto", () => unggahFoto(id, f), "Foto muat tersimpan.")}>{sibuk === "foto" ? "Menyimpan foto…" : "Foto muatan"}</TombolFoto>
@@ -124,6 +136,7 @@ export default function PerjalananSopir({ id, user, onTutup, onBerubah }) {
           </>) : (<>
             {p.belum_tuntas && <p className="notice-bar warning" data-testid="sopir-belum-tuntas">Keberangkatannya terhenti sebelum semua kiriman tercatat.</p>}
             <Tujuan p={p} onKirim={(x) => setBuka({ kirim: x })} onJemput={(x) => setBuka({ jemput: x })} />
+            {obrolan}
             {p.belum_tuntas && <TombolBawah testId="sopir-bawah"><Button jenis="utama" className="btn-touch btn-primary-cta" sibuk={sibuk === "berangkat"} testId="sopir-lanjut-berangkat"
               onClick={() => jalan("berangkat", () => berangkatDenganTanya(id), "Selamat jalan. Hati-hati di jalan.")}>Lanjutkan keberangkatan</Button></TombolBawah>}</>)}
         </>)}

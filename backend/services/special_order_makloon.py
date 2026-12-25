@@ -3,7 +3,8 @@
 * `pastikan_siap` dijalankan tombol Realisasi SEBELUM jalur dicatat, SKU dirilis, atau PR dibuat: rute atau resep, jumlah bahan,
   lalu semua pemeriksaan pembuatan order makloon dijalankan tanpa menyimpan apa pun. Dulu yang kurang baru diketahui sesudah SKU
   dan PR lahir.
-* `kurang` = pemeriksaan ringannya untuk panel pesanan, supaya yang kurang tampak sebelum tombolnya ditekan.
+* `kurang` = pemeriksaan ringannya untuk panel pesanan, supaya yang kurang tampak sebelum tombolnya ditekan; `halangan_pr`
+  menahan "Buat PR" selama datanya kurang, karena nilai PR-nya belum bisa dihitung.
 * `usulan` dan `buat_rute`: artikel yang belum punya rute makloon dibuatkan dari pesanannya. Aturannya tetap di
   `product_route_service`; rute utama yang sudah ada (misalnya beli jadi) tidak diganti."""
 from __future__ import annotations
@@ -15,6 +16,7 @@ from fastapi import HTTPException
 from db import db
 from services import product_route_service as rute
 from services import special_order_fulfillment as ful
+from services.pr_nilai_makloon import harga_bahan
 
 
 class DataKurang(ful.FulfillmentError):
@@ -50,7 +52,10 @@ async def _isian(od: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
                          "makloonnya belum bisa dibuat. Buat rute makloonnya dulu, lalu realisasi.")
     pr, baris = _rencana(od, n)
     try:
-        return srcg.isian_order(await srcg.rencana_makloon(pr, baris, float(baris["quantity"])))
+        isian = srcg.isian_order(await srcg.rencana_makloon(pr, baris, float(baris["quantity"])))
+        bahan = await db.products.find_one({"id": isian["material_product_id"]}, {"_id": 0, "sku": 1, "name": 1}) or {}
+        await harga_bahan(isian["material_product_id"], pr["entity_id"], bahan.get("sku") or bahan.get("name") or "")   # kosong = data kurang
+        return isian
     except srcg.SourcingError as exc:
         raise DataKurang(str(exc)) from exc
 
@@ -67,6 +72,17 @@ async def kurang(od: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
         except DataKurang as exc:
             return {"data_kurang": str(exc), "tawarkan_rute": not await _punya_jalan(n, od.get("entity_id") or "")}
     return {"data_kurang": "", "tawarkan_rute": False}
+
+
+async def halangan_pr(od: Dict[str, Any], n: Dict[str, Any]) -> str:
+    """Yang harus dilengkapi sebelum "Buat PR" jalur makloon ("" = lengkap), juga untuk PR susulan: PR yang dibuat selama datanya
+    kurang hanya bernilai jasanya, jadi disetujui dengan nilai yang keliru."""
+    try:
+        if n["effective_route"] == "makloon" and n["product_id"]:
+            await _isian(od, n)
+    except DataKurang as exc:
+        return str(exc)
+    return ""
 
 
 async def pastikan_siap(od: Dict[str, Any], n: Dict[str, Any], actor: Dict[str, Any]) -> None:

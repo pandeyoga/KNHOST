@@ -1172,8 +1172,23 @@ def kalimat_lebar(nilai: Any) -> str:
     from services.uom_service import lebar_meter
     meter = lebar_meter(nilai)
     tertulis = f"{meter * 100:g} cm".replace(".", ",") if meter else f"“{nilai}”"
-    return (f"Lebar kain {tertulis} tidak masuk akal. Lebar kain antara {LEBAR_MIN_CM} cm dan {LEBAR_MAKS_CM / 100:g} meter; tulis bersama "
-            "satuannya, misalnya 150 cm atau 1,5 m.")
+    return (f"Lebar kain {tertulis} tidak masuk akal. Lebar kain antara {LEBAR_MIN_CM} cm dan {LEBAR_MAKS_CM / 100:g} meter, misalnya "
+            "1,5 (meter) atau 150 (sentimeter).")
+
+
+def lebar_sama(nilai: Any, tercatat: Any) -> bool:
+    """Lebar yang dikirim = lebar yang sudah tercatat, jadi tidak ada yang mengubahnya."""
+    from services.uom_service import lebar_meter
+    if nilai in (None, "") or tercatat in (None, ""):
+        return False
+    return str(nilai) == str(tercatat) or (lebar_meter(nilai) is not None and lebar_meter(nilai) == lebar_meter(tercatat))
+
+
+def lebar_tercatat(nilai: Any) -> Any:
+    """Lebar yang sudah tersimpan, untuk diwariskan: dalam meter bila masuk akal, selain itu apa adanya. Yang di luar batas tidak
+    dijadikan meter, karena 16000 akan menjadi 160 lalu terbaca lagi sebagai 160 cm."""
+    from services.uom_service import lebar_meter
+    return lebar_meter(nilai) if lebar_wajar(nilai) else nilai or 0
 
 
 def validate_product(doc: Dict[str, Any], existing: Optional[Dict[str, Any]] = None
@@ -1229,8 +1244,10 @@ def validate_product(doc: Dict[str, Any], existing: Optional[Dict[str, Any]] = N
             errors.append(f"{ENUMS[yf]['label']} '{raw_y}' tidak dikenal. "
                           f"Pilihan sah: {', '.join(values_of(yf))}.")
 
+    # G3-C — batas lebar hanya untuk lebar yang diisi atau diubah sekarang. Lebar lama di luar batas tidak menghalangi simpan.
     if (doc or {}).get("lebar") not in (None, "", 0) and not lebar_wajar(doc["lebar"]):
-        errors.append(kalimat_lebar(doc["lebar"]))
+        lama = lebar_sama(doc["lebar"], (existing or {}).get("lebar"))
+        (warnings if lama else errors).append(kalimat_lebar(doc["lebar"]) + (" Lebar lama ini dibiarkan; betulkan bila memang salah." if lama else ""))
 
     rules = field_rules(stage, fabric)
     stage_label = label_of("stage", stage)
@@ -1343,7 +1360,7 @@ def default_stage_for_category(category: Any) -> str:
     return "yarn" if str(category or "").strip().lower() in YARN_CATEGORIES else "finished"
 
 
-def stamp_domain_defaults(doc: Dict[str, Any], *, strict: bool = False,
+def stamp_domain_defaults(doc: Dict[str, Any], *, strict: bool = False, existing: Optional[Dict[str, Any]] = None,
                           fill_measurements: bool = False,
                           source: str = "system") -> Dict[str, Any]:
     """Lengkapi + normalisasi field domain produk pada jalur NON-form (in-place).
@@ -1353,6 +1370,7 @@ def stamp_domain_defaults(doc: Dict[str, Any], *, strict: bool = False,
     * `fill_measurements=True` → GSM/lebar diisi nilai wajar per kategori
       (HANYA untuk data demo/seed; jalur produksi tidak boleh mengarang ukuran).
     * `source`           → jejak asal pengisian default (`fabric_type_source`).
+    * `existing`         → produk yang diperbarui (impor); lebar lamanya yang tidak diubah tidak diperiksa ulang.
 
     Selalu menegakkan INV-DOMAIN-04: bila masih ada kekurangan WAJIB, dokumen
     ditandai `needs_review=True` + `domain_gaps[]` (bukan diam-diam lolos).
@@ -1383,7 +1401,7 @@ def stamp_domain_defaults(doc: Dict[str, Any], *, strict: bool = False,
         except (TypeError, ValueError):
             doc["lebar"] = width
 
-    check = validate_product(doc)
+    check = validate_product(doc, existing)
     doc["needs_review"] = bool(check["needs_review"] or check["errors"])
     doc["needs_review_reasons"] = check["needs_review_reasons"]
     if check["errors"]:

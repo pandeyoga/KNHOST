@@ -27,7 +27,7 @@ from typing import Any, Dict, List, Optional
 import domain_registry as dr
 from core_utils import new_id, next_doc_number, now_iso, parse_decimal, safe_doc, rupiah
 from db import db
-from services import pintu_status
+from services import atomic_claim, pintu_status
 from services import uom_service
 from services.book_date import tanggal_buku
 from services import uom_rules_service as uomr
@@ -38,6 +38,7 @@ SETTINGS_SCOPE = "makloon"
 
 CONTRACT_TYPES = ("makloon", "purchase", "internal")
 CONTRACT_STATUSES = ("draft", "active", "expired", "terminated")
+STATUS_LABEL = {"draft": "draf", "active": "aktif", "expired": "lewat masa berlaku", "terminated": "dihentikan"}
 QTY_SOURCES = ("output", "input")
 AUX_BASES = ("lumpsum", "per_roll", "per_color", "per_repeat", "per_kg",
              "per_meter", "per_output_unit")
@@ -201,6 +202,8 @@ async def create_contract(payload: Dict[str, Any], *, entity_id: str,
     partner_id = payload.get("partner_id") or ""
     psnap = await _partner_snapshot(ctype, partner_id)
     prod = await _product_snapshot(payload.get("product_id") or "")
+    from services.supplier_service import tolak_termin_nonaktif
+    await tolak_termin_nonaktif(payload.get("payment_term_code") or "", entity_id)   # G2-D — kontrak baru: termin yang masih dipakai
     tol = payload.get("tolerance_pct")
     doc: Dict[str, Any] = {
         "id": new_id("sct"),
@@ -253,6 +256,9 @@ async def patch_contract(cid: str, payload: Dict[str, Any], actor: str = "") -> 
     cur = await db[COLL].find_one({"id": cid}, {"_id": 0})
     if not cur:
         raise ContractError("Kontrak tidak ditemukan.")
+    if (payload.get("payment_term_code") or "") not in ("", cur.get("payment_term_code") or ""):   # termin kontrak lama tetap berlaku
+        from services.supplier_service import tolak_termin_nonaktif
+        await tolak_termin_nonaktif(payload["payment_term_code"], cur.get("entity_id") or "")
     nxt = dict(cur)
     for key in ("title", "partner_name", "process_type", "product_id", "input_product_id",
                 "tariff_basis", "tariff_formula", "tariff_qty_source", "payment_term_code",
@@ -278,17 +284,27 @@ async def patch_contract(cid: str, payload: Dict[str, Any], actor: str = "") -> 
         nxt["product_sku"], nxt["product_name"] = snap["sku"], snap["name"]
     _validate_core(nxt)
     nxt["updated_at"], nxt["updated_by"] = now_iso(), actor
-    await db[COLL].replace_one({"id": cid}, nxt)
+    # G2-C — dokumennya ditulis utuh, jadi hanya bila masih seperti yang dibaca: isian lama tidak menghidupkan kontrak yang
+    # sementara itu dihentikan.
+    r = await db[COLL].replace_one({"id": cid, "status": cur.get("status"), "updated_at": cur.get("updated_at")}, nxt)
+    if not r.matched_count:
+        await atomic_claim.tolak_kalah(COLL, cid)
     return safe_doc(nxt)
 
 
-async def set_status(cid: str, status: str, reason: str = "", actor: str = "") -> Dict[str, Any]:
+async def set_status(cid: str, status: str, reason: str = "", actor: str = "", dari: str = "") -> Dict[str, Any]:
+    """Putusan status kontrak. `dari` = status yang dilihat pemutusnya (dikirim layar); bila sudah berganti, putusannya ditolak 409
+    supaya dua putusan yang berlawanan tidak sama-sama berhasil. Status yang sama tidak diputus ulang (alasannya tidak tertimpa)."""
     status = (status or "").strip().lower()
     if status not in CONTRACT_STATUSES:
         raise ContractError(f"Status kontrak harus salah satu: {', '.join(CONTRACT_STATUSES)}.")
     cur = await db[COLL].find_one({"id": cid}, {"_id": 0})
     if not cur:
         raise ContractError("Kontrak tidak ditemukan.")
+    if cur.get("status") == status or (dari and dari != cur.get("status")):
+        await atomic_claim.tolak_kalah(COLL, cid, detail=(
+            f"Kontrak {cur.get('contract_number') or 'ini'} sudah berstatus {STATUS_LABEL.get(cur.get('status'), cur.get('status'))}. "
+            "Muat ulang lalu periksa keadaannya."))
     await pintu_status.tulis(COLL, {"id": cid}, {"$set": {
         "status": status, "status_reason": reason,
         "updated_at": now_iso(), "updated_by": actor}}, hanya_dari=cur.get("status"))

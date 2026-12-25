@@ -6,6 +6,7 @@ import { PauseCircle, PlayCircle } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import Button from "../../../components/Button";
 import FormModal from "../../../components/FormModal";
+import JanjiTerdampak from "../../../components/JanjiTerdampak";
 
 const HOLDABLE = ["available", "quarantine"];
 
@@ -47,6 +48,7 @@ export function RollHoldControl({ roll, onChanged, size = "sm" }) {
             ? "Roll akan berstatus Diblokir: tidak tersedia untuk dijual/dialokasikan dan keputusan QC tertahan sampai dilepas."
             : `Alasan ditahan: ${roll.hold?.reason || roll.inspection?.hold?.reason || "—"}. Roll kembali ke status ${roll.hold?.prev_status || roll.status}.`}
         </p>
+        {isHold && open && <div className="mb-2"><JanjiTerdampak alamat={`/inventory/rolls/${roll.id}/janji-terdampak`} testId="roll-hold-janji" /></div>}
         <textarea data-testid="roll-hold-reason-input" className="field w-full text-[12px]" rows={3}
           placeholder={isHold ? "Alasan menahan (wajib)" : "Catatan pelepasan (wajib)"}
           value={text} onChange={(e) => setText(e.target.value)} />

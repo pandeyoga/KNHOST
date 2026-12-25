@@ -7,7 +7,6 @@ import uuid
 
 import pytest
 
-from core_utils import now_iso
 from db import db as _db
 from services import doc_events
 from test_GB_G2B_pelaku import LAMA, TAK_TERCATAT, _id, _isi, _kini, _pencatat_sehat, _riwayat, _tenang, sebagai  # noqa: F401 — fixture
@@ -173,11 +172,11 @@ async def test_po_diterima_sebagian_diubah_tanpa_berpindah_status(klien, db, bah
 
 
 async def test_po_menunggu_persetujuan_yang_diubah_kembali_ke_diterima_sebagian(klien, db, bahan, kepala_admin):  # noqa: F811
-    """Perubahan berikutnya tidak perlu persetujuan: langsung kembali "Diterima sebagian", tidak lewat "Menunggu barang"."""
-    from services import pintu_status
+    """Perubahannya dibatalkan, jadi tidak perlu persetujuan: langsung kembali "Diterima sebagian", tidak lewat "Menunggu barang"."""
     po, n = await _po_diterima_sebagian(klien, db, bahan, kepala_admin)
-    await pintu_status.tulis("purchase_orders", {"id": po["id"]}, {"$set": {"status": "waiting_approval", "updated_at": now_iso()}}, aktor="Dewi")
-    d = await _ubah_po(klien, bahan, po, reason="Batal mengganti harga", notes="Harga tetap")
+    d = await _ubah_po(klien, bahan, po, reason="Sisanya ditutup", items=_baris_po(bahan, 600))
+    assert d["status"] == "waiting_approval"
+    d = await _ubah_po(klien, bahan, po, reason="Batal menutup sisanya", items=_baris_po(bahan, 1000))   # G1-H — seperti yang berlaku
     assert d["status"] == "partial"
     assert (await _baru(po, n))[0] == [("status", "partial", "waiting_approval"), ("status", "waiting_approval", "partial")]
 

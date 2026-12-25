@@ -5,7 +5,8 @@ import ErrorNotice from "../../components/ErrorNotice";
 import { Bagian } from "../purchasing/daftarBagian";
 import { API } from "../../services/apiClient";
 import { formatQty } from "../../utils/formatters";
-import DuaHasil from "./DuaHasil";
+import DuaHasil, { BelumDiisi } from "./DuaHasil";
+import { bacaCacat, tulisCacat, tulisKode, TANPA_KODE } from "./kodeCacat";
 import { catatanBaris, fotoTercatat, isiUtuh, kalimatTahanan } from "./isianHasil";
 import { apiText, getInspection, hasilLain, inspectLine, sudahTerlihat } from "./inspectionsApi";
 import KNSelect from "../../components/KNSelect";
@@ -22,15 +23,14 @@ import useGrades, { GradeLoadNote } from "../../hooks/useGrades";   // FIX-8 (UI
  * `qc.grade_from_points` dinyalakan); kode cacat bebas, artinya ditafsirkan pengguna; yard per grade = catatan.
  */
 const MIN_COLS = 8;            // kertas: 0-15 … 105-120
-const TOKEN = /^([A-Za-z]{1,4})([1-4])$/;
+/** Kotak melebar mengikuti isinya, supaya kode yang panjang terbaca utuh. */
+const lebarKotak = (isi) => ((isi || "").length > 4 ? { minWidth: `${Math.min(isi.length + 5, 30)}ch` } : undefined);
 const n2 = (v) => (v === "" || v == null || Number.isNaN(Number(v)) ? "" : String(v));
 
-export const parseCell = (text) => {
+/** Isi satu kotak → cacatnya dan tulisan yang tidak terbaca. `dikenal` = kode yang boleh berbentuk apa pun (`kodeCacat.js`). */
+export const parseCell = (text, dikenal) => {
   const out = []; const bad = [];
-  String(text || "").split(/[\s,;]+/).filter(Boolean).forEach((t) => {
-    const m = TOKEN.exec(t.trim());
-    if (m) out.push({ code: m[1].toUpperCase(), point_value: Number(m[2]) }); else bad.push(t);
-  });
+  String(text || "").split(/[\s,;]+/).filter(Boolean).forEach((t) => { const d = bacaCacat(t, dikenal); if (d) out.push(d); else bad.push(t); });
   return { defects: out, bad };
 };
 
@@ -40,14 +40,18 @@ export const stdrt = (points, yards, widthInch) => {
 };
 
 const berletak = (d) => d.interval !== null && d.interval !== undefined;
+/** Kode yang dikenal di satu baris: daftar Pengaturan, ditambah kode di hasil yang sudah tersimpan (mungkin kode lama). */
+const kodeBaris = (r) => [...(r?.kode || []), ...(r?.asal || []).map((d) => d.code).filter(Boolean)];
+const bacaKotak = (r, i) => parseCell(r?.cells?.[i], kodeBaris(r));
 /** Isi kotak → daftar cacat. Keterangan dan letak persis yang ditulis di HP ikut dibawa, dan cacat yang letaknya belum ditulis tidak
  *  hilang waktu lembar ini disimpan. */
 export function cacatLembar(r) {
   const lama = (r?.asal || []).filter(berletak).flatMap((d) => Array.from({ length: Math.max(1, Number(d.count || 1)) }, () => d));
-  const kotak = Object.entries(r?.cells || {}).flatMap(([iv, c]) => parseCell(c).defects.map((d) => {
-    const i = lama.findIndex((x) => x.interval === Number(iv) && Number(x.point_value) === d.point_value && (x.code || "X") === d.code);
+  const kotak = Object.entries(r?.cells || {}).flatMap(([iv]) => bacaKotak(r, iv).defects.map((d) => {
+    const i = lama.findIndex((x) => x.interval === Number(iv) && Number(x.point_value) === d.point_value && tulisKode(x.code) === d.code);
     const [x] = i < 0 ? [] : lama.splice(i, 1);
-    return { ...d, ...(x ? { code: x.code || "" } : {}), interval: Number(iv), count: 1, note: x?.note || "", ...(x?.at_yard !== null && x?.at_yard !== undefined ? { at_yard: x.at_yard } : {}) };
+    const kode = x ? x.code || "" : (r.kode || []).find((k) => tulisKode(k) === d.code) || (d.code === TANPA_KODE ? "" : d.code);
+    return { ...d, code: kode, interval: Number(iv), count: 1, note: x?.note || "", ...(x?.at_yard !== null && x?.at_yard !== undefined ? { at_yard: x.at_yard } : {}) };
   }));
   return [...kotak, ...(r?.asal || []).filter((d) => !berletak(d)).map((d) => ({ point_value: d.point_value, count: d.count, code: d.code || "", note: d.note || "" }))];
 }
@@ -57,23 +61,29 @@ const belumBerletak = (r) => {
   const sisa = cacatLembar(r).filter((d) => !berletak(d));
   return sisa.length ? `${sisa.reduce((n, d) => n + Number(d.count || 0), 0)} cacat, ${jumlahPoin(sisa)} poin belum berletak` : "";
 };
+/** "1 isian belum terbaca": tulisan yang belum dihitung poinnya, supaya total poin di lembar dan cetakan tidak terlihat lengkap. */
+const belumTerbaca = (r) => {
+  const n = Object.keys(r?.cells || {}).reduce((s, i) => s + bacaKotak(r, i).bad.length, 0);
+  return n ? `${n} isian belum terbaca, poinnya belum dihitung` : "";
+};
+const catatanPoin = (r) => [belumBerletak(r), belumTerbaca(r)].filter(Boolean).join("; ");
 /** Letak persis cacat di satu kotak, dari HP. */
 const letakPersis = (r, i) => cacatLembar(r).filter((d) => d.interval === i && d.at_yard !== undefined).map((d) => `yard ${formatQty(d.at_yard)}`).join(", ");
 const ikut = (r) => [r.gsm != null && r.gsm !== "" && `gramasi ${formatQty(r.gsm)} g/m²`, r.foto?.length > 0 && `${r.foto.length} foto`].filter(Boolean).join(", ");
 const aman = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-function rowFromLine(ln) {
+function rowFromLine(ln, kode) {
   const cells = {};
   (ln.defects || []).forEach((d) => {
     if (d.interval == null) return;
-    const tok = `${d.code || "X"}${d.point_value}`;
+    const tok = tulisCacat(d);
     const rep = Math.max(1, Number(d.count || 1));
     cells[d.interval] = [cells[d.interval], ...Array(rep).fill(tok)].filter(Boolean).join(" ");
   });
   const widthInch = ln.width_actual ? n2(Math.round((ln.width_actual / 2.54) * 10) / 10) : "";
   const yd = ln.inspect_form?.inspect_length_yard ?? (String(ln.unit || "").toLowerCase() === "yard" ? ln.quantity : "");
   return {
-    cells, asal: ln.defects || [], yards: n2(yd), widthInch, lebarAsal: { inci: widthInch, cm: ln.width_actual ?? null },
+    cells, kode, asal: ln.defects || [], yards: n2(yd), widthInch, lebarAsal: { inci: widthInch, cm: ln.width_actual ?? null },
     gsm: ln.gsm_actual ?? null, foto: fotoTercatat(ln, "qc"),
     A: n2(ln.yard_split?.A), A1: n2(ln.yard_split?.A1), B: n2(ln.yard_split?.B),
     grade: ln.grade_rule?.grade_source === "user" ? (ln.grade_after || "") : "",
@@ -96,10 +106,12 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [lain, setLain] = useState(null);   // { ln, hasil }: orang lain sudah mengisi roll ini, belum dipilih
+  const [minta, setMinta] = useState(0);
   const terlihat = useRef({});   // G3-C — hasil tiap roll yang sudah dilihat pengisi lembar ini
   // FIX-8 (B1b UI-49) — 403 grade_master.view dulu = pemilih grade kosong tanpa kabar.
   const { grades, error: gradesError } = useGrades();
   const gradeAuto = Boolean(meta?.grade_auto);
+  const codes = useMemo(() => (meta?.defect_codes || []).map((c) => c.code), [meta?.defect_codes]);
   // KF-T7 — jarak titik inspeksi dari Pengaturan (`policy.inspection_points`, sama dengan server); 15 = cadangan.
   const IV = Number(meta?.policy?.inspection_points?.interval_yard) > 0 ? Number(meta.policy.inspection_points.interval_yard) : 15;
   // Petugas lain menyimpan roll lain → SPK dimuat ulang: baris yang sedang diketik di sini tidak ikut terhapus.
@@ -107,21 +119,24 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
   useEffect(() => {
     const ketik = (ln) => barisKini.current[ln.id]?.dirty;
     terlihat.current = Object.fromEntries(lines.map((ln) => [ln.id, ketik(ln) ? terlihat.current[ln.id] || [] : sudahTerlihat(ln)]));
-    setRows(Object.fromEntries(lines.map((ln) => [ln.id, ketik(ln) ? barisKini.current[ln.id] : rowFromLine(ln)])));
-  }, [lines]);
+    setRows(Object.fromEntries(lines.map((ln) => [ln.id, ketik(ln) ? { ...barisKini.current[ln.id], kode: codes } : rowFromLine(ln, codes)])));
+  }, [lines, codes]);
 
   const cols = Math.max(MIN_COLS, ...lines.map((ln) => Math.ceil(parseDecimal(rows[ln.id]?.yards || 0) / IV - 1e-9)));
   const upd = (id, patch) => setRows((r) => ({ ...r, [id]: { ...r[id], ...patch, dirty: true } }));
   const points = (r) => jumlahPoin(cacatLembar(r));
-  const codes = (meta?.defect_codes || []).map((c) => c.code);
-  const legenda = (meta?.defect_codes || []).map((c) => (c.label ? `${c.code} ${c.label}` : c.code)).join(", ");
+  const legenda = (meta?.defect_codes || []).map((c) => [tulisKode(c.code), c.label].filter(Boolean).join(" ")).join(", ");
 
+  // Isian yang menahan simpan: yang pertama dibawa ke layar berikut pesannya; daftar lengkapnya di atas lembar.
+  const dirty = lines.filter((ln) => rows[ln.id]?.dirty);
+  const takTerbaca = dirty.flatMap((ln) => Object.keys(rows[ln.id].cells || {}).map((iv) => ({ ln, iv, bad: bacaKotak(rows[ln.id], iv).bad })).filter((x) => x.bad.length));
+  const tanpaGrade = gradeAuto ? [] : dirty.filter((ln) => !rows[ln.id].grade);
+  const belum = takTerbaca.length ? { di: `${takTerbaca[0].ln.id}-${takTerbaca[0].iv}`, pesan: "Belum terbaca" } : tanpaGrade.length ? { di: tanpaGrade[0].id, pesan: "Pilih grade" } : null;
   async function saveAll() {
-    const dirty = lines.filter((ln) => rows[ln.id]?.dirty);
-    const invalid = dirty.flatMap((ln) => Object.entries(rows[ln.id].cells).flatMap(([iv, c]) => parseCell(c).bad.map((b) => `${ln.roll_no} ${iv * IV}-${(Number(iv) + 1) * IV}: "${b}"`)));
-    if (invalid.length) { setErr(`Ada isian yang tidak dikenali. Tulis kode dan poinnya, misalnya CG2: ${invalid.join("; ")}`); return; }
-    const noGrade = gradeAuto ? [] : dirty.filter((ln) => !rows[ln.id].grade).map((ln) => ln.roll_no);
-    if (noGrade.length) { setErr(`Pilih grade roll: ${noGrade.join(", ")}.`); return; }
+    const invalid = takTerbaca.flatMap(({ ln, iv, bad }) => bad.map((b) => `${ln.roll_no} ${iv * IV}-${(Number(iv) + 1) * IV}: "${b}"`));
+    if (belum) setMinta((n) => n + 1);
+    if (invalid.length) { setErr(`Ada isian yang tidak dikenali. Tulis kode dari daftar di bawah lembar berikut poinnya, misalnya CG2: ${invalid.join("; ")}`); return; }
+    if (tanpaGrade.length) { setErr(`Pilih grade roll: ${tanpaGrade.map((ln) => ln.roll_no).join(", ")}.`); return; }
     setBusy(true); setErr("");
     let kini = null;
     try {
@@ -140,13 +155,13 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
     finally { setBusy(false); }
   }
 
-  const pakaiSaya = () => { terlihat.current[lain.ln.id] = [...(terlihat.current[lain.ln.id] || []), lain.hasil.at]; setLain(null); saveAll(); };
+  const pakaiSaya = () => { if (belum) { saveAll(); return; } terlihat.current[lain.ln.id] = [...(terlihat.current[lain.ln.id] || []), lain.hasil.at]; setLain(null); saveAll(); };
   async function pakaiTercatat() {
     setBusy(true);
     try {
       const segar = await getInspection(doc.id); const ln = segar.lines.find((x) => x.id === lain.ln.id);
       terlihat.current[ln.id] = sudahTerlihat(ln);
-      setRows((x) => ({ ...x, [ln.id]: rowFromLine(ln) })); setLain(null); onSaved?.(segar);
+      setRows((x) => ({ ...x, [ln.id]: rowFromLine(ln, codes) })); setLain(null); onSaved?.(segar);
     } catch (e) { setErr(apiText(e, "Hasil yang tercatat belum bisa dimuat. Coba lagi.")); } finally { setBusy(false); }
   }
 
@@ -154,7 +169,7 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
     const head = Array.from({ length: cols }, (_, i) => `<th>${i * IV}-${(i + 1) * IV}</th>`).join("");
     const body = lines.map((ln) => {
       const r = rows[ln.id] || {}; const p = points(r);
-      return `<tr><td>${aman(ln.roll_no)}</td><td>${aman(r.yards)}</td><td>${r.widthInch ? `${aman(r.widthInch)}"` : ""}</td>${Array.from({ length: cols }, (_, i) => `<td>${aman(r.cells?.[i])}${letakPersis(r, i) ? `<br><small>${letakPersis(r, i)}</small>` : ""}</td>`).join("")}<td>${p}${belumBerletak(r) ? `<br><small>${belumBerletak(r)}</small>` : ""}</td><td>${stdrt(p, r.yards, r.widthInch) ?? ""}</td><td>${aman(r.grade)}</td><td>${aman(r.A)}</td><td>${aman(r.A1)}</td><td>${aman(r.B)}</td><td>${aman(r.repair)}</td><td>${aman(r.remark)}</td></tr>`;
+      return `<tr><td>${aman(ln.roll_no)}</td><td>${aman(r.yards)}</td><td>${r.widthInch ? `${aman(r.widthInch)}"` : ""}</td>${Array.from({ length: cols }, (_, i) => `<td>${aman(r.cells?.[i])}${letakPersis(r, i) ? `<br><small>${letakPersis(r, i)}</small>` : ""}</td>`).join("")}<td>${p}${catatanPoin(r) ? `<br><small>${catatanPoin(r)}</small>` : ""}</td><td>${stdrt(p, r.yards, r.widthInch) ?? ""}</td><td>${aman(r.grade)}</td><td>${aman(r.A)}</td><td>${aman(r.A1)}</td><td>${aman(r.B)}</td><td>${aman(r.repair)}</td><td>${aman(r.remark)}</td></tr>`;
     }).join("");
     const w = window.open("", "_blank");
     if (!w) return;
@@ -199,7 +214,7 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
             {lines.map((ln) => {
               // Audit UI tahap 2 (verifikasi) — render pertama sebelum efek mengisi `rows` dulu memberi nilai undefined
               // (peringatan React "uncontrolled → controlled"); kini langsung memakai baris dari data SPK.
-              const r = rows[ln.id] || rowFromLine(ln);
+              const r = rows[ln.id] || rowFromLine(ln, codes);
               const p = points(r);
               const st = stdrt(p, r.yards, r.widthInch);
               const ro = !editable;
@@ -209,18 +224,20 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
                   <td className={cell}><input className={inp} readOnly={ro} value={r.yards} onChange={(e) => upd(ln.id, { yards: e.target.value })} data-testid={`ins-sheet-yds-${ln.id}`} /></td>
                   <td className={cell}><input className={inp} readOnly={ro} value={r.widthInch} onChange={(e) => upd(ln.id, { widthInch: e.target.value })} data-testid={`ins-sheet-width-${ln.id}`} /></td>
                   {Array.from({ length: cols }, (_, i) => (
-                    <td key={i} className={`${cell} ${parseCell(r.cells?.[i]).bad.length ? "bg-kn-danger-soft" : ""}`}>
-                      <input className={inp} readOnly={ro} list="ins-defect-codes" value={r.cells?.[i] || ""} data-testid={`ins-sheet-cell-${ln.id}-${i}`}
+                    <td key={i} className={`${cell} ${bacaKotak(r, i).bad.length ? "bg-kn-danger-soft" : ""}`}>
+                      <input className={inp} readOnly={ro} list="ins-defect-codes" value={r.cells?.[i] || ""} style={lebarKotak(r.cells?.[i])} data-testid={`ins-sheet-cell-${ln.id}-${i}`}
                         onChange={(e) => upd(ln.id, { cells: { ...r.cells, [i]: e.target.value } })} />
+                      <BelumDiisi belum={belum} ke={minta} di={`${ln.id}-${i}`} testId="ins-sheet-belum-diisi" />
                       {letakPersis(r, i) && <span className="block whitespace-nowrap text-kn-text-2" data-testid={`ins-sheet-letak-${ln.id}-${i}`}>{letakPersis(r, i)}</span>}
                     </td>
                   ))}
-                  <td className={`${cell} font-semibold tabular-nums`} data-testid={`ins-sheet-points-${ln.id}`}>{p}{belumBerletak(r) && <span className="block min-w-24 font-normal text-kn-text-2" data-testid={`ins-sheet-tanpa-letak-${ln.id}`}>{belumBerletak(r)}</span>}</td>
+                  <td className={`${cell} font-semibold tabular-nums`} data-testid={`ins-sheet-points-${ln.id}`}>{p}{catatanPoin(r) && <span className="mx-auto block min-w-24 max-w-40 whitespace-normal font-normal text-kn-text-2" data-testid={`ins-sheet-tanpa-letak-${ln.id}`}>{catatanPoin(r)}</span>}</td>
                   <td className={`${cell} tabular-nums`} data-testid={`ins-sheet-stdrt-${ln.id}`}>{st ?? "—"}</td>
                   <td className={`${cell} ${!gradeAuto && r.dirty && !r.grade ? "bg-kn-warning-soft" : ""}`}>
                     <KNSelect className={`${inp} min-w-[52px] !h-auto`} disabled={ro} value={r.grade || ""} data-testid={`ins-sheet-grade-${ln.id}`}
                       onValueChange={(v) => upd(ln.id, { grade: v })} aria-label={`Grade ${ln.roll_no || ""}`}
                       options={[{ value: "", label: gradeAuto ? "Menurut poin" : "—" }, ...grades.map((g) => ({ value: g.code, label: g.code }))]} />
+                    <BelumDiisi belum={belum} ke={minta} di={ln.id} testId="ins-sheet-belum-diisi" />
                   </td>
                   {["A", "A1", "B"].map((k) => (
                     <td key={k} className={cell}><input className={inp} readOnly={ro} value={r[k]} onChange={(e) => upd(ln.id, { [k]: e.target.value })} /></td>
@@ -233,7 +250,7 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
             })}
           </tbody>
         </table>
-        <datalist id="ins-defect-codes">{codes.flatMap((c) => [1, 2, 3, 4].map((n) => <option key={`${c}${n}`} value={`${c}${n}`} />))}</datalist>
+        <datalist id="ins-defect-codes">{codes.flatMap((c) => [1, 2, 3, 4].map((n) => <option key={`${c}${n}`} value={tulisCacat({ code: c, point_value: n })} />))}</datalist>
       </div>
       <div data-testid="ins-sheet-legend" className="mt-2 grid gap-1 text-fs-12 text-kn-text-2">
         <span>Isi tiap kotak dengan kode cacat dan poinnya, misalnya CG2. Poin 1 untuk cacat sampai 3 inci, 2 untuk 3–6, 3 untuk 6–9, 4 untuk lebih dari 9 inci atau lubang.</span>

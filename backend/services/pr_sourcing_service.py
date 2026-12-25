@@ -52,6 +52,10 @@ class SourcingError(ValueError):
     `ValueError`) tetap mengembalikan **400 yang bisa ditindak**, bukan 500."""
 
 
+class PerluPersetujuan(SourcingError):
+    """G1-H — order makloon belum boleh lahir: persetujuan PR-nya tidak mencakup nilainya, dan PR itu kini menunggu."""
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 # 1. NORMALISASI & STATUS TURUNAN
 # ═══════════════════════════════════════════════════════════════════════════
@@ -271,10 +275,10 @@ def _baris_terkunci(pr: Dict[str, Any], terkunci: Dict[str, Any], dipilih: List[
 
 
 def _record(it: Dict[str, Any], *, kind: str, ref_id: str, ref_number: str,
-            qty: float, actor: str) -> None:
+            qty: float, actor: str, **tambahan: Any) -> None:
     it.setdefault("realizations", []).append({
         "type": kind, "ref_id": ref_id, "ref_number": ref_number,
-        "qty": round(float(qty), 3), "at": now_iso(), "by": actor,
+        "qty": round(float(qty), 3), "at": now_iso(), "by": actor, **tambahan,
     })
     it["realized_qty"] = round(float(it.get("realized_qty") or 0) + float(qty), 3)
 
@@ -1453,7 +1457,7 @@ async def realize_to_makloon(pr_id: str, line_no: int, payload: Dict[str, Any],
         pr = await _load_pr(pr_id)
         pr.pop(_saga.LOCK, None)
         line = _baris_makloon(pr, line_no)
-        order = await _lahirkan_mko(pr, line, payload, actor)
+        order = await _lahirkan_mko(pr, line, payload, actor, token=token)
     except Exception:   # order belum lahir → kunci dilepas, bisa diulang
         await _saga.release("purchase_requisitions", pr_id, token)
         raise
@@ -1489,8 +1493,24 @@ async def lanjutkan_realisasi_makloon(doc: Dict[str, Any], _aktor: Dict[str, Any
     return await _catat_mko(pr, next(it for it in pr["items"] if int(it.get("line_no") or 0) == line_no), order, actor)
 
 
-async def _lahirkan_mko(pr: Dict[str, Any], line: Dict[str, Any], payload: Dict[str, Any],
-                        actor: Dict[str, Any]) -> Dict[str, Any]:
+async def nilai_ulang_makloon(pr: Dict[str, Any], line_no: int, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """G1-H — samakan nilai PR dengan order makloon yang akan lahir dari satu barisnya, sebelum PR itu disetujui dari halaman
+    lain. Tidak ada order yang lahir; yang dikembalikan PR terbaru."""
+    ensure_line_shape(pr)
+    line = next((it for it in pr["items"] if int(it.get("line_no") or 0) == int(line_no)), None)
+    if line and line.get("fulfillment_mode") == "makloon" and float(line["quantity"]) - float(line.get("realized_qty") or 0) > EPS:
+        try:
+            await _lahirkan_mko(pr, line, {}, actor, periksa_saja=True)
+        except PerluPersetujuan:
+            pass   # PR-nya sudah bernilai sebenarnya; persetujuannya dilanjutkan pemanggil
+    return await _load_pr(pr["id"])
+
+
+async def _lahirkan_mko(pr: Dict[str, Any], line: Dict[str, Any], payload: Dict[str, Any], actor: Dict[str, Any], *,
+                        token: str = "", periksa_saja: bool = False) -> Dict[str, Any]:
+    """Satu-satunya jalan dari PR ke order makloon. Nilai ordernya dinilai terhadap persetujuan PR tepat sebelum lahir
+    (`pr_nilai_makloon`), apa pun isian yang dikirim. `token` = kunci saga PR yang sedang dipegang."""
+    from services import pr_nilai_makloon as pnm
     from services.makloon_order_service import create_makloon_order
     pr_id, line_no = pr["id"], int(line["line_no"])
     body = dict(payload or {})
@@ -1504,14 +1524,36 @@ async def _lahirkan_mko(pr: Dict[str, Any], line: Dict[str, Any], payload: Dict[
         raise SourcingError(
             "Output langkah terakhir harus sama dengan produk yang diminta PR "
             f"(baris {line_no}: {line.get('product_name')}).")
-    from services import material_reservation_service as _mres
-    await _mres.reserve_for_pr(pr_id, actor.get("name", ""))   # W2-REQ-07 — PR lama tanpa reservasi
+
+    async def _penilai(rencana: Dict[str, Any]) -> float:
+        nilai = await pnm.nilai_order(rencana)
+        hasil = parse_decimal(rencana["steps"][-1].get("expected_output_qty"), 3)
+        pesan = await pnm.tinjau(pr, line_no, nilai, await _tercakup(line, hasil), actor, token=token)
+        if pesan:
+            raise PerluPersetujuan(pesan)
+        return nilai
+    if not periksa_saja:
+        from services import material_reservation_service as _mres
+        await _mres.reserve_for_pr(pr_id, actor.get("name", ""))   # W2-REQ-07 — PR lama tanpa reservasi
     from dependencies import has_permission   # G2-E (O11-3) — izin menyimpang dari rantai artikel milik aktor
     from services import special_order_fulfillment as _ful
     return await create_makloon_order(body, entity_id=entity_id,
                                       actor_name=actor.get("name", "Admin"),
-                                      pesanan_khusus=await _ful.tautan_dari_pr(pr),
+                                      pesanan_khusus=await _ful.tautan_dari_pr(pr), penilai=_penilai, periksa_saja=periksa_saja,
                                       can_deviate=await has_permission(actor or {}, "makloon_order", "deviate_route"))
+
+
+async def _tercakup(line: Dict[str, Any], expected: float) -> float:
+    """Jumlah baris PR (satuan baris) yang ditutup order makloon berestimasi hasil `expected` (satuan dasar)."""
+    remaining = round(float(line["quantity"]) - float(line.get("realized_qty") or 0), 3)
+    # G1-H (X1-03) — estimasi hasil order = satuan dasar barang, sisa baris = satuan dokumen: dibandingkan di satuan dasar,
+    # dicatat di satuan dokumen. Dulu 100 yard dianggap melunasi 100 meter.
+    prod = await db.products.find_one({"id": line.get("product_id") or ""}, {"_id": 0}) or {}
+    sisa_dasar = await _sisa_dasar(line, prod, remaining)
+    if sisa_dasar == remaining:
+        return min(remaining, expected) if expected > 0 else remaining
+    # selisih ≤ 0,01 = pembulatan konversi satuan
+    return remaining if expected <= 0 or expected >= sisa_dasar - 0.01 else round(expected * remaining / sisa_dasar, 3)
 
 
 async def _catat_mko(pr: Dict[str, Any], line: Dict[str, Any], order: Dict[str, Any],
@@ -1521,19 +1563,11 @@ async def _catat_mko(pr: Dict[str, Any], line: Dict[str, Any], order: Dict[str, 
     line_no = int(line["line_no"])
     await _mres.transfer_to_mko(pr["id"], line_no, order)
     await _mres.reserve_for_mko(order, actor.get("name", ""))   # P05 — PR tanpa resep: kunci saat MKO lahir
-    remaining = round(float(line["quantity"]) - float(line.get("realized_qty") or 0), 3)
     expected = parse_decimal((order.get("forecast") or {}).get("expected_finished_qty"), 3)
-    # G1-H (X1-03) — estimasi hasil order = satuan dasar barang, sisa baris = satuan dokumen: dibandingkan di satuan dasar,
-    # dicatat di satuan dokumen. Dulu 100 yard dianggap melunasi 100 meter.
-    prod = await db.products.find_one({"id": line.get("product_id") or ""}, {"_id": 0}) or {}
-    sisa_dasar = await _sisa_dasar(line, prod, remaining)
-    if sisa_dasar == remaining:
-        covered = min(remaining, expected) if expected > 0 else remaining
-    else:   # selisih ≤ 0,01 = pembulatan konversi satuan
-        covered = remaining if expected <= 0 or expected >= sisa_dasar - 0.01 \
-            else round(expected * remaining / sisa_dasar, 3)
+    covered = await _tercakup(line, expected)
     _record(line, kind="makloon_order", ref_id=order["id"], ref_number=order.get("mko_number", ""),
-            qty=covered, actor=actor.get("name", "Admin"))
+            qty=covered, actor=actor.get("name", "Admin"),
+            **({"est_value": order["approval_amount"]} if order.get("approval_amount") is not None else {}))
     pr.setdefault("timeline", []).append(timeline_entry(
         "realized_makloon", f"Baris {line_no} direalisasi ke {order.get('mko_number')}",
         actor.get("name", "Admin"),

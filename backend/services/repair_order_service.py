@@ -17,6 +17,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from db import db
+from services import hak_roll
 from core_utils import new_id, next_doc_number, now_iso, rupiah
 from pagination import search_pattern
 
@@ -27,6 +28,8 @@ STATUS_LABEL = {"draft": "Draf", "sent": "Dikirim", "done": "Selesai", "cancelle
 ELIGIBLE_STATUSES = ("available", "quarantine", "damaged", "blocked", "hold")
 REPAIR_STATUS = "wip"     # bucket WIP: tidak tersedia dijual (ATP), tetap dimiliki & dihitung persediaan
 EPS = 0.005
+#: G5-B — kain yang ternyata cacat boleh diperbaiki walau sudah dijanjikan: ditahan dulu, jadi janjinya pindah dan salesnya tahu.
+SARAN_CACAT = "Pilih roll lain. Bila kainnya memang cacat, tahan dulu rollnya, lalu kirim dari yang ditahan."
 
 
 class RepairError(ValueError):
@@ -57,6 +60,7 @@ async def candidate_rolls(entity_id: str, q: str = "", limit: int = 50, *,
     for r in rows:
         p = prods.get(r["product_id"]) or {}
         r.update({"sku": p.get("sku", ""), "product_name": p.get("name", "")})
+    await hak_roll.tandai(r for r in rows if r["status"] == "available")
     return rows
 
 
@@ -81,6 +85,7 @@ async def _rolls_for_lines(entity_id: str, roll_ids: List[str]) -> List[Dict[str
         if r.get("repair_open"):
             raise RepairError(f"Roll {tag} sudah ada di dokumen perbaikan lain yang masih berjalan.")
         out.append(r)
+    await hak_roll.tolak({r["id"]: 0 for r in out if r["status"] == "available"}, saran=SARAN_CACAT)
     return out
 
 
@@ -228,21 +233,31 @@ async def send(ro_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     ref = {"type": "repair", "id": ro["id"], "number": ro["number"], "partner": ro.get("partner_name", "")}
     moved, segs = [], set()
     from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll
+    # G5-B — rollnya bisa tiba untuk pesanan sesudah drafnya dibuat.
+    janji = await hak_roll.tolak({ln["roll_id"]: 0 for ln in ro["lines"] if ln["prev_status"] == "available"}, saran=SARAN_CACAT)
+
+    async def kembalikan() -> None:   # yang sudah terpindah — semua atau tidak sama sekali
+        for done in moved:
+            await _pulang(done, "repair_send_rollback", reason=f"{_label(ro)} batal kirim — roll lain berubah", ref=ref,
+                          extra_filter={"repair_open": ro["id"]}, extra_set={"bucket_ref": None, "repair_open": ""}, rebuild=False)
+
     for ln in ro["lines"]:
         ok = await _rs.transition(ln["roll_id"], REPAIR_STATUS, from_=ln["prev_status"], actor=actor.get("name", ""),
                                   action="repair_send", reason=f"{_label(ro)} dikirim ke {ro.get('partner_name', '')}",
                                   ref=ref, extra_filter={"reserved_ref": {"$in": [None, ""]},
+                                                         "length_reserved": {"$not": {"$gt": 0}},
                                                          "repair_open": {"$in": [None, ""]}},
                                   extra_set={"bucket_ref": ref, "repair_open": ro["id"]}, rebuild=False)
         if not ok:
-            for done in moved:   # kembalikan yang sudah terpindah — semua atau tidak sama sekali
-                await _rs.transition(done["roll_id"], done["prev_status"], from_=REPAIR_STATUS, action="repair_send_rollback",
-                                     reason=f"{_label(ro)} batal kirim — roll lain berubah", ref=ref,
-                                     extra_filter={"repair_open": ro["id"]},
-                                     extra_set={"bucket_ref": None, "repair_open": ""}, rebuild=False)
+            await kembalikan()
             raise RepairError(f"Roll {ln.get('roll_no') or ln['roll_id']} berubah sejak dokumen dibuat (dipesan/dipindah) "
                               "— keluarkan dari daftar lalu kirim lagi.")
         moved.append(ln)
+    kirim = [r async for r in db.inventory_rolls.find({"id": {"$in": [x for x in janji]}}, {"_id": 0})] if janji else []
+    for pid, pt in dict.fromkeys((r["product_id"], r["owner_entity_id"]) for r in kirim):
+        if not await hak_roll.masih_boleh(pid, pt, {r["id"]: float(r["length_remaining"]) for r in kirim if r["product_id"] == pid}):
+            await kembalikan()
+            raise RepairError(f"Rollnya baru saja menjadi bagian pesanan yang menunggu. {SARAN_CACAT}")
     for ln in moved:
         r = await db.inventory_rolls.find_one({"id": ln["roll_id"]}, {"_id": 0})
         await _movement(r, "repair_send", ln["qty_sent"], ro, f"Kirim ke {ro.get('partner_name', '')}")
@@ -270,6 +285,16 @@ async def cancel(ro_id: str, actor: Dict[str, Any], reason: str) -> Dict[str, An
     return await _push(ro, "cancelled", actor, f"Dibatalkan: {reason.strip()}", {"cancel_reason": reason.strip()}, ro["status"])
 
 
+async def _pulang(ln: Dict[str, Any], action: str, **isi: Any) -> int:
+    """Roll kembali ke status sebelum dikirim. Tahanan yang dipasang atau dilepas selagi di luar ikut dihitung."""
+    from services import roll_hold_service as rh, roll_state as _rs   # FIX-10 (SSOT-1)
+    kini = await db.inventory_rolls.find_one({"id": ln["roll_id"]}, rh.KOLOM_BACA) or {}
+    n = await _rs.transition(ln["roll_id"], rh.status_kembali(kini, ln["prev_status"]), from_=REPAIR_STATUS, action=action, **isi)
+    if n:
+        await rh.selaraskan(ln["roll_id"])
+    return n
+
+
 async def receive_back(ro_id: str, actor: Dict[str, Any], roll_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     """FIX-3b (FLW-OUT-11) — perbaikan yang dibatalkan saat barang di luar: roll DITERIMA KEMBALI (fisik tiba) →
     status asal (tanpa perubahan grade/panjang, tanpa jurnal). Semua roll kembali → dokumen `cancelled`."""
@@ -282,9 +307,7 @@ async def receive_back(ro_id: str, actor: Dict[str, Any], roll_ids: Optional[Lis
     for ln in ro["lines"]:
         if ln["roll_id"] not in want:
             continue
-        from services import roll_state as _rs   # FIX-10 (SSOT-1)
-        if await _rs.transition(ln["roll_id"], ln["prev_status"], from_=REPAIR_STATUS, actor=actor.get("name", ""),
-                                action="repair_receive_back", reason=f"{_label(ro)} dibatalkan — roll diterima kembali",
+        if await _pulang(ln, "repair_receive_back", actor=actor.get("name", ""), reason=f"{_label(ro)} dibatalkan — roll diterima kembali",
                                 ref={"type": "repair", "id": ro["id"], "no": ro.get("number", "")},
                                 extra_filter={"repair_open": ro["id"]},
                                 extra_set={"bucket_ref": None, "repair_open": "",
@@ -297,6 +320,7 @@ async def receive_back(ro_id: str, actor: Dict[str, Any], roll_ids: Optional[Lis
             back.append(ln["roll_id"])
     for p, w, o in segs:
         await rebuild_balance(p, w, o)
+    await hak_roll.sesudah_fakta({"product_id": p, "owner_entity_id": o} for p, _, o in segs)
     left = await db.inventory_rolls.count_documents({"repair_open": ro["id"]})
     if left:
         await db.repair_orders.update_one({"id": ro["id"]}, {"$push": {"timeline": {
@@ -376,12 +400,15 @@ async def _terapkan_hasil(ro: Dict[str, Any], results: List[Dict[str, Any]], cos
     sum_out = sum(r["qty_out"] for r in results)
     target_pid = (ro.get("target") or {}).get("product_id") or ""
     segs, lots = set(), set()
-    from services import roll_state as _rs   # FIX-10 (SSOT-1)
+    from services import roll_hold_service as _rh, roll_state as _rs   # FIX-10 (SSOT-1)
     _ref = {"type": "repair", "id": ro["id"], "no": ro.get("number", "")}
     for r in results:
         roll = await db.inventory_rolls.find_one({"id": r["roll_id"], "repair_open": ro["id"]}, {"_id": 0})
         if not roll:
             raise RepairError(f"Roll {r.get('roll_no')} tidak lagi tercatat di perbaikan ini.")
+        # Perbaikan menyelesaikan tahanan QC dan gudang (hasilnya digrade ulang di sini); tahanan MD Quality tetap berlaku.
+        if lain := [p for p in _rh.aktif(roll) if p != _rh.MD]:
+            roll = await _rh.lepas(roll["id"], lain, f"Selesai diperbaiki ({ro['number']})", actor)
         old_val = float(roll.get("length_remaining") or 0) * float(roll.get("unit_cost") or roll.get("base_unit_cost") or 0)
         alloc = round(total_cost * r["qty_out"] / sum_out, 2) if sum_out > EPS else 0.0
         new_uc = round((old_val + alloc) / r["qty_out"], 4) if r["qty_out"] > EPS else 0.0
@@ -424,7 +451,8 @@ async def _terapkan_hasil(ro: Dict[str, Any], results: List[Dict[str, Any]], cos
                                         push={"repair_history": hist}, rebuild=False):
                 raise RepairError(f"Roll {r.get('roll_no')} berubah bersamaan — muat ulang lalu terima lagi.")
             await _susut(roll, r, ro)
-            child["status_history"] = [_rs.history_entry("available", "", reason=f"{_label(ro)}: hasil celup ulang",
+            child = _rh.lahirkan(child)
+            child["status_history"] = [_rs.history_entry(child["status"], "", reason=f"{_label(ro)}: hasil celup ulang",
                                                          actor=actor.get("name", ""), action="repair_receive", ref=_ref)]
             await db.inventory_rolls.insert_one(child)
             # G1-I — saldo pindah barang: keluar dari barang asal, masuk ke barang tujuan (dulu hanya `repair_receive`
@@ -467,6 +495,7 @@ async def _terapkan_hasil(ro: Dict[str, Any], results: List[Dict[str, Any]], cos
                       "sent", token)
     from services import gate_txn_service as _gt   # PREP-D2 (K-RFID-10) — hasil diterima → sesi gate perbaikan dinilai
     await _gt.safe_close("repair_order", ro["id"], ("out", "in"), "repair_received")
+    await hak_roll.sesudah_fakta({"product_id": p, "owner_entity_id": o} for p, _, o in segs)   # bisa dipakai lagi
     return out
 
 

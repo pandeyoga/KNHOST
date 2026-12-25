@@ -88,3 +88,52 @@ test("pembanding retur menunjukkan nasib barang, penyebab, keadaan, dan jumlah",
   expect(nama["Keadaan barang"]).toEqual(["Rusak", "Baik"]); expect(nama["Jumlah sebenarnya"]).toEqual(["12", "20"]);
   ["Usulan nasib barang", "Penyebab"].forEach((k) => { expect(nama[k][0]).toBeTruthy(); expect(nama[k][1]).toBe(""); });
 });
+
+// ── Putaran 4 ────────────────────────────────────────────────────────────────────────────────────────────────────────
+const KODE = [{ code: "C1", label: "Coretan" }, { code: "KOTOR", label: "" }, { code: "KO", label: "" }];
+test("lembar mengenal kode apa pun dari Pengaturan: poinnya terhitung, tersimpan, dan tercetak sama", async () => {
+  const defects = [{ point_value: 4, count: 1, code: "KOTOR", interval: 0, note: "tepi" }, { point_value: 2, count: 2, code: "C1", interval: 1 }];
+  let isiCetak = ""; const asli = window.open; window.open = () => ({ document: { write: (h) => { isiCetak += h; }, close() {} }, focus() {}, print() {} });
+  await pasang(<InspectSheetGrid doc={{ ...doc, lines: [{ ...line, defects }] }} meta={{ ...meta, defect_codes: KODE }} editable onSaved={() => {}} />);
+  expect(q("ins-sheet-cell-l1-0").value).toBe("KOTOR4"); expect(q("ins-sheet-cell-l1-1").value).toBe("C12 C12"); expect(q("ins-sheet-points-l1").textContent).toBe("8");
+  await klik("ins-sheet-print"); window.open = asli; ["KOTOR4", "C12 C12", "<td>8</td>", "C1 Coretan"].forEach((k) => expect(isiCetak).toContain(k));
+  await isi(q("ins-sheet-cell-l1-2"), "kotor3"); expect(q("ins-sheet-points-l1").textContent).toBe("11");
+  mockPost.mockResolvedValueOnce({ data: doc }); await klik("ins-sheet-save");
+  expect(mockPost.mock.calls[0][1].defects.map((d) => [d.code, d.point_value, d.interval, d.note])).toEqual([["KOTOR", 4, 0, "tepi"], ["C1", 2, 1, ""], ["C1", 2, 1, ""], ["KOTOR", 3, 2, ""]]);
+});
+
+test("lembar: kode lama yang sudah tersimpan tetap terbaca walau tidak ada lagi di Pengaturan", async () => {
+  const defects = [{ point_value: 3, count: 1, code: "K O", interval: 0 }, { point_value: 4, count: 1, code: "BENANGPUTUS2", interval: 0 }, { point_value: 1, count: 1, interval: 0 }];
+  await pasang(<InspectSheetGrid doc={{ ...doc, lines: [{ ...line, defects }] }} meta={meta} editable onSaved={() => {}} />);
+  expect(q("ins-sheet-cell-l1-0").value).toBe("K_O3 BENANGPUTUS24 X1"); expect(q("ins-sheet-points-l1").textContent).toBe("8");
+  await act(async () => { q("ins-sheet-reject-l1").click(); }); mockPost.mockResolvedValueOnce({ data: doc }); await klik("ins-sheet-save");
+  expect(mockPost.mock.calls[0][1].defects.map((d) => [d.code, d.point_value])).toEqual([["K O", 3], ["BENANGPUTUS2", 4], ["", 1]]);
+});
+
+test("lembar: tulisan yang tidak dikenal disebut di samping totalnya, tidak dibuang diam-diam", async () => {
+  await pasang(<InspectSheetGrid doc={{ ...doc, lines: [{ ...line, defects: [] }] }} meta={{ ...meta, defect_codes: KODE }} editable onSaved={() => {}} />);
+  await isi(q("ins-sheet-cell-l1-0"), "KO2 C1 ZZ91");   // C1 ditulis tanpa poin; ZZ9 tidak ada di daftar
+  expect(q("ins-sheet-points-l1").textContent).toBe("22 isian belum terbaca, poinnya belum dihitung");
+  await klik("ins-sheet-save"); expect(mockPost).not.toHaveBeenCalled(); ['"C1"', '"ZZ91"'].forEach((k) => expect(q("ins-sheet-error").textContent).toContain(k));
+});
+
+test("isian satu roll: kode dirapikan ke bentuk yang bisa dibaca lembar", async () => {
+  await pasang(<InspectLineModal open onClose={() => {}} doc={doc} line={line} meta={meta} part="qc" onSaved={() => {}} />);
+  await isi(q("ins-defect-code-0"), "1 ko-tor"); expect(q("ins-defect-code-0").value).toBe("KOTOR");
+});
+
+test("isian satu roll: Pakai hasil saya tertahan karena grade kosong, isian grade dibawa ke layar berikut pesannya", async () => {
+  await pasang(<InspectLineModal open onClose={() => {}} doc={doc} line={{ ...line, grade_rule: {} }} meta={meta} part="qc" onSaved={() => {}} />);
+  const gulir = []; Element.prototype.scrollIntoView = function ke() { gulir.push(this.dataset.testid); };
+  const simpan = () => [...document.querySelectorAll("button")].find((b) => /^Simpan/.test(b.textContent.trim()));
+  await act(async () => { simpan().click(); }); expect(mockPost).not.toHaveBeenCalled();
+  expect(gulir).toEqual(["ins-line-belum-diisi"]); expect(q("ins-line-belum-diisi").textContent).toBe("Pilih grade roll dulu."); expect(q("ins-line-belum-diisi").parentElement.contains(q("ins-grade-input"))).toBe(true);
+});
+
+test("lembar: Pakai hasil saya tertahan karena grade kosong, pembandingnya tetap terbuka dan isian gradenya dibawa ke layar", async () => {
+  await pasang(<InspectSheetGrid doc={{ ...doc, lines: [{ ...line, grade: "", grade_after: "", grade_rule: {} }] }} meta={meta} editable onSaved={() => {}} />);
+  const gulir = []; Element.prototype.scrollIntoView = function ke() { gulir.push(this.dataset.testid); };
+  await isi(q("ins-sheet-cell-l1-3"), "X1"); await klik("ins-sheet-save"); expect(mockPost).not.toHaveBeenCalled();
+  expect(gulir.pop()).toBe("ins-sheet-belum-diisi"); expect(q("ins-sheet-belum-diisi").textContent).toBe("Pilih grade"); expect(q("ins-sheet-belum-diisi").parentElement.contains(q("ins-sheet-grade-l1"))).toBe(true);
+  await isi(q("ins-sheet-cell-l1-3"), "??"); await klik("ins-sheet-save"); expect(q("ins-sheet-belum-diisi").parentElement.contains(q("ins-sheet-cell-l1-3"))).toBe(true);
+});

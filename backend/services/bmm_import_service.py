@@ -306,6 +306,7 @@ def _periksa_isian(m: Dict[str, Any], boleh_hpp: bool) -> Tuple[Optional[Dict[st
     """Isian baris mentah → (isian rapi, "") atau (None, alasan ditolak)."""
     import domain_registry as dr
     from services.manual_receipt_service import MAKS_ROLL
+    from services.uom_service import lebar_meter
     nama, warna, pemasok = m.get("nama") or "", m.get("warna") or "", m.get("pemasok") or ""
     if not nama:
         return None, "Nama Barang kosong."
@@ -342,13 +343,15 @@ def _periksa_isian(m: Dict[str, Any], boleh_hpp: bool) -> Tuple[Optional[Dict[st
     out = {"nama": nama, "warna": warna, "kode_warna": kode_opsi_warna(warna), "pemasok": pemasok, "asal": asal,
            "grade": grade, "yards": yards, "roll": len(yards), "yard": round(sum(yards), 4), "lot": m.get("lot") or
            LOT_BAWAAN, "lebar": None, "gramasi": None, "hpp": None}
-    for f, label, lo, hi, satuan in (("lebar", "Lebar", 0.5, 4.0, "meter, 0,5–4"),
-                                     ("gramasi", "Gramasi", 30.0, 800.0, "g/m², 30–800")):
-        if teks(m.get(f)) != "":
-            v = angka(m.get(f))
-            if v is None or not lo <= v <= hi:
-                return None, f"{label} “{teks(m.get(f))}” tidak valid ({satuan})."
-            out[f] = v
+    if teks(m.get("lebar")) != "":   # G3-C — satuan dan batasnya sama dengan isian lebar lain
+        if not dr.lebar_wajar(teks(m["lebar"])):
+            return None, dr.kalimat_lebar(teks(m["lebar"]))
+        out["lebar"] = lebar_meter(teks(m["lebar"]))
+    if teks(m.get("gramasi")) != "":
+        v = angka(m.get("gramasi"))
+        if v is None or not 30.0 <= v <= 800.0:
+            return None, f"Gramasi “{teks(m.get('gramasi'))}” tidak valid (g/m², 30–800)."
+        out["gramasi"] = v
     if teks(m.get("hpp")) != "":
         v = angka(m.get("hpp"))
         if v is None or v < 0:

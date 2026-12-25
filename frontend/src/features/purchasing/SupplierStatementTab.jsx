@@ -19,6 +19,7 @@ import KNSelect from "../../components/KNSelect";
 import { apiErrorText } from "../../utils/apiError";
 import { formatDate, todayWib } from "../../utils/formatters";
 import { can } from "../../config/roles";
+import { renderErrorText } from "../documents/docTypesAccess";
 import PartyStatementTable from "../finance/cards/partyStatement";
 import { namaBerkas, StatementTable } from "../crm/CustomerStatementTab";
 import { OPSI_TANGGAL_PILIHAN, RENTANG_BAWAAN, RENTANG_OPSI, RENTANG_PILIHAN, rentangRekening } from "../crm/statementRange";
@@ -70,7 +71,7 @@ export default function SupplierStatementTab({ supplier, currentUser, selectedEn
       URL.revokeObjectURL(url);
       setNotice("PDF rekening koran pemasok sudah diunduh.");
     } catch (e) {
-      setError(apiErrorText(e, "PDF rekening koran pemasok belum bisa dibuat."));
+      setError(await renderErrorText(e, "PDF rekening koran pemasok belum bisa dibuat."));
     } finally { setBusy(false); }
   }
 

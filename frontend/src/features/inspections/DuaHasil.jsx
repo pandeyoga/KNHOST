@@ -27,11 +27,26 @@ export function useJeda(kunci) {
 
 /** Bawa `el` ke layar dengan menggulir wadah terdekatnya saja: `scrollIntoView` ikut menggeser jendela dan kepala layar di atasnya. */
 export function bawaKeLayar(el, tengah = false) {
+  let s = el?.parentElement;   // lembar lebar: isiannya bisa berada di luar tepi kiri atau kanan
+  while (s && !(s.scrollWidth > s.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(s).overflowX))) s = s.parentElement;
+  if (s && s !== document.documentElement && s !== document.body) {
+    const [a, b] = [el.getBoundingClientRect(), s.getBoundingClientRect()];
+    if (a.left < b.left || a.right > b.right) s.scrollLeft += (a.left + a.right - b.left - b.right) / 2;
+  }
   let w = el?.parentElement;
   while (w && !(w.scrollHeight > w.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(w).overflowY))) w = w.parentElement;
   if (!w || w === document.documentElement || w === document.body) { el?.scrollIntoView?.({ block: tengah ? "center" : "start" }); return; }
   const [a, b] = [el.getBoundingClientRect(), w.getBoundingClientRect()];
   w.scrollTop += tengah ? (a.top + a.bottom - b.top - b.bottom) / 2 : a.top - b.top - 12;
+}
+
+/** Isian wajib yang masih kosong waktu disimpan: pesannya tampil di isian itu, dan tiap kali Simpan ditekan (`ke` bertambah) isiannya
+ *  dibawa ke layar. `belum` = `{ di, pesan }` atau null; hilang sendiri begitu isiannya terisi. Tanpa `pesan`: hanya dibawa ke layar. */
+export function BelumDiisi({ belum, ke, di, testId }) {
+  const tempat = useRef(null);
+  const ini = ke > 0 && belum?.di === di;
+  useEffect(() => { if (tempat.current) bawaKeLayar(tempat.current, true); }, [ke]);
+  return ini ? <p ref={tempat} role="alert" className="mt-1 text-fs-14 font-semibold text-kn-danger-text" data-testid={testId}>{belum.pesan}</p> : null;
 }
 
 const Foto = ({ children }) => <span className="block aspect-square max-w-32 overflow-hidden rounded-lg border border-kn-divider bg-kn-side">{children}</span>;

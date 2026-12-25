@@ -18,7 +18,7 @@ from fastapi import HTTPException
 
 from db import db
 from core_utils import new_id, now_iso
-from services import adaptasi_service
+from services import adaptasi_service, hak_roll
 from services.opname_per_pt import COLL, PROSES
 from services.roll_service import PHYSICAL_ROLL_STATUSES, create_inbound_roll, rebuild_balance
 
@@ -120,9 +120,10 @@ async def _shortage(item: Dict[str, Any], warehouse_id: str, need: float, ref: s
                                             "opname_potong.ref": ref}, {"_id": 0}):
         await _tuntaskan_potong(r)
     applied = (await _sudah_dipotong(ref))["applied"]
+    hak = await hak_roll.hitung([item["product_id"]], item["owner_entity_id"])   # G5-B — yang belum dijanjikan dipotong dulu
     for _attempt in range(3):
         rolls = await db.inventory_rolls.find(q, {"_id": 0}).to_list(10000)
-        rolls.sort(key=lambda r: (SHORTAGE_ORDER.get(r.get("status"), 9), r.get("created_at", ""),
+        rolls.sort(key=lambda r: (SHORTAGE_ORDER.get(r.get("status"), 9), hak.lain(r["id"]) > EPS, r.get("created_at", ""),
                                   -float(r.get("length_remaining", 0))))
         for r in rolls:
             if need - applied <= EPS:
@@ -216,6 +217,7 @@ async def apply_line(session: Dict[str, Any], item: Dict[str, Any], diff: float,
             except Exception:  # noqa: BLE001 — notifikasi bukan bagian kontrak stok
                 pass
     await rebuild_balance(item["product_id"], wh, owner)
+    await hak_roll.sesudah_fakta([{"product_id": item["product_id"], "owner_entity_id": owner}])
     adj["unresolved"] = round(adj["requested"] - adj["applied"], 2)
     adj.update(await jurnal_selisih(ref, owner, adj["value"], label, tanpa=tanpa))
     adj["status"] = "applied" if abs(adj["unresolved"]) <= EPS else "exception"

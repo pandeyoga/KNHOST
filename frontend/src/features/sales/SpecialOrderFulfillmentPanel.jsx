@@ -121,7 +121,7 @@ function BuatRuteMakloon({ n, orderId, can, busy, onDone }) {
   );
 }
 
-function NeedCard({ n, can, busy, orderId, onSave, onRealize, onCancel, onPr, onRoute }) {
+function NeedCard({ n, galat, can, busy, orderId, onSave, onRealize, onCancel, onPr, onRoute }) {
   const newSku = !!n.product_id && !["", null, undefined, "produksi"].includes(n.product_lifecycle);
   const [alasan, setAlasan] = useState("");   // G1-H — alasan jalur diisi di samping tombolnya, bukan ditolak sesudah ditekan
   const bisaRealisasi = can.realize && !n.data_kurang && (!newSku || can.release) && BISA_DIBELI.includes(n.status) && !(SUSULAN.includes(n.status) && n.blockers.length > 0);
@@ -141,7 +141,8 @@ function NeedCard({ n, can, busy, orderId, onSave, onRealize, onCancel, onPr, on
         {n.supplier_name && ` · supplier pemenang uji ${n.supplier_name}`}
       </p>
       {n.blockers.length > 0 && n.status !== "realized" && <ul className="mt-1 list-disc pl-4 text-[11px] text-[#8A5A00]" data-testid={`od-ful-blockers-${n.key}`}>{n.blockers.map((b) => <li key={b}>{b}</li>)}</ul>}
-      {n.error && n.status !== "realized" && !(mintaAlasan && n.error.includes(n.butuh_alasan_jalur)) && !(newSku && /tidak berwenang merilis/i.test(n.error)) && <p className="mt-1 text-[11px] text-[#C0392B]" data-testid={`od-ful-error-${n.key}`}>{n.error}</p>}
+      {galat && <p className="mt-1 text-fs-12 text-kn-danger-text" data-testid={`od-ful-error-${n.key}`}>{galat}</p>}
+      {!galat && n.error && n.status !== "realized" && !(mintaAlasan && n.error.includes(n.butuh_alasan_jalur)) && !(newSku && /tidak berwenang merilis/i.test(n.error)) && <p className="mt-1 text-[11px] text-[#C0392B]" data-testid={`od-ful-error-${n.key}`}>{n.error}</p>}
       {(n.warnings || []).map((w) => <p key={w} className="mt-1 text-[11px] text-[#B45309]" data-testid={`od-ful-warning-${n.key}`}>{w}</p>)}
       <DaftarPr n={n} />
       {n.docs.map((d) => <DocRow key={d.id} d={d} satuanDasar={n.base_unit} />)}
@@ -177,10 +178,11 @@ function NeedCard({ n, can, busy, orderId, onSave, onRealize, onCancel, onPr, on
   );
 }
 
-export default function SpecialOrderFulfillmentPanel({ order, onUpdated }) {
+export default function SpecialOrderFulfillmentPanel({ order, onUpdated, onKurang }) {
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [galat, setGalat] = useState({});   // galat tombol tampil di barangnya, sampai dicoba lagi atau dimuat ulang
   const show = !["draft", "pending_approval", "cancelled"].includes(order.status);
   // 23 Okt — sebelum harga final dikunci panel ini ringkas (dulu: kartu per item + dropdown/tombol "Simpan jalur"
   // tampil sejak OD disetujui, menumpuk di tengah tahap desain). MD tetap bisa mengatur jalur lebih awal.
@@ -190,29 +192,31 @@ export default function SpecialOrderFulfillmentPanel({ order, onUpdated }) {
     axios.get(`${API}/special-orders/${order.id}/fulfillment`).then((r) => setData(r.data)).catch((e) => setErr(apiErrorText(e, "Gagal memuat pemenuhan.")));
   }, [order.id]);
   useEffect(() => { if (show) load(); }, [show, load, order.updated_at]);
+  const kurang = (data?.items || []).some((n) => n.data_kurang);   // tombol "Buat PR Pengadaan" di kepala pesanan ikut ditahan
+  useEffect(() => { onKurang?.(kurang); }, [onKurang, kurang]);
   if (!show) return null;
   if (!data) return err ? <section className="section-card !p-3" data-testid="od-fulfillment"><p className="text-[11px] text-[#C0392B]" data-testid="od-ful-error">{err}</p></section> : null;
   // Jawaban aksi tidak membawa `can`; akses yang sudah dimuat dipertahankan.
   const terima = (f) => setData((d) => ({ ...f, can: f.can || d?.can }));
-  const act = async (fn) => {
-    setBusy(true); setErr("");
+  const act = async (key, fn) => {
+    setBusy(true); setErr(""); setGalat({});
     try { const r = await fn(); terima(r.data.fulfillment); const o = await axios.get(`${API}/special-orders/${order.id}`); onUpdated?.(o.data); }
-    catch (e) { setErr(apiErrorText(e, "Aksi gagal.")); load(); } finally { setBusy(false); }
+    catch (e) { setGalat({ [key]: apiErrorText(e, "Aksi gagal.") }); load(); } finally { setBusy(false); }
   };
-  const onSave = (key, route, reason) => act(() => axios.post(`${API}/special-orders/${order.id}/fulfillment/${key}/route`, { route, reason }));
+  const onSave = (key, route, reason) => act(key, () => axios.post(`${API}/special-orders/${order.id}/fulfillment/${key}/route`, { route, reason }));
   const denganAlasan = (alasan) => (alasan ? { route_reason: alasan } : {});
-  const onRealize = (key, alasan) => act(() => axios.post(`${API}/special-orders/${order.id}/fulfillment/${key}/realize`, denganAlasan(alasan)));
-  const onPr = (key, alasan) => act(async () => {
+  const onRealize = (key, alasan) => act(key, () => axios.post(`${API}/special-orders/${order.id}/fulfillment/${key}/realize`, denganAlasan(alasan)));
+  const onPr = (key, alasan) => act(key, async () => {
     await axios.post(`${API}/special-orders/${order.id}/create-pr`, { item_key: key, submit_now: true, ...denganAlasan(alasan) });
     const r = await axios.get(`${API}/special-orders/${order.id}/fulfillment`);
     return { data: { fulfillment: r.data } };
   });
-  const onCancel = (key, reason) => act(() => axios.post(`${API}/special-orders/${order.id}/fulfillment/${key}/cancel`, { reason }));
+  const onCancel = (key, reason) => act(key, () => axios.post(`${API}/special-orders/${order.id}/fulfillment/${key}/cancel`, { reason }));
   return (
     <section className="section-card !p-3" data-testid="od-fulfillment">
       <div className="mb-2 flex items-center justify-between gap-2">
         <p className="flex items-center gap-1 text-[10.5px] font-bold uppercase tracking-wide text-[#8E8E93]"><Factory size={12} /> Pembelian dan makloon per barang</p>
-        <button type="button" className="secondary-button !py-0.5 text-[11px]" onClick={load} data-testid="od-ful-refresh"><RefreshCw size={11} /> Muat ulang</button>
+        <button type="button" className="secondary-button !py-0.5 text-[11px]" onClick={() => { setErr(""); setGalat({}); load(); }} data-testid="od-ful-refresh"><RefreshCw size={11} /> Muat ulang</button>
       </div>
       {err && <p className="mb-2 text-[11px] text-[#C0392B]" data-testid="od-ful-error">{err}</p>}
       {early && !expanded ? (
@@ -225,7 +229,7 @@ export default function SpecialOrderFulfillmentPanel({ order, onUpdated }) {
         </div>
       ) : (
         <>
-          <div className="grid gap-2">{data.items.map((n) => <NeedCard key={n.key} n={n} can={data.can || {}} busy={busy} orderId={order.id} onSave={onSave} onRealize={onRealize} onCancel={onCancel} onPr={onPr} onRoute={terima} />)}</div>
+          <div className="grid gap-2">{data.items.map((n) => <NeedCard key={n.key} n={n} galat={galat[n.key]} can={data.can || {}} busy={busy} orderId={order.id} onSave={onSave} onRealize={onRealize} onCancel={onCancel} onPr={onPr} onRoute={terima} />)}</div>
         </>
       )}
     </section>

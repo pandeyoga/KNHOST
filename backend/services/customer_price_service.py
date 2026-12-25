@@ -245,7 +245,7 @@ async def create_price(data: Dict[str, Any], entity_id: str,
         raise ValueError("Harga jual harus lebih dari 0")
     vfrom = ep._norm_dt(data.get("valid_from")) or now_iso()      # noqa: SLF001
     vuntil = ep._norm_dt(data.get("valid_until"), end_of_day=True)  # noqa: SLF001
-    if vuntil and vuntil < vfrom:
+    if ep.sudah_berakhir(vuntil, vfrom):   # G2-D — isian tanggal = hari WIB
         raise ValueError("Tanggal berakhir tidak boleh sebelum tanggal mulai")
 
     # SATU sumber penilaian "harga terlalu murah" (dipakai juga layar Harga Khusus).

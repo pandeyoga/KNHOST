@@ -14,7 +14,7 @@ def uid(awalan: str) -> str:
     return f"{awalan}_g1h_{uuid.uuid4().hex[:8]}"
 
 
-async def buat_dunia(db, *, harga_bahan: float = 0) -> Dict[str, Any]:
+async def buat_dunia(db, *, harga_bahan: float = 20000) -> Dict[str, Any]:
     """Gudang, kain dasar PFD (`m`), artikel jadi (`tpl`), dua pencelup (`a`, `b`). Belum ada warna dan rute."""
     d = {k: uid(k) for k in ("wh", "tpl", "tplm", "m", "a", "b", "cust")}
     await db.warehouses.insert_one({"id": d["wh"], "code": f"G1H-{d['wh'][-5:]}", "name": "Gudang Uji G1-H",

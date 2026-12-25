@@ -73,18 +73,15 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def render_stamp(token: str, at: Any = None, clock: str = "wib") -> str:
-    """Sisipan tanggal untuk `token` pada waktu `at` (bawaan sekarang). Waktu ber-zona diubah ke jam jenisnya
-    (WIB, atau UTC untuk lot); waktu tanpa zona dipakai apa adanya (perilaku lama pesanan khusus)."""
+def render_stamp(token: str, at: Any = None) -> str:
+    """Sisipan tanggal untuk `token` pada waktu `at` (bawaan sekarang). Waktu ber-zona diubah ke WIB
+    (juga nomor lot, G2-D: dulu UTC, jadi lot tanggal 1 pukul 00.00–07.00 WIB bernomor bulan lalu); waktu tanpa zona dipakai apa adanya (perilaku lama pesanan khusus)."""
     if not token:
         return ""
     stamp = at if isinstance(at, datetime) else _now()
     if stamp.tzinfo is not None:
-        if clock == "utc":
-            stamp = stamp.astimezone(timezone.utc)
-        else:
-            from zoneinfo import ZoneInfo
-            stamp = stamp.astimezone(ZoneInfo("Asia/Jakarta"))
+        from zoneinfo import ZoneInfo
+        stamp = stamp.astimezone(ZoneInfo("Asia/Jakarta"))
     return stamp.strftime(dnk.DATE_FORMAT[token])
 
 
@@ -117,7 +114,7 @@ async def plan(kind_entry: Dict[str, Any], entity_id: Optional[str], *, scheme: 
     if token and stamp is not None and token == k["default"]["date_token"]:
         sis = stamp
     else:
-        sis = render_stamp(token, at, k["clock"])
+        sis = render_stamp(token, at)
     period = period_part(token, sis, fmt["reset"])
     tail = f"{period}-" if period else ""
     ident = k["identity_prefix"]

@@ -64,11 +64,12 @@ def buang_diskon_kosong(doc: Dict[str, Any]) -> Dict[str, Any]:
     return doc
 
 
-def periksa_isian(doc: Dict[str, Any]) -> None:
+def periksa_isian(doc: Dict[str, Any], status_lama: Any = None) -> None:
     """Tinjauan akhir I5 — isian tarif sah (dokumen GABUNGAN, juga saat PATCH): tarif wajib angka ≥ 0; batas margin,
     ambang/faktor/potongan diskon angka dalam batas kunci registrinya (batas margin 0–100); pilihan diskon dari opsi
     registri; status `active`/`inactive`; pita & aturan asal harga khusus sah. Isian diskon/batas yang KOSONG (None)
-    diterima (tarif lama: dibaca 0 seperti mesin lama). Pita khusus dinormalkan di tempat. `HTTPException` 400."""
+    diterima (tarif lama: dibaca 0 seperti mesin lama). Pita khusus dinormalkan di tempat. `HTTPException` 400.
+    `status_lama` = status tersimpan saat memperbarui: tarif lama berstatus di luar daftar tetap bisa disimpan tanpa mengubahnya."""
     from config_registry import require
     if doc.get("per_unit_amount") is None:
         raise HTTPException(status_code=400, detail="Tarif wajib diisi (angka, boleh 0).")
@@ -89,7 +90,7 @@ def periksa_isian(doc: Dict[str, Any]) -> None:
         if v not in [o["value"] for o in opsi]:
             raise HTTPException(status_code=400, detail=f"{nama} tidak dikenal. Pilihan: "
                                 + ", ".join(o["label"] for o in opsi) + ".")
-    if doc.get("status", "active") not in STATUS_TARIF:
+    if doc.get("status", "active") not in (*STATUS_TARIF, status_lama or "active"):
         raise HTTPException(status_code=400, detail="Status tarif harus aktif atau nonaktif.")
     for f, kunci in _NAMA_PAKSA.items():
         if doc.get(f) is not None:
@@ -100,7 +101,7 @@ def periksa_isian(doc: Dict[str, Any]) -> None:
 
 
 # ── Validasi sasaran tarif (dipakai juga oleh router POST/PATCH) ────────────
-async def selesaikan(doc: Dict[str, Any]) -> None:
+async def selesaikan(doc: Dict[str, Any], status_lama: Any = None) -> None:
     """Lengkapi `doc` di tempat: validasi sasaran (artikel/varian/kategori), potret nama/kode/kategori, isian tarif
     (`periksa_isian`), lalu `rate_key`. `HTTPException` 400 berpesan Indonesia bila tidak sah."""
     tpl = (doc.get("template_id") or "").strip()
@@ -124,7 +125,7 @@ async def selesaikan(doc: Dict[str, Any]) -> None:
         if not (doc.get("category") or "").strip():
             raise HTTPException(status_code=400, detail="Kategori wajib diisi")
         doc.update({"target_name": "", "target_code": ""})
-    periksa_isian(doc)
+    periksa_isian(doc, status_lama)
     doc["rate_key"] = rate_key(doc)
 
 

@@ -228,6 +228,8 @@ async def qc2_apply_fate(return_id: str, roll_id: str, payload: FateIn, request:
     from services.lingkup_gudang import wajib_barang_retur
     await wajib_barang_retur(await entity_ctx(request), ret, "memutus barang retur di gudang ini", roll_id)   # G3-A
     fate = await nasib.apply_fate(return_id, roll_id, user, override=payload.override)
+    from services import kabar_retur
+    await kabar_retur.selesai(return_id, user)   # G4-B — hanya bila barangnya sudah tuntas semua
     await audit(user.get("name", ""), "sales_return_qc2_fate", "sales_return", return_id,
                 {"roll_id": fate["roll_id"], "roll_no": fate["roll_no"], "fate": fate["fate"], "grade": fate["grade"],
                  "cause": fate["cause"], "override": fate.get("override", False), "status": fate["status"],
