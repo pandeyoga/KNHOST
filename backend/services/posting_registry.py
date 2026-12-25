@@ -1004,6 +1004,11 @@ async def _retry_koreksi_retur_batal(doc: Dict[str, Any], actor: Dict[str, Any])
     await susulkan(doc["order_id"], actor)
 
 
+async def _retry_titipan_pesanan(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    from services.ar_receipt_service import tuntaskan_titipan
+    await tuntaskan_titipan(doc["id"], actor)
+
+
 #: Jenis yang hanya punya keadaan "terhenti" (gagalnya dilempar langsung ke layar asal).
 _TANPA_GAGAL = {"id": "__tidak_ada__"}
 
@@ -1531,6 +1536,13 @@ KINDS: Dict[str, Dict[str, Any]] = {
         "entity_field": "entity_id", "number_field": "number", "amount_field": "sisa_dikembalikan.amount",
         "status_field": "sisa_dikembalikan.status", "error_field": "sisa_dikembalikan.last_error",
         "failed_at_field": "updated_at", "doc_type": "cash_settlement", "posters": (), "retry": _retry_sisa_uang_muka},
+    # P1-F (R1-10) — pesanan batal, kedaluwarsa, atau sisanya ditutup; selama kuncinya masih ada, diteruskan lewat kuncinya.
+    "titipan_pesanan": {
+        "label": "Uang Muka Pesanan Belum Masuk Titipan", "collection": "sales_orders", "failed_query": _TANPA_GAGAL,
+        "terhenti": {"advance_to_deposit.deposit_done": False, "saga_lock": {"$exists": False}},
+        "entity_field": "entity_id", "number_field": "number", "amount_field": "advance_to_deposit.amount",
+        "status_field": "advance_to_deposit.status", "error_field": "advance_to_deposit.error",
+        "failed_at_field": "advance_to_deposit.at", "doc_type": "sales_order", "posters": (), "retry": _retry_titipan_pesanan},
 }
 
 LABELS: Dict[str, str] = {k: v["label"] for k, v in KINDS.items()}

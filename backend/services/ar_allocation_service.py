@@ -254,6 +254,23 @@ async def _jurnal_asal_ada(order_id: str, p: Dict[str, Any]) -> bool:
         "account_code": "1-1200", "credit": {"$gt": 0}}}}, {"_id": 1}) is not None
 
 
+def _calon_uang_lama(order: Dict[str, Any], lewati: Iterable[str] = ()) -> List[Dict[str, Any]]:
+    return [p for p in order.get("payments") or [] if payment_kind(p) in JENIS_UANG_PEMANGGIL and p.get("id")
+            and p.get("method") != "bank_charge" and not p.get("gl_bucket") and p["id"] not in lewati]
+
+
+async def uang_lama_belum_bertanda(order: Dict[str, Any]) -> float:
+    """P1-F — uang muka yang akan muncul bila `tandai_uang_lama` dijalankan pada pesanan ini. Tanpa tulisan: dipakai rencana dan
+    pratinjau Tutup sisa, supaya kelebihannya (dan perlu tidaknya persetujuan) sudah benar sebelum ada yang ditulis."""
+    from services import gl_service as gl
+    calon = _calon_uang_lama(order)
+    if not calon:
+        return 0.0
+    ar = max(0.0, (await gl.order_revenue_recognized(order.get("id") or ""))["ar"])
+    masuk = sum(max(0.0, float(p.get("amount") or 0)) for p in calon)
+    return round(max(0.0, min(gl.order_direct_ar_paid(order) - ar, masuk)), 2)
+
+
 async def tandai_uang_lama(order_id: str, kecuali: Iterable[str] = ()) -> int:
     """P1-F — uang titipan bank dan kasus yang ditempelkan SEBELUM ada tanda uang muka: dihitung dari keadaan pesanannya saat
     uangnya hendak dipindah, tanpa migrasi. Pelunasan langsung yang melebihi piutang yang sudah lahir sebenarnya uang muka;
@@ -263,8 +280,7 @@ async def tandai_uang_lama(order_id: str, kecuali: Iterable[str] = ()) -> int:
     jumlah, lewati = 0, set(kecuali)
     async with kunci_pesanan(order_id, "tandai uang muka"):
         o = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or {}
-        calon = [p for p in o.get("payments") or [] if payment_kind(p) in JENIS_UANG_PEMANGGIL and p.get("id")
-                 and p.get("method") != "bank_charge" and not p.get("gl_bucket") and p["id"] not in lewati]
+        calon = _calon_uang_lama(o, lewati)
         if not calon:
             return 0
         ar = max(0.0, (await gl.order_revenue_recognized(order_id))["ar"])

@@ -423,6 +423,24 @@ def _isi(d: Dict[str, Any], jalur: str) -> Dict[str, Any]:
     return d
 
 
+def penanda_titipan(amount: float, reason: str, source_id: str, kata: str, actor: Any, at: str = "") -> Dict[str, Any]:
+    """Uang muka `amount` harus menjadi titipan. Ditulis sebelum uangnya dipindah, paling baik bersama perubahan status
+    pesanannya: selama `deposit_done` belum `True`, pemindahannya masih harus dituntaskan."""
+    return {"amount": round(float(amount), 2), "deposit_done": False, "at": at or now_iso(), "reason": reason, "source_id": source_id,
+            "kata": kata, "by": (actor or {}).get("name", "system") if isinstance(actor, dict) else str(actor or "system")}
+
+
+async def tuntaskan_titipan(order_id: str, actor: Any) -> None:
+    """P1-F (R1-10) — Posting Gagal › Uang Muka Belum Masuk Titipan: penandanya sudah tertulis, pemindahannya gagal di tengah."""
+    from services.pesanan_tuntas import kunci_pesanan
+    async with kunci_pesanan(order_id, "pindah uang"):
+        o = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or {}
+        tanda = o.get("advance_to_deposit") or {}
+        if tanda and not tanda.get("deposit_done"):
+            await pindah_uang_muka_ke_titipan(o, tanda.get("by") or actor, tanda.get("reason") or "", 0.0, tanda.get("source_id") or "",
+                                              tanda.get("kata") or "")
+
+
 async def pindah_uang_muka_ke_titipan(order: Dict[str, Any], actor: Any, reason: str, amount: float,
                                       source_id: str, kata: str, penanda: str = "advance_to_deposit") -> float:
     """INTI pemindahan uang muka pesanan → TITIPAN pelanggan (`customers.deposit_balance`), dipakai pesanan batal /
@@ -446,9 +464,7 @@ async def pindah_uang_muka_ke_titipan(order: Dict[str, Any], actor: Any, reason:
         held = round(float(amount or 0), 2)
         if held <= EPS:
             return 0.0
-        tanda = {"amount": held, "deposit_done": False, "at": now_iso(), "reason": reason, "source_id": source_id,
-                 "kata": kata,
-                 "by": (actor or {}).get("name", "system") if isinstance(actor, dict) else str(actor or "system")}
+        tanda = penanda_titipan(held, reason, source_id, kata, actor)
         res = await db.sales_orders.update_one({"id": order_id, penanda: {"$exists": False}}, {"$set": {penanda: tanda}})
         if not res.modified_count:   # proses lain lebih dulu menandai — ikuti penandanya
             tanda = _isi(await db.sales_orders.find_one({"id": order_id}, {"_id": 0, penanda: 1}) or {}, penanda)

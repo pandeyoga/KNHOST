@@ -10,13 +10,17 @@ KELAS CACAT YANG DICEGAH:
   3. Pelunasan tagihan turun (`$inc` `amount_paid` negatif) tanpa uang muka dari kelebihan bayarnya: uangnya kembali, uang
      mukanya tertinggal, dan hutang di buku besar tidak sama dengan tagihannya. Fungsi yang menurunkannya wajib melewati
      `services/uang_muka_mundur.py`: `tahan` (sudah dipakai → ditolak), `tuntaskan`, dan `LEPAS_TAGIHAN` di tulisannya.
+  4. Jurnal retur dibalik padahal kas pengembalian uangnya sudah dicocokkan dengan mutasi bank. Kas itu tidak berjurnal
+     sendiri, jadi `reverse_document("sales_return" | "purchase_return", …)` hanya boleh di dalam blok yang menahan kasnya
+     (`kas_void_klaim.selama_dibalik`, atau pembungkusnya `kunci_uang_retur.kas_retur_ditahan`), dan fungsi yang membuka blok
+     itu membatalkan kasnya lewat `void_dokumen`.
 
 Statik (`ast`) atas `backend/routers/**` dan `backend/services/**`. Yang diikuti pada aturan 1: `db.cash_transactions`,
 `db["cash_transactions"]`, `db[COLL]` dengan `COLL = "cash_transactions"`, `pintu_status.*("cash_transactions", …)`, dan isi
 `{"status": "void"}` yang ditulis langsung atau lewat variabel di fungsi yang sama.
 
-`TERTINGGAL` = penulis lama yang berkasnya sedang dipegang unit lain; hanya boleh berkurang (jumlah turun = MERAH sampai
-angkanya disesuaikan).
+`TERTINGGAL` = penulis lama yang belum pindah; hanya boleh berkurang (jumlah turun = MERAH sampai angkanya disesuaikan).
+Kini kosong: pembatalan retur yang terakhir sudah pindah.
 
     python scripts/guardrails/verify_uang_mundur.py
     python scripts/guardrails/verify_uang_mundur.py --self-test
@@ -26,7 +30,7 @@ from __future__ import annotations
 import ast
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, Iterator, List, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import BACKEND, Guard, G, R, X, buka_pintu_status  # noqa: E402
@@ -35,9 +39,9 @@ KAS, PINTU = "cash_transactions", "services/kas_void_klaim.py"
 TULIS = {"update_one", "update_many", "find_one_and_update", "replace_one", "find_one_and_replace", "bulk_write"}
 TITIPAN = {"adjust_deposit", "_adjust_deposit"}
 MUNDUR = {"tahan", "tuntaskan", "LEPAS_TAGIHAN"}
-#: berkas → jumlah tulisan `void` lama (pembatalan retur; dipindah bersama unit yang memegang berkasnya).
-TERTINGGAL = {"services/purchase_return_service.py": 1, "services/return_service.py": 1,
-              "services/return_roll_settlement_service.py": 1}
+RETUR, TAHAN_RETUR = {"sales_return", "purchase_return"}, {"selama_dibalik", "kas_retur_ditahan"}
+#: berkas → jumlah tulisan `void` lama.
+TERTINGGAL: Dict[str, int] = {}
 
 
 def _koleksi_kas(node: ast.AST, konstanta: set) -> bool:
@@ -109,6 +113,35 @@ def pelunasan_turun(sumber: str) -> List[int]:
     return sorted(semua - lewat)
 
 
+def _nama(call: ast.AST) -> str:
+    f = call.func if isinstance(call, ast.Call) else None
+    return f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")
+
+
+def _dalam(node: ast.AST, ditahan: bool = False) -> Iterator[Tuple[ast.Call, bool]]:
+    """Semua panggilan di dalam `node`, beserta apakah ia berada di blok yang menahan kas returnya."""
+    if isinstance(node, ast.Call):
+        yield node, ditahan
+    di_blok = ditahan or isinstance(node, ast.AsyncWith) and any(_nama(i.context_expr) in TAHAN_RETUR for i in node.items)
+    isi = set(map(id, node.body)) if isinstance(node, ast.AsyncWith) else None
+    for anak in ast.iter_child_nodes(node):
+        yield from _dalam(anak, di_blok if isi is None or id(anak) in isi else ditahan)
+
+
+def retur_tanpa_tahan(sumber: str) -> List[Tuple[int, str]]:
+    """(baris, sebab): jurnal retur dibalik di luar blok yang menahan kasnya, atau kas yang ditahan tidak dibatalkan."""
+    out = []
+    for f in [n for n in ast.walk(ast.parse(sumber)) if isinstance(n, ast.AsyncFunctionDef)]:
+        panggilan = list(_dalam(f))
+        out += [(c.lineno, "membalik jurnal retur tanpa menahan kas pengembalian uangnya — bungkus dengan "
+                           "`kas_void_klaim.selama_dibalik` / `kunci_uang_retur.kas_retur_ditahan`.") for c, ditahan in panggilan
+                if _nama(c) == "reverse_document" and c.args and isinstance(c.args[0], ast.Constant) and c.args[0].value in RETUR and not ditahan]
+        nama = {_nama(c) for c, _ in panggilan}
+        if nama & TAHAN_RETUR and "void_dokumen" not in nama and f.name not in TAHAN_RETUR:
+            out.append((f.lineno, "menahan kas retur tetapi tidak membatalkannya — lewat `kas_void_klaim.void_dokumen`."))
+    return sorted(set(out))
+
+
 def periksa(berkas: Dict[str, str], tertinggal: Optional[Dict[str, int]] = None) -> List[str]:
     sisa, out = dict(TERTINGGAL if tertinggal is None else tertinggal), []
     for rel, sumber in berkas.items():
@@ -123,6 +156,7 @@ def periksa(berkas: Dict[str, str], tertinggal: Optional[Dict[str, int]] = None)
                 for b in (titipan_tanpa_tanda(sumber) if "adjust_deposit" in sumber else [])]
         out += [f"{rel}:{b} menurunkan pelunasan tagihan tanpa uang muka dari kelebihan bayarnya — lewat `services/uang_muka_mundur.py` "
                 "(`tahan`, `tuntaskan`, `LEPAS_TAGIHAN`)." for b in (pelunasan_turun(sumber) if '"amount_paid"' in sumber else [])]
+        out += [f"{rel}:{b} {sebab}" for b, sebab in (retur_tanpa_tahan(sumber) if "_return" in sumber or "_ditahan" in sumber else [])]
     return out + [f"TERTINGGAL {rel}: berkasnya tidak ada lagi — hapus entrinya." for rel in sisa]
 
 
@@ -134,6 +168,8 @@ def _berkas() -> Dict[str, str]:
 def self_test() -> int:
     void = "    await db.cash_transactions.update_one({'id': i}, {'$set': {'status': 'void'}})\n"
     turun = 'from services import uang_muka_mundur as umm\nasync def f(b, a):\n{0}    await db.vendor_bills.update_one({{"id": b}}, {{"$inc": {{"amount_paid": {1}}}{2}}})\n'
+    balik, tahan = "{0}await gl.reverse_document('sales_return', i)\n", "    async with kas_retur_ditahan(i, [i], t) as kas:\n"
+    batal = "    for k in kas:\n        await kvk.void_dokumen(k, alasan='', oleh='')\n"
     kasus = [
         ("void langsung", {"services/a.py": "async def f(i):\n" + void}, {}, 1),
         ("void lewat subskrip", {"services/a.py": "async def f(i):\n    await db['cash_transactions'].find_one_and_update({}, {'$set': {'status': 'void'}})\n"}, {}, 1),
@@ -156,6 +192,12 @@ def self_test() -> int:
         ("pelunasan turun, tagihannya tertinggal ditahan", {"services/a.py": turun.format("    await umm.tuntaskan(await umm.tahan(a))\n", "-a", "")}, {}, 1),
         ("pelunasan turun lewat pintunya", {"services/a.py": turun.format("    await umm.tuntaskan(await umm.tahan(a))\n", "-a", ', "$unset": umm.LEPAS_TAGIHAN')}, {}, 0),
         ("pelunasan bertambah", {"services/a.py": turun.format("", "a", "")}, {}, 0),
+        ("jurnal retur dibalik tanpa menahan kas", {"services/a.py": "async def f(i):\n" + balik.format("    ")}, {}, 1),
+        ("jurnal retur beli dibalik lewat lambda", {"services/a.py": "async def f(i):\n    await gl.post_durable('x', i, lambda: gl.reverse_document('purchase_return', i))\n"}, {}, 1),
+        ("jurnal retur dibalik sesudah bloknya selesai", {"services/a.py": "async def f(i, t):\n" + tahan + "        pass\n" + balik.format("    ") + batal}, {}, 1),
+        ("kas retur ditahan, tidak dibatalkan", {"services/a.py": "async def f(i, t):\n" + tahan + balik.format("        ")}, {}, 1),
+        ("jurnal retur lewat pintunya", {"services/a.py": "async def f(i, t):\n" + tahan + balik.format("        ") + batal}, {}, 0),
+        ("jurnal dokumen lain dibalik", {"services/a.py": "async def f(i):\n    await gl.reverse_document('return_transit_loss', i)\n"}, {}, 0),
     ]
     gagal = [n for n, b, t, harap in kasus if bool(periksa(b, t)) != bool(harap)]
     for n in gagal:

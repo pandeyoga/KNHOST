@@ -240,6 +240,11 @@ class Toko:
         nyata = {"ditanggung (uang)": masuk - keluar - saldo - lebih + sisa}
         harap = {"ditanggung (uang)": seharusnya}
         diakui = self.nilai_dipegang(terkirim_saja=True)
+        # P1-F (R1-5) — nilai pesanan turun atau sisanya ditutup: kelebihannya titipan pelanggan. Uangnya sudah keluar dari
+        # pesanan ini, tetapi akunnya sama (2-1400), jadi dikeluarkan dari uang muka pesanannya.
+        titipan = float((await self.db.customers.find_one({"id": self.cus})).get("deposit_balance") or 0)
+        nyata["titipan"], harap["titipan"] = titipan, -sum(p["amount"] for p in o["payments"] if p.get("moved_to_deposit"))
+        b["uang_muka"] = round(b["uang_muka"] - titipan, 2) + 0.0
         nyata["ditanggung (buku)"] = masuk - keluar - b["saldo"] + b["piutang"] - b["uang_muka"]
         harap["ditanggung (buku)"] = diakui
         await plans.recompute_for_doc("sales_order", self.oid)

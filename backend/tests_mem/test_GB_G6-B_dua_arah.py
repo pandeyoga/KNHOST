@@ -209,7 +209,7 @@ async def test_D7_rangkaian_acak(klien, db, dunia, ent, kelompok):
 
 # ── D1: barang kurang dan Tutup sisa sesudah harganya dikoreksi ─────────────────────────────────────────────────────
 async def tutup_sisa(t) -> dict:
-    """Yang belum dikirim tidak jadi dikirim. Kelebihan uang pindah ke titipan (akun yang sama, 2-1400)."""
+    """Yang belum dikirim tidak jadi dikirim. Kelebihan uang pindah ke titipan (akun yang sama, 2-1400; dipisahkan `Toko.cocok`)."""
     from services import so_close_remaining_service as scr
     from core_utils import now_iso
     await t.db.wms_tasks.delete_many({"order_id": t.oid})      # tugas gudangnya, menurut roll yang sudah dan belum keluar
@@ -223,7 +223,6 @@ async def tutup_sisa(t) -> dict:
     out = await scr.execute_close_remaining(t.oid, t.d["pemutus"], "Pelanggan tidak jadi mengambil sisanya")
     assert not out.get("advance_to_deposit_error"), out
     t.roll = {r: x for r, x in t.roll.items() if x["kirim"]}
-    t.awal["uang_muka"] += out["advance_to_deposit"]
     t.log.append(("tutup sisa", out["advance_to_deposit"]))
     assert out["status"] == "shipped", out["status"]
     return out
