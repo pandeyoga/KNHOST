@@ -110,7 +110,7 @@ async def test_mutasi_dan_pilihan_barang(isi, klien, db, akun, sesi, kepala_admi
 async def test_unduhan_mencari_dengan_aturan_yang_sama(isi, akun, peran_tanpa_acuan):
     from services.export_engine import _search_clause
     ds = {"id": "x", "label": "Uji", "collection": "sales_orders", "search_fields": ["number", "items.sku", "items.product_name"]}
-    terbatas = await akun(await peran_tanpa_acuan({"order": ["view", "export"]}))
+    terbatas = await akun(await peran_tanpa_acuan({"order": ["view"], "data_export": ["view", "export"]}))
     from db import db
     for siapa, kata, ada in ((terbatas, "QYP-004", 0), (terbatas, "berkas", 1), (await akun("admin"), "QYP-004", 1)):
         klausa, _ = await _search_clause(ds, kata, {"entity_id": KSC, "id": "so_g5dd"}, siapa)

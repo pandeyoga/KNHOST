@@ -14,7 +14,7 @@ async def isi(aplikasi, db):
     so, sj = [], []
     for i in range(90):
         pt, tgl = (PT if i % 3 else PT2), f"2026-{3 + i % 3:02d}-10T03:00:00+00:00"   # sepertiga di luar periode
-        ada = i % 9 != 0                                                             # tiap kesembilan: pesanan lama tanpa surat jalan
+        ada = i % 8 != 0                                                             # tiap kedelapan (kedua PT): pesanan lama tanpa surat jalan
         so.append({"id": f"so_g5dp_{i}", "number": f"SO-P{i}", "entity_id": pt, "status": "shipped" if i % 2 else "done", "order_type": "regular",
                    "customer_id": f"cus_g5dp_{i % 7}" if i % 5 else "", "customer_name": f"Toko {i % 7}", "sales_id": f"u_g5dp_{i % 4}", "created_at": tgl,
                    "grand_total": 1110 + 111 * i, "ppn_amount": 110 + 11 * i, "catatan_panjang": "x" * 500, "history": [{"a": "y" * 300}],

@@ -36,7 +36,7 @@ async def isi(aplikasi, db):
         (_pesanan(104, 5000, [_bayar(5000, "2026-05-20"), _bayar(-1500, "2026-06-10")]), [_jadwal(104, [5000])]),       # pembayaran dibalik
         (_pesanan(105, 5000, [_bayar(3000, "2026-05-20")], status="partial"), [_jadwal(105, [5000])]),                 # belum lunas
         (_pesanan(106, 5000, [_bayar(5000, "2026-05-20")], extra_billing_lines=[{"gross": 250}]), [_jadwal(106, [5000])]),   # tagihan tambahan
-        (_pesanan(107, 5000, [_bayar(5000, "2026-05-20")]), [_jadwal(107, [5000]), _jadwal(107, [6000], ekor="b", asal="manual")]),   # dua jadwal hidup
+        (_pesanan(107, 5000, [_bayar(5000, "2026-05-20")]), [_jadwal(107, [5000], asal="manual")]),                       # jadwal buatan orang
         (_pesanan(108, 5000, [_bayar(5000, "2026-05-20")]), [_jadwal(108, [5000]), _jadwal(108, [9000], ekor="b", status="void")]),   # jadwal batal
         (_pesanan(109, 5000, [_bayar(4000, "2026-05-20"), _bayar(1000, "2026-05-21", gl_bucket="nota_tangguh")]), [_jadwal(109, [5000])]),
     ]

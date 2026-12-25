@@ -18,9 +18,9 @@ async def isi(aplikasi, db, akun, sesi):
     dasar = {"base_unit": "yard", "status": "active", "price": 1000, "created_at": now_iso()}
     await db.products.insert_many([
         {**dasar, "id": BIASA, "sku": "G5DC-1", "name": "Cakupan Biasa"},
-        {**dasar, "id": MILIK, "sku": "G5DC-2", "name": "Cakupan Milik Sendiri", "exclusivity": "exclusive", "owner_sales_ids": [sales["id"]]},
+        {**dasar, "id": MILIK, "sku": "G5DC-2", "name": "Cakupan Milik Sendiri", "exclusivity": "sales_tertentu", "owner_sales_ids": [sales["id"]]},
         {**dasar, "id": GREIGE, "sku": "G5DC-3", "name": "Cakupan Greige", "stage": "grey"},
-        {**dasar, "id": ORANG, "sku": "G5DC-4", "name": "Cakupan Milik Lain", "exclusivity": "exclusive", "owner_sales_ids": ["usr_sales_lain"]}])
+        {**dasar, "id": ORANG, "sku": "G5DC-4", "name": "Cakupan Milik Lain", "exclusivity": "sales_tertentu", "owner_sales_ids": ["usr_sales_lain"]}])
     await db.inventory_balances.insert_many([
         {"id": f"bal_{p}", "product_id": p, "warehouse_id": gudang["id"], "owner_entity_id": KSC, "on_hand_qty": 5.0, "available_qty": 5.0, "reserved_qty": 0.0}
         for p in (BIASA, MILIK, GREIGE, ORANG)])
