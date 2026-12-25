@@ -330,23 +330,30 @@ async def my_queue(actor: Dict[str, Any], entity_id: str = "",
     base = _scope(entity_id)
     items: List[Dict[str, Any]] = []
     from services import dual_control as _dc
+    from services import pr_persetujuan
 
     async def _add(stage_id: str, doc: Dict[str, Any], *, title: str, amount: float,
                    requester: str, since: str, ready: bool = True,
                    ready_note: str = "", extra: Optional[Dict[str, Any]] = None) -> None:
         st = STAGE_BY_ID[stage_id]
-        ev = await evaluate(stage_id, actor, doc, cfg, amount=amount)   # KP-T4 — Aturan Persetujuan
+        # KP-T4 — Aturan Persetujuan. G1-H — PR dinilai seperti di pintunya (nilai PR asal bila ia hasil pemisahan).
+        dinilai = pr_persetujuan.nilai(doc) if stage_id == "purchase_request" else amount
+        ev = await evaluate(stage_id, actor, doc, cfg, amount=dinilai)
         reasons = list(ev.get("reasons") or [])
         can = bool(ev.get("allowed"))
         # KF-T6 — pengaju ≠ pemutus dari `dual_control` (penilaian tanpa efek; I/O hanya untuk dokumen milik aktor).
         aksi = STAGE_AKSI.get(stage_id) or ("klaim_makloon" if stage_id == "makloon_claim" else "")
-        pengaju = [requester] if stage_id == "makloon_claim" else None
-        if aksi and _dc.pelaku_sama(doc, actor or {}, pengaju):
+        daftar = [[requester]] if stage_id == "makloon_claim" else [None]
+        if stage_id == "purchase_request":   # G1-H — penyetuju jenjang sebelumnya tidak menandatangani jenjang berikutnya
+            daftar.append(pr_persetujuan.penandatangan(doc.get("approval_chain") or []))
+        for ke, pengaju in enumerate(daftar if aksi else []):
+            if (ke and not can) or not _dc.pelaku_sama(doc, actor or {}, pengaju):
+                continue
             dc = await _dc.periksa(aksi, doc, actor or {}, doc.get("entity_id", "") or entity_id,
-                                   nominal=_as_float(amount), pengaju=pengaju)
+                                   nominal=_as_float(dinilai), pengaju=pengaju)
             if dc["ditolak"]:
                 can = False
-                reasons = reasons + [{"code": "sod", "message": dc["pesan"]}]
+                reasons = reasons + [{"code": "sod", "message": pr_persetujuan.SUDAH_MENYETUJUI if ke else dc["pesan"]}]
         if not ready:
             can = False
             reasons = reasons + [{"code": "not_ready", "message": ready_note}]

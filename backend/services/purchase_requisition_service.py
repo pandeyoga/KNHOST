@@ -16,7 +16,8 @@ from typing import Any, Dict, List, Optional
 from db import db
 from services import pintu_status
 from core_utils import now_iso, new_id, DEFAULT_ENTITY_ID, safe_doc, timeline_entry, next_doc_number
-from services.config_service import evaluate_approval, compute_order_pricing
+from services import pr_persetujuan
+from services.doc_events import catat_tingkat
 from services import line_scope as _lines      # FASE L — satu pintu normalisasi lini
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
 
@@ -223,8 +224,8 @@ async def create_requisition(payload, created_by: str, created_by_id: str = "", 
         await _vk.assert_pemasok_produk(sup, doc_label="Permintaan Pembelian (PR)")
         pref_sup_name = sup.get("name", "")
 
-    appr = await evaluate_approval("purchase_requisition", total, entity_id)
-    needs = appr["requires_approval"]
+    appr = await pr_persetujuan.potret(total, entity_id)   # G1-H — semua jenjang, bukan hanya yang pertama
+    needs = appr["approval_required"]
     submit_now = bool(getattr(payload, "submit_now", False))
     status = "pending_approval" if (needs and submit_now) else ("pending_approval" if submit_now else "draft")
     # Jika tak butuh approval & submit_now → langsung 'approved' (siap konversi)
@@ -247,8 +248,7 @@ async def create_requisition(payload, created_by: str, created_by_id: str = "", 
         "needed_by_date": getattr(payload, "needed_by_date", "") or "",
         "notes": getattr(payload, "notes", "") or "",
         "status": status,
-        "approval_required": needs,
-        "required_approval_role": appr["required_role"],
+        **appr,
         "approval_status": "approved" if status == "approved" else ("pending" if status == "pending_approval" else "not_submitted"),
         "po_id": "", "po_number": "",
         # FASE E — realisasi (turunan dari items[].realized_qty; disimpan utk query cepat)
@@ -326,14 +326,17 @@ async def update_line_qty(pr_id: str, line_no: int, quantity: float, reason: str
     upd["realization"] = real
     upd["realization_status"] = real.get("realization_status", pr.get("realization_status"))
     note = f"Qty baris {line_no} {old:g} → {qty:g} {line.get('unit') or ''}: {reason.strip()}"
-    # Kenaikan nilai pada PR yang sudah disetujui bisa menembus ambang persetujuan.
-    if pr.get("status") == "approved" and total > float(pr.get("total_est_amount") or 0):
-        appr = await evaluate_approval("purchase_requisition", total, pr.get("entity_id") or DEFAULT_ENTITY_ID)
-        if appr["requires_approval"]:
-            upd.update({"status": "pending_approval", "approval_status": "pending",
-                        "approval_required": True, "required_approval_role": appr["required_role"],
-                        "approved_by": None, "approved_at": None})
-            note += " — nilai naik, kembali menunggu persetujuan"
+    # Kenaikan nilai bisa menembus batas persetujuan atau menambah jenjang. G1-H — juga selagi PR-nya masih draf atau menunggu:
+    # persetujuan selalu menilai isi yang terakhir, dan jenjang yang sudah ditandatangani menilai isi yang lama.
+    if total > float(pr.get("total_est_amount") or 0):
+        appr = await pr_persetujuan.potret(pr_persetujuan.nilai({**pr, "total_est_amount": total}), pr.get("entity_id") or "")
+        if pr.get("status") != "approved" or appr["approval_required"]:
+            ulang = pr.get("status") == "approved" or any(x.get("status") == "approved" for x in pr.get("approval_chain") or [])
+            upd.update({**appr, "approved_by": None, "approved_at": None})
+            if pr.get("status") == "approved":
+                upd.update({"status": "pending_approval", "approval_status": "pending"})
+            if ulang:
+                note += ". Nilai naik, persetujuannya diulang dari awal"
     # G6-A — isi baris ditulis utuh: yang sedang/baru dibeli orang lain tidak boleh tertimpa catatan lama.
     hasil = await pintu_status.tulis(
         "purchase_requisitions", {"id": pr_id, "updated_at": pr.get("updated_at"), "saga_lock": {"$exists": False}},
@@ -353,15 +356,18 @@ async def submit_requisition(pr_id: str) -> Dict[str, Any]:
         raise ValueError("PR tidak ditemukan")
     if pr["status"] != "draft":
         raise ValueError("Hanya draft yang bisa disubmit")
-    # Jika tak butuh approval → langsung approved
-    new_status = "pending_approval" if pr.get("approval_required") else "approved"
+    # Jika tak butuh approval → langsung approved. G1-H — dinilai dari isi yang diajukan, bukan isi saat drafnya dibuat.
+    appr = await pr_persetujuan.potret(pr_persetujuan.nilai(pr), pr.get("entity_id") or "")
+    new_status = "pending_approval" if appr["approval_required"] else "approved"
     appr_status = "pending" if new_status == "pending_approval" else "approved"
-    sets = {"status": new_status, "approval_status": appr_status, "updated_at": now_iso()}
+    sets = {**appr, "status": new_status, "approval_status": appr_status, "updated_at": now_iso()}
     if new_status == "approved":
         sets["approved_by"] = "system (auto)"
         sets["approved_at"] = now_iso()
     otomatis = {"aktor": "Sistem", "catatan": "Disetujui otomatis: tidak perlu persetujuan"} if new_status == "approved" else {}
-    await pintu_status.tulis("purchase_requisitions", {"id": pr_id}, {"$set": sets}, hanya_dari="draft", **otomatis)
+    # Dinilai dari isi yang tadi dibaca: PR yang isinya berubah sesudah itu tidak ikut diajukan (409).
+    await pintu_status.tulis("purchase_requisitions", {"id": pr_id}, {"$set": sets},
+                             hanya_dari={"status": "draft", "updated_at": pr.get("updated_at")}, **otomatis)
     if new_status == "approved":
         from services import material_reservation_service as _mres
         await _mres.reserve_for_pr(pr_id)  # W2-REQ-07
@@ -369,19 +375,19 @@ async def submit_requisition(pr_id: str) -> Dict[str, Any]:
 
 
 async def _assert_policy(pr: Dict[str, Any], actor: Dict[str, Any], action: str) -> None:
-    """KP-T4 — peran pemutus PR dari Aturan Persetujuan (jenis `purchase_requisition`). Jalur HTTP sudah ditolak 403
-    dengan pesan yang sama oleh `approval_matrix_service.guard`; di sini penjaga untuk pemanggil lain (persetujuan
-    otomatis pemenuhan pesanan khusus menangkap `ValueError`). Izin pintu diperiksa routernya."""
-    from services import approval_policy_service as _aps
-    res = await _aps.can_decide("purchase_requisition", pr.get("entity_id"), float(pr.get("total_est_amount") or 0),
-                                actor, action=action, check_permission=False)
-    if not res["allowed"]:
-        raise ValueError(res["message"])
+    """KP-T4 / KF-T6 — siapa boleh memutus jenjang yang sedang berjalan (`pr_persetujuan.penilaian`). Pintunya
+    (`pr_persetujuan.setujui` / `tolak`) sudah menolak 403 dengan pesan yang sama; di sini penjaga untuk pemanggil lain."""
+    pesan = (await pr_persetujuan.penilaian(pr, actor, action))["pesan"]
+    if pesan:
+        raise ValueError(pesan)
 
 
-async def _pindah_status(pr: Dict[str, Any], patch: Dict[str, Any]) -> None:
-    """Tulis putusan HANYA bila statusnya masih sama dengan yang dibaca; dua orang memutus bersamaan → yang kedua ditolak."""
-    r = await pintu_status.tulis("purchase_requisitions", {"id": pr["id"], "status": pr["status"]}, {"$set": patch})
+async def _pindah_status(pr: Dict[str, Any], patch: Dict[str, Any], *, putusan: bool = False, dorong: Optional[Dict[str, Any]] = None) -> None:
+    """Tulis putusan HANYA bila statusnya masih sama dengan yang dibaca; dua orang memutus bersamaan → yang kedua ditolak.
+    `putusan` (setuju/tolak): jenjang berjalan, nilai, dan baris yang dinilai juga harus masih sama."""
+    sama = {k: pr[k] for k in ("approval_level_current", "total_est_amount", "updated_at") if putusan and k in pr}
+    r = await pintu_status.tulis("purchase_requisitions", {"id": pr["id"], "status": pr["status"], **sama},
+                                 {"$set": patch, **({"$push": dorong} if dorong else {})})
     if not r.matched_count:
         raise ValueError(f"PR {pr['number']} baru saja diubah orang lain. Muat ulang lalu coba lagi.")
 
@@ -390,23 +396,29 @@ async def approve_requisition(pr_id: str, actor: Dict[str, Any], notes: str = ""
     pr = await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0})
     if not pr:
         raise ValueError("PR tidak ditemukan")
-    if pr["status"] not in ("draft", "pending_approval"):
+    if pr["status"] not in pr_persetujuan.MENUNGGU:
         raise ValueError(f"PR {pr['number']} sudah {pr['status']}")
-    await _assert_policy(pr, actor, "approve")   # KP-T4 — Aturan Persetujuan (dulu peringkat `required_approval_role`)
-    # KF-T6 — pengaju ≠ pemutus dari `kontrol.permintaan_pembelian.*` (satu pembantu). Jalur HTTP sudah ditolak 403
-    # oleh `approval_matrix_service.guard`; di sini penjaga untuk pemanggil lain (persetujuan otomatis pemenuhan
-    # pesanan khusus menangkap `ValueError`). Penilaian tanpa jejak: jejak Admin dicatat sekali oleh `guard`.
-    from services import dual_control as _dc  # impor lokal: hindari siklus
-    _dcr = await _dc.periksa("permintaan_pembelian", pr, actor, pr.get("entity_id", ""),
-                             nominal=float(pr.get("total_est_amount") or 0))
-    if _dcr["ditolak"]:
-        raise ValueError(_dcr["pesan"])
-    now = now_iso()
+    await _assert_policy(pr, actor, "approve")
+    now, oleh = now_iso(), actor.get("name", "Admin")
+    chain, kini, sisa = await pr_persetujuan.giliran(pr, actor)
+    for x in [kini] if sisa else chain:   # jenjang terakhir (atau Admin): semua yang tersisa
+        if x.get("status") != "approved":
+            x.update({"status": "approved", "approved_by": oleh, "approved_by_id": actor.get("id", ""), "approved_at": now})
+    if sisa:   # G1-H — dulu PR langsung disetujui sesudah jenjang pertama
+        berikut = sisa[0]
+        nama = [x.get("label") or f"Jenjang {x['level']}" for x in (kini, berikut)]
+        await _pindah_status(pr, {
+            "status": "pending_approval", "approval_status": "pending", "approval_required": True, "approval_chain": chain,
+            "required_approval_role": berikut.get("required_role"), "approval_level_current": berikut["level"], "decision_notes": notes,
+            "updated_at": now}, putusan=True, dorong={"timeline": timeline_entry("approved_level", f"{nama[0]} disetujui", oleh, f"Berikutnya {nama[1]}")})
+        doc = await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0})
+        await catat_tingkat("purchase_requisitions", doc, kini, berikut, actor)
+        return safe_doc(doc)
     await _pindah_status(pr, {
-        "status": "approved", "approval_status": "approved",
-        "approved_by": actor.get("name", "Admin"), "approved_at": now,
+        "status": "approved", "approval_status": "approved", "approval_chain": chain, "approval_level_current": 0,
+        "approved_by": oleh, "approved_at": now,
         "decision_notes": notes, "updated_at": now,
-    })
+    }, putusan=True)
     from services import material_reservation_service as _mres
     await _mres.reserve_for_pr(pr_id, actor.get("name", ""))  # W2-REQ-07
     return safe_doc(await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0}))
@@ -416,7 +428,7 @@ async def reject_requisition(pr_id: str, actor: Dict[str, Any], reason: str = ""
     pr = await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0})
     if not pr:
         raise ValueError("PR tidak ditemukan")
-    if pr["status"] not in ("draft", "pending_approval"):
+    if pr["status"] not in pr_persetujuan.MENUNGGU:
         raise ValueError(f"PR {pr['number']} sudah {pr['status']}")
     await _assert_policy(pr, actor, "reject")   # KP-T4 — Aturan Persetujuan
     now = now_iso()
@@ -424,7 +436,7 @@ async def reject_requisition(pr_id: str, actor: Dict[str, Any], reason: str = ""
         "status": "rejected", "approval_status": "rejected",
         "rejected_by": actor.get("name", "Admin"), "rejected_at": now,
         "reject_reason": reason, "updated_at": now,
-    })
+    }, putusan=True)
     from services import material_reservation_service as _mres
     await _mres.release(pr_id, "PR ditolak", actor.get("name", ""))  # W2-REQ-07
     return safe_doc(await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0}))

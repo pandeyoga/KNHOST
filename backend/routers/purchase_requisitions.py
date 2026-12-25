@@ -18,7 +18,7 @@ from schemas import (
 from schemas_purchasing import PRRealizeManyIn   # UAT 24 Okt (P15.1)
 from services import purchase_requisition_service as svc
 from services import pr_sourcing_service as src
-from services import approval_matrix_service as amx  # PS-20 — matriks persetujuan mengikat
+from services import pr_persetujuan   # PS-20 / G1-H — satu pintu persetujuan PR (Aturan Persetujuan mengikat)
 from services import line_scope                      # FASE L — pagar & penyaring lini
 from services import special_order_permintaan as permintaan
 
@@ -195,28 +195,23 @@ async def submit_requisition(pr_id: str, request: Request) -> Dict[str, Any]:
     return doc
 
 
+async def _putuskan(putusan, pr_id: str, actor: Dict[str, Any], notes: str) -> Dict[str, Any]:
+    """Izin, Aturan Persetujuan per jenjang, aturan dua orang, jejak, dan audit ada di `services/pr_persetujuan.py`."""
+    try:
+        return await putusan(pr_id, actor, notes)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @router.post("/purchase-requisitions/{pr_id}/approve")
 async def approve_requisition(pr_id: str, request: Request,
                               payload: PurchaseRequisitionDecision = PurchaseRequisitionDecision()) -> Dict[str, Any]:
     await require_permission(request, "purchase_requisition", "approve")
     actor = await current_user(request)
     await _pagari_pt(pr_id, request)
-    cur = safe_doc(await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0}))
-    if not cur:
-        raise HTTPException(status_code=404, detail="Purchase Requisition tidak ditemukan")
-    # PS-20 (D-14) — matriks persetujuan divisi MENGIKAT untuk tahap PR.
-    ev = await amx.guard("purchase_request", actor, cur, cur.get("entity_id", ""),
-                         amount=cur.get("total_est_amount"), action="approve")
-    try:
-        doc = await svc.approve_requisition(pr_id, actor, notes=payload.notes)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    await amx.record(stage="purchase_request", action="approve", actor=actor, doc=cur,
-                     entity_id=cur.get("entity_id", ""), level=ev.get("level", 1),
-                     level_label=ev.get("level_label", ""), outcome="disetujui",
-                     note=payload.notes or "", enforced=ev.get("enforced", True))
-    await audit(actor.get("name", ""), "pr_approved", "purchase_requisition", pr_id, {"number": doc["number"]})
-    return doc
+    return await _putuskan(pr_persetujuan.setujui, pr_id, actor, payload.notes)   # G1-H — pintu yang sama dengan tombol Realisasi
 
 
 @router.post("/purchase-requisitions/{pr_id}/reject")
@@ -225,21 +220,7 @@ async def reject_requisition(pr_id: str, request: Request,
     await require_permission(request, "purchase_requisition", "reject")
     actor = await current_user(request)
     await _pagari_pt(pr_id, request)
-    cur = safe_doc(await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0}))
-    if not cur:
-        raise HTTPException(status_code=404, detail="Purchase Requisition tidak ditemukan")
-    ev = await amx.guard("purchase_request", actor, cur, cur.get("entity_id", ""),
-                         amount=cur.get("total_est_amount"), action="reject")
-    try:
-        doc = await svc.reject_requisition(pr_id, actor, reason=payload.notes)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    await amx.record(stage="purchase_request", action="reject", actor=actor, doc=cur,
-                     entity_id=cur.get("entity_id", ""), level=ev.get("level", 1),
-                     level_label=ev.get("level_label", ""), outcome="ditolak",
-                     note=payload.notes or "", enforced=ev.get("enforced", True))
-    await audit(actor.get("name", ""), "pr_rejected", "purchase_requisition", pr_id, {"reason": payload.notes})
-    return doc
+    return await _putuskan(pr_persetujuan.tolak, pr_id, actor, payload.notes)
 
 
 @router.post("/purchase-requisitions/{pr_id}/cancel")

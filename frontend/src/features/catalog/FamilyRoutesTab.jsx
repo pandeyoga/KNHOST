@@ -98,7 +98,8 @@ function StepEditor({ step, index, prevTo, opts, onChange, onRemove }) {
   </div>;
 }
 
-function RouteForm({ family, route, initial, opts, onClose, onSaved }) {
+/** Formulir rute. `onCreate` (G1-H): dipakai pesanan khusus, yang membuat rute artikelnya lewat pesanannya sendiri. */
+export function RouteForm({ family, route, initial, opts, onClose, onSaved, onCreate = (body) => catalogApi.routeCreate(family.id, body) }) {
   const [name, setName] = useState(route?.name || initial?.name || "");
   const [productId, setProductId] = useState(route?.product_id || "");
   const [steps, setSteps] = useState(() => (route?.steps || initial?.steps || [emptyStep("makloon")]).map((s) => ({ ...emptyStep(s.kind), ...s })));
@@ -113,7 +114,7 @@ function RouteForm({ family, route, initial, opts, onClose, onSaved }) {
     setBusy(true); setError("");
     const body = { name, steps: steps.map(({ input_product_label, output_product_label, ...s }) => s) };
     try {
-      const saved = route ? await catalogApi.routeUpdate(route.id, body) : await catalogApi.routeCreate(family.id, { ...body, product_id: productId, origin_ref: initial?.origin_ref });
+      const saved = route ? await catalogApi.routeUpdate(route.id, body) : await onCreate({ ...body, product_id: productId, origin_ref: initial?.origin_ref });
       onSaved(saved);
     } catch (e) { setError(catalogError(e)); } finally { setBusy(false); }
   };
