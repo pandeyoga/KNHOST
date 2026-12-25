@@ -130,3 +130,38 @@ test("catatan sesi: yang belum selesai dan opname lanjutannya bisa dibuka", asyn
   expect(teks("opname-catatan")).toContain("1 kode belum diisi.");
   await klik("opname-catatan-buka"); expect(buka).toHaveBeenCalledWith(lanjutan);
 });
+
+// ─── Putaran 5: kode yang ditutup sebagai bukan roll ───
+const DITUTUP = [{ kode: "LBL-UKUR", diukur: 47.5, alasan: "Label kardus pemasok yang ikut terpindai", oleh: "Gilang Ramadhan", at: "2026-12-25T02:00:00Z" },
+  { kode: "899123", diukur: null, alasan: "Kode kardus", oleh: "Gilang Ramadhan", at: "2026-12-25T02:00:00Z" }];
+
+test("kartu persetujuan: kode yang ditutup tertulis lengkap, yang sempat diukur bertanda kuning, tanpa kalimat hijau", async () => {
+  await kartu(sesi({ per_pt: [PT("ent_ksc", { dihitung: 5, cocok: 5 })],
+    tindak_lanjut: { belum_ketemu: 0, kode: 0, tertahan: 0, label: 0, bukan_roll: 2, ditutup: DITUTUP, kalimat: "2 kode ditutup sebagai bukan roll dan tidak masuk stok." } }));
+  expect(teks("decision-modal")).not.toContain("Tidak ada selisih");
+  expect(teks("decision-cycle-bukan-roll")).toContain("2 kode");
+  expect(teks("decision-per-pt-ditutup")).toContain("Ditutup sebagai bukan roll (2)");
+  ["LBL-UKUR", "47,5", "Label kardus pemasok yang ikut terpindai", "Gilang Ramadhan"].forEach((x) => expect(teks("decision-per-pt-ditutup-LBL-UKUR")).toContain(x));
+  expect(q("decision-per-pt-ditutup-LBL-UKUR").className).toContain("kn-warning"); expect(q("decision-per-pt-ditutup-899123").className).not.toContain("kn-warning");
+  expect(q("decision-modal-approve").disabled).toBe(false);
+});
+
+test("rekap di komputer: kode yang ditutup tampil walau hanya satu PT, dan masih bisa dijadikan roll", async () => {
+  jawab["/api/cycle-count/sessions/cc2/roll-reconcile"] = { ...rec([kode("LBL-UKUR", { measured_qty: 47.5, temuan: { bukan_roll: true, alasan: DITUTUP[0].alasan, by: "Gilang Ramadhan", diukur: 47.5 } })]),
+    per_pt: [PT("ent_ksc", { dihitung: 5, cocok: 5 })], tindak_lanjut: { bukan_roll: 1, ditutup: DITUTUP.slice(0, 1), kalimat: "" } };
+  await pasang(<RollCountPanel session={{ id: "cc2", status: "submitted", warehouse_id: "w1" }} canApprove onChanged={() => {}} />);
+  expect(teks("roll-count-per-pt-ditutup")).toContain("Gilang Ramadhan");
+  expect(teks("roll-line-adj-LBL-UKUR")).toMatch(/bukan roll.*Gilang Ramadhan/);
+  expect(q("unknown-roll-bukan-LBL-UKUR")).toBeNull();
+  await klik("unknown-roll-product-LBL-UKUR"); await klik("unknown-roll-owner-LBL-UKUR"); await klik("unknown-roll-simpan-LBL-UKUR");
+  expect(mockPost.mock.calls[0][1]).toEqual({ product_id: "p1", owner_entity_id: "ent_ksc", qty: null });
+});
+
+test.each([["sempat diukur", { measured_qty: 47.5 }, 20, /47,5/], ["tidak diukur", { measured_qty: null }, undefined, /tidak mengubah stok/]])(
+  "menutup kode: %s", async (_, x, minimal, kata) => {
+    jawab["/api/cycle-count/sessions/cc2/roll-reconcile"] = rec([kode("s1", x)]);
+    await pasang(<RollCountPanel session={{ id: "cc2", status: "open", warehouse_id: "w1" }} canApprove onChanged={() => {}} />);
+    mockAlasan.mockResolvedValue(DITUTUP[0].alasan);
+    await klik("unknown-roll-bukan-s1");
+    expect(mockAlasan.mock.calls[0][0].reasonMinLength).toBe(minimal); expect(mockAlasan.mock.calls[0][0].message).toMatch(kata);
+  });

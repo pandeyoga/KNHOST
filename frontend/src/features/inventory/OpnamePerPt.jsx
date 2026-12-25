@@ -7,7 +7,7 @@ import Button from "../../components/Button";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { entityShortById } from "../../utils/entityLabel";
-import { formatQty, isMasked } from "../../utils/formatters";
+import { formatDateTime, formatQty, isMasked } from "../../utils/formatters";
 
 const jumlah = (n) => (Number(n) > 0 ? formatQty(n) : "—");
 
@@ -39,11 +39,32 @@ export const jumlahPt = (rows, kolom) => (rows || []).reduce((n, r) => n + Numbe
 /** Tulisan kolom selisih: "Cocok" hanya bila memang tidak ada yang berubah atau tertinggal. */
 const tulisSelisih = (r) => (r.selisih > 0 ? `${formatQty(r.selisih)} selisih` : r.belum_ketemu > 0 || r.tertahan > 0 ? "Belum selesai" : r.dihitung > 0 ? "Cocok" : "—");
 
-/** `selalu` = tampil juga bila hanya satu PT (bawaan: ringkasan muncul hanya bila gudangnya berisi barang lebih dari satu PT). */
-export default function OpnamePerPt({ rows, selalu = false, testId = "opname-per-pt" }) {
+/** Kode yang ditutup sebagai bukan roll: tidak masuk stok, jadi selalu ditulis lengkap. Yang sempat diukur bertanda kuning. */
+function KodeDitutup({ rows, testId }) {
+  if (!rows?.length) return null;
+  return (
+    <div className="grid gap-1.5" data-testid={testId}>
+      <h3 className="text-fs-13 font-bold">Ditutup sebagai bukan roll ({formatQty(rows.length)})</h3>
+      {rows.some((r) => r.diukur > 0) && <p className="text-fs-12 text-kn-warning-text">Yang kuning sempat diukur, jadi barangnya mungkin memang ada. Periksa dulu.</p>}
+      {rows.map((r, i) => (
+        <div key={`${r.kode}-${i}`} data-testid={`${testId}-${r.kode}`}
+          className={`rounded border px-2.5 py-1.5 text-fs-12 ${r.diukur > 0 ? "border-kn-warning-text bg-kn-warning-soft" : "border-kn-divider"}`}>
+          <p className="flex flex-wrap justify-between gap-x-3 font-semibold"><span className="break-all">{r.kode}</span>
+            <span className={r.diukur > 0 ? "text-kn-warning-text" : "text-kn-text-2"}>{r.diukur > 0 ? `diukur ${formatQty(r.diukur)}` : "tidak diukur"}</span></p>
+          <p className="break-words">{r.alasan || "Tanpa alasan"}</p>
+          <p className="text-kn-text-2">Ditutup {[r.oleh, r.at && formatDateTime(r.at)].filter(Boolean).join(", ")}</p>
+        </div>))}
+    </div>
+  );
+}
+
+/** `selalu` = tampil juga bila hanya satu PT (bawaan: ringkasan muncul hanya bila gudangnya berisi barang lebih dari satu PT).
+ *  `ditutup` = `tindak_lanjut.ditutup` server, tampil di bawah tabelnya berapa pun PT-nya. */
+export default function OpnamePerPt({ rows, ditutup, selalu = false, testId = "opname-per-pt" }) {
   const { entities } = useEntityScope() || {};
   const baris = Array.isArray(rows) ? rows : [];
-  if (baris.length < (selalu ? 1 : 2)) return null;
+  const tutup = <KodeDitutup rows={ditutup} testId={`${testId}-ditutup`} />;
+  if (baris.length < (selalu ? 1 : 2)) return ditutup?.length ? tutup : null;
   const ada = (k) => baris.some((r) => r[k] > 0);
   const adaJurnal = baris.some((r) => (r.journal_ids || []).length > 0);
   return (
@@ -65,6 +86,7 @@ export default function OpnamePerPt({ rows, selalu = false, testId = "opname-per
           ada("tertahan") && { key: "tertahan", header: "Belum diterapkan", align: "right", render: (r) => jumlah(r.tertahan) },
           adaJurnal && { key: "jurnal", header: "Jurnal", render: (r) => ((r.journal_ids || []).length ? `${r.journal_ids.length} jurnal tercatat` : "—") },
         ].filter(Boolean)} />
+      {tutup}
     </div>
   );
 }

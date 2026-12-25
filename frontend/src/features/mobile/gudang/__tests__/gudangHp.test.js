@@ -225,6 +225,19 @@ describe("Opname di HP: kode yang tidak dikenal", () => {   // G3-A putaran 4
     expect(q("hp-opname-kirim").disabled).toBe(false);
   });
 
+  test("kode yang ditutup sebagai bukan roll tertulis di HP, sebelum dan sesudah disetujui", async () => {   // putaran 5
+    const ditutup = [{ kode: "LBL-9", diukur: 47.5, alasan: "Label kardus pemasok yang ikut terpindai", oleh: "Gilang Ramadhan", at: "" }];
+    const tindak_lanjut = { belum_ketemu: 0, kode: 0, tertahan: 0, label: 0, bukan_roll: 1, ditutup, kalimat: "1 kode ditutup sebagai bukan roll dan tidak masuk stok." };
+    for (const [status, pilah] of [["submitted", "setuju"], ["approved", "selesai"]]) {
+      isi({ status, tindak_lanjut }, { measured_qty: 47.5, temuan: { bukan_roll: true, alasan: ditutup[0].alasan, by: "Gilang Ramadhan" } });
+      await pasang(staf, { initialTab: "opname", entities: PTS }); await klik(`hp-opname-pilah-${pilah}`); await klik("hp-opname-cc7-buka");
+      expect(teks("hp-opname-catatan")).toContain("1 kode ditutup sebagai bukan roll");
+      ["LBL-9", "47,5", "Label kardus pemasok", "Gilang Ramadhan"].forEach((x) => expect(teks("hp-opname-per-pt-ditutup")).toContain(x));
+      expect(teks("hp-opname-roll-LBL-9")).toContain("diukur 47,5");
+      await act(async () => { root.render(null); });
+    }
+  });
+
   test("sesudah dikirim: penyetuju masih bisa melengkapi, petugas tidak", async () => {
     isi({ status: "submitted" }); await pasang(admin, { initialTab: "opname", entities: PTS }); await klik("hp-opname-cc7-buka"); expect(q("hp-opname-isi-LBL-9")).not.toBeNull();
     await act(async () => { root.unmount(); }); document.body.innerHTML = "";

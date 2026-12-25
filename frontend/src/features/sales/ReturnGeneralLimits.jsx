@@ -4,13 +4,14 @@
  * Dulu panel "Asumsi retur" menulis `PUT /api/settings` langsung ke dokumen pengaturan (tanpa riwayat, alasan, jadwal,
  * dan tanpa lapisan per PT). Kini kartu Pusat Pengaturan yang DIKUNCI ke lima kunci `returns.*` — mesin yang sama dengan
  * Pengaturan (`useSettingsBrowser` + `SettingsBrowser`, pola Komisi & Insentif), bukan form kedua. Pelaku yang tidak
- * boleh membaca kunci itu (403, atau tidak satu pun kunci terbaca) melihat satu baris hanya-baca dari
- * `GET /api/settings/effective` (kunci `returns.*` dibuka untuk semua pengguna, `sensitif_baca=False`).
+ * boleh membaca kunci itu melihat satu baris hanya-baca dari `GET /api/settings/effective` (kunci `returns.*` dibuka untuk
+ * semua pengguna, `sensitif_baca=False`); Pusat Pengaturan tidak diminta sama sekali bila izinnya tidak ada (G2-B).
  */
 import { useEffect, useState } from "react";
 import { Info } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { HelpTip } from "../../components/ListPageParts";
+import { canCurrent } from "../../config/roles";
 import { SettingsBrowser, SettingsNotice, useSettingsBrowser } from "../settings/config/SettingsHub";
 
 export const RETURN_LIMIT_GROUPS = ["retur"];
@@ -46,19 +47,26 @@ function ReadOnlyLimits() {
   );
 }
 
-export default function ReturnGeneralLimits({ selectedEntity, entities = [] }) {
+/** Pemegang izin baca pengaturan, atau yang boleh mengubah kunci retur ini (sama dengan pemeriksaan server). */
+const bolehBaca = () => canCurrent("settings", "view") || canCurrent("sales_return", "policy");
+
+function KartuBatas({ selectedEntity, entities }) {
   const s = useSettingsBrowser({ selectedEntity, groupIds: RETURN_LIMIT_GROUPS, includeKeys: RETURN_LIMIT_KEYS });
-  const readOnly = !!s.denied || (!s.loading && !s.error && s.groups.length === 0);
+  if (s.denied || (!s.loading && !s.error && s.groups.length === 0)) return <ReadOnlyLimits />;
+  return (
+    <>
+      <SettingsNotice s={s} />
+      <SettingsBrowser s={s} entities={entities} groupNav="chips" tanpaCari />
+    </>
+  );
+}
+
+export default function ReturnGeneralLimits({ selectedEntity, entities = [] }) {
   return (
     <section className="cfg-hub cfg-group-view mt-5" data-testid="return-general-limits">
       <h3 className="cfg-section-title flex items-center gap-1">Batas retur umum
         <HelpTip text={PENJELASAN} testId="return-limits-help" label="Tentang batas retur umum" /></h3>
-      {readOnly ? <ReadOnlyLimits /> : (
-        <>
-          <SettingsNotice s={s} />
-          <SettingsBrowser s={s} entities={entities} groupNav="chips" tanpaCari />
-        </>
-      )}
+      {bolehBaca() ? <KartuBatas selectedEntity={selectedEntity} entities={entities} /> : <ReadOnlyLimits />}
     </section>
   );
 }
