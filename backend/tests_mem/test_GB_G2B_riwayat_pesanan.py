@@ -100,10 +100,11 @@ async def test_perpanjang_batas_tahan_sekali_dan_dibuat_paling_awal(aplikasi, se
 
 
 async def test_perpanjang_sesudah_laporan_bayar_juga_sekali(aplikasi, sebagai):
-    """Baris `batas_diperpanjang` di riwayat pesanan bukan perpindahan status, siapa pun penulisnya."""
+    """Baris `batas_diperpanjang` di riwayat pesanan bukan perpindahan status, siapa pun penulisnya: tampil sekali sebagai
+    kejadian, juga pada pesanan yang perpanjangannya belum tercatat di `doc_events`."""
     i = await _isi("sales_orders", id=_id("so"), number="SO-5", status="reserved", created_by="Rina", created_at=LAMA, status_history=[
         {"status": "reserved", "stage": "batas_diperpanjang", "timestamp": "2026-10-02T01:00:00+00:00", "user": "Sri", "note": "Batas bayar"}])
-    assert _isinya(await _riwayat("sales_order", i)) == [("dibuat", "", "Rina")]
+    assert _isinya(await _riwayat("sales_order", i)) == [("dibuat", "", "Rina"), ("batas_diperpanjang", "", "Sri")]
 
 
 # ── 3. Tanggal kirim diubah: pengubahnya disebut ───────────────────────────────────────────────────────────────────
@@ -149,7 +150,7 @@ async def _kiriman(oid):
     k = (await _riwayat("sales_order", oid))["kejadian"]
     assert not [x for x in k if x["note"] == TAK_TERCATAT or x["lubang"]], k
     assert not [x for x in k if x["event_label"] == x["event"]], "setiap kejadian punya nama yang dibaca orang"
-    return [(x["event"], x["note"], x["actor_name"]) for x in k if x["event"] not in ("dibuat", "status")]
+    return [(x["event"], x["note"], x["actor_name"]) for x in k if x["event"] not in ("dibuat", "status", "verified_by_sales_admin")]
 
 
 def _muat(so, r, **kw):

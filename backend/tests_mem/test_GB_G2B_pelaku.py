@@ -281,7 +281,7 @@ async def test_baris_keputusan_pesanan_bukan_perpindahan_status(aplikasi):
         {"status": "fulfillment_decision", "stage": "reorder", "timestamp": "2026-10-01T02:00:00+00:00", "user": "Yuni"}])
     d = await _riwayat("sales_order", i)
     assert [(k["event"], k["status_ke"], k["actor_name"]) for k in d["kejadian"]] == [
-        ("dibuat", "", "Rina"), ("status", "reserved", "Yuni")]
+        ("dibuat", "", "Rina"), ("verified_by_sales_admin", "", "Yuni"), ("fulfillment_decision", "", "Yuni")]
     assert d["terputus"] is False and not any(k["lubang"] for k in d["kejadian"])
 
 

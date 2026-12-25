@@ -210,6 +210,7 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 25 Des: koreksi harga atau diskon hanya berlaku untuk barang yang masih di tangan pelanggan atau belum dikirim; barang yang sudah diretur tetap memakai harga saat diretur (G6-B putaran 4). Harga pesanan pengganti = harga berlaku yang dipakai menghitung nilai returnya (G6-C putaran 4).
 - 25 Des: kirim bahan makloon, perbaikan, dan tahan stok per jumlah tidak memakai barang yang sudah dijanjikan ke pesanan; menahan atau meretur roll cacat tetap boleh dengan kabar ke sales (G5-B putaran 5).
 - 25 Des: kode opname yang ditutup "Bukan roll" tampil bagi penyetuju, tidak menahan persetujuan (G3-A putaran 5).
+- 25 Des: order makloon dinilai lengkap (jasa + bahan) sebelum lahir, dengan aturan persetujuan yang sama seperti PO; "Buat PR" ditahan selama rute atau bahannya belum ada (G1-H putaran 6).
 
 ## Temuan di luar unit
 

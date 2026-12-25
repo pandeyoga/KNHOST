@@ -77,15 +77,26 @@ def _po_financials(po: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-async def recompute_po_status(po_id: str) -> None:
-    """Depth 1A — hitung status PO dari received_qty tiap item.
+async def _samakan_biaya_khusus(po: Dict[str, Any]) -> None:
+    """G1-H — biaya, laba, dan dasar margin pesanan khusus yang dilayani PO ini = harga belinya."""
+    from services.special_order_beli import samakan_biaya
+    from services.special_order_fulfillment import pesanan_khusus_po
+    for od_id in pesanan_khusus_po(po):
+        try:
+            await samakan_biaya(od_id, {"name": "Sistem (barang diterima)", "email": ""})
+        except Exception as exc:  # noqa: BLE001 — penerimaan barang tidak boleh gagal karena hitungan biaya pesanan
+            logger.warning("[recompute_po_status] biaya pesanan khusus %s belum disamakan: %s", od_id, exc)
+
+
+async def recompute_po_status(po_id: str) -> bool:
+    """Depth 1A — hitung status PO dari received_qty tiap item; True bila statusnya berpindah.
     Tidak menimpa status terminal (cancelled/rejected/closed_short/completed)."""
     po = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0})
     if not po or po.get("status") in TERMINAL_PO_STATUSES:
-        return
+        return False
     items = po.get("items", [])
     if not items:
-        return
+        return False
     settings = await get_effective_settings(po.get("entity_id"))
     tol = float((settings.get("purchasing", {}) or {}).get("receive_tolerance_percent", 2.0) or 0)
     total_received = sum(float(it.get("received_qty", 0) or 0) for it in items)
@@ -112,13 +123,8 @@ async def recompute_po_status(po_id: str) -> None:
                 "received", "Barang diterima sebagian", "Sistem",
                 f"Diterima {total_received:g}")}
         await pintu_status.tulis("purchase_orders", {"id": po_id}, update_ops)
-        from services.special_order_beli import samakan_biaya
+        await _samakan_biaya_khusus(po)
         from services.special_order_fulfillment import pesanan_khusus_po
-        for od_id in pesanan_khusus_po(po) if total_received > 0 else []:   # G1-H — biaya, laba, dan dasar margin = harga belinya
-            try:
-                await samakan_biaya(od_id, {"name": "Sistem (barang diterima)", "email": ""})
-            except Exception as exc:  # noqa: BLE001 — penerimaan barang tidak boleh gagal karena hitungan biaya pesanan
-                logger.warning("[recompute_po_status] biaya pesanan khusus %s belum disamakan: %s", od_id, exc)
         for od_id in (pesanan_khusus_po(po) if new_status == "completed" else []):   # G6-A — PO gabungan: tiap pesanannya
             # Fase 3/4 OD — barang pesanan khusus diterima gudang → OD Siap → SO OD dipenuhi & Surat Jalan (tugas outbound) lahir otomatis.
             try:
@@ -133,6 +139,7 @@ async def recompute_po_status(po_id: str) -> None:
                 await db.special_orders.update_one({"id": od_id}, {"$set": {"shipping_error": str(exc)}})
         from services.special_order_perkiraan import segarkan_dokumen
         await segarkan_dokumen(po)   # G6-A
+    return new_status != po.get("status")
 
 
 async def recompute_po_payment_status(po_id: str) -> None:
@@ -147,11 +154,20 @@ async def recompute_po_payment_status(po_id: str) -> None:
                   "updated_at": now_iso()}})
 
 
+def _ada_diterima(po: Dict[str, Any]) -> bool:
+    return any(float(it.get("received_qty") or 0) > 0 for it in po.get("items") or [])
+
+
 async def _settle_after_revision(po_id: str) -> Dict[str, Any]:
     """S2 (pelatihan 18 Nov) — sesudah amandemen berlaku / persetujuan penuh: status PO dihitung ulang dari qty diterima
-    (amandemen & persetujuan menulis `pending` → PO yang barangnya sudah diterima tampil "Menunggu barang") dan ringkasan
-    tagihan disinkronkan ke nilai PO baru (dulu "Belum Ditagih" tetap dari nilai lama)."""
-    await recompute_po_status(po_id)
+    dan ringkasan tagihan disinkronkan ke nilai PO baru (dulu "Belum Ditagih" tetap dari nilai lama). G2-B — PO yang sudah
+    diterima sebagian tidak berpindah status saat diubah; yang mengikuti harga dan tanggalnya tetap disamakan di sini."""
+    if not await recompute_po_status(po_id):
+        po = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0}) or {}
+        if _ada_diterima(po):
+            from services.special_order_perkiraan import segarkan_dokumen
+            await _samakan_biaya_khusus(po)
+            await segarkan_dokumen(po)
     from services.vendor_bill_service import sync_po_billing
     await sync_po_billing(po_id)
     return await db.purchase_orders.find_one({"id": po_id}, {"_id": 0}) or {}
@@ -1056,7 +1072,7 @@ async def approve_purchase_order(po_id: str, request: Request) -> Dict[str, Any]
     # Semua tingkat selesai → PO disetujui penuh.
     updated = await pintu_status.ambil("purchase_orders",
         _cas,
-        {"$set": {"status": "pending", "approval_status": "approved", "approval_chain": chain,
+        {"$set": {"status": "partial" if _ada_diterima(po) else "pending", "approval_status": "approved", "approval_chain": chain,
                   "approval_level_current": 0, "budget_check": budget_check,
                   "approved_by": actor["name"], "approved_at": now_iso(), "updated_at": now_iso()},
          "$push": {"timeline": timeline_entry(
@@ -1068,7 +1084,7 @@ async def approve_purchase_order(po_id: str, request: Request) -> Dict[str, Any]
         raise HTTPException(status_code=409, detail="PO baru saja disetujui/berubah oleh pihak lain. Muat ulang.")
     # Buat inbound task setelah PO disetujui penuh
     await _create_inbound_tasks_for_po(updated)
-    if any(float(it.get("received_qty") or 0) > 0 for it in updated.get("items") or []):
+    if _ada_diterima(updated):
         updated = await _settle_after_revision(po_id)   # S2 — amandemen sesudah penerimaan: status & tagihan terkini
     await kedatangan_berubah(updated)   # G5-B — pesanan yang menunggu barangnya langsung terikat ke PO ini
     from services import po_variance_task_service as _pvt

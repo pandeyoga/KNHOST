@@ -329,7 +329,8 @@ async def amend_po(po_id: str, payload, actor: Dict[str, Any]) -> Dict[str, Any]
         "ppn_mode": pricing["ppn_mode"], "is_pkp": pricing["is_pkp"], "ppn_amount": pricing["ppn_amount"],
         "tax_snapshot": pricing["tax_snapshot"],
         "grand_total": grand_total, "tax_mode": tax_mode, "expected_delivery_date": new_eta, "notes": new_notes,
-        "status": "waiting_approval" if needs_approval else "pending",
+        # G2-B — barangnya sudah ada yang diterima: tetap "Diterima sebagian", tidak singgah di "Menunggu barang".
+        "status": "waiting_approval" if needs_approval else "partial" if has_receipt else "pending",
         "approval_required": needs_approval, "required_approval_role": appr["required_role"],
         "approval_status": "pending" if needs_approval else "not_required", "approval_chain": approval_chain,
         "approval_level_current": (approval_chain[0]["level"] if (needs_approval and approval_chain) else 0),
