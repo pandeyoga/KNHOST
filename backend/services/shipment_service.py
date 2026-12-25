@@ -13,7 +13,7 @@ from typing import Any, Dict, Optional, Tuple, List
 from fastapi import HTTPException
 from db import db
 from services import pintu_status
-from services.doc_events import catat_dibuat
+from services.doc_events import catat_di_pesanan, catat_dibuat
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
 from core_utils import new_id, now_iso, safe_doc, next_doc_number
 from services.kunci_pesanan import kunci_pesanan   # G6-B — satu kunci untuk semua yang mengubah satu pesanan
@@ -183,6 +183,8 @@ async def _jalankan_kirim(fresh: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[s
         await db.shipments.update_one({"id": shipment_id}, {"$setOnInsert": dict(shipment)}, upsert=True)
         shipment = await db.shipments.find_one({"id": shipment_id}, {"_id": 0})
         await catat_dibuat("shipments", shipment, actor_name)
+        if not niat["shipment_no"]:   # nomor sendiri untuk satu barang; yang bernomor bersama dicatat `terbit_sj` sekali
+            await catat_terbit([shipment])
         updated = await pintu_status.ambil("wms_tasks",
             {"id": task["id"], f"{_saga.LOCK}.token": fresh[_saga.LOCK]["token"]},
             {**_saga.finish_set({"shipped_qty": new_shipped, "status": new_status, "updated_at": now_iso(),
@@ -200,6 +202,21 @@ async def _jalankan_kirim(fresh: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[s
         raise HTTPException(status_code=409, detail="Pengiriman ini sudah diteruskan proses lain. Muat ulang.")
     await sesudah_kirim(shipment, actor_name)
     return safe_doc(updated), safe_doc(shipment)
+
+
+async def catat_terbit(baris: List[Dict[str, Any]]) -> None:
+    """Satu nomor surat jalan = satu kejadian di riwayat pesanannya, dengan barang yang dibawanya."""
+    from services.rencana_kirim import ringkas_alamat
+    from services.special_order_status import angka
+    s, jumlah = baris[0], {}
+    for b in baris:
+        k = (b.get("product_name") or b.get("sku") or "Barang", b.get("unit") or "")
+        jumlah[k] = round(jumlah.get(k, 0.0) + float(b.get("qty") or 0), 2)
+    isi = [f"{nama} {angka(n)} {satuan}".strip() for (nama, satuan), n in jumlah.items()]
+    lebih = f", dan {len(isi) - 5} barang lain" if len(isi) > 5 else ""
+    ke = "Diambil sendiri" if s.get("fulfillment_method") == "ambil" else f"Dikirim ke {ringkas_alamat(s.get('ship_to')) or 'pelanggan'}"
+    await catat_di_pesanan(s["order_id"], "sj_terbit", s["shipment_no"], (
+        f"{s['shipment_no']}: {', '.join(isi[:5])}{lebih}. {ke}."), aktor=s.get("created_by"), waktu=s.get("created_at"))
 
 
 async def sesudah_kirim(shipment: Dict[str, Any], actor_name: str) -> None:

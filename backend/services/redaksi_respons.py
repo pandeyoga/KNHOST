@@ -2,8 +2,11 @@
 Pesanan Khusus (P2.5 `od_pricing.view_cost`), dan visibilitas nominal (`services/nominal.py`). G1-E: harga modal dibuang
 dari SEMUA jalur untuk pembaca tanpa kelompok "harga pokok" (jalur yang belum disaring tertulis di `nominal_registry`).
 
+G6-A: catatan dalam, harga pemenang, dan nama pemasok di sample R&D (`services/penyaji_sample.py`), di semua jalur. Dijalankan
+sebelum atribut stok, selagi id pemasoknya masih ada untuk mencocokkan peserta dengan rondenya.
+
 Dulu dua middleware terpisah masing-masing membongkar dan menyusun ulang badan respons; nominal akan menjadi yang
-ketiga. Kini satu kali urai JSON, tiga langkah berurutan yang sama dengan urutan lama (atribut → biaya OD → nominal),
+ketiga. Kini satu kali urai JSON, langkah berurutan (biaya OD → sample → atribut → nominal → harga modal → gudang),
 header lama dipertahankan (`x-kn-fields-hidden`, `x-kn-od-cost-hidden`) + `X-KN-Nominal-Hidden`.
 
 Posisi di `server.py` sama dengan dua middleware lama: di LUAR `IdempotencyMiddleware`, sehingga balasan ulang dari
@@ -27,6 +30,7 @@ import nominal_registry as nreg
 from services import field_visibility as fv
 from services import isian_tersembunyi, nama_pemasok, nominal
 from services import od_pricing_service as odp
+from services import penyaji_sample as penyaji
 
 _log = logging.getLogger("redaksi")
 #: M-2 — kalimat bila penyamaran gagal (respons ditahan, bukan dikirim utuh).
@@ -47,10 +51,11 @@ class Samaran(NamedTuple):
     nominal: FrozenSet[str] = frozenset()
     hpp: bool = False
     gudang: bool = False
+    sampel: Optional[penyaji.Hak] = None   # G6-A — hak baca sample R&D bila ada bagian yang tertutup
 
     @property
     def ada(self) -> bool:
-        return bool(self.atribut or self.biaya_od or self.nominal or self.hpp or self.gudang)
+        return bool(self.atribut or self.biaya_od or self.nominal or self.hpp or self.gudang or self.sampel)
 
 
 async def samaran(path: str, token: str) -> Samaran:
@@ -63,20 +68,23 @@ async def samaran(path: str, token: str) -> Samaran:
     jenis = nominal.jalur_untuk(path)
     tersembunyi = await nominal.tersembunyi_token(token)
     kelompok = nominal.kena_jalur(jenis, tersembunyi) if jenis and not path.endswith(nreg.HITUNGAN_DOKUMEN) else frozenset()
-    # harga modal di semua respons (G1-E, O3-4); uang di pintu gudang (G3-A)
+    hak = await penyaji.hak_untuk_token(token)
+    # harga modal di semua respons (G1-E, O3-4); uang di pintu gudang (G3-A); sample R&D (G6-A)
     return Samaran(path, token, atribut, biaya_od, jenis, kelompok, nominal.saring_hpp(path, tersembunyi),
-                   nominal.saring_gudang(path) and await nominal.pembaca_gudang_token(token))
+                   nominal.saring_gudang(path) and await nominal.pembaca_gudang_token(token), None if all(hak) else hak)
 
 
 async def terapkan(data: Any, s: Samaran) -> Any:
     """Isi respons/dokumen seperti yang dibaca pemilik sesi itu."""
     path = s.path
+    if s.biaya_od:
+        data = odp.redact_od(data, await odp.nama_mitra()) if path.startswith(odp.OD_PATH) else odp.redact_so(data)
+    if s.sampel:
+        data = penyaji.saring_jawaban(data, s.sampel)
     if s.atribut:
         data = fv.redact(data, s.atribut)
         if "supplier" in s.atribut and path.startswith(nama_pemasok.JALUR):   # G2-D — nama di dalam teks
             data = nama_pemasok.samarkan(data, await nama_pemasok.pola())
-    if s.biaya_od:
-        data = odp.redact_od(data, await odp.nama_mitra()) if path.startswith(odp.OD_PATH) else odp.redact_so(data)
     if s.nominal:
         data = nominal.samarkan_jalur(data, s.jenis, s.nominal, path=path)
     if s.hpp:
@@ -139,8 +147,8 @@ class RedaksiResponsMiddleware(BaseHTTPMiddleware):
         if "application/json" not in response.headers.get("content-type", ""):
             return response
         body = b"".join([chunk async for chunk in response.body_iterator])
-        s = s._replace(hpp=s.hpp and nominal.mungkin_ada_hpp(body))
-        if not s.ada:   # tidak memuat harga modal → dikirim apa adanya
+        s = s._replace(hpp=s.hpp and nominal.mungkin_ada_hpp(body), sampel=s.sampel if penyaji.mungkin_ada(body) else None)
+        if not s.ada:   # tidak ada yang perlu disaring → dikirim apa adanya
             return _ulang(response, body)
         data = None
         try:

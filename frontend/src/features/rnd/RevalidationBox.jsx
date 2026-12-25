@@ -25,7 +25,7 @@ export default function RevalidationBox({ sample, canPic, onPic, busy }) {
       <p className="mt-2 text-fs-14 text-kn-text-2">Alasan diuji: {rv.reason || "tidak ditulis"}{d.note ? `. Catatan hasil: ${d.note}` : ""}</p>
       {pic && (
         <p className="mt-1 text-fs-14" data-testid="reval-box-pic">
-          Keputusan PIC: {pic.action_label} oleh {pic.by}, {pic.reason}{pic.scope?.documents?.length ? `. Dokumen: ${pic.scope.documents.join(", ")}` : ""}{pic.retest_number ? `. Uji berikutnya ${pic.retest_number}` : ""}. Hasilnya tetap gagal.
+          Keputusan PIC: {pic.action_label} oleh {pic.by}{pic.reason ? `, ${pic.reason}` : ""}{pic.scope?.documents?.length ? `. Dokumen: ${pic.scope.documents.join(", ")}` : ""}{pic.retest_number ? `. Uji berikutnya ${pic.retest_number}` : ""}. Hasilnya tetap gagal.
         </p>
       )}
     </Bagian>

@@ -23,6 +23,7 @@ from fastapi import HTTPException
 from core_utils import from_cents, new_id, now_iso, to_cents
 from db import db
 from services import rencana_kirim as rk
+from services.doc_events import catat_di_pesanan
 
 COLL = "biaya_kirim"
 MATI = ("cancelled", "void")
@@ -59,6 +60,16 @@ async def ambil(biaya_id: str) -> Dict[str, Any]:
     if not d:
         raise HTTPException(status_code=404, detail="Catatan ongkir tidak ditemukan.")
     return d
+
+
+async def pagari(d: Dict[str, Any], ctx: Any) -> None:
+    """Membuka satu catatan ongkir (pintunya dan obrolannya): PT catatannya, lalu pesanan sendiri bagi akun bercakupan "milik saya"."""
+    from entity_scope import pastikan_akses
+    from services import owner_scope
+    from services.data_scope import own_scoped
+    await pastikan_akses(d, COLL, ctx)
+    if own_scoped(ctx.user) and not {r["order_id"] for r in d.get("rincian") or []} & set(await owner_scope.pesanan_saya(ctx.user)):
+        raise HTTPException(status_code=403, detail="Catatan ongkir ini bukan untuk pesanan Anda.")
 
 
 async def ubah(d: Dict[str, Any], isi: Dict[str, Any], actor: Dict[str, Any], aksi: str, catatan: str = "", *,
@@ -158,6 +169,16 @@ def _sama(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
     return inti(a) == inti(b)
 
 
+async def _catat_di_pesanan(d: Dict[str, Any], kejadian: str, actor: Dict[str, Any], alasan: str = "") -> None:
+    """Riwayat tiap pesanan yang dibawa. Nominalnya tidak disebut: hanya untuk yang boleh membuka Logistik."""
+    per: Dict[str, List[str]] = {}
+    for r in d["rincian"]:
+        per.setdefault(r["order_id"], []).append(rk.PENANGGUNG[r["ditanggung"]])
+    for oid, siapa in per.items():
+        isi = " · ".join(x for x in (d["pengangkut"], *(dict.fromkeys(siapa) if not alasan else ()), alasan) if x)
+        await catat_di_pesanan(oid, kejadian, f"{d['id']}:{oid}", f"{d['sumber']['number']}: {isi}.", aktor=actor)
+
+
 async def catat(isi: Dict[str, Any], actor: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Catat ongkir nyata satu perjalanan/pengiriman → satu catatan per PT."""
     from services.book_date import tanggal_buku
@@ -203,6 +224,7 @@ async def catat(isi: Dict[str, Any], actor: Dict[str, Any]) -> List[Dict[str, An
         await db[COLL].update_one({"id": b["id"]}, {"$setOnInsert": b}, upsert=True)
         if not _sama(b, await ambil(b["id"])):
             raise rk.galat("SUDAH_DICATAT", f"Ongkir {s['number']} baru saja dicatat orang lain dengan angka berbeda. Muat ulang dulu.", 409)
+        await _catat_di_pesanan(b, "ongkir_dicatat", actor)
     return await lengkapi([await ambil(b["id"]) for b in baru])
 
 
@@ -224,6 +246,7 @@ async def batalkan(biaya_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[st
         "$push": {"jejak": _jejak("batal", actor, alasan)}}, aktor=actor, catatan=alasan)
     if not res.modified_count:
         raise rk.galat("STATE_CHANGED", "Catatan ongkir ini baru saja diubah orang lain. Muat ulang dulu.", 409)
+    await _catat_di_pesanan(d, "ongkir_batal", actor, alasan)
     return (await lengkapi([await ambil(biaya_id)]))[0]
 
 

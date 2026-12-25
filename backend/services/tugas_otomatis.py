@@ -161,8 +161,8 @@ async def aturan_untuk(entity_id: str) -> Dict[str, Dict[str, Any]]:
 def _butuh(dok: Dict[str, Any], jenis: str, sasaran: str, sejak: Any, *, gudang: str = "", gudang_nama: str = "",
            orang: str = "", nomor: str = "", kerjakan: Optional[Dict[str, str]] = None, **isian: Any) -> Dict[str, Any]:
     nomor = nomor or kamus.nomor(jenis, dok)
-    return {"entity_id": dok.get("entity_id") or "", "doc_type": jenis, "doc_id": dok["id"], "nomor": nomor, "sasaran": sasaran,
-            "sejak": str(sejak or ""), "gudang": gudang, "gudang_nama": gudang_nama, "orang": orang,
+    return {"entity_id": dok.get("entity_id") or next(iter(dok.get("entity_ids") or []), ""),
+            "doc_type": jenis, "doc_id": dok["id"], "nomor": nomor, "sasaran": sasaran, "sejak": str(sejak or ""), "gudang": gudang, "gudang_nama": gudang_nama, "orang": orang,
             "kerjakan": kerjakan,   # tempat mengerjakannya bila bukan layar dokumennya
             "toko": str(dok.get("customer_id") or ""),
             "isian": {"nomor": nomor, "pelanggan": dok.get("customer_name") or "", "gudang": gudang_nama, **isian}}
@@ -310,9 +310,20 @@ async def _di_status(pemicu: str, ids: Optional[Set[str]]) -> List[Dict[str, Any
         if kamus.selesai(jenis, status, d):   # statusnya tetap, pekerjaannya sudah beres (retur beli yang sudah diterima pemasok)
             continue
         p = kamus.pemegang(jenis, d)
+        if len(d.get("entity_ids") or []) > 1 and p["pic_id"]:   # dokumen beberapa PT: tugasnya di PT yang ditugaskan ke pemegangnya
+            tugas = await _pt_akun(p["pic_id"])
+            d["entity_ids"] = sorted(d["entity_ids"], key=lambda x: x not in tugas)
+        # Kiriman yang belum berangkat dan ikut sebuah perjalanan disiapkan dan diberangkatkan dari layar perjalanannya.
+        ikut = jenis == "logistics_delivery" and status in ("prepared", "loaded") and d.get("perjalanan_id")
         out.append(_butuh(d, jenis, "", d.get("updated_at") or d.get("created_at"), orang=p["pic_id"], gudang=p["warehouse_id"],
-                          tanggal=p["due_at"][:10]))
+                          tanggal=p["due_at"][:10], kerjakan={"type": "perjalanan_kirim", "id": ikut} if ikut else None))
     return out
+
+
+async def _pt_akun(uid: str) -> List[str]:
+    from entity_scope import penugasan_pt
+    u = await db.users.find_one({"id": uid}, {"_id": 0})
+    return await penugasan_pt(u) if u else []
 
 
 KEBUTUHAN: Dict[str, Callable[[Optional[Set[str]]], Awaitable[List[Dict[str, Any]]]]] = {
