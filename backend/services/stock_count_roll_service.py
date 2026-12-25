@@ -20,7 +20,7 @@ from services import adaptasi_service
 from services import cycle_count_state as _ccs   # FIX-10 — riwayat status sesi turunan
 from services import roll_adjust_service as _adj   # ADAPTASI P4 — fungsi inti penyesuaian qty roll (satu rumus)
 from services.location_service import flatten_bins
-from services.opname_per_pt import PROSES
+from services.opname_per_pt import PROSES, diminta_ulang
 from services.roll_adjust_service import retire_tags_of_roll  # noqa: F401 — nama lama (stock_count_service, pendaftaran)
 from services.roll_service import PHYSICAL_ROLL_STATUSES, rebuild_balance
 
@@ -149,7 +149,7 @@ async def reconcile(session: Dict[str, Any]) -> Dict[str, Any]:
     if not rc:
         return {"enabled": False}
     scanned = {s["roll_id"] for s in rc["scans"] if s.get("roll_id")}
-    lines = [{**s, "kinds": classify_scan(rc, s, session["warehouse_id"])} for s in rc["scans"]]
+    lines = [{**s, "kinds": classify_scan(rc, s, session["warehouse_id"]), "hitung_lagi": bool(diminta_ulang(session, s))} for s in rc["scans"]]
     missing, moved = [], []
     left = [e for e in rc["expected"] if e["roll_id"] not in scanned]
     live = {r["id"]: r for r in await db.inventory_rolls.find({"id": {"$in": [e["roll_id"] for e in left]}}, ROLL_FIELDS).to_list(20000)}

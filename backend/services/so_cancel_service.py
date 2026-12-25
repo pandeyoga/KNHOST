@@ -280,11 +280,42 @@ async def _lanjutkan_batal(doc: Dict[str, Any]) -> Dict[str, Any]:
     pelaku = await db.users.find_one({"id": n["pelaku"].get("id") or "__none__"}, {"_id": 0, "password_hash": 0}) or {}
     actor = {**pelaku, **{k: v for k, v in n["pelaku"].items() if v}}
     hasil = await _jalankan_batal(kunci, actor)
-    req = (await db.sales_orders.find_one({"id": kunci["id"]}, {"_id": 0, "cancel_request": 1}) or {}).get("cancel_request") or {}
-    if n["request_id"] and req.get("id") == n["request_id"]:
-        await _close(kunci["id"], req, _final(req, "approved", _actor_name(actor), str(actor.get("id") or ""), "",
-                                              self_approved=False, result=_summary(hasil)), respect_marker=False)
+    await tutup_permintaan(kunci["id"], n["request_id"], actor, hasil)
     return hasil
+
+
+async def tutup_permintaan(order_id: str, request_id: str, actor: Dict[str, Any], hasil: Dict[str, Any]) -> None:
+    """Untuk pelanjut batal dan tutup sisa: permintaan yang putusannya sedang dijalankan saat servernya mati dicatat disetujui,
+    beserta audit dan kabarnya, seperti bila prosesnya tidak mati. Permintaan lain tidak disentuh."""
+    from dependencies import audit
+    order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or {}
+    req = order.get("cancel_request") or {}
+    if not request_id or req.get("id") != request_id:
+        return
+    name, uid = _actor_name(actor), str(actor.get("id") or "")
+    sendiri = bool(uid) and uid == str(req.get("requested_by_id") or "")
+    final = _final(req, "approved", name, uid, "", self_approved=sendiri, result=_summary(hasil))
+    if await _close(order_id, req, final, respect_marker=False):
+        await _resolve(request_id, "disetujui", name)
+        await audit(name, "so_cancel_request_approved", "sales_order", order_id,
+                    {"request_id": request_id, "action": req.get("action"), "self_approved": sendiri, "amount": req.get("amount"),
+                     "requested_by": req.get("requested_by")}, req.get("reason") or "")
+        if not sendiri:
+            await _notify_decided(order, final)
+
+
+async def sapu_putusan(tua: str, basi: str) -> int:
+    """G7-T2 — pembatalan atau tutup sisa yang sudah jalan, tetapi servernya mati tepat sebelum putusannya tercatat: dicatat sekarang,
+    supaya permintaannya tidak tinggal di antrean persetujuan. Dipanggil `niat.sapu`."""
+    n = 0
+    async for o in db.sales_orders.find({"cancel_request.status": "pending", "cancel_request.deciding.at": {"$lt": basi, "$gt": tua},
+                                         "saga_lock": {"$exists": False}, "cancel_request_id": {"$exists": True}}, {"_id": 0}):
+        if o["cancel_request_id"] != o["cancel_request"]["id"]:   # penanda eksekutornya: permintaan INI yang sudah jalan
+            continue
+        oleh = o["cancel_request"]["deciding"]
+        await tutup_permintaan(o["id"], o["cancel_request"]["id"], {"id": oleh.get("by_id"), "name": oleh.get("by")}, o)
+        n += 1
+    return n
 
 
 async def _jalankan_batal(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
@@ -335,14 +366,12 @@ async def _jalankan_batal(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[
                        if e.get("scan_type") == "pick" and e.get("roll_id")]
         if t.get("task_subtype") == "sample_cut" and t.get("roll_id"):
             picked_ids.append(t["roll_id"])
+    lepas = f"batal:{kunci.get('sejak') or kunci['started_at']}"   # G7-T2 — sama setiap kali diteruskan
     for _ in range(2):   # putaran kedua: roll yang sedang dipindai saat putaran pertama lewat
-        await release_order_rolls(order_id, return_to_rack_ids=picked_ids, why=f"SO dibatalkan: {reason}")
+        await release_order_rolls(order_id, return_to_rack_ids=picked_ids, why=f"SO dibatalkan: {reason}", kunci=lepas)
     if order["status"] == "cancelled":   # dilanjutkan: rollnya mungkin sudah lepas semua tetapi saldonya belum dihitung
-        from services.roll_service import rebuild_balance
-        for segmen in {(m["product_id"], m["warehouse_id"], m["owner_entity_id"]) async for m in db.inventory_movements.find(
-                {"source_document": order_id, "movement_type": "release_reservation"},
-                {"_id": 0, "product_id": 1, "warehouse_id": 1, "owner_entity_id": 1})}:
-            await rebuild_balance(*segmen)
+        from services.roll_service import dilepas_dari
+        await dilepas_dari(order_id, lepas)
     from services.alokasi_pesanan import bagikan_ulang   # G5-B — rollnya kini bebas: pemilik janji kedatangannya menerimanya dulu
     await bagikan_ulang(order)
     from services import turunan_pesanan   # SKM-16 — SPK QC pesanan dan sesi cek muat ikut ditutup
@@ -838,6 +867,12 @@ async def _putus(order_id: str, actor: Dict[str, Any], d: str, note: str) -> Dic
     chk = await can_decide(order, req, actor)
     if not chk["allowed"]:
         raise HTTPException(status_code=403, detail=chk["message"])
+    if order.get("cancel_request_id") == req["id"]:   # G7-T2 — sudah dijalankan, servernya mati sebelum putusannya tercatat
+        oleh = req.get("deciding") or {}
+        await tutup_permintaan(order_id, req["id"], {"id": oleh.get("by_id") or actor.get("id"), "name": oleh.get("by") or _actor_name(actor)}, order)
+        kini = await _load(order_id)
+        return {"request": (kini.get("cancel_requests") or [_public(req)])[-1], "order_status": kini["status"], "result": kini,
+                "message": f"Permintaan ini sudah dijalankan sebelumnya — {DONE_LABEL.get(req.get('action'), 'pesanan dibatalkan')}."}
     name, uid = _actor_name(actor), str(actor.get("id") or "")
     if d == "reject":
         final = _final(req, "rejected", name, uid, note, self_approved=False)

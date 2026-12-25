@@ -4,17 +4,17 @@ Dipanggil oleh batal item OD sesudah SO dikonversi. Aturan (default implementer)
   * keputusan owner 2026-10-21: SO yang sudah "terbit" (`amendment_service.is_issued`: Faktur Pajak aktif,
     pembayaran masuk, sudah dikirim, pendapatan dijurnal) TETAP boleh — baris keluar dan lahir NOTA KREDIT otomatis
     berstatus menunggu Finance (`services/od_cancel_credit_note`), yang boleh dikoreksi/diterbitkan/dibatalkan Finance;
-  * roll baris itu belum dipick/dikemas/dikirim (hanya yang baru dipesan, `reserved`/`committed`, yang boleh dilepas) dan
-    tugas ambil gudang untuk baris itu belum mencatat qty terambil; sudah terkirim sebagian → Tutup sisa (G1-H);
+  * barang baris itu belum dikirim; sudah terkirim sebagian → Tutup sisa (G1-H). G7-T2 — yang sudah DIAMBIL dari rak boleh
+    dibatalkan, sama seperti membatalkan seluruh pesanan: rollnya masuk antrean Penempatan Rak. Dulu ditolak, dan
+    satu-satunya jalan adalah mengirim barang yang tidak jadi dibeli;
   * produk baris itu tidak muncul di baris SO lain (reservasi per produk tidak bisa dipisah otomatis).
-Efek: roll yang dipesan dilepas (pergerakan `release_reservation` + saldo dibangun ulang), tugas ambil yang
-belum jalan dibatalkan, baris dikeluarkan dari SO, total dihitung ulang dengan mesin harga yang sama
+Efek: tugas ambilnya dibatalkan, roll yang dipesan dan panjang yang dicadangkan di roll yang belum dipotong dilepas
+(`roll_service.release_order_rolls`), baris dikeluarkan dari SO, total dihitung ulang dengan mesin harga yang sama
 (`compute_order_pricing`), jejak di `line_cancellations`. Semua syarat dicek SEBELUM ada perubahan.
 """
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 from db import db
-from services import pintu_status
 from core_utils import new_id, now_iso
 from services import config_service
 from services.tax_config_service import potret_dokumen
@@ -22,14 +22,11 @@ from services.amendment_service import is_issued
 from services import atomic_claim as _saga
 from services import so_approvals
 from services import alokasi_pesanan as ap   # G1-D — kekurangan berubah: roll tahanan lot ikut dirapikan
-from services.roll_service import rebuild_balance
+from services.roll_service import RELEASABLE_HELD_STATUSES, dilepas_dari, release_order_rolls
 from services.so_status import stage_fields
 from services.special_order_status import angka
 
-MOVING_DONE = ("dispatched", "completed", "cancelled")
 PROGRES_GUDANG = ("confirmed", "partially_picked", "picked", "partially_shipped")
-#: Roll yang baru dipesan, belum disentuh gudang. `committed` = stok yang tiba sesudah pesanan disetujui/mulai dikirim.
-DIPESAN = ("reserved", "committed")
 AKSI = "so_line_cancel"
 
 
@@ -64,7 +61,7 @@ async def check(order: Dict[str, Any], od_item_id: str) -> Dict[str, Any]:
                           "otomatis. Minta Admin Sales menyesuaikan SO.")
     # G1-H — sudah terkirim sebagian → Tutup sisa di pesanan penjualan (dulu disuruh retur, sementara Tutup sisa menunjuk ke sini).
     tugas = await db.wms_tasks.find({"order_id": order["id"], "product_id": pid, "flow_type": "outbound", "status": {"$ne": "cancelled"}},
-                                    {"_id": 0, "status": 1, "shipped_qty": 1, "picked_qty": 1}).to_list(200)
+                                    {"_id": 0, "shipped_qty": 1, "saga_lock.action": 1}).to_list(200)
     dikirim = round(sum(float(t.get("shipped_qty") or 0) for t in tugas), 2)
     dipesan = round(float(line.get("base_quantity", line.get("quantity", 0)) or 0), 2)
     if dikirim > 0.01:
@@ -73,12 +70,22 @@ async def check(order: Dict[str, Any], od_item_id: str) -> Dict[str, Any]:
             raise SoLineError("Barang ini sudah terkirim semua, jadi tidak bisa dibatalkan. Barang yang dikembalikan pelanggan dicatat lewat retur.")
         raise SoLineError(f"Barang ini sudah terkirim {angka(dikirim)} dari {angka(dipesan)} {satuan}. Hentikan sisanya lewat tombol Tutup sisa "
                           f"di pesanan penjualan {number}, bukan batal item.")
-    diambil = await db.inventory_rolls.count_documents(
-        {"reserved_ref.id": order["id"], "product_id": pid, "status": {"$nin": [*DIPESAN, "available"]}})
-    if diambil or any(t.get("status") not in MOVING_DONE and float(t.get("picked_qty") or 0) > 0 for t in tugas):
-        raise SoLineError("Barang ini sudah diambil gudang untuk dikirim, jadi tidak bisa dibatalkan per item. Biarkan gudang mengirim yang "
-                          f"sudah diambil, lalu hentikan sisanya lewat tombol Tutup sisa di pesanan penjualan {number}.")
+    if any(t.get("saga_lock") for t in tugas) or await db.inventory_rolls.find_one(
+            {"reserved_ref.id": order["id"], "product_id": pid, "status": {"$nin": [*RELEASABLE_HELD_STATUSES, "available"]}}, {"_id": 1}):
+        raise SoLineError("Barang ini sedang dikirim dari gudang. Tunggu sampai pengirimannya selesai, lalu muat ulang.")
     return line
+
+
+async def _dipegang(order_id: str, pid: str) -> List[List[Any]]:
+    """[[roll, panjang, gudang, PT]] yang dipegang pesanan ini untuk barang itu: roll utuh, dan panjang yang dicadangkan di
+    roll yang belum dipotong."""
+    out = [[r["id"], round(float(r.get("length_remaining", 0) or 0), 2), r.get("warehouse_id"), r.get("owner_entity_id")]
+           async for r in db.inventory_rolls.find({"reserved_ref.id": order_id, "product_id": pid,
+                                                   "status": {"$in": RELEASABLE_HELD_STATUSES}}, {"_id": 0})]
+    async for r in db.inventory_rolls.find({"length_reservations.ref.id": order_id, "product_id": pid}, {"_id": 0}):
+        n = sum(float(x["qty"]) for x in r["length_reservations"] if x["ref"]["id"] == order_id)
+        out.append([r["id"], round(n, 2), r.get("warehouse_id"), r.get("owner_entity_id")])
+    return out
 
 
 async def cancel_line(order: Dict[str, Any], od_item_id: str, reason: str, actor: Dict[str, Any]) -> Dict[str, Any]:
@@ -95,9 +102,10 @@ async def _batalkan_baris(order: Dict[str, Any], od_item_id: str, reason: str, a
         cn = await db.credit_notes.find_one({"id": entry.get("credit_note_id") or "__none__"}, {"_id": 0})
         return {**entry, **({"credit_note": _ringkas(cn)} if cn else {})}
     issued, issued_why = await is_issued(order)   # dibaca SEBELUM baris keluar (dasar nota kredit)
-    rolls = await db.inventory_rolls.find(
-        {"reserved_ref.id": order["id"], "product_id": line.get("product_id"), "status": {"$in": list(DIPESAN)}},
-        {"_id": 0}).to_list(1000)
+    from services.shipment_service import picked_roll_ids
+    rolls = await _dipegang(order["id"], line["product_id"])
+    diambil = {rid for t in await db.wms_tasks.find({"order_id": order["id"], "product_id": line["product_id"], "flow_type": "outbound"},
+                                                    {"_id": 0, "scan_log": 1}).to_list(200) for rid in picked_roll_ids(t)}
     # G7-T — semua yang tidak bisa dibaca lagi sesudah barisnya keluar ditulis sebagai niat bersama klaimnya.
     kunci = await _saga.claim_terbaca(
         "sales_orders", order, AKSI, precondition={"status": order["status"]}, actor=actor.get("name", ""), niat={
@@ -106,8 +114,7 @@ async def _batalkan_baris(order: Dict[str, Any], od_item_id: str, reason: str, a
             "baris": {k: line.get(k) for k in ("product_id", "sku", "product_name", "quantity", "unit", "price", "line_total",
                                                "subtotal")},
             "dari": {k: order.get(k) for k in ("status", "grand_total", "ppn_amount")},
-            "roll": [[r["id"], round(float(r.get("length_remaining", 0) or 0), 2), r.get("warehouse_id"), r.get("owner_entity_id")]
-                     for r in rolls]})
+            "roll": rolls, "diambil": sorted(diambil & {r[0] for r in rolls})})
     try:
         return await _jalankan(kunci, actor)
     except Exception as exc:
@@ -161,30 +168,15 @@ def _ringkas(cn: Dict[str, Any]) -> Dict[str, Any]:
 
 
 async def _keluarkan(order: Dict[str, Any], n: Dict[str, Any], who: str) -> None:
-    """Roll dilepas, tugas ambil ditutup, lalu barisnya keluar dari pesanan (satu tulisan, bersama catatannya)."""
+    """Tugas ambil ditutup, roll dilepas, lalu barisnya keluar dari pesanan (satu tulisan, bersama catatannya)."""
+    from services import outbound_task_state as ots
     pid, reason, stamp, oid = n["baris"]["product_id"], n["reason"], n["waktu"], order["id"]
-    from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll
-    for r in await db.inventory_rolls.find(
-            {"reserved_ref.id": oid, "product_id": pid, "status": {"$in": list(DIPESAN)}}, {"_id": 0}).to_list(1000):
-        await _rs.transition(r["id"], "available", from_=r["status"], actor=who, action=AKSI,
-                             reason=f"baris pesanan dibatalkan: {reason}",
-                             ref={"type": "sales_order", "id": oid, "no": order.get("number", "")},
-                             extra_filter={"reserved_ref.id": oid}, extra_set={"reserved_ref": None},
-                             rebuild=False)   # saldo segmen dibangun ulang di bawah
-        await db.inventory_movements.insert_one({
-            "id": new_id("mov"), "product_id": pid, "warehouse_id": r.get("warehouse_id"),
-            "owner_entity_id": r.get("owner_entity_id"), "movement_type": "release_reservation",
-            "quantity": round(float(r.get("length_remaining", 0) or 0), 2), "unit": r.get("unit", ""), "lot": r.get("lot", ""),
-            "roll_id": r["id"], "qty_rolls": 1, "source_document": oid, "timestamp": stamp,
-            "note": f"Baris SO dibatalkan (item Pesanan Khusus batal) oleh {who}: {reason}"})
-    for wid, eid in {(w, e) for _, _, w, e in n["roll"]}:
-        await rebuild_balance(pid, wid, eid)
     sebab = "Baris SO dibatalkan (item Pesanan Khusus batal)"
-    await pintu_status.tulis_banyak("wms_tasks",
-        {"order_id": oid, "product_id": pid, "flow_type": "outbound", "status": {"$nin": list(MOVING_DONE)}},
-        {"$set": {"status": "cancelled", "cancel_reason": sebab, "cancelled_by": who, "updated_at": stamp}}, aktor=who, catatan=sebab)
-    ditutup = await db.wms_tasks.count_documents({"order_id": oid, "product_id": pid, "status": "cancelled",
-                                                  "cancel_reason": sebab, "updated_at": stamp})
+    await ots.cancel_for_order(oid, who, sebab, pid)
+    ditutup = await db.wms_tasks.count_documents({"order_id": oid, "product_id": pid, "status": "cancelled", "cancel_reason": sebab})
+    await release_order_rolls(oid, return_to_rack_ids=n.get("diambil") or [], why=f"{sebab} oleh {who}: {reason}", product_id=pid,
+                              kunci=stamp)
+    await dilepas_dari(oid, stamp)   # diteruskan: rollnya mungkin sudah lepas sebelum saldonya sempat dihitung
     rest = [i for i in order.get("items") or [] if i.get("special_order_item_id") != n["item"]]
     priced = await config_service.compute_order_pricing(
         rest, entity_id=order.get("entity_id") or "",
@@ -207,7 +199,7 @@ async def _keluarkan(order: Dict[str, Any], n: Dict[str, Any], who: str) -> None
     entry = {"id": n["entry_id"], "special_order_item_id": n["item"], "product_id": pid,
              "sku": baris["sku"] or "", "product_name": baris["product_name"] or "",
              "quantity": baris["quantity"], "unit": baris["unit"] or "", "line_total": baris["line_total"],
-             "released_qty": round(sum(q for _, q, _, _ in n["roll"]), 2), "released_rolls": len(n["roll"]),
+             "released_qty": round(sum(q for _, q, _, _ in n["roll"]), 2), "released_rolls": len(n["roll"]), "returned_to_rack": len(n.get("diambil") or []),
              "cancelled_tasks": ditutup, "grand_total_before": n["dari"]["grand_total"],
              "grand_total_after": patch.get("grand_total"), "by": who, "at": stamp, "reason": reason}
     await ap.simpan_pesanan({"id": oid}, {"$set": patch, "$push": {"line_cancellations": entry}})

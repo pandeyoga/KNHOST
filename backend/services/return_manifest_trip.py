@@ -46,7 +46,7 @@ async def dispatch(manifest_id: str, actor: Dict[str, Any], *, isian: Optional[D
                 rms._periksa_roll(m, ret, r["roll_id"], r["roll_no"])   # masih ditunggu kembali & masih di asal
     at, who = sekarang or now_iso(), rms._who(actor)
     await atomic_claim.claim(rms.COLL, m["id"], "return_manifest_dispatch", precondition={"status": rms.DRAFT},
-                             actor=who)
+                             actor=who, niat=rms.niat_isian(actor, isian=isian))
     try:
         for ret_id, rr in rms._kelompok(m["rolls"]).items():
             ret = await rms._retur(ret_id)
@@ -134,8 +134,9 @@ async def receive(manifest_id: str, codes: List[str], warehouse_id: str, actor: 
     if not codes:
         raise HTTPException(status_code=400, detail="Pindai minimal satu roll.")
     minta = {r["roll_id"] for r in await _baris_kode(m, codes) if not r.get("arrived_at")}
-    if not minta:
-        return m
+    tiba = [bool(r.get("arrived_at")) for r in m["rolls"]]
+    if not minta and m["status"] == (rms.ARRIVED if all(tiba) else rms.PARTIAL):
+        return m   # G7-T2 — status yang tertinggal dari rollnya (server mati di antaranya) tetap diselesaikan di bawah
     for ret_id, rr in rms._kelompok([r for r in m["rolls"] if r["roll_id"] in minta]).items():
         ret = await rms._retur(ret_id)
         asing = next((r for r in rr if _aksi(m, ret, r["roll_id"])[0] == ASING), None)
@@ -144,7 +145,8 @@ async def receive(manifest_id: str, codes: List[str], warehouse_id: str, actor: 
                 roll=asing["roll_no"], tempat=f"kiriman {m['number']}"))
     at, who = sekarang or now_iso(), rms._who(actor)
     await atomic_claim.claim(rms.COLL, m["id"], "return_manifest_receive",
-                             precondition={"status": {"$in": [rms.DISPATCHED, rms.PARTIAL]}}, actor=who)
+                             precondition={"status": {"$in": [rms.DISPATCHED, rms.PARTIAL]}}, actor=who,
+                             niat=rms.niat_isian(actor, codes=codes, warehouse_id=warehouse_id))
     try:
         rolls = [dict(r) for r in m["rolls"]]
         for ret_id, rr in rms._kelompok([r for r in rolls if not r.get("arrived_at")]).items():

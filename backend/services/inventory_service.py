@@ -78,53 +78,80 @@ async def _kedaluwarsakan(order: Dict[str, Any], *, precondition: Dict[str, Any]
 async def _kedaluwarsakan_terkunci(order: Dict[str, Any], *, precondition: Dict[str, Any],
                                    masih_kedaluwarsa: Callable[[Dict[str, Any]], Awaitable[bool]], alasan: str,
                                    aksi_audit: str, catatan_audit: str, catatan_batal: str) -> bool:
-    from services.roll_service import release_order_rolls
-    from services.so_status import stage_fields
-    from services import so_approvals
+    from core_utils import new_id
     from services import atomic_claim as _saga
+    from services import niat as _niat
     try:
-        terklaim = await _saga.claim("sales_orders", order["id"], "reservation_expire",
-                                     precondition=precondition, actor="system")
+        terklaim = await _saga.claim("sales_orders", order["id"], "reservation_expire", precondition=precondition, actor="system", niat={
+            "perbuatan": new_id("kdl"), "alasan": alasan, "aksi_audit": aksi_audit, "catatan_audit": catatan_audit,
+            "catatan_batal": catatan_batal})
     except HTTPException:
         return False   # status berubah / sedang diproses aksi lain — dilewati, dicoba putaran berikutnya
-    token = (terklaim.get(_saga.LOCK) or {}).get("token", "")
-    try:
-        masih = await masih_kedaluwarsa(terklaim)
-    except Exception:
-        await _saga.release("sales_orders", order["id"], token)   # belum ada tulisan selain kunci
-        raise
-    if not masih:
-        # Laporan bayar / uang masuk tepat sebelum klaim: tidak ada yang ditulis selain kunci, yang dilepas lagi.
-        await _saga.release("sales_orders", order["id"], token)
-        return False
-    if order.get("replacement_for_return"):   # G6-C — saldo retur kembali sebelum pesanan pengganti mati (sama dengan batal)
-        from services import return_replacement_service as _rpl
-        try:
-            await _rpl.kembalikan_saldo(order, "kedaluwarsa", {"name": "system"})
-        except Exception:
-            await _saga.release("sales_orders", order["id"], token)   # roll & status belum disentuh; dicoba putaran berikutnya
+
+    async def kerja(kini: Dict[str, Any], n: Dict[str, Any]) -> bool:
+        try:   # galat di sini = belum ada tulisan selain kunci: dilepas, dicoba putaran berikutnya
+            if not await masih_kedaluwarsa(kini):
+                return False   # laporan bayar / uang masuk tepat sebelum klaim
+            if kini.get("replacement_for_return"):   # G6-C — saldo retur kembali sebelum pesanan pengganti mati (sama dengan batal)
+                from services import return_replacement_service as _rpl
+                await _rpl.kembalikan_saldo(kini, "kedaluwarsa", {"name": "system"})
+        except Exception as exc:
+            _niat.belum_berubah(exc)
             raise
-    try:
-        await release_order_rolls(order["id"])
+        await _saga.catat("sales_orders", kini, lolos=True)
+        return await _tuntaskan_kedaluwarsa(kini, n)
+    return await _niat.jalankan("sales_orders", terklaim, kerja)
+
+
+async def lanjutkan_kedaluwarsa(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> bool:
+    """G7-T2 — kedaluwarsa yang servernya mati di tengah. Belum lolos pemeriksaan ulangnya = belum ada yang berubah: kuncinya
+    cukup lepas dan penyapu berikutnya menilainya lagi."""
+    from services import niat as _niat
+    from services import permintaan_perubahan_service as pps
+    from services.pesanan_tuntas import kunci_pesanan
+
+    async def kerja(order: Dict[str, Any], n: Dict[str, Any]) -> bool:
+        return await _tuntaskan_kedaluwarsa(order, n) if (order["saga_lock"].get("langkah") or {}).get("lolos") else False
+    async with kunci_pesanan(doc["id"], "pesanan kedaluwarsa"):
+        jadi = await _niat.teruskan("sales_orders", doc, "reservation_expire", kerja)
+        if jadi:
+            await pps.tutup_yang_mustahil(doc["id"])
+        return jadi
+
+
+async def _tuntaskan_kedaluwarsa(order: Dict[str, Any], n: Dict[str, Any]) -> bool:
+    """G7-T2 — sejak roll pertama lepas sampai ekornya, di bawah satu kunci; tiap langkahnya aman diulang. Dulu server yang mati
+    sesudah roll lepas meninggalkan pesanan "dipesan" tanpa roll; mati sesudah statusnya, uang mukanya tidak pindah ke titipan."""
+    from services import alokasi_pesanan as ap
+    from services import atomic_claim as _saga
+    from services import so_approvals
+    from services.roll_service import dilepas_dari, release_order_rolls
+    from services.so_status import stage_fields
+    lanjut = bool(order[_saga.LOCK].get("sejak"))
+    if order["status"] != "expired":
+        await release_order_rolls(order["id"], kunci=n["perbuatan"])
         _exp_set = {"status": "expired", "allocations": [], "backorders": [],
                     "has_backorder": False, "updated_at": now_iso()}
         # Fase 4 · R8 — entri persetujuan yang masih menunggu ikut ditutup (dulu tetap `pending` di Pusat Persetujuan).
-        _dead, _closed = so_approvals.dead_order_patch(terklaim, "expired", actor_name="system")   # G2-C — isi yang terkunci
+        _dead, _closed = so_approvals.dead_order_patch(order, "expired", actor_name="system")   # G2-C — isi yang terkunci
         _exp_set.update(_dead)
         # F4 — stage/sub_status: expired → Cancelled/kedaluwarsa.
         _exp_set.update(stage_fields({**order, **_exp_set}))
-        from services import alokasi_pesanan as ap
-        await ap.simpan_pesanan({"id": order["id"], "status": order["status"]}, _saga.finish_set(_exp_set), aktor="Sistem",
-                                catatan=catatan_audit)
-    except Exception as exc:
-        await _saga.mark_failed("sales_orders", order["id"], f"Kedaluwarsa ({alasan}) gagal: {exc}")
-        raise
+        if not await ap.simpan_pesanan({"id": order["id"], "status": order["status"], **_saga.milik(order)}, {"$set": _exp_set},
+                                       aktor="Sistem", catatan=n["catatan_audit"]):
+            await _saga.tolak_kalah("sales_orders", order["id"])
+    else:   # diteruskan: ekor tulisan statusnya yang mungkin belum jalan
+        _closed = [p for p in order.get("pending_approvals") or [] if p.get("previous_status") == "pending" and p.get("status") == "cancelled"]
+        await ap.rapikan_tahanan(order)
+        await ap.bagikan_ulang(order)
+    if lanjut:   # rollnya mungkin sudah lepas semua tetapi saldonya belum dihitung
+        await dilepas_dari(order["id"], n["perbuatan"])
     if _closed:
         await so_approvals.close_detail_docs(db, _closed, _closed[0].get("cancel_reason", ""), "system")
     # BTP-2 — permintaan batal yang masih menunggu ditutup `void` (pesanannya sudah mati; tidak ada yang diputus).
     try:
         from services import so_cancel_service as _scs
-        await _scs.void_pending(order["id"], catatan_batal)
+        await _scs.void_pending(order["id"], n["catatan_batal"])
     except Exception as exc:  # noqa: BLE001 — pesanan sudah kedaluwarsa; permintaan basi dicatat untuk ditindak
         logger.error("Permintaan batal order expired %s gagal ditutup: %s", order["id"], exc)
     from services import turunan_pesanan   # SKM-16
@@ -133,15 +160,16 @@ async def _kedaluwarsakan_terkunci(order: Dict[str, Any], *, precondition: Dict[
     from services import payment_code_service as _pcs
     await _pcs.segarkan_aman(order["id"], alasan="pesanan kedaluwarsa")
     from dependencies import audit
-    await audit("system", aksi_audit, "sales_order", order["id"], {"status": "expired"}, catatan_audit)
+    await audit("system", n["aksi_audit"], "sales_order", order["id"], {"status": "expired"}, n["catatan_audit"])
     # Gelombang 1 F-1 — jurnal balik bila order sempat berjurnal (best-effort).
     try:
         from services import gl_service
-        await gl_service.reverse_order_journals(order["id"], reason=alasan)
+        await gl_service.reverse_order_journals(order["id"], reason=n["alasan"])
     except Exception as exc:  # noqa: BLE001
         logger.error("Gagal reversal GL utk order expired %s: %s", order["id"], exc)
     if order.get("replacement_for_return"):
         try:
+            from services import return_replacement_service as _rpl
             await _rpl.on_replacement_cancelled(order, {"name": "system"})
         except Exception as exc:  # noqa: BLE001 — pesanan sudah kedaluwarsa; tautan retur bisa dilepas lagi (aman diulang)
             logger.error("Tautan retur pengganti %s gagal dilepas: %s", order["id"], exc)
@@ -149,7 +177,7 @@ async def _kedaluwarsakan_terkunci(order: Dict[str, Any], *, precondition: Dict[
     # dengan pembatalan; tanpa jurnal, aman diulang).
     try:
         from services import ar_receipt_service as _ar
-        await _ar.uang_muka_pesanan_batal_ke_titipan(order["id"], {"name": "system"}, alasan)
+        await _ar.uang_muka_pesanan_batal_ke_titipan(order["id"], {"name": "system"}, n["alasan"])
     except Exception as exc:  # noqa: BLE001
         logger.error("Uang muka order expired %s gagal dipindah ke titipan: %s", order["id"], exc)
     # PLG-T6 — kedaluwarsa menulis `expired` langsung (bukan lewat `so_transition`): aktivitas belanja pasangan disegarkan.

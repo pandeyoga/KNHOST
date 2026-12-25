@@ -99,7 +99,7 @@ REVIEWED: dict[tuple[str, str], tuple[str, str]] = {
     # Trial 22 Okt (E8) — inti dipindah ke layanan supaya "Periksa & lepas ke gudang" memakai logika yang sama.
     ("sales_orders_extra.py", "POST /sales-orders/{order_id}/submit-for-approval"): ("service_cas", "so_transition CAS status $in expected_from; set_order_rolls_status idempoten", "so_lifecycle_service.submit_core"),
     ("sales_orders_extra.py", "POST /sales-orders/{order_id}/confirm"): ("service_cas", "so_transition CAS; create_outbound_tasks_for_order dedupe per order+product", "so_lifecycle_service.confirm_core"),
-    ("sales_orders_extra.py", "POST /sales-orders/{order_id}/release-reservation"): ("claim", "klaim sales_orders sebelum roll dilepas; tulisan akhir finish_set (draft)"),
+    ("sales_orders_extra.py", "POST /sales-orders/{order_id}/release-reservation"): ("service", "klaim sales_orders sebelum roll dilepas, dengan niat (G7-T2): kunci lepas sesudah statusnya draft, diteruskan bila mati", "lepas_reservasi.lepas_semua"),
     ("sales_orders_extra.py", "POST /sales-orders/{order_id}/items/{product_id}/reallocate"): ("claim", "klaim sales_orders sesudah validasi, sebelum roll baru direservasi/roll lama dilepas; release bila reserve gagal; finish_set"),
     ("sales_orders_extra.py", "POST /sales-orders/{order_id}/items/{product_id}/release-rolls"): ("service", "klaim sales_orders (berniat, dilanjutkan pemulih) sebelum roll dilepas + mutasi ber-id tetap; tulisan akhir finish_set (+$push reservation_releases)", "lepas_reservasi.lepas+_jalankan"),
     ("vendor_bills.py", "POST /vendor-bills/{bill_id}/cancel"): ("claim", "klaim vendor_bills berprasyarat status+amount_paid sebelum jurnal dibalik; mark_failed bila reversal gagal; finish_set status cancelled"),
@@ -111,7 +111,7 @@ REVIEWED: dict[tuple[str, str], tuple[str, str]] = {
     ("sales_returns.py", "POST /sales-returns/{return_id}/journey/scan"): ("service_cas", "find_one_and_update sales_returns berprasyarat status + journey_rev (CAS) → 409; roll inventori tidak disentuh", "return_journey_service.scan"),
     ("sales_returns.py", "POST /sales-returns/{return_id}/quarantine/release"): ("service", "klaim sales_returns (quarantine_released != True) sesudah roll karantina & keputusan ditentukan, sebelum roll/JE write-off/mutasi; finish_set quarantine_released", "return_service.release_quarantine"),
     ("crm_omnichannel.py", "POST /crm/leads/{lead_id}/convert"): ("service", "klaim crm_leads (customer_id kosong) sesudah validasi lead/pelanggan tujuan, sebelum customers/interaksi ditulis; finish_set customer_id+stage won", "crm_omnichannel_service.convert_lead"),
-    ("purchase_returns.py", "POST /purchase-returns/{return_id}/goods-back"): ("service", "klaim purchase_returns (supplier_status != goods_back) sesudah assert_transition, sebelum roll/mutasi/balance; finish_set supplier_status", "purchase_return_service.goods_back"),
+    ("purchase_returns.py", "POST /purchase-returns/{return_id}/goods-back"): ("service", "klaim purchase_returns (supplier_status != goods_back) sesudah assert_transition, sebelum roll/mutasi/balance; niat (G7-T2), kunci lepas sesudah supplier_status tertulis", "purchase_return_service._barang_kembali"),
     ("putaway_orders.py", "POST /putaway-orders/{order_id}/resolve-exception"): ("service", "klaim putaway_orders sesudah target item exception ditentukan, sebelum roll/tag/jejak/balance/BTG; finish_set status", "putaway_order_service.resolve_exception"),
     ("purchase_returns.py", "POST /purchase-returns/{return_id}/ship-to-supplier"): ("service", "klaim purchase_returns (supplier_status != shipped) sesudah assert_transition, sebelum roll dikarantina/balance; finish_set supplier_status", "purchase_return_service.ship_to_supplier"),
     ("invoices.py", "POST /sales-orders/{order_id}/simulate-payment"): ("none", "PK-19 (SL-05) — dimatikan: selalu 410 sesudah pemeriksaan izin, tidak menulis apa pun"),
@@ -200,7 +200,7 @@ REVIEWED: dict[tuple[str, str], tuple[str, str]] = {
     ("auth.py", "POST /auth/login"): ("service", "login_attempts + sessions + users(last_login): tulisan independen, tidak ada saldo/stok — aman diulang"),
     ("categories.py", "PATCH /product-categories/{category_id}"): ("claim", "PATCH: klaim product_categories sesudah validasi nama/duplikat, sebelum products.update_many (rename kaskade); mark_failed bila gagal; finish_set"),
     ("special_orders.py", "POST /special-orders/{order_id}/convert-to-so"): ("claim", "klaim special_orders (linked_sales_order_id kosong) sesudah validasi status/SKU, sebelum SO lahir; release bila create_order gagal; finish_set tautan SO"),
-    ("wms.py", "POST /wms/tasks/outbound-from-order/{order_id}"): ("claim", "klaim sales_orders sesudah validasi status, sebelum tugas outbound lahir (cek 'belum ada tugas' + insert tak lagi bisa balapan); release di finally"),
+    ("wms.py", "POST /wms/tasks/outbound-from-order/{order_id}"): ("service", "klaim sales_orders sesudah validasi status, sebelum tugas outbound lahir (cek 'belum ada tugas' + insert tak lagi bisa balapan), dengan niat (G7-T2)", "fulfillment_status.lahirkan_tugas"),
     # ── PREP-B (8 Nov 2026) — pendaftaran awal gedung (opname awal RFID) ──
     ("initial_registration.py", "POST /registration/sessions/{sid}/approve"): ("service", "klaim cycle_count_sessions (status pending_approval) sebelum roll baru dibuat / roll lama dipakai ulang atau dihapus, tag ditautkan & jurnal per produk; langkah idempoten (id roll deterministik, catatan operasi bertahap, jurnal per source_id); gagal → release agar pengulangan melanjutkan; finish_set", "initial_registration_approve.approve"),
     ("initial_registration.py", "POST /registration/sessions/{sid}/reject"): ("service_cas", "find_one_and_update cycle_count_sessions berprasyarat status terbuka & tanpa saga_lock → rejected + pembekuan dilepas; baris draf dibatalkan sesudahnya (update_many idempoten, tanpa saldo)", "initial_registration_service.reject"),
@@ -325,7 +325,9 @@ RE_CLAIM_LINE = re.compile(r"(saga|atomic_claim)\.claim(_terbaca|_tunggu)?\(|\bk
 # kanoniknya (`atomic_claim.release(`) juga sah; dulu hanya `_saga.release(` yang dikenali.
 # FIX-10 — `claimed=True` (`cycle_count_state.transition`) & `_pst.finish_claimed(` (`putaway_state`) = tulisan akhir
 # klaim yang mensyaratkan kunci masih dipegang lalu mencabutnya (setara finish_set).
-RE_FINISH = re.compile(r"finish_set\(|\$unset\"?\s*:\s*\{\s*\"saga_lock\"|so_transition|_transition\(|\b_?saga\.release\(|atomic_claim\.release\(|family_lock\(|claimed=True|_pst\.finish_claimed\(")
+# G7-T2 — `niat.jalankan(` (`services/niat.py`) = pekerjaan di bawah kunci berniat: tuntas → kuncinya lepas, gagal → tertanda
+# gagal beserta sebabnya, mati → diteruskan pelanjutnya (aksi berniat tanpa pelanjut tetap MERAH di `periksa_nasib`).
+RE_FINISH = re.compile(r"finish_set\(|\$unset\"?\s*:\s*\{\s*\"saga_lock\"|so_transition|_transition\(|\b_?saga\.release\(|atomic_claim\.release\(|family_lock\(|claimed=True|_pst\.finish_claimed\(|\b_?niat\.jalankan\(")
 # FIX-3a — `_its.transition(` = `services/inbound_task_state.transition` (CAS: filter id + status asal ∈ daftar-izin).
 # FIX-3b — `_ots.transition(` = `services/outbound_task_state.transition` (CAS daftar-izin tugas ambil keluar).
 # FIX-10 — `_rs.transition(` (`roll_state`: CAS status asal roll + daftar-izin), `ccs.transition(` (`cycle_count_state`),
@@ -553,22 +555,8 @@ PINTU_KUNCI = {"claim": 2, "claim_tunggu": 2, "claim_terbaca": 2, "kunci_baru": 
 TANPA_PELANJUT: dict[str, str] = {
     **{f"store_credit_{a}": "kunci saldo pelanggan yang tertinggal diambil alih pemakai saldo berikutnya (`store_credit_service._warisi`)"
        for a in ("adjust", "adjust_reverse", "issue", "payout", "payout_reversal", "redeem", "redeem_reverse", "repost", "reversal")},
-    **{a: "belum: opname, tutup sisa pesanan, dan retur dikerjakan unit G7-T2" for a in (
-        "cycle_count_complete", "order_close_remaining", "purchase_return_finalize_stock", "purchase_return_goods_back",
-        "purchase_return_partial_goods_back", "purchase_return_reverse", "purchase_return_ship_to_supplier", "return_back_shipment",
-        "return_manifest_cancel", "return_manifest_cost", "return_manifest_cost_retry", "return_manifest_dispatch", "return_manifest_receive",
-        "return_manifest_roll_remove", "return_manifest_rolls", "return_supplier_claim_forward", "sales_return_create_purchase_return",
-        "sales_return_intake_repair", "sales_return_qc2_fate", "sales_return_qc2_lost", "sales_return_quarantine_release",
-        "sales_return_reverse_writeoff", "transfer_ownership")},
+    "sample_decide": "belum: kontrak yang sempat lahir belum tertaut ke contohnya, jadi menunggu orang supaya tidak lahir dua; di luar stok",
     **{a: "belum ditinjau: kunci yang tertinggal menunggu orang di layar Kunci Saga" for a in (
-        # pesanan penjualan dan sample
-        "order_submitted", "outbound_tasks_from_order", "release_reservation", "reservation_expire", "sample_approve_payment", "sample_cut",
-        "sample_decide", "sample_resubmit_payment", "so_approval_decide", "so_approval_evidence", "so_approve", "so_lanjut_harga_normal",
-        "so_lot_approval", "so_request_credit_approval", "so_special_price_request",
-        # gudang
-        "complete", "convert", "initial_registration_approve", "loading_check_complete", "makloon_loading_complete", "putaway_arrival_trip",
-        "putaway_close_remaining", "putaway_confirm_arrival", "putaway_dispatch", "putaway_publish", "putaway_resolve_exception",
-        "transfer_cancel", "transfer_reject", "transfer_status", "verify_complete",
         # katalog dan lainnya
         "apply", "catalog_write", "category_update", "esign_verify", "ganti_kode_produk", "ganti_kode_produk_batal", "generate_variants",
         "grade_varian", "impor_bmm_warna", "lead_convert", "price_impact_apply", "product_mockup", "rnd_catalog_approve",
@@ -777,6 +765,9 @@ def self_test() -> int:
     R2 = {K: ("cas", "alasan yang cukup panjang untuk lolos uji")}
     case("claim + finish_set → hijau", {K: good_claim}, R1, False)
     case("claim tanpa pencabut kunci → MERAH", {K: no_finish}, R1, True)
+    berniat = "async def f():\n    k = await _saga.claim('x', i, 'a', niat={})\n    return await _niat.jalankan('x', k, _kerja)\n"
+    case("claim berniat + niat.jalankan (G7-T2) → hijau", {K: berniat}, R1, False)
+    case("claim berniat tanpa niat.jalankan (G7-T2) → MERAH", {K: berniat.replace("_niat.jalankan('x', k, _kerja)", "_kerja(k)")}, R1, True)
     case("dicatat claim tapi tak memanggil claim() → MERAH", {K: no_claim}, R1, True)
     late_400 = "async def f():\n    await _saga.claim('x', i, 'a')\n    if bad:\n        raise HTTPException(status_code=400, detail='x')\n    await db.x.find_one_and_update({'id': i}, _saga.finish_set({'status': 'b'}))\n"
     early_400 = "async def f():\n    if bad:\n        raise HTTPException(status_code=400, detail='x')\n    await _saga.claim('x', i, 'a')\n    await db.x.find_one_and_update({'id': i}, _saga.finish_set({'status': 'b'}))\n"

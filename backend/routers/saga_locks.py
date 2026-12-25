@@ -275,6 +275,9 @@ async def release_saga_lock(collection: str, doc_id: str, request: Request,
         raise HTTPException(status_code=409, detail=(
             f"Kunci masih aktif (diklaim {lock.get('started_at')}) — tunggu {LOCK_ACTIVE_SECONDS // 60} menit "
             "atau sampai proses tercatat gagal."))
+    from services import niat
+    if sebab := await niat.alasan_jangan_lepas(collection, doc_id):   # G7-T2
+        raise HTTPException(status_code=409, detail=sebab)
     effects = await inspect_effects(collection, doc)
     if effects and not payload.get("acknowledge_effects"):
         raise HTTPException(status_code=409, detail={

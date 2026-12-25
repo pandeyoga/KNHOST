@@ -267,3 +267,40 @@ async def _serahkan(order: Dict[str, Any], n: Dict[str, Any]) -> float:
     async for o in db.sales_orders.find({"id": {"$in": n["lewat"]}}, {"_id": 0}):
         await ops.notify_dilewati(o, pid, n)
     return r["got"]
+
+
+# ── lepas semuanya: pesanannya kembali ke draf ────────────────────────────────────────────────────────
+async def lepas_semua(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    from services import niat
+    kunci = await saga.claim("sales_orders", order["id"], "release_reservation", precondition={"status": order["status"]}, actor=actor["name"],
+                             niat={"perbuatan": new_id("lpr"), "dari": order["status"], "pelaku": niat.pelaku(actor)})
+    return await niat.jalankan("sales_orders", kunci, _tuntaskan_lepas_semua)
+
+
+async def lanjutkan_lepas_semua(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    from services import niat
+    return await niat.teruskan("sales_orders", doc, "release_reservation", _tuntaskan_lepas_semua)
+
+
+async def _tuntaskan_lepas_semua(order: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
+    """G7-T2 — roll lepas lalu pesanannya kembali ke draf, di bawah satu kunci; aman diulang. Dulu server yang mati di antaranya
+    meninggalkan pesanan "dipesan" yang rollnya sudah bebas."""
+    from dependencies import audit
+    from services.roll_service import dilepas_dari, release_order_rolls
+    order_id = order["id"]
+    if order["status"] != "draft":
+        await release_order_rolls(order_id, kunci=n["perbuatan"])   # di level ROLL (KN_15)
+        isi = {"status": "draft", "allocations": [], "backorders": [], "has_backorder": False, "updated_at": now_iso()}
+        isi.update(stage_fields({**order, **isi}))   # F4 — stage/sub_status untuk status baru
+        hasil = await ap.simpan_pesanan({"id": order_id, **saga.milik(order)}, {"$set": isi}, hanya_dari=n["dari"])
+        if not hasil:
+            await saga.tolak_kalah("sales_orders", order_id)
+    else:   # diteruskan: ekor tulisan statusnya yang mungkin belum jalan
+        hasil = dict(order)
+        await ap.rapikan_tahanan(order)
+        await ap.bagikan_ulang(order)
+    if order[saga.LOCK].get("sejak"):   # rollnya mungkin sudah lepas semua tetapi saldonya belum dihitung
+        await dilepas_dari(order_id, n["perbuatan"])
+    await audit(n["pelaku"]["name"], "reservation_released", "sales_order", order_id, {"status": "draft", "note": "Reservasi dilepas manual"})
+    hasil.pop(saga.LOCK, None)
+    return hasil

@@ -184,6 +184,14 @@ def _trip_doc(order: Dict[str, Any], src: Dict[str, Any], res: Dict[str, List[An
             "by": actor_name, "at": now_iso()}
 
 
+async def lanjutkan(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    """G7-T2 — trip tiba dan tutup sisa yang servernya mati di tengah: pintunya dijalankan lagi dengan isian yang tersimpan."""
+    from services import niat as _niat
+    aksi = doc["saga_lock"]["action"]
+    pintu = {"putaway_arrival_trip": confirm_arrival_trip, "putaway_close_remaining": close_remaining}[aksi]
+    return await _niat.teruskan("putaway_orders", doc, aksi, lambda d, n: pintu(d["id"], **n["isian"]))
+
+
 async def confirm_arrival_trip(order_id: str, epcs: Optional[List[str]],
                                source: Optional[Dict[str, Any]] = None,
                                actor: Union[str, Dict[str, Any], None] = None,
@@ -209,7 +217,8 @@ async def confirm_arrival_trip(order_id: str, epcs: Optional[List[str]],
     await _rfz.assert_order_movable(order, "mencatat trip tiba perintah putaway")
     from services import atomic_claim as _saga
     fresh = await _saga.claim("putaway_orders", order_id, "putaway_arrival_trip",
-                              precondition={"status": {"$in": list(pa.ARRIVAL_STATUSES)}}, actor=actor_name)
+                              precondition={"status": {"$in": list(pa.ARRIVAL_STATUSES)}}, actor=actor_name, niat={"isian": {
+                                  "epcs": epcs, "source": source, "actor": actor_name, "scope_ids": scope_ids}})
     trip = None
     try:
         dup = _existing_trip(fresh, key)
@@ -274,7 +283,8 @@ async def close_remaining(order_id: str, action: str, reason: str, scope_ids: Op
     await _rfz.assert_order_movable(order, "menutup sisa perintah putaway")
     from services import atomic_claim as _saga
     fresh = await _saga.claim("putaway_orders", order_id, "putaway_close_remaining",
-                              precondition={"status": {"$in": list(pa.ARRIVAL_STATUSES)}}, actor=actor_name)
+                              precondition={"status": {"$in": list(pa.ARRIVAL_STATUSES)}}, actor=actor_name, niat={"isian": {
+                                  "action": action, "reason": reason, "scope_ids": scope_ids, "actor": actor_name}})
     try:
         await land_matching(fresh, [], actor_name, "adopsi sebelum tutup")   # roll yang sudah pindah diadopsi
         decided = await mark_pending(fresh, action, actor_name, f"Ditutup: {why}")

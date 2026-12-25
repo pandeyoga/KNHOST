@@ -162,3 +162,71 @@ async def test_kartu_setujui_tidak_memutus_opname_yang_baru_dibuka_kembali(klien
     assert r.status_code == 409 and "dibuka kembali" in r.text, r.text[:300]
     assert (await db.cycle_count_sessions.find_one({"id": sid}))["status"] == "open"
     assert (await db.inventory_rolls.find_one({"id": roll["id"]}))["length_remaining"] == 50.0
+
+
+# ─── Opname per roll yang dibuka kembali: hitungan yang salah bisa digantikan ─────────────────────────────────────────
+
+@pytest.fixture
+async def dibuka_lagi(klien, db, h, roll):
+    """Roll 50 m salah diukur 5 m, dikirim, lalu Admin Gudang menekan Hitung ulang."""
+    sid = await _sesi_roll(klien, h["petugas"])
+    await _ok(await _pindai(klien, sid, h["petugas"], roll, 5))
+    await _ok(await klien.post(f"/api/cycle-count/sessions/{sid}/submit", headers=h["petugas"], json={}))
+    await _ok(await klien.post(f"/api/cycle-count/sessions/{sid}/reopen", headers=h["kepala"], json={}))
+    return sid
+
+
+async def _setujui(klien, h, sid):
+    j = f"/api/cycle-count/sessions/{sid}"
+    await _ok(await klien.post(f"{j}/submit", headers=h["petugas"], json={}))
+    return await _ok(await klien.post(f"{j}/approve", headers=h["kepala"], json={"reason": "hasil hitung diperiksa"}))
+
+
+@pytest.mark.parametrize("kepala", [lambda h: h, lambda h: antre(h, 0)])
+async def test_roll_salah_ukur_bisa_dihitung_lagi_sesudah_dibuka_kembali(klien, db, h, roll, dibuka_lagi, kepala):
+    rek = await _ok(await klien.get(f"/api/cycle-count/sessions/{dibuka_lagi}/roll-reconcile", headers=h["petugas"]))
+    assert rek["lines"][0]["hitung_lagi"] is True
+    r = await _ok(await _pindai(klien, dibuka_lagi, kepala(h["petugas"]), roll, 49, BIN2))
+    assert r["duplicate"] is False and r["scan"]["measured_qty"] == 49
+    baris = await _baris(db, dibuka_lagi)
+    assert len(baris) == 1 and (baris[0]["measured_qty"], baris[0]["bin_id"]) == (49, BIN2)
+    rek = await _ok(await klien.get(f"/api/cycle-count/sessions/{dibuka_lagi}/roll-reconcile", headers=h["petugas"]))
+    assert rek["lines"][0]["hitung_lagi"] is False
+    assert (await _ok(await _pindai(klien, dibuka_lagi, h["petugas"], roll, 30)))["duplicate"] is True, "sekali per hitung ulang"
+    await _setujui(klien, h, dibuka_lagi)
+    d = await db.inventory_rolls.find_one({"id": roll["id"]})
+    assert (d["length_remaining"], d["bin_id"]) == (49.0, BIN2)
+
+
+async def test_yang_tidak_dipindai_lagi_memakai_hitungan_lama(klien, db, h, roll, dibuka_lagi):
+    await _setujui(klien, h, dibuka_lagi)
+    assert (await db.inventory_rolls.find_one({"id": roll["id"]}))["length_remaining"] == 5.0
+
+
+@pytest.mark.parametrize("umur,kode", [(3600, 200), (None, 409)])
+async def test_kiriman_lama_sesudah_dibuka_kembali_tidak_menggantikan(klien, db, h, roll, dibuka_lagi, umur, kode):
+    """Dibuat sebelum dibuka kembali = pindai ganda seperti biasa; HP versi lama yang tidak menyebut umurnya diminta menghitung lagi."""
+    r = await _pindai(klien, dibuka_lagi, antre(h["petugas"], umur), roll, 20)
+    assert r.status_code == kode and (kode == 409 or r.json()["duplicate"] is True), r.text
+    assert (await _baris(db, dibuka_lagi))[0]["measured_qty"] == 5.0
+
+
+async def test_yang_pernah_beda_panjang_harus_diukur_lagi(klien, db, h, roll, dibuka_lagi):
+    """Dipindai ulang tanpa ukuran: selisih yang sudah dicatat tidak hilang diam-diam."""
+    r = await _pindai(klien, dibuka_lagi, h["petugas"], roll, None)
+    assert r.status_code == 409 and "5 m" in r.json()["detail"]["message"], r.text
+    assert (await _baris(db, dibuka_lagi))[0]["measured_qty"] == 5.0
+
+
+async def test_sesi_yang_belum_pernah_dikirim_tetap_menolak_pindai_ganda(klien, db, h, roll):
+    sid = await _sesi_roll(klien, h["petugas"])
+    await _ok(await _pindai(klien, sid, h["petugas"], roll, 48))
+    assert (await _ok(await _pindai(klien, sid, h["petugas"], roll, 30)))["duplicate"] is True
+    assert (await _baris(db, sid))[0]["measured_qty"] == 48
+
+
+async def test_roll_yang_stoknya_sudah_mulai_disesuaikan_tidak_diganti(klien, db, h, roll, dibuka_lagi):
+    """Penerapannya terhenti di tengah lalu sesinya dibuka kembali: roll itu dituntaskan memakai hitungan lamanya."""
+    await db.cycle_count_sessions.update_one({"id": dibuka_lagi}, {"$set": {f"roll_count.ops.scan_{roll['id']}": {"token": "cop_x", "status": "pending"}}})
+    assert (await _ok(await _pindai(klien, dibuka_lagi, h["petugas"], roll, 49)))["duplicate"] is True
+    assert (await _baris(db, dibuka_lagi))[0]["measured_qty"] == 5.0

@@ -540,7 +540,7 @@ async def reverse_operation(op_id: str) -> float:
         else:
             n = await _restore_consumed(m, op_id, {"id": m["roll_id"], "op_marks": m["id"]}, {
                 "length_remaining": {"$round": [{"$add": ["$length_remaining", qty]}, 2]},
-                "op_marks": {"$setDifference": ["$op_marks", [m["id"]]]}, "updated_at": now_iso()})
+                "op_marks": {"$filter": {"input": "$op_marks", "as": "t", "cond": {"$ne": ["$$t", m["id"]]}}}, "updated_at": now_iso()})
             if n != 1:
                 qty = 0.0  # penanda sudah dicabut oleh percobaan sebelumnya — restore sudah terjadi
         # restore sudah pasti terjadi tepat sekali → movement pembalik (id deterministik) + tandai reversed
@@ -561,6 +561,18 @@ async def reverse_operation(op_id: str) -> float:
 
 
 # ═══ Selesaikan WO — konsumsi bahan → produksi barang jadi ═══════════════════
+async def lanjutkan_selesai(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    """G7-T2 — hasil produksi yang servernya mati di tengah: bahan yang sempat terambil dikembalikan dulu, lalu dihitung dari awal."""
+    from services import niat as _niat
+
+    async def kerja(wo: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
+        comp = wo.get("completion") or {}
+        if comp.get("op_id") and comp.get("stage") not in ("consumed", "output", "done"):
+            await reverse_operation(comp["op_id"])
+        return await complete_work_order(wo["id"], None, **n["isian"])
+    return await _niat.teruskan("mfg_work_orders", doc, "complete", kerja)
+
+
 async def complete_work_order(wo_id: str, scope: Optional[Dict[str, Any]] = None,
                               actor_name: str = "") -> Dict[str, Any]:
     """GN-06/IX-11 — klaim WO (released, tanpa kunci) → konsumsi CAS (resep beku, bahan layak) →
@@ -598,7 +610,7 @@ async def complete_work_order(wo_id: str, scope: Optional[Dict[str, Any]] = None
                                  f"butuh {need:g} {c.get('unit', '')}, tersedia {avail:g} (roll ditahan QC/dipesan tidak dihitung).")
 
     wo = await atomic_claim.claim("mfg_work_orders", wo_id, "complete", precondition={"status": WO_RELEASED},
-                                  actor=actor_name)
+                                  actor=actor_name, niat={"isian": {"actor_name": actor_name}})
     comp = dict(wo.get("completion") or {})
     try:
         if comp.get("stage") not in ("consumed", "output"):
@@ -633,13 +645,13 @@ async def complete_work_order(wo_id: str, scope: Optional[Dict[str, Any]] = None
 
         roll = await db.inventory_rolls.find_one(
             {"acquired.via": "production_output", "acquired.ref_id": wo_id}, {"_id": 0})
-        if not roll:
-            roll = await roll_service.create_inbound_roll(
-                wo["output_product_id"], warehouse_id, entity_id, planned_qty,
-                acquired_via="production_output", ref_id=wo_id, created_by=actor_name or "System",
-                unit_cost=unit_cost, lot_source="production",
-                lot_source_ref={"type": "work_order", "id": wo_id, "number": wo.get("wo_number", "")},
-                parent_lot_ids=material_lot_ids)
+        # G7-T2 — id tetap: diteruskan sesudah server mati menuntaskan roll yang sama, beserta mutasi dan saldonya
+        roll = await roll_service.create_inbound_roll(
+            wo["output_product_id"], warehouse_id, entity_id, planned_qty, roll_id=(roll or {}).get("id") or f"roll_{wo_id}",
+            acquired_via="production_output", ref_id=wo_id, created_by=actor_name or "System", lot=(roll or {}).get("lot") or "",
+            unit_cost=unit_cost, lot_source="production",
+            lot_source_ref={"type": "work_order", "id": wo_id, "number": wo.get("wo_number", "")},
+            parent_lot_ids=material_lot_ids)
         comp.update({"stage": "output", "roll_id": roll["id"]})
         await db.mfg_work_orders.update_one({"id": wo_id}, {"$set": {"completion": comp}})
 

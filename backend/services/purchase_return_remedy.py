@@ -81,6 +81,31 @@ def _timeline(event: str, title: str, actor: str, note: str) -> Dict[str, Any]:
     return timeline_entry(event, title, actor, note)
 
 
+async def sekali_di_po(po_id: str, kunci: str, ubah: Dict[str, Any], syarat: Dict[str, Any]) -> bool:
+    """G7-T2 — perubahan JUMLAH di PO karena retur, tepat sekali per `kunci` (tercatat di PO pada tulisan yang sama): diulang sesudah
+    server mati tidak menghitung dua kali. → benar bila perubahannya sudah ada, sekarang atau sebelumnya."""
+    res = await pintu_status.tulis(   # bukan perubahan status; lewat pintunya karena isinya diteruskan pemanggil
+        "purchase_orders", {"id": po_id, "retur_tercatat": {"$ne": kunci}, **syarat},
+        {**ubah, "$set": {"updated_at": now_iso()}, "$push": {**ubah.get("$push", {}), "retur_tercatat": kunci}})
+    return bool(res.modified_count or await db.purchase_orders.find_one({"id": po_id, "retur_tercatat": kunci}, {"_id": 1}))
+
+
+async def hutang_po_sekali(po_id: str, kunci: str, nilai: float) -> None:
+    """Nilai retur yang mengurangi (atau, saat dibatalkan, mengembalikan) hutang PO, lalu status bayarnya."""
+    from routers.purchase_orders import recompute_po_payment_status
+    await sekali_di_po(po_id, kunci, {"$inc": {"returned_amount": nilai}}, {})
+    await recompute_po_payment_status(po_id)
+
+
+async def _status_po_asal(ret: Dict[str, Any], po: Dict[str, Any]) -> str:
+    """Status PO sebelum retur ini mengubahnya; dicatat di returnya dulu karena percobaan yang terputus bisa sudah mengubahnya."""
+    asal = (ret.get("remedy") or {}).get("po_status_asal")
+    if asal is None:
+        asal = po.get("status", "")
+        await db.purchase_returns.update_one({"id": ret["id"]}, {"$set": {"remedy.po_status_asal": asal}})
+    return asal
+
+
 async def apply_on_approve(ret: Dict[str, Any], actor: str) -> Dict[str, Any]:
     """Eksekusi pilihan saat retur beli DISETUJUI: AP (potong tagihan) dan efek PO. Idempoten per efek. Jurnalnya
     diposting `purchase_return_service` lewat satu pintu `post_purchase_return` (R0, 15 Nov)."""
@@ -94,10 +119,8 @@ async def apply_on_approve(ret: Dict[str, Any], actor: str) -> Dict[str, Any]:
     out: Dict[str, Any] = {"choice": choice}
     # 1) AP — hanya potong tagihan (AP turun sebesar bruto, satu kali).
     if choice == "bill_cut" and po_id and not ret.get("ap_adjusted"):
-        await db.purchase_returns.update_one({"id": ret["id"], "ap_adjusted": {"$ne": True}}, {"$set": {"ap_adjusted": True}})
-        await db.purchase_orders.update_one({"id": po_id}, {"$inc": {"returned_amount": gross}, "$set": {"updated_at": now_iso()}})
-        from routers.purchase_orders import recompute_po_payment_status
-        await recompute_po_payment_status(po_id)
+        await hutang_po_sekali(po_id, f"{ret['id']}:hutang", gross)
+        await db.purchase_returns.update_one({"id": ret["id"]}, {"$set": {"ap_adjusted": True}})
     elif choice == "replace":
         await db.purchase_returns.update_one({"id": ret["id"]}, {"$set": {"ap_adjusted": False}})
     # 2) Jurnal — R0 (integrasi dengan PK-28, 15 Nov): TIDAK diposting di sini. `purchase_return_service` memposting satu
@@ -109,6 +132,9 @@ async def apply_on_approve(ret: Dict[str, Any], actor: str) -> Dict[str, Any]:
     if po_id and not rem.get("po_applied"):
         out.update(await (_reopen_for_replacement(ret, ln, actor) if choice == "replace"
                           else _close_short_for_bill_cut(ret, ln, actor)))
+    elif po_id:
+        out.update(rem.get("po_result") or {})
+    if po_id:
         await _samakan_permintaan(ret, actor)
     return out
 
@@ -130,17 +156,16 @@ async def _reopen_for_replacement(ret: Dict[str, Any], ln: Dict[str, Any], actor
     from services.goods_receipt_close_service import ensure_remainder_task
     po_id, pid, qty = ret["po_id"], ln["product_id"], ln["qty"]
     po = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0}) or {}
-    prev = po.get("status", "")
+    prev = await _status_po_asal(ret, po)
     if prev in ("cancelled", "rejected"):
         await _mark_applied(ret, {"po_effect": "po_tidak_aktif", "po_prev_status": prev})
         return {"po_effect": "po_tidak_aktif"}
-    res = await db.purchase_orders.update_one(
-        {"id": po_id, "items": {"$elemMatch": {"product_id": pid, "received_qty": {"$gte": qty - EPS}}}},
-        {"$inc": {"items.$.received_qty": -qty, "items.$.replaced_qty": qty},
-         "$set": {"updated_at": now_iso()},
-         "$push": {"timeline": _timeline("reopened", "PO dibuka lagi — ganti barang",
-                                         actor, f"Retur {ret.get('number', '')}: {qty:g} {ln['unit']} diganti supplier")}})
-    if not res.modified_count:
+    if not await sekali_di_po(
+            po_id, f"{ret['id']}:ganti",
+            {"$inc": {"items.$.received_qty": -qty, "items.$.replaced_qty": qty},
+             "$push": {"timeline": _timeline("reopened", "PO dibuka lagi — ganti barang",
+                                             actor, f"Retur {ret.get('number', '')}: {qty:g} {ln['unit']} diganti supplier")}},
+            {"items": {"$elemMatch": {"product_id": pid, "received_qty": {"$gte": qty - EPS}}}}):
         raise ValueError("Qty diterima baris PO lebih kecil dari qty yang diretur — periksa PO sebelum menyetujui.")
     if prev in ("completed", "closed_short", "receiving", "partial", "pending"):
         await pintu_status.tulis("purchase_orders", {"id": po_id, "status": prev}, {"$set": {"status": "partial"}})
@@ -150,21 +175,23 @@ async def _reopen_for_replacement(ret: Dict[str, Any], ln: Dict[str, Any], actor
         # Tugas aktif lama (qty lain masih ditunggu) — harapannya ikut naik sebesar sisa baris PO.
         await db.wms_tasks.update_one({"id": tid, "status": {"$in": ["waiting_goods", "receiving"]}},
                                       {"$set": {"expected_qty": rt.get("remaining"), "updated_at": now_iso()}})
+    baru = bool(rt.get("created"))
+    if tid and not baru and (sejak := (ret.get("saga_lock") or {}).get("sejak")):   # dibuat percobaan yang servernya mati
+        baru = bool(await db.wms_tasks.find_one({"id": tid, "created_at": {"$gte": sejak}}, {"_id": 1}))
     if tid:
         await db.wms_tasks.update_one({"id": tid}, {"$set": {"replacement_for_return": {
-            "id": ret["id"], "number": ret.get("number", ""), "qty": qty, "created": bool(rt.get("created"))}}})
+            "id": ret["id"], "number": ret.get("number", ""), "qty": qty, "created": baru}}})
     eff = {"po_effect": "dibuka_lagi", "po_prev_status": prev, "replacement_task_id": tid,
-           "replacement_task_created": bool(rt.get("created")), "qty": qty}
+           "replacement_task_created": baru, "qty": qty}
     await _mark_applied(ret, eff)
     return eff
 
 
 async def _close_short_for_bill_cut(ret: Dict[str, Any], ln: Dict[str, Any], actor: str) -> Dict[str, Any]:
     po_id, pid, qty = ret["po_id"], ln["product_id"], ln["qty"]
-    await db.purchase_orders.update_one({"id": po_id, "items.product_id": pid},
-                                        {"$inc": {"items.$.returned_qty": qty}, "$set": {"updated_at": now_iso()}})
+    await sekali_di_po(po_id, f"{ret['id']}:potong", {"$inc": {"items.$.returned_qty": qty}}, {"items.product_id": pid})
     po = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0}) or {}
-    prev = po.get("status", "")
+    prev = await _status_po_asal(ret, po)
     eff: Dict[str, Any] = {"po_prev_status": prev, "qty": qty}
     if prev == "completed":
         reason = f"Potong tagihan — retur {ret.get('number', '')}: {(ret.get('remedy') or {}).get('reason', '')}"
@@ -174,7 +201,7 @@ async def _close_short_for_bill_cut(ret: Dict[str, Any], ln: Dict[str, Any], act
                       "short_closed_at": now_iso(), "short_close_source": {"type": "purchase_return", "id": ret["id"],
                                                                            "number": ret.get("number", "")}},
              "$push": {"timeline": _timeline("closed_short", "PO ditutup kurang — potong tagihan", actor, reason)}})
-        if done.modified_count:
+        if done.modified_count or (po.get("short_close_source") or {}).get("id") == ret["id"]:
             eff["po_effect"] = "ditutup_kurang"
             try:
                 from services import po_close_settlement_service as _pcs
@@ -209,6 +236,9 @@ async def undo(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str, Any]:
     rem = ret.get("remedy") or {}
     res = rem.get("po_result") or {}
     po_id = ret.get("po_id") or ""
+    if po_id and rem.get("undone_at"):   # G7-T2 — sudah dibalik sebelum server mati; tinggal permintaannya
+        await _samakan_permintaan(ret, actor)
+        return rem.get("undo_result") or {}
     if not rem.get("po_applied") or not po_id:
         return {}
     ln = _line(ret)
@@ -218,22 +248,22 @@ async def undo(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str, Any]:
         tid = res.get("replacement_task_id")
         if tid and res.get("replacement_task_created"):
             from services import inbound_task_state as _its
-            await _its.transition(tid, "cancel", "cancelled", actor_name=actor, from_status=["waiting_goods"],
+            if await db.wms_tasks.find_one({"id": tid, "status": {"$ne": "cancelled"}}, {"_id": 1}):
+                await _its.transition(tid, "cancel", "cancelled", actor_name=actor, from_status=["waiting_goods"],
                                   set_fields={"cancel_reason": f"Retur {ret.get('number', '')} dikoreksi: {reason}",
                                               "cancelled_by": actor, "cancelled_at": now_iso()},
                                   note=reason, prev_status="waiting_goods")
-        await db.purchase_orders.update_one(
-            {"id": po_id, "items.product_id": ln["product_id"]},
-            {"$inc": {"items.$.received_qty": qty, "items.$.replaced_qty": -qty}, "$set": {"updated_at": now_iso()},
-             "$push": {"timeline": _timeline("reopen_reversed", "Ganti barang dibatalkan", actor, reason)}})
+        await sekali_di_po(
+            po_id, f"{ret['id']}:balik",
+            {"$inc": {"items.$.received_qty": qty, "items.$.replaced_qty": -qty},
+             "$push": {"timeline": _timeline("reopen_reversed", "Ganti barang dibatalkan", actor, reason)}},
+            {"items.product_id": ln["product_id"]})
         prev = res.get("po_prev_status")
         if prev and prev != "partial":
             await pintu_status.tulis("purchase_orders", {"id": po_id, "status": "partial"}, {"$set": {"status": prev}})
         out = {"po_restored": prev, "replacement_task_cancelled": bool(tid and res.get("replacement_task_created"))}
     else:
-        await db.purchase_orders.update_one(
-            {"id": po_id, "items.product_id": ln["product_id"]},
-            {"$inc": {"items.$.returned_qty": -qty}, "$set": {"updated_at": now_iso()}})
+        await sekali_di_po(po_id, f"{ret['id']}:balik", {"$inc": {"items.$.returned_qty": -qty}}, {"items.product_id": ln["product_id"]})
         if res.get("po_effect") == "ditutup_kurang":
             await pintu_status.tulis(
                 "purchase_orders", {"id": po_id, "status": "closed_short", "short_close_source.id": ret["id"]},

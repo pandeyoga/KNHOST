@@ -260,7 +260,8 @@ async def claim_rolls(items: List[Dict[str, Any]], order_id: str, pa_number: str
              "length_reserved": {"$not": {"$gt": 0}}},
             {"$set": {"active_movement": {"type": "putaway", "id": order_id, "number": pa_number,
                                           "claimed_at": now_iso()}}})
-        if res.modified_count != 1:
+        if res.modified_count != 1 and not await db.inventory_rolls.find_one(   # G7-T2 — sudah dipegang PA ini sebelum server mati
+                {"id": it["roll_id"], "active_movement.id": order_id, "status": PA_ELIGIBLE_STATUS}, {"_id": 1}):
             await _release_claims(claimed, order_id)
             raise HTTPException(status_code=409, detail=(
                 f"Roll {it['roll_no']} baru saja diambil proses lain (PA/reservasi/QC). Muat ulang layar."))
@@ -382,6 +383,15 @@ async def _get(order_id: str, scope_ids: List[str]) -> Dict[str, Any]:
     return order
 
 
+async def lanjutkan(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    """G7-T2 — kirim, konfirmasi tiba, dan penyelesaian pengecualian yang servernya mati di tengah: pintunya dijalankan lagi
+    dengan isian yang tersimpan; roll yang sudah berpindah untuk PA ini diadopsi."""
+    from services import niat as _niat
+    aksi = doc["saga_lock"]["action"]
+    pintu = {"putaway_dispatch": dispatch, "putaway_confirm_arrival": confirm_arrival, "putaway_resolve_exception": resolve_exception}[aksi]
+    return await _niat.teruskan("putaway_orders", doc, aksi, lambda d, n: pintu(d["id"], **n["isian"]))
+
+
 async def dispatch(order_id: str, scope_ids: List[str]) -> Dict[str, Any]:
     """WM-04 — roll pindah bucket available → in_transit_transfer (ATP asal turun, owned tetap)."""
     from services.roll_service import rebuild_balance
@@ -391,11 +401,15 @@ async def dispatch(order_id: str, scope_ids: List[str]) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail=f"PA berstatus {order['status']}")
     from services import registration_freeze as _rfz   # PREP-B K-OPN-03 — area beku pendaftaran awal
     await _rfz.assert_order_movable(order, "mengirim perintah putaway")
-    await _saga.claim("putaway_orders", order_id, "putaway_dispatch", precondition={"status": "open"})
+    await _saga.claim("putaway_orders", order_id, "putaway_dispatch", precondition={"status": "open"},
+                      niat={"isian": {"scope_ids": scope_ids}})
     moved: List[Dict[str, Any]] = []
     for it in order["items"]:
         # G3 D4-TAG-01 — identitas diperiksa ulang sebelum efek (tag bisa diganti sesudah PA dibuat)
         roll = await db.inventory_rolls.find_one({"id": it["roll_id"]}, {"_id": 0}) or {}
+        if roll.get("status") == "in_transit_transfer" and (roll.get("active_movement") or {}).get("id") == order_id:
+            moved.append(it)   # G7-T2 — sudah berangkat sebelum server mati
+            continue
         why, tag = await identity_issue(roll)
         bad_identity = bool(why) or (tag or {}).get("epc", "").upper() != (it.get("epc") or "").upper()
         # G3 D4-PA-01 — CAS juga menolak roll yang punya reservasi panjang (potong) live
@@ -420,10 +434,10 @@ async def dispatch(order_id: str, scope_ids: List[str]) -> Dict[str, Any]:
         moved.append(it)
     for pid in {i["product_id"] for i in order["items"]}:
         await rebuild_balance(pid, order["from_warehouse_id"], order["owner_entity_id"])
+    await set_journey([i["roll_id"] for i in order["items"]], "putaway_in_transit")
     # FIX-10 — tulisan akhir CAS status asal + jejak riwayat (tabel `putaway_state`).
     await _pst.finish_claimed(order_id, "open", "dispatch", _saga.finish_set({
         "status": "in_transit", "dispatched_at": now_iso(), "updated_at": now_iso()}))
-    await set_journey([i["roll_id"] for i in order["items"]], "putaway_in_transit")
     return await _get(order_id, scope_ids)
 
 
@@ -532,6 +546,14 @@ async def return_items_to_transit(order: Dict[str, Any], items: List[Dict[str, A
             reason="kembali ke transit asal (Putaway Order)", actor=actor_name, action="putaway_return_transit",
             ref={"type": "putaway_order", "id": order["id"], "no": order.get("pa_number", "")},
             extra_filter={"active_movement.id": order["id"]}, unset=["active_movement"], rebuild=False)
+        if back_n != 1:   # G7-T2 — percobaan yang mati sudah mengembalikannya: tidak dipegang PA ini lagi dan tidak tiba di tujuan
+            back_n = await db.inventory_rolls.count_documents({
+                "id": item["roll_id"], "status": {"$ne": "in_transit_transfer"}, "active_movement.id": {"$ne": order["id"]},
+                "last_pa_landed": {"$ne": order["id"]}, "warehouse_id": order["from_warehouse_id"]})
+            if back_n and not await db.inventory_rolls.find_one(
+                    {"id": item["roll_id"], "status": PA_ELIGIBLE_STATUS, "active_movement": None}, {"_id": 1}):
+                item.update(status="returned_transit", resolved_by=actor_name, resolved_at=now)   # sudah dipakai proses lain: rollnya dibiarkan
+                continue
         if back_n == 1:
             item["status"] = "returned_transit"
             item["resolved_by"], item["resolved_at"] = actor_name, now
@@ -577,7 +599,9 @@ async def confirm_arrival(order_id: str, scanned_epcs: Optional[List[str]],
     # INV-ATOMIC-01 (T-01 Opsi B) — klaim PA sebelum roll/tag/mutasi ditulis.
     from services import atomic_claim as _saga
     fresh = await _saga.claim("putaway_orders", order_id, "putaway_confirm_arrival",
-                              precondition={"status": {"$in": list(ARRIVAL_STATUSES)}}, actor=actor_name)
+                              precondition={"status": {"$in": list(ARRIVAL_STATUSES)}}, actor=actor_name, niat={"isian": {
+                                  "scanned_epcs": scanned_epcs, "scope_ids": scope_ids, "actor_name": actor_name,
+                                  "manual_all": manual_all, "reason": reason, "simulated": simulated}})
     try:
         return await _confirm_arrival_claimed(fresh, order_id, scanned_epcs, scope_ids, actor_name,
                                               manual_all, why, _saga, simulated=simulated)
@@ -634,21 +658,27 @@ async def resolve_exception(order_id: str, roll_ids: List[str], action: str,
     # dokumen dibaca ULANG dari hasil klaim (dulu dibaca sebelum klaim tanpa prasyarat).
     from services import atomic_claim as _saga
     order = await _saga.claim("putaway_orders", order_id, "putaway_resolve_exception", actor=actor_name,
+                              niat={"isian": {"roll_ids": roll_ids, "action": action, "scope_ids": scope_ids,
+                                              "actor_name": actor_name, "reason": reason}},
                               precondition={"status": {"$nin": ["draft", "cancelled"]},
                                             "items": {"$elemMatch": {"status": "exception",
                                                                      "roll_id": {"$in": [i["roll_id"] for i in target]}}}})
     target = [i for i in order["items"] if i["status"] == "exception" and i["roll_id"] in set(roll_ids)]
     now = now_iso()
-    if action == "accept":
-        await _land_items(order, target, actor_name, f"exception accept: {why}")
-        for i in target:
-            if i["status"] == "arrived":
-                i["resolved_by"], i["resolved_at"] = actor_name, now
-                i["arrived_via"] = "exception_accept"
-    else:  # return_transit
-        await return_items_to_transit(order, target, actor_name)
-    upd = await arr.finish_update(order, actor_name)
-    await _pst.finish_claimed(order_id, order["status"], "resolve_exception", _saga.finish_set(upd), actor_name, why)
+    try:
+        if action == "accept":
+            await _land_items(order, target, actor_name, f"exception accept: {why}")
+            for i in target:
+                if i["status"] == "arrived":
+                    i["resolved_by"], i["resolved_at"] = actor_name, now
+                    i["arrived_via"] = "exception_accept"
+        else:  # return_transit
+            await return_items_to_transit(order, target, actor_name)
+        upd = await arr.finish_update(order, actor_name)
+        await _pst.finish_claimed(order_id, order["status"], "resolve_exception", _saga.finish_set(upd), actor_name, why)
+    except Exception as exc:
+        await _saga.mark_failed("putaway_orders", order_id, str(getattr(exc, "detail", exc)))   # bisa diteruskan
+        raise
     out = await _get(order_id, scope_ids)
     await arr.gate_session_hook(out)   # FIX-3a (STM-IN-05) — status akhir → sesi dokumen gate ditutup seperti jalur tiba
     return out

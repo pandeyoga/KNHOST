@@ -160,9 +160,8 @@ async def _adjust(fate: Dict[str, Any], who: str, at: str) -> Dict[str, Any]:
                     f"Koreksi panjang hasil QC retur {fate.get('return_number', '')}: {fate['qty_valued']:g} → {qc:g}",
                     at)
     await _rebuild(roll)
-    fate = await _set(fate["id"], at, **{"steps.adjust": "done"})
     await post_adjust(fate)   # gagal → `adjust_gl_status=failed` (panel Posting Gagal), tidak melempar
-    return await db[COLL].find_one({"id": fate["id"]}, {"_id": 0}) or fate
+    return await _set(fate["id"], at, **{"steps.adjust": "done"})   # G7-T2 — terakhir: mati sebelum ini = langkahnya diulang
 
 
 async def _stok(ret: Dict[str, Any], fate: Dict[str, Any], who: str, at: str) -> Dict[str, Any]:
@@ -185,10 +184,12 @@ async def _stok(ret: Dict[str, Any], fate: Dict[str, Any], who: str, at: str) ->
                                     reason=f"nasib QC retur {fate.get('return_number', '')}: masuk stok grade {grade}",
                                     push={"grade_history": hist} if hist else None):
             raise ValueError(f"Roll {roll.get('roll_no', '')} berubah bersamaan — muat ulang.")
-        await _movement(fate, roll, "quarantine_release", "internal", roll.get("length_remaining"),
-                        f"Nasib QC retur → {'ditahan' if _rh.aktif(roll) else 'tersedia'} (grade {grade})", at)
     elif not (roll.get("status") in ("available", _rh.HOLD_STATUS) and roll.get("return_fate_id") == fate["id"]):
         raise ValueError(PESAN_BUKAN_KARANTINA.format(roll=roll.get("roll_no", ""), status=roll.get("status")))
+    # G7-T2 — juga untuk roll yang sudah lepas sebelum prosesnya mati: mutasi dan saldonya mungkin belum tertulis.
+    await _movement(fate, roll, "quarantine_release", "internal", roll.get("length_remaining"),
+                    f"Nasib QC retur → {'ditahan' if _rh.aktif(roll) else 'tersedia'} (grade {grade})", at)
+    await _rebuild(roll)
     imp = await _rgi.record(ret, roll, fate["sold_grade"], grade, who,
                             tanpa=bool(fate.get("adaptasi"))) if grade != fate["sold_grade"] else None
     fate = await _set(fate["id"], at, impairment_amount=float((imp or {}).get("amount") or 0),
@@ -218,15 +219,17 @@ async def _buang(fate: Dict[str, Any], who: str, at: str) -> Dict[str, Any]:
                                     action="return_qc2_fate_scrap", extra_set=extra,
                                     reason=f"nasib QC retur {fate.get('return_number', '')}: dibuang"):
             raise ValueError(f"Roll {roll.get('roll_no', '')} berubah bersamaan — muat ulang.")
-        await _rch.record(roll, 0.0, "scrap_writeoff", actor=who, ref_type="sales_return", ref_id=fate["return_id"],
-                          ref_number=fate.get("return_number", ""), note="nasib QC retur: dibuang")
-        await _movement(fate, roll, "quarantine_scrap", "internal", roll.get("length_remaining"),
-                        "Nasib QC retur → dibuang (hapus-buku)", at)
     elif not (roll.get("status") == "damaged" and roll.get("return_fate_id") == fate["id"]):
         raise ValueError(PESAN_BUKAN_KARANTINA.format(roll=roll.get("roll_no", ""), status=roll.get("status")))
-    fate = await _set(fate["id"], at, **{"steps.value": "done"})
+    # G7-T2 — juga untuk roll yang sudah dibuang sebelum prosesnya mati: catatan dan jurnalnya mungkin belum tertulis.
+    await _rch.record({**roll, "unit_cost": roll.get("writeoff_unit_cost", roll.get("unit_cost"))}, 0.0, "scrap_writeoff", actor=who,
+                      ref_type="sales_return", ref_id=fate["return_id"], ref_number=fate.get("return_number", ""),
+                      note="nasib QC retur: dibuang", kunci=f"{fate['id']}_buang")
+    await _movement(fate, roll, "quarantine_scrap", "internal", roll.get("length_remaining"),
+                    "Nasib QC retur → dibuang (hapus-buku)", at)
+    await _rebuild(roll)
     await post_writeoff(fate)   # gagal → `writeoff_gl_status=failed` (panel Posting Gagal), tidak melempar
-    return await db[COLL].find_one({"id": fate["id"]}, {"_id": 0}) or fate
+    return await _set(fate["id"], at, **{"steps.value": "done"})
 
 
 async def _potong(ret: Dict[str, Any], fate: Dict[str, Any], actor: Dict[str, Any], at: str) -> Dict[str, Any]:
@@ -247,11 +250,7 @@ async def _potong(ret: Dict[str, Any], fate: Dict[str, Any], actor: Dict[str, An
     await _set(fate["id"], at, **{"steps.split": "started"})
     await db.sales_returns.update_one({"id": ret["id"], "cutloss.id": {"$ne": ctl}}, {"$push": {"cutloss": entry}})
     ret = await db.sales_returns.find_one({"id": ret["id"]}, {"_id": 0}) or ret
-    split = next((c.get("split") or {} for c in ret.get("cutloss") or [] if c.get("id") == ctl), {})
-    if split.get("status") != "done":
-        split = await split_svc.execute(ret, ctl, actor, good_to_stock=True)
-    else:   # pecah sudah tertulis, nilai potongan belum tuntas (percobaan sebelumnya berhenti) → diulang idempoten
-        split = await split_svc.post_split_values(ret, ctl, actor)
+    split = await split_svc.execute(ret, ctl, actor, good_to_stock=True)   # percobaan yang berhenti diteruskan dari rencananya
     pieces = [{k: p.get(k) for k in ("kind", "treatment", "from", "to", "qty", "unit", "grade", "value",
                                      "impairment_amount", "roll_id", "roll_no", "status")} for p in split["pieces"]]
     fate = await _set(fate["id"], at, split={"ctl_id": ctl, "pieces": pieces, "summary": split.get("summary", "")},
@@ -393,7 +392,8 @@ async def apply_fate(return_id: str, roll_id: str, actor: Dict[str, Any], *, ove
                                 detail=PESAN_TERKUNCI.format(roll=no, nasib=FATES.get(fate["fate"], "-")))
     await periksa_periode_dokumen_409(ret.get("entity_id") or "", None, jenis=JENIS)
     await saga.claim("sales_returns", return_id, "sales_return_qc2_fate", precondition={"status": ret["status"]},
-                     actor=who)
+                     actor=who, niat={"roll_id": roll_id, "override": override,   # G7-T2 — mati di tengah diteruskan
+                                      "pelaku": {k: actor.get(k) for k in ("id", "name", "email", "role")}})
     try:
         fate = await _start(ret, roll_id, stock, line, decision, who, actor.get("id", ""), at)
         if fate.get("status") == "done":   # penerap lain selesai lebih dulu (di sela PERIKSA dan klaim)
@@ -411,3 +411,16 @@ async def apply_fate(return_id: str, roll_id: str, actor: Dict[str, Any], *, ove
         await saga.release("sales_returns", return_id)
         await qflow.refresh_goods_stage(return_id)
     return fate
+
+
+async def lanjutkan(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    """G7-T2 — nasib yang servernya mati di tengah: langkahnya tersimpan di dokumen nasibnya, jadi pintunya dijalankan lagi."""
+    from services import niat as _niat
+
+    async def kerja(ret: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
+        fate = await db[COLL].find_one({"id": fate_id(ret["id"], n["roll_id"])}, {"_id": 0})
+        if (fate or {}).get("status") == "done":   # tinggal kuncinya
+            await qflow.refresh_goods_stage(ret["id"])
+            return fate
+        return await apply_fate(ret["id"], n["roll_id"], n["pelaku"], override=n["override"])
+    return await _niat.teruskan("sales_returns", doc, "sales_return_qc2_fate", kerja)

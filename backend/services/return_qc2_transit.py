@@ -188,6 +188,20 @@ async def post_loss(transit: Dict[str, Any], *, raise_on_fail: bool = False) -> 
                                  raise_on_fail=raise_on_fail)
 
 
+async def lanjutkan_hilang(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Any:
+    """G7-T2 — "Tandai hilang" yang servernya mati di tengah: barisnya sudah hilang → tinggal jurnal dan tahap barangnya."""
+    from services import niat as _niat
+
+    async def kerja(ret: Dict[str, Any], n: Dict[str, Any]) -> Any:
+        row = await db[COLL].find_one({"return_id": ret["id"], "status": "lost",
+                                       "$or": [{"roll_id": n["roll_id"]}, {"roll_no": n["roll_id"]}]}, {"_id": 0})
+        if not row:
+            return await mark_lost(ret["id"], n["roll_id"], n["alasan"], n["pelaku"])
+        await post_loss(row)
+        return await qflow.refresh_goods_stage(ret["id"])
+    return await _niat.teruskan("sales_returns", doc, "sales_return_qc2_lost", kerja)
+
+
 async def mark_lost(return_id: str, roll_id: str, reason: str, actor: Dict[str, Any], *,
                     sekarang: Optional[str] = None) -> Dict[str, Any]:
     """Roll yang tidak pernah tiba sesudah nota kredit → nilai dalam perjalanannya dihapus ke beban (lihat docstring
@@ -207,7 +221,8 @@ async def mark_lost(return_id: str, roll_id: str, reason: str, actor: Dict[str, 
     await _transit_hilang(ret, roll_id)
     await periksa_periode_dokumen_409(ret.get("entity_id") or "", None, jenis=JENIS_HILANG)
     await saga.claim("sales_returns", return_id, "sales_return_qc2_lost", precondition={"status": ret["status"]},
-                     actor=who)
+                     actor=who, niat={"roll_id": roll_id, "alasan": alasan,   # G7-T2 — mati di tengah diteruskan
+                                      "pelaku": {k: actor.get(k) for k in ("id", "name", "email", "role")}})
     try:
         cur = await db.sales_returns.find_one({"id": return_id}, {"_id": 0}) or ret
         tr, lokasi = await _transit_hilang(cur, roll_id)   # dibaca ulang di bawah klaim
