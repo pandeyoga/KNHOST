@@ -153,7 +153,6 @@ async def test_G6C2_tukar_bertahap_tidak_terlupa(klien, h_sales, kepala_admin, d
     """Finance memutus Tukar satu roll dulu, pengganti dibuat, lalu roll kedua: antrean muncul lagi dan server menerimanya.
     Pengganti pertama dibatalkan → hanya rollnya yang kembali menunggu; pengganti kedua tidak hilang dari retur."""
     from pembantu_rqc_klaim import so_pemasok
-    from services import return_replacement_service as rpl
     await so_pemasok(db, dunia, [("T1", 30.0), ("T2", 40.0)])
     from services.roll_service import rebuild_balance
     t1, t2 = dunia["rolls"]["T1"], dunia["rolls"]["T2"]
@@ -179,8 +178,8 @@ async def test_G6C2_tukar_bertahap_tidak_terlupa(klien, h_sales, kepala_admin, d
     r = await klien.post(f"/api/sales-returns/{rid}/replacement-order", headers=kepala_admin,
                          json={"items": [{"product_id": dunia["produk"], "qty_yard": 1}]})
     assert r.status_code in (400, 409), r.text                                  # tidak ada yang menunggu lagi
-    so1 = await db.sales_orders.find_one({"id": pesanan[0]["id"]}, {"_id": 0})
-    await rpl.on_replacement_cancelled(so1, {"name": "uji"})
+    r = await klien.post(f"/api/sales-orders/{pesanan[0]['id']}/cancel", headers=kepala_admin, json={"reason": "toko tidak jadi menukar"})
+    assert r.status_code == 200, r.text
     doc = await db.sales_returns.find_one({"id": rid}, {"_id": 0})
     assert (doc["replaced_roll_ids"], doc["exchange_pending"]) == ([t2["id"]], True), doc
     assert doc["replacement_order_id"] == pesanan[1]["id"]

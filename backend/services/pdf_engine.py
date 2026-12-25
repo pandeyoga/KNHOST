@@ -374,7 +374,7 @@ DOC_STATUS_LABEL = {
     # tercetak mentah ("tahap: refund_settled").
     "partially_shipped": "Dikirim sebagian", "receiving": "Sedang diterima",
     "reserved": "Dipesan", "submitted": "Diajukan", "refund_settled": "Selesai · pengembalian dana",
-    "credit_settled": "Selesai · store credit", "nego_settled": "Selesai · nego",
+    "credit_settled": "Selesai · saldo pelanggan", "nego_settled": "Selesai · nego",
     "settled": "Selesai · per roll (campuran)",
     # G5-14 — status umum master/roll/pekerjaan yang ikut dilabeli Pusat Export (dulu "Active", "Ready").
     "active": "Aktif", "inactive": "Nonaktif", "archived": "Diarsipkan", "failed": "Gagal", "released": "Dilepas",

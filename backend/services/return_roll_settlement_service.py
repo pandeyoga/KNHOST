@@ -22,10 +22,11 @@ from services import gl_service
 from services import return_qc2_flow as qflow   # RQC-T4 — cabang retur pemeriksaan dua tahap (`flow="qc2"`)
 from services import return_state as st
 from services.doc_events import catat_dibuat
+from services.kunci_uang_retur import klaim_uang, terputus, uang_retur_terkunci
 
 OUTCOMES: Dict[str, Dict[str, Any]] = {
     "refund": {"label": "Pengembalian Dana", "group": "refund", "family": "refund", "stock": True},
-    "store_credit": {"label": "Store Credit", "group": "store_credit", "family": "credit", "stock": True},
+    "store_credit": {"label": "Saldo pelanggan", "group": "store_credit", "family": "credit", "stock": True},
     "exchange": {"label": "Tukar Barang", "group": "exchange", "family": "credit", "stock": True},
     "cutloss": {"label": "Cutloss", "group": "nego", "family": "nego", "stock": False},
     "discount": {"label": "Diskon", "group": "nego", "family": "nego", "stock": False},
@@ -34,6 +35,9 @@ OUTCOMES: Dict[str, Dict[str, Any]] = {
 FAMILY_STATE = {"refund": st.REFUND_SETTLED, "credit": st.CREDIT_SETTLED, "nego": st.NEGO_SETTLED}
 FAMILY_OUTCOME = {"refund": st.OUTCOME_REFUND, "credit": st.OUTCOME_STORE_CREDIT, "nego": st.OUTCOME_NEGO}
 # Urutan pemotongan sisa tagihan SO asal (LN-091): saldo tukar barang dipertahankan paling akhir.
+#: G6-C — aksi klaim dokumen retur (nama yang tampil di Kunci Saga); "Lengkapi" meneruskan tinggalan keduanya
+SELESAIKAN, LENGKAPI, BALIK = "sales_return_roll_settle", "sales_return_roll_settle_complete", "sales_return_roll_reverse"
+LENGKAPI_DARI = (SELESAIKAN, LENGKAPI)
 BILL_ORDER = ("nego", "refund", "store_credit", "exchange")
 OPEN_STATUSES = ("inspected", "approved")
 
@@ -119,6 +123,88 @@ async def _net_price(order: Dict[str, Any], pid: str) -> float:
     return await _net_unit_price(await effective_order(order) if order else order, pid)
 
 
+async def _bagi_uang(ret: Dict[str, Any], order: Dict[str, Any], group_net: Dict[str, float], net: float, ppn: float,
+                     gross: float, payout: str, refund_account_code: str, *, terpotong: Optional[float] = None,
+                     ongkir_tetap: Optional[Dict[str, Any]] = None, lebih_ke_saldo: bool = False) -> Dict[str, Any]:
+    """Pembagian SATU nota: potong sisa tagihan SO asal → tunai / saldo menurut hasil tiap roll (− ongkir pelanggan qc2).
+    Dipakai rencana baru (`plan_event`) dan penilaian ulang rencana yang basi (`_nilai_ulang`):
+    `terpotong` = tagihan yang sudah dipotong nota ini (nominalnya tetap); `ongkir_tetap` = potongan ongkir yang sudah
+    dicatat; `lebih_ke_saldo` = kompensasi "kurangi tagihan" yang tidak lagi muat menjadi saldo pelanggan."""
+    eid = ret.get("entity_id", "")
+    frac = (ppn / net) if net > 0 else 0.0
+    group_gross: Dict[str, float] = {}
+    for g in BILL_ORDER:
+        group_gross[g] = round(group_net[g] * (1 + frac), 2)
+    resid = round(gross - sum(group_gross.values()), 2)
+    if resid and gross > 0:   # selisih pembulatan PPN ke kelompok terbesar
+        top = max(group_gross, key=group_gross.get)
+        group_gross[top] = round(group_gross[top] + resid, 2)
+
+    from services.customer_service import _order_grand_total   # PK-32 — nilai tagihan (+ tagihan tambahan)
+    open_amt = round(_order_grand_total(order) - sum(float(p.get("amount") or 0) for p in order.get("payments") or []), 2)
+    from services.return_policy_service import return_assumptions
+    bill_first = terpotong is not None or bool((await return_assumptions(eid)).get("bill_first", True))
+    cap = (max(open_amt, 0.0) if terpotong is None else round(terpotong, 2)) if order else 0.0
+    bill: Dict[str, float] = {}
+    for g in BILL_ORDER:
+        eligible = (g == "nego" and payout == "") or bill_first
+        take = round(min(group_gross[g], cap), 2) if eligible and group_gross[g] > 0 else 0.0
+        bill[g], cap = take, round(cap - take, 2)
+    rest = {g: round(group_gross[g] - bill[g], 2) for g in BILL_ORDER}
+    nego_dest = {"": "store_credit" if lebih_ke_saldo else "ar", "refund": "cash", "store_credit": "store_credit"}[payout]
+    cash = rest["refund"] + (rest["nego"] if nego_dest == "cash" else 0.0)
+    saldo = rest["store_credit"] + rest["exchange"] + (rest["nego"] if nego_dest == "store_credit" else 0.0)
+    ar_rest = rest["nego"] if nego_dest == "ar" else 0.0
+    bill_total = round(sum(bill.values()), 2)
+    q6: Dict[str, Any] = {}
+    if qflow.is_qc2(ret):   # RQC-T6 — ongkir tanggungan pelanggan dipotong: tunai → saldo → potong piutang (RQ-3d)
+        from services import return_qc2_ongkir as _ong
+        cash, saldo, bill_total, q6 = await _ong.plan_deduction(ret, cash, saldo, bill_total, tetap=ongkir_tetap)
+        rest["exchange"] = min(rest["exchange"], round(saldo, 2))
+    problem = ""
+    if ar_rest > 0.01:
+        problem = (f"Sisa tagihan {ret.get('order_number') or 'SO asal'} hanya {rupiah(max(open_amt, 0))} — kompensasi "
+                   f"cutloss/diskon {rupiah(group_gross['nego'])} melebihinya. Pilih 'Jadi saldo' atau 'Refund tunai'.")
+    # Kas & Bank 1 — kode pemilih refund (jenis kas) disimpan di rencana; akun jurnal = `cash_ledger.akun_refund` saat
+    # posting (`_settlement_credits`, rekening penerima diisi `execute`). Pratinjau di sini belum tahu rekeningnya.
+    from services import cash_ledger as _cl
+    cash_acc = (await _cl.akun_refund(eid, "", refund_account_code))["kode_pilihan"]
+    split = [x for x in (
+        {"kind": "source_bill", "label": f"Potong sisa tagihan {ret.get('order_number') or 'SO asal'}", "amount": bill_total},
+        {"kind": "cash", "label": "Refund tunai ke pelanggan", "amount": round(cash, 2)},
+        {"kind": "store_credit", "label": "Jadi saldo pelanggan" + (" (termasuk saldo tukar barang)" if rest["exchange"] > 0 else ""),
+         "amount": round(saldo, 2)},
+    ) if x["amount"] > 0] + q6.pop("_split", [])   # RQC-T6 — "Dipotong ongkir retur (ditanggung pelanggan)"
+    credits = [(gl_service.ACC_PIUTANG, bill_total + ar_rest, "Pengurang piutang"),
+               (cash_acc, cash, "Refund tunai"),
+               (gl_service.ACC_STORE_CREDIT, saldo, "Saldo pelanggan")] + q6.pop("_credits", [])
+    return {"split": split, "credits": credits, "problem": problem,
+            "refund_account_code": cash_acc if cash > 0 else "", "bill_total": bill_total, "cash_total": round(cash, 2),
+            "saldo_total": round(saldo, 2), "ar_rest": round(ar_rest, 2), "exchange_credit": rest["exchange"],
+            "source_open": max(open_amt, 0.0), **q6}
+
+
+async def _jurnal_pratinjau(ret: Dict[str, Any], lines: List[Dict[str, Any]], net: float, ppn: float, cogs: float,
+                            credits: List[Any]) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """→ (baris jurnal untuk dibaca orang, pembagian HPP perkiraan)."""
+    eid, qc2 = ret.get("entity_id", ""), qflow.is_qc2(ret)
+    hpp: Dict[str, Any] = {"cogs": cogs}
+    if qc2:   # RQC-T4 — perkiraan pratinjau: roll di karantina retur → persediaan, belum di gudang KN → transit
+        from services.return_qc2_stock import estimate_split
+        hpp = await estimate_split(ret, lines, cogs)
+    raw = gl_service.sales_return_settlement_lines(net=net, ppn=ppn, credits=credits,
+                                                   label="(nomor Nota Kredit saat terbit)", **hpp)
+    from services import gl_mapping_service as _glm
+    journal = await _glm.remap_lines(raw, eid, "sales_return")
+    names = await gl_service._account_names([ln["account_code"] for ln in journal])
+    cost_codes = {await gl_service.account_for("persediaan.persediaan", eid), await gl_service.account_for("persediaan.hpp", eid)}
+    cost_codes |= {hpp["transit_account"]} if qc2 else set()   # RQC-T4 — baris transit = baris biaya
+    for ln in journal:
+        ln["account_name"] = names.get(ln["account_code"], "")
+        ln["cost"] = ln["account_code"] in cost_codes
+    return journal, hpp
+
+
 async def plan_event(ret: Dict[str, Any], decisions: List[Dict[str, Any]], payout: str = "",
                      refund_account_code: str = "") -> Dict[str, Any]:
     """Hitung satu penyelesaian TANPA menulis apa pun: baris per roll, Nota Kredit, pembagian, jurnal."""
@@ -180,7 +266,6 @@ async def plan_event(ret: Dict[str, Any], decisions: List[Dict[str, Any]], payou
 
     fig = await rs._cn_figures(ret, [x[2] for x in eff], post_stock=False) if eff else \
         {"order": order, "lines": [], "net": 0.0, "ppn": 0.0, "gross": 0.0, "ppn_rate": float(order.get("ppn_rate") or 0)}
-    eid = ret.get("entity_id", "")
     group_net: Dict[str, float] = {g: 0.0 for g in BILL_ORDER}
     lines, cogs, sources = [], 0.0, []
     costs: Dict[str, Tuple[float, float]] = {}   # RQC-T4 — biaya nota per roll (qc2: nilai roll sejak nota kredit)
@@ -197,68 +282,9 @@ async def plan_event(ret: Dict[str, Any], decisions: List[Dict[str, Any]], payou
         lines.append({**ln, "roll_id": row["roll_id"], "roll_no": row["roll_no"], "outcome": oc,
                       "outcome_label": OUTCOMES[oc]["label"], "cogs": c})
     net, ppn, gross = fig["net"], fig["ppn"], fig["gross"]
-    frac = (ppn / net) if net > 0 else 0.0
-    group_gross: Dict[str, float] = {}
-    for g in BILL_ORDER:
-        group_gross[g] = round(group_net[g] * (1 + frac), 2)
-    resid = round(gross - sum(group_gross.values()), 2)
-    if resid and gross > 0:   # selisih pembulatan PPN ke kelompok terbesar
-        top = max(group_gross, key=group_gross.get)
-        group_gross[top] = round(group_gross[top] + resid, 2)
-
-    from services.customer_service import _order_grand_total   # PK-32 — nilai tagihan (+ tagihan tambahan)
-    open_amt = round(_order_grand_total(order) - sum(float(p.get("amount") or 0) for p in order.get("payments") or []), 2)
-    from services.return_policy_service import return_assumptions
-    bill_first = bool((await return_assumptions(eid)).get("bill_first", True))
-    cap = max(open_amt, 0.0) if order else 0.0
-    bill: Dict[str, float] = {}
-    for g in BILL_ORDER:
-        eligible = (g == "nego" and payout == "") or bill_first
-        take = round(min(group_gross[g], cap), 2) if eligible and group_gross[g] > 0 else 0.0
-        bill[g], cap = take, round(cap - take, 2)
-    rest = {g: round(group_gross[g] - bill[g], 2) for g in BILL_ORDER}
-    nego_dest = {"": "ar", "refund": "cash", "store_credit": "store_credit"}[payout]
-    cash = rest["refund"] + (rest["nego"] if nego_dest == "cash" else 0.0)
-    saldo = rest["store_credit"] + rest["exchange"] + (rest["nego"] if nego_dest == "store_credit" else 0.0)
-    ar_rest = rest["nego"] if nego_dest == "ar" else 0.0
-    bill_total = round(sum(bill.values()), 2)
-    q6: Dict[str, Any] = {}
-    if qflow.is_qc2(ret):   # RQC-T6 — ongkir tanggungan pelanggan dipotong: tunai → saldo → potong piutang (RQ-3d)
-        from services import return_qc2_ongkir as _ong
-        cash, saldo, bill_total, q6 = await _ong.plan_deduction(ret, cash, saldo, bill_total)
-        rest["exchange"] = min(rest["exchange"], round(saldo, 2))
-    problem = ""
-    if ar_rest > 0.01:
-        problem = (f"Sisa tagihan {ret.get('order_number') or 'SO asal'} hanya {rupiah(max(open_amt, 0))} — kompensasi "
-                   f"cutloss/diskon {rupiah(group_gross['nego'])} melebihinya. Pilih 'Jadi saldo' atau 'Refund tunai'.")
-    # Kas & Bank 1 — kode pemilih refund (jenis kas) disimpan di rencana; akun jurnal = `cash_ledger.akun_refund` saat
-    # posting (`_settlement_credits`, rekening penerima diisi `execute`). Pratinjau di sini belum tahu rekeningnya.
-    from services import cash_ledger as _cl
-    cash_acc = (await _cl.akun_refund(eid, "", refund_account_code))["kode_pilihan"]
-    split = [x for x in (
-        {"kind": "source_bill", "label": f"Potong sisa tagihan {ret.get('order_number') or 'SO asal'}", "amount": bill_total},
-        {"kind": "cash", "label": "Refund tunai ke pelanggan", "amount": round(cash, 2)},
-        {"kind": "store_credit", "label": "Jadi saldo pelanggan" + (" (termasuk saldo tukar barang)" if rest["exchange"] > 0 else ""),
-         "amount": round(saldo, 2)},
-    ) if x["amount"] > 0] + q6.pop("_split", [])   # RQC-T6 — "Dipotong ongkir retur (ditanggung pelanggan)"
-    credits = [(gl_service.ACC_PIUTANG, bill_total + ar_rest, "Pengurang piutang"),
-               (cash_acc, cash, "Refund tunai"),
-               (gl_service.ACC_STORE_CREDIT, saldo, "Saldo kredit pelanggan (store credit)")] + q6.pop("_credits", [])
     qc2 = qflow.is_qc2(ret)
-    hpp: Dict[str, Any] = {"cogs": cogs}
-    if qc2:   # RQC-T4 — perkiraan pratinjau: roll di karantina retur → persediaan, belum di gudang KN → transit
-        from services.return_qc2_stock import estimate_split
-        hpp = await estimate_split(ret, lines, cogs)
-    raw = gl_service.sales_return_settlement_lines(net=net, ppn=ppn, credits=credits,
-                                                   label="(nomor Nota Kredit saat terbit)", **hpp)
-    from services import gl_mapping_service as _glm
-    journal = await _glm.remap_lines(raw, eid, "sales_return")
-    names = await gl_service._account_names([ln["account_code"] for ln in journal])
-    cost_codes = {await gl_service.account_for("persediaan.persediaan", eid), await gl_service.account_for("persediaan.hpp", eid)}
-    cost_codes |= {hpp["transit_account"]} if qc2 else set()   # RQC-T4 — baris transit = baris biaya
-    for ln in journal:
-        ln["account_name"] = names.get(ln["account_code"], "")
-        ln["cost"] = ln["account_code"] in cost_codes
+    uang = await _bagi_uang(ret, order, group_net, net, ppn, gross, payout, refund_account_code)
+    journal, hpp = await _jurnal_pratinjau(ret, lines, net, ppn, cogs, uang.pop("credits"))
     per_roll = []
     by_roll_line = {ln["roll_id"]: ln for ln in lines}
     for row, oc in chosen:
@@ -284,13 +310,10 @@ async def plan_event(ret: Dict[str, Any], decisions: List[Dict[str, Any]], payou
         q2 = {"cogs_stock": hpp["cogs"], "cogs_transit": hpp["cogs_transit"], "basis": BASIS_QC2}
     return {"rolls": per_roll, "lines": lines, "net_amount": net, "ppn_amount": ppn, "gross_amount": gross,
             "ppn_rate": fig.get("ppn_rate", 0.0), "cogs_amount": round(cogs, 2), "cogs_source": rs.cogs_source_of(sources),
-            "split": split, "journal": journal,
-            "problem": problem, "payout": payout, "refund_account_code": cash_acc if cash > 0 else "",
-            "bill_total": bill_total, "cash_total": round(cash, 2), "saldo_total": round(saldo, 2), "ar_rest": round(ar_rest, 2),
-            "exchange_credit": rest["exchange"], "order_number": ret.get("order_number", ""), "source_open": max(open_amt, 0.0),
+            "journal": journal, "payout": payout, "order_number": ret.get("order_number", ""),
             "source_bill_checked": True, "post_stock": any(r["qty_stock"] > 0 for r in per_roll),
             "basis": "Harga transaksi neto efektif SO asal × qty aktual QC (stok) · qty cacat (cutloss) · nominal Finance (diskon)",
-            **q2, **q6}   # RQC-T4 · RQC-T6 (`ongkir_potong`, `ongkir_sisa`, `ongkir_entries`)
+            **q2, **uang}   # RQC-T4 · RQC-T6 (`ongkir_potong`, `ongkir_sisa`, `ongkir_entries`)
 
 
 def _final_status(ret: Dict[str, Any], outcomes: Dict[str, Dict[str, Any]]) -> Tuple[Optional[str], str]:
@@ -307,6 +330,7 @@ def _final_status(ret: Dict[str, Any], outcomes: Dict[str, Dict[str, Any]]) -> T
     return st.SETTLED_MIXED, "mixed"
 
 
+@uang_retur_terkunci
 async def execute(return_id: str, decisions: List[Dict[str, Any]], actor: Dict[str, Any], *, payout: str = "",
                   refund_account_code: str = "", decision_note: str = "", notes: str = "",
                   attachment_ids: Optional[List[str]] = None, refund_account_id: str = "") -> Dict[str, Any]:
@@ -331,27 +355,37 @@ async def execute(return_id: str, decisions: List[Dict[str, Any]], actor: Dict[s
             ret.get("entity_id", ""), refund_account_id,
             _cl.cash_type_for(plan["refund_account_code"])))["account_id"]
     seq = int(ret.get("settlement_seq") or 0) + 1
-    await saga.claim("sales_returns", return_id, "sales_return_roll_settle",
-                     precondition={"status": ret["status"], "settlement_seq": ret.get("settlement_seq")},
-                     actor=actor.get("name", ""))
     event = {"id": new_id("rst"), "seq": seq, "status": "posting", "at": now_iso(), "by": actor.get("name", ""),
              "by_role": actor.get("role", ""), "decision_note": (decision_note or "").strip(), "notes": notes or "",
-             "attachment_ids": list(attachment_ids or []), "payout": payout, "plan": plan, "restocked": []}
+             "attachment_ids": list(attachment_ids or []), "payout": payout, "plan": plan, "restocked": [],
+             # G6-C — pilihan orangnya tetap diingat walau rencana ini belum mengeluarkan tunai (`_nilai_ulang`)
+             "refund_pilihan": {"account_id": refund_account_id or "", "code": refund_account_code or ""}}
+    # Niatnya = penyelesaian ini; rencananya tersimpan di `settlements`. Klaim tinggalan proses mati boleh diganti di sini:
+    # tidak ada baris `posting` (diperiksa di atas), jadi uangnya belum disentuh atau sudah tuntas.
+    await klaim_uang(return_id, SELESAIKAN, niat={"settlement_id": event["id"]}, actor=actor.get("name", ""),
+                     penerus_dari=LENGKAPI_DARI,
+                     precondition={"status": ret["status"], "settlement_seq": ret.get("settlement_seq")})
     await db.sales_returns.update_one({"id": return_id}, {"$push": {"settlements": event},
                                                          "$set": {"settlement_seq": seq, "updated_at": now_iso()}})
     try:
         return await _apply(return_id, event["id"], actor)
     except Exception as exc:   # noqa: BLE001 — kunci dibiarkan (terlihat di Kunci Saga), penyelesaian bisa dilengkapi
-        await saga.mark_failed("sales_returns", return_id, str(exc))
+        await saga.mark_failed("sales_returns", return_id, str(getattr(exc, "detail", "") or exc))
         raise
 
 
-async def complete(return_id: str, settlement_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
-    """Lengkapi penyelesaian yang terhenti di tengah (efek idempoten: stok, Nota Kredit, tagihan, jurnal, kas, saldo)."""
+@uang_retur_terkunci
+async def complete(return_id: str, settlement_id: str, actor: Dict[str, Any], *,
+                   refund_account_id: str = "") -> Dict[str, Any]:
+    """Lengkapi penyelesaian yang terhenti di tengah (efek idempoten: stok, Nota Kredit, tagihan, jurnal, kas, saldo).
+    Bagian yang belum tertulis dinilai ulang dulu terhadap sisa tagihan SEKARANG (`_nilai_ulang`); tunai yang baru muncul
+    di situ keluar dari `refund_account_id` atau rekening yang dulu dipilih."""
     ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
     ev = next((e for e in (ret or {}).get("settlements") or [] if e["id"] == settlement_id), None)
     if not ev:
         raise RollSettlementError("Penyelesaian tidak ditemukan")
+    if ev.get("status") == "done" and terputus(ret, LENGKAPI_DARI):   # mati di pekerjaan akhirnya
+        await _penutup(return_id, settlement_id, actor)
     if ev.get("status") == "done" and qflow.is_qc2(ret) and ev.get("credit_note_id"):
         # RQC-T4 — retur qc2: "Lengkapi" juga menuntaskan jurnal nota kredit yang gagal (02 §1 ULANG; idempoten)
         from services import credit_note_service as _cns
@@ -360,9 +394,165 @@ async def complete(return_id: str, settlement_id: str, actor: Dict[str, Any]) ->
     if ev.get("status") == "done":
         return ret
     from services import atomic_claim as saga
-    await saga.release("sales_returns", return_id)
-    await saga.claim("sales_returns", return_id, "sales_return_roll_settle_complete", actor=actor.get("name", ""))
-    return await _apply(return_id, settlement_id, actor)
+    await klaim_uang(return_id, LENGKAPI, niat={"settlement_id": settlement_id}, actor=actor.get("name", ""),
+                     penerus_dari=LENGKAPI_DARI)
+    try:
+        await _nilai_ulang(return_id, settlement_id, actor, refund_account_id=refund_account_id)
+        return await _apply(return_id, settlement_id, actor, diteruskan=True)
+    except Exception as exc:   # noqa: BLE001 — sama dengan `execute`: tetap terlihat di Kunci Saga dan bisa dilengkapi lagi
+        await saga.mark_failed("sales_returns", return_id, str(getattr(exc, "detail", "") or exc))
+        raise
+
+
+async def lanjutkan(doc: Dict[str, Any], aktor: Dict[str, Any]) -> Dict[str, Any]:
+    """Pelanjut `niat.PELANJUT_KUNCI`: penyelesaian yang servernya mati di tengah dituntaskan sama dengan "Lengkapi"
+    (rencananya dinilai ulang). Bila rekening tunainya harus dipilih orang, penyelesaiannya menunggu tombol Lengkapi."""
+    return await _lanjutkan(doc["id"], aktor)
+
+
+@uang_retur_terkunci
+async def _lanjutkan(return_id: str, aktor: Dict[str, Any]) -> Dict[str, Any]:
+    from services import atomic_claim as saga
+    ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0}) or {}
+    kunci = ret.get(saga.LOCK) or {}
+    if not terputus(ret, LENGKAPI_DARI):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=409, detail="Proses ini masih berjalan atau sudah tuntas. Muat ulang sebentar lagi.")
+    sid = (kunci.get("niat") or {}).get("settlement_id") or ""
+    if any(e["id"] == sid for e in ret.get("settlements") or []):
+        return await complete(return_id, sid, aktor)
+    await saga.release("sales_returns", return_id, kunci.get("token") or "")   # mati sebelum ada yang ditulis
+    return await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
+
+
+async def _penutup(return_id: str, settlement_id: str, actor: Dict[str, Any]) -> None:
+    """Pekerjaan sesudah uangnya tuntas: SPK QC yang tidak perlu ditutup, tahap barang dihitung ulang, lalu kuncinya
+    dilepas (terakhir, supaya yang mati di sini masih diteruskan). Aman diulang."""
+    from services import atomic_claim as saga
+    ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0}) or {}
+    ev = next((e for e in ret.get("settlements") or [] if e["id"] == settlement_id), {})
+    try:
+        if ev.get("tanpa_qc"):
+            from services import inspection_service as ins
+            await ins.close_unneeded_return_spk(return_id, actor, "Diselesaikan tanpa QC fisik (diskon dari foto/video / klaim ditolak)")
+        if qflow.is_qc2(ret):   # RQC-T4 — keputusan "Diskon" mengubah roll yang ditunggu (penulis tunggal, INV-RQC-01)
+            await qflow.refresh_goods_stage(return_id)
+    finally:
+        kunci = ret.get(saga.LOCK) or {}
+        if kunci.get("action") in LENGKAPI_DARI:
+            await saga.release("sales_returns", return_id, kunci["token"])
+
+
+async def _nota_penyelesaian(return_id: str, settlement_id: str) -> Optional[Dict[str, Any]]:
+    return await db.credit_notes.find_one({"return_id": return_id, "settlement_id": settlement_id,
+                                           "status": {"$ne": "void"}}, {"_id": 0})
+
+
+async def _harga_ulang(ret: Dict[str, Any], order: Dict[str, Any], plan: Dict[str, Any]) -> Dict[str, Any]:
+    """Nilai nota yang BELUM terbit dihitung ulang: harga baris pesanan bisa sudah dipakai nota retur lain di sela. Jumlah
+    barang, hasil tiap roll, nominal diskon Finance, dan harga modalnya tetap."""
+    from services import return_service as rs
+    pakai = [p for p in plan["rolls"] if p["outcome"] != "reject"]
+    items = []
+    for p in pakai:
+        item = {"product_id": p["product_id"], "product_name": p["product_name"], "unit": p["unit"],
+                "condition": p["condition"], "reason": p["outcome_label"], "quantity_returned": p["credit_qty"]}
+        if OUTCOMES[p["outcome"]]["stock"]:
+            item["quantity_returned"] = p["qty_stock"]
+        elif p["outcome"] == "cutloss":
+            item.update(quantity_returned=p["qty_cut"],
+                        credit_amount=round(p["qty_cut"] * await _net_price(order, p["product_id"]), 2))
+        else:
+            item["credit_amount"] = p["credit_amount"]
+        items.append(item)
+    fig = await rs._cn_figures(ret, items, post_stock=False)
+    lama = {ln["roll_id"]: ln for ln in plan["lines"]}
+    lines = [{**lama.get(p["roll_id"], {}), **ln} for p, ln in zip(pakai, fig["lines"])]
+    per = {ln["roll_id"]: ln for ln in lines}
+    rolls = [{**p, "unit_price": per[p["roll_id"]]["unit_price"], "credit_amount": per[p["roll_id"]]["line_total"]}
+             if p["roll_id"] in per else p for p in plan["rolls"]]
+    return {"lines": lines, "rolls": rolls, "net_amount": fig["net"], "ppn_amount": fig["ppn"], "gross_amount": fig["gross"]}
+
+
+async def _nilai_ulang(return_id: str, settlement_id: str, actor: Dict[str, Any], *,
+                       refund_account_id: str = "") -> Dict[str, Any]:
+    """G6-C — rencana penyelesaian yang belum tuntas dicocokkan dengan tagihan SEKARANG (di bawah kunci pesanan). → rencana.
+
+    * Jurnalnya sudah terbit → angkanya resmi, tidak diubah.
+    * Tagihan sudah dipotong nota ini → nominal potongan itu tetap; hanya sisanya yang dibagi ulang bila berbeda.
+    * Nota sudah ada tetapi belum memotong → nilainya tetap, pembagiannya dihitung ulang, notanya disesuaikan.
+    * Nota belum ada → harga dan pembagiannya dihitung ulang.
+    Yang tidak lagi muat di tagihan mengikuti hasil tiap roll (tunai / saldo); kompensasi "kurangi tagihan" menjadi saldo.
+    Rencana sebelumnya disimpan di `rencana_lama` penyelesaian itu."""
+    from fastapi import HTTPException
+    from services import ar_allocation_service as aas
+    from services import cash_ledger as _cl
+    from services import credit_note_service as cns
+    ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
+    ev = next(e for e in ret.get("settlements") or [] if e["id"] == settlement_id)
+    plan = ev["plan"]
+    if plan["gross_amount"] <= 0:
+        return plan
+    cn = await _nota_penyelesaian(return_id, settlement_id)
+    if await gl_service._already_posted("sales_return", f"{return_id}:{settlement_id}"):
+        return plan
+    order = await db.sales_orders.find_one({"id": ret["order_id"]}, {"_id": 0}) or {}
+    terpotong: Optional[float] = None
+    if cn:
+        pid = aas.payment_id("nota_kredit", cn["id"], ret["order_id"], "")
+        baris = next((p for p in order.get("payments") or [] if p.get("id") == pid), None)
+        if baris or cns._effects_of(cn)["allocation"] in ("done", "skipped"):
+            terpotong = round(float((baris or {}).get("amount") or 0), 2)
+    if terpotong is not None and abs(terpotong - plan["bill_total"]) <= cns.EPS:
+        return plan
+    nilai = {} if cn else await _harga_ulang(ret, order, plan)
+    baru = {**plan, **nilai}
+    if terpotong is None and qflow.is_qc2(ret):   # potongan ongkir dibagi ulang; ditandai lagi oleh `_apply`
+        from services import return_qc2_ongkir as _ong
+        await _ong.undo_deductions(return_id, [settlement_id])
+        ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
+    kelompok = {g: 0.0 for g in BILL_ORDER}
+    for ln in baru["lines"]:
+        kelompok[OUTCOMES[ln["outcome"]]["group"]] += ln["line_total"]
+    pilihan = ev.get("refund_pilihan") or {}
+    uang = await _bagi_uang(ret, order, kelompok, baru["net_amount"], baru["ppn_amount"], baru["gross_amount"],
+                            plan.get("payout") or "", plan.get("refund_account_code") or pilihan.get("code") or "",
+                            terpotong=terpotong, ongkir_tetap=plan if terpotong is not None else None, lebih_ke_saldo=True)
+    baru["journal"], _hpp = await _jurnal_pratinjau(ret, baru["lines"], baru["net_amount"], baru["ppn_amount"],
+                                                    plan["cogs_amount"], uang.pop("credits"))
+    for k in ("ongkir_potong", "ongkir_sisa", "ongkir_entries", "refund_account_id"):
+        baru.pop(k, None)
+    baru.update(uang)
+    if baru["cash_total"] > 0:
+        rekening = refund_account_id or plan.get("refund_account_id") or pilihan.get("account_id") or ""
+        try:
+            baru["refund_account_id"] = (await _cl.periksa_rekening(
+                ret.get("entity_id", ""), rekening, _cl.cash_type_for(baru["refund_account_code"])))["account_id"]
+        except _cl.CashRejected as exc:
+            raise HTTPException(status_code=409, detail={
+                "code": "PILIH_REKENING_REFUND", "amount": baru["cash_total"],
+                "cash_type": _cl.cash_type_for(baru["refund_account_code"]),
+                "message": f"Sisa tagihan {ret.get('order_number') or 'pesanan asal'} sudah berubah, jadi "
+                           f"{rupiah(baru['cash_total'])} dari retur ini dikembalikan tunai. Pilih rekening kas/bank yang "
+                           f"mengeluarkan uangnya, lalu tekan Lengkapi lagi. ({exc.detail})"}) from exc
+    angka = ("gross_amount", "bill_total", "cash_total", "saldo_total", "ongkir_potong", "refund_account_id")
+    if any((baru.get(k) or 0) != (plan.get(k) or 0) for k in angka) or baru["ar_rest"] != plan["ar_rest"]:
+        await db.sales_returns.update_one({"id": return_id, "settlements.id": settlement_id}, {
+            "$set": {"settlements.$.plan": baru, "updated_at": now_iso()},
+            "$push": {"settlements.$.rencana_lama": {**{k: plan.get(k) for k in angka}, "split": plan.get("split") or [],
+                                                     "diganti_at": now_iso(), "diganti_by": actor.get("name", "")}}})
+    else:
+        baru = plan
+    if cn and round(float(cn.get("allocation_amount") or 0), 2) != baru["bill_total"]:
+        await cns.ubah_potongan_retur(cn["id"], baru["bill_total"], _uang_nota(baru))
+    return baru
+
+
+def _uang_nota(plan: Dict[str, Any]) -> Dict[str, Any]:
+    """Field pembagian uang di nota kredit satu penyelesaian (saat terbit dan saat rencananya dinilai ulang)."""
+    return {"split": plan["split"], "refund_account_code": plan["refund_account_code"],
+            "excess_amount": round(plan["gross_amount"] - plan["bill_total"]
+                                   - float(plan.get("ongkir_potong") or 0), 2)}   # RQC-T6 — − potongan ongkir
 
 
 async def _settlement_credits(ret: Dict[str, Any], plan: Dict[str, Any]) -> List[Any]:
@@ -374,7 +564,7 @@ async def _settlement_credits(ret: Dict[str, Any], plan: Dict[str, Any]) -> List
     from services import return_qc2_ongkir as _ong   # RQC-T6 — Cr pendapatan penggantian ongkir (potongan rencana qc2)
     return [(gl_service.ACC_PIUTANG, plan["bill_total"] + plan["ar_rest"], "Pengurang piutang"),
             (kas, plan["cash_total"], "Refund tunai"),
-            (gl_service.ACC_STORE_CREDIT, plan["saldo_total"], "Saldo kredit pelanggan (store credit)")] + \
+            (gl_service.ACC_STORE_CREDIT, plan["saldo_total"], "Saldo pelanggan")] + \
         (_ong.credit_lines(plan) if qflow.is_qc2(ret) else [])
 
 
@@ -415,8 +605,7 @@ async def issue_settlement_note(ret: Dict[str, Any], settlement_id: str, plan: D
     from services import credit_note_service as cns
     from services import return_service as rs
     return_id = ret["id"]
-    cn = await db.credit_notes.find_one({"return_id": return_id, "settlement_id": settlement_id,
-                                         "status": {"$ne": "void"}}, {"_id": 0})
+    cn = await _nota_penyelesaian(return_id, settlement_id)
     if not cn and plan["gross_amount"] > 0:
         seq = next((e.get("seq") for e in ret.get("settlements") or [] if e.get("id") == settlement_id), 0)
         order = await db.sales_orders.find_one({"id": ret["order_id"]}, {"_id": 0}) or {"id": ret["order_id"]}
@@ -428,11 +617,8 @@ async def issue_settlement_note(ret: Dict[str, Any], settlement_id: str, plan: D
             refs={"return_id": return_id, "return_number": ret.get("number", ""),
                   "return_type": ret.get("return_type", "retur"), "settlement_id": settlement_id, "settlement_seq": seq},
             extra={"ppn_rate": plan["ppn_rate"], "cogs_source": plan.get("cogs_source", ""),   # PK-27
-                   "settlement": "per_roll", "split": plan["split"], "bill_scope": "source_order", "ar_applied": 0,
-                   "excess_amount": round(plan["gross_amount"] - plan["bill_total"]
-                                          - float(plan.get("ongkir_potong") or 0), 2),   # RQC-T6 — − potongan ongkir
-                   "refund_account_code": plan["refund_account_code"], "outcome": "per_roll",
-                   "allocation_amount": plan["bill_total"]})
+                   "settlement": "per_roll", "bill_scope": "source_order", "ar_applied": 0, "outcome": "per_roll",
+                   "allocation_amount": plan["bill_total"], **_uang_nota(plan)})
         try:
             from services import doc_refs_service as _refs
             await _refs.safe_link(("credit_note", cn["id"]), ("sales_order", ret["order_id"]), "corrects",
@@ -446,8 +632,7 @@ async def issue_settlement_note(ret: Dict[str, Any], settlement_id: str, plan: D
     return await cns.settle(cn["id"], actor)
 
 
-async def _apply(return_id: str, settlement_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
-    from services import atomic_claim as saga
+async def _apply(return_id: str, settlement_id: str, actor: Dict[str, Any], *, diteruskan: bool = False) -> Dict[str, Any]:
     from services import return_service as rs
     ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
     ev = next(e for e in ret.get("settlements") or [] if e["id"] == settlement_id)
@@ -471,7 +656,8 @@ async def _apply(return_id: str, settlement_id: str, actor: Dict[str, Any]) -> D
                 "quantity_returned": r["actual_qty"], "condition": r["condition"],
                 "inspection": {**insp, "grade": ((insp.get("roll_results") or {}).get(r["roll_id"]) or {}).get("grade") or insp.get("grade"),
                                "roll_actuals": {r["roll_id"]: r["actual_qty"]}}}
-        await rs._restock_returned_items(ret, [item], now, owner_entity_id=ret.get("entity_id", ""))
+        await rs._restock_returned_items(ret, [item], now, owner_entity_id=ret.get("entity_id", ""),
+                                         penyelesaian=settlement_id)
         await db.sales_returns.update_one({"id": return_id, "settlements.id": settlement_id},
                                           {"$addToSet": {"settlements.$.restocked": r["roll_id"]},
                                            "$unset": {"quarantine_released": ""}})
@@ -483,7 +669,18 @@ async def _apply(return_id: str, settlement_id: str, actor: Dict[str, Any]) -> D
     # R0 (integrasi 15 Nov) — nota kredit TIDAK dibuat langsung di sini (pintu kedua): satu mesin nota PK-32.
     # 2–4) Nota Kredit (satu per penyelesaian) lewat mesin nota: potong sisa tagihan SO asal + jurnal (PK-18: jurnal
     #      gagal → `gl_status: failed`, penyelesaian TETAP dilanjutkan; refund & saldo memakai id jurnal bila ada).
-    cn = await issue_settlement_note(ret, settlement_id, plan, actor)
+    #      Tagihan berubah di sela rencana dan potongannya (G6-C) → dibagi ulang lalu nota yang sama dituntaskan.
+    from services.credit_note_service import SisaTagihanBerubah
+    for sisa_coba in (2, 1, 0):
+        try:
+            cn = await issue_settlement_note(ret, settlement_id, plan, actor)
+            break
+        except SisaTagihanBerubah:
+            if not sisa_coba:
+                raise
+            plan = await _nilai_ulang(return_id, settlement_id, actor)
+            if qflow.is_qc2(ret):
+                await _ong.apply_deduction(return_id, settlement_id, plan)
     if cn:
         je = {"id": cn.get("journal_entry_id")} if cn.get("journal_entry_id") else None
         # 5) Refund kas.
@@ -535,6 +732,8 @@ async def _apply(return_id: str, settlement_id: str, actor: Dict[str, Any]) -> D
                                      and not x.get("used_by") else x for x in comp["lines"]]
     _push: Dict[str, Any] = {}
     if final:
+        if ret.get("status") == "approved" and not qflow.is_qc2(ret):   # RQC-T4 — SPK qc2 dipakai Rancamalang
+            upd["settlements.$[ev].tanpa_qc"] = True
         from services import sales_return_transition as _srt
         _push = {"status_history": _srt.history_entry(final, actor.get("name", ""), "", "roll_settle")}
         upd.update({"status": final, "outcome": outcome, "settled_by": actor.get("name", ""), "settled_at": now,
@@ -543,13 +742,12 @@ async def _apply(return_id: str, settlement_id: str, actor: Dict[str, Any]) -> D
         if final == st.REJECTED:
             upd.update({"rejected_by": actor.get("name", ""), "rejected_at": now,
                         "reject_reason": "Semua roll ditolak saat penyelesaian"})
-    await pintu_status.tulis("sales_returns", {"id": return_id}, {**saga.finish_set(upd), **({"$push": _push} if _push else {})},
-                                              array_filters=[{"ev.id": settlement_id}])
-    if final and ret.get("status") == "approved" and not qflow.is_qc2(ret):   # RQC-T4 — SPK qc2 dipakai Rancamalang
-        from services import inspection_service as ins
-        await ins.close_unneeded_return_spk(return_id, actor, "Diselesaikan tanpa QC fisik (diskon dari foto/video / klaim ditolak)")
-    if qflow.is_qc2(ret):   # RQC-T4 — keputusan "Diskon" mengubah roll yang ditunggu (penulis tunggal, INV-RQC-01)
-        await qflow.refresh_goods_stage(return_id)
+    if diteruskan:
+        await _intake.saldo_ulang(return_id)
+    # Kuncinya belum dilepas di sini: `_penutup` yang melepasnya sesudah pekerjaan ikutannya selesai.
+    await pintu_status.tulis("sales_returns", {"id": return_id}, {"$set": upd, **({"$push": _push} if _push else {})},
+                             array_filters=[{"ev.id": settlement_id}])
+    await _penutup(return_id, settlement_id, actor)
     return await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
 
 
@@ -565,6 +763,8 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
     if qc2:
         from services import return_qc2_transit as _rq2t
         await _rq2t.assert_reversible(ret)
+    if any(e.get("status") == "posting" for e in ret.get("settlements") or []):
+        raise RollSettlementError("Ada penyelesaian yang belum tuntas — tekan 'Lengkapi' dulu.")
     if ret.get("quarantine_released"):
         raise RollSettlementError("Roll retur sudah dilepas dari karantina — koreksi otomatis tidak aman.")
     rolls = await db.inventory_rolls.find({"return_id": rid, "origin_type": "return"}, {"_id": 0}).to_list(500)
@@ -582,7 +782,8 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
             bal = await _sc.balance(info["customer_id"], info.get("entity_id", ""))
             if bal + 0.01 < float(info.get("amount") or 0):
                 raise RollSettlementError("Saldo dari retur ini sudah dipakai (mis. pesanan pengganti). Batalkan pemakaiannya dulu.")
-    await saga.claim("sales_returns", rid, "sales_return_roll_reverse", precondition={"reversed": {"$ne": True}}, actor=actor)
+    kunci = (await klaim_uang(rid, BALIK, niat={"reason": reason, "settlement_ids": [e["id"] for e in events]}, actor=actor,
+                              penerus_dari=(BALIK, *LENGKAPI_DARI), precondition={"reversed": {"$ne": True}}))[saga.LOCK]
     now = now_iso()
     rev_jes: List[Dict[str, Any]] = []
     for e in events:
@@ -606,7 +807,7 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
             from services import return_qc2_ongkir as _ong   # RQC-T6 — potongan ongkir penyelesaian ini → terbuka
             await _ong.undo_deductions(rid, [e["id"] for e in events])
         except Exception:
-            await saga.release("sales_returns", rid)
+            await saga.release("sales_returns", rid, kunci["token"])
             raise
     combos = set()
     fully = ret.get("status") in st.SETTLED_STATES
@@ -620,21 +821,23 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
             continue
         if _intake.state_of(r) == "received":
             continue   # belum pernah dinilai — tetap karantina retur (retur tetap terbuka / dibalik saat ditolak)
-        if r.get("returned_identity"):
-            await _rid.restore_identity_roll(r, now)
-        else:
-            await db.inventory_rolls.delete_one({"id": r["id"]})
-        await db.inventory_movements.insert_one({
-            "id": new_id("mov"), "product_id": r.get("product_id"), "warehouse_id": r.get("warehouse_id"),
+        await _intake.catat_mutasi({   # mutasi dulu, baru rollnya: roll yang sudah hilang tidak bisa dicatat belakangan
+            "product_id": r.get("product_id"), "warehouse_id": r.get("warehouse_id"),
             "owner_entity_id": r.get("owner_entity_id"), "type": "return_reversal_out", "movement_type": "return_reversal_out",
             "direction": "out", "quantity": round(float(r.get("length_remaining", r.get("length", 0)) or 0), 2),
             "unit": r.get("unit") or "", "roll_id": r["id"], "qty_rolls": 1, "ref_type": "sales_return", "ref_id": rid,
             "notes": f"Koreksi penyelesaian retur {ret.get('number', rid)} — roll {r.get('roll_no') or r['id']} dibatalkan",
-            "source_document": rid, "timestamp": now})
+            "source_document": rid, "timestamp": now}, (rid, events[-1]["id"], r["id"], "return_reversal_out"))
+        if r.get("returned_identity"):
+            await _rid.restore_identity_roll(r, now)
+        else:
+            await db.inventory_rolls.delete_one({"id": r["id"]})
         if r.get("product_id") and r.get("warehouse_id"):
             combos.add((r["product_id"], r["warehouse_id"], r.get("owner_entity_id", "")))
     for (pid, wid, eid) in combos:
         await rebuild_balance(pid, wid, eid)
+    if kunci.get("sejak"):   # meneruskan pembalikan yang servernya mati di tengah
+        await _intake.saldo_ulang(rid)
     comp = ret.get("compensation") or {}
     upd: Dict[str, Any] = {"roll_outcomes": {}, "exchange_pending": False, "exchange_credit_open": 0.0,
                            "credit_note_ids": [], "credit_note_number": "", "credit_note_amount": 0.0, "credit_note_id": "",
@@ -643,12 +846,12 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
                            "settlements": [], "reversal_je_ids": [j.get("id") for j in rev_jes], "updated_at": now}
     if comp.get("lines"):
         upd["compensation.lines"] = [{k: v for k, v in x.items() if k != "used_by"} for x in comp["lines"]]
-    _fin = saga.finish_set(upd)
+    _fin: Dict[str, Any] = {"$set": upd}
     if fully and qc2:   # RQC-T5 — P14: uang dibatalkan, retur tetap disetujui (Finance mengulang), `TRANSITIONS_QC2`
         from services import sales_return_transition as _srt
         st.assert_transition(ret["status"], st.APPROVED, st.FLOW_QC2)
         upd.update({"status": st.APPROVED, "outcome": ""})
-        _fin["$unset"].update({"settlement": "", "settled_by": "", "settled_at": ""})
+        _fin["$unset"] = {"settlement": "", "settled_by": "", "settled_at": ""}
         _fin["$push"] = {"status_history": _srt.history_entry(st.APPROVED, actor, reason, "roll_reverse")}
     elif fully:
         st.assert_transition(ret["status"], st.CANCELLED)
@@ -656,12 +859,21 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
         from services import sales_return_transition as _srt
         _fin["$push"] = {"status_history": _srt.history_entry(st.CANCELLED, actor, reason, "roll_reverse")}
     await pintu_status.tulis("sales_returns", {"id": rid}, _fin)
-    if qc2:   # RQC-T5 — keputusan "Diskon" terhapus → roll yang ditunggu berubah (penulis tunggal, INV-RQC-01)
-        await qflow.refresh_goods_stage(rid)
+    await penutup_balik(rid, kunci["token"])
     out = await db.sales_returns.find_one({"id": rid}, {"_id": 0})
     out["_reversal_summary"] = {"reversal_jes": len(rev_jes), "rolls_removed": len(rolls), "outcome": ret.get("outcome", ""),
                                 "settlements": len(events)}
     return out
+
+
+async def penutup_balik(return_id: str, token: str) -> None:
+    """Sesudah uangnya dibalik: tahap barang dihitung ulang, lalu kuncinya dilepas (terakhir). Aman diulang."""
+    from services import atomic_claim as saga
+    try:   # RQC-T5 — keputusan "Diskon" terhapus → roll yang ditunggu berubah (penulis tunggal, INV-RQC-01)
+        if qflow.is_qc2(await db.sales_returns.find_one({"id": return_id}, {"_id": 0, "flow": 1}) or {}):
+            await qflow.refresh_goods_stage(return_id)
+    finally:
+        await saga.release("sales_returns", return_id, token)
 
 
 async def back_shipment(ret: Dict[str, Any], roll_ids: List[str], actor: Dict[str, Any]) -> Dict[str, Any]:
