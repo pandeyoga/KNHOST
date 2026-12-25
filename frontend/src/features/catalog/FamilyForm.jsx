@@ -131,7 +131,7 @@ export const FamilyForm = ({ template, onClose, onSaved, axisConfig = null, curr
   };
   const summary = axesSummary(axes);
   const extraSummary = [f.description ? "deskripsi terisi" : "tanpa deskripsi", f.base_fabric_name ? `kain dasar ${f.base_fabric_name}` : "tanpa kain dasar", alts.length ? `${alts.length} pengganti` : ""].filter(Boolean).join(" · ");
-  const lbl = "space-y-1 text-xs font-semibold";
+  const lbl = "space-y-1 text-fs-12 font-semibold";
   return <FormModal open onClose={onClose} busy={busy} error={error} size="lg" icon={Layers3} testId="family-form-dialog"
     title={template ? "Ubah induk produk" : "Induk produk baru"}
     subtitle={locked ? "SKU sudah terbentuk — tahap, jenis kain, satuan & struktur atribut terkunci; pilihan baru masih bisa ditambah." : buat ? "Isi identitas & kode artikel (PT, kategori, asal, pemasok), bahan, lalu atribut varian (bagian 4)." : "Isi identitas & bahan, lalu atur atribut varian (bagian 4)."}
