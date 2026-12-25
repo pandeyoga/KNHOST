@@ -161,9 +161,11 @@ async def supplier_statement_pdf(supplier_id: str, request: Request, entity_id: 
     html = await pss.html(st, "pemasok", viewer=actor)
     if format == "html":
         return HTMLResponse(content=html)
-    from services.pdf_engine import render_pdf
+    from services import cetak_pdf
     try:
-        pdf, _engine = render_pdf(html)
+        pdf = await cetak_pdf.buat(html)
+    except HTTPException:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=f"Gagal membuat PDF rekening koran: {exc}") from exc
     nama = f"rekening-koran-pemasok-{(st['supplier'].get('code') or supplier_id)}-{st['from']}-{st['to']}.pdf"

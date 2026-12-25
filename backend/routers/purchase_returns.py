@@ -178,6 +178,13 @@ async def purchase_return_timeline(return_id: str, request: Request) -> Dict[str
     return await timeline_beli(await _guard(return_id, request))
 
 
+@router.get("/purchase-returns/{return_id}/janji-terdampak")
+async def purchase_return_janji_terdampak(return_id: str, request: Request) -> Dict[str, Any]:
+    """G5-B — pesanan yang barangnya sudah tiba dan ikut keluar bila retur ini dijalankan (dibaca sebelum menekan Setujui/Kirim)."""
+    await require_permission(request, "purchase_return", "view")
+    return {"pesanan": await svc.janji_terdampak(await _guard(return_id, request))}
+
+
 @router.post("/purchase-returns/{return_id}/submit")
 async def submit_purchase_return(return_id: str, request: Request) -> Dict[str, Any]:
     user = await require_permission(request, "purchase_return", "update")

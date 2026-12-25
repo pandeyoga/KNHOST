@@ -75,6 +75,17 @@ def hari_ini() -> date:
     return date.fromisoformat(tanggal_buku())
 
 
+def umur_hari(nilai: Any) -> int:
+    """Selisih hari kalender WIB dari tanggal atau stempel `nilai` sampai hari ini (negatif = masih di depan). Kosong atau
+    tidak dikenali → 0. Untuk umur dan keterlambatan dokumen bertanggal: hari UTC baru berganti pukul 07.00 WIB (G2-D)."""
+    if nilai is None or not str(nilai).strip():
+        return 0
+    try:
+        return (hari_ini() - date.fromisoformat(tanggal_buku(nilai))).days
+    except ValueError:
+        return 0
+
+
 def akhir_hari(nilai: Any = None) -> str:
     """Saat terakhir tanggal buku WIB itu sebagai stempel UTC: tenggat "sampai tanggal X" berlaku sepanjang hari X. Sepuluh
     huruf pertamanya tetap tanggal X."""

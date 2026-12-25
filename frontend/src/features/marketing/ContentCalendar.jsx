@@ -13,6 +13,7 @@ import PostDetailModal from "./PostDetailModal";
 import { mktApi, monthKey, monthLabel, PlatformChip, StatusPill, STATUS_STYLE, PLATFORM_STYLE, fmtWhen, weekStart, weekDays, weekLabel, shiftDays } from "./marketingShared";
 import WeekGrid from "./WeekGrid";
 import { can } from "../../config/roles";
+import { renderErrorText } from "../documents/docTypesAccess";
 import { todayWib } from "../../utils/formatters";
 
 const DOW = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
@@ -43,7 +44,7 @@ export default function ContentCalendar({ currentUser, selectedEntity = "all" })
     try {
       const r = await axios.get(`${API}/marketing/calendar.pdf`, { params: { month, entity_id: selectedEntity || undefined }, responseType: "blob" });
       const url = URL.createObjectURL(r.data); const a = document.createElement("a"); a.href = url; a.download = `kalender-konten-${month}.pdf`; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
-    } catch { /* toast tidak tersedia di sini */ } finally { setExporting(false); }
+    } catch (e) { setMoveMsg({ ok: false, text: await renderErrorText(e, "Kalender belum bisa diunduh.") }); } finally { setExporting(false); }
   };
   useEffect(() => { load(); }, [load]);
   useEffect(() => { mktApi.meta().then(setMeta).catch(() => {}); mktApi.campaigns().then(setCampaigns).catch(() => {}); }, []);
@@ -66,7 +67,7 @@ export default function ContentCalendar({ currentUser, selectedEntity = "all" })
     const to = `${day}T${post.publish_at.slice(11, 16) || "10:00"}`;
     setPosts((l) => l.map((p) => (p.id === post.id ? { ...p, publish_at: to } : p)));
     try {
-      await mktApi.reschedule(post.id, to);
+      await mktApi.reschedule(post.id, to, post.publish_at);
       setMoveMsg({ ok: true, text: `"${post.title}" dipindah ke ${Number(day.slice(8))}/${Number(day.slice(5, 7))} jam ${to.slice(11)}.` });
     } catch (e) {
       setMoveMsg({ ok: false, text: apiErrorText(e, "Gagal memindah jadwal.") });

@@ -16,6 +16,7 @@ from fastapi import HTTPException
 from db import db
 from core_utils import now_iso, new_id
 from services.roll_service import insert_child_roll, rebuild_balance, tanda_belah
+from services.book_date import hari_ini, tanggal_buku
 from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll
 
 # F2b — horizon default ATP future-aware (hari). Incoming dengan ETA dalam horizon
@@ -67,8 +68,11 @@ async def move_rolls_by_qty(product_id: str, warehouse_id: str, owner_entity_id:
     FIX-9 (B3a SSOT-4) — roll yang panjangnya DIPEGANG reservasi lain (kunci cadangan makloon, reservasi potong SO)
     tidak dipakai: dulu tahan/WIP/issue-jumlah ikut memindah roll ber-reservasi (panjang yang sudah dijanjikan hilang ke
     ember lain). `own_lock_ids` = cadangan makloon milik dokumen ini (issue MKO): roll yang dikuncinya DIPAKAI DULU dan
-    kuncinya dilepas di tulisan CAS yang sama dengan perpindahan roll."""
-    from services import makloon_roll_lock as _mlk
+    kuncinya dilepas di tulisan CAS yang sama dengan perpindahan roll.
+
+    G5-B — barang yang sudah tiba untuk pesanan yang menunggu (`hak_roll`) dilewati: yang seluruhnya bebas dipakai dulu, lalu
+    bagian yang masih bebas dari roll yang sebagian dijanjikan. Tidak cukup → 409 yang menyebut pesanannya."""
+    from services import hak_roll, makloon_roll_lock as _mlk
     own = list(own_lock_ids or [])
     qty = round(float(qty), 2)
     if qty <= 0:
@@ -79,8 +83,14 @@ async def move_rolls_by_qty(product_id: str, warehouse_id: str, owner_entity_id:
     rolls = [r for r in found if _mlk.foreign_reserved(r, own) <= 0.001]
     held = [r for r in found if _mlk.foreign_reserved(r, own) > 0.001]
     mine = [r for r in rolls if own and _mlk.roll_locks(r, own)]
-    rolls = _fefo_sort(mine) + _fefo_sort([r for r in rolls if r not in mine])
-    total = sum(float(r["length_remaining"]) for r in rolls)
+    hak = await hak_roll.hitung([product_id], owner_entity_id) if from_status == "available" else hak_roll.Hak()
+    boleh = {r["id"]: round(float(r["length_remaining"]) - hak.lain(r["id"]), 4) for r in rolls}
+    dijanjikan = [r for r in rolls if hak.lain(r["id"]) > 0.01]
+    rolls = _fefo_sort(mine) + _fefo_sort([r for r in rolls if r not in mine and r not in dijanjikan]) \
+        + _fefo_sort([r for r in dijanjikan if r not in mine])
+    total = sum(boleh.values())
+    if total + 0.01 < qty and dijanjikan and sum(float(r["length_remaining"]) for r in rolls) + 0.01 >= qty:
+        raise hak_roll.galat_jumlah(hak, [r["id"] for r in dijanjikan], total, qty, dijanjikan[0].get("unit") or "")
     if total + 0.01 < qty:
         why = "; ".join(f"{r.get('roll_no') or r['id']}: {_mlk.hold_text(r)}" for r in held[:3])
         raise HTTPException(
@@ -93,7 +103,9 @@ async def move_rolls_by_qty(product_id: str, warehouse_id: str, owner_entity_id:
     for roll in rolls:
         if remaining <= 0.01:
             break
-        rlen = float(roll["length_remaining"])
+        rlen, ambil = float(roll["length_remaining"]), min(boleh[roll["id"]], remaining)
+        if ambil <= 0.01:
+            continue
         # R-4 — CAS: prasyarat status + sisa panjang; roll yang sudah dipindah/dipotong
         # proses lain TIDAK dipindah dua kali, melainkan dilewati (FEFO lanjut ke roll berikut).
         # FIX-9 — + isi reservasi panjang yang dibaca (tidak ada reservasi baru menyelinap; kunci sendiri dilepas).
@@ -101,7 +113,7 @@ async def move_rolls_by_qty(product_id: str, warehouse_id: str, owner_entity_id:
                "length_reservations": roll.get("length_reservations") or []} if roll.get("length_reservations") \
             else {"id": roll["id"], "status": from_status, "length_remaining": roll["length_remaining"],
                   "length_reserved": {"$not": {"$gt": 0}}}
-        if rlen <= remaining + 0.01:
+        if rlen <= ambil + 0.01:
             unlock = {"length_reservations": [], "length_reserved": 0} if roll.get("length_reservations") else {}
             if not await _rs.transition(roll["id"], to_status, from_=from_status, reason=f"pindah ember ({movement_type})",
                                         action=movement_type, ref=ref,
@@ -111,26 +123,26 @@ async def move_rolls_by_qty(product_id: str, warehouse_id: str, owner_entity_id:
                 continue
             mid, mlen = roll["id"], rlen
         else:
-            new_rsv = _own_lock_split(roll, own, remaining)
+            ambil = round(ambil, 2)
+            new_rsv = _own_lock_split(roll, own, ambil)
             unlock = {} if new_rsv is None else {
                 "length_reservations": new_rsv,
                 "length_reserved": round(sum(float(x.get("qty") or 0) for x in new_rsv), 2)}
             child = dict(roll)
             child.pop("_id", None)
-            child.update({"id": new_id("roll"), "length_initial": round(remaining, 2),
-                          "length_remaining": round(remaining, 2), "status": to_status,
+            child.update({"id": new_id("roll"), "length_initial": ambil, "length_remaining": ambil, "status": to_status,
                           "bucket_ref": ref, "is_remnant": False,
                           "created_at": now_iso(), "updated_at": now_iso()})
             res = await db.inventory_rolls.update_one(
-                cas, {"$set": {"length_remaining": round(rlen - remaining, 2),
-                               "length_initial": round(float(roll["length_initial"]) - remaining, 2),
+                cas, {"$set": {"length_remaining": round(rlen - ambil, 2),
+                               "length_initial": round(float(roll["length_initial"]) - ambil, 2),
                                "updated_at": now_iso(), **unlock},
                       "$push": {"belah_tertunda": tanda_belah(child, roll, (ref or {}).get("id") or "")}})   # G7-T
             if not res.matched_count:
                 conflicts += 1
                 continue
             child = await insert_child_roll(child, roll)
-            mid, mlen = child["id"], remaining
+            mid, mlen = child["id"], ambil
         moved.append({"roll_id": mid, "lot": roll.get("lot", ""), "length": round(mlen, 2),
                       "unit": roll.get("unit", "meter")})
         await db.inventory_movements.insert_one({
@@ -143,13 +155,19 @@ async def move_rolls_by_qty(product_id: str, warehouse_id: str, owner_entity_id:
             "source_document": (ref or {}).get("id", to_status), "timestamp": now_iso()})
         remaining -= mlen
     await rebuild_balance(product_id, warehouse_id, owner_entity_id)
-    if remaining > 0.01 and conflicts:
+    # G5-B — orang lain bisa mengambil sisanya pada saat yang sama, sehingga yang tadi bebas kini bagian pesanan.
+    termakan = bool(hak.bagian) and not await hak_roll.masih_boleh(
+        product_id, owner_entity_id, {m["roll_id"]: m["length"] for m in moved})
+    if (remaining > 0.01 and conflicts) or termakan:
         # Kompensasi: roll yang sudah terpindah dikembalikan agar tidak ada hold/WIP setengah jadi.
         if moved and (ref or {}).get("id"):
-            await move_rolls_by_ref(ref["id"], from_status, movement_type=f"{movement_type}_rollback")
+            await move_rolls_by_ref(ref["id"], from_status, movement_type=f"{movement_type}_rollback",
+                                    roll_ids=[m["roll_id"] for m in moved])
         raise HTTPException(
             status_code=409,
-            detail=f"Stok '{from_status}' berubah di proses lain ({conflicts} roll terlewati). Muat ulang lalu coba lagi.")
+            detail=(f"Stok '{from_status}' berubah di proses lain ({conflicts} roll terlewati). Muat ulang lalu coba lagi."
+                    if not termakan else "Stok barang ini baru saja diambil orang lain dan sisanya untuk pesanan yang menunggu. "
+                                         "Muat ulang lalu coba lagi."))
     return {"moved": round(qty - max(remaining, 0), 2), "rolls": moved, "conflicts": conflicts}
 
 
@@ -196,6 +214,9 @@ async def move_rolls_by_ref(ref_id: str, to_status: str,
             "qty_rolls": (1 if r["id"] else None), "source_document": ref_id, "timestamp": now_iso()})
     for p, w, o in segments:
         await rebuild_balance(p, w, o)
+    if to_status == "available":   # G5-B — bebas lagi: ditawarkan ke pesanan yang menunggu
+        from services import hak_roll
+        await hak_roll.sesudah_fakta({"product_id": p, "owner_entity_id": o} for p, _, o in segments)
     return {"released": round(total, 2), "rolls": len(moved_ids), "roll_ids": moved_ids, "ref_id": ref_id}
 
 
@@ -231,6 +252,9 @@ async def split_off_from_ref(ref_id: str, roll_id: str, take: float, to_status: 
         "unit": child.get("unit", "meter"), "lot": child.get("lot", ""), "roll_id": child["id"],
         "parent_roll_id": roll_id, "qty_rolls": 1, "source_document": ref_id, "timestamp": now_iso()})
     await rebuild_balance(child["product_id"], child["warehouse_id"], child["owner_entity_id"])
+    if child["status"] == "available":
+        from services import hak_roll
+        await hak_roll.sesudah_fakta([child])
     return child
 
 
@@ -327,8 +351,20 @@ async def move_specific_rolls(rolls: List[Dict[str, Any]], from_status: str, to_
     pegangan); satu roll kalah balapan → yang sudah pindah DIKEMBALIKAN (semua atau tidak sama sekali) lalu 409
     menyebut nomor rollnya. Mutasi baru ditulis sesudah semua roll pindah (tak ada mutasi rollback)."""
     moved: List[Dict[str, Any]] = []
-    from services import makloon_roll_lock as _mlk
+    from services import hak_roll, makloon_roll_lock as _mlk
     own = list(own_lock_ids or [])
+    # G5-B — roll yang sudah dijanjikan ke pesanan tidak dipindah; yang dikunci dokumen ini sendiri sudah miliknya.
+    milik_janji = await hak_roll.tolak({r["id"]: 0 for r in rolls}) if from_status == "available" else {}
+
+    async def kembalikan() -> None:
+        for m in moved:
+            back = {"length_reservations": m["length_reservations"], "length_reserved": m.get("length_reserved") or 0} \
+                if m.get("length_reservations") and own and _mlk.roll_locks(m, own) else {}
+            await _rs.transition(m["id"], from_status, from_=to_status, action=f"{movement_type}_rollback",
+                                 reason="pindah ember dibatalkan — roll lain berubah bersamaan", ref=ref,
+                                 extra_filter={"bucket_ref.id": ref.get("id")},
+                                 extra_set={"bucket_ref": None, **back}, rebuild=False)
+
     for r in rolls:
         cas = {"id": r["id"], "status": from_status, "length_remaining": r["length_remaining"],
                "reserved_ref": {"$in": [None, ""]}, "length_reserved": {"$not": {"$gt": 0}},
@@ -344,17 +380,16 @@ async def move_specific_rolls(rolls: List[Dict[str, Any]], from_status: str, to_
                                   extra_filter={k: v for k, v in cas.items() if k not in ("id", "status")},
                                   extra_set={"bucket_ref": ref, **unlock}, rebuild=False)   # saldo di bawah
         if not ok:
-            for m in moved:
-                back = {"length_reservations": m["length_reservations"], "length_reserved": m.get("length_reserved") or 0} \
-                    if m.get("length_reservations") and own and _mlk.roll_locks(m, own) else {}
-                await _rs.transition(m["id"], from_status, from_=to_status, action=f"{movement_type}_rollback",
-                                     reason="pindah ember dibatalkan — roll lain berubah bersamaan", ref=ref,
-                                     extra_filter={"bucket_ref.id": ref.get("id")},
-                                     extra_set={"bucket_ref": None, **back}, rebuild=False)
+            await kembalikan()
             raise HTTPException(status_code=409, detail=(
                 f"Roll {r.get('roll_no') or r['id']} berubah di proses lain (dipesan/dipindah/dipotong) — "
                 "muat ulang daftar roll lalu pilih lagi."))
         moved.append(r)
+    for pid, pt in dict.fromkeys((r["product_id"], r["owner_entity_id"]) for r in moved if r["id"] in milik_janji):
+        if not await hak_roll.masih_boleh(pid, pt, {r["id"]: float(r["length_remaining"]) for r in moved if r["product_id"] == pid}):
+            await kembalikan()
+            raise HTTPException(status_code=409, detail=(
+                "Roll ini baru saja menjadi bagian pesanan yang menunggu. Muat ulang daftar roll lalu pilih lagi."))
     segments = set()
     out: List[Dict[str, Any]] = []
     for r in moved:
@@ -708,11 +743,10 @@ async def atp_detail(scope: Dict[str, Any], product_id: str,
     from services import atp_policy as _atp_pol
     if not horizon_days:
         horizon_days = await _atp_pol.horizon_days()   # FIX-2 keputusan #4 — setelan, bawaan 14
-    now = datetime.now(timezone.utc)
-    horizon = now + timedelta(days=max(1, int(horizon_days or DEFAULT_ATP_HORIZON_DAYS)))
+    horizon = (hari_ini() + timedelta(days=max(1, int(horizon_days or DEFAULT_ATP_HORIZON_DAYS)))).isoformat()   # G2-D — hari WIB
     for i in incoming:
         eta_dt = _parse_dt(i["eta"])
-        i["within_horizon"] = (eta_dt <= horizon) if eta_dt else True   # KN-D11 — ETA kosong = dalam horizon
+        i["within_horizon"] = (tanggal_buku(eta_dt) <= horizon) if eta_dt else True   # KN-D11 — ETA kosong = dalam horizon
         i["in_atp"] = not i.get("tentative")                             # FIX-2 (STK-4) — draf antar-PT tidak dihitung
     incoming_in_horizon = round(sum(i["qty"] for i in incoming if i.get("within_horizon") and i["in_atp"]) + inbound, 2)
     incoming_total = round(sum(i["qty"] for i in incoming if i["in_atp"]) + inbound, 2)

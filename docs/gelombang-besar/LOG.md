@@ -211,6 +211,14 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 25 Des: kirim bahan makloon, perbaikan, dan tahan stok per jumlah tidak memakai barang yang sudah dijanjikan ke pesanan; menahan atau meretur roll cacat tetap boleh dengan kabar ke sales (G5-B putaran 5).
 - 25 Des: kode opname yang ditutup "Bukan roll" tampil bagi penyetuju, tidak menahan persetujuan (G3-A putaran 5).
 - 25 Des: order makloon dinilai lengkap (jasa + bahan) sebelum lahir, dengan aturan persetujuan yang sama seperti PO; "Buat PR" ditahan selama rute atau bahannya belum ada (G1-H putaran 6).
+- 25 Des: sopir tetap melihat pengiriman seluas PT (keputusan pemilik 2 Sep 2026) dan hanya mengubah tugasnya; pembatasan "hanya tugasnya" menjadi pengaturan, bawaan mati (G4-A putaran 3).
+- 25 Des: laba per pesanan dikurangi ongkir yang ditanggung KN dikerjakan G4-A putaran 3, bukan G4-B.
+- 25 Des: pembuatan PDF dipindah dari jalur permintaan, satu PDF sekaligus, untuk semua cetakan (G3-A putaran 6).
+- 25 Des: menutup kode opname yang sempat diukur butuh alasan satu kalimat (minimal 3 kata dan 20 huruf); persetujuan tidak ditahan.
+- 25 Des: PO yang masih menunggu persetujuan dinilai terhadap versi terakhir yang disetujui, jadi perubahan susulan tidak menghapus persetujuan yang belum diberikan (G1-H putaran 6).
+- 25 Des: roll yang sudah dijanjikan ke pesanan tidak bisa diambil untuk makloon, WIP, perbaikan, atau produksi; menahan roll cacat dan retur ke pemasok tetap boleh, janjinya langsung pindah ke barang lain dan salesnya dikabari (G5-B putaran 5).
+- 25 Des: tahanan roll punya pemilik: QC hanya melepas tahanannya sendiri, tahanan MD Quality lepas lewat MD Quality atau orang berizin; SPK yang ditutup tidak membuat roll tersedia selama masih ada tahanan (G3-C putaran 4).
+- 25 Des: uji lama `test_GRG2_U10_izin_pt` mengikuti aturan "petugas gudang bekerja per gudang"; peran yang disetel per PT tetap tertutup untuk PT lain.
 
 ## Temuan di luar unit
 

@@ -22,7 +22,7 @@ import useIntentKey from "../../../hooks/useIntentKey";
 import ErrorNotice from "../../../components/ErrorNotice";
 import FormModal from "../../../components/FormModal";
 import { KNSelect } from "../../../components/KNSelect";
-import { formatCurrency } from "../../../utils/formatters";
+import { diffMoney, formatCurrency, isMasked, sumMoney } from "../../../utils/formatters";
 import { apiErrorText } from "../../../utils/apiError";
 import WizardCreditPicker from "./WizardCreditPicker";
 import { fmtDate } from "./contraBonApi";
@@ -97,18 +97,15 @@ export default function ContraBonCreateWizard({ suppliers, presetSupplierId, sel
 
   const bills = prep?.bills || [];
   const chosen = bills.filter((b) => picked[b.bill_id]);
-  const chosenTotal = chosen.reduce(
-    (a, b) => a + (amounts[b.bill_id] === undefined || amounts[b.bill_id] === ""
-      ? Number(b.outstanding || 0) : Number(amounts[b.bill_id] || 0)), 0);
+  const chosenTotal = sumMoney(chosen.map((b) => (amounts[b.bill_id] === undefined || amounts[b.bill_id] === "" ? b.outstanding : amounts[b.bill_id])));
   const poCount = new Set(chosen.map((b) => b.po_number).filter(Boolean)).size;
   const credits = prep?.credits || { purchase_returns: [], supplier_advances: [] };
   const creditList = [...credits.purchase_returns, ...credits.supplier_advances];
   const creditCount = creditList.length;
   const takenCredits = creditList.filter((c) => credPick[c.ref_id]);
-  const creditsTotal = takenCredits.reduce(
-    (a, c) => a + (credAmt[c.ref_id] === undefined || credAmt[c.ref_id] === ""
-      ? Number(c.amount || 0) : Number(credAmt[c.ref_id] || 0)), 0);
-  const netAfter = Math.round((chosenTotal - creditsTotal) * 100) / 100;
+  const creditsTotal = sumMoney(takenCredits.map((c) => (credAmt[c.ref_id] === undefined || credAmt[c.ref_id] === "" ? c.amount : credAmt[c.ref_id])));
+  const selisih = diffMoney(chosenTotal, creditsTotal);
+  const netAfter = isMasked(selisih) ? selisih : Math.round(selisih * 100) / 100;
 
   /**
    * Terbitkan kontrabon LALU tempelkan potongan yang dipilih.
@@ -375,7 +372,7 @@ export default function ContraBonCreateWizard({ suppliers, presetSupplierId, sel
                               testId={`cb-create-amount-${b.bill_id}`}
                               className="input-field w-[140px] text-right"
                               disabled={!picked[b.bill_id]}
-                              placeholder={String(Math.round(Number(b.outstanding || 0)))}
+                              placeholder={isMasked(b.outstanding) ? "seluruhnya" : String(Math.round(Number(b.outstanding || 0)))}
                               value={amounts[b.bill_id] ?? ""}
                               onChange={(v) => setAmounts((a) => ({
                                 ...a, [b.bill_id]: v,

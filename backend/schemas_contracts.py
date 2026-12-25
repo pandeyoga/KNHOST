@@ -89,6 +89,7 @@ class SupplierContractPatch(BaseModel):
 class ContractStatusIn(BaseModel):
     status: str
     reason: str = ""
+    dari: str = ""   # status yang terlihat di layar saat menekan; sudah berganti → 409 (G2-C)
 
 
 class TariffPreviewIn(BaseModel):

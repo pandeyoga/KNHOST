@@ -446,7 +446,9 @@ async def delete_file(grn_id: str, page: int, expected_version: int, actor: Dict
     from services import storage_service as st
     gone = next(f for f in grn.get("files") or [] if f["page"] == page)
     try:
-        await st.delete_object(gone["path"])   # KN-E30 — berkas fisik ikut dihapus
+        # KN-E30 — berkas fisik ikut dihapus, kecuali masih dipakai sample uji baca surat jalan (berkasnya sama, G2-D).
+        if not await db.ocr_samples.find_one({"files.path": gone["path"]}, {"_id": 0, "id": 1}):
+            await st.delete_object(gone["path"])
     except Exception as exc:  # noqa: BLE001 — halamannya sudah dilepas dari dokumen; berkas tertinggal tidak menggagalkannya
         log.warning("[grn] berkas halaman %s tidak terhapus dari penyimpanan: %s", grn_id, type(exc).__name__)
     await audit(actor["name"], "grn_file_deleted", "goods_receipt", grn_id, {"page": page},

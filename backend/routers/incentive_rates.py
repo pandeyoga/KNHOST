@@ -279,12 +279,12 @@ async def update_rate(rate_id: str, payload: GenericPatch, request: Request) -> 
         await _boleh_lingkup(request, data["entity_id"])
     gabung = {**lama, **data}
     if any(k in data for k in ("entity_id", "category", "template_id", "product_id")):
-        await _selesaikan(gabung)
+        await _selesaikan(gabung, lama.get("status"))
         await _cek_kembar(gabung, rate_id)
         for k in ("category", "template_id", "product_id", "target_name", "target_code", "rate_key"):
             data[k] = gabung[k]
     else:
-        crs.periksa_isian(gabung)
+        crs.periksa_isian(gabung, lama.get("status"))
     for k in ("price_bands", "price_source_rules"):
         if k in data:
             data[k] = gabung[k]

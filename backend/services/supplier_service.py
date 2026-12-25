@@ -23,6 +23,7 @@ from fastapi import HTTPException
 
 from db import db
 from core_utils import now_iso, safe_doc
+from services.book_date import tanggal_buku
 
 # Status PO yang TIDAK dihitung dalam scorecard (tak jadi transaksi).
 NON_COUNTED_PO = {"cancelled", "rejected"}
@@ -96,13 +97,20 @@ def payment_due_date(term: Dict[str, Any], anchor_date: str = "") -> str:
     # Acuan = tanggal buku WIB (tanggal ETA isian apa adanya; kosong = hari ini WIB). Dulu hari ini = tanggal UTC: PO
     # tanpa ETA yang dibuat pukul 00.00–07.00 WIB jatuh tempo bayarnya sehari lebih awal.
     from datetime import date as _date
-    from services.book_date import tanggal_buku
     try:
         base = _date.fromisoformat(tanggal_buku(anchor_date or None))
     except ValueError:
         base = _date.fromisoformat(tanggal_buku())
     return (base + timedelta(days=int(term.get("net_days") or 0))).isoformat()
 
+
+
+def _tanggal(value: Any) -> str:
+    """Tanggal buku WIB sebuah isian tanggal atau stempel; kosong/rusak → ''."""
+    try:
+        return tanggal_buku(value) if value else ""
+    except ValueError:
+        return ""
 
 
 def _parse_dt(value: Any) -> Optional[datetime]:
@@ -142,18 +150,17 @@ async def resolve_price(supplier_id: str, product_id: str, qty: float = 0.0, *,
     }
 
     if supplier_id and product_id:
-        now = datetime.now(timezone.utc)
+        hari = tanggal_buku()   # G2-D — masa berlaku = hari WIB, hari pertama dan terakhirnya ikut
         entries = muat["entri"] if muat else await db.supplier_price_lists.find(
             {"supplier_id": supplier_id, "product_id": product_id, "status": "active"},
             {"_id": 0}).to_list(100)
         valid: List[Dict[str, Any]] = []
         date_ok: List[Dict[str, Any]] = []
         for e in entries:
-            vf = _parse_dt(e.get("valid_from"))
-            vu = _parse_dt(e.get("valid_until"))
-            if vf and now < vf:               # belum berlaku
+            vf, vu = _tanggal(e.get("valid_from")), _tanggal(e.get("valid_until"))
+            if vf and hari < vf:              # belum berlaku
                 continue
-            if vu and now > vu:               # kadaluarsa
+            if vu and hari > vu:              # kadaluarsa
                 continue
             date_ok.append(e)
             mq = float(e.get("min_qty", 0) or 0)
@@ -266,7 +273,7 @@ async def compute_scorecard(supplier_id: str) -> Optional[Dict[str, Any]]:
         if is_received_stage and po_received > 0:
             rdate = await _po_receipt_date(po)
             cdate = _parse_dt(po.get("created_at"))
-            edate = _parse_dt(po.get("expected_delivery_date"))
+            edate = _tanggal(po.get("expected_delivery_date"))
             if rdate and cdate:
                 lt = (rdate - cdate).days
                 if lt >= 0:
@@ -274,7 +281,7 @@ async def compute_scorecard(supplier_id: str) -> Optional[Dict[str, Any]]:
                     row["lead_time_days"] = lt
             if rdate and edate:
                 delivered_pos += 1
-                is_on_time = rdate.date() <= edate.date()
+                is_on_time = _tanggal(rdate) <= edate   # G2-D — hari WIB
                 row["on_time"] = is_on_time
                 if is_on_time:
                     on_time += 1
@@ -366,8 +373,7 @@ async def supplier_360(supplier_id: str, ledgers: Optional[Sequence[str]] = None
         {"supplier_id": supplier_id}, {"_id": 0}).sort("created_at", -1).to_list(500)
     scorecard = await compute_scorecard(supplier_id)
 
-    now = datetime.now(timezone.utc)
-    from services.book_date import hari_ini
+    from services.book_date import hari_ini, umur_hari
     cur_year = str(hari_ini().year)   # tahun berjalan di WIB
 
     # ── Ringkasan keuangan (AP / hutang) dari vendor bills ──
@@ -385,10 +391,10 @@ async def supplier_360(supplier_id: str, ledgers: Optional[Sequence[str]] = None
         status = (b.get("status") or "").lower()
         if status in {"posted", "paid"} and out > 0.01:
             ap_outstanding += out
-            due = _parse_dt(b.get("due_date"))
-            if due and due < now:
+            lewat = umur_hari(b.get("due_date"))   # G2-D — hari WIB sesudah jatuh tempo; hari jatuh temponya belum lewat
+            if lewat > 0:
                 overdue_amount += out
-                overdue_days = max(overdue_days, (now - due).days)
+                overdue_days = max(overdue_days, lewat)
 
     po_total_value = round(sum(float(p.get("total_amount", 0) or 0) for p in pos), 2)
     open_po_value = round(sum(
@@ -396,7 +402,7 @@ async def supplier_360(supplier_id: str, ledgers: Optional[Sequence[str]] = None
         if (p.get("status") or "").lower() not in _PO_CLOSED), 2)
     purchase_ytd = round(sum(
         float(p.get("total_amount", 0) or 0) for p in pos
-        if str(p.get("created_at", "")).startswith(cur_year)), 2)
+        if _tanggal(p.get("created_at")).startswith(cur_year)), 2)
 
     sc_metrics = (scorecard or {}).get("metrics", {}) if scorecard else {}
     sup["finance"] = {

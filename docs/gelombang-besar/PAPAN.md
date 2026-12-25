@@ -20,14 +20,14 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G5-A | 5 | Dasbor penjualan dengan satu definisi angka | tergabung | [hasil](hasil/G5-A.md) |
 | G2-A | 2 | Pelanggan cukup sampai kota, alamat boleh banyak | tergabung | [hasil](hasil/G2-A.md) |
 | G2-B | 2 | Satu catatan kejadian dokumen, satu kosakata status | tergabung | [hasil](hasil/G2-B.md) |
-| G2-C | 2 | Keputusan sekali jadi, satu sumber angka, ganti sandi sendiri | diperbaiki sesudah ditinjau | [hasil](hasil/G2-C.md) |
+| G2-C | 2 | Keputusan sekali jadi, satu sumber angka, ganti sandi sendiri | tergabung, ditinjau ulang | [hasil](hasil/G2-C.md) |
 | G2-D | 2 | Akses dan sisa kecil, batas hari WIB, pagar otomatis | diperbaiki sesudah ditinjau | [hasil](hasil/G2-D.md) |
 | G3-A | 3 | Gudang bekerja per gudang, opname sekali jalan untuk semua PT | diperbaiki sesudah ditinjau | [hasil](hasil/G3-A.md) |
 | G3-B | 3 | Aplikasi HP gudang lengkap | tergabung | [hasil](hasil/G3-B.md) |
 | G3-C | 3 | Aplikasi HP QC, inspeksi, MD Quality | diperbaiki sesudah ditinjau | [hasil](hasil/G3-C.md) |
-| G4-A | 4 | Rencana kirim, logistik, ongkir, surat jalan per armada, HP sopir | diperbaiki sesudah ditinjau | |
-| G4-B | 4 | Info perjalanan retur | antre | |
-| G5-B | 5 | Etalase: sorotan, titik warna, info stok tiga angka | diperbaiki sesudah ditinjau | [hasil](hasil/G5-B.md) |
+| G4-A | 4 | Rencana kirim, logistik, ongkir, surat jalan per armada, HP sopir | tergabung, ditinjau ulang | [hasil](hasil/G4-A.md) |
+| G4-B | 4 | Info perjalanan retur | jalan | |
+| G5-B | 5 | Etalase: sorotan, titik warna, info stok tiga angka | tergabung, ditinjau ulang | [hasil](hasil/G5-B.md) |
 | G5-C | 5 | Keep dan Pending, rincian pelanggan | tergabung | [hasil](hasil/G5-C.md) |
 | G5-D | 5 | Siap data besar | diperbaiki sesudah ditinjau | [hasil](hasil/G5-D.md) |
 | G6-A | 6 | Pesanan khusus: form pendek, warna bebas, perkiraan selesai | tergabung | [hasil](hasil/G6-A.md) |

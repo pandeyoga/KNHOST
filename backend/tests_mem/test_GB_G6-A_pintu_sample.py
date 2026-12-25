@@ -117,10 +117,14 @@ async def test_riwayat_labdip_menyebut_huruf_yang_sama_dengan_rinciannya(klien, 
 
 
 async def test_kartu_warna_pelanggan_mengikuti_hak_pencetaknya(klien, d, db, monkeypatch):
-    from services import color_card_pdf
+    from services import cetak_pdf
     await db.color_library.update_one({"id": d["warna"]}, {"$set": {"exclusive_customer_id": d["cus"]["id"], "exclusive_customer_name": d["cus"]["name"]}})
     cetak = []
-    monkeypatch.setattr(color_card_pdf, "render_pdf", lambda html: (cetak.append(html) or b"%PDF", None))
+
+    async def _pdf(html):
+        cetak.append(html)
+        return b"%PDF-uji"
+    monkeypatch.setattr(cetak_pdf, "buat", _pdf)
     for siapa in ("sales", "gudang"):
         r = await klien.get(f"/api/color-library/customer-colors/{d['cus']['id']}/card", headers=d[f"h_{siapa}"])
         assert r.status_code == 200, r.text

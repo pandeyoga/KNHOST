@@ -13,7 +13,7 @@ import { blocksOrder, lifecycleLabel, notOrderableReason } from "../../../utils/
 import { sampleLimit, clampSampleQty, canSample } from "../../../utils/sampleOrder";
 import SampleKindChooser from "../../../components/SampleKindChooser";
 import StokSales, { bisaPesanDatang, useAngkaStok } from "../../../components/StokSales";
-import { bagiPasokan } from "../../../utils/pasokan";
+import { bagiPasokan, tersediaVarian } from "../../../utils/pasokan";
 import SalesStockSummary from "../../../components/SalesStockSummary";
 
 /** EPIC-VAR — bottom-sheet detail produk + pemilih varian (versi MOBILE).
@@ -33,7 +33,7 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
 
   useEffect(() => {
     if (!group || variants.length === 0) return;
-    const fa = variants.find((v) => Number(v.available_qty || 0) > 0) || variants[0];
+    const fa = variants.find((v) => Number(v.entity_available_qty || 0) > 0) || variants.find((v) => Number(v.available_qty || 0) > 0) || variants[0];
     setSelectedId(fa.id); setQty(1); setUnit(fa.base_unit || "meter"); setMode("qty");
     setShowReconcile(false); setKind("buy"); setSampleKind("standard");
   }, [group?.key]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -104,12 +104,12 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
               <p className="mt-3 text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]">Pilih Varian</p>
               <div className="mt-1 flex flex-wrap gap-2" data-testid="mobile-quickview-variants">
                 {variants.map((v) => {
-                  const va = Number(v.available_qty || 0); const active = v.id === selected?.id;
+                  const stokV = tersediaVarian(v); const active = v.id === selected?.id;
                   return (
                     <button key={v.id} data-testid={`mobile-quickview-variant-${v.id}`} onClick={() => chooseVariant(v)}
                       className={`rounded-lg border px-2.5 py-1.5 text-left ${active ? "border-[#0058CC] bg-[#EAF2FF]" : "border-[#E5E5EA] bg-white"}`}>
                       <span className="block text-[12px] font-semibold">{variantLabel(v)}</span>
-                      <span className={`block text-[10px] ${va <= 0 ? "text-[#A8221A]" : "text-[#6B6B73]"}`}>{va <= 0 ? "Habis" : `Stok ${formatQty(va)}`} · {formatCurrency(v.price)}</span>
+                      <span className={`block text-[10px] ${stokV.ada ? "text-[#6B6B73]" : "text-[#A8221A]"}`}>{stokV.teks} · {formatCurrency(v.price)}</span>
                     </button>
                   );
                 })}

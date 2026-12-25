@@ -100,7 +100,7 @@ async def compute_makloon_scorecard(makloon_id: str) -> Optional[Dict[str, Any]]
 async def makloon_360(makloon_id: str) -> Optional[Dict[str, Any]]:
     """Profil makloon + riwayat order + tagihan jasa + resep terhubung + scorecard +
     ringkasan keuangan (hutang jasa/AP) + daftar dokumen (SPK + tagihan)."""
-    from datetime import datetime, timezone
+    from services.book_date import umur_hari
     from services.vendor_bill_service import bill_financials  # hindari import melingkar
 
     mk = safe_doc(await db.makloons.find_one({"id": makloon_id}, {"_id": 0}))
@@ -112,7 +112,6 @@ async def makloon_360(makloon_id: str) -> Optional[Dict[str, Any]]:
         {"default_makloon_id": makloon_id, "status": "active"}, {"_id": 0}).sort("created_at", -1).to_list(200)
     scorecard = await compute_makloon_scorecard(makloon_id)
 
-    now = datetime.now(timezone.utc)
     ap_outstanding = 0.0
     overdue_amount = 0.0
     overdue_days = 0
@@ -127,18 +126,10 @@ async def makloon_360(makloon_id: str) -> Optional[Dict[str, Any]]:
         status = (b.get("status") or "").lower()
         if status in {"posted", "paid"} and out > 0.01:
             ap_outstanding += out
-            due = None
-            dv = b.get("due_date")
-            if dv:
-                try:
-                    due = datetime.fromisoformat(str(dv).replace("Z", "+00:00"))
-                    if due.tzinfo is None:
-                        due = due.replace(tzinfo=timezone.utc)
-                except (ValueError, TypeError):
-                    due = None
-            if due and due < now:
+            lewat = umur_hari(b.get("due_date"))   # G2-D — hari WIB sesudah jatuh tempo; hari jatuh temponya belum lewat
+            if lewat > 0:
                 overdue_amount += out
-                overdue_days = max(overdue_days, (now - due).days)
+                overdue_days = max(overdue_days, lewat)
 
     open_statuses = {"draft", "pending", "in_progress", "in_process", "processing", "diproses", "waiting", "partial", "sent", "issued",
                      "partially_received"}   # G1-D MK-0 (N10-02) — SPK "Sebagian" masih terbuka

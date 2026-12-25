@@ -85,7 +85,12 @@ async def unlocked_by_others(product_id: str, entity_id: str, exclude_ref_id: st
 
 async def free_for_commitment(product_id: str, entity_id: str, exclude_ref_id: str = "",
                               warehouse_id: str = "") -> float:
-    return round(max(await _on_hand_available(product_id, entity_id, warehouse_id)
+    """G5-B — barang yang sudah tiba untuk pesanan yang menunggu (`hak_roll`) tidak dihitung bebas: cadangan makloon di atasnya
+    tidak akan pernah dapat roll, tetapi menahan pemilik janjinya."""
+    from services import hak_roll
+    dijanjikan = sum(n for (_, wid, _), (n, _) in (await hak_roll.hitung([product_id], entity_id)).per_gudang().items()
+                     if warehouse_id in ("", wid))
+    return round(max(await _on_hand_available(product_id, entity_id, warehouse_id) - dijanjikan
                      - await unlocked_by_others(product_id, entity_id, exclude_ref_id), 0.0), 3)
 
 

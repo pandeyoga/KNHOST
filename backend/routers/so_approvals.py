@@ -58,22 +58,27 @@ def _find_entry(order: Dict[str, Any], approval_id: str) -> Optional[Dict[str, A
     return None
 
 
-async def _persist_pending(order_id: str, pa: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Simpan pending_approvals + sinkronkan approval_required/role + stage."""
+async def _persist_pending(order_id: str, pa: List[Dict[str, Any]], kunci: str) -> Dict[str, Any]:
+    """Simpan pending_approvals + sinkronkan approval_required/role + stage. G2-C — daftarnya ditulis utuh, jadi hanya oleh
+    pemegang kunci pesanan ini (`kunci` = token `atomic_claim`); tanpa itu putusan orang lain bisa tertimpa isi lama."""
+    from services import atomic_claim as _saga
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     order["pending_approvals"] = pa
     afields = so_approvals.approval_fields(order, require_validation=False)
     sset = {"pending_approvals": pa, "updated_at": now_iso(), **afields}
     sset.update(stage_fields(order))
     updated = await db.sales_orders.find_one_and_update(
-        {"id": order_id}, {"$set": sset},
+        {"id": order_id, f"{_saga.LOCK}.token": kunci}, {"$set": sset},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if not updated:
+        await _saga.tolak_kalah("sales_orders", order_id)
     return safe_doc(updated)
 
 
 async def _recompute_so_totals(order: Dict[str, Any], actor: Optional[Dict[str, Any]] = None,
-                               ikut: Optional[Dict[str, Any]] = None) -> None:
+                               ikut: Optional[Dict[str, Any]] = None, kunci: str = "") -> None:
     """F5 — recompute pricing SO setelah harga item berubah (INVARIAN-SAFE). `ikut` = field yang tersimpan di tulisan yang sama.
+    `kunci` (G2-C) = token pegangan pemanggil; pegangannya sudah lepas → tidak ada yang ditulis, 409.
 
     G2-fix (tinjauan akhir uang M-2) — nilai pesanan berubah → jadwal tagihan & kode bayar disegarkan (`on_order_changed`,
     kait aman), seperti amandemen/override: nominal kode tersimpan dan pemberitahuan "kirim ulang instruksi" ikut.
@@ -85,7 +90,7 @@ async def _recompute_so_totals(order: Dict[str, Any], actor: Optional[Dict[str, 
         order.get("items", []), order.get("entity_id"),
         order.get("order_discount_percent", 0) or 0,
         snapshot=potret_dokumen(order))   # TX-T1 — aturan pajak saat pesanan dibuat (pesanan tanpa PPN: bukan PKP)
-    await pintu_status.tulis("sales_orders", {"id": order["id"]}, {"$set": {
+    res = await pintu_status.tulis("sales_orders", {"id": order["id"], **({"saga_lock.token": kunci} if kunci else {})}, {"$set": {
         "items": pricing["items"], "total_amount": pricing["total_amount"],
         "items_discount_total": pricing["items_discount_total"],
         "order_discount_amount": pricing["order_discount_amount"],
@@ -96,6 +101,9 @@ async def _recompute_so_totals(order: Dict[str, Any], actor: Optional[Dict[str, 
         "grand_total": pricing["grand_total"], "approval_amount": pricing["grand_total"],
         **(ikut or {}), "updated_at": now_iso(),
     }}, aktor=actor)
+    if not res.matched_count:
+        from services import atomic_claim as _saga
+        await _saga.tolak_kalah("sales_orders", order["id"])
     await _ubah._sesudah_ubah(order["id"], _order_grand_total(lama), lama.get("payment_term_code") or "", actor or {})
 
 
@@ -217,6 +225,7 @@ async def _catat_pengajuan_harga(order_id: str, pra: Dict[str, Any], actor: Dict
         raise HTTPException(status_code=400, detail="Produk pengajuan tidak ada di pesanan ini.")
     claimed = await _saga.claim("sales_orders", order_id, "so_special_price_request", actor=actor.get("name", ""),
                                 detail="Pesanan sedang diproses pengguna lain. Coba lagi.")
+    kunci = claimed[_saga.LOCK]["token"]
     try:
         order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
         entry = so_approvals.make_approval(
@@ -240,9 +249,9 @@ async def _catat_pengajuan_harga(order_id: str, pra: Dict[str, Any], actor: Dict
                 {"id": {"$in": [p.get("ref_id") for p in stale]}, "status": "pending"},
                 {"$set": {"status": "superseded", "superseded_by": pra["id"], "updated_at": now_iso()}})
         so_approvals.supersede_rejected(pa, entry)   # dokumen price_approvals tetap 'rejected' (riwayat)
-        result = await _persist_pending(order_id, pa + [entry])
+        result = await _persist_pending(order_id, pa + [entry], kunci)
     finally:
-        await _saga.release("sales_orders", order_id, ((claimed or {}).get(_saga.LOCK) or {}).get("token", ""))
+        await _saga.release("sales_orders", order_id, kunci)
     return result
 
 
@@ -272,14 +281,14 @@ async def request_credit_approval(order_id: str, payload: SoCreditApprovalReques
     # bersamaan tidak boleh sama-sama lolos cek "belum ada entri kredit pending".
     from services import atomic_claim as _saga
     from services import credit_override_service as _cos
-    await _saga.claim_terbaca("sales_orders", order, "so_request_credit_approval", actor=actor["name"])
+    kunci = (await _saga.claim_terbaca("sales_orders", order, "so_request_credit_approval", actor=actor["name"]))[_saga.LOCK]["token"]
     try:
         izin = await _cos.create(customer, order.get("entity_id", DEFAULT_ENTITY_ID), scope="pesanan", amount=amount,
                                  reason_code=(payload.reason_code or "").strip() or "cr_lain",
                                  note=(payload.reason or "").strip() or "Permintaan izin kredit untuk pesanan ini.",
                                  actor=actor, order=order)
     except Exception:
-        await _saga.release("sales_orders", order_id)
+        await _saga.release("sales_orders", order_id, kunci)
         raise
     cro_id = izin["id"]
     await db.credit_overrides.update_one({"id": cro_id}, {"$set": {"has_so_entry": True}})
@@ -288,9 +297,9 @@ async def request_credit_approval(order_id: str, payload: SoCreditApprovalReques
         requested_by=actor["name"], requested_by_id=actor["id"], ref_id=cro_id, amount=amount)
     # F-09 — pengajuan ulang menggantikan penolakan kredit sebelumnya (credit_overrides lama tetap 'rejected').
     replaced = so_approvals.supersede_rejected(pa, entry)
-    await _persist_pending(order_id, pa + [entry])
+    await _persist_pending(order_id, pa + [entry], kunci)
     # CR-T3 — tanda "Tahan kredit" hanya dari gerbang kredit (dulu permintaan ACC menyetel `credit_hold: true`).
-    await _saga.release("sales_orders", order_id)
+    await _saga.release("sales_orders", order_id, kunci)
     await audit(actor["name"], "so_credit_approval_requested", "sales_order", order_id,
                 {"amount": amount, "replaces": [p["id"] for p in replaced]})
     return safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
@@ -358,7 +367,10 @@ async def _putuskan(order: Dict[str, Any], approval_id: str, payload: SoApproval
     if not entry:
         raise HTTPException(status_code=404, detail="Entri approval tidak ditemukan.")
     if entry.get("status") != "pending":
-        raise HTTPException(status_code=409, detail="Entri approval sudah diputuskan.")
+        putusan = {"approved": "disetujui", "rejected": "ditolak"}.get(entry.get("status"), "ditutup")
+        raise HTTPException(status_code=409, detail=(
+            f"Permintaan ini sudah {putusan}{' oleh ' + entry['decided_by'] if entry.get('decided_by') else ''}, jadi putusan Anda tidak "
+            "disimpan. Muat ulang layar untuk melihat hasilnya."))
     # KP-T4 — siapa yang boleh memutus entri ini dibaca dari Aturan Persetujuan (sub-jenis per tipe entri), bukan dari
     # peringkat peran `required_role` yang tersimpan.
     from services import approval_policy_service as _aps
@@ -381,13 +393,14 @@ async def _putuskan(order: Dict[str, Any], approval_id: str, payload: SoApproval
     # T-01 Opsi B (INV-ATOMIC-01) — klaim SO atas entri approval INI: dua penyetuju yang
     # menekan bersamaan tidak boleh sama-sama menulis harga/kredit + memutuskan entri.
     from services import atomic_claim as _saga
-    await _saga.claim_terbaca("sales_orders", order, f"so_approval_decide:{approval_id}",
-                              precondition={"pending_approvals": {"$elemMatch": {"id": approval_id, "status": "pending"}}},
-                              actor=actor["name"], detail="Entri approval sudah diputuskan pihak lain. Muat ulang layar.")
+    kunci = (await _saga.claim_terbaca(
+        "sales_orders", order, f"so_approval_decide:{approval_id}",
+        precondition={"pending_approvals": {"$elemMatch": {"id": approval_id, "status": "pending"}}},
+        actor=actor["name"], detail="Permintaan ini baru saja diputus orang lain. Muat ulang layar."))[_saga.LOCK]["token"]
     try:
-        return await _apply_decision(order_id, order, pa, entry, approval_id, new_status, payload, actor)
+        return await _apply_decision(order_id, order, pa, entry, approval_id, new_status, payload, actor, kunci)
     finally:
-        await _saga.release("sales_orders", order_id)
+        await _saga.release("sales_orders", order_id, kunci)
 
 
 async def _periksa_harga_khusus(order: Dict[str, Any], idx: int, harga: float, entry: Dict[str, Any]) -> None:
@@ -414,7 +427,7 @@ async def _periksa_harga_khusus(order: Dict[str, Any], idx: int, harga: float, e
         raise HTTPException(status_code=409, detail=sebab)
 
 
-async def _apply_decision(order_id, order, pa, entry, approval_id, new_status, payload, actor) -> Dict[str, Any]:
+async def _apply_decision(order_id, order, pa, entry, approval_id, new_status, payload, actor, kunci) -> Dict[str, Any]:
     target_idx = None
     if entry.get("type") == "special_price" and new_status == "approved":
         target_idx = await _special_price_target(order_id, order.get("items", []), entry)
@@ -445,7 +458,7 @@ async def _apply_decision(order_id, order, pa, entry, approval_id, new_status, p
                     **so_approvals.approval_fields({**order, "pending_approvals": pa}, require_validation=False)}
             if _ubah._uang_masuk(order):   # baris uang muka jadwal tagihan ikut nilai baru, seperti koreksi pesanan
                 ikut["dp_ikut_nilai"] = True
-            await _recompute_so_totals(order, actor, ikut)
+            await _recompute_so_totals(order, actor, ikut, kunci)
             segar = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or order
             await _ubah.kabari_kelebihan(segar, _order_paid(segar) - _order_grand_total(segar), entry["id"])
             # UAT 24 Okt (P2.3) — baris pesanan khusus: harga nego ACC turun ke rincian harga OD & SKU eksklusif.
@@ -467,7 +480,7 @@ async def _apply_decision(order_id, order, pa, entry, approval_id, new_status, p
         if new_status == "approved":
             await db.sales_orders.update_one({"id": order_id}, {"$set": {"credit_override_id": ref or ""}})
 
-    result = await _persist_pending(order_id, pa)
+    result = await _persist_pending(order_id, pa, kunci)
     berikut = next((p for p in pa if p.get("status") == "pending"), None)
     if new_status == "approved" and berikut:   # G2-D — tingkat yang belum terakhir ikut tercatat di Riwayat
         label = so_approvals.TYPE_LABELS
@@ -519,17 +532,22 @@ async def upload_evidence(order_id: str, approval_id: str, request: Request, fil
         "uploaded_by": actor["name"], "uploaded_at": now_iso(), "is_deleted": False,
     }
     # G6-B — daftar persetujuan dibaca lagi sesudah berkas tersimpan: putusan atau koreksi yang masuk di antaranya tidak tertimpa
+    from services import atomic_claim as _saga
     async with kunci_pesanan(order_id, "lampiran persetujuan"):
-        pa = list((await _load_so(order_id, ctx)).get("pending_approvals") or [])
-        for p in pa:
-            if p.get("id") == approval_id:
-                p["evidence"] = (p.get("evidence") or []) + [att]
-                # mirror ke dokumen detail bila ada
-                if p.get("ref_id"):
-                    coll = db.price_approvals if p.get("type") == "special_price" else db.credit_overrides
-                    await coll.update_one({"id": p["ref_id"]}, {"$push": {"attachments": att}, "$set": {"updated_at": now_iso()}})
-                break
-        await _persist_pending(order_id, pa)
+        kunci = (await _saga.claim_tunggu("sales_orders", order_id, "so_approval_evidence", actor=actor["name"]))[_saga.LOCK]["token"]
+        try:
+            pa = list((await _load_so(order_id, ctx)).get("pending_approvals") or [])
+            for p in pa:
+                if p.get("id") == approval_id:
+                    p["evidence"] = (p.get("evidence") or []) + [att]
+                    # mirror ke dokumen detail bila ada
+                    if p.get("ref_id"):
+                        coll = db.price_approvals if p.get("type") == "special_price" else db.credit_overrides
+                        await coll.update_one({"id": p["ref_id"]}, {"$push": {"attachments": att}, "$set": {"updated_at": now_iso()}})
+                    break
+            await _persist_pending(order_id, pa, kunci)
+        finally:
+            await _saga.release("sales_orders", order_id, kunci)
     await audit(actor["name"], "so_approval_evidence_added", "sales_order", order_id,
                 {"approval_id": approval_id, "file": file.filename})
     return att

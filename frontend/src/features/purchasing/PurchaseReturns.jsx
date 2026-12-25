@@ -52,6 +52,7 @@ import { PILIHAN_POSISI, PosisiSel } from "../../components/PosisiRetur";   // G
 import RollPickerModal from "./RollPickerModal";
 import { can } from "../../config/roles";
 import { actorLabel } from "../../utils/actorLabel";
+import { kalimatTerdampak, pesananTerdampak } from "../../utils/janjiRoll";
 import { askConfirm } from "../../services/confirmService";
 // 23 Okt — alasan, kondisi, checklist & foto PER ROLL (bentuk sama dengan retur pelanggan).
 import { pakaiRoll } from "./returPerProduk";
@@ -274,12 +275,14 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
     }
   }
 
-  async function act(id, action, body) {
+  async function act(id, action, body, lewatPemasok = false) {
     // UAT 24 Okt (audit UI tahap 2) — P-01: Setujui retur (stok keluar + nota debit) dulu sekali klik.
     if (action === "approve") {
+      // Alur RMA: barangnya baru keluar saat dikirim (pop-up kirim yang memberi tahu pesanan terdampaknya).
+      const janji = lewatPemasok ? "" : kalimatTerdampak(await pesananTerdampak(`/purchase-returns/${id}/janji-terdampak`));
       const ok = await askConfirm({
         title: "Setujui retur ke supplier?",
-        message: "Barang retur dikeluarkan dari stok dan nota debit ke supplier dibuat.",
+        message: ["Barang retur dikeluarkan dari stok dan nota debit ke supplier dibuat.", janji].filter(Boolean).join(" "),
         confirmLabel: "Setujui retur",
       });
       if (!ok) return;
@@ -579,7 +582,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
                     )}
                     {r.status === "pending_approval" && (canApprove || canReject) && (
                       <>
-                        {canApprove && <button data-testid={`return-approve-${r.id}`} onClick={() => act(r.id, "approve", { notes: "" })} className="secondary-button !px-2 !py-1 text-[11px] !text-[#1B7F4B]"><CheckCircle size={11} /> Setujui</button>}
+                        {canApprove && <button data-testid={`return-approve-${r.id}`} onClick={() => act(r.id, "approve", { notes: "" }, r.supplier_flow)} className="secondary-button !px-2 !py-1 text-[11px] !text-[#1B7F4B]"><CheckCircle size={11} /> Setujui</button>}
                         {canReject && <button data-testid={`return-reject-${r.id}`} onClick={() => setRejectTarget(r)} className="secondary-button !px-2 !py-1 text-[11px] !text-[#C0392B]"><XCircle size={11} /> Tolak</button>}
                       </>
                     )}
@@ -624,7 +627,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
         }}
         onClose={() => setDetail(null)}
         onSubmit={(r) => act(r.id, "submit")}
-        onApprove={(r) => act(r.id, "approve", { notes: "" })}
+        onApprove={(r) => act(r.id, "approve", { notes: "" }, r.supplier_flow)}
         onReject={(r) => { setDetail(null); setRejectTarget(r); }}
         onDelete={(r) => { setDetail(null); setDeleteTarget(r); }}
         onShip={setShipTarget}
