@@ -1071,19 +1071,22 @@ async def _spawn_material_po(payload, mat_snap, qty, entity_id, actor_name, mko_
     try:
         from routers.purchase_orders import _create_po_core
         from schemas import PurchaseOrderCreate, POItemCreate
+        from services.grade_service import resolve_expected_grade
+        bahan = await db.products.find_one({"id": payload["material_product_id"]}, {"_id": 0, "grade": 1})
+        mutu = resolve_expected_grade("", bahan, allow_derive=True)   # PO turunan sistem: grade dari master barang (D-19)
         po_payload = PurchaseOrderCreate(
             supplier_id=payload.get("supplier_id") or "",
             supplier_name=payload.get("supplier_name") or "",
             warehouse_id=from_wh,
             items=[POItemCreate(product_id=payload["material_product_id"], quantity=qty,
                                 unit=payload.get("material_unit") or mat_snap["base_unit"],   # dijaga require_unit
-                                price=float(payload.get("material_price") or 0))],
+                                price=float(payload.get("material_price") or 0), expected_grade=mutu["grade"])],
             expected_delivery_date=payload.get("expected_delivery_date") or "",
             notes=CATATAN_PO_BAHAN + mko_id, entity_id=entity_id,
             created_by=actor_name)
         po = await _create_po_core(po_payload, {"name": actor_name}, active_entity_id=entity_id)
         await db.purchase_orders.update_one({"id": po["id"]},
-                                            {"$set": {"makloon_order_id": mko_id}})
+                                            {"$set": {"makloon_order_id": mko_id, "items.0.expected_grade_source": mutu["source"]}})
         return po.get("id", ""), po.get("po_number", "")
     except Exception as exc:  # noqa: BLE001
         import logging

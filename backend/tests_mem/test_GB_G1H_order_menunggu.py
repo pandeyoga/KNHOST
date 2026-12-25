@@ -138,6 +138,7 @@ async def test_dua_jenjang(klien, kepala_admin, db, d, orang):  # noqa: F811
 async def test_beli_dan_proses_membuat_po_bahan_sesudah_disetujui(klien, kepala_admin, db, d, orang, caplog):  # noqa: F811
     sup = uid("sup")
     await db.suppliers.insert_one({"id": sup, "name": "Pemasok Bahan", "entity_id": KSC, "status": "active", "kind": "goods"})
+    await db.products.update_one({"id": d["m"]}, {"$set": {"grade": "A"}})
     isi = await _isi(db, d, await warna(db, d, tarif=9500), 3000, mode="buy_process", supplier_id=sup, supplier_name="Pemasok Bahan", material_price=21000)
     mko = await _wizard(klien, kepala_admin, isi)
     assert mko["approval_request"]["amount"] == 91.5 * JT and not mko["po_id"]
@@ -147,6 +148,7 @@ async def test_beli_dan_proses_membuat_po_bahan_sesudah_disetujui(klien, kepala_
     kini, po = await _lihat(db, mko), await db.purchase_orders.find_one({"supplier_id": sup}, {"_id": 0})
     assert po, caplog.text
     assert (kini["po_id"], kini["po_number"], po["items"][0]["quantity"], po["items"][0]["price"]) == (po["id"], po["po_number"], 3000, 21000)
+    assert (po["items"][0]["expected_grade"], po["items"][0]["expected_grade_source"]) == ("A", "derived_product")
 
 
 async def test_persetujuan_yang_terputus_diteruskan_tanpa_po_ganda(klien, kepala_admin, db, d, orang, monkeypatch):  # noqa: F811
@@ -154,6 +156,7 @@ async def test_persetujuan_yang_terputus_diteruskan_tanpa_po_ganda(klien, kepala
     from services import makloon_persetujuan as mpj
     sup = uid("sup")
     await db.suppliers.insert_one({"id": sup, "name": "Pemasok Bahan", "entity_id": KSC, "status": "active", "kind": "goods"})
+    await db.products.update_one({"id": d["m"]}, {"$set": {"grade": "A"}})
     isi = await _isi(db, d, await warna(db, d, tarif=9500), 3000, mode="buy_process", supplier_id=sup, supplier_name="Pemasok Bahan", material_price=21000)
     mko, asli = await _wizard(klien, kepala_admin, isi), mos.po_bahan_tertunda
 
@@ -293,7 +296,7 @@ async def test_tarif_kontrak_yang_naik_sesudah_bahan_dikirim(klien, kepala_admin
 async def test_hasil_yang_lebih_banyak_dari_rencana_dinilai_dengan_tarifnya(klien, kepala_admin, db, d, orang):  # noqa: F811
     """Ongkos Rp4.000/yard diketik di Wizard tanpa kontrak: hasil 2.600 yard ditagih Rp10,4 jt, bukan Rp8 jt."""
     isi = await _isi(db, d, await warna(db, d, tarif=4000), 2000)
-    isi["steps"][0].update(contract_id="", tariff_basis="yard", tariff_rate=4000)
+    isi["steps"][0].update(makloon_id=d["b"], contract_id="", tariff_basis="yard", tariff_rate=4000)
     mko = await _wizard(klien, kepala_admin, isi)
     assert (await _kirim(klien, kepala_admin, d, mko)).status_code == 200
     r = await _terima(klien, kepala_admin, d, mko, 2600)

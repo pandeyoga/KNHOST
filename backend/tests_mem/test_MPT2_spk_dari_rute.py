@@ -8,6 +8,7 @@ import uuid
 import pytest
 
 from core_utils import now_iso
+from pembantu_batas import order_tanpa_batas
 
 KSC = "ent_ksc"
 
@@ -79,6 +80,7 @@ async def test_MPT2_U1_rencana_dari_rute(klien, kepala_admin, dunia):
 
 
 async def test_MPT2_U2_rantai_tahap_ditegakkan(klien, kepala_admin, dunia):
+    await order_tanpa_batas()
     r = await klien.post("/api/makloon-orders", headers=kepala_admin, json=spk(dunia, [
         {"stage_code": "printing", "process_type": "printing", "makloon_id": dunia["b"],
          "output_product_id": dunia["v"]}]))
@@ -87,6 +89,7 @@ async def test_MPT2_U2_rantai_tahap_ditegakkan(klien, kepala_admin, dunia):
 
 
 async def test_MPT2_U2b_hasil_tahap_salah_ditolak(klien, kepala_admin, dunia):
+    await order_tanpa_batas()
     r = await klien.post("/api/makloon-orders", headers=kepala_admin, json=spk(dunia, [
         {"stage_code": "pfp", "process_type": "pre_treatment", "makloon_id": dunia["a"],
          "output_product_id": dunia["v"]}]))
@@ -95,6 +98,7 @@ async def test_MPT2_U2b_hasil_tahap_salah_ditolak(klien, kepala_admin, dunia):
 
 
 async def test_MPT2_U3_draf_tanpa_mitra_lalu_isi_mitra(klien, kepala_admin, dunia, db):
+    await order_tanpa_batas()
     r = await klien.post("/api/makloon-orders", headers=kepala_admin, json=spk(dunia, [
         {"stage_code": "pfp", "process_type": "pre_treatment", "output_product_id": dunia["p"]}]))
     assert r.status_code == 200, r.text

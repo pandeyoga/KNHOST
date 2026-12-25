@@ -12,6 +12,7 @@ import pytest
 
 from tests_mem.test_G2F_stok_wip_mitra import (  # noqa: F401 — fixture modul ikut terdaftar di sini
     KSC, baris_spk, buat_spk, filter_larik, kirim, langkah_celup, langkah_ke, langkah_pfd, langkah_tenun, posisi,
+from pembantu_batas import order_tanpa_batas
     rantai, terima, tiga_langkah)
 
 
@@ -59,6 +60,7 @@ async def test_G2fix_M_I3b_rantai_spk_terpisah_membawa_jasa_spk_induk(klien, kep
     roll_a = [x["roll_id"] for x in langkah_ke(a, 1)["lots"]]
     await db.inventory_rolls.update_many({"id": {"$in": roll_a}}, {"$set": {"status": "available"}})   # fixture: QC lolos
     await rebuild_balance(d["g"], d["wh"], KSC)
+    await order_tanpa_batas()
     r = await klien.post("/api/makloon-orders", headers=kepala_admin, json={
         "mode": "process_only", "material_product_id": d["g"], "material_qty": 5893, "material_unit": "yard",
         "from_warehouse_id": d["wh"], "target_warehouse_id": d["wh"], "manual_material_reason": "uji G2-fix rantai",

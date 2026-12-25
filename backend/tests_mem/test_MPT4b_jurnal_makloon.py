@@ -13,6 +13,7 @@ import uuid
 import pytest
 
 from core_utils import now_iso
+from pembantu_batas import order_tanpa_batas
 
 KSC = "ent_ksc"
 
@@ -125,6 +126,7 @@ async def test_MPT4b_U6_borongan_sekali_di_langkah_terakhir(klien, kepala_admin,
                                             "partner_kind": "makloon", "partner_id": mk, "process_type": "",
                                             "tariff_basis": "lot", "tariff_rate": 2_500_000, "status": "active",
                                             "entity_id": KSC, "tariff_qty_source": "output"})
+    await order_tanpa_batas()
     r = await klien.post("/api/makloon-orders", headers=kepala_admin, json={
         "mode": "process_only", "material_product_id": g, "material_qty": 200, "material_unit": "yard",
         "from_warehouse_id": wh, "manual_material_reason": "uji", "purpose": {"kind": "stok"},
