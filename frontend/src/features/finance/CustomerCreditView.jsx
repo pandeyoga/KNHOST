@@ -1,16 +1,16 @@
 /**
- * CustomerCreditView (MN-T2) — Keuangan › Piutang › **Titipan & Saldo Kredit**: SATU tabel per pelanggan (dulu dua layar:
- * Uang Muka Pelanggan dan Saldo Kredit, dibungkus chip oleh MN-T1).
+ * CustomerCreditView (MN-T2) — Keuangan › Piutang › **Titipan & Saldo Pelanggan**: SATU tabel per pelanggan (dulu dua layar:
+ * Uang Muka Pelanggan dan Saldo Pelanggan, dibungkus chip oleh MN-T1).
  *
  * Sumber (tidak digabung di server — `02` D1, satu angka satu pemilik; label sumber di kepala kolom):
  *  · `GET /api/ar/advance-report` (`accounting.view` / `penalty.issue`) → "Uang muka pesanan belum dikirim" (+ pesanan
  *    penyumbangnya) dan "Deposit" (titipan pelanggan PER PT cakupan — G5-A T1, keputusan M1; tanpa riwayat);
- *  · `GET /api/store-credit` (`ar_receipt.view`) → "Saldo kredit" per PT (buku saldo kredit, ada riwayat
+ *  · `GET /api/store-credit` (`ar_receipt.view`) → "Saldo pelanggan" per PT (buku saldo pelanggan, ada riwayat
  *    `GET /api/store-credit/ledger`).
  * Kolom yang sumbernya tidak boleh dibaca peran ini tidak ditampilkan (keterangan di atas tabel), bukan diisi 0.
  * Klik baris = jendela rincian: pesanan penyumbang uang muka, asal deposit (kwitansi yang uangnya menjadi titipan), dan
- * saldo kredit per PT beserta riwayatnya.
- * Aksi saldo kredit — "Pakai saldo" (`ar_receipt.create`), "Sesuaikan" & "Balik" (`ar_receipt.void`) — per PT, pop-up
+ * saldo pelanggan per PT beserta riwayatnya.
+ * Aksi saldo pelanggan — "Pakai saldo" (`ar_receipt.create`), "Sesuaikan" & "Balik" (`ar_receipt.void`) — per PT, pop-up
  * baku `StoreCreditModals.jsx`. Mode Semua PT: aksi mati dengan petunjuk "Pilih satu PT untuk mengubah saldo." (N3).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -36,13 +36,13 @@ import { can } from "../../config/roles";
 import { AdjustModal, RedeemModal, ReverseModal } from "./StoreCreditModals";
 import { bucketForDays, bucketMeta } from "./agingBuckets";
 
-export const TEKS_KOSONG = "Tidak ada titipan maupun saldo kredit.";
+export const TEKS_KOSONG = "Tidak ada titipan maupun saldo pelanggan.";
 export const PETUNJUK_SATU_PT = "Pilih satu PT untuk mengubah saldo.";
 export const SARINGAN = [
   { key: "semua", label: "Semua" },
   { key: "uang_muka", label: "Punya uang muka", test: (r) => r.uang_muka > 0 },
   { key: "deposit", label: "Punya deposit", test: (r) => r.deposit > 0 },
-  { key: "saldo_kredit", label: "Punya saldo kredit", test: (r) => r.saldo_kredit > 0 },
+  { key: "saldo_kredit", label: "Punya saldo pelanggan", test: (r) => r.saldo_kredit > 0 },
 ];
 /** `preset.bagian` alias lama (MN-T1) → saringan. */
 export const BAGIAN_KE_SARINGAN = { titipan: "uang_muka", saldo: "saldo_kredit" };
@@ -58,7 +58,7 @@ const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 
 /**
  * Gabung dua sumber menjadi satu baris per pelanggan. `adv` = `rows` laporan uang muka (atau null bila tidak berizin);
- * `sc` = ringkasan saldo kredit per (pelanggan, PT) (atau null). Jumlah = uang muka + deposit + saldo kredit.
+ * `sc` = ringkasan saldo pelanggan per (pelanggan, PT) (atau null). Jumlah = uang muka + deposit + saldo pelanggan.
  */
 export function gabungPelanggan(adv, sc) {
   const peta = new Map();
@@ -126,7 +126,7 @@ export default function CustomerCreditView({ currentUser, selectedEntity = "all"
       setSc(s ? (Array.isArray(s.data) ? s.data : []) : null);
       setError(""); setState("ready"); setMutasi({});
     } catch (e) {
-      setError(apiErrorText(e, "Titipan & saldo kredit tidak bisa dimuat.")); setState("error");
+      setError(apiErrorText(e, "Titipan & saldo pelanggan tidak bisa dimuat.")); setState("error");
     }
   }, [bacaTitipan, bacaSaldo, semuaPt, selectedEntity]);
   useEffect(() => { load(); }, [load]);
@@ -156,7 +156,7 @@ export default function CustomerCreditView({ currentUser, selectedEntity = "all"
   if (!bacaTitipan && !bacaSaldo) {
     return (
       <div className="empty-state" data-testid="customer-credit-no-access">
-        Anda belum punya akses untuk melihat titipan maupun saldo kredit pelanggan. Minta Admin menambahkan akses
+        Anda belum punya akses untuk melihat titipan maupun saldo pelanggan. Minta Admin menambahkan akses
         &apos;Uang Masuk, Piutang &amp; Faktur Pajak&apos;.
       </div>
     );
@@ -180,7 +180,7 @@ export default function CustomerCreditView({ currentUser, selectedEntity = "all"
           testId: "cc-kpi-jumlah", onClick: () => setPilihan("semua"), active: saringan === "semua" },
         bacaTitipan && kartu("Uang muka pesanan", "uang_muka", "cc-kpi-uang-muka"),
         bacaTitipan && kartu("Deposit", "deposit", "cc-kpi-deposit"),
-        bacaSaldo && kartu("Saldo kredit", "saldo_kredit", "cc-kpi-saldo"),
+        bacaSaldo && kartu("Saldo pelanggan", "saldo_kredit", "cc-kpi-saldo"),
       ]} />
       <ListToolbar testId="cc-toolbar" count={<span data-testid="cc-total">{rows.length} pelanggan</span>} actions={
         <IconButton icon={state === "loading" ? Loader2 : RefreshCw} label="Muat ulang" testId="cc-refresh" onClick={load} />}>
@@ -190,12 +190,12 @@ export default function CustomerCreditView({ currentUser, selectedEntity = "all"
             .map((x) => ({ key: x.key, label: x.label,
               count: state === "ready" ? cocokCari.filter((r) => !x.test || x.test(r)).length : undefined }))} />
         <HelpTip testId="cc-help" text={"Uang pelanggan yang dipegang perusahaan: uang muka pesanan yang barangnya belum dikirim, deposit "
-          + "(kelebihan bayar yang belum dipakai), dan saldo kredit (misalnya dari retur)."} />
+          + "(kelebihan bayar yang belum dipakai), dan saldo pelanggan (misalnya dari retur)."} />
       </ListToolbar>
       {(!bacaTitipan || !bacaSaldo) && (
         <p className="mb-2 text-fs-13 text-kn-text-2" data-testid="cc-partial-note">
           {!bacaTitipan ? "Kolom uang muka dan deposit tidak ditampilkan: butuh akses laporan piutang (akuntansi)."
-            : "Kolom saldo kredit tidak ditampilkan: butuh akses lihat penerimaan pembayaran."}</p>
+            : "Kolom saldo pelanggan tidak ditampilkan: butuh akses lihat penerimaan pembayaran."}</p>
       )}
 
       <ResponsiveTable testId="cc-table" rows={h.pageRows} rowKey="customer_id" rowTestId={(r) => `cc-row-${r.customer_id}`}
@@ -211,7 +211,7 @@ export default function CustomerCreditView({ currentUser, selectedEntity = "all"
             render: (r) => <Angka v={r.uang_muka} testId={`cc-advance-${r.customer_id}`} /> },
           bacaTitipan && { key: "deposit", header: "Deposit (Rp)", mobileLabel: "Deposit", align: "right", priority: 2,
             render: (r) => <Angka v={r.deposit} testId={`cc-deposit-${r.customer_id}`} /> },
-          bacaSaldo && { key: "saldo_kredit", header: "Saldo kredit (Rp)", mobileLabel: "Saldo kredit", align: "right", priority: 3,
+          bacaSaldo && { key: "saldo_kredit", header: "Saldo pelanggan (Rp)", mobileLabel: "Saldo pelanggan", align: "right", priority: 3,
             render: (r) => <Angka v={r.saldo_kredit} testId={`cc-credit-${r.customer_id}`} /> },
           { key: "jumlah", header: "Jumlah (Rp)", align: "right", mobile: "amount",
             render: (r) => <Angka v={r.jumlah} tebal testId={`cc-total-${r.customer_id}`} /> },
@@ -219,8 +219,8 @@ export default function CustomerCreditView({ currentUser, selectedEntity = "all"
         footer={rows.length > 0 ? <PaginationBar {...h.bar} testId="cc-pager" label="pelanggan" exportConfig={{ columns: [
           { key: "customer_name", header: "Pelanggan" }, ...(bacaTitipan ? [{ key: "uang_muka", header: "Uang muka pesanan", type: "num" },
             { key: "deposit", header: "Deposit", type: "num" }, { key: "oldest_days", header: "Umur tertua (hari)", type: "num" }] : []),
-          ...(bacaSaldo ? [{ key: "saldo_kredit", header: "Saldo kredit", type: "num" }] : []), { key: "jumlah", header: "Jumlah", type: "num" }],
-        ...h.unduh, filename: "titipan-dan-saldo-kredit" }} /> : null} />
+          ...(bacaSaldo ? [{ key: "saldo_kredit", header: "Saldo pelanggan", type: "num" }] : []), { key: "jumlah", header: "Jumlah", type: "num" }],
+        ...h.unduh, filename: "titipan-dan-saldo-pelanggan" }} /> : null} />
 
       {rinci && (
         <DetailPopup open onClose={() => setOpen("")} title={rinci.customer_name} testId="cc-detail" maxWidth="max-w-4xl"
@@ -319,8 +319,8 @@ function AsalDeposit({ customerId, deposit, params, perms, bolehLihat }) {
 function SaldoKreditPerPt({ baris, mutasi, semuaPt, bolehPakai, bolehUbah, onRetry, onRedeem, onAdjust, onReverse }) {
   return (
     <div data-testid="cc-credit-detail">
-      <Judul>Saldo kredit per PT dan riwayatnya</Judul>
-      {baris.length === 0 && <p className="text-fs-13 text-kn-text-2">Pelanggan ini tidak punya saldo kredit.</p>}
+      <Judul>Saldo pelanggan per PT dan riwayatnya</Judul>
+      {baris.length === 0 && <p className="text-fs-13 text-kn-text-2">Pelanggan ini tidak punya saldo pelanggan.</p>}
       {semuaPt && baris.length > 0 && (bolehPakai || bolehUbah) && (
         <p className="mb-2 text-fs-13 text-kn-text-2" data-testid="cc-one-pt-hint">{PETUNJUK_SATU_PT}</p>)}
       {baris.map((p) => {
@@ -338,7 +338,7 @@ function SaldoKreditPerPt({ baris, mutasi, semuaPt, bolehPakai, bolehUbah, onRet
                     title={semuaPt ? PETUNJUK_SATU_PT : undefined} onClick={() => onAdjust(p)}>Sesuaikan</Button>)}
                 {bolehPakai && (
                   <Button jenis="utama" icon={ArrowDownCircle} testId={`cc-redeem-${p.customer_id}`} disabled={semuaPt || kosong}
-                    title={semuaPt ? PETUNJUK_SATU_PT : kosong ? "Saldo kredit tidak positif." : undefined}
+                    title={semuaPt ? PETUNJUK_SATU_PT : kosong ? "Saldo pelanggan tidak positif." : undefined}
                     onClick={() => onRedeem(p)}>Pakai saldo</Button>)}
               </span>
             </div>

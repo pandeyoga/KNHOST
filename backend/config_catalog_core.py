@@ -288,7 +288,7 @@ E("ar.aging_buckets", group="pembayaran-pelanggan", section="syarat-bayar", type
   help="Batas hari tiap kolom laporan Umur Piutang. Ketik dipisah koma: 30, 60, 90 berarti kolom 1–30, 31–60, "
        "61–90, dan di atas 90 hari.",
   impact="Mengubah kolom laporan Umur Piutang serta definisi 'pelanggan bermasalah'. Kolom umur uang muka pelanggan "
-         "(Titipan & saldo kredit) memakai batas yang sama.",
+         "(Titipan & saldo pelanggan) memakai batas yang sama.",
   example="14, 30, 60 → kolom 1–14, 15–30, 31–60, di atas 60 hari",
   # G2-D (4a, audit 05-A2-2; keputusan D-12 B) — umur uang muka pelanggan memakai batas yang sama.
   consumers=("services/ar_aging_service.py:_bucket", "services/advance_report_service.py:advance_report"),

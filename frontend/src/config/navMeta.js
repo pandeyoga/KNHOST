@@ -249,7 +249,7 @@ export const PAGE_META = {
   "cs-bi-hrd":            { kicker: "Analitik (BI)",  title: "Dasbor BI SDM" },
   // MN-T1 — view baru (tab hub yang merender layar lama tanpa perubahan) + Kas Kecil (dulu id hub, kini pembungkus).
   "collection-worklist":  { kicker: "Keuangan \u00b7 Piutang", title: "Penagihan & Penerimaan \u00b7 Daftar Kerja Penagihan" },
-  "customer-credit":      { kicker: "Keuangan \u00b7 Piutang", title: "Titipan & Saldo Kredit Pelanggan" },
+  "customer-credit":      { kicker: "Keuangan \u00b7 Piutang", title: "Titipan & Saldo Pelanggan" },
   "credit-overrides":     { kicker: "Keuangan \u00b7 Piutang", title: "Kredit & Plafon \u00b7 Daftar Kerja Kredit" },   // CR-T5
   "sales-performance":    { kicker: "SDM \u00b7 Kinerja & Insentif", title: "Capaian Insentif" },   // KM-T5 — alias
   "incentive-schemes":    { kicker: "SDM \u00b7 Kinerja & Insentif", title: "Skema & Tarif Komisi" },   // KM-T5/KA-9 — alias
