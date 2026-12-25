@@ -66,7 +66,8 @@ async def ambil(perjalanan_id: str) -> Dict[str, Any]:
 async def pagari(p: Dict[str, Any], ctx: Any, *, ubah: bool = False, gudang_barang: bool = False) -> Optional[List[str]]:
     """Perjalanan milik beberapa PT: boleh dibuka bila salah satu PT-nya terjangkau; mengubahnya butuh semua PT-nya. Sopirnya sendiri
     selalu boleh membukanya. Petugas gudang membuka perjalanan gudangnya dan yang membawa barang gudangnya; mengubahnya hanya dari
-    gudang perjalanannya, kecuali `gudang_barang` (menerbitkan surat jalan barangnya sendiri) atau gudang asalnya terisi sendiri.
+    gudang perjalanannya, kecuali `gudang_barang` (menerbitkan surat jalan barangnya sendiri) atau gudang asalnya terisi sendiri. Belum
+    punya gudang asal: gudang barang di dalamnya yang mengubahnya.
     Hasilnya id pesanan yang boleh tampil bagi akun bercakupan "milik saya"; `None` = semua muatannya."""
     from services.lingkup_gudang import boleh_di_gudang, wajib_di_gudang
     if not ubah and p.get("driver_user_id") and p["driver_user_id"] == ctx.user.get("id"):
@@ -78,10 +79,26 @@ async def pagari(p: Dict[str, Any], ctx: Any, *, ubah: bool = False, gudang_bara
     if p.get("warehouse_id") and not ((gudang_barang or not ubah or p.get("gudang_otomatis")) and any(
             [await boleh_di_gudang(ctx, w) for w in await muat_truk.gudang_muatan(p.get("muatan") or [])])):
         await wajib_di_gudang(ctx, p["warehouse_id"], "mengurus perjalanan dari gudang ini")
+    elif ubah and not p.get("warehouse_id"):
+        await _wajib_gudang_barangnya(p, ctx)
     saya = None if ubah else await pesanan_terlihat(ctx.user)
     if saya is not None and not any(m["order_id"] in saya for m in p.get("muatan") or []):
         raise HTTPException(status_code=403, detail="Perjalanan ini tidak membawa pesanan Anda.")
     return saya
+
+
+async def _wajib_gudang_barangnya(p: Dict[str, Any], ctx: Any) -> None:
+    """P1-B — perjalanan tanpa gudang asal dinilai dari gudang barang kirimannya. Gudangnya tidak diketahui sama sekali (hanya menjemput
+    retur, atau data lama): hanya pemegang semua lokasi."""
+    from services.lingkup_gudang import boleh_di_gudang, lingkup_gudang, wajib_di_gudang
+    if await lingkup_gudang(ctx) is None:
+        return
+    gudang = await muat_truk.gudang_muatan(p.get("muatan") or []) or p.get("gudang_ids") or []
+    if any([await boleh_di_gudang(ctx, w) for w in gudang]):
+        return
+    if gudang:
+        await wajib_di_gudang(ctx, gudang[0], "mengurus perjalanan yang membawa barang gudang ini")
+    raise HTTPException(status_code=403, detail="Perjalanan ini belum punya gudang asal, jadi hanya bisa diubah petugas yang memegang semua lokasi.")
 
 
 async def isi_gudang(perjalanan_id: str) -> None:
