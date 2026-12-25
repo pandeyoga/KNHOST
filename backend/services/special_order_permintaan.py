@@ -4,6 +4,8 @@
   tombol "Buat PR", dan pembuatan PO membaca hitungan yang sama.
 * Membeli lebih dari kebutuhan boleh, tetapi beralasan: `buat_pr` (PR manual) dan `periksa_po` (PR menjadi PO) menahan yang
   belum beralasan. Keduanya memegang kunci barang pesanan (`terkunci`), jadi dua pembelian bersamaan tidak sama-sama lolos.
+* G7-T3 — yang dibeli tanpa PR (PO yang diketik, PO yang dinaikkan di atas PR-nya, RFQ) ikut terhitung dan memakai aturan yang sama:
+  `beli_langsung`, `di_luar_pr`; alasannya tersimpan di PO itu (`over_need`).
 * `lepaskan` dan `khusus_barang`: hanya baris milik barang itu yang dibatalkan atau disetujui; barang lain di PR yang sama tetap
   berjalan (`pr_pisah_service`)."""
 from __future__ import annotations
@@ -133,9 +135,43 @@ async def _ringkas_pr(n: Dict[str, Any], pr: Dict[str, Any], baris: List[Dict[st
             "alasan_lebih": [x for x in dict.fromkeys([*(x.get("reason") or "" for x in lebih), *alasan]) if x]}
 
 
-async def _samakan_dok_gabungan(n: Dict[str, Any], mati: set) -> None:
+async def _jumlah_po(n: Dict[str, Any], po: Dict[str, Any]) -> Optional[Tuple[float, float]]:
+    """(jumlah barang ini di PO yang masih berlaku, bagiannya yang dipesan untuk PR), satuan barang pesanan. None = tidak bisa disamakan."""
+    from services.pr_sourcing_service import jumlah_berlaku
+    berlaku = alokasi = 0.0
+    for it in [i for i in po.get("items") or [] if i.get("product_id") == n["product_id"]]:
+        b = await ke_satuan(n, it, jumlah_berlaku(po, it))
+        if b is None:
+            return None
+        berlaku += b
+        alokasi += await ke_satuan(n, it, sum(float(a.get("qty") or 0) for a in it.get("pr_allocations") or [])) or 0.0
+    return round(berlaku, 3), round(alokasi, 3)
+
+
+async def di_luar_pr(od: Dict[str, Any], n: Dict[str, Any], po_id: str, tercatat: float) -> float:
+    """G7-T3 — jumlah barang ini di satu PO yang tidak berasal dari PR mana pun (PO-nya dinaikkan di atas PR-nya). `tercatat` =
+    yang sudah diketahui tercatat di PR. Hanya untuk pesanan pemilik SKU khususnya."""
+    if n.get("sku_khusus") != od["id"]:
+        return 0.0
+    po = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0}) or {}
+    jumlah = await _jumlah_po(n, po)
+    if not jumlah or jumlah[0] <= max(tercatat, jumlah[1]) + BEDA:
+        return 0.0
+    semua = 0.0
+    async for p in db.purchase_requisitions.find({"items.realizations.ref_id": po_id}, {"_id": 0, "items": 1}):
+        for it in p.get("items") or []:
+            if it.get("product_id") == n["product_id"]:
+                semua += await ke_satuan(n, it, sum(float(r.get("qty") or 0) for r in it.get("realizations") or []
+                                                    if r.get("ref_id") == po_id and not r.get("voided"))) or 0.0
+    dasar = max(semua, tercatat, jumlah[1])
+    # PO dari PR lama tanpa catatan realisasi: jumlahnya milik PR itu, bukan tambahan.
+    return round(jumlah[0] - dasar, 3) if dasar > 0 and jumlah[0] - dasar > BEDA else 0.0
+
+
+async def _samakan_dok_gabungan(od: Dict[str, Any], n: Dict[str, Any], mati: set) -> None:
     """PO gabungan beberapa PR untuk barang ini: dulu pesanan hanya mencatat jumlah PR pertama, sehingga sisanya tampak belum
-    dibeli. Yang dihitung = yang tercatat di semua PR-nya, tidak melebihi jumlah PO yang masih berlaku."""
+    dibeli. Yang dihitung = yang tercatat di semua PR-nya, tidak melebihi jumlah PO yang masih berlaku. G7-T3 — ditambah yang
+    dibeli di luar PR; PO tanpa PR dihitung sebesar jumlahnya sekarang."""
     for d in n["active_docs"]:
         if d.get("type") != "po" or d.get("berlaku") is None or d["id"] in mati:
             continue
@@ -144,6 +180,11 @@ async def _samakan_dok_gabungan(n: Dict[str, Any], mati: set) -> None:
             for it in baris:
                 q = sum(float(r.get("qty") or 0) for r in it.get("realizations") or [] if r.get("ref_id") == d["id"] and not r.get("voided"))
                 tercatat += await ke_satuan(n, it, q) or 0.0
+        if d.get("pr_id") == "":
+            tercatat = d["berlaku"]
+        elif d["berlaku"] > tercatat + BEDA:
+            d["di_luar_pr"] = await di_luar_pr(od, n, d["id"], tercatat)
+            tercatat += d["di_luar_pr"]
         if tercatat > float(d["quantity"] or 0) + BEDA:
             d["quantity"] = round(max(min(tercatat, d["berlaku"]), float(d["quantity"] or 0)), 3)
 
@@ -156,15 +197,20 @@ async def hitung(od: Dict[str, Any], rows: List[Dict[str, Any]], *, timpa: Optio
     for n in rows:
         docs = {d["id"]: d for d in n["active_docs"]}
         n["prs_dok"] = [(p, b) for p, b in ((p, baris_barang(od, n, p)) for p in semua) if b]
-        await _samakan_dok_gabungan(n, mati)
+        await _samakan_dok_gabungan(od, n, mati)
         n["prs"] = [await _ringkas_pr(n, p, b, docs, mati) for p, b in n["prs_dok"]]
         kelompok.setdefault(n["product_id"] or n["key"], []).append(n)
     tutup_sisa = {ln.get("item_id") for ln in (od.get("closed_short") or {}).get("lines") or []}
     for grup in kelompok.values():   # dua barang ber-SKU sama berbagi PR manual yang sama
         prs = {p["id"]: p for n in grup for p in n["prs"]}
         docs = {d["id"]: d for n in grup for d in n["active_docs"]}
-        lepas = sum(float(d["quantity"] if d.get("quantity") is not None else grup[0]["quantity"]) for d in docs.values()
-                    if d.get("pr_id") not in prs and not any(p.get("po_id") == d["id"] for n in grup for p, _b in n["prs_dok"]))
+        tanpa_pr = {d["id"]: float(d["quantity"] if d.get("quantity") is not None else grup[0]["quantity"])
+                    if d.get("pr_id") not in prs and not any(p.get("po_id") == d["id"] for n in grup for p, _b in n["prs_dok"])
+                    else float(d.get("di_luar_pr") or 0) for d in docs.values()}
+        lepas = sum(tanpa_pr.values())
+        izin_po = {d["id"]: round(min(sum(float(x.get("lebih") or 0) for x in d["over_need"]), tanpa_pr[d["id"]]), 3)
+                   for d in docs.values() if d.get("over_need")}
+        izin = {**{p["id"]: p["izin_lebih"] for p in prs.values()}, **izin_po}
         ditolak = sum(float(d.get("ditolak") or 0) for d in docs.values())
         butuh = sum(n["quantity"] for n in grup)
         dibeli = sum(p["jumlah"] - p["terbuka"] + p["lain"] for p in prs.values()) + lepas - ditolak
@@ -183,10 +229,12 @@ async def hitung(od: Dict[str, Any], rows: List[Dict[str, Any]], *, timpa: Optio
                       "lebih": lebih if lebih > BEDA and not ditutup else 0.0,
                       "pengganti": round(min(n["sisa_beli"], sum(float(d.get("ditolak") or 0) for d in n["active_docs"])), 3),
                       "hitungan": {"kebutuhan": butuh, "dibeli": round(dibeli, 3), "total": round(total, 3),
-                                   "izin_lebih": round(sum(p["izin_lebih"] for p in prs.values()), 3),
-                                   "izin_dibeli": [p["id"] for p in prs.values() if p["jumlah"] - p["terbuka"] + p["lain"] > BEDA],
-                                   "izin_per_pr": {p["id"]: p["izin_lebih"] for p in prs.values() if p["izin_lebih"]},
-                                   "alasan": list(dict.fromkeys(a for p in prs.values() for a in p["alasan_lebih"]))}})
+                                   "izin_lebih": round(sum(izin.values()), 3),
+                                   "izin_dibeli": [*(p["id"] for p in prs.values() if p["jumlah"] - p["terbuka"] + p["lain"] > BEDA), *izin_po],
+                                   "izin_per_pr": {k: v for k, v in izin.items() if v},
+                                   "alasan": list(dict.fromkeys([*(a for p in prs.values() for a in p["alasan_lebih"]),
+                                                                 *(x.get("reason") or "" for d in docs.values() if izin_po.get(d["id"])
+                                                                   for x in d["over_need"])]))}})
 
 
 def _milik_sendiri(pr_id: str, grup: List[Dict[str, Any]]) -> bool:
@@ -257,7 +305,13 @@ async def _nilai_lebih(kena: Dict[str, List[Dict[str, Any]]], alasan: str, pelak
             n = rows.get(pid)
             if not n:
                 continue
-            tambah = round(sum([await ke_satuan(n, it, float(it["jumlah"])) or 0.0 for it in baris if it.get("product_id") == pid]), 3)
+            tambah = 0.0
+            for it in [x for x in baris if x.get("product_id") == pid]:   # negatif = jumlah lama yang digantikan (PO diubah)
+                q = await ke_satuan(n, it, abs(float(it["jumlah"]))) or 0.0
+                tambah += q if float(it["jumlah"]) >= 0 else -q
+            tambah = round(tambah, 3)
+            if tambah <= BEDA:
+                continue
             h = n["hitungan"]
             sudah = h["dibeli"] if po else h["total"]
             ikut = {*h["izin_dibeli"], *(it.get("pr_id") for it in baris)}   # alasan di PR yang belum dibeli tidak dipakai PR lain
@@ -336,6 +390,21 @@ async def periksa_po(prs: List[Dict[str, Any]], lines_by_pr: Dict[str, List[Dict
         pr_id = next(it["pr_id"] for it in reversed(kena[x["special_order_id"]]) if it.get("product_id") == x["product_id"])
         out.setdefault(pr_id, []).append(x)
     return out
+
+
+@asynccontextmanager
+async def beli_langsung(baris: List[Tuple[str, Dict[str, Any]]], alasan: str, pelaku: str, *, po: bool = False) -> AsyncIterator[List[Dict[str, Any]]]:
+    """G7-T3 — PO yang jumlahnya tidak datang dari tombol PR: selama PO-nya ditulis, barang pesanan khususnya terkunci. Yang
+    diberikan = catatan membeli lebih (`over_need`) untuk PO itu; berlebih tanpa alasan ditolak dengan kalimat yang sama dengan PR."""
+    kena = await _barang_kena(baris)
+    if not kena:
+        yield []
+        return
+    try:
+        async with terkunci(await _kunci_barang(kena), pelaku):
+            yield await _nilai_lebih(kena, alasan, pelaku, po=po)
+    except ful.FulfillmentConflict as exc:
+        raise HTTPException(status_code=409, detail="Barang pesanan khusus ini sedang dibeli orang lain. Tunggu sebentar, muat ulang, lalu coba lagi.") from exc
 
 
 async def lebih_dari_kenaikan(pr: Dict[str, Any], line: Dict[str, Any], tambah: float) -> float:

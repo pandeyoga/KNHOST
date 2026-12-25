@@ -21,7 +21,7 @@ permintaan dan bukan parameter rute, jadi API publik tidak berubah dan klien tid
 """
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any, Dict, Iterator
+from typing import Any, Dict, Iterator, Optional
 
 from fastapi import HTTPException
 
@@ -33,16 +33,25 @@ PENGGANTI_RETUR = "pengganti_retur"
 KONVERSI_PESANAN_KHUSUS = "konversi_pesanan_khusus"
 
 _LANJUTAN: ContextVar[str] = ContextVar("kn_pesanan_lanjutan", default="")
+_WARISAN: ContextVar[Optional[Dict[str, Any]]] = ContextVar("kn_warisan_pesanan", default=None)
 
 
 @contextmanager
-def pesanan_lanjutan(asal: str) -> Iterator[None]:
-    """Tandai pesanan yang dibuat DI DALAM blok ini sebagai lanjutan dokumen yang sudah berjalan (`asal`)."""
-    token = _LANJUTAN.set(asal)
+def pesanan_lanjutan(asal: str, warisan: Optional[Dict[str, Any]] = None) -> Iterator[None]:
+    """Tandai pesanan yang dibuat DI DALAM blok ini sebagai lanjutan dokumen yang sudah berjalan (`asal`). `warisan`
+    (G6-C) = yang diturunkan dokumen itu: `id` pesanan, `pajak` (field pajak pesanan asal), `isi` (field yang ikut tersimpan
+    sejak pesanannya lahir), `niat` (rujukan di niat pembuatannya)."""
+    token, token_w = _LANJUTAN.set(asal), _WARISAN.set(warisan)
     try:
         yield
     finally:
         _LANJUTAN.reset(token)
+        _WARISAN.reset(token_w)
+
+
+def warisan_pesanan() -> Dict[str, Any]:
+    """Warisan dari `pesanan_lanjutan(…)`; {} di luar blok itu. Sama dengan penandanya: hanya server yang memasangnya."""
+    return _WARISAN.get() or {}
 
 
 def lanjutan_berjalan() -> bool:

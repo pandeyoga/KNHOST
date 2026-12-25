@@ -94,7 +94,18 @@ async def _samakan_biaya_khusus(po: Dict[str, Any]) -> None:
 async def recompute_po_status(po_id: str) -> bool:
     """Depth 1A — hitung status PO dari received_qty tiap item; True bila statusnya berpindah.
     Tidak menimpa status terminal (cancelled/rejected/closed_short/completed), dan tidak melewati persetujuan yang belum diberikan
-    (G1-H): barang yang datang selagi PO menunggu persetujuan dihitung saat PO itu disetujui."""
+    (G1-H): barang yang datang selagi PO menunggu persetujuan dihitung saat PO itu disetujui.
+    G7-T3 — ditulis hanya di atas status dan barang yang dihitung; berubah di selanya (dibatalkan, diubah, diterima lagi) → dihitung ulang."""
+    for _ in range(20):
+        pindah = await _hitung_status_po(po_id)
+        if pindah is not None:
+            return pindah
+    logger.warning("[recompute_po_status] PO %s terus berubah, statusnya dihitung pada penerimaan berikutnya", po_id)
+    return False
+
+
+async def _hitung_status_po(po_id: str) -> Optional[bool]:
+    """Sekali hitung. None = PO berubah di sela hitungan, belum ada yang ditulis."""
     po = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0})
     if not po or po.get("status") in TERMINAL_PO_STATUSES or po.get("status") == "waiting_approval":
         return False
@@ -126,8 +137,9 @@ async def recompute_po_status(po_id: str) -> bool:
             update_ops["$push"] = {"timeline": timeline_entry(
                 "received", "Barang diterima sebagian", "Sistem",
                 f"Diterima {total_received:g}")}
-        await pintu_status.tulis("purchase_orders", {"id": po_id}, update_ops,
-                                 tanpa_syarat="status turunan dari jumlah diterima, dihitung ulang sesudah tiap penerimaan")
+        tertulis = await pintu_status.tulis("purchase_orders", {"id": po_id, "status": po.get("status"), "items": items}, update_ops)
+        if not tertulis.modified_count:
+            return None
         await _samakan_biaya_khusus(po)
         from services.special_order_fulfillment import pesanan_khusus_po
         for od_id in (pesanan_khusus_po(po) if new_status == "completed" else []):   # G6-A — PO gabungan: tiap pesanannya
@@ -281,6 +293,36 @@ async def _create_inbound_tasks_for_po(po: Dict[str, Any]) -> None:
         from services import doc_refs_service as _refs
         await _refs.safe_link(("grn", task_id), ("purchase_order", po["id"]),
                               "parent", note=f"penerimaan {item.get('product_name', '')}".strip())
+
+
+async def sapu_tugas_po(sejak: str, sebelum: str) -> int:
+    """G7-T3 — penyapu berkala (`niat.sapu`): PO siap diterima yang prosesnya mati sebelum semua tugas penerimaannya dibuat,
+    padahal tanpa tugas barangnya tidak bisa diterima. Hanya baris yang belum pernah punya tugas; PO kontrak memang tanpa tugas.
+    → jumlah PO yang dilengkapi."""
+    from services import atomic_claim
+    beres = 0
+    async for po in db.purchase_orders.find({"status": "pending", "po_type": {"$ne": "blanket"},
+                                             "updated_at": {"$gt": sejak, "$lt": sebelum}}, {"_id": 0}):
+        try:
+            if not await _tanpa_tugas(po):
+                continue
+            po = await atomic_claim.claim("purchase_orders", po["id"], "po_tugas_gudang", precondition={"status": "pending"}, actor="System")
+            try:
+                baris = await _tanpa_tugas(po)
+                if baris:
+                    await _create_inbound_tasks_for_po({**po, "items": baris})
+                    await kedatangan_berubah(po)
+                    beres += 1
+            finally:
+                await atomic_claim.release("purchase_orders", po["id"], po[atomic_claim.LOCK]["token"])
+        except Exception as exc:  # noqa: BLE001 — satu kegagalan tidak menghentikan sisanya; dicoba lagi putaran berikutnya
+            logger.warning("[po] tugas penerimaan %s belum dilengkapi: %s", po["id"], getattr(exc, "detail", None) or exc)
+    return beres
+
+
+async def _tanpa_tugas(po: Dict[str, Any]) -> List[Dict[str, Any]]:
+    ada = await db.wms_tasks.distinct("product_id", {"po_id": po["id"], "flow_type": "inbound"})
+    return [it for it in po.get("items") or [] if it.get("product_id") not in ada]
 
 
 PO_CARI = ["po_number", "supplier_name", "warehouse_name", "sales_name", "pr_number", "items.product_name", "items.sku"]
@@ -541,8 +583,10 @@ async def _create_po_core(payload: PurchaseOrderCreate, actor: Dict[str, Any], *
     # FASE F (PS-12) — jangan membelanjakan uang untuk barang yang spesifikasinya
     # belum sah (konsep/labdip/proofing) atau sudah dihentikan.
     from services import rnd_gate
+    from services import special_order_beli as _odb
+    _bebas = await _odb.bebas_rilis(list(products.values()))   # G7-T3 — SKU pesanan khusus yang jalurnya diputus beli (sama dengan PR)
     await rnd_gate.assert_orderable(
-        [products[it.product_id] for it in payload.items if it.product_id in products],
+        [products[it.product_id] for it in payload.items if it.product_id in products and it.product_id not in _bebas],
         where="Purchase Order")
     # P05 DEC-07 — PO supplier untuk barang jadi mengikuti sumber restock artikel.
     from services import restock_source_service as _rss
@@ -856,7 +900,10 @@ async def _create_po_core(payload: PurchaseOrderCreate, actor: Dict[str, Any], *
         po["timeline"].append(timeline_entry(
             "budget_warning", "Peringatan anggaran", actor_name, " · ".join(budget_check["warnings"])[:400]))
 
-    await db.purchase_orders.insert_one(po)
+    async with _odb.ditulis_langsung(po, over_reason=payload.over_reason, supplier_reason=payload.supplier_reason, actor=actor) as _khusus:
+        po.update(_khusus)
+        await db.purchase_orders.insert_one(po)
+        _khusus_warnings = await _odb.tautkan_po(po, payload.supplier_reason, actor)
 
     # FASE F-2 — tandai kontrak pembelian yang dipakai (usage_count + last_used_at).
     if _used_contracts:
@@ -887,6 +934,7 @@ async def _create_po_core(payload: PurchaseOrderCreate, actor: Dict[str, Any], *
         await notify_po_awaiting_approval(po)
 
     out = safe_doc(po)
+    out["warnings"] = _khusus_warnings   # G7-T3 — kalimat yang sama dengan PO dari PR
     await _attach_peringatan(out, actor)   # KODE R-9 — pemasok PO ≠ pemasok artikel → peringatan (tidak memblokir)
     return out
 
@@ -920,7 +968,9 @@ async def amend_purchase_order(po_id: str, payload: PurchaseOrderAmend, request:
     updated = result["po"]
     from services.pr_sourcing_service import samakan_realisasi_po
     from services.special_order_perkiraan import segarkan_dokumen
+    from services.special_order_beli import tautkan_po
     await samakan_realisasi_po(po_id, actor_name=actor["name"])   # G6-A — jumlahnya berubah → sisa PR-nya ikut terbuka/tertutup
+    khusus = await tautkan_po(updated, payload.reason, actor)   # G7-T3 — tambahan di luar PR ikut tercatat di pesanan khususnya
     await segarkan_dokumen(updated)   # G6-A — tanggal kirim PO berubah → perkiraan pesanan khususnya ikut
     from services import po_variance_task_service as _pvt
     await _pvt.close_amendment_tasks(po_id, actor["name"])  # W2-REQ-06
@@ -929,11 +979,12 @@ async def amend_purchase_order(po_id: str, payload: PurchaseOrderAmend, request:
         await notify_po_awaiting_approval(updated)
         from services.vendor_bill_service import sync_po_billing
         await sync_po_billing(po_id)   # S2 — ringkasan tagihan mengikuti nilai versi baru
-        return await _attach_peringatan(safe_doc(await db.purchase_orders.find_one({"id": po_id}, {"_id": 0})), actor)
+        out = safe_doc(await db.purchase_orders.find_one({"id": po_id}, {"_id": 0}))
+        return await _attach_peringatan({**out, "warnings": khusus}, actor)
     await _create_inbound_tasks_for_po(updated)
     out = safe_doc(await _settle_after_revision(po_id))
     await kedatangan_berubah(out)   # G5-B — jumlah atau tanggalnya berubah → ikatan pesanan yang menunggu ikut
-    return await _attach_peringatan(out, actor)
+    return await _attach_peringatan({**out, "warnings": khusus}, actor)
 
 
 async def _assert_fresh_decision(po: Dict[str, Any], request: Request, body: Optional[Dict[str, Any]] = None) -> None:

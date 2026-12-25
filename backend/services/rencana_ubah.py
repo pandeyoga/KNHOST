@@ -22,11 +22,12 @@ from fastapi import HTTPException
 from core_utils import now_iso
 from db import db
 from services import alokasi_pesanan as ap
+from services import hak_roll
 from services import rencana_kirim as rk
 from services import rencana_tugas as rt
 from services.doc_events import catat_di_pesanan
 from services.fulfillment_status import PRE_FULFILL
-from services.kunci_pesanan import kunci_pesanan
+from services.pesanan_tuntas import kunci_pesanan
 
 AKSI = "rencana_ubah"
 TAHAN_DETIK = 60
@@ -40,7 +41,6 @@ def _bentrok(pesan: str) -> HTTPException:
 
 
 async def _baca(order_id: str, *, ulang: bool = False) -> Dict[str, Any]:
-    from services import amendment_service
     order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0})
     if not order:
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan.")
@@ -48,7 +48,6 @@ async def _baca(order_id: str, *, ulang: bool = False) -> Dict[str, Any]:
         raise rk.galat("PESANAN_MATI", "Pesanan ini sudah batal, jadi kirimannya tidak bisa diubah.", 409)
     if order.get("status") in SELESAI and not (ulang and order["status"] == "shipped"):
         raise rk.galat("SUDAH_DIKIRIM", "Semua barang pesanan ini sudah dikirim, jadi kirimannya tidak bisa diubah.", 409)
-    await amendment_service.tolak_bila_belum_tuntas(order_id)
     return order
 
 
@@ -162,7 +161,8 @@ async def _terapkan(doc: Dict[str, Any]) -> Dict[str, Any]:
     order = await db.sales_orders.find_one({"id": oid}, {"_id": 0})
     if niat["sasaran"]:
         jauh = {p: g for p, g in (await _roll_jauh(order)).items() if p in niat["sasaran"]}
-        await _pindahkan_roll(order, jauh, niat["sasaran"], niat["oleh"])
+        async with hak_roll.boleh_dipegang_lagi(oid):
+            await _pindahkan_roll(order, jauh, niat["sasaran"], niat["oleh"])
     if order.get("status") not in PRE_FULFILL:
         await mesin._regen_tasks(oid, niat["oleh"])
     elif rk.dipecah(order):

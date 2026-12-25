@@ -274,7 +274,8 @@ async def test_antrean_tetap_jalan_saat_pesanan_terdepan_terhalang_lot(klien, db
     assert await _pegang(db, depan["id"]) == {"A": 50} and await _pegang(db, kedua["id"]) == {"B": 40}
     assert hasil["qty_fulfilled"] == 40
     bo = (await db.sales_orders.find_one({"id": depan["id"]}))["backorders"][0]
-    assert bo["lot_hold"]["qty"] == 30 and bo["lot_hold"]["lots"] == [{"lot": "B", "qty": 60}]
+    # G5-B: yang disebut hanya bagian lot B yang bisa menjadi milik pesanan ini; 30 lainnya hak pesanan kedua
+    assert bo["lot_hold"]["qty"] == 30 and bo["lot_hold"]["lots"] == [{"lot": "B", "qty": 30}]
     assert await db.notifications.count_documents({"ref": {"$regex": f"^backorder_lot.*{depan['id']}"}}) >= 1
     # lot yang sama datang → langsung terisi tanpa bertanya
     await _masuk(db, pid, "A", 30)

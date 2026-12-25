@@ -98,6 +98,7 @@ async def _kembalikan(po: Dict[str, Any], isi: Dict[str, Any], aktor: Dict[str, 
     from services import po_variance_task_service as pvt
     from services.pr_sourcing_service import hidupkan_realisasi_po, samakan_realisasi_po
     from services.po_amendment_service import diff_po_items
+    from services.special_order_beli import segarkan_tautan_po, tautkan_po
     from services.special_order_perkiraan import segarkan_dokumen
     isi = await _dengan_kenyataan(po, isi)
     # Isian yang belum ada di PO saat disetujui (mis. catatan) dan baru muncul di perubahannya ikut dihapus.
@@ -120,6 +121,9 @@ async def _kembalikan(po: Dict[str, Any], isi: Dict[str, Any], aktor: Dict[str, 
     await _create_inbound_tasks_for_po(updated)
     await hidupkan_realisasi_po(po["id"], actor_name=aktor["name"])
     await samakan_realisasi_po(po["id"], actor_name=aktor["name"], alasan=judul)
+    if po.get("special_order_ids"):   # G7-T3 — jumlah dan tautan di pesanan khususnya ikut kembali, lewat pintu yang sama dengan perubahan PO
+        await segarkan_tautan_po(po["id"])
+        await tautkan_po(updated, "", aktor)
     await segarkan_dokumen(updated)
     return await _settle_after_revision(po["id"])
 

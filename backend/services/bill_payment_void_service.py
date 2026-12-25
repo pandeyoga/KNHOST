@@ -21,8 +21,11 @@ tagihan biaya dari mutasi (`expense_bill_service.batal_dari_mutasi`). Urutan `02
   EFEK kas (`kas_void_klaim.batalkan`): jurnal asal dipastikan → kas diklaim BERSYARAT (`status` dibaca, belum
     tercocok; pencocok mutasi yang datang sesudahnya gagal) → pembalik `post_durable(raise_on_fail)` → kas selesai.
     Gagal → kas dipulihkan (bila belum ada pembalik), kunci dilepas, 409, tagihan TIDAK dibuka.
-  SELESAI → pembayaran ditandai batal, `amount_paid` turun, tagihan kembali `posted` (bersyarat token kunci; klaim sendiri
-    dicabut) → niat bayar ditandai batal → ringkasan PO → audit.
+  SELESAI → pembayaran ditandai batal, `amount_paid` turun, tagihan kembali `posted` (bersyarat token kunci) → niat bayar
+    ditandai batal → ringkasan PO → klaim sendiri dilepas → audit.
+
+G7-T3 — mati di tengah: kunci tagihan menyimpan niatnya (pembayaran dan alasannya), `lanjutkan` menjalankan urutan yang sama
+lagi. Kas yang sudah dibalik tidak dibalik dua kali, dan pembayaran yang sudah ditandai batal tinggal dituntaskan turunannya.
 """
 from __future__ import annotations
 
@@ -107,20 +110,17 @@ async def jalankan(bill: Dict[str, Any], rencana: Dict[str, Any], alasan: str, a
     from dependencies import audit
     from services import atomic_claim as _saga
     from services import kas_void_klaim as kvk
-    from services.vendor_bill_service import sync_po_billing
     pay = rencana["pay"]
     alasan = (alasan or "").strip()
     nama = actor.get("name", "")
     if rencana["jenis"] == "potongan":   # G5-B — klaim, pembalik potongan, pemakaian kembali ke kolam
         from services import uang_muka_pemakaian_service as _ump
-        baru = await _ump.batalkan_potongan(bill, pay, alasan, actor)
-        if baru.get("po_id"):
-            await sync_po_billing(baru["po_id"])
-        return baru
+        return await _ump.batalkan_potongan(bill, pay, alasan, actor)
     belum_batal = {"payments": {"$elemMatch": {"id": pay["id"], "voided": {"$ne": True}}}}
     sendiri = not token
     if sendiri:
-        klaim = await _saga.claim(COLL, bill["id"], "vendor_bill_payment_void", actor=nama, precondition=belum_batal)
+        klaim = await _saga.claim(COLL, bill["id"], "vendor_bill_payment_void", actor=nama, precondition=belum_batal,
+                                  niat=niat_batal(pay, alasan, actor))
         token = klaim[_saga.LOCK]["token"]
 
     async def _lepas() -> None:
@@ -128,7 +128,7 @@ async def jalankan(bill: Dict[str, Any], rencana: Dict[str, Any], alasan: str, a
             await _saga.release(COLL, bill["id"], token)
 
     txn = rencana.get("txn") or {}
-    rev: Dict[str, Any] = {}
+    rev: Dict[str, Any] = {"id": txn.get("void_journal_entry_id") or ""}   # kas yang sudah dibalik sebelum prosesnya mati
     if rencana.get("balik_kas"):
         kini = await db.cash_transactions.find_one({"id": txn["id"]}, {"_id": 0}) or txn
         if await _kas_tertaut_lain(kini, tautan_baris):   # NB-3 — tercocok ke mutasi lain di sela PERIKSA & klaim
@@ -148,25 +148,49 @@ async def jalankan(bill: Dict[str, Any], rencana: Dict[str, Any], alasan: str, a
     ubah = {"payments.$.voided": True, "payments.$.voided_at": now_iso(), "payments.$.voided_by": nama,
             "payments.$.void_reason": alasan, "payments.$.void_journal_entry_id": rev.get("id", ""),
             "status": "posted", "payment_status": bill_financials(sesudah)["payment_status"], "updated_at": now_iso()}
-    perubahan: Dict[str, Any] = _saga.finish_set(ubah) if sendiri else {"$set": ubah}
-    perubahan["$inc"] = {"amount_paid": -amount}
-    perubahan["$push"] = {"timeline": timeline_entry("payment_voided", label, nama, f"{rupiah(amount)} · {alasan}")}
-    hasil = await db[COLL].update_one({"id": bill["id"], f"{_saga.LOCK}.token": token, **belum_batal}, perubahan)
+    hasil = await db[COLL].update_one({"id": bill["id"], f"{_saga.LOCK}.token": token, **belum_batal}, {
+        "$set": ubah, "$inc": {"amount_paid": -amount},
+        "$push": {"timeline": timeline_entry("payment_voided", label, nama, f"{rupiah(amount)} · {alasan}")}})
     if not hasil.matched_count:
         # Kunci dicabut paksa di tengah (Pengaturan › Kunci Saga): kas sudah dibalik, tagihan belum dibuka. Mengulang
         # aman: kas kini `void` tanpa penanda → tidak dibalik lagi, hanya tagihan yang dibuka.
         raise HTTPException(status_code=409, detail="Kunci tagihan ini dilepas di tengah pembatalan. Muat ulang lalu "
                                                     "ulangi Batalkan Pembayaran (kas tidak dibalik dua kali).")
-    if pay.get("payment_intent_id"):
-        await db.ap_payment_intents.update_one({"id": pay["payment_intent_id"]}, {"$set": {
-            "voided_at": now_iso(), "voided_by": nama, "void_reason": alasan, "updated_at": now_iso()}})
-    if bill.get("po_id"):   # G4-C — tagihan tanpa PO (biaya, kampanye) tidak punya ringkasan PO
-        await sync_po_billing(bill["po_id"])
+    await turunan(bill, pay, alasan, nama)
+    await _lepas()
     await audit(nama, "vendor_bill_payment_voided", "vendor_bill", bill["id"],
                 {"payment_id": pay["id"], "amount": amount, "cash": txn.get("number", ""),
                  "reversal_je": rev.get("number") or rev.get("id", ""),
                  **({"dari_mutasi": True} if tautan_baris else {})}, reason=alasan)
     return safe_doc(await db[COLL].find_one({"id": bill["id"]}, {"_id": 0}))
+
+
+def niat_batal(pay: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    from services import niat
+    return {"payment_id": pay["id"], "alasan": alasan, "pelaku": niat.pelaku(actor)}
+
+
+async def turunan(bill: Dict[str, Any], pay: Dict[str, Any], alasan: str, nama: str) -> None:
+    """Yang ikut berubah sesudah pembayarannya ditandai batal; aman diulang."""
+    from services.vendor_bill_service import sync_po_billing
+    if pay.get("payment_intent_id"):
+        await db.ap_payment_intents.update_one({"id": pay["payment_intent_id"]}, {"$set": {
+            "voided_at": now_iso(), "voided_by": nama, "void_reason": alasan, "updated_at": now_iso()}})
+    if bill.get("po_id"):   # G4-C — tagihan tanpa PO (biaya, kampanye) tidak punya ringkasan PO
+        await sync_po_billing(bill["po_id"])
+
+
+async def lanjutkan(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:
+    """Pelanjut `vendor_bill_payment_void` dan `uang_muka_potongan_batal` (`niat.PELANJUT_KUNCI`)."""
+    from services import atomic_claim as _saga
+    from services import niat
+
+    async def kerja(bill: Dict[str, Any], n: Dict[str, Any]) -> Any:
+        pay = next((p for p in bill.get("payments") or [] if p.get("id") == n["payment_id"]), {})
+        if pay.get("voided"):
+            return await turunan(bill, pay, n["alasan"], n["pelaku"].get("name", ""))
+        return await batalkan_pembayaran(bill, n["payment_id"], n["alasan"], n["pelaku"])
+    return await niat.teruskan(COLL, doc, doc[_saga.LOCK]["action"], kerja)
 
 
 async def batalkan_pembayaran(bill: Dict[str, Any], payment_id: str, alasan: str, actor: Dict[str, Any],

@@ -1,5 +1,5 @@
 /**
- * Pop-up Store Credit — Pakai saldo, Sesuaikan saldo, Batalkan entri (dipakai Titipan & Saldo Kredit — `CustomerCreditView`, MN-T2; dulu StoreCreditView).
+ * Pop-up Saldo Pelanggan — Pakai saldo, Sesuaikan saldo, Batalkan entri (dipakai Titipan & Saldo Pelanggan — `CustomerCreditView`, MN-T2; dulu StoreCreditView).
  *
  * Fase 4 · R2 (L-03) — diekstrak dari `StoreCreditView.jsx`; cangkang `Modal` buatan sendiri (`div fixed inset-0
  * z-[120]`, tanpa Esc/klik latar) → `FormModal` baku (Esc lewat tumpukan lapisan, klik latar gestur utuh, layar penuh
@@ -80,7 +80,7 @@ export function RedeemModal({ row, onClose, onDone }) {
     setErr(""); setOk("");
     const amt = sen(parseFloat(amount || "0"));
     if (!amt || amt <= 0) { setErr("Masukkan jumlah > 0."); return; }
-    if (amt > sen(row.balance) + 0.001) { setErr("Melebihi saldo store credit."); return; }
+    if (amt > sen(row.balance) + 0.001) { setErr("Melebihi saldo pelanggan."); return; }
     setBusy(true);
     try {
       const body = { customer_id: row.customer_id, entity_id: row.entity_id || undefined, amount: amt };
@@ -88,12 +88,12 @@ export function RedeemModal({ row, onClose, onDone }) {
       const res = await intent.send(body, (k) => moneyPost(`${API}/store-credit/redeem`, body, k));
       setOk(`Berhasil dipakai ${formatCurrency(res.data?.applied_amount)} (${res.data?.number}).`);
       setTimeout(onDone, 900);   // tombol tetap terkunci sampai jendela tertutup
-    } catch (e) { setErr(apiErrorText(e, "Gagal memakai store credit.")); setBusy(false); }
+    } catch (e) { setErr(apiErrorText(e, "Gagal memakai saldo pelanggan.")); setBusy(false); }
   };
 
   return (
     <FormModal open onClose={onClose} size="sm" icon={ArrowDownCircle} testId="sc-redeem-modal" busy={busy}
-      title={`Pakai Store Credit — ${row.customer_name || ""}`}
+      title={`Pakai Saldo Pelanggan — ${row.customer_name || ""}`}
       footer={<Footer prefix="sc-redeem" onClose={onClose} onSubmit={submit} busy={busy} disabled={orders.length === 0}
         icon={ArrowDownCircle} label="Pakai Saldo" />}>
       <div className="space-y-3">
@@ -106,7 +106,7 @@ export function RedeemModal({ row, onClose, onDone }) {
             <div className="mt-1 rounded-md border border-dashed border-kn-divider p-3 text-fs-12 text-kn-text-2" data-testid="sc-redeem-no-orders">Tidak ada pesanan piutang terbuka untuk pelanggan ini.</div>
           ) : (
             <KNSelect data-testid="sc-redeem-order" className="field w-full mt-1" value={orderId}
-              onValueChange={setOrderId} aria-label="Pesanan untuk penukaran store credit"
+              onValueChange={setOrderId} aria-label="Pesanan yang dipotong saldo pelanggan"
               options={orders.map((o) => ({
                 value: o.order_id,
                 // "outstanding" (Inggris) sebelumnya lolos audit bahasa karena terpotong
@@ -191,20 +191,20 @@ export function ReverseModal({ entry, typeLabel, onClose, onDone }) {
       beriTahuJurnal(res?.data);
       setTimeout(onDone, 400);
     } catch (e) {
-      setErr(apiErrorText(e, "Gagal membatalkan entri store credit."));
+      setErr(apiErrorText(e, "Gagal membatalkan baris saldo pelanggan."));
       setBusy(false);
     }
   };
 
   return (
     <FormModal open onClose={onClose} size="sm" icon={RotateCcw} testId="sc-reverse-modal" busy={busy}
-      title="Batalkan / Balikkan Store Credit"
+      title="Batalkan / Balikkan Saldo Pelanggan"
       footer={<Footer prefix="sc-reverse" onClose={onClose} onSubmit={submit} busy={busy} danger icon={RotateCcw} label="Batalkan Entri" />}>
       <div className="space-y-3">
         {err && <ErrBox testId="sc-reverse-error">{err}</ErrBox>}
         <div className="rounded-md bg-kn-warning-soft px-3 py-2 text-fs-12 text-kn-warning-text">
           {isRedeem
-            ? "Membatalkan pemakaian ini akan mengembalikan saldo store credit dan outstanding order terkait, serta membalik jurnalnya."
+            ? "Membatalkan pemakaian ini akan mengembalikan saldo pelanggan dan sisa tagihan pesanannya, serta membalik jurnalnya."
             : "Membatalkan penyesuaian ini akan membalik jurnal dan mengembalikan saldo. Ditolak bila membuat saldo negatif."}
         </div>
         <div className="rounded-md border border-kn-divider px-3 py-2 text-fs-12">

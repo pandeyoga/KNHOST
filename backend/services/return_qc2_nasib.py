@@ -32,6 +32,7 @@ from pymongo.errors import DuplicateKeyError
 from core_utils import new_id, now_iso
 from db import db
 from services import return_qc2_flow as qflow
+from services import roll_hold_service as _rh
 from services import roll_state as _rs
 from services.return_qc2_flow import galat
 from services.return_qc2_nasib_baca import COLL, FINDINGS, QC_KEYS, roll_no_of, stock_roll
@@ -45,6 +46,7 @@ PESAN_BELUM_QC = "Roll {roll} belum diperiksa di SPK QC retur."
 PESAN_SUDAH = "Nasib roll {roll} sudah diterapkan ({nasib})."
 PESAN_BUKAN_KLAIM = "Roll {roll} bukan roll klaim retur {nomor}."
 PESAN_BUKAN_KARANTINA = "Roll {roll} tidak lagi di karantina retur (status {status}) — nasib tidak bisa diterapkan."
+PESAN_DITAHAN = "Roll {roll} masih ditahan ({alasan}). Lepas tahanannya dulu, lalu terapkan nasibnya."
 PESAN_BERHENTI = "Nasib roll {roll} berhenti di tengah: {galat} Tekan Terapkan nasib lagi untuk meneruskan."
 PESAN_TERKUNCI = ("Nasib roll {roll} sudah mulai diterapkan ({nasib}) — usulan tidak bisa diubah lagi. Tekan Terapkan "
                   "nasib tanpa koreksi untuk meneruskan.")
@@ -184,8 +186,8 @@ async def _stok(ret: Dict[str, Any], fate: Dict[str, Any], who: str, at: str) ->
                                     push={"grade_history": hist} if hist else None):
             raise ValueError(f"Roll {roll.get('roll_no', '')} berubah bersamaan — muat ulang.")
         await _movement(fate, roll, "quarantine_release", "internal", roll.get("length_remaining"),
-                        f"Nasib QC retur → tersedia (grade {grade})", at)
-    elif not (roll.get("status") == "available" and roll.get("return_fate_id") == fate["id"]):
+                        f"Nasib QC retur → {'ditahan' if _rh.aktif(roll) else 'tersedia'} (grade {grade})", at)
+    elif not (roll.get("status") in ("available", _rh.HOLD_STATUS) and roll.get("return_fate_id") == fate["id"]):
         raise ValueError(PESAN_BUKAN_KARANTINA.format(roll=roll.get("roll_no", ""), status=roll.get("status")))
     imp = await _rgi.record(ret, roll, fate["sold_grade"], grade, who,
                             tanpa=bool(fate.get("adaptasi"))) if grade != fate["sold_grade"] else None
@@ -374,6 +376,9 @@ async def apply_fate(return_id: str, roll_id: str, actor: Dict[str, Any], *, ove
         if pesan:
             raise galat(409, "PENERIMAAN_STOK_GAGAL", pesan)
         raise galat(409, "UANG_PELANGGAN_BELUM_DIPROSES", PESAN_BELUM_DIPROSES.format(roll=no))
+    if not fate and stock.get("status") == _rh.HOLD_STATUS and _rh.aktif(stock):
+        alasan = "; ".join(str(v.get("reason") or "") for v in _rh.aktif(stock).values())
+        raise HTTPException(status_code=409, detail=PESAN_DITAHAN.format(roll=no, alasan=alasan))
     if not fate and stock.get("status") != "quarantine":
         raise HTTPException(status_code=409, detail=PESAN_BUKAN_KARANTINA.format(roll=no, status=stock.get("status")))
     line = (await qflow.spk_lines(ret, db)).get(roll_id) or {}

@@ -59,7 +59,7 @@ export default function CancelOrderDialog({ order, onClose, onDone }) {
           : Number(order.paid_total || 0) > 0) && (
           <div className="notice-bar warning mt-2" data-testid="cancel-order-paid-note">
             <span>Pesanan ini sudah dibayar {formatCurrency(order.paid_total)}. Sesudah dibatalkan, uang itu menjadi
-              titipan pelanggan (Keuangan › Piutang › Titipan & Saldo Kredit). Finance mengembalikannya lewat Kasus
+              titipan pelanggan (Keuangan › Piutang › Titipan & Saldo Pelanggan). Finance mengembalikannya lewat Kasus
               atau memakainya untuk pesanan lain.</span>
           </div>
         )}

@@ -31,6 +31,7 @@ pytestmark = pytest.mark.anyio
 async def dibuka(klien, db, h, siap, tanpa_qc, monkeypatch):
     """Pesanan A (300 dari PO Januari) sedang dibuka orang saat barangnya tiba: rollnya bebas, A belum terisi."""
     from services import atomic_claim as saga
+    from services.backorder_service import ISI_TERTUNDA
     monkeypatch.setattr(saga, "JEDA_TUNGGU", ())
 
     async def buat(qty_po: float):
@@ -40,7 +41,13 @@ async def dibuka(klien, db, h, siap, tanpa_qc, monkeypatch):
         k = await saga.claim("sales_orders", a["id"], "so_edit", actor="Orang")
         await _tiba(klien, h, db, siap, po, qty_po)
         assert await _lihat(klien, h, a) == (0, 300, 0) and await _ikatan(db, a) == [(po, 300)]
-        return po, a, lambda: saga.release("sales_orders", a["id"], k[saga.LOCK]["token"])
+
+        async def lepas(isi: bool = True):
+            """Orang itu selesai: barangnya langsung diisikan. `isi=False`: belum sempat, jadi rollnya masih bebas."""
+            if not isi:
+                await db.sales_orders.update_one({"id": a["id"]}, {"$unset": {ISI_TERTUNDA: ""}})
+            await saga.release("sales_orders", a["id"], k[saga.LOCK]["token"])
+        return po, a, lepas
     return buat
 
 

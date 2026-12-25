@@ -35,7 +35,7 @@ from pymongo import ReturnDocument
 
 from core_utils import now_iso, rupiah
 from db import db
-from services.kunci_pesanan import kunci_pesanan   # G6-B — satu kunci untuk semua yang mengubah satu pesanan
+from services.pesanan_tuntas import kunci_pesanan   # G6-B — satu kunci untuk semua yang mengubah satu pesanan
 from services.customer_service import (
     DEAD_STATUSES,
     NON_AR_METHODS,
@@ -77,6 +77,14 @@ def payment_kind(row: Dict[str, Any]) -> str:
     if k in PAYMENT_KINDS:
         return k
     return _KIND_DARI_METODE.get(str((row or {}).get("method") or "").strip().lower(), "kas")
+
+
+def uang_masuk(order: Dict[str, Any]) -> float:
+    """G6-B — yang benar-benar dibayar pelanggan: terbayar pesanan tanpa potongan nota kredit (koreksi harga, retur). Potongan nota
+    mengurangi tagihan, tetapi pesanannya belum dibayar."""
+    baris = (order or {}).get("payments") or []
+    terbayar = max(float((order or {}).get("paid_total") or 0), sum(float(p.get("amount") or 0) for p in baris))
+    return round(terbayar - sum(float(p.get("amount") or 0) for p in baris if payment_kind(p) == "nota_kredit"), 2)
 
 
 def payment_id(kind: str, source_id: str, order_id: str, seq: str = "") -> str:

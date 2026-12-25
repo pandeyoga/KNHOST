@@ -21,7 +21,7 @@ import logging
 from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from importlib import import_module
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from fastapi import HTTPException
 from pymongo import ReturnDocument
@@ -56,6 +56,7 @@ PELANJUT_KUNCI: Dict[str, str] = {
        for a in ("so_override", "so_amendment")},
     "so_line_cancel": "services.so_line_cancel_service:lanjutkan_batal_baris",   # G6-B
     "so_line_reallocate": "services.so_override_service:lanjutkan_ganti_roll",   # G6-B, roll semula dipegang lagi
+    "so_rolls_release_partial": "services.lepas_reservasi:lanjutkan",   # G5-B
     "outbound_escalation_resolve": "services.kendala_ambil:lanjutkan",   # G6-B, putusan barang kurang di gudang
     "roll_ditolak": "services.roll_ditolak_pesanan:lanjutkan",   # G3-C, roll pesanan yang ditahan diganti
     "backorder_fill": "services.backorder_service:lanjutkan_isi",   # G5-B, roll dipegang sebelum pesanannya tersimpan
@@ -68,9 +69,31 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "pr_realize_to_po": "services.pr_sourcing_service:lanjutkan_realisasi",   # KB-11
     "pr_realize_to_makloon": "services.pr_sourcing_service:lanjutkan_realisasi_makloon",
     "pr_pisah_baris": "services.pr_pisah_service:lanjutkan",   # G1-H
+    "rfq_award": "services.rfq_service:lanjutkan_award",   # G7-T3, kunci RFQ dan kunci PR asalnya
     "supplier_prepayment_pay": "services.supplier_prepayment_service:lanjutkan",   # KB-08
     "supplier_prepayment_return": "services.supplier_prepayment_service:lanjutkan",   # KB-08
     "supplier_prepayment_forfeit": "services.supplier_prepayment_service:lanjutkan",   # KB-08
+    # ── G7-T3 ── rekening dan jurnal saldo awalnya, bayar hutang dan pembatalannya, faktur masukan, biaya masuk
+    "saldo_awal_rekening": "services.bank_service:lanjutkan_saldo_awal",
+    **{a: "services.ap_payment_service:lanjutkan_kunci" for a in ("ap_pay_vendor_bill", "ap_pay_contra_bon")},
+    "potong_uang_muka_faktur": "services.ap_payment_service:lanjutkan_potong_faktur",
+    **{a: "services.bill_payment_void_service:lanjutkan" for a in ("vendor_bill_payment_void", "uang_muka_potongan_batal")},
+    "contra_bon_payment_void": "services.contra_bon_service:lanjutkan_batal_bayar",
+    "vendor_bill_cancel": "routers.vendor_bills:lanjutkan_batal",
+    "input_tax_record": "routers.input_tax:lanjutkan_catat",
+    "input_tax_cancel": "routers.input_tax:lanjutkan_batal",
+    "landed_cost_approve": "routers.landed_cost:lanjutkan_setujui",
+    "landed_cost_pay": "routers.landed_cost:lanjutkan_bayar",
+    "cash_deposit_receive": "services.cash_holding_service:lanjutkan_terima",
+    **{f"fund_transfer_{a}": "services.fund_transfer_service:lanjutkan" for a in ("issue", "receive", "cancel")},
+    **{f"cash_count_{a}": "services.cash_count_service:lanjutkan" for a in ("approve", "cancel")},
+    "cash_out_request_issue": "services.cash_out_request_service:lanjutkan_setujui",
+    **{f"petty_expense_{a}": "services.petty_expense_service:lanjutkan" for a in ("catat", "setujui")},
+    **{f"reimbursement_{a}": "services.reimbursement_service:lanjutkan" for a in ("bayar", "anulir", "pembalik")},
+    "mkt_cost_void": "services.marketing_cost_service:lanjutkan_batal",
+    **{f"closing_{a}": "services.closing_service:lanjutkan" for a in ("reopen", "reclose")},
+    **{f"penalty_{a}": "services.penalty_service:lanjutkan" for a in ("issue", "waive", "adjust")},
+    **{a: "services.bank_recon_service:lanjutkan_titipan" for a in ("to_holding", "allocate_holding", "cancel_holding")},
     "variance_decide": "services.payment_variance_service:lanjutkan_keputusan",   # UANG-07, bagian selisih bayar
     "variance_reverse": "services.payment_variance_service:lanjutkan_batal_keputusan",   # UANG-07, bagian batal kwitansi
     "ar_receipt_void": "services.ar_receipt_service:lanjutkan_batal_kwitansi",   # UANG-07
@@ -82,10 +105,36 @@ PELANJUT_KUNCI: Dict[str, str] = {
     **{a: "services.return_roll_settlement_service:lanjutkan"   # G6-C, uang retur per roll (sama dengan "Lengkapi")
        for a in ("sales_return_roll_settle", "sales_return_roll_settle_complete")},
     "sales_return_settle": "services.return_service:lanjutkan_selesai",   # G6-C, retur gaya lama
+    "sales_return_replacement_order": "services.return_replacement_service:lanjutkan",   # G6-C, pesanan pengganti
     "sales_return_reverse": "services.return_service:lanjutkan_balik",   # G6-C, pembalikan uang retur
     "sales_return_roll_reverse": "services.return_service:lanjutkan_balik",
     "store_credit_return_reverse": "services.store_credit_service:lepas_terbitan",
     "makloon_kiriman": "services.makloon_kiriman_service:lanjutkan_kiriman",   # KB-06, lewat kedatangannya
+}
+#: G7-T3 — kunci tanpa niat yang cukup DILEPAS bila prosesnya mati. Syaratnya salah satu: hanya ada satu tulisan akhir yang
+#: sekaligus melepas kuncinya, jadi yang tertinggal berarti belum ada yang berubah; atau sisanya sudah dituntaskan pintu lain
+#: (disebut di sini) yang selama ini justru tertahan kunci ini. Aksi yang memindahkan uang atau barang tidak boleh di sini.
+LEPAS_OTOMATIS: Dict[str, str] = {
+    "vendor_bill_create": "tagihannya sudah tersimpan atau belum lahir",
+    "vendor_bill_submit": "status tagihan berpindah sekali",
+    "contra_bon_deduction": "potongannya tercatat sekali di kontrabon",
+    "reimbursement_ajukan": "satu tulisan akhir",
+    "reimbursement_setujui": "jurnalnya diteruskan dari Posting Gagal",
+    "reimbursement_jurnal": "jurnalnya diteruskan dari Posting Gagal",
+    "reimbursement_ke_gaji": "Setujui lagi mengirim ulang",
+    "cash_out_request_reject": "satu tulisan akhir",
+    "cash_out_request_cancel": "satu tulisan akhir",
+    "cash_count_reject": "satu tulisan akhir",
+    "case_resolve": "niatnya di kasus, diteruskan dari Posting Gagal",
+    "case_intent_cancel": "satu tulisan akhir",
+    "catat_mutasi": "dokumennya tertanda di baris mutasi, Catat lagi meneruskan yang sama",
+    "cabut_ajuan": "satu tulisan akhir",
+    "hr_leave_submit": "pengajuan cutinya sudah tersimpan atau belum lahir",
+    "pr_sesuaikan_realisasi": "disamakan penyapu realisasi",
+    "special_order_create_pr": "PR yang sudah lahir tercatat di barangnya",
+    "interco_return_decide_rolls": "satu tulisan untuk kedua sisi",
+    "interco_return_cancel": "satu tulisan untuk kedua sisi",
+    "po_tugas_gudang": "dilengkapi putaran penyapu berikutnya",
 }
 #: jenis niat → (sebutan di layar, pelanjut `(niat, aktor)`).
 PELANJUT_NIAT: Dict[str, tuple] = {
@@ -93,6 +142,9 @@ PELANJUT_NIAT: Dict[str, tuple] = {
     "sales_order": ("Pesanan", "services.sales_order_niat:lanjutkan_pesanan"),   # UANG-08
     "terbit_sj": ("Surat jalan", "services.terbit_sj:lanjutkan"),   # G4-A
     "batal_sj": ("Pembatalan surat jalan", "services.batal_sj:lanjutkan"),   # G4-A
+    "bagi_pending": ("Pembagian barang ke pesanan yang menunggu", "services.pembagian:lanjutkan"),   # G5-B
+    "pindai_retur": ("Pindai barang retur", "services.return_journey_service:lanjutkan_pindai"),   # G6-C, stoknya menyusul
+    "tolak_retur": ("Penolakan retur", "services.return_intake_service:lanjutkan_tolak"),   # G6-C, karantinanya menyusul
     "tagih_ongkir": ("Tagihan ongkir", "services.ongkir_nota:lanjutkan_tagih"),   # G4-A
     "batal_tagih_ongkir": ("Pembatalan tagihan ongkir", "services.ongkir_nota:lanjutkan_batal"),   # G4-A
     "ongkir_retur": ("Ongkir retur", "services.ongkir_retur_niat:lanjutkan"),   # G4-B
@@ -103,6 +155,11 @@ PELANJUT_NIAT: Dict[str, tuple] = {
 KUNCI_KIRIM: ContextVar[Optional[Dict[str, Any]]] = ContextVar("kunci_kirim", default=None)
 
 SISTEM = {"id": "system", "name": "System", "role": "system"}
+
+
+def pelaku(actor: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Pelaku yang disimpan bersama niatnya: kelanjutannya dinilai dan dicatat atas nama orang yang memulainya."""
+    return {k: (actor or {}).get(k) for k in ("id", "name", "role", "email") if (actor or {}).get(k)}
 
 
 def batas_basi(menit: int = BASI_MENIT) -> str:
@@ -233,6 +290,26 @@ async def ambil_kunci(collection: str, doc: Dict[str, Any], aksi: str) -> Dict[s
     return lk
 
 
+async def teruskan(collection: str, doc: Dict[str, Any], aksi: str,
+                   kerja: Callable[[Dict[str, Any], Dict[str, Any]], Awaitable[Any]]) -> Any:
+    """G7-T3 — bentuk pelanjut yang paling umum: pintu aslinya dijalankan lagi dari awal dengan isian dan pelaku yang tersimpan,
+    di bawah kunci yang sama. `kerja(dokumen, niat)`; tiap langkah pintu itu harus aman diulang. Ditolak aturan → kuncinya
+    tetap terpasang beserta sebabnya dan menunggu orang."""
+    from services import atomic_claim as saga
+    lk = await ambil_kunci(collection, doc, aksi)
+    token = lk[saga.LOCK]["token"]
+    try:
+        with saga.meneruskan(collection, lk, aksi):
+            hasil = await kerja(lk, lk[saga.LOCK]["niat"])
+    except Exception as exc:
+        await saga.mark_failed(collection, lk["id"], _pesan(exc), token)
+        if isinstance(exc, ValueError) and not isinstance(exc, HTTPException):   # galat bisnis layanan: kalimatnya untuk layar
+            raise HTTPException(status_code=409, detail=_pesan(exc)) from exc
+        raise
+    await saga.release(collection, lk["id"], token)   # sudah tuntas sebelum mati, tinggal kuncinya
+    return hasil
+
+
 # ── Penyapu: saat menyala dan berkala ────────────────────────────────────────────────────────────────────────────────
 def _pesan(exc: Exception) -> str:
     d = getattr(exc, "detail", None) or str(exc) or exc.__class__.__name__
@@ -245,7 +322,7 @@ async def sapu() -> Dict[str, Any]:
     PO yang belum sempat tercatat di PR-nya disamakan."""
     from routers.saga_locks import LOCKED_COLLECTIONS
     from services import posting_registry as reg
-    from services.atomic_claim import LOCK
+    from services.atomic_claim import LOCK, release
     from services.roll_service import lanjutkan_belah
     basi, tua = batas_basi(), batas_basi(OTOMATIS_HARI * 24 * 60)
     jalan: List[tuple] = [("belah_roll", "", lanjutkan_belah)] if await db.inventory_rolls.find_one(
@@ -255,6 +332,8 @@ async def sapu() -> Dict[str, Any]:
                                      {"_id": 0, "id": 1, LOCK: 1}):
             if "niat" in d[LOCK] and pelanjut_kunci(d[LOCK].get("action")):
                 jalan.append((coll, d["id"], lambda c=coll, i=d["id"]: lanjutkan_kunci(c, i)))
+            elif "niat" not in d[LOCK] and d[LOCK].get("action") in LEPAS_OTOMATIS:
+                jalan.append((coll, d["id"], lambda c=coll, i=d["id"], t=d[LOCK].get("token"): release(c, i, t)))
     for kind, spec in reg.KINDS.items():
         q = {"$and": [reg.terhenti(kind), reg.sesudah(kind, tua)]}
         async for d in db[spec["collection"]].find(q, {"_id": 0}).limit(200):
@@ -274,5 +353,11 @@ async def sapu() -> Dict[str, Any]:
         except Exception as exc:  # noqa: BLE001 — tetap tampil di layar untuk dilanjutkan orang
             sisa.append({"jenis": jenis, "id": ref, "galat": _pesan(exc)})
             logger.warning("[niat] %s %s belum bisa dilanjutkan: %s", jenis, ref, _pesan(exc))
+    from routers.purchase_orders import sapu_tugas_po
+    from services.closing_service import sapu_terputus
+    from services.makloon_ap_service import sapu_cocok_faktur
     from services.pr_sourcing_service import sapu_realisasi
-    return {"ditemukan": len(jalan), "beres": beres, "sisa": sisa, "realisasi_disamakan": await sapu_realisasi(tua)}   # G6-A
+    from services.special_order_beli import sapu_tautan
+    return {"ditemukan": len(jalan), "beres": beres, "sisa": sisa, "realisasi_disamakan": await sapu_realisasi(tua),   # G6-A
+            "pesanan_khusus_disamakan": await sapu_tautan(tua), "tugas_po_dilengkapi": await sapu_tugas_po(tua, basi),
+            "faktur_jasa_dituntaskan": await sapu_cocok_faktur(tua, basi), "tutup_buku_dibereskan": await sapu_terputus(basi)}   # G7-T3

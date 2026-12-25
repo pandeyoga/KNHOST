@@ -116,7 +116,7 @@ describe("U1–U2 — Titipan & Saldo Kredit (customer-credit)", () => {
     expect(q(host, "cc-credit-cust_c").textContent).toContain("300.000");
     expect(q(host, "cc-total-cust_c").textContent).toContain("2.800.000");
     const kepala = [...host.querySelectorAll('[data-testid="cc-table"] thead th')].map((t) => t.textContent.trim());
-    expect(kepala).toEqual(["Pelanggan", "Umur tertua", "Uang muka pesanan (Rp)", "Deposit (Rp)", "Saldo kredit (Rp)", "Jumlah (Rp)"]);
+    expect(kepala).toEqual(["Pelanggan", "Umur tertua", "Uang muka pesanan (Rp)", "Deposit (Rp)", "Saldo pelanggan (Rp)", "Jumlah (Rp)"]);
     // klik baris = jendela rincian: pesanan penyumbang uang muka, asal deposit, riwayat saldo kredit
     await click(q(host, "cc-row-cust_c"));
     expect(q(document.body, "cc-deposit-asal-kw1-text")).not.toBeNull();           // titipan bisa dibuka asalnya
@@ -141,7 +141,7 @@ describe("U1–U2 — Titipan & Saldo Kredit (customer-credit)", () => {
     expect(gabungPelanggan(ADV.rows, SC)[0].jumlah).toBe(2800000);
     routeGet({ ...CC_ROUTES, "/ar/advance-report": { rows: [] }, "/store-credit": [] });
     const kosong = await mount(<CustomerCreditView currentUser={ADMIN} selectedEntity="ent_ksc" />);
-    expect(q(kosong, "cc-table-empty").textContent).toContain("Tidak ada titipan maupun saldo kredit.");
+    expect(q(kosong, "cc-table-empty").textContent).toContain("Tidak ada titipan maupun saldo pelanggan.");
     expect(kosong.querySelectorAll('[data-testid="cc-table-empty"]')).toHaveLength(1);
     routeGet(CC_ROUTES);
     mockGet.mockClear();

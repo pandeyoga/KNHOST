@@ -6,19 +6,28 @@
 * Memilih pemasok yang bukan pemenang sample = menyimpang: wajib beralasan dan diperingatkan, sama dengan mengganti jalur.
 * Biaya barang mengikuti harga beli di PO-nya (`samakan_biaya`), bukan lagi perkiraan jalur sebelumnya.
 
+G7-T3 — PO yang tidak lahir dari PR (diketik, call-off, RFQ tanpa PR) dan bagian PO yang dinaikkan di atas PR-nya memakai tautan,
+syarat pemasok, dan batas kebutuhan yang sama: `ditulis_langsung`, lalu `tautkan_po`.
+
 Satu PO bisa memuat barang beberapa pesanan khusus: `special_order_ids` menyebut semuanya, `special_order_id` yang pertama."""
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
+import logging
+from contextlib import asynccontextmanager
+from typing import Any, AsyncIterator, Dict, Iterable, List, Optional, Set, Tuple
+
+from fastapi import HTTPException
 
 from core_utils import now_iso
 from db import db
 from services import special_order_fulfillment as ful
 
+logger = logging.getLogger(__name__)
 BERJALAN = ("confirmed", "in_production", "ready")
 #: Tahap R&D yang masih berjalan; "dihentikan" tetap tidak boleh dibeli.
 BELUM_RILIS = ("konsep", "labdip", "proofing", "disetujui")
 ALASAN_MINIMAL = 5
+KODE_PEMASOK = "BUKAN_PEMENANG"
 Barang = Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any], Dict[str, Any]]   # (pesanan khusus, kebutuhan barangnya, baris PR, PR-nya)
 
 
@@ -117,9 +126,24 @@ async def harga_pemenang(barang: List[Barang], baris: Dict[str, Any]) -> Dict[st
             "contract_number": n["contract_number"] or baris.get("contract_number", "")}
 
 
+async def _di_luar_pr(po: Dict[str, Any]) -> Dict[str, Any]:
+    """Baris PO yang barangnya tidak ada di PR mana pun milik PO itu, berbentuk PR yang seluruhnya sudah menjadi PO ini, supaya
+    dicatat dan dihitung lewat jalan yang sama dengan PO dari PR."""
+    from services.pr_sourcing_service import jumlah_berlaku
+    ids = [x for x in [*(po.get("pr_ids") or []), po.get("pr_id"), po.get("source_pr_id")] if x]
+    ada = set(await db.purchase_requisitions.distinct("items.product_id", {"id": {"$in": ids}})) if ids else set()
+    return {"id": "", "number": "", "items": [
+        {**it, "line_no": k, "fulfillment_mode": "purchase",
+         "realizations": [{"type": "purchase_order", "ref_id": po["id"], "qty": jumlah_berlaku(po, it)}]}
+        for k, it in enumerate(po.get("items") or [], start=1) if it.get("product_id") not in ada]}
+
+
 async def _barang_po(po: Dict[str, Any], dipegang: Dict[str, Dict[str, Any]]) -> List[Barang]:
     produk = {i.get("product_id") for i in po.get("items") or []}
     barang: List[Barang] = []
+    semu = await _di_luar_pr(po)
+    if semu["items"]:
+        barang += [b for b in await barang_dari_pr(semu) if b[1]["product_id"] in produk]
     for pr_id in dict.fromkeys(x for x in [*(po.get("pr_ids") or []), po.get("pr_id"), po.get("source_pr_id")] if x):
         pr = dipegang.get(pr_id) or await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0})
         barang += [b for b in await barang_dari_pr(pr, (po.get("source_pr_lines") or {}).get(pr_id)) if b[1]["product_id"] in produk] if pr else []
@@ -177,9 +201,12 @@ async def tautkan_po(po: Dict[str, Any], alasan: str, actor: Dict[str, Any], *, 
         _, telat = await ful._po_eta(od, {**n, "supplier_id": supplier["id"],   # noqa: SLF001
                                           "contract_id": n["contract_id"] if supplier["id"] == n["supplier_id"] else ""})
         await ful._save(od["id"], n["key"], {"eta_warning": telat, "route": "purchase",   # noqa: SLF001
-                                             **({} if n["state"].get("pr_id") else {"pr_id": pr["id"], "pr_number": pr.get("number", "")})})
-        lain = {"supplier_id": supplier["id"], "supplier_name": supplier.get("name", ""), "winner_name": n["supplier_name"],
-                "reason": alasan.strip(), "at": now_iso(), "by": actor.get("name", "")} if _bukan_pemenang(n, supplier["id"]) else None
+                                             **({} if n["state"].get("pr_id") or not pr["id"] else {"pr_id": pr["id"], "pr_number": pr.get("number", "")})})
+        lain = None
+        if _bukan_pemenang(n, supplier["id"]):   # diteruskan penyapu tanpa alasan → alasan yang sudah ditulis orangnya
+            tercatat = next((x.get("supplier_deviation") for x in n["state"].get("docs") or [] if x.get("id") == po["id"]), None) or {}
+            lain = {"supplier_id": supplier["id"], "supplier_name": supplier.get("name", ""), "winner_name": n["supplier_name"],
+                    "reason": alasan.strip() or tercatat.get("reason") or po.get("supplier_reason") or "", "at": now_iso(), "by": actor.get("name", "")}
         doc = await ful.catat_po_dari_pr(od, n, pr, po, actor, dipegang=dipegang, revalidation_ref=uji, **({"supplier_deviation": lain} if lain else {}))
         if lain:
             catatan = f"Item {n['line_no']}: {po['po_number']} memakai pemasok yang bukan pemenang sample. Alasan: {lain['reason']}"
@@ -198,7 +225,78 @@ async def tautkan_po(po: Dict[str, Any], alasan: str, actor: Dict[str, Any], *, 
                 await db.special_orders.update_one({"id": od_id, "status_history.note": {"$ne": catatan}}, {"$push": {"status_history": {
                     "status": od.get("status"), "timestamp": now_iso(), "user": actor.get("email", ""), "note": catatan}}})
     await sesudah_po_berubah(ids, actor)
+    await db.purchase_orders.update_one({"id": po["id"], "tautan_tuntas": False}, {"$set": {"tautan_tuntas": True}})
     return peringatan
+
+
+# ─── PO yang jumlahnya tidak datang dari tombol PR ───────────────────────────
+def _baris_ubahan(lama: List[Dict[str, Any]], po: Dict[str, Any], prs: List[Dict[str, Any]]) -> List[Tuple[str, Dict[str, Any]]]:
+    """Tambahan pembelian di PO ini: jumlah baru, dikurangi jumlah lamanya dan bagian PR-nya yang terbuka karena PO itu pernah
+    dikurangi (bagian itu terisi lagi, bukan pembelian baru). Barang yang jumlahnya tetap, turun, atau dikeluarkan tidak dinilai
+    dan tidak dikunci: pembatalan di pesanan khususnya, yang mengeluarkan baris ini, sudah memegang kuncinya."""
+    def jumlah(baris: List[Dict[str, Any]]) -> Dict[Tuple[str, str], float]:
+        q: Dict[Tuple[str, str], float] = {}
+        for it in baris:
+            k = (it.get("product_id") or "", it.get("unit") or "")
+            q[k] = q.get(k, 0.0) + float(it.get("quantity") or 0)
+        return q
+    dulu = jumlah(lama)
+    naik = {k[0] for k, q in jumlah(po.get("items") or []).items() if q > dulu.get(k, 0.0) + 0.001}
+    out = [("", {**it, "jumlah": float(it.get("quantity") or 0)}) for it in po.get("items") or [] if it.get("product_id") in naik]
+    out += [("", {**it, "jumlah": -float(it.get("quantity") or 0)}) for it in lama if it.get("product_id") in naik]
+    out += [("", {**it, "jumlah": -max(float(it.get("quantity") or 0) - float(it.get("realized_qty") or 0), 0.0)})
+            for pr in prs for it in pr.get("items") or []
+            if it.get("product_id") in naik and any(r.get("ref_id") == po["id"] and not r.get("voided") for r in it.get("realizations") or [])]
+    return out
+
+
+def _wajib_alasan_pemasok(barang: List[Barang], supplier: Dict[str, Any], alasan: str) -> None:
+    from services.pr_sourcing_service import SourcingError
+    try:
+        periksa_pemasok(barang, supplier, alasan)
+    except SourcingError as exc:
+        raise HTTPException(status_code=409, detail={"code": KODE_PEMASOK, "message": str(exc)}) from exc
+
+
+@asynccontextmanager
+async def ditulis_langsung(po: Dict[str, Any], *, lama: Optional[Dict[str, Any]] = None, over_reason: str = "", supplier_reason: str = "",
+                           actor: Dict[str, Any]) -> AsyncIterator[Dict[str, Any]]:
+    """G7-T3 — pintu PO yang diketik (`lama` kosong) dan PO yang diubah (`lama` = PO sebelumnya). Selama badannya menulis PO itu,
+    barang pesanan khususnya terkunci. Yang diberikan = isian tambahan untuk tulisan yang sama (tautan dan alasan membeli lebih),
+    jadi PO tidak pernah tersimpan tanpa keduanya. Sesudahnya `tautkan_po`."""
+    from services import special_order_permintaan as minta
+    prs = await db.purchase_requisitions.find({"items.realizations.ref_id": po["id"]}, {"_id": 0}).to_list(None) if lama else []
+    async with minta.beli_langsung(_baris_ubahan((lama or {}).get("items") or [], po, prs), over_reason, actor.get("name", "")) as lebih:
+        barang = await _barang_po(po, {})
+        if not lama or (lama.get("supplier_id") or "") != (po.get("supplier_id") or ""):
+            _wajib_alasan_pemasok(barang, {"id": po.get("supplier_id") or "", "name": po.get("supplier_name")}, supplier_reason)
+        dibuang = {i.get("product_id") for i in (lama or {}).get("items") or []} - {i.get("product_id") for i in po.get("items") or []}
+        yield {**(_tautan(po, barang) if barang or dibuang else {}),
+               **({"tautan_tuntas": False} if barang else {}),   # True sesudah `tautkan_po`; tertinggal False → `sapu_tautan`
+               **({"supplier_reason": supplier_reason.strip()} if any(_bukan_pemenang(b[1], po.get("supplier_id") or "") for b in barang) else {}),
+               **({"over_need": [*((lama or {}).get("over_need") or []), *lebih]} if lebih else {})}
+
+
+async def sapu_tautan(sejak: str) -> int:
+    """Penyapu berkala (`niat.sapu`): PO pesanan khusus yang prosesnya mati sebelum tercatat di pesanannya, atau yang jumlahnya
+    berubah tanpa sempat disamakan. Yang sudah sama tidak disentuh. → jumlah PO yang dibetulkan."""
+    from services.niat import SISTEM, batas_basi
+    from services.pr_sourcing_service import jumlah_tercatat
+    beres = 0
+    async for po in db.purchase_orders.find({"updated_at": {"$gt": sejak, "$lt": batas_basi()}, "special_order_ids.0": {"$exists": True},
+                                             "status": {"$nin": list(ful.PO_DEAD)}}, {"_id": 0}):
+        try:
+            kurang = po.get("tautan_tuntas") is False
+            for od, n, _it, pr in [] if kurang else await _barang_po(po, {}):
+                doc = next((x for x in n["state"].get("docs") or [] if x.get("id") == po["id"]), None)
+                jumlah = await ful._terbeli_po(od, n, pr, po["id"]) if jumlah_tercatat(pr, po["id"]) else None   # noqa: SLF001
+                kurang = kurang or bool(jumlah and (not doc or abs(float(doc.get("quantity") or 0) - jumlah) > 0.01))
+            if kurang:
+                await tautkan_po(po, "", SISTEM)
+                beres += 1
+        except Exception as exc:  # noqa: BLE001 — satu kegagalan tidak menghentikan sisanya; dicoba lagi putaran berikutnya
+            logger.warning("[pesanan khusus] PO %s belum disapu: %s", po["id"], getattr(exc, "detail", None) or exc)
+    return beres
 
 
 async def sesudah_po_berubah(od_ids: Iterable[str], actor: Dict[str, Any]) -> None:

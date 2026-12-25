@@ -28,6 +28,7 @@ from services import koreksi_sesudah_retur as ksr
 from services import outbound_task_state as ots
 from services import pintu_status
 from services.kunci_pesanan import kunci_pesanan
+from services.pesanan_tuntas import ambil_yang_mati, kunci_pesanan as kunci_tuntas
 
 AKSI, COLL, KERJA = "outbound_escalation_resolve", "wms_tasks", "putusan kendala ambil"
 EPS = 0.01
@@ -42,7 +43,7 @@ async def _tugas(task_id: str) -> Dict[str, Any]:
 
 async def putuskan(task: Dict[str, Any], actor: Dict[str, Any], jumlah: Optional[float], catatan: str, tutup: bool) -> Dict[str, Any]:
     """Putusan supervisor. `jumlah` None = tugasnya kembali ke pekerjaan sebelumnya. Yang terputus diteruskan dulu."""
-    async with kunci_pesanan(task.get("order_id") or "", KERJA):   # jumlah dan nilai pesanan dibaca dan ditulis di dalamnya
+    async with kunci_tuntas(task.get("order_id") or "", KERJA, kecuali=task["id"]):   # jumlah dan nilai pesanan dibaca dan ditulis di dalamnya
         task = await _tugas(task["id"]) or task
         minta = {"jumlah": jumlah, "catatan": optional_reason(catatan, label="Catatan penyelesaian"), "tutup": bool(tutup)}
         milik = await _ambil_terputus(task)
@@ -60,9 +61,8 @@ async def putuskan(task: Dict[str, Any], actor: Dict[str, Any], jumlah: Optional
 
 async def lanjutkan(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
     """Pelanjut `niat.PELANJUT_KUNCI`: atas nama yang memutuskan."""
-    from services import niat
     async with kunci_pesanan(doc.get("order_id") or "", KERJA):
-        task = await niat.ambil_kunci(COLL, doc, AKSI)
+        task = await ambil_yang_mati(COLL, doc, AKSI, doc.get("order_id") or "")
         if await _berlaku(task):
             return await _jaga(task)
         n, task = task[saga.LOCK]["niat"], await _kembali_menunggu(task)
@@ -71,7 +71,7 @@ async def lanjutkan(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, An
 
 async def buka_lagi(task: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     """Putusan yang terputus dibuka lagi. Yang sudah berlaku tidak bisa dibuka: dituntaskan."""
-    async with kunci_pesanan(task.get("order_id") or "", KERJA):
+    async with kunci_tuntas(task.get("order_id") or "", KERJA, kecuali=task["id"]):
         task = await _tugas(task["id"])
         milik = await _ambil_terputus(task)
         if milik:
@@ -153,7 +153,8 @@ async def _susun(task: Dict[str, Any], minta: Dict[str, Any], actor: Dict[str, A
 
 
 async def _susun_pesanan(task: Dict[str, Any], order: Dict[str, Any], niat: Dict[str, Any], dikirim: float) -> tuple:
-    if order.get("payments"):
+    from services.ar_allocation_service import uang_masuk
+    if uang_masuk(order) > EPS:
         raise HTTPException(status_code=400, detail="Pesanan sudah dibayar — tutup sisanya lewat tombol Tutup sisa di rincian pesanan.")
     pid, kurang, jumlah = task.get("product_id"), niat["kurang"], niat["minta"]["jumlah"]
     # G1-H — "tutup sisa" barang pesanan khusus: aturan yang sama dengan Tutup sisa di pesanan penjualan.
@@ -192,7 +193,7 @@ async def _susun_pesanan(task: Dict[str, Any], order: Dict[str, Any], niat: Dict
     niat.update({"faktur": {k: faktur.get(k) for k in ("id", "number")} if faktur else None, "khusus": khusus, "pegang": pegang, "tetap": tetap,
                  "dari": {k: float(order.get(k) or 0) for k in ("grand_total", "ppn_amount")},
                  "jadi": {k: float(harga[k]) for k in ("grand_total", "ppn_amount")},
-                 "harga_berlaku": await ksr.nilai_barang_kurang(order, pid, kurang)})
+                 "harga_berlaku": await ksr.nilai_barang_kurang(order, {pid: kurang})})
     catatan = niat["minta"]["catatan"]
     tulis = {"$set": {**{k: harga[k] for k in ("items", *HARGA)}, "dpp_nilai_lain": harga.get("dpp_nilai_lain", False),
                       "effective_rate": harga.get("effective_rate", harga["ppn_rate"]), "approval_amount": harga["grand_total"]},

@@ -23,6 +23,7 @@ import ReturnSpkPanel from "./ReturnSpkPanel";       // 23 Okt — QC retur lewa
 import ReturnSettleModal from "./ReturnSettleModal";
 import ReturnRollSettleModal from "./ReturnRollSettleModal";          // UAT 23 Okt — penyelesaian per roll
 import ReturnRollSettlementsPanel from "./ReturnRollSettlementsPanel";
+import ReturnSettlementResume, { penyelesaianTertunda } from "./ReturnSettlementResume";
 import ReturnQuarantinePanel from "./ReturnQuarantinePanel";
 import ReturnChainPanel from "./ReturnChainPanel";
 import ReturnGradeLossPanel from "./ReturnGradeLossPanel";
@@ -80,6 +81,7 @@ export default function ReturnDetail({
   const canReject = ["pending_approval", "approved", "inspecting", "inspected"].includes(ret.status)
     && !moneyProcessed && can(currentUser?.permissions, "sales_return", "reject");
   const isSettled = ["refund_settled", "credit_settled", "nego_settled", "settled"].includes(ret.status);
+  const tertunda = penyelesaianTertunda(ret);   // G6-C — dilengkapi dulu sebelum roll lain diputus
   const partlySettled = !isSettled && moneyEvents.some((e) => e.status === "done");
   // UAT 23 Okt — penyelesaian PER ROLL bila semua baris menunjuk roll klaim (retur lama tanpa roll = per barang).
   const rollMode = (ret.items || []).length > 0 && (ret.items || []).every((it) => (it.roll_ids || []).length > 0);
@@ -237,7 +239,7 @@ export default function ReturnDetail({
               <Check size={13} /> Setujui (Manager)
             </button>
           )}
-          {((qc2 ? ret.status === "approved" : ret.status === "inspected") && canFin) && (   // RQC-T12 — qc2: Finance sesudah ACC
+          {((qc2 ? ret.status === "approved" : ret.status === "inspected") && canFin && !tertunda) && (   // RQC-T12 — qc2: Finance sesudah ACC
             <button data-testid="open-settle-btn" className="primary-button" disabled={!!busyAction} onClick={() => setShowSettleModal(true)}>
               <Receipt size={13} /> {rollMode && settledRolls ? `Selesaikan roll berikutnya (${settledRolls}/${claimRolls} sudah)` : "Selesaikan (Pilih Outcome)"}
             </button>
@@ -258,7 +260,7 @@ export default function ReturnDetail({
               {ret.settled_by ? ` · oleh ${ret.settled_by}` : ""}
             </div>
           )}
-          {(isSettled || partlySettled) && canFin && (   // RQC-FIX I1 — juga penyelesaian sebagian
+          {(isSettled || partlySettled) && canFin && !tertunda && (   // RQC-FIX I1 — juga penyelesaian sebagian
             <button data-testid="reverse-return-btn" className="danger-button" onClick={() => { setReverseErr(""); setShowReverseModal(true); }}>
               <RotateCcw size={13} /> Batal / Pembalikan
             </button>
@@ -297,6 +299,7 @@ export default function ReturnDetail({
       <PosisiRetur posisi={enriched?.posisi || ret.posisi} className="mb-3" onLinimasa={tab === "riwayat" ? undefined : () => setTab("riwayat")} />
       <KembalikanRetur ret={{ ...ret, posisi: enriched?.posisi || ret.posisi }} user={currentUser} onSelesai={refetchReturn} />
       <EvidenceBanner ev={enriched?.evidence} hasFiles={attachments.length > 0} />
+      {tertunda && <ReturnSettlementResume key={tertunda.id} ret={ret} canComplete={canFin} onChanged={refetchReturn} />}
 
       <StatusTabs tabs={TABS} value={tab} onChange={setTab} testIdPrefix="return-tab" />
 
@@ -410,7 +413,7 @@ export default function ReturnDetail({
         <div hidden={tab !== "keputusan"} className="mt-3 space-y-3" data-testid="return-tabpanel-keputusan">
           <ReturnEligibilityPanel ret={ret} />
           <ReturnExceptionsPanel ret={ret} canApprove={canApprove} onChanged={refetchReturn} />
-          <ReturnRollSettlementsPanel ret={ret} canApprove={canFin} canShip={canFin || canScan} onChanged={refetchReturn} />
+          <ReturnRollSettlementsPanel ret={ret} canShip={canFin || canScan} onChanged={refetchReturn} />
           <ReturnCompensationPanel ret={ret} canApprove={canApprove} onChanged={refetchReturn} />
           <ReturnReplacementPanel ret={ret} onChanged={refetchReturn} onNavigate={onNavigate} />
           <ReturnDispositionPanel ret={ret} canApprove={canApprove} onChanged={refetchReturn} />

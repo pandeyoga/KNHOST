@@ -1758,6 +1758,7 @@ async def to_holding(line_id: str, note: str, actor: str,
     from services import atomic_claim as _saga
     await tolak_bila_tertahan(ln, kecuali_seq="holding")   # G3-E1 — ulang titipan sendiri boleh
     lk = await _saga.claim("bank_statement_lines", line_id, "to_holding", actor=actor,
+                           niat={"note": note, "pelaku": {"name": actor}, "pt_aktif": active_entity},
                            precondition={"status": {"$nin": ["matched", "holding"]}, **TERTAHAN_Q,
                                          **bebas_kunci_cocok()})   # tinjauan akhir G3 (U-I2)
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
@@ -1794,10 +1795,28 @@ async def to_holding(line_id: str, note: str, actor: str,
     return safe_doc(await db.bank_statement_lines.find_one({"id": line_id}, {"_id": 0}))
 
 
+async def lanjutkan_titipan(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:
+    """G7-T3 — pelanjut Titipkan, Alokasikan, dan Batalkan titipan. Kas dan jurnalnya ber-id tetap; pembagian ke pesanan
+    diteruskan per butir, jadi yang sudah tercatat tidak dibagi lagi."""
+    from services import atomic_claim as _saga
+    from services import niat
+    aksi = doc[_saga.LOCK]["action"]
+
+    async def kerja(ln: Dict[str, Any], n: Dict[str, Any]) -> Any:
+        oleh = n["pelaku"]["name"]
+        if aksi == "to_holding":
+            return await to_holding(ln["id"], n["note"], oleh, None, n["pt_aktif"])
+        if aksi == "cancel_holding":
+            return await cancel_holding(ln["id"], oleh)
+        return await _bagi_titipan(ln, n, oleh)
+    return await niat.teruskan("bank_statement_lines", doc, aksi, kerja)
+
+
 async def allocate_holding(line_id: str, allocations: List[Dict[str, Any]], customer_id: str,
                            reason_code: str, note: str, actor: str,
-                           entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
-    """Titipan teridentifikasi → lunasi pesanan pelanggan.
+                           entity_ids: Optional[List[str]] = None, *, ref_key: str = "") -> Dict[str, Any]:
+    """Titipan teridentifikasi → lunasi pesanan pelanggan. `ref_key` (id niat penyelesaian kasus) membuat id butirnya
+    tetap: panggilan ulang meneruskan butir yang sudah tercatat, tidak membagi untuk kedua kalinya (G7-T3).
 
     Piutang pesanan berkurang (satu fungsi alokasi PK-19, jenis `titipan_bank`) dan jurnalnya
     `Dr Titipan / Cr Piutang` — **tanpa kas dobel**, karena kasnya sudah diakui saat
@@ -1808,6 +1827,8 @@ async def allocate_holding(line_id: str, allocations: List[Dict[str, Any]], cust
         raise ValueError("Baris ini bukan titipan dana")
     if not reason_code:
         raise ValueError("Alasan (reason_code) wajib diisi — keputusan atas uang harus berlabel")
+    ids = [f"bha_{ref_key}_{i}" if ref_key else new_id("bha") for i in range(len(allocations or []))]
+    terus = bool(ref_key) and any(it.get("id") in ids for it in ln.get("holding_allocated") or [])
     remaining = _round(ln.get("holding_remaining", ln.get("amount")))
     # PK-15 — sisa TERSEDIA = sisa titipan − butir `pending` (niat yang efeknya belum jadi).
     pending = _round(sum(_round(it.get("amount")) for it in (ln.get("holding_allocated") or [])
@@ -1816,7 +1837,7 @@ async def allocate_holding(line_id: str, allocations: List[Dict[str, Any]], cust
     total = _round(sum(_round(a.get("amount")) for a in (allocations or [])))
     if total <= 0:
         raise ValueError("Alokasi kosong")
-    if total > remaining + EPS:
+    if total > remaining + EPS and not terus:
         raise ValueError(f"Σ alokasi {rupiah(total)} melebihi sisa titipan {rupiah(remaining)}")
 
     from services import gl_service as gl
@@ -1831,10 +1852,13 @@ async def allocate_holding(line_id: str, allocations: List[Dict[str, Any]], cust
         if not order_id or amt <= 0:
             raise ValueError("Alokasi tidak sah (order_id/amount kosong)")
     from services import ar_allocation_service as aas
-    docs = await aas.validate_targets("titipan_bank",
-                                      [{"order_id": a.get("order_id"), "amount": _round(a.get("amount"))}
-                                       for a in allocations],
-                                      customer_id=customer_id, entity_id=ln.get("entity_id") or "")
+    if terus:   # sudah diperiksa sebelum butir pertamanya tercatat; sisa tagihan pesanannya sudah berkurang
+        docs = [{"id": a["order_id"]} for a in allocations]
+    else:
+        docs = await aas.validate_targets("titipan_bank",
+                                          [{"order_id": a.get("order_id"), "amount": _round(a.get("amount"))}
+                                           for a in allocations],
+                                          customer_id=customer_id, entity_id=ln.get("entity_id") or "")
     by_id = {o["id"]: o for o in docs}
     for a in allocations:
         orders.append((a["order_id"], _round(a.get("amount")), by_id[a["order_id"]]))
@@ -1844,39 +1868,52 @@ async def allocate_holding(line_id: str, allocations: List[Dict[str, Any]], cust
     # PK-15 (SL-03) — periode tertutup ditolak sebelum apa pun ditulis.
     await gl.preflight_posting(ln.get("entity_id") or "")
     from services import atomic_claim as _saga
+    n = {"butir": [{"id": iid, "order_id": order_id, "order_number": order.get("number", ""), "amount": amt,
+                    "status": "pending", "gl_status": "", "gl_error": "", "reason_code": reason_code, "note": note,
+                    "customer_id": customer_id, "at": now_iso(), "by": actor, **card_field()}   # AG-T3 — dari kartu asisten
+                   for iid, (order_id, amt, order) in zip(ids, orders)], "customer_id": customer_id, "pelaku": {"name": actor}}
     lk = await _saga.claim("bank_statement_lines", line_id, "allocate_holding", actor=actor,
-                           precondition={"status": "holding"})
+                           precondition={"status": "holding"}, niat=n)
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
     try:
         # Lanjutkan dulu butir yang tertinggal (pending/applied); bila ada, alokasi baru TIDAK diproses (409) supaya
         # permintaan yang dikirim ulang tidak teralokasi dua kali.
-        left = [it for it in (lk.get("holding_allocated") or []) if it.get("status") in ("pending", "applied")]
+        left = [it for it in (lk.get("holding_allocated") or [])
+                if it.get("status") in ("pending", "applied") and it.get("id") not in ids]
         for it in left:
             await _alloc_steps(line_id, it, ln, actor)
         if left:
             raise HoldingConflict("Alokasi sebelumnya untuk titipan ini belum tuntas dan baru saja dilanjutkan. "
                                   "Muat ulang, periksa sisa titipan, lalu alokasikan lagi bila perlu.")
-        for order_id, amt, order in orders:
-            item = {"id": new_id("bha"), "order_id": order_id, "order_number": order.get("number", ""),
-                    "amount": amt, "status": "pending", "gl_status": "", "gl_error": "",
-                    "reason_code": reason_code, "note": note, "customer_id": customer_id,
-                    "at": now_iso(), "by": actor, **card_field()}   # AG-T3 — dari kartu tindakan asisten
-            cur = await db.bank_statement_lines.find_one({"id": line_id}, {"_id": 0, "holding_remaining": 1})
-            # NIAT — butir `pending` dicatat dengan syarat sisa titipan belum berubah.
-            res = await db.bank_statement_lines.update_one(
-                {"id": line_id, "status": "holding", "holding_remaining": (cur or {}).get("holding_remaining")},
-                {"$push": {"holding_allocated": item}, "$set": {"updated_at": now_iso()}})
-            if not res.modified_count:
-                raise HoldingConflict("Sisa titipan berubah saat diproses. Muat ulang lalu coba lagi.")
-            await _alloc_steps(line_id, item, ln, actor)
+        await _bagi_titipan(ln, n, actor)
     except Exception:
         # PK-15 — kunci DILEPAS (bukan mark_failed): butir yang jadi sudah tercatat dan sisanya bisa dilanjutkan.
         await _saga.release("bank_statement_lines", line_id, token)
         raise
-    await db.bank_statement_lines.update_one({"id": line_id}, _saga.finish_set({
-        "customer_id": customer_id, "updated_at": now_iso()}))
+    await _saga.release("bank_statement_lines", line_id, token)
     out = safe_doc(await db.bank_statement_lines.find_one({"id": line_id}, {"_id": 0}))
-    return {**out, "allocated_now": total, "holding_remaining": out.get("holding_remaining")}
+    return {**out, "allocated_now": total, "holding_remaining": out.get("holding_remaining"), "butir_ini": ids}
+
+
+async def _bagi_titipan(ln: Dict[str, Any], n: Dict[str, Any], actor: str) -> None:
+    """Butir `n["butir"]` dari status terakhirnya masing-masing (belum tercatat → pending → applied → done), di bawah klaim
+    baris mutasinya; aman diulang."""
+    line_id = ln["id"]
+    for item in n["butir"]:
+        cur = await db.bank_statement_lines.find_one({"id": line_id}, {"_id": 0, "holding_remaining": 1, "holding_allocated": 1}) or {}
+        ada = next((i for i in cur.get("holding_allocated") or [] if i["id"] == item["id"]), None)
+        if not ada:
+            if item["amount"] > _round(cur.get("holding_remaining")) + EPS:   # dipakai alokasi lain sejak prosesnya berhenti
+                raise HoldingConflict("Sisa titipan tidak cukup lagi. Muat ulang lalu coba lagi.")
+            # NIAT — butir `pending` dicatat dengan syarat sisa titipan belum berubah.
+            res = await db.bank_statement_lines.update_one(
+                {"id": line_id, "status": "holding", "holding_remaining": cur.get("holding_remaining")},
+                {"$push": {"holding_allocated": item}, "$set": {"updated_at": now_iso()}})
+            if not res.modified_count:
+                raise HoldingConflict("Sisa titipan berubah saat diproses. Muat ulang lalu coba lagi.")
+        if (ada or item)["status"] != "done":
+            await _alloc_steps(line_id, ada or item, ln, actor)
+    await db.bank_statement_lines.update_one({"id": line_id}, {"$set": {"customer_id": n["customer_id"], "updated_at": now_iso()}})
 
 
 class HoldingConflict(ValueError):
@@ -1962,7 +1999,8 @@ async def cancel_holding(line_id: str, actor: str,
     hold = ln.get("holding") or {}
     # Sesi 15 — klaim saga baris (status holding) sesudah validasi, sebelum kas di-void & jurnal dibalik.
     from services import atomic_claim as _saga
-    await _saga.claim("bank_statement_lines", line_id, "cancel_holding", actor=actor, precondition={"status": "holding"})
+    await _saga.claim("bank_statement_lines", line_id, "cancel_holding", actor=actor, precondition={"status": "holding"},
+                      niat={"pelaku": {"name": actor}})
     try:
         if hold.get("cash_txn_id"):
             await db.cash_transactions.update_one({"id": hold["cash_txn_id"]}, {"$set": {

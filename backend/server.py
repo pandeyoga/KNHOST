@@ -189,6 +189,11 @@ app.add_middleware(LiveSignalMiddleware)
 from batas_baca import PenandaTerpotong  # noqa: E402
 app.add_middleware(PenandaTerpotong)
 
+# G5-B — barang yang bebas selama permintaan ini dibagikan ke pesanan yang menunggu sesudah jawabannya terkirim; jumlah
+# pesanannya di kepala `X-Pending-Dibagikan`.
+from services.pembagian import PembagianMiddleware  # noqa: E402
+app.add_middleware(PembagianMiddleware)
+
 # T-02 (audit 2026-09) — CORS gagal BERISIK, bukan diam-diam permisif: tanpa
 # CORS_ORIGINS backend menolak start; '*' dilarang bersama allow_credentials=True.
 _cors_raw = (os.environ.get("KN_ALLOWED_ORIGINS") or os.environ.get("CORS_ORIGINS", "")).strip()
@@ -208,7 +213,7 @@ app.add_middleware(
     allow_headers=["*"],
     # KN-D25 — penanda daftar terpotong · G1-E — tagihan sales lain · G1-F — jawaban diputar ulang / keadaan sementara
     expose_headers=["X-Total-Count", "X-Truncated", "X-Held-By-Others", "X-Idempotent-Replay", "X-Idempotent-Doc",
-                    "X-Idempotency-Retry", "X-Data-Terpotong"],
+                    "X-Idempotency-Retry", "X-Data-Terpotong", "X-Pending-Dibagikan"],
 )
 
 # Register all routers

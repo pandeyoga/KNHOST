@@ -360,9 +360,7 @@ async def post_receipt_void(receipt: Dict[str, Any], created_by: str = "system")
     hasil.append(await gl.reverse_deposit_only_receipt(receipt["id"], label=label, created_by=created_by))
     # G6-B — uang muka lain pesanannya yang masih menunggu menutup piutang yang terbuka lagi oleh pembatalan ini
     for oid in dict.fromkeys(a.get("order_id") for a in receipt.get("allocations") or [] if a.get("order_id")):
-        segar = await db.sales_orders.find_one({"id": oid}, {"_id": 0})
-        if segar:
-            await gl.post_advance_reclass(segar)
+        await gl.seimbangkan_uang_muka(oid)
     return next((je for je in hasil if isinstance(je, dict) and je.get("id")), None)
 
 
@@ -616,6 +614,8 @@ async def post_variance_decision_reversal(d: Dict[str, Any], created_by: str = "
                                                  debit_acc=gl.ACC_PIUTANG, credit_acc=gl.ACC_UANG_MUKA_PELANGGAN,
                                                  label=label, created_by=created_by) or await _je(*rev)
             first = je or first
+        for row in _alloc_rows(d):   # G6-C — uang muka lain pesanannya menutup piutang yang terbuka lagi
+            await gl.seimbangkan_uang_muka(row["order_id"])
         return first
     if kind == "refund":
         cash_id = ((d.get("effect") or {}).get("refund") or {}).get("cash_txn_id") or ""
@@ -644,6 +644,10 @@ async def durable_variance_reversal(d: Dict[str, Any], created_by: str = "system
 
 
 async def _retry_payment_variance(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    if doc.get("side") == "ap" and doc.get("status") == "pending":   # G7-T3 — prosesnya mati sesudah keputusannya tersimpan
+        from services.payment_variance_service import jalankan_ap
+        await jalankan_ap(doc)
+        return
     if doc.get("gl_status") == "failed":
         if doc.get("status") in ("pending", "failed"):
             raise RuntimeError("Keputusan ini belum tuntas. Kirim keputusan yang sama lagi dari antrean Selisih Bayar "
@@ -1245,6 +1249,8 @@ KINDS: Dict[str, Dict[str, Any]] = {
     "payment_variance": {
         "label": "Keputusan Selisih Bayar", "collection": "payment_variance_decisions",
         "failed_query": {"$or": [{"gl_status": "failed"}, {"reversal_gl_status": "failed"}]},
+        "terhenti": {"$or": [{"gl_status": "pending"}, {"reversal_gl_status": "pending"},   # G7-T3 — juga yang tanpa jurnal
+                             {"side": "ap", "status": "pending", "gl_status": {"$ne": "failed"}}]},
         "entity_field": "entity_id", "number_field": "number", "amount_field": "amount",
         "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "updated_at",
         "doc_type": "payment_variance",
@@ -1266,7 +1272,9 @@ KINDS: Dict[str, Dict[str, Any]] = {
         "entity_field": "entity_id", "number_field": "number", "amount_field": ("resolution_intent.payload.amount",
                                                                                "amount"),
         "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "gl_failed_at",
-        "doc_type": "finance_case", "posters": ("post_finance_case",), "retry": _retry_finance_case},
+        "doc_type": "finance_case", "posters": ("post_finance_case",), "retry": _retry_finance_case,
+        # G7-T3 — prosesnya mati sesudah niatnya tersimpan; yang ditolak atau jurnalnya gagal menunggu orang.
+        "terhenti": {"resolution_intent.status": "pending", "gl_status": {"$ne": "failed"}}},
     # ── PM-T4 — titipan tunai sales (jurnal titipan) dan setorannya (jurnal kas lewat pembuat kas satu pintu) ──
     "cash_holding": {
         "label": "Titipan Tunai Sales", "collection": "cash_holdings", "failed_query": {"gl_status": "failed"},
@@ -1518,9 +1526,13 @@ def terhenti(kind: str) -> Dict[str, Any]:
     """G7-T (GJ-05, KB-09) — dokumen jenis ini yang berhenti di status antara lebih lama dari `niat.BASI_MENIT`: prosesnya
     mati, jadi tidak pernah sempat menulis "gagal"."""
     from services.niat import batas_basi
-    spec, basi = KINDS[kind], batas_basi()
-    return {"$and": [spec.get("terhenti") or _jadi_pending(spec["failed_query"]),
-                     {f: {"$not": {"$gt": basi}} for f in FIELD_WAKTU}]}
+    basi = batas_basi()
+    return {"$and": [menunggu(kind), {f: {"$not": {"$gt": basi}} for f in FIELD_WAKTU}]}
+
+
+def menunggu(kind: str) -> Dict[str, Any]:
+    """Dokumen jenis ini di status antara, berapa pun umurnya (masih berjalan atau terhenti)."""
+    return KINDS[kind].get("terhenti") or _jadi_pending(KINDS[kind]["failed_query"])
 
 
 def panel_query(kind: str) -> Dict[str, Any]:

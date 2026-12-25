@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import logging
 import math
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from core_utils import (DEFAULT_ENTITY_ID, new_id, next_doc_number, now_iso, parse_decimal,
                         rupiah, safe_doc, timeline_entry)
@@ -1173,55 +1173,77 @@ def _baris_rfq(pr: Dict[str, Any], ln: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [it for it in sama if ln.get("pr_line_no") and it.get("line_no") == ln["pr_line_no"]] or sama
 
 
-async def kunci_pr_rfq(rfq: Dict[str, Any], baris: List[Dict[str, Any]], actor: str) -> Optional[Dict[str, Any]]:
-    """Kunci PR asal RFQ sebelum PO-nya lahir dan pastikan yang dimenangkan belum dibeli lewat PO lain. Dulu PR hanya
-    ditandai "Jadi PO" tanpa jumlahnya, sehingga barang yang sama bisa dibeli dua kali. None = tidak ada PR yang dicatat."""
+def periksa_sisa_rfq(pr: Dict[str, Any], baris: List[Dict[str, Any]], milik: Iterable[str] = ()) -> None:
+    """Yang dimenangkan masih ada sisanya di PR asalnya; sudah dibeli lewat PO lain → 409 menyebut PO itu. `milik` = PO
+    penetapan pemenang ini sendiri (kelanjutan yang terputus), tidak dihitung sebagai pembelian lain."""
     from fastapi import HTTPException
+    milik = set(milik)
+    ensure_line_shape(pr)
+    for ln in baris:
+        asal = _baris_rfq(pr, ln)
+        total = sum(float(it.get("quantity") or 0) for it in asal)
+        sisa = sum(max(float(it.get("quantity") or 0) - float(it.get("realized_qty") or 0), 0.0) for it in asal)
+        sisa += sum(float(r.get("qty") or 0) for it in asal for r in it.get("realizations") or []
+                    if r.get("ref_id") in milik and not r.get("voided"))
+        if not asal or sisa + BEDA_MIN >= min(float(ln.get("quantity") or 0), total):
+            continue
+        nomor = ", ".join(dict.fromkeys(r.get("ref_number") or "" for it in asal for r in it.get("realizations") or []
+                                        if not r.get("voided") and float(r.get("qty") or 0) > 0))
+        raise HTTPException(status_code=409, detail=(
+            f"{ln.get('product_name') or ln.get('sku')} di {pr.get('number')} sudah dibeli lewat {nomor}, sisanya "
+            f"{angka(sisa)} dari {angka(total)} {asal[0].get('unit') or ''}. Batalkan RFQ ini, lalu buat RFQ baru dari "
+            "permintaannya bila sisanya masih perlu dibeli."))
+
+
+async def kunci_pr_rfq(rfq: Dict[str, Any], baris: List[Dict[str, Any]], actor: str, po_ids: Iterable[str] = ()) -> Optional[Dict[str, Any]]:
+    """Kunci PR asal RFQ sebelum PO-nya lahir dan pastikan yang dimenangkan belum dibeli lewat PO lain. Dulu PR hanya
+    ditandai "Jadi PO" tanpa jumlahnya, sehingga barang yang sama bisa dibeli dua kali. None = tidak ada PR yang dicatat.
+    G7-T3 — `po_ids` = PO milik penetapan pemenang ini sendiri: pada kelanjutan yang terputus, kunci PR-nya diambil alih dan
+    jumlah yang sudah tercatat lewat PO itu tidak dihitung sebagai pembelian lain."""
     from services import atomic_claim as _saga
     pr = await db.purchase_requisitions.find_one({"id": rfq.get("pr_id") or ""}, {"_id": 0, "id": 1, "status": 1})
     if not pr or pr.get("status") not in ("approved", "converted"):
         return None
-    pr = await _saga.claim("purchase_requisitions", pr["id"], "rfq_award", precondition={"status": pr["status"]}, actor=actor)
+    lanjutan = await _saga.ambil_alih("purchase_requisitions", pr["id"], "rfq_award", paksa=True, rfq_id=rfq["id"])
+    if not lanjutan:   # G6-A — sisa PR dihitung dari PO yang masih berlaku, seperti realisasi PO biasa
+        await segarkan_realisasi(pr["id"])
+    pr = lanjutan or await _saga.claim("purchase_requisitions", pr["id"], "rfq_award", precondition={
+        "status": {"$in": ["approved", "converted"]}}, actor=actor, niat={"rfq_id": rfq["id"]})
     try:
-        ensure_line_shape(pr)
-        for ln in baris:
-            asal = _baris_rfq(pr, ln)
-            total = sum(float(it.get("quantity") or 0) for it in asal)
-            sisa = sum(max(float(it.get("quantity") or 0) - float(it.get("realized_qty") or 0), 0.0) for it in asal)
-            if not asal or sisa + BEDA_MIN >= min(float(ln.get("quantity") or 0), total):
-                continue
-            nomor = ", ".join(dict.fromkeys(r.get("ref_number") or "" for it in asal for r in it.get("realizations") or []
-                                            if not r.get("voided") and float(r.get("qty") or 0) > 0))
-            raise HTTPException(status_code=409, detail=(
-                f"{ln.get('product_name') or ln.get('sku')} di {pr.get('number')} sudah dibeli lewat {nomor}, sisanya "
-                f"{angka(sisa)} dari {angka(total)} {asal[0].get('unit') or ''}. Batalkan RFQ ini, lalu buat RFQ baru dari "
-                "permintaannya bila sisanya masih perlu dibeli."))
+        periksa_sisa_rfq(pr, baris, po_ids)
         return pr
     except Exception:
         await _saga.release("purchase_requisitions", pr["id"], pr[_saga.LOCK]["token"])
         raise
 
 
-async def catat_po_rfq(pr: Optional[Dict[str, Any]], pos: List[Dict[str, Any]], actor: Dict[str, Any]) -> None:
+async def catat_po_rfq(pr: Optional[Dict[str, Any]], pos: List[Dict[str, Any]], actor: Dict[str, Any],
+                       lebih: Iterable[Dict[str, Any]] = ()) -> None:
     """Catat PO hasil RFQ di PR-nya (sudah dikunci `kunci_pr_rfq`) dengan catatan yang sama seperti PO biasa, lalu di pesanan
-    khusus asalnya."""
-    if not pr or not pos:
+    khusus asalnya. RFQ tanpa PR (G7-T3): langsung di pesanan khususnya. `lebih` = catatan membeli lebih untuk PR itu."""
+    from services import special_order_beli as _odb
+    if not pos:
         return
     nama = actor.get("name", "Admin")
+    if not pr:
+        for po in pos:
+            await _odb.tautkan_po(po, f"Pemenang permintaan penawaran {po.get('source_rfq_number') or ''}".strip(), actor)
+        return
     for po in pos:
         berlaku = {}
         for it in pr["items"]:
             prod = await db.products.find_one({"id": it.get("product_id") or ""}, {"_id": 0}) or {}
             berlaku[(pr["id"], it.get("line_no"))] = await _berlaku_di_satuan(po, it, prod)
         _bagi([pr], po, berlaku, nama)
-    pr.setdefault("timeline", []).append(timeline_entry(
-        "realized_po", f"Direalisasi ke {', '.join(p['po_number'] for p in pos)} lewat {pos[0].get('source_rfq_number') or 'RFQ'}", nama, ""))
+    kalimat = f"Direalisasi ke {', '.join(p['po_number'] for p in pos)} lewat {pos[0].get('source_rfq_number') or 'RFQ'}"
+    if not any(kalimat == t.get("label") for t in pr.get("timeline") or []):   # kelanjutan (G7-T3): sudah tercatat
+        pr.setdefault("timeline", []).append(timeline_entry("realized_po", kalimat, nama, ""))
     hidup = {r["ref_id"] for it in pr["items"] for r in it.get("realizations") or []
              if r.get("type") == "purchase_order" and not r.get("voided")}
     lama = pr.get("po_id") if pr.get("po_id") in hidup else ""
     baru = await _save_realization(pr, extra={
-        "po_id": lama or pos[0]["id"], "po_number": pr.get("po_number") if lama else pos[0]["po_number"], "converted_by": nama})
-    from services import special_order_beli as _odb
+        "po_id": lama or pos[0]["id"], "po_number": pr.get("po_number") if lama else pos[0]["po_number"], "converted_by": nama,
+        **({"over_need": [*(pr.get("over_need") or []), *(x for x in lebih if x not in (pr.get("over_need") or []))]} if lebih else {})})
     for po in pos:
         await _odb.tautkan_po(po, f"Pemenang permintaan penawaran {po.get('source_rfq_number') or ''}".strip(), actor, prs=[baru])
     await sesudah_kunci_lepas(pr["id"], nama)
@@ -1320,7 +1342,7 @@ async def rencana_makloon(pr: Dict[str, Any], line: Dict[str, Any], remaining: f
     # MP-T2 — rute makloon barang (beberapa langkah, mitra/kontrak/resep per langkah) lebih dulu; resep tunggal = cadangan.
     from services import product_route_service as _routes
     from services import special_order_fulfillment as _ful
-    menang = await _ful.kontrak_pemenang(pr)   # G1-H (X1-02) — pemenang sample pesanan khususnya didahulukan
+    menang = await _ful.kontrak_pemenang(pr, line_no)   # G1-H (X1-02) — pemenang sample pesanan khususnya didahulukan
     out_prod = await db.products.find_one({"id": line["product_id"]}, {"_id": 0}) or {}
     # G1-H (X1-03) — target dihitung di satuan dasar; dulu 100 meter diminta sebagai 100 yard.
     target, satuan = await _sisa_dasar(line, out_prod, remaining), out_prod.get("base_unit") or line.get("unit") or ""
@@ -1564,7 +1586,7 @@ async def _lahirkan_mko(pr: Dict[str, Any], line: Dict[str, Any], payload: Dict[
     from services import special_order_fulfillment as _ful
     return await create_makloon_order(body, entity_id=entity_id,
                                       actor_name=actor.get("name", "Admin"),
-                                      pesanan_khusus=await _ful.tautan_dari_pr(pr), penilai=_penilai, periksa_saja=periksa_saja,
+                                      pesanan_khusus=await _ful.tautan_dari_pr(pr, line["line_no"]), penilai=_penilai, periksa_saja=periksa_saja,
                                       can_deviate=await has_permission(actor or {}, "makloon_order", "deviate_route"))
 
 

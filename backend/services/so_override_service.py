@@ -21,10 +21,11 @@ from services.config_service import compute_order_pricing
 from services.tax_config_service import potret_dokumen
 from services import kota as _kota
 from services import alokasi_pesanan as ap   # G1-D — pencadangan pesanan lewat satu pintu berkonteks
+from services import hak_roll   # G5-B — roll yang dilepas lalu dipegang lagi selama perubahan yang sama
 from services import pesanan_ganti_kota as ganti_kota   # G1-D — jadi ambil sendiri: roll kota lain dilepas
 from services.doc_events import catat_tenggat
 from services.customer_identity import alamat_aktif, berpenerima, kekurangan_alamat
-from services.kunci_pesanan import kunci_pesanan
+from services.pesanan_tuntas import kunci_pesanan
 from services.roll_service import (allocations_from_reserved_rolls, pending_cuts, record_reservation_movements,
                                    release_order_rolls_partial)
 from services.so_status import stage_fields
@@ -640,7 +641,8 @@ async def _terapkan(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], 
             by_pid = {i["product_id"]: i for i in items}
             for c in price_changes:
                 by_pid[c["product_id"]][c["field"]] = c["to"]
-            patch.update(await _apply_lines(kepala, items, by_pid, qty_plan, baru, actor, diff, dampak, hitung_ulang))
+            async with hak_roll.boleh_dipegang_lagi(order_id):
+                patch.update(await _apply_lines(kepala, items, by_pid, qty_plan, baru, actor, diff, dampak, hitung_ulang))
             dampak = ganti_kota.hasil(dampak, items, patch["allocations"])
             diff += [_chg(d["product_name"], "city_release", "Roll di kota lain dilepas",
                           *ganti_kota.dari_menjadi(d), d["product_id"]) for d in dampak]
@@ -719,6 +721,8 @@ async def _sesudah_ubah(order_id: str, nilai_lama: float, termin_lama: str, acto
     """Turunan sesudah perubahan tersimpan; `nilai_lama`/`termin_lama` = sebelum diubah."""
     from services import ar_allocation_service as _aas
     await _aas._segarkan(order_id)   # status bayar selalu dihitung lagi dari pesanan tersimpan, bukan dari uang yang terbaca tadi
+    from services import faktur_koreksi
+    await faktur_koreksi.segarkan_aman(order_id)
     # CR-T3 — titik `pesanan_diubah` SESUDAH perubahan tersimpan, hanya bila nilai tagihan naik atau termin lebih
     # longgar: perubahan tetap berlaku; gagal diperiksa → "Tahan kredit".
     from services import credit_gate as _cg
