@@ -143,6 +143,44 @@ async def test_barang_kurang_di_gudang_mengurangi_barisnya(klien, db, h, siap):
         assert [(i["base_quantity"], i["reserved_qty"]) for i in tulis["$set"]["items"]] == [(m, m) for m in mau]
 
 
+async def test_roll_dialihkan_habis_dibagi_dua_baris_lalu_server_mati(klien, db, h, siap, monkeypatch):
+    """Satu roll 100 mengisi baris 60 dan sebagian baris 90. Server mati sebelum kunci pesanan asalnya lepas: pelanjutnya dulu
+    mengisikan roll yang sudah habis itu sekali lagi, ditolak, dan pesanan asalnya terkunci terus."""
+    from services import backorder_service as bs, lepas_reservasi as lr
+    asal = await _dua_baris(klien, db, h, siap, 100, stok=(100,))
+    oid = await _dua_baris(klien, db, h, siap, 60, 90)
+    roll = (await db.inventory_rolls.find_one({"reserved_ref.id": asal}))["id"]
+    so, penerima = [await db.sales_orders.find_one({"id": x}, {"_id": 0}) for x in (asal, oid)]
+
+    class Mati(BaseException):
+        pass
+
+    async def mati(*_a):
+        raise Mati
+    with monkeypatch.context() as m:
+        m.setattr(bs, "lepas_sisa_alih", mati)
+        with pytest.raises(Mati):
+            await lr.lepas(so, siap["pid"], [roll], "dialihkan ke toko lain", {"name": "Uji"}, penerima)
+    assert await _angka(db, oid) == [(60, 0), (40, 50)]
+    await db.sales_orders.update_one({"id": asal}, {"$set": {"saga_lock.started_at": "2020-01-01T00:00:00+00:00"}})
+    await lr.lanjutkan(await db.sales_orders.find_one({"id": asal}, {"_id": 0}), {"name": "Uji"})
+    so = await db.sales_orders.find_one({"id": asal})
+    assert "saga_lock" not in so and [(i["reserved_qty"], i["backorder_qty"]) for i in so["items"]] == [(0, 100)]
+    assert await _angka(db, oid) == [(60, 0), (40, 50)]
+    assert not (await db.inventory_rolls.find_one({"id": roll})).get("earmarked_for")
+
+
+async def test_roll_pilihan_mengisi_kedua_baris(klien, db, h, siap):
+    """Admin Sales memilih satu roll 100 untuk 60 + 40: keduanya dari roll itu. Dulu baris kedua mengambil roll lain."""
+    from services import backorder_service as bs
+    oid = await _dua_baris(klien, db, h, siap, 60, 40)
+    lain, pilihan = [(await _masuk(db, siap["pid"], "L1", 100))["id"] for _ in range(2)]
+    assert await bs.fulfill_from_stock(oid, siap["pid"], 100, "Uji", [pilihan]) == 100
+    assert await _angka(db, oid) == [(60, 0), (40, 0)]
+    so = await db.sales_orders.find_one({"id": oid})
+    assert {r["roll_id"] for a in so["allocations"] for r in a["rolls"]} == {pilihan}, lain
+
+
 # ── uang ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 class Kembar(_rk.Toko):
     """Satu barang di dua baris: 2 roll @ 10.000 (baris 0) dan 2 roll @ 20.000 (baris 1), satu roll = 50 m."""

@@ -241,10 +241,11 @@ async def _simpan(order: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
 async def _serahkan(order: Dict[str, Any], n: Dict[str, Any]) -> float:
     """Isikan roll yang disisihkan ke penerima pilihan. Yang tidak terpakai bebas lagi untuk antrean. → panjang yang diterimanya."""
     from services import alert_ops_service as ops
-    from services.backorder_service import _fill_order, lepas_sisa_alih, tandai_tertunda
+    from services.backorder_service import _fill_order, _masih_bebas, lepas_sisa_alih, tandai_tertunda
     pid, pt, untuk = n["product_id"], order.get("entity_id") or "", n["untuk"]
     saring = {"id": {"$in": n["roll_ids"]}, "earmarked_for.id": untuk["id"], "earmarked_for.source": TAHAN_ALIH}
-    rolls = await db.inventory_rolls.distinct("id", {**saring, "status": "available"})
+    # P1-G — roll yang sudah habis dibagi ke beberapa baris penerimanya tidak diisikan lagi (pelanjut sesudah server mati)
+    rolls = await _masih_bebas(await db.inventory_rolls.distinct("id", saring))
     r: Dict[str, Any] = {"got": 0.0}
     if rolls:
         r = await _fill_order({"id": untuk["id"]}, pid, pt, cap=_panjang(n["rolls"]), actor_name=n["pelaku"].get("name") or "system",
