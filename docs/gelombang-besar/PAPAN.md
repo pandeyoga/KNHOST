@@ -49,4 +49,4 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G8-A | 8 | E-katalog | tergabung | [hasil](hasil/G8-A.md) |
 | G8-B | 8 | WorkHub | tergabung | [hasil](hasil/G8-B.md) |
 | G9-A | 9 | Foto dan berkas besar bisa disimpan di Cloudflare R2 (mati sampai kunci diisi) | tergabung | [hasil](hasil/G9-A.md) |
-| X2 | — | Pemeriksaan putaran kedua: layar, semua peran di HP, tablet, alur yang belum diuji | antre | |
+| X2 | — | Pemeriksaan putaran kedua: layar, semua peran di HP, tablet, alur yang belum diuji | jalan (dibagi dua: HP semua peran, dan alur) | |
