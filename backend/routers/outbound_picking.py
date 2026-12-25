@@ -124,6 +124,22 @@ async def outbound_filter_options(request: Request, entity_id: str = None, wareh
     return await sg.pilihan_kirim(await resolve_work_scope("wms_tasks", query, await entity_ctx(request), entity_id))
 
 
+async def _roll_tugas_lain(task: Dict[str, Any], picked: set) -> set:
+    """G3-C — roll pesanan yang sama yang diambil lewat tugas lain (barang Pending yang terisi, ganti roll yang ditolak): yang sudah
+    dipindai di sana, dan yang menjadi bagian tugas yang belum selesai diambil. Dulu setiap tugas menyebut semua roll pesanannya."""
+    tugas = await db.wms_tasks.find({"order_id": task.get("order_id"), "flow_type": "outbound", "product_id": task.get("product_id"),
+                                     "warehouse_id": task.get("warehouse_id"), "status": {"$ne": "cancelled"}, "id": {"$ne": task["id"]}},
+                                    {"_id": 0, "allocation_id": 1, "quantity": 1, "picked_qty": 1, "scan_log": 1}).to_list(200)
+    if not tugas:
+        return set()
+    so = await db.sales_orders.find_one({"id": task.get("order_id")}, {"_id": 0, "allocations.id": 1, "allocations.rolls.roll_id": 1}) or {}
+    bagian = {a.get("id"): {r.get("roll_id") for r in a.get("rolls") or []} for a in so.get("allocations") or []}
+    dipindai = {e["roll_id"] for t in tugas for e in t.get("scan_log") or [] if e.get("scan_type") == "pick" and e.get("roll_id")}
+    dijatah = {r for t in tugas if float(t.get("quantity") or 0) - float(t.get("picked_qty") or 0) > 0.01
+               for r in bagian.get(t.get("allocation_id")) or ()}
+    return (dipindai | (dijatah - set(bagian.get(task.get("allocation_id")) or ()))) - picked
+
+
 @router.get("/outbound/tasks/{task_id}/pick-list")
 async def task_pick_list(task_id: str, request: Request) -> Dict[str, Any]:
     """Cek UI UAT v3 (2026-10-21) — roll yang HARUS diambil untuk tugas ini (dulu layar Barang Keluar hanya punya kolom
@@ -141,6 +157,8 @@ async def task_pick_list(task_id: str, request: Request) -> Dict[str, Any]:
          "warehouse_id": task.get("warehouse_id"), "status": {"$nin": ["delivered", "in_transit_sales", "cancelled"]}},
         {"_id": 0, "id": 1, "roll_no": 1, "lot": 1, "bin_id": 1, "bin_code": 1, "location_code": 1, "length_remaining": 1,
          "unit": 1, "status": 1}).sort("roll_no", 1).to_list(500)
+    lain = await _roll_tugas_lain(task, picked)
+    rolls = [r for r in rolls if r["id"] not in lain]
     from services.roll_ditolak_pesanan import tanda_banyak   # G3-C — roll pesanan ini yang ditolak MD Quality/QC
     ditolak = await tanda_banyak(r["id"] for r in rolls)
     from services.roll_service import pending_cuts

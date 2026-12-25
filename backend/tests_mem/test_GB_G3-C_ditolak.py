@@ -323,6 +323,8 @@ async def test_ganti_roll_yang_sudah_disiapkan_lalu_berangkat(klien, db, d):
     lagi = await klien.post(f"/api/outbound/so/{so['id']}/roll/{r1}/ganti", headers=d["h_gdg"])
     assert lagi.status_code == 409
     r3 = x.json()["ganti"][0]["roll_id"]
+    sebut = {t["quantity"] - t["picked_qty"]: {y["id"] for y in (await klien.get(f"/api/outbound/tasks/{t['id']}/pick-list", headers=d["h_gdg"])).json()["rolls"]} for t in ts}
+    assert sebut == {0: await dipegang(db, so["id"]) - {r3}, 50: {r3}}, "tiap tugas hanya menyebut rollnya sendiri"
     t = next(t for t in ts if t["picked_qty"] < t["quantity"])
     p = await klien.post(f"/api/outbound/tasks/{t['id']}/scan-pick", headers=d["h_gdg"], params={"roll_id": r3})
     assert p.status_code == 200, p.text
