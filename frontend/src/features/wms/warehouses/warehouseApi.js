@@ -30,6 +30,10 @@ export const deactivateWarehouse = (id) =>
 export const warehouseOccupancy = (id) =>
   axios.get(`${API}/warehouses/${id}/occupancy`).then((r) => r.data);
 
+/** Gudang yang isinya boleh dibaca akun ini; `null` = semua (juga bila lokasinya belum terbaca: server yang memutuskan). */
+export const warehouseIdsInScope = () =>
+  axios.get(`${API}/location-scope`).then((r) => (Array.isArray(r.data?.warehouse_ids) ? r.data.warehouse_ids : null)).catch(() => null);
+
 /* ── FASE R0 — lokasi (site), profil gedung, seed blueprint ────────────────── */
 export const listSites = () =>
   axios.get(`${API}/warehouse-sites`).then((r) => r.data.sites || []);

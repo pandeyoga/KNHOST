@@ -914,7 +914,11 @@ async def _opname_per_roll(doc, db) -> dict:
         "berubah": len(rec.get("moved_after_cutoff") or []),
         "extra_tables": [{"title": "Hasil per PT", "note": "", "items": [
             {"pt": pt.get(r["entity_id"]) or "-", **{k: fmt_num(r[k]) for k, _ in jumlah}} for r in hasil["per_pt"]],
-            "columns": [_col("pt", "PT"), *[_col(k, label, "num") for k, label in jumlah]]}],
+            "columns": [_col("pt", "PT"), *[_col(k, label, "num") for k, label in jumlah]]},
+            *([{"title": "Ditutup sebagai bukan roll", "note": "", "items": [
+                {**x, "diukur": "-" if x["diukur"] is None else fmt_num(x["diukur"])} for x in hasil["tindak_lanjut"]["ditutup"]],
+                "columns": [_col("kode", "Kode"), _col("diukur", "Diukur", "num"), _col("alasan", "Alasan"), _col("oleh", "Ditutup oleh")]}]
+              if hasil["tindak_lanjut"]["ditutup"] else [])],
     }
 
 
