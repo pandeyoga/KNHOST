@@ -543,6 +543,60 @@ def siap_kasus_refund_pemasok(mdb, w):
     return {"id": i, "w": w, "awal": _uang_muka(mdb, w)}
 
 
+# ── P1-F — pembayaran yang kelebihannya sudah menjadi uang muka pemasok, lalu dibatalkan ──
+def _siap_mundur(jalur, tagihan_lain=False):
+    """`jalur` = tagihan (kelebihannya lewat kasus), putusan (dipilih saat membayar), potongan (dilunasi dari uang muka), kontrabon."""
+    def siap(mdb, w):
+        s = uid("sup")
+        mdb.suppliers.insert_one({**mdb.suppliers.find_one({"id": w["sup"]}, {"_id": 0}), "id": s, "code": s[-8:].upper(), "name": "Pemasok " + s[-6:], "advance_balance": 0})
+        w, c = {**w, "sup": s}, {}
+        if jalur == "potongan":
+            yield from _bayar_di_muka(mdb, w, s, amount=600_000)
+        b = _tagihan(mdb, w, 500_000 if jalur == "putusan" else 600_000)
+        if jalur == "kontrabon":
+            c["cb"] = (yield ("POST", "/contra-bons", {"supplier_id": s, "entity_id": KSC, "bills": [{"bill_id": b}]}))["id"]
+            mdb.contra_bons.update_one({"id": c["cb"]}, {"$set": {"status": "approved"}})
+            yield ("POST", f"/contra-bons/{c['cb']}/pay", _bayar_isi(w, 600_000))
+        else:
+            yield ("POST", f"/vendor-bills/{b}/pay", {**_bayar_isi(w, 600_000), **(
+                {"amount": 0, "potongan_uang_muka": 600_000} if jalur == "potongan" else
+                {"variance": {"kind": "ap_advance", "reason_code": "supplier_advance", "note": ALASAN}} if jalur == "putusan" else {})})
+        c["pay"] = (mdb.contra_bons.find_one({"id": c["cb"]}) if "cb" in c else mdb.vendor_bills.find_one({"id": b}))["payments"][0]["id"]
+        if jalur != "putusan":
+            mdb.vendor_bills.update_one({"id": b}, {"$set": {"grand_total": 500_000, "dpp_amount": 500_000}})
+            c["id"] = yield from _kasus("lebih_bayar_supplier", 100_000, supplier_id=s)
+            yield ("POST", f"/finance-cases/{c['id']}/resolve", {"action": "uang_muka_supplier", "reason_code": "supplier_advance", "supplier_id": s, "amount": 100_000})
+        if tagihan_lain:
+            c["lain"] = _tagihan(mdb, w, 60_000)
+        return {**c, "bill": b, "w": w}
+    return siap
+
+
+def lihat_mundur(mdb, c):
+    k = mdb.finance_cases.find_one({"id": c["id"]}) if c.get("id") else {}
+    b = mdb.vendor_bills.find_one({"id": c["bill"]})
+    return {**_lihat_tagihan(mdb, c), "je_kasus": uang(mdb, [c["id"]])["je"] if k else [], "ditarik": (k.get("uang_muka_ditarik") or {}).get("selesai"),
+            "riwayat": [t["event"] for t in k.get("timeline") or []].count("uang_muka_ditarik"), "kartu": _uang_muka(mdb, c["w"]),
+            "tanda": len(b.get("kelebihan_dipakai") or []), "ditahan": "kelebihan_ditahan" in b,
+            "putusan": [d["status"] for d in mdb.payment_variance_decisions.find({"bill_id": c["bill"]})],
+            "potongan": [p["status"] for p in mdb.uang_muka_pemakaian.find({"dokumen_id": c["bill"]})]}
+
+
+def lihat_mundur_lawan_pakai(mdb, c):
+    """Siapa pun yang menang: uang mukanya masih ada hanya bila pembayarannya masih ada, dan yang dipakai hanya yang ada."""
+    z = lihat_mundur(mdb, c)
+    kas = [k["id"] for k in mdb.cash_transactions.find({"ref_type": "ap_advance", "ref_id": c["bill"], "status": "posted"})]
+    ada = not z["ditarik"] and bool(c.get("id") or kas)
+    pakai = mdb.uang_muka_pemakaian.count_documents({"dokumen_id": c["lain"], "status": {"$in": ["dipesan", "diterapkan"]}, "sumber.id": {"$in": [c.get("id"), *kas]}})
+    return {"uang_muka_seumur_bayarnya": ada == (z["bill"][0][1] > 0), "pakai_yang_ada": ada or not pakai, "tertahan": z["ditahan"] or z["bill"][0][2] or any(k[4] for k in z["kas"])}
+
+
+def _batal_mundur(c):
+    if c.get("cb"):
+        return f"/contra-bons/{c['cb']}/payments/{c['pay']}/void", {"note": ALASAN}
+    return f"/vendor-bills/{c['bill']}/payments/{c['pay']}/void", {"notes": ALASAN}
+
+
 def siap_kasus_uang_muka(mdb, w):
     cus = _toko(mdb, deposit_balance=500_000.0, titipan_per_pt={KSC: 500_000.0}, titipan_rev=1)
     return {"id": (yield from _kasus("refund_pelanggan", 80_000, customer_id=cus)), "w": w, "cus": cus}
@@ -734,3 +788,7 @@ S = {
             {"product_id": c["v"], "quantity": 100, "unit": "yard", "price": 40_000, "expected_grade": "A"}]}, "po" + c["od"]), lihat_po_khusus),
 }
 S["po_lawan_pr"] = (S["po_khusus"][0], S["po_khusus"][1], lihat_po_lawan_pr, lambda c: (f"/special-orders/{c['od']}/create-pr", {"submit_now": True}))
+for _j in ("tagihan", "putusan", "potongan", "kontrabon"):
+    S[f"mundur_{_j}"] = (_siap_mundur(_j), _batal_mundur, lihat_mundur)
+    S[f"mundur_{_j}_lawan_pakai"] = (_siap_mundur(_j, True), _batal_mundur, lihat_mundur_lawan_pakai, lambda c: (
+        f"/vendor-bills/{c['lain']}/pay", {**_bayar_isi(c["w"], 0), "potongan_uang_muka": 60_000}))

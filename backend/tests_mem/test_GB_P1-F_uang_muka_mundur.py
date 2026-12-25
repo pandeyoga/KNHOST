@@ -8,7 +8,8 @@ import asyncio
 
 import pytest
 
-from pembantu_g7t3 import dunia_uang, jalan, ku, serempak  # noqa: F401
+from pembantu_g7t3 import dunia_uang, jalan, ku, mati_tiap_titik, serempak  # noqa: F401
+from test_GB_G7T_titik_mati import mesin  # noqa: F401
 
 pytestmark = pytest.mark.anyio
 KSC = ku.KSC
@@ -209,4 +210,43 @@ async def test_batal_dan_pakai_bersamaan(jalur, cerita, db):
     assert sorted((r1.status_code == 200, r2.status_code == 200)) == [False, True], (r1.text, r2.text)
     k = await c.buku()
     assert k["2-1100"] == -k["hutang_dok"] and k["1-1400"] == k["um_buku"] == k["um_tersedia"] == 0, k
+    await c.bersih()
+
+
+@pytest.mark.parametrize("jalur", ["tagihan", "putusan", "potongan", "kontrabon"])
+async def test_mati_di_tiap_tulisan(jalur, klien, kepala_admin, db, dunia_uang, mesin, monkeypatch):  # noqa: F811
+    await mati_tiap_titik(f"mundur_{jalur}", klien, kepala_admin, db, dunia_uang, mesin, monkeypatch)
+
+
+async def test_kasnya_tidak_jadi_dibalik_uang_mukanya_utuh(cerita, db, monkeypatch):
+    from services import kas_void_klaim as kvk
+    c = await cerita.siap("kasus")
+    awal = await c.buku()
+
+    async def gagal(*_a, **_k):
+        raise kvk.KasTidakDibatalkan("uji: pembaliknya gagal")
+    with monkeypatch.context() as mp:
+        mp.setattr(kvk, "batalkan", gagal)
+        assert (await c.batal()).status_code == 409
+    assert await c.buku() == awal
+    await c.bersih()
+    assert (await c.batal()).status_code == 200
+
+
+async def test_uang_mukanya_gagal_ditarik_sesudah_kasnya_dibalik_diteruskan(cerita, db, monkeypatch):
+    """Kasnya sudah dibalik: tagihannya tetap terkunci dan uang mukanya tidak bisa dipakai sampai pelanjut menuntaskannya."""
+    from services import gl_service as gl
+    from services import niat
+    c = await cerita.siap("kasus")
+
+    async def gagal(*_a, **_k):
+        raise RuntimeError("uji: jurnal kasus gagal")
+    with monkeypatch.context() as mp:
+        mp.setattr(gl, "reverse_document", gagal)
+        r = await c.batal()
+    assert r.status_code == 409 and "diteruskan otomatis" in r.json()["detail"], r.text
+    assert (await c.buku())["um_tersedia"] == 0 == (await c.buku())["um_buku"]
+    await db.vendor_bills.update_one({"id": c.b}, {"$set": {"saga_lock.started_at": niat.batas_basi(niat.BASI_MENIT + 1)}})
+    await niat.lanjutkan_kunci("vendor_bills", c.b)
+    assert await c.buku() == NILAI
     await c.bersih()
