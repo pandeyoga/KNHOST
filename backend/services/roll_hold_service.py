@@ -10,10 +10,14 @@ FIX-2 (audit B3a SSOT-3, keputusan koordinator #2) — tahan INSPEKSI (MD Qualit
 sample, `inspection.hold.held`) kini juga mengubah status roll ke `blocked` lewat `sync_inspection_hold` (satu
 representasi "ditahan"): saldo, alokasi SO, pemilih roll, dan katalog otomatis tidak menghitungnya Tersedia. Pelepasan
 (MD Quality / manajer, atau QC-06 `release_roll`) mengembalikan status sebelum ditahan.
+
+G5-B — menahan roll tetap boleh walau rollnya sudah dijanjikan ke pesanan (kainnya memang bermasalah): janjinya langsung pindah
+ke barang lain dan salesnya dikabari; begitu dilepas, rollnya ditawarkan lagi ke pesanan yang menunggu (`hak_roll.sesudah_fakta`).
 """
 from typing import Any, Dict, Optional
 from db import db
 from core_utils import now_iso, safe_doc
+from services import hak_roll
 from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll (CAS + jejak + saldo)
 
 HOLDABLE_STATUSES = ("available", "quarantine")
@@ -41,6 +45,8 @@ async def hold_roll(roll: Dict[str, Any], reason: str, actor: Dict[str, Any]) ->
                                 actor=actor.get("name", ""), action="hold", extra_set={"hold": hold},
                                 push={"hold_history": _entry("hold", reason, actor, status, HOLD_STATUS)}):
         raise ValueError("Status roll berubah bersamaan — muat ulang lalu coba lagi.")
+    if status == "available":
+        await hak_roll.sesudah_fakta([roll])
     return safe_doc(await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0}))
 
 
@@ -63,6 +69,8 @@ async def release_roll(roll: Dict[str, Any], note: str, actor: Dict[str, Any]) -
                                     extra_set={k: v for k, v in upd["$set"].items() if k not in ("status", "updated_at")},
                                     push=upd["$push"]):
             raise ValueError("Status roll berubah bersamaan — muat ulang lalu coba lagi.")
+        if prev == "available":
+            await hak_roll.sesudah_fakta([roll])
     elif insp_hold.get("held"):
         st = roll.get("status", "")
         await db.inventory_rolls.update_one(
@@ -105,6 +113,8 @@ async def sync_inspection_hold(roll_id: str, actor: Optional[Dict[str, Any]] = N
                                     actor=actor.get("name", ""), action="hold_inspection", extra_set={"hold": new_hold},
                                     push={"hold_history": _entry("hold_inspection", reason, actor, st, HOLD_STATUS)}):
             return None
+        if st == "available":
+            await hak_roll.sesudah_fakta([roll])
         return HOLD_STATUS
     if st == HOLD_STATUS and hold.get("held") and hold.get("source") == INSPECTION_HOLD_SOURCE:
         prev = hold.get("prev_status") or "available"
@@ -116,5 +126,7 @@ async def sync_inspection_hold(roll_id: str, actor: Optional[Dict[str, Any]] = N
                                     "release_note": note}},
                 push={"hold_history": _entry("release_inspection_hold", note, actor, HOLD_STATUS, prev)}):
             return None
+        if prev == "available":
+            await hak_roll.sesudah_fakta([roll])
         return prev
     return None

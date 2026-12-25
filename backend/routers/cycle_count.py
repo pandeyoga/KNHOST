@@ -6,6 +6,7 @@ from db import db
 from dependencies import require_permission, audit
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID
 from entity_scope import entity_ctx, guard_doc
+from services import hak_roll
 from services import warehouse_scope_service as whscope
 from services.roll_service import resolve_stock_owner
 from services import stock_count_service as scs
@@ -364,6 +365,7 @@ async def lanjutkan_opname(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[
     return await (_jalankan_setujui if aksi == "cycle_count_approve" else _jalankan_finalisasi)(kunci)
 
 
+@hak_roll.fakta_sekali()   # G5-B — banyak roll, janjinya dihitung ulang sekali
 async def _jalankan_setujui(session: Dict[str, Any]) -> Dict[str, Any]:
     """Semua langkah sesudah kunci `cycle_count_approve`; aman diulang (isi permintaannya dari niat di kunci itu)."""
     from services import atomic_claim as _saga
@@ -724,6 +726,7 @@ def _rencana_roll(rec: Dict[str, Any], new_rolls: List[FoundRollSpec]) -> tuple:
     return todo, lost, unknown, [(ln, specs[ln["id"]]) for ln in unknown if ln["id"] in specs]
 
 
+@hak_roll.fakta_sekali()   # G5-B — banyak roll, janjinya dihitung ulang sekali
 async def _jalankan_finalisasi(session: Dict[str, Any]) -> Dict[str, Any]:
     """Semua langkah sesudah kunci `cycle_count_roll_finalize`; aman diulang (isi permintaannya dari niat di kunci itu)."""
     from services import atomic_claim as _saga

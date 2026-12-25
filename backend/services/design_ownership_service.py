@@ -201,7 +201,12 @@ async def claim(design_id: str, customer_id: str, actor: Dict[str, Any], reason:
         raise OwnershipError("Sudah ada klaim yang menunggu keputusan Manajer untuk desain ini.")
     cl = {"id": new_id("dclm"), "customer_id": c["id"], "customer_name": c.get("name", ""), "status": "pending",
           "reason": reason.strip(), "by": actor.get("name", ""), "by_id": actor.get("id", ""), "at": now_iso()}
-    await db.design_gallery.update_one({"id": design_id}, {"$push": {"claims": cl}, "$set": {"updated_at": now_iso()}})
+    # G2-C — hanya bila belum ada klaim lain yang menunggu dan desainnya belum dimiliki pelanggan saat disimpan.
+    r = await db.design_gallery.update_one(
+        {"id": design_id, "ownership": {"$ne": "customer"}, "$nor": [{"claims": {"$elemMatch": {"status": "pending"}}}]},
+        {"$push": {"claims": cl}, "$set": {"updated_at": now_iso()}})
+    if not r.matched_count:
+        raise OwnershipError("Desain ini baru saja diklaim atau dimiliki pelanggan lain. Muat ulang lalu periksa.")
     try:
         from services import notification_service as notif
         await notif.create_notification(
@@ -229,11 +234,13 @@ async def decide_claim(design_id: str, claim_id: str, approve: bool, actor: Dict
                                      tindakan="approve" if approve else "reject")
     if not approve and len((reason or "").strip()) < 5:
         raise OwnershipError("Menolak klaim wajib ber-alasan (minimal 5 huruf).")
-    await db.design_gallery.update_one(
-        {"id": design_id, "claims.id": claim_id},
+    r = await db.design_gallery.update_one(   # G2-C — klaim yang masih menunggu saja: putusan kedua tidak menimpa yang pertama
+        {"id": design_id, "claims": {"$elemMatch": {"id": claim_id, "status": "pending"}}},
         {"$set": {"claims.$.status": "approved" if approve else "rejected", "claims.$.decided_by": actor.get("name", ""),
                   "claims.$.decided_by_id": actor.get("id", ""), "claims.$.decided_at": now_iso(),
                   "claims.$.decision_reason": (reason or "").strip(), "updated_at": now_iso()}})
+    if not r.matched_count:
+        raise OwnershipError("Klaim ini baru saja diputus pihak lain. Muat ulang untuk melihat hasilnya.")
     if approve:
         await set_customer_owner(design_id, cl["customer_id"], "claim", actor, reason=reason or cl.get("reason", ""))
     try:

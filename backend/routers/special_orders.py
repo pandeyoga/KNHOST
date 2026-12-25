@@ -211,10 +211,9 @@ async def _setujui_otomatis(order_id: str, user: Dict[str, Any], entity_id: str)
     """KP-T4 — Aturan Persetujuan tidak menuntut jenjang apa pun untuk nilai pesanan ini → disetujui otomatis
     (seperti PR yang tidak butuh persetujuan). Bawaan: jenjang 1 selalu berlaku, jadi jalan ini hanya terpakai bila
     Admin memasang batas bawah jenjang 1 di Aturan Persetujuan."""
-    od = await approve_special_order(order_id, user.get("email", ""))
-    await db.special_orders.update_one({"id": order_id}, {"$set": {
+    od = await approve_special_order(order_id, user.get("email", ""), ikut={
         "approval_chain": [], "approval_level_current": 0, "approval_status": "approved",
-        "required_approval_role": "", "approved_automatically": True}})
+        "required_approval_role": "", "approved_automatically": True})
     await amx.record(stage="po_custom", action="approve", actor=user, doc=od, entity_id=entity_id, level=0,
                      level_label="", outcome="disetujui otomatis — tidak butuh persetujuan menurut Aturan Persetujuan",
                      note="", enforced=True)
@@ -1029,6 +1028,7 @@ async def _batalkan_dokumen(od: Dict[str, Any], n: Dict[str, Any], reason: str, 
     dilepas = await minta.lepaskan(od, n, user.get("name", ""), reason, hanya=pr_ids)
     sisa_pr = next((p for p in n["prs"] if p["id"] not in (pr_ids or ()) and not semua_pr), {})
     asli = [d for d in st.get("docs") or [] if d["id"] in {x["id"] for x in tetap}]
+    # putus-ok: yang diputus adalah pembatalan PO, order makloon, dan permintaannya, masing-masing lewat pintunya sendiri yang hanya berhasil sekali; di sini hanya arsipnya
     await db.special_orders.update_one({"id": order_id}, {
         "$push": {f"fulfillment.{item_key}.history": entry, f"fulfillment.{item_key}.history_docs": {"$each": [
             *({**d, "status": "cancelled" if d["id"] in batal else d.get("status"), "archived_at": entry["at"], "cancel_reason": reason} for d in arsip),
@@ -1113,7 +1113,11 @@ async def cancel_special_order_item(order_id: str, item_id: str, payload: ItemCa
     why = f"Item OD {od.get('number')} dibatalkan: {reason}"
     cancelled_samples = []
     for s in samples:
-        await smp.cancel_sample(s["id"], why, user.get("name", ""))
+        try:
+            await smp.cancel_sample(s["id"], why, user.get("name", ""))
+        except HTTPException:   # G2-C — sementara itu dibatalkan orang lain: sudah sesuai tujuan, sisa langkahnya tetap jalan
+            if ((await db.md_samples.find_one({"id": s["id"]}, {"_id": 0, "status": 1})) or {}).get("status") != "cancelled":
+                raise
         cancelled_samples.append(s.get("number") or s["id"])
     cancelled_request = ""
     req_id = item.get("design_request_id") or ""
@@ -1246,7 +1250,7 @@ async def approve_special_order_endpoint(
         # INV-ATOMIC-01 — CAS: tingkat berjalan harus masih seperti yang dibaca (dua penyetuju paralel → satu menang).
         _cas_res = await db.special_orders.find_one_and_update(
             {"status": "pending_approval", "id": order_id,
-             "approval_level_current": special_order.get("approval_level_current", level["level"])},
+             "approval_level_current": special_order.get("approval_level_current")},
             {"$set": {"approval_chain": chain,
                       "approval_level_current": nxt["level"],
                       "required_approval_role": (nxt.get("roles") or ["admin"])[0],
@@ -1271,13 +1275,13 @@ async def approve_special_order_endpoint(
         return await _fresh(order_id)
 
     try:
-        updated = await approve_special_order(order_id, user["email"])
+        # G2-C — jenjang dan status di satu tulisan, hanya bila tingkatnya masih seperti yang dibaca (persetujuan tingkat
+        # lain yang masuk di antaranya dulu tertimpa).
+        updated = await approve_special_order(
+            order_id, user["email"], jenjang=special_order.get("approval_level_current"),
+            ikut={"approval_chain": chain, "approval_level_current": 0, "approval_status": "approved"})
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    await db.special_orders.update_one(
-        {"id": order_id},
-        {"$set": {"approval_chain": chain, "approval_level_current": 0,
-                  "approval_status": "approved"}})
     await amx.record(stage="po_custom", action="approve", actor=user, doc=special_order,
                      entity_id=entity_id, level=level["level"],
                      level_label=level.get("label", ""),

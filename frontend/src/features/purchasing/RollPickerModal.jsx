@@ -7,6 +7,7 @@
 import { useEffect, useState } from "react";
 import { Check, Layers } from "lucide-react";
 import FormModal from "../../components/FormModal";
+import TandaJanjiRoll from "../../components/TandaJanjiRoll";
 import axios, { API } from "../../services/apiClient";
 import { formatQty } from "../../utils/formatters";
 
@@ -109,6 +110,7 @@ export default function RollPickerModal({
                       <span className="break-all font-mono text-fs-12 text-kn-text-2"
                         data-testid={`roll-pick-${r.roll_id}-varian`}>{r.sku}</span>
                     )}
+                    <TandaJanjiRoll nomor={r.dijanjikan_ke} testId={`roll-pick-${r.roll_id}-janji`} />
                   </div>
                   <div className="text-[10.5px] text-[#8E8E93] truncate">
                     {r.po_number || "—"} · {r.supplier_invoice_no ? `Inv ${r.supplier_invoice_no}` : "belum ditagih"} · {r.supplier_name || "—"}
