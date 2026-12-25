@@ -192,7 +192,16 @@ async def suggest_roll(product_id: str, length: float, entity_ids: List[str],
         q["owner_entity_id"] = {"$in": entity_ids}
     if wh_ids is not None:
         q["warehouse_id"] = {"$in": wh_ids}
-    return await db.inventory_rolls.find_one(q, {"_id": 0}, sort=[("created_at", 1)])
+    from services import hak_roll   # G5-B — bagian yang sudah dijanjikan ke pesanan yang menunggu tidak dipotong
+    from services.roll_service import free_length
+    per_pt: Dict[str, Any] = {}
+    async for r in db.inventory_rolls.find(q, {"_id": 0}, sort=[("created_at", 1)]):
+        pt = r.get("owner_entity_id") or ""
+        if pt not in per_pt:
+            per_pt[pt] = await hak_roll.hitung([product_id], pt)
+        if free_length(r) - per_pt[pt].lain(r["id"]) + 0.001 >= length:
+            return r
+    return None
 
 
 async def resolve_sample_price(product: Dict[str, Any], manual_price: Optional[float]) -> Dict[str, Any]:
@@ -346,7 +355,8 @@ async def _resolve_roll(product_id: str, sku: str, take: float, unit: str, roll_
         raise HTTPException(status_code=409, detail={"code": "ROLL_LENGTH_RESERVED", "message": (
             f"Roll {roll.get('roll_no')} sisa {roll.get('length_remaining')} {unit}, tetapi {roll.get('length_reserved')} "
             f"sudah {held} — panjang bebas {free:g} < {take:g}. Pilih roll lain.")})
-    return roll
+    from services import hak_roll   # G5-B — bagian yang sudah dijanjikan ke pesanan yang menunggu (`sisakan` untuk CAS-nya)
+    return {**roll, "sisakan": (await hak_roll.tolak({roll["id"]: take})).get(roll["id"], 0.0)}
 
 
 async def _reprice_order_line(order: Dict[str, Any], product_id: str, take: float, actor_name: str, note: str) -> None:
@@ -467,7 +477,7 @@ async def cut_sample_task(task_id: str, payload: Dict[str, Any], actor: Dict[str
                             "message": f"Roll ini bukan saran FIFO ({task.get('suggested_roll_no')}). Isi alasan mengapa roll lain dipotong."})
     # INV-ATOMIC-01 — klaim tugas SEBELUM roll dipotong / SO ditulis.
     await _saga.claim("wms_tasks", task_id, "sample_cut", precondition={"status": {"$in": ["created", "picking"]}}, actor=actor.get("name", ""))
-    now = now_iso()
+    now, sisakan = now_iso(), roll.pop("sisakan", 0.0)
     child = dict(roll)
     child.update({"id": new_id("roll"), "length_initial": take, "length_remaining": take, "status": "reserved",
                   "reserved_ref": {"type": "sales_order", "id": order["id"]}, "earmarked_for": None,
@@ -477,7 +487,7 @@ async def cut_sample_task(task_id: str, payload: Dict[str, Any], actor: Dict[str
     # pembulatan dalam SATU update (pipeline) — dulu filter hanya sisa fisik lalu pembulatan ditulis terpisah tanpa CAS.
     parent = await db.inventory_rolls.find_one_and_update(
         {"id": roll["id"], "status": "available", "active_movement": None,
-         "$expr": {"$gte": [{"$subtract": ["$length_remaining", {"$ifNull": ["$length_reserved", 0]}]}, take - 0.001]}},
+         "$expr": {"$gte": [{"$subtract": ["$length_remaining", {"$ifNull": ["$length_reserved", 0]}]}, take + sisakan - 0.001]}},
         [{"$set": {"length_remaining": {"$round": [{"$subtract": ["$length_remaining", take]}, 2]},
                    "length_initial": {"$round": [{"$subtract": [{"$ifNull": ["$length_initial", "$length_remaining"]},
                                                                 take]}, 2]},

@@ -185,7 +185,9 @@ async def candidates(res: Dict[str, Any], warehouses: Optional[List[str]] = None
     prod = await db.products.find_one({"id": res["product_id"]}, {"_id": 0, "base_unit": 1}) or {}
     counted = await counted_warehouse_ids()
     rows = await db.inventory_rolls.find(q, ROLL_PROJ).to_list(None)
-    return [r for r in rows if lockable(r, prod.get("base_unit") or "", counted)]
+    from services import hak_roll   # G5-B — yang sudah dijanjikan ke pesanan penjualan yang menunggu bukan bahan makloon
+    hak = await hak_roll.hitung([res["product_id"]], res.get("owner_entity_id") or "")
+    return hak.tanpa_janji([r for r in rows if lockable(r, prod.get("base_unit") or "", counted)])
 
 
 def plan(rolls: List[Dict[str, Any]], need: float, source_wh: str = "") -> List[Tuple[Dict[str, Any], float]]:

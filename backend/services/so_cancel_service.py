@@ -326,6 +326,8 @@ async def _jalankan_batal(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[
             picked_ids.append(t["roll_id"])
     for _ in range(2):   # putaran kedua: roll yang sedang dipindai saat putaran pertama lewat
         await release_order_rolls(order_id, return_to_rack_ids=picked_ids, why=f"SO dibatalkan: {reason}")
+    from services.alokasi_pesanan import bagikan_ulang   # G5-B — rollnya kini bebas: pemilik janji kedatangannya menerimanya dulu
+    await bagikan_ulang(order)
     from services import turunan_pesanan   # SKM-16 — SPK QC pesanan dan sesi cek muat ikut ditutup
     ditutup = await turunan_pesanan.tutup(order_id, actor, f"Pesanan dibatalkan: {reason}" if reason else "Pesanan dibatalkan")
     if any(ditutup.values()):

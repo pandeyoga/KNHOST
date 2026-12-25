@@ -17,15 +17,20 @@ sampai toko menyetujui (`sales_orders.lot_approvals`: siapa di toko, siapa yang 
   baris_kekurangan, tahanan_lot, penanda_lama, penanda_segar   baris kekurangan pesanan + `lot_hold`/`lot_wait`.
   simpan_pesanan               SATU pintu tulis `sales_orders.backorders`: roll yang ditahan menunggu persetujuan toko
                                dilepas begitu kekurangannya hilang atau mengecil (dijaga penjaga yang sama).
+  layak / syarat_barang        aturan kelayakan yang sama, dipakai janji kedatangan dan `hak_roll` (G5-B).
   ikat_kedatangan              kekurangan yang bisa ditutup barang yang akan datang diikat ke dokumennya (G5-B).
+  bagikan_ulang                pesanan batal, berkurang, atau pindah kota: ikatan pesanan lain atas barang yang sama dihitung
+                               ulang, dan roll yang janjinya sudah tiba langsung diberikan ke pemiliknya.
   kedatangan_berubah           PO lahir, disetujui, berubah, atau batal: ikatan semua pesanan yang menunggu barangnya
                                dihitung ulang, dan sales pesanan yang janjinya gugur diberi tahu.
 Pilihan saat checkout ada di `services/lot_checkout.py`; pencatatan persetujuan toko di `backorder_service.setujui_lot`.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -93,7 +98,27 @@ async def dari_pesanan(order: Dict[str, Any]) -> KonteksPesanan:
     """Konteks pesanan TERSIMPAN. Aturan lot = aturan toko hari ini (kartu pelanggan), sama dengan ubah pesanan."""
     from services.config_service import get_allocation_policy
     customer = await db.customers.find_one({"id": order.get("customer_id")}, {"_id": 0}) or {}
-    policy = await get_allocation_policy(order.get("entity_id") or "", customer)
+    return _konteks(order, await get_allocation_policy(order.get("entity_id") or "", customer))
+
+
+async def dari_banyak(orders: Iterable[Dict[str, Any]]) -> Dict[str, KonteksPesanan]:
+    """`dari_pesanan` untuk banyak pesanan sekaligus → {id: konteks}. Toko, pengaturan PT, urutan kota cadangan, dan kota lokasi
+    dibaca sekali; hasilnya sama."""
+    from services.config_service import get_allocation_policy, get_effective_settings
+    from services.kota import baris_cadangan
+    semua = {o["id"]: o for o in orders}
+    toko = {c["id"]: c async for c in db.customers.find(
+        {"id": {"$in": sorted({o.get("customer_id") or "" for o in semua.values()})}}, {"_id": 0})} if semua else {}
+    atur = {pt: (await get_effective_settings(pt), await baris_cadangan(pt)) for pt in {o.get("entity_id") or "" for o in semua.values()}}
+    lokasi = {x: await kota_dari_lokasi(x) for x in {o["fulfillment_site_id"] for o in semua.values()
+                                                    if o.get("fulfillment_site_id") and not o.get("fulfillment_city")}}
+    kebijakan = {k: {**await get_allocation_policy(k[0], toko.get(k[1]) or {}, settings=atur[k[0]][0]), "_cadangan": atur[k[0]][1]}
+                 for k in {(o.get("entity_id") or "", o.get("customer_id") or "") for o in semua.values()}}
+    return {oid: _konteks({**o, "fulfillment_city": o.get("fulfillment_city") or lokasi.get(o.get("fulfillment_site_id") or "", "")},
+                          kebijakan[(o.get("entity_id") or "", o.get("customer_id") or "")]) for oid, o in semua.items()}
+
+
+def _konteks(order: Dict[str, Any], policy: Dict[str, Any]) -> KonteksPesanan:
     bs = (order.get("quality_class") or "") == "bs"
     from services import rencana_kirim as rk
     return KonteksPesanan(
@@ -128,10 +153,38 @@ async def gudang_luar(ctx: KonteksPesanan, product_id: str = "") -> Dict[str, st
     return await gudang_di_luar(kota) if kota else {}
 
 
-async def gudang_di_luar(kota: str) -> Dict[str, str]:
-    """{id gudang: nama kotanya} untuk gudang di luar `kota`."""
+async def gudang_di_luar(kota: str, whs: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, str]:
+    """{id gudang: nama kotanya} untuk gudang di luar `kota`; `whs` = `roll_service._gudang_alokasi()` yang sudah dibaca."""
     return {wid: nama_kota(w.get("_kota")) or w.get("name") or "kota lain"
-            for wid, w in (await roll_service._gudang_alokasi()).items() if not sama_kota(w.get("_kota"), kota)}
+            for wid, w in (whs or await roll_service._gudang_alokasi()).items() if not sama_kota(w.get("_kota"), kota)}
+
+
+async def layak(ctx: KonteksPesanan, product_id: str, rolls: List[Dict[str, Any]], whs: Dict[str, Dict[str, Any]],
+                baris_bs: bool) -> List[Dict[str, Any]]:
+    """Roll (sudah dibaca) yang boleh dipakai pesanan ini, aturan yang sama dengan `cadangkan`: PT, kota ambil, mutu, penyisihan,
+    asal retur. Lotnya diputuskan perencana. Dipakai `hak_roll` supaya janji tidak menahan roll yang tidak bisa diambilnya."""
+    kota = await kota_ambil(ctx, product_id)
+    luar = await gudang_di_luar(kota, whs) if kota else {}
+    return await roll_service.saring_layak(
+        [r for r in rolls if (r.get("owner_entity_id") or "") == ctx.entity_id and r.get("warehouse_id") not in luar],
+        product_id, ctx.entity_id, ctx.order_id, ctx.customer_id, ctx.grade_wajib.get(product_id, ""), baris_bs)
+
+
+async def syarat_barang(order: Dict[str, Any], product_id: str, lokasi: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+    """{"kota": tempat ambil ("" = dikirim, semua kota), "grade": grade wajib} satu barang, dari pesanan tersimpan. Versi ringan
+    `dari_pesanan` untuk menghitung banyak pesanan sekaligus; `lokasi` = {id lokasi: kotanya} yang sudah dibaca."""
+    from services import rencana_kirim as rk
+    k = tempat(order.get("fulfillment_city"), order.get("fulfillment_site_id"), order.get("fulfillment_method"))
+    if len(order.get("rencana_kirim") or []) > 1:
+        k = {**k, **(rk.tempat_barang(rk.baca(order)).get(product_id) or {})}
+    kota, site, lokasi = k["_kota"], k["_site_id"], {} if lokasi is None else lokasi
+    if k["_ambil"] and not kota and site:
+        if site not in lokasi:
+            lokasi[site] = await kota_dari_lokasi(site)
+        kota = lokasi[site]
+    grade = "BS" if order.get("quality_class") == "bs" else next(
+        (i.get("required_grade") or "" for i in order.get("items") or [] if i.get("product_id") == product_id), "")
+    return {"kota": kota if k["_ambil"] else "", "grade": grade}
 
 
 async def lot_acuan(ctx: KonteksPesanan, product_id: str, tanpa: Iterable[str] = ()) -> List[str]:
@@ -139,12 +192,22 @@ async def lot_acuan(ctx: KonteksPesanan, product_id: str, tanpa: Iterable[str] =
     dilepas, jadi tidak ikut mengikat."""
     if not ctx.order_id:
         return []
+    return lot_dipegang(ctx, product_id, await db.inventory_rolls.find(
+        {"id": {"$nin": list(tanpa)}, "product_id": product_id, "$or": [{"reserved_ref.id": ctx.order_id, "status": {"$in": STATUS_ACUAN}},
+                                                                        {"length_reservations.ref.id": ctx.order_id}]},
+        {"_id": 0, "product_id": 1, "status": 1, "lot": 1, "dye_lot": 1, "length_remaining": 1, "reserved_ref": 1,
+         "length_reservations": 1}).to_list(None))
+
+
+def lot_dipegang(ctx: KonteksPesanan, product_id: str, rolls: Iterable[Dict[str, Any]]) -> List[str]:
+    """`lot_acuan` dari roll yang sudah dibaca (`pasokan_bebas.roll_dipegang`); roll pesanan atau barang lain dilewati."""
     per: Dict[str, float] = {}
-    async for r in db.inventory_rolls.find(
-            {"id": {"$nin": list(tanpa)}, "product_id": product_id, "$or": [{"reserved_ref.id": ctx.order_id, "status": {"$in": STATUS_ACUAN}},
-                                               {"length_reservations.ref.id": ctx.order_id}]},
-            {"_id": 0, "lot": 1, "dye_lot": 1, "length_remaining": 1, "reserved_ref": 1, "length_reservations": 1}):
-        n = (float(r.get("length_remaining") or 0) if (r.get("reserved_ref") or {}).get("id") == ctx.order_id else
+    for r in rolls:
+        utuh = (r.get("reserved_ref") or {}).get("id") == ctx.order_id and r.get("status") in STATUS_ACUAN
+        if r.get("product_id") != product_id or not (utuh or any(
+                (x.get("ref") or {}).get("id") == ctx.order_id for x in r.get("length_reservations") or [])):
+            continue
+        n = (float(r.get("length_remaining") or 0) if utuh else
              sum(float(x.get("qty") or 0) for x in r.get("length_reservations") or []
                  if (x.get("ref") or {}).get("id") == ctx.order_id))
         k = roll_service.kelompok_lot(r, ctx.kebijakan)
@@ -158,9 +221,10 @@ async def lot_barang(ctx: KonteksPesanan, product_id: str) -> set:
         {"product_id": product_id, "owner_entity_id": ctx.entity_id}, {"_id": 0, "lot": 1, "dye_lot": 1})}
 
 
-async def _kebijakan(ctx: KonteksPesanan, product_id: str, campur: bool, tunggu: bool,
-                     tanpa: Iterable[str] = ()) -> Dict[str, Any]:
-    return {**_tempat_barang(ctx, product_id), "_lot_acuan": await lot_acuan(ctx, product_id, tanpa), "_lot_disetujui": ctx.disetujui(product_id),
+async def _kebijakan(ctx: KonteksPesanan, product_id: str, campur: bool, tunggu: bool, tanpa: Iterable[str] = (),
+                     acuan: Optional[List[str]] = None) -> Dict[str, Any]:
+    return {**_tempat_barang(ctx, product_id), "_lot_acuan": await lot_acuan(ctx, product_id, tanpa) if acuan is None else acuan,
+            "_lot_disetujui": ctx.disetujui(product_id),
             "_lot_campur": bool(campur), "_lot_tunggu": bool(tunggu)}
 
 
@@ -227,6 +291,10 @@ async def sebab_tidak_layak(ctx: KonteksPesanan, product_id: str, roll_id: str) 
                                                             ctx.grade_wajib.get(product_id, ""))}
     if roll_id in layak:
         return ""
+    from services import hak_roll   # G5-B — seluruh sisanya sudah dijanjikan ke pesanan lain
+    hak = await hak_roll.hitung([product_id], ctx.entity_id)
+    if hak.lain(roll_id, ctx.order_id) + EPS >= roll_service.free_length(r):
+        return f"sudah dijanjikan ke {' dan '.join(hak.nomor(roll_id, ctx.order_id))}"
     from services import return_identity_service as rid
     if rid.blocked_for(r, ctx.customer_id) and await rid.block_policy_on(ctx.entity_id):
         return "berasal dari retur toko ini sendiri"
@@ -234,14 +302,15 @@ async def sebab_tidak_layak(ctx: KonteksPesanan, product_id: str, roll_id: str) 
 
 
 async def cadangkan(ctx: KonteksPesanan, product_id: str, qty: float, *, sebagian: bool, campur: bool = False,
-                    tunggu: bool = False, makloon_override: bool = False,
-                    makloon_prompt: bool = False) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+                    tunggu: bool = False, makloon_override: bool = False, makloon_prompt: bool = False,
+                    hanya_janji: bool = False) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """Cadangkan otomatis → (alokasi per gudang, angka rencana). `campur` = toko setuju campur untuk pencadangan ini;
-    `tunggu` = hanya bila satu lot cukup untuk seluruh `qty`."""
+    `tunggu` = hanya bila satu lot cukup untuk seluruh `qty`; `hanya_janji` = hanya roll dari kedatangan yang sudah dijanjikan ke
+    pesanan ini. Bagian yang dijanjikan ke pesanan lain tidak pernah ikut (`hak_roll`)."""
     info: Dict[str, Any] = {"lot_blocked_qty": 0.0, "other_lots": [], "stock_elsewhere": []}
     allocs = await roll_service.allocate_and_reserve_rolls(
         product_id, round(float(qty), 2), ctx.kota_pelanggan, ctx.entity_id, ctx.order_id, allow_partial=sebagian,
-        policy=await _kebijakan(ctx, product_id, campur, tunggu), customer_id=ctx.customer_id,
+        policy={**await _kebijakan(ctx, product_id, campur, tunggu), "_hanya_janji": hanya_janji}, customer_id=ctx.customer_id,
         makloon_override=makloon_override, makloon_prompt=makloon_prompt,
         required_grade=ctx.grade_wajib.get(product_id, ""), info=info)
     return allocs, info
@@ -325,13 +394,16 @@ async def periksa_roll(ctx: KonteksPesanan, product_id: str, roll_ids: Iterable[
 
 
 async def cadangkan_roll(ctx: KonteksPesanan, product_id: str, lines: List[Dict[str, Any]], *,
-                         acuan: Optional[List[str]] = None, campur: bool = False) -> List[Dict[str, Any]]:
-    """Cadangkan roll PILIHAN orang ({roll_id, take_qty}) sesudah `periksa_roll`. `campur` = toko setuju campur."""
+                         acuan: Optional[List[str]] = None, campur: bool = False,
+                         kembali: bool = False) -> List[Dict[str, Any]]:
+    """Cadangkan roll PILIHAN orang ({roll_id, take_qty}) sesudah `periksa_roll`. `campur` = toko setuju campur. Bagian roll yang
+    sudah dijanjikan ke pesanan lain ditolak (409 `ROLL_DIJANJIKAN`), kecuali `kembali` = mengembalikan roll yang tadinya
+    memang dipegang pesanan ini (perubahannya gagal)."""
     if not lines:
         return []
     await periksa_roll(ctx, product_id, [ln["roll_id"] for ln in lines], acuan, campur)
     return await roll_service.reserve_specific_rolls(lines, {"type": "sales_order", "id": ctx.order_id},
-                                                     product_id=product_id)
+                                                     product_id=product_id, periksa_janji=not kembali)
 
 
 async def saring_roll(ctx: KonteksPesanan, product_id: str, roll_ids: List[str], qty: float) -> Tuple[List[str], List[str]]:
@@ -409,26 +481,68 @@ def penanda_lama(order: Dict[str, Any], product_id: str) -> Dict[str, Any]:
     return {k: b[k] for k in ("lot_wait", "lot_hold", "kedatangan") if b.get(k)}
 
 
+#: Isian pesanan yang ikut menentukan barang mana yang boleh dijanjikan kepadanya.
+_MENGUBAH_JANJI = {"backorders", "fulfillment_method", "fulfillment_site_id", "fulfillment_city", "rencana_kirim"}
+
+
 async def simpan_pesanan(saring: Dict[str, Any], ubah: Dict[str, Any], *, aktor: Any = None,
                          catatan: str = "") -> Optional[Dict[str, Any]]:
     """Tulis satu pesanan yang kekurangannya ikut berubah → pesanan sesudahnya (None = tidak ada yang cocok, tidak ada yang
     ditulis). Baris kekurangan yang dihapus, terisi, ditutup, atau mengecil melepas roll tahanannya di sini, supaya tidak
-    ada jalan yang lupa (dulu Ubah Pesanan dan Ganti Roll meninggalkan roll tertahan)."""
-    from services.so_approvals import DEAD_TRANSITIONS
-    order = await pintu_status.ambil("sales_orders", saring, ubah, aktor=aktor, catatan=catatan)
+    ada jalan yang lupa (dulu Ubah Pesanan dan Ganti Roll meninggalkan roll tertahan). G5-B — ikatan kedatangannya dan
+    ikatan pesanan LAIN atas barang yang sama ikut dihitung ulang (`bagikan_ulang`)."""
+    from services.backorder_service import ACTIVE
     isi = ubah.get("$set") or {}
-    if order and ({"backorders", "fulfillment_method", "fulfillment_site_id"} & isi.keys()
-                  or isi.get("status") in DEAD_TRANSITIONS):
+    berubah = bool(_MENGUBAH_JANJI & isi.keys()) or (isi.get("status") or ACTIVE[0]) not in ACTIVE
+    dulu = await db.sales_orders.find_one(saring, {"_id": 0, "items.product_id": 1, "backorders.product_id": 1}) if berubah else None
+    order = await pintu_status.ambil("sales_orders", saring, ubah, aktor=aktor, catatan=catatan)
+    if order and berubah:
         await rapikan_tahanan(order)
-    if order and "backorders" in isi:
-        await ikat_kedatangan(order)
+        await bagikan_ulang(order, dulu)
     return order
 
 
 async def rapikan(order: Dict[str, Any]) -> None:
     """Ekor `simpan_pesanan` untuk pesanan yang tersimpan tetapi prosesnya mati sebelum sampai ke sini (aman diulang)."""
     await rapikan_tahanan(order)
-    await ikat_kedatangan(order)
+    await bagikan_ulang(order)
+
+
+async def bagikan_ulang(order: Dict[str, Any], dulu: Optional[Dict[str, Any]] = None) -> None:
+    """G5-B — kekurangan atau roll pesanan ini berubah: ikatan semua pesanan yang menunggu barang yang sama dihitung ulang, lalu
+    roll yang janjinya sudah tiba langsung diisikan ke pemiliknya. Dulu pesanan yang batal atau dikurangi hanya mengurus dirinya
+    sendiri: layar pesanan lain menulis "cukup" tetapi janjinya tidak pernah tersimpan, lalu hilang tanpa kabar saat PO
+    ditutup. `dulu` = isinya sebelum berubah (barang yang dihapus ikut). `order["backorders"]` diperbarui."""
+    ids = {x.get("product_id") for o in (order, dulu or {}) for f in ("items", "backorders") for x in o.get(f) or []} - {None, ""}
+    kumpul = _kumpulan.get()
+    if kumpul is not None:
+        kumpul.setdefault(order.get("entity_id") or "", set()).update(ids)
+        return
+    await _segarkan_dan_isi(order.get("entity_id") or "", ids)
+    if order.get("backorders"):
+        order["backorders"] = (await db.sales_orders.find_one({"id": order["id"]}, {"_id": 0, "backorders": 1}) or {}
+                               ).get("backorders") or []
+
+
+#: Barang yang ikatannya dihitung ulang sekaligus di akhir `segarkan_sekali` ({PT: {barang}}).
+_kumpulan: ContextVar[Optional[Dict[str, set]]] = ContextVar("ikatan_dikumpulkan", default=None)
+
+
+@asynccontextmanager
+async def segarkan_sekali():
+    """Mengisi banyak pesanan berturut-turut: ikatannya cukup dihitung ulang sekali di akhir. Di antaranya janji yang tersimpan
+    boleh basi: yang sudah dipegang pesanannya tidak lagi dihitung sebagai janji (`hak_roll.tersisa`)."""
+    if _kumpulan.get() is not None:
+        yield
+        return
+    kumpul: Dict[str, set] = {}
+    tanda = _kumpulan.set(kumpul)
+    try:
+        yield
+    finally:
+        _kumpulan.reset(tanda)
+        for pt, ids in kumpul.items():
+            await segarkan_ikatan(pt, ids)
 
 
 @asynccontextmanager
@@ -447,25 +561,22 @@ async def _kunci_kedatangan(entity_id: str, product_ids: Iterable[str]):
 
 
 async def ikat_kedatangan(order: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """G5-B — ikat bagian kekurangan pesanan ini yang bisa ditutup barang yang akan datang, supaya barang yang sama tidak
-    dijanjikan dua kali. Pembagiannya dari `pasokan_bebas.baris` (satu hitungan); di sini hanya dicatat di baris
-    kekurangannya (`kedatangan`, lihat `_tulis_ikatan`), di bawah kunci per barang × PT: dua pesanan bersamaan dilayani
-    bergiliran dan yang kedua hanya mendapat sisanya. Ikut hilang bersama baris itu (batal, dilepas, terisi). Selebihnya
-    tetap Pending "belum ada pasokan". Tidak pernah menggagalkan pesanan: kalau tidak sempat mengikat, kekurangannya tetap
-    di antrean. → `pasokan_bebas.pasokan_pesanan`; `order["backorders"]` diperbarui."""
+    """G5-B — pesanan baru: ikat bagian kekurangannya yang bisa ditutup barang yang akan datang, supaya barang yang sama tidak
+    dijanjikan dua kali. Pembagiannya dari `pasokan_bebas.baris` (satu hitungan), dicatat di baris kekurangannya (`kedatangan`,
+    lihat `_tulis_ikatan`) di bawah kunci per barang × PT: dua pesanan bersamaan dilayani bergiliran dan yang kedua hanya
+    mendapat sisanya. Ikut hilang bersama baris itu (batal, dilepas, terisi). Selebihnya tetap Pending "belum ada pasokan".
+    Tidak pernah menggagalkan pesanan: kalau tidak sempat mengikat, kekurangannya tetap di antrean. →
+    `pasokan_bebas.pasokan_pesanan`; `order["backorders"]` diperbarui."""
     from services import pasokan_bebas as pb
     if not pb.kekurangan_pesanan(order):
         return []
+    rows = await segarkan_ikatan(order.get("entity_id") or "", pb.kekurangan_pesanan(order))
     try:
-        async with _kunci_kedatangan(order.get("entity_id") or "", pb.kekurangan_pesanan(order)):
-            order["backorders"] = (await db.sales_orders.find_one({"id": order["id"]}, {"_id": 0, "backorders": 1}) or {}
-                                   ).get("backorders") or []
-            pasokan = await pb.pasokan_pesanan(order)
-            gugur = await _tulis_ikatan([(order, pasokan)])
-        await _kabari_gugur(gugur)
-        return pasokan
+        order["backorders"] = (await db.sales_orders.find_one({"id": order["id"]}, {"_id": 0, "backorders": 1}) or {}
+                               ).get("backorders") or []
+        return await pb.pasokan_pesanan(order, rows)
     except Exception as exc:  # noqa: BLE001 — pesanan sudah tersimpan
-        logger.warning("[alokasi] kedatangan untuk %s belum terikat: %s", order.get("number"), exc)
+        logger.warning("[alokasi] pasokan %s belum terbaca: %s", order.get("number"), exc)
         return []
 
 
@@ -479,43 +590,81 @@ async def kedatangan_berubah(dok: Optional[Dict[str, Any]], *product_ids: str) -
     async for so in db.sales_orders.find({"has_backorder": True, "backorders.kedatangan.doc_id": dok["id"]},
                                          {"_id": 0, "backorders.product_id": 1, "backorders.kedatangan.doc_id": 1}):
         ids |= {b["product_id"] for b in so["backorders"] if any(k["doc_id"] == dok["id"] for k in b.get("kedatangan") or [])}
-    await segarkan_ikatan(dok.get("entity_id") or "", ids)
+    await _segarkan_dan_isi(dok.get("entity_id") or "", ids)
 
 
-async def segarkan_ikatan(entity_id: str, product_ids: Iterable[str]) -> None:
+async def pindahan_berubah(transfer: Optional[Dict[str, Any]]) -> None:
+    """G5-B — tugas pindah barang (antar-gudang atau antar-PT) berangkat, tiba, ditolak, atau batal: rollnya berpindah tempat atau
+    bebas lagi, jadi janji di PT pengirim dan penerima dihitung ulang. Dipanggil sesudah kunci tugasnya lepas."""
+    t = transfer or {}
+    ids = {t.get("product_id"), *(i.get("product_id") for i in t.get("items") or [])} - {None, ""}
+    for pt in dict.fromkeys(t.get(k) for k in ("entity_id", "owner_entity_id", "source_entity_id", "dest_entity_id")):
+        if pt and ids:
+            await _segarkan_dan_isi(pt, ids)
+
+
+async def _segarkan_dan_isi(entity_id: str, product_ids: Iterable[str]) -> None:
+    """Ikatan semua pesanan yang menunggu dihitung ulang, lalu roll yang janjinya sudah tiba diisikan ke pemiliknya."""
+    from services.backorder_service import isi_janji
+    await segarkan_ikatan(entity_id, product_ids)
+    await isi_janji(entity_id, product_ids)
+
+
+async def segarkan_ikatan(entity_id: str, product_ids: Iterable[str]) -> Optional[List[Dict[str, Any]]]:
     """Hitung ulang ikatan SEMUA pesanan PT itu yang menunggu barang-barang ini, sekali jalan di bawah kunci yang sama
-    dengan simpan pesanan."""
+    dengan simpan pesanan. Permintaan yang datang selagi hitungan lain berjalan digabung: cukup satu hitungan yang dimulai
+    sesudahnya (`giliran`: `minta` = nomor permintaan terakhir, `selesai` = nomor yang sudah tercakup). → baris pasokan yang
+    dipakai, None bila sudah tercakup hitungan lain atau tidak sempat."""
     from services import pasokan_bebas as pb
-    from services.backorder_service import ACTIVE
-
-    async def menunggu(pids: List[str]) -> List[Dict[str, Any]]:
-        return await db.sales_orders.find(
-            {"has_backorder": True, "status": {"$in": ACTIVE}, "entity_id": entity_id, "backorders.product_id": {"$in": pids}},
-            {"_id": 0, "id": 1, "number": 1, "status": 1, "entity_id": 1, "customer_id": 1, "customer_name": 1, "sales_id": 1,
-             "sales_team": 1, "backorders": 1}).sort([("created_at", 1), ("id", 1)]).to_list(None)
     ids = [p for p in dict.fromkeys(product_ids) if p]
     try:
-        kurang = {p for o in await menunggu(ids) for p in pb.kekurangan_pesanan(o)} if ids else set()
+        kurang = {p for o in await pb.pesanan_menunggu(ids, entity_id) for p in pb.kekurangan_pesanan(o)} if ids else set()
         ids = [p for p in ids if p in kurang]
         if not ids:
-            return
+            return None
+        giliran = {p: f"giliran:{entity_id}:{p}" for p in ids}
+        for g in giliran.values():
+            await db.material_reservation_locks.update_one({"_id": g}, {"$inc": {"minta": 1}}, upsert=True)
+        gugur: List[Dict[str, Any]] = []
+        hasil: Dict[str, List[Dict[str, Any]]] = {}
         async with _kunci_kedatangan(entity_id, ids):
-            rows = await pb.baris(ids)
-            gugur = await _tulis_ikatan([(o, [p for p in await pb.pasokan_pesanan(o, rows) if p["product_id"] in ids])
-                                         for o in await menunggu(ids)])
+            for _ in range(2):   # yang meminta selagi ini menghitung (mungkin sudah menyerah menunggu) ikut dikerjakan
+                isi = {d["_id"]: d async for d in db.material_reservation_locks.find({"_id": {"$in": list(giliran.values())}})}
+                sampai = {p: isi[g]["minta"] for p, g in giliran.items() if g in isi and isi[g].get("selesai", 0) < isi[g]["minta"]}
+                if not sampai:
+                    break
+                for ulang in range(6):   # dibaca ulang bila keadaan rollnya berubah selagi dihitung
+                    await asyncio.sleep(0.15 * ulang)
+                    pesanan = await pb.pesanan_menunggu(sampai, entity_id)
+                    pegang = await pb.roll_dipegang(sampai, [o["id"] for o in pesanan])
+                    dulu = await pb.sidik(list(sampai))
+                    rows = await pb.baris(sampai, pesanan=pesanan, pegang=pegang)
+                    if await pb.sidik(list(sampai)) == dulu:
+                        break
+                else:   # yang sedang mengubahnya menghitung ulang sendiri begitu selesai
+                    raise RuntimeError("roll barangnya terus berubah")
+                hasil.update({p: [r for r in rows if r["product_id"] == p] for p in sampai})
+                gugur += await _tulis_ikatan([(o, [p for p in await pb.pasokan_pesanan(o, rows) if p["product_id"] in sampai])
+                                              for o in pesanan], pegang)
+                for p, n in sampai.items():
+                    await db.material_reservation_locks.update_one({"_id": giliran[p]}, {"$max": {"selesai": n}})
         await _kabari_gugur(gugur)
+        return [r for d in hasil.values() for r in d] if len(hasil) == len(ids) else None
     except Exception as exc:  # noqa: BLE001 — dokumennya sudah tersimpan; job "Barang Pending Siap" mengulang
         logger.warning("[alokasi] ikatan kedatangan PT %s belum disegarkan: %s", entity_id, exc)
+        return None
 
 
-async def _tulis_ikatan(daftar: List[Tuple[Dict[str, Any], List[Dict[str, Any]]]]) -> List[Dict[str, Any]]:
+async def _tulis_ikatan(daftar: List[Tuple[Dict[str, Any], List[Dict[str, Any]]]],
+                        roll_dipegang: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Satu-satunya penulis `sales_orders.backorders[].kedatangan`, dipanggil di bawah `_kunci_kedatangan`:
     [{source, doc_id, label, number, eta, qty, at, dipegang}] satu per dokumen. `dipegang` = roll dokumen itu yang sudah di
-    tangan pesanan saat ditulis; yang bertambah sesudahnya berarti janjinya dipenuhi, bukan gugur. → janji yang gugur."""
+    tangan pesanan saat DIHITUNG (`roll_dipegang` = potret yang dipakai menghitung `pasokan`); yang bertambah sesudahnya berarti
+    janjinya dipenuhi, bukan gugur. → janji yang gugur."""
     from services import pasokan_bebas as pb
     dok = {(k["source"], k["doc_id"]) for o, pasokan in daftar for k in
            [*(k for b in o["backorders"] for k in b.get("kedatangan") or []), *(k for p in pasokan for k in p["kedatangan"])]}
-    pegang = await pb.dipegang(dok, {p["product_id"] for _, ps in daftar for p in ps}, [o["id"] for o, _ in daftar]) if dok else {}
+    pegang = await pb.dipegang(dok, {p["product_id"] for _, ps in daftar for p in ps}, [o["id"] for o, _ in daftar], roll_dipegang) if dok else {}
     gugur: List[Dict[str, Any]] = []
     for order, pasokan in daftar:
         for p in pasokan:
