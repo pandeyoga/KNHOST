@@ -21,6 +21,7 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 from db import db
 from core_utils import now_iso, new_id, to_cents, DEFAULT_ENTITY_ID
+from services import baca_sekali   # G5-D — gudang & lokasi sekali baca selama satu checkout
 from services import movement_label_service as _mlabel   # E5.3/E-9 — nama singkat badan usaha
 from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll
 logger = logging.getLogger(__name__)
@@ -1075,7 +1076,7 @@ async def roll_mentah(product_ids: List[str], owner_entity_id: str = "",
     # G1-D (SO-01) — gudang nonaktif / data uji juga dikecualikan: layar pemenuhan menghitungnya 0 (`stock_figures`), jadi
     # alokasi tidak boleh diam-diam mengambil kain dari sana.
     from services.stock_figures import warehouse_map
-    ret_wh = [w["id"] async for w in db.warehouses.find({"roles": "return"}, {"_id": 0, "id": 1})]
+    ret_wh = [w["id"] for w in await baca_sekali.semua("warehouses", {"roles": "return"}, {"_id": 0, "id": 1})]
     ret_wh = sorted({*ret_wh, *(wid for wid, w in (await warehouse_map()).items() if not w["counted"])})
     return await db.inventory_rolls.find(
         {"product_id": product_ids[0] if len(product_ids) == 1 else {"$in": product_ids},
@@ -1166,9 +1167,9 @@ async def _lengkapi_lokasi(policy: Optional[Dict[str, Any]], order_id: str, owne
 async def _gudang_alokasi() -> Dict[str, Dict[str, Any]]:
     """Gudang master + `_kota` (kota lokasinya) untuk peringkat alokasi."""
     from services.kota import kota_gudang
-    sites = {s["id"]: s async for s in db.warehouse_sites.find({}, {"_id": 0, "id": 1, "name": 1, "city": 1,
-                                                                    "city_code": 1})}
-    whs = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(200)}
+    sites = {s["id"]: s for s in await baca_sekali.semua("warehouse_sites", {}, {"_id": 0, "id": 1, "name": 1, "city": 1,
+                                                                                 "city_code": 1})}
+    whs = {w["id"]: w for w in await baca_sekali.semua("warehouses", {})}
     for w in whs.values():
         w["_kota"] = kota_gudang(w, sites)
     return whs

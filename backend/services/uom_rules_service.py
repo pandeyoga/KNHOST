@@ -28,7 +28,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from db import db
 from core_utils import new_id, now_iso, parse_decimal
-from services import uom_service
+from services import baca_sekali, uom_service
 
 SETTINGS_SCOPE = "uom"
 RULES_COLL = "uom_conversion_rules"
@@ -282,7 +282,7 @@ async def set_rule_status(rule_id: str, status: str, actor: str = "") -> Dict[st
 async def load_pair_rules() -> Dict[Tuple[str, str], Dict[str, Any]]:
     """Peta {(from,to) → {factor, rule_id, kind}} dari aturan GLOBAL yang AKTIF."""
     out: Dict[Tuple[str, str], Dict[str, Any]] = {}
-    for r in await db[RULES_COLL].find({"status": "active"}, {"_id": 0}).to_list(2000):
+    for r in await baca_sekali.semua(RULES_COLL, {"status": "active"}):
         if r.get("kind") == "formula":
             continue
         try:
