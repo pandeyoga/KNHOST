@@ -604,27 +604,20 @@ async def _periksa_pembalik(entity_id: str, kas: List[Dict[str, Any]], nomor: st
 async def _balik_kas(doc: Dict[str, Any], kas: List[Dict[str, Any]], actor: Dict[str, Any]) -> List[str]:
     """Balik tiap kas lewat pembalik kas yang ada (pintu tahan-gagal) lalu tandai `void`; terakhir-terbit dulu. Gagal →
     `batal_gl_status: failed` di dokumen + 409 (kas yang sudah dibalik tetap dibalik; ulang meneruskan sisanya)."""
-    from services import cash_ledger
-    from services import gl_service as gl
+    from services.kas_void_klaim import batal_kas
     from services.posting_registry import tanggal_pembalik
-    nama = (actor or {}).get("name") or "system"
     alasan = doc.get("alasan_batal") or ""
     label = f"batal {doc.get('number', '')}"
     hasil: List[str] = []
     for t in reversed(kas):
         cid = t["id"]
         try:
-            await cash_ledger.ensure_posted(cid)
-            res = await gl.post_durable(
-                "cash_transactions", cid,
-                lambda cid=cid, tgl=tanggal_pembalik(t.get("txn_date")): gl.post_cash_void(
-                    cid, label=label, created_by=nama, date=tgl),
-                source_type="cash_transaction_void", source_id=cid, field="void_gl_status", raise_on_fail=True)
-            rev = res.get("journal") or ({"id": res["journal_entry_id"]} if res.get("journal_entry_id") else {})
-            await db.cash_transactions.update_one({"id": cid, "status": {"$ne": "void"}}, {"$set": {
-                "status": "void", "void_journal_entry_id": rev.get("id", ""), "void_reason": alasan,
-                "voided_by": nama, "voided_at": now_iso(), "updated_at": now_iso()}})
-            hasil.append(rev.get("id", ""))
+            # P1-F — satu pintu batal kas: jurnal asal dipastikan, pembalik, lalu `void`, bersyarat belum tercocok
+            batal = await batal_kas(cid, alasan=alasan, pelaku=actor or {}, tgl=tanggal_pembalik(t.get("txn_date")),
+                                    label=label, dokumen=COLL, pemilik=doc["id"])
+            if not batal:
+                raise RuntimeError("kas ini sedang dibatalkan proses lain. Coba lagi beberapa menit lagi")
+            hasil.append(batal.get("void_journal_entry_id") or "")
         except Exception as exc:  # noqa: BLE001 — jurnal pembalik gagal: dokumen tetap batal, sisa kas diteruskan nanti
             pesan = getattr(exc, "error", None) or str(exc) or exc.__class__.__name__
             await db[COLL].update_one({"id": doc["id"]}, {"$set": {

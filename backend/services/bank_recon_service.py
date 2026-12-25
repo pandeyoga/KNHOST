@@ -978,6 +978,8 @@ async def _assert_target(ln: Dict[str, Any], t: Dict[str, Any], entity_ids: Opti
     buku rekening baris ini, arah dana sama, belum void."""
     if t.get("status") == "void":
         raise ValueError(f"Transaksi {t.get('number')} sudah void")
+    if t.get("voiding") is True:   # P1-F — pembatalannya sedang berjalan
+        raise ValueError(f"Transaksi {t.get('number')} sedang dibatalkan, jadi tidak bisa dicocokkan.")
     if milik_baris_lain(t, ln.get("id") or ""):   # tinjauan akhir G3 (U-I1)
         raise ValueError(f"Kas {t.get('number')} lahir dari mutasi bank lain, jadi hanya bisa ditautkan ke mutasi itu "
                          "sendiri. Pilih transaksi buku lain.")
@@ -1026,7 +1028,7 @@ async def _link(line: Dict[str, Any], allocations: List[Dict[str, Any]], actor: 
         # PK-21 — klaim kapasitas DAN turunannya (`reconciled`, `matched_line_ids`, …) dalam SATU pembaruan bersyarat;
         # dulu turunan ditulis sesudahnya dari salinan yang dibaca ulang (bisa basi bila proses lain menyela).
         res = await db.cash_transactions.update_one(
-            {"id": a["txn_id"], "status": {"$ne": "void"},
+            {"id": a["txn_id"], "status": {"$ne": "void"}, "voiding": {"$ne": True},   # P1-F — sedang dibatalkan: ditolak
              "$expr": {"$lte": [{"$add": [{"$ifNull": ["$reconciled_amount", 0]}, amt]},
                                 {"$add": ["$amount", EPS]}]}},
             _recon_pipeline(line["id"], amt, True, now))
@@ -1037,7 +1039,8 @@ async def _link(line: Dict[str, Any], allocations: List[Dict[str, Any]], actor: 
                     _recon_pipeline(line["id"], -c["amount"], False, now))
             await db.bank_statement_lines.update_one({"id": line["id"], "match_lock": op},
                                                      {"$unset": {"match_lock": "", "match_lock_at": ""}})
-            raise ValueError("Sisa transaksi buku tidak cukup (baru saja dipakai proses lain / alokasi ganda).")
+            raise ValueError("Transaksi buku ini baru saja dipakai atau dibatalkan proses lain, atau sisanya tidak cukup. "
+                             "Muat ulang lalu coba lagi.")
         claimed.append({"txn_id": a["txn_id"], "amount": amt})
     txn_ids = [a["txn_id"] for a in allocations]
     # AG-T3 — catatan cocok dari kartu tindakan asisten membawa `ai_card_id`; dicocokkan di layar → field dihapus
@@ -1603,9 +1606,12 @@ async def _reverse_charge(line: Dict[str, Any], actor: str) -> None:
     if not ch.get("cash_txn_id"):
         return
     from services import gl_service as gl
-    await db.cash_transactions.update_one({"id": ch["cash_txn_id"], "status": {"$ne": "void"}}, {"$set": {
-        "status": "void", "void_reason": "pembukuan biaya/bunga bank dilepas",
-        "updated_at": now_iso()}})
+    from services import kas_void_klaim as kvk   # P1-F — satu pintu: hanya bila kasnya cuma tertaut ke baris ini
+    try:
+        await kvk.void_dokumen(ch["cash_txn_id"], alasan="pembukuan biaya/bunga bank dilepas", oleh=actor or "system",
+                               milik_baris=line["id"])
+    except kvk.KasTidakDibatalkan as exc:
+        raise ValueError(str(exc)) from exc
     # PK-20 — pembalik lewat pintu tahan-gagal: hasilnya ditulis ke `void_gl_status` kas (gagal tetap dilempar).
     cid = ch["cash_txn_id"]
     await gl.post_durable("cash_transactions", cid,
@@ -1995,16 +2001,30 @@ async def cancel_holding(line_id: str, actor: str,
         raise ValueError("Baris ini bukan titipan dana")
     if ln.get("holding_allocated"):
         raise ValueError("Titipan sudah dialokasikan — koreksi harus lewat amandemen")
+    # P1-F — uang yang sudah keluar dari titipan ini (dikembalikan ke pengirim, dipakai PT lain) tidak punya alokasi,
+    # tetapi kasnya sudah bergerak: titipannya tidak bisa dibatalkan seolah-olah masih utuh.
+    keluar = _round(sum(_round(s.get("amount")) for s in ln.get("holding_settled") or []))
+    if keluar > EPS:
+        raise ValueError(f"{rupiah(keluar)} dari titipan ini sudah keluar lewat Kasus Keuangan, jadi titipannya tidak bisa "
+                         "dibatalkan.")
     from services import gl_service as gl
+    from services import kas_void_klaim as kvk
     hold = ln.get("holding") or {}
-    # Sesi 15 — klaim saga baris (status holding) sesudah validasi, sebelum kas di-void & jurnal dibalik.
+    # Sesi 15 — klaim saga baris (status holding) sesudah validasi, sebelum kas di-void & jurnal dibalik. P1-F — syarat
+    # "masih utuh" ikut di klaim: bagi dan pengembalian yang selesai di sela pemeriksaan membuat batal ini kalah.
     from services import atomic_claim as _saga
-    await _saga.claim("bank_statement_lines", line_id, "cancel_holding", actor=actor, precondition={"status": "holding"},
-                      niat={"pelaku": {"name": actor}})
+    lk = await _saga.claim("bank_statement_lines", line_id, "cancel_holding", actor=actor, precondition={
+        "status": "holding", "holding_allocated.0": {"$exists": False},
+        **({"holding_remaining": ln["holding_remaining"]} if "holding_remaining" in ln else {})},
+        niat={"pelaku": {"name": actor}})
     try:
         if hold.get("cash_txn_id"):
-            await db.cash_transactions.update_one({"id": hold["cash_txn_id"]}, {"$set": {
-                "status": "void", "void_reason": "titipan dibatalkan", "updated_at": now_iso()}})
+            try:
+                await kvk.void_dokumen(hold["cash_txn_id"], alasan="titipan dibatalkan", oleh=actor or "system",
+                                       milik_baris=line_id)
+            except kvk.KasTidakDibatalkan as exc:   # tidak ada yang berubah: kunci dilepas, bukan ditandai gagal
+                await _saga.release("bank_statement_lines", line_id, (lk.get(_saga.LOCK) or {}).get("token", ""))
+                raise HoldingConflict(str(exc)) from exc
             # KN-G8-CANCEL-JE: jurnal dibalik dengan reversing entry (append-only, idempoten). PK-20 — lewat pintu
             # tahan-gagal: hasilnya ditulis ke `void_gl_status` kas (gagal tetap dilempar → kunci gagal).
             cid = hold["cash_txn_id"]
@@ -2013,6 +2033,8 @@ async def cancel_holding(line_id: str, actor: str,
                                                               reason="titipan dana dibatalkan", actor_name=actor),
                                   source_type="cash_transaction_reversal", source_id=cid, field="void_gl_status",
                                   raise_on_fail=True)
+    except HoldingConflict:
+        raise
     except Exception as e:
         await _saga.mark_failed("bank_statement_lines", line_id, str(e))
         raise
@@ -2039,21 +2061,31 @@ async def holding_refunded(line_id: str, amount: float, ref_label: str, actor: s
     PK-25 — pengurangan BERSYARAT: sisa titipan belum berubah sejak dibaca (dua pengurangan bersamaan tidak bisa
     membuat sisa negatif); `ref_key` (opsional, mis. id niat penyelesaian kasus) membuat panggilan ulang dengan kunci
     yang sama tidak mengurangi dua kali.
+
+    P1-F — dipanggil SEBELUM kas atau pelunasannya ditulis. Yang bisa dipakai = sisa titipan dikurangi butir alokasi yang
+    masih berjalan (`pending`), dan baris yang sedang dibagi/dibatalkan (`saga_lock`) menolak.
     """
     ln = await _line(line_id, entity_ids)
     if ref_key and any(s.get("key") == ref_key for s in (ln.get("holding_settled") or [])):
         return safe_doc(ln)
     if ln.get("status") != "holding":
         raise ValueError("Baris ini bukan titipan dana")
+    from services import atomic_claim as _saga
     amt = _round(amount)
     remaining = _round(ln.get("holding_remaining", ln.get("amount")))
+    berjalan = _round(sum(_round(it.get("amount")) for it in ln.get("holding_allocated") or []
+                          if it.get("status") == "pending"))
     if amt <= 0:
         raise ValueError("Nominal harus lebih dari 0")
-    if amt > remaining + EPS:
+    if ln.get(_saga.LOCK):
+        await _saga.tolak_kalah("bank_statement_lines", line_id)
+    if amt > remaining - berjalan + EPS:
         raise ValueError(
-            f"Nominal {rupiah(amt)} melebihi sisa titipan {rupiah(remaining)}")
+            f"Nominal {rupiah(amt)} melebihi sisa titipan {rupiah(max(_round(remaining - berjalan), 0.0))}")
     row: Dict[str, Any] = {"amount": amt, "kind": label, "ref": ref_label, "by": actor, "at": now_iso()}
-    flt: Dict[str, Any] = {"id": line_id, "status": "holding"}
+    flt: Dict[str, Any] = {"id": line_id, "status": "holding", _saga.LOCK: {"$exists": False}}
+    if "holding_allocated" in ln:
+        flt["holding_allocated"] = ln["holding_allocated"]
     if "holding_remaining" in ln:
         flt["holding_remaining"] = ln.get("holding_remaining")
     if ref_key:
@@ -2066,8 +2098,32 @@ async def holding_refunded(line_id: str, amount: float, ref_label: str, actor: s
         cur = await db.bank_statement_lines.find_one({"id": line_id}, {"_id": 0}) or {}
         if ref_key and any(s.get("key") == ref_key for s in (cur.get("holding_settled") or [])):
             return safe_doc(cur)
+        if cur.get(_saga.LOCK):
+            await _saga.tolak_kalah("bank_statement_lines", line_id)
         raise ValueError("Sisa titipan berubah saat diproses. Muat ulang lalu coba lagi.")
     return safe_doc(await db.bank_statement_lines.find_one({"id": line_id}, {"_id": 0}))
+
+
+async def holding_kembali(line_id: str, ref_key: str, actor: str, alasan: str) -> None:
+    """P1-F — kas/pelunasan yang memakai titipan ini ditolak sesudah titipannya berkurang: `ref_key` dikembalikan ke sisa
+    titipan, sekali saja. Riwayat tetap: baris pengurang tidak dihapus, ditambah baris pengembaliannya."""
+    kunci = f"{ref_key}:kembali"
+    for _ in range(10):
+        ln = await db.bank_statement_lines.find_one({"id": line_id}, {"_id": 0}) or {}
+        baris = ln.get("holding_settled") or []
+        asal = next((s for s in baris if s.get("key") == ref_key), None)
+        if not asal or any(s.get("key") == kunci for s in baris):
+            return
+        res = await db.bank_statement_lines.update_one(
+            {"id": line_id, "status": "holding", "holding_remaining": ln.get("holding_remaining"),
+             "holding_settled.key": {"$ne": kunci}},
+            {"$push": {"holding_settled": {"amount": -_round(asal["amount"]), "kind": alasan, "ref": asal.get("ref", ""),
+                                           "by": actor, "at": now_iso(), "key": kunci}},
+             "$set": {"holding_remaining": _round(_round(ln.get("holding_remaining")) + _round(asal["amount"])),
+                      "updated_at": now_iso()}})
+        if res.modified_count:
+            return
+    raise HoldingConflict("Titipan sedang berubah. Muat ulang lalu coba lagi.")
 
 
 async def holding_summary(entity_ids: Optional[List[str]] = None,

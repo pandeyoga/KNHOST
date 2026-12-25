@@ -952,6 +952,7 @@ async def _batal_kas_tertinggal(ln: Dict[str, Any], kas: Dict[str, Any], alasan:
     from services import atomic_claim as _saga
     from services import cash_ledger
     from services import gl_service as gl
+    from services import kas_void_klaim as kvk
     from services.posting_registry import tanggal_pembalik
     await _tolak_bila_kas_tercocok_lain(ln, kas)   # tinjauan akhir G3 (U-I1)
     tgl = tanggal_pembalik(kas.get("txn_date"))
@@ -967,14 +968,15 @@ async def _batal_kas_tertinggal(ln: Dict[str, Any], kas: Dict[str, Any], alasan:
         except cash_ledger.CashPostingError as exc:
             raise CatatConflict(f"Kas {kas.get('number', '')} belum bisa dibatalkan: jurnal asalnya belum bisa "
                                 f"diterbitkan ({exc.error}). Perbaiki sebabnya dulu.") from exc
-        await gl.post_durable("cash_transactions", cid,
-                              lambda: gl.reverse_document("cash_transaction", cid, reason=alasan[:200],
-                                                          actor_name=nama, date=tgl),
-                              source_type="cash_transaction_reversal", source_id=cid, field="void_gl_status",
-                              raise_on_fail=True)
-        await db.cash_transactions.update_one({"id": cid, "status": {"$ne": "void"}}, {"$set": {
-            "status": "void", "void_reason": alasan[:500], "voided_by": nama, "voided_at": now_iso(),
-            "updated_at": now_iso()}})
+        try:   # P1-F — satu pintu batal kas, bersyarat belum tercocok
+            batal = await kvk.batal_kas(cid, alasan=alasan[:500], pelaku={"name": nama}, tgl=tgl, dokumen="bank_statement_lines",
+                                        pemilik=ln["id"], jenis_pembalik="cash_transaction_reversal",
+                                        pembalik=lambda: gl.reverse_document("cash_transaction", cid, reason=alasan[:200],
+                                                                             actor_name=nama, date=tgl))
+        except kvk.KasTidakDibatalkan as exc:
+            raise CatatConflict(str(exc)) from exc
+        if not batal and await db.cash_transactions.find_one({"id": cid, "status": {"$ne": "void"}}, {"_id": 1}):
+            raise CatatConflict(f"Kas {kas.get('number', '')} sedang dibatalkan proses lain. Muat ulang lalu coba lagi.")
     except Exception:
         await _saga.release("bank_statement_lines", ln["id"], token)
         raise

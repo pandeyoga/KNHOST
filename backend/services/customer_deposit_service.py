@@ -149,6 +149,17 @@ async def sudah_langkah(customer_id: str, tanda: str) -> bool:
     return bool(await db.customers.find_one({"id": customer_id, FIELD_SEKALI: tanda}, {"_id": 1}))
 
 
+async def tanda_pakai(customer_id: str, dasar: str) -> str:
+    """P1-F — tanda langkah pemakaian titipan `dasar` yang BERLAKU. Titipan dikurangi dulu, baru kas atau pelunasannya
+    ditulis; bila yang kedua ditolak, titipannya kembali dengan tanda `<tanda>:kembali`. Pemakaian berikutnya atas dokumen
+    yang sama memakai nomor baru, supaya tidak dianggap sudah dikurangi."""
+    n, tanda = 1, dasar
+    while await sudah_langkah(customer_id, f"{tanda}:kembali"):
+        n += 1
+        tanda = f"{dasar}:{n}"
+    return tanda
+
+
 async def ubah(customer_id: str, entity_id: str, delta: float, *,
                menunggu: Optional[List[Dict[str, Any]]] = None, cabut: str = "", sekali: str = "") -> None:
     """Tambah (+) / kurangi (−) titipan pelanggan di PT `entity_id`. PT kosong → PT pemilik data pelanggan.

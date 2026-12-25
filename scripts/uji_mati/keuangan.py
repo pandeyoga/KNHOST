@@ -551,6 +551,13 @@ def siap_kasus_titipan(mdb, w):
     return {**c, "id": i, "stl": c["id"]}
 
 
+def siap_kasus_titipan_kembali(mdb, w):
+    c = yield from siap_titip_batal(mdb, w)
+    i = (yield ("POST", "/finance-cases", {"case_type": "dana_tak_dikenal", "amount": 1_000_000, "entity_id": KSC,
+                                           "source": {"kind": "bank_holding", "id": c["id"], "label": "uji"}}))["id"]
+    return {**c, "id": i, "stl": c["id"]}
+
+
 def siap_kasus_kwitansi(mdb, w):
     c, cus = {"id": _mutasi(mdb, w)}, _toko(mdb)
     o = uid("so")
@@ -697,6 +704,8 @@ S = {
     "kasus_titipan": (siap_kasus_titipan, lambda c: (f"/finance-cases/{c['id']}/resolve", {
         "action": "alokasi_titipan", "reason_code": "case_identified_owner", "customer_id": c["w"]["cus"],
         "allocations": [{"order_id": o, "amount": a} for o, a in zip(c["so"], (600_000, 300_000))]}, "kb" + c["id"]), lihat_kasus_toko),
+    "kasus_titipan_kembali": (siap_kasus_titipan_kembali, lambda c: (f"/finance-cases/{c['id']}/resolve", {
+        "action": "refund_titipan", "reason_code": "case_identified_owner", "amount": 700_000}, "kp" + c["id"]), lihat_kasus_toko),
     "kasus_kwitansi": (siap_kasus_kwitansi, lambda c: (f"/finance-cases/{c['id']}/resolve", {
         "action": "batalkan_kwitansi", "reason_code": "case_cheque_bounced", "receipt_id": c["rc"], "amount": 600_000}, "kk" + c["id"]), lihat_kasus_toko),
     "rfq_menang": (siap_rfq, lambda c: (f"/rfqs/{c['rfq']}/award", {"mode": "line", "full_supplier_id": "", "line_awards": [

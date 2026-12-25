@@ -936,13 +936,21 @@ async def batalkan_kwitansi_terhenti(n: Dict[str, Any], actor: Dict[str, Any]) -
 
 async def _rollback_unfinished_receipt(receipt_id: str, r: Optional[Dict[str, Any]], customer_id: str,
                                        use_deposit_amount: float, entity_id: str) -> None:
+    from services import customer_deposit_service as _cds
+    from services import gl_service as _gl
+    from services import kas_void_klaim as _kvk
+    # P1-F — kas dulu, bersyarat belum dicocokkan mutasi bank: yang sudah tercocok menolak sebelum apa pun dicabut.
+    async for c in db.cash_transactions.find({"ref_type": "ar_receipt", "ref_id": receipt_id, "status": {"$ne": "void"}},
+                                             {"_id": 0, "id": 1}):
+        try:
+            await _kvk.void_dokumen(c["id"], alasan="pembayaran batal tercatat", oleh="system")
+        except _kvk.KasTidakDibatalkan as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
     # PK-19 — kwitansi yang gagal lahir tidak pernah sah: barisnya DICABUT (bukan dibalik) lewat modul alokasi.
     from services import ar_allocation_service as _aas
     await _aas.remove_unborn(receipt_id)
-    from services import gl_service as _gl
     # G7-T — termasuk kas yang sudah `void`: bila mati di sini, jurnal pembaliknya belum tentu sempat terbit (idempoten).
     async for c in db.cash_transactions.find({"ref_type": "ar_receipt", "ref_id": receipt_id}, {"_id": 0, "id": 1}):
-        await db.cash_transactions.update_one({"id": c["id"], "status": {"$ne": "void"}}, {"$set": {"status": "void", "updated_at": now_iso()}})
         try:
             await _gl.post_cash_void(c["id"], label=f"rollback {receipt_id}", created_by="system")
         except Exception as exc:  # noqa: BLE001
@@ -961,7 +969,10 @@ async def _rollback_unfinished_receipt(receipt_id: str, r: Optional[Dict[str, An
                                   sekali=f"{receipt_id}:cabut")
         await db.ar_receipt_failures.update_one({"id": receipt_id}, {"$setOnInsert": {**r, "failed_at": now_iso()}},
                                                 upsert=True)
-    await _adjust_deposit(customer_id, use_deposit_amount, entity_id, sekali=f"{receipt_id}:kembali")   # kompensasi reservasi
+    # Kompensasi reservasi. P1-F — hanya bila titipannya memang sempat dikurangi: proses yang mati sebelum langkah itu dulu
+    # MENAMBAH titipan pelanggan dengan uang yang tidak pernah ada.
+    if use_deposit_amount > EPS and await _cds.sudah_langkah(customer_id, f"{receipt_id}:pakai"):
+        await _adjust_deposit(customer_id, use_deposit_amount, entity_id, sekali=f"{receipt_id}:kembali")
     if r:   # G7-T — dihapus PALING AKHIR: selama barisnya ada, pembatalan yang terputus masih bisa diulang
         await db.ar_receipts.delete_one({"id": receipt_id, "effects_done": False})
 
@@ -1225,7 +1236,20 @@ async def _batalkan_kwitansi(receipt_id: str, actor: Dict[str, Any], reason: str
         "ar_receipts", receipt_id, "ar_receipt_void", precondition={"status": {"$ne": "void"}}, actor=actor.get("name", ""),
         niat={"reason": reason, "pelaku": {k: actor.get(k) for k in ("id", "name", "role")}})
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
+    from services import kas_void_klaim as _kvk
+    ditahan: List[str] = []
     try:
+        # P1-F — kas kwitansi (dan kas pengembalian kelebihan bayarnya) DITAHAN sebelum efek pertama: pencocokan mutasi bank
+        # yang datang sesudah pemeriksaan di atas ditolak, atau — bila lebih dulu — pembatalan ini yang ditolak.
+        kas_ids = [c["id"] async for c in db.cash_transactions.find(
+            {"ref_type": "ar_receipt", "ref_id": receipt_id, "status": {"$ne": "void"}}, {"_id": 0, "id": 1})]
+        keputusan = await db.payment_variance_decisions.find_one(
+            {"id": ((r.get("variance") or {}).get("decision_id") or "").strip() or "__none__"}, {"_id": 0, "effect": 1}) or {}
+        kas_ids.append(((keputusan.get("effect") or {}).get("refund") or {}).get("cash_txn_id") or "")
+        try:
+            ditahan = await _kvk.tahan(kas_ids, pemilik=receipt_id, dokumen="ar_receipts")
+        except _kvk.KasTidakDibatalkan as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         intent = dict(lk.get("void_intent") or {})
         if intent.get("status") != "pending":
             intent = {"status": "pending", "reason": (reason or "").strip(), "by": actor.get("name", ""),
@@ -1290,8 +1314,10 @@ async def _batalkan_kwitansi(receipt_id: str, actor: Dict[str, Any], reason: str
         # EFEK 4 — kas kwitansi di-void (saldo kas tak lagi menghitungnya); jurnal pembalik di langkah JURNAL.
         async for c in db.cash_transactions.find({"ref_type": "ar_receipt", "ref_id": receipt_id,
                                                   "status": {"$ne": "void"}}, {"_id": 0, "id": 1}):
-            await db.cash_transactions.update_one({"id": c["id"], "status": {"$ne": "void"}},
-                                                  {"$set": {"status": "void", "updated_at": now_iso()}})
+            try:
+                await _kvk.void_dokumen(c["id"], alasan=reason or label, oleh=actor.get("name", "") or "system")
+            except _kvk.KasTidakDibatalkan as exc:   # hanya kas lama yang belum ditahan (pembatalan sebelum P1-F)
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
             await _void_step(receipt_id, {"$addToSet": {"void_intent.steps.cash": c["id"]}})
 
         # EFEK 5 — deposit yang dipakai kwitansi ini dikembalikan (porsi kelebihan sudah ditarik di langkah 1).
@@ -1311,6 +1337,13 @@ async def _batalkan_kwitansi(receipt_id: str, actor: Dict[str, Any], reason: str
             "variance.needs_decision": False, "variance.resolved": True,
             "void_intent.status": "done", "void_intent.done_at": now_iso(), "updated_at": now_iso()}),
             aktor=actor, catatan=reason, hanya_dari=lk.get("status"))
+    except BaseException:
+        kini = ((await db.ar_receipts.find_one({"id": receipt_id}, {"_id": 0, "void_intent": 1}) or {}).get("void_intent")
+                or {}).get("steps") or {}
+        if ditahan and not (kini.get("deposit_pulled") or kini.get("decision_reversed") or kini.get("orders")
+                            or kini.get("cash")):   # belum ada uang yang bergerak → kasnya bisa dicocokkan lagi
+            await _kvk.lepas(ditahan, pemilik=receipt_id)
+        raise
     finally:
         await _saga.release("ar_receipts", receipt_id, token)
     out = safe_doc(await db.ar_receipts.find_one({"id": receipt_id}, {"_id": 0}))

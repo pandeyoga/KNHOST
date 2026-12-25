@@ -580,7 +580,8 @@ async def batal(sid: str, actor: Dict[str, Any], reason: str) -> Dict[str, Any]:
     from core_utils import now_iso, safe_doc
     from db import db
     from input_rules import count_letters
-    from services import cash_ledger, gl_service as gl
+    from services import gl_service as gl
+    from services import kas_void_klaim as kvk
     from services.nilai_pengaturan import nilai
     doc = await ambil(sid)
     # ── 1. PERIKSA (tanpa tulisan) ────────────────────────────────────────────────────────────────────────────────
@@ -620,19 +621,18 @@ async def batal(sid: str, actor: Dict[str, Any], reason: str) -> Dict[str, Any]:
     rev: Dict[str, Any] = {}
     try:
         if kas and kas.get("status") != "void":
-            await cash_ledger.ensure_posted(cid)   # jurnal setoran asal ada (mis. sesudah ulang dari panel)
-            res = await gl.post_durable(
-                "cash_transactions", cid,
-                lambda: gl.post_cash_void(cid, label=_nomor(doc), created_by=nama, date=tanggal),
-                source_type="cash_transaction_void", source_id=cid, field="void_gl_status", raise_on_fail=True)
-            rev = res.get("journal") or ({"id": res["journal_entry_id"]} if res.get("journal_entry_id") else {})
-            await db.cash_transactions.update_one({"id": cid, "status": {"$ne": "void"}}, {"$set": {
-                "status": "void", "void_journal_entry_id": rev.get("id", ""), "void_reason": alasan[:500],
-                "voided_by": nama, "voided_at": now_iso(), "updated_at": now_iso()}})
+            # P1-F — satu pintu batal kas: jurnal asal dipastikan, pembalik, lalu `void`, bersyarat belum tercocok
+            batal = await kvk.batal_kas(cid, alasan=alasan[:500], pelaku=actor, tgl=tanggal, label=_nomor(doc),
+                                        dokumen=COLL, pemilik=sid)
+            if not batal:
+                raise RuntimeError("kasnya sedang dibatalkan proses lain. Coba lagi beberapa menit lagi")
+            rev = {"id": batal.get("void_journal_entry_id") or ""}
     except Exception as exc:  # noqa: BLE001 — pembalik gagal: setoran kembali Diposting, kas tidak di-void
         await db[COLL].update_one({"id": sid, "status": "membatalkan"}, {"$set": {"status": "diposting",
                                                                                   "updated_at": now_iso()},
                                                                          "$unset": {"void_reason": ""}})
+        if isinstance(exc, kvk.KasTidakDibatalkan):   # dicocokkan dengan mutasi bank sesudah diperiksa
+            raise SetorPajakConflict(f"{exc} Setoran tetap Diposting.") from exc
         pesan = getattr(exc, "error", None) or getattr(exc, "detail", None) or str(exc)
         raise SetorPajakConflict(f"Jurnal pembalik setor pajak gagal: {pesan}. Setoran tetap Diposting.") from exc
     if rev.get("id") and not rev.get("number"):

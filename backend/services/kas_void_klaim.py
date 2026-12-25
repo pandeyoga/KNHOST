@@ -21,10 +21,21 @@ G6-A putaran perbaikan 1 — satu urutan untuk dua pintu batal bayar (kontrabon 
 
 Keduanya melempar `KasTidakDibatalkan` (kalimat untuk pengguna) dan tidak meninggalkan perubahan pada kas: pembalik yang
 gagal memulihkan kas ke status sebelum klaim selama memang belum ada pembalik (juga untuk pembatalan terputus).
+
+P1-F — SATU PINTU: kas hanya menjadi `void` lewat modul ini (`scripts/guardrails/verify_kas_batal_satu_pintu.py`), karena
+syarat "belum dicocokkan dengan mutasi bank" harus ikut di tulisannya, bukan hanya diperiksa sebelumnya:
+
+    batal_kas(...)      kas satu dokumen; pembaliknya diterbitkan di sini (kas manual, kas kecil, opname, Pindah Dana,
+                        setor pajak, setoran BPJS/PPh, biaya kampanye, kas catat dari mutasi)
+    batalkan(...)       batal bayar tagihan dan kontrabon
+    void_dokumen(...)   dokumen yang menerbitkan pembaliknya sendiri lewat pintu tahan-gagal (kwitansi, keputusan selisih,
+                        titipan bank, biaya/bunga bank); beberapa langkah lebih dulu → `tahan` kasnya sejak awal
+
+Kas yang sedang dibatalkan (`voiding: true`) tidak bisa dicocokkan (`bank_recon_service._link`).
 """
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Callable, Dict, List, Optional
 
 from core_utils import new_id, now_iso
 from db import db
@@ -33,6 +44,11 @@ COLL = "cash_transactions"
 PENANDA = "void_klaim"
 STATUS_LAMA = "status_sebelum_void"
 DIKLAIM, SUDAH_VOID, TERCOCOK, TERPUTUS, BERUBAH = "diklaim", "sudah_void", "tercocok", "terputus", "berubah"
+#: Syarat tulisan: kas belum dicocokkan dengan mutasi bank (PK-21 — hanya pencocokan nyata yang menahan).
+BELUM_TERCOCOK: Dict[str, Any] = {"reconciled_amount": {"$not": {"$gt": 0}}}
+PESAN_TERCOCOK = ("Kas {nomor} sudah dicocokkan dengan mutasi bank. Lepaskan dulu pencocokannya di Rekonsiliasi Bank, lalu "
+                  "batalkan lagi.")
+_BUANG_VOIDING = {"voiding": "", "voiding_niat": "", "voiding_dokumen": ""}
 #: Batas teknis pengulangan bila kas berubah di sela baca dan tulis (bukan aturan bisnis).
 _ULANG = 3
 
@@ -60,8 +76,7 @@ async def klaim(txn_id: str, token: str, *, alasan: str, oleh: str, _ke: int = 0
         return SUDAH_VOID
     lama = kini.get("status")
     res = await db[COLL].update_one(
-        {"id": txn_id, "status": lama if lama is not None else {"$exists": False},
-         "reconciled_amount": {"$not": {"$gt": 0}}},
+        {"id": txn_id, "status": lama if lama is not None else {"$exists": False}, **BELUM_TERCOCOK},
         {"$set": {"status": "void", PENANDA: token, STATUS_LAMA: lama or "posted", "void_reason": alasan,
                   "voided_by": oleh, "voided_at": now_iso(), "updated_at": now_iso()}})
     if res.modified_count:
@@ -89,14 +104,19 @@ async def selesai(txn_id: str, token: str, void_journal_entry_id: str) -> None:
 
 
 # ── G7-T (GJ-04) — batal kas satu dokumen (kas manual, pengeluaran kas kecil): kas tetap hidup sampai pembaliknya terbit ──
-async def batal_kas(txn_id: str, *, alasan: str, pelaku: Dict[str, Any], tgl: str, label: str = "",
-                    dokumen: str = "") -> Dict[str, Any]:
+async def batal_kas(txn_id: str, *, alasan: str, pelaku: Dict[str, Any], tgl: str, label: str = "", dokumen: str = "",
+                    pemilik: str = "", pembalik: Optional[Callable[[], Any]] = None,
+                    jenis_pembalik: str = "cash_transaction_void") -> Dict[str, Any]:
     """Klaim `voiding` → jurnal asal dipastikan → pembalik → `void`. → kas sesudah batal, atau {} bila kas sedang/sudah
-    dibatalkan. Gagal → klaim dilepas dan galatnya dilempar; kas tidak berubah.
+    dibatalkan. Gagal → klaim dilepas dan galatnya dilempar; kas tidak berubah. Kas yang sudah dicocokkan dengan mutasi
+    bank → `KasTidakDibatalkan` tanpa tulisan apa pun (P1-F — syaratnya ikut di klaim, jadi pencocokan yang datang
+    sesudah pemeriksaan pemanggil juga menahan).
 
     Proses mati di tengah meninggalkan `voiding: True` + niatnya (`voiding_niat`). Klaim yang lebih tua dari
     `niat.BASI_MENIT` diambil alih; pembaliknya satu kali saja (`gl_service._reverse_once_ex`). `dokumen` = jenis dokumen
-    pemilik yang punya jalan lanjut sendiri."""
+    pemilik yang punya jalan lanjut sendiri; `pemilik` = id dokumen itu (kuncinya sendiri sudah dipegang pemanggil, jadi
+    klaimnya yang tertinggal langsung diteruskan tanpa menunggu). `pembalik`/`jenis_pembalik` = pembalik selain
+    `post_cash_void`."""
     from pymongo import ReturnDocument
 
     from services import cash_ledger
@@ -104,21 +124,25 @@ async def batal_kas(txn_id: str, *, alasan: str, pelaku: Dict[str, Any], tgl: st
     from services.niat import batas_basi
     basi, token = batas_basi(), new_id("vk")
     niat = {"token": token, "alasan": alasan, "tgl": tgl, "label": label,
-            "pelaku": {k: pelaku.get(k) for k in ("id", "name", "role") if pelaku.get(k)}}
+            "pelaku": {k: pelaku.get(k) for k in ("id", "name", "role") if pelaku.get(k)},
+            **({"pemilik": pemilik} if pemilik else {})}
     kas = await db[COLL].find_one_and_update(
-        {"id": txn_id, "status": {"$ne": "void"}, "$or": [
-            {"voiding": {"$ne": True}}, {"voiding": True, "updated_at": {"$not": {"$gt": basi}}}]},
+        {"id": txn_id, "status": {"$ne": "void"}, **BELUM_TERCOCOK, "$or": [
+            {"voiding": {"$ne": True}}, {"voiding": True, "updated_at": {"$not": {"$gt": basi}}},
+            *([{"voiding_niat.pemilik": pemilik}] if pemilik else [])]},
         {"$set": {"voiding": True, "voiding_niat": niat, "voiding_dokumen": dokumen, "updated_at": now_iso()}},
         projection={"_id": 0})
     if not kas:
+        await _tolak_tercocok(txn_id)
         return {}
-    buang = {"voiding": "", "voiding_niat": "", "voiding_dokumen": ""}
+    buang = _BUANG_VOIDING
     oleh = pelaku.get("name") or "system"
     try:
         await cash_ledger.ensure_posted(txn_id)   # kas lama / jurnal yang gagal: terbit dulu supaya pembaliknya berpasangan
         res = await gl.post_durable(
-            COLL, txn_id, lambda: gl.post_cash_void(txn_id, label=label or kas.get("number", ""), created_by=oleh, date=tgl),
-            source_type="cash_transaction_void", source_id=txn_id, field="void_gl_status", raise_on_fail=True)
+            COLL, txn_id, pembalik or (lambda: gl.post_cash_void(txn_id, label=label or kas.get("number", ""),
+                                                                 created_by=oleh, date=tgl)),
+            source_type=jenis_pembalik, source_id=txn_id, field="void_gl_status", raise_on_fail=True)
     except Exception:
         await db[COLL].update_one({"id": txn_id, "voiding_niat.token": token}, {"$unset": buang})
         raise
@@ -127,6 +151,61 @@ async def batal_kas(txn_id: str, *, alasan: str, pelaku: Dict[str, Any], tgl: st
                                   "void_reason": alasan, "voided_by": oleh, "voided_at": now_iso(),
                                   "updated_at": now_iso()}, "$unset": buang},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER) or {}
+
+
+async def _tolak_tercocok(txn_id: str, kecuali_baris: str = "") -> None:
+    kas = await db[COLL].find_one({"id": txn_id}, {"_id": 0, "number": 1, "status": 1, "reconciled_amount": 1,
+                                                   "matched_line_ids": 1, "matched_line_id": 1}) or {}
+    baris = list(kas.get("matched_line_ids") or []) or [kas.get("matched_line_id") or ""]
+    if kas.get("status") != "void" and float(kas.get("reconciled_amount") or 0) > 0 and baris != [kecuali_baris or None]:
+        raise KasTidakDibatalkan(PESAN_TERCOCOK.format(nomor=kas.get("number") or ""))
+
+
+# ── P1-F — kas dokumen yang pembaliknya diterbitkan dokumen itu sendiri ──────────────────────────────────────────────
+async def tahan(txn_ids: List[str], *, pemilik: str, dokumen: str) -> List[str]:
+    """Kas milik satu dokumen ditahan (`voiding`) SEBELUM efek pertama pembatalan dokumennya, supaya tidak dicocokkan
+    dengan mutasi bank di tengah pembatalan. Salah satu sudah tercocok → semua yang baru ditahan dilepas,
+    `KasTidakDibatalkan`, tidak ada yang berubah. Aman diulang oleh `pemilik` yang sama. → kas yang ditahan."""
+    ditahan: List[str] = []
+    for tid in [t for t in dict.fromkeys(txn_ids) if t]:
+        niat = {"token": new_id("vk"), "pemilik": pemilik, "alasan": "", "tgl": "", "label": "", "pelaku": {}}
+        res = await db[COLL].update_one(
+            {"id": tid, "status": {"$ne": "void"}, **BELUM_TERCOCOK,
+             "$or": [{"voiding": {"$ne": True}}, {"voiding_niat.pemilik": pemilik}]},
+            {"$set": {"voiding": True, "voiding_niat": niat, "voiding_dokumen": dokumen, "updated_at": now_iso()}})
+        if res.matched_count:
+            ditahan.append(tid)
+            continue
+        kas = await db[COLL].find_one({"id": tid}, {"_id": 0, "status": 1, "number": 1}) or {}
+        if not kas or kas.get("status") == "void":
+            continue   # sudah batal: tidak ada yang ditahan
+        await lepas(ditahan, pemilik=pemilik)
+        await _tolak_tercocok(tid)
+        raise KasTidakDibatalkan(f"Kas {kas.get('number') or ''} sedang dibatalkan proses lain. Muat ulang lalu coba lagi.")
+    return ditahan
+
+
+async def lepas(txn_ids: List[str], *, pemilik: str) -> None:
+    """Pembatalan dokumennya tidak jadi → kas yang ditahan `pemilik` bisa dicocokkan lagi."""
+    await db[COLL].update_many({"id": {"$in": list(txn_ids)}, "status": {"$ne": "void"}, "voiding_niat.pemilik": pemilik},
+                               {"$unset": _BUANG_VOIDING, "$set": {"updated_at": now_iso()}})
+
+
+async def void_dokumen(txn_id: str, *, alasan: str, oleh: str, milik_baris: str = "") -> str:
+    """Kas menjadi `void` dalam satu tulisan bersyarat: belum void dan belum dicocokkan dengan mutasi bank. Pembalik
+    jurnalnya diterbitkan pemanggil lewat pintu tahan-gagal. `milik_baris` = kas yang lahir dari baris mutasi itu sendiri
+    (titipan bank, biaya bank) dan hanya tertaut ke baris itu. → `DIKLAIM` | `SUDAH_VOID`; tercocok →
+    `KasTidakDibatalkan` tanpa tulisan."""
+    bebas: Dict[str, Any] = {"$or": [
+        BELUM_TERCOCOK, {"matched_line_ids": [milik_baris]},
+        {"matched_line_ids": {"$in": [None, []]}, "matched_line_id": milik_baris}]} if milik_baris else BELUM_TERCOCOK
+    res = await db[COLL].update_one({"id": txn_id, "status": {"$ne": "void"}, **bebas}, {
+        "$set": {"status": "void", "void_reason": alasan, "voided_by": oleh, "voided_at": now_iso(), "updated_at": now_iso()},
+        "$unset": _BUANG_VOIDING})
+    if res.modified_count:
+        return DIKLAIM
+    await _tolak_tercocok(txn_id, milik_baris)
+    return SUDAH_VOID
 
 
 async def lanjutkan_batal(kas: Dict[str, Any], actor: Dict[str, Any]) -> None:
