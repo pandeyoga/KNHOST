@@ -1,12 +1,13 @@
 // ESignModal — tanda tangan elektronik: gambar TTD (canvas) → kirim OTP (simulasi)
 // → verifikasi → tersimpan + kode verifikasi publik + QR link.
-// Fase 3 · P4 (L-03) — overlay `fixed inset-0` buatan sendiri → `FormModal` baku: tombol tiap langkah (Batal/Kirim
-// OTP · Kembali/Verifikasi · Selesai) pindah ke kaki yang menempel; Esc & klik latar lewat perilaku baku; layar
-// penuh di HP. Isian, kanvas TTD & alur OTP tidak berubah.
+// Memakai `FormModal` baku; tombol tiap langkah (Batal/Kirim OTP, Kembali/Verifikasi, Selesai) ada di kakinya.
 import { useCallback, useEffect, useRef, useState } from "react";
 import axios, { API } from "../../services/apiClient";
+import Button from "../../components/Button";
 import FormModal from "../../components/FormModal";
-import { PenLine, Eraser, ShieldCheck, Loader2, KeyRound, CheckCircle2, ExternalLink, Copy } from "lucide-react";
+import { apiErrorText } from "../../utils/apiError";
+import { formatDateTime } from "../../utils/formatters";
+import { PenLine, CheckCircle2, ExternalLink } from "lucide-react";
 
 function SignaturePad({ onChange }) {
   const canvasRef = useRef(null);
@@ -57,8 +58,8 @@ function SignaturePad({ onChange }) {
   return (
     <div className="grid gap-1">
       <div className="flex items-center justify-between">
-        <span className="text-fs-12 font-semibold text-kn-text-2">Bubuhkan Tanda Tangan</span>
-        <button type="button" onClick={clear} className="flex items-center gap-1 text-fs-12 text-kn-text-2 hover:text-kn-danger-text" data-testid="esign-clear"><Eraser size={12} /> Bersihkan</button>
+        <span className="field-label !mb-0">Tanda tangan</span>
+        <Button jenis="teks" kecil onClick={clear} testId="esign-clear">Bersihkan</Button>
       </div>
       <canvas
         ref={canvasRef} width={460} height={170}
@@ -66,7 +67,7 @@ function SignaturePad({ onChange }) {
         className="w-full touch-none rounded-lg border border-dashed border-kn-field-border bg-kn-neutral-soft cursor-crosshair"
         data-testid="esign-canvas"
       />
-      <p className="text-fs-12 text-kn-text-2">Gambar tanda tangan menggunakan mouse / sentuhan.</p>
+      <p className="text-fs-12 text-kn-text-2">Gambar tanda tangan di kotak ini dengan tetikus atau jari.</p>
     </div>
   );
 }
@@ -105,7 +106,7 @@ export default function ESignModal({ open, onClose, doc, currentUser, onSigned }
       setReqInfo(r.data);
       if (r.data.reveal_code) setOtp(r.data.reveal_code); // auto-isi di mode simulasi
       setStep("otp");
-    } catch (e) { setErr(e.response?.data?.detail || "Gagal mengirim OTP."); }
+    } catch (e) { setErr(apiErrorText(e, "Gagal mengirim OTP.")); }
     finally { setBusy(false); }
   }, [signerName, signerRole, signerContact, signature, doc]);
 
@@ -119,7 +120,7 @@ export default function ESignModal({ open, onClose, doc, currentUser, onSigned }
       });
       setResult(r.data); setStep("done");
       onSigned && onSigned();
-    } catch (e) { setErr(e.response?.data?.detail || "Verifikasi gagal."); }
+    } catch (e) { setErr(apiErrorText(e, "Verifikasi gagal.")); }
     finally { setBusy(false); }
   }, [otp, reqInfo, signature, onSigned]);
 
@@ -133,52 +134,43 @@ export default function ESignModal({ open, onClose, doc, currentUser, onSigned }
   if (!open) return null;
 
   const footer = (
-    <div className="flex items-center justify-end gap-2">
+    <div className="kn-modal-actions">
       {step === "form" && (
         <>
-          {/* G5-50 — kaki baku: Batal + aksi (dulu hanya satu tombol lebar tanpa jalan keluar selain ×). */}
-          <button type="button" className="secondary-button" onClick={onClose} disabled={busy} data-testid="esign-cancel">Batal</button>
-          <button type="button" className="primary-button" onClick={sendOtp} disabled={busy} data-testid="esign-send-otp">
-            {busy ? <Loader2 size={15} className="animate-spin" /> : <KeyRound size={15} />} Kirim OTP
-          </button>
+          <Button onClick={onClose} disabled={busy} testId="esign-cancel">Batal</Button>
+          <Button jenis="utama" onClick={sendOtp} sibuk={busy} disabled={busy} testId="esign-send-otp">Kirim OTP</Button>
         </>
       )}
       {step === "otp" && (
         <>
-          <button type="button" className="secondary-button" onClick={() => setStep("form")} disabled={busy}>Kembali</button>
-          <button type="button" className="primary-button" onClick={doVerify} disabled={busy} data-testid="esign-verify">
-            {busy ? <Loader2 size={15} className="animate-spin" /> : <ShieldCheck size={15} />} Verifikasi & Tandatangani
-          </button>
+          <Button onClick={() => setStep("form")} disabled={busy}>Kembali</Button>
+          <Button jenis="utama" onClick={doVerify} sibuk={busy} disabled={busy} testId="esign-verify">Verifikasi dan tandatangani</Button>
         </>
       )}
-      {step === "done" && result && (
-        <button type="button" className="primary-button" onClick={onClose} data-testid="esign-done">Selesai</button>
-      )}
+      {step === "done" && result && <Button jenis="utama" onClick={onClose} testId="esign-done">Selesai</Button>}
     </div>
   );
 
   return (
-    <FormModal open onClose={onClose} icon={PenLine} testId="esign-modal" busy={busy}
-      title="Tanda Tangan Elektronik" subtitle={`${doc?.label || ""} · ${doc?.number || doc?.source_id || ""}`}
+    <FormModal open onClose={onClose} icon={PenLine} testId="esign-modal" busy={busy} error={err}
+      title="Tanda tangan elektronik" subtitle={[doc?.label, doc?.number].filter(Boolean).join(" ")}
       footer={footer}>
       <div>
-        {err && <div className="notice-bar danger mb-3 !py-1.5"><span className="text-fs-12">{err}</span></div>}
-
         {step === "form" && (
           <div className="grid gap-3">
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <div className="grid gap-1">
-                <label className="text-fs-12 font-semibold text-kn-text-2">Nama Penandatangan</label>
-                <input className="form-input" value={signerName} onChange={(e) => setSignerName(e.target.value)} data-testid="esign-signer-name" />
+              <div>
+                <label className="field-label">Nama penandatangan</label>
+                <input className="field w-full" value={signerName} onChange={(e) => setSignerName(e.target.value)} data-testid="esign-signer-name" />
               </div>
-              <div className="grid gap-1">
-                <label className="text-fs-12 font-semibold text-kn-text-2">Jabatan / Peran</label>
-                <input className="form-input" value={signerRole} onChange={(e) => setSignerRole(e.target.value)} placeholder="mis. Manager" data-testid="esign-signer-role" />
+              <div>
+                <label className="field-label">Jabatan</label>
+                <input className="field w-full" value={signerRole} onChange={(e) => setSignerRole(e.target.value)} placeholder="Contoh: Manajer" data-testid="esign-signer-role" />
               </div>
             </div>
-            <div className="grid gap-1">
-              <label className="text-fs-12 font-semibold text-kn-text-2">Kontak (opsional)</label>
-              <input className="form-input" value={signerContact} onChange={(e) => setSignerContact(e.target.value)} placeholder="No. HP / email penandatangan" data-testid="esign-signer-contact" />
+            <div>
+              <label className="field-label">Kontak (opsional)</label>
+              <input className="field w-full" value={signerContact} onChange={(e) => setSignerContact(e.target.value)} placeholder="Nomor HP atau email" data-testid="esign-signer-contact" />
             </div>
             <SignaturePad onChange={setSignature} />
           </div>
@@ -192,9 +184,9 @@ export default function ESignModal({ open, onClose, doc, currentUser, onSigned }
                 <span className="ml-1 font-semibold"> Kode simulasi: <b data-testid="esign-otp-hint">{reqInfo.reveal_code}</b></span>
               )}
             </div>
-            <div className="grid gap-1">
-              <label className="text-fs-12 font-semibold text-kn-text-2">Kode OTP</label>
-              <input className="form-input text-center text-fs-20 font-mono tracking-[0.4em]" maxLength={6}
+            <div>
+              <label className="field-label">Kode OTP</label>
+              <input className="field w-full text-center text-fs-20 tracking-[0.4em]" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
                 value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} data-testid="esign-otp-input" />
             </div>
           </div>
@@ -204,15 +196,15 @@ export default function ESignModal({ open, onClose, doc, currentUser, onSigned }
           <div className="grid gap-3 text-center">
             <div className="flex flex-col items-center gap-1 pt-1">
               <CheckCircle2 size={44} className="text-kn-success-text" />
-              <h4 className="text-fs-16 font-bold">Dokumen Ditandatangani</h4>
-              <p className="text-fs-12 text-kn-text-2">Oleh {result.signer_name} · {String(result.signed_at).slice(0, 19).replace("T", " ")}</p>
+              <h4 className="text-fs-16 font-bold">Dokumen sudah ditandatangani</h4>
+              <p className="text-fs-12 text-kn-text-2">Oleh {result.signer_name}, {formatDateTime(result.signed_at)}</p>
             </div>
             <div className="rounded-lg border border-kn-divider bg-kn-neutral-soft px-3 py-2 text-left">
-              <p className="text-fs-12 text-kn-text-2">Kode Verifikasi</p>
-              <p className="text-fs-20 font-bold font-mono text-kn-action" data-testid="esign-result-code">{result.verification_code}</p>
+              <p className="text-fs-12 text-kn-text-2">Kode verifikasi</p>
+              <p className="text-fs-20 font-bold tracking-wide" data-testid="esign-result-code">{result.verification_code}</p>
               <div className="mt-1 flex items-center gap-2">
-                <a href={result.verify_url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-fs-12 text-kn-action hover:underline" data-testid="esign-verify-link"><ExternalLink size={12} /> Buka halaman verifikasi</a>
-                <button type="button" onClick={copyLink} className="flex items-center gap-1 text-fs-12 text-kn-text-2 hover:text-kn-action"><Copy size={12} /> {copied ? "Tersalin" : "Salin tautan"}</button>
+                <a href={result.verify_url} target="_blank" rel="noreferrer" className="link-button inline-flex items-center gap-1" data-testid="esign-verify-link"><ExternalLink size={12} /> Buka halaman verifikasi</a>
+                <Button jenis="teks" kecil onClick={copyLink}>{copied ? "Tersalin" : "Salin tautan"}</Button>
               </div>
             </div>
           </div>

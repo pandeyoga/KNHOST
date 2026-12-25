@@ -7,23 +7,25 @@
 // "Semua PT" atau PT terpilih — lapisan PT hanya untuk naskah, tempat & tanggal, tanda tangan, tanda air.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios, { API } from "../../services/apiClient";
+import Button from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
+import ErrorNotice from "../../components/ErrorNotice";
 import KNSelect from "../../components/KNSelect";
+import { Kotak } from "../../components/Kotak";
+import OkNotice from "../../components/OkNotice";
 import PdfEditorTabs from "./PdfEditorTabs";
 import { DEFAULT_CODE } from "./pdfConstants";
 import { askConfirm, askReason } from "../../services/confirmService";
 import { can } from "../../config/roles";
 import { useAppNav } from "../../context/AppNavContext";
 import { renderErrorText } from "../documents/docTypesAccess";
-import {
-  FileText, Download, Save, RotateCcw, Loader2, RefreshCw, FileWarning, Layers,
-} from "lucide-react";
+import { Download, RefreshCw } from "lucide-react";
 import { formatDateTime } from "../../utils/formatters";
 
 export default function PdfTemplateDesigner({ currentUser, selectedEntity, entities = [] }) {
   const [docTypes, setDocTypes] = useState([]);       // dari /pdf/templates (berlapis: __default__ + jenis)
   const [docType, setDocType] = useState(DEFAULT_CODE);
   const [config, setConfig] = useState(null);
-  const [defaults, setDefaults] = useState(null);
   const [meta, setMeta] = useState(null);             // {customized, version, updated_at, updated_by, override_keys}
   const [defaultEffective, setDefaultEffective] = useState(null);
   const [placeholders, setPlaceholders] = useState([]);
@@ -59,7 +61,7 @@ export default function PdfTemplateDesigner({ currentUser, selectedEntity, entit
 
   const docTypeOptions = useMemo(
     () => docTypes.map((d) => ({ value: d.doc_type,
-      label: `${d.label}${d.customized ? " · disetel" : ""}`,
+      label: `${d.label}${d.customized ? " (disetel)" : ""}`,
       group: d.doc_type === DEFAULT_CODE ? "Bawaan" : (d.module || "Lainnya") })), [docTypes]);
   const entityOptions = useMemo(
     () => entities.map((e) => ({ value: e.id, label: e.legal_name || e.short_name || e.id })), [entities]);
@@ -96,7 +98,6 @@ export default function PdfTemplateDesigner({ currentUser, selectedEntity, entit
   const applyTemplate = useCallback((d) => {
     setConfig(d.config); setMeta(d.meta || null);
     setGroupConfig(d.group_config || null); setPtLayerKeys(d.pt_layer_keys || []);
-    if (d.defaults) setDefaults(d.defaults);
     if (d.default_effective) setDefaultEffective(d.default_effective);
     if (d.placeholders) setPlaceholders(d.placeholders);
     if (d.key_labels) setKeyLabels(d.key_labels);
@@ -280,70 +281,60 @@ export default function PdfTemplateDesigner({ currentUser, selectedEntity, entit
   return (
     <div className="grid gap-4" data-testid="pdf-template-designer">
       {/* Toolbar */}
-      <section className="section-card">
-        <div className="section-body flex flex-wrap items-end gap-3">
+      <Kotak kelasIsi="space-y-2">
+        <div className="flex flex-wrap items-end gap-3">
           <div className="grid gap-1">
-            <label className="kicker flex items-center gap-1"><FileText size={12} /> Jenis Dokumen</label>
+            <label className="field-label">Jenis dokumen</label>
             <KNSelect value={docType} onValueChange={setDocType} options={docTypeOptions}
-              className="field !w-[240px]" searchable placeholder="Pilih dokumen…" data-testid="pdf-doctype-select" />
+              className="field !w-[240px] max-sm:!w-full" searchable placeholder="Pilih dokumen…" data-testid="pdf-doctype-select" />
           </div>
           <div className="grid gap-1">
-            <label className="kicker">PT</label>
+            <label className="field-label">PT</label>
             <KNSelect value={entityId} onValueChange={setEntityId} options={entityOptions}
               className="field !w-[220px]" placeholder="Pilih PT…" data-testid="pdf-entity-select" />
           </div>
           <div className="grid gap-1">
-            <label className="kicker">Berlaku untuk</label>
+            <label className="field-label">Berlaku untuk</label>
             <KNSelect value={scope} onValueChange={setScope} options={scopeOptions}
               className="field !w-[220px]" data-testid="pdf-scope-select" />
           </div>
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <button className="btn-secondary flex items-center gap-1.5" onClick={resetDefaults} data-testid="pdf-reset-default" disabled={!meta?.customized}
-              title={meta?.customized ? (ptScope ? "Buang aturan khusus PT ini" : "Buang setelan & kembali ke bawaan") : "Belum ada setelan khusus"}>
-              <RotateCcw size={14} /> {ptScope ? "Kembali ke aturan semua PT" : isDefault ? "Setelan Pabrik" : "Ikuti Bawaan"}
-            </button>
-
-            <button className="btn-secondary flex items-center gap-1.5" onClick={downloadPdf}
-              disabled={downloading || !hasSample} data-testid="pdf-download">
-              {downloading ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} Unduh PDF
-            </button>
+            <Button onClick={resetDefaults} testId="pdf-reset-default" disabled={!meta?.customized}
+              title={meta?.customized ? (ptScope ? "Buang aturan khusus PT ini" : "Buang setelan dan kembali ke bawaan") : "Belum ada setelan khusus"}>
+              {ptScope ? "Kembali ke aturan semua PT" : isDefault ? "Setelan pabrik" : "Ikuti bawaan"}
+            </Button>
+            <Button icon={Download} sibuk={downloading} onClick={downloadPdf} disabled={downloading || !hasSample} testId="pdf-download">Unduh PDF</Button>
             {/* UAT 24 Okt (audit UI tahap 2, G5-53) — dua tombol simpan berbeda cakupan kini dijelaskan. */}
-            <button className="btn-primary flex items-center gap-1.5" onClick={saveTemplate}
-              title={ptScope ? `Menyimpan naskah, tempat, tanda tangan & tanda air khusus ${ptName} untuk jenis dokumen ini.` : "Menyimpan tata letak, tabel, field tambahan & tanda tangan untuk jenis dokumen ini. Logo & gambar kop disimpan di tab Kop Surat."}
-              disabled={savingTpl || !config} data-testid="pdf-save-template">
-              {savingTpl ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Simpan Template
-            </button>
+            <Button jenis="utama" onClick={saveTemplate} sibuk={savingTpl} disabled={savingTpl || !config} testId="pdf-save-template"
+              title={ptScope ? `Menyimpan naskah, tempat, tanda tangan, dan tanda air khusus ${ptName} untuk jenis dokumen ini.` : "Menyimpan tata letak, tabel, isian tambahan, dan tanda tangan untuk jenis dokumen ini. Logo dan gambar kop disimpan di tab Kop surat."}>
+              Simpan template
+            </Button>
           </div>
         </div>
         {/* Standar UI — tombol yang mati diberi alasan tertulis (bukan hanya tooltip). */}
         {(!meta?.customized || !hasSample) && (
-          <p className="px-4 pb-1 text-fs-12 text-kn-text-2" data-testid="pdf-toolbar-reasons">
-            {!meta?.customized && <span data-testid="pdf-reset-reason">{ptScope ? "Kembali ke aturan semua PT: belum ada aturan khusus PT ini." : `${isDefault ? "Setelan Pabrik" : "Ikuti Bawaan"}: belum ada setelan khusus.`}</span>}
-            {!meta?.customized && !hasSample && " · "}
+          <p className="text-fs-12 text-kn-text-2" data-testid="pdf-toolbar-reasons">
+            {!meta?.customized && <span data-testid="pdf-reset-reason">{ptScope ? "Kembali ke aturan semua PT: belum ada aturan khusus PT ini." : `${isDefault ? "Setelan pabrik" : "Ikuti bawaan"}: belum ada setelan khusus.`}</span>}
+            {!meta?.customized && !hasSample && " "}
             {!hasSample && <span data-testid="pdf-download-reason">Unduh PDF: belum ada dokumen contoh untuk PT ini.</span>}
           </p>
         )}
-        <p className="px-4 pb-1 text-fs-12 text-kn-text-2" data-testid="pdf-save-scope-hint">
-          <b>Simpan Template</b> = tata letak, tabel, field &amp; tanda tangan jenis dokumen ini · <b>Simpan Logo &amp; Gambar</b> (tab Kop Surat) = logo, gambar kop &amp; cap PT untuk semua dokumen. Nama, alamat, NPWP &amp; kontak diambil dari Profil PT.
+        <p className="text-fs-12 text-kn-text-2" data-testid="pdf-save-scope-hint">
+          “Simpan template” menyimpan tata letak, tabel, isian, dan tanda tangan jenis dokumen ini. “Simpan logo dan gambar” di tab Kop surat menyimpan logo, gambar kop, dan cap PT untuk semua dokumen. Nama, alamat, NPWP, dan kontak diambil dari Profil PT.
         </p>
-        <div className="px-4 pb-3 flex flex-wrap items-center gap-2 text-fs-12" data-testid="pdf-layer-info">
-          <Layers size={13} className="text-kn-action" />
+        <div className="flex flex-wrap items-center justify-between gap-2 text-fs-12 text-kn-text-2" data-testid="pdf-layer-info">
           {ptScope ? (
-            <span className="text-kn-text" data-testid="pdf-layer-info-pt">Aturan khusus <b>{ptName}</b>: hanya naskah, tempat &amp; tanggal, tanda tangan, dan tanda air. Bagian lain diatur untuk semua PT{overrideText ? <> · khusus PT ini: {overrideText}</> : " · saat ini mengikuti aturan semua PT"}.</span>
+            <span data-testid="pdf-layer-info-pt">Aturan khusus {ptName}: hanya naskah, tempat dan tanggal, tanda tangan, dan tanda air. Bagian lain diatur untuk semua PT. {overrideText ? <>Yang khusus PT ini: {overrideText}.</> : "Saat ini mengikuti aturan semua PT."}</span>
           ) : isDefault ? (
-            <span className="text-kn-neutral">Gaya & kop di sini dipakai <b>SEMUA</b> dokumen. Pilih jenis dokumen untuk menimpanya (mis. kolom tanda tangan Surat Jalan berbeda dari Faktur).</span>
+            <span>Gaya dan kop di sini dipakai semua dokumen. Pilih jenis dokumen untuk mengaturnya sendiri, contohnya kolom tanda tangan surat jalan yang berbeda dari faktur.</span>
           ) : (
-            <span className="text-kn-neutral">Hanya <b>perbedaan</b> dari bawaan yang disimpan untuk jenis ini{overrideText ? <>: {overrideText}</> : " — saat ini mengikuti bawaan sepenuhnya"}.</span>
+            <span>Yang disimpan untuk jenis ini hanya perbedaannya dari bawaan. {overrideText ? <>Yang berbeda: {overrideText}.</> : "Saat ini mengikuti bawaan sepenuhnya."}</span>
           )}
-          {meta?.customized && <span className="ml-auto rounded-full bg-kn-action-soft px-2 py-0.5 text-fs-12 font-semibold text-kn-action" data-testid="pdf-meta-version">v{meta.version} · {formatDateTime(meta.updated_at)} · {meta.updated_by}</span>}
+          {meta?.customized && <span data-testid="pdf-meta-version">Versi {meta.version}, {formatDateTime(meta.updated_at)}, {meta.updated_by}</span>}
         </div>
-        {(msg || err) && (
-          <div className="px-4 pb-3">
-            {msg && <div className="notice-bar success !py-1.5" data-testid="pdf-msg"><span className="text-fs-12">{msg}</span></div>}
-            {err && <div className="notice-bar danger !py-1.5" data-testid="pdf-err"><span className="text-fs-12">{err}</span></div>}
-          </div>
-        )}
-      </section>
+        <OkNotice message={msg} onDismiss={() => setMsg("")} testId="pdf-msg" />
+        <ErrorNotice message={err} onDismiss={() => setErr("")} testId="pdf-err" />
+      </Kotak>
 
       {/* Editor + Preview */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,440px)_minmax(0,1fr)] items-start">
@@ -362,31 +353,18 @@ export default function PdfTemplateDesigner({ currentUser, selectedEntity, entit
             onOpenProfile={canOpenProfile ? openProfile : null}
           />
         ) : (
-          <section className="section-card"><div className="section-body text-fs-12 text-kn-text-2 py-6">Memuat konfigurasi…</div></section>
+          <EmptyState kind="loading" what="tata letak" />
         )}
 
         {/* Preview pane */}
-        <section className="section-card" data-testid="pdf-preview-pane">
-          <div className="section-head flex items-center justify-between">
-            <h2 className="text-fs-13 font-bold flex items-center gap-2">
-              Pratinjau{isDefault && <span className="text-fs-12 font-normal text-kn-text-2">(contoh: {docTypes.find((d) => d.doc_type === previewDocType)?.label || previewDocType})</span>}
-              {sample?.number && <span className="rounded-full bg-kn-action-soft px-2 py-0.5 text-fs-12 font-semibold text-kn-action">{sample.number}</span>}
-              {previewLoading && <Loader2 size={13} className="animate-spin text-kn-action" />}
-            </h2>
-            <button className="btn-secondary flex items-center gap-1.5 !py-1" onClick={() => setPreviewNonce((n) => n + 1)}
-              disabled={!hasSample} data-testid="pdf-preview-refresh">
-              <RefreshCw size={13} /> Segarkan
-            </button>
-          </div>
-          <div className="section-body">
+        <Kotak testId="pdf-preview-pane" judul={(
+          <>Pratinjau{sample?.number ? ` ${sample.number}` : ""}{isDefault && <span className="font-normal text-kn-text-2"> (contoh: {docTypes.find((d) => d.doc_type === previewDocType)?.label || previewDocType})</span>}</>
+        )}
+          kanan={<Button kecil icon={RefreshCw} sibuk={previewLoading} onClick={() => setPreviewNonce((n) => n + 1)} disabled={!hasSample} testId="pdf-preview-refresh">Segarkan</Button>}>
             {!hasSample ? (
-              <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-kn-divider bg-kn-neutral-soft py-16 text-center">
-                <FileWarning size={26} className="text-kn-text-2" />
-                <p className="text-fs-13 font-semibold text-kn-text-2">Belum ada data {sample?.label || "dokumen"} untuk entitas ini</p>
-                <p className="text-fs-12 text-kn-text-2 max-w-[320px]">Buat dokumen dulu, atau pilih entitas/jenis dokumen lain untuk melihat pratinjau.</p>
-              </div>
+              <EmptyState kind="empty" title={`Belum ada ${sample?.label || "dokumen"} untuk PT ini`} text="Buat dokumennya dulu, atau pilih PT atau jenis dokumen lain untuk melihat pratinjau." />
             ) : previewError ? (
-              <div className="notice-bar danger" data-testid="pdf-preview-error"><span className="text-fs-12">{previewError}</span></div>
+              <ErrorNotice message={previewError} testId="pdf-preview-error" />
             ) : (
               <iframe
                 title="Pratinjau PDF"
@@ -397,8 +375,7 @@ export default function PdfTemplateDesigner({ currentUser, selectedEntity, entit
                 style={{ height: "78vh" }}
               />
             )}
-          </div>
-        </section>
+        </Kotak>
       </div>
     </div>
   );

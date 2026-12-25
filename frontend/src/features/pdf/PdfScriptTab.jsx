@@ -2,7 +2,6 @@
 // Pola sipro `ScriptForm`: chip placeholder (klik = sisip), peringatan token asing HIDUP saat mengetik.
 // KP-T6 — `mark(kunci)` = tanda "khusus PT ini" (lapisan PT); token berketerangan (`note`, mis. {{rekening_bank}}) dijelaskan.
 import { useMemo, useRef } from "react";
-import { AlertTriangle, CheckCircle2, Info } from "lucide-react";
 
 const TOKEN_RE = /{{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*}}/g;
 
@@ -28,22 +27,22 @@ function ScriptField({ label, hint, value, onChange, placeholders, testId, mark 
   };
   return (
     <div className="grid gap-1.5">
-      <label className="text-fs-12 font-semibold text-kn-text-2">{label}{mark}</label>
-      <textarea ref={ref} data-testid={testId} className={`form-input min-h-[96px] leading-relaxed ${unknown.length ? "!border-kn-warning-text" : ""}`}
+      <label className="field-label !mb-0">{label}{mark}</label>
+      <textarea ref={ref} data-testid={testId} className={`textarea w-full min-h-[96px] leading-relaxed ${unknown.length ? "!border-kn-warning-text" : ""}`}
         value={value || ""} onChange={(e) => onChange(e.target.value)} placeholder={hint} />
       <div className="flex flex-wrap gap-1">
         {(placeholders || []).map((p) => (
           <button key={p.token} type="button" data-testid={`${testId}-chip-${p.token}`} title={p.label}
-            className="rounded-full bg-kn-action-soft px-2 py-0.5 font-mono text-fs-12 text-kn-action hover:bg-kn-action-soft"
+            className="rounded-full bg-kn-action-soft px-2 py-0.5 text-fs-12 text-kn-action max-sm:min-h-touch max-sm:px-3"
             onClick={() => insert(p.token)}>{`{{${p.token}}}`}</button>
         ))}
       </div>
       {unknown.length > 0 ? (
-        <p data-testid={`${testId}-unknown`} className="flex items-center gap-1 text-fs-12 font-semibold text-kn-warning-text">
-          <AlertTriangle size={12} /> Placeholder tidak dikenal: {unknown.map((t) => `{{${t}}}`).join(", ")} — tidak akan terisi & ditolak saat simpan.
+        <p data-testid={`${testId}-unknown`} className="text-fs-12 font-semibold text-kn-warning-text">
+          Kode isian tidak dikenal: {unknown.map((t) => `{{${t}}}`).join(", ")}. Kode ini tidak akan terisi dan ditolak saat disimpan.
         </p>
       ) : value ? (
-        <p className="flex items-center gap-1 text-fs-12 text-kn-success-text"><CheckCircle2 size={12} /> Semua placeholder dikenal.</p>
+        <p className="text-fs-12 text-kn-success-text">Semua kode isian dikenal.</p>
       ) : null}
     </div>
   );
@@ -53,21 +52,18 @@ export default function PdfScriptTab({ config, patch, placeholders, mark = () =>
   const notes = (placeholders || []).filter((p) => p.note);
   return (
     <div className="grid gap-3">
-      <div className="flex items-start gap-2 rounded-lg bg-kn-action-soft px-3 py-2 text-fs-12 text-kn-action">
-        <Info size={14} className="mt-0.5 shrink-0" />
-        <span>Naskah tercetak pada dokumen NYATA. Klik chip untuk menyisipkan nilai dari dokumen (nomor, pihak, total…). Placeholder asing ditolak — dokumen resmi tidak boleh terbit dengan <code>{"{{apa_saja}}"}</code> mentah.</span>
-      </div>
+      <p className="text-fs-12 text-kn-text-2">Naskah ini tercetak di dokumen sungguhan. Tekan kode di bawah kotak untuk menyisipkan nilai dari dokumen, misalnya nomor, pihak, atau total.</p>
       <ScriptField label="Teks pembuka" testId="pdf-intro-text" value={config.intro_text} onChange={(v) => patch("intro_text", v)}
         placeholders={placeholders} mark={mark("intro_text")}
-        hint="mis. Kepada Yth. {{pihak}}, bersama ini kami sampaikan {{judul}} No. {{nomor}} tertanggal {{tanggal}}." />
+        hint="Contoh: Kepada Yth. {{pihak}}, bersama ini kami sampaikan {{judul}} No. {{nomor}} tertanggal {{tanggal}}." />
       <ScriptField label="Teks penutup" testId="pdf-closing-note" value={config.closing_note} onChange={(v) => patch("closing_note", v)}
         placeholders={placeholders} mark={mark("closing_note")}
-        hint="mis. Pembayaran ke {{rekening_bank}} a.n. {{perusahaan}}. Terima kasih atas kepercayaan Anda." />
+        hint="Contoh: Pembayaran ke {{rekening_bank}} a.n. {{perusahaan}}. Terima kasih atas kepercayaan Anda." />
       {notes.length > 0 && (
         <ul className="grid gap-1 rounded-lg border border-kn-divider px-3 py-2 text-fs-12 text-kn-text-2" data-testid="pdf-token-notes">
           {notes.map((p) => (
             <li key={p.token} data-testid={`pdf-token-note-${p.token}`}>
-              <code className="text-kn-action">{`{{${p.token}}}`}</code> — {p.note}
+              <code className="text-kn-action">{`{{${p.token}}}`}</code>: {p.note}
             </li>
           ))}
         </ul>
