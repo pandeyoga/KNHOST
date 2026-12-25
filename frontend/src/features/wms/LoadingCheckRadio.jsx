@@ -11,6 +11,7 @@
  * punya alasan sah di ERP → dihitung roll asing (hasil TIDAK BERSIH). Rinciannya (+ galat ERP) lewat `rjOpen` / `onRjToggle`.
  */
 import { useState } from "react";
+import Button from "../../components/Button";
 import { formatDateTime } from "../../utils/formatters";
 import { PRESET_LABEL, EXCLUDE_REASON } from "../rfid/handheldRadioProfile";
 
@@ -41,8 +42,7 @@ function Rincian({ id, judul, items, terbuka, toggle, warna }) {
     <div data-testid={id}>
       <p className={`flex items-center justify-between gap-2 font-semibold ${warna}`}>
         <span>{judul}</span>
-        <button type="button" data-testid={`${id}-toggle`} aria-expanded={terbuka} onClick={toggle}
-          className="link-button">{terbuka ? "Sembunyikan" : "Lihat rincian"}</button>
+        <Button jenis="teks" kecil testId={`${id}-toggle`} aria-expanded={terbuka} onClick={toggle}>{terbuka ? "Sembunyikan" : "Lihat rincian"}</Button>
       </p>
       {terbuka && (
         <ul data-testid={`${id}-list`} className="divide-y divide-kn-divider">
@@ -50,7 +50,7 @@ function Rincian({ id, judul, items, terbuka, toggle, warna }) {
             <li key={`${x.epc}-${i}`} data-testid={`${id}-${i}`} className="flex flex-wrap items-center gap-x-1.5 py-0.5">
               <span className="font-mono font-semibold">{x.roll_no || x.epc}</span>
               <span>· {EXCLUDE_REASON[x.reason] || x.reason || "—"}{x.note ? ` (${x.note})` : ""}</span>
-              {x.error && <span className="text-kn-danger-text">· Ditolak ERP: {x.error}</span>}
+              {x.error && <span className="text-kn-danger-text">· Tidak diterima: {x.error}</span>}
               <span className="text-kn-text-2">· {x.by || "—"}{x.device_name ? ` · ${x.device_name}` : ""}</span>
               <span className="ml-auto text-kn-text-2">{x.at ? formatDateTime(x.at) : ""}</span>
             </li>
@@ -71,7 +71,7 @@ export default function LoadingCheckRadio({ data, open, onToggle, rjOpen, onRjTo
   if (!ranges.length && !excluded.length && !nearbyCount && !rejected.length) return null;
   const last = ranges[ranges.length - 1];
   return (
-    <div data-testid="lc-radio" className="space-y-1 rounded border border-kn-divider bg-white px-2 py-1.5 text-fs-12">
+    <div data-testid="lc-radio" className="grid gap-1 text-fs-13">
       {last && (
         <p data-testid="lc-radio-range" className="text-kn-neutral">
           Jangkauan terakhir: <b>{PRESET_LABEL[last.preset] || last.preset} · {last.power_dbm} dBm</b>
@@ -80,17 +80,17 @@ export default function LoadingCheckRadio({ data, open, onToggle, rjOpen, onRjTo
       )}
       {nearbyCount > 0 && (
         <p data-testid="lc-radio-nearby" className="text-kn-text-2">
-          {nearbyCount} roll di sekitar terbaca lemah — tidak dihitung asing, tidak memblokir.
+          {nearbyCount} roll di sekitar terbaca lemah. Tidak dihitung dan tidak menahan pengiriman.
         </p>
       )}
       {rejected.length > 0 && (
         <Rincian id="lc-radio-rejected" warna="text-kn-danger-text" items={rejected}
-          judul={`Pengecualian ditolak ERP (${rejected.length}) — alasannya tidak tercatat, dihitung roll asing`}
+          judul={`Pengecualian tidak diterima (${rejected.length}), dihitung roll asing karena alasannya tidak sah`}
           terbuka={rjOpen ?? sendiriRj} toggle={onRjToggle || (() => setSendiriRj((v) => !v))} />
       )}
       {excluded.length > 0 && (
         <Rincian id="lc-radio-excluded" warna="text-kn-warning-text" items={excluded}
-          judul={`Dikeluarkan operator (${excluded.length})`}
+          judul={`Dikeluarkan petugas (${excluded.length})`}
           terbuka={open ?? sendiri} toggle={onToggle || (() => setSendiri((v) => !v))} />
       )}
     </div>

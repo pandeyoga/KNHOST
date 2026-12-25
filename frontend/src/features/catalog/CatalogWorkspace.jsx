@@ -1,10 +1,16 @@
 import ProductColorTriad from "../../components/ProductColorTriad";
 import { cloneElement, isValidElement, useCallback, useEffect, useState } from "react";
-import { ArrowUpRight, ChevronLeft, ChevronRight, Images, Layers3, Link2, MoreHorizontal, Package, Pencil, Plus, Wrench } from "lucide-react";
+import { Images, Layers3, Link2, MoreHorizontal, Package, Pencil, Plus, Wrench } from "lucide-react";
 import { ListToolbar, PageHeader, SearchInput } from "../../components/ListPageParts";
 import { DetailHeader } from "../../components/DetailParts";
 import StatusBadge from "../../components/StatusBadge";
-import { ProductGallery } from "../../components/ProductGallery";
+import { mediaUrl, ProductGallery } from "../../components/ProductGallery";
+import { onImageError } from "../../utils/productImage";
+import Button from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
+import FilterSelect from "../../components/FilterSelect";
+import PaginationBar from "../../components/PaginationBar";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import { formatCurrency } from "../../utils/formatters";
 import { askConfirm } from "../../services/confirmService";
 import { openConfig } from "../settings/config/configDeepLink";
@@ -33,13 +39,32 @@ import { isIndukKodeBaru } from "./kodeProduk";
 import "./catalog.css";
 
 const PAGE = 24;
+const KUNCI_TAMPILAN = "kn-katalog-tampilan";
+const satuanInduk = t => (t.price_unit ? ` per ${t.price_unit}` : "");
+/** "Rp 15.000 sampai Rp 17.000 per yard": rentang harga varian beserta satuannya. */
+const hargaInduk = t => `${formatCurrency(t.price_min || 0)}${t.price_max > t.price_min ? ` sampai ${formatCurrency(t.price_max)}` : ""}${satuanInduk(t)}`;
+const KOLOM_UNDUH = [
+  { key: "name", header: "Produk" }, { key: "sku_prefix", header: "Awalan SKU" }, { key: "category", header: "Kategori" },
+  { key: "variant_count", header: "Varian", type: "int" }, { key: "price_min", header: "Harga terendah", type: "num" },
+  { key: "price_max", header: "Harga tertinggi", type: "num" }, { key: "price_unit", header: "Satuan harga" },
+];
+
+/** Foto kecil di baris tabel; tanpa foto = kotak kosong supaya nama tetap sejajar. */
+function FotoKecil({ induk }) {
+  const barang = induk.cover_product || induk;
+  const foto = (barang.media || []).filter(m => m.status === "approved" && !m.deleted);
+  const src = mediaUrl((foto.find(m => m.id === barang.cover_media_id) || foto[0])?.url || barang.image);
+  return <span className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded border border-kn-divider bg-kn-neutral-soft text-kn-text-2">
+    {src ? <img src={src} alt="" loading="lazy" onError={onImageError} className="h-full w-full object-cover" /> : <Package size={16} aria-hidden="true" />}
+  </span>;
+}
 
 /**
  * Produk & Varian — katalog induk produk (artikel) + rincian induk.
  *
  * Pola UI 16 Nov (`docs/blueprint/04_POLA_UI.md`; masukan pemilik M20 "sangat kacau sekali, hancur" & M22 "UI rincian
  * per produk masih sangat kacau"):
- *  · DAFTAR (templat A): kepala satu baris (+ ?), SATU bilah daftar = cari · saringan dropdown · jumlah · "Alat data
+ *  · DAFTAR (templat A): tabel dengan foto kecil (galeri foto bisa dipilih, diingat per peramban); bilah = cari · saringan · "Alat data
  *    master ▾" · "+ Tambah produk". Alat admin (Data SKU & impor, tata kelola/preview legacy, lembar kerja perbaikan,
  *    sumber restock) tidak lagi terbuka di atas katalog — pindah ke halaman `MasterDataTools`, hanya untuk pemegang
  *    izinnya (syarat sama dengan dulu).
@@ -53,6 +78,7 @@ export default function CatalogWorkspace({ currentUser, selectedEntity, focus, l
   const [family, setFamily] = useState(null); const [selectedId, setSelectedId] = useState(""); const [summary, setSummary] = useState(null);
   const [error, setError] = useState(""); const [notice, setNotice] = useState(""); const [modal, setModal] = useState(""); const [tab, setTab] = useState("variants");
   const [tool, setTool] = useState("");
+  const [galeri, setGaleri] = useState(() => { try { return localStorage.getItem(KUNCI_TAMPILAN) === "galeri"; } catch { return false; } });
   const [filters, setFilters] = useState(emptyCatalogFilters); const [suppliers, setSuppliers] = useState([]);
   const lihatPemasok = can(currentUser?.permissions, "supplier", "view");   // G2-B — tanpa izinnya daftar pemasok tidak diminta (dulu 403)
   useEffect(() => { if (lihatPemasok) axios.get(`${API}/suppliers`).then(r => setSuppliers(Array.isArray(r.data) ? r.data : r.data?.items || [])).catch(() => setSuppliers([])); }, [lihatPemasok]);
@@ -71,7 +97,19 @@ export default function CatalogWorkspace({ currentUser, selectedEntity, focus, l
   const refresh = async () => { catalogChanged(); await load(); if (family) await open(family.id, selectedId); };
   const selected = family?.variants.find(v => v.id === selectedId) || family?.variants[0];
   const stock = summary?.variants.find(v => v.id === selected?.id);
-  const pages = Math.max(1, Math.ceil(total / PAGE));
+  const saringan = Object.fromEntries(Object.entries(filters).filter(([, v]) => v));
+  // Unduh mengambil semua hasil saringan bertahap (server memberi paling banyak 500 induk sekali minta).
+  const unduhSemua = async () => {
+    const semua = [];
+    for (;;) {
+      const d = await catalogApi.list({ search: query, offset: semua.length, limit: 500, paginate: true, ...saringan });
+      semua.push(...d.items);
+      if (!d.items.length || semua.length >= d.total) return semua;
+    }
+  };
+  const buka = t => { setTab("variants"); open(t.id); };
+  const jenisKain = t => [t.category, fabricShort(t.fabric_type)].filter(Boolean).join(", ") || "—";
+  const pilihTampilan = v => { setGaleri(v === "galeri"); try { localStorage.setItem(KUNCI_TAMPILAN, v); } catch { /* pilihan hanya untuk sesi ini */ } };
 
   // KODE (22 Des) — "Data SKU & impor" tidak membuat produk sendiri: tombolnya membuka formulir Induk Artikel di sini.
   const legacy = isValidElement(legacyView) ? cloneElement(legacyView, { onCreateFamily: () => { setTool(""); setModal("create"); } }) : legacyView;
@@ -91,23 +129,35 @@ export default function CatalogWorkspace({ currentUser, selectedEntity, focus, l
         title={<span data-testid="catalog-title">Produk &amp; varian</span>}
         help="Katalog bersama: induk produk (artikel) beserta variannya (SKU). Buka satu induk untuk melihat varian, foto, informasi, rute, dan riwayat perubahannya. Pemegang izin ubah/ekspor produk membuka alat admin data (Data SKU & impor, tata kelola, lembar kerja perbaikan, sumber restock) lewat tombol “Alat data master”." />
       {alerts}
-      <ListToolbar testId="catalog-toolbar" actions={<>
+      <ListToolbar testId="catalog-toolbar" count={<span data-testid="catalog-result-count">{total} produk</span>} actions={<>
         <CatalogMenu testId="catalog-tools" label="Alat data master" labelClass="hidden 2xl:inline" icon={Wrench} title="Alat data master — alat admin data produk (hanya pemegang izin)"
           items={tools.map(t => ({ key: t.key, label: t.label, hint: t.hint, icon: t.icon, testId: t.testId, onSelect: () => setTool(t.key) }))} />
-        {caps.create && <button type="button" data-testid="catalog-create" className="primary-button" onClick={() => setModal("create")}><Plus size={14} />Tambah produk</button>}
+        {caps.create && <Button jenis="utama" icon={Plus} testId="catalog-create" onClick={() => setModal("create")}>Tambah produk</Button>}
       </>}>
-        <SearchInput testId="catalog-search" placeholder="Cari nama, kategori, prefix SKU…" ariaLabel="Cari produk, kategori, atau prefix SKU" value={query}
-          onChange={v => { setPage(0); setQuery(v); }} className="min-w-[200px] flex-1 !max-w-[240px]" />
+        <SearchInput testId="catalog-search" placeholder="Cari nama, kategori, atau awalan SKU" ariaLabel="Cari produk, kategori, atau awalan SKU" value={query}
+          onChange={v => { setPage(0); setQuery(v); }} />
         <CatalogFilters value={filters} suppliers={lihatPemasok ? suppliers : null} allowedLines={currentUser?.allowed_line_codes} onChange={f => { setPage(0); setFilters(f); }} />
-        <span data-testid="catalog-result-count" className="whitespace-nowrap text-fs-12 text-kn-text-2">{total} produk</span>
+        <FilterSelect testId="catalog-tampilan" ariaLabel="Tampilan" value={galeri ? "galeri" : "tabel"} onChange={pilihTampilan} options={[{ key: "tabel", label: "Tabel" }, { key: "galeri", label: "Galeri foto" }]} />
       </ListToolbar>
-      {loading ? <div className="catalog-grid" data-testid="catalog-loading">{[0, 1, 2, 3].map(i => <div key={i} className="h-72 animate-pulse rounded-lg bg-kn-neutral-soft" />)}</div>
-        : !items.length ? <div data-testid="catalog-empty" className="catalog-empty"><Layers3 size={36} strokeWidth={1} /><h2>{error ? "Daftar produk gagal dimuat" : `Belum ada produk${query || Object.values(filters).some(Boolean) ? " yang cocok" : ""}`}</h2>{!error && caps.create && <button type="button" data-testid="catalog-empty-create" className="primary-button" onClick={() => setModal("create")}><Plus size={14} />Buat induk produk</button>}</div>
-        : <div className="catalog-grid" data-testid="catalog-grid">{items.map(t => <article key={t.id} data-testid={`catalog-card-${t.id}`} className="catalog-card">
-          <div className="catalog-card-media"><ProductGallery product={t.cover_product || { name: t.name, image: t.image }} compact testId={`card-gallery-${t.id}`} /><span data-testid={`catalog-variant-count-${t.id}`} className="catalog-count">{t.variant_count} varian</span></div>
-          <button type="button" data-testid={`catalog-open-${t.id}`} className="catalog-card-content" onClick={() => { setTab("variants"); open(t.id); }}><span className="catalog-category" data-testid={`catalog-category-${t.id}`}>{[t.category, fabricShort(t.fabric_type)].filter(Boolean).join(" · ") || "—"}</span><h2 data-testid={`catalog-name-${t.id}`}>{t.name}</h2><span className="catalog-axis-label" data-testid={`catalog-axes-${t.id}`}>{axesText(t.axes) || "Satu varian"}</span><span className="catalog-card-bottom"><strong data-testid={`catalog-price-${t.id}`}>{formatCurrency(t.price_min || 0)}{t.price_max > t.price_min ? ` – ${formatCurrency(t.price_max)}` : ""}</strong><ArrowUpRight size={17} /></span></button>
-        </article>)}</div>}
-      {pages > 1 && <footer className="catalog-pagination"><button type="button" data-testid="catalog-prev" className="secondary-button btn-sm" disabled={!page} onClick={() => setPage(page - 1)}><ChevronLeft size={14} />Sebelumnya</button><span data-testid="catalog-page">{page + 1} / {pages}</span><button type="button" data-testid="catalog-next" className="secondary-button btn-sm" disabled={(page + 1) * PAGE >= total} onClick={() => setPage(page + 1)}>Berikutnya<ChevronRight size={14} /></button></footer>}
+      {galeri && !loading && items.length > 0
+        ? <div className="catalog-grid" data-testid="catalog-galeri">{items.map(t => <article key={t.id} data-testid={`catalog-card-${t.id}`} className="catalog-card">
+          <div className="catalog-card-media"><ProductGallery product={t.cover_product || { name: t.name, image: t.image }} compact testId={`card-gallery-${t.id}`} /></div>
+          <button type="button" data-testid={`catalog-open-${t.id}`} className="catalog-card-content" onClick={() => buka(t)}><span className="text-fs-12 text-kn-text-2">{jenisKain(t)}</span><span className="my-1 block text-fs-16 font-semibold" data-testid={`catalog-name-${t.id}`}>{t.name}</span><span className="block text-fs-12 text-kn-text-2">{t.variant_count} varian</span><strong className="mt-2 block text-fs-14" data-testid={`catalog-price-${t.id}`}>{hargaInduk(t)}</strong></button>
+        </article>)}</div>
+        : <ResponsiveTable testId="catalog-tabel" rows={items} loading={loading} error={error && !items.length ? error : null} onRetry={load} what="produk" onRowClick={buka} rowTestId={t => `catalog-open-${t.id}`}
+          filtered={!!query || Object.values(filters).some(Boolean)} onReset={() => { setPage(0); setQuery(""); setFilters(emptyCatalogFilters); }}
+          empty={<EmptyState title="Belum ada produk" actionLabel={caps.create ? "Buat induk produk" : undefined} onAction={caps.create ? () => setModal("create") : undefined} testId="catalog-empty" />}
+          columns={[
+            { key: "nama", header: "Produk", mobile: "title", lebar: 300, render: t => <span className="inline-flex max-w-full items-center gap-2"><FotoKecil induk={t} /><span className="truncate font-semibold" data-testid={`catalog-name-${t.id}`}>{t.name}</span></span> },
+            { key: "prefix", header: "Awalan SKU", mobile: "subtitle", render: t => t.sku_prefix },
+            { key: "jenis", header: "Kategori", render: t => <span data-testid={`catalog-category-${t.id}`}>{jenisKain(t)}</span> },
+            { key: "varian", header: "Varian", align: "right", render: t => <span data-testid={`catalog-variant-count-${t.id}`}>{t.variant_count}</span> },
+            { key: "beda", header: "Dibedakan oleh", priority: 3, lebar: 170, render: t => <span data-testid={`catalog-axes-${t.id}`}>{axesText(t.axes) || "Satu varian"}</span> },
+            { key: "harga", header: "Harga", align: "right", mobile: "amount", lebar: 320, render: t => <span data-testid={`catalog-price-${t.id}`}>{hargaInduk(t)}</span> },
+          ]} />}
+      {total > 0 && <PaginationBar testId="catalog-pager" label="produk" page={page + 1} pageSize={PAGE} total={total} hasMore={(page + 1) * PAGE < total} loading={loading}
+        onPrev={() => setPage(page - 1)} onNext={() => setPage(page + 1)}
+        exportConfig={canExport ? { columns: KOLOM_UNDUH, rows: items, filename: "produk", fetchAll: unduhSemua } : undefined} />}
     </> : <>
       {/* Templat C — kepala rincian: nama · prefix SKU · status · aksi. "Tautkan SKU lama" (jarang) di "Lainnya ▾". */}
       <DetailHeader onBack={() => { setFamily(null); setSelectedId(""); }} backLabel="Semua produk" backTestId="catalog-back"

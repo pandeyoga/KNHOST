@@ -6,6 +6,7 @@ from db import db
 from dependencies import require_permission, audit
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID
 from entity_scope import entity_ctx, guard_doc
+from idempotency import dibuat_pada
 from services import hak_roll
 from services import warehouse_scope_service as whscope
 from services.roll_service import resolve_stock_owner
@@ -235,9 +236,11 @@ async def update_item(
         raise HTTPException(status_code=409, detail=(
             "Stok barang ini sudah disesuaikan oleh opname ini, jadi hitungannya tidak diubah lagi. Bila masih berbeda, "
             "hitung di sesi opname baru."))
+    if item.get("recount_no"):   # G7-T2 — hitungan sebelum diminta ulang tidak mengisinya
+        opt.tolak_hitungan_lama(item.get("sku") or "Barang ini", dibuat_pada(request), item["expected_snapshot_at"])
     res = await db.cycle_count_sessions.update_one(
         {"id": session_id, "status": "open",
-         "items": {"$elemMatch": {"id": item_id, "adjustment.status": {"$exists": False}}}},
+         "items": {"$elemMatch": {"id": item_id, "adjustment.status": {"$exists": False}, "recount_no": item.get("recount_no")}}},
         {"$set": {
             "items.$.actual_qty": scs.valid_qty(payload.actual_qty),
             "items.$.notes": payload.notes,
@@ -329,8 +332,8 @@ async def approve_session(session_id: str, payload: CycleCountApprove, request: 
     if session["status"] != "submitted":
         raise HTTPException(status_code=400, detail="Session belum disubmit")
     if session.get("roll_count"):   # G3-A — opname per roll (kartu persetujuan): koreksinya lewat pintu finalisasi
-        return await roll_finalize(session_id, RollFinalizePayload(
-            reason=payload.reason or "", zero_cost_reason=payload.zero_cost_reason or ""), request)
+        return await _jalankan_finalisasi(await _kunci_finalisasi(session_id, RollFinalizePayload(
+            reason=payload.reason or "", zero_cost_reason=payload.zero_cost_reason or ""), request, ("submitted",)))
     # KP-T4/KF-T6 — Aturan Persetujuan & pengaju ≠ penyetuju (`kontrol.stok_opname.*`), G3-A: menurut tiap PT pemilik.
     await opt.wajib_semua_pt(session, await entity_ctx(request))
     await opt.periksa_wewenang(session, actor, opt.pt_sesi(session))
@@ -525,6 +528,7 @@ async def set_roll_scope(session_id: str, payload: RollScopePayload, request: Re
 @router.post("/cycle-count/sessions/{session_id}/roll-scans")
 async def add_roll_scan(session_id: str, payload: RollScanPayload, request: Request) -> Dict[str, Any]:
     from services import stock_count_roll_service as rcs
+    dibuat = dibuat_pada(request)   # G7-T2 — sebelum rollnya dibaca; pindaian bisa lama tersimpan di HP
     actor = await require_permission(request, "inventory", "cycle_count")
     session = await _load_session(session_id, request)
     rc = session.get("roll_count")
@@ -556,10 +560,13 @@ async def add_roll_scan(session_id: str, payload: RollScanPayload, request: Requ
             "live_warehouse_id": (roll or {}).get("warehouse_id"), "live_status": (roll or {}).get("status"),
             "unit": (roll or {}).get("unit", ""), "at": now_iso(), "by": actor["name"], "by_id": actor.get("id", "")}
     if prev:   # hitung ulang baris 'recount' — ganti, bukan tambah
+        opt.tolak_hitungan_lama(scan["roll_no"] or scan["code"], dibuat, prev["adjustment"].get("at") or "")
+        await opt.tolak_bila_roll_berubah(scan, rcs.classify_scan(rc, scan, session["warehouse_id"]), dibuat)
         res = await db.cycle_count_sessions.update_one(
-            {**_terbuka(session_id), "roll_count.scans": {"$elemMatch": {"id": prev["id"], "adjustment.status": "recount"}}},
+            {**_terbuka(session_id), "roll_count.scans": {"$elemMatch": {"id": prev["id"], "adjustment.status": "recount", "adjustment.at": prev["adjustment"].get("at")}}},
             {"$set": {"roll_count.scans.$": scan, "updated_at": now_iso()}})
     else:      # CAS: roll/kode belum ada (dua scan bersamaan → satu baris)
+        await opt.tolak_bila_roll_berubah(scan, rcs.classify_scan(rc, scan, session["warehouse_id"]), dibuat)
         dup_q = {"roll_id": rid} if rid else {"roll_id": "", "code": scan["code"]}
         res = await db.cycle_count_sessions.update_one(
             {**_terbuka(session_id), "roll_count.scans": {"$not": {"$elemMatch": dup_q}}},
@@ -661,11 +668,20 @@ async def roll_finalize(session_id: str, payload: RollFinalizePayload, request: 
     """Wewenang ACC (inventory.approve_count) + G3-A: Aturan Persetujuan & kontrol dua orang yang sama dengan `approve`,
     dinilai menurut tiap PT pemilik roll; sesi boleh sudah dikirim (`submitted`). SOP OPS-01: salah alamat/asing → pindah alamat, qty beda → koreksi,
     hilang yang sudah dihitung ulang → dihapus, kode tak dikenal + spesifikasi → roll baru. Idempoten per baris."""
+    return await _jalankan_finalisasi(await _kunci_finalisasi(session_id, payload, request, ("open", "submitted")))
+
+
+async def _kunci_finalisasi(session_id: str, payload: RollFinalizePayload, request: Request, status: tuple) -> Dict[str, Any]:
+    """Semua pemeriksaan finalisasi, lalu sesinya dikunci bersama niatnya. `status` = keadaan sesi yang boleh diputus pemanggil.
+    G7-T2 — kartu Setujui hanya memutus hitungan yang sudah dikirim: yang baru saja dibuka kembali untuk dihitung ulang tidak
+    ikut diterapkan."""
     from services import stock_count_roll_service as rcs
     from services import atomic_claim as _saga
     actor = await require_permission(request, "inventory", "approve_count")
     session = await _load_session(session_id, request)
-    if session["status"] not in ("open", "submitted") or not session.get("roll_count"):
+    if session["status"] == "open" and "open" not in status:
+        raise HTTPException(status_code=409, detail="Opname ini baru saja dibuka kembali untuk dihitung ulang. Muat ulang.")
+    if session["status"] not in status or not session.get("roll_count"):
         raise HTTPException(status_code=400, detail="Sesi opname per roll ini sudah diputus")
     _rc0 = session.get("roll_count") or {}
     await rfz.assert_count_scope(session["warehouse_id"], _rc0.get("bin_ids") if _rc0.get("node_id") else None,
@@ -705,7 +721,7 @@ async def roll_finalize(session_id: str, payload: RollFinalizePayload, request: 
         precondition={"status": session["status"], "updated_at": session.get("updated_at")},
         niat={"reason": payload.reason.strip(), "zero_cost_reason": payload.zero_cost_reason.strip(),
               "new_rolls": [x.model_dump() for x in payload.new_rolls], "pelaku": _pelaku(actor)})
-    return await _jalankan_finalisasi(safe_doc(kunci))
+    return safe_doc(kunci)
 
 
 def _rencana_roll(rec: Dict[str, Any], new_rolls: List[FoundRollSpec]) -> tuple:

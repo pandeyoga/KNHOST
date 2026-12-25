@@ -100,8 +100,8 @@ export default function GRCatchWeightModal({ task, product, rolls, setRolls, onS
         <>
           {task.sku} · {task.product_name} — diterima <b>{formatQty(expected)} {task.unit}</b>
           {kgm > 0
-            ? <span className="ml-1 text-[#0058CC]">· catch-weight aktif: 1 {baseUnit} ≈ {kgm.toFixed(3)} kg</span>
-            : <span className="ml-1 text-amber-600">· tanpa faktor kg/m (isi panjang & berat manual)</span>}
+            ? <span className="ml-1 text-kn-action">· catch-weight aktif: 1 {baseUnit} ≈ {kgm.toFixed(3)} kg</span>
+            : <span className="ml-1 text-kn-warning-text">· tanpa faktor kg/m (isi panjang & berat manual)</span>}
         </>
       )}
       footer={(
@@ -121,75 +121,75 @@ export default function GRCatchWeightModal({ task, product, rolls, setRolls, onS
             menggabung/memecah gulungan), jadi ini PERINGATAN + tombol bantu, bukan blokir. */}
         {planRolls !== null && (
           <div data-testid="gr-plan-rolls"
-            className={`mb-3 flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-2 text-[11px] ${
+            className={`mb-3 flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-2 text-fs-12 ${
               rolls.length === planRolls
-                ? "border-[#CDEBD8] bg-[#F2FBF5] text-[#1B7F4B]"
-                : "border-[#FFE2B8] bg-[#FFF8EE] text-[#8C4A00]"}`}>
+                ? "border-kn-divider bg-kn-success-soft text-kn-success-text"
+                : "border-kn-divider bg-kn-warning-soft text-kn-warning-text"}`}>
             <span>
               Rencana PO: <b>{rollsText(planRolls)}</b> · form ini berisi <b>{rollsText(rolls.length)}</b>
               {rolls.length === planRolls ? " ✓" : " — pastikan sesuai gulungan fisik yang datang."}
             </span>
             {rolls.length !== planRolls && expected > 0 && (
               <button type="button" data-testid="gr-fill-plan-rolls" onClick={fillPlanRolls}
-                className="ml-auto rounded-md border border-[#E0C08A] bg-white px-2 py-1 text-[10.5px] font-semibold text-[#8C4A00] hover:bg-[#FFFBF4]">
+                className="secondary-button btn-sm ml-auto">
                 Buat {rollsText(planRolls)} (bagi rata {formatQty(expected)} {task.unit})
               </button>
             )}
           </div>
         )}
 
-        <div className="rounded-md border border-[#EFF0F2] overflow-hidden mb-3" data-testid="gr-lot-section">
-          <div className="flex items-center gap-1.5 px-2 py-1.5 bg-[#FAFBFC] border-b border-[#EFF0F2]">
-            <span className="text-[10px] font-bold uppercase text-[#6B6B73]">
+        <div className="rounded-md border border-kn-divider overflow-hidden mb-3" data-testid="gr-lot-section">
+          <div className="flex items-center gap-1.5 px-2 py-1.5 bg-kn-neutral-soft border-b border-kn-divider">
+            <span className="text-fs-12 font-bold text-kn-text-2">
               Identitas Lot (1 batch penerimaan = 1 lot per dye lot)
             </span>
-            <span className={`ml-auto text-[10px] font-semibold ${blocking ? "text-rose-600" : "text-amber-600"}`}>
+            <span className={`ml-auto text-fs-12 font-semibold ${blocking ? "text-kn-danger-text" : "text-kn-warning-text"}`}>
               {blocking ? "Mode blokir: wajib diisi" : "Mode peringatan: sangat disarankan"}
             </span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-2 px-2 py-2">
             <label className="grid gap-1">
-              <span className="text-[9.5px] font-bold uppercase tracking-wide text-[#8E8E93]">
-                Nomor lot supplier {needSupplierLot && <span className="text-rose-500">*</span>}
+              <span className="text-fs-12 font-bold text-kn-text-2">
+                Nomor lot supplier {needSupplierLot && <span className="text-kn-danger-text">*</span>}
               </span>
               <input data-testid="gr-supplier-lot" type="text" value={lf.supplier_lot}
                 placeholder="mis. SUP-2024-118"
                 onChange={(e) => setLotFields({ ...lf, supplier_lot: e.target.value })}
-                className={`border rounded px-2 py-1 text-[12px] ${needSupplierLot ? "border-amber-400 bg-amber-50" : "border-[#E5E5EA]"}`} />
+                className={`border rounded px-2 py-1 text-fs-12 ${needSupplierLot ? "border-kn-warning-text bg-kn-warning-soft" : "border-kn-divider"}`} />
             </label>
             <label className="grid gap-1">
-              <span className="text-[9.5px] font-bold uppercase tracking-wide text-[#8E8E93]">
-                Nomor SJ supplier {needSj && <span className="text-rose-500">*</span>}
+              <span className="text-fs-12 font-bold text-kn-text-2">
+                Nomor SJ supplier {needSj && <span className="text-kn-danger-text">*</span>}
               </span>
               <input data-testid="gr-supplier-dn" type="text" value={sjKnown.length ? sjKnown.join(", ") : lf.supplier_dn}
                 disabled={!!sjKnown.length} placeholder="mis. SJ/2610/0458"
                 onChange={(e) => setLotFields({ ...lf, supplier_dn: e.target.value })}
-                className={`border rounded px-2 py-1 text-[12px] ${needSj ? "border-amber-400 bg-amber-50" : "border-[#E5E5EA]"}`} />
-              {needSj && <span className="text-[10px] text-amber-700" data-testid="gr-supplier-dn-warning">
+                className={`border rounded px-2 py-1 text-fs-12 ${needSj ? "border-kn-warning-text bg-kn-warning-soft" : "border-kn-divider"}`} />
+              {needSj && <span className="text-fs-12 text-kn-warning-text" data-testid="gr-supplier-dn-warning">
                 {sjMode === "block" ? "Wajib diisi." : "Belum diisi — lot baru tidak akan membawa SJ asal."}</span>}
-              {!!sjKnown.length && <span className="text-[10px] text-[#6E6E73]">Sudah tercatat dari Kedatangan Barang.</span>}
+              {!!sjKnown.length && <span className="text-fs-12 text-kn-text-2">Sudah tercatat dari Kedatangan Barang.</span>}
             </label>
             <label className="grid gap-1">
-              <span className="text-[9.5px] font-bold uppercase tracking-wide text-[#8E8E93]">
+              <span className="text-fs-12 font-bold text-kn-text-2">
                 Referensi shade (opsional)
               </span>
               <input data-testid="gr-shade-ref" type="text" value={lf.shade_ref}
                 placeholder="mis. SHADE-A"
                 onChange={(e) => setLotFields({ ...lf, shade_ref: e.target.value })}
-                className="border border-[#E5E5EA] rounded px-2 py-1 text-[12px]" />
+                className="field" />
             </label>
             <label className="grid gap-1">
-              <span className="text-[9.5px] font-bold uppercase tracking-wide text-[#8E8E93]">
+              <span className="text-fs-12 font-bold text-kn-text-2">
                 Tempel ke lot yang ada (opsional)
               </span>
               <input data-testid="gr-lot-number" type="text" value={lf.lot_number}
                 placeholder="mis. KSC/LOT-2607-0012"
                 onChange={(e) => setLotFields({ ...lf, lot_number: e.target.value })}
-                className="border border-[#E5E5EA] rounded px-2 py-1 text-[12px]" />
+                className="field" />
             </label>
           </div>
           {lotIncomplete && (
-            <p data-testid="gr-lot-warning" className="px-2 pb-2 text-[10.5px] text-amber-700">
+            <p data-testid="gr-lot-warning" className="px-2 pb-2 text-fs-12 text-kn-warning-text">
               Data lot belum lengkap{needSupplierLot ? " · nomor lot supplier kosong" : ""}
               {needDyeLot ? " · ada roll tanpa dye lot" : ""}. Traceability & recall tidak akan
               lengkap{blocking ? " — penerimaan akan DITOLAK server." : "."}
@@ -197,25 +197,25 @@ export default function GRCatchWeightModal({ task, product, rolls, setRolls, onS
           )}
         </div>
 
-        <div className="rounded-md border border-[#EFF0F2] overflow-hidden mb-3">
-          <div className="hidden sm:grid grid-cols-[1fr_1fr_1fr_90px_36px] gap-1 px-2 py-1.5 bg-[#FAFBFC] text-[10px] font-bold uppercase text-[#6B6B73] border-b border-[#EFF0F2]">
+        <div className="rounded-md border border-kn-divider overflow-hidden mb-3">
+          <div className="hidden sm:grid grid-cols-[1fr_1fr_1fr_90px_36px] gap-1 px-2 py-1.5 bg-kn-neutral-soft text-fs-12 font-bold text-kn-text-2 border-b border-kn-divider">
             <span>Panjang ({baseUnit})</span><span>Berat (kg)</span><span>Dye Lot</span><span>Grade</span><span></span>
           </div>
           {rolls.map((row, i) => (
-            <div key={i} data-testid={`gr-roll-row-${i}`} className="grid grid-cols-2 sm:grid-cols-[1fr_1fr_1fr_90px_36px] gap-1 px-2 py-1.5 border-b border-[#EFF0F2] last:border-0 items-center">
+            <div key={i} data-testid={`gr-roll-row-${i}`} className="grid grid-cols-2 sm:grid-cols-[1fr_1fr_1fr_90px_36px] gap-1 px-2 py-1.5 border-b border-kn-divider last:border-0 items-center">
               <input data-testid={`gr-roll-length-${i}`} type="number" value={row.length} placeholder="m"
                 onChange={(e) => updateDerived(i, "length", parseFloat(e.target.value) || 0)}
-                className="border border-[#E5E5EA] rounded px-2 py-1 text-[12px]" />
+                className="field" />
               <input data-testid={`gr-roll-weight-${i}`} type="number" value={row.weight} placeholder="kg"
                 onChange={(e) => updateDerived(i, "weight", parseFloat(e.target.value) || 0)}
-                className="border border-[#E5E5EA] rounded px-2 py-1 text-[12px]" />
+                className="field" />
               <input data-testid={`gr-roll-dyelot-${i}`} type="text" value={row.dye_lot} placeholder="DL-…"
                 onChange={(e) => setField(i, "dye_lot", e.target.value)}
-                className={`border rounded px-2 py-1 text-[12px] ${!(row.dye_lot || "").trim() && (lotSettings?.require_dye_lot !== false) ? "border-amber-400 bg-amber-50" : "border-[#E5E5EA]"}`} />
-              <KNSelect className="border border-[#E5E5EA] rounded px-1 py-1 text-[12px] bg-white text-left"
+                className={`border rounded px-2 py-1 text-fs-12 ${!(row.dye_lot || "").trim() && (lotSettings?.require_dye_lot !== false) ? "border-kn-warning-text bg-kn-warning-soft" : "border-kn-divider"}`} />
+              <KNSelect className="field"
                 value={row.grade} onValueChange={(v) => setField(i, "grade", v)} options={options("grade")} />
               <button type="button" aria-label="Hapus roll" data-testid={`gr-roll-remove-${i}`} onClick={() => setRolls(rolls.filter((_, idx) => idx !== i))}
-                disabled={rolls.length <= 1} className="text-red-400 hover:text-red-600 disabled:opacity-30 justify-self-center">
+                disabled={rolls.length <= 1} className="text-kn-danger-text hover:text-kn-danger-text disabled:opacity-30 justify-self-center">
                 <X size={14} />
               </button>
             </div>
@@ -224,14 +224,14 @@ export default function GRCatchWeightModal({ task, product, rolls, setRolls, onS
 
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <button type="button" data-testid="gr-add-roll" onClick={() => setRolls([...rolls, { length: 0, weight: 0, dye_lot: "", grade: "A" }])}
-            className="text-[11px] font-semibold text-[#0058CC] flex items-center gap-1">+ Tambah Roll</button>
-          <div data-testid="gr-roll-totals" className={`text-[11px] font-semibold ${matched ? "text-green-700" : "text-amber-600"}`}>
+            className="ghost-button btn-sm">+ Tambah Roll</button>
+          <div data-testid="gr-roll-totals" className={`text-fs-12 font-semibold ${matched ? "text-kn-success-text" : "text-kn-warning-text"}`}>
             Σ {rolls.length} roll: {sumLen} {baseUnit} · {sumWt} kg
-            <span className="ml-2 font-normal text-[#6B6B73]">
+            <span className="ml-2 font-normal text-kn-text-2">
               (validasi {isKg ? "berat" : "panjang"}: {taskTotal}/{r2(expected)} {task.unit}{matched ? " ✓" : ` — selisih > ±${tol}`})
             </span>
             {planRolls !== null && rolls.length !== planRolls && (
-              <span className="ml-2 font-semibold text-[#8C4A00]">
+              <span className="ml-2 font-semibold text-kn-warning-text">
                 · jumlah roll ≠ rencana PO ({rollsText(planRolls)})
               </span>
             )}

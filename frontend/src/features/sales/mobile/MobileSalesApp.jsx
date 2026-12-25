@@ -118,13 +118,13 @@ export default function MobileSalesApp(props) {
   const moreTab = { render: () => (
     <MobileMore onOpenOrder={openOrder} user={user} selectedEntity={selectedEntity} entities={entities} orders={data?.orders || []} onRefresh={onRefresh}
       onLogout={onLogout} onForceDesktop={onForceDesktop} sub={moreSub} setSub={(s) => { setSubParam(null); setMoreSub(s); }} onOpenFull={onOpenFull}
-      subParam={subParam}
+      subParam={subParam} onCatalog={goCatalog}
       onStartOrder={(c, barang) => {   // G5-C (S15) — "Pesan lagi" membawa barangnya ke pencarian katalog
         setSelectedCustomer?.(c); setSelectedAddress?.(alamatUtama(c)?.id || "");
         setCariAwal(barang?.product_name || barang?.sku || ""); setTab("catalog");
       }} />) };
   const topSlot = notice && !/^(Sistem siap|Login berhasil)/.test(notice)
-    ? <div data-testid="mobile-sales-notice" className="mb-2 rounded-lg border border-[#CBDFFF] bg-[#F2F7FF] px-3 py-2 text-[11.5px] text-[#31465F]">{notice}</div> : null;
+    ? <div data-testid="mobile-sales-notice" className="notice-bar info mb-2">{notice}</div> : null;
 
   return (
     <MobileShell {...props} tabs={tabs} moreTab={moreTab} tab={tab} testId="mobile-sales-app" topSlot={topSlot}

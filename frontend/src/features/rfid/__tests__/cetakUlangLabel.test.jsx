@@ -191,7 +191,7 @@ test("label QR ke antrean: pilih printer dulu, lalu dikirim ke printer itu", asy
   await isi("kirim-label-qr-printer-select", "p1");
   await klik("kirim-label-qr-kirim");
   expect(kiriman("/rfid/print-jobs")[0][1]).toEqual({ roll_ids: ["r1", "r2", "r3"], kind: "qr_label", source: "lot:l1", printer_id: "p1" });
-  expect($("uji-queue-info").textContent).toBe("Antrean PJ-3 · 3 label menunggu di printer CP30-01.");
+  expect($("uji-queue-info").textContent).toBe("Antrean PJ-3: 3 label menunggu di printer CP30-01.");
 });
 
 test("Cetak label RFID: pratinjau dan job memakai printer yang dipilih", async () => {
@@ -229,5 +229,5 @@ test("kalimat antrean menyebut nama printer tanpa kata printer dobel", () => {
   expect(sebutPrinter("CP30-02")).toBe("printer CP30-02");
   expect(sebutPrinter("Printer Woven")).toBe("Printer Woven");
   expect(queuedLabelText({ job_number: "PJ1", item_count: 2, target_device_name: "Printer Woven" }))
-    .toBe("Antrean PJ1 · 2 label menunggu di Printer Woven.");
+    .toBe("Antrean PJ1: 2 label menunggu di Printer Woven.");
 });

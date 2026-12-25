@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
+import EmptyState from "../../components/EmptyState";
+import ErrorNotice from "../../components/ErrorNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import axios, { API } from "../../services/apiClient";
-import { formatCurrency } from "../../utils/formatters";
+import { formatCurrency, formatQty } from "../../utils/formatters";
 
 /** §D — induk = katalog & agregasi: varian + stok tersedia/dipesan + roll (bertag) per varian. */
 export default function TemplateFamilySummary({ templateId }) {
@@ -12,33 +15,25 @@ export default function TemplateFamilySummary({ templateId }) {
     axios.get(`${API}/product-templates/${templateId}/summary`).then((r) => setD(r.data))
       .catch((e) => setErr(e.response?.data?.detail || "Ringkasan induk tidak bisa dimuat."));
   }, [templateId]);
-  if (err) return <div className="notice-bar danger mt-2" data-testid="tpl-family-error">{String(err)}</div>;
-  if (!d) return <div className="text-[12px] text-[#9A9BA3] p-3 animate-pulse">Memuat ringkasan induk…</div>;
+  if (err) return <ErrorNotice message={err} testId="tpl-family-error" />;
+  if (!d) return <EmptyState compact kind="loading" what="ringkasan induk" />;
   const t = d.totals || {};
   return (
     <div className="mt-2" data-testid="tpl-family-summary">
-      <div className="grid grid-cols-4 gap-2 mb-2">
-        {[["Varian", t.variants], ["Tersedia", t.available], ["Dipesan", t.reserved], ["Roll", t.rolls]].map(([l, v]) => (
-          <div key={l} className="metric-tile"><div className="text-[11px] text-[#6E6E73]">{l}</div><div className="text-lg font-bold tabular-nums" data-testid={`tpl-family-${l.toLowerCase()}`}>{v ?? 0}</div></div>
+      <p className="mb-2 text-fs-14 text-kn-text-2">
+        {[["Varian", t.variants], ["Tersedia", t.available], ["Dipesan", t.reserved], ["Roll", t.rolls]].map(([l, v], i) => (
+          <span key={l}>{i ? ", " : ""}{l} <b className="tabular-nums text-kn-text" data-testid={`tpl-family-${l.toLowerCase()}`}>{formatQty(v ?? 0)}</b></span>
         ))}
-      </div>
-      {!d.variants?.length ? (
-        <div className="text-[12px] text-[#6B6B73] p-3" data-testid="tpl-family-empty">Belum ada varian pada induk ini — buat varian (warna/grade) lewat tombol "Buat Varian".</div>
-      ) : (
-        <table className="data-table text-[12px]">
-          <thead><tr><th>SKU</th><th>Varian</th><th className="text-right">Harga</th><th className="text-right">Tersedia</th><th className="text-right">Dipesan</th><th className="text-right">Roll (bertag)</th></tr></thead>
-          <tbody>
-            {d.variants.map((v) => (
-              <tr key={v.id} data-testid={`tpl-variant-${v.id}`}>
-                <td className="font-mono">{v.sku}</td><td>{v.variant_label || v.name}</td>
-                <td className="text-right tabular-nums">{formatCurrency(v.price || 0)}</td>
-                <td className="text-right tabular-nums">{v.available}</td><td className="text-right tabular-nums">{v.reserved}</td>
-                <td className="text-right tabular-nums">{v.rolls} ({v.rolls_tagged})</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      </p>
+      <ResponsiveTable testId="tpl-variants" rows={d.variants || []} rowTestId={(v) => `tpl-variant-${v.id}`} what="varian"
+        empty={<EmptyState title="Belum ada varian" text='Buat varian (warna atau grade) lewat tombol "Buat Varian".' testId="tpl-family-empty" />} columns={[
+          { key: "varian", header: "Varian", mobile: "title", render: (v) => v.variant_label || v.name },
+          { key: "sku", header: "SKU", mobile: "subtitle" },
+          { key: "harga", header: "Harga", align: "right", mobile: "amount", render: (v) => formatCurrency(v.price || 0) },
+          { key: "available", header: "Tersedia", align: "right", render: (v) => formatQty(v.available) },
+          { key: "reserved", header: "Dipesan", align: "right", render: (v) => formatQty(v.reserved) },
+          { key: "rolls", header: "Roll (bertag)", align: "right", render: (v) => `${formatQty(v.rolls)} (${formatQty(v.rolls_tagged)})` },
+        ]} />
     </div>
   );
 }

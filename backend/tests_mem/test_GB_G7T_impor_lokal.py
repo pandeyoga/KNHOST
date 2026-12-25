@@ -62,13 +62,15 @@ def test_pemeriksa_mengenali_kesalahannya():
 def _tidak_dipegang(sumber: str) -> bool:
     """Memasang `kunci_baru` sendiri (bukan lewat `claim`) tanpa mendaftarkannya: tidak didetakkan, dan `mark_failed` serta
     `release` tanpa token tidak mengenainya, jadi proses yang gagal tidak pernah bertanda gagal."""
-    pakai = {n.func.attr for n in ast.walk(ast.parse(sumber)) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
-    return "kunci_baru" in pakai and "pegang_kunci" not in pakai
+    pakai = {getattr(n.func, "attr", getattr(n.func, "id", "")) for n in ast.walk(ast.parse(sumber)) if isinstance(n, ast.Call)}
+    return "kunci_baru" in pakai and not pakai & {"pegang_kunci", "akibat"}   # `niat.akibat` mendaftarkannya
 
 
 def test_kunci_yang_dipasang_sendiri_didaftarkan():
     assert _tidak_dipegang("def f():\n    d['saga_lock'] = saga.kunci_baru('uji')\n")
+    assert _tidak_dipegang("def f():\n    d['saga_lock'] = kunci_baru('uji')\n")
     assert not _tidak_dipegang("def f():\n    d['saga_lock'] = saga.kunci_baru('uji')\n    pegangan.pegang_kunci('x', d)\n")
+    assert not _tidak_dipegang("def f():\n    d['saga_lock'] = saga.kunci_baru('uji')\n    niat.akibat('x', d, g)\n")
     lupa = [str(p.relative_to(BELAKANG)) for f in ("services", "routers") for p in sorted((BELAKANG / f).rglob("*.py"))
             if _tidak_dipegang(p.read_text(encoding="utf-8"))]
     assert not lupa, lupa

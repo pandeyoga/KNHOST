@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { MapPin, Store, UserPlus, Users } from "lucide-react";
+import { UserPlus } from "lucide-react";
+import Button from "../../components/Button";
 import TokoPicker from "../crm/picker/TokoPicker";
 import KotaSelect, { daftarKota, kotaDariLokasi, kotaDikenal } from "../../components/KotaSelect";
 import { useSites } from "../../components/SiteSelect";
@@ -51,37 +52,30 @@ export default function PosStartGate({ user, customers = [], initialCity = "", i
   const walkIn = customers.find((c) => c.shared_walk_in);
   return (
     <section className="section-card mb-3" data-testid={`${testPrefix}`}>
-      <div className="section-head">
-        <div className="flex items-center gap-2"><Store size={15} className="text-[#0058CC]" /><h2>Mulai jualan</h2></div>
-        <span className="text-[11px] text-[#6B6B73]">Pilih lokasi & pelanggan — harga, kredit, dan stok mengikuti pilihan ini.</span>
+      <div className="section-head flex-wrap">
+        <h2>Mulai jualan</h2>
+        <span className="text-fs-12 text-kn-text-2 max-sm:w-full">Harga, kredit, dan stok mengikuti lokasi dan pelanggan yang dipilih.</span>
       </div>
-      <div className="grid gap-3 p-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2">
         <div>
           <KotaSelect value={city} onChange={setPilih} testId={`${testPrefix}-site`} />
-          <p className="mt-1 flex items-center gap-1 text-[11px] text-[#6B6B73]"><MapPin size={11} /> Semua stok di kota ini ditonjolkan; kota lain tetap terlihat sebagai "perlu transfer".</p>
+          <p className="mt-1 text-fs-12 text-kn-text-2">Stok di kota ini tampil lebih dulu, kota lain ditandai perlu transfer.</p>
         </div>
         <div>
-          <span className="field-label">Pelanggan *</span>
+          <span className="field-label">Pelanggan</span>
           <TokoPicker entityId={entityId} value={customer} onPick={setCustomer} onClear={() => setCustomer(null)} testId={`${testPrefix}-customer`} />
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
             {onCreateCustomer && (
-              <button type="button" className="secondary-button !py-1 text-[12px]" data-testid={`${testPrefix}-new-customer`} onClick={onCreateCustomer}>
-                <UserPlus size={13} /> Pelanggan baru
-              </button>
+              <Button icon={UserPlus} testId={`${testPrefix}-new-customer`} onClick={onCreateCustomer}>Pelanggan baru</Button>
             )}
             {walkIn && customer?.id !== walkIn.id && (
-              <button type="button" className="link-button text-[12px]" data-testid={`${testPrefix}-walkin`} onClick={() => setCustomer(walkIn)}>
-                <Users size={12} /> Pakai pelanggan umum (walk-in)
-              </button>
+              <Button jenis="teks" testId={`${testPrefix}-walkin`} onClick={() => setCustomer(walkIn)}>Pakai pelanggan umum</Button>
             )}
           </div>
         </div>
       </div>
-      <div className="flex items-center justify-end gap-2 border-t border-[#EFF0F2] px-4 py-3">
-        <button type="button" className="primary-button" data-testid={`${testPrefix}-start`} disabled={!city || !customer}
-          onClick={() => onStart?.({ city, customer })}>
-          Buka katalog
-        </button>
+      <div className="flex items-center justify-end gap-2 border-t border-kn-divider px-4 py-3">
+        <Button jenis="utama" testId={`${testPrefix}-start`} disabled={!city || !customer} onClick={() => onStart?.({ city, customer })}>Buka katalog</Button>
       </div>
     </section>
   );

@@ -252,7 +252,7 @@ export default function TaxInvoices({ currentUser = {}, focusDoc, onClearFocus }
     const draf = f.status === "draf";
     const aktif = !["batal", "diganti", "draf"].includes(f.status) && !f.replaced_by_id;
     const buka = (type) => () => openModal(type, f);
-    const ganti = aktif && !isRetur(f) && canReplace && { key: "replace", label: "Terbitkan pengganti", icon: Copy, onClick: buka("replace") };
+    const ganti = aktif && !isRetur(f) && canReplace && { key: "replace", label: "Terbitkan pengganti", labelBaris: "Ganti faktur", icon: Copy, onClick: buka("replace") };
     return [
       f.perlu_diganti && ganti,
       draf && canIssue && { key: "issue", label: "Terbitkan", icon: Send, onClick: buka("issue") },
@@ -268,7 +268,7 @@ export default function TaxInvoices({ currentUser = {}, focusDoc, onClearFocus }
     const utama = semuaAksi[0] && (["issue", "replace"].includes(semuaAksi[0].key) || (semuaAksi[0].key === "nsfp" && !f.nsfp)) ? semuaAksi[0] : null;
     return (
       <>
-        {utama && <Button kecil onClick={utama.onClick} testId={utama.testId}>{utama.label}</Button>}
+        {utama && <Button kecil onClick={utama.onClick} testId={utama.testId}>{utama.labelBaris || utama.label}</Button>}
         <RowMenu label={`Aksi lain ${f.number}`} testId={`fkt-menu-${f.id}`} items={[
           { key: "detail", label: "Lihat rincian", icon: Eye, onClick: () => setDetail(f), testId: `fkt-detail-${f.id}` },
           ...semuaAksi.filter((a) => a !== utama),
@@ -280,9 +280,9 @@ export default function TaxInvoices({ currentUser = {}, focusDoc, onClearFocus }
 
   const columns = [
     { key: "number", header: "Nomor", mobile: "subtitle", render: (f) => <b className="text-kn-action">{f.number}</b> },
-    { key: "customer_name", header: "Pembeli", mobile: "title", lebar: 230,
+    { key: "customer_name", header: "Pembeli", mobile: "title", lebar: 170,
       render: (f) => <span className="flex min-w-0 items-center gap-1.5"><span className="min-w-0 truncate" title={f.customer_name}>{f.customer_name || "—"}</span><DataKurang fkt={f} onOpen={openCustomer} ringkas /></span> },
-    { key: "source", header: "Sumber", priority: 2, lebar: 190, render: (f) => <SumberFaktur fkt={f} perms={perms} /> },
+    { key: "source", header: "Sumber", priority: 2, lebar: 150, render: (f) => <SumberFaktur fkt={f} perms={perms} /> },
     { key: "nsfp", header: "NSFP", priority: 1,
       render: (f) => <span data-testid={`fkt-nsfp-text-${f.id}`} className={f.nsfp ? "tabular-nums" : "text-kn-warning-text"}>{f.nsfp || "Belum diisi"}</span> },
     // Keputusan pemilik K-03 (26 Okt) — DPP = harga sebelum PPN; DPP nilai lain (11/12) dibaca di rincian faktur.
@@ -308,7 +308,7 @@ export default function TaxInvoices({ currentUser = {}, focusDoc, onClearFocus }
         <FilterSelect testId="fkt-filter" ariaLabel="Saring status faktur" value={filter} onChange={setFilter}
           options={FILTERS.map((f) => ({ key: f.id, label: f.label, count: daftar.raw ? (f.id === "all" ? semua : counts[f.id] || 0) : undefined }))} />
       </ListToolbar>
-      <ResponsiveTable testId="fkt-table" columns={columns} rows={daftar.items} loading={daftar.loading} error={daftar.error}
+      <ResponsiveTable testId="fkt-table" stickyActions columns={columns} rows={daftar.items} loading={daftar.loading} error={daftar.error}
         onRetry={load} filtered={disaring} onReset={bersihkan} what={benda} onRowClick={setDetail} activeKey={detail?.id}
         rowTestId={(f) => `fkt-row-${f.id}`} actions={aksiBaris}
         empty={filter === "draf" && !search ? "Tidak ada draf faktur." : disaring ? `Tidak ada ${benda} yang cocok.` : (
@@ -355,13 +355,13 @@ export default function TaxInvoices({ currentUser = {}, focusDoc, onClearFocus }
           subtitle={`${modal.fkt.number} · ${modal.fkt.order_number || "—"}`}
           testId="fkt-modal" busy={busyId === modal.fkt.id}
           footer={({ tutup }) => (
-            <>
+            <div className="kn-modal-actions">
               <Button onClick={tutup} disabled={busyId === modal.fkt.id}>Batal</Button>
               <Button jenis={["cancel", "discard"].includes(modal.type) ? "bahaya" : "utama"} testId="fkt-modal-submit"
                 sibuk={busyId === modal.fkt.id} onClick={submitModal}>
                 {{ nsfp: "Simpan NSFP", replace: "Terbitkan pengganti", cancel: "Batalkan faktur", discard: "Buang draf" }[modal.type]}
               </Button>
-            </>
+            </div>
           )}>
           <ErrorNotice message={modalErr} onDismiss={() => setModalErr("")} testId="fkt-modal-error" />
           {modal.type === "nsfp" && (
@@ -437,7 +437,7 @@ const JudulBagian = ({ children }) => <h4 className="mb-1 text-fs-13 font-bold t
 function GantiKarena({ fkt, testId }) {
   const t = fkt.perlu_diganti;
   return (
-    <div className="notice-bar" data-testid={testId}>
+    <div className="notice-bar warning" data-testid={testId}>
       <span>Nilai pesanan sudah berubah, faktur ini masih memuat nilai lama{(t.nota || []).length > 0 ? ` (${t.nota.join(", ")})` : ""}. PPN di faktur{" "}
         {formatCurrency(fkt.ppn_amount)}, seharusnya <b>{formatCurrency(t.ppn_seharusnya)}</b>: {selisihPpn(t).replace("PPN ", "")}. Faktur
         pengganti memuat nilai sesudah koreksi.</span>

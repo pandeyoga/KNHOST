@@ -14,6 +14,8 @@ from dependencies import require_permission, audit
 from core_utils import now_iso, safe_doc, timeline_entry
 from entity_scope import entity_ctx, resolve_list_scope
 from pagination import halaman_baris, is_paged
+from services import niat
+from services.atomic_claim import LOCK, kunci_baru, tolak_kalah
 from services import owner_scope   # G1-E — satu pengambil dokumen lewat id (PT + pemilik)
 from schemas import POPaymentCreate, POCloseRequest, BlanketPOCreate, CallOffCreate, BlanketCloseRequest
 from services import blanket_po_service
@@ -137,8 +139,10 @@ async def close_purchase_order_short(po_id: str, payload: POCloseRequest, reques
 
 
 async def short_close_po(po: Dict[str, Any], actor: Dict[str, Any], reason: str, *, syarat: Dict[str, Any] | None = None,
-                         isian: Dict[str, Any] | None = None, judul: str = "Ditutup-kurang") -> Dict[str, Any]:
-    """`syarat` + `isian` + `judul`: penutupan sebagai akibat keputusan lain (PO ditolak padahal barangnya sudah datang)."""
+                         isian: Dict[str, Any] | None = None, judul: str = "Ditutup-kurang",
+                         kunci: Dict[str, Any] | None = None) -> Dict[str, Any]:
+    """`syarat` + `isian` + `judul`: penutupan sebagai akibat keputusan lain (PO ditolak padahal barangnya sudah datang). `kunci`
+    (G7-T3) = kunci keputusan itu: ditulis bersama statusnya, dan akibatnya (`akibat_tutup`) dituntaskan pemiliknya."""
     po_id = po["id"]
     if not syarat and po.get("status") not in ("receiving", "partial", "pending"):
         raise HTTPException(status_code=400, detail=f"PO yang sudah {po_status_label(po.get('status'))} tidak bisa ditutup-kurang")
@@ -152,19 +156,42 @@ async def short_close_po(po: Dict[str, Any], actor: Dict[str, Any], reason: str,
             "Tutup atau batalkan kedatangan itu dulu."))
     # INV-ATOMIC-01 — CAS: prasyarat status di tulisan induk; task gudang menyusul idempoten ($nin).
     updated = await pintu_status.ambil("purchase_orders",
-        {"id": po_id, "status": {"$in": ["receiving", "partial", "pending"]}, **(syarat or {})},
+        {"id": po_id, "status": {"$in": ["receiving", "partial", "pending"]}, LOCK: {"$exists": False}, **(syarat or {})},
         {"$set": {"status": "closed_short", "close_reason": reason, **(isian or {}),
+                  LOCK: kunci or kunci_baru("po_tutup_kurang", actor["name"], {"alasan": reason, "pelaku": niat.pelaku(actor)}),
                   "closed_by": actor["name"], "closed_at": now_iso(), "updated_at": now_iso()},
          "$push": {"timeline": timeline_entry(
              "closed_short", judul, actor["name"], reason or "")}},
         aktor=actor, catatan=reason)
     if not updated:
-        raise HTTPException(status_code=409, detail="PO sudah berubah status oleh proses lain. Muat ulang layar.")
+        await tolak_kalah("purchase_orders", po_id)
+    if kunci:
+        return updated
+    await niat.akibat("purchase_orders", updated, _akibat)
+    return safe_doc(await db.purchase_orders.find_one({"id": po_id}, {"_id": 0, LOCK: 0}))
+
+
+async def lanjutkan_akibat(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:
+    """G7-T3 — pelanjut `po_tutup_kurang` dan `po_batal`: statusnya sudah tertulis, akibatnya belum semua."""
+    return await niat.teruskan("purchase_orders", doc, doc[LOCK]["action"], _akibat)
+
+
+async def _akibat(po: Dict[str, Any], n: Dict[str, Any]) -> None:
+    await (akibat_batal(po, n["pelaku"]) if po[LOCK]["action"] == "po_batal" else akibat_tutup(po, n["pelaku"], n["alasan"]))
+
+
+async def _audit_sekali(actor: Dict[str, Any], aksi: str, po_id: str, isi: Dict[str, Any]) -> None:
+    if not await db.audit_logs.find_one({"action": aksi, "entity_id": po_id}, {"_id": 1}):
+        await audit(actor["name"], aksi, "purchase_order", po_id, isi)
+
+
+async def akibat_tutup(po: Dict[str, Any], actor: Dict[str, Any], reason: str) -> None:
+    """Semua yang mengikuti PO ditutup-kurang. Aman diulang (G7-T3)."""
+    po_id = po["id"]
     # Batalkan inbound task yang belum selesai — FIX-3a (FLW-IN-05): roll `receiving` dibereskan; tugas yang barangnya
     # SUDAH di karantina (`qc_pending`) TIDAK dibatalkan (keputusan QC tetap berjalan untuk barang yang sudah datang).
     await cancel_open_inbound_tasks(po_id, actor["name"], "PO ditutup-kurang")
-    await audit(actor["name"], "po_closed_short", "purchase_order", po_id,
-                {"po_number": po.get("po_number"), "reason": reason})
+    await _audit_sekali(actor, "po_closed_short", po_id, {"po_number": po.get("po_number"), "reason": reason})
     # W2-REQ-06 — tugas selisih yang masih terbuka ikut selesai (keputusan: short-close).
     await db.po_variance_tasks.update_many(
         {"po_id": po_id, "status": "open"},
@@ -172,15 +199,15 @@ async def short_close_po(po: Dict[str, Any], actor: Dict[str, Any], reason: str,
                   "decided_by": actor["name"], "decided_at": now_iso()}})
     from services import po_close_settlement_service as _pcs
     from services.vendor_bill_service import sync_po_billing
-    updated.update(await sync_po_billing(po_id))
-    updated["close_settlement"] = await _pcs.record_on_close(updated, actor["name"])
+    po = {**po, **await sync_po_billing(po_id)}
+    await _pcs.record_on_close(po, actor["name"])
     # G6-A — yang tidak jadi datang terbuka lagi di PR & pesanan khususnya, dan perkiraan selesainya dihitung ulang.
-    from services.pr_sourcing_service import samakan_realisasi_po
+    from services.pr_sourcing_service import samakan_catatan_pesanan, samakan_realisasi_po
     from services.special_order_perkiraan import segarkan_dokumen
     await samakan_realisasi_po(po_id, actor_name=actor["name"], alasan=reason or "")
-    await segarkan_dokumen(updated)
-    await kedatangan_berubah(updated)   # G5-B — yang tidak jadi datang bukan lagi janji ke pesanan yang menunggu
-    return safe_doc(updated)
+    await samakan_catatan_pesanan(po, actor_name=actor["name"], event="ditutup-kurang")
+    await segarkan_dokumen(po)
+    await kedatangan_berubah(po)   # G5-B — yang tidak jadi datang bukan lagi janji ke pesanan yang menunggu
 
 
 @router.get("/purchase-orders/{po_id}/close-settlement")
@@ -296,30 +323,30 @@ async def cancel_purchase_order(po_id: str, request: Request) -> Dict[str, Any]:
             "Pakai 'Tutup kurang terima' untuk sisanya, dan retur ke supplier lewat QC untuk barang yang ditolak."))
     # INV-ATOMIC-01 — CAS: prasyarat status di tulisan induk; task gudang menyusul idempoten.
     updated_po = await pintu_status.ambil("purchase_orders",
-        {"id": po_id, "status": {"$in": ["pending", "receiving", "waiting_approval"]}},
+        {"id": po_id, "status": {"$in": ["pending", "receiving", "waiting_approval"]}, LOCK: {"$exists": False}},
         {"$set": {"status": "cancelled", "cancelled_by": actor["name"],
+                  LOCK: kunci_baru("po_batal", actor["name"], {"pelaku": niat.pelaku(actor)}),
                   "cancelled_at": now_iso(), "updated_at": now_iso()},
          "$push": {"timeline": timeline_entry(
              "cancelled", "PO dibatalkan", actor["name"], "")}},
         aktor=actor
     )
     if not updated_po:
-        raise HTTPException(status_code=409, detail="PO sudah berubah status oleh proses lain. Muat ulang layar.")
+        await tolak_kalah("purchase_orders", po_id)
+    await niat.akibat("purchase_orders", updated_po, _akibat)
+    return safe_doc(await db.purchase_orders.find_one({"id": po_id}, {"_id": 0, LOCK: 0}))
 
-    # Cancel related inbound tasks
+
+async def akibat_batal(updated_po: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """Semua yang mengikuti PO batal. Aman diulang (G7-T3)."""
+    po_id = updated_po["id"]
     _undone = await cancel_open_inbound_tasks(po_id, actor["name"], "PO dibatalkan")
-
-    await audit(actor["name"], "po_cancelled", "purchase_order", po_id, {"receiving_rolls_cancelled": _undone})
+    await _audit_sekali(actor, "po_cancelled", po_id, {"receiving_rolls_cancelled": _undone})
     # Audit UI tahap 2 (G4-12) — PO batal → PR yang direalisasikan ke PO ini kembali bisa dipakai (dulu tetap
-    # "Jadi PO" menunjuk PO mati). Idempoten; kegagalan tidak membatalkan pembatalan PO.
-    try:
-        from services import pr_sourcing_service as prs
-        await prs.release_po_realizations(po_id, actor_name=actor["name"], event="dibatalkan")
-    except Exception as exc:  # noqa: BLE001
-        import logging
-        logging.getLogger(__name__).warning("[cancel_purchase_order] PR tidak dilepas: %s", exc)
+    # "Jadi PO" menunjuk PO mati). Idempoten; kegagalan tidak membatalkan pembatalan PO, penyapu mengulangnya.
+    from services import pr_sourcing_service as prs
+    await prs.release_po_realizations(po_id, actor_name=actor["name"], event="dibatalkan")
+    await prs.samakan_catatan_pesanan(updated_po, actor_name=actor["name"], event="dibatalkan")
     from services.special_order_perkiraan import segarkan_dokumen
     await segarkan_dokumen(updated_po)   # G6-A — perkiraan pesanan khususnya dihitung ulang saat itu juga
     await kedatangan_berubah(updated_po)   # G5-B
-
-    return safe_doc(updated_po)

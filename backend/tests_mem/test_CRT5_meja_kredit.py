@@ -435,7 +435,7 @@ async def test_CRT5_X1_kotak_eksposur_baris_berlabel(r1, klien, adm):
     assert r.status_code == 200, r.text
     ex = r.json()
     labels = [x["label"] for x in ex["rows"]]
-    assert labels == ["Piutang barang terkirim", "Pesanan belum dikirim", "Giro belum cair", "Titipan & saldo kredit",
+    assert labels == ["Piutang barang terkirim", "Pesanan belum dikirim", "Giro belum cair", "Titipan & saldo pelanggan",
                       "Eksposur", "Plafon", "Sisa plafon"]
     assert ex["penalty"]["label"] == "Denda belum dibayar (tidak mengurangi plafon)"
     rows = {x["key"]: x for x in ex["rows"]}

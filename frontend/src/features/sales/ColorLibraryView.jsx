@@ -5,13 +5,21 @@
  * Akses: mengikuti izin `color.*` (admin/manager penuh; MD tambah+ubah; sales tambah).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Palette, Search, Plus, RefreshCw, Pencil, Ban, X, Save, Layers, History, AlertTriangle, Pipette, Users } from "lucide-react";
+import { Plus, RefreshCw } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
-import usePagedRows from "../../hooks/usePagedRows";
-import KNSelect from "../../components/KNSelect";
-import { OptionTabs } from "../../components/ListControls";
+import useDaftarLokal from "../../hooks/useDaftarLokal";
+import Button, { IconButton } from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
+import EmptyState from "../../components/EmptyState";
 import ErrorNotice from "../../components/ErrorNotice";
-import { overlayDismiss } from "@/utils/overlayDismiss";
+import FilterSelect from "../../components/FilterSelect";
+import FormModal from "../../components/FormModal";
+import KNSelect from "../../components/KNSelect";
+import ListToolbar from "../../components/ListToolbar";
+import FilterChips from "../../components/FilterChips";
+import PaginationBar from "../../components/PaginationBar";
+import SearchInput from "../../components/SearchInput";
+import StatusBadge from "../../components/StatusBadge";
 import { openRnd } from "../rnd/rndDeepLink";
 import LabdipHistoryModal from "../rnd/LabdipHistoryModal";   // MD-06 — riwayat labdip per warna
 import SampleFormModal from "../rnd/SampleFormModal";
@@ -29,8 +37,17 @@ const SYSTEMS = [
   { value: "TCX", label: "TCX" }, { value: "TPX", label: "TPX" },
   { value: "C", label: "Coated (C)" }, { value: "U", label: "Uncoated (U)" },
 ];
-const STATUS_OPTS = [
-  { value: "active", label: "Aktif" }, { value: "inactive", label: "Nonaktif" }, { value: "all", label: "Semua" },
+const STATUS_OPTS = [["active", "Aktif"], ["inactive", "Nonaktif"], ["all", "Semua status"]];
+const BANTUAN = {
+  internal: "Warna standar perusahaan, acuan produk dan labdip.",
+  customer: "Warna milik pelanggan dan warna produk eksklusif, dipisah per pelanggan.",
+  supplier: "Nama dan kode warna versi tiap pemasok, tercatat saat labdip disetujui.",
+  cocok: "Nama warna di barang yang belum punya warna. Pilih padanannya supaya titik warnanya tampil.",
+};
+const EKSPOR = [
+  { key: "code", header: "Kode" }, { key: "name", header: "Nama" }, { key: "system", header: "Sistem" }, { key: "family", header: "Keluarga warna" },
+  { key: "hex", header: "Hex" }, { key: "pantone_code", header: "Pantone" }, { key: "factory_name", header: "Nama di pabrik" },
+  { key: "status", header: "Status", get: (c) => (c.status === "active" ? "Aktif" : "Nonaktif") },
 ];
 
 export default function ColorLibraryView({ currentUser }) {
@@ -43,13 +60,13 @@ export default function ColorLibraryView({ currentUser }) {
   const [colors, setColors] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [q, setQ] = useState("");
   const [family, setFamily] = useState("");
   const [system, setSystem] = useState("");
   const [status, setStatus] = useState("active");
   const [modal, setModal] = useState(null); // {mode, color}
   const [history, setHistory] = useState(null); // MD-06 — {colorId, label}
   const [variants, setVariants] = useState(null); // {colorId, supplierId} → modal keterkaitan
+  const [rincian, setRincian] = useState("");   // warna yang jendela rinciannya terbuka
   const [tab, setTab] = useState("internal"); // internal | customer | supplier | cocok
   const [belumCocok, setBelumCocok] = useState(null);   // jumlah nama warna tanpa padanan; terisi sesudah tabnya dibuka
   const [reloadKey, setReloadKey] = useState(0);
@@ -83,172 +100,88 @@ export default function ColorLibraryView({ currentUser }) {
   const families = useMemo(
     () => [...new Set(internal.map((c) => c.family).filter(Boolean))].sort(), [internal]);
 
-  const filtered = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    return internal.filter((c) => {
-      if (family && c.family !== family) return false;
-      if (system && c.system !== system) return false;
-      if (s && !`${c.code}${c.name}${c.factory_name || ""}${c.family}`.toLowerCase().includes(s)) return false;
-      return true;
-    });
-  }, [internal, q, family, system]);
-  const { pageRows: pagedColors, pager: colorPager } = usePagedRows(filtered, { pageSize: 24, testId: "color-library-pager" });
+  const filtered = useMemo(() => internal.filter((c) => (!family || c.family === family) && (!system || c.system === system)), [internal, family, system]);
+  const daftar = useDaftarLokal(filtered, ["code", "name", "factory_name", "family"], { pageSize: 24, reset: `${family}|${system}|${status}` });
+  const saring = Boolean(daftar.q.trim() || family || system || status !== "active");
+  const bersihkan = () => { daftar.setQ(""); setFamily(""); setSystem(""); setStatus("active"); };
+  const rinci = rincian && colors.find((c) => c.id === rincian);
 
   const deactivate = async (c) => {
     const ok = await askConfirm({
-      title: `Nonaktifkan warna "${c.code} · ${c.name}"?`,
+      title: `Nonaktifkan warna ${c.code} ${c.name}?`,
       message: "Warna ini tidak lagi muncul di pilihan warna produk baru.",
       confirmLabel: "Nonaktifkan",
       danger: true,
       testId: "color-deactivate-confirm",
     });
     if (!ok) return;
-    try { await axios.delete(`${API}/color-library/${c.id}`); load(); }
+    try { await axios.delete(`${API}/color-library/${c.id}`); setRincian(""); load(); }
     catch (e) { setError(e.response?.data?.detail || "Gagal menonaktifkan warna."); }
   };
 
-  const familyOpts = [{ value: "", label: "Semua keluarga warna" }, ...families.map((f) => ({ value: f, label: f }))];
-
   return (
     <div data-testid="color-library-view">
-      <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi testId="color-kpi-total" label="Warna Internal Aktif" value={activeInternalCount} icon={Palette} />
-        <Kpi testId="color-kpi-family" label="Keluarga warna" value={families.length} icon={Layers} tone="#6B219A" />
-        <Kpi testId="color-kpi-customer" label="Warna Pelanggan" value={customerCount} icon={Users} tone="#B45309" />
-        <div className="section-card hidden lg:block">
-          <div className="section-body flex items-center gap-3 py-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#EAF2FF]"><Palette size={17} className="text-[#0058CC]" /></div>
-            <p className="text-[11px] leading-tight text-[#6B6B73]">Master warna dipakai di <b>Produk</b>, <b>Template Varian</b>, <b>POS</b> & <b>Makloon</b>. Pilih warna via <b>PantoneFinder</b>, bukan teks bebas.</p>
-          </div>
+      <FilterChips testId="color-subtab" ariaLabel="Jenis warna" value={tab} onChange={setTab} className="mb-3" options={[
+        { key: "internal", label: "Warna internal", count: activeInternalCount },
+        { key: "customer", label: "Warna pelanggan", count: customerCount },
+        { key: "supplier", label: "Warna pemasok", count: activeColors.reduce((n, c) => n + (c.supplier_variants || []).length, 0) },
+        { key: "cocok", label: "Cocokkan warna", count: belumCocok ?? undefined },
+      ]} />
+      <p className="mb-2 text-fs-12 text-kn-text-2" data-testid="color-bantuan">{BANTUAN[tab]}</p>
+      {notice && (
+        <div className="notice-bar success mb-2 flex flex-wrap items-center gap-2" role="status" data-testid="color-labdip-notice">
+          <span className="mr-auto">{notice.text}</span>
+          {notice.sampleId && <Button kecil jenis="teks" testId="color-labdip-open" onClick={() => openRnd({ view: "rnd-samples", sampleId: notice.sampleId })}>Buka di R&D</Button>}
+          <Button kecil jenis="teks" onClick={() => setNotice(null)}>Tutup</Button>
         </div>
-      </div>
-
-      <div className="section-card">
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-[#EFF0F2] px-3 pt-2.5" data-testid="color-subtabs">
-          {[["internal", "Warna Internal", Palette, activeInternalCount], ["customer", "Warna Pelanggan", Users, customerCount], ["supplier", "Warna Supplier", Layers, activeColors.reduce((n, c) => n + (c.supplier_variants || []).length, 0)], ["cocok", "Cocokkan Warna", Pipette, belumCocok]].map(([k, label, Icon, n]) => (
-            <button key={k} type="button" data-testid={`color-subtab-${k}`} onClick={() => setTab(k)}
-              className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-[12px] font-semibold transition-colors ${tab === k ? "border-[#0058CC] text-[#0058CC]" : "border-transparent text-[#6B6B73] hover:text-[#1C1C1E]"}`}>
-              <Icon size={13} /> {label} {n !== null && <span className="rounded bg-[#F5F5F7] px-1.5 text-[11px] text-[#6B6B73]">{n}</span>}
-            </button>
-          ))}
-          <p className="ml-auto hidden pb-2 text-[11px] text-[#8E8E93] md:block">
-            {tab === "internal" ? "Warna standar KN (Pantone-style) — acuan produk & labdip."
-              : tab === "customer" ? "Warna milik pelanggan & warna produk eksklusif — dipisah per pelanggan."
-                : tab === "supplier" ? "Nama/kode warna versi tiap supplier — lahir dari labdip ACC, tertaut ke warna internal & produk."
-                  : "Nama warna di barang yang belum punya warna. Pilih padanannya supaya titik warnanya tampil."}
-          </p>
-        </div>
-        {tab === "cocok" ? <CocokkanWarnaTab bolehUbah={canEdit} onRingkas={(r) => setBelumCocok(r.belum)} />
-          : tab === "supplier" ? <SupplierColorsTab onOpenLinks={(colorId, supplierId) => setVariants({ colorId, supplierId })} />
-          : tab === "customer" ? <CustomerColorsTab reloadKey={reloadKey} canApprove={can(perms, "color", "approve")} onOpenLinks={(colorId, supplierId) => setVariants({ colorId, supplierId })} /> : (<>
-        <div className="section-head flex-wrap gap-2">
-          <div className="relative min-w-[180px] flex-1">
-            <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#9A9BA3]" />
-            <input data-testid="color-search" className="field w-full pl-8" placeholder="Cari kode / nama warna…" value={q} onChange={(e) => setQ(e.target.value)} />
-          </div>
-          <KNSelect data-testid="color-family-filter" className="field w-[150px]" value={family} onValueChange={setFamily} options={familyOpts} />
-          <KNSelect data-testid="color-system-filter" className="field w-[140px]" value={system} onValueChange={setSystem} options={[{ value: "", label: "Semua Sistem" }, ...SYSTEMS]} />
-          <OptionTabs testId="color-status-filter" value={status} onChange={setStatus} options={STATUS_OPTS}
-            countOf={(v) => (v === "all" || !v ? allInternal.length : allInternal.filter((c) => c.status === v).length)} />
-          <button data-testid="color-refresh" className="icon-button" onClick={load} aria-label="Muat ulang" title="Muat ulang"><RefreshCw size={14} className={loading ? "animate-spin" : ""} /></button>
-          {canCreate && (
-            <button data-testid="color-create-btn" className="primary-button" onClick={() => setModal({ mode: "create" })}><Plus size={14} /> Tambah Warna</button>
-          )}
-        </div>
-        <div className="section-body">
+      )}
+      {tab === "cocok" && <CocokkanWarnaTab bolehUbah={canEdit} onRingkas={(r) => setBelumCocok(r.belum)} />}
+      {tab === "supplier" && <SupplierColorsTab onOpenLinks={(colorId, supplierId) => setVariants({ colorId, supplierId })} />}
+      {tab === "customer" && <CustomerColorsTab reloadKey={reloadKey} canApprove={can(perms, "color", "approve")} onOpenLinks={(colorId, supplierId) => setVariants({ colorId, supplierId })} />}
+      {tab === "internal" && (
+        <>
+          <ListToolbar testId="color-bilah" count={loading ? null : `${daftar.shown.length} warna`} actions={(
+            <>
+              <IconButton icon={RefreshCw} label="Muat ulang" testId="color-refresh" onClick={load} />
+              {canCreate && <Button jenis="utama" icon={Plus} testId="color-create-btn" onClick={() => setModal({ mode: "create" })}>Tambah warna</Button>}
+            </>
+          )}>
+            <SearchInput testId="color-search" value={daftar.q} onChange={daftar.setQ} placeholder="Cari kode atau nama warna" />
+            <FilterSelect testId="color-family-filter" ariaLabel="Keluarga warna" value={family} onChange={setFamily}
+              options={[{ key: "", label: "Semua keluarga warna" }, ...families.map((f) => ({ key: f, label: f, count: internal.filter((c) => c.family === f).length }))]} />
+            <FilterSelect testId="color-system-filter" ariaLabel="Sistem warna" value={system} onChange={setSystem} options={[{ key: "", label: "Semua sistem" }, ...SYSTEMS.map((o) => ({ key: o.value, label: o.label }))]} />
+            <FilterSelect testId="color-status-filter" ariaLabel="Status warna" value={status} onChange={setStatus}
+              options={STATUS_OPTS.map(([key, label]) => ({ key, label, count: key === "all" ? allInternal.length : allInternal.filter((c) => c.status === key).length }))} />
+          </ListToolbar>
           <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="color-error" />
-          {notice && (
-            <div className="notice-bar success mb-2 flex flex-wrap items-center gap-2 text-[12px]" data-testid="color-labdip-notice">
-              <span>{notice.text}</span>
-              {notice.sampleId && (
-                <button type="button" className="link-button" data-testid="color-labdip-open"
-                  onClick={() => openRnd({ view: "rnd-samples", sampleId: notice.sampleId })}>Buka di R&D →</button>
-              )}
-              <button type="button" className="ml-auto" aria-label="Tutup" onClick={() => setNotice(null)}><X size={12} /></button>
-            </div>
-          )}
-          {loading ? (
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
-              {Array.from({ length: 12 }).map((_, i) => <div key={i} className="h-[104px] animate-pulse rounded-lg bg-[#F5F5F7]" />)}
-            </div>
-          ) : filtered.length === 0 ? (
-            <div data-testid="color-empty" className="py-14 text-center text-[12px] text-[#8E8E93]">
-              <Palette size={28} className="mx-auto mb-2 text-gray-300" />Belum ada warna yang cocok.
-              {canCreate && <div className="mt-2"><button className="secondary-button" onClick={() => setModal({ mode: "create" })}><Plus size={13} /> Tambah Warna</button></div>}
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
-              {filtered.length > 24 && <div className="col-span-full">{colorPager}</div>}
-              {pagedColors.map((c) => (
-                <div key={c.id} data-testid={`color-card-${c.id}`} className={`group relative overflow-hidden rounded-lg border ${c.status === "inactive" ? "border-dashed border-[#E5E5EA] opacity-60" : "border-[#E5E5EA]"} bg-white`}>
-                  <div className="h-14 w-full" style={{ backgroundColor: c.hex }} />
-                  {Number(c.labdip_overdue_count) > 0 && (
-                    <button type="button" data-testid={`color-labdip-overdue-${c.id}`}
-                      title={`${c.labdip_overdue_count} putaran labdip lewat tanggal butuh — klik untuk riwayat`}
-                      onClick={() => setHistory({ colorId: c.id, label: `warna ${c.code} · ${c.name}` })}
-                      className="absolute left-1.5 top-1.5 flex items-center gap-1 rounded bg-[#C62828] px-1.5 py-0.5 text-[9.5px] font-bold text-white shadow">
-                      <AlertTriangle size={10} /> Labdip telat {c.labdip_overdue_count}
-                    </button>
-                  )}
-                  <div className="p-2">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="truncate text-[12px] font-bold text-[#1C1C1E]">{c.code}</span>
-                      <span className="shrink-0 rounded bg-[#F5F5F7] px-1 text-[10px] font-bold text-[#6B6B73]">{c.system}</span>
-                    </div>
-                    <p className="truncate text-[11px] text-[#6B6B73]">{c.name}</p>
-                    {(c.pantone_code || (c.source || {}).kind === "labdip") && (
-                      <p className="truncate text-[11px] text-[#6B6B73]" data-testid={`color-pantone-${c.id}`}>
-                        {c.pantone_code ? `Pantone ${c.pantone_code}` : ""}{(c.source || {}).kind === "labdip" ? `${c.pantone_code ? " · " : ""}lahir dari labdip ${c.source.sample_number || ""}` : ""}
-                      </p>
-                    )}
-                    {c.factory_name && (
-                      <p className="truncate text-[11px] text-[#6B6B73]" data-testid={`color-factory-name-${c.id}`} title="Nama versi pabrik/supplier">pabrik: {c.factory_name}</p>
-                    )}
-                    <button type="button" data-testid={`color-variants-${c.id}`} onClick={() => setVariants({ colorId: c.id, supplierId: "" })}
-                      title="Keterkaitan: warna internal ↔ versi supplier ↔ master produk"
-                      className={`mt-0.5 inline-flex max-w-full items-center gap-1 rounded px-1.5 py-px text-[11px] font-semibold ${(c.supplier_variants || []).length ? "bg-[#EEF4FF] text-[#0058CC] hover:bg-[#DCE8FF]" : "bg-[#F5F5F7] text-[#8E8E93] hover:bg-[#ECECEF]"}`}>
-                      <Layers size={10} className="shrink-0" /> <span className="truncate">{(c.supplier_variants || []).length} versi supplier</span>
-                    </button>
-                    <p className="mt-0.5 flex items-center justify-between gap-1 text-[11px] text-[#8E8E93]">
-                      <span className="truncate">{c.family || "—"}</span>
-                      <span className="font-mono">{c.hex}</span>
-                    </p>
-                    {canCreate && c.status !== "inactive" && (
-                      <div className="mt-1.5 flex gap-1">
-                        <button data-testid={`color-labdip-${c.id}`}
-                          title="Buat permintaan labdip memakai warna ini (warna dari pustaka, bukan teks bebas)"
-                          className="flex-1 rounded border border-[#E5E5EA] px-1 py-[3px] text-[11px] font-bold text-[#0058CC] hover:border-[#0058CC] hover:bg-[#F2F7FF]"
-                          onClick={() => setLabdipColor(c)}>
-                          Buat Labdip
-                        </button>
-                        <button data-testid={`color-history-${c.id}`}
-                          title="Riwayat labdip warna ini: putaran, tanggal butuh, hasil"
-                          className="rounded border border-[#E5E5EA] px-1.5 py-[3px] text-[#6B6B73] hover:border-[#0058CC] hover:text-[#0058CC]"
-                          onClick={() => setHistory({ colorId: c.id, label: `warna ${c.code} · ${c.name}` })}>
-                          <History size={11} />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                  {(canEdit || canDelete) && (
-                    <div className="absolute right-1 top-1 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100">
-                      {canEdit && <button data-testid={`color-edit-${c.id}`} className="rounded bg-white/90 p-1 shadow-sm hover:bg-white" onClick={() => setModal({ mode: "edit", color: c })} aria-label="Ubah"><Pencil size={12} className="text-[#0058CC]" /></button>}
-                      {canDelete && c.status === "active" && (
-                        <button data-testid={`color-delete-${c.id}`} className="rounded bg-white/90 p-1 shadow-sm hover:bg-white" onClick={() => deactivate(c)} aria-label="Nonaktifkan"><Ban size={12} className="text-[#A8221A]" /></button>
-                      )}
-                    </div>
-                  )}
+          {loading && !colors.length ? <EmptyState kind="loading" what="warna" testId="color-loading" />
+            : daftar.shown.length === 0 ? (error ? null : <EmptyState kind={saring ? "filtered" : "empty"} what="warna" onReset={bersihkan} testId="color-empty" />)
+              : (
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6" data-testid="color-galeri">
+                  {daftar.pageRows.map((c) => <KartuWarna key={c.id} c={c} onClick={() => setRincian(c.id)} />)}
                 </div>
-              ))}
-            </div>
+              )}
+          {daftar.shown.length > daftar.pager.pageSize && (
+            <PaginationBar {...daftar.pager} label="warna" testId="color-library-pager" exportConfig={{ filename: "pustaka-warna", rows: daftar.pageRows, fetchAll: async () => daftar.shown, columns: EKSPOR }} />
           )}
-        </div>
-        </>)}
-      </div>
+        </>
+      )}
+
+      <DetailPopup open={!!rinci} onClose={() => setRincian("")} testId="color-detail" maxWidth="max-w-xl" title={rinci ? `${rinci.code} ${rinci.name}` : ""}
+        badges={rinci?.status === "inactive" ? <StatusBadge tone="neutral" label="Nonaktif" /> : null} footer={rinci && (
+          <>
+            {canDelete && rinci.status === "active" && <Button jenis="bahaya" testId={`color-delete-${rinci.id}`} onClick={() => deactivate(rinci)}>Nonaktifkan</Button>}
+            {canEdit && <Button testId={`color-edit-${rinci.id}`} onClick={() => { setModal({ mode: "edit", color: rinci }); setRincian(""); }}>Ubah</Button>}
+            {canCreate && rinci.status !== "inactive" && <Button jenis="utama" testId={`color-labdip-${rinci.id}`} onClick={() => { setLabdipColor(rinci); setRincian(""); }}>Buat labdip</Button>}
+          </>
+        )}>
+        {rinci && <RincianWarna c={rinci} bolehRiwayat={canCreate && rinci.status !== "inactive"} onKeterkaitan={() => setVariants({ colorId: rinci.id, supplierId: "" })}
+          onRiwayat={() => setHistory({ colorId: rinci.id, label: `warna ${rinci.code} ${rinci.name}` })} />}
+      </DetailPopup>
 
       {modal && (
         <ColorModal mode={modal.mode} color={modal.color} onClose={() => setModal(null)}
-          onSaved={() => { setModal(null); load(); }} onError={setError} />
+          onSaved={() => { setModal(null); load(); }} />
       )}
       {history && (
         <LabdipHistoryModal colorId={history.colorId} label={history.label} onClose={() => setHistory(null)} />
@@ -256,7 +189,7 @@ export default function ColorLibraryView({ currentUser }) {
       {variants && <ColorLinksModal colorId={variants.colorId} focusSupplierId={variants.supplierId} onClose={() => setVariants(null)} />}
       {labdipColor && (
         <SampleFormModal selectedEntity={selectedEntity} lockType="labdip"
-          prefill={{ color_id: labdipColor.id, sample_type: "labdip", source_label: `warna ${labdipColor.code} · ${labdipColor.name}` }}
+          prefill={{ color_id: labdipColor.id, sample_type: "labdip", source_label: `warna ${labdipColor.code} ${labdipColor.name}` }}
           onClose={() => setLabdipColor(null)}
           onSaved={(created) => {
             setNotice({ text: `Permintaan labdip ${created?.number || ""} untuk warna ${labdipColor.code} dibuat.`, sampleId: created?.id || "" });
@@ -267,18 +200,45 @@ export default function ColorLibraryView({ currentUser }) {
   );
 }
 
-function Kpi({ label, value, icon: Icon, tone = "#0058CC", testId }) {
+/** Satu contoh warna di galeri: warna, kode, nama. Keterangan lain di rincian. */
+function KartuWarna({ c, onClick }) {
+  const telat = Number(c.labdip_overdue_count) || 0;
   return (
-    <div className="section-card" data-testid={testId}>
-      <div className="section-body flex items-center gap-3 py-3">
-        <div className="flex h-9 w-9 items-center justify-center rounded-lg" style={{ backgroundColor: `${tone}14` }}><Icon size={17} style={{ color: tone }} /></div>
-        <div><p className="text-[10px] font-bold uppercase text-[#8E8E93]">{label}</p><p className="text-[18px] font-bold tabular-nums leading-tight">{value}</p></div>
+    <button type="button" data-testid={`color-card-${c.id}`} onClick={onClick}
+      className={`flex w-full flex-col items-stretch justify-start overflow-hidden rounded-lg border border-kn-divider bg-white text-left hover:border-kn-action ${c.status === "inactive" ? "opacity-60" : ""}`}>
+      <span className="block h-20 w-full" style={{ backgroundColor: c.hex }} aria-hidden="true" />
+      <span className="block p-3">
+        <span className="block truncate text-fs-14 font-semibold">{c.code}</span>
+        <span className="block truncate text-fs-14 text-kn-text-2">{c.name}</span>
+        {telat > 0 && <span className="mt-1 block"><StatusBadge tone="danger" label={`Labdip telat ${telat}`} testId={`color-labdip-overdue-${c.id}`} /></span>}
+      </span>
+    </button>
+  );
+}
+
+function RincianWarna({ c, bolehRiwayat, onKeterkaitan, onRiwayat }) {
+  const versi = (c.supplier_variants || []).length;
+  const telat = Number(c.labdip_overdue_count) || 0;
+  const isi = [
+    ["Sistem", SYSTEMS.find((x) => x.value === c.system)?.label || c.system], ["Keluarga warna", c.family], ["Hex", c.hex],
+    ["Pantone", c.pantone_code, `color-pantone-${c.id}`], ["Nama di pabrik", c.factory_name, `color-factory-name-${c.id}`],
+    ["Asal", (c.source || {}).kind === "labdip" ? `Labdip ${c.source.sample_number || ""}`.trim() : ""],
+  ].filter(([, v]) => v);
+  return (
+    <div className="space-y-4 text-fs-14">
+      <div className="h-28 w-full rounded-lg border border-kn-divider" style={{ backgroundColor: c.hex }} />
+      <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {isi.map(([label, nilai, testId]) => <div key={label} data-testid={testId}><dt className="field-label">{label}</dt><dd>{nilai}</dd></div>)}
+      </dl>
+      <div className="flex flex-wrap gap-2">
+        <Button testId={`color-variants-${c.id}`} onClick={onKeterkaitan}>{versi ? `${versi} versi pemasok dan produknya` : "Pemasok dan produk"}</Button>
+        {(bolehRiwayat || telat > 0) && <Button testId={`color-history-${c.id}`} onClick={onRiwayat}>{telat > 0 ? `Riwayat labdip, ${telat} telat` : "Riwayat labdip"}</Button>}
       </div>
     </div>
   );
 }
 
-function ColorModal({ mode, color, onClose, onSaved, onError }) {
+function ColorModal({ mode, color, onClose, onSaved }) {
   const [form, setForm] = useState({
     code: color?.code || "", name: color?.name || "", factory_name: color?.factory_name || "", hex: color?.hex || "#",
     system: color?.system || "KN", family: color?.family || "", status: color?.status || "active",
@@ -286,13 +246,14 @@ function ColorModal({ mode, color, onClose, onSaved, onError }) {
     exclusive_customer_id: color?.exclusive_customer_id || "",
   });
   const [saving, setSaving] = useState(false);
+  const [galat, setGalat] = useState("");
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
   const hexValid = /^#[0-9a-fA-F]{6}$/.test(form.hex);
 
   const save = async () => {
-    if (mode === "create" && !form.code.trim()) { onError("Kode warna wajib diisi."); return; }
-    if (!hexValid) { onError("Hex tidak valid (mis. #1A2B3C)."); return; }
-    setSaving(true);
+    if (mode === "create" && !form.code.trim()) { setGalat("Kode warna wajib diisi."); return; }
+    if (!hexValid) { setGalat("Hex tidak valid, contoh #1A2B3C."); return; }
+    setSaving(true); setGalat("");
     try {
       if (mode === "edit") {
         await axios.patch(`${API}/color-library/${color.id}`, {
@@ -304,76 +265,40 @@ function ColorModal({ mode, color, onClose, onSaved, onError }) {
       }
       onSaved();
     } catch (e) {
-      onError(e.response?.data?.detail || "Gagal menyimpan warna.");
+      setGalat(e.response?.data?.detail || "Gagal menyimpan warna.");
       setSaving(false);
     }
   };
 
   return (
-    <div data-testid="color-modal" className="fixed inset-0 z-[160] flex items-center justify-center bg-black/50 p-4" {...overlayDismiss(onClose)}>
-      <div className="w-full max-w-[460px] overflow-hidden rounded-xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between border-b border-[#EFF0F2] px-4 py-3">
-          <h2 className="flex items-center gap-2 text-[15px] font-bold"><Palette size={16} className="text-[#0058CC]" /> {mode === "edit" ? "Ubah Warna" : "Tambah Warna"}</h2>
-          <button className="icon-button" onClick={onClose} aria-label="Tutup"><X size={18} /></button>
-        </div>
-        <div className="space-y-3 p-4">
-          <div className="flex items-center gap-3">
-            <div className="h-16 w-16 shrink-0 rounded-lg border border-[#E5E5EA]" style={{ backgroundColor: hexValid ? form.hex : "#F5F5F7" }} />
-            <div className="flex-1 space-y-2">
-              <Field label="Kode Warna *">
-                <input data-testid="color-form-code" className="field" placeholder="KN-BLU-01" value={form.code} onChange={set("code")} disabled={mode === "edit"} autoFocus={mode === "create"} />
-              </Field>
-              <Field label="Nama Warna KN *">
-                <input data-testid="color-form-name" className="field" placeholder="Biru Indigo" value={form.name} onChange={set("name")} />
-              </Field>
-              <Field label="Nama versi pabrik / supplier">
-                <input data-testid="color-form-factory-name" className="field" placeholder="mis. Navy 19-4028 (nama di pabrik)" value={form.factory_name} onChange={set("factory_name")} />
-              </Field>
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <Field label="Hex *">
-              <div className="flex items-center gap-1.5">
-                <input type="color" data-testid="color-form-hex-picker" className="h-9 w-10 shrink-0 cursor-pointer rounded border border-[#E5E5EA]" value={hexValid ? form.hex : "#888888"} onChange={(e) => setForm({ ...form, hex: e.target.value })} />
-                <input data-testid="color-form-hex" className="field" placeholder="#RRGGBB" value={form.hex} onChange={set("hex")} />
-              </div>
-            </Field>
-            <Field label="Sistem">
-              <KNSelect data-testid="color-form-system" className="field" value={form.system} onValueChange={(v) => setForm({ ...form, system: v })} options={SYSTEMS} />
-            </Field>
-            <Field label="Keluarga warna">
-              <input data-testid="color-form-family" className="field" placeholder="Biru / Merah / …" value={form.family} onChange={set("family")} />
-            </Field>
-            {/* UAT 24 Okt (P3.5) — kode Pantone eksplisit, wajib jelas untuk labdip ke supplier. */}
-            <Field label="Kode Pantone">
-              <input data-testid="color-form-pantone" className="field font-mono" placeholder="19-4052 TCX / 186 C" value={form.pantone_code}
-                onChange={(e) => setForm({ ...form, pantone_code: e.target.value.toUpperCase() })} />
-            </Field>
-            <Field label="Milik pelanggan (eksklusif)" wadah="div">
-              <PelangganSelect testId="color-form-customer" value={form.exclusive_customer_id} label="— Warna internal (umum) —"
-                onSelect={(c) => setForm({ ...form, exclusive_customer_id: c?.id || "" })} />
-            </Field>
-            {mode === "edit" && (
-              <Field label="Status">
-                <KNSelect data-testid="color-form-status" className="field" value={form.status} onValueChange={(v) => setForm({ ...form, status: v })} options={[{ value: "active", label: "Aktif" }, { value: "inactive", label: "Nonaktif" }]} />
-              </Field>
-            )}
-          </div>
-        </div>
-        <div className="flex justify-end gap-2 border-t border-[#EFF0F2] px-4 py-3">
-          <button className="secondary-button" onClick={onClose}>Batal</button>
-          <button data-testid="color-form-save" className="primary-button" onClick={save} disabled={saving}><Save size={14} /> {saving ? "Menyimpan…" : "Simpan"}</button>
-        </div>
+    <FormModal open onClose={onClose} testId="color-modal" size="md" title={mode === "edit" ? "Ubah warna" : "Tambah warna"} onSubmit={save} busy={saving} error={galat}
+      submitLabel="Simpan" submitTestId="color-form-save">
+      <div className="mb-3 h-16 w-full rounded-lg border border-kn-divider" style={{ backgroundColor: hexValid ? form.hex : "var(--kn-neutral-soft)" }} aria-hidden="true" />
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Field label="Kode warna, wajib"><input data-testid="color-form-code" className="field" placeholder="KN-BLU-01" value={form.code} onChange={set("code")} disabled={mode === "edit"} autoFocus={mode === "create"} /></Field>
+        <Field label="Nama warna, wajib"><input data-testid="color-form-name" className="field" placeholder="Biru Indigo" value={form.name} onChange={set("name")} /></Field>
+        <Field label="Hex, wajib" wadah="div">
+          <span className="flex items-center gap-2">
+            <input type="color" aria-label="Pilih warna" data-testid="color-form-hex-picker" className="h-11 w-12 shrink-0 cursor-pointer rounded border border-kn-divider" value={hexValid ? form.hex : "#888888"} onChange={set("hex")} />
+            <input data-testid="color-form-hex" aria-label="Hex" className="field" placeholder="#RRGGBB" value={form.hex} onChange={set("hex")} />
+          </span>
+        </Field>
+        <Field label="Sistem"><KNSelect data-testid="color-form-system" className="field" value={form.system} onValueChange={(v) => setForm({ ...form, system: v })} options={SYSTEMS} /></Field>
+        <Field label="Keluarga warna"><input data-testid="color-form-family" className="field" placeholder="mis. Biru" value={form.family} onChange={set("family")} /></Field>
+        {/* UAT 24 Okt (P3.5) — kode Pantone eksplisit, wajib jelas untuk labdip ke supplier. */}
+        <Field label="Kode Pantone"><input data-testid="color-form-pantone" className="field" placeholder="19-4052 TCX" value={form.pantone_code} onChange={(e) => setForm({ ...form, pantone_code: e.target.value.toUpperCase() })} /></Field>
+        <Field label="Nama di pabrik atau pemasok"><input data-testid="color-form-factory-name" className="field" placeholder="mis. Navy 19-4028" value={form.factory_name} onChange={set("factory_name")} /></Field>
+        <Field label="Milik pelanggan" wadah="div">
+          <PelangganSelect testId="color-form-customer" value={form.exclusive_customer_id} label="Warna internal, untuk semua" onSelect={(c) => setForm({ ...form, exclusive_customer_id: c?.id || "" })} />
+        </Field>
+        {mode === "edit" && (
+          <Field label="Status"><KNSelect data-testid="color-form-status" className="field" value={form.status} onValueChange={(v) => setForm({ ...form, status: v })} options={[{ value: "active", label: "Aktif" }, { value: "inactive", label: "Nonaktif" }]} /></Field>
+        )}
       </div>
-    </div>
+    </FormModal>
   );
 }
 
 function Field({ label, children, wadah: Wadah = "label" }) {   // wadah="div" untuk pemilih yang berisi tombol
-  return (
-    <Wadah className="block">
-      <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">{label}</span>
-      {children}
-    </Wadah>
-  );
+  return <Wadah className="block"><span className="field-label">{label}</span>{children}</Wadah>;
 }

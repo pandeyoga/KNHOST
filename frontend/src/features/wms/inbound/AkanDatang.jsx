@@ -12,10 +12,10 @@ import DocNumber, { docEntityId } from "../../../components/DocNumber";
 import EntityBadge from "../../../components/EntityBadge";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
-import { ListToolbar, SearchInput } from "../../../components/ListPageParts";
+import ListToolbar from "../../../components/ListToolbar";
+import SearchInput from "../../../components/SearchInput";
 import { formatDate, formatQty } from "../../../utils/formatters";
 import ListLimitNote, { metaFromHeaders } from "../ListLimitNote";
-import { OpsCount } from "../OpsListParts";
 import SaringanKerja, { useSaringanKerja } from "../SaringanKerja";
 
 const LEMBAR = 50;
@@ -54,12 +54,10 @@ export default function AkanDatang({ onTerima, testId = "akan-datang" }) {
 
   const disaring = kerja.aktif || Boolean(cari.trim());
   return (
-    <div className="grid gap-2" data-testid={testId}>
-      <ListToolbar testId={`${testId}-bar`}>
-        <SearchInput value={cari} onChange={setCari} placeholder="Nomor PO, pemasok, barang" testId={`${testId}-cari`}
-          className="min-w-[220px] flex-1 sm:max-w-[320px]" />
+    <div data-testid={testId}>
+      <ListToolbar testId={`${testId}-bar`} count={rows ? `${formatQty(meta?.total ?? rows.length)} barang` : "Memuat…"}>
+        <SearchInput value={cari} onChange={setCari} placeholder="Cari PO, pemasok, atau barang" testId={`${testId}-cari`} />
         <SaringanKerja kerja={kerja} testId={`${testId}-saring`} />
-        <OpsCount testId={`${testId}-jumlah`}>{rows ? `${meta?.total ?? rows.length} barang` : "Memuat…"}</OpsCount>
       </ListToolbar>
       <ResponsiveTable testId={`${testId}-tabel`} rows={rows || []} rowKey="id" loading={rows === null} error={galat} onRetry={muat}
         what="barang yang akan datang" filtered={disaring} onReset={() => { kerja.kosongkan(); setCari(""); }}
@@ -71,12 +69,12 @@ export default function AkanDatang({ onTerima, testId = "akan-datang" }) {
               {t.terlambat && <StatusBadge tone="danger" icon="clock" testId={`${testId}-terlambat-${t.id}`}>Terlambat</StatusBadge>}
             </span>) },
           { key: "product_name", header: "Barang", mobile: "title", render: (t) => (
-            <span><span className="font-semibold">{t.product_name || t.sku}</span>{t.sku && t.product_name && <span className="block text-fs-12 text-kn-text-2">{t.sku}</span>}</span>) },
+            <b title={t.sku}>{t.product_name || t.sku}</b>) },
           { key: "supplier_name", header: "Pemasok", mobile: "subtitle" },
           { key: "sisa", header: "Belum diterima", align: "right", mobile: "amount",
             render: (t) => `${formatQty(Math.max(0, Number(t.expected_qty || t.quantity || 0) - Number(t.received_qty || 0)))} ${t.unit || ""}` },
-          { key: "po_number", header: "Nomor PO", render: (t) => (
-            <span className="inline-flex flex-wrap items-center gap-1.5"><DocNumber number={t.po_number} entityId={docEntityId(t)} className="font-mono" />
+          { key: "po_number", header: "PO", render: (t) => (
+            <span className="inline-flex flex-wrap items-center gap-1.5"><DocNumber number={t.po_number} entityId={docEntityId(t)} />
               <EntityBadge entityId={docEntityId(t)} /></span>) },
           { key: "warehouse_name", header: "Gudang" },
         ]}

@@ -203,7 +203,8 @@ test("A2/F1: tab Cutting — 9 baris catalogue jadi satu paket; Potong semua mem
   await tick();
   const pkgs = [...document.body.querySelectorAll('[data-testid^="cutting-pkg-"]')].filter((e) => !e.dataset.testid.startsWith("cutting-pkg-cut-all"));
   expect(pkgs.map((e) => e.dataset.testid)).toEqual(["cutting-pkg-so5"]);   // satu paket; tugas SO biasa tidak ikut
-  expect(q("cutting-pkg-so5").textContent).toMatch(/9 baris · dipotong 0\/9/);
+  expect(q("cutting-pkg-so5").textContent).toMatch(/9 baris/);
+  expect(q("cutting-pkg-so5").querySelector('[title="dipotong 0/9"]')).not.toBeNull();
   expect(q("cutting-pkg-cut-all-so5").textContent).toMatch(/Potong semua \(9\)/);
   await act(async () => { q("cutting-pkg-cut-all-so5").click(); });
   await tick();

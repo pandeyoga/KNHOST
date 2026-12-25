@@ -50,7 +50,7 @@ LOCKED_COLLECTIONS = ["wms_tasks", "sales_orders", "warehouse_transfers", "cycle
                       # G2-C — nota denda: terbit, bebaskan, dan ubah nominal memegang notanya selama jurnalnya ditulis.
                       "penalties",
                       # G7-T3 — rekening kas/bank: kuncinya hidup selama jurnal saldo awalnya ditulis atau dibalik.
-                      "bank_accounts",
+                      "bank_accounts", "bank_account_changes",
                       # G2-C — pinjaman antar-PT: cairkan, angsur, dan batal memegang dokumen pemberinya.
                       "interco_loans"]
 

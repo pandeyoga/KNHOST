@@ -19,10 +19,10 @@ import { docStatusLabel } from "../../utils/docStatus";      // 23 Okt — tanpa
 import { formatDate } from "../../utils/formatters";
 
 const STAGE_TONE = {
-  sales_return: "border-[#F5C9A6] bg-[#FFF7EF] text-[#8C4A00]",
-  interco_return: "border-[#BDE5CC] bg-[#F2FBF6] text-[#0F6B52]",
-  purchase_return: "border-[#CBD9F5] bg-[#F3F7FF] text-[#123E8C]",
-  kept: "border-[#E5E5EA] bg-[#F7F7F9] text-[#3C3C43]",
+  sales_return: "border-kn-warning-text bg-kn-warning-soft text-kn-warning-text",
+  interco_return: "border-kn-success-text bg-kn-success-soft text-kn-success-text",
+  purchase_return: "border-kn-action bg-kn-action-soft text-kn-action",
+  kept: "border-kn-divider bg-kn-neutral-soft text-kn-neutral",
 };
 
 function fmtQty(n) {
@@ -57,7 +57,7 @@ export default function ReturnChainPanel({ docId }) {
         <div className="section-header inline-flex items-center gap-1.5">
           <Route size={14} /> Jejak Retur
         </div>
-        <div className="flex items-center gap-2 text-[11.5px] text-[#6E6E73] px-1 py-2">
+        <div className="flex items-center gap-2 text-fs-12 text-kn-text-2 px-1 py-2">
           <Loader2 size={13} className="spin" /> Menyusun rantai retur…
         </div>
       </div>
@@ -70,7 +70,7 @@ export default function ReturnChainPanel({ docId }) {
         <div className="section-header inline-flex items-center gap-1.5">
           <Route size={14} /> Jejak Retur
         </div>
-        <div className="flex items-start gap-1.5 text-[11.5px] text-[#B4231F] px-1 py-2">
+        <div className="flex items-start gap-1.5 text-fs-12 text-kn-danger-text px-1 py-2">
           <AlertCircle size={13} className="mt-0.5 shrink-0" /> {err}
         </div>
       </div>
@@ -85,20 +85,20 @@ export default function ReturnChainPanel({ docId }) {
       <div className="section-header flex items-center justify-between">
         <span className="inline-flex items-center gap-1.5"><Route size={14} /> Jejak Retur</span>
         <span data-testid="return-chain-complete"
-              className={`text-[10px] rounded px-2 py-0.5 border ${
+              className={`text-fs-12 rounded px-2 py-0.5 border ${
                 data?.complete
-                  ? "border-[#BDE5CC] bg-[#F2FBF6] text-[#0F6B52]"
-                  : "border-[#EFD9A8] bg-[#FFF3DC] text-[#9A6700]"}`}>
+                  ? "border-kn-success-text bg-kn-success-soft text-kn-success-text"
+                  : "border-kn-warning-text bg-kn-warning-soft text-kn-warning-text"}`}>
           {data?.complete ? "Rantai lengkap" : "Rantai belum tuntas"}
         </span>
       </div>
 
-      <p className="text-[11px] text-[#6E6E73] px-1 mb-2" data-testid="return-chain-summary">
+      <p className="text-fs-12 text-kn-text-2 px-1 mb-2" data-testid="return-chain-summary">
         {data?.summary || "Belum ada jejak."}
       </p>
 
       {steps.length === 0 && (
-        <div className="px-1 py-3 text-[11.5px] text-[#8E8E93]" data-testid="return-chain-empty">
+        <div className="px-1 py-3 text-fs-12 text-kn-text-2" data-testid="return-chain-empty">
           Belum ada dokumen lanjutan. Kalau barangnya berasal dari pembelian internal,
           kembalikan lewat <b>Retur Antar-PT</b>; kalau dari supplier, lewat <b>Retur Beli</b>.
         </div>
@@ -107,7 +107,7 @@ export default function ReturnChainPanel({ docId }) {
       <ReturnChainMap steps={steps} rolls={rolls} currentId={docId} />
 
       {steps.length > 0 && (
-        <div className="text-[10px] font-bold uppercase tracking-wide text-[#8E8E93] mb-1 px-1">Rincian langkah</div>
+        <div className="text-fs-12 font-bold text-kn-text-2 mb-1 px-1">Rincian langkah</div>
       )}
       <ol className="space-y-1.5">
         {steps.map((s, i) => (
@@ -115,14 +115,14 @@ export default function ReturnChainPanel({ docId }) {
               data-testid={`return-chain-step-${s.stage}-${s.doc_id || i}`}
               className={`rounded-md border px-2.5 py-2 ${STAGE_TONE[s.stage] || STAGE_TONE.kept}`}>
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide">
+              <span className="inline-flex items-center gap-1.5 text-fs-12 font-bold">
                 {i + 1}. {s.stage_label}
                 {s.number ? <b className="font-mono normal-case">{s.number}</b> : null}
               </span>
-              <span className="text-[10px] shrink-0 inline-flex items-center gap-1">
+              <span className="text-fs-12 shrink-0 inline-flex items-center gap-1">
                 {s.redacted && (
                   <span data-testid={`return-chain-redacted-${s.doc_id || i}`}
-                        className="inline-flex items-center gap-1 rounded border border-[#E5E5EA] bg-white px-1.5 py-0.5 text-[9.5px] text-[#6E6E73]"
+                        className="inline-flex items-center gap-1 rounded border border-kn-divider bg-white px-1.5 py-0.5 text-fs-12 text-kn-text-2"
                         title="Dokumen milik badan usaha lain — hanya ringkasannya yang boleh tampil">
                     <EyeOff size={9} /> ringkasan
                   </span>
@@ -130,7 +130,7 @@ export default function ReturnChainPanel({ docId }) {
                 {docStatusLabel(s.status)}{s.date ? ` · ${formatDate(s.date)}` : ""}
               </span>
             </div>
-            <div className="mt-0.5 text-[11px] leading-snug">
+            <div className="mt-0.5 text-fs-12 leading-snug">
               {s.entity_name && (
                 <span className="inline-flex items-center gap-1 mr-1">
                   <Building2 size={10} /> {s.entity_name}
@@ -154,12 +154,12 @@ export default function ReturnChainPanel({ docId }) {
 
       {rolls.length > 0 && (
         <div className="mt-2.5">
-          <div className="text-[10px] font-bold uppercase tracking-wide text-[#8E8E93] mb-1 inline-flex items-center gap-1">
+          <div className="text-fs-12 font-bold text-kn-text-2 mb-1 inline-flex items-center gap-1">
             <Boxes size={11} /> Barangnya sekarang
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-[11px]" data-testid="return-chain-rolls">
-              <thead className="bg-[#FAFBFC] text-[10px] uppercase text-[#8E8E93]">
+            <table className="w-full text-fs-12" data-testid="return-chain-rolls">
+              <thead className="bg-kn-neutral-soft text-fs-12 text-kn-text-2">
                 <tr>
                   <th className="text-left px-2 py-1.5">Roll / Lot</th>
                   <th className="text-left px-2 py-1.5">Grade</th>
@@ -169,14 +169,14 @@ export default function ReturnChainPanel({ docId }) {
                   <th className="text-left px-2 py-1.5">Asal</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#F2F2F5]">
+              <tbody className="divide-y divide-kn-divider">
                 {rolls.map((r) => (
                   <tr key={r.roll_id} data-testid={`return-chain-roll-${r.roll_id}`}>
                     <td className="px-2 py-1.5">
                       <span className="font-medium">
                         {r.roll_no || (r.redacted ? "—" : r.roll_id)}
                       </span>
-                      <span className="block text-[10px] font-mono text-[#9A9BA3]">
+                      <span className="block text-fs-12 font-mono text-kn-text-2">
                         {r.lot || (r.redacted ? "detail milik badan usaha lain" : "")}
                       </span>
                     </td>
@@ -186,7 +186,7 @@ export default function ReturnChainPanel({ docId }) {
                     </td>
                     <td className="px-2 py-1.5">{docStatusLabel(r.status)}</td>
                     <td className="px-2 py-1.5">{r.owner_entity_name || "—"}</td>
-                    <td className="px-2 py-1.5 text-[10px] text-[#6E6E73]">
+                    <td className="px-2 py-1.5 text-fs-12 text-kn-text-2">
                       {r.supplier_name ? `${r.supplier_name}` : ""}
                       {r.po_number ? ` · ${r.po_number}` : ""}
                       {r.origin_interco_number ? ` · internal ${r.origin_interco_number}` : ""}

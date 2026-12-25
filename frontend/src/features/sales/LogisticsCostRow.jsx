@@ -5,7 +5,7 @@ import { entityOptions } from "../../utils/entityLabel";
 // Satu jenis biaya logistik: cara kirim → penanggung → nominal (+PPN) → akun bayar (Finance) → PT pembeban.
 // 23 Okt — setiap isian berlabel (dulu dropdown & kotak tanpa label yang membungkus ke baris kedua).
 const L = ({ label, children, className = "" }) => (
-  <label className={`block text-[10.5px] font-semibold uppercase tracking-wide text-[#6B6B73] ${className}`}>
+  <label className={`block text-fs-12 font-semibold text-kn-text-2 ${className}`}>
     {label}
     <div className="mt-1 normal-case tracking-normal">{children}</div>
   </label>
@@ -34,26 +34,26 @@ export default function LogisticsCostRow({ type, label, v, ctx, locked, onChange
       v.note && ["Catatan", v.note],
     ].filter(Boolean);
     return (
-      <div className="border-t border-[#F2F3F5] pt-2.5" data-testid={`logistics-row-${type}`}>
+      <div className="border-t border-kn-divider pt-2.5" data-testid={`logistics-row-${type}`}>
         <div className="mb-1 flex flex-wrap items-center gap-2">
-          <span className="text-[12px] font-semibold text-[#1C1C1E]">{label}</span>
-          {v.journal_entry_number && <span className="rounded bg-[#EAF7EE] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#1A7F37]" data-testid={`logistics-je-${type}`}>Jurnal {v.journal_entry_number}</span>}
+          <span className="text-fs-12 font-semibold text-kn-text">{label}</span>
+          {v.journal_entry_number && <span className="rounded bg-kn-success-soft px-1.5 py-0.5 text-fs-12 font-semibold text-kn-success-text" data-testid={`logistics-je-${type}`}>Jurnal {v.journal_entry_number}</span>}
         </div>
         {facts.length === 0
-          ? <p className="text-[11px] text-[#8E8E93]" data-testid={`logistics-readonly-${type}`}>Tidak dicatat.</p>
-          : <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-[11.5px] sm:grid-cols-2 lg:grid-cols-4" data-testid={`logistics-readonly-${type}`}>
+          ? <p className="text-fs-12 text-kn-text-2" data-testid={`logistics-readonly-${type}`}>Tidak dicatat.</p>
+          : <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-fs-12 sm:grid-cols-2 lg:grid-cols-4" data-testid={`logistics-readonly-${type}`}>
             {facts.map(([k, val]) => (
-              <div key={k}><dt className="text-[10.5px] text-[#6B6B73]">{k}</dt><dd className="font-medium text-[#1C1C1E] tabular-nums">{val}</dd></div>
+              <div key={k}><dt className="text-fs-12 text-kn-text-2">{k}</dt><dd className="font-medium text-kn-text tabular-nums">{val}</dd></div>
             ))}
           </dl>}
       </div>
     );
   }
   return (
-    <div className="border-t border-[#F2F3F5] pt-2.5" data-testid={`logistics-row-${type}`}>
+    <div className="border-t border-kn-divider pt-2.5" data-testid={`logistics-row-${type}`}>
       <div className="mb-1.5 flex flex-wrap items-center gap-2">
-        <span className="text-[12px] font-semibold text-[#1C1C1E]">{label}</span>
-        {v.journal_entry_number && <span className="rounded bg-[#EAF7EE] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#1A7F37]" data-testid={`logistics-je-${type}`}>Jurnal {v.journal_entry_number}</span>}
+        <span className="text-fs-12 font-semibold text-kn-text">{label}</span>
+        {v.journal_entry_number && <span className="rounded bg-kn-success-soft px-1.5 py-0.5 text-fs-12 font-semibold text-kn-success-text" data-testid={`logistics-je-${type}`}>Jurnal {v.journal_entry_number}</span>}
       </div>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <L label="Cara kirim"><KNSelect data-testid={`logistics-mode-${type}`} disabled={locked} className="field text-xs" value={v.mode} options={modeOpts} onValueChange={setMode} /></L>

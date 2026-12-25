@@ -1,8 +1,12 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, ChevronRight, MapPin, Pencil, Phone, Search, ShoppingCart, UserPlus, Wallet } from "lucide-react";
+import { ArrowLeft, MapPin, MessageCircle, Pencil, Phone, ShoppingCart, UserPlus, Wallet } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import Button from "../../../components/Button";
+import EmptyState from "../../../components/EmptyState";
 import ErrorNotice from "../../../components/ErrorNotice";
+import ListToolbar from "../../../components/ListToolbar";
+import SearchInput from "../../../components/SearchInput";
+import { waUrl } from "../../logistics/logisticsApi";
 import { Kotak, Pesan } from "../../../components/Kotak";
 import { can } from "../../../config/roles";
 import { apiErrorText } from "../../../utils/apiError";
@@ -27,8 +31,8 @@ export default function MobileCustomers({ selectedEntity, user, onRefresh, onSta
   const [sel, setSel] = useState(null);
   const [adding, setAdding] = useState(false);
   const [saved, setSaved] = useState("");
-  // G5-D — cari di server, bertahap 40 toko (dulu 500 toko pertama lalu disaring di HP).
-  const daftar = useDaftarLanjut({ jalur: "/customers", pageSize: 40, params: { q: q.trim(), with_credit: false,
+  // G5-D — cari di server, bertahap 20 toko beserta sisa tagihannya (dulu 500 toko pertama lalu disaring di HP).
+  const daftar = useDaftarLanjut({ jalur: "/customers", pageSize: 20, params: { q: q.trim(),
     entity_id: selectedEntity && selectedEntity !== "all" ? selectedEntity : "" } });
   const list = daftar.items;
   const awal = daftar.loading && list.length === 0;
@@ -37,29 +41,32 @@ export default function MobileCustomers({ selectedEntity, user, onRefresh, onSta
     onBack={() => setSel(null)} onUpdated={(c) => { setSel((cur) => ({ ...cur, ...c })); daftar.muatUlang(); onRefresh?.(); }} />;
   return (
     <div className="space-y-2 p-3" data-testid="m-customers">
-      <button className="primary-button flex w-full items-center justify-center gap-2 py-3" onClick={() => setAdding(true)} data-testid="m-customers-add"><UserPlus size={16} /> Tambah pelanggan</button>
+      <ListToolbar testId="m-customers-bilah" count={awal ? "" : `${daftar.total.toLocaleString("id-ID")} pelanggan`} actions={<Button jenis="utama" icon={UserPlus} onClick={() => setAdding(true)} testId="m-customers-add">Tambah</Button>}>
+        <SearchInput testId="m-customers-search" value={q} onChange={setQ} placeholder="Cari nama, kota, atau telepon" />
+      </ListToolbar>
       {saved && <div className="notice-bar success text-xs" data-testid="m-customers-saved">{saved}</div>}
       {/* D-05 HP — form LENGKAP yang sama dengan CRM desktop (CustomerFormModal), layar penuh di HP. */}
       {adding && <MobileCustomerForm user={user} selectedEntity={selectedEntity} onClose={() => setAdding(false)} onCreated={onCreated} />}
-      <div className="m-card flex items-center gap-2 px-3 py-2"><Search size={15} className="m-muted" /><input className="w-full bg-transparent text-sm outline-none" placeholder="Cari nama / kota / telepon" value={q} onChange={(e) => setQ(e.target.value)} data-testid="m-customers-search" /></div>
-      {daftar.error && <div className="notice-bar danger text-xs">{daftar.error}</div>}
-      {awal && <p className="text-xs m-muted" data-testid="m-customers-loading">Memuat pelanggan…</p>}
-      {!awal && !daftar.error && list.length === 0 && <p className="text-xs m-muted" data-testid="m-customers-empty">Tidak ada pelanggan.</p>}
+      <ErrorNotice message={daftar.error} onRetry={daftar.muatUlang} testId="m-customers-error" />
+      {awal && <EmptyState kind="loading" what="pelanggan" testId="m-customers-loading" />}
+      {!awal && !daftar.error && list.length === 0 && <EmptyState kind={q ? "filtered" : "empty"} what="pelanggan" onReset={() => setQ("")} testId="m-customers-empty" />}
+      <div className="divide-y divide-kn-divider">
       {list.map((c) => (
-        <button key={c.id} className="m-card m-press w-full p-3 text-left" onClick={() => setSel(c)} data-testid={`m-customer-${c.id}`}>
-          <div className="flex items-center gap-2">
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-[13.5px] font-bold">{c.name}</p>
-              <p className="truncate text-[11px] m-muted">{c.city || "-"} · {c.phone || "-"}{c.assigned_sales_name ? ` · ${c.assigned_sales_name}` : ""}</p>
-            </div>
-            <ChevronRight size={16} className="text-[#C7C7CC]" />
-          </div>
-        </button>
+        <div key={c.id} className="flex items-center gap-1">
+          <button type="button" className="m-press min-h-touch min-w-0 flex-1 py-2.5 text-left" onClick={() => setSel(c)} data-testid={`m-customer-${c.id}`}>
+            <span className="flex items-baseline justify-between gap-3">
+              <b className="min-w-0 truncate text-fs-16">{c.name}</b>
+              {c.credit?.ar_outstanding != null && <b className="shrink-0 text-fs-14 tabular-nums">{formatCurrency(c.credit.ar_outstanding)}</b>}
+            </span>
+            <span className="block truncate text-fs-14 text-kn-text-2">{[c.city, c.phone, c.assigned_sales_name].filter(Boolean).join(" · ") || "Kota dan telepon belum diisi"}</span>
+            {Number(c.credit?.overdue_amount) > 0 && <span className="block text-fs-14 text-kn-danger-text">Lewat tempo {formatCurrency(c.credit.overdue_amount)}</span>}
+          </button>
+          {c.phone && <a className="icon-button" href={waUrl(c.phone)} target="_blank" rel="noreferrer" aria-label={`WhatsApp ${c.name}`} data-testid={`m-customer-wa-${c.id}`}><MessageCircle size={18} aria-hidden="true" /></a>}
+        </div>
       ))}
+      </div>
       {daftar.hasMore && (
-        <button type="button" className="secondary-button min-h-[44px] w-full justify-center" data-testid="m-customers-more" disabled={daftar.loading} onClick={daftar.muatLagi}>
-          {daftar.loading ? "Memuat…" : `Muat lagi (${list.length.toLocaleString("id-ID")} dari ${daftar.total.toLocaleString("id-ID")} pelanggan)`}
-        </button>
+        <Button className="w-full" testId="m-customers-more" sibuk={daftar.loading} onClick={daftar.muatLagi}>{`Muat lagi (${list.length.toLocaleString("id-ID")} dari ${daftar.total.toLocaleString("id-ID")} pelanggan)`}</Button>
       )}
     </div>
   );

@@ -1,15 +1,20 @@
 /**
  * ProductionParts — komponen bersama modul Produksi (R6.4):
- * Modal, StatusBadge, prodPerms (RBAC UI), BOMTable, BOMFormModal (editor resep multi-komponen).
+ * prodPerms (tombol dari izin), BOMTable (daftar resep), BOMFormModal (jendela ubah resep multi-komponen).
  */
 import { useState } from "react";
-import { X, Plus, Trash2, Pencil, Layers3 } from "lucide-react";
-import KNSelect from "../../components/KNSelect";
+import { Pencil, Plus, Star, Trash2 } from "lucide-react";
+import Button, { IconButton } from "../../components/Button";
 import FormModal from "../../components/FormModal";
-import { Badge, formatCurrency } from "../finance/financeShared";
-import { can } from "../../config/roles";
+import KNSelect from "../../components/KNSelect";
 import ProductSelect from "../../components/ProductSelect";
-import { isMasked } from "../../utils/formatters";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import RowMenu from "../../components/RowMenu";
+import StatusBadge from "../../components/StatusBadge";
+import usePagedRows from "../../hooks/usePagedRows";
+import { can } from "../../config/roles";
+import { apiErrorText } from "../../utils/apiError";
+import { formatCurrency, isMasked } from "../../utils/formatters";
 import { angkaKirim, PESAN_TERTUTUP } from "../../utils/isianTertutup";
 
 // ── Tombol dari IZIN efektif (PR-T7) — pasangan = `require_permission` di `backend/routers/production.py` ──────────
@@ -25,92 +30,32 @@ export function prodPerms(perms) {
   };
 }
 
-// ── Modal generik ── Fase 4 · R3 (L-03): dulu lapisan `fixed inset-0` buatan sendiri; kini FormModal baku tanpa kaki
-// (isi — BOMFormModal / WOCreateModal / WODetailPanel — punya tombolnya sendiri). Layar penuh di HP, Esc berlapis,
-// klik latar tidak membuang isian. Testid `prod-modal` & `prod-modal-close` tetap.
-export function Modal({ title, children, onClose, wide }) {
+const labelCls = "mb-1 block text-fs-13 font-semibold";
+
+// ── Daftar BOM ── M27 (pemilik 16 Nov): identitas BOM = barang jadi + versi (dibuat sistem), bukan nama bebas.
+export function BOMTable({ boms, perms, onEdit, onDelete, onPrimary, ...keadaan }) {
+  const { pageRows, pager } = usePagedRows(boms, { testId: "bom-pager" });
   return (
-    <FormModal open onClose={onClose} title={title} size={wide ? "lg" : "md"} testId="prod-modal">
-      {children}
-    </FormModal>
-  );
-}
-
-// ── Status badge WO ──────────────────────────────────────────────────────────
-export function StatusBadge({ status }) {
-  const map = {
-    draft: { tone: "neutral", label: "Draf" },
-    released: { tone: "purple", label: "Dirilis" },
-    completed: { tone: "ok", label: "Selesai" },
-    cancelled: { tone: "over", label: "Dibatalkan" },
-  };
-  const s = map[status] || map.draft;
-  return <Badge tone={s.tone} testId={`wo-status-${status}`}>{s.label}</Badge>;
-}
-
-// UAT 24 Okt (audit UI tahap 2) — G4-22: isian memakai kelas baku `.field` (dulu gaya pil buatan sendiri).
-const inputCls = "field";
-const labelCls = "block text-[11px] font-bold text-[#3A3A3C] mb-1";
-
-// ── BOM table ──────────────────────────────────────────────────────────────
-export function BOMTable({ boms, perms, onEdit, onDelete, onPrimary }) {
-  return (
-    <div className="overflow-x-auto rounded-xl border border-[#EFF0F2] bg-white" data-testid="bom-table">
-      <table className="w-full min-w-[720px] text-[12px]">
-        <thead>
-          <tr className="whitespace-nowrap bg-[#FAFAFC] text-left text-[11px] uppercase tracking-wide text-[#8E8E93]">
-            <th className="px-3 py-2.5 font-bold">BOM</th>
-            <th className="px-3 py-2.5 font-bold">Barang Jadi (Output)</th>
-            <th className="px-3 py-2.5 font-bold text-center">Komponen</th>
-            <th className="px-3 py-2.5 font-bold text-right">Overhead/unit</th>
-            <th className="px-3 py-2.5 font-bold text-center">Status</th>
-            <th className="px-3 py-2.5 font-bold text-right">Aksi</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-[#F2F2F5]">
-          {boms.map((b) => (
-            <tr key={b.id} data-testid={`bom-row-${b.id}`} className="hover:bg-[#FCFAFE]">
-              {/* M27 (pemilik 16 Nov) — identitas BOM = produk hasil + versi (dibuat sistem), bukan nama bebas. */}
-              <td className="px-3 py-2.5 font-semibold text-[#1C1C1E]" data-testid={`bom-code-${b.id}`}>
-                {b.code || b.name}
-                {b.is_primary && <span className="ml-1.5"><Badge tone="ok">Utama</Badge></span>}
-                {b.code && b.name && b.name !== b.code && (
-                  <span className="block text-fs-12 font-normal text-kn-text-2">{b.name}</span>
-                )}
-              </td>
-              <td className="px-3 py-2.5">
-                <span className="font-medium text-[#3A3A3C]">{b.output_name || b.output_product_id}</span>
-                <span className="ml-1 text-[11px] text-[#8E8E93]">{b.output_sku}</span>
-              </td>
-              <td className="px-3 py-2.5 text-center tabular-nums">{(b.components || []).length}</td>
-              <td className="px-3 py-2.5 text-right tabular-nums">{b.overhead_per_unit ? formatCurrency(b.overhead_per_unit) : "—"}</td>
-              <td className="px-3 py-2.5 text-center">
-                <Badge tone={b.status === "active" ? "ok" : "neutral"}>{b.status === "active" ? "Aktif" : "Non-aktif"}</Badge>
-              </td>
-              <td className="px-3 py-2.5">
-                <div className="flex items-center justify-end gap-1.5">
-                  {perms.manageBom && (
-                    <>
-                      {onPrimary && b.status === "active" && !b.is_primary && (
-                        <button type="button" data-testid={`bom-primary-${b.id}`} onClick={() => onPrimary(b)}
-                          className="btn-secondary btn-xs" title="Jadikan BOM utama produk ini (dipakai Rute Produk & perintah kerja)">
-                          Jadikan utama
-                        </button>
-                      )}
-                      <button data-testid={`bom-edit-${b.id}`} onClick={() => onEdit(b)}
-                              className="rounded-md border border-[#E2E2E7] p-1.5 text-[#3A3A3C] hover:bg-[#F2F2F5]" title="Ubah"><Pencil size={13} /></button>
-                      <button data-testid={`bom-delete-${b.id}`} onClick={() => onDelete(b)}
-                              className="rounded-md border border-[#F3D6D6] p-1.5 text-[#C0392B] hover:bg-[#FDECEC]" title="Hapus"><Trash2 size={13} /></button>
-                    </>
-                  )}
-                  {!perms.manageBom && <span className="text-[10.5px] text-[#B0B0B8]">—</span>}
-                </div>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <ResponsiveTable testId="bom-table" rows={pageRows} rowKey="id" rowTestId={(b) => `bom-row-${b.id}`} what="BOM"
+      empty="Belum ada BOM. Tambahkan resep produksi untuk mulai." {...keadaan} footer={pager}
+      onRowClick={perms.manageBom ? onEdit : undefined}
+      actions={perms.manageBom ? (b) => (
+        <RowMenu label={`Aksi ${b.code || b.name}`} testId={`bom-menu-${b.id}`} items={[
+          { key: "ubah", label: "Ubah", icon: Pencil, testId: `bom-edit-${b.id}`, onClick: () => onEdit(b) },
+          onPrimary && b.status === "active" && !b.is_primary && { key: "utama", label: "Jadikan BOM utama", icon: Star, testId: `bom-primary-${b.id}`, onClick: () => onPrimary(b) },
+          { key: "hapus", label: "Hapus BOM", icon: Trash2, bahaya: true, testId: `bom-delete-${b.id}`, onClick: () => onDelete(b) },
+        ]} />) : undefined}
+      columns={[
+        { key: "code", header: "BOM", mobile: "subtitle", lebar: 260,
+          render: (b) => <b data-testid={`bom-code-${b.id}`} title={b.code && b.name && b.name !== b.code ? b.name : undefined}>{b.code || b.name}</b> },
+        { key: "output_name", header: "Barang jadi", mobile: "title", lebar: 240,
+          render: (b) => <span title={b.output_sku}>{b.output_name || "Barang tidak dikenal"}</span> },
+        { key: "utama", header: "Dipakai", render: (b) => (b.is_primary ? "Utama" : "Cadangan") },
+        { key: "bahan", header: "Bahan", align: "right", render: (b) => (b.components || []).length },
+        { key: "overhead_per_unit", header: "Biaya olah per unit", align: "right", render: (b) => formatCurrency(b.overhead_per_unit || 0) },
+        { key: "status", header: "Status", mobile: "badge",
+          render: (b) => <StatusBadge tone={b.status === "active" ? "success" : "neutral"} label={b.status === "active" ? "Aktif" : "Tidak aktif"} /> },
+      ]} />
   );
 }
 
@@ -119,7 +64,7 @@ export function BOMFormModal({ bom, onCancel, onSave }) {
   const [outputId, setOutputId] = useState(bom?.output_product_id || "");
   const [overhead, setOverhead] = useState(bom?.overhead_per_unit ?? 0);
   const [status, setStatus] = useState(bom?.status || "active");
-  const [notes, setNotes] = useState(bom?.notes || "");
+  const [notes] = useState(bom?.notes || "");
   const [rows, setRows] = useState(
     (bom?.components || []).map((c) => ({ material_product_id: c.material_product_id, qty_per_unit: c.qty_per_unit }))
   );
@@ -132,13 +77,13 @@ export function BOMFormModal({ bom, onCancel, onSave }) {
 
   const submit = async () => {
     setErr("");
-    if (!outputId) return setErr("Pilih produk output.");
+    if (!outputId) return setErr("Pilih barang jadi.");
     const comps = rows.filter((r) => r.material_product_id);
-    if (comps.length === 0) return setErr("Tambahkan minimal satu komponen bahan.");
-    if (comps.some((r) => !(Number(r.qty_per_unit) > 0))) return setErr("qty per unit tiap komponen harus > 0.");
-    if (comps.some((r) => r.material_product_id === outputId)) return setErr("Bahan tidak boleh sama dengan output.");
+    if (comps.length === 0) return setErr("Tambahkan paling sedikit satu bahan.");
+    if (comps.some((r) => !(Number(r.qty_per_unit) > 0))) return setErr("Kebutuhan tiap bahan harus lebih dari 0.");
+    if (comps.some((r) => r.material_product_id === outputId)) return setErr("Bahan tidak boleh sama dengan barang jadi.");
     const ids = comps.map((r) => r.material_product_id);
-    if (new Set(ids).size !== ids.length) return setErr("Komponen bahan duplikat.");
+    if (new Set(ids).size !== ids.length) return setErr("Ada bahan yang ditulis dua kali.");
     const payload = {
       output_product_id: outputId, overhead_per_unit: angkaKirim(overhead),
       notes, components: comps.map((r) => ({ material_product_id: r.material_product_id, qty_per_unit: Number(r.qty_per_unit) })),
@@ -148,69 +93,55 @@ export function BOMFormModal({ bom, onCancel, onSave }) {
     try {
       await onSave(payload, bom?.id);
     } catch (e) {
-      setErr(e.response?.data?.detail || "Gagal menyimpan BOM.");
+      setErr(apiErrorText(e, "Gagal menyimpan BOM."));
       setSaving(false);
     }
   };
 
   return (
-    <div className="space-y-3" data-testid="bom-form">
-      {err && <div data-testid="bom-form-error" className="rounded-lg border border-[#F3D6D6] bg-[#FDECEC] px-3 py-2 text-[11.5px] font-semibold text-[#C0392B]">{err}</div>}
-      <div className="grid grid-cols-2 gap-3">
-        {/* M27 — tidak ada isian nama: sistem memberi kode "BOM {SKU} v{n}" (versi baru per produk hasil). */}
-        <div className="col-span-2 text-fs-12 text-kn-text-2" data-testid="bom-code-info">
-          {bom?.id ? <>Kode: <b className="text-kn-text">{bom.code || bom.name}</b>{bom.is_primary ? " · BOM utama" : ""}</>
-            : "Kode BOM dibuat sistem dari produk hasil + nomor versi (mis. BOM KN-RYN-01 v2). BOM pertama sebuah produk otomatis menjadi BOM utama."}
+    <FormModal open onClose={onCancel} title={bom?.id ? `Ubah ${bom.code || bom.name}` : "BOM baru"} testId="prod-modal" onSubmit={submit} busy={saving} error={err}
+      submitLabel="Simpan BOM" submitTestId="bom-save" cancelTestId="bom-cancel">
+      <div className="grid gap-4" data-testid="bom-form">
+        {/* M27 — tidak ada isian nama: sistem memberi kode "BOM {SKU} v{n}" (versi baru per barang jadi). */}
+        {!bom?.id && <p className="text-fs-13 text-kn-text-2" data-testid="bom-code-info">Kode BOM dibuat sistem dari barang jadi. BOM pertama sebuah barang langsung menjadi BOM utama.</p>}
+        <div>
+          <span className={labelCls}>Barang jadi</span>
+          <ProductSelect triggerTestId="bom-output-select" value={outputId} onSelect={(p) => setOutputId(p.id)} label="Pilih barang jadi" />
         </div>
-        <div className="col-span-2">
-          <label className={labelCls}>Produk Output (Barang Jadi) *</label>
-          <ProductSelect triggerTestId="bom-output-select" value={outputId} onSelect={(p) => setOutputId(p.id)} label="Pilih produk output" />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label>
+            <span className={labelCls}>Biaya olah per unit, Rp (opsional)</span>
+            <input data-testid="bom-overhead-input" type={isMasked(overhead) ? "text" : "number"} readOnly={isMasked(overhead)} title={isMasked(overhead) ? PESAN_TERTUTUP : undefined} min="0" className="field" value={overhead} onChange={(e) => setOverhead(e.target.value)} />
+          </label>
+          {bom?.id && (
+            <div>
+              <span className={labelCls}>Status</span>
+              <KNSelect data-testid="bom-status-select" value={status} onValueChange={setStatus}
+                options={[{ value: "active", label: "Aktif" }, { value: "inactive", label: "Tidak aktif" }]} className="field" />
+            </div>
+          )}
         </div>
         <div>
-          <label className={labelCls}>Overhead / unit (Rp) (opsional)</label>
-          <input data-testid="bom-overhead-input" type={isMasked(overhead) ? "text" : "number"} readOnly={isMasked(overhead)} title={isMasked(overhead) ? PESAN_TERTUTUP : undefined} min="0" className={inputCls} value={overhead} onChange={(e) => setOverhead(e.target.value)} />
-        </div>
-        {bom?.id && (
-          <div>
-            <label className={labelCls}>Status</label>
-            <KNSelect data-testid="bom-status-select" value={status} onValueChange={setStatus}
-                      options={[{ value: "active", label: "Aktif" }, { value: "inactive", label: "Non-aktif" }]} className={inputCls} />
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <span className="text-fs-13 font-semibold">Bahan untuk 1 unit barang jadi</span>
+            <Button kecil icon={Plus} testId="bom-add-component" onClick={addRow}>Tambah bahan</Button>
           </div>
-        )}
-      </div>
-
-      <div>
-        <div className="mb-1.5 flex items-center gap-2">
-          <Layers3 size={13} className="text-[#0058CC]" />
-          <span className="text-[11px] font-bold text-[#3A3A3C]">Komponen Bahan *</span>
-          <button data-testid="bom-add-component" onClick={addRow}
-                  className="secondary-button ml-auto !px-2 !py-1 text-[11px]"><Plus size={12} /> Tambah bahan</button>
-        </div>
-        <div className="space-y-2">
-          {rows.length === 0 && <p className="text-[11px] text-[#9A9BA3]">Belum ada komponen.</p>}
-          {rows.map((r, i) => (
-            <div key={i} className="flex items-center gap-2" data-testid={`bom-component-row-${i}`}>
-              <div className="flex-1">
-                <ProductSelect triggerTestId={`bom-component-select-${i}`} value={r.material_product_id}
-                          onSelect={(p) => setRow(i, { material_product_id: p.id })} label="Pilih bahan" />
+          <div className="grid gap-2">
+            {rows.length === 0 && <p className="text-fs-13 text-kn-text-2">Belum ada bahan.</p>}
+            {rows.map((r, i) => (
+              <div key={i} className="flex items-center gap-2" data-testid={`bom-component-row-${i}`}>
+                <div className="min-w-0 flex-1">
+                  <ProductSelect triggerTestId={`bom-component-select-${i}`} value={r.material_product_id}
+                    onSelect={(p) => setRow(i, { material_product_id: p.id })} label="Pilih bahan" />
+                </div>
+                <input data-testid={`bom-component-qty-${i}`} type="number" min="0" step="0.01" aria-label="Kebutuhan per unit"
+                  className="field !w-28 shrink-0" value={r.qty_per_unit} onChange={(e) => setRow(i, { qty_per_unit: e.target.value })} placeholder="Jumlah" />
+                <IconButton icon={Trash2} label="Hapus bahan" bahaya testId={`bom-component-remove-${i}`} onClick={() => rmRow(i)} />
               </div>
-              <input data-testid={`bom-component-qty-${i}`} type="number" min="0" step="0.01"
-                     className={`${inputCls} !w-28 shrink-0`} value={r.qty_per_unit}
-                     onChange={(e) => setRow(i, { qty_per_unit: e.target.value })} placeholder="qty/unit" />
-              <button data-testid={`bom-component-remove-${i}`} onClick={() => rmRow(i)}
-                      className="rounded-md border border-[#F3D6D6] p-1.5 text-[#C0392B] hover:bg-[#FDECEC]"><Trash2 size={13} /></button>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
-        <p className="mt-1.5 text-[11px] text-[#8E8E93]">qty/unit = kebutuhan bahan untuk memproduksi 1 unit output.</p>
       </div>
-
-      <div className="flex items-center justify-end gap-2 pt-1">
-        <button data-testid="bom-cancel" onClick={onCancel} className="secondary-button">Batal</button>
-        <button data-testid="bom-save" onClick={submit} disabled={saving} className="primary-button">
-          {saving ? "Menyimpan…" : bom?.id ? "Simpan Perubahan" : "Simpan BOM"}
-        </button>
-      </div>
-    </div>
+    </FormModal>
   );
 }

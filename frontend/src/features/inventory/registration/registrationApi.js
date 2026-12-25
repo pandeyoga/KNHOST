@@ -13,15 +13,15 @@ export const REG = `${API}/registration/sessions`;
 // "registration", istilah sama persis); warna = nada kosakata lewat StatusBadge (dulu kelas Tailwind per status).
 export const STATUS_LABEL = DOMAIN_LABELS.registration;
 export const FREEZE_OPTIONS = [
-  { value: "zone", label: "Beku per zona/rak (gedung besar) — zona lain tetap melayani" },
-  { value: "warehouse", label: "Beku penuh (gedung kecil) — semua gerakan gedung ditolak" },
+  { value: "zone", label: "Hanya zona atau rak yang didaftarkan; bagian lain tetap melayani" },
+  { value: "warehouse", label: "Seluruh gudang; semua barang masuk dan keluar ditolak" },
 ];
 export const EPC_OPTIONS = [
-  { value: "read", label: "EPC bawaan tag dibaca (tag sudah unik)" },
-  { value: "system", label: "EPC dibuat sistem (ditulis ke tag sebelum ditempel)" },
+  { value: "read", label: "Memakai kode bawaan label" },
+  { value: "system", label: "Kode dibuat sistem dan ditulis ke label sebelum ditempel" },
 ];
 export const GROUP_RESULT = {
-  applied: "Disetujui", accepted_with_exceptions: "Disetujui — pengecualian diterima", exception: "Ada pengecualian",
+  applied: "Disetujui", accepted_with_exceptions: "Disetujui dengan catatan", exception: "Ada yang belum selesai",
 };
 
 /** Tempel banyak kode (handheld mengetik seperti keyboard): pisah baris/spasi/koma/titik koma, buang kembar. */

@@ -1,3 +1,4 @@
+import ResponsiveTable from "../../components/ResponsiveTable";
 import { apiErrorText } from "../../utils/apiError";
 import { useRef, useState } from "react";
 import axios, { API } from "../../services/apiClient";
@@ -210,23 +211,12 @@ export default function SettlementDetail({ stl, currentUser, entities, catLabels
           </div>
 
           <div>
-            <div className="table-wrap">
-              <table className="data-table" data-testid="stl-detail-lines">
-                <thead>
-                  <tr><th>Tanggal</th><th>Uraian</th><th>Kategori</th><th className="text-right">Nominal</th></tr>
-                </thead>
-                <tbody>
-                  {(stl.expense_lines || []).map((l, i) => (
-                    <tr key={i} data-testid={`stl-detail-line-${i}`}>
-                      <td className="whitespace-nowrap">{fmtDate(l.date)}</td>
-                      <td>{l.description || "—"}</td>
-                      <td>{catLabels[l.category] || l.category}</td>
-                      <td className="text-right tabular-nums font-semibold">{formatCurrency(l.amount)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable testId="stl-detail-lines" rowKey={(l, i) => i} what="belanja" rows={stl.expense_lines || []} rowTestId={(l, i) => `stl-detail-line-${i}`} columns={[
+              { key: "date", header: "Tanggal", mobile: "subtitle", render: (l) => fmtDate(l.date) },
+              { key: "description", header: "Uraian", mobile: "title", wrap: true, render: (l) => l.description || "—" },
+              { key: "category", header: "Kategori", render: (l) => catLabels[l.category] || l.category },
+              { key: "amount", header: "Nominal", align: "right", mobile: "amount", render: (l) => formatCurrency(l.amount) },
+            ]} />
             {/* Ringkasan di LUAR wadah gulir (P-05): tetap terbaca di HP walau tabel digeser. */}
             <div className="mt-2 rounded-md border border-kn-divider bg-kn-neutral-soft px-3 py-2 grid gap-1">
               <RowLine k="Total Pengeluaran" v={formatCurrency(stl.total_pengeluaran)} testId="stl-detail-total" />

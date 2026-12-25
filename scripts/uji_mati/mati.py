@@ -213,7 +213,7 @@ def kini() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-WAKTU = ["updated_at", "created_at", "timestamp", "saga_lock.started_at", "saga_lock.sejak", "reversed_claim_at", "recalc_claim"]
+WAKTU = ["updated_at", "created_at", "timestamp", "saga_lock.started_at", "saga_lock.sejak", "reversed_claim_at", "recalc_claim", "pricing.locked_at"]
 SELALU = {"idempotency_keys", "niat_transaksi", "journal_entries", "cash_transactions", "shipments", "wms_tasks"}
 
 
@@ -242,6 +242,11 @@ def mundurkan(sejak, koleksi=(), menit=11):
         ubah = {f"fulfillment_locks.{k}.at": (datetime.fromisoformat(v["at"]) - d).isoformat() for k, v in x["fulfillment_locks"].items() if v["at"] > sejak}
         if ubah:
             mdb.special_orders.update_one({"_id": x["_id"]}, {"$set": ubah})
+    for x in mdb.cycle_count_sessions.find({"roll_count.ops": {"$exists": True}}, {"roll_count.ops": 1}):   # pegangan per roll: 2 menit
+        ubah = {f"roll_count.ops.{k}.lease.at": (datetime.fromisoformat(v["lease"]["at"]) - d).isoformat()
+                for k, v in x["roll_count"]["ops"].items() if (v.get("lease") or {}).get("at", "") > sejak}
+        if ubah:
+            mdb.cycle_count_sessions.update_one({"_id": x["_id"]}, {"$set": ubah})
     for x in mdb.order_work_locks.find({}):
         mdb.order_work_locks.update_one({"_id": x["_id"]}, {"$set": {"sampai": (datetime.fromisoformat(x["sampai"]) - d).isoformat()}})
     mdb.material_reservation_locks.update_many({"exp": {"$gt": time.time()}}, {"$inc": {"exp": -60 * menit}})   # kedaluwarsa 60 detik

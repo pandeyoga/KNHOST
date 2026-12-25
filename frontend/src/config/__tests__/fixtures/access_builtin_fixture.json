@@ -4772,6 +4772,12 @@
    "credit_override",
    "credit_profile"
   ],
+  "crm-interactions": [
+   "customer"
+  ],
+  "crm-leads": [
+   "customer"
+  ],
   "cs-bi-hrd": [
    "audit",
    "reports"

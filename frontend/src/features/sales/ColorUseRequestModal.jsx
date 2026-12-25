@@ -1,9 +1,7 @@
 /** ColorUseRequestModal — minta izin manajer memakai warna milik pelanggan untuk produk umum / pelanggan lain. */
 import { useState } from "react";
-import { Lock, Send, X } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
-import ErrorNotice from "../../components/ErrorNotice";
-import { overlayDismiss } from "@/utils/overlayDismiss";
+import FormModal from "../../components/FormModal";
 import PelangganSelect from "../crm/picker/PelangganSelect";
 
 export default function ColorUseRequestModal({ color, ownerId, ownerName, onClose, onDone }) {
@@ -30,38 +28,19 @@ export default function ColorUseRequestModal({ color, ownerId, ownerName, onClos
   };
 
   return (
-    <div data-testid="color-use-request-modal" className="fixed inset-0 z-[170] flex items-center justify-center bg-black/50 p-4" {...overlayDismiss(onClose)}>
-      <div className="w-full max-w-[440px] overflow-hidden rounded-xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between border-b border-[#EFF0F2] px-4 py-3">
-          <h2 className="flex items-center gap-2 text-[14px] font-bold"><Lock size={15} className="text-[#B45309]" /> Minta izin pakai warna</h2>
-          <button className="icon-button" onClick={onClose} aria-label="Tutup" data-testid="color-use-request-close"><X size={18} /></button>
+    <FormModal open onClose={onClose} testId="color-use-request" size="sm" title="Minta izin pakai warna" subtitle={`${color.code} ${color.name}, milik ${ownerName}. Pemakaian lain butuh persetujuan.`}
+      onSubmit={submit} busy={saving} error={error} submitDisabled={reason.trim().length < 5} submitLabel="Kirim permintaan" submitTestId="color-use-request-submit">
+      <div className="space-y-3">
+        <div className="h-12 w-full rounded-lg border border-kn-divider" style={{ backgroundColor: color.hex }} aria-hidden="true" />
+        <div>
+          <span className="field-label">Dipakai untuk</span>
+          <PelangganSelect testId="color-use-request-target" value={target} label="Produk umum, semua pelanggan" onSelect={pilihTarget} />
         </div>
-        <div className="space-y-3 p-4 text-[12px]">
-          <div className="flex items-center gap-3 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] p-2">
-            <div className="h-10 w-10 shrink-0 rounded" style={{ backgroundColor: color.hex }} />
-            <p className="leading-snug"><b>{color.code}</b> · {color.name}<br /><span className="text-[#92400E]">Milik {ownerName} (eksklusif). Pemakaian lain butuh persetujuan manajer.</span></p>
-          </div>
-          <ErrorNotice message={error} onDismiss={() => setError("")} testId="color-use-request-error" />
-          <div className="block">
-            <span className="mb-1 block text-[10px] font-bold uppercase text-[#8E8E93]">Dipakai untuk</span>
-            <PelangganSelect testId="color-use-request-target" value={target} label="Produk umum (semua pelanggan)" onSelect={pilihTarget} />
-          </div>
-          <label className="block">
-            <span className="mb-1 block text-[10px] font-bold uppercase text-[#8E8E93]">Keperluan (opsional)</span>
-            <input data-testid="color-use-request-context" className="field w-full" placeholder="mis. SKU / nomor pesanan" value={context} onChange={(e) => setContext(e.target.value)} />
-          </label>
-          <label className="block">
-            <span className="mb-1 block text-[10px] font-bold uppercase text-[#8E8E93]">Alasan *</span>
-            <textarea data-testid="color-use-request-reason" className="field min-h-[72px] w-full" placeholder="Jelaskan kenapa warna ini perlu dipakai…" value={reason} onChange={(e) => setReason(e.target.value)} />
-          </label>
-        </div>
-        <div className="flex justify-end gap-2 border-t border-[#EFF0F2] px-4 py-3">
-          <button className="secondary-button" onClick={onClose}>Batal</button>
-          <button data-testid="color-use-request-submit" className="primary-button" onClick={submit} disabled={saving || reason.trim().length < 5}>
-            <Send size={13} /> {saving ? "Mengirim…" : "Kirim ke manajer"}
-          </button>
-        </div>
+        <label className="block"><span className="field-label">Keperluan, boleh dikosongkan</span>
+          <input data-testid="color-use-request-context" className="field w-full" placeholder="mis. SKU atau nomor pesanan" value={context} onChange={(e) => setContext(e.target.value)} /></label>
+        <label className="block"><span className="field-label">Alasan, minimal 5 huruf</span>
+          <textarea data-testid="color-use-request-reason" className="field min-h-[72px] w-full" value={reason} onChange={(e) => setReason(e.target.value)} /></label>
       </div>
-    </div>
+    </FormModal>
   );
 }

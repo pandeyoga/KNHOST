@@ -311,8 +311,8 @@ async def test_BSK6_U11_isi_kekurangan(klien, db, siap):
         "code": "GRADE_DITOLAK", "message": f"Roll {bs2['roll_no']}: BS dijual lewat Pesanan BS."}
     with pytest.raises(HTTPException) as e:
         await bos.fulfill_from_stock(so_bs, pid, 20, "Admin Uji", roll_ids=[a2["id"]])
-    assert e.value.status_code == 409 and e.value.detail == {
-        "code": "GRADE_DITOLAK", "message": f"Roll {a2['roll_no']}: Baris ini pilihan BS — hanya roll BS."}
+    # G5-B: roll A yang baru datang sudah dijanjikan ke pesanan reguler yang lebih dulu kurang, jadi itu alasan yang disebut
+    assert e.value.status_code == 409 and e.value.detail["code"] == "ROLL_DIJANJIKAN", e.value.detail
     n_a2, n_bs2 = await _roll(db, [a2, bs2])
     assert (n_a2["status"], n_bs2["status"], n_bs2.get("length_reservations")) == ("available", "available", None)
     assert await bos.fulfill_from_stock(so_bs, pid, 20, "Admin Uji") == 20.0

@@ -281,6 +281,15 @@ async def catat_operasi(collection: str, doc: Dict[str, Any], operasi: Dict[str,
     await _tulis_kunci(collection, doc, {"operation": operasi})
 
 
+async def rencanakan(collection: str, doc: Dict[str, Any], rencana: Dict[str, Any]) -> None:
+    """G7-T3 — simpan rencana lengkap di kunci `doc` SEBELUM perubahan pertama (`niat.teruskan_rencana` meneruskannya). Kuncinya
+    sudah bukan milik pemanggil → 409, belum ada yang berubah."""
+    res = await db[collection].update_one({"id": doc["id"], f"{LOCK}.token": doc[LOCK]["token"]}, {"$set": {f"{LOCK}.langkah.rencana": rencana}})
+    if not res.matched_count:
+        await tolak_kalah(collection, doc["id"])
+    doc[LOCK].setdefault("langkah", {})["rencana"] = rencana
+
+
 async def mark_failed(collection: str, doc_id: str, error: str, token: str = "") -> None:
     """Saga gagal SESUDAH klaim: kunci dibiarkan (agar tidak ditulis dua kali) + alasan tercatat. Hanya kunci pemanggil."""
     token = _token(collection, doc_id, token)

@@ -1,54 +1,39 @@
 import { useState } from "react";
-import { Search } from "lucide-react";
+import Button from "../../../components/Button";
+import ErrorNotice from "../../../components/ErrorNotice";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import SearchInput from "../../../components/SearchInput";
 import { lotApi } from "./lotApi";
+import { apiErrorText } from "../../../utils/apiError";
 
-const errText = (e) => e.response?.data?.detail || e.message;
-
-// LN-014 — telusur lewat nomor lot internal / lot supplier / dye lot / alias: kedua identitas tetap dibedakan.
+/** LN-014 — telusuri lot lewat nomor lot internal, lot pemasok, dye lot, atau alias; isi jendela "Telusuri lot". */
 export default function LotIdentityTrace({ onOpen }) {
   const [code, setCode] = useState("");
   const [data, setData] = useState(null);
   const [err, setErr] = useState("");
   const run = async () => {
     setErr("");
-    try { setData(await lotApi.identityTrace(code)); } catch (e) { setErr(errText(e)); setData(null); }
+    try { setData(await lotApi.identityTrace(code)); } catch (e) { setErr(apiErrorText(e, "Lot belum bisa ditelusuri.")); setData(null); }
   };
   return (
-    <div className="rounded-md border border-[#EFF0F2] bg-white" data-testid="lot-identity-trace">
-      <div className="flex flex-wrap items-center gap-2 border-b border-[#EFF0F2] bg-[#FAFBFC] px-2.5 py-1.5">
-        <span className="text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]">Telusur identitas lot</span>
-        <input data-testid="lot-trace-input" className="field !py-1 text-[11px] w-64" value={code} placeholder="lot internal / lot supplier (mis. 234) / alias"
-          onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === "Enter" && run()} />
-        <button type="button" data-testid="lot-trace-submit" onClick={run} className="secondary-button !py-1 text-[11px]">
-          <span className="flex items-center gap-1"><Search size={11} /> Telusur</span></button>
-        {err && <span className="text-[11px] text-[#C62828]" data-testid="lot-trace-error">{err}</span>}
-      </div>
+    <div className="grid gap-3" data-testid="lot-identity-trace">
+      <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); run(); }}>
+        <SearchInput testId="lot-trace-input" value={code} onChange={setCode} placeholder="Lot internal, lot pemasok, atau alias" />
+        <Button jenis="utama" type="submit" testId="lot-trace-submit" disabled={!code.trim()}>Telusuri</Button>
+      </form>
+      <ErrorNotice message={err} testId="lot-trace-error" />
       {data && (
-        <div className="overflow-x-auto">
-          {!data.rows.length && <p className="px-2.5 py-2 text-[11px] text-[#8E8E93]" data-testid="lot-trace-empty">Tidak ada lot dengan acuan “{data.code}”.</p>}
-          {data.rows.length > 0 && (
-            <table className="w-full text-[11px]" data-testid="lot-trace-table">
-              <thead className="bg-[#FAFBFC] text-[10px] uppercase text-[#8E8E93]"><tr>
-                <th className="px-2 py-1.5 text-left">Lot internal</th><th className="px-2 py-1.5 text-left">Lot supplier</th><th className="px-2 py-1.5 text-left">Dye / alias</th>
-                <th className="px-2 py-1.5 text-left">Cocok di</th><th className="px-2 py-1.5 text-left">PO / SJ asal</th><th className="px-2 py-1.5 text-left">Roll / retur</th></tr></thead>
-              <tbody className="divide-y divide-[#F2F2F5]">
-                {data.rows.map((r) => (
-                  <tr key={r.lot_id} data-testid={`lot-trace-row-${r.lot_id}`}>
-                    <td className="px-2 py-1.5"><button type="button" className="font-mono font-semibold text-[#0058CC]" onClick={() => onOpen(r.lot_id)}>{r.lot_number}</button>
-                      <span className="block text-[10px] text-[#8E8E93]">{r.product_name}</span></td>
-                    <td className="px-2 py-1.5 font-mono">{r.supplier_lot || "—"}<span className="block font-sans text-[10px] text-[#8E8E93]">{r.supplier_name}</span></td>
-                    <td className="px-2 py-1.5">{r.dye_lot || "—"}{r.internal_alias ? <span className="block">alias {r.internal_alias}</span> : null}</td>
-                    <td className="px-2 py-1.5">{r.matched_on.join(", ")}</td>
-                    <td className="px-2 py-1.5">{r.origin.po_number || r.origin.ref_number || "—"}
-                      {r.origin.supplier_dn_numbers.length ? <span className="block text-[10px]">SJ {r.origin.supplier_dn_numbers.join(", ")}</span> : null}</td>
-                    <td className="px-2 py-1.5">{r.roll_count} roll{r.return_rolls.length ? <span className="block text-[10px] text-[#9A6700]">retur: {r.return_rolls.map((x) => x.roll_no).join(", ")}</span> : null}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-          <p className="px-2.5 py-1.5 text-[10px] text-[#6B6B73]">{data.note}</p>
-        </div>
+        <ResponsiveTable testId="lot-trace" rows={data.rows} rowKey="lot_id" empty={`Tidak ada lot dengan nomor ${data.code}.`} onRowClick={(r) => onOpen(r.lot_id)}
+          footer={data.note ? <p className="mt-2 text-fs-13 text-kn-text-2">{data.note}</p> : null}
+          columns={[
+            { key: "lot_number", header: "Lot internal", mobile: "subtitle", render: (r) => <b className="whitespace-nowrap">{r.lot_number}</b> },
+            { key: "product_name", header: "Barang", mobile: "title", lebar: 180 },
+            { key: "supplier_lot", header: "Lot pemasok", render: (r) => <span title={r.supplier_name}>{r.supplier_lot || "Belum diisi"}</span> },
+            { key: "dye_lot", header: "Dye lot, alias", render: (r) => [r.dye_lot, r.internal_alias].filter(Boolean).join(", ") || "Belum diisi" },
+            { key: "matched_on", header: "Cocok di", render: (r) => r.matched_on.join(", ") },
+            { key: "origin", header: "Asal", lebar: 170, render: (r) => [r.origin.po_number || r.origin.ref_number, r.origin.supplier_dn_numbers.length ? `surat jalan ${r.origin.supplier_dn_numbers.join(", ")}` : ""].filter(Boolean).join(", ") || "Belum tercatat" },
+            { key: "roll_count", header: "Roll", align: "right", mobile: "amount", render: (r) => <span title={r.return_rolls.length ? `Retur: ${r.return_rolls.map((x) => x.roll_no).join(", ")}` : undefined}>{r.roll_count}{r.return_rolls.length ? `, ${r.return_rolls.length} retur` : ""}</span> },
+          ]} />
       )}
     </div>
   );

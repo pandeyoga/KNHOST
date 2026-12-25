@@ -30,17 +30,17 @@ export default function ReturnEligibilityPanel({ ret }) {
   const late = el.deadline && !el.within_window;
   const pending = el.decision === "pending_decision";
   const tone = pending
-    ? { cls: "border-[#D6E4F5] bg-[#F3F7FC] text-[#0058CC]", Icon: CalendarClock, label: "Dalam batas — sebagian aturan menunggu keputusan owner" }
+    ? { cls: "border-kn-action bg-kn-action-soft text-kn-action", Icon: CalendarClock, label: "Dalam batas — sebagian aturan menunggu keputusan owner" }
     : el.eligible && !late
-    ? { cls: "border-[#BFE3CC] bg-[#F2FBF5] text-[#1B7F4B]", Icon: CheckCircle2, label: "Dalam jendela retur" }
+    ? { cls: "border-kn-success-text bg-kn-success-soft text-kn-success-text", Icon: CheckCircle2, label: "Dalam jendela retur" }
     : el.blocked
-      ? { cls: "border-[#F3C1C1] bg-[#FDF0F0] text-[#C62828]", Icon: ShieldAlert, label: "Di luar jendela — kebijakan MEMBLOKIR" }
-      : { cls: "border-[#F5E0C3] bg-[#FDF6EC] text-[#B45309]", Icon: AlertTriangle, label: "Perlu perhatian kebijakan" };
+      ? { cls: "border-kn-danger-text bg-kn-danger-soft text-kn-danger-text", Icon: ShieldAlert, label: "Di luar jendela — kebijakan MEMBLOKIR" }
+      : { cls: "border-kn-warning-text bg-kn-warning-soft text-kn-warning-text", Icon: AlertTriangle, label: "Perlu perhatian kebijakan" };
   const { Icon } = tone;
 
   return (
     <div className={`mb-3 rounded-lg border px-3 py-2 ${tone.cls}`} data-testid="return-eligibility-panel">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] font-semibold">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-fs-12 font-semibold">
         <span className="inline-flex items-center gap-1.5"><Icon size={13} /> {tone.label}</span>
         {el.deadline && (
           <span className="inline-flex items-center gap-1 font-normal" data-testid="return-eligibility-deadline">
@@ -60,19 +60,19 @@ export default function ReturnEligibilityPanel({ ret }) {
         )}
       </div>
       {(el.pending_decisions || []).map((p) => (
-        <p key={p.code} className="mt-1 text-[11px] font-normal" data-testid={`return-eligibility-pending-${p.code}`}>• <b>{p.code}</b>: {p.message}</p>
+        <p key={p.code} className="mt-1 text-fs-12 font-normal" data-testid={`return-eligibility-pending-${p.code}`}>• <b>{p.code}</b>: {p.message}</p>
       ))}
       {(el.supplier_linked?.receivings || []).length > 0 && (
-        <p className="mt-1 text-[11px] font-normal" data-testid="return-eligibility-supplier">
+        <p className="mt-1 text-fs-12 font-normal" data-testid="return-eligibility-supplier">
           Klaim ke supplier (terpisah, tidak memengaruhi customer):{" "}
           {el.supplier_linked.receivings.map((g) => `${g.po_number || "PO"} terima ${fmtDate(g.receipt_date)} → batas ${fmtDate(g.deadline)}${g.within_window ? "" : " (lewat)"}`).join(" · ")}
         </p>
       )}
       {el.assumptions?.is_assumption && (
-        <p className="mt-1 text-[10.5px] font-normal opacity-80">Asumsi sementara: customer {el.assumptions.customer_window_days} hari, supplier {el.assumptions.supplier_window_days} hari (dapat diubah di Kebijakan Retur).</p>
+        <p className="mt-1 text-fs-12 font-normal opacity-80">Asumsi sementara: customer {el.assumptions.customer_window_days} hari, supplier {el.assumptions.supplier_window_days} hari (dapat diubah di Kebijakan Retur).</p>
       )}
       {(el.warnings || []).map((w, i) => (
-        <p key={i} className="mt-1 text-[11px] font-normal" data-testid={`return-eligibility-warning-${i}`}>• {w}</p>
+        <p key={i} className="mt-1 text-fs-12 font-normal" data-testid={`return-eligibility-warning-${i}`}>• {w}</p>
       ))}
     </div>
   );

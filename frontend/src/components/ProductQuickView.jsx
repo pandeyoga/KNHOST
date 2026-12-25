@@ -112,12 +112,12 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
     <div data-testid="product-quickview" className="fixed inset-0 z-[140] flex items-center justify-center bg-black/50 p-4" {...overlayDismiss(onClose)}>
       <div className="flex max-h-[90vh] w-full max-w-[560px] flex-col overflow-hidden rounded-xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-[#EFF0F2] px-4 py-3">
+        <div className="flex items-start justify-between gap-3 border-b border-kn-divider px-4 py-3">
           <div className="min-w-0">
-            <p className="text-[10.5px] font-bold uppercase tracking-wide text-[#0058CC]">
+            <p className="text-fs-12 font-bold text-kn-action">
               {group.category}{group.isMulti ? ` · ${variants.length} varian` : ""}
             </p>
-            <h2 data-testid="quickview-product-name" className="text-[16px] font-bold leading-tight">{group.name}</h2>
+            <h2 data-testid="quickview-product-name" className="text-fs-16 font-bold leading-tight">{group.name}</h2>
           </div>
           <button data-testid="quickview-close" className="icon-button" onClick={onClose} aria-label="Tutup"><X size={18} /></button>
         </div>
@@ -144,16 +144,16 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
             <VariantAxisPicker variants={variants} selectedId={selectedId} onSelect={chooseVariant} testIdPrefix="quickview" />
           ) : group.isMulti ? (
             <div>
-              <label className="mb-1 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]"><Layers size={11} /> Pilih Varian</label>
+              <label className="mb-1 flex items-center gap-1 text-fs-12 font-bold text-kn-text-2"><Layers size={11} /> Pilih Varian</label>
               <div className="flex flex-wrap gap-2" data-testid="quickview-variant-list">
                 {variants.map((v) => {
                   const stokV = tersediaVarian(v);
                   const active = v.id === selected?.id;
                   return (
                     <button key={v.id} data-testid={`quickview-variant-${v.id}`} onClick={() => chooseVariant(v)}
-                      className={`rounded-lg border px-2.5 py-1.5 text-left transition ${active ? "border-[#0058CC] bg-[#EAF2FF] ring-1 ring-[#0058CC]" : "border-[#E5E5EA] bg-white hover:border-[#9A9BA3]"}`}>
-                      <span className="block text-[12px] font-semibold text-[#1C1C1E]">{variantLabel(v)}</span>
-                      <span className={`block text-[10px] ${stokV.ada ? "text-[#6B6B73]" : "text-[#A8221A]"}`}>
+                      className={`rounded-lg border px-2.5 py-1.5 text-left transition ${active ? "border-kn-action bg-kn-action-soft ring-1 ring-kn-action" : "border-kn-divider bg-white hover:border-kn-text-2"}`}>
+                      <span className="block text-fs-12 font-semibold text-kn-text">{variantLabel(v)}</span>
+                      <span className={`block text-fs-12 ${stokV.ada ? "text-kn-text-2" : "text-kn-danger-text"}`}>
                         {stokV.teks} · {formatCurrency(v.price)}
                       </span>
                     </button>
@@ -165,38 +165,38 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
 
           {priceSrc && ["special_approval", "customer"].includes(special.source) && (
             <p data-testid="quickview-special"
-              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-bold"
+              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-fs-12 font-bold"
               style={{ background: priceSrc.bg, color: priceSrc.fg }}>
               {priceSrc.label} {formatCurrency(unitPrice)}
               {Number(special.normal_price) > unitPrice && (
-                <span className="font-normal text-[#8E8E93] line-through">{formatCurrency(special.normal_price)}</span>
+                <span className="font-normal text-kn-text-2 line-through">{formatCurrency(special.normal_price)}</span>
               )}
             </p>
           )}
           {special?.special_blocked_by_min && (
-            <p data-testid="quickview-min-qty" className="text-[10.5px] font-semibold text-[#B26A00]">
+            <p data-testid="quickview-min-qty" className="text-fs-12 font-semibold text-kn-warning-text">
               Harga khusus {formatCurrency(special.special_price)} berlaku dari {formatQty(special.min_quantity)} {baseUnit}
             </p>
           )}
-          <p className="text-[11.5px] text-[#3C3C43]">
-            <span data-testid="quickview-sku" className="font-semibold text-[#0058CC]">{selected?.sku || "—"}</span>{selected && ` · ${selected.color || ""} • ${selected.motif || ""} ${selected.grade ? ` • Grade ${selected.grade}` : ""}`}
+          <p className="text-fs-12 text-kn-neutral">
+            <span data-testid="quickview-sku" className="font-semibold text-kn-action">{selected?.sku || "—"}</span>{selected && ` · ${selected.color || ""} • ${selected.motif || ""} ${selected.grade ? ` • Grade ${selected.grade}` : ""}`}
           </p>
           {selected?.id && <ProductColorTriad product={selected} compact />}
           {selected?.base_fabric_name && (
-            <p data-testid="quickview-base-fabric" className="text-[11px] text-[#6B6B73]">Kain dasar: <b className="text-[#1C1C1E]">{selected.base_fabric_name}</b></p>
+            <p data-testid="quickview-base-fabric" className="text-fs-12 text-kn-text-2">Kain dasar: <b className="text-kn-text">{selected.base_fabric_name}</b></p>
           )}
 
           {/* FASE F — barang hasil R&D yang belum dirilis: alasan + jalan keluar */}
           {blocked && (
             <div data-testid="quickview-not-orderable"
-              className="rounded-lg border border-[#F0D7A8] bg-[#FFF6E5] p-2.5 text-[11.5px] leading-relaxed text-[#8C4A00]">
+              className="rounded-lg border border-kn-warning-text bg-kn-warning-soft p-2.5 text-fs-12 leading-relaxed text-kn-warning-text">
               {selected ? <><b>{lifecycleLabel(selected)} — belum boleh dijual.</b> {notOrderableReason(selected)}</> : "Kombinasi tidak tersedia. Tidak ada SKU yang dipilih."}
             </div>
           )}
 
           {/* F3 — Deskripsi produk (ikut varian terpilih) */}
           {description && (
-            <div data-testid="quickview-description" className="rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] p-2.5 text-[11.5px] leading-relaxed text-[#3C3C43] whitespace-pre-line">
+            <div data-testid="quickview-description" className="rounded-lg border border-kn-divider bg-kn-neutral-soft p-2.5 text-fs-12 leading-relaxed text-kn-neutral whitespace-pre-line">
               {description}
             </div>
           )}
@@ -204,26 +204,26 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
           {/* REVISI SAMPEL — LANGKAH WAJIB setelah pilih bahan: Order Biasa (PO) atau Order Sample.
               Sample dibatasi: woven maks 5 yard · knitting maks 2 kg (default = maksimum). */}
           {selected && !blocked && (
-            <div data-testid="quickview-kind-toggle" className={`rounded-lg border p-2 ${isSampleKind ? "border-[#F3D9A4] bg-[#FFF9EC]" : "border-[#EFF0F2] bg-[#FAFBFC]"}`}>
-              <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]">Jenis pesanan {kindLocked && <span className="ml-1 rounded-full bg-[#E5E5EA] px-1.5 py-0.5 text-[9px] normal-case text-[#3C3C43]">mengikuti keranjang</span>}</p>
+            <div data-testid="quickview-kind-toggle" className={`rounded-lg border p-2 ${isSampleKind ? "border-kn-warning-text bg-kn-warning-soft" : "border-kn-divider bg-kn-neutral-soft"}`}>
+              <p className="mb-1.5 text-fs-12 font-bold text-kn-text-2">Jenis pesanan {kindLocked && <span className="ml-1 rounded-full bg-kn-neutral-soft px-1.5 py-0.5 text-fs-12 normal-case text-kn-neutral">mengikuti keranjang</span>}</p>
               <div className={`grid gap-2 ${sampleable ? "grid-cols-2" : "grid-cols-1"}`}>
                 <button type="button" data-testid="quickview-kind-regular" onClick={() => pickKind("regular")} disabled={kindLocked && orderKind !== "regular"}
-                  className={`flex items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-[12px] font-semibold transition disabled:opacity-40 ${!isSampleKind ? "border-[#0058CC] bg-[#EAF2FF] text-[#0058CC]" : "border-[#E5E5EA] bg-white text-[#3C3C43] hover:border-[#9A9BA3]"}`}>
+                  className={`flex items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-fs-12 font-semibold transition disabled:opacity-40 ${!isSampleKind ? "border-kn-action bg-kn-action-soft text-kn-action" : "border-kn-divider bg-white text-kn-neutral hover:border-kn-text-2"}`}>
                   <ShoppingBag size={13} /> Pesanan Biasa (PO)
                 </button>
                 {sampleable && <button type="button" data-testid="quickview-kind-sample" onClick={() => pickKind("sample")} disabled={kindLocked && orderKind !== "sample"}
-                  className={`flex items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-[12px] font-semibold transition disabled:opacity-40 ${isSampleKind ? "border-[#9A5B00] bg-[#FFF3D6] text-[#9A5B00]" : "border-[#E5E5EA] bg-white text-[#3C3C43] hover:border-[#9A9BA3]"}`}>
+                  className={`flex items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-fs-12 font-semibold transition disabled:opacity-40 ${isSampleKind ? "border-kn-warning-text bg-kn-warning-soft text-kn-warning-text" : "border-kn-divider bg-white text-kn-neutral hover:border-kn-text-2"}`}>
                   <Scissors size={13} /> Pesanan Sample
                 </button>}
               </div>
               {!sampleable && (
-                <p data-testid="quickview-sample-unavailable" className="mt-1.5 text-[10.5px] text-[#6B6B73]">Benang tidak bisa dipesan sebagai sample — sample hanya untuk kain yang dipotong dari roll.</p>
+                <p data-testid="quickview-sample-unavailable" className="mt-1.5 text-fs-12 text-kn-text-2">Benang tidak bisa dipesan sebagai sample — sample hanya untuk kain yang dipotong dari roll.</p>
               )}
               {isSampleKind && limit && (
                 <>
                 <SampleKindChooser product={selected} kind={sampleKind} onKind={chooseSampleKind} templateId={selected?.template_id || ""}
                   customerId={customerId} entityId={entityId} testIdPrefix="quickview" />
-                <p data-testid="quickview-sample-limit" className="mt-1.5 text-[10.5px] text-[#9A5B00]">Sample {sampleKind === "hanger" ? "hanger" : "standar"} kain <b>{limit.label}</b>: maks <b>{limit.max_qty} {limit.unit}</b> per bahan · dipotong gudang dari roll (RFID) · gratis/berbayar dipilih saat checkout.</p>
+                <p data-testid="quickview-sample-limit" className="mt-1.5 text-fs-12 text-kn-warning-text">Sample {sampleKind === "hanger" ? "hanger" : "standar"} kain <b>{limit.label}</b>: maks <b>{limit.max_qty} {limit.unit}</b> per bahan · dipotong gudang dari roll (RFID) · gratis/berbayar dipilih saat checkout.</p>
                 </>
               )}
             </div>
@@ -235,11 +235,11 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
           {allowRollPick && !isSampleKind && (
           <div data-testid="quickview-mode-toggle" className="grid grid-cols-2 gap-2">
             <button type="button" data-testid="quickview-mode-qty" onClick={() => setMode("qty")}
-              className={`flex items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-[12px] font-semibold transition ${mode === "qty" ? "border-[#0058CC] bg-[#EAF2FF] text-[#0058CC]" : "border-[#E5E5EA] bg-white text-[#3C3C43] hover:border-[#9A9BA3]"}`}>
+              className={`flex items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-fs-12 font-semibold transition ${mode === "qty" ? "border-kn-action bg-kn-action-soft text-kn-action" : "border-kn-divider bg-white text-kn-neutral hover:border-kn-text-2"}`}>
               Per {baseUnit}
             </button>
             <button type="button" data-testid="quickview-mode-roll" onClick={() => setMode("roll")} disabled={rollCount <= 0 || blocked}
-              className={`flex items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-[12px] font-semibold transition disabled:opacity-40 ${mode === "roll" ? "border-[#0058CC] bg-[#EAF2FF] text-[#0058CC]" : "border-[#E5E5EA] bg-white text-[#3C3C43] hover:border-[#9A9BA3]"}`}>
+              className={`flex items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-fs-12 font-semibold transition disabled:opacity-40 ${mode === "roll" ? "border-kn-action bg-kn-action-soft text-kn-action" : "border-kn-divider bg-white text-kn-neutral hover:border-kn-text-2"}`}>
               <Scissors size={13} /> Beli per Roll
             </button>
           </div>
@@ -249,23 +249,24 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
             {/* Qty + Satuan (FIXED ke base_unit — F2 UoM SSOT) */}
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">{isSampleKind ? `Panjang sample (maks ${limit?.max_qty} ${limit?.unit})` : "Jumlah (Qty)"}</label>
-                <div className={`flex items-center rounded-md border ${isSampleKind ? "border-[#F3D9A4]" : "border-[#E5E5EA]"}`}>
-                  <button data-testid="quickview-qty-minus" className="px-3 py-2 text-[#6B6B73] hover:bg-[#F5F5F7]" onClick={() => step(-1)} aria-label="Kurangi"><Minus size={14} /></button>
+                <label className="mb-1 block text-fs-12 font-bold text-kn-text-2">{isSampleKind ? `Panjang sample (maks ${limit?.max_qty} ${limit?.unit})` : "Jumlah (Qty)"}</label>
+                <div className={`flex items-center rounded-md border ${isSampleKind ? "border-kn-warning-text" : "border-kn-divider"}`}>
+                  <button data-testid="quickview-qty-minus" className="px-3 py-2 text-kn-text-2 hover:bg-kn-neutral-soft" onClick={() => step(-1)} aria-label="Kurangi"><Minus size={14} /></button>
                   <input data-testid="quickview-qty-input" type="number" min={isSampleKind ? "0.1" : "1"} step={isSampleKind ? "0.5" : "1"} max={isSampleKind ? limit?.max_qty : undefined}
-                    className="w-full border-x border-[#E5E5EA] bg-transparent py-2 text-center text-[14px] outline-none" value={qty}
+                    className="w-full border-x border-kn-divider bg-transparent py-2 text-center text-fs-14 outline-none" value={qty}
                     onChange={(e) => setQty(isSampleKind ? clampSampleQty(selected, e.target.value, sampleKind) || 0.5 : Math.max(1, Number(e.target.value) || 1))} />
-                  <button data-testid="quickview-qty-plus" className="px-3 py-2 text-[#6B6B73] hover:bg-[#F5F5F7]" onClick={() => step(1)} aria-label="Tambah"><Plus size={14} /></button>
+                  <button data-testid="quickview-qty-plus" className="px-3 py-2 text-kn-text-2 hover:bg-kn-neutral-soft" onClick={() => step(1)} aria-label="Tambah"><Plus size={14} /></button>
                 </div>
               </div>
               <div className="min-w-0">
-                <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">Satuan</label>
-                <div data-testid="quickview-unit-fixed" className="field flex items-center bg-[#F5F5F7] font-semibold text-[#3C3C43]">{baseUnit}</div>
+                <label className="mb-1 block text-fs-12 font-bold text-kn-text-2">Satuan</label>
+                <div data-testid="quickview-unit-fixed" className="field flex items-center bg-kn-neutral-soft font-semibold text-kn-neutral">{baseUnit}</div>
               </div>
             </div>
           </>) : selected && !blocked ? (
             <RollPicker
               productId={selected.id}
+              city={city}
               entityId={entityId}
               unitPrice={unitPrice}
               baseUnit={baseUnit}
@@ -280,14 +281,14 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
 
         {/* Footer (hanya mode qty — mode roll punya tombol konfirmasi sendiri) */}
         {mode === "qty" && (
-          <div className="border-t border-[#EFF0F2] px-4 py-3">
+          <div className="border-t border-kn-divider px-4 py-3">
             <div className="mb-2 flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">Subtotal ({qty} {baseUnit})</span>
-              <span data-testid="quickview-line-total" className="text-[16px] font-bold tabular-nums">{selected ? formatCurrency(lineTotal) : "—"}</span>
+              <span className="text-fs-12 font-bold text-kn-text-2">Subtotal ({qty} {baseUnit})</span>
+              <span data-testid="quickview-line-total" className="text-fs-16 font-bold tabular-nums">{selected ? formatCurrency(lineTotal) : "—"}</span>
             </div>
             <div className="flex gap-2">
               {isSampleKind ? (
-                <button data-testid="quickview-sample-button" className="primary-button flex-1 justify-center py-2.5 !bg-[#9A5B00] hover:!bg-[#7A4700]" disabled={avail <= 0 || blocked || !sampleable || !(qty > 0)}
+                <button data-testid="quickview-sample-button" className="primary-button flex-1 justify-center py-2.5 !bg-kn-warning-text hover:!bg-kn-warning-text" disabled={avail <= 0 || blocked || !sampleable || !(qty > 0)}
                   title="Pesanan Sample — dipotong gudang dari roll; gratis/berbayar dipilih saat checkout"
                   onClick={() => { if (blocked || avail <= 0 || !sampleable) return; onAdd(selected, clampSampleQty(selected, qty, sampleKind), baseUnit, { is_sample: true, sample_kind: sampleKind }); onClose(); }}>
                   <Scissors size={15} /> {!sampleable ? "Benang tidak bisa disampel" : avail <= 0 ? "Stok Habis" : `Tambah Sample (${qty} ${baseUnit})`}

@@ -20,11 +20,11 @@ export default function InitialStockForm({ stockForm, setStockForm, warehouses =
   // produk. Kini diambil dari master produk (baca-saja).
   const pickProduct = (p) => setStockForm({ ...stockForm, product_id: p.id, unit: p.base_unit || p.unit || stockForm.unit });
   return (
-    <div className={isModal ? "" : "rounded-xl border border-[#E5E5EA] bg-white p-3"}>
+    <div className={isModal ? "" : "rounded-xl border border-kn-divider bg-white p-3"}>
       {!isModal && (
         <div className="flex items-center justify-between mb-2.5">
-          <p className="text-[12px] font-bold">Tambah Stok Awal (Roll)</p>
-          <button onClick={onClose} data-testid="close-stock-form"><X size={13} className="text-[#6B6B73]" /></button>
+          <p className="text-fs-12 font-bold">Tambah Stok Awal (Roll)</p>
+          <button onClick={onClose} data-testid="close-stock-form"><X size={13} className="text-kn-text-2" /></button>
         </div>
       )}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -55,7 +55,7 @@ export default function InitialStockForm({ stockForm, setStockForm, warehouses =
         <div>
           <label className="field-label">Satuan <span className="font-normal normal-case">(dari produk)</span></label>
           <input type="text" data-testid="stock-unit-input" value={stockForm.product_id ? stockForm.unit : ""} readOnly
-            className="field bg-[#F5F5F7] text-[#6B6B73]" placeholder="pilih produk dulu" />
+            className="field bg-kn-neutral-soft text-kn-text-2" placeholder="pilih produk dulu" />
         </div>
         <div>
           <label className="field-label">Lot *</label>
@@ -76,7 +76,7 @@ export default function InitialStockForm({ stockForm, setStockForm, warehouses =
         <div>
           <label className="field-label">HPP / satuan (Rp) <span className="font-normal normal-case">(opsional)</span></label>
           <DecimalInput data-testid="stock-unit-cost-input" value={stockForm.unit_cost ?? ""} onChange={(v) => setStockForm({ ...stockForm, unit_cost: v === "" ? null : v })} className="field" placeholder="kosong = HPP standar produk" min={0} />
-          <span className="mt-0.5 block text-[10.5px] text-[#8E8E93]">Untuk migrasi stok lama isi HPP sebenarnya; tanpa HPP standar, roll ditandai "HPP belum ada".</span>
+          <span className="mt-0.5 block text-fs-12 text-kn-text-2">Untuk migrasi stok lama isi HPP sebenarnya; tanpa HPP standar, roll ditandai "HPP belum ada".</span>
         </div>
         <div>
           <label className="field-label">Berat (kg) <span className="font-normal normal-case">(opsional)</span></label>
@@ -96,7 +96,7 @@ export default function InitialStockForm({ stockForm, setStockForm, warehouses =
         {!isModal && (
           <>
             <button onClick={onSubmit} disabled={submitting} data-testid="submit-stock-button"
-              className="flex-1 bg-[#34C759] hover:bg-[#28A745] text-white rounded-lg px-4 py-2 text-[12px] font-semibold disabled:opacity-50">
+              className="primary-button btn-sm flex-1">
               Simpan Roll
             </button>
             <button onClick={onClose} className="secondary-button">Batal</button>

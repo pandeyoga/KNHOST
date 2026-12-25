@@ -1,24 +1,30 @@
 import { useEffect, useState } from "react";
 import axios, { API } from "../../../services/apiClient";
-import KNSelect from "../../../components/KNSelect";
-import ErrorNotice from "../../../components/ErrorNotice";
-import PaginationBar from "../../../components/PaginationBar";
-import { formatCurrency } from "../../../utils/formatters";
+import DateRangeFilter from "../../../components/DateRangeFilter";
+import FilterSelect from "../../../components/FilterSelect";
+import ListToolbar from "../../../components/ListToolbar";
+import PaginationBar, { propHalaman } from "../../../components/PaginationBar";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import SearchInput from "../../../components/SearchInput";
+import StatusBadge from "../../../components/StatusBadge";
+import { formatCurrency, formatDate } from "../../../utils/formatters";
 import { dataScopeOf } from "../../../config/roles";
 import { LABEL_JENIS_PEMEGANG } from "../customerReassign";
 import {
   KOLOM_PINDAH, KOLOM_TOKO, LABEL_STATUS_TOKO, OPSI_STATUS, bulanBerjalan, teksGalat, useCustomerMovement,
 } from "./useCustomerMovement";
 
-const KOLOM_RINGKASAN = [["Sales", null], ["Toko dipegang", "dipegang"], ["Belanja di periode", "belanja_periode"],
-  ["Tanpa belanja", "tanpa_belanja"], ["Baru", "baru"], ["Pindah masuk", "pindah_masuk"], ["Pindah keluar", "pindah_keluar"]];
-const tgl = (s) => (s ? String(s).slice(0, 10) : "—");
+const TAMPILAN = [{ key: "sales", label: "Ringkasan per sales" }, { key: "toko", label: "Daftar toko" }, { key: "pindah", label: "Riwayat pindah toko" }];
+const ANGKA_SALES = [["dipegang", "Toko dipegang"], ["belanja_periode", "Belanja di periode"], ["tanpa_belanja", "Tanpa belanja"],
+  ["baru", "Baru"], ["pindah_masuk", "Pindah masuk"], ["pindah_keluar", "Pindah keluar"]];
+const NADA_TOKO = { baru: "info", aktif: "success", tanpa_belanja: "warning", diam: "danger", lepas: "neutral" };
+const ubahan = (dari, ke) => (dari === ke ? ke || "—" : `${dari || "—"} → ${ke || "—"}`);
 
-/** Tab "Pergerakan Pelanggan" (hub CRM): ringkasan per sales, daftar toko, riwayat pindah — semua bisa diunduh CSV. */
+/** Tab "Pergerakan Pelanggan": satu tabel, jenisnya dipilih di bilah (ringkasan per sales, daftar toko, riwayat pindah). */
 export default function CustomerMovementView({ currentUser, selectedEntity }) {
   const [awal, akhir] = bulanBerjalan();
-  const [dateFrom, setDateFrom] = useState(awal);
-  const [dateTo, setDateTo] = useState(akhir);
+  const [tampilan, setTampilan] = useState("sales");
+  const [tanggal, setTanggal] = useState({ start: awal, end: akhir });
   const [salesId, setSalesId] = useState("");
   const [status, setStatus] = useState("");
   const [search, setSearch] = useState("");
@@ -31,130 +37,67 @@ export default function CustomerMovementView({ currentUser, selectedEntity }) {
     axios.get(`${API}/sales-users`).then((r) => setSalesUsers(r.data || [])).catch(() => {});
   }, [bisaPilihSales]);
 
-  const { summary, summaryError, summaryLoading, stores, moves } = useCustomerMovement({
-    entityId: selectedEntity, dateFrom, dateTo, salesId: bisaPilihSales ? salesId : "", status, search,
+  const { summary, summaryError, summaryLoading, reloadSummary, stores, moves } = useCustomerMovement({
+    entityId: selectedEntity, dateFrom: tanggal.start, dateTo: tanggal.end, salesId: bisaPilihSales ? salesId : "", status, search,
   });
-  const periode = `${dateFrom || "awal"}_${dateTo || "akhir"}`;
-  const salesOptions = [{ value: "", label: "Semua Sales" }, ...salesUsers.map((s) => ({ value: s.id, label: s.name }))];
+  const periode = `${tanggal.start || "awal"}_${tanggal.end || "akhir"}`;
+  const jumlah = { sales: `${summary.length} sales`, toko: `${stores.total} toko`, pindah: `${moves.total} perpindahan` }[tampilan];
 
   return (
-    <div className="space-y-4" data-testid="movement-view">
-      <div className="flex flex-wrap items-end gap-2">
-        <label className="text-[11px] text-[#6B6B73]">Dari
-          <input type="date" className="field block" data-testid="movement-date-from" value={dateFrom}
-            onChange={(e) => setDateFrom(e.target.value)} /></label>
-        <label className="text-[11px] text-[#6B6B73]">Sampai
-          <input type="date" className="field block" data-testid="movement-date-to" value={dateTo}
-            onChange={(e) => setDateTo(e.target.value)} /></label>
-        {bisaPilihSales && (
-          <KNSelect value={salesId} onValueChange={setSalesId} className="field w-[170px]"
-            data-testid="movement-filter-sales" placeholder="Sales" options={salesOptions} />
-        )}
-        <KNSelect value={status} onValueChange={setStatus} className="field w-[160px]"
-          data-testid="movement-filter-status" placeholder="Status" options={OPSI_STATUS} />
-      </div>
+    <div className="space-y-3" data-testid="movement-view">
+      <ListToolbar testId="movement-bilah" count={jumlah}>
+        <FilterSelect value={tampilan} onChange={setTampilan} ariaLabel="Yang ditampilkan" testId="movement-tampilan" options={TAMPILAN} />
+        {tampilan === "toko" && <SearchInput value={search} onChange={setSearch} placeholder="Cari nama, kode, atau kota" testId="movement-search" />}
+        <DateRangeFilter start={tanggal.start} end={tanggal.end} onChange={setTanggal} testId="movement-tanggal" startTestId="movement-date-from" endTestId="movement-date-to" />
+        {bisaPilihSales && <FilterSelect value={salesId} onChange={setSalesId} ariaLabel="Sales" testId="movement-filter-sales"
+          options={[{ key: "", label: "Semua sales" }, ...salesUsers.map((s) => ({ key: s.id, label: s.name }))]} />}
+        {tampilan === "toko" && <FilterSelect value={status} onChange={setStatus} ariaLabel="Status toko" testId="movement-filter-status"
+          options={OPSI_STATUS.map((o) => ({ key: o.value, label: o.value ? o.label : "Semua status" }))} />}
+      </ListToolbar>
 
-      <ErrorNotice message={summaryError} testId="movement-summary-error" />
-      <div className="section-card">
-        <div className="section-head"><h2>Ringkasan per sales</h2></div>
-        <div className="section-body overflow-x-auto">
-          <table className="w-full text-[12px]" data-testid="movement-summary">
-            <thead><tr className="text-left text-[10.5px] uppercase text-[#6B6B73]">
-              {KOLOM_RINGKASAN.map(([h]) => <th key={h} className="py-1.5 pr-3 font-bold">{h}</th>)}
-            </tr></thead>
-            <tbody>
-              {summaryLoading && summary.length === 0 && <tr><td colSpan={7} className="py-4 text-center">Memuat...</td></tr>}
-              {!summaryLoading && summary.length === 0 && (
-                <tr><td colSpan={7} className="py-4 text-center text-[#6B6B73]">Belum ada data pada periode ini.</td></tr>)}
-              {summary.map((r) => (
-                <tr key={r.sales_id || "lepas"} className="border-t border-[#EFF0F2]" data-testid={`movement-sum-${r.sales_id || "lepas"}`}>
-                  <td className="py-1.5 pr-3 font-semibold">{r.sales_name || "Lepas"}</td>
-                  {KOLOM_RINGKASAN.slice(1).map(([h, k]) => (
-                    <td key={h} className="py-1.5 pr-3 tabular-nums">{r.sales_id === "" && k !== "dipegang" ? "—" : Number(r[k] || 0)}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      {tampilan === "sales" && (
+        <ResponsiveTable testId="movement-summary" rows={summary} rowKey={(r) => r.sales_id || "lepas"} rowTestId={(r) => `movement-sum-${r.sales_id || "lepas"}`}
+          what="ringkasan" loading={summaryLoading} error={summaryError} onRetry={reloadSummary} empty="Belum ada data pada periode ini." cardFields={6}
+          columns={[
+            { key: "sales_name", header: "Sales", mobile: "title", render: (r) => <b>{r.sales_name || "Lepas"}</b> },
+            ...ANGKA_SALES.map(([k, header]) => ({ key: k, header, align: "right", render: (r) => (r.sales_id === "" && k !== "dipegang" ? "—" : Number(r[k] || 0)) })),
+          ]} />
+      )}
 
-      <div className="section-card">
-        <div className="section-head"><h2>Daftar toko</h2></div>
-        <div className="section-body">
-          <input className="field mb-2 max-w-xs" data-testid="movement-search" value={search} placeholder="Cari nama / kode / kota..."
-            onChange={(e) => setSearch(e.target.value)} />
-          <ErrorNotice message={teksGalat(stores.error)} testId="movement-stores-error" />
-          <div className="overflow-x-auto">
-            <table className="w-full text-[12px] min-w-[720px]" data-testid="movement-stores">
-              <thead><tr className="text-left text-[10.5px] uppercase text-[#6B6B73]">
-                {["Nama toko / brand", "Sales", "PT", "Belanja terakhir", "Hari", "Nilai periode", "Status"].map((h) => (
-                  <th key={h} className="py-1.5 pr-3 font-bold">{h}</th>))}
-              </tr></thead>
-              <tbody>
-                {stores.items.map((r) => (
-                  <tr key={r.customer_id} className="border-t border-[#EFF0F2]" data-testid={`movement-store-${r.customer_id}`}>
-                    <td className="py-1.5 pr-3"><span className="font-semibold">{r.name}</span>
-                      <span className="block text-[11px] text-[#6B6B73]">{r.code} · {r.city}</span></td>
-                    <td className="pr-3">{r.sales_name || "—"}</td>
-                    <td className="pr-3">{r.entity_name || "—"}</td>
-                    <td className="pr-3">{tgl(r.last_order_at)}</td>
-                    <td className="pr-3 tabular-nums">{r.hari_tanpa_belanja}</td>
-                    <td className="pr-3 tabular-nums">{formatCurrency(r.nilai_belanja_periode || 0)}</td>
-                    <td className="pr-3">{LABEL_STATUS_TOKO[r.status] || r.status}</td>
-                  </tr>
-                ))}
-                {!stores.loading && stores.items.length === 0 && (
-                  <tr><td colSpan={7} className="py-4 text-center text-[#6B6B73]">Tidak ada toko sesuai saringan.</td></tr>)}
-              </tbody>
-            </table>
-          </div>
-          <div className="mt-2">
-            <PaginationBar testId="movement-stores-pager" label="toko" page={stores.page} pageSize={stores.pageSize}
-              total={stores.total} hasMore={stores.hasMore} loading={stores.loading} onPrev={stores.prev}
-              onNext={stores.next} onPageSize={stores.setPageSize}
-              exportConfig={{ columns: KOLOM_TOKO, rows: stores.items, fetchAll: stores.fetchAll,
-                filename: `pergerakan-pelanggan-${periode}` }} />
-          </div>
-        </div>
-      </div>
+      {tampilan === "toko" && (
+        <ResponsiveTable testId="movement-stores" rows={stores.items} rowKey="customer_id" rowTestId={(r) => `movement-store-${r.customer_id}`}
+          what="toko" loading={stores.loading} error={teksGalat(stores.error)} onRetry={stores.refresh}
+          filtered={Boolean(search || status || salesId)} onReset={() => { setSearch(""); setStatus(""); setSalesId(""); }} empty="Belum ada toko."
+          columns={[
+            { key: "name", header: "Nama toko", mobile: "title", render: (r) => <b>{r.name}</b> },
+            { key: "code", header: "Kode dan kota", mobile: "subtitle", render: (r) => [r.code, r.city].filter(Boolean).join(" · ") },
+            { key: "sales_name", header: "Sales", render: (r) => r.sales_name || "—" },
+            { key: "entity_name", header: "PT", priority: 2, render: (r) => r.entity_name || "—" },
+            { key: "last_order_at", header: "Belanja terakhir", render: (r) => formatDate(r.last_order_at) },
+            { key: "hari", header: "Hari tanpa belanja", align: "right", render: (r) => r.hari_tanpa_belanja },
+            { key: "nilai", header: "Nilai di periode", align: "right", mobile: "amount", render: (r) => formatCurrency(r.nilai_belanja_periode || 0) },
+            { key: "status", header: "Status", mobile: "badge", render: (r) => <StatusBadge tone={NADA_TOKO[r.status] || "neutral"} label={LABEL_STATUS_TOKO[r.status] || r.status} /> },
+          ]}
+          footer={<PaginationBar {...propHalaman(stores)} testId="movement-stores-pager" label="toko"
+            exportConfig={{ columns: KOLOM_TOKO, rows: stores.items, fetchAll: stores.fetchAll, filename: `pergerakan-pelanggan-${periode}` }} />} />
+      )}
 
-      <div className="section-card">
-        <div className="section-head"><h2>Riwayat pindah toko</h2></div>
-        <div className="section-body">
-          <ErrorNotice message={teksGalat(moves.error)} testId="movement-moves-error" />
-          <div className="overflow-x-auto">
-            <table className="w-full text-[12px] min-w-[720px]" data-testid="movement-moves">
-              <thead><tr className="text-left text-[10.5px] uppercase text-[#6B6B73]">
-                {["Tanggal", "Nama toko / brand", "Dari → Ke sales", "Dari → Ke PT", "Jenis", "Alasan", "Oleh"].map((h) => (
-                  <th key={h} className="py-1.5 pr-3 font-bold">{h}</th>))}
-              </tr></thead>
-              <tbody>
-                {moves.items.map((r, i) => (
-                  <tr key={`${r.customer_id}-${r.tanggal}-${i}`} className="border-t border-[#EFF0F2]">
-                    <td className="py-1.5 pr-3">{tgl(r.tanggal)}</td>
-                    <td className="pr-3 font-semibold">{r.name}</td>
-                    <td className="pr-3">{r.dari_sales || "—"} → {r.ke_sales || "—"}</td>
-                    <td className="pr-3">{r.dari_pt || "—"} → {r.ke_pt || "—"}</td>
-                    <td className="pr-3">{LABEL_JENIS_PEMEGANG[r.kind] || r.kind}</td>
-                    <td className="pr-3">{r.reason}</td>
-                    <td className="pr-3">{r.by_name}</td>
-                  </tr>
-                ))}
-                {!moves.loading && moves.items.length === 0 && (
-                  <tr><td colSpan={7} className="py-4 text-center text-[#6B6B73]">Tidak ada pindah toko pada periode ini.</td></tr>)}
-              </tbody>
-            </table>
-          </div>
-          <div className="mt-2">
-            <PaginationBar testId="movement-moves-pager" label="perpindahan" page={moves.page} pageSize={moves.pageSize}
-              total={moves.total} hasMore={moves.hasMore} loading={moves.loading} onPrev={moves.prev}
-              onNext={moves.next} onPageSize={moves.setPageSize}
-              exportConfig={{ columns: KOLOM_PINDAH, rows: moves.items, fetchAll: moves.fetchAll,
-                filename: `riwayat-pindah-toko-${periode}` }} />
-          </div>
-        </div>
-      </div>
+      {tampilan === "pindah" && (
+        <ResponsiveTable testId="movement-moves" rows={moves.items} rowKey={(r) => `${r.customer_id}-${r.tanggal}-${r.ke_sales || ""}-${r.ke_pt || ""}`}
+          what="perpindahan" loading={moves.loading} error={teksGalat(moves.error)} onRetry={moves.refresh}
+          filtered={Boolean(salesId)} onReset={() => setSalesId("")} empty="Tidak ada pindah toko pada periode ini."
+          columns={[
+            { key: "tanggal", header: "Tanggal", mobile: "subtitle", render: (r) => formatDate(r.tanggal) },
+            { key: "name", header: "Nama toko", mobile: "title", render: (r) => <b>{r.name}</b> },
+            { key: "sales", header: "Sales", wrap: true, render: (r) => ubahan(r.dari_sales, r.ke_sales) },
+            { key: "pt", header: "PT", wrap: true, render: (r) => ubahan(r.dari_pt, r.ke_pt) },
+            { key: "kind", header: "Jenis", mobile: "badge", render: (r) => LABEL_JENIS_PEMEGANG[r.kind] || r.kind },
+            { key: "reason", header: "Alasan", wrap: true, render: (r) => r.reason || "—" },
+            { key: "by_name", header: "Oleh", priority: 2, render: (r) => r.by_name || "—" },
+          ]}
+          footer={<PaginationBar {...propHalaman(moves)} testId="movement-moves-pager" label="perpindahan"
+            exportConfig={{ columns: KOLOM_PINDAH, rows: moves.items, fetchAll: moves.fetchAll, filename: `riwayat-pindah-toko-${periode}` }} />} />
+      )}
     </div>
   );
 }

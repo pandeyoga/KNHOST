@@ -34,11 +34,11 @@ export default function AntreanCetakModal({ warehouseId = "", onClose }) {
       <ul className="space-y-2" data-testid="antrean-cetak-daftar">
         {jobs.map((j) => (
           <li key={j.id} className="m-card p-3" data-testid={`antrean-cetak-${j.id}`}>
-            <span className="flex items-center justify-between gap-2"><b className="text-fs-14">{j.job_number}{j.source_label ? ` · ${j.source_label}` : ""}</b>
+            <span className="flex items-center justify-between gap-2"><b className="text-fs-14">{j.job_number}{j.source_label ? `, ${j.source_label}` : ""}</b>
               <StatusBadge status={j.status} domain="print_job" /></span>
-            <span className="block text-fs-14 text-kn-text-2">{jobProgress(j)} · {j.target_device_name || `printer di ${j.warehouse_name || "gudang roll"}`}</span>
+            <span className="block text-fs-14 text-kn-text-2">{jobProgress(j)}. {j.target_device_name || `printer di ${j.warehouse_name || "gudang roll"}`}</span>
             {j.printer_warning && <span className="block text-fs-14 text-kn-warning-text" data-testid={`antrean-cetak-peringatan-${j.id}`}>{j.printer_warning}</span>}
-            <span className="block text-fs-14 text-kn-text-2">{formatDateTime(j.created_at)}{j.created_by ? ` · ${j.created_by}` : ""}</span>
+            <span className="block text-fs-14 text-kn-text-2">{formatDateTime(j.created_at)}{j.created_by ? `, ${j.created_by}` : ""}</span>
             <button type="button" className="secondary-button btn-touch mt-2 w-full" onClick={() => setBuka(j.id)}
               data-testid={`antrean-cetak-buka-${j.id}`}>Rincian, pindah printer, batalkan</button>
           </li>))}

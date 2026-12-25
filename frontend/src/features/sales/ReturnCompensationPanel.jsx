@@ -49,7 +49,7 @@ function CutlossForm({ ret, onDone }) {
           options={[{ value: "", label: "— kain tetap di pelanggan —" }, ...rolls]} /></span></label>
       <input data-testid="cutloss-note" className="field w-48" placeholder="Catatan QC" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />
       <button type="button" data-testid="cutloss-record-submit" onClick={submit} className="primary-button text-xs">Catat qty cacat</button>
-      {err && <p className="w-full text-[#C62828]" data-testid="cutloss-record-error">{err}</p>}
+      {err && <p className="w-full text-kn-danger-text" data-testid="cutloss-record-error">{err}</p>}
     </div>
   );
 }
@@ -82,7 +82,7 @@ function DecideForm({ ret, pv, onDone }) {
         <div key={it.product_id} className="flex flex-wrap items-end gap-2">
           <span className="w-48 font-semibold">{it.product_name || it.product_id}
             {/* Cek UI UAT v3 (S14) — dulu harga transaksi tak terlihat: Finance menghitung nominal diskon manual. */}
-            {Number(it.unit_price_est) > 0 && <span className="block text-[11px] font-normal text-[#6B6B73]" data-testid={`discount-price-${it.product_id}`}>harga transaksi {rp(it.unit_price_est)}/{it.unit}</span>}</span>
+            {Number(it.unit_price_est) > 0 && <span className="block text-fs-12 font-normal text-kn-text-2" data-testid={`discount-price-${it.product_id}`}>harga transaksi {rp(it.unit_price_est)}/{it.unit}</span>}</span>
           <label className="flex flex-col gap-1">Qty cacat diskon ({it.unit})
             <input data-testid={`discount-qty-${it.product_id}`} type="number" className="field w-24" value={disc[it.product_id]?.qty || ""}
                    onChange={(e) => setQty(it, e.target.value)} /></label>
@@ -102,7 +102,7 @@ function DecideForm({ ret, pv, onDone }) {
       )}
       <input data-testid="compensation-note" className="field w-full" placeholder="Catatan keputusan Finance (wajib)" value={note} onChange={(e) => setNote(e.target.value)} />
       <button type="button" data-testid="compensation-decide-submit" onClick={submit} className="primary-button text-xs">Putuskan nilai</button>
-      {err && <p className="text-[#C62828]" data-testid="compensation-decide-error">{err}</p>}
+      {err && <p className="text-kn-danger-text" data-testid="compensation-decide-error">{err}</p>}
     </div>
   );
 }
@@ -129,10 +129,10 @@ export default function ReturnCompensationPanel({ ret, canApprove, onChanged }) 
   return (
     <Panel icon={Scissors} title="Cutloss & diskon" testId="return-compensation-panel">
       <div className="space-y-2">
-      <p className="text-[11px] text-[#6B6B73]">{pv.basis}</p>
+      <p className="text-fs-12 text-kn-text-2">{pv.basis}</p>
       {pv.cutloss.length > 0 && (
         <table className="min-w-full text-xs" data-testid="cutloss-table">
-          <thead className="text-left text-[#6B6B73]"><tr>{["Produk", "Roll", "Cacat (yd)", "Qty kompensasi", "Harga neto", "Nilai", "Dicatat", "Potongan roll"].map((h) => <th key={h} className="py-1 pr-3">{h}</th>)}</tr></thead>
+          <thead className="text-left text-kn-text-2"><tr>{["Produk", "Roll", "Cacat (yd)", "Qty kompensasi", "Harga neto", "Nilai", "Dicatat", "Potongan roll"].map((h) => <th key={h} className="py-1 pr-3">{h}</th>)}</tr></thead>
           <tbody>{pv.cutloss.map((c) => (
             <tr key={c.id} data-testid={`cutloss-row-${c.id}`}>
               <td className="pr-3">{c.product_name}</td><td className="pr-3">{c.roll_id || "—"}</td><td className="pr-3">{c.defect_yard}</td>
@@ -144,10 +144,10 @@ export default function ReturnCompensationPanel({ ret, canApprove, onChanged }) 
       )}
       {!terminal && !decided && canCurrent("sales_return", "record_cutloss") && <CutlossForm ret={ret} onDone={refresh} />}
       {decided ? (
-        <div className="rounded-md bg-[#F4FAF6] p-2 text-xs space-y-1" data-testid="compensation-decided">
+        <div className="rounded-md bg-kn-success-soft p-2 text-xs space-y-1" data-testid="compensation-decided">
           <p className="flex items-center gap-1 font-semibold"><BadgePercent size={12} /> Diputus Finance: {rp(comp.total)} · {comp.decided_by}</p>
           {comp.lines.map((x, i) => <p key={i}>{x.kind === "cutloss" ? "Cutloss" : "Diskon"} · {x.product_name} · {x.qty} {x.unit} · {rp(x.amount)}</p>)}
-          <p className="text-[#6B6B73]">{comp.note}</p>
+          <p className="text-kn-text-2">{comp.note}</p>
           {!terminal && (
             <div className="flex flex-wrap gap-2">
               {photoOnly && canApprove && (
@@ -157,10 +157,10 @@ export default function ReturnCompensationPanel({ ret, canApprove, onChanged }) 
               {canCurrent("sales_return", "decide_compensation") && <button type="button" data-testid="compensation-revoke" onClick={revoke} className="secondary-button text-xs"><Trash2 size={12} /> Batalkan keputusan</button>}
             </div>
           )}
-          {!terminal && !photoOnly && <p className="text-[#6B6B73]">Selesaikan lewat tombol "Selesaikan" → outcome Nego setelah QC.</p>}
+          {!terminal && !photoOnly && <p className="text-kn-text-2">Selesaikan lewat tombol "Selesaikan" → outcome Nego setelah QC.</p>}
         </div>
       ) : (!terminal && canCurrent("sales_return", "decide_compensation") && <DecideForm ret={ret} pv={pv} onDone={refresh} />)}
-      {msg && <p className="text-xs text-[#C62828]" data-testid="compensation-msg">{msg}</p>}
+      {msg && <p className="text-xs text-kn-danger-text" data-testid="compensation-msg">{msg}</p>}
       </div>
     </Panel>
   );

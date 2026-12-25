@@ -1,19 +1,24 @@
-/**
- * RfidSecurityPanel (FASE R6) — Alarm/insiden gate MERAH (acknowledge → resolve),
- * laporan shrinkage, dan monitor heartbeat device.
- */
+/** Alarm gerbang: roll yang ditahan dan tindak lanjutnya, ringkasan 30 hari per gudang, dan alat yang tidak melapor. */
 import { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, HeartPulse, ShieldAlert } from "lucide-react";
-import axios, { API } from "../../services/apiClient";
-import { Pill, SectionCard, fmtTime, EmptyBox } from "./rfidShared";
-import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
-import ListLimitNote from "../wms/ListLimitNote";   // FIX-5 (B3b LST-01)
-import { useLoadTurn } from "../../hooks/useLiveList";
+import Button from "../../components/Button";
+import ExportMenu from "../../components/ExportMenu";   // FIX-4: tombol baku Unduh (Excel/CSV, Pusat Export)
+import FilterSelect from "../../components/FilterSelect";
+import FormModal from "../../components/FormModal";
+import ListToolbar from "../../components/ListToolbar";
+import MetricRow from "../../components/MetricRow";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import { LIVE_HEAVY_MIN_MS } from "../../hooks/useLive";
-import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17 — data seketika
+import { useLoadTurn } from "../../hooks/useLiveList";
+import axios, { API } from "../../services/apiClient";
+import { apiErrorText } from "../../utils/apiError";
+import { formatQty } from "../../utils/formatters";
+import ListLimitNote from "../wms/ListLimitNote";   // FIX-5 (B3b LST-01)
+import { Pill, fmtTime } from "./rfidShared";
+import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17: data seketika
 
-const SEV = { high: ["red", "Tinggi"], medium: ["orange", "Sedang"] };
-const HEALTH = { online: ["green", "Online"], stale: ["orange", "Tidak melapor (>5 mnt)"], offline: ["gray", "Offline"] };
+const HEALTH = { online: ["green", "Hidup"], stale: ["orange", "Tidak melapor"], offline: ["gray", "Mati"] };
+const STATUS = { open: ["red", "Belum ditindak"], acknowledged: ["orange", "Sedang ditindak"], resolved: ["green", "Selesai"] };
+const umur = (d) => (d == null ? "Belum pernah" : d < 60 ? `${d} detik lalu` : d < 3600 ? `${Math.floor(d / 60)} menit lalu` : d < 86400 ? `${Math.floor(d / 3600)} jam lalu` : `${Math.floor(d / 86400)} hari lalu`);
 
 export default function RfidSecurityPanel({ whId, selectedEntity }) {
   const [incidents, setIncidents] = useState([]);
@@ -24,7 +29,7 @@ export default function RfidSecurityPanel({ whId, selectedEntity }) {
   const [noteFor, setNoteFor] = useState(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState("");   // galat aksi (di jendela tindak lanjut)
   // FIX-8 (B1b UI-49/UI-50) — memuat ≠ "Tidak ada insiden"; galat/403 tidak tampil kosong.
   const [listSt, setListSt] = useState({ loading: true, error: null });
 
@@ -46,7 +51,7 @@ export default function RfidSecurityPanel({ whId, selectedEntity }) {
       setListSt({ loading: false, error: null });
     } catch (e) {
       if (!turn.current() || turn.quiet) return;
-      setError(e.response?.data?.detail || e.message); setListSt({ loading: false, error: e });
+      setListSt({ loading: false, error: e });
     } finally { turn.end(); }
   };
   useEffect(() => { load(); }, [whId, statusFilter, selectedEntity]); // eslint-disable-line
@@ -58,130 +63,79 @@ export default function RfidSecurityPanel({ whId, selectedEntity }) {
     try {
       await axios.post(`${API}/rfid/incidents/${inc.id}/${action}`, { note });
       setNoteFor(null); setNote(""); await load();
-    } catch (e) { setError(e.response?.data?.detail || "Gagal"); } finally { setBusy(false); }
+    } catch (e) { setError(apiErrorText(e, "Gagal menyimpan tindak lanjut")); } finally { setBusy(false); }
   };
 
   return (
-    <div className="space-y-3" data-testid="rfid-security-panel">
-      {error && <p className="rounded bg-[#FBE9E7] px-3 py-2 text-[12px] font-semibold text-[#C0341D]">{error}</p>}
-
+    <div className="space-y-4" data-testid="rfid-security-panel">
       {shrink && (
-        <div className="grid grid-cols-3 gap-2" data-testid="rfid-shrinkage-stats">
-          {[["Red reads (30 hari)", shrink.totals.red_reads, "#C0341D"],
-            ["Insiden terbuka", shrink.totals.incidents_open, "#FF9500"],
-            ["Roll gate exception", shrink.totals.gate_exception_rolls, "#6B219A"]].map(([l, v, c]) => (
-            <div key={l} className="rounded-lg border border-[#EFF0F2] bg-white p-2.5">
-              <p className="text-[10px] font-bold uppercase text-[#8E8E93]">{l}</p>
-              <p className="text-[20px] font-black" style={{ color: c }}>{v}</p>
-            </div>
-          ))}
-        </div>
+        <MetricRow testId="rfid-shrinkage-stats" items={[
+          { label: "Bacaan ditolak, 30 hari", value: formatQty(shrink.totals.red_reads), tone: "var(--kn-danger-text)" },
+          { label: "Alarm belum selesai", value: formatQty(shrink.totals.incidents_open), tone: "var(--kn-warning-text)", onClick: () => setStatusFilter("open"), active: statusFilter === "open" },
+          { label: "Roll bermasalah di gerbang", value: formatQty(shrink.totals.gate_exception_rolls) },
+        ]} />
       )}
 
-      <SectionCard title="Alarm Insiden Gate" right={
-        <div className="flex gap-1">
+      <section className="space-y-2">
+        <ListToolbar testId="rfid-inc-toolbar" count={listSt.loading ? "" : `${formatQty(incMeta?.total ?? incidents.length)} alarm`} actions={(
           <ExportMenu dataset="rfid_incidents" label="insiden-rfid" testId="rfid-inc-export"
             filters={[statusFilter && ["status", "eq", statusFilter], whId && ["warehouse_id", "eq", whId]]} sort={[{ key: "created_at", dir: "desc" }]} />
-          {["open", "acknowledged", "resolved", ""].map((s) => (
-            <button key={s || "all"} data-testid={`rfid-inc-filter-${s || "all"}`}
-              onClick={() => setStatusFilter(s)}
-              className={`rounded px-2 py-1 text-[10.5px] font-semibold ${statusFilter === s ? "bg-[#1C1C1E] text-white" : "bg-[#F5F5F7] text-[#6B6B73]"}`}>
-              {{ open: "Terbuka", acknowledged: "Di-ack", resolved: "Selesai", "": "Semua" }[s]}
-            </button>
-          ))}
-        </div>}>
-        <ListLimitNote meta={incMeta} noun="insiden" hint="tindak lanjuti yang terbaru dulu atau persempit saringan status."
-          testId="rfid-incidents-limit" />
-        {incidents.length === 0 ? <EmptyBox icon={ShieldAlert} loading={listSt.loading} error={listSt.error} onRetry={load} what="insiden" text="Tidak ada insiden." testId="rfid-incident-state" /> : (
-          <div className="max-h-96 space-y-1.5 overflow-y-auto">
-            {incidents.map((inc) => {
-              const [color, sev] = SEV[inc.severity] || ["gray", inc.severity];
-              return (
-                <div key={inc.id} data-testid={`rfid-incident-${inc.id}`} className="rounded-lg border border-[#F0F0F2] p-2.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <AlertTriangle size={14} className="text-[#C0341D]" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-[12px] font-bold">{inc.roll_no || inc.epc} <span className="font-normal text-[#6B6B73]">· {inc.product_name || "EPC asing"}</span>
-                        {inc.hits > 1 && <span className="ml-1 rounded bg-[#FBE9E7] px-1 text-[10px] font-bold text-[#C0341D]">×{inc.hits}</span>}
-                      </span>
-                      <span className="block text-[11px] text-[#6B6B73]">{inc.reason}</span>
-                      <span className="block text-[10px] text-[#9A9BA3]">{inc.device_name} · {fmtTime(inc.last_at)}{inc.ack_by ? ` · ack: ${inc.ack_by}` : ""}{inc.resolved_by ? ` · selesai: ${inc.resolved_by}` : ""}</span>
-                    </span>
-                    <Pill color={color}>{sev}</Pill>
-                    <Pill color={inc.status === "open" ? "red" : inc.status === "acknowledged" ? "orange" : "green"}>
-                      {{ open: "TERBUKA", acknowledged: "DI-ACK", resolved: "SELESAI" }[inc.status]}
-                    </Pill>
-                    {inc.status !== "resolved" && (
-                      <button data-testid={`rfid-inc-act-${inc.id}`} disabled={busy}
-                        onClick={() => { setNoteFor(noteFor === inc.id ? null : inc.id); setNote(""); }}
-                        className="rounded-lg bg-[#1C1C1E] px-2.5 py-1 text-[10.5px] font-semibold text-white disabled:opacity-40">
-                        Tindak
-                      </button>
-                    )}
-                  </div>
-                  {noteFor === inc.id && (
-                    <div className="mt-2 flex flex-wrap items-center gap-1.5" data-testid={`rfid-inc-actions-${inc.id}`}>
-                      <input data-testid={`rfid-inc-note-${inc.id}`} className="field flex-1 py-1 text-[11px]"
-                        placeholder="Catatan tindakan…" value={note} onChange={(e) => setNote(e.target.value)} />
-                      {inc.status === "open" && (
-                        <button data-testid={`rfid-inc-ack-${inc.id}`} disabled={busy} onClick={() => act(inc, "acknowledge")}
-                          className="rounded bg-[#FF9500] px-2.5 py-1 text-[10.5px] font-semibold text-white disabled:opacity-40">Acknowledge</button>
-                      )}
-                      <button data-testid={`rfid-inc-resolve-${inc.id}`} disabled={busy} onClick={() => act(inc, "resolve")}
-                        className="rounded bg-[#1B7F4B] px-2.5 py-1 text-[10.5px] font-semibold text-white disabled:opacity-40">
-                        <CheckCircle2 size={11} className="mr-0.5 inline" /> Selesaikan</button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </SectionCard>
+        )}>
+          <FilterSelect testId="rfid-inc-filter" ariaLabel="Saring status alarm" value={statusFilter} onChange={setStatusFilter}
+            options={[...Object.entries(STATUS).map(([key, [, label]]) => ({ key, label })), { key: "", label: "Semua alarm" }]} />
+        </ListToolbar>
+        <ListLimitNote meta={incMeta} noun="alarm" hint="tindak lanjuti yang terbaru dulu." testId="rfid-incidents-limit" />
+        <ResponsiveTable testId="rfid-incident" rows={incidents} rowKey="id" rowTestId={(x) => `rfid-incident-${x.id}`} what="alarm" loading={listSt.loading && !incidents.length} error={listSt.error} onRetry={load}
+          filtered={!!statusFilter} onReset={() => setStatusFilter("")} empty="Tidak ada alarm." columns={[
+            { key: "roll_no", header: "Roll", render: (x) => <b>{x.roll_no || x.epc}</b> },
+            { key: "product_name", header: "Barang", mobile: "subtitle", lebar: 230, render: (x) => x.product_name || "Tag tidak dikenal" },
+            { key: "reason", header: "Sebab", wrap: true, mobileWrap: true, lebar: 280 },
+            { key: "device_name", header: "Gerbang" },
+            { key: "last_at", header: "Terakhir", render: (x) => <>{fmtTime(x.last_at)}{x.hits > 1 && <span className="block text-fs-12 text-kn-text-2">{x.hits} kali</span>}</> },
+            { key: "status", header: "Keadaan", mobile: "badge", render: (x) => {
+              const [c, l] = STATUS[x.status] || ["gray", x.status];
+              const oleh = x.resolved_by || x.ack_by;
+              return <><Pill color={c}>{l}</Pill>{x.severity === "high" && x.status !== "resolved" && <span className="block text-fs-12 text-kn-danger-text">Penting</span>}{oleh && <span className="block text-fs-12 text-kn-text-2">{oleh}</span>}</>;
+            } },
+          ]} actions={(x) => (x.status !== "resolved"
+            ? <Button kecil testId={`rfid-inc-act-${x.id}`} disabled={busy} onClick={() => { setNoteFor(x); setNote(""); setError(""); }}>Tindak lanjuti</Button> : null)} />
+      </section>
 
-      <div className="grid gap-3 lg:grid-cols-2">
-        <SectionCard title="Shrinkage per Gudang (30 hari)">
-          {!shrink || shrink.per_warehouse.length === 0 ? <EmptyBox icon={ShieldAlert} loading={listSt.loading} error={listSt.error} onRetry={load} what="data susut" text="Belum ada data." /> : (
-            <table className="w-full text-[11.5px]" data-testid="rfid-shrinkage-table">
-              <thead><tr className="border-b border-[#EFF0F2] text-left text-[10px] text-[#8E8E93]">
-                <th className="py-1">Gudang</th><th className="text-right">Merah</th>
-                <th className="text-right">Terbuka</th><th className="text-right">Pengecualian</th></tr></thead>
-              <tbody>{shrink.per_warehouse.map((r) => (
-                <tr key={r.warehouse_id || "-"} className="border-b border-[#F5F5F7]">
-                  <td className="py-1.5 font-semibold">{r.warehouse_name}</td>
-                  <td className="text-right text-[#C0341D] font-bold">{r.red_reads}</td>
-                  <td className="text-right">{r.incidents_open}</td>
-                  <td className="text-right">{r.gate_exception_rolls}</td>
-                </tr>))}</tbody>
-            </table>
-          )}
-        </SectionCard>
+      <section className="space-y-2">
+        <h3 className="text-fs-14 font-bold">Per gudang, 30 hari terakhir</h3>
+        <ResponsiveTable testId="rfid-shrinkage-table" rows={shrink?.per_warehouse || []} rowKey={(r) => r.warehouse_id || "-"} what="ringkasan" loading={!shrink && listSt.loading} error={listSt.error} onRetry={load} empty="Belum ada data." columns={[
+          { key: "warehouse_name", header: "Gudang", render: (r) => <b>{r.warehouse_name}</b> },
+          { key: "red_reads", header: "Bacaan ditolak", align: "right" },
+          { key: "incidents_open", header: "Alarm belum selesai", align: "right" },
+          { key: "gate_exception_rolls", header: "Roll bermasalah", align: "right" },
+        ]} />
+      </section>
 
-        {/* UAT 24 Okt (audit UI tahap 2) — kartu dulu kosong total ("Kesehatan Device (0 stale)") bila tak ada perangkat. */}
-        <SectionCard title={`Kesehatan Perangkat${health && (health.devices || []).length ? ` (${health.stale_count} tidak melapor)` : ""}`}>
-          {!health ? null : (health.devices || []).length === 0 ? (
-            <EmptyBox icon={HeartPulse} text="Belum ada perangkat RFID di gudang ini. Daftarkan di Pengaturan › Sistem › Perangkat RFID." />
-          ) : (
-            <div className="max-h-64 space-y-1 overflow-y-auto" data-testid="rfid-device-health">
-              {health.devices.map((d) => {
-                const [color, label] = HEALTH[d.effective_status] || ["gray", d.effective_status];
-                return (
-                  <div key={d.id} className="flex items-center gap-2 rounded bg-[#FAFAFB] px-2 py-1.5">
-                    <HeartPulse size={13} className={d.effective_status === "online" ? "text-[#1B7F4B]" : "text-[#B23B14]"} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-[11.5px] font-semibold">{d.name} <span className="font-normal text-[#8E8E93]">· {d.code}</span></span>
-                      <span className="block text-[10px] text-[#9A9BA3]">
-                        heartbeat {d.heartbeat_age_sec == null ? "belum pernah" : d.heartbeat_age_sec < 60 ? `${d.heartbeat_age_sec}s lalu` : `${Math.floor(d.heartbeat_age_sec / 60)}m lalu`}
-                      </span>
-                    </span>
-                    <Pill color={color}>{label}</Pill>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </SectionCard>
-      </div>
+      <section className="space-y-2">
+        <h3 className="text-fs-14 font-bold">Alat RFID{health?.stale_count ? `, ${health.stale_count} tidak melapor` : ""}</h3>
+        <ResponsiveTable testId="rfid-device-health" rows={health?.devices || []} rowKey="id" what="alat" loading={!health && listSt.loading} error={listSt.error} onRetry={load}
+          empty="Belum ada alat RFID. Daftarkan di Pengaturan, bagian Perangkat RFID." columns={[
+            { key: "name", header: "Alat", render: (d) => <b>{d.name}</b> },
+            { key: "code", header: "Kode", mobile: "subtitle" },
+            { key: "heartbeat_age_sec", header: "Terakhir melapor", render: (d) => umur(d.heartbeat_age_sec) },
+            { key: "status", header: "Keadaan", mobile: "badge", render: (d) => <Pill color={(HEALTH[d.effective_status] || ["gray"])[0]}>{(HEALTH[d.effective_status] || [])[1] || d.effective_status}</Pill> },
+          ]} />
+      </section>
+
+      {noteFor && (
+        <FormModal open size="sm" onClose={() => setNoteFor(null)} title={`Tindak lanjut ${noteFor.roll_no || noteFor.epc || ""}`} subtitle={noteFor.reason || ""} testId="rfid-inc-actions" busy={busy} error={error}
+          footer={({ tutup }) => (
+            <>
+              <Button onClick={tutup} disabled={busy}>Batal</Button>
+              {noteFor.status === "open" && <Button testId={`rfid-inc-ack-${noteFor.id}`} disabled={busy} onClick={() => act(noteFor, "acknowledge")}>Sedang ditindak</Button>}
+              <Button jenis="utama" testId={`rfid-inc-resolve-${noteFor.id}`} sibuk={busy} onClick={() => act(noteFor, "resolve")}>Selesaikan</Button>
+            </>
+          )}>
+          <label className="block"><span className="field-label">Catatan</span>
+            <textarea data-testid={`rfid-inc-note-${noteFor.id}`} className="field w-full" rows={3} value={note} onChange={(e) => setNote(e.target.value)} />
+          </label>
+        </FormModal>
+      )}
     </div>
   );
 }

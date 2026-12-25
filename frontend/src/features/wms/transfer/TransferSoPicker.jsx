@@ -1,7 +1,10 @@
 /** P03 IMP-26 — transfer untuk memenuhi SO: pilih SO yang punya roll berkomitmen di gudang asal. */
 import { useEffect, useState } from "react";
 import axios, { API } from "../../../services/apiClient";
+import Button from "../../../components/Button";
 import KNSelect from "../../../components/KNSelect";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import { formatQty } from "../../../utils/formatters";
 
 export default function TransferSoPicker({ sourceWarehouseId, soId, onSoChange, onAddRolls }) {
   const [options, setOptions] = useState([]);
@@ -32,26 +35,25 @@ export default function TransferSoPicker({ sourceWarehouseId, soId, onSoChange, 
   };
   if (!sourceWarehouseId) return null;
   return (
-    <div data-testid="transfer-so-picker" className="rounded-xl border border-[#D7E3F7] bg-[#F7FAFF] p-3 mb-4">
-      <label className="block text-sm font-medium text-[#3C3C43] mb-1">Untuk memenuhi SO (opsional)</label>
-      <KNSelect data-testid="transfer-so-select" value={soId} onValueChange={onSoChange} searchable
-        options={[{ value: "", label: options.length ? "Tidak terkait SO" : "Tidak ada SO dengan roll berkomitmen di gudang ini" },
-          ...options.map((s) => ({ value: s.id, label: `${s.number} · ${s.customer_name || ""} (${s.rolls_here} roll di sini)` }))]} />
+    <div data-testid="transfer-so-picker" className="grid gap-2">
+      <label className="block text-fs-13 font-semibold">Untuk memenuhi pesanan, boleh kosong</label>
+      <KNSelect data-testid="transfer-so-select" className="field" value={soId} onValueChange={onSoChange} searchable
+        options={[{ value: "", label: options.length ? "Tidak untuk pesanan tertentu" : "Tidak ada pesanan dengan roll yang disisihkan di gudang ini" },
+          ...options.map((s) => ({ value: s.id, label: `${s.number}, ${s.customer_name || "tanpa nama"} (${s.rolls_here} roll di sini)` }))]} />
       {soId && (
-        <div className="mt-2 space-y-1">
-          <p className="text-[11px] text-[#3C3C43]">Roll berkomitmen ke SO ini ikut pindah tanpa reservasi baru dan tetap terkunci untuk SO selama perjalanan.</p>
-          <div className="max-h-40 overflow-y-auto rounded border border-[#E5E5EA] bg-white">
-            {rolls.map((r) => (
-              <label key={r.roll_id} data-testid={`so-roll-${r.roll_no}`} className={`flex items-center gap-2 px-2 py-1 text-[11px] ${r.in_transfer ? "opacity-50" : ""}`}>
-                <input type="checkbox" disabled={!!r.in_transfer} checked={!!sel[r.roll_id]} onChange={(e) => setSel({ ...sel, [r.roll_id]: e.target.checked })} />
-                <span className="font-mono">{r.roll_no}</span><span>{r.sku}</span><span className="ml-auto tabular-nums">{r.length} {r.unit}</span>
-                {r.in_transfer && <span className="text-[#B4231F]">di {r.in_transfer}</span>}
-              </label>
-            ))}
-          </div>
-          <button data-testid="transfer-so-add" disabled={!Object.values(sel).some(Boolean)} onClick={add}
-            className="rounded-full bg-[#007AFF] px-3 py-1 text-xs text-white disabled:opacity-40">Tambahkan roll SO terpilih</button>
-        </div>
+        <>
+          <p className="text-fs-13 text-kn-text-2">Roll yang disisihkan untuk pesanan ini ikut pindah dan tetap disisihkan selama perjalanan.</p>
+          <ResponsiveTable testId="so-rolls" rows={rolls} rowKey="roll_id" rowTestId={(r) => `so-roll-${r.roll_no}`} empty="Tidak ada roll pesanan ini di gudang asal."
+            columns={[
+              { key: "roll_no", header: "Roll", mobile: "title", render: (r) => (
+                <label className="inline-flex items-center gap-2"><input type="checkbox" disabled={!!r.in_transfer} checked={!!sel[r.roll_id]}
+                  aria-label={`Pilih roll ${r.roll_no}`} onChange={(e) => setSel({ ...sel, [r.roll_id]: e.target.checked })} /><b>{r.roll_no}</b></label>) },
+              { key: "sku", header: "Barang", mobile: "subtitle", render: (r) => r.product_name || r.sku },
+              { key: "length", header: "Panjang", align: "right", mobile: "amount", render: (r) => `${formatQty(r.length)} ${r.unit || ""}` },
+              { key: "in_transfer", header: "Keterangan", render: (r) => (r.in_transfer ? `Sudah di ${r.in_transfer}` : "") },
+            ]} />
+          <div><Button kecil testId="transfer-so-add" disabled={!Object.values(sel).some(Boolean)} onClick={add}>Tambahkan roll terpilih</Button></div>
+        </>
       )}
     </div>
   );

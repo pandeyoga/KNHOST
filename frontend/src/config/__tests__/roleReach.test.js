@@ -121,17 +121,21 @@ const RQC13_KLAIM = ["return-claims"];
 const G7L6_TIM_RND = ["settings-rnd-team"];
 // G7-L5 — tab Pajak › Pencocokan PPN (dulu tab di dalam Faktur Keluaran, `tax_invoice.view`): pemegang Faktur Keluaran.
 const G7L5_PENCOCOKAN = ["tax-output-recon"];
+// G7-L1 — Kunjungan Sales untuk Admin Sales: layar yang sudah ada, kini cukup `customer.view` (dulu butuh izin SDM).
+const G7L1_KUNJUNGAN = ["hr-visits"];
+// G7-L1 — Prospek dan Interaksi: dulu tab di dalam layar Pelanggan (`customers-crm`), kini tab hub sendiri; pemegangnya sama.
+const G7L1_CRM = ["crm-leads", "crm-interactions"];
 export const ROLE_REACH_ADDITIONS = {
   admin: [...P2_SETTINGS_VIEWS, ...P8_SUPPLIER_INTERNAL, ...KFT6_DUAL_CONTROL, ...KPT5_DOC_NUMBERING, ...MNT1_CRM_TABS,
     ...KPT9_PART_TABS, ...PK28_GRIR, ...PK22_SETORAN, ...KMT1_TARGET_ATURAN, ...KMT2_CAPAIAN, ...PYT1_KOMPONEN, ...PMT4_TITIPAN, ...PYT3_LIBUR,
     ...KMT3_LEMBAR, ...S5_HUTANG_PEMASOK, ...MEJA1_PANTAU_KEUANGAN, ...KB1_KAS_BANK, ...KB3_OPNAME, ...KB4_UANG_MUKA,
     ...G2F_STOK_MITRA, ...G4E_PENJUALAN_SAYA, ...G5A_DASBOR, ...G8A_EKATALOG, ...G5B_ETALASE, ...G5D_PERKIRAAN, ...G5D_ATURAN, ...G4C_VENDOR_BIAYA, ...G6A_BERULANG,
-    ...PLB12_PERGERAKAN, ...BSK9_BARANG_BS, ...RQC13_KIRIMAN, ...RQC13_KLAIM, ...G7L6_TIM_RND, ...G7L5_PENCOCOKAN],
+    ...PLB12_PERGERAKAN, ...BSK9_BARANG_BS, ...RQC13_KIRIMAN, ...RQC13_KLAIM, ...G7L6_TIM_RND, ...G7L5_PENCOCOKAN, ...G7L1_CRM],
   manager: [...P2_SETTINGS_VIEWS, ...P8_SUPPLIER_INTERNAL, ...KFT6_DUAL_CONTROL, ...KPT5_DOC_NUMBERING, ...MNT1_CRM_TABS,
     ...KPT9_PART_TABS, ...PK28_GRIR, ...PK22_SETORAN, ...KMT1_TARGET_ATURAN, ...KMT2_CAPAIAN, ...PYT1_KOMPONEN, ...PMT4_TITIPAN, ...PYT3_LIBUR,
     ...KMT3_LEMBAR, ...S5_HUTANG_PEMASOK, ...MEJA1_PANTAU_KEUANGAN, ...KB1_KAS_BANK, ...KB3_OPNAME, ...KB4_UANG_MUKA,
     ...G2F_STOK_MITRA, ...G4E_PENJUALAN_SAYA, ...G5A_DASBOR, ...G8A_EKATALOG, ...G5B_ETALASE, ...G5D_PERKIRAAN, ...G5D_ATURAN, ...G4C_VENDOR_BIAYA, ...G6A_BERULANG,
-    ...PLB12_PERGERAKAN, ...BSK9_BARANG_BS, ...RQC13_KIRIMAN, ...RQC13_KLAIM, ...G7L6_TIM_RND, ...G7L5_PENCOCOKAN,
+    ...PLB12_PERGERAKAN, ...BSK9_BARANG_BS, ...RQC13_KIRIMAN, ...RQC13_KLAIM, ...G7L6_TIM_RND, ...G7L5_PENCOCOKAN, ...G7L1_CRM,
     "finance-desk",       // MN-T1 — Beranda Keuangan › Perlu Tindakan (Meja Finance; manajer memegang payment_variance.decide)
     "approval-rules",     // D-04 — manajer membaca aturan (dulu lewat Master per Badan Usaha), tulis tetap settings.manage
     "pdf-templates",      // D-01 — tab "Kop & tata letak dasar" (dulu Master per BU kind document-templates); Desainer PDF tetap admin
@@ -152,9 +156,9 @@ export const ROLE_REACH_ADDITIONS = {
   // MP-T4a (K-66, pemilik 16 Nov) — MD mencatat kain diteruskan langsung mitra → mitra (`makloon_order.forward`) dan
   // MP-T5c (K-77) MD membeli bahan: tab Pembelian › Order Makloon untuk MD (layar sudah ada; izin baca sudah dipegang).
   md: ["makloon-orders", ...G2F_STOK_MITRA, ...G5D_PERKIRAAN, ...G5B_ETALASE],
-  sales: ["finance-cases", "collection-worklist", "sales-performance", ...G4E_PENJUALAN_SAYA, ...G5A_DASBOR, ...G8A_EKATALOG, ...G5D_PERKIRAAN,
+  sales: ["finance-cases", "collection-worklist", "sales-performance", ...G7L1_CRM, ...G4E_PENJUALAN_SAYA, ...G5A_DASBOR, ...G8A_EKATALOG, ...G5D_PERKIRAAN,
     ...PLB12_PERGERAKAN, ...BSK9_BARANG_BS, ...RQC13_KIRIMAN, ...RQC13_KLAIM],
-  sales_admin: ["finance-cases", "collection-worklist", "sales-performance", ...KMT3_LEMBAR, ...G4E_PENJUALAN_SAYA, ...G5A_DASBOR, ...G8A_EKATALOG,
+  sales_admin: ["finance-cases", "collection-worklist", "sales-performance", ...G7L1_KUNJUNGAN, ...G7L1_CRM, ...KMT3_LEMBAR, ...G4E_PENJUALAN_SAYA, ...G5A_DASBOR, ...G8A_EKATALOG,
     ...G5D_PERKIRAAN, ...PLB12_PERGERAKAN, ...BSK9_BARANG_BS, ...RQC13_KIRIMAN, ...RQC13_KLAIM],
   // MN-T1 — menu Finance mengikuti izin bawaannya (UX-17): Rekening & Saldo dan Rekonsiliasi (K-09: ya; izin `cash`),
   // Kas Kecil (izin `cash_advance` sudah dipegang), Buku Besar lihat saja (K-09; `accounting.view`), Hutang lihat &

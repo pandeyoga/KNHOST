@@ -16,17 +16,17 @@ export default function GrnPhotoTips() {
   const [open, setOpen] = useState(() => localStorage.getItem(KEY) !== "1");
   const toggle = () => setOpen((o) => { localStorage.setItem(KEY, o ? "1" : "0"); return !o; });
   return (
-    <div data-testid="grn-photo-tips" className="rounded-xl border border-[#D8E6FF] bg-[#F7FAFF]">
+    <div data-testid="grn-photo-tips" className="rounded-xl border border-kn-divider bg-kn-action-soft">
       <button type="button" data-testid="grn-photo-tips-toggle" onClick={toggle} className="flex w-full items-center justify-between px-3 py-2 text-left">
-        <span className="text-[11.5px] font-bold text-[#0B3B8C]">Tips foto surat jalan agar terbaca tepat</span>
-        <ChevronDown size={14} className={`text-[#0B3B8C] transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
+        <span className="text-fs-12 font-bold text-kn-action">Tips foto surat jalan agar terbaca tepat</span>
+        <ChevronDown size={14} className={`text-kn-action transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (
         <ul className="grid gap-2 px-3 pb-3 sm:grid-cols-2" data-testid="grn-photo-tips-list">
           {TIPS.map(([Icon, title, body], i) => (
             <li key={title} data-testid={`grn-photo-tip-${i}`} className="flex gap-2 rounded-lg bg-white p-2 shadow-[0_1px_0_#E8EEF8]">
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#EAF1FF] text-[#0058CC]"><Icon size={14} /></span>
-              <span className="text-[10.5px] leading-snug text-[#3C3C43]"><b className="block text-[11px] text-[#1C1C1E]">{title}</b>{body}</span>
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-kn-action-soft text-kn-action"><Icon size={14} /></span>
+              <span className="text-fs-12 leading-snug text-kn-neutral"><b className="block text-fs-12 text-kn-text">{title}</b>{body}</span>
             </li>
           ))}
         </ul>

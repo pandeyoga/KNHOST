@@ -1,13 +1,15 @@
 /** PostFormModal — buat / ubah konten: judul, caption, hashtag, platform, jadwal, PIC, kampanye, bahan (desain/produk/OD). */
 import { useEffect, useState } from "react";
 import apiErrorText from "../../utils/apiError";
-import { Megaphone, Search, X } from "lucide-react";
+import { Megaphone, X } from "lucide-react";
 import FormModal from "../../components/FormModal";
 import KNDateTimePicker from "../../components/KNDateTimePicker";
 import { KNSelect } from "../../components/KNSelect";
-import { Field } from "../rnd/RndField";
+import { IconButton } from "../../components/Button";
+import SearchInput from "../../components/SearchInput";
+import { Field, PilihBanyak } from "../rnd/RndField";
 import axios, { API } from "../../services/apiClient";
-import { mktApi, PLATFORM_STYLE } from "./marketingShared";
+import { mktApi, namaPlatform, PILIHAN_PLATFORM } from "./marketingShared";
 import { roleLabel } from "../../config/roles";
 import { formatDate } from "../../utils/formatters";
 import TemplatePicker from "./TemplatePicker";
@@ -58,39 +60,26 @@ export default function PostFormModal({ meta, campaigns = [], initial = {}, post
   };
 
   const capLen = f.caption.length;
+  const akunCocok = accounts.filter((a) => f.platforms.includes(a.platform));
   return (
-    <FormModal open title={post ? `Ubah konten · ${post.title}` : "Konten baru"} subtitle="Rencanakan post: apa, di mana, kapan, siapa yang memposting." icon={Megaphone} size="lg"
+    <FormModal open title={post ? `Ubah konten · ${post.title}` : "Konten baru"}  icon={Megaphone} size="lg"
       onClose={onClose} onSubmit={submit} busy={busy} error={err} submitLabel={post ? "Simpan perubahan" : "Simpan sebagai ide"} testId="mkt-post-form" submitTestId="mkt-post-submit" cancelTestId="mkt-post-cancel">
       <div className="grid gap-3">
         {!post && <TemplatePicker value={templateId} onApply={applyTemplate} currentUser={currentUser} />}
-        <Field label="Judul konten *"><input className="field w-full" value={f.title} onChange={(e) => set("title", e.target.value)} placeholder="mis. Koleksi Batik Mega Mendung — warna baru Navy" data-testid="mkt-f-title" /></Field>
-        <Field label="Platform *">
-          <div className="flex flex-wrap gap-1.5" data-testid="mkt-f-platforms">
-            {Object.entries(PLATFORM_STYLE).map(([c, p]) => (
-              <button key={c} type="button" onClick={() => toggle(c)} data-testid={`mkt-f-platform-${c}`}
-                className={`rounded-full border px-3 py-1 text-[11px] font-bold ${f.platforms.includes(c) ? "border-transparent" : "border-[#E5E5EA] bg-white text-[#6B6B73]"}`}
-                style={f.platforms.includes(c) ? { background: p.bg, color: p.fg } : undefined}>{p.label}</button>
-            ))}
-          </div>
-        </Field>
-        {accounts.filter((a) => f.platforms.includes(a.platform)).length > 0 && (
-          <Field label={`Akun sosmed yang memposting · ${meta?.active_entity_name || ""}`}>
-            <div className="flex flex-wrap gap-1.5" data-testid="mkt-f-accounts">
-              {accounts.filter((a) => f.platforms.includes(a.platform)).map((a) => {
-                const on = f.account_ids.includes(a.id); const p = PLATFORM_STYLE[a.platform] || {};
-                return <button key={a.id} type="button" data-testid={`mkt-f-account-${a.id}`} onClick={() => set("account_ids", on ? f.account_ids.filter((x) => x !== a.id) : [...f.account_ids, a.id])}
-                  className={`rounded-full border px-2.5 py-1 text-[11px] font-bold ${on ? "border-transparent" : "border-[#E5E5EA] bg-white text-[#6B6B73]"}`} style={on ? { background: p.bg, color: p.fg } : undefined}>@{a.handle}{a.label ? ` · ${a.label}` : ""}</button>;
-              })}
-            </div>
-          </Field>
+        <Field label="Judul konten *"><input className="field w-full" value={f.title} onChange={(e) => set("title", e.target.value)} placeholder="mis. Koleksi Batik Mega Mendung, warna baru Navy" data-testid="mkt-f-title" /></Field>
+        <PilihBanyak label="Platform *" options={PILIHAN_PLATFORM} value={f.platforms} onToggle={toggle} testId="mkt-f-platforms" awalan="mkt-f-platform" />
+        {akunCocok.length > 0 && (
+          <PilihBanyak label="Akun yang memposting" testId="mkt-f-accounts" awalan="mkt-f-account" value={f.account_ids}
+            options={akunCocok.map((a) => ({ key: a.id, label: `@${a.handle}${a.label ? ` · ${a.label}` : ""}`, hint: namaPlatform(a.platform) }))}
+            onToggle={(id) => set("account_ids", f.account_ids.includes(id) ? f.account_ids.filter((x) => x !== id) : [...f.account_ids, id])} />
         )}
-        {!post && meta?.active_entity_name && <p className="text-[10.5px] text-[#8E8E93]" data-testid="mkt-f-entity-note">Konten ini dibuat untuk badan usaha <b>{meta.active_entity_name}</b>.</p>}
+        {!post && meta?.active_entity_name && <p className="m-0 text-fs-12 text-kn-text-2" data-testid="mkt-f-entity-note">Konten ini dibuat untuk badan usaha <b>{meta.active_entity_name}</b>.</p>}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Field label="Jenis konten"><KNSelect data-testid="mkt-f-type" className="field" value={f.content_type} onValueChange={(v) => set("content_type", v)} options={(meta?.content_types || ["foto"]).map((t) => ({ value: t, label: String(t).charAt(0).toUpperCase() + String(t).slice(1).replace(/_/g, " ") }))} /></Field>
           <Field label="Tanggal & jam tayang"><KNDateTimePicker className="w-full" value={f.publish_at} onChange={(v) => set("publish_at", v)} data-testid="mkt-f-publish-at" /></Field>
-          <Field label="PIC (yang memposting)"><KNSelect data-testid="mkt-f-pic" className="field" value={f.pic_user_id} onValueChange={(v) => set("pic_user_id", v)} options={[{ value: "", label: "— pilih —" }, ...(meta?.pic_options || []).map((u) => ({ value: u.id, label: u.role ? `${u.name} (${roleLabel(u.role)})` : u.name }))]} /></Field>
+          <Field label="Penanggung jawab"><KNSelect data-testid="mkt-f-pic" className="field" value={f.pic_user_id} onValueChange={(v) => set("pic_user_id", v)} options={[{ value: "", label: "Belum dipilih" }, ...(meta?.pic_options || []).map((u) => ({ value: u.id, label: u.role ? `${u.name} (${roleLabel(u.role)})` : u.name }))]} /></Field>
         </div>
-        <Field label="Kampanye"><KNSelect data-testid="mkt-f-campaign" className="field" value={f.campaign_id} onValueChange={(v) => set("campaign_id", v)} options={[{ value: "", label: "— tanpa kampanye —" }, ...campaigns.filter((c) => c.status !== "archived").map((c) => ({ value: c.id, label: `${c.name}${c.start_date ? ` (${formatDate(c.start_date)} – ${c.end_date ? formatDate(c.end_date) : "…"})` : ""}` }))]} /></Field>
+        <Field label="Kampanye"><KNSelect data-testid="mkt-f-campaign" className="field" value={f.campaign_id} onValueChange={(v) => set("campaign_id", v)} options={[{ value: "", label: "Tanpa kampanye" }, ...campaigns.filter((c) => c.status !== "archived").map((c) => ({ value: c.id, label: `${c.name}${c.start_date ? ` (${formatDate(c.start_date)} – ${c.end_date ? formatDate(c.end_date) : "…"})` : ""}` }))]} /></Field>
         <Field label={`Caption · ${capLen} karakter${capLen > 2200 ? " (melebihi batas Instagram 2.200)" : ""}`}>
           <textarea className="field w-full" rows={5} value={f.caption} onChange={(e) => set("caption", e.target.value)} placeholder="Tulis caption lengkap di sini…" data-testid="mkt-f-caption" />
         </Field>
@@ -98,29 +87,37 @@ export default function PostFormModal({ meta, campaigns = [], initial = {}, post
           <Field label="Hashtag (pisahkan spasi)"><input className="field w-full" value={f.hashtags} onChange={(e) => set("hashtags", e.target.value)} placeholder="#kainnusantara #batik #kainpremium" data-testid="mkt-f-hashtags" /></Field>
           <Field label="Ajakan (CTA)"><input className="field w-full" value={f.cta} onChange={(e) => set("cta", e.target.value)} placeholder="mis. DM untuk katalog / Klik link di bio" data-testid="mkt-f-cta" /></Field>
         </div>
-        <Field label="Bahan konten — tautkan desain galeri / produk / pesanan khusus">
-          <div className="relative">
-            <Search size={12} className="absolute left-2 top-2.5 text-[#9A9BA3]" />
-            <input className="field w-full !pl-7" value={q} onChange={(e) => setQ(e.target.value)} placeholder="cari kode desain, SKU, nama produk, nomor OD…" data-testid="mkt-f-asset-search" />
-            {found && (
-              <div className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-lg border border-[#E5E5EA] bg-white p-1 text-[11px] shadow-lg" data-testid="mkt-f-asset-results">
-                {found.designs.map((d) => <Row key={d.id} onClick={() => addAsset("design", d)} tag="Desain" text={`${d.code} · ${d.title || ""}`} />)}
-                {found.products.map((p) => <Row key={p.id} onClick={() => addAsset("product", p)} tag="Produk" text={`${p.sku} · ${p.name}`} />)}
-                {found.special_orders.map((o) => <Row key={o.id} onClick={() => addAsset("special_order", o)} tag="OD" text={`${o.number} · ${o.title || o.customer_name}`} />)}
-                {!found.designs.length && !found.products.length && !found.special_orders.length && <p className="p-2 text-[#9A9BA3]">tidak ada hasil</p>}
-              </div>
-            )}
-          </div>
-          <div className="mt-1.5 flex flex-wrap gap-1.5" data-testid="mkt-f-assets">
-            {f.assets.map((a) => <span key={a.ref_id} className="inline-flex items-center gap-1 rounded-full bg-[#F2F2F7] px-2 py-0.5 text-[10.5px]" data-testid={`mkt-f-asset-${a.ref_id}`}>{a.label}<button type="button" onClick={() => set("assets", f.assets.filter((x) => x.ref_id !== a.ref_id))}><X size={10} /></button></span>)}
-          </div>
+        <Field label="Bahan konten">
+          <SearchInput value={q} onChange={setQ} placeholder="Cari kode desain, SKU, nama produk, nomor pesanan khusus" testId="mkt-f-asset-search" />
         </Field>
+        {found && (
+          <div className="-mt-2 max-h-56 overflow-auto rounded-lg border border-kn-divider p-1" data-testid="mkt-f-asset-results">
+            {found.designs.map((d) => <Hasil key={d.id} onClick={() => addAsset("design", d)} jenis="Desain" teks={`${d.code} · ${d.title || ""}`} />)}
+            {found.products.map((p) => <Hasil key={p.id} onClick={() => addAsset("product", p)} jenis="Produk" teks={`${p.sku} · ${p.name}`} />)}
+            {found.special_orders.map((o) => <Hasil key={o.id} onClick={() => addAsset("special_order", o)} jenis="Pesanan khusus" teks={`${o.number} · ${o.title || o.customer_name}`} />)}
+            {!found.designs.length && !found.products.length && !found.special_orders.length && <p className="m-0 p-2 text-fs-13 text-kn-text-2">Tidak ada hasil.</p>}
+          </div>
+        )}
+        {f.assets.length > 0 && (
+          <ul className="m-0 -mt-1 grid list-none gap-1 p-0 text-fs-13" data-testid="mkt-f-assets">
+            {f.assets.map((a) => (
+              <li key={a.ref_id} className="flex items-center justify-between gap-2 border-b border-kn-divider py-1" data-testid={`mkt-f-asset-${a.ref_id}`}>
+                <span className="min-w-0 break-words">{a.label}</span>
+                <IconButton kecil icon={X} label={`Lepas ${a.label}`} onClick={() => set("assets", f.assets.filter((x) => x.ref_id !== a.ref_id))} />
+              </li>
+            ))}
+          </ul>
+        )}
         <Field label="Catatan internal"><input className="field w-full" value={f.notes} onChange={(e) => set("notes", e.target.value)} placeholder="brief untuk desainer / referensi visual" data-testid="mkt-f-notes" /></Field>
       </div>
     </FormModal>
   );
 }
 
-function Row({ onClick, tag, text }) {
-  return <button type="button" onClick={onClick} className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-[#F2F6FF]"><span className="w-12 rounded bg-[#EEF2FF] px-1 text-center text-[9.5px] font-bold text-[#3730A3]">{tag}</span><span className="truncate">{text}</span></button>;
+function Hasil({ onClick, jenis, teks }) {
+  return (
+    <button type="button" onClick={onClick} className="flex min-h-touch w-full items-center gap-2 rounded-md px-2 py-1 text-left text-fs-13 hover:bg-kn-action-soft sm:min-h-0">
+      <span className="w-28 shrink-0 text-kn-text-2">{jenis}</span><span className="min-w-0 truncate">{teks}</span>
+    </button>
+  );
 }

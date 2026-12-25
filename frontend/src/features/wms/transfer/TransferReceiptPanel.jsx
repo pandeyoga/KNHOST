@@ -1,12 +1,14 @@
-/** P03 IMP-27 — penerimaan AKTUAL per roll: pilih/scan roll yang tiba, rusak, staging/bin, exception. */
+/** P03 IMP-27 — penerimaan AKTUAL per roll: pilih/scan roll yang tiba, rusak, staging/bin, pengecualian. */
 import { useCallback, useEffect, useState } from "react";
 import { can } from "../../../config/roles";
-import { PackageCheck, ScanLine, AlertTriangle } from "lucide-react";
+import { ScanLine } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { apiErrorText } from "../../../utils/apiError";
 import { notifySuccess } from "../../../utils/feedback";
+import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
 import KNSelect from "../../../components/KNSelect";
+import LoadingLine from "../../../components/LoadingLine";
 import { ReceiptRollTable, ReceiptResults } from "./ReceiptRollTable";
 import ReceiptExceptions from "./ReceiptExceptions";
 import { STATE_TXT } from "./transferConstants";
@@ -39,7 +41,7 @@ export default function TransferReceiptPanel({ transfer, user, onChanged }) {
   useEffect(() => { load(); }, [load]);
 
   const submit = async (lines) => {
-    if (!lines.length) { setErr("Pilih atau scan minimal satu roll yang tiba."); return; }
+    if (!lines.length) { setErr("Pilih atau pindai paling sedikit satu roll yang tiba."); return; }
     const bad = lines.find((l) => l.outcome === "damaged" && (l.note || "").trim().length < 5);
     if (bad) { setErr("Roll rusak wajib diberi keterangan kerusakan (min. 5 huruf)."); return; }
     setBusy(true); setErr("");
@@ -60,63 +62,58 @@ export default function TransferReceiptPanel({ transfer, user, onChanged }) {
 
   if (!data && loadErr && !loadingReceipt) {
     return (
-      <div data-testid="transfer-receipt-load-failed" className="rounded-xl border border-[#F3D6D3] bg-[#FFF8F7] p-3">
-        <p className="mb-1 text-[11px] text-[#3C3C43]">Penerimaan transfer <b>{transfer.code || transfer.number || "ini"}</b> belum bisa dimuat.</p>
+      <div data-testid="transfer-receipt-load-failed">
+        <p className="mb-1">Penerimaan transfer <b>{transfer.code || transfer.number || "ini"}</b> belum bisa dimuat.</p>
         <ErrorNotice message={loadErr} onRetry={load} testId="transfer-receipt-load-error" />
       </div>
     );
   }
-  if (!data) return <div data-testid="transfer-receipt-loading" className="text-xs text-[#8E8E93]">Memuat penerimaan…</div>;
+  if (!data) return <LoadingLine text="Memuat penerimaan…" testId="transfer-receipt-loading" />;
   const blocked = results.some((x) => x.result === "blocked_rules");
+  const dipilih = fromPicked().length;
   return (
-    <div data-testid="transfer-receipt-panel" className="rounded-xl border border-[#D7E3F7] bg-[#F7FAFF] p-3 space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <PackageCheck size={15} className="text-[#0058CC]" />
-        <h4 className="text-sm font-semibold">Penerimaan per roll</h4>
-        <span data-testid="transfer-receipt-counts" className="ml-auto text-[11px] text-[#3C3C43]">
-          {Object.entries(data.counts || {}).map(([k, v]) => `${STATE_TXT[k] || k}: ${v}`).join(" · ")}
+    <section data-testid="transfer-receipt-panel" className="grid gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h4 className="font-bold">Penerimaan per roll</h4>
+        <span data-testid="transfer-receipt-counts" className="text-kn-text-2">
+          {Object.entries(data.counts || {}).map(([k, v]) => `${v} ${(STATE_TXT[k] || k).toLowerCase()}`).join(", ")}
         </span>
       </div>
-      {data.legacy_note && <p data-testid="transfer-receipt-legacy" className="rounded-md bg-[#FFF7E6] px-2 py-1 text-[11px] text-[#8A5A00]">{data.legacy_note}</p>}
+      {data.legacy_note && <p data-testid="transfer-receipt-legacy" className="text-kn-warning-text">{data.legacy_note}</p>}
       {data.sales_order_number && (
-        <p data-testid="transfer-receipt-so" className="text-[11px] text-[#3C3C43]">
-          Untuk <b>{data.sales_order_number}</b> — roll berkomitmen tetap terkunci untuk SO ini. Tiba di gudang ≠ terkirim ke pelanggan (SJ pelanggan dibuat terpisah).
-        </p>
+        <p data-testid="transfer-receipt-so">Untuk <b>{data.sales_order_number}</b>. Rollnya tetap disisihkan untuk pesanan itu; pengiriman ke pelanggan dibuat terpisah.</p>
+      )}
+      {open && <p data-testid="transfer-receipt-hint" className="text-kn-text-2">Transfer selesai sendiri setelah semua roll diterima atau dikembalikan.</p>}
+      {open && (
+        <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
+          <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (scan.trim()) submit([{ code: scan.trim() }]); }}>
+            <input data-testid="transfer-receipt-scan" value={scan} onChange={(e) => setScan(e.target.value)} aria-label="Nomor roll yang tiba"
+              placeholder="Pindai atau ketik nomor roll" className="field flex-1" />
+            <Button type="submit" icon={ScanLine} testId="transfer-receipt-scan-btn" disabled={busy || !scan.trim()}>Terima</Button>
+          </form>
+          <KNSelect data-testid="transfer-receipt-bin" className="field" aria-label="Rak tujuan" value={binId} onValueChange={setBinId} searchable
+            options={[{ value: "", label: "Simpan ke rak nanti" },
+              ...(data.dest_bins || []).map((b) => ({ value: b.id, label: `${b.code}, ${b.path}${b.function === "staging" ? " (area siap muat)" : ""}` }))]}
+            placeholder="Rak tujuan" />
+          {(blocked || ruleReason) && isSup && (
+            <input data-testid="transfer-receipt-rule-reason" value={ruleReason} onChange={(e) => setRuleReason(e.target.value)}
+              placeholder="Alasan pengecualian aturan gudang; rollnya masuk sebagai ditahan" className="field sm:col-span-2" />
+          )}
+        </div>
       )}
       <ReceiptRollTable rows={data.rolls} picked={picked} setPicked={setPicked} editable={open} />
       {open && (
-        <div className="grid gap-2 sm:grid-cols-2">
-          <div className="flex gap-1">
-            <input data-testid="transfer-receipt-scan" value={scan} onChange={(e) => setScan(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && scan.trim()) submit([{ code: scan.trim() }]); }}
-              placeholder="Scan / ketik nomor roll lalu Enter" className="flex-1 rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-xs" />
-            <button data-testid="transfer-receipt-scan-btn" disabled={busy || !scan.trim()} onClick={() => submit([{ code: scan.trim() }])}
-              className="rounded-lg border border-[#0058CC] px-2 text-xs text-[#0058CC] disabled:opacity-40"><ScanLine size={14} /></button>
-          </div>
-          <KNSelect data-testid="transfer-receipt-bin" value={binId} onValueChange={setBinId} searchable
-            options={[{ value: "", label: "Simpan nanti (masuk antrean putaway)" },
-              ...(data.dest_bins || []).map((b) => ({ value: b.id, label: `${b.function === "staging" ? "[Staging] " : ""}${b.code} · ${b.path}` }))]}
-            placeholder="Bin / staging tujuan" />
-          {(blocked || ruleReason) && isSup && (
-            <input data-testid="transfer-receipt-rule-reason" value={ruleReason} onChange={(e) => setRuleReason(e.target.value)}
-              placeholder="Alasan pengecualian aturan gudang (roll masuk sebagai DITAHAN)" className="sm:col-span-2 rounded-lg border border-[#E5B34A] bg-white px-2 py-1.5 text-xs" />
-          )}
-          <button data-testid="transfer-receipt-submit" disabled={busy} onClick={() => submit(fromPicked())}
-            className="sm:col-span-2 rounded-full bg-[#34C759] px-4 py-2 text-sm font-medium text-white hover:bg-[#28A745] disabled:opacity-50">
-            {busy ? "Menyimpan…" : `Terima roll terpilih (${fromPicked().length})`}
-          </button>
-        </div>
+        <div><Button jenis="utama" testId="transfer-receipt-submit" sibuk={busy} disabled={!dipilih} onClick={() => submit(fromPicked())}>
+          {dipilih ? `Terima ${dipilih} roll` : "Terima roll yang dipilih"}</Button></div>
       )}
       {blocked && !isSup && (
-        <p data-testid="transfer-receipt-blocked-note" className="flex items-center gap-1 text-[11px] text-[#B4231F]">
-          <AlertTriangle size={12} /> Ada roll ditolak aturan gudang tujuan — minta Admin Gudang/Manajer memutuskan.
-        </p>
+        <p data-testid="transfer-receipt-blocked-note" className="text-kn-danger-text">Ada roll yang ditolak aturan gudang tujuan. Minta Admin Gudang atau manajer memutuskan.</p>
       )}
       <ErrorNotice message={err} onDismiss={() => setErr("")} testId="transfer-receipt-error" />
       <ErrorNotice message={loadErr} onRetry={load} onDismiss={() => setLoadErr("")} testId="transfer-receipt-load-error" />
       <ReceiptResults results={results} />
       <ReceiptExceptions transfer={transfer} data={data} open={open} isSup={isSup}
         rolls={data.rolls} onDone={(s) => { setData(s); onChanged?.(); }} />
-    </div>
+    </section>
   );
 }

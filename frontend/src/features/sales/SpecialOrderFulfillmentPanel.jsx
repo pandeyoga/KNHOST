@@ -9,10 +9,10 @@ import { apiErrorText } from "../../utils/apiError";
 import { IsiHppPerkiraan } from "../catalog/HargaPokok";
 
 const STATUS = {
-  ready: ["Siap direalisasi", "#0058CC", "#EAF2FF"], blocked: ["Belum bisa", "#8A5A00", "#FFF6E0"],
-  realized: ["Terealisasi", "#1B7F4B", "#E9F7EF"], partial: ["Sebagian dibeli", "var(--kn-warning-text)", "var(--kn-warning-soft)"], 
-  replacement: ["Butuh pengganti", "var(--kn-warning-text)", "var(--kn-warning-soft)"], waiting_material: ["Menunggu bahan", "#B45309", "#FFF1E6"],
-  needs_data: ["Data master kurang", "#B45309", "#FFF1E6"], error: ["Gagal — bisa diulang", "#C0392B", "#FDECEC"],
+  ready: ["Siap direalisasi", "var(--kn-action)", "var(--kn-action-soft)"], blocked: ["Belum bisa", "var(--kn-warning-text)", "var(--kn-warning-soft)"],
+  realized: ["Terealisasi", "var(--kn-success-text)", "var(--kn-success-soft)"], partial: ["Sebagian dibeli", "var(--kn-warning-text)", "var(--kn-warning-soft)"], 
+  replacement: ["Butuh pengganti", "var(--kn-warning-text)", "var(--kn-warning-soft)"], waiting_material: ["Menunggu bahan", "var(--kn-warning-text)", "var(--kn-warning-soft)"],
+  needs_data: ["Data master kurang", "var(--kn-warning-text)", "var(--kn-warning-soft)"], error: ["Gagal — bisa diulang", "var(--kn-danger-text)", "var(--kn-danger-soft)"],
 };
 const BISA_DIBELI = ["ready", "error", "needs_data", "partial", "replacement"];   // `partial` = PO-nya dikurangi atau ditutup kurang (G6-A)
 const SUSULAN = ["partial", "replacement"];   // sudah punya PO; yang dibeli hanya kekurangannya
@@ -22,19 +22,19 @@ const labelRealisasi = (n, skuBaru) => (n.status === "replacement" ? `Beli pengg
 const MODE = { supplier: "Supplier", makloon: "Makloon", both: "Supplier atau makloon", unmapped: "Belum diatur" };
 
 function Pill({ status, testId }) {
-  const [label, fg, bg] = STATUS[status] || [status, "#6B6B73", "#F2F2F4"];
-  return <span className="rounded-full px-2 py-0.5 text-[10.5px] font-bold" style={{ color: fg, background: bg }} data-testid={testId}>{label}</span>;
+  const [label, fg, bg] = STATUS[status] || [status, "var(--kn-text-2)", "var(--kn-neutral-soft)"];
+  return <span className="rounded-full px-2 py-0.5 text-fs-12 font-bold" style={{ color: fg, background: bg }} data-testid={testId}>{label}</span>;
 }
 
 function DocRow({ d, satuanDasar }) {
   return (
-    <p className="text-[11px]" data-testid={`od-ful-doc-${d.id}`}>
+    <p className="text-fs-12" data-testid={`od-ful-doc-${d.id}`}>
       <b className="font-mono">{d.type === "po" ? "PO" : "MKO"} {d.number}</b> · {d.partner_name || "-"} · {docStatus(d.status)}
       {" · "}rencana {formatQty(d.quantity)} {d.unit}
       {d.type === "mko" && d.expected_output_qty ? ` · estimasi hasil ${formatQty(d.expected_output_qty)} ${satuanDasar || ""}` : ""}
       {` · diterima ${formatQty(d.received_qty || 0)}`}
       {d.type === "mko" && d.material_required ? ` · bahan dicadangkan ${formatQty(d.material_reserved)}/${formatQty(d.material_required)}` : ""}
-      {d.material_shortage > 0 && <b className="text-[#B45309]"> · kurang bahan {formatQty(d.material_shortage)}</b>}
+      {d.material_shortage > 0 && <b className="text-kn-warning-text"> · kurang bahan {formatQty(d.material_shortage)}</b>}
     </p>
   );
 }
@@ -47,17 +47,17 @@ function RouteEditor({ n, can, busy, onSave }) {
   if (!can.choose_route) return null;
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-2">
-      <KNSelect className="field !w-52 !py-1 text-[11px]" value={route} onValueChange={setRoute} disabled={locked || busy} placeholder="Pilih jalur"
+      <KNSelect className="field !w-52 !py-1 text-fs-12" value={route} onValueChange={setRoute} disabled={locked || busy} placeholder="Pilih jalur"
         data-testid={`od-ful-route-select-${n.key}`} options={[{ value: "purchase", label: "Supplier (PR → PO)" }, { value: "makloon", label: "Makloon (PR → MKO)" }]} />
       {(deviation || ["both", "unmapped"].includes(n.source_mode) || (route && route !== n.route)) && !locked && (
-        <input className="input !w-64 !py-1 text-[11px]" placeholder={deviation ? n.route_from === "pemenang" ? "alasan tidak memakai pemenang sample (wajib)" : "alasan menyimpang dari default (wajib)" : "alasan memilih jalur"}
+        <input className="input !w-64 !py-1 text-fs-12" placeholder={deviation ? n.route_from === "pemenang" ? "alasan tidak memakai pemenang sample (wajib)" : "alasan menyimpang dari default (wajib)" : "alasan memilih jalur"}
           value={reason} onChange={(e) => setReason(e.target.value)} data-testid={`od-ful-route-reason-${n.key}`} />
       )}
       {!locked && (
-        <button type="button" className="secondary-button !py-1 text-[11px]" disabled={busy || !route || route === n.route || (deviation && !reason.trim())}
+        <button type="button" className="secondary-button !py-1 text-fs-12" disabled={busy || !route || route === n.route || (deviation && !reason.trim())}
           onClick={() => onSave(n.key, route, reason)} data-testid={`od-ful-route-save-${n.key}`}>Simpan jalur</button>
       )}
-      {locked && <span className="text-[10.5px] text-[#6B6B73]" data-testid={`od-ful-route-locked-${n.key}`}>Ganti jalur: batalkan dokumen aktif dulu (tombol di bawah) atau amandemen di modul PO/Order Makloon.</span>}
+      {locked && <span className="text-fs-12 text-kn-text-2" data-testid={`od-ful-route-locked-${n.key}`}>Ganti jalur: batalkan dokumen aktif dulu (tombol di bawah) atau amandemen di modul PO/Order Makloon.</span>}
     </div>
   );
 }
@@ -67,13 +67,13 @@ function CancelDocs({ n, can, busy, onCancel }) {
   const [reason, setReason] = useState("");
   if (!can.cancel || n.active_docs.length === 0) return null;
   const submit = async () => { await onCancel(n.key, reason.trim()); setOpen(false); setReason(""); };
-  if (!open) return <button type="button" className="secondary-button mr-2 mt-1.5 !py-1 text-[11px]" onClick={() => setOpen(true)} data-testid={`od-ful-cancel-open-${n.key}`}>Batalkan dokumen aktif</button>;
+  if (!open) return <button type="button" className="secondary-button mr-2 mt-1.5 !py-1 text-fs-12" onClick={() => setOpen(true)} data-testid={`od-ful-cancel-open-${n.key}`}>Batalkan dokumen aktif</button>;
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-2">
-      <input className="field w-64 text-[11px]" placeholder="Alasan pembatalan (min. 5 karakter)" value={reason} onChange={(e) => setReason(e.target.value)} data-testid={`od-ful-cancel-reason-${n.key}`} />
-      <button type="button" className="secondary-button !py-1 text-[11px] text-[#C0392B]" disabled={busy || reason.trim().length < 5}
+      <input className="field w-64 text-fs-12" placeholder="Alasan pembatalan (min. 5 karakter)" value={reason} onChange={(e) => setReason(e.target.value)} data-testid={`od-ful-cancel-reason-${n.key}`} />
+      <button type="button" className="secondary-button !py-1 text-fs-12 text-kn-danger-text" disabled={busy || reason.trim().length < 5}
         onClick={submit} data-testid={`od-ful-cancel-submit-${n.key}`}>Batalkan {n.active_docs.map((d) => d.number || d.id).join(", ")}</button>
-      <button type="button" className="text-[11px] text-[#6B6B73]" onClick={() => setOpen(false)} data-testid={`od-ful-cancel-close-${n.key}`}>Tutup</button>
+      <button type="button" className="text-fs-12 text-kn-text-2" onClick={() => setOpen(false)} data-testid={`od-ful-cancel-close-${n.key}`}>Tutup</button>
       <p className="w-full text-fs-12 text-kn-text-2" data-testid={`od-ful-cancel-info-${n.key}`}>Permintaan barang ini di dokumen itu ikut dibatalkan. Barang lain di PO atau PR yang sama tetap berjalan.</p>
     </div>
   );
@@ -130,31 +130,31 @@ function NeedCard({ n, galat, can, busy, orderId, onSave, onRealize, onCancel, o
   const mintaAlasan = !!n.butuh_alasan_jalur && (bisaRealisasi || bisaPr);
   const tahan = busy || (mintaAlasan && !alasan.trim());
   return (
-    <div className="rounded-lg border border-[#EFF0F2] p-2.5" data-testid={`od-ful-item-${n.key}`}>
+    <div className="rounded-lg border border-kn-divider p-2.5" data-testid={`od-ful-item-${n.key}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[12px] font-semibold">Item {n.line_no} · {n.description || n.product_name || "-"} {n.product_sku && <span className="font-mono text-[11px] text-[#6B6B73]">({n.product_sku})</span>}</p>
+        <p className="text-fs-12 font-semibold">Item {n.line_no} · {n.description || n.product_name || "-"} {n.product_sku && <span className="font-mono text-fs-12 text-kn-text-2">({n.product_sku})</span>}</p>
         <Pill status={n.status} testId={`od-ful-status-${n.key}`} />
       </div>
-      <p className="mt-0.5 text-[11px] text-[#6B6B73]" data-testid={`od-ful-route-info-${n.key}`}>
+      <p className="mt-0.5 text-fs-12 text-kn-text-2" data-testid={`od-ful-route-info-${n.key}`}>
         {formatQty(n.quantity)} {n.unit}{n.quantity_base && n.base_unit !== n.unit ? ` (= ${formatQty(n.quantity_base)} ${n.base_unit})` : ""} · sumber master <b>{MODE[n.source_mode] || n.source_mode}</b>
         {" · "}jalur <b>{n.route ? (n.route === "purchase" ? "Supplier" : "Makloon") : n.default_route ? `${n.default_route === "purchase" ? "Supplier" : "Makloon"} (${n.route_from === "pemenang" ? "ikut pemenang sample" : "default"})` : "belum dipilih"}</b>
-        {n.state?.deviation && <span className="text-[#B45309]"> · menyimpang dari {n.route_from === "pemenang" ? "pemenang sample" : "default"}{n.state.reason ? `: ${n.state.reason}` : ""}</span>}
+        {n.state?.deviation && <span className="text-kn-warning-text"> · menyimpang dari {n.route_from === "pemenang" ? "pemenang sample" : "default"}{n.state.reason ? `: ${n.state.reason}` : ""}</span>}
         {n.supplier_name && ` · supplier pemenang uji ${n.supplier_name}`}
       </p>
-      {n.blockers.length > 0 && n.status !== "realized" && <ul className="mt-1 list-disc pl-4 text-[11px] text-[#8A5A00]" data-testid={`od-ful-blockers-${n.key}`}>{n.blockers.map((b) => <li key={b}>{b}</li>)}</ul>}
+      {n.blockers.length > 0 && n.status !== "realized" && <ul className="mt-1 list-disc pl-4 text-fs-12 text-kn-warning-text" data-testid={`od-ful-blockers-${n.key}`}>{n.blockers.map((b) => <li key={b}>{b}</li>)}</ul>}
       {galat && <p className="mt-1 text-fs-12 text-kn-danger-text" data-testid={`od-ful-error-${n.key}`}>{galat}</p>}
-      {!galat && n.error && n.status !== "realized" && !(mintaAlasan && n.error.includes(n.butuh_alasan_jalur)) && !(newSku && /tidak berwenang merilis/i.test(n.error)) && <p className="mt-1 text-[11px] text-[#C0392B]" data-testid={`od-ful-error-${n.key}`}>{n.error}</p>}
+      {!galat && n.error && n.status !== "realized" && !(mintaAlasan && n.error.includes(n.butuh_alasan_jalur)) && !(newSku && /tidak berwenang merilis/i.test(n.error)) && <p className="mt-1 text-fs-12 text-kn-danger-text" data-testid={`od-ful-error-${n.key}`}>{n.error}</p>}
       <IsiHppPerkiraan bahan={n.bahan_tanpa_hpp} testId={`od-ful-isi-hpp-${n.key}`} />
-      {(n.warnings || []).map((w) => <p key={w} className="mt-1 text-[11px] text-[#B45309]" data-testid={`od-ful-warning-${n.key}`}>{w}</p>)}
+      {(n.warnings || []).map((w) => <p key={w} className="mt-1 text-fs-12 text-kn-warning-text" data-testid={`od-ful-warning-${n.key}`}>{w}</p>)}
       <DaftarPr n={n} />
       {n.docs.map((d) => <DocRow key={d.id} d={d} satuanDasar={n.base_unit} />)}
-      {n.history_docs.length > 0 && <p className="mt-1 text-[10.5px] text-[#9A9BA3]" data-testid={`od-ful-history-${n.key}`}>Riwayat: {n.history_docs.map((d) => `${d.type.toUpperCase()} ${d.number || d.id} (${docStatus(d.status || "cancelled")})`).join(", ")}</p>}
+      {n.history_docs.length > 0 && <p className="mt-1 text-fs-12 text-kn-text-2" data-testid={`od-ful-history-${n.key}`}>Riwayat: {n.history_docs.map((d) => `${d.type.toUpperCase()} ${d.number || d.id} (${docStatus(d.status || "cancelled")})`).join(", ")}</p>}
       <RouteEditor n={n} can={can} busy={busy} onSave={onSave} />
       <CancelDocs n={n} can={can} busy={busy} onCancel={onCancel} />
       {/* 23 Okt — SKU baru (belum rilis): realisasi sekaligus merilis ke produksi = wewenang Manajer. Peran lain dulu
           melihat tombol aktif lalu ditolak dengan pesan peran mentah. */}
       {newSku && BISA_DIBELI.includes(n.status) && !can.release && (
-        <p className="mt-1.5 text-[11px] text-[#8C4A00]" data-testid={`od-ful-wait-release-${n.key}`}>
+        <p className="mt-1.5 text-fs-12 text-kn-warning-text" data-testid={`od-ful-wait-release-${n.key}`}>
           SKU baru <b className="font-mono">{n.product_sku}</b> — realisasi oleh Manajer (sekaligus merilis SKU ke produksi).
         </p>
       )}
@@ -167,7 +167,7 @@ function NeedCard({ n, galat, can, busy, orderId, onSave, onRealize, onCancel, o
         </label>
       )}
       {bisaRealisasi && (
-        <button type="button" className="primary-button mr-2 mt-1.5 !py-1 text-[11px]" disabled={tahan} onClick={() => onRealize(n.key, alasan.trim())} data-testid={`od-ful-realize-${n.key}`}>
+        <button type="button" className="primary-button mr-2 mt-1.5 !py-1 text-fs-12" disabled={tahan} onClick={() => onRealize(n.key, alasan.trim())} data-testid={`od-ful-realize-${n.key}`}>
           {busy ? <Loader2 size={12} className="spin" /> : <PackageCheck size={12} />} {labelRealisasi(n, newSku)}
         </button>
       )}
@@ -197,7 +197,7 @@ export default function SpecialOrderFulfillmentPanel({ order, onUpdated, onKuran
   const kurang = (data?.items || []).some((n) => n.data_kurang);   // tombol "Buat PR Pengadaan" di kepala pesanan ikut ditahan
   useEffect(() => { onKurang?.(kurang); }, [onKurang, kurang]);
   if (!show) return null;
-  if (!data) return err ? <section className="section-card !p-3" data-testid="od-fulfillment"><p className="text-[11px] text-[#C0392B]" data-testid="od-ful-error">{err}</p></section> : null;
+  if (!data) return err ? <section className="section-card !p-3" data-testid="od-fulfillment"><p className="text-fs-12 text-kn-danger-text" data-testid="od-ful-error">{err}</p></section> : null;
   // Jawaban aksi tidak membawa `can`; akses yang sudah dimuat dipertahankan.
   const terima = (f) => setData((d) => ({ ...f, can: f.can || d?.can }));
   const act = async (key, fn) => {
@@ -217,16 +217,16 @@ export default function SpecialOrderFulfillmentPanel({ order, onUpdated, onKuran
   return (
     <section className="section-card !p-3" data-testid="od-fulfillment">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <p className="flex items-center gap-1 text-[10.5px] font-bold uppercase tracking-wide text-[#8E8E93]"><Factory size={12} /> Pembelian dan makloon per barang</p>
-        <button type="button" className="secondary-button !py-0.5 text-[11px]" onClick={() => { setErr(""); setGalat({}); load(); }} data-testid="od-ful-refresh"><RefreshCw size={11} /> Muat ulang</button>
+        <p className="flex items-center gap-1 text-fs-12 font-bold text-kn-text-2"><Factory size={12} /> Pembelian dan makloon per barang</p>
+        <button type="button" className="secondary-button !py-0.5 text-fs-12" onClick={() => { setErr(""); setGalat({}); load(); }} data-testid="od-ful-refresh"><RefreshCw size={11} /> Muat ulang</button>
       </div>
-      {err && <p className="mb-2 text-[11px] text-[#C0392B]" data-testid="od-ful-error">{err}</p>}
+      {err && <p className="mb-2 text-fs-12 text-kn-danger-text" data-testid="od-ful-error">{err}</p>}
       {early && !expanded ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-[#E5E5EA] px-2.5 py-2 text-[11px] text-[#6B6B73]" data-testid="od-ful-early">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-kn-divider px-2.5 py-2 text-fs-12 text-kn-text-2" data-testid="od-ful-early">
           <span>Pembelian dimulai sesudah harga dikunci.
             {data.items.some((n) => n.route) ? ` Jalur sudah diatur: ${data.items.filter((n) => n.route).length} item.` : ""}</span>
           {(data.can || {}).choose_route && (
-            <button type="button" className="secondary-button !py-0.5 text-[11px]" onClick={() => setExpanded(true)} data-testid="od-ful-expand">Atur jalur lebih awal</button>
+            <button type="button" className="secondary-button !py-0.5 text-fs-12" onClick={() => setExpanded(true)} data-testid="od-ful-expand">Atur jalur lebih awal</button>
           )}
         </div>
       ) : (

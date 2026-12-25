@@ -107,10 +107,10 @@ export default function ReturnRollSettleModal({ ret, currentUser, open, onClose,
       subtitle="Pilih outcome tiap roll. Roll yang belum siap biarkan “Belum diputus” — diputus di penyelesaian berikutnya."
       footer={(
         <>
-          {err && <p role="alert" className="mb-2 rounded-md bg-[#FDECEC] px-2.5 py-1.5 text-[12px] text-[#A8221A]" data-testid="roll-settle-error">{err}</p>}
+          {err && <p role="alert" className="mb-2 rounded-md bg-kn-danger-soft px-2.5 py-1.5 text-fs-12 text-kn-danger-text" data-testid="roll-settle-error">{err}</p>}
           <div className="flex flex-wrap items-center justify-end gap-2">
             <button type="button" className="secondary-button" onClick={onClose} disabled={busy}>Batal</button>
-            {readOnly && <span className="mr-auto text-[12px] text-[#6B6B73]" data-testid="roll-settle-readonly">Hanya Finance (izin posting retur) yang dapat menyimpan penyelesaian.</span>}
+            {readOnly && <span className="mr-auto text-fs-12 text-kn-text-2" data-testid="roll-settle-readonly">Hanya Finance (izin posting retur) yang dapat menyimpan penyelesaian.</span>}
             {!readOnly && <button type="button" data-testid="roll-settle-confirm" className="primary-button" disabled={busy || !chosen.length || !!pv?.blocked || pvBusy || !pv}
               onClick={confirm}>
               {busy ? <Loader2 size={13} className="spin" /> : <CheckCircle2 size={13} />} Simpan penyelesaian ({chosen.length} roll)
@@ -118,8 +118,8 @@ export default function ReturnRollSettleModal({ ret, currentUser, open, onClose,
           </div>
         </>
       )}>
-      {loadErr && <p className="rounded-md bg-[#FDECEC] px-2.5 py-1.5 text-[12px] text-[#A8221A]" data-testid="roll-settle-load-error">{loadErr}</p>}
-      {!state && !loadErr && <p className="text-[12px] text-[#6B6B73]"><Loader2 size={13} className="spin mr-1 inline" />Memuat roll…</p>}
+      {loadErr && <p className="rounded-md bg-kn-danger-soft px-2.5 py-1.5 text-fs-12 text-kn-danger-text" data-testid="roll-settle-load-error">{loadErr}</p>}
+      {!state && !loadErr && <p className="text-fs-12 text-kn-text-2"><Loader2 size={13} className="spin mr-1 inline" />Memuat roll…</p>}
 
       {state && (
         <div className="section-card overflow-x-auto" style={{ margin: 0 }}>
@@ -136,12 +136,12 @@ export default function ReturnRollSettleModal({ ret, currentUser, open, onClose,
                 const off = (r.options || []).filter((o) => !o.ok);
                 return (
                   <tr key={r.roll_id} data-testid={`roll-settle-row-${r.roll_no}`} className={done ? "opacity-70" : ""}>
-                    <td className="font-mono text-[12px] font-semibold">{r.roll_no}</td>
-                    <td className="text-[12px]">{r.product_name}</td>
-                    <td className="text-[12px] tabular-nums">{qty(r.actual_qty, r.unit)}{r.grade ? ` · ${r.grade}` : ""}</td>
+                    <td className="font-mono text-fs-12 font-semibold">{r.roll_no}</td>
+                    <td className="text-fs-12">{r.product_name}</td>
+                    <td className="text-fs-12 tabular-nums">{qty(r.actual_qty, r.unit)}{r.grade ? ` · ${r.grade}` : ""}</td>
                     <td style={{ minWidth: 190 }}>
                       {done ? (
-                        <span className="text-[12px] font-semibold text-[#1A7F37]" data-testid={`roll-settle-done-${r.roll_no}`}>
+                        <span className="text-fs-12 font-semibold text-kn-success-text" data-testid={`roll-settle-done-${r.roll_no}`}>
                           <CheckCircle2 size={12} className="mr-1 inline" />P{r.settled.seq} · {r.settled.outcome_label}
                         </span>
                       ) : (
@@ -150,23 +150,23 @@ export default function ReturnRollSettleModal({ ret, currentUser, open, onClose,
                             onValueChange={(v) => setDec((d) => ({ ...d, [r.roll_id]: v }))}
                             options={[{ value: "", label: "Belum diputus" }, ...(r.options || []).filter((o) => o.ok).map((o) => ({ value: o.value, label: o.label }))]} />
                           {off.length > 0 && (
-                            <p className="mt-0.5 text-[10px] leading-snug text-[#8A8F98]" title={off.map((o) => `${o.label}: ${o.why}`).join("\n")}>
+                            <p className="mt-0.5 text-fs-12 leading-snug text-kn-text-2" title={off.map((o) => `${o.label}: ${o.why}`).join("\n")}>
                               <Info size={10} className="mr-0.5 inline" />Belum bisa: {off.map((o) => o.label).join(", ")}
                             </p>
                           )}
                         </>
                       )}
                     </td>
-                    <td className="text-right text-[12px] tabular-nums">{p ? qty(p.qty_stock, r.unit) : "—"}</td>
-                    <td className="text-right text-[12px] tabular-nums">{p ? qty(p.qty_cut, r.unit) : "—"}{p?.qty_cut && r.cut_treatment ? ` (${r.cut_treatment === "bs" ? "BS" : "dibuang"})` : ""}</td>
-                    <td className="text-right text-[12px] tabular-nums">{p ? qty(p.qty_back, r.unit) : "—"}</td>
-                    <td className="text-right text-[12px] tabular-nums">{p ? formatCurrency(p.credit_amount) : "—"}</td>
+                    <td className="text-right text-fs-12 tabular-nums">{p ? qty(p.qty_stock, r.unit) : "—"}</td>
+                    <td className="text-right text-fs-12 tabular-nums">{p ? qty(p.qty_cut, r.unit) : "—"}{p?.qty_cut && r.cut_treatment ? ` (${r.cut_treatment === "bs" ? "BS" : "dibuang"})` : ""}</td>
+                    <td className="text-right text-fs-12 tabular-nums">{p ? qty(p.qty_back, r.unit) : "—"}</td>
+                    <td className="text-right text-fs-12 tabular-nums">{p ? formatCurrency(p.credit_amount) : "—"}</td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
-          {!openRows.length && <p className="p-2 text-[12px] text-[#1A7F37]">Semua roll sudah diputus.</p>}
+          {!openRows.length && <p className="p-2 text-fs-12 text-kn-success-text">Semua roll sudah diputus.</p>}
         </div>
       )}
 

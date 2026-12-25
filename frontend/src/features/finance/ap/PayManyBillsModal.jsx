@@ -15,8 +15,9 @@
  * dan di konfirmasi (nominal + nomor UMP), lalu dikirim apa adanya per tagihan (`potongan_uang_muka`) — tidak ada potongan
  * diam-diam. Pratinjau gagal dimuat → bayar ditahan (berkalimat).
  */
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Banknote, Building2, AlertTriangle } from "lucide-react";
+import { Banknote, Building2 } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import FormModal from "../../../components/FormModal";
 import KNDatePicker from "../../../components/KNDatePicker";
@@ -137,25 +138,14 @@ export default function PayManyBillsModal({ supplierName, entityId, ptName, bill
         )}
         {results && (
           <div className="table-wrap" data-testid="pay-many-results">
-            <table className="data-table head-wrap">
-              <thead><tr><th>Tagihan</th><th className="text-right">Dibayar</th><th className="text-right">Sisa</th><th>Hasil</th></tr></thead>
-              <tbody>
-                {results.map((r) => (
-                  <tr key={r.bill_id} data-testid={`pay-many-result-${r.bill_id}`}>
-                    <td className="whitespace-nowrap font-semibold">{r.bill_number}</td>
-                    <td className="whitespace-nowrap text-right tabular-nums">{r.ok ? rpSen(r.amount) : "—"}</td>
-                    <td className="whitespace-nowrap text-right tabular-nums">{rpSen(r.outstanding)}</td>
-                    <td>
-                      {r.ok ? (
-                        <StatusBadge tone="success" icon="check" label={r.message} />
-                      ) : (
-                        <span className="inline-flex items-start gap-1 text-fs-12 text-kn-danger-text"><AlertTriangle size={12} className="mt-0.5 shrink-0" aria-hidden="true" />{r.message}</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <ResponsiveTable rowKey="bill_id" what="tagihan" rows={results} rowTestId={(r) => `pay-many-result-${r.bill_id}`} columns={[
+              { key: "bill_number", header: "Tagihan" },
+              { key: "amount", header: "Dibayar", align: "right", mobile: "amount", render: (r) => (r.ok ? rpSen(r.amount) : "—") },
+              { key: "outstanding", header: "Sisa", align: "right", render: (r) => rpSen(r.outstanding) },
+              { key: "message", header: "Hasil", wrap: true, mobileWrap: true, render: (r) => (r.ok
+                ? <StatusBadge tone="success" icon="check" label={r.message} />
+                : <span className="text-kn-danger-text">{r.message}</span>) },
+            ]} />
             <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="pay-many-summary">{ringkasHasil(results)}</p>
           </div>
         )}
@@ -181,31 +171,21 @@ export default function PayManyBillsModal({ supplierName, entityId, ptName, bill
                   placeholder="Opsional — mis. nomor bukti transfer" />
               </div>
             </div>
-            <div className="table-wrap">
-              <table className="data-table head-wrap" data-testid="pay-many-table">
-                <thead><tr><th>Tagihan</th><th>Jatuh tempo</th><th className="text-right">Sisa hutang</th><th className="text-right">Nominal dibayar</th></tr></thead>
-                <tbody>
-                  {pending.map((b) => (
-                    <tr key={b.bill_id} data-testid={`pay-many-row-${b.bill_id}`}>
-                      <td className="whitespace-nowrap"><span className="font-semibold">{b.bill_number}</span>
-                        {b.supplier_invoice_no && <span className="block text-fs-12 text-kn-text-2">{b.supplier_invoice_no}</span>}</td>
-                      <td className="whitespace-nowrap">{b.due_date ? formatDate(b.due_date) : "—"}</td>
-                      <td className="whitespace-nowrap text-right tabular-nums">{rpSen(b.outstanding)}</td>
-                      <td className="text-right">
-                        <MoneyInput testId={`pay-many-amount-${b.bill_id}`} className="field w-40" value={amounts[b.bill_id] ?? ""}
-                          onChange={(v) => setAmounts((a) => ({ ...a, [b.bill_id]: v }))} showPreview={false} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr className="font-bold">
-                    <td colSpan={3} className="text-right">Total dibayar</td>
-                    <td className="whitespace-nowrap text-right tabular-nums" data-testid="pay-many-total">{rpSen(cek.total)}</td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
+            <ResponsiveTable testId="pay-many-table" rowKey="bill_id" what="tagihan" rows={pending} rowTestId={(b) => `pay-many-row-${b.bill_id}`} columns={[
+              { key: "bill_number", header: "Tagihan", render: (b) => (
+                <><span className="font-semibold">{b.bill_number}</span>{b.supplier_invoice_no && <span className="block text-fs-12 text-kn-text-2">{b.supplier_invoice_no}</span>}</>
+              ) },
+              { key: "due_date", header: "Jatuh tempo", render: (b) => (b.due_date ? formatDate(b.due_date) : "—") },
+              { key: "outstanding", header: "Sisa hutang", align: "right", render: (b) => rpSen(b.outstanding) },
+              { key: "bayar", header: "Nominal dibayar", align: "right", mobileWrap: true, render: (b) => (
+                <MoneyInput testId={`pay-many-amount-${b.bill_id}`} className="field w-40 max-sm:w-full" value={amounts[b.bill_id] ?? ""}
+                  onChange={(v) => setAmounts((a) => ({ ...a, [b.bill_id]: v }))} showPreview={false} />
+              ) },
+            ]} footer={(
+              <p className="flex justify-between gap-3 border-t border-kn-divider px-3 py-2 text-fs-14 font-bold">
+                <span>Total dibayar</span><span className="tabular-nums" data-testid="pay-many-total">{rpSen(cek.total)}</span>
+              </p>
+            )} />
             {rencana.total > 0.005 && (
               <p className="text-fs-12 text-kn-text-2" data-testid="pay-many-advance">
                 Uang muka pemasok dipotong otomatis {rpSen(rencana.total)}

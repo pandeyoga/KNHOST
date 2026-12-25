@@ -6,6 +6,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { Radio, WifiOff } from "lucide-react";
+import Button from "../../components/Button";
 import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
 import { canCurrent } from "../../config/roles";
@@ -77,9 +78,9 @@ export function useGateStatus(gateId, enabled, onNewRed, protocol) {
 }
 
 const LOOK = {
-  red: ["#C0341D", "✕ MERAH — TAHAN"], green: ["#1B7F4B", "✓ HIJAU — LOLOS"], info: ["#0058CC", "INFO"],
-  yellow: ["#B25E00", "! KUNING — PERIKSA"],
-  unknown: ["#5B5B66", "TIDAK TERHUBUNG — TAHAN"], device_offline: ["#8C4A00", "GATE OFFLINE — TAHAN"],
+  red: ["#C0341D", "✕ MERAH, TAHAN"], green: ["#1B7F4B", "✓ HIJAU, LOLOS"], info: ["#0058CC", "INFO"],
+  yellow: ["#B25E00", "! KUNING, PERIKSA"],
+  unknown: ["#5B5B66", "TIDAK TERHUBUNG, TAHAN"], device_offline: ["#8C4A00", "GERBANG MATI, TAHAN"],
   waiting: ["#101418", "Menunggu barang lewat…"],
   no_gate: ["#8E8E93", "BELUM ADA GERBANG"],
 };
@@ -110,48 +111,47 @@ export default function GateLiveVerdict({ gate, status, big = false, onAcked }) 
     <div data-testid={big ? "rfid-kiosk-full-panel" : "rfid-gate-kiosk"} data-state={state}
       className={`${big ? "flex h-full flex-col items-center justify-center" : "rounded-2xl p-6"} text-center text-white transition-colors ${state === "red" ? "kn-kiosk-blink" : ""}`}
       style={{ background: bg }}>
-      <p className={`${big ? "absolute left-6 top-6 text-[14px]" : "mb-2 text-[11px]"} flex items-center gap-2 font-semibold opacity-85`} data-testid="rfid-gate-health">
+      <p className={`${big ? "absolute left-6 top-6 text-fs-14" : "mb-2 text-fs-12"} flex items-center gap-2 font-semibold opacity-85`} data-testid="rfid-gate-health">
         {state === "unknown" ? <WifiOff size={14} /> : <Radio size={14} className="animate-pulse" />}
-        {gate ? gate.code : "Gate"} · heartbeat {data?.device?.heartbeat_age_s ?? "—"} dtk lalu · data {fetchAge ?? "—"} dtk lalu
+        {gate ? gate.code : "Gerbang"}{data?.device?.heartbeat_age_s != null ? `, alat melapor ${data.device.heartbeat_age_s} detik lalu` : ""}{fetchAge != null ? `, data ${fetchAge} detik lalu` : ""}
         {fetchError && <span className="rounded bg-black/25 px-1.5">{fetchError}</span>}
       </p>
       <p data-testid={big ? "rfid-kiosk-full-verdict" : "rfid-kiosk-verdict"}
-        className={`${big ? "text-7xl sm:text-8xl" : "text-4xl sm:text-5xl"} font-black tracking-wide`}>{label}</p>
+        className={`${big ? "text-7xl sm:text-8xl" : "text-4xl sm:text-5xl"} font-black `}>{label}</p>
       {showPassage && (
         <div className={big ? "mt-6 max-w-4xl" : "mt-2"}>
-          <p className={`${big ? "text-2xl" : "text-[14px]"} font-bold`} data-testid="rfid-passage-summary">
-            Passage {fmtTime(p.started_at)} · {p.reads?.length || 0} roll · merah {p.red_count}
-            {v2 && ` · kuning ${p.yellow_count || 0}`} · hijau {p.green_count}
-            {data.latched && " · ALARM TERKUNCI"}
+          <p className={`${big ? "text-2xl" : "text-fs-14"} font-bold`} data-testid="rfid-passage-summary">
+            {fmtTime(p.started_at)}: {p.reads?.length || 0} roll, merah {p.red_count}
+            {v2 && `, kuning ${p.yellow_count || 0}`}, hijau {p.green_count}
+            {data.latched && ". ALARM TERKUNCI"}
           </p>
           {state === "yellow" && (
-            <p className={`${big ? "text-xl" : "text-[13px]"} font-semibold`} data-testid="rfid-kiosk-yellow-note">
-              Barang boleh jalan — lintasan masuk antrean periksa admin gudang (gate tidak terkunci).</p>
+            <p className={`${big ? "text-xl" : "text-fs-13"} font-semibold`} data-testid="rfid-kiosk-yellow-note">
+              Barang boleh jalan. Lintasan ini masuk antrean periksa admin gudang (gate tidak terkunci).</p>
           )}
-          <div className={`mt-2 space-y-0.5 ${big ? "text-lg" : "text-[12px]"} opacity-95`}>
+          <div className={`mt-2 space-y-0.5 ${big ? "text-lg" : "text-fs-12"} opacity-95`}>
             {(p.reads || []).slice(0, 8).map((r) => (
               <p key={r.id} data-testid={`rfid-passage-read-${r.id}`}>
-                {r.result === "red" ? "✕" : r.result === "green" ? "✓" : r.result === "yellow" ? "!" : "•"} {r.roll_no || r.epc || "tag tak dikenal"} —{" "}
+                {r.result === "red" ? "✕" : r.result === "green" ? "✓" : r.result === "yellow" ? "!" : "•"} {r.roll_no || r.epc || "tag tak dikenal"}:{" "}
                 <b data-testid={`rfid-passage-action-${r.id}`}>{r.action || r.reason}</b>
                 {r.action && <span className="opacity-75"> ({r.reason})</span>}
               </p>))}
           </div>
           {data.latched && !canAck && (
-            <p className="mt-3 text-[12px] font-semibold" data-testid="rfid-passage-ack-approver">
-              Buka kunci gate lewat Antrean periksa oleh Admin Gudang / Manajer.</p>
+            <p className="mt-3 text-fs-12 font-semibold" data-testid="rfid-passage-ack-approver">
+              Kunci gerbang dibuka lewat Antrean periksa oleh yang berizin menyetujui.</p>
           )}
           {data.latched && canAck && (
             <div className="mx-auto mt-3 flex max-w-xl gap-1.5" data-testid="rfid-passage-ack-box">
               <input data-testid="rfid-passage-ack-note" value={note} onChange={(e) => setNote(e.target.value)}
-                placeholder="Tindak lanjut (min. 5 karakter)" className="flex-1 rounded px-2 py-1 text-[12px] text-black" />
-              <button data-testid="rfid-passage-ack" disabled={busy || note.trim().length < 5} onClick={ack}
-                className="rounded bg-black/30 px-3 py-1 text-[12px] font-semibold disabled:opacity-40">Akui alarm</button>
+                placeholder="Tindak lanjut, minimal 5 huruf" aria-label="Tindak lanjut" className="field min-w-0 flex-1" />
+              <Button testId="rfid-passage-ack" disabled={busy || note.trim().length < 5} onClick={ack}>Akui alarm</Button>
             </div>)}
-          {err && <p className="mt-1 text-[12px] font-semibold">{err}</p>}
+          {err && <p className="mt-1 text-fs-12 font-semibold">{err}</p>}
         </div>
       )}
-      {state === "unknown" && <p className="mt-2 text-[13px] opacity-90">Koneksi ke server terputus — jangan loloskan barang sampai status kembali.</p>}
-      {state === "device_offline" && <p className="mt-2 text-[13px] opacity-90">Reader gate tidak mengirim heartbeat — periksa perangkat.</p>}
+      {state === "unknown" && <p className="mt-2 text-fs-13 opacity-90">Sambungan ke server terputus. Jangan loloskan barang sampai tersambung lagi.</p>}
+      {state === "device_offline" && <p className="mt-2 text-fs-13 opacity-90">Alat gerbang tidak melapor. Periksa alatnya.</p>}
     </div>
   );
 }

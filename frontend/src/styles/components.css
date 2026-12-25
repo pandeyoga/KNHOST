@@ -696,7 +696,6 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
   display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px;
   font-size: 12px; font-weight: 700; line-height: 1.5; background: #F2F2F7; color: #3C3C43; white-space: nowrap;
 }
-.cfg-impact-result { margin-top: 10px; }
 
 /* Tabel berbasis div-grid (≈60 layar) tanpa jarak kolom → kolom rata-kanan menempel ke kolom
    sebelahnya (mis. "PPNPERIODE" di Faktur Masukan). Beri jarak kolom seragam bila layar belum mengatur gap. */
@@ -718,7 +717,7 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 
 /* ── Tab (.tab-bar) satu baris di HP (L-04): dulu membungkus 2–4 baris dan mendorong isi ke bawah. ── */
 .tab-bar .tab-icon { flex-shrink: 0; opacity: .8; }
-.page-tabs { position: relative; }
+.tab-bar { position: relative; }   /* titik nol penggeser tab aktif (hooks/useTabTerlihat.js) */
 @media (max-width: 640px) {
   .tab-bar {
     flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch;
@@ -727,8 +726,7 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
   }
   .tab-bar::-webkit-scrollbar { display: none; }
   .tab-bar > * { flex-shrink: 0; }
-  .tab-bar .tab-button { margin-bottom: 0; }
-  .page-tabs .tab-button { min-height: 44px; }
+  .tab-bar .tab-button { margin-bottom: 0; min-height: 44px; }   /* bilah menu (HubTabs) dan tab halaman: seluas jari */
 }
 
 /* ── HubTabs = tab tingkat-1 baku: garis bawah, 13 px tebal (dulu pil hitam membungkus). ── */
@@ -799,7 +797,9 @@ thead .col-sticky-end { background: #fff; z-index: 2; }
   border-radius: var(--r-md, 10px); }
 .rt-state { padding: 20px 16px; text-align: center; color: var(--kn-text-2); font-size: 13px; }
 .rt-cards { display: grid; grid-template-columns: minmax(0, 1fr); }
-.rt-card { display: grid; gap: 2px; min-width: 0; padding: 10px 0; background: #fff; border-bottom: 1px solid var(--kn-row); }
+.rt-card { display: grid; gap: 2px; min-width: 0; padding: 10px 12px; background: #fff; border-bottom: 1px solid var(--kn-row); }
+/* Di dalam jendela dan lembar, jarak tepinya sudah ada dari isi jendelanya. */
+:is(.kn-modal-body, .kn-sheet-body, .m-sheet-scroll) .rt-card { padding-inline: 0; }
 .rt-card.rt-clickable { cursor: pointer; }
 .rt-card.rt-clickable:active { background: var(--kn-side); }
 .rt-card-head, .rt-card-line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; }

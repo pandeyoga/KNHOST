@@ -164,7 +164,7 @@ describe("Standar UI Gudang v1 — sumber layar (statis)", () => {
     expect(v).not.toMatch(/new Blob\(\[\[head\.join\(","\)/);
     expect(h).not.toMatch(/new Blob\(\[\[head\.join\(","\)/);
     expect(v).toContain("<ExportMenu");
-    expect(h).toContain("<ExportMenu");
+    expect(h).toContain("exportSpec={unduh}");   // G7-L3 — tombol Unduh yang sama, di bilah halaman
   });
   test("HP gudang: aksi btn-touch, isian kn-input-touch, tanpa text-xs / py-2 pada tombol", () => {
     // Layar kerjanya ada di mobile/gudang (G3-B); kerangkanya sendiri tidak bertombol.

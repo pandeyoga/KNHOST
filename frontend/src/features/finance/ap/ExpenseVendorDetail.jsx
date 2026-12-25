@@ -4,6 +4,7 @@
  * sendiri: kartu pemasok gabungan menyusul (konflik 1, paket kartu bagian 2).
  * Aksi: Ubah (`vendor_biaya.update`), Nonaktifkan (`vendor_biaya.delete`) / Aktifkan kembali (`vendor_biaya.update`).
  */
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import { Building2, Pencil, Power } from "lucide-react";
 import { can } from "../../../config/roles";
 import { formatCurrency } from "../../../utils/formatters";
@@ -63,18 +64,11 @@ export default function ExpenseVendorDetail({ vendor, loading, error, onRetry, c
         <Fakta label="Catatan">{vendor.notes}</Fakta>
       </dl>
       {perPt && (
-        <div className="table-wrap">
-          <table className="data-table" data-testid="expense-vendor-per-pt">
-            <thead><tr><th>PT</th><th className="text-right">Tagihan terbuka</th><th className="text-right">Sisa hutang biaya</th></tr></thead>
-            <tbody>
-              {perPt.length ? perPt.map((r) => (
-                <tr key={r.entity_id}><td>{entityShortById(entities, r.entity_id, "PT tanpa nama")}</td>
-                  <td className="text-right tabular-nums">{r.bill_count}</td>
-                  <td className="text-right font-semibold tabular-nums">{formatCurrency(r.outstanding)}</td></tr>
-              )) : <tr><td colSpan={3} className="text-kn-text-2">Belum ada tagihan biaya yang belum lunas.</td></tr>}
-            </tbody>
-          </table>
-        </div>
+        <ResponsiveTable testId="expense-vendor-per-pt" rowKey="entity_id" what="tagihan" rows={perPt} empty="Belum ada tagihan biaya yang belum lunas." columns={[
+          { key: "pt", header: "PT", render: (r) => entityShortById(entities, r.entity_id, "PT tanpa nama") },
+          { key: "bill_count", header: "Tagihan terbuka", align: "right" },
+          { key: "outstanding", header: "Sisa hutang biaya", align: "right", mobile: "amount", render: (r) => formatCurrency(r.outstanding) },
+        ]} />
       )}
     </div>
   );

@@ -118,7 +118,7 @@ test("K-04 kartu Stok Rendah menyebut cakupan definisi tunggal", async () => {
     reservedByUnit={{}} lowCount={7} lowHint="produk · tersedia < 100 · seluruh badan usaha" availHint="Tersedia = papan stok" />);
   expect(q(host, "summary-card-stok-rendah").textContent).toMatch(/7/);
   expect(q(host, "summary-card-hint").textContent).toMatch(/tersedia < 100/);
-  expect(q(host, "summary-card-tersedia").getAttribute("title")).toBe("Tersedia = papan stok");
+  expect(q(host, "summary-card-tersedia").querySelector("[title]").getAttribute("title")).toBe("Tersedia = papan stok");
   await act(async () => { root.unmount(); });
 });
 

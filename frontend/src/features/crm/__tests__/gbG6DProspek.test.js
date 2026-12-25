@@ -60,16 +60,16 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => { roots.forEach((r) => r.unmount()); }); roots = []; document.body.innerHTML = ""; jest.clearAllMocks(); });
 
-test("daftar per tahap: prospek diam ditandai; pilih tab menyaring di server; kosong tetap berkepala tabel", async () => {
+test("daftar per tahap: prospek diam ditandai; pilih tahap menyaring di server; kosong tetap berkepala tabel", async () => {
   await mount(<LeadsPipeline currentUser={MANAJER} selectedEntity="ent_ksc" />);
   expect(q("lead-row-a").textContent).toContain("Diam 21 hari");
-  await klik("lead-tahap-proposal");
+  await isi("lead-tahap", "proposal");
   const akhir = mockGet.mock.calls.filter(([u, o]) => u.endsWith("/crm/leads") && o?.params?.page_size === 20).pop();
   expect(akhir[1].params).toMatchObject({ stage: "proposal", entity_id: "ent_ksc" });
   await klik("lead-kpi-diam");
   expect(mockGet.mock.calls.some(([, o]) => o?.params?.silent && o.params.page_size === 20)).toBe(true);
   daftar = [];
-  await klik("lead-tahap-semua");
+  await isi("lead-tahap", "");
   ["Nama", "Tahap", "Nilai perkiraan", "Tindak lanjut", "Belum ada prospek"].forEach((t) => expect(q("lead").textContent).toContain(t));
 });
 

@@ -191,11 +191,11 @@ export default function ReturnQuarantinePanel({ ret, canApprove, onReleased, onN
         <span className="inline-flex items-center gap-1.5"><ShieldAlert size={14} /> Karantina Roll Retur (Ownership vs Lokasi)</span>
         <span className="flex items-center gap-2">
           {linkedPR ? (
-            <span data-testid="linked-purchase-return" className="inline-flex items-center gap-1 rounded border border-[#CBD9F2] bg-[#F0F5FF] px-2 py-0.5 text-[10.5px] font-semibold text-[#1B4F9C]">
+            <span data-testid="linked-purchase-return" className="inline-flex items-center gap-1 rounded border border-kn-action bg-kn-action-soft px-2 py-0.5 text-fs-12 font-semibold text-kn-action">
               <Link2 size={11} /> Retur Beli: {linkedPR}
             </span>
           ) : (canApprove && supplierCandidates.length > 0 && !isQc2(ret) && (   // RQC-FIX Minor 3 — qc2: Klaim Pemasok
-            <button data-testid="create-supplier-return-btn" className="secondary-button !py-1 !px-2 text-[11px]"
+            <button data-testid="create-supplier-return-btn" className="secondary-button !py-1 !px-2 text-fs-12"
               onClick={() => { setErr(null); setShowSupRet(true); }} title="Teruskan barang cacat ke supplier (buat Retur Beli tertaut)">
               <Store size={12} /> Teruskan ke Supplier
             </button>
@@ -215,32 +215,32 @@ export default function ReturnQuarantinePanel({ ret, canApprove, onReleased, onN
       )}
 
       {/* RETUR MULTI-LEG — kaki perjalanan fisik terjahit ke dokumen retur */}
-      <div className="mb-2 rounded-lg border border-[#D9E4F5] bg-[#F7FAFF] p-2.5" data-testid="return-relocate-block">
-        <p className="text-[11px] font-bold uppercase tracking-wide text-[#3C5A8A]">Pindah Gudang Roll Retur</p>
+      <div className="mb-2 rounded-lg border border-kn-action bg-kn-action-soft p-2.5" data-testid="return-relocate-block">
+        <p className="text-fs-12 font-bold text-kn-action">Pindah Gudang Roll Retur</p>
         {legs.length > 0 && (
           <div className="mt-1 space-y-0.5" data-testid="return-legs">
             {legs.map((l, i) => (
-              <p key={l.id || i} className="text-[11px] text-[#3C3C43]" data-testid={`return-leg-${i}`}>
+              <p key={l.id || i} className="text-fs-12 text-kn-neutral" data-testid={`return-leg-${i}`}>
                 🚚 {new Date(l.at).toLocaleString("id-ID", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}:
                 {" "}{(l.from_warehouses || []).join(", ")} → <b>{l.to_warehouse_name}</b> ({l.roll_count} roll, {l.qty}) · {l.by}
-                {l.note && <span className="text-[#8E8E93]"> — {l.note}</span>}
+                {l.note && <span className="text-kn-text-2"> — {l.note}</span>}
               </p>
             ))}
           </div>
         )}
-        <p className="mt-1 text-[11px] text-[#6B6B73]" data-testid="return-relocate-note">
+        <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="return-relocate-note">
           Pindah gudang tidak lagi lewat satu klik. Sebelum penyelesaian, gunakan scan Kirim → Tiba di panel
           Perjalanan Retur; sesudah roll masuk stok, gunakan Transfer Gudang (kirim → terima).
         </p>
       </div>
 
       {loading ? (
-        <div className="py-6 text-center text-[12px] text-[#6B6B73]">Memuat roll karantina...</div>
+        <div className="py-6 text-center text-fs-12 text-kn-text-2">Memuat roll karantina...</div>
       ) : (
         <>
-          <div className="mb-1.5 text-[10.5px] text-[#5B6472] flex items-center gap-1" data-testid="quarantine-cost-basis-note">
-            <FileMinus size={11} className="text-[#1B4F9C]" />
-            Basis nilai roll = <b className="mx-0.5">WAC</b> (termasuk <b className="mx-0.5">landed cost</b> bila ada — freight/duty/handling). Roll impor ber-landed ditandai <span className="mx-0.5 rounded border border-[#CBD9F2] bg-[#F0F5FF] px-1 text-[9px] font-semibold text-[#1B4F9C]">incl. landed</span>.
+          <div className="mb-1.5 text-fs-12 text-kn-text-2 flex items-center gap-1" data-testid="quarantine-cost-basis-note">
+            <FileMinus size={11} className="text-kn-action" />
+            Basis nilai roll = <b className="mx-0.5">WAC</b> (termasuk <b className="mx-0.5">landed cost</b> bila ada — freight/duty/handling). Roll impor ber-landed ditandai <span className="mx-0.5 rounded border border-kn-action bg-kn-action-soft px-1 text-fs-12 font-semibold text-kn-action">incl. landed</span>.
           </div>
           {/* Fase 4 · R4 — tabel 8 kolom bergulir DI DALAM kartu (dulu melebarkan halaman di HP 390 px). */}
           <div className="overflow-x-auto">
@@ -260,12 +260,12 @@ export default function ReturnQuarantinePanel({ ret, canApprove, onReleased, onN
                 const isQ = r.status === "quarantine" && !r.intake_pending_valuation;
                 return (
                   <tr key={r.id} data-testid={`quarantine-roll-${r.id}`}>
-                    <td className="font-mono text-[10.5px]">{r.roll_no}</td>
+                    <td className="font-mono text-fs-12">{r.roll_no}</td>
                     <td className="max-w-[150px] truncate" title={r.product_name || r.product_id}>
                       {r.product_name || r.product_id}
                       {r.landed_included && (
                         <span data-testid={`roll-cost-basis-${r.id}`}
-                          className="ml-1 inline-flex items-center gap-0.5 rounded border border-[#CBD9F2] bg-[#F0F5FF] px-1 py-0 text-[9px] font-semibold text-[#1B4F9C] align-middle"
+                          className="ml-1 inline-flex items-center gap-0.5 rounded border border-kn-action bg-kn-action-soft px-1 py-0 text-fs-12 font-semibold text-kn-action align-middle"
                           title={r.unit_cost === undefined ? "Nilai barang sudah termasuk biaya masuk (freight/duty/handling)." : `Basis nilai (R5.5): WAC Rp${Number(r.unit_cost || 0).toLocaleString("id-ID")}/unit = dasar Rp${Number(r.base_unit_cost || 0).toLocaleString("id-ID")} + landed Rp${Number(r.landed_per_unit || 0).toLocaleString("id-ID")} (freight/duty/handling).`}>
                           incl. landed
                         </span>
@@ -273,14 +273,14 @@ export default function ReturnQuarantinePanel({ ret, canApprove, onReleased, onN
                     </td>
                     <td className="font-mono">{fmtNum(r.length_remaining ?? r.length)} {r.unit || "m"}</td>
                     <td>
-                      <span className="inline-flex items-center gap-1 text-[11px]" data-testid={`roll-owner-${r.id}`}>
-                        <Building2 size={11} className="text-[#0058CC]" />
+                      <span className="inline-flex items-center gap-1 text-fs-12" data-testid={`roll-owner-${r.id}`}>
+                        <Building2 size={11} className="text-kn-action" />
                         {r.owner_entity_name || r.owner_entity_id || "-"}
                       </span>
                     </td>
                     <td>
-                      <span className="inline-flex items-center gap-1 text-[11px]" data-testid={`roll-location-${r.id}`}>
-                        <MapPin size={11} className="text-[#6B6B73]" />
+                      <span className="inline-flex items-center gap-1 text-fs-12" data-testid={`roll-location-${r.id}`}>
+                        <MapPin size={11} className="text-kn-text-2" />
                         {r.warehouse_name || r.warehouse_id || "-"}
                       </span>
                     </td>
@@ -305,12 +305,12 @@ export default function ReturnQuarantinePanel({ ret, canApprove, onReleased, onN
                       {r.writeoff_je_number && (
                         <div className="mt-1 leading-tight">
                           <span data-testid={`writeoff-badge-${r.id}`}
-                            className="inline-flex items-center gap-1 rounded border border-[#F3C9C7] bg-[#FDF2F2] px-1.5 py-0.5 text-[10px] font-semibold text-[#B4231F]"
+                            className="inline-flex items-center gap-1 rounded border border-kn-danger-text bg-kn-danger-soft px-1.5 py-0.5 text-fs-12 font-semibold text-kn-danger-text"
                             title={`Jurnal write-off persediaan ${r.writeoff_je_number} (Dr 5-9500 / Cr 1-1300)`}>
                             <FileMinus size={10} /> Write-off {r.writeoff_je_number}
                           </span>
                           {r.writeoff_amount != null && (
-                            <span className="ml-1 text-[10px] text-[#8A2A27]" data-testid={`writeoff-amt-${r.id}`}>
+                            <span className="ml-1 text-fs-12 text-kn-danger-text" data-testid={`writeoff-amt-${r.id}`}>
                               {formatCurrency(r.writeoff_amount)}
                             </span>
                           )}
@@ -319,7 +319,7 @@ export default function ReturnQuarantinePanel({ ret, canApprove, onReleased, onN
                       {r.writeoff_reversed && (
                         <div className="mt-1 leading-tight">
                           <span data-testid={`unscrap-badge-${r.id}`}
-                            className="inline-flex items-center gap-1 rounded border border-[#BFE3C8] bg-[#EFF9F1] px-1.5 py-0.5 text-[10px] font-semibold text-[#1F7A38]"
+                            className="inline-flex items-center gap-1 rounded border border-kn-success-text bg-kn-success-soft px-1.5 py-0.5 text-fs-12 font-semibold text-kn-success-text"
                             title={`Write-off dibatalkan${r.writeoff_reversal_je_number ? ` (jurnal balik ${r.writeoff_reversal_je_number})` : ""} — roll dikembalikan ke stok`}>
                             <RotateCcw size={10} /> Write-off dibatalkan
                           </span>
@@ -329,7 +329,7 @@ export default function ReturnQuarantinePanel({ ret, canApprove, onReleased, onN
                     {canApprove && (
                       <td>
                         {isQ && bisaLepas && (
-                          <label className="inline-flex items-center gap-1 text-[10.5px] text-[#B4231F]">
+                          <label className="inline-flex items-center gap-1 text-fs-12 text-kn-danger-text">
                             <input type="checkbox" data-testid={`quarantine-scrap-${r.id}`}
                               checked={!!d.scrap} onChange={(e) => setDec(r.id, { scrap: e.target.checked })} />
                             Scrap
@@ -343,7 +343,7 @@ export default function ReturnQuarantinePanel({ ret, canApprove, onReleased, onN
                         )}
                         {r.ownership_transfer_blocked && r.status === "available" && (
                           <div data-testid={`interco-return-hint-${r.id}`}
-                               className="mt-1 rounded border border-[#BDE5CC] bg-[#F2FBF6] px-1.5 py-1 text-[10px] leading-snug text-[#0F6B52]">
+                               className="mt-1 rounded border border-kn-success-text bg-kn-success-soft px-1.5 py-1 text-fs-12 leading-snug text-kn-success-text">
                             <b>Asal pembelian internal {r.interco_origin?.number || ""}</b>
                             {r.interco_origin?.seller_entity_name
                               ? ` dari ${r.interco_origin.seller_entity_name}` : ""}.
@@ -358,7 +358,7 @@ export default function ReturnQuarantinePanel({ ret, canApprove, onReleased, onN
                           </div>
                         )}
                         {r.status === "damaged" && r.writeoff_je_number && !r.writeoff_reversed && (
-                          <button data-testid={`unscrap-btn-${r.id}`} className="link-button" style={{ color: "#B4231F" }}
+                          <button data-testid={`unscrap-btn-${r.id}`} className="link-button" style={{ color: "var(--kn-danger-text)" }}
                             onClick={() => { setUnscrapReason(""); setErr(null); setUnscrapRoll(r); }}
                             title="Batalkan write-off & kembalikan roll ke stok (balik jurnal)">
                             <RotateCcw size={12} /> Batalkan Write-off
@@ -385,7 +385,7 @@ export default function ReturnQuarantinePanel({ ret, canApprove, onReleased, onN
             </button>
           )}
           {pending.length === 0 && rolls.length > 0 && (
-            <div className="text-[11px] text-[#3B8C4D] mt-1 flex items-center gap-1">
+            <div className="text-fs-12 text-kn-success-text mt-1 flex items-center gap-1">
               <PackageCheck size={12} /> Semua roll karantina sudah diproses.
             </div>
           )}
@@ -401,7 +401,7 @@ export default function ReturnQuarantinePanel({ ret, canApprove, onReleased, onN
         onSubmit={submitTransfer} submitLabel="Pindahkan" submitTestId="confirm-transfer-ownership-btn" submitDisabled={!xferDest}>
         {xferRoll && (
           <>
-            <p className="text-[12px] leading-relaxed text-[#3C3C43]">
+            <p className="text-fs-12 leading-relaxed text-kn-neutral">
               Roll <b>{xferRoll.roll_no}</b> ({fmtNum(xferRoll.length_remaining ?? xferRoll.length)} m) —
               lokasi fisik <b>{xferRoll.warehouse_name || xferRoll.warehouse_id}</b> tetap. Pindah kepemilikan
               dari <b>{xferRoll.owner_entity_name || xferRoll.owner_entity_id}</b> ke PT tujuan (jurnal inter-company GL-safe).
@@ -420,7 +420,7 @@ export default function ReturnQuarantinePanel({ ret, canApprove, onReleased, onN
         title="Teruskan ke Supplier (Retur Beli)" testId="supplier-return-modal"
         footer={(
           <>
-            {err && <p role="alert" className="mb-2 rounded-md border border-[#FCA5A5] bg-[#FEF2F2] px-2.5 py-1.5 text-[11.5px] font-semibold text-[#B91C1C]" data-testid="supplier-return-error">{err}</p>}
+            {err && <p role="alert" className="mb-2 rounded-md border border-kn-danger-text bg-kn-danger-soft px-2.5 py-1.5 text-fs-12 font-semibold text-kn-danger-text" data-testid="supplier-return-error">{err}</p>}
             <div className="flex items-center justify-end gap-2">
               <button type="button" className="secondary-button" onClick={() => { setShowSupRet(false); setErr(null); }} disabled={supRetBusy}>Batal</button>
               <button type="button" data-testid="confirm-supplier-return-btn" className="primary-button"
@@ -430,7 +430,7 @@ export default function ReturnQuarantinePanel({ ret, canApprove, onReleased, onN
             </div>
           </>
         )}>
-        <p className="text-[12px] leading-relaxed text-[#3C3C43]">
+        <p className="text-fs-12 leading-relaxed text-kn-neutral">
           Membuat <b>Retur Beli</b> tertaut dari {supplierCandidates.length} roll retur (karantina/tersedia).
           Alur RMA supplier (kirim → terima/tolak → barang kembali) dikelola di modul <b>Retur Beli</b>.
           Barang <b>impor tak-returnable</b> akan ditolak (rekomendasi regrade + jual lokal).
@@ -459,7 +459,7 @@ export default function ReturnQuarantinePanel({ ret, canApprove, onReleased, onN
         )}>
         {unscrapRoll && (
           <>
-            <p className="text-[12px] leading-relaxed text-[#3C3C43]">
+            <p className="text-fs-12 leading-relaxed text-kn-neutral">
               Roll <b>{unscrapRoll.roll_no}</b> ({fmtNum(unscrapRoll.length_remaining ?? unscrapRoll.length)} m) akan
               <b> dikembalikan ke stok (tersedia)</b> dan jurnal write-off
               {unscrapRoll.writeoff_je_number ? <> <b>{unscrapRoll.writeoff_je_number}</b></> : null} dibalik

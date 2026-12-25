@@ -1,43 +1,26 @@
-/** InventorySummaryCards — KPI row for the Stock tab.
- *  UAT 24 Okt (audit UI 051) — total PER SATUAN ({ kg: …, yard: … }); kg dan yard tidak pernah dijumlahkan
- *  (dulu "TERSEDIA 1.376.497,37" = kg + yard tanpa satuan). */
-import { Layers, TrendingUp, TrendingDown, AlertTriangle } from "lucide-react";
+/** InventorySummaryCards — empat angka di atas tab Stok (MetricRow baku).
+ *  UAT 24 Okt (audit UI 051) — total PER SATUAN ({ kg: …, yard: … }); kg dan yard tidak pernah dijumlahkan.
+ *  K-04 (keputusan pemilik 26 Okt) — `lowHint` menyebut cakupan "Stok rendah" (definisi tunggal server, per produk),
+ *  `availHint` definisi "Tersedia", supaya angka beda cakupan tidak dibaca sebagai angka yang sama. */
+import { AlertTriangle, Layers, TrendingDown, TrendingUp } from "lucide-react";
+import MetricRow from "../../../components/MetricRow";
 import { formatQty } from "./inventoryConstants";
 
 function UnitLines({ byUnit }) {
-  const parts = Object.entries(byUnit || {})
-    .filter(([, q]) => Math.abs(Number(q) || 0) > 0.0001)
-    .sort(([a], [b]) => a.localeCompare(b));
-  if (!parts.length) return <span>0</span>;
-  return parts.map(([unit, qty]) => (
-    <span key={unit} className="block">{formatQty(qty)} <span className="text-fs-13 font-normal">{unit}</span></span>
-  ));
+  const parts = Object.entries(byUnit || {}).filter(([, q]) => Math.abs(Number(q) || 0) > 0.0001).sort(([a], [b]) => a.localeCompare(b));
+  if (!parts.length) return 0;
+  return parts.map(([unit, qty]) => <span key={unit} className="block">{formatQty(qty)} <small className="font-normal">{unit}</small></span>);
 }
 
-// K-04 (keputusan pemilik 26 Okt) — `lowHint` menyebut cakupan "Stok Rendah" (definisi tunggal server, per produk),
-// `availHint` definisi "Tersedia" (tooltip) supaya angka beda cakupan tidak dibaca sebagai angka yang sama.
 export default function InventorySummaryCards({ onHandByUnit, availByUnit, reservedByUnit, lowCount, lowHint = "", availHint = "" }) {
-  // Fase 4 · R3 (L-06/L-08) — kartu KPI tab Stok memakai gaya `metric-card` baku (dulu latar hijau/oranye/merah per kartu
-  // dan angka berwarna — termasuk "0" merah). Nilai 0 netral; satuan tetap satu baris per satuan (tidak dijumlahkan).
   const isZero = (byUnit) => !Object.values(byUnit || {}).some((q) => Math.abs(Number(q) || 0) > 0.0001);
-  const cards = [
-    { label: "Total Stok Fisik", value: <UnitLines byUnit={onHandByUnit} />, icon: Layers, zero: isZero(onHandByUnit) },
-    { label: "Tersedia", value: <UnitLines byUnit={availByUnit} />, icon: TrendingUp, title: availHint, zero: isZero(availByUnit) },
-    { label: "Dipesan", value: <UnitLines byUnit={reservedByUnit} />, icon: TrendingDown, zero: isZero(reservedByUnit) },
-    { label: "Stok Rendah", value: lowCount, icon: AlertTriangle, hint: lowHint, zero: !Number(lowCount) },
-  ];
+  const isi = (byUnit) => (isZero(byUnit) ? 0 : <UnitLines byUnit={byUnit} />);
   return (
-    <div data-testid="inventory-summary-cards" className="kn-metrics">
-      {cards.map(({ label, value, icon: Icon, hint, title, zero }) => (
-        <div key={label} data-testid={`summary-card-${label.toLowerCase().replace(/\s+/g, "-")}`} title={title || undefined} className="metric-card">
-          <div className="metric-icon"><Icon size={15} aria-hidden="true" /></div>
-          <div className="metric-body">
-            <div className="metric-label">{label}</div>
-            <div className={`metric-value tabular-nums${zero ? " metric-zero" : ""}`}>{value}</div>
-            {hint && <div className="metric-hint" data-testid="summary-card-hint">{hint}</div>}
-          </div>
-        </div>
-      ))}
-    </div>
+    <MetricRow testId="inventory-summary-cards" items={[
+      { label: "Stok fisik", value: isi(onHandByUnit), icon: Layers, testId: "summary-card-total-stok-fisik" },
+      { label: <span title={availHint || undefined}>Tersedia</span>, value: isi(availByUnit), icon: TrendingUp, testId: "summary-card-tersedia" },
+      { label: "Dipesan", value: isi(reservedByUnit), icon: TrendingDown, testId: "summary-card-dipesan" },
+      { label: "Stok rendah", value: lowCount, icon: AlertTriangle, hint: lowHint ? <span data-testid="summary-card-hint">{lowHint}</span> : "", testId: "summary-card-stok-rendah" },
+    ]} />
   );
 }

@@ -70,11 +70,12 @@ test("Simulasi Scan Semua hanya tampil bila PT bermode simulasi RFID", async () 
   axios.get.mockImplementation((url) => Promise.resolve({ data: url.endsWith("/putaway-orders") ? { orders } : null }));
   const host = await mount(<PutawayOrdersPanel whId="" selectedEntity="all" />);
   expect(q(host, "pa-panel")).not.toBeNull();
-  await act(async () => { q(host, "pa-confirm-pa1").click(); });
-  expect(q(host, "pa-confirm-box-pa1")).not.toBeNull();
-  expect(q(host, "pa-confirm-sim-pa1")).toBeNull();          // PT tanpa mode simulasi → tombol tidak ada
-  await act(async () => { q(host, "pa-confirm-pa2").click(); });
-  expect(q(host, "pa-confirm-sim-pa2")).not.toBeNull();      // mode simulasi aktif → tombol tampil
+  await act(async () => { q(host, "pa-row-pa1").click(); });
+  expect(q(document, "pa-confirm-box-pa1")).not.toBeNull();   // rincian = jendela di <body>
+  expect(q(document, "pa-confirm-sim-pa1")).toBeNull();      // PT tanpa mode simulasi → tombol tidak ada
+  await act(async () => { q(document, "pa-detail-close").click(); });
+  await act(async () => { q(host, "pa-row-pa2").click(); });
+  expect(q(document, "pa-confirm-sim-pa2")).not.toBeNull();      // mode simulasi aktif → tombol tampil
 });
 
 test("kartu HP: tugas yang sudah diputus QC tidak menawarkan Terima/Selesai", async () => {
@@ -93,10 +94,10 @@ test("pendaftaran awal dua langkah: langkah 1 menampilkan 'Setujui hitungan', bu
     unit: "yard", old_rolls: 1, old_qty: 1, registered_rolls: 1, registered_qty: 1, reuse: 0, new: 1, missing_rolls: 0,
     unit_cost: 1, cost_basis: "x", value_net: 1, notes: [], result: null }], unmapped: [] };
   axios.get.mockImplementation((url) => Promise.resolve({ data: url.endsWith("/reconcile") ? rec : session }));
-  const host = await mount(<RegistrationDetail sessionId="s1" />);
+  await mount(<RegistrationDetail sessionId="s1" />);
   await flush();
-  expect(q(host, "reg-approve-count")).not.toBeNull();
-  expect(q(host, "reg-approve-all")).toBeNull();
-  expect(q(host, "reg-approve-p1")).toBeNull();
-  expect(q(host, "reg-step-count")).not.toBeNull();
+  expect(q(document, "reg-approve-count")).not.toBeNull();
+  expect(q(document, "reg-approve-all")).toBeNull();
+  expect(q(document, "reg-approve-p1")).toBeNull();
+  expect(q(document, "reg-step-count")).not.toBeNull();
 });

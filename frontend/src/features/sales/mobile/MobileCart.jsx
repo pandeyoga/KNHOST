@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { Minus, Plus, Trash2, ShoppingCart, Scissors } from "lucide-react";
+import { Minus, Plus, Trash2, ShoppingCart } from "lucide-react";
+import Button, { IconButton } from "../../../components/Button";
+import EmptyState from "../../../components/EmptyState";
 import TitikWarna from "../../../components/TitikWarna";
 import { PosFBT } from "../../pos/PosFBT";
 import CheckoutDrawer from "../../pos/CheckoutDrawer";
@@ -43,52 +45,47 @@ export default function MobileCart({
 
   if (cart.length === 0) {
     return (
-      <div data-testid="mobile-cart-empty" className="flex flex-col items-center gap-3 py-20 text-center m-muted">
-        <ShoppingCart size={34} className="text-[#C7C7CC]" />
-        <p className="text-[14px] font-semibold text-[#1C1C1E]">Keranjang kosong</p>
-        <p className="text-[12px]">Tambahkan produk dari katalog untuk membuat pesanan.</p>
-        <button data-testid="mobile-cart-browse" onClick={onBrowse} className="primary-button mt-2 px-5 py-2.5">Mulai Belanja</button>
+      <div className="text-center">
+        <EmptyState testId="mobile-cart-empty" icon={ShoppingCart} title="Keranjang kosong" text="Tambahkan kain dari katalog untuk membuat pesanan." />
+        <Button jenis="utama" testId="mobile-cart-browse" onClick={onBrowse}>Buka katalog</Button>
       </div>
     );
   }
 
   return (
     <div data-testid="mobile-cart" className="space-y-3" style={{ paddingBottom: "110px" }}>
-      <div className="flex items-center gap-2">
-        {sampleCart ? <Scissors size={16} className="text-[#9A5B00]" /> : <ShoppingCart size={16} className="text-[#0058CC]" />}
-        <h2 className="m-section-title">{sampleCart ? "Keranjang Sample" : "Keranjang"} ({cart.length})</h2>
-      </div>
-      {sampleCart && <p data-testid="mobile-cart-sample-banner" className="rounded-lg border border-[#F3D9A4] bg-[#FFF9EC] px-3 py-2 text-[11px] text-[#9A5B00]">Pesanan <b>SAMPEL</b> (SOS-) — dipotong gudang dari roll. Gratis / berbayar dipilih saat checkout.</p>}
-      <div className="space-y-2.5">
+      <p className="text-fs-14 text-kn-text-2">{cart.length} barang{sampleCart ? " sample" : ""}</p>
+      {sampleCart && <p data-testid="mobile-cart-sample-banner" className="notice-bar warning">Pesanan sample (nomor SOS). Gudang memotongnya dari roll; gratis atau berbayar dipilih di langkah berikutnya.</p>}
+      <div className="divide-y divide-kn-divider border-y border-kn-divider">
         {cart.map((it) => {
           const lp = linePrices[it.product.id];
           return (
-            <div key={it.product.id} data-testid={`mobile-cart-item-${it.product.id}`} className="m-card flex items-center gap-2.5 p-2.5">
+            <div key={it.product.id} data-testid={`mobile-cart-item-${it.product.id}`} className="flex items-start gap-3 py-3">
               <img src={productImage(it.product)} onError={onImageError} alt={it.product.name} className="h-14 w-14 rounded-lg object-cover" />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-fs-13 font-semibold">{it.product.name}</p>
-                {it.product.color && <p className="flex items-center gap-1 text-fs-12 text-kn-text-2"><TitikWarna barang={it.product} ukuran={12} testId={`mobile-cart-warna-${it.product.id}`} /> {it.product.color}</p>}
+                <p className="text-fs-14 font-semibold">{it.product.name}</p>
+                {it.product.color && <p className="flex items-center gap-1 text-fs-14 text-kn-text-2"><TitikWarna barang={it.product} ukuran={12} testId={`mobile-cart-warna-${it.product.id}`} /> {it.product.color}</p>}
                 {it.is_sample ? (
-                  <p className="text-[11px] font-semibold text-[#9A5B00]" data-testid={`mobile-cart-sample-${it.product.id}`}><Scissors size={10} className="mr-0.5 inline" /> Sample · {formatQty(it.quantity)} {it.unit}</p>
+                  <p className="text-fs-14 text-kn-warning-text" data-testid={`mobile-cart-sample-${it.product.id}`}>Sample · {formatQty(it.quantity)} {it.unit}</p>
                 ) : (
-                  <p className="text-[11px] tabular-nums m-muted" data-testid={`mobile-cart-price-${it.product.id}`}>
+                  <p className="text-fs-14 tabular-nums text-kn-text-2" data-testid={`mobile-cart-price-${it.product.id}`}>
                     {formatCurrency(unitPrice(it))}/{it.unit}
                     {lp && ["customer", "special_approval"].includes(lp.source) && (
-                      <span className="ml-1 rounded px-1 text-[9.5px] font-bold" style={{ color: sourceMeta(lp.source).fg, background: sourceMeta(lp.source).bg }} data-testid={`mobile-cart-price-source-${it.product.id}`}>{sourceMeta(lp.source).label}</span>
+                      <span data-testid={`mobile-cart-price-source-${it.product.id}`}> · {sourceMeta(lp.source).label}</span>
                     )}
                     {unitPrice(it) !== Number(it.product.price || 0) && <span className="ml-1 line-through">{formatCurrency(it.product.price)}</span>}
                   </p>
                 )}
-                {it.purchase_mode === "roll" && <p className="text-[10.5px] text-[#0058CC]" data-testid={`mobile-cart-rolls-${it.product.id}`}>{(it.rolls_snapshot || []).length} roll dipilih · qty terkunci</p>}
-                {!it.is_sample && <p className="text-[12px] font-bold tabular-nums text-[#0058CC]">{formatCurrency(lineTotal(it))}</p>}
+                {it.purchase_mode === "roll" && <p className="text-fs-14 text-kn-text-2" data-testid={`mobile-cart-rolls-${it.product.id}`}>{(it.rolls_snapshot || []).length} roll dipilih, jumlah mengikuti roll</p>}
+                {!it.is_sample && <p className="text-fs-16 font-bold tabular-nums">{formatCurrency(lineTotal(it))}</p>}
               </div>
               <div className="flex flex-col items-end gap-1.5">
-                <button data-testid={`mobile-cart-remove-${it.product.id}`} className="text-[#C0392B]" onClick={() => removeItem(it.product.id)} aria-label="Hapus"><Trash2 size={15} /></button>
+                <IconButton icon={Trash2} label="Hapus" testId={`mobile-cart-remove-${it.product.id}`} onClick={() => removeItem(it.product.id)} />
                 {it.purchase_mode !== "roll" && (
-                  <div className="flex items-center rounded-lg border border-[#E5E5EA]">
-                    <button data-testid={`mobile-cart-minus-${it.product.id}`} className="px-2.5 py-1.5 text-[#6B6B73]" onClick={() => setQty(it, Number(it.quantity) - (it.is_sample ? 0.5 : 1))} aria-label="Kurangi"><Minus size={13} /></button>
-                    <span data-testid={`mobile-cart-qty-${it.product.id}`} className="min-w-[30px] text-center text-[12.5px] tabular-nums">{formatQty(it.quantity)}</span>
-                    <button data-testid={`mobile-cart-plus-${it.product.id}`} className="px-2.5 py-1.5 text-[#6B6B73]" onClick={() => setQty(it, Number(it.quantity) + (it.is_sample ? 0.5 : 1))} aria-label="Tambah"><Plus size={13} /></button>
+                  <div className="flex items-center rounded-lg border border-kn-divider">
+                    <button data-testid={`mobile-cart-minus-${it.product.id}`} className="grid h-12 w-12 place-items-center text-kn-text-2" onClick={() => setQty(it, Number(it.quantity) - (it.is_sample ? 0.5 : 1))} aria-label="Kurangi"><Minus size={16} /></button>
+                    <span data-testid={`mobile-cart-qty-${it.product.id}`} className="min-w-[30px] text-center text-fs-14 tabular-nums">{formatQty(it.quantity)}</span>
+                    <button data-testid={`mobile-cart-plus-${it.product.id}`} className="grid h-12 w-12 place-items-center text-kn-text-2" onClick={() => setQty(it, Number(it.quantity) + (it.is_sample ? 0.5 : 1))} aria-label="Tambah"><Plus size={16} /></button>
                   </div>
                 )}
               </div>
@@ -104,13 +101,12 @@ export default function MobileCart({
 
       <div className="m-cta-bar">
         <div className="mb-2 flex items-center justify-between">
-          <span className="text-[12px] m-muted">{sampleCart ? "Sample" : "Estimasi subtotal"}</span>
-          <span data-testid="mobile-cart-subtotal" className="text-[16px] font-bold tabular-nums">{sampleCart ? `${cart.length} item` : formatCurrency(subtotal)}</span>
+          <span className="text-fs-14 m-muted">{sampleCart ? "Sample" : "Perkiraan jumlah"}</span>
+          <span data-testid="mobile-cart-subtotal" className="text-fs-16 font-bold tabular-nums">{sampleCart ? `${cart.length} barang` : formatCurrency(subtotal)}</span>
         </div>
-        <button data-testid="mobile-checkout-btn" className={`primary-button w-full justify-center py-3 ${sampleCart ? "!bg-[#9A5B00]" : ""}`}
-          disabled={creditBlocked} onClick={() => setCheckout(true)}>
-          {creditBlocked ? "Kredit terblokir — tidak bisa checkout" : "Lanjut ke Checkout"}
-        </button>
+        <Button jenis="utama" className="w-full" testId="mobile-checkout-btn" disabled={creditBlocked} onClick={() => setCheckout(true)}>
+          {creditBlocked ? "Kredit ditahan, pesanan belum bisa dibuat" : "Buat pesanan"}
+        </Button>
       </div>
 
       <CheckoutDrawer open={checkout} onClose={() => setCheckout(false)} cart={cart} setCart={setCart}

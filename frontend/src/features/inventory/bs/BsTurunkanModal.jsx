@@ -116,7 +116,7 @@ export default function BsTurunkanModal({ open, onClose, entityId = "", perms = 
                 <button type="button" className="secondary-button btn-sm" onClick={tambah} data-testid="bs-turun-tambah">Tambah</button>
               </span>
             </label>
-            {cariGalat && <p className="text-fs-12 text-[#B91C1C]" data-testid="bs-turun-cari-galat">{cariGalat}</p>}
+            {cariGalat && <p className="text-fs-12 text-kn-danger-text" data-testid="bs-turun-cari-galat">{cariGalat}</p>}
           </div>
           <ul className="grid gap-1" data-testid="bs-turun-daftar">
             {rolls.length === 0 && <li className="text-fs-12 text-kn-text-2">Belum ada roll dipilih.</li>}
@@ -158,7 +158,7 @@ export default function BsTurunkanModal({ open, onClose, entityId = "", perms = 
               </div>
             </div>)}
           {adaNilai && (
-            <p className="rounded-md bg-[#F6F8FB] px-2.5 py-1.5 text-fs-13" data-testid="bs-turun-nilai">
+            <p className="rounded-md bg-kn-neutral-soft px-2.5 py-1.5 text-fs-13" data-testid="bs-turun-nilai">
               {hasil === "karung" ? "Nilai yang dibebankan: " : "Nilai yang dibebankan: paling banyak "}<b>{formatCurrency(total)}</b>
               {hasil === "karung" ? " (seluruh nilai roll pindah menjadi beban)." : " (sesuai pengaturan nilai sisa BS)."}
             </p>)}

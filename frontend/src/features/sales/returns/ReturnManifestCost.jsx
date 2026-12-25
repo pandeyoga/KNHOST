@@ -49,10 +49,10 @@ export default function ReturnManifestCost({ manifest, onSaved }) {
     } catch (e) { setErr(apiErrorText(e)); } finally { lock.current = false; setBusy(false); }
   }
 
-  const f = "block text-[10.5px] font-semibold uppercase tracking-wide text-[#6B6B73]";
+  const f = "block text-fs-12 font-semibold text-kn-text-2";
   return (
-    <div className="rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] p-3" data-testid="krt-cost-box">
-      <p className="mb-2 text-[12px] font-semibold">Biaya kiriman{cost.amount ? ` · tercatat ${formatCurrency(cost.amount)}` : ""}</p>
+    <div className="rounded-lg border border-kn-divider bg-kn-neutral-soft p-3" data-testid="krt-cost-box">
+      <p className="mb-2 text-fs-12 font-semibold">Biaya kiriman{cost.amount ? ` · tercatat ${formatCurrency(cost.amount)}` : ""}</p>
       <div className="grid gap-2 sm:grid-cols-3">
         <label className={f}>Biaya (Rp)<input data-testid="krt-cost-amount" type="number" min="0" className="field mt-1 text-right tabular-nums" value={amount} onChange={(e) => setAmount(e.target.value)} /></label>
         <label className={f}>PPN (Rp)<input data-testid="krt-cost-vat" type="number" min="0" className="field mt-1 text-right tabular-nums" value={vat} onChange={(e) => setVat(e.target.value)} /></label>
@@ -60,8 +60,8 @@ export default function ReturnManifestCost({ manifest, onSaved }) {
           <KNSelect searchable data-testid="krt-cost-pay" className="field mt-1 text-xs" value={pay} onValueChange={(v) => setPay(v || "")}
             options={[{ value: "", label: "Bawaan (Pemetaan Akun)" }, ...accounts.map((a) => ({ value: a.code, label: `${a.code} · ${a.name}` }))]} /></label>
       </div>
-      {!accounts.length && <p className="mt-1 text-[11px] text-[#6B6B73]" data-testid="krt-cost-pay-hint">Belum ada daftar akun bayar — biaya memakai akun bawaan di Pemetaan Akun.</p>}
-      {err && <p className="mt-2 text-[11.5px] text-[#A8221A]" role="alert" data-testid="krt-cost-error">{err}</p>}
+      {!accounts.length && <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="krt-cost-pay-hint">Belum ada daftar akun bayar — biaya memakai akun bawaan di Pemetaan Akun.</p>}
+      {err && <p className="mt-2 text-fs-12 text-kn-danger-text" role="alert" data-testid="krt-cost-error">{err}</p>}
       <button type="button" className="primary-button mt-2" disabled={busy} data-testid="krt-cost-save" onClick={simpan}>{cost.amount ? "Ubah biaya" : "Catat biaya"}</button>
     </div>
   );

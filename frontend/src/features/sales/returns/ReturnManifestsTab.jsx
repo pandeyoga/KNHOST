@@ -1,11 +1,14 @@
 /** RQC-T13 — tab "Kiriman ke Rancamalang": daftar kiriman retur (KRT-) berhalaman + buat/buka kiriman (spec §5.5(4), §10.2).
  *  Kolom Biaya hanya untuk pemegang `sales_return.post_logistics` (uang kiriman = urusan Finance). */
 import { useMemo, useState } from "react";
-import { Plus, Truck } from "lucide-react";
+import { Plus } from "lucide-react";
 import { can } from "../../../config/roles";
 import PaginationBar from "../../../components/PaginationBar";
-import ErrorNotice from "../../../components/ErrorNotice";
-import KNSelect from "../../../components/KNSelect";
+import Button from "../../../components/Button";
+import EmptyState from "../../../components/EmptyState";
+import FilterSelect from "../../../components/FilterSelect";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import StatusBadge from "../../../components/StatusBadge";
 import { ListToolbar, SearchInput } from "../../../components/ListPageParts";
 import { usePagedList } from "../../../hooks/usePagedList";
 import { formatCurrency } from "../../../utils/formatters";
@@ -13,6 +16,7 @@ import { fmtDate } from "../ReturnShared";
 import ReturnManifestModal from "./ReturnManifestModal";
 import { MANIFEST_STATUS_LABEL, MANIFEST_STATUS_TONE } from "./qc2Labels";
 
+const TONE = { "pill-muted": "neutral", "pill-info": "info", "pill-success": "success", "pill-warning": "warning", "pill-danger": "danger" };
 const STATUS_OPTIONS = [{ value: "", label: "Semua status" }, ...Object.entries(MANIFEST_STATUS_LABEL).map(([value, label]) => ({ value, label }))];
 const asal = (m) => (m.origin?.kind === "gudang" ? `Gudang ${m.origin.warehouse_name || ""}`.trim()
   : `Toko${m.origin?.customer_name ? ` ${m.origin.customer_name}` : ""}`);
@@ -42,48 +46,33 @@ export default function ReturnManifestsTab({ currentUser }) {
     { header: "Tiba", type: "date", get: tiba },
   ], [canCost]);
 
+  const kolom = [
+    { key: "number", header: "Nomor", mobile: "title" },
+    { key: "asal", header: "Asal", mobile: "subtitle", render: asal },
+    { key: "destination_warehouse_name", header: "Tujuan" },
+    { key: "cara", header: "Cara kirim", render: (m) => m.mode_label },
+    { key: "dibawa", header: "Ekspedisi atau sopir", render: dibawa },
+    { key: "tracking_no", header: "Resi" },
+    { key: "roll", header: "Roll", align: "right", render: (m) => (m.rolls || []).length },
+    { key: "status", header: "Status", mobile: "badge", render: (m) => <StatusBadge status={m.status} tone={TONE[MANIFEST_STATUS_TONE[m.status]] || "neutral"} label={MANIFEST_STATUS_LABEL[m.status] || m.status} /> },
+    canCost && { key: "biaya", header: "Biaya", align: "right", mobile: "amount", render: (m) => (m.cost?.amount ? formatCurrency(m.cost.amount) : null) },
+    { key: "dispatched_at", header: "Berangkat", render: (m) => (m.dispatched_at ? fmtDate(m.dispatched_at) : null) },
+    { key: "tiba", header: "Tiba", render: (m) => (tiba(m) ? fmtDate(tiba(m)) : null) },
+  ].filter(Boolean);
+
   return (
     <div className="view-container" data-testid="return-manifests-tab">
       <ListToolbar testId="krt-toolbar" count={`${paged.total ?? 0} kiriman`}
-        actions={<button type="button" className="primary-button" data-testid="krt-new" onClick={() => setOpen("")}><Plus size={14} /> Kiriman baru</button>}>
-        <SearchInput testId="krt-search" placeholder="Cari nomor / resi / roll…" value={search} onChange={setSearch} className="min-w-[220px] flex-1 sm:max-w-[320px]" />
-        <KNSelect data-testid="krt-status-filter" aria-label="Status kiriman" searchable={false} value={status} onValueChange={(v) => setStatus(v || "")}
-          className="!h-auto !w-auto min-w-[160px] rounded-lg border border-kn-field-border bg-white !px-2 !py-1.5 text-fs-13" options={STATUS_OPTIONS} />
+        actions={<Button jenis="utama" icon={Plus} testId="krt-new" onClick={() => setOpen("")}>Kiriman baru</Button>}>
+        <SearchInput testId="krt-search" placeholder="Cari nomor, resi, atau roll" value={search} onChange={setSearch} />
+        <FilterSelect testId="krt-status-filter" ariaLabel="Status kiriman" value={status} onChange={setStatus} options={STATUS_OPTIONS.map((o) => ({ key: o.value, label: o.label }))} />
       </ListToolbar>
-      {paged.error && <ErrorNotice message={paged.error} onRetry={paged.refresh} testId="krt-list-error" />}
-      {!paged.loading && rows.length === 0 ? (
-        <div className="empty-state" data-testid="krt-empty"><Truck size={28} style={{ opacity: 0.3 }} />
-          <p className="font-semibold">Belum ada kiriman retur.</p>
-          <p className="text-sm text-muted">Kumpulkan roll retur yang sudah disetujui dalam satu kiriman ke Gedung Retur Rancamalang.</p></div>
-      ) : (
-        <div className="table-wrap" data-testid="krt-table">
-          <table className="data-table" style={{ minWidth: 980 }}>
-            <thead><tr><th>Nomor</th><th>Asal</th><th>Tujuan</th><th>Cara kirim</th><th>Ekspedisi / sopir</th><th>Resi</th>
-              <th className="text-right">Roll</th><th>Status</th>{canCost && <th className="text-right">Biaya</th>}<th>Berangkat</th><th>Tiba</th></tr></thead>
-            <tbody>
-              {rows.map((m) => (
-                <tr key={m.id} className="cursor-pointer" data-testid={`krt-row-${m.id}`} onClick={() => setOpen(m.id)}>
-                  <td><span className="font-mono font-semibold">{m.number}</span></td>
-                  <td>{asal(m)}</td><td>{m.destination_warehouse_name || "-"}</td><td>{m.mode_label || "-"}</td>
-                  <td>{dibawa(m) || "-"}</td><td className="font-mono text-xs">{m.tracking_no || "-"}</td>
-                  <td className="text-right tabular-nums">{(m.rolls || []).length}</td>
-                  <td><span className={`status-pill ${MANIFEST_STATUS_TONE[m.status] || "pill-muted"}`}>{MANIFEST_STATUS_LABEL[m.status] || m.status}</span></td>
-                  {canCost && <td className="text-right tabular-nums">{m.cost?.amount ? formatCurrency(m.cost.amount) : "—"}</td>}
-                  <td className="text-muted">{m.dispatched_at ? fmtDate(m.dispatched_at) : "—"}</td>
-                  <td className="text-muted">{tiba(m) ? fmtDate(tiba(m)) : "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {rows.length > 0 && (
-        <div style={{ marginTop: 10 }}>
-          <PaginationBar page={paged.page} pageSize={paged.pageSize} total={paged.total} hasMore={paged.hasMore} loading={paged.loading}
-            onPrev={paged.prev} onNext={paged.next} onPageSize={paged.setPageSize} testId="krt-pager" label="kiriman"
-            exportConfig={{ columns, rows, fetchAll: paged.fetchAll, filename: "kiriman-retur" }} />
-        </div>
-      )}
+      <ResponsiveTable testId="krt-table" columns={kolom} rows={rows} loading={paged.loading} error={paged.error} onRetry={paged.refresh} what="kiriman"
+        filtered={!!(search || status)} onReset={() => { setSearch(""); setStatus(""); }} onRowClick={(r) => setOpen(r.id)} rowTestId={(r) => `krt-row-${r.id}`}
+        empty={<EmptyState title="Belum ada kiriman retur" text="Kumpulkan roll retur yang sudah disetujui dalam satu kiriman ke Gedung Retur Rancamalang." testId="krt-empty" />}
+        footer={<PaginationBar page={paged.page} pageSize={paged.pageSize} total={paged.total} hasMore={paged.hasMore} loading={paged.loading}
+          onPrev={paged.prev} onNext={paged.next} onPageSize={paged.setPageSize} testId="krt-pager" label="kiriman"
+          exportConfig={{ columns, rows, fetchAll: paged.fetchAll, filename: "kiriman-retur" }} />} />
       <ReturnManifestModal open={open !== null} manifestId={open || ""} currentUser={currentUser}
         onClose={() => setOpen(null)} onChanged={(m) => { if (m?.id && open === "") setOpen(m.id); paged.refresh(); }} />
     </div>

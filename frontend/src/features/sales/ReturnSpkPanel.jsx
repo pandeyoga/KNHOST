@@ -76,7 +76,7 @@ export default function ReturnSpkPanel({ ret, currentUser, onOpenDocument, onCha
     <Panel icon={ClipboardCheck} title="QC retur · SPK inspeksi per roll" testId="return-spk-panel">
       {!ret.inspection_id ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-[12px] text-[#6B6B73]">Belum ada SPK QC untuk retur ini (retur disetujui sebelum SPK otomatis berlaku).</p>
+          <p className="text-fs-12 text-kn-text-2">Belum ada SPK QC untuk retur ini (retur disetujui sebelum SPK otomatis berlaku).</p>
           {canCreate && (
             <button type="button" className="primary-button" onClick={issue} disabled={busy} data-testid="return-spk-issue">
               {busy ? <Loader2 size={13} className="spin" /> : <ClipboardCheck size={13} />} Terbitkan SPK QC
@@ -86,11 +86,11 @@ export default function ReturnSpkPanel({ ret, currentUser, onOpenDocument, onCha
       ) : (
         <div className="space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
-              <span className="font-mono font-semibold text-[#1C1C1E]" data-testid="return-spk-number">{ret.inspection_number || spk?.number}</span>
-              {status && <span className="rounded-full bg-[#EFF4FF] px-2 py-0.5 text-[10.5px] font-semibold text-[#0058CC]" data-testid="return-spk-status">{INS_STATUS_LABEL[status] || status}</span>}
-              <span className="text-[#6B6B73]">Petugas: <b className="text-[#1C1C1E]">{spk?.assigned_name || (spk ? "belum ditugaskan" : "—")}</b></span>
-              <span className="tabular-nums text-[#6B6B73]" data-testid="return-spk-progress">{done}/{rows.length || claimed.length} roll diperiksa</span>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-fs-12">
+              <span className="font-mono font-semibold text-kn-text" data-testid="return-spk-number">{ret.inspection_number || spk?.number}</span>
+              {status && <span className="rounded-full bg-kn-action-soft px-2 py-0.5 text-fs-12 font-semibold text-kn-action" data-testid="return-spk-status">{INS_STATUS_LABEL[status] || status}</span>}
+              <span className="text-kn-text-2">Petugas: <b className="text-kn-text">{spk?.assigned_name || (spk ? "belum ditugaskan" : "—")}</b></span>
+              <span className="tabular-nums text-kn-text-2" data-testid="return-spk-progress">{done}/{rows.length || claimed.length} roll diperiksa</span>
             </div>
             {onOpenDocument && canView && (
               <button type="button" className="secondary-button" onClick={openSpk} data-testid="return-spk-open">
@@ -110,8 +110,8 @@ export default function ReturnSpkPanel({ ret, currentUser, onOpenDocument, onCha
             </div>
           )}
           {claimed.length > 0 && ret.status !== "inspected" && (
-            <p className="text-[11.5px] text-[#6B6B73]" data-testid="return-spk-gate">
-              {qc2 ? "Roll tiba di Rancamalang" : "Roll diterima gudang"}: <b className="tabular-nums text-[#1C1C1E]">{received}/{claimed.length}</b> — QC per roll bisa diisi
+            <p className="text-fs-12 text-kn-text-2" data-testid="return-spk-gate">
+              {qc2 ? "Roll tiba di Rancamalang" : "Roll diterima gudang"}: <b className="tabular-nums text-kn-text">{received}/{claimed.length}</b> — QC per roll bisa diisi
               begitu roll itu {qc2 ? "tiba" : "discan terima"}; SPK ditutup sesudah semua roll diperiksa.
             </p>
           )}
@@ -123,13 +123,13 @@ export default function ReturnSpkPanel({ ret, currentUser, onOpenDocument, onCha
                 <tbody>
                   {rows.map((r) => (
                     <tr key={r.key}>
-                      <td className="font-mono text-[11.5px] font-semibold">{r.roll}</td>
+                      <td className="font-mono text-fs-12 font-semibold">{r.roll}</td>
                       <td className="text-right tabular-nums">{r.claim != null ? `${formatQty(r.claim)} ${r.unit || ""}` : "—"}</td>
                       <td className="text-right tabular-nums">{r.actual != null ? `${formatQty(r.actual)} ${r.unit || ""}` : "—"}</td>
                       <td className="text-right tabular-nums">{r.points != null ? formatQty(r.points) : "—"}</td>
-                      <td className="font-semibold">{r.grade || <span className="font-normal text-[#9A9BA3]">belum</span>}</td>
+                      <td className="font-semibold">{r.grade || <span className="font-normal text-kn-text-2">belum</span>}</td>
                       <td>{r.condition ? COND[r.condition] || r.condition : "—"}</td>
-                      <td className="text-[11px] text-[#6B6B73]">{r.by || "—"}</td>
+                      <td className="text-fs-12 text-kn-text-2">{r.by || "—"}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -138,7 +138,7 @@ export default function ReturnSpkPanel({ ret, currentUser, onOpenDocument, onCha
           )}
         </div>
       )}
-      {err && <p className="mt-2 text-[11.5px] font-semibold text-[#A8221A]" data-testid="return-spk-error">{err}</p>}
+      {err && <p className="mt-2 text-fs-12 font-semibold text-kn-danger-text" data-testid="return-spk-error">{err}</p>}
     </Panel>
   );
 }

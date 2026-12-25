@@ -9,6 +9,8 @@
  * CR-T4 — bagian lipat "Aturan denda khusus rencana ini": tarif (% per bulan), dasar hitung, batas atas (% dari dasar),
  * hari tenggang. Kosong = mengikuti aturan pelanggan atau PT; terisi = paling khusus (dibaca mesin denda terakhir).
  */
+import Button, { IconButton } from "../../../components/Button";
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import KNDatePicker from "@/components/KNDatePicker";
 import MoneyInput from "../../../components/MoneyInput";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -155,63 +157,31 @@ export default function PaymentPlanBuilder({
         </div>
       )}
 
-      <div className="overflow-x-auto">
-        <table className="w-full text-fs-12" data-testid="ppb-table">
-          <thead>
-            <tr className="border-b border-kn-divider text-left text-fs-12 text-kn-text-2">
-              <th className="px-1 py-1">#</th><th className="px-1 py-1">Jenis</th>
-              <th className="px-1 py-1">Keterangan</th><th className="px-1 py-1">Aturan</th>
-              <th className="px-1 py-1">Jatuh tempo</th>
-              <th className="px-1 py-1 text-right">Nominal</th><th className="px-1 py-1"></th>
-            </tr>
-          </thead>
-          <tbody>
-            {lines.length === 0 && (
-              <tr><td colSpan={7} className="py-6 text-center text-fs-12 text-kn-text-2"
-                data-testid="ppb-empty">Belum ada baris — pilih titik awal lalu tekan “Bentuk jadwal”.</td></tr>
-            )}
-            {lines.map((l, i) => (
-              <tr key={i} className="border-b border-kn-divider" data-testid={`ppb-row-${i}`}>
-                <td className="px-1 py-1 text-kn-text-2">{i + 1}</td>
-                <td className="px-1 py-1">
-                  <KNSelect value={l.kind} onValueChange={(v) => patch(i, "kind", v)}
-                    className="field !w-[130px]" data-testid={`ppb-kind-${i}`} options={KIND_OPTS} />
-                </td>
-                <td className="px-1 py-1">
-                  <input className="field" value={l.label || ""} data-testid={`ppb-label-${i}`}
-                    onChange={(e) => patch(i, "label", e.target.value)} />
-                </td>
-                <td className="px-1 py-1">
-                  <KNSelect value={l.due_rule || "fixed_date"} onValueChange={(v) => patch(i, "due_rule", v)}
-                    className="field !w-[150px]" data-testid={`ppb-rule-${i}`} options={RULE_OPTS} />
-                </td>
-                <td className="px-1 py-1">
-                  <KNDatePicker className="w-[160px] text-fs-12" clearable={false} value={(l.due_date || "").slice(0, 10)}
-                    data-testid={`ppb-due-${i}`} onChange={(v) => patch(i, "due_date", v)} />
-                </td>
-                <td className="px-1 py-1 text-right">
-                  <MoneyInput testId={`ppb-amount-${i}`} className="field !w-[130px] text-right tabular-nums" value={l.amount} onChange={(v) => patch(i, "amount", v)} />
-                </td>
-                <td className="px-1 py-1">
-                  <div className="flex items-center gap-1">
-                    {!balanced && (
-                      <button type="button" title="Bebankan sisa ke baris ini" data-testid={`ppb-fill-${i}`}
-                        onClick={() => fillRest(i)}
-                        className="rounded border border-kn-divider bg-kn-action-soft px-1 text-fs-12 font-bold text-kn-action">
-                        sisa
-                      </button>
-                    )}
-                    <button type="button" title="Hapus baris" data-testid={`ppb-del-${i}`}
-                      onClick={() => removeLine(i)} className="text-kn-danger-text hover:opacity-70">
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <ResponsiveTable testId="ppb-table" rowKey={(l, i) => i} what="tahap bayar" rows={lines} rowTestId={(l, i) => `ppb-row-${i}`} cardFields={6}
+        empty={<p className="py-6 text-center text-fs-14 text-kn-text-2" data-testid="ppb-empty">Belum ada tahap. Pilih titik awal lalu tekan "Bentuk jadwal".</p>} columns={[
+        { key: "no", header: "No", render: (l, i) => i + 1 },
+        { key: "kind", header: "Jenis", mobileWrap: true, render: (l, i) => (
+          <KNSelect value={l.kind} onValueChange={(v) => patch(i, "kind", v)} className="field sm:!w-[130px]" data-testid={`ppb-kind-${i}`} options={KIND_OPTS} />
+        ) },
+        { key: "label", header: "Keterangan", mobileWrap: true, render: (l, i) => (
+          <input className="field" aria-label="Keterangan" value={l.label || ""} data-testid={`ppb-label-${i}`} onChange={(e) => patch(i, "label", e.target.value)} />
+        ) },
+        { key: "due_rule", header: "Aturan", mobileWrap: true, render: (l, i) => (
+          <KNSelect value={l.due_rule || "fixed_date"} onValueChange={(v) => patch(i, "due_rule", v)} className="field sm:!w-[150px]" data-testid={`ppb-rule-${i}`} options={RULE_OPTS} />
+        ) },
+        { key: "due_date", header: "Jatuh tempo", mobileWrap: true, render: (l, i) => (
+          <KNDatePicker className="sm:w-[160px]" clearable={false} value={(l.due_date || "").slice(0, 10)} data-testid={`ppb-due-${i}`} onChange={(v) => patch(i, "due_date", v)} />
+        ) },
+        { key: "amount", header: "Nominal", align: "right", mobileWrap: true, render: (l, i) => (
+          <MoneyInput testId={`ppb-amount-${i}`} className="field text-right tabular-nums sm:!w-[130px]" value={l.amount} onChange={(v) => patch(i, "amount", v)} />
+        ) },
+        { key: "aksi", header: "Aksi", mobileWrap: true, render: (l, i) => (
+          <span className="flex items-center gap-1">
+            {!balanced && <Button kecil title="Bebankan sisa ke baris ini" testId={`ppb-fill-${i}`} onClick={() => fillRest(i)}>Isi sisa</Button>}
+            <IconButton icon={Trash2} label="Hapus baris" testId={`ppb-del-${i}`} onClick={() => removeLine(i)} />
+          </span>
+        ) },
+      ]} />
 
       <details className="mt-2 rounded-lg border border-kn-divider" open={penOpen || undefined} data-testid="ppb-penalty">
         <summary className="cursor-pointer px-3 py-2 text-fs-13 font-semibold text-kn-text" data-testid="ppb-penalty-toggle">

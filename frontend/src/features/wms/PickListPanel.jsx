@@ -5,11 +5,13 @@
  * [Ambil] mengisi kolom scan dengan roll itu. Surat Pengambilan Barang tetap bisa dicetak dari sini.
  */
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Scissors } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { formatQty } from "../../utils/formatters";
 import DocumentActionsBar from "../documents/DocumentActionsBar";
+import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
 import { useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9 — data seketika
 import { LIVE_TOPICS_WMS } from "./liveWmsTopics";
 import RollDitolak, { TandaDitolak, dariDaftar } from "./RollDitolak";   // G3-C
@@ -42,41 +44,30 @@ export default function PickListPanel({ task, onPick, currentUser }) {
   const rolls = data.rolls || [];
   const cuts = data.pending_cuts || [];
   return (
-    <div className="rounded-lg border border-[#EFF0F2] p-2" data-testid="outbound-pick-list">
-      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[10.5px] font-bold uppercase tracking-wide text-[#6B6B73]">Roll yang harus diambil</span>
+    <section className="grid gap-2" data-testid="outbound-pick-list">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="text-fs-14 font-bold">Roll yang harus diambil</h4>
         {task.order_id && (
           <DocumentActionsBar docType="picking_list" sourceId={task.order_id} number={task.order_number}
                               label="Surat Pengambilan Barang" currentUser={currentUser} compact autoCheckSignature={false} />
         )}
       </div>
       {cuts.length > 0 && (
-        <p className="mb-1 flex items-center gap-1 rounded bg-[#FFF7EC] px-2 py-1 text-[10.5px] text-[#8C4A00]" data-testid="outbound-pick-cuts">
-          <Scissors size={11} /> Potong dulu: {cuts.map((c) => `${c.roll_no} (${formatQty(c.qty)} ${data.unit})`).join(", ")} —
-          di <b>Lokasi Rak › Antrean Potong</b>: potong, cetak label roll anak, lalu scan/ketik label untuk verifikasi (tanpa RFID).
+        <p className="text-fs-14 text-kn-warning-text" data-testid="outbound-pick-cuts">
+          Potong dulu {cuts.map((c) => `${c.roll_no} (${formatQty(c.qty)} ${data.unit})`).join(", ")} di tab Cutting, lalu cek labelnya.
         </p>
       )}
-      <div className="mb-2 empty:hidden"><RollDitolak rolls={dariDaftar(rolls)} orderId={task.order_id} onBerubah={() => load({ quiet: true })} testId="outbound-pick-ditolak" /></div>
-      {rolls.length === 0 ? (
-        <p className="text-[10.5px] text-[#8E8E93]">Belum ada roll teralokasi di gudang ini.</p>
-      ) : (
-        <ul className="divide-y divide-[#F2F3F5]">
-          {rolls.map((r) => (
-            <li key={r.id} className="flex items-center justify-between gap-2 py-1 text-[11px]" data-testid={`outbound-pick-roll-${r.roll_no}`}>
-              <span>
-                <b>{r.roll_no}</b> · LOT {r.lot || "—"} · lokasi {r.bin_code || r.location_code || "—"} · {formatQty(r.length_remaining)} {r.unit || data.unit}{" "}
-                <TandaDitolak ditolak={r.ditolak} testId={`outbound-pick-ditolak-${r.roll_no}`} />
-              </span>
-              {r.ditolak && !r.ditolak.izin && !r.picked ? null : r.picked ? (
-                <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#1B7F4B]"><CheckCircle2 size={11} /> sudah diambil</span>
-              ) : (
-                <button type="button" className="secondary-button !py-0.5 !text-[10.5px]" data-testid={`outbound-pick-take-${r.roll_no}`}
-                        onClick={() => onPick?.(r.roll_no)}>Ambil</button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+      <div className="empty:hidden"><RollDitolak rolls={dariDaftar(rolls)} orderId={task.order_id} onBerubah={() => load({ quiet: true })} testId="outbound-pick-ditolak" /></div>
+      <ResponsiveTable testId="outbound-pick" rows={rolls} rowKey="id" rowTestId={(r) => `outbound-pick-roll-${r.roll_no}`} empty="Belum ada roll yang disisihkan di gudang ini."
+        actions={(r) => (r.ditolak && !r.ditolak.izin && !r.picked ? null
+          : r.picked ? <StatusBadge tone="success" icon="check">Sudah diambil</StatusBadge>
+            : <Button kecil testId={`outbound-pick-take-${r.roll_no}`} onClick={() => onPick?.(r.roll_no)}>Ambil</Button>)}
+        columns={[
+          { key: "roll_no", header: "Roll", mobile: "title", render: (r) => <span className="inline-flex items-center gap-1.5"><b>{r.roll_no}</b><TandaDitolak ditolak={r.ditolak} testId={`outbound-pick-ditolak-${r.roll_no}`} /></span> },
+          { key: "lot", header: "Lot", mobile: "subtitle", render: (r) => r.lot || "Belum diisi" },
+          { key: "rak", header: "Rak", mobile: "badge", render: (r) => r.bin_code || r.location_code || "Belum diisi" },
+          { key: "panjang", header: "Panjang", align: "right", mobile: "amount", render: (r) => `${formatQty(r.length_remaining)} ${r.unit || data.unit || ""}` },
+        ]} />
+    </section>
   );
 }

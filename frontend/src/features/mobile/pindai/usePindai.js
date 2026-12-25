@@ -7,13 +7,14 @@
  *     berhasil: (data, kode) => ({ teks, rinci }), });
  *
  *  · Kode yang masih menunggu di antrean HP dianggap sudah tercatat: dipindai lagi = "sudah dipindai", tidak dikirim dua kali.
+ *    Kecuali yang ditolak karena hitungannya sudah kedaluwarsa (`usang`): pindaian baru menggantikannya.
  *  · `antre` = daftar kode milik layar ini yang belum terkirim (`cocokAntre(butir)` → kode); `belumTerkirim(kode)`.
  *  · `gagal(e, kode)` (boleh kosong) → `{ jenis, teks, rinci }` untuk penolakan yang perlu kalimat sendiri.
  *  · `nama(kode, tambahan)` (boleh kosong) → sebutan di layar bila `kode` yang dikirim bukan nomor yang dikenal petugas.
  *  · Pindai yang datang beruntun dikerjakan berurutan, tidak ada yang hilang.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { offlinePost, pending } from "../../../utils/offlineQueue";
+import { offlinePost, pending, removePending, usang } from "../../../utils/offlineQueue";
 import { apiErrorText } from "../../../utils/apiError";
 import { useAntrean } from "../antrean/DaftarAntrean";
 import { tandaPindai } from "./tanda";
@@ -43,10 +44,12 @@ export default function usePindai({ kirim, berhasil, sudah, cocokAntre, gagal, n
     const sebutan = a.nama?.(kode, tambahan) || kode;
     const lama = await a.sudah?.(kode, tambahan);
     if (lama) { kabar("ganda", lama); return null; }
-    if (kode_(pending()).some((k) => samaKode(k, kode))) { kabar("ganda", `${sebutan} sudah dipindai`, "Masih menunggu dikirim dari HP ini."); return null; }
+    const sama = pending().filter((it) => samaKode(cocokRef.current?.(it), kode));
+    if (sama.some((it) => !usang(it))) { kabar("ganda", `${sebutan} sudah dipindai`, "Masih menunggu dikirim dari HP ini."); return null; }
     try {
       const { url, params, data, label } = a.kirim(kode, tambahan);
       const r = await offlinePost(url, data ?? null, { params, label });
+      sama.forEach((it) => removePending(it.key));
       if (r.queued) { kabar("antre", `${sebutan} tersimpan di HP`, "Dikirim sendiri begitu sinyal kembali."); return { queued: true }; }
       const s = await a.berhasil(r.data, kode, tambahan);
       if (s) kabar(s.jenis || "cocok", s.teks, s.rinci);

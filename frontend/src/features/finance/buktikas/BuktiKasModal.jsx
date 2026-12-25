@@ -12,6 +12,7 @@
  * `cash_voucher_out|in`: naskah, kop, TTD per PT di Desainer PDF), dan **Batalkan bukti** beralasan (`cash_voucher.void`;
  * kasnya bebas untuk bukti baru). Bukti kas tidak menjurnal. Izin dari `currentUser.permissions` (bukan nama peran).
  */
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import { useCallback, useEffect, useState } from "react";
 import { Ban, FilePlus2, FileText } from "lucide-react";
 import DetailModal from "../../../components/DetailModal";
@@ -143,25 +144,17 @@ export function BuktiKasKartu({ doc, currentUser, entities = [], busy = false, b
           <span data-testid={`bukti-kas-mode-${doc.id}`}><span className="text-kn-text-2">Isi </span><b>{modeBukti(doc)}</b></span>
           {doc.dibuat_oleh && <span><span className="text-kn-text-2">Dibuat oleh </span><b>{doc.dibuat_oleh}</b></span>}
         </div>
-        <div className="table-wrap">
-          <table className="data-table" data-testid={`bukti-kas-items-${doc.id}`}>
-            <thead><tr><th>No. transaksi</th><th>Tanggal</th><th>Uraian</th><th>Akun lawan</th><th className="text-right">Nominal</th></tr></thead>
-            <tbody>
-              {(doc.items || []).map((it) => (
-                <tr key={it.cash_id} data-testid={`bukti-kas-item-${it.cash_id}`}>
-                  <td className="whitespace-nowrap font-mono">
-                    {it.number}
-                    {it.kas_batal && <span className="ml-1"><StatusBadge status="void" label="Batal" tone="danger" icon="ban" testId={`bukti-kas-item-batal-${it.cash_id}`} /></span>}
-                  </td>
-                  <td className="whitespace-nowrap">{formatDate(it.txn_date) || "—"}</td>
-                  <td>{it.description || "—"}{it.ref_label ? <span className="block text-fs-12 text-kn-text-2">{it.ref_label}</span> : null}</td>
-                  <td className="whitespace-nowrap">{(it.akun_lawan || []).map((a) => `${a.code}${a.name ? ` ${a.name}` : ""}`).join(", ") || "—"}</td>
-                  <td className="text-right tabular-nums font-semibold">{formatCurrency(it.amount)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ResponsiveTable testId={`bukti-kas-items-${doc.id}`} rowKey="cash_id" what="transaksi" rows={doc.items || []} rowTestId={(it) => `bukti-kas-item-${it.cash_id}`} columns={[
+          { key: "number", header: "No. transaksi", render: (it) => (
+            <>{it.number}{it.kas_batal && <span className="ml-1"><StatusBadge status="void" label="Batal" tone="danger" icon="ban" testId={`bukti-kas-item-batal-${it.cash_id}`} /></span>}</>
+          ) },
+          { key: "txn_date", header: "Tanggal", mobile: "subtitle", render: (it) => formatDate(it.txn_date) || "—" },
+          { key: "description", header: "Uraian", wrap: true, mobileWrap: true, render: (it) => (
+            <>{it.description || "—"}{it.ref_label ? <span className="block text-fs-12 text-kn-text-2">{it.ref_label}</span> : null}</>
+          ) },
+          { key: "akun_lawan", header: "Akun lawan", wrap: true, mobileWrap: true, render: (it) => (it.akun_lawan || []).map((a) => `${a.code}${a.name ? ` ${a.name}` : ""}`).join(", ") || "—" },
+          { key: "amount", header: "Nominal", align: "right", mobile: "amount", render: (it) => formatCurrency(it.amount) },
+        ]} />
         <p className="text-right text-fs-13 font-bold text-kn-text" data-testid={`bukti-kas-total-${doc.id}`}>Total {formatCurrency(doc.total)}</p>
       </div>
     </section>

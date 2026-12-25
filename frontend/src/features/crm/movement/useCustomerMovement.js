@@ -93,5 +93,5 @@ export function useCustomerMovement({ entityId, dateFrom, dateTo, salesId, statu
 
   const stores = usePagedList("/customer-movement/stores", { pageSize: 20, params: storeParams, search });
   const moves = usePagedList("/customer-movement/moves", { pageSize: 20, params: base });
-  return { summary, summaryError, summaryLoading, stores, moves };
+  return { summary, summaryError, summaryLoading, reloadSummary: loadSummary, stores, moves };
 }

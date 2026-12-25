@@ -1,4 +1,5 @@
-import { Plus, Info, Layers } from "lucide-react";
+import { Info } from "lucide-react";
+import Button, { IconButton } from "../../../components/Button";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
 import { blocksOrder, lifecycleLabel } from "../../../utils/lifecycle";
 import { onImageError, productImage } from "../../../utils/productImage";
@@ -29,32 +30,32 @@ export function MobileProductCard({ group, onOpen, specialMap = {}, rndEnforceme
     : formatCurrency(effMin);
 
   return (
-    <article data-testid={`mobile-product-${rep.id}`} className="flex flex-col overflow-hidden rounded-xl border border-[#E5E5EA] bg-white">
+    <article data-testid={`mobile-product-${rep.id}`} className="flex flex-col overflow-hidden rounded-xl border border-kn-divider bg-kn-surface">
       <button data-testid={`mobile-product-image-${rep.id}`} className="relative block w-full text-left" onClick={() => onOpen(group)}>
         <img src={productImage(rep)} onError={onImageError} alt={group.name} className="h-28 w-full object-cover" />
         {/* Audit UI 24 Okt (HP Katalog) — lencana grade hanya bila ada nilainya (dulu kotak hitam kosong bagi sales). */}
         {rep.grade && !String(rep.grade).includes("•") && (
-          <span className="absolute right-1.5 top-1.5 rounded-md bg-black/85 px-1.5 py-0.5 text-[10px] font-bold text-white">{rep.grade}</span>
+          <span className="absolute right-1.5 top-1.5 rounded-md bg-black/85 px-1.5 py-0.5 text-fs-12 font-bold text-white">{rep.grade}</span>
         )}
         {group.isMulti
-          ? <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-0.5 rounded-full bg-[#0058CC] px-1.5 py-0.5 text-[8.5px] font-bold text-white"><Layers size={9} /> {group.variants.length} varian</span>
-          : <span className={`status-pill ${availPill} absolute left-1.5 top-1.5 scale-90`}>{availLabel}</span>}
-        {anySpecial && <span className="absolute left-1.5 bottom-1.5 rounded-full bg-[#6B219A] px-1.5 py-0.5 text-[8.5px] font-bold text-white">Harga khusus</span>}
+          ? <span className="absolute left-1.5 top-1.5 rounded-md bg-kn-action px-1.5 py-0.5 text-fs-12 font-semibold text-white"> {group.variants.length} varian</span>
+          : <span className={`status-pill ${availPill} absolute left-1.5 top-1.5`}>{availLabel}</span>}
+        {anySpecial && <span className="absolute left-1.5 bottom-1.5 rounded-md bg-kn-surface px-1.5 py-0.5 text-fs-12 font-semibold text-kn-special-text">Harga khusus</span>}
         {allBlocked && (
           <span data-testid={`mobile-product-lifecycle-${rep.id}`}
-            className="absolute inset-x-1.5 top-1/2 -translate-y-1/2 rounded-md bg-[#8C4A00]/92 px-1.5 py-1 text-center text-[8.5px] font-bold uppercase text-white">
+            className="absolute inset-x-1.5 top-1/2 -translate-y-1/2 rounded-md bg-kn-warning-soft px-1.5 py-1 text-center text-fs-12 font-semibold text-kn-warning-text">
             {lifecycleLabel(rep)} · belum boleh dijual
           </span>
         )}
       </button>
       <div className="flex flex-1 flex-col p-2.5">
-        <p data-testid={`mobile-product-sku-${rep.id}`} className="truncate text-[10px] font-bold uppercase tracking-wide text-[#0058CC]" title={group.isMulti ? undefined : maskedSkuTitle(rep.sku)}>{group.isMulti ? rep.category : displaySku(rep.sku)}</p>
-        <h3 data-testid={`mobile-product-name-${rep.id}`} className="mt-0.5 line-clamp-2 text-[12.5px] font-semibold leading-tight">{group.name}</h3>
+        <p data-testid={`mobile-product-sku-${rep.id}`} className="truncate text-fs-12 text-kn-text-2" title={group.isMulti ? undefined : maskedSkuTitle(rep.sku)}>{group.isMulti ? rep.category : displaySku(rep.sku)}</p>
+        <h3 data-testid={`mobile-product-name-${rep.id}`} className="mt-0.5 line-clamp-2 text-fs-14 font-semibold leading-tight">{group.name}</h3>
         <p className="mt-1 flex min-w-0 items-center gap-1 text-fs-12 text-kn-text-2">
           {group.isMulti ? <DeretWarna barang={group.variants} maks={5} testId={`mobile-product-warna-${rep.id}`} />
             : <><TitikWarna barang={rep} testId={`mobile-product-warna-${rep.id}`} /><span className="truncate">{rep.color}</span></>}
         </p>
-        <p data-testid={`mobile-product-price-${rep.id}`} className="mt-1.5 text-[14px] font-bold tabular-nums text-[#1C1C1E]">{kosong ? <span className="text-fs-12 text-kn-warning-text">{kosong}</span> : <>{priceText}<span className="text-[9.5px] font-medium text-[#8E8E93]">/{rep.base_unit || "meter"}</span></>}</p>
+        <p data-testid={`mobile-product-price-${rep.id}`} className="mt-1.5 text-fs-16 font-bold tabular-nums">{kosong ? <span className="text-fs-12 text-kn-warning-text">{kosong}</span> : <>{priceText}<span className="text-fs-12 font-normal text-kn-text-2">/{rep.base_unit || "meter"}</span></>}</p>
         {/* UAT 24 Okt (P8) + FIX-2 — dua angka (roll lalu panjang), ketuk → rincian. Dulu tiga baris 10 px. */}
         <StockFigures size="lg" className="mt-1" testId={`mobile-product-stock-figures-${rep.id}`} unit={fig.unit}
           local={fig.local} global={fig.global} localLabel={fig.localLabel} globalLabel="Total grup (semua PT)"
@@ -62,20 +63,20 @@ export function MobileProductCard({ group, onOpen, specialMap = {}, rndEnforceme
           productLabels={Object.fromEntries(group.variants.map((v) => [v.id, variantLabel(v)]))} />
         {datangBebas > 0 && <p data-testid={`mobile-product-incoming-restock-${rep.id}`} className="mt-1 text-fs-12 text-kn-action">Akan datang, masih bebas: {formatQty(datangBebas)} {rep.base_unit || "meter"}</p>}
         {makloonQty > 0 && (
-          <p data-testid={`mobile-product-makloon-reserved-${rep.id}`} className="text-[10px] font-semibold text-[#9A5B00]">
+          <p data-testid={`mobile-product-makloon-reserved-${rep.id}`} className="text-fs-12 text-kn-warning-text">
             Dicadangkan makloon: {formatQty(makloonQty)}
           </p>
         )}
         <div className="mt-2 flex gap-1.5">
           {/* FASE F — jangan jadi jalan buntu: kartu terkunci tetap bisa diklik agar
               MobileQuickView menampilkan alasan + langkah (Spesifikasi → Sample → Rilis). */}
-          <button data-testid={`mobile-add-${rep.id}`} className={`flex-1 justify-center py-2 text-[12px] ${allBlocked ? "secondary-button" : "primary-button"}`}
+          <Button testId={`mobile-add-${rep.id}`} className="min-w-0 flex-1" jenis={allBlocked ? "biasa" : "utama"}
             data-orderable={allBlocked ? "false" : "true"}
             aria-disabled={allBlocked ? "true" : undefined}
             disabled={!allBlocked && availState === "habis" && !datangBebas} onClick={() => onOpen(group)}>
-            <Plus size={13} /> {allBlocked ? "Belum boleh dijual" : availState === "habis" ? (datangBebas ? "Pesan" : "Habis") : (group.isMulti ? "Pilih" : "Tambah")}
-          </button>
-          <button data-testid={`mobile-detail-${rep.id}`} className="secondary-button px-2.5 py-2" onClick={() => onOpen(group)} aria-label="Detail"><Info size={14} /></button>
+            {allBlocked ? "Belum boleh dijual" : availState === "habis" ? (datangBebas ? "Pesan" : "Habis") : (group.isMulti ? "Pilih" : "Tambah")}
+          </Button>
+          <IconButton icon={Info} label="Rincian" testId={`mobile-detail-${rep.id}`} onClick={() => onOpen(group)} />
         </div>
       </div>
     </article>

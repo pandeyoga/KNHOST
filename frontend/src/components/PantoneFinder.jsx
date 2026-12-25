@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Palette, Search, X, Plus, Check, Crosshair, ChevronDown } from "lucide-react";
 import axios, { API } from "../services/apiClient";
-import { ColorChip } from "./ColorChip";   // dipisah supaya layar lain tidak ikut memuat pencari Pantone
+import TitikWarna from "./TitikWarna";
 import KNSelect from "./KNSelect";
 import { overlayDismiss } from "@/utils/overlayDismiss";
 import { useEscapeClose } from "@/utils/escapeLayers";
@@ -26,8 +26,6 @@ const SYSTEMS = [
   { value: "C", label: "Coated (C)" },
   { value: "U", label: "Uncoated (U)" },
 ];
-
-export { ColorChip };
 
 export default function PantoneFinder({
   value = "", valueName = "", valueHex = "", onSelect,
@@ -43,7 +41,7 @@ export default function PantoneFinder({
           onClick={() => setOpen(true)}
           className="secondary-button"
         >
-          {value ? <><ColorChip hex={valueHex} size={13} /> {value}</> : <><Plus size={13} /> {label}</>}
+          {value ? <><TitikWarna hex={valueHex} nama={value} ukuran={13} /> {value}</> : <><Plus size={13} /> {label}</>}
         </button>
       ) : (
         <button
@@ -53,7 +51,7 @@ export default function PantoneFinder({
         >
           {value ? (
             <>
-              <ColorChip hex={valueHex} size={18} />
+              <TitikWarna hex={valueHex} nama={value} ukuran={18} />
               <span className="min-w-0 flex-1 truncate">
                 <span className="font-semibold text-[#1C1C1E]">{value}</span>
                 {valueName ? <span className="text-[#6B6B73]"> · {valueName}</span> : null}

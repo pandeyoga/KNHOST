@@ -24,16 +24,16 @@ export const PRINTER_STATE = {
 };
 
 export const EVIDENCE_SOURCE = {
-  printer_readback: "Baca balik EPC oleh printer", printer_status: "Status printer", connector: "Connector",
-  connector_recovery: "Pemulihan connector (sesudah mati/crash)", operator_manual: "Ditandai tercetak manual",
-  legacy_job_ack: "Konfirmasi job (kontrak lama)",
+  printer_readback: "Dibaca ulang printer", printer_status: "Status printer", connector: "PC printer",
+  connector_recovery: "Dipulihkan PC printer sesudah mati", operator_manual: "Ditandai tercetak manual",
+  legacy_job_ack: "Konfirmasi cetakan (cara lama)",
 };
 
 export const KIND_LABEL = { rfid_tag: "Tag RFID", qr_label: "Label QR", text_reprint: "Cetak ulang teks" };
 
 // PRN-ERP B1 — jenis label yang boleh diklaim printer (bawaan server: hanya tag RFID 70 × 22).
 export const PRINTER_CAPABILITIES = [
-  { value: "rfid", label: "Tag RFID 70 × 22 mm (tulis chip)", hint: "Gulungan label berinlay RFID 70 × 22." },
+  { value: "rfid", label: "Tag RFID 70 × 22 mm (tulis chip)", hint: "Gulungan label RFID 70 × 22." },
   { value: "qr", label: "Label QR 58 × 40 mm (tanpa chip)",
     hint: "Butuh gulungan 58 × 40 TANPA inlay. Jangan dicentang bila printer memakai gulungan RFID 70 × 22 — label QR akan meluber ke beberapa label dan kalibrasi kacau." },
 ];
@@ -55,26 +55,26 @@ export { queuedLabelText } from "../../utils/labelQueue";   // PRN-ERP M14
 /** Bukti baca PERANGKAT untuk label tindak lanjut (PRN-ERP P7/K-E) → kalimat untuk layar Tinjau. */
 export function deviceReadText(row) {
   const r = row?.device_read;
-  if (r) return `EPC sudah terbaca perangkat (${r.source === "rfid_read" ? r.device || "reader" : "sesi C5"}) — bukti tersedia.`;
-  return "EPC belum terbaca perangkat. Pindai labelnya dulu lewat C5 \"Verifikasi cetak\" (label ini ikut sebagai \"periksa\"); EPC yang diketik/ditempel tidak dihitung.";
+  if (r) return `Tag sudah terbaca perangkat (${r.source === "rfid_read" ? r.device || "pembaca" : "C5"}), jadi buktinya ada.`;
+  return "Tag belum terbaca perangkat. Pindai labelnya dulu di C5, menu Verifikasi cetak. Kode yang diketik/ditempel tidak dihitung.";
 }
 
 export const FOLLOW_UP_REASON = {
-  unknown: "Hasil tidak pasti", conflict: "Hasil bertentangan", failed: "Gagal — perlu tindak lanjut",
-  stale_started: "Klaim printer habis saat mencetak",
+  unknown: "Hasil tidak pasti", conflict: "Hasil bertentangan", failed: "Gagal dicetak",
+  stale_started: "Printer berhenti saat mencetak",
 };
 
 export const RESOLVE_ACTIONS = {
-  confirm_success: "Tercetak & chip terbaca (sukses)",
-  confirm_failed: "Gagal — label dimusnahkan",
-  reprint: "Cetak ulang dengan EPC baru",
+  confirm_success: "Tercetak dan chip terbaca",
+  confirm_failed: "Gagal, label dimusnahkan",
+  reprint: "Cetak ulang dengan kode tag baru",
   close: "Tutup tanpa cetak ulang",
 };
 
 export const EVIDENCE_TYPES = [
-  { value: "c72_scan", label: "Pindai C72 / reader (EPC terbaca)" },
-  { value: "visual_check", label: "Cek visual label" },
-  { value: "printer_log", label: "Log / layar printer" },
+  { value: "c72_scan", label: "Tag terbaca alat genggam atau gerbang" },
+  { value: "visual_check", label: "Label dilihat langsung" },
+  { value: "printer_log", label: "Catatan atau layar printer" },
   { value: "other", label: "Lainnya" },
 ];
 
@@ -84,7 +84,7 @@ export const REPLACE_REASONS = [
   { value: "wrong_roll", label: "Tertempel di roll yang salah" },
   { value: "print_issue", label: "Masalah hasil cetak" },
   // KODE Task 8 (R-T8a) — label RFID tertempel mencetak kode produk lama: ganti tag (EPC baru), label lama dicabut
-  { value: "kode_berubah", label: "Kode produk diganti (format baru) — label lama dicabut" },
+  { value: "kode_berubah", label: "Kode produk diganti, label lama dicabut" },
   { value: "other", label: "Lainnya" },
 ];
 
@@ -116,7 +116,7 @@ export function jobProgress(job) {
   if (c.started) parts.push(`${c.started} sedang dicetak`);
   if (c.pending) parts.push(`${c.pending} menunggu`);
   if (c.cancelled) parts.push(`${c.cancelled} dibatalkan`);
-  return parts.join(" · ");
+  return parts.join(", ");
 }
 
 /** Paket A (20 Des) — progres job untuk panel progres: tercetak x/N, gagal, perlu tindak lanjut, persen selesai.
@@ -131,34 +131,34 @@ export function progressOf(job) {
   const follow = c.follow_up ?? job?.review_open ?? 0;
   const pct = total ? Math.min(100, Math.round(((done + failed + unknown) / total) * 100)) : 0;
   return { total, done, failed, unknown, follow, pct,
-    text: `${done} / ${total} tercetak · ${failed} gagal · ${follow} perlu tindak lanjut` };
+    text: [`${done} dari ${total} tercetak`, failed && `${failed} gagal`, follow && `${follow} perlu ditindaklanjuti`].filter(Boolean).join(", ") };
 }
 
 /** Kesiapan printer gudang (server `printer_readiness.state`) → [warna, label]. */
 export const PRINTER_READINESS = {
   ready: ["green", "Printer siap"], not_ready: ["orange", "Printer belum siap"],
-  offline: ["red", "Connector tidak aktif"], no_printer: ["red", "Tidak ada printer"],
+  offline: ["red", "PC printer terputus"], no_printer: ["red", "Tidak ada printer"],
 };
 
 /** Posisi antrean job yang masih antre (server `ahead_jobs` / `ahead_labels`). */
 export function queueText(job) {
   if (job?.ahead_jobs === undefined) return "";
-  return job.ahead_jobs > 0 ? `${job.ahead_jobs} job di depan · ${job.ahead_labels} label lagi sebelum job ini`
-    : "Job berikutnya yang diambil printer";
+  return job.ahead_jobs > 0 ? `${job.ahead_jobs} cetakan di depan, ${job.ahead_labels} label lagi sebelum giliran ini`
+    : "Giliran berikutnya";
 }
 
 /** Langkah sesudah cetak: tempel urut, lalu cek di C5 (judul tugas C5 = nomor job + asal dokumen). */
 export function c5StepText(job) {
   const v = job?.verify_open;
-  const name = `${job?.job_number || ""}${job?.source_label ? ` · ${job.source_label}` : ""}`;
-  return `Tempel label sesuai urutan (#1, #2, …), lalu C5 › Cek label cetak › "${name}".`
-    + (v ? ` Progres C5: ${v.read} / ${v.expected} terbaca.` : "");
+  const name = `${job?.job_number || ""}${job?.source_label ? `, ${job.source_label}` : ""}`;
+  return `Tempel label sesuai urutan (#1, #2, …), lalu di C5 buka Cek label cetak dan pilih "${name}".`
+    + (v ? ` Sudah terbaca ${v.read} dari ${v.expected}.` : "");
 }
 
 // KODE Task 8 (R-T8a) — `retag`: label RFID berkode lama → ganti tag (EPC baru ditulis ke chip, tag lama dipensiunkan),
 // bukan label teks di stok berchip (chip label baru tak tertulis = bacaan nyasar).
-export const PRINT_ACTION = { new_epc: "EPC baru", write_epc: "EPC yang ada ditulis",
-  retag: "Ganti tag (EPC baru)" };
+export const PRINT_ACTION = { new_epc: "Kode tag baru", write_epc: "Kode tag yang ada",
+  retag: "Ganti tag" };
 
 export function ageText(iso, now = Date.now()) {
   if (!iso) return "belum pernah";
@@ -171,7 +171,7 @@ export function ageText(iso, now = Date.now()) {
 
 /** Kesehatan printer: connector hidup (heartbeat ≤ 5 mnt) BUKAN berarti printer siap. */
 export function printerHealth(p) {
-  const conn = p?.online ? ["green", "Connector aktif"] : ["red", "Connector tidak aktif"];
+  const conn = p?.online ? ["green", "PC printer tersambung"] : ["red", "PC printer terputus"];
   const st = PRINTER_STATE[p?.printer_state] || PRINTER_STATE.unknown;
   return { connector: conn, printer: p?.printer_state ? st : ["gray", "Belum ada laporan printer"] };
 }
@@ -181,7 +181,7 @@ export function epcTail(epc) {
 }
 
 export const JOB_CSV_COLUMNS = [
-  { key: "job_number", header: "No. Job" },
+  { key: "job_number", header: "Nomor cetakan" },
   { header: "Jenis", get: (j) => KIND_LABEL[j.kind] || j.kind || "" },
   { key: "warehouse_name", header: "Gudang" },
   { header: "Status", get: (j) => (JOB_STATUS[j.status] || [null, j.status])[1] },
@@ -191,16 +191,16 @@ export const JOB_CSV_COLUMNS = [
   { header: "Tidak pasti", get: (j) => j.counts?.unknown ?? "", type: "int" },
   { header: "Dibatalkan", get: (j) => j.counts?.cancelled ?? "", type: "int" },
   { header: "Printer", get: (j) => j.lease?.device_name || j.printed_by_device || "" },
-  { key: "print_attempts", header: "Klaim printer", type: "int" },
+  { key: "print_attempts", header: "Diambil printer (kali)", type: "int" },
   { key: "created_by", header: "Dibuat oleh" },
   { key: "created_at", header: "Dibuat", type: "datetime" },
 ];
 
 export const FOLLOW_UP_CSV_COLUMNS = [
-  { key: "job_number", header: "No. Job" },
+  { key: "job_number", header: "Nomor cetakan" },
   { key: "roll_no", header: "Roll" },
   { key: "sku", header: "SKU" },
-  { key: "epc", header: "EPC" },
+  { key: "epc", header: "Kode tag" },
   { header: "Alasan", get: (r) => FOLLOW_UP_REASON[r.reason] || r.reason },
   { header: "Cetak", get: (r) => RESULT_TEXT[r.print_status] || "" },
   { header: "Chip", get: (r) => RESULT_TEXT[r.encode_status] || "" },
