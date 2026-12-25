@@ -651,33 +651,41 @@ async def reject_transfer(transfer_id: str, payload: TransferReject, request: Re
     transfer, _ctx = await _guard_transfer(request, transfer_id, side="source")  # FASE E-0 (L13)
     if transfer["status"] != "waiting_approval":
         raise HTTPException(status_code=400, detail=f"Transfer tidak bisa direject (status: {transfer['status']})")
-    from services import atomic_claim as _saga
-    await _saga.claim("warehouse_transfers", transfer_id, "transfer_reject",
-                      precondition={"status": "waiting_approval"}, actor=actor["name"])
-    
-    # Sub-fase 1.5 — inter-company: lepas reservasi roll di entitas sumber.
-    if transfer.get("transfer_kind") == "inter_entity":
-        await release_transfer_rolls(transfer_id)
-    else:
-        # Intra-entity: lepas roll yang direservasi saat create → available lagi di gudang asal.
-        await release_wh_transfer_rolls(transfer_id)
+    # Roll yang direservasi saat dibuat lepas lagi di gudang (antar-PT: di PT) asalnya.
+    return await _kunci_pindahan(transfer_id, "transfer_reject", {"status": "waiting_approval"}, actor, roll="lepas", set_akhir={
+        "status": "rejected", "rejected_by": payload.rejected_by, "rejected_at": now_iso(), "rejected_reason": payload.reason},
+        jejak=("transfer_rejected", {"rejected_by": payload.rejected_by, "reason": payload.reason}))
 
+
+async def _kunci_pindahan(transfer_id: str, aksi: str, syarat: Dict[str, Any], actor: Dict[str, Any], *, roll: str,
+                          set_akhir: Dict[str, Any], jejak: tuple) -> Dict[str, Any]:
+    """G7-T2 — tolak, batal, dan maju status transfer: isian dan tulisan akhirnya tersimpan di kuncinya, jadi server yang mati di
+    tengah diteruskan. `roll` = apa yang terjadi pada rollnya: "lepas", "kirim", atau "" (tidak berubah)."""
+    from services import atomic_claim as _saga
+    from services import niat as _niat
+    kunci = await _saga.claim("warehouse_transfers", transfer_id, aksi, precondition=syarat, actor=actor["name"], niat={
+        "roll": roll, "set_akhir": set_akhir, "jejak": list(jejak), "pelaku": {k: actor.get(k) for k in ("id", "name", "role")}})
+    return await _niat.jalankan("warehouse_transfers", kunci, _tuntaskan_pindahan)
+
+
+async def lanjutkan_pindahan(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    from services import niat as _niat
+    return await _niat.teruskan("warehouse_transfers", doc, doc["saga_lock"]["action"], _tuntaskan_pindahan)
+
+
+async def _tuntaskan_pindahan(transfer: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
+    from services import atomic_claim as _saga
+    transfer_id, lanjut = transfer["id"], bool(transfer["saga_lock"].get("sejak"))
+    antar_pt = transfer.get("transfer_kind") == "inter_entity"
+    if n["roll"] == "lepas":   # roll yang tertahan (reserved ATAU in_transit_transfer) → available di gudang asal
+        await (release_transfer_rolls if antar_pt else release_wh_transfer_rolls)(transfer_id, lanjut=lanjut)
+    elif n["roll"] == "kirim":   # reserved → in_transit_transfer (keluar dari gudang sumber; komitmen SO tetap)
+        await dispatch_wh_transfer_rolls(transfer_id, source_document=f"transfer_{transfer['code']}", lanjut=lanjut)
     updated = await db.warehouse_transfers.find_one_and_update(
-        {"id": transfer_id},
-        _saga.finish_set({
-                "status": "rejected",
-                "rejected_by": payload.rejected_by,
-                "rejected_at": now_iso(),
-                "rejected_reason": payload.reason,
-                "updated_at": now_iso()
-        }),
-        projection={"_id": 0},
-        return_document=ReturnDocument.AFTER
-    )
-    
-    await audit(actor["name"], "transfer_rejected", "transfer", transfer_id, {"rejected_by": payload.rejected_by, "reason": payload.reason})
-    await pindahan_berubah(updated)   # G5-B — rollnya bebas lagi di gudang asal
-    
+        {"id": transfer_id}, _saga.finish_set({**n["set_akhir"], "updated_at": now_iso()}),
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    await audit(n["pelaku"]["name"], n["jejak"][0], "transfer", transfer_id, n["jejak"][1])
+    await pindahan_berubah(updated)   # G5-B — rollnya bebas lagi di gudang asal, atau sedang di jalan
     return safe_doc(updated)
 
 
@@ -728,38 +736,12 @@ async def update_transfer_status(transfer_id: str, payload: TransferStatusUpdate
     from services import registration_freeze as _rfz   # PREP-B K-OPN-03 — area beku pendaftaran awal
     await _rfz.assert_transfer_movable(transfer, "in" if new_status == "completed" else "out")
     # T-01 Opsi B (INV-ATOMIC-01) — klaim sebelum roll dipindah (dispatch/receive).
-    from services import atomic_claim as _saga
-    await _saga.claim("warehouse_transfers", transfer_id, f"transfer_status:{new_status}",
-                      precondition={"status": current_status}, actor=actor["name"])
-    
     # Roll-as-SSOT (KN_15 §9 / KN_16 §7) — transfer antar-gudang memindahkan ROLL,
     # BUKAN $inc balance. Balance selalu di-rebuild dari rolls oleh roll_service.
-    if transfer.get("transfer_kind") != "inter_entity":
-        if new_status == "dispatched":
-            # reserved → in_transit_transfer (keluar dari gudang sumber; komitmen SO tetap)
-            await dispatch_wh_transfer_rolls(transfer_id, source_document=f"transfer_{transfer['code']}")
-    
-    # Update transfer status
-    updated = await db.warehouse_transfers.find_one_and_update(
-        {"id": transfer_id},
-        _saga.finish_set({
-                "status": new_status,
-                "updated_at": now_iso()
-        }),
-        projection={"_id": 0},
-        return_document=ReturnDocument.AFTER
-    )
-    
-    await audit(
-        actor["name"],
-        "transfer_status_changed",
-        "transfer",
-        transfer_id,
-        {"from": current_status, "to": new_status, "updated_by": payload.updated_by}
-    )
-    await pindahan_berubah(updated)   # G5-B
-    
-    return safe_doc(updated)
+    return await _kunci_pindahan(
+        transfer_id, f"transfer_status:{new_status}", {"status": current_status}, actor, set_akhir={"status": new_status},
+        roll="kirim" if new_status == "dispatched" and transfer.get("transfer_kind") != "inter_entity" else "",
+        jejak=("transfer_status_changed", {"from": current_status, "to": new_status, "updated_by": payload.updated_by}))
 
 
 @router.delete("/transfers/{transfer_id}")
@@ -807,31 +789,6 @@ async def cancel_transfer(transfer_id: str, request: Request,
         return safe_doc(updated)
     # INV-ATOMIC-01 — klaim transfer (status masih hidup) SEBELUM roll dilepas: dua pembatalan
     # bersamaan / bersaing dengan approve tidak boleh melepas roll dua kali.
-    from services import atomic_claim as _saga
-    await _saga.claim("warehouse_transfers", transfer_id, "transfer_cancel",
-                      precondition={"status": {"$nin": ["completed", "rejected", "cancelled"]}}, actor=actor["name"])
-
-    # Lepas roll yang tertahan (reserved ATAU in_transit_transfer) → available di gudang asal.
-    if transfer.get("transfer_kind") == "inter_entity":
-        await release_transfer_rolls(transfer_id)
-    else:
-        await release_wh_transfer_rolls(transfer_id)
-
-    updated = await db.warehouse_transfers.find_one_and_update(
-        {"id": transfer_id},
-        _saga.finish_set({
-            "status": "cancelled",
-            "cancelled_by": actor["name"],
-            "cancelled_at": now_iso(),
-            "cancelled_reason": (reason or "").strip(),
-            "updated_at": now_iso()
-        }),
-        projection={"_id": 0},
-        return_document=ReturnDocument.AFTER
-    )
-    
-    await audit(actor["name"], "transfer_cancelled", "transfer", transfer_id,
-                {"reason": (reason or "").strip()})
-    await pindahan_berubah(updated)   # G5-B — rollnya bebas lagi di gudang asal
-    
-    return safe_doc(updated)
+    return await _kunci_pindahan(transfer_id, "transfer_cancel", {"status": transfer["status"]}, actor, roll="lepas", set_akhir={
+        "status": "cancelled", "cancelled_by": actor["name"], "cancelled_at": now_iso(), "cancelled_reason": (reason or "").strip()},
+        jejak=("transfer_cancelled", {"reason": (reason or "").strip()}))

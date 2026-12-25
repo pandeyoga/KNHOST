@@ -362,23 +362,31 @@ async def publish(order_id: str, scope_ids: List[str], actor_name: str, split_un
     from services import registration_freeze as _rfz   # PREP-B K-OPN-03 — area beku pendaftaran awal (integrasi)
     await _rfz.assert_order_movable({**order, "items": ok}, "menerbitkan draf perintah putaway")
     from services import atomic_claim as _saga
-    await _saga.claim("putaway_orders", order_id, "putaway_publish",
-                      precondition={"status": "draft", "draft_rev": order.get("draft_rev", 0)}, actor=actor_name)
-    claimed = False
+    from services import niat as _niat
+    kunci = await _saga.claim("putaway_orders", order_id, "putaway_publish",
+                              precondition={"status": "draft", "draft_rev": order.get("draft_rev", 0)}, actor=actor_name,
+                              niat={"siap": ok, "belum": rest, "oleh": actor_name})
+    await _niat.jalankan("putaway_orders", kunci, _terbitkan)
+    return await pa._get(order_id, scope_ids)
+
+
+async def lanjutkan_terbit(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Any:
+    from services import niat as _niat
+    return await _niat.teruskan("putaway_orders", doc, "putaway_publish", _terbitkan)
+
+
+async def _terbitkan(order: Dict[str, Any], n: Dict[str, Any]) -> None:
+    """G7-T2 — langkah terbit di bawah kunci PA-nya: roll dipegang, saldonya, draf sisa, lalu statusnya. Tiap langkah aman diulang."""
+    from services import atomic_claim as _saga
+    from services import niat as _niat
+    order_id, ok, rest, actor_name = order["id"], n["siap"], n["belum"], n["oleh"]
     try:
         await pa.claim_rolls(ok, order_id, order["pa_number"], order["from_warehouse_id"])
-        claimed = True
-        now = now_iso()
-        await _pst.finish_claimed(order_id, "draft", "publish", _saga.finish_set({
-            "status": "open", "items": ok, **pa.qty_summary(ok), "published_at": now, "published_by": actor_name,
-            "updated_at": now}), actor_name)
-    except BaseException:
-        if claimed:
-            await pa._release_claims([i["roll_id"] for i in ok], order_id)
-        await _saga.release("putaway_orders", order_id)
-        raise
-    await pa.after_claim(ok, {**order, "id": order_id})
+    except HTTPException as exc:   # ada roll yang diambil proses lain: semuanya sudah dilepas lagi, drafnya utuh
+        raise _niat.belum_berubah(exc)
+    await pa.after_claim(ok, order)
     if rest:
+        wh_to = await db.warehouses.find_one({"id": order["to_warehouse_id"]}, {"_id": 0}) or {}
         src = await db.warehouses.find_one({"id": order["from_warehouse_id"]}, {"_id": 0}) or {}
         items = [{k: v for k, v in i.items() if k != "block_reason"} for i in rest]
         trig = {"type": "split", "id": order_id}
@@ -386,7 +394,10 @@ async def publish(order_id: str, scope_ids: List[str], actor_name: str, split_un
                                  order.get("purpose", "storage"), [i["roll_id"] for i in items]),
                             src, wh_to, order["owner_entity_id"], order.get("purpose", "storage"), items, trig,
                             actor_name, split_from=order_id)
-    return await pa._get(order_id, scope_ids)
+    now = now_iso()
+    await _pst.finish_claimed(order_id, "draft", "publish", _saga.finish_set({
+        "status": "open", "items": ok, **pa.qty_summary(ok), "published_at": now, "published_by": actor_name,
+        "updated_at": now}), actor_name)
 
 
 async def release_inspection_drafts(roll_ids: List[str], why: str, actor_name: str) -> int:

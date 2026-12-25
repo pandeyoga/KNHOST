@@ -63,6 +63,11 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "backorder_fill": "services.backorder_service:lanjutkan_isi",   # G5-B, roll dipegang sebelum pesanannya tersimpan
     "qc_decision": "services.qc_service:lanjutkan_qc",   # KB-12
     "transfer_approve": "routers.transfers:lanjutkan_setujui",   # KB-05
+    **{a: "routers.transfers:lanjutkan_pindahan" for a in ("transfer_reject", "transfer_status", "transfer_cancel")},   # G7-T2
+    **{a: "services.putaway_order_service:lanjutkan"   # G7-T2, perintah putaway: kirim, tiba, pengecualian
+       for a in ("putaway_dispatch", "putaway_confirm_arrival", "putaway_resolve_exception")},
+    **{a: "services.putaway_arrival_service:lanjutkan" for a in ("putaway_arrival_trip", "putaway_close_remaining")},
+    "putaway_publish": "services.putaway_draft_service:lanjutkan_terbit",
     "cycle_count_approve": "routers.cycle_count:lanjutkan_opname",   # G3-A — opname per barang
     "cycle_count_roll_finalize": "routers.cycle_count:lanjutkan_opname",   # G3-A — opname per roll
     "cash_advance_disburse": "services.cash_advance_service:lanjutkan_cair",
