@@ -247,7 +247,7 @@ async def gagal(niat: Dict[str, Any], galat: Any) -> None:
 
 async def _ambil(niat_id: str, paksa: bool = False) -> Dict[str, Any]:
     basi = [{"gl_status": "failed"},
-            {"gl_status": "pending", "updated_at": {"$lt": batas_basi(PAKSA_MENIT if paksa else BASI_MENIT)}}]
+            {"gl_status": "pending", "updated_at": {"$lt": batas_basi(PAKSA_MENIT) if paksa else batas_basi()}}]
     n = await db[COLL].find_one_and_update({"id": niat_id, "$or": basi}, {
         "$set": {"gl_status": "pending", "updated_at": now_iso()}, "$inc": {"percobaan": 1}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
