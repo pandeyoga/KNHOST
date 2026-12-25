@@ -21,19 +21,26 @@ Aturannya:
   Hak.terapkan(rolls, pesanan)   roll untuk pesanan itu, sesudah bagian pesanan lain dikurangi (`sisakan` = bagian mereka)
   tolak(...) / masih_boleh(...)  periksa roll yang ditunjuk orang sebelum diambil, dan periksa lagi sesudah diambil: dua orang yang
                                  membaca bersamaan tidak bisa berdua mengambil bagian orang ketiga
+  sesudah_fakta(rolls)           rollnya ditahan, rusak, hilang, dikoreksi, atau dikembalikan: tidak ditolak, tetapi janjinya langsung
+                                 pindah dan salesnya dikabari; `terdampak` memberi tahu layarnya lebih dulu
 
 Semua pengambil stok lewat sini: `roll_service` (pesanan baru, isi Pending, koreksi, Keep, tukar roll, antar-PT, pindah gudang),
-`makloon_roll_lock`, sampel, barang keluar manual, penyisihan roll. Angka "Tersedia" (`stock_figures.segments`) memakainya juga.
+`makloon_roll_lock`, sampel, barang keluar manual, penyisihan roll, tahan stok dan WIP per jumlah, bahan makloon, perbaikan. Pintu
+baru yang lupa ditolak `scripts/guardrails/verify_hak_roll.py`. Angka "Tersedia" (`stock_figures.segments`) memakainya juga.
 """
 from __future__ import annotations
 
 import asyncio
+import logging
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from fastapi import HTTPException
 
 from db import db
 
+logger = logging.getLogger(__name__)
 EPS = 0.01
 Dok = Tuple[str, str]   # (sumber, id dokumen)
 _ORDER = {"_id": 0, "allocations": 0, "timeline": 0, "status_history": 0, "tax_snapshot": 0, "pending_approvals": 0}
@@ -279,13 +286,38 @@ async def _masih_datang(janji: List[Dict[str, Any]]) -> Dict[Tuple[Dok, str, str
 
 
 # ── roll yang ditunjuk atau baru saja diambil ───────────────────────────────────────────────────────────────────────
-def galat(nomor: List[str], roll_no: str, bebas: float, unit: str = "") -> HTTPException:
+def galat(nomor: List[str], roll_no: str, bebas: float, unit: str = "", saran: str = "Pilih roll lain.") -> HTTPException:
     sisa = f" Yang masih bebas {bebas:g}{f' {unit}' if unit else ''}." if bebas > EPS else ""
     return HTTPException(status_code=409, detail={
-        "code": "ROLL_DIJANJIKAN", "message": f"Roll {roll_no} sudah dijanjikan ke {' dan '.join(nomor)}.{sisa} Pilih roll lain."})
+        "code": "ROLL_DIJANJIKAN", "message": f"Roll {roll_no} sudah dijanjikan ke {_dan(nomor)}.{sisa} {saran}"})
 
 
-async def tolak(ambil: Dict[str, float], order_id: str = "") -> Dict[str, float]:
+async def tandai(rolls: Iterable[Dict[str, Any]]) -> None:
+    """Isi `dijanjikan_ke` (nomor pesanan) pada roll yang sebagian atau seluruhnya sudah dijanjikan; untuk daftar pilihan roll."""
+    rolls = [r for r in rolls if r and _bebas(r) > EPS]
+    for pid, pt in dict.fromkeys((r.get("product_id") or "", r.get("owner_entity_id") or "") for r in rolls):
+        hak = await hitung([pid], pt)
+        for r in rolls:
+            if hak.lain(r["id"]) > EPS and (r.get("product_id") or "", r.get("owner_entity_id") or "") == (pid, pt):
+                r["dijanjikan_ke"] = hak.nomor(r["id"])
+
+
+def galat_jumlah(hak: Hak, roll_ids: List[str], bebas: float, minta: float, unit: str = "") -> HTTPException:
+    """Diminta per jumlah, dan yang bebas kurang karena selebihnya untuk pesanan yang menunggu."""
+    nomor = list(dict.fromkeys(n for x in roll_ids for n in hak.nomor(x)))
+    sat = f" {unit}" if unit else ""
+    return HTTPException(status_code=409, detail={
+        "code": "ROLL_DIJANJIKAN", "pesanan": nomor, "bebas": round(max(bebas, 0.0), 2),
+        "message": f"Yang bebas {max(bebas, 0.0):g}{sat}, diminta {minta:g}{sat}. Selebihnya sudah tiba untuk {_dan(nomor)}. "
+                   "Kurangi jumlahnya, atau bicarakan dulu dengan sales pesanan itu."})
+
+
+def _dan(nomor: List[str], paling: int = 4) -> str:
+    tampil = nomor[:paling] + ([f"{len(nomor) - paling} pesanan lain"] if len(nomor) > paling else [])
+    return " dan ".join([", ".join(tampil[:-1]), tampil[-1]] if len(tampil) > 1 else tampil)
+
+
+async def tolak(ambil: Dict[str, float], order_id: str = "", **pesan: str) -> Dict[str, float]:
     """409 `ROLL_DIJANJIKAN` bila `ambil` ({roll: panjang; ≤ 0 = seluruh panjang bebasnya}) memakan bagian yang sudah dijanjikan ke
     pesanan selain `order_id`. → {roll yang kedatangannya sedang dijanjikan: panjang yang harus tersisa untuk pemilik janjinya};
     tidak kosong = periksa lagi sesudah diambil (`masih_boleh`)."""
@@ -302,8 +334,79 @@ async def tolak(ambil: Dict[str, float], order_id: str = "") -> Dict[str, float]
             if r["id"] in hak.asal:
                 ada[r["id"]] = sisih
             if sisih > EPS and (ambil[r["id"]] <= 0 or ambil[r["id"]] > boleh + EPS):
-                raise galat(hak.nomor(r["id"], order_id), r.get("roll_no") or r["id"], max(boleh, 0.0), r.get("unit") or "")
+                raise galat(hak.nomor(r["id"], order_id), r.get("roll_no") or r["id"], max(boleh, 0.0), r.get("unit") or "", **pesan)
     return ada
+
+
+# ── keadaan barangnya yang berubah ──────────────────────────────────────────────────────────────────────────────────
+#: Roll yang janjinya dihitung ulang sekaligus di akhir `fakta_sekali` ({(PT, barang)}).
+_fakta: ContextVar[Optional[set]] = ContextVar("fakta_roll", default=None)
+
+
+async def sesudah_fakta(rolls: Iterable[Any]) -> None:
+    """Roll-roll ini (dokumen atau id) baru berubah karena keadaan barangnya: ditahan, rusak, hilang saat dihitung, salah catat,
+    dikembalikan ke pemasok, atau bebas lagi. Fakta barang tidak ditolak walau rollnya sudah dijanjikan; janjinya langsung pindah
+    ke barang yang masih ada dan salesnya dikabari sekali. Tidak pernah menggagalkan aksinya."""
+    rolls = list(rolls)
+    ids = [r for r in rolls if isinstance(r, str) and r]
+    rolls = [r for r in rolls if isinstance(r, dict)]
+    if ids:
+        rolls += [r async for r in db.inventory_rolls.find({"id": {"$in": ids}}, {"_id": 0, "product_id": 1, "owner_entity_id": 1})]
+    kena = {(r.get("owner_entity_id") or "", r["product_id"]) for r in rolls if r.get("product_id")}
+    kumpul = _fakta.get()
+    if kumpul is not None:
+        kumpul |= kena
+        return
+    await _hitung_ulang(kena)
+
+
+async def _hitung_ulang(kena: set) -> None:
+    from services import alokasi_pesanan as ap
+    try:
+        for pt in sorted({p for p, _ in kena}):
+            await ap.barang_berubah(pt, sorted(x for p, x in kena if p == pt))
+    except Exception as exc:  # noqa: BLE001 — aksinya sudah tersimpan; job "Barang Pending Siap" mengulang
+        logger.warning("[hak_roll] janji sesudah barangnya berubah belum dihitung ulang: %s", exc)
+
+
+@asynccontextmanager
+async def fakta_sekali():
+    """Banyak roll berubah dalam satu aksi: janjinya dihitung ulang sekali di akhir, jadi salesnya mendapat satu kabar."""
+    if _fakta.get() is not None:
+        yield
+        return
+    kumpul: set = set()
+    tanda = _fakta.set(kumpul)
+    try:
+        yield
+    finally:
+        _fakta.reset(tanda)
+        if kumpul:
+            await _hitung_ulang(kumpul)
+
+
+async def terdampak(ambil: Dict[str, float]) -> List[Dict[str, Any]]:
+    """Untuk layar, sebelum aksinya: pesanan yang kehilangan barang bila roll-roll ini ({roll: panjang; ≤ 0 = seluruh panjang
+    bebasnya}) ditahan atau dikeluarkan → [{so_id, number, customer_name, product_id, qty, unit}], urut nomor. Roll yang bisa
+    diganti roll lain dari kedatangan yang sama tidak dihitung."""
+    from services import roll_service as rs
+    rolls = {r["id"]: r async for r in db.inventory_rolls.find(
+        {"id": {"$in": [x for x in ambil if x]}, "status": "available"}, {"_id": 0})}
+    out: List[Dict[str, Any]] = []
+    for pid, pt in dict.fromkeys((r["product_id"], r.get("owner_entity_id") or "") for r in rolls.values()):
+        kini = [r for r in await rs.roll_mentah([pid], pt) if _bebas(r) > EPS]
+        dulu = await hitung([pid], pt, kini)
+        if not dulu.bagian:
+            continue
+        nanti = await hitung([pid], pt, [r for r in ({**r, "length_reserved": round(float(r.get("length_reserved") or 0) + (
+            ambil[r["id"]] if ambil[r["id"]] > 0 else _bebas(r)), 4)} if r["id"] in ambil else r for r in kini) if _bebas(r) > EPS])
+        for so, nomor in {b["so_id"]: b["number"] for b in dulu.bagian}.items():
+            hilang = round(sum(dulu.milik(so).values()) - sum(nanti.milik(so).values()), 2)
+            if hilang > EPS:
+                pesanan = await db.sales_orders.find_one({"id": so}, {"_id": 0, "customer_name": 1}) or {}
+                out.append({"so_id": so, "number": nomor, "customer_name": pesanan.get("customer_name") or "", "product_id": pid,
+                            "qty": hilang, "unit": next((r.get("unit") or "" for r in rolls.values() if r["product_id"] == pid), "")})
+    return sorted(out, key=lambda x: x["number"])
 
 
 async def masih_boleh(product_id: str, entity_id: str, ambil: Dict[str, float], order_id: str = "") -> bool:
@@ -319,7 +422,8 @@ async def masih_boleh(product_id: str, entity_id: str, ambil: Dict[str, float], 
         if r.get("status") == "available":    # dipesan per panjang: rollnya masih bebas sebagian
             rolls[r["id"]] = {**r, "length_reserved": round(float(r.get("length_reserved") or 0) - ambil[r["id"]], 4)}
         else:
-            rolls[r["id"]] = {**r, "status": "available", "reserved_ref": None, "length_reserved": 0.0}
+            rolls[r["id"]] = {**r, "status": "available", "reserved_ref": None, "length_reserved": 0.0,
+                              "length_remaining": max(float(r.get("length_remaining") or 0), ambil[r["id"]])}   # habis dipakai = 0
     sebelum = await hitung([product_id], entity_id, list(rolls.values()), ambil, order_id)
     return all(sum(sesudah.milik(so).values()) + 2 * EPS >= sum(sebelum.milik(so).values())
                for so in {b["so_id"] for b in sebelum.bagian} - {order_id})

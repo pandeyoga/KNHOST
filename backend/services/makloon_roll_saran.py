@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from fastapi import HTTPException
 
 from db import db
+from services import hak_roll
 from services import makloon_kirim_toleransi as _tol
 from services import makloon_roll_lock as _mlk
 from services.makloon_issue_rolls import EPS, block_reason
@@ -113,6 +114,7 @@ async def pilah_roll(order: Dict[str, Any], step: Dict[str, Any], warehouse_id: 
     from services.bs_nilai import adalah_bs
     from services.handheld_tasks import epc_map
     rolls = _urut_preferensi(list(rolls), own_ids)
+    await hak_roll.tandai(rolls)   # G5-B — yang sudah dijanjikan ke pesanan tidak disarankan
     epc = await epc_map([r["id"] for r in rolls])
     base = str(step.get("input_unit") or "")
     layak: List[Dict[str, Any]] = []
