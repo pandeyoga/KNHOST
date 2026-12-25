@@ -3,13 +3,14 @@ preview dan penulisan file (XLSX berpartisi / CSV) yang aman dari formula inject
 import csv
 import io
 import re
+import time
 from datetime import date, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 
 import role_registry as reg
-from core_utils import COST_SAFE_ROLES, now_iso
+from core_utils import COST_SAFE_ROLES, new_id, now_iso
 from db import db
 from dependencies import permission_matrix
 from entity_scope import field_for, resolve_list_scope
@@ -623,6 +624,9 @@ async def fetch(plan: Dict[str, Any], skip: int, limit: int) -> List[Dict[str, A
 # nilai join juga dari snapshot itu — perubahan sumber selama penulisan file (insert/hapus/ubah filter/urutan/
 # nilai) tidak menggeser, menggandakan, atau mencampur versi baris. Waktu snapshot dicatat di sheet Ringkasan.
 SNAP_PREFIX = "export_snap_"
+QUICK_PREFIX = "exq"
+#: Unduhan langsung dibatasi jumlah barisnya dan selesai jauh sebelum ini; lebih tua = prosesnya mati di tengah.
+SNAP_LANGSUNG_DETIK = 3600
 
 
 def _clean_proj(paths: List[str]) -> Dict[str, int]:
@@ -697,11 +701,26 @@ async def _snap_summary(sp, name: str) -> List[Dict[str, Any]]:
 
 
 async def sweep_snapshots() -> None:
-    """Snapshot yatim (proses mati di tengah) dibuang bila job-nya tidak sedang berjalan."""
+    """Snapshot yatim (proses mati di tengah) dibuang bila job-nya tidak sedang berjalan. G5-D — unduhan langsung tidak punya
+    catatan job; salinannya dibuang hanya bila sudah lebih tua dari batas, sehingga dua unduhan yang bersamaan tidak saling
+    membuang."""
+    kini = time.time()
     for n in await db.list_collection_names(filter={"name": {"$regex": f"^{SNAP_PREFIX}"}}):
-        job = await db.export_jobs.find_one({"id": n[len(SNAP_PREFIX):]}, {"_id": 0, "status": 1})
-        if not job or job.get("status") not in ("queued", "running"):
-            await db[n].drop()
+        jid = n[len(SNAP_PREFIX):]
+        if jid.startswith(QUICK_PREFIX):
+            dibuat = jid.rsplit("_", 1)[-1]
+            if dibuat.isdigit() and kini - int(dibuat) < SNAP_LANGSUNG_DETIK:
+                continue
+        else:
+            job = await db.export_jobs.find_one({"id": jid}, {"_id": 0, "status": 1})
+            if job and job.get("status") in ("queued", "running"):
+                continue
+        await db[n].drop()
+
+
+def id_unduhan_langsung() -> str:
+    """Id unduhan langsung = nama salinan sementaranya; waktu mulainya dibaca `sweep_snapshots`."""
+    return f"{new_id(QUICK_PREFIX)}_{int(time.time())}"
 
 
 def csv_cell(v: Any, id_dialect: bool = False) -> Any:
