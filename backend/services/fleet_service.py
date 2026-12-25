@@ -12,7 +12,6 @@ from core_utils import new_id, now_iso, safe_doc
 COLL = "fleet_vehicles"
 VEHICLE_STATUSES = {"available": "Tersedia", "on_trip": "Dalam perjalanan", "maintenance": "Perawatan"}
 VEHICLE_TYPES = {"pickup": "Pick-up", "box": "Truk box", "cde": "CDE", "cdd": "CDD", "van": "Van/Blindvan", "motor": "Motor", "other": "Lainnya"}
-DRIVER_BUSY = ("loaded", "in_transit")
 
 
 def _norm_plate(v: str) -> str:
@@ -88,17 +87,15 @@ async def set_vehicle_status(vehicle_id: str, status: str, note: str, actor_name
     return _enrich(safe_doc(await db[COLL].find_one({"id": vehicle_id}, {"_id": 0})))
 
 
-async def assert_assignable(vehicle_id: str, entity_id: str, perjalanan_id: str = "") -> Dict[str, Any]:
-    """`perjalanan_id` (G4-A) — kiriman lain di perjalanan yang sama memakai kendaraan yang sama."""
+async def assert_assignable(vehicle_id: str, entity_id: str) -> Dict[str, Any]:
+    """Terdaftar, milik PT-nya, dan tidak dirawat. Yang sedang di jalan dinilai `kendaraan_service.boleh_dipakai`."""
     v = await db[COLL].find_one({"id": vehicle_id}, {"_id": 0})
     if not v:
         raise ValueError("Kendaraan tidak ditemukan.")
     if v.get("entity_id") and entity_id and v["entity_id"] != entity_id:
         raise ValueError("Kendaraan milik badan usaha lain.")
     if v.get("status") == "maintenance":
-        raise ValueError(f"Kendaraan {v['plate']} sedang perawatan — pilih kendaraan lain.")
-    if v.get("status") == "on_trip" and not (perjalanan_id and v.get("current_delivery_id") == perjalanan_id):
-        raise ValueError(f"Kendaraan {v['plate']} sedang dalam perjalanan — pilih kendaraan lain.")
+        raise ValueError(f"Kendaraan {v['plate']} sedang perawatan. Pilih kendaraan lain.")
     return v
 
 
@@ -108,19 +105,22 @@ async def mark_on_trip(vehicle_id: str, delivery_id: str) -> None:
             "status": "on_trip", "current_delivery_id": delivery_id, "updated_at": now_iso()}})
 
 
-async def release(vehicle_id: str, delivery_id: str) -> None:
-    if vehicle_id:
-        await db[COLL].update_one({"id": vehicle_id, "current_delivery_id": delivery_id}, {"$set": {
+async def release(delivery_id: str, kecuali: str = "") -> None:
+    """Lepas semua kendaraan yang tertanda dibawa pengiriman atau perjalanan ini, selain `kecuali`. Dicari dari pemakaiannya, bukan
+    dari kendaraan yang tertulis di catatannya: truk yang diganti di tengah jalan tidak tertinggal."""
+    if delivery_id:
+        await db[COLL].update_many({"current_delivery_id": delivery_id, "id": {"$ne": kecuali}}, {"$set": {
             "status": "available", "current_delivery_id": "", "updated_at": now_iso()}})
 
 
-async def driver_status_map(scope: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
-    """driver_user_id → pengiriman aktif yang sedang ia tangani (loaded/in_transit)."""
-    out: Dict[str, Dict[str, Any]] = {}
-    async for d in db.logistics_deliveries.find({**scope, "status": {"$in": list(DRIVER_BUSY)}, "driver_user_id": {"$ne": ""}},
-                                                {"_id": 0, "id": 1, "number": 1, "driver_user_id": 1, "status": 1}):
-        out.setdefault(d["driver_user_id"], d)
-    return out
+async def samakan_jalan(delivery_id: str) -> None:
+    """P1-B — tanda kendaraan mengikuti catatan pengirimannya sesudah kendaraannya diganti. Aman diulang. Dibaca ulang di akhir: bila
+    pengirimannya baru saja sampai, kendaraan barunya ikut dilepas."""
+    for _ in range(2):
+        d = await db.logistics_deliveries.find_one({"id": delivery_id}, {"_id": 0, "status": 1, "vehicle_id": 1}) or {}
+        vid = d.get("vehicle_id") or "" if d.get("status") == "in_transit" else ""
+        await mark_on_trip(vid, delivery_id)
+        await release(delivery_id, kecuali=vid)
 
 
 async def availability(scope: Dict[str, Any], entity_id: Optional[str], saring_aset: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -128,13 +128,16 @@ async def availability(scope: Dict[str, Any], entity_id: Optional[str], saring_a
     from services.logistics_service import list_drivers
     from services import kendaraan_service
     vehicles = await list_vehicles(scope) if saring_aset is None else await kendaraan_service.daftar(scope, saring_aset)
-    busy = await driver_status_map(scope)
+    akun = await list_drivers(entity_id or "")
+    busy = await kendaraan_service.di_jalan("driver_user_id", [u["id"] for u in akun])      # P1-B — PT mana pun, sama dengan yang memutusnya
+    terlihat = set(await db.logistics_deliveries.distinct("id", {"$and": [scope or {}, {"id": {"$in": [b["id"] for b in busy.values()]}}]})) if busy else set()
     drivers = []
-    for u in await list_drivers(entity_id or ""):
+    for u in akun:
         b = busy.get(u["id"])
+        buka = b if b and b["id"] in terlihat else {}
         drivers.append({**u, "status": "on_trip" if b else "available",
-                        "status_label": "Dalam perjalanan" if b else "Tersedia",
-                        "current_delivery_id": (b or {}).get("id", ""), "current_delivery_no": (b or {}).get("number", "")})
+                        "status_label": "Dalam perjalanan" if b else "Tersedia", "jalan_sampai": (b or {}).get("sampai", ""),
+                        "current_delivery_id": buka.get("id", ""), "current_delivery_no": buka.get("number", "")})
     vsum = {s: sum(1 for v in vehicles if v.get("status") == s) for s in VEHICLE_STATUSES}
     dsum = {"available": sum(1 for d in drivers if d["status"] == "available"), "on_trip": sum(1 for d in drivers if d["status"] == "on_trip")}
     return {"vehicles": vehicles, "drivers": drivers, "vehicle_summary": vsum, "driver_summary": dsum,

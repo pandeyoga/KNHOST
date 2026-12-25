@@ -127,8 +127,9 @@ def sebut(p: Dict[str, Any]) -> str:
 
 
 # ── armada & sopir ──────────────────────────────────────────────────────────────────────────────────────────────────
-async def _pengangkut(isi: Dict[str, Any], perjalanan_id: str = "") -> Dict[str, Any]:
-    """Isian kendaraan + sopir, atau ekspedisi + layanan + resi. Sopir dan kendaraan boleh dari PT mana pun."""
+async def _pengangkut(isi: Dict[str, Any], perjalanan_id: str = "", lama: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Isian kendaraan + sopir, atau ekspedisi + layanan + resi. Sopir dan kendaraan boleh dari PT mana pun, dan boleh yang sedang di
+    jalan bila tanggalnya sesudah ia pulang (P1-B). Yang tidak diganti di tanggal yang sama tidak dinilai lagi: berangkatnya yang menunggu."""
     from services import logistics_service as lg
     from services import kendaraan_service
     mode = str(isi.get("mode") or "own_fleet")
@@ -143,12 +144,19 @@ async def _pengangkut(isi: Dict[str, Any], perjalanan_id: str = "") -> Dict[str,
             raise rk.galat("EKSPEDISI_KOSONG", "Pilih ekspedisinya.")
         return {**out, "ekspedisi_id": k["ekspedisi_id"], "courier_name": k["ekspedisi_nama"], "service_level": k["layanan"],
                 "tracking_no": " ".join(str(isi.get("tracking_no") or "").split())[:60]}
+    lama = lama or {}
+    tgl = str(isi.get("tanggal") or lama.get("tanggal") or "")[:10]
+
+    def tetap(kolom: str) -> bool:
+        return bool(lama) and lama.get(kolom) == isi.get(kolom) and lama.get("tanggal") == tgl
     try:
         if isi.get("vehicle_id"):
-            v = await kendaraan_service.boleh_dipakai(str(isi["vehicle_id"]), perjalanan_id)
+            v = await kendaraan_service.boleh_dipakai(str(isi["vehicle_id"]), perjalanan_id, tanggal=kendaraan_service.BEBAS if tetap("vehicle_id") else tgl)
             out.update({"vehicle_id": v["id"], "vehicle_plate": v["plate"]})
         if isi.get("driver_user_id"):
             u = await lg.sopir_sah(str(isi["driver_user_id"]))
+            if not tetap("driver_user_id"):
+                await lg.sopir_kosong(u["id"], "", perjalanan_id, tanggal=tgl)
             out.update({"driver_user_id": u["id"], "driver_name": u.get("name", "")})
     except ValueError as exc:
         raise rk.galat("ARMADA_SALAH", str(exc))
@@ -269,7 +277,7 @@ async def simpan(isi: Dict[str, Any], actor: Dict[str, Any], perjalanan_id: str 
     mau_jemput = [j["return_id"] for j in semula] if isi.get("jemput") is None else list(isi["jemput"])
     ids = {str(m.get("order_id") or "") for m in masukan} | {m["order_id"] for m in (lama or {}).get("muatan") or []}
     ids |= set(await jemput_retur.pesanan_dari(mau_jemput))
-    angkut = await _pengangkut(isi, perjalanan_id)
+    angkut = await _pengangkut(isi, perjalanan_id, lama)
     async with kunci_pesanan(ids - {""}, "menyusun perjalanan"):
         muatan = await _susun_muatan(masukan, perjalanan_id, (lama or {}).get("muatan") or [])
         jemput = await jemput_retur.susun(mau_jemput, perjalanan_id, semula)
@@ -611,7 +619,7 @@ async def berangkat(perjalanan_id: str, actor: Dict[str, Any], *, setuju_kurang:
         try:
             if p["vehicle_id"]:
                 await kendaraan_service.boleh_dipakai(p["vehicle_id"], perjalanan_id)
-            await lg._assert_driver_free(p["driver_user_id"], "", perjalanan_id)
+            await lg.sopir_kosong(p["driver_user_id"], "", perjalanan_id)
         except ValueError as exc:
             raise rk.galat("ARMADA_SALAH", str(exc), 409)
         if p["status"] == "disusun":
@@ -671,5 +679,5 @@ async def selesai_di_jalan(perjalanan_id: str) -> None:
     from services import fleet_service
     p = await ambil(perjalanan_id)
     if p.get("vehicle_id") and not await masih_di_jalan(perjalanan_id):
-        await fleet_service.release(p["vehicle_id"], perjalanan_id)
+        await fleet_service.release(perjalanan_id)
     await segarkan(perjalanan_id)
