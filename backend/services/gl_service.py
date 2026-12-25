@@ -1530,11 +1530,22 @@ async def reverse_entry(entry_id: str, date: str, reason: str,
                              f"Kasus Keuangan atau Kontrabon, bukan pembalikan manual.")
         await _tolak_balik_saldo_awal_rekening(je)
     await enforce_closed_period_guard(je["entity_id"], d, source_type="reversal", can_backdate=False)
+    from services.report_basis import SUMBER_SALDO_AWAL
+    if je.get("source_type") in SUMBER_SALDO_AWAL:   # G7-T3 — saldo awal rekeningnya ikut dikembalikan
+        from services.bank_service import balik_jurnal_saldo_awal
+        return await balik_jurnal_saldo_awal(je, tanggal=d, alasan=reason, actor=actor)
+    return await balik_manual(je, d, reason, actor)
+
+
+async def balik_manual(je: Dict[str, Any], d: str, reason: str, actor: Dict[str, Any], *,
+                       ulang: bool = False) -> Optional[Dict[str, Any]]:
+    """Tulisan `reverse_entry` sesudah semua pemeriksaannya. `ulang` = meneruskan pembalikan yang terputus: pembalik yang
+    sudah terbit dikembalikan, bukan ditolak."""
     return await _reverse_once(
-        je, source_type="reversal", source_id=entry_id, date=f"{d}T00:00:00",
+        je, source_type="reversal", source_id=je["id"], date=f"{d}T00:00:00",
         description=f"Pembalik {je.get('number', '')}: {reason}", created_by=actor.get("name", "system"),
         source_label=f"Pembalik {je.get('number', '')}", line_desc=f"Pembalik {je.get('number', '')}",
-        reason=reason, extra_ref={"reason": reason}, strict=True)
+        reason=reason, extra_ref={"reason": reason}, strict=not ulang)
 
 
 async def _tolak_balik_saldo_awal_rekening(je: Dict[str, Any]) -> None:
@@ -2578,6 +2589,33 @@ async def suspense_balance(entity_id: str, as_of: str = "") -> float:
     return round(bal, 2)
 
 
+async def sisa_suspense(entity_id: str, side: str, sejak: str) -> float:
+    """G7-T3 — isi akun sementara PT ini di sisi `side` yang masih bisa dipindahkan bertanggal `sejak`: saldo terkecil sejak
+    akhir hari itu sampai sekarang, sehingga pemindahan bertanggal mundur tidak memakai isi yang sudah dipindahkan
+    belakangan atau yang belum masuk. Dihitung dalam sen."""
+    sus = await _known("lain.suspense")
+    arah = 1 if side == "debit" else -1
+    per_hari: Dict[str, int] = {}
+    async for je in db.journal_entries.find(
+            {"entity_id": entity_id, "status": {"$ne": "void"}, "lines.account_code": {"$in": sus}},
+            {"_id": 0, "date": 1, "lines.account_code": 1, "lines.debit": 1, "lines.credit": 1}):
+        hari = max(str(je.get("date") or "")[:10], sejak)
+        per_hari[hari] = per_hari.get(hari, 0) + sum(
+            arah * (to_cents(float(ln.get("debit") or 0)) - to_cents(float(ln.get("credit") or 0)))
+            for ln in je["lines"] if ln.get("account_code") in sus)
+    saldo, sisa = 0, None
+    for hari in sorted({sejak, *per_hari}):
+        saldo += per_hari.get(hari, 0)
+        sisa = saldo if sisa is None else min(sisa, saldo)
+    return from_cents(max(sisa or 0, 0))
+
+
+async def _urutan_reklas_suspense(entity_id: str) -> int:
+    js = await db.journal_entries.find({"entity_id": entity_id, "source_type": "suspense_reclass"},
+                                       {"_id": 0, "urutan_reklas": 1}).to_list(None)
+    return max([len(js), *(int(j.get("urutan_reklas") or 0) for j in js)]) + 1
+
+
 async def reclass_suspense(*, amount: float, side: str, target_account: str, note: str,
                            entity_id: str, actor_name: str, date: str = "") -> Dict[str, Any]:
     """F-8 — reklasifikasi saldo suspense ke akun yang benar (JE source suspense_reclass).
@@ -2587,7 +2625,11 @@ async def reclass_suspense(*, amount: float, side: str, target_account: str, not
 
     S4 (pelatihan 18 Nov) — `date` (YYYY-MM-DD, opsional, ≤ hari ini) = tanggal buku jurnal reklas. Dulu selalu hari
     ini: saldo suspense Oktober yang ditemukan awal November direklas ke NOVEMBER, sehingga gerbang tutup buku Oktober
-    (K-15, saldo per akhir periode) tetap terblokir. Periode tertutup tetap ditolak `_insert_entry`."""
+    (K-15, saldo per akhir periode) tetap terblokir. Periode tertutup tetap ditolak `_insert_entry`.
+
+    G7-T3 — nominalnya paling banyak sebesar sisa (`sisa_suspense`). Satu pemindah per PT (`kunci_pesanan`), dipegang sejak
+    sebelum sisa dibaca sampai jurnalnya tertulis; bila kuncinya kedaluwarsa, basis data menolak yang kedua karena jurnalnya
+    ber-`_id` urutan yang diambil sebelum sisa dibaca."""
     from services.book_date import tanggal_buku
     try:
         tgl = tanggal_buku(date or None)
@@ -2616,10 +2658,38 @@ async def reclass_suspense(*, amount: float, side: str, target_account: str, not
     else:
         lines = [{"account_code": target_account, "debit": amount, "credit": 0.0, "description": desc},
                  {"account_code": ACC_SUSPENSE, "debit": 0.0, "credit": amount, "description": desc}]
-    return await _insert_entry(
-        lines=lines, description=f"Reklas suspense → {target_account} · {desc}",
-        date=tgl if date else now_iso(), source_type="suspense_reclass", source_id=new_id("reclass"),
-        entity_id=entity_id, created_by=actor_name, source_label="Suspense")
+    from services.kunci_pesanan import kunci_pesanan
+    async with kunci_pesanan(f"akun_sementara:{entity_id}", "memindahkan isi akun sementara",
+                             sebutan="Akun sementara PT ini"):
+        await enforce_closed_period_guard(entity_id, tgl, source_type="suspense_reclass", can_backdate=True)
+        urutan = await _urutan_reklas_suspense(entity_id)
+        sisa = await sisa_suspense(entity_id, side, tgl)
+        if to_cents(amount) > to_cents(sisa):
+            raise ValueError(await _pesan_sisa_suspense(entity_id, side, tgl, sisa))
+        try:
+            return await _insert_entry(
+                lines=lines, description=f"Reklas suspense → {target_account} · {desc}",
+                date=tgl if date else now_iso(), source_type="suspense_reclass", source_id=new_id("reclass"),
+                entity_id=entity_id, created_by=actor_name, source_label="Suspense",
+                sekali=f"suspense_reclass:{entity_id}:{urutan}", isi={"urutan_reklas": urutan})
+        except JurnalSudahTercatat as exc:
+            raise ValueError("Isi akun sementara ini baru saja dipindahkan orang lain. Muat ulang, lalu periksa "
+                             "sisanya.") from exc
+
+
+async def _pesan_sisa_suspense(entity_id: str, side: str, tgl: str, sisa: float) -> str:
+    from services.book_date import tanggal_panjang
+    from services.cash_ledger import _nama_pt
+    nama, sisi = await _nama_pt(entity_id), "debit" if side == "debit" else "kredit"
+    lain = await sisa_suspense(entity_id, "credit" if side == "debit" else "debit", tgl)
+    tgl = tanggal_panjang(tgl)
+    if sisa > 0:
+        return (f"Isi akun sementara {nama} yang bisa dipindahkan bertanggal {tgl} tinggal {rupiah(sisa)} di sisi "
+                f"{sisi}. Kurangi nominalnya.")
+    if lain > 0:
+        return (f"Isi akun sementara {nama} pada {tgl} ada di sisi {'kredit' if sisi == 'debit' else 'debit'} "
+                f"({rupiah(lain)}), bukan {sisi}. Ganti posisi saldonya.")
+    return f"Akun sementara {nama} sudah kosong pada {tgl}, atau isinya sudah dipindahkan sesudah tanggal itu."
 
 
 async def reverse_order_journals(order_id: str, reason: str = "",
@@ -6319,6 +6389,8 @@ async def _catat_saldo_awal_persediaan(entity_id: str, *, actor_name: str, tag: 
         {"source_type": "inventory_opening", "entity_id": entity_id},
         {"_id": 0, "source_id": 1, "urutan_saldo_awal": 1}).to_list(None)
     urutan = max([len(lama), *(int(j.get("urutan_saldo_awal") or 0) for j in lama)]) + 1
+    from services.persediaan_berjalan import pastikan_tuntas   # G7-T3 — stok yang mendahului jurnalnya tidak ikut terhitung
+    await pastikan_tuntas(entity_id)
     r = next(iter((await inventory_reconciliation([entity_id]))["rows"]), None)
     # `include_rounding` (2026-06c): sisa SEN warisan jurnal lama (≤ ambang pembulatan) sengaja TIDAK ikut true-up
     # otomatis — supaya tombol utama tidak menerbitkan jurnal Rp 0,01 tanpa diminta. Pemilik bisa merapikannya secara

@@ -1505,9 +1505,13 @@ def terhenti(kind: str) -> Dict[str, Any]:
     """G7-T (GJ-05, KB-09) — dokumen jenis ini yang berhenti di status antara lebih lama dari `niat.BASI_MENIT`: prosesnya
     mati, jadi tidak pernah sempat menulis "gagal"."""
     from services.niat import batas_basi
-    spec, basi = KINDS[kind], batas_basi()
-    return {"$and": [spec.get("terhenti") or _jadi_pending(spec["failed_query"]),
-                     {f: {"$not": {"$gt": basi}} for f in FIELD_WAKTU}]}
+    basi = batas_basi()
+    return {"$and": [menunggu(kind), {f: {"$not": {"$gt": basi}} for f in FIELD_WAKTU}]}
+
+
+def menunggu(kind: str) -> Dict[str, Any]:
+    """Dokumen jenis ini di status antara, berapa pun umurnya (masih berjalan atau terhenti)."""
+    return KINDS[kind].get("terhenti") or _jadi_pending(KINDS[kind]["failed_query"])
 
 
 def panel_query(kind: str) -> Dict[str, Any]:

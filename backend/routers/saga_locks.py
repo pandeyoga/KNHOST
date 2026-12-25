@@ -48,7 +48,9 @@ LOCKED_COLLECTIONS = ["wms_tasks", "sales_orders", "warehouse_transfers", "cycle
                       # G1-I — terima hasil perbaikan / celup ulang (`repair_order_service.receive`).
                       "repair_orders",
                       # G2-C — nota denda: terbit, bebaskan, dan ubah nominal memegang notanya selama jurnalnya ditulis.
-                      "penalties"]
+                      "penalties",
+                      # G7-T3 — rekening kas/bank: kuncinya hidup selama jurnal saldo awalnya ditulis atau dibalik.
+                      "bank_accounts"]
 
 
 @router.get("/saga-locks")

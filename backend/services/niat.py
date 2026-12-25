@@ -21,7 +21,7 @@ import logging
 from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from importlib import import_module
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from fastapi import HTTPException
 from pymongo import ReturnDocument
@@ -64,9 +64,11 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "pr_realize_to_po": "services.pr_sourcing_service:lanjutkan_realisasi",   # KB-11
     "pr_realize_to_makloon": "services.pr_sourcing_service:lanjutkan_realisasi_makloon",
     "pr_pisah_baris": "services.pr_pisah_service:lanjutkan",   # G1-H
+    "rfq_award": "services.rfq_service:lanjutkan_award",   # G7-T3, kunci RFQ dan kunci PR asalnya
     "supplier_prepayment_pay": "services.supplier_prepayment_service:lanjutkan",   # KB-08
     "supplier_prepayment_return": "services.supplier_prepayment_service:lanjutkan",   # KB-08
     "supplier_prepayment_forfeit": "services.supplier_prepayment_service:lanjutkan",   # KB-08
+    "saldo_awal_rekening": "services.bank_service:lanjutkan_saldo_awal",   # G7-T3, rekening dan jurnal saldo awalnya
     "variance_decide": "services.payment_variance_service:lanjutkan_keputusan",   # UANG-07, bagian selisih bayar
     "variance_reverse": "services.payment_variance_service:lanjutkan_batal_keputusan",   # UANG-07, bagian batal kwitansi
     "ar_receipt_void": "services.ar_receipt_service:lanjutkan_batal_kwitansi",   # UANG-07
@@ -94,6 +96,11 @@ PELANJUT_NIAT: Dict[str, tuple] = {
 KUNCI_KIRIM: ContextVar[Optional[Dict[str, Any]]] = ContextVar("kunci_kirim", default=None)
 
 SISTEM = {"id": "system", "name": "System", "role": "system"}
+
+
+def pelaku(actor: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Pelaku yang disimpan bersama niatnya: kelanjutannya dinilai dan dicatat atas nama orang yang memulainya."""
+    return {k: (actor or {}).get(k) for k in ("id", "name", "role", "email") if (actor or {}).get(k)}
 
 
 def batas_basi(menit: int = BASI_MENIT) -> str:
@@ -222,6 +229,24 @@ async def ambil_kunci(collection: str, doc: Dict[str, Any], aksi: str) -> Dict[s
     if not lk:
         raise HTTPException(status_code=409, detail="Proses ini masih berjalan atau sudah tuntas. Muat ulang sebentar lagi.")
     return lk
+
+
+async def teruskan(collection: str, doc: Dict[str, Any], aksi: str,
+                   kerja: Callable[[Dict[str, Any], Dict[str, Any]], Awaitable[Any]]) -> Any:
+    """G7-T3 — bentuk pelanjut yang paling umum: pintu aslinya dijalankan lagi dari awal dengan isian dan pelaku yang tersimpan,
+    di bawah kunci yang sama. `kerja(dokumen, niat)`; tiap langkah pintu itu harus aman diulang. Ditolak aturan → kuncinya
+    tetap terpasang beserta sebabnya dan menunggu orang."""
+    from services import atomic_claim as saga
+    lk = await ambil_kunci(collection, doc, aksi)
+    token = lk[saga.LOCK]["token"]
+    try:
+        with saga.meneruskan(collection, lk, aksi):
+            hasil = await kerja(lk, lk[saga.LOCK]["niat"])
+    except Exception as exc:
+        await saga.mark_failed(collection, lk["id"], _pesan(exc), token)
+        raise
+    await saga.release(collection, lk["id"], token)   # sudah tuntas sebelum mati, tinggal kuncinya
+    return hasil
 
 
 # ── Penyapu: saat menyala dan berkala ────────────────────────────────────────────────────────────────────────────────
