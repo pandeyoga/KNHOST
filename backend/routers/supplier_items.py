@@ -15,7 +15,8 @@ from fastapi.responses import Response
 
 from dependencies import audit, require_permission
 from entity_scope import entity_ctx, resolve_list_scope, resolve_requested_entity
-from pagination import halaman_baris, is_paged
+from pagination import is_paged
+from services.cari_dokumen import halaman_terlihat
 from schemas_supplier_items import (SupplierItemCreate, SupplierItemImportIn,
                                     SupplierItemPatch)
 from services import owner_scope   # G1-E — satu pengambil dokumen lewat id (PT + pemilik)
@@ -60,7 +61,7 @@ async def list_supplier_items(request: Request, q: str = "", supplier_id: str = 
         # `status=perlu` = perlu diperiksa: ditandai saat impor, atau konversi satuannya janggal (dihitung dari master satuan).
         flt.pop("status", None)
         rows = await sis.tandai_konversi(await sis.list_items(flt, limit=5000))
-        return halaman_baris(request, rows, cari=sis.teks_cari, status=status, status_dari=sis.status_tampil)
+        return await halaman_terlihat(request, rows, cari=sis.teks_cari, status=status, status_dari=sis.status_tampil)
     return await sis.list_items(flt, q=q, limit=limit)
 
 

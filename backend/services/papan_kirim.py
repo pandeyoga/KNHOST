@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional
 
 from db import db
 from services import rencana_kirim as rk
+from services.cari_dokumen import seperti_terlihat
 from services import rencana_keadaan as keadaan
 from services.kota import nama_kota
 from services.saringan_gudang import KAPAN, _cocok_kata, cocok_tanggal, hari_ini
@@ -89,10 +90,13 @@ async def semua(cakupan: Dict[str, Any], s: SaringPapan) -> List[Dict[str, Any]]
                         "sales_name": o.get("sales_name", ""), "baris": _nomor_barang(r), "kurir_kunci": kunci_kurir(r),
                         "menunggu_setuju": o.get("status") in MENUNGGU,
                         "alasan_final": ((r.get("final") or {}).get("alasan") or ""), "semula": (r.get("final") or {}).get("semula") or ""})
+    if s.cari:   # barangnya dicari seperti terlihat pembaca
+        for r, t in zip(out, await seperti_terlihat([{"baris": r["baris"]} for r in out])):
+            r["_barang"] = [x for b in t["baris"] for x in (b.get("product_name"), b.get("sku"))]
     kini = hari_ini()
     for r in out:
         r["terlambat"] = bool(r["tanggal"] and r["tanggal"] < kini and r["keadaan"] not in ("jalan",))
-    out = [r for r in out if _cocok(r, s, kini)]
+    out = [{k: v for k, v in r.items() if k != "_barang"} for r in out if _cocok(r, s, kini)]
     return sorted(out, key=lambda r: (r["tanggal"] or "9999-99-99", r["kota"].lower(), r["order_number"], r["ke"]))
 
 
@@ -103,7 +107,7 @@ def _cocok(r: Dict[str, Any], s: SaringPapan, kini: str) -> bool:
             and (not s.bebas or (r["bisa_dimuat"] and not r["menunggu_setuju"]
                                  and not any(p["status"] == "disusun" and not p["baris"] for p in r["perjalanan"])))
             and _cocok_kata(s.cari, r["order_number"], r["customer_name"], r["kota"], r["alamat_ringkas"], r["sales_name"],
-                            *(b["product_name"] for b in r["baris"]), *(b["sku"] for b in r["baris"]),
+                            *r.get("_barang", ()),
                             *(x["shipment_no"] for x in r["surat_jalan"])))
 
 

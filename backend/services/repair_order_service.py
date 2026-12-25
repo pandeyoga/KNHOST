@@ -13,7 +13,6 @@ Keputusan pemilik (usulan bawaan §4):
 """
 from __future__ import annotations
 
-import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from db import db
@@ -472,7 +471,7 @@ async def _terapkan_hasil(ro: Dict[str, Any], results: List[Dict[str, Any]], cos
     return out
 
 
-def _list_query(entity_ids: List[str], status: str = "", q: str = "", cakupan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+async def _list_query(entity_ids: List[str], status: str = "", q: str = "", cakupan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """`cakupan` (G3-A) — saringan jadi dari `entity_scope.cakupan_daftar` menggantikan daftar PT."""
     query: Dict[str, Any] = dict(cakupan) if cakupan else {"entity_id": {"$in": entity_ids}}
     if status:
@@ -480,26 +479,26 @@ def _list_query(entity_ids: List[str], status: str = "", q: str = "", cakupan: O
     if q.strip():
         # FIX-7 (B3b matriks B.2 "regex tanpa escape") — kata kunci dicari apa adanya (karakter khusus di-escape);
         # dulu "(" atau "[" di kotak cari → galat 500 regex.
-        rx = {"$regex": re.escape(q.strip()), "$options": "i"}
-        query["$or"] = [{"number": rx}, {"partner_name": rx}, {"lines.roll_no": rx}, {"lines.sku": rx}]
+        from services.cari_dokumen import saring_cari
+        query = await saring_cari("repair_orders", query, q, ("number", "partner_name", "lines.roll_no", "lines.sku"))
     return query
 
 
 async def list_orders(entity_ids: List[str], status: str = "", q: str = "", limit: int = 200,
                       skip: int = 0, cakupan: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
-    return await (db.repair_orders.find(_list_query(entity_ids, status, q, cakupan), {"_id": 0, "timeline": 0})
+    return await (db.repair_orders.find(await _list_query(entity_ids, status, q, cakupan), {"_id": 0, "timeline": 0})
                   .sort([("created_at", -1), ("id", -1)]).skip(max(0, int(skip or 0))).limit(limit).to_list(limit))
 
 
 async def count_orders(entity_ids: List[str], status: str = "", q: str = "",
                        cakupan: Optional[Dict[str, Any]] = None) -> int:
-    return await db.repair_orders.count_documents(_list_query(entity_ids, status, q, cakupan))
+    return await db.repair_orders.count_documents(await _list_query(entity_ids, status, q, cakupan))
 
 
 async def status_counts(entity_ids: List[str], cakupan: Optional[Dict[str, Any]] = None) -> Dict[str, int]:
     """FIX-7 — jumlah per status lewat `$group` (dulu memuat 2.000 dokumen perbaikan utuh hanya untuk menghitung)."""
     out: Dict[str, int] = {}
-    async for g in db.repair_orders.aggregate([{"$match": _list_query(entity_ids, cakupan=cakupan)},
+    async for g in db.repair_orders.aggregate([{"$match": await _list_query(entity_ids, cakupan=cakupan)},
                                                {"$group": {"_id": "$status", "n": {"$sum": 1}}}]):
         out[g["_id"]] = int(g["n"])
     return out

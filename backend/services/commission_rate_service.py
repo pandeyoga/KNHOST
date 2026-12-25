@@ -22,6 +22,7 @@ from pymongo.errors import DuplicateKeyError
 from config_registry import require as require_key
 from core_utils import new_id, now_iso
 from db import db
+from services.cari_dokumen import baris_cocok
 from services.commission_rules import aturan_pt, muat_indeks_tarif, periksa_nilai, pilih_tarif, rate_key
 
 STATUS_TAK_AKTIF = ("archived", "inactive", "discontinued")
@@ -243,11 +244,11 @@ async def daftar_artikel(entity_id: str, *, search: str = "", category: str = ""
                          page_size: int = 50) -> Dict[str, Any]:
     indeks, pt = await muat_indeks_tarif(entity_id), await aturan_pt(entity_id)
     semua = await muat_indeks_tarif(None)
-    q = (search or "").strip().lower()
+    q = (search or "").strip()
     cat = (category or "").strip()
     rows = [t for t in await _artikel_aktif()
-            if (not cat or (t.get("category") or "").strip() == cat)
-            and (not q or q in (t.get("name") or "").lower() or q in (t.get("sku_prefix") or "").lower())]
+            if not cat or (t.get("category") or "").strip() == cat]
+    rows = await baris_cocok(rows, q, isian=("name", "sku_prefix"))
     total = len(rows)
     halaman = rows[(page - 1) * page_size: page * page_size]
     pengecualian: Dict[str, int] = {}

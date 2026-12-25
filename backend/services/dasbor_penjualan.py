@@ -20,8 +20,10 @@ from typing import Any, Dict, List, Optional, Tuple
 from weakref import WeakKeyDictionary
 
 from db import db
+from pagination import build_search
 from services import definisi_penjualan as defs
 from services.analytics_time import Period, _add_months, _month_end, compare_period, fmt_id, now_wib, resolve_period
+from services.cari_dokumen import id_barang, klausa_cari, seperti_terlihat
 from services.definisi_penjualan import PESANAN, TERKIRIM
 
 FAKTA = {PESANAN: "fact_sales_lines", TERKIRIM: "fact_shipment_sales"}
@@ -410,8 +412,9 @@ async def _nama(belah: str, kunci: List[str]) -> Dict[str, Dict[str, str]]:
         return {c["id"]: {"nama": c.get("name") or c["id"], "kode": c.get("code") or "", "ket": c.get("city") or ""}
                 async for c in db.customers.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1, "code": 1, "city": 1})}
     if belah == "barang":
+        # Kode dan nama seperti terlihat pembaca: baris, pencarian, dan unduhannya memakai teks yang sama.
         return {p["id"]: {"nama": p.get("name") or p.get("sku") or p["id"], "kode": p.get("sku") or "", "ket": p.get("color") or ""}
-                async for p in db.products.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1, "sku": 1, "color": 1})}
+                for p in await seperti_terlihat([p async for p in db.products.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1, "sku": 1, "color": 1})])}
     if belah == "sales":
         return {u["id"]: {"nama": u.get("name") or u["id"]}
                 async for u in db.users.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1})}
@@ -514,11 +517,6 @@ def _status_label(kode: Any) -> str:
     return status_label(kode) if kode else ""
 
 
-def _cari_dok(q: str, isian: Tuple[str, ...]) -> Dict[str, Any]:
-    from pagination import build_search
-    return build_search(q, isian)
-
-
 async def dokumen(s: Saringan, ukuran: str = PESANAN, *, sebab: str = "", q: str = "", urut: str = "-tanggal",
                   lewati: int = 0, ambil: int = 20) -> Dict[str, Any]:
     """Dokumen yang membentuk angka: pesanan (`pesanan`; `sebab` = yang tidak dihitung menurut sebabnya) atau
@@ -531,16 +529,17 @@ async def dokumen(s: Saringan, ukuran: str = PESANAN, *, sebab: str = "", q: str
         cocok = _cocok(s, s.periode, PESANAN, semua_status=bool(sebab))
         if sebab:
             cocok = {"$and": [cocok, _SEBAB_KUERI[sebab]]}
-        cari = _cari_dok(q, ("so_number", "customer_name", "sales_name", "sku", "product_name"))
+        kolom = ("so_number", "customer_name", "sales_name", "sku", "product_name")
         kunci: Any = "$so_id"
         isi = {"nomor": {"$first": "$so_number"}, "so_id": {"$first": "$so_id"}, "status": {"$first": "$status"},
                "bayar": {"$first": "$payment_status"}}
     else:
         cocok = _cocok(s, s.periode, TERKIRIM)
-        cari = _cari_dok(q, ("source_number", "so_number", "customer_name", "sku", "product_name"))
+        kolom = ("source_number", "so_number", "customer_name", "sku", "product_name")
         kunci = {"k": "$source_kind", "i": "$source_id"}
         isi = {"nomor": {"$first": "$source_number"}, "so_id": {"$first": "$so_id"}, "so": {"$first": "$so_number"},
                "jenis": {"$first": "$source_kind"}}
+    cari = await klausa_cari(FAKTA[ukuran], cocok, q, kolom)
     if cari:   # cocokkan dokumennya dulu, lalu jumlahkan SEMUA barisnya (bukan hanya baris yang cocok)
         isian = "so_id" if ukuran == PESANAN else "source_id"
         ids = await db[FAKTA[ukuran]].distinct(isian, {"$and": [cocok, cari]})
@@ -590,8 +589,8 @@ async def opsi(s: Saringan, belah: str, q: str = "", maks: int = 50) -> List[Dic
     cocok = _cocok(bebas, None, PESANAN)
     if belah in ("pelanggan", "barang"):
         if q.strip():   # cari di master dulu, lalu ambil yang benar-benar ada di cakupan pembaca
-            kol, f = (db.customers, ("name", "code")) if belah == "pelanggan" else (db.products, ("name", "sku", "color"))
-            ids = [d["id"] async for d in kol.find(_cari_dok(q, f), {"_id": 0, "id": 1}).limit(MAKS_CALON)]
+            ids = await id_barang(q) if belah == "barang" else [d["id"] async for d in db.customers.find(
+                build_search(q, ("name", "code")), {"_id": 0, "id": 1}).limit(MAKS_CALON)]
             cocok[isian] = {"$in": ids}
         else:           # belum mengetik: yang dipesan setahun terakhir, terbaru lebih dulu
             cocok["date_wib"] = {"$gte": (now_wib().date() - timedelta(days=365)).isoformat()}

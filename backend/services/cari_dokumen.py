@@ -11,10 +11,12 @@ import re
 from typing import Any, Dict, Iterable, List, Optional
 
 from db import db
-from pagination import build_search, merge_query, search_pattern
+from pagination import build_search, halaman_baris, merge_query, search_pattern
 
 #: Isian baris dokumen yang memuat kode atau nama barang.
 _BARANG = ("sku", "product_sku", "product_name")
+#: Koleksi katalog: isian pemasoknya juga ikut tersembunyi (`field_visibility.KATALOG_SAJA`).
+_KATALOG = ("products", "product_templates", "supplier_items")
 #: Satu kata ≥ 4 huruf/angka tidak muat di ruas kode yang disamarkan (paling panjang 3 huruf), jadi hanya ekor nama
 #: ("… <mutu>[ LOT <lot>]") yang mungkin membuatnya tidak terlihat.
 _SATU_KATA = re.compile(r"[^\W_]{4,}")
@@ -70,7 +72,7 @@ async def klausa_cari(koleksi: str, dasar: Optional[Dict[str, Any]], teks: Any, 
     tersembunyi = await _tersembunyi(actor)
     if not tersembunyi:
         return build_search(teks, kolom)
-    rahasia = frozenset().union(*(KEYS[h] for h in tersembunyi - KATALOG_SAJA if h in KEYS))
+    rahasia = frozenset().union(*(KEYS[h] for h in tersembunyi - (frozenset() if koleksi in _KATALOG else KATALOG_SAJA) if h in KEYS))
     ujung = {k: k.rpartition(".")[::2] for k in kolom}   # "items.sku" → ("items", "sku")
     cabang = build_search(teks, [k for k, (_a, f) in ujung.items() if f not in _BARANG and f not in rahasia]).get("$or", [])
     for awalan in dict.fromkeys(a for a, f in ujung.values() if f in _BARANG):
@@ -95,13 +97,43 @@ async def id_barang(teks: str, dasar: Optional[Dict[str, Any]] = None, actor: Op
     return [i for i in await db.products.distinct("id", await kueri_barang(teks, dasar, actor)) if i]
 
 
-async def baris_cocok(rows: List[Dict[str, Any]], teks: str, actor: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
-    """Baris yang sudah di memori (`product_id`, `sku`, `product_name`) yang kode atau namanya, seperti terlihat pelaku, memuat `teks`."""
+async def kueri_induk(teks: str, dasar: Optional[Dict[str, Any]] = None, actor: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Saringan `product_templates` dari kotak cari: nama atau kode induk seperti terlihat pelaku."""
+    from services.kode_produk_service import cocok_cari_produk, pola_cari_luas
+    teks, dasar = teks.strip(), dasar or {}
+    if not teks:
+        return dasar
+    q = merge_query(dasar, {"$or": [{"name": {"$regex": search_pattern(teks), "$options": "i"}},
+                                    {"sku_prefix": {"$regex": pola_cari_luas(teks), "$options": "i"}}]})
+    tersembunyi = await _tersembunyi(actor)
+    if not tersembunyi:
+        return q
+    return merge_query(dasar, {"id": {"$in": [
+        t["id"] async for t in db.product_templates.find(q, {"_id": 0, "id": 1, "name": 1, "sku_prefix": 1})
+        if cocok_cari_produk({"sku": t.get("sku_prefix"), "name": t.get("name")}, teks, tersembunyi)]}})
+
+
+async def seperti_terlihat(rows: List[Dict[str, Any]], actor: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """Salinan baris dengan penyamaran yang sama dengan jawaban ke pelaku (urutan sama; tanpa atribut tersembunyi = `rows`)."""
     from services.field_visibility import ensure_product_grades, redact
-    tersembunyi, tampak = await _tersembunyi(actor), rows
-    if tersembunyi:
-        tampak = [{f: r.get(f) for f in ("product_id", "sku", "product_name")} for r in rows]
-        await ensure_product_grades(tampak, tersembunyi)
-        tampak = redact(tampak, tersembunyi)
+    tersembunyi = await _tersembunyi(actor)
+    if not tersembunyi:
+        return rows
+    await ensure_product_grades(rows, tersembunyi)
+    return redact(rows, tersembunyi)
+
+
+async def baris_cocok(rows: List[Dict[str, Any]], teks: str, actor: Optional[Dict[str, Any]] = None,
+                      isian: Iterable[str] = ("product_name", "sku")) -> List[Dict[str, Any]]:
+    """Baris yang sudah di memori yang `isian`-nya, seperti terlihat pelaku, memuat `teks`."""
     kata = teks.strip().lower()
-    return [r for r, t in zip(rows, tampak) if kata in f"{t.get('product_name') or ''} {t.get('sku') or ''}".lower()]
+    if not kata:
+        return rows
+    isian = tuple(isian)
+    tampak = await seperti_terlihat([{f: r.get(f) for f in ("product_id", "id", *isian) if f in r} for r in rows], actor)
+    return [r for r, t in zip(rows, tampak) if kata in " ".join(str(t.get(f) or "") for f in isian).lower()]
+
+
+async def halaman_terlihat(request: Any, rows: List[Dict[str, Any]], **isi: Any) -> Dict[str, Any]:
+    """`pagination.halaman_baris` untuk baris yang memuat kode/nama barang."""
+    return halaman_baris(request, await seperti_terlihat(rows), **isi)

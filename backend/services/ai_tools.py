@@ -653,7 +653,9 @@ async def execute(tool: str, args: Dict[str, Any], user, ctx, session_id: Option
     if not fn:
         return {"error": f"Tool tidak dikenal: {tool}"}
     try:
-        return await fn(args or {}, user, ctx, session_id=session_id)
+        # Jawaban asisten dikirim sebagai aliran teks, di luar penyamar jawaban JSON: hasil alatnya disamarkan di sini.
+        from services.cari_dokumen import seperti_terlihat
+        return (await seperti_terlihat([await fn(args or {}, user, ctx, session_id=session_id)], user))[0]
     except engine.AnalyticsError as exc:
         return {"error": str(exc)}
     except Exception as exc:  # noqa: BLE001 — galat tool dikembalikan ke model, bukan 500
