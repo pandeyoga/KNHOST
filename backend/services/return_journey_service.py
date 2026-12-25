@@ -4,7 +4,7 @@ berdokumen; tidak ada tombol "ubah gudang" instan.
 
 RQC-T3 — retur pemeriksaan dua tahap (`flow="qc2"`, spec §5.3) menambah tahap pemegang barang (`picked_up` AMB,
 `handover` SRH → lokasi `with_holder`) dan pengembalian ke pelanggan (`returned` KMB → `returned_to_customer`); tahap
-barang dokumen (`goods_stage`) ditulis ulang `return_qc2_flow.refresh_goods_stage` sesudah tiap pindai qc2. Retur lama
+barang dokumen (`goods_stage`) ditulis bersama pindainya lalu dihitung ulang `return_qc2_flow.refresh_goods_stage`. Retur lama
 tidak tersentuh (tahap baru ditolak, gerbang & aturan lama apa adanya).
 
 RQC-T5 (spec §5.5(5)) — retur qc2: pindai `received` → nilai dalam perjalanan roll itu mendarat
@@ -225,12 +225,20 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
     upd: Dict[str, Any] = {"roll_locations": locs, "updated_at": now if sekarang is None else now_iso()}
     if stage in ("received", "arrived") and not ret.get("goods_arrived_at"):
         upd["goods_arrived_at"] = now
+    naik = {}
+    if qc2:   # G6-C — tahap barang ikut tulisan lokasinya, jadi tetap benar walau server mati sesudah pindai ini
+        upd.update(await qflow.nilai_tahap({**ret, **upd}, db))
+        naik = {"$inc": {"goods_rev": 1}}   # penyegar yang membaca sebelum pindai ini kalah lalu membaca ulang
+    # G6-C — ditandai SEBELUM pindainya tercatat: di titik mana pun servernya mati, penerimaannya tampil di Posting Gagal.
+    from services import return_qc2_transit as _rq2t
+    mulai = await _rq2t.tandai_terima(return_id, rids) if qc2 and stage == "received" else ""
     res = await db.sales_returns.find_one_and_update(
         {"id": return_id, "status": ret["status"],
          "journey_rev": ret.get("journey_rev") if "journey_rev" in ret else {"$exists": False}},
-        {"$set": {**upd, "journey_rev": rev + 1}, "$push": {"journey_events": event}},
+        {"$set": {**upd, "journey_rev": rev + 1}, "$push": {"journey_events": event}, **naik},
         projection={"_id": 0}, return_document=True)
     if not res:
+        await _rq2t.batal_tandai(return_id, rids, mulai)
         raise JourneyConflict("Retur ini baru saja discan oleh pengguna lain. Muat ulang lalu ulangi scan.")
     out = {"event": event, "roll_locations": res.get("roll_locations", {})}
     # FIX-6 (keputusan pemilik 10 Nov, D5) — barang retur MASUK STOK saat dipindai diterima: karantina retur di gudang
@@ -248,7 +256,6 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
             logging.getLogger(__name__).error("[return-intake] %s %s gagal: %s", ret.get("number"), stage, exc)
             out["stock_intake_error"] = str(exc)[:300]
         if qc2 and stage == "received":   # RQC-T5 — nilai dalam perjalanan roll yang baru masuk karantina mendarat
-            from services import return_qc2_transit as _rq2t
             out["transit_landed"] = await _rq2t.land_after_receive(
                 res, (out.get("stock_intake") or {}).get("received") or [], actor, sekarang=sekarang)
     if stage == "returned":   # RQC-T3 — karantina retur roll ini (bila masih ada) dibalik: barang milik pelanggan lagi
@@ -265,7 +272,7 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
         out["transit_landed"] = list(out.get("transit_landed") or []) + perbaikan["transit_landed"]
         if perbaikan.get("stock_intake_error"):
             out["stock_intake_error"] = perbaikan["stock_intake_error"]
-    if qc2:   # RQC-T3 — penulis tunggal tahap barang
+    if qc2:   # RQC-T3 — dihitung ulang sesudah semuanya (nasib/QC yang berubah di sela pindai ini ikut terbaca)
         out["goods_stage"] = await qflow.refresh_goods_stage(return_id)
     return out
 
@@ -300,6 +307,9 @@ async def _terima_ulang(ret: Dict[str, Any], rids: List[str], locs: Dict[str, An
     galat: List[str] = []
     # Tanpa CAS dokumen (lokasi tidak berubah): dua pindai ulang bersamaan diserialkan kunci saga — yang kalah 409, bukan
     # dua roll anak karantina untuk roll klaim yang sama. Kunci dilepas sesudah penerimaan (berhasil atau gagal).
+    lama = (await db.sales_returns.find_one({"id": ret["id"]}, {"_id": 0, saga.LOCK: 1}) or {}).get(saga.LOCK) or {}
+    if lama.get("action") == "sales_return_intake_repair" and saga.terhenti(lama):   # perbaikan sebelumnya mati di tengah
+        await saga.release("sales_returns", ret["id"], lama["token"])
     kunci = (await saga.claim("sales_returns", ret["id"], "sales_return_intake_repair", actor=actor))[saga.LOCK]["token"]
     try:
         for rid in rids:

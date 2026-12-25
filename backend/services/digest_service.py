@@ -158,7 +158,12 @@ async def summarize_for(user_id: Optional[str], role: str, sejak: str,
         # GN-16 — digest hanya entitas penugasan penerima (+ notifikasi global tanpa entitas)
         from entity_scope import allowed_entities_for
         ents = await allowed_entities_for(user_doc)
-        q = {"$and": [q, {"entity_id": {"$in": list(ents) + [None, ""]}}]}
+        # G3-A — petugas gudang: sama dengan loncengnya, yaitu kabar gudangnya dari PT mana pun dan tanpa pekerjaan gudang lain
+        from services.lingkup_gudang import kabar_gudang_lain, klausa_kabar
+        gudang = await klausa_kabar(user_doc)
+        q = {"$and": [q, {"$or": [{"entity_id": {"$in": list(ents) + [None, ""]}}, *([gudang] if gudang else [])]}]}
+        luar = await kabar_gudang_lain(user_doc, q)
+        q["$and"] += [{"id": {"$nin": luar}}] if luar else []
     if min_rank > 1:   # tingkat tak dikenal/kosong dianggap "info" (1)
         q["$and"].append({"severity": {"$in": [s for s, r in wa.SEVERITY_RANK.items() if r >= min_rank]}})
     # G1-I (K3) — dihitung di basis data, tanpa batas jumlah (dulu hanya 1.000 pertama yang terhitung). Baris hasil =

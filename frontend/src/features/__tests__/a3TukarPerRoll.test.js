@@ -60,6 +60,6 @@ test("per roll sesudah pengganti dibuat (tidak menunggu lagi) → ringkasan tamp
 
 test("jalur lama (tipe penggantian, per barang) tidak berubah: belum selesai → petunjuk, tanpa tombol", async () => {
   await mount(<ReturnReplacementPanel ret={{ id: "sret_4", return_type: "penggantian", status: "inspected" }} />);
-  expect(q("replacement-hint").textContent).toMatch(/Store Credit/);
+  expect(q("replacement-hint").textContent).toMatch(/Saldo pelanggan/);
   expect(q("replacement-create")).toBeNull();
 });

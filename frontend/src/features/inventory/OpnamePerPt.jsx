@@ -3,6 +3,7 @@
  * ini menunjukkan PT mana yang barangnya selisih (persetujuan, penyesuaian, dan jurnalnya memang dibuat per PT di server).
  * Sumber: `per_pt` dari server (`services/opname_per_pt.ringkas`) — layar tidak menghitung sendiri.
  */
+import Button from "../../components/Button";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { entityShortById } from "../../utils/entityLabel";
@@ -10,11 +11,11 @@ import { formatQty, isMasked } from "../../utils/formatters";
 
 const jumlah = (n) => (Number(n) > 0 ? formatQty(n) : "—");
 
-/** Keterangan sesi: penutupan yang terhenti di tengah (tombol untuk menuntaskannya) dan barang PT lain yang tidak ditampilkan
- *  untuk peran yang bekerja per PT. */
-export function CatatanOpname({ session, testId = "opname-catatan" }) {
-  const { terhenti, barang_pt_lain: lain } = session || {};
-  if (!terhenti && !lain) return null;
+/** Keterangan sesi: penutupan yang terhenti di tengah (tombol untuk menuntaskannya), yang belum selesai beserta opname lanjutannya
+ *  (`onBuka` = tombol membukanya), dan barang PT lain yang tidak ditampilkan untuk peran yang bekerja per PT. */
+export function CatatanOpname({ session, onBuka, testId = "opname-catatan" }) {
+  const { terhenti, barang_pt_lain: lain, tindak_lanjut: lanjut, lanjutan } = session || {};
+  if (!terhenti && !lain && !lanjut?.kalimat && !lanjutan) return null;
   return (
     <div className="grid gap-1 text-fs-12" data-testid={testId}>
       {terhenti && (
@@ -24,33 +25,44 @@ export function CatatanOpname({ session, testId = "opname-catatan" }) {
           {session.status === "submitted" ? " Setujui lagi untuk menuntaskan sisanya, atau Hitung ulang bila sisanya perlu dihitung lagi."
             : " Finalisasi lagi untuk menuntaskan sisanya."}
         </p>)}
+      {lanjut?.kalimat && <p className="font-semibold text-kn-warning-text" data-testid={`${testId}-tindak-lanjut`}>{lanjut.kalimat}</p>}
+      {lanjutan && onBuka && (
+        <Button className="justify-self-start" onClick={() => onBuka(lanjutan)} testId={`${testId}-buka`}>
+          {lanjutan.status === "open" ? "Buka opname hitung ulang" : "Lihat opname hitung ulang"}</Button>)}
       {lain > 0 && <p className="text-kn-text-2">{formatQty(lain)} barang milik PT lain di sesi ini tidak ditampilkan.</p>}
     </div>
   );
 }
+
+/** Jumlah semua PT untuk satu kolom `per_pt`. */
+export const jumlahPt = (rows, kolom) => (rows || []).reduce((n, r) => n + Number(r[kolom] || 0), 0);
+/** Tulisan kolom selisih: "Cocok" hanya bila memang tidak ada yang berubah atau tertinggal. */
+const tulisSelisih = (r) => (r.selisih > 0 ? `${formatQty(r.selisih)} selisih` : r.belum_ketemu > 0 || r.tertahan > 0 ? "Belum selesai" : r.dihitung > 0 ? "Cocok" : "—");
 
 /** `selalu` = tampil juga bila hanya satu PT (bawaan: ringkasan muncul hanya bila gudangnya berisi barang lebih dari satu PT). */
 export default function OpnamePerPt({ rows, selalu = false, testId = "opname-per-pt" }) {
   const { entities } = useEntityScope() || {};
   const baris = Array.isArray(rows) ? rows : [];
   if (baris.length < (selalu ? 1 : 2)) return null;
-  const adaSalahTempat = baris.some((r) => r.salah_tempat > 0);
-  const adaHilang = baris.some((r) => r.hilang > 0);
+  const ada = (k) => baris.some((r) => r[k] > 0);
   const adaJurnal = baris.some((r) => (r.journal_ids || []).length > 0);
   return (
     <div className="grid gap-1.5" data-testid={testId}>
       <h3 className="text-fs-13 font-bold">Hasil per PT</h3>
-      <ResponsiveTable testId={`${testId}-tabel`} rows={baris} rowKey="entity_id" what="hasil per PT" empty="Belum ada barang yang dihitung."
+      <ResponsiveTable testId={`${testId}-tabel`} rows={baris} rowKey="entity_id" what="hasil per PT" empty="Belum ada barang yang dihitung." cardFields={12}
         columns={[
           { key: "entity_id", header: "PT", mobile: "title", render: (r) => <span className="font-semibold">{entityShortById(entities, r.entity_id)}</span> },
           { key: "dihitung", header: "Dihitung", align: "right", render: (r) => formatQty(r.dihitung || 0) },
+          ada("belum_ketemu") && { key: "belum_ketemu", header: "Belum ketemu", align: "right", render: (r) => jumlah(r.belum_ketemu) },
           { key: "cocok", header: "Cocok", align: "right", render: (r) => formatQty(r.cocok || 0) },
-          adaSalahTempat && { key: "salah_tempat", header: "Salah tempat", align: "right", render: (r) => jumlah(r.salah_tempat) },
+          ada("salah_tempat") && { key: "salah_tempat", header: "Salah tempat", align: "right", render: (r) => jumlah(r.salah_tempat) },
           { key: "selisih", header: "Selisih", align: "right", mobile: "badge",
-            render: (r) => <span className={r.selisih > 0 ? "font-semibold text-kn-warning-text" : ""}>{r.selisih > 0 ? `${formatQty(r.selisih)} selisih` : "Cocok"}</span> },
+            render: (r) => <span className={r.selisih > 0 || r.belum_ketemu > 0 || r.tertahan > 0 ? "font-semibold text-kn-warning-text" : ""}>{tulisSelisih(r)}</span> },
           { key: "lebih", header: "Lebih", align: "right", render: (r) => jumlah(r.lebih) },
           { key: "kurang", header: "Kurang", align: "right", render: (r) => jumlah(r.kurang) },
-          adaHilang && { key: "hilang", header: "Roll tidak ditemukan", align: "right", render: (r) => jumlah(r.hilang) },
+          ada("hilang") && { key: "hilang", header: "Hilang", align: "right", render: (r) => jumlah(r.hilang) },
+          ada("temuan") && { key: "temuan", header: "Roll temuan", align: "right", render: (r) => jumlah(r.temuan) },
+          ada("tertahan") && { key: "tertahan", header: "Belum diterapkan", align: "right", render: (r) => jumlah(r.tertahan) },
           adaJurnal && { key: "jurnal", header: "Jurnal", render: (r) => ((r.journal_ids || []).length ? `${r.journal_ids.length} jurnal tercatat` : "—") },
         ].filter(Boolean)} />
     </div>

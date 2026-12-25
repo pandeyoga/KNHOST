@@ -20,14 +20,14 @@ export const STATUS_STYLE = {
   // UAT 24 Okt (audit UI tahap 2) — G2-16: kolom STATUS berisi status ("Selesai"); jenis penyelesaian jadi
   // lencana kecil di sampingnya (dulu "Store Credit" menggantikan status).
   refund_settled:   { cls: "pill-success", label: "Selesai", kind: "refund" },
-  credit_settled:   { cls: "pill-success", label: "Selesai", kind: "store credit" },
+  credit_settled:   { cls: "pill-success", label: "Selesai", kind: "saldo pelanggan" },
   nego_settled:     { cls: "pill-success", label: "Selesai", kind: "nego" },
   settled:          { cls: "pill-success", label: "Selesai", kind: "per roll (campuran)" },   // UAT 23 Okt — penyelesaian per roll
   rejected:         { cls: "pill-danger",  label: "Ditolak" },
   cancelled:        { cls: "pill-muted",   label: "Dibatalkan" },
 };
 export const OUTCOME_LABEL = {
-  refund: "Refund", store_credit: "Store Credit (potong bon)",
+  refund: "Refund", store_credit: "Saldo pelanggan (potong bon)",
   nego: "Nego (diskon)", reject: "Tolak", mixed: "per roll (campuran)",
 };
 export function fmtNum(n, d = 1) {
