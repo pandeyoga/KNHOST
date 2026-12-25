@@ -794,7 +794,11 @@ async def list_movements(request: Request, warehouse_id: Optional[str] = None,
     if is_paged(request):
         page, page_size, q, _sort = get_page_params(request)
         if q:
-            query = await saring_cari("inventory_movements", query, q, ["source_document", "movement_type", "notes", "lot", "batch"])
+            from services.field_visibility import hidden_for_user
+            kolom = ["source_document", "movement_type", "lot", "batch"]
+            if "supplier" not in await hidden_for_user(actor):   # G2-D — catatan bisa menyebut pemasok: bukan kata cari baginya
+                kolom.append("notes")
+            query = await saring_cari("inventory_movements", query, q, kolom)
         items, total = await fetch_page(db.inventory_movements, query, page, page_size,
                                         sort_field="timestamp", sort_dir=-1)
         data = envelope(items, total, page, page_size)

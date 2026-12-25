@@ -8,7 +8,7 @@ dan agregator yang tidak lewat JSON (PDF, WA, ekspor, Tanya KN).
 from __future__ import annotations
 
 import time
-from typing import Any, Dict, FrozenSet, Mapping, Optional, Tuple
+from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Tuple
 
 import nominal_registry as reg
 
@@ -183,6 +183,11 @@ def _walk(o: Any, aturan: Dict[str, Any], uang: bool) -> Any:
         return [reg.MASK if (uang and _angka(v)) else _walk(v, aturan, uang) if isinstance(v, (dict, list))
                 else samarkan_teks(v) if teks else v for v in o]
     return o
+
+
+def samarkan_semua(obj: Any) -> Any:
+    """Semua isian bernama uang dan kalimat ber-Rupiah tertutup (jumlah barang, hari, dan hitungan dokumen tetap)."""
+    return _walk(obj, {"kunci": reg.KUNCI_UANG_GUDANG, "pola": True, "teks": True}, False)
 
 
 def kena(kelompok: Any, hidden: FrozenSet[str]) -> FrozenSet[str]:
@@ -551,15 +556,34 @@ def perlu_samar_cetak(doc_type: str, hidden: FrozenSet[str]) -> FrozenSet[str]:
     return kena(kel, hidden)
 
 
-async def samar_cetak_untuk(user: Optional[Dict[str, Any]], doc_type: str) -> FrozenSet[str]:
+async def samar_cetak_untuk(user: Optional[Dict[str, Any]], doc_type: str, sumber: Optional[Dict[str, Any]] = None) -> FrozenSet[str]:
     """Kelompok yang disamarkan pada cetakan `doc_type` untuk pengguna ini (cetak PDF & kirim WA). G3-A — jenis yang
-    penyamarannya masih ditunda (`CETAK_TUNDA`) tetap disamarkan bagi yang bekerja per gudang: baginya sudah diputus."""
+    penyamarannya masih ditunda (`CETAK_TUNDA`) tetap disamarkan bagi yang bekerja per gudang: baginya sudah diputus.
+    G2-D — kontrabon (`sumber` = dokumennya) mengikuti aturan nominal layarnya: izin lihat jenis hutangnya (PK-17)."""
     hidden = await tersembunyi_untuk(user)
+    if user and doc_type == "contra_bon":
+        from services.contra_bon_service import boleh_nominal
+        if not await boleh_nominal(user, sumber):
+            return frozenset(reg.CETAK["contra_bon"] or ())
     if user and doc_type in reg.CETAK_TUNDA:
         from services.lingkup_gudang import bekerja_per_gudang
         if bekerja_per_gudang(user):
             return kena(reg.CETAK.get(doc_type), hidden)
     return perlu_samar_cetak(doc_type, hidden)
+
+
+async def daftar_tertutup(user: Dict[str, Any], doc_type: str, rows: List[Dict[str, Any]]) -> FrozenSet[str]:
+    """G2-D — id baris Pusat Dokumen yang nilainya tertutup menurut aturan cetakannya sendiri (`samar_cetak_untuk`):
+    kontrabon per jenis hutang, dan jenis yang penyamarannya tertunda bagi peran gudang. Jenis lain disamarkan menurut
+    jalurnya (`cetak_daftar`)."""
+    if doc_type == "contra_bon":
+        from services.contra_bon_service import boleh_nominal
+        from services.vendor_kind import jenis_terlihat
+        terlihat = await jenis_terlihat(user)
+        return frozenset([str(r.get("id")) for r in rows if not await boleh_nominal(user, r, terlihat=terlihat)])
+    if doc_type in reg.CETAK_TUNDA and await samar_cetak_untuk(user, doc_type):
+        return frozenset(str(r.get("id")) for r in rows)
+    return frozenset()
 
 
 def samarkan_cetak(doc: Dict[str, Any], doc_type: str, hidden: FrozenSet[str], *, pasti: bool = False) -> Dict[str, Any]:
@@ -736,7 +760,7 @@ def _samarkan_jalur(body: Any, jenis: str, hidden: FrozenSet[str]) -> Any:
     if jenis.startswith("meja:"):
         return samarkan_antrean(body, jenis.split(":", 1)[1], hidden)
     if jenis.startswith("cetak_daftar:"):
-        hit = perlu_samar_cetak(jenis.split(":", 1)[1], hidden)
+        hit = kena_jalur(jenis, hidden)
         if not hit:
             return body
         out = _walk(body, _ATURAN_DAFTAR, False)
@@ -757,7 +781,8 @@ def kena_jalur(jenis: str, hidden: FrozenSet[str]) -> FrozenSet[str]:
     if jenis.startswith("meja:"):
         return frozenset(hidden or ())
     if jenis.startswith("cetak_daftar:"):
-        return perlu_samar_cetak(jenis.split(":", 1)[1], hidden)
+        doc = jenis.split(":", 1)[1]
+        return kena(reg.CETAK_DAFTAR[doc], hidden) if doc in reg.CETAK_DAFTAR else perlu_samar_cetak(doc, hidden)
     if jenis.startswith("papan_setuju:"):
         return _kena_papan(jenis.split(":", 1)[1], hidden)
     if jenis == "papan_setuju":
@@ -783,6 +808,34 @@ async def samarkan_daftar_ai(record_type: str, rows: Any, cols: Any, user: Optio
             r = {k: (reg.MASK if k in idr and v is not None else samarkan_teks(v)) for k, v in r.items()}
         out.append(r)
     return out
+
+
+def _kolom_rupiah(o: Any) -> Any:
+    """Tabel hasil alat: semua kolom bersatuan Rupiah ditutup, di baris, jumlah, dan pembandingnya."""
+    if not isinstance(o, dict) or not isinstance(o.get("columns"), list):
+        return o
+    idr = {c.get("key") for c in o["columns"] if isinstance(c, dict) and c.get("unit") == "idr"}
+
+    def tutup(x: Any) -> Any:
+        if isinstance(x, list):
+            return [tutup(v) for v in x]
+        return {k: reg.MASK if k in idr and v is not None else tutup(v) for k, v in x.items()} if isinstance(x, dict) else x
+    return {k: tutup(v) if k in ("rows", "totals", "compare") else v for k, v in o.items()} if idr else o
+
+
+async def saring_alat(user: Optional[Dict[str, Any]]):
+    """G2-D — penyaring jawaban alat Tanya KN untuk `user`, dipasang di satu pintu (`ai_tools.execute`) dan pada hasil yang
+    disimpan. Nama pemasok mengikuti izinnya; bagi yang harga jual, beli, dan pokoknya tertutup semua, uang juga ditutup —
+    sama dengan layar dokumennya."""
+    from services import nama_pemasok
+    rx = await nama_pemasok.pola_untuk(user)
+    tutup = TERTUTUP_BAGI_GUDANG <= await tersembunyi_untuk(user)
+
+    def saring(o: Any) -> Any:
+        if tutup:
+            o = samarkan_gudang(_kolom_rupiah(o), "/api/makloon")   # kunci terluas: dokumen makloon memuat tarif dan tagihan jasa
+        return nama_pemasok.tanpa_pemasok(o, rx)
+    return saring
 
 
 async def samarkan_dokumen_ai(doc_type: str, doc: Any, user: Optional[Dict[str, Any]]) -> Any:

@@ -58,12 +58,15 @@ async def test_tanpa_izin_layar_tanpa_cetakan(klien, op, barang, peran):
 
 async def test_berkas_kiriman_sama_dengan_layar(op, db, barang, klien, peran, monkeypatch):
     """Berkas yang dikirim seseorang lewat WhatsApp = yang boleh ia cetak; kiriman otomatis (tanpa pelaku) tidak berubah."""
-    from services import delivery_service, pdf_service
+    from services import cetak_pdf, delivery_service, pdf_service
     sid = await p2._sesi_barang(klien, op["petugas"], barang["prod"], FISIK)
     isi: list = []
     asli = pdf_service.render_html
     monkeypatch.setattr(pdf_service, "render_html", lambda *a, **k: isi.append(asli(*a, **k)) or isi[-1])
-    monkeypatch.setattr(pdf_service, "render_pdf", lambda html: (b"%PDF-1.4 uji", "uji"))
+
+    async def _pdf(_html):
+        return b"%PDF-1.4 uji"
+    monkeypatch.setattr(cetak_pdf, "buat", _pdf)
     for user in (peran["dua_user"], None):
         try:
             await delivery_service.send_whatsapp("cycle_count", sid, None, "0811111111", "", "", "Uji", user=user)

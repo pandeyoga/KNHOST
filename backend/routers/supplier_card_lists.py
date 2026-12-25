@@ -24,7 +24,6 @@ G5 perbaikan akhir (I-1, M-3) — rekening koran & posisi bersih memakai pagar y
 `vendor_biaya.view` = 404, izin "salah satu" jenis hutang, dan isinya per jenis yang terlihat
 (`vendor_kind.jenis_terlihat`).
 """
-import asyncio
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -162,10 +161,11 @@ async def supplier_statement_pdf(supplier_id: str, request: Request, entity_id: 
     html = await pss.html(st, "pemasok", viewer=actor)
     if format == "html":
         return HTMLResponse(content=html)
-    from services.pdf_engine import render_pdf
-    from services.samar_berkas import html_terlihat
+    from services import cetak_pdf
     try:
-        pdf, _engine = await asyncio.to_thread(render_pdf, await html_terlihat(html))
+        pdf = await cetak_pdf.buat(html)
+    except HTTPException:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=f"Gagal membuat PDF rekening koran: {exc}") from exc
     nama = f"rekening-koran-pemasok-{(st['supplier'].get('code') or supplier_id)}-{st['from']}-{st['to']}.pdf"

@@ -7,7 +7,7 @@ import Button from "../../components/Button";
 import PageTabs from "../../components/PageTabs";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
-import { formatCurrency } from "../../utils/formatters";
+import { formatCurrency, sumMoney } from "../../utils/formatters";
 import { Bagian } from "../purchasing/daftarBagian";
 import SampleRoundList from "./SampleRoundList";
 import SampleProofGallery from "./SampleProofGallery";
@@ -20,7 +20,7 @@ function TypeCompare({ sample, code }) {
     if (rs.length === 0) return null;
     const last = rs[rs.length - 1] || {};
     const rm = ROUND_RESULT_META[last.result || ""] || ROUND_RESULT_META[""];
-    const cost = rs.reduce((a, r) => a + Number(r.cost || 0), 0);
+    const cost = sumMoney(rs.map((r) => r.cost));
     const best = rs.reduce((a, r) => (r.score != null ? Math.max(a ?? 0, Number(r.score)) : a), null);
     return { p, rs, rm, cost, best };
   }).filter(Boolean);

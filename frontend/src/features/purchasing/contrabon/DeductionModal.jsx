@@ -19,7 +19,7 @@ import useIntentKey from "../../../hooks/useIntentKey";
 import ErrorNotice from "../../../components/ErrorNotice";
 import FormModal from "../../../components/FormModal";
 import { KNSelect } from "../../../components/KNSelect";
-import { formatCurrency } from "../../../utils/formatters";
+import { diffMoney, formatCurrency, isMasked } from "../../../utils/formatters";
 import { apiErrorText } from "../../../utils/apiError";
 import { fmtDate } from "./contraBonApi";
 
@@ -81,8 +81,8 @@ export default function DeductionModal({ cb, meta, onClose, onSaved, onError }) 
   const reasonOptions = useMemo(
     () => reasons.map((r) => ({ value: r.code, label: r.label })), [reasons]);
 
-  const room = Math.max(0, Number((cb.totals || {}).bills_total || 0)
-    - Number((cb.totals || {}).deductions_total || 0));
+  const sisa = diffMoney((cb.totals || {}).bills_total, (cb.totals || {}).deductions_total);
+  const room = isMasked(sisa) ? sisa : Math.max(0, sisa);
 
   async function save() {
     setSaving(true); setErr("");

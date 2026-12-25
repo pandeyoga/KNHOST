@@ -1,7 +1,6 @@
 """Marketing — Sosial Media & Konten: kampanye, kalender post, lampiran, performa, analitik."""
 from __future__ import annotations
 
-import asyncio
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
@@ -423,15 +422,12 @@ async def calendar_pdf(request: Request, entity_id: Optional[str] = None, month:
     names = await ext.entity_names()
     ids = ctx.allowed_entity_ids if (entity_id == "all" or getattr(ctx, "view_all", False)) and not (entity_id and entity_id != "all") else [entity_id or ctx.active_entity_id]
     scope_label = "Semua badan usaha" if len(ids) > 1 else names.get(ids[0], ids[0])
-    from services import pdf_service as pdfsvc
-    from services.pdf_engine import render_pdf
-    from services.samar_berkas import html_terlihat
+    from services import cetak_pdf, pdf_service as pdfsvc
     branding = await pdfsvc.get_branding(ids[0] if len(ids) == 1 else ctx.active_entity_id)
     if len(ids) > 1:
         branding = {**branding, "company_name": "Grup Kain Nusantara"}
     html_doc = await ext.calendar_pdf_html(scope, month, branding, scope_label)
-    pdf, _engine = await asyncio.to_thread(render_pdf, await html_terlihat(html_doc))
-    return Response(content=pdf, media_type="application/pdf",
+    return Response(content=await cetak_pdf.buat(html_doc), media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="kalender-konten-{month}.pdf"'})
 
 

@@ -1,13 +1,12 @@
 """Cetak Jejak Dokumen — seluruh rantai dokumen satu jangkar sebagai satu PDF audit."""
-import asyncio
 from typing import Any, Dict, List, Optional
 
 from core_utils import now_iso
+from services import cetak_pdf
 from services import doc_refs_service as refs
 from services import nama_pemasok
 from services import pdf_service as svc
-from services.pdf_engine import fmt_rp, render_html, render_pdf
-from services.samar_berkas import html_terlihat
+from services.pdf_engine import fmt_rp, render_html
 from services.pdf_resolvers import fmt_date
 
 
@@ -32,6 +31,10 @@ async def build_trace_doc(doc_type: str, doc_id: str, depth: Optional[int], prin
                           viewer_perms: Optional[Dict[str, List[str]]] = None,
                           pembaca: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     tr = await refs.trace(doc_type, doc_id, depth=depth, viewer_perms=viewer_perms, pembaca=pembaca)
+    from services import nominal
+    from services.lingkup_gudang import bekerja_per_gudang
+    if pembaca and bekerja_per_gudang(pembaca):   # G2-D — cetakan mengikuti layar jejaknya (`redaksi_respons`)
+        tr = nominal.samarkan_gudang(tr, "/api/documents/trace")
     a = tr["anchor"] or {}
     num = {n["key"]: n["number"] for n in tr["nodes"]}
     items = [{"no": i, "stage": n["label"], "number": n["number"] + (" ★" if n.get("is_anchor") else ""),
@@ -83,5 +86,4 @@ async def render_trace(doc_type: str, doc_id: str, depth: Optional[int], printed
     html = render_html(cfg, branding, doc)
     if fmt == "html":
         return html, "text/html", doc
-    pdf, _ = await asyncio.to_thread(render_pdf, await html_terlihat(html))
-    return pdf, "application/pdf", doc
+    return await cetak_pdf.buat(html), "application/pdf", doc

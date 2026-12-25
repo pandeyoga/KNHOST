@@ -18,8 +18,12 @@ export const sumMoney = (values) => {
 /** Selisih uang aman-penanda (mis. sisa = total − bayar): salah satu tersamar → penanda (M36 d; tinjauan akhir G3 M-7). */
 export const diffMoney = (a, b) => (isMasked(a) || isMasked(b) ? NOMINAL_MASK : Number(a || 0) - Number(b || 0));
 
+/** Harga × jumlah aman-penanda: harga tersamar → penanda (G2-D). */
+export const mulMoney = (harga, jumlah) => (isMasked(harga) ? NOMINAL_MASK : (Number(harga) || 0) * (Number(jumlah) || 0));
+
 const _IDR = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
-export const formatCurrency = (value) => (isMasked(value) ? NOMINAL_MASK_RP : _IDR.format(value || 0));
+// G2-D — `NaN` = hitungan atas angka yang tidak diketahui (mis. nilai tersamar): ditulis "—", bukan "Rp 0" (angka palsu).
+export const formatCurrency = (value) => (isMasked(value) ? NOMINAL_MASK_RP : Number.isNaN(value) ? "—" : _IDR.format(value || 0));
 
 export const formatQty = (value) => new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 }).format(value || 0);
 // Stempel waktu server (ISO UTC) → "YYYY-MM-DD HH:mm" waktu lokal peramban (WIB). Dulu riwayat memotong string UTC

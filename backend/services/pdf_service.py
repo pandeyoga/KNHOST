@@ -9,15 +9,14 @@ naskah, tempat, tanda tangan, dan tanda air (`PT_LAYER_KEYS`). Token `{{rekening
 (`register_token_provider`).
 """
 from __future__ import annotations
-import asyncio
 import base64
 import copy
 import hashlib
 import io
 import json
 from db import db
-from services.pdf_engine import render_html, render_pdf
-from services.samar_berkas import html_terlihat
+from services import cetak_pdf
+from services.pdf_engine import render_html
 from services.pdf_resolvers import DOC_REGISTRY, DOKUMEN_PELANGGAN, samarkan_kode_pelanggan
 
 # ─── Default template config per dokumen ─────────────────────────────────────
@@ -747,10 +746,7 @@ async def cetak_lepas(doc: dict, pts, fmt: str = "pdf"):
     """G4-A — cetakan kerja yang tidak punya nomor dan tidak disimpan (mis. daftar ambil gabungan). → (isi, tipe)."""
     cfg, branding = await get_template_cfg(DEFAULT_CODE, None), await branding_beberapa(pts)
     html = render_html(cfg, branding, _apply_cfg_to_doc(doc, cfg, branding, {}))
-    if fmt == "html":
-        return html, "text/html"
-    pdf, _ = await asyncio.to_thread(render_pdf, await html_terlihat(html))   # G5-D — kode dan nama barang seperti terlihat pencetaknya
-    return pdf, "application/pdf"
+    return (html, "text/html") if fmt == "html" else (await cetak_pdf.buat(html), "application/pdf")
 
 
 async def build_document(doc_type: str, source_id: str, entity_id: str | None,
@@ -979,5 +975,4 @@ async def render_document(doc_type: str, source_id: str, entity_id: str | None,
     html = render_html(built["cfg"], built["branding"], built["doc"])
     if fmt == "html":
         return html, "text/html", built
-    pdf, engine = await asyncio.to_thread(render_pdf, await html_terlihat(html))
-    return pdf, "application/pdf", built
+    return await cetak_pdf.buat(html), "application/pdf", built

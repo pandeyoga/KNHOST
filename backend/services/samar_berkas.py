@@ -5,7 +5,7 @@ teksnya: setiap kode barang (`field_visibility._mask_sku`), nama barang yang mem
 isi kolom yang berjudul mutu, LOT, atau asal.
 
 * CSV, Excel, dan halaman cetak: `redaksi_respons` memanggil `samarkan` untuk SEMUA rute, jadi unduhan baru ikut dengan sendirinya.
-* PDF tidak bisa disamarkan sesudah jadi: halaman sumbernya lewat `html_terlihat` sebelum `pdf_engine.render_pdf`.
+* PDF tidak bisa disamarkan sesudah jadi: halaman sumbernya lewat `html_terlihat` di dalam `cetak_pdf.buat`.
 Keduanya dijaga `scripts/guardrails/verify_samar_berkas.py` (INV-SAMAR-BERKAS-01).
 """
 from __future__ import annotations

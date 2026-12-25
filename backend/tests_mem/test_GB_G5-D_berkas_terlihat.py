@@ -95,9 +95,9 @@ async def test_unduhan_dasbor_penjualan_seperti_terlihat(isi, klien, pembaca, be
 
 
 async def test_pdf_dibuat_dari_isi_yang_sudah_disamarkan(isi, klien, pembaca, kepala_admin, monkeypatch):
-    from services import pdf_engine
+    from services import cetak_pdf
     dibuat = []
-    monkeypatch.setattr(pdf_engine, "render_pdf", lambda html: (dibuat.append(html), (b"%PDF-1.4 uji", "uji"))[1])
+    monkeypatch.setattr(cetak_pdf, "_kerjakan", lambda html, _batas: (dibuat.append(html), b"%PDF-1.4 uji")[1])
     for h, harap in ((pembaca, False), (kepala_admin, True)):
         r = await klien.get(f"/api/penjualan/unduh?{NOV}&format=pdf&belah=barang", headers={**h, "X-Entity-Id": KSC})
         assert r.status_code == 200 and r.content.startswith(b"%PDF"), r.text
