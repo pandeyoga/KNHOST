@@ -13,7 +13,9 @@ YANG DIPERIKSA (pohon AST `backend/routers/*.py`; setiap fungsi berdekorator rut
     `sales_ownership.*`, `can_access_customer`, …);
   · BADAN USAHA — jalur rute berisi id dokumen (`{…}`) tetapi tidak memanggil satu pun pagar badan usaha
     (`assert_entity_access`, `guard_doc`, `resolve_*`, `ambil_dokumen`, …). Router gudang/RFID diperiksa penjaga
-    kembarannya `verify_scope_guard.py`, jadi tidak dihitung dua kali.
+    kembarannya `verify_scope_guard.py`, jadi tidak dihitung dua kali;
+  · SEBAGIAN JALUR (P1-G) — pagarnya ada, tetapi hanya di salah satu cabang badan rutenya (`_jalur.selalu`), misalnya hanya
+    untuk satu nilai status. Tidak punya garis dasar: pengecualiannya `SEBAGIAN`, beralasan dan hanya boleh berkurang.
 
 YANG TIDAK TERLIHAT DI SINI: pagar yang dipasang di dalam layanan (rutenya tercatat di garis dasar) dan pagar yang
 dipanggil dengan dokumen yang salah. Pelengkapnya matriks peran × pintu `backend/tests_mem/test_GB_G1-E_cakupan_pemilik.py`.
@@ -39,6 +41,7 @@ from typing import Dict, Iterable, List, Set, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import BACKEND, Guard, G, R, X  # noqa: E402
+from _jalur import selalu  # noqa: E402
 from _ratchet import BASE_DIR, compare, load_baseline, tightened, write_baseline  # noqa: E402
 from verify_scope_guard import SCOPE_ROUTERS  # noqa: E402
 
@@ -70,6 +73,16 @@ PAGAR_PT = PAGAR_PEMILIK | {
     "resolve_work_scope", "resolve_scope_ids", "resolve_requested_entity", "can_access",
     # G3-A — `assert_entity_access` + kaitan fisik gudang (entity_scope.pastikan_akses)
     "pastikan_akses",
+    # permintaan desain: pagar PT + "milik sendiri" desainernya (routers/design_requests.py)
+    "_get_guarded",
+    "_operator_device",   # perangkat RFID: gudang perangkat + PT yang boleh memakai gudangnya (routers/rfid_v2.py)
+}
+#: Rute yang pagarnya memang cukup di sebagian jalur: (berkas, fungsi) → alasannya. Hanya boleh berkurang (baris basi = merah).
+SEBAGIAN = {
+    ("routers/approval_rules.py", "get_approval_rule"): "aturan bersama tidak ber-PT; aturan PT dipagari",
+    ("routers/expense_vendors.py", "get_expense_vendor"): "master pemasok biaya dipakai bersama; sisa tagihannya disaring per PT",
+    ("routers/hr_tracking.py", "visit_photo"): "pemilik kunjungan selalu boleh; orang lain dipagari",
+    ("routers/settings.py", "delete_payment_term"): "baris bersama tidak ber-PT (pemegang izinnya); baris PT lewat `ems.revert(ctx)`",
 }
 #: Parameter jalur yang selalu id dokumen ber-pemilik, walau dokumennya dimuat di layanan.
 PARAM_PEMILIK = {"order_id": "sales_orders", "customer_id": "customers"}
@@ -106,6 +119,18 @@ def _jalur(fn: ast.AST) -> List[str]:
                 and isinstance(d.args[0], ast.Constant):
             out.append(str(d.args[0].value))
     return out
+
+
+SEBAGIAN_JALUR = "badan usaha: pagarnya hanya di sebagian jalur"
+
+
+def _memagari(n: ast.AST, isi: Dict[str, tuple], jangkau) -> bool:
+    """Panggilan ini memagari badan usaha: pagarnya sendiri, `ctx` diteruskan, atau pembantu berkas ini yang memuat pagar."""
+    if not isinstance(n, ast.Call):
+        return False
+    nama = _nama(n.func)
+    return nama in PAGAR_PT or any(isinstance(a, ast.Name) and a.id == "ctx" for a in [*n.args, *[k.value for k in n.keywords]]) \
+        or (nama in isi and bool(jangkau(nama)[0] & PAGAR_PT))
 
 
 def periksa(rel: str, text: str, ber_pemilik: Set[str]) -> List[Tuple[str, int, str]]:
@@ -159,6 +184,8 @@ def periksa(rel: str, text: str, ber_pemilik: Set[str]) -> List[Tuple[str, int, 
             out.append((nama, fn.lineno, "pemilik (" + ", ".join(sorted(kena)) + ")"))
         if params and not gudang and not (panggil & PAGAR_PT):
             out.append((nama, fn.lineno, "badan usaha"))
+        elif params and not gudang and not selalu(fn.body, lambda n: _memagari(n, isi, jangkau)):
+            out.append((nama, fn.lineno, SEBAGIAN_JALUR))
     return out
 
 
@@ -220,6 +247,15 @@ def uji_diri() -> int:
         ("koleksi tanpa pemilik di daftar", 0,
          "@router.get('/x')\nasync def a(request):\n    return await db.warehouses.find({}).to_list(5)\n"),
     ]
+    kasus += [
+        ("pagar hanya untuk satu nilai status (P1-G)", 1,
+         "async def _muat(kid, request):\n    d = await db.kontrak.find_one({'id': kid})\n    assert_entity_access(d, 'kontrak', ctx)\n    return d\n\n"
+         "@router.post('/kontrak/{kid}/status')\nasync def a(kid, payload, request):\n    if payload.status == 'siap':\n        await _muat(kid, request)\n    return await layanan.ubah(kid)\n"),
+        ("pagar di kedua cabang, atau cabang lainnya menolak", 0,
+         "@router.post('/kontrak/{kid}/status')\nasync def a(kid, payload, request):\n    if payload.x:\n        await guard_doc(request, 'kontrak', d)\n    else:\n        raise HTTPException(400)\n    return 1\n"),
+        ("pagar bila dokumennya ada", 0,
+         "@router.post('/kontrak/{kid}')\nasync def a(kid, request):\n    d = await layanan.ambil(kid)\n    if d:\n        await guard_doc(request, 'kontrak', d)\n    return d\n"),
+    ]
     gagal = [(nama, harap, n(src)) for nama, harap, src in kasus if n(src) != harap]
     if n(kasus[2][2], "routers/wms.py") != 0:
         gagal.append(("router gudang diperiksa verify_scope_guard", 0, 1))
@@ -242,6 +278,8 @@ def main() -> int:
         for rel, fn, ln, jenis in rows:
             print(f"backend/{rel}:{ln}\t{fn}\t{jenis}")
         return 0
+    sebagian = [r for r in rows if r[3] == SEBAGIAN_JALUR]
+    rows = [r for r in rows if r[3] != SEBAGIAN_JALUR]
     cur = hitung(rows)
     if "--init" in sys.argv:
         p = write_baseline(NAME, cur, NOTE)
@@ -261,6 +299,12 @@ def main() -> int:
         g.add(f"backend/{kunci} — tanpa pagar {'; '.join(jenis[kunci])}. Pakai `owner_scope.ambil_dokumen` (satu dokumen) "
               "atau `owner_scope.saring_daftar` (daftar); bila memang tanpa dokumen ber-pagar tulis "
               "`# tanpa-pagar: <alasan>` di fungsinya.")
+    for rel, fn, ln, j in sebagian:
+        if (rel, fn) not in SEBAGIAN:
+            g.add(f"backend/{rel}::{fn} (baris {ln}) — {j}. Panggil pagarnya sebelum percabangan; bila memang cukup di satu cabang, "
+                  "catat di `SEBAGIAN` beserta alasannya.")
+    for kunci in sorted(set(SEBAGIAN) - {(rel, fn) for rel, fn, _ln, _j in sebagian}):
+        g.add(f"SEBAGIAN {kunci[0]}::{kunci[1]} — pengecualian basi (sudah berpagar atau tidak ada); hapus barisnya.")
     if "--update" in sys.argv:
         write_baseline(NAME, tightened(cur, base), NOTE)
         print("garis dasar dikencangkan")

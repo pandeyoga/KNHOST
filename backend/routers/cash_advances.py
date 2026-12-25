@@ -35,7 +35,8 @@ async def list_expense_categories(request: Request, active_only: bool = Query(Fa
 @router.patch("/expense-categories/{code}")
 async def update_expense_category(code: str, payload: ExpenseCategoryUpdate, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "cash_settlement", "manage")
-    return await svc.update_expense_category(code, payload.model_dump(exclude_none=True), actor)
+    ctx = await entity_ctx(request)
+    return await svc.update_expense_category(code, payload.model_dump(exclude_none=True), actor, entity_id=ctx.active_entity_id)
 
 
 # ─── Cash Advance (Form PD) ──────────────────────────────────────

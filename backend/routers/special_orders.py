@@ -1357,9 +1357,9 @@ async def update_special_order_status(
     """
     await require_permission(request, "order", "update")
     user = await current_user(request)
+    od = await _od_or_404(order_id, request)   # P1-G — pagar yang sama dengan rute lain pesanan ini, untuk semua status
     if payload.status == "ready":   # G1-H — "Siap" dengan tangan memakai syarat yang sama; pesanan lama tanpa tahapan dinilai orangnya
         from services.special_order_status import belum_cukup
-        od = await _od_or_404(order_id, request)
         kurang = await belum_cukup(od) if od.get("request_types") else []
         if kurang:
             raise HTTPException(status_code=400, detail=f"Belum bisa ditandai Siap: {', '.join(kurang)} belum tersedia cukup.")

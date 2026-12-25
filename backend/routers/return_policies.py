@@ -16,14 +16,26 @@ from pymongo import ReturnDocument
 from db import db
 from dependencies import require_permission, require_any_permission, audit
 from core_utils import new_id, now_iso, safe_doc
-from entity_scope import entity_ctx
+from entity_scope import EntityContext, entity_ctx, resolve_requested_entity
 from schemas import SalesReturnPolicyCreate, GenericPatch, SALES_RETURN_TYPES, SALES_RETURN_OUTCOMES
-from services import master_status
+from services import master_status, owner_scope
+from services.entity_master_service import GLOBAL_VALUES
 from services import return_policy_service as rps
 
 router = APIRouter(prefix="/api")
 
 VALID_SCOPES = ("global", "category", "customer")
+
+
+async def _kebijakan(request: Request, policy_id: str) -> Dict[str, Any]:
+    """P1-G — satu kebijakan untuk dibaca atau diubah: kebijakan bersama, atau milik badan usaha dalam penugasan (selain itu 404)."""
+    return await owner_scope.ambil_dokumen(request, "sales_return_policies", policy_id, tidak_ada="Kebijakan tidak ditemukan")
+
+
+def _pt_kebijakan(ctx: EntityContext, entity_id: Any) -> None:
+    """P1-G — kebijakan hanya ditujukan ke semua badan usaha atau ke badan usaha dalam penugasan (403)."""
+    if entity_id not in GLOBAL_VALUES:
+        resolve_requested_entity(ctx, entity_id)
 
 
 def _clean(doc: Dict[str, Any]) -> Dict[str, Any]:
@@ -80,7 +92,6 @@ async def sales_return_eligibility(
     """Evaluasi kelayakan & deadline retur jual untuk sebuah order (R0)."""
     await require_permission(request, "sales_return", "view")
     # Isolasi entitas + G1-E cakupan pemilik: order harus dalam cakupan pengguna.
-    from services import owner_scope
     order = await owner_scope.ambil_dokumen(request, "sales_orders", order_id, tidak_ada="Pesanan tidak ditemukan")
     return await rps.check_sales_return_eligibility(order, return_type=return_type, hangtag_missing=hangtag_missing,
                                                     cut_by_customer=cut_by_customer,
@@ -111,6 +122,7 @@ async def create_sales_return_policy(payload: SalesReturnPolicyCreate,
     """Buat kebijakan retur jual baru."""
     actor = await require_permission(request, "sales_return", "policy")   # keputusan owner 2026-10-21
     ctx = await entity_ctx(request)
+    _pt_kebijakan(ctx, payload.entity_id)
     if not payload.name.strip():
         raise HTTPException(status_code=400, detail="Nama kebijakan wajib diisi")
     scope = (payload.scope or "global").strip().lower()
@@ -161,10 +173,7 @@ async def get_sales_return_policy(policy_id: str, request: Request) -> Dict[str,
     # Sama seperti daftarnya: MEMBACA satu kebijakan cukup dengan izin retur.
     await require_any_permission(request, [("settings", "view"),
                                            ("sales_return", "view")])
-    doc = await db.sales_return_policies.find_one({"id": policy_id}, {"_id": 0})
-    if not doc:
-        raise HTTPException(status_code=404, detail="Kebijakan tidak ditemukan")
-    return doc
+    return await _kebijakan(request, policy_id)
 
 
 # ─── UPDATE ──────────────────────────────────────────────────────────────────
@@ -173,9 +182,7 @@ async def get_sales_return_policy(policy_id: str, request: Request) -> Dict[str,
 async def update_sales_return_policy(policy_id: str, payload: GenericPatch,
                                      request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "sales_return", "policy")   # keputusan owner 2026-10-21
-    existing = await db.sales_return_policies.find_one({"id": policy_id}, {"_id": 0})
-    if not existing:
-        raise HTTPException(status_code=404, detail="Kebijakan tidak ditemukan")
+    await _kebijakan(request, policy_id)
     allowed = {"name", "scope", "scope_ref", "window_days", "allowed_return_types",
                "allowed_outcomes", "restocking_fee_pct", "require_inspection",
                "enforce_window", "link_to_supplier_window", "condition_requirements",
@@ -184,6 +191,8 @@ async def update_sales_return_policy(policy_id: str, payload: GenericPatch,
     await master_status.periksa("sales_return_policies", updates, policy_id)
     if not updates:
         raise HTTPException(status_code=400, detail="Tidak ada field valid untuk diupdate")
+    if "entity_id" in updates:
+        _pt_kebijakan(await entity_ctx(request), updates["entity_id"])
     # Normalisasi & validasi numerik/enum
     if "scope" in updates:
         sc = str(updates["scope"] or "global").strip().lower()
@@ -227,9 +236,7 @@ async def update_sales_return_policy(policy_id: str, payload: GenericPatch,
 @router.delete("/sales-return-policies/{policy_id}")
 async def deactivate_sales_return_policy(policy_id: str, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "sales_return", "policy")   # keputusan owner 2026-10-21
-    existing = await db.sales_return_policies.find_one({"id": policy_id}, {"_id": 0})
-    if not existing:
-        raise HTTPException(status_code=404, detail="Kebijakan tidak ditemukan")
+    await _kebijakan(request, policy_id)
     updated = await db.sales_return_policies.find_one_and_update(
         {"id": policy_id}, {"$set": {"status": "inactive", "updated_at": now_iso()}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
