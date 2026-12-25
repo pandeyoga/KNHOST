@@ -43,13 +43,13 @@ export default function UnreadableLabelModal({ task, supplierId, busy, onClose, 
       subtitle={`Barang dari PO ${task.po_number}: ${task.product_name}`} size="md" testId="unreadable-label-modal"
       onSubmit={submit} submitLabel={busy ? "Menyimpan…" : "Catat roll (manual override)"}
       submitTestId="unreadable-label-submit" cancelTestId="unreadable-label-cancel" error={err}>
-      <div className="space-y-2.5 text-[11px]">
-        <div className="rounded-md border border-[#E5F0FF] bg-[#F5F9FF] px-2 py-1.5 text-[10.5px] text-[#0058CC]">
+      <div className="space-y-2.5 text-fs-12">
+        <div className="rounded-md border border-kn-divider bg-kn-action-soft px-2 py-1.5 text-fs-12 text-kn-action">
           Produk KN: <b>{task.sku}</b> — {task.product_name}. Kejadian ini dicatat sebagai <b>manual override</b> untuk laporan % label tidak terbaca per supplier.
         </div>
         {items.length > 1 && (
           <label className="block">
-            <span className="mb-0.5 block text-[10px] font-semibold text-[#6B6B73]">Barang versi supplier (dari item PO)</span>
+            <span className="mb-0.5 block text-fs-12 font-semibold text-kn-text-2">Barang versi supplier (dari item PO)</span>
             <KNSelect data-testid="unreadable-supplier-item-select" value={f.supplier_item_id}
               onValueChange={(v) => setF({ ...f, supplier_item_id: v })} className="field" placeholder="Pilih barang supplier"
               options={items.map((i) => ({ value: i.id, label: `${i.supplier_sku} — ${i.supplier_item_name || i.sku}` }))} />
@@ -57,17 +57,17 @@ export default function UnreadableLabelModal({ task, supplierId, busy, onClose, 
         )}
         <div className="grid grid-cols-2 gap-2">
           <label className="block">
-            <span className="mb-0.5 block text-[10px] font-semibold text-[#6B6B73]">Nomor roll supplier *</span>
+            <span className="mb-0.5 block text-fs-12 font-semibold text-kn-text-2">Nomor roll supplier *</span>
             <input data-testid="unreadable-roll-no-input" value={f.supplier_roll_no} autoFocus
               onChange={(e) => setF({ ...f, supplier_roll_no: e.target.value })} className="field font-mono" placeholder="mis. R-00123" />
           </label>
           <label className="block">
-            <span className="mb-0.5 block text-[10px] font-semibold text-[#6B6B73]">Lot / dye lot supplier</span>
+            <span className="mb-0.5 block text-fs-12 font-semibold text-kn-text-2">Lot / dye lot supplier</span>
             <input data-testid="unreadable-lot-input" value={f.lot}
               onChange={(e) => setF({ ...f, lot: e.target.value })} className="field font-mono" placeholder="mis. DL-2407" />
           </label>
           <label className="block">
-            <span className="mb-0.5 block text-[10px] font-semibold text-[#6B6B73]">Panjang di label</span>
+            <span className="mb-0.5 block text-fs-12 font-semibold text-kn-text-2">Panjang di label</span>
             <div className="flex gap-1">
               <input type="number" step="0.01" data-testid="unreadable-length-input" value={f.declared_length}
                 onChange={(e) => setF({ ...f, declared_length: e.target.value })} className="field flex-1 tabular-nums" placeholder="120" />
@@ -76,23 +76,23 @@ export default function UnreadableLabelModal({ task, supplierId, busy, onClose, 
             </div>
           </label>
           <label className="block">
-            <span className="mb-0.5 block text-[10px] font-semibold text-[#6B6B73]">Berat di label (kg)</span>
+            <span className="mb-0.5 block text-fs-12 font-semibold text-kn-text-2">Berat di label (kg)</span>
             <input type="number" step="0.001" data-testid="unreadable-weight-input" value={f.declared_weight_kg}
               onChange={(e) => setF({ ...f, declared_weight_kg: e.target.value })} className="field tabular-nums" placeholder="opsional" />
           </label>
           <label className="block">
-            <span className="mb-0.5 block text-[10px] font-semibold text-[#6B6B73]">Kode warna supplier</span>
+            <span className="mb-0.5 block text-fs-12 font-semibold text-kn-text-2">Kode warna supplier</span>
             <input data-testid="unreadable-color-input" value={f.color_code}
               onChange={(e) => setF({ ...f, color_code: e.target.value })} className="field font-mono" placeholder="opsional" />
           </label>
           <label className="block">
-            <span className="mb-0.5 block text-[10px] font-semibold text-[#6B6B73]">Alasan *</span>
+            <span className="mb-0.5 block text-fs-12 font-semibold text-kn-text-2">Alasan *</span>
             <KNSelect data-testid="unreadable-reason-select" value={f.reason} onValueChange={(v) => setF({ ...f, reason: v })}
               className="field" options={REASONS} />
           </label>
         </div>
         <label className="block">
-          <span className="mb-0.5 block text-[10px] font-semibold text-[#6B6B73]">Catatan</span>
+          <span className="mb-0.5 block text-fs-12 font-semibold text-kn-text-2">Catatan</span>
           <input data-testid="unreadable-note-input" value={f.reason_note}
             onChange={(e) => setF({ ...f, reason_note: e.target.value })} className="field" placeholder="mis. label basah terkena hujan" />
         </label>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, Package, RefreshCw, X } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { rememberDocEntities } from "../../services/docEntityRegistry";
 import ErrorNotice from "../../components/ErrorNotice";
@@ -11,7 +11,7 @@ import InboundTaskPanel, { TaskBadge } from "./inbound/InboundTaskPanel";
 import { hasRolls, rollsText } from "../../components/QtyDual";
 import useReceivingUom from "../../hooks/useReceivingUom";
 import useIntentKey from "../../hooks/useIntentKey";
-import { formatQty } from "../../utils/formatters";
+import { formatDateId, formatQty } from "../../utils/formatters";
 import RollLabelActions from "../../components/RollLabelActions";
 import { PrintRfidButton } from "../rfid/PrintRfidDialog";   // Paket B — cetak label RFID hasil penerimaan
 import { CetakUlangButton } from "../rfid/CetakUlangDialog";   // G1-B — centang roll lalu cetak ulang
@@ -22,21 +22,17 @@ import { askReason, askText } from "../../services/confirmService";
 import useReceivingMode from "../../hooks/useReceivingMode";
 import { can } from "../../config/roles";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
-import SaringanKerja, { KeteranganKerja, useSaringanKerja } from "./SaringanKerja";
+import SaringanKerja, { useSaringanKerja } from "./SaringanKerja";
 import ListLimitNote, { metaFromHeaders } from "./ListLimitNote";   // FIX-7 (B3b LST-01)
-import { ListToolbar, SearchInput } from "../../components/ListPageParts";
-import EmptyState, { listStateKind } from "../../components/EmptyState";
-import { OpsCount, OpsList, OpsRow, OpsSelect, OpsSplit, warehouseOptions } from "./OpsListParts";   // pola UI M26
+import Button from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
+import FilterSelect from "../../components/FilterSelect";
+import ListToolbar from "../../components/ListToolbar";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import SearchInput from "../../components/SearchInput";
+import usePagedRows from "../../hooks/usePagedRows";
+import { warehouseOptions } from "./OpsListParts";
 import { useBarangDikenal } from "../../hooks/useKatalog";
-
-function MiniBar({ pct, status }) {
-  const color = status === 'completed' ? 'bg-[#34C759]' : status === 'escalated' ? 'bg-red-400' : 'bg-[#007AFF]';
-  return (
-    <div className="h-1 w-full rounded-full bg-gray-200 overflow-hidden">
-      <div className={`h-full rounded-full transition-all ${color}`} style={{ width: `${Math.min(pct, 100)}%` }} />
-    </div>
-  );
-}
 
 const EMPTY_SCAN = { doc_uom: "", doc_qty: "", batch: "", lot: "", dye_lot: "",
                      grade: "A", roll_id: "", bin_id: "" };
@@ -65,6 +61,7 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
   const [cameraActive, setCameraActive] = useState(false);
   const [scanData, setScanData] = useState(EMPTY_SCAN);
 
+  const [showStats, setShowStats] = useState(false);
   const [showEscalateModal, setShowEscalateModal] = useState(false);
   const [escalationReason, setEscalationReason] = useState("");
   // FASE P5 — galat eskalasi tampil DI DALAM pop-upnya (lihat OutboundScanInterface).
@@ -92,16 +89,15 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
   useEffect(() => { fetchTasks(); }, [filterStatus, kerja.param]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // Jembatan PO → Gudang ("Terima Barang" di detail PO): pilih tugas penerimaan PO itu
-  // yang masih terbuka (bila semua selesai, tugas terbaru) lalu gulir ke barisnya.
+  // yang masih terbuka (bila semua selesai, tugas terbaru) lalu buka jendelanya.
   useEffect(() => {
     if (!focusPoId || loading || !fetched) return;
     const mine = shownTasks.filter((x) => x.po_id === focusPoId);
     const t = mine.find((x) => !["completed", "put_away"].includes(x.status)) || mine[0];
     if (t) {
       selectTask(t);
-      setTimeout(() => document.querySelector(`[data-testid="inbound-task-${t.id}"]`)?.scrollIntoView({ block: "center" }), 50);
     } else if (shownTasks.length) {
-      setError("Belum ada tugas penerimaan untuk PO ini — PO mungkin belum disetujui.");
+      setError("Belum ada tugas terima untuk PO ini. PO mungkin belum disetujui.");
     }
     onFocusConsumed?.();
   }, [focusPoId, tasks, loading, fetched]); // eslint-disable-line
@@ -149,7 +145,7 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
       setListMeta(metaFromHeaders(res, (res.data || []).length));
       setError("");
       setLoadErr(null);
-    } catch (e) { setError(e.response?.data?.detail || "Gagal memuat inbound task."); setLoadErr(e); }
+    } catch (e) { setLoadErr(e); }
     finally { setLoading(false); setFetched(true); }
   };
 
@@ -222,7 +218,7 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
     if ((selectedTask.received_qty || 0) < selectedTask.expected_qty && selectedTask.status !== "qc_check") {
       setError(`Jumlah diterima (${formatQty(selectedTask.received_qty || 0)} ${selectedTask.unit || ""}) `
         + `masih di bawah pesanan (${formatQty(selectedTask.expected_qty)} ${selectedTask.unit || ""}). `
-        + `Terima sisanya, atau eskalasi ke manajer bila barangnya memang kurang.`);
+        + `Terima sisanya, atau laporkan ke manajer bila barangnya memang kurang.`);
       return;
     }
     const isKg = (selectedTask.unit || "").toLowerCase() === "kg";
@@ -242,9 +238,9 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
     const sjMode = uom.options?.supplier_dn_mode || "warn";
     let supplierDn = "";
     if (selectedTask.po_id && sjMode !== "off" && !(uom.options?.supplier_dn_known || []).length) {
-      const v = await askText({ title: "Nomor SJ supplier", reasonLabel: "Nomor surat jalan supplier",
+      const v = await askText({ title: "Nomor surat jalan pemasok", reasonLabel: "Nomor surat jalan",
         message: sjMode === "block" ? "Wajib diisi sebelum penerimaan diselesaikan."
-          : "Disarankan diisi supaya lot baru membawa SJ asal. Kosongkan bila memang tidak ada.",
+          : "Sebaiknya diisi supaya asal lot baru bisa dilacak. Kosongkan bila memang tidak ada.",
         reasonRequired: sjMode === "block", confirmLabel: "Selesaikan penerimaan" });
       if (v === null) return;
       supplierDn = v.trim();
@@ -302,7 +298,7 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
       if (!overrideReason && canOverride && e.response?.status === 400 && /alasan override/i.test(msg)) {
         setSubmitting(false);
         const reason = await askReason({ title: "Lanjutkan walau selisih di luar batas?", message: msg,
-          reasonLabel: "Alasan override (tercatat di audit)", confirmLabel: "Lanjutkan" });
+          reasonLabel: "Alasan (tercatat bersama nama Anda)", confirmLabel: "Lanjutkan" });
         if (reason) submitComplete(reason);
         return;
       }
@@ -313,7 +309,7 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
 
   const handleEscalate = async () => {
     if (!escalationReason.trim()) {
-      setEscalateError("Tulis dulu alasan eskalasinya — manajer memakai catatan ini untuk memutuskan.");
+      setEscalateError("Tulis dulu kendalanya. Manajer memutuskan dari catatan ini.");
       return;
     }
     setEscalateError("");
@@ -326,71 +322,46 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
       setEscalationReason("");
       fetchTasks();
       setSelectedTask(null);
-      notifySuccess("Dieskalasi ke manajer", "Tugas menunggu keputusan manajer.");
-    } catch (e) { setEscalateError(apiErrorText(e, "Gagal mengeskalasi tugas.")); }
+      notifySuccess("Kendala dilaporkan", "Tugas menunggu keputusan manajer.");
+    } catch (e) { setEscalateError(apiErrorText(e, "Kendala belum terkirim.")); }
     finally { setSubmitting(false); }
   };
 
-  const FILTERS = ["all", "waiting_goods", "receiving", "qc_check", "escalated"];
-  const FILTER_LABELS = { all: "Semua", waiting_goods: "Menunggu barang", receiving: "Sedang diterima", qc_check: "Cek QC", escalated: "Dieskalasi" };
-  const listKind = listStateKind({ loading: loading || !fetched, error: loadErr, count: visibleTasks.length,
-    filtered: kerja.aktif || filterStatus !== "all" || Boolean(whFilter) || Boolean(q.trim()) });
+  const FILTERS = { "": "Semua status", waiting_goods: "Menunggu barang", receiving: "Sedang diterima", qc_check: "Cek QC", escalated: "Ada kendala" };
+  const { pageRows, pager } = usePagedRows(visibleTasks, { testId: "inbound-pager" });
+  const pesan = <ErrorNotice message={error} onRetry={selectedTask ? undefined : fetchTasks} onDismiss={() => setError("")} testId="inbound-scan-error" />;
 
   return (
-    <div data-testid="inbound-scan-panel" className="flex flex-col gap-3">
-      <ErrorNotice message={error} onRetry={fetchTasks} onDismiss={() => setError("")} testId="inbound-scan-error" />
+    <div data-testid="inbound-scan-panel">
+      {!selectedTask && pesan}
       {/* FASE C — hasil pembentukan lot setelah penerimaan + peringatan kelengkapan */}
       {lotResult && (
-        <div data-testid="gr-lot-result"
-          className={`rounded-md border px-2.5 py-2 ${lotResult.warnings.length
-            ? "border-amber-200 bg-amber-50" : "border-emerald-200 bg-emerald-50"}`}>
-          <div className="flex items-start gap-2">
-            <div className="min-w-0 flex-1">
-              <p className="text-[11.5px] font-semibold text-[#1C1C1E]">
-                Penerimaan selesai · lot terbentuk:{" "}
-                {(lotResult.lots || []).map((l) => l.lot_number).join(", ") || "—"}
-              </p>
-              {(lotResult.warnings || []).map((w) => (
-                <p key={w} className="text-[10.5px] text-amber-800">⚠ {w}</p>
-              ))}
-              {lotResult.variance?.note && (
-                <p data-testid="gr-receipt-variance" className="text-[10.5px] font-semibold text-[#B26A00]">
-                  Catatan selisih ke purchasing: {lotResult.variance.note}
-                </p>
-              )}
-              {!lotResult.warnings.length && (
-                <p className="text-[10.5px] text-emerald-700">
-                  Identitas lot lengkap — traceability & recall siap dipakai.
-                </p>
-              )}
-              {(lotResult.rolls || []).length > 0 && (
+        <DetailPopup open onClose={() => setLotResult(null)} testId="gr-lot-result" maxWidth="max-w-xl" title="Penerimaan selesai"
+          subtitle={(lotResult.lots || []).length ? `Lot ${(lotResult.lots || []).map((l) => l.lot_number).join(", ")}` : ""}>
+          <div className="grid gap-3 text-fs-14">
+            {(lotResult.warnings || []).map((w) => <p key={w} className="text-kn-warning-text">{w}</p>)}
+            {lotResult.variance?.note && <p data-testid="gr-receipt-variance" className="text-kn-warning-text">Catatan selisih ke pembelian: {lotResult.variance.note}</p>}
+            {!lotResult.warnings.length && <p>Identitas lot lengkap, asalnya bisa dilacak.</p>}
+            {(lotResult.rolls || []).length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
                 <RollLabelActions rolls={lotResult.rolls} ctx={{ product_name: lotResult.task?.product_name, po_number: lotResult.task?.po_number, warehouse_id: lotResult.task?.warehouse_id }}
                   source={`inbound:${lotResult.task?.id || ""}`} testPrefix="gr-labels" />
-              )}
-              {(lotResult.rolls || []).length > 0 && (
                 <PrintRfidButton source={`grn:${lotResult.task?.id || ""}`} rollIds={lotResult.rolls.map((r) => r.id)}
-                  testId="gr-print-rfid" title="Cetak label RFID — hasil penerimaan" />
-              )}
-              {(lotResult.rolls || []).length > 0 && lotResult.task?.id && <CetakUlangButton source={`grn:${lotResult.task.id}`} testId="gr-cetak-ulang" />}
-            </div>
-            <button data-testid="gr-lot-result-close" className="text-[#6B6B73]"
-              onClick={() => setLotResult(null)}><X size={14} /></button>
+                  testId="gr-print-rfid" title="Cetak label RFID hasil penerimaan" />
+                {lotResult.task?.id && <CetakUlangButton source={`grn:${lotResult.task.id}`} testId="gr-cetak-ulang" />}
+              </div>
+            )}
           </div>
-        </div>
+        </DetailPopup>
       )}
       {grnEntities.length > 0 && (
-        <div data-testid="inbound-grn-mode-banner" className="flex items-center justify-between gap-3 rounded-xl border border-[#BFE5DC] bg-[#F0FAF7] px-3 py-2 text-[11.5px] text-[#0F766E]">
-          <span><b>{grnEntities.map((e) => e.entity_name).join(", ")}</b> memakai Kedatangan Barang. Tugas baru diterima lewat layar Kedatangan (surat jalan → hitung fisik); di sini hanya tugas lama yang sudah berjalan.</span>
-          <a data-testid="inbound-grn-open" href="?view=goods-receipts" className="primary-button whitespace-nowrap !py-1">Buka Kedatangan Barang</a>
-        </div>
+        <p data-testid="inbound-grn-mode-banner" className="mb-3 text-fs-13 text-kn-text-2">
+          <b>{grnEntities.map((e) => e.entity_name).join(", ")}</b> menerima barang lewat tab <a data-testid="inbound-grn-open" href="?view=goods-receipts" className="font-semibold text-kn-action underline">Kedatangan</a>. Di sini hanya tugas lama yang sudah berjalan.
+        </p>
       )}
-      {/* Pola UI gelombang Gudang (M26, pemilik 16 Nov) — bilah daftar sama dengan Kedatangan, Barang Keluar & Cutting:
-          Cari → Status ▾ → Gudang ▾ → jumlah · Muat ulang/Unduh di kanan (dulu deret chip status hijau + tombol muat ulang
-          di kepala daftar). Cari & gudang menyaring tugas yang sudah dimuat. */}
-      <ListToolbar testId="inbound-filters" actions={(
+      <ListToolbar testId="inbound-filters" count={fetched ? `${formatQty(visibleTasks.length)} tugas` : "Memuat…"} actions={(
         <>
-          <button type="button" className="icon-button" onClick={fetchTasks} aria-label="Muat ulang" title="Muat ulang"
-            data-testid="inbound-refresh"><RefreshCw size={14} /></button>
+          <Button testId="inbound-label-stats" onClick={() => setShowStats(true)}>Mutu label pemasok</Button>
           <ExportMenu dataset="wms_tasks" label="tugas-barang-masuk" scope="work" testId="inbound-export" search={q}
             unsupported={kerja.aktif ? "Saringan tanggal datang dan pemasok belum diikuti berkas Excel. Kosongkan dulu saringan itu." : ""}
             filters={[["flow_type", "eq", "inbound"], ["source_type", "eq", "purchase_order"],
@@ -398,72 +369,38 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
             sort={[{ key: "created_at", dir: "desc" }]} />
         </>
       )}>
-        <SearchInput testId="inbound-search" value={q} onChange={setQ} placeholder="Cari no. PO, pemasok, produk, SKU…"
-          className="min-w-[220px] flex-1 sm:max-w-[320px]" />
-        <OpsSelect testId="inbound-status" label="Status" value={filterStatus} onChange={(v) => setFilterStatus(v || "all")}
-          width="min-w-[170px]" options={FILTERS.map((s) => ({ value: s, label: s === "all" ? "Semua status" : FILTER_LABELS[s] }))} />
-        <OpsSelect testId="inbound-wh" label="Gudang" value={whFilter} onChange={setWhFilter}
-          width="min-w-[170px]" searchable={whOptions.length > 9} options={whOptions} />
+        <SearchInput testId="inbound-search" value={q} onChange={setQ} placeholder="Cari PO, pemasok, atau barang" />
+        <FilterSelect testId="inbound-status" ariaLabel="Status" value={filterStatus === "all" ? "" : filterStatus} onChange={(v) => setFilterStatus(v || "all")}
+          options={Object.entries(FILTERS).map(([key, label]) => ({ key, label }))} />
+        <FilterSelect testId="inbound-wh" ariaLabel="Gudang" value={whFilter} onChange={setWhFilter} options={whOptions.map((w) => ({ key: w.value, label: w.label }))} />
         <SaringanKerja kerja={kerja} testId="inbound-kerja" />
-        <OpsCount testId="inbound-task-count">{fetched ? `${visibleTasks.length} tugas` : "Memuat…"}</OpsCount>
       </ListToolbar>
 
-      <OpsSplit open={Boolean(selectedTask)} testId="inbound-split">
-        <OpsList testId="inbound-task-list" footer={(
-          <ListLimitNote meta={listMeta} noun="tugas" onMore={loadMoreTasks} loading={moreBusy}
-            hint={q.trim() || whFilter ? "cari & saringan gudang hanya atas tugas yang sudah dimuat." : undefined} testId="inbound-limit" />
-        )}>
-          {listKind ? (
-            <EmptyState compact what="tugas barang masuk" icon={Package} error={loadErr} onRetry={fetchTasks} kind={listKind}
-              title={listKind === "empty" ? "Tidak ada tugas barang masuk" : undefined}
-              onReset={() => { setFilterStatus("all"); setWhFilter(""); setQ(""); kerja.kosongkan(); }} testId="inbound-list-state" />
-          ) : visibleTasks.map((task) => {
-            const pct = task.expected_qty ? Math.min((task.received_qty || 0) / task.expected_qty * 100, 100) : 0;
-            return (
-              <OpsRow key={task.id} testId={`inbound-task-${task.id}`} selected={selectedTask?.id === task.id}
-                onOpen={() => selectTask(task)}
-                title={task.po_number}
-                status={<TaskBadge status={task.status} />}
-                lines={[
-                  task.supplier_name,
-                  <KeteranganKerja task={task} arah="masuk" />,
-                  [task.sku, task.product_name].filter(Boolean).join(" · "),
-                  task.warehouse_name,
-                  // FASE F-1 — satuan supplier terlihat langsung di daftar
-                  task.supplier_uom && task.supplier_uom !== task.unit && (
-                    <span data-testid={`inbound-task-supplier-uom-${task.id}`} className="font-semibold text-kn-action">
-                      surat jalan: {task.supplier_sku || "-"} · per {task.supplier_uom}
-                    </span>
-                  ),
-                ]}
-                aside={(
-                  <>
-                    <MiniBar pct={pct} status={task.status} />
-                    <span className="mt-0.5 flex justify-between gap-2 tabular-nums">
-                      <span>
-                        {formatQty(task.received_qty || 0)}/{formatQty(task.expected_qty)} {task.unit}
-                        {/* FASE U — DUA SATUAN di daftar tugas gudang: petugas mencocokkan
-                            surat jalan supplier per GULUNGAN, jadi jumlah roll harus
-                            terlihat sebelum tugas dibuka. `rollsText` = satu-satunya
-                            aturan "layak ditulis atau tidak" (dokumen lama → kosong,
-                            bukan "0 roll"). Rencana dari PO (`expected_rolls`) diganti
-                            hasil nyata (`qty_rolls`) begitu roll benar-benar lahir. */}
-                        {hasRolls(task.qty_rolls)
-                          ? <span className="ml-1 text-kn-success-text">· {rollsText(task.qty_rolls)} diterima</span>
-                          : (hasRolls(task.expected_rolls)
-                            ? <span className="ml-1">· rencana {rollsText(task.expected_rolls)}</span>
-                            : null)}
-                      </span>
-                      <span className="font-semibold text-kn-neutral">{pct.toFixed(0)}%</span>
-                    </span>
-                  </>
-                )} />
-            );
-          })}
-        </OpsList>
+      <ResponsiveTable testId="inbound-list" rows={pageRows} rowKey="id" rowTestId={(t) => `inbound-task-${t.id}`} onRowClick={selectTask} activeKey={selectedTask?.id}
+        loading={loading || !fetched} error={loadErr} onRetry={fetchTasks} what="tugas barang masuk" empty="Tidak ada tugas barang masuk."
+        filtered={kerja.aktif || filterStatus !== "all" || Boolean(whFilter) || Boolean(q.trim())}
+        onReset={() => { setFilterStatus("all"); setWhFilter(""); setQ(""); kerja.kosongkan(); }}
+        footer={<>{pager}<ListLimitNote meta={listMeta} noun="tugas" onMore={loadMoreTasks} loading={moreBusy}
+          hint={q.trim() || whFilter ? "cari dan saringan gudang hanya atas tugas yang sudah dimuat." : undefined} testId="inbound-limit" /></>}
+        columns={[
+          { key: "po_number", header: "PO", mobile: "subtitle", render: (t) => <b>{t.po_number}</b> },
+          { key: "supplier_name", header: "Pemasok", lebar: 190 },
+          { key: "product_name", header: "Barang", mobile: "title", lebar: 200, render: (t) => (
+            <span title={[t.sku, t.supplier_sku ? `di surat jalan ${t.supplier_sku}` : "", t.supplier_uom && t.supplier_uom !== t.unit ? `per ${t.supplier_uom}` : ""].filter(Boolean).join(", ")}
+              data-testid={t.supplier_uom && t.supplier_uom !== t.unit ? `inbound-task-supplier-uom-${t.id}` : undefined}>{t.product_name || t.sku}</span>) },
+          { key: "tanggal_datang", header: "Datang", render: (t) => (
+            <span className={t.terlambat ? "font-semibold text-kn-danger-text" : undefined}>{t.tanggal_datang ? `${formatDateId(t.tanggal_datang, "dd MMM")}${t.terlambat ? ", terlambat" : ""}` : "Belum ada tanggal"}</span>) },
+          { key: "warehouse_name", header: "Gudang", lebar: 150, priority: 5 },
+          { key: "received_qty", header: "Diterima", align: "right", mobile: "amount", render: (t) => `${formatQty(t.received_qty || 0)}/${formatQty(t.expected_qty)} ${t.unit || ""}` },
+          { key: "rolls", header: "Roll", align: "right", render: (t) => (hasRolls(t.qty_rolls) ? rollsText(t.qty_rolls) : hasRolls(t.expected_rolls) ? `rencana ${rollsText(t.expected_rolls)}` : "") },
+          { key: "status", header: "Status", mobile: "badge", render: (t) => <TaskBadge status={t.status} /> },
+        ]} />
 
-        {/* RIGHT: Scan Panel — hanya saat tugas dibuka (dulu panel kosong "Pilih tugas dari daftar"). */}
-        {selectedTask && (
+      {selectedTask && !showEscalateModal && !showGRModal && (
+        <DetailPopup open onClose={() => { stopCamera(); setSelectedTask(null); }} testId="inbound-panel" maxWidth="max-w-3xl" title={selectedTask.product_name || selectedTask.sku}
+          subtitle={[selectedTask.po_number, selectedTask.supplier_name, selectedTask.warehouse_name].filter(Boolean).join(" · ")} badges={<TaskBadge status={selectedTask.status} />}
+          actions={onOpenPO && selectedTask.po_id ? <Button kecil testId={`inbound-back-to-po-${selectedTask.id}`} onClick={() => onOpenPO(selectedTask.po_id)}>Buka PO</Button> : null}>
+          {pesan}
           <InboundTaskPanel
             task={selectedTask}
             scanData={scanData}
@@ -473,30 +410,26 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
             canOverride={canOverride}
             onStartCamera={startCamera}
             onStopCamera={stopCamera}
-            onClose={() => { stopCamera(); setSelectedTask(null); }}
             onScanReceive={handleScanReceive}
             onComplete={openComplete}
-            onEscalate={() => { setEscalateError(""); setShowEscalateModal(true); }}
+            onEscalate={() => { stopCamera(); setEscalateError(""); setShowEscalateModal(true); }}
             submitting={submitting}
-            onOpenPO={onOpenPO}
             onTaskUpdated={onTaskUpdated}
             onOpenDocument={onOpenDocument}
           />
-        )}
-      </OpsSplit>
+        </DetailPopup>
+      )}
 
-      {/* Escalate Modal — Fase 4 · R3 (L-03): FormModal baku (layar penuh di HP, Esc berlapis, galat di kaki pop-up).
-          Testid `inbound-escalate-reason` / `-submit` tetap. */}
       <FormModal open={showEscalateModal} onClose={() => setShowEscalateModal(false)} size="sm" icon={AlertTriangle}
-        title="Eskalasi ke Manager" testId="inbound-escalate-modal" onSubmit={handleEscalate} busy={submitting}
-        error={escalateError} submitTestId="inbound-escalate-submit" submitLabel="Eskalasi">
+        title="Laporkan kendala ke manajer" testId="inbound-escalate-modal" onSubmit={handleEscalate} busy={submitting}
+        error={escalateError} submitTestId="inbound-escalate-submit" submitLabel="Laporkan">
         <textarea value={escalationReason} onChange={(e) => setEscalationReason(e.target.value)}
           data-testid="inbound-escalate-reason" className="field w-full" rows="3"
-          placeholder="Alasan escalation (contoh: Qty kurang 10m dari PO)" />
+          placeholder="Contoh: barang kurang 10 meter dari PO" />
       </FormModal>
 
-      {/* FASE SL P2 — laporan kualitas label per supplier */}
-      <ScanLabelStatsCard />
+      {/* FASE SL P2 — laporan kualitas label per pemasok */}
+      {showStats && <ScanLabelStatsCard onClose={() => setShowStats(false)} />}
 
 
       {/* Fase 8 — Goods Receipt: entri roll catch-weight (panjang m + berat kg) */}

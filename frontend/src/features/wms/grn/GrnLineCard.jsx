@@ -15,24 +15,24 @@ export default function GrnLineCard({ grn, ln, targets, gradeOptions, run }) {
   const ocr = ln.read?.source === "ocr";
   const patch = (body) => run(() => grnApi.patch(grn.id, `lines/${n}`, { expected_version: grn.version, ...body }));
   return (
-    <div data-testid={`grn-line-card-${n}`} className={`space-y-2 rounded-xl border p-3 ${ocr && !ln.verified ? "border-[#F1D08A] bg-[#FFFCF5]" : "border-[#EFF0F2] bg-white"}`}>
+    <div data-testid={`grn-line-card-${n}`} className={`space-y-2 rounded-xl border p-3 ${ocr && !ln.verified ? "border-kn-divider bg-kn-warning-soft" : "border-kn-divider bg-white"}`}>
       <div className="flex items-start gap-2">
-        <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#F2F2F7] text-[11px] font-bold">{n}</span>
+        <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-kn-neutral-soft text-fs-12 font-bold">{n}</span>
         <div className="min-w-0 flex-1">
-          <p className="text-[12.5px] font-semibold leading-snug">{ln.read?.description || ln.read?.item_code || "Tanpa deskripsi"}</p>
-          {(ln.read?.po_ref || ln.ocr_po_ref !== undefined) && <p className="text-[11px] text-[#6B6B73]">PO <PoValue ln={ln} /></p>}
+          <p className="text-fs-13 font-semibold leading-snug">{ln.read?.description || ln.read?.item_code || "Tanpa deskripsi"}</p>
+          {(ln.read?.po_ref || ln.ocr_po_ref !== undefined) && <p className="text-fs-12 text-kn-text-2">PO <PoValue ln={ln} /></p>}
         </div>
-        <span data-testid={`grn-line-card-status-${n}`} className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold ${tone}`}>{status}</span>
+        <span data-testid={`grn-line-card-status-${n}`} className={`whitespace-nowrap rounded-full px-2 py-0.5 text-fs-12 font-semibold ${tone}`}>{status}</span>
       </div>
       {edit ? (
         <LineEditForm ln={ln} gradeOptions={gradeOptions} onCancel={() => setEdit(false)} onSave={async (b) => { if (await patch(b)) setEdit(false); }} />
       ) : (<>
-        <div className="grid grid-cols-3 gap-2 rounded-lg bg-[#FAFBFC] p-2 text-center">
-          <div><p className="text-[9.5px] font-bold uppercase text-[#8E8E93]">Qty</p><p data-testid={`grn-line-card-qty-${n}`} className="font-mono text-[15px] font-bold tabular-nums">{d.qty ?? "-"} <span className="text-[11px] font-semibold">{d.unit}</span></p></div>
-          <div><p className="text-[9.5px] font-bold uppercase text-[#8E8E93]">Roll</p><p className="font-mono text-[15px] font-bold tabular-nums">{d.rolls ?? "-"}</p></div>
-          <div><p className="text-[9.5px] font-bold uppercase text-[#8E8E93]">Kg</p><p className="font-mono text-[15px] font-bold tabular-nums">{d.weight_kg ?? "-"}</p></div>
+        <div className="grid grid-cols-3 gap-2 rounded-lg bg-kn-neutral-soft p-2 text-center">
+          <div><p className="text-fs-12 font-bold text-kn-text-2">Qty</p><p data-testid={`grn-line-card-qty-${n}`} className="font-mono text-fs-16 font-bold tabular-nums">{d.qty ?? "-"} <span className="text-fs-12 font-semibold">{d.unit}</span></p></div>
+          <div><p className="text-fs-12 font-bold text-kn-text-2">Roll</p><p className="font-mono text-fs-16 font-bold tabular-nums">{d.rolls ?? "-"}</p></div>
+          <div><p className="text-fs-12 font-bold text-kn-text-2">Kg</p><p className="font-mono text-fs-16 font-bold tabular-nums">{d.weight_kg ?? "-"}</p></div>
         </div>
-        {ocr && <p className="text-[10.5px] text-[#6B6B73]">Tertulis di SJ: <span className="font-mono">{writtenQty(ln) || "-"}</span>{d.lot ? ` · lot ${d.lot}` : ""}{d.grade ? ` · grade ${d.grade}` : ""}</p>}
+        {ocr && <p className="text-fs-12 text-kn-text-2">Tertulis di SJ: <span className="font-mono">{writtenQty(ln) || "-"}</span>{d.lot ? ` · lot ${d.lot}` : ""}{d.grade ? ` · grade ${d.grade}` : ""}</p>}
         <LineDoubtBody ln={ln} onPick={(declared) => patch({ declared })} />
         <KNSelect data-testid={`grn-line-card-target-${n}`} value={tgtKey(ln.target)} onValueChange={(v) => patch({ target: tgtBody(v) })}
           options={targets.map((t) => ({ value: tgtKey(t), label: targetLabel(t) }))} placeholder="Pilih target PO…" />
@@ -40,15 +40,15 @@ export default function GrnLineCard({ grn, ln, targets, gradeOptions, run }) {
           <KNSelect data-testid={`grn-line-card-role-${n}`} value={ln.role || ""} onValueChange={(v) => patch({ role: v })} options={ROLE_OPTIONS} placeholder="Output atau barang sisa?" searchable={false} />
         )}
         {ocr && ln.target && <MappingCaption ln={ln} />}
-        {ln.corrected && <p className="text-[10px] font-semibold text-[#0058CC]">Dikoreksi: {(ln.corrected_fields || []).join(", ")}</p>}
-        {ln.checks?.uom_message && <p className="text-[10.5px] text-[#B4231F]">{ln.checks.uom_message}</p>}
+        {ln.corrected && <p className="text-fs-12 font-semibold text-kn-action">Dikoreksi: {(ln.corrected_fields || []).join(", ")}</p>}
+        {ln.checks?.uom_message && <p className="text-fs-12 text-kn-danger-text">{ln.checks.uom_message}</p>}
         <div className="flex flex-wrap items-center gap-2 pt-1">
           {ocr && !ln.verified && ln.decision !== "reject_line" && (
             <button data-testid={`grn-line-card-verify-${n}`} className="primary-button flex-1 justify-center !py-2" onClick={() => patch({ verified: true })}><CheckCircle2 size={14} /> Sesuai foto</button>
           )}
           <button data-testid={`grn-line-card-edit-${n}`} className="secondary-button flex-1 justify-center !py-2" onClick={() => setEdit(true)}><Pencil size={13} /> Ubah</button>
-          <button data-testid={`grn-line-card-toggle-${n}`} className="px-2 py-2 text-[11px] font-semibold text-[#0058CC]" onClick={() => patch({ decision: ln.decision === "reject_line" ? "accept" : "reject_line" })}>{ln.decision === "reject_line" ? "Terima" : "Tolak"}</button>
-          <button data-testid={`grn-line-card-delete-${n}`} aria-label="Hapus baris" className="p-2" onClick={() => run(() => grnApi.del(grn.id, `lines/${n}`, { expected_version: grn.version }))}><Trash2 size={14} className="text-[#B4231F]" /></button>
+          <button data-testid={`grn-line-card-toggle-${n}`} className="ghost-button btn-sm" onClick={() => patch({ decision: ln.decision === "reject_line" ? "accept" : "reject_line" })}>{ln.decision === "reject_line" ? "Terima" : "Tolak"}</button>
+          <button data-testid={`grn-line-card-delete-${n}`} aria-label="Hapus baris" className="p-2" onClick={() => run(() => grnApi.del(grn.id, `lines/${n}`, { expected_version: grn.version }))}><Trash2 size={14} className="text-kn-danger-text" /></button>
         </div>
       </>)}
     </div>

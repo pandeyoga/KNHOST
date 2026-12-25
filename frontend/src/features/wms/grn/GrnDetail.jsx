@@ -63,20 +63,20 @@ export default function GrnDetail({ grnId, user, onBack }) {
       {/* FIX-8 (B1b UI-60, B4 §3.7) — GRN = dokumen kerja bertahap → halaman detail sebaris dengan kepala baku
           `DetailHeader` (bilah "Kembali ke daftar …" ≥ 32 px, dulu ikon panah 16 × 16), sama dengan Perbaikan/Retur/
           Makloon; "Batalkan" (merusak) dipisah di ujung kanan, tidak bersebelahan dengan "Tanya KN". */}
-      <div className="rounded-xl border border-[#EFF0F2] bg-white p-3">
+      <div className="rounded-xl border border-kn-divider bg-white p-3">
         <DetailHeader onBack={onBack} backLabel="Kembali ke daftar Kedatangan" backTestId="grn-detail-back" icon={PackageCheck}
           title={<span data-testid="grn-detail-number" className="font-mono"><DocNumber number={grn.number} entityId={grn.entity_id} /></span>}
           badges={<><GrnStatusBadge status={grn.status} testId="grn-detail-status" /><AskKnButton type="goods_receipt" id={grn.id} label={grn.number} /></>}
           subtitle={<>{grn.partner_name}{grn.dn?.number ? <> · SJ <span className="font-mono">{grn.dn.number}</span></> : " · nomor SJ belum diisi"}</>}
           actions={canSample ? (sampled
-            ? <span data-testid="grn-sample-saved" className="text-[11px] font-semibold text-[#0F766E]">Tersimpan sebagai sample uji</span>
+            ? <span data-testid="grn-sample-saved" className="text-fs-12 font-semibold text-kn-success-text">Tersimpan sebagai sample uji</span>
             : <button type="button" data-testid="grn-make-sample" className="secondary-button btn-sm" onClick={makeSample}><FlaskConical size={13} /> Jadikan sample uji</button>) : null}
           dangerActions={["draft", "reading", "review", "counting"].includes(grn.status) && canCount ? (
             <button type="button" data-testid="grn-cancel" className="danger-button btn-sm" onClick={cancel}><XCircle size={13} /> Batalkan</button>
           ) : null} />
         <div className="mt-2"><GrnStepper status={grn.status} /></div>
       </div>
-      {(grn.reject_reason || grn.cancel_reason) && <p className="rounded-lg bg-[#F2F2F7] px-3 py-2 text-[11px]">Alasan: {grn.reject_reason || grn.cancel_reason}</p>}
+      {(grn.reject_reason || grn.cancel_reason) && <p className="rounded-lg bg-kn-neutral-soft px-3 py-2 text-fs-12">Alasan: {grn.reject_reason || grn.cancel_reason}</p>}
       {/* FIX-6 (keputusan pemilik 10 Nov, D9) — satu SJ supplier dipecah per PT: kedatangan saudara (PT lain). */}
       {(grn.arrival?.siblings || []).length > 1 && (
         <p data-testid="grn-arrival-siblings" className="rounded-lg bg-kn-neutral-soft px-3 py-2 text-fs-12 text-kn-text-2">
@@ -88,7 +88,7 @@ export default function GrnDetail({ grnId, user, onBack }) {
       <div className="tab-bar !mb-0" role="tablist">
         {tabs.map(([k, label]) => (
           <button key={k} role="tab" aria-selected={tab === k} data-testid={`grn-tab-${k}`} onClick={() => setTab(k)}
-            className={`tab-button ${tab === k ? "active" : ""}`}><span className="text-[10.5px] font-bold text-[#8E8E93]">{STEP_NO[k]}</span> {label}</button>
+            className={`tab-button ${tab === k ? "active" : ""}`}><span className="text-fs-12 font-bold text-kn-text-2">{STEP_NO[k]}</span> {label}</button>
         ))}
       </div>
       <ErrorBox text={err} />

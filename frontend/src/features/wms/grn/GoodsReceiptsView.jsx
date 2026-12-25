@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { can } from "../../../config/roles";
-import { PackageOpen, Plus, Settings } from "lucide-react";
+import { Plus, Settings } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { rememberDocEntities } from "../../../services/docEntityRegistry";
 import EntityBadge from "../../../components/EntityBadge";
@@ -11,30 +11,33 @@ import SupplierVariancePanel from "./SupplierVariancePanel";
 import InboundScanInterface from "../InboundScanInterface";
 import AkanDatang from "../inbound/AkanDatang";   // G3-A — barang yang ditunggu, semua PT di gudangnya
 import useReceivingMode from "../../../hooks/useReceivingMode";
-import { ListToolbar, PageHeader, SearchInput } from "../../../components/ListPageParts";   // pola UI 16 Nov
-import { STATUS, errText, grnApi } from "./grnApi";
-import { formatDateTime } from "../../../utils/formatters";
-import EmptyState, { isForbidden } from "../../../components/EmptyState";   // FIX-8 — memuat/kosong/saringan/galat/tanpa izin
+import Button from "../../../components/Button";
+import FilterSelect from "../../../components/FilterSelect";
+import HelpTip from "../../../components/HelpTip";
+import ListToolbar from "../../../components/ListToolbar";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import SearchInput from "../../../components/SearchInput";
+import { errText, grnApi } from "./grnApi";
+import StatusBadge from "../../../components/StatusBadge";
+import { formatDate, formatDateTime, formatQty } from "../../../utils/formatters";
 import DocNumber, { docEntityId } from "../../../components/DocNumber";   // FIX-8 (UI-58) — nomor dokumen satu skema tampilan
 import PageTabs from "../../../components/PageTabs";
-import { OpsCount, OpsList, OpsRow, OpsSelect, OpsSplit, warehouseOptions } from "../OpsListParts";   // pola UI M26
+import { warehouseOptions } from "../OpsListParts";
 import ExportMenu from "../../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import ListLimitNote, { metaFromHeaders } from "../ListLimitNote";   // FIX-5 (LST-01)
 
-const FILTERS = [["", "Semua"], ["draft,review", "Tinjau SJ"], ["counting", "Hitung"], ["reconcile,closing", "Rekonsiliasi"], ["closed", "Ditutup"], ["rejected,cancelled", "Batal/Tolak"]];
+const FILTERS = [["", "Semua status"], ["draft,review", "Tinjau SJ"], ["counting", "Hitung"], ["reconcile,closing", "Rekonsiliasi"], ["closed", "Ditutup"], ["rejected,cancelled", "Batal atau ditolak"]];
 const mkoPreset = () => {
   const q = new URLSearchParams(window.location.search);
   return q.get("mko") ? { partner_type: "makloon", partner_id: q.get("makloon") || "", warehouse_id: q.get("wh") || "", po_ids: [q.get("mko")] } : null;
 };
 
-/** Operasi Gudang → Barang Masuk: Kedatangan (SJ & OCR) · Akan datang · Selisih Supplier · Scan Terima PO (mode lama). */
+/** Operasi Gudang › Barang Masuk: Kedatangan, Akan datang, Selisih pemasok, Terima per PO (cara lama). */
 export default function GoodsReceiptsView({ currentUser, selectedEntity, focusDoc, onClearFocus, onOpenPO, onOpenDocument }) {
   const [tab, setTab] = useState("list");
   const [rows, setRows] = useState(null);   // 23 Okt — null = sedang dimuat (dulu [] → "Belum ada kedatangan" saat memuat)
   const [status, setStatus] = useState("");
   const [q, setQ] = useState("");
-  // Pola UI gelombang Gudang (M26) — Jenis ▾ (pemasok/makloon) & Gudang ▾ seperti Barang Keluar: menyaring kedatangan
-  // yang sudah dimuat (server hanya menyaring status & kata cari).
   const [kindF, setKindF] = useState("");
   const [whF, setWhF] = useState("");
   const [openId, setOpenId] = useState(() => new URLSearchParams(window.location.search).get("grn") || "");
@@ -103,25 +106,19 @@ export default function GoodsReceiptsView({ currentUser, selectedEntity, focusDo
   };
 
   if (openId) return <div className="p-4 pb-28 lg:p-0 lg:pb-4"><GrnDetail grnId={openId} user={currentUser} onBack={() => setOpenId("")} /></div>;
-  const tabs = [["list", "Kedatangan (SJ & OCR)"], ...(bolehLihatTugas ? [["datang", "Akan datang"]] : []), ["variance", "Selisih Supplier"], ...(showLegacy ? [["legacy", "Scan Terima per PO"]] : [])];
+  const tabs = [["list", "Kedatangan"], ...(bolehLihatTugas ? [["datang", "Akan datang"]] : []), ["variance", "Selisih pemasok"], ...(showLegacy ? [["legacy", "Terima per PO"]] : [])];
   const clientFilter = Boolean(kindF || whF);
-  const listKind = rows && !visible.length
-    ? (loadErr ? (isForbidden(loadErr) ? "forbidden" : "error") : (status || q || clientFilter) ? "filtered" : "empty")
-    : rows === null ? "loading" : null;
   return (
-    <div className="space-y-3 p-4 pb-28 lg:p-0 lg:pb-4" data-testid="goods-receipts-view">
-      {/* Pola UI gelombang Gudang (M26, pemilik 16 Nov) — kepala satu baris + ? (keterangan tidak dipajang); tombol
-          "Kedatangan baru" pindah ke ujung kanan bilah daftar (dekat daftarnya), satu tombol buat per layar. */}
-      <PageHeader icon={PackageOpen} title="Barang Masuk" testId="grn-header"
-        help="Kedatangan: foto Surat Jalan dibaca otomatis (OCR), lalu hitung fisik & rekonsiliasi dengan PO. Akan datang: barang yang sudah dipesan dan ditunggu gudang. Selisih Supplier: rekap selisih kedatangan per pemasok. Scan Terima per PO: penerimaan mode lama (scan per PO) untuk PT yang belum memakai Kedatangan."
-        actions={canOcrSettings && (
-          <a data-testid="grn-open-ocr-settings" href="?view=settings-receiving-ocr" title="Profil SJ, Sample Uji OCR, Biaya OCR & Mode Penerimaan ada di Pengaturan › Gudang, Pembelian & Produksi › Penerimaan Barang"
-            className="secondary-button btn-sm"><Settings size={14} /> Pengaturan OCR</a>
-        )} />
-      {/* Fase 3 · P5 (L-01/L-04) — tab layar = PageTabs baku (satu baris bergulir di HP, tab aktif terlihat).
-          Testid lama `grn-view-tab-*` dipertahankan. */}
-      <PageTabs className="!mb-0" value={tab} onChange={setTab} ariaLabel="Tab Barang Masuk"
-        tabs={tabs.map(([k, l]) => ({ key: k, label: l, testId: `grn-view-tab-${k}` }))} />
+    <div className="p-4 pb-28 lg:p-0 lg:pb-4" data-testid="goods-receipts-view">
+      <div className="flex items-start justify-between gap-2">
+        <PageTabs className="min-w-0 flex-1" value={tab} onChange={setTab} ariaLabel="Tab Barang Masuk"
+          tabs={tabs.map(([k, l]) => ({ key: k, label: l, testId: `grn-view-tab-${k}` }))} />
+        <HelpTip testId="grn-bantuan" text="Kedatangan: foto surat jalan dibaca otomatis, lalu barang dihitung dan dicocokkan dengan PO. Akan datang: barang yang sudah dipesan dan ditunggu gudang. Selisih pemasok: rekap selisih kedatangan per pemasok. Terima per PO: cara lama, hanya untuk PT yang masih memakainya." />
+        {canOcrSettings && (
+          <a data-testid="grn-open-ocr-settings" href="?view=settings-receiving-ocr" title="Profil surat jalan, contoh uji, biaya baca foto, dan cara terima"
+            className="secondary-button shrink-0"><Settings size={16} aria-hidden="true" /> Pengaturan baca surat jalan</a>
+        )}
+      </div>
       <ErrorBox text={err} />
       {tab === "variance" ? <SupplierVariancePanel onOpenGrn={setOpenId} /> : tab === "datang" ? (
         <AkanDatang onTerima={canCreateGrn || showLegacy ? terima : undefined} />
@@ -131,67 +128,41 @@ export default function GoodsReceiptsView({ currentUser, selectedEntity, focusDo
             onOpenDocument={onOpenDocument} />
         </div>
       ) : (<>
-        {/* Bilah daftar sama dengan Barang Keluar & Cutting: Cari → Status ▾ → Jenis ▾ → Gudang ▾ → jumlah · Unduh ·
-            Kedatangan baru. Dulu chip status + ruang kosong di tengah; kartu berpetak tiga kolom. Status = saringan
-            server (nilai sama dengan chip lama); jenis mitra & gudang menyaring kedatangan yang sudah dimuat. */}
-        <ListToolbar testId="grn-filter-bar" actions={(
+        {/* Status disaring server; jenis mitra & gudang menyaring kedatangan yang sudah dimuat. */}
+        <ListToolbar testId="grn-filter-bar" count={rows ? `${formatQty(clientFilter ? visible.length : (meta?.total ?? rows.length))} kedatangan` : "Memuat…"} actions={(
           <>
             <ExportMenu dataset="goods_receipts" label="kedatangan" scope="work" testId="grn-export"
               filters={[status && ["status", "in", status.split(",")], kindF && ["partner_type", "eq", kindF],
                 whF && ["warehouse_id", "eq", whF]]} search={q} sort={[{ key: "created_at", dir: "desc" }]} />
-            {canCreateGrn && (
-              <button data-testid="grn-new-button" className="primary-button" onClick={() => setWizard({})}><Plus size={14} /> Kedatangan baru</button>
-            )}
+            {canCreateGrn && <Button jenis="utama" icon={Plus} testId="grn-new-button" onClick={() => setWizard({})}>Kedatangan baru</Button>}
           </>
         )}>
-          <SearchInput value={q} onChange={setQ} placeholder="Nomor GRN / SJ / mitra" testId="grn-search"
-            className="min-w-[220px] flex-1 sm:max-w-[320px]" />
-          <OpsSelect testId="grn-status" label="Status kedatangan" value={status} onChange={setStatus} width="min-w-[160px]"
-            options={FILTERS.map(([v, l]) => ({ value: v, label: v ? l : "Semua status" }))} />
-          <OpsSelect testId="grn-kind" label="Jenis mitra" value={kindF} onChange={setKindF}
-            options={[{ value: "", label: "Semua mitra" }, { value: "supplier", label: "Pemasok" }, { value: "makloon", label: "Makloon" }]} />
-          <OpsSelect testId="grn-wh" label="Gudang" value={whF} onChange={setWhF} width="min-w-[170px]"
-            searchable={whOptions.length > 9} options={whOptions} />
-          <OpsCount testId="grn-count">{rows ? `${clientFilter ? visible.length : (meta?.total ?? rows.length)} kedatangan` : "Memuat…"}</OpsCount>
+          <SearchInput value={q} onChange={setQ} placeholder="Cari nomor kedatangan, surat jalan, atau mitra" testId="grn-search" />
+          <FilterSelect testId="grn-status" ariaLabel="Status kedatangan" value={status} onChange={setStatus} options={FILTERS.map(([key, label]) => ({ key, label }))} />
+          <FilterSelect testId="grn-kind" ariaLabel="Jenis mitra" value={kindF} onChange={setKindF}
+            options={[{ key: "", label: "Semua mitra" }, { key: "supplier", label: "Pemasok" }, { key: "makloon", label: "Makloon" }]} />
+          <FilterSelect testId="grn-wh" ariaLabel="Gudang" value={whF} onChange={setWhF} options={whOptions.map((w) => ({ key: w.value, label: w.label }))} />
         </ListToolbar>
-        {/* Rincian kedatangan = halaman sendiri (hitung fisik, foto, rekonsiliasi terlalu lebar untuk panel samping). */}
-        <OpsSplit testId="grn-split">
-          <OpsList testId="grn-list" footer={(
-            <ListLimitNote meta={meta} noun="kedatangan" onMore={loadMore} loading={moreBusy} testId="grn-list-limit"
-              hint={clientFilter ? "saringan jenis mitra & gudang hanya atas kedatangan yang sudah dimuat." : ""} />
-          )}>
-            {listKind ? (
-              /* FIX-8 (B4 §3.10) — 403 = "tanpa akses", galat lain = "gagal memuat", saringan aktif = "tidak ada yang
-                 cocok" (+ Reset), bukan satu teks "Belum ada kedatangan" untuk semuanya. */
-              <EmptyState compact testId={rows === null ? "grn-list-loading" : "grn-list-empty"} what="kedatangan"
-                error={loadErr} onRetry={load} kind={listKind}
-                title={listKind === "filtered" && status && !q && !clientFilter ? `Belum ada kedatangan berstatus ${STATUS[status.split(",")[0]]?.label || "ini"}.` : undefined}
-                text={listKind === "empty" ? "Catat barang yang tiba lewat tombol Kedatangan baru: foto Surat Jalan dibaca otomatis (OCR), lalu hitung fisik & rekonsiliasi dengan PO." : undefined}
-                onReset={() => { setStatus(""); setQ(""); setKindF(""); setWhF(""); }} />
-            ) : visible.map((r) => (
-              <OpsRow key={r.id} testId={`grn-card-${r.id}`} onOpen={() => setOpenId(r.id)}
-                title={(
-                  <>
-                    <DocNumber number={r.number} entityId={docEntityId(r)} className="font-mono" testId={`grn-number-${r.id}`} />
-                    {r.work_entity_id && <EntityBadge entityId={r.work_entity_id} />}
-                  </>
-                )}
-                status={<GrnStatusBadge status={r.status} />}
-                lines={[
-                  r.partner_name,
-                  // FIX-1 (B1 UI-38) — baris menyebut gudang tujuan & PT pemilik (dulu tanpa gudang).
-                  <span data-testid={`grn-card-wh-${r.id}`}>{r.warehouse_name || "Gudang belum diisi"}</span>,
-                  <>{r.dn_number ? <>SJ <span className="font-mono">{r.dn_number}</span></> : "Nomor SJ belum diisi"} · {r.lines} baris · {r.pages} halaman</>,
-                ]}
-                aside={(
-                  <>
-                    {r.open_blockers > 0 && <span className="block font-semibold text-kn-danger-text">{r.open_blockers} selisih pemblokir</span>}
-                    <span className="block">{formatDateTime(r.created_at)} · {r.created_by}</span>
-                  </>
-                )} />
-            ))}
-          </OpsList>
-        </OpsSplit>
+        <ResponsiveTable testId="grn-list" rows={visible} rowKey="id" rowTestId={(r) => `grn-card-${r.id}`} onRowClick={(r) => setOpenId(r.id)}
+          loading={rows === null} error={loadErr} onRetry={load} what="kedatangan" filtered={Boolean(status || q || clientFilter)}
+          onReset={() => { setStatus(""); setQ(""); setKindF(""); setWhF(""); }}
+          empty={canCreateGrn ? "Belum ada kedatangan. Catat barang yang tiba lewat Kedatangan baru." : "Belum ada kedatangan."}
+          footer={<ListLimitNote meta={meta} noun="kedatangan" onMore={loadMore} loading={moreBusy} testId="grn-list-limit"
+            hint={clientFilter ? "saringan jenis mitra dan gudang hanya atas kedatangan yang sudah dimuat." : ""} />}
+          columns={[
+            { key: "number", header: "Nomor", mobile: "subtitle", render: (r) => (
+              <span className="inline-flex items-center gap-1.5">
+                <DocNumber number={r.number} entityId={docEntityId(r)} testId={`grn-number-${r.id}`} />{r.work_entity_id && <EntityBadge entityId={r.work_entity_id} />}
+              </span>) },
+            { key: "partner_name", header: "Pemasok atau mitra", mobile: "title", lebar: 230 },
+            { key: "dn_number", header: "Surat jalan", lebar: 160, render: (r) => r.dn_number || "Belum diisi" },
+            { key: "warehouse_name", header: "Gudang", lebar: 180, render: (r) => <span data-testid={`grn-card-wh-${r.id}`}>{r.warehouse_name || "Belum diisi"}</span> },
+            { key: "lines", header: "Barang", align: "right", mobile: "amount", render: (r) => `${formatQty(r.lines || 0)} baris` },
+            { key: "created_at", header: "Dicatat", render: (r) => <span title={[formatDateTime(r.created_at), r.created_by].filter(Boolean).join(", ")}>{formatDate(r.created_at)}</span> },
+            { key: "status", header: "Status", mobile: "badge", render: (r) => (
+              <span className="inline-flex items-center gap-1"><GrnStatusBadge status={r.status} />
+                {r.open_blockers > 0 && <StatusBadge tone="danger" icon="alert">{r.open_blockers} selisih</StatusBadge>}</span>) },
+          ]} />
       </>)}
       {wizard && <GrnCreateWizard preset={wizard} onClose={() => setWizard(null)} onCreated={(g) => { setWizard(null); setOpenId(g.id); }} />}
     </div>

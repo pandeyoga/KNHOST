@@ -123,10 +123,10 @@ export default function GrnCreateWizard({ preset, onClose, onCreated }) {
       icon={PackagePlus} testId="grn-wizard" busy={busy} error={err} footer={footer}>
       <div className="space-y-3">
         {step === 1 ? (<>
-          <div className="flex gap-1 rounded-lg bg-[#F2F2F7] p-0.5 text-[11px] font-semibold">
+          <div className="flex gap-1 rounded-lg bg-kn-neutral-soft p-0.5 text-fs-12 font-semibold">
             {["supplier", "makloon"].map((t) => (
               <button key={t} data-testid={`grn-wizard-type-${t}`} onClick={() => { setPtype(t); setPartnerId(""); setDocIds([]); }}
-                className={`flex-1 rounded-md py-1.5 ${ptype === t ? "bg-white text-[#0058CC] shadow-sm" : "text-[#6B6B73]"}`}>
+                className={`flex-1 rounded-md py-1.5 ${ptype === t ? "bg-white text-kn-action shadow-sm" : "text-kn-text-2"}`}>
                 {t === "supplier" ? "Supplier (PO)" : "Makloon (MKO)"}
               </button>
             ))}
@@ -173,7 +173,7 @@ export default function GrnCreateWizard({ preset, onClose, onCreated }) {
             <div data-testid="grn-wizard-docs" className="flex flex-wrap gap-1.5">
               {partner.open_docs.map((d) => (
                 <button key={d.id} data-testid={`grn-wizard-doc-${d.id}`} onClick={() => toggleDoc(d.id)}
-                  className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${docIds.includes(d.id) ? "border-[#0058CC] bg-[#EEF4FF] text-[#0058CC]" : "border-[#E5E5EA] text-[#3C3C43]"}`}>
+                  className={`rounded-full border px-2.5 py-1 text-fs-12 font-semibold ${docIds.includes(d.id) ? "border-kn-action bg-kn-action-soft text-kn-action" : "border-kn-divider text-kn-neutral"}`}>
                   {d.number}
                 </button>
               ))}
@@ -181,7 +181,7 @@ export default function GrnCreateWizard({ preset, onClose, onCreated }) {
           )}
           {!multiPt && <Field label="Gudang penerima">
             {lockedWh ? (
-              <p data-testid="grn-wizard-warehouse-locked" className="rounded-lg bg-[#F2F7FF] px-3 py-2 text-[12px] text-[#004099]">
+              <p data-testid="grn-wizard-warehouse-locked" className="rounded-lg bg-kn-action-soft px-3 py-2 text-fs-12 text-kn-action">
                 {(warehouses.find((w) => w.id === lockedWh) || {}).name || "Gudang penerimaan PO"} — mengikuti lokasi kirim PO
               </p>
             ) : (
@@ -189,29 +189,29 @@ export default function GrnCreateWizard({ preset, onClose, onCreated }) {
                 options={warehouses.map((w) => ({ value: w.id, label: w.name }))} placeholder="Pilih gudang…" />
             )}
             {ptype === "supplier" && docWh.length > 1 && (
-              <p className="mt-1 text-[11px] text-[#A8221A]" data-testid="grn-wizard-warehouse-mixed">PO terpilih dikirim ke gudang berbeda — catat kedatangan terpisah per lokasi.</p>
+              <p className="mt-1 text-fs-12 text-kn-danger-text" data-testid="grn-wizard-warehouse-mixed">PO terpilih dikirim ke gudang berbeda — catat kedatangan terpisah per lokasi.</p>
             )}
           </Field>}
         </>) : (<>
           <GrnPhotoTips />
-          <label className="flex cursor-pointer flex-col items-center gap-1 rounded-xl border-2 border-dashed border-[#CFE0FF] bg-[#F5F9FF] p-5 text-[12px] font-semibold text-[#0058CC]">
+          <label className="flex cursor-pointer flex-col items-center gap-1 rounded-xl border-2 border-dashed border-kn-divider bg-kn-action-soft p-5 text-fs-12 font-semibold text-kn-action">
             <Camera size={20} /> Foto surat jalan (boleh beberapa halaman / PDF)
             <input data-testid="grn-wizard-files" type="file" accept="image/*,application/pdf" capture="environment" multiple className="hidden"
               onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
           </label>
           {pages.map((p, i) => (
-            <div key={p.key} data-testid={`grn-wizard-page-${i + 1}`} className={`flex items-start gap-2 rounded-lg border p-2 ${pageBad(p) ? "border-[#F5C2C0] bg-[#FFF8F8]" : "border-[#EFF0F2]"}`}>
-              {p.preview ? <img src={p.preview} alt="" className="h-16 w-16 shrink-0 rounded object-cover" /> : <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded bg-[#F2F2F7] text-[10px]">PDF</span>}
-              <div className="min-w-0 flex-1 space-y-1 text-[11px]">
+            <div key={p.key} data-testid={`grn-wizard-page-${i + 1}`} className={`flex items-start gap-2 rounded-lg border p-2 ${pageBad(p) ? "border-kn-divider bg-kn-neutral-soft" : "border-kn-divider"}`}>
+              {p.preview ? <img src={p.preview} alt="" className="h-16 w-16 shrink-0 rounded object-cover" /> : <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded bg-kn-neutral-soft text-fs-12">PDF</span>}
+              <div className="min-w-0 flex-1 space-y-1 text-fs-12">
                 <p className="font-semibold">Halaman {i + 1}</p>
                 <GrnPhotoQuality page={p} index={i} onRetake={(f) => retake(p.key, f)} />
               </div>
               <button onClick={() => move(i, -1)} aria-label="Naik"><ArrowUp size={14} /></button>
               <button onClick={() => move(i, 1)} aria-label="Turun"><ArrowDown size={14} /></button>
-              <button onClick={() => setPages((ps) => ps.filter((x) => x.key !== p.key))} data-testid={`grn-wizard-page-remove-${i + 1}`} aria-label="Hapus"><Trash2 size={14} className="text-[#B4231F]" /></button>
+              <button onClick={() => setPages((ps) => ps.filter((x) => x.key !== p.key))} data-testid={`grn-wizard-page-remove-${i + 1}`} aria-label="Hapus"><Trash2 size={14} className="text-kn-danger-text" /></button>
             </div>
           ))}
-          {!pages.length && <p className="text-[11px] text-[#6B6B73]">Foto boleh menyusul — Anda tetap bisa mengisi surat jalan secara manual.</p>}
+          {!pages.length && <p className="text-fs-12 text-kn-text-2">Foto boleh menyusul — Anda tetap bisa mengisi surat jalan secara manual.</p>}
         </>)}
       </div>
     </FormModal>

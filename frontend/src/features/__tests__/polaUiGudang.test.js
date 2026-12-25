@@ -51,7 +51,6 @@ jest.mock("../wms/LoadingCheckPanel", () => () => null);
 jest.mock("../wms/SampleCutPanel", () => () => <div data-testid="sample-cut-stub" />);
 jest.mock("../wms/PickListPanel", () => () => null);
 jest.mock("../orders/DispatchPaymentGatePanel", () => () => null);
-jest.mock("../wms/PendingCutsPanel", () => ({ whId }) => <div data-testid="pending-cuts-stub" data-wh={whId} />);
 jest.mock("../wms/PutawayOrdersPanel", () => () => <div data-testid="pa-stub" />);
 jest.mock("../wms/location/StructureEditor", () => () => <div data-testid="structure-stub" />);
 jest.mock("../wms/location/BinOccupancyGrid", () => () => <div data-testid="bins-stub" />);
@@ -106,7 +105,7 @@ const OUT_TASKS = [
     cutting_handoff: { received_at: "2026-11-16T10:00:00Z" } },
 ];
 
-describe("M26 — Barang Keluar memakai pola bilah daftar + panel yang sama", () => {
+describe("M26 — Barang Keluar: satu bilah, tabel, dan jendela tugas", () => {
   beforeEach(() => {
     mockGet.mockImplementation(async (url) => (url.startsWith("/api/outbound/tasks") && !url.includes("/t1/")
       ? { data: OUT_TASKS } : { data: url.includes("saved-views") ? [] : {} }));
@@ -117,11 +116,10 @@ describe("M26 — Barang Keluar memakai pola bilah daftar + panel yang sama", ()
     expect(all('[data-testid^="filter-status-"]')).toHaveLength(0);
     expect(all('[data-testid^="outbound-kind-"]')).toHaveLength(0);
     expect(toolbarOrder("outbound-filters")).toEqual(["outbound-search", "outbound-status", "outbound-kind", "outbound-wh"]);
-    expect(q("outbound-task-count").textContent).toBe("2 tugas");
+    expect(q("outbound-filters-count").textContent).toBe("2 tugas");
+    expect(q("outbound-task-t1").textContent).toMatch(/Toko A.*Ceruty/);   // G7-L3 — nama pelanggan & barang tampil di baris
     expect(document.body.textContent).not.toMatch(/Pilih tugas dari daftar/);
-    expect(q("outbound-split").className).not.toMatch(/is-open/);
     await act(async () => { q("outbound-task-t1").click(); });
-    expect(q("outbound-split").className).toMatch(/is-open/);
     expect(q("outbound-task-panel")).not.toBeNull();
     await act(async () => { q("outbound-panel-close").click(); });
     expect(q("outbound-task-panel")).toBeNull();
@@ -132,12 +130,12 @@ describe("M26 — Barang Keluar memakai pola bilah daftar + panel yang sama", ()
     await pilih(q("outbound-status"), "picking");
     await tick();
     expect(mockGet.mock.calls.some(([url]) => url === "/api/outbound/tasks?status=picking")).toBe(true);
-    await pilih(q("outbound-status"), "all");
+    await pilih(q("outbound-status"), "");
     await tick();
     await pilih(q("outbound-kind"), "sample");
     expect(q("outbound-task-t1")).toBeNull();
     expect(q("outbound-task-t2")).not.toBeNull();
-    await pilih(q("outbound-kind"), "all");
+    await pilih(q("outbound-kind"), "");
     expect([...q("outbound-wh").options].map((o) => o.textContent)).toEqual(["Semua gudang", "Gudang Bandung", "Gudang Jakarta"]);
     await pilih(q("outbound-wh"), "wh1");
     expect(q("outbound-task-t1")).not.toBeNull();
@@ -165,12 +163,13 @@ describe("M26 — Barang Masuk: bilah daftar sama, tombol buat di bilah, kartu b
 
   test("Kedatangan: Cari → Status → Jenis → Gudang; satu tombol 'Kedatangan baru' di ujung bilah", async () => {
     await mount(<GoodsReceiptsView currentUser={ADMIN} selectedEntity="all" />);
-    expect(all('[data-testid^="grn-filter-"]').map((e) => e.dataset.testid)).toEqual(["grn-filter-bar"]);   // tanpa chip
+    expect(all('[data-testid^="grn-filter-"]').map((e) => e.dataset.testid)).toEqual(["grn-filter-bar", "grn-filter-bar-count"]);   // tanpa chip
     expect(toolbarOrder("grn-filter-bar")).toEqual(["grn-search", "grn-status", "grn-kind", "grn-wh"]);
     expect(q("grn-filter-bar").contains(q("grn-new-button"))).toBe(true);
     expect(all("button").filter((b) => /Kedatangan baru/.test(b.textContent))).toHaveLength(1);
     expect(q("grn-list").contains(q("grn-card-g1"))).toBe(true);
-    expect(q("grn-count").textContent).toBe("2 kedatangan");
+    expect(q("grn-filter-bar-count").textContent).toBe("2 kedatangan");
+    expect([...q("grn-list").querySelectorAll("thead th")].map((e) => e.textContent)).toContain("Pemasok atau mitra");   // G7-L3 — kepala kolom
   });
 
   test("Status ▾ memakai nilai chip lama (server); Jenis ▾ & Gudang ▾ menyaring kedatangan termuat", async () => {
@@ -183,7 +182,7 @@ describe("M26 — Barang Masuk: bilah daftar sama, tombol buat di bilah, kartu b
     await pilih(q("grn-kind"), "makloon");
     expect(q("grn-card-g1")).toBeNull();
     expect(q("grn-card-g2")).not.toBeNull();
-    expect(q("grn-count").textContent).toBe("1 kedatangan");
+    expect(q("grn-filter-bar-count").textContent).toBe("1 kedatangan");
     await pilih(q("grn-kind"), "");
     await pilih(q("grn-wh"), "wh1");
     expect(q("grn-card-g1")).not.toBeNull();
@@ -198,17 +197,16 @@ describe("M26 — Barang Masuk: bilah daftar sama, tombol buat di bilah, kartu b
     await tick();
     expect(all('[data-testid^="filter-status-"]')).toHaveLength(0);
     expect(toolbarOrder("inbound-filters")).toEqual(["inbound-search", "inbound-status", "inbound-wh"]);
-    expect(q("inbound-task-count").textContent).toBe("1 tugas");
+    expect(q("inbound-filters-count").textContent).toBe("1 tugas");
     expect(document.body.textContent).not.toMatch(/Pilih tugas dari daftar/);
     expect(q("inbound-panel-stub")).toBeNull();
     await act(async () => { q("inbound-task-it1").click(); });
-    expect(q("inbound-split").className).toMatch(/is-open/);
     expect(q("inbound-panel-stub")).not.toBeNull();
     await pilih(q("inbound-status"), "qc_check");
     await tick();
     expect(mockGet.mock.calls.some(([url]) => url === "/api/inbound/tasks?status=qc_check")).toBe(true);
     await typeIn(q("inbound-search"), "tidak-ada");
-    expect(q("inbound-list-state")).not.toBeNull();
+    expect(q("inbound-list-empty")).not.toBeNull();
   });
 });
 
@@ -220,42 +218,49 @@ const CUT_TASKS = [
     customer_name: "Toko Uji", warehouse_id: "wh1", warehouse_name: "Gudang Bandung", product_name: "Rayon", quantity: 1, unit: "yard" },
 ];
 
-describe("M26 — Cutting: chip tahap → dropdown, satu Gudang ▾, paket dibuka di panel", () => {
+describe("G7-L3 — Cutting: satu daftar, satu bilah, isi dibuka di jendela", () => {
   beforeEach(() => {
     mockGet.mockImplementation(async (url) => (url === "/api/outbound/tasks" ? { data: CUT_TASKS }
       : url === "/api/warehouses" ? { data: [{ id: "wh1", name: "Gudang Bandung" }, { id: "wh2", name: "Gudang Jakarta" }] }
-        : { data: [] }));
+        : url === "/api/inventory/pending-cuts" ? { data: { items: [{ reservation_id: "rv1", roll_id: "r9", roll_no: "RL-9", qty: 20, parent_length: 25,
+          unit: "kg", warehouse_id: "wh2", order_number: "KSC/SO-62", product_name: "Rayon Navy" }] } }
+          : url === "/api/inventory/cut-children-unverified" ? { data: { items: [] } } : { data: [] }));
   });
 
-  test("bilah Cari → Tahap → Jenis → Gudang; satu dropdown gudang untuk paket & potong roll SO", async () => {
+  test("bilah Cari → Tahap → Jenis → Gudang; satu daftar untuk paket contoh & roll pesanan", async () => {
     await mount(<CuttingOpsView />);
     expect(all('[data-testid^="cutting-ops-stage-"]')).toHaveLength(0);
     expect(toolbarOrder("cutting-ops-toolbar")).toEqual(["cutting-ops-search", "cutting-ops-stage", "cutting-ops-kind", "cutting-ops-wh"]);
     expect(q("cutting-ops-cut-wh")).toBeNull();
-    expect(q("cutting-ops-count").textContent).toBe("1 paket");
-    await pilih(q("cutting-ops-wh"), "wh2");
-    expect(q("pending-cuts-stub").dataset.wh).toBe("wh2");
-    expect(q("cutting-ops-empty")).not.toBeNull();   // saringan tanpa hasil = EmptyState baku
+    expect(q("cutting-ops-toolbar-count").textContent).toBe("2 potongan");   // G7-L3 — dua antrean jadi satu daftar
+    expect(q("cutting-pkg-so5").textContent).toContain("Katun dan 1 kain lain");
+    expect(q("cutting-roll-rv1").textContent).toContain("Rayon Navy");
     await pilih(q("cutting-ops-kind"), "so");
-    expect(q("cutting-ops-list")).toBeNull();
-    expect(q("cutting-ops-search")).toBeNull();
-    expect(q("pending-cuts-stub")).not.toBeNull();
-    await pilih(q("cutting-ops-kind"), "sample");
-    expect(q("pending-cuts-stub")).toBeNull();
+    expect(q("cutting-pkg-so5")).toBeNull();
+    expect(q("cutting-roll-rv1")).not.toBeNull();
+    await pilih(q("cutting-ops-wh"), "wh1");
+    expect(q("cutting-ops-empty")).not.toBeNull();   // saringan tanpa hasil = EmptyState baku, kepala kolom tetap
+    expect(q("cutting-ops").querySelectorAll("thead th").length).toBeGreaterThan(5);
   });
 
-  test("klik paket → panel rincian berisi baris potong (tanpa tombol Rincian/Tutup)", async () => {
+  test("klik baris roll pesanan → isian potong di jendela", async () => {
+    await mount(<CuttingOpsView />);
+    await act(async () => { q("cutting-roll-rv1").click(); });
+    expect(q("pending-cut-actual-rv1")).not.toBeNull();
+    expect(q("pending-cut-confirm-rv1")).not.toBeNull();
+  });
+
+  test("klik paket → jendela rincian berisi baris potong", async () => {
     await mount(<CuttingOpsView />);
     expect(q("cutting-line-c1")).toBeNull();
     expect(all("button").some((b) => b.textContent === "Rincian")).toBe(false);
-    await act(async () => { q("cutting-open-so5").click(); });
-    expect(q("cutting-ops-split").className).toMatch(/is-open/);
+    await act(async () => { q("cutting-pkg-so5").click(); });
     expect(q("cutting-detail-so5")).not.toBeNull();
     expect(q("cutting-line-c1")).not.toBeNull();
     expect(q("cutting-detail-cut-all-so5").textContent).toMatch(/Potong semua \(2\)/);
     await act(async () => { q("cutting-line-manual-c2").click(); });
     expect(q("sample-cut-stub")).not.toBeNull();
-    await act(async () => { q("cutting-detail-close").click(); });
+    await act(async () => { q("cutting-detail-so5-close").click(); });
     expect(q("cutting-detail-so5")).toBeNull();
   });
 });
