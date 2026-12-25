@@ -1775,7 +1775,7 @@ async def _pindah_pt(ret: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
                                  reason="pindah kepemilikan roll retur gagal — reservasi dilepas",
                                  ref={"type": "transfer", "id": transfer_id},
                                  extra_filter={"reserved_ref.id": transfer_id}, extra_set={"reserved_ref": None})
-            await db.warehouse_transfers.update_one({"id": transfer_id}, {"$set": {"status": "cancelled"}})
+            await db.warehouse_transfers.update_one({"id": transfer_id, "status": transfer["status"]}, {"$set": {"status": "cancelled"}})
             _niat.belum_berubah(exc)
         raise
     await db.warehouse_transfers.update_one({"id": transfer_id}, {"$set": {"ownership_moved": moved}})

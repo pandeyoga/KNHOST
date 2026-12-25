@@ -84,8 +84,8 @@ def _timeline(event: str, title: str, actor: str, note: str) -> Dict[str, Any]:
 async def sekali_di_po(po_id: str, kunci: str, ubah: Dict[str, Any], syarat: Dict[str, Any]) -> bool:
     """G7-T2 — perubahan JUMLAH di PO karena retur, tepat sekali per `kunci` (tercatat di PO pada tulisan yang sama): diulang sesudah
     server mati tidak menghitung dua kali. → benar bila perubahannya sudah ada, sekarang atau sebelumnya."""
-    res = await db.purchase_orders.update_one(
-        {"id": po_id, "retur_tercatat": {"$ne": kunci}, **syarat},
+    res = await pintu_status.tulis(   # bukan perubahan status; lewat pintunya karena isinya diteruskan pemanggil
+        "purchase_orders", {"id": po_id, "retur_tercatat": {"$ne": kunci}, **syarat},
         {**ubah, "$set": {"updated_at": now_iso()}, "$push": {**ubah.get("$push", {}), "retur_tercatat": kunci}})
     return bool(res.modified_count or await db.purchase_orders.find_one({"id": po_id, "retur_tercatat": kunci}, {"_id": 1}))
 
