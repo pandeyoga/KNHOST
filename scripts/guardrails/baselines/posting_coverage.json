@@ -75,13 +75,6 @@
    "alasan": "pembalik jurnal pesanan batal"
   },
   {
-   "lokasi": "routers/vendor_bills.py:cancel_vendor_bill",
-   "fungsi_gl": "reverse_vendor_bill",
-   "jumlah": 1,
-   "pemilik": "belum ada",
-   "alasan": "pembalik tagihan pemasok"
-  },
-  {
    "lokasi": "services/ap_payment_service.py:_post_journals",
    "fungsi_gl": "post_contra_bon_deduction",
    "jumlah": 1,

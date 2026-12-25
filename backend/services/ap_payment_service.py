@@ -253,6 +253,7 @@ async def potong_saat_faktur(bill_id: str, actor: Dict[str, Any]) -> Optional[Di
     from pymongo import ReturnDocument
     from services import atomic_claim as _saga
     from services import gl_service as gl
+    from services import niat
     from services import supplier_advance_service as _sas
     from services import uang_muka_pemakaian_service as _ump
     from services.vendor_bill_service import bill_financials
@@ -261,7 +262,18 @@ async def potong_saat_faktur(bill_id: str, actor: Dict[str, Any]) -> Optional[Di
     if lama and lama.get("status") == "diterapkan":
         await _ump.jurnal(pid)
         return await _ump.ambil(pid)
+    pay_id = f"pay_{pid}"
+
+    async def tuntaskan(b: Dict[str, Any]) -> None:
+        """Pelunasannya sudah ada di tagihan `b`: status tagihan dan pemakaiannya menyusul (aman diulang)."""
+        if _r(b.get("amount_paid")) + EPS >= _r(bill_financials(b)["grand_total"]):
+            await db.vendor_bills.update_one({"id": bill_id, "status": "posted"}, {"$set": {"status": "paid"}})
+        await _ump.terapkan(pid)
     bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
+    if lama and lama.get("status") == "dipesan" and any(p.get("id") == pay_id for p in (bill or {}).get("payments") or []):
+        await tuntaskan(bill)   # G7-T3 — prosesnya mati di antara pelunasan dan pemakaiannya
+        await _ump.jurnal(pid)
+        return await _ump.ambil(pid)
     if not bill or bill.get("status") != "posted":
         return None
     u = await usulan_potongan(bill, 0.0)
@@ -292,7 +304,7 @@ async def potong_saat_faktur(bill_id: str, actor: Dict[str, Any]) -> Optional[Di
         return await lewati(f"{exc}.")
     try:
         klaim = await _saga.claim("vendor_bills", bill_id, "potong_uang_muka_faktur", precondition={"status": "posted"},
-                                  actor=actor.get("name", ""))
+                                  actor=actor.get("name", ""), niat={"pelaku": niat.pelaku(actor)})
     except HTTPException:
         return await lewati("tagihan sedang diproses pintu lain.")
     token = klaim[_saga.LOCK]["token"]
@@ -304,7 +316,6 @@ async def potong_saat_faktur(bill_id: str, actor: Dict[str, Any]) -> Optional[Di
                              nominal=nominal, sumber=sumber, versi=u["versi"], actor=actor, tanggal=pem["tanggal"])
         except _ump.UangMukaBerubah:
             return await lewati("uang mukanya baru saja dipakai dokumen lain.")
-        pay_id = f"pay_{pid}"
         entry = {"id": pay_id, "amount": nominal, "method": "uang_muka:deduction", "cash_txn_id": "",
                  "cash_txn_number": "", "cash_type": "", "pemakaian_id": pid, "paid_by": actor.get("name", ""),
                  "paid_at": now_iso(), "notes": "Dipotong uang muka mitra saat faktur jasa dicocokkan · "
@@ -320,13 +331,18 @@ async def potong_saat_faktur(bill_id: str, actor: Dict[str, Any]) -> Optional[Di
         if res is None and not await db.vendor_bills.find_one({"id": bill_id, "payments.id": pay_id}, {"_id": 1}):
             await _ump.batal(pid, "sisa tagihan berubah sebelum potongan diterapkan")
             return await lewati("sisa tagihan baru saja berubah.")
-        if res is not None and _r(res.get("amount_paid")) + EPS >= _r(bill_financials(res)["grand_total"]):
-            await db.vendor_bills.update_one({"id": bill_id, "status": "posted"}, {"$set": {"status": "paid"}})
-        await _ump.terapkan(pid)
+        await tuntaskan(res or await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0}))
     finally:
         await _saga.release("vendor_bills", bill_id, token)
     await _ump.jurnal(pid)
     return await _ump.ambil(pid)
+
+
+async def lanjutkan_potong_faktur(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:
+    """G7-T3 — pelanjut `potong_uang_muka_faktur`."""
+    from services import niat
+    return await niat.teruskan("vendor_bills", doc, "potong_uang_muka_faktur",
+                               lambda b, n: potong_saat_faktur(b["id"], n["pelaku"]))
 
 
 def _pemakaian_niat(bill: Dict[str, Any], pot: Dict[str, Any], iid: str, paid_at: str) -> Dict[str, Any]:
@@ -574,10 +590,12 @@ async def pay_payable(*, kind: str, target_id: str, actor: Dict[str, Any], amoun
 
     # 2. NIAT — klaim dokumen sasaran lalu sisip niat
     from services import atomic_claim as _saga
+    from services import niat
     coll, action = KINDS[kind]
     try:
-        claimed = await _saga.claim(coll, target_id, action, precondition=plan["precondition"],
-                                   actor=actor.get("name", ""))
+        claimed = await _saga.claim(coll, target_id, action, precondition=plan["precondition"], actor=actor.get("name", ""),
+                                    niat={"intent_id": iid, "pemakaian_id": (plan.get("pemakaian") or {}).get("id", ""),
+                                          "pelaku": niat.pelaku(actor)})
     except HTTPException as exc:
         msg = exc.detail.get("message") if isinstance(exc.detail, dict) else str(exc.detail)
         raise ApPaymentError(msg, 409) from exc
@@ -640,6 +658,7 @@ async def pay_payable(*, kind: str, target_id: str, actor: Dict[str, Any], amoun
 
 async def resume(intent_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     from services import atomic_claim as _saga
+    from services import niat
     intent = await db[COLL].find_one({"id": intent_id}, {"_id": 0})
     if not intent:
         raise ApPaymentError("Pembayaran tidak ditemukan.", 404)
@@ -650,7 +669,8 @@ async def resume(intent_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     lock = tgt.get(_saga.LOCK)
     if not lock:   # dilepas admin lewat Kunci Saga → klaim ulang tanpa syarat sisa
         try:
-            claimed = await _saga.claim(coll, intent["target_id"], action, actor=actor.get("name", ""))
+            claimed = await _saga.claim(coll, intent["target_id"], action, actor=actor.get("name", ""),
+                                        niat={"intent_id": intent_id, "pelaku": niat.pelaku(actor)})
         except HTTPException as exc:
             raise ApPaymentError("Dokumen sedang diproses aksi lain. Muat ulang lalu ulangi.", 409) from exc
         intent["lock_token"] = claimed[_saga.LOCK]["token"]
@@ -660,8 +680,55 @@ async def resume(intent_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     return await _run(intent, actor)
 
 
-async def cancel(intent_id: str, actor: Dict[str, Any], reason: str) -> Dict[str, Any]:
+async def putuskan_selisih(hasil: Dict[str, Any], actor: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """FASE G-3 — sesudah tagihan langsung dibayar: keputusan selisih yang dikirim bersama pembayarannya (atau pembulatan),
+    sekali per niat. Uang sudah keluar, jadi keputusan yang ditolak hanya dicatat sebabnya di linimasa tagihan."""
+    from services import payment_variance_service as pvs
+    intent = await db[COLL].find_one({"id": hasil["intent"]["id"]}, {"_id": 0})
+    nilai, pilihan = intent.get("assessment") or {}, intent.get("variance") or {}
+    if intent["kind"] != "vendor_bill" or intent.get("variance_decision_id") \
+            or nilai.get("direction") in (None, pvs.DIR_NONE) \
+            or (nilai["direction"] != pvs.DIR_ROUNDING and not pilihan.get("kind")):
+        return None
+    bill = safe_doc(await db.vendor_bills.find_one({"id": intent["target_id"]}, {"_id": 0}))
+    try:
+        d = await pvs.decide_bill(bill, nilai, pilihan, actor, advance_cash=hasil.get("advance_cash"))
+    except pvs.VarianceError as exc:
+        await db.vendor_bills.update_one({"id": bill["id"]}, {"$push": {"timeline": timeline_entry(
+            "variance_failed", "Keputusan selisih gagal", actor.get("name", ""), str(exc))}})
+        return None
+    await db[COLL].update_one({"id": intent["id"]}, {"$set": {"variance_decision_id": d.get("id", "") or "dibuat"}})
+    return d
+
+
+async def lanjutkan_kunci(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """G7-T3 — pelanjut kunci bayar (`niat.PELANJUT_KUNCI`). Niat bayarnya sudah tersimpan → diteruskan sampai selesai. Belum
+    tersimpan (belum ada uang yang bergerak) atau dibatalkan → uang muka yang dipesankan dan kuncinya dilepas."""
+    from pymongo import ReturnDocument
     from services import atomic_claim as _saga
+    from services import niat
+    aksi = doc[_saga.LOCK]["action"]
+    coll = next(c for c, a in KINDS.values() if a == aksi)
+    kunci = (await niat.ambil_kunci(coll, doc, aksi))[_saga.LOCK]
+    n = kunci["niat"]
+    intent = await db[COLL].find_one_and_update({"id": n["intent_id"], "status": {"$ne": "cancelled"}}, {"$set": {
+        "lock_token": kunci["token"]}}, projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if intent and intent["status"] == "done":
+        return await _finish(intent)
+    if intent:
+        try:
+            hasil = await resume(intent["id"], n["pelaku"])
+        except ApPaymentError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.detail()) from exc
+        await putuskan_selisih(hasil, n["pelaku"])
+        return
+    if n.get("pemakaian_id"):
+        from services import uang_muka_pemakaian_service as _ump
+        await _ump.batal(n["pemakaian_id"], "prosesnya terhenti sebelum pembayarannya tersimpan")
+    await _saga.release(coll, doc["id"], kunci["token"])
+
+
+async def cancel(intent_id: str, actor: Dict[str, Any], reason: str) -> Dict[str, Any]:
     if len((reason or "").strip()) < 5:
         raise ApPaymentError("Alasan pembatalan wajib (min. 5 karakter).", 400)
     intent = await db[COLL].find_one({"id": intent_id}, {"_id": 0})
@@ -759,14 +826,15 @@ async def _apply_allocations(intent: Dict[str, Any], actor: Dict[str, Any]) -> N
                  note)}},
             projection={"_id": 0}, return_document=ReturnDocument.AFTER)
         if not res:
-            already = await db.vendor_bills.find_one({"id": al["bill_id"], "payments.id": pid}, {"_id": 0, "id": 1})
-            if not already:
+            res = await db.vendor_bills.find_one({"id": al["bill_id"], "payments.id": pid}, {"_id": 0})
+            if not res:
                 if not applied_any:
                     raise _FirstAllocationRejected(al["bill_number"])
                 raise ApPaymentError(f"Pelunasan {al['bill_number']} ditolak: sisa hutang berubah. "
                                      "Lanjutkan pembayaran ini sesudah memeriksa tagihannya.", 409)
-        elif _r(res.get("amount_paid")) + EPS >= _r(res.get("grand_total")) and res.get("status") != "paid":
-            await db.vendor_bills.update_one({"id": al["bill_id"]}, {"$set": {"status": "paid"}})
+        # G7-T3 — juga saat diteruskan: proses yang mati di antara pelunasan dan status menyisakan tagihan lunas berstatus terposting.
+        if _r(res.get("amount_paid")) + EPS >= _r(res.get("grand_total")) and res.get("status") == "posted":
+            await db.vendor_bills.update_one({"id": al["bill_id"], "status": "posted"}, {"$set": {"status": "paid"}})
         if um:   # G5-B — efek tagihan tertulis → pemakaian diterapkan. G5 perbaikan akhir (T5 M1): SEBELUM `applied_at`
             await _ump.terapkan(al.get("pemakaian_id", ""))   # (mati di antaranya → lanjutan menerapkan ulang)
         al["applied_at"] = now_iso()

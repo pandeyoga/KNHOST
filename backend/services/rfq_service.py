@@ -182,9 +182,11 @@ async def _upsert_price_list(supplier: Dict[str, Any], item: Dict[str, Any],
 
 async def _create_po_from_lines(supplier_id: str, lines: List[Dict[str, Any]],
                                 entity_id: str, warehouse: Dict[str, Any], actor: Dict[str, Any],
-                                rfq: Dict[str, Any]) -> Dict[str, Any]:
-    """Buat 1 PO dari baris award (mirror PR→PO: pricing P0-1, approval, inbound tasks)."""
-    from routers.purchase_orders import _create_inbound_tasks_for_po
+                                rfq: Dict[str, Any], po_id: str = "", lebih: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """Buat 1 PO dari baris award (mirror PR→PO: pricing P0-1, approval, inbound tasks). G7-T3 — `po_id` ditetapkan sebelum PO
+    pertama lahir: penetapan pemenang yang diteruskan memakai PO yang sudah ada."""
+    if lahir := po_id and await db.purchase_orders.find_one({"id": po_id}, {"_id": 0}):
+        return await _sesudah_po_lahir(lahir, rfq)
     supplier = await db.suppliers.find_one({"id": supplier_id}, {"_id": 0})
     if not supplier:
         raise ValueError(f"Supplier {supplier_id} tidak ditemukan")
@@ -211,8 +213,6 @@ async def _create_po_from_lines(supplier_id: str, lines: List[Dict[str, Any]],
     grand_total = pricing["grand_total"]
 
     appr = await po_persetujuan.nilai(entity_id, total_amount, supplier_id, pricing["items"], periksa_harga=False)
-    needs_approval = appr["needs_approval"]
-
     sup_contact = " | ".join([x for x in [supplier.get("pic_name", ""), supplier.get("phone", "")] if x])
     now = now_iso()
     # P-0 — asal dokumen & Nama Sales lewat SATU definisi bersama. RFQ yang lahir dari
@@ -226,7 +226,7 @@ async def _create_po_from_lines(supplier_id: str, lines: List[Dict[str, Any]],
     if not _pr_doc:
         _origin["source"] = "rfq"
     po = {
-        "id": new_id("po"), "po_number": await next_doc_number("purchase_orders", "po_number", "PO-", entity_id=entity_id),
+        "id": po_id or new_id("po"), "po_number": await next_doc_number("purchase_orders", "po_number", "PO-", entity_id=entity_id),
         "supplier_id": supplier_id, "supplier_name": supplier.get("name", ""),
         "supplier_contact": sup_contact, "supplier_npwp": supplier.get("npwp", ""),
         "warehouse_id": warehouse["id"], "warehouse_name": warehouse.get("name", ""),
@@ -265,7 +265,15 @@ async def _create_po_from_lines(supplier_id: str, lines: List[Dict[str, Any]],
     await grade_service.stamp_expected_grade(po["items"], allow_derive=True, context="PO dari RFQ")
     from services import line_scope as _lines            # FASE L
     await _lines.stamp_doc(db, po)
+    if lebih:
+        po["over_need"] = lebih
     await db.purchase_orders.insert_one(dict(po))
+    return await _sesudah_po_lahir(po, rfq)
+
+
+async def _sesudah_po_lahir(po: Dict[str, Any], rfq: Dict[str, Any]) -> Dict[str, Any]:
+    """Langkah sesudah PO tersimpan; semuanya aman diulang."""
+    from routers.purchase_orders import _create_inbound_tasks_for_po
     # P-0 / FASE G-4 — rantai dokumen disambung DUA ARAH. Sebelum ini jalur award RFQ
     # sama sekali tidak menaut apa pun, sehingga PO hasil tender berhenti sebagai
     # dokumen yatim: pertanyaan "PO ini dari RFQ/PR mana" hanya terjawab lewat catatan.
@@ -276,23 +284,26 @@ async def _create_po_from_lines(supplier_id: str, lines: List[Dict[str, Any]],
         await _refs.safe_link(("purchase_order", po["id"]),
                               ("purchase_requisition", rfq["pr_id"]), "parent",
                               note="realisasi permintaan pembelian lewat RFQ")
-    if not needs_approval:
+    if po["status"] == "pending":
         await _create_inbound_tasks_for_po(po)
         from services.alokasi_pesanan import kedatangan_berubah
         await kedatangan_berubah(po)   # G5-B — sama dengan PO dari pintu lain
-    else:
+    elif po["status"] == "waiting_approval":
         try:
             from services.notification_service import notify_po_awaiting_approval
             await notify_po_awaiting_approval(po)
         except Exception as exc:
-            logger.warning("[_create_po_from_lines] efek samping gagal diabaikan: %s", exc)  # KN-C10
+            logger.warning("[_sesudah_po_lahir] efek samping gagal diabaikan: %s", exc)  # KN-C10
     return safe_doc(po)
 
 
 async def award_rfq(rfq: Dict[str, Any], mode: str, full_supplier_id: str,
-                    line_awards: List[Dict[str, Any]], actor: Dict[str, Any]) -> Dict[str, Any]:
-    """Award RFQ → buat PO (full: 1 PO; line: 1 PO per supplier) + upsert price-list."""
-    entity_id = rfq.get("entity_id") or DEFAULT_ENTITY_ID
+                    line_awards: List[Dict[str, Any]], actor: Dict[str, Any], over_reason: str = "") -> Dict[str, Any]:
+    """Award RFQ → buat PO (full: 1 PO; line: 1 PO per supplier) + upsert price-list.
+
+    G7-T3 — tahan mati: isian dan id PO tiap pemasok disimpan di kunci RFQ-nya sebelum PO pertama lahir, jadi yang terhenti
+    diteruskan `lanjutkan_award` lewat pintu ini juga dan tidak pernah melahirkan PO kedua. Barang pesanan khusus yang dibeli
+    melebihi kebutuhannya butuh `over_reason`, sama dengan PO dari PR."""
     warehouse = await db.warehouses.find_one({"id": rfq.get("warehouse_id")}, {"_id": 0})
     if not warehouse:
         raise ValueError("Gudang RFQ tidak valid — set gudang dulu")
@@ -351,18 +362,44 @@ async def award_rfq(rfq: Dict[str, Any], mode: str, full_supplier_id: str,
     else:
         raise ValueError("mode award harus 'full' atau 'line'")
 
+    from services import atomic_claim as _saga
+    from services import special_order_permintaan as _minta
+    lanjutan = ((rfq.get(_saga.LOCK) or {}).get("niat") or {}).get("lebih")   # sudah dinilai sebelum prosesnya terhenti
+    if lanjutan is not None:
+        return await _tetapkan(rfq, mode, full_supplier_id, line_awards, actor, warehouse, grouped, _price_of, lanjutan)
+    from services import pr_sourcing_service as _srcg
+    q_pr = {"id": rfq.get("pr_id") or "", "status": {"$in": ["approved", "converted"]}}
+    if await db.purchase_requisitions.find_one(q_pr, {"_id": 1}):
+        # sudah dibeli lewat PO lain dari PR yang sama → disebut PO-nya, sebelum menilai lebih/tidaknya pembelian ini
+        await _srcg.segarkan_realisasi(q_pr["id"])
+        _srcg.periksa_sisa_rfq(await db.purchase_requisitions.find_one(q_pr, {"_id": 0}), [ln for lines in grouped.values() for ln in lines])
+    pr = await db.purchase_requisitions.find_one(q_pr, {"_id": 0}) or {}
+    asal = pr.get("source_ref_id") if pr.get("source") == "special_order" else ""
+    baris = [(asal or "", {**ln, "jumlah": float(ln.get("quantity") or 0), "pr_id": pr.get("id", "")}) for lines in grouped.values() for ln in lines]
+    async with _minta.beli_langsung(baris, over_reason, actor.get("name", "Admin"), po=bool(pr)) as lebih:
+        return await _tetapkan(rfq, mode, full_supplier_id, line_awards, actor, warehouse, grouped, _price_of, lebih)
+
+
+async def _tetapkan(rfq: Dict[str, Any], mode: str, full_supplier_id: str, line_awards: List[Dict[str, Any]], actor: Dict[str, Any],
+                    warehouse: Dict[str, Any], grouped: Dict[str, List[Dict[str, Any]]], _price_of: Any,
+                    lebih: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """PO tiap pemenang lahir di bawah kunci RFQ, lalu tercatat di PR dan pesanan khususnya."""
+    entity_id = rfq.get("entity_id") or DEFAULT_ENTITY_ID
+    sup_by_id = {s["supplier_id"]: s for s in rfq.get("suppliers", [])}
     pos: List[Dict[str, Any]] = []
     # INV-ATOMIC-01 — klaim RFQ (status open) SESUDAH semua validasi, sebelum PO lahir;
     # award ganda / bersamaan → 409, bukan dua set PO.
     from services import atomic_claim as _saga
+    from services import niat as _niat
     from services import pr_sourcing_service as _srcg
     actor_name = actor.get("name", "Admin")
-    if rfq.get("pr_id"):   # G6-A — sisa PR dihitung dari PO yang masih berlaku, seperti realisasi PO biasa
-        await _srcg.segarkan_realisasi(rfq["pr_id"])
-    await _saga.claim("rfqs", rfq["id"], "rfq_award", precondition={"status": "open"}, actor=actor_name)
+    kunci = (await _saga.claim("rfqs", rfq["id"], "rfq_award", precondition={"status": "open"}, actor=actor_name, niat={
+        "mode": mode, "full_supplier_id": full_supplier_id, "line_awards": line_awards, "pelaku": _niat.pelaku(actor), "lebih": lebih,
+        "po": {sid: new_id("po") for sid in grouped}}))[_saga.LOCK]
+    po_ids = kunci["niat"]["po"]
     pr: Optional[Dict[str, Any]] = None
     try:
-        pr = await _srcg.kunci_pr_rfq(rfq, [ln for lines in grouped.values() for ln in lines], actor_name)
+        pr = await _srcg.kunci_pr_rfq(rfq, [ln for lines in grouped.values() for ln in lines], actor_name, po_ids.values())
         for sid, lines in grouped.items():
             # FASE E-7 (E7.2) — undangan RFQ sudah dipagari, tetapi RFQ LAMA (dibuat sebelum
             # fase ini) bisa berisi badan usaha grup. Award-nya melahirkan PO biasa, jadi
@@ -371,19 +408,21 @@ async def award_rfq(rfq: Dict[str, Any], mode: str, full_supplier_id: str,
             await _vk.assert_pemasok_produk(
                 await db.suppliers.find_one({"id": sid}, {"_id": 0}),
                 doc_label="Pesanan Pembelian (PO) hasil award RFQ")
-            po = await _create_po_from_lines(sid, lines, entity_id, warehouse, actor, rfq)
+            po = await _create_po_from_lines(sid, lines, entity_id, warehouse, actor, rfq, po_ids[sid],
+                                             [] if pr else [x for x in lebih if x["product_id"] in {ln["product_id"] for ln in lines}])
             pos.append(po)
             for ln in lines:
                 await _upsert_price_list(sup_by_id[sid], ln, ln["price"], entity_id, actor_name)
-        await _srcg.catat_po_rfq(pr, pos, actor)
+        await _srcg.catat_po_rfq(pr, pos, actor, lebih)
     except Exception as exc:  # noqa: BLE001
-        if pos:
-            await _saga.mark_failed("rfqs", rfq["id"], str(exc))
-            await _srcg.catat_po_rfq(pr, pos, actor)   # PO yang sudah lahir tetap tercatat di PR-nya
+        lahir = await db.purchase_orders.find({"id": {"$in": list(po_ids.values())}}, {"_id": 0}).to_list(None)
+        if lahir:
+            await _saga.mark_failed("rfqs", rfq["id"], str(getattr(exc, "detail", None) or exc), kunci["token"])
+            await _srcg.catat_po_rfq(pr, lahir, actor, lebih)   # PO yang sudah lahir tetap tercatat di PR-nya
         else:   # belum ada PO lahir → aman dilepas
             if pr:
                 await _saga.release("purchase_requisitions", pr["id"], pr[_saga.LOCK]["token"])
-            await _saga.release("rfqs", rfq["id"])
+            await _saga.release("rfqs", rfq["id"], kunci["token"])
         raise
 
     award = {
@@ -394,13 +433,28 @@ async def award_rfq(rfq: Dict[str, Any], mode: str, full_supplier_id: str,
                          "price": _price_of(full_supplier_id, it["line_id"])} for it in rfq["items"]],
         "po_ids": [p["id"] for p in pos], "po_numbers": [p["po_number"] for p in pos],
     }
-    await db.rfqs.update_one({"id": rfq["id"]}, {
+    await db.rfqs.update_one({"id": rfq["id"], f"{_saga.LOCK}.token": kunci["token"]}, {
         **_saga.finish_set({"status": "awarded", "award": award, "updated_at": now_iso()}),
         "$push": {"timeline": timeline_entry(
             "awarded", f"RFQ di-award ({mode}) → {len(pos)} PO",
             actor.get("name", "Admin"), ", ".join(award["po_numbers"]))}})
 
     return {"rfq": safe_doc(await db.rfqs.find_one({"id": rfq["id"]}, {"_id": 0})), "pos": pos}
+
+
+async def lanjutkan_award(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Any:
+    """G7-T3 — penetapan pemenang yang prosesnya mati: PO yang sudah lahir dipakai, sisanya dilahirkan. Dipanggil untuk kunci RFQ,
+    atau kunci PR asalnya (diteruskan lewat RFQ-nya; RFQ yang sudah tuntas atau dilepas → kunci PR ikut dilepas)."""
+    from services import atomic_claim as _saga
+    from services import niat as _niat
+    rfq_id = doc[_saga.LOCK]["niat"].get("rfq_id")
+    if rfq_id:
+        if await db.rfqs.find_one({"id": rfq_id, f"{_saga.LOCK}.action": "rfq_award"}, {"_id": 1}):
+            return await _niat.lanjutkan_kunci("rfqs", rfq_id, _aktor)
+        lk = await _niat.ambil_kunci("purchase_requisitions", doc, "rfq_award")
+        return await _saga.release("purchase_requisitions", doc["id"], lk[_saga.LOCK]["token"])
+    return await _niat.teruskan("rfqs", doc, "rfq_award", lambda rfq, n: award_rfq(
+        rfq, n["mode"], n["full_supplier_id"], n["line_awards"], n["pelaku"]))
 
 
 # ── Ringkasan daftar (G7-L2) ─────────────────────────────────────────────────

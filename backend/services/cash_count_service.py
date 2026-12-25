@@ -541,13 +541,14 @@ async def _tolak_bila_digantikan(doc: Dict[str, Any]) -> None:
                           "Tolak opname ini; selisih rekening diputus dari opname terbaru.")
 
 
-async def _klaim(doc: Dict[str, Any], aksi: str, langkah: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+async def _klaim(doc: Dict[str, Any], aksi: str, langkah: str, actor: Dict[str, Any],
+                 niat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """KLAIM berprasyarat status `menunggu_persetujuan`. Kalah karena status sudah berubah → 409 yang menyebut keadaan
     barunya; sedang diproses orang lain → 409 `SAGA_IN_PROGRESS` dari `atomic_claim`."""
     from services import atomic_claim as _saga
     try:
         return await _saga.claim(COLL, doc["id"], langkah, precondition={"status": MENUNGGU},
-                                 actor=(actor or {}).get("name") or "", detail=_pesan_berubah(doc))
+                                 actor=(actor or {}).get("name") or "", detail=_pesan_berubah(doc), niat=niat)
     except HTTPException as exc:
         segar = await db[COLL].find_one({"id": doc["id"]}, {"_id": 0}) or {}
         if isinstance(exc.detail, str) and segar.get("status") in (DISETUJUI, DITOLAK, SELESAI, BATAL):
@@ -717,6 +718,15 @@ async def _potret_basi_stempel(doc: Dict[str, Any]) -> str:
     return PESAN_POTRET_BASI.format(nomor=_nomor(doc), sebab=sebab)
 
 
+def _pagar_sendiri(doc: Dict[str, Any], baris: Dict[str, Any]) -> bool:
+    """G7-T3 — Setujui yang prosesnya mati sesudah PAGAR dan sebelum kas: urutan yang sekarang adalah kenaikan opname ini
+    sendiri (belum ada keputusan lain sesudahnya), jadi potretnya masih berlaku saat dilanjutkan. Hanya untuk dokumen yang
+    klaim Setujunya masih terpasang."""
+    return (_langkah_klaim(doc) == "cash_count_approve" and doc.get("urutan_potret") is not None
+            and int(baris.get("urutan") or 0) == int(doc["urutan_potret"]) + 1
+            and baris.get("sebab") == f"opname {_nomor(doc)} disetujui"[:120])
+
+
 async def _potret_basi(doc: Dict[str, Any]) -> str:
     """Kalimat potret basi, "" bila potret saldo `doc` masih berlaku. Kas `doc` sendiri sudah tercatat (Setujui terhenti
     sesudah kas — putaran 4 P3) → "" (meneruskan saga tidak menerbitkan kas baru, Setujui ulang harus bisa menuntaskannya).
@@ -726,7 +736,7 @@ async def _potret_basi(doc: Dict[str, Any]) -> str:
     if doc.get("urutan_potret") is None:
         return await _potret_basi_stempel(doc)
     baris = await _urutan_baris(doc.get("account_id") or "")
-    if int(baris.get("urutan") or 0) != int(doc["urutan_potret"]):
+    if int(baris.get("urutan") or 0) != int(doc["urutan_potret"]) and not _pagar_sendiri(doc, baris):
         return PESAN_POTRET_BASI.format(nomor=_nomor(doc), sebab=baris.get("sebab") or SEBAB_URUTAN)
     return ""
 
@@ -906,6 +916,7 @@ async def _bukukan(doc: Dict[str, Any], perlakuan: str, emp: Optional[Dict[str, 
     tunggal (id tetap dari rujukan) → urutan keputusan rekening naik lagi (`urutan_putus`) → SELESAI. → kas."""
     from services import atomic_claim as _saga
     from services import cash_ledger
+    from services import niat
     count_id, eid = doc["id"], doc.get("entity_id") or ""
     # ── PERIKSA ──
     await _tolak_bila_digantikan(doc)
@@ -915,7 +926,9 @@ async def _bukukan(doc: Dict[str, Any], perlakuan: str, emp: Optional[Dict[str, 
     await _periksa_terbit(doc, rencana)
     # ── KLAIM ──
     try:
-        lk = await _klaim(doc, "setujui", "cash_count_approve", actor)
+        lk = await _klaim(doc, "setujui", "cash_count_approve", actor, {
+            "perlakuan": perlakuan, "karyawan": {k: (emp or {}).get(k) or "" for k in ("id", "name", "code")} if emp else None,
+            "sendiri": sendiri, "toleransi": toleransi, "pelaku": niat.pelaku(actor)})
     except HTTPException as exc:   # status berubah / sedang diproses — bukan kegagalan terbit kas
         raise Menunggu409.dari(exc) from exc
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
@@ -933,7 +946,8 @@ async def _bukukan(doc: Dict[str, Any], perlakuan: str, emp: Optional[Dict[str, 
             # Galat SESUDAH pagar dan sebelum kas tersimpan meninggalkan urutan maju (salah-positif: potret yang membaca
             # urutan lama, termasuk opname ini, dinilai basi → tolak lalu hitung ulang), tidak pernah salah-negatif.
             dicek = int(lk["urutan_potret"]) if lk.get("urutan_potret") is not None else await _urutan(acc_id)
-            if not await _majukan_urutan(acc_id, dicek, f"opname {_nomor(lk)} disetujui"):
+            if not _pagar_sendiri(lk, await _urutan_baris(acc_id)) and not await _majukan_urutan(
+                    acc_id, dicek, f"opname {_nomor(lk)} disetujui"):
                 raise PotretBasi(await _potret_basi(lk) or
                                  PESAN_POTRET_BASI.format(nomor=_nomor(lk), sebab=SEBAB_URUTAN))
         now = now_iso()
@@ -1005,6 +1019,25 @@ async def setujui(count_id: str, payload: Any, actor: Dict[str, Any]) -> Dict[st
         kas = await _bukukan(doc, perlakuan, emp, actor)
     await _beritahu_diputus(doc, DISETUJUI, actor, kas_number=kas.get("number") or "")
     return await rincian(count_id)
+
+
+async def lanjutkan(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:
+    """G7-T3 — pelanjut Setujui dan Batal opname yang prosesnya mati: jalur yang sama di bawah kunci rekening yang sama.
+    Kas penyesuaian dan pembaliknya ber-id tetap, jadi yang sudah tercatat tidak diulang."""
+    from services import atomic_claim as _saga
+    from services import niat
+    aksi = doc[_saga.LOCK]["action"]
+
+    async def kerja(d: Dict[str, Any], n: Dict[str, Any]) -> Any:
+        if aksi == "cash_count_cancel":
+            return await batal(d["id"], n["alasan"], n["pelaku"])
+        async with _pegang_rekening(d.get("account_id") or "", n["pelaku"]):
+            kas = await _bukukan(d, n["perlakuan"], n.get("karyawan"), n["pelaku"], sendiri=bool(n.get("sendiri")),
+                                 toleransi=_f(n.get("toleransi")))
+        if not n.get("sendiri"):
+            await _beritahu_diputus(d, DISETUJUI, n["pelaku"], kas_number=kas.get("number") or "")
+        return kas
+    return await niat.teruskan(COLL, doc, aksi, kerja)
 
 
 # ── Tolak ────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1168,6 +1201,7 @@ async def _batal(count_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str,
     tertahan olehnya, jadi tanpa penahan & pagar; urutan tetap naik sesudah pembalikan."""
     from services import atomic_claim as _saga
     from services import dual_control
+    from services import niat
     teks = (alasan or "").strip()
     if len(teks) < ALASAN_MIN:
         raise _galat(400, PESAN_ALASAN_BATAL)
@@ -1199,7 +1233,7 @@ async def _batal(count_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str,
               else {"status": DISETUJUI})
     try:
         lk = await _saga.claim(COLL, count_id, "cash_count_cancel", precondition=syarat, actor=nama,
-                               detail=_pesan_berubah(doc))
+                               detail=_pesan_berubah(doc), niat={"alasan": teks, "pelaku": niat.pelaku(actor)})
     except HTTPException as exc:
         segar = await db[COLL].find_one({"id": count_id}, {"_id": 0}) or {}
         if isinstance(exc.detail, str) and segar.get("status") == BATAL and not lanjut:
@@ -1220,12 +1254,12 @@ async def _batal(count_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str,
                 # Putaran 5 (N4) — keputusan lain tercatat sejak diperiksa (mis. kunci rekening basi diambil alih):
                 # tanpa niat batal dan tanpa pembalik; kirim ulang memeriksa keadaan baru.
                 raise Menunggu409(PESAN_REKENING_DIPROSES, dict(HEADER_ULANG))
-            niat = {"status": BATAL, "status_sebelum_batal": lk.get("status"), "alasan_batal": teks[:500],
-                    "dibatalkan_oleh": nama, "dibatalkan_oleh_id": nama_id, "dibatalkan_pada": now_iso(),
-                    "batal_gl_status": "pending" if kas else "", "batal_gl_error": "", "updated_at": now_iso()}
+            isi = {"status": BATAL, "status_sebelum_batal": lk.get("status"), "alasan_batal": teks[:500],
+                   "dibatalkan_oleh": nama, "dibatalkan_oleh_id": nama_id, "dibatalkan_pada": now_iso(),
+                   "batal_gl_status": "pending" if kas else "", "batal_gl_error": "", "updated_at": now_iso()}
             await db[COLL].update_one({"id": count_id, f"{_saga.LOCK}.token": token},
-                                      {"$set": niat, "$push": {"jejak": _jejak("batal", actor, teks[:500])}})
-            lk = {**lk, **niat}
+                                      {"$set": isi, "$push": {"jejak": _jejak("batal", actor, teks[:500])}})
+            lk = {**lk, **isi}
             baru = True
         balik: List[str] = []
         try:

@@ -15,7 +15,9 @@ Penjaga: INV-ATOMIC-01 (`scripts/guardrails/verify_atomic_claim.py`).
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Dict, Optional, Tuple
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, Dict, Iterator, Optional, Tuple
 
 from fastapi import HTTPException
 from pymongo import ReturnDocument
@@ -26,6 +28,30 @@ from db import db
 LOCK = "saga_lock"
 #: Jeda (detik) `claim_tunggu`: cukup untuk satu simpanan biasa selesai, tidak menahan pengguna lama.
 JEDA_TUNGGU: Tuple[float, ...] = (0.15, 0.3, 0.6, 1.0)
+#: G7-T3 — kunci terhenti yang sedang diteruskan di alur ini: (koleksi, id, aksi, token).
+_DITERUSKAN: ContextVar[Optional[Tuple[str, str, str, str]]] = ContextVar("kunci_diteruskan", default=None)
+
+
+@contextmanager
+def meneruskan(collection: str, doc: Dict[str, Any], action: str) -> Iterator[None]:
+    """G7-T3 — di dalamnya, `claim` atas dokumen dan aksi ini memakai kunci yang sudah diambil alih, sehingga pintu aslinya
+    bisa dijalankan lagi dari awal tanpa pernah melepas dokumennya ke orang lain (`niat.teruskan`)."""
+    t = _DITERUSKAN.set((collection, doc["id"], action, doc[LOCK]["token"]))
+    try:
+        yield
+    finally:
+        _DITERUSKAN.reset(t)
+
+
+async def _kunci_terusan(collection: str, doc_id: str, action: str, precondition: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    warisan = _DITERUSKAN.get()
+    if not warisan or warisan[:3] != (collection, doc_id, action):
+        return None
+    doc = await db[collection].find_one({"id": doc_id, f"{LOCK}.token": warisan[3], **(precondition or {})}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=409, detail="Dokumen ini sudah berpindah sejak prosesnya terhenti. Periksa "
+                                                    "keadaannya, lalu lepas kuncinya di Pengaturan › Kunci Saga.")
+    return doc
 
 
 def kunci_baru(action: str, actor: str = "", niat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -37,14 +63,27 @@ def kunci_baru(action: str, actor: str = "", niat: Optional[Dict[str, Any]] = No
 async def claim(collection: str, doc_id: str, action: str, *, precondition: Optional[Dict[str, Any]] = None,
                 actor: str = "", detail: str = "", niat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Klaim atomik: dokumen harus memenuhi `precondition` DAN belum terkunci. Kalah → 409."""
+    if terusan := await _kunci_terusan(collection, doc_id, action, precondition):
+        return terusan
     kunci = kunci_baru(action, actor, niat)
     doc = await db[collection].find_one_and_update(
         {"id": doc_id, LOCK: {"$exists": False}, **(precondition or {})}, {"$set": {LOCK: kunci}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     if doc:
+        await _sesudah_saldo_awal(collection, doc)
         return doc
     await tolak_kalah(collection, doc_id, detail=detail)
     raise AssertionError("tidak tercapai")
+
+
+async def _sesudah_saldo_awal(collection: str, doc: Dict[str, Any]) -> None:
+    """G7-T3 — stok PT ini tidak berubah selagi saldo awal persediaannya dihitung (`services/persediaan_berjalan.py`)."""
+    from services.persediaan_berjalan import tunggu_saldo_awal
+    try:
+        await tunggu_saldo_awal(collection, doc)
+    except BaseException:
+        await release(collection, doc["id"], doc[LOCK]["token"])
+        raise
 
 
 async def tolak_kalah(collection: str, doc_id: str, *, detail: str = "", field: str = "status") -> None:
@@ -180,8 +219,8 @@ async def catat(collection: str, doc: Dict[str, Any], **langkah: Any) -> None:
                                     {"$set": {f"{LOCK}.langkah.{k}": v for k, v in langkah.items()}})
 
 
-async def mark_failed(collection: str, doc_id: str, error: str) -> None:
+async def mark_failed(collection: str, doc_id: str, error: str, token: str = "") -> None:
     """Saga gagal SESUDAH klaim: kunci dibiarkan (agar tidak ditulis dua kali) + alasan tercatat."""
     await db[collection].update_one(
-        {"id": doc_id, LOCK: {"$exists": True}},
+        {"id": doc_id, **({f"{LOCK}.token": token} if token else {LOCK: {"$exists": True}})},
         {"$set": {f"{LOCK}.failed_at": now_iso(), f"{LOCK}.error": str(error)[:500]}})

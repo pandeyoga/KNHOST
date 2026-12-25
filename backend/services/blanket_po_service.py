@@ -305,6 +305,7 @@ async def prepare_call_off(blanket_id: str, payload, actor: Dict[str, Any]) -> D
         items=out_items,
         expected_delivery_date=payload.expected_delivery_date or "",
         notes=payload.notes or "", route_reason=(getattr(payload, "route_reason", "") or "").strip(),
+        over_reason=payload.over_reason, supplier_reason=payload.supplier_reason,
         created_by=payload.created_by or actor.get("name", "Admin"),
         entity_id=blanket.get("entity_id", ""),
         order_discount_percent=float(payload.order_discount_percent or 0),

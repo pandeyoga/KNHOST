@@ -825,7 +825,6 @@ async def pay_vendor_bill(bill_id: str, payload: VendorBillPaymentCreate, reques
     await guard_doc(request, "vendor_bills", bill, not_found="Vendor Bill tidak ditemukan")
     await _izin_jenis(actor, bill, "pay")
     from services import ap_payment_service as aps
-    from services import payment_variance_service as pvs
     vdecision = payload.variance or {}
     line_id = (payload.bank_line_id or "").strip()
     klaim = await _klaim_mutasi_bayar(request, line_id, payload) if line_id else ""
@@ -845,20 +844,7 @@ async def pay_vendor_bill(bill_id: str, payload: VendorBillPaymentCreate, reques
         raise
     intent = res["intent"]
     assessment = intent.get("assessment") or {}
-    decision = None
-    if not res["replayed"] and not intent.get("variance_decision_id") \
-            and assessment.get("direction") not in (None, pvs.DIR_NONE) \
-            and (assessment["direction"] == pvs.DIR_ROUNDING or vdecision.get("kind")):
-        current = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
-        try:
-            decision = await pvs.decide_bill(safe_doc(current), assessment, vdecision, actor,
-                                             advance_cash=res["advance_cash"])
-            await db.ap_payment_intents.update_one({"id": intent["id"]}, {"$set": {
-                "variance_decision_id": (decision or {}).get("id", "") or "dibuat"}})
-        except pvs.VarianceError as exc:
-            # Uang sudah keluar — keputusan yang gagal tidak boleh membatalkannya; catat sebabnya.
-            await db.vendor_bills.update_one({"id": bill_id}, {"$push": {"timeline": timeline_entry(
-                "variance_failed", "Keputusan selisih gagal", actor["name"], str(exc))}})
+    decision = None if res["replayed"] else await aps.putuskan_selisih(res, actor)
     tautan: Dict[str, Any] = {}
     if klaim:   # tinjauan akhir G3 (U-I2) — tautan dengan kunci yang sama; gagal ≠ batal bayar (uang sudah sah)
         from services import bank_recon_service as _brs
@@ -965,10 +951,6 @@ async def cancel_vendor_bill(bill_id: str, payload: VendorBillDecision, request:
     # (kontrabon buntu: bayarnya menolak tagihan batal). Diperiksa dini di sini dan diperiksa ULANG sesudah klaim di bawah
     # (kontrabon yang lahir di sela; pola perbaikan G4 M-5 di `expense_bill_service.batalkan`).
     from services import contra_bon_service as _cbs
-
-    def _dipegang(holder: Dict[str, Any]) -> HTTPException:
-        return HTTPException(status_code=409, detail=f"Tagihan ini dipegang kontrabon {holder.get('number')} — keluarkan "
-                                                      "dulu dari kontrabon.")
     if holder := await _cbs.active_holder_of(bill_id):
         raise _dipegang(holder)
     if bill.get("status") == "posted":   # PK-37 (K-03) — pembatalan berjurnal pembalik: PERIKSA periode tanggal pembalik
@@ -979,31 +961,63 @@ async def cancel_vendor_bill(bill_id: str, payload: VendorBillDecision, request:
                                           _gl.tanggal_pembalik_tagihan(await _gl.jurnal_tagihan_aktif(bill_id)),
                                           jenis="pembatalan tagihan")
     # T-01 Opsi B (INV-ATOMIC-01) — klaim bill sebelum jurnal dibalik + PO disinkronkan;
-    # dua "Batalkan" bersamaan tidak membalik jurnal dua kali. Status akhir ditulis finish_set.
+    # dua "Batalkan" bersamaan tidak membalik jurnal dua kali.
+    return _hydrate(await _batalkan_tagihan(bill, payload.notes or "", actor))
+
+
+def _dipegang(holder: Dict[str, Any]) -> HTTPException:
+    return HTTPException(status_code=409, detail=f"Tagihan ini dipegang kontrabon {holder.get('number')} — keluarkan "
+                                                  "dulu dari kontrabon.")
+
+
+async def _batalkan_tagihan(bill: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Klaim → jurnal pembalik → tagihan batal → ringkasan tagihan di PO → kunci dilepas. Aman diulang dari awal: pelanjutnya
+    masuk lagi lewat sini (`bill` boleh sudah `cancelled`), pembaliknya terbit sekali."""
     from services import atomic_claim as _saga
+    from services import contra_bon_service as _cbs
+    from services import niat
+    bill_id = bill["id"]
     klaim = await _saga.claim("vendor_bills", bill_id, "vendor_bill_cancel",
                               precondition={"status": bill.get("status"), "amount_paid": {"$not": {"$gt": 0.01}}},
-                              actor=actor["name"])
-    # G6-A T1 — pemegang diperiksa SESUDAH klaim: kontrabon yang lahir sesudah klaim melihat kunci `vendor_bill_cancel`
-    # dan mundur (`contra_bon_service.create`/`_mundur_bila_bentrok`), yang lahir di sela terlihat di sini.
-    if holder := await _cbs.active_holder_of(bill_id):
-        await _saga.release("vendor_bills", bill_id, ((klaim or {}).get(_saga.LOCK) or {}).get("token", ""))
-        raise _dipegang(holder)
-    # S#074 (VB-CANCEL-GL): balik jurnal bila bill sudah posted (kembalikan saldo Hutang/GR-IR/PPN)
-    if bill.get("status") == "posted":
-        from services import gl_service
-        try:
-            await gl_service.reverse_vendor_bill(bill, reason=payload.notes or "", actor_name=actor["name"])
-        except Exception as exc:  # noqa: BLE001 — kunci dibiarkan + alasan tercatat (terlihat di Kunci Saga)
-            await _saga.mark_failed("vendor_bills", bill_id, f"reverse_vendor_bill: {exc}")
-            raise
-    updated = await db.vendor_bills.find_one_and_update(
-        {"id": bill_id},
-        {**_saga.finish_set({"status": "cancelled", "cancelled_by": actor["name"],
-                             "cancel_reason": payload.notes, "cancelled_at": now_iso(), "updated_at": now_iso()}),
-         "$push": {"timeline": timeline_entry("cancelled", "Tagihan dibatalkan", actor["name"], payload.notes or "")}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
-    await sync_po_billing(bill["po_id"])
-    await audit(actor["name"], "vendor_bill_cancelled", "vendor_bill", bill_id,
+                              actor=actor.get("name", ""), niat={"jenis": "barang", "alasan": alasan, "pelaku": niat.pelaku(actor)})
+    token = klaim[_saga.LOCK]["token"]
+    if bill.get("status") != "cancelled":
+        # G6-A T1 — pemegang diperiksa SESUDAH klaim: kontrabon yang lahir sesudah klaim melihat kunci `vendor_bill_cancel`
+        # dan mundur (`contra_bon_service.create`/`_mundur_bila_bentrok`), yang lahir di sela terlihat di sini.
+        if holder := await _cbs.active_holder_of(bill_id):
+            await _saga.release("vendor_bills", bill_id, token)
+            raise _dipegang(holder)
+        # S#074 (VB-CANCEL-GL): balik jurnal bila bill sudah posted (kembalikan saldo Hutang/GR-IR/PPN)
+        if bill.get("status") == "posted":
+            from services import gl_service
+            try:
+                await gl_service.post_durable(
+                    "vendor_bills", bill_id,
+                    lambda: gl_service.reverse_vendor_bill(bill, reason=alasan, actor_name=actor.get("name", "")),
+                    source_type="vendor_bill_reversal", source_id=bill_id, field="void_gl_status", raise_on_fail=True)
+            except Exception as exc:  # noqa: BLE001 — kunci dibiarkan + alasan tercatat (terlihat di Kunci Saga)
+                await _saga.mark_failed("vendor_bills", bill_id, f"reverse_vendor_bill: {exc}")
+                raise
+        res = await db.vendor_bills.update_one({"id": bill_id, f"{_saga.LOCK}.token": token}, {
+            "$set": {"status": "cancelled", "cancelled_by": actor.get("name", ""), "cancel_reason": alasan,
+                     "cancelled_at": now_iso(), "updated_at": now_iso()},
+            "$push": {"timeline": timeline_entry("cancelled", "Tagihan dibatalkan", actor.get("name", ""), alasan)}})
+        if not res.matched_count:
+            raise HTTPException(status_code=409, detail="Kunci tagihan ini dilepas di tengah pembatalan. Muat ulang lalu "
+                                                        "batalkan lagi (jurnalnya tidak dibalik dua kali).")
+    if bill.get("po_id"):
+        await sync_po_billing(bill["po_id"])
+    await _saga.release("vendor_bills", bill_id, token)
+    await audit(actor.get("name", ""), "vendor_bill_cancelled", "vendor_bill", bill_id,
                 {"bill_number": bill.get("bill_number")})
-    return _hydrate(safe_doc(updated))
+    return safe_doc(await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0}))
+
+
+async def lanjutkan_batal(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:
+    """G7-T3 — pelanjut `vendor_bill_cancel` (tagihan barang dan tagihan biaya memakai kunci yang sama)."""
+    from services import expense_bill_service as ebs
+    from services import niat
+
+    async def kerja(bill: Dict[str, Any], n: Dict[str, Any]) -> Any:
+        return await (_batalkan_tagihan if n["jenis"] == "barang" else ebs.lanjutkan_batal)(bill, n["alasan"], n["pelaku"])
+    return await niat.teruskan("vendor_bills", doc, "vendor_bill_cancel", kerja)

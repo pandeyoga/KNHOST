@@ -110,7 +110,7 @@ async def create_input_tax(payload: InputTaxInvoiceCreate, request: Request) -> 
     nsfp_digits = normalize_nsfp(nsfp_raw)
     if len(nsfp_digits) < 1:
         raise HTTPException(status_code=400, detail="NSFP (Nomor Seri Faktur Pajak) supplier wajib diisi.")
-    from services.tax_invoice_service import galat_kunci_kembar, pesan_nsfp
+    from services.tax_invoice_service import pesan_nsfp
     dup = await find_active_duplicate_nsfp(nsfp_digits)   # jalan cepat; penjaminnya indeks `uq_fpm_nsfp` (PK-40)
     if dup:
         raise HTTPException(status_code=409, detail=pesan_nsfp(nsfp_raw, dup.get("number")))
@@ -148,28 +148,42 @@ async def create_input_tax(payload: InputTaxInvoiceCreate, request: Request) -> 
     from services import atomic_claim as _saga
     await _saga.claim("vendor_bills", bill["id"], "input_tax_record",
                       precondition={"input_faktur_status": {"$nin": list(ACTIVE_INPUT_STATUSES)}},
-                      actor=actor.get("name", ""))
+                      actor=actor.get("name", ""), niat={"faktur": dict(doc)})
+    await _simpan_faktur(bill["id"], doc)
+    await audit(actor["name"], "input_tax_recorded", "input_tax", doc["id"],
+                {"number": number, "nsfp": nsfp_raw, "bill": bill.get("bill_number"),
+                 "ppn": snap.get("ppn_amount")})
+    return _hydrate(safe_doc(doc))
+
+
+async def _simpan_faktur(bill_id: str, doc: Dict[str, Any]) -> None:
+    """Sesudah tagihannya diklaim: faktur tersimpan → tanda di tagihannya, sekaligus melepas kuncinya. Aman diulang."""
+    from services import atomic_claim as _saga
+    from services.tax_invoice_service import galat_kunci_kembar
     try:
-        await db.tax_invoices_in.insert_one(doc)
+        if not await db.tax_invoices_in.find_one({"id": doc["id"]}, {"_id": 1}):
+            await db.tax_invoices_in.insert_one(dict(doc))
     except Exception as exc:  # noqa: BLE001
-        await _saga.release("vendor_bills", bill["id"])   # faktur belum lahir → aman dilepas
+        await _saga.release("vendor_bills", bill_id)   # faktur belum lahir → aman dilepas
         if isinstance(exc, DuplicateKeyError):   # PK-40 — NSFP sama dicatat bersamaan: yang kalah 409
             err = await galat_kunci_kembar(
-                "tax_invoices_in", exc, doc, kecuali_id=doc["id"], nsfp=nsfp_raw,
+                "tax_invoices_in", exc, doc, kecuali_id=doc["id"], nsfp=doc["nsfp"],
                 pesan_aktif=lambda n: f"Bill ini sudah punya Faktur Masukan aktif ({n}).")
             if err:
                 raise err from exc
         raise
     # Tandai bill agar tak dobel + tampil di UI (tulisan akhir sekaligus mencabut kunci).
     await db.vendor_bills.update_one(
-        {"id": bill["id"]},
-        _saga.finish_set({"input_faktur_id": doc["id"], "input_faktur_number": number,
-                          "input_faktur_status": "recorded", "input_faktur_nsfp": nsfp_raw,
+        {"id": bill_id},
+        _saga.finish_set({"input_faktur_id": doc["id"], "input_faktur_number": doc["number"],
+                          "input_faktur_status": "recorded", "input_faktur_nsfp": doc["nsfp"],
                           "updated_at": now_iso()}))
-    await audit(actor["name"], "input_tax_recorded", "input_tax", doc["id"],
-                {"number": number, "nsfp": nsfp_raw, "bill": bill.get("bill_number"),
-                 "ppn": snap.get("ppn_amount")})
-    return _hydrate(safe_doc(doc))
+
+
+async def lanjutkan_catat(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:
+    """G7-T3 — pelanjut `input_tax_record`: faktur yang isiannya tersimpan di kunci tagihannya."""
+    from services import niat
+    return await niat.teruskan("vendor_bills", doc, "input_tax_record", lambda b, n: _simpan_faktur(b["id"], n["faktur"]))
 
 
 # ── Cancel ────────────────────────────────────────────────────────────────────
@@ -187,24 +201,36 @@ async def cancel_input_tax(fpm_id: str, payload: InputTaxInvoiceCancel, request:
         raise HTTPException(status_code=400, detail="Alasan pembatalan wajib diisi.")
     from services.tax_center_service import assert_masa_terbuka   # PK-40 — masa terkunci → 409 sebelum tulis
     await assert_masa_terbuka(d.get("entity_id"), d.get("faktur_date"), aksi="pembatalan faktur")
-    # INV-ATOMIC-01 — klaim faktur (status != cancelled) SESUDAH validasi, sebelum bill dilepas.
+    return _hydrate(await _batalkan_faktur(d, payload.reason.strip(), actor))
+
+
+async def _batalkan_faktur(d: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Klaim faktur (status != cancelled) SESUDAH validasi → tagihan bebas → faktur batal, kunci lepas. Aman diulang."""
     from services import atomic_claim as _saga
-    klaim = await _saga.claim("tax_invoices_in", fpm_id, "input_tax_cancel",
-                      precondition={"status": {"$ne": "cancelled"}}, actor=actor["name"])
+    from services import niat
+    fpm_id = d["id"]
+    klaim = await _saga.claim("tax_invoices_in", fpm_id, "input_tax_cancel", precondition={"status": {"$ne": "cancelled"}},
+                              actor=actor.get("name", ""), niat={"alasan": alasan, "pelaku": niat.pelaku(actor)})
     if d.get("vendor_bill_id"):
         await db.vendor_bills.update_one(
-            {"id": d["vendor_bill_id"]},
+            {"id": d["vendor_bill_id"], "input_faktur_id": {"$in": [fpm_id, None, ""]}},
             {"$set": {"input_faktur_status": "cancelled", "updated_at": now_iso()},
              "$unset": {"input_faktur_id": "", "input_faktur_number": "", "input_faktur_nsfp": ""}})
-    selesai = _saga.finish_set({"status": "cancelled", "cancel_reason": payload.reason.strip(),
-                                "cancelled_by": actor["name"], "cancelled_at": now_iso(), "updated_at": now_iso()})
+    selesai = _saga.finish_set({"status": "cancelled", "cancel_reason": alasan,
+                                "cancelled_by": actor.get("name", ""), "cancelled_at": now_iso(), "updated_at": now_iso()})
     selesai["$unset"].update({"active_key": "", "nsfp_key": ""})   # PK-40 — NSFP & tagihan bebas dipakai lagi
     updated = await pintu_status.ambil(
         "tax_invoices_in", {"id": fpm_id, **_saga.milik(klaim)},
         {**selesai,
-         "$push": {"timeline": timeline_entry("cancelled", "Faktur Masukan dibatalkan",
-                                              actor["name"], payload.reason.strip())}},
+         "$push": {"timeline": timeline_entry("cancelled", "Faktur Masukan dibatalkan", actor.get("name", ""), alasan)}},
         projection={"_id": 0}, hanya_dari=klaim.get("status"))
-    await audit(actor["name"], "input_tax_cancelled", "input_tax", fpm_id,
-                {"number": d.get("number"), "reason": payload.reason})
-    return _hydrate(safe_doc(updated))
+    await audit(actor.get("name", ""), "input_tax_cancelled", "input_tax", fpm_id,
+                {"number": d.get("number"), "reason": alasan})
+    return safe_doc(updated)
+
+
+async def lanjutkan_batal(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:
+    """G7-T3 — pelanjut `input_tax_cancel`."""
+    from services import niat
+    return await niat.teruskan("tax_invoices_in", doc, "input_tax_cancel",
+                               lambda d, n: _batalkan_faktur(d, n["alasan"], n["pelaku"]))

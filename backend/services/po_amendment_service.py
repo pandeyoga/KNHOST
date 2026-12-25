@@ -149,7 +149,9 @@ async def _build_items(payload, old_items, received_map, supplier_id, old_suppli
     _new = [products[pid] for pid in _pids if pid in products and pid not in old_by]
     if _new:   # KN-E46 — baris baru tunduk gerbang produk sah (rnd_gate) seperti PO baru
         from services import rnd_gate
-        await rnd_gate.assert_orderable(_new, entity_id=entity_id or "", where="Amandemen PO")
+        from services.special_order_beli import bebas_rilis
+        _bebas = await bebas_rilis(_new)   # G7-T3
+        await rnd_gate.assert_orderable([p for p in _new if p["id"] not in _bebas], entity_id=entity_id or "", where="Amandemen PO")
     factors = await load_fixed_factors()
     new_pids = {it.product_id for it in payload.items}
     # Tidak boleh hapus item yang sudah diterima.
@@ -330,12 +332,14 @@ async def amend_po(po_id: str, payload, actor: Dict[str, Any]) -> Dict[str, Any]
     _cas = {"id": po_id, "status": po.get("status"), "updated_at": po.get("updated_at")}
     if "approval_level_current" in po:
         _cas["approval_level_current"] = po["approval_level_current"]
+    from services import special_order_beli as _odb
     simpan = po_persetujuan.salinan_berlaku(po, needs_approval)   # menolak perubahan = kembali persis ke isi ini
-    res = await pintu_status.tulis("purchase_orders", _cas, {"$unset": simpan.pop("$unset"), "$set": {**update, **simpan},
-                                                             "$push": {"amendments": amendment, "timeline": tl}},
-                                   aktor=actor, catatan=f"PO diubah: {reason}")
-    if not res.modified_count:
-        raise HTTPException(status_code=409, detail="PO baru saja disetujui/berubah oleh pihak lain. Muat ulang lalu ulangi amandemen.")
+    async with _odb.ditulis_langsung({**po, **update}, lama=po, over_reason=payload.over_reason, supplier_reason=reason, actor=actor) as khusus:
+        res = await pintu_status.tulis("purchase_orders", _cas, {"$unset": simpan.pop("$unset"), "$set": {**update, **simpan, **khusus},
+                                                                 "$push": {"amendments": amendment, "timeline": tl}},
+                                       aktor=actor, catatan=f"PO diubah: {reason}")
+        if not res.modified_count:
+            raise HTTPException(status_code=409, detail="PO baru saja disetujui/berubah oleh pihak lain. Muat ulang lalu ulangi amandemen.")
     _dead_tasks = [t["id"] async for t in db.wms_tasks.find(
         {"po_id": po_id, "flow_type": "inbound", "received_qty": {"$lte": 0},
          "status": {"$nin": ["completed", "cancelled"]}}, {"_id": 0, "id": 1})]

@@ -229,11 +229,16 @@ def mundurkan(sejak, koleksi=(), menit=11):
                 if isinstance(v, str) and v > sejak:
                     ubah[f] = (datetime.fromisoformat(v) - d).isoformat()
             mdb[nama].update_one({"_id": x["_id"]}, {"$set": ubah})
-    for nama in ("cash_advance_locks", "petty_float_locks"):   # kunci per orang/rekening yang lepas sendiri sesudah 5 menit
-        for x in mdb[nama].find({"mulai": {"$gt": sejak}}):
-            mdb[nama].update_one({"_id": x["_id"]}, {"$set": {"mulai": (datetime.fromisoformat(x["mulai"]) - d).isoformat()}})
+    # kunci per orang/rekening/periode yang lepas sendiri sesudah beberapa menit
+    for nama, f in (("cash_advance_locks", "mulai"), ("petty_float_locks", "mulai"), ("cash_count_locks", "mulai"), ("period_close_locks", "started_at")):
+        for x in mdb[nama].find({f: {"$gt": sejak}}):
+            mdb[nama].update_one({"_id": x["_id"]}, {"$set": {f: (datetime.fromisoformat(x[f]) - d).isoformat()}})
     for x in mdb.inventory_rolls.find({"correction_op.at": {"$gt": sejak}}, {"correction_op": 1}):   # kunci ubah data roll: 2 menit
         mdb.inventory_rolls.update_one({"_id": x["_id"]}, {"$set": {"correction_op.at": (datetime.fromisoformat(x["correction_op"]["at"]) - d).isoformat()}})
+    for x in mdb.special_orders.find({"fulfillment_locks": {"$exists": True}}, {"fulfillment_locks": 1}):   # kunci realisasi per barang: 2 menit
+        ubah = {f"fulfillment_locks.{k}.at": (datetime.fromisoformat(v["at"]) - d).isoformat() for k, v in x["fulfillment_locks"].items() if v["at"] > sejak}
+        if ubah:
+            mdb.special_orders.update_one({"_id": x["_id"]}, {"$set": ubah})
     for x in mdb.order_work_locks.find({}):
         mdb.order_work_locks.update_one({"_id": x["_id"]}, {"$set": {"sampai": (datetime.fromisoformat(x["sampai"]) - d).isoformat()}})
     mdb.material_reservation_locks.update_many({"exp": {"$gt": time.time()}}, {"$inc": {"exp": -60 * menit}})   # kedaluwarsa 60 detik

@@ -132,7 +132,9 @@ async def void_cost(cost: Dict[str, Any], reason: str, actor: Dict[str, Any]) ->
         await gl.preflight_posting(cost.get("entity_id", ""), now_iso())
     except gl.ClosedPeriodError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    await _saga.claim(COLL, cost["id"], "mkt_cost_void", precondition={"status": "posted"}, actor=actor.get("name", ""))
+    from services import niat
+    await _saga.claim(COLL, cost["id"], "mkt_cost_void", precondition={"status": "posted"}, actor=actor.get("name", ""),
+                      niat={"alasan": reason, "pelaku": niat.pelaku(actor)})
     try:
         rev = await gl.post_cash_void(cost["cash_txn_id"], label=cost.get("number", ""), created_by=actor.get("name", ""))
         rev = rev or await db.journal_entries.find_one(
@@ -147,6 +149,12 @@ async def void_cost(cost: Dict[str, Any], reason: str, actor: Dict[str, Any]) ->
             "updated_at": now_iso()}
     await db[COLL].update_one({"id": cost["id"]}, _saga.finish_set(sets))
     return {**cost, **sets}
+
+
+async def lanjutkan_batal(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:
+    """G7-T3 — pelanjut `mkt_cost_void`: jurnal pembaliknya tepat sekali."""
+    from services import niat
+    return await niat.teruskan(COLL, doc, "mkt_cost_void", lambda c, n: void_cost(c, n["alasan"], n["pelaku"]))
 
 
 # ─── Tagihan vendor kampanye (tanpa PO) — keputusan owner 2026-10-16 ─────────────────────────
