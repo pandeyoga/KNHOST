@@ -24,9 +24,9 @@ FOTO = [{"name": "f.png", "type": "image/png", "data": base64.b64encode(PNG).dec
 
 def pesanan(n=2, bagian=0.6):
     so, _ = kirim(n)
-    wajib(post("/ar-receipts", {"customer_id": CUST, "entity_id": PT, "amount": round(so["grand_total"] * bagian), "method": "transfer",
-                                "account_id": BANK[PT], "reference_no": f"R{so['id']}",
-                                "allocations": [{"order_id": so["id"], "amount": round(so["grand_total"] * bagian)}]}), "bayar")
+    n = round(so["grand_total"] * bagian, 2)
+    wajib(post("/ar-receipts", {"customer_id": CUST, "entity_id": PT, "amount": n, "method": "transfer", "account_id": BANK[PT],
+                                "reference_no": f"R{so['id']}", "allocations": [{"order_id": so["id"], "amount": n}]}), "bayar")
     return so["id"]
 
 
@@ -219,7 +219,11 @@ def ditolak():
 
 
 def tukar():
-    c = ajukan(pesanan(bagian=1), (0,))
+    while True:   # pengganti dihitung dalam yard: barang kiloan tanpa konversi yard memang belum bisa dibuatkan
+        so = pesanan(bagian=1)
+        if mdb.products.find_one({"id": mdb.sales_orders.find_one({"id": so})["items"][0]["product_id"]})["base_unit"] == "yard":
+            break
+    c = ajukan(so, (0,))
     return beres(c, uang(c, ("exchange",)))
 
 
@@ -233,9 +237,13 @@ def lihat_ganti(c):
     d = mdb.sales_returns.find_one({"id": c["id"]})
     so = list(mdb.sales_orders.find({"replacement_for_return.return_id": c["id"]}))
     milik = [o["id"] for o in so]
-    return {**lihat(c), "pengganti": [(o["status"], o["payment_status"], len(o["payments"]), abs(o["grand_total"] - d["credit_note_amount"]) < 1) for o in so],
+    return {**lihat(c), "pengganti": [(o["status"], o["payment_status"], len(o.get("payments") or []), abs(o["grand_total"] - d["credit_note_amount"]) < 1) for o in so],
             "tercatat": (d.get("exchange_pending"), len(d.get("replacement_orders") or []), d.get("replacement_order_id") in milik),
-            "dipesan": round(sum(r["length_remaining"] for r in mdb.inventory_rolls.find({"reserved_ref.id": {"$in": milik}}))) > 0,
+            # stok yang dipegang (roll utuh + potongan yang belum dipotong) = jumlah pesanannya, satu kali
+            "dipesan": abs(sum(r["length_remaining"] for r in mdb.inventory_rolls.find({"reserved_ref.id": {"$in": milik}}))
+                           + sum(x["qty"] for r in mdb.inventory_rolls.find({"length_reservations.ref.id": {"$in": milik}})
+                                 for x in r["length_reservations"] if x["ref"]["id"] in milik)
+                           - sum(i["quantity"] for o in so for i in o["items"])) < 0.05,
             "tebus": sorted(x["status"] for x in mdb.store_credit_redemptions.find({"ref_id": c["id"]})),
             "niat": mdb.niat_transaksi.count_documents({"isi.pengganti_retur": c["id"], "gl_status": {"$in": ["pending", "failed"]}})}
 
