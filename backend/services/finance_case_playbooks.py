@@ -139,9 +139,9 @@ PLAYBOOKS: List[Dict[str, Any]] = [
         "Pindahkan alokasinya — kwitansi TIDAK dibatalkan (ledger tambah-saja): "
         "pesanan asal dapat baris pengurang, pesanan tujuan dapat baris pembayaran."],
        [_A("realokasi_pesanan", "Pindahkan alokasi ke pesanan yang benar",
-           "Alokasi pembayaran berpindah antar pesanan. Di buku besar akunnya sama "
-           "(1-1200 Piutang), jadi tidak ada jurnal baru — yang berpindah adalah "
-           "pelunasan di tingkat pesanan.",
+           "Alokasi pembayaran berpindah antar pesanan. Bila keduanya sama-sama belum "
+           "dikirim atau sama-sama sudah dikirim, tidak ada jurnal baru. Bila berbeda, "
+           "uang muka dan pelunasannya ikut dipindahkan di buku besar.",
            ["from_order_id", "to_order_id", "amount"],
            "2 baris alokasi pembayaran (pengurang di pesanan asal + pelunasan di pesanan tujuan)")],
        moves_cash=False, source_kinds=["ar_receipt", "manual"],
@@ -194,7 +194,8 @@ PLAYBOOKS: List[Dict[str, Any]] = [
 
     _P("salah_entitas", "Pelanggan bayar ke PT yang salah",
        "Uang masuk ke rekening PT lain dalam grup, padahal tagihannya milik PT ini.",
-       ["Tentukan PT pemilik tagihan dan pesanan yang dilunasi.",
+       ["Buat kasusnya dari Dana Titipan di Rekonsiliasi Bank PT yang menerima uangnya.",
+        "Tentukan PT pemilik tagihan dan pesanan yang dilunasi.",
         "Buat settlement antar entitas: PT penerima uang mengakui utang ke PT pemilik "
         "tagihan, dan PT pemilik tagihan mengakui piutang antar-perusahaan.",
         "Netting/pelunasan berkala antar PT menyusul di FASE G-6."],
@@ -204,12 +205,12 @@ PLAYBOOKS: List[Dict[str, Any]] = [
            ["owner_entity_id", "order_id", "amount"],
            "2 jurnal berpasangan (Dr 2-1950/Cr 2-1250 di PT penerima · "
            "Dr 1-1250/Cr 1-1200 di PT pemilik) + pembayaran menempel di pesanan")],
-       source_kinds=["bank_holding", "manual"],
+       source_kinds=["bank_holding"],
        reason_codes=["case_wrong_entity"]),
 
     _P("lebih_bayar_supplier", "Kelebihan bayar ke supplier",
        "Kita membayar supplier lebih besar dari tagihannya.",
-       ["Pastikan kelebihannya nyata (bandingkan tagihan vs pembayaran).",
+       ["Pastikan kelebihannya nyata: ada tagihan yang pembayarannya melebihi nilainya dan belum dijadikan uang muka.",
         "Pilih: jadikan uang muka yang dipotongkan pada tagihan berikutnya, "
         "atau catat pengembalian dana dari supplier saat uangnya benar-benar masuk."],
        [_A("uang_muka_supplier", "Jadikan uang muka supplier",

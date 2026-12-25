@@ -635,6 +635,25 @@ async def _jalankan_hapus_sisa(d: Dict[str, Any], actor: Dict[str, Any]) -> Dict
     return {"orders": done, "effect": {"written_off": done, "account": gl_service.ACC_SELISIH_BAYAR}}
 
 
+async def _pakai_titipan(d: Dict[str, Any], dasar: str, bertanda: bool, amt: float) -> str:
+    """P1-F — kurangi titipan pelanggan untuk satu langkah keputusan, SEKALI: tandanya ditulis bersama saldonya
+    (`customer_deposit_service.ubah`), jadi keputusan yang diteruskan sesudah prosesnya mati tidak mengurangi dua kali.
+    `bertanda` = penanda langkah di dokumen keputusan (keputusan lama yang tandanya belum ada di pelanggan). → tandanya."""
+    from services import ar_receipt_service as ars
+    from services import customer_deposit_service as _cds
+    tanda = await _cds.tanda_pakai(d.get("customer_id", ""), dasar)
+    if not bertanda or tanda != dasar:
+        await ars.adjust_deposit(d.get("customer_id", ""), -amt, d.get("entity_id", ""), sekali=tanda)
+    return tanda
+
+
+async def _titipan_terpakai(d: Dict[str, Any], dasar: str, bertanda: bool) -> bool:
+    """Titipan langkah ini memang sedang terpakai (belum dikembalikan)? Dari tanda di pelanggan, bukan penanda dokumennya."""
+    from services import customer_deposit_service as _cds
+    tanda = await _cds.tanda_pakai(d.get("customer_id", ""), dasar)
+    return (bertanda and tanda == dasar) or await _cds.sudah_langkah(d.get("customer_id", ""), tanda)
+
+
 async def _jalankan_alokasi(d: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     """Kelebihan bayar dipakai melunasi pesanan lain, PER BARIS: kurangi deposit (bersyarat saldo cukup) →
     `allocate(kind="deposit", seq=id pesanan)`; gagal → deposit baris itu dikembalikan dan galat dilempar (baris
@@ -646,13 +665,13 @@ async def _jalankan_alokasi(d: Dict[str, Any], actor: Dict[str, Any]) -> Dict[st
         if row.get("allocated"):
             continue
         oid, amt = row["order_id"], round(float(row["amount"]), 2)
+        try:
+            tanda = await _pakai_titipan(d, f"{d['id']}:{oid}", bool(row.get("deposit_taken")), amt)
+        except HTTPException as exc:
+            raise VarianceConflict(
+                f"Deposit pelanggan tidak cukup untuk alokasi ke pesanan {row.get('order_number') or oid} "
+                "(baru saja terpakai proses lain).") from exc
         if not row.get("deposit_taken"):
-            try:
-                await ars.adjust_deposit(d.get("customer_id", ""), -amt, d.get("entity_id", ""))
-            except HTTPException as exc:
-                raise VarianceConflict(
-                    f"Deposit pelanggan tidak cukup untuk alokasi ke pesanan {row.get('order_number') or oid} "
-                    "(baru saja terpakai proses lain).") from exc
             row["deposit_taken"] = True
             await _tandai(d["id"], {f"plan.{i}.deposit_taken": True})
         try:
@@ -660,17 +679,19 @@ async def _jalankan_alokasi(d: Dict[str, Any], actor: Dict[str, Any]) -> Dict[st
                 kind="deposit", order_id=oid, amount=amt, source_id=d["id"],
                 source_number=f"{d['number']} (dari kelebihan bayar {d.get('receipt_number', '')})",
                 customer_id=d.get("customer_id", ""), entity_id=d.get("entity_id", ""),
-                date=d.get("decided_at") or now_iso(), actor=actor, method="deposit", seq=oid)
+                date=d.get("decided_at") or now_iso(), actor=actor, method="deposit", seq=oid, tandai="kasus")
         except Exception as exc:
-            await ars.adjust_deposit(d.get("customer_id", ""), amt, d.get("entity_id", ""))   # deposit baris ini dikembalikan
+            await ars.adjust_deposit(d.get("customer_id", ""), amt, d.get("entity_id", ""),
+                                     sekali=f"{tanda}:kembali")   # deposit baris ini dikembalikan
             await _tandai(d["id"], {f"plan.{i}.deposit_taken": False})
             if isinstance(exc, HTTPException):
                 raise _dari_http(exc) from exc
             raise
-        # KEB-PDPT — pesanan tujuan belum dikirim → dananya tetap uang muka (2-1400), tanpa jurnal alih.
-        ar = await gl_service.order_revenue_posted(oid)
+        # KEB-PDPT — pesanan tujuan belum dikirim → dananya tetap uang muka (2-1400), tanpa jurnal alih. P1-F — tandanya
+        # ditulis bersama barisnya oleh `allocate`; sebagian barang sudah keluar → porsinya langsung melunasi piutang.
+        ar = not res["uang_muka"]
         if not ar:
-            await gl_service.tag_advance_payment(oid, d["id"])
+            await gl_service.seimbangkan_uang_muka(oid)
         row.update({"allocated": True, "ar": ar, "order_number": res["order_number"],
                     "payment_status": res["payment_status"], "outstanding_after": res["outstanding_after"]})
         await _tandai(d["id"], {f"plan.{i}": row})
@@ -692,12 +713,12 @@ async def _jalankan_refund(d: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str
     from services import cash_ledger
     ref = dict((d.get("effect") or {}).get("refund") or {})
     amt = round(float(d.get("amount") or 0), 2)
+    try:
+        tanda = await _pakai_titipan(d, f"{d['id']}:refund", bool(ref.get("deposit_taken")), amt)
+    except HTTPException as exc:
+        raise VarianceConflict("Saldo kelebihan bayar pelanggan tidak cukup untuk dikembalikan "
+                               "(baru saja terpakai proses lain).") from exc
     if not ref.get("deposit_taken"):
-        try:
-            await ars.adjust_deposit(d.get("customer_id", ""), -amt, d.get("entity_id", ""))
-        except HTTPException as exc:
-            raise VarianceConflict("Saldo kelebihan bayar pelanggan tidak cukup untuk dikembalikan "
-                                   "(baru saja terpakai proses lain).") from exc
         ref["deposit_taken"] = True
         await _tandai(d["id"], {"effect.refund.deposit_taken": True})
     from services.cash_entity_service import resolve_owner as _cash_owner
@@ -715,7 +736,8 @@ async def _jalankan_refund(d: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str
     except cash_ledger.CashPostingError as exc:
         cdoc, gl_error = exc.txn, exc.error
     except Exception as exc:
-        await ars.adjust_deposit(d.get("customer_id", ""), amt, d.get("entity_id", ""))   # kas tidak lahir → deposit dikembalikan
+        await ars.adjust_deposit(d.get("customer_id", ""), amt, d.get("entity_id", ""),
+                                 sekali=f"{tanda}:kembali")   # kas tidak lahir → deposit dikembalikan
         await _tandai(d["id"], {"effect.refund.deposit_taken": False})
         if isinstance(exc, cash_ledger.CashRejected):
             raise _dari_http(exc) from exc
@@ -1268,7 +1290,8 @@ async def reverse_decision(decision_id: str, reason: str,
             hasil = await aas.reverse(source_id=decision_id, date=now_iso(), actor=actor, reason=label)
             undone = {"orders_restored": [h["order_number"] for h in hasil if h.get("reversed")]}
             if kind == "allocate":
-                kembali = round(sum(float(r.get("amount") or 0) for r in d.get("plan") or [] if r.get("deposit_taken"))
+                kembali = round(sum([float(r.get("amount") or 0) for r in d.get("plan") or [] if await _titipan_terpakai(
+                    d, f"{decision_id}:{r['order_id']}", bool(r.get("deposit_taken")))])
                                 if d.get("plan") else float(d.get("amount") or 0), 2)
                 if kembali > EPS and not steps.get("deposit_restored"):
                     await ars.adjust_deposit(d.get("customer_id", ""), kembali, d.get("entity_id", ""), sekali=f"{decision_id}:batal")
@@ -1277,11 +1300,15 @@ async def reverse_decision(decision_id: str, reason: str,
         elif kind == "refund":
             ref = (d.get("effect") or {}).get("refund") or {}
             cash_id = ref.get("cash_txn_id", "")
-            if cash_id:
-                await db.cash_transactions.update_one(
-                    {"id": cash_id, "status": {"$ne": "void"}}, {"$set": {"status": "void", "updated_at": now_iso()}})
+            if cash_id:   # P1-F — langkah pertama, bersyarat belum dicocokkan mutasi bank: ditolak = tidak ada yang berubah
+                from services import kas_void_klaim as kvk
+                try:
+                    await kvk.void_dokumen(cash_id, alasan=label, oleh=actor.get("name", "system"))
+                except kvk.KasTidakDibatalkan as exc:
+                    raise VarianceConflict(str(exc)) from exc
             amt = round(float(d.get("amount") or 0), 2)
-            if (ref.get("deposit_taken", True)) and not steps.get("deposit_restored"):
+            if not steps.get("deposit_restored") and await _titipan_terpakai(
+                    d, f"{decision_id}:refund", bool(ref.get("deposit_taken", True))):
                 await ars.adjust_deposit(d.get("customer_id", ""), amt, d.get("entity_id", ""), sekali=f"{decision_id}:batal")
                 await _tandai(decision_id, {"reversal_steps.deposit_restored": True})
             undone = {"cash_voided": cash_id, "deposit_restored": amt}

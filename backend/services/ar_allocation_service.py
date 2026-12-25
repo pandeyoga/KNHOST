@@ -28,7 +28,8 @@ Fungsi pendamping:
 """
 import hashlib
 import logging
-from typing import Any, Dict, List, Optional
+import re
+from typing import Any, Dict, Iterable, List, Optional
 
 from fastapi import HTTPException
 from pymongo import ReturnDocument
@@ -64,6 +65,9 @@ METODE_BAWAAN = {
     "kas": "transfer", "deposit": "deposit", "titipan_bank": "bank_holding", "saldo_kredit": "store_credit",
     "nota_kredit": "credit_note", "hapus_sisa": "writeoff", "kasus": "finance_case",
 }
+
+#: P1-F — uang yang jurnalnya ditulis pemanggil `allocate` (bukan jurnal kas kwitansi, yang menandai barisnya sendiri).
+JENIS_UANG_PEMANGGIL = ("titipan_bank", "kasus")
 
 #: Field baris yang tidak boleh ditimpa isian tambahan pemanggil (`extra`).
 _FIELD_INTI = frozenset({"id", "kind", "amount", "receipt_id", "receipt_number", "method", "date", "created_at",
@@ -219,7 +223,72 @@ def _hasil(order: Dict[str, Any], row: Dict[str, Any], *, replayed: bool) -> Dic
     return {"order_id": order.get("id"), "order_number": _nomor(order), "applied": round(float(row["amount"]), 2),
             "outstanding_after": round(gt - paid, 2), "payment_status": payment_status(gt, paid),
             "entity_id": order.get("entity_id", ""), "plan_line_seq": int(row.get("plan_line_seq") or 0),
-            "payment_id": row["id"], "kind": payment_kind(row), "replayed": replayed}
+            "payment_id": row["id"], "kind": payment_kind(row), "replayed": replayed,
+            "uang_muka": row.get("gl_bucket") == "advance"}
+
+
+async def jadi_uang_muka(kind: str, order_id: str, amount: float, method: str = "") -> bool:
+    """P1-F (R1-1, R1-5) — SATU aturan: uang yang melebihi piutang pesanan yang sudah lahir (barangnya belum keluar) adalah
+    uang muka (2-1400) dan barisnya bertanda; selebihnya melunasi piutang (1-1200). Aturan yang sama dengan jurnal kas
+    kwitansi (`gl_service.order_ar_room`). Biaya bank bukan uang masuk, jadi tidak pernah uang muka."""
+    if kind not in JENIS_UANG_PEMANGGIL or method == "bank_charge":
+        return False
+    from services import gl_service as gl
+    return round(float(amount or 0), 2) > await gl.order_ar_room(order_id) + EPS
+
+
+#: P1-F — jurnal yang memindahkan uang lama ke tanda yang benar (`tandai_uang_lama`), satu per baris pesanan.
+SUMBER_TANDAI = "uang_muka_ditandai"
+
+
+async def _jurnal_asal_ada(order_id: str, p: Dict[str, Any]) -> bool:
+    """Uang baris lama itu memang sudah dikredit ke Piutang? Pindah antar pesanan lama tidak pernah dijurnal (piutangnya
+    saling menutup di kedua pesanan), jadi selalu dihitung sudah."""
+    if p.get("method") == "realokasi":
+        return True
+    if payment_kind(p) == "titipan_bank":
+        sumber = {"source_type": "bank_holding_alloc", "source_id": f"{p.get('receipt_id')}:{p.get('alloc_id')}"}
+    else:
+        sumber = {"source_type": "finance_case", "source_id": {"$regex": f"^{re.escape(str(p.get('receipt_id')))}:"}}
+    return await db.journal_entries.find_one({**sumber, "status": {"$ne": "void"}, "lines": {"$elemMatch": {
+        "account_code": "1-1200", "credit": {"$gt": 0}}}}, {"_id": 1}) is not None
+
+
+async def tandai_uang_lama(order_id: str, kecuali: Iterable[str] = ()) -> int:
+    """P1-F — uang titipan bank dan kasus yang ditempelkan SEBELUM ada tanda uang muka: dihitung dari keadaan pesanannya saat
+    uangnya hendak dipindah, tanpa migrasi. Pelunasan langsung yang melebihi piutang yang sudah lahir sebenarnya uang muka;
+    pelunasan langsung yang minus (pindahan lama dari uang muka pesanan ini) sebenarnya mengurangi uang muka. Barisnya
+    dijurnal ke akun yang benar (sekali per baris, jurnal dulu) lalu ditandai. → jumlah baris yang ditandai."""
+    from services import gl_service as gl
+    jumlah, lewati = 0, set(kecuali)
+    async with kunci_pesanan(order_id, "tandai uang muka"):
+        o = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or {}
+        calon = [p for p in o.get("payments") or [] if payment_kind(p) in JENIS_UANG_PEMANGGIL and p.get("id")
+                 and p.get("method") != "bank_charge" and not p.get("gl_bucket") and p["id"] not in lewati]
+        if not calon:
+            return 0
+        ar = max(0.0, (await gl.order_revenue_recognized(order_id))["ar"])
+        langsung = gl.order_direct_ar_paid({"payments": [p for p in o["payments"] if p.get("id") not in lewati]})
+        for p in reversed(calon):   # yang terakhir masuk dulu
+            nominal = round(float(p.get("amount") or 0), 2)
+            if not ((langsung > ar + EPS and nominal > 0) or (langsung < -EPS and nominal < 0)):
+                continue
+            if await _jurnal_asal_ada(order_id, p):
+                dr, cr = (gl.ACC_PIUTANG, gl.ACC_UANG_MUKA_PELANGGAN) if nominal > 0 else (gl.ACC_UANG_MUKA_PELANGGAN, gl.ACC_PIUTANG)
+                ket = f"Uang pesanan {_nomor(o)} yang barangnya belum dikirim dicatat sebagai uang muka"
+                src, baris = f"{order_id}:{p['id']}", [{"account_code": dr, "debit": abs(nominal), "credit": 0.0, "description": ket},
+                                                       {"account_code": cr, "debit": 0.0, "credit": abs(nominal), "description": ket}]
+                await gl.post_durable("sales_orders", order_id, lambda: gl.post_paired_entry(
+                    source_type=SUMBER_TANDAI, source_id=src, entity_id=o.get("entity_id") or "", label=ket, date=now_iso(), lines=baris),
+                    source_type=SUMBER_TANDAI, source_id=src, match={"payments.id": p["id"]}, field="payments.$.tanda_gl_status",
+                    raise_on_fail=True)
+            await db.sales_orders.update_one({"id": order_id, "payments.id": p["id"]},
+                                             {"$set": {"payments.$.gl_bucket": gl.ADVANCE_BUCKET, "updated_at": now_iso()}})
+            langsung = round(langsung - nominal, 2)
+            jumlah += 1
+        if jumlah:
+            await gl.seimbangkan_uang_muka(order_id)
+    return jumlah
 
 
 def _baris(order: Dict[str, Any], row_id: str) -> Optional[Dict[str, Any]]:
@@ -228,22 +297,27 @@ def _baris(order: Dict[str, Any], row_id: str) -> Optional[Dict[str, Any]]:
 
 async def allocate(*, kind: str, order_id: str, amount: float, source_id: str, source_number: str, customer_id: str,
                    entity_id: str, date: str, actor: Any, method: str = "", plan_line_seq: int = 0, seq: str = "",
-                   extra: Optional[Dict[str, Any]] = None, saldo: bool = True) -> Dict[str, Any]:
+                   extra: Optional[Dict[str, Any]] = None, saldo: bool = True, tandai: str = "") -> Dict[str, Any]:
     """Tempelkan `amount` dari dokumen sumber `source_id` ke pesanan `order_id`.
 
     Urutan: baris ber-id sama sudah ada → dikembalikan apa adanya (aman diulang) → `validate_targets` → pembaruan
     bersyarat (`Σ payments + amount ≤ grand_total` DAN belum ada baris ber-id itu) yang menambah baris + `paid_total`
     → `payment_status` → rencana bayar. Kalah balapan → 409. `extra` = field tambahan baris (tidak bisa menimpa field
-    inti). G6-B — sisa tagihan dibaca dan ditulis sambil memegang kunci pesanan."""
+    inti). G6-B — sisa tagihan dibaca dan ditulis sambil memegang kunci pesanan.
+
+    P1-F — uang yang jurnalnya ditulis pemanggil (`JENIS_UANG_PEMANGGIL`, atau `tandai` = jenis yang aturannya diikuti)
+    ditandai uang muka di sini bila barangnya belum keluar; hasilnya membawa `uang_muka` dan pemanggil memilih akun
+    lawannya dari situ (2-1400, atau 1-1200)."""
     async with kunci_pesanan(order_id, "catat uang masuk"):
         return await _tempelkan(kind=kind, order_id=order_id, amount=amount, source_id=source_id,
                                 source_number=source_number, customer_id=customer_id, entity_id=entity_id, date=date,
-                                actor=actor, method=method, plan_line_seq=plan_line_seq, seq=seq, extra=extra, saldo=saldo)
+                                actor=actor, method=method, plan_line_seq=plan_line_seq, seq=seq, extra=extra, saldo=saldo,
+                                tandai=tandai)
 
 
 async def _tempelkan(*, kind: str, order_id: str, amount: float, source_id: str, source_number: str, customer_id: str,
                      entity_id: str, date: str, actor: Any, method: str, plan_line_seq: int, seq: str,
-                     extra: Optional[Dict[str, Any]], saldo: bool = True) -> Dict[str, Any]:
+                     extra: Optional[Dict[str, Any]], saldo: bool = True, tandai: str = "") -> Dict[str, Any]:
     amt = round(float(amount or 0), 2)
     if not source_id:
         raise HTTPException(status_code=400, detail="Dokumen sumber dana wajib disebut.")
@@ -263,6 +337,8 @@ async def _tempelkan(*, kind: str, order_id: str, amount: float, source_id: str,
                 # G2-B (KB-0, 11-D-27 / M26 b) — saat baris dicatat; bayar bertanggal bulan komisi yang sudah final dihitung
                 # di bulan pencatatan (`komisi_kb0.PembacaBayar.bulan`). `date`/`created_at` tetap tanggal kwitansi.
                 "recorded_at": now_iso()})
+    if await jadi_uang_muka(tandai or kind, order_id, amt, row["method"]):
+        row["gl_bucket"] = "advance"
     if int(plan_line_seq or 0) > 0:   # FASE G-3 — pembayaran boleh MENYEBUT baris jadwal tujuan
         row["plan_line_seq"] = int(plan_line_seq)
     # INV-CONC-01 — $push ATOMIK + syarat $expr (Σ payments + amount ≤ grand_total) + id belum ada: K permintaan paralel
@@ -306,7 +382,8 @@ async def _tarik(*, kind: str, order_id: str, amount: float, source_id: str, sou
     pid = payment_id(kind, source_id, order_id, f"tarik:{seq}")
     ada = await db.sales_orders.find_one({"id": order_id, "payments.id": pid}, {"_id": 0})
     if ada:
-        return {**_hasil(ada, _baris(ada, pid), replayed=True), "withdrawn": amt}
+        lama = _baris(ada, pid)
+        return {**_hasil(ada, lama, replayed=True), "withdrawn": round(-float(lama.get("amount") or 0), 2)}
     o = await db.sales_orders.find_one({"id": order_id}, {"_id": 0})
     if not o:
         raise HTTPException(status_code=404, detail=f"Pesanan {order_id} tidak ditemukan.")
@@ -349,12 +426,16 @@ def _sisa_pembalik(order: Dict[str, Any], source_id: str) -> tuple:
     return asal, round(order_paid(order) - sum(float(p["amount"]) for p in asal), 2)
 
 
-async def reverse_check(source_id: str, order_ids: Optional[List[str]] = None) -> None:
+async def reverse_check(source_id: str, order_ids: Optional[List[str]] = None, *, dari_titipan: bool = False) -> Dict[str, float]:
     """PERIKSA tanpa tulisan sebelum `reverse` (dipanggil di langkah PERIKSA pembatalan): membalik semua baris
     `source_id` tidak boleh membuat terbayar pesanan mana pun negatif (pembayarannya sudah dipindah lewat dokumen lain
-    — mis. kasus realokasi) → 409 dengan pesan yang sama dengan `reverse`."""
+    — mis. kasus realokasi) → 409 dengan pesan yang sama dengan `reverse`.
+
+    P1-F (R1-14) — `dari_titipan`: kekurangannya karena uang pesanan itu sudah dipindah ke titipan pelanggan (pesanan batal,
+    sisa ditutup, nilai turun) → `{pesanan: nominal}` yang perlu ditarik lagi dari titipan lebih dulu (`kembali_dari_titipan`)."""
+    perlu: Dict[str, float] = {}
     if not source_id:
-        return
+        return perlu
     flt: Dict[str, Any] = {"$or": [{"payments.receipt_id": source_id}, {"payments.variance_decision_id": source_id}]}
     if order_ids is not None:
         flt["id"] = {"$in": list(order_ids)}
@@ -364,10 +445,29 @@ async def reverse_check(source_id: str, order_ids: Optional[List[str]] = None) -
         o = {**o, "payments": [{**p, "reversed_by": p.get("reversed_by") or "ada"} if p.get("id") in sudah else p
                                for p in o.get("payments") or []]}
         asal, sesudah = _sisa_pembalik(o, source_id)
-        if asal and sesudah < -EPS:
+        dipindah = -sum(float(p.get("amount") or 0) for p in o.get("payments") or [] if p.get("moved_to_deposit"))
+        if asal and sesudah < -EPS and dari_titipan and dipindah >= -sesudah - EPS:
+            perlu[o["id"]] = round(-sesudah, 2)
+        elif asal and sesudah < -EPS:
             raise HTTPException(status_code=409, detail=(
                 f"Pembayaran {asal[0].get('receipt_number') or source_id} pada pesanan {_nomor(o)} sudah dipindahkan "
                 "lewat dokumen lain. Batalkan pemindahan itu dulu."))
+    return perlu
+
+
+async def kembali_dari_titipan(order_id: str, amount: float, *, source_id: str, source_number: str, date: str, actor: Any) -> None:
+    """P1-F (R1-14) — uang pesanan yang sudah menjadi titipan ditarik lagi ke pesanannya karena kwitansi asalnya batal
+    (titipannya sudah dikurangi pemanggil). Boleh di pesanan yang sudah batal: baris ini langsung ditutup pembalik kwitansinya.
+    Tanpa jurnal (keduanya 2-1400). Aman diulang: id baris tetap."""
+    pid = payment_id("deposit", source_id, order_id, "kembali-titipan")
+    async with kunci_pesanan(order_id, "batalkan uang masuk"):
+        await db.sales_orders.update_one({"id": order_id, "payments.id": {"$ne": pid}}, {
+            "$push": {"payments": {
+                "id": pid, "kind": "deposit", "amount": round(float(amount), 2), "receipt_id": f"titipan_kembali:{source_id}",
+                "receipt_number": source_number or source_id, "method": "deposit", "date": date, "created_at": date,
+                "created_by": _nama(actor), "recorded_at": now_iso(), "gl_bucket": "advance", "moved_to_deposit": True,
+                "note": f"Titipan ditarik lagi karena kwitansi {source_number} dibatalkan"}},
+            "$inc": {"paid_total": round(float(amount), 2)}, "$set": {"updated_at": now_iso()}})
 
 
 async def reverse(*, source_id: str, date: str, actor: Any, reason: str, order_id: str = "") -> List[Dict[str, Any]]:
@@ -442,27 +542,31 @@ async def _balik_di(oid: str, source_id: str, tgl: str, actor: Any, reason: str)
             "outstanding_after": round(order_grand_total(fresh) - order_paid(fresh), 2)}
 
 
-async def remove_unborn(source_id: str) -> List[str]:
+async def remove_unborn(source_id: str, id_baris: Optional[Iterable[str]] = None) -> List[str]:
     """Kompensasi dokumen sumber yang GAGAL LAHIR (tidak pernah sah, mis. kwitansi yang efeknya terhenti sebelum
     tuntas): semua barisnya dicabut dari pesanan dengan tulis-ulang bersyarat (larik belum berubah sejak dibaca).
-    → id pesanan yang disentuh. Untuk dokumen yang SAH gunakan `reverse`."""
+    → id pesanan yang disentuh. Untuk dokumen yang SAH gunakan `reverse`. P1-F — `id_baris` = hanya baris ber-id ini
+    (satu penyelesaian kasus yang ditolak; penyelesaian kasus yang sama sebelumnya tidak ikut tercabut)."""
     touched: List[str] = []
     if not source_id:
         return touched
-    ids = [d["id"] async for d in db.sales_orders.find({"payments.receipt_id": source_id}, {"_id": 0, "id": 1})]
+    hanya = None if id_baris is None else set(id_baris)
+    flt: Dict[str, Any] = {"payments.receipt_id": source_id, **({"payments.id": {"$in": sorted(hanya)}} if hanya is not None else {})}
+    ids = [d["id"] async for d in db.sales_orders.find(flt, {"_id": 0, "id": 1})]
     async with kunci_pesanan(ids, "batalkan uang masuk"):   # G6-B
         for oid in ids:
-            if await _cabut_di(oid, source_id):
+            if await _cabut_di(oid, source_id, hanya):
                 touched.append(oid)
     return touched
 
 
-async def _cabut_di(oid: str, source_id: str) -> bool:
+async def _cabut_di(oid: str, source_id: str, hanya: Optional[set] = None) -> bool:
     """Baris `source_id` di SATU pesanan dicabut (dipanggil `remove_unborn` sambil memegang kunci pesanannya)."""
     o = await db.sales_orders.find_one({"id": oid}, {"_id": 0}) or {}
     kena = False
     for _coba in range(10):
-        payments = [p for p in (o.get("payments") or []) if p.get("receipt_id") != source_id]
+        payments = [p for p in (o.get("payments") or [])
+                    if p.get("receipt_id") != source_id or (hanya is not None and p.get("id") not in hanya)]
         paid = round(sum(float(p.get("amount", 0) or 0) for p in payments), 2)
         res = await db.sales_orders.update_one(
             {"id": o["id"], "payments": o.get("payments") or []},

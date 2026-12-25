@@ -503,6 +503,8 @@ async def _apply_decision(order_id, order, pa, entry, approval_id, new_status, p
             if _ubah._uang_masuk(order):   # baris uang muka jadwal tagihan ikut nilai baru, seperti koreksi pesanan
                 ikut["dp_ikut_nilai"] = True
             await _recompute_so_totals(order, actor, ikut, kunci)
+            from services import ar_receipt_service as _ars   # P1-F — kelebihan uang mukanya menjadi titipan pelanggan
+            await _ars.kelebihan_harga_turun_ke_titipan(order_id, actor, {"id": entry["id"], "reason_label": "harga khusus disetujui"})
             segar = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or order
             await _ubah.kabari_kelebihan(segar, _order_paid(segar) - _order_grand_total(segar), entry["id"])
             # UAT 24 Okt (P2.3) — baris pesanan khusus: harga nego ACC turun ke rincian harga OD & SKU eksklusif.

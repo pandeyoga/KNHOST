@@ -40,6 +40,10 @@ async def _bill(db, bid, sup, total):
 
 
 async def _kasus(klien, h, sup, aksi, nominal):
+    if aksi == "uang_muka_supplier":   # P1-F — uang muka hanya dari kelebihan bayar yang nyata
+        from db import db as _db
+        from pembantu_lebih_bayar import lebih_bayar
+        await lebih_bayar(_db, sup, KSC, nominal)
     r = await klien.post("/api/finance-cases", headers=h, json={
         "case_type": "lebih_bayar_supplier", "amount": nominal, "supplier_id": sup, "entity_id": KSC,
         "source": {"kind": "manual", "label": f"uji {aksi}"}})

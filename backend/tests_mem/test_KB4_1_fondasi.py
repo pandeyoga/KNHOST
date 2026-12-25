@@ -189,6 +189,9 @@ async def _kasus(klien, db, kepala, eid: str) -> dict:
     for tag, aksi, nominal, extra in (("k1", "uang_muka_supplier", 500_000, {}),
                                       ("k2", "terima_refund_supplier", 200_000,
                                        {"account_id": f"rek_kb4_bank_{k}"})):
+        if tag == "k1":   # P1-F — uang muka hanya dari kelebihan bayar yang nyata
+            from pembantu_lebih_bayar import lebih_bayar
+            await lebih_bayar(db, sup, eid, nominal)
         r = await klien.post("/api/finance-cases", headers=h, json={
             "case_type": "lebih_bayar_supplier", "amount": nominal, "supplier_id": sup, "entity_id": eid,
             "source": {"kind": "manual", "label": f"uji KB4 {tag}"}})

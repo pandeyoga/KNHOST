@@ -338,6 +338,8 @@ async def _nota(task: Dict[str, Any], n: Dict[str, Any]) -> None:
     if n["harga_berlaku"]:
         await ksr.susulkan_barang_kurang(task["order_id"], n["harga_berlaku"], f"cn_{n['putusan_id']}_harga",
                                          f"{task.get('product_name') or 'Barang'} kurang {n['kurang']:g} saat diambil di gudang", n["pelaku"])
+    from services import ar_receipt_service as ars   # P1-F — nilai pesanannya turun: kelebihan uang mukanya menjadi titipan pelanggan
+    await ars.kelebihan_harga_turun_ke_titipan(task["order_id"], n["pelaku"], {"id": n["putusan_id"], "reason_label": "barang kurang di gudang"})
 
 
 async def _tutup_tugas(task: Dict[str, Any], n: Dict[str, Any]) -> None:

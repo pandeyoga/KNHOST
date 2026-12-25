@@ -132,15 +132,22 @@ async def void_cost(cost: Dict[str, Any], reason: str, actor: Dict[str, Any]) ->
         await gl.preflight_posting(cost.get("entity_id", ""), now_iso())
     except gl.ClosedPeriodError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    from services import kas_void_klaim as kvk
     from services import niat
     await _saga.claim(COLL, cost["id"], "mkt_cost_void", precondition={"status": "posted"}, actor=actor.get("name", ""),
                       niat={"alasan": reason, "pelaku": niat.pelaku(actor)})
     try:
-        rev = await gl.post_cash_void(cost["cash_txn_id"], label=cost.get("number", ""), created_by=actor.get("name", ""))
-        rev = rev or await db.journal_entries.find_one(
+        # P1-F — satu pintu batal kas: bersyarat belum tercocok; sudah `void` = diteruskan sesudah prosesnya mati
+        batal = await kvk.batal_kas(cost["cash_txn_id"], alasan=reason, pelaku=actor, tgl="", label=cost.get("number", ""),
+                                    dokumen=COLL, pemilik=cost["id"])
+        if not batal and await db.cash_transactions.find_one(
+                {"id": cost["cash_txn_id"], "status": {"$ne": "void"}}, {"_id": 1}):
+            raise RuntimeError("kasnya sedang dibatalkan proses lain. Coba lagi beberapa menit lagi")
+        rev = await db.journal_entries.find_one(
             {"source_type": "cash_transaction_void", "source_id": cost["cash_txn_id"]}, {"_id": 0, "id": 1, "number": 1})
-        await db.cash_transactions.update_one({"id": cost["cash_txn_id"]}, {"$set": {
-            "status": "void", "void_journal_entry_id": (rev or {}).get("id", ""), "updated_at": now_iso()}})
+    except kvk.KasTidakDibatalkan as exc:   # tidak ada yang berubah
+        await _saga.release(COLL, cost["id"])
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         await _saga.mark_failed(COLL, cost["id"], str(exc))
         raise HTTPException(status_code=409, detail=f"Jurnal pembalik gagal: {exc}") from exc

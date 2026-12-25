@@ -40,10 +40,12 @@ BENIH: List[Dict[str, Any]] = [
      "active": False, "notes": "Belum dipakai: menunggu penyedia pembayaran (K-35)."},
     {"code": "edc", "name": "Kartu / EDC", "needs_account": "bank", "needs_reference": True, "needs_due_date": False,
      "is_new_money": True, "directions": ["masuk"], "aliases": ["kartu"], "sort": 60, "active": False},
-    {"code": "deposit", "name": "Titipan / saldo kredit", "needs_account": "tidak", "needs_reference": False,
+    {"code": "deposit", "name": "Titipan / saldo pelanggan", "needs_account": "tidak", "needs_reference": False,
      "needs_due_date": False, "is_new_money": False, "directions": ["masuk"], "aliases": ["titipan"], "sort": 70,
      "active": True},
 ]
+#: Nama bawaan lama cara bayar `deposit`; baris yang masih memakainya ikut berganti, yang sudah diubah pemilik tidak.
+NAMA_LAMA_TITIPAN = "Titipan / saldo kredit"
 BENIH_BY_CODE: Dict[str, Dict[str, Any]] = {b["code"]: b for b in BENIH}
 #: Kolom yang dikirim ke layar (`GET /api/payment-methods`) — data rujukan tanpa nominal (Z3).
 KOLOM_LAYAR = ("code", "name", "needs_account", "needs_reference", "needs_due_date")
@@ -101,6 +103,8 @@ async def ensure_seed() -> int:
         await db[COLL].insert_one({"id": new_id("pmeth"), "entity_id": "all", "notes": "", **b,
                                    "created_at": now_iso(), "updated_at": now_iso()})
         n += 1
+    await db[COLL].update_many({"code": "deposit", "name": NAMA_LAMA_TITIPAN},
+                               {"$set": {"name": BENIH_BY_CODE["deposit"]["name"], "updated_at": now_iso()}})
     await muat_kamus()
     return n
 

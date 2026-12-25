@@ -166,13 +166,6 @@
    "alasan": "jasa tak terserap (tingkat order)"
   },
   {
-   "lokasi": "services/marketing_cost_service.py:void_cost",
-   "fungsi_gl": "post_cash_void",
-   "jumlah": 1,
-   "pemilik": "belum ada",
-   "alasan": "batal biaya pemasaran"
-  },
-  {
    "lokasi": "services/mdq_cut_service.py:cut",
    "fungsi_gl": "post_inventory_writeoff",
    "jumlah": 1,

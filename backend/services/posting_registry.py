@@ -1119,13 +1119,13 @@ KINDS: Dict[str, Dict[str, Any]] = {
     # G1-F (UANG-01) — baris buku ditulis sebelum jurnalnya; `pending` ikut tampil karena hanya tersisa bila prosesnya
     # terhenti di antara keduanya.
     "store_credit_redeem": {   # niat ditulis sebelum pesanan pertama berkurang; `pending` = belum tuntas
-        "label": "Pemakaian Saldo Kredit", "collection": "store_credit_redemptions",
+        "label": "Pemakaian Saldo Pelanggan", "collection": "store_credit_redemptions",
         "failed_query": {"status": "pending"}, "entity_field": "entity_id", "number_field": "number",
         "amount_field": "requested_amount", "status_field": "gl_status", "error_field": "gl_error",
         "failed_at_field": "updated_at", "doc_type": "", "posters": ("post_store_credit_redemption",),
         "retry": _retry_store_credit_redeem},
     "store_credit_adjust": {
-        "label": "Penyesuaian Saldo Kredit", "collection": "store_credit_ledger",
+        "label": "Penyesuaian Saldo Pelanggan", "collection": "store_credit_ledger",
         "failed_query": {"type": {"$in": ["adjust", "reversal"]}, "gl_status": {"$in": ["failed", "pending"]}},
         "entity_field": "entity_id", "number_field": "customer_name", "amount_field": "amount",
         "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "gl_failed_at",

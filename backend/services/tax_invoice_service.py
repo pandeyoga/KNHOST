@@ -538,6 +538,12 @@ async def _batalkan(fkt_id: str, reason: str, actor_name: str) -> Dict[str, Any]
         raise HTTPException(status_code=400, detail="Faktur Pajak sudah batal.")
     if fkt.get("status") == "draf":   # TX-T2 — draf dibuang lewat `discard_draft` (alasan tercatat sebagai buang)
         raise HTTPException(status_code=409, detail=PESAN_DRAF_BATAL)
+    # P1-F — yang berlaku penggantinya: faktur asal yang dibatalkan sendiri dulu hidup lagi begitu penggantinya dibatalkan.
+    baru = await db.tax_invoices.find_one({"id": fkt["replaced_by_id"], "status": {"$ne": "batal"}},
+                                          {"_id": 0, "number": 1}) if fkt.get("replaced_by_id") else None
+    if baru:
+        raise HTTPException(status_code=409, detail=(f"Faktur ini sudah diganti {baru.get('number') or 'faktur lain'}. Bila memang harus batal, "
+                                                     "batalkan faktur penggantinya."))
     if not (reason or "").strip():
         raise HTTPException(status_code=400, detail="Alasan pembatalan wajib diisi.")
     await _masa_terbuka(fkt.get("entity_id"), fkt.get("faktur_date"), "pembatalan faktur")   # PK-40
@@ -555,11 +561,11 @@ async def _batalkan(fkt_id: str, reason: str, actor_name: str) -> Dict[str, Any]
         if dup:
             raise HTTPException(status_code=409, detail=pesan_nsfp(asli.get("nsfp"), dup.get("number")))
     res = await pintu_status.tulis(
-        "tax_invoices", {"id": fkt_id, "status": {"$ne": "batal"}},
+        "tax_invoices", {"id": fkt_id, "status": {"$ne": "batal"}, "replaced_by_id": fkt.get("replaced_by_id")},
         {"$set": {"status": "batal", "cancel_reason": reason.strip(), "updated_at": now_iso()},
          "$unset": dict(KUNCI_FAKTUR)})
     if not res.matched_count:
-        raise HTTPException(status_code=400, detail="Faktur Pajak sudah batal.")
+        raise HTTPException(status_code=409, detail="Faktur ini baru saja diganti atau dibatalkan. Muat ulang.")
     # bila faktur ini pengganti, lepas tanda replaced di originalnya agar bisa diterbitkan ulang
     if asli:
         try:

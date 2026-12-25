@@ -355,10 +355,12 @@ async def sisa_pemasok(entity_id: str, supplier_id: str, *, kecuali_kasus: str =
     `kecuali_kasus` = kasus yang sedang diperiksa. `suppliers.advance_balance` (semua PT) tidak dipakai.
     G5-B — juga dikurangi pemakaian yang sudah dipesan tetapi belum terjurnal (potongan kontrabon yang belum dibayar,
     potongan bayar tagihan/faktur makloon yang sedang berjalan) dan jaminan UMP yang masih bersisa (jaminan tidak
-    dikembalikan lewat kasus): pengembalian tidak boleh memakai uang muka yang sudah dijanjikan ke dokumen lain."""
-    gerak, _tertunda, _nama = await _baca(entity_id, pt_luas=False)
-    sen = sum(TANDA[g["kolom"]] * g["sen"] for g in gerak if g["supplier_id"] == supplier_id)
-    sen -= await _dipesan_belum_terjurnal(entity_id, supplier_id, USAHA)
+    dikembalikan lewat kasus): pengembalian tidak boleh memakai uang muka yang sudah dijanjikan ke dokumen lain.
+
+    P1-F (R1-9) — janji dan niat dibaca SEBELUM buku pembantunya. Dibaca sesudahnya, potongan yang jurnalnya terbit di
+    antara dua bacaan tidak terhitung di mana pun, dan uang muka yang sama keluar dua kali. Urutan ini paling buruk
+    menghitungnya dua kali: ditolak, lalu berhasil saat diulang."""
+    sen = -await _dipesan_belum_terjurnal(entity_id, supplier_id, USAHA)
     async for c in db.finance_cases.find({"entity_id": entity_id, "id": {"$ne": kecuali_kasus or "__tanpa__"},
                                           "resolution_intent.status": "pending",
                                           "resolution_intent.action": AKSI_REFUND},
@@ -374,7 +376,8 @@ async def sisa_pemasok(entity_id: str, supplier_id: str, *, kecuali_kasus: str =
                                                   "status": {"$ne": "void"}}, {"_id": 0, "id": 1}):
                 sudah += to_cents(t.get("amount"))   # sudah terhitung di buku pembantu (`refund_kasus`)
         sen -= max(0, to_cents(p.get("amount")) - sudah)
-    return from_cents(sen)
+    gerak, _tertunda, _nama = await _baca(entity_id, pt_luas=False)
+    return from_cents(sen + sum(TANDA[g["kolom"]] * g["sen"] for g in gerak if g["supplier_id"] == supplier_id))
 
 
 async def pesan_lebih_sisa(entity_id: str, supplier: Dict[str, Any], nominal: float, sisa: float) -> str:
@@ -820,3 +823,72 @@ async def sisa_jaminan(ump: Dict[str, Any]) -> float:
             if d.get("ref_id") == ump["id"]:
                 per[ump["id"]] = per.get(ump["id"], 0) + to_cents(d.get("amount"))
     return from_cents(max(0, to_cents(ump.get("amount")) - per.get(ump["id"], 0)))
+
+
+# ═══ P1-F (R1-2) — kasus "Jadikan uang muka supplier" hanya dari kelebihan bayar yang nyata ═══════════════════════
+class KelebihanTidakAda(ValueError):
+    """Tidak ada (atau tidak cukup) kelebihan bayar yang belum dijadikan uang muka. Kalimatnya siap tampil."""
+
+
+async def kelebihan_bayar(entity_id: str, supplier_id: str, *, bill_id: str = "") -> List[Dict[str, Any]]:
+    """Tagihan produk pemasok ini di PT ini yang pembayarannya melebihi nilainya (mis. nilainya turun sesudah dibayar), dikurangi yang
+    sudah dijadikan uang muka → `[{bill_id, nomor, sisa, rev}]`, tertua dulu. Kelebihan yang sudah diputus "Jadikan uang muka" saat
+    membayar tidak ada di sini: uangnya dicatat terpisah dari tagihannya. Kasus lama yang belum menunjuk tagihan ikut mengurangi."""
+    q: Dict[str, Any] = {"entity_id": entity_id, "supplier_id": supplier_id, "status": {"$in": ["posted", "paid"]},
+                         "ap_ledger": _q_ledger(USAHA), "amount_paid": {"$gt": 0}}
+    if bill_id:
+        q["id"] = bill_id
+    out: List[Dict[str, Any]] = []
+    async for b in db.vendor_bills.find(q, {"_id": 0, "id": 1, "bill_number": 1, "grand_total": 1, "total_amount": 1, "amount_paid": 1,
+                                            "ap_variance_closed": 1, "kelebihan_dipakai": 1, "kelebihan_rev": 1}).sort("created_at", 1):
+        nilai = to_cents(b.get("grand_total")) or to_cents(b.get("total_amount"))
+        sisa = to_cents(b.get("amount_paid")) + to_cents(b.get("ap_variance_closed")) - nilai \
+            - sum(to_cents(x.get("nominal")) for x in b.get("kelebihan_dipakai") or [])
+        if sisa > 0:
+            out.append({"bill_id": b["id"], "nomor": b.get("bill_number") or b["id"], "sisa": sisa, "rev": b.get("kelebihan_rev")})
+    lama = 0
+    if out:
+        async for c in db.finance_cases.find({"entity_id": entity_id, "$or": [{"supplier_id": supplier_id},
+                                                                              {"resolution_intent.payload.supplier_id": supplier_id}],
+                                              "resolution_intent.action": AKSI_UANG_MUKA,
+                                              "resolution_intent.steps.kelebihan_bayar": {"$exists": False}, "status": "resolved"},
+                                             {"_id": 0, "resolution": 1, "resolution_intent.payload.amount": 1}):
+            lama += to_cents((c.get("resolution") or {}).get("amount") or ((c["resolution_intent"].get("payload") or {}).get("amount")))
+    for x in out:
+        potong = min(lama, x["sisa"])
+        x["sisa"], lama = x["sisa"] - potong, lama - potong
+    return [{**x, "sisa": from_cents(x["sisa"])} for x in out if x["sisa"] > 0]
+
+
+async def periksa_kelebihan(entity_id: str, supplier_id: str, nama: str, amount: float, *, bill_id: str = "") -> List[Dict[str, Any]]:
+    """Kelebihan bayar yang cukup untuk `amount`, atau `KelebihanTidakAda` dengan jalan yang benar."""
+    dasar = await kelebihan_bayar(entity_id, supplier_id, bill_id=bill_id)
+    ada = sum(to_cents(x["sisa"]) for x in dasar)
+    if to_cents(amount) > ada:
+        awal = (f"Kelebihan bayar {nama} yang belum dicatat hanya {rupiah(from_cents(ada))}, kurang dari {rupiah(amount)}." if ada else
+                f"Tidak ada kelebihan bayar ke {nama} yang belum dicatat di PT ini.")
+        raise KelebihanTidakAda(f"{awal} Transfer yang lebih besar dari tagihannya dicatat saat membayar tagihan itu (pilih Jadikan uang "
+                                "muka); uang yang dibayar sebelum ada tagihan dicatat di Uang Muka Pemasok.")
+    return dasar
+
+
+async def pakai_kelebihan(entity_id: str, supplier_id: str, nama: str, amount: float, kunci: str, *, bill_id: str = "") -> List[Dict[str, Any]]:
+    """Kelebihan bayar ditandai sudah menjadi uang muka, sekali per `kunci` → `[{bill_id, nomor, nominal}]`. Bersyarat: dua kasus atas
+    kelebihan yang sama bersamaan → yang kalah mendapat `KelebihanTidakAda` dan tandanya sendiri dilepas lagi."""
+    dapat = [{"bill_id": b["id"], "nomor": b.get("bill_number") or b["id"], "nominal": float(x["nominal"])} async for b in db.vendor_bills.find(
+        {"kelebihan_dipakai.kunci": kunci}, {"_id": 0, "id": 1, "bill_number": 1, "kelebihan_dipakai": 1})
+        for x in b["kelebihan_dipakai"] if x["kunci"] == kunci]
+    try:
+        while (kurang := to_cents(amount) - sum(to_cents(x["nominal"]) for x in dapat)) > 0:
+            x = (await periksa_kelebihan(entity_id, supplier_id, nama, from_cents(kurang), bill_id=bill_id))[0]
+            nominal = from_cents(min(kurang, to_cents(x["sisa"])))
+            res = await db.vendor_bills.update_one(
+                {"id": x["bill_id"], "kelebihan_rev": x["rev"], "kelebihan_dipakai.kunci": {"$ne": kunci}},
+                {"$push": {"kelebihan_dipakai": {"kunci": kunci, "nominal": nominal}}, "$inc": {"kelebihan_rev": 1}})
+            if res.matched_count:
+                dapat.append({"bill_id": x["bill_id"], "nomor": x["nomor"], "nominal": nominal})
+    except KelebihanTidakAda:
+        await db.vendor_bills.update_many({"kelebihan_dipakai.kunci": kunci}, {"$pull": {"kelebihan_dipakai": {"kunci": kunci}},
+                                                                               "$inc": {"kelebihan_rev": 1}})
+        raise
+    return dapat

@@ -812,6 +812,26 @@ def _sedang_dibatalkan(bill: Dict[str, Any]) -> bool:
     return ((bill or {}).get("saga_lock") or {}).get("action") == AKSI_BATAL_TAGIHAN
 
 
+async def _sisa_berubah(cb: Dict[str, Any]) -> str:
+    """P1-F (R1-16) — tagihan yang sisa hutangnya sekarang kurang dari nilai yang dikontrabonkan (mis. sudah dibayar langsung
+    pada saat yang sama) → kalimat sebabnya, atau "". Bagian yang sudah dibayar lewat kontrabon ini sendiri tidak dihitung."""
+    from services.vendor_bill_service import bill_financials
+    baris = {b["bill_id"]: b for b in cb.get("bills") or []}
+    async for bill in db.vendor_bills.find({"id": {"$in": list(baris)}}, {"_id": 0}):
+        b = baris[bill["id"]]
+        perlu, sisa = _round(_round(b.get("applied_amount")) - _round(b.get("settled_amount"))), bill_financials(bill)["outstanding"]
+        if perlu > sisa + EPS:
+            return (f"Sisa hutang tagihan {bill.get('bill_number') or b.get('bill_number')} sekarang {_rp(sisa)}, kurang dari nilai "
+                    f"di kontrabon ({_rp(perlu)}).")
+    return ""
+
+
+async def _tolak_bila_sisa_berubah(cb: Dict[str, Any]) -> None:
+    sebab = await _sisa_berubah(cb)
+    if sebab:
+        raise ContraBonConflict(f"{sebab} Batalkan kontrabon ini, lalu buat lagi dari tagihan yang masih terhutang.")
+
+
 async def _mundurkan(doc: Dict[str, Any], actor: Dict[str, Any], alasan: str) -> None:
     """Kontrabon yang baru tersimpan dibatalkan otomatis (jejak & nomor tetap) — pola `_mundur_bila_bentrok`."""
     await db[COLL].update_one({"id": doc["id"], "status": "draft"}, {
@@ -834,6 +854,13 @@ async def _mundur_bila_bentrok(doc: Dict[str, Any], actor: Dict[str, Any]) -> No
                                          "pada saat yang sama.")
             raise ContraBonError(f"Tagihan {b.get('bill_number', '')} sedang dibatalkan — kontrabon "
                                  f"{doc.get('number', '')} tidak diterbitkan; muat ulang daftar tagihan.")
+        if b.get("saga_lock"):   # P1-F (R1-16) — sedang dibayar langsung: pembayar memeriksa pemegangnya lagi sesudah mengunci
+            sebab = f"Tagihan {b.get('bill_number', '')} sedang diproses (misalnya dibayar langsung)."
+            await _mundurkan(doc, actor, f"Dibatalkan otomatis: {sebab}")
+            raise ContraBonConflict(f"{sebab} Kontrabon {doc.get('number', '')} tidak diterbitkan. Muat ulang daftar tagihan.")
+    if sebab := await _sisa_berubah(doc):
+        await _mundurkan(doc, actor, f"Dibatalkan otomatis: {sebab}")
+        raise ContraBonConflict(f"{sebab} Kontrabon {doc.get('number', '')} tidak diterbitkan. Muat ulang daftar tagihan.")
     lawan = await db[COLL].find_one(
         {"id": {"$ne": doc["id"]}, "status": {"$in": list(HOLDING_STATUSES)}, "bills.bill_id": {"$in": ids}},
         {"_id": 0, "number": 1, "created_by": 1, "bills": 1})
@@ -1240,6 +1267,7 @@ async def submit(cb_id: str, actor: Dict[str, Any],
             "diajukan lagi.")
     if not cb.get("bills"):
         raise ContraBonError("Kontrabon tanpa tagihan tidak bisa diajukan.")
+    await _tolak_bila_sisa_berubah(cb)
     cb["status"] = "submitted"
     cb["submitted_at"] = now_iso()
     cb["submitted_by"] = actor.get("name", "")
@@ -1257,6 +1285,7 @@ async def verify(cb_id: str, actor: Dict[str, Any],
         raise ContraBonConflict(
             f"Verifikasi hanya untuk kontrabon berstatus 'Diajukan' (sekarang: "
             f"{STATUS_LABEL.get(cb['status'], cb['status'])}).")
+    await _tolak_bila_sisa_berubah(cb)
     pol = await policy(cb.get("entity_id", ""))
     for b in cb.get("bills", []):
         bill = await db.vendor_bills.find_one({"id": b["bill_id"]}, {"_id": 0})
@@ -1301,6 +1330,7 @@ async def approve(cb_id: str, actor: Dict[str, Any],
         raise ContraBonConflict(
             f"Persetujuan hanya untuk kontrabon 'Terverifikasi' (sekarang: "
             f"{STATUS_LABEL.get(cb['status'], cb['status'])}).")
+    await _tolak_bila_sisa_berubah(cb)
     pol = await policy(cb.get("entity_id", ""))
     recompute(cb)
     net = cb["totals"]["net_payable"]

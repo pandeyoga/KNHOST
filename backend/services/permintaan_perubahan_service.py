@@ -1102,7 +1102,9 @@ async def _rampungkan(amd: Dict[str, Any], actor: Dict[str, Any]) -> List[Dict[s
         await _refs.safe_link(("credit_note", nota["id"]), ("doc_amendment", amd["id"]), "issued_by", note=amd["reason_label"])
         refs.append({"rel": "issued", "doc_type": nota["kind"], "doc_id": nota["id"], "doc_number": nota["number"],
                      "note": rupiah(nota["gross_amount"])})
-    await _beri_tahu_finance(amd, order)
+    from services import ar_receipt_service as _ars   # P1-F — kelebihan uang mukanya menjadi titipan pelanggan (sekali per permintaan)
+    dipindah = await _ars.kelebihan_harga_turun_ke_titipan(order["id"], actor, amd)
+    await _beri_tahu_finance(amd, await amd_svc._load_order(amd["doc_id"]), dipindah)
     await _kabari_sales(amd, order, actor)
     return refs
 
@@ -1179,13 +1181,14 @@ async def _beri_tahu_penyetuju(amd: Dict[str, Any], roles: List[str]) -> None:
                      action_type="amendment", action_id=amd["id"], action_role=role)
 
 
-async def _beri_tahu_finance(amd, order) -> None:
-    """Uang yang lebih. Faktur terbit yang nilainya berubah dikabarkan `faktur_koreksi.segarkan`, satu pintu dengan koreksi harga."""
+async def _beri_tahu_finance(amd, order, jadi_titipan: float = 0.0) -> None:
+    """Uang yang lebih. Faktur terbit yang nilainya berubah dikabarkan `faktur_koreksi.segarkan`, satu pintu dengan koreksi harga.
+    P1-F — yang sudah menjadi titipan pelanggan (`jadi_titipan`) dikabarkan pintu titipannya sendiri."""
     bayar = amd.get("payment_impact") or {}
-    if float(bayar.get("overpaid_after") or 0) >= EPS:
+    if float(bayar.get("overpaid_after") or 0) - jadi_titipan >= EPS:
         await _kirim(notif_type="order_change_finance", title=f"Nilai {order.get('number')} berubah",
-                     body=f"Pembayaran {order.get('number')} sekarang lebih {rupiah(bayar['overpaid_after'])}. Kembalikan atau pakai "
-                          "untuk tagihan lain.",
+                     body=f"Pembayaran {order.get('number')} sekarang lebih {rupiah(bayar['overpaid_after'] - jadi_titipan)}. Pakai "
+                          "untuk tagihan lain lewat Kasus Keuangan, pilih Pindahkan alokasi ke pesanan yang benar.",
                      severity="warning", recipient_role="finance", entity_id=order.get("entity_id") or None, link="orders",
                      ref=amd["id"])
 

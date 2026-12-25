@@ -743,7 +743,8 @@ async def kabari_kelebihan(order: Dict[str, Any], lebih: float, ref: str, sesuda
     try:
         await ns.create_notification(
             notif_type="order_change_finance", title=f"Nilai {order.get('number')} berubah", severity="warning",
-            body=f"Pembayaran {order.get('number')} sekarang lebih {rupiah(lebih)}{sesudah}. Kembalikan atau pakai untuk tagihan lain.",
+            body=f"Pembayaran {order.get('number')} sekarang lebih {rupiah(lebih)}{sesudah}. Pakai untuk tagihan lain lewat Kasus "
+                 "Keuangan, pilih Pindahkan alokasi ke pesanan yang benar.",
             recipient_role="finance", entity_id=order.get("entity_id") or None, link="orders", ref=ref)
     except Exception as exc:  # noqa: BLE001 — pemberitahuan tidak membatalkan perubahan
         logger.warning("[G6-B] kabar kelebihan bayar %s gagal: %s", order.get("number"), exc)

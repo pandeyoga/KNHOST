@@ -24,7 +24,7 @@ Idempotensi nomor: AR-##### via next_doc_number (deletion-safe).
 """
 import logging
 from contextlib import asynccontextmanager
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 
@@ -417,8 +417,14 @@ async def adjust_deposit(customer_id: str, delta: float, entity_id: str, sekali:
     await _adjust_deposit(customer_id, delta, entity_id, sekali=sekali)
 
 
+def _isi(d: Dict[str, Any], jalur: str) -> Dict[str, Any]:
+    for k in jalur.split("."):
+        d = (d or {}).get(k) or {}
+    return d
+
+
 async def pindah_uang_muka_ke_titipan(order: Dict[str, Any], actor: Any, reason: str, amount: float,
-                                      source_id: str, kata: str) -> float:
+                                      source_id: str, kata: str, penanda: str = "advance_to_deposit") -> float:
     """INTI pemindahan uang muka pesanan → TITIPAN pelanggan (`customers.deposit_balance`), dipakai pesanan batal /
     kedaluwarsa (`uang_muka_pesanan_batal_ke_titipan`) dan tutup sisa (BTP-4, kelebihan sesudah nilai pesanan turun ke
     yang dikirim). `amount` = nominal yang dipindah (dihitung pemanggil; dipakai hanya bila penanda belum ada),
@@ -429,12 +435,13 @@ async def pindah_uang_muka_ke_titipan(order: Dict[str, Any], actor: Any, reason:
     (`ar_allocation_service.withdraw`, jenis `deposit`, `gl_bucket=advance`, `moved_to_deposit`) → terbayar pesanan dan
     uang muka tertahan turun sebesar `amount`, dan kwitansi asalnya tidak bisa lagi dibatalkan tanpa menarik titipannya
     (`reverse_check` menolak, 409). Aman diulang: penanda `advance_to_deposit` (satu per pesanan) ditulis sebelum
-    titipan ditambah; ulangan mengikuti nominal & sumber penandanya, dan titipannya bertambah sekali saja. Finance
+    titipan ditambah; ulangan mengikuti nominal & sumber penandanya, dan titipannya bertambah sekali saja. P1-F — `penanda`
+    lain untuk peristiwa yang bisa terjadi berkali-kali pada pesanan yang tetap berjalan (harga turun). Finance
     (pemegang izin Meja Finance) diberi tahu — berhasil atau gagal. → nominal yang dipindah (0 = tidak ada / sudah dipindah)."""
     from services import ar_allocation_service as _alloc
     from services import gl_service as _gl
     order_id = order.get("id") or ""
-    tanda = order.get("advance_to_deposit") or {}
+    tanda = _isi(order, penanda)
     if not tanda:
         held = round(float(amount or 0), 2)
         if held <= EPS:
@@ -442,11 +449,9 @@ async def pindah_uang_muka_ke_titipan(order: Dict[str, Any], actor: Any, reason:
         tanda = {"amount": held, "deposit_done": False, "at": now_iso(), "reason": reason, "source_id": source_id,
                  "kata": kata,
                  "by": (actor or {}).get("name", "system") if isinstance(actor, dict) else str(actor or "system")}
-        res = await db.sales_orders.update_one({"id": order_id, "advance_to_deposit": {"$exists": False}},
-                                               {"$set": {"advance_to_deposit": tanda}})
+        res = await db.sales_orders.update_one({"id": order_id, penanda: {"$exists": False}}, {"$set": {penanda: tanda}})
         if not res.modified_count:   # proses lain lebih dulu menandai — ikuti penandanya
-            tanda = ((await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "advance_to_deposit": 1})) or {}) \
-                .get("advance_to_deposit") or {}
+            tanda = _isi(await db.sales_orders.find_one({"id": order_id}, {"_id": 0, penanda: 1}) or {}, penanda)
     held = round(float(tanda.get("amount") or 0), 2)
     if held <= EPS or tanda.get("deposit_done"):
         return 0.0
@@ -466,8 +471,8 @@ async def pindah_uang_muka_ke_titipan(order: Dict[str, Any], actor: Any, reason:
         await _adjust_deposit(order.get("customer_id") or "", held, order.get("entity_id") or "", menunggu=tunggu,
                               sekali=f"uang_muka:{tanda.get('source_id') or source_id}")
         klaim = await db.sales_orders.update_one(
-            {"id": order_id, "advance_to_deposit.deposit_done": False},
-            {"$set": {"advance_to_deposit.deposit_done": True, "advance_to_deposit.done_at": now_iso()}})
+            {"id": order_id, f"{penanda}.deposit_done": False},
+            {"$set": {f"{penanda}.deposit_done": True, f"{penanda}.done_at": now_iso()}})
         if not klaim.modified_count:
             return 0.0
     except Exception as exc:
@@ -490,9 +495,43 @@ async def uang_muka_pesanan_batal_ke_titipan(order_id: str, actor: Any, reason: 
         return 0.0
     held = 0.0
     if not order.get("advance_to_deposit"):
+        from services import ar_allocation_service as _alloc
+        if await _alloc.tandai_uang_lama(order_id):   # P1-F — uang lama yang belum bertanda ikut pindah
+            order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or order
         held = min(await _gl.order_advance_unrecognized(order), order_paid(order))
     kata = "kedaluwarsa" if order.get("status") == "expired" else "dibatalkan"
     return await pindah_uang_muka_ke_titipan(order, actor, reason, held, f"batal_titipan:{order_id}", kata)
+
+
+async def kelebihan_uang_muka(order_id: str) -> Tuple[Dict[str, Any], float]:
+    """P1-F — `(pesanan, uang muka yang melebihi nilai pesanannya sekarang)`: min(uang muka belum terpakai, uang pelanggan −
+    nilai pesanan − ongkir yang ditagihkan). Hitungan yang sama dengan tutup sisa (BTP-4)."""
+    from services import ar_allocation_service as _alloc
+    from services import credit_note_service as _cns
+    from services import gl_service as _gl
+    await _alloc.tandai_uang_lama(order_id)
+    o = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or {}
+    ongkir = sum(float(x.get("gross") or 0) for x in o.get("extra_billing_lines") or [] if x.get("jenis") == "ongkir")
+    lebih = min(await _gl.order_advance_unrecognized(o),
+                _cns._uang_pelanggan(o) - (await _gl.order_effective_totals(o))["grand"] - ongkir) if o else 0.0
+    return o, round(max(0.0, lebih), 2)
+
+
+async def kelebihan_harga_turun_ke_titipan(order_id: str, actor: Any, perubahan: Dict[str, Any]) -> float:
+    """P1-F (R1-5) — nilai pesanan yang uang mukanya sudah masuk turun: kelebihannya menjadi titipan pelanggan lewat pintu
+    yang sama dengan pesanan batal dan tutup sisa, supaya bisa dikembalikan atau dipakai pesanan lain. Sekali per
+    permintaan perubahan (`perubahan` = dokumennya). Pesanan bernota kredit koreksi harga tidak ikut: kelebihannya sudah
+    dipegang notanya (`credit_note_service.pakai_sisa_nota` memakainya lagi bila tagihannya terbuka)."""
+    from services.gl_service import NOTE_BUCKETS
+    from services.pesanan_tuntas import kunci_pesanan
+    penanda = f"titipan_harga_turun.{perubahan['id']}"
+    async with kunci_pesanan(order_id, "pindah uang"):
+        o, lebih = await kelebihan_uang_muka(order_id)
+        if not o or (lebih <= EPS and not _isi(o, penanda)) or any(
+                x.get("gl_bucket") in NOTE_BUCKETS for x in o.get("payments") or []):
+            return 0.0
+        return await pindah_uang_muka_ke_titipan(o, actor, perubahan.get("reason_label") or "", lebih,
+                                                 f"harga_turun:{perubahan['id']}", "nilainya turun", penanda)
 
 
 #: Temuan alur pembatalan 25 Nov — penerima = pemegang izin Meja Finance (`routers/work_desks.finance_desk`), per orang.
@@ -878,24 +917,46 @@ async def lanjutkan_kwitansi(n: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[
     if n["langkah"].get("rencana"):
         rencana = n["langkah"]["rencana"].get("alokasi") or []
         async with kunci_pesanan([str(x[0]) for x in rencana], "catat uang masuk"):
-            return await _jalankan_kwitansi(n, pelaku, customer, rencana)
+            return await _jalankan_kwitansi(n, pelaku, customer, rencana, diteruskan=True)
     async with _pegang_tujuan(n["isi"].get("payload") or {}, customer["id"], n["entity_id"], n["isi"]["total_funds"]) as tujuan:
-        return await _jalankan_kwitansi(n, pelaku, customer, tujuan)
+        return await _jalankan_kwitansi(n, pelaku, customer, tujuan, diteruskan=True)
+
+
+NOTIF_KWITANSI_BATAL = "kwitansi_batal_tercatat"
+
+
+async def _kabari_kwitansi_batal(n: Dict[str, Any], customer: Dict[str, Any], sebab: str) -> None:
+    """P1-F (R1-17) — pembayaran yang sempat terhenti akhirnya dibatalkan sistem. Pencatatnya sudah tidak menunggu di layar, jadi
+    Finance diberi tahu nomor, pelanggan, nominal, dan sebabnya. Tidak pernah menggagalkan pembatalannya."""
+    from services import notification_service as _ns
+    try:
+        await _ns.create_addressed(
+            permission=IZIN_MEJA_FINANCE, notif_type=NOTIF_KWITANSI_BATAL, ref=f"{NOTIF_KWITANSI_BATAL}:{n['doc_id']}",
+            title=f"Pembayaran {n.get('number') or ''} batal tercatat", severity="critical", link="collection-worklist",
+            entity_id=n.get("entity_id") or None,
+            body=(f"{customer.get('name') or 'Pelanggan'}, {rupiah(n['isi'].get('total_funds') or 0)}. Pencatatannya sempat terhenti dan "
+                  f"tidak bisa diteruskan: {sebab.rstrip('.')}. Catat lagi bila uangnya memang diterima.")[:400])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Kabar pembayaran %s batal tercatat gagal dikirim: %s", n.get("number"), exc)
 
 
 async def _jalankan_kwitansi(n: Dict[str, Any], actor: Dict[str, Any], customer: Dict[str, Any],
-                             tujuan: List[Any]) -> Dict[str, Any]:
-    """Semua tulisan kwitansi sesudah niatnya; aman diulang dari awal. `tujuan` = alokasinya, pesanannya sedang dipegang."""
+                             tujuan: List[Any], *, diteruskan: bool = False) -> Dict[str, Any]:
+    """Semua tulisan kwitansi sesudah niatnya; aman diulang dari awal. `tujuan` = alokasinya, pesanannya sedang dipegang.
+    `diteruskan` = prosesnya pernah mati: bila akhirnya dibatalkan, Finance dikabari."""
     from services import niat
     a, receipt_id, entity_id = n["isi"], n["doc_id"], n["entity_id"]
     pakai = a["use_deposit_amount"]
     if n["langkah"].get("batal"):   # mati saat sedang dibatalkan → pembatalannya yang diteruskan
+        await _kabari_kwitansi_batal(n, customer, n["langkah"]["batal"])
         await _cabut_niat(n)
         raise HTTPException(status_code=409, detail=f"Pembayaran {n['number']} batal tercatat: {n['langkah']['batal']}")
     try:
         # W2-017 — dana deposit DIRESERVASI (CAS) sebelum alokasi SO; gagal → 409 tanpa efek apa pun.
         await _adjust_deposit(customer["id"], -pakai, entity_id, sekali=f"{receipt_id}:pakai")
-    except BaseException:
+    except BaseException as exc:
+        if diteruskan:
+            await _kabari_kwitansi_batal(n, customer, str(getattr(exc, "detail", "") or exc))
         await niat.tutup(n, batal=True)
         raise
     try:
@@ -906,7 +967,10 @@ async def _jalankan_kwitansi(n: Dict[str, Any], actor: Dict[str, Any], customer:
         # alokasi SO dicari dari data (payments.receipt_id), bukan daftar di memori.
         r = await db.ar_receipts.find_one({"id": receipt_id}, {"_id": 0})
         if not r or r.get("effects_done") is False:
-            await niat.catat(n, batal=str(getattr(exc, "detail", "") or exc or exc.__class__.__name__)[:300])
+            sebab = str(getattr(exc, "detail", "") or exc or exc.__class__.__name__)[:300]
+            await niat.catat(n, batal=sebab)
+            if diteruskan:
+                await _kabari_kwitansi_batal(n, customer, sebab)
             await _rollback_unfinished_receipt(receipt_id, r, customer["id"], pakai, entity_id)
             await niat.tutup(n, batal=True)
         else:
@@ -936,13 +1000,21 @@ async def batalkan_kwitansi_terhenti(n: Dict[str, Any], actor: Dict[str, Any]) -
 
 async def _rollback_unfinished_receipt(receipt_id: str, r: Optional[Dict[str, Any]], customer_id: str,
                                        use_deposit_amount: float, entity_id: str) -> None:
+    from services import customer_deposit_service as _cds
+    from services import gl_service as _gl
+    from services import kas_void_klaim as _kvk
+    # P1-F — kas dulu, bersyarat belum dicocokkan mutasi bank: yang sudah tercocok menolak sebelum apa pun dicabut.
+    async for c in db.cash_transactions.find({"ref_type": "ar_receipt", "ref_id": receipt_id, "status": {"$ne": "void"}},
+                                             {"_id": 0, "id": 1}):
+        try:
+            await _kvk.void_dokumen(c["id"], alasan="pembayaran batal tercatat", oleh="system")
+        except _kvk.KasTidakDibatalkan as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
     # PK-19 — kwitansi yang gagal lahir tidak pernah sah: barisnya DICABUT (bukan dibalik) lewat modul alokasi.
     from services import ar_allocation_service as _aas
     await _aas.remove_unborn(receipt_id)
-    from services import gl_service as _gl
     # G7-T — termasuk kas yang sudah `void`: bila mati di sini, jurnal pembaliknya belum tentu sempat terbit (idempoten).
     async for c in db.cash_transactions.find({"ref_type": "ar_receipt", "ref_id": receipt_id}, {"_id": 0, "id": 1}):
-        await db.cash_transactions.update_one({"id": c["id"], "status": {"$ne": "void"}}, {"$set": {"status": "void", "updated_at": now_iso()}})
         try:
             await _gl.post_cash_void(c["id"], label=f"rollback {receipt_id}", created_by="system")
         except Exception as exc:  # noqa: BLE001
@@ -961,7 +1033,10 @@ async def _rollback_unfinished_receipt(receipt_id: str, r: Optional[Dict[str, An
                                   sekali=f"{receipt_id}:cabut")
         await db.ar_receipt_failures.update_one({"id": receipt_id}, {"$setOnInsert": {**r, "failed_at": now_iso()}},
                                                 upsert=True)
-    await _adjust_deposit(customer_id, use_deposit_amount, entity_id, sekali=f"{receipt_id}:kembali")   # kompensasi reservasi
+    # Kompensasi reservasi. P1-F — hanya bila titipannya memang sempat dikurangi: proses yang mati sebelum langkah itu dulu
+    # MENAMBAH titipan pelanggan dengan uang yang tidak pernah ada.
+    if use_deposit_amount > EPS and await _cds.sudah_langkah(customer_id, f"{receipt_id}:pakai"):
+        await _adjust_deposit(customer_id, use_deposit_amount, entity_id, sekali=f"{receipt_id}:kembali")
     if r:   # G7-T — dihapus PALING AKHIR: selama barisnya ada, pembatalan yang terputus masih bisa diulang
         await db.ar_receipts.delete_one({"id": receipt_id, "effects_done": False})
 
@@ -1153,7 +1228,10 @@ async def _create_receipt_after_reserve(payload, actor, customer, amount, use_de
     return out
 
 
-def _pesan_deposit_terpakai(r: Dict[str, Any], dep_delta: float) -> str:
+def _pesan_deposit_terpakai(r: Dict[str, Any], dep_delta: float, dari_pesanan: float = 0.0) -> str:
+    if dari_pesanan > EPS:   # P1-F (R1-14)
+        return (f"{rupiah(dari_pesanan)} dari kwitansi {r.get('number', '')} sudah menjadi titipan pelanggan dan titipannya sudah "
+                "dipakai atau dikembalikan. Batalkan dulu pemakaian titipannya, lalu batalkan kwitansi ini.")
     return (f"Kelebihan bayar {rupiah(dep_delta)} dari kwitansi {r.get('number', '')} sudah dipakai sebagai deposit. "
             "Batalkan dulu kwitansi yang memakai deposit tersebut, lalu batalkan kwitansi ini.")
 
@@ -1208,16 +1286,23 @@ async def _batalkan_kwitansi(receipt_id: str, actor: Dict[str, Any], reason: str
     await periksa_periode_dokumen_409(r.get("entity_id") or "", tanggal_pembalik(r.get("receipt_date")) or None,
                                       jenis="pembatalan kwitansi")
     dep_delta = round(float(r.get("deposit_delta", 0) or 0), 2)
+    # PK-19 — pembalik baris pembayaran tidak boleh membuat terbayar negatif (sudah dipindah lewat kasus) → 409 di sini,
+    # sebelum niat dan efek apa pun. P1-F (R1-14) — uang pesanan yang sudah menjadi titipan (pesanan batal, sisa ditutup,
+    # nilai turun) ditarik lagi dari titipan bersama kelebihan bayarnya; ditolak hanya bila titipannya sudah terpakai.
+    from services import ar_allocation_service as _aas
+    langkah_lama = (r.get("void_intent") or {}).get("steps") or {}
+    tarik = langkah_lama.get("tarik_titipan")
+    if tarik is None:
+        tarik = await _aas.reverse_check(receipt_id, [a.get("order_id") for a in r.get("allocations") or [] if a.get("order_id")],
+                                         dari_titipan=not langkah_lama)
+    dari_pesanan = round(sum(tarik.values()), 2)
+    ditarik = round(max(dep_delta, 0.0) + dari_pesanan, 2)
     from services import customer_deposit_service as _cds_v   # G5-A R2 — siap + entri menunggu kwitansi ini
-    if dep_delta > EPS and not ((r.get("void_intent") or {}).get("steps") or {}).get("deposit_pulled") \
+    if ditarik > EPS and not langkah_lama.get("deposit_pulled") \
             and not await _cds_v.sudah_langkah(r.get("customer_id") or "", f"{receipt_id}:batal-tarik") \
             and await _cds_v.tersedia_untuk_cabut(r.get("customer_id") or "", r.get("entity_id") or "",
-                                                  receipt_id) < dep_delta - EPS:
-        raise HTTPException(status_code=409, detail=_pesan_deposit_terpakai(r, dep_delta))
-    # PK-19 — pembalik baris pembayaran tidak boleh membuat terbayar negatif (sudah dipindah lewat kasus) → 409 di sini,
-    # sebelum niat dan efek apa pun.
-    from services import ar_allocation_service as _aas
-    await _aas.reverse_check(receipt_id, [a.get("order_id") for a in r.get("allocations") or [] if a.get("order_id")])
+                                                  receipt_id) < ditarik - EPS:
+        raise HTTPException(status_code=409, detail=_pesan_deposit_terpakai(r, dep_delta, dari_pesanan))
 
     # NIAT — INV-ATOMIC-01: klaim kwitansi SEBELUM uang dibalik (dua batal bersamaan → satu 409).
     from services import atomic_claim as _saga
@@ -1225,11 +1310,24 @@ async def _batalkan_kwitansi(receipt_id: str, actor: Dict[str, Any], reason: str
         "ar_receipts", receipt_id, "ar_receipt_void", precondition={"status": {"$ne": "void"}}, actor=actor.get("name", ""),
         niat={"reason": reason, "pelaku": {k: actor.get(k) for k in ("id", "name", "role")}})
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
+    from services import kas_void_klaim as _kvk
+    ditahan: List[str] = []
     try:
+        # P1-F — kas kwitansi (dan kas pengembalian kelebihan bayarnya) DITAHAN sebelum efek pertama: pencocokan mutasi bank
+        # yang datang sesudah pemeriksaan di atas ditolak, atau — bila lebih dulu — pembatalan ini yang ditolak.
+        kas_ids = [c["id"] async for c in db.cash_transactions.find(
+            {"ref_type": "ar_receipt", "ref_id": receipt_id, "status": {"$ne": "void"}}, {"_id": 0, "id": 1})]
+        keputusan = await db.payment_variance_decisions.find_one(
+            {"id": ((r.get("variance") or {}).get("decision_id") or "").strip() or "__none__"}, {"_id": 0, "effect": 1}) or {}
+        kas_ids.append(((keputusan.get("effect") or {}).get("refund") or {}).get("cash_txn_id") or "")
+        try:
+            ditahan = await _kvk.tahan(kas_ids, pemilik=receipt_id, dokumen="ar_receipts")
+        except _kvk.KasTidakDibatalkan as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         intent = dict(lk.get("void_intent") or {})
         if intent.get("status") != "pending":
             intent = {"status": "pending", "reason": (reason or "").strip(), "by": actor.get("name", ""),
-                      "at": now_iso(), "steps": {"deposit_pulled": False, "decision_reversed": False, "orders": [],
+                      "at": now_iso(), "steps": {"deposit_pulled": False, "tarik_titipan": tarik, "decision_reversed": False, "orders": [],
                                                  "cash": [], "deposit_restored": False}}
             await _void_step(receipt_id, {"$set": {"void_intent": intent}})
         reason = (reason or "").strip() or intent.get("reason", "")
@@ -1248,12 +1346,12 @@ async def _batalkan_kwitansi(receipt_id: str, actor: Dict[str, Any], reason: str
             await _void_step(receipt_id, {"$set": {"void_intent.steps.uang_muka_dialihkan": True}})
 
         # EFEK 1 — P20 APAR-02 / W2-016: kelebihan bayar kwitansi ini ditarik atomik (CAS) lebih dulu.
-        if dep_delta > EPS and not steps.get("deposit_pulled"):
+        if ditarik > EPS and not steps.get("deposit_pulled"):
             try:
-                await _adjust_deposit(r["customer_id"], -dep_delta, r.get("entity_id") or "", cabut=receipt_id,
+                await _adjust_deposit(r["customer_id"], -ditarik, r.get("entity_id") or "", cabut=receipt_id,
                                       sekali=f"{receipt_id}:batal-tarik")
             except HTTPException:
-                raise HTTPException(status_code=409, detail=_pesan_deposit_terpakai(r, dep_delta))
+                raise HTTPException(status_code=409, detail=_pesan_deposit_terpakai(r, dep_delta, dari_pesanan))
             await _void_step(receipt_id, {"$set": {"void_intent.steps.deposit_pulled": True}})
 
         # EFEK 2 — FASE G-3: keputusan selisih yang sudah dijalankan dibalik lebih dulu (jejaknya tetap).
@@ -1277,6 +1375,9 @@ async def _batalkan_kwitansi(receipt_id: str, actor: Dict[str, Any], reason: str
             oid = alloc.get("order_id")
             if not oid or oid in done_orders:
                 continue
+            if tarik.get(oid):
+                await _aas.kembali_dari_titipan(oid, tarik[oid], source_id=receipt_id, source_number=r.get("number", ""),
+                                                date=hari_ini, actor=actor)
             hasil = await _aas.reverse(source_id=receipt_id, date=hari_ini, actor=actor, reason=reason or label,
                                        order_id=oid)
             ringkas = next((h for h in hasil if h["order_id"] == oid), {})
@@ -1290,8 +1391,10 @@ async def _batalkan_kwitansi(receipt_id: str, actor: Dict[str, Any], reason: str
         # EFEK 4 — kas kwitansi di-void (saldo kas tak lagi menghitungnya); jurnal pembalik di langkah JURNAL.
         async for c in db.cash_transactions.find({"ref_type": "ar_receipt", "ref_id": receipt_id,
                                                   "status": {"$ne": "void"}}, {"_id": 0, "id": 1}):
-            await db.cash_transactions.update_one({"id": c["id"], "status": {"$ne": "void"}},
-                                                  {"$set": {"status": "void", "updated_at": now_iso()}})
+            try:
+                await _kvk.void_dokumen(c["id"], alasan=reason or label, oleh=actor.get("name", "") or "system")
+            except _kvk.KasTidakDibatalkan as exc:   # hanya kas lama yang belum ditahan (pembatalan sebelum P1-F)
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
             await _void_step(receipt_id, {"$addToSet": {"void_intent.steps.cash": c["id"]}})
 
         # EFEK 5 — deposit yang dipakai kwitansi ini dikembalikan (porsi kelebihan sudah ditarik di langkah 1).
@@ -1311,6 +1414,13 @@ async def _batalkan_kwitansi(receipt_id: str, actor: Dict[str, Any], reason: str
             "variance.needs_decision": False, "variance.resolved": True,
             "void_intent.status": "done", "void_intent.done_at": now_iso(), "updated_at": now_iso()}),
             aktor=actor, catatan=reason, hanya_dari=lk.get("status"))
+    except BaseException:
+        kini = ((await db.ar_receipts.find_one({"id": receipt_id}, {"_id": 0, "void_intent": 1}) or {}).get("void_intent")
+                or {}).get("steps") or {}
+        if ditahan and not (kini.get("deposit_pulled") or kini.get("decision_reversed") or kini.get("orders")
+                            or kini.get("cash")):   # belum ada uang yang bergerak → kasnya bisa dicocokkan lagi
+            await _kvk.lepas(ditahan, pemilik=receipt_id)
+        raise
     finally:
         await _saga.release("ar_receipts", receipt_id, token)
     out = safe_doc(await db.ar_receipts.find_one({"id": receipt_id}, {"_id": 0}))

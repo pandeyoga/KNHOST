@@ -231,10 +231,16 @@ async def lanjutkan_terhenti(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict
     return await finish_remittance(doc["id"])
 
 
+async def _kembali_tercatat(rid: str) -> None:
+    await db[COLL].update_one({"id": rid, "status": "voiding"}, {"$set": {"status": "done", "updated_at": now_iso()},
+                                                                  "$unset": {"void_reason": ""}})
+
+
 async def void_remittance(rid: str, actor: Dict[str, Any], reason: str, *, _lanjut: bool = False) -> Dict[str, Any]:
     """PY-T4 — batalkan setoran `done` yang salah catat. Galat: `RemittanceError` 400 (alasan), `RemittanceConflict`
     409 (status / kas sudah dicocokkan / jurnal pembalik gagal), `ClosedPeriodError` 409 (periode tanggal setor)."""
-    from services import cash_ledger, gl_service as gl
+    from services import gl_service as gl
+    from services import kas_void_klaim as kvk
     doc = await db[COLL].find_one({"id": rid}, {"_id": 0})
     if not doc:
         raise RemittanceError("Setoran tidak ditemukan.")
@@ -265,18 +271,17 @@ async def void_remittance(rid: str, actor: Dict[str, Any], reason: str, *, _lanj
     rev: Dict[str, Any] = {}
     try:
         if kas and kas.get("status") != "void":
-            await cash_ledger.ensure_posted(cid)   # jurnal setoran asal ada (mis. sesudah ulang dari panel)
-            res = await gl.post_durable(
-                "cash_transactions", cid,
-                lambda: gl.post_cash_void(cid, label=doc.get("number", ""), created_by=nama, date=tanggal),
-                source_type="cash_transaction_void", source_id=cid, field="void_gl_status", raise_on_fail=True)
-            rev = res.get("journal") or ({"id": res["journal_entry_id"]} if res.get("journal_entry_id") else {})
-            await db.cash_transactions.update_one({"id": cid, "status": {"$ne": "void"}}, {"$set": {
-                "status": "void", "void_journal_entry_id": rev.get("id", ""), "void_reason": alasan,
-                "voided_by": nama, "voided_at": now_iso(), "updated_at": now_iso()}})
+            # P1-F — satu pintu batal kas: jurnal asal dipastikan, pembalik, lalu `void`, bersyarat belum tercocok
+            batal = await kvk.batal_kas(cid, alasan=alasan, pelaku=actor, tgl=tanggal, label=doc.get("number", ""),
+                                        dokumen=COLL, pemilik=rid)
+            if not batal:
+                raise RuntimeError("kasnya sedang dibatalkan proses lain. Coba lagi beberapa menit lagi")
+            rev = {"id": batal.get("void_journal_entry_id") or ""}
+    except kvk.KasTidakDibatalkan as exc:   # dicocokkan sesudah diperiksa: setoran kembali Tercatat
+        await _kembali_tercatat(rid)
+        raise RemittanceConflict(f"{exc} Setoran tetap Tercatat.") from exc
     except Exception as exc:  # noqa: BLE001 — jurnal pembalik gagal: setoran kembali Tercatat, kas tidak di-void
-        await db[COLL].update_one({"id": rid, "status": "voiding"}, {"$set": {"status": "done", "updated_at": now_iso()},
-                                                                      "$unset": {"void_reason": ""}})
+        await _kembali_tercatat(rid)
         pesan = getattr(exc, "error", None) or str(exc)
         raise RemittanceConflict(f"Jurnal pembalik setoran gagal: {pesan}. Setoran tetap Tercatat.") from exc
     if kas and not rev.get("id"):   # kas sudah batal sebelum terhenti: rujukan pembaliknya dari kas itu

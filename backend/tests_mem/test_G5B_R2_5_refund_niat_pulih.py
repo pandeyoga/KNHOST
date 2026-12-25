@@ -57,6 +57,8 @@ async def _refund_mati(db, klien, h, sup, monkeypatch, *, sesudah_naik):
     from services import finance_case_service as fcs
     await db.suppliers.insert_one({"id": sup, "code": sup.upper(), "name": f"Pemasok {sup}", "entity_id": KSC,
                                    "status": "active", "advance_balance": 0.0, "payment_term_code": "NET30"})
+    from pembantu_lebih_bayar import lebih_bayar   # P1-F — uang muka hanya dari kelebihan bayar yang nyata
+    await lebih_bayar(db, sup, KSC, 500_000)
     c0 = await _kasus(klien, h, sup, 500_000)
     r = await klien.post(f"/api/finance-cases/{c0['id']}/resolve", headers=h, json=_isi("uang_muka_supplier", sup, 500_000))
     assert r.status_code == 200, r.text

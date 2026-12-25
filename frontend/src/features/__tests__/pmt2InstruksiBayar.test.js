@@ -38,7 +38,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const M = (code, name, need = "bank") => ({ code, name, needs_account: need, needs_reference: need === "bank", needs_due_date: false });
 const MASUK = [M("transfer", "Transfer bank"), M("cash", "Tunai", "kas"), M("giro", "Giro / cek"),
-  M("deposit", "Titipan / saldo kredit", "tidak")];
+  M("deposit", "Titipan / saldo pelanggan", "tidak")];
 const A = { id: "bank_a", name: "BCA Penerimaan", bank_name: "BCA", account_number: "123-456-7890",
   holder_name: "PT Kain Suka Cita", is_default: true };
 const D = { id: "bank_d", name: "Mandiri Penerimaan", bank_name: "Mandiri", account_number: "140-00-7777",
@@ -97,7 +97,7 @@ describe("PM-T2 checkout — cara bayar & rekening tujuan", () => {
     routeGet({ "/payment-methods": MASUK, "/bank-accounts/receiving": (cfg) => { minta.push(cfg.params); return [A, D]; } });
     await mount(<Harness />);
     const opsi = [...q("payment-method-select").options].map((o) => o.textContent);
-    expect(opsi).toEqual(["Belum ditentukan", "Transfer bank", "Tunai", "Giro / cek", "Titipan / saldo kredit"]);
+    expect(opsi).toEqual(["Belum ditentukan", "Transfer bank", "Tunai", "Giro / cek", "Titipan / saldo pelanggan"]);
     expect(q("receiving-account-field")).toBeNull();
     await pilih(q("payment-method-select"), "transfer");
     expect(minta[0]).toEqual({ method: "transfer", entity_id: "ent_ksc" });
