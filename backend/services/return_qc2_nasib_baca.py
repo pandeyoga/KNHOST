@@ -61,6 +61,8 @@ async def list_fates(ret: Dict[str, Any], nilai_terlihat: bool) -> Dict[str, Any
     sekarang menahan "Terapkan nasib" (`blocked`, "" = siap)."""
     lines = await qflow.spk_lines(ret, db)
     fates = {f["roll_id"]: f async for f in db[COLL].find({"return_id": ret["id"]}, {"_id": 0})}
+    transit = {t["roll_id"]: t["status"] async for t in db.return_transit_values.find(
+        {"return_id": ret["id"], "status": {"$in": ["open", "lost"]}}, {"_id": 0, "roll_id": 1, "status": 1})}   # P2-C
     items = []
     for rid in qflow.expected_rolls(ret):
         ln, f = lines.get(rid) or {}, fates.get(rid)
@@ -74,7 +76,7 @@ async def list_fates(ret: Dict[str, Any], nilai_terlihat: bool) -> Dict[str, Any
         items.append({"roll_id": rid, "roll_no": no, "location": (ret.get("roll_locations") or {}).get(rid) or {},
                       "qc": {k: ln.get(k) for k in QC_KEYS} if ln.get("grade_after") else None,
                       "proposal": ln.get("qc2") or None, "fate_status": (f or {}).get("status", ""),
-                      "fate": ringkas(f, nilai_terlihat), "blocked": blocked})
+                      "fate": ringkas(f, nilai_terlihat), "blocked": blocked, "transit": transit.get(rid, "")})
     return {"items": items, "goods_stage": ret.get("goods_stage", "")}
 
 

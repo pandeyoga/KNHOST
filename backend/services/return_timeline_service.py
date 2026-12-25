@@ -28,7 +28,7 @@ ROLL_STATUS_LABEL = {"quarantine": "Karantina", "available": "Tersedia", "scrapp
 #: langkah linimasa (`tahap_retur`) tiap jalur kejadian, bila kejadiannya tidak menyebut sendiri
 _TAHAP_JALUR = {"approval": "disetujui", "inbound": "dibawa", "qc": "diperiksa", "disposition": "keputusan", "settlement": "hasil",
                 "replacement": "hasil"}
-_TAHAP_PINDAI = {"received": "tiba", "dispatched": "tiba", "arrived": "tiba", "lost": "tiba", "returned": "hasil"}
+_TAHAP_PINDAI = {"received": "tiba", "dispatched": "tiba", "arrived": "tiba", "lost": "tiba", "found": "dibawa", "returned": "hasil"}
 
 
 def _ev(lane: str, at: str, title: str, by: str = "", detail: str = "", doc_no: str = "", tahap: str = "") -> Dict[str, Any]:

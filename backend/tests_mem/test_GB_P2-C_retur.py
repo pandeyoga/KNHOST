@@ -14,8 +14,9 @@ import pytest
 
 from core_utils import now_iso
 from pembantu_g6c import NILAI, akun, pesanan
-from pembantu_g6c_mati import _larik, dunia, h_sales, mesin  # noqa: F401  — fixture
-from pembantu_rqc import KIRIMAN, KSC, balik, buat_kiriman, buat_qc2, proses_uang, setujui, uid
+from pembantu_g6c_mati import _larik, disapu, dunia, h_sales, mesin, tiap_titik  # noqa: F401  — fixture
+from pembantu_rqc import (KIRIMAN, KSC, ambil, balik, buat_kiriman, buat_qc2, pindai, proses_uang, roll_retur, setujui, tandai_hilang,
+                          uid, vdi)
 
 pytestmark = pytest.mark.anyio
 
@@ -184,3 +185,99 @@ async def test_5_ongkir_mengikuti_biaya_kiriman_terkini(klien, kepala_admin, h_s
     await _uang(klien, h, dunia, ret, putusan)
     assert await entri() == ([("dipotong", harap)] if harap else [])
     assert round(awal["kas"] - (await akun(db))["kas"], 2) == 2 * NILAI - harap
+
+
+# ═══ 6. Roll hilang yang ketemu ══════════════════════════════════════════════════════════════════════════════════════
+async def _ketemu(klien, h, ret, roll, alasan="ketemu di gudang ekspedisi"):
+    return await klien.post(f"/api/sales-returns/{ret}/qc2/rolls/{roll}/found", headers=h, json={"reason": alasan})
+
+
+async def _hapus_buku(db) -> float:
+    n = 0.0
+    async for j in db.journal_entries.find({"entity_id": KSC, "status": {"$ne": "void"}}, {"_id": 0, "lines": 1}):
+        n += sum(float(b.get("debit") or 0) - float(b.get("credit") or 0) for b in j["lines"] if b["account_code"] == "5-9500")
+    return round(n, 2)
+
+
+async def _retur_hilang(klien, h, h_sales, db, dunia, *, dibawa=True):  # noqa: F811
+    """Dua roll dua tahap, uang sudah diproses; roll pertama ditandai hilang."""
+    so = await pesanan(db, dunia, bayar=1.0)
+    ret = await _retur(klien, h_sales, h, dunia, so)
+    if dibawa:
+        await ambil(klien, h_sales, ret, dunia["rolls"][so["kode"][0]]["roll_no"], holder_type="ekspedisi", holder_name="JNE")
+    await _uang(klien, h, dunia, ret, {r: "store_credit" for r in so["roll"]})
+    r = await tandai_hilang(klien, h, ret, so["roll"][0])
+    assert r.status_code == 200, r.text
+    return so, ret
+
+
+@pytest.mark.parametrize("dibawa", [True, False])
+async def test_6_roll_hilang_ketemu_lalu_diterima(klien, kepala_admin, h_sales, db, dunia, dibawa):  # noqa: F811
+    h, buku0 = kepala_admin, await _hapus_buku(db)
+    so, ret = await _retur_hilang(klien, h, h_sales, db, dunia, dibawa=dibawa)
+    roll, no = so["roll"][0], dunia["rolls"][so["kode"][0]]["roll_no"]
+    assert await _hapus_buku(db) > buku0
+    r = await klien.post(f"/api/sales-returns/{ret}/scan", headers=h, json={"stage": "received", "codes": [no], "warehouse_id": dunia["gdj"]})
+    assert r.status_code >= 400                                        # masih tercatat hilang
+    assert (await _ketemu(klien, h, ret, roll, "x")).status_code == 400
+    r = await _ketemu(klien, h, ret, roll)
+    assert r.status_code == 200, r.text
+    d = await db.sales_returns.find_one({"id": ret})
+    lok = d["roll_locations"].get(roll)
+    assert (lok["stage"], lok["holder"]["name"]) == ("with_holder", "JNE") if dibawa else lok is None, lok
+    assert "saga_lock" not in d and await _hapus_buku(db) == buku0
+    assert (await _ketemu(klien, h, ret, roll)).status_code == 409      # sekali saja
+    # hilang sekali lagi berjurnal sendiri, lalu ketemu lagi dan diterima
+    assert (await tandai_hilang(klien, h, ret, roll)).status_code == 200 and await _hapus_buku(db) > buku0
+    assert await vdi().inv_rqc_02(db) == []
+    assert (await _ketemu(klien, h, ret, roll)).status_code == 200 and await _hapus_buku(db) == buku0
+    await pindai(klien, h, ret, "received", no, dunia["gdj"])
+    [x] = [x for x in await roll_retur(ret) if x["return_intake"]["source_roll_id"] == roll]
+    assert x["return_intake"]["state"] == "valued" and x["status"] == "quarantine", x
+    assert await vdi().inv_rqc_02(db) == [] and await vdi().inv_rqc_01(db) == []
+
+
+async def test_6_hilang_uang_diproses_ulang(klien, kepala_admin, h_sales, db, dunia):  # noqa: F811
+    """Sesudah dibalik dan diproses lagi rollnya tetap hilang: bisa dibatalkan (tanpa jurnal) atau ditandai hilang lagi."""
+    h, buku0 = kepala_admin, await _hapus_buku(db)
+    so, ret = await _retur_hilang(klien, h, h_sales, db, dunia)
+    roll = so["roll"][0]
+    assert (await balik(klien, h, ret)).status_code == 200
+    await _uang(klien, h, dunia, ret, {r: "store_credit" for r in so["roll"]})
+    r = await klien.get(f"/api/sales-returns/{ret}/qc2/fates", headers=h)
+    assert {x["roll_id"]: x["transit"] for x in r.json()["items"]} == {r: "open" for r in so["roll"]}
+    assert (await tandai_hilang(klien, h, ret, roll)).status_code == 200
+    assert (await balik(klien, h, ret)).status_code == 200 and await _hapus_buku(db) == buku0
+    assert (await _ketemu(klien, h, ret, roll)).status_code == 200
+    d = await db.sales_returns.find_one({"id": ret})
+    assert d["roll_locations"][roll]["stage"] == "with_holder" and d["status"] == "approved"
+    assert await vdi().inv_rqc_02(db) == [] and await vdi().inv_rqc_01(db) == []
+
+
+async def test_6_ditolak(klien, kepala_admin, h_sales, db, dunia):  # noqa: F811
+    """Jurnal penghapusan yang belum terbit, roll yang tidak hilang, dan retur yang sudah berakhir: ditolak tanpa tulisan."""
+    h = kepala_admin
+    so, ret = await _retur_hilang(klien, h, h_sales, db, dunia)
+    assert "tidak tercatat hilang" in (await _ketemu(klien, h, ret, so["roll"][1])).text
+    await db.return_transit_values.update_one({"return_id": ret, "status": "lost"}, {"$set": {"loss_gl_status": "failed"}})
+    r = await _ketemu(klien, h, ret, so["roll"][0])
+    assert r.status_code == 409 and "Posting Gagal" in r.text, r.text
+    await db.return_transit_values.update_one({"return_id": ret, "status": "lost"}, {"$set": {"loss_gl_status": "posted"}})
+    await db.sales_returns.update_one({"id": ret}, {"$set": {"status": "rejected"}})
+    r = await _ketemu(klien, h, ret, so["roll"][0])
+    assert r.status_code == 409 and "retur baru" in r.text, r.text
+
+
+async def test_6_mati_di_tiap_tulisan(klien, kepala_admin, h_sales, db, dunia, mesin):  # noqa: F811
+    async def siapkan():
+        so, ret = await _retur_hilang(klien, kepala_admin, h_sales, db, dunia)
+        return {"id": ret, "so": so["id"], "roll": so["roll"]}
+
+    async def lihat(db_, rid):
+        d = await db_.sales_returns.find_one({"id": rid})
+        t = [x async for x in db_.return_transit_values.find({"return_id": rid})]
+        ids = [x["id"] for x in t]
+        return {"lokasi": [(v or {}).get("stage") for v in d["roll_locations"].values()], "tahap": d["goods_stage"], "kunci": "saga_lock" in d,
+                "transit": sorted(x["status"] for x in t), "pindai": [e["stage"] for e in d["journey_events"]],
+                "jurnal": sorted([j["source_type"] async for j in db_.journal_entries.find({"source_id": {"$in": ids}})])}
+    await tiap_titik(db, mesin, siapkan, lambda c: _ketemu(klien, kepala_admin, c["id"], c["roll"][0]), disapu, lihat=lihat)

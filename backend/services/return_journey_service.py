@@ -23,19 +23,20 @@ STAGE_LABEL = {"received": "Diterima di gudang", "dispatched": "Dikirim · dalam
                # RQC-T3 — tahap khusus retur qc2 (spec §5.3): pemegang barang & pengembalian ke pelanggan
                "picked_up": "Diambil dari pelanggan", "handover": "Pindah pemegang",
                "returned": "Dikembalikan ke pelanggan",
-               "lost": "Hilang di perjalanan"}   # RQC-T5
+               "lost": "Hilang di perjalanan",   # RQC-T5
+               "found": "Ketemu lagi"}   # P2-C
 DOC_PREFIX = {"received": "TRM", "dispatched": "SJ", "arrived": "TBA", "picked_up": "AMB", "handover": "SRH",
-              "returned": "KMB", "lost": "HLG"}
+              "returned": "KMB", "lost": "HLG", "found": "KTM"}
 OPEN_STATES = {"pending_approval", "approved", "inspecting", "inspected"}
 # PREP-C (K-GDG-04) — area QC barang retur = gedung ber-peran `inspection` (tempat inspeksi; kini Gedung Retur RCM)
 # atau `return` lama. Dulu {"return", "qc"}: "qc" bukan peran gedung yang sah sehingga tidak pernah cocok.
 QC_ROLES = QC_AREA_ROLES
 # RQC-T3 — tahap pindai yang hanya sah untuk retur qc2; dua yang pertama wajib menyebut pemegang.
-QC2_STAGES = ("picked_up", "handover", "returned", "lost")
+QC2_STAGES = ("picked_up", "handover", "returned", "lost", "found")
 HOLDER_STAGES = ("picked_up", "handover")
 #: RQC-T5 — tahap yang hanya ditulis langkah lain (bukan pindai bebas): `lost` lewat "Tandai hilang" (jurnal penghapusan
-#: nilai dalam perjalanan, izin `sales_return.post`).
-INTERNAL_STAGES = ("lost",)
+#: nilai dalam perjalanan, izin `sales_return.post`) dan `found` lewat "Batalkan hilang" (P2-C, jurnalnya dibalik).
+INTERNAL_STAGES = ("lost", "found")
 #: tahap yang masih sah untuk barang yang harus dikembalikan (retur qc2 ditolak/dibatalkan, roll tertolak): roll dalam
 #: kiriman dicatat tiba dulu, lalu dikembalikan ke pelanggan (`returned` hanya dari pemegang / gudang).
 RETURN_PATH_STAGES = ("arrived", "returned")
@@ -106,6 +107,17 @@ def _transition_qc2(stage: str, where: Optional[str], no: str, toko: str, may_re
             raise BarangTidakDiTempat(no, "pemegang barang atau gudang KN")
     if stage == "lost" and where not in (None, "with_holder"):   # RQC-T5 — hilang sebelum tiba di gudang KN
         raise BarangTidakDiTempat(no, f"{toko or 'pelanggan'} atau pemegang barang")
+    if stage == "found" and where != "lost":
+        raise ValueError(f"Roll {no} tidak tercatat hilang.")
+
+
+def _sebelum_hilang(ret: Dict[str, Any], rid: str, doc_no: str, now: str) -> Optional[Dict[str, Any]]:
+    """P2-C — lokasi roll sebelum ditandai hilang: pemegang terakhirnya, atau None (masih di pelanggan)."""
+    for e in reversed(ret.get("journey_events") or []):
+        if rid in (e.get("roll_ids") or []) and e.get("stage") not in ("lost", "found"):
+            return {"stage": "with_holder", "holder": e["holder"], "doc_no": doc_no, "at": now,
+                    **({"doc_ref": e["doc_ref"]} if e.get("doc_ref") else {})} if e.get("holder") else None
+    return None
 
 
 def _transition(stage: str, cur: Optional[Dict[str, Any]], wid: str, to_wid: str, no: str,
@@ -157,7 +169,7 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
     lama = pulang_lama(ret)   # G4-B — alur lama yang ditolak selagi barangnya di truk
     if stage in QC2_STAGES and not qc2 and not (lama and stage == "returned"):
         raise ValueError(f"Tahap '{STAGE_LABEL[stage]}' hanya untuk retur pemeriksaan dua tahap.")
-    if not (ret.get("status") in OPEN_STATES or lama or (qc2 and qflow.goods_open(ret))):
+    if not (ret.get("status") in OPEN_STATES or lama or (qc2 and (stage == "found" or qflow.goods_open(ret)))):
         raise ValueError("Scan perjalanan hanya untuk retur yang sudah diajukan dan belum diselesaikan. "
                          "Sesudah penyelesaian, pindahkan roll lewat Transfer Gudang.")
     ended = lama or (qc2 and ret.get("status") in qflow.END_STATUSES)
@@ -220,6 +232,8 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
                          "to_warehouse_name": to.get("name", ""), "doc_no": doc_no, "at": now}
         elif who:   # RQC-T3 — dipegang orang (sales / armada / ekspedisi), tanpa gudang
             locs[rid] = {"stage": "with_holder", "holder": who, "doc_no": doc_no, "at": now}
+        elif stage == "found":
+            locs[rid] = _sebelum_hilang(ret, rid, doc_no, now)
         elif stage in ("returned", "lost"):   # RQC-T5 — `lost`: hilang di perjalanan (sesudah nota kredit)
             locs[rid] = {"stage": "returned_to_customer" if stage == "returned" else "lost",
                          "from_stage": (locs.get(rid) or {}).get("stage"), "doc_no": doc_no, "at": now}
@@ -228,6 +242,7 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
                          "is_qc_area": bool(QC_ROLES & set(wh.get("roles") or [])), "doc_no": doc_no, "at": now}
         if doc_ref:
             locs[rid]["doc_ref"] = doc_ref
+    locs = {k: v for k, v in locs.items() if v}
     upd: Dict[str, Any] = {"roll_locations": locs, "updated_at": now if sekarang is None else now_iso()}
     if stage in ("received", "arrived") and not ret.get("goods_arrived_at") and not lama:
         upd["goods_arrived_at"] = now

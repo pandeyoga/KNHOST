@@ -211,6 +211,24 @@ test("Qc2FatePanel: Terapkan nasib hanya dengan treat_cutloss (konfirmasi menyeb
   expect(teks(q("qc2-fate-panel-note"))).toBe("Roll RL-2 ditandai hilang.");
 });
 
+test("P2-C: roll hilang yang ketemu bisa dibatalkan; yang nilainya terbuka lagi bisa ditandai hilang lagi", async () => {
+  const [, , , hilang] = FATES.items;
+  mockGet.mockResolvedValue({ data: { items: [{ ...hilang, transit: "lost" }, { ...hilang, roll_id: "R5", roll_no: "RL-5", transit: "open" }] } });
+  mockPost.mockResolvedValue({ data: {} });
+  await mount(<Qc2FatePanel ret={RET} currentUser={{ permissions: { sales_return: ["view"] } }} />);
+  expect(q("qc2-fate-found-RL-4")).toBeNull();
+  document.body.innerHTML = "";
+  await mount(<Qc2FatePanel ret={RET} currentUser={{ permissions: { sales_return: ["view", "post"] } }} />);
+  expect(q("qc2-fate-lost-RL-4")).toBeNull();
+  expect(q("qc2-fate-lost-RL-5")).not.toBeNull();
+  mockAskReason.mockResolvedValue("Ketemu di ekspedisi");
+  await klik(q("qc2-fate-found-RL-4"));
+  expect(mockPost.mock.calls[0][0]).toBe("/api/sales-returns/sr1/qc2/rolls/R4/found");
+  expect(mockPost.mock.calls[0][1]).toEqual({ reason: "Ketemu di ekspedisi" });
+  await tunggu();
+  expect(teks(q("qc2-fate-panel-note"))).toBe("Roll RL-4 tidak lagi hilang. Pindai terima di gudang.");
+});
+
 test("Qc2FatePanel: retur lama tidak menggambar apa pun", async () => {
   await mount(<Qc2FatePanel ret={{ id: "sr9", status: "approved" }} currentUser={FIN} />);
   expect(q("qc2-fate-panel")).toBeNull();

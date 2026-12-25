@@ -149,6 +149,7 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "transfer_ownership": "services.return_service:lanjutkan_pindah_pt",   # G7-T2
     "sales_return_qc2_fate": "services.return_qc2_nasib:lanjutkan",   # G7-T2
     "sales_return_qc2_lost": "services.return_qc2_transit:lanjutkan_hilang",   # G7-T2
+    "sales_return_qc2_found": "services.return_qc2_transit:lanjutkan_ketemu",   # P2-C
     "return_back_shipment": "services.return_roll_settlement_service:lanjutkan_kirim_balik",   # G7-T2
     "store_credit_return_reverse": "services.store_credit_service:lepas_terbitan",
     "repair_receive": "services.repair_order_service:lanjutkan",   # G7-T3 bagian kedua

@@ -8,6 +8,7 @@ Buku pembantu akun Persediaan Retur Dalam Perjalanan = `return_transit_values` (
 
     open ─roll masuk karantina retur─▶ landed   (`return_qc2_stock.land_transit`: Dr persediaan / Cr transit)
     open ─Tandai hilang─▶ lost                  (`mark_lost`: Dr beban penghapusan / Cr transit)
+    lost ─Batalkan hilang─▶ open                (`batal_hilang`: jurnal penghapusannya dibalik)
     open | landed | lost ─pembalikan penyelesaian─▶ reversed   (`reverse_settlement_stock`: jurnalnya dibalik)
 
 * `land_after_receive` — kait pindai TERIMA retur qc2 (`return_journey_service.scan`, dicek dua arah bersama langkah stok
@@ -19,6 +20,9 @@ Buku pembantu akun Persediaan Retur Dalam Perjalanan = `return_transit_values` (
   atau kalah melawan pindai terima) → CAS baris `open → lost` → jurnal lewat `post_durable(field="loss_gl_status")` (gagal →
   panel, ulang `post_loss`) → `refresh_goods_stage` → klaim dilepas. Ulang sesudah henti di tengah meneruskan (lokasi
   yang sudah `lost` tidak dipindai lagi).
+* `batal_hilang` — "Batalkan hilang" (P2-C, izin yang sama): roll yang ternyata ketemu. Jurnal penghapusannya dibalik, barisnya
+  `lost → open` lagi, dan lokasinya kembali seperti sebelum hilang, lalu dipindai terima seperti biasa. Lokasi ditulis
+  terakhir: selama itu pindai terima masih ditolak. Hilang lagi sesudahnya berjurnal sendiri (`loss_source_id`).
 * `reverse_settlement_stock` — cabang qc2 `return_roll_settlement_service.reverse_all`, per penyelesaian, sesudah uang
   dibalik dan TIDAK PERNAH melempar karena balapan: status baris diklaim `reversed` dengan CAS pada status yang BERLAKU
   (dibaca ulang tiap percobaan — pendaratan bersamaan `open → landed` tidak menggagalkan pembalikan), lalu jurnal
@@ -53,6 +57,10 @@ SOURCE_LOSS = "return_transit_loss"
 ALASAN_MIN = 5
 PESAN_HILANG_BELUM_BISA = ("Roll {roll} belum punya nilai dalam perjalanan — proses uang pelanggan dulu, atau roll sudah "
                            "tiba.")
+PESAN_ALASAN_KETEMU = "Tulis alasan roll batal ditandai hilang (minimal 5 huruf)."
+PESAN_TIDAK_HILANG = "Roll {roll} tidak tercatat hilang."
+PESAN_BERAKHIR = "Retur {nomor} sudah ditolak atau dibatalkan. Ajukan retur baru untuk roll yang ketemu."
+PESAN_JURNAL_HILANG = ("Jurnal penghapusan roll {roll} belum terbit. Tuntaskan dulu di Posting Gagal, lalu batalkan hilangnya.")
 PESAN_ALASAN_HILANG = "Tulis alasan roll ditandai hilang (minimal 5 huruf)."
 PESAN_SUDAH_NASIB = "Penyelesaian tidak bisa dibalik otomatis: roll {roll} sudah diberi nasib QC. Koreksi lewat jurnal."
 JENIS_PENDARATAN = "nilai barang retur yang tiba"
@@ -174,6 +182,10 @@ async def _transit_hilang(ret: Dict[str, Any], roll_code: str) -> Tuple[Dict[str
     return tr, stage or ""
 
 
+def _sumber_hilang(tr: Dict[str, Any]) -> str:
+    return tr.get("loss_source_id") or tr["id"]
+
+
 async def post_loss(transit: Dict[str, Any], *, raise_on_fail: bool = False) -> Dict[str, Any]:
     """Jurnal penghapusan nilai dalam perjalanan roll yang ditandai hilang (Dr `persediaan.penghapusan` / Cr
     `retur.persediaan_perjalanan`) lewat `post_durable(field="loss_gl_status")`; idempoten per id transit. Hanya baris
@@ -184,7 +196,7 @@ async def post_loss(transit: Dict[str, Any], *, raise_on_fail: bool = False) -> 
         raise ValueError(f"Nilai dalam perjalanan roll {cur.get('roll_no') or transit.get('roll_no', '')} tidak "
                          "berstatus hilang — tidak dijurnal.")
     return await gl.post_durable(COLL, cur["id"], lambda: gl.post_return_transit_loss(transit=cur),
-                                 source_type=SOURCE_LOSS, source_id=cur["id"], field="loss_gl_status",
+                                 source_type=SOURCE_LOSS, source_id=_sumber_hilang(cur), field="loss_gl_status",
                                  raise_on_fail=raise_on_fail)
 
 
@@ -249,6 +261,76 @@ async def mark_lost(return_id: str, roll_id: str, reason: str, actor: Dict[str, 
             "loss_gl_status": row.get("loss_gl_status", "")}
 
 
+# ─── Batalkan hilang (P2-C) ─────────────────────────────────────────────────────────────────────────────────────────
+async def _periksa_ketemu(ret: Dict[str, Any], roll_code: str) -> Tuple[str, Optional[Dict[str, Any]]]:
+    """(roll, baris transit `lost`-nya atau None); selain itu 409. Baris None = uangnya sudah dibalik atau diproses ulang:
+    tidak ada yang dihapusbukukan, tinggal lokasinya."""
+    r = await db.inventory_rolls.find_one({"$or": [{"id": roll_code}, {"roll_no": roll_code}]}, {"_id": 0, "id": 1, "roll_no": 1}) or {}
+    rid, no = r.get("id") or roll_code, r.get("roll_no") or roll_code
+    if ret.get("status") in qflow.END_STATUSES:
+        raise galat(409, "RETUR_BERAKHIR", PESAN_BERAKHIR.format(nomor=ret.get("number", "")))
+    if ((ret.get("roll_locations") or {}).get(rid) or {}).get("stage") != "lost":
+        raise galat(409, "TIDAK_HILANG", PESAN_TIDAK_HILANG.format(roll=no))
+    tr = await db[COLL].find_one({"return_id": ret["id"], "roll_id": rid, "status": "lost"}, {"_id": 0})
+    if tr and tr.get("loss_gl_status") not in ("posted", "not_required"):
+        raise galat(409, "JURNAL_BELUM_TERBIT", PESAN_JURNAL_HILANG.format(roll=no))
+    return rid, tr
+
+
+async def _ketemu(ret: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
+    """Isi `batal_hilang`; diulang dari awal bila servernya mati di tengah."""
+    from services import gl_service as gl
+    from services import return_journey_service as journey
+    who, rid = n["pelaku"].get("name") or n["pelaku"].get("email") or "", n["roll_id"]
+    tr = await db[COLL].find_one({"return_id": ret["id"], "roll_id": rid, "status": "lost"}, {"_id": 0})
+    if tr:
+        sumber, at = _sumber_hilang(tr), now_iso()
+        await gl.post_durable(
+            COLL, tr["id"], lambda: gl.reverse_document(SOURCE_LOSS, sumber, reason=f"Roll ketemu: {n['alasan']}", actor_name=who),
+            source_type=f"{SOURCE_LOSS}_reversal", source_id=sumber, field="found_gl_status", raise_on_fail=True)
+        await db[COLL].update_one({"id": tr["id"], "status": "lost"}, {"$set": {
+            "status": "open", "loss_source_id": f"{tr['id']}:h{int(tr.get('loss_seq') or 0) + 1}", "loss_seq": int(tr.get("loss_seq") or 0) + 1,
+            "loss_gl_status": "", "loss_journal_entry_id": "", "found_at": at, "found_by": who, "found_reason": n["alasan"][:500],
+            "updated_at": at}})
+    cur = await db.sales_returns.find_one({"id": ret["id"]}, {"_id": 0, "roll_locations": 1}) or {}
+    if ((cur.get("roll_locations") or {}).get(rid) or {}).get("stage") == "lost":
+        await journey.scan(ret["id"], "found", [rid], "", who, note=n["alasan"], internal=True)
+    return {"roll_id": rid, "roll_no": await _roll_no(rid), "goods_stage": await qflow.refresh_goods_stage(ret["id"])}
+
+
+async def lanjutkan_ketemu(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Any:
+    from services import niat as _niat
+    return await _niat.teruskan("sales_returns", doc, "sales_return_qc2_found", _ketemu)
+
+
+async def batal_hilang(return_id: str, roll_id: str, reason: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Roll yang ditandai hilang ternyata ada (lihat docstring modul). Izin `sales_return.post` diperiksa router."""
+    from services import atomic_claim as saga
+    from services import niat as _niat
+    from services.book_date import periksa_periode_dokumen_409
+    ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
+    if not ret:
+        raise HTTPException(status_code=404, detail="Retur tidak ditemukan")
+    qflow.wajib_qc2(ret)
+    alasan = str(reason or "").strip()
+    if len(alasan) < ALASAN_MIN:
+        raise galat(400, "ALASAN_WAJIB", PESAN_ALASAN_KETEMU)
+    rid, tr = await _periksa_ketemu(ret, roll_id)
+    if tr:
+        await periksa_periode_dokumen_409(ret.get("entity_id") or "", None, jenis=JENIS_HILANG)
+
+    async def kerja(doc: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            await _periksa_ketemu(doc, rid)   # dibaca ulang di bawah kunci
+        except HTTPException as exc:
+            raise _niat.belum_berubah(exc)
+        return await _ketemu(doc, n)
+    lk = await saga.claim("sales_returns", return_id, "sales_return_qc2_found", precondition={"status": ret["status"]},
+                          actor=actor.get("name") or actor.get("email") or "", niat={
+                              "roll_id": rid, "alasan": alasan, "pelaku": {k: actor.get(k) for k in ("id", "name", "email", "role")}})
+    return await _niat.jalankan("sales_returns", lk, kerja)
+
+
 # ─── Pembalikan penyelesaian qc2 ────────────────────────────────────────────────────────────────────────────────────
 async def assert_reversible(ret: Dict[str, Any]) -> None:
     """PERIKSA pembalikan qc2 (tanpa tulisan, sebelum klaim): roll yang sudah diberi nasib QC → 409
@@ -277,8 +359,8 @@ async def balik_jurnal(tr: Dict[str, Any], actor: str, why: str, *, raise_on_fai
             raise_on_fail=raise_on_fail)
     elif dari == "lost":
         await gl.post_durable(
-            COLL, tid, lambda: gl.reverse_document("return_transit_loss", tid, reason=why, actor_name=actor),
-            source_type="return_transit_loss_reversal", source_id=tid, field="reversal_gl_status",
+            COLL, tid, lambda: gl.reverse_document("return_transit_loss", _sumber_hilang(tr), reason=why, actor_name=actor),
+            source_type="return_transit_loss_reversal", source_id=_sumber_hilang(tr), field="reversal_gl_status",
             raise_on_fail=raise_on_fail)
 
 

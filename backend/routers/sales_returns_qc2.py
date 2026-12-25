@@ -13,6 +13,7 @@
     POST /api/sales-returns/{id}/qc2/receipt-log         {channel: cetak|wa}
     RQC-T5 (spec §5.4, §5.5(5), P8) — `sales_return.post` + pagar PT dokumen. Logika di `services/return_qc2_transit.py`.
     POST /api/sales-returns/{id}/qc2/rolls/{roll_id}/lost  {reason} → nilai dalam perjalanan roll itu dihapus ke beban
+    POST /api/sales-returns/{id}/qc2/rolls/{roll_id}/found {reason} → roll hilang ternyata ada: penghapusannya dibalik
     RQC-T8 (spec §5.4, §5.5(7)) — pagar PT dokumen; nilai uang hanya untuk `costing.view`. Logika di
     `services/return_qc2_nasib.py` (tulis) dan `services/return_qc2_nasib_baca.py` (baca).
     GET  /api/sales-returns/{id}/qc2/fates                 sales_return.view / treat_cutloss / inspection / qc .view
@@ -201,6 +202,21 @@ async def qc2_mark_lost(return_id: str, roll_id: str, payload: LostIn, request: 
     await audit(user.get("name", ""), "sales_return_qc2_lost", "sales_return", return_id,
                 {"roll_id": res["transit"]["roll_id"], "roll_no": res["transit"]["roll_no"],
                  "reason": payload.reason.strip(), "loss_gl_status": res["loss_gl_status"]})
+    return res
+
+
+@router.post("/sales-returns/{return_id}/qc2/rolls/{roll_id}/found")
+async def qc2_found(return_id: str, roll_id: str, payload: LostIn, request: Request) -> Dict[str, Any]:
+    """P2-C — "Batalkan hilang": roll yang ditandai hilang ternyata ada. Penghapusan nilainya dibalik, lalu bisa dipindai terima."""
+    from services import return_qc2_transit as transit
+    user = await require_permission(request, "sales_return", "post")
+    ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
+    if not ret:
+        raise HTTPException(status_code=404, detail="Retur tidak ditemukan")
+    await owner_scope.pagari(ret, "sales_returns", await entity_ctx(request))
+    res = await transit.batal_hilang(return_id, roll_id, payload.reason, user)
+    await audit(user.get("name", ""), "sales_return_qc2_found", "sales_return", return_id,
+                {"roll_id": res["roll_id"], "roll_no": res["roll_no"], "reason": payload.reason.strip()})
     return res
 
 
