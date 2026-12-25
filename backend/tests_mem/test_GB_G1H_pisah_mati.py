@@ -10,7 +10,7 @@ from pembantu_rqc import larik_bertapis
 from test_GB_G1H_ganti_ke_beli import _od, d  # noqa: F401
 from test_GB_G1H_pr_kedua import HIDUP, _campur, _tombol
 from test_GB_G1H_satu_jumlah import _beli
-from test_GB_G7T_titik_mati import _tuakan, mesin  # noqa: F401
+from test_GB_G7T_titik_mati import _tuakan, bangunkan, mesin, sampai_titik  # noqa: F401
 
 pytestmark = pytest.mark.anyio
 
@@ -73,9 +73,15 @@ async def test_mati_di_tengah_memisahkan(klien, kepala_admin, db, d, mesin, aksi
     rusak = []
     for k in range(1, banyak + 1):
         c = await siapkan()
-        await kirim(c[0], k)
+        beku = await sampai_titik(mesin, kirim(c[0], k))
         await _tuakan(db)
         await niat.sapu()
+        if beku:   # prosesnya bangun sesudah diteruskan: yang sudah tuntas tidak berubah lagi
+            sesudah = await lihat(*c)
+            bangun = await bangunkan(mesin, beku)
+            if sesudah == utuh and await lihat(*c) != utuh:
+                rusak.append((k, sesudah, f"bangun={bangun}"[:200], await lihat(*c)))
+                continue
         v, lain, *_ = await lihat(*c)
         aman = lain == belum[1] and v[0] <= 100 and v[2] <= 100
         st, teks = await kirim(c[0])   # orangnya menekan lagi
