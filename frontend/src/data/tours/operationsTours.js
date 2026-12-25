@@ -5,15 +5,15 @@
 
 export const processInbound = {
   id: "process-inbound",
-  name: "Process Inbound Receipt",
+  name: "Menerima barang masuk",
   description: "Cara menerima barang masuk dari supplier",
   roles: ["admin", "warehouse"],
   steps: [
     {
       before: "nav-operations-button",
       target: "nav-operations-button",
-      title: "Buka WMS",
-      content: "Buka modul WMS dari sidebar untuk masuk ke warehouse operations.",
+      title: "Buka Operasi Gudang",
+      content: "Semua pekerjaan gudang ada di menu ini.",
       placement: "right",
     },
     {
@@ -26,13 +26,13 @@ export const processInbound = {
     {
       target: "[data-testid^='inbound-task-']",
       title: "Pilih Tugas PO",
-      content: "Klik PO/task yang barangnya sudah datang dan siap diterima. Panel scan akan muncul di kanan.",
+      content: "Klik PO yang barangnya sudah datang. Jendela penerimaannya terbuka.",
       placement: "right",
       optional: true,
     },
     {
-      title: "Scan & Kirim Penerimaan",
-      content: "Pada panel scan: input qty diterima, batch/lot/roll (opsional), lalu klik Submit. Anda juga bisa pakai kamera untuk scan barcode.",
+      title: "Pindai dan simpan",
+      content: "Isi jumlah yang diterima beserta lot dan rollnya, lalu simpan. Kamera bisa dipakai untuk memindai barcode.",
       placement: "center",
     },
   ],
@@ -40,34 +40,34 @@ export const processInbound = {
 
 export const processOutbound = {
   id: "process-outbound",
-  name: "Process Outbound Fulfillment",
+  name: "Mengambil dan mengirim barang",
   description: "Cara memenuhi pesanan penjualan dari gudang",
   roles: ["admin", "warehouse"],
   steps: [
     {
       before: "nav-operations-button",
       target: "nav-operations-button",
-      title: "Buka WMS",
-      content: "Masuk ke modul WMS dari sidebar.",
+      title: "Buka Operasi Gudang",
+      content: "Semua pekerjaan gudang ada di menu ini.",
       placement: "right",
     },
     {
       before: "hub-tab-wms-outbound",
       target: "hub-tab-wms-outbound",
       title: "Tab Barang Keluar",
-      content: "Pilih tab Outbound untuk melihat semua task picking dari sales order yang sudah di-confirm.",
+      content: "Semua pesanan yang sudah disetujui dan perlu diambil dari rak ada di sini.",
       placement: "bottom",
     },
     {
       target: "[data-testid^='outbound-task-']",
       title: "Pilih Tugas Barang Keluar",
-      content: "Klik salah satu task untuk membuka panel pick & dispatch.",
+      content: "Klik salah satu tugas untuk membuka rinciannya.",
       placement: "right",
       optional: true,
     },
     {
       title: "Ambil & Kirim",
-      content: "Pada panel pick: input qty yang dipick + detail batch/lot, lalu klik 'Submit Pick'. Jika qty sudah penuh, tombol 'Dispatch' akan aktif untuk mengirim order.",
+      content: "Isi jumlah yang diambil dan rollnya, lalu simpan. Bila jumlahnya sudah penuh, tombol Kirim bisa ditekan.",
       placement: "center",
     },
   ],
@@ -75,40 +75,40 @@ export const processOutbound = {
 
 export const inventoryManagement = {
   id: "inventory-management",
-  name: "Manage Inventory Stock",
+  name: "Mengecek stok",
   description: "Cara cek dan kelola stok persediaan",
   roles: ["admin", "warehouse", "manager"],
   steps: [
     {
       before: "nav-operations-button",
       target: "nav-operations-button",
-      title: "Buka WMS",
-      content: "Mulai dari modul WMS di sidebar.",
+      title: "Buka Operasi Gudang",
+      content: "Mulai dari menu ini.",
       placement: "right",
     },
     {
       before: "wms-tab-stok",
       target: "wms-tab-stok",
       title: "Tab Stok",
-      content: "Pilih tab Stok untuk melihat inventory balance semua produk di setiap warehouse.",
+      content: "Stok semua barang di setiap gudang ada di tab ini.",
       placement: "bottom",
     },
     {
       target: "inventory-stock-view",
       title: "Ringkasan Stok",
-      content: "Halaman ini menampilkan ringkasan: Total On Hand, Available, Reserved, dan jumlah stok rendah. Data real-time per warehouse.",
+      content: "Ringkasan stok fisik, yang bisa dijual, yang sudah dipesan, dan stok yang menipis.",
       placement: "top",
     },
     {
       target: "inventory-search-input",
       title: "Cari Produk",
-      content: "Gunakan search untuk filter cepat berdasarkan SKU, nama produk, atau nama gudang.",
+      content: "Cari berdasarkan SKU, nama barang, atau nama gudang.",
       placement: "bottom",
     },
     {
       target: "inventory-warehouse-filters",
-      title: "Filter per Gudang",
-      content: "Klik pill gudang untuk filter stock pada warehouse tertentu saja. 'Semua Gudang' menampilkan total agregat.",
+      title: "Saring per gudang",
+      content: "Pilih satu gudang, atau Semua gudang untuk melihat jumlah keseluruhan.",
       placement: "bottom",
     },
   ],

@@ -22,7 +22,7 @@ import StatusBadge from "../../../components/StatusBadge";
 import { formatDate, formatDateTime, formatQty } from "../../../utils/formatters";
 import DocNumber, { docEntityId } from "../../../components/DocNumber";   // FIX-8 (UI-58) — nomor dokumen satu skema tampilan
 import PageTabs from "../../../components/PageTabs";
-import { warehouseOptions } from "../OpsListParts";
+import { warehouseOptions } from "../warehouseOptions";
 import ExportMenu from "../../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import ListLimitNote, { metaFromHeaders } from "../ListLimitNote";   // FIX-5 (LST-01)
 

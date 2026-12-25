@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import axios, { API } from "../../services/apiClient";
 import { PageHeader } from "../../components/ListPageParts";
 import StatusBadge from "../../components/StatusBadge";
-import EmptyState, { isForbidden } from "../../components/EmptyState";
 import { formatDateTime } from "../../utils/formatters";
 import { LEGACY_TONE } from "../../utils/statusVocab";
 
@@ -35,30 +34,6 @@ export function Pill({ color = "gray", children, testId, status, icon }) {
 // Peta result read → warna pill.
 export function resultColor(r) {
   return r === "green" ? "green" : r === "red" ? "red" : "info";
-}
-
-export function Stat({ icon: Icon, label, value, sub, color = "#0058CC", loading, testId }) {
-  return (
-    <div data-testid={testId} className="rounded-xl border border-kn-divider bg-white p-4 flex flex-col gap-1.5">
-      <div className="flex items-center gap-2">
-        <div className="rounded-lg p-1.5" style={{ background: `${color}18` }}><Icon size={15} style={{ color }} /></div>
-        <span className="text-fs-12 font-semibold text-kn-text-2">{label}</span>
-      </div>
-      {loading ? <div className="h-6 bg-kn-neutral-soft rounded animate-pulse" />
-        : <p className="text-fs-20 font-bold text-kn-text tabular-nums leading-tight">{value}</p>}
-      {sub && <p className="text-fs-12 text-kn-text-2">{sub}</p>}
-    </div>
-  );
-}
-
-// FIX-8 (B4 §3.10 · B1b UI-49/UI-50) — keadaan kosong RFID = `EmptyState` baku. `loading` → "Memuat …" (bukan
-// "Belum ada …" selama data belum datang); `error` (403 → "tanpa akses", lainnya → galat + Coba lagi).
-export function EmptyBox({ icon, text, loading = false, error = null, onRetry, what = "data", testId }) {
-  const kind = error ? undefined : loading ? "loading" : "empty";
-  if (error) {
-    return <EmptyState kind={isForbidden(error) ? "forbidden" : "error"} error={error} onRetry={onRetry} what={what} testId={testId} />;
-  }
-  return <EmptyState kind={kind} icon={icon} title={kind === "empty" ? text : undefined} what={what} testId={testId} />;
 }
 
 // Fase 4 · R3 (L-02) — kartu seksi & kepala halaman RFID memakai kelas baku (`.section-card` + `.section-head`, dan

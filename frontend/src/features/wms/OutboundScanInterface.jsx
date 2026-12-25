@@ -26,7 +26,7 @@ import DocNumber, { docEntityId } from "../../components/DocNumber";   // FIX-8 
 import StatusBadge from "../../components/StatusBadge";   // FIX-8 — lencana baku
 import ListToolbar from "../../components/ListToolbar";
 import SearchInput from "../../components/SearchInput";
-import { warehouseOptions } from "./OpsListParts";
+import { warehouseOptions } from "./warehouseOptions";
 import SavedViewsMenu from "../../components/SavedViewsMenu";   // FIX-8 (K-B4-12) — tampilan tersimpan
 import usePagedRows from "../../hooks/usePagedRows";
 import useSavedViews from "../../hooks/useSavedViews";

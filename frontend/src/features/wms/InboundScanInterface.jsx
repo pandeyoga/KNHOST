@@ -31,7 +31,7 @@ import ListToolbar from "../../components/ListToolbar";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import SearchInput from "../../components/SearchInput";
 import usePagedRows from "../../hooks/usePagedRows";
-import { warehouseOptions } from "./OpsListParts";
+import { warehouseOptions } from "./warehouseOptions";
 import { useBarangDikenal } from "../../hooks/useKatalog";
 
 const EMPTY_SCAN = { doc_uom: "", doc_qty: "", batch: "", lot: "", dye_lot: "",
