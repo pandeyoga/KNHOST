@@ -123,7 +123,7 @@ async def roll_siap(order_id: str, warehouse_id: Optional[str] = None, rencana_i
         "product_id": 1, "warehouse_id": 1, "rencana_id": 1}).to_list(None)
     q: Dict[str, Any] = {"reserved_ref.type": "sales_order", "reserved_ref.id": order_id,
                          "status": {"$in": EXPECTED_STATUSES}, "length_remaining": {"$gt": 0}, **di_gudang}
-    milik: Dict[str, str] = {}
+    milik: Dict[str, Tuple[str, str]] = {}      # {id roll: (kiriman, tugas)}
     kapan: Dict[str, str] = {}
     if tasks:
         atau: List[Dict[str, Any]] = []
@@ -134,7 +134,7 @@ async def roll_siap(order_id: str, warehouse_id: Optional[str] = None, rencana_i
                 continue
             ids, w, tanpa = ringkas_siap([t])
             kapan.update(w)
-            milik.update(dict.fromkeys(ids, kiriman))
+            milik.update(dict.fromkeys(ids, (kiriman, t["id"])))
             for x in tanpa:
                 atau.append({"id": {"$nin": sorted(dipindai)}, **({"product_id": x["product_id"]} if x.get("product_id") else {}),
                              **({"warehouse_id": x["warehouse_id"]} if x.get("warehouse_id") else {})})
@@ -144,7 +144,7 @@ async def roll_siap(order_id: str, warehouse_id: Optional[str] = None, rencana_i
     rolls = await db.inventory_rolls.find(q, {
         "_id": 0, "id": 1, "roll_no": 1, "rfid_tag_id": 1, "product_id": 1, "status": 1,
         "length_remaining": 1, "warehouse_id": 1}).sort("roll_no", 1).to_list(None)
-    return [{**r, "rencana_id": milik.get(r["id"], rid), "diambil": kapan.get(r["id"], ""), "pasti": r["id"] in milik} for r in rolls]
+    return [{**r, "rencana_id": milik.get(r["id"], (rid, ""))[0], "task_id": milik.get(r["id"], ("", ""))[1], "diambil": kapan.get(r["id"], ""), "pasti": r["id"] in milik} for r in rolls]
 
 
 async def gudang_pesanan(order_id: str) -> Set[str]:
@@ -631,7 +631,7 @@ async def status_for_order(order_id: str, warehouse_id: Optional[str] = None, re
             "rfid_simulation": await simulation_on(order_id),
             "untagged_rolls": await _tanpa_label(rolls),
             # P1-B — roll yang naik truk sekarang, dan yang belum tercakup hasil atau izin terakhir
-            "rolls": [{"id": r["id"], "roll_no": r.get("roll_no", "")} for r in rolls], "roll_susulan": roll_susulan(last, rolls),
+            "rolls": [{"id": r["id"], "roll_no": r.get("roll_no", ""), "task_id": r["task_id"]} for r in rolls], "roll_susulan": roll_susulan(last, rolls),
             "ditolak": await _ditolak(rolls),
             # PREP-D2 — gedung bergate: cek muat handheld opsional (cadangan), gate OUT memvalidasi per trip.
             # FIX-3b (RFID-12) — hanya bila reader OUT sehat; selain itu alasan ditampilkan.

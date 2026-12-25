@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from db import db
 from core_utils import safe_doc
 from services import loading_check_service as lcs
+from services import saringan_gudang as sg
 from services.shipment_service import picked_roll_ids
 
 EPS = 0.01
@@ -81,7 +82,7 @@ async def _roll_tugas(tasks: List[Dict[str, Any]], picked: set) -> Dict[str, Dic
             keluar = {r for e in (t or {}).get("scan_log") or [] if e.get("scan_type") == "dispatch" for r in e.get("rolls") or []}
             for e in (a.get("rolls") or []) if t else []:
                 if e.get("roll_id") and e["roll_id"] not in keluar:
-                    out[e["roll_id"]] = {"order_id": o["id"], "panjang": e.get("length"), "potong": bool(e.get("pending_cut")) and e["roll_id"] not in picked}
+                    out[e["roll_id"]] = {"order_id": o["id"], "rencana_id": t.get("rencana_id") or "", "panjang": e.get("length"), "potong": bool(e.get("pending_cut")) and e["roll_id"] not in picked}
     return out
 
 
@@ -97,6 +98,8 @@ async def picking_list(order_ids: List[str], entity_ids: List[str], warehouse_id
                and float(t.get("picked_qty") or 0) - float(t.get("shipped_qty") or 0) > EPS}
     punya = await _roll_tugas(tasks, picked)
     pasang = {(t["order_id"], t["product_id"], t["warehouse_id"]) for t in tasks}
+    info = await sg.info_kirim(sos)      # P1-B — tujuan tiap kiriman, sama dengan yang tertulis di tugasnya
+    diambil = {rid: t.get("rencana_id") or "" for t in tasks for rid in [*picked_roll_ids(t), t.get("roll_id") if t.get("task_subtype") == "sample_cut" else ""] if rid}
     rolls = await db.inventory_rolls.find(
         {"$or": [{"id": {"$in": [*punya, *picked]}},
                  {"reserved_ref.type": "sales_order", "reserved_ref.id": {"$in": list(sos)}, "status": {"$in": lcs.EXPECTED_STATUSES}}],
@@ -116,6 +119,7 @@ async def picking_list(order_ids: List[str], entity_ids: List[str], warehouse_id
         w = whs.setdefault(t["warehouse_id"], {"warehouse_id": t["warehouse_id"], "warehouse_name": t.get("warehouse_name") or nama_wh.get(t["warehouse_id"], ""),
                                                "lines": [], "rolls": []})
         w["lines"].append({"task_id": t["id"], "order_id": t["order_id"], "order_number": t.get("order_number", ""),
+                           "rencana_id": t.get("rencana_id") or "", "kiriman_ke": sg.tujuan_kiriman(info, t["order_id"], t.get("rencana_id") or "")["kiriman_ke"],
                            "product_id": t["product_id"], "product_name": t.get("product_name", ""), "sku": t.get("sku", ""),
                            "quantity": t.get("quantity"), "picked_qty": t.get("picked_qty"), "shipped_qty": t.get("shipped_qty"),
                            "unit": t.get("unit"), "status": t.get("status")})
@@ -128,23 +132,28 @@ async def picking_list(order_ids: List[str], entity_ids: List[str], warehouse_id
             continue
         whs[r["warehouse_id"]]["rolls"].append({
             "roll_id": r["id"], "roll_no": r.get("roll_no", ""), "order_id": oid, "order_number": sos[oid].get("number", ""),
-            "customer_name": sos[oid].get("customer_name", ""), "product_id": r.get("product_id"), "product_name": pnames.get(r.get("product_id"), ""),
+            "customer_name": sos[oid].get("customer_name", ""), "rencana_id": (rid := p.get("rencana_id") or diambil.get(r["id"], "")),
+            "kiriman_ke": sg.tujuan_kiriman(info, oid, rid)["kiriman_ke"], "product_id": r.get("product_id"), "product_name": pnames.get(r.get("product_id"), ""),
             "lot": r.get("lot", ""), "bin": bins.get(r.get("bin_id")) or r.get("bin_code") or "",
             "length": p["panjang"] if p.get("potong") else r.get("length_remaining"), "unit": r.get("unit"), "status": r.get("status"),
             "potong": bool(p.get("potong")), "picked": r["id"] in picked, "tagged": bool(r.get("rfid_tag_id")),
             "ditolak": ditolak.get(r["id"])})
     for w in whs.values():
         w["rolls"].sort(key=lambda x: (x["bin"], x["order_number"], x["roll_no"]))
-        ada = {(x["order_id"], x["product_id"]) for x in w["rolls"]}
+        ada = {(x["order_id"], x["product_id"], x["rencana_id"]) for x in w["rolls"]} | {(x["order_id"], x["product_id"], "") for x in w["rolls"]}
         # belum ada rollnya: sample yang belum dipotong, atau roll yang baru dipilih saat diambil
-        w["tanpa_roll"] = [{**{k: ln[k] for k in ("order_id", "order_number", "product_name", "sku", "unit")},
+        w["tanpa_roll"] = [{**{k: ln[k] for k in ("order_id", "order_number", "rencana_id", "kiriman_ke", "product_name", "sku", "unit")},
                             "customer_name": sos[ln["order_id"]].get("customer_name", ""),
                             "qty": round(float(ln["quantity"] or 0) - float(ln["shipped_qty"] or 0), 2)}
-                           for ln in w["lines"] if (ln["order_id"], ln["product_id"]) not in ada and float(ln["quantity"] or 0) - float(ln["shipped_qty"] or 0) > EPS]
+                           for ln in w["lines"] if (ln["order_id"], ln["product_id"], ln["rencana_id"]) not in ada and float(ln["quantity"] or 0) - float(ln["shipped_qty"] or 0) > EPS]
         w["roll_count"] = len(w["rolls"])
         w["picked_count"] = sum(1 for x in w["rolls"] if x["picked"])
     return {"orders": [{"order_id": s["id"], "order_number": s.get("number", ""), "customer_name": s.get("customer_name", ""),
                         "entity_id": s.get("entity_id", "")} for s in sos.values()],
+            "kiriman": [{"order_id": o, "order_number": sos[o].get("number", ""), "customer_name": sos[o].get("customer_name", ""),
+                         **sg.tujuan_kiriman(info, o, rid)} for o, rid in sorted(
+                             {(t["order_id"], t.get("rencana_id") or "") for t in tasks},
+                             key=lambda k: (sos[k[0]].get("number", ""), sg.tujuan_kiriman(info, *k)["kiriman_ke"]))],
             "lain": len({k["order_id"] for k in kiriman or []} or set(order_ids)) - len(sos),
             "warehouses": sorted(whs.values(), key=lambda w: w["warehouse_name"]),
             "note": "Daftar ini untuk mengambil barang di rak. Surat jalan terbit per pesanan sesudah barangnya diambil."}
@@ -156,8 +165,10 @@ async def trip_check(order_ids: List[str], entity_ids: List[str], warehouse_ids:
     diterbitkan (`dispatch_guard`), jadi yang tertulis siap di sini memang bisa terbit."""
     sos = await _orders_in_scope(order_ids, entity_ids, warehouse_ids)
     per: Dict[tuple, Dict[str, Any]] = {}
+    info = await sg.info_kirim(sos)
     for t in await _tugas_terbuka(sos, kiriman, warehouse_ids):
-        r = per.setdefault((t["order_id"], t["warehouse_id"], (t.get("rencana_id") or "") if kiriman else ""), {
+        k = sg.tujuan_kiriman(info, t["order_id"], t.get("rencana_id") or "")
+        r = per.setdefault((t["order_id"], t["warehouse_id"], k["rencana_id"] if kiriman or k["kiriman_ke"] else ""), {
             "name": t.get("warehouse_name", ""), "butuh": 0.0, "diambil": 0.0, "unit": t.get("unit") or ""})
         kirim = float(t.get("shipped_qty") or 0)
         r["butuh"] += float(t.get("quantity") or 0) - kirim
@@ -171,7 +182,7 @@ async def trip_check(order_ids: List[str], entity_ids: List[str], warehouse_ids:
             except HTTPException as e:
                 reason = e.detail if isinstance(e.detail, str) else str((e.detail or {}).get("message") or "Belum bisa dikirim.")
         rows.append({"order_id": oid, "order_number": sos[oid].get("number", ""), "customer_name": sos[oid].get("customer_name", ""),
-                     "rencana_id": rid, "warehouse_id": wid, "warehouse_name": r["name"], "ready": not reason,
+                     **sg.tujuan_kiriman(info, oid, rid), "warehouse_id": wid, "warehouse_name": r["name"], "ready": not reason,
                      "reason": reason or ("Baru sebagian diambil. Surat jalannya hanya memuat yang sudah diambil." if r["butuh"] - r["diambil"] > EPS else ""),
                      "butuh": round(r["butuh"], 2), "diambil": round(r["diambil"], 2), "unit": r["unit"]})
     ada = {k[0] for k in per}
@@ -181,22 +192,25 @@ async def trip_check(order_ids: List[str], entity_ids: List[str], warehouse_ids:
 
 def dokumen_ambil(daftar: Dict[str, Any]) -> Dict[str, Any]:
     """Isi cetakan daftar ambil gabungan: satu tabel per gudang, urut rak, dengan kolom centang untuk petugas."""
-    from services.pdf_resolvers import fmt_now, fmt_num
+    from services.pdf_resolvers import fmt_now, fmt_num, tabel_kiriman
     kolom = [{"key": k, "label": label, "align": a} for k, label, a in (
         ("bin", "Rak", ""), ("roll", "Nomor Roll", ""), ("lot", "Lot", ""), ("barang", "Barang", ""), ("pesanan", "Pesanan", ""),
         ("jumlah", "Jumlah", "num"), ("ambil", "Diambil", "ctr"))]
+
+    def pesanan(r):
+        return " · ".join(x for x in (r["order_number"], r["customer_name"], f"kiriman {r['kiriman_ke']}" if r.get("kiriman_ke") else "") if x)
     tabel = [{"title": f"{w['warehouse_name']}: {w['picked_count']} dari {w['roll_count']} roll sudah diambil", "columns": kolom, "items": [
         {"bin": r["bin"] or "-", "roll": r["roll_no"] or "-", "lot": r["lot"] or "-", "barang": r["product_name"] or "-",
-         "pesanan": f"{r['order_number']} · {r['customer_name']}",
+         "pesanan": pesanan(r),
          "jumlah": f"{fmt_num(r['length'])} {r['unit'] or ''}".strip() + (" (potong)" if r["potong"] else ""),
          "ambil": r["ditolak"]["label"] if r.get("ditolak") and not r["ditolak"]["izin"] else "Sudah" if r["picked"] else "[   ]"}
-        for r in w["rolls"]] + [{"bin": "-", "roll": "Belum ada roll", "lot": "-", "barang": r["product_name"] or "-", "pesanan": f"{r['order_number']} · {r['customer_name']}",
+        for r in w["rolls"]] + [{"bin": "-", "roll": "Belum ada roll", "lot": "-", "barang": r["product_name"] or "-", "pesanan": pesanan(r),
                                  "jumlah": f"{fmt_num(r['qty'])} {r['unit'] or ''}".strip(), "ambil": "[   ]"} for r in w["tanpa_roll"]]}
              for w in daftar["warehouses"]]
     return {"title": "Daftar Ambil Gabungan", "number": "", "date": fmt_now(), "status": None,
             "meta": [{"label": "Pesanan", "value": ", ".join(o["order_number"] for o in daftar["orders"])},
                      {"label": "Gudang", "value": ", ".join(w["warehouse_name"] for w in daftar["warehouses"]) or "-"}],
-            "columns": [], "items": [], "totals": [], "extra_tables": tabel, "notes": daftar["note"],
+            "columns": [], "items": [], "totals": [], "extra_tables": [tabel_kiriman(daftar["kiriman"]), *tabel], "notes": daftar["note"],
             "signatures": [{"label": "Diambil oleh", "role": "Gudang", "name": ""}, {"label": "Diperiksa", "role": "Gudang", "name": ""}], "_amount": 0}
 
 

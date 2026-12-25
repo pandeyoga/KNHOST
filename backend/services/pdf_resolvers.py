@@ -1066,8 +1066,22 @@ _KETENTUAN_SJ = (
 )
 
 
+def tabel_kiriman(kiriman: list) -> dict:
+    """P1-B — tujuan tiap kiriman di surat gudang, supaya barang dua kiriman pesanan yang sama tidak tertukar."""
+    kolom = [_col(k, label) for k, label in (("pesanan", "Pesanan"), ("tujuan", "Kirim ke"), ("penerima", "Penerima"), ("tanggal", "Tanggal"), ("kurir", "Kurir"))]
+    return {"title": "Tujuan kiriman", "columns": kolom, "items": [
+        {"pesanan": " · ".join(x for x in (k.get("order_number"), f"kiriman {k['kiriman_ke']}" if k.get("kiriman_ke") else "") if x),
+         "tujuan": "Diambil sendiri" if k["cara"] == "ambil" else k["alamat_tujuan"] or "Belum diisi",
+         "penerima": k["penerima"] or ("-" if k["cara"] == "ambil" else "Belum diisi"), "tanggal": fmt_date(k["tanggal"]) or "Belum ditentukan",
+         "kurir": k["kurir"] or ("-" if k["cara"] == "ambil" else "Belum ditentukan")} for k in kiriman]}
+
+
 # ── Surat Pengambilan Barang (Picking List) — dari sales_orders ──────────────
 async def resolve_picking_list(doc, db):
+    from services import saringan_gudang as sg
+    from services.rencana_kirim import semua_tujuan
+    info = await sg.info_kirim([doc.get("id")])
+    kiriman = [{"order_number": doc.get("number", ""), **sg.tujuan_kiriman(info, doc.get("id"), k["rencana_id"])} for k in semua_tujuan(doc)] if info else []
     rows, _ = await _wms_scan_rows(db, {"order_id": doc.get("id")}, "outbound")
     rows = await _isi_roll_dicadangkan(db, doc.get("id"), rows)
     items = [{"no": i, "sku": r["sku"], "desc": r["product_name"], "bin": r["bin_id"],
@@ -1086,7 +1100,7 @@ async def resolve_picking_list(doc, db):
         "columns": [_col("no", "No", "num"), _col("sku", "SKU"), _col("desc", "Nama Barang"),
                     _col("bin", "Lokasi Bin", "ctr"), _col("roll", "Roll ID", "ctr"),
                     _col("lot", "Lot", "ctr"), _col("qty", "Qty Ambil", "num")],
-        "items": items,
+        "items": items, "extra_tables": [tabel_kiriman(kiriman)] if kiriman else [],
         "totals": [{"label": "Jumlah Baris", "value": str(len(rows))},
                    {"label": "Total Kuantitas", "value": total, "strong": True}],
         "notes": (doc.get("picking_notes") or "Ambil sesuai lokasi bin & roll ID. Scan setiap roll saat pengambilan untuk validasi.") if items else "⚠ Belum ada alokasi pengambilan (outbound) untuk order ini. Konfirmasi & proses picking di gudang terlebih dahulu.",
