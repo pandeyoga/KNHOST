@@ -271,3 +271,6 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
 - **INV-MKO-BATAS-01 — order makloon di atas batas permintaan pembelian menunggu persetujuan dari pintu mana pun** (G1-H putaran 7).
   Pintu `services/makloon_persetujuan.py`; harga perkiraan barang satu sumber `services/hpp_perkiraan.py` dan tidak dijurnal. Uji:
   `tests_mem/test_GB_G1H_order_menunggu.py`, `test_GB_G1H_hpp_perkiraan.py`.
+- **INV-KUNCI-LANJUT-01 — setiap kunci aksi punya pelanjut atau dilepas sendiri** (G7-T3). Aksi baru yang berkunci didaftarkan di
+  `PELANJUT_KUNCI` (dilanjutkan) atau `LEPAS_OTOMATIS` (belum mengubah apa pun) di `services/niat.py`. Uji: `scripts/uji_mati/uang_keluar.py`,
+  `tests_mem/test_GB_G7-T3_*`.

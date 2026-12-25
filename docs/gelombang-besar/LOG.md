@@ -243,6 +243,8 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 25 Des: order makloon dari Wizard yang nilainya di atas batas permintaan pembelian (bawaan Rp50 juta) menunggu persetujuan; selama menunggu semua kirim dan terima order itu ditahan. Order lama yang sudah berjalan tidak ditahan, kecuali mitra, ongkos, atau jumlah bahannya diubah (G1-H putaran 7).
 - 25 Des: perubahan PO yang ditolak kembali ke isi terakhir yang disetujui. PO yang belum pernah disetujui tetapi barangnya sudah datang ditutup sebatas yang diterima; yang diterima tetap bisa ditagih atau diretur. Barang tanpa harga dari sumber mana pun membuat order makloon baru ditolak sampai HPP perkiraannya diisi (G1-H putaran 7).
 - 25 Des: izin kredit diputuskan sekali, dari Meja Kredit atau dari pesanan, dengan aturan jenjang dan dua orang yang sama. Pembayaran sample yang ditolak bisa diajukan lagi (G2-C putaran 3).
+- 25 Des: aksi uang yang terputus karena server mati dilanjutkan sendiri sesudah 10 menit; bila ditolak aturan, menunggu orang. Bila saldo rekening dan buku besar berbeda, buku besar yang dianggap benar; selisih lama tidak ditebak dan dicek Finance (G7-T3).
+- 25 Des: stok yang bebas selalu untuk pesanan Pending tertua. Memberikannya ke pesanan lain lewat "Lepas Reservasi Sebagian" dengan menyebut pesanan tujuannya; sales yang terlewati dikabari (G5-B putaran 6).
 
 ## Temuan di luar unit
 
