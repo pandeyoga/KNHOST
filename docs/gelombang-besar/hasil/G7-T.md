@@ -1,5 +1,5 @@
 # G7-T — Tahan mati di tengah transaksi
-Status: **SELESAI DENGAN CATATAN**, putaran 2 (hasil tinjauan). Dasar `e87c7ec2`, cabang `kerja/G7-T`, memuat cabang utama `6f5a19ee`. Jalur uang dan stok; menunggu tinjauan.
+Status: **SELESAI DENGAN CATATAN**, putaran 2 (hasil tinjauan). Dasar `e87c7ec2`, cabang `kerja/G7-T`, memuat cabang utama `5c15a5bc`. Jalur uang dan stok; menunggu tinjauan.
 ## Yang berubah bagi pengguna
 1. **Server mati di tengah simpan tidak lagi meninggalkan uang/stok separuh** di alur pada tabel di bawah. Niat ditulis dulu; sesudah 10 menit
    prosesnya diteruskan sendiri (saat server menyala, lalu tiap 10 menit) atau lewat tombol **Lanjutkan**. Hasilnya satu.
@@ -11,7 +11,7 @@ Status: **SELESAI DENGAN CATATAN**, putaran 2 (hasil tinjauan). Dasar `e87c7ec2`
 4. **Terima Hasil makloon ditekan dua kali** tidak lagi menjawab galat 500. **Batal order makloon** asal permintaan yang mati di tengah diteruskan:
    cadangan bahan lepas dan baris permintaannya terbuka lagi. **Saldo gudang** yang belum sempat dihitung ulang saat prosesnya putus ikut dibetulkan:
    dulu pesanan sudah batal dan rollnya bebas, tetapi kainnya tetap terbaca dipesan (putaran 2).
-5. **Posting Gagal** menampilkan proses yang *terhenti* (GJ-05); tutup buku ikut melihatnya. **Kunci Saga** menampilkan langkah yang sudah jalan (KB-09,
+5. **Posting Gagal** menampilkan proses yang *terhenti* (GJ-05); tutup buku ikut melihatnya. Nota kredit yang batal sebelum terbit tidak ikut tampil. **Kunci Saga** menampilkan langkah yang sudah jalan (KB-09,
    UANG-05). **Pembalik jurnal** yang macet dilanjutkan (GJ-01, KB-07).
 6. **Gudang:** pindai terima memakai kunci kirim ulang; roll pemasok yang sama ditolak di pindai kedua (UANG-03). Belah roll tidak menghilangkan kain.
 7. **Batal pesanan vs gudang:** barang yang sedang dikirim menolak batal (SKM-01). Tagihan yang baru disetujui tidak bisa ditolak (SKM-02); keputusan potong
@@ -25,25 +25,25 @@ Status: **SELESAI DENGAN CATATAN**, putaran 2 (hasil tinjauan). Dasar `e87c7ec2`
   tiap titik: batal pesanan dulu berbeda di 5 dari 20 titik, sekarang tidak ada.
 * **Titipan dobel:** pelanjut berhenti dan menyebut nomor kwitansi yang sudah ada. **Terima Hasil dua kali:** 200 dan 409, empat dari empat; tidak ada galat 500.
 * `kill -9` alur yang disentuh: kirim 29, PR ke PO 10, uang muka pemasok 9, uang muka karyawan 12 (semua titik); kwitansi 11, PR ke makloon 8, makloon kirim 9 dan terima 9 (contoh).
-* **Diulang pada pohon gabungan** (beku, semua titik): surat jalan armada terbit 70, QC retur 35 dan rusak 23, koreksi roll 19, PR ke PO 10; titik contoh: batal surat
-  jalan 6, kirim 9, makloon kirim 9 dan terima 12, PR ke makloon 9, batal order makloon 10, batal pesanan 9, pesanan baru 6. Semua utuh.
+* **Diulang pada pohon gabungan** (beku, semua titik): surat jalan armada terbit 70, QC retur 35 dan rusak 23, koreksi roll 19, perubahan pesanan 31, PR ke PO 10; titik contoh:
+  batal surat jalan 6, kirim 9, terima langsung 8, makloon kirim 9 dan terima 12, PR ke makloon 9, batal order makloon 10, batal pesanan 9, uang retur 9 dan pembalikannya 6.
 ## Uji
 * Baru: `test_GB_G7T_pegangan.py`, `..._uang_dobel.py`, `..._impor_lokal.py`, `..._saldo_tertinggal.py`; `..._titik_mati.py` mengulang tiap titik dengan cara mati dan beku.
 @@UJI@@
 ## Cara kerja pagar (satu tempat: `backend/services/pegangan.py`, dipasang `db.py` dan `server.py`)
 * Detak tiap 30 detik memperpanjang `saga_lock.started_at` atau `niat_transaksi.updated_at`; `saga_lock.sejak` = saat permintaan pertama.
-* Tiap tulisan basis data selama memegang kunci membandingkan jam sejak detak terakhir. Kurang dari 90 detik: jalan tanpa kueri tambahan. Lebih: tanya dulu;
+* Tiap tulisan basis data selama memegang kunci membandingkan jam sejak detak terakhir. Kurang dari 40 detik: jalan tanpa kueri tambahan. Lebih: tanya dulu;
   bukan miliknya lagi, atau sudah dinyatakan gagal → 409 `PROSES_DITERUSKAN`, dan semua tulisan sesudahnya ditolak juga.
 * `release`, `mark_failed`, catatan langkah, dan tulisan akhir selalu bersyarat token; tidak ada lagi kunci hantu tanpa pemilik.
-* **Yang tidak tertutup:** beku tepat di antara pemeriksaan jam dan sampainya tulisan itu di basis data, lebih dari 8,5 menit. Satu tulisan bisa lolos.
+* **Yang tidak tertutup:** beku tepat di antara pemeriksaan jam dan sampainya tulisan itu di basis data, lebih dari 9 menit. Satu tulisan bisa lolos.
 ## Data yang terlanjur salah (tidak ada yang jalan otomatis)
 * Pemeriksa (hanya membaca): lapisan `terhenti` di `scripts/verify_data_integrity.py`, INV-HENTI-01…08 (UANG-12).
 * `scripts/fix_data_2026_12_24_putus_di_tengah.py` hanya melihat; `--apply` menulis, `--undo` mengembalikan. Saldo kredit minus dan antar-PT batal sebelah hanya dilaporkan.
 ## Dampak ke fitur lain
 * Aksi berniat baru mendaftar di `services/niat.py`; uang tanpa dokumen induk di `services/uang_dobel.py`. Kunci yang dipasang di luar `claim` wajib
   memanggil `pegangan.pegang_kunci`. Koleksi baru `niat_transaksi`; kolom baru `belah_tertunda` di roll.
-* `release`/`mark_failed` tanpa token hanya mengenai kunci yang dipegang permintaan itu sendiri; kunci orang lain dibiarkan. Kunci persetujuan perubahan pesanan (G6-B)
-  dipasang sendiri dan belum terdaftar, jadi gagalnya tidak akan tercatat: didaftarkan di sini, dan `test_GB_G7T_impor_lokal.py` kini menolak pola itu.
+* `release`/`mark_failed` tanpa token hanya mengenai kunci yang dipegang permintaan itu sendiri; kunci orang lain dibiarkan. Kunci yang dipasang
+  sendiri oleh G6-B (persetujuan perubahan) dan G6-C (uang retur, saldo kredit) didaftarkan di sini; `test_GB_G7T_impor_lokal.py` menolak yang lupa.
 * Menerbitkan atau membatalkan surat jalan (G4-A) lagi sesudah prosesnya mati: diteruskan bila sudah 3 menit tanpa detak, tidak seketika; sebelum itu 409.
 * Uji yang sama menolak impor di dalam fungsi yang membayangi impor di atas berkas (penyebab galat 500) di seluruh `services/` dan `routers/`.
 * `services/saldo_tertinggal.py` dipanggil tiap pengambilalihan dan pelepasan kunci oleh Admin: hanya barang yang tersentuh sejak proses itu mulai, dan hanya
