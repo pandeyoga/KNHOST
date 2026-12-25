@@ -120,8 +120,6 @@ export default function DetailPanel({ pr, suppliers, warehouses, currentUser, on
       {putusan?.can_reject && <Button jenis="bahaya" icon={XCircle} testId="pr-action-reject" disabled={busy}
         onClick={() => { setRejectReason(""); setDlgErr(""); setShowReject(true); }}>Tolak</Button>}
       {putusan?.can_approve && <Button jenis="utama" icon={CheckCircle2} testId="pr-action-approve" disabled={busy} onClick={approve}>Setujui</Button>}
-      {putusan && !putusan.can_approve && <span className="text-fs-12 text-kn-text-2" data-testid="pr-action-waiting">
-        {`Menunggu ${putusan.waiting_for}.${putusan.message ? ` ${putusan.message}` : ""}`}</span>}
       {pr.status === "approved" && <Button jenis="utama" icon={ShoppingCart} testId="pr-action-convert" disabled={busy || nonCatalog}
         title={nonCatalog ? "Ada barang yang belum terdaftar" : undefined}
         onClick={() => { setDlgErr(""); setShowConvert(true); }}>Jadikan PO</Button>}
@@ -150,6 +148,8 @@ export default function DetailPanel({ pr, suppliers, warehouses, currentUser, on
         badges={<StatusBadge status={pr.status} domain="purchase_requisition" testId={`pr-status-pill-${pr.status}`} />} footer={kaki}>
         <div className="grid gap-4">
           <ErrorNotice message={err} onDismiss={() => setErr("")} testId="pr-detail-error" />
+          {putusan && !putusan.can_approve && <p className="notice-bar info" data-testid="pr-action-waiting">
+            <span>{`Menunggu ${putusan.waiting_for}.${putusan.message ? ` ${putusan.message}` : ""}`}</span></p>}
           <PeringatanPemasok isi={ingat} testId="pr-supplier-warnings" />
           <DaftarNilai isi={[
             ["Dikirim ke", [pr.ship_to_site_name, pr.warehouse_name].filter(Boolean).join(" · ")],
