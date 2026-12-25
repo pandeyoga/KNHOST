@@ -15,7 +15,11 @@ Status: selesai dengan catatan, menunggu ulasan. Cabang `kerja/P1-B`, dasar `a96
 `loading_check_service` (`verify_cek_muat`), `kendaraan_service` (`di_jalan`, `pastikan_kosong`, `pegang_armada`), `verify_izin_layar` (hak yang ditanyakan layar harus ada di katalog), `perjalanan_service.pagari`, uji `test_GB_P1-B_*` (7 berkas) dan 4 berkas uji layar.
 
 ## Bukti uji
-@@BUKTI@@
+- Uji unit merah dulu di kode lama, lalu lulus. Sesudah gabung cabang bersama (P1-A): 81 lulus, 1 merah (kegagalan lama, lihat bawah). Sesudah gabung P1-D: 37 lulus untuk muat, armada, WhatsApp, draf perbaikan. Layar: 134 lulus (13 berkas).
+- MongoDB asli, dua orang bersamaan: izin dan berangkat dua kiriman 4/4, izin beradu roll susulan 5/5, klik ganda berangkat 3/3, ganti sopir saat berangkat 5/5, isian berbeda 3/3, satu truk dua keberangkatan 4/4 (sebelum diperbaiki 2/4).
+- MongoDB asli menemukan satu kesalahan yang tidak tertangkap database tiruan (izin pesanan satu kiriman gagal disimpan); dibetulkan beserta ujinya.
+- Peramban, sebelum gabung P1-A dan P1-D: Ambil, Muat, Pengiriman di HP; Daftar Ambil, Periksa & lepas, rincian pengiriman, Ganti roll di komputer.
+- Pemeriksa statis lulus: cek muat, izin layar, isian angka, jendela aman, komponen baku, klaim atomik, pintu status.
 
 ## Dampak ke fitur lain
 - Nama lampiran WhatsApp dan unduhan PDF berubah untuk semua jenis dokumen. Saran nomor penerima terisi juga untuk faktur, nota kredit, kontrabon, dan makloon; kirim otomatis tidak berubah.
