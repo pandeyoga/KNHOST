@@ -289,13 +289,13 @@ async def test_G5A_U3_unduh_satu_daftar(klien, kepala_admin, uji):
 
 
 async def test_G5A_U2_pdf_berkop(klien, db, kepala_admin, monkeypatch):
-    from services import pdf_engine
+    from services import cetak_pdf
     tangkap = {}
 
-    def _pdf(html):
+    async def _pdf(html):
         tangkap["html"] = html
-        return b"%PDF-uji", "uji"
-    monkeypatch.setattr(pdf_engine, "render_pdf", _pdf)
+        return b"%PDF-uji"
+    monkeypatch.setattr(cetak_pdf, "buat", _pdf)
     r = await klien.get(f"/api/penjualan/unduh?{NOV}&format=pdf&banding=bulan_lalu&belah=pelanggan", headers=kepala_admin)
     assert r.status_code == 200 and r.headers["content-type"] == "application/pdf", r.text[:300]
     from services import pdf_service

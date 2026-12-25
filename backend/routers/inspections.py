@@ -604,6 +604,8 @@ async def inspection_pdf(ins_id: str, request: Request,
     try:
         content, media, built = await pdf_service.render_document(
             "inspection_spk", doc["id"], doc.get("entity_id", ""), fmt="pdf")
+    except HTTPException:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=500,
                             detail=f"Gagal mencetak SPK inspeksi: {exc}") from exc

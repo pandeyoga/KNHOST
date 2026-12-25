@@ -128,7 +128,8 @@ export default function WhatsAppModal({ open, onClose, doc, onSent }) {
                 <div key={h.id} className="flex items-center justify-between rounded-lg border border-[#EDEEF1] px-3 py-1.5">
                   <div className="min-w-0">
                     <p className="text-[12px] font-semibold">{h.to}</p>
-                    <p className="truncate text-[10.5px] text-[#9A9BA3]">{String(h.sent_at || "").slice(0, 19).replace("T", " ")} · {h.attachment_name}</p>
+                    <p className="truncate text-[10.5px] text-[#9A9BA3]">{String(h.sent_at || "").slice(0, 19).replace("T", " ")} · {h.attachment_name || "tanpa lampiran"}</p>
+                    {h.error && <p className="text-fs-12 text-kn-danger" data-testid={`wa-history-error-${h.id}`}>{h.error}</p>}
                   </div>
                   <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize ${statusTone[h.status] || "bg-[#F1F2F4] text-[#4A4B52]"}`}>{h.status}</span>
                 </div>
