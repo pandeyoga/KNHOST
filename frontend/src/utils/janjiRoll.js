@@ -3,7 +3,7 @@
  * bermasalah), tetapi yang menekan tombolnya tahu pesanan mana yang terdampak.
  *
  *   const p = await pesananTerdampak(`/inventory/rolls/${id}/janji-terdampak`);
- *   kalimatTerdampak(p) → "Sudah dijanjikan ke KSC/SO-00012 (Toko Maju, 100 m). …" | ""
+ *   kalimatTerdampak(p) → "Barang ini sudah dijanjikan ke KSC/SO-00012 (Toko Maju, 100 m). …" | ""
  */
 import axios, { API } from "../services/apiClient";
 import { formatQty } from "./formatters";
@@ -19,5 +19,5 @@ export function kalimatTerdampak(pesanan) {
   const tampil = pesanan.slice(0, 3).map((p) => `${p.number} (${[p.customer_name, `${formatQty(p.qty)} ${p.unit}`.trim()].filter(Boolean).join(", ")})`);
   if (pesanan.length > 3) tampil.push(`${pesanan.length - 3} pesanan lain`);
   const daftar = tampil.length > 1 ? `${tampil.slice(0, -1).join(", ")} dan ${tampil[tampil.length - 1]}` : tampil[0];
-  return `Sudah dijanjikan ke ${daftar}. Janjinya dipindah ke barang lain, dan salesnya dikabari.`;
+  return `Barang ini sudah dijanjikan ke ${daftar}. Janjinya dipindah ke barang lain, dan salesnya dikabari.`;
 }

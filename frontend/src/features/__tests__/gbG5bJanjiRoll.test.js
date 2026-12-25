@@ -29,7 +29,7 @@ const pasang = async (el) => {
   await diam();
 };
 const A = { number: "KSC/SO-12", customer_name: "Toko Maju", qty: 100, unit: "yard" };
-const KALIMAT = "Sudah dijanjikan ke KSC/SO-12 (Toko Maju, 100 yard). Janjinya dipindah ke barang lain, dan salesnya dikabari.";
+const KALIMAT = "Barang ini sudah dijanjikan ke KSC/SO-12 (Toko Maju, 100 yard). Janjinya dipindah ke barang lain, dan salesnya dikabari.";
 beforeEach(() => { axios.get.mockReset(); axios.post.mockReset(); axios.get.mockResolvedValue({ data: { pesanan: [A] } }); axios.post.mockResolvedValue({ data: {} }); });
 afterEach(async () => { if (root) await act(async () => { root.unmount(); }); root = null; document.body.innerHTML = ""; });
 
@@ -38,7 +38,7 @@ test("kalimatnya: satu, beberapa, tidak ada, dan tidak terbaca", () => {
   expect(kalimatTerdampak([])).toBe("");
   expect(kalimatTerdampak(null)).toBe("Pesanan yang menunggu barang ini belum bisa diperiksa.");
   const banyak = [1, 2, 3, 4, 5].map((n) => ({ ...A, number: `SO-${n}`, customer_name: "" }));
-  expect(kalimatTerdampak(banyak)).toMatch(/^Sudah dijanjikan ke SO-1 \(100 yard\), SO-2 \(100 yard\), SO-3 \(100 yard\) dan 2 pesanan lain\./);
+  expect(kalimatTerdampak(banyak)).toMatch(/^Barang ini sudah dijanjikan ke SO-1 \(100 yard\), SO-2 \(100 yard\), SO-3 \(100 yard\) dan 2 pesanan lain\./);
 });
 
 test("tahan roll dari daftar roll: pesanannya disebut sebelum menekan Tahan", async () => {
