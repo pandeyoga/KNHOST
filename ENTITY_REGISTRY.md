@@ -5596,8 +5596,12 @@ satu per dokumen: bagian Pending yang sudah dijanjikan dari barang yang akan dat
 `pasokan_bebas.baris`, mutex `datang:<PT>:<barang>` di `material_reservation_locks`), hilang bersama baris kekurangannya. `dipegang` = roll
 dokumen itu yang sudah di tangan pesanan saat ditulis. Yang belum ada pasokannya = `backorder_qty` dikurangi ini, dihitung
 `pasokan_bebas.pasokan_pesanan` (field `pasokan` di `POST`/`GET /sales-orders`); kedatangannya bertanda `tahap` (hanya di jawaban):
-periksa_mutu (di karantina), siap (lulus, menunggu dibagikan), setuju_ulang (PO diubah, menunggu persetujuan), atau kosong. Janji yang gugur →
-doc_events "Pasokan berkurang" + notifikasi `pasokan_gugur`.
+periksa_mutu (di karantina), siap (lulus, menunggu dibagikan), diproses (penerimaan atau periksa mutunya sedang ditulis), setuju_ulang (PO
+diubah, menunggu persetujuan), atau kosong. Janji yang gugur → doc_events "Pasokan berkurang" + notifikasi `pasokan_gugur`.
+Roll yang sudah tiba untuk janji itu TIDAK ditandai: bagian per roll dihitung `services/hak_roll.hitung` (pintu semua pengambil stok) dan tampil
+sebagai `janji_qty` di segmen stok ("Tersedia" → "Dipesan"). Permintaan hitung ulang yang bersamaan digabung lewat dokumen
+`giliran:<PT>:<barang>` {minta, selesai} di `material_reservation_locks` (dua nomor urut, menetap, tanpa TTL). Indeks parsial (hanya
+`has_backorder`): `ix_kurang_barang` (backorders.product_id, entity_id), `ix_kurang_kedatangan` (backorders.kedatangan.doc_id).
 
 #### todo_tasks / todo_templates  [G4-E (N5-1), G8-B — Tugas manual, berulang, dan otomatis per staf]
 ```

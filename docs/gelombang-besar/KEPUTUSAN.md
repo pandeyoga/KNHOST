@@ -53,3 +53,4 @@ Pemilik memerintahkan "mulai saja semua gelombang" tanpa mengubah saran. Sepuluh
 | Batas rupiah harga khusus | Apakah harga khusus bernilai besar juga harus disetujui Admin, seperti koreksi pesanan? | Sama seperti hari ini: cukup izin menyetujui harga khusus |
 | Data produksi | Menghitung data yang telanjur salah (D19) | Kueri baca disiapkan, dijalankan pemilik |
 | Lokasi akun QC dan MD Quality | Apakah lokasi pada akun membatasi gudang yang boleh mereka periksa? | Tidak membatasi, sama seperti hari ini |
+| Arti kode cacat QC | Apa kepanjangan kode CG, KO, BL, M, CR, dan BT di lembar inspeksi? | Kode tampil apa adanya; artinya bisa diisi di Pengaturan |

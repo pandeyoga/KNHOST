@@ -1306,6 +1306,7 @@ async def _jalankan_kirim_bahan(mko_id: str, lk: Dict[str, Any], order: Dict[str
     # progres & baris Riwayat yang masuk sesudahnya).
     await pintu_status.tulis("makloon_orders", {"id": mko_id, f"{_saga.LOCK}.token": _tok}, _tulisan_akhir_saga(order, tl_awal),
                              aktor=actor_name)
+    await janji_ikut(order)
     await _post_step_gl(order, step)   # PK-18
     return safe_doc(order)
 
@@ -2238,10 +2239,19 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
                 await auto_fulfill_backorders(_pid, entity_id)
         except Exception as exc:  # noqa: BLE001
             logger.warning("auto_fulfill_backorders setelah terima makloon %s gagal: %s", mko_id, exc)
+    await janji_ikut(order)
     out = safe_doc(order)
     if _gv["pindah"] or _gv["peringatan"]:
         out = {**out, "varian_grade": _gv["pindah"], "varian_grade_peringatan": _gv["peringatan"]}
     return out
+
+
+async def janji_ikut(order: Optional[Dict[str, Any]]) -> None:
+    """G5-B — hasil makloon yang akan datang berubah (bahan dikirim, hasil diterima, dibatalkan): janji ke pesanan yang menunggu
+    barangnya ikut saat itu juga. Dipanggil sesudah kunci ordernya lepas."""
+    from services.alokasi_pesanan import kedatangan_berubah
+    o = order or {}
+    await kedatangan_berubah(order, *(x for x in (o.get("final_output_product_id"), *(s.get("output_product_id") for s in o.get("steps") or [])) if x))
 
 
 async def lanjutkan_terima_hasil(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
@@ -2330,7 +2340,9 @@ async def cancel_partial_receipt(mko_id: str, seq: int, grn_id: str, reason: str
                   "mko_partial_cancelled": {"at": at, "by": actor.get("name", ""), "reason": reason,
                                             "mko_id": mko_id, "step_seq": seq}},
          "$inc": {"version": 1}}, aktor=actor, catatan=reason)
-    return safe_doc(await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0}))
+    kini = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0})
+    await janji_ikut(kini)
+    return safe_doc(kini)
 
 
 async def _next_service_bill_no(entity_id: str = "") -> str:
@@ -2538,6 +2550,7 @@ async def _jalankan_batal(lk: Dict[str, Any]) -> Dict[str, Any]:
         await _saga.mark_failed("makloon_orders", mko_id, getattr(exc, "detail", None) or exc, token)
         raise
     await _saga.release("makloon_orders", mko_id, token)
+    await janji_ikut(order)   # G5-B — hasil yang batal datang tidak dijanjikan lagi
     return safe_doc(order)
 
 

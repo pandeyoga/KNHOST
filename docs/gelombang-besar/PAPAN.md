@@ -20,16 +20,16 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G5-A | 5 | Dasbor penjualan dengan satu definisi angka | tergabung | [hasil](hasil/G5-A.md) |
 | G2-A | 2 | Pelanggan cukup sampai kota, alamat boleh banyak | tergabung | [hasil](hasil/G2-A.md) |
 | G2-B | 2 | Satu catatan kejadian dokumen, satu kosakata status | diperbaiki sesudah ditinjau | [hasil](hasil/G2-B.md) |
-| G2-C | 2 | Keputusan sekali jadi, satu sumber angka, ganti sandi sendiri | ditinjau | [hasil](hasil/G2-C.md) |
-| G2-D | 2 | Akses dan sisa kecil, batas hari WIB, pagar otomatis | ditinjau | [hasil](hasil/G2-D.md) |
+| G2-C | 2 | Keputusan sekali jadi, satu sumber angka, ganti sandi sendiri | jalan | [hasil](hasil/G2-C.md) |
+| G2-D | 2 | Akses dan sisa kecil, batas hari WIB, pagar otomatis | diperbaiki sesudah ditinjau | [hasil](hasil/G2-D.md) |
 | G3-A | 3 | Gudang bekerja per gudang, opname sekali jalan untuk semua PT | diperbaiki sesudah ditinjau | [hasil](hasil/G3-A.md) |
 | G3-B | 3 | Aplikasi HP gudang lengkap | tergabung | [hasil](hasil/G3-B.md) |
-| G3-C | 3 | Aplikasi HP QC, inspeksi, MD Quality | ditinjau ulang | [hasil](hasil/G3-C.md) |
+| G3-C | 3 | Aplikasi HP QC, inspeksi, MD Quality | diperbaiki sesudah ditinjau | [hasil](hasil/G3-C.md) |
 | G4-A | 4 | Rencana kirim, logistik, ongkir, surat jalan per armada, HP sopir | diperbaiki sesudah ditinjau | |
 | G4-B | 4 | Info perjalanan retur | antre | |
 | G5-B | 5 | Etalase: sorotan, titik warna, info stok tiga angka | diperbaiki sesudah ditinjau | [hasil](hasil/G5-B.md) |
 | G5-C | 5 | Keep dan Pending, rincian pelanggan | tergabung | [hasil](hasil/G5-C.md) |
-| G5-D | 5 | Siap data besar | jalan | [hasil](hasil/G5-D.md) |
+| G5-D | 5 | Siap data besar | diperbaiki sesudah ditinjau | [hasil](hasil/G5-D.md) |
 | G6-A | 6 | Pesanan khusus: form pendek, warna bebas, perkiraan selesai | diperbaiki sesudah ditinjau | [hasil](hasil/G6-A.md) |
 | G6-B | 6 | Koreksi pesanan satu pintu | diperbaiki sesudah ditinjau | [hasil](hasil/G6-B.md) |
 | G6-C | 6 | Retur ringkas satu alur | diperbaiki sesudah ditinjau | [hasil](hasil/G6-C.md) |
@@ -43,6 +43,6 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G7-L6 | 7 | Layar pengaturan | tergabung | [hasil](hasil/G7-L6.md) |
 | G7-L7 | 7 | Kerja harian, analitik, dokumen, persetujuan | tergabung | [hasil](hasil/G7-L7.md) |
 | G8-A | 8 | E-katalog | tergabung | [hasil](hasil/G8-A.md) |
-| G8-B | 8 | WorkHub | diperbaiki sesudah ditinjau | [hasil](hasil/G8-B.md) |
+| G8-B | 8 | WorkHub | ditinjau ulang | [hasil](hasil/G8-B.md) |
 | G9-A | 9 | Foto dan berkas besar bisa disimpan di Cloudflare R2 (mati sampai kunci diisi) | tergabung | [hasil](hasil/G9-A.md) |
 | X2 | — | Pemeriksaan putaran kedua: layar, semua peran di HP, tablet, alur yang belum diuji | antre | |
