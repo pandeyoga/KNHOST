@@ -59,6 +59,6 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | P1-C | Simpanan orang lain tidak tertimpa diam-diam | tergabung | [hasil](hasil/P1-C.md) |
 | P1-D | Isian layar tidak hilang dan angka berkoma terbaca benar | tergabung | [hasil](hasil/P1-D.md) |
 | P1-E | Tabel lebar, kata mentah, teks terpotong, sisa temuan HP | tergabung | [hasil](hasil/P1-E.md) |
-| P1-F | Uang: urutan tulis yang sama di semua pintu, satu pintu batal kas, uang muka pesanan selalu bertanda | jalan | |
+| P1-F | Uang: urutan tulis yang sama di semua pintu, satu pintu batal kas, uang muka pesanan selalu bertanda | tergabung (batal kas di berkas retur menunggu G7-T2) | [hasil](hasil/P1-F.md) |
 | P1-G | Pelepasan roll lengkap, hitungan per baris pesanan, pagar PT dan lokasi di rute tulis | jalan | |
 | R1–R3 | Tinjauan bebas versi gabungan: uang; stok dan pembelian; retur | R1 selesai (17 temuan → P1-F); R2 selesai (6 temuan → P1-G, P1-B, P1-C); R3 menunggu G7-T2 | |

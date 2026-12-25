@@ -291,6 +291,10 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 25 Des · P1-C tergabung. Bawaan: harga, rekening, dan termin tanpa nilai yang dilihat ditolak; isian lain dari layar lama tetap diterima. 21 layar
   sejenis yang jarang dipakai (anggaran, aset tetap, setelan gaji, BOM, dan lain-lain) belum dipasangi, terdaftar di `verify_simpan_usang.py`.
 
+- 25 Des · P1-F tergabung. Bawaan: kelebihan bayar karena nilai pesanan turun menjadi titipan pelanggan otomatis saat disetujui (pesanan bernota
+  koreksi tidak ikut); kasus uang muka pemasok hanya dari tagihan yang dibayar melebihi nilainya; kasus salah PT hanya dari Dana Titipan PT
+  penerima; kas yang sudah cocok dengan mutasi bank tidak bisa dibatalkan; kas lama tanpa tanda dibiarkan, tanpa migrasi.
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:
