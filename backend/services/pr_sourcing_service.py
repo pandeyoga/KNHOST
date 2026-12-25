@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import logging
 import math
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from core_utils import (DEFAULT_ENTITY_ID, new_id, next_doc_number, now_iso, parse_decimal,
                         rupiah, safe_doc, timeline_entry)
@@ -1145,21 +1145,30 @@ def _baris_rfq(pr: Dict[str, Any], ln: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [it for it in sama if ln.get("pr_line_no") and it.get("line_no") == ln["pr_line_no"]] or sama
 
 
-async def kunci_pr_rfq(rfq: Dict[str, Any], baris: List[Dict[str, Any]], actor: str) -> Optional[Dict[str, Any]]:
+async def kunci_pr_rfq(rfq: Dict[str, Any], baris: List[Dict[str, Any]], actor: str, po_ids: Iterable[str] = ()) -> Optional[Dict[str, Any]]:
     """Kunci PR asal RFQ sebelum PO-nya lahir dan pastikan yang dimenangkan belum dibeli lewat PO lain. Dulu PR hanya
-    ditandai "Jadi PO" tanpa jumlahnya, sehingga barang yang sama bisa dibeli dua kali. None = tidak ada PR yang dicatat."""
+    ditandai "Jadi PO" tanpa jumlahnya, sehingga barang yang sama bisa dibeli dua kali. None = tidak ada PR yang dicatat.
+    G7-T3 — `po_ids` = PO milik penetapan pemenang ini sendiri: pada kelanjutan yang terputus, kunci PR-nya diambil alih dan
+    jumlah yang sudah tercatat lewat PO itu tidak dihitung sebagai pembelian lain."""
     from fastapi import HTTPException
     from services import atomic_claim as _saga
     pr = await db.purchase_requisitions.find_one({"id": rfq.get("pr_id") or ""}, {"_id": 0, "id": 1, "status": 1})
     if not pr or pr.get("status") not in ("approved", "converted"):
         return None
-    pr = await _saga.claim("purchase_requisitions", pr["id"], "rfq_award", precondition={"status": pr["status"]}, actor=actor)
+    lanjutan = await _saga.ambil_alih("purchase_requisitions", pr["id"], "rfq_award", paksa=True, rfq_id=rfq["id"])
+    if not lanjutan:   # G6-A — sisa PR dihitung dari PO yang masih berlaku, seperti realisasi PO biasa
+        await segarkan_realisasi(pr["id"])
+    pr = lanjutan or await _saga.claim("purchase_requisitions", pr["id"], "rfq_award", precondition={
+        "status": {"$in": ["approved", "converted"]}}, actor=actor, niat={"rfq_id": rfq["id"]})
+    milik = set(po_ids)
     try:
         ensure_line_shape(pr)
         for ln in baris:
             asal = _baris_rfq(pr, ln)
             total = sum(float(it.get("quantity") or 0) for it in asal)
             sisa = sum(max(float(it.get("quantity") or 0) - float(it.get("realized_qty") or 0), 0.0) for it in asal)
+            sisa += sum(float(r.get("qty") or 0) for it in asal for r in it.get("realizations") or []
+                        if r.get("ref_id") in milik and not r.get("voided"))
             if not asal or sisa + BEDA_MIN >= min(float(ln.get("quantity") or 0), total):
                 continue
             nomor = ", ".join(dict.fromkeys(r.get("ref_number") or "" for it in asal for r in it.get("realizations") or []
@@ -1186,8 +1195,9 @@ async def catat_po_rfq(pr: Optional[Dict[str, Any]], pos: List[Dict[str, Any]], 
             prod = await db.products.find_one({"id": it.get("product_id") or ""}, {"_id": 0}) or {}
             berlaku[(pr["id"], it.get("line_no"))] = await _berlaku_di_satuan(po, it, prod)
         _bagi([pr], po, berlaku, nama)
-    pr.setdefault("timeline", []).append(timeline_entry(
-        "realized_po", f"Direalisasi ke {', '.join(p['po_number'] for p in pos)} lewat {pos[0].get('source_rfq_number') or 'RFQ'}", nama, ""))
+    kalimat = f"Direalisasi ke {', '.join(p['po_number'] for p in pos)} lewat {pos[0].get('source_rfq_number') or 'RFQ'}"
+    if not any(kalimat == t.get("label") for t in pr.get("timeline") or []):   # kelanjutan (G7-T3): sudah tercatat
+        pr.setdefault("timeline", []).append(timeline_entry("realized_po", kalimat, nama, ""))
     hidup = {r["ref_id"] for it in pr["items"] for r in it.get("realizations") or []
              if r.get("type") == "purchase_order" and not r.get("voided")}
     lama = pr.get("po_id") if pr.get("po_id") in hidup else ""
