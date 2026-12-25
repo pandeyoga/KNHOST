@@ -15,12 +15,12 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | U1 | 2 | Komponen tampilan baku komputer dan HP | tergabung | [hasil](hasil/U1.md) |
 | X1 | — | Pemeriksaan bagian yang belum pernah diaudit: 20 temuan (5 tinggi, 9 sedang, 6 rendah) | selesai | dikerjakan G1-H, G1-I |
 | T0 | 1 | 11 uji yang sudah merah di `main` | tergabung | [hasil](hasil/T0.md) |
-| G1-H | 1 | Pesanan khusus jalur makloon benar dari sample sampai laba | ditinjau ulang | [hasil](hasil/G1-H.md) |
+| G1-H | 1 | Pesanan khusus jalur makloon benar dari sample sampai laba | diperbaiki sesudah ditinjau | [hasil](hasil/G1-H.md) |
 | G1-I | 1 | Harga nol, laporan mutasi, tugas terjadwal, mode adaptasi | tergabung | [hasil](hasil/G1-I.md) |
 | G5-A | 5 | Dasbor penjualan dengan satu definisi angka | tergabung | [hasil](hasil/G5-A.md) |
 | G2-A | 2 | Pelanggan cukup sampai kota, alamat boleh banyak | tergabung | [hasil](hasil/G2-A.md) |
-| G2-B | 2 | Satu catatan kejadian dokumen, satu kosakata status | diperbaiki sesudah ditinjau | [hasil](hasil/G2-B.md) |
-| G2-C | 2 | Keputusan sekali jadi, satu sumber angka, ganti sandi sendiri | jalan | [hasil](hasil/G2-C.md) |
+| G2-B | 2 | Satu catatan kejadian dokumen, satu kosakata status | tergabung | [hasil](hasil/G2-B.md) |
+| G2-C | 2 | Keputusan sekali jadi, satu sumber angka, ganti sandi sendiri | diperbaiki sesudah ditinjau | [hasil](hasil/G2-C.md) |
 | G2-D | 2 | Akses dan sisa kecil, batas hari WIB, pagar otomatis | diperbaiki sesudah ditinjau | [hasil](hasil/G2-D.md) |
 | G3-A | 3 | Gudang bekerja per gudang, opname sekali jalan untuk semua PT | diperbaiki sesudah ditinjau | [hasil](hasil/G3-A.md) |
 | G3-B | 3 | Aplikasi HP gudang lengkap | tergabung | [hasil](hasil/G3-B.md) |
@@ -31,8 +31,8 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G5-C | 5 | Keep dan Pending, rincian pelanggan | tergabung | [hasil](hasil/G5-C.md) |
 | G5-D | 5 | Siap data besar | diperbaiki sesudah ditinjau | [hasil](hasil/G5-D.md) |
 | G6-A | 6 | Pesanan khusus: form pendek, warna bebas, perkiraan selesai | tergabung | [hasil](hasil/G6-A.md) |
-| G6-B | 6 | Koreksi pesanan satu pintu | ditinjau ulang | [hasil](hasil/G6-B.md) |
-| G6-C | 6 | Retur ringkas satu alur | ditinjau ulang | [hasil](hasil/G6-C.md) |
+| G6-B | 6 | Koreksi pesanan satu pintu | diperbaiki sesudah ditinjau | [hasil](hasil/G6-B.md) |
+| G6-C | 6 | Retur ringkas satu alur | diperbaiki sesudah ditinjau | [hasil](hasil/G6-C.md) |
 | G6-D | 6 | Kunjungan dan prospek | tergabung | [hasil](hasil/G6-D.md) |
 | G7-T | 7 | Tahan mati di tengah transaksi | diperbaiki sesudah ditinjau | [hasil](hasil/G7-T.md) |
 | G7-L1 | 7 | Layar penjualan, retur, marketing | antre | |

@@ -82,13 +82,16 @@ def _sesudah(sebelum: Dict[str, Any], ubah: Dict[str, Any]) -> Dict[str, Any]:
 
 async def _catat(koleksi: str, dok: Dict[str, Any], dari: Any, ke: Any, aktor: Any, catatan: str,
                  lama: Optional[Dict[str, Any]] = None) -> None:
-    """`lama` = isi dokumen sebelum ditulis, bila diketahui: status yang ditulis ulang sama sambil mengganti tanggal atau
-    pemegangnya (PO diubah tanpa persetujuan ulang) dicatat sebagai perubahan itu."""
+    """`lama` = isi dokumen sebelum ditulis, bila diketahui: tanggal yang diganti pada tulisan yang sama (PO diubah) dicatat
+    sendiri, baik statusnya ikut berpindah maupun tidak."""
     jenis = kamus.jenis_dari(koleksi, dok)
-    if jenis and str(dari or "") != str(ke or ""):
-        await catat_kejadian(jenis, dok, "status", dari, ke, aktor, catatan=keterangan(aktor, catatan))
-    elif jenis and lama:
-        await catat_tenggat(koleksi, lama, dok, aktor, keterangan(aktor, catatan))
+    if not jenis:
+        return
+    pindah, catatan = str(dari or "") != str(ke or ""), keterangan(aktor, catatan)
+    if pindah:
+        await catat_kejadian(jenis, dok, "status", dari, ke, aktor, catatan=catatan)
+    if lama:
+        await catat_tenggat(koleksi, lama, dok, aktor, catatan, pindah=pindah)
 
 
 async def tulis(koleksi: str, saring: Dict[str, Any], ubah: Dict[str, Any], *, aktor: Any = None, catatan: str = "",
