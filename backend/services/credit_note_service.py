@@ -714,7 +714,7 @@ async def void(note_id: str, reason: str, actor: Any) -> Dict[str, Any]:
 
 # ── Nota debit lama (`awaiting_billing_rule`) — dipakai skrip migrasi ─────────────────────────────────────────────────
 async def awaiting_debit_notes() -> List[Dict[str, Any]]:
-    return await db.credit_notes.find({"kind": "debit_note", "billing_status": "awaiting_billing_rule"},
+    return await db.credit_notes.find({"kind": "debit_note", "billing_status": "awaiting_billing_rule", "status": {"$ne": "void"}},
                                       {"_id": 0}).sort([("created_at", 1), ("id", 1)]).to_list(None)
 
 
@@ -722,7 +722,7 @@ async def bill_legacy_debit_note(note_id: str, actor: Any) -> Dict[str, Any]:
     """Nota debit lama yang menunggu aturan tagih → ditagihkan lewat mesin ini: sisa terbukanya (`open_amount`, sesudah
     ditutup nota kredit) menjadi baris tagihan tambahan, bagian yang sudah terkirim dijurnal, lalu `settle`."""
     doc = await _nota(note_id)
-    if doc.get("billing_status") != "awaiting_billing_rule":
+    if doc.get("billing_status") != "awaiting_billing_rule" or doc.get("status") == "void":   # G2-C — nota batal tidak ditagihkan
         return normalize(doc)
     order = await _pesanan(doc["order_id"])
     gross = round(float(doc.get("gross_amount") or 0), 2)
@@ -732,7 +732,8 @@ async def bill_legacy_debit_note(note_id: str, actor: Any) -> Dict[str, Any]:
     net = round(open_amt - ppn, 2)
     plan = await plan_for(kind="debit_note", source="amendment", order=order, net=net, ppn=ppn)
     now = now_iso()
-    res = await pintu_status.tulis("credit_notes", {"id": note_id, "billing_status": "awaiting_billing_rule"}, {"$set": {
+    flt = {"id": note_id, "status": doc.get("status"), "billing_status": "awaiting_billing_rule"}
+    res = await pintu_status.tulis("credit_notes", flt, {"$set": {
         **plan, "source": note_source(doc) or "amendment", "status": "issued", "bill_gross": open_amt, "bill_ppn": ppn,
         "effects": {"allocation": "pending", "store_credit": "skipped", "journal": "pending"},
         "gl_status": "pending", "gl_error": "", "migrated_pk32_at": now, "migrated_pk32_by": _nama(actor),
