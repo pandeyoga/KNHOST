@@ -378,7 +378,7 @@ async def create_return_sj(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, An
     if not good:
         raise ValueError("Tidak ada potongan baik untuk dikirim balik.")
     from services.alamat_cetak import potret_kiriman
-    from services.shipment_service import _next_shipment_no
+    from services.shipment_service import _next_shipment_no, catat_kirim_balik
     entity = ret.get("entity_id", "")
     orig = await _orig_shipment(ret, e["roll_id"])
     no = await _next_shipment_no(entity)
@@ -412,6 +412,7 @@ async def create_return_sj(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, An
            "status": "dispatched", "created_by": actor.get("name", ""), "created_at": now_iso(), "logistics_id": ""}
     await db.shipments.insert_one(dict(doc))
     await catat_dibuat("shipments", doc, actor)
+    await catat_kirim_balik(doc, "potongan baik")
     await db.sales_returns.update_one({"id": ret["id"], "cutloss.id": ctl_id}, {"$set": {
         "cutloss.$.split.shipment_no": no, "cutloss.$.split.shipment_id": doc["id"], "updated_at": now_iso()}})
     doc.pop("_id", None)
