@@ -1144,7 +1144,7 @@ async def layer_inspection_invariants(db):
                `manager_override`, `migration` — semuanya BUKAN hasil inspeksi 4-point
                dan memang tidak punya dokumen SPK.
     INV-QC-03  baris yang DITAHAN (`hold`) wajib sejalan dengan roll-nya
-               (`inventory_rolls.inspection.hold.held`), karena pagar putaway membaca
+               (`roll_hold_service.aktif`: QC untuk SPK 4 poin, MD Quality untuk SPK lain), karena pagar putaway membaca
                yang di ROLL. Kalau dokumen bilang "ditahan" sementara roll tidak,
                barang menyimpang bisa masuk rak tanpa satu pun pesan.
     """
@@ -1153,7 +1153,10 @@ async def layer_inspection_invariants(db):
                       "manager_override", "migration", "initial"}
     EPS = 0.01
 
-    docs = await db.inspections.find({}, {"_id": 0, "number": 1, "lines": 1}).to_list(5000)
+    if str(ROOT / "backend") not in sys.path:
+        sys.path.insert(0, str(ROOT / "backend"))
+    from services import roll_hold_service as _rh   # G3-C — tahanan punya pemilik: SPK 4 poin milik QC, SPK lain milik MD Quality
+    docs = await db.inspections.find({}, {"_id": 0, "number": 1, "kind": 1, "lines": 1}).to_list(5000)
     if not docs:
         results["pass"] += 1
         line("PASS", G, "INV-QC: belum ada dokumen inspeksi (skip — valid)")
@@ -1163,7 +1166,7 @@ async def layer_inspection_invariants(db):
                 if ln.get("roll_id")}
     rolls = {r["id"]: r for r in await db.inventory_rolls.find(
         {"id": {"$in": list(roll_ids)}},
-        {"_id": 0, "id": 1, "roll_no": 1, "inspection": 1, "grade_history": 1}
+        {**{k: v for k, v in _rh.KOLOM_BACA.items() if k != "inspection.hold"}, "roll_no": 1, "inspection": 1, "grade_history": 1}
     ).to_list(20000)} if roll_ids else {}
 
     # ── INV-QC-01 + 02a + 03 (dokumen → roll) ────────────────────────────────
@@ -1195,7 +1198,7 @@ async def layer_inspection_invariants(db):
                     grade_tanpa_jejak.append(
                         f"{d.get('number')}/{ln.get('roll_no') or rid}\u2192{ln['grade_after']}")
             held_doc = bool(ln.get("hold"))
-            held_roll = bool(((insp.get("hold") or {}).get("held")))
+            held_roll = (_rh.QC if d.get("kind") == "qc_4point" else _rh.MD) in _rh.aktif(roll)
             if held_doc != held_roll:
                 tahanan_beda.append(f"{d.get('number')}/{ln.get('roll_no') or rid}"
                                     f"(dok {held_doc} vs roll {held_roll})")
