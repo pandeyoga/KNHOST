@@ -211,13 +211,15 @@ async def approve_payment(order_id: str, payload: NoteIn, request: Request) -> D
     async with kunci_pesanan(order_id, "setujui bayar sample"):
         kunci = (await _saga.claim_terbaca("sales_orders", order, "sample_approve_payment", actor=actor["name"]))[_saga.LOCK]["token"]
         try:
-            return await _setujui_bayar(order, payload.note, actor, ulang)
+            return await _setujui_bayar(order, payload.note, actor, ulang, kunci)
         finally:
             await _saga.release("sales_orders", order_id, kunci)
 
 
-async def _setujui_bayar(order: Dict[str, Any], note: str, actor: Dict[str, Any], ulang: bool) -> Dict[str, Any]:
+async def _setujui_bayar(order: Dict[str, Any], note: str, actor: Dict[str, Any], ulang: bool, kunci: str) -> Dict[str, Any]:
+    """Isi `approve_payment` sambil memegang pesanannya; `kunci` disebut di saringan supaya tulisannya sendiri tidak tertolak."""
     order_id = order["id"]
+    pegangan = {"id": order_id, "saga_lock.token": kunci}
     pa = list(order.get("pending_approvals") or [])
     for p in pa:
         if p.get("type") == "pembayaran_sampel" and p.get("status") == "pending":
@@ -230,12 +232,11 @@ async def _setujui_bayar(order: Dict[str, Any], note: str, actor: Dict[str, Any]
            "sample_payment_approved_amount": float(order.get("grand_total") or 0)}
     if ulang:
         # F-15 — persetujuan ULANG sesudah panjang aktual mengubah tagihan melewati toleransi (status SO tidak mundur).
-        await pintu_status.tulis("sales_orders", {"id": order_id}, {"$set": isi},
-                                 hanya_dari={"sample_payment_status": "reapproval_required"})
+        await pintu_status.tulis("sales_orders", pegangan, {"$set": isi}, hanya_dari={"sample_payment_status": "reapproval_required"})
         await audit(actor["name"], "sample_payment_reapproved", "sales_order", order_id,
                     {"number": order["number"], "amount": order.get("grand_total"), "note": note})
         return safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
-    await pintu_status.tulis("sales_orders", {"id": order_id}, {"$set": isi},
+    await pintu_status.tulis("sales_orders", pegangan, {"$set": isi},
                              hanya_dari={"status": "waiting_approval", "sample_payment_status": order.get("sample_payment_status")})
     return await so_transition(order_id, ["waiting_approval"], "approved", actor["name"], "sample_payment_approved",
                                {"approved_by": actor["name"], "note": note}, rincian={"number": order["number"], "note": note})

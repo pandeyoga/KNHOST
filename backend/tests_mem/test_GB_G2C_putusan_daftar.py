@@ -135,6 +135,9 @@ async def test_lanjut_harga_normal_kalah_dari_putusan_lain(db, aplikasi, sela):
     assert e.value.status_code == 409
     d = await _so(db, i)
     assert d["status"] == "waiting_approval" and [p["status"] for p in d["pending_approvals"]] == ["rejected", "pending"]
+    i = await _pesanan(db, "so_normal2", _entri("a1", "special_price", "rejected"))   # sendirian: berhasil, kuncinya dilepas
+    await so_release_service.continue_normal_price(i, "a1", AKTOR)
+    assert (await _so(db, i))["status"] == "approved"
 
 
 async def test_pembatalan_tidak_menimpa_putusan_yang_baru_masuk(db, aplikasi, sela):
@@ -172,6 +175,11 @@ async def test_bayar_sample_satu_catatan_dan_tidak_menimpa(klien, db, kepala_adm
     assert r.status_code == 200 and r.json()["status"] == "approved", r.text
     catatan = await db.audit_logs.find({"entity_id": i, "action": "sample_payment_approved"}).to_list(5)
     assert len(catatan) == 1 and "lunas" in str(catatan[0])
+    assert (await _so(db, i))["pending_approvals"][0]["status"] == "approved"
+    # F-15 — tagihan berubah sesudah dipotong: disetujui ulang tanpa mengubah tahap pesanan.
+    await db.sales_orders.update_one({"id": i}, {"$set": {"status": "confirmed", "sample_payment_status": "reapproval_required", "grand_total": 1500.0}})
+    r = await klien.post(f"/api/sample-orders/{i}/approve-payment", json={"note": "lunas lagi"}, headers=kepala_admin)
+    assert r.status_code == 200 and (r.json()["status"], r.json()["sample_payment_approved_amount"]) == ("confirmed", 1500.0), r.text
     i = await _pesanan(db, "so_sample2", _entri("a1", "pembayaran_sampel"), **isi)
     sela("sales_orders", i, {"$set": {"pending_approvals.0.status": "rejected"}})
     r = await klien.post(f"/api/sample-orders/{i}/approve-payment", json={"note": "lunas"}, headers=kepala_admin)
@@ -307,7 +315,8 @@ async def test_tagihan_antar_pt_ditahan_selama_anulir_gaji(db, aplikasi):
     from services import interco_charge_service as ics
     run = {"id": "run_tahan"}
     dasar = dict(source={"run_id": "run_tahan"}, status="open", settle_status="none", outstanding=10.0, settlements=[])
-    await db.interco_charges.insert_many([_dok("ic1", **dasar), _dok("ic2", **{**dasar, "settle_status": "settling"})])
+    await db.interco_charges.insert_many([_dok("ic1", to_entity_id="ent_a", **dasar),
+                                         _dok("ic2", to_entity_id="ent_b", **{**dasar, "settle_status": "settling"})])
     with pytest.raises(ics.ChargeError):
         await ics.tahan_void(run)
     assert [c["settle_status"] async for c in db.interco_charges.find({"source.run_id": "run_tahan"}).sort("id", 1)] == ["none", "settling"]
@@ -357,7 +366,7 @@ async def test_hitung_ulang_sample_tidak_menghidupkan_yang_batal(db, aplikasi, s
 
 async def test_status_kontrak_diputus_dari_yang_terlihat(klien, db, kepala_admin, sela):
     k = dict(contract_number="KTR-1", contract_type="purchase", status="active", partner_id="s1", partner_name="Pemasok", notes="",
-             tariff_basis="kg", tariff_rate=1000.0, product_id="", aux_fees=[])
+             tariff_basis="kg", tariff_qty_source="output", tariff_rate=1000.0, product_id="", aux_fees=[])
     await db.supplier_contracts.insert_many([_dok("ktr1", **k), _dok("ktr2", **k)])
 
     async def putus(i, **isi):
@@ -399,7 +408,7 @@ async def test_status_asing_lama_yang_ikut_dikirim_tidak_menolak_simpan(klien, d
     assert r.status_code == 400
     from services.product_template_service import update_template
     await db.product_templates.insert_one(_dok("tpl_lama", name="Induk", sku_prefix="ZZ", fabric_type="woven", stage="finished", base_unit="meter",
-                                               status="arsip_lama", axes=[]))
+                                               gramasi=150, lebar=1.5, status="arsip_lama", axes=[]))
     await db.products.insert_one(_dok("prd_lama", template_id="tpl_lama", sku="ZZ-1", name="Varian", status="active"))
     d = await update_template("tpl_lama", {"description": "baru", "status": "arsip_lama"})
     assert (d["description"], d["status"]) == ("baru", "arsip_lama")
