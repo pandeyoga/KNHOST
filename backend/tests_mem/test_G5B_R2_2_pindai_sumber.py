@@ -56,6 +56,8 @@ async def test_G5B_R2_2_U1_ump_dan_kasus_dikenali(klien, kepala_admin, db, siap)
     from services import contra_bon_scan as scan
     await _cb_potong(klien, kepala_admin, db, "vb_r22_a", "sup_r21", siap["ump"], 600_000)
     assert [x for x in await scan.deduction_over_source() if x.get("ref_id") == siap["ump"]] == []
+    from pembantu_lebih_bayar import lebih_bayar   # P1-F — uang muka hanya dari kelebihan bayar yang nyata
+    await lebih_bayar(db, "sup_r21k", KSC, 300_000)
     r = await klien.post("/api/finance-cases", headers=kepala_admin, json={
         "case_type": "lebih_bayar_supplier", "amount": 300_000, "supplier_id": "sup_r21k", "entity_id": KSC,
         "source": {"kind": "manual", "label": "uji pemindai sumber"}})

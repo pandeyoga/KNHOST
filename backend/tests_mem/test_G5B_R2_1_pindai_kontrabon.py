@@ -103,6 +103,8 @@ async def test_G5B_R2_1_U3_pemakaian_bayar_tagihan_ikut_dijumlah(klien, kepala_a
 
 async def test_G5B_R2_1_U4_kasus_di_kontrabon_bersih(klien, kepala_admin, db, siap):
     from services import contra_bon_scan as scan
+    from pembantu_lebih_bayar import lebih_bayar   # P1-F — uang muka hanya dari kelebihan bayar yang nyata
+    await lebih_bayar(db, "sup_r21k", KSC, 300_000)
     r = await klien.post("/api/finance-cases", headers=kepala_admin, json={
         "case_type": "lebih_bayar_supplier", "amount": 300_000, "supplier_id": "sup_r21k", "entity_id": KSC,
         "source": {"kind": "manual", "label": "uji pemindai"}})

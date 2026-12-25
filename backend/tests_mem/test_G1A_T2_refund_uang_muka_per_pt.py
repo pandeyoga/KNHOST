@@ -59,6 +59,10 @@ async def dunia(db, kepala_admin):
 async def _kasus(klien, kepala, eid: str, aksi: str, nominal: float):
     """ALUR: kasus "lebih bayar pemasok" → uang muka / pengembalian dana. → (kasus, jawaban resolve)."""
     h = _h(kepala, eid)
+    if aksi == "uang_muka_supplier":   # P1-F — uang muka hanya dari kelebihan bayar yang nyata
+        from db import db as _db
+        from pembantu_lebih_bayar import lebih_bayar
+        await lebih_bayar(_db, SUP, eid, nominal)
     r = await klien.post("/api/finance-cases", headers=h, json={
         "case_type": "lebih_bayar_supplier", "amount": nominal, "supplier_id": SUP, "entity_id": eid,
         "source": {"kind": "manual", "label": f"uji G1A2 {aksi}"}})

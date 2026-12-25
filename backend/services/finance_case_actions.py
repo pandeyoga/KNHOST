@@ -701,11 +701,16 @@ async def _cek_settlement_antar_entitas(case, p):
         await money.assert_pair(owner, receiver, what="Dokumen antar-PT salah transfer")
     except money.IntercoMoneyError as exc:
         raise CaseActionError(str(exc)) from exc
-    if (case.get("source") or {}).get("id") and (case.get("source") or {}).get("kind") == "bank_holding":
-        ln = await _holding_line(case)
-        sisa = _amt(ln.get("holding_remaining", ln.get("amount")))
-        if amount > sisa + EPS:
-            raise CaseActionError(f"Nominal {_rp(amount)} melebihi sisa titipan {_rp(sisa)}")
+    # P1-F (R1-6) — uangnya harus nyata: titipan dana di rekening PT penerima (jurnalnya mengurangi 2-1950 titipan itu).
+    if not (case.get("source") or {}).get("id") or (case.get("source") or {}).get("kind") != "bank_holding":
+        raise CaseActionError("Kasus ini belum menunjuk uang masuknya. Buka Rekonsiliasi Bank PT yang menerima uangnya, jadikan mutasinya "
+                              "titipan dana, lalu buat kasus dari Dana Titipan itu.")
+    ln = await _holding_line(case)
+    if (ln.get("entity_id") or receiver) != receiver:
+        raise CaseActionError("Titipan dana itu masuk ke rekening PT lain, bukan PT kasus ini. Buat kasusnya dari PT yang menerima uangnya.")
+    sisa = _amt(ln.get("holding_remaining", ln.get("amount")))
+    if amount > sisa + EPS:
+        raise CaseActionError(f"Nominal {_rp(amount)} melebihi sisa titipan {_rp(sisa)}")
     await _targets("kasus", [{"order_id": order_id, "amount": amount}],
                    customer_id=case.get("customer_id") or o.get("customer_id") or "", entity_id=owner)
     lunas = await _akun_tujuan(order_id, amount)
@@ -725,6 +730,11 @@ async def _cek_settlement_antar_entitas(case, p):
     return plan
 
 
+def _tagihan_kasus(case) -> str:
+    src = case.get("source") or {}
+    return (src.get("id") or "") if src.get("kind") == "vendor_bill" else ""
+
+
 async def _supplier(case, p) -> Dict[str, Any]:
     sup = await db.suppliers.find_one({"id": p.get("supplier_id") or case.get("supplier_id") or ""}, {"_id": 0})
     if not sup:
@@ -739,9 +749,14 @@ async def _supplier(case, p) -> Dict[str, Any]:
 
 
 async def _cek_uang_muka_supplier(case, p):
+    from services import supplier_advance_service as sas
     amount = _nominal(p)
-    await _supplier(case, p)
+    sup = await _supplier(case, p)
     ent = case.get("entity_id") or ""
+    try:   # P1-F (R1-2) — hanya dari kelebihan bayar yang nyata dan belum pernah dijadikan uang muka
+        await sas.periksa_kelebihan(ent, sup["id"], sup.get("name", ""), amount, bill_id=_tagihan_kasus(case))
+    except sas.KelebihanTidakAda as exc:
+        raise CaseActionError(str(exc)) from exc
     plan = _rencana([ent])
     plan["journals"] = [_j(ent, await gl.akun_uang_muka_pemasok(ent), gl.ACC_HUTANG, amount, "ap_adv")]
     return plan
@@ -1298,7 +1313,16 @@ async def act_uang_muka_supplier(case: Dict[str, Any], p: Dict[str, Any],
     if not sup:
         raise CaseActionError("Supplier tidak ditemukan")
     akun_um = await gl.akun_uang_muka_pemasok(case.get("entity_id", ""))
-    await _sekali("uang_muka_pemasok", lambda: _inc_uang_muka(sup_id, amount, _kunci("uang_muka")))
+    # P1-F (R1-2) — kelebihan bayarnya ditandai terpakai dulu, bersyarat; kalah dari kasus lain → niatnya dicabut. Niat dari
+    # sebelum aturan ini (uang mukanya sudah bertambah) diteruskan apa adanya.
+    from services import supplier_advance_service as sas
+    kunci_um, dasar = _kunci("uang_muka"), []
+    if kunci_um and not await db.suppliers.find_one({"id": sup_id, "advance_langkah": kunci_um}, {"_id": 1}):
+        try:
+            dasar = (await _sekali("kelebihan_bayar", lambda: _tandai_kelebihan(case, sup, amount, kunci_um)))["tagihan"]
+        except sas.KelebihanTidakAda as exc:
+            raise CaseIntentDropped(str(exc)) from exc
+    await _sekali("uang_muka_pemasok", lambda: _inc_uang_muka(sup_id, amount, kunci_um))
     je = await _jurnal(case, entity_id=case.get("entity_id", ""), amount=amount,
                        debit_acc=akun_um, credit_acc=gl.ACC_HUTANG,
                        label=f"{case['number']} · uang muka supplier {sup.get('name', '')}",
@@ -1306,7 +1330,14 @@ async def act_uang_muka_supplier(case: Dict[str, Any], p: Dict[str, Any],
     docs = _je_doc(je, f"Jurnal Dr {akun_um} Uang Muka / Cr 2-1100 Utang Usaha")
     docs.append(_doc("supplier_advance", sup_id, sup.get("code", ""),
                      f"Saldo uang muka {sup.get('name', '')} +{_rp(amount)}"))
+    docs += [_doc("vendor_bill", x["bill_id"], x["nomor"], f"Kelebihan bayar {_rp(x['nominal'])}") for x in dasar]
     return {"documents": docs, "amount": amount}
+
+
+async def _tandai_kelebihan(case: Dict[str, Any], sup: Dict[str, Any], amount: float, kunci: str) -> Dict[str, Any]:
+    from services import supplier_advance_service as sas
+    return {"tagihan": await sas.pakai_kelebihan(case.get("entity_id", ""), sup["id"], sup.get("name", ""), amount, kunci,
+                                                 bill_id=_tagihan_kasus(case))}
 
 
 async def _inc_uang_muka(sup_id: str, delta: float, kunci: str = "") -> Dict[str, Any]:

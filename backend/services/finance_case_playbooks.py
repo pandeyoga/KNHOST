@@ -194,7 +194,8 @@ PLAYBOOKS: List[Dict[str, Any]] = [
 
     _P("salah_entitas", "Pelanggan bayar ke PT yang salah",
        "Uang masuk ke rekening PT lain dalam grup, padahal tagihannya milik PT ini.",
-       ["Tentukan PT pemilik tagihan dan pesanan yang dilunasi.",
+       ["Buat kasusnya dari Dana Titipan di Rekonsiliasi Bank PT yang menerima uangnya.",
+        "Tentukan PT pemilik tagihan dan pesanan yang dilunasi.",
         "Buat settlement antar entitas: PT penerima uang mengakui utang ke PT pemilik "
         "tagihan, dan PT pemilik tagihan mengakui piutang antar-perusahaan.",
         "Netting/pelunasan berkala antar PT menyusul di FASE G-6."],
@@ -204,12 +205,12 @@ PLAYBOOKS: List[Dict[str, Any]] = [
            ["owner_entity_id", "order_id", "amount"],
            "2 jurnal berpasangan (Dr 2-1950/Cr 2-1250 di PT penerima · "
            "Dr 1-1250/Cr 1-1200 di PT pemilik) + pembayaran menempel di pesanan")],
-       source_kinds=["bank_holding", "manual"],
+       source_kinds=["bank_holding"],
        reason_codes=["case_wrong_entity"]),
 
     _P("lebih_bayar_supplier", "Kelebihan bayar ke supplier",
        "Kita membayar supplier lebih besar dari tagihannya.",
-       ["Pastikan kelebihannya nyata (bandingkan tagihan vs pembayaran).",
+       ["Pastikan kelebihannya nyata: ada tagihan yang pembayarannya melebihi nilainya dan belum dijadikan uang muka.",
         "Pilih: jadikan uang muka yang dipotongkan pada tagihan berikutnya, "
         "atau catat pengembalian dana dari supplier saat uangnya benar-benar masuk."],
        [_A("uang_muka_supplier", "Jadikan uang muka supplier",
