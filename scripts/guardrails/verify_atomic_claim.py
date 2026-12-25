@@ -17,6 +17,10 @@ sah hanya bila ID-nya ada di `docs/blueprint/INDEKS_UNIT.md` dan statusnya di
 `docs/blueprint/STATUS.md` belum `selesai`/`tervalidasi` (begitu unit selesai → MERAH
 sampai diganti mekanisme nyata).
 
+G7-T3 — setiap aksi yang mengunci dokumen (`claim*`, `kunci_baru`) punya nasib tertulis bila prosesnya mati: berniat dan
+terdaftar di `niat.PELANJUT_KUNCI`, tanpa niat dan terdaftar di `niat.LEPAS_OTOMATIS`, atau beralasan di `TANPA_PELANJUT`
+(daftar yang hanya boleh berkurang).
+
 Pakai:  python3 scripts/guardrails/verify_atomic_claim.py
         python3 scripts/guardrails/verify_atomic_claim.py --self-test
 """
@@ -541,6 +545,213 @@ def check(sources: dict[tuple[str, str], str], reviewed=REVIEWED, unreviewed: li
     return g
 
 
+# ── G7-T3 — setiap kunci tahu nasibnya bila prosesnya mati ──────────────────────────────────────────────────────────
+#: pintu pembuat kunci → letak argumen aksinya.
+PINTU_KUNCI = {"claim": 2, "claim_tunggu": 2, "claim_terbaca": 2, "kunci_baru": 0}
+#: Aksi yang tidak diteruskan dan tidak lepas sendiri, dengan alasannya. Isinya hanya boleh berkurang: aksi baru didaftarkan di
+#: `services/niat.py`, dan yang sudah terdaftar atau hilang harus dihapus dari sini.
+TANPA_PELANJUT: dict[str, str] = {
+    **{f"store_credit_{a}": "kunci saldo pelanggan yang tertinggal diambil alih pemakai saldo berikutnya (`store_credit_service._warisi`)"
+       for a in ("adjust", "adjust_reverse", "issue", "payout", "payout_reversal", "redeem", "redeem_reverse", "repost", "reversal")},
+    **{a: "belum: opname, tutup sisa pesanan, dan retur dikerjakan unit G7-T2" for a in (
+        "cycle_count_complete", "order_close_remaining", "purchase_return_finalize_stock", "purchase_return_goods_back",
+        "purchase_return_partial_goods_back", "purchase_return_reverse", "purchase_return_ship_to_supplier", "return_back_shipment",
+        "return_manifest_cancel", "return_manifest_cost", "return_manifest_cost_retry", "return_manifest_dispatch", "return_manifest_receive",
+        "return_manifest_roll_remove", "return_manifest_rolls", "return_supplier_claim_forward", "sales_return_create_purchase_return",
+        "sales_return_intake_repair", "sales_return_qc2_fate", "sales_return_qc2_lost", "sales_return_quarantine_release",
+        "sales_return_reverse_writeoff", "transfer_ownership")},
+    **{a: "belum ditinjau: kunci yang tertinggal menunggu orang di layar Kunci Saga" for a in (
+        # pesanan penjualan dan sample
+        "order_submitted", "outbound_tasks_from_order", "release_reservation", "reservation_expire", "sample_approve_payment", "sample_cut",
+        "sample_decide", "sample_resubmit_payment", "so_approval_decide", "so_approval_evidence", "so_approve", "so_lanjut_harga_normal",
+        "so_lot_approval", "so_request_credit_approval", "so_special_price_request",
+        # gudang
+        "complete", "convert", "initial_registration_approve", "loading_check_complete", "makloon_loading_complete", "putaway_arrival_trip",
+        "putaway_close_remaining", "putaway_confirm_arrival", "putaway_dispatch", "putaway_publish", "putaway_resolve_exception",
+        "transfer_cancel", "transfer_reject", "transfer_status", "verify_complete",
+        # katalog dan lainnya
+        "apply", "catalog_write", "category_update", "esign_verify", "ganti_kode_produk", "ganti_kode_produk_batal", "generate_variants",
+        "grade_varian", "impor_bmm_warna", "lead_convert", "price_impact_apply", "product_mockup", "rnd_catalog_approve",
+        "rnd_catalog_release", "rollback", "template_archive", "template_update")},
+}
+
+
+def _sumber_backend() -> dict[str, str]:
+    return {str(p.relative_to(BACKEND)): p.read_text(encoding="utf-8") for p in sorted(BACKEND.rglob("*.py"))
+            if not {"tests", "tests_mem", "__pycache__"} & set(p.relative_to(BACKEND).parts)}
+
+
+def _nama_panggilan(n: ast.Call) -> str:
+    return n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "")
+
+
+class _Modul:
+    """Satu berkas: nilai yang diberikan ke tiap nama per cakupan, panggilannya beserta rantai fungsi pembungkusnya, dan nama
+    yang dipakainya untuk `atomic_claim`."""
+
+    def __init__(self, sumber: str):
+        self.nilai: dict[tuple, list] = {}
+        self.panggilan: list[tuple[tuple, ast.Call]] = []
+        self.alias, self.pintu, self.sebut = set(), {}, set()
+        self._jalan(ast.parse(sumber), ())
+
+    def _jalan(self, n, rantai):
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            rantai = (n, *rantai)
+        elif isinstance(n, (ast.Import, ast.ImportFrom)):
+            dari = (getattr(n, "module", "") or "").split(".")[-1]
+            self.sebut |= {dari, *(x.name.split(".")[-1] for x in n.names)}
+            self.alias |= {x.asname or x.name for x in n.names if x.name == "atomic_claim"}
+            self.pintu.update({x.asname or x.name: x.name for x in n.names if dari == "atomic_claim" and x.name in PINTU_KUNCI})
+        elif isinstance(n, ast.Assign):
+            for t in n.targets:
+                self._beri(t, n.value, rantai)
+        elif isinstance(n, ast.AnnAssign) and n.value:
+            self._beri(n.target, n.value, rantai)
+        elif isinstance(n, ast.Call):
+            self.panggilan.append((rantai, n))
+        for a in ast.iter_child_nodes(n):
+            self._jalan(a, rantai)
+
+    def _beri(self, t, v, rantai):
+        if isinstance(t, ast.Name):
+            self.nilai.setdefault((rantai[0] if rantai else None, t.id), []).append(v)
+        elif isinstance(t, ast.Tuple):   # a, b = x, y  atau  a, b = PETA[kunci]
+            for i, x in enumerate(t.elts):
+                self._beri(x, ast.Subscript(v, ast.Constant(i), ast.Load()), rantai)
+
+    def pintu_kunci(self, c: ast.Call) -> str:
+        f = c.func
+        if isinstance(f, ast.Attribute):
+            return f.attr if f.attr in PINTU_KUNCI and getattr(f.value, "id", "") in self.alias else ""
+        return self.pintu.get(getattr(f, "id", ""), "")
+
+
+def _argumen(c: ast.Call, letak: int, nama: str):
+    return c.args[letak] if len(c.args) > letak else next((k.value for k in c.keywords if k.arg == nama), None)
+
+
+def aksi_kunci(sumber: dict[str, str]) -> list[tuple[str, bool | None, str]]:
+    """Semua aksi yang mengunci dokumen → [(aksi atau "?teks", berniat, "berkas:baris")]; berniat `None` = tergantung pemanggilnya.
+    Nama dibaca dari fungsinya, lalu modulnya, lalu modul yang diimpor; yang datang dari parameter dibaca dari pemanggilnya."""
+    modul = lru_cache(None)(lambda b: _Modul(sumber[b]))
+
+    def pemanggil(b, f):
+        for bb, teks in sumber.items():
+            if f"{f.name}(" in teks and (bb == b or Path(b).stem in teks):
+                for rantai, c in modul(bb).panggilan:
+                    if _nama_panggilan(c) == f.name and (bb == b or isinstance(c.func, ast.Attribute) or f.name in modul(bb).sebut):
+                        yield bb, rantai, c
+
+    def wujud(n, b, rantai, dalam=0) -> list[tuple]:
+        """Nama, isi peta, dan pilihan diurai sampai nilainya → [(simpul, berkas, rantai)]."""
+        if isinstance(n, ast.IfExp):
+            return wujud(n.body, b, rantai, dalam) + wujud(n.orelse, b, rantai, dalam)
+        if dalam > 8 or not isinstance(n, (ast.Name, ast.Attribute, ast.Subscript)):
+            return [(n, b, rantai)]
+        temu = None
+        if isinstance(n, ast.Subscript):
+            temu = []
+            for w, bb, r in wujud(n.value, b, rantai, dalam + 1):
+                if isinstance(w, ast.Dict):
+                    temu += [(v, bb, r) for v in w.values]
+                elif isinstance(w, (ast.Tuple, ast.List)) and isinstance(n.slice, ast.Constant) and isinstance(n.slice.value, int):
+                    temu += [(w.elts[n.slice.value], bb, r)]
+                else:
+                    return [(n, b, rantai)]
+        elif isinstance(n, ast.Name):
+            for i, f in enumerate(rantai):
+                par, kw = [a.arg for a in [*f.args.posonlyargs, *f.args.args]], [a.arg for a in f.args.kwonlyargs]
+                if (f, n.id) in modul(b).nilai:
+                    temu = [(v, b, rantai[i:]) for v in modul(b).nilai[(f, n.id)]]
+                elif n.id in par + kw:
+                    letak = par.index(n.id) - (par[0] in ("self", "cls")) if n.id in par else 99
+                    temu = [(a, bb, r) for bb, r, c in pemanggil(b, f) if (a := _argumen(c, letak, n.id)) is not None]
+                    bawaan = {**dict(zip(reversed(par), reversed(f.args.defaults))), **dict(zip(kw, f.args.kw_defaults))}.get(n.id)
+                    temu += [(bawaan, b, ())] if bawaan is not None else []
+                if temu is not None:
+                    break
+            else:
+                temu = [(v, b, ()) for v in modul(b).nilai.get((None, n.id), [])]
+        if not temu and not isinstance(n, ast.Subscript):
+            nama = n.attr if isinstance(n, ast.Attribute) else n.id
+            temu = [(v, bb, ()) for bb in sumber if bb != b and Path(bb).stem in modul(b).sebut and nama in sumber[bb]
+                    for v in modul(bb).nilai.get((None, nama), [])]
+        return [x for v, bb, r in temu for x in wujud(v, bb, r, dalam + 1)] or [(n, b, rantai)]
+
+    def baca(n, b, rantai) -> list[str]:
+        out = []
+        for w, bb, r in wujud(n, b, rantai):
+            if isinstance(w, ast.Constant):
+                out.append(str(w.value))
+            elif isinstance(w, ast.JoinedStr):
+                hasil = [""]
+                for v in w.values:
+                    isi = [str(v.value)] if isinstance(v, ast.Constant) else ["*" if x.startswith("?") else x for x in baca(v.value, bb, r)]
+                    hasil = [h + x for h in hasil for x in isi]
+                out += ["?" + x if "*" in x.split(":")[0] else x for x in hasil]
+            elif not (isinstance(w, ast.Subscript) and getattr(w.slice, "value", "") in ("action", "aksi")):   # aksi yang sudah tersimpan
+                out.append("?" + ast.unparse(w))
+        return out
+
+    out = []
+    for b, teks in sumber.items():
+        if b == "services/atomic_claim.py" or not any(f"{p}(" in teks for p in PINTU_KUNCI):
+            continue
+        for rantai, c in modul(b).panggilan:
+            pintu = modul(b).pintu_kunci(c)
+            if pintu:
+                niat = _argumen(c, 2 if pintu == "kunci_baru" else 99, "niat")
+                berniat = niat is not None
+                if isinstance(niat, ast.Name) and any(isinstance(w, ast.Constant) and w.value is None for w, *_ in wujud(niat, b, rantai)):
+                    berniat = None
+                a = _argumen(c, PINTU_KUNCI[pintu], "action")
+                out += [(x, berniat, f"{b}:{c.lineno}") for x in dict.fromkeys(baca(a, b, rantai) if a is not None else ["?tanpa aksi"])]
+    return out
+
+
+def daftar_niat(sumber: str | None = None) -> tuple[set[str], set[str]]:
+    """Aksi di `PELANJUT_KUNCI` dan `LEPAS_OTOMATIS` (`services/niat.py`), dibaca tanpa menjalankan aplikasinya."""
+    isi = {}
+    for n in ast.parse(sumber if sumber is not None else (BACKEND / "services" / "niat.py").read_text(encoding="utf-8")).body:
+        if isinstance(n, (ast.Assign, ast.AnnAssign)):
+            t = n.target if isinstance(n, ast.AnnAssign) else n.targets[0]
+            if getattr(t, "id", "") in ("PELANJUT_KUNCI", "LEPAS_OTOMATIS"):
+                isi[t.id] = set(eval(compile(ast.Expression(n.value), "niat.py", "eval"), {"__builtins__": {}}))   # noqa: S307
+    return isi["PELANJUT_KUNCI"], isi["LEPAS_OTOMATIS"]
+
+
+def periksa_nasib(g: Guard, aksi: list[tuple[str, bool | None, str]], pelanjut: set[str], lepas: set[str], menunggu: dict[str, str]) -> Guard:
+    """Aksi berniat wajib punya pelanjut; aksi tanpa niat wajib terdaftar lepas sendiri. Selain itu: `TANPA_PELANJUT`."""
+    dipakai = set()
+    for x, berniat, letak in aksi:
+        g.bump()
+        k = x.split(":")[0]
+        if x.startswith("?"):
+            g.add(f"backend/{letak}: aksi kuncinya tidak terbaca (`{x[1:]}`). Tulis sebagai teks tetap atau konstanta modul.")
+        elif k in (pelanjut | lepas if berniat is None else pelanjut if berniat else lepas):
+            continue
+        elif k in menunggu:
+            dipakai.add(k)
+        elif berniat:
+            g.add(f"backend/{letak}: aksi '{k}' menyimpan niat tetapi tidak ada pelanjutnya di `niat.PELANJUT_KUNCI`: dokumennya terkunci bila prosesnya mati.")
+        else:
+            g.add(f"backend/{letak}: aksi '{k}' tidak terdaftar. Simpan niatnya dan daftarkan pelanjutnya di `niat.PELANJUT_KUNCI`, atau daftarkan di "
+                  "`niat.LEPAS_OTOMATIS` bila kuncinya aman dilepas sendiri.")
+    for k, alasan in menunggu.items():
+        g.bump()
+        if k not in dipakai:
+            g.add(f"TANPA_PELANJUT '{k}': aksinya sudah terdaftar atau tidak ada lagi. Hapus barisnya (daftar ini hanya boleh berkurang).")
+        elif len(alasan.strip()) < 20:
+            g.add(f"TANPA_PELANJUT '{k}': alasannya terlalu pendek (<20 huruf).")
+    return g
+
+
+def periksa() -> Guard:
+    g = check(endpoint_sources(), REVIEWED, unreviewed_rows(), helpers=helper_sources())
+    return periksa_nasib(g, aksi_kunci(_sumber_backend()), *daftar_niat(), TANPA_PELANJUT)
+
+
 def self_test() -> int:
     fails = 0
     n_case = 0
@@ -709,7 +920,36 @@ def self_test() -> int:
     case("none: alasan menyebut mengapa ulangan aman → hijau", {K: no_claim},
          {K: ("none", "satu dokumen $set nilai sama; ulangan menulis nilai yang sama")}, False)
 
-    real = check(endpoint_sources(), REVIEWED, unreviewed_rows(), helpers=helper_sources())
+    # ── G7-T3 — nasib kunci bila prosesnya mati ─────────────────────────────────────────────────────────────────────
+    def nasib(name, sumber, expect_red, expect_msg="", menunggu=None):
+        kepala = "from services import atomic_claim as saga\n"
+        aksi = aksi_kunci({b: kepala + s for b, s in sumber.items()})
+        g = periksa_nasib(Guard("INV-ATOMIC-01", name), aksi, {"terus"}, {"lepas"}, menunggu or {})
+        ok = bool(g.violations) == expect_red and (not expect_msg or any(expect_msg in v for v in g.violations))
+        report(name, ok, "MERAH" if g.violations else "hijau")
+
+    klaim = "async def f(d, n=None):\n    await saga.claim('x', d, {}{})\n"
+    nasib("kunci: aksi baru tanpa pelanjut → MERAH", {"a.py": klaim.format("'baru'", "")}, True, "tidak terdaftar")
+    nasib("kunci: aksi baru lewat kunci_baru → MERAH", {"a.py": "def f():\n    return saga.kunci_baru('baru', 'x', {})\n"}, True, "tidak ada pelanjutnya")
+    nasib("kunci: berniat dan berpelanjut → hijau", {"a.py": klaim.format("'terus'", ", niat={'a': 1}")}, False)
+    nasib("kunci: berniat tetapi hanya terdaftar lepas sendiri → MERAH", {"a.py": klaim.format("'lepas'", ", niat={'a': 1}")}, True)
+    nasib("kunci: tanpa niat dan terdaftar lepas sendiri → hijau", {"a.py": klaim.format("'lepas'", "")}, False)
+    nasib("kunci: berpelanjut tetapi klaimnya tanpa niat (tidak pernah diteruskan) → MERAH", {"a.py": klaim.format("'terus'", "")}, True)
+    nasib("kunci: aksi bertambahan `:rincian` dibaca awalannya → hijau", {"a.py": klaim.format("f'lepas:{d}'", "")}, False)
+    nasib("kunci: aksi tidak terbaca → MERAH", {"a.py": klaim.format("d.jenis()", "")}, True, "tidak terbaca")
+    nasib("kunci: `claim` milik modul lain tidak dihitung → hijau", {"a.py": "async def f(d):\n    await desain.claim(d, 1, 'baru')\n"}, False)
+    lewat = "async def pegang(d, aksi, n=None):\n    await saga.claim('x', d, aksi, niat=n)\n"
+    nasib("kunci: aksi dari parameter, pemanggil modul lain memakai aksi baru → MERAH",
+          {"m.py": lewat, "a.py": "from services import m\nasync def f(d):\n    await m.pegang(d, 'baru')\n"}, True, "'baru'")
+    nasib("kunci: aksi dari parameter, semua pemanggil terdaftar → hijau", {"m.py": lewat + "async def f(d):\n    await pegang(d, 'lepas')\n"}, False)
+    nasib("kunci: aksi dari peta konstanta → isinya dibaca (MERAH karena 'baru')",
+          {"a.py": "P = {'a': ('x', 'lepas'), 'b': ('y', 'baru')}\nasync def f(d, k):\n    c, aksi = P[k]\n    await saga.claim(c, d, aksi)\n"}, True, "'baru'")
+    nasib("kunci: aksi beralasan di TANPA_PELANJUT → hijau", {"a.py": klaim.format("'lama'", "")}, False, menunggu={"lama": "alasan yang cukup panjang untuk lolos"})
+    nasib("kunci: baris TANPA_PELANJUT yang aksinya sudah terdaftar → MERAH", {"a.py": klaim.format("'lepas'", "")}, True, "Hapus barisnya",
+          {"lepas": "alasan yang cukup panjang untuk lolos"})
+    nasib("kunci: alasan TANPA_PELANJUT pendek → MERAH", {"a.py": klaim.format("'lama'", "")}, True, "terlalu pendek", {"lama": "nanti"})
+
+    real = periksa()
     ok = not real.violations
     report(f"kode nyata saat ini HIJAU ({len(real.violations)} pelanggaran)", ok, "hijau" if ok else "MERAH")
     for v in real.violations:
@@ -721,7 +961,7 @@ def self_test() -> int:
 def main() -> int:
     if "--self-test" in sys.argv:
         return self_test()
-    return check(endpoint_sources(), REVIEWED, unreviewed_rows(), helpers=helper_sources()).finish()
+    return periksa().finish()
 
 
 if __name__ == "__main__":

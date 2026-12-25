@@ -146,10 +146,20 @@ async def _tulis(roll_id: str, rancang: Callable[[Dict[str, Any]], Optional[Dict
                                 tahanan_dihitung=True):
             if ke != st and "available" in (st, ke):
                 await hak_roll.sesudah_fakta([roll])
+            if ke == "available" != st:
+                await _pesanan_khusus(roll)
             if set(ada) - set(aktif(roll)):
                 await _teruskan(roll_id, set(ada) - set(aktif(roll)), actor)
             return safe_doc(await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0}))
     raise ValueError("Roll ini sedang diubah orang lain. Muat ulang lalu coba lagi.")
+
+
+async def _pesanan_khusus(roll: Dict[str, Any]) -> None:
+    from services.special_order_phase2 import sesudah_tahanan_lepas
+    try:
+        await sesudah_tahanan_lepas(roll)
+    except Exception:  # noqa: BLE001 — tahanannya sudah lepas; pesanannya bisa ditandai Siap dengan tangan
+        logger.exception("[tahanan] pesanan khusus dari roll %s belum dinilai ulang", roll.get("id"))
 
 
 async def _teruskan(roll_id: str, baru: Iterable[str], actor: Dict[str, Any]) -> None:

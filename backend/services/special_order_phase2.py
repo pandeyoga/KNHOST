@@ -637,14 +637,32 @@ async def _sync_od_sku(od: Dict[str, Any], pricing: Dict[str, Any], pid_final: s
     await db.special_orders.update_one({"id": od["id"]}, {"$set": {"pricing.sku_synced": True}})
 
 
+async def _samakan_barang(od: Dict[str, Any]) -> None:
+    """Harga yang sudah terkunci diteruskan ke barangnya. Aman diulang."""
+    if od["pricing"].get("mode") == "items":
+        await _sync_item_skus(od, od["pricing"])
+    else:
+        await _sync_od_sku(od, od["pricing"], od["pricing"].get("product_id") or od.get("linked_product_id") or "")
+
+
+async def sapu_harga(sejak: str) -> int:
+    """G7-T3 — penyapu berkala (`niat.sapu`): harga terkunci yang prosesnya mati sebelum barangnya ikut. → jumlah yang dibereskan."""
+    from services.niat import batas_basi
+    beres = 0
+    async for od in db.special_orders.find({"pricing.locked": True, "pricing.sku_synced": False, "pricing.locked_at": {"$gt": sejak, "$lt": batas_basi()}}, {"_id": 0}):
+        try:
+            await _samakan_barang(od)
+            beres += 1
+        except Exception as exc:  # noqa: BLE001 — satu kegagalan tidak menghentikan sisanya; dicoba lagi putaran berikutnya
+            logger.warning("[pesanan khusus] harga %s belum sampai ke barangnya: %s", od["id"], exc)
+    return beres
+
+
 async def lock_price(od: Dict[str, Any], payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     if (od.get("pricing") or {}).get("locked"):
         # G3 D4-OD-LOCK-01 — kunci tercatat tapi SKU belum tersinkron (gagal di tengah) → retry MELANJUTKAN.
         if (od.get("pricing") or {}).get("sku_synced") is False:
-            if od["pricing"].get("mode") == "items":
-                await _sync_item_skus(od, od["pricing"])
-            else:
-                await _sync_od_sku(od, od["pricing"], od["pricing"].get("product_id") or od.get("linked_product_id") or "")
+            await _samakan_barang(od)
             fresh = await db.special_orders.find_one({"id": od["id"]}, {"_id": 0})
             # Keputusan user 2026-10-06 — retry juga melanjutkan PO otomatis (auto_procure idempoten: PO ada → dilewati)
             # UAT 24 Okt (P2.1) — kunci harga TIDAK lagi memicu pengadaan kecuali diminta eksplisit.
@@ -653,7 +671,7 @@ async def lock_price(od: Dict[str, Any], payload: Dict[str, Any], actor: Dict[st
                     await auto_procure(fresh, actor, payload.get("warehouse_id") or "")
                 except Exception as exc:  # noqa: BLE001 — harga tetap terkunci; pengadaan bisa diulang
                     await db.special_orders.update_one({"id": od["id"]}, {"$set": {"procurement_error": str(exc)}})
-            return await db.special_orders.find_one({"id": od["id"]}, {"_id": 0})
+            return fresh["pricing"]   # G7-T3 — bentuk yang sama dengan kunci pertama; dulu dokumennya, jadi layarnya menerima galat
         raise ODError("Harga OD ini sudah dikunci.")
     if od.get("customer_decision") != "acc":
         raise ODError("Harga final hanya bisa dikunci setelah pelanggan ACC sample.")
@@ -829,6 +847,24 @@ async def sesudah_mko_selesai(order: Dict[str, Any], sebab: str, *, siapkan_kiri
             await on_goods_received(od_id)
     except Exception as exc:  # noqa: BLE001 — stok dan klaimnya tetap berlaku; penghalangnya terlihat di pesanan
         await db.special_orders.update_one({"id": od_id}, {"$set": {"shipping_error": str(exc)}})
+
+
+async def sesudah_tahanan_lepas(roll: Dict[str, Any]) -> None:
+    """G7-T3 — roll hasil PO atau order makloon pesanan khusus tidak ditahan lagi: pesanannya dinilai ulang dan pengirimannya
+    disiapkan, sama dengan saat barangnya diterima."""
+    from services.special_order_fulfillment import pesanan_khusus_po
+    asal = (roll.get("acquired") or {}).get("ref_id")
+    if not asal:
+        return
+    mko = await db.makloon_orders.find_one({"id": asal, "special_order_id": {"$nin": [None, ""]}}, {"_id": 0})
+    if mko:
+        return await sesudah_mko_selesai(mko, "Sistem (tahanan roll dilepas)")
+    for od_id in pesanan_khusus_po(await db.purchase_orders.find_one({"id": asal}, {"_id": 0}) or {}):
+        await mark_ready_if_all_received(od_id, "Sistem (tahanan roll dilepas)")
+        try:
+            await on_goods_received(od_id)
+        except Exception as exc:  # noqa: BLE001 — tahanannya sudah lepas; penghalangnya terlihat di pesanan
+            await db.special_orders.update_one({"id": od_id}, {"$set": {"shipping_error": str(exc)}})
 
 
 async def on_goods_received(od_id: str) -> Dict[str, Any]:

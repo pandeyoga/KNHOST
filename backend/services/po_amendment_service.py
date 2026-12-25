@@ -329,7 +329,7 @@ async def amend_po(po_id: str, payload, actor: Dict[str, Any]) -> Dict[str, Any]
     tl = timeline_entry("amended", f"PO diamandemen → v{new_version}", amendment["amended_by"],
                         f"{note} · perlu persetujuan ulang" if needs_approval else note)
     # P20 DOC-03 — CAS: amandemen atas PO yang baru saja disetujui/ditolak/diubah pihak lain ditolak 409.
-    _cas = {"id": po_id, "status": po.get("status"), "updated_at": po.get("updated_at")}
+    _cas = {"id": po_id, "status": po.get("status"), "updated_at": po.get("updated_at"), "saga_lock": {"$exists": False}}
     if "approval_level_current" in po:
         _cas["approval_level_current"] = po["approval_level_current"]
     from services import special_order_beli as _odb
@@ -339,7 +339,8 @@ async def amend_po(po_id: str, payload, actor: Dict[str, Any]) -> Dict[str, Any]
                                                                  "$push": {"amendments": amendment, "timeline": tl}},
                                        aktor=actor, catatan=f"PO diubah: {reason}")
         if not res.modified_count:
-            raise HTTPException(status_code=409, detail="PO baru saja disetujui/berubah oleh pihak lain. Muat ulang lalu ulangi amandemen.")
+            from services.atomic_claim import tolak_kalah
+            await tolak_kalah("purchase_orders", po_id, detail="PO baru saja disetujui/berubah oleh pihak lain. Muat ulang lalu ulangi amandemen.")
     _dead_tasks = [t["id"] async for t in db.wms_tasks.find(
         {"po_id": po_id, "flow_type": "inbound", "received_qty": {"$lte": 0},
          "status": {"$nin": ["completed", "cancelled"]}}, {"_id": 0, "id": 1})]

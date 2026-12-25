@@ -309,4 +309,5 @@ async def ensure_indexes() -> None:
 
 # GRG (spec §7.4) — kirim bahan dari daftar kirim makloon: klik ganda / kirim ulang = satu kiriman (jalur ber-id di
 # tengah, jadi pola, bukan awalan). `is_idempotent_path` membaca `IDEMPOTENT_PATTERNS` saat jalan.
-IDEMPOTENT_PATTERNS += (re.compile(r"^/api/makloon-orders/[^/]+/steps/\d+/issue-plan/issue/?$"),)
+# G7-T3 — bahan kembali dan susut di mitra: kirim ulang tidak memotong roll yang sama dua kali.
+IDEMPOTENT_PATTERNS += (re.compile(r"^/api/makloon-orders/[^/]+/steps/\d+/(issue-plan/issue|return-material|material-loss)/?$"),)
