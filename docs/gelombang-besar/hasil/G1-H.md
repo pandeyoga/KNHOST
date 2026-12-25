@@ -40,13 +40,14 @@ Dasar temuan: X1-01 s.d. X1-07 dan tinjauan putaran 1 s.d. 5. Status: menunggu t
 | PO 100, diterima 60, sisa ditutup, lalu catatannya diubah | langsung "Selesai" tanpa persetujuan | tetap menunggu; sisanya dibuka lagi → "Diterima sebagian"; disetujui orang lain → "Selesai" |
 
 Uji putaran 6: 31 uji backend baru, 27 merah tanpa perbaikannya (empat lainnya penjaga keadaan yang tidak boleh berubah), dan 5 uji layar.
-Regresi terarah: 63 berkas `tests_mem` dan 10 berkas jest (89 uji) lulus; 13 berkas terkait diulang sesudah penggabungan terakhir.
+Regresi terarah: 63 berkas `tests_mem` dan 10 berkas jest (89 uji) lulus. Diulang di pohon akhir: 10 berkas `tests_mem`, jest,
+`test_l03_*`, dan alur server nyata.
 Dua berkas `tests/test_l03_ln033_fulfillment*.py` di server uji sendiri: 20 lulus. Pemilihan datanya dibetulkan (pemasok pertama ternyata pemasok biaya,
 resepnya memakai tahap yang salah); arti ujinya tetap, kecuali galat tombol yang kini tidak tampil lagi sesudah dimuat ulang.
 Uji lama yang diubah: bahan di `test_GB_G1A_isi_pesanan_khusus`, `test_G2E_rantai_artikel`, dan uji G1-H kini berharga pokok (tanpa itu Realisasi ditolak);
 `test_GB_G2B_status_pindah` memakai alur nyata tutup sisa lalu dibuka lagi.
 Penjaga: 27 lulus. Merah di berkas yang tidak disentuh unit ini: `ui_standard`, `qty_dual`, `ref_unlink`, `no_secrets`; `approval_queues` merah karena data HR dan
-pemasaran di salinan data audit. Layar dilihat di 1366 dan 390 px. Server nyata dan `test_l03_*` dijalankan sebelum penggabungan terakhir (G5-B p5, G2-C p2).
+pemasaran di salinan data audit. Layar dilihat di 1366 dan 390 px.
 Belum: `tests_mem` penuh, jest penuh, gate.
 
 ## Dampak ke fitur lain
@@ -66,6 +67,7 @@ Belum: `tests_mem` penuh, jest penuh, gate.
 ## Belum / temuan di luar unit
 - **Perlu keputusan:** order makloon yang diketik langsung di Wizard tanpa PR tidak pernah punya persetujuan; tarif yang diisi sesudah order lahir belum
   dinilai ulang. PO yang ditolak saat mengubah isinya menjadi "Ditolak" seluruhnya walau sebagian barangnya sudah diterima (perilaku lama).
+- PO yang sudah disetujui dan bernilai di atas batas meminta persetujuan lagi walau hanya catatannya yang diubah (perilaku lama).
 - Barang diambil belum dikirim tidak bisa "dikembalikan"; batal barang belum melepas cadangan potong roll; MKO berklaim terbuka menahan tutup sisa.
 - PO yang diketik langsung tanpa PR belum tertaut; PO yang dinaikkan di atas PR-nya, dan RFQ untuk PR lama tanpa alasan, belum ditahan (panel memperingatkan
   bila PR-nya berlebih). PR manual jalur makloon ikut dihitung, tetapi ordernya belum tertaut. "Laba nyata" belum memperhitungkan retur.
