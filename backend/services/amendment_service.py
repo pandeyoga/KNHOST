@@ -566,6 +566,17 @@ async def alasan_rencana_cicilan(order_id: str) -> str:
             "batalkan rencana cicilan dulu (Finance), lalu ubah nilai pesanannya.")
 
 
+def _tolak_jumlah_diretur(diff: List[Dict[str, Any]], items: List[Dict[str, Any]], diretur: List[Dict[str, Any]]) -> None:
+    """G6-B putaran 4 — jumlah baru tidak boleh di bawah yang uang returnya sudah dihitung."""
+    from services.koreksi_sesudah_retur import per_barang
+    sudah = per_barang(diretur)
+    for d in diff:
+        kini = sum(float(it.get("base_quantity") or it.get("quantity") or 0) for it in items if it.get("product_id") == d["product_id"])
+        if d["field"] == "quantity" and kini + 0.005 < sudah.get(d["product_id"], 0):
+            raise AmendmentError(f"Jumlah baru {d['product_name']} lebih kecil dari yang sudah diretur ({sudah[d['product_id']]:g}). "
+                                 "Isi jumlah yang tidak kurang dari itu.")
+
+
 def _tolak_harga_akhir_nol(lama: List[Dict[str, Any]], diskon_lama: float,
                            baru: List[Dict[str, Any]], diskon_baru: float) -> None:
     """G1-I — diskon tidak boleh membuat harga akhir Rp0, dinyalakan atau tidak sakelar diskonnya."""
@@ -605,7 +616,11 @@ async def preview(doc_type: str, doc_id: str, changes: List[Dict[str, Any]],
     base_items = order.get("items") or []
     base_disc = float(order.get("order_discount_percent", 0) or 0)
     noted, pending_keys = False, set()
-    if issued and policy["issued_doc_policy"] == "note_only":
+    from services import credit_note_service as cns, koreksi_sesudah_retur as ksr
+    diretur = await cns.barang_diretur(doc_id) if issued else []
+    # G6-B putaran 4 — uang returnya sudah dihitung dari pesanan ini: angkanya tidak dihitung ulang, selisihnya selalu lewat nota
+    lewat_nota = issued and (policy["issued_doc_policy"] == "note_only" or bool(diretur))
+    if lewat_nota:
         base_items, base_disc, noted, pending_keys = await _note_baseline(order, kecuali)
 
     from services.uom_service import faktor_pesanan
@@ -627,6 +642,9 @@ async def preview(doc_type: str, doc_id: str, changes: List[Dict[str, Any]],
             "Pesanan ini masih punya amandemen nota yang menunggu persetujuan. "
             "Putuskan usulan itu dulu supaya koreksi tidak tercatat dua kali.")
 
+    tersentuh = list(dict.fromkeys(it.get("product_id") for it in base_items)) if any(d["field"] == "order_discount_percent" for d in diff) \
+        else list(dict.fromkeys(d["product_id"] for d in diff))
+    _tolak_jumlah_diretur(diff, new_items, diretur)
     priced = await config_service.compute_order_pricing(
         new_items, entity_id=entity_id, order_discount_percent=disc,
         tax_override=(order.get("tax_override") or None),   # KN-E04(a)
@@ -640,8 +658,14 @@ async def preview(doc_type: str, doc_id: str, changes: List[Dict[str, Any]],
             base_items, entity_id=entity_id, order_discount_percent=base_disc,
             tax_override=(order.get("tax_override") or None), snapshot=potret_dokumen(order))
         before_doc = {k: float(base_priced.get(k, 0) or 0) for k in before_doc}
-    before = before_doc["grand_total"]
-    after = float(priced.get("grand_total", 0) or 0)
+    after_doc = {k: float(priced.get(k, 0) or 0) for k in before_doc}
+    basis: Dict[str, Any] = {}
+    if diretur:   # barang yang uang returnya sudah dihitung tetap memakai harga saat diretur
+        basis = await ksr.hitung(order, (base_items, base_disc), (new_items, disc), diretur, tersentuh)
+        before_doc, after_doc = basis.pop("before"), basis.pop("after")
+    elif lewat_nota:
+        basis = {"porsi_terkirim": await ksr.porsi_terkirim(order, (base_items, base_disc), (new_items, disc))}
+    before, after = before_doc["grand_total"], after_doc["grand_total"]
     delta = round(after - before, 2)
 
     # Kejujuran mesin: perubahan yang TIDAK berdampak harus dikatakan, bukan diterima
@@ -665,7 +689,7 @@ async def preview(doc_type: str, doc_id: str, changes: List[Dict[str, Any]],
             "perlu diamandemen.")
 
     base_original, prior_abs = await _prior_amendment_load(doc_id, before, kecuali)
-    verdict = evaluate_policy(delta, base_original, policy, issued,
+    verdict = evaluate_policy(delta, base_original, {**policy, "issued_doc_policy": "note_only"} if lewat_nota else policy, issued,
                               cumulative_abs=prior_abs + abs(delta))
     price_flags = await _price_guard_flags(new_items, base_items, entity_id)
     if price_flags:
@@ -683,10 +707,8 @@ async def preview(doc_type: str, doc_id: str, changes: List[Dict[str, Any]],
         "reason_code": reason_code,
         "issued": issued, "issued_reason": issued_reason,
         "changes": diff,
-        "before": before_doc,
-        "after": {"grand_total": after,
-                  "total_amount": float(priced.get("total_amount", 0) or 0),
-                  "ppn_amount": float(priced.get("ppn_amount", 0) or 0)},
+        "before": before_doc, "after": after_doc,
+        "returned_notes": await ksr.kalimat(order, tersentuh, diretur) if issued else [], "nota_basis": basis,
         "impact": {"amount_before": before, "amount_after": after,
                    "delta": delta, "delta_pct": verdict["delta_pct"]},
         "policy": policy,
@@ -774,6 +796,7 @@ async def _amd_doc(pv: Dict[str, Any], reason_code: str, reason_label: str, affe
         "note": (note or "").strip(), "attachments": attachments or [],
         "changes": pv["changes"], "before": pv["before"], "after": pv["after"],
         "impact": pv["impact"], "method": pv["method"], "method_label": pv["method_label"],
+        "returned_notes": pv["returned_notes"], "nota_basis": pv["nota_basis"],   # G6-B putaran 4
         "issued": pv["issued"], "issued_reason": pv["issued_reason"],
         "policy_snapshot": pv["policy"], "explain": pv["explain"],
         "requires_approval": pv["requires_approval"],
@@ -890,7 +913,8 @@ async def nilai_ulang_harga(amd: Dict[str, Any], order: Dict[str, Any]) -> Dict[
     """G6-B — koreksi harga/diskon pada pesanan yang barangnya sudah disiapkan, dinilai pada keadaan SEKARANG: dihitung ulang
     selama belum terbit, nota sesudah dikirim, difakturkan, atau dibayar. → field dokumen yang diperbarui."""
     policy = await policy_snapshot(order.get("entity_id") or "")
-    if (await is_issued(order))[0] and policy["issued_doc_policy"] == "note_only":
+    from services import credit_note_service as cns
+    if (await is_issued(order))[0] and (policy["issued_doc_policy"] == "note_only" or await cns.barang_diretur(order["id"])):
         await _assert_note_still_valid(amd)
     else:
         _assert_isi_masih_sama(amd, order)
@@ -899,23 +923,37 @@ async def nilai_ulang_harga(amd: Dict[str, Any], order: Dict[str, Any]) -> Dict[
                        amd.get("reason_code", ""), diskon, kecuali=amd["id"])
     from services import approval_policy_service as _aps
     return {"jenis": "", **{k: pv[k] for k in ("changes", "before", "after", "impact", "method", "method_label", "issued",
-                                               "issued_reason", "explain", "approval_amount")},
+                                               "issued_reason", "explain", "approval_amount", "returned_notes", "nota_basis")},
             "required_role": pv["required_role"] or policy["approver_role"], "policy_snapshot": pv["policy"],
             "approval_permission": "", "extra_permission": "", "invoice_impact": None,
             "approvers": await _aps.who_can_decide("amendment", order.get("entity_id") or None, pv["approval_amount"]),
             "payload": {"items": pv["_new_items"], "order_discount_percent": pv["_order_discount_percent"]}}
 
 
+def _tolak_bila_angka_berubah(amd: Dict[str, Any], dilihat: Optional[float]) -> None:
+    """G6-B putaran 4 — dampaknya tidak lagi sama dengan yang dilihat penyetuju (mis. sebagian barangnya diretur selagi menunggu):
+    409 dengan angka baru, yang sudah tersimpan di permintaannya. Menyetujui lagi sesudah melihatnya berlaku."""
+    baru = float((amd.get("impact") or {}).get("delta") or 0)
+    if dilihat is None or abs(baru - float(dilihat)) < 0.01:
+        return
+    from services.permintaan_perubahan_service import tolak
+    sebut = lambda x: f"{'turun' if x < 0 else 'naik'} {rupiah(abs(x))}"  # noqa: E731
+    raise tolak(" ".join([f"Angka permintaan {amd.get('number')} sudah berubah sejak Anda lihat: semula nilai pesanan {sebut(float(dilihat))}, "
+                          f"sekarang {sebut(baru)}.", *(amd.get("returned_notes") or []), "Periksa angka barunya, lalu setujui lagi."]),
+                "angka_berubah", 409)
+
+
 async def decide(amd_id: str, action: str, actor: Dict[str, Any],
-                 note: str = "") -> Dict[str, Any]:
-    """Putus satu permintaan. G6-B — seluruh putusan berjalan di dalam kunci bersama pesanannya: pengiriman, faktur, dan uang
+                 note: str = "", dilihat: Optional[float] = None) -> Dict[str, Any]:
+    """`dilihat` = dampak yang tampil di layar penyetuju (`impact.delta`); berbeda dari yang sekarang → 409.
+    Putus satu permintaan. G6-B — seluruh putusan berjalan di dalam kunci bersama pesanannya: pengiriman, faktur, dan uang
     masuk menunggu, dan caranya diterapkan dinilai dari keadaan pesanan saat itu (`permintaan_perubahan_service.nilai_ulang`)."""
     dok = await db[AMD_COLL].find_one({"id": amd_id}, {"_id": 0, "doc_type": 1, "doc_id": 1}) or {}
     async with kunci_pesanan(dok.get("doc_id", "") if dok.get("doc_type") == "sales_order" else "", "putusan perubahan"):
-        return await _putuskan(amd_id, action, actor, note)
+        return await _putuskan(amd_id, action, actor, note, dilihat)
 
 
-async def _putuskan(amd_id: str, action: str, actor: Dict[str, Any], note: str) -> Dict[str, Any]:
+async def _putuskan(amd_id: str, action: str, actor: Dict[str, Any], note: str, dilihat: Optional[float] = None) -> Dict[str, Any]:
     amd = safe_doc(await db[AMD_COLL].find_one({"id": amd_id}, {"_id": 0}))
     if not amd:
         raise AmendmentError("Amandemen tidak ditemukan.")
@@ -965,6 +1003,7 @@ async def _putuskan(amd_id: str, action: str, actor: Dict[str, Any], note: str) 
         from services import permintaan_perubahan_service as pps
         lama, amd = amd, await pps.nilai_ulang(amd, actor)
         await _wewenang_sesudah_dinilai_ulang(amd, lama, actor)
+        _tolak_bila_angka_berubah(amd, float((lama.get("impact") or {}).get("delta") or 0) if dilihat is None else dilihat)
     await _periksa_periode(amd)   # caranya bisa baru menjadi nota kredit
     if amd.get("method") in _NOTE_METHODS:
         await _assert_note_still_valid(amd)
@@ -1074,8 +1113,10 @@ async def tolak_bila_belum_tuntas(order_id: str) -> None:
 
 
 async def nota_permintaan(amd_id: str) -> Optional[Dict[str, Any]]:
-    """Nota hidup yang sudah terbit dari permintaan ini (penerapannya tidak menerbitkan nota kedua)."""
-    return await db.credit_notes.find_one({"amendment_id": amd_id, "status": {"$ne": "void"}}, {"_id": 0})
+    """Nota hidup yang sudah terbit dari permintaan ini (penerapannya tidak menerbitkan nota kedua); bukan nota susulannya
+    (`koreksi_sesudah_retur`)."""
+    return await db.credit_notes.find_one({"amendment_id": amd_id, "status": {"$ne": "void"}, "susulan_untuk": {"$exists": False}},
+                                          {"_id": 0})
 
 
 async def sudah_berlaku(amd: Dict[str, Any]) -> bool:
@@ -1295,6 +1336,7 @@ async def _apply_note(amd: Dict[str, Any], actor: Dict[str, Any]) -> List[Dict[s
     gross = round(abs(delta), 2)
     before = amd["before"]
     after = amd["after"]
+    basis = amd.get("nota_basis") or {}   # G6-B putaran 4 — bagian yang sudah terkirim dan barang diretur yang dilewati
     ppn_delta = round(abs(float(after.get("ppn_amount", 0) or 0)
                           - float(before.get("ppn_amount", 0) or 0)), 2)
     net = round(gross - ppn_delta, 2)
@@ -1309,7 +1351,10 @@ async def _apply_note(amd: Dict[str, Any], actor: Dict[str, Any]) -> List[Dict[s
                    for c in amd.get("changes") or []],
             refs={"amendment_id": amd["id"], "amendment_number": amd["number"], "reason_code": amd["reason_code"],
                   "reason_label": amd["reason_label"], "note": amd.get("note", "")},
-            extra={"created_by": actor.get("name", ""), "direction": "decrease" if delta < 0 else "increase"})
+            extra={"created_by": actor.get("name", ""), "direction": "decrease" if delta < 0 else "increase",
+                   **({"porsi_diakui": basis["porsi_terkirim"], "retur_dikecualikan": basis.get("retur_dikecualikan") or []} if basis else {})})
+    from services import koreksi_sesudah_retur as ksr
+    await ksr.tandai_nota_retur(note_doc)
     note_doc = await cns.settle(note_doc["id"], actor)
     number = note_doc["number"]
     now = now_iso()
@@ -1342,6 +1387,7 @@ async def _apply_note(amd: Dict[str, Any], actor: Dict[str, Any]) -> List[Dict[s
                           "issued_by", note=amd["reason_label"])
     await _refs.safe_link(("doc_amendment", amd["id"]), ("sales_order", order["id"]),
                           "amends", note=amd["reason_label"])
+    await ksr.susulkan(order["id"], actor)   # returnya dibatalkan selagi penerapan ini terhenti
     return [{"rel": "issued", "doc_type": kind, "doc_id": note_doc["id"],
              "doc_number": number, "note": f"{rupiah(gross)}"}]
 

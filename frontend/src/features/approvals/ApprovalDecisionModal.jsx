@@ -30,6 +30,7 @@ import { can, roleLabel } from "../../config/roles";
 import { actorLabel } from "../../utils/actorLabel";
 import { docStatusLabel } from "../../utils/docStatus";
 import { CAN_DECIDE } from "./approvalInboxData";
+import { angkaBerubah, isiPutusan } from "../finance/amendments/amendmentApi";
 import InfoPengajuan from "../sales/retur/InfoPengajuan";   // G6-C
 import OpnamePerPt, { CatatanOpname, jumlahPt } from "../inventory/OpnamePerPt";   // G3-A — hasil opname per PT
 import { setujuiOpname } from "../inventory/temuanOpname";
@@ -55,7 +56,7 @@ function detailUrl(it) {
   }[it.kind];
 }
 
-async function submitDecision(it, decision, notes, extra) {
+async function submitDecision(it, decision, notes, extra, doc) {
   const k = kindOf(it);
   if (k === "so")
     return axios.post(`${API}/sales-orders/${it.orderId}/approvals/${it.id}/decide`,
@@ -68,7 +69,7 @@ async function submitDecision(it, decision, notes, extra) {
     return data && { data, kabar: data.recount?.length ? `${it.title} belum selesai. ${data.message}` : [`${it.title} disetujui.`, data.message].filter(Boolean).join(" ") };
   }
   if (k === "amendment")
-    return axios.post(`${API}/amendments/${it.id}/decision`, { action: decision, note: notes || "" });
+    return axios.post(`${API}/amendments/${it.id}/decision`, isiPutusan(decision, notes || "", doc));
   if (k === "credit")
     return axios.post(`${API}/credit-overrides/${it.id}/decision`, { decision, reason: notes || "" });
   const base = { price: "price-approvals", sales_return: "sales-returns",
@@ -264,6 +265,8 @@ function DetailBody({ item, doc }) {
             Nilai dokumen: <b>{formatCurrency(imp.before)}</b> → <b>{formatCurrency(imp.after)}</b>
           </p>
         )}
+        {doc?.returned_notes?.length > 0 && <div data-testid="decision-retur" className="text-fs-12 text-kn-text">
+          {doc.returned_notes.map((b) => <p key={b}>{b}</p>)}</div>}
         {doc?.note && <p className="text-fs-12 text-kn-neutral"><b>Catatan pengaju:</b> {doc.note}</p>}
       </>
     );
@@ -311,11 +314,12 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
     if (decision === "reject" && !notes.trim() && k !== "po") return;
     setBusy(decision); setErr("");
     try {
-      const hasil = await submitDecision(item, decision, notes.trim(), decision === "approve" && qc2.active ? qc2.payload() : undefined);
+      const hasil = await submitDecision(item, decision, notes.trim(), decision === "approve" && qc2.active ? qc2.payload() : undefined, doc);
       if (hasil === null) { setBusy(""); return; }   // dibatalkan di kotak alasannya
       onDecided(hasil.kabar || `${item.title} ${decision === "approve" ? "disetujui" : "ditolak"}.`);
     } catch (e) {
       setErr(apiErrorText(e, "Gagal menyimpan keputusan."));
+      if (angkaBerubah(e)) await axios.get(`${API}${detailUrl(item)}`).then((r) => setDoc(r.data)).catch(() => {});
       setBusy("");
       onDecideFailed?.(e);
     }
