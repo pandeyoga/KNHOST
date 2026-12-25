@@ -19,34 +19,38 @@
  * global. Layar ini mengelola lapisan **badan usaha**; lapisan pelanggan ada di
  * "Harga per Pelanggan".
  */
-import { useState } from "react";
-import {
-  Tag, RefreshCw, Search, Plus, History, X, Download, Upload,
-  CheckCircle2, AlertTriangle, Building2, RotateCcw, CalendarClock, ArrowUp, ArrowDown,
-} from "lucide-react";
-import { SetPriceModal, HistoryModal, fmtDate } from "./PricelistModals";
+import { useRef, useState } from "react";
+import { RotateCcw } from "lucide-react";
+import { SetPriceModal, HistoryModal } from "./PricelistModals";
 import axios, { API } from "../../services/apiClient";
+import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
+import FilterSelect from "../../components/FilterSelect";
+import HelpTip from "../../components/HelpTip";
+import ListToolbar from "../../components/ListToolbar";
 import PaginationBar, { propHalaman } from "../../components/PaginationBar";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import RowMenu from "../../components/RowMenu";
+import SearchInput from "../../components/SearchInput";
+import StatusBadge from "../../components/StatusBadge";
+import SamplePriceMaster from "../samples/SamplePriceMaster";
 import { usePagedList } from "../../hooks/usePagedList";
-import EntityBadge from "../../components/EntityBadge";
 import EntityRequiredNotice from "../../components/EntityRequiredNotice";
 import { entityShortById } from "../../utils/entityLabel";
 import usePriceEntity, { isActiveEntity } from "./usePriceEntity";
-import { formatCurrency, todayWib } from "../../utils/formatters";
+import { formatCurrency, formatDate, todayWib } from "../../utils/formatters";
+import { apiErrorText } from "../../utils/apiError";
+import { notifySuccess } from "../../utils/feedback";
 import { can } from "../../config/roles";
 
-// Lencana ASAL harga — sengaja memakai kata yang sama dengan POS/keranjang
-// (`hooks/useEffectivePrices.PRICE_SOURCE_META`) supaya pengguna tidak perlu
-// menerjemahkan istilah dua kali.
+// Asal harga — kata yang sama dengan POS/keranjang (`hooks/useEffectivePrices.PRICE_SOURCE_META`). Produk yang belum punya
+// harga jual sama sekali (mis. barang sisa / kain grey) ditulis apa adanya, bukan "Rp 0" yang seolah-olah harga sah.
 const SOURCE_META = {
-  entity: { label: "Badan usaha ini", tone: "bg-[#F3E9FA] text-[#6B219A]" },
-  global: { label: "Global", tone: "bg-[#F5F5F7] text-[#6B6B73]" },
-  // Produk yang BELUM punya harga jual sama sekali (mis. barang sisa / kain grey).
-  // Dulu ditampilkan sebagai "Rp 0 · Global" — pembacaan yang berbahaya karena
-  // seolah-olah harga jualnya memang nol dan boleh dipakai di pesanan/POS.
-  none: { label: "Belum ada harga", tone: "bg-[#FDEDE7] text-[#C0392B]" },
+  entity: { label: "Badan usaha ini", tone: "special" },
+  global: { label: "Global", tone: "neutral" },
+  none: { label: "Belum ada harga", tone: "danger" },
 };
+const JENIS = [{ key: "jual", label: "Harga jual" }, { key: "sample", label: "Harga sample" }];
 
 const KOLOM_UNDUH = [
   { key: "sku", header: "SKU" }, { key: "product_name", header: "Produk" }, { key: "category", header: "Kategori" },
@@ -57,12 +61,8 @@ const KOLOM_UNDUH = [
 ];
 
 /** Angka rupiah, tetapi 0/kosong ditulis apa adanya: belum ditetapkan. */
-function PriceCell({ value }) {
-  if (value == null || Number(value) === 0) {
-    return <span className="text-[10.5px] font-normal italic text-[#C0392B]">belum ditetapkan</span>;
-  }
-  return <>{formatCurrency(value)}</>;
-}
+const harga = (v) => (v == null || Number(v) === 0 ? <span className="text-kn-danger-text">Belum ada harga</span> : formatCurrency(v));
+const selisih = (d) => (d === 0 ? "sama dengan global" : `${formatCurrency(Math.abs(d))} lebih ${d > 0 ? "mahal" : "murah"}`);
 
 export default function PricelistView({ entities = [], selectedEntity, currentUser }) {
   const canManage = can(currentUser?.permissions, "pricelist", "manage");   // Sisir gerbang peran (2026-10-20) — tulis daftar harga
@@ -72,11 +72,12 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
   const entityId = usePriceEntity(selectedEntity, entities);
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [priceModal, setPriceModal] = useState(null);    // { row }
   const [historyRow, setHistoryRow] = useState(null);    // { row }
   const [busyRow, setBusyRow] = useState("");
   const [onlyOverride, setOnlyOverride] = useState(false);
+  const [jenis, setJenis] = useState("jual");             // G7-L1 — harga sample dulu tabel kedua di bawah daftar ini
+  const berkas = useRef(null);
 
   const entityName = entityShortById(activeList, entityId);
 
@@ -102,264 +103,124 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
       a.click();
       URL.revokeObjectURL(url);
     } catch (e) {
-      setError(e.response?.data?.detail || "Gagal mengunduh CSV harga.");
+      setError(apiErrorText(e, "Gagal mengunduh CSV harga."));
     }
   };
 
   const importCsv = async (file) => {
     if (!file) return;
-    setNotice(""); setError("");
+    setError("");
     try {
       const text = await file.text();
       const res = await axios.post(`${API}/pricelist/import`, { entity_id: entityId, csv_text: text });
       const d = res.data || {};
-      setNotice(`Impor selesai: ${d.applied || 0} harga diterapkan${d.tidak_berubah ? `, ${d.tidak_berubah} tidak berubah` : ""}${d.skipped ? `, ${d.skipped} dilewati` : ""}.`);
+      notifySuccess(`Impor selesai: ${d.applied || 0} harga diterapkan${d.tidak_berubah ? `, ${d.tidak_berubah} tidak berubah` : ""}${d.skipped ? `, ${d.skipped} dilewati` : ""}.`);
       if ((d.errors || []).length) setError(d.errors.slice(0, 5).join(" "));
       load();
     } catch (e) {
-      setError(e.response?.data?.detail || "Gagal membaca berkas CSV.");
+      setError(apiErrorText(e, "Gagal membaca berkas CSV."));
     }
   };
 
   const revertToGlobal = async (row) => {
-    setNotice(""); setError(""); setBusyRow(row.product_id);
+    setError(""); setBusyRow(row.product_id);
     try {
       const res = await axios.delete(`${API}/pricelist/override/${row.product_id}`,
         { params: { entity_id: entityId } });
-      setNotice(`${row.product_name} kembali memakai harga global ${formatCurrency(res.data?.global_price || row.global_price)}.`);
+      notifySuccess(`${row.product_name} kembali memakai harga global ${formatCurrency(res.data?.global_price || row.global_price)}.`);
       load();
     } catch (e) {
-      setError(e.response?.data?.detail || "Gagal mengembalikan ke harga global.");
+      setError(apiErrorText(e, "Gagal mengembalikan ke harga global."));
     } finally {
       setBusyRow("");
     }
   };
 
+  const pilihJenis = <FilterSelect value={jenis} onChange={setJenis} ariaLabel="Jenis harga" testId="pl-jenis" options={JENIS} />;
+
+  if (jenis === "sample") {
+    return <div data-testid="pricelist-view"><SamplePriceMaster canEdit={can(currentUser?.permissions || {}, "product", "update")} saringan={pilihJenis} /></div>;
+  }
   // D-14 — header "Semua badan usaha": harga berlaku per PT → pilih PT di kartu (= mengganti PT di kepala aplikasi).
   if (!entityId) {
     return (
-      <div data-testid="pricelist-view">
+      <div data-testid="pricelist-view" className="space-y-3">
+        <ListToolbar testId="pl-bilah">{pilihJenis}</ListToolbar>
         <EntityRequiredNotice what="harga per badan usaha" testId="pl-entity-required"
           reason="Harga khusus badan usaha berlaku per PT. Pilihan Anda mengganti badan usaha di kepala aplikasi (berlaku di semua layar)." />
       </div>
     );
   }
 
+  const kolom = [
+    { key: "product_name", header: "Produk", wrap: true, mobile: "title", render: (r) => <b>{r.product_name}</b> },
+    { key: "sku", header: "Kode", mobile: "subtitle", render: (r) => r.sku },
+    { key: "category", header: "Kategori", priority: 3, render: (r) => r.category || "—" },
+    { key: "base_unit", header: "Satuan", priority: 2 },
+    { key: "global_price", header: "Harga global", align: "right", render: (r) => <span data-testid={`pl-global-${r.product_id}`}>{harga(r.global_price)}</span> },
+    { key: "entity_price", header: `Harga ${entityName}`, align: "right", render: (r) => (
+      <span data-testid={`pl-entity-${r.product_id}`}>{r.entity_price == null ? "Ikut global" : <>
+        {formatCurrency(r.entity_price)}
+        <span className="block text-fs-12 text-kn-text-2">{selisih(r.diff_vs_global)}{r.valid_until ? `, sampai ${formatDate(r.valid_until)}` : ""}</span></>}
+        {r.scheduled_count > 0 && <span className="block text-fs-12 text-kn-action" data-testid={`pl-scheduled-${r.product_id}`}>{r.scheduled_count} harga terjadwal</span>}</span>) },
+    { key: "effective_price", header: "Harga yang dipakai", align: "right", mobile: "amount", render: (r) => <b data-testid={`pl-eff-${r.product_id}`}>{harga(r.effective_price)}</b> },
+    { key: "price_source", header: "Asal harga", mobile: "badge", render: (r) => {
+      const m = r.effective_price == null || Number(r.effective_price) === 0 ? SOURCE_META.none : (SOURCE_META[r.price_source] || SOURCE_META.global);
+      return <StatusBadge tone={m.tone} label={m.label} testId={`pl-source-${r.product_id}`} />;
+    } },
+  ];
+
   return (
-    <div data-testid="pricelist-view">
-      <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi testId="pl-kpi-products" label="Produk" value={summary?.products ?? 0} icon={Tag} />
-        <Kpi testId="pl-kpi-override" label={`Harga khusus ${entityName}`}
-          value={summary?.with_entity_price ?? 0} icon={Building2} tone="text-[#6B219A]" />
-        <Kpi testId="pl-kpi-global" label="Ikut harga global"
-          value={summary?.following_global ?? 0} icon={Tag} tone="text-[#8E8E93]" />
-        <div className="section-card" data-testid="pl-kpi-entity">
-          <div className="section-body flex items-center gap-3 py-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#F3EAFB]">
-              <Building2 size={17} className="text-[#6B219A]" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">Badan usaha</p>
-              <EntityBadge entityId={entityId} entities={entities} />
-              {summary?.scheduled > 0 && (
-                <p data-testid="pl-kpi-scheduled" className="mt-0.5 text-[10px] font-semibold text-[#0058CC]">
-                  <CalendarClock size={9} className="inline" /> {summary.scheduled} harga terjadwal
-                </p>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="section-card">
-        <div className="section-head flex-wrap gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            {/* D-14 — tanpa pemilih PT lokal: PT mengikuti kepala aplikasi (lencana di kartu "Badan usaha"). */}
-            <div className="relative">
-              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#9A9BA3]" />
-              <input data-testid="pl-search" className="field w-[220px] py-1.5 pl-8 text-[12px]"
-                placeholder="Cari SKU / nama / kategori"
-                value={search} onChange={(e) => setSearch(e.target.value)} />
-            </div>
-            <label className="flex cursor-pointer items-center gap-1.5 text-[11.5px] text-[#3C3C43]">
-              <input data-testid="pl-filter-override" type="checkbox" checked={onlyOverride}
-                onChange={(e) => setOnlyOverride(e.target.checked)} />
-              Hanya yang punya harga khusus
-            </label>
-          </div>
-          <div className="ml-auto flex items-center gap-2">
-            <button data-testid="pl-export" className="btn-secondary inline-flex items-center gap-1 px-3 py-1.5 text-[12px]"
-              onClick={exportCsv}><Download size={13} /> Ekspor</button>
-            {canManage && (
-              <label data-testid="pl-import" className="btn-secondary inline-flex cursor-pointer items-center gap-1 px-3 py-1.5 text-[12px]">
-                <Upload size={13} /> Impor
-                <input type="file" accept=".csv" className="hidden"
-                  onChange={(e) => { importCsv(e.target.files?.[0]); e.target.value = ""; }} />
-              </label>
-            )}
-            <button data-testid="pl-refresh" className="icon-button" onClick={load} aria-label="Muat ulang">
-              <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
-            </button>
-          </div>
-        </div>
-        <div className="section-body">
-          <ErrorNotice message={error || daftar.error} onRetry={load} onDismiss={() => setError("")} testId="pl-error" />
-          {notice && (
-            <div data-testid="pl-notice"
-              className="mb-3 flex items-center gap-2 rounded-md border border-[#BDE5CC] bg-[#E6F6EC] px-3 py-2 text-[12px] text-[#1B7F4B]">
-              <CheckCircle2 size={14} />{notice}
-              <button className="ml-auto" onClick={() => setNotice("")} aria-label="Tutup"><X size={13} /></button>
-            </div>
-          )}
-          <p className="mb-2 text-[11px] text-[#8E8E93]" data-testid="pl-explainer">
-            Harga <b>global</b> berlaku untuk semua badan usaha. Harga <b>{entityName}</b> menimpanya
-            hanya untuk badan usaha ini. Pesanan &amp; POS memakai kolom <b>harga efektif</b>.
+    <>
+      <div data-testid="pricelist-view" className="space-y-3">
+        <ListToolbar testId="pl-bilah" count={<span data-testid="pl-kpi-products">{daftar.total} produk</span>}
+          actions={<>
+            {canManage && <input ref={berkas} type="file" accept=".csv" className="hidden" data-testid="pl-import-berkas"
+              onChange={(e) => { importCsv(e.target.files?.[0]); e.target.value = ""; }} />}
+            <RowMenu teks="Impor dan ekspor" label="Impor dan ekspor harga" testId="pl-berkas-menu" items={[
+              { key: "ekspor", label: "Unduh CSV untuk diisi", testId: "pl-export", onClick: exportCsv },
+              canManage && { key: "impor", label: "Impor CSV", testId: "pl-import", onClick: () => berkas.current?.click() },
+            ]} />
+          </>}>
+          {pilihJenis}
+          <SearchInput value={search} onChange={setSearch} placeholder="Cari kode, nama, atau kategori" testId="pl-search" />
+          <FilterSelect value={onlyOverride ? "khusus" : ""} onChange={(v) => setOnlyOverride(v === "khusus")} ariaLabel="Harga khusus" testId="pl-filter-override"
+            options={[{ key: "", label: "Semua produk", count: summary?.products }, { key: "khusus", label: `Punya harga khusus ${entityName}`, count: summary?.with_entity_price }]} />
+          <span data-testid="pl-explainer"><HelpTip text={`Harga global berlaku untuk semua badan usaha. Harga ${entityName} menimpanya hanya untuk badan usaha ini. Pesanan dan POS memakai kolom "Harga yang dipakai".`} /></span>
+        </ListToolbar>
+        <ErrorNotice message={error} onDismiss={() => setError("")} testId="pl-error" />
+        {!loading && (noPriceCount > 0 || summary?.scheduled > 0) && (
+          <p className="text-fs-14 text-kn-text-2">
+            {noPriceCount > 0 && <span data-testid="pl-noprice-hint" className="text-kn-warning-text">{noPriceCount} produk belum punya harga jual. Isi harganya sebelum dipakai di pesanan atau POS. </span>}
+            {summary?.scheduled > 0 && <span data-testid="pl-kpi-scheduled">{summary.scheduled} harga terjadwal.</span>}
           </p>
-          {!loading && noPriceCount > 0 && (
-            <p data-testid="pl-noprice-hint"
-              className="mb-2 flex items-center gap-1.5 rounded-md border border-[#F5C97B] bg-[#FFF7E6] px-2.5 py-1.5 text-[11px] text-[#8C4A00]">
-              <AlertTriangle size={12} />
-              <span>
-                <b>{noPriceCount} produk</b> belum punya harga jual — baik global maupun {entityName}.
-                Tetapkan harganya sebelum produk itu dipakai di pesanan atau POS.
-              </span>
-            </p>
-          )}
-
-          {loading ? (
-            <div className="grid gap-2" data-testid="pl-loading">
-              {[0, 1, 2, 3, 4].map((i) => <div key={i} className="h-10 animate-pulse rounded bg-[#F5F5F7]" />)}
-            </div>
-          ) : rows.length === 0 ? (
-            <div data-testid="pl-empty" className="py-12 text-center text-[12px] text-[#8E8E93]">
-              <Tag size={26} className="mx-auto mb-2 text-gray-300" />
-              {onlyOverride ? `Belum ada harga khusus untuk ${entityName}.` : "Tidak ada produk."}
-            </div>
-          ) : (
-            /* Audit UI 24 Okt (014, HP) — tabel diberi lebar minimum: dulu kolom Produk terjepit 1 kata/baris dan
-               tombol aksi keluar layar; kini tabel digeser utuh di dalam wadahnya. */
-            <div className="overflow-auto rounded-md border border-[#EFF0F2]">
-              <table className="w-full min-w-[900px] text-[12px]">
-                <thead>
-                  <tr className="whitespace-nowrap border-b border-[#EFF0F2] bg-[#FAFBFC] text-left text-[10.5px] font-bold uppercase text-[#8E8E93]">
-                    <th className="px-3 py-2">SKU</th>
-                    <th className="px-3 py-2">Produk</th>
-                    <th className="px-3 py-2 text-right">Harga global</th>
-                    <th className="px-3 py-2 text-right">Harga {entityName}</th>
-                    <th className="px-3 py-2 text-right">Harga efektif</th>
-                    <th className="px-3 py-2 text-center">Asal</th>
-                    <th className="px-3 py-2 text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((r) => {
-                    const has = r.entity_price != null;
-                    // Tanpa harga efektif = belum ada harga jual di lapisan mana pun.
-                    const noPrice = r.effective_price == null || Number(r.effective_price) === 0;
-                    const sm = noPrice ? SOURCE_META.none : (SOURCE_META[r.price_source] || SOURCE_META.global);
-                    return (
-                      <tr key={r.product_id} data-testid={`pl-row-${r.product_id}`}
-                        className="border-b border-[#F5F5F7] last:border-0 hover:bg-[#FBF8FE]">
-                        <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-[#6B6B73]">{r.sku}</td>
-                        <td className="min-w-[200px] px-3 py-2">
-                          <span className="font-medium text-[#1C1C1E]">{r.product_name}</span>
-                          <span className="block text-[11px] text-[#8E8E93]">
-                            {r.category} · per {r.base_unit}
-                            {r.scheduled_count > 0 && (
-                              <span data-testid={`pl-scheduled-${r.product_id}`} className="ml-1 font-semibold text-[#0058CC]">
-                                · {r.scheduled_count} terjadwal
-                              </span>
-                            )}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2 text-right tabular-nums text-[#6B6B73]"
-                          data-testid={`pl-global-${r.product_id}`}>
-                          <PriceCell value={r.global_price} />
-                        </td>
-                        <td className="px-3 py-2 text-right tabular-nums" data-testid={`pl-entity-${r.product_id}`}>
-                          {has ? (
-                            <>
-                              <span className="font-semibold text-[#6B219A]">{formatCurrency(r.entity_price)}</span>
-                              <span className={`block text-[9.5px] font-semibold ${
-                                r.diff_vs_global > 0 ? "text-[#1B7F4B]" : r.diff_vs_global < 0 ? "text-[#C0392B]" : "text-[#8E8E93]"}`}>
-                                {r.diff_vs_global > 0 ? <ArrowUp size={8} className="inline" />
-                                  : r.diff_vs_global < 0 ? <ArrowDown size={8} className="inline" /> : null}
-                                {r.diff_vs_global === 0 ? "sama dengan global"
-                                  : `${formatCurrency(Math.abs(r.diff_vs_global))} lebih ${r.diff_vs_global > 0 ? "mahal" : "murah"}`}
-                                {r.valid_until ? ` · s.d. ${fmtDate(r.valid_until)}` : ""}
-                              </span>
-                            </>
-                          ) : (
-                            <span className="text-[11px] text-[#9A9BA3]">ikut global</span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2 text-right font-semibold tabular-nums text-[#1C1C1E]"
-                          data-testid={`pl-eff-${r.product_id}`}>
-                          <PriceCell value={r.effective_price} />
-                        </td>
-                        <td className="px-3 py-2 text-center">
-                          <span data-testid={`pl-source-${r.product_id}`}
-                            className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${sm.tone}`}>{sm.label}</span>
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-2 text-right">
-                          <button data-testid={`pl-history-${r.product_id}`} className="icon-button" title="Riwayat harga"
-                            onClick={() => setHistoryRow(r)}><History size={14} /></button>
-                          {canManage && has && (
-                            <button data-testid={`pl-revert-${r.product_id}`}
-                              className="secondary-button ml-1 text-[11px]" disabled={busyRow === r.product_id}
-                              title="Lepas harga khusus, kembali ke harga global"
-                              onClick={() => revertToGlobal(r)}>
-                              <RotateCcw size={12} /> Ke global
-                            </button>
-                          )}
-                          {canManage && (
-                            <button data-testid={`pl-setprice-${r.product_id}`}
-                              className="secondary-button ml-1 !py-1 text-[11px]" onClick={() => setPriceModal(r)}>
-                              <Plus size={12} /> {has ? "Ubah harga" : "Atur harga"}
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-          {daftar.total > 0 && (
-            <PaginationBar {...propHalaman(daftar)} pageSizeOptions={[25, 50, 100]} label="produk" testId="pricelist-pager"
-              exportSpec={{ tabel: true }} exportConfig={{ columns: KOLOM_UNDUH, rows, fetchAll: daftar.fetchAll, filename: `harga-${entityName}` }} />
-          )}
-        </div>
+        )}
+        <ResponsiveTable testId="pl" rows={rows} rowKey="product_id" rowTestId={(r) => `pl-row-${r.product_id}`} columns={kolom} what="produk"
+          loading={loading} error={daftar.error} onRetry={load} filtered={Boolean(search || onlyOverride)} onReset={() => { setSearch(""); setOnlyOverride(false); }}
+          empty="Belum ada produk." onRowClick={setHistoryRow}
+          actions={(r) => {
+            const has = r.entity_price != null;
+            return <div className="flex items-center justify-end gap-1">
+              {canManage && <Button kecil testId={`pl-setprice-${r.product_id}`} onClick={() => setPriceModal(r)}>{has ? "Ubah harga" : "Atur harga"}</Button>}
+              <RowMenu label={`Aksi lain ${r.product_name}`} testId={`pl-menu-${r.product_id}`} items={[
+                { key: "riwayat", label: "Riwayat harga", testId: `pl-history-${r.product_id}`, onClick: () => setHistoryRow(r) },
+                canManage && has && { key: "global", label: "Kembali ke harga global", icon: RotateCcw, testId: `pl-revert-${r.product_id}`, disabled: busyRow === r.product_id, onClick: () => revertToGlobal(r) },
+              ]} />
+            </div>;
+          }}
+          footer={<PaginationBar {...propHalaman(daftar)} pageSizeOptions={[25, 50, 100]} label="produk" testId="pricelist-pager"
+            exportSpec={{ tabel: true }} exportConfig={{ columns: KOLOM_UNDUH, rows, fetchAll: daftar.fetchAll, filename: `harga-${entityName}` }} />} />
       </div>
 
       {priceModal && (
         <SetPriceModal row={priceModal} entityId={entityId} entityName={entityName}
           onClose={() => setPriceModal(null)}
-          onSaved={() => { setPriceModal(null); setNotice(`Harga ${priceModal.product_name} tersimpan untuk ${entityName}.`); load(); }}
-          onError={setError} />
+          onSaved={() => { setPriceModal(null); notifySuccess(`Harga ${priceModal.product_name} tersimpan untuk ${entityName}.`); load(); }} />
       )}
       {historyRow && (
         <HistoryModal row={historyRow} entityId={entityId} entities={entities} canManage={canManage}
           onClose={() => setHistoryRow(null)} onChanged={() => { load(); }} />
       )}
-    </div>
-  );
-}
-
-function Kpi({ label, value, icon: Icon, tone = "", testId }) {
-  return (
-    <div className="section-card" data-testid={testId}>
-      <div className="section-body flex items-center gap-3 py-3">
-        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#F3EAFB]">
-          <Icon size={17} className="text-[#6B219A]" />
-        </div>
-        <div className="min-w-0">
-          <p className="text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">{label}</p>
-          <p className={`truncate text-[17px] font-bold tabular-nums ${tone || "text-[#1C1C1E]"}`}
-            data-testid={`${testId}-value`}>{value}</p>
-        </div>
-      </div>
-    </div>
+    </>
   );
 }
