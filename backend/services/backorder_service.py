@@ -107,7 +107,7 @@ async def _isi_terkunci(order, product_id, owner_entity_id, cap, actor_name, rea
     try:
         r = await _fill_order_locked(fresh, product_id, owner_entity_id, cap, actor_name, reason, roll_ids, saring_lot, hanya_janji)
     except Exception:
-        await _lepas_tanpa_catatan(order["id"], product_id, kunci["started_at"])
+        await _lepas_tanpa_catatan(order["id"], product_id, kunci["started_at"], untuknya=saring_lot)
         await _saga.release("sales_orders", order["id"], kunci["token"])
         raise
     # Server berhenti di tengahnya (`CancelledError` ikut): kuncinya tertinggal beserta niatnya, lalu `lanjutkan_isi`.
@@ -115,14 +115,16 @@ async def _isi_terkunci(order, product_id, owner_entity_id, cap, actor_name, rea
     return r
 
 
-async def _lepas_tanpa_catatan(order_id: str, product_id: str, sejak: str) -> float:
+async def _lepas_tanpa_catatan(order_id: str, product_id: str, sejak: str, untuknya: bool = False) -> float:
     """Roll dipegang dulu, pesanannya disimpan sesudahnya. Berhenti di antaranya = roll yang dipegang tidak tercatat di pesanan,
     dan mengisi lagi membuat pesanan 100 memegang 200. Yang dipegang pengisian ini (sejak kuncinya) tetapi tidak ada di
-    `allocations` dilepas lagi bersama mutasinya. Aman diulang; pemanggil memegang kunci pesanannya. → panjang yang dilepas."""
-    from services.roll_service import _rollback_reserved, lanjutkan_belah
+    `allocations` dilepas lagi bersama mutasinya. `untuknya` = roll itu memang datang atau dialihkan orang untuk pesanan ini:
+    begitu lepas tetap disisihkan untuknya, supaya antrean tidak mendahului pengisian ulangnya. Aman diulang; pemanggil
+    memegang kunci pesanannya. → panjang yang dilepas."""
+    from services.roll_service import TAHAN_ALIH, _rollback_reserved, lanjutkan_belah
     from services.status_history import TIME_KEY
     await lanjutkan_belah(order_id)
-    o = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "allocations": 1, LOCK: 1}) or {}
+    o = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "allocations": 1, "number": 1, LOCK: 1}) or {}
     if ((o.get(LOCK) or {}).get("langkah") or {}).get("simpan"):
         return 0.0
     tercatat = {x for a in o.get("allocations") or [] for r in a.get("rolls") or [] for x in (r.get("reservation_id"), r.get("roll_id"))}
@@ -146,7 +148,9 @@ async def _lepas_tanpa_catatan(order_id: str, product_id: str, sejak: str) -> fl
             **m, "id": f"{m['id']}_lepas", "movement_type": "release_reservation", "timestamp": now_iso(),
             "note": "pengisian terputus sebelum pesanannya tersimpan"}}, upsert=True)
     if lepas:
-        await _rollback_reserved(lepas, {"type": "sales_order", "id": order_id})
+        await _rollback_reserved(lepas, {"type": "sales_order", "id": order_id}, sisihkan={
+            "type": "order", "id": order_id, "name": o.get("number") or "", "note": "Pengisiannya terputus, diisikan lagi", "by": "Sistem",
+            "at": now_iso(), "source": TAHAN_ALIH} if untuknya else None)
         logger.warning("[backorder] %g %s dilepas dari pesanan %s: pengisiannya terputus", panjang, product_id, order_id)
     return round(panjang, 2)
 
@@ -168,7 +172,7 @@ async def lanjutkan_isi(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str
                     await ap.rapikan(order)
                     await _ekor_isi(order, n["product_id"], simpan, kunci.get("by") or "system", n["reason"], ulang=True)
                 else:
-                    await _lepas_tanpa_catatan(order["id"], n["product_id"], kunci["sejak"])
+                    await _lepas_tanpa_catatan(order["id"], n["product_id"], kunci["sejak"], untuknya=n["saring_lot"])
             except Exception as exc:
                 await _saga.mark_failed("sales_orders", order["id"], niat._pesan(exc))
                 raise
@@ -184,9 +188,21 @@ async def lanjutkan_isi(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str
                                        n["roll_ids"] or None, n["saring_lot"], n["hanya_janji"]))["got"]
         except _HE as exc:   # roll pilihannya sudah diambil orang lain selagi terhenti: tetap Pending, dipilih lagi
             logger.warning("[backorder] pengisian %s tidak bisa diulang: %s", order.get("number"), exc.detail)
+        if n["saring_lot"]:
+            await lepas_sisa_alih(order["id"], pid, pt)
     else:
         await _lanjutkan(pt, pid, [order["id"]], dapat)
     return {"filled_qty": dapat}
+
+
+async def lepas_sisa_alih(order_id: str, product_id: str, owner_entity_id: str) -> None:
+    """Roll yang disisihkan untuk pesanan ini (dialihkan orang, `TAHAN_ALIH`) tetapi tidak terpakai olehnya: untuk antrean."""
+    from services import pembagian
+    from services.roll_service import TAHAN_ALIH, lepas_tahanan_lot
+    if sisa := await db.inventory_rolls.distinct("id", {"product_id": product_id, "earmarked_for.id": order_id,
+                                                        "earmarked_for.source": TAHAN_ALIH}):
+        await lepas_tahanan_lot(order_id, sisa)
+        await pembagian.tawarkan([(owner_entity_id, product_id)])
 
 
 async def _fill_order_locked(order: Dict[str, Any], product_id: str, owner_entity_id: str,

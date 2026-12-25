@@ -125,6 +125,33 @@ async def test_server_mati_sebelum_dibagikan_dilanjutkan_sekali(klien, db, h, si
         assert len(siap_) == len({(x.get("recipient_user"), x.get("recipient_role")) for x in siap_}) > 0, [x["ref"] for x in siap_]
 
 
+@pytest.mark.parametrize("sudah_lepas", [False, True])
+async def test_server_mati_di_antara_roll_yang_dilepas_tidak_kehilangan_mutasi(klien, db, h, siap, antre, monkeypatch, sudah_lepas):
+    """Mati tepat sebelum atau sesudah satu roll pesanan batal lepas: mutasi, saldo, dan roll tetap sama."""
+    from services import niat, roll_state
+    batas = niat.batas_basi
+    monkeypatch.setattr(niat, "batas_basi", lambda menit=0: batas(menit) if menit else _tua(now_iso(), -1))
+    a, b, c, _ = await antre([100, 200])
+    asli = roll_state.transition
+
+    async def mati(*args, **kw):
+        if kw.get("action") != "release":
+            return await asli(*args, **kw)
+        if sudah_lepas:
+            await asli(*args, **kw)
+        raise Mati
+    with monkeypatch.context() as m, pytest.raises(BaseException):
+        m.setattr(roll_state, "transition", mati)
+        await klien.post(f"/api/sales-orders/{a['id']}/cancel", headers=h, json={"reason": "toko tidak jadi"})
+    await db.order_work_locks.delete_many({})
+    for _ in range(2):
+        await niat.sapu()
+    assert await _dapat(klien, h, b, c) == [250, 50]
+    assert await _mutasi(db, a) == 0 and await _mutasi(db, b) == 250 and await _mutasi(db, c) == 50
+    saldo = await db.inventory_balances.find_one({"product_id": siap["pid"], "reserved_qty": {"$gt": 0}})
+    assert (saldo["reserved_qty"], saldo["available_qty"]) == (300, 0)
+
+
 # ── butir 4: pemiliknya sedang dibuka orang ─────────────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("kunci", ["pesanan", "saga"])
 async def test_pending_tertua_yang_terkunci_tidak_dilewati(klien, db, h, siap, antre, monkeypatch, kunci):
@@ -215,17 +242,21 @@ async def test_penerima_pilihan_sedang_dibuka_orang(klien, db, h, siap, antre, m
     assert await _dapat(klien, h, a, b, c) == [100, 0, 200]
 
 
-@pytest.mark.parametrize("titik", ["simpan", "serah"])
+@pytest.mark.parametrize("titik", ["roll", "simpan", "serah"])
 async def test_server_mati_selagi_melepas(klien, db, h, siap, antre, monkeypatch, titik):
-    from services import lepas_reservasi as lr, niat
+    from services import lepas_reservasi as lr, niat, roll_state
     batas = niat.batas_basi
     monkeypatch.setattr(niat, "batas_basi", lambda menit=0: batas(menit) if menit else _tua(now_iso(), -1))
     a, b, c, [_, besar] = await antre([100, 200], b=250, c=200)
 
-    async def mati(*_a, **_k):
+    asli = roll_state.transition
+
+    async def mati(*args, **kw):
+        if titik == "roll":
+            await asli(*args, **kw)
         raise Mati
     with monkeypatch.context() as m, pytest.raises(Mati):
-        m.setattr(lr, "_simpan" if titik == "simpan" else "_serahkan", mati)
+        m.setattr(*{"roll": (roll_state, "transition"), "simpan": (lr, "_simpan"), "serah": (lr, "_serahkan")}[titik], mati)
         await lr.lepas(await db.sales_orders.find_one({"id": a["id"]}, {"_id": 0}), siap["pid"], [besar], "toko C mendesak", PELAKU,
                        await db.sales_orders.find_one({"id": c["id"]}, {"_id": 0}))
     await db.order_work_locks.delete_many({})

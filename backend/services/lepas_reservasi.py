@@ -24,7 +24,7 @@ from services import atomic_claim as saga
 from services import hak_roll
 from services.kunci_pesanan import kunci_pesanan
 from services.roll_service import (TAHAN_ALIH, _recompute_reserved_stage, allocations_from_reserved_rolls, free_length,
-                                   lepas_tahanan_lot, pending_cuts, rebuild_balance, roll_mentah)
+                                   pending_cuts, rebuild_balance, roll_mentah)
 from services.so_status import stage_fields
 
 EPS = 0.01
@@ -249,8 +249,8 @@ async def _simpan(order: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
 
 async def _serahkan(order: Dict[str, Any], n: Dict[str, Any]) -> float:
     """Isikan roll yang disisihkan ke penerima pilihan. Yang tidak terpakai bebas lagi untuk antrean. → panjang yang diterimanya."""
-    from services import alert_ops_service as ops, pembagian
-    from services.backorder_service import _fill_order, tandai_tertunda
+    from services import alert_ops_service as ops
+    from services.backorder_service import _fill_order, lepas_sisa_alih, tandai_tertunda
     pid, pt, untuk = n["product_id"], order.get("entity_id") or "", n["untuk"]
     saring = {"id": {"$in": n["roll_ids"]}, "earmarked_for.id": untuk["id"], "earmarked_for.source": TAHAN_ALIH}
     rolls = await db.inventory_rolls.distinct("id", {**saring, "status": "available"})
@@ -261,9 +261,8 @@ async def _serahkan(order: Dict[str, Any], n: Dict[str, Any]) -> float:
                               saring_lot=True)
     if r.get("busy"):   # sedang dibuka orang: rollnya tetap disisihkan, diisikan begitu kuncinya lepas
         await tandai_tertunda(untuk["id"], pid)
-    elif sisa := await db.inventory_rolls.distinct("id", saring):
-        await lepas_tahanan_lot(untuk["id"], sisa)
-        await pembagian.tawarkan([(pt, pid)])
+    else:
+        await lepas_sisa_alih(untuk["id"], pid, pt)
     async for o in db.sales_orders.find({"id": {"$in": n["lewat"]}}, {"_id": 0}):
         await ops.notify_dilewati(o, pid, n)
     return r["got"]

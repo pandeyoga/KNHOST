@@ -1848,21 +1848,26 @@ async def release_order_rolls(order_id: str, return_to_rack_ids: Optional[List[s
         # FIX-3b (STM-OUT-6) — CAS: roll masih milik order ini & status sama seperti dibaca. FIX-10 — lewat roll_state.
         st.pop("status", None)
         st.pop("updated_at", None)
-        if not await _rs.transition(r["id"], "available", from_=r["status"], reason=why or "reservasi pesanan dilepas",
-                                    action="release", ref={"type": "sales_order", "id": order_id},
-                                    extra_filter={"reserved_ref.id": order_id}, extra_set=st, rebuild=False):
-            continue
-        total += float(r.get("length_remaining", 0) or 0)
-        segments.add((r["product_id"], r["warehouse_id"], r["owner_entity_id"]))
-        await db.inventory_movements.insert_one({
-            "id": new_id("mov"), "product_id": r["product_id"], "warehouse_id": r["warehouse_id"],
+        # G5-B — mutasinya ditulis dulu, ber-id tetap selama roll ini belum berpindah status: servernya mati sebelum rollnya
+        # lepas → pelanjut menulis id yang sama; mati sesudahnya → mutasinya sudah ada (dulu hilang selamanya).
+        mov = f"lps_{order_id}_{r['id']}_{((r.get('status_history') or [{}])[-1] or {}).get('at') or r.get('updated_at') or ''}"
+        await db.inventory_movements.update_one({"id": mov}, {"$setOnInsert": {
+            "id": mov, "product_id": r["product_id"], "warehouse_id": r["warehouse_id"],
             "owner_entity_id": r["owner_entity_id"], "movement_type": "release_reservation",
             "quantity": round(float(r.get("length_remaining", 0) or 0), 2), "unit": r.get("unit", "meter"),
             "lot": r.get("lot", ""), "roll_id": r["id"],
  # FASE U — satu baris mutasi menunjuk SATU roll fisik.
  "qty_rolls": (1 if r["id"] else None), "source_document": order_id, "timestamp": now_iso(),
             **({"note": "roll sudah diambil — kembalikan ke rak (bin dipindai saat ditaruh)"} if r["id"] in back else {}),
-        })
+        }}, upsert=True)
+        if not await _rs.transition(r["id"], "available", from_=r["status"], reason=why or "reservasi pesanan dilepas",
+                                    action="release", ref={"type": "sales_order", "id": order_id},
+                                    extra_filter={"reserved_ref.id": order_id}, extra_set=st, rebuild=False):
+            if await db.inventory_rolls.find_one({"id": r["id"], "reserved_ref.id": order_id}, {"_id": 1}):   # tidak jadi lepas
+                await db.inventory_movements.delete_one({"id": mov})
+            continue
+        total += float(r.get("length_remaining", 0) or 0)
+        segments.add((r["product_id"], r["warehouse_id"], r["owner_entity_id"]))
     for p, w, o in segments:
         await rebuild_balance(p, w, o)
     return round(total, 2)
@@ -3129,10 +3134,10 @@ async def _pastikan_bebas(diambil: List[Dict[str, Any]], order_id: str = "") -> 
             raise HTTPException(status_code=409, detail="Sisa roll ini baru saja dijanjikan ke pesanan lain. Muat ulang lalu pilih lagi.")
 
 
-async def _rollback_reserved(mine: List[Dict[str, Any]], ref: Dict[str, Any]) -> None:
+async def _rollback_reserved(mine: List[Dict[str, Any]], ref: Dict[str, Any], sisihkan: Optional[Dict[str, Any]] = None) -> None:
     """FIX-3b (POT-05) — kompensasi sempit `reserve_specific_rolls`: roll utuh yang barusan dipesan (CAS ref sama) →
     `available`; reservasi panjang yang barusan dibuat → ditarik per id. Reservasi lain milik dokumen yang sama TIDAK
-    disentuh."""
+    disentuh. `sisihkan` (G5-B) = penanda `earmarked_for` yang ditulis bersama lepasnya."""
     segments = set()
     for m in mine:
         if m["kind"] == "length":
@@ -3140,13 +3145,15 @@ async def _rollback_reserved(mine: List[Dict[str, Any]], ref: Dict[str, Any]) ->
                 {"id": m["roll_id"], "length_reservations.id": m["reservation_id"]},
                 [{"$set": {"length_reservations": {"$filter": {"input": "$length_reservations", "as": "r",
                                                                "cond": {"$ne": ["$$r.id", m["reservation_id"]]}}},
-                           "updated_at": now_iso()}}, _recompute_reserved_stage()],
+                           "updated_at": now_iso(),
+                           **({"earmarked_for": {"$ifNull": ["$earmarked_for", {"$literal": sisihkan}]}} if sisihkan else {})}},
+                 _recompute_reserved_stage()],
                 projection={"_id": 0, "product_id": 1, "warehouse_id": 1, "owner_entity_id": 1})
         else:
             doc = await _rs.transition(
                 m["roll_id"], "available", from_="reserved", reason="pemesanan roll dibatalkan (gagal di tengah)",
                 action="reserve_rollback", ref=ref, extra_filter={"reserved_ref.id": ref.get("id")},
-                extra_set={"reserved_ref": None}, rebuild=False, return_doc=True,
+                extra_set={"reserved_ref": None, **({"earmarked_for": sisihkan} if sisihkan else {})}, rebuild=False, return_doc=True,
                 projection={"_id": 0, "product_id": 1, "warehouse_id": 1, "owner_entity_id": 1})
         if doc:
             segments.add((doc["product_id"], doc["warehouse_id"], doc.get("owner_entity_id")))
