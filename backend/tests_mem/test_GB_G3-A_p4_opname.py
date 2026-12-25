@@ -13,6 +13,7 @@ from core_utils import now_iso
 
 p2 = import_module("test_GB_G3-A_p2_opname")
 op, barang, _ok = p2.op, p2.barang, p2._ok
+peran = import_module("test_GB_G3-A_p3_cetak").peran   # penghitung dua PT yang boleh mencetak
 KSC, KANDA, CST, PTS, WH, BIN, MODAL = p2.KSC, p2.KANDA, p2.CST, p2.PTS, p2.WH, p2.BIN, p2.MODAL
 pytestmark = pytest.mark.anyio
 SETUJU = {"reason": "Selisih opname bulanan"}
@@ -223,7 +224,7 @@ def _sel(html: str, kunci: str) -> list:
     return [re.sub(r"<[^>]+>", "", x).strip() for x in re.findall(r"<td[^>]*>(.*?)</td>", baris, re.S)]
 
 
-async def test_cetakan_memuat_daftar_roll(klien, db, op, barang):
+async def test_cetakan_memuat_daftar_roll(klien, db, op, barang, peran):
     sid = await _sesi(klien, op, barang, {KSC: 48}, dicari=(CST,))
     kode = f"LBL-{barang['prod']}"
     scan = await _asing(klien, op["petugas"], sid, kode, 12)
@@ -244,7 +245,7 @@ async def test_cetakan_memuat_daftar_roll(klien, db, op, barang):
         if tahap == "terbuka":
             await _putus(klien, op, sid)
     assert "RL-" in " ".join(_sel(html, kode)) or "roll baru" in " ".join(_sel(html, kode)).lower(), "nomor roll barunya disebut"
-    satu = await _cetak(klien, op["dua_pt"], sid)
+    satu = await _cetak(klien, peran["dua"], sid)
     assert barang["no"][CST] not in satu and barang["no"][KSC] in satu
 
 
