@@ -34,7 +34,7 @@ export default function POCreateForm({
   onSubmit, onCancel,
   onAddItem, onRemoveItem,
   submitting = false,
-  error = "",
+  error = "", alasan = null,
   buyerSlot = null,
 }) {
   // Tombol simpan TETAP milik komponen ini: label & keadaan matinya bergantung pada `supplierIsGroupEntity` (E7.2),
@@ -284,6 +284,7 @@ export default function POCreateForm({
         </>
       )}
 
+      {alasan}
       {/* Galat tampil DI DALAM jendela (INV-UI-03 C): bilah galat layar induk tertutup lapisan ini. */}
       <div className="kn-modal-foot sticky -bottom-4 z-10 -mx-[18px] -mb-4">
       {error && <p data-testid="po-form-error" role="alert" className="kn-modal-error">{error}</p>}

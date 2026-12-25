@@ -1187,12 +1187,18 @@ async def kunci_pr_rfq(rfq: Dict[str, Any], baris: List[Dict[str, Any]], actor: 
         raise
 
 
-async def catat_po_rfq(pr: Optional[Dict[str, Any]], pos: List[Dict[str, Any]], actor: Dict[str, Any]) -> None:
+async def catat_po_rfq(pr: Optional[Dict[str, Any]], pos: List[Dict[str, Any]], actor: Dict[str, Any],
+                       lebih: Iterable[Dict[str, Any]] = ()) -> None:
     """Catat PO hasil RFQ di PR-nya (sudah dikunci `kunci_pr_rfq`) dengan catatan yang sama seperti PO biasa, lalu di pesanan
-    khusus asalnya."""
-    if not pr or not pos:
+    khusus asalnya. RFQ tanpa PR (G7-T3): langsung di pesanan khususnya. `lebih` = catatan membeli lebih untuk PR itu."""
+    from services import special_order_beli as _odb
+    if not pos:
         return
     nama = actor.get("name", "Admin")
+    if not pr:
+        for po in pos:
+            await _odb.tautkan_po(po, f"Pemenang permintaan penawaran {po.get('source_rfq_number') or ''}".strip(), actor)
+        return
     for po in pos:
         berlaku = {}
         for it in pr["items"]:
@@ -1206,8 +1212,8 @@ async def catat_po_rfq(pr: Optional[Dict[str, Any]], pos: List[Dict[str, Any]], 
              if r.get("type") == "purchase_order" and not r.get("voided")}
     lama = pr.get("po_id") if pr.get("po_id") in hidup else ""
     baru = await _save_realization(pr, extra={
-        "po_id": lama or pos[0]["id"], "po_number": pr.get("po_number") if lama else pos[0]["po_number"], "converted_by": nama})
-    from services import special_order_beli as _odb
+        "po_id": lama or pos[0]["id"], "po_number": pr.get("po_number") if lama else pos[0]["po_number"], "converted_by": nama,
+        **({"over_need": [*(pr.get("over_need") or []), *(x for x in lebih if x not in (pr.get("over_need") or []))]} if lebih else {})})
     for po in pos:
         await _odb.tautkan_po(po, f"Pemenang permintaan penawaran {po.get('source_rfq_number') or ''}".strip(), actor, prs=[baru])
     await sesudah_kunci_lepas(pr["id"], nama)
@@ -1304,7 +1310,7 @@ async def rencana_makloon(pr: Dict[str, Any], line: Dict[str, Any], remaining: f
     # MP-T2 — rute utama barang (beberapa langkah, mitra/kontrak/resep per langkah) lebih dulu; resep tunggal = cadangan.
     from services import product_route_service as _routes
     from services import special_order_fulfillment as _ful
-    menang = await _ful.kontrak_pemenang(pr)   # G1-H (X1-02) — pemenang sample pesanan khususnya didahulukan
+    menang = await _ful.kontrak_pemenang(pr, line_no)   # G1-H (X1-02) — pemenang sample pesanan khususnya didahulukan
     out_prod = await db.products.find_one({"id": line["product_id"]}, {"_id": 0}) or {}
     # G1-H (X1-03) — target dihitung di satuan dasar; dulu 100 meter diminta sebagai 100 yard.
     target, satuan = await _sisa_dasar(line, out_prod, remaining), out_prod.get("base_unit") or line.get("unit") or ""
@@ -1549,7 +1555,7 @@ async def _lahirkan_mko(pr: Dict[str, Any], line: Dict[str, Any], payload: Dict[
     from services import special_order_fulfillment as _ful
     return await create_makloon_order(body, entity_id=entity_id,
                                       actor_name=actor.get("name", "Admin"),
-                                      pesanan_khusus=await _ful.tautan_dari_pr(pr), penilai=_penilai, periksa_saja=periksa_saja,
+                                      pesanan_khusus=await _ful.tautan_dari_pr(pr, line["line_no"]), penilai=_penilai, periksa_saja=periksa_saja,
                                       can_deviate=await has_permission(actor or {}, "makloon_order", "deviate_route"))
 
 

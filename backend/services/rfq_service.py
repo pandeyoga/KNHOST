@@ -181,7 +181,7 @@ async def _upsert_price_list(supplier: Dict[str, Any], item: Dict[str, Any],
 
 async def _create_po_from_lines(supplier_id: str, lines: List[Dict[str, Any]],
                                 entity_id: str, warehouse: Dict[str, Any], actor: Dict[str, Any],
-                                rfq: Dict[str, Any], po_id: str = "") -> Dict[str, Any]:
+                                rfq: Dict[str, Any], po_id: str = "", lebih: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """Buat 1 PO dari baris award (mirror PR→PO: pricing P0-1, approval, inbound tasks). G7-T3 — `po_id` ditetapkan sebelum PO
     pertama lahir: penetapan pemenang yang diteruskan memakai PO yang sudah ada."""
     if lahir := po_id and await db.purchase_orders.find_one({"id": po_id}, {"_id": 0}):
@@ -264,6 +264,8 @@ async def _create_po_from_lines(supplier_id: str, lines: List[Dict[str, Any]],
     await grade_service.stamp_expected_grade(po["items"], allow_derive=True, context="PO dari RFQ")
     from services import line_scope as _lines            # FASE L
     await _lines.stamp_doc(db, po)
+    if lebih:
+        po["over_need"] = lebih
     await db.purchase_orders.insert_one(dict(po))
     return await _sesudah_po_lahir(po, rfq)
 
@@ -295,12 +297,12 @@ async def _sesudah_po_lahir(po: Dict[str, Any], rfq: Dict[str, Any]) -> Dict[str
 
 
 async def award_rfq(rfq: Dict[str, Any], mode: str, full_supplier_id: str,
-                    line_awards: List[Dict[str, Any]], actor: Dict[str, Any]) -> Dict[str, Any]:
+                    line_awards: List[Dict[str, Any]], actor: Dict[str, Any], over_reason: str = "") -> Dict[str, Any]:
     """Award RFQ → buat PO (full: 1 PO; line: 1 PO per supplier) + upsert price-list.
 
     G7-T3 — tahan mati: isian dan id PO tiap pemasok disimpan di kunci RFQ-nya sebelum PO pertama lahir, jadi yang terhenti
-    diteruskan `lanjutkan_award` lewat pintu ini juga dan tidak pernah melahirkan PO kedua."""
-    entity_id = rfq.get("entity_id") or DEFAULT_ENTITY_ID
+    diteruskan `lanjutkan_award` lewat pintu ini juga dan tidak pernah melahirkan PO kedua. Barang pesanan khusus yang dibeli
+    melebihi kebutuhannya butuh `over_reason`, sama dengan PO dari PR."""
     warehouse = await db.warehouses.find_one({"id": rfq.get("warehouse_id")}, {"_id": 0})
     if not warehouse:
         raise ValueError("Gudang RFQ tidak valid — set gudang dulu")
@@ -350,6 +352,24 @@ async def award_rfq(rfq: Dict[str, Any], mode: str, full_supplier_id: str,
     else:
         raise ValueError("mode award harus 'full' atau 'line'")
 
+    from services import atomic_claim as _saga
+    from services import special_order_permintaan as _minta
+    lanjutan = ((rfq.get(_saga.LOCK) or {}).get("niat") or {}).get("lebih")   # sudah dinilai sebelum prosesnya terhenti
+    if lanjutan is not None:
+        return await _tetapkan(rfq, mode, full_supplier_id, line_awards, actor, warehouse, grouped, _price_of, lanjutan)
+    pr = await db.purchase_requisitions.find_one({"id": rfq.get("pr_id") or "", "status": {"$in": ["approved", "converted"]}}, {"_id": 0}) or {}
+    asal = pr.get("source_ref_id") if pr.get("source") == "special_order" else ""
+    baris = [(asal or "", {**ln, "jumlah": float(ln.get("quantity") or 0), "pr_id": pr.get("id", "")}) for lines in grouped.values() for ln in lines]
+    async with _minta.beli_langsung(baris, over_reason, actor.get("name", "Admin"), po=bool(pr)) as lebih:
+        return await _tetapkan(rfq, mode, full_supplier_id, line_awards, actor, warehouse, grouped, _price_of, lebih)
+
+
+async def _tetapkan(rfq: Dict[str, Any], mode: str, full_supplier_id: str, line_awards: List[Dict[str, Any]], actor: Dict[str, Any],
+                    warehouse: Dict[str, Any], grouped: Dict[str, List[Dict[str, Any]]], _price_of: Any,
+                    lebih: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """PO tiap pemenang lahir di bawah kunci RFQ, lalu tercatat di PR dan pesanan khususnya."""
+    entity_id = rfq.get("entity_id") or DEFAULT_ENTITY_ID
+    sup_by_id = {s["supplier_id"]: s for s in rfq.get("suppliers", [])}
     pos: List[Dict[str, Any]] = []
     # INV-ATOMIC-01 — klaim RFQ (status open) SESUDAH semua validasi, sebelum PO lahir;
     # award ganda / bersamaan → 409, bukan dua set PO.
@@ -358,7 +378,7 @@ async def award_rfq(rfq: Dict[str, Any], mode: str, full_supplier_id: str,
     from services import pr_sourcing_service as _srcg
     actor_name = actor.get("name", "Admin")
     kunci = (await _saga.claim("rfqs", rfq["id"], "rfq_award", precondition={"status": "open"}, actor=actor_name, niat={
-        "mode": mode, "full_supplier_id": full_supplier_id, "line_awards": line_awards, "pelaku": _niat.pelaku(actor),
+        "mode": mode, "full_supplier_id": full_supplier_id, "line_awards": line_awards, "pelaku": _niat.pelaku(actor), "lebih": lebih,
         "po": {sid: new_id("po") for sid in grouped}}))[_saga.LOCK]
     po_ids = kunci["niat"]["po"]
     pr: Optional[Dict[str, Any]] = None
@@ -372,16 +392,17 @@ async def award_rfq(rfq: Dict[str, Any], mode: str, full_supplier_id: str,
             await _vk.assert_pemasok_produk(
                 await db.suppliers.find_one({"id": sid}, {"_id": 0}),
                 doc_label="Pesanan Pembelian (PO) hasil award RFQ")
-            po = await _create_po_from_lines(sid, lines, entity_id, warehouse, actor, rfq, po_ids[sid])
+            po = await _create_po_from_lines(sid, lines, entity_id, warehouse, actor, rfq, po_ids[sid],
+                                             [] if pr else [x for x in lebih if x["product_id"] in {ln["product_id"] for ln in lines}])
             pos.append(po)
             for ln in lines:
                 await _upsert_price_list(sup_by_id[sid], ln, ln["price"], entity_id, actor_name)
-        await _srcg.catat_po_rfq(pr, pos, actor)
+        await _srcg.catat_po_rfq(pr, pos, actor, lebih)
     except Exception as exc:  # noqa: BLE001
         lahir = await db.purchase_orders.find({"id": {"$in": list(po_ids.values())}}, {"_id": 0}).to_list(None)
         if lahir:
             await _saga.mark_failed("rfqs", rfq["id"], str(getattr(exc, "detail", None) or exc), kunci["token"])
-            await _srcg.catat_po_rfq(pr, lahir, actor)   # PO yang sudah lahir tetap tercatat di PR-nya
+            await _srcg.catat_po_rfq(pr, lahir, actor, lebih)   # PO yang sudah lahir tetap tercatat di PR-nya
         else:   # belum ada PO lahir → aman dilepas
             if pr:
                 await _saga.release("purchase_requisitions", pr["id"], pr[_saga.LOCK]["token"])

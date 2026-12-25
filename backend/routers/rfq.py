@@ -228,7 +228,7 @@ async def award(rfq_id: str, payload: RFQAward, request: Request) -> Dict[str, A
         raise HTTPException(status_code=400, detail="Belum ada penawaran masuk")
     try:
         result = await award_rfq(rfq, payload.mode, payload.full_supplier_id or "",
-                                 [la.dict() for la in (payload.line_awards or [])], actor)
+                                 [la.dict() for la in (payload.line_awards or [])], actor, payload.over_reason)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     await audit(actor["name"], "rfq_awarded", "rfq", rfq_id,

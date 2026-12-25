@@ -291,4 +291,6 @@ async def sapu() -> Dict[str, Any]:
             sisa.append({"jenis": jenis, "id": ref, "galat": _pesan(exc)})
             logger.warning("[niat] %s %s belum bisa dilanjutkan: %s", jenis, ref, _pesan(exc))
     from services.pr_sourcing_service import sapu_realisasi
-    return {"ditemukan": len(jalan), "beres": beres, "sisa": sisa, "realisasi_disamakan": await sapu_realisasi(tua)}   # G6-A
+    from services.special_order_beli import sapu_tautan
+    return {"ditemukan": len(jalan), "beres": beres, "sisa": sisa, "realisasi_disamakan": await sapu_realisasi(tua),   # G6-A
+            "pesanan_khusus_disamakan": await sapu_tautan(tua)}   # G7-T3

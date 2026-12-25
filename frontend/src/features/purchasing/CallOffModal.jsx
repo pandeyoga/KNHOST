@@ -8,6 +8,7 @@ import { formatCurrency, formatQty, isMasked, NOMINAL_MASK } from "../../utils/f
 import KNSelect from "../../components/KNSelect";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import { Angka, DaftarNilai, Isian, Samping } from "./daftarBagian";
+import { AlasanPO, useAlasanPO } from "./AlasanLebih";
 
 /** Tarik sebagian barang dari kontrak → menjadi PO biasa. Harga boleh beda dari kontrak asal beralasan; menarik lebih dari sisanya
  *  boleh, tetapi PO-nya wajib disetujui dulu (server yang menegakkan). */
@@ -20,6 +21,7 @@ export default function CallOffModal({ open, blanket, onClose, onCreated }) {
   const [routeReason, setRouteReason] = useState("");
   const [warehouses, setWarehouses] = useState([]);
   const [busy, setBusy] = useState(false);
+  const alasan = useAlasanPO();
   // Fase 3 · P5 (L-03) — galat validasi/simpan tampil DI pop-up (dulu ke bilah halaman di belakang lapisan).
   const [err, setErr] = useState("");
 
@@ -37,7 +39,7 @@ export default function CallOffModal({ open, blanket, onClose, onCreated }) {
   }, [open]); // eslint-disable-line
 
   function reset() {
-    setRows({}); setWarehouseId(""); setEta(""); setNotes(""); setOverrideReason(""); setRouteReason(""); setErr("");
+    setRows({}); setWarehouseId(""); setEta(""); setNotes(""); setOverrideReason(""); setRouteReason(""); setErr(""); alasan.kosongkan();
   }
 
   const warehouseOptions = useMemo(
@@ -89,12 +91,12 @@ export default function CallOffModal({ open, blanket, onClose, onCreated }) {
         expected_delivery_date: eta,
         notes,
         price_override_reason: overrideReason.trim(),
-        route_reason: routeReason.trim(),
+        route_reason: routeReason.trim(), ...alasan.kirim,
       };
       const r = await axios.post(`${API}/purchase-orders/${blanket.id}/call-off`, body);
       onCreated?.(r.data);
     } catch (e) {
-      setErr(e.response?.data?.detail || "PO penarikan tidak bisa dibuat.");
+      setErr(alasan.galat(e, "PO penarikan tidak bisa dibuat."));
     } finally { setBusy(false); }
   }
 
@@ -137,6 +139,7 @@ export default function CallOffModal({ open, blanket, onClose, onCreated }) {
             onChange={(e) => setRouteReason(e.target.value)} placeholder="Wajib bila barangnya biasa dibuat di makloon" /></Isian>
           <Isian label="Catatan" className="sm:col-span-2"><textarea data-testid="calloff-notes" value={notes} onChange={(e) => setNotes(e.target.value)} className="field w-full" rows="2" /></Isian>
         </div>
+        <AlasanPO alasan={alasan} testId="calloff" />
         <DaftarNilai testId="calloff-summary" isi={[["Nilai penarikan", formatCurrency(tertutup ? NOMINAL_MASK : analysis.totalValue), "calloff-total"], ["Sisa nilai kontrak", formatCurrency(tertutup ? NOMINAL_MASK : analysis.valueRemaining)]]} />
       </div>
     </FormModal>

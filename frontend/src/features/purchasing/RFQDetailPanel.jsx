@@ -19,12 +19,14 @@ import QtyDual from "../../components/QtyDual";      // FASE U — dua satuan
 import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
 import { DaftarNilai, Isian, Samping } from "./daftarBagian";
+import { AlasanLebih, useAlasanLebih } from "./AlasanLebih";
 
 export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged }) {
   const [rfq, setRfq] = useState(null);
   const [compare, setCompare] = useState(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const lebih = useAlasanLebih();
   const [quoteFor, setQuoteFor] = useState(null);   // supplier_id being quoted
   const [quoteLines, setQuoteLines] = useState({}); // line_id -> price
   const [quoteMeta, setQuoteMeta] = useState({ lead_time_days: "", valid_until: "" });
@@ -66,7 +68,7 @@ export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged 
   async function action(fn, okMsg) {
     setBusy(true); setErr("");
     try { await fn(); if (okMsg) onChanged?.(okMsg); await load(); onChanged?.(); }
-    catch (e) { setErr(apiErrorText(e, "Tindakan gagal.")); }
+    catch (e) { setErr(lebih.galat(e, "Tindakan gagal.")); }
     finally { setBusy(false); }
   }
 
@@ -96,7 +98,7 @@ export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged 
     const body = awardMode === "full"
       ? { mode: "full", full_supplier_id: fullSupplier }
       : { mode: "line", line_awards: (rfq.items || []).map((it) => ({ line_id: it.line_id, supplier_id: lineAwards[it.line_id] })) };
-    await action(async () => { await axios.post(`${API}/rfqs/${rfqId}/award`, body); }, "Pemenang dipilih, PO dibuat.");
+    await action(async () => { await axios.post(`${API}/rfqs/${rfqId}/award`, { ...body, over_reason: lebih.kirim }); lebih.kosongkan(); }, "Pemenang dipilih, PO dibuat.");
   }
 
   if (!rfq) {
@@ -188,6 +190,7 @@ export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged 
                       .map((s) => ({ value: s.supplier_id, label: `${s.supplier_name}, ${formatCurrency(priceMap[s.supplier_id][it.line_id])}` }))} />
                 </Isian>
               ))}
+              <AlasanLebih lebih={lebih} testId="rfq-award-over-reason" />
               <div className="flex justify-end">
                 <Button jenis="utama" icon={Award} testId="rfq-award-submit" sibuk={busy} onClick={doAward}>Pilih pemenang, buat PO</Button>
               </div>
