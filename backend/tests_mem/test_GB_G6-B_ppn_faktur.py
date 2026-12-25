@@ -293,3 +293,28 @@ async def test_J1_job_harian_menyusulkan_tanda_yang_gagal(klien, db, dunia, monk
     assert any(nomor in x for x in (await fk.periksa())["salah"])
     await tis.job_tax_draft_backfill()
     await sama(t, tanda=22_000.0)
+
+
+# ── Pengaturan pajak PT dan nyala ulang server ──────────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("asal", ["pemicu", "tarif_lama", "tarif_pusat_pengaturan"])
+async def test_K1_nyala_ulang_tidak_mengubah_tarif_pt(db, asal):
+    """Dulu: PT mengatur satu setelan pajak apa pun (mis. kapan faktur dibuat), servernya dinyalakan ulang, lalu PPN PT itu berubah dari
+    11% menjadi 12% penuh tanpa ada yang mengubahnya. Yang dituju perpindahan tarif hanya PT yang menyimpan tarif sendiri dengan cara lama."""
+    from core_utils import now_iso
+    from services.config_service import compute_tax, migrate_tax_regime
+    pt = f"ent_uji_{asal}"
+    pajak = {"pemicu": {"pemicu_faktur": "surat_jalan"}}.get(asal, {"ppn_rate": 12.0})
+    await db.system_settings.insert_one({"id": f"set_{asal}", "scope": pt, "tax": pajak, "created_at": now_iso()})
+    if asal == "tarif_pusat_pengaturan":
+        await db.config_values.insert_one({"id": f"cfgv_{asal}", "key": "tax.ppn_rate", "scope_type": "entity", "scope_id": pt, "value": 12.0,
+                                           "effective_from": now_iso(), "applied_at": now_iso(), "created_at": now_iso()})
+    try:
+        await migrate_tax_regime()
+        kini = (await db.system_settings.find_one({"scope": pt}))["tax"]
+        assert kini == ({**pajak, "dpp_nilai_lain": False} if asal == "tarif_lama" else pajak)
+        if asal == "pemicu":
+            pajak_pt = await compute_tax(1_000_000, pt)
+            assert (pajak_pt["dpp_nilai_lain"], pajak_pt["effective_rate"]) == (True, 11.0), pajak_pt
+    finally:
+        await db.system_settings.delete_many({"scope": pt})
+        await db.config_values.delete_many({"scope_id": pt})

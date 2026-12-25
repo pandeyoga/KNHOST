@@ -21,6 +21,8 @@ Status: `implemented_pending_review` (jalur uang). Cabang `kerja/G6-B`, cabang k
 * **Tutup sisa jalan lagi sesudah harga dikoreksi.** Barang kurang dan Batalkan tidak lagi menganggap potongan nota kredit sebagai uang.
 * **Koreksi yang terhenti karena server mati dituntaskan oleh siapa pun yang berikutnya menyentuh pesanannya** (kirim, pindai, uang
   retur, tagih, batal, faktur, koreksi lain), tidak menunggu 10 menit. Dulu uang retur di sela itu mengoreksi roll yang sama dua kali.
+* **Tarif PPN satu PT tidak lagi berubah sendiri.** Dulu PT yang mengatur setelan pajak apa pun mendapat PPN 12% penuh (bukan 11%) sesudah
+  server dinyalakan ulang. Kesalahan lama, ditemukan selagi menguji. Data yang terlanjur perlu diperiksa Finance.
 
 ## Putaran 3 dan 4
 * **Koreksi hanya mengenai barang yang masih dipegang pelanggan atau belum dikirim.** Yang uang returnya sudah dihitung tetap pada harga
