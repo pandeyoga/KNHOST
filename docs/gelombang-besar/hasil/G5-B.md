@@ -41,8 +41,8 @@ Status: **selesai dengan catatan** (menunggu tinjauan). Dasar `cd59aec9`, cabang
 - Uji acak di MongoDB asli (pesan, PO, tiba, QC, batal, ubah, tutup PO bersamaan; putaran 5 ditambah tahan, WIP, tahan roll, retur, lepas tahanan): 290 putaran
   (168 di putaran 5), 0 temuan: janji ≤ barang, pemilik janji mendapat haknya, tampil = tersimpan, yang berkurang ada kabarnya.
 - Kecepatan: checkout 1 barang 11–12 → 4–5 detik pada 2.000 pesanan menunggu, di mesin yang sangat sibuk. **Target ≤ 2 detik belum terbukti**; dilanjutkan G5-D.
-- Putaran 5: uji server @@U@@ lulus sesudah digabung dengan `6f5a19ee` (21 baru di `test_GB_G5-B_pintu.py`), uji layar 58 lulus, layar tahan dan kirim retur dilihat
-  di peramban 1366 px. Putaran 4: 837 dan 35. Putaran 1–3: 640 dan 42, peramban 1366 px dan HP 390 px.
+- Putaran 5: uji server 1.291 dari 1.292 lulus (21 baru di `test_GB_G5-B_pintu.py`); satu merah, `test_GRG2_U10_izin_pt`, masih menuntut aturan sebelum orang gudang
+  bekerja lintas PT (G3-A), di luar berkas unit ini. Uji layar 58 lulus; layar tahan dan kirim retur dilihat di peramban 1366 px. Putaran 1–4: 1.477 dan 77.
 - Penjaga lulus: `hak_roll` (+ uji diri 30 kasus), `alokasi_pesanan`, `atomic_claim`, `doc_fence`, `roll_status_writer`, `pintu_status`, `ui_baku`, `line_scope`,
   `to_list_bound`, `auth_coverage`. Merah sebelum putaran ini, tanpa menyebut berkasnya: `entity_label`, `no_secrets`, `numeric_bounds`, `qty_dual`, `ref_unlink`.
 ## Dampak ke fitur lain
