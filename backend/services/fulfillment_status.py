@@ -56,6 +56,21 @@ def belum_bertugas(order: Dict[str, Any], tugas: List[Dict[str, Any]]) -> Tuple[
     return alok, baris
 
 
+async def ikuti_alokasi_berjalan(order_id: str) -> None:
+    """P2-B — tugas yang sudah mulai diambil sementara sebagian rollnya pindah gudang: jumlahnya mengikuti alokasinya, tidak pernah di
+    bawah yang sudah diambil. Dulu tugas itu meminta barang yang sudah tidak ada di gudangnya. Hanya tugas tunggal alokasinya."""
+    order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "allocations": 1}) or {}
+    per: Dict[str, List[Dict[str, Any]]] = {}
+    async for t in db.wms_tasks.find({"order_id": order_id, "flow_type": "outbound", "status": {"$ne": "cancelled"}}, {"_id": 0}):
+        per.setdefault(t.get("allocation_id") or "", []).append(t)
+    for a in order.get("allocations") or []:
+        for t in per.get(a.get("id"), []) if len(per.get(a.get("id"), [])) == 1 else []:
+            jumlah = round(max(float(a.get("quantity") or 0), _task_picked(t)), 2)
+            if jumlah < float(t.get("quantity") or 0) - EPS and not float(t.get("shipped_qty") or 0):
+                await db.wms_tasks.update_one({"id": t["id"], "status": t["status"], "quantity": t["quantity"], "picked_qty": t.get("picked_qty")},
+                                              {"$set": {"quantity": jumlah, "updated_at": now_iso()}})
+
+
 async def kurang_tugas(order: Dict[str, Any]) -> bool:
     """Ada barang pesanan ini yang dipegang tetapi tidak pernah diminta diambil gudang."""
     return any(belum_bertugas(order, await db.wms_tasks.find(

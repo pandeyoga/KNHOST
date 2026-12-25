@@ -6,13 +6,15 @@
 - Exception (hilang, roll salah, rusak, aturan) ber-PIC/alasan; "Selesai" hanya bila tidak ada roll di perjalanan.
 - PREP-D2 — gate IN V2 gedung bermode gate memanggil `receive` per lintasan (aktor = gate, CAS per roll idempoten);
   transfer selesai menutup sesi dokumen gate (`gate_txn_service.safe_close`).
+- P2-B — satu penerimaan = satu niat (`terima_pindah`) di bawah kunci semua pesanan yang rollnya ikut: roll, tag, mutasi, saldo,
+  alokasi pesanan, dan tugas ambilnya tuntas bersama walau servernya mati di tengah. Roll yang sudah mendarat dilengkapi, bukan
+  dilewati, jadi menekan Terima lagi juga membereskan penerimaan lama yang terputus.
 """
 from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
 
 from db import db
-from services import pintu_status
 from core_utils import new_id, now_iso
 from services import placement_rules as pr
 from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll
@@ -20,6 +22,7 @@ from services.roll_service import (held_cas, owned_by_transfer, rebuild_balance,
                                    transfer_held_rolls)
 
 DONE = {"completed", "rejected", "cancelled"}
+JENIS_TERIMA = "terima_pindah"
 EXC_KINDS = {"missing", "wrong_roll", "damaged", "rule_violation", "other"}
 
 
@@ -130,58 +133,53 @@ async def attach_committed_rolls(transfer_id: str, so_id: str, roll_ids: List[st
     return out
 
 
-async def _rehome_allocation(so_id: str, roll: Dict[str, Any], dest: Dict[str, Any], transfer: Dict[str, Any]) -> None:
-    """Komitmen SO ikut pindah alamat: baris alokasi & tugas outbound (belum mulai) pindah ke gudang tujuan."""
-    so = await db.sales_orders.find_one({"id": so_id}, {"_id": 0, "allocations": 1})
-    allocs = list((so or {}).get("allocations") or [])
-    src = next((a for a in allocs if any(x.get("roll_id") == roll["id"] for x in a.get("rolls") or [])), None)
-    if not src or src.get("warehouse_id") == dest["id"]:
+async def _rehome_allocation(so_id: str, rolls: List[Dict[str, Any]], dest: Dict[str, Any], transfer: Dict[str, Any],
+                             actor: Dict[str, Any]) -> None:
+    """Komitmen SO ikut pindah alamat: baris alokasi pindah ke gudang tujuan (satu tulisan), lalu tugas ambilnya disamakan dengan
+    alokasi. Aman diulang: yang sudah pindah tidak dipindah lagi, tugasnya tetap disamakan. Pemanggil memegang kunci pesanannya."""
+    so = await db.sales_orders.find_one({"id": so_id}, {"_id": 0, "allocations": 1, "status": 1})
+    allocs, pindah = list((so or {}).get("allocations") or []), False
+    for roll in rolls:
+        src = next((a for a in allocs if any(x.get("roll_id") == roll["id"] for x in a.get("rolls") or [])), None)
+        if not src or src.get("warehouse_id") == dest["id"]:
+            continue
+        entry = next(x for x in src["rolls"] if x.get("roll_id") == roll["id"])
+        src["rolls"] = [x for x in src["rolls"] if x.get("roll_id") != roll["id"]]
+        ln = float(entry.get("length") or roll.get("length_remaining") or 0)
+        src["quantity"] = round(max(float(src.get("quantity") or 0) - ln, 0.0), 2)
+        sama = ("product_id", "owner_entity_id", "line_id", "rencana_id")   # baris pesanan dan kirimannya tidak tercampur
+        dst = next((a for a in allocs if a.get("warehouse_id") == dest["id"] and a.get("via_transfer_id") == transfer["id"]
+                    and all(a.get(k) == src.get(k) for k in sama)), None)
+        if not dst:
+            dst = {**{k: v for k, v in src.items() if k not in ("id", "rolls", "quantity")}, "id": new_id("alloc"),
+                   "warehouse_id": dest["id"], "warehouse_name": dest.get("name", ""), "warehouse_city": dest.get("city", ""),
+                   "rolls": [], "quantity": 0.0, "via_transfer_id": transfer["id"],
+                   "allocation_explanation": f"Dipindah dari {src.get('warehouse_name', '')} lewat transfer {transfer.get('code')}."}
+            allocs.append(dst)
+        dst["rolls"].append(entry)
+        dst["quantity"] = round(float(dst["quantity"]) + ln, 2)
+        pindah = True
+    if pindah:
+        await db.sales_orders.update_one({"id": so_id}, {"$set": {"allocations": [a for a in allocs if a.get("rolls")], "updated_at": now_iso()},
+                                                         "$addToSet": {"linked_transfer_ids": transfer["id"]}})
+    from services import fulfillment_status as _fs, so_override_service as _sov
+    if not so or so.get("status") in _fs.PRE_FULFILL | _fs.TERMINAL_SO:
         return
-    entry = next(x for x in src["rolls"] if x.get("roll_id") == roll["id"])
-    src["rolls"] = [x for x in src["rolls"] if x.get("roll_id") != roll["id"]]
-    ln = float(entry.get("length") or roll.get("length_remaining") or 0)
-    src["quantity"] = round(max(float(src.get("quantity") or 0) - ln, 0.0), 2)
-    dst = next((a for a in allocs if a.get("product_id") == src["product_id"] and a.get("warehouse_id") == dest["id"]
-                and a.get("owner_entity_id") == src.get("owner_entity_id") and a.get("via_transfer_id") == transfer["id"]), None)
-    if not dst:
-        dst = {**{k: v for k, v in src.items() if k not in ("id", "rolls", "quantity")}, "id": new_id("alloc"),
-               "warehouse_id": dest["id"], "warehouse_name": dest.get("name", ""), "warehouse_city": dest.get("city", ""),
-               "rolls": [], "quantity": 0.0, "via_transfer_id": transfer["id"],
-               "allocation_explanation": f"Dipindah dari {src.get('warehouse_name', '')} lewat transfer {transfer.get('code')}."}
-        allocs.append(dst)
-    dst["rolls"].append(entry)
-    dst["quantity"] = round(float(dst["quantity"]) + ln, 2)
-    allocs = [a for a in allocs if a.get("rolls")]
-    await db.sales_orders.update_one({"id": so_id}, {"$set": {"allocations": allocs, "updated_at": now_iso()},
-                                                     "$addToSet": {"linked_transfer_ids": transfer["id"]}})
-    src_task = await db.wms_tasks.find_one({"allocation_id": src["id"], "flow_type": "outbound", "status": "created"}, {"_id": 0})
-    if not src_task:
-        return
-    left = round(float(src_task.get("quantity") or 0) - ln, 2)
-    if left <= 0.01:
-        await pintu_status.tulis("wms_tasks", {"id": src_task["id"], "status": {"$in": ["created", "picking"]}}, {"$set": {"status": "cancelled", "quantity": 0.0,
-                                              "cancel_reason": f"Roll dipindah ke {dest.get('name')} ({transfer.get('code')})",
-                                              "updated_at": now_iso()}})
-    else:
-        await db.wms_tasks.update_one({"id": src_task["id"]}, {"$set": {"quantity": left, "updated_at": now_iso()}})
-    got = await db.wms_tasks.find_one_and_update({"allocation_id": dst["id"], "flow_type": "outbound", "status": "created"},
-                                                 [{"$set": {"quantity": {"$round": [{"$add": ["$quantity", ln]}, 2]},
-                                                            "updated_at": now_iso()}}])
-    if not got:
-        await db.wms_tasks.insert_one({**src_task, "id": new_id("wms"), "allocation_id": dst["id"], "quantity": round(ln, 2),
-                                       "picked_qty": 0.0, "shipped_qty": 0.0, "warehouse_id": dest["id"],
-                                       "warehouse_name": dest.get("name", ""), "warehouse_city": dest.get("city", ""),
-                                       "bin_id": "", "scan_log": [], "status": "created", "via_transfer_id": transfer["id"],
-                                       "created_at": now_iso(), "updated_at": now_iso()})
+    await _sov._regen_tasks(so_id, actor.get("name", ""), sebab=f"Roll dipindah ke {dest.get('name')} ({transfer.get('code')})")
+    await _fs.ikuti_alokasi_berjalan(so_id)
+    await _fs.recompute_so_status(so_id)
 
 
 # ─── Penerimaan aktual per roll (IMP-27) ───────────────────────────────────────
-async def _exception(transfer_id: str, kind: str, actor: Dict[str, Any], **kw) -> Dict[str, Any]:
+async def _exception(transfer_id: str, kind: str, actor: Dict[str, Any], sekali: Optional[Dict[str, Any]] = None, **kw) -> Dict[str, Any]:
+    """`sekali` = ciri pengecualian yang tidak boleh tercatat dua kali (penerimaan yang diulang, dua petugas bersamaan)."""
     exc = {"id": new_id("tex"), "kind": kind, "status": kw.pop("status", "open"), "roll_id": kw.pop("roll_id", ""),
            "roll_no": kw.pop("roll_no", ""), "code": kw.pop("code", ""), "reason": kw.pop("reason", ""),
            "evidence": kw.pop("evidence", ""), "by": actor.get("name", ""), "by_id": actor.get("id", ""),
            "at": now_iso(), **kw}
-    await db.warehouse_transfers.update_one({"id": transfer_id}, {"$push": {"exceptions": exc}, "$set": {"updated_at": now_iso()}})
+    await db.warehouse_transfers.update_one(
+        {"id": transfer_id, **({"exceptions": {"$not": {"$elemMatch": {"kind": kind, **sekali}}}} if sekali else {})},
+        {"$push": {"exceptions": exc}, "$set": {"updated_at": now_iso()}})
     return exc
 
 
@@ -229,6 +227,7 @@ class _ReceiptMemo:
         self.stage: Optional[str] = None
         self.segments: set = set()
         self.landed_since_flush = 0
+        self.pesanan: Dict[str, List[Dict[str, Any]]] = {}   # pesanan → rollnya yang mendarat di panggilan ini
 
     async def prefetch(self, refs: List[str]) -> None:
         keys = [k for k in dict.fromkeys((r or "").strip() for r in refs) if k]
@@ -272,6 +271,10 @@ class _ReceiptMemo:
         """Keadaan roll sesudah ditulis panggilan ini (baris ganda di permintaan yang sama → "sudah")."""
         self.by_id[roll["id"]] = roll
 
+    def kunci(self) -> List[str]:
+        """Pesanan yang rollnya disebut di panggilan ini: alokasi dan tugasnya hanya diubah satu orang pada satu waktu."""
+        return sorted({x for r in self.by_id.values() for x in ((r.get("transfer_ref") or {}).get("so_id"), _pesanannya(r)) if x})
+
     async def product(self, pid: str) -> Dict[str, Any]:
         if pid not in self.products:
             self.products[pid] = await db.products.find_one({"id": pid}, {"_id": 0}) or {}
@@ -308,13 +311,18 @@ class _ReceiptMemo:
             await rebuild_balance(pid, wid, own)
 
 
+def _pesanannya(roll: Dict[str, Any]) -> str:
+    ref = roll.get("reserved_ref") or {}
+    return str(ref.get("id") or "") if roll.get("status") in SO_HELD and ref.get("type") == "sales_order" else ""
+
+
 async def _land(roll: Dict[str, Any], transfer: Dict[str, Any], dest: Dict[str, Any], status_kind: str,
-                actor: Dict[str, Any], memo: Optional[_ReceiptMemo] = None) -> Optional[Dict[str, Any]]:
-    """in_transit_transfer → fisik di tujuan (CAS). None bila sudah diproses (retry).
-    FIX-5 — dengan `memo`: status SO & tahap journey dibaca sekali per panggilan; saldo dibangun ulang per kelompok
-    roll (`_ReceiptMemo.flush`), bukan dua kali per roll. Tanpa `memo` perilaku lama (dipakai jalur lain)."""
+                actor: Dict[str, Any], memo: _ReceiptMemo, penerimaan: str) -> Optional[Dict[str, Any]]:
+    """in_transit_transfer → fisik di tujuan (CAS), lalu `_lengkapi`. None bila sudah diproses (retry).
+    FIX-5 — status SO & tahap journey dibaca sekali per panggilan; saldo dibangun ulang per kelompok roll
+    (`_ReceiptMemo.flush`), bukan dua kali per roll. `penerimaan` = niat yang mendaratkannya."""
     so_id = (roll.get("transfer_ref") or {}).get("so_id")
-    keep = bool(so_id) and (await memo.so_still_open(so_id) if memo else await so_still_open(so_id))
+    keep = bool(so_id) and await memo.so_still_open(so_id)
     # komitmen SO kembali ke status asalnya (reserved / committed) saat tiba
     # FIX-3a (B2a STM-IN-04) — "diterima ditahan" (pelanggaran aturan + pengecualian supervisor) memakai SATU
     # representasi tahan: status `blocked` + `hold{held, prev_status}` (dilepas lewat `roll_hold_service.release_roll`).
@@ -326,7 +334,7 @@ async def _land(roll: Dict[str, Any], transfer: Dict[str, Any], dest: Dict[str, 
         "warehouse_id": dest["id"], "status": status, "reserved_ref": roll.get("reserved_ref") if keep else None,
         "transfer_ref": None, "transfer_prior_status": None, "bin_id": None, "bin_code": "",
         "last_transfer": {"ref_id": transfer["id"], "code": transfer.get("code"), "from_warehouse_id": src_wh,
-                          "date": now_iso(), "received_by": actor.get("name"), "outcome": status_kind},
+                          "date": now_iso(), "received_by": actor.get("name"), "outcome": status_kind, "penerimaan": penerimaan},
         "updated_at": now_iso()}
     if status_kind == "hold":
         from services import roll_hold_service as _rh   # tahanan lain di roll ini tetap berlaku
@@ -337,11 +345,7 @@ async def _land(roll: Dict[str, Any], transfer: Dict[str, Any], dest: Dict[str, 
     # FIX-3a (B2a FLW-IN-19) — tahap fisik dihitung ulang sesuai PERAN gudang tujuan (transit → menunggu putaway,
     # gudang simpan → tersimpan); dulu `journey` tidak disentuh (data lama: kosong).
     try:
-        if memo:
-            stage = await memo.journey_stage()
-        else:
-            from services import inbound_qc_common as _iqc
-            stage = await _iqc.initial_journey_stage(dest["id"])
+        stage = await memo.journey_stage()
         _set["journey"] = {**(roll.get("journey") or {}), "stage": stage,
                            "routing": (roll.get("journey") or {}).get("routing") or "store", "updated_at": now_iso(),
                            "via": "transfer_in"}
@@ -353,27 +357,40 @@ async def _land(roll: Dict[str, Any], transfer: Dict[str, Any], dest: Dict[str, 
             actor=actor.get("name", ""), action="transfer_receive",
             ref={"type": "warehouse_transfer", "id": transfer["id"], "no": transfer.get("code", "")},
             extra_filter=cas, extra_set={k: v for k, v in _set.items() if k not in ("status", "updated_at")},
-            rebuild=False):   # saldo: memo.flush / rebuild di bawah (kedua gudang)
+            rebuild=False):   # saldo: memo.flush (kedua gudang)
         return None
-    if memo:
-        memo.remember({**roll, **_set})
-    await db.rfid_tags.update_many({"roll_id": roll["id"], "status": "active"},
-                                   {"$set": {"warehouse_id": dest["id"], "updated_at": now_iso()}})
-    qty = round(float(roll.get("length_remaining") or 0), 2)
-    await db.inventory_movements.insert_one({
-        "id": new_id("mov"), "product_id": roll["product_id"], "warehouse_id": dest["id"],
-        "owner_entity_id": roll["owner_entity_id"], "movement_type": "transfer_in", "quantity": qty,
-        "unit": roll.get("unit", "meter"), "lot": roll.get("lot", ""), "batch": roll.get("batch", ""),
-        "roll_id": roll["id"], "qty_rolls": 1, "receipt_outcome": status_kind, "by": actor.get("name"),
-        "source_document": f"transfer_{transfer.get('code')}", "timestamp": now_iso()})
-    if memo:
-        await memo.touched(roll["product_id"], {src_wh, dest["id"]}, roll["owner_entity_id"])
-    else:
-        for w in {src_wh, dest["id"]}:
-            await rebuild_balance(roll["product_id"], w, roll["owner_entity_id"])
-    if keep and status in SO_HELD:
-        await _rehome_allocation(so_id, roll, dest, transfer)
-    return {**roll, "warehouse_id": dest["id"], "status": status, "bin_id": None}
+    jadi = {**roll, **_set}
+    memo.remember(jadi)
+    await _lengkapi(jadi, transfer, dest, actor, memo)
+    return jadi
+
+
+async def _mutasi(roll: Dict[str, Any], transfer: Dict[str, Any], jenis: str, akhiran: str, gudang: str, actor: Dict[str, Any],
+                  **isi: Any) -> None:
+    """Satu mutasi per roll per pindah gudang (id tetap, seperti `mov_…_kirim`). Mutasi lama yang ber-id acak dikenali."""
+    dok = isi.pop("dok", f"transfer_{transfer.get('code')}")
+    if await db.inventory_movements.find_one({"roll_id": roll["id"], "movement_type": jenis, "source_document": dok}, {"_id": 1}):
+        return
+    panjang = next((x.get("length") for it in transfer.get("items") or [] for x in it.get("rolls") or [] if x.get("roll_id") == roll["id"]), None)
+    mov = f"mov_{transfer['id']}_{roll['id']}_{akhiran}"
+    await db.inventory_movements.update_one({"id": mov}, {"$setOnInsert": {
+        "id": mov, "product_id": roll["product_id"], "warehouse_id": gudang, "owner_entity_id": roll["owner_entity_id"],
+        "movement_type": jenis, "quantity": round(float(panjang or roll.get("length_remaining") or 0), 2),
+        "unit": roll.get("unit", "meter"), "lot": roll.get("lot", ""), "batch": roll.get("batch", ""), "roll_id": roll["id"], "qty_rolls": 1,
+        "by": actor.get("name"), "source_document": dok, "timestamp": now_iso(), **isi}}, upsert=True)
+
+
+async def _lengkapi(roll: Dict[str, Any], transfer: Dict[str, Any], dest: Dict[str, Any], actor: Dict[str, Any], memo: _ReceiptMemo) -> None:
+    """Yang mengikuti roll yang sudah mendarat: tag, mutasi, saldo kedua gudang, dan alokasi pesanannya (di akhir panggilan).
+    Juga untuk roll yang mendarat di panggilan sebelumnya: server yang mati di antaranya dulu meninggalkan stok tujuan kosong."""
+    lt = roll["last_transfer"]
+    if roll["warehouse_id"] == dest["id"]:
+        await db.rfid_tags.update_many({"roll_id": roll["id"], "status": "active", "warehouse_id": {"$ne": dest["id"]}},
+                                       {"$set": {"warehouse_id": dest["id"], "updated_at": now_iso()}})
+        if _pesanannya(roll):
+            memo.pesanan.setdefault(_pesanannya(roll), []).append(roll)
+    await _mutasi(roll, transfer, "transfer_in", "terima", dest["id"], actor, receipt_outcome=lt.get("outcome") or "received")
+    await memo.touched(roll["product_id"], {lt.get("from_warehouse_id") or dest["id"], dest["id"]}, roll["owner_entity_id"])
 
 
 async def _refresh_status(transfer_id: str, actor_name: str = "") -> Dict[str, Any]:
@@ -431,8 +448,7 @@ async def receive(transfer: Dict[str, Any], body: Any, actor: Dict[str, Any]) ->
     if transfer["status"] == "returning":
         # FIX-3b (FLW-OUT-11, K-B2b-03) — transfer dibatalkan di jalan: roll DITERIMA KEMBALI di gudang ASAL.
         transfer = {**transfer, "dest_warehouse_id": transfer["source_warehouse_id"], "_returning": True}
-    dest = await db.warehouses.find_one({"id": transfer["dest_warehouse_id"]}, {"_id": 0})
-    node = pr.resolve_bin(dest, body.bin_id) if body.bin_id else None
+    dest, node = await _tujuan(transfer["dest_warehouse_id"], body.bin_id)
     if body.bin_id and not node:
         raise HTTPException(status_code=400, detail="Bin/staging tujuan tidak ada di gudang tujuan.")
     from services import registration_freeze as _rfz   # PREP-B K-OPN-03 — area beku pendaftaran awal
@@ -441,24 +457,71 @@ async def receive(transfer: Dict[str, Any], body: Any, actor: Dict[str, Any]) ->
     if override:
         await pr.assert_supervisor(actor, "memberi pengecualian aturan gudang saat terima")
         _reason(override, "Alasan pengecualian aturan")
-    results: List[Dict[str, Any]] = []
     # Validasi SEMUA baris dulu — tidak ada roll yang mendarat bila satu baris tidak sah.
     for ln in body.lines:
         if ln.outcome not in ("received", "damaged"):
             raise HTTPException(status_code=400, detail="Kondisi tiba hanya 'received' (baik) atau 'damaged' (rusak).")
         if ln.outcome == "damaged":
             _reason(ln.note, "Keterangan kerusakan")
+    isi = {"tujuan": dest["id"], "rak": body.bin_id or "", "catatan": (body.note or "")[:300], "pengecualian": override, "baris": [
+        {"ref": ln.roll_id or ln.code, "outcome": ln.outcome, "note": ln.note or "", "evidence": ln.evidence or ""} for ln in body.lines]}
+    return await _jalankan_terima(transfer, isi, actor)
+
+
+async def _tujuan(wid: str, rak: str) -> tuple:
+    dest = await db.warehouses.find_one({"id": wid}, {"_id": 0})
+    return dest, (pr.resolve_bin(dest, rak) if rak else None)
+
+
+async def lanjutkan_terima(n: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    """Pelanjut `terima_pindah` (`niat.PELANJUT_NIAT`): penerimaan yang sama dari awal; roll yang sudah mendarat dilengkapi."""
+    transfer = await db.warehouse_transfers.find_one({"id": n["doc_id"]}, {"_id": 0})
+    if not transfer:
+        raise HTTPException(status_code=404, detail="Pindah gudangnya tidak ditemukan.")
+    return await _jalankan_terima(transfer, n["isi"], n.get("actor") or _aktor, n)
+
+
+async def _jalankan_terima(transfer: Dict[str, Any], isi: Dict[str, Any], actor: Dict[str, Any], n: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    from services import niat as _niat
+    from services.kunci_pesanan import kunci_pesanan
+    dest, node = await _tujuan(isi["tujuan"], isi["rak"])
+    refs = [ln["ref"] for ln in isi["baris"]]
     # FIX-5 (PREP-H §9) — roll/produk/aturan dibaca sekali untuk semua baris; saldo dibangun ulang per kelompok
     # (`_ReceiptMemo.flush`, juga saat galat di tengah). Urutan, CAS per roll, dan hasil per baris tidak berubah.
     memo = _ReceiptMemo(transfer, dest)
-    await memo.prefetch([ln.roll_id or ln.code for ln in body.lines])
+    await memo.prefetch(refs)
+    lanjut, dikunci = n is not None, memo.kunci()
+    async with kunci_pesanan(dikunci, "terima pindah gudang"):
+        if dikunci:   # petugas lain mungkin baru selesai dengan pesanan yang sama
+            memo = _ReceiptMemo(transfer, dest)
+            await memo.prefetch(refs)
+        if not lanjut:
+            n = await _niat.mulai(JENIS_TERIMA, transfer["id"], entity_id=transfer.get("owner_entity_id") or transfer.get("entity_id") or "",
+                                  number=transfer.get("code") or "", isi=isi, actor=actor)
+        try:
+            out = await _kerjakan_terima(transfer, isi, actor, dest, node, memo, n, lanjut)
+        except Exception as exc:
+            if not lanjut:   # kelanjutannya ditandai `niat.lanjutkan`
+                await _niat.gagal(n, _niat._pesan(exc))
+            raise
+        await _niat.tutup(n)
+    from services.alokasi_pesanan import pindahan_berubah
+    await pindahan_berubah(transfer)   # G5-B — pesanan yang dijanjikan barang pindahan ini menerimanya sekarang
+    return out
+
+
+async def _kerjakan_terima(transfer: Dict[str, Any], isi: Dict[str, Any], actor: Dict[str, Any], dest: Dict[str, Any], node: Optional[Dict[str, Any]],
+                           memo: _ReceiptMemo, n: Dict[str, Any], lanjut: bool) -> Dict[str, Any]:
+    results: List[Dict[str, Any]] = []
     try:
-        await _receive_lines(transfer, body, actor, dest, node, override, memo, results)
+        await _receive_lines(transfer, isi, actor, dest, node, memo, results, n, lanjut)
     finally:
         await memo.flush()
-    await db.warehouse_transfers.update_one({"id": transfer["id"]}, {"$push": {"receipt_events": {
-        "id": new_id("trc"), "by": actor.get("name"), "at": now_iso(), "note": (body.note or "")[:300],
-        "bin_id": body.bin_id or "", "results": [{k: r.get(k) for k in ("ref", "roll_id", "result")} for r in results]}}})
+    for so_id, rolls in memo.pesanan.items():
+        await _rehome_allocation(so_id, rolls, dest, transfer, actor)
+    await db.warehouse_transfers.update_one({"id": transfer["id"], "receipt_events.id": {"$ne": n["id"]}}, {"$push": {"receipt_events": {
+        "id": n["id"], "by": actor.get("name"), "at": now_iso(), "note": isi["catatan"],
+        "bin_id": isi["rak"], "results": [{k: r.get(k) for k in ("ref", "roll_id", "result")} for r in results]}}})
     t = await _refresh_status(transfer["id"], actor.get("name", ""))
     # FIX-3a (B2a FLW-IN-19) — roll tersedia yang tiba di gedung TRANSIT → draf Putaway Order otomatis (K-GDG-10),
     # sama dengan barang lepas QC. Best-effort & idempoten per penerimaan.
@@ -467,7 +530,7 @@ async def receive(transfer: Dict[str, Any], body: Any, actor: Dict[str, Any]) ->
         try:
             from services import inbound_qc_common as _iqc
             pd = await _iqc.auto_draft_after_release(
-                _avail, {"type": "transfer_in", "id": f"{transfer['id']}:{len(transfer.get('receipt_events') or [])}",
+                _avail, {"type": "transfer_in", "id": f"{transfer['id']}:{n['id']}",
                          "number": transfer.get("code", "")}, actor.get("name", ""))
             if pd:
                 return {"results": results, "transfer_status": t["status"], "summary": await summary(t), "putaway_draft": pd}
@@ -487,62 +550,80 @@ async def _cas_lost(roll_id: str, transfer_id: str) -> Dict[str, str]:
     return {"result": "already", "message": "Sudah diproses petugas lain (tidak menambah stok)."}
 
 
-async def _receive_lines(transfer: Dict[str, Any], body: Any, actor: Dict[str, Any], dest: Dict[str, Any],
-                         node: Optional[Dict[str, Any]], override: str, memo: _ReceiptMemo,
-                         results: List[Dict[str, Any]]) -> None:
-    for ln in body.lines:
-        ref = ln.roll_id or ln.code
+async def _receive_lines(transfer: Dict[str, Any], isi: Dict[str, Any], actor: Dict[str, Any], dest: Dict[str, Any],
+                         node: Optional[Dict[str, Any]], memo: _ReceiptMemo, results: List[Dict[str, Any]],
+                         n: Dict[str, Any], lanjut: bool) -> None:
+    override, selesai = isi["pengecualian"], set()
+    for ln in isi["baris"]:
+        ref = ln["ref"]
         roll = memo.find_roll(ref)
         if not roll:
-            exc = await _exception(transfer["id"], "wrong_roll", actor, code=ref, reason=ln.note or "Roll tidak ada di transfer ini",
-                                   status="open")
+            exc = await _exception(transfer["id"], "wrong_roll", actor, code=ref, reason=ln["note"] or "Roll tidak ada di transfer ini",
+                                   status="open", penerimaan=n["id"], sekali={"penerimaan": n["id"], "code": ref})
             results.append({"ref": ref, "result": "wrong_roll", "exception_id": exc["id"],
                             "message": "Roll ini bukan bagian transfer — tidak dimasukkan ke stok."})
             continue
         base = {"ref": ref, "roll_id": roll["id"], "roll_no": roll.get("roll_no")}
-        if (roll.get("last_transfer") or {}).get("ref_id") == transfer["id"] and roll.get("status") != "in_transit_transfer":
+        lt = roll.get("last_transfer") or {}
+        if lt.get("ref_id") == transfer["id"] and roll.get("status") != "in_transit_transfer":
+            if roll["id"] not in selesai:
+                selesai.add(roll["id"])
+                await _lengkapi(roll, transfer, dest, actor, memo)
+                await _catat_kondisi(transfer, roll, lt.get("outcome") or "", ln, "", override, actor)
+                if lanjut and lt.get("penerimaan") == n["id"]:   # mendarat di penerimaan ini, sebelum servernya mati
+                    results.append({**base, "result": lt["outcome"], "status": roll["status"], **await _taruh(roll, dest, node, actor)})
+                    continue
             results.append({**base, "result": "already", "message": "Sudah diterima sebelumnya (tidak menambah stok)."})
             continue
         if roll.get("status") != "in_transit_transfer" or not owned_by_transfer(roll, transfer["id"]):
             results.append({**base, "result": "not_in_transit", "message": f"Roll berstatus {roll.get('status')} — bukan dalam perjalanan transfer ini."})
             continue
         prod = await memo.product(roll["product_id"])
-        kind = "damaged" if ln.outcome == "damaged" else "received"
+        kind = "damaged" if ln["outcome"] == "damaged" else "received"
         viol = await memo.violations(roll, prod)
         if viol and kind == "received":
             if not override:
                 if not _open_exc(transfer, "rule_violation", roll["id"]):
                     await _exception(transfer["id"], "rule_violation", actor, roll_id=roll["id"], roll_no=roll.get("roll_no"),
-                                     reason=" | ".join(viol[:3]), system=True)
+                                     reason=" | ".join(viol[:3]), system=True, sekali={"roll_id": roll["id"], "status": "open"})
                 results.append({**base, "result": "blocked_rules", "violations": viol,
                                 "message": "Aturan gudang tujuan menolak roll ini — tetap dalam perjalanan sampai supervisor memutuskan."})
                 continue
             kind = "hold"
-        landed = await _land(roll, transfer, dest, kind, actor, memo=memo)
+        landed = await _land(roll, transfer, dest, kind, actor, memo, n["id"])
         if not landed:
             results.append({**base, **await _cas_lost(roll["id"], transfer["id"])})
             continue
-        if kind == "damaged":
-            await _exception(transfer["id"], "damaged", actor, roll_id=roll["id"], roll_no=roll.get("roll_no"),
-                             reason=_reason(ln.note, "Keterangan kerusakan"), evidence=ln.evidence or "",
-                             committed_so=(roll.get("transfer_ref") or {}).get("so_id") or "")
-        if kind == "hold":
-            for e in transfer.get("exceptions") or []:
-                if e.get("status") == "open" and e.get("kind") == "rule_violation" and e.get("roll_id") == roll["id"]:
-                    await _resolve_exc(transfer["id"], e["id"], "received_hold", override, actor)
-            if not _open_exc(transfer, "rule_violation", roll["id"]):
-                await _exception(transfer["id"], "rule_violation", actor, roll_id=roll["id"], roll_no=roll.get("roll_no"),
-                                 reason=" | ".join(viol[:3]), status="resolved", resolution="received_hold",
-                                 resolution_reason=override, resolved_by=actor.get("name"), resolved_at=now_iso())
-        row = {**base, "result": kind, "status": landed["status"]}
-        if node and landed["status"] not in ("damaged", "hold", "blocked"):
-            from services.location_service import place_roll
-            try:
-                p = await place_roll(landed, dest, node, actor=actor, cas={"status": landed["status"]})
-                row["bin_code"] = p["bin_code"]
-            except HTTPException as exc:
-                row["placement_error"] = exc.detail if isinstance(exc.detail, str) else (exc.detail or {}).get("message")
-        results.append(row)
+        selesai.add(roll["id"])
+        await _catat_kondisi(transfer, roll, kind, ln, " | ".join(viol[:3]), override, actor)
+        results.append({**base, "result": kind, "status": landed["status"], **await _taruh(landed, dest, node, actor)})
+
+
+async def _taruh(roll: Dict[str, Any], dest: Dict[str, Any], node: Optional[Dict[str, Any]], actor: Dict[str, Any]) -> Dict[str, Any]:
+    if not node or roll["status"] in ("damaged", "hold", "blocked") or roll.get("bin_id") or roll["warehouse_id"] != dest["id"]:
+        return {}
+    from services.location_service import place_roll
+    try:
+        return {"bin_code": (await place_roll(roll, dest, node, actor=actor, cas={"status": roll["status"]}))["bin_code"]}
+    except HTTPException as exc:
+        return {"placement_error": exc.detail if isinstance(exc.detail, str) else (exc.detail or {}).get("message")}
+
+
+async def _catat_kondisi(transfer: Dict[str, Any], roll: Dict[str, Any], kind: str, ln: Dict[str, Any], viol: str, override: str,
+                         actor: Dict[str, Any]) -> None:
+    """Roll yang tiba rusak atau dengan pengecualian aturan gudang tercatat satu kali per pindah gudang (aman diulang)."""
+    if kind == "damaged":
+        await _exception(transfer["id"], "damaged", actor, roll_id=roll["id"], roll_no=roll.get("roll_no"), sekali={"roll_id": roll["id"]},
+                         reason=ln["note"].strip() or "Rusak saat tiba", evidence=ln["evidence"],
+                         committed_so=(roll.get("transfer_ref") or {}).get("so_id") or "")
+    elif kind == "hold":
+        for e in transfer.get("exceptions") or []:
+            if e.get("status") == "open" and e.get("kind") == "rule_violation" and e.get("roll_id") == roll["id"]:
+                await _resolve_exc(transfer["id"], e["id"], "received_hold", override, actor)
+        await _exception(transfer["id"], "rule_violation", actor, roll_id=roll["id"], roll_no=roll.get("roll_no"),
+                         sekali={"roll_id": roll["id"], "resolution": "received_hold"},
+                         reason=viol or "Melanggar aturan gudang tujuan", status="resolved", resolution="received_hold",
+                         resolution_reason=override, resolved_by=actor.get("name"), resolved_at=now_iso())
 
 
 # ─── Exception & pemulihan ─────────────────────────────────────────────────────
@@ -580,12 +661,14 @@ async def resolve(transfer: Dict[str, Any], exc_id: str, body: Any, actor: Dict[
     reason = _reason(body.reason)
     if body.action == "return_to_source":
         roll = await db.inventory_rolls.find_one({"id": exc.get("roll_id")}, {"_id": 0}) if exc.get("roll_id") else None
-        if not roll or roll.get("status") != "in_transit_transfer" or not owned_by_transfer(roll, transfer["id"]):
+        # P2-B — sudah kembali tetapi servernya mati sebelum mutasi dan catatannya: dilengkapi, bukan ditolak
+        sudah = bool(roll) and (roll.get("returned_from_transfer") or {}).get("ref_id") == transfer["id"] and roll["status"] != "in_transit_transfer"
+        if not sudah and (not roll or roll.get("status") != "in_transit_transfer" or not owned_by_transfer(roll, transfer["id"])):
             raise HTTPException(status_code=400, detail="Roll exception ini tidak lagi dalam perjalanan.")
         so_id = (roll.get("transfer_ref") or {}).get("so_id")
         keep = bool(so_id) and await so_still_open(so_id)
         cas = {k: v for k, v in held_cas(roll).items() if k not in ("id", "status")}
-        back = await _rs.transition(
+        back = sudah or await _rs.transition(
             roll["id"], "reserved" if keep else "available", from_=roll["status"],
             reason=f"exception transfer: kembali ke gudang asal — {reason}", actor=actor.get("name", ""),
             action="transfer_return_to_source",
@@ -595,12 +678,8 @@ async def resolve(transfer: Dict[str, Any], exc_id: str, body: Any, actor: Dict[
                                                                     "reason": reason}},
             rebuild=False)   # saldo dibangun di bawah
         if back:
-            await db.inventory_movements.insert_one({
-                "id": new_id("mov"), "product_id": roll["product_id"], "warehouse_id": roll["warehouse_id"],
-                "owner_entity_id": roll["owner_entity_id"], "movement_type": "transfer_cancelled",
-                "quantity": round(float(roll.get("length_remaining") or 0), 2), "unit": roll.get("unit", "meter"),
-                "lot": roll.get("lot", ""), "roll_id": roll["id"], "qty_rolls": 1, "by": actor.get("name"),
-                "source_document": f"transfer_{transfer.get('code')}:kembali", "timestamp": now_iso()})
+            await _mutasi(roll, transfer, "transfer_cancelled", "kembali", roll["warehouse_id"], actor,
+                          dok=f"transfer_{transfer.get('code')}:kembali")
             await rebuild_balance(roll["product_id"], roll["warehouse_id"], roll["owner_entity_id"])
     elif body.action != "close_note":
         raise HTTPException(status_code=400, detail="Tindakan: return_to_source atau close_note.")

@@ -342,7 +342,7 @@ def _plan_lines(order: Dict[str, Any], lines: List[Dict[str, Any]]):
     return by_pid, qty_plan, price_changes, diff
 
 
-async def _regen_tasks(order_id: str, actor_name: str) -> None:
+async def _regen_tasks(order_id: str, actor_name: str, sebab: str = "Barang tidak lagi dipesan (pesanan diubah)") -> None:
     """SO confirmed (task belum disentuh) → tugas gudang DISESUAIKAN dengan alokasi baru.
 
     FIX-3b (STM-OUT-3) — dulu semua tugas DIHAPUS lalu dibuat ulang (id tugas berganti di tengah kerja gudang, jejak
@@ -379,7 +379,7 @@ async def _regen_tasks(order_id: str, actor_name: str) -> None:
                                                                 "jumlah disesuaikan karena pesanan diubah", t["status"])}})
         else:
             await _ots.transition(t["id"], "cancel", "cancelled", actor_name=actor_name,
-                                  set_fields={"cancel_reason": "Barang tidak lagi dipesan (pesanan diubah)",
+                                  set_fields={"cancel_reason": sebab,
                                               "cancelled_by": actor_name},
                                   from_status=("created", "scheduled"), note="pesanan diubah", prev_status=t["status"])
     new_ids = {a.get("id") for bucket in allocs.values() for a in bucket if a.get("id")}
