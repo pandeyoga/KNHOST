@@ -1109,21 +1109,46 @@ async def _rampungkan(amd: Dict[str, Any], actor: Dict[str, Any]) -> List[Dict[s
 async def _terbitkan_nota(amd: Dict[str, Any], order: Dict[str, Any], r: Dict[str, Any], faktur: Dict[str, Any],
                           actor: Dict[str, Any]) -> Dict[str, Any]:
     """Nota debit/kredit selisih terhadap faktur yang sudah terbit (dokumen; nilainya sudah ada di pesanan)."""
+    return await _nota_selisih(
+        order, r["delta"], r["after"]["ppn_amount"] - r["before"]["ppn_amount"], amd["changes"], faktur, actor,
+        {"amendment_id": amd["id"], "amendment_number": amd["number"], "reason_code": amd["reason_code"],
+         "reason_label": amd["reason_label"], "note": amd.get("note", "")})
+
+
+async def _nota_selisih(order: Dict[str, Any], delta: float, ppn_delta: float, changes: List[Dict[str, Any]],
+                        faktur: Dict[str, Any], actor: Dict[str, Any], refs: Dict[str, Any]) -> Dict[str, Any]:
     from services import credit_note_service as cns
     from services.book_date import periksa_periode_dokumen_409
-    kind = "debit_note" if r["delta"] > 0 else "credit_note"
+    kind = "debit_note" if delta > 0 else "credit_note"
     await periksa_periode_dokumen_409(order.get("entity_id") or "", None,   # sebelum nomor diambil
                                       jenis="nota debit" if kind == "debit_note" else "nota kredit")
-    ppn = round(abs(r["after"]["ppn_amount"] - r["before"]["ppn_amount"]), 2)
+    ppn = round(abs(ppn_delta), 2)
     nomor = await next_doc_number("credit_notes", "number", "DN-" if kind == "debit_note" else "CN-",
                                   entity_id=order.get("entity_id") or None)
     return await cns.issue(
-        kind=kind, source=SUMBER_NOTA, order=order, number=nomor, net=round(abs(r["delta"]) - ppn, 2), ppn=ppn, actor=actor,
-        lines=[{k: c.get(k) for k in ("product_id", "product_name", "field", "label", "from", "to")} for c in amd["changes"]],
-        refs={"amendment_id": amd["id"], "amendment_number": amd["number"], "reason_code": amd["reason_code"],
-              "reason_label": amd["reason_label"], "note": amd.get("note", ""), "tax_invoice_id": faktur.get("id", ""),
-              "tax_invoice_number": faktur.get("number", "")},
-        extra={"direction": "increase" if r["delta"] > 0 else "decrease"})
+        kind=kind, source=SUMBER_NOTA, order=order, number=nomor, net=round(abs(delta) - ppn, 2), ppn=ppn, actor=actor,
+        lines=[{k: c.get(k) for k in ("product_id", "product_name", "field", "label", "from", "to")} for c in changes],
+        refs={**refs, "tax_invoice_id": faktur.get("id", ""), "tax_invoice_number": faktur.get("number", "")},
+        extra={"direction": "increase" if delta > 0 else "decrease"})
+
+
+async def nota_barang_kurang(order: Dict[str, Any], harga: Dict[str, Any], task: Dict[str, Any], jumlah: float,
+                             faktur: Dict[str, Any], actor: Dict[str, Any], catatan: str) -> Dict[str, Any]:
+    """G6-B — jumlah pesanan berfaktur diturunkan putusan kendala ambil di gudang: nota selisih dan kabar ke Finance yang
+    sama dengan koreksi pesanan. `order` = sebelum diturunkan, `harga` = hitungan sesudahnya. Kunci pesanan sudah dipegang."""
+    from services import credit_note_service as cns
+    from services import doc_refs_service as _refs
+    label = "Barang kurang saat diambil di gudang"
+    nota = await _nota_selisih(
+        order, float(harga["grand_total"]) - float(order.get("grand_total") or 0),
+        float(harga["ppn_amount"]) - float(order.get("ppn_amount") or 0),
+        [{"product_id": task.get("product_id"), "product_name": task.get("product_name"), "field": "quantity", "label": "Jumlah",
+          "from": task.get("quantity"), "to": jumlah}],
+        faktur, actor, {"reason_code": "", "reason_label": label, "note": catatan, "wms_task_id": task["id"]})
+    nota = await cns.settle(nota["id"], actor)
+    await _refs.safe_link(("credit_note", nota["id"]), ("sales_order", order["id"]), "corrects", note=label)
+    await _beri_tahu_finance({"id": nota["id"]}, order, nota)
+    return nota
 
 
 # ── Pemberitahuan ───────────────────────────────────────────────────────────────────────────────────────────────────

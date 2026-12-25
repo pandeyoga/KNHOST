@@ -23,6 +23,7 @@ Alokasi:
 Idempotensi nomor: AR-##### via next_doc_number (deletion-safe).
 """
 import logging
+from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
@@ -79,25 +80,51 @@ def teks_potret(snap: Optional[Dict[str, Any]]) -> str:
     return f"{head} ({name})" if head and name else (head or name)
 
 
-async def _rencana_pesanan(customer_id: str, entity_id: str, explicit: List[Dict[str, Any]],
-                           total_funds: float, titipan_murni: bool = False) -> List[str]:
-    """Id pesanan yang akan menerima alokasi kwitansi ini (dibaca SEBELUM tulisan): alokasi eksplisit, atau pratinjau
-    FIFO yang sama dengan `_create_receipt_after_reserve` (pesanan terbuka tertua lebih dulu). G5-A T2 — kwitansi
-    "Terima titipan" (`jadikan_titipan`) tidak pernah dialokasikan: kosong."""
+async def _rencana_alokasi(customer_id: str, entity_id: str, explicit: List[Dict[str, Any]], total_funds: float,
+                           titipan_murni: bool = False) -> List[Any]:
+    """`[(id pesanan, nominal, nomor baris jadwal)]` yang akan diterima dari kwitansi ini: alokasi eksplisit, atau pesanan
+    terbuka tertua lebih dulu (FIFO). G5-A T2 — kwitansi "Terima titipan" (`jadikan_titipan`) tidak pernah dialokasikan:
+    kosong. G6-B — satu hitungan untuk pratinjau, kunci pesanan (`_pegang_tujuan`), dan efeknya."""
     if titipan_murni:
         return []
     if explicit:
-        return [str(a.get("order_id") or "") for a in explicit
-                if a.get("order_id") and round(float(a.get("amount", 0) or 0), 2) > 0]
+        return [(str(a.get("order_id") or ""), round(float(a.get("amount", 0) or 0), 2), int(a.get("plan_line_seq") or 0))
+                for a in explicit if round(float(a.get("amount", 0) or 0), 2) > 0]
     out, sisa = [], round(total_funds, 2)
     for oo in await list_open_orders(customer_id, entity_id=entity_id, kecuali_diajukan_batal=True):   # G2-A I-2
         if sisa <= EPS:
             break
         take = round(min(sisa, oo["outstanding"]), 2)
         if take > EPS:
-            out.append(oo["order_id"])
+            out.append((oo["order_id"], take, 0))
             sisa = round(sisa - take, 2)
     return out
+
+
+async def _rencana_pesanan(customer_id: str, entity_id: str, explicit: List[Dict[str, Any]],
+                           total_funds: float, titipan_murni: bool = False) -> List[str]:
+    """Id pesanan yang akan menerima alokasi kwitansi ini (dibaca SEBELUM tulisan)."""
+    return [r[0] for r in await _rencana_alokasi(customer_id, entity_id, explicit, total_funds, titipan_murni) if r[0]]
+
+
+@asynccontextmanager
+async def _pegang_tujuan(payload: Dict[str, Any], customer_id: str, entity_id: str, total_funds: float):
+    """G6-B — kunci HANYA pesanan yang menerima uangnya (pesanan lain pelanggan boleh sedang dikerjakan orang), lalu hitung
+    lagi sesudah semuanya dipegang. Tujuannya bergeser selagi menunggu → lepas, tambahkan, ulangi. → rencana alokasinya."""
+    from services.kunci_pesanan import kunci_pesanan
+
+    async def hitung() -> List[Any]:
+        return await _rencana_alokasi(customer_id, entity_id, payload.get("allocations") or [], total_funds,
+                                      bool(payload.get("jadikan_titipan")))
+    tujuan = {r[0] for r in await hitung()}
+    for _ke in range(5):
+        async with kunci_pesanan(tujuan, "catat uang masuk"):
+            rencana = await hitung()
+            if {r[0] for r in rencana} <= tujuan:
+                yield rencana
+                return
+        tujuan |= {r[0] for r in rencana}
+    raise HTTPException(status_code=409, detail="Tagihan pelanggan ini sedang berubah. Tunggu sebentar, lalu coba lagi.")
 
 
 async def periksa_uang_masuk(payload: Dict[str, Any], *, entity_id: str, cara: Dict[str, Any], amount: float,
@@ -810,8 +837,7 @@ async def create_receipt(payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict
     payload["_uang_masuk"] = uang
     # G6-B — semua pesanan yang akan dibayar dikunci dalam SATU panggilan, lalu sisa tagihannya diperiksa dan ditulis di
     # dalamnya: koreksi pesanan yang sedang disetujui selesai dulu, atau menunggu uang ini.
-    from services.kunci_pesanan import kunci_pesanan
-    async with kunci_pesanan(await _pesanan_dituju(payload, customer["id"], entity_id), "catat uang masuk"):
+    async with _pegang_tujuan(payload, customer["id"], entity_id, total_funds) as tujuan:
         # PK-19 (SL-08, FX-05) — SEMUA target eksplisit diperiksa satu pemeriksa (pelanggan, PT, status pesanan, sisa
         # tagihan) SEBELUM deposit direservasi; tolak di sini = tidak ada kwitansi, kas, deposit, maupun baris.
         explicit = payload.get("allocations") or []
@@ -832,16 +858,7 @@ async def create_receipt(payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict
                              kunci=kunci, isi={"payload": payload, "customer_id": customer["id"], "amount": amount,
                                                "use_deposit_amount": use_deposit_amount, "total_funds": total_funds,
                                                "method": method, "receipt_date": receipt_date, "kartu": card_field()})
-        return await _jalankan_kwitansi(n, actor, customer)
-
-
-async def _pesanan_dituju(payload: Dict[str, Any], customer_id: str, entity_id: str) -> List[str]:
-    """Pesanan yang mungkin menerima uang kwitansi ini: tujuan yang disebut, atau semua tagihan terbuka pelanggan."""
-    if payload.get("jadikan_titipan"):
-        return []
-    tujuan = [str(a.get("order_id") or "") for a in payload.get("allocations") or []]
-    return tujuan or [o["order_id"] for o in await list_open_orders(customer_id, entity_id=entity_id,
-                                                                    kecuali_diajukan_batal=True)]
+        return await _jalankan_kwitansi(n, actor, customer, tujuan)
 
 
 async def lanjutkan_kwitansi(n: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
@@ -858,14 +875,18 @@ async def lanjutkan_kwitansi(n: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[
         await niat.catat(n, batal="lapor bayarnya sudah ditolak")
     # G6-B — kunci pesanan yang sama dengan saat dicatat, diambil sebelum langkah apa pun diteruskan
     from services.kunci_pesanan import kunci_pesanan
-    rencana = [str(x[0]) for x in (n["langkah"].get("rencana") or {}).get("alokasi") or []]
-    async with kunci_pesanan(rencana or await _pesanan_dituju(n["isi"].get("payload") or {}, customer["id"], n["entity_id"]),
-                             "catat uang masuk"):
-        return await _jalankan_kwitansi(n, {**(n.get("actor") or {}), **(pencatat or {})}, customer)
+    pelaku = {**(n.get("actor") or {}), **(pencatat or {})}
+    if n["langkah"].get("rencana"):
+        rencana = n["langkah"]["rencana"].get("alokasi") or []
+        async with kunci_pesanan([str(x[0]) for x in rencana], "catat uang masuk"):
+            return await _jalankan_kwitansi(n, pelaku, customer, rencana)
+    async with _pegang_tujuan(n["isi"].get("payload") or {}, customer["id"], n["entity_id"], n["isi"]["total_funds"]) as tujuan:
+        return await _jalankan_kwitansi(n, pelaku, customer, tujuan)
 
 
-async def _jalankan_kwitansi(n: Dict[str, Any], actor: Dict[str, Any], customer: Dict[str, Any]) -> Dict[str, Any]:
-    """Semua tulisan kwitansi sesudah niatnya; aman diulang dari awal."""
+async def _jalankan_kwitansi(n: Dict[str, Any], actor: Dict[str, Any], customer: Dict[str, Any],
+                             tujuan: List[Any]) -> Dict[str, Any]:
+    """Semua tulisan kwitansi sesudah niatnya; aman diulang dari awal. `tujuan` = alokasinya, pesanannya sedang dipegang."""
     from services import niat
     a, receipt_id, entity_id = n["isi"], n["doc_id"], n["entity_id"]
     pakai = a["use_deposit_amount"]
@@ -880,7 +901,7 @@ async def _jalankan_kwitansi(n: Dict[str, Any], actor: Dict[str, Any], customer:
         raise
     try:
         out = await _create_receipt_after_reserve(a["payload"], actor, customer, a["amount"], pakai, a["total_funds"],
-                                                  a["method"], a["receipt_date"], entity_id, receipt_id, n["number"], n)
+                                                  a["method"], a["receipt_date"], entity_id, receipt_id, n["number"], n, tujuan)
     except BaseException as exc:
         # G3 V3-AR-01 — kwitansi yang efeknya belum tuntas (atau belum lahir) dibatalkan SELURUHNYA:
         # alokasi SO dicari dari data (payments.receipt_id), bukan daftar di memori.
@@ -947,7 +968,7 @@ async def _rollback_unfinished_receipt(receipt_id: str, r: Optional[Dict[str, An
 
 
 async def _create_receipt_after_reserve(payload, actor, customer, amount, use_deposit_amount, total_funds,
-                                       method, receipt_date, entity_id, receipt_id, number, n) -> Dict[str, Any]:
+                                       method, receipt_date, entity_id, receipt_id, number, n, tujuan) -> Dict[str, Any]:
 
     from services import niat as _niat
     # FASE G-3 — hitung SELISIH PEMBAYARAN sebelum alokasi mengubah outstanding.
@@ -983,7 +1004,8 @@ async def _create_receipt_after_reserve(payload, actor, customer, amount, use_de
             res = await _aas.allocate(
                 kind=kind, order_id=oid, amount=take, source_id=receipt_id, source_number=number,
                 customer_id=customer["id"], entity_id=entity_id, date=receipt_date, actor=actor,
-                method=method if kind == "kas" else "deposit", plan_line_seq=line_seq, seq=str(i))
+                method=method if kind == "kas" else "deposit", plan_line_seq=line_seq, seq=str(i),
+                saldo=False)   # G6-B — saldo pelanggan dihitung sekali di akhir kwitansi, bukan tiap pesanan
             dana[kind] = round(dana[kind] - take, 2)
             parts.append({"kind": kind, "amount": take, "payment_id": res["payment_id"]})
         return {"order_id": oid, "order_number": res.get("order_number", oid), "applied": round(amt, 2),
@@ -991,24 +1013,7 @@ async def _create_receipt_after_reserve(payload, actor, customer, amount, use_de
                 "entity_id": res.get("entity_id", ""), "plan_line_seq": int(line_seq or 0), "parts": parts}
 
     allocations: List[Dict[str, Any]] = []
-    planned: List[Any] = []
-    if n["langkah"].get("rencana"):
-        planned = n["langkah"]["rencana"]["alokasi"]
-    elif explicit:
-        planned = [(a["order_id"], round(float(a.get("amount", 0) or 0), 2),
-                    int(a.get("plan_line_seq") or 0)) for a in explicit
-                   if round(float(a.get("amount", 0) or 0), 2) > 0]
-    elif not titipan_murni:
-        remaining = total_funds
-        for oo in await list_open_orders(customer["id"], entity_id=entity_id,
-                                         kecuali_diajukan_batal=True):   # G2-A I-2 — sama dengan `_rencana_pesanan`
-            if remaining <= EPS:
-                break
-            take = round(min(remaining, oo["outstanding"]), 2)
-            if take <= EPS:
-                continue
-            planned.append((oo["order_id"], take, 0))
-            remaining = round(remaining - take, 2)
+    planned = (n["langkah"].get("rencana") or {}).get("alokasi", tujuan)
     if not n["langkah"].get("rencana"):
         await _niat.catat(n, rencana={"selisih": assessment, "alokasi": [list(x) for x in planned]})
     for i, (oid, amt, seq) in enumerate(planned):

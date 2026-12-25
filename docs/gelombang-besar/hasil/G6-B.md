@@ -1,60 +1,60 @@
 # G6-B — Koreksi pesanan satu pintu
 
-Status: `implemented_pending_review` (jalur uang). Cabang `kerja/G6-B`, dasar `07dcba58`; cabang kerja utama digabung sampai
-`38dcc31b`. Putaran kedua menutup 13 temuan tinjauan, celah harga Rp0, dan tahan mati di tengah.
+Status: `implemented_pending_review` (jalur uang). Cabang `kerja/G6-B`, cabang kerja utama digabung sampai `b12abaa3`.
+Putaran kedua menutup 13 temuan tinjauan; putaran ketiga menutup tiga perbaikan susulan yang merugikan uang dan dua butir gudang.
 
 ## Yang berubah untuk pengguna
-* **Satu tombol "Ubah pesanan"** di rincian pesanan, komputer dan HP: ganti barang atau warna, tambah, hapus, jumlah, harga,
-  diskon, alamat, tanggal, cara kirim, termin, dan cara bayar dalam satu permintaan. Dampaknya (nilai, stok, tagihan, nota,
-  penyetuju) terlihat sebelum dikirim. Bukti diunggah, bukan alamat internet.
-* **Mengubah nilai = menunggu persetujuan**, dari layar mana pun. Tidak mengubah nilai = langsung berlaku. **Ganti barang**
-  dinilai terhadap harga barang barunya; di bawah batas harga selalu menunggu, juga bila sakelar wajib setuju dimatikan.
-* **Dinilai ulang saat disetujui**: bila selagi menunggu barangnya terkirim, fakturnya terbit, atau uangnya masuk, hasilnya sama
-  dengan bila permintaan diajukan pada keadaan itu (nota otomatis, status bayar, penyetuju).
-* **Satu pesanan dikerjakan satu orang pada satu waktu**: koreksi, faktur, uang masuk, kirim, pindai, batal, dan tutup sisa
-  saling menunggu; yang kalah diberi tahu pekerjaan apa yang sedang berjalan.
-* **Barang tidak bisa berakhir Rp0** lewat harga atau diskon. Total Rp0 karena sisa barang memang Rp0: ditandai ke penyetuju.
-* **Rencana cicilan yang disusun orang**: koreksi nilai ditolak dengan jalan keluarnya (batalkan rencana dulu, lalu susun lagi).
-* **Permintaan yang tidak mungkin lagi** (pesanan batal, barang sudah disiapkan) ditutup sendiri dengan alasannya. Koreksi
-  disetujui bersamaan dengan pesanan dibatalkan: selalu satu pemenang, dan batal yang kemudian memakai nilai barunya.
-* **Server mati di tengah koreksi**: diteruskan sendiri dalam 10 menit, atau lewat Pengaturan › Kunci Saga. Selama itu pindai dan
-  kirim pesanan tersebut ditolak sementara.
+* **Satu tombol "Ubah pesanan"** di rincian pesanan, komputer dan HP: barang, warna, jumlah, harga, diskon, alamat, tanggal, cara
+  kirim, termin, dan cara bayar dalam satu permintaan. Dampaknya (nilai, stok, tagihan, nota, penyetuju) terlihat dulu.
+* **Mengubah nilai = menunggu persetujuan**, dari layar mana pun, dan dinilai ulang saat disetujui. Tidak mengubah nilai =
+  langsung berlaku. Barang tidak bisa berakhir Rp0 lewat harga atau diskon.
+* **Satu pesanan dikerjakan satu orang pada satu waktu**: koreksi, faktur, uang masuk, kirim, pindai, batal, tutup sisa, dan
+  putusan harga khusus saling menunggu; yang kalah diberi tahu pekerjaan apa yang sedang berjalan.
+* **Rencana cicilan yang disusun orang**: koreksi nilai ditolak dengan jalan keluarnya.
+* **Server mati di tengah koreksi**: diteruskan sendiri dalam 10 menit, atau lewat Pengaturan › Kunci Saga.
+
+## Putaran 3
+* **Harga khusus lama tidak lagi menimpa koreksi.** Koreksi harga atau diskon menutup pengajuan harga khusus barang itu yang masih
+  menunggu dan mengabari pengajunya. Pengajuan yang tersisa tidak bisa disetujui bila harga atau diskonnya sudah berubah, atau
+  fakturnya sudah terbit; hanya bisa ditolak. Harga khusus yang disetujui menyegarkan status bayar dan mengabari kelebihan bayar.
+* **Nota kredit memberi potongan tepat sekali.** Pesanan yang baru sebagian terkirim: nota mengurangi tagihan, dan yang berlebih
+  tetap menjadi uang muka pesanan itu untuk kiriman berikutnya. Kredit toko hanya terbit bila semua barang sudah terkirim.
+  Kelebihan itu juga menutup kenaikan harga, ongkir, atau uang masuk yang kemudian dibatalkan.
+* **Uang masuk hanya menunggu pesanan yang menerima uangnya.** Pesanan lain toko itu yang sedang sibuk tidak lagi menolak kasir.
+  Toko dengan 25 pesanan terbuka: pekerjaan basis datanya 528 → 213 perintah (melunasi semuanya sekaligus 2.197 → 1.012); satu
+  uang masuk selesai 2–3 detik pada mesin uji yang sedang sangat sibuk, melunasi semuanya 8–14 detik.
+* **Barang kurang diputus lewat gudang** pada pesanan berfaktur kini menerbitkan nota kredit dan mengabari Finance.
+* **Dua gudang mengirim satu pesanan bersamaan**: yang kedua menunggu gilirannya (paling lama 45 detik), tidak ditolak.
 
 ## Bukti uji
-* Ujinya gagal dulu: 36 uji butir tinjauan dan 4 uji "batal lawan setuju" merah di kode sebelumnya, hijau sesudahnya.
-* Uji backend terarah: 407 lulus di pohon akhir; bersama jalan di dua gabungan sebelumnya 861 uji berbeda, 0 gagal pada jalan
-  terakhirnya. Uji layar unit: 11 lulus.
-* Balapan di MongoDB asli, 0 rusak: koreksi lawan pindai, uang masuk, faktur, dan kirim (16 putaran + 6 ulang masing-masing),
-  lawan batal (43 putaran, harga dan jumlah, separuhnya sudah ber-uang muka).
-* Server dimatikan paksa di 145 titik tulis (naik, tukar, disiapkan, terkirim, langsung berlaku, batal barang): 0 rusak.
-* Penutup 19 pesanan (termasuk yang sebagian terkirim dan yang fakturnya terbit selagi menunggu): pendapatan terjurnal = nilai
-  bersih pesanan, piutang buku = sisa jadwal, dasar komisi sama kecuali aturan G5-A (nota debit tidak masuk; nota kredit utuh).
-* Penjaga: sama dengan cabang utama, `ref_unlink` berkurang satu, status di luar pintu 0. Tidak ada temuan baru.
+* Ujinya gagal dulu: putaran 2 = 40 uji merah; putaran 3 = 34 uji merah di kode sebelumnya, hijau sesudahnya.
+* Uji backend terarah: 56 berkas, 879 lulus; 41 uji baru lulus; 16 berkas terkait diulang pada kode akhir, hijau. Layar tidak berubah.
+* MongoDB asli: harga khusus lawan koreksi lawan uang masuk 56 putaran, 0 meleset; rangkaian acak uang, kirim, dan nota
+  101 rangkaian lewat server (PKP dan non-PKP; 42 di antaranya pada kode akhir), 0 meleset; piutang buku = jadwal = pesanan.
+* Uji acak sendiri sempat menemukan kelebihan nota terpakai dua kali saat harga naik lagi atau uang masuk dibatalkan; sudah
+  dibetulkan, enam rangkaian khususnya lewat server cocok.
+* Balapan koreksi lawan uang masuk, faktur, kirim, dan pindai diulang 48 putaran, 0 rusak. Dimatikan paksa di 115 titik tulis (uang
+  masuk, batal uang masuk, koreksi terkirim dan disiapkan): 0 rusak. Putaran 2: 145 titik.
+* Penjaga: 69 penjaga, tidak ada pelanggaran yang tidak sudah ada di cabang utama.
 
 ## Dampak ke fitur lain
 * Rute lama `/override` dan `POST /amendments` tetap ada dan melewati pintu yang sama.
-* Nota otomatis hanya dokumen selisih: tidak menambah tagihan, bayaran, atau jurnal, dan tidak dijumlah di laporan laba.
-* Nota pada pesanan sebagian terkirim: bagian yang menunggu kiriman berikutnya tidak lagi dikurangkan dua kali di jadwal.
-* Uang masuk pada pesanan yang sedang dikerjakan orang menunggu sampai 8 detik, lalu meminta dicoba lagi.
-* Berkas bersama yang tersentuh: `uom_service`, `payment_plan_service`, `billing_schedule_service`, `backorder_service`,
-  `alokasi_pesanan`, `inventory_service`, `so_cancel*`, `so_close_remaining*`, `shipment_service`, `tax_invoice_service`,
-  `ar_*`, `credit_note_service`, `outbound_*`, `wms`, `niat`, `atomic_claim`, `saga_locks`, `nominal_registry`.
+* Nota otomatis karena jumlah atau harga berubah pada pesanan berfaktur hanya dokumen selisih: tidak menambah tagihan atau jurnal.
+* Berkas bersama yang tersentuh putaran 3: `gl_service`, `credit_note_service`, `ar_allocation_service`, `ar_receipt_service`,
+  `payment_variance_service`, `payment_plan_service`, `posting_registry`, `advance_report_service`, `shipment_service`, `terbit_sj`
+  (G4-A, satu baris lama menunggu), `tax_invoice_service`, `so_approvals`, `sales_orders_extra`, `outbound_picking`, `indexes`.
 
 ## Keputusan yang diambil
-* Pengaturan "Perubahan nilai pesanan wajib disetujui" (bawaan menyala, keputusan 6). Dimatikan = batas rupiah dan persen lama.
-* Cicilan manual **ditolak**, bukan disesuaikan sebanding: jumlah dan tanggalnya sudah disepakati toko, dan kode bayarnya bisa
-  sudah dikirim. Nota kredit sesudah terkirim tetap boleh dan mengurangi cicilan yang belum dibayar.
-* Harga saja di bawah batas jenjang kedua cukup izin menyetujui harga; sejak batas itu jenjangnya sama dengan ubah jumlah,
-  dihitung dari nilai mutlak. Harga bersama perubahan lain: pemutusnya butuh kedua izin.
-* Tahan mati memakai cara "urungkan lalu putuskan lagi" sebelum pesanannya tersimpan, karena keadaannya bisa berubah selama
-  terhenti; sesudah tersimpan hanya turunannya. Ganti Roll yang putus: roll semula dipegang lagi, orangnya mengulang.
-* Usulan lama yang mengubah jumlah pada pesanan bernota lama atau barangnya sudah disiapkan ditutup dengan alasan.
-* Uji lama disesuaikan hanya karena aturannya berubah: aturan "langsung berlaku" (`pembantu_ubah.py`), dan kunci yang ikut
-  dituakan di `test_LB4` (uang masuk kini memegang kunci pesanan).
+* PK-32 baris "sisanya ke saldo kredit": maksudnya bagian yang tidak bisa mengurangi piutang. Untuk pesanan yang belum terkirim
+  semua, bagian itu sudah mengurangi tagihan, jadi kini kembali ke uang muka. Yang sudah terkirim semua tidak berubah.
+* Harga khusus yang DITOLAK tidak ikut ditutup koreksi, supaya masih bisa diajukan ulang.
+* Batas Admin untuk harga khusus tidak diubah (menunggu keputusan pemilik).
+* Pengaturan "Perubahan nilai pesanan wajib disetujui" bawaan menyala (keputusan 6). Harga bersama perubahan lain: pemutusnya
+  butuh kedua izin. Cicilan manual ditolak, bukan disebar sebanding.
+* Usulan lama yang tidak mungkin lagi ditutup dengan alasan.
 
 ## Belum
 * Faktur Pajak yang sudah dibuat tidak diganti otomatis; Finance hanya diberi tahu.
-* Tutup sisa dan lepas sebagian roll belum bisa diteruskan sendiri bila mati di tengah (masih lewat Kunci Saga).
-* Batal item pesanan khusus: sisi pesanan penjualannya diteruskan sendiri; menandai item pesanan khususnya perlu menekan Batal
-  sekali lagi.
-* Uji hidup lama yang memakai `/override` belum disesuaikan (lihat laporan pertama).
+* Nota barang kurang dari gudang terbit sesudah pesanannya tersimpan; bila server mati tepat di sela itu, notanya belum menyusul
+  sendiri. Tutup sisa dan lepas sebagian roll juga masih lewat Kunci Saga.
+* Nota kredit lama yang sudah terlanjur terbit dua kali tidak dibetulkan otomatis (data nyata tidak dimigrasi).

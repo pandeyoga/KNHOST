@@ -217,24 +217,26 @@ def _hari_buku(as_of: Any = "") -> str:
         return str(as_of)[:10]
 
 
-async def tagihan_uang_muka(order: Dict[str, Any], as_of: str = "",
-                            customer: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+async def tagihan_uang_muka(order: Dict[str, Any], as_of: str = "", customer: Optional[Dict[str, Any]] = None,
+                            bahan: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """S3 (pelatihan 18 Nov) — pesanan bertermin ber-DP (`payment_terms.dp_percent` > 0) tanpa rencana manual: yang
     jatuh tempo SEKARANG dibaca dari JADWAL TAGIHAN (`billing_schedule_service.lines_for_orders`, pembaca yang sama dengan
     Penagihan & Umur Piutang) — baris uang muka jatuh tempo saat pesanan dikonfirmasi ("sebelum kirim"), baris surat
     jalan menurut termin. Dulu jatuh tempo dihitung dari tanggal pesanan + hari termin: belum jatuh tempo → harapan =
     seluruh sisa pesanan, sehingga membayar TEPAT uang muka dinilai "Kurang bayar" dan wajib diputus.
-    → `{due_now, due_lines, next_due_date}`, atau None (bukan termin DP / tidak ada baris yang jatuh tempo → aturan lama)."""
+    → `{due_now, due_lines, next_due_date}`, atau None (bukan termin DP / tidak ada baris yang jatuh tempo → aturan lama).
+    `bahan` (G6-B) = `_bahan_target`: pesanan dan termin yang sudah dibaca sekali untuk semua pesanan pelanggan."""
     oid = order.get("id") or ""
     if not oid or not (order.get("payment_term_code") or order.get("payment_term")):
         return None
     from services import billing_schedule_service as bss
-    full = await db.sales_orders.find_one({"id": oid}, {"_id": 0}) or {}
+    b = bahan or {}
+    full = b["pesanan"].get(oid) if b else await db.sales_orders.find_one({"id": oid}, {"_id": 0})
     if not full:
         return None
     if customer is None:
         customer = await db.customers.find_one({"id": full.get("customer_id")}, {"_id": 0, "payment_profile": 1}) or {}
-    if float((await bss.termin_pesanan(full, customer)).get("dp_percent") or 0) <= 0:
+    if float((await bss.termin_pesanan(full, customer, b.get("peta"), b.get("termin"))).get("dp_percent") or 0) <= 0:
         return None
     day = _hari_buku(as_of)
     rows = ((await bss.lines_for_orders([full], {full.get("customer_id") or "": customer}, per=day)).get(oid)
@@ -254,8 +256,7 @@ async def tagihan_uang_muka(order: Dict[str, Any], as_of: str = "",
 BASIS_SEBELUM_GUDANG = "bayar_sebelum_gudang"
 
 
-async def _order_due_now(order: Dict[str, Any], outstanding: float,
-                         as_of: str) -> Dict[str, Any]:
+async def _order_due_now(order: Dict[str, Any], outstanding: float, as_of: str, bahan: Dict[str, Any]) -> Dict[str, Any]:
     """Berapa yang jatuh tempo untuk satu pesanan + dari mana angkanya.
 
     R19 (Lapor Bayar) — pesanan yang wajib bayar sebelum gudang dan belum dilepas → sisa wajib sebelum gudang
@@ -267,13 +268,13 @@ async def _order_due_now(order: Dict[str, Any], outstanding: float,
     harapannya adalah seluruh sisa tagihan pesanan itu (yang lazim ditagih).
     """
     from services import pay_hold_service as phs
-    penuh = await db.sales_orders.find_one({"id": order.get("id", "")}, {"_id": 0}) if order.get("id") else None
+    penuh = bahan["pesanan"].get(order.get("id") or "")
     sisa_gudang = await phs.sisa_wajib_sebelum_gudang(penuh)
     if sisa_gudang is not None:
         return {"plan_id": "", "plan_number": "", "due_now": min(sisa_gudang, outstanding),
                 "basis": BASIS_SEBELUM_GUDANG, "due_lines": [],
                 "next_due_date": str(((penuh or {}).get("pay_hold") or {}).get("due_at") or "")[:10]}
-    plan = await plans.get_manual("sales_order", order.get("id", ""))   # CR-T2 — rencana orang, bukan jadwal mesin
+    plan = bahan["rencana"].get(order.get("id") or "")   # CR-T2 — rencana orang, bukan jadwal mesin
     if plan:
         due_now = plans.due_now_amount(plan, as_of)
         rows = plans.due_lines(plan, as_of)
@@ -292,9 +293,8 @@ async def _order_due_now(order: Dict[str, Any], outstanding: float,
         }
     from services.customer_service import _parse_dt as parse_dt
     from services.report_basis import hari_termin as term_days   # CR-T2 — aturan hari termin pindah (D8)
-    cust = await db.customers.find_one({"id": order.get("customer_id")},
-                                       {"_id": 0, "payment_profile": 1}) or {}
-    um = await tagihan_uang_muka(order, as_of, cust)
+    cust = bahan["pelanggan"]
+    um = await tagihan_uang_muka(order, as_of, cust, bahan)
     if um:
         return {"plan_id": "", "plan_number": "", "due_now": min(um["due_now"], outstanding), "basis": "uang_muka",
                 "due_lines": um["due_lines"], "next_due_date": um["next_due_date"]}
@@ -306,6 +306,16 @@ async def _order_due_now(order: Dict[str, Any], outstanding: float,
             "due_now": outstanding if is_due else 0.0,
             "basis": "term" if is_due else "term_not_due",
             "due_lines": [], "next_due_date": due}
+
+
+async def _bahan_target(customer_id: str, order_ids: List[str]) -> Dict[str, Any]:
+    """G6-B — bahan penilaian semua pesanan terbuka satu pelanggan, dibaca sekali. Dulu tiap pesanan membacanya sendiri
+    (sembilan kali), sehingga kasir menunggu lama pada toko yang punya puluhan pesanan."""
+    from services.report_basis import peta_termin
+    pesanan = {o["id"]: o async for o in db.sales_orders.find({"id": {"$in": order_ids}}, {"_id": 0})}
+    return {"pesanan": pesanan, "termin": {}, "peta": await peta_termin(pesanan.values()),
+            "rencana": await plans.get_manual_banyak("sales_order", order_ids),
+            "pelanggan": await db.customers.find_one({"id": customer_id}, {"_id": 0, "payment_profile": 1}) or {}}
 
 
 async def _targets(customer_id: str, allocations: Optional[List[Dict[str, Any]]],
@@ -322,15 +332,13 @@ async def _targets(customer_id: str, allocations: Optional[List[Dict[str, Any]]]
         wanted = [o["order_id"] for o in opens]
 
     rows: List[Dict[str, Any]] = []
+    bahan = await _bahan_target(customer_id, [oid for oid in wanted if oid in idx])
     for oid in wanted:
         base = idx.get(oid)
         if not base:
             continue
-        order = await db.sales_orders.find_one(
-            {"id": oid}, {"_id": 0, "id": 1, "number": 1, "customer_id": 1,
-                          "created_at": 1, "payment_term_code": 1, "payment_term_days": 1,
-                          "entity_id": 1}) or {}
-        info = await _order_due_now(order, base["outstanding"], as_of)
+        order = bahan["pesanan"].get(oid) or {}
+        info = await _order_due_now(order, base["outstanding"], as_of, bahan)
         expected = round(info["due_now"] if info["due_now"] > EPS else base["outstanding"], 2)
         rows.append({
             "order_id": oid, "number": base.get("number", oid),

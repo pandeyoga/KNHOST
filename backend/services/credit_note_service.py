@@ -278,11 +278,15 @@ async def _dn_offsets(order: Dict[str, Any], gross: float) -> Tuple[float, List[
     return offset, rows
 
 
-async def _ar_room(order_id: str) -> float:
-    """Piutang pesanan yang benar-benar masih terbuka di 1-1200: ruang piutang (`order_ar_room`) dikurangi uang muka
-    yang sudah direklas ke piutang (reklas mengkredit 1-1200 tetapi barisnya ber-bucket uang muka)."""
-    from services import gl_service as gl
-    return round(max(0.0, await gl.order_ar_room(order_id) - await gl.order_advance_reclassed(order_id)), 2)
+def _bagi_koreksi(part: float, dibalik: float, alokasi: float, porsi: float) -> Dict[str, float]:
+    """G6-B — nilai nota kredit koreksi (`part`) diterima pelanggan tepat sekali: `alokasi` mengurangi sisa tagihan
+    pesanannya, selebihnya kelebihan bayar. Kelebihan itu menjadi kredit toko hanya bila semua barangnya sudah terkirim
+    (pesanannya tidak ditagih lagi); sebelum itu tetap uang muka pesanan dan menutup kiriman berikutnya. `ar_part` = bagian
+    jurnal yang bukan kredit toko: mengurangi piutang, dan yang melebihi piutang terbuka kembali ke uang muka
+    (`gl_service.post_amendment_credit_note`)."""
+    lebih = round(part - alokasi, 2)
+    kredit = round(min(dibalik, lebih), 2) if porsi >= 0.999999 else 0.0
+    return {"ar_part": round(dibalik - kredit, 2), "store_credit_part": kredit, "excess_payment": round(lebih - kredit, 2)}
 
 
 async def plan_for(*, kind: str, source: str, order: Dict[str, Any], net: float, ppn: float,
@@ -310,17 +314,19 @@ async def plan_for(*, kind: str, source: str, order: Dict[str, Any], net: float,
     reduces = source in EFFECTIVE_SOURCES
     sp = await recognition_split(order, net_p, ppn_p, -1, reduces_effective=reduces)
     reversed_gross = round(sp["sekarang_net"] + sp["sekarang_ppn"], 2)
-    alloc_total = round(min(part, outstanding(order)), 2) if source == "amendment" else 0.0
-    ar_part = round(min(reversed_gross, await _ar_room(oid)), 2)
+    alloc_total = 0.0
     if source == "amendment":
-        ar_part = round(min(ar_part, alloc_total), 2)
-    if open_cap is not None:
-        ar_part = round(min(ar_part, max(0.0, float(open_cap or 0))), 2)
-    sc_part = round(reversed_gross - ar_part, 2)
-    eff = await gl.order_effective_totals(order)
-    new_grand = round(eff["grand"] - (part if reduces else 0.0), 2)
-    overpaid = round(max(0.0, _uang_pelanggan(order) - new_grand), 2)
-    excess = round(max(0.0, overpaid - sc_part), 2)
+        alloc_total = round(min(part, outstanding(order)), 2)
+        bagi = _bagi_koreksi(part, reversed_gross, alloc_total, sp["porsi_terkirim"])
+        ar_part, sc_part, excess = bagi["ar_part"], bagi["store_credit_part"], bagi["excess_payment"]
+    else:
+        ar_part = round(min(reversed_gross, await gl.order_ar_room(oid)), 2)
+        if open_cap is not None:
+            ar_part = round(min(ar_part, max(0.0, float(open_cap or 0))), 2)
+        sc_part = round(reversed_gross - ar_part, 2)
+        eff = await gl.order_effective_totals(order)
+        overpaid = round(max(0.0, _uang_pelanggan(order) - eff["grand"]), 2)
+        excess = round(max(0.0, overpaid - sc_part), 2)
     out = {"revenue_reversed_net": sp["sekarang_net"], "revenue_reversed_ppn": sp["sekarang_ppn"],
            "deferred_net": sp["deferred_net"], "deferred_ppn": sp["deferred_ppn"], "shipped_share": sp["porsi_terkirim"],
            "ar_part": ar_part, "store_credit_part": sc_part, "store_credit_amount": sc_part,   # nama field lama
@@ -511,6 +517,37 @@ async def ubah_potongan_retur(note_id: str, potong: float, extra: Dict[str, Any]
     return await _nota(note_id)
 
 
+async def pakai_sisa_nota(order: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """G6-B — tagihan pesanan terbuka (lagi) sesudah nota koreksinya menyisakan kelebihan bayar: harganya naik, barang
+    ditambah, atau uang masuknya dibatalkan. Kelebihan itu dipakai dulu lewat baris nota yang sama, supaya nilai notanya
+    tetap diterima sekali. Dipanggil `ar_allocation_service._segarkan` sambil memegang kunci pesanan. → pesanan terbaru bila
+    ada baris yang ditambah."""
+    from services.customer_service import DEAD_STATUSES
+    oid = (order or {}).get("id") or ""
+    if not oid or order.get("status") in DEAD_STATUSES or outstanding(order) <= EPS:
+        return None
+    from services import ar_allocation_service as aas
+    async for note in db.credit_notes.find({"order_id": oid, "source": "amendment", "excess_payment": {"$gt": EPS},
+                                            "effects.allocation": {"$in": ["done", "skipped"]}, "status": {"$ne": "void"}},
+                                           {"_id": 0}).sort("created_at", 1):
+        milik = [p for p in order.get("payments") or [] if p.get("receipt_id") == note["id"]]
+        dibalik = float(note.get("revenue_reversed_net") or 0) + float(note.get("revenue_reversed_ppn") or 0)
+        ruang = {BUCKET_KOREKSI: dibalik - float(note.get("store_credit_part") or 0),
+                 BUCKET_TANGGUH: float(note.get("deferred_net") or 0) + float(note.get("deferred_ppn") or 0)}
+        sisa = round(min(float(note["excess_payment"]) - sum(float(p.get("amount") or 0) for p in milik if p.get("susulan")),
+                         outstanding(order)), 2)
+        for bucket, batas in ruang.items():
+            jumlah = round(min(sisa, batas - sum(float(p.get("amount") or 0) for p in milik if p.get("gl_bucket") == bucket)), 2)
+            if jumlah <= EPS:
+                continue
+            await aas.allocate(kind="nota_kredit", order_id=oid, amount=jumlah, source_id=note["id"],
+                               source_number=note.get("number", ""), customer_id=order.get("customer_id") or "",
+                               entity_id=order.get("entity_id") or "", date=now_iso(), actor="system", method="credit_note",
+                               seq=f"susulan:{len(milik)}:{bucket}", extra={"gl_bucket": bucket, "susulan": True})
+            return await _pesanan(oid)   # `allocate` menyegarkan pesanannya = fungsi ini lagi, yang memakai sisa berikutnya
+    return None
+
+
 async def due_date_of(note: Dict[str, Any], order: Dict[str, Any]) -> str:
     """Jatuh tempo tagihan tambahan = tanggal nota + hari termin pesanan (aturan termin yang sama dengan umur piutang)."""
     from services.report_basis import hari_termin, peta_termin   # CR-T2 — satu aturan hari termin (report_basis)
@@ -579,8 +616,9 @@ async def _jurnal(note: Dict[str, Any], *, raise_on_fail: bool) -> Dict[str, Any
         return {"gl_status": cn.get("gl_status"), "gl_error": cn.get("gl_error", ""),
                 "journal_entry_id": cn.get("journal_entry_id", "")}
     if note_kind(note) == "debit_note":
-        return await gl.post_durable("credit_notes", nid, lambda: gl.post_amendment_debit_note(note),
-                                     source_type="amendment_debit_note", source_id=nid, raise_on_fail=raise_on_fail)
+        from services.posting_registry import post_nota_debit
+        return await gl.post_durable("credit_notes", nid, lambda: post_nota_debit(note), source_type="amendment_debit_note",
+                                     source_id=nid, raise_on_fail=raise_on_fail)
     return await gl.post_durable(
         "credit_notes", nid,
         lambda: gl.post_amendment_credit_note(note, ar_part=float(note.get("ar_part") or 0),
@@ -639,6 +677,10 @@ async def _tuntaskan(note_id: str, actor: Any, raise_on_fail: bool) -> Dict[str,
         await pintu_status.tulis("credit_notes", {"id": note_id, "status": "issued"},
                                  {"$set": {"status": "posted", "posted_at": now_iso(), "updated_at": now_iso()}}, aktor=actor)
         note = await _nota(note_id)
+        if note_source(note) == "amendment" and float(note.get("excess_payment") or 0) > EPS:
+            from services import so_override_service as _ubah
+            await _ubah.kabari_kelebihan({"number": note.get("order_number"), "entity_id": note.get("entity_id")},
+                                         float(note["excess_payment"]), note["id"], f" sesudah Nota Kredit {note.get('number')}")
         # TX-T2 — nota kredit ber-PPN atas pesanan berfaktur terbit → draf dokumen pajak retur (diterbitkan orang).
         # Gagal tidak mengubah nota; dipulihkan `tax_invoice_service.job_tax_draft_backfill`.
         try:
