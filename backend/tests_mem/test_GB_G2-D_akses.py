@@ -170,7 +170,8 @@ async def test_harga_modal_dan_margin_tertutup_bagi_gudang(klien, u, alamat):
 
 async def test_yang_diisi_gudang_sendiri_tetap_tampil(klien, u):
     wo = (await klien.get("/api/production/work-orders/wo_g2d", headers=u["warehouse"])).json()
-    assert wo["overhead_cost"] == 5_000 and wo["overhead_per_unit"] == 500 and wo["consumed"][0]["qty"] == 10.0 and wo["planned_qty"] == 10
+    assert wo["consumed"][0]["qty"] == 10.0 and wo["planned_qty"] == 10, "jumlah barang tetap tampil"
+    assert wo["overhead_cost"] == wo["overhead_per_unit"] == "••••", "biaya olah SPK ikut tertutup (putaran 2)"
     pr = (await klien.get("/api/purchase-requisitions/pr_g2d1", headers=u["warehouse"])).json()
     assert pr["items"][0]["est_price"] == 25_000 and pr["items"][0]["subtotal"] == 100_000 and pr["total_est_amount"] == 100_000
     pr = (await klien.get("/api/purchase-requisitions/pr_g2d1", headers=u["warehouse_admin"])).json()
@@ -244,11 +245,19 @@ async def test_dokumen_lewat_asisten_sama_tertutupnya_dengan_layarnya(klien, u):
     assert (await saring_alat({"role": "manager"}))(dok) == dok
 
 
-async def test_tujuan_kirim_surat_mengikuti_izin_dokumennya(klien, u):
-    alamat = "/api/whatsapp/recipient/purchase_order/po_g2d"
+async def test_tujuan_kirim_surat_mengikuti_izin_dokumennya(klien, u, db):
+    alamat = "/api/deliveries/whatsapp/recipient/purchase_order/po_g2d"
     r = await klien.get(alamat, headers=u["sales"])
     assert r.status_code == 403 and "Tenun Rahasia" not in r.text, r.text[:200]
     assert (await klien.get(alamat, headers=u["manager"])).status_code == 200
+    # SPK inspeksi: milik retur jual mengikuti returnya; inspeksi barang pemasok tetap butuh izin modul Inspeksi
+    await db.inspections.insert_many([{"id": f"ins_{jenis}", "number": f"INS-{jenis}", "entity_id": KSC, "kind": jenis, "ref_doc_type": jenis,
+                                       "ref_doc_id": "rj_g2d" if jenis == "sales_return" else "po_g2d", "partner_name": PEMASOK, "created_at": now_iso()}
+                                      for jenis in ("sales_return", "purchase_order")])
+    await db.sales_returns.insert_one({"id": "rj_g2d", "number": "KSC/RET-G2D", "entity_id": KSC, "order_id": "so_g2d", "created_at": now_iso()})
+    for jenis, kode in (("sales_return", 200), ("purchase_order", 403)):
+        r = await klien.get(f"/api/deliveries/whatsapp/recipient/inspection_spk/ins_{jenis}", headers=u["sales"])
+        assert r.status_code == kode and "Tenun Rahasia" not in r.text, (jenis, r.status_code, r.text[:200])
 
 
 async def test_catatan_mutasi_stok_tanpa_nama_pemasok(klien, u, db):
@@ -274,7 +283,17 @@ async def test_cetakan_kontrabon_dan_pelunasan_antar_pt_tertutup_seperti_layarny
     assert r.status_code == 200 and "8.765.432" not in r.text and "••••" in r.text, r.text[:300]
     r = await klien.get(alamat, headers=u["finance"])
     assert r.status_code == 200 and "8.765.432" in r.text, r.text[:300]
-    from services.nominal import samarkan_gudang
+    # nilainya juga tertutup di daftar Pusat Dokumen, termasuk daftar yang cetakannya tanpa harga
+    await db.interco_returns.insert_one({"id": "icr_g2d", "number": "ICR-G2D", "entity_id": KSC, "seller_entity_id": KSC, "buyer_entity_id": KND,
+                                         "status": "completed", "total_amount": 8_765_432, "created_at": now_iso()})
+    await db.sales_orders.update_one({"id": "so_g2d"}, {"$set": {"grand_total": 8_765_432, "ppn_amount": 1_000}})
+    await db.purchase_orders.update_one({"id": "po_g2d"}, {"$set": {"grand_total": 8_765_432}})
+    for jenis in ("contra_bon", "interco_return", "picking_list", "delivery_note", "put_away", "po_receipt"):
+        r = await klien.get(f"/api/pdf/documents/{jenis}", headers=u["warehouse"])
+        assert r.status_code == 200 and r.json()["count"] and "8765432" not in r.text, (jenis, r.text[:300])
+        assert "8765432" in (await klien.get(f"/api/pdf/documents/{jenis}", headers=u["admin"])).text, jenis
+    from services.nominal import samarkan_gudang, saring_gudang
+    assert saring_gudang("/api/fulfillment/wizard/so_g2d"), "tarif antar-PT di layar pemenuhan pesanan"
     assert samarkan_gudang({"settlements": [{"total_applied": 2_738_370}]}, "/api/interco/transactions/x/journal")["settlements"][0]["total_applied"] == "••••"
 
 

@@ -94,8 +94,11 @@ async def _pagari_sumber(request: Request, user: dict, doc_type: str, source_id:
     from db import db
     from entity_scope import guard_doc
     from services import owner_scope, pdf_service as pdfsvc
-    await pdfsvc.assert_may_print(user, doc_type)
     src = await db[reg["collection"]].find_one({"id": source_id}, {"_id": 0})
+    # SPK inspeksi retur mengikuti returnya: cukup izin melihat retur (kepemilikannya diperiksa di bawah)
+    jenis, nilai, _ = owner_scope.IKUT_RETUR.get(reg["collection"], ("", "", ""))
+    ikut_retur = bool(jenis) and (src or {}).get(jenis) == nilai
+    await pdfsvc.assert_may_print(user, nilai if ikut_retur else doc_type)
     await guard_doc(request, reg["collection"], src, strict=False, not_found="Dokumen sumber tidak ditemukan")
     await pdfsvc.assert_doc_scope(user, doc_type, src)
     if reg["collection"] in owner_scope.IKUT_RETUR:   # SPK inspeksi retur mengikuti pemilik returnya

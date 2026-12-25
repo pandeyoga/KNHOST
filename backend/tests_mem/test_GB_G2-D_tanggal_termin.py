@@ -111,10 +111,12 @@ async def test_kontrak_pemasok_baru_tidak_memakai_termin_nonaktif(klien, db, kep
 async def test_spk_produksi_hanya_di_gudang_yang_masih_dipakai(db):
     from fastapi import HTTPException
     from services import production_service as prod
+    from services.roll_service import rebuild_balance
     bahan, hasil, wh, bom = await produk(db, _id("Benang")), await produk(db, _id("Kain")), _id("wh"), _id("bom")
     await db.warehouses.insert_one({"id": wh, "code": wh[-6:].upper(), "name": "Gudang Celup Lama", "entity_id": KSC, "sharing_mode": "shared",
                                     "entity_ids": [], "active": True, "created_at": now_iso()})
     await roll(db, KSC, length=100.0, product_id=bahan, warehouse_id=wh)
+    await rebuild_balance(bahan, wh, KSC)
     await db.mfg_boms.insert_one({"id": bom, "entity_id": KSC, "code": "BOM-G2D", "status": prod.BOM_ACTIVE, "output_product_id": hasil,
                                   "components": [{"material_product_id": bahan, "qty_per_unit": 1.0, "unit": "yard"}], "created_at": now_iso()})
     isi = {"bom_id": bom, "planned_qty": 10, "warehouse_id": wh}

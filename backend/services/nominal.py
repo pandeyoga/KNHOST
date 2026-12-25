@@ -8,7 +8,7 @@ dan agregator yang tidak lewat JSON (PDF, WA, ekspor, Tanya KN).
 from __future__ import annotations
 
 import time
-from typing import Any, Dict, FrozenSet, Mapping, Optional, Tuple
+from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Tuple
 
 import nominal_registry as reg
 
@@ -572,6 +572,20 @@ async def samar_cetak_untuk(user: Optional[Dict[str, Any]], doc_type: str, sumbe
     return perlu_samar_cetak(doc_type, hidden)
 
 
+async def daftar_tertutup(user: Dict[str, Any], doc_type: str, rows: List[Dict[str, Any]]) -> FrozenSet[str]:
+    """G2-D — id baris Pusat Dokumen yang nilainya tertutup menurut aturan cetakannya sendiri (`samar_cetak_untuk`):
+    kontrabon per jenis hutang, dan jenis yang penyamarannya tertunda bagi peran gudang. Jenis lain disamarkan menurut
+    jalurnya (`cetak_daftar`)."""
+    if doc_type == "contra_bon":
+        from services.contra_bon_service import boleh_nominal
+        from services.vendor_kind import jenis_terlihat
+        terlihat = await jenis_terlihat(user)
+        return frozenset([str(r.get("id")) for r in rows if not await boleh_nominal(user, r, terlihat=terlihat)])
+    if doc_type in reg.CETAK_TUNDA and await samar_cetak_untuk(user, doc_type):
+        return frozenset(str(r.get("id")) for r in rows)
+    return frozenset()
+
+
 def samarkan_cetak(doc: Dict[str, Any], doc_type: str, hidden: FrozenSet[str], *, pasti: bool = False) -> Dict[str, Any]:
     """Konteks dokumen cetak (sesudah resolver & naskah): kolom nominal baris → "Rp ••••", baris total → "Rp ••••",
     terbilang → "—", teks "Rp …" di mana pun → "Rp ••••". Kolom & baris tetap ada (permintaan pemilik).
@@ -746,7 +760,7 @@ def _samarkan_jalur(body: Any, jenis: str, hidden: FrozenSet[str]) -> Any:
     if jenis.startswith("meja:"):
         return samarkan_antrean(body, jenis.split(":", 1)[1], hidden)
     if jenis.startswith("cetak_daftar:"):
-        hit = perlu_samar_cetak(jenis.split(":", 1)[1], hidden)
+        hit = kena_jalur(jenis, hidden)
         if not hit:
             return body
         out = _walk(body, _ATURAN_DAFTAR, False)
@@ -767,7 +781,8 @@ def kena_jalur(jenis: str, hidden: FrozenSet[str]) -> FrozenSet[str]:
     if jenis.startswith("meja:"):
         return frozenset(hidden or ())
     if jenis.startswith("cetak_daftar:"):
-        return perlu_samar_cetak(jenis.split(":", 1)[1], hidden)
+        doc = jenis.split(":", 1)[1]
+        return kena(reg.CETAK_DAFTAR[doc], hidden) if doc in reg.CETAK_DAFTAR else perlu_samar_cetak(doc, hidden)
     if jenis.startswith("papan_setuju:"):
         return _kena_papan(jenis.split(":", 1)[1], hidden)
     if jenis == "papan_setuju":
