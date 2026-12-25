@@ -42,7 +42,7 @@ export default function useStockBalances({ ownerParams, selectedEntity, tab }) {
     if (!turn.quiet) setLoading(true);
     try {
       const [b, pg] = await Promise.all([
-        bagian.includes("saldo") ? axios.get(`${API}/inventory/balances`, { params: ownerParams }) : null,
+        bagian.includes("saldo") ? axios.get(`${API}/inventory/balances`, { params: { ...ownerParams, ringkas: 1 } }) : null,
         bagian.includes("peg") ? axios.get(`${API}/pegging/rolls`) : null,
       ]);
       if (!turn.current()) return;
