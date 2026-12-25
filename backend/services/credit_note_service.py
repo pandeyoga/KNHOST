@@ -469,6 +469,31 @@ async def _tandai(note_id: str, step: str, value: str, extra: Optional[Dict[str,
                              {"$set": {f"effects.{step}": value, **(extra or {}), "updated_at": now_iso()}})
 
 
+def _nilai_koreksi(note: Dict[str, Any]) -> float:
+    """Nilai nota koreksi yang harus diterima pelanggan (sesudah menutup nota debit lama yang belum ditagih)."""
+    return round(float(note.get("gross_amount") or 0) - float(note.get("debit_note_offset") or 0), 2)
+
+
+async def _rencana_terkini(note: Dict[str, Any], order: Dict[str, Any]) -> Dict[str, Any]:
+    """G6-B — pembagian nota koreksi direncanakan saat notanya dicatat. Bila servernya mati sebelum potongannya jadi dan uangnya
+    berubah di sela itu (pelanggan membayar, uang masuk dibatalkan), sisa tagihannya bukan yang direncanakan: pembagiannya
+    dihitung ulang selama belum satu pun jalan, supaya uang yang masuk di sela itu tidak tertinggal di pesanan yang selesai."""
+    if note_source(note) != "amendment" or note_kind(note) != "credit_note" or _effects_of(note)["store_credit"] != "pending" \
+            or any(p.get("receipt_id") == note["id"] for p in order.get("payments") or []):
+        return note
+    part = _nilai_koreksi(note)
+    alokasi = round(min(part, outstanding(order)), 2)
+    if abs(alokasi - float(note.get("allocation_amount") or 0)) <= EPS:
+        return note
+    dibalik = round(float(note.get("revenue_reversed_net") or 0) + float(note.get("revenue_reversed_ppn") or 0), 2)
+    bagi = _bagi_koreksi(part, dibalik, alokasi, float(note.get("shipped_share") or 0))
+    await pintu_status.tulis(
+        "credit_notes", {"id": note["id"], "effects.allocation": {"$ne": "done"}, "effects.store_credit": {"$ne": "done"}},
+        {"$set": {**bagi, "store_credit_amount": bagi["store_credit_part"], "allocation_amount": alokasi,
+                  "allocation_deferred": round(alokasi - min(bagi["ar_part"], alokasi), 2), "updated_at": now_iso()}})
+    return await _nota(note["id"])
+
+
 async def _alokasi(note: Dict[str, Any], order: Dict[str, Any], actor: Any) -> Tuple[str, Dict[str, Any]]:
     """→ (penanda, field tambahan). Nota kredit: baris `payments[]`; nota debit: baris tagihan tambahan.
     Nota retur (`SUMBER_RETUR`) yang rencananya melebihi sisa tagihan → `SisaTagihanBerubah`: jurnal dan refund retur
@@ -525,7 +550,9 @@ async def _alokasi(note: Dict[str, Any], order: Dict[str, Any], actor: Any) -> T
                 raise SisaTagihanBerubah(note, kini, amount, outstanding(kini)) from exc
             raise
         applied = round(applied + amount, 2)
-    return ("done" if applied > EPS else "skipped"), {"ar_applied": applied}
+    lebih = {} if src != "amendment" else {   # G6-B — sisa tagihan menyusut sesudah potongan pertama tercatat
+        "excess_payment": round(max(0.0, _nilai_koreksi(note) - applied - float(note.get("store_credit_part") or 0)), 2)}
+    return ("done" if applied > EPS else "skipped"), {"ar_applied": applied, **lebih}
 
 
 async def ubah_potongan_retur(note_id: str, potong: float, extra: Dict[str, Any]) -> Dict[str, Any]:
@@ -684,6 +711,7 @@ async def _tuntaskan(note_id: str, actor: Any, raise_on_fail: bool) -> Dict[str,
         return normalize(await _nota(note_id))
     order = await _pesanan(note["order_id"])
     if eff["allocation"] == "pending":
+        note = await _rencana_terkini(note, order)
         mark, extra = await _alokasi(note, order, actor)
         await _tandai(note_id, "allocation", mark, extra)
         note = await _nota(note_id)

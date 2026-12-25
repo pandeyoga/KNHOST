@@ -118,12 +118,15 @@ class Toko:
         await bss.after_shipment_journal(shp)
         self.log.append(("kirim", meter))
 
-    async def nota(self, net: float) -> dict:
-        """`net` < 0 = nota kredit (harga turun), > 0 = nota debit (harga naik)."""
+    async def nota(self, net: float, sela=None) -> dict:
+        """`net` < 0 = nota kredit (harga turun), > 0 = nota debit (harga naik). `sela` = yang terjadi di antara notanya tercatat dan
+        potongannya: servernya mati di situ, lalu pekerjaannya diteruskan."""
         from services import credit_note_service as cns
         jenis, net = ("credit_note", -net) if net < 0 else ("debit_note", net)
         n = await cns.issue(kind=jenis, source="amendment", order=await self.so(), number=uid("CN"), net=net,
                             ppn=round(net * TARIF[self.ent], 2), actor=AKTOR_UJI, lines=[])
+        if sela:
+            await sela()
         n = await cns.settle(n["id"], AKTOR_UJI)
         assert n["status"] == "posted", n
         self.log.append((jenis, n["gross_amount"], {k: n.get(k) for k in ("ar_part", "store_credit_part", "excess_payment",
@@ -298,7 +301,71 @@ async def test_N8_ongkos_kirim_ditagih_sesudah_nota(klien, db, dunia, ent):
     assert (k["sisa"], k["piutang"], k["uang_muka"]) == (0, 0, pytest.approx(40_000 * g)), k
 
 
+# ── server mati sesudah notanya tercatat, dan uangnya berubah sebelum diteruskan ────────────────────────────────────
+@pytest.mark.parametrize("ent", [KSC, KANDA])
+@pytest.mark.parametrize("terkirim", [50, 100])
+@pytest.mark.parametrize("sela", ["bayar", "batal"])
+async def test_N10_uang_berubah_di_sela_nota(klien, db, dunia, ent, terkirim, sela):
+    """Rencana notanya dibuat dengan sisa tagihan saat itu. Pelanggan membayar (atau uangnya dibatalkan) sebelum potongannya jadi:
+    pembagiannya dihitung ulang, supaya nilainya tetap diterima tepat sekali. Dulu uang yang masuk di sela itu tertinggal sebagai
+    uang muka pesanan yang sudah selesai, tanpa ada yang diberi tahu."""
+    g = 1 + TARIF[ent]
+    t = await _toko(klien, db, dunia, ent)
+    await t.bayar(500_000 * g)
+    await t.bayar(350_000 * g)
+    await t.kirim(terkirim)
+    n = await t.nota(-300_000, sela=(lambda: t.bayar(100_000 * g)) if sela == "bayar" else t.batal_bayar)
+    await t.cocok()
+    diterima = n["ar_applied"] + n["store_credit_part"] + n["excess_payment"]
+    assert diterima == pytest.approx(n["gross_amount"]), n
+    if terkirim == 100:
+        assert n["store_credit_part"] == pytest.approx((250_000 if sela == "bayar" else 0) * g), n
+        return
+    await t.kirim(50)
+    await t.cocok()
+
+
+async def test_N10_uang_masuk_di_antara_dua_potongan(klien, db, dunia, monkeypatch):
+    """Sebagian terkirim: potongannya dua baris (yang sudah dan yang belum dikirim). Mati di antaranya, lalu pelanggan melunasi."""
+    from services import ar_allocation_service as aas
+    t = await _toko(klien, db, dunia, KSC)
+    await t.kirim(50)
+    asli, n = aas.allocate, []
+
+    async def mati(**kw):
+        n.append(kw)
+        if len(n) == 2:
+            raise RuntimeError("server mati")
+        return await asli(**kw)
+
+    async def sela():
+        from services import credit_note_service as cns
+        nota = await db.credit_notes.find_one({"order_id": t.oid})
+        with monkeypatch.context() as m, pytest.raises(RuntimeError):
+            m.setattr(aas, "allocate", mati)
+            await cns.settle(nota["id"], AKTOR_UJI)
+        await t.bayar(await t.sisa())
+    n_ = await t.nota(-300_000, sela)
+    assert n_["ar_applied"] + n_["store_credit_part"] + n_["excess_payment"] == pytest.approx(n_["gross_amount"]) and n_["excess_payment"] > 0, n_
+    await t.cocok()
+    await t.nota(100_000)   # harganya naik lagi: kelebihannya dipakai dulu
+    k = await t.cocok()
+    assert k["sisa"] == 0, k
+    await t.kirim(50)
+    await t.cocok()
+
+
 # ── rangkaian acak ──────────────────────────────────────────────────────────────────────────────────────────────────
+def _sela(t: Toko, benih: int, ke: int, sisa: float):
+    """Sepertiga nota diselingi uang masuk atau uang batal. Acaknya sendiri, jadi rangkaian lamanya tidak bergeser."""
+    R = random.Random(f"sela-{t.ent}-{benih}-{ke}")
+    if R.random() > 1 / 3:
+        return None
+    if t.kwitansi and R.random() < .5:
+        return t.batal_bayar
+    return (lambda: t.bayar(round(sisa * R.choice((.4, .9, 1)), 0))) if sisa > 1000 else None
+
+
 @pytest.mark.parametrize("ent", [KSC, KANDA])
 @pytest.mark.parametrize("kelompok", range(4))
 async def test_N9_rangkaian_acak(klien, db, dunia, ent, kelompok):
@@ -317,7 +384,7 @@ async def test_N9_rangkaian_acak(klien, db, dunia, ent, kelompok):
             elif pilih == "kirim" and t.kirim_m < 100:
                 await t.kirim(min(100 - t.kirim_m, R.choice((20, 30, 50))))
             elif pilih == "turun":
-                await t.nota(-round(1_000_000 * R.choice((.03, .05, .08)), 0))
+                await t.nota(-round(1_000_000 * R.choice((.03, .05, .08)), 0), _sela(t, benih, _ke, sisa))
             elif pilih == "naik":
                 await t.nota(round(1_000_000 * R.choice((.04, .1)), 0))
             elif pilih == "ongkir":
