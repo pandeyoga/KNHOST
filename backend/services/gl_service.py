@@ -5921,12 +5921,22 @@ async def accounts_balance_cents(codes: List[str], entity_id: str, as_of: str = 
     return total
 
 
+async def _q_roll_di_buku(entity_id: str) -> Dict[str, Any]:
+    """Roll yang nilainya masih tercatat di akun persediaan PT ini. P1-A — termasuk yang ditolak QC dan sudah dipisah untuk pemasoknya
+    (`returned_supplier`), selama retur belinya belum disahkan: jurnal pengurangnya baru terbit saat disahkan (`gl_status` retur terisi).
+    Dulu roll itu langsung hilang dari nilai stok, sehingga daftar periksa menyebut selisih sebesar nilainya."""
+    menunggu = await db.purchase_returns.distinct("id", {
+        "entity_id": entity_id, "source": "qc_reject", "gl_status": {"$in": [None, ""]}, "status": {"$nin": ["rejected", "cancelled"]}})
+    milik: Dict[str, Any] = {"status": {"$in": OWNED_ROLL_STATUSES}}
+    return {"owner_entity_id": entity_id,
+            **({"$or": [milik, {"status": "returned_supplier", "returned_ref.id": {"$in": menunggu}}]} if menunggu else milik)}
+
+
 async def _owned_rolls_value_cents(entity_id: str) -> int:
-    """Nilai roll milik PT berstatus persediaan (`OWNED_ROLL_STATUSES`) dalam sen — kursor tanpa batas (`02` D4, GL-13);
+    """Nilai roll milik PT berstatus persediaan (`_q_roll_di_buku`) dalam sen — kursor tanpa batas (`02` D4, GL-13);
     nilai per roll dari SATU fungsi `roll_service.roll_value_cents` (`02` D5)."""
     total = 0
-    async for r in db.inventory_rolls.find(
-            {"owner_entity_id": entity_id, "status": {"$in": OWNED_ROLL_STATUSES}}, ROLL_VALUE_FIELDS):
+    async for r in db.inventory_rolls.find(await _q_roll_di_buku(entity_id), ROLL_VALUE_FIELDS):
         total += _roll_value_cents(r)
     return total
 
@@ -6204,7 +6214,7 @@ async def inventory_drift_explain(entity_id: str) -> Dict[str, Any]:
     toleransi = float(await nilai("finance.rounding_tolerance_rupiah"))   # KF-T7 — sama dengan rekonsiliasi
     ent = await db.business_entities.find_one(
         {"id": entity_id}, {"_id": 0, "id": 1, "name": 1, "legal_name": 1}) or {}
-    roll_q = {"owner_entity_id": entity_id, "status": {"$in": OWNED_ROLL_STATUSES}}
+    roll_q = await _q_roll_di_buku(entity_id)
     roll_fields = {"_id": 0, "id": 1, "roll_no": 1, "length_remaining": 1, "unit_cost": 1,
                    "base_unit_cost": 1, "acquired": 1, "origin_type": 1, "writeoff_je_id": 1,
                    "writeoff_tanpa_jurnal": 1, "writeoff_reversed": 1}
