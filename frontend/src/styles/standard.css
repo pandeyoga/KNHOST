@@ -27,6 +27,15 @@
 }
 .icon-button.btn-touch { width: var(--touch-min); height: var(--touch-min); }
 
+/* — Tablet (P1-E, T-4): layar sentuh, atau lebar aplikasi HP (≤ 768 px, `hooks/useIsMobile.js`), memakai ukuran jari walau
+     tata letaknya masih tabel. Di HP (≤ 640 px) aturannya sendiri. — */
+@media (min-width: 641px) and (max-width: 768px), (min-width: 641px) and (pointer: coarse) {
+  :root { --control-h: 44px; --control-h-sm: 44px; --row-h: 52px; }
+  :is(.field, .input-field, .form-input, .input, .field-input, .form-select, .textarea) { font-size: 16px; line-height: 24px; }
+  .filter-chip, .rt-lipat .link-button, .data-table .link-button { min-height: 44px; }
+  .data-table { font-size: 14px; }
+}
+
 /* — Isian sentuh (HP) — */
 .field.field-touch, .kn-input-touch {
   min-height: var(--touch-min); padding: 10px 12px; font-size: var(--fs-16); line-height: var(--lh-16);
