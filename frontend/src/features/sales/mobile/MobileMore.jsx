@@ -15,12 +15,12 @@ import MobileCustomers from "./MobileCustomers";
 import MobileLeads from "./MobileLeads";
 import { MobileReturns, MobileSpecialOrders, MobilePricelist } from "./MobileSalesNative";
 import MobilePendingQueue from "./MobilePendingQueue";
-import { BadgePercent, MapPin, Boxes, ArrowLeftRight, BadgeCheck, ShieldQuestion, Images } from "lucide-react";
-import { MobileSpecialPrice, MobileVisits } from "./MobileFieldViews";
+import { BadgePercent, MapPin, Boxes, ArrowLeftRight, ShieldQuestion, Images } from "lucide-react";
+import { MobileVisits } from "./MobileFieldViews";
 import MobileStockAtp from "./MobileStockAtp";
 import MobileCollectionTargets from "./MobileCollectionTargets";
 import DasborPenjualan from "../dashboard/DasborPenjualan";
-import MobileInternalRequests from "./MobileInternalRequests";
+import InternalRequestsView from "../../internal_requests/InternalRequestsView";
 import MobileAccountMenu from "../../mobile/MobileAccountMenu";
 import { MobileSampleOrders, MobileApprovalWatch } from "./MobileExtraViews";
 import PriceApprovals from "../PriceApprovals";
@@ -28,10 +28,9 @@ import EkatalogView from "../ekatalog/EkatalogView";
 
 const MENU = [
   { id: "tanya", label: "Tanya KN", desc: "Laporan instan & tanya data penjualan Anda", icon: Sparkles },
-  { id: "special-price", label: "Minta Harga Khusus", desc: "Ajukan harga nego pelanggan + bukti chat", icon: BadgePercent },
   { id: "visits", label: "Kunjungan Sales", desc: "Rencana mingguan, masuk/keluar toko, tindak lanjut", icon: MapPin, izin: ["customer", "view"] },
   { id: "internal", label: "Permintaan Internal (PIN)", desc: "Minta barang dari PT lain saat stok kurang", icon: ArrowLeftRight },
-  { id: "price-status", label: "Harga Khusus Saya", desc: "Semua status (draf, menunggu, digantikan, diakhiri…) · ubah, kirim, lampiran", icon: BadgeCheck },
+  { id: "price-status", label: "Harga khusus", desc: "Ajukan harga nego dan lihat keputusannya", icon: BadgePercent },
   { id: "sample-orders", label: "Pesanan Sample", desc: "Sample kain gratis / berbayar & statusnya", icon: Scissors },
   { id: "approvals", label: "Pantau Persetujuan", desc: "Dokumen menunggu keputusan manajer (hanya-lihat)", icon: ShieldQuestion, roles: ["sales_admin"] },
   { id: "stock", label: "Stok & ATP", desc: "Siap janji, akan datang, peluang antar-PT per gudang", icon: Boxes },
@@ -51,7 +50,7 @@ const MENU = [
 const GROUPS = [
   { id: "assist", label: "Asisten & laporan", items: ["tanya"], open: true },
   { id: "admin", label: "Admin Sales", items: ["approvals", "internal"], open: true, roles: ["sales_admin"] },
-  { id: "orders", label: "Pesanan & harga", items: ["amendments", "special", "sample-orders", "returns", "special-price", "price-status", "pricelist"], open: true },
+  { id: "orders", label: "Pesanan & harga", items: ["amendments", "special", "sample-orders", "returns", "price-status", "pricelist"], open: true },
   { id: "customers", label: "Pelanggan & lapangan", items: ["order-dashboard", "crm", "ekatalog", "collection", "leads", "visits"], open: true },
   { id: "stock", label: "Stok & pemenuhan", items: ["stock", "internal"], open: true },
 ];
@@ -62,7 +61,7 @@ const GROUPS = [
 // RANCANGAN dari halaman awal peran (Admin Sales / Sales), supaya peran kustom berperan dasar ikut mendapat menunya.
 const roleOk = (item, role) => !item.roles || item.roles.includes(salesMenuRole(role));   // tata-letak: menu HP sales per rancangan peran
 const TITLES = { tanya: "Tanya KN", amendments: "Ubah pesanan", leads: "Prospek (Lead)", crm: "Pelanggan (CRM)", returns: "Retur Penjualan", special: "Pesanan khusus", pricelist: "Daftar Harga",
-  "special-price": "Minta Harga Khusus", visits: "Kunjungan Sales", stock: "Stok & ATP", collection: "Penagihan & Target", "order-dashboard": "Dasbor Penjualan", internal: "Permintaan Internal", "price-status": "Harga Khusus Saya",
+  visits: "Kunjungan Sales", stock: "Stok & ATP", collection: "Penagihan & Target", "order-dashboard": "Dasbor Penjualan", internal: "Permintaan Internal", "price-status": "Harga khusus",
   "sample-orders": "Pesanan Sample", approvals: "Pantau Persetujuan", ekatalog: "E-katalog" };
 
 // Fase 3 · P7 (D-26) — layar yang SUDAH punya layar HP di menu ini tidak diulang di daftar menu lengkap.
@@ -79,7 +78,7 @@ export const hasHpScreen = (view, role) => {
 /** Menu komputer peran ini yang belum punya layar HP sales → dibuka sebagai layar bersama. */
 export const fullViewsFor = (role) => menuLengkap(role, (v) => hasHpScreen(v, role)).flatMap((g) => g.items);
 
-export default function MobileMore({ onOpenOrder, user, selectedEntity, entities, onLogout, onForceDesktop, sub, setSub, onOpenFull, orders, onRefresh, subParam, onStartOrder }) {
+export default function MobileMore({ onOpenOrder, user, selectedEntity, entities, onLogout, onForceDesktop, sub, setSub, onOpenFull, orders, onRefresh, subParam, onStartOrder, onCatalog }) {
   useLayoutEffect(() => {
     const el = scroller();
     if (!el) return undefined;
@@ -112,7 +111,6 @@ export default function MobileMore({ onOpenOrder, user, selectedEntity, entities
         <div className="m-subpage-body">
           {sub === "tanya" && <TanyaKnView selectedEntity={selectedEntity} entities={entities} />}
           {sub === "amendments" && <MobileAmendments orders={orders} user={user} onRefresh={onRefresh} />}
-          {sub === "special-price" && <MobileSpecialPrice selectedEntity={selectedEntity} />}
           {sub === "visits" && <MobileVisits user={user} selectedEntity={selectedEntity} />}
           {sub === "collection" && <MobileCollectionTargets selectedEntity={selectedEntity} />}
           {sub === "order-dashboard" && <DasborPenjualan key={selectedEntity} user={user} onOpenOrder={onOpenOrder} />}
@@ -120,9 +118,9 @@ export default function MobileMore({ onOpenOrder, user, selectedEntity, entities
           {sub === "leads" && <MobileLeads user={user} />}
           {sub === "crm" && <MobileCustomers selectedEntity={selectedEntity} user={user} onRefresh={onRefresh} onStartOrder={onStartOrder} />}
           {sub === "returns" && <MobileReturns user={user} initialOrder={subParam?.order || null} focusId={subParam?.id || null} />}
-          {sub === "internal" && <MobileInternalRequests user={user} focusId={subParam?.id || null} />}
+          {sub === "internal" && <InternalRequestsView currentUser={user} selectedEntity={selectedEntity} focusId={subParam?.id || ""} />}
           {sub === "price-status" && <div className="m-price-approvals"><PriceApprovals currentUser={user} /></div>}
-          {sub === "sample-orders" && <MobileSampleOrders canCancel={(user?.permissions?.sample_order || []).includes("cancel")} />}
+          {sub === "sample-orders" && <MobileSampleOrders canCancel={(user?.permissions?.sample_order || []).includes("cancel")} onBuat={onCatalog} />}
           {sub === "approvals" && <MobileApprovalWatch />}
           {sub === "ekatalog" && <EkatalogView currentUser={user} selectedEntity={selectedEntity} bukaForm={subParam?.customer ? { customer: subParam.customer } : null} />}
           {sub === "special" && <MobileSpecialOrders user={user} focusId={subParam?.id || null} />}

@@ -35,7 +35,7 @@ const fmtDate = formatDate;   // 23 Okt — tanggal baku WIB (formatters)
 const waNumber = (p) => String(p || "").replace(/\D/g, "").replace(/^0/, "62");
 
 const Field = ({ label, req, children }) => (
-  <label className="block"><span className="mb-1 block text-[11.5px] font-semibold text-[#4A4B53]">{label} {req && <span className="text-[#C0392B]">*</span>}</span>{children}</label>
+  <label className="block"><span className="field-label">{label} {req && <span className="text-kn-danger-text">*</span>}</span>{children}</label>
 );
 
 /* ───────────────────────── Pelanggan ───────────────────────── */
@@ -45,8 +45,8 @@ export function CustomerContactBar({ customer }) {
   if (!phone) return null;
   return (
     <div className="grid grid-cols-2 gap-2" data-testid="m-customer-contact-bar">
-      <a href={`tel:${phone}`} className="secondary-button flex items-center justify-center gap-1.5 py-2.5 text-[12px]" data-testid="m-customer-call"><Phone size={14} /> Telepon</a>
-      <a href={`https://wa.me/${waNumber(phone)}`} target="_blank" rel="noreferrer" className="secondary-button flex items-center justify-center gap-1.5 py-2.5 text-[12px]" data-testid="m-customer-wa"><MessageCircle size={14} /> WhatsApp</a>
+      <a href={`tel:${phone}`} className="secondary-button flex items-center justify-center gap-1.5 py-2.5 text-fs-14" data-testid="m-customer-call"><Phone size={14} /> Telepon</a>
+      <a href={`https://wa.me/${waNumber(phone)}`} target="_blank" rel="noreferrer" className="secondary-button flex items-center justify-center gap-1.5 py-2.5 text-fs-14" data-testid="m-customer-wa"><MessageCircle size={14} /> WhatsApp</a>
     </div>
   );
 }
@@ -76,13 +76,13 @@ export function CustomerFollowupSheet({ customer, orders = [], onClose, onSaved 
       onSubmit={save} submitLabel={busy ? "Menyimpan…" : "Simpan tindak lanjut"} submitTestId="m-followup-form-save"
       submitDisabled={!f.note.trim()} busy={busy} error={err}>
       <div className="space-y-2.5">
-        <p className="text-[11.5px] m-muted">Jejak penagihan / kunjungan untuk <b>{customer.name}</b> — terlihat juga oleh finance & manajer.</p>
+        <p className="text-fs-12 m-muted">Jejak penagihan / kunjungan untuk <b>{customer.name}</b> — terlihat juga oleh finance & manajer.</p>
         <div role="group" aria-labelledby="m-followup-outcome-label">
-          <span id="m-followup-outcome-label" className="mb-1 block text-[11.5px] font-semibold text-[#4A4B53]">Hasil</span>
+          <span id="m-followup-outcome-label" className="field-label">Hasil</span>
           <div className="flex flex-wrap gap-1.5">
             {OUTCOMES.map(([k, l]) => (
               <button type="button" key={k} onClick={() => setF({ ...f, outcome: k })} data-testid={`m-followup-outcome-${k}`} aria-pressed={f.outcome === k}
-                className={`h-9 rounded-full border px-3 text-[12px] font-semibold ${f.outcome === k ? "border-[#0058CC] bg-[#0058CC] text-white" : "border-[#E5E5EA] bg-white text-[#3A3A3C]"}`}>{l}</button>
+                className={`h-9 rounded-full border px-3 text-fs-14 font-semibold ${f.outcome === k ? "border-kn-action bg-kn-action text-white" : "border-kn-divider bg-white text-kn-text"}`}>{l}</button>
             ))}
           </div>
         </div>
@@ -110,7 +110,7 @@ const DECISIONS = [["acc", "ACC", Check], ["revisi", "Minta revisi", RotateCcw],
 function PhotoPicker({ files, setFiles, testId }) {
   return (
     <div>
-      <label className="secondary-button flex w-full cursor-pointer items-center justify-center gap-1.5 py-2.5 text-[12px]" data-testid={`${testId}-btn`}>
+      <label className="secondary-button flex w-full cursor-pointer items-center justify-center gap-1.5 py-2.5 text-fs-14" data-testid={`${testId}-btn`}>
         <Camera size={14} /> {files.length ? `${files.length} foto dipilih` : "Ambil / pilih foto bukti"}
         <input type="file" accept="image/*,application/pdf" capture="environment" multiple className="hidden"
           onChange={(e) => setFiles([...files, ...Array.from(e.target.files || [])])} data-testid={`${testId}-input`} />
@@ -118,7 +118,7 @@ function PhotoPicker({ files, setFiles, testId }) {
       {files.length > 0 && (
         <div className="mt-1.5 flex flex-wrap gap-1.5">
           {files.map((f, i) => (
-            <span key={i} className="inline-flex items-center gap-1 rounded-full bg-[#F2F3F5] px-2 py-0.5 text-[10.5px]">
+            <span key={i} className="inline-flex items-center gap-1 rounded-full bg-kn-neutral-soft px-2 py-0.5 text-fs-12">
               {f.name.slice(0, 18)} <button onClick={() => setFiles(files.filter((_, j) => j !== i))} aria-label="Hapus foto"><X size={11} /></button>
             </span>
           ))}
@@ -156,18 +156,18 @@ function OdCustomerDecision({ od, onChanged }) {
   const history = od.customer_decisions || [];
   return (
     <div className="m-card p-3" data-testid="m-od-customer-decision">
-      <p className="text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">Persetujuan pelanggan atas sample</p>
-      {od.customer_decision === "acc" && <p className="mt-1 text-[12px] font-semibold text-[#1B7F4B]" data-testid="m-od-customer-acc">Pelanggan sudah ACC · {formatDate(od.customer_decision_at)}</p>}
-      {!review.ready && <p className="mt-1 text-[11.5px] m-muted" data-testid="m-od-customer-not-ready">Aktif setelah R&D menutup sampling (pemenang sample / desain ACC).</p>}
+      <p className="text-fs-12 font-bold text-kn-text-2">Persetujuan pelanggan atas sample</p>
+      {od.customer_decision === "acc" && <p className="mt-1 text-fs-14 font-semibold text-kn-success-text" data-testid="m-od-customer-acc">Pelanggan sudah ACC · {formatDate(od.customer_decision_at)}</p>}
+      {!review.ready && <p className="mt-1 text-fs-12 m-muted" data-testid="m-od-customer-not-ready">Aktif setelah R&D menutup sampling (pemenang sample / desain ACC).</p>}
       {review.ready && (review.samples || []).length > 1
-        ? <p className="mt-1 text-[11.5px]" data-testid="m-od-customer-basis">Dasar: {review.samples.map((s) => <b key={s.number} className="mr-1">{s.number} ({(s.sample_types || []).join("+")})</b>)}</p>
-        : review.ready && review.sample && <p className="mt-1 text-[11.5px]" data-testid="m-od-customer-basis">Dasar: sample <b>{review.sample.number}</b></p>}
+        ? <p className="mt-1 text-fs-12" data-testid="m-od-customer-basis">Dasar: {review.samples.map((s) => <b key={s.number} className="mr-1">{s.number} ({(s.sample_types || []).join("+")})</b>)}</p>
+        : review.ready && review.sample && <p className="mt-1 text-fs-12" data-testid="m-od-customer-basis">Dasar: sample <b>{review.sample.number}</b></p>}
       {canDecide && (
         <>
           <div className="mt-2 grid grid-cols-3 gap-1.5">
             {DECISIONS.map(([k, l, Icon]) => (
               <button key={k} onClick={() => setMode(k)} data-testid={`m-od-decision-${k}`}
-                className={`flex h-10 items-center justify-center gap-1 rounded-xl border text-[12px] font-semibold ${mode === k ? "border-[#0058CC] bg-[#0058CC] text-white" : "border-[#E5E5EA] bg-white"}`}><Icon size={13} /> {l}</button>
+                className={`flex h-10 items-center justify-center gap-1 rounded-xl border text-fs-14 font-semibold ${mode === k ? "border-kn-action bg-kn-action text-white" : "border-kn-divider bg-white"}`}><Icon size={13} /> {l}</button>
             ))}
           </div>
           {mode && (
@@ -183,9 +183,9 @@ function OdCustomerDecision({ od, onChanged }) {
       )}
       {err && <div className="notice-bar danger mt-2 text-xs" data-testid="m-od-decision-error">{err}</div>}
       {history.length > 0 && (
-        <div className="mt-2 border-t border-[#EFF0F2] pt-2">
+        <div className="mt-2 border-t border-kn-divider pt-2">
           {history.slice().reverse().map((h) => (
-            <p key={h.id} className="text-[11px]"><b>{(DECISIONS.find(([k]) => k === h.decision) || [h.decision, h.decision])[1]}</b> · {fmtDate(h.decided_at || h.created_at)}{h.contact_name ? ` · ${h.contact_name}` : ""}{h.note ? ` — ${h.note}` : ""}{(h.evidence || []).length ? ` · ${(h.evidence || []).length} bukti` : ""}</p>
+            <p key={h.id} className="text-fs-12"><b>{(DECISIONS.find(([k]) => k === h.decision) || [h.decision, h.decision])[1]}</b> · {fmtDate(h.decided_at || h.created_at)}{h.contact_name ? ` · ${h.contact_name}` : ""}{h.note ? ` — ${h.note}` : ""}{(h.evidence || []).length ? ` · ${(h.evidence || []).length} bukti` : ""}</p>
           ))}
         </div>
       )}
@@ -327,13 +327,13 @@ export function MobileReturnActions({ ret, onChanged }) {
       {ret.status === "draft" && <button className="primary-button flex w-full items-center justify-center gap-1.5 py-2.5" disabled={busy} onClick={submit} data-testid="m-return-submit-draft"><Send size={14} /> Ajukan retur ini</button>}
       {!terminal && (
         <>
-          <p className="text-[11px] m-muted">Foto kain cacat / surat jalan mempercepat pemeriksaan. {(ret.attachments || []).length ? `${ret.attachments.length} bukti sudah terlampir.` : ""}</p>
+          <p className="text-fs-12 m-muted">Foto kain cacat / surat jalan mempercepat pemeriksaan. {(ret.attachments || []).length ? `${ret.attachments.length} bukti sudah terlampir.` : ""}</p>
           <ReturnEvidence ret={ret} />
           <PhotoPicker files={files} setFiles={setFiles} testId="m-return-photo" />
-          {files.length > 0 && <button className="secondary-button flex w-full items-center justify-center gap-1.5 py-2.5 text-[12px]" disabled={busy} onClick={upload} data-testid="m-return-upload"><Plus size={14} /> Unggah {files.length} bukti</button>}
+          {files.length > 0 && <button className="secondary-button flex w-full items-center justify-center gap-1.5 py-2.5 text-fs-14" disabled={busy} onClick={upload} data-testid="m-return-upload"><Plus size={14} /> Unggah {files.length} bukti</button>}
         </>
       )}
-      {terminal && <p className="text-[11px] m-muted" data-testid="m-return-evidence-closed">Bukti foto: {(ret.attachments || []).length} · retur sudah selesai/ditolak, bukti tidak bisa ditambah lagi.</p>}
+      {terminal && <p className="text-fs-12 m-muted" data-testid="m-return-evidence-closed">Bukti foto: {(ret.attachments || []).length} · retur sudah selesai/ditolak, bukti tidak bisa ditambah lagi.</p>}
       {terminal && <ReturnEvidence ret={ret} />}
       {msg && <div className={`notice-bar ${msg.ok ? "success" : "danger"} text-xs`} data-testid="m-return-action-msg">{msg.text}</div>}
     </div>

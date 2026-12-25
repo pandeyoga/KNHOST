@@ -547,6 +547,7 @@ async def collection_worklist(
         rows.append({
             "order_id": o.get("id"), "order_number": o.get("number"),
             "customer_id": o.get("customer_id"), "customer_name": o.get("customer_name"),
+            "customer_phone": c.get("phone", ""),   # G7-L1 — tombol WhatsApp di daftar tagih HP
             "assigned_sales_id": c.get("assigned_sales_id", ""),
             "outstanding": sm["tagih"],   # CR-T2 — sisa baris berjatuh tempo (surat jalan, uang muka, rencana)
             "exposure": sm["exposure"],
@@ -573,7 +574,7 @@ async def pesanan_tagih(ids: Optional[List[str]], *, entity_id: Optional[str] = 
     PESANAN; `ids` (pemilik) → hanya pesanan yang ia tagih atau ikut lihat sebagai co-sales (O1-6, `peran`). Kursor
     tanpa batas (RP-01)."""
     from services import penanggung_tagih as ptg
-    proj_cus = {"_id": 0, "id": 1, "name": 1, "assigned_sales_id": 1, "payment_profile": 1}
+    proj_cus = {"_id": 0, "id": 1, "name": 1, "phone": 1, "assigned_sales_id": 1, "payment_profile": 1}
     syarat: List[Dict[str, Any]] = [{"status": {"$nin": sorted(DEAD_STATUSES)}, "payment_status": {"$ne": "paid"}}]
     if entity_id and entity_id != "all":
         syarat.append({"entity_id": entity_id})

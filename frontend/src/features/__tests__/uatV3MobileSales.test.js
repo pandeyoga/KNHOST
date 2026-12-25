@@ -27,10 +27,10 @@ async function mount(el) {
 }
 const SALES = { role: "sales", name: "Ayu", email: "sales@x", permissions: { order: ["view", "create"], price_approval: ["create"] } };
 
-test("menu Lainnya HP sales menampilkan Retur, Pesanan Sample, Pesanan Khusus, Minta Harga Khusus", async () => {
+test("menu Lainnya HP sales menampilkan Retur, Pesanan Sample, Pesanan Khusus, Harga khusus", async () => {
   try { localStorage.clear(); } catch { /* abaikan */ }
   const { host, root } = await mount(<MobileMore user={SALES} sub={null} setSub={() => {}} entities={[]} />);
-  for (const id of ["returns", "sample-orders", "special", "special-price", "price-status", "crm", "stock"]) {
+  for (const id of ["returns", "sample-orders", "special", "price-status", "crm", "stock"]) {
     expect(q(host, `mobile-more-${id}`)).not.toBeNull();            // dulu: semua tersaring (tidak punya `nav`)
   }
   expect(q(host, "mobile-more-approvals")).toBeNull();               // khusus Admin Sales

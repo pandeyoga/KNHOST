@@ -12,7 +12,7 @@ import MobileMore, { fullViewsFor } from "../sales/mobile/MobileMore";
 import MobileSalesHome from "../sales/mobile/MobileSalesHome";
 import MobileCustomerForm from "../sales/mobile/MobileCustomerForm";
 import { MobileDesignRequests } from "../sales/mobile/MobileMdViews";
-import MobileInternalRequests from "../sales/mobile/MobileInternalRequests";
+import InternalRequestsView from "../internal_requests/InternalRequestsView";
 import { humanizeNotif, groupNotifications } from "../mobile/notifText";
 
 const mockGet = jest.fn();
@@ -289,8 +289,8 @@ test("D-27 HP: Permintaan Desain & Permintaan Internal HP membuka form DESKTOP (
   expect(q(dsr.host, "m-dsr-create")).not.toBeNull();
   expect(q(dsr.host, "dsr-create-submit")).not.toBeNull();
   expect(q(dsr.host, "dsr-section-source")).not.toBeNull();
-  const pin = await mount(<MobileInternalRequests user={SALES} />);
-  await click(q(pin.host, "m-pin-new"));
+  const pin = await mount(<InternalRequestsView currentUser={SALES} />);
+  await click(q(pin.host, "pin-create-btn"));
   expect(q(pin.host, "pin-create-modal")).not.toBeNull();
   expect(q(pin.host, "pin-reason")).not.toBeNull();
 });
