@@ -18,6 +18,7 @@ import { DEFAULT_CODE } from "./pdfConstants";
 import { askConfirm, askReason } from "../../services/confirmService";
 import { can } from "../../config/roles";
 import { useAppNav } from "../../context/AppNavContext";
+import { unduhPdf } from "../documents/cetakDokumen";
 import { renderErrorText } from "../documents/docTypesAccess";
 import { Download, RefreshCw } from "lucide-react";
 import { formatDateTime } from "../../utils/formatters";
@@ -260,15 +261,7 @@ export default function PdfTemplateDesigner({ currentUser, selectedEntity, entit
     if (!sample?.source_id) return;
     setDownloading(true); setErr("");
     try {
-      const r = await axios.get(`${API}/pdf/render/${previewDocType}/${sample.source_id}`, {
-        params: { format: "pdf", entity_id: entityId || sample.entity_id, download: true },
-        responseType: "blob",
-      });
-      const blobUrl = URL.createObjectURL(r.data);
-      const a = document.createElement("a");
-      a.href = blobUrl; a.download = `${previewDocType}-${sample.number || sample.source_id}.pdf`;
-      document.body.appendChild(a); a.click(); a.remove();
-      URL.revokeObjectURL(blobUrl);
+      await unduhPdf({ doc_type: previewDocType, source_id: sample.source_id, number: sample.number, entity_id: entityId || sample.entity_id });
       flashMsg("PDF diunduh.");
     } catch (e) { setErr(await renderErrorText(e, "Gagal mengunduh PDF.")); }
     finally { setDownloading(false); }

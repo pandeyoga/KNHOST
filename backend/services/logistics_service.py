@@ -142,6 +142,14 @@ def _receiver_contact(so: Dict[str, Any], customer: Optional[Dict[str, Any]], pi
     return {"receiver_name_hint": str(name or ""), "receiver_phone": str(phone or "")}
 
 
+async def penerima_surat_jalan(ship: Dict[str, Any]) -> Dict[str, str]:
+    """{name, phone} penerima satu Surat Jalan, dengan aturan yang sama saat pengirimannya dibuat (`_receiver_contact`)."""
+    so = await db.sales_orders.find_one({"id": ship.get("order_id")}, {"_id": 0, "customer_id": 1, "customer_name": 1, "shipping_address": 1, "fulfillment_method": 1}) or {}
+    pelanggan = await db.customers.find_one({"id": so.get("customer_id") or ship.get("customer_id")}, {"_id": 0, "pic_name": 1, "phone": 1, "contacts": 1})
+    k = _receiver_contact({"shipping_address": _tujuan(ship, so)}, pelanggan, _is_pickup_order(so, ship))
+    return {"name": k["receiver_name_hint"] or so.get("customer_name", ""), "phone": k["receiver_phone"]}
+
+
 def _validate_mode_fields(doc: Dict[str, Any]) -> None:
     if doc.get("mode") not in MODES:
         raise ValueError(f"Mode harus salah satu: {', '.join(MODES)}.")
@@ -245,7 +253,7 @@ async def create_delivery(payload: Dict[str, Any], actor: Dict[str, Any], entity
     if not pickup_order and mode == "self_pickup":
         raise ValueError("Kiriman ini tercatat dikirim. Bila pelanggan mengambil sendiri, ubah dulu caranya di papan Rencana "
                          "kirim (isi alasannya, sales ikut diberi tahu).")
-    customer = await db.customers.find_one({"id": so.get("customer_id")}, {"_id": 0, "phone": 1, "contacts": 1})
+    customer = await db.customers.find_one({"id": so.get("customer_id")}, {"_id": 0, "pic_name": 1, "phone": 1, "contacts": 1})
     contact = _receiver_contact({**so, "shipping_address": _tujuan(ships[0], so)}, customer, pickup_order)
     is_pickup = mode == "self_pickup"
     tgl_ambil = ships[0].get("rencana_tanggal") or so.get("pickup_date") or ""
