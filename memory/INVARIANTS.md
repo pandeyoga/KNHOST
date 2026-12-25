@@ -310,3 +310,6 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   cocok dengan mutasi bank tidak bisa dibatalkan. Saldo (titipan, uang muka) berkurang dulu, baru kas atau pelunasannya ditulis. Kelebihan bayar pemasok yang
   sudah jadi uang muka ikut ditarik lewat `services/uang_muka_mundur.py`; sudah dipakai = 409. Pemeriksa:
   `scripts/guardrails/verify_uang_mundur.py`. Uji: `tests_mem/test_GB_P1-F_*.py`.
+- **INV-BARIS-01 — barang yang sama di dua baris pesanan dihitung per baris.** Kirim, tagih, jurnal, dan pajak memakai tanda baris (`line_id`), bukan
+  hanya `product_id`. Porsi satu kiriman lewat `porsi_kiriman`. Pemeriksa: `scripts/guardrails/verify_baris_pesanan.py`. Uji:
+  `tests_mem/test_GB_P1-G_baris_kembar.py`.

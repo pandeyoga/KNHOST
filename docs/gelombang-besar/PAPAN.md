@@ -35,7 +35,7 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G6-C | 6 | Retur ringkas satu alur | tergabung | [hasil](hasil/G6-C.md) |
 | G6-D | 6 | Kunjungan dan prospek | tergabung | [hasil](hasil/G6-D.md) |
 | G7-T | 7 | Tahan mati di tengah transaksi | tergabung | [hasil](hasil/G7-T.md) |
-| G7-T2 | 7 | Lanjutan tahan mati: stok, gudang, dan pesanan | jalan |  |
+| G7-T2 | 7 | Lanjutan tahan mati: stok, gudang, dan pesanan | tergabung | [hasil](hasil/G7-T2.md) |
 | G7-T3 | 7 | Lanjutan tahan mati: uang dan pembelian | tergabung | [hasil](hasil/G7-T3.md) |
 | G7-L1 | 7 | Layar penjualan, retur, marketing | tergabung; sisa layar dikerjakan di bagian kedua | [hasil](hasil/G7-L1.md) |
 | G7-L2 | 7 | Layar pembelian, R&D, desain, MD | tergabung | [hasil](hasil/G7-L2.md) |
@@ -60,5 +60,5 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | P1-D | Isian layar tidak hilang dan angka berkoma terbaca benar | tergabung | [hasil](hasil/P1-D.md) |
 | P1-E | Tabel lebar, kata mentah, teks terpotong, sisa temuan HP | tergabung | [hasil](hasil/P1-E.md) |
 | P1-F | Uang: urutan tulis yang sama di semua pintu, satu pintu batal kas, uang muka pesanan selalu bertanda | tergabung (batal kas di berkas retur menunggu G7-T2) | [hasil](hasil/P1-F.md) |
-| P1-G | Pelepasan roll lengkap, hitungan per baris pesanan, pagar PT dan lokasi di rute tulis | jalan | |
-| R1–R3 | Tinjauan bebas versi gabungan: uang; stok dan pembelian; retur | R1 selesai (17 temuan → P1-F); R2 selesai (6 temuan → P1-G, P1-B, P1-C); R3 menunggu G7-T2 | |
+| P1-G | Pelepasan roll lengkap, hitungan per baris pesanan, pagar PT dan lokasi di rute tulis | tergabung | [hasil](hasil/P1-G.md) |
+| R1–R3 | Tinjauan bebas versi gabungan: uang; stok dan pembelian; retur | R1 selesai (17 temuan → P1-F); R2 selesai (6 temuan → P1-G, P1-B, P1-C); R3 jalan | |

@@ -302,6 +302,13 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   satu kasus ditarik utuh dan kelebihan tagihan lain di kasus itu kembali "belum dicatat"; sudah dipakai = pembatalan ditolak dengan nama dokumen
   pemakainya; izinnya izin batal bayar; kasus lama yang tidak menunjuk tagihan tidak ikut mundur.
 
+- 25 Des · G7-T2 bagian kedua tergabung: semua unit gelombang sudah masuk cabang bersama. Bawaan: retur beli yang ditolak pemasok dan barangnya kembali
+  menunggu QC, kecuali gudang mengisi mutunya saat itu; tutup sisa yang notanya sudah terbit hanya bisa dilanjutkan, tidak dilepas; hitungan opname
+  yang rollnya berubah sesudah dihitung ditolak, bukan ditebak.
+- 25 Des · P1-G tergabung. Bawaan: pesanan lama tanpa tanda baris diisi dari baris pertama; koreksi, tutup sisa, dan batal satu barang menolak barang
+  yang ada di dua baris; data induk bersama tetap bisa diubah dari mode satu PT.
+- 25 Des · Roll yang sudah ditulis di draf perbaikan tidak lagi dibagi otomatis ke pesanan; orang tetap boleh memilihnya sendiri (P1-B S-10).
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:

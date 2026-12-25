@@ -1,6 +1,6 @@
 {
  "_catatan": "Garis dasar ratchet INV-SCOPE-02 (rute yang memuat dokumen ber-pagar tanpa memanggil pagarnya di router), dibuat G1-E. Sebagian besar dipagari di layanannya atau berisi konfigurasi. Hanya boleh MENYUSUT; kencangkan dengan --update.",
- "total": 210,
+ "total": 204,
  "files": {
   "routers/access_review.py::apply_reclassification": 1,
   "routers/access_roles.py::delete_role": 1,
@@ -108,9 +108,6 @@
   "routers/interco_loans.py::non_trade_balance": 1,
   "routers/internal_requests.py::product_availability": 1,
   "routers/invoices.py::simulate_payment": 2,
-  "routers/makloons.py::deactivate_makloon": 1,
-  "routers/makloons.py::get_makloon_scorecard": 1,
-  "routers/makloons.py::update_makloon": 1,
   "routers/master_governance.py::cleanup_batch_detail": 1,
   "routers/master_governance.py::cleanup_rollback": 1,
   "routers/master_governance.py::governance_rollback": 1,
@@ -188,9 +185,6 @@
   "routers/special_orders.py::lock_price": 1,
   "routers/stock_buckets.py::complete_wip": 1,
   "routers/stock_buckets.py::release_hold": 1,
-  "routers/suppliers.py::create_supplier_price": 1,
-  "routers/suppliers.py::deactivate_supplier": 1,
-  "routers/suppliers.py::update_supplier": 1,
   "routers/tax_center.py::lock_tax_period": 1,
   "routers/tax_center.py::unlock_tax_period": 1,
   "routers/todo.py::tugaskan_tugas": 1,

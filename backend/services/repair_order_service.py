@@ -308,7 +308,11 @@ async def cancel(ro_id: str, actor: Dict[str, Any], reason: str) -> Dict[str, An
         return await _push(ro, "returning", actor, f"Dibatalkan saat barang di luar: {reason.strip()} — menunggu barang kembali",
                            {"cancel_reason": reason.strip(), "cancel_requested_by": actor.get("name", ""),
                             "cancel_requested_at": now_iso()}, "sent")
-    return await _push(ro, "cancelled", actor, f"Dibatalkan: {reason.strip()}", {"cancel_reason": reason.strip()}, ro["status"])
+    hasil = await _push(ro, "cancelled", actor, f"Dibatalkan: {reason.strip()}", {"cancel_reason": reason.strip()}, ro["status"])
+    from services.backorder_service import auto_fulfill_backorders   # P1-B (S-10) — rollnya boleh dibagi lagi: pesanan yang menunggu diisi
+    for pid in dict.fromkeys(ln["product_id"] for ln in ro["lines"]):
+        await auto_fulfill_backorders(pid, ro["entity_id"])
+    return hasil
 
 
 async def _pulang(ln: Dict[str, Any], action: str, **isi: Any) -> int:

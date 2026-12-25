@@ -1098,7 +1098,8 @@ DEFAULT_ALLOCATION_POLICY: Dict[str, Any] = {
 
 async def roll_mentah(product_ids: List[str], owner_entity_id: str = "",
                       saring: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
-    """Roll bebas satu atau beberapa barang di gudang yang melayani pesanan, belum disaring untuk siapa pun."""
+    """Roll bebas satu atau beberapa barang di gudang yang melayani pesanan, belum disaring untuk siapa pun.
+    P1-B (S-10) — roll yang sudah ditulis di draf perbaikan tidak dibagi sendiri; orang tetap boleh menunjuknya di pemilih roll."""
     # FIX-3b (B2b FLW-OUT-3, keputusan K-B2b-07) — Gedung Retur (peran `return`: tempat inspeksi/penampungan retur &
     # grade B/BS/C) DIKECUALIKAN dari alokasi otomatis SO; roll di sana tetap bisa dipilih manual (Pilih/Ganti Roll).
     # G1-D (SO-01) — gudang nonaktif / data uji juga dikecualikan: layar pemenuhan menghitungnya 0 (`stock_figures`), jadi
@@ -1106,13 +1107,20 @@ async def roll_mentah(product_ids: List[str], owner_entity_id: str = "",
     from services.stock_figures import warehouse_map
     ret_wh = [w["id"] for w in await baca_sekali.semua("warehouses", {"roles": "return"}, {"_id": 0, "id": 1})]
     ret_wh = sorted({*ret_wh, *(wid for wid, w in (await warehouse_map()).items() if not w["counted"])})
-    return await db.inventory_rolls.find(
+    rolls = await db.inventory_rolls.find(
         {"product_id": product_ids[0] if len(product_ids) == 1 else {"$in": product_ids},
          **({"owner_entity_id": owner_entity_id} if owner_entity_id else {}), "status": "available", **_rs.TIDAK_DITAHAN,
          "active_movement": None,  # G3 D4-PA-01 — roll yang diklaim PA tidak boleh diambil SO
          **({"warehouse_id": {"$nin": ret_wh}} if ret_wh else {}),
          "length_remaining": {"$gt": 0}, **(saring or {})}, {"_id": 0},
     ).to_list(10000)
+    return await _tanpa_draf_perbaikan(rolls)
+
+
+async def _tanpa_draf_perbaikan(rolls: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    from services.repair_order_service import di_draf
+    draf = await di_draf(r["id"] for r in rolls)
+    return [r for r in rolls if r["id"] not in draf] if draf else rolls
 
 
 async def _untuk_pesanan(rolls: List[Dict[str, Any]], owner_entity_id: str, order_id: str,
@@ -3335,7 +3343,7 @@ async def compute_roll_reconcile(product_id: str, target_qty: float, selling_ent
     """
     data = await list_available_rolls(product_id, selling_entity_id if not all_entities else "",
                                        all_entities=all_entities, sort="fefo", skip=0, limit=0)
-    rolls = data["items"]
+    rolls = await _tanpa_draf_perbaikan(data["items"])
     for r in rolls:
         r["is_cross_entity"] = bool(selling_entity_id and r.get("owner_entity_id") != selling_entity_id)
     target = round(float(target_qty or 0), 2)
