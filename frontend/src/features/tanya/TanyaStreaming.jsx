@@ -16,7 +16,7 @@ export function TanyaStreaming({ text, statusText }) {
   const parts = splitAnswer(closed);
   const last = parts.length - 1;
   return (
-    <article className="tanya-answer tanya-streaming section-card" data-testid="tanya-streaming" aria-live="polite">
+    <article className="tanya-answer tanya-streaming" data-testid="tanya-streaming" aria-live="polite">
       <div className="tanya-kicker"><Loader2 className="h-3.5 w-3.5 animate-spin" /> {statusText || "Menulis jawaban…"}</div>
       {parts.map((p, i) => {
         if (p.kind === "text") return <TanyaMarkdown key={i} text={i === last ? `${p.text}${CARET}` : p.text} testId={`tanya-stream-text-${i}`} />;

@@ -8,6 +8,8 @@ import { RotateCcw } from "lucide-react";
 import { formatDateTime } from "../../../utils/formatters";
 import { SummarySkeleton } from "./RoleSummaryPanel";
 import { accessRoleHistory, errText } from "./entityApi";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import Button from "../../../components/Button";
 
 const MAX_LIST = 8;
 
@@ -43,7 +45,7 @@ export default function RoleHistoryTab({ roleId }) {
     return (
       <div className="flex flex-wrap items-center gap-2" data-testid="role-history-error">
         <p className="text-fs-12 text-kn-danger-text">{error}</p>
-        <button type="button" className="secondary-button btn-sm" onClick={load}><RotateCcw size={12} /> Coba lagi</button>
+        <Button kecil icon={RotateCcw} onClick={load}>Coba lagi</Button>
       </div>
     );
   }
@@ -51,27 +53,11 @@ export default function RoleHistoryTab({ roleId }) {
     return <p className="text-fs-12 text-kn-text-2" data-testid="role-history-empty">Belum ada perubahan tercatat.</p>;
   }
   return (
-    <div className="overflow-auto" data-testid="role-history">
-      <table className="w-full text-left text-fs-12 text-kn-text">
-        <thead>
-          <tr className="border-b border-kn-divider text-kn-text-2">
-            <th className="py-1 pr-2 font-semibold">Waktu (WIB)</th>
-            <th className="py-1 pr-2 font-semibold">Oleh</th>
-            <th className="py-1 pr-2 font-semibold">Perubahan</th>
-            <th className="py-1 font-semibold">Akun terdampak</th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((it, i) => (
-            <tr key={`${it.at}-${i}`} className="border-b border-kn-divider align-top" data-testid="role-history-row">
-              <td className="py-1 pr-2 whitespace-nowrap">{formatDateTime(it.at)}</td>
-              <td className="py-1 pr-2">{it.actor || "—"}</td>
-              <td className="py-1 pr-2"><ChangeCell item={it} /></td>
-              <td className="py-1">{it.users}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <ResponsiveTable testId="role-history" rows={items} rowKey={(it, i) => `${it.at}-${i}`} rowTestId={() => "role-history-row"} what="perubahan" columns={[
+      { key: "at", header: "Waktu (WIB)", mobile: "title", render: (it) => formatDateTime(it.at) },
+      { key: "actor", header: "Oleh", mobile: "subtitle" },
+      { key: "perubahan", header: "Perubahan", wrap: true, mobileWrap: true, render: (it) => <ChangeCell item={it} /> },
+      { key: "users", header: "Akun terdampak", align: "right" },
+    ]} />
   );
 }

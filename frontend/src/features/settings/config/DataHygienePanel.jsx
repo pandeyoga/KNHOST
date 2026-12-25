@@ -5,7 +5,7 @@
  * kembalikan per-record (record yang dikembalikan dikunci dari perapian berikutnya).
  */
 import { useCallback, useEffect, useState } from "react";
-import { Sparkles, Loader2, RefreshCw, Undo2, LockOpen, ShieldCheck, Play } from "lucide-react";
+import { Sparkles, RefreshCw, Undo2, LockOpen, ShieldCheck, Play } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import ErrorNotice from "../../../components/ErrorNotice";
 import useListSearch from "@/hooks/useListSearch";
@@ -13,6 +13,10 @@ import KNSelect from "../../../components/KNSelect";
 import { notifySuccess } from "../../../utils/feedback";
 import { askConfirm } from "../../../services/confirmService";
 import { errMsg } from "./configApi";
+import Button from "../../../components/Button";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import StatusBadge from "../../../components/StatusBadge";
+import { formatDateTime } from "../../../utils/formatters";
 
 const FIELD_LABEL = { name: "Nama", pic_name: "Nama PIC", phone: "Telepon/WA", full_name: "Nama lengkap", addresses: "Alamat (penerima/telepon)", contacts: "Kontak (nama/telepon)" };
 const fmt = (v) => (v == null || v === "" ? "—" : String(v));
@@ -36,14 +40,14 @@ function ChangeList({ changes, testId }) {
           <b>{FIELD_LABEL[c.field] || c.field}:</b>
           <ul style={{ margin: 0, paddingLeft: 12 }}>
             {arrayDiff(c.before, c.after).map((d, j) => (
-              <li key={j}>#{d.row} {SUB_LABEL[d.key] || d.key}: <span style={{ textDecoration: "line-through", opacity: 0.6 }}>{fmt(d.before)}</span> → <span style={{ color: "#126E2C", fontWeight: 600 }}>{fmt(d.after)}</span></li>
+              <li key={j}>#{d.row} {SUB_LABEL[d.key] || d.key}: <span style={{ textDecoration: "line-through", opacity: 0.6 }}>{fmt(d.before)}</span> → <span style={{ color: "var(--kn-success-text)", fontWeight: 600 }}>{fmt(d.after)}</span></li>
             ))}
           </ul>
         </li>
       ) : (
         <li key={i}>
           <b>{FIELD_LABEL[c.field] || c.field}:</b>{" "}
-          <span style={{ textDecoration: "line-through", opacity: 0.6 }}>{fmt(c.before)}</span> → <span style={{ color: "#126E2C", fontWeight: 600 }}>{fmt(c.after)}</span>
+          <span style={{ textDecoration: "line-through", opacity: 0.6 }}>{fmt(c.before)}</span> → <span style={{ color: "var(--kn-success-text)", fontWeight: 600 }}>{fmt(c.after)}</span>
         </li>
       ))}
     </ul>
@@ -117,7 +121,7 @@ export default function DataHygienePanel({ isAdmin = false }) {
         {summary ? <Sparkles size={20} /> : <ShieldCheck size={20} />}
         <div>
           <h3 data-testid="data-hygiene-headline">
-            {summary ? `${summary.active} record dirapikan otomatis · ${summary.reverted} dikembalikan · ${lockedTotal} dikunci` : "Memuat…"}
+            {summary ? `${summary.active} data dirapikan otomatis, ${summary.reverted} dikembalikan, ${lockedTotal} dikunci` : "Memuat…"}
           </h3>
           <p>
             Sistem merapikan penulisan (EYD: PT/CV kapital, nama orang Kapital Tiap Kata, gelar S.E./M.M.) dan
@@ -127,16 +131,10 @@ export default function DataHygienePanel({ isAdmin = false }) {
           </p>
         </div>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          <button className="btn-secondary btn-sm" onClick={load} disabled={busy} data-testid="data-hygiene-refresh">
-            {busy ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />} Muat ulang
-          </button>
-          <button className="btn-secondary btn-sm" onClick={loadPreview} disabled={acting === "preview"} data-testid="data-hygiene-preview">
-            {acting === "preview" ? <Loader2 size={13} className="spin" /> : <Sparkles size={13} />} Pratinjau yang akan berubah
-          </button>
+          <Button kecil icon={RefreshCw} sibuk={busy} testId="data-hygiene-refresh" onClick={load}>Muat ulang</Button>
+          <Button kecil icon={Sparkles} sibuk={acting === "preview"} testId="data-hygiene-preview" onClick={loadPreview}>Pratinjau yang akan berubah</Button>
           {isAdmin && (
-            <button className="btn-secondary btn-sm" onClick={runNow} disabled={acting === "run"} data-testid="data-hygiene-run">
-              {acting === "run" ? <Loader2 size={13} className="spin" /> : <Play size={13} />} Rapikan sekarang
-            </button>
+            <Button kecil icon={Play} sibuk={acting === "run"} testId="data-hygiene-run" onClick={runNow}>Rapikan sekarang</Button>
           )}
         </div>
       </div>
@@ -157,7 +155,7 @@ export default function DataHygienePanel({ isAdmin = false }) {
             <h3 data-testid="data-hygiene-preview-count">{preview.length ? `${preview.length} record masih akan berubah` : "Tidak ada lagi yang perlu dirapikan"}</h3>
             {preview.slice(0, 20).map((p) => (
               <div key={`${p.collection}/${p.doc_id}`} style={{ marginTop: 6 }}>
-                <b>{labels[p.collection] || p.collection}</b> · {p.doc_label}
+                <b>{labels[p.collection] || p.collection}</b>, {p.doc_label}
                 <ChangeList changes={p.changes} />
               </div>
             ))}
@@ -166,38 +164,19 @@ export default function DataHygienePanel({ isAdmin = false }) {
       )}
 
       {rows.length ? (
-        <table className="data-table cfg-health-table" data-testid="data-hygiene-table">
-          <thead>
-            <tr><th>Record</th><th>Perubahan</th><th>Kapan</th><th>Status</th><th> </th></tr>
-          </thead>
-          <caption className="caption-top px-3 py-2 text-left">{srch.toolbar}</caption>
-          <tbody>
-            {srch.pageRows.map((r) => (
-              <tr key={r.id} data-testid={`data-hygiene-row-${r.id}`}>
-                <td><b>{labels[r.collection] || r.collection}</b><br /><span>{r.doc_label}</span><br /><code className="cfg-key">{r.doc_id}</code></td>
-                <td><ChangeList changes={r.changes} testId={`data-hygiene-changes-${r.id}`} /></td>
-                <td>{new Date(r.applied_at).toLocaleString("id-ID")}<br /><span className="cfg-hint-sm">{r.trigger} · {r.actor}</span></td>
-                <td>
-                  {r.reverted
-                    ? <span className="badge-orange" data-testid={`data-hygiene-status-${r.id}`}>Dikembalikan · dikunci</span>
-                    : <span className="badge-green" data-testid={`data-hygiene-status-${r.id}`}>Diterapkan</span>}
-                </td>
-                <td>
-                  {isAdmin && !r.reverted && (
-                    <button className="btn-secondary btn-sm" onClick={() => revert(r)} disabled={acting === r.id} data-testid={`data-hygiene-revert-${r.id}`}>
-                      {acting === r.id ? <Loader2 size={13} className="spin" /> : <Undo2 size={13} />} Kembalikan
-                    </button>
-                  )}
-                  {isAdmin && r.reverted && (
-                    <button className="btn-secondary btn-sm" onClick={() => unlock(r)} disabled={acting === `unlock-${r.id}`} data-testid={`data-hygiene-unlock-${r.id}`}>
-                      {acting === `unlock-${r.id}` ? <Loader2 size={13} className="spin" /> : <LockOpen size={13} />} Buka kunci
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <>
+          <div className="mb-2">{srch.toolbar}</div>
+          <ResponsiveTable testId="data-hygiene-table" rows={srch.pageRows} rowTestId={(r) => `data-hygiene-row-${r.id}`} what="catatan perapian" columns={[
+            { key: "doc_label", header: "Data", mobile: "title", wrap: true, render: (r) => <><b>{r.doc_label}</b><span className="block text-fs-12 text-kn-text-2">{labels[r.collection] || r.collection}</span></> },
+            { key: "changes", header: "Perubahan", wrap: true, mobileWrap: true, render: (r) => <ChangeList changes={r.changes} testId={`data-hygiene-changes-${r.id}`} /> },
+            { key: "applied_at", header: "Kapan", mobile: "subtitle", render: (r) => <>{formatDateTime(r.applied_at)}<span className="block text-fs-12 text-kn-text-2">{[r.trigger, r.actor].filter(Boolean).join(", ")}</span></> },
+            { key: "status", header: "Status", mobile: "badge", render: (r) => (
+              <StatusBadge testId={`data-hygiene-status-${r.id}`} tone={r.reverted ? "warning" : "success"} label={r.reverted ? "Dikembalikan, dikunci" : "Diterapkan"} />) },
+          ]}
+          actions={isAdmin ? (r) => (r.reverted
+            ? <Button kecil icon={LockOpen} sibuk={acting === `unlock-${r.id}`} testId={`data-hygiene-unlock-${r.id}`} onClick={() => unlock(r)}>Buka kunci</Button>
+            : <Button kecil icon={Undo2} sibuk={acting === r.id} testId={`data-hygiene-revert-${r.id}`} onClick={() => revert(r)}>Kembalikan</Button>) : undefined} />
+        </>
       ) : (!busy && <p className="cfg-hint-sm" data-testid="data-hygiene-empty">Belum ada catatan perapian{coll ? " untuk koleksi ini" : ""}.</p>)}
     </section>
   );

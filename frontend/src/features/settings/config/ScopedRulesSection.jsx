@@ -26,6 +26,7 @@ import { askConfirm } from "../../../services/confirmService";
 import SettingEditor from "./SettingEditor";
 import BerlakuSejakModal from "./BerlakuSejakModal";   // G3-B (P1-I3) — kunci bertanggal: pilih Berlaku sejak
 import { cleanCfgText, configApi, formatValue } from "./configApi";
+import { Bagian } from "../../../components/Kotak";
 
 export const KATA = {
   customer: { nama: "pelanggan", judul: "Aturan khusus pelanggan ini", param: "customer_id" },
@@ -200,14 +201,8 @@ export default function ScopedRulesSection({ scopeType, scopeId, scopeLabel = ""
 
   const selesai = async (pesan) => { setOk(pesan); await load(); };
   return (
-    <section className="section-card" data-testid={`scoped-rules-${scopeType}`}>
-      <div className="section-head">
-        <div className="flex items-center gap-2">
-          <SlidersHorizontal size={14} className="text-kn-action" aria-hidden="true" />
-          <h3 className="text-fs-13 font-bold">{kata.judul}</h3>
-        </div>
-      </div>
-      <div className="section-body space-y-2">
+    <Bagian garis judul={kata.judul} testId={`scoped-rules-${scopeType}`}>
+      <div className="space-y-2">
         <p className="cfg-hint-sm">Kosong berarti {kata.nama} mengikuti aturan PT-nya.</p>
         {loading && !items ? <LoadingLine text="Memuat aturan…" testId={`scoped-rules-${scopeType}-loading`} /> : null}
         {error ? <ErrorNotice message={error} onRetry={load} testId={`scoped-rules-${scopeType}-error`} /> : null}
@@ -217,7 +212,7 @@ export default function ScopedRulesSection({ scopeType, scopeId, scopeLabel = ""
             induk={induk} onDone={selesai} />
         ))}
       </div>
-    </section>
+    </Bagian>
   );
 }
 

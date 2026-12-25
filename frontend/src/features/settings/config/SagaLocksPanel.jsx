@@ -4,12 +4,16 @@
  * ditolak 409 supaya tidak menulis dua kali. Admin memeriksa data hilir lalu melepas kunci.
  */
 import { useCallback, useEffect, useState } from "react";
-import { Lock, LockOpen, Loader2, Play, RefreshCw, ShieldCheck } from "lucide-react";
+import { Lock, LockOpen, Play, RefreshCw, ShieldCheck } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import ErrorNotice from "../../../components/ErrorNotice";
 import { notifySuccess } from "../../../utils/feedback";
 import { askConfirm, askReason } from "../../../services/confirmService";
 import { errMsg } from "./configApi";
+import Button from "../../../components/Button";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import StatusBadge from "../../../components/StatusBadge";
+import { formatDateTime } from "../../../utils/formatters";
 
 const COLL_LABEL = {
   wms_tasks: "Tugas gudang", sales_orders: "Pesanan penjualan", warehouse_transfers: "Transfer gudang",
@@ -119,53 +123,30 @@ export default function SagaLocksPanel() {
             dokumen lanjutannya, lalu lepas kunci bila aman.
           </p>
         </div>
-        <button className="btn-secondary btn-sm" onClick={load} disabled={busy} data-testid="saga-locks-refresh">
-          {busy ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />} Periksa ulang
-        </button>
+        <Button kecil icon={RefreshCw} sibuk={busy} testId="saga-locks-refresh" onClick={load}>Periksa ulang</Button>
       </div>
 
       {rows && n > 0 ? (
-        <table className="data-table cfg-health-table" data-testid="saga-locks-table">
-          <thead>
-            <tr><th>Dokumen</th><th>Aksi</th><th>Diklaim</th><th>Status dokumen</th><th> </th></tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => {
-              const key = `${r.collection}/${r.id}`;
-              const lk = r.saga_lock || {};
-              return (
-                <tr key={key} data-testid={`saga-lock-row-${r.id}`}>
-                  <td>
-                    <b>{COLL_LABEL[r.collection] || r.collection}</b>
-                    {r.number ? <span data-testid={`saga-lock-number-${r.id}`}> {r.number}</span> : null}
-                    <br /><code className="cfg-key">{r.id}</code>
-                  </td>
-                  <td>
-                    <code className="cfg-key">{lk.action}</code>
-                    {lk.error ? <p className="cfg-hint-sm" data-testid={`saga-lock-error-${r.id}`}>Gagal: {lk.error}</p> : null}
-                  </td>
-                  <td>
-                    {lk.started_at ? new Date(lk.started_at).toLocaleString("id-ID") : "—"}
-                    {lk.by ? <><br /><span className="cfg-hint-sm">oleh {lk.by}</span></> : null}
-                  </td>
-                  <td><span className="badge-orange">{r.status || "—"}</span></td>
-                  <td>
-                    {r.bisa_dilanjutkan ? (
-                      <button className="btn-primary btn-sm" onClick={() => resume(r)}
-                        disabled={releasing === key} data-testid={`saga-lock-resume-${r.id}`}>
-                        <Play size={13} /> Lanjutkan
-                      </button>
-                    ) : null}{" "}
-                    <button className="btn-secondary btn-sm" onClick={() => release(r)}
-                      disabled={releasing === key} data-testid={`saga-lock-release-${r.id}`}>
-                      {releasing === key ? <Loader2 size={13} className="spin" /> : <LockOpen size={13} />} Lepas kunci
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <ResponsiveTable testId="saga-locks-table" rows={rows} rowKey={(r) => `${r.collection}/${r.id}`} rowTestId={(r) => `saga-lock-row-${r.id}`} what="dokumen terkunci" columns={[
+          { key: "dokumen", header: "Dokumen", mobile: "title", render: (r) => (
+            <><b>{COLL_LABEL[r.collection] || r.collection}</b>
+              {r.number ? <span data-testid={`saga-lock-number-${r.id}`}> {r.number}</span> : null}
+              <code className="cfg-key block">{r.id}</code></>) },
+          { key: "aksi", header: "Aksi yang terhenti", wrap: true, mobileWrap: true, render: ({ saga_lock: lk = {}, id }) => (
+            <><code className="cfg-key">{lk?.action}</code>
+              {lk?.error ? <p className="cfg-hint-sm" data-testid={`saga-lock-error-${id}`}>Gagal: {lk.error}</p> : null}</>) },
+          { key: "diklaim", header: "Sejak", mobile: "subtitle", render: ({ saga_lock: lk }) => (
+            <>{lk?.started_at ? formatDateTime(lk.started_at) : "—"}{lk?.by ? <span className="block text-fs-12 text-kn-text-2">oleh {lk.by}</span> : null}</>) },
+          { key: "status", header: "Status dokumen", mobile: "badge", render: (r) => <StatusBadge tone="warning" label={r.status || "—"} /> },
+        ]}
+        actions={(r) => {
+          const sibuk = releasing === `${r.collection}/${r.id}`;
+          return (
+            <>
+              {r.bisa_dilanjutkan ? <Button kecil icon={Play} disabled={sibuk} testId={`saga-lock-resume-${r.id}`} onClick={() => resume(r)}>Lanjutkan</Button> : null}
+              <Button kecil icon={LockOpen} sibuk={sibuk} testId={`saga-lock-release-${r.id}`} onClick={() => release(r)}>Lepas kunci</Button>
+            </>);
+        }} />
       ) : null}
     </section>
   );

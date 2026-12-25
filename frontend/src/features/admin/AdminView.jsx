@@ -34,6 +34,9 @@ import { useEntityScope } from "../../context/EntityScopeContext";
 import { scopeSuffix } from "../../utils/entityLabel";
 // INV-ROLE-01 — wewenang layar dibaca dari IZIN pengguna, bukan nama peran.
 import { can } from "../../config/roles";
+import StatusBadge from "../../components/StatusBadge";
+import { Bagian } from "../../components/Kotak";
+import Button from "../../components/Button";
 
 // FASE G-0 — tab "Pengaturan" DIHAPUS (satu-satunya tempat setting = Pusat Pengaturan). FASE E-3 — tab "Entities" &
 // "Users" pindah ke "Badan Usaha & Akses". FASE E-4 — tab "Warehouse" pindah ke "Gudang (Master)". Fase 3 · P2 —
@@ -230,15 +233,10 @@ export default function AdminView({
   return (
     <div data-testid="admin-view">
       {!embedded && (
-      <section className="section-card mb-3">
-        <div className="section-head">
-          {/* Audit UI 099 — judul mengikuti tab yang benar-benar tampil. */}
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="kicker">{Array.isArray(only) && only.length ? "Pengaturan Sistem" : "Admin Master Data"}</span>
-            <h2>{tabs.map(([, label]) => label).join(" · ")}</h2>
-          </div>
-        </div>
-        <div className="px-3 pb-2">
+      <section className="mb-3">
+        {/* Audit UI 099 — judul mengikuti tab yang benar-benar tampil. */}
+        <h2 className="mb-2 text-fs-18 font-bold">{Array.isArray(only) && only.length ? "Pengaturan sistem" : "Data master"}</h2>
+        <div>
           <DesktopOnlyNotice testId="settings-desktop-notice" what="Pengaturan" />
           <PageTabs testId="admin-tabs" tabTestId={(id) => `admin-tab-${id}-button`} value={tab} onChange={(t) => { setTab(t); setImportFile(null); setImportPreview(null); }}
             ariaLabel="Tab master data" tabs={tabs.map(([id, label]) => ({ key: id, label }))} />
@@ -254,13 +252,10 @@ export default function AdminView({
           {onCreateFamily && can(currentUser?.permissions, "product", "create") && <button type="button"
             data-testid="admin-products-create-family" className="link-button" onClick={onCreateFamily}>Buat induk artikel</button>}</p>}
         {tab !== "products" && (
-          <button data-testid="toggle-admin-create-form-button" className="primary-button self-start"
-            disabled={tab === "customers" && !canWrite} title={tab === "customers" && !canWrite ? writeBlockHint : undefined}
-            onClick={() => setShowCreateForm(true)}>
-            <Plus size={14} /> Buat {TAB_SINGULAR[tab] || "Data"}
-          </button>
+          <Button jenis="utama" icon={Plus} className="self-start" testId="toggle-admin-create-form-button" disabled={tab === "customers" && !canWrite} title={tab === "customers" && !canWrite ? writeBlockHint : undefined} onClick={() => setShowCreateForm(true)}>Buat {TAB_SINGULAR[tab] || "Data"}
+          </Button>
         )}
-        {tab === "customers" && !canWrite && <p data-testid="admin-customer-scope-note" className="text-[10.5px] text-[#8C4A00]">{writeBlockHint}</p>}
+        {tab === "customers" && !canWrite && <p data-testid="admin-customer-scope-note" className="text-fs-12 text-kn-warning-text">{writeBlockHint}</p>}
         {/* D-05 — satu form pelanggan (CRM) dengan isian lengkap; pelanggan lahir di PT header. */}
         {tab === "customers" && (
           <CustomerFormModal open={showCreateForm} editTarget={null} currentUser={currentUser} salesUsers={salesUsers}
@@ -295,58 +290,51 @@ export default function AdminView({
             />
           )}
         </FormModal>
-        <div className="section-card">
-          <div className="section-head flex items-center justify-between gap-2">
-            <h2>{`Daftar ${tabLabel[tab] || "Data"}`}</h2>
-            <button type="button" data-testid="admin-toggle-import-export" className="secondary-button text-[11px]"
-              onClick={() => setShowImportExport((v) => !v)}>
-              {showImportExport ? "Tutup Impor / Ekspor" : "Impor / Ekspor CSV"}
-            </button>
-          </div>
-          <div className="section-body">
-          {showImportExport && <div data-testid="admin-import-export-panel" className="mb-3 grid gap-2 rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2.5">
-            <p className="text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">Impor / Ekspor massal — {tabLabel[tab] || currentResource}</p>
-            <p className="text-[10.5px] text-[#6B6B73]">Unggah CSV/XLSX untuk membuat atau memperbarui banyak baris sekaligus. Gunakan <b>Pratinjau</b> dulu untuk melihat dampaknya tanpa menyimpan.</p>
+        <Bagian judul={`Daftar ${tabLabel[tab] || "data"}`} kanan={(
+          <Button kecil testId="admin-toggle-import-export" aria-expanded={showImportExport} onClick={() => setShowImportExport((v) => !v)}>{showImportExport ? "Tutup impor dan ekspor" : "Impor dan ekspor"}</Button>)}>
+          <div>
+          {showImportExport && <div data-testid="admin-import-export-panel" className="mb-3 grid gap-2 border-y border-kn-divider py-3">
+            <p className="text-fs-12 font-semibold text-kn-text-2">Impor dan ekspor {tabLabel[tab] || currentResource}</p>
+            <p className="text-fs-12 text-kn-text-2">Unggah CSV/XLSX untuk membuat atau memperbarui banyak baris sekaligus. Gunakan <b>Pratinjau</b> dulu untuk melihat dampaknya tanpa menyimpan.</p>
             <p data-testid="admin-import-kaidah" className="text-fs-12 text-kn-text-2">{KAIDAH_IMPOR} Nilai bawaan hanya dipakai untuk data baru.</p>
             {currentResource === "customers" && (
-              <p data-testid="admin-import-customer-columns" className="text-[10.5px] text-[#6B6B73]">
-                Kolom pelanggan: <b>name</b> = Nama toko / brand (wajib), <b>sales_email</b> atau <b>sales_name</b> (sales penanggung jawab — wajib untuk pelanggan baru),
-                code (opsional, unik — kosong = nomor otomatis CUST-xxxx), pic_name, phone, email, city, address, segment (Retail/Wholesale/Distributor/VIP/Umum), npwp.
+              <p data-testid="admin-import-customer-columns" className="text-fs-12 text-kn-text-2">
+                Kolom pelanggan: <b>name</b> = Nama toko / brand (wajib), <b>sales_email</b> atau <b>sales_name</b> (sales penanggung jawab, wajib untuk pelanggan baru),
+                code (opsional, unik; kosong = nomor otomatis CUST-xxxx), pic_name, phone, email, city, address, segment (Retail/Wholesale/Distributor/VIP/Umum), npwp.
                 Hasil Ekspor CSV memakai format yang sama.
               </p>
             )}
             {currentResource === "products" && (
               /* KODE (22 Des, Task 1) — impor produk: baris baru tanpa sku → kode dibuat otomatis lewat induk artikel. */
-              <div data-testid="admin-import-product-columns" className="grid gap-1 text-[10.5px] text-[#6B6B73]">
-                <p><b>Produk baru</b> — biarkan kolom <b>sku</b> kosong: kode produk dibuat otomatis (mis. <span className="font-mono">KF-WV26000001-L-ABC-001-A</span>). Isi kolom
+              <div data-testid="admin-import-product-columns" className="grid gap-1 text-fs-12 text-kn-text-2">
+                <p><b>Produk baru</b>: biarkan kolom <b>sku</b> kosong: kode produk dibuat otomatis (mis. <span className="font-mono">KF-WV26000001-L-ABC-001-A</span>). Isi kolom
                   {" "}<b>pt</b> = kode produk PT (mis. KF), <b>category</b> = nama kategori di Master Kategori, <b>asal</b> = lokal atau impor (boleh L / I),
                   {" "}<b>pemasok</b> = kode singkat pemasok (mis. ABC) atau kode SUP-…, ditambah name, color, grade, price seperti biasa.</p>
-                <p><b>induk</b> (opsional) — baris dengan isi induk yang sama menjadi satu artikel: tiap warna jadi varian, grade selain A menambah varian grade.
-                  Isi kode artikel yang sudah ada (mis. <span className="font-mono">KF-WV26000001-L-ABC</span>) untuk menambah varian ke induk itu — warnanya harus sudah ada di induk.</p>
-                <p><b>Memperbarui produk</b> — isi <b>sku</b> dengan kode produk sekarang atau kode lamanya; kodenya tidak berubah. Cukup isi kolom yang mau diganti. Status dan foto dari galeri tidak bisa diganti lewat impor. SKU yang tidak dikenal ditolak (tidak membuat produk baru).</p>
+                <p><b>induk</b> (opsional): baris dengan isi induk yang sama menjadi satu artikel: tiap warna jadi varian, grade selain A menambah varian grade.
+                  Isi kode artikel yang sudah ada (mis. <span className="font-mono">KF-WV26000001-L-ABC</span>) untuk menambah varian ke induk itu; warnanya harus sudah ada di induk.</p>
+                <p><b>Memperbarui produk</b>: isi <b>sku</b> dengan kode produk sekarang atau kode lamanya; kodenya tidak berubah. Cukup isi kolom yang mau diganti. Status dan foto dari galeri tidak bisa diganti lewat impor. SKU yang tidak dikenal ditolak (tidak membuat produk baru).</p>
               </div>
             )}
             <input key={currentResource} data-testid="admin-import-file-input" className="field" type="file" accept=".csv,.xlsx" onChange={(e) => { setImportFile(e.target.files?.[0] || null); setImportPreview(null); }} />
             <div className="flex flex-wrap gap-1.5">
-              <button data-testid="admin-dry-run-button" className="secondary-button" disabled={!!importLoading || !importFile} onClick={() => jalankanImpor(true)}>{importLoading === "periksa" ? "Memeriksa…" : "Pratinjau"}</button>
-              <button data-testid="admin-import-button" className="secondary-button" disabled={!!importLoading || !importFile} onClick={() => jalankanImpor(false)}>{importLoading === "simpan" ? "Menyimpan…" : "Impor"}</button>
-              <button data-testid="admin-export-csv-button" className="secondary-button" onClick={() => onExportMaster(currentResource, "csv")}>Ekspor CSV</button>
+              <Button testId="admin-dry-run-button" disabled={!!importLoading || !importFile} onClick={() => jalankanImpor(true)}>{importLoading === "periksa" ? "Memeriksa…" : "Pratinjau"}</Button>
+              <Button testId="admin-import-button" disabled={!!importLoading || !importFile} onClick={() => jalankanImpor(false)}>{importLoading === "simpan" ? "Menyimpan…" : "Impor"}</Button>
+              <Button testId="admin-export-csv-button" onClick={() => onExportMaster(currentResource, "csv")}>Ekspor CSV</Button>
               {tab === "products" && (
-                <button data-testid="admin-export-yarn-button" className="secondary-button" title="Katalog benang + kode versi supplier — untuk dibagikan ke pabrik"
-                  onClick={() => onExportMaster("yarn", "csv")}>Ekspor Katalog Benang</button>
+                <Button testId="admin-export-yarn-button" title="Katalog benang + kode versi pemasok, untuk dibagikan ke pabrik" onClick={() => onExportMaster("yarn", "csv")}>Ekspor Katalog Benang</Button>
               )}
             </div>
             {importPreview && (
-              <div data-testid="import-preview-result" className="rounded-md border border-[#EFF0F2] bg-white p-2 text-[11.5px]">
+              <div data-testid="import-preview-result" className="border-t border-kn-divider pt-2 text-fs-13">
                 <p className="mb-1 font-bold">{importPreview.dry_run ? "Pratinjau" : "Hasil impor"} {importPreview.total} baris: <span data-testid="import-preview-ringkas">{ringkasImpor(importPreview)}</span></p>
                 <HasilImpor data={importPreview} testId="import-ubah" />
                 {(importPreview.errors || []).length > 0 && (
                   <div className="mt-1 max-h-24 overflow-auto">
                     <p className="text-red-700 font-bold inline-flex items-center gap-1"><AlertTriangle size={12} /> {importPreview.errors.length} baris ditolak:</p>
-                    {(importPreview.errors || []).map((e, i) => <p key={i} className="text-red-600 text-[10.5px]">{e}</p>)}
+                    {(importPreview.errors || []).map((e, i) => <p key={i} className="text-red-600 text-fs-12">{e}</p>)}
                   </div>
                 )}
-                {importPreview.dry_run && <button data-testid="confirm-import-button" className="mt-1 primary-button text-[11px]" disabled={!!importLoading} onClick={() => jalankanImpor(false)}>{importLoading === "simpan" ? "Menyimpan…" : "Simpan impor ini"}</button>}
+                {importPreview.dry_run && <Button jenis="utama" className="mt-1 text-fs-12" testId="confirm-import-button" disabled={!!importLoading} onClick={() => jalankanImpor(false)}>{importLoading === "simpan" ? "Menyimpan…" : "Simpan impor ini"}</Button>}
               </div>
             )}
           </div>}
@@ -367,13 +355,13 @@ export default function AdminView({
             )}
             {tab === "customers" && <ErrorNotice message={custList.error} onRetry={custList.refresh} testId="admin-customers-error" />}
             {tab === "products" && <ErrorNotice message={prodList.error} onRetry={prodList.refresh} testId="admin-products-error" />}
-            {tab === "products" && prodList.loading && !prodList.items.length && <p data-testid="admin-products-loading" className="px-3 py-6 text-center text-[12px] text-[#6B6B73]">Memuat produk…</p>}
-            {tab === "customers" && custList.loading && <p data-testid="admin-customers-loading" className="px-3 py-6 text-center text-[12px] text-[#6B6B73]">Memuat pelanggan…</p>}
+            {tab === "products" && prodList.loading && !prodList.items.length && <p data-testid="admin-products-loading" className="px-3 py-6 text-center text-fs-12 text-kn-text-2">Memuat produk…</p>}
+            {tab === "customers" && custList.loading && <p data-testid="admin-customers-loading" className="px-3 py-6 text-center text-fs-12 text-kn-text-2">Memuat pelanggan…</p>}
             {visibleRecords.length === 0 && !(daftar && (daftar.loading || daftar.error)) && (
-              <div data-testid={`admin-records-empty-${tab}`} className="px-3 py-8 text-center text-[12px] text-[#6B6B73]">Belum ada {(tabLabel[tab] || tab).toLowerCase()} {scopeSuffix(scopeEntities, scopeEntityId)}.</div>
+              <div data-testid={`admin-records-empty-${tab}`} className="px-3 py-8 text-center text-fs-12 text-kn-text-2">Belum ada {(tabLabel[tab] || tab).toLowerCase()} {scopeSuffix(scopeEntities, scopeEntityId)}.</div>
             )}
             {visibleRecords.map((row) => (
-              <div data-testid={`admin-record-${tab}-${row.id}`} key={row.id} role="button" tabIndex={0} className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] interactive-card flex flex-col gap-2 p-2.5 md:flex-row md:items-center md:justify-between" onClick={() => onShowDetail(tab === "products"
+              <div data-testid={`admin-record-${tab}-${row.id}`} key={row.id} role="button" tabIndex={0} className="rounded-md border border-kn-divider bg-kn-neutral-soft interactive-card flex flex-col gap-2 p-2.5 md:flex-row md:items-center md:justify-between" onClick={() => onShowDetail(tab === "products"
                 ? {
                     title: row.name,
                     body: `${row.sku || "SKU —"}${row.category ? ` · ${row.category}` : ""}${row.variant ? ` · ${row.variant}` : ""}${row.description ? ` — ${row.description}` : ""}`,
@@ -389,9 +377,9 @@ export default function AdminView({
                   }
                 : masterDetail(row))}>
                 <div className="min-w-0">
-                  <p data-testid={`admin-record-title-${row.id}`} className="text-[12.5px] font-semibold truncate">{row.name || row.legal_name || row.code || row.email}</p>
-                  <p data-testid={`admin-record-meta-${row.id}`} className="text-[11px] text-[#3C3C43] truncate">
-                    {row.sku || row.code || row.role || row.short_name || row.city} • <span className={isInactive(row) ? "text-[#8E8E93]" : "text-[#1A7A3A]"}>{statusLabel(row)}</span>{tab === "products" ? supplierCodesLabel(row) : ""}
+                  <p data-testid={`admin-record-title-${row.id}`} className="text-fs-13 font-semibold truncate">{row.name || row.legal_name || row.code || row.email}</p>
+                  <p data-testid={`admin-record-meta-${row.id}`} className="text-fs-12 text-kn-neutral truncate">
+                    {row.sku || row.code || row.role || row.short_name || row.city} • <span className={isInactive(row) ? "text-kn-text-2" : "text-kn-success-text"}>{statusLabel(row)}</span>{tab === "products" ? supplierCodesLabel(row) : ""}
                   </p>
                   {tab === "products" && (
                     <div data-testid={`admin-product-domain-${row.id}`} className="mt-1 flex flex-wrap items-center gap-1">
@@ -399,32 +387,27 @@ export default function AdminView({
                         canManage={row.spec_id ? can(currentUser?.permissions, "rnd", "decide") : can(currentUser?.permissions, "product", "update")}
                         onPatch={(id, patch) => onAdminPatch("products", id, patch)}
                         onDone={onReload} />
-                      <span className="status-pill pill-muted">{row.stage || "finished"}</span>
-                      <span className="status-pill pill-muted">{row.fabric_type || "fabric_type?"}</span>
+                      <StatusBadge tone="neutral" label={row.stage || "finished"} />
+                      <StatusBadge tone="neutral" label={row.fabric_type || "Jenis kain belum diisi"} />
                       {/* FASE L — lini kerja MD; warnanya dibedakan dari `fabric_type`. */}
-                      <span data-testid={`admin-product-line-${row.id}`} className="status-pill"
-                        style={row.line_code ? { background: "#EFF4FF", color: "#0058CC" } : { background: "#F5F5F7", color: "#8E8E93" }}>
-                        {row.line_code ? `Lini ${row.line_code}` : "Lini belum diisi"}
-                      </span>
-                      <span className="status-pill pill-success">Grade {row.grade || "—"}</span>
-                      {Number(row.gramasi) > 0 && <span className="status-pill pill-muted tabular-nums">{row.gramasi} gsm</span>}
+                      <StatusBadge testId={`admin-product-line-${row.id}`} tone={row.line_code ? "info" : "neutral"} icon="tag"
+                        label={row.line_code ? `Lini ${row.line_code}` : "Lini belum diisi"} />
+                      <StatusBadge tone="neutral" label={`Grade ${row.grade || "—"}`} />
+                      {Number(row.gramasi) > 0 && <StatusBadge tone="neutral" label={`${row.gramasi} gsm`} />}
                       {row.needs_review && (
-                        <span data-testid={`admin-product-needs-review-${row.id}`} className="status-pill pill-warning">
-                          <AlertTriangle size={10} /> {Number(row.price) === 0 ? "Harga belum ada" : "Perlu dilengkapi"}
-                        </span>
+                        <StatusBadge tone="warning" testId={`admin-product-needs-review-${row.id}`} label={Number(row.price) === 0 ? "Harga belum ada" : "Perlu dilengkapi"} />
                       )}
                       {row.exclusivity === "sales_tertentu" && (
-                        <span data-testid={`admin-product-exclusive-${row.id}`} className="status-pill" style={{ background: "#EDE6FB", color: "#6D4AC0" }}>
-                          Eksklusif · {(row.owner_sales_ids || []).length} sales
-                        </span>
+                        <StatusBadge testId={`admin-product-exclusive-${row.id}`} tone="special" icon="tag"
+                          label={`Eksklusif, ${(row.owner_sales_ids || []).length} sales`} />
                       )}
                     </div>
                   )}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  {tab === "products" && <button data-testid={`admin-edit-products-${row.id}-button`} className="secondary-button" onClick={(e) => { e.stopPropagation(); loadProductForEdit(row); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Ubah</button>}
-                  {tab !== "products" && isInactive(row) && <button data-testid={`admin-update-${tab}-${row.id}-button`} className="secondary-button" onClick={(e) => { e.stopPropagation(); onAdminPatch(tab, row.id, { status: "active" }); }}>Aktifkan</button>}
-                  {!isInactive(row) && <button data-testid={`admin-delete-${tab}-${row.id}-button`} className="secondary-button !border-[#F1CFCB] !text-[#C0392B] hover:!border-[#E3A9A3] hover:!bg-[#FDF3F2]" onClick={(e) => { e.stopPropagation(); onAdminDelete(tab, row.id); }}>Nonaktifkan</button>}
+                  {tab === "products" && <Button testId={`admin-edit-products-${row.id}-button`} onClick={(e) => { e.stopPropagation(); loadProductForEdit(row); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Ubah</Button>}
+                  {tab !== "products" && isInactive(row) && <Button testId={`admin-update-${tab}-${row.id}-button`} onClick={(e) => { e.stopPropagation(); onAdminPatch(tab, row.id, { status: "active" }); }}>Aktifkan</Button>}
+                  {!isInactive(row) && <Button className="!border-kn-divider !text-kn-danger-text hover:!border-kn-divider hover:!bg-kn-danger-soft" testId={`admin-delete-${tab}-${row.id}-button`} onClick={(e) => { e.stopPropagation(); onAdminDelete(tab, row.id); }}>Nonaktifkan</Button>}
                 </div>
               </div>
             ))}
@@ -442,7 +425,7 @@ export default function AdminView({
             )}
           </div>
           </div>
-        </div>
+        </Bagian>
       </section>
       )}
     </div>

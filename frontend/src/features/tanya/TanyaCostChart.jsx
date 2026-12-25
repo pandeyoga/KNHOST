@@ -11,7 +11,7 @@ export function TanyaCostChart({ title, daily, series, metric, testId }) {
   }));
   const empty = !series.length || rows.every((r) => series.every((s) => !r[s.key]));
   return (
-    <section className="tanya-cost-card section-card" data-testid={testId}>
+    <section className="tanya-cost-card" data-testid={testId}>
       <div className="tanya-block-title">{title}</div>
       {empty ? (
         <div className="tanya-empty" data-testid={`${testId}-empty`}>Belum ada pemakaian AI di rentang ini.</div>
