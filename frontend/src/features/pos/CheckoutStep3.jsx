@@ -35,7 +35,7 @@ export default function CheckoutStep3({
     <div data-testid="checkout-step-3" className="space-y-3">
       {/* G4-A — pesanan dibagi ke beberapa kiriman: alamat, tanggal, dan kurir diisi per kiriman. */}
       {kirim?.kiriman && (
-        <div data-testid="checkout-pecah" className="grid gap-2.5">
+        <div data-testid="checkout-pecah" className="grid grid-cols-1 gap-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-fs-14 font-semibold text-kn-text">{kirim.kiriman.length} kiriman</h3>
             <Button kecil testId="checkout-gabung" onClick={kirim.gabung}>Jadikan satu kiriman</Button>
@@ -51,12 +51,12 @@ export default function CheckoutStep3({
         <div className="mt-2 grid grid-cols-2 gap-2">
           <button type="button" data-testid="fulfillment-kirim"
             onClick={() => { setFulfillmentMethod("kirim"); setPickupDate(""); }}
-            className={`flex items-center justify-center gap-1.5 rounded-md border px-2 py-2 text-[12px] font-semibold ${fulfillmentMethod === "kirim" ? "border-[#0058CC] bg-[#EFF4FF] text-[#0058CC]" : "border-[#EFF0F2] bg-white text-[#6B6B73]"}`}>
+            className={`flex min-h-11 items-center justify-center gap-1.5 rounded-md border px-2 py-2 text-[12px] font-semibold sm:min-h-0 ${fulfillmentMethod === "kirim" ? "border-[#0058CC] bg-[#EFF4FF] text-[#0058CC]" : "border-[#EFF0F2] bg-white text-[#6B6B73]"}`}>
             <Truck size={14} /> Kirim
           </button>
           <button type="button" data-testid="fulfillment-ambil"
             onClick={() => setFulfillmentMethod("ambil")}
-            className={`flex items-center justify-center gap-1.5 rounded-md border px-2 py-2 text-[12px] font-semibold ${fulfillmentMethod === "ambil" ? "border-[#0058CC] bg-[#EFF4FF] text-[#0058CC]" : "border-[#EFF0F2] bg-white text-[#6B6B73]"}`}>
+            className={`flex min-h-11 items-center justify-center gap-1.5 rounded-md border px-2 py-2 text-[12px] font-semibold sm:min-h-0 ${fulfillmentMethod === "ambil" ? "border-[#0058CC] bg-[#EFF4FF] text-[#0058CC]" : "border-[#EFF0F2] bg-white text-[#6B6B73]"}`}>
             <PackageCheck size={14} /> Ambil di Gudang
           </button>
         </div>

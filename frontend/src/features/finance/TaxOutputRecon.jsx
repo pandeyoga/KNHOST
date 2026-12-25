@@ -47,10 +47,11 @@ const KOLOM_CSV = [
   { key: "amount", header: "Selisih", type: "num" },
 ];
 const JENIS = { pesanan: "Pesanan", surat_jalan: "Surat jalan", retur: "Nota kredit", antar_pt: "Antar-PT",
-  retur_antar_pt: "Retur antar-PT" };
+  retur_antar_pt: "Retur antar-PT", ongkir: "Ongkos kirim" };
 
 function sumberTeks(r) {
   if (r.jenis === "retur") return `${r.credit_note_number || "Nota kredit"}${r.order_number ? ` · ${r.order_number}` : ""}`;
+  if (r.jenis === "ongkir") return ["Ongkos kirim", r.credit_note_number, r.order_number].filter(Boolean).join(" · ");
   if (r.jenis === "surat_jalan") return `${r.order_number || "Pesanan"} · ${r.shipment_no || ""}`;
   if (r.jenis === "pesanan") return r.order_number || "Pesanan";
   return r.label || JENIS[r.jenis] || "—";

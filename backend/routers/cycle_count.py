@@ -601,7 +601,8 @@ async def isi_roll_temuan(session_id: str, scan_id: str, payload: RollTemuanPayl
         raise HTTPException(status_code=409, detail="Rollnya sudah dibuat dari kode ini, jadi isiannya tidak diubah lagi.")
     isi: Dict[str, Any] = {"by": actor["name"], "by_id": actor.get("id", ""), "at": now_iso()}
     if payload.bukan_roll:
-        isi.update({"bukan_roll": True, "alasan": require_reason(payload.alasan, label="Alasan")})
+        panjang = opt.diukur(scan, None if payload.qty in (None, "") else scs.valid_qty(payload.qty))   # panjang yang sempat dihitung ikut tercatat, supaya penyetuju melihatnya
+        isi.update({"bukan_roll": True, "alasan": opt.periksa_alasan_tutup(payload.alasan, panjang), **({"diukur": panjang} if panjang else {})})
     else:
         isi.update(await _isian_temuan(session, scan, payload, ctx))
     res = await db.cycle_count_sessions.update_one(

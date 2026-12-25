@@ -174,6 +174,9 @@ KEJADIAN: Dict[str, str] = {
     "sj_terbit": "Surat jalan terbit", "sj_batal": "Surat jalan dibatalkan",
     "ongkir_dicatat": "Ongkos kirim dicatat", "ongkir_batal": "Catatan ongkos kirim dibatalkan",
     "ongkir_ditagih": "Ongkos kirim ditagihkan", "ongkir_tagih_batal": "Tagihan ongkos kirim dibatalkan",
+    # langkah di luar status yang disimpan di `status_history` dokumennya (`doc_events._riwayat_dokumen`)
+    "verified_by_sales_admin": "Diverifikasi admin sales", "batas_diperpanjang": "Batas diperpanjang",
+    "fulfillment_decision": "Cara pemenuhan ditetapkan", "override_qty": "Jumlah disesuaikan", "catatan": "Catatan",
 }
 
 
@@ -190,6 +193,11 @@ def jenis_dari(koleksi: str, doc: Optional[Dict[str, Any]] = None) -> str:
 def _rapikan(kode: str) -> str:
     t = str(kode or "").replace("_", " ").strip()
     return t[:1].upper() + t[1:]
+
+
+def label_kejadian(kode: str) -> str:
+    """Nama kejadian untuk layar; yang belum terdaftar dirapikan, tidak pernah mentah."""
+    return KEJADIAN.get(kode) or _rapikan(kode)
 
 
 def label_khusus(jenis: str, status: Any, doc: Optional[Dict[str, Any]]) -> str:

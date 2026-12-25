@@ -7,6 +7,8 @@ import PerjalananForm from "../rencana/PerjalananForm";
 import PerjalananRinci from "../rencana/PerjalananRinci";
 import OngkirForm, { bagiOngkir } from "../rencana/OngkirForm";
 import OngkirRinci from "../rencana/OngkirRinci";
+import SerahAmbil from "../rencana/SerahAmbil";
+import { setAccessContext } from "../../../config/roles";
 
 jest.mock("../../../services/apiClient", () => ({ __esModule: true, API: "/api", default: { get: jest.fn(), post: jest.fn(), put: jest.fn() }, rememberDocEntities: () => {}, docEntityOf: () => "" }));
 jest.mock("../../../components/KNSelect", () => (props) => (
@@ -22,7 +24,7 @@ jest.mock("../../../components/CashAccountField", () => ({ __esModule: true, cas
 jest.mock("../../../services/confirmService", () => ({ __esModule: true, askReason: jest.fn(), askConfirm: jest.fn() }));
 jest.mock("../DeliveryPhoto", () => () => null);
 const axios = require("../../../services/apiClient").default;
-const { askReason } = require("../../../services/confirmService");
+const { askReason, askConfirm } = require("../../../services/confirmService");
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
 const q = (id) => document.querySelector(`[data-testid="${id}"]`);
@@ -109,7 +111,7 @@ test("perjalanan hanya menjemput retur: tanpa kiriman, armada sendiri, retur yan
 
 const PERJALANAN = { id: "pjl1", number: "JLN-1", status: "disusun", mode: "own_fleet", tanggal: "2030-01-02", armada: "D 1 AB", vehicle_plate: "D 1 AB", driver_name: "Pak Asep", driver_user_id: "u1", entity_ids: ["ent_ksc", "ent_kanda"],
   photos: [], pengiriman: [], siap_berangkat: true, versi: 2, muatan: [{ id: "m1", urut: 1, ada: true, order_id: "so1", order_number: "SO-1", customer_name: "Toko Maju", keadaan: "sj", entity_id: "ent_ksc", barang: [],
-    surat_jalan: [{ id: "sh1", shipment_no: "SJ-1", qty_text: "60 yard", qty_rolls: 2, barang: [{ product_name: "Kain A", qty: 60, unit: "yard" }] }] }] };
+    surat_jalan: [{ id: "sh1", shipment_no: "SJ-1", qty_text: "60 yard", qty_rolls: 2, bisa_dibatalkan: true, barang: [{ product_name: "Kain A", qty: 60, unit: "yard" }] }] }] };
 const LOGISTIK = { id: "u9", permissions: { logistics: ["view", "manage", "update"], wms: ["update"], expense_bill: ["create"], petty_expense: ["create"], finance_amendment: ["review_credit_note"] } };
 
 test("perjalanan: surat jalan per armada, surat rekap, dan batal surat jalan beralasan", async () => {
@@ -155,4 +157,95 @@ test("ongkir: penagihan ke pelanggan hanya bila PT menyalakannya, dan menyebut m
   expect(q("ongkir-tagih-cara").textContent).toMatch(/Pesanan ini sudah dibayar, jadi ongkirnya menjadi nota tersendiri/);
   await klik("ongkir-tagih-submit");
   expect(axios.post).toHaveBeenLastCalledWith("/api/logistics/ongkir/okr1/tagih", { baris_id: "b1", amount: 120000 });
+});
+
+// Putaran 2 — truk tidak terkunci, gagal kirim bisa ganti truk, kurang muat disebut, tab lama dilebur ke papan.
+const DAFTAR = { orders: [{ order_id: "so1" }, { order_id: "so2" }], lain: 0, warehouses: [{ warehouse_id: "w1", warehouse_name: "Gudang Satu", roll_count: 2, picked_count: 1,
+  rolls: [{ roll_id: "r1", roll_no: "R-1", bin: "A-01", product_name: "Kain A", order_number: "SO-1", customer_name: "Toko Maju", length: 25, unit: "yard", picked: true },
+    { roll_id: "r2", roll_no: "R-2", bin: "A-02", product_name: "Kain A", order_number: "SO-2", customer_name: "Toko Dua", length: 30, unit: "yard", potong: true, picked: false }], tanpa_roll: [] }] };
+const CEK = { ready: false, rows: [{ order_id: "so1", order_number: "SO-1", customer_name: "Toko Maju", rencana_id: "rk1", warehouse_id: "w1", warehouse_name: "Gudang Satu", ready: true, reason: "", butuh: 25, diambil: 25, unit: "yard" },
+  { order_id: "so2", order_number: "SO-2", customer_name: "Toko Dua", rencana_id: "rk2", warehouse_id: "w1", warehouse_name: "Gudang Satu", ready: false, reason: "Barangnya belum selesai diambil.", butuh: 30, diambil: 0, unit: "yard" }] };
+
+test("papan: daftar ambil gabungan beberapa pesanan dan sebab yang belum siap; ambil sendiri ikut daftar ambil, tidak ikut truk", async () => {
+  const ambil = { ...BARIS, id: "so2:rk2", order_id: "so2", rencana_id: "rk2", order_number: "SO-2", customer_name: "Toko Dua", cara: "ambil", keadaan: "disiapkan", bisa_dimuat: false };
+  const siap = { ...ambil, id: "so3:rk3", order_id: "so3", rencana_id: "rk3", order_number: "SO-3", keadaan: "siap" };
+  jawab["/logistics/rencana"] = { items: [{ ...BARIS, sample: true, sisa: true }, ambil, siap], total: 3, page: 1, page_size: 25, pilihan: {}, terlambat: 0 };
+  axios.post.mockImplementation((url) => Promise.resolve({ data: String(url).endsWith("/check") ? CEK : DAFTAR }));
+  await pasang(<RencanaKirimPanel canManage canUpdate />);
+  expect(document.body.textContent).toMatch(/Sample/); expect(document.body.textContent).toMatch(/Sisa yang belum berangkat/);
+  expect(q("rencana-serah-so3:rk3")).not.toBeNull(); expect(q("rencana-serah-so2:rk2")).toBeNull();
+  await klik("rencana-pilih-so2:rk2");
+  expect(q("rencana-susun").disabled).toBe(true); expect(q("rencana-daftar-ambil").textContent).toMatch(/Daftar ambil \(1\)/);
+  await klik("rencana-pilih-so1:rk1");
+  expect(q("rencana-susun").textContent).toMatch(/Susun perjalanan \(1\)/);
+  await klik("rencana-daftar-ambil"); await wait(20);
+  expect(axios.post).toHaveBeenCalledWith("/api/logistics/trip/picking-list", { kiriman: [{ order_id: "so2", rencana_id: "rk2" }, { order_id: "so1", rencana_id: "rk1" }] });
+  expect(q("daftar-ambil-gudang-w1").textContent).toMatch(/1 dari 2 roll sudah diambil/);
+  expect(q("daftar-ambil-roll-w1").textContent).toMatch(/A-02/); expect(q("daftar-ambil-roll-w1").textContent).toMatch(/\(potong\)/);
+  expect(q("daftar-ambil-siap-so2-w1").textContent).toMatch(/Belum siap.*Barangnya belum selesai diambil/);
+});
+
+test("kurang muat: disebut barang dan rollnya, berangkat sesudah dikonfirmasi, batal = tidak berangkat", async () => {
+  const kurang = [{ order_id: "so1", product_id: "p1", customer_name: "Toko Maju", product_name: "Kain A", qty: 50, unit: "kg", rolls: [{ roll_no: "R-9", diambil: false }] }];
+  jawab["/logistics/perjalanan/pjl1"] = { ...PERJALANAN, photos: ["f1"], muatan: [{ ...PERJALANAN.muatan[0], kurang }] };
+  axios.post.mockImplementation((url, isi) => (isi?.setuju_kurang ? Promise.resolve({ data: {} })
+    : Promise.reject({ response: { status: 409, data: { detail: { code: "KURANG_MUAT", message: "Muatan kurang", kurang } } } })));
+  askConfirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  await pasang(<PerjalananRinci id="pjl1" currentUser={LOGISTIK} canManage canUpdate onClose={() => {}} />);
+  expect(q("rinci-kurang-1").textContent).toMatch(/Belum dimuat.*Kain A 50 kg.*roll R-9 \(belum diambil\)/);
+  await klik("perjalanan-berangkat"); await wait(20);
+  expect(askConfirm).toHaveBeenCalledWith(expect.objectContaining({ confirmLabel: "Tetap berangkat" }));
+  expect(axios.post).toHaveBeenCalledTimes(1); expect(q("perjalanan-rinci-galat")).toBeNull();
+  await klik("perjalanan-berangkat"); await wait(20);
+  expect(axios.post).toHaveBeenLastCalledWith("/api/logistics/perjalanan/pjl1/berangkat", { setuju_kurang: true });
+});
+
+test("kiriman tanpa barang dikeluarkan dari truk; sebabnya terlihat sebelum menerbitkan", async () => {
+  const kosong = { id: "m2", urut: 2, ada: true, order_id: "so2", rencana_id: "rk2", versi: 4, order_number: "SO-2", customer_name: "Toko Dua", keadaan: "disiapkan", entity_id: "ent_ksc", barang: [], baris: [{ line_id: "p1", qty: 30 }], surat_jalan: [] };
+  const satu = { ...PERJALANAN.muatan[0], rencana_id: "rk1", versi: 3, baris: [{ line_id: "p1", qty: 60 }] };
+  jawab["/logistics/perjalanan/pjl1"] = { ...PERJALANAN, siap_berangkat: false, vehicle_id: "v1", muatan: [satu, kosong] };
+  axios.post.mockResolvedValue({ data: { ready: false, rows: [CEK.rows[1]] } }); axios.put.mockResolvedValue({ data: {} }); askConfirm.mockResolvedValue(true);
+  await pasang(<PerjalananRinci id="pjl1" currentUser={LOGISTIK} canManage canUpdate onClose={() => {}} />); await wait(20);
+  expect(q("perjalanan-siap").textContent).toMatch(/Barangnya belum selesai diambil/); expect(q("perjalanan-terbit").disabled).toBe(true);
+  expect(q("rinci-keluarkan-1")).toBeNull();                      // yang sudah bersurat jalan tidak dikeluarkan begitu saja
+  await klik("rinci-keluarkan-2"); await wait(20);
+  expect(axios.put).toHaveBeenCalledWith("/api/logistics/perjalanan/pjl1", expect.objectContaining({ versi: 2, vehicle_id: "v1", driver_user_id: "u1",
+    muatan: [{ id: "m1", order_id: "so1", rencana_id: "rk1", versi: 3, baris: [{ line_id: "p1", qty: 60 }] }] }));
+});
+
+test("gagal kirim: dibawa truk lain dengan surat jalan yang sama, atau surat jalannya dibatalkan", async () => {
+  jawab["/logistics/kendaraan"] = [{ id: "v2", plate: "D 2 CD", status: "available" }]; jawab["/logistics/drivers"] = [{ id: "u2", name: "Pak Budi" }];
+  jawab["/logistics/perjalanan/pjl1"] = { ...PERJALANAN, status: "selesai", siap_berangkat: false, muatan: [{ ...PERJALANAN.muatan[0], rencana_id: "rk1", versi: 5, keadaan: "gagal", hasil: { keadaan: "gagal", alasan: "Toko tutup", lanjutan: "" },
+    barang: [{ line_id: "p1", product_name: "Kain A", qty: 60, unit: "yard" }], surat_jalan: [{ ...PERJALANAN.muatan[0].surat_jalan[0], bisa_dibatalkan: true }] }] };
+  axios.post.mockResolvedValue({ data: { number: "JLN-2" } }); askReason.mockResolvedValue("Kembali ke gudang");
+  await pasang(<PerjalananRinci id="pjl1" currentUser={LOGISTIK} canManage canUpdate onClose={() => {}} />);
+  expect(q("rinci-gagal-1").textContent).toMatch(/Toko tutup/); expect(q("rinci-sj-batal-sh1")).not.toBeNull();
+  await klik("rinci-ulang-tombol-1"); await wait(20);
+  expect(q("perjalanan-form")).not.toBeNull(); expect(q("perjalanan-muatan-1-sebagian")).toBeNull();
+  await ubah("perjalanan-tanggal", "2030-01-03"); await ubah("perjalanan-kendaraan", "v2"); await ubah("perjalanan-sopir", "u2");
+  await klik("perjalanan-form-submit"); await wait(20);
+  expect(axios.post).toHaveBeenCalledWith("/api/logistics/perjalanan", expect.objectContaining({ vehicle_id: "v2", alasan: "Kirim ulang: Toko tutup", muatan: [{ id: "", order_id: "so1", rencana_id: "rk1", versi: 5, baris: [] }] }));
+});
+
+test("ambil sendiri dari papan: surat jalan terbit, pengambilan disiapkan, lalu kode dicocokkan", async () => {
+  const siap = { ...RINCI, cara: "ambil", keadaan: "siap", bisa_dimuat: false, surat_jalan: [], pengiriman: [] };
+  const terbit = { ...siap, keadaan: "sj", surat_jalan: [{ id: "sh1", shipment_no: "SJ-1", shipment_ids: ["sh1"], logistics_id: "" }] };
+  jawab["/logistics/rencana/so1/rk1"] = siap;
+  jawab["/logistics/deliveries/lg1"] = { id: "lg1", mode: "self_pickup", status: "prepared", customer_name: "Toko Maju", order_number: "SO-1", pickup_code: "AB12CD" };
+  axios.post.mockImplementation((url) => {
+    if (url.endsWith("/check")) return Promise.resolve({ data: { rows: jawab["/logistics/rencana/so1/rk1"] === siap ? [CEK.rows[0]] : [] } });
+    if (url.endsWith("/terbit")) jawab["/logistics/rencana/so1/rk1"] = terbit;
+    if (url.endsWith("/deliveries")) jawab["/logistics/rencana/so1/rk1"] = { ...terbit, surat_jalan: [{ ...terbit.surat_jalan[0], logistics_id: "lg1" }] };
+    return Promise.resolve({ data: {} });
+  });
+  askConfirm.mockResolvedValue(true);
+  setAccessContext({ role: "gudang_uji", permissions: { wms: ["update"], logistics: ["view", "manage", "update"] } });
+  await pasang(<SerahAmbil baris={{ ...BARIS, cara: "ambil", keadaan: "siap" }} canManage canUpdate onClose={() => {}} />); await wait(20);
+  await klik("serah-ambil-siapkan"); await wait(40);
+  expect(axios.post).toHaveBeenCalledWith("/api/logistics/surat-jalan/so1/terbit", { warehouse_id: "w1", rencana_id: "rk1" });
+  expect(axios.post).toHaveBeenCalledWith("/api/logistics/deliveries", { mode: "self_pickup", shipment_ids: ["sh1"] });
+  expect(q("serah-ambil-siapkan")).toBeNull(); expect(q("pickup-code").textContent).toBe("AB12CD");
+  await ubah("pickup-input-code", "AB12CD"); await ubah("pickup-input-name", "Ibu Sari"); await klik("pickup-submit"); await wait(20);
+  expect(axios.post).toHaveBeenCalledWith("/api/logistics/deliveries/lg1/pickup-handover", { pickup_code: "AB12CD", picker_name: "Ibu Sari", picker_id_no: "", note: "" });
+  setAccessContext(null);
 });

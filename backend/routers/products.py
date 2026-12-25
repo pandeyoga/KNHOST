@@ -14,6 +14,7 @@ from services import rnd_gate
 from services import product_exclusivity as pexcl
 from services import line_scope
 from services import supplier_item_service as _sis   # MD-08 — kode ganda KN ↔ supplier
+from services.uom_service import lebar_isian
 from entity_scope import entity_ctx, apply_entity_scope
 
 router = APIRouter(prefix="/api")
@@ -286,9 +287,9 @@ async def update_product(product_id: str, payload: GenericPatch, request: Reques
                       "reorder_point", "reorder_qty"):
         if num_field in data:
             try:
-                data[num_field] = parse_decimal(data[num_field])
+                data[num_field] = lebar_isian(data[num_field]) if num_field == "lebar" else parse_decimal(data[num_field])
             except ValueError as exc:
-                raise HTTPException(status_code=400, detail=f"{num_field}: {exc}")
+                raise HTTPException(status_code=400, detail=str(exc) if num_field == "lebar" else f"{num_field}: {exc}")
     if "reorder_point" in data or "reorder_qty" in data:   # G1-I (X1-12) — titik sendiri, tidak lagi ikut bawaan PT
         data["titik_pesan_sendiri"] = True
     check = _apply_domain(data, existing)
