@@ -424,7 +424,13 @@ async def _hutang_cocok(k: Konteks) -> Dict[str, Any]:
     teks = " — ".join(f"{vk.LABEL_LEDGER[j]}: buku {rupiah(r['gl_balance'])} · seharusnya {rupiah(r['expected_gl'])} "
                       f"(sisa tagihan {rupiah(r['bills_outstanding'])}) · selisih {rupiah(r['unexplained'])}"
                       for j, r in rincian.items())
-    return {**_hasil("warning" if beda else "ok", len(beda), f"{teks} (keadaan hari ini)."), "rincian": rincian}
+    # P1-A (RP1) — ongkos perbaikan di mitra dari sebelum tagihannya lahir otomatis: sebab selisih yang jalan keluarnya pasti.
+    from services.repair_tagihan_service import ringkas_perlu_tagihan
+    n, nilai_rpr = await ringkas_perlu_tagihan(k.entity_id)
+    teks_rpr = (f" {n} perbaikan di mitra belum punya tagihan ({rupiah(nilai_rpr)}): buat tagihannya di Gudang › Perbaikan, saringan Perlu "
+                "tagihan." if n else "")
+    return {**_hasil("warning" if beda or n else "ok", len(beda), f"{teks} (keadaan hari ini).{teks_rpr}"),
+            "rincian": {**rincian, "perbaikan_perlu_tagihan": {"jumlah": n, "nilai": nilai_rpr}}}
 
 
 # Tinjauan akhir G6 (kursi pihak I-3; rancangan kartu pihak §6, E8) — cek harian buku pembantu G6-D: saldo akun pihak

@@ -710,6 +710,7 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/finance/subledger-check(/|$)", "cek_buku_pembantu"),   # G6-D T7 (E8) — cek harian buku pembantu
     # G6-B (MK-2) — faktur jasa makloon: cocokkan, ajukan selisih, setujui/tolak selisih.
     (r"^/api/makloon-orders/[^/]+/steps/\d+/service-invoice(/(approve|reject))?$", "faktur_jasa_makloon"),
+    (r"^/api/repair-orders/[^/]+/service-invoice(/(approve|reject))?$", "faktur_jasa_makloon"),   # P1-A
     # Pusat Dokumen: daftar per jenis cetak — kelompok = `CETAK[jenis]` (G1 parkir: total tagihan di daftar).
     (r"^/api/pdf/documents/(?P<doc>[a-z_]+)$", "cetak_daftar"),
     # Pusat Persetujuan (agregator 07 §3.2-1): antrean SO menunggu ACC, papan per jenis, ringkasan lintas jenis.

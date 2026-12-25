@@ -124,6 +124,7 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "sales_return_roll_reverse": "services.return_service:lanjutkan_balik",
     "store_credit_return_reverse": "services.store_credit_service:lepas_terbitan",
     "repair_receive": "services.repair_order_service:lanjutkan",   # G7-T3 bagian kedua
+    "repair_bill_create": "services.repair_tagihan_service:lanjutkan",   # P1-A
     "special_order_create_sku": "services.special_order_service:lanjutkan_sku",
     "special_order_convert_to_so": "services.special_order_service:lanjutkan_jadi_pesanan",
     "putus_rekening": "services.bank_account_change_service:lanjutkan",

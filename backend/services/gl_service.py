@@ -2930,6 +2930,19 @@ async def post_subcon_service_invoice(*, bill_id: str, entity_id: str, net_amoun
         created_by="system", source_label=label, ref={"grir_mko_id": mko_id, "vendor_bill_id": bill_id})
 
 
+async def post_repair_order_reklas(*, ro_id: str, bill_id: str, entity_id: str, amount: float, label: str = "", date: str = "") -> Optional[Dict[str, Any]]:
+    """P1-A (RP1) — ongkos perbaikan lama yang terlanjur menjadi hutang tanpa tagihan: saat tagihannya dibuat, hutangnya dipindah ke
+    Belum Ditagih (Dr 2-1100 / Cr 2-1150) sampai faktur mitranya dicocokkan. Sekali per perbaikan."""
+    amount = round(float(amount or 0), 2)
+    if amount <= EPS or await _already_posted("repair_order_reklas", ro_id):
+        return None
+    await seed_default_coa()
+    return await _insert_entry(
+        lines=_balanced_pair(ACC_HUTANG, ACC_GRIR, amount, f"Ongkos perbaikan {label} menunggu faktur mitra".strip()),
+        description=f"Tagihan ongkos perbaikan {label} dibuat, menunggu faktur mitra".strip(), date=date or now_iso(), source_type="repair_order_reklas",
+        source_id=ro_id, entity_id=entity_id, created_by="system", source_label=label, ref={"grir_mko_id": ro_id, "vendor_bill_id": bill_id})
+
+
 def baris_selisih_faktur_makloon(split: Dict[str, Any], amount: float, desc: str) -> List[Dict[str, Any]]:
     """G6-B (O9-2 b) — baris jurnal selisih faktur jasa makloon dari potret pembagian (`makloon_ap_service.bagi_nilai`).
     `amount` > 0 (faktur lebih mahal): Dr 1-1300 porsi stok + Dr 1-1350 porsi di mitra + Dr akun `makloon.selisih_harga_jasa`
@@ -6172,7 +6185,7 @@ JOURNAL_SOURCE_LABEL["return_manifest"] = "Biaya Kiriman Retur"
 JOURNAL_SOURCE_LABEL["return_manifest_reversal"] = "Pembalik Biaya Kiriman Retur"
 # G1-I — sumber jurnal yang menyentuh akun persediaan, tampil di rincian saldo awal dan penjelas selisih
 JOURNAL_SOURCE_LABEL.update({
-    "repair_order": "Perbaikan", "inventory_writeoff_reversal": "Pembalik Hapus Persediaan",
+    "repair_order": "Perbaikan", "repair_order_reklas": "Ongkos Perbaikan Menunggu Faktur", "inventory_writeoff_reversal": "Pembalik Hapus Persediaan",
     "bs_penurunan_mutu": "Penurunan Nilai BS", "bs_penghapusan": "Penghapusan BS"})
 # RQC-T8 — koreksi panjang hasil QC saat nasib barang retur qc2 diterapkan
 JOURNAL_SOURCE_LABEL["return_qc_qty_adjust"] = "Koreksi Panjang Hasil QC Retur"

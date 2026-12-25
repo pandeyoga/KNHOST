@@ -691,6 +691,11 @@ async def _retry_makloon_step(doc: Dict[str, Any], actor: Dict[str, Any]) -> Non
     await durable_makloon_step(doc, seq, raise_on_fail=True)
 
 
+async def _retry_repair_tagihan(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    from services import repair_tagihan_service
+    await repair_tagihan_service.durable(doc["id"], raise_on_fail=True)
+
+
 async def _retry_cut_waste(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
     from services import gl_service as gl
     sid = doc.get("gl_source_id") or f"cutw:{doc['id'].removeprefix('mov_cutw_')}"
@@ -1143,6 +1148,13 @@ KINDS: Dict[str, Dict[str, Any]] = {
                     "post_makloon_susut_abnormal",   # G6-B (O9-5) — susut di atas toleransi tanpa klaim ke beban
                     "post_subcon_tutup_kiriman"),   # G6-B R1 — langkah per kiriman ditutup: nilai penutup ke roll
         "retry": _retry_makloon_step},
+    # P1-A (RP1) — tagihan ongkos perbaikan di mitra: faktur dicocokkan (GR/IR → hutang, selisih), atau hutang lama yang dipindah ke
+    # Belum Ditagih saat tagihannya dibuat.
+    "repair_order_tagihan": {
+        "label": "Tagihan Perbaikan di Mitra", "collection": "repair_orders", "failed_query": {"gl_status": "failed"},
+        "entity_field": "entity_id", "number_field": "number", "amount_field": "actual_cost",
+        "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "gl_failed_at", "doc_type": "repair_order",
+        "posters": ("post_repair_order_reklas",), "retry": _retry_repair_tagihan},
     "cut_waste": {
         "label": "Susut Potong", "collection": "inventory_movements",
         "failed_query": {"movement_type": "cut_waste", "gl_status": "failed"}, "entity_field": "owner_entity_id",

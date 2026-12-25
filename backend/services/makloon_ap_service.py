@@ -12,6 +12,8 @@ Mode dipotret di tagihan (`ap_mode`) saat lahir, sehingga jurnal ulang tidak ber
 import logging
 from typing import Any, Dict, List, Optional
 
+from pymongo.errors import DuplicateKeyError
+
 from core_utils import from_cents, new_id, now_iso, to_cents
 from db import db
 
@@ -101,7 +103,11 @@ async def bagi_nilai(lots: List[Dict[str, Any]], amount: float, *, naik: bool) -
         ids = [i for i in ids if i not in lewati]
     else:
         lewati = set()
-    total_len = sum(float(r.get("length_initial") or r.get("length") or 0) for r in originals)
+    # P1-A — hasil perbaikan: panjang yang menanggung ongkosnya = hasil perbaikannya, bukan panjang awal rollnya (`dasar`), dan
+    # potongan yang lepas sebelum hasil itu diterima (`sejak`) bukan hasil jasa ini.
+    dasar = {x["roll_id"]: float(x["dasar"]) for x in lots or [] if x.get("dasar")}
+    sejak = {x["roll_id"]: x["sejak"] for x in lots or [] if x.get("sejak")}
+    total_len = sum(dasar.get(r["id"]) or float(r.get("length_initial") or r.get("length") or 0) for r in originals)
     amount_c = to_cents(abs(float(amount or 0)))
     if total_len <= 0 or amount_c <= 0:
         return {"rate": 0.0, "inventory_amount": 0.0, "wip_amount": 0.0, "out_amount": from_cents(amount_c),
@@ -112,6 +118,9 @@ async def bagi_nilai(lots: List[Dict[str, Any]], amount: float, *, naik: bool) -
         {"_id": 0}).to_list(5000)
     if lewati:   # BSK
         family = [r for r in family if not _bs_makloon(r)]
+    if sejak:
+        family = [r for r in family if r["id"] in sejak or str(r.get("created_at") or "") >= max(
+            sejak.get(r.get("parent_roll_id")) or "", sejak.get(r.get("root_roll_id")) or "")]
     sen = {"persediaan": 0, "wip": 0}
     hidup_persis = 0.0   # Σ sisa × tarif roll hidup TANPA pembulatan — pemisah bagian keluar nyata dari sisa sen
     per_roll: List[Dict[str, Any]] = []
@@ -255,6 +264,10 @@ async def alasan_tolak_batal(bill: Dict[str, Any]) -> str:
     seq = bill.get("step_seq")
     letak = f"SPK {spk or mko_id or '-'}" + (f" langkah {seq}" if seq not in (None, "") else "")
     nomor = bill.get("bill_number") or bill.get("id") or ""
+    if bill.get("repair_order_id"):   # P1-A — ongkos perbaikan di mitra
+        return (f"Tagihan {nomor} adalah ongkos perbaikan {bill.get('repair_number') or ''} yang sudah masuk nilai roll hasilnya, jadi "
+                "tidak bisa dibatalkan dari sini." + (" Bila nilainya berbeda dari faktur mitra, buka Perbaikan itu lalu cocokkan "
+                                                       "fakturnya; selisihnya ikut disesuaikan." if bill.get("status") == "awaiting_invoice" else ""))
     if bill.get("status") == "awaiting_invoice":
         return (f"Tagihan jasa makloon {nomor} sedang menunggu faktur mitra: nilai jasanya sudah masuk nilai kain hasil "
                 f"{letak} (GR/IR per SPK), jadi tidak bisa dibatalkan dari Hutang › Tagihan. Bila faktur mitra datang "
@@ -287,7 +300,7 @@ async def _tagihan_langkah(order: Dict[str, Any], step: Dict[str, Any], seq: int
     from fastapi import HTTPException
     bid = bill_id or step.get("service_bill_id") or "-"
     bill = await db.vendor_bills.find_one({"id": bid}, {"_id": 0})
-    if bill and (bill.get("makloon_order_id") != order["id"] or int(bill.get("step_seq") or 0) != int(seq)):
+    if bill and ((bill.get("makloon_order_id") or bill.get("repair_order_id")) != order["id"] or int(bill.get("step_seq") or 0) != int(seq)):
         bill = None
     if not bill or bill.get("ap_mode") != MODE_FAKTUR:
         raise HTTPException(status_code=409, detail=f"Langkah {seq} tidak punya tagihan jasa yang menunggu faktur.")
@@ -340,12 +353,36 @@ AKSI_KONTROL = "tagihan_pemasok"
 async def _order_langkah(mko_id: str, seq: int) -> tuple:
     from fastapi import HTTPException
     order = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0})
-    if not order:
+    if not order:   # P1-A — perbaikan di mitra dibaca sebagai order satu langkah
+        from services import repair_tagihan_service as _rt
+        ro = await db.repair_orders.find_one({"id": mko_id}, {"_id": 0})
+        if ro and int(seq) == _rt.SEQ:
+            return _rt.sebagai_langkah(ro)
         raise HTTPException(status_code=404, detail="Order makloon tidak ditemukan")
     step = next((s for s in order.get("steps") or [] if int(s.get("seq") or 0) == int(seq)), None)
     if not step:
         raise HTTPException(status_code=404, detail=f"Langkah {seq} tidak ditemukan")
     return order, step
+
+
+def _sebut(bill: Dict[str, Any], seq: int) -> str:
+    """Awalan catatan: langkah SPK disebut, perbaikan tidak punya langkah."""
+    return "" if bill.get("repair_order_id") else f"Langkah {seq}: "
+
+
+async def _catat_order(order: Dict[str, Any], step: Dict[str, Any], seq: int, bill: Dict[str, Any], *, event: str, note: str, status: str,
+                       oleh: str = "", isi: Optional[Dict[str, Any]] = None) -> None:
+    """Riwayat dan status faktur di dokumen yang jasanya ditagih: langkah SPK, atau perbaikan di mitra (P1-A)."""
+    kolom = {"service_invoice_status": status, **(isi or {})}
+    if bill.get("repair_order_id"):
+        from services import repair_tagihan_service as _rt
+        return await _rt.catat(order["id"], note, kolom, oleh)
+    now = now_iso()
+    # `$set` lebih dulu: database tiruan (mongomock) salah menerapkan operator posisi bila `$push` mendahuluinya.
+    upd: Dict[str, Any] = {"$set": {"updated_at": now}, "$push": {"timeline": {"at": now, "event": event, "note": note}}}
+    if bill["id"] == step.get("service_bill_id"):
+        upd["$set"].update({f"steps.$.{k}": v for k, v in kolom.items()})
+    await db.makloon_orders.update_one({"id": order["id"], "steps.seq": int(seq)}, upd)
 
 
 def _menunggu(bill: Dict[str, Any]) -> bool:
@@ -385,6 +422,7 @@ async def match_invoice(mko_id: str, seq: int, data: Dict[str, Any], *, actor_na
         raise HTTPException(status_code=400, detail="PPN tidak boleh negatif.")
     expected = round(float(bill.get("net_amount") or 0), 2)
     entity_id = bill.get("entity_id") or order.get("entity_id") or ""
+    await _tolak_faktur_kembar(bill, inv_no)
     tanggal = str(data.get("invoice_date") or "")
     await periksa_periode_dokumen_409(entity_id, tanggal or None, jenis="faktur jasa makloon")
     selisih = round(net - expected, 2)
@@ -409,6 +447,22 @@ async def match_invoice(mko_id: str, seq: int, data: Dict[str, Any], *, actor_na
                                  syarat={"invoice_variance_request.status": {"$ne": "menunggu"}})
 
 
+def _pesan_faktur_kembar(inv_no: str, di: str) -> str:
+    return (f"Faktur {inv_no} dari mitra ini sudah dicatat di {di}. Jangan dicocokkan dua kali, nanti hutangnya dobel. Periksa nomornya, atau "
+            "bila satu faktur menagih beberapa pekerjaan, tambahkan akhiran pada nomornya (mis. -1, -2).")
+
+
+async def _tolak_faktur_kembar(bill: Dict[str, Any], inv_no: str) -> None:
+    """P1-A (RP1) — faktur mitra yang sudah dicatat sebagai tagihan lain ditolak dengan kalimat. Dulu hanya indeksnya yang menolak, dan
+    layarnya mendapat galat server."""
+    from fastapi import HTTPException
+    from services.vendor_bill_service import ACTIVE_BILL_STATUSES
+    lain = await db.vendor_bills.find_one({"id": {"$ne": bill["id"]}, "entity_id": bill.get("entity_id"), "supplier_id": bill.get("supplier_id"),
+                                           "supplier_invoice_no": inv_no, "status": {"$in": sorted(ACTIVE_BILL_STATUSES)}}, {"_id": 0, "bill_number": 1})
+    if lain:
+        raise HTTPException(status_code=409, detail=_pesan_faktur_kembar(inv_no, lain.get("bill_number") or "tagihan lain"))
+
+
 async def ajukan_selisih(order: Dict[str, Any], step: Dict[str, Any], seq: int, bill: Dict[str, Any], *, inv_no: str,
                          tanggal: str, net: float, ppn: float, tol: float, alasan: str,
                          actor: Dict[str, Any]) -> Dict[str, Any]:
@@ -429,20 +483,17 @@ async def ajukan_selisih(order: Dict[str, Any], step: Dict[str, Any], seq: int, 
           "kontrol_potret": await _dc.potret_keputusan(AKSI_KONTROL, eid, abs(selisih)),
           # T3-I3 — keterangan baris papan Pusat Persetujuan `vendor_bill` (tempat memutusnya).
           "keterangan": (f"Selisih faktur jasa makloon {'+' if selisih > 0 else '−'}{_rp(abs(selisih))} — putuskan di "
-                         f"Order Makloon {order.get('mko_number') or ''} langkah {seq}. Alasan: {alasan}")}
+                         + (f"Perbaikan {order.get('number') or ''}" if bill.get("repair_order_id") else
+                            f"Order Makloon {order.get('mko_number') or ''} langkah {seq}") + f". Alasan: {alasan}")}
     res = await db.vendor_bills.update_one(
         {"id": bill["id"], "status": "awaiting_invoice", "invoice_variance_request.status": {"$ne": "menunggu"}},
         {"$set": {"invoice_variance_request": rq, "updated_at": now}})
     if not res.modified_count:
         raise HTTPException(status_code=409, detail="Tagihan berubah — muat ulang.")
-    upd: Dict[str, Any] = {"$set": {"updated_at": now}, "$push": {"timeline": {
-        "at": now, "event": "service_invoice_variance_requested",
-        "note": f"Langkah {seq}: faktur {inv_no} untuk {bill.get('bill_number')} berselisih "
-                f"{'+' if selisih > 0 else '−'}{_rp(abs(selisih))} di atas toleransi — diajukan oleh "
-                f"{actor.get('name', '')}: {alasan}"}}}
-    if bill["id"] == step.get("service_bill_id"):
-        upd["$set"]["steps.$.service_invoice_status"] = "menunggu_persetujuan"
-    await db.makloon_orders.update_one({"id": order["id"], "steps.seq": int(seq)}, upd)
+    await _catat_order(order, step, seq, bill, event="service_invoice_variance_requested", status="menunggu_persetujuan", oleh=actor.get("name", ""),
+                       note=f"{_sebut(bill, seq)}faktur {inv_no} untuk {bill.get('bill_number')} berselisih "
+                            f"{'+' if selisih > 0 else '−'}{_rp(abs(selisih))} di atas toleransi — diajukan oleh "
+                            f"{actor.get('name', '')}: {alasan}")
     return {"bill_id": bill["id"], "status": "menunggu_persetujuan", "selisih": selisih,
             "grand_total": round(net + ppn, 2), "kontrol_dua_orang": rq["kontrol_potret"]["dua_orang"]}
 
@@ -501,13 +552,9 @@ async def putus_selisih(mko_id: str, seq: int, bill_id: str, *, setuju: bool, ac
              "$push": {"invoice_variance_history": jejak}})
         if not res.modified_count:
             raise HTTPException(status_code=409, detail="Tagihan berubah — muat ulang.")
-        upd: Dict[str, Any] = {"$set": {"updated_at": now}, "$push": {"timeline": {
-            "at": now, "event": "service_invoice_variance_rejected",
-            "note": f"Langkah {seq}: selisih faktur {rq.get('supplier_invoice_no')} ({bill.get('bill_number')}) ditolak "
-                    f"oleh {actor.get('name', '')}: {catatan}"}}}
-        if bill["id"] == step.get("service_bill_id"):
-            upd["$set"]["steps.$.service_invoice_status"] = "menunggu_faktur"
-        await db.makloon_orders.update_one({"id": mko_id, "steps.seq": int(seq)}, upd)
+        await _catat_order(order, step, seq, bill, event="service_invoice_variance_rejected", status="menunggu_faktur", oleh=actor.get("name", ""),
+                           note=f"{_sebut(bill, seq)}selisih faktur {rq.get('supplier_invoice_no')} ({bill.get('bill_number')}) ditolak "
+                                f"oleh {actor.get('name', '')}: {catatan}")
         return {"bill_id": bill["id"], "status": "awaiting_invoice", "keputusan": "ditolak"}
     # PERIKSA dulu (tanpa tulisan): periode tanggal faktur, pembagian menurut keadaan roll sekarang, akun selisih (H4).
     await periksa_periode_dokumen_409(eid, rq.get("invoice_date") or None, jenis="faktur jasa makloon")
@@ -534,19 +581,18 @@ async def _tuntaskan_cocok(bill: Dict[str, Any]) -> tuple:
     diulang. → (hasil jurnal, hasil potongan)."""
     from services import ap_payment_service as _aps
     from services import posting_registry as _preg
-    c, now = bill["cocok_belum_tuntas"], now_iso()
+    c = bill["cocok_belum_tuntas"]
     mko_id, seq = c["mko_id"], c["seq"]
     order, step = await _order_langkah(mko_id, seq)
     if not any(t.get("note") == c["catatan"] for t in order.get("timeline") or []):
-        # `$set` lebih dulu: database tiruan (mongomock) salah menerapkan operator posisi bila `$push` mendahuluinya.
-        upd: Dict[str, Any] = {"$set": {"updated_at": now},
-                               "$push": {"timeline": {"at": now, "event": "service_invoice_matched", "note": c["catatan"]}}}
-        if bill["id"] == step.get("service_bill_id"):
-            upd["$set"].update({"steps.$.service_invoice_status": "cocok",
-                                "steps.$.supplier_invoice_no": bill.get("supplier_invoice_no")})
-        await db.makloon_orders.update_one({"id": mko_id, "steps.seq": seq}, upd)
+        await _catat_order(order, step, seq, bill, event="service_invoice_matched", note=c["catatan"], status="cocok", oleh=c["oleh"],
+                           isi={"supplier_invoice_no": bill.get("supplier_invoice_no")})
     await terapkan_selisih_faktur(bill, c["oleh"])
-    jr = await _preg.durable_makloon_step(await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0}), seq)
+    if bill.get("repair_order_id"):   # P1-A
+        from services import repair_tagihan_service as _rt
+        jr = await _rt.durable(mko_id)
+    else:
+        jr = await _preg.durable_makloon_step(await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0}), seq)
     # G5-B (O9-3) — mitra yang dibayar di muka: uang mukanya dipotong saat faktur jasa dicocokkan (hutang baru lahir);
     # tidak pernah menggagalkan pencocokan (dilewati → diusulkan lagi saat tagihan dibayar).
     potong = await _aps.potong_saat_faktur(bill["id"], {"name": c["oleh"], "id": ""})
@@ -585,17 +631,20 @@ async def _jalankan_cocok(order: Dict[str, Any], step: Dict[str, Any], seq: int,
              "invoice_matched_by": actor_name, "updated_at": now}
     if iv:
         patch["invoice_variance"] = iv
-    catatan = f"Langkah {seq}: faktur {inv_no} dicocokkan ke {bill.get('bill_number')} oleh {actor_name}"
+    catatan = f"{_sebut(bill, seq)}faktur {inv_no} dicocokkan ke {bill.get('bill_number')} oleh {actor_name}"
     if selisih:
         catatan += f" — selisih {'+' if selisih > 0 else '−'}{_rp(abs(selisih))} ({iv.get('path')})"
     patch["cocok_belum_tuntas"] = {"mko_id": mko_id, "seq": int(seq), "catatan": catatan, "oleh": actor_name}
     tulis: Dict[str, Any] = {"$set": patch, **(tambahan or {})}
     # CAS: hanya pemenang yang memindah tagihan dari `awaiting_invoice`; SPK & jurnal sesudahnya idempoten dan, bila
     # prosesnya mati, dituntaskan `sapu_cocok_faktur` selama tanda `cocok_belum_tuntas` masih ada (G7-T3).
-    res = await db.vendor_bills.update_one({"id": bill["id"], "status": "awaiting_invoice",
-                                            "net_amount": bill.get("net_amount"), **(syarat or {})}, tulis)
-    if not res.modified_count:
-        raise HTTPException(status_code=409, detail="Tagihan berubah — muat ulang.")
+    try:
+        res = await db.vendor_bills.update_one({"id": bill["id"], "status": "awaiting_invoice",
+                                                "net_amount": bill.get("net_amount"), **(syarat or {})}, tulis)
+        if not res.modified_count:
+            raise HTTPException(status_code=409, detail="Tagihan berubah — muat ulang.")
+    except DuplicateKeyError as exc:   # nomor faktur yang sama baru saja disimpan di tagihan lain mitra ini (`uq_supplier_invoice`)
+        raise HTTPException(status_code=409, detail=_pesan_faktur_kembar(inv_no, "tagihan lain")) from exc
     jr, potong = await _tuntaskan_cocok(await db.vendor_bills.find_one({"id": bill["id"]}, {"_id": 0}) or {})
     fresh = await db.vendor_bills.find_one({"id": bill["id"]}, {"_id": 0, "status": 1}) or {}
     return {"bill_id": bill["id"], "status": fresh.get("status") or "posted",
