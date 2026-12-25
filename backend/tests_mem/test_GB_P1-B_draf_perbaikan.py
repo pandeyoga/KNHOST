@@ -35,7 +35,7 @@ async def test_pemilih_roll_pesanan_menandai_roll_di_draf_perbaikan(klien, db, d
     assert tanda == {a["id"]: {"number": ro["number"]}, b["id"]: None, c["id"]: None}
     assert r.json()["total"] == 3                          # tetap boleh dipilih orang sampai dikirim
     r = await klien.post("/api/sales-orders/preview-roll-reconcile", headers=d["adm"], json={"items": [{"product_id": pid, "quantity": 120}], "entity_id": "ent_ksc"})
-    isi = {x["roll_id"]: x.get("di_perbaikan") for x in r.json()[0]["options"]["exact_whole"]["snapshot"]}
+    isi = {x["roll_id"]: x.get("di_perbaikan") for o in r.json()[0]["options"].values() for x in o["snapshot"]}
     assert isi.get(a["id"], {"number": ro["number"]}) == {"number": ro["number"]} and not isi.get(c["id"])
 
 
