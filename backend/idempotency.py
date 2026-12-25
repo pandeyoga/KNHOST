@@ -11,7 +11,7 @@ import logging
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -34,6 +34,8 @@ KODE_SEMENTARA = frozenset({"SAGA_IN_PROGRESS"})
 PUTUS_MENIT = 10
 # G1-F (tinjauan P1) — dikirim antrean HP yang mengirim sendiri. Dokumen lamanya sudah batal → jangan dicatat ulang diam-diam.
 AUTO_HEADER = "x-idempotency-auto"
+# G7-T2 — umur kiriman antrean itu dalam detik, dihitung HP dari jamnya sendiri: jam HP yang salah tidak berpengaruh.
+UMUR_HEADER = "x-antre-detik"
 IDEMPOTENT_PREFIXES = ("/api/inbound/", "/api/outbound/", "/api/wms/tasks/",
                        "/api/rfid/lookup", "/api/rfid/roll-scans", "/api/rfid/print-jobs",
                        "/api/inspections",   # G3-C — hasil periksa roll, SPK, dan keputusan dari HP: kirim ulang = satu tulisan
@@ -196,6 +198,18 @@ def kunci_berikut(kunci: str, ke: int) -> str:
 def _kode(parsed: Any) -> str:
     d = parsed.get("detail") if isinstance(parsed, dict) else None
     return str(d.get("code") or "") if isinstance(d, dict) else ""
+
+
+def dibuat_pada(request: Request) -> Optional[str]:
+    """G7-T2 — saat isian ini dibuat orangnya, menurut jam server (ISO, sebanding dengan `now_iso()`): kiriman langsung =
+    sekarang, kiriman antrean HP = sekarang dikurangi umurnya. `None` = dari antrean tetapi umurnya tidak diketahui."""
+    if (request.headers.get(AUTO_HEADER) or "").lower() != "true":
+        return now_iso()
+    try:
+        umur = timedelta(seconds=float(request.headers.get(UMUR_HEADER) or "x"))
+        return (datetime.now(timezone.utc) - umur).isoformat() if umur >= timedelta(0) else None
+    except (ValueError, OverflowError):
+        return None
 
 
 class IdempotencyMiddleware(BaseHTTPMiddleware):

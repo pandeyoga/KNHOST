@@ -240,6 +240,32 @@ def tahan_bila_diputus(session: Dict[str, Any]) -> None:
            "Tunggu sebentar, lalu muat ulang untuk melihat hasilnya.")))
 
 
+# ─── Hitungan yang baru terkirim belakangan dari antrean HP (G7-T2) ──────────────────────────────────────────────────
+def tolak_hitungan_lama(sebutan: str, dibuat: Optional[str], diminta: str) -> None:
+    """409 bila hitungan `sebutan` dibuat (`idempotency.dibuat_pada`) sebelum barangnya diminta dihitung ulang (`diminta`), atau
+    tidak diketahui kapan dibuatnya: yang mengisi hitungan ulang hanya hitungan yang dilakukan sesudahnya."""
+    if dibuat is None or dibuat < diminta:
+        raise _hitung_lagi(f"{sebutan} diminta dihitung lagi sesudah hitungan ini dibuat, jadi hitungan ini tidak dipakai. "
+                           "Hitung lagi barangnya.")
+
+
+async def tolak_bila_roll_berubah(scan: Dict[str, Any], kinds: Iterable[str], dibuat: Optional[str]) -> None:
+    """409 bila hitungan ini berbeda dengan catatan stok karena rollnya sendiri berubah sesudah dihitung (dipotong, dipindah,
+    keluar): menerapkannya akan mengembalikan keadaan yang sudah lewat. Hitungan yang cocok dengan catatan kini diterima."""
+    if not dibuat or not scan.get("roll_id") or not PERLU_DITERAPKAN & set(kinds):
+        return
+    rid = scan["roll_id"]
+    if await db.inventory_rolls.find_one({"id": rid, "updated_at": {"$gt": dibuat}}, {"_id": 1}) \
+            or await db.inventory_movements.find_one({"roll_id": rid, "timestamp": {"$gt": dibuat}}, {"_id": 1}):
+        raise _hitung_lagi(f"{scan.get('roll_no') or scan.get('code')} berubah sesudah dihitung (dipotong, dipindah, atau dipakai), "
+                           "jadi hitungan ini tidak dipakai. Hitung lagi rollnya.")
+
+
+def _hitung_lagi(kalimat: str) -> HTTPException:
+    """Kode `HITUNG_LAGI` dikenali antrean HP: tidak menawarkan Kirim lagi, dan pindaian baru menggantikannya."""
+    return HTTPException(status_code=409, detail={"code": "HITUNG_LAGI", "message": kalimat})
+
+
 async def untuk_dihitung_ulang(session: Dict[str, Any]) -> tuple:
     """(barang sesi sesudah dibuka kembali, SKU yang harus dihitung lagi). Barang yang stoknya sudah atau sedang disesuaikan
     opname ini tetap apa adanya, jadi tidak akan disesuaikan dua kali. Barang lain yang stoknya bergerak sejak dihitung

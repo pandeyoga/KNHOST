@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, Clock, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import { askConfirm } from "../../../services/confirmService";
-import { bentrok, kirimLagi, milikSaya, tetapKirim, pending, removePending, subscribe, tertahan } from "../../../utils/offlineQueue";
+import { bentrok, kirimLagi, milikSaya, tetapKirim, pending, removePending, subscribe, tertahan, usang } from "../../../utils/offlineQueue";
 import { formatDateTime } from "../../../utils/formatters";
 import StatusBadge from "../../../components/StatusBadge";
 import AntreanIsianModal from "./AntreanIsianModal";
@@ -37,7 +37,7 @@ export default function DaftarAntrean({ q }) {
               <b className="block break-words">{it.label || "Aksi tanpa nama"}</b>
               <span className="kn-hp-support">Disimpan {formatDateTime(it.queued_at)}</span>
             </div>
-            {it.galat && <StatusBadge tone="danger" icon="alert" size="md" className="shrink-0" label={bentrok(it) ? "Perlu diperiksa ulang" : "Perlu diperbaiki"} testId={`antrean-label-${it.key}`} />}
+            {it.galat && <StatusBadge tone="danger" icon="alert" size="md" className="shrink-0" label={bentrok(it) ? "Perlu diperiksa ulang" : usang(it) ? "Perlu dihitung lagi" : "Perlu diperbaiki"} testId={`antrean-label-${it.key}`} />}
           </div>
           {it.galat && <p className="mt-1 text-kn-danger-text" data-testid={`antrean-galat-${it.key}`}>{it.galat.detail}</p>}
           {!it.galat && (tunggu.has(it.key) || it.catatan) && (
@@ -45,7 +45,7 @@ export default function DaftarAntrean({ q }) {
           )}
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" className="secondary-button btn-touch" onClick={() => setBuka(it.key)} data-testid={`antrean-buka-${it.key}`}><Pencil size={16} /> Buka</button>
-            {it.galat && !it.galat.tercatat && <button type="button" className="secondary-button btn-touch" disabled={sibuk === it.key} onClick={() => ulang(it)} data-testid={`antrean-ulang-${it.key}`}><RefreshCw size={16} className={sibuk === it.key ? "animate-spin" : ""} /> {bentrok(it)?.ya || "Kirim lagi"}</button>}
+            {it.galat && !it.galat.tercatat && !usang(it) && <button type="button" className="secondary-button btn-touch" disabled={sibuk === it.key} onClick={() => ulang(it)} data-testid={`antrean-ulang-${it.key}`}><RefreshCw size={16} className={sibuk === it.key ? "animate-spin" : ""} /> {bentrok(it)?.ya || "Kirim lagi"}</button>}
             <button type="button" className="ghost-button btn-touch" onClick={() => hapus(it)} data-testid={`antrean-hapus-${it.key}`}><Trash2 size={16} className="text-kn-danger-text" /> <span className="text-kn-danger-text">Hapus</span></button>
           </div>
         </div>

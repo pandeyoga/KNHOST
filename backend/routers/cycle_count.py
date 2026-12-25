@@ -6,6 +6,7 @@ from db import db
 from dependencies import require_permission, audit
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID
 from entity_scope import entity_ctx, guard_doc
+from idempotency import dibuat_pada
 from services import hak_roll
 from services import warehouse_scope_service as whscope
 from services.roll_service import resolve_stock_owner
@@ -235,9 +236,11 @@ async def update_item(
         raise HTTPException(status_code=409, detail=(
             "Stok barang ini sudah disesuaikan oleh opname ini, jadi hitungannya tidak diubah lagi. Bila masih berbeda, "
             "hitung di sesi opname baru."))
+    if item.get("recount_no"):   # G7-T2 — hitungan sebelum diminta ulang tidak mengisinya
+        opt.tolak_hitungan_lama(item.get("sku") or "Barang ini", dibuat_pada(request), item["expected_snapshot_at"])
     res = await db.cycle_count_sessions.update_one(
         {"id": session_id, "status": "open",
-         "items": {"$elemMatch": {"id": item_id, "adjustment.status": {"$exists": False}}}},
+         "items": {"$elemMatch": {"id": item_id, "adjustment.status": {"$exists": False}, "recount_no": item.get("recount_no")}}},
         {"$set": {
             "items.$.actual_qty": scs.valid_qty(payload.actual_qty),
             "items.$.notes": payload.notes,
@@ -525,6 +528,7 @@ async def set_roll_scope(session_id: str, payload: RollScopePayload, request: Re
 @router.post("/cycle-count/sessions/{session_id}/roll-scans")
 async def add_roll_scan(session_id: str, payload: RollScanPayload, request: Request) -> Dict[str, Any]:
     from services import stock_count_roll_service as rcs
+    dibuat = dibuat_pada(request)   # G7-T2 — sebelum rollnya dibaca; pindaian bisa lama tersimpan di HP
     actor = await require_permission(request, "inventory", "cycle_count")
     session = await _load_session(session_id, request)
     rc = session.get("roll_count")
@@ -556,10 +560,13 @@ async def add_roll_scan(session_id: str, payload: RollScanPayload, request: Requ
             "live_warehouse_id": (roll or {}).get("warehouse_id"), "live_status": (roll or {}).get("status"),
             "unit": (roll or {}).get("unit", ""), "at": now_iso(), "by": actor["name"], "by_id": actor.get("id", "")}
     if prev:   # hitung ulang baris 'recount' — ganti, bukan tambah
+        opt.tolak_hitungan_lama(scan["roll_no"] or scan["code"], dibuat, prev["adjustment"].get("at") or "")
+        await opt.tolak_bila_roll_berubah(scan, rcs.classify_scan(rc, scan, session["warehouse_id"]), dibuat)
         res = await db.cycle_count_sessions.update_one(
-            {**_terbuka(session_id), "roll_count.scans": {"$elemMatch": {"id": prev["id"], "adjustment.status": "recount"}}},
+            {**_terbuka(session_id), "roll_count.scans": {"$elemMatch": {"id": prev["id"], "adjustment.status": "recount", "adjustment.at": prev["adjustment"].get("at")}}},
             {"$set": {"roll_count.scans.$": scan, "updated_at": now_iso()}})
     else:      # CAS: roll/kode belum ada (dua scan bersamaan → satu baris)
+        await opt.tolak_bila_roll_berubah(scan, rcs.classify_scan(rc, scan, session["warehouse_id"]), dibuat)
         dup_q = {"roll_id": rid} if rid else {"roll_id": "", "code": scan["code"]}
         res = await db.cycle_count_sessions.update_one(
             {**_terbuka(session_id), "roll_count.scans": {"$not": {"$elemMatch": dup_q}}},
