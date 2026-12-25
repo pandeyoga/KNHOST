@@ -80,12 +80,12 @@ test("(a) daftar SJ per muatan: satu baris per nomor, Pengiriman ke-n, cetak jen
   mockGet.mockImplementation((url) => Promise.resolve({ data: url === "/api/shipments/loads" ? LOADS : [] }));
   await mount(<SuratJalanMuatanList orderId="so1" currentUser={{ permissions: { wms: ["view"] } }} testId="sj" />);
   expect(mockGet).toHaveBeenCalledWith("/api/shipments/loads", { params: { order_id: "so1" } });
-  expect(teks(q("sj-seq-shp_a1"))).toBe("· Pengiriman ke-1");
-  expect(teks(q("sj-seq-shp_b1"))).toBe("· Pengiriman ke-2");
-  expect(teks(q("sj-isi-shp_a1"))).toBe("Kain Satin + 1 barang lain · Gudang Soreang · 3 roll · 300 yard");
+  expect(teks(q("sj-seq-shp_a1"))).toBe("Pengiriman ke-1");
+  expect(teks(q("sj-seq-shp_b1"))).toBe("Pengiriman ke-2");
+  expect(teks(q("sj-isi-shp_a1"))).toBe("Kain Satin + 1 barang lain, Gudang Soreang, 3 roll, 300 yard");
   expect(q("dab-shipment-shp_a1").getAttribute("data-number")).toBe("KSC/SJ-00101");
   expect(q("dab-shipment-shp_b1")).not.toBeNull();
-  expect(teks(q("sj-lg-shp_a1"))).toContain("KSC/LG-0040 · Dalam perjalanan");
+  expect(teks(q("sj-lg-shp_a1"))).toContain("KSC/LG-0040, Dalam perjalanan");
   expect(q("sj-lg-none-shp_b1")).not.toBeNull();
 });
 
@@ -162,7 +162,7 @@ test("(c) sopir melihat nomor SJ unik; manifest dicetak sebagai dokumen resmi", 
   expect(q("dab-delivery_manifest-lgs1").getAttribute("data-label")).toBe("Manifest Kendaraan");
   await act(async () => { q("logistics-manifest-toggle").click(); });
   await tick();
-  expect(teks(q("logistics-manifest-sj-shp_b1"))).toContain("KSC/SJ-00102 · Kain Satin + 1 barang lain · 200 yard");
+  expect(teks(q("logistics-manifest-sj-shp_b1"))).toContain("KSC/SJ-00102 Kain Satin + 1 barang lain, 200 yard");
   expect(q("logistics-manifest-print")).toBeNull();            // dulu cetak layar peramban (window.print)
 });
 

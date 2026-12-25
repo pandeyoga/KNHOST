@@ -13,7 +13,7 @@ export default function DeliveryPhoto({ url, alt, fit = "cover" }) {
       .catch(() => active && setFail(true));
     return () => { active = false; if (created) URL.revokeObjectURL(created); };
   }, [url]);
-  if (fail) return <div className="h-full w-full flex items-center justify-center text-[#C7C9CF]"><ImageOff size={20} /></div>;
-  if (!src) return <div className="h-full w-full animate-pulse bg-[#E9EBEF]" />;
+  if (fail) return <div className="h-full w-full flex items-center justify-center text-kn-text-2"><ImageOff size={20} /></div>;
+  if (!src) return <div className="h-full w-full animate-pulse bg-kn-neutral-soft" />;
   return <img src={src} alt={alt} className={`h-full w-full object-${fit}`} />;
 }

@@ -229,6 +229,7 @@ describe("L-02/L-07 — kepala, tab & tabel baku", () => {
     expect(q("rfid-tab-tags")).not.toBeNull();
     const row = q("rfid-tag-row-t1");
     expect(row.closest("table").classList.contains("data-table")).toBe(true);
+    await act(async () => { q("rfid-tag-menu-t1").click(); });   // G7-L3 — "Lepas tag" ada di menu baris
     expect(q("rfid-retire-t1")).not.toBeNull();
   });
   test("Perbaikan: PageHeader, status = FilterChips (bukan tab), tabel → ResponsiveTable", async () => {
@@ -260,10 +261,10 @@ describe("L-08 — KPI baku: nilai 0 netral, tanpa aksen ungu", () => {
     axios.get.mockResolvedValue({ data: { kpi: { unassigned_sj: 0, waiting_pickup: 2, late: 0 }, today: "2026-10-26" } });
     await mount(<DispatchDashboard params={{}} refreshKey={0} canManage canUpdate onOpen={() => {}} onCreate={() => {}}
       onGotoList={() => {}} onGotoFleet={() => {}} />);
-    const zero = q("dispatch-kpi-unassigned").querySelector("p.text-\\[20px\\]");
-    expect(zero.style.color).toBe("rgb(142, 142, 147)");
-    const two = q("dispatch-kpi-waiting-pickup").querySelector("p.text-\\[20px\\]");
-    expect(two.style.color).toBe("rgb(0, 88, 204)");
+    // G7-L3 — kartu angka baku (MetricRow): nol abu netral, selain nol tidak.
+    expect(q("dispatch-kpi-unassigned").querySelector(".metric-zero")).not.toBeNull();
+    expect(q("dispatch-kpi-waiting-pickup").querySelector(".metric-zero")).toBeNull();
+    expect(q("dispatch-kpi-waiting-pickup").textContent).toContain("2");
   });
   test("Papan Status Persediaan: KPI = MetricRow (metric-card, nol netral)", async () => {
     axios.get.mockResolvedValue({ data: [] });
