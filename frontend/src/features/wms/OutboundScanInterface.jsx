@@ -16,7 +16,7 @@ import { parseDecimal } from "../../utils/decimalInput";
 import { notifySuccess } from "../../utils/feedback";
 import { askConfirm } from "../../services/confirmService";
 import FormModal from "../../components/FormModal";
-import { formatDateId, formatQty } from "../../utils/formatters";
+import { formatDateShort, formatQty } from "../../utils/formatters";
 import { Badge, HeldMark } from "./OutboundScanBadges";
 import PanelAmbilKirim from "./outbound/PanelAmbilKirim";
 import { useLocationScope } from "./LocationScopeBadge";
@@ -382,7 +382,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
           { key: "product_name", header: "Barang", mobile: "title", lebar: 200, render: (t) => <span title={t.sku}>{t.product_name || t.sku}</span> },
           { key: "tanggal_kirim", header: "Kirim", lebar: 150, render: (t) => (
             <span title={[t.kota_tujuan, t.pengantar].filter(Boolean).join(", ") || undefined} className={t.terlambat ? "font-semibold text-kn-danger-text" : undefined} data-testid={`kerja-ket-${t.id}`}>
-              {[t.tanggal_kirim ? formatDateId(t.tanggal_kirim, "dd MMM") : "", t.terlambat ? "terlambat" : "", t.cara_kirim === "ambil" ? "ambil sendiri" : t.kota_tujuan].filter(Boolean).join(", ") || "Belum ditentukan"}
+              {[t.tanggal_kirim ? formatDateShort(t.tanggal_kirim) : "", t.terlambat ? "terlambat" : "", t.cara_kirim === "ambil" ? "ambil sendiri" : t.kota_tujuan].filter(Boolean).join(", ") || "Belum ditentukan"}
             </span>) },
           { key: "warehouse_name", header: "Gudang", lebar: 130, priority: 5 },
           { key: "picked_qty", header: "Diambil", align: "right", mobile: "amount", render: (t) => (

@@ -11,7 +11,7 @@ import InboundTaskPanel, { TaskBadge } from "./inbound/InboundTaskPanel";
 import { hasRolls, rollsText } from "../../components/QtyDual";
 import useReceivingUom from "../../hooks/useReceivingUom";
 import useIntentKey from "../../hooks/useIntentKey";
-import { formatDateId, formatQty } from "../../utils/formatters";
+import { formatDateShort, formatQty } from "../../utils/formatters";
 import RollLabelActions from "../../components/RollLabelActions";
 import { PrintRfidButton } from "../rfid/PrintRfidDialog";   // Paket B — cetak label RFID hasil penerimaan
 import { CetakUlangButton } from "../rfid/CetakUlangDialog";   // G1-B — centang roll lalu cetak ulang
@@ -389,7 +389,7 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
             <span title={[t.sku, t.supplier_sku ? `di surat jalan ${t.supplier_sku}` : "", t.supplier_uom && t.supplier_uom !== t.unit ? `per ${t.supplier_uom}` : ""].filter(Boolean).join(", ")}
               data-testid={t.supplier_uom && t.supplier_uom !== t.unit ? `inbound-task-supplier-uom-${t.id}` : undefined}>{t.product_name || t.sku}</span>) },
           { key: "tanggal_datang", header: "Datang", render: (t) => (
-            <span className={t.terlambat ? "font-semibold text-kn-danger-text" : undefined}>{t.tanggal_datang ? `${formatDateId(t.tanggal_datang, "dd MMM")}${t.terlambat ? ", terlambat" : ""}` : "Belum ada tanggal"}</span>) },
+            <span className={t.terlambat ? "font-semibold text-kn-danger-text" : undefined}>{t.tanggal_datang ? `${formatDateShort(t.tanggal_datang)}${t.terlambat ? ", terlambat" : ""}` : "Belum ada tanggal"}</span>) },
           { key: "warehouse_name", header: "Gudang", lebar: 150, priority: 5 },
           { key: "received_qty", header: "Diterima", align: "right", mobile: "amount", render: (t) => `${formatQty(t.received_qty || 0)}/${formatQty(t.expected_qty)} ${t.unit || ""}` },
           { key: "rolls", header: "Roll", align: "right", render: (t) => (hasRolls(t.qty_rolls) ? rollsText(t.qty_rolls) : hasRolls(t.expected_rolls) ? `rencana ${rollsText(t.expected_rolls)}` : "") },
