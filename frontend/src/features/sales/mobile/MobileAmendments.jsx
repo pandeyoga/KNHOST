@@ -9,6 +9,7 @@ import ListToolbar from "../../../components/ListToolbar";
 import PageTabs from "../../../components/PageTabs";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import SearchInput from "../../../components/SearchInput";
+import StatusBadge from "../../../components/StatusBadge";
 import { useDaftarLanjut } from "../../../hooks/useKatalog";
 import { formatCurrency, formatDate } from "../../../utils/formatters";
 import { listAmendments, statusMeta } from "../../finance/amendments/amendmentApi";
@@ -36,7 +37,7 @@ const KOLOM_RIWAYAT = [
   } },
   { key: "status", header: "Status", mobile: "badge", render: (a) => {
     const meta = statusMeta(a.status);
-    return <span className="rounded px-1.5 py-0.5 text-fs-12 font-semibold" style={{ background: meta.bg, color: meta.fg }}>{meta.label}</span>;
+    return <StatusBadge status={a.status} tone={meta.tone} label={meta.label} />;
   } },
   { key: "nomor", header: "Permintaan", render: (a) => a.number },
   { key: "pengaju", header: "Diajukan", render: (a) => [formatDate(a.created_at), a.proposed_by_name || a.proposed_by].filter(Boolean).join(", ") },

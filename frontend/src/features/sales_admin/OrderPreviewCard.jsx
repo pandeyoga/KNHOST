@@ -6,8 +6,22 @@
  * TEPAT di samping daftar periksa — sumber datanya `order_preview` dari server.
  */
 import { CalendarDays, MapPin, Package, StickyNote, UserRound, Wallet } from "lucide-react";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
 import { NOMINAL_MASK, formatCurrency, formatQty, isMasked, wibDate } from "../../utils/formatters";
 import { taxBreakdownRows } from "../../utils/taxBreakdown";   // K-03 (26 Okt) — rincian PPN seragam layar & PDF
+
+// Satu baris per barang (di HP satu kartu): nama, jumlah, dan tanda stoknya cukup atau kurang.
+const KOLOM_BARANG = [
+  { key: "barang", header: "Barang", mobile: "title", wrap: true, render: (b) => b.product_name },
+  { key: "sku", header: "SKU", mobile: "subtitle", render: (b) => `${b.sku || ""}${b.discount_percent > 0 ? `, diskon ${formatQty(b.discount_percent)}%` : ""}` },
+  { key: "jumlah", header: "Jumlah", align: "right", mobile: "amount", render: (b) => `${formatQty(b.kurang ? b.backorder_qty : b.quantity)} ${b.unit || ""}` },
+  { key: "stok", header: "Stok", mobile: "badge", render: (b) => (b.kurang ? <StatusBadge status="waiting_stock" tone="warning" label="Menunggu barang" />
+    : b.stock_ok ? <StatusBadge status="ok" tone="success" label="Cukup" />
+      : <StatusBadge status="kurang" tone="danger" label={`Kurang, sisa ${formatQty(b.available_qty)} ${b.unit || ""}`.trim()} />) },
+  { key: "harga", header: "Harga", align: "right", render: (b) => (b.kurang ? "" : formatCurrency(b.price)) },
+  { key: "subtotal", header: "Subtotal", align: "right", render: (b) => (b.kurang ? "" : formatCurrency(b.line_total)) },
+];
 
 export default function OrderPreviewCard({ preview, testPrefix = "order-preview" }) {
   if (!preview) return null;
@@ -40,19 +54,19 @@ export default function OrderPreviewCard({ preview, testPrefix = "order-preview"
         </p>
       </div>
 
-      <div className="grid gap-x-4 gap-y-2 px-3 py-2.5 sm:grid-cols-2"
+      <div className="grid grid-cols-1 gap-x-4 gap-y-2 px-3 py-2.5 sm:grid-cols-2"
            data-testid={`${testPrefix}-info`}>
         <InfoRow icon={UserRound} label="Pelanggan"
-                 value={`${preview.customer_name || "—"}${preview.customer_city ? ` · ${preview.customer_city}` : ""}`}
+                 value={`${preview.customer_name || "—"}${preview.customer_city ? `, ${preview.customer_city}` : ""}`}
                  testId={`${testPrefix}-customer`} />
         {isPickup ? (
           <InfoRow icon={MapPin} label="Pemenuhan"
-                   value={`Ambil sendiri di gudang${preview.pickup_date ? ` · ${preview.pickup_date}` : ""} — tanpa alamat kirim`}
+                   value={`Ambil sendiri di gudang${preview.pickup_date ? `, ${preview.pickup_date}` : ""}`}
                    testId={`${testPrefix}-pickup`} />
         ) : (<>
         <InfoRow icon={UserRound} label="Penerima"
                  value={addr.recipient_name
-                   ? `${addr.recipient_name}${addr.phone ? ` · ${addr.phone}` : ""}`
+                   ? `${addr.recipient_name}${addr.phone ? `, ${addr.phone}` : ""}`
                    : "Belum diisi"}
                  warn={!addr.recipient_name}
                  testId={`${testPrefix}-recipient`} />
@@ -73,56 +87,10 @@ export default function OrderPreviewCard({ preview, testPrefix = "order-preview"
                  testId={`${testPrefix}-sales`} />
       </div>
 
-      <div className="border-t border-kn-divider" data-testid={`${testPrefix}-items`}>
-        <div className="grid grid-cols-[1.7fr_86px_100px_106px_86px] bg-kn-neutral-soft px-3 py-1.5 text-fs-12 font-semibold text-kn-text-2">
-          <span>Barang</span><span className="text-right">Qty</span>
-          <span className="text-right">Harga</span><span className="text-right">Subtotal</span>
-          <span className="text-right">Stok</span>
-        </div>
-        {items.length === 0 && backs.length === 0 && (
-          <p className="px-3 py-5 text-center text-fs-12 text-kn-text-2">
-            Belum ada baris barang pada pesanan ini.
-          </p>
-        )}
-        {items.map((it) => (
-          <div key={it.product_id}
-               data-testid={`${testPrefix}-item-${it.product_id}`}
-               className="grid grid-cols-[1.7fr_86px_100px_106px_86px] items-center border-t border-kn-divider px-3 py-1.5">
-            <div className="min-w-0">
-              <p className="truncate text-fs-13">{it.product_name}</p>
-              <p className="truncate text-fs-12 text-kn-text-2">
-                {it.sku}{it.discount_percent > 0 ? ` · disc ${formatQty(it.discount_percent)}%` : ""}
-              </p>
-            </div>
-            <span className="text-right text-fs-12 tabular-nums">
-              {formatQty(it.quantity)} {it.unit}
-            </span>
-            <span className="text-right text-fs-12 tabular-nums">{formatCurrency(it.price)}</span>
-            <span className="text-right text-fs-12 font-semibold tabular-nums">
-              {formatCurrency(it.line_total)}
-            </span>
-            <span className={`text-right text-fs-12 font-medium ${
-              it.stock_ok ? "text-kn-success-text" : "text-kn-danger-text"}`}>
-              {it.stock_ok ? "cukup" : `sisa ${formatQty(it.available_qty)}`}
-            </span>
-          </div>
-        ))}
-        {backs.map((b, i) => (
-          <div key={`${b.sku}-${i}`}
-               data-testid={`${testPrefix}-backorder-${i}`}
-               className="grid grid-cols-[1.7fr_86px_100px_106px_86px] items-center border-t border-kn-divider bg-kn-warning-soft px-3 py-1.5">
-            <div className="min-w-0">
-              <p className="truncate text-fs-13">{b.product_name}</p>
-              <p className="truncate text-fs-12 text-kn-text-2">{b.sku} · kurang stok</p>
-            </div>
-            <span className="text-right text-fs-12 tabular-nums">
-              {formatQty(b.backorder_qty)} {b.unit}
-            </span>
-            <span className="text-right text-fs-12 text-kn-text-2">—</span>
-            <span className="text-right text-fs-12 text-kn-text-2">—</span>
-            <span className="text-right text-fs-12 font-medium text-kn-warning-text">Pending</span>
-          </div>
-        ))}
+      <div className="border-t border-kn-divider">
+        <ResponsiveTable testId={`${testPrefix}-items`} what="barang" empty="Belum ada barang pada pesanan ini." columns={KOLOM_BARANG} rowKey={(b) => b.kunci}
+          rowTestId={(b) => `${testPrefix}-${b.kurang ? "backorder" : "item"}-${b.kunci}`}
+          rows={[...items.map((it) => ({ ...it, kunci: it.product_id })), ...backs.map((b, i) => ({ ...b, kunci: i, kurang: true }))]} />
       </div>
 
       <div className="border-t border-kn-divider px-3 py-2" data-testid={`${testPrefix}-totals`}>
@@ -168,8 +136,8 @@ function InfoRow({ icon: Icon, label, value, warn = false, testId }) {
     <div className="flex items-start gap-1.5" data-testid={testId}>
       <Icon size={12} className="mt-0.5 shrink-0 text-kn-text-2" />
       <div className="min-w-0">
-        <p className="text-fs-12 font-semibold text-kn-text-2">{label}</p>
-        <p className={`text-fs-12 ${warn ? "font-semibold text-kn-danger-text" : "text-kn-text"}`}>
+        <p className="text-fs-12 text-kn-text-2">{label}</p>
+        <p className={`text-fs-14 ${warn ? "font-semibold text-kn-danger-text" : "text-kn-text"}`}>
           {value}
         </p>
       </div>
@@ -180,8 +148,8 @@ function InfoRow({ icon: Icon, label, value, warn = false, testId }) {
 function TotalRow({ label, value, testId }) {
   return (
     <div className="flex items-center justify-between py-0.5" data-testid={testId}>
-      <span className="text-fs-12 text-kn-text-2">{label}</span>
-      <span className="text-fs-12 tabular-nums">{value}</span>
+      <span className="text-fs-14 text-kn-text-2">{label}</span>
+      <span className="text-fs-14 tabular-nums">{value}</span>
     </div>
   );
 }
