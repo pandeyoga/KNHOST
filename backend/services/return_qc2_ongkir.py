@@ -105,11 +105,20 @@ def credit_lines(plan: Dict[str, Any]) -> List[Tuple[Dict[str, str], float, str]
 
 
 # ─── Rencana & langkah stok penyelesaian Finance ────────────────────────────────────────────────────────────────────
-async def plan_deduction(ret: Dict[str, Any], cash: float, saldo: float,
-                         bill: float) -> Tuple[float, float, float, Dict[str, Any]]:
+async def plan_deduction(ret: Dict[str, Any], cash: float, saldo: float, bill: float, *,
+                         tetap: Optional[Dict[str, Any]] = None) -> Tuple[float, float, float, Dict[str, Any]]:
     """→ (tunai, saldo, potong piutang) sesudah potongan + tambahan rencana: `ongkir_potong`, `ongkir_sisa`,
     `ongkir_entries` [{id, manifest_id, manifest_number, amount, taken}], `_split`, `_credits` (dibuang pemanggil
-    sebelum disimpan). Tanpa entri `terbuka` / penanggung bukan pelanggan / sakelar mati → angka apa adanya, {}."""
+    sebelum disimpan). Tanpa entri `terbuka` / penanggung bukan pelanggan / sakelar mati → angka apa adanya, {}.
+    `tetap` (G6-C) = rencana yang potongannya sudah dicatat: nominal ongkirnya dipakai lagi, hanya pembagiannya dihitung."""
+    if tetap is not None:
+        potong = float(tetap.get("ongkir_potong") or 0)
+        if potong <= 0:
+            return cash, saldo, bill, {}
+        d = deduct(cash, saldo, bill, potong)
+        return d["cash"], d["saldo"], d["bill"], {
+            **{k: tetap[k] for k in ("ongkir_potong", "ongkir_sisa", "ongkir_entries") if k in tetap},
+            "_split": [{"kind": "ongkir", "label": LABEL_SPLIT, "amount": potong}], "_credits": credit_lines(tetap)}
     ent = sorted((e for e in ret.get("ongkir_pelanggan") or [] if e.get("status") == TERBUKA),
                  key=lambda e: (str(e.get("at") or ""), str(e.get("id") or "")))
     if not ent or bearer_of(ret) != "pelanggan" or not await potong_aktif(ret.get("entity_id", "")):

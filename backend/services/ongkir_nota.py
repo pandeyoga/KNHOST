@@ -20,6 +20,7 @@ from fastapi import HTTPException
 from core_utils import new_id, next_doc_number, now_iso
 from db import db
 from services import rencana_kirim as rk
+from services.doc_events import catat_di_pesanan
 from services.kunci_pesanan import kunci_pesanan
 
 K_TAGIH = "sales.ongkir_tagih_aktif"
@@ -119,7 +120,8 @@ async def tagih(biaya_id: str, baris_id: str, actor: Dict[str, Any], *, amount: 
         await cns.issue(kind="debit_note", source=cns.SUMBER_ONGKIR, order=order, number=tanda["number"], net=tanda["net"], ppn=tanda["ppn"],
                         lines=[{"description": "Ongkos kirim", "label": f"Surat jalan {sj}", "line_total": tanda["net"]}], actor=actor,
                         refs={"biaya_kirim_id": d["id"], "logistics_id": r["logistics_id"]}, note_id=tanda["id"],
-                        extra={"reason_label": f"Ongkos kirim {sj}", "di_faktur": tanda["di_faktur"], "pajak": tanda.get("pajak") or {}})
+                         extra={"reason_label": f"Ongkos kirim {sj}", "di_faktur": tanda["di_faktur"], "pajak": tanda.get("pajak") or {}})
+        await catat_di_pesanan(r["order_id"], "ongkir_ditagih", tanda["id"], f"{tanda['number']}: ongkos kirim surat jalan {sj}.", aktor=actor)
         nota = await cns.settle(tanda["id"], actor)
         # uang muka yang masih tersisa ikut menutup piutang baru ini; gagal → terlihat di notanya, surat jalan berikutnya menghitung ulang
         segar = await db.sales_orders.find_one({"id": r["order_id"]}, {"_id": 0}) or order
@@ -184,6 +186,8 @@ async def batalkan(biaya_id: str, baris_id: str, alasan: str, actor: Dict[str, A
         from services import ar_allocation_service as aas
         await aas._segarkan(oid)   # noqa: SLF001 — status bayar mengikuti nilai tagihan baru, cara yang sama dengan `credit_note_service`
         await bss.sync_order(oid, alasan=f"Tagihan ongkir {tanda['number']} dibatalkan", actor=actor)
+        await catat_di_pesanan(oid, "ongkir_tagih_batal", tanda["id"], f"{tanda['number']}: {tanda['batal']['alasan']}.",
+                               aktor=tanda["batal"]["oleh"])
         await _tulis(await ok.ambil(biaya_id), baris_id, None, actor, "tagih_batal", tanda["number"])
     return (await ok.lengkapi([await ok.ambil(biaya_id)]))[0]
 

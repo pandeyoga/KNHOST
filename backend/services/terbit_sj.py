@@ -176,7 +176,8 @@ async def terbitkan(order_id: str, warehouse_id: str, actor: Dict[str, Any], *, 
                     muat: Optional[Dict[str, List[str]]] = None) -> Dict[str, Any]:
     from services import amendment_service
     from services import niat as _niat
-    async with kunci_pesanan(order_id, "menerbitkan surat jalan"):
+    from services.shipment_service import TUNGGU_KIRIM   # G6-B — dua gudang satu pesanan: yang kedua menunggu gilirannya
+    async with kunci_pesanan(order_id, "menerbitkan surat jalan", tunggu=TUNGGU_KIRIM):
         # Kunci pesanan sudah di tangan, jadi proses sebelumnya pasti mati: teruskan yang itu, jangan buat yang kedua.
         terhenti = await db[_niat.COLL].find_one({"jenis": JENIS, "isi.order_id": order_id, "isi.warehouse_id": warehouse_id,
                                                   "gl_status": {"$in": list(BERJALAN)}}, {"_id": 0, "id": 1})
@@ -235,7 +236,7 @@ async def _satu_baris(k: Dict[str, Any], b: Dict[str, Any], nomor: str, actor: D
 
 async def _jalankan(n: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     from services import niat as _niat
-    from services.shipment_service import _next_shipment_no
+    from services.shipment_service import _next_shipment_no, catat_terbit
     hasil: List[Dict[str, Any]] = []
     for i, k in enumerate(n["isi"]["kelompok"]):
         nomor = (n.get("langkah") or {}).get(f"nomor_{i}")
@@ -247,6 +248,7 @@ async def _jalankan(n: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
             continue
         await _tautkan_pengganti(baris)
         kirim = await _pengiriman(k, baris, actor) if k["perjalanan_id"] else None
+        await catat_terbit(baris)
         hasil.append({"shipment_no": nomor, "batch_id": k["id"], "rencana_id": k["rencana_id"], "perjalanan_id": k["perjalanan_id"],
                       "logistics_number": (kirim or {}).get("number", ""), "lines": len(baris),
                       "qty": round(sum(float(x.get("qty") or 0) for x in baris), 2), "unit": baris[0].get("unit", ""),

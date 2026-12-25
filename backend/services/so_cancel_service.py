@@ -295,7 +295,12 @@ async def _jalankan_batal(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[
     kunci = order[_saga.LOCK]
     n, order_id = kunci["niat"], order["id"]
     reason, request_id = n["reason"], n["request_id"]
+    pengganti = bool(order.get("replacement_for_return"))
+    if pengganti:
+        from services import return_replacement_service as rpl
     if order["status"] != "cancelled":
+        if pengganti:   # G6-C — saldo retur kembali SEBELUM pesanan mati; gagal = tidak jadi batal
+            await rpl.kembalikan_saldo(order, "dibatalkan", actor)
         result = await _transition(order_id, [n["dari"]], "cancelled", actor["name"], "order_cancelled",
                                    {"cancel_reason": reason, "cancelled_by": actor["name"], "cancelled_at": now_iso(),
                                     # penanda eksekusi permintaan ini (bukan jalur batal lain) — dibaca `_execute_and_finalize`
@@ -307,6 +312,8 @@ async def _jalankan_batal(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[
         await so_approvals.close_detail_docs(db, tutup, reason, actor["name"])
         await _bss.kait_aman("pesanan berubah", _bss.on_order_changed, order_id)
     result.pop(_saga.LOCK, None)
+    if pengganti:   # retur langsung boleh membuat pengganti baru
+        await rpl.on_replacement_cancelled(order, actor)
     # S-4 (Gelombang 2) — batalkan task picking gudang yang masih aktif utk order ini
     # (antrean gudang bersih; barang order batal tidak ikut disiapkan).
     # FIX-3b (STM-OUT-2) — lewat tabel transisi (CAS daftar-izin); eskalasi yang menunggu ikut ditutup.
@@ -363,9 +370,6 @@ async def _jalankan_batal(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[
                                                 actor_name=actor["name"])
     except Exception as exc:  # noqa: BLE001 — pesanan sudah batal; galat jurnal balik dicatat, tidak menggagalkan
         logger.error("Gagal reversal GL utk order %s: %s", order_id, exc)
-    if order.get("replacement_for_return"):
-        from services import return_replacement_service as rpl
-        await rpl.on_replacement_cancelled(order, actor)
     if order.get("sample_billing") == "paid" and order.get("sample_payment_status") in ("approved", "reapproval_required"):
         # FIX-3b (B2b CUT-6) — sample berbayar yang dibatalkan: status bayar tidak lagi "disetujui"; Finance diberi tahu
         # untuk pengembalian/pembatalan tagihan.

@@ -12,7 +12,7 @@ export const DOC_STATUS_LABEL = {
   inspecting: "Sedang diinspeksi",
   inspected: "Selesai inspeksi",
   refund_settled: "Selesai · refund",
-  credit_settled: "Selesai · store credit",
+  credit_settled: "Selesai · saldo pelanggan",
   nego_settled: "Selesai · nego",
   settled: "Selesai · per roll (campuran)",
   completed: "Selesai",

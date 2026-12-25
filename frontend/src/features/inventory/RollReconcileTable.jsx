@@ -1,11 +1,14 @@
 /** L10 LN-101 — ringkasan rekonsiliasi opname per roll; tiap situasi dibedakan. */
+import { kalimatTemuan, kodeTakDikenal } from "./temuanOpname";
+
 const TONE = {
   matched: "text-[#1B7E3B]", missing: "text-[#C0392B]", wrong_address: "text-[#B26A00]", qty_diff: "text-[#B26A00]",
   tag_damaged: "text-[#B26A00]", unreadable: "text-[#6B6B73]", foreign: "text-[#C0392B]", unknown: "text-[#C0392B]",
   moved_after_cutoff: "text-[#0058CC]", delta_in: "text-[#0058CC]",
 };
 
-export default function RollReconcileTable({ rec, open, onRecount, binName }) {
+export default function RollReconcileTable({ rec, open, onRecount, binName, owners = [] }) {
+  const entities = owners.map((o) => ({ id: o.value, short_name: o.label }));
   const L = rec.labels || {};
   const chips = Object.entries(rec.counts || {}).filter(([, n]) => n > 0);
   return (
@@ -34,7 +37,8 @@ export default function RollReconcileTable({ rec, open, onRecount, binName }) {
                   ? [s.adjustment.new_roll_no && `roll baru ${s.adjustment.new_roll_no} · ${s.adjustment.qty} ${s.unit || ""}`,
                      s.adjustment.relocated && `dipindah ke ${binName?.(s.adjustment.relocated.to) || s.adjustment.relocated.to}`,
                      s.adjustment.qty_diff && `qty ${s.adjustment.qty_diff > 0 ? "+" : ""}${s.adjustment.qty_diff}`].filter(Boolean).join(" · ") || "diterapkan"
-                  : s.adjustment.status === "proses" ? "belum tuntas, finalisasi lagi" : s.adjustment.message) : ""}</td>
+                  : s.adjustment.status === "proses" ? "belum tuntas, finalisasi lagi" : s.adjustment.message)
+                  : kodeTakDikenal(s) ? kalimatTemuan(s, entities) || "belum diisi produk dan PT-nya" : ""}</td>
               </tr>
             ))}
             {(rec.missing || []).map((e) => (

@@ -118,3 +118,30 @@ test("T4 — panel Nasib barang: penerimaan stok gagal menunjuk pindai terima ul
   expect(q("qc2-fate-apply-RL-1")).toBeNull();
   expect(q("qc2-fate-lost-RL-1")).toBeNull();
 });
+
+test("G6-C — Lengkapi: uang yang tidak lagi muat di tagihan → pilih rekening dulu, lalu dikirim lagi", async () => {
+  mockGet.mockResolvedValue({ data: [
+    { id: "rk1", name: "BCA Utama", entity_id: "ent_ksc", cash_type: "kas_besar", is_active: true },
+    { id: "rk2", name: "Mandiri", entity_id: "ent_ksc", cash_type: "kas_besar", is_active: true }] });
+  const pesan = "Sisa tagihan SO/1 sudah berubah, jadi Rp 1.776.000 dari retur ini dikembalikan tunai. Pilih rekening kas/bank.";
+  mockPost.mockRejectedValueOnce({ response: { status: 409, data: { detail: {
+    code: "PILIH_REKENING_REFUND", amount: 1776000, cash_type: "kas_besar", message: pesan } } } });
+  mockPost.mockResolvedValueOnce({ data: {} });
+  const selesai = jest.fn();
+  const ev = [{ id: "st9", seq: 2, status: "posting", at: "2026-12-24T03:00:00+00:00", by: "Finance", plan: { rolls: [], split: [] } }];
+  await mount(<ReturnRollSettlementsPanel ret={{ id: "sr9", entity_id: "ent_ksc", flow: "qc2", settlements: ev }} canApprove onChanged={selesai} />);
+  expect(q("roll-settlement-refund-bank-account")).toBeNull();
+  await act(async () => { q("roll-settlement-complete-2").click(); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  expect(teks(q("roll-settlement-error"))).toContain("dikembalikan tunai");
+  expect(q("roll-settlement-complete-2").disabled).toBe(true);                    // menunggu rekening dipilih
+  expect(teks(q("roll-settlement-refund-bank-account"))).toContain("Rekening pengembalian dana");
+  expect(selesai).not.toHaveBeenCalled();
+  const pilih = q("roll-settlement-refund-bank-account-select");
+  await act(async () => { pilih.value = "rk2"; pilih.dispatchEvent(new Event("change", { bubbles: true })); });
+  await act(async () => { q("roll-settlement-complete-2").click(); });
+  expect(mockPost).toHaveBeenLastCalledWith("/api/sales-returns/sr9/roll-settlement/st9/complete", { refund_account_id: "rk2" });
+  expect(selesai).toHaveBeenCalled();
+  expect(q("roll-settlement-refund-bank-account")).toBeNull();
+  expect(q("roll-settlement-error")).toBeNull();
+});

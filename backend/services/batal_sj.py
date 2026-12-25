@@ -24,6 +24,7 @@ from services import atomic_claim as saga
 from services import outbound_task_state as ots
 from services import pintu_status
 from services import rencana_kirim as rk
+from services.doc_events import catat_di_pesanan
 from services.kunci_pesanan import kunci_pesanan
 
 JENIS = "batal_sj"
@@ -184,6 +185,7 @@ async def _jalankan(n: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     await recompute_so_status(order_id)
     await segarkan_pesanan(order_id)
     await _pesanan_khusus(order_id, nomor, actor)
+    await catat_di_pesanan(order_id, "sj_batal", nomor, f"{nomor}: {isi['alasan']}. Barangnya kembali ke gudang.", aktor=isi["oleh"])
     await _niat.tutup(n)
     return {"shipment_no": nomor, "order_id": order_id, "baris": len(baris), "qty": round(sum(float(s.get("qty") or 0) for s in baris), 2),
             "alasan": isi["alasan"]}

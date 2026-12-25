@@ -1,26 +1,34 @@
-/** OPS-01 — kode roll tak dikenal: penyetuju menetapkan produk, pemilik & qty sebelum roll baru dibuat. */
+/** OPS-01 — kode roll tak dikenal: produk, PT pemilik, dan panjangnya diisi sebelum menjadi roll baru, atau ditutup sebagai salah
+ *  pindai. G3-A: diisi penghitungnya selama sesi terbuka, dan penyetuju sesudah dikirim; tersimpan per kode. */
 import KNSelect from "../../components/KNSelect";
 import ProductSelect from "../../components/ProductSelect";
 
-export default function UnknownRollForm({ lines, owners = [], specs, setSpecs }) {
+/** Isian yang tampil: yang sedang diketik, atau yang sudah tersimpan. */
+export const isianTemuan = (ln, specs) => ({ product_id: "", owner_entity_id: "", ...(ln.temuan?.bukan_roll ? {} : ln.temuan), ...(specs[ln.id] || {}) });
+
+export default function UnknownRollForm({ lines, owners = [], specs, setSpecs, onSimpan, onBukanRoll }) {
   if (!lines.length) return null;
   const set = (id, patch) => setSpecs({ ...specs, [id]: { ...(specs[id] || {}), ...patch } });
   return (
-    <div className="grid gap-1.5 rounded border border-[#FFE1B3] bg-[#FFF8EC] p-2" data-testid="unknown-roll-form">
-      <p className="text-[11.5px] font-semibold">Kode tak dikenal — tetapkan produk & pemilik agar dibuat roll baru saat finalisasi (kosongkan = tetap exception)</p>
-      {lines.map((ln) => (
-        <div key={ln.id} className="flex flex-wrap items-center gap-2 text-[11.5px]" data-testid={`unknown-roll-${ln.code}`}>
-          <span className="font-mono w-36 truncate">{ln.code}</span>
-          <div className="flex-1 min-w-48">
-            <ProductSelect compact triggerTestId={`unknown-roll-product-${ln.code}`} value={specs[ln.id]?.product_id || ""} label="Produk"
-              onSelect={(p) => set(ln.id, { product_id: p.id })} onClear={() => set(ln.id, { product_id: "" })} />
-          </div>
-          <KNSelect data-testid={`unknown-roll-owner-${ln.code}`} className="field w-40" value={specs[ln.id]?.owner_entity_id || ""} placeholder="Pemilik"
-            onValueChange={(v) => set(ln.id, { owner_entity_id: v })} options={owners} />
-          <input className="field w-24" type="number" min="0" placeholder={ln.measured_qty ?? "Qty"} value={specs[ln.id]?.qty ?? ""}
-            data-testid={`unknown-roll-qty-${ln.code}`} onChange={(e) => set(ln.id, { qty: e.target.value })} />
-        </div>
-      ))}
+    <div className="grid gap-1.5 rounded border border-kn-warning-soft bg-kn-warning-soft p-2" data-testid="unknown-roll-form">
+      <p className="text-fs-12 font-semibold">Kode tidak dikenal. Isi produk, PT pemilik, dan panjangnya supaya menjadi roll baru saat disetujui. Yang belum diisi dilanjutkan di opname hitung ulang.</p>
+      {lines.map((ln) => {
+        const isi = isianTemuan(ln, specs);
+        return (
+          <div key={ln.id} className="flex flex-wrap items-center gap-2 text-fs-12" data-testid={`unknown-roll-${ln.code}`}>
+            <span className="font-mono w-36 truncate" title={ln.code}>{ln.code}</span>
+            <div className="flex-1 min-w-48">
+              <ProductSelect compact triggerTestId={`unknown-roll-product-${ln.code}`} value={isi.product_id} label="Produk"
+                onSelect={(p) => set(ln.id, { product_id: p.id })} onClear={() => set(ln.id, { product_id: "" })} />
+            </div>
+            <KNSelect data-testid={`unknown-roll-owner-${ln.code}`} className="field w-40" value={isi.owner_entity_id} placeholder="PT pemilik"
+              onValueChange={(v) => set(ln.id, { owner_entity_id: v })} options={owners} />
+            <input className="field w-24" type="number" min="0" placeholder={ln.measured_qty ?? "Panjang"} value={isi.qty ?? ""} aria-label={`Panjang ${ln.code}`}
+              data-testid={`unknown-roll-qty-${ln.code}`} onChange={(e) => set(ln.id, { qty: e.target.value })} />
+            <button type="button" className="secondary-button" disabled={!isi.product_id || !isi.owner_entity_id} data-testid={`unknown-roll-simpan-${ln.code}`} onClick={() => onSimpan(ln, isi)}>Simpan</button>
+            <button type="button" className="link-button" data-testid={`unknown-roll-bukan-${ln.code}`} onClick={() => onBukanRoll(ln)}>Bukan roll</button>
+          </div>);
+      })}
     </div>
   );
 }

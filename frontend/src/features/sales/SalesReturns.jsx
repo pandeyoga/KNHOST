@@ -37,7 +37,7 @@ import KNSelect from "../../components/KNSelect";
 const STATUS_OPTIONS = [
   ["all", "Semua status"], ["draft", "Draf"], ["pending_approval", "Menunggu Persetujuan"],
   ["approved", "Disetujui"], ["inspecting", "Inspeksi"], ["inspected", "Siap diselesaikan"],
-  ["refund_settled", "Selesai · refund"], ["credit_settled", "Selesai · store credit"], ["nego_settled", "Selesai · nego"], ["settled", "Selesai · per roll (campuran)"],
+  ["refund_settled", "Selesai · refund"], ["credit_settled", "Selesai · saldo pelanggan"], ["nego_settled", "Selesai · nego"], ["settled", "Selesai · per roll (campuran)"],
   ["rejected", "Ditolak"], ["cancelled", "Dibatalkan"],
 ];
 const OPERATOR_STATUSES = ["all", "approved", "inspecting"];   // F-11-layar — tahap kerja Gudang/QC
@@ -189,7 +189,7 @@ export default function SalesReturns({ currentUser, onNavigate, onOpenDocument, 
       const st = res.data?.settlement || {};
       const cashMsg = st.cash_txn_number ? ` · refund tunai ${st.cash_txn_number}` : "";
       const outLabel = exchange ? "tukar barang — saldo untuk pesanan pengganti"
-        : ({ refund: "pengembalian dana", store_credit: "store credit", nego: "nego/diskon" }[outcome] || outcome);
+        : ({ refund: "pengembalian dana", store_credit: "saldo pelanggan", nego: "nego/diskon" }[outcome] || outcome);
       setNotice(`${ret.number} diselesaikan (${outLabel})${cashMsg}.`);
       showFresh(res.data); load();
     });

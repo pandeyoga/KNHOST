@@ -52,7 +52,7 @@ OUTCOME_TO_STATE: Dict[str, str] = {
 
 OUTCOME_LABEL: Dict[str, str] = {
     OUTCOME_REFUND: "Refund",
-    OUTCOME_STORE_CREDIT: "Store Credit (potong bon)",
+    OUTCOME_STORE_CREDIT: "Saldo pelanggan (potong bon)",
     OUTCOME_NEGO: "Nego (diskon)",
     OUTCOME_REJECT: "Tolak",
 }

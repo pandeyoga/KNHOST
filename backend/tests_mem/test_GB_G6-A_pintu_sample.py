@@ -1,167 +1,164 @@
-"""G6-A putaran 3 — catatan divisi dan harga pemenang di sample hanya dibaca pemegang izin menilai/memutus sample.
+"""G6-A — catatan divisi, harga pemenang, dan nama pemasok di sample hanya dibaca yang berhak.
 
 Semua rute baca aplikasi disapu sebagai sales pemegang tokonya, sales lain, dan gudang (ketiganya boleh membuka sample), lalu
-jawaban tulis, cetakan, dan unduhannya. Rute baru yang mengembalikan sample tanpa penyaji (`services/penyaji_sample.py`)
-memerahkan uji ini."""
-import asyncio
-import datetime as dt
+cetakan dan unduhannya. Jawaban rute tulis disapu di `test_GB_G6-A_pintu_tulis.py`. Yang menegakkannya satu tempat:
+`services/penyaji_sample.py`, dipanggil `redaksi_respons` untuk semua jawaban."""
+import pathlib
 import re
 
 import pytest
 
-from core_utils import now_iso, timeline_entry
-from pembantu_g1h import KSC, tanpa_rujukan_roll, uid
-from pembantu_g6a import dunia_beli, pesanan_beli, segar
-from pembantu_plg import pelanggan
+from pembantu_g6a_sample import (CATATAN, PEMASOK, PEMASOK2, PEMBACA, dunia_sample, penanda, sapu_baca, simpanan_uji)
 from pembantu_rqc import larik_bertapis
-from services.book_date import tanggal_buku
 
 pytestmark = pytest.mark.anyio
-CATATAN = "KATADALAM"          # ada di setiap catatan bebas divisi
-HARGA = ("913713", "913.713", "913,713")
-PEMASOK = "Pemasok Penanda G6A"
-#: Nama pemasok diperiksa di jalur yang membawa sample. Sebagai rekanan dokumen (surat perintah kerja, kontrak di jejak dokumen) ia
-#: memang tercantum (`field_visibility.KATALOG_SAJA`).
-JALUR_SAMPLE = ("/api/rnd", "/api/design", "/api/color-library", "/api/special-orders")
-PILIHAN_MITRA = "/api/rnd/revalidation/partners"   # daftar pilihan mitra di form uji ulang, bukan isi sample
-LEWATI = ("/stream", "/sse", "/api/live", "/api/handheld/live", "/api/auth/logout", "/backup")
-
-
-def hari(n: int) -> str:
-    return (dt.date.fromisoformat(tanggal_buku()) + dt.timedelta(days=n)).isoformat()
 
 
 @pytest.fixture(autouse=True, scope="module")
 def simpanan(tmp_path_factory):
-    from services import storage_service
     mp = pytest.MonkeyPatch()
-    mp.setattr(storage_service, "STORAGE_DIR", tmp_path_factory.mktemp("berkas"))
-    tanpa_rujukan_roll(mp)
+    simpanan_uji(mp, tmp_path_factory)
     with larik_bertapis():
         yield
     mp.undo()
 
 
-def _ronde(sup: str, no: int = 1, **isi):
-    return {"id": uid("rnd"), "round_no": no, "supplier_id": sup, "supplier_name": PEMASOK, "partner_kind": "supplier",
-            "type_code": "labdip", "status": "assessed", "result": "acc", "score": 90, "note": "Warna sudah cocok",
-            "due_date": hari(-2), "sent_at": now_iso(), "attachments": [], "measurements": {}, "cost": 913713, **isi}
-
-
-async def _sample(db, d, status: str = "in_progress", **isi):
-    smp = uid("smp")
-    dok = {"id": smp, "number": f"KSC/SMP-{smp[-6:]}", "title": "Sample penanda", "entity_id": KSC, "status": status,
-           "sample_types": ["labdip"], "spec_id": d["spec"], "spec_number": "KSC/SPEC-G6A", "unit": "yard", "design_id": d["desain"],
-           "color_target": {"color_id": d["warna"], "name": "Biru", "hex": "#1F4E99"}, "customer_id": d["cus"]["id"],
-           "special_order_id": d["od"], "target_date": hari(5), "purpose": "new_development", "material_issues": [], "cost_total": 913713,
-           "participants": [{"supplier_id": d["sup"], "supplier_name": PEMASOK, "partner_kind": "supplier", "status": "invited"}],
-           "rounds": [_ronde(d["sup"])], "decision": {}, "timeline": [timeline_entry("created", "Permintaan sample dibuat (draf)", "MD")],
-           "created_by": "MD", "created_at": now_iso(), "updated_at": now_iso(), **isi}
-    await db.md_samples.insert_one(dict(dok))
-    await db.special_orders.update_one({"id": d["od"]}, {"$push": {"sample_ids": smp}})
-    return smp
-
-
 @pytest.fixture(scope="module")
 async def d(simpanan, db, klien, akun, sesi, kepala_admin):
-    """Pesanan khusus dengan empat sample: sudah diputus lewat API, masih berjalan, dan dua sample lama yang catatannya
-    tersimpan menurut cara lama."""
-    d = await dunia_beli(db)
-    d["sales"], d["sales2"], d["gudang"] = await akun("sales"), await akun("sales"), await akun("warehouse")
-    d["cus"] = await pelanggan(db, nama="Toko Penanda G6A", sales_id=d["sales"]["id"])
-    await db.suppliers.update_one({"id": d["sup"]}, {"$set": {"name": PEMASOK}})
-    od = await pesanan_beli(db, d)
-    d["od"], d["v"], d["so"] = od["id"], od["linked_product_id"], uid("so")
-    await db.md_samples.delete_many({"special_order_id": od["id"]})
-    await db.special_orders.update_one({"id": od["id"]}, {"$set": {
-        "customer_id": d["cus"]["id"], "customer_name": d["cus"]["name"], "created_by": d["sales"]["email"], "sample_ids": [],
-        "status": "in_development", "expected_delivery": hari(60), "routed_at": now_iso()}, "$unset": {"pricing": "", "price_locked": ""}})
-    d["desain"], d["warna"], d["spec"] = uid("dsg"), uid("col"), uid("spec")
-    await db.design_gallery.insert_one({"id": d["desain"], "code": "DSG-G6A3", "title": "Motif penanda", "status": "approved", "version": 1,
-                                        "entity_id": KSC, "files": [], "versions": [], "timeline": [], "created_at": now_iso()})
-    await db.color_library.insert_one({"id": d["warna"], "code": "KN-G6A-3", "name": "Biru", "hex": "#1F4E99", "family": "biru",
-                                       "status": "active", "created_at": now_iso()})
-    tpl = (await db.products.find_one({"id": d["v"]}, {"_id": 0, "template_id": 1}))["template_id"]
-    await db.md_specs.insert_one({"id": d["spec"], "number": "KSC/SPEC-G6A", "status": "approved", "product_id": d["v"], "template_id": tpl,
-                                  "entity_id": KSC, "title": "Spesifikasi penanda", "target": {"fabric_type": "woven"}, "timeline": [],
-                                  "color_target": {"color_id": d["warna"]}, "design_id": d["desain"], "created_at": now_iso()})
-    d["diputus"], d["jalan"] = await _sample(db, d), await _sample(db, d)
-    lama = f"{CATATAN} lama, {PEMASOK} minta Rp 913.713"
-    d["lama1"] = await _sample(db, d, perkiraan_selesai=hari(9), perkiraan_alasan=lama, timeline=[
-        timeline_entry("perkiraan", "Perkiraan selesai", "MD", f"9 Januari 2027 (sebelumnya 5 Januari 2027) — {lama}")])
-    d["lama2"] = await _sample(db, d, perkiraan_selesai=hari(9), perkiraan_sebab="bahan", perkiraan_alasan=lama, timeline=[
-        timeline_entry("perkiraan", "Perkiraan selesai", "MD", f"9 Januari 2027 — Bahan sample belum siap · {lama}")])
-    d["h_md"] = await sesi(await akun("md"))
-    for sid in (d["diputus"], d["jalan"]):
-        r = await klien.patch(f"/api/perkiraan-selesai/sample/{sid}", headers=d["h_md"], json={
-            "tanggal": hari(12), "sebab": "bahan", "alasan": f"{CATATAN} perkiraan, {PEMASOK} minta Rp 913.713"})
-        assert r.status_code == 200, r.text
-    r = await klien.post(f"/api/rnd/samples/{d['diputus']}/decide", headers=kepala_admin, json={
-        "supplier_id": d["sup"], "reason_code": "mutu_terbaik", "price": 913713, "note": f"{CATATAN} pemenang",
-        "override_reason": f"{CATATAN} tanpa uji wajib", "supplier_sku": "PMS-G6A3"})
+    return await dunia_sample(db, klien, akun, sesi, kepala_admin)
+
+
+async def _sample(klien, d, sid: str, siapa: str = "sales") -> dict:
+    r = await klien.get(f"/api/rnd/samples/{sid}", headers=d[f"h_{siapa}"])
     assert r.status_code == 200, r.text
-    await db.md_samples.update_one({"id": d["jalan"]}, {"$push": {"rounds": _ronde(d["sup"], 2, status="open", result="")}})
-    for siapa in ("sales", "sales2", "gudang"):
-        d[f"h_{siapa}"] = await sesi(d[siapa])
-    return d
+    return r.json()
 
 
-def _penanda(teks: str, nama: bool) -> list:
-    out = [CATATAN] if CATATAN in teks else []
-    out += ["harga pemenang"] if any(h in teks for h in HARGA) else []
-    return out + (["nama pemasok"] if nama and PEMASOK in teks else [])
-
-
-def _alamat(d, jalur: str) -> list:
-    """Alamat yang dicoba untuk satu rute: tiap sample bila rutenya milik sample, selain itu dokumen di sekitarnya."""
-    isi = {"customer_id": d["cus"]["id"], "cid": d["cus"]["id"], "product_id": d["v"], "gallery_id": d["desain"], "design_id": d["desain"],
-           "color_id": d["warna"], "spec_id": d["spec"], "od_id": d["od"], "supplier_id": d["sup"], "jenis": "sample"}
-    if jalur.startswith("/api/special-orders"):
-        isi["order_id"] = d["od"]
-    if "sample" not in jalur and "doc_id" not in jalur and "source_id" not in jalur and "{ref_id}" not in jalur:
-        pilihan = [d["diputus"]]
-    else:
-        pilihan = [d[k] for k in ("diputus", "jalan", "lama1", "lama2")]
-    out = []
-    for sid in pilihan:
-        url = jalur.replace("{doc_type}", "md_sample_work_order" if "/pdf/" in jalur else "md_sample").replace("{ref_type}", "md_sample")
-        out.append(re.sub(r"\{([^}:]+)[^}]*\}", lambda m: isi.get(m[1], sid), url))   # noqa: B023
-    return list(dict.fromkeys(out)) + ([jalur.replace("{doc_type}", "sample").replace("{doc_id}", d["diputus"])]
-                                       if "{doc_type}/{doc_id}" in jalur and "/pdf/" not in jalur else [])
-
-
-PARAM = {"/api/documents/trace-search": "q=Sample", "/api/documents/resolve": "number=SMP", "/api/rnd/labdip-history": "color_id=WARNA",
-         "/api/documents/trace/{doc_type}/{doc_id}/print": "format=html", "/api/pdf/render/{doc_type}/{source_id}": "format=html"}
-
-
-async def _sapu(klien, d, h, *, nama: bool) -> tuple:
-    import server
-    bocor, terbaca = {}, set()
-    for rt in server.app.routes:
-        jalur = getattr(rt, "path", "")
-        if not jalur.startswith("/api/") or "GET" not in (getattr(rt, "methods", None) or set()) or any(x in jalur for x in LEWATI):
-            continue
-        for url in _alamat(d, jalur):
-            tanya = PARAM.get(jalur, "").replace("WARNA", d["warna"])
-            try:
-                r = await asyncio.wait_for(klien.get(url + (f"?{tanya}" if tanya else ""), headers=h), timeout=20)
-            except Exception:  # noqa: BLE001 — rute yang galat di basis data tiruan tidak mengembalikan apa-apa
-                continue
-            if r.status_code != 200:
-                continue
-            terbaca.add(jalur)
-            kena = _penanda(r.text, nama and jalur.startswith(JALUR_SAMPLE) and jalur != PILIHAN_MITRA)
-            if kena:
-                bocor[url] = kena
-    return terbaca, bocor
-
-
-@pytest.mark.parametrize("siapa", ["sales", "sales2", "gudang"])
-async def test_semua_rute_baca_tanpa_catatan_dalam_dan_harga_pemenang(klien, d, siapa):
-    terbaca, bocor = await _sapu(klien, d, d[f"h_{siapa}"], nama=siapa != "gudang")   # gudang membuka data pemasok
-    assert {"/api/rnd/samples", "/api/rnd/samples/{sample_id}"} <= terbaca
+@pytest.mark.parametrize("siapa", PEMBACA)
+async def test_semua_rute_baca_tanpa_catatan_dalam_harga_dan_pemasok(klien, d, siapa):
+    terbaca, bocor = await sapu_baca(klien, d, siapa)
+    assert {"/api/rnd/samples", "/api/rnd/samples/{sample_id}", "/api/rnd/specs/{spec_id}", "/api/special-orders/{order_id}",
+            "/api/color-library/{color_id}/links", "/api/products/{product_id}"} <= terbaca
     assert len(terbaca) > 60, f"hanya {len(terbaca)} rute terbaca"
     assert not bocor, "\n".join(f"{u}: {k}" for u, k in bocor.items())
+
+
+# ─── Pemasok disamarkan, pesertanya tetap bisa dibedakan ────────────────────
+async def test_dua_pemasok_satu_sample_tetap_terpisah(klien, d):
+    s = await _sample(klien, d, d["jalan"])
+    assert [(p["supplier_id"], p["supplier_name"]) for p in s["participants"]] == [("mitra-a", "Pemasok A"), ("mitra-b", "Pemasok B")]
+    assert [(r["supplier_id"], r["round_no"], r["supplier_name"]) for r in s["rounds"]] == [
+        ("mitra-a", 1, "Pemasok A"), ("mitra-b", 1, "Pemasok B"), ("mitra-a", 2, "Pemasok A")]
+    assert s["rounds"][1]["note"] == "Contoh dari Pemasok B sudah cocok"
+    diputus = await _sample(klien, d, d["diputus"])
+    assert diputus["decision"]["supplier_id"] == diputus["participants"][0]["supplier_id"] == "mitra-a"
+    ulang = await _sample(klien, d, d["ulang2"])
+    assert ulang["revalidation"]["supplier_name"] == "Pemasok A" and ulang["revalidation"]["reason"] == "Uji ulang atas keputusan PIC"
+    baris = next(x for x in (await klien.get("/api/rnd/samples", headers=d["h_sales"])).json()["items"] if x["id"] == d["jalan"])
+    assert [p["supplier_id"] for p in baris["participants"]] == ["mitra-a", "mitra-b"]
+
+
+async def test_penanda_sama_untuk_pemasok_lain_di_sample_lain(klien, d, db):
+    """Kunci hanya urutan di sample itu: pemasok yang sama bisa berhuruf lain di sample lain, jadi tidak menunjuk siapa pun."""
+    from pembantu_g6a_sample import peserta, ronde, tulis_sample
+    sid = await tulis_sample(db, d, participants=[peserta(d["sup2"], PEMASOK2)], rounds=[ronde(d["sup2"], 1, PEMASOK2)])
+    s = await _sample(klien, d, sid)
+    assert s["participants"][0]["supplier_id"] == "mitra-a" and s["rounds"][0]["supplier_name"] == "Pemasok A"
+    asli = await _sample(klien, d, sid, "gudang")   # gudang boleh melihat pemasok
+    assert asli["participants"][0]["supplier_id"] == d["sup2"] and asli["rounds"][0]["supplier_name"] == PEMASOK2
+
+
+async def test_surat_dicetak_menurut_pemasok_yang_dipilih(klien, d):
+    async def surat(kunci, siapa="sales"):
+        r = await klien.get(f"/api/pdf/render/md_sample_work_order/{d['jalan']}?format=html&supplier_id={kunci}", headers=d[f"h_{siapa}"])
+        assert r.status_code == 200, r.text
+        return r.text
+
+    # Kunci "Pemasok A/B" dari layar sales diperiksa lewat pembaca yang boleh melihat nama; surat untuk sales sendiri boleh tanpa nama (G2-D).
+    satu, dua = await surat("mitra-a", "gudang"), await surat("mitra-b", "gudang")
+    assert PEMASOK in satu and PEMASOK2 not in satu
+    assert PEMASOK2 in dua and PEMASOK not in dua
+    assert PEMASOK2 in await surat(d["sup2"], "gudang")
+    assert PEMASOK2 not in await surat("mitra-a") and PEMASOK not in await surat("mitra-b")
+
+
+async def test_kunci_netral_diterima_saat_menulis(klien, d, db, akun, sesi, peran_tanpa_acuan):
+    """Peran yang mengerjakan sample tanpa hak melihat pemasok memilih "Pemasok B"; yang tersimpan tetap pemasok aslinya."""
+    h = await sesi(await akun(await peran_tanpa_acuan({"rnd": ["view", "submit", "assess", "decide"]})))
+    r = await klien.post(f"/api/rnd/samples/{d['jalan']}/rounds", headers=h, json={"supplier_id": "mitra-b", "type_code": "labdip"})
+    assert r.status_code == 200, r.text
+    assert [x["supplier_id"] for x in r.json()["rounds"]][-1] == "mitra-b"
+    baru = (await db.md_samples.find_one({"id": d["jalan"]}, {"_id": 0, "rounds": 1}))["rounds"][-1]
+    assert (baru["supplier_id"], baru["supplier_name"], baru["round_no"]) == (d["sup2"], PEMASOK2, 2)
+    uji = await klien.get(f"/api/rnd/samples/{d['jalan']}/required-tests?supplier_id=mitra-a", headers=h)
+    assert uji.status_code == 200 and uji.json() == (await klien.get(
+        f"/api/rnd/samples/{d['jalan']}/required-tests?supplier_id={d['sup']}", headers=d["h_admin"])).json()
+
+
+async def test_versi_warna_per_pemasok_bernomor_sama_di_semua_daftar(klien, d):
+    async def versi(url, ambil):
+        r = await klien.get(url, headers=d["h_sales"])
+        assert r.status_code == 200, r.text
+        return {v["supplier_color_name"]: (v["supplier_id"], v["supplier_name"]) for v in ambil(r.json())}
+
+    harap = {"Blue 77": ("mitra-1", "Pemasok 1"), "Navy 9": ("mitra-2", "Pemasok 2")}
+    assert await versi(f"/api/color-library/{d['warna']}/links", lambda j: j["supplier_variants"]) == harap
+    assert await versi("/api/color-library/supplier-variants", lambda j: [v for v in j if v["color_id"] == d["warna"]]) == harap
+    # Di data barang, warna menurut pemasok tidak dikirim sama sekali (aturan G5-D).
+    assert "supplier_colors" not in (await klien.get(f"/api/products/{d['produk']}", headers=d["h_sales"])).json()
+
+
+async def test_riwayat_labdip_menyebut_huruf_yang_sama_dengan_rinciannya(klien, d):
+    r = await klien.get("/api/rnd/labdip-history", params={"color_id": d["warna"]}, headers=d["h_sales"])
+    assert r.status_code == 200, r.text
+    riwayat = {(x["supplier_name"], x["round_no"]) for x in r.json()["items"] if x["sample_id"] == d["jalan"]}
+    assert riwayat == {(x["supplier_name"], x["round_no"]) for x in (await _sample(klien, d, d["jalan"]))["rounds"]}
+    assert {("Pemasok A", 1), ("Pemasok B", 1), ("Pemasok A", 2)} <= riwayat
+
+
+async def test_kartu_warna_pelanggan_mengikuti_hak_pencetaknya(klien, d, db, monkeypatch):
+    from services import color_card_pdf
+    await db.color_library.update_one({"id": d["warna"]}, {"$set": {"exclusive_customer_id": d["cus"]["id"], "exclusive_customer_name": d["cus"]["name"]}})
+    cetak = []
+    monkeypatch.setattr(color_card_pdf, "render_pdf", lambda html: (cetak.append(html) or b"%PDF", None))
+    for siapa in ("sales", "gudang"):
+        r = await klien.get(f"/api/color-library/customer-colors/{d['cus']['id']}/card", headers=d[f"h_{siapa}"])
+        assert r.status_code == 200, r.text
+    await db.color_library.update_one({"id": d["warna"]}, {"$unset": {"exclusive_customer_id": "", "exclusive_customer_name": ""}})
+    assert "Pemasok 1</b>: Blue 77" in cetak[0] and not penanda(cetak[0], PEMASOK, PEMASOK2)
+    assert f"{PEMASOK}</b>: Blue 77" in cetak[1]
+
+
+async def test_cari_nama_pemasok_hanya_untuk_yang_boleh_melihatnya(klien, d):
+    async def cari(siapa, q):
+        r = await klien.get("/api/rnd/samples", params={"q": q}, headers=d[f"h_{siapa}"])
+        assert r.status_code == 200, r.text
+        return r.json()["count"]
+
+    assert await cari("sales", PEMASOK2) == 0 and await cari("gudang", PEMASOK2) > 0 and await cari("sales", "Sample penanda") > 0
+
+
+# ─── Penyaringnya satu, di mana pun sample itu diletakkan ───────────────────
+def test_penyaring_mengenali_sample_di_kedalaman_mana_pun():
+    from services.penyaji_sample import Hak, saring_jawaban
+    s = {"id": "smp1", "sample_types": ["labdip"], "participants": [{"supplier_id": "s1", "supplier_name": "Tenunan Jaya"}],
+         "rounds": [{"round_no": 1, "supplier_id": "s1", "supplier_name": "Tenunan Jaya", "cost": 5, "over_limit_reason": "rahasia"}],
+         "decision": {"decided_by": "MD", "supplier_id": "s1", "supplier_name": "Tenunan Jaya", "price": 7, "note": "rahasia"}}
+    isi = {"a": [{"b": {"apa_pun": s}}], "customer_name": "Tenunan Jaya"}
+    out = saring_jawaban(isi, Hak())
+    dalam = out["a"][0]["b"]["apa_pun"]
+    assert dalam["rounds"] == [{"round_no": 1, "supplier_id": "mitra-a", "supplier_name": "Pemasok A"}]
+    assert dalam["decision"] == {"decided_by": "MD", "supplier_id": "mitra-a", "supplier_name": "Pemasok A"}
+    assert out["customer_name"] == "Tenunan Jaya"          # nama pelanggan yang kebetulan sama bukan urusan sample
+    assert saring_jawaban(isi, Hak(True, True, True)) == isi and s["decision"]["price"] == 7   # aslinya tidak berubah
+
+
+def test_rute_tidak_menyaring_sendiri():
+    """Penyaringan per rute mudah terlupa di rute berikutnya; satu-satunya pemanggilnya `redaksi_respons`."""
+    akar = pathlib.Path(__file__).resolve().parents[1]
+    pemanggil = {p.name for m in ("routers", "services") for p in (akar / m).glob("*.py")
+                 if re.search(r"penyaji(_sample)?\.(saring|sajikan)|import .*\b(saring_jawaban|sajikan)\b", p.read_text())}
+    assert pemanggil == {"redaksi_respons.py"}
 
 
 async def test_unduhan_daftar_sample_tanpa_catatan_dalam(klien, d):
@@ -174,7 +171,7 @@ async def test_unduhan_daftar_sample_tanpa_catatan_dalam(klien, d):
     for siapa in ("sales", "sales2"):
         isi = {"dataset": "md_samples", "columns": (await kumpulan(siapa))["md_samples"]}
         r = await klien.post("/api/export-center/preview", headers=d[f"h_{siapa}"], json=isi)
-        assert r.status_code == 200 and len(r.json()["rows"]) >= 4 and not _penanda(r.text, True), r.text
+        assert r.status_code == 200 and len(r.json()["rows"]) >= 4 and not penanda(r.text, PEMASOK, PEMASOK2), r.text
 
 
 async def test_riwayat_menampilkan_sebab_umum_tanpa_catatan_bebasnya(klien, d):
@@ -210,13 +207,3 @@ async def test_hak_baca_mengikuti_izin_bukan_nama_peran(klien, d, akun, sesi, pe
     assert "note" not in isi["lihat"]["decision"] and "price" not in isi["lihat"]["decision"] and "cost_total" not in isi["lihat"]
     assert CATATAN in isi["nilai"]["decision"]["note"] and "price" not in isi["nilai"]["decision"]
     assert "note" not in isi["biaya"]["decision"] and isi["biaya"]["decision"]["price"] == 913713
-
-
-async def test_jawaban_sesudah_menulis_juga_tersaring(klien, d):
-    """Dijalankan terakhir: sample yang diputus ditandai jadi lalu diserahkan."""
-    jawab = [("sales", await klien.patch(f"/api/rnd/samples/{d['jalan']}", headers=d["h_sales"], json={"brief": "Warna lebih muda"})),
-             ("gudang", await klien.post(f"/api/rnd/samples/{d['diputus']}/finish", headers=d["h_gudang"], json={})),
-             ("gudang", await klien.post(f"/api/rnd/samples/{d['diputus']}/deliver", headers=d["h_gudang"], json={"to": "sales"}))]
-    for siapa, r in jawab:
-        assert r.status_code == 200, r.text
-        assert r.json()["timeline"] and not _penanda(r.text, siapa == "sales"), r.request.url.path

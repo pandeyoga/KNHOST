@@ -422,13 +422,17 @@ async def generate_barcode(payload: BarcodeGenerate, request: Request) -> Dict[s
         product = safe_doc(await db.products.find_one({"id": payload.target_id}, {"_id": 0}))
         if not product:
             raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
+        # Label = teks jadi, tidak terbaca penyaring isian: grade dan pemasok hanya dicetak untuk yang boleh melihatnya.
+        from services.field_visibility import pelaku_boleh_lihat
+        sifat = " | ".join([f"{judul}: {product.get(isian) or ''}" for judul, isian in (("Grade", "grade"), ("Supplier", "supplier"))
+                            if await pelaku_boleh_lihat(isian)])
         label_html = f"""
         <html><head><style>body{{font-family:Arial,sans-serif;margin:0;padding:4px}}
         .label{{width:80mm;padding:6px;border:1px solid #ccc;text-align:center}}
         h3{{margin:0;font-size:11px}} p{{margin:2px 0;font-size:9px}} .barcode{{font-size:22px;letter-spacing:4px}}</style></head>
         <body><div class='label'><h3>{product.get('name','-')}</h3><div class='barcode'>||| {product.get('sku','')} |||</div>
         <p>SKU: {product.get('sku','')}</p><p>{product.get('category','')} | {product.get('variant','')} | {product.get('color','')}</p>
-        <p>Grade: {product.get('grade','')} | Supplier: {product.get('supplier','')}</p></div></body></html>
+        <p>{sifat}</p></div></body></html>
         """
         await audit(actor["name"], "barcode_generated", "product", payload.target_id,
                     {"label_size": payload.label_size})

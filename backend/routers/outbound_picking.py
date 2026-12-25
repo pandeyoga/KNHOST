@@ -525,6 +525,11 @@ async def _putuskan_eskalasi(task: Dict[str, Any], actor: Dict[str, Any], adjust
                 dok = (await _odk.dokumen_terbuka(order, [task["product_id"]]))[task["product_id"]]
                 if dok:
                     raise HTTPException(status_code=409, detail=_odk.pesan_dokumen(task.get("product_name") or task["product_id"], dok))
+            from services import permintaan_perubahan_service as _pps   # G6-B — berfaktur: nilainya turun lewat nota selisih
+            faktur = await _pps._faktur(order["id"])
+            if faktur:
+                from services.book_date import periksa_periode_dokumen_409
+                await periksa_periode_dokumen_409(order.get("entity_id") or "", None, jenis="nota kredit")
             await _claim()
             # 1) Lepas selisih reservasi roll (parsial, per produk+gudang task ini). FIX-3b (STM-OUT-1) — roll yang
             #    sudah dipindai/terkirim di tugas ini dikecualikan; status `in_transit_sales` tidak pernah dilepas.
@@ -586,6 +591,8 @@ async def _putuskan_eskalasi(task: Dict[str, Any], actor: Dict[str, Any], adjust
                               f"{original_qty:g} → {adjusted_qty:g} (roll dilepas {released:g}). "
                               f"{resolution_notes}").strip(),
                  }}})
+            if faktur and abs(float(order.get("grand_total") or 0) - pricing["grand_total"]) > 0.01:
+                await _pps.nota_barang_kurang(order, pricing, task, adjusted_qty, faktur, actor, resolution_notes)
             # G2-fix (tinjauan akhir uang M-2) — nilai pesanan berubah → jadwal tagihan & kode bayar disegarkan.
             from services import billing_schedule_service as _bss
             await _bss.kait_aman("qty disesuaikan eskalasi gudang", _bss.on_order_changed, order["id"], actor)
