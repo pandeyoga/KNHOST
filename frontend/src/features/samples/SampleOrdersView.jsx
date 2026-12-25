@@ -52,10 +52,10 @@ const TABS = [["orders", "Pesanan Sample"], ["desk", "Meja Cutting"], ["location
 // Fase 3 · P3 (L-04) — kolom daftar (ResponsiveTable: tabel ≥641 px, kartu di HP).
 const SAMPLE_COLUMNS = [
   { key: "number", header: "Nomor", mobile: "subtitle", render: (o) => <span className="font-semibold text-kn-action">{o.number}</span> },
-  { key: "customer", header: "Pelanggan", mobile: "title", render: (o) => o.customer_name },
+  { key: "customer", header: "Pelanggan", mobile: "title", lebar: 230, render: (o) => o.customer_name },
   { key: "sales", header: "Sales", priority: 2, render: (o) => o.sales_name },
   { key: "tanggal", header: "Tanggal", priority: 3, render: (o) => formatDate(o.created_at) },
-  { key: "items", header: "Barang", priority: 1, mobileWrap: true, render: (o) => (o.items || []).map((i) => `${i.product_name} ${formatQty(i.quantity)} ${i.base_unit || i.unit}`).join(", ") },
+  { key: "items", header: "Barang", priority: 1, lebar: 220, mobileWrap: true, render: (o) => (o.items || []).map((i) => `${i.product_name} ${formatQty(i.quantity)} ${i.base_unit || i.unit}`).join(", ") },
   { key: "value", header: "Nilai", align: "right", mobile: "amount", render: (o) => (o.sample_billing === "free" ? <span data-testid="sample-billing-free">Gratis</span>
     : <span data-testid="sample-billing-paid">{formatCurrency(o.grand_total)}</span>) },
   { key: "status", header: "Status", mobile: "badge", render: (o) => <StatusSample o={o} /> },

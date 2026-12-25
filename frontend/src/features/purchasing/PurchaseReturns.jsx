@@ -533,13 +533,12 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
           { key: "number", header: "Nomor", mobile: "subtitle", render: (r) => <span className="font-semibold text-kn-action">{r.number}</span> },
           { key: "supplier", header: "Supplier", mobile: "title", render: (r) => r.supplier_name || supName(r.supplier_id) },
           { key: "tanggal", header: "Tanggal", render: (r) => formatDate(r.created_at) },
-          { key: "po", header: "PO", render: (r) => r.po_number },
+          { key: "po", header: "PO", render: (r) => <>{r.po_number}{r.origin_sales_return_number && <span className="block text-fs-12 text-kn-text-2">dari {r.origin_sales_return_number}</span>}</> },
           { key: "isi", header: "Isi", priority: 3, render: (r) => `${r.items?.length || 0} barang${jumlahRoll(r) ? `, ${jumlahRoll(r)} roll` : ""}` },
           { key: "nilai", header: "Nilai", align: "right", mobile: "amount", render: (r) => formatCurrency(r.total_amount) },
           { key: "nota", header: "Nota Debit", render: (r) => r.debit_note_number },
           { key: "status", header: "Status", mobile: "badge", render: (r) => <StatusRetur r={r} /> },
-          { key: "posisi", header: "Posisi", lebar: 190, mobileWrap: true, render: (r) => <PosisiSel posisi={r.posisi} testId={`pret-position-${r.id}`} /> },
-          { key: "asal", header: "Dari retur jual", priority: 4, render: (r) => r.origin_sales_return_number },
+          { key: "posisi", header: "Posisi", lebar: 240, className: "min-w-[180px]", mobileWrap: true, render: (r) => <PosisiSel posisi={r.posisi} testId={`pret-position-${r.id}`} /> },
         ]}
         actions={(r) => (<>
           {r.status === "draft" && <Button kecil icon={Send} testId={`return-submit-${r.id}`} onClick={() => act(r.id, "submit")}>Ajukan</Button>}

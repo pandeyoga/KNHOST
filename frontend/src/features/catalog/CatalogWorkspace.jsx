@@ -148,11 +148,11 @@ export default function CatalogWorkspace({ currentUser, selectedEntity, focus, l
           filtered={!!query || Object.values(filters).some(Boolean)} onReset={() => { setPage(0); setQuery(""); setFilters(emptyCatalogFilters); }}
           empty={<EmptyState title="Belum ada produk" actionLabel={caps.create ? "Buat induk produk" : undefined} onAction={caps.create ? () => setModal("create") : undefined} testId="catalog-empty" />}
           columns={[
-            { key: "nama", header: "Produk", mobile: "title", lebar: 340, render: t => <span className="inline-flex max-w-full items-center gap-2"><FotoKecil induk={t} /><span className="truncate font-semibold" data-testid={`catalog-name-${t.id}`}>{t.name}</span></span> },
+            { key: "nama", header: "Produk", mobile: "title", lebar: 300, render: t => <span className="inline-flex max-w-full items-center gap-2"><FotoKecil induk={t} /><span className="truncate font-semibold" data-testid={`catalog-name-${t.id}`}>{t.name}</span></span> },
             { key: "prefix", header: "Awalan SKU", mobile: "subtitle", render: t => t.sku_prefix },
             { key: "jenis", header: "Kategori", render: t => <span data-testid={`catalog-category-${t.id}`}>{jenisKain(t)}</span> },
             { key: "varian", header: "Varian", align: "right", render: t => <span data-testid={`catalog-variant-count-${t.id}`}>{t.variant_count}</span> },
-            { key: "beda", header: "Dibedakan oleh", priority: 3, render: t => <span data-testid={`catalog-axes-${t.id}`}>{axesText(t.axes) || "Satu varian"}</span> },
+            { key: "beda", header: "Dibedakan oleh", priority: 3, lebar: 170, render: t => <span data-testid={`catalog-axes-${t.id}`}>{axesText(t.axes) || "Satu varian"}</span> },
             { key: "harga", header: "Harga", align: "right", mobile: "amount", lebar: 320, render: t => <span data-testid={`catalog-price-${t.id}`}>{hargaInduk(t)}</span> },
           ]} />}
       {total > 0 && <PaginationBar testId="catalog-pager" label="produk" page={page + 1} pageSize={PAGE} total={total} hasMore={(page + 1) * PAGE < total} loading={loading}

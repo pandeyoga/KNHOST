@@ -72,15 +72,15 @@ export default function InternalRequestsView({ currentUser, selectedEntity = "al
     ...Object.entries(PIN_STATUS_LABEL).map(([key, label]) => ({ key, label, count: summary.by_status ? per[key] || 0 : undefined }))];
   const kolom = useMemo(() => [
     { key: "number", header: "Nomor", mobile: "subtitle", render: (r) => <span className="whitespace-nowrap">{r.number}</span> },
-    { key: "barang", header: "Barang", mobile: "title", lebar: 300, render: (r) => `${r.items?.[0]?.product_name || "Tanpa barang"}${r.items?.length > 1 ? ` dan ${r.items.length - 1} lainnya` : ""}` },
+    { key: "barang", header: "Barang", mobile: "title", lebar: 230, render: (r) => `${r.items?.[0]?.product_name || "Tanpa barang"}${r.items?.length > 1 ? ` dan ${r.items.length - 1} lainnya` : ""}` },
     { key: "jumlah", header: "Jumlah", align: "right", render: (r) => (r.items?.length === 1
       ? <QtyDual rolls={r.items[0].qty_rolls} measure={r.items[0].quantity} unit={r.items[0].unit} /> : `${r.items?.length || 0} barang`) },
     { key: "needed_date", header: "Dibutuhkan", render: (r) => (r.needed_date ? formatDate(r.needed_date) : "Tidak ditentukan") },
-    { key: "reason", header: "Alasan", mobileWrap: true, render: (r) => [r.reason, r.source_order_number && `untuk ${r.source_order_number}`].filter(Boolean).join(", ") },
+    { key: "reason", header: "Alasan", lebar: 170, mobileWrap: true, render: (r) => [r.reason, r.source_order_number && `untuk ${r.source_order_number}`].filter(Boolean).join(", ") },
     { key: "peminta", header: "Peminta", mobile: "hidden", render: (r) => actorLabel(r.requested_by) },
     { key: "sumber", header: "PT sumber", render: (r) => (r.interco_number_buyer
       ? <span data-testid={`pin-ic-${r.id}`}>{r.interco_number_buyer}</span> : r.source_entity_name || "Belum ditentukan") },
-    { key: "est_value", header: "Perkiraan nilai", align: "right", mobile: "amount", render: (r) => formatCurrency(r.est_value) },
+    { key: "est_value", header: "Perkiraan", align: "right", mobile: "amount", render: (r) => formatCurrency(r.est_value) },
     { key: "status", header: "Status", mobile: "badge", render: (r) => <PinStatus status={r.status} /> },
   ], []);
 
