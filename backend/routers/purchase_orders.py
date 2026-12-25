@@ -279,6 +279,36 @@ async def _create_inbound_tasks_for_po(po: Dict[str, Any]) -> None:
                               "parent", note=f"penerimaan {item.get('product_name', '')}".strip())
 
 
+async def sapu_tugas_po(sejak: str, sebelum: str) -> int:
+    """G7-T3 — penyapu berkala (`niat.sapu`): PO siap diterima yang prosesnya mati sebelum semua tugas penerimaannya dibuat,
+    padahal tanpa tugas barangnya tidak bisa diterima. Hanya baris yang belum pernah punya tugas; PO kontrak memang tanpa tugas.
+    → jumlah PO yang dilengkapi."""
+    from services import atomic_claim
+    beres = 0
+    async for po in db.purchase_orders.find({"status": "pending", "po_type": {"$ne": "blanket"},
+                                             "updated_at": {"$gt": sejak, "$lt": sebelum}}, {"_id": 0}):
+        try:
+            if not await _tanpa_tugas(po):
+                continue
+            po = await atomic_claim.claim("purchase_orders", po["id"], "po_tugas_gudang", precondition={"status": "pending"}, actor="System")
+            try:
+                baris = await _tanpa_tugas(po)
+                if baris:
+                    await _create_inbound_tasks_for_po({**po, "items": baris})
+                    await kedatangan_berubah(po)
+                    beres += 1
+            finally:
+                await atomic_claim.release("purchase_orders", po["id"], po[atomic_claim.LOCK]["token"])
+        except Exception as exc:  # noqa: BLE001 — satu kegagalan tidak menghentikan sisanya; dicoba lagi putaran berikutnya
+            logger.warning("[po] tugas penerimaan %s belum dilengkapi: %s", po["id"], getattr(exc, "detail", None) or exc)
+    return beres
+
+
+async def _tanpa_tugas(po: Dict[str, Any]) -> List[Dict[str, Any]]:
+    ada = await db.wms_tasks.distinct("product_id", {"po_id": po["id"], "flow_type": "inbound"})
+    return [it for it in po.get("items") or [] if it.get("product_id") not in ada]
+
+
 PO_CARI = ["po_number", "supplier_name", "warehouse_name", "sales_name", "pr_number", "items.product_name", "items.sku"]
 
 

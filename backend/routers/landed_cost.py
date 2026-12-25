@@ -279,15 +279,27 @@ async def approve_landed_cost(voucher_id: str, request: Request) -> Dict[str, An
     # INV-ATOMIC-01 — klaim voucher (masih pending approval) SESUDAH validasi, sebelum HPP roll
     # ditulis: klik ganda / dua approver → satu 409, bukan alokasi dobel ke roll.
     from services import atomic_claim as _saga
+    from services import niat
+    n = {"basis": alloc["basis"], "roll_count": alloc["roll_count"], "allocated_total": alloc["allocated_total"],
+         "allocations": allocations, "capitalization": capitalization, "pelaku": niat.pelaku(actor)}
     await _saga.claim("landed_cost_vouchers", voucher_id, "landed_cost_approve",
-                      precondition={"status": v.get("status")}, actor=actor["name"])
+                      precondition={"status": v.get("status")}, actor=actor["name"], niat=n)
+    return _hydrate(await _bebankan(v, n))
+
+
+async def _bebankan(v: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
+    """Sesudah voucher diklaim: harga pokok roll naik (sekali per roll per voucher) → voucher `applied`, kunci lepas → jurnal.
+    `n` = hitungan yang disetujui, tersimpan di kuncinya; diteruskan dari hitungan itu bila prosesnya mati (G7-T3)."""
+    from services import atomic_claim as _saga
+    voucher_id, alloc, allocations, capitalization = v["id"], n, n["allocations"], n["capitalization"]
+    actor = {"name": "", **n["pelaku"]}
     try:
         applied_count = await apply_allocation_to_rolls(v["voucher_number"], allocations)
     except Exception as exc:  # noqa: BLE001
         await _saga.mark_failed("landed_cost_vouchers", voucher_id, str(exc))
         raise
     updated = await db.landed_cost_vouchers.find_one_and_update(
-        {"id": voucher_id},
+        {"id": voucher_id, "status": "pending_approval"},
         {**_saga.finish_set({"status": "applied", "approval_status": "approved",
                              "approved_by": actor["name"], "approved_at": now_iso(), "applied_at": now_iso(),
                              "effective_basis": alloc["basis"], "allocations": allocations,
@@ -301,6 +313,8 @@ async def approve_landed_cost(voucher_id: str, request: Request) -> Dict[str, An
              "applied", "Disetujui dan dibebankan ke harga pokok roll", actor["name"],
              f"{applied_count} roll · {rupiah(alloc['allocated_total'])} · dibagi menurut {_DASAR.get(alloc['basis'], alloc['basis'])}")}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if updated is None:   # kuncinya dilepas admin lalu voucher diputus di tempat lain
+        raise HTTPException(status_code=409, detail="Biaya masuk ini tidak sedang menunggu persetujuan.")
     # S#074 (LC-APPLY-GL): jurnal landed cost — PK-26: Dr Persediaan / Dr WIP makloon / Dr HPP|biaya masuk (porsi roll
     # keluar) / Cr Hutang dari `capitalization` tersimpan. PK-18 — lewat pintu tahan-gagal:
     # HPP roll sudah berubah, jadi jurnal gagal tidak membatalkan voucher dan tidak 500 (tampil di Posting Gagal).
@@ -315,7 +329,13 @@ async def approve_landed_cost(voucher_id: str, request: Request) -> Dict[str, An
     await audit(actor["name"], "landed_cost_applied", "landed_cost", voucher_id, {
         "voucher_number": v.get("voucher_number"), "rolls": applied_count,
         "allocated": alloc["allocated_total"], "basis": alloc["basis"], "capitalization": capitalization})
-    return _hydrate(safe_doc(updated))
+    return safe_doc(updated)
+
+
+async def lanjutkan_setujui(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:
+    """G7-T3 — pelanjut `landed_cost_approve`."""
+    from services import niat
+    return await niat.teruskan("landed_cost_vouchers", doc, "landed_cost_approve", _bebankan)
 
 
 @router.post("/landed-costs/{voucher_id}/reject")
@@ -375,17 +395,34 @@ async def pay_landed_cost(voucher_id: str, payload: LandedCostPaymentCreate, req
     # INV-ATOMIC-01 — klaim voucher (status applied) SESUDAH validasi sisa, sebelum kas lahir:
     # dua pembayaran bersamaan tidak boleh sama-sama lolos cek sisa → satu 409.
     from services import atomic_claim as _saga
+    from services import niat
+    n = {"pay_id": new_id("pay"), "amount": amount, "method": payload.method, "notes": payload.notes,
+         "paid_at": payload.paid_at or "", "account_id": rek["account_id"], "cash_type": rek["cash_type"],
+         "pelaku": niat.pelaku(actor)}
     await _saga.claim("landed_cost_vouchers", voucher_id, "landed_cost_pay",
-                      precondition={"status": "applied"}, actor=actor["name"])
-    pay_id = new_id("pay")
+                      precondition={"status": "applied"}, actor=actor["name"], niat=n)
+    return await _catat_bayar(v, n)
+
+
+async def lanjutkan_bayar(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:
+    """G7-T3 — pelanjut `landed_cost_pay`."""
+    from services import niat
+    return await niat.teruskan("landed_cost_vouchers", doc, "landed_cost_pay", _catat_bayar)
+
+
+async def _catat_bayar(v: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
+    """Sesudah voucher diklaim: satu kas (id tetap dari pembayarannya) → pembayaran tercatat, kunci lepas. Aman diulang."""
+    from services import atomic_claim as _saga
+    from services import cash_ledger
+    voucher_id, pay_id, amount, actor = v["id"], n["pay_id"], n["amount"], {"name": "", **n["pelaku"]}
     gl_error = ""
     try:
         # S#074 (LC-PAY): jurnal Dr Hutang / Cr Kas di buku PT voucher — lewat pembuat kas (pintu tahan-gagal).
         cash_doc = await cash_ledger.create_cash(
-            entity_id=cash_entity, direction="out", amount=amount, ref_type="landed_cost", ref_id=voucher_id,
-            seq=pay_id, account_id=rek["account_id"], cash_type=rek["cash_type"], txn_date=payload.paid_at or "",
+            entity_id=v.get("entity_id") or DEFAULT_ENTITY_ID, direction="out", amount=amount, ref_type="landed_cost",
+            ref_id=voucher_id, seq=pay_id, account_id=n["account_id"], cash_type=n["cash_type"], txn_date=n["paid_at"],
             category="pembelian", actor=actor["name"],
-            description=f"Pembayaran {v.get('voucher_number')} — landed cost {v.get('provider_name','')} ({payload.method})")
+            description=f"Pembayaran {v.get('voucher_number')} — landed cost {v.get('provider_name','')} ({n['method']})")
     except cash_ledger.CashPostingError as exc:
         # Pembayaran tetap tercatat (uangnya keluar); kas `failed` tampil di Posting Gagal.
         cash_doc, gl_error = exc.txn, exc.error
@@ -393,11 +430,11 @@ async def pay_landed_cost(voucher_id: str, payload: LandedCostPaymentCreate, req
         await _saga.mark_failed("landed_cost_vouchers", voucher_id, str(exc))
         raise
     payment = {
-        "id": pay_id, "amount": amount, "method": payload.method,
+        "id": pay_id, "amount": amount, "method": n["method"],
         "cash_txn_id": cash_doc["id"], "cash_txn_number": cash_doc["number"],
         "cash_type": cash_doc.get("cash_type", ""), "account_id": cash_doc.get("account_id", ""),
-        "gl_status": cash_doc.get("gl_status", ""), "notes": payload.notes,
-        "paid_by": actor["name"], "paid_at": payload.paid_at or now_iso(),
+        "gl_status": cash_doc.get("gl_status", ""), "notes": n["notes"],
+        "paid_by": actor["name"], "paid_at": n["paid_at"] or now_iso(),
     }
     new_paid = round(float(v.get("amount_paid", 0) or 0) + amount, 2)
     new_pay_status = "paid" if new_paid + 0.01 >= float(v.get("total_cost", 0) or 0) else "partial"
@@ -408,7 +445,7 @@ async def pay_landed_cost(voucher_id: str, payload: LandedCostPaymentCreate, req
          **_saga.finish_set({"status": new_status, "payment_status": new_pay_status, "updated_at": now_iso()}),
          "$push": {"payments": payment, "timeline": timeline_entry(
              "paid", "Pembayaran dicatat", actor["name"],
-             f"{rupiah(amount)} via {payload.method} ({cash_doc.get('number', '')})")}})
+             f"{rupiah(amount)} via {n['method']} ({cash_doc.get('number', '')})")}})
     await audit(actor["name"], "landed_cost_payment", "landed_cost", voucher_id,
                 {"voucher_number": v.get("voucher_number"), "amount": amount, "cash": cash_doc["number"]})
     updated = await db.landed_cost_vouchers.find_one({"id": voucher_id}, {"_id": 0})

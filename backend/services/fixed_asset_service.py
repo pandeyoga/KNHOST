@@ -1707,11 +1707,13 @@ async def periksa_batal_tagihan(bill: Dict[str, Any]) -> None:
                              "bagian biayanya tidak bisa dibatalkan.", 409)
 
 
-async def tahan_aset_tagihan(bill: Dict[str, Any]) -> bool:
+async def tahan_aset_tagihan(bill: Dict[str, Any], *, lanjut: bool = False) -> bool:
     """Klaim aset langsung dari tagihan (`active` → `cancelling`, bersyarat belum disusutkan) supaya penyusutan/lepas/
-    pindah tidak menyela pembatalan tagihan. → False bila ada yang tidak bisa diklaim (klaim yang sudah dipasang dilepas)."""
+    pindah tidak menyela pembatalan tagihan. → False bila ada yang tidak bisa diklaim (klaim yang sudah dipasang dilepas).
+    `lanjut` = pembatalan yang sama diteruskan sesudah prosesnya mati: yang sudah tertahan tetap miliknya."""
+    lewat = (STATUS_BATAL, "cancelling") if lanjut else (STATUS_BATAL,)
     ids = [a["id"] for a in await _aset_tagihan(bill["id"])
-           if (a.get("acquisition_bill") or {}).get("bill_id") == bill["id"] and a.get("status") != STATUS_BATAL]
+           if (a.get("acquisition_bill") or {}).get("bill_id") == bill["id"] and a.get("status") not in lewat]
     dapat: List[str] = []
     for aid in ids:
         res = await db.fin_fixed_assets.update_one({"id": aid, "status": "active", "depreciated_months": 0},

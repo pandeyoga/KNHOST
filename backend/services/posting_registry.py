@@ -644,6 +644,10 @@ async def durable_variance_reversal(d: Dict[str, Any], created_by: str = "system
 
 
 async def _retry_payment_variance(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    if doc.get("side") == "ap" and doc.get("status") == "pending":   # G7-T3 — prosesnya mati sesudah keputusannya tersimpan
+        from services.payment_variance_service import jalankan_ap
+        await jalankan_ap(doc)
+        return
     if doc.get("gl_status") == "failed":
         if doc.get("status") in ("pending", "failed"):
             raise RuntimeError("Keputusan ini belum tuntas. Kirim keputusan yang sama lagi dari antrean Selisih Bayar "
@@ -1232,6 +1236,8 @@ KINDS: Dict[str, Dict[str, Any]] = {
     "payment_variance": {
         "label": "Keputusan Selisih Bayar", "collection": "payment_variance_decisions",
         "failed_query": {"$or": [{"gl_status": "failed"}, {"reversal_gl_status": "failed"}]},
+        "terhenti": {"$or": [{"gl_status": "pending"}, {"reversal_gl_status": "pending"},   # G7-T3 — juga yang tanpa jurnal
+                             {"side": "ap", "status": "pending", "gl_status": {"$ne": "failed"}}]},
         "entity_field": "entity_id", "number_field": "number", "amount_field": "amount",
         "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "updated_at",
         "doc_type": "payment_variance",
@@ -1253,7 +1259,9 @@ KINDS: Dict[str, Dict[str, Any]] = {
         "entity_field": "entity_id", "number_field": "number", "amount_field": ("resolution_intent.payload.amount",
                                                                                "amount"),
         "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "gl_failed_at",
-        "doc_type": "finance_case", "posters": ("post_finance_case",), "retry": _retry_finance_case},
+        "doc_type": "finance_case", "posters": ("post_finance_case",), "retry": _retry_finance_case,
+        # G7-T3 — prosesnya mati sesudah niatnya tersimpan; yang ditolak atau jurnalnya gagal menunggu orang.
+        "terhenti": {"resolution_intent.status": "pending", "gl_status": {"$ne": "failed"}}},
     # ── PM-T4 — titipan tunai sales (jurnal titipan) dan setorannya (jurnal kas lewat pembuat kas satu pintu) ──
     "cash_holding": {
         "label": "Titipan Tunai Sales", "collection": "cash_holdings", "failed_query": {"gl_status": "failed"},
