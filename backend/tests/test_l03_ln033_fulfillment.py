@@ -176,7 +176,9 @@ def test_needs_data_then_retry_reuses_pr(H):
 def _needs_data_body(H):
     od_id, (k1,) = _od(H, [P_MKL])
     r = _realize(H, od_id, k1)
-    assert r.status_code == 200 and r.json()["result"]["status"] == "needs_data"
+    # G1-H (tinjauan 5): data yang kurang ditolak SEBELUM PR lahir; dulu 200 "needs_data" dan PR-nya sudah ada.
+    assert r.status_code == 400 and "Resep" in r.json()["detail"], r.text
+    assert DB.purchase_requisitions.count_documents({"source_ref_id": od_id}) == 0
     f = _ful(H, od_id)[k1]
     assert f["status"] == "needs_data" and "Resep" in f["error"] and not f["active_docs"]
     assert DB.makloon_orders.count_documents({"special_order_id": od_id}) == 0
@@ -196,11 +198,9 @@ def test_t08_route_change_after_cancel_keeps_history(H):
     st = DB.special_orders.find_one({"id": od_id})["fulfillment"][k1]
     assert st["docs"] == [] and {d["id"] for d in st["history_docs"]} >= {doc["id"], doc["pr_id"]}
     assert DB.purchase_requisitions.find_one({"id": doc["pr_id"]})["source_item_key"].endswith("#retired")
-    r = _realize(H, od_id, k1)   # artikel supplier tanpa resep makloon → data master kurang, PR baru ber-mode makloon
-    assert r.status_code == 200 and r.json()["result"]["status"] == "needs_data", r.text
-    st = DB.special_orders.find_one({"id": od_id})["fulfillment"][k1]
-    assert st["pr_id"] != doc["pr_id"]
-    assert DB.purchase_requisitions.find_one({"id": st["pr_id"]})["items"][0]["fulfillment_mode"] == "makloon"
+    r = _realize(H, od_id, k1)   # artikel supplier tanpa resep makloon → ditolak sebelum PR baru lahir (G1-H, tinjauan 5)
+    assert r.status_code == 400, r.text
+    assert DB.purchase_requisitions.count_documents({"source_ref_id": od_id, "status": {"$ne": "cancelled"}}) == 0
     assert DB.purchase_orders.count_documents({"special_order_id": od_id, "status": {"$ne": "cancelled"}}) == 0
 
 

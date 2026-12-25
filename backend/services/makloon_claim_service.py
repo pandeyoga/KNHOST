@@ -315,6 +315,12 @@ async def _setujui(order: Dict[str, Any], seq: int, *, actor: str, note: str) ->
         await _preg.durable_makloon_step(await _get_order(mko_id), int(seq))
         order = await _get_order(mko_id)
     await _close_claim_notices(mko_id, "disetujui", actor)
+    if order.get("special_order_id"):   # G1-H — order yang tertahan klaim kini selesai: pesanannya ikut bergerak
+        from services import special_order_phase2 as _p2
+        from services.roll_hold_service import HOLD_STATUS
+        tugas = await db.wms_tasks.distinct("id", {"flow_type": "inbound", "mko_id": mko_id})
+        tunggu_qc = await db.inventory_rolls.find_one({"qc_task_id": {"$in": tugas}, "status": {"$in": ["quarantine", HOLD_STATUS]}}, {"_id": 1})
+        await _p2.sesudah_mko_selesai(order, "Sistem (klaim makloon diputus)", siapkan_kirim=not tunggu_qc)
     return safe_doc(order)
 
 
