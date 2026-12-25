@@ -112,7 +112,7 @@ async def test_faktur_dicocokkan_lalu_bisa_dibayar(db):
     b = (await _tagihan(db, ro["id"]))[0]
     assert b["supplier_invoice_no"] == "INV-B1" and "cocok_belum_tuntas" not in b
     kini = await db.repair_orders.find_one({"id": ro["id"]}, {"_id": 0})
-    assert kini["service_invoice_status"] == "cocok" and any("INV-B1" in t["note"] for t in kini["timeline"])
+    assert kini["service_invoice_status"] == "cocok" and kini["timeline"][-1]["note"].startswith("Faktur INV-B1 dicocokkan") and " oleh " not in kini["timeline"][-1]["note"]
     with pytest.raises(HTTPException) as e:                              # faktur kedua untuk perbaikan yang sama
         await ap.match_invoice(ro["id"], 1, {"supplier_invoice_no": "INV-B2", "net_amount": 50_000}, actor_name="uji")
     assert e.value.status_code == 409 and len(await _tagihan(db, ro["id"])) == 1

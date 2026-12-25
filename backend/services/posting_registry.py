@@ -310,6 +310,28 @@ async def post_makloon_step(order: Dict[str, Any], seq: int) -> None:
                                       amount=float(ret.get("value") or 0), label=label, part=ret.get("gl_part") or "")
 
 
+async def post_repair_tagihan(ro: Dict[str, Any]) -> None:
+    """P1-A (RP1) — jurnal tagihan perbaikan sesudah hasilnya diterima: pindah dari hutang lama (dokumen susulan), faktur mitra, selisihnya. Aman
+    diulang."""
+    from services import gl_service as gl
+    from services import makloon_ap_service as ap
+    b = await db.vendor_bills.find_one({"id": ro.get("service_bill_id") or "-"}, {"_id": 0})
+    if not b:
+        return
+    isi = {"entity_id": ro["entity_id"], "label": ro.get("number", "")}
+    if b.get("reklas_hutang"):
+        await gl.post_repair_order_reklas(ro_id=ro["id"], bill_id=b["id"], amount=float(b["reklas_hutang"]), date=b.get("created_at") or "", **isi)
+    if b.get("ap_mode") != ap.MODE_FAKTUR or b.get("status") not in ("posted", "paid", "partially_paid") or not b.get("invoice_matched_at"):
+        return
+    faktur = {"bill_id": b["id"], "invoice_no": b.get("supplier_invoice_no") or "", "mko_id": ro["id"], **isi}
+    await gl.post_subcon_service_invoice(net_amount=float(b.get("net_amount") or 0), ppn=float(b.get("ppn_amount") or 0),
+                                         makloon_name=ro.get("partner_name", ""), **faktur)
+    iv = b.get("invoice_variance") or {}
+    if round(float(iv.get("amount") or 0), 2):
+        await ap.terapkan_selisih_faktur(b)
+        await gl.post_subcon_invoice_variance(split=iv.get("split") or {}, amount=float(iv["amount"]), date=iv.get("at") or "", **faktur)
+
+
 async def durable_makloon_step(order: Dict[str, Any], seq: int, *, raise_on_fail: bool = False) -> Dict[str, Any]:
     """Pintu tahan-gagal satu langkah makloon: hasil ditulis ke `steps.$.gl_status` langkah itu."""
     from services import gl_service as gl

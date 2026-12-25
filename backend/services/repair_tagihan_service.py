@@ -79,37 +79,18 @@ def sebagai_langkah(ro: Dict[str, Any]) -> tuple:
 
 
 async def catat(ro_id: str, catatan: str, sets: Optional[Dict[str, Any]] = None, oleh: str = "") -> None:
-    """Satu baris riwayat di dokumen perbaikannya, sekali per kalimat."""
+    """Satu baris riwayat di dokumen perbaikannya, sekali per kalimat. Pelakunya punya kolom sendiri, jadi tidak diulang di kalimatnya."""
     now = now_iso()
+    catatan = catatan.replace(f" oleh {oleh}", "", 1) if oleh else catatan
+    catatan = catatan[:1].upper() + catatan[1:]
     await db[COLL].update_one({"id": ro_id, "timeline.note": {"$ne": catatan}}, {
         "$set": {"updated_at": now, **(sets or {})}, "$push": {"timeline": {"at": now, "by": oleh, "status": "done", "note": catatan}}})
 
 
-async def post(ro: Dict[str, Any]) -> None:
-    """Jurnal tagihan perbaikan sesudah hasilnya diterima: pindah dari hutang lama (dokumen susulan), faktur mitra, selisihnya. Aman
-    diulang."""
-    from services import gl_service as gl
-    from services import makloon_ap_service as ap
-    b = await db.vendor_bills.find_one({"id": ro.get("service_bill_id") or "-"}, {"_id": 0})
-    if not b:
-        return
-    isi = {"entity_id": ro["entity_id"], "label": ro.get("number", "")}
-    if b.get("reklas_hutang"):
-        await gl.post_repair_order_reklas(ro_id=ro["id"], bill_id=b["id"], amount=float(b["reklas_hutang"]), date=b.get("created_at") or "", **isi)
-    if b.get("ap_mode") != ap.MODE_FAKTUR or b.get("status") not in ("posted", "paid", "partially_paid") or not b.get("invoice_matched_at"):
-        return
-    faktur = {"bill_id": b["id"], "invoice_no": b.get("supplier_invoice_no") or "", "mko_id": ro["id"], **isi}
-    await gl.post_subcon_service_invoice(net_amount=float(b.get("net_amount") or 0), ppn=float(b.get("ppn_amount") or 0),
-                                         makloon_name=ro.get("partner_name", ""), **faktur)
-    iv = b.get("invoice_variance") or {}
-    if abs(float(iv.get("amount") or 0)) > EPS:
-        await ap.terapkan_selisih_faktur(b)
-        await gl.post_subcon_invoice_variance(split=iv.get("split") or {}, amount=float(iv["amount"]), date=iv.get("at") or "", **faktur)
-
-
 async def durable(ro_id: str, *, raise_on_fail: bool = False) -> Dict[str, Any]:
-    """Pintu tahan-gagal `post`: gagal → jenis `repair_order_tagihan` di Posting Gagal."""
+    """Pintu tahan-gagal jurnal tagihan perbaikan: gagal → jenis `repair_order_tagihan` di Posting Gagal."""
     from services import gl_service as gl
+    from services.posting_registry import post_repair_tagihan as post
     ro = await db[COLL].find_one({"id": ro_id}, {"_id": 0}) or {}
     b = await db.vendor_bills.find_one({"id": ro.get("service_bill_id") or "-"}, {"_id": 0}) or {}
     if b.get("invoice_matched_at"):
@@ -170,7 +151,7 @@ async def _tuntaskan_susulan(lk: Dict[str, Any], n: Dict[str, Any]) -> Dict[str,
     if t["mode"] == MODE_FAKTUR:
         await db.vendor_bills.update_one({"id": t["id"]}, {"$set": {"reklas_hutang": n["total"]}})
     nomor = (await db.vendor_bills.find_one({"id": t["id"]}, {"_id": 0, "bill_number": 1}) or {}).get("bill_number", "")
-    await catat(lk["id"], f"Tagihan {nomor} dibuat {oleh} untuk ongkos {rupiah(n['total'])} yang sudah tercatat sebagai hutang", kolom, oleh)
+    await catat(lk["id"], f"Tagihan {nomor} dibuat untuk ongkos {rupiah(n['total'])} yang sudah tercatat sebagai hutang", kolom, oleh)
     if t["mode"] == MODE_FAKTUR:
         await durable(lk["id"])
     await db[COLL].update_one({"id": lk["id"], "saga_lock.token": lk[saga.LOCK]["token"]}, saga.finish_set({"updated_at": now_iso()}))

@@ -384,8 +384,8 @@ async def receive(ro_id: str, data: Dict[str, Any], actor: Dict[str, Any]) -> Di
     n_awal = await db.inventory_rolls.count_documents(milik)
     try:
         hasil = await _nilai_hasil(ro, results, total_cost)
-        n = {"hasil": hasil, "hilang": await _nilai_hilang(ro, hasil, total_cost), "biaya": cost, "total": total_cost, "jurnal": biaya, "tagihan": tagihan, "tanggal": now_iso(),
-             "pelaku": {"name": "", **_niat.pelaku(actor)}}
+        n = {"hasil": hasil, "biaya": cost, "total": total_cost, "jurnal": [*biaya, *await _baris_hilang(ro, hasil, total_cost)], "tagihan": tagihan,
+             "tanggal": now_iso(), "pelaku": {"name": "", **_niat.pelaku(actor)}}
         await _saga.rencanakan("repair_orders", kunci, n)   # G7-T3 — sebelum roll pertama berubah
         return await _terapkan_hasil(kunci, n)
     except Exception as exc:
@@ -421,20 +421,21 @@ async def _nilai_hasil(ro: Dict[str, Any], results: List[Dict[str, Any]], total_
     return out
 
 
-async def _nilai_hilang(ro: Dict[str, Any], hasil: List[Dict[str, Any]], total_cost: float) -> float:
+async def _baris_hilang(ro: Dict[str, Any], hasil: List[Dict[str, Any]], total_cost: float) -> List[Dict[str, Any]]:
     """P1-A — nilai yang tidak lagi punya barang: roll yang rusak total (hasil 0), ditambah ongkosnya bila tidak ada hasil sama sekali.
-    Dihapus lewat jurnal hapus persediaan; dulu nilainya tertinggal di akun persediaan. Diperiksa sebelum roll pertama berubah."""
+    Dihapus dari persediaan di jurnal perbaikannya; dulu nilainya tertinggal di akun persediaan. Diperiksa sebelum roll pertama berubah."""
     from services import adaptasi_service, gl_service as gl
     nilai = round(sum(h["baris"]["value_before"] for h in hasil if h["baris"]["qty_out"] <= EPS)
                   + (total_cost if all(h["baris"]["qty_out"] <= EPS for h in hasil) else 0), 2)
     if nilai <= EPS or await adaptasi_service.mode_aktif(ro["entity_id"]):
-        return 0.0
+        return []
+    await gl.seed_default_coa()
+    baris = gl._balanced_pair(gl.ACC_WRITEOFF, gl.ACC_PERSEDIAAN, nilai, f"Rusak total di perbaikan {ro['number']}")  # noqa: SLF001
     try:
-        await gl.preflight_entry(lines=gl._balanced_pair(gl.ACC_WRITEOFF, gl.ACC_PERSEDIAAN, nilai, ""),  # noqa: SLF001
-                                 entity_id=ro["entity_id"], source_type="inventory_writeoff")
+        await gl.preflight_entry(lines=baris, entity_id=ro["entity_id"], source_type="repair_order")
     except ValueError as exc:
         raise RepairError(str(exc)) from exc
-    return nilai
+    return baris
 
 
 async def _susut(roll: Dict[str, Any], r: Dict[str, Any], ro: Dict[str, Any], sekali: bool) -> None:
@@ -561,9 +562,6 @@ async def _terapkan_hasil(lk: Dict[str, Any], n: Dict[str, Any], *, lanjut: bool
             description=f"{_label(ro)} · {ro.get('partner_name', '')}", date=n["tanggal"], source_type="repair_order",
             source_id=ro["id"], entity_id=ro["entity_id"], created_by=actor["name"], source_label=ro["number"],
             ref=_tagih.ref_jurnal(ro, n.get("tagihan")))
-    if n.get("hilang"):
-        await gl.post_inventory_writeoff(roll_id="", source_id=ro["id"], entity_id=ro["entity_id"], amount=n["hilang"],
-                                         reason="rusak total di perbaikan", label=ro["number"], date=n["tanggal"])
     # P1-A (RP1) — rencana dari sebelum aturan ini tidak punya tagihan: dokumennya tampil di daftar "perlu tagihan"
     kolom_tagihan = await _tagih.terbitkan(ro, n["tagihan"], total_cost, n["tanggal"], actor["name"]) if n.get("tagihan") else {}
     total_shrink = round(sum(r["shrink"] for r in results), 2)

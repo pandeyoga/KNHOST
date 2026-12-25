@@ -56,7 +56,7 @@ export default function IntercoReturnsPanel({ rows, canWrite, canDecideRolls, ca
   const [askCancel, setAskCancel] = useState(null);
   const [gantiRoll, setGantiRoll] = useState(null);
   const rinci = rows.find((x) => x.id === buka);
-  const aksi = (r) => {
+  const aksi = (r, rinci = false) => {   // baris daftar: satu aksi; Batalkan dan Ganti roll retur yang disetujui ada di rinciannya
     if (r.role !== "returner") return null;
     if (r.status === "draft") return (
       <span className="inline-flex flex-wrap items-center gap-1.5">
@@ -66,9 +66,9 @@ export default function IntercoReturnsPanel({ rows, canWrite, canDecideRolls, ca
     );
     if (r.status === "approved") return (   // P1-A — barangnya belum berangkat: masih bisa dibatalkan atau diganti rollnya
       <span className="inline-flex flex-wrap items-center gap-1.5">
-        {canCancelApproved && !(r.mandatory_accept && activeEntityId === r.seller_entity_id) && (
+        {rinci && canCancelApproved && !(r.mandatory_accept && activeEntityId === r.seller_entity_id) && (
           <Button kecil jenis="teks" testId={`interco-ret-cancel-${r.id}`} onClick={() => setAskCancel(r)}>Batalkan</Button>)}
-        {canChangeRolls && <Button kecil jenis="teks" testId={`interco-ret-ganti-${r.id}`} onClick={() => setGantiRoll(r)}>Ganti roll</Button>}
+        {rinci && canChangeRolls && <Button kecil jenis="teks" testId={`interco-ret-ganti-${r.id}`} onClick={() => setGantiRoll(r)}>Ganti roll</Button>}
         {perluTugasGudang(r) && <Button kecil title="Kirim barangnya kembali lewat gudang" testId={`interco-ret-task-${r.id}`} onClick={() => onTask?.(r)}>Buat tugas gudang</Button>}
       </span>
     );
@@ -85,10 +85,10 @@ export default function IntercoReturnsPanel({ rows, canWrite, canDecideRolls, ca
 
       <ResponsiveTable testId="interco-returns-table" what="retur antar-PT" loading={loading} rows={rows} rowTestId={(r) => `interco-ret-${r.id}`} activeKey={focusId || undefined}
         empty="Belum ada retur antar-PT. Retur dibuat dari Transaksi Antar-PT, tombol Retur pada transaksi yang barangnya sudah berpindah."
-        columns={KOLOM} onRowClick={(r) => setBuka(r.id)} actions={canWrite ? aksi : undefined} />
+        columns={KOLOM} onRowClick={(r) => setBuka(r.id)} actions={canWrite ? (r) => aksi(r) : undefined} />
 
       <DetailPopup open={!!rinci} onClose={() => setBuka("")} testId="interco-ret-rincian" maxWidth="max-w-4xl" title={rinci?.number || ""}
-        subtitle={rinci ? `Atas transaksi ${rinci.origin_number}, ${fmtDate(rinci.doc_date)}` : ""} badges={rinci && <StatusRetur r={rinci} />} footer={rinci && canWrite ? aksi(rinci) : null}>
+        subtitle={rinci ? `Atas transaksi ${rinci.origin_number}, ${fmtDate(rinci.doc_date)}` : ""} badges={rinci && <StatusRetur r={rinci} />} footer={rinci && canWrite ? aksi(rinci, true) : null}>
         {rinci && (
           <div className="space-y-4">
             <dl className="grid grid-cols-1 gap-3 text-fs-14 sm:grid-cols-2">

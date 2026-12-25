@@ -26,6 +26,9 @@ afterEach(async () => { await act(async () => root.unmount()); document.body.inn
 
 test("disetujui dan belum berangkat: Batalkan, Ganti roll, dan Buat tugas gudang", async () => {
   await pasang(dasar);
+  expect(q("interco-ret-task-r1")).not.toBeNull();
+  for (const x of ["cancel", "ganti"]) expect(q(`interco-ret-${x}-r1`)).toBeNull();   // di baris daftar hanya satu aksi
+  await klik(q("interco-ret-r1"));
   for (const x of ["cancel", "ganti", "task"]) expect(q(`interco-ret-${x}-r1`)).not.toBeNull();
   await klik(q("interco-ret-cancel-r1"));
   expect(document.body.textContent).toContain("Jurnal retur dibalik di buku kedua PT");
@@ -33,6 +36,7 @@ test("disetujui dan belum berangkat: Batalkan, Ganti roll, dan Buat tugas gudang
 
 test("tanpa izin menyetujui tidak ada Batalkan; tugas gudang yang masih menunggu tidak bisa dibuat dua kali", async () => {
   await pasang({ ...dasar, warehouse_transfer_id: "trn_1", warehouse_transfer_code: "TRF-1", warehouse_transfer_status: "waiting_approval" }, { canCancelApproved: false });
+  await klik(q("interco-ret-r1"));
   expect(q("interco-ret-cancel-r1")).toBeNull();
   expect(q("interco-ret-task-r1")).toBeNull();
   expect(q("interco-ret-ganti-r1")).not.toBeNull();
@@ -49,6 +53,7 @@ test("ganti roll: yang ditahan sudah tercentang, kurang dari jumlah retur tidak 
   mockPost.mockResolvedValue({ data: { tugas_ditutup: "TRF-1" } });
   const selesai = jest.fn();
   await pasang(dasar, { onRollsChanged: selesai });
+  await klik(q("interco-ret-r1"));
   await klik(q("interco-ret-ganti-r1"));
   expect(q("interco-ret-roll-x1").checked).toBe(true);
   await klik(q("interco-ret-roll-x1"));
