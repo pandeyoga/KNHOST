@@ -7,6 +7,7 @@ import PerjalananForm from "../rencana/PerjalananForm";
 import PerjalananRinci from "../rencana/PerjalananRinci";
 import OngkirForm, { bagiOngkir } from "../rencana/OngkirForm";
 import OngkirRinci from "../rencana/OngkirRinci";
+import DaftarAmbil from "../rencana/DaftarAmbil";
 import SerahAmbil from "../rencana/SerahAmbil";
 import { setAccessContext } from "../../../config/roles";
 
@@ -249,4 +250,50 @@ test("ambil sendiri dari papan: surat jalan terbit, pengambilan disiapkan, lalu 
   await ubah("pickup-input-code", "AB12CD"); await ubah("pickup-input-name", "Ibu Sari"); await klik("pickup-submit"); await wait(20);
   expect(axios.post).toHaveBeenCalledWith("/api/logistics/deliveries/lg1/pickup-handover", { pickup_code: "AB12CD", picker_name: "Ibu Sari", picker_id_no: "", note: "" });
   setAccessContext(null);
+});
+
+test("truk yang gagal kirim tetap bisa dicatat ongkirnya sesudah surat jalannya dibatalkan", async () => {
+  const gagal = { ...PERJALANAN, status: "selesai", siap_berangkat: false, muatan: [{ ...PERJALANAN.muatan[0], keadaan: "gagal", surat_jalan: [] }] };
+  for (const bisa of [true, false]) {
+    jawab["/logistics/perjalanan/pjl1"] = { ...gagal, bisa_catat_ongkir: bisa };
+    await pasang(<PerjalananRinci id="pjl1" currentUser={LOGISTIK} canManage canUpdate onClose={() => {}} />);
+    if (bisa) { await klik("perjalanan-menu"); expect(q("perjalanan-ongkir")).not.toBeNull(); } else expect(q("perjalanan-menu")).toBeNull();
+    act(() => root.unmount()); document.body.innerHTML = "";
+  }
+});
+
+test("papan: kiriman gagal menyebut jumlah yang gagal, dan yang belum pernah berangkat dipisah", async () => {
+  const b = BARIS.baris[0];
+  jawab["/logistics/rencana"] = { items: [{ ...BARIS, keadaan: "gagal", gagal: { baris: [{ ...b, qty: 30.75 }], lain: [{ ...b, qty: 69.25 }] } }], total: 1, page: 1, page_size: 25, pilihan: {} };
+  jawab["/logistics/kendaraan"] = []; jawab["/logistics/drivers"] = [];
+  await pasang(<RencanaKirimPanel canManage />); await wait(20);
+  const isi = q("rencana-tabel").textContent;
+  expect(isi).toMatch(/Gagal: 30,75 yard Kain A/); expect(isi).toMatch(/Belum berangkat: 69,25 yard Kain A/); expect(isi).not.toMatch(/100 yard|Kain A 100/);
+  await klik("rencana-pilih-so1:rk1"); await klik("rencana-susun"); await wait(20);
+  expect(q("perjalanan-muatan-1").textContent).toMatch(/Kain A 30,75 yard yang gagal dibawa lagi dengan surat jalan yang sama/);
+  expect(q("perjalanan-muatan-1").textContent).toMatch(/Kain A 69,25 yard sisanya ikut dengan surat jalan baru/);
+});
+
+test("daftar ambil menandai roll yang belum bertag", async () => {
+  const roll = { bin: "A-01", product_name: "Kain A", order_number: "SO-1", customer_name: "Toko Maju", length: 60, unit: "yard", potong: false, picked: false };
+  axios.post.mockImplementation((url) => Promise.resolve({ data: url.endsWith("/check") ? { ready: false, rows: [] } : { orders: [{ order_id: "so1" }], lain: 0, warehouses: [{ warehouse_id: "w1", warehouse_name: "Gudang Kopo A",
+    roll_count: 2, picked_count: 1, rolls: [{ ...roll, roll_id: "r1", roll_no: "R-1", tagged: true }, { ...roll, roll_id: "r2", roll_no: "R-2", tagged: false, picked: true }],
+    tanpa_roll: [{ order_id: "so1", sku: "KA", product_name: "Kain A", order_number: "SO-1", customer_name: "Toko Maju", qty: 5, unit: "yard" }] }] } }));
+  await pasang(<DaftarAmbil kiriman={[{ order_id: "so1", rencana_id: "rk1" }]} onClose={() => {}} />); await wait(20);
+  expect(q("daftar-ambil-roll-w1").textContent).toMatch(/R-2/);
+  expect([...document.querySelectorAll('[data-testid^="tanpa-tag-"]')].map((x) => x.dataset.testid)).toEqual(["tanpa-tag-r2"]);
+  expect(q("tanpa-tag-r2").textContent).toBe("Tanpa tag");
+});
+
+test("tagihan ongkir yang terhenti disebut dan diteruskan dengan satu tombol", async () => {
+  const nota = { id: "dn1", number: "DN-1", net: 120000, ppn: 0, di_faktur: true };
+  for (const [belum, isi] of [["tagih", { baris_id: "b1" }], ["batal", { baris_id: "b1", alasan: "Salah toko" }]]) {
+    axios.post.mockClear(); axios.post.mockResolvedValue({ data: ONGKIR });
+    jawab["/logistics/ongkir/okr1"] = { ...ONGKIR, tagih_aktif: true, rincian: [{ ...ONGKIR.rincian[0], nota: { ...nota, belum_tuntas: belum, ...(belum === "batal" ? { batal: { alasan: "Salah toko" } } : {}) } }] };
+    await pasang(<OngkirRinci id="okr1" currentUser={LOGISTIK} onClose={() => {}} />);
+    expect(q("ongkir-rinci-SO-1").textContent).toMatch(belum === "batal" ? /Pembatalannya belum selesai/ : /Tagihannya belum selesai/);
+    await klik("ongkir-lanjut-SO-1"); await wait(20);
+    expect(axios.post).toHaveBeenCalledWith(`/api/logistics/ongkir/okr1/tagih${belum === "batal" ? "/batal" : ""}`, isi);
+    act(() => root.unmount()); document.body.innerHTML = "";
+  }
 });
