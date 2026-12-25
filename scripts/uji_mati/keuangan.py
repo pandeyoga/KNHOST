@@ -640,6 +640,13 @@ def lihat_po_khusus(mdb, c):
             "od": (od["status"], [(x["type"], x.get("quantity"), x["id"] in [p["id"] for p in pos]) for x in st.get("docs") or []])}
 
 
+def lihat_po_lawan_pr(mdb, c):
+    """Siapa pun yang menang, yang dibeli ditambah yang diminta tetap 100 yard."""
+    po = [p for p in mdb.purchase_orders.find({"items.product_id": c["v"]})]
+    pr = [p for p in mdb.purchase_requisitions.find({"source_ref_id": c["od"]})]
+    return {"dokumen": len(po) + len(pr), "yard": sum(i["quantity"] for x in po + pr for i in x["items"])}
+
+
 S = {
     "bayar_hutang": (siap_bayar, lambda c: (f"/vendor-bills/{c['bill']}/pay", _bayar_isi(c["w"], 1_000_000), "bh" + c["bill"]), _lihat_tagihan),
     "batal_bayar_hutang": (siap_bayar_batal, lambda c: (f"/vendor-bills/{c['bill']}/payments/{c['pay']}/void", {"reason": ALASAN, "notes": ALASAN}), _lihat_tagihan),
@@ -698,3 +705,4 @@ S = {
         "supplier_id": c["w"]["sup"], "warehouse_id": c["w"]["wh"], "entity_id": KSC, "route_reason": "beli jadi", "items": [
             {"product_id": c["v"], "quantity": 100, "unit": "yard", "price": 40_000, "expected_grade": "A"}]}, "po" + c["od"]), lihat_po_khusus),
 }
+S["po_lawan_pr"] = (S["po_khusus"][0], S["po_khusus"][1], lihat_po_lawan_pr, lambda c: (f"/special-orders/{c['od']}/create-pr", {"submit_now": True}))

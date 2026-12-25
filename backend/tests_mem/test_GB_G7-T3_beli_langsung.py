@@ -103,6 +103,28 @@ async def test_dua_orang_mengetik_bersamaan(klien, kepala_admin, db, d):  # noqa
         assert (await _barang(klien, kepala_admin, od))["lebih"] == 0
 
 
+@pytest.mark.parametrize("diketik,sisa", [(60, 40), (100, 0)])
+async def test_po_tersimpan_di_sela_tombol_pr(klien, kepala_admin, db, d, monkeypatch, diketik, sisa):  # noqa: F811
+    """PO-nya selesai tepat sebelum tombol Buat PR memegang barangnya: yang diminta tinggal sisanya."""
+    from contextlib import asynccontextmanager
+
+    from services import special_order_permintaan as minta
+    od, v = await _pesanan(klien, kepala_admin, db, d)
+    asli, sudah = minta.terkunci, []
+
+    @asynccontextmanager
+    async def sela(barang, pelaku):
+        if not sudah:
+            sudah.append(1)
+            assert (await _ketik(klien, kepala_admin, d, v, diketik)).status_code == 200
+        async with asli(barang, pelaku):
+            yield
+    monkeypatch.setattr(minta, "terkunci", sela)
+    r = await _buat_pr(klien, kepala_admin, od)
+    assert (r.status_code, r.json()["pr"]["items"][0]["quantity"] if sisa else 0) == (200 if sisa else 409, sisa), r.text
+    assert (await _barang(klien, kepala_admin, od))["lebih"] == 0
+
+
 # ═══ PO dinaikkan di atas PR-nya ═════════════════════════════════════════════════════════════════════════════════════
 async def test_po_dari_pr_dinaikkan(klien, kepala_admin, db, d):  # noqa: F811
     """PR 60 dari 100 yard. PO-nya dinaikkan ke 100: kebutuhannya tertutup, tidak ada yang perlu diminta lagi."""

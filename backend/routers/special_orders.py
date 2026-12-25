@@ -1439,14 +1439,17 @@ async def create_pr_from_special_order(
     prs = []
     try:
         so = {**(await db.special_orders.find_one({"id": order_id}, {"_id": 0})), "linked_product_id": so.get("linked_product_id")}
-        for n in await ful.butuh_pr(so, payload.item_key):   # dibaca ulang sesudah klaim
-            if not n["product_id"]:   # item non-katalog lama: deskripsi saja, hanya bisa dibeli
-                n = {**n, "description": ci.get("description") or n["description"] or f"Custom item {so.get('number')}"}
-            est = 0 if not satu_barang else payload.est_price if payload.est_price > 0 else (
-                0 if n["product_id"] and n["cost_price"] > 0 else cadangan)
-            async with minta.terkunci([(order_id, n["key"])], user.get("name", "")):   # PR manual untuk barang ini menunggu giliran
-                if not await ful.butuh_pr(so, n["key"]):   # baru saja diminta lewat Permintaan Pembelian
+        for barang in await ful.butuh_pr(so, payload.item_key):   # dibaca ulang sesudah klaim
+            async with minta.terkunci([(order_id, barang["key"])], user.get("name", "")):   # PR manual untuk barang ini menunggu giliran
+                # G7-T3 — pesanannya dibaca lagi di bawah kunci: PO yang diketik di selanya tercatat di pesanan, bukan di PR
+                so = {**(await db.special_orders.find_one({"id": order_id}, {"_id": 0})), "linked_product_id": so.get("linked_product_id")}
+                n = next(iter(await ful.butuh_pr(so, barang["key"])), None)
+                if not n:   # baru saja diminta atau dibeli orang lain
                     continue
+                if not n["product_id"]:   # item non-katalog lama: deskripsi saja, hanya bisa dibeli
+                    n = {**n, "description": ci.get("description") or n["description"] or f"Custom item {so.get('number')}"}
+                est = 0 if not satu_barang else payload.est_price if payload.est_price > 0 else (
+                    0 if n["product_id"] and n["cost_price"] > 0 else cadangan)
                 await ful.pastikan_alasan(so, n, payload.route_reason, user)
                 prs.append(await ful.ensure_pr(so, n, n["effective_route"] or "purchase", user, wh_pr,
                                                submit_now=payload.submit_now, est_price=est, susulan=True,

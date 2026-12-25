@@ -26,16 +26,16 @@ W = jalan(dunia(mdb))
 
 
 def balap(nama, n):
-    siap, aksi, lihat = S[nama]
+    siap, aksi, lihat, *lawan = S[nama]   # `lawan` = perintah orang kedua bila berbeda
     dua, buruk, patokan = [Server(), Server()], 0, None
     tok("admin")
     for p in range(n):
         c = jalan(siap(mdb, W))
-        jalur, isi, *_ = aksi(c)
+        perintah = [aksi(c), (lawan[0] if lawan else aksi)(c)]
         jawab = [None, None]
 
-        def kirim(i, jalur=jalur, isi=isi, jawab=jawab):
-            jawab[i] = dua[i]("POST", jalur, isi, ent=KSC)
+        def kirim(i, perintah=perintah, jawab=jawab):
+            jawab[i] = dua[i]("POST", *perintah[i][:2], ent=KSC)
         ts = [threading.Thread(target=kirim, args=(i,)) for i in (0, 1)]
         [t.start() for t in ts]
         [t.join() for t in ts]
@@ -54,7 +54,7 @@ if sys.argv[1] == "balap":
     sys.exit(bool(balap(sys.argv[2], int(sys.argv[3]) if sys.argv[3:] else 24)))
 buruk = 0
 for nama in sys.argv[1].split(","):
-    siap, aksi, lihat = S[nama]
+    siap, aksi, lihat, *_ = S[nama]
 
     def kirim(c, aksi=aksi):
         jalur, isi, *kunci = aksi(c)
