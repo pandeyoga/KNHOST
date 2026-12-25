@@ -205,6 +205,8 @@ _sisip_sub_kft7("persetujuan", _S("meja-kerja", "Meja kerja: jendela & warna umu
 # G3-E2 (AT-1) — kategori aset tetap, bulan pertama penyusutan, dan penyusutan otomatis per PT (`config_catalog_aset.py`).
 _sisip_sub_kft7("pajak-pembukuan", _S("aset-tetap", "Aset tetap & penyusutan"), sesudah="setor-pajak")
 # G6-D (kartu pihak Bagian 4, E8) — ID pihak di baris jurnal & cek harian buku pembantu (`config_catalog_pihak.py`).
+# P1-A (C1) — tutup buku berurutan (`config_catalog_period.py`); sub-judul "Mata uang & tutup buku" sudah 14 kunci.
+_sisip_sub_kft7("pajak-pembukuan", _S("urutan-tutup-buku", "Urutan tutup buku"), sesudah="tutup-buku")
 _sisip_sub_kft7("pajak-pembukuan", _S("buku-pembantu", "Buku pembantu & pihak jurnal"), sesudah="tutup-buku")
 # G4-A — ongkir yang ditanggung pelanggan (`config_catalog_ongkir.py`).
 _sisip_sub_kft7("penjualan", _S("ongkir", "Ongkos kirim ke pelanggan"), sesudah="alur-pesanan")

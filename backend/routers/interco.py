@@ -14,7 +14,7 @@ from dependencies import audit, has_permission, require_any_permission, require_
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from entity_scope import entity_ctx, guard_party, resolve_scope_ids
 from schemas_interco import (
-    IntercoActionIn, IntercoCreate, IntercoReasonIn, IntercoRefundCreate, IntercoReturnCreate,
+    IntercoActionIn, IntercoCreate, IntercoReasonIn, IntercoRefundCreate, IntercoReturnCreate, IntercoReturnRollsIn,
     IntercoSettlementCreate, IntercoTaxIssueIn,
 )
 from schemas_return_rolls import ReturnRollDecisionsIn
@@ -504,6 +504,8 @@ async def return_warehouse_task(ret_id: str, payload: IntercoActionIn,
     await guard_party(request, await icret.get_one(ret_id), label="Retur antar-PT")
     try:
         res = await icret.create_warehouse_task(ret_id, actor.get("name", ""))
+    except ics.IntercoConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except icret.IntercoReturnError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await audit(actor.get("name", ""), "interco_return_task_created",
@@ -528,6 +530,33 @@ async def interco_return_roll_decisions(ret_id: str, payload: ReturnRollDecision
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await audit(actor.get("name", ""), "interco_return_roll_decisions", "interco_return", ret_id,
                 {"rolls": [d.dict() for d in payload.decisions]})
+    return res
+
+
+@router.get("/interco/returns/{ret_id}/ganti-roll")
+async def interco_return_roll_choices(ret_id: str, request: Request) -> Dict[str, Any]:
+    """P1-A — roll yang sekarang dipakai retur ini dan yang masih bisa menggantikannya."""
+    await require_permission(request, "interco", "return")
+    await guard_party(request, await icret.get_one(ret_id), label="Retur antar-PT")
+    from services import interco_return_roll_service as irr
+    return {"lines": await irr.pilihan_roll(ret_id)}
+
+
+@router.post("/interco/returns/{ret_id}/ganti-roll")
+async def interco_return_change_rolls(ret_id: str, payload: IntercoReturnRollsIn,
+                                      request: Request) -> Dict[str, Any]:
+    """P1-A — ganti roll yang dikembalikan selama barangnya belum berangkat; jumlah dan nilai returnya tetap."""
+    actor = await require_permission(request, "interco", "return")
+    await guard_party(request, await icret.get_one(ret_id), label="Retur antar-PT")
+    from services import interco_return_roll_service as irr
+    try:
+        res = await irr.ganti_roll(ret_id, [i.model_dump() for i in payload.items], actor)
+    except ics.IntercoConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except icret.IntercoReturnError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await audit(actor.get("name", ""), "interco_return_rolls_changed", "interco_return", ret_id,
+                {"items": [i.model_dump() for i in payload.items]})
     return res
 
 
@@ -572,8 +601,13 @@ async def cancel_interco_return(ret_id: str, payload: IntercoReasonIn,
     if head.get("mandatory_accept") and ctx.active_entity_id == head.get("seller_entity_id"):
         raise HTTPException(status_code=400, detail="PT pemasok wajib menerima retur internal ini (R-10) — "
                                                     "pembatalan hanya oleh PT yang mengembalikan.")
+    if head.get("status") == "approved":   # P1-A — jurnalnya ikut dibalik: hanya yang boleh menyetujui
+        await require_permission(request, "interco", "approve")
+    from services.twin_journal import TwinJournalError
     try:
         res = await icret.cancel(ret_id, actor.get("name", ""), payload.reason)
+    except (TwinJournalError, ics.IntercoConflict) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except icret.IntercoReturnError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await audit(actor.get("name", ""), "interco_return_cancelled", "interco_return",

@@ -66,6 +66,20 @@ E("periode.kunci_dokumen", group="pajak-pembukuan", section="tutup-buku", type="
   permission=("accounting", "manage"),
   related=("periode.unlock_window_hours", "periode.max_days_after_close"))
 
+# P1-A (C1) — bulan ditutup menurut urutan. Pembaca satu-satunya `closing_service.periksa_urutan`.
+E("periode.tutup_berurutan", group="pajak-pembukuan", section="urutan-tutup-buku", type="bool",
+  default=True, scopes=G, permission=("accounting", "manage"), bertanggal=False,
+  label="Tutup buku harus berurutan",
+  help="Bila menyala, bulan baru bisa ditutup sesudah semua bulan sebelumnya yang berisi jurnal ditutup. Bulan tanpa jurnal "
+       "dilewati, dan bulan yang sudah tercakup tutup buku tahunan dianggap tertutup. Bila mati, bulan boleh ditutup "
+       "melompat.",
+  impact="Mati = angka neraca bulan yang sudah ditutup masih bisa berubah karena jurnal di bulan sebelumnya. Penutupannya "
+         "tetap ditandai perlu ditutup ulang.",
+  example="Menyala · Oktober masih terbuka dan ada jurnalnya → November belum bisa ditutup",
+  consumers=("services/closing_service.py:periksa_urutan",),
+  risk="high", requires_reason=True,
+  related=("periode.kunci_dokumen",))
+
 # PK-22 (FY-02, keputusan K-13) — tanggal buku jurnal periodik (gaji, penyusutan, akrual insentif). Teks pilihan, dampak,
 # dan contoh spesifikasi memakai kata "diposting"/"hari posting" — ditolak penjaga INV-CFG-TXT (kata teknis) → "dibuat"
 # / "dicatat ke buku besar". Nilai pilihan (`hari_posting`) tetap sama dengan spesifikasi.

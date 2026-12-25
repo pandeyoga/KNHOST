@@ -8,6 +8,10 @@
  */
 import { formatDate } from "../../../utils/formatters";
 
+const TUGAS_GUGUR = ["rejected", "cancelled"];
+/** P1-A — retur yang sudah disetujui dan belum punya tugas gudang yang berjalan (termasuk yang tugasnya ditolak atau ditutup). */
+export const perluTugasGudang = (r) => r?.status === "approved" && (!r.warehouse_transfer_id || TUGAS_GUGUR.includes(r.warehouse_transfer_status));
+
 /** Nada lencana status (`StatusBadge`). */
 export const STATUS_TONE = {
   draft: "neutral", confirmed: "info", shipped: "warning", received: "info", invoiced: "info",
