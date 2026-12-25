@@ -232,6 +232,7 @@ async def update_supplier(supplier_id: str, payload: GenericPatch, request: Requ
     sup = await db.suppliers.find_one({"id": supplier_id}, {"_id": 0})
     if not sup:
         raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
+    assert_entity_access(sup, "suppliers", await entity_ctx(request))   # P1-G: tulisan sama pagarnya dengan pembacaan
     await _tolak_non_produk_tanpa_izin(actor, sup, "update")   # G4-C R1 (T2b)
     allowed = {"name", "npwp", "pic_name", "phone", "email", "address", "city",
                "goods_type", "payment_term_code", "lead_time_days", "entity_id", "notes", "status",
@@ -332,6 +333,7 @@ async def deactivate_supplier(supplier_id: str, request: Request) -> Dict[str, A
     sup = await db.suppliers.find_one({"id": supplier_id}, {"_id": 0})
     if not sup:
         raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
+    assert_entity_access(sup, "suppliers", await entity_ctx(request))   # P1-G: tulisan sama pagarnya dengan pembacaan
     await _tolak_non_produk_tanpa_izin(actor, sup, "delete")   # G4-C R1 (T2b)
     # FASE E-7 (E7.7) — baris pemasok bertipe "Entitas grup" adalah CERMIN
     # `business_entities`. Menonaktifkannya dari layar Pemasok akan membuat cermin
@@ -381,6 +383,7 @@ async def create_supplier_price(supplier_id: str, payload: SupplierPriceListCrea
     supplier = safe_doc(await db.suppliers.find_one({"id": supplier_id}, {"_id": 0}))
     if not supplier:
         raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
+    assert_entity_access(supplier, "suppliers", await entity_ctx(request))   # P1-G: tulisan sama pagarnya dengan pembacaan
     from services import vendor_kind as _vk   # G4-C (VB-1) — daftar harga beli hanya untuk pemasok produk
     if _vk.non_produk(supplier):
         raise HTTPException(status_code=409, detail=_vk.pesan_bukan_produk(supplier, "daftar harga pemasok"))

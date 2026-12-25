@@ -164,6 +164,7 @@ async def update_makloon(makloon_id: str, payload: GenericPatch, request: Reques
     mk = await db.makloons.find_one({"id": makloon_id}, {"_id": 0})
     if not mk:
         raise HTTPException(status_code=404, detail="Makloon tidak ditemukan")
+    assert_entity_access(mk, "makloons", await entity_ctx(request))   # P1-G: tulisan sama pagarnya dengan pembacaan
     updates = {k: v for k, v in (payload.data or {}).items() if k in _ALLOWED}
     if not updates:
         raise HTTPException(status_code=400, detail="Tidak ada field valid untuk diupdate")
@@ -205,6 +206,7 @@ async def deactivate_makloon(makloon_id: str, request: Request) -> Dict[str, Any
     mk = await db.makloons.find_one({"id": makloon_id}, {"_id": 0})
     if not mk:
         raise HTTPException(status_code=404, detail="Makloon tidak ditemukan")
+    assert_entity_access(mk, "makloons", await entity_ctx(request))   # P1-G: tulisan sama pagarnya dengan pembacaan
     updated = await db.makloons.find_one_and_update(
         {"id": makloon_id}, {"$set": {"status": "inactive", "updated_at": now_iso()}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
@@ -215,6 +217,9 @@ async def deactivate_makloon(makloon_id: str, request: Request) -> Dict[str, Any
 @router.get("/makloons/{makloon_id}/scorecard")
 async def get_makloon_scorecard(makloon_id: str, request: Request) -> Dict[str, Any]:
     await require_permission(request, "makloon", "view")
+    mk = await db.makloons.find_one({"id": makloon_id}, {"_id": 0, "id": 1, "entity_id": 1})
+    if mk:
+        assert_entity_access(mk, "makloons", await entity_ctx(request))
     card = await compute_makloon_scorecard(makloon_id)
     if card is None:
         raise HTTPException(status_code=404, detail="Makloon tidak ditemukan")
