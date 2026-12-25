@@ -26,7 +26,7 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G3-B | 3 | Aplikasi HP gudang lengkap | tergabung | [hasil](hasil/G3-B.md) |
 | G3-C | 3 | Aplikasi HP QC, inspeksi, MD Quality | tergabung | [hasil](hasil/G3-C.md) |
 | G4-A | 4 | Rencana kirim, logistik, ongkir, surat jalan per armada, HP sopir | tergabung | [hasil](hasil/G4-A.md) |
-| G4-B | 4 | Info perjalanan retur | diperbaiki sesudah ditinjau | [hasil](hasil/G4-B.md) |
+| G4-B | 4 | Info perjalanan retur | tergabung | [hasil](hasil/G4-B.md) |
 | G5-B | 5 | Etalase: sorotan, titik warna, info stok tiga angka | diperbaiki sesudah ditinjau | [hasil](hasil/G5-B.md) |
 | G5-C | 5 | Keep dan Pending, rincian pelanggan | tergabung | [hasil](hasil/G5-C.md) |
 | G5-D | 5 | Siap data besar | tergabung | [hasil](hasil/G5-D.md) |
