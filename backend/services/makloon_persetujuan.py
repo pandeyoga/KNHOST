@@ -55,15 +55,25 @@ async def _harga_bahan(rencana: Dict[str, Any]) -> float:
         raise HTTPException(status_code=400, detail={"code": "HPP_KOSONG", "message": str(exc), "bahan": kosong[:1]}) from exc
 
 
-async def nilai(order: Dict[str, Any], *, jumlah_awal: float = 0) -> float:
+async def nilai(order: Dict[str, Any], *, jumlah_awal: float = 0, tanpa_harga: bool = False) -> float:
     """Nilai order sekarang: bahan menurut harganya saat lahir × jumlah terbanyak (rencana atau yang dikirim) + jasa semua
-    langkah. Order yang lahir sebelum aturan ini dihitung dari harga bahan sekarang."""
+    langkah. Order yang lahir sebelum aturan ini dihitung dari harga bahan sekarang; `tanpa_harga` = bila harganya tidak ada di
+    mana pun, yang dinilai jasanya saja."""
     langkah = order.get("steps") or []
     harga = float(order.get("material_est_price") or 0)
     if harga <= 0:
-        harga = await _harga_bahan(order)
+        try:
+            harga = await _harga_bahan(order)
+        except HTTPException:
+            if not tanpa_harga:
+                raise
     jumlah = max(float(order.get("material_qty") or 0), float((langkah[0] if langkah else {}).get("input_qty") or 0), jumlah_awal)
     return round(harga * jumlah + sum(_jasa(st) for st in langkah), 2)
+
+
+def _berjalan(order: Dict[str, Any]) -> bool:
+    """Bahannya sudah bergerak: order lama begini tidak dihentikan hanya karena harga bahannya belum pernah diisi."""
+    return order.get("status") not in ("draft", None)
 
 
 async def _tercakup(order: Dict[str, Any], jumlah: float) -> bool:
@@ -145,7 +155,7 @@ async def tolak_bila_menunggu(order: Dict[str, Any], perbuatan: str) -> None:
 
 async def nilai_mitra(sebelum: Dict[str, Any], sesudah: Dict[str, Any], *, seq: int, uraian: str, actor_name: str) -> Dict[str, Any]:
     """Mitra atau ongkos langkah diganti (`set_step_partner`): isian persetujuan untuk tulisan yang sama. {} = tidak berubah."""
-    jumlah, lama = await nilai(sesudah), await nilai(sebelum)
+    jumlah, lama = [await nilai(x, tanpa_harga=_berjalan(sebelum)) for x in (sesudah, sebelum)]
     menunggu = sebelum.get("approval_status") == MENUNGGU
     if jumlah <= lama + 1 and not menunggu:
         return {}
@@ -223,8 +233,8 @@ async def periksa_ketikan(order: Dict[str, Any], seq: int, *, jenis: str, jasa: 
     if not menunggu and not lebih:
         return {}
     await tahan_langkah(order, seq, "Lanjutkan langkah ini")
-    minta, dasar = order.get("approval_request") or {}, await nilai(order)
-    jumlah = round(await nilai(order, jumlah_awal=jumlah_awal) + max((jasa or 0) - _jasa(step), 0), 2)
+    minta, dasar = order.get("approval_request") or {}, await nilai(order, tanpa_harga=_berjalan(order))
+    jumlah = round(await nilai(order, jumlah_awal=jumlah_awal, tanpa_harga=_berjalan(order)) + max((jasa or 0) - _jasa(step), 0), 2)
     if jumlah <= dasar + 1 or await _tercakup(order, jumlah):
         if not menunggu:
             return {}

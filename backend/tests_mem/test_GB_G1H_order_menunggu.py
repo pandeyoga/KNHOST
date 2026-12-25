@@ -248,6 +248,20 @@ async def test_ongkos_yang_diketik_saat_terima(klien, kepala_admin, db, d, orang
     assert (kini["approval_status"], kini["approval_request"]["decision"], kini["steps"][0]["status"]) == ("", "ditarik", "received")
 
 
+@pytest.mark.parametrize("ongkos, kode", [(15 * JT, 200), (60 * JT, 409)])
+async def test_order_lama_berjalan_yang_bahannya_tanpa_harga(klien, kepala_admin, db, d, orang, ongkos, kode):  # noqa: F811
+    """Order yang lahir sebelum aturan ini dan bahannya sudah di mitra tidak berhenti karena harga bahannya kosong; ongkosnya
+    tetap dinilai."""
+    mko = await _wizard(klien, kepala_admin, await _isi(db, d, await warna(db, d, tarif=4000), 2000))
+    assert (await _kirim(klien, kepala_admin, d, mko)).status_code == 200
+    await db.products.update_one({"id": d["m"]}, {"$set": {"harga_pokok": 0}})
+    await db.inventory_rolls.update_many({"product_id": d["m"]}, {"$set": {"unit_cost": 0}})
+    await db.makloon_orders.update_one({"id": mko["id"]}, {"$unset": {"material_est_price": "", "approval_amount": ""}})
+    r = await _terima(klien, kepala_admin, d, mko, 2000, tariff=ongkos)
+    assert r.status_code == kode, r.text
+    assert ((await _lihat(db, mko)).get("approval_status") == "pending") is (kode == 409)
+
+
 async def test_ongkos_yang_diketik_disetujui_lalu_diulang(klien, kepala_admin, db, d, orang):  # noqa: F811
     mko = await _wizard(klien, kepala_admin, await _isi(db, d, await warna(db, d, tarif=4000), 2000))
     assert (await _kirim(klien, kepala_admin, d, mko)).status_code == 200
