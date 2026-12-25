@@ -55,6 +55,7 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "so_line_cancel": "services.so_line_cancel_service:lanjutkan_batal_baris",   # G6-B
     "so_line_reallocate": "services.so_override_service:lanjutkan_ganti_roll",   # G6-B, roll semula dipegang lagi
     "outbound_escalation_resolve": "services.kendala_ambil:lanjutkan",   # G6-B, putusan barang kurang di gudang
+    "roll_ditolak": "services.roll_ditolak_pesanan:lanjutkan",   # G3-C, roll pesanan yang ditahan diganti
     "backorder_fill": "services.backorder_service:lanjutkan_isi",   # G5-B, roll dipegang sebelum pesanannya tersimpan
     "qc_decision": "services.qc_service:lanjutkan_qc",   # KB-12
     "transfer_approve": "routers.transfers:lanjutkan_setujui",   # KB-05

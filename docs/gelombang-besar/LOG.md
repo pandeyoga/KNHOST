@@ -235,6 +235,9 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 25 Des: koreksi harga sesudah retur hanya mengenai barang yang masih ditagih. Retur yang uangnya belum diproses ikut memakai harga baru; retur yang dibatalkan sesudah koreksi membuat koreksinya menyusul sendiri (G6-B putaran 4).
 - 25 Des: papan stok sales hanya menampilkan barang yang juga bisa dibuka sales di katalog (G5-D putaran 2).
 - 25 Des: kenaikan harga sesudah barang dikirim: faktur pajak yang belum terbit memakai nilai sesudah koreksi; yang sudah terbit ditandai "Perlu diganti" dan Ganti Faktur memuat nilai barunya (G6-B putaran 5). Bentuk dokumennya perlu dipastikan ke konsultan pajak.
+- 25 Des: impor harga membaca tanggal hari/bulan/tahun (17/12/2026) seperti impor mutasi bank; tanggal yang tidak terbaca ditolak per baris, tidak disimpan apa adanya. Rupiah dengan tepat tiga angka di belakang koma (126,540) ditolak dengan pesan (G2-D putaran 4).
+- 25 Des (pemilik: "ya ubah"): cara kerja diubah. Semua bagian diselesaikan dan digabung dulu dengan uji pendeknya sendiri; uji penuh, tinjauan bebas, dan jalan per peran dilakukan sekali di versi gabungan, lalu paling banyak dua putaran perbaikan.
+- 25 Des: roll yang ditolak sesudah surat jalannya terbit dianggap sudah berangkat (sales, MD Quality, dan gudang dikabari). Izin "Kirim dengan alasan" gugur bila ada tahanan baru. Potongan ikut tolakan warna MD Quality, tidak ikut cacat QC (G3-C putaran 5).
 
 ## Temuan di luar unit
 
