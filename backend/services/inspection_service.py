@@ -40,7 +40,7 @@ from core_utils import new_id, next_doc_number, now_iso, safe_doc, timeline_entr
 from pagination import search_pattern
 from services.book_date import tanggal_buku
 from db import db
-from services import pintu_status
+from services import hak_roll, pintu_status
 from services import line_scope
 from services.uom_service import lebar_cm
 from services import inspection_state as _ist   # FIX-10 — tabel transisi SPK (CAS + riwayat status)
@@ -1483,13 +1483,14 @@ async def _release_quarantine(doc: Dict[str, Any], dec: str, note: str, actor: D
                                                       "at": now_iso()}}})
     # Trial 22 Okt (E9) — roll yang GAGAL di SPK QC 4-point saat masih karantina: lepas karantina → langsung DITAHAN.
     from services import roll_hold_service as _rh
-    for r in await db.inventory_rolls.find({"id": {"$in": accepted}, "qc_hold_pending": {"$exists": True}},
-                                           {"_id": 0}).to_list(500):
-        try:
-            await _rh.hold_roll(r, (r.get("qc_hold_pending") or {}).get("reason") or QC4_HOLD_PREFIX, actor)
-            await db.inventory_rolls.update_one({"id": r["id"]}, {"$unset": {"qc_hold_pending": ""}})
-        except ValueError:
-            pass
+    async with hak_roll.fakta_sekali():
+        for r in await db.inventory_rolls.find({"id": {"$in": accepted}, "qc_hold_pending": {"$exists": True}},
+                                               {"_id": 0}).to_list(500):
+            try:
+                await _rh.hold_roll(r, (r.get("qc_hold_pending") or {}).get("reason") or QC4_HOLD_PREFIX, actor)
+                await db.inventory_rolls.update_one({"id": r["id"]}, {"$unset": {"qc_hold_pending": ""}})
+            except ValueError:
+                pass
     return {"task_id": task["id"], "accepted_qty": res.get("accepted_qty", 0.0), "rejected_qty": res.get("rejected_qty", 0.0),
             "reject_disposition": res.get("reject_disposition"), "purchase_return": res.get("purchase_return"),
             "task_status": res.get("task_status"), "rejected_roll_ids": sorted(rejected), "at": now_iso(),
@@ -1646,6 +1647,7 @@ async def finish(ins_id: str, decision: str, remark: str,
 RANDOM_CHECK_HOLD_PREFIX = "Random check QC"
 
 
+@hak_roll.fakta_sekali()   # G5-B — banyak roll, satu kabar ke salesnya
 async def create_random_check(payload: Dict[str, Any], actor: Dict[str, Any], entity_id: str, *,
                               pt_boleh: Optional[List[str]] = None,
                               gudang_boleh: Optional[List[str]] = None) -> Dict[str, Any]:
@@ -1735,6 +1737,7 @@ async def _spk_random_check(held: List[Dict[str, Any]], entity_id: str, wh_id: s
     return doc
 
 
+@hak_roll.fakta_sekali()   # G5-B — banyak roll, satu kabar ke salesnya
 async def _close_random_check(doc: Dict[str, Any], dec: str, actor: Dict[str, Any]) -> None:
     """Roll lulus dilepas; roll gagal (baris `tolak` / keputusan `tolak`) tetap ditahan.
     Grade hasil 4-point sudah ditulis `grade_service` saat baris diperiksa."""
@@ -1841,6 +1844,7 @@ async def spk_qc_kedatangan(task_ids: List[str], spk_md: Dict[str, str]) -> Dict
     return out
 
 
+@hak_roll.fakta_sekali()   # G5-B — banyak roll, satu kabar ke salesnya
 async def _close_qc_4point(doc: Dict[str, Any], dec: str, actor: Dict[str, Any]) -> None:
     """Roll GAGAL (baris `tolak` / keputusan `tolak`) DITAHAN: tersedia → ditahan sekarang; masih karantina → ditahan
     saat SPK MD Quality melepas karantina; status lain (sudah terikat pesanan/terkirim) → ditandai gagal untuk
