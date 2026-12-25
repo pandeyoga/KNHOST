@@ -209,14 +209,15 @@ async def test_faktur_ongkir_draf_ikut_dibuang_yang_terbit_menahan(klien, db, d)
     draf, = [f async for f in db.tax_invoices.find({"order_id": so["id"], "status": "draf"}, {"_id": 0})]
     assert draf["trigger"] == "ongkir"
     await db.tax_invoices.update_one({"id": draf["id"]}, {"$set": {"status": "normal"}})
-    semula = await _potret(db, so)
+    titipan = await _titipan(db, so)
+    semula = await _potret(db, so, titipan)
     r = await _batal(klien, d["adm"], so)
     assert r.status_code == 409 and draf["number"] in r.text and "Batalkan faktur" in r.text, r.text
-    assert await _potret(db, so) == semula
+    assert await _potret(db, so, titipan) == semula
     await db.tax_invoices.update_one({"id": draf["id"]}, {"$set": {"status": "draf"}})
     r = await _batal(klien, d["adm"], so)
     assert r.status_code == 200, r.text
-    assert await _potret(db, so) == _bersih()
+    assert await _potret(db, so, titipan) == _bersih()
 
 
 async def _sapu(db):
