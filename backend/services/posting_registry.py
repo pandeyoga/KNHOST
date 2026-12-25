@@ -155,6 +155,11 @@ async def _retry_interco_return(doc: Dict[str, Any], actor: Dict[str, Any]) -> N
     _gagal_dari(await lanjutkan_setuju(doc["return_pair_id"], actor["name"]))
 
 
+async def _retry_interco_return_cancel(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    from services.interco_return_roll_service import ulang_batal
+    _gagal_dari(await ulang_batal(doc["return_pair_id"], actor["name"]))
+
+
 async def _retry_interco_settlement(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
     from services.interco_service import lanjutkan_pelunasan
     _gagal_dari(await lanjutkan_pelunasan(doc, actor["name"]))
@@ -1039,6 +1044,12 @@ KINDS: Dict[str, Dict[str, Any]] = {
         "entity_field": "entity_id", "number_field": "number", "amount_field": _NOMINAL_LAMA,
         "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "updated_at",
         "doc_type": "interco_return", "posters": (), "retry": _retry_interco_return},
+    "interco_return_cancel": {   # P1-A — jurnal pembalik retur yang dibatalkan sesudah disetujui, per sisi
+        "label": "Batal Retur Antar-PT", "collection": "interco_returns",
+        "failed_query": {"status": "cancelled", "gl_status_batal": {"$in": ["failed", "pending"]}},
+        "entity_field": "entity_id", "number_field": "number", "amount_field": _NOMINAL_LAMA,
+        "status_field": "gl_status_batal", "error_field": "gl_error_batal", "failed_at_field": "updated_at",
+        "doc_type": "interco_return", "posters": (), "retry": _retry_interco_return_cancel},
     "interco_settlement_payer": {
         "label": "Pelunasan Antar-PT (pembayar)", "collection": "interco_settlements",
         "failed_query": {"gl_status_payer": "failed"}, "entity_field": "payer_entity_id", "number_field": "number",

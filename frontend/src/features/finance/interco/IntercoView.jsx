@@ -233,7 +233,8 @@ export default function IntercoView({ currentUser, selectedEntity, entities = []
     try {
       const r = await retIntent.send({ id: ret.id, aksi: action, ...body },
         (k) => moneyPost(`${API}/interco/returns/${ret.id}/${action}`, body, k));
-      showMsg(okMsg || `Retur ${ret.number} diperbarui`);
+      const kurang = r.data?.warning;   // satu sisi jurnal belum terbit: disebut, bukan disembunyikan
+      showMsg([okMsg || `Retur ${ret.number} diperbarui`, kurang].filter(Boolean).join(". "), kurang ? 15000 : 4000);
       if (action === "warehouse-task") {
         showMsg(`Tugas gudang balik ${r.data?.code || ""} terbit untuk ${ret.number} — `
                 + "gudang yang menyetujui pengembalian barangnya");
@@ -403,13 +404,15 @@ export default function IntercoView({ currentUser, selectedEntity, entities = []
         <IntercoReturnsPanel
           rows={returns} canWrite={canWrite} focusId={sorot} loading={busy}
           canDecideRolls={can(perms, "interco", "decide_rolls")} activeEntityId={entityId}
+          canChangeRolls={can(perms, "interco", "return")} canCancelApproved={can(perms, "interco", "return") && can(perms, "interco", "approve")}
+          onRollsChanged={(r, hasil) => { showMsg(`Roll retur ${r.number} diganti${hasil?.tugas_ditutup ? `. Tugas gudang ${hasil.tugas_ditutup} ditutup, buat lagi` : ""}`); refresh(); }}
           onChanged={refresh}
           onApprove={async (r) => {
             // G1-32 — Setujui menerbitkan nota retur + nota kredit (jurnal pembalik) di dua buku PT.
             const ok = await askConfirm({
               danger: true,
               title: `Setujui retur ${r.number}?`,
-              message: "Nota retur & nota kredit terbit dan jurnal pembalik dibuat di buku kedua PT "
+              message: "Rollnya ditahan untuk retur ini. Nota retur & nota kredit terbit dan jurnal pembalik dibuat di buku kedua PT "
                 + `(nilai ${formatCurrency(r.total_value ?? r.grand_total ?? r.subtotal ?? 0)}).`,
               confirmLabel: "Setujui Retur",
             });
@@ -417,7 +420,7 @@ export default function IntercoView({ currentUser, selectedEntity, entities = []
           }}
           onTask={(r) => retAct(r, "warehouse-task", { note: "" })}
           onCancel={(r, reason) => retAct(r, "cancel", { reason },
-            `Draf retur ${r.number} dibatalkan`)}
+            r.status === "approved" ? `Retur ${r.number} dibatalkan, jurnalnya dibalik di buku kedua PT` : `Draf retur ${r.number} dibatalkan`)}
         />
       )}
       {tab === "return-inbox" && (
