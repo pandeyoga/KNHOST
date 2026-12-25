@@ -29,7 +29,8 @@ Status: **SELESAI DENGAN CATATAN**, putaran 2 (hasil tinjauan). Dasar `e87c7ec2`
 * Baru: `test_GB_G7T_pegangan.py`, `..._uang_dobel.py`, `..._impor_lokal.py`, `..._saldo_tertinggal.py`; `..._titik_mati.py` mengulang tiap titik dengan cara mati dan beku.
   Terhadap kode sebelum putaran 2, 14 di antaranya merah; tanpa pencocok saldo, 8 merah. Sebelum gabungan: 362 berkas yang menyentuh kunci, uang, atau stok, 4.141 lulus. Selama gabungan: 2.607 lulus, 1 merah
   (`test_GRG2_U10_izin_pt`, uji lama, dibetulkan unit gudang) dan 3 merah karena kunci tiruan uji G5-B terbawa ke uji berikutnya (alat ujinya dibetulkan).
-* **Pohon akhir: 170 lulus, 0 gagal** (uji unit ini kecuali tiga berkas, dan tujuh berkas tetangga G1-H, G5-B, G6-B, G7-T3; sesudahnya hanya layar dari G7-L8 dan G7-L9 yang masuk). Penjaga `doc_fence`, `atomic_claim`, `pintu_status`,
+* **Pohon akhir: 156 lulus, 0 gagal** (semua uji unit ini, ditambah barang kurang, antrean Pending, penolakan order makloon, dan penyapu). Satu gabungan sebelumnya, yang sesudahnya
+  hanya menerima layar: koreksi menggantung 8, PO 12, makloon 14 lulus. Penjaga `doc_fence`, `atomic_claim`, `pintu_status`,
   `posting_coverage`, `alokasi_pesanan` hijau. Merah hanya bila bersama berkas lain, bukan dari unit ini: `test_DS4_live_stream`, `test_DS5_tanda_eksplisit`, `test_RFID_ABCD`.
 ## Cara kerja pagar (`backend/services/pegangan.py`, dipasang `server.py` dan `db.py` sebelum `penjaga_isian`, supaya diperiksa tepat sebelum tulisan)
 * Detak tiap 30 detik memperpanjang `saga_lock.started_at` atau `niat_transaksi.updated_at` (`saga_lock.sejak` = permintaan pertama). Tiap tulisan selama memegang
@@ -53,7 +54,7 @@ Status: **SELESAI DENGAN CATATAN**, putaran 2 (hasil tinjauan). Dasar `e87c7ec2`
 * "Uang yang sama" = tercatat sesudah proses pertama mulai, dengan pelanggan, rekening, nomor referensi (kosong = sama), dan jumlah yang sama (kwitansi); PT, rekening,
   arah, jumlah, jenis, kategori, dan akun lawan (kas); penerima dan jumlah (uang muka).
 ## Belum diuji (masuk uji besar)
-* Di pohon akhir: `test_GB_G7T_data_putus`, `..._terima_kirim`, `..._pembalik_basi` (hijau satu gabungan sebelumnya), tetangga lain, suite penuh, `gate.sh`, dan layar di peramban.
+* Di pohon akhir: tetangga lain, suite penuh, `gate.sh`, dan layar di peramban.
   MongoDB asli pada pohon akhir: PR ke PO, kwitansi, uang retur, armada, terima, dan alur G7-T3. Cara beku untuk alur G6-C belum pernah diuji di `tests_mem`.
 ## Ditampung
 * **Aksi berkunci yang belum punya pelanjut** (retur beli, putaway, opname, katalog, dan lain-lain; daftarnya `TANPA_PELANJUT` di `verify_atomic_claim.py`): bila mati menunggu orang di
