@@ -96,10 +96,15 @@ async def test_S3_L1_batal_pesanan_ber_uang_muka_memindah_uang_muka_ke_titipan(k
     d = (await klien.get("/api/ar-receipts/deposit", headers=siap["h"], params={"customer_id": siap["P"]})).json()
     assert round(float(d["deposit_balance"]), 2) == round(titip_awal + dp, 2)
 
-    # Kwitansi uang muka tidak bisa dibatalkan diam-diam sesudah uangnya dipindah (titipan tidak boleh dobel).
+    # P1-F — kwitansinya dibatalkan: titipan yang berasal darinya ditarik lagi, tepat sekali (dulu ditolak). Yang sudah
+    # terpakai tetap ditolak: `test_GB_P1-F_*`.
     r = await klien.post(f"/api/ar-receipts/{rc['id']}/void", headers=siap["h"], json={"reason": "uji pembatalan"})
-    assert r.status_code == 409, r.text
-    assert await _titipan(db, siap["P"]) == round(titip_awal + dp, 2)
+    assert r.status_code == 200, r.text
+    assert await _titipan(db, siap["P"]) == titip_awal and await _saldo_akun(db, "2-1400") == round(um_awal - dp, 2)
+    o = await db.sales_orders.find_one({"id": so["id"]}, {"_id": 0})
+    assert round(sum(float(p.get("amount") or 0) for p in o["payments"]), 2) == 0.0 == round(float(o.get("paid_total") or 0), 2)
+    r = await klien.post(f"/api/ar-receipts/{rc['id']}/void", headers=siap["h"], json={"reason": "uji pembatalan"})
+    assert r.status_code == 409 and await _titipan(db, siap["P"]) == titip_awal, r.text
 
 
 async def test_S3_L2_pemindahan_aman_diulang_dan_pesanan_tanpa_uang_muka_tidak_tersentuh(klien, db, siap):

@@ -97,8 +97,12 @@ async def siap(klien, db, kepala_admin, sesi):
 
 
 async def _roll(db, siap, ent=KSC) -> str:
-    """Fixture: satu roll 100 m tersedia untuk produk PT itu (dipakai satu pesanan)."""
-    rid = _id("roll")
+    """Fixture: satu roll 100 m tersedia untuk satu pesanan. Barangnya baru setiap kali: roll bebas dijanjikan ke pesanan
+    Pending tertua barang itu (G5-B), jadi barang bersama membuat roll ini jatuh ke pesanan uji sebelumnya."""
+    rid, prd = _id("roll"), _id("prd")
+    lama = await db.products.find_one({"id": siap["pel"][ent]["prd"]}, {"_id": 0})
+    await db.products.insert_one({**lama, "id": prd, "sku": f"PMT2-{ent}-{prd}"})
+    siap["pel"][ent]["prd"] = prd
     await db.inventory_rolls.insert_one({
         "id": rid, "roll_no": f"R-{next(_n)}", "product_id": siap["pel"][ent]["prd"], "owner_entity_id": ent,
         "warehouse_id": f"wh_pmt2_{ent}", "status": "available", "active_movement": None, "length_remaining": 100.0,
