@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import pytest
 
-from services import config_resolver as resolver
 from tests_mem import pembantu_kirim as pk
 from tests_mem.pembantu_kirim import KANDA, KSC, ambil_semua, armada, barang, pesan, sj, so_kini
 
@@ -35,38 +34,7 @@ async def tagih_nyala(d):
     await _atur("sales.ongkir_tagih_aktif", False)
 
 
-async def _atur(kunci, nilai):
-    await resolver.set_value(kunci, nilai, scope_type="entity", scope_id=KSC, actor="uji", reason="uji G4-A ongkir")
-
-
-async def _kirim(klien, db, d, *so_barang, ditanggung="kn", i=0):
-    """Perjalanan ber-surat jalan untuk pesanan-pesanan ini; penanggung ongkir ditetapkan logistik."""
-    muatan = []
-    for so in so_barang:
-        r = (await pk.rencana(klien, d, so["id"]))["rencana"][0]
-        x = await klien.post(f"/api/logistics/rencana/{so['id']}/{r['id']}/tetapkan", headers=d["h_log"], json={
-            "versi": r["versi"], "ongkir": {"perkiraan": 0, "ditanggung": ditanggung}, "alasan": "Sesuai kesepakatan toko"})
-        assert x.status_code == 200, x.text
-        muatan.append({"order_id": so["id"], "rencana_id": r["id"], "versi": x.json()["versi"]})
-        await ambil_semua(klien, db, d, so["id"])
-    p = await pk.perjalanan(klien, d, armada(d, i, driver_user_id=""), muatan)
-    x = await klien.post(f"/api/logistics/perjalanan/{p['id']}/surat-jalan", headers=d["h_log"])
-    assert x.status_code == 200 and not x.json()["belum"], x.text
-    return p
-
-
-async def _catat(klien, d, p, amount, *, status=200, **kw):
-    r = await klien.post(OK, headers=d["h_log"], json={"jenis": "perjalanan", "sumber_id": p["id"], "amount": amount, **kw})
-    assert r.status_code == status, r.text
-    return r.json()
-
-
-async def _jurnal(db, **saring):
-    per = {}
-    async for je in db.journal_entries.find({**saring, "status": {"$ne": "void"}}, {"_id": 0, "lines": 1}):
-        for li in je["lines"]:
-            per[li["account_code"]] = round(per.get(li["account_code"], 0) + float(li.get("debit") or 0) - float(li.get("credit") or 0), 2)
-    return {k: v for k, v in per.items() if v}
+_atur, _kirim, _catat, _jurnal = pk.atur, pk.kirim, pk.catat, pk.jurnal
 
 
 async def test_satu_truk_dua_pt_dibagi_dan_tidak_kembar(klien, db, d):

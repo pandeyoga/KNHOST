@@ -732,6 +732,23 @@ async def attach_document_refs(doc: dict, doc_type: str, source_id: str,
     return doc
 
 
+async def branding_beberapa(pts) -> dict:
+    """G4-A — kop dokumen yang memuat barang beberapa PT: satu PT = kop PT itu; lebih = nama semua PT tanpa alamat, NPWP,
+    logo, dan cap milik salah satunya."""
+    pts = list(dict.fromkeys(p for p in pts or [] if p))
+    if len(pts) == 1:
+        return await get_branding(pts[0])
+    nama = [(await get_branding(p))["company_name"] for p in pts]
+    return {**await get_branding(None), "address": "", **({"company_name": f"{', '.join(nama[:-1])} dan {nama[-1]}"} if nama else {})}
+
+
+async def cetak_lepas(doc: dict, pts, fmt: str = "pdf"):
+    """G4-A — cetakan kerja yang tidak punya nomor dan tidak disimpan (mis. daftar ambil gabungan). → (isi, tipe)."""
+    cfg, branding = await get_template_cfg(DEFAULT_CODE, None), await branding_beberapa(pts)
+    html = render_html(cfg, branding, _apply_cfg_to_doc(doc, cfg, branding, {}))
+    return (html, "text/html") if fmt == "html" else (render_pdf(html)[0], "application/pdf")
+
+
 async def build_document(doc_type: str, source_id: str, entity_id: str | None,
                          cfg_override: dict | None = None, public_base: str = "",
                          override_layer: str = "", pembaca: dict | None = None) -> dict:
@@ -762,7 +779,8 @@ async def build_document(doc_type: str, source_id: str, entity_id: str | None,
     alasan = not_printable_reason(doc_type, source)   # ADAPTASI P1b — mis. BKL belum diposting
     if alasan:
         raise ValueError(alasan)
-    eid = entity_id or source.get("entity_id")
+    beberapa = source.get("entity_ids") if reg.get("kop_beberapa_pt") else None   # G4-A — kop = PT pemilik barangnya
+    eid = (beberapa[0] if len(beberapa) == 1 else None) if beberapa else entity_id or source.get("entity_id")
     # FASE G-0 — `finance.base_currency` kini benar-benar dipakai: seluruh nominal pada
     # dokumen cetak (invoice, surat jalan, PO) mengikuti mata uang pembukuan entitas.
     from services.config_currency import base_currency
@@ -774,7 +792,7 @@ async def build_document(doc_type: str, source_id: str, entity_id: str | None,
         cfg = await get_template_cfg(doc_type, eid)
         if cfg_override:
             cfg = merge_cfg(cfg, _clean_cfg(cfg_override))
-    branding = await get_branding(eid)
+    branding = await branding_beberapa(beberapa) if beberapa else await get_branding(eid)
     doc = await reg["resolver"](source, db)
     if doc_type in DOKUMEN_PELANGGAN:   # KODE (R-10) — kode format baru tersamar di dokumen pelanggan (cetak/WA/e-sign)
         doc = samarkan_kode_pelanggan(doc)
@@ -922,7 +940,8 @@ async def list_scope(user: dict, doc_type: str, query: dict, warehouse_ids=None)
     coll = (DOC_REGISTRY.get(doc_type) or {}).get("collection")
     if coll == "logistics_deliveries":
         from services import location_scope
-        clause = await location_scope.delivery_clause(warehouse_ids)
+        from services.tugas_sopir import hanya_tugasnya, saring_milik
+        clause = await saring_milik({}, user) if await hanya_tugasnya(user) else await location_scope.delivery_clause(warehouse_ids)
         return sales_ownership.merge(query, clause) if clause else query
     if coll == "perjalanan_kirim":
         from services import perjalanan_service

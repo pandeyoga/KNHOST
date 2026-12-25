@@ -1,4 +1,4 @@
-"""L07 LN-070/071 — picking list multi-gudang, cek kesiapan trip multi-SO, manifest armada."""
+"""L07 LN-070/071 — daftar ambil gabungan beberapa pesanan per gudang, cek siap terbit surat jalan, dan manifest armada."""
 from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
@@ -8,6 +8,7 @@ from core_utils import safe_doc
 from services import loading_check_service as lcs
 from services.shipment_service import picked_roll_ids
 
+EPS = 0.01
 OPEN_TASK = {"$nin": ["dispatched", "cancelled", "done", "escalated"]}
 
 
@@ -51,29 +52,66 @@ async def _orders_in_scope(order_ids: List[str], entity_ids: List[str],
     if warehouse_ids is not None:
         ada = set(await db.wms_tasks.distinct("order_id", {"order_id": {"$in": ids}, "flow_type": "outbound",
                                                            "warehouse_id": {"$in": list(warehouse_ids)}}))
-        if set(ids) - ada:
+        if not ada:
             raise HTTPException(status_code=403, detail="Barang pesanan yang dipilih tidak ada di gudang tempat kerja Anda.")
+        sos = {k: v for k, v in sos.items() if k in ada}      # satu truk bisa mengambil dari dua gudang: tiap petugas melihat bagiannya
     return sos
 
 
-async def picking_list(order_ids: List[str], entity_ids: List[str], warehouse_ids: Optional[List[str]] = None) -> Dict[str, Any]:
-    """Daftar ambil per gudang sumber; tiap roll tetap milik SO-nya (komitmen tidak digabung)."""
+def _dipilih(t: Dict[str, Any], kiriman: Optional[List[Dict[str, str]]]) -> bool:
+    """Tugas ini milik salah satu kiriman yang dipilih (`kiriman` kosong = semua kiriman pesanannya)."""
+    return not kiriman or any(k["order_id"] == t["order_id"] and (not t.get("rencana_id") or not k.get("rencana_id") or k["rencana_id"] == t["rencana_id"])
+                              for k in kiriman)
+
+
+async def _tugas_terbuka(sos: Dict[str, Any], kiriman: Optional[List[Dict[str, str]]], warehouse_ids: Optional[List[str]]) -> List[Dict[str, Any]]:
+    rows = await db.wms_tasks.find({"order_id": {"$in": list(sos)}, "flow_type": "outbound", "status": OPEN_TASK,
+                                    **({"warehouse_id": {"$in": list(warehouse_ids)}} if warehouse_ids is not None else {})}, {"_id": 0}).to_list(1000)
+    return [t for t in rows if _dipilih(t, kiriman)]
+
+
+async def _roll_tugas(tasks: List[Dict[str, Any]], picked: set) -> Dict[str, Dict[str, Any]]:
+    """{id roll: {order_id, panjang, potong}} yang dicadangkan untuk tugas-tugas ini dan belum berangkat. Bagian yang harus
+    dipotong dulu disebut dengan panjang potongannya."""
+    alok = {t["allocation_id"]: t for t in tasks if t.get("allocation_id")}
+    out: Dict[str, Dict[str, Any]] = {}
+    async for o in db.sales_orders.find({"id": {"$in": list({t["order_id"] for t in tasks})}}, {"_id": 0, "id": 1, "allocations": 1}):
+        for a in o.get("allocations") or []:
+            t = alok.get(a.get("id"))
+            keluar = {r for e in (t or {}).get("scan_log") or [] if e.get("scan_type") == "dispatch" for r in e.get("rolls") or []}
+            for e in (a.get("rolls") or []) if t else []:
+                if e.get("roll_id") and e["roll_id"] not in keluar:
+                    out[e["roll_id"]] = {"order_id": o["id"], "panjang": e.get("length"), "potong": bool(e.get("pending_cut")) and e["roll_id"] not in picked}
+    return out
+
+
+async def picking_list(order_ids: List[str], entity_ids: List[str], warehouse_ids: Optional[List[str]] = None,
+                       kiriman: Optional[List[Dict[str, str]]] = None) -> Dict[str, Any]:
+    """Daftar ambil beberapa pesanan sekaligus, per gudang, urut rak. Tiap roll tetap milik pesanannya. `kiriman` = hanya
+    kiriman yang dipilih (pesanan yang dipecah bisa berangkat di hari yang berbeda)."""
     sos = await _orders_in_scope(order_ids, entity_ids, warehouse_ids)
-    tasks = await db.wms_tasks.find({"order_id": {"$in": list(sos)}, "flow_type": "outbound", "status": OPEN_TASK},
-                                    {"_id": 0}).to_list(1000)
+    tasks = await _tugas_terbuka(sos, kiriman, warehouse_ids)
     picked = {rid for t in tasks for rid in picked_roll_ids(t)}
+    # sample tidak dipindai ambil: hasil potongannya tercatat di tugasnya
+    picked |= {t["roll_id"] for t in tasks if t.get("task_subtype") == "sample_cut" and t.get("roll_id")
+               and float(t.get("picked_qty") or 0) - float(t.get("shipped_qty") or 0) > EPS}
+    punya = await _roll_tugas(tasks, picked)
+    pasang = {(t["order_id"], t["product_id"], t["warehouse_id"]) for t in tasks}
     rolls = await db.inventory_rolls.find(
-        {"reserved_ref.type": "sales_order", "reserved_ref.id": {"$in": list(sos)},
-         "status": {"$in": lcs.EXPECTED_STATUSES}, "length_remaining": {"$gt": 0}},
+        {"$or": [{"id": {"$in": [*punya, *picked]}},
+                 {"reserved_ref.type": "sales_order", "reserved_ref.id": {"$in": list(sos)}, "status": {"$in": lcs.EXPECTED_STATUSES}}],
+         "length_remaining": {"$gt": 0}},
         {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1, "warehouse_id": 1, "bin_id": 1, "bin_code": 1,
          "length_remaining": 1, "unit": 1, "status": 1, "lot": 1, "reserved_ref": 1, "rfid_tag_id": 1}).to_list(5000)
     from services.location_service import flatten_bins
     bins: Dict[str, str] = {}
-    async for wh in db.warehouses.find({"id": {"$in": list({r["warehouse_id"] for r in rolls})}}, {"_id": 0}):
+    nama_wh: Dict[str, str] = {}
+    async for wh in db.warehouses.find({"id": {"$in": list({r["warehouse_id"] for r in rolls} | {t["warehouse_id"] for t in tasks})}}, {"_id": 0}):
         bins.update({b["bin_id"]: b.get("code", "") for b in flatten_bins(wh)})
+        nama_wh[wh["id"]] = wh.get("name", "")
     whs: Dict[str, Dict[str, Any]] = {}
     for t in tasks:
-        w = whs.setdefault(t["warehouse_id"], {"warehouse_id": t["warehouse_id"], "warehouse_name": t.get("warehouse_name", ""),
+        w = whs.setdefault(t["warehouse_id"], {"warehouse_id": t["warehouse_id"], "warehouse_name": t.get("warehouse_name") or nama_wh.get(t["warehouse_id"], ""),
                                                "lines": [], "rolls": []})
         w["lines"].append({"task_id": t["id"], "order_id": t["order_id"], "order_number": t.get("order_number", ""),
                            "product_id": t["product_id"], "product_name": t.get("product_name", ""), "sku": t.get("sku", ""),
@@ -81,45 +119,81 @@ async def picking_list(order_ids: List[str], entity_ids: List[str], warehouse_id
                            "unit": t.get("unit"), "status": t.get("status")})
     pnames = {ln["product_id"]: ln["product_name"] for w in whs.values() for ln in w["lines"]}
     for r in rolls:
-        oid = r["reserved_ref"]["id"]
-        w = whs.setdefault(r["warehouse_id"], {"warehouse_id": r["warehouse_id"], "warehouse_name": "", "lines": [], "rolls": []})
-        w["rolls"].append({"roll_id": r["id"], "roll_no": r.get("roll_no", ""), "order_id": oid,
-                           "order_number": sos[oid].get("number", ""), "product_id": r.get("product_id"),
-                           "product_name": pnames.get(r.get("product_id"), ""), "lot": r.get("lot", ""),
-                           "bin": bins.get(r.get("bin_id")) or r.get("bin_code") or "", "length": r.get("length_remaining"),
-                           "unit": r.get("unit"), "status": r.get("status"), "picked": r["id"] in picked,
-                           "tagged": bool(r.get("rfid_tag_id"))})
+        p = punya.get(r["id"]) or {}
+        oid = p.get("order_id") or (r.get("reserved_ref") or {}).get("id") or next((t["order_id"] for t in tasks if r["id"] in picked_roll_ids(t)), "")
+        # roll pesanan yang tidak tercatat di alokasinya (data lama) hanya ikut bila tidak dipilih per kiriman
+        if oid not in sos or r["warehouse_id"] not in whs or not (p or r["id"] in picked or (not kiriman and (oid, r.get("product_id"), r["warehouse_id"]) in pasang)):
+            continue
+        whs[r["warehouse_id"]]["rolls"].append({
+            "roll_id": r["id"], "roll_no": r.get("roll_no", ""), "order_id": oid, "order_number": sos[oid].get("number", ""),
+            "customer_name": sos[oid].get("customer_name", ""), "product_id": r.get("product_id"), "product_name": pnames.get(r.get("product_id"), ""),
+            "lot": r.get("lot", ""), "bin": bins.get(r.get("bin_id")) or r.get("bin_code") or "",
+            "length": p["panjang"] if p.get("potong") else r.get("length_remaining"), "unit": r.get("unit"), "status": r.get("status"),
+            "potong": bool(p.get("potong")), "picked": r["id"] in picked, "tagged": bool(r.get("rfid_tag_id"))})
     for w in whs.values():
-        if not w["warehouse_name"]:
-            wh = await db.warehouses.find_one({"id": w["warehouse_id"]}, {"_id": 0, "name": 1})
-            w["warehouse_name"] = (wh or {}).get("name", "")
         w["rolls"].sort(key=lambda x: (x["bin"], x["order_number"], x["roll_no"]))
+        ada = {(x["order_id"], x["product_id"]) for x in w["rolls"]}
+        # belum ada rollnya: sample yang belum dipotong, atau roll yang baru dipilih saat diambil
+        w["tanpa_roll"] = [{**{k: ln[k] for k in ("order_id", "order_number", "product_name", "sku", "unit")},
+                            "customer_name": sos[ln["order_id"]].get("customer_name", ""),
+                            "qty": round(float(ln["quantity"] or 0) - float(ln["shipped_qty"] or 0), 2)}
+                           for ln in w["lines"] if (ln["order_id"], ln["product_id"]) not in ada and float(ln["quantity"] or 0) - float(ln["shipped_qty"] or 0) > EPS]
         w["roll_count"] = len(w["rolls"])
         w["picked_count"] = sum(1 for x in w["rolls"] if x["picked"])
-    return {"orders": [{"order_id": s["id"], "order_number": s.get("number", ""), "customer_name": s.get("customer_name", "")}
-                       for s in sos.values()],
+    return {"orders": [{"order_id": s["id"], "order_number": s.get("number", ""), "customer_name": s.get("customer_name", ""),
+                        "entity_id": s.get("entity_id", "")} for s in sos.values()],
+            "lain": len({k["order_id"] for k in kiriman or []} or set(order_ids)) - len(sos),
             "warehouses": sorted(whs.values(), key=lambda w: w["warehouse_name"]),
-            "note": ("Picking list bukan Surat Jalan — satu SJ terbit per SO × gudang × muatan saat dikirim "
-                     "(\"Kirim satu muatan\" di Ambil & Kirim).")}
+            "note": "Daftar ini untuk mengambil barang di rak. Surat jalan terbit per pesanan sesudah barangnya diambil."}
 
 
-async def trip_check(order_ids: List[str], entity_ids: List[str], warehouse_ids: Optional[List[str]] = None) -> Dict[str, Any]:
-    """Cek kesiapan berangkat per SO × gudang memakai pagar dispatch yang sama (multi-SO tidak melonggarkan)."""
+async def trip_check(order_ids: List[str], entity_ids: List[str], warehouse_ids: Optional[List[str]] = None,
+                     kiriman: Optional[List[Dict[str, str]]] = None) -> Dict[str, Any]:
+    """Siap dibuatkan surat jalan atau belum, per pesanan per gudang, beserta sebabnya. Aturannya sama dengan saat surat jalan
+    diterbitkan (`dispatch_guard`), jadi yang tertulis siap di sini memang bisa terbit."""
     sos = await _orders_in_scope(order_ids, entity_ids, warehouse_ids)
-    tasks = await db.wms_tasks.find({"order_id": {"$in": list(sos)}, "flow_type": "outbound", "status": OPEN_TASK},
-                                    {"_id": 0, "order_id": 1, "warehouse_id": 1, "warehouse_name": 1}).to_list(1000)
-    pairs = list(dict.fromkeys((t["order_id"], t["warehouse_id"], t.get("warehouse_name", "")) for t in tasks))
+    per: Dict[tuple, Dict[str, Any]] = {}
+    for t in await _tugas_terbuka(sos, kiriman, warehouse_ids):
+        r = per.setdefault((t["order_id"], t["warehouse_id"], (t.get("rencana_id") or "") if kiriman else ""), {
+            "name": t.get("warehouse_name", ""), "butuh": 0.0, "diambil": 0.0, "unit": t.get("unit") or ""})
+        kirim = float(t.get("shipped_qty") or 0)
+        r["butuh"] += float(t.get("quantity") or 0) - kirim
+        r["diambil"] += float(t.get("picked_qty") or 0) - kirim
     rows = []
-    for oid, wid, wname in pairs:
-        try:
-            await lcs.dispatch_guard(oid, wid)
-            ok, reason = True, ""
-        except HTTPException as e:
-            ok, reason = False, e.detail if isinstance(e.detail, str) else str(e.detail)
-        rows.append({"order_id": oid, "order_number": sos[oid].get("number", ""), "warehouse_id": wid,
-                     "warehouse_name": wname, "ready": ok, "reason": reason})
+    for (oid, wid, rid), r in per.items():
+        reason = "" if r["diambil"] > EPS else "Barangnya belum diambil gudang."
+        if not reason:
+            try:
+                await lcs.dispatch_guard(oid, wid)
+            except HTTPException as e:
+                reason = e.detail if isinstance(e.detail, str) else str((e.detail or {}).get("message") or "Belum bisa dikirim.")
+        rows.append({"order_id": oid, "order_number": sos[oid].get("number", ""), "customer_name": sos[oid].get("customer_name", ""),
+                     "rencana_id": rid, "warehouse_id": wid, "warehouse_name": r["name"], "ready": not reason,
+                     "reason": reason or ("Baru sebagian diambil. Surat jalannya hanya memuat yang sudah diambil." if r["butuh"] - r["diambil"] > EPS else ""),
+                     "butuh": round(r["butuh"], 2), "diambil": round(r["diambil"], 2), "unit": r["unit"]})
+    ada = {k[0] for k in per}
     return {"ready": bool(rows) and all(r["ready"] for r in rows), "rows": rows,
-            "no_open_tasks": [s.get("number", "") for oid, s in sos.items() if oid not in {p[0] for p in pairs}]}
+            "no_open_tasks": [s.get("number", "") for oid, s in sos.items() if oid not in ada]}
+
+
+def dokumen_ambil(daftar: Dict[str, Any]) -> Dict[str, Any]:
+    """Isi cetakan daftar ambil gabungan: satu tabel per gudang, urut rak, dengan kolom centang untuk petugas."""
+    from services.pdf_resolvers import fmt_now, fmt_num
+    kolom = [{"key": k, "label": label, "align": a} for k, label, a in (
+        ("bin", "Rak", ""), ("roll", "Nomor Roll", ""), ("lot", "Lot", ""), ("barang", "Barang", ""), ("pesanan", "Pesanan", ""),
+        ("jumlah", "Jumlah", "num"), ("ambil", "Diambil", "ctr"))]
+    tabel = [{"title": f"{w['warehouse_name']}: {w['picked_count']} dari {w['roll_count']} roll sudah diambil", "columns": kolom, "items": [
+        {"bin": r["bin"] or "-", "roll": r["roll_no"] or "-", "lot": r["lot"] or "-", "barang": r["product_name"] or "-",
+         "pesanan": f"{r['order_number']} · {r['customer_name']}",
+         "jumlah": f"{fmt_num(r['length'])} {r['unit'] or ''}".strip() + (" (potong)" if r["potong"] else ""), "ambil": "Sudah" if r["picked"] else "[   ]"}
+        for r in w["rolls"]] + [{"bin": "-", "roll": "Belum ada roll", "lot": "-", "barang": r["product_name"] or "-", "pesanan": f"{r['order_number']} · {r['customer_name']}",
+                                 "jumlah": f"{fmt_num(r['qty'])} {r['unit'] or ''}".strip(), "ambil": "[   ]"} for r in w["tanpa_roll"]]}
+             for w in daftar["warehouses"]]
+    return {"title": "Daftar Ambil Gabungan", "number": "", "date": fmt_now(), "status": None,
+            "meta": [{"label": "Pesanan", "value": ", ".join(o["order_number"] for o in daftar["orders"])},
+                     {"label": "Gudang", "value": ", ".join(w["warehouse_name"] for w in daftar["warehouses"]) or "-"}],
+            "columns": [], "items": [], "totals": [], "extra_tables": tabel, "notes": daftar["note"],
+            "signatures": [{"label": "Diambil oleh", "role": "Gudang", "name": ""}, {"label": "Diperiksa", "role": "Gudang", "name": ""}], "_amount": 0}
 
 
 async def manifest(doc: Dict[str, Any]) -> Dict[str, Any]:

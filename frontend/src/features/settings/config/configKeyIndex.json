@@ -997,6 +997,10 @@
    "kualitas",
    "inspeksi"
   ],
+  "qc.defect_codes": [
+   "kualitas",
+   "inspeksi"
+  ],
   "qc.color_mismatch_action": [
    "kualitas",
    "tidak-sesuai"

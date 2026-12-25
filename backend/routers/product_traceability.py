@@ -225,6 +225,8 @@ async def build_returnable_rolls(product_id, supplier_id=None, po_id=None, wareh
     elif entity_id and entity_id != "all":
         q["owner_entity_id"] = entity_id
     rolls = await db.inventory_rolls.find(q, {"_id": 0}).to_list(None)
+    from services import hak_roll
+    await hak_roll.tandai(rolls)   # G5-B — yang sudah tiba untuk pesanan yang menunggu ditandai
     po_idx = await _po_supplier_index(
         [r.get("po_id") or (r.get("acquired") or {}).get("ref_id") for r in rolls], ctx)
     items = []
@@ -232,6 +234,7 @@ async def build_returnable_rolls(product_id, supplier_id=None, po_id=None, wareh
         po = po_idx.get(r.get("po_id") or (r.get("acquired") or {}).get("ref_id") or "", {})
         items.append({
             "roll_id": r.get("id"), "roll_no": r.get("roll_no", ""), "lot": r.get("lot", ""),
+            "dijanjikan_ke": r.get("dijanjikan_ke") or [],
             "product_id": r.get("product_id", ""), "sku": prods[r["product_id"]].get("sku", ""),
             "product_name": prods[r["product_id"]].get("name", ""),
             "dye_lot": r.get("dye_lot", ""), "qty_remaining": _fnum(r.get("length_remaining")),

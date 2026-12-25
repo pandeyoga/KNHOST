@@ -4,86 +4,72 @@
  */
 import { parseDecimal } from "../../../utils/decimalInput";
 import { bentrok, milikSaya } from "../../../utils/offlineQueue";
-import { QC2_KOSONG, qc2FromLine, qc2Payload } from "../../inspections/Qc2FateFields";
+import { fotoTercatat, isiUtuh, nilaiBaris } from "../../inspections/isianHasil";
+import { QC2_KOSONG, qc2Payload } from "../../inspections/Qc2FateFields";
 
 const KOLOM_CACAT = ["point_value", "count", "interval", "code", "note", "at_yard"];
+/** Isian yang tidak punya kotak di HP: ditampilkan sebagai "Ikut tersimpan" dan bisa dikosongkan. */
+export const TITIPAN = { qc: ["yard_split", "repair_note"], md_quality: ["delta_e"] };
 const kosong = (v) => v === null || v === undefined || v === "";
 /** Cacat yang dicatat tanpa posisi, kode, atau keterangan: hanya jumlah per poin, seperti tombol tambah di HP. */
 export const polos = (d) => kosong(d.interval) && kosong(d.at_yard) && !d.code && !d.note;
 
 export const cacatPerPoin = (cacat, poin) => (cacat || []).filter((d) => Number(d.point_value) === poin).reduce((n, d) => n + (Number(d.count) || 0), 0);
 
-/** Tambah atau kurangi satu cacat. Catatan berposisi dari lembar komputer tidak ikut berubah selama masih ada yang polos. */
+/** Tambah atau kurangi satu cacat di ujung poinnya, supaya urutan cacat yang sudah dirinci tidak bergeser. Yang sudah dirinci baru ikut
+ *  berkurang bila tidak ada lagi yang polos. */
 export function ubahCacat(cacat, poin, langkah) {
   const baris = [...(cacat || [])];
-  const milik = baris.map((d, i) => [d, i]).filter(([d]) => Number(d.point_value) === poin && (langkah > 0 || Number(d.count) > 0));
-  const [, i] = milik.find(([d]) => polos(d)) || (langkah < 0 ? milik[milik.length - 1] : null) || [];
-  if (i === undefined) return langkah > 0 ? [...baris, { point_value: poin, count: langkah }] : baris;
-  baris[i] = { ...baris[i], count: Math.max(0, (Number(baris[i].count) || 0) + langkah) };
-  return baris.filter((d) => Number(d.count) > 0);
+  const milik = baris.map((d, i) => [d, i]).filter(([d]) => Number(d.point_value) === poin && Number(d.count) > 0).reverse();
+  const [d, i] = (langkah > 0 ? milik.slice(0, 1) : milik).find(([x]) => polos(x)) || (langkah < 0 && milik[0]) || [];
+  if (!d) return langkah > 0 ? [...baris, { point_value: poin, count: langkah }] : baris;
+  baris[i] = { ...d, count: Math.max(0, Number(d.count) + langkah) };
+  return baris.filter((x) => Number(x.count) > 0);
 }
 
 /** Satu baris per cacat, untuk dirinci satu per satu. */
 export const urai = (cacat) => (cacat || []).flatMap((d) => Array.from({ length: Number(d.count) || 0 }, () => ({ ...d, count: 1 }))).sort((a, b) => a.point_value - b.point_value);
-/** Kebalikan `urai`: cacat yang rinciannya sama digabung lagi jumlahnya. */
+/** Kebalikan `urai`: cacat bersebelahan yang rinciannya sama digabung jumlahnya. Hanya yang bersebelahan, supaya urutannya sama saat dibuka lagi. */
 export function gabung(satuan) {
-  const jadi = new Map();
-  satuan.forEach((d) => {
-    const k = JSON.stringify(KOLOM_CACAT.filter((x) => x !== "count").map((x) => (kosong(d[x]) ? null : d[x])));
-    if (jadi.has(k)) jadi.get(k).count += 1; else jadi.set(k, { ...Object.fromEntries(Object.entries(d).filter(([, v]) => !kosong(v))), count: 1 });
-  });
-  return [...jadi.values()];
+  const sidik = (d) => JSON.stringify(KOLOM_CACAT.filter((x) => x !== "count").map((x) => (kosong(d[x]) ? null : d[x])));
+  return satuan.reduce((jadi, d) => {
+    const akhir = jadi[jadi.length - 1];
+    if (akhir && sidik(akhir) === sidik(d)) akhir.count += 1; else jadi.push({ ...Object.fromEntries(Object.entries(d).filter(([, v]) => !kosong(v))), count: 1 });
+    return jadi;
+  }, []);
 }
 
 const teks = (v) => (v === null || v === undefined || v === "" ? "" : String(v).replace(".", ","));
 const angka = (v) => { const n = parseDecimal(v); return v === "" || Number.isNaN(n) ? null : n; };
 
-/** Hasil tersimpan di baris SPK, dalam bentuk yang sama dengan kiriman. */
-function dariBaris(line, bagian) {
-  const md = bagian === "md_quality";
-  return {
-    defects: line.defects || [], inspect_length_yard: line.inspect_form?.inspect_length_yard, gsm_actual: line.gsm_actual, width_actual: line.width_actual,
-    grade: line.grade_rule?.grade_source === "user" ? line.grade || line.grade_after || "" : "",
-    decision: line.decision, remark: md ? line.md_remark : line.qc_remark, condition: line.condition || line.claim?.condition || "ok",
-    actual_qty: line.actual_qty ?? line.quantity, ...qc2FromLine(line),
-    color_result: line.color_result, handfeel_result: line.handfeel_result, handfeel_score: line.handfeel_score, delta_e: line.delta_e,
-    photos: (line[md ? "md_photos" : "qc_photos"] || []).map((f) => ({ id: f.ref, name: f.filename, type: f.content_type, server: f.id })),
-  };
-}
-
-/** Isian awal layar: kiriman yang masih menunggu sinyal didahulukan daripada data server. */
+/** Isian awal layar: kiriman yang masih menunggu sinyal didahulukan daripada data server. `titipan` = isian yang tidak punya kotak di HP. */
 export function isianAwal(line, bagian, kiriman = null) {
-  const s = dariBaris(line, bagian);
-  const k = kiriman ? { ...s, photos: [], ...kiriman } : s;   // kiriman tanpa foto = roll itu memang tidak difoto pengirimnya
+  const s = { ...nilaiBaris(line, bagian), photos: fotoTercatat(line, bagian), condition: line.condition || line.claim?.condition || "ok", actual_qty: line.actual_qty ?? line.quantity,
+    grade: line.grade_rule?.grade_source === "user" ? line.grade || line.grade_after || "" : "" };
+  const k = kiriman ? { ...isiUtuh(bagian, kiriman), photos: kiriman.photos || [] } : s;   // isian yang tidak disebut kiriman lama memang kosong
   // Foto dari hasil sendiri yang sementara itu digantikan petugas lain tetap ada di server, di hasil lamanya.
   const lama = (line.hasil_lama || []).flatMap((h) => h.photos || []).map((f) => ({ id: f.ref, name: f.filename, type: f.content_type, server: f.id }));
   const server = new Map([...lama, ...s.photos].map((f) => [f.id, f]));
   return {
     cacat: (k.defects || []).map((d) => Object.fromEntries(KOLOM_CACAT.filter((x) => !kosong(d[x])).map((x) => [x, d[x]]))),
     panjang: teks(k.inspect_length_yard), gramasi: teks(k.gsm_actual), lebar: teks(k.width_actual), grade: k.grade || "",
-    putusan: k.decision || "terima", catatan: k.remark || "", kondisi: k.condition || "ok", jumlah: teks(k.actual_qty),
+    putusan: k.decision || "", catatan: k.remark || "", kondisi: k.condition || "ok", jumlah: teks(k.actual_qty),
     nasib: { ...QC2_KOSONG, ...Object.fromEntries(Object.keys(QC2_KOSONG).filter((x) => k[x] !== undefined && k[x] !== null).map((x) => [x, k[x]])) },
     warna: k.color_result || "", handfeel: k.handfeel_result || "", skor: k.handfeel_score ? Number(k.handfeel_score) : 0,
+    titipan: Object.fromEntries(TITIPAN[bagian].map((x) => [x, k[x]])),
     foto: (k.photos || []).map((f) => server.get(f.id) || { id: f.id, name: f.name || "foto.jpg", type: f.type || "image/jpeg", ...(f.data ? { data: f.data } : {}) }),
   };
 }
 
-/** Foto yang sudah diterima server cukup tandanya; yang baru membawa isinya. */
-const fotoKirim = (foto) => foto.map((f) => (f.server ? { id: f.id } : { id: f.id, name: f.name, type: f.type, data: f.data }));
-
 /** Isi `POST …/inspect` untuk bagian cacat 4 poin. `berputusan` = SPK yang memutus tiap roll (cacat 4 poin, periksa acak). */
-export const kirimanQc = (isi, { berputusan = false, retur = false, dua = false, foto = true } = {}) => ({
-  part: "qc", defects: isi.cacat, inspect_length_yard: angka(isi.panjang), gsm_actual: angka(isi.gramasi), width_actual: angka(isi.lebar),
-  grade: isi.grade, remark: isi.catatan.trim(), ...(berputusan ? { decision: isi.putusan } : {}),
+export const kirimanQc = (isi, { berputusan = false, retur = false, dua = false } = {}) => isiUtuh("qc", {
+  ...isi.titipan, defects: isi.cacat, inspect_length_yard: angka(isi.panjang), gsm_actual: angka(isi.gramasi), width_actual: angka(isi.lebar),
+  grade: isi.grade, remark: isi.catatan.trim(), decision: isi.putusan || (berputusan ? "terima" : ""), photos: isi.foto,
   ...(retur ? { condition: isi.kondisi, actual_qty: angka(isi.jumlah) } : {}), ...(dua ? qc2Payload(isi.nasib) : {}),
-  ...(foto ? { photos: fotoKirim(isi.foto) } : {}),
 });
 
 /** Isi `POST …/inspect` untuk bagian warna dan handfeel. */
-export const kirimanMd = (isi, { foto = true } = {}) => ({
-  part: "md_quality", color_result: isi.warna, handfeel_result: isi.handfeel, handfeel_score: isi.skor || null, remark: isi.catatan.trim(),
-  ...(foto ? { photos: fotoKirim(isi.foto) } : {}),
-});
+export const kirimanMd = (isi) => isiUtuh("md_quality", { ...isi.titipan, color_result: isi.warna, handfeel_result: isi.handfeel, handfeel_score: isi.skor || null, remark: isi.catatan.trim(), photos: isi.foto });
 
 export const jalurPeriksa = (spkId, lineId) => `/inspections/${spkId}/lines/${lineId}/inspect`;
 /** Butir antrean kirim milik satu roll dan bagian (hasil yang sudah disimpan tetapi belum sampai ke server). */
@@ -93,15 +79,6 @@ export const adaAntreanSpk = (antrean, spkId) => antrean.some((it) => milikSaya(
 
 /** Hasil roll ini di HP ditolak karena petugas lain sudah memeriksanya: petugas harus memilih. */
 export const perluUlang = (butir) => Boolean(bentrok(butir));
-
-/** Hasil yang tercatat di baris, bentuknya sama dengan `tercatat` dari server (`services/hasil_baris.py`); `null` bila belum ada. */
-export function hasilTercatat(line, bagian) {
-  const md = bagian === "md_quality";
-  const at = md ? line.md_quality_at : line.qc_at;
-  return at ? { part: bagian, at, kunci: (md ? line.md_kunci : line.qc_kunci) || "", by: (md ? line.md_quality_by : line.qc_by) || "", photos: line[md ? "md_photos" : "qc_photos"] || [],
-    ...(md ? { color_result: line.color_result, handfeel_result: line.handfeel_result, handfeel_score: line.handfeel_score, remark: line.md_remark }
-      : { grade: line.grade_after, points: line.points_snapshot, decision: line.decision, defects: line.defects || [], remark: line.qc_remark }) } : null;
-}
 
 /** Roll ini sudah diperiksa untuk bagian itu? */
 export const sudahDiperiksa = (line, bagian) => Boolean(bagian === "md_quality" ? line.md_quality_at : line.qc_at);

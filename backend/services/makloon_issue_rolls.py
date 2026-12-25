@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from fastapi import HTTPException
 
 from db import db
+from services import hak_roll
 
 EPS = 0.005
 MAX_PICK = 500
@@ -82,6 +83,8 @@ def block_reason(roll: Dict[str, Any], *, product_id: str, warehouse_id: str,
             holder = _mlk.hold_text(other) if _mlk.roll_locked_qty(other) > 0 else "reservasi potong"
         return 409, (f"Roll {tag} sudah dicadangkan dokumen lain ({holder}) — "
                      "lepas cadangannya dulu atau pilih roll lain.")
+    if roll.get("dijanjikan_ke"):   # G5-B — sudah tiba untuk pesanan yang menunggu (`hak_roll.tandai`)
+        return 409, f"Roll {tag} sudah dijanjikan ke {' dan '.join(roll['dijanjikan_ke'])}. Pilih roll lain."
     if (roll.get("active_movement") or {}).get("id"):
         am = roll["active_movement"]
         return 409, f"Roll {tag} sedang dalam perpindahan {am.get('number') or am.get('id')} — tunggu selesai."
@@ -136,6 +139,7 @@ async def pick_rolls(order: Dict[str, Any], step: Dict[str, Any], warehouse_id: 
     if missing:
         raise HTTPException(status_code=400, detail=f"Roll {', '.join(missing[:5])} tidak ditemukan.")
     rolls = [rows[i] for i in ids]
+    await hak_roll.tandai(rolls)
     for r in rolls:
         bad = block_reason(r, product_id=step["input_product_id"], warehouse_id=warehouse_id,
                            owner_entity_id=order["entity_id"], own_lock_ids=own_lock_ids)
@@ -183,6 +187,7 @@ async def issue_candidates(order: Dict[str, Any], step: Dict[str, Any], warehous
     from services import makloon_roll_lock as _mlk
     own = await _mres.own_lock_ids(order.get("id") or "", step.get("input_product_id") or "") \
         if int(step.get("seq") or 0) == 1 else []
+    await hak_roll.tandai(r for r in rows if r.get("status") == "available")
     rows.sort(key=lambda r: 0 if own and _mlk.roll_locks(r, own) else 1)
     tag_ids = [r["rfid_tag_id"] for r in rows if r.get("rfid_tag_id")]
     from services.rfid_service import LIVE_TAG_STATUSES

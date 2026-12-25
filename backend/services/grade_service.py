@@ -155,6 +155,9 @@ async def set_roll_grade(roll_id: str, new_grade: Any, *, source: str, reason: s
     from services import bs_regrade
     await bs_regrade.kait_grade(roll_id, grade_before, grade_after, source=source, actor=actor,
                                 changed_at=entry["changed_at"], alasan=entry["reason"])
+    if (updated or {}).get("status") == "available" and (grade_before != grade_after or pindah):
+        from services import hak_roll   # G5-B — mutunya menentukan pesanan mana yang boleh memakainya
+        await hak_roll.sesudah_fakta([roll, updated])
     if lanjut_galat is not None:
         raise gvs.galat_lanjutan(lanjut_galat) from lanjut_galat
 

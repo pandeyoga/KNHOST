@@ -613,6 +613,10 @@ async def patch_lot(lot_id: str, payload: Dict[str, Any],
     roll_set = {k: patch[k] for k in ("dye_lot", "supplier_lot") if patch.get(k)}
     if roll_set:
         await db[ROLLS].update_many({"lot_id": lot["id"]}, {"$set": {**roll_set, "updated_at": now_iso()}})
+        if patch.get("dye_lot") and lot.get("product_id"):   # G5-B — lot menentukan roll mana yang cocok bagi toko "satu lot"
+            from services import hak_roll
+            await hak_roll.sesudah_fakta({"product_id": lot["product_id"], "owner_entity_id": pt} for pt in await db[ROLLS].distinct(
+                "owner_entity_id", {"lot_id": lot["id"], "status": "available"}))
     return await get_lot(lot["id"])
 
 

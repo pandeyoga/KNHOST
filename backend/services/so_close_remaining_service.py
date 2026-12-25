@@ -134,7 +134,7 @@ async def _blockers(order: Dict[str, Any], shipped: Dict[str, float]) -> List[st
     from services.tax_invoice_service import STATUS_TERBIT
     oid, out = order["id"], []
     async for f in db.tax_invoices.find({"order_id": oid, "status": {"$in": list(STATUS_TERBIT)},
-                                         "doc_kind": {"$ne": "retur"}}, {"_id": 0, "number": 1, "items": 1}):
+                                         "doc_kind": {"$ne": "retur"}, "trigger": {"$ne": "ongkir"}}, {"_id": 0, "number": 1, "items": 1}):
         baris = [b for b in f.get("items") or [] if isinstance(b, dict)]
         if not (baris and all(b.get("shipment_id") for b in baris)):   # faktur per Surat Jalan: semua baris ber-SJ
             out.append(PESAN_FAKTUR.format(nomor=f.get("number") or "-"))
@@ -398,8 +398,9 @@ def _backorder_ditutup(order: Dict[str, Any], now: str) -> List[Dict[str, Any]]:
     for b in order.get("backorders") or []:
         qty = round(float(b.get("backorder_qty") or 0), 2)
         if b.get("status") != "fulfilled" and qty > EPS:
-            out.append({**b, "backorder_qty": 0.0, "status": "closed", "closed_qty": qty, "closed_at": now,
-                        "updated_at": now})
+            # G5-B — janjinya ikut dilepas: barangnya langsung ditawarkan ke pesanan yang menunggu
+            out.append({**{k: v for k, v in b.items() if k not in ("kedatangan", "lot_hold", "lot_wait")},
+                        "backorder_qty": 0.0, "status": "closed", "closed_qty": qty, "closed_at": now, "updated_at": now})
         else:
             out.append(b)
     return out
