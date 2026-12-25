@@ -232,6 +232,8 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 25 Des: melepas reservasi sebagian bisa menunjuk pesanan tujuan (dengan alasan); tanpa pilihan, barangnya ke pesanan yang menunggu paling lama (G5-B putaran 6).
 - 25 Des: isian "HPP perkiraan" untuk barang yang belum punya harga pokok, hanya untuk penilaian persetujuan dan perkiraan laba; harga pokok nyata tetap tidak diisi tangan (G1-H putaran 7).
 - 25 Des: impor ke data yang sudah ada: kolom kosong atau tidak ada = tidak diubah, dan pratinjaunya menyebut nilai lama ke baru (G2-D putaran 3).
+- 25 Des: koreksi harga sesudah retur hanya mengenai barang yang masih ditagih. Retur yang uangnya belum diproses ikut memakai harga baru; retur yang dibatalkan sesudah koreksi membuat koreksinya menyusul sendiri (G6-B putaran 4).
+- 25 Des: papan stok sales hanya menampilkan barang yang juga bisa dibuka sales di katalog (G5-D putaran 2).
 
 ## Temuan di luar unit
 
