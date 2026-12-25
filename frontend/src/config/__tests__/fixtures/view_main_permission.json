@@ -60,6 +60,8 @@
   "incentive-rates": {"izin": [["sales_force", "view"]], "endpoint": "/api/incentive-rates"},
   "incentive-schemes": {"izin": [["sales_force", "view"]], "endpoint": "/api/sales-users"},
   "cs-kpi": {"izin": [["hr", "view"]], "endpoint": "/api/hr/kpi"},
+  "crm-leads": {"izin": [["customer", "view"]], "endpoint": "/api/crm/leads"},
+  "crm-interactions": {"izin": [["customer", "view"]], "endpoint": "/api/crm/interactions"},
   "customers-crm": {"izin": [["customer", "view"]], "endpoint": "/api/customers"}
  }
 }

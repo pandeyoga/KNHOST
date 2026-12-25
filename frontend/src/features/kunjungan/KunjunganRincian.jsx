@@ -7,6 +7,7 @@ import useDomainEnums from "../../hooks/useDomainEnums";
 import { apiErrorText } from "../../utils/apiError";
 import { formatDate } from "../../utils/formatters";
 import { VisitOutcomePill } from "../hr/VisitResultFields";
+import Obrolan from "../kerja/Obrolan";
 import FotoKunjungan from "./FotoKunjungan";
 import { ambilKunjungan, hariIni, jam, lama, namaHari, teksJarak } from "./kunjunganApi";
 
@@ -50,6 +51,7 @@ export default function KunjunganRincian({ id, userId, onClose, onBerubah }) {
             <Isi label="Tindak lanjut">{v.follow_up_date && `${formatDate(v.follow_up_date)}${v.follow_up_note ? `: ${v.follow_up_note}` : ""}`}</Isi>
           </dl>
           <FotoKunjungan visit={v} bolehTambah={milik && v.date === hariIni()} onUbah={(b) => { setV(b); onBerubah?.(); }} testId="kunjungan-rincian-foto" />
+          <Obrolan tipe="visit" id={v.id} judul="Obrolan kunjungan ini" />
         </div>
       )}
     </DetailPopup>

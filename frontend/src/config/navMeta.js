@@ -6,7 +6,9 @@ export const PAGE_META = {
   // S#094 — nama menu 1–2 kata; istilah teknis/singkatan (POS, CRM, WMS, PO, AP, BOM, R&D) hidup di judul halaman.
   // 23 Okt — 12 kunci ganda dihapus dari blok ini (ESLint no-dupe-keys): entri di bawah yang SELAMA INI berlaku.
   "customers-movement":   { kicker: "Pelanggan",      title: "Pergerakan Pelanggan" },
-  "customers-master":     { kicker: "Pelanggan",      title: "Impor/Ekspor & Status Pelanggan" },
+  "customers-master":     { kicker: "Pelanggan",      title: "Impor dan ekspor pelanggan" },
+  "crm-leads":            { kicker: "Pelanggan",      title: "Prospek" },     // G7-L1
+  "crm-interactions":     { kicker: "Pelanggan",      title: "Interaksi" },   // G7-L1
   "permission-matrix":    { kicker: "Pengaturan · Pengguna & Hak Akses", title: "Peran & Hak Akses" },
   "doc-templates-basic":  { kicker: "Pengaturan · Dokumen & Notifikasi", title: "Template Dokumen Dasar" },
   "home":                 { kicker: "Kerja Saya",     title: "Beranda" },
@@ -15,7 +17,7 @@ export const PAGE_META = {
   "manager-home":         { kicker: "Manajer",        title: "Dasbor Manajer \u00b7 Persetujuan, Target Tim & Keterlambatan" },
   sales:                  { kicker: "Penjualan",      title: "POS / Sales Portal" },
   "sales-home":           { kicker: "Penjualan",      title: "Performa Saya" },
-  "customers-crm":        { kicker: "Penjualan",      title: "Pelanggan & CRM \u00b7 Sales Force" },
+  "customers-crm":        { kicker: "Penjualan",      title: "Pelanggan" },
   "price-approvals":      { kicker: "Persetujuan",      title: "Persetujuan Harga Khusus" },
   orders:                 { kicker: "Penjualan",      title: "Pesanan Penjualan" },
   // FASE E-8 (E8.7/E8.20) — dua MEJA KERJA peran baru. Tanpa baris ini kepala halaman

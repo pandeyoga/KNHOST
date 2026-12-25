@@ -18,13 +18,11 @@ jest.mock("../../services/apiClient", () => ({
 // MN-T2 — dua pembungkus ber-chip (Titipan & Saldo Kredit, Kas Kecil) diganti SATU layar masing-masing; ujinya
 // pindah ke `mnt2LayarKeuangan.test.js` (U1, U2, padanan U16/U17). Di sini tinggal CRM dan Kredit & Plafon.
 jest.mock("../crm/CustomerList", () => () => <div data-testid="layar-customers" />);
-jest.mock("../crm/LeadsPipeline", () => () => null);
-jest.mock("../crm/OmnichannelInteractions", () => () => null);
-jest.mock("../crm/CollectionWorklist", () => () => null);
 
 import CrmView from "../crm/CrmView";
 import CreditOverridesPanel from "../crm/CreditOverridesPanel";
 import { registerDynamicRoles, setAccessContext } from "../../config/roles";
+import { hubTabsForRole } from "../../config/navigationConfig";
 import builtin from "../../config/__tests__/fixtures/access_builtin_fixture.json";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -46,13 +44,13 @@ afterEach(async () => {
 const user = (role) => ({ role, permissions: builtin.permissions[role] || {} });
 const ada = (host, tid) => !!host.querySelector(`[data-testid="${tid}"]`);
 
-describe("CRM & Pelanggan — tinggal tiga sub-tab", () => {
-  test("Pelanggan · Prospek · Interaksi; sub-tab keuangan/insentif sudah pindah ke Piutang dan SDM", async () => {
+describe("Pelanggan — satu lapis tab", () => {
+  test("G7-L1: Prospek dan Interaksi kini tab hub; layar Pelanggan tidak punya tab kedua", async () => {
     const host = await mount(<CrmView currentUser={user("admin")} selectedEntity="ent_ksc" />);
-    const tabs = [...host.querySelectorAll('[data-testid^="crm-tab-"]')].map((b) => b.getAttribute("data-testid"));
-    expect(tabs).toEqual(["crm-tab-customers", "crm-tab-leads", "crm-tab-interactions"]);
-    expect([...host.querySelectorAll('[data-testid^="crm-tab-"]')].map((b) => b.textContent.trim()))
-      .toEqual(["Pelanggan", "Prospek (Lead)", "Interaksi"]);
+    expect(ada(host, "layar-customers")).toBe(true);
+    expect(host.querySelectorAll('[data-testid^="crm-tab-"]').length).toBe(0);
+    expect(hubTabsForRole("customers-crm", "sales").map((t) => t.view))
+      .toEqual(["customers-crm", "crm-leads", "crm-interactions", "hr-visits", "customers-movement", "ekatalog"]);
   });
 });
 

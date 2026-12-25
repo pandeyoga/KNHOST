@@ -29,7 +29,7 @@ import EkatalogView from "../ekatalog/EkatalogView";
 const MENU = [
   { id: "tanya", label: "Tanya KN", desc: "Laporan instan & tanya data penjualan Anda", icon: Sparkles },
   { id: "special-price", label: "Minta Harga Khusus", desc: "Ajukan harga nego pelanggan + bukti chat", icon: BadgePercent },
-  { id: "visits", label: "Kunjungan Sales", desc: "Rencana mingguan, masuk/keluar toko, tindak lanjut", icon: MapPin, roles: ["sales"] },
+  { id: "visits", label: "Kunjungan Sales", desc: "Rencana mingguan, masuk/keluar toko, tindak lanjut", icon: MapPin, izin: ["customer", "view"] },
   { id: "internal", label: "Permintaan Internal (PIN)", desc: "Minta barang dari PT lain saat stok kurang", icon: ArrowLeftRight },
   { id: "price-status", label: "Harga Khusus Saya", desc: "Semua status (draf, menunggu, digantikan, diakhiri…) · ubah, kirim, lampiran", icon: BadgeCheck },
   { id: "sample-orders", label: "Pesanan Sample", desc: "Sample kain gratis / berbayar & statusnya", icon: Scissors },
@@ -67,7 +67,7 @@ const TITLES = { tanya: "Tanya KN", amendments: "Ubah pesanan", leads: "Prospek 
 
 // Fase 3 · P7 (D-26) — layar yang SUDAH punya layar HP di menu ini tidak diulang di daftar menu lengkap.
 // view hub → id layar HP (MENU) atau "tab" (tab bawah aplikasi HP); hanya dibuang bila layar HP itu tampil untuk peran.
-const HP_EQUIV = { orders: "tab", amendments: "amendments", "internal-requests": "internal", "customers-crm": "crm",
+const HP_EQUIV = { orders: "tab", amendments: "amendments", "internal-requests": "internal", "customers-crm": "crm", "crm-leads": "leads",
   "sales-dashboard": "order-dashboard", "hr-visits": "visits", "cs-price-list": "pricelist", "inventory-board": "stock", "stock-atp": "stock", "tanya-kn": "tanya", ekatalog: "ekatalog" };
 export const hasHpScreen = (view, role) => {
   const id = HP_EQUIV[view];

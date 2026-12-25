@@ -84,7 +84,7 @@ function App() {
     configFocus, clearConfigFocus, traceAnchor, clearTraceAnchor, rndFocus, clearRndFocus,
     caseFocus, clearCaseFocus, logisticsFocus, clearLogisticsFocus,
   } = useDeepLinks({
-    setActiveNavId, setActiveView, setSidebarOpen, ready: Boolean(user),
+    setActiveNavId, setActiveView, setSidebarOpen, ready: Boolean(user), onPindah: () => hp.keBersama(),
     role: user?.role,   // fase 3 · P2 — openConfig → layar Pengaturan domain yang boleh dibuka peran ini
     // FB-02 — dari Logistik → detail Pesanan (reuse jalur focusDoc EPIC6).
     onOpenOrder: (orderId) => openDocument({ view: "orders", nav_id: "sales-orders", focus_type: "sales_order", focus_id: orderId }),
