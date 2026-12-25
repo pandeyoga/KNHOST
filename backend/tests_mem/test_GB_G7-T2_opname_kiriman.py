@@ -140,3 +140,25 @@ async def test_opname_per_barang_kiriman_lama_tidak_mengisi_hitung_ulang(klien, 
 async def test_umur_kiriman_yang_tidak_terbaca_dianggap_tidak_diketahui(klien, db, h, roll, minta_ulang, isi):
     r = await _pindai(klien, minta_ulang, {**antre(h["petugas"]), "X-Antre-Detik": isi}, roll, 48)
     assert r.status_code == 409, r.text
+
+
+async def test_kartu_setujui_tidak_memutus_opname_yang_baru_dibuka_kembali(klien, db, h, roll, monkeypatch):
+    """Dibuka kembali untuk dihitung ulang tepat sesudah kartu Setujui membaca sesinya: hasil lamanya tidak diterapkan."""
+    from routers import cycle_count as cc
+    sid = await _sesi_roll(klien, h["petugas"])
+    await _ok(await _pindai(klien, sid, h["petugas"], roll, 48))
+    await _ok(await klien.post(f"/api/cycle-count/sessions/{sid}/submit", headers=h["petugas"], json={}))
+    asli, ke = cc._load_session, []
+
+    async def baca(session_id, request):
+        s = await asli(session_id, request)
+        ke.append(1)
+        if len(ke) == 1:
+            monkeypatch.setattr(cc, "_load_session", asli)
+            await _ok(await klien.post(f"/api/cycle-count/sessions/{sid}/reopen", headers=h["kepala"], json={}))
+        return s
+    monkeypatch.setattr(cc, "_load_session", baca)
+    r = await klien.post(f"/api/cycle-count/sessions/{sid}/approve", headers=h["kepala"], json={"reason": "hasil hitung diperiksa"})
+    assert r.status_code == 409 and "dibuka kembali" in r.text, r.text[:300]
+    assert (await db.cycle_count_sessions.find_one({"id": sid}))["status"] == "open"
+    assert (await db.inventory_rolls.find_one({"id": roll["id"]}))["length_remaining"] == 50.0

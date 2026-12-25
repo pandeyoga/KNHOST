@@ -332,8 +332,8 @@ async def approve_session(session_id: str, payload: CycleCountApprove, request: 
     if session["status"] != "submitted":
         raise HTTPException(status_code=400, detail="Session belum disubmit")
     if session.get("roll_count"):   # G3-A — opname per roll (kartu persetujuan): koreksinya lewat pintu finalisasi
-        return await roll_finalize(session_id, RollFinalizePayload(
-            reason=payload.reason or "", zero_cost_reason=payload.zero_cost_reason or ""), request)
+        return await _jalankan_finalisasi(await _kunci_finalisasi(session_id, RollFinalizePayload(
+            reason=payload.reason or "", zero_cost_reason=payload.zero_cost_reason or ""), request, ("submitted",)))
     # KP-T4/KF-T6 — Aturan Persetujuan & pengaju ≠ penyetuju (`kontrol.stok_opname.*`), G3-A: menurut tiap PT pemilik.
     await opt.wajib_semua_pt(session, await entity_ctx(request))
     await opt.periksa_wewenang(session, actor, opt.pt_sesi(session))
@@ -668,11 +668,20 @@ async def roll_finalize(session_id: str, payload: RollFinalizePayload, request: 
     """Wewenang ACC (inventory.approve_count) + G3-A: Aturan Persetujuan & kontrol dua orang yang sama dengan `approve`,
     dinilai menurut tiap PT pemilik roll; sesi boleh sudah dikirim (`submitted`). SOP OPS-01: salah alamat/asing → pindah alamat, qty beda → koreksi,
     hilang yang sudah dihitung ulang → dihapus, kode tak dikenal + spesifikasi → roll baru. Idempoten per baris."""
+    return await _jalankan_finalisasi(await _kunci_finalisasi(session_id, payload, request, ("open", "submitted")))
+
+
+async def _kunci_finalisasi(session_id: str, payload: RollFinalizePayload, request: Request, status: tuple) -> Dict[str, Any]:
+    """Semua pemeriksaan finalisasi, lalu sesinya dikunci bersama niatnya. `status` = keadaan sesi yang boleh diputus pemanggil.
+    G7-T2 — kartu Setujui hanya memutus hitungan yang sudah dikirim: yang baru saja dibuka kembali untuk dihitung ulang tidak
+    ikut diterapkan."""
     from services import stock_count_roll_service as rcs
     from services import atomic_claim as _saga
     actor = await require_permission(request, "inventory", "approve_count")
     session = await _load_session(session_id, request)
-    if session["status"] not in ("open", "submitted") or not session.get("roll_count"):
+    if session["status"] == "open" and "open" not in status:
+        raise HTTPException(status_code=409, detail="Opname ini baru saja dibuka kembali untuk dihitung ulang. Muat ulang.")
+    if session["status"] not in status or not session.get("roll_count"):
         raise HTTPException(status_code=400, detail="Sesi opname per roll ini sudah diputus")
     _rc0 = session.get("roll_count") or {}
     await rfz.assert_count_scope(session["warehouse_id"], _rc0.get("bin_ids") if _rc0.get("node_id") else None,
@@ -712,7 +721,7 @@ async def roll_finalize(session_id: str, payload: RollFinalizePayload, request: 
         precondition={"status": session["status"], "updated_at": session.get("updated_at")},
         niat={"reason": payload.reason.strip(), "zero_cost_reason": payload.zero_cost_reason.strip(),
               "new_rolls": [x.model_dump() for x in payload.new_rolls], "pelaku": _pelaku(actor)})
-    return await _jalankan_finalisasi(safe_doc(kunci))
+    return safe_doc(kunci)
 
 
 def _rencana_roll(rec: Dict[str, Any], new_rolls: List[FoundRollSpec]) -> tuple:
