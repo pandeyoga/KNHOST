@@ -48,7 +48,7 @@ test("roll kg ditampilkan dalam kg, bukan meter ≈ yard", () => {
 const PREVIEW = { outcome: "store_credit", settlement: "store_credit", post_stock: true, blocked: "", source_bill_checked: true,
   order_number: "KSC/SO-00002", lines: [{ product_name: "MICROFLEX HITAM", quantity: 76.7, unit: "kg", unit_price: 44000, line_total: 3374800 }],
   net_amount: 3374800, ppn_amount: 371228, gross_amount: 3746028, cogs_amount: 2429856, basis: "Harga transaksi neto SO asal",
-  split: [{ kind: "store_credit", label: "Jadi saldo pelanggan (store credit)", amount: 3746028 }],
+  split: [{ kind: "store_credit", label: "Jadi saldo pelanggan", amount: 3746028 }],
   journal: [{ account_code: "4-1000", account_name: "Pendapatan Penjualan", debit: 3374800, credit: 0 },
             { account_code: "2-1450", account_name: "Saldo Kredit Pelanggan", debit: 0, credit: 3746028 }] };
 

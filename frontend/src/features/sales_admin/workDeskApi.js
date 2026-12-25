@@ -362,6 +362,8 @@ const WH_DESK_TARGET = {
 
 /** Tautan untuk ALAMAT DOKUMEN (?doc=NOMOR) — mencakup semua jenis di resolver backend. */
 const DOC_TARGET = {
+  perjalanan_kirim: { view: "logistics", nav_id: "logistics" },
+  biaya_kirim: { view: "logistics", nav_id: "logistics" },
   ar_receipt:  { view: "payment-plans", nav_id: "payment-plans", focus_type: "ar_receipt", tab: "selisih" },
   tax_invoice: { view: "tax-invoices",  nav_id: "tax-hub",       focus_type: "tax_invoice" },
   // Cek UI F-15 — pesanan sample (SOS-) dibuka di Pesanan Sample (daftar Pesanan Penjualan tidak memuat sample)
@@ -371,11 +373,15 @@ const DOC_TARGET = {
   // Kas & Bank 3 (Tugas 4b) — opname kas (notifikasi menunggu/diputus, Jejak): Opname Kas membuka pratinjaunya.
   cash_count: { view: "cash-counts", nav_id: "cash-bank", focus_type: "cash_count" },
 };
+/** Dokumen di layar Pengiriman → yang dibuka di sana (`openLogistics`). */
+const LOGISTICS_FOCUS = { shipment: "search", logistics_delivery: "deliveryId", perjalanan_kirim: "perjalananId", biaya_kirim: "ongkirId" };
+
 export function docLinkTarget(doc) {
   const t = DOC_TARGET[doc?.ref_type] || ROLE_DESK_TARGET[doc?.ref_type] || ROW_TARGET[doc?.ref_type];
   if (!t) return null;   // jenis belum punya layar — pemanggil menampilkan pesan, bukan melompat sembarangan
   const link = { view: t.view, nav_id: t.nav_id, focus_type: t.focus_type || doc.ref_type, focus_id: doc.ref_id, number: doc.number || "", tab: t.tab };
-  if (doc.ref_type === "shipment" || doc.ref_type === "logistics_delivery") link.logistics = doc.ref_type === "shipment" ? { search: doc.number } : { deliveryId: doc.ref_id };
+  const fokus = LOGISTICS_FOCUS[doc.ref_type];
+  if (fokus) link.logistics = { [fokus]: fokus === "search" ? doc.number : doc.ref_id };
   return link;
 }
 

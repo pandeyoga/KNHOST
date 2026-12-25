@@ -107,7 +107,7 @@ JENIS: Dict[str, Dict[str, Any]] = {
     "sales_return": _J("Retur jual", "sales_returns", "sales_return", _S(
         {"draft": "Draf", "pending_approval": "Menunggu persetujuan", "approved": "Disetujui", "inspecting": "Inspeksi",
          "inspected": "Siap diselesaikan"},
-        {"refund_settled": "Selesai · refund", "credit_settled": "Selesai · store credit", "nego_settled": "Selesai · nego",
+        {"refund_settled": "Selesai · refund", "credit_settled": "Selesai · saldo pelanggan", "nego_settled": "Selesai · nego",
          "settled": "Selesai · per roll (campuran)", **_BATAL}), pic=("created_by_id",)),
     "purchase_return": _J("Retur beli", "purchase_returns", "purchase_return", _S(
         {"draft": "Draf", "pending_approval": "Menunggu persetujuan",
@@ -166,6 +166,14 @@ KEJADIAN: Dict[str, str] = {
     "dibuat": "Dibuat", "status": "Status berubah", "ditugaskan": "Ditugaskan", "tenggat": "Tenggat diubah",
     "disetujui_tingkat": "Disetujui satu tingkat",   # persetujuan bertingkat: statusnya masih menunggu tingkat berikutnya
     "dihapus": "Dihapus",
+    # kejadian kiriman di riwayat pesanannya (`doc_events.catat_di_pesanan`): tidak memindahkan status pesanan
+    "rencana_kirim": "Rencana kirim diubah", "kirim_ditetapkan": "Pengiriman ditetapkan",
+    "masuk_perjalanan": "Masuk perjalanan", "perjalanan_diubah": "Perjalanan diubah",
+    "keluar_perjalanan": "Dikeluarkan dari perjalanan", "perjalanan_batal": "Perjalanan dibatalkan",
+    "berangkat": "Barang berangkat", "gagal_kirim": "Gagal kirim", "diterima_sebagian": "Diterima sebagian",
+    "sj_terbit": "Surat jalan terbit", "sj_batal": "Surat jalan dibatalkan",
+    "ongkir_dicatat": "Ongkos kirim dicatat", "ongkir_batal": "Catatan ongkos kirim dibatalkan",
+    "ongkir_ditagih": "Ongkos kirim ditagihkan", "ongkir_tagih_batal": "Tagihan ongkos kirim dibatalkan",
 }
 
 

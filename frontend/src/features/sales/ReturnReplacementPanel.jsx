@@ -70,7 +70,7 @@ export default function ReturnReplacementPanel({ ret, onChanged, onNavigate }) {
         <>
           {!canCreate && !pv.order_id && <p className="text-[#8A4B08]" data-testid="replacement-hint">{perRoll
             ? "Selesaikan roll sebagai Tukar Barang setelah QC; nilainya menjadi saldo untuk pesanan pengganti."
-            : "Selesaikan retur sebagai Store Credit setelah QC; nilainya menjadi saldo untuk pesanan pengganti."}</p>}
+            : "Selesaikan retur sebagai Saldo pelanggan setelah QC; nilainya dipakai untuk pesanan pengganti."}</p>}
           {canCreate && <button type="button" data-testid="replacement-create" disabled={busy} onClick={create} className="primary-button text-xs">Buat pesanan pengganti</button>}
         </>
       )}

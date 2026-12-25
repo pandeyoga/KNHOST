@@ -187,6 +187,21 @@ async def apply_valuation(ret: Dict[str, Any], settlement_id: str, plan: Dict[st
 VALUE_PENDING, VALUE_CLAIMED, VALUE_DONE, VALUE_FAILED = "pending", "valuing", "done", "failed"
 #: RQC-T5 — penyelesaian dibalik saat roll sedang dinilai: nilai roll yang baru ditulis dibatalkan (`unvalue_landed`)
 VALUE_CANCELLED = "cancelled"
+PESAN_TERPUTUS = ("Penerimaan roll {roll} terputus di tengah, jadi nilainya belum masuk persediaan. Tekan Lanjutkan untuk "
+                  "menuntaskannya. Bila sesudah itu rollnya masih tercatat belum diterima, pindai sekali lagi.")
+
+
+def penanda_mulai(roll_no: str, at: str) -> Dict[str, Any]:
+    """Penanda "sedang diproses" yang ditulis SEBELUM pekerjaannya dan hilang saat jurnalnya terbit: bila servernya mati
+    di tengah, baris ini tampil di Posting Gagal beserta sebabnya dan diteruskan `niat.sapu`."""
+    return {"gl_status": "pending", "gl_error": PESAN_TERPUTUS.format(roll=roll_no or "ini"), "gl_failed_at": at,
+            "updated_at": at}
+
+
+def _terputus(cur: Dict[str, Any]) -> bool:
+    """Penilaiannya diklaim tetapi prosesnya sudah tidak berjalan (ukuran yang sama dengan proses terhenti lain)."""
+    from services.niat import batas_basi
+    return cur.get("value_state") == VALUE_CLAIMED and str(cur.get("updated_at") or "") < batas_basi()
 
 
 async def _claim(flt: Dict[str, Any], upd: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -245,7 +260,8 @@ async def land_transit(ret: Dict[str, Any], transit: Dict[str, Any], actor: str,
     `landed_roll_id` = karantina saat itu); HANYA pemenang klaim menilai roll itu pada biaya transitnya (`finalize`, tanpa
     roll cadangan), lalu jurnal Dr persediaan / Cr persediaan retur dalam perjalanan lewat `post_durable` — jurnal hanya
     sesudah roll bernilai (`value_state done`). Ulang (`landed` + `failed`): klaim CAS `failed → valuing` lebih dulu;
-    kalah → tidak berbuat apa-apa. `landed` + `done` → jurnal saja (idempoten). Roll belum tiba / kalah klaim / sedang
+    kalah → tidak berbuat apa-apa. `landed` + `valuing` yang terputus (`_terputus`) → klaimnya diambil alih. `landed` +
+    `done` → jurnal saja (idempoten). Roll belum tiba / kalah klaim / sedang
     dinilai / status lain → None. Periode diperiksa pemanggil."""
     from services import gl_service as gl
     tid, at = transit["id"], sekarang or now_iso()
@@ -256,7 +272,8 @@ async def land_transit(ret: Dict[str, Any], transit: Dict[str, Any], actor: str,
             return None
         cur = await _claim({"id": tid, "status": "open"}, {
             "status": "landed", "value_state": VALUE_CLAIMED, "landed_roll_id": intake["id"], "landed_at": at,
-            "landed_by": actor, "landed_warehouse_id": intake.get("warehouse_id", ""), "updated_at": at})
+            "landed_by": actor, "landed_warehouse_id": intake.get("warehouse_id", ""),
+            **penanda_mulai(cur.get("roll_no", ""), at)})
         if not cur:
             return None   # pendarat lain menang: dia yang menilai & menjurnal
         cur = await _value_landed(ret, cur, at, raise_on_fail)
@@ -266,6 +283,16 @@ async def land_transit(ret: Dict[str, Any], transit: Dict[str, Any], actor: str,
         if not cur:
             return None   # pengulang lain memegang klaim
         cur = await _value_landed(ret, cur, at, raise_on_fail)
+    elif cur.get("status") == "landed" and _terputus(cur):   # G6-C — penilai sebelumnya mati di tengah
+        cur = await _claim({"id": tid, "status": "landed", "value_state": VALUE_CLAIMED, "updated_at": cur.get("updated_at")},
+                           penanda_mulai(cur.get("roll_no", ""), at))
+        if not cur:
+            return None
+        cur = await _value_landed(ret, cur, at, raise_on_fail)
+        roll = await db.inventory_rolls.find_one({"id": cur.get("landed_roll_id") or ""}, {"_id": 0})
+        if roll:   # bisa mati sesudah roll bernilai, sebelum saldo gudangnya dihitung ulang
+            from services.roll_service import rebuild_balance
+            await rebuild_balance(roll.get("product_id"), roll.get("warehouse_id"), roll.get("owner_entity_id", ""))
     elif cur.get("status") != "landed":
         return None
     if cur.get("value_state") != VALUE_DONE:

@@ -10,14 +10,13 @@ from fastapi.responses import HTMLResponse
 from pymongo import ReturnDocument
 import doc_status_registry as kamus_status
 from db import db
-from dependencies import require_permission, audit, current_user, permission_matrix
+from dependencies import require_any_permission, require_permission, audit, current_user, permission_matrix
 from core_utils import new_id, now_iso, safe_doc
 from schemas import BarcodeGenerate, DocumentGenerate, GenericPatch, TemplatePayload
 from services.inventory_service import render_order_html
 from services.document_relations_service import build_relations, SUPPORTED as RELATION_TYPES
 from services import master_status
 from services import doc_events, doc_refs_service as refs_svc, dokumen_kerja
-from services.data_scope import own_scoped, owner_ids
 from services import owner_scope   # G1-E — cakupan pemilik (toko & pesanan sendiri) satu pintu
 from entity_scope import entity_ctx, pastikan_akses, resolve_scope_ids
 
@@ -176,26 +175,21 @@ async def document_refs(doc_type: str, doc_id: str, request: Request) -> Dict[st
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
-#: G2-B — jenis yang punya linimasa tetapi tidak ada di Jejak Dokumen: dibaca dengan izin modulnya sendiri.
-_IZIN_LINIMASA = dokumen_kerja.IZIN_JENIS
-
-
 async def pagar_linimasa(request: Request, doc_type: str, doc_id: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    """Pagar linimasa satu dokumen → (pelaku, dokumen). Obrolan dokumennya (G8-B) memakai pintu dokumennya sendiri
-    (`dokumen_kerja.PINTU`), bukan pagar ini."""
-    actor = await require_permission(request, *(_IZIN_LINIMASA.get(doc_type) or ("document", "view")))
+    """Pagar linimasa satu dokumen → (pelaku, dokumen). Jenis di luar Jejak Dokumen, seperti kunjungan dan perjalanan kirim,
+    memakai pintu dokumennya sendiri (`dokumen_kerja.PINTU`), sama dengan obrolannya (G8-B)."""
+    di_jejak = doc_type in refs_svc.DOC_TYPES
+    actor = await require_any_permission(request, [("document", "view")] if di_jejak else dokumen_kerja.izin(doc_type))
     meta = kamus_status.JENIS.get(doc_type)
     if not meta:
         raise HTTPException(status_code=404, detail="Jenis dokumen tidak dikenal")
     doc = await db[meta["koleksi"]].find_one({"id": doc_id, **meta["saring"]}, {"_id": 0})
     if not doc:
         raise HTTPException(status_code=404, detail="Dokumen tidak ditemukan")
-    if doc_type in _IZIN_LINIMASA:
-        await pastikan_akses(doc, meta["koleksi"], await entity_ctx(request))
-        if own_scoped(actor) and kamus_status.pemegang(doc_type, doc)["pic_id"] not in (await owner_ids(actor) or []):
-            raise HTTPException(status_code=403, detail="Dokumen ini dipegang orang lain")
-    else:
+    if di_jejak:
         await _assert_doc_entity(request, doc_type, doc_id)
+    else:
+        await dokumen_kerja.periksa(await dokumen_kerja.konteks_sesi(request, doc_type), doc_type, doc)
     return actor, doc
 
 
@@ -203,8 +197,8 @@ async def pagar_linimasa(request: Request, doc_type: str, doc_id: str) -> Tuple[
 async def document_events(doc_type: str, doc_id: str, request: Request) -> Dict[str, Any]:
     """G2-B — linimasa satu dokumen: status dari/ke, kapan, oleh siapa, serta pemegang dan tenggatnya sekarang.
 
-    Pagar sama dengan Jejak Dokumen (`document.view`, PT, pemilik). Jenis di luar Jejak Dokumen memakai izin modulnya, dan
-    peran bercakupan sendiri hanya membuka yang ia pegang. Catatan mengikuti aturan nominal jejak."""
+    Pagar sama dengan Jejak Dokumen (`document.view`, PT, pemilik). Jenis di luar Jejak Dokumen terbuka bagi yang bisa
+    membuka dokumennya. Catatan mengikuti aturan nominal jejak."""
     if doc_type not in kamus_status.JENIS:   # jenis tanpa status terdaftar: tidak ada linimasa, bukan kesalahan
         await require_permission(request, "document", "view")
         if doc_type not in refs_svc.DOC_TYPES:
@@ -428,13 +422,17 @@ async def generate_barcode(payload: BarcodeGenerate, request: Request) -> Dict[s
         product = safe_doc(await db.products.find_one({"id": payload.target_id}, {"_id": 0}))
         if not product:
             raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
+        # Label = teks jadi, tidak terbaca penyaring isian: grade dan pemasok hanya dicetak untuk yang boleh melihatnya.
+        from services.field_visibility import pelaku_boleh_lihat
+        sifat = " | ".join([f"{judul}: {product.get(isian) or ''}" for judul, isian in (("Grade", "grade"), ("Supplier", "supplier"))
+                            if await pelaku_boleh_lihat(isian)])
         label_html = f"""
         <html><head><style>body{{font-family:Arial,sans-serif;margin:0;padding:4px}}
         .label{{width:80mm;padding:6px;border:1px solid #ccc;text-align:center}}
         h3{{margin:0;font-size:11px}} p{{margin:2px 0;font-size:9px}} .barcode{{font-size:22px;letter-spacing:4px}}</style></head>
         <body><div class='label'><h3>{product.get('name','-')}</h3><div class='barcode'>||| {product.get('sku','')} |||</div>
         <p>SKU: {product.get('sku','')}</p><p>{product.get('category','')} | {product.get('variant','')} | {product.get('color','')}</p>
-        <p>Grade: {product.get('grade','')} | Supplier: {product.get('supplier','')}</p></div></body></html>
+        <p>{sifat}</p></div></body></html>
         """
         await audit(actor["name"], "barcode_generated", "product", payload.target_id,
                     {"label_size": payload.label_size})

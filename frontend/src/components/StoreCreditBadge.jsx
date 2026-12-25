@@ -1,5 +1,5 @@
 /**
- * StoreCreditBadge (R5.2) — chip saldo store credit pelanggan (read-only awareness).
+ * StoreCreditBadge (R5.2) — chip saldo pelanggan (read-only awareness).
  * Dipakai di POS checkout, detail order/invoice, dsb. Tidak tampil bila saldo 0.
  */
 import { useEffect, useState } from "react";
@@ -29,9 +29,9 @@ export default function StoreCreditBadge({ customerId, entityId, testId = "store
     <span
       data-testid={testId}
       className="inline-flex items-center gap-1 rounded-md border border-[#D9C7EC] bg-[#F3EAFB] px-2 py-0.5 text-[11px] font-semibold text-[#6B219A]"
-      title="Saldo store credit pelanggan (dapat dipakai melunasi piutang pesanan)"
+      title="Saldo pelanggan (dapat dipakai melunasi piutang pesanan)"
     >
-      <Wallet size={11} /> Store Credit: {formatCurrency(bal)}
+      <Wallet size={11} /> Saldo pelanggan: {formatCurrency(bal)}
     </span>
   );
 }

@@ -23,9 +23,7 @@ TAGIH_PELANGGAN = ("finance_amendment", "review_credit_note")
 async def _catatan(biaya_id: str, request: Request, *, gudang: bool = False) -> Dict[str, Any]:
     d = await ongkir_service.ambil(biaya_id)
     ctx = await entity_ctx(request)
-    await pastikan_akses(d, ongkir_service.COLL, ctx)
-    if own_scoped(ctx.user) and not {r["order_id"] for r in d["rincian"]} & set(await owner_scope.pesanan_saya(ctx.user)):
-        raise HTTPException(status_code=403, detail="Catatan ongkir ini bukan untuk pesanan Anda.")
+    await ongkir_service.pagari(d, ctx)
     if gudang and d.get("warehouse_id"):
         await wajib_di_gudang(ctx, d["warehouse_id"], "mengurus ongkir gudang ini")
     return d

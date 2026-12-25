@@ -35,16 +35,39 @@ EPS = 0.01
 _DIPEGANG: ContextVar[FrozenSet[str]] = ContextVar("saldo_kredit_dipegang", default=frozenset())
 
 
+#: Pembalikan uang retur: jurnalnya dibalik lebih dulu daripada baris saldonya, jadi kunci ini tidak boleh diwarisi sembarang.
+BALIK_TERBITAN = "store_credit_return_reverse"
+
+
+async def _warisi(customer_id: str, aksi: str, actor: Any, niat: Optional[Dict[str, Any]], pewaris: bool) -> Optional[Dict[str, Any]]:
+    """G6-C — kunci saldo tinggalan server yang mati di tengah. Umumnya boleh diganti siapa pun yang datang berikutnya: baris
+    saldonya sudah atau belum tertulis, jadi saldo yang dibaca tetap benar. Kunci `BALIK_TERBITAN` hanya diteruskan
+    pembalikan retur yang SAMA (`pewaris` = pemanggil memegang giliran pesanannya, jadi pemilik lamanya pasti mati)."""
+    from services import atomic_claim as _saga
+    lama = (await db.customers.find_one({"id": customer_id}, {"_id": 0, _saga.LOCK: 1}) or {}).get(_saga.LOCK) or {}
+    mati = _saga.terhenti(lama)
+    if lama.get("action") == BALIK_TERBITAN:
+        mati = niat is not None and lama.get("niat") == niat and (pewaris or mati)
+    if not mati or not str(lama.get("action") or "").startswith("store_credit_"):
+        return None
+    return await db.customers.find_one_and_update(
+        {"id": customer_id, f"{_saga.LOCK}.token": lama.get("token")},
+        {"$set": {_saga.LOCK: _saga.kunci_baru(aksi, _actor_name(actor), niat)}}, projection={"_id": 0}, return_document=True)
+
+
 @asynccontextmanager
-async def kunci_saldo(customer_id: str, aksi: str, actor: Any = None) -> AsyncIterator[None]:
+async def kunci_saldo(customer_id: str, aksi: str, actor: Any = None, *, niat: Optional[Dict[str, Any]] = None,
+                      pewaris: bool = False) -> AsyncIterator[None]:
     """Buku saldo kredit hanya bisa ditambah barisnya, jadi "saldo cukup" tidak bisa dijadikan syarat di tulisannya.
     Karena itu dokumen PELANGGAN diklaim (`atomic_claim`) sejak saldo dibaca sampai barisnya tertulis: pakai saldo,
-    kurangi, batalkan, dan cairkan untuk pelanggan yang sama berjalan satu per satu; yang bersamaan → 409."""
+    kurangi, batalkan, dan cairkan untuk pelanggan yang sama berjalan satu per satu; yang bersamaan → 409.
+    Kunci tinggalan proses yang mati diwarisi (`_warisi`)."""
     if not customer_id or customer_id in _DIPEGANG.get():
         yield
         return
     from services import atomic_claim as _saga
-    doc = await _saga.claim("customers", customer_id, aksi, actor=_actor_name(actor))
+    doc = (await _warisi(customer_id, aksi, actor, niat, pewaris)
+           or await _saga.claim("customers", customer_id, aksi, actor=_actor_name(actor), niat=niat))
     tanda = _DIPEGANG.set(_DIPEGANG.get() | {customer_id})
     try:
         yield
@@ -57,12 +80,29 @@ async def kunci_saldo(customer_id: str, aksi: str, actor: Any = None) -> AsyncIt
 async def kunci_terbitan(return_id: str, actor: Any = None) -> AsyncIterator[None]:
     """Pembatalan retur yang pernah menerbitkan saldo kredit: kunci pelanggannya dipegang dari pemeriksaan "saldo belum
     dipakai" sampai baris terbitnya dibatalkan. Retur tanpa saldo kredit → tanpa kunci."""
+    from services.kunci_pesanan import dipegang
     e = await db.store_credit_ledger.find_one(
         {"type": "issue", "ref_type": "sales_return", "status": {"$ne": "void"},
          "$or": [{"ref_id": return_id}, {"ref_id": {"$gte": f"{return_id}:", "$lt": f"{return_id};"}}]},
         {"_id": 0, "customer_id": 1})
-    async with kunci_saldo((e or {}).get("customer_id", ""), "store_credit_return_reverse", actor):
+    if not e:   # sudah dibatalkan percobaan yang servernya mati: kunci pelanggannya masih tertinggal
+        c = await db.customers.find_one({"saga_lock.action": BALIK_TERBITAN, "saga_lock.niat.return_id": return_id}, {"_id": 0, "id": 1})
+        e = {"customer_id": (c or {}).get("id", "")}
+    ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0, "order_id": 1}) or {}
+    async with kunci_saldo(e.get("customer_id", ""), BALIK_TERBITAN, actor, niat={"return_id": return_id},
+                           pewaris=dipegang(ret.get("order_id") or "")):
         yield
+
+
+async def lepas_terbitan(doc: Dict[str, Any], aktor: Any) -> None:
+    """Pelanjut `niat.PELANJUT_KUNCI`: servernya mati tepat sebelum kunci pelanggan dilepas. Pembalikan returnya sendiri
+    diteruskan lewat kunci returnya; selama itu belum tuntas, kunci pelanggan ini tetap dipegang."""
+    from services import atomic_claim as _saga
+    kunci = doc[_saga.LOCK]
+    ret = await db.sales_returns.find_one({"id": (kunci.get("niat") or {}).get("return_id") or ""}, {"_id": 0, "number": 1, _saga.LOCK: 1}) or {}
+    if str((ret.get(_saga.LOCK) or {}).get("action") or "").endswith("_reverse"):
+        raise HTTPException(status_code=409, detail=f"Pembalikan uang retur {ret.get('number', '')} belum tuntas. Lanjutkan retur itu dulu.")
+    await _saga.release("customers", doc["id"], kunci.get("token") or "")
 
 
 # ─── Saldo & Ledger ──────────────────────────────────────────────────────────

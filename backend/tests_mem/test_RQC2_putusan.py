@@ -181,7 +181,7 @@ async def test_RQC2_U7_retur_lama_tidak_berubah(klien, kepala_admin, db, dunia):
     assert not {"approval_ack", "estimate_history", "ongkir_bearer_locked"} & set(doc), doc
     r = await klien.post(f"/api/sales-returns/{rid}/settle", headers=kepala_admin, json={"outcome": "refund"})
     assert r.status_code == 400 and r.json()["detail"] == (
-        "Keputusan akhir (refund / store credit / nego) baru bisa diambil sesudah QC selesai. "
+        "Keputusan akhir (refund / saldo pelanggan / nego) baru bisa diambil sesudah QC selesai. "
         "Status retur sekarang: approved."), r.text
     r = await klien.post(f"/api/sales-returns/{rid}/inspect/start", headers=kepala_admin)
     assert r.status_code == 400 and r.json()["detail"].startswith("Scan terima barang retur dulu"), r.text
