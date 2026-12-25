@@ -121,6 +121,17 @@ def _sekarang() -> datetime.datetime:
     return datetime.datetime.now(datetime.timezone.utc)
 
 
+@pytest.fixture(autouse=True)
+def _pegangan_per_uji():
+    """G7-T — semua uji berjalan di satu tugas, jadi kunci "server mati" tiruan satu uji ikut terbawa ke uji berikutnya dan
+    pagarnya menolak tulisan yang sah di mesin lambat. Di aplikasi tiap permintaan dan pekerjaan belakang berlingkup sendiri."""
+    from services import pegangan
+    yield
+    for lk in list(pegangan._semua):
+        lk.tutup, lk.hilang = True, False
+        lk.isi.clear()
+
+
 @pytest.fixture(scope="module")
 def akun(aplikasi):
     nomor = itertools.count(1)
