@@ -141,13 +141,21 @@ async def test_daftar_dan_angka(klien, d, batas):
         _tanpa_uang(x)
 
 
-async def test_riwayat(klien, db, d, batas):
+async def test_riwayat(klien, db, d, batas, monkeypatch):
+    """Penggabung MongoDB riwayat (`$substrCP`) tidak dikenal tiruannya: di sini hanya saringan dan isi jawabannya. Hitungannya diuji di MongoDB asli."""
+    from routers import logistics as pintu
+
+    async def tiruan(saring, *_a, **_k):
+        rows = await db.logistics_deliveries.find({**saring, "status": "failed"}, {"_id": 0, "photos": 0, "timeline": 0, "positions": 0}).to_list(50)
+        return {"rows": rows, "total": len(rows), "stats": {"total": len(rows), "shipping_cost_total": sum(r["shipping_cost"] for r in rows)}}
+    monkeypatch.setattr(pintu.lg, "history", tiruan)
     ids = [d["asep_"]["kirim"][KSC]["id"], d["beni_"]["kirim"][KSC]["id"]]
     await db.logistics_deliveries.update_many({"id": {"$in": ids}}, {"$set": {"status": "failed", "fail_reason": "Toko tutup"}})
     try:
         for nama, milik in (("asep", ids[0]), ("beni", ids[1])):
             x = await klien.get(f"{LG}/history", headers=d[nama])
             assert {k["id"] for k in x.json()["rows"]} == ({milik} if batas else set(ids)), nama
+            assert "shipping_cost_total" not in x.json()["stats"]
             _tanpa_uang(x)
         x = (await klien.get(f"{LG}/history", headers=d["h_log"])).json()      # bagian logistik tetap melihat biayanya
         assert x["rows"][0]["shipping_cost"] == BIAYA and x["stats"]["shipping_cost_total"] >= 2 * BIAYA
@@ -186,7 +194,8 @@ async def test_menulis_hanya_pada_tugasnya(klien, db, d, batas):
     for n, isi in semula.items():
         assert await db.logistics_deliveries.find_one({"id": isi["id"]}, {"_id": 0}) == isi
     # kiriman PT lain yang ditugaskan kepadanya tetap bisa diurus
-    x = await klien.post(f"{LG}/deliveries/{d['asep_']['kirim'][KANDA]['id']}/positions", headers=d["asep"], json={"location": "Tol Cipularang"})
+    x = await klien.post(f"{LG}/deliveries/{d['asep_']['kirim'][KANDA]['id']}/photos", headers=d["asep"],
+                         files={"file": ("terpal.png", pk.PNG, "image/png")}, data={"kind": "load"})
     assert x.status_code == 200, x.text
 
 

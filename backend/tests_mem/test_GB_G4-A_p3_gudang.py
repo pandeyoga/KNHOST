@@ -103,10 +103,10 @@ async def test_dua_gudang_tidak_saling_mengunci(klien, db, d):
     assert (await _asal(klien, db, d, p["id"]))[0] == d["lain"]
     assert [await _terlihat(klien, d, p["id"], w) for w in (d["wid"], d["lain"], d["jauh"])] == [True, True, False]
     versi = (await klien.get(f"{PJ}/{p['id']}", headers=d["h_log"])).json()["versi"]
-    ubah = {**armada(d, 1, tanggal=hari(2)), "versi": versi, "muatan": await _muat(klien, d, a, b)}
+    ubah = {**armada(d, 1, catatan="Bawa terpal"), "versi": versi, "muatan": await _muat(klien, d, a, b)}
     assert (await klien.put(f"{PJ}/{p['id']}", headers=d["h"][d["jauh"]], json=ubah)).status_code == 403
     x = await klien.put(f"{PJ}/{p['id']}", headers=d["h"][d["wid"]], json=ubah)
-    assert x.status_code == 200 and x.json()["tanggal"] == hari(2), x.text
+    assert x.status_code == 200 and x.json()["catatan"] == "Bawa terpal", x.text
     x = await klien.post(f"{PJ}/{p['id']}/surat-jalan", headers=d["h"][d["wid"]])
     assert x.status_code == 200 and len(x.json()["terbit"]) == 1, x.text
     assert (await _asal(klien, db, d, p["id"]))[0] == d["lain"]        # yang pertama terbit tetap gudang asalnya
