@@ -147,7 +147,7 @@ async def _available_qty(product_id: str, entity_id: str) -> float:
     """Stok tersedia untuk produk × entitas — FIX-2: definisi tunggal `stock_figures` (dulu Σ saldo `to_list(200)`
     tanpa cadangan makloon)."""
     from services.stock_figures import available_by_owner
-    return round(sum(float(v["qty"]) for (_p, owner), v in (await available_by_owner([product_id])).items()
+    return round(sum(float(v["qty"]) for (_p, owner), v in (await available_by_owner([product_id], untuk_pesanan=True)).items()
                      if not entity_id or owner == entity_id), 2)
 
 

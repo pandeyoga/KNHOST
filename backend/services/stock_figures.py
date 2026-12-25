@@ -689,9 +689,51 @@ def _brief(t: Dict[str, Any]) -> Dict[str, Any]:
 
 # ── Pembungkus untuk endpoint lama ──────────────────────────────────────────
 
-async def available_by_owner(product_ids: Optional[Iterable[str]] = None,
-                             warehouse_ids: Optional[Iterable[str]] = None) -> Dict[tuple, Dict[str, float]]:
-    """{(product_id, owner_entity_id): {"qty", "rolls"}} Tersedia (definisi tunggal), opsional disaring gudang."""
+async def tidak_dibagikan(product_ids: Iterable[str], bs: bool = False) -> List[Dict[str, Any]]:
+    """P2-B — kain yang terhitung Tersedia tetapi tidak dibagikan ke pesanan (saringan yang sama dengan `roll_service.roll_mentah`): roll
+    yang tertulis di draf perbaikan; `bs` = juga roll BS, yang tidak masuk pesanan reguler (BSK R8, `bs_penjualan.saring_alokasi`).
+    → satu baris per roll: product_id, owner_entity_id, warehouse_id, qty (satuan dasar, panjang bebas), draf (nomornya atau "").
+    Setiap layar yang menjawab "cukup atau tidak" untuk pesanan menguranginya, supaya jawabannya sama dengan saat disimpan."""
+    from services.bs_nilai import GRADE_BS
+    from services.repair_order_service import draf_barang
+    from services.roll_service import to_base_qty
+    ids = sorted({p for p in product_ids or [] if p})
+    draf = await draf_barang(ids) if ids else {}
+    if not ids or not (draf or bs):
+        return []
+    pilih = [{"id": {"$in": list(draf)}}, *([{"grade": GRADE_BS}] if bs else [])]
+    rolls = await db.inventory_rolls.find(
+        {"product_id": {"$in": ids}, "status": "available", "$or": pilih},
+        {"_id": 0, "id": 1, "product_id": 1, "owner_entity_id": 1, "warehouse_id": 1, "unit": 1, "length_remaining": 1,
+         "length_reserved": 1, "active_movement": 1}).to_list(None)
+    if not rolls:
+        return []
+    dihitung = await counted_warehouse_ids()
+    produk = {p["id"]: p async for p in db.products.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "base_unit": 1, "sku": 1, "uom_conversion": 1,
+                                                                               "kg_per_meter": 1, "gsm": 1, "width_cm": 1})}
+    out = []
+    for r in rolls:
+        if r.get("warehouse_id") not in dihitung or (r.get("active_movement") or {}).get("id"):
+            continue
+        bebas = float(r.get("length_remaining") or 0) - float(r.get("length_reserved") or 0)
+        if bebas <= EPS:
+            continue
+        prod = produk.get(r["product_id"]) or {}
+        dasar = (prod.get("base_unit") or "meter").lower()
+        if (r.get("unit") or dasar).lower() != dasar:
+            try:
+                bebas = await to_base_qty(prod, bebas, r.get("unit"))
+            except Exception:  # noqa: BLE001 — hanya angka; satuan tak terkonversi juga dilewati saldo
+                continue
+        out.append({"product_id": r["product_id"], "owner_entity_id": r.get("owner_entity_id") or DEFAULT_ENTITY_ID,
+                    "warehouse_id": r["warehouse_id"], "qty": round(float(bebas), 4), "draf": draf.get(r["id"], "")})
+    return out
+
+
+async def available_by_owner(product_ids: Optional[Iterable[str]] = None, warehouse_ids: Optional[Iterable[str]] = None,
+                             untuk_pesanan: bool = False) -> Dict[tuple, Dict[str, float]]:
+    """{(product_id, owner_entity_id): {"qty", "rolls"}} Tersedia (definisi tunggal), opsional disaring gudang.
+    `untuk_pesanan` = yang benar-benar bisa dibagikan ke pesanan (tanpa roll di draf perbaikan, `tidak_dibagikan`)."""
     segs = await segments(product_ids)
     whs = set(warehouse_ids) if warehouse_ids is not None else None
     out: Dict[tuple, Dict[str, float]] = {}
@@ -702,6 +744,10 @@ async def available_by_owner(product_ids: Optional[Iterable[str]] = None,
         o = out.setdefault(k, {"qty": 0.0, "rolls": 0})
         o["qty"] = round(o["qty"] + max(s["available_qty"], 0.0), 4)
         o["rolls"] += s["available_rolls"]
+    for r in await tidak_dibagikan({p for p, _ in out}) if untuk_pesanan else []:
+        o = out.get((r["product_id"], r["owner_entity_id"]))
+        if o and (whs is None or r["warehouse_id"] in whs):
+            o["qty"], o["rolls"] = round(max(o["qty"] - r["qty"], 0.0), 4), max(o["rolls"] - 1, 0)
     return out
 
 

@@ -1122,6 +1122,17 @@ async def _tanpa_draf_perbaikan(rolls: List[Dict[str, Any]]) -> List[Dict[str, A
     return [r for r in rolls if r["id"] not in draf] if draf else rolls
 
 
+async def _kalimat_draf(product_id: str, owner_entity_id: str) -> str:
+    """P2-B — pesanan yang ditolak padahal kainnya terlihat ada menyebut draf perbaikan yang memegangnya."""
+    from services.repair_order_service import kalimat_draf
+    from services.stock_figures import tidak_dibagikan
+    draf = [r for r in await tidak_dibagikan([product_id]) if r["owner_entity_id"] == owner_entity_id]
+    if not draf:
+        return ""
+    p = await db.products.find_one({"id": product_id}, {"_id": 0, "base_unit": 1}) or {}
+    return kalimat_draf(round(sum(r["qty"] for r in draf), 2), [r["draf"] for r in draf], p.get("base_unit") or "meter")
+
+
 async def _untuk_pesanan(rolls: List[Dict[str, Any]], owner_entity_id: str, order_id: str,
                          customer_id: str = "") -> List[Dict[str, Any]]:
     """Roll yang boleh untuk `order_id`/`customer_id` (asal retur, penyisihan); `length_remaining` = panjang bebasnya.
@@ -1686,8 +1697,10 @@ async def allocate_and_reserve_rolls(
             raise HTTPException(status_code=409, detail=makloon_block_detail(product_id, guard, quantity))
         raise HTTPException(
             status_code=409,
-            detail=f"Stok milik entitas tidak mencukupi (tersedia {round(total_available,2)} dari {quantity}). "
-                   f"Pilih tetap pesan supaya sisanya menjadi Pending dan menunggu barang datang. {plan['city_note']}".strip(),
+            detail=" ".join(x for x in (
+                f"Stok milik entitas tidak mencukupi (tersedia {round(total_available,2)} dari {quantity}).",
+                await _kalimat_draf(product_id, owner_entity_id),
+                "Pilih tetap pesan supaya sisanya menjadi Pending dan menunggu barang datang.", plan["city_note"]) if x),
         )
 
     if plan["lot_blocked_qty"] > QTY_EPS and not allow_partial:

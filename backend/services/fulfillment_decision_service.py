@@ -61,7 +61,7 @@ async def _usable_stock_by_entity(product_ids: List[str], buyer_entity_id: str) 
     # (panjang dipesan potong & cadangan makloon ikut "bisa dipakai").
     from services.stock_figures import available_by_owner
     out: Dict[Any, float] = {}
-    for (pid, owner), v in (await available_by_owner(list(product_ids), warehouse_ids=ok_wh)).items():
+    for (pid, owner), v in (await available_by_owner(list(product_ids), warehouse_ids=ok_wh, untuk_pesanan=True)).items():
         out[(owner or "", pid or "")] = round(float(v["qty"]), 4)
     return out
 
