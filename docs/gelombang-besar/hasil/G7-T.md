@@ -1,5 +1,5 @@
 # G7-T — Tahan mati di tengah transaksi
-Status: **SELESAI DENGAN CATATAN**, putaran 2 (hasil tinjauan). Dasar `e87c7ec2`, cabang `kerja/G7-T`, memuat cabang utama `41b7aefc`. Jalur uang dan stok; menunggu tinjauan.
+Status: **SELESAI DENGAN CATATAN**, putaran 2 (hasil tinjauan). Dasar `e87c7ec2`, cabang `kerja/G7-T`, memuat cabang utama `3dd6250b`. Jalur uang dan stok; menunggu tinjauan.
 ## Yang berubah bagi pengguna
 1. **Server mati di tengah simpan tidak lagi meninggalkan uang/stok separuh** di alur yang disebut di Bukti. Niat ditulis dulu; sesudah 10 menit
    prosesnya diteruskan sendiri (saat server menyala, lalu tiap 10 menit) atau lewat tombol **Lanjutkan**. Hasilnya satu.
@@ -25,13 +25,14 @@ Status: **SELESAI DENGAN CATATAN**, putaran 2 (hasil tinjauan). Dasar `e87c7ec2`
 * **Diulang selama gabungan bertahap** (beku, semua titik): surat jalan armada terbit 70, QC retur 35 dan rusak 23, koreksi roll 19, perubahan pesanan 31, PR ke PO 10; titik contoh:
   batal surat jalan 6, kirim 9, terima langsung 8, makloon kirim 9 dan terima 12, PR ke makloon 9, batal order makloon 10, batal pesanan 9, uang retur 9 dan pembalikannya 6.
   Pada gabungan `55fbe42f`, titik contoh: kirim 3, makloon kirim 2, PR ke PO 2, PR ke makloon 3, pesanan 2, batal order makloon 2, barang kurang 6; titipan dobel, Terima Hasil dua kali.
+  Pada **gabungan terakhir**: batal pesanan 3, batal order makloon asal PR 3, kirim 2, barang kurang 1; semua utuh dan saldo cocok.
 ## Uji
 * Baru: `test_GB_G7T_pegangan.py`, `..._uang_dobel.py`, `..._impor_lokal.py`, `..._saldo_tertinggal.py`; `..._titik_mati.py` mengulang tiap titik dengan cara mati dan beku.
   Terhadap kode sebelum putaran 2, 14 di antaranya merah; tanpa pencocok saldo, 8 merah.
 * Sebelum gabungan: 362 berkas yang menyentuh kunci, uang, atau stok, 4.141 lulus. Selama gabungan: 2.607 lulus, 1 merah
   (`test_GRG2_U10_izin_pt`, uji lama, dibetulkan unit gudang) dan 3 merah karena kunci tiruan uji G5-B terbawa ke uji berikutnya (alat ujinya dibetulkan). Pohon akhir: @@AKHIR@@
-* Merah hanya bila bersama berkas lain, bukan dari unit ini: `test_DS4_live_stream`, `test_DS5_tanda_eksplisit`, `test_RFID_ABCD`. Penjaga di pohon akhir: `pintu_status`,
-  `atomic_claim`, `posting_coverage`, `alokasi_pesanan` hijau; `doc_fence` **merah 1**, bawaan cabang bersama: `sample_orders.py::resubmit_payment` (G2-C) tanpa pagar pemilik.
+  Gabungan terakhir menemukan satu cacat nyata (penyesuaian catatan PR terdaftar di dua daftar penyapu) dan 11 merah dari alat uji; dibetulkan. Penjaga `doc_fence`,
+  `atomic_claim`, `pintu_status`, `posting_coverage`, `alokasi_pesanan` hijau. Merah hanya bila bersama berkas lain: `test_DS4_live_stream`, `test_DS5_tanda_eksplisit`, `test_RFID_ABCD`.
 ## Cara kerja pagar (`backend/services/pegangan.py`, dipasang `server.py` dan `db.py` sebelum `penjaga_isian`, supaya diperiksa tepat sebelum tulisan)
 * Detak tiap 30 detik memperpanjang `saga_lock.started_at` atau `niat_transaksi.updated_at` (`saga_lock.sejak` = permintaan pertama). Tiap tulisan selama memegang
   kunci membandingkan jam sejak detak terakhir. Kurang dari 40 detik: jalan tanpa kueri tambahan. Lebih: tanya dulu; bukan miliknya lagi → 409 `PROSES_DITERUSKAN`.
@@ -53,8 +54,8 @@ Status: **SELESAI DENGAN CATATAN**, putaran 2 (hasil tinjauan). Dasar `e87c7ec2`
 * "Uang yang sama" = tercatat sesudah proses pertama mulai, dengan pelanggan, rekening, nomor referensi (kosong = sama), dan jumlah yang sama (kwitansi); PT, rekening,
   arah, jumlah, jenis, kategori, dan akun lawan (kas); penerima dan jumlah (uang muka).
 ## Belum diuji (masuk uji besar)
-* Pohon akhir hanya diuji dengan uji unit ini dan tiga berkas tetangga. MongoDB asli terakhir di gabungan `987cfcd2` (beku: kirim 2, barang kurang 1); batal order makloon di sana
-  belum diulang sesudah digabung dengan penolakan order baru G1-H (di `tests_mem` sudah). Tetangga lain, suite penuh, `gate.sh`, dan layar di peramban belum.
+* Pohon akhir hanya diuji dengan uji unit ini dan delapan berkas tetangga. Belum di MongoDB asli pada gabungan terakhir: PR ke PO, kwitansi, uang retur, armada, terima, alur G7-T3.
+  Suite penuh, `gate.sh`, dan layar di peramban belum. Beku untuk alur G6-C dan pintu yang mematikan satu titik (menggantung, sebagian barang kurang) hanya diuji cara mati.
 ## Ditampung
-* **±120 titik berkunci lain belum menyimpan niat** (retur jual/beli, putaway, opname, catat kas kecil, dan lain-lain): bila mati tetap menunggu orang lewat Kunci
+* **±120 titik berkunci lain belum menyimpan niat** (retur beli, putaway, opname, dan lain-lain): bila mati tetap menunggu orang lewat Kunci
   Saga. Pagar proses beku berlaku juga untuk mereka. Pecah roll retur belum tahan mati. `kunci_pesanan` sendiri belum berpagar. GJ-14 tidak dikerjakan.
