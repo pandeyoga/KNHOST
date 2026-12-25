@@ -21,6 +21,7 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 from db import db
 from core_utils import now_iso, new_id, to_cents, DEFAULT_ENTITY_ID
+from services import baris_saldo
 from services import baca_sekali   # G5-D — gudang & lokasi sekali baca selama satu checkout
 from services import movement_label_service as _mlabel   # E5.3/E-9 — nama singkat badan usaha
 from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll
@@ -330,9 +331,7 @@ async def rebuild_balance(product_id: str, warehouse_id: str, owner_entity_id: s
     seg = {"product_id": product_id, "warehouse_id": warehouse_id, "owner_entity_id": owner_entity_id}
     # GN-13 — tiket rebuild diambil SEBELUM membaca roll; hasil hanya ditulis bila tidak ada
     # rebuild yang lebih baru sudah menulis (tidak ada snapshot lama menimpa yang baru).
-    tk = await db.inventory_balances.find_one_and_update(
-        seg, {"$inc": {"rebuild_ticket": 1}, "$setOnInsert": {"id": new_id("bal")}},
-        upsert=True, projection={"_id": 0, "rebuild_ticket": 1, "available_qty": 1}, return_document=ReturnDocument.AFTER)
+    tk = await baris_saldo.tiket(seg)   # P2-B — satu baris per segmen
     my_ticket = int(tk.get("rebuild_ticket") or 0)
     # GN-12 — tanpa cap. FIX-5 — hanya field yang dihitung (dulu dokumen roll utuh ±0,6 KB × semua roll segmen,
     # termasuk roll terkirim/terpakai yang tetap dibaca untuk agregat lot).

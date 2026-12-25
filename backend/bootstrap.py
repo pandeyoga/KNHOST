@@ -2288,6 +2288,12 @@ async def run_bootstrap() -> None:
     await sync_product_uom_examples()
     await backfill_inventory_owner()
     await ensure_inventory_rolls()
+    try:   # P2-B — baris saldo stok yang terlanjur dobel disatukan
+        from services.baris_saldo import satukan_saldo_dobel
+        await satukan_saldo_dobel()
+    except Exception as exc:  # noqa: BLE001 — jangan gagalkan startup
+        import logging
+        logging.getLogger("bootstrap").warning("[P2-B] saldo dobel dilewati: %s", exc)
     await backfill_roll_dye_lot()
     await ensure_config_defaults()
     # RF-12 — API key device plaintext lama → hash + wajib rotasi (idempotent)
