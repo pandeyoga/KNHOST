@@ -33,7 +33,9 @@ async def _ubah(klien, bahan, po, **isi):  # noqa: F811
     baris = {k: isi.pop(k) for k in ("quantity", "price") if k in isi}
     if baris:
         isi["items"] = [{"product_id": bahan["pid"], "quantity": 1000, "unit": "yard", "price": 10_000, **baris}]
-    r = await klien.post(f"/api/purchase-orders/{po['id']}/amend", headers=bahan["h_buat"], json={"reason": "Uji perubahan susulan", **isi})
+    from db import db
+    versi = (await db.purchase_orders.find_one({"id": po["id"]})).get("version", 1)   # P1-C — layar revisi membawa versi yang dibuka
+    r = await klien.post(f"/api/purchase-orders/{po['id']}/amend", headers=bahan["h_buat"], json={"reason": "Uji perubahan susulan", "expected_version": versi, **isi})
     assert r.status_code == 200, r.text
     return r.json()
 

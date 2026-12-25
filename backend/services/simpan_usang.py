@@ -24,6 +24,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from fastapi import HTTPException, Request
 from pymongo import ReturnDocument
 
+from core_utils import parse_decimal
 from db import db
 from services.badan_permintaan import baca_json
 
@@ -46,7 +47,11 @@ LABEL: Dict[str, str] = {
     "bank_acc_no": "Nomor rekening", "bank_acc_name": "Atas nama rekening", "courier_name": "Ekspedisi", "service_level": "Layanan kirim",
     "tracking_no": "Nomor resi", "vehicle_plate": "Nomor kendaraan", "vehicle_id": "Kendaraan", "driver_name": "Nama sopir",
     "driver_user_id": "Sopir", "eta": "Perkiraan tiba", "destination": "Alamat tujuan", "receiver_phone": "Telepon penerima",
-    "shipping_cost": "Ongkos kirim", "mode": "Cara kirim",
+    "shipping_cost": "Ongkos kirim", "mode": "Cara kirim", "district": "Kecamatan", "village": "Kelurahan", "postal_code": "Kode pos",
+    "default_expense_account_code": "Akun beban", "product_id": "Barang", "supplier_id": "Pemasok", "supplier_sku": "Kode dari pemasok",
+    "supplier_item_name": "Nama dari pemasok", "supplier_color": "Warna dari pemasok", "supplier_color_code": "Kode warna dari pemasok",
+    "internal_color_code": "Kode warna kita", "supplier_uom": "Satuan pemasok", "conv_factor": "Isi satuan", "last_price": "Harga terakhir",
+    "moq": "Pesanan paling sedikit", "expected_grade": "Grade yang dijanjikan", "barcode": "Barcode", "note": "Catatan",
 }
 #: Pengganti nilai "••••" di dalam `dilihat` (`frontend/src/utils/simpanUsang.js`): bagian itu tidak tampil bagi penyimpannya, jadi tidak
 #: dibandingkan.
@@ -73,8 +78,8 @@ def _angka(v: Any) -> Optional[float]:
     if isinstance(v, bool):
         return None
     try:
-        return float(v)
-    except (TypeError, ValueError):
+        return parse_decimal(v, 6) if isinstance(v, (int, float, str)) else None
+    except ValueError:
         return None
 
 
@@ -122,8 +127,6 @@ def pilah(dok: Dict[str, Any], isian: Dict[str, Any], dilihat: Optional[Dict[str
 async def pengubah(field: str, nilai: Any, dok: Dict[str, Any], jejak: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
     """Siapa dan kapan `field` menjadi `nilai`, dari jejak audit (baris tertua yang nilainya berturut-turut sama sampai sekarang)."""
     from dependencies import _REDACTED
-    from request_context import get_actor
-    from services.atomic_claim import _jam_wib
     baris = None
     cari = {**(jejak or {"entity_id": dok.get("id")}), f"after.{field}": {"$exists": True}}
     async for r in db.audit_logs.find(cari, {"_id": 0, "actor": 1, "actor_id": 1, "timestamp": 1, f"after.{field}": 1}).sort("timestamp", -1).limit(20):
@@ -134,11 +137,16 @@ async def pengubah(field: str, nilai: Any, dok: Dict[str, Any], jejak: Optional[
         if lalu == _REDACTED:
             break
     if not baris:
-        saat = dok.get("updated_at")
-        return {"oleh": str(dok.get("updated_by_name") or "orang lain"), "pada": _jam_wib(saat) if saat else ""}
+        return siapa(None, dok.get("updated_by_name"), dok.get("updated_at"))
+    return siapa(baris.get("actor_id"), baris.get("actor"), baris.get("timestamp"))
+
+
+def siapa(actor_id: Any, nama: Any, saat: Any) -> Dict[str, str]:
+    """{oleh, pada} untuk satu perubahan; pelakunya penyimpan itu sendiri disebut begitu."""
+    from request_context import get_actor
+    from services.atomic_claim import _jam_wib
     saya = (get_actor() or {}).get("id")
-    return {"oleh": "Anda sendiri dari layar lain" if saya and baris.get("actor_id") == saya else str(baris.get("actor") or "orang lain"),
-            "pada": _jam_wib(baris.get("timestamp"))}
+    return {"oleh": "Anda sendiri dari layar lain" if saya and actor_id == saya else str(nama or "orang lain"), "pada": _jam_wib(saat) if saat else ""}
 
 
 def _rangkai(bagian: List[str]) -> str:
@@ -187,6 +195,16 @@ async def periksa(dok: Dict[str, Any], isian: Dict[str, Any], dilihat: Optional[
     if kurang:
         raise galat_penanda([_label(k, label) for k in kurang])
     return boleh
+
+
+def periksa_berlaku(kini: Optional[Dict[str, Any]], dilihat: Optional[Dict[str, Any]], field: str = "sell_price") -> None:
+    """Untuk yang ditambahkan sebagai baris baru (harga bertanggal): `kini` = baris yang berlaku sekarang, atau None. Yang dilihat
+    penetapnya sudah lain → 409 menyebut pembuat baris itu. Tanpa penanda = diterima, karena baris lamanya tidak hilang."""
+    from services.atomic_claim import _jam_wib
+    if dilihat is None or field not in dilihat or sama((kini or {}).get(field), dilihat[field]):
+        return
+    raise galat_usang([{"field": field, "label": _label(field, None), "oleh": str((kini or {}).get("created_by") or "orang lain"),
+                        "pada": _jam_wib(kini["created_at"]) if kini and kini.get("created_at") else ""}], {field: (kini or {}).get(field)})
 
 
 def syarat(dok: Dict[str, Any], isian: Iterable[str]) -> Dict[str, Any]:

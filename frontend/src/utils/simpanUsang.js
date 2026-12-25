@@ -11,7 +11,9 @@ import { isMasked } from "./formatters";
 export const TAK_TAMPIL = "(tidak tampil)";
 export const BELUM_BERUBAH = "Belum ada isian yang diubah.";
 
-const samaNilai = (a, b) => JSON.stringify(a ?? "") === JSON.stringify(b ?? "");
+/** Daftar pilihan (kata semua) tidak punya urutan: dilepas lalu dicentang lagi bukan perubahan. */
+const rapi = (v) => (Array.isArray(v) && v.every((x) => typeof x === "string") ? [...v].sort() : v ?? "");
+const samaNilai = (a, b) => JSON.stringify(rapi(a)) === JSON.stringify(rapi(b));
 
 const tanpaPenanda = (v) => {
   if (isMasked(v)) return TAK_TAMPIL;

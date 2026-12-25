@@ -10,6 +10,7 @@ import { bentrokDari, isianBerubah } from "../utils/simpanUsang";
  *   catch (e) { if (!usang.tangkap(e)) setError(apiErrorText(e)); }
  *   <FormModal usang={usang} …>                                 // pemberitahuan + dua pilihannya (`BentrokIsian`)
  *
+ * · `terapkan(isian, terkini)`: isian formulir yang diganti dan nilai terbaru dari server.
  * · `dok` = dokumen mentah dari server saat layar dibuka · `isiDari(dok)` = isian formulir · `badan(form)` = badan kiriman.
  * · Ditolak: ketikan tetap ada. "Pakai nilai terbaru" mengganti isian yang bentrok saja; "Tetap isian saya" membiarkannya, lalu
  *   Simpan berikutnya berlaku karena nilai terbarunya sudah dilihat.
@@ -38,9 +39,11 @@ export default function useSimpanUsang(dok, { isiDari = SAMA, badan = SAMA, tera
     setBentrok(null);
     if (!ambil) return;
     const baru = alat.current.isiDari(acuan.current);
-    alat.current.terapkan?.(Object.fromEntries(Object.keys(terkini).filter((k) => k in baru).map((k) => [k, baru[k]])), acuan.current);
+    alat.current.terapkan?.(Object.fromEntries(Object.keys(terkini).filter((k) => k in baru).map((k) => [k, baru[k]])), terkini);
   }, [bentrok]);
   const lupakan = useCallback(() => setBentrok(null), []);
 
-  return { bentrok, susun, tangkap, lupakan, pakaiTerbaru: () => putuskan(true), tetapSaya: () => putuskan(false) };
+  const acuanKini = useCallback(() => acuan.current || {}, []);   // nilai yang terakhir dilihat (untuk kiriman yang disusun sendiri)
+
+  return { bentrok, acuan: acuanKini, susun, tangkap, lupakan, pakaiTerbaru: () => putuskan(true), tetapSaya: () => putuskan(false) };
 }

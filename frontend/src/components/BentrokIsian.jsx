@@ -26,16 +26,18 @@ export default function BentrokIsian({ usang, testId = "bentrok" }) {
     <div ref={ref} className="mb-3 flex flex-wrap items-start gap-3 rounded-md bg-kn-warning-soft p-3 text-fs-13 text-kn-warning-text" role="alert" data-testid={`${testId}-isian`}>
       <div className="min-w-0 flex-1 basis-60">
         <p>{b.message}</p>
+        {b.digabung && <p className="mt-1 font-normal">Isian yang tidak Anda ubah sudah memakai nilai terbaru.</p>}
         {nilai.length > 0 && (
           <ul className="mt-1 font-normal">
             {nilai.map(([f, l, v]) => <li key={f} className="break-words" data-testid={`${testId}-terkini-${f}`}>{l} sekarang: <b>{v}</b></li>)}
           </ul>
         )}
       </div>
-      <div className="flex flex-wrap gap-2">
+      {/* Tanpa isian yang sama-sama diubah (formulir berversi yang sudah digabung) tidak ada yang perlu dipilih. */}
+      {(b.isian || []).length > 0 && <div className="flex flex-wrap gap-2">
         <Button testId={`${testId}-terbaru`} onClick={usang.pakaiTerbaru}>Pakai nilai terbaru</Button>
         <Button testId={`${testId}-tetap`} onClick={usang.tetapSaya}>Tetap isian saya</Button>
-      </div>
+      </div>}
     </div>
   );
 }

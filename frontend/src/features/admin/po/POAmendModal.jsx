@@ -1,5 +1,5 @@
 import KNDatePicker from "@/components/KNDatePicker";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import MoneyInput from "@/components/MoneyInput";
 import Button from "../../../components/Button";
 import FormModal from "../../../components/FormModal";
@@ -8,6 +8,7 @@ import { Angka, Bagian, DaftarNilai, Isian } from "../../purchasing/daftarBagian
 import { formatCurrency, isMasked } from "../../../utils/formatters";
 import { angkaKirim } from "../../../utils/isianTertutup";
 import { computeOrderPreview } from "../../../utils/pricing";
+import { gabungRevisi, isianRevisi, pakaiTerbaru } from "./gabungRevisi";
 import SiteSelect from "../../../components/SiteSelect";
 import KNSelect from "../../../components/KNSelect";
 import { milikPesananKhusus, SEBAB } from "../../../components/PerkiraanSelesai";   // G6-A
@@ -29,6 +30,8 @@ import useUomConversions from "../../../hooks/useUomConversions";  // FASE U —
  *  - 5.a: alasan WAJIB.
  *
  * Props: po, warehouses, suppliers, onSubmit(payload), onClose, submitting
+ * P1-C (D1) — `usang` = penolakan server karena PO sudah direvisi orang lain sejak formulir dibuka; pemanggilnya lalu memberi `po`
+ * terbaru, dan formulir menggabungnya tanpa menghilangkan ketikan (`gabungRevisi`).
  */
 function unitOptionsFor(product, currentUnit) {
   // FASE U — satuan dari MASTER (`utils/uom.unitOptions` sudah menggabungkan master
@@ -46,7 +49,7 @@ const fq = (n) => Number(n || 0).toLocaleString("id-ID", { maximumFractionDigits
 
 export default function POAmendModal({
   po, warehouses = [], suppliers = [],
-  onSubmit, onClose, submitting = false, error = "", alasan = null,
+  onSubmit, onClose, submitting = false, error = "", alasan = null, usang = null,
 }) {
   const hasReceipt = (po.items || []).some((it) => Number(it.received_qty || 0) > 0);
   const activeSuppliers = suppliers.filter((s) => s.status !== "inactive");
@@ -55,26 +58,39 @@ export default function POAmendModal({
   useUomConversions();
 
   const [reason, setReason] = useState("");
-  const [supplierId, setSupplierId] = useState(po.supplier_id || "");
-  const [supplierName, setSupplierName] = useState(po.supplier_name || "");
-  const [supplierContact, setSupplierContact] = useState(po.supplier_contact || "");
-  const [siteId, setSiteId] = useState(po.ship_to_site_id || "");
-  const [eta, setEta] = useState(String(po.expected_delivery_date || "").slice(0, 10));
+  const [awal] = useState(() => isianRevisi(po));
+  const [supplierId, setSupplierId] = useState(awal.supplierId);
+  const [supplierName, setSupplierName] = useState(awal.supplierName);
+  const [supplierContact, setSupplierContact] = useState(awal.supplierContact);
+  const [siteId, setSiteId] = useState(awal.siteId);
+  const [eta, setEta] = useState(awal.eta);
   const [sebab, setSebab] = useState("");
   const etaLama = String(po.perkiraan_selesai || po.expected_delivery_date || "").slice(0, 10);
   // Sales pesanan khusus membaca sebab umum ini; alasan revisi di atas (bisa memuat harga atau nama pemasok) tidak sampai ke sales.
   const perluSebab = milikPesananKhusus(po) && Boolean(eta && etaLama && eta > etaLama);
-  const [notes, setNotes] = useState(po.notes || "");
-  const [orderDisc, setOrderDisc] = useState(isMasked(po.order_discount_percent) ? 0 : Number(po.order_discount_percent || 0));
-  const [taxMode, setTaxMode] = useState(po.tax_mode || "");
-  const [items, setItems] = useState(() => (po.items || []).map((it) => ({
-    product_id: it.product_id, sku: it.sku, product_name: it.product_name,
-    quantity: Number(it.quantity || 0), unit: it.unit || "meter",
-    price: isMasked(it.price) ? it.price : Number(it.price || 0), discount_percent: isMasked(it.discount_percent) ? it.discount_percent : Number(it.discount_percent || 0),
-    received_qty: Number(it.received_qty || 0),
-  })));
+  const [notes, setNotes] = useState(awal.notes);
+  const [orderDisc, setOrderDisc] = useState(awal.orderDisc);
+  const [taxMode, setTaxMode] = useState(awal.taxMode);
+  const [items, setItems] = useState(awal.items);
   const [newItem, setNewItem] = useState({ product_id: "", quantity: 0, unit: "meter", price: 0, discount_percent: 0 });
   const [localErr, setLocalErr] = useState("");
+  const [bentrok, setBentrok] = useState(null);
+  const dasar = useRef(po);
+  const isian = { supplierId, supplierName, supplierContact, siteId, eta, notes, orderDisc, taxMode, items };
+  const terapkan = (x) => {
+    setSupplierId(x.supplierId); setSupplierName(x.supplierName); setSupplierContact(x.supplierContact); setSiteId(x.siteId); setEta(x.eta);
+    setNotes(x.notes); setOrderDisc(x.orderDisc); setTaxMode(x.taxMode); setItems(x.items);
+  };
+  useEffect(() => {
+    if (dasar.current === po) return;
+    const g = gabungRevisi(dasar.current, po, isian);
+    dasar.current = po;
+    terapkan(g.isian);
+    setBentrok({ message: usang?.message || "PO ini baru saja berubah.", digabung: true, daftar: g.bentrok, isian: g.bentrok.map(({ field, label }) => ({ field, label })),
+      terkini: Object.fromEntries(g.bentrok.map((b) => [b.field, b.nilai])) });
+  }, [po]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pilihan = { bentrok, tetapSaya: () => setBentrok(null),
+    pakaiTerbaru: () => { terapkan(pakaiTerbaru(po, isian, bentrok.daftar)); setBentrok(null); } };
   // G5-D — barang dicari di server; yang disimpan hanya barang pada baris PO ini.
   const [products, ingatBarang] = useBarangDikenal([newItem.product_id, ...items.map((it) => it.product_id)]);
   const barangBaru = products.find((p) => p.id === newItem.product_id);
@@ -148,9 +164,9 @@ export default function POAmendModal({
       }
       if (Number(it.quantity) <= 0) { setLocalErr(`Jumlah ${it.sku} harus lebih dari 0.`); return; }
     }
-    setLocalErr("");
+    setLocalErr(""); setBentrok(null);
     onSubmit({
-      reason: reason.trim(),
+      reason: reason.trim(), expected_version: Number(po.version || 1),
       items: items.map((it) => ({
         product_id: it.product_id, quantity: Number(it.quantity), unit: it.unit,
         price: angkaKirim(it.price), discount_percent: isMasked(it.discount_percent) ? undefined : clampPct(it.discount_percent),
@@ -163,7 +179,7 @@ export default function POAmendModal({
       expected_delivery_date: eta,
       sebab_mundur: perluSebab ? sebab : "",
       notes,
-      order_discount_percent: clampPct(orderDisc),
+      order_discount_percent: isMasked(po.order_discount_percent) && !orderDisc ? undefined : clampPct(orderDisc),   // tidak tampil = tidak diubah
       tax_mode: taxMode,
     });
   }
@@ -178,7 +194,7 @@ export default function POAmendModal({
   const baris = items.map((it, i) => ({ ...it, i, kunci: terima(it) > 0, p: products.find((x) => x.id === it.product_id) }));
   const diskonMati = [!est.allowItem && "barang", !est.allowOrder && "pesanan"].filter(Boolean).join(" dan ");
   return (
-    <FormModal open onClose={onClose} size="xl" testId="po-amend-modal" busy={submitting} error={localErr || error}
+    <FormModal open onClose={onClose} size="xl" testId="po-amend-modal" busy={submitting} error={localErr || error} usang={pilihan}
       title={`Revisi ${po.po_number}`} subtitle={`Menjadi revisi ke-${Number(po.version || 1)}`}
       footer={(
         <div className="kn-modal-actions">
