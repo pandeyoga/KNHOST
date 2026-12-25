@@ -87,6 +87,7 @@ export default function CreditOverridesPanel({ currentUser }) {
       load();
     } catch (e) {
       setConfirm(null); setBuka(null);
+      await load();   // G2-C — sudah diputus lewat pesanannya atau orang lain: daftar terbaru tampil bersama pesannya
       setError(apiErrorText(e, "Gagal memproses keputusan."));
     }
   }

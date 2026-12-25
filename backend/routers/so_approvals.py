@@ -58,14 +58,15 @@ def _find_entry(order: Dict[str, Any], approval_id: str) -> Optional[Dict[str, A
     return None
 
 
-async def _persist_pending(order_id: str, pa: List[Dict[str, Any]], kunci: str) -> Dict[str, Any]:
-    """Simpan pending_approvals + sinkronkan approval_required/role + stage. G2-C — daftarnya ditulis utuh, jadi hanya oleh
+async def _persist_pending(order_id: str, pa: List[Dict[str, Any]], kunci: str,
+                           ikut: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Simpan pending_approvals + sinkronkan approval_required/role + stage. `ikut` = field yang tersimpan di tulisan yang sama. G2-C — daftarnya ditulis utuh, jadi hanya oleh
     pemegang kunci pesanan ini (`kunci` = token `atomic_claim`); tanpa itu putusan orang lain bisa tertimpa isi lama."""
     from services import atomic_claim as _saga
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     order["pending_approvals"] = pa
     afields = so_approvals.approval_fields(order, require_validation=False)
-    sset = {"pending_approvals": pa, "updated_at": now_iso(), **afields}
+    sset = {"pending_approvals": pa, "updated_at": now_iso(), **afields, **(ikut or {})}
     sset.update(stage_fields(order))
     updated = await db.sales_orders.find_one_and_update(
         {"id": order_id, f"{_saga.LOCK}.token": kunci}, {"$set": sset},
@@ -351,7 +352,44 @@ async def decide_approval(order_id: str, approval_id: str, payload: SoApprovalDe
         return await _putuskan(await _load_so(order_id, ctx), approval_id, payload, actor)
 
 
-async def _putuskan(order: Dict[str, Any], approval_id: str, payload: SoApprovalDecision, actor: Dict[str, Any]) -> Dict[str, Any]:
+async def putuskan_izin_kredit(izin: Dict[str, Any], decision: str, reason: str, actor: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """G2-C — Meja Kredit: izin yang tercatat di gerbang persetujuan pesanannya diputus DI SANA (kunci, entri, dan kenaikan
+    pesanan yang sama dengan tombol di pesanan), jadi izin dan pesanannya tidak bisa berbeda putusan. Wewenangnya wewenang Meja
+    Kredit (`credit_override.approve`, Aturan Persetujuan izin kredit, kontrol dua orang), sama dengan pintu bayar sample.
+    None = tidak ada entri yang harus ikut (izin per pelanggan, atau menolak izin yang pesanannya sudah tutup)."""
+    order_id = izin.get("order_id") or ""
+    if not order_id:
+        return None
+    async with kunci_pesanan(order_id, "putusan izin kredit"):
+        order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0})) or {}
+        entry = next((p for p in order.get("pending_approvals") or [] if p.get("type") == "kredit" and p.get("ref_id") == izin["id"]), None)
+        if not entry:
+            return None
+        if decision == "reject" and (so_approvals.closed_order_message(order) or entry.get("status") not in ("pending", "approved", "rejected")):
+            return None
+        await _putuskan(order, entry["id"], SoApprovalDecision(decision=decision, notes=reason or ""), actor, meja_kredit=True)
+    return await db.credit_overrides.find_one({"id": izin["id"]}, {"_id": 0})
+
+
+async def _izin_seiring(entry: Dict[str, Any], new_status: str) -> Optional[Dict[str, Any]]:
+    """Izin kredit milik `entry`. Sudah diputus sendiri lebih dulu (data lama, atau servernya mati di antara keduanya) → pesanan
+    hanya bisa mengikuti putusan itu; yang berlawanan 409."""
+    from services import credit_override_service as _cos
+    izin = await db.credit_overrides.find_one({"id": entry.get("ref_id") or ""}, {"_id": 0})
+    if not izin or izin.get("status") == "pending":
+        return izin
+    berlaku = izin.get("status") == "approved" and not _cos.kedaluwarsa(izin)
+    if berlaku != (new_status == "approved"):
+        oleh = f" oleh {izin['decided_by']}" if izin.get("decided_by") else ""
+        raise HTTPException(status_code=409, detail=(
+            f"Izin kredit pesanan ini sudah disetujui{oleh}. Tekan Setujui supaya pesanannya ikut disetujui." if berlaku else
+            f"Izin kredit pesanan ini sudah {'lewat masa berlakunya' if izin.get('status') == 'approved' else 'ditolak' + oleh}. Tekan "
+            "Tolak supaya pesanannya ikut ditolak; sales bisa mengajukan izin lagi."))
+    return izin
+
+
+async def _putuskan(order: Dict[str, Any], approval_id: str, payload: SoApprovalDecision, actor: Dict[str, Any],
+                    meja_kredit: bool = False) -> Dict[str, Any]:
     order_id = order["id"]
     # Fase 4 · R8 — SO mati (batal/kedaluwarsa/selesai): entri basi tidak boleh diputus (dulu "Setujui" pada SO
     # kedaluwarsa menulis keputusan & harga ke pesanan yang sudah tutup).
@@ -375,9 +413,16 @@ async def _putuskan(order: Dict[str, Any], approval_id: str, payload: SoApproval
     # peringkat peran `required_role` yang tersimpan.
     from services import approval_policy_service as _aps
     kind, amount = await so_entry_kind(order, entry)
-    await _aps.assert_can_decide(kind, order.get("entity_id"), amount, actor,
-                                 action="approve" if decision == "approve" else "reject")
+    if not meja_kredit:   # izin kredit dari Meja Kredit dinilai menurut aturan izin kredit (`cos.periksa_wewenang`)
+        await _aps.assert_can_decide(kind, order.get("entity_id"), amount, actor,
+                                     action="approve" if decision == "approve" else "reject")
     new_status = "approved" if decision == "approve" else "rejected"
+    if entry.get("type") == "kredit":
+        # G2-C — aturan izin kredit (jenjang dan kontrol dua orang) berlaku di pintu mana pun izinnya diputus.
+        from services import credit_override_service as _cos
+        izin = await _izin_seiring(entry, new_status)
+        if izin and izin.get("status") == "pending":
+            await _cos.periksa_wewenang({**izin, "amount": max(amount, float(izin.get("amount") or 0))}, decision, actor)
     if entry.get("type") == "special_price":
         if new_status == "approved" and entry.get("requested_price") is not None:   # G1-I — permintaan lama < 1 sen
             from services.harga_pesanan import harga_khusus
@@ -436,6 +481,7 @@ async def _apply_decision(order_id, order, pa, entry, approval_id, new_status, p
     entry.update({"status": new_status, "decided_by": actor["name"], "decided_by_id": actor["id"],
                   "decided_at": now_iso(), "decision_notes": (payload.notes or "").strip()})
     atype = entry.get("type")
+    ikut = so_approvals.isian_bayar_sampel(order, entry) if atype == "pembayaran_sampel" and new_status == "approved" else None
 
     # Efek samping per tipe (mirror ke dokumen detail).
     if atype == "special_price":
@@ -466,21 +512,24 @@ async def _apply_decision(order_id, order, pa, entry, approval_id, new_status, p
             await odp.apply_nego(order, idx, entry, actor, old_price)
     elif atype == "kredit":
         # CR-T3 — keputusan izin kredit lewat layanan yang sama (masa berlaku, sisa, pesanan yang ditahan diperiksa ulang).
-        # Wewenang sudah dinilai di atas (Aturan Persetujuan `sales_order.kredit` + `order.approve`).
+        # Wewenang sudah dinilai di `_putuskan`.
         ref = entry.get("ref_id")
-        izin = await db.credit_overrides.find_one({"id": ref}, {"_id": 0, "status": 1, "amount": 1}) if ref else None
+        izin = await _izin_seiring(entry, new_status)
         if izin and izin.get("status") == "pending":
             from services import credit_override_service as _cos
             _kind, nilai = await so_entry_kind(order, entry)   # G6-B — nominal izin = nilai yang dinilai jenjangnya
             if new_status == "approved" and nilai > float(izin.get("amount") or 0):
                 entry["amount"] = nilai
-                await db.credit_overrides.update_one({"id": ref, "status": "pending"}, {"$set": {"amount": round(nilai, 2)}})
+            else:
+                nilai = None
             await _cos.decide(ref, "approve" if new_status == "approved" else "reject", (payload.notes or "").strip(),
-                              actor, check_policy=False, dual=False)
+                              actor, periksa=False, amount=nilai)
+        elif izin:   # diputus lebih dulu: yang tercatat di pesanan tetap pemutus sebenarnya
+            entry.update(decided_by=izin.get("decided_by") or actor["name"], decided_by_id=izin.get("decided_by_id") or actor["id"])
         if new_status == "approved":
-            await db.sales_orders.update_one({"id": order_id}, {"$set": {"credit_override_id": ref or ""}})
+            ikut = {"credit_override_id": ref or ""}
 
-    result = await _persist_pending(order_id, pa, kunci)
+    result = await _persist_pending(order_id, pa, kunci, ikut)
     berikut = next((p for p in pa if p.get("status") == "pending"), None)
     if new_status == "approved" and berikut:   # G2-D — tingkat yang belum terakhir ikut tercatat di Riwayat
         label = so_approvals.TYPE_LABELS

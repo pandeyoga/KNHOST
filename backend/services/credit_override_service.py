@@ -141,10 +141,24 @@ def kedaluwarsa(doc: Dict[str, Any]) -> bool:
     return bool(vu) and vu <= now_iso()
 
 
+async def periksa_wewenang(co: Dict[str, Any], decision: str, actor: Dict[str, Any]) -> None:
+    """Siapa yang boleh memutus izin ini: jenjang (Aturan Persetujuan jenis `credit_override`, nominal izin), lalu kontrol dua
+    orang (`kontrol.lewat_batas_kredit.*`). Berlaku di Meja Kredit dan di pesanan (G2-C); izin pintunya dinilai pemanggil."""
+    from services import approval_policy_service as aps
+    from services import dual_control as dc
+    amt = float(co.get("amount") or 0)
+    tindakan = "approve" if decision == "approve" else "reject"
+    await aps.assert_can_decide("credit_override", co.get("entity_id") or None, amt, actor, action=tindakan,
+                                check_permission=False)
+    await dc.tolak_bila_pelaku_sama("lewat_batas_kredit", co, actor, co.get("entity_id", ""), nominal=amt,
+                                    pengaju=[co.get("requested_by_id")],
+                                    tindakan=tindakan)   # G1-A (09-CC-04) — aksi sebenarnya ke jejak putus-sendiri
+
+
 async def decide(override_id: str, decision: str, reason: str, actor: Dict[str, Any], *,
-                 check_policy: bool = True, dual: bool = True) -> Dict[str, Any]:
-    """Putus izin kredit `pending`: jenjang (Aturan Persetujuan jenis `credit_override`, nominal izin) → kontrol dua
-    orang (`kontrol.lewat_batas_kredit.*`) → tulis bersyarat status `pending`. Setuju: `valid_until`, `remaining_amount`,
+                 periksa: bool = True, amount: Optional[float] = None) -> Dict[str, Any]:
+    """Putus izin kredit `pending`: wewenang (`periksa_wewenang`; pintu pesanan sudah menilainya sebelum memegang pesanan) → tulis
+    bersyarat status `pending`. `amount` = nominal yang disetujui bila nilai pesanannya sudah naik. Setuju: `valid_until`, `remaining_amount`,
     penolakan terbuka pelanggan ditandai `dilanjutkan`, pesanan yang ditahan diperiksa ulang. Sudah diputus → 409."""
     if decision not in ("approve", "reject"):
         raise HTTPException(status_code=400, detail="Keputusan harus setujui atau tolak.")
@@ -153,23 +167,15 @@ async def decide(override_id: str, decision: str, reason: str, actor: Dict[str, 
         raise HTTPException(status_code=404, detail="Izin kredit tidak ditemukan.")
     if co.get("status") != "pending":
         raise HTTPException(status_code=409, detail=PESAN_SUDAH)
-    amt = float(co.get("amount") or 0)
-    if check_policy:
-        from services import approval_policy_service as aps
-        await aps.assert_can_decide("credit_override", co.get("entity_id") or None, amt, actor,
-                                    action="approve" if decision == "approve" else "reject", check_permission=False)
-    if dual:
-        from services import dual_control as dc
-        await dc.tolak_bila_pelaku_sama("lewat_batas_kredit", co, actor, co.get("entity_id", ""), nominal=amt,
-                                        pengaju=[co.get("requested_by_id")],
-                                        # G1-A (09-CC-04) — aksi sebenarnya ke jejak putus-sendiri
-                                        tindakan="approve" if decision == "approve" else "reject")
+    if periksa:
+        await periksa_wewenang(co, decision, actor)
+    amt = round(float(co.get("amount") or 0) if amount is None else float(amount), 2)
     now = now_iso()
     new_status = "approved" if decision == "approve" else "rejected"
     sets: Dict[str, Any] = {"status": new_status, "decided_by": actor.get("name", ""), "decided_by_id": actor.get("id", ""),
                             "decision_reason": (reason or "").strip(), "decided_at": now}
     if new_status == "approved":
-        sets.update(valid_until=await masa_berlaku(co.get("entity_id", ""), now),
+        sets.update(valid_until=await masa_berlaku(co.get("entity_id", ""), now), amount=amt,
                     remaining_amount=round(amt, 2), scope=co.get("scope") or "pelanggan")
     updated = await db[COLL].find_one_and_update({"id": override_id, "status": "pending"}, {"$set": sets},
                                                  projection={"_id": 0}, return_document=True)
