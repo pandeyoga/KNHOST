@@ -105,6 +105,7 @@ PELANJUT_KUNCI: Dict[str, str] = {
     **{a: "services.return_roll_settlement_service:lanjutkan"   # G6-C, uang retur per roll (sama dengan "Lengkapi")
        for a in ("sales_return_roll_settle", "sales_return_roll_settle_complete")},
     "sales_return_settle": "services.return_service:lanjutkan_selesai",   # G6-C, retur gaya lama
+    "sales_return_replacement_order": "services.return_replacement_service:lanjutkan",   # G6-C, pesanan pengganti
     "sales_return_reverse": "services.return_service:lanjutkan_balik",   # G6-C, pembalikan uang retur
     "sales_return_roll_reverse": "services.return_service:lanjutkan_balik",
     "store_credit_return_reverse": "services.store_credit_service:lepas_terbitan",
@@ -142,6 +143,8 @@ PELANJUT_NIAT: Dict[str, tuple] = {
     "terbit_sj": ("Surat jalan", "services.terbit_sj:lanjutkan"),   # G4-A
     "batal_sj": ("Pembatalan surat jalan", "services.batal_sj:lanjutkan"),   # G4-A
     "bagi_pending": ("Pembagian barang ke pesanan yang menunggu", "services.pembagian:lanjutkan"),   # G5-B
+    "pindai_retur": ("Pindai barang retur", "services.return_journey_service:lanjutkan_pindai"),   # G6-C, stoknya menyusul
+    "tolak_retur": ("Penolakan retur", "services.return_intake_service:lanjutkan_tolak"),   # G6-C, karantinanya menyusul
     "tagih_ongkir": ("Tagihan ongkir", "services.ongkir_nota:lanjutkan_tagih"),   # G4-A
     "batal_tagih_ongkir": ("Pembatalan tagihan ongkir", "services.ongkir_nota:lanjutkan_batal"),   # G4-A
     "ongkir_retur": ("Ongkir retur", "services.ongkir_retur_niat:lanjutkan"),   # G4-B

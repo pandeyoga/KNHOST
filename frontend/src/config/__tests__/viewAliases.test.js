@@ -170,7 +170,7 @@ describe("breadcrumb dari menu (L-05)", () => {
     ["profitability", ["Akuntansi & Pajak", "Laporan", "Profitabilitas"]],
     ["interco-transactions", ["Keuangan", "Antar-PT"]],
     ["period-unlock", ["Akuntansi & Pajak", "Tutup Buku", "Buka Periode"]],
-    ["advance-report", ["Keuangan", "Piutang", "Titipan & Saldo Kredit"]],
+    ["advance-report", ["Keuangan", "Piutang", "Titipan & Saldo Pelanggan"]],
   ])("%s = sorotan sidebar", (view, crumbs) => {
     expect(breadcrumbFor(view, null, "admin")).toEqual(crumbs);
     const nid = resolveActiveNavId(view, null, "admin");

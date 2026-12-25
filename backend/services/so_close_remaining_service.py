@@ -498,6 +498,8 @@ async def _tutup_sisa(order_id: str, actor: Dict[str, Any], reason: str, request
     tokens: Dict[str, str] = {}
     try:
         tokens = await _klaim_tugas(order_id, name)
+        from services import gl_service as gl
+        await gl.seimbangkan_uang_muka(order_id)   # G6-C — titipannya dihitung dari uang muka yang benar-benar belum terpakai
         plan = await _rencana(claimed)   # dari keadaan terkunci: pengiriman di antaranya ikut terhitung
         if plan["blockers"]:
             raise _gagal(plan["blockers"])

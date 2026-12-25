@@ -1,7 +1,7 @@
 """LN-092 — cutloss & diskon retur (KLR-01/02/06/07, owner 2026-10-19).
 
 Cutloss: MD mencatat QTY CACAT dalam yard saat QC (bukan kelipatan; mesin QC = yard); produk berbasis kg
-dikonversi otomatis lewat master UoM. Customer menerima potongan baik; kompensasi = harga transaksi awal
+dikonversi otomatis lewat master UoM. Customer menerima potongan baik; kompensasi = harga pesanan yang berlaku
 (neto setelah diskon) × qty cacat. Diskon: nominal rupiah per item untuk qty cacat, boleh tanpa barang kembali
 (bukti foto/video); nilainya diputus Finance. Keduanya diselesaikan sebagai `nego` (Credit Note tanpa gerak stok).
 """
@@ -10,23 +10,9 @@ from typing import Any, Dict, List, Optional
 from core_utils import new_id, now_iso
 from db import db
 from services import pintu_status
+from services.harga_berlaku import harga_banyak, harga_pesanan
 
 QC_UNIT = "yard"
-
-
-async def _net_unit_price(order: Dict[str, Any], product_id: str) -> float:
-    """Harga transaksi awal per satuan dasar (line_total ÷ qty dasar, dikurangi diskon header)."""
-    hdr = float(order.get("order_discount_percent", 0) or 0)
-    tot, qty = 0.0, 0.0
-    for it in order.get("items", []):
-        if it.get("product_id") != product_id:
-            continue
-        q = float(it.get("base_quantity") or it.get("quantity", 0) or 0)
-        lt = it.get("line_total")
-        tot += float(lt) if lt is not None else q * float(it.get("price", it.get("unit_price", 0)) or 0)
-        qty += q
-    net = tot / qty if qty > 0 else 0.0
-    return round(net * (1 - hdr / 100.0), 4) if hdr > 0 else round(net, 4)
 
 
 async def sisipkan_perkiraan_nilai(daftar: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -34,16 +20,11 @@ async def sisipkan_perkiraan_nilai(daftar: List[Dict[str, Any]]) -> List[Dict[st
     qty retur, sama dengan jendela rinciannya. Pesanan dibaca sekali untuk seluruh halaman. Pesanan/harga tidak ditemukan →
     tidak diisi (layar menulis "—", bukan Rp 0)."""
     belum = [d for d in daftar if not d.get("credit_note_amount") and d.get("status") not in ("rejected", "cancelled")]
-    ids = list({d.get("order_id") for d in belum if d.get("order_id")})
-    if not ids:
-        return daftar
-    pesanan = {o["id"]: o async for o in db.sales_orders.find(
-        {"id": {"$in": ids}}, {"_id": 0, "id": 1, "items": 1, "order_discount_percent": 1})}
+    harga = await harga_banyak([d.get("order_id") or "" for d in belum])
     for d in belum:
-        nilai = 0.0
-        for it in d.get("items") or []:
-            harga = await _net_unit_price(pesanan.get(d.get("order_id")) or {}, it.get("product_id"))
-            nilai += round(float(it.get("quantity_returned", 0) or 0) * harga, 2)
+        per = harga.get(d.get("order_id") or "") or {}
+        nilai = sum(round(float(it.get("quantity_returned", 0) or 0) * per.get(it.get("product_id") or "", 0.0), 2)
+                    for it in d.get("items") or [])
         if nilai > 0:
             d["estimated_value"] = round(nilai, 2)
     return daftar
@@ -100,14 +81,14 @@ async def record_cutloss(ret: Dict[str, Any], product_id: str, defect_yard: floa
 
 
 async def preview(ret: Dict[str, Any]) -> Dict[str, Any]:
-    order = await db.sales_orders.find_one({"id": ret["order_id"]}, {"_id": 0}) or {}
+    harga = await harga_pesanan(await db.sales_orders.find_one({"id": ret["order_id"]}, {"_id": 0}) or {})
     rows: List[Dict[str, Any]] = []
     for c in ret.get("cutloss") or []:
-        price = await _net_unit_price(order, c["product_id"])
+        price = harga.get(c["product_id"], 0.0)
         rows.append({**c, "kind": "cutloss", "qty": c["qty_base"], "unit_price": price,
                      "amount": round(c["qty_base"] * price, 2)})
     return {"cutloss": rows, "compensation": ret.get("compensation") or {},
-            "basis": "Harga transaksi awal (neto setelah diskon/harga khusus) × qty cacat"}
+            "basis": "Harga transaksi (neto sesudah diskon, harga khusus, dan koreksi harga) × qty cacat"}
 
 
 async def decide(ret: Dict[str, Any], lines: List[Dict[str, Any]], note: str, actor: Dict[str, Any]) -> Dict[str, Any]:

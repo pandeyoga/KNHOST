@@ -2116,44 +2116,67 @@ async def order_advance_unrecognized(order: Dict[str, Any]) -> float:
     return round(max(0.0, adv - await order_advance_reclassed(order.get("id", ""))), 2)
 
 
-async def post_advance_reclass(order: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """Dr 2-1400 Uang Muka Pelanggan / Cr 1-1200 Piutang sebesar uang muka yang SUDAH
-    berpendapatan (pro-rata mengikuti surat jalan) dan belum direklas. Berulang aman:
-    memposting selisihnya saja. source_id: order_id (pertama), lalu `{order_id}:rc{n}`.
+async def post_advance_reclass(order: Dict[str, Any], *, tanggal: str = "") -> Optional[Dict[str, Any]]:
+    """SATU aturan pembagian uang muka ↔ piutang satu pesanan, dua arah (G6-C). Uang muka yang menutup piutang selalu
+    = min(uang muka, piutang yang sudah lahir − pelunasan langsung). Kurang dari itu → Dr 2-1400 Uang Muka Pelanggan /
+    Cr 1-1200 Piutang; lebih dari itu → sebaliknya. Dipanggil sesudah tiap perubahan (kirim, uang masuk, retur, saldo
+    dipakai, tutup sisa, dan pembatalannya); hanya selisihnya yang diposting, jadi aman diulang. source_id arah pertama:
+    order_id, lalu `{order_id}:rc{n}`; arah baliknya `{order_id}:um{n}`. `tanggal` kosong = tanggal kirim terakhir.
     G1-I — urutannya dihitung SEBELUM saldo dibaca dan jurnalnya ditulis `sekali`: dua pencatat bersamaan memakai urutan
     yang sama, yang kedua ditolak lalu menghitung ulang sisanya."""
     sid = order.get("id")
-    adv = order_advance_total(order)
-    if not sid or not _mungkin_uang_muka(order):
+    if not sid:
         return None
-    for ke in range(3):
+    hasil: Optional[Dict[str, Any]] = None
+    for ke in range(4):   # dihitung lagi sesudah menulis: pencatat lain bisa mengubah pesanannya di sela ini
+        order = await db.sales_orders.find_one({"id": sid}, {"_id": 0}) or order
+        if not _mungkin_uang_muka(order):
+            return hasil
         try:
-            return await _reklas_uang_muka(order, sid, adv)
+            je = await _reklas_uang_muka(order, sid, tanggal)
         except JurnalSudahTercatat:
-            if ke == 2:
+            if ke == 3:
                 raise
-    return None
+            continue
+        if je is None:
+            return hasil
+        hasil = je
+    return hasil
 
 
-async def _reklas_uang_muka(order: Dict[str, Any], sid: str, adv: float) -> Optional[Dict[str, Any]]:
-    n = await db.journal_entries.count_documents(
-        {"source_type": "advance_reclass", "$or": [{"ref.order_id": sid}, {"source_id": sid}]})
+async def seimbangkan_uang_muka(order_id: str) -> Optional[Dict[str, Any]]:
+    """`post_advance_reclass` untuk perubahan yang terjadi HARI INI (retur, pembatalan, tutup sisa): jurnalnya bertanggal hari
+    ini, bukan tanggal kirim yang bulannya mungkin sudah ditutup."""
+    return await post_advance_reclass({"id": order_id}, tanggal=now_iso()) if order_id else None
+
+
+async def _reklas_uang_muka(order: Dict[str, Any], sid: str, tanggal: str) -> Optional[Dict[str, Any]]:
+    urut = {st: await db.journal_entries.count_documents(
+        {"source_type": st, "$or": [{"ref.order_id": sid}, {"source_id": sid}]})
+        for st in ("advance_reclass", "advance_reclass_reversal")}
     ar = (await order_revenue_recognized(sid))["ar"]
     # Piutang yang sudah dilunasi LANGSUNG (bukan lewat uang muka) tak boleh direklas lagi.
-    target = round(min(adv, ar - order_direct_ar_paid(order)), 2)   # < 0 = sebagian pelunasan langsungnya sudah lebih
-    done = await order_advance_reclassed(sid)
-    delta = round(target - done, 2)
-    if delta <= EPS:
+    target = round(min(order_advance_total(order), ar - order_direct_ar_paid(order)), 2)   # < 0 = pelunasan langsungnya sudah lebih
+    if target < 0 and not await db.journal_entries.find_one(
+            {"source_type": {"$in": ["sales_order", "shipment_revenue"]}, "$or": [{"ref.order_id": sid}, {"source_id": sid}],
+             "status": {"$ne": "void"}}, {"_id": 0, "id": 1}):
+        target = 0.0   # data awal: penjualannya tidak pernah dijurnal di sini, jadi uangnya juga bukan kelebihan
+    delta = round(target - await order_advance_reclassed(sid), 2)
+    if abs(delta) <= EPS:
         return None
-    src = sid if n == 0 else f"{sid}:rc{n + 1}"
     num = order.get("number", sid)
-    lines = _balanced_pair(ACC_UANG_MUKA_PELANGGAN, ACC_PIUTANG, delta,
-                           f"Reklas uang muka → piutang {num}")
+    if delta > 0:
+        st, src = "advance_reclass", sid if urut["advance_reclass"] == 0 else f"{sid}:rc{urut['advance_reclass'] + 1}"
+        lines = _balanced_pair(ACC_UANG_MUKA_PELANGGAN, ACC_PIUTANG, delta, f"Reklas uang muka → piutang {num}")
+        ket, tgl = f"Uang muka {num} diakui sebagai pelunasan piutang", tanggal or await _revenue_date(order)
+    else:
+        st, src = "advance_reclass_reversal", f"{sid}:um{urut['advance_reclass_reversal'] + 1}"
+        lines = _balanced_pair(ACC_PIUTANG, ACC_UANG_MUKA_PELANGGAN, -delta, f"Balik reklas uang muka {num}")
+        ket, tgl = f"Uang {num} yang melebihi piutangnya kembali menjadi uang muka", tanggal or now_iso()
     return await _insert_entry(
-        lines=lines, description=f"Uang muka {num} diakui sebagai pelunasan piutang",
-        date=await _revenue_date(order), source_type="advance_reclass", source_id=src,
+        lines=lines, description=ket, date=tgl, source_type=st, source_id=src,
         entity_id=order.get("entity_id", ""), created_by="system", source_label=num,
-        ref={"order_id": sid}, sekali=f"advance_reclass:{src}")
+        ref={"order_id": sid}, sekali=f"{st}:{src}")
 
 
 async def post_advance_reclass_reversal(order: Dict[str, Any], receipt_id: str, amount: float,
@@ -4358,7 +4381,7 @@ def sales_return_lines(*, return_net: float, return_ppn: float, return_cogs: flo
                 raise ValueError("Akun kas refund tunai belum ditentukan.")
             credit_acc, credit_desc = cash_account_code, "Refund tunai"
         elif stype == "store_credit":
-            credit_acc, credit_desc = ACC_STORE_CREDIT, "Saldo kredit pelanggan (store credit)"
+            credit_acc, credit_desc = ACC_STORE_CREDIT, "Saldo pelanggan"
         else:
             credit_acc, credit_desc = ACC_PIUTANG, "Pengurang piutang"
         ar_part = round(min(max(float(ar_part or 0), 0.0), gross), 2) if credit_acc != ACC_PIUTANG else 0.0
@@ -4639,18 +4662,18 @@ async def post_store_credit_redemption(*, redemption_id: str, entity_id: str, am
     advance = round(min(max(float(advance or 0), 0.0), amount), 2)
     to_ar = round(amount - advance, 2)
     lines = [{"account_code": ACC_STORE_CREDIT, "debit": amount, "credit": 0.0,
-              "description": f"Pemakaian store credit {lbl}"}]
+              "description": f"Pemakaian saldo pelanggan {lbl}"}]
     if to_ar > 0:
         lines.append({"account_code": ACC_PIUTANG, "debit": 0.0, "credit": to_ar,
-                      "description": f"Pelunasan piutang via store credit {lbl}"})
+                      "description": f"Pelunasan piutang via saldo pelanggan {lbl}"})
     if advance > 0:
         lines.append({"account_code": ACC_UANG_MUKA_PELANGGAN, "debit": 0.0, "credit": advance,
-                      "description": f"Uang muka pesanan belum dikirim via store credit {lbl}"})
+                      "description": f"Uang muka pesanan belum dikirim via saldo pelanggan {lbl}"})
     # G6-D T3 — jurnal ini terbit SEBELUM dokumen penebusannya disimpan: pelanggan dari pemanggil. Putaran 1 (tinjauan
     # T3 U3) — di BARIS (`party_src="pemanggil"`), bukan hanya `ref.customer_id` (yang dibaca pemeta dokumen).
     lines = _baris_pelanggan(lines, customer_id)
     return await _insert_entry(
-        lines=lines, description=f"Redeem store credit {lbl}",
+        lines=lines, description=f"Pemakaian saldo pelanggan {lbl}",
         date=date or now_iso(), source_type="store_credit_redeem",
         source_id=redemption_id, entity_id=entity_id or "", created_by="system", source_label=lbl,
         ref={"customer_id": customer_id} if customer_id else None)
@@ -4662,15 +4685,15 @@ def baris_penyesuaian_saldo_kredit(amt: float, lbl: str) -> List[Dict[str, Any]]
     if amt > 0:
         return [
             {"account_code": ACC_WRITEOFF, "debit": amt, "credit": 0.0,
-             "description": f"Penambahan store credit {lbl}"},
+             "description": f"Penambahan saldo pelanggan {lbl}"},
             {"account_code": ACC_STORE_CREDIT, "debit": 0.0, "credit": amt,
-             "description": f"Store credit bertambah {lbl}"},
+             "description": f"Saldo pelanggan bertambah {lbl}"},
         ]
     return [
         {"account_code": ACC_STORE_CREDIT, "debit": -amt, "credit": 0.0,
-         "description": f"Store credit hangus/berkurang {lbl}"},
+         "description": f"Saldo pelanggan hangus/berkurang {lbl}"},
         {"account_code": ACC_PENDAPATAN_LAIN, "debit": 0.0, "credit": -amt,
-         "description": f"Pendapatan store credit hangus {lbl}"},
+         "description": f"Pendapatan saldo pelanggan hangus {lbl}"},
     ]
 
 
@@ -4690,7 +4713,7 @@ async def post_store_credit_adjust(*, adjust_id: str, entity_id: str, amount_sig
     # pemanggil, di baris (putaran 1) + `ref.customer_id`.
     lines = _baris_pelanggan(lines, customer_id)
     return await _insert_entry(
-        lines=lines, description=f"Penyesuaian store credit {lbl}",
+        lines=lines, description=f"Penyesuaian saldo pelanggan {lbl}",
         date=date or now_iso(), source_type="store_credit_adjust",
         source_id=adjust_id, entity_id=entity_id or "", created_by="system", source_label=lbl,
         ref={"customer_id": customer_id} if customer_id else None)
