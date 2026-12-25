@@ -323,6 +323,8 @@ GB8B_KUNCI = 1
 GB3C_KUNCI = 2
 #: G2-C — panjang sandi paling sedikit (`keamanan.panjang_sandi_min`).
 GB2C_KUNCI = 1
+#: G4-B — dua lama kirim barang retur (`returns.perkiraan_hari_ekspedisi`, `returns.perkiraan_hari_antar_gudang`).
+GB4B_KUNCI = 2
 #: G2-D — `allocation.allow_intercompany` dan `allocation.allow_partial` tidak pernah dibaca mesin: ditandai tidak dipakai.
 GB2D_TIDAK_DIPAKAI = 2
 
@@ -420,7 +422,7 @@ async def test_U04_lihat_saja_tidak_bisa_ubah(klien, akun, sesi, peran_tanpa_acu
         + GRGBSK_FIX_KUNCI \
         + RQC_KUNCI \
         + ADP_KUNCI + ADP_KUNCI_KONTROL + G8A_KUNCI + KUNJUNGAN_KUNCI + GB1I_KUNCI \
-        + GB1D_KUNCI + LAMA_TAHAP_KUNCI + GB6B_KUNCI + G9A_KUNCI + GB8B_KUNCI + GB4A_KUNCI + GB3C_KUNCI + GB2C_KUNCI
+        + GB1D_KUNCI + LAMA_TAHAP_KUNCI + GB6B_KUNCI + G9A_KUNCI + GB8B_KUNCI + GB4A_KUNCI + GB3C_KUNCI + GB2C_KUNCI + GB4B_KUNCI
 
 
 async def test_U05_manajer_kosong_tidak_lagi_lewat_nama_peran(klien, akun, sesi, peran_manajer_kosong):
