@@ -273,6 +273,8 @@ async def perpanjang_sesudah_putusan(order_id: str, actor: Optional[Dict[str, An
     await audit(pelaku.get("name", ""), "pay_hold_extended" if jenis == BATAS_BAYAR else "reservation_extended",
                 "sales_order", order_id, {"dari": lama, "sampai": sampai, "laporan": laporan, "putusan": putusan,
                                           "order_number": so.get("number", "")})
+    from services.doc_events import catat_kejadian
+    await catat_kejadian("sales_order", so, "tenggat", aktor=pelaku, tenggat=sampai, catatan=catatan)
     return {"jenis": jenis, "dari": str(lama), "sampai": sampai}
 
 
