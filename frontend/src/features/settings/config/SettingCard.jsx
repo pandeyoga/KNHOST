@@ -133,7 +133,7 @@ export default function SettingCard({
     // Tinjauan akhir G3 (B-I1) — "Berlakukan juga sejak …" dari dialog: tanggal titik ubah yang ikut ditimpa.
     const juga = (opsi.juga_sejak || []).length ? { juga_sejak: opsi.juga_sejak } : {};
     const ok = await onSave({
-      key: item.key, value: draft, ...saveScope, reason, effective_from: effectiveFrom,
+      key: item.key, value: draft, ...saveScope, reason, effective_from: effectiveFrom, dilihat: baseValue,
     }, { bertanggal: !!item.bertanggal, ...juga });
     setBusy(false);
     if (ok) { setDraft(undefined); setReason(""); setEffFrom(""); setShowSched(false); setTanyaTanggal(false); }

@@ -99,7 +99,7 @@ test("kunci bertanggal (risiko sedang): Simpan membuka dialog Berlaku sejak (baw
     expect(q(`cfg-berlaku-${item.key}-change`).textContent).toContain("untuk PT KSC");
     await submitForm(`cfg-berlaku-${item.key}-save`);
     expect(onSave).toHaveBeenCalledWith({ key: item.key, value: true, scope_type: "entity", scope_id: "ent_ksc",
-      reason: "", effective_from: todayWib() }, { bertanggal: true });
+      reason: "", effective_from: todayWib(), dilihat: false }, { bertanggal: true });
   });
 
 test("tombol cepat Awal bulan ini → tanggal mundur ke tanggal 1 bulan berjalan", async () => {
@@ -139,7 +139,7 @@ test("kunci tidak bertanggal berisiko rendah: langsung tersimpan tanpa dialog", 
   await click(q(`cfg-save-${item.key}`));
   expect(q(`cfg-berlaku-${item.key}`)).toBeNull();
   expect(onSave).toHaveBeenCalledWith({ key: "sales.uji", value: true, scope_type: "entity", scope_id: "ent_ksc",
-    reason: "", effective_from: "" }, { bertanggal: false });
+    reason: "", effective_from: "", dilihat: false }, { bertanggal: false });
 });
 
 test("kartu aturan khusus (lapisan per pelanggan/barang/lokasi): kunci bertanggal juga lewat dialog", async () => {
@@ -155,7 +155,7 @@ test("kartu aturan khusus (lapisan per pelanggan/barang/lokasi): kunci bertangga
   expect(q(`scoped-${item.key}-berlaku-note`).textContent).toBe(KALIMAT_TANGGAL);
   await submitForm(`scoped-${item.key}-berlaku-save`);
   expect(mockPut).toHaveBeenCalledWith("/api/config/values", { items: [{ key: item.key, value: true,
-    scope_type: "customer", scope_id: "cus_a", reason: "", effective_from: todayWib() }] });
+    scope_type: "customer", scope_id: "cus_a", reason: "", dilihat: null, effective_from: todayWib() }] });
 });
 
 // ── Tinjauan akhir G3 (B-I1, B-M1) — tulisan mundur ke tanggal sebelum nilai lain yang sudah berlaku ───────────────
@@ -181,7 +181,7 @@ test("B-I1 — nilai lain sudah berlaku sesudah tanggal: peringatan rentang + Si
   expect(q(`cfg-berlaku-${item.key}-save`).disabled).toBe(false);
   await submitForm(`cfg-berlaku-${item.key}-save`);
   expect(onSave).toHaveBeenCalledWith({ key: item.key, value: true, scope_type: "entity", scope_id: "ent_ksc",
-    reason: "", effective_from: todayWib() }, { bertanggal: true });
+    reason: "", effective_from: todayWib(), dilihat: false }, { bertanggal: true });
 });
 
 test("B-I1 — pilihan Berlakukan juga sejak T mengirim tanggal titik itu; jadwal masa depan hanya disebut", async () => {
@@ -231,7 +231,7 @@ test("B-I1 — aturan khusus: Berlakukan juga sejak T = dua baris dalam satu sim
   await click(q(`scoped-${item.key}-save`));
   await click(q(`scoped-${item.key}-berlaku-juga-input`));
   await submitForm(`scoped-${item.key}-berlaku-save`);
-  const isi = { key: item.key, value: true, scope_type: "customer", scope_id: "cus_a", reason: "" };
+  const isi = { key: item.key, value: true, scope_type: "customer", scope_id: "cus_a", reason: "", dilihat: null };
   expect(mockPut).toHaveBeenCalledWith("/api/config/values", { items: [{ ...isi, effective_from: todayWib() },
     { ...isi, effective_from: "2026-11-20" }] });
 });

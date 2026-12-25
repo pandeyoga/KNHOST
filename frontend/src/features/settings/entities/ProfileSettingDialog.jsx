@@ -31,7 +31,7 @@ export default function ProfileSettingDialog({ entityId, entityName, item, onClo
     setBusy(true);
     setError("");
     try {
-      await saveProfileSetting(entityId, item.key, isMonth ? Number(value) : value, reason.trim());
+      await saveProfileSetting(entityId, item.key, isMonth ? Number(value) : value, reason.trim(), item.overridden_by ? item.stored_value : item.value);
       onSaved?.();
     } catch (e) {
       setError(errText(e, "Gagal menyimpan pengaturan."));

@@ -110,7 +110,7 @@ test("U14 (komponen): Atur khusus 10 hari → Simpan → Khusus pelanggan ini �
   await click(q("scoped-ar.grace_days-save"));
   expect(mockPut).toHaveBeenCalledTimes(1);
   expect(mockPut.mock.calls[0]).toEqual(["/api/config/values", { items: [
-    { key: "ar.grace_days", value: 10, scope_type: "customer", scope_id: "cus_a", reason: "" }] }]);
+    { key: "ar.grace_days", value: 10, scope_type: "customer", scope_id: "cus_a", reason: "", dilihat: null }] }]);
   expect(q("scoped-ar.grace_days-status").textContent).toBe("Khusus pelanggan ini: 10 hari (aturan PT: 0 hari)");
   expect(q("scoped-rules-customer-ok").textContent).toContain("Aturan khusus tersimpan.");
 
@@ -120,7 +120,7 @@ test("U14 (komponen): Atur khusus 10 hari → Simpan → Khusus pelanggan ini �
     .toBe("Toko Abadi akan kembali mengikuti aturan PT.");
   await click(q("scoped-ar.grace_days-clear-confirm-confirm"));
   expect(mockPost).toHaveBeenCalledWith("/api/config/values/clear",
-    { key: "ar.grace_days", scope_type: "customer", scope_id: "cus_a", reason: "Kembali ikut aturan PT" });
+    { key: "ar.grace_days", scope_type: "customer", scope_id: "cus_a", reason: "Kembali ikut aturan PT", dilihat: 10 });
   expect(q("scoped-ar.grace_days-status").textContent).toBe("Mengikuti aturan PT: 0 hari");
   expect(document.body.textContent).not.toContain("cus_a");
   expect(document.body.textContent).not.toContain("ar.grace_days");
@@ -146,7 +146,7 @@ test("kunci berisiko tinggi: Simpan mati sampai alasan diisi; alasan ikut terkir
   expect(q("scoped-payment.variance_tolerance_rupiah-save").disabled).toBe(false);
   await click(q("scoped-payment.variance_tolerance_rupiah-save"));
   expect(mockPut.mock.calls[0][1].items[0]).toEqual({ key: "payment.variance_tolerance_rupiah", value: 20000,
-    scope_type: "customer", scope_id: "cus_a", reason: "Biaya transfer bank pelanggan ini" });
+    scope_type: "customer", scope_id: "cus_a", reason: "Biaya transfer bank pelanggan ini", dilihat: null });
 });
 
 test("tanpa izin ubah: kartu hanya-baca, tombol tidak tampil", async () => {

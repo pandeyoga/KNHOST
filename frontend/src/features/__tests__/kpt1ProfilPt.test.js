@@ -300,7 +300,7 @@ test("Detail PT: Ubah tahun buku = editor baku lapisan PT (alasan wajib); Grup &
   await type(q("entity-profile-reason"), "Ikut tahun buku induk");
   await click(q("entity-profile-dialog-submit"));
   expect(mockPut).toHaveBeenCalledWith("/api/config/values", { items: [{ key: "finance.fiscal_year_end_month", value: 6,
-    scope_type: "entity", scope_id: "ent_kanda", reason: "Ikut tahun buku induk" }] });
+    scope_type: "entity", scope_id: "ent_kanda", reason: "Ikut tahun buku induk", dilihat: 3 }] });
 
   await click(q("entity-detail-is_group-input"));
   expect(q("entity-detail-ownership_pct-input").disabled).toBe(true);

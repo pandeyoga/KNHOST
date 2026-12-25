@@ -77,7 +77,7 @@ export function ScopedRuleCard({ item, scopeType, scopeId, scopeLabel, induk, on
     setBusy(true);
     setError(null);
     try {
-      const isi = { key: item.key, value: nilai, scope_type: scopeType, scope_id: scopeId, reason: reason.trim(),
+      const isi = { key: item.key, value: nilai, scope_type: scopeType, scope_id: scopeId, reason: reason.trim(), dilihat: item.layer_value ?? null,   // P1-C
         ...(berlakuSejak ? { effective_from: berlakuSejak } : {}) };
       // Tinjauan akhir G3 (B-I1) — "Berlakukan juga sejak …" dari dialog: satu baris lagi bernilai sama per titik ubah.
       await configApi.save([isi, ...(opsi.juga_sejak || []).map((t) => ({ ...isi, effective_from: t }))]);
@@ -101,7 +101,7 @@ export function ScopedRuleCard({ item, scopeType, scopeId, scopeLabel, induk, on
     setBusy(true);
     setError(null);
     try {
-      await configApi.clear({ key: item.key, scope_type: scopeType, scope_id: scopeId, reason: "Kembali ikut aturan PT" });
+      await configApi.clear({ key: item.key, scope_type: scopeType, scope_id: scopeId, reason: "Kembali ikut aturan PT", dilihat: item.layer_value ?? null });
       tutup();
       await onDone("Kembali mengikuti aturan PT.");
     } catch (e) {

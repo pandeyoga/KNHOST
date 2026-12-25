@@ -82,7 +82,7 @@ export default function SchemeSourcePicker({ entityId, pt, mode, onSaved, onLabe
     setBusy(true); setErr(""); setMsg("");
     try {
       await axios.put(`${API}/config/values`, { items: [{ key: KUNCI_MODE, value: baru, scope_type: "entity",
-        scope_id: entityId, reason, effective_from: nanti }] });
+        scope_id: entityId, reason, effective_from: nanti, ...(mode ? { dilihat: mode } : {}) }] });
       if (nanti) {
         setJadwal({ label: label(baru), tanggal: nanti });
         setPilihan(pilihanSumber(mode));            // yang berlaku sekarang belum berubah

@@ -21,6 +21,9 @@ class ConfigValueIn(BaseModel):
     scope_id: str = ""
     reason: str = ""
     effective_from: str = ""          # kosong = berlaku sekarang
+    #: P1-C — nilai yang terbaca di layar saat diubah: sudah lain → 409. Grup/PT: nilai tersimpan yang berlaku di sana. Pelanggan,
+    #: pemasok, barang, lokasi: nilai khususnya sendiri (null = masih mengikuti PT). Tidak dikirim (layar lama) → tidak diperiksa.
+    dilihat: Any = None
     ctx: Optional[ConfigContext] = None
 
 
