@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from db import db
-from services import pintu_status
+from services import atomic_claim, pintu_status
 from core_utils import new_id, now_iso
 from pagination import search_pattern
 from services import storage_service as storage
@@ -167,7 +167,10 @@ def _assets(raw: Any) -> List[Dict[str, Any]]:
     return out[:12]
 
 
-async def update_post(pid: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+async def update_post(pid: str, payload: Dict[str, Any], actor: Dict[str, Any], *, dibaca: Optional[Dict[str, Any]] = None,
+                      riwayat: str = "") -> Dict[str, Any]:
+    """Simpan isi post dari keadaan yang dibaca (`dibaca`, bawaan: dibaca di sini): statusnya masih sama, dan bila jadwalnya ikut
+    diubah jadwal lamanya juga masih sama. Yang kalah 409. `riwayat` = catatan yang masuk riwayat pada tulisan yang sama."""
     cur = await db.mkt_posts.find_one({"id": pid}, {"_id": 0})
     if not cur:
         raise MarketingError("Post tidak ditemukan.")
@@ -194,7 +197,14 @@ async def update_post(pid: str, payload: Dict[str, Any], actor: Dict[str, Any]) 
     if "publish_at" in sets and sets["publish_at"] != cur.get("publish_at"):
         sets["reminder_sent_at"] = ""
     sets["updated_at"] = now_iso()
-    await db.mkt_posts.update_one({"id": pid}, {"$set": sets})
+    acuan = dibaca or cur
+    seperti = {k: acuan.get(k) for k in ("status", *(("publish_at",) if "publish_at" in sets else ()))}
+    ubah: Dict[str, Any] = {"$set": sets}
+    if riwayat:
+        ubah["$push"] = {"history": {"status": cur["status"], "from": cur["status"], "at": sets["updated_at"],
+                                     "by": actor.get("name", ""), "note": riwayat}}
+    if not (await db.mkt_posts.update_one({"id": pid, **seperti}, ubah)).matched_count:
+        await atomic_claim.tolak_kalah("mkt_posts", pid)
     return await db.mkt_posts.find_one({"id": pid}, {"_id": 0})
 
 

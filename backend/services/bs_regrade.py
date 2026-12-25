@@ -38,7 +38,7 @@ from fastapi import HTTPException
 
 from core_utils import now_iso
 from db import db
-from services import bs_karung, bs_nilai
+from services import bs_karung, bs_nilai, hak_roll
 from services.book_date import tanggal_buku
 
 logger = logging.getLogger(__name__)
@@ -143,6 +143,7 @@ async def _periksa_kunci_karung(kunci: str, eid: str, ids: List[str], rolls: Dic
         raise _galat(409, "KUNCI_BENTROK")
 
 
+@hak_roll.fakta_sekali()   # G5-B — banyak roll, janjinya dihitung ulang sekali
 async def turunkan_ke_bs(*, roll_ids: List[str], hasil: str, alasan: str, actor: Dict[str, Any], kunci: str,
                          karung: Optional[List[Dict[str, Any]]] = None, warehouse_id: str = "",
                          hari_ini: Optional[str] = None) -> Dict[str, Any]:
@@ -195,6 +196,7 @@ async def turunkan_ke_bs(*, roll_ids: List[str], hasil: str, alasan: str, actor:
                                       hari_ini=tanggal)
     for rid in sisa:
         await _konsumsi(rolls[rid], kunci, alasan, (actor or {}).get("name") or "Sistem")
+    await hak_roll.sesudah_fakta([rolls[r] for r in sisa if rolls[r].get("status") == "available"])
     # GRG-BSK-FIX (review akhir, M1) — roll yang jadi karung tidak boleh meninggalkan tag RFID aktif (label ikut ke
     # karung → gerbang OUT membaca "roll habis bertag hidup" = merah). Pola penghapusan BS (`retire_roll_tag`); untuk SEMUA
     # roll permintaan ini (juga yang dikonsumsi kiriman sebelumnya yang mati sebelum langkah ini) — idempoten.

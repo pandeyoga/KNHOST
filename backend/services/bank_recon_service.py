@@ -345,6 +345,7 @@ async def upsert_format(payload: Dict[str, Any], entity_id: str, actor: str,
                        builtin=bool(cur.get("builtin")))
         doc["created_at"] = cur.get("created_at") or doc["created_at"]
         doc["created_by"] = cur.get("created_by") or actor
+        # putus-ok: templat pembacaan berkas bank, tidak memuat putusan apa pun; simpanan terakhir yang berlaku
         await db.bank_statement_formats.replace_one({"id": fid}, doc)
         return safe_doc(doc)
     doc = _fmt_doc(payload, entity_id, actor)
@@ -1601,7 +1602,7 @@ async def _reverse_charge(line: Dict[str, Any], actor: str) -> None:
     if not ch.get("cash_txn_id"):
         return
     from services import gl_service as gl
-    await db.cash_transactions.update_one({"id": ch["cash_txn_id"]}, {"$set": {
+    await db.cash_transactions.update_one({"id": ch["cash_txn_id"], "status": {"$ne": "void"}}, {"$set": {
         "status": "void", "void_reason": "pembukuan biaya/bunga bank dilepas",
         "updated_at": now_iso()}})
     # PK-20 — pembalik lewat pintu tahan-gagal: hasilnya ditulis ke `void_gl_status` kas (gagal tetap dilempar).

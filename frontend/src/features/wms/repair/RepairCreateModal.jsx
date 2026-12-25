@@ -5,6 +5,7 @@ import { Plus, Search, Trash2, Wrench } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import FormModal from "../../../components/FormModal";
 import KNSelect from "../../../components/KNSelect";
+import TandaJanjiRoll from "../../../components/TandaJanjiRoll";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
 
 export const KIND_OPTIONS = [
@@ -93,6 +94,7 @@ export default function RepairCreateModal({ onClose, onCreated, preset = {} }) {
               <input type="checkbox" checked={picked.some((x) => x.id === r.id)} onChange={() => toggle(r)} data-testid={`repair-roll-${r.id}`} />
               <span className="font-mono font-semibold">{r.roll_no}</span>
               <span className="min-w-0 flex-1 truncate">{r.sku} · {r.product_name}</span>
+              <TandaJanjiRoll nomor={r.dijanjikan_ke} testId={`repair-roll-${r.id}-janji`} />
               <span className="tabular-nums">{formatQty(r.length_remaining)} {r.unit}</span>
               <span className="rounded bg-[#F1F2F4] px-1.5 text-[10px]">{ROLL_STATUS[r.status] || r.status} · {r.grade || "-"}</span>
             </label>))}

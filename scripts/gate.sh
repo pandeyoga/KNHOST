@@ -358,6 +358,11 @@ STATIK=(
   # wajib menerima konteks pesanan (aturan lot toko); memanggil mesin roll langsung dari router/layanan lain = MERAH.
   "guard:alokasi_pesanan SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_alokasi_pesanan.py --self-test"
   "guard:alokasi_pesanan (INV-LOT-01, pencadangan roll pesanan satu pintu)|python scripts/guardrails/verify_alokasi_pesanan.py"
+  # G5-B putaran 5 — INV-JANJI-01. Barang yang sudah tiba untuk pesanan yang menunggu tetap `available`; setiap fungsi yang
+  # mengubah roll bebas menjadi terpakai/tertahan/keluar bertanya ke `services/hak_roll.py`, memindahkan janjinya sesudah
+  # keadaan barangnya berubah, atau terdaftar beralasan di `baselines/hak_roll.json` (alasan basi = MERAH).
+  "guard:hak_roll SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_hak_roll.py --self-test"
+  "guard:hak_roll (INV-JANJI-01, roll bebas menghormati janji ke pesanan)|python scripts/guardrails/verify_hak_roll.py"
   # FASE P5 — baseline UX (loading/empty/chart) akhirnya jadi GATE. Sebelum ini
   # `ux_audit.py` hanya dijalankan manual, tak punya `--self-test`, dan angkanya tak
   # pernah dibuktikan: dari 22 "ERROR" yang dilaporkannya, 17 ternyata TUDUHAN PALSU

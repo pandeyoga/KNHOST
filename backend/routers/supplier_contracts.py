@@ -181,7 +181,7 @@ async def set_contract_status(contract_id: str, payload: ContractStatusIn,
     await _pagari(contract_id, request)
     try:
         doc = await cs.set_status(contract_id, payload.status, reason=payload.reason,
-                                  actor=actor.get("name", ""))
+                                  actor=actor.get("name", ""), dari=payload.dari)
     except cs.ContractError as exc:
         raise _err(exc) from exc
     await audit(actor.get("name", ""), "supplier_contract_status", "supplier_contract",

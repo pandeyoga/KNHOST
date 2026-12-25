@@ -7,6 +7,7 @@
 import { useEffect, useState } from "react";
 import { Truck } from "lucide-react";
 import FormModal from "../../components/FormModal";
+import JanjiTerdampak from "../../components/JanjiTerdampak";
 import KNDatePicker from "../../components/KNDatePicker";
 import KNSelect from "../../components/KNSelect";
 import { apiErrorText } from "../../utils/apiError";
@@ -52,6 +53,7 @@ export default function ShipToSupplierModal({ ret, onClose, onSend }) {
       onSubmit={kirim} submitLabel="Catat kiriman" submitTestId="ship-supplier-submit"
       submitDisabled={kurang} busy={busy} error={error}>
       <div className={`grid gap-3 ${HP}`}>
+        <JanjiTerdampak alamat={`/purchase-returns/${ret.id}/janji-terdampak`} testId="ship-supplier-janji" />
         <div>
           <span className="form-label">Cara kirim</span>
           <KNSelect data-testid="ship-supplier-method" className="field w-full" aria-label="Cara kirim"

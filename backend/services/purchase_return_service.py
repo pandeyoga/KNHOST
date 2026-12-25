@@ -14,7 +14,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 from fastapi import HTTPException
 from db import db
-from services import pintu_status
+from services import hak_roll, pintu_status
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
 from core_utils import now_iso, new_id, DEFAULT_ENTITY_ID, safe_doc, to_cents, from_cents
 from services.book_date import tanggal_buku
@@ -389,6 +389,8 @@ async def _finalize_supplier_return_financials(ret: Dict[str, Any], actor: str, 
             segments.add((e["product_id"], e["warehouse_id"], entity_id))
         for (pid, wid, eid) in segments:
             await rebuild_balance(pid, wid, eid)
+        await hak_roll.sesudah_fakta({"product_id": e["product_id"], "owner_entity_id": entity_id} for e in effects
+                                     if e["prev_status"] == "available")
         # PK-27 (IV-06) — nilai buku roll yang keluar (potret, ditulis sekali bersama `stock_adjusted`, `02` D3);
         # panggilan ulang (stok sudah disesuaikan) memakai nilai tersimpan.
         book = {"book_value": from_cents(sum(e["value_sen"] for e in effects)),
@@ -597,6 +599,7 @@ async def ship_to_supplier(return_id: str, actor: str, notes: str = "",
     for (pid, wid, eid) in segments:
         if pid and wid and eid:
             await rebuild_balance(pid, wid, eid)
+    await hak_roll.sesudah_fakta({"product_id": pid, "owner_entity_id": eid} for pid, _, eid in segments)
 
     claim_check = await _claim_window_check(ret, ret.get("submitted_at") or ret.get("created_at") or now)
     await db.purchase_returns.update_one({"id": return_id}, _saga.finish_set({
@@ -739,6 +742,7 @@ async def supplier_rejected_goods_back(return_id: str, actor: str, regrade: List
         "supplier_rejected_rolls": rows, "partial_goods_back_at": now, "partial_goods_back_by": actor,
         "partial_goods_back_notes": notes,
         "goods_back_regraded": int(ret.get("goods_back_regraded") or 0) + regraded, "updated_at": now}))
+    await hak_roll.sesudah_fakta({"product_id": pid, "owner_entity_id": eid} for pid, _, eid in segments)
     return safe_doc(await db.purchase_returns.find_one({"id": return_id}, {"_id": 0}))
 
 
@@ -848,6 +852,7 @@ async def goods_back(return_id: str, actor: str, regrade: List[Dict[str, Any]] =
     await db.purchase_returns.update_one({"id": return_id}, _saga.finish_set({
         "supplier_status": prs.GOODS_BACK, "goods_back_at": now, "goods_back_by": actor,
         "goods_back_notes": notes, "goods_back_regraded": regraded, "updated_at": now}))
+    await hak_roll.sesudah_fakta({"product_id": pid, "owner_entity_id": eid} for pid, _, eid in segments)
     return safe_doc(await db.purchase_returns.find_one({"id": return_id}, {"_id": 0}))
 
 
@@ -1022,7 +1027,9 @@ async def _consume_return_rolls(item: Dict[str, Any], warehouse_id: str, owner: 
                                 ret: Dict[str, Any]) -> List[Dict[str, Any]]:
     """GN-07 — satu jalur konsumsi retur beli: owner/produk/status divalidasi, qty dikonversi ke satuan
     dasar, CAS per roll atas panjang BEBAS. Penuh → roll itu returned_supplier; sebagian → potongan
-    retur menjadi roll ANAK (identitas fisik sendiri), induk berkurang. applied ≠ requested → ValueError."""
+    retur menjadi roll ANAK (identitas fisik sendiri), induk berkurang. applied ≠ requested → ValueError.
+    G5-B — retur per jumlah memakai yang belum dijanjikan ke pesanan dulu; baru kalau kurang memakai yang sudah dijanjikan (barang
+    cacat tetap boleh dikembalikan). Janjinya dihitung ulang pemanggil sesudah semua barisnya selesai."""
     from services.roll_service import insert_child_roll, to_base_qty
     prod = await db.products.find_one({"id": item["product_id"]}, {"_id": 0}) or {}
     need = round(await to_base_qty(prod, float(item["quantity"]), item.get("unit")), 2)
@@ -1044,13 +1051,15 @@ async def _consume_return_rolls(item: Dict[str, Any], warehouse_id: str, owner: 
         sort_key = lambda r: (r.get("created_at", ""), float(r.get("length_remaining", 0)))  # noqa: E731
     ref = {"type": "purchase_return", "id": ret["id"]}
     applied, effects = 0.0, []
-    for _attempt in range(3):
+    hak = await hak_roll.hitung([item["product_id"]], owner) if not roll_ids else hak_roll.Hak()
+    for _attempt in range(4):
         rolls = sorted(await db.inventory_rolls.find(q, {"_id": 0}).to_list(10000), key=sort_key)
         for r in rolls:
             if need - applied <= 0.01:
                 break
             rlen, reserved = float(r["length_remaining"]), float(r.get("length_reserved") or 0)
-            take = round(min(rlen - reserved, need - applied), 2)
+            sisih = hak.lain(r["id"]) if _attempt == 0 else 0.0
+            take = round(min(rlen - reserved - sisih, need - applied), 2)
             if take <= 0.01:
                 continue
             if reserved <= 0 and take >= rlen - 0.01:
@@ -1106,6 +1115,31 @@ async def _consume_return_rolls(item: Dict[str, Any], warehouse_id: str, owner: 
         raise ValueError(f"Stok tak cukup untuk retur {item.get('sku') or item['product_id']} "
                          f"(terambil {applied:g} dari {need:g} satuan dasar). Tidak ada stok yang berubah.")
     return effects
+
+
+async def janji_terdampak(ret: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """G5-B — sebelum barangnya keluar: pesanan yang barangnya sudah tiba dan ikut terambil retur ini (`hak_roll.terdampak`).
+    Urutannya sama dengan `_consume_return_rolls`: roll pilihan apa adanya; per jumlah = yang belum dijanjikan dulu."""
+    from services.roll_service import to_base_qty
+    ambil: Dict[str, float] = {}
+    if ret.get("stock_adjusted"):
+        return []
+    for it in ret.get("items") or []:
+        prod = await db.products.find_one({"id": it["product_id"]}, {"_id": 0}) or {}
+        perlu = round(await to_base_qty(prod, float(it["quantity"]), it.get("unit")), 2)
+        pilih = list(dict.fromkeys(it.get("roll_ids") or []))
+        q = {"product_id": it["product_id"], "owner_entity_id": ret.get("entity_id"), "status": "available", "length_remaining": {"$gt": 0},
+             **({"id": {"$in": pilih}} if pilih else {"warehouse_id": ret.get("warehouse_id")})}
+        rolls = await db.inventory_rolls.find(q, {"_id": 0, "id": 1, "length_remaining": 1, "length_reserved": 1, "created_at": 1}).to_list(10000)
+        rolls.sort(key=lambda r: (pilih.index(r["id"]) if pilih else 0, r.get("created_at", ""), float(r["length_remaining"])))
+        hak = hak_roll.Hak() if pilih or not rolls else await hak_roll.hitung([it["product_id"]], ret.get("entity_id") or "")
+        for sisih in (hak.lain, lambda _id: 0.0):
+            for r in rolls:
+                ada = float(r["length_remaining"]) - float(r.get("length_reserved") or 0) - ambil.get(r["id"], 0.0) - sisih(r["id"])
+                if perlu > 0.01 and ada > 0.01:
+                    ambil[r["id"]] = round(ambil.get(r["id"], 0.0) + min(ada, perlu), 2)
+                    perlu = round(perlu - min(ada, perlu), 2)
+    return await hak_roll.terdampak(ambil)
 
 
 async def _undo_return_effects(effects: List[Dict[str, Any]], ret: Dict[str, Any]) -> None:
@@ -1288,6 +1322,7 @@ async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Di
             combos.add((roll["product_id"], roll["warehouse_id"], roll.get("owner_entity_id", "")))
     for (pid, wid, eid) in combos:
         await rebuild_balance(pid, wid, eid)
+    await hak_roll.sesudah_fakta({"product_id": pid, "owner_entity_id": eid} for pid, _, eid in combos)
 
     # c) Pulihkan AP PO (ap_credit) — kembalikan returned_amount. FIX-6 — "ganti barang" tidak pernah memotong AP.
     if ret.get("po_id") and not is_refund and ret.get("ap_adjusted", True):

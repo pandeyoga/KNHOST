@@ -1562,7 +1562,8 @@ async def makloon_guard(product_id: str, owner_entity_id: str, total_available: 
     FIX-9 — `total_available` = panjang BEBAS roll (kunci makloon sudah keluar); yang masih dilindungi di sini hanya
     cadangan yang BELUM terkunci di roll (stok kurang saat mengunci)."""
     from services import material_reservation_service as _mres
-    protected = await _mres.unlocked_by_others(product_id, owner_entity_id)
+    # G5-B — yang sudah dijanjikan ke pesanan ini tidak pernah menjadi bahan cadangan makloon (`free_for_commitment`)
+    protected = 0.0 if (pol or {}).get("_hanya_janji") else await _mres.unlocked_by_others(product_id, owner_entity_id)
     out = {"sellable": round(total_available, 2), "protected": protected, "overlap": 0.0, "blocked": False}
     if protected <= QTY_EPS:
         return out

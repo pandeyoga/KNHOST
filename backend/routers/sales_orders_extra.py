@@ -555,27 +555,39 @@ async def _setujui_pesanan(order: Dict[str, Any], actor: Dict[str, Any]) -> tupl
             "message": "Ada permintaan persetujuan yang DITOLAK pada pesanan ini — pesanan tidak bisa "
                        "disetujui. Ajukan ulang harga khusus/kredit dari detail pesanan; pengajuan baru "
                        "menggantikan yang ditolak."})
-    pa = list(order.get("pending_approvals") or [])
-    for p in pa:
-        if p.get("type") == "nilai" and p.get("status") == "pending":
-            p.update({"status": "approved", "decided_by": actor["name"],
-                      "decided_by_id": actor["id"], "decided_at": now_iso()})
-    await db.sales_orders.update_one({"id": order_id}, {"$set": {"pending_approvals": pa, "updated_at": now_iso()}})
-    result = await advance_so_if_all_approved(order_id, actor["name"])
-    if result is None:
-        # T-11 (audit 2026-09) — SO mungkin SUDAH naik ke approved lewat jalur otomatis
-        # (so_approvals.py saat approval kredit/harga terakhir diputuskan). Pesanan sudah
-        # disetujui → hasil tercapai → idempoten 200, bukan 409 INVALID_TRANSITION.
-        kini = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
-        if kini and kini.get("status") == "approved":   # already_approved → idempoten (T-11)
-            return kini, True
-        result = await _transition(order_id, ["reserved", "waiting_approval"], "approved",
-                                   actor["name"], "order_approved", {"approved_by": actor["name"]})
-        await set_order_rolls_status(order_id, "committed")
-        from services import pay_hold_service as _phs
-        if await _phs.start(result, actor):   # LB-T2 — tahan sebelum gudang + kode bayar sejak disetujui (B1)
-            result = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0})) or result
-    return result, False
+    if order.get("status") == "approved" and not _entry:   # already_approved → idempoten (T-11), tidak ada yang ditulis
+        return order, True
+    # G2-C — kunci yang sama dengan `decide_approval`, dan hanya bila isi pesanan masih seperti yang diperiksa di atas.
+    # Dulu daftar persetujuannya ditulis utuh tanpa syarat: penolakan yang masuk di antaranya hilang dan pesanan naik.
+    from services import atomic_claim as _saga
+    kunci = (await _saga.claim_terbaca("sales_orders", order, "so_approve", actor=actor["name"]))[_saga.LOCK]["token"]
+    try:
+        pa = list(order.get("pending_approvals") or [])
+        for p in pa:
+            if p.get("type") == "nilai" and p.get("status") == "pending":
+                p.update({"status": "approved", "decided_by": actor["name"],
+                          "decided_by_id": actor["id"], "decided_at": now_iso()})
+        res = await db.sales_orders.update_one({"id": order_id, f"{_saga.LOCK}.token": kunci},
+                                               {"$set": {"pending_approvals": pa, "updated_at": now_iso()}})
+        if not res.matched_count:
+            await _saga.tolak_kalah("sales_orders", order_id)
+        result = await advance_so_if_all_approved(order_id, actor["name"])
+        if result is None:
+            # T-11 (audit 2026-09) — SO mungkin SUDAH naik ke approved lewat jalur otomatis
+            # (so_approvals.py saat approval kredit/harga terakhir diputuskan). Pesanan sudah
+            # disetujui → hasil tercapai → idempoten 200, bukan 409 INVALID_TRANSITION.
+            kini = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
+            if kini and kini.get("status") == "approved":   # already_approved → idempoten (T-11)
+                return kini, True
+            result = await _transition(order_id, ["reserved", "waiting_approval"], "approved",
+                                       actor["name"], "order_approved", {"approved_by": actor["name"]})
+            await set_order_rolls_status(order_id, "committed")
+            from services import pay_hold_service as _phs
+            if await _phs.start(result, actor):   # LB-T2 — tahan sebelum gudang + kode bayar sejak disetujui (B1)
+                result = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0})) or result
+        return result, False
+    finally:
+        await _saga.release("sales_orders", order_id, kunci)
 
 
 @router.post("/sales-orders/{order_id}/confirm")

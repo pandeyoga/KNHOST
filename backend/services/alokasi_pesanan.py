@@ -520,7 +520,7 @@ async def bagikan_ulang(order: Dict[str, Any], dulu: Optional[Dict[str, Any]] = 
     if kumpul is not None:
         kumpul.setdefault(order.get("entity_id") or "", set()).update(ids)
         return
-    await _segarkan_dan_isi(order.get("entity_id") or "", ids)
+    await _segarkan_dan_isi(order.get("entity_id") or "", ids, bebas=True, kecuali=order.get("id") or "")
     if order.get("backorders"):
         order["backorders"] = (await db.sales_orders.find_one({"id": order["id"]}, {"_id": 0, "backorders": 1}) or {}
                                ).get("backorders") or []
@@ -601,15 +601,25 @@ async def pindahan_berubah(transfer: Optional[Dict[str, Any]]) -> None:
     ids = {t.get("product_id"), *(i.get("product_id") for i in t.get("items") or [])} - {None, ""}
     for pt in dict.fromkeys(t.get(k) for k in ("entity_id", "owner_entity_id", "source_entity_id", "dest_entity_id")):
         if pt and ids:
-            await _segarkan_dan_isi(pt, ids)
+            await _segarkan_dan_isi(pt, ids, bebas=True)
+
+
+async def barang_berubah(entity_id: str, product_ids: Iterable[str]) -> None:
+    """G5-B — roll barang itu ditahan, rusak, hilang, dikoreksi, dikembalikan, atau bebas lagi (`hak_roll.sesudah_fakta`): janji
+    pindah ke barang yang masih ada, dan yang baru bebas langsung ditawarkan ke pesanan yang menunggu."""
+    await _segarkan_dan_isi(entity_id, product_ids, bebas=True)
 
 
 @baca_sekali.selama_jalan
-async def _segarkan_dan_isi(entity_id: str, product_ids: Iterable[str]) -> None:
-    """Ikatan semua pesanan yang menunggu dihitung ulang, lalu roll yang janjinya sudah tiba diisikan ke pemiliknya."""
-    from services.backorder_service import isi_janji
-    await segarkan_ikatan(entity_id, product_ids)
-    await isi_janji(entity_id, product_ids)
+async def _segarkan_dan_isi(entity_id: str, product_ids: Iterable[str], *, bebas: bool = False, kecuali: str = "") -> None:
+    """Ikatan semua pesanan yang menunggu dihitung ulang, lalu roll yang janjinya sudah tiba diisikan ke pemiliknya. `bebas` =
+    mungkin ada roll yang baru lepas: sisanya ditawarkan ke Pending tertua (`kecuali` = pesanan yang baru melepasnya)."""
+    from services.backorder_service import isi_antrean, isi_janji
+    ids = [p for p in dict.fromkeys(product_ids) if p]
+    await segarkan_ikatan(entity_id, ids)
+    await isi_janji(entity_id, ids)
+    if bebas:
+        await isi_antrean(entity_id, ids, kecuali)
 
 
 @baca_sekali.selama_jalan

@@ -23,7 +23,7 @@ from core_utils import new_id, now_iso, qty_num_id, safe_doc
 from db import db
 from dependencies import audit
 from input_rules import require_reason
-from services import makloon_kirim_toleransi as _tol
+from services import hak_roll, makloon_kirim_toleransi as _tol
 from services.makloon_issue_rolls import EPS, MAX_PICK, block_reason
 
 logger = logging.getLogger(__name__)
@@ -497,6 +497,7 @@ async def _periksa_roll(order: Dict[str, Any], step: Dict[str, Any], plan: Dict[
     from services import material_reservation_service as _mres
     own = await _mres.own_lock_ids(order["id"], step.get("input_product_id") or "") \
         if int(step.get("seq") or 0) == 1 else []
+    await hak_roll.tandai(rows.values())
     for rid in ids:
         r = rows.get(rid)
         if not r:

@@ -722,7 +722,7 @@ async def pay(penalty_id: str, amount: float, method: str, actor: Dict[str, Any]
             "cash_txn_id": cash["id"], "status": "pending", "at": now_iso(), "by": actor.get("name", ""),
             "cash_doc": cash}
     res = await db[COLL].update_one(
-        {"id": p["id"], "status": {"$in": ["issued", "adjusted"]}, "paid_amount": p.get("paid_amount") or 0.0,
+        {"id": p["id"], "status": {"$in": ["issued", "adjusted"]}, "paid_amount": p.get("paid_amount"),
          "payments.status": {"$ne": "pending"}, "payments.id": {"$ne": pay_id}, atomic_claim.LOCK: {"$exists": False}},
         {"$push": {"payments": item}, "$set": {"updated_at": now_iso()}})
     if not res.matched_count:

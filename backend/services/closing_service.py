@@ -468,7 +468,7 @@ async def _close_period_locked(period_type: str, period_key: str, actor: Dict[st
         "closed_at": now_iso(),
         "updated_at": now_iso(),
     }
-    await db.period_closings.update_one({"id": closing_id}, {"$set": done})
+    await db.period_closings.update_one({"id": closing_id, "status": "closing"}, {"$set": done})
     return await db.period_closings.find_one({"id": closing_id}, {"_id": 0})
 
 
@@ -547,7 +547,7 @@ async def _reclose_locked(closing_id, rec, entity_id, start, end, period_type, a
 
     if rec.get("journal_entry_id"):
         await db.journal_entries.update_one(
-            {"id": rec["journal_entry_id"]},
+            {"id": rec["journal_entry_id"], "status": {"$ne": "void"}},
             {"$set": {"status": "void", "voided_by": actor.get("name", "system"),
                       "voided_at": now_iso(), "updated_at": now_iso()}},
         )

@@ -257,7 +257,7 @@ export function LotStatusModal({ lot, statusOptions, onClose, onDone }) {
   async function submit() {
     setBusy(true); setErr("");
     try {
-      const out = await lotApi.setStatus(lot.id, { status, reason: reason.trim() });
+      const out = await lotApi.setStatus(lot.id, { status, reason: reason.trim(), dari: lot.lot_status || "" });
       const lbl = (statusOptions || []).find((o) => o.value === out.lot_status)?.label || out.lot_status;
       onDone(`Status lot ${out.lot_number} → ${lbl}.`, out.id);
     } catch (e) { setErr(errText(e, "Gagal mengubah status lot.")); } finally { setBusy(false); }
