@@ -27,7 +27,7 @@ export function RingkasKiriman({ r, testId }) {
   const terbagi = [sampai, jalan, sebut(r.gagal?.baris), belum].filter(Boolean).length > 1;      // semua bagiannya disebut, jadi jumlahnya = pesanannya
   const gagal = (r.pengiriman || []).filter((k) => k.fail_reason && !k.digantikan);
   const kapan = r.tanggal ? formatDateId(r.tanggal) : "Tanggal belum ditentukan";
-  const kurir = r.cara === "ambil" ? "" : (r.perjalanan || []).map((p) => p.vehicle_plate || p.courier_name).filter(Boolean).join(", ") || r.kurir_label;
+  const kurir = r.cara === "ambil" ? "" : [...new Set((r.perjalanan || []).map((p) => p.vehicle_plate || p.courier_name).filter(Boolean))].join(", ") || r.kurir_label;
   return (
     <div className="grid grid-cols-1 gap-0.5 text-fs-13" data-testid={testId}>
       <p className="font-medium text-kn-text">{tujuan}</p>

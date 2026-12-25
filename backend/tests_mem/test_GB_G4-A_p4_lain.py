@@ -79,10 +79,10 @@ async def test_rincian_menyebut_semua_bagian_dan_jumlahnya_sama_dengan_pesanan(k
     assert _bagian(rinci.json()) == _bagian(r)
     # sisanya berangkat semua: tidak ada lagi yang gagal, papan tetap tidak menghitung yang sudah sampai
     p4 = await pk.perjalanan(klien, d, pk.armada(d, 0, driver_user_id="", driver_name="Pak Umar"), [{"order_id": so["id"], "rencana_id": r["id"], "versi": r["versi"]}])
-    for _ in range(1):
-        x = await klien.post(f"{pg.OK}/{p4['id']}/surat-jalan", headers=d["h_log"])
-        assert x.status_code == 200, x.text
-    await db.perjalanan_kirim.update_one({"id": p4["id"]}, {"$set": {"driver_name": "Pak Umar"}})
+    x = await klien.post(f"{pg.OK}/{p4['id']}/surat-jalan", headers=d["h_log"])
+    assert x.status_code == 200, x.text
+    for koleksi, kunci in (("perjalanan_kirim", "id"), ("logistics_deliveries", "perjalanan_id")):      # sopir terdaftarnya masih di truk ketiga
+        await db[koleksi].update_many({kunci: p4["id"]}, {"$set": {"driver_name": "Pak Umar"}})
     await pg._jalan(klien, d, p4)
     r = await _satu(klien, d, so)
     assert _bagian(r) == {"sampai": 50, "jalan": 150, "gagal": 0, "belum": 0}, r
@@ -91,11 +91,12 @@ async def test_rincian_menyebut_semua_bagian_dan_jumlahnya_sama_dengan_pesanan(k
 
 
 # ── 4 · ongkir tanpa perjalanan ─────────────────────────────────────────────────────────────────────────────────────
-async def _langsung(klien, db, d, nama, *, jalan=True, rencana=None, i=1):
-    """Surat jalan terbit lalu "Buat pengiriman" tanpa perjalanan."""
-    a = await barang(db, d, nama)
-    so = await pesan(klien, db, d, [(a, 100)], rencana=rencana)
-    await ambil_semua(klien, db, d, so["id"])
+async def _langsung(klien, db, d, nama, *, jalan=True, sisa=False):
+    """Surat jalan terbit lalu "Buat pengiriman" tanpa perjalanan. `sisa` = masih ada kiriman kedua yang belum disiapkan gudang."""
+    isi = [(await barang(db, d, nama), 100)] + ([(await barang(db, d, f"{nama} Sisa"), 50)] if sisa else [])
+    so = await pesan(klien, db, d, isi, rencana=[{"baris": [{"line_id": x, "qty": q}], "cara": "kirim", "address_id": d["toko"][pk.KSC]["a"], "tanggal": hari(1 + i)}
+                                                 for i, (x, q) in enumerate(isi)] if sisa else None)
+    await ambil_semua(klien, db, d, so["id"], rencana_id=(await pk.rencana(klien, d, so["id"]))["rencana"][0]["id"])
     x = await klien.post(f"/api/outbound/so/{so['id']}/dispatch-batch", headers=d["h_gdg"], params={"warehouse_id": d["wid"]})
     assert x.status_code == 200, x.text
     x = await klien.post(LG, headers=d["h_log"], json={"mode": "expedition", "shipment_ids": [s["id"] for s in await sj(db, so["id"])],
@@ -133,12 +134,10 @@ async def test_kiriman_biasa_tanpa_perjalanan(klien, db, d):
 
 
 async def test_gagal_tanpa_perjalanan_lalu_diambil_sendiri(klien, db, d):
-    a_b = await barang(db, d, "Penahan Rencana")
-    so, k = await _langsung(klien, db, d, "Langsung Gagal")
-    del a_b
+    so, k = await _langsung(klien, db, d, "Langsung Gagal", sisa=True)      # kiriman kedua belum disiapkan, jadi caranya masih bisa diganti
     await pg._post(klien, d["h_log"], f"{LG}/{k['id']}/transition", to="failed", reason="Toko sedang tutup")
     assert (await _lihat(klien, d, k))["bisa_catat_ongkir"] is True
-    r = await _satu(klien, d, so)
+    r = (await pk.rencana(klien, d, so["id"]))["rencana"][0]
     await pg._post(klien, d["h_log"], f"/api/logistics/rencana/{so['id']}/{r['id']}/tetapkan", versi=r["versi"], cara="ambil", lokasi_ambil=d["situs"],
                    tanggal=hari(2), alasan="Toko mau mengambil sendiri")
     kini = await _lihat(klien, d, k)

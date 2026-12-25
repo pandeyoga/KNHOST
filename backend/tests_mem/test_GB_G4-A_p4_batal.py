@@ -115,7 +115,7 @@ async def _potret(db, so, titipan_semula=0.0):
         "jadwal": round(sum(float(b.get("outstanding") or 0) for b in [x async for x in db.payment_plans.find({"$or": [{"doc_id": oid}, {"order_id": oid}], "status": {"$ne": "void"}}, {"_id": 0})]), 2),
         "titipan": round(await _titipan(db, so) - titipan_semula, 2),
         "ongkir": sorted((c["status"], c["amount"], c["perlu_tagih"], bool(c["rincian"][0]["nota"])) for c in catatan),
-        "biaya kita": (await ok.per_pesanan([oid]))[oid]["ongkir"],
+        "biaya kita": (await ok.per_pesanan([oid])).get(oid, {}).get("ongkir"),
         "niat": await db.niat_transaksi.count_documents({"isi.order_id": oid, "gl_status": {"$in": ["pending", "failed"]}}),
         "kunci": bool(kini.get("saga_lock")), "roll": await db.inventory_rolls.count_documents({"reserved_ref.id": oid})}
 

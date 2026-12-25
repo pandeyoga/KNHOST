@@ -8,7 +8,8 @@ dibatalkan: tagihan ongkirnya ikut dibalik dan uang mukanya seluruhnya menjadi t
     ongkir_tagih.py [tagih|batal|pesanan|dua] [titik: 5 = dari 5 sampai habis, atau 3,8,12]
 
 Sakelar penagihan dan PPN ongkir KSC dinyalakan selama uji lalu dimatikan lagi (bawaannya mati). Pengaturan berlaku untuk seluruh DB
-uji: jangan dijalankan bersamaan dengan uji lain di DB yang sama. PELANGGAN=<id> mengganti pelanggannya.
+uji: jangan dijalankan bersamaan dengan uji lain di DB yang sama. PELANGGAN=<id> mengganti pelanggannya;
+TRUK=gagal membuat `tagih` dan `batal` memakai truk yang gagal dengan surat jalan yang sudah dibatalkan.
 """
 import collections
 import os
@@ -21,6 +22,7 @@ WAKTU.append("cancel_request.deciding.at")      # tanda permintaan batal yang se
 
 APA = sys.argv[1] if sys.argv[1:] and sys.argv[1] in ("tagih", "batal", "pesanan", "dua") else "tagih"
 TITIK = [int(x) for x in sys.argv[2].split(",")] if "," in "".join(sys.argv[2:]) else range(int(sys.argv[2]) if sys.argv[2:] else 1, 1000)
+GAGAL = APA in ("pesanan", "dua") or os.environ.get("TRUK") == "gagal"
 LOG, FIN = {"u": "wh.admin"}, {"u": "finance"}
 DP = 100000
 PEL = {"cust": os.environ["PELANGGAN"]} if os.environ.get("PELANGGAN") else {}      # titipan diukur per pelanggan: tiap proses pelanggannya sendiri
@@ -58,7 +60,7 @@ def tagih(c, **kw):
 
 def siap(ditagih=APA != "tagih"):
     so, p = pesanan_berangkat()
-    if APA in ("pesanan", "dua"):      # truknya gagal, barangnya kembali ke gudang
+    if GAGAL:      # barangnya kembali ke gudang
         mdb.perjalanan_kirim.update_one({"id": p}, {"$set": {"photos": [{"id": "ft_" + p, "kind": "load", "filename": "muat.png", "at": hari(0), "by": "uji", "path": "uji/muat.png"}]}})
         wajib(post(f"/logistics/perjalanan/{p}/berangkat", {}, **LOG), "berangkat")
         wajib(post(f"/logistics/deliveries/{mdb.logistics_deliveries.find_one({'perjalanan_id': p})['id']}/transition", {"to": "failed", "reason": "Toko tutup"}, **LOG), "gagal")
