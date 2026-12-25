@@ -169,6 +169,7 @@ export default function CreditDeskView({ currentUser, selectedEntity }) {
       done(`${row.kind === "izin_kredit" ? "Izin kredit" : "Pengajuan profil kredit"} ${row.customer_name} ${d === "approve" ? "disetujui" : "ditolak"}.`);
     } catch (e) {
       setDecision(null);
+      if (e?.response?.status === 409) setReview(null);   // G2-C — sudah diputus orang lain: rincian lama tidak menawarkan tombolnya lagi
       setActionError(apiErrorText(e, "Keputusan belum bisa disimpan."));
       refresh();
     } finally { setBusy(""); }

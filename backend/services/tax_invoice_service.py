@@ -500,7 +500,8 @@ async def _ganti(fkt_id: str, reason: Optional[str], kode_transaksi: Optional[st
             await pintu_status.tulis("tax_invoices", {"id": original["id"], "replaced_by_id": new_id_},
                                                      {"$set": {"replaced_by_id": None, "status": status_asli,
                                                                "updated_at": now_iso(), **kunci_asli},
-                                                      "$unset": {"status_before_replaced": ""}})
+                                                      "$unset": {"status_before_replaced": ""}},
+                                     tanpa_syarat="kompensasi: rujukan pengganti di saringan sudah membuktikan keadaannya")
         except Exception as exc2:  # noqa: BLE001
             print(f"[tax_invoice] faktur asli {original['id']} gagal dikembalikan: {exc2}")
         if isinstance(exc, DuplicateKeyError):
@@ -564,7 +565,8 @@ async def _batalkan(fkt_id: str, reason: str, actor_name: str) -> Dict[str, Any]
             await pintu_status.tulis(
                 "tax_invoices", {"id": asli["id"], "replaced_by_id": fkt_id},
                 {"$set": {"replaced_by_id": None, "status": status_pulih, "updated_at": now_iso(), **kunci_asli},
-                 "$unset": {"status_before_replaced": ""}})
+                 "$unset": {"status_before_replaced": ""}},
+                tanpa_syarat="kompensasi: rujukan pengganti di saringan sudah membuktikan keadaannya")
         except DuplicateKeyError as exc:   # balapan sangat sempit: faktur aktif lain memegang kuncinya → asli tetap
             print(f"[tax_invoice] faktur asli {asli['id']} tidak diaktifkan lagi (kunci dipegang faktur lain): {exc}")
     await _segarkan_tanda(fkt.get("order_id") or "")      # faktur asli yang aktif lagi, atau dokumen retur yang batal

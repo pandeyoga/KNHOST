@@ -1236,11 +1236,13 @@ async def _tandai_berlaku(amd: Dict[str, Any], refs: List[Dict[str, Any]], auto:
     # Dulu `"refs": salinan.refs + refs` dengan `$set` menimpa tautan balik itu (amandemen auto lahir dengan refs kosong
     # → kehilangan `amends`; nota → amandemen satu arah) dan menambah baris tak baku (`issued`→`debit_note`,
     # `applied_to`) — INV-REF-02 / INV-AMD-01. Hasil penerapan tetap di `result_refs`.
-    await pintu_status.tulis(AMD_COLL, {"id": amd["id"]}, {"$set": {
+    r = await pintu_status.tulis(AMD_COLL, {"id": amd["id"], "status": {"$nin": ["rejected", "cancelled"]}}, {"$set": {
         "status": "auto_applied" if auto else "applied",
         "applied_at": amd.get("applied_at") or now, "result_refs": refs, "updated_at": now,
         **({} if tuntas and not amd.get("warning") else {"warning": "" if tuntas else PESAN_BELUM_LENGKAP}),
     }, **({"$unset": {saga.LOCK: ""}} if tuntas else {})})
+    if not r.matched_count:
+        await saga.tolak_kalah(AMD_COLL, amd["id"])
     return safe_doc(await db[AMD_COLL].find_one({"id": amd["id"]}, {"_id": 0}))
 
 

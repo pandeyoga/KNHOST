@@ -242,6 +242,7 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 25 Des: retur tidak bisa ditolak selama bulan perusahaan yang menanggung ongkirnya terkunci. Barang retur yang ditolak saat sudah di truk dikembalikan sopir ke pelanggan (dengan foto) atau diterima gudang dulu; barang itu tidak masuk stok. Ongkir truk yang sudah jalan tetap tercatat dan ditandai untuk Finance (G4-B putaran 2).
 - 25 Des: order makloon dari Wizard yang nilainya di atas batas permintaan pembelian (bawaan Rp50 juta) menunggu persetujuan; selama menunggu semua kirim dan terima order itu ditahan. Order lama yang sudah berjalan tidak ditahan, kecuali mitra, ongkos, atau jumlah bahannya diubah (G1-H putaran 7).
 - 25 Des: perubahan PO yang ditolak kembali ke isi terakhir yang disetujui. PO yang belum pernah disetujui tetapi barangnya sudah datang ditutup sebatas yang diterima; yang diterima tetap bisa ditagih atau diretur. Barang tanpa harga dari sumber mana pun membuat order makloon baru ditolak sampai HPP perkiraannya diisi (G1-H putaran 7).
+- 25 Des: izin kredit diputuskan sekali, dari Meja Kredit atau dari pesanan, dengan aturan jenjang dan dua orang yang sama. Pembayaran sample yang ditolak bisa diajukan lagi (G2-C putaran 3).
 
 ## Temuan di luar unit
 

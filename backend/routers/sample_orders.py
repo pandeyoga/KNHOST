@@ -145,7 +145,8 @@ def _rows(docs: List[Dict[str, Any]], action: str, kind: str) -> List[Dict[str, 
                         subtitle=f"{'GRATIS' if o.get('sample_billing') == 'free' else 'BERBAYAR'} · {sub}" + (f" · dipotong {cut}/{len(items)}" if cut else ""),
                         value=float(o.get("grand_total") or 0), age_days=_age_days(o.get("updated_at") or o.get("created_at")),
                         at=o.get("updated_at") or o.get("created_at") or "", entity_id=o.get("entity_id", ""),
-                        badge=("persetujuan ulang" if o.get("sample_payment_status") == "reapproval_required" else o.get("status", "")),
+                        badge=("bayar ditolak" if so_approvals.bayar_sampel_ditolak(o) else "persetujuan ulang" if o.get("sample_payment_status") == "reapproval_required"
+                               else o.get("status", "")),
                         action=action, action_kind=kind,
                         extra={"status": o.get("status") or "", "sales_name": o.get("sales_name"), "fulfillment_method": o.get("fulfillment_method"), "items": len(items),
                                "sample_billing": o.get("sample_billing") or "", "grand_total": float(o.get("grand_total") or 0),
@@ -166,9 +167,13 @@ async def sample_desk(request: Request, entity_id: str = None) -> Dict[str, Any]
         return await db.sales_orders.find({**q, **extra}, {"_id": 0}).sort("created_at", 1).to_list(200)
 
     # F-15 — termasuk persetujuan ULANG (tagihan berubah > toleransi sesudah potong; kiriman ditahan)
-    bayar = await find({"sample_billing": "paid", "$or": [{"status": "waiting_approval"},
-                                                          {"sample_payment_status": "reapproval_required"}]})
-    siap = await find({"status": "approved"})
+    # G2-C — pesanan lama yang disetujui padahal bayarnya belum diputus ikut di sini, bukan di "siap diteruskan"
+    belum = {"$elemMatch": {"type": "pembayaran_sampel", "status": {"$in": ["pending", "rejected"]}}}
+    menunggu = {"status": {"$in": ["waiting_approval", "approved"]}, "sample_payment_status": {"$ne": "approved"}}
+    bayar = await find({"sample_billing": "paid", "$or": [
+        {**menunggu, "status": "waiting_approval"}, {"sample_payment_status": "reapproval_required"}, {**menunggu, "pending_approvals": belum}]})
+    siap = await find({"status": "approved", "$or": [
+        {"sample_payment_status": {"$in": ["approved", "not_required", "", None]}}, {"pending_approvals": {"$not": belum}}]})
     gudang = await find({"status": {"$in": ["confirmed", "partially_picked", "picked"]}})
     kirim = await find({"status": {"$in": ["partially_shipped", "shipped", "delivered"]}})
     selesai = await find({"status": "done", "updated_at": {"$gte": _days_ago(7)}})
@@ -178,7 +183,8 @@ async def sample_desk(request: Request, entity_id: str = None) -> Dict[str, Any]
         "queues": [
             _queue("bayar_sampel", "Sample berbayar — menunggu persetujuan pembayaran",
                    "Pastikan pembayaran/kesepakatan bayar sample sudah ada, lalu setujui. Baru setelah itu masuk ke tim sample.",
-                   _rows(bayar, "Setujui Bayar" if can_pay else "Lihat", "approve_payment" if can_pay else "open"),
+                   [r for o in bayar for r in (_rows([o], "Setujui Bayar", "approve_payment") if can_pay and not so_approvals.bayar_sampel_ditolak(o)
+                                               else _rows([o], "Lihat", "open"))],
                    action_label="Setujui Bayar", owner="sample_admin"),
             _queue("siap_gudang", "Siap diteruskan ke gudang", "Gratis atau pembayaran sudah disetujui — teruskan agar gudang memotong dari roll (RFID).",
                    _rows(siap, "Teruskan ke Gudang", "confirm"), action_label="Teruskan ke Gudang", owner="sample_admin", value_kind="count", value_label="Pesanan"),
@@ -196,50 +202,102 @@ async def sample_desk(request: Request, entity_id: str = None) -> Dict[str, Any]
 @router.post("/sample-orders/{order_id}/approve-payment")
 async def approve_payment(order_id: str, payload: NoteIn, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "sample_order", "approve_payment")   # PR-T2 — gerbang nama peran dicabut
-    order = await _load(order_id, request)
-    if order.get("sample_billing") != "paid":
-        raise HTTPException(status_code=400, detail=f"{order['number']} sample gratis — tidak ada pembayaran yang perlu disetujui.")
-    ulang = order.get("sample_payment_status") == "reapproval_required"
-    if not ulang:
-        if order.get("status") == "approved":
-            return order
-        if order.get("status") != "waiting_approval":
-            raise HTTPException(status_code=409, detail=f"{order['number']} berstatus {order.get('status')} — bukan tahap persetujuan pembayaran.")
-    # G2-C — kunci yang sama dengan putusan lewat Pusat Persetujuan (`decide_approval`): yang pertama menang.
-    from services import atomic_claim as _saga
     from services.pesanan_tuntas import kunci_pesanan
+    await _load(order_id, request)
     async with kunci_pesanan(order_id, "setujui bayar sample"):
+        order = await _load(order_id, request)   # dibaca ulang di dalam kunci: putusan lewat pintu lain ikut terlihat
+        if order.get("sample_billing") != "paid":
+            raise HTTPException(status_code=400, detail=f"{order['number']} sample gratis — tidak ada pembayaran yang perlu disetujui.")
+        if order.get("sample_payment_status") == "approved" and not (order.get("status") == "waiting_approval" and so_approvals.all_approved(order)):
+            return order   # sudah disetujui, di pintu mana pun; yang terhenti sebelum pesanannya naik dituntaskan di bawah
+        mati = so_approvals.closed_order_message(order)
+        if mati:
+            raise HTTPException(status_code=409, detail=mati)
+        # `approved` = pesanan lama yang status bayarnya tertinggal; `reapproval_required` = F-15, tahap mana pun sesudah dipotong
+        if order.get("status") not in ("waiting_approval", "approved") and order.get("sample_payment_status") != "reapproval_required":
+            raise HTTPException(status_code=409, detail=f"{order['number']} berstatus {order.get('status')} — bukan tahap persetujuan pembayaran.")
+        # G2-C — kunci yang sama dengan putusan lewat Pusat Persetujuan (`decide_approval`): yang pertama menang.
+        from services import atomic_claim as _saga
         kunci = (await _saga.claim_terbaca("sales_orders", order, "sample_approve_payment", actor=actor["name"]))[_saga.LOCK]["token"]
         try:
-            return await _setujui_bayar(order, payload.note, actor, ulang, kunci)
+            return await _setujui_bayar(order, payload.note, actor, kunci)
         finally:
             await _saga.release("sales_orders", order_id, kunci)
 
 
-async def _setujui_bayar(order: Dict[str, Any], note: str, actor: Dict[str, Any], ulang: bool, kunci: str) -> Dict[str, Any]:
-    """Isi `approve_payment` sambil memegang pesanannya; `kunci` disebut di saringan supaya tulisannya sendiri tidak tertolak."""
-    order_id = order["id"]
-    pegangan = {"id": order_id, "saga_lock.token": kunci}
-    pa = list(order.get("pending_approvals") or [])
-    for p in pa:
-        if p.get("type") == "pembayaran_sampel" and p.get("status") == "pending":
-            p.update({"status": "approved", "decided_by": actor["name"], "decided_by_id": actor["id"],
-                      "decided_at": now_iso(), "note": note})
-    isi = {"pending_approvals": pa, "approval_required": False, "required_approval_role": "",
-           "sample_payment_status": "approved", "sample_payment_approved_by": actor["name"],
-           "sample_payment_approved_at": now_iso(), "updated_at": now_iso(),
-           # F-15 — nominal yang disetujui (dasar toleransi saat panjang aktual potong berbeda)
-           "sample_payment_approved_amount": float(order.get("grand_total") or 0)}
-    if ulang:
-        # F-15 — persetujuan ULANG sesudah panjang aktual mengubah tagihan melewati toleransi (status SO tidak mundur).
-        await pintu_status.tulis("sales_orders", pegangan, {"$set": isi}, hanya_dari={"sample_payment_status": "reapproval_required"})
+async def _setujui_bayar(order: Dict[str, Any], note: str, actor: Dict[str, Any], kunci: str) -> Dict[str, Any]:
+    """Isi `approve_payment` sambil memegang pesanannya. G2-C — satu putusan untuk satu permintaan: yang sudah ditolak di Pusat
+    Persetujuan tidak bisa disetujui dari sini, dan yang sudah disetujui di pintu lain hanya dituntaskan status bayarnya."""
+    from routers.so_approvals import _persist_pending
+    order_id, ulang = order["id"], order.get("sample_payment_status") == "reapproval_required"
+    entri = so_approvals.entri_bayar_sampel(order)
+    if entri and entri.get("status") == "rejected":
+        raise HTTPException(status_code=409, detail=_pesan_ditolak(order, entri))
+    pa = [dict(p) for p in order.get("pending_approvals") or []]
+    putusan = next((p for p in pa if entri and p.get("id") == entri.get("id") and p.get("status") == "approved"), None)
+    if not putusan or ulang:
+        putusan = {"decided_by": actor["name"], "decided_at": now_iso()}
+        for p in pa:
+            if p.get("type") == "pembayaran_sampel" and p.get("status") == "pending":
+                p.update({"status": "approved", "decided_by": actor["name"], "decided_by_id": actor["id"],
+                          "decided_at": putusan["decided_at"], "note": note})
+    hasil = await _persist_pending(order_id, pa, kunci, so_approvals.isian_bayar_sampel(order, putusan))
+    if ulang:   # F-15 — panjang aktual mengubah tagihan melewati toleransi (status pesanan tidak mundur)
         await audit(actor["name"], "sample_payment_reapproved", "sales_order", order_id,
                     {"number": order["number"], "amount": order.get("grand_total"), "note": note})
-        return safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
-    await pintu_status.tulis("sales_orders", pegangan, {"$set": isi},
-                             hanya_dari={"status": "waiting_approval", "sample_payment_status": order.get("sample_payment_status")})
-    return await so_transition(order_id, ["waiting_approval"], "approved", actor["name"], "sample_payment_approved",
-                               {"approved_by": actor["name"], "note": note}, rincian={"number": order["number"], "note": note})
+        return hasil
+    if hasil.get("status") == "waiting_approval" and so_approvals.all_approved(hasil):
+        return await so_transition(order_id, ["waiting_approval"], "approved", actor["name"], "sample_payment_approved",
+                                   {"approved_by": actor["name"], "note": note}, rincian={"number": order["number"], "note": note})
+    # Bayarnya sudah beres; nilai pesanan masih menunggu persetujuannya sendiri, atau pesanan lama yang tinggal dituntaskan.
+    await audit(actor["name"], "sample_payment_approved", "sales_order", order_id, {"number": order["number"], "note": note})
+    return hasil
+
+
+def _pesan_ditolak(order: Dict[str, Any], entri: Dict[str, Any]) -> str:
+    alasan = f" ({entri['decision_notes']})" if entri.get("decision_notes") else ""
+    return (f"Pembayaran {order.get('number')} sudah ditolak{' oleh ' + entri['decided_by'] if entri.get('decided_by') else ''}{alasan}. "
+            "Ajukan lagi pembayarannya bila keadaannya sudah berubah, atau batalkan pesanannya.")
+
+
+@router.post("/sample-orders/{order_id}/resubmit-payment")
+async def resubmit_payment(order_id: str, payload: NoteIn, request: Request) -> Dict[str, Any]:
+    """G2-C — bayar sample yang ditolak diajukan lagi (misalnya uangnya baru masuk): permintaan baru menggantikan penolakannya,
+    seperti harga khusus dan kredit (F-09), lalu diputus di pintu mana pun. Penolakan lama tetap di riwayat."""
+    actor = await require_permission(request, "sample_order", "approve_payment")
+    from routers.so_approvals import _persist_pending
+    from services import atomic_claim as _saga
+    from services.pesanan_tuntas import kunci_pesanan
+    await _load(order_id, request)
+    async with kunci_pesanan(order_id, "ajukan lagi bayar sample"):
+        order = await _load(order_id, request)
+        mati = so_approvals.closed_order_message(order)
+        lama = so_approvals.entri_bayar_sampel(order)
+        if mati or not lama or lama.get("status") != "rejected":
+            raise HTTPException(status_code=409, detail=mati or f"Tidak ada penolakan bayar {order['number']} yang bisa diajukan lagi. Muat ulang.")
+        kunci = (await _saga.claim_terbaca("sales_orders", order, "sample_resubmit_payment", actor=actor["name"]))[_saga.LOCK]["token"]
+        try:
+            pa = [dict(p) for p in order.get("pending_approvals") or []]
+            baru = so_approvals.make_approval(
+                "pembayaran_sampel", required_role="finance", reason=(payload.note or "").strip() or "Diajukan lagi sesudah ditolak.",
+                requested_by=actor["name"], requested_by_id=actor["id"], amount=float(order.get("grand_total") or 0))
+            so_approvals.supersede_rejected(pa, baru)
+            hasil = await _persist_pending(order_id, pa + [baru], kunci)
+        finally:
+            await _saga.release("sales_orders", order_id, kunci)
+    await audit(actor["name"], "sample_payment_resubmitted", "sales_order", order_id, {"number": order["number"], "note": payload.note})
+    return hasil
+
+
+async def _tuntaskan_bayar(order: Dict[str, Any], actor: Dict[str, Any]) -> bool:
+    """G2-C — pesanan lama: bayarnya sudah disetujui di pintu lain tetapi status bayarnya tertinggal. True = sudah dituntaskan."""
+    entri = so_approvals.entri_bayar_sampel(order)
+    if not entri or entri.get("status") != "approved" or order.get("sample_payment_status") == "reapproval_required":
+        return False
+    await pintu_status.tulis("sales_orders", {"id": order["id"]}, {"$set": {**so_approvals.isian_bayar_sampel(order, entri), "updated_at": now_iso()}},
+                             hanya_dari={"status": "approved", "sample_payment_status": order.get("sample_payment_status")})
+    await audit(actor["name"], "sample_payment_approved", "sales_order", order["id"], {"number": order["number"], "diputus_oleh": entri.get("decided_by")})
+    return True
 
 
 @router.post("/sample-orders/{order_id}/confirm")
@@ -249,9 +307,12 @@ async def confirm_sample(order_id: str, request: Request) -> Dict[str, Any]:
     order = await _load(order_id, request)
     if order.get("status") == "confirmed":
         return order
-    if order.get("sample_billing") == "paid" and order.get("sample_payment_status") != "approved":
-        raise HTTPException(status_code=409, detail={"code": "SAMPLE_PAYMENT_PENDING",
-                            "message": f"{order['number']} sample berbayar — pembayaran belum disetujui Finance/Admin Sample."})
+    if order.get("sample_billing") == "paid" and order.get("sample_payment_status") != "approved" and not (
+            order.get("status") == "approved" and await _tuntaskan_bayar(order, actor)):
+        entri = so_approvals.entri_bayar_sampel(order) or {}
+        raise HTTPException(status_code=409, detail={"code": "SAMPLE_PAYMENT_PENDING", "message": (
+            _pesan_ditolak(order, entri) if entri.get("status") == "rejected" else
+            f"{order['number']} sample berbayar — pembayaran belum disetujui Finance/Admin Sample.")})
     await so_transition(order_id, ["approved"], "confirmed", actor["name"], "sample_forwarded_to_warehouse",
                         {"forwarded_by": actor["name"]}, rincian={"number": order["number"]})
     tasks = await create_outbound_tasks_for_order(order_id, actor["name"])

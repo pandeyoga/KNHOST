@@ -15,6 +15,13 @@ mengubah apa pun. Tulis dulu keputusannya, baru efek sampingnya (notifikasi, dok
 meninggalkan jejak. Keputusan yang harus menulis dokumen lain LEBIH DULU memakai `atomic_claim.claim`.
     await pintu_status.tulis("rfqs", {"id": rid}, {"$set": {"status": "cancelled"}}, hanya_dari=rfq["status"])
 
+SETIAP TULISAN STATUS MENYEBUT DARI MANA (INV-PUTUS-01, ditegakkan di sini saat berjalan). Tulisan yang mengubah status wajib
+bersyarat: `hanya_dari`, status di saringannya, atau pegangan yang membuktikan dokumennya masih seperti yang dibaca (kunci
+`saga_lock.token` milik sendiri, nomor versi, `updated_at`). Yang memang tidak bisa bersyarat menulis alasannya:
+`tanpa_syarat="status turunan dihitung ulang dari isi terkini"`. Tanpa keduanya: galat saat uji (`KN_PINTU_KETAT=1`, dipasang
+kerangka uji), peringatan di log saat produksi, dan pekerjaannya tetap jalan. Pembaca kode tidak bisa menggantikannya: status
+lewat variabel, `dict(...)`, atau pembantu penulis baru kelihatan saat tulisannya terjadi.
+
 Tanpa `aktor`, pelakunya = pengguna permintaan yang sedang berjalan. Pekerjaan otomatis yang kebetulan berjalan di permintaan
 seseorang menyebut `aktor="Sistem"` (atau dibungkus `doc_events.oleh_sistem()`); orangnya tertulis di catatannya sebagai
 pemicu ("dipicu oleh …").
@@ -27,8 +34,10 @@ Penjaga yang sama menolak penulis status baru di luar pintu ini.
 from __future__ import annotations
 
 import logging
+import os
+import sys
 from types import SimpleNamespace
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
 from pymongo import ReturnDocument
 
@@ -41,6 +50,17 @@ log = logging.getLogger("pintu_status")
 
 _BANYAK = 5000
 _BEBAS: Any = object()   # `hanya_dari` tidak diisi: tulisan biasa, bukan keputusan
+#: Nilai yang hanya cocok bila dokumennya persis yang dibaca (atau kuncinya milik pemanggil).
+_PEGANGAN = (f"{LOCK}.token", "versi", "version", "updated_at")
+_ALASAN_MIN = 15
+#: Tulisan tanpa syarat yang ketahuan di proses ini ("berkas:baris fungsi → koleksi"). Kerangka uji memeriksanya sesudah tiap uji,
+#: jadi pelanggaran yang tertelan `except` pemanggil tetap membuat ujinya merah.
+TANPA_SYARAT: List[str] = []
+_SUDAH_DICATAT: Set[str] = set()
+
+
+class StatusTanpaSyarat(AssertionError):
+    """Status dokumen ditulis tanpa menyebut status asalnya dan tanpa alasan (hanya saat uji)."""
 
 
 def _field(koleksi: str) -> str:
@@ -57,6 +77,53 @@ def _status_baru(koleksi: str, ubah: Any) -> Optional[str]:
     f = _field(koleksi)
     isi = (ubah.get("$set") or {}) if isinstance(ubah, dict) else {}
     return str(isi[f] or "") if f in isi else None
+
+
+def _menulis_status(koleksi: str, ubah: Any) -> bool:
+    f = _field(koleksi) if koleksi in kamus.KOLEKSI else "status"
+    tahap = ubah if isinstance(ubah, list) else [ubah]
+    return any(f in (t.get(op) or {}) for t in tahap if isinstance(t, dict) for op in ("$set", "$addFields"))
+
+
+def _menyebut_asal(saring: Any, f: str) -> bool:
+    """Saringan ini hanya cocok pada status (atau versi dokumen) tertentu. Semua cabang `$or` harus menyebutnya."""
+    if not isinstance(saring, dict):
+        return False
+    for k, v in saring.items():
+        if k == f and v != {"$exists": True}:
+            return True
+        if k in _PEGANGAN and (not isinstance(v, dict) or (v == {"$exists": False} and not k.startswith(LOCK))):
+            return True
+        if k == "$and" and any(_menyebut_asal(x, f) for x in v):
+            return True
+        if k == "$or" and v and all(_menyebut_asal(x, f) for x in v):
+            return True
+        if k == "$nor" and any(_menyebut_asal(x, f) for x in v):
+            return True
+        if k == "$expr" and f"${f}'" in repr(v):
+            return True
+    return False
+
+
+def _tempat(bingkai: Any) -> str:
+    return f"{'/'.join(bingkai.f_code.co_filename.split('/')[-2:])}:{bingkai.f_lineno} {bingkai.f_code.co_name}"
+
+
+def _wajib_bersyarat(koleksi: str, saring: Dict[str, Any], hanya_dari: Any, tanpa_syarat: str) -> None:
+    f = _field(koleksi) if koleksi in kamus.KOLEKSI else "status"
+    if (isinstance(hanya_dari, dict) and hanya_dari) or _menyebut_asal(saring, f) or len(str(tanpa_syarat).strip()) >= _ALASAN_MIN:
+        return
+    bingkai = sys._getframe(1)
+    while bingkai.f_back and bingkai.f_code.co_filename == __file__:
+        bingkai = bingkai.f_back
+    tempat = f"{_tempat(bingkai)}{f' (dari {_tempat(bingkai.f_back)})' if bingkai.f_back else ''} → {koleksi}"
+    if os.environ.get("KN_PINTU_KETAT") == "1":
+        TANPA_SYARAT.append(tempat)
+        raise StatusTanpaSyarat(f"{tempat}: status ditulis tanpa status asal. Sebutkan `hanya_dari=...`, atau `tanpa_syarat=\"alasan\"` "
+                                "bila memang tidak bisa.")
+    if tempat not in _SUDAH_DICATAT:   # sekali per tempat: cukup untuk ditindaklanjuti, tidak membanjiri log
+        _SUDAH_DICATAT.add(tempat)
+        log.warning("[pintu_status] status ditulis tanpa syarat status asal: %s", tempat)
 
 
 def _bersyarat(koleksi: str, saring: Dict[str, Any], hanya_dari: Any) -> Dict[str, Any]:
@@ -95,13 +162,15 @@ async def _catat(koleksi: str, dok: Dict[str, Any], dari: Any, ke: Any, aktor: A
 
 
 async def tulis(koleksi: str, saring: Dict[str, Any], ubah: Dict[str, Any], *, aktor: Any = None, catatan: str = "",
-                hanya_dari: Any = _BEBAS, **opsi: Any) -> Any:
+                hanya_dari: Any = _BEBAS, tanpa_syarat: str = "", **opsi: Any) -> Any:
     """`update_one` + kejadian. Status lama diambil pada tulisan yang sama (bukan dibaca terpisah), jadi tidak bisa basi;
     kecuali tulisan ber-`array_filters` (baris di dalam dokumen), yang status lamanya dibaca tepat sebelumnya.
     Hasil: `.matched_count` / `.modified_count` seperti `update_one`. `hanya_dari` = keputusan sekali jadi (lihat atas):
-    kalah → 409."""
+    kalah → 409. `tanpa_syarat` = alasan tulisan status yang memang tidak bisa bersyarat."""
     ke = _status_baru(koleksi, ubah)
     asli, saring = saring, _bersyarat(koleksi, saring, hanya_dari)
+    if _menulis_status(koleksi, ubah):
+        _wajib_bersyarat(koleksi, saring, hanya_dari, tanpa_syarat)
     if ke is None or opsi.get("upsert"):
         r = await db[koleksi].update_one(saring, ubah, **opsi)
         if not r.matched_count and not opsi.get("upsert"):
@@ -127,12 +196,15 @@ async def tulis(koleksi: str, saring: Dict[str, Any], ubah: Dict[str, Any], *, a
 
 
 async def ambil(koleksi: str, saring: Dict[str, Any], ubah: Dict[str, Any], *, aktor: Any = None, catatan: str = "",
-                dari: Optional[str] = None, hanya_dari: Any = _BEBAS, **opsi: Any) -> Optional[Dict[str, Any]]:
+                dari: Optional[str] = None, hanya_dari: Any = _BEBAS, tanpa_syarat: str = "",
+                **opsi: Any) -> Optional[Dict[str, Any]]:
     """`find_one_and_update` yang mengembalikan dokumen SESUDAH tulis + kejadian. `dari` = status lama bila pemanggil sudah
     tahu; tanpa itu diambil dari saringan, dan bila saringannya mengizinkan beberapa status dibaca dulu sebentar.
     `hanya_dari` = keputusan sekali jadi (lihat atas): kalah → 409, jadi hasilnya selalu dokumen."""
     f, ke = _field(koleksi), _status_baru(koleksi, ubah)
     asli, saring = saring, _bersyarat(koleksi, saring, hanya_dari)
+    if _menulis_status(koleksi, ubah):
+        _wajib_bersyarat(koleksi, saring, hanya_dari, tanpa_syarat)
     if ke is not None and dari is None:
         s = saring.get(f)
         dari = s if isinstance(s, str) else str((await db[koleksi].find_one(saring, {"_id": 0, f: 1}) or {}).get(f) or "")
@@ -146,9 +218,12 @@ async def ambil(koleksi: str, saring: Dict[str, Any], ubah: Dict[str, Any], *, a
     return dok
 
 
-async def ganti(koleksi: str, saring: Dict[str, Any], isi: Dict[str, Any], *, aktor: Any = None, catatan: str = "") -> Any:
+async def ganti(koleksi: str, saring: Dict[str, Any], isi: Dict[str, Any], *, aktor: Any = None, catatan: str = "",
+                tanpa_syarat: str = "") -> Any:
     """`replace_one` + kejadian bila statusnya ikut berganti. Hasil seperti `tulis`."""
     f = _field(koleksi)
+    if (f or "status") in isi:
+        _wajib_bersyarat(koleksi, saring, _BEBAS, tanpa_syarat)
     with sedang_ditulis(koleksi, saring):
         # putus-ok: ini pintunya sendiri; syarat ditentukan pemanggil dan tiap pemanggil `ganti` dinilai penjaga yang sama
         lama = await db[koleksi].find_one_and_replace(saring, isi, return_document=ReturnDocument.BEFORE,
@@ -161,9 +236,11 @@ async def ganti(koleksi: str, saring: Dict[str, Any], isi: Dict[str, Any], *, ak
 
 
 async def tulis_banyak(koleksi: str, saring: Dict[str, Any], ubah: Dict[str, Any], *, aktor: Any = None,
-                       catatan: str = "", **opsi: Any) -> Any:
+                       catatan: str = "", tanpa_syarat: str = "", **opsi: Any) -> Any:
     """`update_many` + satu kejadian per dokumen. Hanya dokumen yang terbaca di awal yang dicatat (saringannya sama)."""
     ke = _status_baru(koleksi, ubah)
+    if _menulis_status(koleksi, ubah):
+        _wajib_bersyarat(koleksi, saring, _BEBAS, tanpa_syarat)
     lama: List[Dict[str, Any]] = [] if ke is None else await db[koleksi].find(
         saring, {"_id": 0, **{k: 1 for k in kamus.kolom_koleksi(koleksi)}}).to_list(_BANYAK)
     with sedang_ditulis(koleksi, {}):

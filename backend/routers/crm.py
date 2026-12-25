@@ -277,7 +277,10 @@ async def decide_credit_override(override_id: str, payload: CreditOverrideDecisi
     # PK-45 (CR-04) — PT dokumen diadu dengan penugasan pemutus sebelum keputusan ditulis.
     co = await db.credit_overrides.find_one({"id": override_id}, {"_id": 0})
     await guard_doc(request, "credit_overrides", co, strict=False, not_found="Izin kredit tidak ditemukan")
-    return cos.tampil(await cos.decide(override_id, payload.decision, payload.reason, actor))
+    # G2-C — izin milik satu pesanan diputus lewat pintu pesanannya: satu putusan untuk izin dan pesanannya.
+    from routers.so_approvals import putuskan_izin_kredit
+    hasil = await putuskan_izin_kredit(co, payload.decision, payload.reason, actor)
+    return cos.tampil(hasil or await cos.decide(override_id, payload.decision, payload.reason, actor))
 
 
 # ── Collection worklist + follow-up (KN_17 7 / S39) ──────────────────────────

@@ -32,7 +32,7 @@ const auditResource = (t) => (t ? AUDIT_RES_LABEL[t] || moduleLabel(t) : "");
 const AUDIT_FIELD_LABEL = {
   email: "Email", role: "Peran", status: "Status", name: "Nama", number: "Nomor", order_number: "Nomor pesanan",
   po_number: "Nomor PO", code: "Kode", amount: "Nilai", grand_total: "Total", quantity: "Jumlah", reason: "Alasan",
-  customer_name: "Pelanggan", supplier_name: "Pemasok", grade: "Grade",
+  customer_name: "Pelanggan", supplier_name: "Pemasok", grade: "Grade", perangkat_keluar: "Perangkat lain yang keluar",
 };
 const auditFieldValue = (k, v) => (k === "role" ? roleLabel(v) : k === "status" ? docStatusLabel(v)
   : ["amount", "grand_total"].includes(k) && Number.isFinite(Number(v)) ? formatCurrency(v) : String(v));

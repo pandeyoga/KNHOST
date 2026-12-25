@@ -63,11 +63,15 @@ export default function DesignOwnershipPanel({ d, currentUser, onChanged }) {
       setForm(KOSONG);
       loadUsage();
       if (fresh && fresh.id) onChanged?.(fresh);
-    } catch (e) { setErr(errText(e, "Belum tersimpan. Coba lagi.")); }
+    } catch (e) {
+      setErr(errText(e, "Belum tersimpan. Coba lagi."));
+      if (e?.response?.status === 409) axios.get(`${API}/design-gallery/${d.id}`).then((r) => r.data?.id && onChanged?.(r.data)).catch(() => {});
+    }
     finally { setBusy(false); }
   }
   const post = (path, body) => axios.post(`${API}/design-gallery/${d.id}${path}`, body).then((r) => r.data);
   const pending = d.pending_claims || [];
+  const dilihat_pemilik = d.ownership === "customer" ? d.owner_customer_id || "" : "";   // server menolak (409) bila sudah berubah
 
   const tutup = () => { if (!busy) { setForm(KOSONG); setErr(""); } };
   const putuskan = async (c, setuju) => {
@@ -77,12 +81,12 @@ export default function DesignOwnershipPanel({ d, currentUser, onChanged }) {
       reasonLabel: setuju ? "Catatan (boleh kosong)" : "Alasan ditolak", reasonRequired: !setuju, reasonMinLength: setuju ? 0 : REASON_MIN_LENGTH, confirmLabel: setuju ? "Setujui" : "Tolak",
     });
     if (alasan === null) return;
-    run(() => post(`/claims/${c.id}/decide`, { approve: setuju, reason: alasan }), setuju ? "Klaim disetujui. Desain kini milik satu pelanggan." : "Klaim ditolak.");
+    run(() => post(`/claims/${c.id}/decide`, { approve: setuju, reason: alasan, dilihat_pemilik }), setuju ? "Klaim disetujui. Desain kini milik satu pelanggan." : "Klaim ditolak.");
   };
   const JENDELA = {
     claim: { judul: "Ajukan klaim pelanggan", alasan: "Alasan klaim (dibaca manajer)", tombol: "Kirim klaim", kirim: () => run(() => post("/claims", { customer_id: form.customer_id, reason: form.reason }), "Klaim terkirim ke manajer.") },
-    customer: { judul: "Khususkan untuk satu pelanggan", alasan: "Alasan", tombol: "Simpan", kirim: () => run(() => post("/ownership/customer", { customer_id: form.customer_id, reason: form.reason }), "Desain kini khusus satu pelanggan.") },
-    white: { judul: "Lepas untuk semua pelanggan", alasan: "Alasan", tombol: "Simpan", kirim: () => run(() => post("/ownership/white", { reason: form.reason }), "Desain kini boleh dijual ke siapa saja.") },
+    customer: { judul: "Khususkan untuk satu pelanggan", alasan: "Alasan", tombol: "Simpan", kirim: () => run(() => post("/ownership/customer", { customer_id: form.customer_id, reason: form.reason, dilihat_pemilik }), "Desain kini khusus satu pelanggan.") },
+    white: { judul: "Lepas untuk semua pelanggan", alasan: "Alasan", tombol: "Simpan", kirim: () => run(() => post("/ownership/white", { reason: form.reason, dilihat_pemilik }), "Desain kini boleh dijual ke siapa saja.") },
   };
   const jendela = JENDELA[form.mode];
   const kurang = (form.mode !== "white" && !form.customer_id) || form.reason.trim().length < REASON_MIN_LENGTH;

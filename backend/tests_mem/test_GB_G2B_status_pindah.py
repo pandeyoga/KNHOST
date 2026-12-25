@@ -13,6 +13,8 @@ from test_GB_G2B_pelaku import LAMA, TAK_TERCATAT, _id, _isi, _kini, _pencatat_s
 from test_latih_s2_amandemen_po import bahan, buat_po, terima_sebagian  # noqa: F401 — `bahan` = fixture
 from tests_mem import pembantu_kirim as pk
 
+UJI_CATATAN = "yang diuji pencatatan kejadiannya, bukan syarat statusnya"   # G2-C — pintu status menuntut asal atau alasan
+
 pytestmark = pytest.mark.anyio
 T = "2026-10-0{}T0{}:00:00+00:00".format
 
@@ -201,9 +203,9 @@ async def test_status_pindah_tanpa_ganti_tanggal_tetap_satu_baris(aplikasi, seba
     i = await _isi("purchase_orders", id=_id("po"), po_number="PO-6", status="pending", created_at=_kini(-9), created_by="Budi",
                    created_by_id="user_budi", expected_delivery_date="2027-03-01")
     await doc_events.catat_dibuat("purchase_orders", await _db.purchase_orders.find_one({"id": i}, {"_id": 0}), "Budi")
-    await pintu_status.tulis("purchase_orders", {"id": i}, {"$set": {"status": "receiving", "updated_at": _kini()}})
+    await pintu_status.tulis("purchase_orders", {"id": i}, {"$set": {"status": "receiving", "updated_at": _kini()}}, tanpa_syarat=UJI_CATATAN)
     await pintu_status.tulis("purchase_orders", {"id": i}, {"$set": {
-        "status": "partial", "expected_delivery_date": "2027-04-01", "updated_at": _kini(1)}}, catatan="Sisa menyusul")
+        "status": "partial", "expected_delivery_date": "2027-04-01", "updated_at": _kini(1)}}, catatan="Sisa menyusul", tanpa_syarat=UJI_CATATAN)
     assert [(k["event"], k["status_ke"], k["note"]) for k in (await _riwayat("purchase_order", i))["kejadian"][1:]] == [
         ("status", "receiving", ""), ("status", "partial", "Sisa menyusul"), ("tenggat", "partial", "1 Mar 2027 menjadi 1 Apr 2027. Sisa menyusul")]
 
