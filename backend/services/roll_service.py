@@ -1900,7 +1900,7 @@ async def release_order_rolls(order_id: str, return_to_rack_ids: Optional[List[s
         st.pop("updated_at", None)
         # G5-B — mutasinya ditulis dulu, ber-id tetap selama roll ini belum berpindah status: servernya mati sebelum rollnya
         # lepas → pelanjut menulis id yang sama; mati sesudahnya → mutasinya sudah ada (dulu hilang selamanya).
-        mov = f"lps_{order_id}_{r['id']}_{kunci or ((r.get('status_history') or [{}])[-1] or {}).get('at') or r.get('updated_at') or ''}"
+        mov = _id_lepas(order_id, r, kunci)
         await db.inventory_movements.update_one({"id": mov}, {"$setOnInsert": {
             "id": mov, **({"pelepasan": kunci} if kunci else {}), "product_id": r["product_id"], "warehouse_id": r["warehouse_id"],
             "owner_entity_id": r["owner_entity_id"], "movement_type": "release_reservation",
@@ -1914,8 +1914,7 @@ async def release_order_rolls(order_id: str, return_to_rack_ids: Optional[List[s
         if not await _rs.transition(r["id"], "available", from_=r["status"], reason=why or "reservasi pesanan dilepas",
                                     action="release", ref={"type": "sales_order", "id": order_id},
                                     extra_filter={"reserved_ref.id": order_id}, extra_set=st, rebuild=False):
-            if await db.inventory_rolls.find_one({"id": r["id"], "reserved_ref.id": order_id}, {"_id": 1}):   # tidak jadi lepas
-                await db.inventory_movements.delete_one({"id": mov})
+            await _tidak_jadi_lepas(mov, r["id"], order_id)
             continue
         total += float(r.get("length_remaining", 0) or 0)
         segments.add((r["product_id"], r["warehouse_id"], r["owner_entity_id"]))
@@ -1947,16 +1946,33 @@ async def tautkan_potong(order_id: str, roll_id: str, reservation_id: str, sisa:
         logger.warning("[FIX-3b] tautan alokasi potong %s gagal: %s", roll_id, exc)
 
 
-async def catat_lepas_sebagian(roll: Dict[str, Any], qty: float, order_id: str, putusan_id: str = "") -> None:
-    await db.inventory_movements.insert_one({
-        "id": new_id("mov"), "product_id": roll["product_id"], "warehouse_id": roll["warehouse_id"],
+def _id_lepas(order_id: str, r: Dict[str, Any], kunci: str = "") -> str:
+    """Id mutasi lepas satu roll: tetap selama roll itu belum berpindah status (waktu riwayat status terakhirnya), jadi pelanjut
+    menulis id yang sama. P2-B — dulu membaca kolom `at` yang tidak pernah ada di riwayat, sehingga jatuh ke `updated_at`: roll yang
+    dipindah rak atau dibaca alat di sela itu mendapat mutasi kedua."""
+    akhir = ((r.get("status_history") or [{}])[-1] or {}).get("timestamp")
+    return f"lps_{order_id}_{r['id']}_{kunci or akhir or r.get('updated_at') or ''}"
+
+
+async def catat_lepas_sebagian(roll: Dict[str, Any], qty: float, order_id: str, putusan_id: str = "") -> str:
+    """P2-B — mutasi lepas sebagian, ditulis SEBELUM rollnya berpindah status (seperti `release_order_rolls`): server yang mati di
+    antaranya tidak menghilangkannya, dan pelanjut tidak menulis baris kedua. → id-nya."""
+    mov = _id_lepas(order_id, roll, putusan_id)
+    await db.inventory_movements.update_one({"id": mov}, {"$set": {"quantity": qty}, "$setOnInsert": {
+        "id": mov, "product_id": roll["product_id"], "warehouse_id": roll["warehouse_id"],
         "owner_entity_id": roll["owner_entity_id"], "movement_type": "release_reservation",
-        "quantity": qty, "unit": roll.get("unit", "meter"), "lot": roll.get("lot", ""),
-        "roll_id": roll["id"],
+        "unit": roll.get("unit", "meter"), "lot": roll.get("lot", ""), "roll_id": roll["id"],
         # FASE U — satu baris mutasi menunjuk SATU roll fisik.
         "qty_rolls": (1 if roll["id"] else None), "source_document": order_id, "timestamp": now_iso(),
         "note": "partial release (penyesuaian qty eskalasi)", **({"putusan_id": putusan_id} if putusan_id else {}),
-    })
+    }}, upsert=True)
+    return mov
+
+
+async def _tidak_jadi_lepas(mov: str, roll_id: str, order_id: str) -> None:
+    """Roll didahului orang lain tetapi masih dipegang pesanan ini: mutasi lepasnya ditarik."""
+    if await db.inventory_rolls.find_one({"id": roll_id, "reserved_ref.id": order_id}, {"_id": 1}):
+        await db.inventory_movements.delete_one({"id": mov})
 
 
 async def release_order_rolls_partial(order_id: str, product_id: str, warehouse_id: str,
@@ -2008,19 +2024,20 @@ async def release_order_rolls_partial(order_id: str, product_id: str, warehouse_
         rlen = round(float(r.get("length_remaining", 0) or 0), 2)
         if rlen <= 0:
             continue
-        if rlen <= remaining + 0.01:
+        take = rlen if rlen <= remaining + 0.01 else round(remaining, 2)
+        mov = await catat_lepas_sebagian(r, take, order_id, putusan_id)
+        if take == rlen:
             # lepas roll utuh (CAS: status & pemilik reservasi seperti dibaca)
             if not await _rs.transition(r["id"], "available", from_=r["status"],
                                         reason="lepas sebagian (penyesuaian qty eskalasi)", action="release_partial",
                                         ref={"type": "sales_order", "id": order_id},
                                         extra_filter={"reserved_ref.id": order_id}, extra_set={"reserved_ref": None},
                                         rebuild=False):
+                await _tidak_jadi_lepas(mov, r["id"], order_id)
                 continue
-            take = rlen
         else:
             # FIX-3b — roll tetap UTUH secara fisik: dilepas, lalu bagian yang masih dibutuhkan pesanan menjadi
             # reservasi potong (status reservasi = status roll sebelumnya; bucket saldo tetap).
-            take = round(remaining, 2)
             keep = round(rlen - take, 2)
             rsv = {"id": new_id("rsv"), "ref": {"type": "sales_order", "id": order_id}, "qty": keep,
                    "status": r["status"], "created_at": now_iso(), "note": "sisa reservasi sesudah penyesuaian qty"}
@@ -2031,12 +2048,12 @@ async def release_order_rolls_partial(order_id: str, product_id: str, warehouse_
                     pipeline=[{"$set": {"length_reservations": {"$concatArrays": [
                         {"$ifNull": ["$length_reservations", []]}, [{"$literal": rsv}]]}}},
                         _recompute_reserved_stage()], rebuild=False):
+                await _tidak_jadi_lepas(mov, r["id"], order_id)
                 continue
             await tautkan_potong(order_id, r["id"], rsv["id"], keep)
         remaining = round(remaining - take, 2)
         released = round(released + take, 2)
         segments.add((r["product_id"], r["warehouse_id"], r["owner_entity_id"]))
-        await catat_lepas_sebagian(r, take, order_id, putusan_id)
     for p, w, o in segments:
         await rebuild_balance(p, w, o)
     return released
