@@ -6,6 +6,7 @@ import { ASAL_PILIHAN, SUMBU_KODE_BARU, asalLabel, isIndukKodeBaru, kodeApi, lab
 import { canSeeSupplier } from "../../config/roles";
 import KNSelect from "../../components/KNSelect";
 import DecimalInput from "../../components/DecimalInput";
+import { tanpaTersamar } from "../../utils/isianTertutup";
 import BaseFabricPicker from "../../components/BaseFabricPicker";
 import FormModal from "../../components/FormModal";
 import FormSection from "../../components/FormSection";
@@ -124,7 +125,7 @@ export const FamilyForm = ({ template, onClose, onSaved, axisConfig = null, curr
       // terkunci → tidak dikirim. Induk format lama: perilaku lama (prefix & kategori ikut).
       const body = buat ? { ...dasar, category, pt_pendaftar: kode.pt, asal: kode.asal, supplier_id: kode.supplier_id }
         : kodeBaru ? dasar : { ...dasar, category, sku_prefix };
-      const res = await catalogApi.save(template?.id, body); onSaved(res.id);
+      const res = await catalogApi.save(template?.id, template?.id ? tanpaTersamar(body) : body); onSaved(res.id);
     }
     catch (e) { setError(catalogError(e)); } finally { setBusy(false); }
   };

@@ -70,7 +70,10 @@ def _lihat_hpp(user: Dict[str, Any]) -> bool:
 
 
 def _tolak_hpp_tanpa_izin(user: Dict[str, Any], payload: "BmmIn") -> None:
-    if not _lihat_hpp(user) and any(ln.unit_cost for ln in payload.lines):
+    """Yang dinilai HPP yang DIKETIK orangnya (`diketik`): HPP tersimpan yang dikembalikan pintu tulis-balik ke barisnya
+    bukan ketikan, jadi draf ber-HPP tetap bisa disimpan gudang."""
+    from services.isian_tersembunyi import diketik
+    if not _lihat_hpp(user) and any(isinstance(ln, dict) and ln.get("unit_cost") for ln in diketik(payload).get("lines") or []):
         raise HTTPException(status_code=403, detail={
             "code": "HPP_TANPA_IZIN",
             "message": ("Anda tidak berizin melihat HPP, jadi tidak bisa mengisinya. Kosongkan isian HPP — HPP master "

@@ -173,6 +173,21 @@ def _jaga_identitas_kode(doc, parent, existing):
             "berkode baru. Ganti kode SKU lama lewat alat ganti kode produk, atau buat varian baru di induk ini.")})
 
 
+async def periksa_ubahan(product, existing):
+    """G2-D — pemeriksaan `save_product` atas ubahan SKU yang sudah ada TANPA menulis (pratinjau impor) → dokumen jadinya."""
+    doc = dict(product)
+    if existing.get("saga_lock"):
+        raise HTTPException(409, "SKU sedang diproses. Tunggu sebelum mengubah identitasnya.")
+    for field in ("price", "harga_pokok", "gramasi", "lebar", "kg_per_meter"):
+        if doc.get(field) is not None:
+            doc[field] = catalog_rules.finite_number(doc[field], field)
+    if doc.get("template_id"):   # tanpa induk: induknya baru dibuat saat disimpan, belum ada yang bisa bentrok
+        parent = await prepare(doc)
+        _jaga_identitas_kode(doc, parent, existing)
+        await check_duplicate(doc)
+    return doc
+
+
 async def save_product(product, *, actor="System", existing=None, entity_id="", strict=True):
     doc = dict(product)
     doc.pop("_id", None); doc.pop("saga_lock", None)

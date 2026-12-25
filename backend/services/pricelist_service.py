@@ -412,10 +412,10 @@ def parse_csv(text: str) -> Tuple[List[Dict[str, Any]], List[str]]:
         except ValueError:
             errors.append(f"Baris {i}: harga '{price_cell}' bukan angka.")
             continue
-        rows.append({"sku": sku, "sell_price": price,
+        rows.append({"baris": i, "sku": sku, "sell_price": price,
                      "valid_from": (cells[4].strip() if len(cells) > 4 else ""),
                      "valid_until": (cells[5].strip() if len(cells) > 5 else ""),
-                     "note": (cells[6].strip() if len(cells) > 6 else "impor CSV")})
+                     "note": (cells[6].strip() if len(cells) > 6 else "")})
     return rows, errors
 
 
@@ -428,21 +428,34 @@ async def import_rows(entity_id: str, rows: List[Dict[str, Any]],
     # menang): satu aturan `kode_produk_service.cari_per_kode`.
     from services import kode_produk_service as _kps
     by_sku = await _kps.cari_per_kode("products", "sku", skus)
+    from services import impor_master as impor
+    now, catat = now_iso(), impor.Catatan(impor.LABEL_HARGA, harga="sell_price")
+    berjalan: Dict[str, List[Dict[str, Any]]] = {}
+    async for h in db.entity_prices.find({"entity_id": entity_id, "status": "active",
+                                          "product_id": {"$in": [p["id"] for p in by_sku.values()]}}, {"_id": 0}):
+        berjalan.setdefault(h["product_id"], []).append(h)
     applied, errors = 0, []
-    for r in rows:
+    for i, r in enumerate(rows, start=1):
         sku = str(r.get("sku") or "").strip().upper()
         p = by_sku.get(sku)
         if not p:
             errors.append(f"SKU '{sku}' tidak ada di master produk — dilewati.")
             continue
+        aktif = _active_candidates(berjalan.get(p["id"]) or [], now)
+        kini = pick_best(aktif) if aktif else None
         try:
+            ubah = impor.ubahan_harga(kini, r)
+            if not ubah:   # G2-D — sama dengan yang berlaku (mis. ekspor diimpor balik): tidak membuat catatan harga baru
+                catat.tetap()
+                continue
             await create_price({"product_id": p["id"], "sell_price": r.get("sell_price"),
                                 "valid_from": r.get("valid_from") or "",
                                 "valid_until": r.get("valid_until") or "",
-                                "note": r.get("note") or "impor CSV"},
+                                "note": r.get("note") or "impor CSV", **impor.warisan_harga(kini, r)},
                                entity_id, actor_name)
             applied += 1
+            catat.ubah(r.get("baris") or i, sku, p.get("name") or "", kini or {}, ubah)
         except ValueError as exc:
             errors.append(f"SKU '{sku}': {exc}")
-    return {"applied": applied, "skipped": len(rows) - applied,
-            "errors": errors[:50], "total_rows": len(rows)}
+    return catat.ke({"applied": applied, "skipped": len(rows) - applied - catat.tidak_berubah,
+                     "errors": errors[:50], "total_rows": len(rows)})

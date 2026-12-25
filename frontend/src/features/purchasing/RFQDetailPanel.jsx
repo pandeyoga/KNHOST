@@ -5,6 +5,7 @@ import KNDatePicker from "@/components/KNDatePicker";
 import MoneyInput from "@/components/MoneyInput";
 import axios, { API } from "../../services/apiClient";
 import { formatCurrency, formatDate, formatQty, isMasked } from "../../utils/formatters";
+import { adaNilai, angkaKirim } from "../../utils/isianTertutup";
 import { apiErrorText } from "../../utils/apiError";
 import { can } from "../../config/roles";
 import { askConfirm, askReason } from "../../services/confirmService";
@@ -71,10 +72,12 @@ export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged 
   }
 
   async function submitQuote() {
-    const lines = (rfq.items || []).map((it) => ({
-      line_id: it.line_id, price: Number(quoteLines[it.line_id] || 0),
-      available: Number(quoteLines[it.line_id] || 0) > 0,
-    }));
+    const lama = Object.fromEntries(((rfq.suppliers || []).find((s) => s.supplier_id === quoteFor)?.lines || []).map((l) => [l.line_id, l]));
+    const lines = (rfq.items || []).map((it) => {
+      const harga = quoteLines[it.line_id];
+      return { line_id: it.line_id, price: angkaKirim(harga),
+        available: isMasked(harga) ? lama[it.line_id]?.available !== false : adaNilai(harga) };
+    });
     await action(async () => {
       await axios.post(`${API}/rfqs/${rfqId}/quote`, {
         supplier_id: quoteFor, lines,

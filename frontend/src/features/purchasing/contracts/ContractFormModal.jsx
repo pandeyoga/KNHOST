@@ -17,7 +17,8 @@ import {
 import Button, { IconButton } from "../../../components/Button";
 import FormModal from "../../../components/FormModal";
 import apiErrorText from "../../../utils/apiError";
-import { formatCurrency } from "../../../utils/formatters";
+import { formatCurrency, isMasked } from "../../../utils/formatters";
+import { adaNilai, angkaKirim } from "../../../utils/isianTertutup";
 import { Angka, Bagian, Isian } from "../daftarBagian";
 
 const TYPE_OPTS = [
@@ -105,13 +106,16 @@ export default function ContractFormModal({ contract, selectedEntity, onClose, o
   const runSim = async () => {
     setErr("");
     if (!f.product_id) { setErr("Pilih barangnya dulu untuk mencoba hitungannya."); return; }
+    if ([f.tariff_rate, f.min_charge, ...(f.aux_fees || []).map((a) => a.amount)].some(isMasked)) {
+      setErr("Harga kontrak ini tidak tampil untuk akun Anda, jadi hitungannya tidak bisa dicoba di sini."); return;
+    }
     try {
       const res = await tariffPreview({
         product_id: f.product_id, qty: parseFloat(simQty) || 0,
         tariff_basis: f.tariff_basis, tariff_rate: parseFloat(f.tariff_rate) || 0,
         tariff_formula: f.tariff_formula, min_charge: parseFloat(f.min_charge) || 0,
         ppi: parseFloat(f.ppi) || 0, colors: 1, repeats: 1,
-        aux_fees: (f.aux_fees || []).filter((a) => parseFloat(a.amount) > 0)
+        aux_fees: (f.aux_fees || []).filter((a) => adaNilai(a.amount))
           .map((a) => ({ ...a, amount: parseFloat(a.amount) || 0 })),
       });
       setSim(res);
@@ -127,17 +131,18 @@ export default function ContractFormModal({ contract, selectedEntity, onClose, o
       contract_type: f.contract_type, partner_id: f.partner_id, partner_name: f.partner_name,
       title: f.title, process_type: f.contract_type === "makloon" ? f.process_type : "",
       product_id: f.product_id, input_product_id: f.input_product_id,
-      tariff_basis: f.tariff_basis, tariff_rate: parseFloat(f.tariff_rate) || 0,
+      tariff_basis: f.tariff_basis, tariff_rate: angkaKirim(f.tariff_rate),
       tariff_formula: f.tariff_formula, tariff_qty_source: f.tariff_qty_source,
-      ppi: parseFloat(f.ppi) || 0, min_charge: parseFloat(f.min_charge) || 0,
+      ppi: parseFloat(f.ppi) || 0, min_charge: angkaKirim(f.min_charge),
       shrinkage_pct: parseFloat(f.shrinkage_pct) || 0,
       yield_factor: parseFloat(f.yield_factor) || 0,
       byproduct_pct: parseFloat(f.byproduct_pct) || 0,
       moq: parseFloat(f.moq) || 0, lead_time_days: parseInt(f.lead_time_days, 10) || 0,
       valid_from: f.valid_from, valid_to: f.valid_to, status: f.status, notes: f.notes,
-      aux_fees: (f.aux_fees || []).filter((a) => parseFloat(a.amount) > 0)
-        .map((a) => ({ code: a.code || a.label || "biaya", label: a.label || a.code || "Biaya",
-                       basis: a.basis || "lumpsum", amount: parseFloat(a.amount) || 0 })),
+      // Baris yang jumlahnya tidak tampil tetap ikut (tanpa jumlah); `line_id` = pengenal baris dari server.
+      aux_fees: (f.aux_fees || []).filter((a) => adaNilai(a.amount))
+        .map((a) => ({ line_id: a.line_id || "", code: a.code || a.label || "biaya", label: a.label || a.code || "Biaya",
+                       basis: a.basis || "lumpsum", amount: angkaKirim(a.amount) })),
       entity_id: selectedEntity && selectedEntity !== "all" ? selectedEntity : "",
     };
     if (f.tolerance_pct !== "") body.tolerance_pct = parseFloat(f.tolerance_pct);
@@ -230,7 +235,7 @@ export default function ContractFormModal({ contract, selectedEntity, onClose, o
               <Button jenis="teks" kecil testId="contract-add-aux" onClick={addAux}>Tambah biaya</Button>
             </div>
             {(f.aux_fees || []).map((a, i) => (
-              <div key={i} className="mb-2 grid grid-cols-[1fr_auto] items-center gap-2 sm:grid-cols-[1.4fr_1fr_1fr_auto]">
+              <div key={i} className="mb-2 grid grid-cols-[1fr_auto] items-start gap-2 sm:grid-cols-[1.4fr_1fr_1fr_auto]">
                 <input className="field col-span-2 sm:col-span-1" aria-label="Nama biaya" placeholder="Nama biaya" value={a.label} data-testid={`contract-aux-label-${i}`} onChange={(e) => updAux(i, "label", e.target.value)} />
                 <span className="col-span-2 sm:col-span-1"><KNSelect className="field" value={a.basis} onValueChange={(v) => updAux(i, "basis", v)} options={AUX_BASIS_OPTIONS} /></span>
                 <MoneyInput className="field" testId={`contract-aux-amount-${i}`} value={a.amount} placeholder="Rp" onChange={(v) => updAux(i, "amount", v)} />
