@@ -8,11 +8,21 @@ import { formatDateShort, formatQty } from "./formatters";
 
 /** Pasokan yang bukan lagi (atau belum) punya tanggal datang (`kedatangan[].tahap`, `services/pasokan_bebas.py`). */
 export const TEKS_TAHAP = {
-  periksa_mutu: "sudah tiba, menunggu periksa mutu", siap: "sudah tiba, menunggu dibagikan", setuju_ulang: "PO-nya diubah, menunggu persetujuan",
+  periksa_mutu: "sudah tiba, menunggu periksa mutu", siap: "sudah tiba, menunggu dibagikan",
+  dipindah: "sudah tiba, sedang dipindah ke gudang simpan", setuju_ulang: "PO-nya diubah, menunggu persetujuan",
   diproses: "sedang diterima gudang",
 };
 
 const bulat = (n) => Math.round(n * 100) / 100;
+
+/** Angka di tombol varian: "Tersedia" PT penjual, sama dengan rincian di bawahnya. Tanpa rincian per PT, jumlahnya milik
+ *  semua PT dan disebut begitu. */
+export function tersediaVarian(v) {
+  const grup = Number(v?.available_qty || 0), pt = v?.entity_available_qty == null ? null : Number(v.entity_available_qty);
+  if (pt > 0) return { ada: true, teks: `Tersedia ${formatQty(pt)}` };
+  if (grup <= 0) return { ada: false, teks: "Habis" };
+  return { ada: pt === null, teks: pt === null ? `Tersedia ${formatQty(grup)} di semua PT` : "Ada di PT lain" };
+}
 
 /** `sales` = tiga angka stok (`useAngkaStok`); urutannya sama dengan pratinjau alokasi di server. */
 export function bagiPasokan(sales, qty) {

@@ -5,7 +5,7 @@ Rationale: keep `routers/sales_orders.py` within the ≤800-line router guardrai
 helpers — NO routing, NO @router decorators. Behaviour is byte-for-byte
 identical to the originals; only their home moved.
 """
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from fastapi import HTTPException
 from db import db
 from dependencies import audit
@@ -284,10 +284,12 @@ TRANSITION_STAMPS = {"approved": (("approved_at", "approved_by"),),
 
 async def so_transition(
     order_id: str, expected_from: List[str], new_status: str,
-    actor_name: str, action: str, extra_data: Dict[str, Any] = {}, *, lepas_kunci: bool = True
+    actor_name: str, action: str, extra_data: Dict[str, Any] = {}, *, lepas_kunci: bool = True,
+    rincian: Optional[Dict[str, Any]] = None
 ) -> Dict[str, Any]:
     """Transisi status SO terkontrol + audit. 409 yang MEMANDU bila status tak sesuai.
-    `lepas_kunci=False` (G7-T): kunci saga pemanggil dibiarkan, langkahnya masih ada sesudah status berganti."""
+    `lepas_kunci=False` (G7-T): kunci saga pemanggil dibiarkan, langkahnya masih ada sesudah status berganti.
+    `rincian` (G2-C) = isi tambahan catatan auditnya; pemanggil tidak menulis catatan kedua untuk peristiwa yang sama."""
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
@@ -328,7 +330,8 @@ async def so_transition(
     # INV-ATOMIC-01 — CAS: tulisan akhir berprasyarat status yang tadi dibaca, dan sekaligus
     # mencabut `saga_lock` bila endpoint pemanggil mengklaimnya (T-01 Opsi B).
     from services import alokasi_pesanan as ap   # G1-D — batal / tutup sisa: roll tahanan lot ikut dilepas
-    order = await ap.simpan_pesanan({"id": order_id, "status": {"$in": expected_from}},
+    # G2-C — entri yang ikut ditutup harus masih menunggu: putusan yang baru masuk tidak ditimpa "dibatalkan".
+    order = await ap.simpan_pesanan({"id": order_id, "status": {"$in": expected_from}, **so_approvals.masih_seperti(order if closed else {})},
                                     {"$set": update_data, **({"$unset": {"saga_lock": ""}} if lepas_kunci else {})})
     if not order:
         raise HTTPException(status_code=409, detail={
@@ -337,7 +340,7 @@ async def so_transition(
             "attempted_action": action, "allowed_from": expected_from})
     if closed:
         await so_approvals.close_detail_docs(db, closed, closed[0].get("cancel_reason", ""), actor_name)
-    await audit(actor_name, action, "sales_order", order_id, {"status": new_status})
+    await audit(actor_name, action, "sales_order", order_id, {"status": new_status, **(rincian or {})})
     from services.customer_service import DEAD_STATUSES as _mati
     if new_status in _mati:   # CR-T2 — pesanan mati: jadwal tagihan di-void, saldo piutang tersimpan dihitung ulang
         from services import billing_schedule_service as _bss

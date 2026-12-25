@@ -144,6 +144,8 @@ async def adjust_roll_qty(roll: Dict[str, Any], new_length: float, *, reason: st
     journal_id = await s.jurnal(roll, plan) if (post_gl and plan["changed"]) else None
     if plan["changed"]:
         await s.bangun_ulang(roll)
+        from services import hak_roll
+        await hak_roll.sesudah_fakta([roll])   # G5-B — rollnya mungkin sudah dijanjikan ke pesanan
     if plan["consumed"]:
         await s.pensiun_tag(roll)
     after = await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0})

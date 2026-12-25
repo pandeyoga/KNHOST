@@ -122,11 +122,11 @@ async def batal_kas(txn_id: str, *, alasan: str, pelaku: Dict[str, Any], tgl: st
     except Exception:
         await db[COLL].update_one({"id": txn_id, "voiding_niat.token": token}, {"$unset": buang})
         raise
-    return await db[COLL].find_one_and_update(
-        {"id": txn_id}, {"$set": {"status": "void", "void_journal_entry_id": res.get("journal_entry_id") or "",
+    return await db[COLL].find_one_and_update(   # klaim yang sudah diambil alih proses lain → dituntaskan proses itu
+        {"id": txn_id, "voiding_niat.token": token}, {"$set": {"status": "void", "void_journal_entry_id": res.get("journal_entry_id") or "",
                                   "void_reason": alasan, "voided_by": oleh, "voided_at": now_iso(),
                                   "updated_at": now_iso()}, "$unset": buang},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER) or {}
 
 
 async def lanjutkan_batal(kas: Dict[str, Any], actor: Dict[str, Any]) -> None:

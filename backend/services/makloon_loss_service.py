@@ -52,7 +52,7 @@ async def _locked(mko_id: str, actor: str, fn):
                                actor=actor)
     token = (order.pop(_claim.LOCK, None) or {}).get("token", "")
     try:
-        return await fn(order)
+        return await fn(order, token)
     finally:
         await _claim.release("makloon_orders", mko_id, token)
 
@@ -198,7 +198,7 @@ async def record_loss(mko_id: str, seq: int, *, roll_ids: Optional[List[str]], r
         raise HTTPException(status_code=400, detail="Keterangan susut/hilang wajib (min. 5 karakter).")
     name = actor.get("name", "")
 
-    async def run(order):
+    async def run(order, token):
         step = _find_step(order, seq)
         if step.get("status") != "issued" or not step.get("awaiting_return"):
             raise HTTPException(status_code=409, detail=f"Langkah {seq} tidak punya bahan yang masih di mitra.")
@@ -243,7 +243,7 @@ async def record_loss(mko_id: str, seq: int, *, roll_ids: Optional[List[str]], r
                 "note": f"Step {seq}: susut/hilang {qty} (di atas toleransi {pct}% sebesar {loss['over_qty']}) "
                         f"menunggu persetujuan — {reason.strip()}"})
         order["updated_at"] = now_iso()
-        await pintu_status.ganti("makloon_orders", {"id": mko_id}, order)
+        await pintu_status.ganti("makloon_orders", {"id": mko_id, f"{_claim.LOCK}.token": token}, order)
         return safe_doc(order)
     return await _locked(mko_id, name, run)
 
@@ -260,7 +260,7 @@ async def decide_loss(mko_id: str, seq: int, loss_id: str, *, approve: bool, not
         _o = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0, "entity_id": 1}) or {}
         await periksa_periode_dokumen_409(_o.get("entity_id") or "", None, jenis="klaim makloon")
 
-    async def run(order):
+    async def run(order, token):
         step = _find_step(order, seq)
         loss = next((x for x in step.get("material_losses") or [] if x["id"] == loss_id), None)
         if not loss:
@@ -286,6 +286,6 @@ async def decide_loss(mko_id: str, seq: int, loss_id: str, *, approve: bool, not
                 raise HTTPException(status_code=400, detail="Alasan menolak wajib (min. 5 karakter).")
             loss["status"] = "rejected"
         order["updated_at"] = now_iso()
-        await pintu_status.ganti("makloon_orders", {"id": mko_id}, order)
+        await pintu_status.ganti("makloon_orders", {"id": mko_id, f"{_claim.LOCK}.token": token}, order)
         return safe_doc(order)
     return await _locked(mko_id, name, run)

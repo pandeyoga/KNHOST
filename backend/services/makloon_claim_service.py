@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional
 import domain_registry as dr
 from core_utils import now_iso, parse_decimal, safe_doc, rupiah
 from db import db
+from services import atomic_claim as _saga
 from services import pintu_status
 from services import contract_service as cs
 from services import gl_service as gl
@@ -50,6 +51,12 @@ async def _get_order(mko_id: str) -> Dict[str, Any]:
     if not o:
         raise ClaimError("Order makloon tidak ditemukan.")
     return o
+
+
+async def _pegang(order: Dict[str, Any], aksi: str, actor: str) -> Dict[str, Any]:
+    """G2-C — klaim hidup di dalam order dan disimpan bersama seluruh isinya, jadi ordernya dipegang sebelum tulisan pertama (tagihan,
+    jurnal, order). Dua putusan bersamaan: satu berhasil, yang lain 409 tanpa mengubah apa pun."""
+    return await _saga.claim_terbaca(COLL, order, aksi, actor=actor, sebutan="Order makloon ini")
 
 
 def blank_claim() -> Dict[str, Any]:
@@ -132,6 +139,9 @@ async def propose_claim(mko_id: str, seq: int, *, action: str, amount: Any = Non
         if amt - sisa > 0.005:
             raise ClaimError(f"Potong bon {rupiah(amt)} melebihi sisa tagihan jasa {rupiah(sisa)}. "
                              "Kurangi nilainya atau pakai ganti rugi (tagih) untuk selisihnya.")
+    order = await _pegang(order, "mko_claim_propose", actor)
+    step = _find_step(order, seq)
+    claim = step.get("claim") or blank_claim()
     claim.update({"status": "pending_approval", "action": action, "amount": amt,
                   "reason": reason.strip(), "proposed_by": actor, "proposed_at": now_iso(),
                   "proposed_by_id": actor_id})   # KF-T6 — pengusul andal untuk kontrol dua orang
@@ -187,6 +197,19 @@ async def approve_claim(mko_id: str, seq: int, *, actor: str = "system",
     # PK-37 (K-03) — PERIKSA periode buku hari ini sebelum tagihan dipotong / jurnal klaim (HTTP 409; ClaimError = 400).
     from services.book_date import periksa_periode_dokumen_409
     await periksa_periode_dokumen_409(order.get("entity_id") or "", None, jenis="klaim makloon")
+    order = await _pegang(order, "mko_claim_approve", actor)
+    token = order[_saga.LOCK]["token"]
+    try:
+        return await _setujui(order, seq, actor=actor, note=note)
+    finally:
+        await _saga.release(COLL, mko_id, token)
+
+
+async def _setujui(order: Dict[str, Any], seq: int, *, actor: str, note: str) -> Dict[str, Any]:
+    """Isi `approve_claim`, dijalankan sambil memegang ordernya (`_save` sekaligus melepasnya)."""
+    mko_id = order["id"]
+    step = _find_step(order, seq)
+    claim = step.get("claim") or blank_claim()
     action = claim.get("action")
     amount = parse_decimal(claim.get("amount"), 2)
     effect: Dict[str, Any] = {"action": action, "amount": amount, "journal_id": "",
@@ -311,6 +334,9 @@ async def reject_claim(mko_id: str, seq: int, *, reason: str, actor: str = "syst
     await _assert_policy(order, claim, actor_role, "reject")   # KP-T4
     if claim.get("status") != "pending_approval":
         raise ClaimError("Tidak ada pengajuan klaim yang menunggu persetujuan pada langkah ini.")
+    order = await _pegang(order, "mko_claim_reject", actor)
+    step = _find_step(order, seq)
+    claim = step.get("claim") or blank_claim()
     # MP-T4a — menolak PENGAJUAN tidak menyelesaikan selisihnya: klaim kembali "perlu tindakan" (SPK tetap Sebagian)
     # sampai ada keputusan yang disetujui (potong bon, ganti rugi, atau terima dengan catatan). Dulu `rejected`
     # dianggap beres sehingga SPK langsung Selesai.
@@ -329,7 +355,8 @@ async def open_from_qc(mko_id: str, seq: int, *, rejected_qty: float, unit: str,
                        actor: str = "system") -> None:
     """MP-T4a — tolak QC hasil makloon membuka (atau menambah) klaim langkah itu ke mitra. Klaim yang sedang menunggu
     persetujuan atau sudah disetujui tidak ditimpa — penolakan QC hanya dicatat supaya pemutus melihatnya."""
-    order = await _get_order(mko_id)
+    _find_step(await _get_order(mko_id), seq)
+    order = await _saga.claim_tunggu(COLL, mko_id, "mko_claim_qc", actor=actor)
     step = _find_step(order, seq)
     claim = step.get("claim") or blank_claim()
     entry = {"at": now_iso(), "qty": round(float(rejected_qty or 0), 3), "unit": unit or "", "reason": reason or "",
@@ -354,6 +381,16 @@ async def _close_claim_notices(mko_id: str, outcome: str, actor: str) -> None:
 
 
 async def _save(order: Dict[str, Any]) -> None:
+    """Simpan order yang sedang dipegang; tulisannya sekaligus melepas pegangan. Gagal menghitung → pegangan tetap dilepas."""
+    kunci = (order.pop(_saga.LOCK, None) or {}).get("token", "")
+    try:
+        await _tulis(order, kunci)
+    except Exception:
+        await _saga.release(COLL, order["id"], kunci)
+        raise
+
+
+async def _tulis(order: Dict[str, Any], kunci: str) -> None:
     # T7 — keputusan klaim bisa MEMBUKA kunci penyelesaian SPK (Sebagian → Selesai).
     from services.makloon_order_service import _recompute_status_and_costing
     before = order.get("status")
@@ -364,7 +401,9 @@ async def _save(order: Dict[str, Any]) -> None:
             "note": "Klaim selisih diputus — SPK selesai (status Sebagian dibuka)."})
     order["updated_at"] = now_iso()
     order["claim_summary"] = summarize(order)
-    await pintu_status.ganti("makloon_orders", {"id": order["id"]}, order)
+    r = await pintu_status.ganti("makloon_orders", {"id": order["id"], f"{_saga.LOCK}.token": kunci}, order)
+    if not r.matched_count:
+        await _saga.tolak_kalah(COLL, order["id"])
 
 
 def summarize(order: Dict[str, Any]) -> Dict[str, Any]:
