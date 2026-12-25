@@ -52,6 +52,19 @@ export function fmtUnits(byUnit) {
   return e.length ? e.map(([u, v]) => `${q(v)} ${u}`).join(" · ") : "—";
 }
 
+/** Pohon stok satu PT → angka kartu (rak, belum ditempatkan, alamat tak terdaftar) dengan bentuk yang sama seperti `/locations`. */
+export function angkaPt(tree) {
+  const kosong = () => ({ rolls: 0, by_unit: {} });
+  const out = { binned: kosong(), unassigned: kosong(), orphan: kosong() };
+  (tree?.children || []).forEach((n) => {
+    const t = { zone: out.binned, unassigned: out.unassigned, orphan: out.orphan }[n.kind];
+    if (!t) return;   // dalam perjalanan: belum ada di gudang ini
+    t.rolls += n.rolls || 0;
+    Object.entries(n.by_unit || {}).forEach(([u, v]) => { t.by_unit[u] = (t.by_unit[u] || 0) + (v.total || 0); });
+  });
+  return out;
+}
+
 export function ruleSummary(rules) {
   const r = rules || {};
   const parts = [];
@@ -61,6 +74,6 @@ export function ruleSummary(rules) {
   if ((r.template_ids || []).length) parts.push(`${r.template_ids.length} artikel`);   // PREP-C (K-GDG-08)
   if ((r.owner_entity_ids || []).length) parts.push(`${r.owner_entity_ids.length} PT`);
   if (r.single_lot) parts.push("1 lot per bin");
-  else if (r.single_sku) parts.push("1 SKU per bin");
+  else if (r.single_sku) parts.push("1 barang per bin");
   return parts.join(" · ");
 }

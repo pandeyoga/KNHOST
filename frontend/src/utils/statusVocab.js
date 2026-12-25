@@ -54,9 +54,9 @@ export const DOMAIN_LABELS = {
   },
   /** dulu `features/wms/putawayUtils.js` PA_STATUS */
   putaway: {
-    draft: "Draf — cek & terbitkan", open: "Terbuka", in_transit: "Dalam Perjalanan", partially_received: "Tiba Sebagian",
-    completed: "Selesai", completed_with_exception: "Selesai + Exception", exception: "Exception",
-    returned: "Dikembalikan ke Transit", cancelled: "Draf Dibatalkan",
+    draft: "Draf, perlu dicek", open: "Siap dikirim", in_transit: "Dalam Perjalanan", partially_received: "Tiba Sebagian",
+    completed: "Selesai", completed_with_exception: "Selesai, ada yang bermasalah", exception: "Bermasalah",
+    returned: "Dikembalikan", cancelled: "Draf Dibatalkan",
   },
   /** dulu `features/inventory/registration/registrationApi.js` STATUS_LABEL */
   registration: {

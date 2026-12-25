@@ -1,89 +1,83 @@
-/** L10 LN-100/LN-102 — stok per alamat: Zona → Lemari → Rak → Bin dari saldo roll; induk = jumlah anak, dipisah per satuan. */
-import { useEffect, useState } from "react";
+/** Stok per alamat: Zona, Lemari, Rak, Bin dari saldo roll. Angka induk = jumlah anaknya, dipisah per satuan. */
+import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import KNSelect from "../../../components/KNSelect";
+import FilterSelect from "../../../components/FilterSelect";
+import HelpTip from "../../../components/HelpTip";
+import ListToolbar from "../../../components/ListToolbar";
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import axios, { API } from "../../../services/apiClient";
-import { apiErrorText } from "../../../utils/apiError";
+import { formatQty } from "../../../utils/formatters";
 import { entityShortFromCtx } from "../../../utils/entityLabel";
 import { q } from "./locUtils";
 
-const KIND = { warehouse: "Gudang", zone: "Zona", lemari: "Lemari", rak: "Rak", bin: "Bin", unassigned: "", orphan: "", transit: "" };
-const COLS = [["available", "Tersedia"], ["reserved", "Dipesan"], ["qc_hold", "QC/ditahan"], ["wip", "Proses"], ["in_transit", "Perjalanan"], ["total", "Total"]];
+const KIND = { zone: "Zona", lemari: "Lemari", rak: "Rak", bin: "Bin" };
+const NAMA = { orphan: "Alamat tak terdaftar" };
+const COLS = [["available", "Tersedia"], ["reserved", "Dipesan"], ["qc_hold", "Ditahan"], ["wip", "Diproses"], ["in_transit", "Di jalan"], ["total", "Total"]];
 
-function Units({ byUnit, testId }) {
-  const units = Object.entries(byUnit || {});
-  if (!units.length) return <span className="text-[#B4B4BB]">—</span>;
-  return (
-    <div className="grid gap-0.5" data-testid={testId}>
-      {units.map(([u, v]) => (
-        <div key={u} className="grid grid-cols-6 gap-2 tabular-nums">
-          {COLS.map(([k]) => <span key={k} className={`${k === "available" ? "font-semibold text-[#1A7A3A]" : k === "qc_hold" && v[k] ? "text-[#C0392B]" : ""}`}>{v[k] ? `${q(v[k])} ${u}` : "·"}</span>)}
-        </div>
-      ))}
-    </div>
-  );
+/** Satu angka per satuan, satu baris per satuan. */
+function Units({ byUnit, field }) {
+  const units = Object.entries(byUnit || {}).filter(([, v]) => v[field]);
+  return units.length ? units.map(([u, v]) => <span key={u} className="block whitespace-nowrap">{q(v[field])} {u}</span>) : null;
+}
+const kolomAngka = COLS.map(([key, header]) => ({ key, header, align: "right", mobile: key === "total" ? "amount" : "field",
+  render: (n) => <Units byUnit={n.by_unit} field={key} /> }));
+
+/** Pohon menjadi baris; anak hanya ikut bila induknya terbuka. */
+function baris(node, depth, terbuka, out = []) {
+  const kids = node.children || [];
+  const buka = kids.length > 0 && terbuka(node, depth);
+  out.push({ ...node, depth, kids: kids.length, buka });
+  if (buka) kids.forEach((c) => baris(c, depth + 1, terbuka, out));
+  return out;
 }
 
-function Node({ n, depth }) {
-  const [open, setOpen] = useState(depth < 1);
-  const kids = n.children || [];
-  return (
-    <>
-      <div className="grid grid-cols-[minmax(220px,1.2fr)_70px_minmax(0,3fr)] items-start gap-2 border-b border-[#F2F3F5] px-2 py-1.5 text-[11.5px]"
-        data-testid={`st-node-${n.id}`} style={{ paddingLeft: 8 + depth * 16 }}>
-        <button type="button" className="flex items-center gap-1 text-left" onClick={() => setOpen(!open)} disabled={!kids.length} data-testid={`st-toggle-${n.id}`}>
-          {kids.length ? (open ? <ChevronDown size={12} /> : <ChevronRight size={12} />) : <span className="w-3" />}
-          {KIND[n.kind] && <span className="text-[10px] uppercase text-[#8E8E93]">{KIND[n.kind]}</span>}
-          <b className={n.kind === "orphan" ? "text-[#C0392B]" : ""}>{n.name}</b>
-        </button>
-        <span className="tabular-nums" data-testid={`st-rolls-${n.id}`}>{n.rolls} roll</span>
-        <div>
-          <Units byUnit={n.by_unit} testId={`st-units-${n.id}`} />
-          {n.address && <p className="text-[10px] text-[#6B6B73]" data-testid={`st-address-${n.id}`}>{n.address}</p>}
-        </div>
-      </div>
-      {open && kids.map((c) => <Node key={c.id} n={c} depth={depth + 1} />)}
-    </>
-  );
-}
-
-export default function StockTreePanel({ whId, ownerOptions = [] }) {
-  const [owner, setOwner] = useState("");
+export default function StockTreePanel({ whId, ownerOptions = [], owner: pt = "" }) {
+  const [owner, setOwner] = useState(pt);
   const [data, setData] = useState(null);
-  const [err, setErr] = useState("");
-  useEffect(() => {
+  const [err, setErr] = useState(null);
+  const [ubah, setUbah] = useState({});   // id → dibuka/ditutup oleh pengguna; bawaan: gudang terbuka
+  useEffect(() => { setOwner(pt); }, [pt]);
+  const load = () => {
     if (!whId) return;
-    setData(null); setErr("");
-    axios.get(`${API}/warehouses/${whId}/stock-tree`, { params: { owner } }).then((r) => setData(r.data)).catch((e) => setErr(apiErrorText(e)));
-  }, [whId, owner]);
+    setData(null); setErr(null);
+    axios.get(`${API}/warehouses/${whId}/stock-tree`, { params: { owner } }).then((r) => setData(r.data)).catch(setErr);
+  };
+  useEffect(load, [whId, owner]); // eslint-disable-line
+  const rows = useMemo(() => (data?.tree ? baris(data.tree, 0, (n, d) => ubah[n.id] ?? d < 1) : []), [data, ubah]);
+  const owners = data?.tree?.by_owner || [];
   return (
-    <div className="rounded-xl border border-[#EFF0F2] bg-white" data-testid="stock-tree-panel">
-      <div className="flex flex-wrap items-center gap-2 border-b border-[#EFF0F2] px-3 py-2">
-        <p className="text-[12px] font-bold">Stok per alamat</p>
-        <span className="text-[10.5px] text-[#6B6B73]">dari saldo roll · induk = jumlah anak · QC/ditahan tidak dihitung tersedia</span>
-        <KNSelect data-testid="stock-tree-owner" className="field ml-auto !py-1 w-auto text-[12px]" value={owner} onValueChange={setOwner}
-          options={[{ value: "", label: "Semua pemilik (sesuai akses)" }, ...ownerOptions]} />
-      </div>
-      {err && <p className="px-3 py-2 text-[12px] text-[#C0392B]" data-testid="stock-tree-error">{err}</p>}
-      {!data && !err && <div className="m-3 h-10 animate-pulse rounded bg-[#F2F2F5]" />}
-      {data && (
-        <div className="overflow-x-auto">
-          <div className="grid grid-cols-[minmax(220px,1.2fr)_70px_minmax(0,3fr)] gap-2 bg-[#FAFBFC] px-2 py-1 text-[10px] font-bold uppercase text-[#6B6B73]">
-            <span>Alamat</span><span>Roll</span>
-            <span className="grid grid-cols-6 gap-2">{COLS.map(([k, l]) => <span key={k}>{l}</span>)}</span>
-          </div>
-          <Node n={data.tree} depth={0} />
-          {(data.tree.by_owner || []).length > 0 && (
-            <div className="border-t border-[#EFF0F2] px-3 py-2 text-[11px]" data-testid="stock-tree-owners">
-              <p className="mb-1 font-bold text-[#6B6B73]">Per pemilik (bukan lokasi)</p>
-              {data.tree.by_owner.map((o) => (
-                <div key={o.owner_entity_id || "none"} className="grid grid-cols-[160px_70px_minmax(0,3fr)] gap-2" data-testid={`stock-tree-owner-${o.owner_entity_id || "none"}`}>
-                  <b>{ownerOptions.find((x) => x.value === o.owner_entity_id)?.label || entityShortFromCtx(o.owner_entity_id, "—")}</b>
-                  <span>{o.rolls} roll</span><Units byUnit={o.by_unit} />
-                </div>
-              ))}
-            </div>
-          )}
+    <div className="space-y-2" data-testid="stock-tree-panel">
+      <ListToolbar testId="stock-tree-bar">
+        <FilterSelect value={owner} onChange={setOwner} ariaLabel="PT pemilik" testId="stock-tree-owner"
+          options={[{ key: "", label: "Semua PT" }, ...ownerOptions.map((o) => ({ key: o.value, label: o.label }))]} />
+        <HelpTip testId="stock-tree-help" text="Dihitung dari saldo roll. Angka zona, lemari, dan rak adalah jumlah isinya. Kain yang ditahan pemeriksaan tidak dihitung tersedia. Ketuk nama untuk membuka isinya." />
+      </ListToolbar>
+      <ResponsiveTable testId="stock-tree" rows={rows} rowTestId={(n) => `st-node-${n.id}`} what="stok per alamat" loading={!data && !err} error={err} onRetry={load}
+        cardFields={6} columns={[
+          { key: "name", header: "Alamat", mobile: "title", lebar: 340, render: (n) => (
+            <span className="inline-flex items-center gap-1" style={{ paddingLeft: n.depth * 16 }} title={n.address || undefined}>
+              {n.kids > 0 ? (
+                <button type="button" className="inline-flex items-center gap-1 text-left font-semibold" data-testid={`st-toggle-${n.id}`}
+                  aria-expanded={n.buka} onClick={() => setUbah((u) => ({ ...u, [n.id]: !n.buka }))}>
+                  {n.buka ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+                  {n.name}
+                </button>
+              ) : <span className={n.depth ? "pl-[18px]" : "font-semibold"}>{NAMA[n.kind] || n.name}</span>}
+            </span>
+          ) },
+          { key: "kind", header: "Jenis", mobile: "badge", render: (n) => <span className="text-kn-text-2">{KIND[n.kind] || ""}</span> },
+          { key: "rolls", header: "Roll", align: "right", mobile: "subtitle", render: (n) => <span data-testid={`st-rolls-${n.id}`}>{formatQty(n.rolls)} roll</span> },
+          ...kolomAngka,
+        ]} />
+      {owners.length > 1 && (
+        <div data-testid="stock-tree-owners">
+          <h3 className="mb-1 mt-4 text-fs-14 font-bold">Per PT pemilik</h3>
+          <ResponsiveTable testId="stock-tree-pt" rows={owners} rowKey={(o) => o.owner_entity_id || "none"} rowTestId={(o) => `stock-tree-owner-${o.owner_entity_id || "none"}`}
+            cardFields={6} columns={[
+              { key: "pt", header: "PT", mobile: "title", render: (o) => ownerOptions.find((x) => x.value === o.owner_entity_id)?.label || entityShortFromCtx(o.owner_entity_id, "Tanpa PT") },
+              { key: "rolls", header: "Roll", align: "right", mobile: "subtitle", render: (o) => `${formatQty(o.rolls)} roll` },
+              ...kolomAngka,
+            ]} />
         </div>
       )}
     </div>

@@ -2,7 +2,6 @@
  * FIX-5 (audit WMS-RFID 9 Nov 2026) — performa & daftar besar di sisi klien.
  *  · UI-51  — `loadAll` tidak lagi diulang hanya karena objek `user` dibuat ulang `/auth/me` (dulu 3× per buka).
  *  · LST-01 — daftar berbatas server menyebut "a–b dari N" + "Muat berikutnya" (tidak memotong diam-diam).
- *  · UI-46  — baris antrean Lokasi Rak dirender saat mendekati layar (LazyMount); 12 baris pertama langsung.
  *  · B4 §3.8 — roll dikelompokkan Produk › Lot › Lokasi › Roll (agregat server), tertutup bawaan.
  */
 import { act } from "react";
@@ -10,7 +9,6 @@ import { createRoot } from "react-dom/client";
 import axios from "axios";
 import { useAppActions } from "../../hooks/useAppActions";
 import ListLimitNote, { metaFromHeaders } from "../wms/ListLimitNote";
-import LazyMount from "../wms/location/LazyMount";
 import RollGroupView from "../wms/inventory/RollGroupView";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -79,23 +77,6 @@ test("LST-01: catatan batas tampil hanya bila terpotong, menyebut jumlah sungguh
   expect(metaFromHeaders({ headers: { "x-total-count": "250", "x-truncated": "1" } }, 200, 0))
     .toEqual({ total: 250, truncated: true, shown: 200, skip: 0 });
   expect(metaFromHeaders({ headers: {} }, 3, 0)).toBeNull();
-});
-
-// ── UI-46 ──────────────────────────────────────────────────────────────────────────────────────────────
-test("UI-46: LazyMount menunda baris berat sampai mendekati layar (eager langsung)", async () => {
-  const observers = [];
-  window.IntersectionObserver = class { constructor(cb) { this.cb = cb; observers.push(this); } observe() {} disconnect() {} };
-  try {
-    const m = await mount(<div>
-      <LazyMount eager><span data-testid="row-a">A</span></LazyMount>
-      <LazyMount testId="lazy-b"><span data-testid="row-b">B</span></LazyMount>
-    </div>);
-    expect(m.host.querySelector('[data-testid="row-a"]')).not.toBeNull();
-    expect(m.host.querySelector('[data-testid="row-b"]')).toBeNull();
-    expect(m.host.querySelector('[data-testid="lazy-b"]')).not.toBeNull();
-    await act(async () => { observers[0].cb([{ isIntersecting: true }]); });
-    expect(m.host.querySelector('[data-testid="row-b"]')).not.toBeNull();
-  } finally { delete window.IntersectionObserver; }
 });
 
 // ── B4 §3.8 ────────────────────────────────────────────────────────────────────────────────────────────

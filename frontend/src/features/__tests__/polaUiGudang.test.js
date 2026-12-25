@@ -288,7 +288,7 @@ describe("M29 — Lokasi Rak: kepala satu baris, kartu angka bisa diklik, antrea
     const cards = all('[data-testid="lp-kpis"] > button');
     expect(cards).toHaveLength(4);
     expect(q("lp-unassigned").getAttribute("aria-pressed")).toBe("true");   // tab Penempatan aktif
-    expect(q("lp-queue-head").textContent).toMatch(/Roll.*Barang.*Bin tujuan.*Aksi/);
+    expect(q("lp-queue-table").textContent).toMatch(/Roll.*Barang.*Lot.*Pemeriksaan.*Aksi/);
     expect(q("lp-queue-table").contains(q("lp-queue-r1"))).toBe(true);
     expect(q("lp-queue-blocked-r2").textContent).toMatch(/Terhambat: Ada reservasi potong/);
     expect(q("lp-queue-count").textContent).toMatch(/Roll 1–2 dari 2 belum ditempatkan/);
