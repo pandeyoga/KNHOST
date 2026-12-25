@@ -302,9 +302,11 @@ async def _rencana(order: Dict[str, Any]) -> Dict[str, Any]:
     koreksi, susulan = await _nota_koreksi(order, shipped)
     before = (await gl.order_effective_totals(order))["grand"]   # sesudah nota koreksi; tanpa nota = `grand_total`
     after = round(float(booked["revenue"]) + float(booked["ppn"]), 2)
+    from services.ar_allocation_service import uang_lama_belum_bertanda
     paid = cns._uang_pelanggan(order)
     ongkir = sum(float(x.get("gross") or 0) for x in order.get("extra_billing_lines") or [] if isinstance(x, dict) and x.get("jenis") == "ongkir")
-    excess = round(max(0.0, min(await gl.order_advance_unrecognized(order), paid - after - ongkir)), 2)
+    uang_muka = await gl.order_advance_unrecognized(order) + await uang_lama_belum_bertanda(order)
+    excess = round(max(0.0, min(uang_muka, paid - after - ongkir)), 2)
     plan: Dict[str, Any] = {"blockers": blockers, "lines": lines, "tasks": tasks, "shipped": shipped,
                             "booked": booked, "totals": None, "closed": [], "susulan": susulan, "ongkir": ongkir,
                             "grand_total_before": before, "grand_total_after": after,
@@ -484,33 +486,36 @@ def _patch(order: Dict[str, Any], plan: Dict[str, Any], actor: Dict[str, Any], r
                                             "line_total": it.get("line_total")}
                                            for it in order.get("items") or []]}},
         "updated_at": now}
+    if plan["excess_to_deposit"] > EPS and not order.get("advance_to_deposit"):
+        # P1-F (R1-10) — bersama perubahan statusnya: proses yang putus sesudah ini masih tahu berapa yang harus dipindah
+        from services.ar_receipt_service import penanda_titipan
+        patch["advance_to_deposit"] = penanda_titipan(plan["excess_to_deposit"], reason, f"{SUMBER_TITIPAN}:{order['id']}",
+                                                      KATA_TITIPAN, actor, now)
     if request_id:
         patch["cancel_request_id"] = request_id   # penanda eksekusi permintaan ini — dibaca `so_cancel_service`
     return patch
 
 
 async def _pindah_kelebihan(order_id: str, actor: Dict[str, Any], reason: str) -> Dict[str, Any]:
-    """Langkah 6 — kelebihan = min(uang muka belum diakui, terbayar − nilai baru) → titipan (inti pesanan batal).
+    """Langkah 6 — kelebihan → titipan (inti pesanan batal). Nominalnya sudah tertulis bersama perubahan statusnya
+    (`_patch`); tanpa penanda (pesanan yang tertutup sebelum P1-F) dihitung `ar_receipt_service.kelebihan_uang_muka`.
 
-    Galat APA PUN di langkah ini — sebelum inti (memuat pesanan, `order_advance_unrecognized`, terbayar) maupun di
-    dalamnya — tidak menggagalkan tutup sisa yang sudah terjadi: hasil membawa `advance_to_deposit_error` (layar
-    menampilkannya) dan Finance diberi tahu tingkat `critical` (tinjauan akhir I3; dulu galat sebelum inti merambat
-    sesudah pesanan tertutup — langkah 8 terlewat, Finance tidak tahu). Galat di dalam inti sudah diberitahukan inti;
+    Galat APA PUN di langkah ini tidak menggagalkan tutup sisa yang sudah terjadi: hasil membawa `advance_to_deposit_error`
+    (layar menampilkannya), Finance diberi tahu tingkat `critical` (tinjauan akhir I3), dan pemindahannya diteruskan
+    penyapu atau tombol Lanjutkan di Posting Gagal (`titipan_pesanan`). Galat di dalam inti sudah diberitahukan inti;
     pemberitahuan kembarnya disaring dedupe notifikasi (jenis & ref sama, belum dibaca)."""
     from services import ar_receipt_service as _ar
-    from services import credit_note_service as cns
-    from services import gl_service as gl
     fresh: Dict[str, Any] = {"id": order_id}
     kelebihan: Optional[float] = None   # None = belum terhitung saat galat
     try:
         fresh = await _load(order_id)
-        ongkir = sum(float(x.get("gross") or 0) for x in fresh.get("extra_billing_lines") or [] if x.get("jenis") == "ongkir")
-        kelebihan = 0.0 if fresh.get("advance_to_deposit") else max(0.0, min(
-            await gl.order_advance_unrecognized(fresh),
-            cns._uang_pelanggan(fresh) - (await gl.order_effective_totals(fresh))["grand"] - ongkir))
-        moved = await _ar.pindah_uang_muka_ke_titipan(fresh, actor, reason, round(kelebihan, 2),
-                                                      f"{SUMBER_TITIPAN}:{order_id}", KATA_TITIPAN)
-        tanda = fresh.get("advance_to_deposit") or {}   # sudah pindah sebelum servernya mati: nominalnya tetap disebut
+        tanda = fresh.get("advance_to_deposit") or {}
+        if tanda:
+            kelebihan = float(tanda.get("amount") or 0)
+        else:
+            fresh, kelebihan = await _ar.kelebihan_uang_muka(order_id)
+        moved = await _ar.pindah_uang_muka_ke_titipan(fresh, actor, reason, kelebihan, f"{SUMBER_TITIPAN}:{order_id}", KATA_TITIPAN)
+        # sudah pindah sebelum servernya mati: nominalnya tetap disebut
         return {"advance_to_deposit": moved or (float(tanda.get("amount") or 0) if tanda.get("deposit_done") else 0.0)}
     except Exception as exc:  # noqa: BLE001 — sisa sudah ditutup; pemindahan aman diulang (Finance diberi tahu)
         logger.error("Kelebihan uang pesanan %s (tutup sisa) gagal dipindah ke titipan: %s", order_id, exc)
@@ -641,6 +646,9 @@ async def _tutup(order: Dict[str, Any], actor: Dict[str, Any], dilanjutkan: bool
     try:
         tokens = await _klaim_tugas(oid, name)
         from services import gl_service as gl
+        from services.ar_allocation_service import tandai_uang_lama
+        if await tandai_uang_lama(oid):   # P1-F — uang lama yang belum bertanda ikut pindah
+            order = {**order, "payments": (await _load(oid)).get("payments")}
         await gl.seimbangkan_uang_muka(oid)   # G6-C — titipannya dihitung dari uang muka yang benar-benar belum terpakai
         plan = await _rencana(order)   # dari keadaan terkunci: pengiriman di antaranya ikut terhitung
         if plan["blockers"]:
