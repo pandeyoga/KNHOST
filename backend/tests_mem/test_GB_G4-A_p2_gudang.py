@@ -22,6 +22,7 @@ async def d(db, akun, sesi, kepala_admin):
     await db.warehouses.insert_one({"id": lain, "name": "Gudang Rancaekek", "entity_id": KANDA, "city": "Bandung", "site_id": uid("site"),
                                     "is_active": True, "created_at": now_iso()})
     dunia["lain"] = lain
+    await db.users.update_one({"id": dunia["gdg"]["id"]}, {"$set": {"location_warehouse_ids": [dunia["wid"], lain]}})      # penyiap barang di keduanya
     dunia["h"] = {}
     for w in (dunia["wid"], lain):
         u = await akun("warehouse", entitas=(KSC, KANDA))
