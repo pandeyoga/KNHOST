@@ -23,6 +23,7 @@ import { uomSelectOptions } from "../../utils/uomCatalog";
 import apiErrorText from "../../utils/apiError";
 import { PilihBanyak } from "../rnd/RndField";
 import { Isian } from "./daftarBagian";
+import { angkaKirim } from "../../utils/isianTertutup";
 import { TARIFF_UNITS } from "./RecipeFormModal";
 import { kodeApi, labelPemasokKode } from "../catalog/kodeProduk";
 
@@ -88,7 +89,7 @@ export default function MakloonFormModal({ open, editTarget, entities = [], term
     const payload = {
       ...form,
       capacity_per_month: parseFloat(form.capacity_per_month) || 0,
-      default_tariff: parseFloat(form.default_tariff) || 0,
+      default_tariff: angkaKirim(form.default_tariff),
       lead_time_days: parseInt(form.lead_time_days, 10) || 0,
     };
     if (!bolehPemasok) delete payload.supplier_id;   // KODE P-11 — tanpa hak lihat pemasok: tautan tidak disentuh

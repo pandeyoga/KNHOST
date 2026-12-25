@@ -644,8 +644,8 @@ async def patch_line(grn_id: str, line_no: int, body: Any, actor: Dict[str, Any]
             line["ocr_expected_rolls"] = [dict(r) for r in prev.values()]
         rows = []
         for i, r in enumerate(body.expected_rolls, 1):
-            old = prev.get(i) or {}
-            row = {"seq": i, **r.model_dump(), "length_text": "", "group": old.get("group") or "manual"}
+            old = prev.get(r.seq if r.seq is not None else i) or {}   # tanpa nomor (layar lama): menurut urutan
+            row = {**r.model_dump(), "seq": i, "length_text": "", "group": old.get("group") or "manual"}
             if "doc_status" in old:
                 row.update({k: old.get(k) for k in ("doc_length", "doc_length_text", "doc_weight_kg", "doc_status")})
                 row["corrected"] = row.get("length") != old.get("doc_length") or row.get("weight_kg") != old.get("doc_weight_kg")

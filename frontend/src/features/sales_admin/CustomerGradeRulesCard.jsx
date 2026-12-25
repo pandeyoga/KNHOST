@@ -13,6 +13,7 @@ export default function CustomerGradeRulesCard({ selectedEntity = "all" }) {
   const { options, gradeRank } = useDomainEnums();
   const GRADES = options("grade").map((o) => o.value).filter((g) => g !== "BS");
   const meetsMin = (g) => !rule.min_grade || (gradeRank(g) ?? 99) <= (gradeRank(rule.min_grade) ?? 99);
+  const [tertutup, setTertutup] = useState(false);   // G2-D — grade tidak tampil untuk akun ini: aturan tersimpan hanya dibaca
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -22,6 +23,7 @@ export default function CustomerGradeRulesCard({ selectedEntity = "all" }) {
     setMsg(""); setErr("");
     axios.get(`${API}/customers/${cid}/grade-rules`).then((r) => {
       const x = r.data?.rule;
+      setTertutup(Boolean(x) && !("min_grade" in x));
       setRule({ min_grade: x?.min_grade || "", preferred_grades: x?.preferred_grades || [],
                 accept_bs: !!x?.accept_bs, note: x?.note || "" });
       if (!x) setMsg("Belum ada aturan — rekomendasi grade tidak ditampilkan untuk pelanggan ini.");
@@ -58,7 +60,8 @@ export default function CustomerGradeRulesCard({ selectedEntity = "all" }) {
       <div className="grid gap-2.5 p-3 text-fs-12">
         <PelangganSelect testId="grade-rule-customer" value={cid} label="Pilih pelanggan…" wajib onSelect={(c) => setCid(c.id)}
           daftar={selectedEntity && selectedEntity !== "all" ? { entity_id: selectedEntity } : undefined} />
-        {cid && (
+        {cid && tertutup && <p className="text-fs-12 text-kn-text-2" data-testid="grade-rule-tertutup">Pelanggan ini sudah punya aturan, tetapi grade tidak tampil untuk akun Anda. Minta rekan yang boleh melihat grade untuk mengubahnya.</p>}
+        {cid && !tertutup && (
           <>
             <div><p className="mb-1 font-semibold">Minimum grade <span className="font-normal text-kn-text-2">(grade lebih tinggi boleh; lebih rendah ditolak · kosong = semua non-BS)</span></p>
               <KNSelect data-testid="grade-rule-min" className="input" value={rule.min_grade} aria-label="Grade minimum"
