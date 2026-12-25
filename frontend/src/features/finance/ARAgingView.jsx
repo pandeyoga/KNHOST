@@ -285,7 +285,7 @@ export default function ARAgingView({ selectedEntity, currentUser, focusDoc, onC
           berada di bawah tabel ringkasan + catatan kaki (di luar pandangan). */}
       {selected && (
         <DetailModal onClose={() => { setSelected(null); setDetail(null); setPaidMsg(""); setAccrueMsg(null); }}
-          label="Rincian piutang pelanggan" testId="ar-aging-detail-modal">
+          label="Rincian piutang pelanggan" testId="ar-aging-detail-modal" framed showClose={false}>
           <ARAgingDetail
             detail={detail}
             customerId={selected}

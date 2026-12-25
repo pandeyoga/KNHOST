@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Clock3, Hourglass, Loader2, Repeat, UserCheck, Wand2, XCircle } from "lucide-react";
+import { Loader2, Wand2 } from "lucide-react";
 import Button from "../../components/Button";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import { useAppNav } from "../../context/AppNavContext";
@@ -11,6 +11,7 @@ import { entityShortById } from "../../utils/entityLabel";
 import { formatCurrency, formatDate, formatDateTime } from "../../utils/formatters";
 import { kpiValueParts } from "../finance/financeShared";
 import { confirmAction, dismissAction, fetchAction, secondAction } from "./tanyaApi";
+import StatusBadge from "../../components/StatusBadge";
 
 // AG-T1 — status kartu = ikon + teks + warna (KN_37 §1 butir 3). `failed` dan `expired` tidak bisa diulang.
 // Label lewat `docStatusLabel` (peta lokal kartu didahulukan) → kode status tak dikenal tidak pernah tampil mentah.
@@ -30,26 +31,21 @@ export const kartuDiajukan = (doc) => doc?.status === "confirmed" && Number(doc?
   && doc?.result?.document?.type === "cash_out_request";
 export const statusKartu = (doc) => (kartuDiajukan(doc) ? "submitted" : doc?.status);
 const STATUS_TONE = {
-  pending: { Icon: Clock3, tone: "bg-kn-warning-soft text-kn-warning-text" },
-  running: { Icon: Loader2, tone: "bg-kn-action-soft text-kn-action", spin: true },
-  confirmed: { Icon: CheckCircle2, tone: "bg-kn-success-soft text-kn-success-text" },
-  dismissed: { Icon: XCircle, tone: "bg-kn-neutral-soft text-kn-neutral" },
-  failed: { Icon: AlertTriangle, tone: "bg-kn-danger-soft text-kn-danger-text" },
-  expired: { Icon: Hourglass, tone: "bg-kn-neutral-soft text-kn-neutral" },
-  superseded: { Icon: Repeat, tone: "bg-kn-neutral-soft text-kn-neutral" },
-  awaiting_second: { Icon: UserCheck, tone: "bg-kn-warning-soft text-kn-warning-text" },   // AG-T5
-  submitted: { Icon: Clock3, tone: "bg-kn-warning-soft text-kn-warning-text" },
+  pending: { icon: "clock", tone: "warning" },
+  running: { icon: "dot", tone: "info" },
+  confirmed: { icon: "check", tone: "success" },
+  dismissed: { icon: "x", tone: "neutral" },
+  failed: { icon: "alert", tone: "danger" },
+  expired: { icon: "clock", tone: "neutral" },
+  superseded: { icon: "archive", tone: "neutral" },
+  awaiting_second: { icon: "clock", tone: "warning" },   // AG-T5
+  submitted: { icon: "clock", tone: "warning" },
 };
 
 /** Pil status kartu: ikon + teks + warna (KN_37 §1 butir 3); kode tak dikenal tidak tampil mentah (`docStatusLabel`). */
 export function StatusPill({ status, labels = STATUS_LABEL, testId = "tanya-action-pill" }) {
-  const s = STATUS_TONE[status] || { Icon: Clock3, tone: "bg-kn-neutral-soft text-kn-neutral" };
-  const { Icon } = s;
-  return (
-    <span className={`status-pill ${s.tone}`} data-testid={testId}>
-      <Icon size={12} aria-hidden="true" className={s.spin ? "animate-spin" : ""} />{docStatusLabel(status, labels)}
-    </span>
-  );
+  const s = STATUS_TONE[status] || { icon: "clock", tone: "neutral" };
+  return <StatusBadge testId={testId} status={status} tone={s.tone} icon={s.icon} label={docStatusLabel(status, labels)} />;
 }
 
 function PoLines({ pos, qty, setQty, editable }) {

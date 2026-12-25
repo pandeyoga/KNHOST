@@ -18,7 +18,7 @@
  * (`jagaPindai`: < 50 ms antar-huruf) yang mendarat di kolom qty/teks dikembalikan ke nilai semula dan dipindai.
  */
 import { useMemo, useRef, useState } from "react";
-import { ListPlus, Loader2, PackageMinus, ScanLine, Trash2 } from "lucide-react";
+import { ListPlus, PackageMinus, ScanLine, Trash2 } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import DecimalInput from "../../../components/DecimalInput";
 import FormModal from "../../../components/FormModal";
@@ -31,6 +31,8 @@ import { parseDecimal } from "../../../utils/decimalInput";
 import { formatQty, todayWib } from "../../../utils/formatters";
 import RollStockPicker from "./RollStockPicker";
 import { denganKunci, kodePindai, teksGalat, useIsianBerubah } from "./manualShared";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import Button, { IconButton } from "../../../components/Button";
 
 const PESAN_NADA = { ok: "text-kn-success-text", warn: "text-kn-warning-text", bad: "text-kn-danger-text" };
 //: Pemindai USB mengetik satu kode dalam beberapa milidetik per huruf; manusia ≥ ±80 ms. Enter sesudah ≥ 3 huruf
@@ -224,18 +226,16 @@ export default function ManualIssueForm({ doc = null, user, warehouses = [], tuj
   return (
     <FormModal open onClose={onClose} dirty={berubah} size="lg" icon={PackageMinus} testId="bkl-form"
       title={doc ? `Ubah draf ${doc.number}` : "Barang Keluar Manual baru"}
-      subtitle="Roll keluar tanpa SO · draf tidak memesan roll · stok keluar saat diposting (tanpa jurnal)"
+      subtitle="Roll keluar tanpa pesanan penjualan. Draf belum memesan roll; stok keluar saat diposting, tanpa jurnal."
       busy={busy} error={err}
       footer={({ tutup }) => (
-        <div className="flex items-center justify-end gap-2">
-          <button type="button" className="secondary-button" data-testid="bkl-form-cancel" disabled={busy} onClick={tutup}>
-            Batal</button>
-          <button type="button" className="primary-button" data-testid="bkl-form-submit" disabled={busy} onClick={simpan}>
-            {busy && <Loader2 size={13} className="animate-spin" aria-hidden="true" />} Simpan draf</button>
-        </div>
+        <>
+          <Button testId="bkl-form-cancel" disabled={busy} onClick={tutup}>Batal</Button>
+          <Button jenis="utama" testId="bkl-form-submit" sibuk={busy} onClick={simpan}>Simpan draf</Button>
+        </>
       )}>
       <div className="grid gap-3">
-        <section className="rounded-lg border border-kn-divider p-2.5" data-testid="bkl-scan-box">
+        <section data-testid="bkl-scan-box">
           <div className="flex flex-wrap items-end gap-2">
             <label className="min-w-[220px] flex-1">
               <span className="field-label flex items-center gap-1"><ScanLine size={14} aria-hidden="true" /> 1. Pindai / ketik nomor roll, lalu Enter</span>
@@ -260,50 +260,34 @@ export default function ManualIssueForm({ doc = null, user, warehouses = [], tuj
               sudahAda={sudahAda} onTambah={tambahDariStok} onClose={() => { setStok(false); fokusPindai(); }} />
           )}
           {baris.length > 0 ? (
-            <div className="table-container mt-2 overflow-x-auto">
-              <table className="data-table w-full">
-                <thead><tr><th>Roll</th><th>Barang</th><th>Rak</th><th className="text-right">Panjang</th>
-                  <th>Qty keluar</th><th aria-label="Hapus" /></tr></thead>
-                <tbody>
-                  {baris.map((b, i) => {
-                    const h = hitung[i];
-                    return (
-                      <tr key={b.roll_id} data-testid={`bkl-line-${b.roll_id}`}>
-                        <td className="font-mono font-semibold">{b.roll_no}</td>
-                        <td>{b.sku || "—"}<span className="block text-fs-12 text-kn-text-2">{b.product_name}{b.lot ? ` · ${b.lot}` : ""}</span>
-                          {!b.tersedia && (
-                            <span className="block text-fs-12 font-semibold text-kn-danger-text" data-testid={`bkl-line-${b.roll_id}-alasan`}>
-                              {b.alasan || "Roll tidak tersedia."}</span>
-                          )}</td>
-                        <td>{b.bin_code || "—"}</td>
-                        <td className="text-right tabular-nums">{formatQty(b.panjang)} {b.unit}</td>
-                        <td className="min-w-[160px]">
-                          <DecimalInput data-testid={`bkl-line-${b.roll_id}-qty`} value={b.qty} placeholder="kosong = utuh"
-                            suffix={b.unit} invalid={Boolean(h.error)} onChange={(v) => setQty(b.roll_id, v)}
-                            onKeyDown={(e) => jagaPindai(e, { nilai: b.qty, pulihkan: (v) => setQty(b.roll_id, v), numerik: true })} />
-                          <span data-testid={`bkl-line-${b.roll_id}-hint`}
-                            className={`mt-0.5 block text-fs-12 ${h.error ? "text-kn-danger-text" : "text-kn-text-2"}`}>
-                            {h.error || h.hint}</span>
-                        </td>
-                        <td className="text-right">
-                          <button type="button" className="icon-button" aria-label={`Hapus roll ${b.roll_no} dari daftar`}
-                            data-testid={`bkl-line-${b.roll_id}-remove`}
-                            onClick={() => { setBaris((xs) => xs.filter((x) => x.roll_id !== b.roll_id)); fokusPindai(); }}>
-                            <Trash2 size={14} />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable className="mt-2" testId="bkl-lines-table" rows={baris.map((b, i) => ({ ...b, h: hitung[i] }))} rowKey="roll_id"
+              rowTestId={(b) => `bkl-line-${b.roll_id}`} what="roll" columns={[
+                { key: "roll_no", header: "Roll", mobile: "title", render: (b) => <b>{b.roll_no}</b> },
+                { key: "product_name", header: "Barang", mobile: "field", mobileWrap: true, priority: 1, wrap: !baris.every((x) => x.tersedia), lebar: 240, render: (b) => (
+                  <span>{[b.sku, b.product_name].filter(Boolean).join(" ")}
+                    {!b.tersedia && (
+                      <span className="block font-semibold text-kn-danger-text" data-testid={`bkl-line-${b.roll_id}-alasan`}>{b.alasan || "Roll tidak tersedia."}</span>
+                    )}</span>) },
+                { key: "lot", header: "Lot", mobile: "subtitle" },
+                { key: "bin_code", header: "Rak" },
+                { key: "panjang", header: "Panjang", align: "right", mobile: "amount", render: (b) => `${formatQty(b.panjang)} ${b.unit}` },
+                { key: "qty", header: "Panjang keluar", wrap: true, mobileWrap: true, priority: 0, render: (b) => (
+                  <div className="min-w-[160px]">
+                    <DecimalInput data-testid={`bkl-line-${b.roll_id}-qty`} value={b.qty} placeholder="kosong = utuh"
+                      suffix={b.unit} invalid={Boolean(b.h.error)} onChange={(v) => setQty(b.roll_id, v)}
+                      onKeyDown={(e) => jagaPindai(e, { nilai: b.qty, pulihkan: (v) => setQty(b.roll_id, v), numerik: true })} />
+                    <span data-testid={`bkl-line-${b.roll_id}-hint`} className={`mt-0.5 block text-fs-12 ${b.h.error ? "text-kn-danger-text" : "text-kn-text-2"}`}>
+                      {b.h.error || b.h.hint}</span>
+                  </div>) },
+              ]} actionsHeader={<span className="sr-only">Hapus</span>} actions={(b) => (
+                <IconButton kecil icon={Trash2} label={`Hapus roll ${b.roll_no} dari daftar`} testId={`bkl-line-${b.roll_id}-remove`}
+                  onClick={() => { setBaris((xs) => xs.filter((x) => x.roll_id !== b.roll_id)); fokusPindai(); }} />)} />
           ) : (
             <p className="mt-2 text-fs-12 text-kn-text-2" data-testid="bkl-lines-empty">Belum ada roll di daftar keluar.</p>
           )}
           {baris.length > 0 && (
             <p className="mt-1 text-fs-12 font-semibold text-kn-text" data-testid="bkl-form-total">
-              {formatQty(baris.length)} roll · {formatQty(hitung.filter((h) => h.sebagian).length)} sebagian (dipotong)</p>
+              {formatQty(baris.length)} roll, {formatQty(hitung.filter((h) => h.sebagian).length)} dipotong sebagian</p>
           )}
         </section>
 

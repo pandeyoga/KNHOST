@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { ClipboardCheck } from "lucide-react";
 import FormModal from "../../../components/FormModal";
+import KNDatePicker from "../../../components/KNDatePicker";
 import { recordProgress, uploadProgressAttachment } from "./makloonApi";
 import { MAKS_LAMPIRAN } from "./MkoProgressHistory";
 import { formatDate } from "../../../utils/formatters";
@@ -87,8 +88,7 @@ export default function MkoProgressModal({ row, onClose, onDone }) {
             onChange={(e) => setQty(e.target.value)} placeholder="mis. 1200" />
         </label>
         <label className="text-fs-12 font-semibold">Janji kirim baru
-          <input className="field mt-1" type="date" data-testid="mko-progress-janji" value={janji}
-            min={row.kirim_tanggal || undefined} onChange={(e) => setJanji(e.target.value)} />
+          <KNDatePicker className="mt-1" data-testid="mko-progress-janji" value={janji} min={row.kirim_tanggal || undefined} onChange={(v) => setJanji(v || "")} />
         </label>
         <label className="text-fs-12 font-semibold sm:col-span-2">Catatan
           <textarea className="field mt-1" rows={2} maxLength={300} data-testid="mko-progress-note" value={note}

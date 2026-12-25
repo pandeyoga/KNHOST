@@ -11,7 +11,7 @@
  * tombol mati menulis alasannya di sampingnya.
  */
 import { useCallback, useEffect, useState } from "react";
-import { Landmark, RefreshCw, Save } from "lucide-react";
+import { RefreshCw, Save } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
 import KNSelect from "../../components/KNSelect";
@@ -22,6 +22,8 @@ import { formatCurrency, todayWib } from "../../utils/formatters";
 import { entityFullById } from "../../utils/entityLabel";
 import { can } from "../../config/roles";
 import { useEntityScope } from "../../context/EntityScopeContext";
+import { Bagian } from "../../components/Kotak";
+import Button, { IconButton } from "../../components/Button";
 
 export const KETERANGAN_SALDO = "Isi sekali bila penggajian mulai dipakai di tengah tahun, supaya hitung ulang pajak akhir tahun benar.";
 
@@ -95,17 +97,14 @@ export default function EmployeeTaxOpeningSection({ employee, currentUser }) {
   }
 
   return (
-    <div className="section-card" data-testid="emp-tax-opening">
-      <div className="section-head flex-wrap gap-2">
-        <h3 className="flex items-center gap-2" data-testid="emp-tax-opening-title"><Landmark size={14} className="text-kn-action" aria-hidden="true" />Saldo awal pajak {year}</h3>
-        <button type="button" data-testid="emp-tax-opening-refresh" onClick={load} className="secondary-button btn-sm ml-auto whitespace-nowrap"><RefreshCw size={13} /> Muat ulang</button>
-      </div>
+    <Bagian garis testId="emp-tax-opening" judul={<span data-testid="emp-tax-opening-title">Saldo awal pajak {year}</span>}
+      kanan={<IconButton kecil icon={RefreshCw} label="Muat ulang" testId="emp-tax-opening-refresh" onClick={load} />}>
       {state === "loading" ? (
-        <div className="section-pad text-fs-13 text-kn-text-2" role="status">Memuat saldo awal pajak…</div>
+        <p className="text-fs-13 text-kn-text-2" role="status">Memuat saldo awal pajak…</p>
       ) : state === "error" ? (
-        <div className="section-pad"><ErrorNotice testId="emp-tax-opening-error" message={`Saldo awal pajak tidak bisa dimuat. ${err}`.trim()} onRetry={load} /></div>
+        <ErrorNotice testId="emp-tax-opening-error" message={`Saldo awal pajak tidak bisa dimuat. ${err}`.trim()} onRetry={load} />
       ) : (
-        <div className="section-body space-y-3">
+        <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-fs-12 font-semibold text-kn-text-2">Tahun pajak</span>
             <div className="w-24"><KNSelect data-testid="emp-tax-opening-year" value={String(year)} onValueChange={(v) => setYear(Number(v))} className="field" options={yearOpts} aria-label="Tahun pajak" /></div>
@@ -127,12 +126,12 @@ export default function EmployeeTaxOpeningSection({ employee, currentUser }) {
           </div>
           {formErr && <p className="text-fs-12 text-kn-danger-text" role="alert" data-testid="emp-tax-opening-form-error">{formErr}</p>}
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" data-testid="emp-tax-opening-save" disabled={!!alasan || busy} onClick={simpan} className="primary-button btn-sm whitespace-nowrap"><Save size={13} /> {busy ? "Menyimpan…" : "Simpan"}</button>
+            <Button jenis="utama" kecil icon={Save} testId="emp-tax-opening-save" disabled={!!alasan || busy} onClick={simpan}>{busy ? "Menyimpan…" : "Simpan"}</Button>
             {alasan && <span className="text-fs-12 text-kn-text-2" data-testid="emp-tax-opening-why">{alasan}</span>}
             {saved && <span className="text-fs-12 text-kn-text-2" data-testid="emp-tax-opening-saved">Terakhir diubah {saved.updated_by || "—"}.</span>}
           </div>
         </div>
       )}
-    </div>
+    </Bagian>
   );
 }

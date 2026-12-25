@@ -41,6 +41,7 @@ import { Angka, useHalaman } from "../tabelUang";
 import {
   OVERDUE_LOOK, TEKS_SEMUA_PT, TEKS_SETORAN_SENDIRI, TEKS_TANPA_IZIN_TERIMA, ageText, cashHoldingStatus,
 } from "./cashHoldingShared";
+import StatusBadge from "../../../components/StatusBadge";
 
 const PAGE_SIZE = 20;
 const SETORAN_SEKALI = 200;   // setoran menunggu diterima dimuat sekaligus; jumlahnya dari server
@@ -55,21 +56,11 @@ const CSV = [
 
 function StatusPill({ status, testId }) {
   const st = cashHoldingStatus(status);
-  const Icon = st.icon;
-  return (
-    <span className={`status-pill whitespace-nowrap ${st.cls}`} data-testid={testId}>
-      <Icon size={12} aria-hidden="true" />{st.label}
-    </span>
-  );
+  return <StatusBadge testId={testId} tone={st.tone} icon={st.ikon} label={st.label} />;
 }
 
 function OverduePill({ testId }) {
-  const Icon = OVERDUE_LOOK.icon;
-  return (
-    <span className={`status-pill whitespace-nowrap ${OVERDUE_LOOK.cls}`} data-testid={testId}>
-      <Icon size={12} aria-hidden="true" />{OVERDUE_LOOK.label}
-    </span>
-  );
+  return <StatusBadge testId={testId} tone="danger" icon="alert" label={OVERDUE_LOOK.label} />;
 }
 
 /** Dua jawaban server → satu daftar: setoran yang menunggu, lalu sisa titipan per orang yang belum diajukan setorannya. */

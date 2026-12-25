@@ -173,7 +173,7 @@ test("Rincian pemasok: tagihan di kontrabon tidak bisa dicentang/dibayar langsun
   expect(q("ap-detail-cb-pay-cb2")).not.toBeNull();
   expect(q("ap-detail-cb-pay-cb3")).toBeNull();
   await click(q("ap-detail-check-all"));
-  expect(nbsp(q("ap-detail-pay-many").textContent)).toMatch(/Bayar terpilih \(2\) · Rp 3\.152\.400/);
+  expect(nbsp(q("ap-detail-pay-many").textContent)).toMatch(/Bayar terpilih \(2\), Rp 3\.152\.400/);
   await click(q("ap-detail-pay-many"));
   expect(dipilih.map((b) => b.bill_id)).toEqual(["vb18", "vb19"]);
 });

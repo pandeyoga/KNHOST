@@ -5,6 +5,7 @@ import { LineDoubtBody, writtenQty } from "./GrnOcrBits";
 import { LineEditForm, MappingCaption, PoValue, ROLE_OPTIONS, lineState, tgtBody, tgtKey } from "./GrnLineRow";
 import { grnApi } from "./grnApi";
 import { targetLabel } from "./grnTargets";
+import StatusBadge from "../../../components/StatusBadge";
 
 /** Baris SJ versi HP: satu kartu per baris — angka besar, tombol besar, edit di tempat. */
 export default function GrnLineCard({ grn, ln, targets, gradeOptions, run }) {
@@ -22,7 +23,7 @@ export default function GrnLineCard({ grn, ln, targets, gradeOptions, run }) {
           <p className="text-fs-13 font-semibold leading-snug">{ln.read?.description || ln.read?.item_code || "Tanpa deskripsi"}</p>
           {(ln.read?.po_ref || ln.ocr_po_ref !== undefined) && <p className="text-fs-12 text-kn-text-2">PO <PoValue ln={ln} /></p>}
         </div>
-        <span data-testid={`grn-line-card-status-${n}`} className={`whitespace-nowrap rounded-full px-2 py-0.5 text-fs-12 font-semibold ${tone}`}>{status}</span>
+        <StatusBadge testId={`grn-line-card-status-${n}`} tone={tone} label={status} />
       </div>
       {edit ? (
         <LineEditForm ln={ln} gradeOptions={gradeOptions} onCancel={() => setEdit(false)} onSave={async (b) => { if (await patch(b)) setEdit(false); }} />

@@ -9,7 +9,7 @@
  * lokasi kerja dari `GET /warehouse-sites`, dimuat hanya bila ada perubahan lokasi), jenis rekening ("Kas tunai").
  */
 import React, { useCallback, useEffect, useState } from "react";
-import { Check, Clock3, Plus, X } from "lucide-react";
+import { Check, X } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
 import useIntentKey from "../../hooks/useIntentKey";
@@ -20,6 +20,10 @@ import { formatCurrency, formatDate } from "../../utils/formatters";
 import { usePaymentMethods } from "../../config/paymentMethods";
 import { ACCOUNT_KIND_OPTIONS, purposeLabel } from "./BankAccountForm";
 import { labelJenisKas } from "./jenisKas";
+import Button from "../../components/Button";
+import { Bagian } from "../../components/Kotak";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
 
 const PAGE_SIZE = 50;
 
@@ -104,7 +108,7 @@ export default function BankAccountChangesPanel({ entityParam = "", canApprove =
 
   const summary = (row) => (
     <>
-      Rekening <strong>{row.account_name || "baru"}</strong> · <strong>{row.entity_name}</strong>
+      Rekening <strong>{row.account_name || "baru"}</strong>, <strong>{row.entity_name}</strong>
       <br />
       {(row.label_changes || row.changes || []).map((c) => (
         <React.Fragment key={c.field}>
@@ -147,17 +151,7 @@ export default function BankAccountChangesPanel({ entityParam = "", canApprove =
 
   if (!total && !err) return null;
   return (
-    <div className="section-card mb-3" data-testid="bank-changes">
-      <div className="section-head">
-        <div className="flex items-center gap-2">
-          <Clock3 size={16} className="text-kn-warning-text" aria-hidden="true" />
-          <h2>Perubahan menunggu persetujuan</h2>
-          <span className="status-pill bg-kn-warning-soft text-kn-warning-text" data-testid="bank-changes-count">
-            <Clock3 size={12} aria-hidden="true" />{total} menunggu
-          </span>
-        </div>
-      </div>
-      <div className="section-body">
+    <Bagian className="mb-4" testId="bank-changes" judul="Perubahan menunggu persetujuan" ket={<span data-testid="bank-changes-count">{total} menunggu</span>}>
         <ErrorNotice message={err} onRetry={load} onDismiss={() => setErr("")} testId="bank-changes-error" />
         {!canApprove && total > 0 && (
           <p className="mb-2 text-fs-12 text-kn-text-2" data-testid="bank-changes-readonly">
@@ -165,63 +159,27 @@ export default function BankAccountChangesPanel({ entityParam = "", canApprove =
           </p>
         )}
         {rows.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className="data-table head-wrap w-full" data-testid="bank-changes-table">
-              <thead>
-                <tr>
-                  <th>Rekening</th>
-                  <th>PT</th>
-                  <th>Perubahan (lama → baru)</th>
-                  <th>Diajukan</th>
-                  {canApprove && <th className="col-sticky-end">Keputusan</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.id} data-testid={`bank-change-row-${row.id}`}>
-                    <td className="font-semibold">
-                      {row.account_name || "—"}
-                      {row.action === "buat" && (
-                        <span className="ml-1 status-pill bg-kn-action-soft text-kn-action"><Plus size={12} aria-hidden="true" />Rekening baru</span>
-                      )}
-                    </td>
-                    <td>{row.entity_name}</td>
-                    <td>
-                      <ChangeLines row={row} text={text} />
-                      {row.reason && <p className="mt-0.5 text-fs-12 text-kn-text-2">Catatan: {row.reason}</p>}
-                    </td>
-                    <td className="whitespace-nowrap">{row.requested_by}<br /><span className="text-fs-12 text-kn-text-2">{formatDate(row.created_at)}</span></td>
-                    {canApprove && (
-                      <td className="col-sticky-end">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <button type="button" className="primary-button btn-sm" data-testid={`bank-change-approve-${row.id}`}
-                            disabled={Boolean(row.blocked_reason) || busyId === row.id} onClick={() => decide(row, "approve")}>
-                            <Check size={13} aria-hidden="true" />Setujui
-                          </button>
-                          <button type="button" className="danger-button btn-sm" data-testid={`bank-change-reject-${row.id}`}
-                            disabled={Boolean(row.blocked_reason) || busyId === row.id} onClick={() => decide(row, "reject")}>
-                            <X size={13} aria-hidden="true" />Tolak
-                          </button>
-                        </div>
-                        {row.blocked_reason && (
-                          <p className="mt-1 max-w-[220px] text-fs-12 text-kn-text-2" data-testid={`bank-change-blocked-${row.id}`}>
-                            Anda yang mengajukan — rekan lain yang memutus.
-                          </p>
-                        )}
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ResponsiveTable testId="bank-changes-table" rows={rows} rowTestId={(row) => `bank-change-row-${row.id}`} what="perubahan" columns={[
+            { key: "account_name", header: "Rekening", mobile: "title", render: (row) => (
+              <><b>{row.account_name || "—"}</b>{row.action === "buat" && <StatusBadge className="ml-1" tone="info" label="Rekening baru" />}</>) },
+            { key: "entity_name", header: "PT", mobile: "subtitle" },
+            { key: "perubahan", header: "Perubahan", wrap: true, mobileWrap: true, lebar: 420, render: (row) => (
+              <><ChangeLines row={row} text={text} />{row.reason && <span className="block text-fs-12 text-kn-text-2">Catatan: {row.reason}</span>}</>) },
+            { key: "requested_by", header: "Diajukan", render: (row) => <>{row.requested_by}<span className="block text-fs-12 text-kn-text-2">{formatDate(row.created_at)}</span></> },
+          ]}
+          actionsHeader="Keputusan" stickyActions actions={canApprove ? (row) => (row.blocked_reason
+            ? <span className="block max-w-[220px] whitespace-normal text-left text-fs-12 text-kn-text-2" data-testid={`bank-change-blocked-${row.id}`}>Anda yang mengajukan, jadi rekan lain yang memutus.</span>
+            : (
+              <>
+                <Button kecil icon={Check} testId={`bank-change-approve-${row.id}`} disabled={busyId === row.id} onClick={() => decide(row, "approve")}>Setujui</Button>
+                <Button kecil jenis="bahaya" icon={X} testId={`bank-change-reject-${row.id}`} disabled={busyId === row.id} onClick={() => decide(row, "reject")}>Tolak</Button>
+              </>)) : undefined} />
         )}
         {total > rows.length && (
           <p className="mt-2 text-fs-12 text-kn-text-2" data-testid="bank-changes-more">
             Menampilkan {rows.length} dari {total} perubahan (terbaru dulu). Putuskan yang tampil untuk melihat sisanya.
           </p>
         )}
-      </div>
-    </div>
+    </Bagian>
   );
 }

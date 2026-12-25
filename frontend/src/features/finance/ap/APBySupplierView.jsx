@@ -192,7 +192,7 @@ export default function APBySupplierView({ currentUser, selectedEntity }) {
         </>) : null} />
 
       {open && (
-        <DetailModal onClose={tutup} label="Rincian hutang pemasok" testId="ap-party-detail-modal">
+        <DetailModal onClose={tutup} label="Rincian hutang pemasok" testId="ap-party-detail-modal" framed showClose={false}>
           <APSupplierDetail detail={detail} loading={detailLoading} error={detailError} onRetry={() => loadDetail(open)}
             onClose={tutup} currentUser={currentUser} allPt={allPt} ptName={allPt ? "" : ptName} notice={notice}
             vendorKind={open?.vendor_kind || ""}

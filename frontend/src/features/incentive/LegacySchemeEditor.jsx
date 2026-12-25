@@ -13,7 +13,7 @@
  * (gerbang di `IncentiveSchemeView`), simpan = `sales_force.update` (`canCurrent`, sama dengan izin endpoint).
  */
 import { useEffect, useState } from "react";
-import { Award, Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import Button, { IconButton } from "../../components/Button";
 import EmptyState from "../../components/EmptyState";
@@ -23,6 +23,7 @@ import ResponsiveTable from "../../components/ResponsiveTable";
 import ErrorNotice from "../../components/ErrorNotice";
 import { canCurrent } from "../../config/roles";
 import { bulanIni, pilihanBulan } from "./MyIncentiveCard";
+import { Bagian } from "../../components/Kotak";
 
 export const TEKS_TANPA_UBAH = "Menyimpan jenjang komisi butuh akses Ubah di modul Pengawasan Tim Sales & Kredit.";
 const BASIS = [
@@ -113,11 +114,8 @@ export default function LegacySchemeEditor() {
     ...s, tiers: s.tiers.map((t, i) => (i === idx ? { ...t, [key]: val } : t)) }));
 
   return (
-    <section className="section-card" data-testid="legacy-scheme-editor">
-      <div className="section-head">
-        <h3 className="flex items-center gap-2"><Award size={14} className="text-kn-action" aria-hidden="true" />Jenjang komisi per sales</h3>
-      </div>
-      <div className="section-body space-y-3">
+    <Bagian garis judul="Jenjang komisi per sales" testId="legacy-scheme-editor">
+      <div className="space-y-3">
         {notice && <OkNotice message={notice} testId="legacy-scheme-notice" />}
         <ErrorNotice message={error} onRetry={loadScheme} onDismiss={() => setError("")} testId="legacy-scheme-error" />
         <div className="flex flex-wrap items-end gap-3">
@@ -171,7 +169,7 @@ export default function LegacySchemeEditor() {
           </>
         )}
       </div>
-    </section>
+    </Bagian>
   );
 }
 

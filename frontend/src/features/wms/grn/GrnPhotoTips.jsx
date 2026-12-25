@@ -24,7 +24,7 @@ export default function GrnPhotoTips() {
       {open && (
         <ul className="grid gap-2 px-3 pb-3 sm:grid-cols-2" data-testid="grn-photo-tips-list">
           {TIPS.map(([Icon, title, body], i) => (
-            <li key={title} data-testid={`grn-photo-tip-${i}`} className="flex gap-2 rounded-lg bg-white p-2 shadow-[0_1px_0_#E8EEF8]">
+            <li key={title} data-testid={`grn-photo-tip-${i}`} className="flex gap-2 rounded-lg bg-white p-2 border border-kn-divider">
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-kn-action-soft text-kn-action"><Icon size={14} /></span>
               <span className="text-fs-12 leading-snug text-kn-neutral"><b className="block text-fs-12 text-kn-text">{title}</b>{body}</span>
             </li>

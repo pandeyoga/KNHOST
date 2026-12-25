@@ -115,7 +115,7 @@ test("tagihan: barang di bawah baris tanpa klik (5 kolom); nomor membuka pratinj
   expect(cells[4]).toMatch(/150\.000/);
   await click(q("supplier-360-bill-doc-vb1"));
   expect(q("probe-preview").textContent).toBe("vendor_bill:vb1");
-  expect(q("supplier-360-bill-vb1").querySelectorAll(":scope > td").length).toBe(7);
+  expect(q("supplier-360-bill-vb1").querySelectorAll(":scope > td").length).toBe(8);   // tujuh kolom dan kolom aksi
 });
 
 test("kontrabon: faktur yang dipegang tampil di bawah baris; Bayar pada 'Dijadwalkan bayar'", async () => {
@@ -162,8 +162,8 @@ test("PO & retur berbarang; biaya masuk berhalaman tanpa Tampilkan; pembayaran t
 test("Penerimaan: enam kolom + barang (jumlah diterima, satuan, roll)", async () => {
   await mount(panel());
   await click(q("supplier-360-tab-penerimaan"));
-  const heads = [...q("supplier-360-receipts-table").querySelectorAll(":scope > thead > tr > th")].map((x) => norm(x.textContent));
-  expect(heads).toEqual(["Nomor", "Tanggal", "Surat jalan pemasok", "Gudang", "PO", "Status"]);
+  const heads = [...q("supplier-360-receipts-table").querySelector("thead").querySelectorAll("th")].map((x) => norm(x.textContent));
+  expect(heads).toEqual(["Nomor", "Tanggal", "Surat jalan pemasok", "Gudang", "PO", "Status", "Aksi"]);
   const row = norm(q("supplier-360-receipt-g1").textContent);
   expect(row).toContain("DN-77");
   expect(row).toContain("Gudang A");

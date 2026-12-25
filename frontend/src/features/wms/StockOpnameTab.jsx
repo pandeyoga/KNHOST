@@ -13,7 +13,7 @@
  * fisik. Untuk pemegang `inventory.cycle_count` (penyetuju juga); peran tanpa menu RFID melihat baris pilihan sendiri
  * (Hitung fisik · Pendaftaran awal) supaya metode Sapu RFID tetap tertutup bagi mereka.
  */
-import PageTabs from "../../components/PageTabs";
+import Button from "../../components/Button";
 import { useAppNav } from "../../context/AppNavContext";
 import CycleCount from "../inventory/CycleCount";
 import CycleCountPanel from "../rfid/CycleCountPanel";
@@ -41,8 +41,13 @@ export default function StockOpnameTab({
   return (
     <div data-testid="wms-opname-tab" className="grid min-w-0 grid-cols-1 gap-3">
       {metode.length > 1 && (
-        <div data-testid={rfidAllowed ? "wms-opname-method-row" : "wms-opname-register-row"}>
-          <PageTabs testId="wms-opname-method" ariaLabel="Cara opname" value={active} onChange={(k) => onMethodChange?.(k)} tabs={metode} />
+        <div data-testid={rfidAllowed ? "wms-opname-method-row" : "wms-opname-register-row"} role="group" aria-label="Cara opname"
+          className="flex flex-wrap items-center gap-2 text-fs-13">
+          <span className="text-kn-text-2">Cara opname:</span>
+          {metode.map((m) => (
+            <Button key={m.key} kecil aria-pressed={active === m.key} title={m.title} testId={`wms-opname-method-${m.key}`}
+              className={active === m.key ? "!border-kn-action !text-kn-action" : ""} onClick={() => onMethodChange?.(m.key)}>{m.label}</Button>
+          ))}
         </div>
       )}
       {active === "register" ? (

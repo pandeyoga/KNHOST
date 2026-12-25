@@ -456,7 +456,7 @@ export default function FinanceDesk({ currentUser, selectedEntity = "all", onOpe
     </div>
   ) : hp ? isiHp : groups.length === 0 ? (
     !galat.length && (
-      <div className="section-card section-pad text-center text-fs-13 text-kn-text-2" data-testid={`${P}-empty`}>
+      <div className="py-6 text-center text-fs-13 text-kn-text-2" data-testid={`${P}-empty`}>
         {adaSumber ? TEKS_KOSONG : TEKS_TANPA_AKSES}
       </div>
     )

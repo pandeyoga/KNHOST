@@ -13,7 +13,7 @@ export default function DeskQueueGrid({ queues, testPrefix, kartu }) {
     <div className="grid gap-3">
       {filled.length > 0 && <div className={DESK_GRID_CLASS}>{filled.map(kartu)}</div>}
       {empty.length > 0 && (
-        <section data-testid={`${testPrefix}-kosong`} className="section-card section-pad">
+        <section data-testid={`${testPrefix}-kosong`} className="border-t border-kn-divider pt-3">
           <h3 className="flex items-center gap-1.5 text-fs-13 font-semibold text-kn-text">
             <CheckCircle2 size={16} className="shrink-0 text-kn-success-text" aria-hidden="true" />
             {filled.length > 0 ? `Sudah bersih (${empty.length})` : "Semua antrean bersih, tidak ada yang perlu dikerjakan."}

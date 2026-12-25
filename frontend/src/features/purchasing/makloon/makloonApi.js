@@ -145,8 +145,8 @@ export const TENGGAT_META = {
 
 export const CLAIM_STATUS_META = {
   none: { label: "—", cls: "pill-muted" },
-  open: { label: "Selisih Terbuka", cls: "pill-warning" },
-  pending_approval: { label: "Menunggu Persetujuan", cls: "pill-info" },
+  open: { label: "Selisih terbuka", cls: "pill-warning" },
+  pending_approval: { label: "Menunggu persetujuan", cls: "pill-info" },
   approved: { label: "Disetujui", cls: "pill-success" },
   rejected: { label: "Ditolak", cls: "pill-danger" },
 };

@@ -35,6 +35,9 @@ import EntityScopeBanner from "../../components/EntityScopeBanner";
 import MoneyInput from "../../components/MoneyInput";
 import { parseDecimal } from "../../utils/decimalInput";
 import { useAppNav } from "../../context/AppNavContext";
+import Button, { IconButton } from "../../components/Button";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import { KakiTotal } from "./tabelUang";
 
 // PK-42 — nilai isian rupiah (teks `MoneyInput`, koma desimal boleh) → angka; kosong/tak sah → 0.
 const amt = (v) => { const n = parseDecimal(v); return Number.isFinite(n) ? n : 0; };
@@ -211,57 +214,29 @@ export default function JournalEntryModal({ accounts, onClose, onSaved }) {
         </div>
       )}
 
-      <div className="overflow-x-auto rounded-md border border-kn-divider">
-        <table className="w-full text-fs-12">
-          <thead>
-            <tr className="text-left text-fs-12 font-bold uppercase text-kn-text-2 bg-kn-neutral-soft border-b border-kn-divider">
-              <th className="px-2 py-2 min-w-[220px]">Akun</th>
-              <th className="px-2 py-2 text-right w-[160px]">Debit</th>
-              <th className="px-2 py-2 text-right w-[160px]">Kredit</th>
-              <th className="px-2 py-2 w-[40px]"></th>
-            </tr>
-          </thead>
-          <tbody>
-            {lines.map((l, i) => (
-              <tr key={i} data-testid={`je-line-${i}`} className="border-b border-kn-divider last:border-0">
-                <td className="px-2 py-1.5 align-top">
-                  <KNSelect data-testid={`je-line-account-${i}`} className="field py-1 text-fs-12" value={l.account_code}
-                    onValueChange={(v) => {
-                      const t = typesOf(v);
-                      setLine(i, { account_code: v, party_type: t.length === 1 ? t[0] : "", party_id: "" });
-                    }} options={accountOptions} placeholder="Pilih akun" searchable />
-                  {typesOf(l.account_code).length > 0 && (
-                    <PartyPicker index={i} types={typesOf(l.account_code)}
-                      required={Boolean(byCode[l.account_code]?.party_required)} partyType={l.party_type}
-                      partyId={l.party_id} onChange={(patch) => setLine(i, patch)} />
-                  )}
-                </td>
-                <td className="px-2 py-1.5 align-top">
-                  <MoneyInput testId={`je-line-debit-${i}`} className="field py-1 text-fs-13 text-right" value={l.debit}
-                    aria-label={`Debit baris ${i + 1}`}
-                    onChange={(v) => setLine(i, { debit: v, credit: v ? "" : l.credit })} placeholder="0" />
-                </td>
-                <td className="px-2 py-1.5 align-top">
-                  <MoneyInput testId={`je-line-credit-${i}`} className="field py-1 text-fs-13 text-right" value={l.credit}
-                    aria-label={`Kredit baris ${i + 1}`}
-                    onChange={(v) => setLine(i, { credit: v, debit: v ? "" : l.debit })} placeholder="0" />
-                </td>
-                <td className="px-2 py-1.5 text-center align-top">
-                  <button type="button" data-testid={`je-line-remove-${i}`} className="icon-button text-kn-danger-text" onClick={() => removeLine(i)} aria-label="Hapus baris" disabled={lines.length <= 2}><Trash2 size={13} /></button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr className="bg-kn-neutral-soft border-t border-kn-divider font-semibold">
-              <td className="px-2 py-2 text-right text-fs-12 text-kn-text-2">Total</td>
-              <td className="px-2 py-2 text-right tabular-nums" data-testid="je-total-debit">{formatCurrency(totals.debit)}</td>
-              <td className="px-2 py-2 text-right tabular-nums" data-testid="je-total-credit">{formatCurrency(totals.credit)}</td>
-              <td></td>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
+      <ResponsiveTable testId="je-lines" rows={lines} rowKey={(l, i) => i} rowTestId={(l, i) => `je-line-${i}`} what="baris" columns={[
+        { key: "akun", header: "Akun", mobile: "title", wrap: true, lebar: 420, render: (l, i) => (
+          <>
+            <KNSelect data-testid={`je-line-account-${i}`} aria-label={`Akun baris ${i + 1}`} className="field" value={l.account_code}
+              onValueChange={(v) => {
+                const t = typesOf(v);
+                setLine(i, { account_code: v, party_type: t.length === 1 ? t[0] : "", party_id: "" });
+              }} options={accountOptions} placeholder="Pilih akun" searchable />
+            {typesOf(l.account_code).length > 0 && (
+              <PartyPicker index={i} types={typesOf(l.account_code)}
+                required={Boolean(byCode[l.account_code]?.party_required)} partyType={l.party_type}
+                partyId={l.party_id} onChange={(patch) => setLine(i, patch)} />
+            )}
+          </>) },
+        { key: "debit", header: "Debit", align: "right", lebar: 170, render: (l, i) => (
+          <MoneyInput testId={`je-line-debit-${i}`} className="field text-right" value={l.debit} aria-label={`Debit baris ${i + 1}`}
+            onChange={(v) => setLine(i, { debit: v, credit: v ? "" : l.credit })} placeholder="0" />) },
+        { key: "credit", header: "Kredit", align: "right", lebar: 170, render: (l, i) => (
+          <MoneyInput testId={`je-line-credit-${i}`} className="field text-right" value={l.credit} aria-label={`Kredit baris ${i + 1}`}
+            onChange={(v) => setLine(i, { credit: v, debit: v ? "" : l.debit })} placeholder="0" />) },
+        { key: "hapus", header: "", mobileLabel: "Hapus", render: (l, i) => (
+          <IconButton kecil icon={Trash2} label="Hapus baris" testId={`je-line-remove-${i}`} onClick={() => removeLine(i)} disabled={lines.length <= 2} />) },
+      ]} footer={<KakiTotal label="Jumlah" butir={[{ label: "Debit", nilai: totals.debit, testId: "je-total-debit" }, { label: "Kredit", nilai: totals.credit, testId: "je-total-credit" }]} />} />
 
       {hiddenControl && (
         <p data-testid="je-control-note" className="mt-2 text-fs-12 text-kn-text-2">
@@ -271,13 +246,13 @@ export default function JournalEntryModal({ accounts, onClose, onSaved }) {
       )}
 
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <button type="button" data-testid="je-add-line" className="secondary-button" onClick={addLine}><Plus size={13} /> Tambah Baris</button>
+        <Button icon={Plus} testId="je-add-line" onClick={addLine}>Tambah baris</Button>
         {/* G1-46 — jurnal masih kosong (Σ debit = Σ kredit = 0) tampil netral, bukan "Selisih Rp 0" merah. */}
         {(() => {
           const empty = !balanced && twoSidedLines === 0 && Math.abs(totals.diff) < 0.005;
-          const cls = balanced ? "bg-kn-success-soft text-kn-success-text" : empty ? "bg-kn-neutral-soft text-kn-text-2" : "bg-kn-danger-soft text-kn-danger-text";
+          const cls = balanced ? "text-kn-success-text" : empty ? "text-kn-text-2" : "text-kn-danger-text";
           return (
-            <span data-testid="je-balance-indicator" className={`ml-auto text-fs-12 font-semibold inline-flex items-center gap-1 rounded-full px-3 py-1 ${cls}`}>
+            <span data-testid="je-balance-indicator" className={`ml-auto inline-flex items-center gap-1 text-fs-13 font-semibold ${cls}`}>
               <Scale size={13} />{balanced ? "Seimbang" : twoSidedLines > 0 ? "Baris berisi debit & kredit" : empty ? "Belum ada nominal" : `Selisih ${formatCurrency(Math.abs(totals.diff))}`}
             </span>
           );

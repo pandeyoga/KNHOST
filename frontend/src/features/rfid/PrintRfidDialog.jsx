@@ -87,7 +87,7 @@ export default function PrintRfidDialog({ source = "", rollIds = null, title = "
   };
   if (jobId) {
     return (
-      <DetailModal open onClose={onClose} size="xl" label="Progres cetak label RFID" testId="print-rfid-progress" showClose={false}>
+      <DetailModal open onClose={onClose} size="xl" label="Progres cetak label RFID" testId="print-rfid-progress" framed showClose={false}>
         <PrintJobDetail jobId={jobId} onClose={onClose} />
       </DetailModal>
     );
@@ -100,7 +100,7 @@ export default function PrintRfidDialog({ source = "", rollIds = null, title = "
   const allowed = retag ? canApprove : canScan;
   const noteOk = !retag || note.trim().length >= 5;
   return (
-    <DetailModal open onClose={onClose} size="lg" label={title} testId="print-rfid-dialog" showClose={false}>
+    <DetailModal open onClose={onClose} size="lg" label={title} testId="print-rfid-dialog" framed showClose={false}>
       <SectionCard testId="print-rfid-confirm" title={`${title}${pv?.source_label ? ` ${pv.source_label}` : ""}`}
         right={<Button kecil onClick={onClose} testId="print-rfid-close">Tutup</Button>}>
         {err && <ErrorNotice message={err} onRetry={pv ? undefined : load} onDismiss={pv ? () => setErr(null) : undefined} testId="print-rfid-error" />}

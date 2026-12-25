@@ -8,6 +8,8 @@ import { History, RadioTower, Upload } from "lucide-react";
 import StatusBadge from "../../components/StatusBadge";
 import { fmtTime } from "./rfidShared";
 import { BUILTIN_LABEL, CHECK_LABEL, READBACK_STATE } from "./u300RadioProfile";
+import Button from "../../components/Button";
+import ResponsiveTable from "../../components/ResponsiveTable";
 
 const dash = (v) => (v === null || v === undefined ? "—" : String(v));
 
@@ -20,7 +22,7 @@ function Result({ row, pending }) {
 
 function connectedText(v) {
   if (v === true) return "tersambung";
-  if (v === false) return "TIDAK";
+  if (v === false) return "tidak tersambung";
   return "—";
 }
 
@@ -42,7 +44,7 @@ export default function U300RadioStatus({ radio, isAdmin, busy, onEdit, onUpload
   const eirps = new Map((rev?.ports || []).map((p) => [p.port, p]));
   const uploadInput = isAdmin && (
     <label className="secondary-button cursor-pointer" data-testid="u300-radio-upload-label">
-      <Upload size={12} /> Unggah JSON (teknisi)
+      <Upload size={16} aria-hidden="true" /> Unggah JSON (teknisi)
       <input type="file" accept=".json,application/json" disabled={busy} onChange={onUpload} className="hidden"
         data-testid="u300-upload" />
     </label>
@@ -51,8 +53,7 @@ export default function U300RadioStatus({ radio, isAdmin, busy, onEdit, onUpload
     return (
       <div className="space-y-2" data-testid="u300-radio">
         <p className="text-fs-12 text-kn-text-2" data-testid="u300-radio-no-profile">
-          Profil V2 belum diterbitkan — teknisi mengunggah profil commissioning (JSON) dulu; sesudah itu pengaturan reader
-          bisa diubah lewat form.</p>
+          Profil alat belum diterbitkan. Teknisi mengunggah berkas profil (JSON) dulu, sesudah itu pengaturannya bisa diubah di sini.</p>
         <div className="flex flex-wrap gap-2">{uploadInput}</div>
       </div>
     );
@@ -62,61 +63,45 @@ export default function U300RadioStatus({ radio, isAdmin, busy, onEdit, onUpload
       <div className="flex flex-wrap items-center gap-2">
         <StatusBadge tone={state.tone} icon={state.icon} label={state.label} testId="u300-radio-state" size="md" />
         <span className="text-fs-12 text-kn-text-2" data-testid="u300-radio-versions">
-          Diterbitkan: <b>{dash(rb.published_version)}</b> · dipakai alat: <b>{dash(rb.agent_version)}</b>
-          {" "}· laporan alat {fmtTime(rb.reported_at)}{rb.radio_state ? ` · radio ${rb.radio_state}` : ""}
-          {rb.simulation ? " · MODE SIMULASI (bukan radio nyata)" : ""}</span>
+          Diterbitkan: <b>{dash(rb.published_version)}</b>, dipakai alat: <b>{dash(rb.agent_version)}</b>
+          {", "}laporan alat {fmtTime(rb.reported_at)}{rb.radio_state ? `, radio ${rb.radio_state}` : ""}
+          {rb.simulation ? ". Ini mode simulasi, bukan radio nyata." : ""}</span>
       </div>
       {pending && (
         <p className="text-fs-12 text-kn-warning-text" data-testid="u300-radio-pending">
-          Menunggu alat mengambil profil — alat masih memakai versi {dash(rb.agent_version)}; profil baru diterapkan saat gate
+          Menunggu alat mengambil profil. Alat masih memakai versi {dash(rb.agent_version)}; profil baru diterapkan saat gate
           kosong. Nilai "terpasang" di bawah masih dari versi lama.</p>
       )}
       <p className="text-fs-12" data-testid="u300-radio-region">
-        Region diterbitkan: <b>{rb.region?.requested_label || "—"}</b> · alat: <b>{rb.region?.installed_label || "—"}</b>{" "}
+        Region diterbitkan: <b>{rb.region?.requested_label || "—"}</b>, di alat: <b>{rb.region?.installed_label || "—"}</b>{" "}
         <Result row={rb.region} pending={pending} /></p>
       <p className="text-fs-12 text-kn-text-2">
-        Batas daya konduksi {form.max_conducted_dbm} dBm ({form.max_conducted_source === "profil" ? "profil" : "bawaan agent"}) ·
-        gain antena {form.antenna_gain_dbi} dBi · rugi kabel {form.cable_loss_db} dB
-        {rb.power_cap !== null && rb.power_cap !== undefined ? ` · batas di alat ${rb.power_cap} dBm` : ""}</p>
-      <div className="overflow-x-auto">
-        <table className="w-full text-fs-12" data-testid="u300-radio-table">
-          <thead><tr className="text-left text-kn-text-2">
-            <th className="py-1 pr-2">Port</th><th className="px-1">Posisi</th><th className="px-1">Aktif</th>
-            <th className="px-1">Diterbitkan</th><th className="px-1">EIRP ≈</th><th className="px-1">Diminta alat</th>
-            <th className="px-1">Terpasang</th><th className="px-1">Sambungan</th><th className="px-1">Hasil</th>
-          </tr></thead>
-          <tbody>
-            {form.ports.map((p) => {
-              const r = rows.get(p.port);
-              const e = eirps.get(p.port);
-              return (
-                <tr key={p.port} className="border-t border-kn-divider" data-testid={`u300-radio-row-${p.port}`}>
-                  <td className="py-1 pr-2 font-semibold">{p.port}</td>
-                  <td className="px-1">{p.enabled ? p.position : "—"}</td>
-                  <td className="px-1">{p.enabled ? "ya" : "tidak"}</td>
-                  <td className="px-1">{p.enabled ? `${dash(p.dbm)} dBm` : "—"}</td>
-                  <td className={`px-1 ${e?.above_safe || e?.above_hint ? "font-semibold text-kn-warning-text" : ""}`}>
-                    {p.enabled && e ? `${e.eirp_dbm} dBm` : "—"}</td>
-                  <td className="px-1">{r ? dash(r.wanted) : "—"}</td>
-                  <td className="px-1" data-testid={`u300-radio-row-${p.port}-installed`}>{r ? dash(r.installed) : "—"}</td>
-                  <td className="px-1">{r ? connectedText(r.connected) : "—"}</td>
-                  <td className="px-1">{p.enabled ? <Result row={r} pending={pending} /> : "—"}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+        Batas daya konduksi {form.max_conducted_dbm} dBm ({form.max_conducted_source === "profil" ? "profil" : "bawaan"}),
+        gain antena {form.antenna_gain_dbi} dBi, rugi kabel {form.cable_loss_db} dB
+        {rb.power_cap !== null && rb.power_cap !== undefined ? `, batas di alat ${rb.power_cap} dBm` : ""}</p>
+      <ResponsiveTable testId="u300-radio-table" rows={form.ports} rowKey="port" rowTestId={(p) => `u300-radio-row-${p.port}`} what="port"
+        columns={[
+          { key: "port", header: "Port", mobile: "title", render: (p) => <b>{p.port}</b> },
+          { key: "position", header: "Posisi", render: (p) => (p.enabled ? p.position : null) },
+          { key: "enabled", header: "Aktif", render: (p) => (p.enabled ? "ya" : "tidak") },
+          { key: "dbm", header: "Diterbitkan", render: (p) => (p.enabled ? `${dash(p.dbm)} dBm` : null) },
+          { key: "eirp", header: "Perkiraan EIRP", render: (p) => { const e = eirps.get(p.port); return p.enabled && e
+            ? <span className={e.above_safe || e.above_hint ? "font-semibold text-kn-warning-text" : ""}>{e.eirp_dbm} dBm</span> : null; } },
+          { key: "wanted", header: "Diminta alat", render: (p) => rows.get(p.port)?.wanted },
+          { key: "installed", header: "Terpasang", render: (p) => (
+            <span data-testid={`u300-radio-row-${p.port}-installed`}>{dash(rows.get(p.port)?.installed)}</span>) },
+          { key: "connected", header: "Sambungan", render: (p) => (rows.has(p.port) ? connectedText(rows.get(p.port).connected) : null) },
+          { key: "hasil", header: "Hasil", mobile: "badge", render: (p) => (p.enabled ? <Result row={rows.get(p.port)} pending={pending} /> : null) },
+        ]} />
       {rb.state === "mismatch" && rb.mismatches?.length > 0 && (
-        <div className="rounded-lg border border-kn-danger bg-kn-danger-soft px-3 py-2 text-fs-12 text-kn-danger-text"
+        <div className="text-fs-13 text-kn-danger-text"
           role="alert" data-testid="u300-radio-mismatch">
-          <p className="font-semibold">Nilai alat berbeda dengan profil — agent tidak memulai pembacaan bila setelan gagal
-            (fail-closed).</p>
+          <p className="font-semibold">Nilai di alat berbeda dengan profil. Pembacaan tidak dimulai selama setelannya belum terpasang.</p>
           <ul className="list-disc pl-4">{rb.mismatches.map((m) => <li key={m.item}>{m.message}</li>)}</ul>
         </div>
       )}
       {rev?.warnings?.length > 0 && (
-        <div className="rounded-lg border border-kn-warning-text bg-kn-warning-soft px-3 py-2 text-fs-12 text-kn-warning-text"
+        <div className="text-fs-13 text-kn-warning-text"
           data-testid="u300-radio-active-warnings">
           <p className="font-semibold">Profil aktif di luar batas aman bawaan (sudah dengan alasan tercatat):</p>
           <ul className="list-disc pl-4">{rev.warnings.map((w, i) => <li key={`${w.code}-${i}`}>{w.message}</li>)}</ul>
@@ -128,16 +113,14 @@ export default function U300RadioStatus({ radio, isAdmin, busy, onEdit, onUpload
         {" "}· indikator: {form.indicators?.enabled ? "dipasang" : "tidak"} · dikomisikan: {form.commissioned ? "ya" : "BELUM"}
         {" "}· reader menyetel radio: {form.radio_apply ? "ya" : "tidak (hanya memeriksa)"}{form.legacy_04 ? " · profil format 0.4" : ""}</p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="secondary-button" onClick={onHistory} data-testid="u300-radio-history">
-          <History size={12} /> Riwayat versi</button>
+        <Button icon={History} onClick={onHistory} testId="u300-radio-history">Riwayat versi</Button>
         {isAdmin && (
-          <button type="button" className="primary-button" disabled={busy || !form.supported} onClick={onEdit}
-            data-testid="u300-radio-edit"><RadioTower size={12} /> Ubah pengaturan</button>
+          <Button icon={RadioTower} disabled={busy || !form.supported} onClick={onEdit} testId="u300-radio-edit">Ubah pengaturan</Button>
         )}
         {uploadInput}
       </div>
       {isAdmin && !form.supported && (
-        <p className="text-fs-12 text-kn-text-2">Profil ini bukan profil agent U300 — ubah lewat unggah JSON (teknisi).</p>
+        <p className="text-fs-12 text-kn-text-2">Profil ini bukan profil pembaca U300. Ubah lewat unggah JSON (teknisi).</p>
       )}
     </div>
   );

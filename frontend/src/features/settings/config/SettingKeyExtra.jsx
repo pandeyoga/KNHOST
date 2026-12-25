@@ -17,6 +17,8 @@ import ErrorNotice from "../../../components/ErrorNotice";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatCurrency, formatPeriod, todayWib } from "../../../utils/formatters";
 import { canCurrent } from "../../../config/roles";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import Button from "../../../components/Button";
 
 export const KUNCI_KHUSUS = ["hr.overtime.multiplier", "hr.overtime.sumber"];
 export const CATATAN_PENGALI = "Tidak dipakai saat ini: cara menghitung pengali lembur = bertingkat. Dipakai hanya bila cara hitung pengali = flat.";
@@ -44,26 +46,19 @@ function DampakLembur({ entityId, onClose }) {
   return (
     <DetailModal open onClose={onClose} size="md" framed label="Dampak lembur dari absensi" testId="cfg-overtime-impact">
       <div className="space-y-3">
-        <h3 className="flex items-center gap-2 text-fs-14 font-semibold"><BarChart3 size={14} className="text-kn-action" aria-hidden="true" />Lembur absensi tanpa pengajuan · {formatPeriod(period)}</h3>
+        <h3 className="flex items-center gap-2 text-fs-14 font-semibold"><BarChart3 size={14} className="text-kn-action" aria-hidden="true" />Lembur absensi tanpa pengajuan, {formatPeriod(period)}</h3>
         <p className="text-fs-12 text-kn-text-2">Menit lebih di absensi (sudah disetujui, pada tanggal tanpa pengajuan lembur) dan nilainya. Pada pilihan “Pengajuan yang disetujui saja” menit ini tidak dibayar; pada pilihan absensi, dibayar.</p>
         {state === "loading" ? <p className="text-fs-13 text-kn-text-2" role="status">Menghitung dampak…</p>
           : state === "error" ? <ErrorNotice testId="cfg-overtime-impact-error" message={`Dampak lembur tidak bisa dihitung. ${err}`.trim()} />
             : rows.length === 0 ? <p className="text-fs-13 text-kn-text-2" data-testid="cfg-overtime-impact-empty">Tidak ada lembur dari absensi tanpa pengajuan pada periode ini.</p>
               : (
-                <div className="overflow-x-auto">
-                  <table className="data-table head-wrap w-full" data-testid="cfg-overtime-impact-table">
-                    <thead><tr><th>Karyawan</th><th>Hari</th><th>Menit</th><th>Nilai</th></tr></thead>
-                    <tbody>
-                      {rows.map((r) => (
-                        <tr key={r.employee_id}><td className="min-w-[140px]">{r.employee_name}</td><td className="tabular-nums">{r.days}</td>
-                          <td className="tabular-nums">{r.minutes}</td><td className="tabular-nums whitespace-nowrap">{formatCurrency(r.amount)}</td></tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  <p className="mt-2 text-fs-12 text-kn-text-2" data-testid="cfg-overtime-impact-total">{rows.length} karyawan · {data.total_minutes} menit · {formatCurrency(data.total_amount)}</p>
-                </div>
+                <ResponsiveTable testId="cfg-overtime-impact-table" rows={rows} rowKey="employee_id" what="karyawan" columns={[
+                  { key: "employee_name", header: "Karyawan", mobile: "title" },
+                  { key: "days", header: "Hari", align: "right" }, { key: "minutes", header: "Menit", align: "right" },
+                  { key: "amount", header: "Nilai", align: "right", mobile: "amount", render: (r) => formatCurrency(r.amount) },
+                ]} footer={<p className="mt-2 text-fs-13 text-kn-text-2" data-testid="cfg-overtime-impact-total">{rows.length} karyawan, {data.total_minutes} menit, {formatCurrency(data.total_amount)}</p>} />
               )}
-        <div className="flex justify-end"><button type="button" className="secondary-button btn-sm" onClick={onClose}>Tutup</button></div>
+        <div className="flex justify-end"><Button kecil onClick={onClose}>Tutup</Button></div>
       </div>
     </DetailModal>
   );

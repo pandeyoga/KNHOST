@@ -27,6 +27,7 @@ import apiErrorText from "../../utils/apiError";
 import { labelBerulang, totalJurnal } from "./recurring/recurringShared";
 import { confirmMoney, reasonMoney } from "../../utils/moneyConfirm";
 import { formatCurrency, formatDate, formatDateTime } from "../../utils/formatters";
+import KNDatePicker from "../../components/KNDatePicker";
 
 /** Kolom CSV layar (INV-UI-07); Excel lewat Pusat Export dataset `journal_proposals`. */
 const PROPOSAL_CSV_COLUMNS = [
@@ -109,7 +110,7 @@ export default function JournalProposalsPanel({ refreshKey, entities = [], onCha
   return (
     <div data-testid="gl-proposals">
       <JournalDraftModal draft={ubah} onClose={() => setUbah(null)}
-        onSaved={() => { setUbah(null); onNotice && onNotice("Draf jurnal diubah — setujui untuk memposting."); paged.refresh(); }} />
+        onSaved={() => { setUbah(null); onNotice && onNotice("Draf jurnal diubah. Setujui untuk memposting."); paged.refresh(); }} />
       {error ? <ErrorNotice message={error} onDismiss={() => setError(null)} testId="gl-proposals-error" /> : null}
       <ResponsiveTable testId="gl-proposals-table" rows={paged.items} loading={paged.loading} error={paged.error} onRetry={paged.refresh}
         what="usulan jurnal" rowTestId={(p) => `gl-proposal-row-${p.id}`} empty="Tidak ada jurnal manual yang menunggu persetujuan."
@@ -117,7 +118,7 @@ export default function JournalProposalsPanel({ refreshKey, entities = [], onCha
           { key: "date", header: "Tanggal", mobile: "subtitle", render: (p) => formatDate(p.payload?.date) },
           { key: "label", header: "Keterangan", mobile: "title", lebar: 340, render: (p) => <span title={label(p)}>{label(p)}</span> },
           { key: "asal", header: "Asal", render: (p) => (p.status === "draft"
-            ? <span data-testid={`gl-proposal-draf-${p.id}`}>Draf · {labelBerulang(p)}{p.nominal_mode === "perkiraan" ? " · sesuaikan nominal" : ""}</span> : "Diajukan manual") },
+            ? <span data-testid={`gl-proposal-draf-${p.id}`}>Draf, {labelBerulang(p)}{p.nominal_mode === "perkiraan" ? ", sesuaikan nominalnya" : ""}</span> : "Diajukan manual") },
           { key: "proposed_by", header: "Diajukan oleh", render: (p) => <span title={formatDateTime(p.proposed_at)}>{p.proposed_by || "—"}, {formatDate(p.proposed_at)}</span> },
           { key: "total_debit", header: "Nilai", align: "right", mobile: "amount", render: (p) => <b>{formatCurrency(p.total_debit)}</b> },
         ]}
@@ -172,26 +173,19 @@ export function JournalDraftModal({ draft, onClose, onSaved }) {
       testId="gl-draft-form" onSubmit={simpan} busy={busy} error={err} submitLabel="Simpan draf" submitTestId="gl-draft-save"
       subtitle="Draf belum terposting. Sesudah disimpan, setujui dari daftar usulan.">
       <div className="grid gap-3 sm:grid-cols-2 text-fs-12">
-        <label className="block"><span className="mb-1 block font-semibold text-kn-text-2">Tanggal jurnal</span>
-          <input type="date" className="field" data-testid="gl-draft-date" value={form.date}
-            onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} /></label>
-        <label className="block"><span className="mb-1 block font-semibold text-kn-text-2">Keterangan</span>
+        <label className="block"><span className="field-label">Tanggal jurnal</span>
+          <KNDatePicker data-testid="gl-draft-date" value={form.date} onChange={(v) => setForm((f) => ({ ...f, date: v || "" }))} /></label>
+        <label className="block"><span className="field-label">Keterangan</span>
           <input className="field" data-testid="gl-draft-desc" value={form.description}
             onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} /></label>
       </div>
-      <table className="mt-3 w-full text-fs-12" data-testid="gl-draft-lines">
-        <thead><tr className="text-left text-kn-text-2"><th>Akun</th><th className="text-right">Debit</th><th className="text-right">Kredit</th></tr></thead>
-        <tbody>
-          {form.lines.map((l, i) => (
-            <tr key={i}><td>{l.account_code} {l.account_name || ""}</td>
-              <td><input className="field text-right tabular-nums" inputMode="decimal" data-testid={`gl-draft-debit-${i}`}
-                value={l.debit} onChange={(e) => setBaris(i, "debit", e.target.value)} /></td>
-              <td><input className="field text-right tabular-nums" inputMode="decimal" data-testid={`gl-draft-credit-${i}`}
-                value={l.credit} onChange={(e) => setBaris(i, "credit", e.target.value)} /></td></tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="mt-2 text-fs-12" data-testid="gl-draft-total">Debit {formatCurrency(t.debit)} · Kredit {formatCurrency(t.credit)}
+      <ResponsiveTable testId="gl-draft-lines" className="mt-3" rows={form.lines} rowKey={(l, i) => i} what="baris" columns={[
+        { key: "akun", header: "Akun", mobile: "title", wrap: true, render: (l) => `${l.account_code} ${l.account_name || ""}` },
+        ...[["debit", "Debit"], ["credit", "Kredit"]].map(([k, header]) => ({ key: k, header, align: "right", lebar: 170, render: (l, i) => (
+          <input className="field text-right tabular-nums" inputMode="decimal" aria-label={`${header} baris ${i + 1}`} data-testid={`gl-draft-${k}-${i}`}
+            value={l[k]} onChange={(e) => setBaris(i, k, e.target.value)} />) })),
+      ]} />
+      <p className="mt-2 text-fs-12" data-testid="gl-draft-total">Debit {formatCurrency(t.debit)}, kredit {formatCurrency(t.credit)}
         {!t.seimbang && <span className="ml-2 text-kn-danger-text">belum seimbang</span>}</p>
     </FormModal>
   );

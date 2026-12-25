@@ -160,7 +160,7 @@ export default function TanyaKnView({ selectedEntity, entities }) {
   const onSchedule = (data) => setScheduleTarget({ template: data.template, params: data.params,
     hasPeriod: !!catalog?.templates.find((t) => t.id === data.template.id)?.has_period });
 
-  if (error) return <div className="tanya-error section-card" data-testid="tanya-error">{error}</div>;
+  if (error) return <div className="tanya-error" data-testid="tanya-error">{error}</div>;
   if (!catalog) return <div className="tanya-loading" data-testid="tanya-loading"><Loader2 className="h-5 w-5 animate-spin" /> Memuat asisten…</div>;
   const entityLabel = selectedEntity === "all" ? "Semua entitas" : entityShortById(entities || [], selectedEntity, "entitas aktif");
   const answerProps = { entityLabel, onFollowup: ask, aiEnabled: !!status?.narrative_ai, onSaveTemplate: setSaveQuestion, onSchedule };
@@ -236,9 +236,9 @@ export default function TanyaKnView({ selectedEntity, entities }) {
       <div className="tanya-page compact" data-testid="tanya-kn-page">
         {tabBar}
         {view === "chat" && <div className="tanya-main">{chatMain}</div>}
-        {view === "cost" && <div className="tanya-main"><div className="section-card tanya-side">{side}</div><TanyaCostView /></div>}
-        {view === "actions" && <div className="tanya-main"><div className="section-card section-pad">{tindakan}</div></div>}
-        {view !== "chat" && view !== "cost" && view !== "actions" && <div className="section-card tanya-side">{side}</div>}
+        {view === "cost" && <div className="tanya-main"><div className="tanya-side">{side}</div><TanyaCostView /></div>}
+        {view === "actions" && <div className="tanya-main"><div>{tindakan}</div></div>}
+        {view !== "chat" && view !== "cost" && view !== "actions" && <div className="tanya-side">{side}</div>}
         {view !== "chat" && <TanyaRulesStrip status={status} />}
         {dialogs}
       </div>

@@ -13,7 +13,6 @@
  * profil HR tetap melihat angkanya).
  */
 import { useEffect, useRef, useState } from "react";
-import { BarChart3 } from "lucide-react";
 import PageTabs from "../../components/PageTabs";
 import useViewPreset from "../../hooks/useViewPreset";
 import { can, roleIs } from "../../config/roles";
@@ -54,8 +53,7 @@ export default function MyDesignerKpiSection({ currentUser, selectedEntity = "al
   return (
     <section ref={ref} className="grid gap-2" data-testid="ess-kpi-section" aria-label="KPI Saya">
       <div className="flex flex-wrap items-center gap-2">
-        <BarChart3 size={15} className="text-[#0058CC]" />
-        <h2 className="text-[13px] font-bold">KPI Saya — hanya angka Anda</h2>
+        <h2 className="text-fs-16 font-bold">KPI saya</h2><span className="text-fs-13 text-kn-text-2">hanya angka Anda</span>
       </div>
       <PageTabs testId="ess-kpi-tabs" value={tab} onChange={setTab} ariaLabel="KPI Saya"
         tabs={[

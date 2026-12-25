@@ -20,7 +20,7 @@
  */
 import { apiErrorText } from "../../utils/apiError";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowRight, Landmark, ListChecks, Loader2, Pencil, Plus, RefreshCw } from "lucide-react";
+import { ArrowRight, Landmark, ListChecks, Loader2, Pencil, Plus, RefreshCw, X } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
 import EntityGatedButton from "../../components/EntityGatedButton";   // PK-42 (UX-05)
@@ -278,7 +278,7 @@ export default function BankAccountsView({ selectedEntity, currentUser }) {
       )}
 
       {selected && (
-        <DetailModal onClose={tutupRincian} label="Mutasi rekening bank" testId="bank-ledger-modal">
+        <DetailModal onClose={tutupRincian} label="Mutasi rekening bank" testId="bank-ledger-modal" framed showClose={false}>
           {/* UAT 24 Okt (audit UI tahap 2) — G1-04: kepala + tab + isi satu kartu. */}
           <LedgerPanel ledger={ledger} loading={ledgerLoading} akun={akun} caraBayar={pm} onClose={tutupRincian}
             onMatch={canMatch && canOpen("bank-reconciliation") ? () => bukaCocok({ bank_account_id: selected }) : null}
@@ -351,20 +351,20 @@ function KeteranganRekening({ a, pm }) {
 
 function LedgerPanel({ ledger, loading, akun = null, caraBayar, onClose, onMatch = null, onEdit = null, tabs = null, children = null }) {
   return (
-    <div className="section-card" data-testid="bank-ledger">
-      <div className="section-head">
+    <div data-testid="bank-ledger">
+      <div className="mb-3 flex flex-wrap items-start gap-2">
         <div className="min-w-0">
-          <h2>{ledger?.name || akun?.name || "Rekening"}</h2>
-          {ledger && <p className="text-fs-13 text-kn-text-2">Saldo <b className="tabular-nums">{formatCurrency(ledger.balance)}</b> · Terekonsiliasi <b className="tabular-nums">{formatCurrency(ledger.reconciled_balance)}</b></p>}
+          <h2 className="text-fs-18 font-bold">{ledger?.name || akun?.name || "Rekening"}</h2>
+          {ledger && <p className="text-fs-13 text-kn-text-2">Saldo <b className="tabular-nums">{formatCurrency(ledger.balance)}</b>, sudah dicocokkan <b className="tabular-nums">{formatCurrency(ledger.reconciled_balance)}</b></p>}
         </div>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center gap-2 max-sm:ml-0">
           {!children && onEdit && <Button kecil icon={Pencil} testId="bank-ledger-edit" onClick={onEdit}>Ubah rekening</Button>}
           {!children && onMatch && <Button kecil icon={ArrowRight} testId="bank-ledger-match-link" onClick={onMatch}>Cocokkan di Rekonsiliasi Bank</Button>}
-          <button type="button" data-testid="bank-ledger-close" className="icon-button" onClick={onClose} aria-label="Tutup">×</button>
+          <IconButton icon={X} label="Tutup" testId="bank-ledger-close" onClick={onClose} />
         </div>
       </div>
       {tabs}
-      <div className="section-body">
+      <div>
         {children || (<>
           {akun && <KeteranganRekening a={akun} pm={caraBayar} />}
           <ResponsiveTable testId="bank-ledger-table" rows={ledger?.transactions || []} rowTestId={(t) => `bank-ledger-row-${t.id}`}

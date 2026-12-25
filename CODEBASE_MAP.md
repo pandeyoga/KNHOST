@@ -1,5 +1,5 @@
 <!-- DIHASILKAN OTOMATIS oleh scripts/gen_codebase_map.py — JANGAN EDIT TANGAN -->
-<!-- Dihasilkan dari commit: ee03f255 pada 2026-12-25 -->
+<!-- Dihasilkan dari commit: ba2d4c00 pada 2026-12-25 -->
 # CODEBASE MAP — Kain Nusantara (dihasilkan otomatis)
 
 Peta ini dihitung dari kode oleh `scripts/gen_codebase_map.py`. Kalau angka di sini
@@ -1082,49 +1082,49 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 
 | Fitur (`src/features/`) | Berkas | Baris |
 |---|---:|---:|
-| `__tests__` | 369 | 62201 |
-| `admin` | 49 | 6560 |
+| `__tests__` | 369 | 62206 |
+| `admin` | 49 | 6540 |
 | `approvals` | 14 | 1845 |
 | `catalog` | 38 | 3176 |
 | `costing` | 1 | 103 |
 | `crm` | 67 | 8127 |
 | `design` | 9 | 1129 |
-| `designer` | 9 | 1005 |
-| `desks` | 16 | 1592 |
+| `designer` | 9 | 986 |
+| `desks` | 16 | 1586 |
 | `documents` | 51 | 4254 |
 | `export` | 10 | 732 |
-| `finance` | 182 | 35612 |
-| `home` | 7 | 845 |
-| `hr` | 42 | 7033 |
-| `incentive` | 18 | 4204 |
+| `finance` | 182 | 35147 |
+| `home` | 7 | 827 |
+| `hr` | 39 | 6604 |
+| `incentive` | 18 | 4202 |
 | `inspections` | 19 | 2320 |
 | `interco_prices` | 4 | 221 |
 | `internal_requests` | 4 | 558 |
-| `inventory` | 31 | 4674 |
+| `inventory` | 31 | 4669 |
 | `kerja` | 11 | 1170 |
 | `kunjungan` | 15 | 1343 |
-| `logistics` | 31 | 3175 |
+| `logistics` | 31 | 3173 |
 | `manager` | 2 | 385 |
 | `marketing` | 13 | 1412 |
 | `mobile` | 85 | 8550 |
 | `notifications` | 1 | 70 |
 | `orders` | 39 | 5402 |
 | `pdf` | 5 | 1073 |
-| `pettycash` | 17 | 4433 |
+| `pettycash` | 17 | 4386 |
 | `pos` | 31 | 3178 |
 | `pricing` | 1 | 151 |
 | `production` | 3 | 564 |
-| `purchasing` | 129 | 20831 |
-| `rfid` | 50 | 9162 |
-| `rnd` | 67 | 6380 |
+| `purchasing` | 129 | 20473 |
+| `rfid` | 50 | 9094 |
+| `rnd` | 67 | 6368 |
 | `sales` | 155 | 20019 |
 | `sales_admin` | 16 | 2664 |
 | `samples` | 12 | 1177 |
-| `settings` | 82 | 13879 |
-| `tanya` | 27 | 2420 |
+| `settings` | 82 | 13735 |
+| `tanya` | 27 | 2405 |
 | `todo` | 5 | 508 |
-| `transfers` | 1 | 20 |
-| `wms` | 145 | 19462 |
+| `transfers` | 1 | 18 |
+| `wms` | 146 | 19274 |
 
 **Komponen bersama (`src/components/*.jsx`, 140):** `ArchivedReadOnlyBanner.jsx`, `AskKnButton.jsx`, `AttachmentThumb.jsx`, `AturanList.jsx`, `AuditHistoryPanel.jsx`, `BackToOriginBar.jsx`, `BaseFabricPicker.jsx`, `BinSelect.jsx`, `BudgetCheckNotice.jsx`, `Button.jsx`, `CartPanel.jsx`, `CartPanelBanners.jsx`, `CashAccountField.jsx`, `Collapse.jsx`, `CommandPalette.jsx`, `ConfirmHost.jsx`, `ConfirmModal.jsx`, `CoreWidgets.jsx`, `DateRangeFilter.jsx`, `DecimalInput.jsx`, `DesktopOnlyNotice.jsx`, `DetailDrawer.jsx`, `DetailModal.jsx`, `DetailParts.jsx`, `DetailPopup.jsx`, `DocNumber.jsx`, `DualName.jsx`, `EmptyState.jsx`, `EntityBadge.jsx`, `EntityGatedButton.jsx`, `EntityRequiredNotice.jsx`, `EntityScopeBanner.jsx`, `EntitySwitcher.jsx`, `ErrorBoundary.jsx`, `ErrorNotice.jsx`, `ExportMenu.jsx`, `FilterChips.jsx`, `FilterSelect.jsx`, `FocusNotice.jsx`, `FormModal.jsx`, `FormSection.jsx`, `FulfillmentInfo.jsx`, `GantiSandi.jsx`, `GroupEntityBadge.jsx`, `GuidedActionPanel.jsx`, `GuidedTour.jsx`, `HasilImpor.jsx`, `HelpTip.jsx`, `HubTabs.jsx`, `JanjiTerdampak.jsx`, `JournalStatusBadge.jsx`, `KNDatePicker.jsx`, `KNDateTimePicker.jsx`, `KNMonthPicker.jsx`, `KNMultiSelect.jsx`, `KNPager.jsx`, `KNSelect.jsx`, `KNTimePicker.jsx`, `KotaSelect.jsx`, `Kotak.jsx`, `LabelPrinterModal.jsx`, `LangkahList.jsx`, `LineFilter.jsx`, `LinkCard.jsx`, `ListControls.jsx`, `ListPageParts.jsx`, `ListToolbar.jsx`, `LiveStatusDot.jsx`, `LoadingLine.jsx`, `LocationFields.jsx`, `LocationScopeBar.jsx`, `LoginScreen.jsx`, `MakloonLockBadge.jsx`, `MakloonSelect.jsx`, `MediaLightbox.jsx`, `MetricRow.jsx`, `MixedLotConfirmModal.jsx`, `MoneyInput.jsx`, `NotificationCenter.jsx`, `OkNotice.jsx`, `OpeningCostBanner.jsx`, `OrderBrief.jsx`, `PageTabs.jsx`, `PagedRows.jsx`, `PaginationBar.jsx`, `PantoneFinder.jsx`, `PaymentBadge.jsx`, `PeggingModal.jsx`, `PemilikBarang.jsx`, `PeringatanTerpotong.jsx`, `PeriodUnlockBanner.jsx`, `PeriodUnlockCard.jsx`, `PerkiraanSelesai.jsx`, `PosisiRetur.jsx`, `PrinterStatusWidget.jsx`, `ProductCard.jsx`, `ProductColorChip.jsx`, `ProductColorTriad.jsx`, `ProductDetail.jsx`, `ProductGallery.jsx`, `ProductQuickView.jsx`, `ProductSelect.jsx`, `QcRequestPicker.jsx`, `QcStatusBadge.jsx`, `QtyDual.jsx`, `ResponsiveTable.jsx`, `ReturnPolicyEditor.jsx`, `ReturnTimeline.jsx`, `RevisionProgress.jsx`, `RollCheckChips.jsx`, `RollLabelActions.jsx`, `RollPicker.jsx`, `RollReconcileSheet.jsx`, `RowMenu.jsx`, `SalesStockSummary.jsx`, `SampleKindChooser.jsx`, `SaringHp.jsx`, `SavedViewsMenu.jsx`, `ScopeReadOnlyBanner.jsx`, `SearchInput.jsx`, `SeeAllModal.jsx`, `SiteSelect.jsx`, `SoStatusBadges.jsx`, `StarRating.jsx`, `StatusBadge.jsx`, `StockFigures.jsx`, `StokSales.jsx`, `StoreCreditBadge.jsx`, `SupersedeHint.jsx`, `TableFilter.jsx`, `TandaJanjiRoll.jsx`, `TitikWarna.jsx`, `TourMenu.jsx`, `TreeCell.jsx`, `UomConvertHint.jsx`, `UomInputConvert.jsx`, `VariantAxisPicker.jsx`, `WaitingBoardsStrip.jsx`, `WaitingQueueBoard.jsx`, `WarehouseModeBadge.jsx`
 
@@ -1134,7 +1134,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 
 ## Berkas melewati batas ukuran
 
-28 berkas.
+27 berkas.
 
 | Berkas | Baris | Batas |
 |---|---:|---:|
@@ -1150,19 +1150,18 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `backend/routers/transfers.py` | 837 | 800 |
 | `backend/routers/cycle_count.py` | 816 | 800 |
 | `frontend/src/features/orders/OrderDetailPanel.jsx` | 746 | 500 |
-| `frontend/src/features/finance/payments/ReceivePaymentModal.jsx` | 687 | 500 |
-| `frontend/src/features/purchasing/makloon/MakloonWizard.jsx` | 679 | 500 |
-| `frontend/src/features/wms/manual/ManualReceiptImport.jsx` | 642 | 500 |
+| `frontend/src/features/finance/payments/ReceivePaymentModal.jsx` | 688 | 500 |
+| `frontend/src/features/purchasing/makloon/MakloonWizard.jsx` | 655 | 500 |
 | `frontend/src/features/pos/CheckoutDrawer.jsx` | 639 | 500 |
 | `frontend/src/features/purchasing/PurchaseReturns.jsx` | 638 | 500 |
 | `frontend/src/features/purchasing/CashManagementView.jsx` | 631 | 500 |
-| `frontend/src/features/pettycash/ReimbursementView.jsx` | 581 | 500 |
+| `frontend/src/features/wms/manual/ManualReceiptImport.jsx` | 582 | 500 |
+| `frontend/src/features/pettycash/ReimbursementView.jsx` | 566 | 500 |
 | `frontend/src/features/wms/manual/__tests__/ManualIssue.test.jsx` | 560 | 500 |
 | `frontend/src/features/finance/FinanceDesk.jsx` | 550 | 500 |
 | `frontend/src/features/incentive/IncentiveSheetDetail.jsx` | 544 | 500 |
-| `frontend/src/features/settings/entities/EntityDetailDrawer.jsx` | 541 | 500 |
 | `frontend/src/features/finance/interco/IntercoView.jsx` | 516 | 500 |
 | `frontend/src/AppViewRouter.jsx` | 515 | 500 |
 | `frontend/src/features/finance/TaxInvoices.jsx` | 511 | 500 |
-| `frontend/src/features/finance/TaxCenterView.jsx` | 510 | 500 |
+| `frontend/src/features/finance/TaxCenterView.jsx` | 507 | 500 |
 | `frontend/src/utils/docPrint.js` | 301 | 300 |

@@ -16,13 +16,14 @@ import PaginationBar from "../../../components/PaginationBar";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import ErrorNotice from "../../../components/ErrorNotice";
 import { SearchBox } from "../../../components/ListControls";
-import { askConfirm, askReason } from "../../../services/confirmService";
+import { askReason } from "../../../services/confirmService";
 import { apiErrorText } from "../../../utils/apiError";
 import { queuedLabelText } from "../../../utils/labelQueue";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
 import { can } from "../../../config/roles";
 import { KirimLabelQrModal } from "../../rfid/KirimLabelQr";
 import { BENTUK_OPSI, KEADAAN_LABEL, KEADAAN_OPSI, STOK_ENDPOINT, turunkanNilai } from "./bsApi";
+import Button from "../../../components/Button";
 
 export const TEKS_KOSONG = "Belum ada barang BS di PT ini. BS (barang sortir) yang dicatat dari SPK makloon atau diturunkan dari roll akan muncul di sini.";
 const adaSaringan = (bentuk, keadaan, q) => Boolean(bentuk || keadaan || q);
@@ -113,8 +114,8 @@ export default function BsStokList({ entityId = "", perms = {}, onJual, onAjukan
   const kosong = adaSaringan(bentuk, keadaan, q) ? "Tidak ada barang BS yang cocok dengan saringan ini." : TEKS_KOSONG;
   const aksi = terpilih.length > 0;
   return (
-    <section className="section-card" data-testid="bs-stok-list">
-      <div className="section-body grid gap-3">
+    <section className="grid gap-3" data-testid="bs-stok-list">
+      <div className="grid gap-3">
         <SearchBox value={q} onChange={setQ} placeholder="Cari nomor atau nama barang…" testId="bs-search" />
         <FilterChips testId="bs-bentuk" ariaLabel="Bentuk barang BS" value={bentuk} onChange={ganti(setBentuk)} options={BENTUK_OPSI} />
         <FilterChips testId="bs-keadaan" ariaLabel="Keadaan barang BS" value={keadaan} onChange={ganti(setKeadaan)} clearable
@@ -123,17 +124,11 @@ export default function BsStokList({ entityId = "", perms = {}, onJual, onAjukan
           <div className="flex flex-wrap items-center gap-2" data-testid="bs-aksi">
             <span className="text-fs-12 text-kn-text-2" data-testid="bs-terpilih">{terpilih.length} dipilih</span>
             {bolehCetak && (
-              <button type="button" className="secondary-button btn-sm" disabled={sibuk} onClick={() => { setGalat(""); setInfo(""); setCetak(true); }} data-testid="bs-cetak">
-                <Printer size={13} aria-hidden="true" /> Cetak label</button>)}
+              <Button kecil icon={Printer} disabled={sibuk} onClick={() => { setGalat(""); setInfo(""); setCetak(true); }} testId="bs-cetak">Cetak label</Button>)}
             {bolehSetuju && bernilai.length > 0 && (
-              <button type="button" className="secondary-button btn-sm" disabled={sibuk} onClick={turunNilai} data-testid="bs-turun-nilai">
-                <TrendingDown size={13} aria-hidden="true" /> Turunkan nilai</button>)}
-            {onJual && (
-              <button type="button" className="secondary-button btn-sm" onClick={() => onJual(terpilih)} data-testid="bs-jual">
-                <ShoppingCart size={13} aria-hidden="true" /> Jual</button>)}
-            {onAjukanHapus && (
-              <button type="button" className="secondary-button btn-sm" onClick={() => onAjukanHapus(terpilih)} data-testid="bs-ajukan-hapus">
-                <Trash2 size={13} aria-hidden="true" /> Ajukan hapus</button>)}
+              <Button kecil icon={TrendingDown} disabled={sibuk} onClick={turunNilai} testId="bs-turun-nilai">Turunkan nilai</Button>)}
+            {onJual && <Button kecil icon={ShoppingCart} onClick={() => onJual(terpilih)} testId="bs-jual">Jual</Button>}
+            {onAjukanHapus && <Button kecil icon={Trash2} onClick={() => onAjukanHapus(terpilih)} testId="bs-ajukan-hapus">Ajukan hapus</Button>}
           </div>
         )}
         {info && <div className="notice-bar success" data-testid="bs-info"><span>{info}</span></div>}

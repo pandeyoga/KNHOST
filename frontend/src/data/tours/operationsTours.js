@@ -89,7 +89,7 @@ export const inventoryManagement = {
     {
       before: "wms-tab-stok",
       target: "wms-tab-stok",
-      title: "Tab Stok",
+      title: "Tab Saldo Stok",
       content: "Stok semua barang di setiap gudang ada di tab ini.",
       placement: "bottom",
     },

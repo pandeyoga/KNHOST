@@ -12,13 +12,15 @@
  * (`whitespace-nowrap`, `formatCurrency` memakai spasi tak-patah — "-Rp" utuh).
  */
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, ChevronDown, ChevronUp, Info, Target, Wallet } from "lucide-react";
+import { ChevronDown, ChevronUp, Info } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
 import KNSelect from "../../components/KNSelect";
 import { formatCurrency, formatDecimal, formatPeriod, todayWib } from "../../utils/formatters";
 import { MODE_KEDUANYA, MODE_TANPA_MESIN } from "./incentiveModes";
 import { KELAS_NEGATIF, nilaiKomisi, ringkasRincian } from "./rincianKomisi";
+import { Kotak } from "../../components/Kotak";
+import StatusBadge from "../../components/StatusBadge";
 
 export const TEKS_MEMUAT = "Memuat capaian…";
 /** Galat: kalimat + tombol "Coba lagi" bawaan `ErrorNotice` (tampil "Capaian belum bisa dimuat. ⟳ Coba lagi"). */
@@ -33,8 +35,8 @@ export const TEKS_CATATAN_KEDUANYA = "PT ini membayar keduanya: komisi berjalan 
 export const TEKS_TARGET_KOSONG = "target belum diisi";
 
 const STATUS = {
-  approved: { cls: "status-done", Icon: CheckCircle2, label: "Disahkan", teks: (b) => `Dibayar bersama gaji ${b}` },
-  paid: { cls: "status-shipped", Icon: Wallet, label: "Dibayarkan", teks: (b) => `Sudah dibayar (gaji ${b})` },
+  approved: { tone: "success", icon: "check", label: "Disahkan", teks: (b) => `Dibayar bersama gaji ${b}` },
+  paid: { tone: "info", icon: "check", label: "Dibayarkan", teks: (b) => `Sudah dibayar (gaji ${b})` },
 };
 
 /** Bulan berjalan WIB, `YYYY-MM`. */
@@ -104,7 +106,7 @@ function BarisCapaian({ label, nilai, target, pct, testId }) {
 function AngkaDasar({ snap, testId }) {
   const s = snap || {};
   return (
-    <ul className="mt-1.5 space-y-0.5 rounded-md bg-kn-neutral-soft px-3 py-2 text-fs-13 text-kn-text" data-testid={testId}>
+    <ul className="mt-1.5 space-y-0.5 pl-3 text-fs-13 text-kn-text" data-testid={testId}>
       <li>Omzet <Rupiah v={s.omzet_bersih} /> / target <Rupiah v={s.target_sales} /></li>
       <li>Uang masuk <Rupiah v={s.uang_masuk} /> / target <Rupiah v={s.target_collection} /></li>
       <li>Realisasi harga <span className="whitespace-nowrap">{persen(s.realisasi_harga_pct)}</span></li>
@@ -118,10 +120,10 @@ function BarisLembar({ ln, mobile, testId }) {
     <li className="py-2" data-testid={testId}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="break-words text-fs-14 font-semibold text-kn-text">{ln.component_name} — {ln.basis_label}</p>
+          <p className="break-words text-fs-14 font-semibold text-kn-text">{ln.component_name}, {ln.basis_label}</p>
           {ln.is_adjustment && (
             <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-fs-13 text-kn-text-2">
-              <span className="status-pill status-draft" data-testid={`${testId}-adj`}>Penyesuaian</span>
+              <StatusBadge tone="neutral" label="Penyesuaian" testId={`${testId}-adj`} />
               {ln.note ? <span className="break-words">{ln.note}</span> : null}
             </p>
           )}
@@ -139,7 +141,6 @@ function BarisLembar({ ln, mobile, testId }) {
 
 function Lembar({ s, mobile, testId }) {
   const st = STATUS[s.status] || STATUS.approved;
-  const { Icon } = st;
   const total = (s.lines || []).reduce((t, x) => t + Number(x.amount || 0), 0);
   return (
     <div className="border-t border-kn-divider pt-2" data-testid={testId}>
@@ -154,11 +155,17 @@ function Lembar({ s, mobile, testId }) {
         </div>
       )}
       <p className="mt-1 flex flex-wrap items-center gap-2 text-fs-13 text-kn-text" data-testid={`${testId}-pay`}>
-        <span className={`status-pill ${st.cls}`}><Icon size={12} aria-hidden="true" />{st.label}</span>
+        <StatusBadge tone={st.tone} icon={st.icon} label={st.label} />
         <span>{st.teks(formatPeriod(s.pay_period))}</span>
       </p>
     </div>
   );
+}
+
+/** Di HP kartu aplikasi HP, di layar komputer kotak baku. */
+function Wadah({ mobile, judul, testId, children }) {
+  if (!mobile) return <Kotak judul={judul} testId={testId}>{children}</Kotak>;
+  return <section className="m-card p-3" data-testid={testId}><h2 className="mb-2 text-fs-16 font-bold text-kn-text">{judul}</h2>{children}</section>;
 }
 
 export default function MyIncentiveCard({ variant = "page", hideWhenEmpty = false, period: periodProp,
@@ -197,17 +204,10 @@ export default function MyIncentiveCard({ variant = "page", hideWhenEmpty = fals
   const sheets = data?.sheets || [];
   const otomatis = data && !MODE_TANPA_MESIN.includes(data.mode) && data.auto_commission;
   const jam = jamWib(a.facts_as_of);
-  const wadah = mobile ? "m-card p-3" : "section-card";
   const bulan = pilihanPeriode(period);
   return (
-    <section className={wadah} data-testid={testId}>
-      <div className={mobile ? "mb-2 flex items-center gap-2" : "section-head"}>
-        <h2 className={`flex items-center gap-2 ${mobile ? "text-fs-16" : ""} font-bold text-kn-text`} data-testid={`${testId}-title`}>
-          <Target size={16} className="shrink-0 text-kn-action" aria-hidden="true" />
-          Capaian &amp; Insentif Saya — {labelPeriode(period)}
-        </h2>
-      </div>
-      <div className={mobile ? "space-y-2" : "section-body space-y-3"}>
+    <Wadah mobile={mobile} testId={testId} judul={<span data-testid={`${testId}-title`}>Capaian &amp; Insentif Saya, {labelPeriode(period)}</span>}>
+      <div className={mobile ? "space-y-2" : "space-y-3"}>
         <div className="flex flex-wrap items-end gap-x-3 gap-y-1">
           <div className={mobile ? "w-full" : "w-[220px]"}>
             <label className="field-label" htmlFor={`${testId}-month`}>Periode</label>
@@ -258,16 +258,16 @@ export default function MyIncentiveCard({ variant = "page", hideWhenEmpty = fals
                     return (
                       <li key={`${b.sku}-${i}`} className="py-1.5 text-fs-12" data-testid={`${testId}-auto-rincian-${i}`}>
                         <div className="flex items-baseline justify-between gap-3">
-                          <span className="font-semibold text-kn-text">{b.name}{r.jenis !== "saldo" && <span className="font-mono text-kn-text-2"> · {b.sku}</span>}</span>
+                          <span className="font-semibold text-kn-text">{b.name}{r.jenis !== "saldo" && <span className="text-kn-text-2"> ({b.sku})</span>}</span>
                           <Rupiah v={nilaiKomisi(b).nilai} testId={`${testId}-auto-rincian-${i}-nilai`}
                             className={`font-bold ${nilaiKomisi(b).negatif ? KELAS_NEGATIF : "text-kn-text"}`} />
                         </div>
                         {r.jenis !== "saldo" && (
                           <p className="text-kn-text-2">
-                            {formatDecimal(b.qty_base || 0)} {r.satuan} · tarif {r.tarif}
+                            {formatDecimal(b.qty_base || 0)} {r.satuan}, tarif {r.tarif}
                             {r.asal && <span data-testid={`${testId}-auto-rincian-${i}-asal`}> ({r.asal})</span>}
-                            {" "}· harga {r.pengaliHarga} · capaian {r.pengaliCapaian}
-                            {r.dibatasi && <span className="font-semibold" data-testid={`${testId}-auto-rincian-${i}-batas`}> · {r.catatanBatas}</span>}
+                            {", "}harga {r.pengaliHarga}, capaian {r.pengaliCapaian}
+                            {r.dibatasi && <span className="font-semibold" data-testid={`${testId}-auto-rincian-${i}-batas`}>, {r.catatanBatas}</span>}
                           </p>
                         )}
                         {r.keterangan && r.jenis !== "saldo" && (
@@ -295,6 +295,6 @@ export default function MyIncentiveCard({ variant = "page", hideWhenEmpty = fals
           </>
         )}
       </div>
-    </section>
+    </Wadah>
   );
 }

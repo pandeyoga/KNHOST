@@ -32,8 +32,8 @@ export function nilaiKomisi(b) {
   return { nilai, negatif: nilai < 0 };
 }
 
-export const KELAS_NEGATIF = "text-[#C0392B]";
-export const KELAS_POSITIF = "text-[#1B7F4B]";
+export const KELAS_NEGATIF = "text-kn-danger-text";
+export const KELAS_POSITIF = "text-kn-success-text";
 
 /** Kelas warna nilai komisi: merah untuk pengurang (negatif), hijau selain itu. */
 export function kelasNilaiKomisi(b) {

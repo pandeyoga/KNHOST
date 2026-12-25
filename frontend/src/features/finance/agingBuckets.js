@@ -12,11 +12,11 @@
  *  · Uang Muka: umur = hari sejak kwitansi pertama; "Lancar" = diterima hari ini (umur 0 hari).
  */
 export const AGING_BUCKETS = [
-  { key: "current", label: "Lancar", short: "Lancar", tone: "#1B7F4B", bg: "#E6F6EC" },
-  { key: "b1_30", label: "1-30 hr", short: "1-30", tone: "#B45309", bg: "#FDF3E7" },
-  { key: "b31_60", label: "31-60 hr", short: "31-60", tone: "#B45309", bg: "#FDF3E7" },
-  { key: "b61_90", label: "61-90 hr", short: "61-90", tone: "#C0392B", bg: "#FCEBEA" },
-  { key: "b90_plus", label: "90+ hr", short: "90+", tone: "#C0392B", bg: "#FCEBEA" },
+  { key: "current", label: "Lancar", short: "Lancar", tone: "var(--kn-success-text)", bg: "var(--kn-success-soft)" },
+  { key: "b1_30", label: "1-30 hr", short: "1-30", tone: "var(--kn-warning-text)", bg: "var(--kn-warning-soft)" },
+  { key: "b31_60", label: "31-60 hr", short: "31-60", tone: "var(--kn-warning-text)", bg: "var(--kn-warning-soft)" },
+  { key: "b61_90", label: "61-90 hr", short: "61-90", tone: "var(--kn-danger-text)", bg: "var(--kn-danger-soft)" },
+  { key: "b90_plus", label: "90+ hr", short: "90+", tone: "var(--kn-danger-text)", bg: "var(--kn-danger-soft)" },
 ];
 
 export const AGING_KEYS = AGING_BUCKETS.map((b) => b.key);

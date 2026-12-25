@@ -34,6 +34,8 @@ import { DaftarUsulan, KeteranganKartu, RiwayatUsulan, SetujuiModal, TabelAkun, 
 import { ALASAN_MIN } from "./cutoverShared";
 import { alasanTidakBisaSiapkan, kalimatSesudahPindah, nominalUsulan, selisihSesudahPindah, tombolPenahan,
   usulanTampil } from "./uangMukaPemasokShared";
+import { Bagian } from "../../../components/Kotak";
+import Button, { IconButton } from "../../../components/Button";
 
 export const TEKS_BANTU = "Sebelum uang muka pemasok dipisah dari uang muka karyawan, saldonya dipindah dari akun 1-1400 "
   + "ke akun Uang Muka Pemasok PT. Pratinjau di bawah tidak menulis apa pun. Siapkan membekukan angkanya; orang lain "
@@ -90,7 +92,7 @@ export default function UangMukaPemasokView({ currentUser, selectedEntity }) {
     setAksiErr("");
     try {
       const r = await axios.post(`${API}/uang-muka-pemasok/pindah/${selectedEntity}/siapkan`);
-      notifySuccess(`Usulan ${r.data?.label || "pindah saldo"} disiapkan — menunggu persetujuan orang lain.`);
+      notifySuccess(`Usulan ${r.data?.label || "pindah saldo"} disiapkan, menunggu persetujuan orang lain.`);
     } catch (e) {
       setAksiErr(apiErrorText(e, "Pindah saldo uang muka pemasok belum bisa disiapkan."));
     } finally {
@@ -140,7 +142,7 @@ export default function UangMukaPemasokView({ currentUser, selectedEntity }) {
     return (
       <div className="space-y-3" data-testid="uang-muka-pemasok-view">
         {header}
-        <p className="section-card section-pad text-fs-13 text-kn-text-2" data-testid="pum-no-access">
+        <p className="py-4 text-fs-13 text-kn-text-2" data-testid="pum-no-access">
           Anda belum punya akses untuk memindah saldo uang muka pemasok. Minta Admin menambahkan akses &apos;Akuntansi&apos;
           tingkat kelola.
         </p>
@@ -151,7 +153,7 @@ export default function UangMukaPemasokView({ currentUser, selectedEntity }) {
     return (
       <div className="space-y-3" data-testid="uang-muka-pemasok-view">
         {header}
-        <p className="section-card section-pad text-fs-13 text-kn-text-2" data-testid="pum-pick-entity">
+        <p className="py-4 text-fs-13 text-kn-text-2" data-testid="pum-pick-entity">
           Pilih satu PT di kanan atas untuk melihat pindah saldo uang muka pemasok.
         </p>
       </div>
@@ -170,23 +172,21 @@ export default function UangMukaPemasokView({ currentUser, selectedEntity }) {
         count={pv ? (
           <span className="whitespace-normal" data-testid="pum-mode">
             {pv.aktif ? `${pt} memakai akun uang muka pemasok ${pv.akun_pemasok} sejak ${formatDate(pv.aktif_sejak)}`
-                + (u?.status === "disetujui" ? ` · dipindah ${rp(nominalUsulan(u))}${u.journal_number ? ` (jurnal ${u.journal_number})` : ""}` : "")
-              : `${pt} belum memisah uang muka pemasok · akan dipindah ${rp(pv.total)}`}
+                + (u?.status === "disetujui" ? `, dipindah ${rp(nominalUsulan(u))}${u.journal_number ? ` (jurnal ${u.journal_number})` : ""}` : "")
+              : `${pt} belum memisah uang muka pemasok, akan dipindah ${rp(pv.total)}`}
           </span>) : null}
         actions={(
           <div className="flex flex-wrap items-center gap-2">
             {alasan && state === "siap" && <span className="text-fs-12 text-kn-text-2" data-testid="pum-prepare-why">{alasan}</span>}
-            <button type="button" className="icon-button" aria-label="Muat ulang" title="Muat ulang" data-testid="pum-refresh"
-              onClick={load}><RefreshCw size={14} className={state === "memuat" ? "animate-spin" : ""} /></button>
-            <button type="button" className="primary-button whitespace-nowrap" data-testid="pum-prepare"
-              disabled={Boolean(alasan) || state !== "siap" || Boolean(sibuk)} onClick={siapkan}>Siapkan pindah saldo</button>
+            <IconButton icon={RefreshCw} label="Muat ulang" testId="pum-refresh" onClick={load} />
+            <Button jenis="utama" testId="pum-prepare" disabled={Boolean(alasan) || state !== "siap" || Boolean(sibuk)} onClick={siapkan}>Siapkan pindah saldo</Button>
           </div>
         )} />
 
       {state === "galat" ? (
         <ErrorNotice message={err} onRetry={load} testId="pum-error" />
       ) : state === "memuat" && !pv ? (
-        <p className="section-card section-pad text-fs-13 text-kn-text-2" role="status" data-testid="pum-loading">Menghitung pratinjau…</p>
+        <p className="py-4 text-fs-13 text-kn-text-2" role="status" data-testid="pum-loading">Menghitung pratinjau…</p>
       ) : pv ? (
         <>
           {!pv.aktif && penahan.length > 0 && (
@@ -203,7 +203,7 @@ export default function UangMukaPemasokView({ currentUser, selectedEntity }) {
           )}
           {pv.aktif && u?.status === "memproses" && (
             <div className="notice-bar warning text-fs-13" data-testid="pum-active-unfinished">
-              <span>Pindah saldo uang muka pemasok {pt} belum selesai — lanjutkan dari usulan di bawah atau ulangi di
+              <span>Pindah saldo uang muka pemasok {pt} belum selesai. Lanjutkan dari usulan di bawah atau ulangi di
                 Keuangan › Posting Gagal; selisih di bawah hilang sesudah jurnal susulannya terbit.</span>
             </div>
           )}
@@ -216,16 +216,16 @@ export default function UangMukaPemasokView({ currentUser, selectedEntity }) {
               <span className="status-done">Cocok</span><span data-testid="pum-active-check">{kalimatSesudahPindah(pv)}</span>
             </p>
           ))}
-          <Bagian judul={pv.aktif ? "Buku pembantu uang muka pemasok" : "Uang muka pemasok yang dipindah"} testId="pum-sec-suppliers">
+          <Bagian garis className="grid gap-1" judul={pv.aktif ? "Buku pembantu uang muka pemasok" : "Uang muka pemasok yang dipindah"} testId="pum-sec-suppliers">
             <TabelPemasok baris={pv.baris || []} total={pv.total} perms={perms} />
             <KeteranganKartu info={pv.advance_balance_info || []} />
           </Bagian>
-          <Bagian judul="Akun uang muka" testId="pum-sec-accounts"><TabelAkun pv={pv} /></Bagian>
-          {!pv.aktif && <Bagian judul="Jurnal yang akan dibuat" testId="pum-sec-journal"><TabelJurnal pv={pv} /></Bagian>}
+          <Bagian garis className="grid gap-1" judul="Akun uang muka" testId="pum-sec-accounts"><TabelAkun pv={pv} /></Bagian>
+          {!pv.aktif && <Bagian garis className="grid gap-1" judul="Jurnal yang akan dibuat" testId="pum-sec-journal"><TabelJurnal pv={pv} /></Bagian>}
         </>
       ) : null}
 
-      <Bagian judul="Usulan pindah saldo" testId="pum-sec-proposal">
+      <Bagian garis className="grid gap-1" judul="Usulan pindah saldo" testId="pum-sec-proposal">
         <DaftarUsulan u={u} sibuk={sibuk} canJournal={canJournal} onSetujui={setSetujui} onTolak={tolak}
           onLanjutkan={lanjutkan} onJurnal={bukaJurnal} />
         <RiwayatUsulan u={u} />
@@ -238,7 +238,7 @@ export default function UangMukaPemasokView({ currentUser, selectedEntity }) {
             setSetujui(null);
             // Jurnal reklas dan/atau susulan (uang muka yang terjurnal di sela hitung dan penanda PT); total 0 → tanpa jurnal.
             const nomor = [hasil?.journal_number, hasil?.susulan_journal_number].filter(Boolean).join(", ");
-            notifySuccess(`Pindah saldo uang muka pemasok ${pt} disetujui${nomor ? ` — jurnal ${nomor}`
+            notifySuccess(`Pindah saldo uang muka pemasok ${pt} disetujui${nomor ? `, jurnal ${nomor}`
               : " tanpa jurnal (tidak ada saldo yang dipindah)"}.`);
             await load();
           }} />
@@ -273,15 +273,6 @@ function Penahan({ penahan, langkah, go, canOpen }) {
           </span>
         )}
       </div>
-    </div>
-  );
-}
-
-function Bagian({ judul, testId, children }) {
-  return (
-    <div className="section-card" data-testid={testId}>
-      <div className="section-head"><h2>{judul}</h2></div>
-      <div className="section-body grid gap-2">{children}</div>
     </div>
   );
 }

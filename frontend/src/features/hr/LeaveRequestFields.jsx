@@ -24,7 +24,7 @@ export default function LeaveRequestFields({ type, from, to, reason, onChange, t
         <div className="grid gap-1"><span className="field-label">Sampai <span className="req">*</span></span>
           <KNDatePicker data-testid={`${testPrefix}-to`} value={to} onChange={(v) => onChange("to", v)} min={from} /></div>
       </div>
-      <p className="text-[11px] text-[#6B6B73]">Estimasi <b>{countWorkdays(from, to)}</b> hari kerja.</p>
+      <p className="text-fs-12 text-kn-text-2">Estimasi <b>{countWorkdays(from, to)}</b> hari kerja.</p>
       <label className="grid gap-1"><span className="field-label">Alasan (opsional)</span>
         <textarea data-testid={`${testPrefix}-reason`} className="form-input" rows="2" value={reason}
           onChange={(e) => onChange("reason", e.target.value)} placeholder={reasonPlaceholder} /></label>
