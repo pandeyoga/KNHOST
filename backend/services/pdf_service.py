@@ -15,7 +15,8 @@ import hashlib
 import io
 import json
 from db import db
-from services.pdf_engine import render_html, render_pdf
+from services import cetak_pdf
+from services.pdf_engine import render_html
 from services.pdf_resolvers import DOC_REGISTRY, DOKUMEN_PELANGGAN, samarkan_kode_pelanggan
 
 # ─── Default template config per dokumen ─────────────────────────────────────
@@ -955,5 +956,4 @@ async def render_document(doc_type: str, source_id: str, entity_id: str | None,
     html = render_html(built["cfg"], built["branding"], built["doc"])
     if fmt == "html":
         return html, "text/html", built
-    pdf, engine = render_pdf(html)
-    return pdf, "application/pdf", built
+    return await cetak_pdf.buat(html), "application/pdf", built

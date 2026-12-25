@@ -5,9 +5,9 @@ from jinja2 import Environment
 
 from db import db
 from core_utils import now_iso
+from services import cetak_pdf
 from services.color_service import hex_to_rgb, list_customer_colors
 from services.field_visibility import hidden_for_user, redact
-from services.pdf_engine import render_pdf
 from services.pdf_service import get_branding
 from services.pdf_resolvers import fmt_date
 
@@ -74,6 +74,5 @@ async def render_customer_color_card(customer_id: str, entity_id: str, pembaca: 
     rows = [(colors[i:i + 3] + [None, None])[:3] for i in range(0, len(colors), 3)]
     branding = await get_branding(entity_id or customer.get("entity_id"))
     html = _TMPL.render(branding=branding, customer=customer, colors=colors, rows=rows, printed=fmt_date(now_iso()))
-    pdf, _ = render_pdf(html)
-    return pdf, f"kartu-warna-{(customer.get('code') or customer_id)}.pdf"
+    return await cetak_pdf.buat(html), f"kartu-warna-{(customer.get('code') or customer_id)}.pdf"
 

@@ -8,6 +8,7 @@ from typing import Any, Dict, Optional
 from db import db
 from core_utils import new_id, now_iso, safe_doc
 from services import pdf_service as pdfsvc
+from services.cetak_pdf import PdfTertunda
 from services.pdf_resolvers import DOC_REGISTRY
 from services.esign_service import public_base, doc_number
 from services.wa import get_wa_provider, available_providers
@@ -116,6 +117,16 @@ async def send_whatsapp(doc_type: str, source_id: str, entity_id: Optional[str],
             **({"nominal_hidden": nominal_hidden} if nominal_hidden else {}))
     except LookupError as exc:
         raise LookupError(str(exc))
+    except PdfTertunda as exc:
+        if auto:   # tidak ada orang yang melihat pesannya: tercatat di riwayat kiriman dokumen itu, bisa dikirim ulang
+            await db.document_deliveries.insert_one({
+                "id": new_id("wadlv"), "doc_type": doc_type, "source_id": source_id, "entity_id": entity_id,
+                "channel": "whatsapp", "to": normalize_phone(to, settings["default_country_code"]), "caption": caption or "",
+                "message": message or "", "status": "failed", "provider": conn.get("provider") or "simulated",
+                "simulated": bool(settings["simulate"]), "message_id": None, "error": str(exc), "attachment_name": "",
+                "attachment_size": 0, "trigger": trigger, "auto": True, "rule_id": rule_id,
+                "sent_at": now_iso(), "created_at": now_iso(), "sent_by": actor})
+        raise
     number = doc_number(built["source"]) or source_id
     eid = entity_id or built["source"].get("entity_id")
     phone = normalize_phone(to, settings["default_country_code"])

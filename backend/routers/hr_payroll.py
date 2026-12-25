@@ -22,6 +22,7 @@ from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access, g
 from pagination import is_paged, paged_with_counts
 from services import hr_payroll_service as pay
 from services import hr_service
+from services import cetak_pdf
 from services.hr_payroll_pdf import payslip_pdf_bytes
 from schemas_hr_payroll import (PayrollRunInput, PayRunInput, HrSettingsUpdate,
                                PayrollRejectInput, PayrollReasonInput, RemittanceInput,
@@ -583,7 +584,7 @@ async def payslip_pdf(request: Request, slip_id: str):
     # Pelatihan 18 Nov (audit dokumen cetak) — Profil PT tidak punya field `name`: slip selalu berkop "Kain Nusantara".
     ent = await db.business_entities.find_one({"id": slip.get("entity_id")},
                                               {"_id": 0, "print_name": 1, "legal_name": 1, "short_name": 1}) or {}
-    pdf = payslip_pdf_bytes(slip, ent.get("print_name") or ent.get("legal_name") or ent.get("short_name") or "Kain Nusantara")
+    pdf = await cetak_pdf.buat_kecil(payslip_pdf_bytes, slip, ent.get("print_name") or ent.get("legal_name") or ent.get("short_name") or "Kain Nusantara")
     fname = f"slip-{slip.get('number', slip_id)}.pdf"
     return StreamingResponse(iter([pdf]), media_type="application/pdf",
                              headers={"Content-Disposition": f"inline; filename={fname}"})

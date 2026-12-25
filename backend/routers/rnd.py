@@ -29,6 +29,7 @@ from services import rnd_gate
 from services import rnd_required_tests as rtests
 from services.penyaji_sample import pemasok_asli
 from services import line_scope as _lines
+from services import cetak_pdf
 from services import rnd_kpi_export as kpi_export
 from services import rnd_kpi_service as kpi
 from services import rnd_sample_service as smp
@@ -998,7 +999,7 @@ async def export_designer_kpi(request: Request,
     rep = await kpi.designer_kpi(scope, period=period, entity_id=eid or "")
     ent = await db.business_entities.find_one({"id": eid}, {"_id": 0, "legal_name": 1, "short_name": 1}) or {}
     try:
-        data, fname, media = kpi_export.render(rep, format, ent.get("legal_name") or ent.get("short_name") or "")
+        data, fname, media = await cetak_pdf.buat_kecil(kpi_export.render, rep, format, ent.get("legal_name") or ent.get("short_name") or "")
     except ValueError as exc:
         raise _err(exc) from exc
     await audit(actor.get("name", ""), "rnd_designer_kpi_exported", "md_samples",
@@ -1031,8 +1032,8 @@ async def designer_kpi_report_pdf(request: Request,
     mine = await kpi.my_kpi(scope, name=designer, period=period, entity_id=eid or "")
     ent = await db.business_entities.find_one({"id": eid}, {"_id": 0, "legal_name": 1, "short_name": 1}) or {}
     try:
-        data, fname, media = kpi_export.render_designer_report(
-            mine, format, ent.get("legal_name") or ent.get("short_name") or "", note=note)
+        data, fname, media = await cetak_pdf.buat_kecil(
+            kpi_export.render_designer_report, mine, format, ent.get("legal_name") or ent.get("short_name") or "", note=note)
     except ValueError as exc:
         raise _err(exc) from exc
     await audit(actor.get("name", ""), "rnd_designer_report_exported", "md_samples",

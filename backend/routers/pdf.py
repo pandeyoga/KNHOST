@@ -173,6 +173,8 @@ async def render_document(doc_type: str, source_id: str, request: Request,
             doc_type, source_id, eid or source.get("entity_id"),
             fmt=format, public_base=_origin(request), hidden=hidden, **svc.argumen_pembaca(user, doc_type),
             **({"nominal_hidden": nominal_hidden} if nominal_hidden else {}))
+    except HTTPException:   # mis. `cetak_pdf.PdfTertunda`: kalimatnya sampai apa adanya
+        raise
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=f"Gagal render dokumen: {e}")
     if format == "html":
