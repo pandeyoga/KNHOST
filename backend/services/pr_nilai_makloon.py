@@ -92,7 +92,7 @@ async def _dalam_persetujuan(pr: Dict[str, Any], lain: List[Dict[str, Any]], nil
     """Nilai itu masih dalam yang disetujui, atau memang tidak wajib disetujui. Kenaikan di jenjang yang sama masih tercakup
     selama tidak melewati batas penyimpangan harga pembelian PT, supaya biaya rata-rata stok yang bergeser sedikit tidak meminta
     persetujuan berulang."""
-    from services.config_service import get_effective_settings
+    from services.po_persetujuan import batas_penyimpangan
     dasar = max(pr_persetujuan.nilai(p) for p in (pr, *lain))
     if nilai <= dasar + longgar:
         return True
@@ -101,8 +101,7 @@ async def _dalam_persetujuan(pr: Dict[str, Any], lain: List[Dict[str, Any]], nil
     if not potret["approval_required"]:
         return True
     ada = [x for p in (pr, *lain) for x in await _diberikan(p)]
-    persen = float(((await get_effective_settings(ent)).get("purchasing") or {}).get("price_deviation_approval_percent", 10.0) or 0)
-    return nilai <= dasar * (1 + persen / 100) and all(_mencakup(x, ada) for x in potret["approval_chain"])
+    return nilai <= dasar * (1 + await batas_penyimpangan(ent) / 100) and all(_mencakup(x, ada) for x in potret["approval_chain"])
 
 
 async def tinjau(pr: Dict[str, Any], line_no: int, nilai: float, tercakup: float, actor: Dict[str, Any], *, token: str = "") -> str:

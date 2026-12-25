@@ -12,6 +12,13 @@ from services.config_service import build_approval_chain, get_effective_settings
 MENUNGGU = "waiting_approval"
 
 
+async def batas_penyimpangan(entity_id: str) -> float:
+    """Kenaikan harga (persen) yang masih berlaku tanpa persetujuan. Isi 0 dibaca sebagai bawaannya, sesuai penjelasan pengaturannya."""
+    from config_registry import default_of
+    isi = (await get_effective_settings(entity_id)).get("purchasing") or {}
+    return float(isi.get("price_deviation_approval_percent") or default_of("purchasing.price_deviation_approval_percent"))
+
+
 async def nilai(entity_id: str, total_amount: float, supplier_id: str, items: List[Dict[str, Any]], *,
                 periksa_harga: bool = True) -> Dict[str, Any]:
     """`{approval_chain, needs_approval, required_role, approval_reason, price_deviation}`. `periksa_harga=False`: harganya hasil
@@ -20,7 +27,7 @@ async def nilai(entity_id: str, total_amount: float, supplier_id: str, items: Li
 
     appr = await build_approval_chain("purchase_order", total_amount, entity_id)
     chain, perlu, alasan = appr["approval_chain"], appr["requires_approval"], "amount_threshold" if appr["requires_approval"] else ""
-    batas = float((await get_effective_settings(entity_id)).get("purchasing", {}).get("price_deviation_approval_percent", 10.0) or 10.0)
+    batas = await batas_penyimpangan(entity_id)
     deviasi = await assess_price_deviation(supplier_id, items, batas) if supplier_id and periksa_harga else \
         {"flagged": False, "threshold_pct": batas, "max_deviation_pct": 0.0, "items": []}
     if deviasi["flagged"]:
