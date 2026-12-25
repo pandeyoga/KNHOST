@@ -312,6 +312,10 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   sudah jadi uang muka ikut ditarik lewat `services/uang_muka_mundur.py`; sudah dipakai = 409. Batal retur menahan kas
   pengembaliannya sebelum jurnalnya dibalik; kas yang sudah cocok dengan mutasi bank menolak batalnya. Pemeriksa:
   `scripts/guardrails/verify_uang_mundur.py`. Uji: `tests_mem/test_GB_P1-F_*.py`.
+- **INV-KE-GUDANG-01 — pesanan yang dilepas ke gudang, penerimaan pindah gudang, dan angka stoknya lewat satu pintu.** Lepas lewat
+  `so_lifecycle_service.lepas_ke_gudang` (jumlah tugas dihitung dari alokasi), terima lewat `transfer_receipt_service._jalankan_terima` (niat
+  `terima_pindah`), dan satu baris saldo per barang, gudang, dan PT lewat `services/baris_saldo.py`. Pemeriksa:
+  `scripts/guardrails/verify_pesanan_ke_gudang.py`. Uji: `tests_mem/test_GB_P2-B_*.py`.
 - **INV-ROLL-02 — status roll hanya berpindah lewat `services/roll_state.py`, dan roll yang dipegang retur ke pemasok hanya dipindah retur itu.**
   Retur lewat pemasok yang disetujui menahan rollnya (`services/retur_beli_roll.py`, tanda `supplier_return_ref`); pintu lain ditolak di
   `roll_state.transition`. Lepasnya lewat retur itu sendiri: dibatalkan, ditolak pemasok lalu barang kembali, atau sisa roll yang diretur

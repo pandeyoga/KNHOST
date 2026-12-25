@@ -321,6 +321,10 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 25 Des · P2-C digabung. Pembatalan uang bulan yang sudah ditutup: pembaliknya bertanggal hari ini di semua pintu kas (sudah begitu sejak dulu);
   daftar kas bulan lama ikut berubah, buku besarnya tidak. Dibiarkan sama di semua pintu sampai pemilik memutuskan lain.
 - 25 Des · Diskon pengganti retur dibatasi nilai barang yang diretur sebelum PPN.
+- 25 Des · P2-B digabung; semua unit gelombang besar dan dua putaran perbaikan selesai. Fitur dibekukan sampai rilis: sesudah ini hanya salah uang, salah
+  stok, akses bocor, atau pekerjaan buntu yang dibetulkan; sisanya masuk daftar.
+- 25 Des · Saldo lama tanpa satu roll pun tidak dinolkan, dan dua baris saldo yang angkanya berbeda tanpa roll dibiarkan (dicatat di log).
+- 25 Des · Papan stok tetap menghitung roll di draf perbaikan sebagai Tersedia; jawaban "cukup atau tidak" untuk pesanan yang menguranginya.
 
 ## Temuan di luar unit
 
