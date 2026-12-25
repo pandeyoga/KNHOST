@@ -424,12 +424,16 @@ def _sisa_pembalik(order: Dict[str, Any], source_id: str) -> tuple:
     return asal, round(order_paid(order) - sum(float(p["amount"]) for p in asal), 2)
 
 
-async def reverse_check(source_id: str, order_ids: Optional[List[str]] = None) -> None:
+async def reverse_check(source_id: str, order_ids: Optional[List[str]] = None, *, dari_titipan: bool = False) -> Dict[str, float]:
     """PERIKSA tanpa tulisan sebelum `reverse` (dipanggil di langkah PERIKSA pembatalan): membalik semua baris
     `source_id` tidak boleh membuat terbayar pesanan mana pun negatif (pembayarannya sudah dipindah lewat dokumen lain
-    — mis. kasus realokasi) → 409 dengan pesan yang sama dengan `reverse`."""
+    — mis. kasus realokasi) → 409 dengan pesan yang sama dengan `reverse`.
+
+    P1-F (R1-14) — `dari_titipan`: kekurangannya karena uang pesanan itu sudah dipindah ke titipan pelanggan (pesanan batal,
+    sisa ditutup, nilai turun) → `{pesanan: nominal}` yang perlu ditarik lagi dari titipan lebih dulu (`kembali_dari_titipan`)."""
+    perlu: Dict[str, float] = {}
     if not source_id:
-        return
+        return perlu
     flt: Dict[str, Any] = {"$or": [{"payments.receipt_id": source_id}, {"payments.variance_decision_id": source_id}]}
     if order_ids is not None:
         flt["id"] = {"$in": list(order_ids)}
@@ -439,10 +443,29 @@ async def reverse_check(source_id: str, order_ids: Optional[List[str]] = None) -
         o = {**o, "payments": [{**p, "reversed_by": p.get("reversed_by") or "ada"} if p.get("id") in sudah else p
                                for p in o.get("payments") or []]}
         asal, sesudah = _sisa_pembalik(o, source_id)
-        if asal and sesudah < -EPS:
+        dipindah = -sum(float(p.get("amount") or 0) for p in o.get("payments") or [] if p.get("moved_to_deposit"))
+        if asal and sesudah < -EPS and dari_titipan and dipindah >= -sesudah - EPS:
+            perlu[o["id"]] = round(-sesudah, 2)
+        elif asal and sesudah < -EPS:
             raise HTTPException(status_code=409, detail=(
                 f"Pembayaran {asal[0].get('receipt_number') or source_id} pada pesanan {_nomor(o)} sudah dipindahkan "
                 "lewat dokumen lain. Batalkan pemindahan itu dulu."))
+    return perlu
+
+
+async def kembali_dari_titipan(order_id: str, amount: float, *, source_id: str, source_number: str, date: str, actor: Any) -> None:
+    """P1-F (R1-14) — uang pesanan yang sudah menjadi titipan ditarik lagi ke pesanannya karena kwitansi asalnya batal
+    (titipannya sudah dikurangi pemanggil). Boleh di pesanan yang sudah batal: baris ini langsung ditutup pembalik kwitansinya.
+    Tanpa jurnal (keduanya 2-1400). Aman diulang: id baris tetap."""
+    pid = payment_id("deposit", source_id, order_id, "kembali-titipan")
+    async with kunci_pesanan(order_id, "batalkan uang masuk"):
+        await db.sales_orders.update_one({"id": order_id, "payments.id": {"$ne": pid}}, {
+            "$push": {"payments": {
+                "id": pid, "kind": "deposit", "amount": round(float(amount), 2), "receipt_id": f"titipan_kembali:{source_id}",
+                "receipt_number": source_number or source_id, "method": "deposit", "date": date, "created_at": date,
+                "created_by": _nama(actor), "recorded_at": now_iso(), "gl_bucket": "advance", "moved_to_deposit": True,
+                "note": f"Titipan ditarik lagi karena kwitansi {source_number} dibatalkan"}},
+            "$inc": {"paid_total": round(float(amount), 2)}, "$set": {"updated_at": now_iso()}})
 
 
 async def reverse(*, source_id: str, date: str, actor: Any, reason: str, order_id: str = "") -> List[Dict[str, Any]]:

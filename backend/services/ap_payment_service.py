@@ -600,6 +600,13 @@ async def pay_payable(*, kind: str, target_id: str, actor: Dict[str, Any], amoun
         msg = exc.detail.get("message") if isinstance(exc.detail, dict) else str(exc.detail)
         raise ApPaymentError(msg, 409) from exc
     token = claimed[_saga.LOCK]["token"]
+    if kind == "vendor_bill":   # P1-F (R1-16) — kontrabon yang terbit di sela pemeriksaan dan penguncian
+        from services import contra_bon_service as _cbs
+        pemegang = await _cbs.active_holder_of(target_id)
+        if pemegang:
+            await _saga.release(coll, target_id, token)
+            raise ApPaymentError(f"Tagihan {plan['target_number']} baru saja dimasukkan ke kontrabon {pemegang.get('number')}. Bayar lewat "
+                                 "kontrabon itu, atau batalkan kontrabonnya dulu.", 409)
     ent = plan["entity_id"]
     cash, adv = plan["cash"], plan["advance"]
     # G5-B — NIAT pemakaian uang muka SESUDAH tagihan diklaim: tulisan bersyarat versi kunci kolam yang dibaca saat

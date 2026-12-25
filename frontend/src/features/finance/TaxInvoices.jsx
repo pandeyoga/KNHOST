@@ -259,7 +259,7 @@ export default function TaxInvoices({ currentUser = {}, focusDoc, onClearFocus }
       !draf && f.status !== "batal" && canSetNsfp && { key: "nsfp", label: f.nsfp ? "Ubah NSFP" : "Isi NSFP", icon: Hash, onClick: buka("nsfp") },
       !f.perlu_diganti && ganti,
       draf && canCancel && { key: "discard", label: "Buang draf", icon: Trash2, bahaya: true, onClick: buka("discard") },
-      !draf && f.status !== "batal" && canCancel && { key: "cancel", label: "Batalkan faktur", icon: Ban, bahaya: true, onClick: buka("cancel") },
+      !draf && f.status !== "batal" && !f.replaced_by_id && canCancel && { key: "cancel", label: "Batalkan faktur", icon: Ban, bahaya: true, onClick: buka("cancel") },
     ].filter(Boolean).map((a) => ({ ...a, testId: `fkt-${a.key}-${f.id}` }));
   };
   // Tombol di baris hanya untuk pekerjaan yang menunggu: ganti faktur yang nilainya berubah, terbitkan draf, isi NSFP kosong.

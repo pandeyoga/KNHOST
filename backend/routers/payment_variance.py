@@ -31,6 +31,7 @@ class AssessBody(BaseModel):
 
 
 class DecideBody(BaseModel):
+    account_id: str = ""   # P1-F (R1-13) — rekening uang keluar untuk "Kembalikan uang"
     kind: str
     reason_code: str
     note: Optional[str] = ""

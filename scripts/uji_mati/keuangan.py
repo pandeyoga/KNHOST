@@ -101,6 +101,15 @@ def _tagihan(mdb, w, nilai=1_000_000, ppn=0):
     return i
 
 
+def lebih_bayar(mdb, sup, ent=KSC, nominal=200_000):
+    """Tagihan pemasok yang nilainya turun sesudah dibayar lunas: `nominal` = kelebihan bayarnya. Dasar kasus "Jadikan uang muka"."""
+    i = uid("vb")
+    mdb.vendor_bills.insert_one({"id": i, "bill_number": i.upper(), "entity_id": ent, "status": "paid", "supplier_id": sup, "supplier_name": "Pemasok",
+                                 "grand_total": 100_000, "ppn_amount": 0, "dpp_amount": 100_000, "amount_paid": 100_000 + nominal, "payments": [], "po_id": "",
+                                 "items": [], "bill_type": "", "supplier_invoice_no": i, "bill_date": hari(), "due_date": hari(30), "created_at": kini()})
+    return i
+
+
 def _bayar_isi(w, nominal):
     return {"amount": nominal, "bank_account_id": w["BANK"], "method": "transfer", "paid_at": hari(), "potongan_uang_muka": 0}
 
@@ -497,6 +506,7 @@ def lihat_buku(mdb, c):
 
 # ── kasus keuangan: lebih bayar pemasok jadi uang muka ──
 def siap_kasus(mdb, w):
+    lebih_bayar(mdb, w["sup"], nominal=80_000)
     i = (yield ("POST", "/finance-cases", {"case_type": "lebih_bayar_supplier", "amount": 80_000, "supplier_id": w["sup"], "entity_id": KSC,
                                            "source": {"kind": "manual", "label": uid("kasus")}}))["id"]
     return {"id": i, "w": w, "awal": _uang_muka(mdb, w)}
@@ -526,6 +536,7 @@ def siap_kasus_refund_pemasok(mdb, w):
     s = uid("sup")
     mdb.suppliers.insert_one({**mdb.suppliers.find_one({"id": w["sup"]}, {"_id": 0}), "id": s, "code": s[-8:].upper(), "name": "Pemasok " + s[-6:], "advance_balance": 0})
     w = {**w, "sup": s}
+    lebih_bayar(mdb, s)
     i = yield from _kasus("lebih_bayar_supplier", 200_000, supplier_id=s)
     yield ("POST", f"/finance-cases/{i}/resolve", {"action": "uang_muka_supplier", "reason_code": "supplier_advance", "supplier_id": s, "amount": 200_000})
     i = yield from _kasus("lebih_bayar_supplier", 80_000, supplier_id=s)
@@ -569,6 +580,13 @@ def siap_kasus_kwitansi(mdb, w):
                                            "attachments": [{"name": "bukti.pdf", "url": "/uploads/bukti.pdf"}],
                                            "source": {"kind": "ar_receipt", "id": r, "label": "uji"}}))["id"]
     return {"id": i, "w": w, "cus": cus, "rc": r, "stl": c["id"], "so": [o]}
+
+
+def siap_kwitansi_uang_titipan(mdb, w):
+    """P1-F — pesanannya batal, uang kwitansinya sudah menjadi titipan pelanggan; kwitansinya lalu dibatalkan (giro ditolak bank)."""
+    c = yield from siap_kasus_kwitansi(mdb, w)
+    yield ("POST", f"/sales-orders/{c['so'][0]}/cancel", {"reason": ALASAN})
+    return c
 
 
 def lihat_kasus_toko(mdb, c):
@@ -704,6 +722,7 @@ S = {
     "kasus_titipan": (siap_kasus_titipan, lambda c: (f"/finance-cases/{c['id']}/resolve", {
         "action": "alokasi_titipan", "reason_code": "case_identified_owner", "customer_id": c["w"]["cus"],
         "allocations": [{"order_id": o, "amount": a} for o, a in zip(c["so"], (600_000, 300_000))]}, "kb" + c["id"]), lihat_kasus_toko),
+    "kwitansi_batal_uang_titipan": (siap_kwitansi_uang_titipan, lambda c: (f"/ar-receipts/{c['rc']}/void", {"reason": ALASAN}), lihat_kasus_toko),
     "kasus_titipan_kembali": (siap_kasus_titipan_kembali, lambda c: (f"/finance-cases/{c['id']}/resolve", {
         "action": "refund_titipan", "reason_code": "case_identified_owner", "amount": 700_000}, "kp" + c["id"]), lihat_kasus_toko),
     "kasus_kwitansi": (siap_kasus_kwitansi, lambda c: (f"/finance-cases/{c['id']}/resolve", {
