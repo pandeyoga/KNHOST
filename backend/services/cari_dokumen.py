@@ -15,6 +15,10 @@ from pagination import build_search, merge_query, search_pattern
 
 #: Isian baris dokumen yang memuat kode atau nama barang.
 _BARANG = ("sku", "product_sku", "product_name")
+#: Satu kata ≥ 4 huruf/angka tidak muat di ruas kode yang disamarkan (paling panjang 3 huruf), jadi hanya ekor nama
+#: ("… <mutu>[ LOT <lot>]") yang mungkin membuatnya tidak terlihat.
+_SATU_KATA = re.compile(r"[^\W_]{4,}")
+_EKOR = r"\S*(\s+\S+)?(\s+LOT\s+\S+)?\s*$"
 
 
 async def _tersembunyi(actor: Optional[Dict[str, Any]]) -> set:
@@ -24,22 +28,32 @@ async def _tersembunyi(actor: Optional[Dict[str, Any]]) -> set:
     return set(await hidden_for_user(actor)) if actor else set()
 
 
-async def _lewat_barang(koleksi: str, dasar: Dict[str, Any], teks: str, awalan: str, isian: List[str], tersembunyi: set) -> List[Dict[str, Any]]:
-    """Kode/nama tersimpan di baris `awalan` ("" = di dokumennya) yang cocok sesudah disamarkan → cabang `$or`."""
+async def _tersimpan(koleksi: str, dasar: Dict[str, Any], pola: str, awalan: str, jalur: Dict[str, str], tersembunyi: set):
+    """Pasangan (tersimpan, terlihat) kode dan nama barang di baris yang isian `jalur`-nya memuat `pola`."""
     from services.field_visibility import ensure_product_grades, redact
-    from services.kode_produk_service import pola_cari_luas
-    jalur = {f: f"{awalan}.{f}" if awalan else f for f in isian}
-    luas = {"$or": [{j: {"$regex": pola_cari_luas(teks), "$options": "i"}} for j in jalur.values()]}
-    kunci = {f: f"${awalan}.{f}" if awalan else f"${f}" for f in ("product_id", *isian)}
+    luas = {"$or": [{j: {"$regex": pola, "$options": "i"}} for j in jalur.values()]}
+    kunci = {f: f"${awalan}.{f}" if awalan else f"${f}" for f in dict.fromkeys(("product_id", "sku", *jalur))}
     mentah = [r["_id"] async for r in db[koleksi].aggregate([
         {"$match": merge_query(dasar, luas)}, *([{"$unwind": f"${awalan}"}, {"$match": luas}] if awalan else []),
         {"$group": {"_id": kunci}}], allowDiskUse=True)]
     await ensure_product_grades(mentah, tersembunyi)
-    tampak = redact(mentah, tersembunyi)
+    return list(zip(mentah, redact(mentah, tersembunyi)))
+
+
+async def _lewat_barang(koleksi: str, dasar: Dict[str, Any], teks: str, awalan: str, isian: List[str], tersembunyi: set) -> List[Dict[str, Any]]:
+    """Kode/nama tersimpan di baris `awalan` ("" = di dokumennya) yang cocok sesudah disamarkan → cabang `$or`."""
+    from services.kode_produk_service import pola_cari_luas
+    jalur = {f: f"{awalan}.{f}" if awalan else f for f in isian}
     rx = re.compile(search_pattern(teks), re.IGNORECASE)
+    if _SATU_KATA.fullmatch(teks):   # kata biasa ("kain"): cukup periksa nama yang ekornya memuat kata itu
+        nama = {f: j for f, j in jalur.items() if f == "product_name"}
+        ekor = await _tersimpan(koleksi, dasar, search_pattern(teks) + _EKOR, awalan, nama, tersembunyi) if nama else []
+        if all(rx.search(str(t.get(f) or "")) for m, t in ekor for f in nama if rx.search(str(m.get(f) or ""))):
+            return build_search(teks, jalur.values())["$or"]
+    pasangan = await _tersimpan(koleksi, dasar, pola_cari_luas(teks), awalan, jalur, tersembunyi)
     cabang = []
     for f, j in jalur.items():
-        nilai = sorted({m[f] for m, t in zip(mentah, tampak) if isinstance(m.get(f), str) and rx.search(str(t.get(f) or ""))})
+        nilai = sorted({m[f] for m, t in pasangan if isinstance(m.get(f), str) and rx.search(str(t.get(f) or ""))})
         if nilai:
             cabang.append({j: {"$in": nilai}})
     return cabang

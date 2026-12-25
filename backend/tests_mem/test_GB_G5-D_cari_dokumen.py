@@ -76,6 +76,20 @@ async def test_tanpa_atribut_tersembunyi_kuerinya_tidak_berubah(isi, db, akun, m
     assert await saring_cari("sales_orders", dasar, "  ", kolom) == dasar
 
 
+async def test_satu_kata_biasa_tidak_mendaftar_semua_kode(isi, klien, db, akun):
+    """Kata yang pasti terlihat memakai saringan teks biasa; kata yang hanya ada di ekor nama yang disamarkan tidak ketemu."""
+    from pagination import build_search
+    from services.cari_dokumen import klausa_cari
+    sales, kolom = await akun("sales"), ["number", "items.sku", "items.product_name"]
+    dasar = {"id": {"$in": ["so_g5dd", "so2_g5dd"]}}
+    assert await klausa_cari("sales_orders", dasar, "berkas", kolom, sales) == build_search("berkas", kolom)
+    await db.sales_orders.insert_one({"id": "so2_g5dd", "number": "SO-D2", "entity_id": KSC, "items": [
+        {"product_id": "prod_g5dd", "sku": SKU, "product_name": NAMA + " LOT QYPX9"}]})
+    for kata, ada in (("QYPX9", 0), ("berkas", 2), ("WV21000099", 2)):
+        klausa = await klausa_cari("sales_orders", dasar, kata, kolom, sales)
+        assert await db.sales_orders.count_documents({"$and": [dasar, klausa]}) == ada, kata
+
+
 async def test_mutasi_dan_pilihan_barang(isi, klien, db, akun, sesi, kepala_admin, peran_tanpa_acuan):
     await db.inventory_movements.insert_one({"id": "mov_g5dd", "product_id": "prod_g5dd", "owner_entity_id": KSC, "movement_type": "receive", "quantity": 1, "lot": "LOTQYP9", "timestamp": now_iso()})
     kepala = await sesi(await akun(await peran_tanpa_acuan({"product": ["view"], "repair_order": ["view", "create"]})))
