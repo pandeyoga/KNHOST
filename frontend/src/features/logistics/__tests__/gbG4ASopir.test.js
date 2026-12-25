@@ -56,13 +56,13 @@ test("dasbor: serah terima hanya ditawarkan pada kiriman yang boleh diurus", asy
   const ambil = (id, boleh) => ({ ...KIRIM, id, mode: "self_pickup", status: "prepared", boleh_diurus: boleh });
   jawab["/logistics/dashboard"] = { counts: {}, by_mode: {}, by_mode_active: {}, total: 2, late: 0, kpi: {}, active: [ambil("a", false), ambil("b", true)], unassigned: [], recent: [], fleet: { vehicle_summary: {}, driver_summary: {}, vehicles: [], drivers: [] } };
   await pasang(<DispatchDashboard params={{}} refreshKey={0} canManage={false} canUpdate onOpen={() => {}} onCreate={() => {}} onGotoList={() => {}} onGotoFleet={() => {}} />);
-  expect(q("dispatch-handover-a").textContent).toBe("Lihat"); expect(q("dispatch-handover-b").textContent).toBe("Serah terima");
+  expect(q("dispatch-row-a")).not.toBeNull(); expect(q("dispatch-handover-a")).toBeNull(); expect(q("dispatch-handover-b").textContent).toBe("Serah terima");
 });
 
 test("riwayat: biaya ekspedisi tidak tampil bagi yang tidak berhak melihatnya", async () => {
   jawab["/logistics/history"] = { rows: [], total: 0, stats: { total: 3, delivered: 2, failed: 1, avg_lead_days: 1 } };
   await pasang(<HistoryPanel params={{}} onOpen={() => {}} />);
-  expect(q("history-stats").textContent).toMatch(/Total riwayat/); expect(q("history-stats").textContent).not.toMatch(/Biaya/);
+  expect(q("history-stats").textContent).toMatch(/Terkirim atau selesai/); expect(q("history-stats").textContent).not.toMatch(/Biaya/);
   act(() => root.unmount()); document.body.innerHTML = "";
   jawab["/logistics/history"].stats.shipping_cost_total = 90000;
   await pasang(<HistoryPanel params={{}} onOpen={() => {}} />);
