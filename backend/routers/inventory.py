@@ -765,6 +765,8 @@ async def list_rolls_available(
     )
     for it in data["items"]:
         it["is_cross_entity"] = bool(selling_entity and it.get("owner_entity_id") != selling_entity)
+    from services.repair_order_service import tandai_draf   # P1-B (S-10)
+    await tandai_draf(data["items"], terlihat=_allowed or None)
     data["selling_entity_id"] = selling_entity
     return strip_cost_fields(data, actor.get("role"))
 

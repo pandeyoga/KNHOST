@@ -183,9 +183,10 @@ async def sample_price_for(product: Dict[str, Any]) -> Dict[str, Any]:
 
 
 async def suggest_roll(product_id: str, length: float, entity_ids: List[str],
-                       wh_ids: Optional[List[str]] = None) -> Optional[Dict[str, Any]]:
+                       wh_ids: Optional[List[str]] = None, dengan_draf: bool = False) -> Optional[Dict[str, Any]]:
     """FIFO: roll available tertua yang cukup panjang BEBAS (sisa − reservasi potong ≥ panjang), di lokasi yang
-    diizinkan. FIX-3b (CUT-1) — dulu sisa fisik saja → roll yang panjangnya sudah dipesan SO lain ikut disarankan."""
+    diizinkan. FIX-3b (CUT-1) — dulu sisa fisik saja → roll yang panjangnya sudah dipesan SO lain ikut disarankan.
+    P1-B (S-10) — roll di draf perbaikan tidak disarankan (`dengan_draf=True`: ikut dihitung, untuk tahu kainnya ada atau tidak)."""
     q: Dict[str, Any] = {"product_id": product_id, "status": "available", **TIDAK_DITAHAN, "active_movement": None,
                          "$expr": {"$gte": [{"$subtract": ["$length_remaining", {"$ifNull": ["$length_reserved", 0]}]},
                                             length - 0.001]}}
@@ -196,7 +197,12 @@ async def suggest_roll(product_id: str, length: float, entity_ids: List[str],
     from services import hak_roll   # G5-B — bagian yang sudah dijanjikan ke pesanan yang menunggu tidak dipotong
     from services.roll_service import free_length
     per_pt: Dict[str, Any] = {}
-    async for r in db.inventory_rolls.find(q, {"_id": 0}, sort=[("created_at", 1)]):
+    rolls = await db.inventory_rolls.find(q, {"_id": 0}, sort=[("created_at", 1)]).to_list(5000)
+    if not dengan_draf:
+        from services.repair_order_service import di_draf
+        draf = await di_draf(r["id"] for r in rolls)
+        rolls = [r for r in rolls if r["id"] not in draf]
+    for r in rolls:
         pt = r.get("owner_entity_id") or ""
         if pt not in per_pt:
             per_pt[pt] = await hak_roll.hitung([product_id], pt)
@@ -225,7 +231,8 @@ async def annotate_sample_line(item: Dict[str, Any], entity_id: str) -> None:
     qty = float(item.get("base_quantity") or 0)
     sug = await suggest_roll(item["product_id"], qty, [entity_id] if entity_id else [], allowed)
     status, other = "requested", None
-    if not sug and entity_id:
+    # kain sendiri yang hanya tersisa di draf perbaikan: gudang yang memilih rollnya, bukan dialihkan ke PT lain
+    if not sug and entity_id and not await suggest_roll(item["product_id"], qty, [entity_id], allowed, dengan_draf=True):
         other = await db.inventory_rolls.find_one(
             {"product_id": item["product_id"], "status": "available", **TIDAK_DITAHAN, "length_remaining": {"$gte": qty},
              "owner_entity_id": {"$nin": [entity_id, None, ""]}, "warehouse_id": {"$in": allowed}},
