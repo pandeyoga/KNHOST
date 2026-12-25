@@ -263,6 +263,16 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 25 Des · Uang yang sama = tercatat sesudah proses pertama mulai, dengan pelanggan, rekening, nomor referensi, dan jumlah yang sama; uji lama disesuaikan.
 - 25 Des · Order makloon lama tanpa bahan (jasa saja) dinilai dari jasanya; order baru tetap wajib berbahan.
 
+- 25 Des · Putaran perbaikan 1 dimulai sebelum G7-T2 tergabung, hanya di berkas yang tidak disentuh G7-T2: P1-A (retur antar-PT, urutan tutup buku, ongkos perbaikan
+  di mitra), P1-B (muat dan kirim per kiriman, logistik), P1-C (simpanan orang lain tidak tertimpa diam-diam), P1-D (isian layar yang hilang atau salah baca).
+  Tinjauan bebas berjalan bersamaan: R1 alur uang, R2 alur stok dan pembelian; alur retur ditinjau sesudah G7-T2 masuk.
+- 25 Des · Tutup buku: bulan ditutup berurutan (bulan tanpa jurnal dilewati), bisa dimatikan di pengaturan. Boleh diubah pemilik.
+
+- 25 Des · Pemilik: rilis dilakukan SEBELUM uji besar (langkah 4), sesudah semua bagian tergabung, alur retur ditinjau, dan putaran perbaikan 1 masuk.
+  Di aplikasi yang dipakai, yang penting hanya data stok seminggu terakhir; sisanya data uji.
+- 25 Des · Latihan rilis di salinan data uji: stok yang dicatat versi lama sama persis di versi baru, draf lama bisa diselesaikan, dan versi lama tetap
+  bisa membuka data sesudah versi baru dipakai. Alat banding sebelum/sesudah: `scripts/rilis/potret_stok.py` (hanya membaca). Diulang di versi rilis akhir.
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:
