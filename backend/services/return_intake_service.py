@@ -35,6 +35,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from core_utils import new_id, now_iso
 from db import db
+from services import roll_hold_service as _rh
 from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll
 from services.tolerances import QTY_EPS
 
@@ -64,9 +65,21 @@ def state_of(roll: Optional[Dict[str, Any]]) -> str:
     return str(((roll or {}).get(KEY) or {}).get("state") or "")
 
 
+#: G6-C — roll karantina retur yang sedang DITAHAN (gudang, MD Quality; `roll_hold_service`) berstatus `blocked` dan kembali ke
+#: karantina begitu tahanannya lepas: tetap barang retur ini. Dulu terlewat diam-diam, jadi rollnya tertinggal di gudang asal,
+#: nilainya tertahan "dalam perjalanan", atau lahir roll kedua untuk barang yang sama.
+STATUS_KARANTINA = ("quarantine", "blocked")
+DI_KARANTINA: Dict[str, Any] = {"$or": [{"status": "quarantine"}, {"status": "blocked", "hold.prev_status": "quarantine"}]}
+
+
+def di_karantina(roll: Optional[Dict[str, Any]]) -> bool:
+    r = roll or {}
+    return r.get("status") == "quarantine" or (r.get("status") == "blocked" and (r.get("hold") or {}).get("prev_status") == "quarantine")
+
+
 def is_unvalued(roll: Optional[Dict[str, Any]]) -> bool:
     """Roll karantina retur yang BELUM dinilai (sebelum settle) — tidak boleh dilepas/dipindah kepemilikan/diretur."""
-    return state_of(roll) == "received" and (roll or {}).get("status") == "quarantine"
+    return state_of(roll) == "received" and di_karantina(roll)
 
 
 def _assert(action: str, current: str) -> None:
@@ -79,7 +92,7 @@ async def find_open(return_id: str, source_roll_id: str) -> Optional[Dict[str, A
     """Roll karantina retur (belum dinilai) milik retur ini untuk roll klaim `source_roll_id`."""
     return await db.inventory_rolls.find_one(
         {f"{KEY}.return_id": return_id, f"{KEY}.source_roll_id": source_roll_id, f"{KEY}.state": "received",
-         "status": "quarantine"}, {"_id": 0})
+         **DI_KARANTINA}, {"_id": 0})
 
 
 def _claims(ret: Dict[str, Any]) -> Dict[str, Tuple[int, Dict[str, Any], float]]:
@@ -240,7 +253,7 @@ async def _find_held(return_id: str, source_roll_id: str) -> Optional[Dict[str, 
     """RQC-T5 — roll karantina retur milik retur ini untuk roll klaim `source_roll_id`, belum atau SUDAH bernilai."""
     return await db.inventory_rolls.find_one(
         {f"{KEY}.return_id": return_id, f"{KEY}.source_roll_id": source_roll_id,
-         f"{KEY}.state": {"$in": ["received", "valued"]}, "status": "quarantine"}, {"_id": 0})
+         f"{KEY}.state": {"$in": ["received", "valued"]}, **DI_KARANTINA}, {"_id": 0})
 
 
 async def move(ret: Dict[str, Any], roll_ids: List[str], warehouse_id: str, actor: str, doc_no: str = "",
@@ -263,7 +276,7 @@ async def move(ret: Dict[str, Any], roll_ids: List[str], warehouse_id: str, acto
             mids.append(await _movement(r, ret, mtype, arah, qty, wid, f"Retur {ret.get('number', '')}: karantina retur {ket}",
                                         doc_no, kunci=(ret["id"], r["id"], doc_no, mtype) if doc_no else ()))
         res = await db.inventory_rolls.find_one_and_update(
-            {"id": r["id"], "status": "quarantine", f"{KEY}.state": cur, "warehouse_id": r.get("warehouse_id")},
+            {"id": r["id"], "status": {"$in": STATUS_KARANTINA}, **DI_KARANTINA, f"{KEY}.state": cur, "warehouse_id": r.get("warehouse_id")},
             {"$set": {"warehouse_id": warehouse_id, "bin_id": None, f"{KEY}.warehouse_id": warehouse_id,
                       "journey": {"stage": stage, "routing": "store", "updated_at": now_iso()}, "updated_at": now_iso()}},
             projection={"_id": 0}, return_document=True)
@@ -281,7 +294,7 @@ async def move(ret: Dict[str, Any], roll_ids: List[str], warehouse_id: str, acto
 async def reverse(ret: Dict[str, Any], source_roll_ids: Optional[List[str]], actor: str, why: str) -> Dict[str, Any]:
     """Balik karantina retur yang BELUM dinilai (semua roll retur ini, atau hanya roll klaim tertentu).
     Roll utuh → keadaan "di pelanggan" dipulihkan (`return_restore`); roll anak → dihapus. Idempoten."""
-    q: Dict[str, Any] = {f"{KEY}.return_id": ret["id"], f"{KEY}.state": "received", "status": "quarantine"}
+    q: Dict[str, Any] = {f"{KEY}.return_id": ret["id"], f"{KEY}.state": "received", **DI_KARANTINA}
     if source_roll_ids is not None:
         if not source_roll_ids:
             return {"reversed": []}
@@ -295,6 +308,10 @@ async def reverse(ret: Dict[str, Any], source_roll_ids: Optional[List[str]], act
         mid = await _movement(r, ret, "return_reversal_out", "out", float(r.get("length_remaining") or 0),
                               r.get("warehouse_id", ""), f"Karantina retur {ret.get('number', '')} dibalik: {why}",
                               kunci=(ret["id"], r["id"], info.get("received_at"), "karantina_dibalik"))
+        if r["status"] == "blocked":   # barangnya kembali milik pelanggan: tahanannya selesai (tahanan MD Quality tetap tercatat)
+            kolom, rev = _rh.kolom_ditolak(r, {"name": actor}, why)
+            await _rs.transition(r["id"], "quarantine", from_="blocked", actor=actor, action="return_receive_reverse",
+                                 reason=f"tahanan selesai: {why}", extra_set=kolom, extra_filter=rev, rebuild=False)
         if info.get("mode") == "whole":
             snap = dict(r.get("return_restore") or {})
             hist = list(r.get("acquired_history") or [])
@@ -333,12 +350,16 @@ async def mulai_tolak(ret: Dict[str, Any], roll_ids: Optional[List[str]], actor:
 
 
 async def tuntaskan_tolak(n: Dict[str, Any], ret: Dict[str, Any]) -> Dict[str, Any]:
-    """Penolakannya sudah tercatat: karantina retur rollnya dibalik, tahap barangnya mengikuti. Aman diulang."""
+    """Penolakannya sudah tercatat: karantina retur rollnya dibalik, jurnal ongkirnya dibatalkan bila seluruh returnya ditolak
+    (GL-01), tahap barangnya mengikuti. Aman diulang."""
     from services import niat
+    from services import return_logistics_service as _rl
     from services import return_qc2_flow as _qc2
     isi = n["isi"]
     try:
         rev = await reverse(ret, isi["roll_ids"], isi["by"], isi["why"])
+        if ret.get("status") == "rejected":
+            await _rl.reverse_all(ret, f"Retur {ret.get('number', '')} ditolak", {"name": isi["by"]})
         if _qc2.is_qc2(ret):   # RQC-T3 — barang yang dipegang KN menunggu dikembalikan; roll tertolak tidak ditunggu lagi
             ret["goods_stage"] = await _qc2.refresh_goods_stage(ret["id"])
         await niat.tutup(n)
@@ -373,8 +394,11 @@ async def finalize(ret: Dict[str, Any], intake: Dict[str, Any], live: Dict[str, 
     upd.update({"length": actual, "length_remaining": actual, "qc_status": template.get("qc_status") or "pending_release",
                 f"{KEY}.state": "valued", f"{KEY}.valued_at": now, f"{KEY}.valued_qty": actual, "updated_at": now})
     upd.pop(KEY, None)
+    tahanan_mutu = isinstance(intake.get("inspection"), dict) and intake["inspection"].get("hold")
+    if tahanan_mutu and "inspection" in upd:   # hasil QC retur tidak menghapus tahanan MD Quality rollnya
+        upd["inspection"] = {**(upd["inspection"] or {}), "hold": tahanan_mutu}
     res = await db.inventory_rolls.find_one_and_update(
-        {"id": intake["id"], "status": "quarantine", f"{KEY}.state": "received"},
+        {"id": intake["id"], "status": {"$in": STATUS_KARANTINA}, **DI_KARANTINA, f"{KEY}.state": "received"},
         {"$set": upd, "$push": {"return_history": hist}}, projection={"_id": 0}, return_document=True)
     if not res:
         return None
@@ -391,7 +415,7 @@ async def unvalue(roll: Dict[str, Any], actor: str, why: str) -> bool:
     if hist and hist[-1].get("return_id") == (roll.get(KEY) or {}).get("return_id"):
         hist = hist[:-1]
     res = await db.inventory_rolls.update_one(
-        {"id": roll["id"], "status": "quarantine", f"{KEY}.state": "valued"},
+        {"id": roll["id"], "status": {"$in": STATUS_KARANTINA}, **DI_KARANTINA, f"{KEY}.state": "valued"},
         {"$set": {"unit_cost": 0.0, "base_unit_cost": 0.0, "landed_cost_total": 0.0, "qc_status": QC_STATUS,
                   "return_history": hist, f"{KEY}.state": "received", f"{KEY}.unvalued_at": now_iso(),
                   f"{KEY}.unvalued_by": actor, f"{KEY}.unvalue_reason": why, "updated_at": now_iso()}})

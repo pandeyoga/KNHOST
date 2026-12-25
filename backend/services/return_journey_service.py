@@ -233,7 +233,7 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
     from services import return_qc2_transit as _rq2t
     mulai = await _rq2t.tandai_terima(return_id, rids) if qc2 and stage == "received" else ""
     niat = None
-    if stage in ("arrived", "returned") or (stage == "received" and not qc2):   # stoknya menyusul sesudah pindai tercatat
+    if stage in ("received", "arrived", "returned"):   # stok dan kabarnya menyusul sesudah pindai tercatat
         from services import niat as _niat
         niat = await _niat.mulai("pindai_retur", return_id, entity_id=ret.get("entity_id", ""), actor={"name": actor},
                                  number=doc_no, isi={"event_id": event["id"], "stage": stage, "roll_ids": rids,
@@ -258,14 +258,11 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
     if stage in ("received", "arrived", "returned"):
         try:
             out["stock_intake"] = await _stok_pindai(res, stage, rids, warehouse_id, actor, doc_no)
-            if niat:
-                await _niat.tutup(niat)
         except Exception as exc:  # noqa: BLE001 — dicatat & dikembalikan
             import logging
             logging.getLogger(__name__).error("[return-intake] %s %s gagal: %s", ret.get("number"), stage, exc)
             out["stock_intake_error"] = str(exc)[:300]
-            if niat:
-                await _niat.gagal(niat, exc)
+            await _niat.gagal(niat, exc)
         if qc2 and stage == "received":   # RQC-T5 — nilai dalam perjalanan roll yang baru masuk karantina mendarat
             out["transit_landed"] = await _rq2t.land_after_receive(
                 res, (out.get("stock_intake") or {}).get("received") or [], actor, sekarang=sekarang)
@@ -279,6 +276,8 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
         out["goods_stage"] = await qflow.refresh_goods_stage(return_id)
     from services import kabar_retur   # G4-B — yang menunggu dan yang harus menerima
     await kabar_retur.pindai({**res, **({"goods_stage": out["goods_stage"]} if qc2 else {})}, event)
+    if niat and "stock_intake" in out:   # terakhir: server yang mati sebelum ini tetap meneruskan stok dan kabarnya
+        await _niat.tutup(niat)
     return out
 
 
@@ -294,21 +293,29 @@ async def _stok_pindai(ret: Dict[str, Any], stage: str, rids: List[str], wid: st
 
 async def lanjutkan_pindai(n: Dict[str, Any], _aktor: Dict[str, Any]) -> None:
     """Pelanjut `niat.PELANJUT_NIAT` — pindai yang stoknya belum sempat (atau gagal) ikut. Pindainya tidak pernah tercatat →
-    tidak ada yang terjadi. Roll yang sesudah itu sudah dipindai lagi mengikuti pindai terakhirnya."""
+    tidak ada yang terjadi. Roll yang sesudah itu sudah dipindai lagi mengikuti pindai terakhirnya; kabarnya terkirim satu kali."""
+    from services import kabar_retur
     from services import niat as _niat
     from services import return_intake_service as _intake
+    from services import return_qc2_transit as _rq2t
     isi = n["isi"]
     ret = await db.sales_returns.find_one({"id": n["doc_id"]}, {"_id": 0}) or {}
-    if not any(e.get("id") == isi["event_id"] for e in ret.get("journey_events") or []):
+    event = next((e for e in ret.get("journey_events") or [] if e.get("id") == isi["event_id"]), None)
+    if not event:
         await _niat.tutup(n, batal=True)
         return
     lokasi = ret.get("roll_locations") or {}
     rids = [r for r in isi["roll_ids"] if (lokasi.get(r) or {}).get("doc_no") == isi["doc_no"]]
-    if rids:
+    if isi["stage"] == "received" and qflow.is_qc2(ret):   # pintu yang sama dengan pindai terima ulang, berikut nilainya
+        for rid in rids:
+            await _rq2t.tuntaskan_terima(ret, {"status": "open", "roll_id": rid}, isi["by"])
+    elif rids:
         await _stok_pindai(ret, isi["stage"], rids, isi["warehouse_id"], isi["by"], isi["doc_no"])
     await _intake.saldo_ulang(ret["id"])
     if qflow.is_qc2(ret):
-        await qflow.refresh_goods_stage(ret["id"])
+        ret["goods_stage"] = await qflow.refresh_goods_stage(ret["id"])
+    if rids:
+        await kabar_retur.pindai(ret, event)
     await _niat.tutup(n)
 
 
