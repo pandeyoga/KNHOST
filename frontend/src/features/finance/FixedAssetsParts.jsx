@@ -259,7 +259,7 @@ export function DisposeDialog({ asset, busy, error = "", onCancel, onSubmit }) {
           </label>
 
           <div className={`rounded-md border border-kn-divider px-3 py-2.5 ${isLoss ? "bg-kn-danger-soft" : isGain ? "bg-kn-success-soft" : "bg-kn-neutral-soft"}`}>
-            <p className="text-fs-12 font-bold uppercase tracking-wide text-kn-text-2 mb-1">Pratinjau Laba/Rugi Pelepasan</p>
+            <p className="text-fs-12 font-semibold text-kn-text-2 mb-1">Pratinjau Laba/Rugi Pelepasan</p>
             <p className="text-fs-12 text-kn-neutral tabular-nums">
               {formatCurrency(p)} <span className="text-kn-text-2">(nilai jual)</span> − {formatCurrency(bookValue)} <span className="text-kn-text-2">(nilai buku)</span> =
             </p>

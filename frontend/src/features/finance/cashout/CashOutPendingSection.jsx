@@ -15,14 +15,12 @@
  * di bagian ini; hasil sukses = toast.
  */
 import { useEffect, useMemo, useState } from "react";
-import { Clock } from "lucide-react";
 import { API } from "../../../services/apiClient";
 import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
 import PaginationBar from "../../../components/PaginationBar";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import { Angka } from "../tabelUang";
-import { HelpTip } from "../../../components/ListPageParts";
 import { can } from "../../../config/roles";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { usePagedList } from "../../../hooks/usePagedList";
@@ -34,6 +32,7 @@ import { moneyPost } from "../../../utils/moneyRequest";
 import DocLink from "../../documents/preview/DocLink";
 import { categoryLabel } from "../../purchasing/cashCategories";
 import { ALASAN_MIN, MENUNGGU, TEKS_BANTU, aksiPengajuan } from "./cashOutShared";
+import { Bagian } from "../../../components/Kotak";
 
 /** Teks peringatan anggaran (mode Peringatkan) dari hasil pemeriksaan server (`budget_check*.warnings`); "" bila tidak ada. */
 const peringatan = (cek) => (Array.isArray(cek?.warnings) ? cek.warnings.filter(Boolean).join(" ") : "");
@@ -127,30 +126,23 @@ export default function CashOutPendingSection({ currentUser, selectedEntity, ent
   }
 
   return (
-    <div className="section-card mb-3" data-testid="cash-out-pending">
-      <div className="section-head">
-        <div className="flex min-w-0 items-center gap-2">
-          <Clock size={16} className="text-kn-warning-text" aria-hidden="true" />
-          <h2 data-testid="cash-out-pending-title">Menunggu persetujuan</h2>
-          {paged.total > 0 && <span className="tab-badge" data-testid="cash-out-pending-count">{paged.total}</span>}
-          <HelpTip text={TEKS_BANTU} testId="cash-out-pending-help" />
-        </div>
-      </div>
+    <Bagian className="mb-4" testId="cash-out-pending" bantuan={TEKS_BANTU} judul={<span data-testid="cash-out-pending-title">Menunggu persetujuan</span>}
+      ket={paged.total > 0 && <span data-testid="cash-out-pending-count">{paged.total}</span>}>
       {err && (
-        <div className="px-3 pb-2">
+        <div className="pb-2">
           <ErrorNotice message={err} onDismiss={() => setErr("")} testId="cash-out-error" />
         </div>
       )}
       {paged.error ? (
-        <div className="px-3 pb-3">
+        <div>
           <ErrorNotice message={paged.error} onRetry={paged.refresh} testId="cash-out-list-error" />
         </div>
       ) : rows.length === 0 ? (
-        <p className="px-3 pb-3 text-fs-13 text-kn-text-2" data-testid="cash-out-pending-done">
+        <p className="text-fs-13 text-kn-text-2" data-testid="cash-out-pending-done">
           {paged.loading ? "Memuat pengajuan…" : "Tidak ada lagi kas keluar yang menunggu persetujuan."}
         </p>
       ) : (
-        <div className="px-3 pb-3">
+        <div>
           <ResponsiveTable testId="cash-out-table" rows={rows} rowTestId={(d) => `cash-out-row-${d.id}`} what="pengajuan" cardFields={2}
             rowClassName={(d) => (d.id === sorot ? "row-focus" : "")}
             columns={[
@@ -177,7 +169,7 @@ export default function CashOutPendingSection({ currentUser, selectedEntity, ent
                   filters: [["status", "eq", MENUNGGU]], sort: [{ key: "created_at", dir: "desc" }] }} />)} />
         </div>
       )}
-    </div>
+    </Bagian>
   );
 }
 

@@ -19,7 +19,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ExternalLink, Landmark, RefreshCw } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
-import Button from "../../../components/Button";
+import Button, { IconButton } from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
 import EntityScopeBanner from "../../../components/EntityScopeBanner";
 import ResponsiveTable from "../../../components/ResponsiveTable";
@@ -38,6 +38,7 @@ import { sourceLabel } from "../glSourceLabels";
 import { SetujuiModal, SiapkanModal } from "./PindahSaldoModals";
 import { KasTanpaRekening, TabelAkunLama, TabelJurnal, TabelRekening } from "./PindahSaldoTables";
 import { ALASAN_MIN, alasanTidakBisaSiapkan, rekeningBerselisih, statusUsulan, tombolTertunda } from "./cutoverShared";
+import { Bagian } from "../../../components/Kotak";
 
 export const TEKS_BANTU = "Sebelum memakai akun buku besar per rekening, saldo kas tiap rekening dipindah dari akun kas "
   + "lama (1-1100 / 1-1110) ke akun rekening masing-masing. Pratinjau di bawah tidak menulis apa pun. Siapkan membuat "
@@ -133,7 +134,7 @@ export default function AkunPerRekeningView({ currentUser, selectedEntity }) {
     return (
       <div className="space-y-3" data-testid="kas-per-rekening-view">
         {header}
-        <p className="section-card section-pad text-fs-13 text-kn-text-2" data-testid="ps-no-access">
+        <p className="py-4 text-fs-13 text-kn-text-2" data-testid="ps-no-access">
           Anda belum punya akses untuk memindah saldo kas ke akun per rekening. Minta Admin menambahkan akses
           &apos;Akuntansi&apos; tingkat kelola.
         </p>
@@ -144,7 +145,7 @@ export default function AkunPerRekeningView({ currentUser, selectedEntity }) {
     return (
       <div className="space-y-3" data-testid="kas-per-rekening-view">
         {header}
-        <p className="section-card section-pad text-fs-13 text-kn-text-2" data-testid="ps-pick-entity">
+        <p className="py-4 text-fs-13 text-kn-text-2" data-testid="ps-pick-entity">
           Pilih satu PT di kanan atas untuk melihat pindah saldo kas ke akun per rekening.
         </p>
       </div>
@@ -162,23 +163,21 @@ export default function AkunPerRekeningView({ currentUser, selectedEntity }) {
         count={pv ? (
           <span className="whitespace-normal" data-testid="ps-mode">
             {pv.aktif ? `${pt} memakai akun per rekening sejak ${formatDate(pv.aktif_sejak)}`
-                + (pv.pindah_saldo?.journal_number ? ` · dipindah ${formatCurrency(pv.total_dipindah)} (jurnal ${pv.pindah_saldo.journal_number})` : "")
-              : `${pt} belum memakai akun per rekening · total dipindah ${formatCurrency(pv.total_dipindah)}`}
+                + (pv.pindah_saldo?.journal_number ? `, dipindah ${formatCurrency(pv.total_dipindah)} (jurnal ${pv.pindah_saldo.journal_number})` : "")
+              : `${pt} belum memakai akun per rekening, total dipindah ${formatCurrency(pv.total_dipindah)}`}
           </span>) : null}
         actions={(
           <div className="flex flex-wrap items-center gap-2">
             {alasan && state === "siap" && <span className="text-fs-12 text-kn-text-2" data-testid="ps-prepare-why">{alasan}</span>}
-            <button type="button" className="icon-button" aria-label="Muat ulang" title="Muat ulang" data-testid="ps-refresh"
-              onClick={load}><RefreshCw size={14} className={state === "memuat" ? "animate-spin" : ""} /></button>
-            <button type="button" className="primary-button whitespace-nowrap" data-testid="ps-prepare"
-              disabled={Boolean(alasan) || state !== "siap"} onClick={() => setSiapkan(true)}>Siapkan pindah saldo</button>
+            <IconButton icon={RefreshCw} label="Muat ulang" testId="ps-refresh" onClick={load} />
+            <Button jenis="utama" testId="ps-prepare" disabled={Boolean(alasan) || state !== "siap"} onClick={() => setSiapkan(true)}>Siapkan pindah saldo</Button>
           </div>
         )} />
 
       {state === "galat" ? (
         <ErrorNotice message={err} onRetry={load} testId="ps-error" />
       ) : state === "memuat" && !pv ? (
-        <p className="section-card section-pad text-fs-13 text-kn-text-2" role="status" data-testid="ps-loading">Menghitung pratinjau…</p>
+        <p className="py-4 text-fs-13 text-kn-text-2" role="status" data-testid="ps-loading">Menghitung pratinjau…</p>
       ) : pv ? (
         <>
           {Number(pv.posting_gagal) > 0 && !pv.aktif && (
@@ -186,7 +185,7 @@ export default function AkunPerRekeningView({ currentUser, selectedEntity }) {
           )}
           {pv.aktif && pv.usulan?.status === "memproses" && (
             <div className="notice-bar warning text-fs-13" data-testid="ps-active-unfinished">
-              <span>Pindah saldo {pt} belum selesai — lanjutkan dari daftar usulan di bawah; selisih di bawah hilang
+              <span>Pindah saldo {pt} belum selesai. Lanjutkan dari daftar usulan di bawah; selisih di bawah hilang
                 sesudah jurnal pindah saldonya terbit.</span>
             </div>
           )}
@@ -197,26 +196,26 @@ export default function AkunPerRekeningView({ currentUser, selectedEntity }) {
                 : "Saldo akun buku besar tiap rekening sama dengan saldo buku kasnya."}</span>
             </div>
           )}
-          <Bagian judul={pv.aktif ? "Rekening — saldo akun dan buku kas" : "Rekening"} testId="ps-sec-accounts">
+          <Bagian garis className="grid gap-1" judul={pv.aktif ? "Saldo akun dan buku kas tiap rekening" : "Rekening"} testId="ps-sec-accounts">
             <TabelRekening pv={pv} /><KasTanpaRekening pv={pv} />
           </Bagian>
-          <Bagian judul="Akun kas lama" testId="ps-sec-old"><TabelAkunLama pv={pv} /></Bagian>
-          {!pv.aktif && <Bagian judul="Jurnal yang akan dibuat" testId="ps-sec-journal"><TabelJurnal pv={pv} /></Bagian>}
+          <Bagian garis className="grid gap-1" judul="Akun kas lama" testId="ps-sec-old"><TabelAkunLama pv={pv} /></Bagian>
+          {!pv.aktif && <Bagian garis className="grid gap-1" judul="Jurnal yang akan dibuat" testId="ps-sec-journal"><TabelJurnal pv={pv} /></Bagian>}
         </>
       ) : null}
 
-      <Bagian judul="Usulan pindah saldo" testId="ps-sec-proposals">
+      <Bagian garis className="grid gap-1" judul="Usulan pindah saldo" testId="ps-sec-proposals">
         <DaftarUsulan rows={usulan} sibuk={sibuk} canJournal={canJournal} onSetujui={setSetujui} onTolak={tolak}
           onLanjutkan={lanjutkan} onJurnal={bukaJurnal} />
       </Bagian>
 
       <SiapkanModal open={siapkan && Boolean(pv)} pv={pv} entityId={selectedEntity} pt={pt} onClose={() => setSiapkan(false)}
-        onDone={async (u) => { setSiapkan(false); notifySuccess(`Usulan ${u?.label || "pindah saldo"} disiapkan — menunggu persetujuan orang lain.`); await load(); }} />
+        onDone={async (u) => { setSiapkan(false); notifySuccess(`Usulan ${u?.label || "pindah saldo"} disiapkan, menunggu persetujuan orang lain.`); await load(); }} />
       {setujui && (
         <SetujuiModal key={setujui.id} usulan={setujui} entityId={selectedEntity} pt={pt} onClose={() => setSetujui(null)}
           onDone={async (u) => {
             setSetujui(null);
-            notifySuccess(`Pindah saldo ${pt} disetujui${u?.journal_number ? ` — jurnal ${u.journal_number}` : ""}.`);
+            notifySuccess(`Pindah saldo ${pt} disetujui${u?.journal_number ? `, jurnal ${u.journal_number}` : ""}.`);
             await load();
           }} />
       )}
@@ -262,18 +261,9 @@ function PostingTertunda({ pv, go, canOpen }) {
   );
 }
 
-function Bagian({ judul, testId, children }) {
-  return (
-    <div className="section-card" data-testid={testId}>
-      <div className="section-head"><h2>{judul}</h2></div>
-      <div className="section-body grid gap-2">{children}</div>
-    </div>
-  );
-}
-
 function DaftarUsulan({ rows, sibuk, canJournal, onSetujui, onTolak, onLanjutkan, onJurnal }) {
   if (!rows.length) return <p className="text-fs-13 text-kn-text-2" data-testid="ps-proposals-empty">Belum ada usulan pindah saldo untuk PT ini.</p>;
-  const waktu = (oleh, pada) => <span title={pada ? formatDateTime(pada) : undefined}>{oleh || "—"}{pada ? ` · ${formatDate(pada)}` : ""}</span>;
+  const waktu = (oleh, pada) => <span title={pada ? formatDateTime(pada) : undefined}>{oleh || "—"}{pada ? `, ${formatDate(pada)}` : ""}</span>;
   return (
     <ResponsiveTable testId="ps-proposals" rows={rows} rowTestId={(u) => `ps-proposal-${u.id}`} what="usulan" columns={[
       { key: "label", header: "Usulan", mobile: "title", lebar: 260, render: (u) => <span className="font-semibold">{u.label}</span> },

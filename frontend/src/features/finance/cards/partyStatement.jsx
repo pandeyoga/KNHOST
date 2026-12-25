@@ -17,6 +17,8 @@ import { formatCurrency, formatDate } from "../../../utils/formatters";
 import { openTrace } from "../../documents/trace/traceDeepLink";
 import useIsMobile from "../../../hooks/useIsMobile";
 import DocLink from "../../documents/preview/DocLink";
+import { IconButton } from "../../../components/Button";
+import ResponsiveTable from "../../../components/ResponsiveTable";
 
 const Money = ({ v }) => <span className="whitespace-nowrap tabular-nums">{formatCurrency(v)}</span>;
 /** Angka gerak: kosong bila 0 (baris yang hanya menggerakkan satu akun). */
@@ -62,65 +64,33 @@ export default function PartyStatementTable({ data, a, b, labelA, labelB, testId
     );
   }
   return (
-    <div className="table-wrap">
-      <table className="data-table head-wrap" data-testid={testId}>
-        <thead>
-          <tr>
-            <th>Tanggal</th><th>Dokumen</th><th>Keterangan</th>
-            <th className="text-right">{labelA}</th><th className="text-right">{labelB}</th>
-            <th className="text-right col-sticky-end">Posisi bersih</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr data-testid={`${testId}-opening`}>
-            <td className="whitespace-nowrap">{formatDate(data.from)}</td><td /><td className="font-semibold">Saldo awal</td>
-            <td className="text-right"><Money v={o[a]} /></td><td className="text-right"><Money v={o[b]} /></td>
-            <td className="text-right font-semibold col-sticky-end"><Money v={o.bersih} /></td>
-          </tr>
-          {(data.rows || []).map((r) => (
-            <tr key={`${r.je_id}:${r.doc_id}`} data-testid={`${testId}-row-${r.je_id}`}>
-              <td className="whitespace-nowrap">{formatDate(r.date)}</td>
-              <td className="min-w-[120px]">
-                <span className="block text-fs-12 text-kn-text-2">{r.doc_label}</span>
-                {previewTypes.includes(r.trace_type) ? (
-                  <>
-                    <DocLink docType={r.trace_type} docId={r.doc_id} number={r.doc_number} entityId={entityId} perms={perms}
-                      className="font-semibold" testId={`${testId}-doc-${r.je_id}`} />
-                    {r.doc_id && (
-                      <button type="button" className="icon-button ml-1 align-middle" title="Jejak Dokumen"
-                        aria-label={`Jejak dokumen ${r.doc_number || ""}`} data-testid={`${testId}-trace-${r.je_id}`}
-                        onClick={() => openTrace({ docType: r.trace_type, docId: r.doc_id, number: r.doc_number })}>
-                        <Route size={13} aria-hidden="true" />
-                      </button>
-                    )}
-                  </>
-                ) : (
-                  <button type="button" className="link-button font-semibold" data-testid={`${testId}-doc-${r.je_id}`}
-                    onClick={() => openTrace({ docType: r.trace_type, docId: r.doc_id, number: r.doc_number })}>
-                    {r.doc_number || "—"}
-                  </button>
-                )}
-                {r.je_number && (
-                  <button type="button" className="link-button block text-fs-12" data-testid={`${testId}-je-${r.je_id}`}
-                    onClick={() => openTrace({ docType: "journal_entry", docId: r.je_id, number: r.je_number })}>
-                    Jurnal {r.je_number}
-                  </button>
-                )}
-              </td>
-              <td className="min-w-[120px]"><p className="line-clamp-2 break-words">{r.description}</p></td>
-              <td className="text-right"><Gerak v={r[a]} /></td>
-              <td className="text-right"><Gerak v={r[b]} /></td>
-              <td className="text-right col-sticky-end"><Money v={r.bersih} /></td>
-            </tr>
-          ))}
-          <tr data-testid={`${testId}-closing`}>
-            <td className="whitespace-nowrap">{formatDate(data.to)}</td><td /><td className="font-semibold">Saldo akhir</td>
-            <td className="text-right font-semibold"><Money v={c[a]} /></td>
-            <td className="text-right font-semibold"><Money v={c[b]} /></td>
-            <td className="text-right font-bold col-sticky-end"><Money v={c.bersih} /></td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+    <ResponsiveTable testId={testId} mode="table" what="gerak rekening"
+      rows={[{ ujung: "opening", nama: "Saldo awal", date: data.from, ...o }, ...(data.rows || []), { ujung: "closing", nama: "Saldo akhir", date: data.to, ...c }]}
+      rowKey={(r) => r.ujung || `${r.je_id}:${r.doc_id}`} rowTestId={(r) => `${testId}-${r.ujung || `row-${r.je_id}`}`} columns={[
+        { key: "date", header: "Tanggal", render: (r) => formatDate(r.date) },
+        { key: "dokumen", header: "Dokumen", lebar: 200, render: (r) => (r.ujung ? " " : (
+          <>
+            <span className="block text-fs-12 text-kn-text-2">{r.doc_label}</span>
+            {previewTypes.includes(r.trace_type) ? (
+              <>
+                <DocLink docType={r.trace_type} docId={r.doc_id} number={r.doc_number} entityId={entityId} perms={perms}
+                  className="font-semibold" testId={`${testId}-doc-${r.je_id}`} />
+                {r.doc_id && (
+                  <IconButton kecil className="ml-1 align-middle" icon={Route} label={`Jejak dokumen ${r.doc_number || ""}`} testId={`${testId}-trace-${r.je_id}`}
+                    onClick={() => openTrace({ docType: r.trace_type, docId: r.doc_id, number: r.doc_number })} />)}
+              </>
+            ) : (
+              <button type="button" className="kn-tautan font-semibold" data-testid={`${testId}-doc-${r.je_id}`}
+                onClick={() => openTrace({ docType: r.trace_type, docId: r.doc_id, number: r.doc_number })}>{r.doc_number || "—"}</button>
+            )}
+            {r.je_number && (
+              <button type="button" className="kn-tautan block text-fs-12" data-testid={`${testId}-je-${r.je_id}`}
+                onClick={() => openTrace({ docType: "journal_entry", docId: r.je_id, number: r.je_number })}>Jurnal {r.je_number}</button>)}
+          </>)) },
+        { key: "description", header: "Keterangan", wrap: true, render: (r) => (r.ujung ? <b>{r.nama}</b> : r.description) },
+        // Baris yang hanya menggerakkan satu akun: sel akun lain dikosongkan, bukan ditulis 0.
+        ...[[a, labelA], [b, labelB]].map(([k, header]) => ({ key: k, header, align: "right", render: (r) => (r.ujung ? <Money v={r[k]} /> : <Gerak v={r[k]} />) })),
+        { key: "bersih", header: "Posisi bersih", align: "right", render: (r) => (r.ujung ? <b><Money v={r.bersih} /></b> : <Money v={r.bersih} />) },
+      ]} />
   );
 }

@@ -80,12 +80,12 @@ test("cek muat: hasil EPC manual bukan bukti, reader gate tidak sehat tampil, se
     by_warehouse: [], rfid_simulation: false, untagged_rolls: [], gate_out_primary: false,
     gate_out_reason: "Reader gate OUT tidak sehat (DEV-1: Laporan terakhir 900 detik lalu) — cek muat handheld kembali WAJIB." } }));
   const host = await mount(<LoadingCheckPanel orderId="so1" warehouseId="wh1" soNumber="SO-1" />);
-  expect(q(host, "lc-last-result").textContent).toContain("bukan bukti fisik");
+  expect(q(host, "lc-last-result").textContent).toContain("hanya diketik");
   expect(q(host, "lc-gate-unhealthy").textContent).toContain("WAJIB");
   axios.post.mockImplementation(() => Promise.resolve({ data: { id: "rvs1", expected: [], untagged: [], status: "open" } }));
   await act(async () => { q(host, "lc-start").click(); });
   await flush();
-  expect(q(host, "lc-scan").textContent).toContain("manual");
+  expect(q(host, "lc-scan").textContent).toContain("Catat kode tag");
   const cancelBtn = q(host, "lc-cancel");
   expect(cancelBtn.disabled).toBe(true);
   await typeInto(q(host, "lc-cancel-reason"), "salah mulai sesi");

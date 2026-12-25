@@ -352,13 +352,11 @@ export default function PettyCashView({ currentUser, selectedEntity = "all", ent
             onEdit={(rec) => setForm({ kind: "pd", record: rec })}
             onChanged={pdBerubah} />
           {pdTanpaLpj && (
-            <div className="section-card section-pad flex flex-wrap items-center gap-2" data-testid="pc-settle-bar">
+            <div className="flex flex-wrap items-center gap-2 border-t border-kn-divider pt-3" data-testid="pc-settle-bar">
               <ReceiptText size={15} aria-hidden="true" className="text-kn-text-2" />
               <span className="text-fs-13 text-kn-text">Dana sudah dicairkan dan belum dipertanggungjawabkan.</span>
               {canSettle ? (
-                <button type="button" data-testid="pc-settle-btn" className="primary-button btn-sm ml-auto whitespace-nowrap"
-                  onClick={() => setForm({ kind: "lpj", preselectPd: panel.ca })}>
-                  <ReceiptText size={13} aria-hidden="true" /> Pertanggungjawabkan</button>
+                <Button jenis="utama" kecil icon={ReceiptText} className="ml-auto" testId="pc-settle-btn" onClick={() => setForm({ kind: "lpj", preselectPd: panel.ca })}>Pertanggungjawabkan</Button>
               ) : (
                 <span className="text-fs-12 text-kn-text-2" data-testid="pc-settle-no-perm">
                   Pertanggungjawaban dibuat pemegang izin membuat LPJ kas kecil.</span>
@@ -366,7 +364,7 @@ export default function PettyCashView({ currentUser, selectedEntity = "all", ent
             </div>
           )}
           {panel.stlId && !lihatLpj && (
-            <p className="section-card section-pad text-fs-12 text-kn-text-2" data-testid="pc-stl-no-perm">
+            <p className="text-fs-13 text-kn-text-2" data-testid="pc-stl-no-perm">
               Rincian pertanggungjawaban hanya untuk pemegang izin lihat pertanggungjawaban kas kecil.</p>
           )}
           {panel.stlError && <ErrorNotice testId="pc-stl-error" message={panel.stlError} onRetry={muatUlangPanel} />}

@@ -89,7 +89,7 @@ test("satu kepala: tanpa h2/kartu angka/'Paling lama'; ? berisi alur + bukan wew
   expect(document.body.textContent).not.toMatch(/Paling lama menunggu|Bukan wewenang meja ini/);
   await klik("page-help");
   expect(teks(q("page-help-text"))).toMatch(/periksa kelengkapan/);
-  expect(teks(q("page-help-text"))).toMatch(/Bukan wewenang meja ini: Faktur Pajak keluaran · Pencatatan uang masuk/);
+  expect(teks(q("page-help-text"))).toMatch(/Bukan wewenang meja ini: Faktur Pajak keluaran, Pencatatan uang masuk/);
   expect(teks(q("page-help-text"))).not.toMatch(/Meja Finance/);
   expect(q("page-help").getAttribute("aria-label")).toBe("Tentang layar ini");
 });

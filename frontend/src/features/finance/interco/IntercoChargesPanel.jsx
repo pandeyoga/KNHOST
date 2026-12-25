@@ -156,9 +156,9 @@ export default function IntercoChargesPanel({ entityId = "", allowedEntityIds = 
 
   const items = data.items || [];
   return (
-    <section className="section-card" data-testid="icc-panel">
-      <div className="section-head"><h3>Tagihan insentif antar-PT</h3></div>
-      <div className="section-body space-y-3">
+    <section data-testid="icc-panel">
+      <h3 className="mb-1 text-fs-16 font-bold">Tagihan insentif antar-PT</h3>
+      <div className="space-y-3">
         <p className="text-fs-12 text-kn-text-2">
           Insentif sales yang dibayar gaji PT induknya untuk Lembar Insentif PT lain. Tagihan lahir saat gaji PT induk
           diposting; PT pemilik lembar melunasinya. Sisanya termasuk saldo non-dagang dan dieliminasi di Konsolidasi Grup.
@@ -170,7 +170,7 @@ export default function IntercoChargesPanel({ entityId = "", allowedEntityIds = 
         {msg && <div className="notice-bar success" role="status" data-testid="icc-msg"><span className="text-fs-12">{msg}</span></div>}
         <ResponsiveTable testId="icc-table" what="tagihan antar-PT" loading={state === "loading"} error={state === "error" ? `Tagihan antar-PT gagal dimuat. ${err}`.trim() : null} onRetry={load}
           filtered={Boolean(status || cari.trim())} onReset={() => { setStatus(""); setCari(""); setPage(1); }} empty="Belum ada tagihan insentif antar-PT." activeKey={focusId || undefined}
-          rows={items} rowTestId={(c) => `charge-row-${c.id}`} columns={KOLOM_TAGIHAN} actions={(c) => {
+          rows={items} rowTestId={(c) => `charge-row-${c.id}`} columns={KOLOM_TAGIHAN} stickyActions actions={(c) => {
             const alasan = alasanLunas(c, { canSettle, allowed: allowedEntityIds });
             if (alasan) return <span className="text-fs-12 text-kn-text-2" data-testid={`charge-why-${c.id}`}>{alasan}</span>;
             return c.status === "open" ? <Button kecil testId={`charge-settle-${c.id}`} onClick={() => setLunas(c)}>Catat pelunasan</Button> : null;
@@ -179,7 +179,7 @@ export default function IntercoChargesPanel({ entityId = "", allowedEntityIds = 
       </div>
       {lunas && (
         <FormLunas charge={lunas} onClose={() => setLunas(null)}
-          onDone={(c) => { setLunas(null); setMsg(`Pelunasan ${c.number} dicatat — sisa ${formatCurrency(c.outstanding)}.`); load(); }} />
+          onDone={(c) => { setLunas(null); setMsg(`Pelunasan ${c.number} dicatat, sisa ${formatCurrency(c.outstanding)}.`); load(); }} />
       )}
     </section>
   );

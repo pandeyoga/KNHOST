@@ -9,13 +9,13 @@
  * Bunga TIDAK diakru sistem (pemilik tidak memintanya) — kolom catatan bunga ada supaya
  * kesepakatannya terbaca, bukan supaya angkanya dikarang.
  *
- * Fase 3 · P4 (L-03) — pop-up Angsuran & Pinjaman Baru (`.modal-card` buatan sendiri) → `FormModal` baku; galat
+ * Fase 3 · P4 (L-03) — pop-up Angsuran & Pinjaman baru (`.modal-card` buatan sendiri) → `FormModal` baku; galat
  * aksi angsuran kini juga tampil DI DALAM pop-up (bilah galat panel tertutup lapisan pop-up).
  */
 import MoneyInput from "../../../components/MoneyInput";
 import KNDatePicker from "@/components/KNDatePicker";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Banknote, Plus, RefreshCw, HandCoins, Ban, CheckCircle2, ArrowLeftRight } from "lucide-react";
+import { Banknote, Plus, RefreshCw, HandCoins } from "lucide-react";
 import { openFinanceCase } from "../cases/caseDeepLink";
 import axios, { API } from "../../../services/apiClient";
 import KNSelect from "../../../components/KNSelect";
@@ -24,14 +24,11 @@ import { apiErrorText } from "../../../utils/apiError";
 import { formatCurrency } from "../../../utils/formatters";
 import { moneyPost } from "../../../utils/moneyRequest";
 import useIntentKey from "../../../hooks/useIntentKey";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import StatusBadge from "../../../components/StatusBadge";
+import Button, { IconButton } from "../../../components/Button";
 
-const STATUS_CLASS = {
-  draft: "bg-kn-neutral-soft text-kn-text-2 border-kn-divider",
-  disbursed: "bg-kn-action-soft text-kn-action border-kn-divider",
-  partially_repaid: "bg-kn-warning-soft text-kn-warning-text border-kn-divider",
-  repaid: "bg-kn-success-soft text-kn-success-text border-kn-divider",
-  cancelled: "bg-kn-danger-soft text-kn-danger-text border-kn-divider",
-};
+const NADA_STATUS = { draft: "neutral", disbursed: "info", partially_repaid: "warning", repaid: "success", cancelled: "neutral" };
 
 const apiText = (e, f = "Terjadi kesalahan.") => apiErrorText(e, f);
 
@@ -111,106 +108,47 @@ export default function IntercoLoansPanel({ entities = [], entityId = "", canWri
       </div>
 
       <div className="flex items-center justify-end gap-2">
-        <button className="icon-button" onClick={load} aria-label="Muat ulang" data-testid="loan-refresh">
-          <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
-        </button>
+        <IconButton icon={RefreshCw} label="Muat ulang" onClick={load} testId="loan-refresh" />
         {canWrite && (
-          <button className="btn-primary" data-testid="loan-create-btn" onClick={() => setShowCreate(true)}>
-            <Plus size={14} /> Pinjaman Baru
-          </button>
+          <Button jenis="utama" icon={Plus} testId="loan-create-btn" onClick={() => setShowCreate(true)}>Pinjaman baru
+          </Button>
         )}
       </div>
 
-      <div className="rounded-xl border border-kn-divider bg-white overflow-x-auto">
-        <table className="w-full text-fs-12" data-testid="loan-table">
-          <thead className="bg-kn-neutral-soft text-fs-12 font-bold text-kn-text-2">
-            <tr>
-              <th className="px-3 py-2 text-left">Nomor</th>
-              <th className="px-3 py-2 text-left">Arah</th>
-              <th className="px-3 py-2 text-left">Tujuan</th>
-              <th className="px-3 py-2 text-right">Pokok</th>
-              <th className="px-3 py-2 text-right">Sisa</th>
-              <th className="px-3 py-2 text-left">Status</th>
-              <th className="col-sticky-end px-3 py-2 text-right">Aksi</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-kn-divider">
-            {loading && <tr><td colSpan={7} className="px-3 py-8 text-center text-kn-text-2">Memuat…</td></tr>}
-            {!loading && items.length === 0 && (
-              <tr><td colSpan={7} className="px-3 py-10 text-center text-kn-text-2" data-testid="loan-empty">
-                Belum ada pinjaman antar-PT.
-              </td></tr>
-            )}
-            {!loading && items.map((l) => (
-              <tr key={l.id} data-testid={`loan-row-${l.id}`} className={`hover:bg-kn-neutral-soft ${l.id === focusId ? "row-focus" : ""}`}>
-                <td className="px-3 py-2">
-                  <span className="font-bold text-kn-action">{l.number}</span>
-                  {l.kind === "salah_transfer" && (
-                    <span className="status-pill mt-1 flex w-fit items-center gap-1 bg-kn-special-soft text-kn-special-text"
-                      data-testid={`loan-kind-${l.id}`}>
-                      <ArrowLeftRight size={11} aria-hidden="true" /> {kindLabel(l.kind)}
-                    </span>
-                  )}
-                </td>
-                <td className="px-3 py-2">
-                  {l.role === "lender" ? "memberi →" : "menerima ←"}{" "}
-                  <b>{l.role === "lender" ? l.borrower_entity_name : l.lender_entity_name}</b>
-                </td>
-                <td className="px-3 py-2 max-w-[240px]" title={l.purpose}>
-                  {l.kind === "salah_transfer" && l.origin?.id ? (
-                    <button type="button" className="link-button text-left text-fs-12" data-testid={`loan-case-${l.id}`}
-                      onClick={() => openFinanceCase({ caseId: l.origin.id, number: l.origin.number })}>
-                      Kasus {l.origin.number || "keuangan"}: pelanggan membayar ke PT yang salah
-                    </button>
-                  ) : <span className="block truncate">{l.purpose}</span>}
-                </td>
-                <td className="px-3 py-2 text-right tabular-nums">{formatCurrency(l.principal)}</td>
-                <td className="px-3 py-2 text-right tabular-nums font-semibold">{formatCurrency(l.outstanding)}</td>
-                <td className="px-3 py-2">
-                  <span data-testid={`loan-status-${l.id}`}
-                    className={`inline-flex rounded-full border px-2 py-0.5 text-fs-12 font-bold ${STATUS_CLASS[l.status] || ""}`}>
-                    {label(l.status)}
-                  </span>
-                </td>
-                <td className="col-sticky-end px-3 py-2 text-right whitespace-nowrap">
-                  {canWrite && l.status === "draft" && l.role === "lender" && (
-                    <>
-                      <button data-testid={`loan-disburse-${l.id}`} className="btn-primary btn-xs mr-1"
-                        disabled={busy === l.id}
-                        onClick={() => act(l, "disburse", {}, `${l.number} dicairkan — kas berpindah & jurnal terbit di kedua buku.`)}>
-                        <HandCoins size={11} /> Cairkan
-                      </button>
-                      <button data-testid={`loan-cancel-${l.id}`} className="btn-secondary btn-xs"
-                        disabled={busy === l.id}
-                        onClick={() => act(l, "cancel", { reason: "dibatalkan sebelum dicairkan" }, `${l.number} dibatalkan.`)}>
-                        <Ban size={11} /> Batal
-                      </button>
-                    </>
-                  )}
-                  {canWrite && ["disbursed", "partially_repaid"].includes(l.status) && (
-                    <button data-testid={`loan-repay-${l.id}`} className="btn-secondary btn-xs"
-                      onClick={() => { setRepayFor(l); setRepayAmt(String(l.outstanding || "")); }}>
-                      Angsur
-                    </button>
-                  )}
-                  {l.status === "repaid" && (
-                    <span className="inline-flex items-center gap-1 text-fs-12 text-kn-success-text">
-                      <CheckCircle2 size={11} /> lunas
-                    </span>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <ResponsiveTable testId="loan-table" rows={items} rowTestId={(l) => `loan-row-${l.id}`} loading={loading} activeKey={focusId || undefined}
+        what="pinjaman antar-PT" empty={<span data-testid="loan-empty">Belum ada pinjaman antar-PT.</span>} stickyActions columns={[
+          { key: "number", header: "Nomor", mobile: "title", render: (l) => (
+            <><b>{l.number}</b>{l.kind === "salah_transfer" && <StatusBadge className="ml-1" tone="special" icon="tag" label={kindLabel(l.kind)} testId={`loan-kind-${l.id}`} />}</>) },
+          { key: "arah", header: "Arah", mobile: "subtitle", render: (l) => <>{l.role === "lender" ? "Memberi ke" : "Menerima dari"} <b>{l.role === "lender" ? l.borrower_entity_name : l.lender_entity_name}</b></> },
+          { key: "purpose", header: "Tujuan", lebar: 300, mobileWrap: true, render: (l) => (l.kind === "salah_transfer" && l.origin?.id ? (
+            <button type="button" className="kn-tautan text-left" data-testid={`loan-case-${l.id}`}
+              onClick={() => openFinanceCase({ caseId: l.origin.id, number: l.origin.number })}>
+              Kasus {l.origin.number || "keuangan"}: pelanggan membayar ke PT yang salah
+            </button>) : l.purpose) },
+          { key: "principal", header: "Pokok", align: "right", render: (l) => formatCurrency(l.principal) },
+          { key: "outstanding", header: "Sisa", align: "right", mobile: "amount", render: (l) => <b>{formatCurrency(l.outstanding)}</b> },
+          { key: "status", header: "Status", mobile: "badge", render: (l) => <StatusBadge tone={NADA_STATUS[l.status] || "neutral"} label={label(l.status)} testId={`loan-status-${l.id}`} /> },
+        ]}
+        actions={canWrite ? (l) => {
+          if (l.status === "draft" && l.role === "lender") {
+            return (
+              <>
+                <Button kecil icon={HandCoins} testId={`loan-disburse-${l.id}`} disabled={busy === l.id}
+                  onClick={() => act(l, "disburse", {}, `${l.number} dicairkan. Kas berpindah dan jurnal terbit di kedua buku.`)}>Cairkan</Button>
+                <Button kecil jenis="teks" testId={`loan-cancel-${l.id}`} disabled={busy === l.id}
+                  onClick={() => act(l, "cancel", { reason: "dibatalkan sebelum dicairkan" }, `${l.number} dibatalkan.`)}>Batal</Button>
+              </>);
+          }
+          return ["disbursed", "partially_repaid"].includes(l.status)
+            ? <Button kecil testId={`loan-repay-${l.id}`} onClick={() => { setRepayFor(l); setRepayAmt(String(l.outstanding || "")); }}>Angsur</Button> : null;
+        } : undefined} />
 
       {showCreate && (
         <CreateLoanModal entities={entities} defaultEntity={entityId}
           onClose={() => setShowCreate(false)}
           onCreated={(res) => {
             setShowCreate(false);
-            setMsg(`Pinjaman ${res.lender.number} ⇄ ${res.borrower.number} dibuat (draf) — tekan Cairkan bila uangnya sudah siap dipindah.`);
+            setMsg(`Pinjaman ${res.lender.number} ⇄ ${res.borrower.number} dibuat (draf). Tekan Cairkan bila uangnya sudah siap dipindah.`);
             setTimeout(() => setMsg(""), 7000);
             load();
           }} />
@@ -222,14 +160,11 @@ export default function IntercoLoansPanel({ entities = [], entityId = "", canWri
           subtitle={`Sisa pinjaman ${formatCurrency(angsur.outstanding)}. Uang akan berpindah dari ${repayFor.borrower_entity_name} ke ${repayFor.lender_entity_name}, dan jurnalnya terbit di kedua buku.`}
           footer={(
             <div className="flex items-center justify-end gap-2">
-              <button type="button" className="secondary-button" onClick={() => setRepayFor(null)}
-                disabled={busy === repayFor.id}>Batal</button>
-              <button type="button" data-testid="loan-repay-confirm" className="primary-button"
-                disabled={busy === repayFor.id || !(Number(repayAmt) > 0)}
-                onClick={() => act(repayFor, "repay", { amount: Number(repayAmt), note: "", sisa_dilihat: angsur.outstanding },
+              <Button onClick={() => setRepayFor(null)} disabled={busy === repayFor.id}>Batal</Button>
+              <Button jenis="utama" testId="loan-repay-confirm" disabled={busy === repayFor.id || !(Number(repayAmt) > 0)} onClick={() => act(repayFor, "repay", { amount: Number(repayAmt), note: "", sisa_dilihat: angsur.outstanding },
                   `Angsuran ${formatCurrency(Number(repayAmt))} untuk ${repayFor.number} dicatat.`)}>
-                Catat Angsuran
-              </button>
+                Catat angsuran
+              </Button>
             </div>
           )}>
           {err && <div className="notice-bar danger mb-2" data-testid="loan-repay-error"><span>{err}</span><button type="button" onClick={() => setErr("")}>×</button></div>}
@@ -289,11 +224,10 @@ function CreateLoanModal({ entities, defaultEntity, onClose, onCreated }) {
       title="Pinjaman Uang Antar-PT"
       footer={(
         <div className="flex items-center justify-end gap-2">
-          <button type="button" className="secondary-button" onClick={onClose} disabled={busy}>Batal</button>
-          <button type="button" data-testid="loan-create-submit" className="primary-button" onClick={submit}
-            disabled={busy || !lender || !borrower || lender === borrower || !(Number(principal) > 0) || purpose.trim().length < 5}>
+          <Button onClick={onClose} disabled={busy}>Batal</Button>
+          <Button jenis="utama" testId="loan-create-submit" onClick={submit} disabled={busy || !lender || !borrower || lender === borrower || !(Number(principal) > 0) || purpose.trim().length < 5}>
             {busy ? "Menyimpan…" : "Simpan sebagai Draf"}
-          </button>
+          </Button>
         </div>
       )}>
       <div className="space-y-3">
