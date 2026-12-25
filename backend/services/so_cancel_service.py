@@ -304,6 +304,20 @@ async def tutup_permintaan(order_id: str, request_id: str, actor: Dict[str, Any]
             await _notify_decided(order, final)
 
 
+async def sapu_putusan(tua: str, basi: str) -> int:
+    """G7-T2 — pembatalan atau tutup sisa yang sudah jalan, tetapi servernya mati tepat sebelum putusannya tercatat: dicatat sekarang,
+    supaya permintaannya tidak tinggal di antrean persetujuan. Dipanggil `niat.sapu`."""
+    n = 0
+    async for o in db.sales_orders.find({"cancel_request.status": "pending", "cancel_request.deciding.at": {"$lt": basi, "$gt": tua},
+                                         "saga_lock": {"$exists": False}, "cancel_request_id": {"$exists": True}}, {"_id": 0}):
+        if o["cancel_request_id"] != o["cancel_request"]["id"]:   # penanda eksekutornya: permintaan INI yang sudah jalan
+            continue
+        oleh = o["cancel_request"]["deciding"]
+        await tutup_permintaan(o["id"], o["cancel_request"]["id"], {"id": oleh.get("by_id"), "name": oleh.get("by")}, o)
+        n += 1
+    return n
+
+
 async def _jalankan_batal(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     """Langkah batal di bawah kunci `order_cancel`; tiap langkah aman diulang. G7-T (SKM-01) — status berganti DULU, lalu
     tugas gudang ditutup, baru roll dilepas: tidak pernah ada pesanan hidup yang rollnya sudah bebas."""
@@ -352,11 +366,12 @@ async def _jalankan_batal(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[
                        if e.get("scan_type") == "pick" and e.get("roll_id")]
         if t.get("task_subtype") == "sample_cut" and t.get("roll_id"):
             picked_ids.append(t["roll_id"])
+    lepas = f"batal:{kunci.get('sejak') or kunci['started_at']}"   # G7-T2 — sama setiap kali diteruskan
     for _ in range(2):   # putaran kedua: roll yang sedang dipindai saat putaran pertama lewat
-        await release_order_rolls(order_id, return_to_rack_ids=picked_ids, why=f"SO dibatalkan: {reason}")
+        await release_order_rolls(order_id, return_to_rack_ids=picked_ids, why=f"SO dibatalkan: {reason}", kunci=lepas)
     if order["status"] == "cancelled":   # dilanjutkan: rollnya mungkin sudah lepas semua tetapi saldonya belum dihitung
         from services.roll_service import dilepas_dari
-        await dilepas_dari(order_id, "")
+        await dilepas_dari(order_id, lepas)
     from services.alokasi_pesanan import bagikan_ulang   # G5-B — rollnya kini bebas: pemilik janji kedatangannya menerimanya dulu
     await bagikan_ulang(order)
     from services import turunan_pesanan   # SKM-16 — SPK QC pesanan dan sesi cek muat ikut ditutup

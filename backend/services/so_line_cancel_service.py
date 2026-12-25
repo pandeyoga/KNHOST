@@ -174,8 +174,9 @@ async def _keluarkan(order: Dict[str, Any], n: Dict[str, Any], who: str) -> None
     sebab = "Baris SO dibatalkan (item Pesanan Khusus batal)"
     await ots.cancel_for_order(oid, who, sebab, pid)
     ditutup = await db.wms_tasks.count_documents({"order_id": oid, "product_id": pid, "status": "cancelled", "cancel_reason": sebab})
-    await release_order_rolls(oid, return_to_rack_ids=n.get("diambil") or [], why=f"{sebab} oleh {who}: {reason}", product_id=pid)
-    await dilepas_dari(oid, stamp, pid)   # diteruskan: rollnya mungkin sudah lepas sebelum saldonya sempat dihitung
+    await release_order_rolls(oid, return_to_rack_ids=n.get("diambil") or [], why=f"{sebab} oleh {who}: {reason}", product_id=pid,
+                              kunci=stamp)
+    await dilepas_dari(oid, stamp)   # diteruskan: rollnya mungkin sudah lepas sebelum saldonya sempat dihitung
     rest = [i for i in order.get("items") or [] if i.get("special_order_item_id") != n["item"]]
     priced = await config_service.compute_order_pricing(
         rest, entity_id=order.get("entity_id") or "",

@@ -1820,7 +1820,7 @@ async def lepas_tahanan_lot(order_id: str, roll_ids: Optional[List[str]] = None)
 
 
 async def release_order_rolls(order_id: str, return_to_rack_ids: Optional[List[str]] = None,
-                              why: str = "", product_id: str = "") -> float:
+                              why: str = "", product_id: str = "", kunci: str = "") -> float:
     """Lepas semua roll yang ter-reserve untuk order tertentu → kembali available.
     Mengembalikan total qty yang dilepas. Rebuild balance segmen terdampak.
 
@@ -1828,7 +1828,9 @@ async def release_order_rolls(order_id: str, return_to_rack_ids: Optional[List[s
     `return_to_rack_ids` = roll yang SUDAH diambil dari rak (pindai-ambil): bin dikosongkan + penanda
     `return_to_rack{}` sehingga roll masuk antrean Penempatan Rak ("kembalikan ke rak", bin dipindai saat ditaruh) —
     bukan lagi menunjuk bin asal yang kosong.
-    `product_id` (G7-T2) = satu barang saja (batal satu barang pesanan khusus)."""
+    `product_id` (G7-T2) = satu barang saja (batal satu barang pesanan khusus).
+    `kunci` (G7-T2) = tanda perbuatannya (saat niatnya ditulis): mutasinya ber-id dari tanda itu, jadi diteruskan sesudah server mati
+    tidak menulis baris kedua, apa pun yang berubah di rollnya di sela itu; dibaca lagi oleh `dilepas_dari`."""
     barang = {"product_id": product_id} if product_id else {}
     if not product_id:
         await lepas_tahanan_lot(order_id)
@@ -1845,7 +1847,7 @@ async def release_order_rolls(order_id: str, return_to_rack_ids: Optional[List[s
         # G7-T2 — mutasinya ditulis dulu ber-id cadangannya, seperti roll utuh di bawah: mati di antaranya tidak menghilangkannya.
         mov = f"lps_{order_id}_{p['id']}_{'_'.join(sorted(str(x['id']) for x in mine))}"
         await db.inventory_movements.update_one({"id": mov}, {"$setOnInsert": {
-            "id": mov, "product_id": p["product_id"], "warehouse_id": p["warehouse_id"],
+            "id": mov, **({"pelepasan": kunci} if kunci else {}), "product_id": p["product_id"], "warehouse_id": p["warehouse_id"],
             "owner_entity_id": p["owner_entity_id"], "movement_type": "release_reservation",
             "quantity": q, "unit": p.get("unit", "meter"), "lot": p.get("lot", ""), "roll_id": p["id"],
             "qty_rolls": None, "source_document": order_id, "timestamp": now_iso(),
@@ -1871,9 +1873,9 @@ async def release_order_rolls(order_id: str, return_to_rack_ids: Optional[List[s
         st.pop("updated_at", None)
         # G5-B — mutasinya ditulis dulu, ber-id tetap selama roll ini belum berpindah status: servernya mati sebelum rollnya
         # lepas → pelanjut menulis id yang sama; mati sesudahnya → mutasinya sudah ada (dulu hilang selamanya).
-        mov = f"lps_{order_id}_{r['id']}_{((r.get('status_history') or [{}])[-1] or {}).get('at') or r.get('updated_at') or ''}"
+        mov = f"lps_{order_id}_{r['id']}_{kunci or ((r.get('status_history') or [{}])[-1] or {}).get('at') or r.get('updated_at') or ''}"
         await db.inventory_movements.update_one({"id": mov}, {"$setOnInsert": {
-            "id": mov, "product_id": r["product_id"], "warehouse_id": r["warehouse_id"],
+            "id": mov, **({"pelepasan": kunci} if kunci else {}), "product_id": r["product_id"], "warehouse_id": r["warehouse_id"],
             "owner_entity_id": r["owner_entity_id"], "movement_type": "release_reservation",
             "quantity": round(float(r.get("length_remaining", 0) or 0), 2), "unit": r.get("unit", "meter"),
             "lot": r.get("lot", ""), "roll_id": r["id"],
@@ -1895,11 +1897,10 @@ async def release_order_rolls(order_id: str, return_to_rack_ids: Optional[List[s
     return round(total, 2)
 
 
-async def dilepas_dari(order_id: str, sejak: str, product_id: str = "") -> float:
-    """G7-T2 — untuk pelanjut: panjang yang sudah dilepas pesanan ini sejak `sejak` (dari mutasinya), dan saldonya dihitung ulang.
+async def dilepas_dari(order_id: str, kunci: str) -> float:
+    """G7-T2 — untuk pelanjut: panjang yang sudah dilepas perbuatan `kunci` itu (dari mutasinya), dan saldonya dihitung ulang.
     Rollnya mungkin sudah lepas semua tetapi prosesnya mati sebelum saldonya dihitung."""
-    q = {"source_document": order_id, "movement_type": "release_reservation", "timestamp": {"$gte": sejak},
-         **({"product_id": product_id} if product_id else {})}
+    q = {"source_document": order_id, "movement_type": "release_reservation", "pelepasan": kunci}
     mutasi = await db.inventory_movements.find(q, {"_id": 0, "product_id": 1, "warehouse_id": 1, "owner_entity_id": 1, "quantity": 1}).to_list(None)
     for segmen in {(m["product_id"], m["warehouse_id"], m["owner_entity_id"]) for m in mutasi}:
         await rebuild_balance(*segmen)

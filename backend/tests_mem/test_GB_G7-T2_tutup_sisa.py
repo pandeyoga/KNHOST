@@ -80,14 +80,12 @@ async def test_mati_di_tiap_titik_lalu_diteruskan(klien, db, siap, monkeypatch, 
         await _g7t._tuakan(db)
         lama = (await _so(db, k["so"])).get("cancel_request") or {}
         if lama.get("deciding"):
-            await db.sales_orders.update_one({"id": k["so"]["id"]}, {"$set": {"cancel_request.deciding.at": "2020-01-01T00:00:00+00:00"}})
+            await db.sales_orders.update_one({"id": k["so"]["id"]}, {"$set": {"cancel_request.deciding.at": niat.batas_basi(60)}})
         ringkas = await niat.sapu()
         sesudah = await _keadaan(db, k)
         st, teks = await _jalankan(mesin, setujui(k))   # orangnya menekan lagi
         akhir = await _keadaan(db, k)
-        # tertutup lengkap tetapi putusannya belum tercatat: penyetuju menekan sekali lagi, tidak ada yang berjalan dua kali
-        tinggal_dicatat = {**utuh, "permintaan": ("pending", [])}
-        if sesudah not in (utuh, belum, tinggal_dicatat) or akhir != utuh or st != (200 if sesudah != utuh else 409):
+        if sesudah not in (utuh, belum) or akhir != utuh or st != (200 if sesudah != utuh else 409):
             rusak.append((n, {f: (sesudah[f], akhir[f], utuh[f]) for f in utuh if not sesudah[f] == akhir[f] == utuh[f]}, st, teks[:140], ringkas["sisa"]))
     assert not rusak, f"{len(rusak)} dari {banyak} titik\n" + "\n".join(map(str, rusak))
 

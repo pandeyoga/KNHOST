@@ -669,7 +669,7 @@ async def _tutup(order: Dict[str, Any], actor: Dict[str, Any], dilanjutkan: bool
                                              "jadi dikirim", {**actor, "name": name})
         tugas = await _tutup_tugas(plan, tokens, name, reason, n["waktu"])
         released = await release_order_rolls(oid, return_to_rack_ids=tugas["picked_ids"],
-                                             why=f"Sisa pesanan ditutup: {reason}")
+                                             why=f"Sisa pesanan ditutup: {reason}", kunci=n["waktu"])
         if dilanjutkan:   # sebagian mungkin sudah lepas sebelum prosesnya mati
             released = await dilepas_dari(oid, n["waktu"])
         await so_transition(oid, [STATUS_BOLEH], "shipped", name, SAGA_ACTION,
