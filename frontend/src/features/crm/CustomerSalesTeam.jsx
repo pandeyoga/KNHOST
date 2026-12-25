@@ -1,5 +1,6 @@
 import { Crown, Plus, Trash2, Users } from "lucide-react";
 import KNSelect from "../../components/KNSelect";
+import DecimalInput from "../../components/DecimalInput";
 
 /** Validasi tim sales customer (mirror aturan backend). "" = valid. */
 export function customerTeamError(team) {
@@ -80,10 +81,9 @@ export function CustomerSalesTeam({ salesUsers = [], assignedSalesId = "", assig
               <Crown size={12} /> {picName} <span className="text-fs-12 font-normal text-kn-text-2">(Penanggung jawab)</span>
             </div>
             <div className="flex items-center rounded-md border border-kn-divider px-1">
-              <input
-                type="number" min="0" max="100" data-testid="customer-team-pic-split"
+              <DecimalInput min="0" max="100" data-testid="customer-team-pic-split"
                 value={pic ? pic.split_pct : 100}
-                onChange={(e) => setPicSplit(e.target.value)}
+                onChange={(v) => setPicSplit(v)}
                 className="w-12 bg-transparent py-1 text-right text-fs-12 tabular-nums outline-none"
               />
               <span className="pr-1 text-fs-12 text-kn-text-2">%</span>
@@ -105,10 +105,9 @@ export function CustomerSalesTeam({ salesUsers = [], assignedSalesId = "", assig
                 />
               </div>
               <div className="flex items-center rounded-md border border-kn-divider px-1">
-                <input
-                  type="number" min="0" max="100" data-testid={`customer-team-co-split-${i}`}
+                <DecimalInput min="0" max="100" data-testid={`customer-team-co-split-${i}`}
                   value={c.split_pct}
-                  onChange={(e) => updateCo(i, { split_pct: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })}
+                  onChange={(v) => updateCo(i, { split_pct: Math.max(0, Math.min(100, Number(v) || 0)) })}
                   className="w-12 bg-transparent py-1 text-right text-fs-12 tabular-nums outline-none"
                 />
                 <span className="pr-1 text-fs-12 text-kn-text-2">%</span>

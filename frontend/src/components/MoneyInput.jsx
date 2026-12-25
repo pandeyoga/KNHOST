@@ -20,16 +20,19 @@ import { heldMoney, isMoneyDraft, moneyText } from "../utils/parseMoney";
  * "3.374.123" yang diketik menjadi "3.374123" (Rp 3), tempelan bertitik ditolak diam-diam, dan "3374122,5" terbaca 0.
  * Bila pemanggil mengubah nilainya sendiri (dibatasi maksimum, diisi ulang), kotak menampilkan nilai pemanggil.
  *
+ * P1-D — `ribuan`: nilai dari pemanggil tampil berpemisah ribuan ("80.000.000"), untuk kolom daftar tanpa pratinjau. Yang
+ * sedang diketik tetap apa adanya. Menggantikan isian yang membuang semua tanda baca ("1.250.000,50" menjadi 125000050).
+ *
  * G2-D — nilai yang tidak tampil untuk akun ini ("••••") tidak bisa diketik ulang: kotaknya hanya dibaca, dengan keterangan.
  */
 export default function MoneyInput({ value, onChange, className = "field", testId, hint, showPreview = true,
-  invalid = false, allowNegative = false, min: _min, suffix: _suffix, ...rest }) {
+  invalid = false, allowNegative = false, ribuan = false, min: _min, suffix: _suffix, ...rest }) {
   const held = value === null || value === undefined ? "" : String(value);
   // `src` = nilai kanonik yang terakhir dikirim untuk `draft`. Selama pemanggil memegang nilai itu, teks ketikan
   // ditampilkan; begitu pemanggil memegang nilai lain, nilai pemanggil yang tampil.
-  const [st, setSt] = useState({ draft: held, src: held });
-  const text = st.src === held ? st.draft : held;
+  const [st, setSt] = useState(() => (ribuan ? { draft: null, src: null } : { draft: held, src: held }));
   const n = heldMoney(held);
+  const text = st.src === held ? st.draft : ribuan && !Number.isNaN(n) ? n.toLocaleString("id-ID", { maximumFractionDigits: 2 }) : held;
   // Pelatihan 18 Nov — pratinjau menampilkan sen bila ada (Rp 40.864,50), dulu dibulatkan (Rp 40.865) sehingga berbeda
   // dari nilai yang tersimpan.
   const preview = held !== "" && !Number.isNaN(n)

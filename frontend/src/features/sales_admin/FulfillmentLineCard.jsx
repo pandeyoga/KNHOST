@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
+import DecimalInput from "../../components/DecimalInput";
 
 const num = (v) => Math.max(0, Number(String(v).replace(",", ".")) || 0);
 
@@ -13,9 +14,9 @@ function QtyRow({ label, hint, max, value, onChange, testId, unit = "" }) {
         {hint && <p className="text-fs-12 text-kn-text-2">{hint}</p>}
       </div>
       <div className="flex items-center gap-1.5">
-        <input data-testid={testId} type="number" min={0} step="0.01" className="field !h-8 w-[96px] text-right text-fs-12"
+        <DecimalInput data-testid={testId} min={0} className="field !h-8 w-[96px] text-right text-fs-12"
           aria-label={`${label}${unit ? ` (${unit})` : ""}`}
-          value={value || ""} placeholder="0" disabled={max <= 0} onChange={(e) => onChange(num(e.target.value))} />
+          value={value || ""} placeholder="0" disabled={max <= 0} onChange={(v) => onChange(num(v))} />
         {unit && <span className="w-9 text-fs-12 text-kn-text-2" data-testid={`${testId}-unit`}>{unit}</span>}
         <button type="button" data-testid={`${testId}-max`} disabled={max <= 0} onClick={() => onChange(max)}
           className="rounded-full border border-kn-divider px-2 py-0.5 text-fs-12 font-medium text-kn-action disabled:opacity-40">maks</button>

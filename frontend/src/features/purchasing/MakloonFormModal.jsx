@@ -17,6 +17,7 @@ import Button from "../../components/Button";
 import FormModal from "../../components/FormModal";
 import axios, { API } from "../../services/apiClient";
 import KNSelect from "../../components/KNSelect";
+import DecimalInput from "../../components/DecimalInput";
 import useProcessTypes from "../../hooks/useProcessTypes";
 import useUomConversions from "../../hooks/useUomConversions";
 import { uomSelectOptions } from "../../utils/uomCatalog";
@@ -121,7 +122,7 @@ export default function MakloonFormModal({ open, editTarget, entities = [], term
           <PilihBanyak label="Mengerjakan" testId="makloon-process-types" awalan="makloon-proc" value={form.process_types} onToggle={toggleProc}
             options={procList.map(({ value, label }) => ({ key: value, label }))} />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Isian label="Kapasitas per bulan"><input data-testid="makloon-capacity-input" type="number" className="field" value={form.capacity_per_month} onChange={set("capacity_per_month")} placeholder="Contoh: 50000" /></Isian>
+            <Isian label="Kapasitas per bulan"><DecimalInput data-testid="makloon-capacity-input" className="field" value={form.capacity_per_month} onChange={(v) => setForm({ ...form, capacity_per_month: v })} placeholder="Contoh: 50000" /></Isian>
             <Isian label="Satuan kapasitas">
               <KNSelect data-testid="makloon-capacity-unit" className="field" value={form.capacity_unit} onValueChange={(v) => setForm({ ...form, capacity_unit: v })}
                 options={capacityUnitOptions} />

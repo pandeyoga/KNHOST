@@ -10,6 +10,8 @@ import ErrorNotice from "../../../components/ErrorNotice";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
 import KNSelect from "../../../components/KNSelect";
+import MoneyInput from "../../../components/MoneyInput";
+import DecimalInput from "../../../components/DecimalInput";
 import useDomainEnums from "../../../hooks/useDomainEnums";
 import { formatCurrency, formatDateTime, formatQty, isMasked } from "../../../utils/formatters";
 import { angkaKirim } from "../../../utils/isianTertutup";
@@ -80,7 +82,7 @@ export default function RepairOrderDetail({ ro, currentUser, onChanged }) {
         { key: "qty_sent", header: "Dikirim", align: "right", render: (ln) => `${formatQty(ln.qty_sent)} ${ln.unit || ""}` },
         { key: "awal", header: "Grade dan lot awal", lebar: 160, render: (ln) => [ln.grade_before && `Grade ${ln.grade_before}`, ln.lot_before].filter(Boolean).join(", ") || "Tidak dicatat" },
         ...(recv ? [
-          { key: "qty_out", header: "Hasil", align: "right", render: (ln) => <input type="number" min="0" className="field !w-24 text-right" aria-label={`Hasil ${ln.roll_no}`} value={recv[ln.roll_id].qty_out} data-testid={`repair-recv-qty-${ln.roll_id}`} onChange={isi(ln, "qty_out")} /> },
+          { key: "qty_out", header: "Hasil", align: "right", render: (ln) => <DecimalInput min="0" className="field !w-24 text-right" aria-label={`Hasil ${ln.roll_no}`} value={recv[ln.roll_id].qty_out} data-testid={`repair-recv-qty-${ln.roll_id}`} onChange={isi(ln, "qty_out")} /> },
           { key: "grade", header: "Grade baru", render: (ln) => <KNSelect className="field !w-28" value={recv[ln.roll_id].grade} options={options("grade")} placeholder={PILIHAN_GRADE_TETAP} searchable={false} data-testid={`repair-recv-grade-${ln.roll_id}`} onValueChange={isi(ln, "grade")} /> },
           { key: "dye_lot", header: "Lot celup baru", render: (ln) => <input className="field !w-28" aria-label={`Lot celup ${ln.roll_no}`} value={recv[ln.roll_id].dye_lot} placeholder={ln.lot_before || "Lot"} data-testid={`repair-recv-lot-${ln.roll_id}`} onChange={isi(ln, "dye_lot")} /> },
         ] : selesai ? [
@@ -93,7 +95,7 @@ export default function RepairOrderDetail({ ro, currentUser, onChanged }) {
       {recv && (
         <div className="flex flex-wrap items-end gap-3" data-testid="repair-receive-form">
           <label><span className="mb-1 block text-fs-13 font-semibold">Biaya sebenarnya (Rp)</span>
-            <input type="number" min="0" className="field !w-44" value={cost} onChange={(e) => setCost(e.target.value)} placeholder={isMasked(ro.cost_estimate) ? "Kosong = sesuai perkiraan" : ""} data-testid="repair-recv-cost" /></label>
+            <MoneyInput className="field !w-44" value={cost} onChange={(v) => setCost(v)} placeholder={isMasked(ro.cost_estimate) ? "Kosong = sesuai perkiraan" : ""} testId="repair-recv-cost" showPreview={false} /></label>
           <Button onClick={() => setRecv(null)}>Batal</Button>
           <Button jenis="utama" sibuk={busy} testId="repair-receive-submit"
             onClick={() => run(() => axios.post(`${API}/repair-orders/${ro.id}/receive`, {

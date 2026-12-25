@@ -26,6 +26,7 @@ import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
 import FormModal from "../../../components/FormModal";
 import KNSelect from "../../../components/KNSelect";
+import DecimalInput from "../../../components/DecimalInput";
 import { BULAN_ID, createEntity, entityTypes, errText, fiscalYearText, NPWP_MESSAGE, npwpValid,
   profileSettingItems } from "./entityApi";
 import { PREVIEW_KINDS, useDocNumberPreview } from "./docNumberPreview";   // KP-T5 — contoh nomor dari server
@@ -354,9 +355,9 @@ export default function EntityWizard({ entities = [], onClose, onCreated, onDone
                 </Field>
                 <Field label="Persen kepemilikan (%)" testId="entity-wizard-ownership"
                        hint="Dipakai Konsolidasi Grup: bagian non-pengendali = laba dan ekuitas PT ini × (100 % − persen ini).">
-                  <input className="field" type="number" min="0.01" max="100" step="0.01"
+                  <DecimalInput className="field" min="0.01" max="100"
                          data-testid="entity-wizard-ownership-input" disabled={form.is_group}
-                         value={form.ownership_pct} onChange={(e) => set({ ownership_pct: e.target.value })} />
+                         value={form.ownership_pct} onChange={(v) => set({ ownership_pct: v })} />
                 </Field>
               </div>
               <p className="text-fs-13 text-kn-text-2" data-testid="entity-wizard-coa-note">

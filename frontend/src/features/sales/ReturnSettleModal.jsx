@@ -14,6 +14,7 @@ import ResponsiveTable from "../../components/ResponsiveTable";
 import KNSelect from "../../components/KNSelect";
 import FormModal from "../../components/FormModal";
 import CashAccountField from "../../components/CashAccountField";   // PK-20 — rekening kas refund tunai
+import DecimalInput from "../../components/DecimalInput";
 import { formatCurrency, formatQty } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
 
@@ -191,9 +192,9 @@ export default function ReturnSettleModal({ ret, open, onClose, onSettle }) {
     { key: "produk", header: "Barang", mobile: "title", wrap: true, render: ({ it }) => it.product_name || "Barang tanpa nama" },
     { key: "retur", header: "Jumlah retur", align: "right", render: ({ it }) => <QtyDual rolls={it.qty_rolls} measure={it.quantity_returned} unit={it.unit} compact /> },
     { key: "selesai", header: "Diselesaikan", align: "right", render: ({ it, i }) => (
-      <input data-testid={`settle-qty-${i}`} aria-label={`Jumlah diselesaikan ${it.product_name || "barang tanpa nama"}`} type="number" min="0" max={it.quantity_returned}
+      <DecimalInput data-testid={`settle-qty-${i}`} aria-label={`Jumlah diselesaikan ${it.product_name || "barang tanpa nama"}`} min="0" max={it.quantity_returned}
         className="field w-28 text-right tabular-nums" disabled={!decisions[i].include}
-        value={decisions[i].settle_qty} onChange={(e) => upd(i, { settle_qty: e.target.value })} />
+        value={decisions[i].settle_qty} onChange={(v) => upd(i, { settle_qty: v })} />
     ) },
   ];
   return (

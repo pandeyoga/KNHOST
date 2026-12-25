@@ -3,6 +3,7 @@ import Button from "../../../components/Button";
 import FormModal from "../../../components/FormModal";
 import LocationFields from "../../../components/LocationFields";
 import PemilikBarang from "../../../components/PemilikBarang";
+import DecimalInput from "../../../components/DecimalInput";
 import { entityFullById } from "../../../utils/entityLabel";
 import { Pilihan } from "../formParts";
 
@@ -39,15 +40,15 @@ export default function WarehouseCreateModal({
         <div className="grid grid-cols-2 gap-2">
           <label className="block">
             <span className="field-label">Lintang (opsional)</span>
-            <input data-testid="wh-form-lat" className="field" type="number" step="0.0001"
+            <DecimalInput data-testid="wh-form-lat" className="field"
               placeholder="mis. -6.9175" value={form.lat}
-              onChange={(e) => setForm({ ...form, lat: e.target.value })} />
+              onChange={(v) => setForm({ ...form, lat: v })} />
           </label>
           <label className="block">
             <span className="field-label">Bujur (opsional)</span>
-            <input data-testid="wh-form-lng" className="field" type="number" step="0.0001"
+            <DecimalInput data-testid="wh-form-lng" className="field"
               placeholder="mis. 107.6191" value={form.lng}
-              onChange={(e) => setForm({ ...form, lng: e.target.value })} />
+              onChange={(v) => setForm({ ...form, lng: v })} />
           </label>
         </div>
       </div>

@@ -17,6 +17,7 @@ import FormModal from "../../components/FormModal";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import RowMenu from "../../components/RowMenu";
 import StatusBadge from "../../components/StatusBadge";
+import DecimalInput from "../../components/DecimalInput";
 import { openConfig } from "../settings/config/configDeepLink";
 import { angkaRp } from "./ReportTable";
 import { TraceValue } from "./traceLedger";
@@ -177,8 +178,8 @@ export function BudgetRulesPanel({ rules, isAdmin, onSave, defaultAccount }) {
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <label className="field-label">Mendekati batas mulai (%)</label>
-            <input type="number" min="0" max="100" data-testid="budget-rules-threshold" className="field" value={d.warn_threshold_pct}
-              onChange={(e) => set("warn_threshold_pct", e.target.value)} />
+            <DecimalInput min="0" max="100" data-testid="budget-rules-threshold" className="field" value={d.warn_threshold_pct}
+              onChange={(v) => set("warn_threshold_pct", v)} />
           </div>
           <div>
             <label className="field-label">Bila belum ada pagu</label>

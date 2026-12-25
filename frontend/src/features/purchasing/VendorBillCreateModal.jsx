@@ -8,6 +8,7 @@ import { Scale, AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
 import FormModal from "@/components/FormModal";
 import { formatCurrency, formatQty } from "../../utils/formatters";
 import KNSelect from "../../components/KNSelect";
+import DecimalInput from "../../components/DecimalInput";
 import GrnDocVariance from "./GrnDocVariance";
 import POReceiptVariancePanel from "../admin/po/POReceiptVariancePanel";
 
@@ -237,8 +238,8 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, onClo
                     <span className="text-fs-12 tabular-nums text-right">{formatQty(r.ordered_qty)}</span>
                     <span className="text-fs-12 tabular-nums text-right">{formatQty(r.received_qty)}</span>
                     <span data-testid={`vb-item-remaining-${i}`} className="text-fs-12 tabular-nums text-right font-semibold">{formatQty(r.remaining)}</span>
-                    <input data-testid={`vb-item-billed-${i}`} type="number" value={r.billed_qty}
-                      onChange={(e) => updateItem(i, { billed_qty: e.target.value })}
+                    <DecimalInput data-testid={`vb-item-billed-${i}`} value={r.billed_qty}
+                      onChange={(v) => updateItem(i, { billed_qty: v })}
                       className="field text-right" placeholder="0" disabled={!r.include} />
                     <MoneyInput testId={`vb-item-price-${i}`} value={r.price}
                       onChange={(v) => updateItem(i, { price: v })}

@@ -7,6 +7,7 @@ import { formatQty } from "../../../utils/formatters";
 import { reprintRollLabel } from "../../../utils/rollLabels";
 import useDomainEnums from "../../../hooks/useDomainEnums";
 import KNSelect from "../../../components/KNSelect";
+import DecimalInput from "../../../components/DecimalInput";
 
 const num = (v) => (v === "" || v === null || v === undefined ? "" : String(v));
 
@@ -121,13 +122,13 @@ export default function ScannedRollRow({ roll, taskUnit, bins = [], tolerance, r
         <div className="mt-1.5 grid grid-cols-[1fr_1fr_1fr_auto_1fr_auto_auto] items-end gap-1.5">
           <label className="block">
             <span className="text-fs-12 font-semibold text-kn-text-2">Aktual ({roll.unit})</span>
-            <input type="number" step="0.01" value={len} onChange={(e) => setLen(e.target.value)}
+            <DecimalInput value={len} onChange={(v) => setLen(v)}
               data-testid={`scanned-roll-length-${roll.id}`}
               className="field w-full" />
           </label>
           <label className="block">
             <span className="text-fs-12 font-semibold text-kn-text-2">Aktual kg</span>
-            <input type="number" step="0.001" value={wt} onChange={(e) => setWt(e.target.value)}
+            <DecimalInput value={wt} onChange={(v) => setWt(v)}
               data-testid={`scanned-roll-weight-${roll.id}`} placeholder="timbang"
               className="field w-full" />
           </label>

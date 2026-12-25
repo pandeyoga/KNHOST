@@ -7,6 +7,7 @@ import { UserPlus, Edit3, Loader2 } from "lucide-react";
 import KNSelect from "../../components/KNSelect";
 import FormModal from "../../components/FormModal";
 import FormSection from "../../components/FormSection";
+import DecimalInput from "../../components/DecimalInput";
 import { CustomerSalesTeam, customerTeamError } from "./CustomerSalesTeam";
 import { can, categoryOf } from "../../config/roles";
 import { apiErrorText } from "../../utils/apiError";
@@ -309,7 +310,7 @@ export default function CustomerFormModal({
         )}
         {usesDp && (
           <Field label="DP (%)">
-            <input type="number" min={0} max={100} data-testid="customer-dp-percent" value={f.dp_percent} onChange={(e) => set("dp_percent", e.target.value)} className="field" />
+            <DecimalInput min={0} max={100} data-testid="customer-dp-percent" value={f.dp_percent} onChange={(v) => set("dp_percent", v)} className="field" />
           </Field>
         )}
       </div>

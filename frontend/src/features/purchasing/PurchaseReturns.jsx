@@ -62,6 +62,7 @@ import { askConfirm } from "../../services/confirmService";
 // 23 Okt — alasan, kondisi, checklist & foto PER ROLL (bentuk sama dengan retur pelanggan).
 import { pakaiRoll } from "./returPerProduk";
 import ProductSelect from "../../components/ProductSelect";
+import DecimalInput from "../../components/DecimalInput";
 import { ambilBarang, useBarangDikenal } from "../../hooks/useKatalog";
 import { PickedRollClaims, claimDetails, pickedClaimErrors } from "../sales/ReturnRollClaims";
 import { useEntityScope } from "../../context/EntityScopeContext";
@@ -457,7 +458,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
                         <ProductSelect compact triggerTestId={`return-item-product-${i}`} value={it.product_id} label="Pilih barang"
                           valueName={namaBarang(products.find((p) => p.id === it.product_id))} onSelect={(p) => updateItemProduct(i, p)} /></div>
                       <div className="min-w-0"><LabelHp>Jumlah</LabelHp>
-                        <input data-testid={`return-item-qty-${i}`} type="number" inputMode="decimal" aria-label={`Jumlah barang ${i + 1}, dalam satuan stok`} value={it.quantity} onChange={(e) => updateItem(i, { quantity: e.target.value })}
+                        <DecimalInput data-testid={`return-item-qty-${i}`} aria-label={`Jumlah barang ${i + 1}, dalam satuan stok`} value={it.quantity} onChange={(v) => updateItem(i, { quantity: v })}
                           disabled={picked > 0} title={picked > 0 ? "Jumlah dihitung dari roll yang dipilih" : "Dalam satuan stok"}
                           className={`field w-full ${picked > 0 ? "cursor-not-allowed opacity-70" : ""}`}
                           placeholder={products.find((p) => p.id === it.product_id)?.base_unit || "0"} /></div>

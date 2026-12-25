@@ -6,6 +6,7 @@ import { FulfillmentInfo } from "../../components/FulfillmentInfo";
 import { SampleLineFields } from "./SampleLineFields";
 import { sampleLimit, canSample } from "../../utils/sampleOrder";
 import TitikWarna from "../../components/TitikWarna";
+import DecimalInput from "../../components/DecimalInput";
 import { bagiBaris, kalimatPasokan } from "../../utils/pasokan";
 
 /**
@@ -74,7 +75,7 @@ export function CheckoutItemCard({
       </div>
       <div className="mt-2">
         <label className="field-label" htmlFor={`qty-${pid}`} data-testid={isSample ? `sample-badge-${pid}` : undefined}>{isSample ? `Panjang sample (${baseUnit}), paling banyak ${lim.max_qty}` : `Jumlah (${baseUnit})`}</label>
-        <input id={`qty-${pid}`} data-testid={`cart-item-qty-input-${pid}`} className="field" type="number" min={isSample ? "0.1" : "1"} step={isSample ? "0.5" : "1"} max={isSample ? lim.max_qty : undefined} value={item.quantity} onChange={(e) => onUpdateQty(pid, e.target.value)} />
+        <DecimalInput id={`qty-${pid}`} data-testid={`cart-item-qty-input-${pid}`} className="field" min={isSample ? "0.1" : "1"} max={isSample ? lim.max_qty : undefined} value={item.quantity} onChange={(v) => onUpdateQty(pid, v)} />
         <p data-testid={`cart-item-rolls-${pid}`} className={`mt-1 text-fs-12 ${short > 0 ? "text-kn-warning-text" : "text-kn-text-2"}`}>{stockText}{isSample ? `, dipotong gudang dari roll. Kain ${lim.label} paling banyak ${lim.max_qty} ${lim.unit}` : ""}</p>
         {!isSample && bagi.datang + bagi.kurang > 0 && (
           <p data-testid={`cart-item-pasokan-${pid}`} className="mt-0.5 text-fs-12 text-kn-warning-text">{kalimatPasokan(bagi, al.unit || baseUnit)}</p>
@@ -100,7 +101,7 @@ export function CheckoutItemCard({
         <div className="mt-2 grid grid-cols-[64px_1fr] items-end gap-2">
           <div>
             <label className="field-label" htmlFor={`diskon-${pid}`}>Diskon %</label>
-            <input id={`diskon-${pid}`} data-testid={`cart-item-discount-input-${pid}`} className="field" type="number" min="0" max="100" value={item.discount_percent || 0} onChange={(e) => onUpdateDiscount(pid, e.target.value)} />
+            <DecimalInput id={`diskon-${pid}`} data-testid={`cart-item-discount-input-${pid}`} className="field" min="0" max="100" value={item.discount_percent || 0} onChange={(v) => onUpdateDiscount(pid, v)} />
           </div>
           <div className="text-right">
             <p className="text-fs-12 text-kn-text-2">Subtotal</p>

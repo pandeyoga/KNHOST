@@ -19,6 +19,7 @@ import MetricRow from "../../components/MetricRow";
 import PageTabs from "../../components/PageTabs";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import SearchInput from "../../components/SearchInput";
+import DecimalInput from "../../components/DecimalInput";
 import usePagedRows from "../../hooks/usePagedRows";
 import { apiErrorText } from "../../utils/apiError";
 import { notifySuccess } from "../../utils/feedback";
@@ -304,7 +305,7 @@ function OpModal({ data, entities, onClose, onDone }) {
         </div>
         <div>
           <label className="mb-1 block text-fs-13 font-semibold">Jumlah ({product.base_unit})</label>
-          <input data-testid="sb-op-qty" type="number" className="field" value={qty} onChange={(e) => setQty(e.target.value)} max={row.available_qty} />
+          <DecimalInput data-testid="sb-op-qty" className="field" value={qty} onChange={(v) => setQty(v)} max={row.available_qty} />
         </div>
         <div>
           <label className="mb-1 block text-fs-13 font-semibold">{isHold ? "Alasan" : "Catatan proses"} <span className="text-kn-text-2 font-normal">(opsional)</span></label>

@@ -125,3 +125,15 @@ test("nilai angka dari pemanggil (mis. sisa 3359692.5) tampil & berpratinjau ben
   expect(q("m").value).toBe("3359692.5");
   expect(q("m-preview").textContent.replace(/\s/g, " ")).toBe("Rp 3.359.692,50");
 });
+
+test("P1-D · `ribuan`: nilai pemanggil tampil berpemisah ribuan, koma yang diketik tidak hilang", async () => {
+  function Target() {
+    const [v, setV] = useState("80000000");
+    return (<><MoneyInput testId="m" value={v} onChange={setV} ribuan showPreview={false} /><span data-testid="held">{String(v)}</span></>);
+  }
+  await mount(<Target />);
+  expect(q("m").value).toBe("80.000.000");
+  await ketik(q("m"), "1.250.000,50");
+  expect(q("m").value).toBe("1.250.000,50");
+  expect(q("held").textContent).toBe("1250000.5");
+});

@@ -32,10 +32,11 @@ export function parseDecimal(value) {
   return neg ? -out : out;
 }
 
-/** true bila teks yang diketik masih bisa menjadi angka (izinkan "10," saat mengetik). */
+/** true bila teks yang diketik masih bisa menjadi angka: "10," saat mengetik, dan titik ribuan ("1.250,5").
+ *  P1-D — dulu hanya satu pemisah boleh, jadi mengetik "1.250,5" huruf demi huruf menjadi "1.2505" (1,25 bukan 1.250,5). */
 export function isDecimalDraft(value) {
   if (value === "" || value === null || value === undefined) return true;
-  return /^-?\d*([.,]\d*)?$/.test(String(value).replace(/\s/g, ""));
+  return /^-?[\d.,]*$/.test(String(value).replace(/\s/g, ""));
 }
 
 /** Angka → teks siap-input dengan koma-desimal (konsisten dengan kebiasaan lokal). */

@@ -24,6 +24,8 @@ import { moneyPost } from "../../../utils/moneyRequest";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { PRICING_MODES, PPN_MODES } from "./intercoApi";
 import ProductSelect from "../../../components/ProductSelect";
+import MoneyInput from "../../../components/MoneyInput";
+import DecimalInput from "../../../components/DecimalInput";
 
 export default function IntercoCreateModal({
   entities = [], currentEntityId = "", onClose, onCreated, canOverride = false, onOpenContract,
@@ -208,26 +210,21 @@ export default function IntercoCreateModal({
                   <ProductSelect compact value={it.product_id} label="Pilih produk" triggerTestId={`interco-create-product-${i}`}
                     onSelect={(p) => setItem(i, { product_id: p.id })} />
                 </div>
-                <input
-                  type="number"
+                <DecimalInput
                   min="0"
-                  step="0.01"
                   value={it.quantity}
-                  onChange={(e) => setItem(i, { quantity: e.target.value })}
+                  onChange={(v) => setItem(i, { quantity: v })}
                   placeholder="Qty"
                   data-testid={`interco-create-qty-${i}`}
                   className="col-span-2 px-3 py-2 text-fs-13 border border-kn-divider rounded-lg focus:outline-none focus:border-kn-action"
                 />
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
+                <MoneyInput
                   value={canOverride ? it.unit_price : ""}
-                  onChange={(e) => setItem(i, { unit_price: e.target.value })}
+                  onChange={(v) => setItem(i, { unit_price: v })}
                   placeholder={canOverride ? "Kosong = dari kontrak" : "Dari kontrak"}
                   disabled={!canOverride}
                   title={canOverride ? undefined : "Harga mengikuti kontrak internal"}
-                  data-testid={`interco-create-price-${i}`}
+                  testId={`interco-create-price-${i}`} showPreview={false}
                   className="col-span-3 px-3 py-2 text-fs-13 border border-kn-divider rounded-lg focus:outline-none focus:border-kn-action"
                 />
                 <button

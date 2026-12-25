@@ -40,6 +40,7 @@ import TaxStatusDialog from "./TaxStatusDialog";
 import ProfileSettingDialog from "./ProfileSettingDialog";
 import EntityCompletionSteps from "./EntityCompletionSteps";
 import { Bagian } from "../../../components/Kotak";
+import DecimalInput from "../../../components/DecimalInput";
 
 const EDITABLE = [
   ["legal_name", "Nama legal"],
@@ -356,11 +357,11 @@ export default function EntityDetailDrawer({ entityId, canManage, onClose, onCha
                   </div>
                   <div className="grid gap-1">
                     <label className="form-label">Persen kepemilikan (%)</label>
-                    <input className="field" type="number" min="0.01" max="100" step="0.01"
+                    <DecimalInput className="field" min="0.01" max="100"
                            data-testid="entity-detail-ownership_pct-input"
                            disabled={!canWrite || Boolean(form.is_group)}
                            value={form.ownership_pct ?? ""}
-                           onChange={(e) => setForm((f) => ({ ...f, ownership_pct: e.target.value }))} />
+                           onChange={(v) => setForm((f) => ({ ...f, ownership_pct: v }))} />
                     <p className="text-fs-13 text-kn-text-2">
                       Dipakai Konsolidasi Grup: bagian non-pengendali = laba dan ekuitas PT ini × (100 % − persen ini).
                     </p>

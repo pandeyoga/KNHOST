@@ -10,6 +10,7 @@ import { belumPasti } from "../../utils/intentKeys";
 import { parseDecimal } from "../../utils/decimalInput";
 import KNSelect from "../../components/KNSelect";
 import BinSelect from "../../components/BinSelect";
+import DecimalInput from "../../components/DecimalInput";
 import ReceiveUomPanel from "../wms/inbound/ReceiveUomPanel";
 import GRCatchWeightModal from "../wms/inbound/GRCatchWeightModal";
 import InspectionRequestToggle from "../wms/inbound/InspectionRequestToggle";
@@ -248,7 +249,7 @@ export function SampleCutActions({ task, onCut, onDone }) {
     <div className="mt-2 space-y-2" data-testid={`mw-sample-actions-${task.id}`}>
       <div className="kn-hp-info">Untuk {task.customer_name} · diminta {task.quantity} {task.unit} · saran FIFO: <b>{task.suggested_roll_no || "tidak ada"}</b></div>
       <label className="block kn-hp-support">Panjang aktual dipotong ({task.unit})
-        <input type="number" step="0.1" className="kn-input-touch" value={length} onChange={(e) => setLength(e.target.value)} data-testid={`mw-sample-length-${task.id}`} /></label>
+        <DecimalInput className="kn-input-touch" value={length} onChange={(v) => setLength(v)} data-testid={`mw-sample-length-${task.id}`} /></label>
       {task.suggested_roll_id && <button className="primary-button btn-touch btn-primary-cta w-full" disabled={busy || antre} onClick={() => cut(true)} data-testid={`mw-sample-cut-suggested-${task.id}`}>Potong roll saran ({task.suggested_roll_no})</button>}
       <div className="rounded-lg border p-2 space-y-2">
         <div className="kn-hp-support">Roll lain (pindai EPC / QR atau ketik nomor roll) — wajib alasan bila bukan saran:</div>

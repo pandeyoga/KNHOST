@@ -8,6 +8,7 @@ import axios, { API } from "../../services/apiClient";
 import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
 import MoneyInput from "../../components/MoneyInput";
+import DecimalInput from "../../components/DecimalInput";
 import { formatCurrency } from "../../utils/formatters";
 import Rincian from "../settings/Rincian";
 
@@ -28,8 +29,8 @@ export default function CutlossSimulator() {
   const num = (obj, set, k, label, tid, uang = false) => (
     <label className="grid content-start gap-1"><span className="form-label">{label}</span>
       {uang ? <MoneyInput testId={tid} value={obj[k]} showPreview={false} onChange={(v) => set({ ...obj, [k]: Number(v) || 0 })} />
-        : <input data-testid={tid} type="number" inputMode="decimal" value={obj[k]} className="field"
-          onChange={(e) => set({ ...obj, [k]: Number(e.target.value) })} />}
+        : <DecimalInput data-testid={tid} value={obj[k]} className="field"
+          onChange={(v) => set({ ...obj, [k]: Number(v) })} />}
     </label>
   );
   return (

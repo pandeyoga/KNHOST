@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Undo2, AlertTriangle, PackageCheck } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import FormModal from "../../../components/FormModal";
+import DecimalInput from "../../../components/DecimalInput";
 import { formatCurrency, formatQty, isMasked, mulMoney, sumMoney } from "../../../utils/formatters";
 import { apiErrorText } from "../../../utils/apiError";
 import { moneyPost } from "../../../utils/moneyRequest";
@@ -162,9 +163,9 @@ export default function IntercoReturnModal({ doc, onClose, onCreated }) {
                       <div className="flex items-end gap-3 text-fs-12 tabular-nums">
                         <span className="text-kn-text-2">dikirim {formatQty(l.qty_total)} · sudah diretur {formatQty(l.qty_returned)} {l.unit}</span>
                         <label className="text-fs-12 font-semibold text-kn-text-2">Retur sekarang
-                          <input type="number" min="0" step="0.01" max={l.qty_returnable} value={v}
+                          <DecimalInput min="0" max={l.qty_returnable} value={v}
                             disabled={mine.length > 0} title={mine.length ? "Qty = total roll yang dipilih" : ""}
-                            onChange={(e) => setQty((s) => ({ ...s, [l.product_id]: e.target.value }))}
+                            onChange={(v) => setQty((s) => ({ ...s, [l.product_id]: v }))}
                             data-testid={`interco-return-qty-${l.product_id}`}
                             className={`form-input mt-1 block w-28 text-right tabular-nums ${bad ? "!border-kn-danger" : ""}`}
                             placeholder={`maks ${formatQty(l.qty_returnable)}`} />

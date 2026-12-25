@@ -21,6 +21,7 @@ import OkNotice from "../../components/OkNotice";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import SearchInput from "../../components/SearchInput";
 import StatusBadge from "../../components/StatusBadge";
+import DecimalInput from "../../components/DecimalInput";
 import useListSearch from "../../hooks/useListSearch";
 import { can } from "../../config/roles";
 import { apiErrorText } from "../../utils/apiError";
@@ -269,8 +270,8 @@ export default function ReturnPoliciesView({ currentUser, selectedEntity, entiti
                 <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="policy-window-hint">Batas umum saat ini {defaultWindow} hari sejak surat jalan.</p>
               </Field>
               <Field label="Biaya restok (%)">
-                <input data-testid="policy-restocking-input" type="number" min="0" max="100" step="0.1" className="field tabular-nums"
-                  value={form.restocking_fee_pct} onChange={(e) => setForm({ ...form, restocking_fee_pct: e.target.value })} placeholder="0" />
+                <DecimalInput data-testid="policy-restocking-input" min="0" max="100" className="field tabular-nums"
+                  value={form.restocking_fee_pct} onChange={(v) => setForm({ ...form, restocking_fee_pct: v })} placeholder="0" />
               </Field>
             </div>
 

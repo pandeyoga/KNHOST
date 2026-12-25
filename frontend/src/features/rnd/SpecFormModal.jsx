@@ -22,6 +22,7 @@ import FormModal from "../../components/FormModal";
 import { colorText } from "../../components/OrderBrief";   // G1-A
 import KNSelect from "../../components/KNSelect";
 import BaseFabricPicker from "../../components/BaseFabricPicker";
+import DecimalInput from "../../components/DecimalInput";
 import { createSpec, designFileUrl, listColors, listDesigns, patchSpec } from "./rndApi";
 import { errMsg, variantText } from "./rndMeta";
 import { Field } from "./RndField";
@@ -287,20 +288,20 @@ export default function SpecFormModal({ selectedEntity, types = [], onClose, onS
         ) : (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
             <Field label="Gramasi, gsm">
-              <input className="field" type="number" min="0" step="any" inputMode="decimal" data-testid="spec-gramasi-input" value={f.gramasi}
-                onChange={(e) => set("gramasi", e.target.value)} placeholder="135" />
+              <DecimalInput className="field" min="0" data-testid="spec-gramasi-input" value={f.gramasi}
+                onChange={(v) => set("gramasi", v)} placeholder="135" />
             </Field>
             <Field label="Lebar, cm">
-              <input className="field" type="number" min="0" step="any" inputMode="decimal" data-testid="spec-lebar-input" value={f.lebar}
-                onChange={(e) => set("lebar", e.target.value)} placeholder="115" />
+              <DecimalInput className="field" min="0" data-testid="spec-lebar-input" value={f.lebar}
+                onChange={(v) => set("lebar", v)} placeholder="115" />
             </Field>
             <Field label="EPI, benang lusi per inci">
-              <input className="field" type="number" min="0" step="any" inputMode="decimal" data-testid="spec-epi-input" value={f.epi}
-                onChange={(e) => set("epi", e.target.value)} placeholder="60" />
+              <DecimalInput className="field" min="0" data-testid="spec-epi-input" value={f.epi}
+                onChange={(v) => set("epi", v)} placeholder="60" />
             </Field>
             <Field label="PPI, benang pakan per inci">
-              <input className="field" type="number" min="0" step="any" inputMode="decimal" data-testid="spec-ppi-input" value={f.ppi}
-                onChange={(e) => set("ppi", e.target.value)} placeholder="58" />
+              <DecimalInput className="field" min="0" data-testid="spec-ppi-input" value={f.ppi}
+                onChange={(v) => set("ppi", v)} placeholder="58" />
             </Field>
           </div>
         )}

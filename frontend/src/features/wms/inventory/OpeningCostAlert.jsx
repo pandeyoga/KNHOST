@@ -7,6 +7,7 @@ import Button from "../../../components/Button";
 import DetailPopup from "../../../components/DetailPopup";
 import ErrorNotice from "../../../components/ErrorNotice";
 import ResponsiveTable from "../../../components/ResponsiveTable";
+import MoneyInput from "../../../components/MoneyInput";
 import { apiErrorText } from "../../../utils/apiError";
 import { notifySuccess } from "../../../utils/feedback";
 import { formatQty } from "./inventoryConstants";
@@ -44,8 +45,8 @@ export default function OpeningCostAlert({ refreshKey }) {
           ]}
           actions={(r) => (
             <span className="inline-flex items-center gap-2">
-              <input type="number" className="field !w-32 text-right" aria-label={`Harga pokok per ${r.unit || "satuan"}`} placeholder={`Rp per ${r.unit || "satuan"}`} value={vals[r.id] ?? ""}
-                onChange={(e) => setVals({ ...vals, [r.id]: e.target.value })} data-testid={`opening-cost-input-${r.id}`} />
+              <MoneyInput className="field !w-32 text-right" aria-label={`Harga pokok per ${r.unit || "satuan"}`} placeholder={`Rp per ${r.unit || "satuan"}`} value={vals[r.id] ?? ""}
+                onChange={(v) => setVals({ ...vals, [r.id]: v })} testId={`opening-cost-input-${r.id}`} showPreview={false} />
               <Button kecil disabled={!(parseFloat(vals[r.id]) > 0)} onClick={() => save(r)} testId={`opening-cost-save-${r.id}`}>Simpan</Button>
             </span>
           )} />

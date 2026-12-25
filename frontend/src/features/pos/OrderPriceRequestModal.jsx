@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { BadgePercent } from "lucide-react";
 import Button from "../../components/Button";
 import FormModal from "../../components/FormModal";
+import MoneyInput from "../../components/MoneyInput";
 import { formatCurrency } from "../../utils/formatters";
 
 /**
@@ -30,8 +31,8 @@ export default function OrderPriceRequestModal({ open, item, normalPrice, value,
       )}>
       <div className="grid gap-3 text-fs-13">
         <label className="block"><span className="field-label">Harga diminta (per {unit})</span>
-          <input data-testid="order-price-request-price" type="number" min="0" inputMode="decimal" className="field"
-            value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Contoh: 105000" />
+          <MoneyInput testId="order-price-request-price" showPreview={false} className="field"
+            value={price} onChange={(v) => setPrice(v)} placeholder="Contoh: 105000" />
         </label>
         {pct != null && (
           <p data-testid="order-price-request-pct" className={pct < 0 ? "text-kn-warning-text" : "text-kn-text-2"}>

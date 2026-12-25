@@ -14,6 +14,7 @@ import ConfirmModal from "../../components/ConfirmModal";
 import FormModal from "../../components/FormModal";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import { ListToolbar } from "../../components/ListPageParts";
+import DecimalInput from "../../components/DecimalInput";
 import { formatDecimal, formatPeriod } from "../../utils/formatters";
 import { DaftarFakta } from "./hrShared";
 import { activeEmployees } from "./leaveUtils";
@@ -182,17 +183,17 @@ export default function KpiView({ currentUser, selectedEntity }) {
                 <label className="grid gap-1"><span className="field-label">Periode *</span>
                   <KNSelect data-testid="kpi-form-period" value={form.period} onValueChange={(v) => setForm({ ...form, period: v })} options={periodOpts} className="field" /></label>
                 <label className="grid gap-1"><span className="field-label">Bobot</span>
-                  <input data-testid="kpi-form-weight" type="number" step="0.5" min="0" className="form-input" value={form.weight} onChange={(e) => setForm({ ...form, weight: e.target.value })} /></label>
+                  <DecimalInput data-testid="kpi-form-weight" min="0" className="form-input" value={form.weight} onChange={(v) => setForm({ ...form, weight: v })} /></label>
               </div>
               <label className="grid gap-1"><span className="field-label">Ukuran *</span>
                 <input data-testid="kpi-form-metric" className="form-input" value={form.metric} onChange={(e) => setForm({ ...form, metric: e.target.value })} placeholder="mis. Jumlah Desain Baru" /></label>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 <label className="grid gap-1"><span className="field-label">Target</span>
-                  <input data-testid="kpi-form-target" type="number" step="any" className="form-input" value={form.target} onChange={(e) => setForm({ ...form, target: e.target.value })} /></label>
+                  <DecimalInput data-testid="kpi-form-target" className="form-input" value={form.target} onChange={(v) => setForm({ ...form, target: v })} /></label>
                 <label className="grid gap-1"><span className="field-label">Aktual</span>
-                  <input data-testid="kpi-form-actual" type="number" step="any" className="form-input" value={form.actual} onChange={(e) => setForm({ ...form, actual: e.target.value })} /></label>
+                  <DecimalInput data-testid="kpi-form-actual" className="form-input" value={form.actual} onChange={(v) => setForm({ ...form, actual: v })} /></label>
                 <label className="grid gap-1"><span className="field-label">Skor (opsional)</span>
-                  <input data-testid="kpi-form-score" type="number" step="any" className="form-input" value={form.score} onChange={(e) => setForm({ ...form, score: e.target.value })} placeholder="auto" /></label>
+                  <DecimalInput data-testid="kpi-form-score" className="form-input" value={form.score} onChange={(v) => setForm({ ...form, score: v })} placeholder="auto" /></label>
               </div>
               <label className="grid gap-1"><span className="field-label">Arah ukuran</span>
                 <KNSelect data-testid="kpi-form-direction" value={form.direction} onValueChange={(v) => setForm({ ...form, direction: v })} className="field"

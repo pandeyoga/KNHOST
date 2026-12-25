@@ -35,6 +35,7 @@ import { NON_PPN_MIN_LETTERS, countLetters } from "./CheckoutNonPpn";
 import { apiErrorText } from "../../utils/apiError";
 import { alamatSiapKirim, alamatUtama } from "../../utils/alamatPelanggan";   // G2-A — alamat diminta di langkah kirim
 import { INTERNAL_REQUEST_REASON } from "../../components/FulfillmentInfo";
+import DecimalInput from "../../components/DecimalInput";
 import { bagiBaris, kalimatPasokan } from "../../utils/pasokan";
 import { barangKeranjang, isianServer, kurangKiriman, KURIR_KOSONG, mulaiPecah, ONGKIR_KOSONG } from "../../utils/rencanaKirim";   // G4-A
 import { useEkspedisi } from "./kiriman/KurirOngkir";
@@ -504,7 +505,7 @@ export default function CheckoutDrawer({
                   {allowOrderDiscount && (
                     <label className="block">
                       <span className="field-label">Diskon pesanan (%)</span>
-                      <input data-testid="order-discount-input" className="field" type="number" min="0" max="100" value={orderDiscount} onChange={(e) => setOrderDiscount(Math.max(0, Math.min(100, Number(e.target.value) || 0)))} />
+                      <DecimalInput data-testid="order-discount-input" className="field" min="0" max="100" value={orderDiscount} onChange={(v) => setOrderDiscount(Math.max(0, Math.min(100, Number(v) || 0)))} />
                     </label>
                   )}
                   <p data-testid="sales-discount-note" className="text-fs-12 text-kn-text-2">

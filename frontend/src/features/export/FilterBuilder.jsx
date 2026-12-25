@@ -5,6 +5,7 @@ import Button, { IconButton } from "../../components/Button";
 import FilterSelect from "../../components/FilterSelect";
 import KNDatePicker from "../../components/KNDatePicker";
 import KNSelect from "../../components/KNSelect";
+import DecimalInput from "../../components/DecimalInput";
 
 const TYPE_CMPS = {
   string: ["eq", "ne", "contains", "not_contains", "starts", "in", "empty", "not_empty"],
@@ -27,7 +28,10 @@ function Nilai({ col, node, onChange, path }) {
       options={[{ value: "true", label: "Ya" }, { value: "false", label: "Tidak" }]} onValueChange={isi} />;
   }
   if (["date", "datetime"].includes(col?.type)) return <KNDatePicker data-testid={testId} value={node.value || ""} onChange={(v) => isi(v || "")} />;
-  return <input data-testid={testId} aria-label="Nilai" className="field sm:!w-48" value={node.value ?? ""} type={["number", "money"].includes(col?.type) ? "number" : "text"}
+  if (["number", "money"].includes(col?.type)) {
+    return <DecimalInput data-testid={testId} aria-label="Nilai" className="field sm:!w-48" value={node.value ?? ""} placeholder="Nilai" onChange={isi} />;
+  }
+  return <input data-testid={testId} aria-label="Nilai" className="field sm:!w-48" value={node.value ?? ""} type="text"
     placeholder={node.cmp === "in" ? "Pisahkan dengan koma" : "Nilai"} onChange={(e) => isi(e.target.value)} />;
 }
 

@@ -13,6 +13,7 @@ import KNSelect from "../../components/KNSelect";
 import KNMonthPicker from "@/components/KNMonthPicker";
 import MoneyInput from "../../components/MoneyInput";
 import FormModal from "../../components/FormModal";
+import DecimalInput from "../../components/DecimalInput";
 import useIntentKey from "../../hooks/useIntentKey";
 import { moneyPost } from "../../utils/moneyRequest";
 import { apiErrorText } from "../../utils/apiError";
@@ -54,16 +55,16 @@ export function MethodFields({ form, set, cat, methods }) {
       {form.method === "declining_balance" && (
         <label className="grid gap-1">
           <span className="field-label">Tarif Saldo Menurun (% per tahun) *</span>
-          <input data-testid="asset-rate-input" className="field tabular-nums" type="number" min={1} max={100}
-            value={form.declining_rate_pct} onChange={(e) => set("declining_rate_pct", e.target.value)} />
+          <DecimalInput data-testid="asset-rate-input" className="field tabular-nums" min={1} max={100}
+            value={form.declining_rate_pct} onChange={(v) => set("declining_rate_pct", v)} />
         </label>
       )}
       {form.method === "units_of_production" && (
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="grid gap-1">
             <span className="field-label">Kapasitas Total *</span>
-            <input data-testid="asset-units-input" className="field tabular-nums" type="number" min={1}
-              value={form.units_total} placeholder="mis. 90000" onChange={(e) => set("units_total", e.target.value)} />
+            <DecimalInput data-testid="asset-units-input" className="field tabular-nums" min={1}
+              value={form.units_total} placeholder="mis. 90000" onChange={(v) => set("units_total", v)} />
           </label>
           <label className="grid gap-1">
             <span className="field-label">Satuan</span>
@@ -187,15 +188,15 @@ export function EstimateDialog({ asset, methods, busy, error = "", onCancel, onS
         {method === "declining_balance" && (
           <label className="grid gap-1">
             <span className="field-label">Tarif Saldo Menurun (% per tahun) *</span>
-            <input data-testid="asset-estimate-rate" className="field tabular-nums" type="number" min={1} max={100}
-              value={rate} onChange={(e) => setRate(e.target.value)} />
+            <DecimalInput data-testid="asset-estimate-rate" className="field tabular-nums" min={1} max={100}
+              value={rate} onChange={(v) => setRate(v)} />
           </label>
         )}
         {method === "units_of_production" && (
           <label className="grid gap-1">
             <span className="field-label">Kapasitas Total ({asset?.unit_label || "unit"}) *</span>
-            <input data-testid="asset-estimate-units" className="field tabular-nums" type="number" min={1}
-              value={units} onChange={(e) => setUnits(e.target.value)} />
+            <DecimalInput data-testid="asset-estimate-units" className="field tabular-nums" min={1}
+              value={units} onChange={(v) => setUnits(v)} />
           </label>
         )}
         <label className="grid gap-1">
@@ -227,8 +228,8 @@ export function UsageDialog({ asset, busy, error = "", onCancel, onSubmit }) {
         </label>
         <label className="grid gap-1">
           <span className="field-label">Pemakaian ({asset?.unit_label || "unit"}) *</span>
-          <input data-testid="asset-usage-qty" className="field tabular-nums" type="number" min={0} value={qty}
-            onChange={(e) => setQty(e.target.value)} />
+          <DecimalInput data-testid="asset-usage-qty" className="field tabular-nums" min={0} value={qty}
+            onChange={(v) => setQty(v)} />
         </label>
         <label className="grid gap-1">
           <span className="field-label">Catatan</span>

@@ -7,6 +7,7 @@ import axios, { API } from "../../../services/apiClient";
 import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
 import KNSelect from "../../../components/KNSelect";
+import MoneyInput from "../../../components/MoneyInput";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { moneyPut } from "../../../utils/moneyRequest";
 import { apiErrorText } from "../../../utils/apiError";
@@ -56,8 +57,8 @@ export default function ReturnManifestCost({ manifest, onSaved }) {
     <div className="border-t border-kn-divider pt-3" data-testid="krt-cost-box">
       <p className="mb-2 text-fs-13 font-semibold">Biaya kiriman{cost.amount ? `, tercatat ${formatCurrency(cost.amount)}` : ""}</p>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <label className={f}>Biaya (Rp)<input data-testid="krt-cost-amount" type="number" min="0" className="field mt-1 text-right tabular-nums" value={amount} onChange={(e) => setAmount(e.target.value)} /></label>
-        <label className={f}>PPN (Rp)<input data-testid="krt-cost-vat" type="number" min="0" className="field mt-1 text-right tabular-nums" value={vat} onChange={(e) => setVat(e.target.value)} /></label>
+        <label className={f}>Biaya (Rp)<MoneyInput testId="krt-cost-amount" showPreview={false} className="field mt-1 text-right tabular-nums" value={amount} onChange={(v) => setAmount(v)} /></label>
+        <label className={f}>PPN (Rp)<MoneyInput testId="krt-cost-vat" showPreview={false} className="field mt-1 text-right tabular-nums" value={vat} onChange={(v) => setVat(v)} /></label>
         <label className={f}>Akun pembayaran
           <KNSelect searchable data-testid="krt-cost-pay" className="field mt-1 text-fs-12" value={pay} onValueChange={(v) => setPay(v || "")}
             options={[{ value: "", label: "Bawaan (Pemetaan Akun)" }, ...accounts.map((a) => ({ value: a.code, label: `${a.code} · ${a.name}` }))]} /></label>
