@@ -190,8 +190,35 @@ async def nilai_tanda(fkt: Dict[str, Any], order: Dict[str, Any]) -> Optional[Di
     return {"ppn_seharusnya": harus, "selisih_ppn": beda, "nota": nota[-5:]}
 
 
+async def _samakan(f: Dict[str, Any], baru: Optional[Dict[str, Any]]) -> None:
+    """Tanda faktur `f` dijadikan `baru` (None = dilepas); dikabarkan sekali saat pertama bertanda."""
+    lama = f.get("perlu_diganti")
+    if {k: v for k, v in (lama or {}).items() if k != "sejak"} == (baru or {}):
+        return
+    await db.tax_invoices.update_one({"id": f["id"]}, {"$set": {"perlu_diganti": {**baru, "sejak": (lama or {}).get("sejak") or now_iso()}}}
+                                     if baru else {"$unset": {"perlu_diganti": ""}})
+    if baru and not lama:
+        await _kabari(f, baru)
+
+
+async def _samakan_nota(order_id: str) -> None:
+    """P2-C — dokumen pajak dari sebuah nota (retur, ongkir) mengikuti notanya: nota yang batal membuang drafnya, dan yang sudah terbit
+    bertanda "Perlu dibatalkan" (`perlu_diganti.batal`) sampai Finance membatalkannya."""
+    async for f in db.tax_invoices.find({"order_id": order_id, "credit_note_id": {"$nin": ["", None]}, "$or": [
+            {"status": {"$in": list(tis.STATUS_HIDUP)}}, {"perlu_diganti": {"$exists": True}}]}, {"_id": 0}):
+        batal = await tis.sumber_batal(f)
+        if batal and f.get("status") == "draf":
+            await tis.buang(f["id"], f"{batal} dibatalkan", "system")
+            continue
+        terbit = f.get("status") in tis.STATUS_TERBIT and not f.get("replaced_by_id")
+        await _samakan(f, {"ppn_seharusnya": 0.0, "selisih_ppn": -round(float(f.get("ppn_amount") or 0), 2), "nota": [], "batal": batal}
+                       if batal and terbit else None)
+
+
 async def segarkan(order_id: str) -> None:
-    """Draf per surat jalan dihitung ulang dan tanda "Perlu diganti" disamakan dengan keadaan sekarang. Diulang tidak mengubah apa pun."""
+    """Draf per surat jalan dihitung ulang, dokumen pajak nota yang batal dibuang, dan tanda "Perlu diganti" disamakan dengan keadaan
+    sekarang. Diulang tidak mengubah apa pun."""
+    await _samakan_nota(order_id)
     order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0})
     dok = await db.tax_invoices.find({"order_id": order_id, "doc_kind": {"$ne": "retur"}, **tis.BUKAN_ONGKIR}, {"_id": 0}).to_list(200)
     if not order or not dok:
@@ -200,24 +227,22 @@ async def segarkan(order_id: str) -> None:
         if f.get("status") == "draf" and f.get("trigger") == "surat_jalan":
             await tis._draf_surat_jalan(order_id, f["shipment_no"])
             continue
-        lama, baru = f.get("perlu_diganti"), await nilai_tanda(f, order)
-        if {k: v for k, v in (lama or {}).items() if k != "sejak"} == (baru or {}):
-            continue
-        await db.tax_invoices.update_one({"id": f["id"]}, {"$set": {"perlu_diganti": {**baru, "sejak": (lama or {}).get("sejak") or now_iso()}}}
-                                         if baru else {"$unset": {"perlu_diganti": ""}})
-        if baru and not lama:
-            await _kabari(f, baru)
+        await _samakan(f, await nilai_tanda(f, order))
 
 
 async def _kabari(fkt: Dict[str, Any], tanda: Dict[str, Any]) -> None:
     from services import notification_service as ns
     arah = "kurang" if tanda["selisih_ppn"] > 0 else "lebih"
+    izin, kata, isi = "replace", "diganti", (f"Nilai {fkt.get('order_number') or 'pesanannya'} dikoreksi sesudah fakturnya terbit. PPN di "
+                                             f"faktur {arah} {rupiah(abs(tanda['selisih_ppn']))}.")
+    if tanda.get("batal"):
+        izin, kata, isi = "cancel", "dibatalkan", (f"{tanda['batal']} sudah dibatalkan sesudah dokumen pajaknya terbit. Batalkan dokumen ini "
+                                                   "di sini dan di Coretax.")
     try:
         await ns.create_addressed(
-            permission=("tax_invoice", "replace"), entity_id=fkt.get("entity_id") or None, notif_type="faktur_perlu_diganti",
-            ref=f"faktur_perlu_diganti:{fkt['id']}", title=f"Faktur Pajak {fkt.get('number')} perlu diganti",
-            body=(f"Nilai {fkt.get('order_number') or 'pesanannya'} dikoreksi sesudah fakturnya terbit. PPN di faktur {arah} "
-                  f"{rupiah(abs(tanda['selisih_ppn']))}."), severity="warning", link="tax-invoices")
+            permission=("tax_invoice", izin), entity_id=fkt.get("entity_id") or None, notif_type="faktur_perlu_diganti",
+            ref=f"faktur_perlu_diganti:{fkt['id']}", title=f"Faktur Pajak {fkt.get('number')} perlu {kata}", body=isi, severity="warning",
+            link="tax-invoices")
     except Exception as exc:  # noqa: BLE001 — tandanya sudah tersimpan dan tampil di daftar
         logger.warning("[faktur_koreksi] kabar faktur %s gagal: %s", fkt.get("number"), exc)
 
@@ -253,13 +278,22 @@ async def pesanan_berfaktur(entity_id: str = "") -> List[str]:
             await saring()
     if tumpuk:
         await saring()
-    return sorted(out)
+    return sorted(out | set(await _nota_batal(entity_id)))
+
+
+async def _nota_batal(entity_id: str = "") -> List[str]:
+    """P2-C — pesanan yang nota batalnya masih punya dokumen pajak yang belum disamakan (`_samakan_nota`)."""
+    batal = await db.credit_notes.distinct("id", {"status": "void", **({"entity_id": entity_id} if entity_id else {})})
+    return await db.tax_invoices.distinct("order_id", {
+        "credit_note_id": {"$in": batal}, "$or": [{"status": "draf"}, {
+            "status": {"$in": list(tis.STATUS_TERBIT)}, "replaced_by_id": None, "perlu_diganti.batal": {"$exists": False}}]}) if batal else []
 
 
 async def periksa() -> Dict[str, Any]:
     """INV-TAX-OUT-02 (`verify_data_integrity`): PPN faktur setiap pesanan = PPN bukunya, atau selisihnya ditandai "Perlu diganti".
     → {diperiksa, salah[], ditandai[]}."""
-    out: Dict[str, Any] = {"diperiksa": 0, "salah": [], "ditandai": []}
+    out: Dict[str, Any] = {"diperiksa": 0, "salah": [f"Pesanan {o}: nota yang batal masih punya dokumen pajak" for o in await _nota_batal()],
+                           "ditandai": []}
     async for f in db.tax_invoices.find({"status": {"$in": list(tis.STATUS_TERBIT)}, "replaced_by_id": None, "doc_kind": {"$ne": "retur"},
                                          "order_id": {"$nin": [None, ""]}, **tis.BUKAN_ONGKIR}, {"_id": 0}):
         order = await db.sales_orders.find_one({"id": f["order_id"]}, {"_id": 0})

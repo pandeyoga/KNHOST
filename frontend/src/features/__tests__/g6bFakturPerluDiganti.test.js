@@ -110,3 +110,15 @@ test("terbit per pesanan: angka dari server, sudah termasuk koreksi harga", asyn
   expect(teks("fkt-issue-confirm")).toMatch(/Rp 242\.000/);
   expect(teks("fkt-issue-koreksi")).toMatch(/koreksi harga DN-7/);
 });
+
+test("P2-C: dokumen retur yang notanya batal bertanda Perlu dibatalkan, tombol barisnya Batalkan faktur", async () => {
+  lebar(false);
+  const f = { ...DASAR, id: "r1", number: "RTR-1", status: "normal", doc_kind: "retur", nsfp: "",
+    perlu_diganti: { ppn_seharusnya: 0, selisih_ppn: -22_000, nota: [], batal: "Nota kredit CN-3" } };
+  mockGet.mockImplementation((url) => Promise.resolve({ data: url.endsWith("/tax-invoices") ? { items: [f], total: 1, page: 1, page_size: 20, counts: {} } : {} }));
+  await mount(<TaxInvoices currentUser={{ role: "finance", permissions: PERMS }} />);
+  expect(teks("fkt-row-r1")).toMatch(/Perlu dibatalkan/);
+  expect(q("fkt-cancel-r1")).not.toBeNull();
+  await click(q("fkt-row-r1"));
+  expect(teks("fkt-detail-ganti")).toMatch(/Nota kredit CN-3 sudah dibatalkan.*Coretax/);
+});

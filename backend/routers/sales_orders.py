@@ -20,7 +20,7 @@ from services.roll_service import (
 from services.config_service import (
     compute_order_pricing, evaluate_approval, get_allocation_policy, get_effective_settings,
 )
-from services import baca_sekali, baris_pesanan, so_approvals
+from services import baca_sekali, baris_pesanan, so_approvals, so_special_price_service as _sps
 from services import alokasi_pesanan as ap, lot_checkout   # G1-D — satu pintu pencadangan roll + aturan lot toko
 from routers.price_approvals import get_effective_special_price
 from services.uom_service import to_base, load_fixed_factors
@@ -568,7 +568,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
                            amount=float(pricing["grand_total"]), isi={
                                **(_warisan.get("niat") or {}),
                                "izin": (credit_gate.get("override") or {}).get("id") or "",
-                               "harga_khusus": [it.model_dump() for it in payload.items if it.requested_price and not it.is_sample]})
+                               "harga_khusus": _sps.diminta(payload.items)})
     if (credit_gate.get("override") or {}).get("id") and not credit_gate.get("override_used_before"):
         if not await _cg.use_override(credit_gate["override"]["id"], order_id, pricing["grand_total"], number):
             rej = await _cg.record_rejection(result={**credit_gate, "result": _cg.TAHAN}, customer=customer,
@@ -894,9 +894,8 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     # CR-T3 — izin kredit sudah dipakai SEBELUM reservasi (`credit_gate.use_override`, bersyarat); jalur "consumed" lama
     # (sekali pakai tanpa syarat sisa) dihapus.
     # Trial 22 Okt (E10) — harga khusus dari checkout = lingkup PESANAN INI: terikat SO sejak lahir.
-    sp_lines = [it for it in payload.items if it.requested_price and not it.is_sample]
+    sp_lines = _sps.diminta(payload.items)
     if sp_lines:
-        from services import so_special_price_service as _sps
         order = await _sps.attach_checkout_requests(order_id, sp_lines, actor) or order
     await _niat.tutup(_n)
     await audit(actor["name"], "order_created", "sales_order", order["id"], {

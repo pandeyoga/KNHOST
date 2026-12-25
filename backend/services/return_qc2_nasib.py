@@ -35,13 +35,15 @@ from services import return_qc2_flow as qflow
 from services import roll_hold_service as _rh
 from services import roll_state as _rs
 from services.return_qc2_flow import galat
-from services.return_qc2_nasib_baca import COLL, FINDINGS, QC_KEYS, roll_no_of, stock_roll
+from services.return_qc2_nasib_baca import COLL, FINDINGS, QC_KEYS, nilai_tertunda, roll_no_of, stock_roll
 
 _log = logging.getLogger(__name__)
 
 SOURCE_ADJUST = "return_qc_qty_adjust"
 JENIS = "nasib barang retur"
 PESAN_BELUM_DIPROSES = "Nasib barang baru bisa diterapkan sesudah Finance memproses uang pelanggan untuk roll {roll}."
+PESAN_BELUM_BERNILAI = ("Nilai roll {roll} belum masuk persediaan, biasanya karena bulannya terkunci saat barang diterima. Tekan Lanjutkan "
+                        "di Posting Gagal, lalu terapkan nasibnya.")
 PESAN_BELUM_QC = "Roll {roll} belum diperiksa di SPK QC retur."
 PESAN_SUDAH = "Nasib roll {roll} sudah diterapkan ({nasib})."
 PESAN_BUKAN_KLAIM = "Roll {roll} bukan roll klaim retur {nomor}."
@@ -374,6 +376,8 @@ async def apply_fate(return_id: str, roll_id: str, actor: Dict[str, Any], *, ove
         pesan = "" if fate else await stok_gagal(ret, roll_id, no)
         if pesan:
             raise galat(409, "PENERIMAAN_STOK_GAGAL", pesan)
+        if await nilai_tertunda(ret, roll_id):   # P2-C
+            raise galat(409, "NILAI_BELUM_MASUK", PESAN_BELUM_BERNILAI.format(roll=no))
         raise galat(409, "UANG_PELANGGAN_BELUM_DIPROSES", PESAN_BELUM_DIPROSES.format(roll=no))
     if not fate and stock.get("status") == _rh.HOLD_STATUS and _rh.aktif(stock):
         alasan = "; ".join(str(v.get("reason") or "") for v in _rh.aktif(stock).values())

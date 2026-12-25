@@ -5,7 +5,6 @@ tidak pernah ada → dilepas lagi. Mati sesudah tersimpan = pesanannya sah; peng
 sampelnya disusulkan."""
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import Any, Dict, Optional
 
 from db import db
@@ -41,13 +40,14 @@ async def lanjutkan_pesanan(n: Dict[str, Any], actor: Dict[str, Any]) -> Optiona
             and not await db.interco_transactions.find_one({"source_order_id": oid}, {"_id": 1}):
         from services import sample_sale_service
         await sample_sale_service.request_internal_supply(so, pembuat)
-    diajukan = {p.get("product_id"): p async for p in db.price_approvals.find({"so_id": oid, "source": "checkout"}, {"_id": 0})}
+    from services import so_special_price_service as sps
+    diajukan = {(p.get("product_id"), p.get("so_item_index")): p
+                async for p in db.price_approvals.find({"so_id": oid, "source": "checkout"}, {"_id": 0})}
     terpasang = {p.get("ref_id") for p in so.get("pending_approvals") or []}
     for ln in isi.get("harga_khusus") or []:
-        pra = diajukan.get(ln["product_id"])
+        pra = diajukan.get((ln["product_id"], sps.tujuan(so, ln)))
         if not pra:
-            from services import so_special_price_service
-            await so_special_price_service.attach_checkout_requests(oid, [SimpleNamespace(**ln)], pembuat)
+            await sps.attach_checkout_requests(oid, [ln], pembuat)
         elif pra["id"] not in terpasang and pra.get("status") == "pending":
             from routers.so_approvals import attach_order_price
             await attach_order_price(oid, pra, pembuat)

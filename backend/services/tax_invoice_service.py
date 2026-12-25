@@ -1004,6 +1004,18 @@ async def faktur_nota_ongkir(nota_id: str) -> Optional[Dict[str, Any]]:
                                           {"_id": 0, "id": 1, "number": 1, "status": 1, "trigger": 1})
 
 
+async def sumber_batal(fkt: Dict[str, Any]) -> str:
+    """P2-C — sebutan dokumen asal faktur ini bila sudah batal ("Nota kredit CN-00012", "Surat jalan SJ-00004"); "" = masih berlaku. Satu
+    pemeriksa untuk penerbitan draf dan tanda di `faktur_koreksi.segarkan`."""
+    if fkt.get("credit_note_id"):
+        n = await db.credit_notes.find_one({"id": fkt["credit_note_id"], "status": "void"}, {"_id": 0, "number": 1, "kind": 1})
+        return f"Nota {'debit' if n.get('kind') == 'debit_note' else 'kredit'} {n.get('number') or ''}".strip() if n else ""
+    if fkt.get("trigger") == "surat_jalan":
+        keadaan = await db.shipments.distinct("status", {"order_id": fkt.get("order_id"), "shipment_no": fkt.get("shipment_no")})
+        return f"Surat jalan {fkt.get('shipment_no')}" if keadaan and set(keadaan) <= set(_SJ_MATI) else ""
+    return ""
+
+
 async def issue_draft(fkt_id: str, actor: Dict[str, Any], *, faktur_date: Optional[str] = None,
                       nsfp: Optional[str] = None, kode_transaksi: Optional[str] = None) -> Dict[str, Any]:
     """TX-T2 — `draf` → `normal`. PERIKSA: dokumen masih draf (409), data pajak pembeli SAAT INI lengkap (409 berdaftar),
@@ -1024,6 +1036,9 @@ async def _terbitkan_draf(fkt_id: str, actor: Dict[str, Any], faktur_date: Optio
         raise HTTPException(status_code=404, detail="Faktur Pajak tidak ditemukan")
     if fkt.get("status") != "draf":
         raise HTTPException(status_code=409, detail=PESAN_BUKAN_DRAF)
+    asal = await sumber_batal(fkt)
+    if asal:
+        raise HTTPException(status_code=409, detail=f"{asal} sudah dibatalkan, jadi dokumen pajaknya tidak bisa diterbitkan. Buang draf ini.")
     customer = safe_doc(await db.customers.find_one({"id": fkt.get("customer_id")}, {"_id": 0})) or {}
     ctax = tcs.customer_tax(customer, fkt.get("customer_name", "")) if customer else (fkt.get("customer_tax") or {})
     kurang = tcs.data_incomplete(ctax)
@@ -1064,6 +1079,15 @@ async def _terbitkan_draf(fkt_id: str, actor: Dict[str, Any], faktur_date: Optio
     return safe_doc(await db.tax_invoices.find_one({"id": fkt_id}, {"_id": 0}))
 
 
+async def buang(fkt_id: str, alasan: str, oleh: str) -> bool:
+    """Tulisan `draf` → `batal`. False = sudah bukan draf."""
+    now = now_iso()
+    return bool((await pintu_status.tulis(
+        "tax_invoices", {"id": fkt_id, "status": "draf"},
+        {"$set": {"status": "batal", "discard_reason": alasan, "cancel_reason": alasan, "discarded_at": now, "discarded_by": oleh,
+                  "updated_at": now}, "$unset": dict(KUNCI_FAKTUR)})).matched_count)
+
+
 async def discard_draft(fkt_id: str, reason: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     """TX-T2 — `draf` → `batal` dengan alasan wajib (`discard_reason`); kunci dicabut. Sumbernya tampil di pencocokan
     ("Surat jalan tanpa faktur" / "Retur tanpa dokumen pajak") dan tidak dibuat ulang otomatis."""
@@ -1075,12 +1099,7 @@ async def discard_draft(fkt_id: str, reason: str, actor: Dict[str, Any]) -> Dict
     alasan = (reason or "").strip()
     if not alasan:
         raise HTTPException(status_code=400, detail=PESAN_ALASAN_BUANG)
-    now = now_iso()
-    res = await pintu_status.tulis(
-        "tax_invoices", {"id": fkt_id, "status": "draf"},
-        {"$set": {"status": "batal", "discard_reason": alasan, "cancel_reason": alasan, "discarded_at": now,
-                  "discarded_by": (actor or {}).get("name", ""), "updated_at": now}, "$unset": dict(KUNCI_FAKTUR)})
-    if not res.matched_count:
+    if not await buang(fkt_id, alasan, (actor or {}).get("name", "")):
         raise HTTPException(status_code=409, detail=PESAN_BUKAN_DRAF)
     if fkt.get("doc_kind") == "retur":   # G6-B — potongan yang tidak didokumenkan: fakturnya yang harus diganti
         await _segarkan_tanda(fkt.get("order_id") or "")

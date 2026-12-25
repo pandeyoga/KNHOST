@@ -4521,7 +4521,7 @@ async def post_return_transit_loss(*, transit: Dict[str, Any]) -> Optional[Dict[
     Dr `persediaan.penghapusan` / Cr `retur.persediaan_perjalanan` sebesar `transit.amount` (baris `account_key`).
     Idempoten per id transit (`source_type="return_transit_loss"`); nominal 0 → tanpa jurnal. Dipanggil HANYA di dalam
     `post_durable` (`return_qc2_transit.post_loss`)."""
-    tid = transit.get("id") or ""
+    tid = transit.get("loss_source_id") or transit.get("id") or ""   # P2-C — hilang lagi sesudah dibatalkan: jurnalnya sendiri
     amount = round(float(transit.get("amount") or 0), 2)
     if not tid or amount <= EPS or await _already_posted("return_transit_loss", tid):
         return None

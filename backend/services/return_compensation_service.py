@@ -7,10 +7,10 @@ dikonversi otomatis lewat master UoM. Customer menerima potongan baik; kompensas
 """
 from typing import Any, Dict, List, Optional
 
-from core_utils import new_id, now_iso
+from core_utils import new_id, now_iso, rupiah
 from db import db
 from services import pintu_status
-from services.harga_berlaku import harga_banyak, harga_pesanan
+from services.harga_berlaku import harga_banyak, harga_item, harga_pesanan
 
 QC_UNIT = "yard"
 
@@ -23,8 +23,7 @@ async def sisipkan_perkiraan_nilai(daftar: List[Dict[str, Any]]) -> List[Dict[st
     harga = await harga_banyak([d.get("order_id") or "" for d in belum])
     for d in belum:
         per = harga.get(d.get("order_id") or "") or {}
-        nilai = sum(round(float(it.get("quantity_returned", 0) or 0) * per.get(it.get("product_id") or "", 0.0), 2)
-                    for it in d.get("items") or [])
+        nilai = sum(round(float(it.get("quantity_returned", 0) or 0) * harga_item(per, it), 2) for it in d.get("items") or [])
         if nilai > 0:
             d["estimated_value"] = round(nilai, 2)
     return daftar
@@ -84,7 +83,7 @@ async def preview(ret: Dict[str, Any]) -> Dict[str, Any]:
     harga = await harga_pesanan(await db.sales_orders.find_one({"id": ret["order_id"]}, {"_id": 0}) or {})
     rows: List[Dict[str, Any]] = []
     for c in ret.get("cutloss") or []:
-        price = harga.get(c["product_id"], 0.0)
+        price = harga_item(harga, {"product_id": c["product_id"], "roll_ids": [c.get("roll_id") or ""]})
         rows.append({**c, "kind": "cutloss", "qty": c["qty_base"], "unit_price": price,
                      "amount": round(c["qty_base"] * price, 2)})
     return {"cutloss": rows, "compensation": ret.get("compensation") or {},
@@ -99,6 +98,7 @@ async def decide(ret: Dict[str, Any], lines: List[Dict[str, Any]], note: str, ac
         raise ValueError("Catatan keputusan Finance wajib (min. 5 karakter)")
     pv = {(r["product_id"], r.get("roll_id", "")): r for r in (await preview(ret))["cutloss"]}
     out: List[Dict[str, Any]] = []
+    harga = None
     for ln in lines or []:
         kind, pid = ln.get("kind"), ln.get("product_id", "")
         it = _item(ret, pid)
@@ -113,6 +113,13 @@ async def decide(ret: Dict[str, Any], lines: List[Dict[str, Any]], note: str, ac
                 raise ValueError("Diskon: qty cacat dan nominal rupiah wajib > 0")
             if qty > float(it.get("quantity_returned", 0) or 0) + 1e-6:
                 raise ValueError("Qty diskon melebihi qty retur item")
+            if any(x["kind"] == kind and x["product_id"] == pid for x in out):   # P2-C — yang dibayar hanya satu baris per barang
+                raise ValueError(f"Diskon {it.get('product_name', '')} tertulis dua kali. Gabungkan jadi satu baris.")
+            harga = harga if harga is not None else await harga_pesanan(await db.sales_orders.find_one({"id": ret["order_id"]}, {"_id": 0}) or {})
+            nilai = round(sum(float(x.get("quantity_returned", 0) or 0) * harga_item(harga, x)
+                              for x in ret.get("items") or [] if x.get("product_id") == pid), 2)
+            if 0 < nilai < amount:
+                raise ValueError(f"Diskon {rupiah(amount)} melebihi nilai barang yang diretur ({rupiah(nilai)} sebelum PPN).")
         else:
             raise ValueError("Jenis kompensasi tidak dikenal (cutloss | discount)")
         out.append({"kind": kind, "product_id": pid, "product_name": it.get("product_name", ""), "unit": it.get("unit", ""),

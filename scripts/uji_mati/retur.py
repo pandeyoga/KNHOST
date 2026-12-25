@@ -1,5 +1,5 @@
 """Titik mati uang retur jual (G6-C).
-    retur.py uang|uang_lama|balik|balik_lama|lama|gudang|tiba|tolak|kembali|ganti [k,k,…]     dilanjutkan penyapu, lalu dikirim ulang
+    retur.py uang|uang_lama|balik|balik_lama|lama|gudang|tiba|tolak|kembali|ganti|pajak|ketemu [k,k,…]     dilanjutkan penyapu, lalu dikirim ulang
     retur.py lengkapi|basi [k,k,…]                                   langsung ditekan "Lengkapi" sesudah server menyala lagi
 
 uang      = retur dua tahap, dua roll dari pesanan yang dibayar sebagian: potong tagihan + tunai + saldo
@@ -8,6 +8,8 @@ gudang    = pindai diterima sesudah uangnya diproses                            
 tiba      = pindai tiba di gudang lain                                              kembali = pindai dikembalikan ke pelanggan
 tolak     = "Tolak" sesudah barangnya diterima gudang
 ganti     = "Buat pesanan pengganti" untuk roll yang diputus Tukar
+pajak     = pembalikan uang retur yang nota kreditnya punya draf dokumen pajak dan potongan ongkirnya sudah berubah biaya
+ketemu    = "Batalkan hilang" untuk roll yang ditandai hilang sesudah uangnya diproses
 basi      = server mati di k, lalu retur LAIN dari pesanan yang sama memakai sisa tagihannya, baru "Lengkapi" ditekan
 """
 import base64
@@ -234,6 +236,41 @@ def ganti(c):
             {"items": [{"product_id": x["product_id"], "qty_yard": x["qty_yard"]} for x in o]}, {})
 
 
+def berpajak():
+    """Faktur pesanannya terbit dulu; ongkir 100.000 ditanggung pelanggan dan dipotong, lalu biayanya dibetulkan jadi 60.000."""
+    mdb.customers.update_one({"id": CUST}, {"$set": {"npwp": "0012345678901000", "tax_profile": {"tax_address": "Jl. Uji 1, Bandung"}}})
+    c = ajukan(pesanan())
+    wajib(post(f"/sales-orders/{c['so']}/tax-invoice", {}), "faktur")
+    mdb.sales_returns.update_one({"id": c["id"]}, {"$set": {"ongkir_bearer": "pelanggan"}})
+    m = wajib(post("/sales-returns-manifests", {"origin": {"kind": "toko", "customer_id": CUST}, "destination_warehouse_id": RCM,
+                                                "mode": "third_party", "carrier": "Uji", "tracking_no": "R1"}), "kiriman")["id"]
+    wajib(post(f"/sales-returns-manifests/{m}/rolls", {"codes": [mdb.inventory_rolls.find_one({"id": r})["roll_no"] for r in c["roll"]]}), "isi")
+    wajib(post(f"/sales-returns-manifests/{m}/dispatch", {}), "berangkat")
+    for n in (100_000, 60_000):
+        wajib(call("PUT", f"/sales-returns-manifests/{m}/cost", {"amount": n, "pay_account_code": ""}), "biaya")
+        if n == 100_000:
+            beres(c, uang(c))
+    return c
+
+
+def lihat_pajak(c):
+    d = mdb.sales_returns.find_one({"id": c["id"]})
+    return {**lihat(c), "pajak": sorted((f["status"], "active_key" in f) for f in mdb.tax_invoices.find({"order_id": c["so"], "doc_kind": "retur"})),
+            "ongkir": sorted((e["status"], e["amount"]) for e in d.get("ongkir_pelanggan") or [])}
+
+
+def hilang():
+    c = beres(*(lambda c: (c, uang(c)))(ajukan(pesanan())))
+    wajib(post(f"/sales-returns/{c['id']}/qc2/rolls/{c['roll'][0]}/lost", {"reason": "hilang di ekspedisi"}), "hilang")
+    return c
+
+
+def lihat_hilang(c):
+    d = mdb.sales_returns.find_one({"id": c["id"]})
+    return {**lihat(c), "lokasi": [(d.get("roll_locations") or {}).get(r, {}).get("stage") for r in c["roll"]],
+            "pindai": [e["stage"] for e in d.get("journey_events") or []]}
+
+
 def lihat_ganti(c):
     d = mdb.sales_returns.find_one({"id": c["id"]})
     so = list(mdb.sales_orders.find({"replacement_for_return.return_id": c["id"]}))
@@ -262,7 +299,9 @@ ALUR = {
     "tolak": (di_gudang, tolak),
     "kembali": (ditolak, lambda c: pindai(c, "returned", note="uji titik mati")),
     "ganti": (tukar, ganti),
+    "pajak": (berpajak, BALIK),
+    "ketemu": (hilang, lambda c: ("POST", f"/sales-returns/{c['id']}/qc2/rolls/{c['roll'][0]}/found", {"reason": "ketemu di gudang"}, {})),
 }
 if MODE in ("lengkapi", "basi"):
     sys.exit(bool(langsung(MODE == "basi")))
-sys.exit(bool(tiap_titik("retur " + MODE, *ALUR[MODE], lihat_ganti if MODE == "ganti" else lihat, ks)))
+sys.exit(bool(tiap_titik("retur " + MODE, *ALUR[MODE], {"ganti": lihat_ganti, "pajak": lihat_pajak, "ketemu": lihat_hilang}.get(MODE, lihat), ks)))

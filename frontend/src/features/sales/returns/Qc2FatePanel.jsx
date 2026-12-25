@@ -3,7 +3,8 @@
  *  hilang" (`sales_return.post`, alasan ≥ 5 huruf; hanya roll yang nilai perjalanannya masih terbuka = uang pelanggan sudah
  *  diproses, roll belum tiba di gudang). Data = `GET /sales-returns/{id}/qc2/fates`; nasib "hilang" tidak ada di daftar itu,
  *  jadi syarat transit `open` dibaca dari status retur (uang selesai) + lokasi roll (`location.stage`), server tetap
- *  menjawab 409 `HILANG_BELUM_BISA` bila keliru. Tanpa isi untuk retur lama. */
+ *  menjawab 409 `HILANG_BELUM_BISA` bila keliru. "Batalkan hilang" (P2-C, izin sama) untuk roll yang ternyata ketemu. Tanpa isi untuk
+ *  retur lama. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PackageSearch } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
@@ -24,6 +25,7 @@ const TAHAN = {
   UANG_PELANGGAN_BELUM_DIPROSES: "Menunggu Finance memproses uang pelanggan untuk roll ini.",
   HASIL_QC_BELUM_ADA: "Belum diperiksa di SPK QC retur.",
   NASIB_SUDAH_DITERAPKAN: "Sudah diterapkan.",
+  NILAI_BELUM_MASUK: "Nilainya belum masuk persediaan: tekan Lanjutkan di Posting Gagal.",
   // RQC-FIX T4 — pindai diterima tercatat tetapi stok karantina retur gagal dibuat
   PENERIMAAN_STOK_GAGAL: "Tercatat diterima tetapi belum masuk stok karantina: pindai terima ulang roll ini di gudang yang sama.",
 };
@@ -84,7 +86,20 @@ export default function Qc2FatePanel({ ret, currentUser, onChanged }) {
       return `Roll ${it.roll_no} ditandai hilang.`;
     });
   };
-  const bisaHilang = (it) => canPost && MONEY_SETTLED.includes(ret.status) && !it.fate_status && !SUDAH_DI_GUDANG.includes(it.location?.stage);
+  /** P2-C — roll yang ditandai hilang ternyata ada: penghapusan nilainya dibalik, lalu dipindai terima seperti biasa. */
+  const ketemu = async (it) => {
+    const alasan = await askReason({ title: `Batalkan hilang roll ${it.roll_no}?`, reasonLabel: "Alasan (wajib)", reasonMinLength: 5,
+      confirmLabel: "Batalkan hilang", description: "Penghapusan nilai roll ini dibalik. Sesudahnya pindai terima rollnya di gudang." });
+    if (alasan === null) return;
+    aksi(`found-${it.roll_id}`, async () => {
+      await intent.send({ kind: "found", roll: it.roll_id, alasan }, (k) => moneyPost(`${API}/sales-returns/${ret.id}/qc2/rolls/${it.roll_id}/found`, { reason: alasan }, k));
+      return `Roll ${it.roll_no} tidak lagi hilang. Pindai terima di gudang.`;
+    });
+  };
+  // Roll yang sudah tercatat hilang lalu uangnya diproses ulang (`transit` terbuka lagi) masih harus ditandai hilang sekali lagi.
+  const bisaHilang = (it) => canPost && MONEY_SETTLED.includes(ret.status) && !it.fate_status
+    && (!SUDAH_DI_GUDANG.includes(it.location?.stage) || (it.location?.stage === "lost" && it.transit === "open"));
+  const bisaKetemu = (it) => canPost && it.location?.stage === "lost" && !["rejected", "cancelled"].includes(ret.status);
 
   const bisaTerap = (it) => canTreat && it.fate_status !== "done" && !it.blocked;
   const KOLOM = [
@@ -94,7 +109,7 @@ export default function Qc2FatePanel({ ret, currentUser, onChanged }) {
     { key: "usulan", header: "Usulan", wrap: true, render: (it) => (it.proposal ? `${FATE_LABEL[it.proposal.fate] || it.proposal.fate}, sebab ${String(CAUSE_LABEL[it.proposal.cause] || it.proposal.cause).toLowerCase()}` : "—") },
     { key: "status", header: "Status", wrap: true, mobileWrap: true, render: (it) => <span data-testid={`qc2-fate-status-${it.roll_no}`}>{statusText(it, ret)}</span> },
   ];
-  const adaAksi = (items || []).some((it) => bisaTerap(it) || bisaHilang(it));
+  const adaAksi = (items || []).some((it) => bisaTerap(it) || bisaHilang(it) || bisaKetemu(it));
   return (
     <Kotak testId="qc2-fate-panel" ikon={PackageSearch} judul="Nasib barang" kelasIsi="space-y-2">
       <ErrorNotice message={err} testId="qc2-fate-panel-error" />
@@ -105,6 +120,7 @@ export default function Qc2FatePanel({ ret, currentUser, onChanged }) {
           actions={adaAksi ? (it) => (
             <span className="inline-flex flex-wrap justify-end gap-2">
               {bisaHilang(it) && <Button kecil disabled={!!busy} testId={`qc2-fate-lost-${it.roll_no}`} onClick={() => hilang(it)}>Tandai hilang</Button>}
+              {bisaKetemu(it) && <Button kecil disabled={!!busy} testId={`qc2-fate-found-${it.roll_no}`} onClick={() => ketemu(it)}>Batalkan hilang</Button>}
               {bisaTerap(it) && <Button kecil disabled={!!busy} testId={`qc2-fate-apply-${it.roll_no}`} onClick={() => terapkan(it)}>Terapkan nasib</Button>}
             </span>
           ) : undefined} />

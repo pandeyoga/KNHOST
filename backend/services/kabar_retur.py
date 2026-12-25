@@ -100,6 +100,8 @@ async def pindai(ret: Dict[str, Any], event: Dict[str, Any]) -> None:
             await db.notifications.update_many({"type": JENIS, "ref": {"$regex": f"^{re.escape(ret['id'])}:{re.escape(kunci)}#"}}, {"$set": {"body": isi}})
         elif tahap == "returned":
             kunci, judul, isi = tahap, f"Barang retur {nomor} dikembalikan ke pelanggan", f"{toko}: {roll}. {event.get('note', '')}".strip()
+        elif tahap == "found":
+            kunci, judul, isi = tahap, f"Barang retur {nomor} yang hilang sudah ketemu", f"{toko}: {roll}. {event.get('note', '')}".strip()
         else:
             kunci, judul, isi = tahap, f"Barang retur {nomor} hilang di perjalanan", f"{toko}: {roll}. {event.get('note', '')}".strip()
         if gudang:

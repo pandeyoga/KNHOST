@@ -317,7 +317,7 @@ async def get_return(return_id: str, request: Request) -> Dict[str, Any]:
         price_by = await hb.harga_pesanan(order or {})
         est = 0.0
         for it in doc.get("items", []):
-            up = price_by.get(it.get("product_id"), 0.0)
+            up = hb.harga_item(price_by, it)
             line = round(float(it.get("quantity_returned", 0) or 0) * up, 2)
             it["unit_price_est"] = up
             it["line_total_est"] = line

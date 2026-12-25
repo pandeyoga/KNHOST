@@ -8,6 +8,8 @@ kedua baris, dan kiriman baris kedua ditagih dengan harga baris pertama. Aturann
   membawanya (`line_id`).
 * Tidak ber-id (data lama, roll pilihan sendiri): dibagi menurut urutan baris sampai jumlahnya habis.
 * Kiriman: baris yang disebut rencana kirimnya dulu, lalu id baris alokasinya, lalu urutan baris.
+* Retur: roll dikreditkan dengan harga baris tempat roll itu dikirim (`roll_ke_baris`), dan barisnya ikut tercatat di notanya
+  (`lines[].baris`). Retur tanpa roll, dan nota lama tanpa catatan itu: menurut urutan baris (`urai`).
 * Barang yang hanya ada di satu baris tidak lewat pembagian apa pun, dan dokumennya tidak ber-`line_id`.
 """
 from __future__ import annotations
@@ -39,6 +41,15 @@ def tanda(items: List[Dict[str, Any]], item: Dict[str, Any]) -> Dict[str, str]:
     if not kembar({"items": items}, item.get("product_id")):
         return {}
     return {"line_id": next(lid for lid, it in rk.kunci_baris(items) if it is item)}
+
+
+def cari(items: List[Dict[str, Any]], product_id: Any, line_id: Any = "", index: Optional[int] = None) -> Optional[int]:
+    """Urutan baris yang dituju di `items`: menurut id barisnya, lalu menurut `index` bila barangnya cocok, lalu baris pertama barang itu
+    (data lama, atau barisnya sudah berubah). None = barangnya tidak ada."""
+    isi = [(n, lid, bool(it.get("is_sample"))) for n, (lid, it) in enumerate(rk.kunci_baris(items)) if it.get("product_id") == product_id]
+    calon = [n for n, lid, _ in isi if line_id and lid == line_id] + [n for n, _, _ in isi if n == index] + \
+        [n for n, _, _ in sorted(isi, key=lambda x: x[2])]
+    return calon[0] if calon else None
 
 
 def baris(order: Dict[str, Any], product_id: Any) -> List[Tuple[str, Dict[str, Any]]]:
@@ -218,12 +229,60 @@ def sebagian(it: Dict[str, Any], q: float) -> Dict[str, Any]:
     return out
 
 
+# ── uang: baris asal barang yang diretur ────────────────────────────────────────────────────────────────────────────
+def urai(isi: List[Tuple[str, float]], jumlah: float, milik: Iterable[Tuple[str, float]] = ()) -> List[float]:
+    """`jumlah` diambil dari baris-baris `isi` [(id baris, sisanya)]: baris yang disebut `milik` [(id baris, jumlahnya)] dulu, lalu
+    menurut urutan. → yang diambil dari tiap baris. Yang tidak muat di baris mana pun tidak ikut dibagi."""
+    ambil = [0.0] * len(isi)
+    for tuju, batas in (*milik, (None, jumlah)):
+        for n, (lid, sisa) in enumerate(isi):
+            if tuju is None or tuju == lid:
+                q = max(min(batas, jumlah, sisa - ambil[n]), 0.0)
+                ambil[n], batas, jumlah = ambil[n] + q, batas - q, jumlah - q
+    return ambil
+
+
+def roll_ke_baris(order: Dict[str, Any], kiriman: Iterable[Dict[str, Any]]) -> Dict[str, List[Tuple[str, float]]]:
+    """{roll: [(id baris, jumlahnya)]} untuk roll yang sudah dikirim dan barangnya ada di beberapa baris. Satu surat jalan yang mengisi
+    beberapa baris dibagi menurut urutan rollnya; roll yang dikirim dua kali memakai surat jalan terakhir."""
+    kiriman = [s for s in kiriman if kembar(order, s.get("product_id"))]
+    id_baris = {id(it): lid for lid, it in rk.kunci_baris(order.get("items") or [])}
+    keluar = kiriman_ke_baris(order, kiriman) if kiriman else {}
+    out: Dict[str, List[Tuple[str, float]]] = {}
+    for s in sorted(kiriman, key=lambda x: str(x.get("created_at") or "")):
+        isi = [[id_baris[id(it)], q] for it, q in keluar[s.get("id") or ""]]
+        for r in s.get("rolls") or []:
+            panjang = float(r.get("length") or 0)
+            ambil = urai([(lid, q) for lid, q in isi], panjang)
+            for b, q in zip(isi, ambil):
+                b[1] -= q
+            dapat = [(b[0], q) for b, q in zip(isi, ambil) if q > RECEH] or [(b[0], panjang) for b in isi[-1:]]
+            if dapat and r.get("roll_id"):
+                out[r["roll_id"]] = dapat
+    return out
+
+
+async def baris_roll(order: Dict[str, Any]) -> Dict[str, List[Tuple[str, float]]]:
+    """`roll_ke_baris` dari surat jalan pesanan itu; {} bila tidak ada barang kembar."""
+    if not ada_kembar(order):
+        return {}
+    from services import gl_service as gl
+    return roll_ke_baris(order, await gl._order_shipments(order.get("id") or ""))
+
+
+def milik_retur(item: Dict[str, Any], per_roll: Dict[str, List[Tuple[str, float]]]) -> List[Tuple[str, float]]:
+    """Baris asal roll-roll satu baris retur, untuk `urai`."""
+    return [x for r in item.get("roll_ids") or [] for x in per_roll.get(r) or []]
+
+
 async def urut_keluar(order: Dict[str, Any], items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """`items` (isi pesanan ini, harganya boleh sudah dikoreksi) dengan bagian yang sudah dikirim di depan dan yang belum di belakang,
-    untuk pembaca yang menghabiskan baris menurut urutannya (retur, koreksi). Tidak ada barang kembar → apa adanya."""
+    untuk pembaca yang menghabiskan baris menurut urutannya (retur, koreksi). Baris barang kembar membawa `line_id`-nya. Tidak ada
+    barang kembar → apa adanya."""
     if not ada_kembar({"items": items}):
         return items
     from services import gl_service as gl
+    items = [{**it, **tanda(items, it)} for it in items]
     isi = {**order, "items": items}
     pergi: Dict[int, float] = {}
     for bagian in kiriman_ke_baris(isi, await gl._order_shipments(order.get("id") or "")).values():

@@ -119,9 +119,9 @@ async def roll_rows(ret: Dict[str, Any]) -> List[Dict[str, Any]]:
     return rows
 
 
-async def _net_price(order: Dict[str, Any], pid: str) -> float:
-    from services.harga_berlaku import harga_pesanan
-    return (await harga_pesanan(order)).get(pid, 0.0)
+async def _net_price(order: Dict[str, Any], pid: str, roll_id: str) -> float:
+    from services.harga_berlaku import harga_item, harga_pesanan
+    return harga_item(await harga_pesanan(order), {"product_id": pid, "roll_ids": [roll_id]})
 
 
 async def _bagi_uang(ret: Dict[str, Any], order: Dict[str, Any], group_net: Dict[str, float], net: float, ppn: float,
@@ -248,11 +248,11 @@ async def plan_event(ret: Dict[str, Any], decisions: List[Dict[str, Any]], payou
         if oc == "reject":
             continue
         item = {"product_id": row["product_id"], "product_name": row["product_name"], "unit": row["unit"],
-                "condition": row["condition"], "reason": OUTCOMES[oc]["label"]}
+                "condition": row["condition"], "reason": OUTCOMES[oc]["label"], "roll_ids": [row["roll_id"]]}
         if OUTCOMES[oc]["stock"]:
             item["quantity_returned"] = row["actual_qty"]
         elif oc == "cutloss":
-            price = await _net_price(order, row["product_id"])
+            price = await _net_price(order, row["product_id"], row["roll_id"])
             item.update(quantity_returned=row["cut_qty"], credit_amount=round(row["cut_qty"] * price, 2))
         else:
             line = next(x for x in comp_lines if x.get("product_id") == row["product_id"] and x.get("kind") == "discount")
@@ -457,12 +457,13 @@ async def _harga_ulang(ret: Dict[str, Any], order: Dict[str, Any], plan: Dict[st
     items = []
     for p in pakai:
         item = {"product_id": p["product_id"], "product_name": p["product_name"], "unit": p["unit"],
-                "condition": p["condition"], "reason": p["outcome_label"], "quantity_returned": p["credit_qty"]}
+                "condition": p["condition"], "reason": p["outcome_label"], "quantity_returned": p["credit_qty"],
+                "roll_ids": [p["roll_id"]]}
         if OUTCOMES[p["outcome"]]["stock"]:
             item["quantity_returned"] = p["qty_stock"]
         elif p["outcome"] == "cutloss":
             item.update(quantity_returned=p["qty_cut"],
-                        credit_amount=round(p["qty_cut"] * await _net_price(order, p["product_id"]), 2))
+                        credit_amount=round(p["qty_cut"] * await _net_price(order, p["product_id"], p["roll_id"]), 2))
         else:
             item["credit_amount"] = p["credit_amount"]
         items.append(item)
@@ -761,6 +762,7 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
     from services import kas_void_klaim as kvk
     from services import return_identity_service as _rid
     from services import store_credit_service as _sc
+    from services.return_intake_service import pesan_bukan_karantina
     from services.roll_service import rebuild_balance
     rid = ret["id"]
     qc2 = qflow.is_qc2(ret)   # RQC-T5 — P14: diblokir sesudah nasib QC; status kembali `approved`; transit ikut dibalik
@@ -774,23 +776,19 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
     rolls = await db.inventory_rolls.find({"return_id": rid, "origin_type": "return"}, {"_id": 0}).to_list(500)
     for r in rolls:
         lbl = r.get("roll_no") or r.get("id")
-        if r.get("status") != "quarantine":
-            raise RollSettlementError(f"Roll {lbl} sudah tidak di karantina (status '{r.get('status')}').")
+        if pesan_bukan_karantina(r):
+            raise RollSettlementError(pesan_bukan_karantina(r))
         if r.get("committed_to") or r.get("reserved_ref") or r.get("earmarked_for"):
             raise RollSettlementError(f"Roll {lbl} sudah dipesan/dikomit ke transaksi lain.")
     events = [e for e in ret.get("settlements") or [] if e.get("status") == "done"]
-    for e in events:
-        info = await db.store_credit_ledger.find_one({"type": "issue", "ref_type": "sales_return", "ref_id": f"{rid}:{e['id']}",
-                                                     "status": {"$ne": "void"}}, {"_id": 0})
-        if info:
-            bal = await _sc.balance(info["customer_id"], info.get("entity_id", ""))
-            if bal + 0.01 < float(info.get("amount") or 0):
-                raise RollSettlementError("Saldo dari retur ini sudah dipakai (mis. pesanan pengganti). Batalkan pemakaiannya dulu.")
+    ref_ids = [f"{rid}:{e['id']}" for e in events]
+    terpakai = _sc.pesan_terpakai(await _sc.issued_from_return(*ref_ids))   # P2-C — jumlah semua penyelesaian, bukan satu per satu
+    if terpakai:
+        raise RollSettlementError(terpakai)
     kunci = (await klaim_uang(rid, BALIK, niat={"reason": reason, "settlement_ids": [e["id"] for e in events]}, actor=actor,
                               penerus_dari=(BALIK, *LENGKAPI_DARI), precondition={"reversed": {"$ne": True}}))[saga.LOCK]
     now = now_iso()
     rev_jes: List[Dict[str, Any]] = []
-    ref_ids = [f"{rid}:{e['id']}" for e in events]
     async with kas_retur_ditahan(rid, ref_ids, kunci["token"]) as kas:   # P1-F
         for ref_id in ref_ids:
             rev_jes += await gl_service.reverse_document("sales_return", ref_id, reason=reason or "Koreksi penyelesaian retur", actor_name=actor)
@@ -808,6 +806,8 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
                                                                           "status": "void", "reversed": True, "reversed_at": now,
                                                                           "reversal_reason": reason, "updated_at": now}})
     await gl_service.seimbangkan_uang_muka(ret["order_id"])   # G6-C — piutang yang terbuka lagi ditutup uang muka yang ada
+    from services import faktur_koreksi
+    await faktur_koreksi.segarkan_aman(ret["order_id"])   # P2-C — dokumen pajak nota yang batal ikut dibuang
     if qc2:   # RQC-T5 — nilai dalam perjalanan: open/landed/lost → reversed (+ jurnalnya dibalik); tak melempar karena
         try:  # balapan/jurnal gagal. Galat tak terduga → kunci dilepas: langkah uang di atas idempoten, ulang meneruskan.
             for e in events:

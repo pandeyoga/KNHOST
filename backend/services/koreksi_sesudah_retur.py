@@ -23,7 +23,7 @@ dengan harga baru.
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from core_utils import next_doc_number, now_iso, rupiah, timeline_entry
 from db import db
@@ -53,15 +53,18 @@ def _dasar(it: Dict[str, Any]) -> float:
     return float(it.get("base_quantity") or it.get("quantity") or 0)
 
 
-def _bagi(items: List[Dict[str, Any]], jumlah: Dict[str, float]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """(baris yang diambil sebanyak `jumlah` satuan dasar per barang, baris yang tersisa). Barang di beberapa baris diambil dari
-    baris pertama, urutan yang sama dengan nota retur (`return_service._cn_figures`)."""
-    perlu, ambil, sisa = dict(jumlah), [], []
+def _bagi(items: List[Dict[str, Any]], jumlah: Dict[str, float], milik: Iterable[Tuple[str, float]] = ()) \
+        -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """(baris yang diambil sebanyak `jumlah` satuan dasar per barang, baris yang tersisa). Barang di beberapa baris diambil dari baris
+    yang tercatat di nota returnya (`milik`), selain itu dari baris pertama: sama dengan nota retur (`return_service._cn_figures`)."""
+    porsi: Dict[int, float] = {}
+    for pid, perlu in jumlah.items():
+        isi = [it for it in items if it.get("product_id") == pid]
+        porsi.update(zip(map(id, isi), baris_pesanan.urai([(it.get("line_id") or "", _dasar(it)) for it in isi], max(perlu, 0.0),
+                                                          [(lid, q) for lid, q in milik if any(it.get("line_id") == lid for it in isi)])))
+    ambil, sisa = [], []
     for it in items:
-        q = _dasar(it)
-        a = min(q, max(perlu.get(it.get("product_id"), 0.0), 0.0))
-        if a > 0:
-            perlu[it["product_id"]] = perlu[it["product_id"]] - a
+        q, a = _dasar(it), porsi.get(id(it), 0.0)
         for wadah, bagian in ((ambil, a), (sisa, q - a)):
             if bagian > EPS_JUMLAH:
                 wadah.append(it if bagian == q else {**it, "quantity": float(it.get("quantity") or 0) * bagian / q, "base_quantity": bagian})
@@ -157,8 +160,9 @@ async def hitung(order: Dict[str, Any], lama: Tuple[List[Dict[str, Any]], float]
         per_nota.setdefault(b["credit_note_id"], []).append(b)
     for nid, baris in per_nota.items():
         jumlah = per_barang(baris)
-        ambil_lama, sisa_lama = _bagi(sisa_lama, jumlah)
-        ambil_baru, sisa_baru = _bagi(sisa_baru, jumlah)
+        milik = [x for b in baris for x in b["baris"]]
+        ambil_lama, sisa_lama = _bagi(sisa_lama, jumlah, milik)
+        ambil_baru, sisa_baru = _bagi(sisa_baru, jumlah, milik)
         d = await _selisih(order, (ambil_lama, lama[1]), (ambil_baru, baru[1]))
         lewat.append({"credit_note_id": nid, "credit_note_number": baris[0]["credit_note_number"], "gross": d["grand_total"],
                       "ppn": d["ppn_amount"], "rincian": [{"product_id": p, "sekarang": v, "nanti": 0.0, "belum": 0.0} for p, v in _sen(
