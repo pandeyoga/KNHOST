@@ -1,9 +1,5 @@
 import { useEffect, useState } from "react";
-import {
-  Plus, ClipboardList, CheckCircle2, XCircle, ArrowRight,
-  Package, AlertTriangle, Clock, RefreshCw
-} from "lucide-react";
-import { StatusPill } from "../../components/CoreWidgets";
+import { Plus } from "lucide-react";
 import KNSelect from "../../components/KNSelect";
 import axios, { API } from "../../services/apiClient";
 import { rememberDocEntities } from "../../services/docEntityRegistry";
@@ -20,18 +16,30 @@ import BinSelect from "../../components/BinSelect";
 import { can } from "../../config/roles";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import StatusBadge from "../../components/StatusBadge";   // FIX-8 — lencana status baku
-import EmptyState from "../../components/EmptyState";   // FIX-8 — memuat ≠ kosong
-import { formatDate, formatDateTime } from "../../utils/formatters";   // FIX-8 (G-OUT-01) — tanggal/waktu WIB
+import { formatDate, formatDateTime, formatQty } from "../../utils/formatters";   // FIX-8 (G-OUT-01) — tanggal/waktu WIB
 import ListLimitNote, { metaFromHeaders } from "../wms/ListLimitNote";   // FIX-7 (B3b LST-01)
 import { freshClass, liveLimit, useFreshIds, useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9
 import { LIVE_TOPICS_WMS } from "../wms/liveWmsTopics";
 import ProductSelect from "../../components/ProductSelect";
+import Button from "../../components/Button";
+import DecimalInput from "../../components/DecimalInput";
+import DetailPopup from "../../components/DetailPopup";
+import FilterSelect from "../../components/FilterSelect";
+import ListToolbar from "../../components/ListToolbar";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import SearchInput from "../../components/SearchInput";
+import { askReason } from "../../services/confirmService";
+import { parseDecimal } from "../../utils/decimalInput";
+import { notifySuccess } from "../../utils/feedback";
+import { statusLabel } from "../../utils/statusVocab";
 
 const storedPerms = () => { try { return JSON.parse(localStorage.getItem("kn_user") || "null")?.permissions; } catch { return null; } };
 
 // FIX-8 (KN_37 §8) — label status opname dipindah ke kosakata tunggal `utils/statusVocab.js` (ranah "cycle_count",
 // istilah sama persis); lencana = StatusBadge (dulu kelas Tailwind per status, tanpa ikon).
-const fmt = new Intl.NumberFormat("id-ID");
+const sudahHitung = (it) => it.actual_qty !== null && it.actual_qty !== undefined;
+/** Nama opname. Yang tidak diberi nama dicatat server sebagai "Count 20261101-0800"; di layar ditulis dengan tanggalnya. */
+export const namaSesi = (x) => (!x?.name || /^Count \d{8}-\d{4}$/.test(x.name) ? `Opname ${formatDate(x?.created_at)}` : x.name);
 
 export default function CycleCount({ token, warehouses, userRole, focusSessionId = "", onFocusConsumed }) {
   const { lingkupGudang } = useEntityScope() || {};
@@ -44,9 +52,10 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
   const [actualQty, setActualQty] = useState({});
   const [approveReason, setApproveReason] = useState("");
   const [zeroCostReason, setZeroCostReason] = useState("");
-  const [rejectReason, setRejectReason] = useState("");
   const [err, setErr] = useState("");
-  const [msg, setMsg] = useState("");
+  const [loadErr, setLoadErr] = useState(null);   // galat muat daftar tampil di dalam tabel
+  const [cari, setCari] = useState("");
+  const [status, setStatus] = useState("");
 
   const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
 
@@ -66,8 +75,9 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
       if (turn.quiet) markFrom(sessions, rows);
       setSessions(rememberDocEntities(rows));
       setListMeta(metaFromHeaders(res, rows.length));
+      setLoadErr(null);
     } catch (e) {
-      if (turn.current() && !turn.quiet) setErr("Gagal memuat sesi");
+      if (turn.current() && !turn.quiet) setLoadErr(e);
     } finally {
       if (turn.end()) setLoading(false);
     }
@@ -83,7 +93,7 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
       setSessions(next);
       const m = metaFromHeaders(res, next.length);
       setListMeta(m ? { ...m, shown: next.length, skip: 0 } : null);
-    } catch (e) { setErr(apiErrorText(e, "Gagal memuat sesi berikutnya")); } finally { setMoreBusy(false); }
+    } catch (e) { setErr(apiErrorText(e, "Opname berikutnya gagal dimuat.")); } finally { setMoreBusy(false); }
   };
 
   const loadSession = async (id) => {
@@ -109,16 +119,16 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
   }, [focusSessionId]); // eslint-disable-line
 
   const createSession = async () => {
-    if (!form.warehouse_id) { setErr("Pilih gudang"); return; }
+    if (!form.warehouse_id) { setErr("Pilih gudangnya dulu."); return; }
     setErr("");
     let data;
     try {
       const res = await axios.post(`${API}/cycle-count/sessions`, form, { headers });
       data = res.data;
     } catch (e) {
-      setErr(apiErrorText(e, "Gagal membuat sesi")); return;
+      setErr(apiErrorText(e, "Opname belum terbuat.")); return;
     }
-    setMsg("Sesi cycle count berhasil dibuat");
+    notifySuccess("Opname dibuat");
     await loadSessions();
     await loadSession(data.id);
     setView("detail");
@@ -127,38 +137,38 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
 
   const addItemToSession = async () => {
     if (!selectedSession) return;
-    if (!addItem.product_id) { setErr("Pilih produk dulu"); return; }
+    if (!addItem.product_id) { setErr("Pilih barangnya dulu."); return; }
     try {
       await axios.post(`${API}/cycle-count/sessions/${selectedSession.id}/items`, addItem, { headers });
     } catch (e) {
-      setErr(apiErrorText(e, "Gagal tambah item")); return;
+      setErr(apiErrorText(e, "Barang belum ditambahkan.")); return;
     }
     await loadSession(selectedSession.id);
     setAddItem({ product_id: "", bin_id: "", notes: "" });
-    setMsg("Item ditambahkan");
+    notifySuccess("Barang ditambahkan");
   };
 
   const updateActualQty = async (itemId) => {
-    if (actualQty[itemId] === undefined) return;
+    if (actualQty[itemId] === undefined || Number.isNaN(parseDecimal(String(actualQty[itemId])))) return;
     try {
       await axios.patch(`${API}/cycle-count/sessions/${selectedSession.id}/items/${itemId}`,
-        { actual_qty: Number(actualQty[itemId]), notes: "" }, { headers });
+        { actual_qty: parseDecimal(String(actualQty[itemId])), notes: "" }, { headers });
     } catch (e) {
-      setErr(apiErrorText(e, "Gagal update")); return;
+      setErr(apiErrorText(e, "Hitungan belum tersimpan.")); return;
     }
     await loadSession(selectedSession.id);
-    setMsg("Qty aktual tersimpan");
+    notifySuccess("Hitungan tersimpan");
   };
 
   const submitSession = async () => {
     try {
       await axios.post(`${API}/cycle-count/sessions/${selectedSession.id}/submit`, null, { headers });
     } catch (e) {
-      setErr(apiErrorText(e, "Gagal submit")); return;
+      setErr(apiErrorText(e, "Opname belum terkirim.")); return;
     }
     await loadSession(selectedSession.id);
     await loadSessions();
-    setMsg("Sesi disubmit ke manager untuk review");
+    notifySuccess("Opname terkirim", "Menunggu disetujui.");
   };
 
   const approveSession = async () => {
@@ -169,25 +179,27 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
         { reason: approveReason.trim(), zero_cost_reason: zeroCostReason.trim() }, { headers });
     } catch (e) {
       await loadSession(selectedSession.id).catch(() => {});   // G3-A — sebagian bisa sudah disesuaikan
-      setErr(apiErrorText(e, "Gagal approve")); return;
+      setErr(apiErrorText(e, "Opname belum disetujui.")); return;
     }
     await loadSession(selectedSession.id);
     await loadSessions();
     const { recount, message } = hasil?.data || {};   // G3-A — opname per roll: yang belum selesai disebut di sini juga
-    setMsg(recount?.length ? message : ["Opname disetujui. Stok dan jurnal selisihnya sudah dicatat.", message].filter(Boolean).join(" "));
+    notifySuccess(recount?.length ? "Sebagian perlu dihitung ulang" : "Opname disetujui", recount?.length ? message : ["Stok dan jurnal selisihnya sudah dicatat.", message].filter(Boolean).join(" "));
   };
 
   const rejectSession = async () => {
-    if ((rejectReason.match(/\p{L}/gu) || []).length < 5) { setErr("Alasan penolakan wajib diisi (minimal 5 huruf)"); return; }
+    const alasan = await askReason({ title: "Tolak hasil opname ini?", message: "Stok tidak berubah. Opnamenya bisa dihitung ulang sesudah ditolak.",
+      reasonLabel: "Alasan penolakan", confirmLabel: "Tolak", danger: true, testId: "cc-reject-confirm" });
+    if (alasan === null) return;
     try {
       await axios.post(`${API}/cycle-count/sessions/${selectedSession.id}/reject`,
-        { reason: rejectReason }, { headers });
+        { reason: alasan }, { headers });
     } catch (e) {
-      setErr(apiErrorText(e, "Gagal reject")); return;
+      setErr(apiErrorText(e, "Opname belum ditolak.")); return;
     }
     await loadSession(selectedSession.id);
     await loadSessions();
-    setMsg("Cycle count ditolak");
+    notifySuccess("Opname ditolak");
   };
 
   const uncountedItems = (selectedSession?.items || []).filter(i => i.status !== "counted");
@@ -202,284 +214,149 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
     try {
       res = await axios.post(`${API}/cycle-count/sessions/${selectedSession.id}/reopen`, null, { headers });
     } catch (e) {
-      setErr(apiErrorText(e, "Gagal membuka ulang sesi")); return;
+      setErr(apiErrorText(e, "Opname belum bisa dibuka lagi.")); return;
     }
     await loadSession(selectedSession.id);
     await loadSessions();
     const n = (res.data?.recount_items || []).length;
-    setMsg(n ? `Sesi dibuka ulang — ${n} item wajib dihitung ulang` : "Sesi dibuka ulang — tidak ada stok yang bergerak");
+    notifySuccess("Opname dibuka lagi", n ? `${n} barang perlu dihitung ulang.` : "Tidak ada stok yang bergerak.");
   };
 
+  const pilihanStatus = [{ key: "", label: "Semua status", count: sessions.length },
+    ...[...new Set(sessions.map((x) => x.status))].map((k) => ({ key: k, label: statusLabel(k, "cycle_count"), count: sessions.filter((x) => x.status === k).length }))];
+  const kata = cari.trim().toLowerCase();
+  const tampil = sessions.filter((x) => (!status || x.status === status) && (!kata || `${namaSesi(x)} ${x.warehouse_name} ${x.created_by || ""}`.toLowerCase().includes(kata)));
+  const saring = Boolean(kata || status);
+  const sesi = selectedSession;
+  const items = sesi?.items || [];
+  const buka = sesi?.status === "open";
+  const perRoll = Boolean(sesi?.roll_count);
+
   return (
-    <section data-testid="cycle-count-panel" className="section-card">
-      <div className="section-head">
-        <div className="flex items-center gap-3 min-w-0">
-          <span className="kicker">Persediaan</span>
-          <h2>Cycle Count / Stock Opname</h2>
-        </div>
-        <div className="flex items-center gap-2">
+    <section data-testid="cycle-count-panel">
+      <ListToolbar testId="cc-bilah" actions={(
+        <>
           <ExportMenu dataset="cycle_count_sessions" label="sesi-opname" scope="work" testId="cc-export"
             filters={[["mode", "ne", "registration"]]} sort={[{ key: "created_at", dir: "desc" }]} />
-          <button onClick={() => { setView("create"); setErr(""); setMsg(""); }} className="primary-button" data-testid="new-cycle-count-button">
-            <Plus size={13} /> Buat Sesi
-          </button>
-          <button onClick={() => { loadSessions(); setMsg(""); }} className="secondary-button" data-testid="refresh-cycle-count-button">
-            <RefreshCw size={13} className={loading ? "animate-spin" : ""} />
-          </button>
-        </div>
-      </div>
+          <Button jenis="utama" icon={Plus} testId="new-cycle-count-button" onClick={() => { setView("create"); setErr(""); }}>Buat opname</Button>
+        </>
+      )}>
+        <SearchInput testId="cc-cari" value={cari} onChange={setCari} placeholder="Cari opname atau gudang" />
+        <FilterSelect testId="cc-status" ariaLabel="Status opname" value={status} onChange={setStatus} options={pilihanStatus} />
+      </ListToolbar>
+      {err && view === "list" && <ErrorNotice message={err} onDismiss={() => setErr("")} testId="cycle-count-error" />}
+      <ResponsiveTable testId="cc-sessions" rows={tampil} rowKey="id" rowTestId={(x) => `cycle-count-session-${x.id}`} what="opname"
+        loading={loading && !sessions.length} error={loadErr} onRetry={loadSessions} filtered={saring} onReset={() => { setCari(""); setStatus(""); }}
+        empty="Belum ada opname. Buat opname untuk mulai menghitung." activeKey={sesi?.id} rowClassName={(x) => freshClass(freshIds, x.id)}
+        onRowClick={(x) => { setErr(""); loadSession(x.id).then(() => setView("detail")).catch((e) => setErr(apiErrorText(e, "Opname ini belum bisa dibuka."))); }}
+        columns={[
+          { key: "name", header: "Opname", mobile: "title", lebar: 260, render: (x) => (
+            <span className="inline-flex items-center gap-2"><b>{namaSesi(x)}</b>{!lingkupGudang && x.work_entity_id && <EntityBadge entityId={x.work_entity_id} />}</span>) },
+          { key: "warehouse_name", header: "Gudang", mobile: "subtitle" },
+          { key: "hitung", header: "Dihitung", align: "right", render: (x) => ((x.roll_mode ?? !!x.roll_count)
+            ? `${formatQty(x.scan_count ?? (x.roll_count?.scans || []).length)} roll` : `${formatQty(x.item_count ?? (x.items || []).length)} barang`) },
+          { key: "created_by", header: "Dibuat oleh" },
+          { key: "created_at", header: "Tanggal", render: (x) => formatDate(x.created_at) },
+          { key: "status", header: "Status", mobile: "badge", render: (x) => <StatusBadge status={x.status} domain="cycle_count" /> },
+        ]} />
+      <ListLimitNote meta={listMeta} noun="opname" onMore={loadMoreSessions} loading={moreBusy} testId="cycle-count-limit" />
 
-      {err && view !== "create" && <div className="mx-4 mb-2"><ErrorNotice message={err} onRetry={loadSessions} onDismiss={() => setErr("")} testId="cycle-count-error" /></div>}
-      {msg && <div className="mx-4 mb-2 rounded-md bg-green-50 border border-green-200 p-2 text-[12px] text-green-700">{msg}</div>}
+      {view === "detail" && sesi && (
+        <DetailPopup open onClose={() => { setView("list"); setSelectedSession(null); setErr(""); }} testId="cc-detail" maxWidth="max-w-5xl"
+          title={namaSesi(sesi)} subtitle={[sesi.warehouse_name, sesi.created_by, formatDateTime(sesi.created_at)].filter(Boolean).join(", ")}
+          badges={<StatusBadge status={sesi.status} domain="cycle_count" testId="cc-detail-status" />}
+          footer={(canSubmit || canApprove || canReopen) ? (
+            <>
+              {canApprove && <Button jenis="bahaya" testId="cc-reject-button" onClick={rejectSession}>Tolak</Button>}
+              {canReopen && <Button testId="cc-reopen-button" onClick={reopenSession}>Hitung ulang</Button>}
+              {canApprove && <Button jenis="utama" testId="cc-approve-button" onClick={approveSession}>Setujui</Button>}
+              {buka && canSubmit && <Button jenis="utama" testId="cc-submit-button" onClick={submitSession}>Kirim untuk disetujui</Button>}
+            </>
+          ) : null}>
+          <div className="grid gap-5 text-fs-14">
+            <ErrorNotice message={err} onDismiss={() => setErr("")} testId="cycle-count-error" />
+            <DocumentActionsBar docType="cycle_count" sourceId={sesi.id} entityId={sesi.entity_id} number={sesi.number || namaSesi(sesi)}
+              label="Laporan opname" esignable={false} autoCheckSignature={false} currentUser={{ role: userRole }} />
+            {sesi.notes && <p>{sesi.notes}</p>}
+            <CatatanOpname session={sesi} testId="cc-catatan" onBuka={(x) => loadSession(x.id).catch((e) => setErr(apiErrorText(e, "Opname lanjutannya belum bisa dibuka.")))} />
 
-      <div className="section-body">
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[280px_1fr]">
-          {/* Sessions List */}
-          <div className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-3">
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="text-[13px] font-bold">Sesi Count</h3>
-              <span className="text-[11px] text-[#6B6B73]">{sessions.length} sesi</span>
-            </div>
-            <div className="grid gap-1.5 max-h-80 overflow-auto">
-              {sessions.length === 0 && (
-                <EmptyState kind={loading ? "loading" : "empty"} what="sesi opname" title={loading ? undefined : "Belum ada sesi. Buat sesi baru."} compact testId="cc-sessions-state" />
-              )}
-              {sessions.map(s => (
-                <button key={s.id} data-testid={`cycle-count-session-${s.id}`}
-                  className={`rounded-lg border p-2.5 text-left transition-all hover:shadow-sm ${
-                    selectedSession?.id === s.id ? "border-[#007AFF] bg-white" : "border-[#EFF0F2] bg-white hover:border-[#C7C7CC]"
-                  } ${freshClass(freshIds, s.id)}`}
-                  onClick={() => { loadSession(s.id); setView("detail"); setErr(""); setMsg(""); }}>
-                  <div className="flex items-center justify-between">
-                    <span className="text-[12px] font-bold truncate">{s.name}{!lingkupGudang && s.work_entity_id && <span className="ml-1.5"><EntityBadge entityId={s.work_entity_id} /></span>}</span>
-                    <StatusBadge status={s.status} domain="cycle_count" />
-                  </div>
-                  <p className="text-[11px] text-[#6B6B73] mt-0.5">{s.warehouse_name}</p>
-                  <p className="text-[10.5px] text-[#8E8E93]">{(s.roll_mode ?? !!s.roll_count) ? `${s.scan_count ?? (s.roll_count?.scans || []).length} roll discan` : `${s.item_count ?? (s.items || []).length} item`} • {formatDate(s.created_at)}</p>
-                </button>
-              ))}
-            </div>
-            <ListLimitNote meta={listMeta} noun="sesi" onMore={loadMoreSessions} loading={moreBusy} testId="cycle-count-limit" />
-          </div>
-
-          {/* Main panel */}
-          <div>
-            {view === "detail" && selectedSession && (
-              <div className="grid gap-3">
-                {/* Session header */}
-                <div className="rounded-md border border-[#EFF0F2] bg-white p-3">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <h3 className="text-[14px] font-bold">{selectedSession.name}</h3>
-                      <p className="text-[12px] text-[#6B6B73]">{selectedSession.warehouse_name} • {selectedSession.created_by} • {formatDateTime(selectedSession.created_at)}</p>
-                    </div>
-                    <StatusBadge status={selectedSession.status} domain="cycle_count" size="md" testId="cc-detail-status" />
-                  </div>
-                  {selectedSession.notes && <p className="text-[12px] text-[#3C3C43] mt-1.5">{selectedSession.notes}</p>}
-                  {/* Dokumen — Laporan Stock Opname (Pratinjau · Unduh PDF · Kirim WA) */}
-                  <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-[#F0F1F3] pt-2.5">
-                    <span className="text-[11px] font-semibold uppercase tracking-wide text-[#8E8E93]">Dokumen</span>
-                    <DocumentActionsBar
-                      docType="cycle_count"
-                      sourceId={selectedSession.id}
-                      entityId={selectedSession.entity_id}
-                      number={selectedSession.number || selectedSession.name}
-                      label="Laporan Stock Opname"
-                      esignable={false}
-                      autoCheckSignature={false}
-                      currentUser={{ role: userRole }}
-                    />
-                  </div>
-                </div>
-
-                {(selectedSession.status === "open" || selectedSession.roll_count) && !(selectedSession.items || []).length && (
-                  <RollCountPanel key={selectedSession.id} session={selectedSession} canApprove={can(storedPerms(), "inventory", "approve_count")}
-                    onChanged={() => { loadSession(selectedSession.id); loadSessions(); }} />
-                )}
-
-                {/* Add item (only if open) */}
-                {selectedSession.status === "open" && !selectedSession.roll_count && (
-                  <div className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-3">
-                    <h3 className="text-[13px] font-bold mb-2">Tambah Produk ke Count</h3>
-                    <div className="flex gap-2 flex-wrap">
-                      <div className="flex-1 min-w-32">
-                        <ProductSelect compact triggerTestId="cc-add-product-select" value={addItem.product_id} label="Pilih Produk"
-                          onSelect={(p) => setAddItem({ ...addItem, product_id: p.id })} />
-                      </div>
-                      {/* FIX-3a (B3b INP-02) — bin dari struktur gudang sesi (terikat id), bukan teks bebas */}
-                      <BinSelect data-testid="cc-add-bin-select" warehouseId={selectedSession.warehouse_id} value={addItem.bin_id}
-                        onChange={(v) => setAddItem({ ...addItem, bin_id: v })} emptyLabel="Seluruh gudang (tanpa bin)"
-                        className="field flex-1 min-w-32" />
-                      <button onClick={addItemToSession} className="primary-button" data-testid="cc-add-item-button">
-                        <Plus size={13} /> Tambah
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Items table */}
-                {!selectedSession.roll_count && <div className="rounded-md border border-[#EFF0F2] bg-white p-3">
-                  <div className="flex items-center justify-between mb-2">
-                    <h3 className="text-[13px] font-bold">Item Count ({(selectedSession.items || []).length})</h3>
-                    {uncountedItems.length > 0 && (
-                      <span className="text-[11px] text-amber-600 flex items-center gap-1">
-                        <AlertTriangle size={11} /> {uncountedItems.length} belum dihitung
-                      </span>
-                    )}
-                  </div>
-                  <div className="grid gap-2">
-                    {(selectedSession.items || []).length === 0 && (
-                      <p className="text-[12px] text-[#8E8E93] py-4 text-center">Belum ada item. Tambah produk di atas.</p>
-                    )}
-                    {(selectedSession.items || []).map((item) => (
-                      <div key={item.id} data-testid={`cc-item-${item.id}`}
-                        className={`rounded-lg border p-2.5 ${
-                          item.status === "counted" ? "border-green-200 bg-green-50" : "border-[#EFF0F2] bg-[#FAFBFC]"
-                        }`}>
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <p className="text-[12px] font-semibold">{item.product_name}</p>
-                            <p className="text-[11px] text-[#6B6B73]">{item.sku}{item.bin_id ? ` • Bin: ${item.bin_code || "tanpa kode"}` : ""}{item.owner_entity_id ? ` • Pemilik: ${entityShortFromCtx(item.owner_entity_id)}` : ""}</p>
-                          </div>
-                          <div className="flex items-center gap-2 flex-shrink-0">
-                            <div className="text-right">
-                              <p className="text-[10.5px] text-[#8E8E93]">Expected</p>
-                              <p className="text-[13px] font-bold">{fmt.format(item.expected_qty)}</p>
-                            </div>
-                            {selectedSession.status === "open" && !item.adjustment ? (   // G3-A — yang stoknya sudah disesuaikan tidak dihitung lagi
-                              <div className="flex items-center gap-1.5">
-                                <input type="number" min="0" step="any" className="field !w-20 text-right" placeholder="Actual"
-                                  value={actualQty[item.id] ?? ""}
-                                  onChange={e => setActualQty({...actualQty, [item.id]: e.target.value})}
-                                  data-testid={`cc-actual-qty-${item.id}`} />
-                                <button onClick={() => updateActualQty(item.id)} className="secondary-button"
-                                  data-testid={`cc-save-qty-${item.id}`}>
-                                  <CheckCircle2 size={13} />
-                                </button>
-                              </div>
-                            ) : (
-                              <div className="text-right">
-                                <p className="text-[10.5px] text-[#8E8E93]">Actual</p>
-                                <p className={`text-[13px] font-bold ${
-                                  item.actual_qty > item.expected_qty ? "text-green-700"
-                                    : item.actual_qty < item.expected_qty ? "text-red-600"
-                                    : ""
-                                }`}>{item.actual_qty !== null && item.actual_qty !== undefined ? fmt.format(item.actual_qty) : "—"}</p>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                        {item.status === "counted" && item.actual_qty !== null && (
-                          <div className={`mt-1.5 text-[11px] font-semibold ${
-                            Math.abs(item.actual_qty - item.expected_qty) < 0.001 ? "text-green-700"
-                              : item.actual_qty > item.expected_qty ? "text-blue-700" : "text-red-600"
-                          }`}>
-                            Selisih: {item.actual_qty - item.expected_qty > 0 ? "+" : ""}{fmt.format(item.actual_qty - item.expected_qty)} unit
-                          </div>
-                        )}
-                        <AdjustmentLine adj={item.adjustment} itemId={item.id} />
-                      </div>
-                    ))}
-                  </div>
-                </div>}
-
-                {/* Discrepancies (for submitted/approved) */}
-                {selectedSession.status !== "open" && (selectedSession.discrepancies || []).length > 0 && (
-                  <div className="rounded-md border border-amber-200 bg-amber-50 p-3">
-                    <h3 className="text-[13px] font-bold text-amber-800 mb-2">
-                      Selisih ({selectedSession.discrepancies.length} item)
-                    </h3>
-                    <div className="grid gap-1.5">
-                      {selectedSession.discrepancies.map(d => (
-                        <div key={d.item_id} className="flex items-center justify-between text-[12px]">
-                          <span className="font-semibold">{d.product_name} <span className="text-[#6B6B73] font-normal">{d.sku}</span></span>
-                          <span className="font-bold">
-                            Expected: {fmt.format(d.expected_qty)} → Actual: {fmt.format(d.actual_qty)}
-                            <span className={`ml-2 ${
-                              d.difference > 0 ? "text-blue-700" : "text-red-700"
-                            }`}>
-                              ({d.difference > 0 ? "+" : ""}{fmt.format(d.difference)})
-                            </span>
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                <CatatanOpname session={selectedSession} testId="cc-catatan" onBuka={(s) => loadSession(s.id).catch((e) => setErr(apiErrorText(e, "Opname lanjutannya belum bisa dibuka.")))} />
-                {!selectedSession.roll_count && <OpnamePerPt rows={selectedSession.per_pt} testId="cc-per-pt" />}
-
-                {(selectedSession.exceptions || []).length > 0 && (
-                  <p data-testid="cc-exceptions" className="rounded-md border border-orange-200 bg-orange-50 p-2.5 text-[12px] font-semibold text-orange-800">
-                    {selectedSession.exceptions.length} baris belum sepenuhnya diterapkan — tindak lanjuti manual (lihat "belum terterapkan" per item).
-                  </p>)}
-                {/* Actions */}
-                <div className="flex gap-2 flex-wrap">
-                  {selectedSession.status === "open" && canSubmit && (
-                    <button onClick={submitSession} className="primary-button" data-testid="cc-submit-button">
-                      <ArrowRight size={13} /> Kirim ke Manajer
-                    </button>
-                  )}
-                  {canApprove && (
-                    <>
-                      <input placeholder="Alasan persetujuan…" value={approveReason}
-                        onChange={e => setApproveReason(e.target.value)}
-                        className="field flex-1 min-w-32" data-testid="cc-approve-reason-input" />
-                      <input placeholder="Alasan biaya nol (bila surplus tanpa HPP acuan)" value={zeroCostReason}
-                        onChange={e => setZeroCostReason(e.target.value)}
-                        className="field flex-1 min-w-32" data-testid="cc-zero-cost-reason-input" />
-                      <button onClick={approveSession} className="primary-button !bg-green-600 !border-green-600 hover:!bg-green-700" data-testid="cc-approve-button">
-                        <CheckCircle2 size={13} /> Setujui
-                      </button>
-                      <input placeholder="Alasan penolakan (wajib)..." value={rejectReason}
-                        onChange={e => setRejectReason(e.target.value)}
-                        className="field flex-1 min-w-32" data-testid="cc-reject-reason-input" />
-                      <button onClick={rejectSession} className="secondary-button !border-red-300 !text-red-700" data-testid="cc-reject-button">
-                        <XCircle size={13} /> Reject
-                      </button>
-                    </>
-                  )}
-                  {canReopen && (
-                    <button onClick={reopenSession} className="secondary-button" data-testid="cc-reopen-button">
-                      Hitung ulang
-                    </button>
-                  )}
-                </div>
-              </div>
+            {(buka || perRoll) && !items.length && (
+              <RollCountPanel key={sesi.id} session={sesi} canApprove={can(storedPerms(), "inventory", "approve_count")}
+                onChanged={() => { loadSession(sesi.id); loadSessions(); }} />
             )}
 
-            {view === "list" && sessions.length === 0 && !loading && (
-              <div className="rounded-md border border-dashed border-[#C7C7CC] p-8 text-center">
-                <ClipboardList size={32} className="mx-auto text-[#C7C7CC] mb-2" />
-                <p className="text-[13px] text-[#6B6B73]">Belum ada sesi stock opname.</p>
-                <p className="text-[12px] text-[#8E8E93]">Klik "Buat Sesi" untuk memulai stock opname.</p>
-              </div>
+            {!perRoll && (
+              <section className="grid gap-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h4 className="font-bold">Hitung per barang</h4>
+                  <span className="text-kn-text-2" data-testid="cc-ringkas">{[
+                    `${formatQty(items.length)} barang`, uncountedItems.length > 0 && `${uncountedItems.length} belum dihitung`,
+                    !buka && `${(sesi.discrepancies || []).length} selisih`].filter(Boolean).join(", ")}</span>
+                </div>
+                {buka && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="min-w-[200px] flex-1">
+                      <ProductSelect compact triggerTestId="cc-add-product-select" value={addItem.product_id} label="Pilih barang"
+                        onSelect={(p) => setAddItem({ ...addItem, product_id: p.id })} />
+                    </div>
+                    {/* FIX-3a (B3b INP-02) — rak dari struktur gudang (terikat id), bukan teks bebas */}
+                    <BinSelect data-testid="cc-add-bin-select" warehouseId={sesi.warehouse_id} value={addItem.bin_id}
+                      onChange={(v) => setAddItem({ ...addItem, bin_id: v })} emptyLabel="Seluruh gudang" className="field min-w-[180px] flex-1" />
+                    <Button icon={Plus} testId="cc-add-item-button" disabled={!addItem.product_id} onClick={addItemToSession}>Tambah barang</Button>
+                  </div>
+                )}
+                <ResponsiveTable testId="cc-items" rows={items} rowKey="id" rowTestId={(it) => `cc-item-${it.id}`} cardFields={8}
+                  empty={buka ? "Belum ada barang. Tambahkan barang, atau hitung per roll di atas." : "Tidak ada barang di opname ini."}
+                  columns={[
+                    { key: "product_name", header: "Barang", mobile: "title", lebar: 230, render: (it) => <span title={it.sku}>{it.product_name || it.sku}</span> },
+                    { key: "tempat", header: "Rak, pemilik", mobile: "subtitle", render: (it) => [it.bin_id ? it.bin_code || "rak tanpa kode" : "Seluruh gudang", it.owner_entity_id && entityShortFromCtx(it.owner_entity_id)].filter(Boolean).join(", ") },
+                    { key: "expected_qty", header: "Di sistem", align: "right", render: (it) => formatQty(it.expected_qty) },
+                    { key: "actual_qty", header: "Dihitung", align: "right", mobileWrap: buka, render: (it) => (buka && !it.adjustment ? (   // G3-A — yang stoknya sudah disesuaikan tidak dihitung lagi
+                      <span className="inline-flex items-center justify-end gap-1">
+                        <DecimalInput className="field !w-24 text-right" min={0} value={actualQty[it.id] ?? ""} aria-label={`Jumlah dihitung ${it.product_name || it.sku}`}
+                          onChange={(v) => setActualQty({ ...actualQty, [it.id]: v })} data-testid={`cc-actual-qty-${it.id}`} />
+                        <Button kecil testId={`cc-save-qty-${it.id}`} disabled={actualQty[it.id] === undefined || actualQty[it.id] === ""} onClick={() => updateActualQty(it.id)}>Simpan</Button>
+                      </span>) : sudahHitung(it) ? formatQty(it.actual_qty) : "") },
+                    { key: "selisih", header: "Selisih", align: "right", mobile: "amount", render: (it) => {
+                      if (it.status !== "counted" || !sudahHitung(it)) return <span className="text-kn-text-2">Belum dihitung</span>;
+                      const beda = it.actual_qty - it.expected_qty;
+                      return Math.abs(beda) < 0.001 ? <span className="text-kn-success-text">Cocok</span>
+                        : <b className={beda > 0 ? "text-kn-action" : "text-kn-danger-text"}>{beda > 0 ? "+" : ""}{formatQty(beda)}</b>;
+                    } },
+                    items.some((it) => it.adjustment) ? { key: "adjustment", header: "Penyesuaian stok", wrap: true, mobileWrap: true, lebar: 260, render: (it) => (it.adjustment ? <AdjustmentLine adj={it.adjustment} itemId={it.id} /> : "") } : null,
+                  ].filter(Boolean)} />
+              </section>
+            )}
+            {!perRoll && <OpnamePerPt rows={sesi.per_pt} testId="cc-per-pt" />}
+            {(sesi.exceptions || []).length > 0 && (
+              <p data-testid="cc-exceptions" className="text-kn-warning-text">{sesi.exceptions.length} baris belum sepenuhnya diterapkan ke stok. Lihat kolom Penyesuaian stok, lalu tangani satu per satu.</p>
+            )}
+            {canApprove && (
+              <section className="grid grid-cols-1 gap-3 border-t border-kn-divider pt-4 sm:grid-cols-2">
+                <label className="grid gap-1"><span className="text-fs-13 font-semibold">Alasan persetujuan, boleh kosong</span>
+                  <input value={approveReason} onChange={(e) => setApproveReason(e.target.value)} className="field" data-testid="cc-approve-reason-input" /></label>
+                <label className="grid gap-1"><span className="text-fs-13 font-semibold">Alasan biaya nol, bila barang lebih belum punya harga pokok</span>
+                  <input value={zeroCostReason} onChange={(e) => setZeroCostReason(e.target.value)} className="field" data-testid="cc-zero-cost-reason-input" /></label>
+              </section>
             )}
           </div>
-        </div>
-      </div>
+        </DetailPopup>
+      )}
 
-      {/* Fase 3 · P5 (L-03) — form "Buat Sesi" dulu diselipkan di panel kanan (di HP terdorong ke bawah daftar
-          sesi); kini pop-up baku. Isian sama. */}
-      <FormModal open={view === "create"} onClose={() => { setView("list"); setErr(""); }} title="Buat Sesi Stock Opname Baru"
-        subtitle="Pilih gudang yang dihitung; produk/roll ditambahkan sesudah sesi dibuat" icon={ClipboardList}
-        testId="cc-create-modal" onSubmit={createSession} submitLabel="Buat Sesi"
+      <FormModal open={view === "create"} onClose={() => { setView("list"); setErr(""); }} title="Buat opname"
+        testId="cc-create-modal" onSubmit={createSession} submitLabel="Buat opname"
         submitTestId="cc-create-session-button" error={view === "create" ? err : ""} submitDisabled={!form.warehouse_id}>
-        <div className="grid gap-2">
-          <KNSelect
-            data-testid="cc-warehouse-select"
-            className="field"
-            value={form.warehouse_id}
-            onValueChange={v => setForm({...form, warehouse_id: v})}
-            placeholder="Pilih Gudang"
-            options={warehouses.map(w => ({ value: w.id, label: `${w.name} — ${w.city}` }))}
-          />
-          <input placeholder="Nama sesi (opsional)" value={form.name} onChange={e => setForm({...form, name: e.target.value})} className="field" data-testid="cc-session-name-input" />
-          <textarea placeholder="Catatan (opsional)" value={form.notes} onChange={e => setForm({...form, notes: e.target.value})} className="field" rows={2} data-testid="cc-session-notes-input" />
+        <div className="grid gap-3">
+          <label className="grid gap-1"><span className="text-fs-13 font-semibold">Gudang yang dihitung *</span>
+            <KNSelect data-testid="cc-warehouse-select" className="field" value={form.warehouse_id} placeholder="Pilih gudang"
+              onValueChange={(v) => setForm({ ...form, warehouse_id: v })}
+              options={warehouses.map((w) => ({ value: w.id, label: [w.name, w.city].filter(Boolean).join(", ") }))} /></label>
+          <label className="grid gap-1"><span className="text-fs-13 font-semibold">Nama, boleh kosong</span>
+            <input placeholder="Contoh: Opname akhir bulan" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="field" data-testid="cc-session-name-input" /></label>
+          <label className="grid gap-1"><span className="text-fs-13 font-semibold">Catatan, boleh kosong</span>
+            <textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="field" rows={2} data-testid="cc-session-notes-input" /></label>
         </div>
       </FormModal>
     </section>
   );
 }
-

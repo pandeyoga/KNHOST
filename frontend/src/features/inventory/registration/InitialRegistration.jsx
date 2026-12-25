@@ -1,21 +1,24 @@
 /**
- * PREP-B — layar desktop "Pendaftaran awal gedung" (tab Stock Opname · metode Pendaftaran awal).
+ * PREP-B — layar desktop "Pendaftaran awal gedung" (tab Opname · metode Pendaftaran awal).
  *
  * Kenapa ada: klien tidak yakin isi & jumlah stoknya (KEPUTUSAN_GATE_RFID §8) — stok lama tidak ditautkan ke data
  * lama, tetapi DIDAFTARKAN ULANG dari fisik per gedung (roll + tag lahir bersamaan). Layar ini: daftar sesi, buat sesi
- * (gedung, cakupan zona/rak, mode pembekuan K-OPN-03, mode EPC K-OPN-05), lalu rincian sesi di sebelahnya (progres per
+ * (gedung, cakupan zona/rak, mode pembekuan K-OPN-03, mode EPC K-OPN-05), lalu rincian sesi di jendela (progres per
  * rak, rekonsiliasi per produk, persetujuan massal). Isian lapangan dilakukan di HP (Pindai › Daftar Awal).
  */
 import { useEffect, useState } from "react";
-import { Plus, RefreshCw, ScanLine } from "lucide-react";
+import { Plus } from "lucide-react";
+import Button from "../../../components/Button";
+import HelpTip from "../../../components/HelpTip";
 import KNSelect from "../../../components/KNSelect";
+import ListToolbar from "../../../components/ListToolbar";
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import FormModal from "../../../components/FormModal";
 import ErrorNotice from "../../../components/ErrorNotice";
 import axios, { API } from "../../../services/apiClient";
 import { apiErrorText } from "../../../utils/apiError";
 import { EPC_OPTIONS, FREEZE_OPTIONS, STATUS_LABEL, regApi, scopeOptions } from "./registrationApi";
 import StatusBadge from "../../../components/StatusBadge";   // FIX-8 — lencana baku
-import EmptyState from "../../../components/EmptyState";   // FIX-8 — memuat ≠ kosong
 import { formatDate } from "../../../utils/formatters";   // FIX-8 (G-OUT-01) — tanggal WIB
 import RegistrationDetail from "./RegistrationDetail";
 import ExportMenu from "../../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
@@ -25,10 +28,13 @@ import { LIVE_TOPICS_REGISTRATION } from "../../wms/liveWmsTopics";
 
 const EMPTY = { warehouse_id: "", name: "", notes: "", freeze_mode: "zone", epc_mode: "read", node_ids: [] };
 
+const Isian = ({ label, children }) => <label className="grid gap-1"><span className="text-fs-13 font-semibold">{label}</span>{children}</label>;
+
 export default function InitialRegistration({ warehouses = [] }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
+  const [loadErr, setLoadErr] = useState(null);   // galat muat daftar tampil di dalam tabel
   const [selectedId, setSelectedId] = useState("");
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState(EMPTY);
@@ -51,8 +57,8 @@ export default function InitialRegistration({ warehouses = [] }) {
       const r = await regApi.listPage(lim.limit ? lim : undefined);
       if (!turn.current()) return;
       if (turn.quiet) markFrom(rows, r.rows);
-      setRows(r.rows); setListMeta(metaOf(r, r.rows.length)); setErr("");
-    } catch (e) { if (turn.current() && !turn.quiet) setErr(apiErrorText(e, "Gagal memuat sesi pendaftaran")); }
+      setRows(r.rows); setListMeta(metaOf(r, r.rows.length)); setLoadErr(null);
+    } catch (e) { if (turn.current() && !turn.quiet) setLoadErr(e); }
     finally { if (turn.end()) setLoading(false); }
   };
   useLive(LIVE_TOPICS_REGISTRATION.list, (o) => load(o), { anyEntity: true });   // daftar lintas PT
@@ -63,7 +69,7 @@ export default function InitialRegistration({ warehouses = [] }) {
       const seen = new Set(rows.map((x) => x.id));
       const next = [...rows, ...r.rows.filter((x) => !seen.has(x.id))];
       setRows(next); setListMeta(metaOf(r, next.length));
-    } catch (e) { setErr(apiErrorText(e, "Gagal memuat sesi berikutnya")); }
+    } catch (e) { setErr(apiErrorText(e, "Sesi berikutnya gagal dimuat.")); }
     setMoreBusy(false);
   };
   useEffect(() => { load(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -72,7 +78,7 @@ export default function InitialRegistration({ warehouses = [] }) {
     if (!form.warehouse_id) { setZones([]); return; }
     axios.get(`${API}/warehouses/${form.warehouse_id}/locations`)
       .then((r) => setZones(r.data?.zones || []))
-      .catch((e) => setFormErr(apiErrorText(e, "Gagal memuat struktur gudang")));
+      .catch((e) => setFormErr(apiErrorText(e, "Susunan rak gudang gagal dimuat.")));
   }, [form.warehouse_id]);
 
   const toggleNode = (id) => setForm((f) => ({ ...f, node_ids: f.node_ids.includes(id) ? f.node_ids.filter((x) => x !== id) : [...f.node_ids, id] }));
@@ -84,80 +90,56 @@ export default function InitialRegistration({ warehouses = [] }) {
       setCreating(false); setForm(EMPTY);
       await load();
       setSelectedId(s.id);
-    } catch (e) { setFormErr(apiErrorText(e, "Gagal membuat sesi pendaftaran")); }
+    } catch (e) { setFormErr(apiErrorText(e, "Sesi belum terbuat.")); }
     setBusy(false);
   };
 
   const zoneMode = form.freeze_mode === "zone";
   const options = scopeOptions(zones);
   return (
-    <section className="section-card" data-testid="reg-panel">
-      <div className="section-head max-sm:!flex-col max-sm:!items-start max-sm:gap-2">
-        <div className="min-w-0">
-          <span className="kicker">Stock Opname · Pendaftaran awal gedung</span>
-          <h2>Daftar ulang stok dari fisik (roll + tag lahir bersamaan)</h2>
-        </div>
-        <div className="flex items-center gap-2">
+    <section data-testid="reg-panel">
+      <ListToolbar testId="reg-bilah" count={`${rows.length} sesi`} actions={(
+        <>
+          <HelpTip testId="reg-bantuan" text="Seluruh stok satu gudang didaftarkan ulang dari barang yang ada; data lama hanya pembanding. Petugas menempel label dan mengisi panjangnya di HP lewat Pindai, Daftar Awal. Kemajuan, perbandingan, dan persetujuannya di sini." />
           <ExportMenu dataset="cycle_count_sessions" label="pendaftaran-awal" scope="work" testId="reg-export"
             filters={[["mode", "eq", "registration"]]} sort={[{ key: "created_at", dir: "desc" }]} />
-          <button className="primary-button" data-testid="reg-new" onClick={() => { setCreating(true); setFormErr(""); }}><Plus size={13} /> Sesi baru</button>
-          <button className="secondary-button" data-testid="reg-refresh" onClick={load} aria-label="Muat ulang"><RefreshCw size={13} className={loading ? "animate-spin" : ""} /></button>
-        </div>
-      </div>
-      {err && <div className="mx-4 mb-2"><ErrorNotice message={err} onRetry={load} onDismiss={() => setErr("")} testId="reg-error" /></div>}
-      <div className="section-body">
-        <p className="mb-3 text-[11.5px] text-[#6B6B73]">
-          Data lama hanya pembanding. Tim gudang menempel tag & mengisi baris di HP (<b>Pindai › Daftar Awal</b>);
-          di sini progres per rak, perbandingan per produk dan persetujuan massal oleh pemegang wewenang ACC opname.
-        </p>
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[300px_1fr]">
-          <div className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-3" data-testid="reg-list">
-            <div className="mb-2 flex items-center justify-between"><h3 className="text-[13px] font-bold">Sesi</h3><span className="text-[11px] text-[#6B6B73]">{rows.length} sesi</span></div>
-            {rows.length === 0 && <EmptyState kind={loading ? "loading" : "empty"} what="sesi pendaftaran awal" compact testId="reg-empty" />}
-            <div className="grid max-h-[28rem] gap-1.5 overflow-auto">
-              {rows.map((s) => (
-                <button key={s.id} type="button" data-testid={`reg-session-${s.id}`} onClick={() => setSelectedId(s.id)}
-                  className={`rounded-lg border bg-white p-2.5 text-left ${selectedId === s.id ? "border-[#007AFF]" : "border-[#EFF0F2] hover:border-[#C7C7CC]"} ${freshClass(freshIds, s.id)}`}>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-[12px] font-bold">{s.number || s.name}</span>
-                    <StatusBadge status={s.status} domain="registration" label={STATUS_LABEL[s.status] || s.status_label} />
-                  </div>
-                  <p className="mt-0.5 text-[11px] text-[#6B6B73]">{s.warehouse_name} · {(s.registration?.node_labels || []).join(", ")}</p>
-                  <p className="text-[10.5px] text-[#8E8E93]">{s.freeze?.active ? "Beku aktif" : "Tidak membekukan"} · {formatDate(s.created_at)}</p>
-                </button>
-              ))}
-            </div>
-            <ListLimitNote meta={listMeta} noun="sesi" onMore={loadMore} loading={moreBusy} testId="reg-limit" />
-          </div>
-          {selectedId ? <RegistrationDetail key={selectedId} sessionId={selectedId} onChanged={load} /> : (
-            <div className="rounded-md border border-dashed border-[#C7C7CC] p-8 text-center text-[12.5px] text-[#6B6B73]" data-testid="reg-pick-hint">
-              <ScanLine size={28} className="mx-auto mb-2 text-[#C7C7CC]" />Pilih sesi di kiri, atau buat sesi baru per gedung.
-            </div>
-          )}
-        </div>
-      </div>
+          <Button jenis="utama" icon={Plus} testId="reg-new" onClick={() => { setCreating(true); setFormErr(""); }}>Buat sesi</Button>
+        </>
+      )} />
+      <ErrorNotice message={err} onDismiss={() => setErr("")} testId="reg-error" />
+      <ResponsiveTable testId="reg-list" rows={rows} rowKey="id" rowTestId={(x) => `reg-session-${x.id}`} loading={loading && !rows.length} error={loadErr} onRetry={load}
+        what="pendaftaran awal" empty="Belum ada pendaftaran awal. Buat satu sesi untuk tiap gudang." activeKey={selectedId} rowClassName={(x) => freshClass(freshIds, x.id)}
+        onRowClick={(x) => setSelectedId(x.id)}
+        columns={[
+          { key: "number", header: "Nomor", mobile: "title", render: (x) => <b>{x.number || x.name}</b> },
+          { key: "warehouse_name", header: "Gudang", mobile: "subtitle" },
+          { key: "node_labels", header: "Bagian yang didaftarkan", lebar: 260, render: (x) => (x.registration?.node_labels || []).join(", ") },
+          { key: "freeze", header: "Barang dibekukan", render: (x) => (x.freeze?.active ? "Ya" : "Tidak") },
+          { key: "created_at", header: "Tanggal", render: (x) => formatDate(x.created_at) },
+          { key: "status", header: "Status", mobile: "badge", render: (x) => <StatusBadge status={x.status} domain="registration" label={STATUS_LABEL[x.status] || x.status_label} /> },
+        ]} />
+      <ListLimitNote meta={listMeta} noun="sesi" onMore={loadMore} loading={moreBusy} testId="reg-limit" />
+      {selectedId && <RegistrationDetail key={selectedId} sessionId={selectedId} onChanged={load} onClose={() => setSelectedId("")} />}
 
-      <FormModal open={creating} onClose={() => setCreating(false)} title="Sesi pendaftaran awal gedung" icon={ScanLine}
-        subtitle="Gedung, cakupan, cara pembekuan & sumber EPC. Pembekuan aktif saat sesi DIMULAI."
+      <FormModal open={creating} onClose={() => setCreating(false)} title="Buat pendaftaran awal"
+        subtitle="Barangnya baru dibekukan saat sesi dimulai"
         testId="reg-create-modal" onSubmit={create} submitLabel="Buat sesi" submitTestId="reg-create-submit" busy={busy}
         error={formErr} submitDisabled={!form.warehouse_id || (zoneMode && !form.node_ids.length)}>
-        <div className="grid gap-2">
-          <KNSelect data-testid="reg-create-wh" className="field" value={form.warehouse_id} placeholder="Pilih gedung/gudang"
+        <div className="grid gap-3">
+          <Isian label="Gudang *"><KNSelect data-testid="reg-create-wh" className="field" value={form.warehouse_id} placeholder="Pilih gudang"
             onValueChange={(v) => setForm({ ...form, warehouse_id: v, node_ids: [] })}
-            options={warehouses.map((w) => ({ value: w.id, label: [w.name, w.city].filter(Boolean).join(" — ") }))} />
-          <KNSelect data-testid="reg-create-freeze" className="field" value={form.freeze_mode}
-            onValueChange={(v) => setForm({ ...form, freeze_mode: v })} options={FREEZE_OPTIONS} />
-          <KNSelect data-testid="reg-create-epc" className="field" value={form.epc_mode}
-            onValueChange={(v) => setForm({ ...form, epc_mode: v })} options={EPC_OPTIONS} />
+            options={warehouses.map((w) => ({ value: w.id, label: [w.name, w.city].filter(Boolean).join(", ") }))} /></Isian>
+          <Isian label="Barang yang dibekukan selama pendaftaran"><KNSelect data-testid="reg-create-freeze" className="field" value={form.freeze_mode}
+            onValueChange={(v) => setForm({ ...form, freeze_mode: v })} options={FREEZE_OPTIONS} /></Isian>
+          <Isian label="Kode label RFID"><KNSelect data-testid="reg-create-epc" className="field" value={form.epc_mode}
+            onValueChange={(v) => setForm({ ...form, epc_mode: v })} options={EPC_OPTIONS} /></Isian>
           {form.warehouse_id && (
-            <fieldset className="rounded-md border border-[#EFF0F2] p-2" data-testid="reg-create-scope">
-              <legend className="px-1 text-[11px] font-semibold text-[#6B6B73]">
-                Cakupan {zoneMode ? "(wajib — zona/rak yang dibekukan)" : "(kosong = seluruh gedung)"}
-              </legend>
-              {options.length === 0 && <p className="text-[11.5px] text-[#8E8E93]">Gudang belum punya struktur zona/rak.</p>}
-              <div className="grid max-h-56 gap-1 overflow-auto sm:grid-cols-2">
+            <fieldset data-testid="reg-create-scope">
+              <legend className="mb-1 text-fs-13 font-semibold">{zoneMode ? "Zona atau rak yang didaftarkan *" : "Zona atau rak yang didaftarkan; kosong berarti seluruh gudang"}</legend>
+              {options.length === 0 && <p className="text-kn-text-2">Gudang ini belum punya zona dan rak.</p>}
+              <div className="grid max-h-56 grid-cols-1 gap-1 overflow-auto sm:grid-cols-2">
                 {options.map((o) => (
-                  <label key={o.id} className={`flex items-center gap-2 text-[12px] ${o.kind === "rak" ? "pl-4" : "font-semibold"}`}>
+                  <label key={o.id} className={`flex min-h-[32px] items-center gap-2 ${o.kind === "rak" ? "pl-4" : "font-semibold"}`}>
                     <input type="checkbox" checked={form.node_ids.includes(o.id)} onChange={() => toggleNode(o.id)} data-testid={`reg-scope-${o.id}`} />
                     {o.label}
                   </label>
@@ -165,8 +147,8 @@ export default function InitialRegistration({ warehouses = [] }) {
               </div>
             </fieldset>
           )}
-          <input className="field" placeholder="Nama sesi (opsional)" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} data-testid="reg-create-name" />
-          <textarea className="field" rows={2} placeholder="Catatan (opsional)" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+          <Isian label="Nama, boleh kosong"><input className="field" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} data-testid="reg-create-name" /></Isian>
+          <Isian label="Catatan, boleh kosong"><textarea className="field" rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Isian>
         </div>
       </FormModal>
     </section>

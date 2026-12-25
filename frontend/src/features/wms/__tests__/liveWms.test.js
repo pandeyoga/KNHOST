@@ -499,7 +499,7 @@ describe("Pendaftaran awal gedung (InitialRegistration)", () => {
     });
     const host = await mount(<InitialRegistration warehouses={[]} />);
     await klik(q(host, "reg-session-cc_1"));
-    expect(q(host, "reg-rack-k1").textContent).toMatch(/3/);
+    expect(q(document, "reg-rack-k1").textContent).toMatch(/3/);
     expect(panggilan("/api/registration/sessions/cc_1")).toHaveLength(1);
 
     lines = 7;
@@ -510,8 +510,8 @@ describe("Pendaftaran awal gedung (InitialRegistration)", () => {
     await kirim(["handheld", "cycle-count", "inventory"], ["cc_1"]);
     await maju(600);
     expect(panggilan("/api/registration/sessions/cc_1")).toHaveLength(2);
-    expect(q(host, "reg-detail")).not.toBeNull();
-    expect(q(host, "reg-rack-k1").textContent).toMatch(/7/);
+    expect(q(document, "reg-detail")).not.toBeNull();
+    expect(q(document, "reg-rack-k1").textContent).toMatch(/7/);
     expect(panggilan("/api/registration/sessions")).toHaveLength(1);   // daftar tidak ikut sinyal handheld
   });
 });
