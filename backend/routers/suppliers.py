@@ -16,7 +16,7 @@ from db import db
 from dependencies import require_permission, audit
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID
 from entity_scope import entity_ctx, resolve_list_scope_inherit, assert_entity_access
-from services import master_status
+from services import master_status, nama_pemasok
 from services import owner_scope   # G1-E — satu pengambil dokumen lewat id (PT + pemilik)
 from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope
 from schemas import SupplierCreate, SupplierPriceListCreate, GenericPatch
@@ -197,6 +197,7 @@ async def create_supplier(payload: SupplierCreate, request: Request) -> Dict[str
     except Exception:   # KODE P-10 — baris tidak tertulis → klaim kode singkatnya dilepas
         await _kode.batalkan_kode_pemasok(prep, kode_singkat)
         raise
+    nama_pemasok.lupakan()
     await audit(actor["name"], "supplier_created", "supplier", doc["id"],
                 {"code": code, "name": doc["name"], "npwp": doc["npwp"],
                  "origin_type": origin_type})
@@ -314,6 +315,7 @@ async def update_supplier(supplier_id: str, payload: GenericPatch, request: Requ
     except Exception:
         await _kode.batalkan_kode_pemasok(prep, kode_baru or "")
         raise
+    nama_pemasok.lupakan()
     ikut = await _kode.rampungkan_kode_pemasok(prep, kode_baru or "") if prep else []
     await audit(actor["name"], "supplier_updated", "supplier", supplier_id,
                 {**updates, **({"kode_singkat_salinan_ikut": ikut} if ikut else {})},

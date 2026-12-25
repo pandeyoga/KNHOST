@@ -297,7 +297,11 @@ async def test_AGT1_U11_galat_isian_sebelum_klaim(klien, kepala_admin, db, siap,
 
 # ── U12 · U13 — pencarian asisten hanya data PT pengguna ─────────────────────────────────────────────────────────────
 async def test_AGT1_U12_cari_pemasok_bersaring_pt(klien, akun, sesi, db, siap):
-    h = await sesi(await akun("sales", entitas=(KSC,)))
+    # G2-D — sales tidak melihat pemasok (keputusan pemilik), jadi tidak bisa mencarinya juga.
+    r = await klien.post("/api/ai/tools/find_entities", headers=await sesi(await akun("sales", entitas=(KSC,))),
+                         json={"kind": "supplier", "query": "s"})
+    assert r.status_code == 400 and "tidak tersedia" in r.json()["detail"], r.text
+    h = await sesi(await akun("md", entitas=(KSC,)))
     r = await klien.post("/api/ai/tools/find_entities", headers=h, json={"kind": "supplier", "query": "s"})
     assert r.status_code == 200, r.text
     ids = {c["id"] for c in r.json()["candidates"]}

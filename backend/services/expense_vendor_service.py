@@ -18,6 +18,7 @@ from fastapi import HTTPException
 
 from core_utils import new_id, now_iso, safe_doc
 from db import db
+from services import nama_pemasok
 from services import vendor_kind as vk
 
 #: Field yang boleh diisi/diubah lewat layar Pemasok Non-produk.
@@ -102,6 +103,7 @@ async def buat(data: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
            **isi, "status": "active", "origin_type": "local", "created_by": actor.get("name", ""),
            "created_by_id": actor.get("id", ""), "created_at": now, "updated_at": now}
     await db.suppliers.insert_one(dict(doc))
+    nama_pemasok.lupakan()
     await audit(actor.get("name", ""), "expense_vendor_created", "supplier", doc["id"],
                 {"code": doc["code"], "name": doc["name"], "vendor_kind": vk.NON_PRODUK})
     return safe_doc(doc)
@@ -157,6 +159,7 @@ async def ubah(vendor_id: str, data: Dict[str, Any], actor: Dict[str, Any]) -> D
     isi["updated_at"] = now_iso()
     baru = await db.suppliers.find_one_and_update({"id": vendor_id, **vk.Q_NON_PRODUK}, {"$set": isi},
                                                   projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    nama_pemasok.lupakan()
     await audit(actor.get("name", ""), "expense_vendor_updated", "supplier", vendor_id,
                 {k: v for k, v in isi.items() if k != "updated_at"}, before={k: lama.get(k) for k in isi})
     return safe_doc(baru)
