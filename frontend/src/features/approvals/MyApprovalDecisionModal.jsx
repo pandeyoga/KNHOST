@@ -32,9 +32,11 @@ async function send(item, action, form) {
     return approve ? approvePr(item.id, { notes: form.note }) : rejectPr(item.id, { notes: form.reason });
   }
   if (item.stage === "makloon_claim") {
+    // G2-C — klaim yang tampil di antrean ikut dikirim: sudah diajukan ulang dengan nilai lain → 409.
+    const dilihat = { status: "pending_approval", action: item.claim_action, amount: item.amount };
     return approve
-      ? approveMakloonClaim(item.id, { step_seq: item.step_seq, note: form.note })
-      : rejectMakloonClaim(item.id, { step_seq: item.step_seq, reason: form.reason });
+      ? approveMakloonClaim(item.id, { step_seq: item.step_seq, note: form.note, dilihat })
+      : rejectMakloonClaim(item.id, { step_seq: item.step_seq, reason: form.reason, dilihat });
   }
   throw new Error("Tahap ini tidak diputus dari panel Matriks divisi.");
 }
