@@ -328,7 +328,7 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
         </>
       )}>
       <p className="mb-3 text-fs-13">{belumDikirim ? "Barangnya belum dikirim. Rollnya kembali seperti semula, dan dokumennya tetap tersimpan." : <>Jurnal dibalik ({ret.supplier_outcome === "refund" ? "uang kembalian dibatalkan" : "potongan hutang dipulihkan"}),
-        barang kembali ke stok, dan nota debit{ret.debit_note_number ? ` ${ret.debit_note_number}` : ""} batal. Dokumennya tetap tersimpan.</>}</p>
+        barang kembali ke stok, dan nota debit{ret.debit_note_number ? ` ${ret.debit_note_number}` : ""} batal. Dokumennya tetap tersimpan.{ret.source === "qc_reject" ? " Rollnya masuk karantina dan tugas QC-nya dibuka lagi." : ""}</>}</p>
       <label className="field-label" htmlFor="pr-reverse-alasan">Alasan pembatalan</label>
       <textarea id="pr-reverse-alasan" data-testid="pr-reverse-reason" className="textarea w-full" rows={3}
         placeholder="mis. salah input retur / barang tidak jadi diretur..."

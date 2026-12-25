@@ -23,7 +23,7 @@ from pymongo.errors import DuplicateKeyError  # noqa: E402
 from db import client, db  # noqa: E402
 
 BERKAS = ("G7-T2_gudang", "G7-T2_pesanan_stok", "G7-T2_retur", "G7-T2_retur_beli", "G7-T2_kiriman_retur", "G7-T2_balik_asal",
-          "P2-A_roll_dipegang")
+          "P2-A_roll_dipegang", "P2-A_tolak_dan_sebagian")
 putar = asyncio.new_event_loop()
 asyncio.set_event_loop(putar)
 os.register_at_fork(after_in_child=lambda: setattr(client, "_io_loop", None))   # proses anak memakai putarannya sendiri
