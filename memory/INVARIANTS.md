@@ -277,3 +277,9 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
 - **INV-HARGA-RETUR-01 — retur, perkiraannya, dan pesanan penggantinya membaca satu harga yang berlaku** (G6-C putaran 4): pintu
   `services/harga_berlaku.py`; uang muka dan piutang pesanan diseimbangkan satu pintu `gl_service.seimbangkan_uang_muka`. Barang yang sama
   tidak pernah ditagih dua kali. Uji: `tests_mem/test_GB_G6-C_*`.
+- **INV-TAX-OUT-02 — PPN faktur terbit tiap pesanan, dikurangi dokumen returnya, sama dengan PPN nilai sesudah koreksi** (G6-B putaran 5),
+  atau selisihnya persis tertulis di tanda `perlu_diganti`. Pemeriksa: `scripts/verify_data_integrity.py`; pintu
+  `services/faktur_koreksi.py`. Uji: `tests_mem/test_GB_G6-B_ppn_faktur.py`.
+- **INV-PESANAN-TUNTAS-01 — pintu yang membaca harga atau jumlah pesanan menuntaskan dulu koreksi yang menggantung** (G6-B putaran 5) lewat
+  `services/pesanan_tuntas.py` (`kunci_pesanan`). Uji `tests_mem/test_GB_G6-B_menggantung.py` memindai kode dan merah bila ada pintu yang
+  melewatinya.

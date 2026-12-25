@@ -185,8 +185,7 @@ async def test_D7_rangkaian_acak(klien, db, dunia, ent, kelompok):
                     await t.kirim(R.choice((1, 1, 2, 3)))
                 elif pilih == "bayar" and await t.sisa() > 1000:
                     await t.bayar(round(await t.sisa() * R.choice((.3, .6, 1.0)), 0))
-                elif pilih == "retur" and len(t.dipegang()) > 1 and (all(x["kirim"] for x in t.roll.values()) or not (await t.so())["payments"]):
-                    # terkirim sebagian + dibayar + diretur: piutang buku minus sampai uang muka dua arah (G6-C) tergabung
+                elif pilih == "retur" and len(t.dipegang()) > 1:
                     await t.retur([R.choice(("refund", "store_credit"))])
                 elif pilih in ("dua", "satu", "diskon"):
                     f = {n: R.choice((.6, .8, 1.1, 1.25)) for n in ((0, 1) if pilih == "dua" else (R.choice((0, 1)),))}
