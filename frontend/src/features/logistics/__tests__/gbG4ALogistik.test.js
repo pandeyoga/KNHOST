@@ -9,6 +9,7 @@ import OngkirForm, { bagiOngkir } from "../rencana/OngkirForm";
 import OngkirRinci from "../rencana/OngkirRinci";
 import DaftarAmbil from "../rencana/DaftarAmbil";
 import SerahAmbil from "../rencana/SerahAmbil";
+import DeliveryDetailModal from "../DeliveryDetailModal";
 import { setAccessContext } from "../../../config/roles";
 
 jest.mock("../../../services/apiClient", () => ({ __esModule: true, API: "/api", default: { get: jest.fn(), post: jest.fn(), put: jest.fn() }, rememberDocEntities: () => {}, docEntityOf: () => "" }));
@@ -24,6 +25,8 @@ jest.mock("../../../components/ExportMenu", () => () => null);
 jest.mock("../../../components/CashAccountField", () => ({ __esModule: true, cashAccountBlocked: () => false, default: () => null }));
 jest.mock("../../../services/confirmService", () => ({ __esModule: true, askReason: jest.fn(), askConfirm: jest.fn() }));
 jest.mock("../DeliveryPhoto", () => () => null);
+jest.mock("../PositionMap", () => () => null);
+jest.mock("../ManifestPanel", () => () => null);
 const axios = require("../../../services/apiClient").default;
 const { askReason, askConfirm } = require("../../../services/confirmService");
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -296,4 +299,31 @@ test("tagihan ongkir yang terhenti disebut dan diteruskan dengan satu tombol", a
     expect(axios.post).toHaveBeenCalledWith(`/api/logistics/ongkir/okr1/tagih${belum === "batal" ? "/batal" : ""}`, isi);
     act(() => root.unmount()); document.body.innerHTML = "";
   }
+});
+
+// Putaran 4
+test("kiriman tanpa perjalanan: ongkirnya dicatat dari rinciannya, hanya oleh yang boleh dan bila memang ada ongkirnya", async () => {
+  const kirim = { id: "lg1", number: "LG-1", status: "failed", status_label: "Gagal kirim", mode: "expedition", mode_label: "Ekspedisi", order_id: "so1", order_number: "SO-1", customer_name: "Toko Maju", shipment_nos: ["SJ-1"],
+    fail_reason: "Toko tutup", boleh_diurus: true, photos: [], positions: [], timeline: [] };
+  const buka = (x, atur) => { jawab["/logistics/deliveries/lg1"] = { ...kirim, ...x }; return pasang(<DeliveryDetailModal id="lg1" canManage={atur} canUpdate canOpenOrder={false} currentUser={LOGISTIK} onClose={() => {}} onChanged={() => {}} />); };
+  for (const [bisa, atur] of [[false, true], [true, false]]) {
+    await buka({ bisa_catat_ongkir: bisa }, atur); await wait(10);
+    expect(q("logistics-detail-status")).not.toBeNull(); expect(q("logistics-ongkir")).toBeNull();
+    act(() => root.unmount()); document.body.innerHTML = "";
+  }
+  jawab["/logistics/ongkir/rancang"] = { sumber: { number: "LG-1", pengangkut: "Dakota" }, amount: 25000, tercatat: [{ id: "okr1", amount: 25000 }], baris: [
+    { id: "b1", order_number: "SO-1", customer_name: "Toko Maju", shipment_nos: ["SJ-1"], qty: 50, amount: 25000, ditanggung: "kn" }] };
+  axios.post.mockResolvedValue({ data: [] });
+  await buka({ bisa_catat_ongkir: true, mode: "self_pickup", status: "completed" }, true); await wait(10);
+  await klik("logistics-ongkir"); await wait(20);
+  expect(q("ongkir-tercatat").textContent).toMatch(/sudah dicatat Rp\s?25\.000/);
+  await klik("ongkir-form-submit"); await wait(10);
+  expect(axios.post).toHaveBeenCalledWith("/api/logistics/ongkir", expect.objectContaining({ jenis: "pengiriman", sumber_id: "lg1", amount: 25000 }));
+});
+
+test("ongkir pesanan yang dibatalkan tidak bisa ditagihkan; truk yang gagal ditandai", async () => {
+  jawab["/logistics/ongkir/okr1"] = { ...ONGKIR, tagih_aktif: true, perlu_tagih: false, rincian: [{ ...ONGKIR.rincian[0], pesanan_batal: true, gagal: true }, { ...ONGKIR.rincian[0], id: "b2", order_number: "SO-2", pesanan_batal: false, gagal: false }] };
+  await pasang(<OngkirRinci id="okr1" currentUser={LOGISTIK} onClose={() => {}} />);
+  expect(q("ongkir-tagihkan-SO-1")).toBeNull(); expect(q("ongkir-rinci-SO-1").textContent).toMatch(/Gagal kirim.*Pesanannya dibatalkan, jadi ongkirnya menjadi biaya kita/);
+  expect(q("ongkir-tagihkan-SO-2")).not.toBeNull(); expect(q("ongkir-rinci-SO-2").textContent).not.toMatch(/Gagal kirim|dibatalkan/);
 });

@@ -332,6 +332,8 @@ async def job_backorder_ready() -> Dict[str, Any]:
     tiba, atau pembagiannya terlewat); sisanya dikabarkan ke salesnya."""
     from services import hak_roll, pembagian
     from services.backorder_service import isi_yang_tertunda
+    from services.roll_ditolak_pesanan import susulkan
+    await susulkan()   # G3-C — roll ditahan yang masih dipegang pesanan (pesanannya terkunci atau servernya mati saat ditolak)
     tertunda = await isi_yang_tertunda()   # G1-D
     await _segarkan_ikatan()
     terlewat = {(pt, pid) for _, pid, pt in (await hak_roll.hitung(None)).pemilik()}

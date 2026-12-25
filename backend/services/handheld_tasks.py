@@ -21,6 +21,7 @@ import domain_registry as dr
 from core_utils import now_iso, safe_doc
 from db import db
 from services.handheld_core import KINDS, HandheldCtx, digest, err
+from services.roll_state import TIDAK_DITAHAN   # G3-C — roll yang ditahan siapa pun tidak diambil
 
 DONE_TASK = ["completed", "shipped", "dispatched", "cancelled", "done"]
 PA_STATE = {"pending": "pending", "arrived": "done", "exception": "exception", "returned_transit": "returned"}
@@ -547,7 +548,7 @@ async def _exp_cutting(ctx: HandheldCtx, kind: str, doc_id: str) -> Dict[str, An
     t = await cutting_task(ctx, doc_id)
     need = float(t.get("quantity") or 0)
     cands = await db.inventory_rolls.find(
-        {"product_id": t["product_id"], "warehouse_id": t["warehouse_id"], "status": "available", "active_movement": None,
+        {"product_id": t["product_id"], "warehouse_id": t["warehouse_id"], "status": "available", **TIDAK_DITAHAN, "active_movement": None,
          "length_remaining": {"$gte": need - 0.001}}, {"_id": 0, "id": 1, "roll_no": 1, "length_remaining": 1, "unit": 1, "lot": 1,
                                                        "bin_code": 1}).sort("created_at", 1).to_list(200)
     epcs = await epc_map([c["id"] for c in cands])

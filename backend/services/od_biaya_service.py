@@ -158,9 +158,9 @@ async def pakai_harga_beli(od_id: str, key: str, harga: float, nomor_po: List[st
 
 async def laba_nyata(od: Dict[str, Any]) -> Optional[Dict[str, float]]:
     """Nilai pesanan penjualannya (tanpa PPN) dikurangi HPP yang SUDAH dijurnal saat barangnya keluar gudang dan ongkir yang
-    ditanggung KN (`ongkir_service.per_pesanan`); bukan hitungan baru. Ongkir yang ditanggung pelanggan tidak ikut: biayanya diganti
-    tagihannya, dan tagihan itu juga bukan bagian nilai pesanan. None selama belum seluruh barang terkirim atau masih ada surat
-    jalan yang HPP-nya belum dijurnal. Di luar retur."""
+    ditanggung KN (`ongkir_service.per_pesanan`); bukan hitungan baru. Ongkir yang ditanggung pelanggan ikut mengurangi sampai
+    ditagihkan (`ongkir_belum_ditagih`); sesudah itu biayanya diganti tagihannya, dan tagihan itu bukan bagian nilai pesanan. None
+    selama belum seluruh barang terkirim atau masih ada surat jalan yang HPP-nya belum dijurnal. Di luar retur."""
     from services import gl_mapping_service as glm
     from services import gl_service as gl
     from services import ongkir_service
@@ -181,9 +181,10 @@ async def laba_nyata(od: Dict[str, Any]) -> Optional[Dict[str, float]]:
     nilai = round(float(so.get("grand_total") or 0) - float(so.get("ppn_amount") or 0), 2)
     if hpp <= 0:
         return None
-    ongkir = (await ongkir_service.per_pesanan([so["id"]])).get(so["id"], 0.0)
-    laba = round(nilai - hpp - ongkir, 2)
-    return {"revenue": nilai, "cogs": hpp, **({"ongkir": ongkir} if ongkir else {}), "profit": laba, "pct": round(laba / hpp * 100, 2)}
+    o = (await ongkir_service.per_pesanan([so["id"]])).get(so["id"]) or {"ongkir": 0.0, "belum_ditagih": 0.0}
+    laba = round(nilai - hpp - o["ongkir"], 2)
+    return {"revenue": nilai, "cogs": hpp, **({"ongkir": o["ongkir"]} if o["ongkir"] else {}),
+            **({"ongkir_belum_ditagih": o["belum_ditagih"]} if o["belum_ditagih"] else {}), "profit": laba, "pct": round(laba / hpp * 100, 2)}
 
 
 async def _harga_terkunci(od_id: str, key: str, jalur: str) -> Optional[Dict[str, Any]]:

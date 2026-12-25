@@ -23,6 +23,12 @@ TAHANAN (G3-C putaran 4). Perpindahan ke `available` mendarat di `blocked` untuk
 (`roll_hold_service.aktif`: MD Quality, QC, periksa acak, gudang, aturan gudang tujuan), dari jalur mana pun, dalam tulisan
 CAS yang sama; roll kembali tersedia sendiri begitu tahanan terakhirnya dilepas pemiliknya. Kolom lain dari pemanggil
 (`extra_set`, `unset`, `push`, `pipeline`) tetap ditulis, dan rollnya tetap terhitung sebagai "ditulis".
+Roll yang disisihkan untuk pelanggan ikut aturan yang sama: sisihannya tetap tercatat, barangnya menunggu tahanannya lepas.
+
+MENGAMBIL STOK (putaran 5). Roll yang masih punya tahanan siapa pun tidak pernah diambil untuk pesanan, transfer, atau
+makloon. Syaratnya satu: `TIDAK_DITAHAN` (saringan basis data) dan `ditahan(roll)` (dokumen yang sudah dibaca), dipakai semua
+pencari roll. `transition` menegakkannya lagi di tulisannya (`available` → `reserved`/`subcon`), jadi tahanan yang masuk di
+antara mencari dan mengambil tetap menang.
 
 Kelahiran roll (insert) bukan transisi; status lahir wajib anggota `STATUSES` (`assert_known`).
 Penjaga: `scripts/guardrails/verify_roll_status_writer.py` (INV-ROLL-02, ratchet — penulis di luar modul ini hanya
@@ -116,6 +122,13 @@ ROLL_TRANSITIONS: Dict[str, Tuple[str, ...]] = {
     "in_transit_inbound": (),
     "in_transit_intercompany": (),
 }
+#: Roll yang masih punya tahanan. `inspection.hold` = MD Quality; `tahanan_aktif` = semua pemilik; `qc_hold_pending` = gagal 4
+#: poin yang menunggu keputusan karantinanya. Pemiliknya satu per satu: `roll_hold_service.aktif`.
+ADA_TAHANAN = [{"inspection.hold.held": True}, {"tahanan_aktif.0": {"$exists": True}}, {"qc_hold_pending.reason": {"$exists": True}}]
+#: SATU syarat untuk semua pengambil stok; ditulis di samping `"status": "available"`.
+TIDAK_DITAHAN: Dict[str, Any] = {"$nor": ADA_TAHANAN}
+#: Tujuan yang berarti "stok bebas diambil orang": tahanannya diperiksa lagi di tulisan yang sama.
+DIAMBIL = ("reserved", "subcon")
 HISTORY_MAX = 30
 ULANG_TAHANAN = 5
 SEGMENT_FIELDS = ("product_id", "warehouse_id", "owner_entity_id")
@@ -123,6 +136,13 @@ SEGMENT_FIELDS = ("product_id", "warehouse_id", "owner_entity_id")
 
 class IllegalRollTransition(ValueError):
     """Transisi status roll di luar `ROLL_TRANSITIONS` — galat pemrograman, ditolak sebelum menulis."""
+
+
+def ditahan(roll: Dict[str, Any]) -> bool:
+    """`TIDAK_DITAHAN` untuk dokumen roll yang sudah dibaca (True = masih ada yang menahan)."""
+    ins = roll.get("inspection")
+    return bool((isinstance(ins, dict) and (ins.get("hold") or {}).get("held")) or roll.get("tahanan_aktif")
+                or (roll.get("qc_hold_pending") or {}).get("reason") is not None)
 
 
 def label(status: str) -> str:
@@ -246,22 +266,22 @@ def _update(to: str, extra: Dict[str, Any], entry: Optional[Dict[str, Any]], uns
 
 async def _pendaratan(sel: Dict[str, Any], frm: str, to: str, dihitung: bool) -> List[Tuple[Dict[str, Any], str, Dict[str, Any]]]:
     """`[(saringan tulis, status akhir, kolom tambahan)]`. Menuju `available`: roll bertahanan ditulis `blocked` satu per satu
-    (CAS atas `tahanan_rev`), sisanya `available` dengan syarat memang tidak bertahanan saat ditulis."""
+    (CAS atas `tahanan_rev`), sisanya `available` dengan syarat memang tidak bertahanan saat ditulis. Diambil dari `available`:
+    hanya roll yang tidak bertahanan saat ditulis."""
     flt = {**sel, "status": frm}
+    if frm == "available" and to in DIAMBIL:
+        return [({**flt, "$and": [*(flt.get("$and") or []), TIDAK_DITAHAN]}, to, {})]
     if to != "available" or frm == to or dihitung:
         return [(flt, to, {})]
     from services import roll_hold_service as rh
-    tertahan = {} if frm == rh.HOLD_STATUS else {"$or": rh.ADA_TAHANAN}   # `blocked` lama belum tentu punya catatan pemilik
+    tertahan = {} if frm == rh.HOLD_STATUS else {"$or": ADA_TAHANAN}   # `blocked` lama belum tentu punya catatan pemilik
     out: List[Tuple[Dict[str, Any], str, Dict[str, Any]]] = []
     async for r in db.inventory_rolls.find({"$and": [flt, tertahan]} if tertahan else flt, rh.KOLOM_BACA):
-        if r.get("earmarked_for") or not rh.aktif(r):
+        if not rh.aktif(r):
             continue
         kolom, rev = rh.kolom_tetap_ditahan(r)
         out.append(({"$and": [flt], "id": r["id"], "status": frm, **rev}, rh.HOLD_STATUS, kolom))
-    # sisih untuk pelanggan (`earmarked_for`) memang tetap `available`; tahanan MD Quality-nya dibaca predikat stok
-    bebas = {"$or": [{"$nor": rh.ADA_TAHANAN}, {"earmarked_for": {"$nin": [None, ""]}}]}
-    if frm == rh.HOLD_STATUS:
-        bebas = {"id": {"$nin": [o[0]["id"] for o in out]}}
+    bebas = {"id": {"$nin": [o[0]["id"] for o in out]}} if frm == rh.HOLD_STATUS else TIDAK_DITAHAN
     return out + [({**flt, "$and": [*(flt.get("$and") or []), bebas]}, to, {})]
 
 

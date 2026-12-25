@@ -26,6 +26,7 @@ from db import db
 from core_utils import new_id, now_iso
 from services import alokasi_pesanan as ap
 from services.atomic_claim import LOCK
+from services.roll_state import TIDAK_DITAHAN   # G3-C — roll yang ditahan siapa pun tidak diambil
 logger = logging.getLogger(__name__)
 
 
@@ -39,6 +40,8 @@ ISI_TERTUNDA = "backorder_fill_retry"   # G1-D — barang yang pengisiannya tert
 COMMITTED_FLOW = ("approved", "confirmed", "partially_picked", "picked", "partially_shipped")
 #: Sedang di dalam pengisian: simpanan yang terjadi di dalamnya tidak membagikan lagi (yang di luar yang melanjutkan).
 _mengisi: ContextVar[bool] = ContextVar("mengisi_pending", default=False)
+#: G3-C — id pesanan yang kabar pengisiannya digabung pemanggil (`roll_ditolak_pesanan`: satu kabar untuk roll yang diganti).
+tanpa_kabar: ContextVar[str] = ContextVar("pending_tanpa_kabar", default="")
 
 
 async def _fill_order(order: Dict[str, Any], product_id: str, owner_entity_id: str,
@@ -337,6 +340,8 @@ async def _ekor_isi(order: Dict[str, Any], product_id: str, simpan: Dict[str, An
             "status": new_status, "fully_fulfilled": not order.get("has_backorder"),
             "auto_committed": new_status in COMMITTED_FLOW, "pengisian": pengisian,
         }, reason, scope_entity_id=order.get("entity_id") or None)
+    if tanpa_kabar.get() == order["id"]:
+        return
     try:
         from services import alert_ops_service as _ops
         await _ops.notify_backorder_ready(order, product_id, kind="fulfilled", qty=simpan["got"], pengisian=pengisian)
@@ -458,7 +463,7 @@ async def _tahan_untuk_pesanan(order: Dict[str, Any], roll_ids: List[str]) -> No
     from services.roll_service import TAHAN_LOT
     if roll_ids:
         await db.inventory_rolls.update_many(
-            {"id": {"$in": roll_ids}, "status": "available", "earmarked_for": {"$in": [None, ""]}},
+            {"id": {"$in": roll_ids}, "status": "available", **TIDAK_DITAHAN, "earmarked_for": {"$in": [None, ""]}},
             {"$set": {"earmarked_for": {"type": "order", "id": order["id"], "name": order.get("number", ""),
                                         "note": "Menunggu persetujuan toko atas lot berbeda", "by": "Sistem",
                                         "at": now_iso(), "source": TAHAN_LOT}, "updated_at": now_iso()}})
