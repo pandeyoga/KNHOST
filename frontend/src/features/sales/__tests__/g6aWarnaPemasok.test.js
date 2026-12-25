@@ -22,11 +22,11 @@ test("nama disamarkan: tiap versi satu baris, tanpa saringan pemasok", async () 
   await pasang([baris("c1", "mitra-1", "Pemasok 1", "Blue 77"), baris("c1", "mitra-2", "Pemasok 2", "Navy 9"), baris("c2", "mitra-1", "Pemasok 1", "Sky")]);
   expect(cari("supplier-color-row-c1-mitra-2").textContent).toContain("Pemasok 2");
   expect(cari("supplier-color-supplier-filter")).toBeNull();
-  expect(cari("supplier-color-count").textContent).toContain("3 versi warna supplier. Setiap");
+  expect(cari("supplier-color-count").textContent).toContain("3 warna");
 });
 
 test("nama terbaca: saringan dan hitungan pemasok tetap ada", async () => {
   await pasang([baris("c1", "sup-1", "Tenunan Jaya", "Blue 77"), baris("c2", "sup-1", "Tenunan Jaya", "Sky")]);
   expect(cari("supplier-color-supplier-filter")).not.toBeNull();
-  expect(cari("supplier-color-count").textContent).toContain("2 versi warna supplier dari 1 supplier. Setiap");
+  expect(cari("supplier-color-count").textContent).toContain("2 warna dari 1 pemasok");
 });

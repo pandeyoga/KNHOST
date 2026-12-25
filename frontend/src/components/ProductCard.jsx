@@ -23,48 +23,48 @@ export function ProductCard({ product, onAdd, onInspect }) {
           <div className="min-w-0">
             <p 
               data-testid={`product-sku-${product.id}`} 
-              className="text-[10.5px] font-bold uppercase tracking-wide text-[#0058CC]"
+              className="text-fs-12 font-bold text-kn-action"
             >
               {product.sku}
             </p>
             <h3 
               data-testid={`product-name-${product.id}`} 
-              className="mt-0.5 text-[14px] font-semibold leading-tight line-clamp-2"
+              className="mt-0.5 text-fs-14 font-semibold leading-tight line-clamp-2"
             >
               {product.name}
             </h3>
           </div>
           <span 
             data-testid={`product-grade-${product.id}`} 
-            className="rounded-md bg-black px-1.5 py-0.5 text-[10px] font-bold text-white"
+            className="rounded-md bg-black px-1.5 py-0.5 text-fs-12 font-bold text-white"
           >
             {product.grade}
           </span>
         </div>
         <div className="grid grid-cols-3 gap-1.5 text-center">
-          <div className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] px-1.5 py-1">
-            <p className="text-[9.5px] font-bold uppercase text-[#6B6B73]">Avail</p>
+          <div className="rounded-md border border-kn-divider bg-kn-neutral-soft px-1.5 py-1">
+            <p className="text-fs-12 font-bold text-kn-text-2">Avail</p>
             <p 
               data-testid={`product-available-${product.id}`} 
-              className="text-[12.5px] font-bold text-[#126E2C]"
+              className="text-fs-13 font-bold text-kn-success-text"
             >
               {formatQty(product.available_qty)}
             </p>
           </div>
-          <div className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] px-1.5 py-1">
-            <p className="text-[9.5px] font-bold uppercase text-[#6B6B73]">Resv</p>
+          <div className="rounded-md border border-kn-divider bg-kn-neutral-soft px-1.5 py-1">
+            <p className="text-fs-12 font-bold text-kn-text-2">Resv</p>
             <p 
               data-testid={`product-reserved-${product.id}`} 
-              className="text-[12.5px] font-bold text-[#6B219A]"
+              className="text-fs-13 font-bold text-kn-special-text"
             >
               {formatQty(product.reserved_qty)}
             </p>
           </div>
-          <div className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] px-1.5 py-1">
-            <p className="text-[9.5px] font-bold uppercase text-[#6B6B73]">Harga</p>
+          <div className="rounded-md border border-kn-divider bg-kn-neutral-soft px-1.5 py-1">
+            <p className="text-fs-12 font-bold text-kn-text-2">Harga</p>
             <p 
               data-testid={`product-price-${product.id}`} 
-              className="text-[11.5px] font-bold tabular-nums"
+              className="text-fs-12 font-bold tabular-nums"
             >
               {formatCurrency(product.price)}
             </p>

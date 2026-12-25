@@ -172,43 +172,18 @@ export function JournalTable({ lines }) {
   const tc = sumMoney(lines.map((l) => l.credit));
   const isi = (v) => (isMasked(v) || Number(v) > 0 ? formatCurrency(v) : "—");
   return (
-    <table className="w-full text-fs-12">
-      <thead className="text-kn-text-2">
-        <tr>
-          <th className="text-left px-3 py-1 font-normal">Akun</th>
-          <th className="text-right px-3 py-1 font-normal">Debit</th>
-          <th className="text-right px-3 py-1 font-normal">Kredit</th>
-        </tr>
-      </thead>
-      <tbody className="divide-y divide-kn-divider">
-        {lines.map((l, i) => (
-          <tr key={i}>
-            <td className="px-3 py-1 text-kn-neutral">
-              <span className="font-mono text-fs-12 text-kn-text-2">{l.account_code}</span>{" "}
-              <span className="text-kn-text">
-                {l.account_name || ACC_LABEL[l.account_code] || ""}
-              </span>
-              {l.description && (
-                <div className="text-fs-12 text-kn-text-2">{l.description}</div>
-              )}
-            </td>
-            <td className="px-3 py-1 text-right tabular-nums">
-              {isi(l.debit)}
-            </td>
-            <td className="px-3 py-1 text-right tabular-nums">
-              {isi(l.credit)}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-      <tfoot className="bg-kn-neutral-soft font-medium text-kn-neutral">
-        <tr>
-          <td className="px-3 py-1.5 text-right">Total</td>
-          <td className="px-3 py-1.5 text-right tabular-nums">{formatCurrency(td)}</td>
-          <td className="px-3 py-1.5 text-right tabular-nums">{formatCurrency(tc)}</td>
-        </tr>
-      </tfoot>
-    </table>
+    <ResponsiveTable mode="table" rowKey={(l, i) => i} what="baris jurnal" rows={lines} columns={[
+      { key: "akun", header: "Akun", wrap: true, render: (l) => (
+        <><span className="text-kn-text-2">{l.account_code}</span> {l.account_name || ACC_LABEL[l.account_code] || ""}
+          {l.description && <span className="block text-fs-12 text-kn-text-2">{l.description}</span>}</>
+      ) },
+      { key: "debit", header: "Debit", align: "right", render: (l) => isi(l.debit) },
+      { key: "credit", header: "Kredit", align: "right", render: (l) => isi(l.credit) },
+    ]} footer={(
+      <p className="flex flex-wrap justify-end gap-x-6 border-t border-kn-divider px-3 py-2 text-fs-12 font-semibold tabular-nums">
+        <span>Total debit {formatCurrency(td)}</span><span>Total kredit {formatCurrency(tc)}</span>
+      </p>
+    )} />
   );
 }
 

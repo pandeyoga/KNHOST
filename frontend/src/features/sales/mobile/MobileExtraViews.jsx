@@ -1,152 +1,146 @@
 /**
  * Layar HP tambahan untuk sales & Admin Sales:
- *  - MobilePriceStatus  : status pengajuan harga khusus saya (menunggu/disetujui/ditolak).
- *  - MobileSampleOrders : Pesanan Sample (SOS-) + rinciannya (dulu hanya tampilan penuh).
- *  - MobileApprovalWatch: Admin Sales memantau persetujuan yang nyangkut (hanya-lihat, E8.1b).
+ *  - MobilePriceStatus  : status pengajuan harga khusus (menunggu/disetujui/ditolak), dipakai aplikasi HP MD.
+ *  - MobileSampleOrders : Pesanan Sample (SOS-) + rinciannya.
+ *  - MobileApprovalWatch: Admin Sales memantau persetujuan yang menunggu (hanya-lihat, E8.1b).
  */
-import { useEffect, useState } from "react";
-import { ChevronDown, Tag, Scissors, ShieldQuestion } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Plus } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
-import { formatCurrency, formatQty } from "../../../utils/formatters";
-import { badgeClass, badgeLabel } from "../../sales_admin/workDeskApi";
+import Button from "../../../components/Button";
+import DetailPopup from "../../../components/DetailPopup";
+import ErrorNotice from "../../../components/ErrorNotice";
+import FilterSelect from "../../../components/FilterSelect";
+import ListToolbar from "../../../components/ListToolbar";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import SearchInput from "../../../components/SearchInput";
+import StatusBadge from "../../../components/StatusBadge";
+import useDaftarLokal from "../../../hooks/useDaftarLokal";
+import { apiErrorText } from "../../../utils/apiError";
+import { notifySuccess } from "../../../utils/feedback";
+import { formatCurrency, formatDate, formatQty } from "../../../utils/formatters";
+import { badgeGroup, badgeLabel } from "../../sales_admin/workDeskApi";
 import { askReason } from "../../../services/confirmService";
 import { actorLabel } from "../../../utils/actorLabel";
 import { discountInfo, deciderName } from "../priceApprovals/priceApprovalText";
 
-const errText = (e, fb) => { const d = e?.response?.data?.detail; return (d && (d.message || (typeof d === "string" ? d : JSON.stringify(d)))) || fb; };
-const fmtDate = (s) => (s ? new Date(s).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" }) : "-");
 const list = (d) => (Array.isArray(d) ? d : d?.items || []);
-
-function Chips({ items, value, onChange, prefix }) {
-  return (
-    <div className="no-scrollbar flex gap-2 overflow-x-auto py-1">
-      {items.map(([id, label]) => (
-        <button key={id || "all"} onClick={() => onChange(id)} data-testid={`${prefix}-${id || "all"}`}
-          className={`h-9 shrink-0 whitespace-nowrap rounded-full border px-3 text-[12px] font-semibold ${value === id ? "border-[#0058CC] bg-[#0058CC] text-white" : "border-[#E5E5EA] bg-white text-[#3A3A3C]"}`}>{label}</button>
-      ))}
-    </div>
-  );
+const NADA = { danger: "danger", warn: "warning", ok: "success", info: "info", mute: "neutral" };
+/** Lencana status dengan kata & nada yang sama dengan Meja Admin Sales. */
+const Status = ({ s, label }) => <StatusBadge status={s} tone={NADA[badgeGroup(s)]} label={label || badgeLabel(s)} />;
+/** Daftar HP: cari + saringan, tampil bertahap 20 baris. */
+function useDaftarHp(rows, fields, reset) {
+  const d = useDaftarLokal(rows, fields, { pageSize: 20, reset });
+  const [banyak, setBanyak] = useState(20);
+  useEffect(() => { setBanyak(20); }, [d.q, reset]);
+  const sisa = d.shown.length - banyak;
+  return { ...d, tampil: d.shown.slice(0, banyak),
+    kaki: sisa > 0 ? <Button className="mt-2 w-full" onClick={() => setBanyak((n) => n + 20)}>Muat lagi ({sisa.toLocaleString("id-ID")})</Button> : null };
 }
 
-const PRICE_FILTERS = [["", "Semua"], ["pending", "Menunggu"], ["approved", "Disetujui"], ["rejected", "Ditolak"]];
+const PRICE_FILTERS = [["", "Semua status"], ["pending", "Menunggu"], ["approved", "Disetujui"], ["rejected", "Ditolak"]].map(([key, label]) => ({ key, label }));
 
 export function MobilePriceStatus({ onNew }) {
   const [rows, setRows] = useState(null);
   const [status, setStatus] = useState("");
-  const [err, setErr] = useState("");
-  useEffect(() => { axios.get(`${API}/price-approvals`).then((r) => setRows(list(r.data))).catch((e) => { setRows([]); setErr(errText(e, "Gagal memuat pengajuan.")); }); }, []);
-  const shown = (rows || []).filter((p) => !status || p.status === status);
+  const [err, setErr] = useState(null);
+  const load = useCallback(() => { setErr(null); axios.get(`${API}/price-approvals`).then((r) => setRows(list(r.data))).catch((e) => { setRows([]); setErr(e); }); }, []);
+  useEffect(() => { load(); }, [load]);
+  const d = useDaftarHp((rows || []).filter((p) => !status || p.status === status), ["customer_name", "product_name", "sku"], status);
   return (
-    <div className="space-y-2" data-testid="m-price-status">
-      {onNew && <button className="primary-button w-full py-3" onClick={onNew} data-testid="m-price-status-new"><Tag size={15} className="mr-1 inline" /> Ajukan harga khusus baru</button>}
-      <Chips items={PRICE_FILTERS} value={status} onChange={setStatus} prefix="m-price-status-filter" />
-      {err && <div className="notice-bar danger text-xs">{err}</div>}
-      {rows === null && <p className="text-xs m-muted">Memuat…</p>}
-      {rows && shown.length === 0 && <p className="py-8 text-center text-xs m-muted" data-testid="m-price-status-empty">{status && rows.length ? `Tidak ada pengajuan berstatus ${(PRICE_FILTERS.find(([id]) => id === status) || [])[1] || status}.` : "Belum ada pengajuan harga khusus."}</p>}
-      {shown.map((p) => (
-        <div key={p.id} className="m-card p-3" data-testid={`m-price-status-${p.id}`}>
-          <div className="flex items-start gap-2">
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-[13px] font-bold">{p.customer_name}</p>
-              <p className="truncate text-[11.5px] text-[#3C3C43]">{[p.product_name, Number(p.min_quantity) > 0 ? `min ${formatQty(p.min_quantity)} ${p.unit || ""}`.trim() : ""].filter(Boolean).join(" · ")}</p>
-            </div>
-            <span className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${badgeClass(p.is_expired ? "expired" : p.status)}`}>{p.is_expired ? "Kedaluwarsa" : (p.status_label || badgeLabel(p.status))}</span>
-          </div>
-          {/* UAT 24 Okt (audit UI tahap 2) — G2-02: harga di atas normal ditulis "+X% di atas harga normal" (dulu "−-3064%"); kode keputusan tidak tampil. */}
-          <p className="mt-1 text-[12px] tabular-nums"><s className="text-[#8E8E93]">{formatCurrency(p.normal_price)}</s> → <b>{formatCurrency(p.requested_price)}</b>{(() => { const d = discountInfo(p.discount_percent); return d ? <span className={d.above ? "text-[#0058CC]" : "text-[#B25E00]"} data-testid={`m-price-status-diff-${p.id}`}> ({d.long})</span> : null; })()}</p>
-          <p className="text-[10.5px] m-muted">Diajukan {fmtDate(p.created_at)}{p.valid_until ? ` · berlaku s/d ${fmtDate(p.valid_until)}` : ""}{deciderName(p) ? ` · diputus ${deciderName(p)}` : ""}</p>
-          {p.decision_notes && <p className="mt-0.5 text-[11px] text-[#3C3C43]">Catatan: {p.decision_notes}</p>}
-        </div>
-      ))}
+    <div data-testid="m-price-status">
+      <ListToolbar testId="m-price-status-bilah" count={rows ? `${d.shown.length} pengajuan` : ""} actions={onNew && <Button jenis="utama" icon={Plus} onClick={onNew} testId="m-price-status-new">Ajukan</Button>}>
+        <SearchInput testId="m-price-status-search" value={d.q} onChange={d.setQ} placeholder="Cari pelanggan atau barang" />
+        <FilterSelect testId="m-price-status-filter" ariaLabel="Status pengajuan" value={status} onChange={setStatus} options={PRICE_FILTERS} />
+      </ListToolbar>
+      <ResponsiveTable mode="cards" testId="m-price-status-daftar" rows={d.tampil} rowTestId={(p) => `m-price-status-${p.id}`} loading={rows === null} error={err} onRetry={load}
+        what="pengajuan harga khusus" empty="Belum ada pengajuan harga khusus." filtered={Boolean(status || d.q)} onReset={() => { setStatus(""); d.setQ(""); }} footer={d.kaki}
+        columns={[
+          { key: "customer_name", header: "Pelanggan", mobile: "title" },
+          { key: "product_name", header: "Barang", mobile: "subtitle", render: (p) => [p.product_name, Number(p.min_quantity) > 0 && `mulai ${formatQty(p.min_quantity)} ${p.unit || ""}`.trim()].filter(Boolean).join(" · ") },
+          { key: "status", header: "Status", mobile: "badge", render: (p) => <Status s={p.is_expired ? "expired" : p.status} label={p.is_expired ? "Kedaluwarsa" : p.status_label} /> },
+          { key: "requested_price", header: "Harga diminta", align: "right", render: (p) => formatCurrency(p.requested_price) },
+          { key: "normal_price", header: "Harga normal", align: "right", render: (p) => formatCurrency(p.normal_price) },
+          /* UAT 24 Okt (audit UI tahap 2) — G2-02: harga di atas normal ditulis "X% di atas harga normal" (dulu "−-3064%"). */
+          { key: "selisih", header: "Selisih", align: "right", render: (p) => { const x = discountInfo(p.discount_percent); return x ? <span data-testid={`m-price-status-diff-${p.id}`}>{x.long}</span> : "Sama"; } },
+          { key: "created_at", header: "Diajukan", render: (p) => formatDate(p.created_at) },
+          { key: "valid_until", header: "Berlaku sampai", render: (p) => (p.valid_until ? formatDate(p.valid_until) : "Tidak ditentukan") },
+          { key: "putusan", header: "Keputusan", mobileWrap: true, render: (p) => [deciderName(p) && `oleh ${deciderName(p)}`, p.decision_notes].filter(Boolean).join(": ") || "Belum diputuskan" },
+        ]} cardFields={4} />
     </div>
   );
 }
 
-const SAMPLE_FILTERS = [["", "Semua"], ["waiting_approval", "Menunggu"], ["approved", "Disetujui"], ["confirmed", "Dikonfirmasi"], ["shipped", "Dikirim"], ["done", "Selesai"], ["cancelled", "Batal"]];
+const SAMPLE_STATUS = ["waiting_approval", "approved", "confirmed", "shipped", "done", "cancelled"];
 
-export function MobileSampleOrders({ canCancel = false }) {
+export function MobileSampleOrders({ canCancel = false, onBuat }) {
   const [rows, setRows] = useState(null);
   const [status, setStatus] = useState("");
   const [open, setOpen] = useState(null);
   const [err, setErr] = useState("");
-  const [msg, setMsg] = useState("");
-  const load = () => axios.get(`${API}/sample-orders`).then((r) => setRows(list(r.data))).catch((e) => { setRows([]); setErr(errText(e, "Gagal memuat pesanan sample.")); });
-  useEffect(() => { load(); }, []);
+  const load = useCallback(() => { setErr(""); return axios.get(`${API}/sample-orders`).then((r) => setRows(list(r.data))).catch((e) => { setRows([]); setErr(apiErrorText(e, "Pesanan sample gagal dimuat.")); }); }, []);
+  useEffect(() => { load(); }, [load]);
   const cancel = async (o) => {
     const note = await askReason({ title: `Batalkan ${o.number}?`, danger: true });
     if (!note) return;
-    try { await axios.post(`${API}/sample-orders/${o.id}/cancel`, { note }); setMsg(`${o.number} dibatalkan.`); setErr(""); load(); }
-    catch (e) { setErr(errText(e, "Gagal membatalkan sample.")); }
+    try { await axios.post(`${API}/sample-orders/${o.id}/cancel`, { note }); notifySuccess(`${o.number} dibatalkan.`); setOpen(null); load(); }
+    catch (e) { setErr(apiErrorText(e, "Pesanan sample gagal dibatalkan.")); }
   };
-  const shown = (rows || []).filter((o) => !status || o.status === status);
+  const semua = rows || [];
+  const d = useDaftarHp(semua.filter((o) => !status || o.status === status), (o) => [o.number, o.customer_name, ...(o.items || []).map((i) => i.product_name)], status);
+  const bayar = (o) => (o.sample_billing === "free" ? "Gratis" : `Berbayar, ${badgeLabel(o.sample_payment_status || "pending").toLowerCase()}`);
   return (
-    <div className="space-y-2" data-testid="m-sample-orders">
-      <p className="rounded-xl border border-[#EFF0F2] bg-white px-3 py-2 text-[11px] m-muted">Buat pesanan sample dari <b>Katalog</b>: buka produk → pilih <b>Order sample</b> → checkout (gratis / berbayar).</p>
-      <Chips items={SAMPLE_FILTERS} value={status} onChange={setStatus} prefix="m-sample-filter" />
-      {err && <div className="notice-bar danger text-xs" data-testid="m-sample-error">{err}</div>}
-      {msg && <div className="notice-bar success text-xs" data-testid="m-sample-msg">{msg}</div>}
-      {rows === null && <p className="text-xs m-muted">Memuat…</p>}
-      {rows && shown.length === 0 && (
-        <div className="flex flex-col items-center gap-2 py-10 text-center" data-testid="m-sample-empty"><Scissors size={28} className="text-[#C7C7CC]" /><p className="text-xs m-muted">Belum ada pesanan sample.</p></div>
+    <div data-testid="m-sample-orders">
+      <ListToolbar testId="m-sample-bilah" count={rows ? `${d.shown.length} pesanan sample` : ""} actions={onBuat && <Button jenis="utama" icon={Plus} onClick={onBuat} testId="m-sample-new">Buat sample</Button>}>
+        <SearchInput testId="m-sample-search" value={d.q} onChange={d.setQ} placeholder="Cari nomor, pelanggan, atau barang" />
+        <FilterSelect testId="m-sample-filter" ariaLabel="Status sample" value={status} onChange={setStatus}
+          options={[{ key: "", label: "Semua status", count: semua.length }, ...SAMPLE_STATUS.map((k) => ({ key: k, label: badgeLabel(k), count: semua.filter((o) => o.status === k).length }))]} />
+      </ListToolbar>
+      {semua.length > 0 && <ErrorNotice message={err} onDismiss={() => setErr("")} testId="m-sample-error" />}
+      <ResponsiveTable mode="cards" testId="m-sample-daftar" rows={d.tampil} rowTestId={(o) => `m-sample-${o.id}`} onRowClick={setOpen} loading={rows === null} error={semua.length ? null : err || null} onRetry={load}
+        what="pesanan sample" empty="Belum ada pesanan sample. Pilih kain di katalog lalu Order sample." filtered={Boolean(status || d.q)} onReset={() => { setStatus(""); d.setQ(""); }} footer={d.kaki}
+        columns={[
+          { key: "customer_name", header: "Pelanggan", mobile: "title" },
+          { key: "grand_total", header: "Nilai", mobile: "amount", render: (o) => (o.sample_billing === "free" ? "Gratis" : formatCurrency(o.grand_total)) },
+          { key: "number", header: "Nomor", mobile: "subtitle", render: (o) => `${o.number} · ${formatDate(o.created_at)}` },
+          { key: "status", header: "Status", mobile: "badge", render: (o) => <Status s={o.status} /> },
+        ]} />
+      {open && (
+        <DetailPopup open onClose={() => setOpen(null)} title={open.number} subtitle={open.customer_name} badges={<Status s={open.status} />} testId={`m-sample-detail-${open.id}`}
+          footer={canCancel && ["waiting_approval", "approved"].includes(open.status) ? <Button jenis="bahaya" onClick={() => cancel(open)} testId={`m-sample-cancel-${open.id}`}>Batalkan sample</Button> : null}>
+          <ErrorNotice message={err} onDismiss={() => setErr("")} testId="m-sample-detail-error" />
+          <dl className="divide-y divide-kn-divider text-fs-14">
+            {(open.items || []).map((it, i) => <div key={i} className="flex justify-between gap-3 py-2"><dt>{it.product_name}</dt><dd className="shrink-0 tabular-nums">{formatQty(it.quantity)} {it.unit}</dd></div>)}
+            <div className="flex justify-between gap-3 py-2"><dt className="text-kn-text-2">Pembayaran</dt><dd>{bayar(open)}</dd></div>
+            <div className="flex justify-between gap-3 py-2"><dt className="text-kn-text-2">Tanggal</dt><dd>{formatDate(open.created_at)}</dd></div>
+          </dl>
+          <p className="mt-3 text-fs-14 text-kn-text-2">Gudang memotong sample sesudah {open.sample_billing === "paid" ? "pembayarannya disetujui Finance dan " : ""}Admin Sample mengonfirmasi.</p>
+        </DetailPopup>
       )}
-      {shown.map((o) => {
-        const isOpen = open === o.id;
-        return (
-          <div key={o.id} className="m-card overflow-hidden" data-testid={`m-sample-${o.id}`}>
-            <button className="m-press flex w-full items-start gap-2 p-3 text-left" onClick={() => setOpen(isOpen ? null : o.id)}>
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[12.5px] font-bold text-[#0058CC]">{o.number}</span>
-                  <span className={`rounded-full border px-1.5 py-0.5 text-[9.5px] font-bold ${badgeClass(o.status)}`}>{badgeLabel(o.status)}</span>
-                  <span className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-bold ${o.sample_billing === "free" ? "bg-[#E6F6EC] text-[#1B7F4B]" : "bg-[#FFF4E5] text-[#8A5300]"}`}>{o.sample_billing === "free" ? "Gratis" : "Berbayar"}</span>
-                </div>
-                <p className="truncate text-[12px] text-[#3C3C43]">{o.customer_name}</p>
-                <p className="text-[10.5px] m-muted">{fmtDate(o.created_at)} · {(o.items || []).length} item{o.sample_billing === "paid" ? ` · bayar: ${badgeLabel(o.sample_payment_status || "pending")}` : ""}</p>
-              </div>
-              <div className="flex flex-col items-end"><span className="text-[12px] font-bold tabular-nums">{formatCurrency(o.grand_total)}</span><ChevronDown size={15} className={`mt-1 text-[#8E8E93] transition-transform ${isOpen ? "rotate-180" : ""}`} /></div>
-            </button>
-            {isOpen && (
-              <div className="border-t border-[#EFF0F2] bg-[#FAFBFC] px-3 py-2.5 text-[12px]" data-testid={`m-sample-detail-${o.id}`}>
-                {(o.items || []).map((it, i) => (
-                  <div key={i} className="flex justify-between py-0.5"><span className="min-w-0 flex-1 truncate">{it.product_name}</span><span className="tabular-nums">{formatQty(it.quantity)} {it.unit}</span></div>
-                ))}
-                <p className="mt-1 text-[10.5px] m-muted">Sample dipotong gudang setelah dikonfirmasi Admin Sample{o.sample_billing === "paid" ? " (berbayar: setelah pembayaran disetujui Finance)" : ""}.</p>
-                {canCancel && ["waiting_approval", "approved"].includes(o.status) && (
-                  <button className="secondary-button mt-2 w-full py-2 text-[12px]" onClick={() => cancel(o)} data-testid={`m-sample-cancel-${o.id}`}>Batalkan sample</button>
-                )}
-              </div>
-            )}
-          </div>
-        );
-      })}
     </div>
   );
 }
 
 export function MobileApprovalWatch() {
   const [items, setItems] = useState(null);
-  const [err, setErr] = useState("");
-  useEffect(() => { axios.get(`${API}/approvals/my-queue`).then((r) => setItems(r.data?.items || r.data?.queue || [])).catch((e) => { setItems([]); setErr(errText(e, "Antrean tidak bisa dimuat.")); }); }, []);
+  const [err, setErr] = useState(null);
+  const load = useCallback(() => { setErr(null); axios.get(`${API}/approvals/my-queue`).then((r) => setItems(r.data?.items || r.data?.queue || [])).catch((e) => { setItems([]); setErr(e); }); }, []);
+  useEffect(() => { load(); }, [load]);
+  const d = useDaftarHp(items || [], ["number", "doc_number", "title", "doc_label", "requester"], "");
   return (
-    <div className="space-y-2" data-testid="m-approval-watch">
-      <p className="rounded-xl border border-[#CBDFFF] bg-[#F2F7FF] px-3 py-2 text-[11px] text-[#31465F]">Hanya-lihat: pantau dokumen yang menunggu keputusan manajer supaya bisa dikejar. Keputusan tetap di layar manajer.</p>
-      {err && <div className="notice-bar danger text-xs">{err}</div>}
-      {items === null && <p className="text-xs m-muted">Memuat…</p>}
-      {items && items.length === 0 && <p className="py-8 text-center text-xs m-muted" data-testid="m-approval-watch-empty">Tidak ada persetujuan yang menunggu.</p>}
-      {(items || []).map((it, i) => (
-        <div key={it.id || i} className="m-card p-3" data-testid={`m-approval-watch-${it.id || i}`}>
-          <div className="flex items-start gap-2">
-            <ShieldQuestion size={16} className="mt-0.5 shrink-0 text-[#6B219A]" />
-            <div className="min-w-0 flex-1">
-              <p className="text-[12.5px] font-bold">{it.number || it.doc_number || it.title}</p>
-              <p className="truncate text-[11.5px] text-[#3C3C43]">{it.title || it.doc_label}</p>
-              {/* Audit UI 24 Okt (HP Pantau Persetujuan) — akun teknis tidak tampil mentah; "0 hari" → "< 1 hari"; Rp 0 tidak ditampilkan. */}
-              <p className="text-[11px] m-muted">{it.stage_label || it.stage}{it.requester ? ` · ${actorLabel(it.requester)}` : ""}{it.days_waiting != null ? ` · ${it.days_waiting > 0 ? `${it.days_waiting} hari` : "< 1 hari"} menunggu` : ""}</p>
-            </div>
-            {Number(it.amount) > 0 && <span className="shrink-0 text-[12px] font-bold tabular-nums">{formatCurrency(it.amount)}</span>}
-          </div>
-        </div>
-      ))}
+    <div data-testid="m-approval-watch">
+      <ListToolbar testId="m-approval-watch-bilah" count={items ? `${d.shown.length} menunggu keputusan orang lain` : ""}>
+        <SearchInput testId="m-approval-watch-search" value={d.q} onChange={d.setQ} placeholder="Cari nomor atau judul" />
+      </ListToolbar>
+      <ResponsiveTable mode="cards" testId="m-approval-watch-daftar" rows={d.tampil} rowTestId={(it, i) => `m-approval-watch-${it.id || i}`} loading={items === null} error={err} onRetry={load}
+        what="persetujuan" empty="Tidak ada persetujuan yang menunggu." filtered={Boolean(d.q)} onReset={() => d.setQ("")} footer={d.kaki}
+        columns={[
+          { key: "number", header: "Dokumen", mobile: "title", render: (it) => it.title || it.doc_label || it.number || it.doc_number },
+          /* Audit UI 24 Okt (HP Pantau Persetujuan) — akun teknis tidak tampil mentah; Rp 0 tidak ditampilkan. */
+          { key: "amount", header: "Nilai", mobile: "amount", render: (it) => (Number(it.amount) > 0 ? formatCurrency(it.amount) : "") },
+          { key: "ket", header: "Keterangan", mobile: "subtitle", render: (it) => [it.number || it.doc_number, it.stage_label || it.stage, it.requester && actorLabel(it.requester)].filter(Boolean).join(" · ") },
+          { key: "umur", header: "Menunggu", mobile: "badge", render: (it) => (it.days_waiting == null ? "" : `${it.days_waiting > 0 ? `${it.days_waiting} hari` : "kurang dari 1 hari"}`) },
+        ]} />
     </div>
   );
 }

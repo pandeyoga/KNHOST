@@ -32,10 +32,13 @@ export const HUB_TABS = {
     { view: "internal-requests", label: "Permintaan Internal (PIN)", roles: ["admin", "sales", "manager"] },
   ],
   "customers-crm": [
-    { view: "customers-crm",     label: "CRM & Pelanggan",       roles: ["admin", "sales", "manager"] },
+    { view: "customers-crm",     label: "Pelanggan",             roles: ["admin", "sales", "manager"] },
+    // G7-L1 — Prospek dan Interaksi dulu tab kedua di dalam layar Pelanggan; kini satu lapis tab, izin tetap `customer.view`.
+    { view: "crm-leads",         label: "Prospek",               roles: ["admin", "sales", "manager"], inheritsHiddenFrom: "customers-crm" },
+    { view: "crm-interactions",  label: "Interaksi",             roles: ["admin", "sales", "manager"], inheritsHiddenFrom: "customers-crm" },
     { view: "hr-visits",         label: "Kunjungan Sales",       roles: ["admin", "sales", "manager"] },
-    // IA 2026-10 (B1) — impor/ekspor massal & nonaktifkan pelanggan (dulu tab di Master Data & Audit).
-    { view: "customers-master",  label: "Impor/Ekspor & Status", roles: ["admin"] },
+    // G7-L1 — impor/ekspor massal & nonaktifkan pelanggan dibuka dari menu "Impor dan ekspor" di layar Pelanggan; alamatnya tetap.
+    { view: "customers-master",  label: "Impor dan ekspor",      roles: ["admin"], hidden: true, aliasOf: "customers-crm" },
     // PLB-T12 (spec §6.8) — pergerakan toko per sales: ringkasan, daftar toko, riwayat pindah (+ CSV).
     { view: "customers-movement", label: "Pergerakan Pelanggan",  roles: ["admin", "sales", "manager"] },
     // G8-A — katalog untuk pelanggan: tautan dan PDF, dengan jejak dibuka.

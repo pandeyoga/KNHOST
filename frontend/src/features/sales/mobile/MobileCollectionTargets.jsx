@@ -1,19 +1,23 @@
 import { useEffect, useMemo, useState } from "react";
-import { useEscapeClose } from "../../../utils/escapeLayers";
-import { AlertTriangle, BellRing, CheckCircle2, PhoneCall, Trophy, X } from "lucide-react";
+import { MessageCircle, Trophy } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
+import Button from "../../../components/Button";
+import EmptyState from "../../../components/EmptyState";
+import FilterSelect from "../../../components/FilterSelect";
+import FormModal from "../../../components/FormModal";
 import KNSelect from "../../../components/KNSelect";
-import { formatCurrency, isMasked, sumMoney, todayWib } from "../../../utils/formatters";
+import MetricRow from "../../../components/MetricRow";
+import PageTabs from "../../../components/PageTabs";
+import { waUrl } from "../../logistics/logisticsApi";
+import { formatCurrency, formatDate, isMasked, sumMoney } from "../../../utils/formatters";
 import { markReminded, TEKS_CO_SALES } from "../../crm/collectionMark";   // satu jalur tandai-diingatkan
 import { PromiseFields, promiseError } from "../../crm/promiseUi";   // CR-T5 — janji bayar wajib bertanggal & bernominal
 import MyIncentiveCard, { bulanIni } from "../../incentive/MyIncentiveCard";   // KM-T5
 import { MODE_TANPA_MESIN } from "../../incentive/incentiveModes";   // KA-9 — satu tempat konstanta mode
 
-const fmtDate = (s) => (s ? new Date(s).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "2-digit" }) : "-");
-const thisMonth = () => todayWib().slice(0, 7);   // bulan berjalan WIB (dulu potongan ISO UTC)
 const errOf = (e, fb) => { const d = e?.response?.data?.detail; return (typeof d === "string" ? d : d?.message) || fb; };
 const OUTCOMES = [{ value: "contacted", label: "Dihubungi" }, { value: "promised", label: "Dijanjikan bayar" },
-  { value: "paid", label: "Sudah bayar" }, { value: "no_response", label: "Tak respon" }, { value: "escalated", label: "Eskalasi" }];
+  { value: "paid", label: "Sudah bayar" }, { value: "no_response", label: "Tidak merespons" }, { value: "escalated", label: "Diteruskan ke manajer" }];
 
 /** Penagihan & Target versi HP: pengingat tagih (tandai/follow-up) + kartu "Capaian & Insentif Saya" (KM-T5), peringkat
  *  saya, dan — hanya di PT yang masih memakai komisi otomatis — rincian komisi & riwayatnya. */
@@ -21,12 +25,7 @@ export default function MobileCollectionTargets({ selectedEntity, initialTab = "
   const [tab, setTab] = useState(initialTab);
   return (
     <div className="space-y-2 p-3" data-testid="m-collect-targets">
-      <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#F2F3F5] p-1">
-        {[["collection", "Penagihan"], ["targets", "Target & Insentif"]].map(([k, l]) => (
-          <button key={k} onClick={() => setTab(k)} data-testid={`m-ct-tab-${k}`}
-            className={`rounded-lg py-2 text-[12.5px] font-semibold ${tab === k ? "bg-white text-[#0058CC] shadow-sm" : "text-[#6B6B73]"}`}>{l}</button>
-        ))}
-      </div>
+      <PageTabs ariaLabel="Penagihan dan target" testId="m-ct-tab" value={tab} onChange={setTab} tabs={[{ key: "collection", label: "Penagihan" }, { key: "targets", label: "Target & Insentif" }]} />
       {tab === "collection" ? <Collection selectedEntity={selectedEntity} /> : <Targets selectedEntity={selectedEntity} />}
     </div>
   );
@@ -36,8 +35,8 @@ function Kpi({ label, value, tone = "", testId }) {
   // KM-T5 — huruf ≥ 12 px di HP 390 px (dulu 9,5 px); nominal tidak patah (pecah hanya di antara kata).
   return (
     <div className="m-card p-2.5" data-testid={testId}>
-      <p className="text-fs-12 font-semibold uppercase tracking-wide text-kn-text-2">{label}</p>
-      <p className={`text-fs-13 font-bold tabular-nums ${tone}`}>{value}</p>
+      <p className="text-fs-14 text-kn-text-2">{label}</p>
+      <p className={`text-fs-16 font-bold tabular-nums ${tone}`}>{value}</p>
     </div>
   );
 }
@@ -71,46 +70,42 @@ function Collection({ selectedEntity }) {
   };
   return (
     <div className="space-y-2" data-testid="m-collection">
-      <div className="grid grid-cols-3 gap-1.5">
-        <Kpi label="Tagihan ≤ 60 hr" value={formatCurrency(t.ar)} testId="m-collection-total" />
-        <Kpi label="Lewat tempo" value={formatCurrency(t.overdue)} tone="text-[#C0392B]" testId="m-collection-overdue" />
-        <Kpi label="Perlu diingatkan" value={t.need} tone={t.need ? "text-[#B45309]" : ""} testId="m-collection-need" />
-      </div>
+      {rows && <MetricRow items={[
+        { label: "Tagihan sampai 60 hari", value: formatCurrency(t.ar), testId: "m-collection-total" },
+        { label: "Lewat tempo", value: formatCurrency(t.overdue), tone: "var(--kn-danger-text)", testId: "m-collection-overdue", hint: `${t.need} perlu diingatkan`, onClick: () => setMode(mode === "overdue" ? "all" : "overdue"), active: mode === "overdue" },
+      ]} />}
       {/* UAT 24 Okt (audit UI HP) — angka ini sengaja BUKAN total piutang Beranda: daftar tagih hanya memuat pesanan
           yang sudah ber-Surat Jalan (punya jatuh tempo, keputusan Q-05a) dan jatuh tempo ≤ 60 hari. */}
-      <p className="text-[11px] m-muted" data-testid="m-collection-scope">
-        Hanya pesanan yang sudah dikirim (ber-Surat Jalan) dengan jatuh tempo ≤ 60 hari. Total piutang pelanggan ada di Beranda.
+      <p className="text-fs-14 text-kn-text-2" data-testid="m-collection-scope">
+        Pesanan yang sudah dikirim dan jatuh tempo paling lama 60 hari lagi. Seluruh piutang ada di Beranda.
       </p>
-      <div className="flex gap-1.5">
-        {[["all", "Semua aktif"], ["overdue", "Lewat tempo"]].map(([k, l]) => (
-          <button key={k} onClick={() => setMode(k)} data-testid={`m-collection-mode-${k}`}
-            className={`rounded-full border px-3 py-1.5 text-[11.5px] font-semibold ${mode === k ? "border-[#0058CC] bg-[#0058CC] text-white" : "border-[#E5E5EA] bg-white"}`}>{l}</button>
-        ))}
-      </div>
+      <FilterSelect testId="m-collection-mode" ariaLabel="Tagihan yang tampil" value={mode} onChange={setMode}
+        options={[{ key: "all", label: "Semua tagihan", count: (rows || []).length }, { key: "overdue", label: "Lewat tempo", count: (rows || []).filter((r) => r.overdue).length }]} />
       {msg && <div className={`notice-bar ${msg.ok ? "success" : "danger"} text-xs`} data-testid="m-collection-msg">{msg.text}</div>}
-      {rows === null && <p className="p-6 text-center text-sm m-muted">Memuat…</p>}
-      {rows && !list.length && <p className="p-6 text-center text-sm m-muted" data-testid="m-collection-empty">Tidak ada tagihan {mode === "overdue" ? "lewat tempo" : "aktif"}.</p>}
+      {rows === null && <EmptyState kind="loading" what="tagihan" />}
+      {rows && !list.length && <EmptyState kind={mode === "overdue" && rows.length ? "filtered" : "empty"} what="tagihan" onReset={() => setMode("all")} testId="m-collection-empty" />}
       {list.map((r) => (
         <div key={r.order_id} className="m-card p-3" data-testid={`m-collection-row-${r.order_id}`}>
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <p className="truncate text-[13px] font-bold">{r.customer_name}</p>
-              <p className="text-[11px] m-muted">{r.order_number} · jatuh tempo {fmtDate(r.due_date)}</p>
-              {r.via_own_order && <span className="mt-0.5 inline-block rounded bg-[#EEF4FF] px-1.5 text-[9.5px] font-semibold text-[#0058CC]" data-testid={`m-collection-own-${r.order_id}`}>Pesanan Anda · pelanggan sales lain</span>}
-              {r.peran_tagih === "co_sales" && <p className="mt-0.5 text-fs-12 text-kn-text-2" data-testid={`m-collection-cosales-${r.order_id}`}>{TEKS_CO_SALES}</p>}
+              <p className="truncate text-fs-16 font-bold">{r.customer_name}</p>
+              <p className="text-fs-14 text-kn-text-2">{r.order_number} · jatuh tempo {formatDate(r.due_date)}</p>
+              {r.via_own_order && <p className="text-fs-14 text-kn-text-2" data-testid={`m-collection-own-${r.order_id}`}>Pesanan Anda, pelanggan sales lain</p>}
+              {r.peran_tagih === "co_sales" && <p className="text-fs-14 text-kn-text-2" data-testid={`m-collection-cosales-${r.order_id}`}>{TEKS_CO_SALES}</p>}
             </div>
             <div className="text-right">
-              <p className="text-[13px] font-bold tabular-nums">{formatCurrency(r.outstanding)}</p>
+              <p className="text-fs-16 font-bold tabular-nums">{formatCurrency(r.outstanding)}</p>
               {r.overdue
-                ? <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#C0392B]"><AlertTriangle size={10} /> telat {r.days_late} hari</span>
-                : <span className="text-[10.5px] m-muted">{Math.abs(r.days_late)} hari lagi</span>}
+                ? <span className="text-fs-14 text-kn-danger-text">lewat {r.days_late} hari</span>
+                : <span className="text-fs-14 text-kn-text-2">{Math.abs(r.days_late)} hari lagi</span>}
             </div>
           </div>
-          {r.peran_tagih !== "co_sales" && <div className="mt-2 flex gap-2">
+          {r.peran_tagih !== "co_sales" && <div className="mt-2 flex flex-wrap gap-2">
+            {r.customer_phone && <a className="btn-secondary min-h-touch" href={waUrl(r.customer_phone)} target="_blank" rel="noreferrer" data-testid={`m-collection-wa-${r.order_id}`}><MessageCircle size={16} aria-hidden="true" /> WhatsApp</a>}
+            <Button jenis="utama" onClick={() => setFu(r)} testId={`m-collection-followup-${r.order_id}`}>Catat hasil</Button>
             {r.reminded
-              ? <span className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-[#E6F6EC] py-2 text-[11.5px] font-semibold text-[#1B7F4B]" data-testid={`m-collection-reminded-${r.order_id}`}><CheckCircle2 size={13} /> Sudah diingatkan</span>
-              : <button className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-[#B45309] py-2 text-[11.5px] font-semibold text-[#B45309]" disabled={busy === r.order_id} onClick={() => mark(r)} data-testid={`m-collection-mark-${r.order_id}`}><BellRing size={13} /> {busy === r.order_id ? "…" : "Tandai diingatkan"}</button>}
-            <button className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-[#0058CC] py-2 text-[11.5px] font-semibold text-[#0058CC]" onClick={() => setFu(r)} data-testid={`m-collection-followup-${r.order_id}`}><PhoneCall size={13} /> Catat hasil</button>
+              ? <span className="flex min-h-touch items-center text-fs-14 text-kn-success-text" data-testid={`m-collection-reminded-${r.order_id}`}>Sudah diingatkan</span>
+              : <Button jenis="teks" sibuk={busy === r.order_id} onClick={() => mark(r)} testId={`m-collection-mark-${r.order_id}`}>Tandai diingatkan</Button>}
           </div>}
         </div>
       ))}
@@ -133,31 +128,23 @@ function FollowupSheet({ row, onClose, onDone }) {
     const extra = outcome === "promised" ? { promise_date: janji.date, promise_amount: Number(janji.amount) } : {};
     try {
       await axios.post(`${API}/customers/${row.customer_id}/followups`, { customer_id: row.customer_id, order_id: row.order_id, note, outcome, ...extra });
-      onDone(`Follow-up untuk ${row.customer_name} dicatat.`);
+      onDone(`Hasil penagihan ${row.customer_name} dicatat.`);
     } catch (e) { setErr(errOf(e, "Gagal menyimpan.")); setBusy(false); }
   };
-  useEscapeClose(true, onClose, busy);   // Esc / tombol Kembali HP menutup lembar ini, bukan aplikasinya
   return (
-    <div className="m-sheet-wrap" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }} data-testid="m-collection-fu-sheet">
-      <div className="m-sheet">
-        <div className="m-sheet-grip" />
-        <div className="flex items-center justify-between px-4 pb-2">
-          <p className="text-[14px] font-bold">Hasil follow-up · {row.customer_name}</p>
-          <button onClick={onClose} aria-label="Tutup"><X size={18} /></button>
-        </div>
-        <div className="m-sheet-scroll space-y-2 px-4">
-          <p className="text-[11px] m-muted">{row.order_number} · {formatCurrency(row.outstanding)}{row.overdue ? ` · telat ${row.days_late} hari` : ""}</p>
-          <KNSelect value={outcome} onValueChange={setOutcome} options={OUTCOMES} data-testid="m-collection-fu-outcome" />
+    <FormModal open onClose={onClose} title="Catat hasil penagihan" subtitle={`${row.customer_name} · ${row.order_number} · ${formatCurrency(row.outstanding)}${row.overdue ? ` · lewat ${row.days_late} hari` : ""}`}
+      testId="m-collection-fu-sheet" onSubmit={go} submitLabel="Simpan" submitTestId="m-collection-fu-submit" submitDisabled={!note.trim()} busy={busy} error={err}>
+      <div className="space-y-3">
+        <label className="block"><span className="field-label">Hasil</span>
+          <KNSelect className="field" value={outcome} onValueChange={setOutcome} options={OUTCOMES} data-testid="m-collection-fu-outcome" /></label>
           {outcome === "promised" && (
             <PromiseFields touch date={janji.date} amount={janji.amount} testIdPrefix="m-collection-fu-promise"
               onDate={(v) => setJanji((j) => ({ ...j, date: v || "" }))} onAmount={(v) => setJanji((j) => ({ ...j, amount: v }))} />
           )}
-          <textarea className="w-full rounded-xl border border-[#E5E5EA] p-2.5 text-sm" rows={3} placeholder="Hasil kontak penagihan…" value={note} onChange={(e) => setNote(e.target.value)} data-testid="m-collection-fu-note" />
-          {err && <p className="text-[11px] text-[#C62828]" data-testid="m-collection-fu-error">{err}</p>}
-          <button className="primary-button w-full justify-center py-3" disabled={busy || !note.trim()} onClick={go} data-testid="m-collection-fu-submit">{busy ? "Menyimpan…" : "Simpan"}</button>
-        </div>
+        <label className="block"><span className="field-label">Catatan *</span>
+          <textarea className="field" rows={3} placeholder="Isi pembicaraan dengan pelanggan" value={note} onChange={(e) => setNote(e.target.value)} data-testid="m-collection-fu-note" /></label>
       </div>
-    </div>
+    </FormModal>
   );
 }
 
@@ -179,7 +166,7 @@ function Targets({ selectedEntity }) {
       <div className="m-card flex items-center gap-3 p-3" data-testid="m-targets-rank">
         <Trophy size={22} className="text-kn-warning-text" aria-hidden="true" />
         <div className="min-w-0 flex-1">
-          <p className="text-fs-12 font-semibold uppercase text-kn-text-2">Peringkat saya</p>
+          <p className="text-fs-14 text-kn-text-2">Peringkat saya</p>
           <p className="text-fs-14 font-bold" data-testid="m-targets-rank-value">
             {/* tinjauan G3 (putaran terakhir) — penjualan tersamar: peringkat tetap tampil, nominal "Rp ••••" */}
             {rank && rank.rank && isMasked(rank.total_sales) ? `#${rank.rank} dari ${rank.total} sales · penjualan Rp ••••`
@@ -219,11 +206,11 @@ function KomisiOtomatis({ period, selectedEntity, capaian }) {
   return (
     <div className="space-y-2" data-testid="m-targets-auto">
       {err && <div className="notice-bar danger text-xs" data-testid="m-targets-error">{err}</div>}
-      {!data && !err && <p className="p-6 text-center text-sm m-muted">Memuat…</p>}
+      {!data && !err && <EmptyState kind="loading" what="komisi" />}
       {data && (<>
         <div className="m-card p-3" data-testid="m-targets-progress">
           <div className="flex items-end justify-between">
-            <div><p className="text-fs-12 font-semibold uppercase text-kn-text-2">Pencapaian target penagihan</p>
+            <div><p className="text-fs-14 text-kn-text-2">Pencapaian target penagihan</p>
               <p className="text-fs-20 font-bold tabular-nums" data-testid="m-targets-pct">{cap.pct.toFixed(1)}%</p></div>
             <p className="text-right text-fs-12 m-muted"><span className="whitespace-nowrap">{formatCurrency(cap.uang)}</span><br />dari <span className="whitespace-nowrap">{formatCurrency(cap.target)}</span></p>
           </div>
@@ -247,7 +234,7 @@ function KomisiOtomatis({ period, selectedEntity, capaian }) {
         </div>
         {(c.breakdown || []).length > 0 && (
           <div className="m-card p-3" data-testid="m-targets-breakdown">
-            <p className="mb-1 text-fs-12 font-semibold uppercase text-kn-text-2">Rincian komisi</p>
+            <p className="mb-1 text-fs-14 text-kn-text-2">Rincian komisi</p>
             {c.breakdown.slice(0, 8).map((b, i) => (
               <p key={i} className="flex justify-between gap-2 text-fs-13"><span className="truncate">{b.name || b.category || b.sku || "-"}</span>
                 <span className="shrink-0 whitespace-nowrap tabular-nums">{formatCurrency(b.commission ?? b.amount ?? 0)}</span></p>
@@ -256,7 +243,7 @@ function KomisiOtomatis({ period, selectedEntity, capaian }) {
         )}
         {data.h.length > 0 && (
           <div className="m-card p-3" data-testid="m-targets-history">
-            <p className="mb-2 text-fs-12 font-semibold uppercase text-kn-text-2">6 bulan terakhir</p>
+            <p className="mb-2 text-fs-14 text-kn-text-2">6 bulan terakhir</p>
             <div className="flex h-24 items-end gap-1.5">
               {data.h.map((x, i) => {
                 const v = Number(x.base_amount ?? x.total_sales ?? 0);

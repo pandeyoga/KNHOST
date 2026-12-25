@@ -14,12 +14,8 @@ export const PIN_STATUS_LABEL = {
   cancelled: "Dibatalkan",
 };
 
-export const PIN_STATUS_CLASS = {
-  submitted: "bg-[#FFF4E5] text-[#8A5300] border-[#F5D9A8]",
-  converted: "bg-[#E6F6EC] text-[#1B7F4B] border-[#BFE6CE]",
-  rejected: "bg-[#FDEDE7] text-[#C0392B] border-[#F5C9BC]",
-  cancelled: "bg-[#F2F2F5] text-[#6E6E73] border-[#E2E2E7]",
-};
+/** Nada `StatusBadge` per status. */
+export const PIN_STATUS_TONE = { submitted: "warning", converted: "success", rejected: "danger", cancelled: "neutral" };
 
 export const pinMeta = () =>
   axios.get(`${API}/internal-requests/meta`).then((r) => r.data);

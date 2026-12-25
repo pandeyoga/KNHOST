@@ -3,12 +3,16 @@ import { useEffect, useState } from "react";
 import { Wallet, Ban } from "lucide-react";
 import FormModal from "../../components/FormModal";
 import { Field } from "../rnd/RndField";
+import Button from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
 import KNSelect from "../../components/KNSelect";
+import MetricRow from "../../components/MetricRow";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import KNDatePicker from "../../components/KNDatePicker";
 import { mktApi, fmtN } from "./marketingShared";
 import useIntentKey from "../../hooks/useIntentKey";
 import CampaignBillsSection, { BillForm, RejectModal } from "./CampaignBillsSection";
-import { todayWib } from "../../utils/formatters";
+import { formatDate, todayWib } from "../../utils/formatters";
 import MoneyInput from "../../components/MoneyInput";
 import CashAccountField, { cashAccountBlocked, cashAccountBlockReason } from "../../components/CashAccountField";   // PK-20
 
@@ -36,13 +40,13 @@ export default function CampaignCostsModal({ campaign, canPost, canVoid = canPos
   };
   return (
     <>
-    <FormModal open title={`Biaya kampanye · ${campaign.name}`} subtitle="Biaya dicatat sebagai beban pemasaran saat uang keluar dari kas/bank. Anggaran hanya rencana — tidak dicatat ke pembukuan." icon={Wallet}
-      onClose={onClose} onSubmit={canPost ? submit : undefined} busy={busy} error={err} submitLabel="Catat & posting biaya" testId="mkt-costs-modal" submitTestId="mkt-cost-submit" cancelTestId="mkt-costs-close"
+    <FormModal open title={`Biaya ${campaign.name}`} size="lg" subtitle="Biaya masuk pembukuan saat uang keluar dari kas atau bank. Anggaran hanya rencana." icon={Wallet}
+      onClose={onClose} onSubmit={canPost ? submit : undefined} busy={busy} error={err} submitLabel="Catat biaya" testId="mkt-costs-modal" submitTestId="mkt-cost-submit" cancelTestId="mkt-costs-close"
       submitDisabled={canPost && cashAccountBlocked(accState, f.account_id)}>
       <div className="grid gap-3">
         <BudgetSummary data={data} />
         {canPost && <CostForm f={f} set={set} entityId={campaign.entity_id} accState={accState} onAccState={setAccState} />}
-        <CostList rows={data?.costs || []} canVoid={canVoid} onVoid={setVoiding} />
+        <CostList rows={data?.costs || []} memuat={!data} canVoid={canVoid} onVoid={setVoiding} />
         <CampaignBillsSection campaign={campaign} bills={data?.bills || []} canCreate={canCreateBill} canApprove={canApproveBill} currentUserId={currentUserId} onChanged={refresh} onAdd={() => setAddingBill(true)} onReject={setRejecting} />
       </div>
     </FormModal>
@@ -54,26 +58,22 @@ export default function CampaignCostsModal({ campaign, canPost, canVoid = canPos
 }
 
 function BudgetSummary({ data }) {
-  if (!data) return <p className="text-[11px] text-[#8E8E93]">Memuat…</p>;
-  const cells = [["Anggaran", data.budget, "mkt-cost-budget"], ["Realisasi", data.realized, "mkt-cost-realized"], ["Sisa anggaran", data.remaining, "mkt-cost-remaining"]];
+  if (!data) return <EmptyState kind="loading" what="biaya kampanye" compact />;
   return (
     <div className="grid gap-1">
-    <div className="grid grid-cols-3 gap-2" data-testid="mkt-cost-summary">
-      {cells.map(([l, v, t]) => (
-        <div key={t} className={`rounded-lg p-2 ${t === "mkt-cost-remaining" && data.over_budget ? "bg-[#FDECEC]" : "bg-[#FAFBFC]"}`}>
-          <p className="text-[9.5px] font-bold uppercase tracking-wide text-[#8E8E93]">{l}</p>
-          <p className={`text-[13px] font-bold ${t === "mkt-cost-remaining" && data.over_budget ? "text-[#C0392B]" : ""}`} data-testid={t}>Rp {fmtN(v)}</p>
-        </div>
-      ))}
-    </div>
-    <p className="text-[10.5px] text-[#6B6B73]" data-testid="mkt-cost-breakdown">Kas langsung Rp {fmtN(data.realized_direct)} · tagihan vendor disetujui Rp {fmtN(data.realized_bills)}{data.pending_bills ? ` · menunggu persetujuan Rp ${fmtN(data.pending_bills)} (belum dihitung)` : ""}</p>
+      <MetricRow testId="mkt-cost-summary" items={[
+        { label: "Anggaran", value: `Rp ${fmtN(data.budget)}`, testId: "mkt-cost-budget" },
+        { label: "Realisasi", value: `Rp ${fmtN(data.realized)}`, testId: "mkt-cost-realized" },
+        { label: "Sisa anggaran", value: `Rp ${fmtN(data.remaining)}`, testId: "mkt-cost-remaining", tone: data.over_budget ? "var(--kn-danger-text)" : undefined },
+      ]} />
+      <p className="m-0 text-fs-12 text-kn-text-2" data-testid="mkt-cost-breakdown">Dari kas Rp {fmtN(data.realized_direct)}, dari tagihan yang disetujui Rp {fmtN(data.realized_bills)}{data.pending_bills ? `, menunggu persetujuan Rp ${fmtN(data.pending_bills)} (belum dihitung)` : ""}.</p>
     </div>
   );
 }
 
 function CostForm({ f, set, entityId, accState, onAccState }) {
   return (
-    <div className="grid grid-cols-1 gap-2 rounded-xl border border-[#EFF0F2] p-3 sm:grid-cols-2" data-testid="mkt-cost-form">
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="mkt-cost-form">
       <Field label="Tanggal keluar *"><KNDatePicker value={f.date} onChange={(v) => set("date", v)} clearable={false} data-testid="mkt-cost-date" /></Field>
       {/* UAT 24 Okt (audit UI tahap 2) — G5-67: input uang standar (dulu number bawaan dengan panah putar). */}
       <Field label="Nominal (Rp) *"><MoneyInput className="field w-full" value={f.amount} onChange={(v) => set("amount", v)} testId="mkt-cost-amount" placeholder="mis. 1.500.000" /></Field>
@@ -91,23 +91,23 @@ function CostForm({ f, set, entityId, accState, onAccState }) {
   );
 }
 
-function CostList({ rows, canVoid, onVoid }) {
-  if (!rows.length) return <p className="rounded-xl border border-dashed border-[#D9D9DE] p-4 text-center text-[12px] text-[#9A9BA3]" data-testid="mkt-costs-empty">Belum ada realisasi biaya.</p>;
+function CostList({ rows, memuat, canVoid, onVoid }) {
   return (
-    <div className="grid gap-1.5" data-testid="mkt-costs-list">
-      {rows.map((c) => (
-        <div key={c.id} className={`flex items-center justify-between gap-2 rounded-lg border border-[#EFF0F2] p-2 text-[11.5px] ${c.status === "void" ? "opacity-60" : ""}`} data-testid={`mkt-cost-row-${c.id}`}>
-          <div className="min-w-0">
-            <p className="truncate font-bold">{c.number} · {c.description}</p>
-            <p className="text-[10.5px] text-[#6B6B73]">{c.date} · {c.cash_type === "kas_kecil" ? "Kas Kecil" : "Kas Besar/Bank"}{c.vendor_name ? ` · ${c.vendor_name}` : ""} · JE {c.journal_entry_number || "—"}{c.status === "void" ? ` · batal (pembalik ${c.void_journal_entry_number || "—"}): ${c.void_reason}` : ""}</p>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <span className={`font-bold ${c.status === "void" ? "line-through" : ""}`} data-testid={`mkt-cost-amount-${c.id}`}>Rp {fmtN(c.amount)}</span>
-            {canVoid && c.status === "posted" && <button type="button" className="secondary-button !py-0.5 text-[10.5px]" onClick={() => onVoid(c)} data-testid={`mkt-cost-void-${c.id}`}><Ban size={11} /> Batalkan</button>}
-          </div>
-        </div>
-      ))}
-    </div>
+    <section>
+      <h4 className="m-0 mb-2 text-fs-14 font-bold">Biaya yang sudah dicatat</h4>
+      <ResponsiveTable testId="mkt-costs-list" rows={rows} loading={memuat} rowTestId={(c) => `mkt-cost-row-${c.id}`} what="biaya" empty="Belum ada biaya yang dicatat."
+        rowClassName={(c) => (c.status === "void" ? "text-kn-text-2" : "")} cardFields={2}
+        actions={(c) => (canVoid && c.status === "posted" ? <Button kecil onClick={() => onVoid(c)} testId={`mkt-cost-void-${c.id}`}>Batalkan</Button> : null)}
+        columns={[
+          { key: "description", header: "Uraian", mobile: "title", lebar: 230, wrap: true, render: (c) => <><b>{c.description}</b>{c.status === "void" && <span className="block text-fs-12">Dibatalkan: {c.void_reason} (pembalik {c.void_journal_entry_number || "belum ada"})</span>}</> },
+          { key: "number", header: "Nomor", mobile: "subtitle" },
+          { key: "date", header: "Tanggal", priority: 1, render: (c) => formatDate(c.date) },
+          { key: "vendor_name", header: "Penerima", priority: 3 },
+          { key: "cash_type", header: "Dibayar dari", priority: 2, render: (c) => (c.cash_type === "kas_kecil" ? "Kas kecil" : "Kas besar/bank") },
+          { key: "journal_entry_number", header: "Jurnal", priority: 4 },
+          { key: "amount", header: "Nominal", align: "right", mobile: "amount", render: (c) => <span className={c.status === "void" ? "line-through" : "font-bold"} data-testid={`mkt-cost-amount-${c.id}`}>Rp {fmtN(c.amount)}</span> },
+        ]} />
+    </section>
   );
 }
 

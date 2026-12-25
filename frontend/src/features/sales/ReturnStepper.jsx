@@ -101,26 +101,26 @@ export default function ReturnStepper({ ret, status, draftDiscarded = false }) {
           return (
             <div key={s.key} className="flex items-center gap-1.5" title={s.hint}>
               <span data-testid={`return-step-${s.key}`} data-done={done || undefined} data-now={now || undefined}
-                className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors ${
-                  done ? "border-[#BFE3CC] bg-[#EAF7EF] text-[#1B7F4B]"
-                    : now ? "border-[#0058CC] bg-[#0058CC] text-white"
-                      : "border-[#E5E5EA] bg-white text-[#8E8E93]"}`}>
+                className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-fs-12 font-bold transition-colors ${
+                  done ? "border-kn-success-text bg-kn-success-soft text-kn-success-text"
+                    : now ? "border-kn-action bg-kn-action text-white"
+                      : "border-kn-divider bg-white text-kn-text-2"}`}>
                 {done ? <Check size={11} /> : <span className="tabular-nums">{i + 1}</span>}
                 {s.label}
               </span>
-              {i < langkah.length - 1 && <span className="text-[#C7C7CC]">→</span>}
+              {i < langkah.length - 1 && <span className="text-kn-text-2">→</span>}
             </div>
           );
         })}
         {dead && (
           <span data-testid="return-step-dead"
-            className="flex items-center gap-1.5 rounded-full border border-[#F3C1C1] bg-[#FDF0F0] px-2.5 py-1 text-[11px] font-bold text-[#C62828]">
+            className="flex items-center gap-1.5 rounded-full border border-kn-danger-text bg-kn-danger-soft px-2.5 py-1 text-fs-12 font-bold text-kn-danger-text">
             <X size={11} /> {doc.status === "rejected" ? "Ditolak" : draftDiscarded ? "Draf dibuang" : "Dibatalkan (reversal)"}
           </span>
         )}
       </div>
       {hint && (
-        <p className="mt-1.5 text-[11px] text-[#6B6B73]" data-testid="return-stepper-hint">{hint}</p>
+        <p className="mt-1.5 text-fs-12 text-kn-text-2" data-testid="return-stepper-hint">{hint}</p>
       )}
     </div>
   );

@@ -36,9 +36,9 @@ test("di atas toleransi: status persetujuan ulang + riwayat + tombol Setujui Ula
   api.approveSamplePayment.mockResolvedValue({});
   const { host, root } = await mount({ ...base, sample_payment_status: "reapproval_required",
     sample_payment_adjustments: [{ from: 69930, to: 81585, pct: 16.67, tolerance_pct: 5, auto: false }] });
-  expect(q(host, "sample-detail-payment").textContent).toMatch(/persetujuan ULANG/);
-  expect(q(host, "sample-detail-adjustment-0").textContent).toMatch(/Melewati toleransi → persetujuan ulang.*16.67% · toleransi 5%/);
-  await act(async () => { q(host, "sample-detail-reapprove-payment").click(); });
+  expect(q(document.body, "sample-detail-payment").textContent).toMatch(/persetujuan ULANG/);
+  expect(q(document.body, "sample-detail-adjustment-0").textContent).toMatch(/Melewati toleransi → persetujuan ulang.*16.67% · toleransi 5%/);
+  await act(async () => { q(document.body, "sample-detail-reapprove-payment").click(); });
   await act(async () => { document.body.querySelector('[data-testid="sample-approve-submit"]').click(); });
   expect(api.approveSamplePayment).toHaveBeenCalledWith("so1");
   await act(async () => { root.unmount(); });
@@ -47,8 +47,8 @@ test("di atas toleransi: status persetujuan ulang + riwayat + tombol Setujui Ula
 test("dalam toleransi: disesuaikan otomatis tercatat, tanpa tombol persetujuan ulang", async () => {
   const { host, root } = await mount({ ...base, sample_payment_status: "approved", sample_payment_approved_by: "Sri",
     sample_payment_adjustments: [{ from: 69930, to: 72261, pct: 3.33, tolerance_pct: 5, auto: true }] });
-  expect(q(host, "sample-detail-adjustment-0").textContent).toMatch(/Disesuaikan otomatis/);
-  expect(q(host, "sample-detail-reapprove-payment")).toBeNull();
+  expect(q(document.body, "sample-detail-adjustment-0").textContent).toMatch(/Disesuaikan otomatis/);
+  expect(q(document.body, "sample-detail-reapprove-payment")).toBeNull();
   await act(async () => { root.unmount(); });
 });
 

@@ -1,8 +1,10 @@
 /** CustomerColorsSection — warna eksklusif pelanggan di profil CRM (Customer 360) + unduh Kartu Warna PDF. */
 import { useEffect, useState } from "react";
-import { Crown, FileDown, Lock, Package, Palette, Sparkles } from "lucide-react";
+import { FileDown } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
+import LoadingLine from "../../components/LoadingLine";
 import { blobError, downloadColorCard } from "../sales/colorCard";
 
 export default function CustomerColorsSection({ customerId, customerName }) {
@@ -24,45 +26,36 @@ export default function CustomerColorsSection({ customerId, customerName }) {
   };
 
   return (
-    <div className="section-card mt-3" data-testid="customer-360-colors">
-      <div className="section-head">
-        <div className="flex items-center gap-2">
-          <Palette size={14} className="text-[#B45309]" />
-          <h3 className="text-[12.5px] font-bold">Warna Eksklusif</h3>
-          <span className="tab-badge" data-testid="customer-360-colors-count">{colors ? colors.length : "…"}</span>
+    <section className="mt-4" data-testid="customer-360-colors">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <h3 className="mr-auto text-fs-16 font-semibold">Warna eksklusif <span className="text-fs-14 font-normal text-kn-text-2" data-testid="customer-360-colors-count">{colors ? colors.length : ""}</span></h3>
+        <Button kecil icon={FileDown} testId="customer-360-color-card-pdf" onClick={download} sibuk={busy} disabled={!colors?.length}>Kartu warna PDF</Button>
+      </div>
+      <ErrorNotice message={error} onDismiss={() => setError("")} testId="customer-360-colors-error" />
+      {colors === null ? <LoadingLine testId="customer-360-colors-loading" /> : colors.length === 0 ? (
+        <p className="py-3 text-fs-14 text-kn-text-2" data-testid="customer-360-colors-empty">Belum ada warna eksklusif untuk pelanggan ini.</p>
+      ) : (
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          {colors.map((c) => <ColorTile key={c.id} c={c} />)}
         </div>
-        <button type="button" data-testid="customer-360-color-card-pdf" onClick={download} disabled={busy || !colors?.length} className="secondary-button text-[11px]">
-          <FileDown size={13} /> {busy ? "Menyiapkan…" : "Kartu Warna (PDF)"}
-        </button>
-      </div>
-      <div className="section-body">
-        <ErrorNotice message={error} onDismiss={() => setError("")} testId="customer-360-colors-error" />
-        {colors === null ? <div className="h-16 animate-pulse rounded-lg bg-[#F5F5F7]" /> : colors.length === 0 ? (
-          <p className="py-4 text-center text-[11.5px] text-[#8E8E93]" data-testid="customer-360-colors-empty">Belum ada warna eksklusif untuk pelanggan ini.</p>
-        ) : (
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
-            {colors.map((c) => <ColorTile key={c.id} c={c} />)}
-          </div>
-        )}
-      </div>
-    </div>
+      )}
+    </section>
   );
 }
 
 function ColorTile({ c }) {
+  const ket = [
+    c.owned && "Milik pelanggan, butuh izin untuk dipakai yang lain",
+    c.exclusive_source?.kind === "auto" && `Ditandai otomatis dari ${c.exclusive_source.sample_number || "labdip"}`,
+    c.products.length > 0 && `Produk ${c.products.map((p) => p.sku).join(", ")}`,
+    ...(c.supplier_versions || []).map((s) => `${s.supplier_name}: ${s.supplier_color_name} ${s.supplier_color_code}`),
+  ].filter(Boolean);
   return (
-    <div className="flex overflow-hidden rounded-lg border border-[#E5E5EA]" data-testid={`customer-360-color-${c.id}`}>
-      <div className="w-12 shrink-0" style={{ backgroundColor: c.hex }} />
-      <div className="min-w-0 flex-1 p-2 text-[10.5px]">
-        <p className="truncate text-[11.5px] font-bold">{c.code} <span className="font-mono text-[9.5px] font-normal text-[#9A9BA3]">{c.hex}</span></p>
-        <p className="truncate text-[#6B6B73]">{c.name}</p>
-        <div className="mt-1 flex flex-wrap gap-1">
-          {c.owned && <span className="inline-flex items-center gap-0.5 rounded bg-[#FEF3C7] px-1 text-[9px] font-bold text-[#92400E]"><Crown size={8} /> Milik</span>}
-          {c.owned && <span className="inline-flex items-center gap-0.5 rounded bg-[#FEE2E2] px-1 text-[9px] font-bold text-[#991B1B]" title="Tidak bisa dipakai produk umum / pelanggan lain tanpa izin manajer"><Lock size={8} /> Terkunci</span>}
-          {c.exclusive_source?.kind === "auto" && <span className="inline-flex items-center gap-0.5 rounded bg-[#F3E8FF] px-1 text-[9px] font-bold text-[#6B21A8]" title={`Ditandai otomatis dari ${c.exclusive_source.sample_number || "labdip"}`}><Sparkles size={8} /> Otomatis</span>}
-          {c.products.length > 0 && <span className="inline-flex items-center gap-0.5 rounded bg-[#EEF4FF] px-1 text-[9px] font-bold text-[#0058CC]"><Package size={8} /> {c.products.map((p) => p.sku).join(", ")}</span>}
-        </div>
-        {(c.supplier_versions || []).map((s) => <p key={s.supplier_name} className="truncate text-[#6B219A]">{s.supplier_name}: {s.supplier_color_name} {s.supplier_color_code}</p>)}
+    <div className="flex overflow-hidden rounded-lg border border-kn-divider" data-testid={`customer-360-color-${c.id}`}>
+      <div className="w-12 shrink-0" style={{ backgroundColor: c.hex }} aria-hidden="true" />
+      <div className="min-w-0 flex-1 p-3 text-fs-14">
+        <p className="font-semibold">{c.code} <span className="font-normal text-kn-text-2">{c.name}</span></p>
+        {ket.map((t) => <p key={t} className="text-fs-12 text-kn-text-2">{t}</p>)}
       </div>
     </div>
   );

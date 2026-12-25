@@ -556,21 +556,12 @@ export function ReimbursementDetail({ doc, currentUser, entities = [], flash, on
             {doc.disetujui_oleh && <Meta k="Disetujui" v={doc.disetujui_oleh} />}
             {disetujui && doc.hutang_label && <Meta k="Hutang reimburse" v={`${doc.hutang_label} · ${formatCurrency(h.amount)}`} testId="rmb-detail-hutang" />}
           </div>
-          <div className="table-wrap">
-            <table className="data-table" data-testid="rmb-detail-lines">
-              <thead><tr><th>Tanggal</th><th>Kategori</th><th>Uraian</th><th className="text-right">Nominal</th></tr></thead>
-              <tbody>
-                {(doc.lines || []).map((l, i) => (
-                  <tr key={i} data-testid={`rmb-detail-line-${i}`}>
-                    <td className="whitespace-nowrap">{formatDate(l.tanggal) || "—"}</td>
-                    <td>{l.category_label || katLabel[l.category] || l.category}</td>
-                    <td>{l.uraian || "—"}</td>
-                    <td className="text-right tabular-nums font-semibold">{formatCurrency(l.amount)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ResponsiveTable testId="rmb-detail-lines" rowKey={(l, i) => i} what="belanja" rows={doc.lines || []} rowTestId={(l, i) => `rmb-detail-line-${i}`} columns={[
+            { key: "tanggal", header: "Tanggal", mobile: "subtitle", render: (l) => formatDate(l.tanggal) || "—" },
+            { key: "category", header: "Kategori", render: (l) => l.category_label || katLabel[l.category] || l.category },
+            { key: "uraian", header: "Uraian", mobile: "title", wrap: true, render: (l) => l.uraian || "—" },
+            { key: "amount", header: "Nominal", align: "right", mobile: "amount", render: (l) => formatCurrency(l.amount) },
+          ]} />
           <p className="text-right text-fs-13 font-bold text-kn-text" data-testid="rmb-detail-total">Total {formatCurrency(doc.total)}</p>
           {doc.catatan && <p className="text-fs-12 text-kn-text"><b>Catatan:</b> {doc.catatan}</p>}
           <KasTerbit kas={doc.kas} judul="Kas bayar" testId="rmb-kas">

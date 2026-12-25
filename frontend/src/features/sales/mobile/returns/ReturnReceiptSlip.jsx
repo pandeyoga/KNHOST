@@ -20,8 +20,8 @@ export default function ReturnReceiptSlip({ retId, receipt, onDone }) {
     <div className="space-y-2 p-3" data-testid="m-rqc-receipt">
       <style>{CETAK_CSS}</style>
       <div className="notice-bar success text-xs">Barang sudah dicatat diambil. Berikan tanda terima ini ke pelanggan.</div>
-      <div id="m-rqc-slip" className="m-card space-y-1 p-4 text-[13px]" data-testid="m-rqc-slip">
-        {teks.split("\n").map((l, i) => <p key={i} className={i === 0 ? "text-[15px] font-bold" : "border-t border-[#EFF0F2] pt-1"}>{l}</p>)}
+      <div id="m-rqc-slip" className="m-card space-y-1 p-4 text-fs-13" data-testid="m-rqc-slip">
+        {teks.split("\n").map((l, i) => <p key={i} className={i === 0 ? "text-fs-14 font-bold" : "border-t border-kn-divider pt-1"}>{l}</p>)}
       </div>
       {err && <div className="notice-bar danger text-xs" data-testid="m-rqc-slip-error">{err}</div>}
       <div className="flex gap-2">

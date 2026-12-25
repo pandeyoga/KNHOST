@@ -18,7 +18,8 @@ import { X } from "lucide-react";
 import FormModal from "../../components/FormModal";
 import KNSelect from "../../components/KNSelect";
 import KNDatePicker from "../../components/KNDatePicker";
-import PantoneFinder, { ColorChip } from "../../components/PantoneFinder";
+import PantoneFinder from "../../components/PantoneFinder";
+import TitikWarna from "../../components/TitikWarna";
 import { IconButton } from "../../components/Button";
 import { Bagian, Isian } from "../purchasing/daftarBagian";
 import ReferenceGallery from "./ReferenceGallery";
@@ -132,7 +133,7 @@ export default function DesignRequestCreateModal({ open, onClose, onCreated, met
               <ul data-testid="dsr-color-chips" className="mt-2 divide-y divide-kn-row border-y border-kn-divider text-fs-14">
                 {colors.map((c) => (
                   <li key={c.code} className="flex items-center gap-2 py-1">
-                    <ColorChip hex={c.hex} size={16} /><span className="min-w-0 flex-1 truncate"><b>{c.code}</b> {c.name}</span>
+                    <TitikWarna hex={c.hex} nama={c.name || c.code} ukuran={16} /><span className="min-w-0 flex-1 truncate"><b>{c.code}</b> {c.name}</span>
                     <IconButton kecil icon={X} label={`Buang warna ${c.code}`} testId={`dsr-color-remove-${c.code}`} onClick={() => setColors((prev) => prev.filter((p) => p.code !== c.code))} />
                   </li>
                 ))}

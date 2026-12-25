@@ -9,7 +9,9 @@
  * lunas) membuka satu form `ReceivePaymentModal` dengan pelanggan & pesanan terisi (pengganti tombol simulasi bayar
  * yang dicabut PK-19). Semua PT → tombol mati + alasan tertulis di bilah sendiri.
  */
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import { useCallback, useEffect, useState } from "react";
+import { formatDate } from "../../../utils/formatters";
 import { CalendarClock, Loader2, PencilLine, RefreshCw, Timer } from "lucide-react";
 import PaymentPlanBuilder from "./PaymentPlanBuilder";
 import PenaltyPanel from "./PenaltyPanel";
@@ -148,35 +150,16 @@ export default function SoPaymentPanel({ order, currentUser, onChanged }) {
               </span>
             )}
           </div>
-          <div className="overflow-hidden rounded-md border border-kn-divider bg-white">
-            <table className="w-full text-fs-12" data-testid="sop-lines">
-              <thead>
-                <tr className="border-b border-kn-divider bg-kn-neutral-soft text-left text-fs-12 text-kn-text-2">
-                  <th className="px-2 py-1">Tahap</th><th className="px-2 py-1">Jatuh tempo</th>
-                  <th className="px-2 py-1 text-right">Nominal</th>
-                  <th className="px-2 py-1 text-right">Terbayar</th><th className="px-2 py-1">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(plan.lines || []).map((l) => {
-                  const lm = lineMeta(l.status);
-                  return (
-                    <tr key={l.seq} className="border-b border-kn-divider last:border-0"
-                      data-testid={`sop-line-${l.seq}`}>
-                      <td className="px-2 py-1 font-semibold text-kn-text">{l.label}</td>
-                      <td className="px-2 py-1 text-kn-text-2">{(l.due_date || "").slice(0, 10) || "—"}</td>
-                      <td className="px-2 py-1 text-right tabular-nums">{money(l.amount)}</td>
-                      <td className="px-2 py-1 text-right tabular-nums text-kn-success-text">{money(l.paid_amount)}</td>
-                      <td className="px-2 py-1">
-                        <span className="rounded px-1.5 py-0.5 text-fs-12 font-bold"
-                          style={{ background: lm.bg, color: lm.fg }}>{lm.label}</span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <ResponsiveTable testId="sop-lines" rowKey="seq" what="tahap bayar" rows={plan.lines || []} rowTestId={(l) => `sop-line-${l.seq}`} columns={[
+            { key: "label", header: "Tahap", wrap: true },
+            { key: "due_date", header: "Jatuh tempo", mobile: "subtitle", render: (l) => formatDate(l.due_date) || "—" },
+            { key: "amount", header: "Nominal", align: "right", mobile: "amount", render: (l) => money(l.amount) },
+            { key: "paid_amount", header: "Terbayar", align: "right", render: (l) => <span className="text-kn-success-text">{money(l.paid_amount)}</span> },
+            { key: "status", header: "Status", mobile: "badge", render: (l) => {
+              const lm = lineMeta(l.status);
+              return <span className="rounded px-1.5 py-0.5 text-fs-12 font-semibold" style={{ background: lm.bg, color: lm.fg }}>{lm.label}</span>;
+            } },
+          ]} />
           <PenaltyPanel rows={penalties} currentUser={currentUser}
             entityId={order?.entity_id || ""} onChanged={load} />
         </div>

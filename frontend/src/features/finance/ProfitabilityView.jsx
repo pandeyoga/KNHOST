@@ -156,6 +156,9 @@ function RealisasiPanel({ selectedEntity }) {
   const teksEstimasi = lain ? compactIDR(est.revenue || 0) : lain === null ? "sedang dihitung" : "belum termuat";
   const hasData = (tot.revenue || 0) !== 0 || jumlah > 0 || (est.revenue || 0) !== 0;
   const rekon = lain?.reconciliation;
+  // Selama angka PT dan periode yang dipilih belum datang, kartu menulis "Memuat…", bukan "Rp 0" atau angka saringan lama.
+  const angka = (v) => (cocok ? v : loading ? "Memuat…" : "—");
+  const anak = (teks) => (cocok ? teks : "");
 
   return (
     <div data-testid="prof-realisasi">
@@ -173,10 +176,10 @@ function RealisasiPanel({ selectedEntity }) {
       </ListToolbar>
       <EntityScopeBanner meta={scope} />
       <div className="kn-metrics mb-3" data-jumlah="4">
-        <KpiCard testId="prof-kpi-revenue" label="Pendapatan barang terkirim" value={formatCurrency(tot.revenue)} icon={TrendingUp} sub={`sesudah nota kredit ${formatCurrency(tot.credit_notes || 0)} · estimasi nilai pesanan ${teksEstimasi}`} />
-        <KpiCard testId="prof-kpi-cogs" label="HPP barang terkirim" value={formatCurrency(tot.cogs)} icon={Coins} sub={tot.landed_included ? `termasuk biaya masuk (landed) ${compactIDR(tot.cogs_landed || 0)}` : "belum ada biaya masuk (landed) yang dibebankan"} />
-        <KpiCard testId="prof-kpi-margin" label="Marjin kotor" value={formatCurrency(tot.margin)} icon={Boxes} tone={(tot.margin ?? 0) >= 0 ? "" : "text-kn-danger-text"} />
-        <KpiCard testId="prof-kpi-marginpct" label="Marjin" value={fmtPct(tot.margin_pct)} icon={Percent} sub={`${tot.orders || 0} pesanan terkirim`} />
+        <KpiCard testId="prof-kpi-revenue" label="Pendapatan barang terkirim" value={angka(formatCurrency(tot.revenue))} icon={TrendingUp} sub={anak(`sesudah nota kredit ${formatCurrency(tot.credit_notes || 0)} · estimasi nilai pesanan ${teksEstimasi}`)} />
+        <KpiCard testId="prof-kpi-cogs" label="HPP barang terkirim" value={angka(formatCurrency(tot.cogs))} icon={Coins} sub={anak(tot.landed_included ? `termasuk biaya masuk (landed) ${compactIDR(tot.cogs_landed || 0)}` : "belum ada biaya masuk (landed) yang dibebankan")} />
+        <KpiCard testId="prof-kpi-margin" label="Marjin kotor" value={angka(formatCurrency(tot.margin))} icon={Boxes} tone={!cocok || (tot.margin ?? 0) >= 0 ? "" : "text-kn-danger-text"} />
+        <KpiCard testId="prof-kpi-marginpct" label="Marjin" value={angka(fmtPct(tot.margin_pct))} icon={Percent} sub={anak(`${tot.orders || 0} pesanan terkirim`)} />
       </div>
 
       <ErrorNotice message={error} onRetry={muatUlang} onDismiss={() => setError("")} testId="prof-error" />

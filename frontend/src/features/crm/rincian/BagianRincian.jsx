@@ -21,7 +21,7 @@ export const CARD_SECTIONS = [
   { key: "barang", label: "Barang yang Sering Dibeli", ket: "seluruh barang yang pernah dibeli" },
   { key: "faktur", label: "Faktur", ket: "faktur komersial dan faktur pajak" },
   { key: "tagihan", label: "Tagihan & Jadwal", ket: "jatuh tempo per tagihan" },
-  { key: "pembayaran", label: "Pembayaran", ket: "kwitansi, titipan, saldo kredit" },
+  { key: "pembayaran", label: "Pembayaran", ket: "kwitansi, titipan, saldo pelanggan" },
   { key: "denda_kasus", label: "Denda & Kasus" },
   { key: "tindak_lanjut", label: "Tindak Lanjut", ket: "catatan penagihan dan janji bayar" },
   { key: "rekening_koran", label: "Rekening Koran", ket: "bisa dicetak" },

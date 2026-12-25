@@ -156,7 +156,7 @@ export function CartPanel({
     <section data-testid="cart-panel" className="section-card">
       <div className="section-head">
         <div className="flex items-center gap-2 min-w-0">
-          <ShoppingBag data-testid="cart-panel-icon" size={14} className="text-[#0058CC]" />
+          <ShoppingBag data-testid="cart-panel-icon" size={14} className="text-kn-action" />
           <span className="kicker">Draf Pesanan</span>
           <h2>Reservasi 3 hari</h2>
         </div>
@@ -166,7 +166,7 @@ export function CartPanel({
           {cart.length === 0 && (
             <p
               data-testid="empty-cart-message"
-              className="rounded-md border border-dashed border-[#E5E5EA] bg-[#FAFBFC] p-3 text-[12px] text-[#6B6B73]"
+              className="rounded-md border border-dashed border-kn-divider bg-kn-neutral-soft p-3 text-fs-12 text-kn-text-2"
             >
               Pilih produk dari grid POS untuk mulai membuat pesanan.
             </p>
@@ -189,29 +189,29 @@ export function CartPanel({
               <div
                 data-testid={`cart-item-${item.product.id}`}
                 key={item.product.id}
-                className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2.5"
+                className="rounded-md border border-kn-divider bg-kn-neutral-soft p-2.5"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p
                       data-testid={`cart-item-sku-${item.product.id}`}
-                      className="text-[10.5px] font-bold uppercase tracking-wide text-[#0058CC]"
+                      className="text-fs-12 font-bold text-kn-action"
                     >
                       {item.product.sku}
                     </p>
                     <p
                       data-testid={`cart-item-name-${item.product.id}`}
-                      className="text-[12.5px] font-semibold truncate"
+                      className="text-fs-13 font-semibold truncate"
                     >
                       {item.product.name}
                     </p>
                     {isSpecial && (
                       <p
                         data-testid={`cart-item-special-${item.product.id}`}
-                        className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-[#F3E9FA] px-2 py-0.5 text-[9.5px] font-bold text-[#6B219A]"
+                        className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-kn-special-soft px-2 py-0.5 text-fs-12 font-bold text-kn-special-text"
                       >
                         Harga khusus {formatCurrency(unitPrice)}
-                        <span className="font-normal text-[#8E8E93] line-through">{formatCurrency(sp.normal_price)}</span>
+                        <span className="font-normal text-kn-text-2 line-through">{formatCurrency(sp.normal_price)}</span>
                       </p>
                     )}
                   </div>
@@ -226,7 +226,7 @@ export function CartPanel({
                 </div>
                 <div className="mt-2 grid grid-cols-[1fr_92px] gap-2">
                   <div>
-                    <label className="text-[9px] font-bold uppercase tracking-wide text-[#8E8E93]">Qty</label>
+                    <label className="text-fs-12 font-bold text-kn-text-2">Qty</label>
                     <input
                       data-testid={`cart-item-qty-input-${item.product.id}`}
                       className="field"
@@ -238,9 +238,9 @@ export function CartPanel({
                     />
                   </div>
                   <div>
-                    <label className="text-[9px] font-bold uppercase tracking-wide text-[#8E8E93]">Unit</label>
+                    <label className="text-fs-12 font-bold text-kn-text-2">Unit</label>
                     {item.purchase_mode === "roll" ? (
-                      <div data-testid={`cart-item-unit-fixed-${item.product.id}`} className="field flex items-center bg-[#F5F5F7] font-semibold text-[#3C3C43]">{baseUnit}</div>
+                      <div data-testid={`cart-item-unit-fixed-${item.product.id}`} className="field flex items-center bg-kn-neutral-soft font-semibold text-kn-neutral">{baseUnit}</div>
                     ) : (
                       <KNSelect
                         data-testid={`cart-item-unit-select-${item.product.id}`}
@@ -254,17 +254,17 @@ export function CartPanel({
                 </div>
                 {/* SALES REVAMP V2 — ringkasan roll yang dipilih (mode "Beli per Roll") */}
                 {item.purchase_mode === "roll" && (item.rolls_snapshot || []).length > 0 && (
-                  <div data-testid={`cart-item-rolls-${item.product.id}`} className="mt-2 rounded-md border border-[#E0E7FF] bg-[#F5F8FF] p-2">
-                    <p className="mb-1 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-[#0058CC]">
+                  <div data-testid={`cart-item-rolls-${item.product.id}`} className="mt-2 rounded-md border border-kn-divider bg-kn-action-soft p-2">
+                    <p className="mb-1 flex items-center gap-1 text-fs-12 font-bold text-kn-action">
                       <Layers size={11} /> {(item.rolls_snapshot || []).length} roll dipilih
                     </p>
                     <div className="space-y-0.5">
                       {(item.rolls_snapshot || []).map((r) => (
-                        <div key={r.roll_id} className="flex items-center gap-1.5 text-[10.5px]">
-                          <span className="font-semibold text-[#1C1C1E]">{r.roll_no}</span>
-                          <span className="text-[#8E8E93]">· {formatQty(r.length)} {baseUnit}</span>
+                        <div key={r.roll_id} className="flex items-center gap-1.5 text-fs-12">
+                          <span className="font-semibold text-kn-text">{r.roll_no}</span>
+                          <span className="text-kn-text-2">· {formatQty(r.length)} {baseUnit}</span>
                           {canSeeSourcing() && (
-                          <span className={`ml-auto inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-semibold ${r.is_cross_entity ? "bg-[#FFF3E0] text-[#9A5B00]" : "bg-[#EEF1F4] text-[#3C3C43]"}`}>
+                          <span className={`ml-auto inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-fs-12 font-semibold ${r.is_cross_entity ? "bg-kn-warning-soft text-kn-warning-text" : "bg-kn-neutral-soft text-kn-neutral"}`}>
                             {r.owner_entity_name}{r.is_cross_entity ? " · transfer" : ""}
                           </span>
                           )}
@@ -276,7 +276,7 @@ export function CartPanel({
                 {sellUnit !== baseUnit && baseEq != null && (
                   <p
                     data-testid={`cart-item-base-eq-${item.product.id}`}
-                    className="mt-1 text-[10.5px] text-[#6B6B73]"
+                    className="mt-1 text-fs-12 text-kn-text-2"
                   >
                     ≈ {formatQty(baseEq)} {baseUnit} (base) · {formatCurrency(unitPrice)}/{sellUnit}
                   </p>
@@ -284,7 +284,7 @@ export function CartPanel({
                 {allowItemDiscount && (
                   <div className="mt-2 grid grid-cols-[64px_1fr] items-end gap-2">
                     <div>
-                      <label className="text-[9px] font-bold uppercase tracking-wide text-[#8E8E93]">Disc %</label>
+                      <label className="text-fs-12 font-bold text-kn-text-2">Disc %</label>
                       <input
                         data-testid={`cart-item-discount-input-${item.product.id}`}
                         className="field"
@@ -296,11 +296,11 @@ export function CartPanel({
                       />
                     </div>
                     <div className="text-right">
-                      <p className="text-[9px] font-bold uppercase tracking-wide text-[#8E8E93]">Subtotal</p>
-                      <p className="text-[12px] font-semibold tabular-nums">
+                      <p className="text-fs-12 font-bold text-kn-text-2">Subtotal</p>
+                      <p className="text-fs-12 font-semibold tabular-nums">
                         {formatCurrency(lineTotal)}
                         {dp > 0 && (
-                          <span className="ml-1 text-[10px] text-[#8E8E93] line-through">{formatCurrency(lineSubtotal)}</span>
+                          <span className="ml-1 text-fs-12 text-kn-text-2 line-through">{formatCurrency(lineSubtotal)}</span>
                         )}
                       </p>
                     </div>
@@ -319,9 +319,9 @@ export function CartPanel({
 
         {/* Term pembayaran + diskon order (Fase 1B) */}
         {cart.length > 0 && (
-          <div className="mt-3 grid gap-2 rounded-md border border-[#EFF0F2] bg-white p-2.5">
+          <div className="mt-3 grid gap-2 rounded-md border border-kn-divider bg-white p-2.5">
             <div>
-              <label className="text-[9px] font-bold uppercase tracking-wide text-[#8E8E93]">Termin Pembayaran</label>
+              <label className="text-fs-12 font-bold text-kn-text-2">Termin Pembayaran</label>
               <KNSelect
                 data-testid="payment-term-select"
                 className="field"
@@ -332,7 +332,7 @@ export function CartPanel({
             </div>
             {allowOrderDiscount && (
               <div>
-                <label className="text-[9px] font-bold uppercase tracking-wide text-[#8E8E93]">Diskon Pesanan (%)</label>
+                <label className="text-fs-12 font-bold text-kn-text-2">Diskon Pesanan (%)</label>
                 <input
                   data-testid="order-discount-input"
                   className="field"
@@ -369,9 +369,9 @@ export function CartPanel({
           >
             <div className="flex items-center gap-1.5">
               <Receipt size={12} className="text-white/70" />
-              <p className="text-[10.5px] font-bold uppercase tracking-wide text-white/70">Ringkasan</p>
+              <p className="text-fs-12 font-bold text-white/70">Ringkasan</p>
             </div>
-            <div className="mt-1.5 space-y-1 text-[11.5px]">
+            <div className="mt-1.5 space-y-1 text-fs-12">
               <Row label="Subtotal (bruto)" value={formatCurrency(p.gross)} />
               {p.discountTotal > 0 && <Row label="Diskon" value={`- ${formatCurrency(p.discountTotal)}`} />}
               {p.discountTotal > 0 && <Row label="Subtotal netto (DPP)" value={formatCurrency(p.net)} />}
@@ -379,8 +379,8 @@ export function CartPanel({
               {p.isPkp === false && <Row label="PPN" value="Non-PKP (0)" muted />}
             </div>
             <div className="mt-2 flex items-end justify-between border-t border-white/15 pt-2">
-              <p className="text-[10.5px] font-bold uppercase tracking-wide text-white/70">Grand Total</p>
-              <p data-testid="cart-grand-total" className="text-[18px] font-bold">{formatCurrency(p.grand)}</p>
+              <p className="text-fs-12 font-bold text-white/70">Grand Total</p>
+              <p data-testid="cart-grand-total" className="text-fs-20 font-bold">{formatCurrency(p.grand)}</p>
             </div>
           </button>
         )}
@@ -399,13 +399,13 @@ export function CartPanel({
         />
 
         {minCutBlocked && (
-          <div data-testid="cart-min-cut-warning" className="mt-2 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          <div data-testid="cart-min-cut-warning" className="mt-2 rounded border border-kn-warning-text bg-kn-warning-soft px-3 py-2 text-xs text-kn-warning-text">
             Di bawah minimum potong ({minCut} {shortCutLines[0]?.product?.base_unit || "meter"}): {shortCutLines.map((i) => `${i.product?.name || i.product?.sku} (${i.quantity} ${i.unit || i.product?.base_unit})`).join(", ")}.
             Naikkan kuantitas sebelum menyimpan pesanan.
           </div>
         )}
         {unitBlocked && (
-          <div data-testid="cart-unknown-unit-warning" className="mt-2 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          <div data-testid="cart-unknown-unit-warning" className="mt-2 rounded border border-kn-warning-text bg-kn-warning-soft px-3 py-2 text-xs text-kn-warning-text">
             Faktor konversi satuan belum dikenal untuk: {unknownUnitLines.map((i) => `${i.product?.name || i.product?.sku} (${i.unit})`).join(", ")}.
             Harga di layar tidak bisa dihitung — muat ulang katalog satuan sebelum menyimpan pesanan.
           </div>

@@ -19,7 +19,7 @@ export function FulfillmentInfo({ line, loading, reqStatus, onRequestTransfer })
   if (!canSeeSourcing()) return null;
   if (!line) {
     if (loading) {
-      return <p className="mt-2 text-[10px] text-[#8E8E93]">Mengecek ketersediaan (ATP)…</p>;
+      return <p className="mt-2 text-fs-12 text-kn-text-2">Mengecek ketersediaan (ATP)…</p>;
     }
     return null;
   }
@@ -31,7 +31,7 @@ export function FulfillmentInfo({ line, loading, reqStatus, onRequestTransfer })
   return (
     <div
       data-testid={`cart-item-fulfillment-${line.product_id}`}
-      className="mt-2 rounded-md border border-[#EFF0F2] bg-white p-2"
+      className="mt-2 rounded-md border border-kn-divider bg-white p-2"
     >
       <div className="flex items-center justify-between gap-2">
         <span
@@ -42,27 +42,27 @@ export function FulfillmentInfo({ line, loading, reqStatus, onRequestTransfer })
           {line.primary_mode === "inter_company" && <ArrowLeftRight size={11} />}
           {meta.label}
         </span>
-        <span className="text-[10px] text-[#6B6B73] tabular-nums">
-          Bisa dijanjikan <span className="font-bold text-[#1C1C1E]">{formatQty(line.own_atp)}</span>
+        <span className="text-fs-12 text-kn-text-2 tabular-nums">
+          Bisa dijanjikan <span className="font-bold text-kn-text">{formatQty(line.own_atp)}</span>
         </span>
       </div>
       {/* Poin 15 — perjelas: Tersedia sekarang + Akan datang = Bisa dijanjikan (ATP) */}
-      <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] text-[#6B6B73] tabular-nums">
-        <span>Tersedia sekarang <span className="font-semibold text-[#126E2C]">{formatQty(line.own_available)}</span></span>
-        <span className="text-[#C7C7CC]">+</span>
-        <span>Akan datang <span className="font-semibold text-[#8C4A00]">{formatQty(line.own_incoming)}</span></span>
-        <span className="text-[#C7C7CC]">=</span>
-        <span>Bisa dijanjikan <span className="font-bold text-[#1C1C1E]">{formatQty(line.own_atp)}</span></span>
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-fs-12 text-kn-text-2 tabular-nums">
+        <span>Tersedia sekarang <span className="font-semibold text-kn-success-text">{formatQty(line.own_available)}</span></span>
+        <span className="text-kn-text-2">+</span>
+        <span>Akan datang <span className="font-semibold text-kn-warning-text">{formatQty(line.own_incoming)}</span></span>
+        <span className="text-kn-text-2">=</span>
+        <span>Bisa dijanjikan <span className="font-bold text-kn-text">{formatQty(line.own_atp)}</span></span>
         {ic > 0 && (
-          <span className="ml-1">· Dari PT lain <span className="font-semibold text-[#6B219A]">{formatQty(ic)}</span></span>
+          <span className="ml-1">· Dari PT lain <span className="font-semibold text-kn-special-text">{formatQty(ic)}</span></span>
         )}
       </div>
       {bo > 0 && (
-        <p className="mt-1 text-[10px] font-semibold text-[#A8221A] tabular-nums">
+        <p className="mt-1 text-fs-12 font-semibold text-kn-danger-text tabular-nums">
           Belum ada pasokannya (perlu dibeli) {formatQty(bo)} {line.unit}
         </p>
       )}
-      <p className="mt-1 text-[10px] leading-snug text-[#8E8E93]">{line.explanation}</p>
+      <p className="mt-1 text-fs-12 leading-snug text-kn-text-2">{line.explanation}</p>
       {line.primary_mode === "inter_company" && ic > 0 && source && (
         <div className="mt-2">
           {req.status === "requested" ? (

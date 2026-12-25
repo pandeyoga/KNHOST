@@ -2942,11 +2942,12 @@ async def list_available_rolls(product_id: str, owner_entity_id: str = "",
                                all_entities: bool = False, sort: str = "fefo",
                                skip: int = 0, limit: int = 0, warehouse_id: str = "",
                                visible_entity_ids: Optional[List[str]] = None,
-                               warehouse_ids: Optional[List[str]] = None) -> Dict[str, Any]:
+                               warehouse_ids: Optional[List[str]] = None, city: str = "") -> Dict[str, Any]:
     """Daftar roll available untuk PICKER (paginasi + FEFO). all_entities=True → lintas-entitas.
     Mengembalikan {items, total} (objek, bukan array telanjang) — khusus picker.
     `visible_entity_ids` (FIX-9, B3a #7) = PT yang boleh dilihat dokumennya; nomor MKO/PR kunci makloon hanya untuk
-    roll milik PT itu (None = semua). `warehouse_ids` (G3-A) = gudang tempat kerja pembacanya (None = semua)."""
+    roll milik PT itu (None = semua). `warehouse_ids` (G3-A) = gudang tempat kerja pembacanya (None = semua).
+    `city` = hanya roll di kota itu (kota jualan sales); kosong = semua kota."""
     from services import makloon_roll_lock as _mlk
     q: Dict[str, Any] = {"product_id": product_id, "status": "available", **_rs.TIDAK_DITAHAN, "length_remaining": {"$gt": 0},
                          "active_movement": None}
@@ -2968,6 +2969,11 @@ async def list_available_rolls(product_id: str, owner_entity_id: str = "",
     from services import stock_figures as _sf
     _counted = await _sf.counted_warehouse_ids()
     rolls = [r for r in rolls if r.get("warehouse_id") in _counted]
+    _kota_lain: Dict[str, str] = {}
+    if city and not warehouse_id:   # kota dibaca pintu yang sama dengan pencadangan pesanan
+        from services import alokasi_pesanan
+        _kota_lain = await alokasi_pesanan.gudang_di_luar(city)
+        rolls = [r for r in rolls if r.get("warehouse_id") not in _kota_lain]
     if sort == "lifo":
         rolls.sort(key=lambda r: (r.get("created_at", ""), r.get("roll_no", "")), reverse=True)
     else:  # fefo (default) — tertua/lot paling lama dulu
@@ -3015,7 +3021,7 @@ async def list_available_rolls(product_id: str, owner_entity_id: str = "",
     # cadangan yang belum terkunci di roll (stok kurang saat mengunci) — tetap dijaga `makloon_guard`.
     _segs = [x for x in await _sf.segments([product_id])
              if (all_entities or not owner_entity_id or x["owner_entity_id"] == owner_entity_id)
-             and (not warehouse_id or x["warehouse_id"] == warehouse_id)]
+             and (not warehouse_id or x["warehouse_id"] == warehouse_id) and x["warehouse_id"] not in _kota_lain]
     _tot = _sf.sum_segments(_segs)
     return {"items": items, "total": total,
             "available_total": _tot["available_qty"], "available_rolls": int(_tot["available_rolls"]),

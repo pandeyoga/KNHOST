@@ -83,10 +83,10 @@ export default function ReturnClaimModal({ open, claimId, currentUser, onClose, 
     <FormModal open={open} onClose={onClose} size="lg" icon={ClipboardCheck} testId="krp-modal"
       title={k ? `Klaim ${k.number}` : "Klaim pemasok"}
       subtitle={k ? `${CLAIM_PARTY_LABEL[k.party_type] || ""}${k.party_name ? ` · ${k.party_name}` : ""} · retur ${k.return_number}` : ""}>
-      {err && <p className="mb-2 rounded-md bg-[#FDECEA] px-3 py-2 text-[12px] text-[#A8221A]" role="alert" data-testid="krp-error">{err}</p>}
+      {err && <p className="mb-2 rounded-md bg-kn-danger-soft px-3 py-2 text-fs-12 text-kn-danger-text" role="alert" data-testid="krp-error">{err}</p>}
       {k && (
         <div className="space-y-3" data-testid="krp-detail">
-          <div className="flex flex-wrap items-center gap-2 text-[12px]">
+          <div className="flex flex-wrap items-center gap-2 text-fs-12">
             <span className="status-pill pill-info" data-testid="krp-status">{CLAIM_STATUS_LABEL[k.status] || k.status}</span>
             {money && <span className="font-semibold" data-testid="krp-total">Total {formatCurrency(k.total)}</span>}
             {onOpenReturn && <button type="button" className="link-button" data-testid="krp-open-return" onClick={() => { onClose?.(); onOpenReturn(k.return_id, k.return_number); }}>Buka retur {k.return_number} →</button>}
@@ -100,28 +100,28 @@ export default function ReturnClaimModal({ open, claimId, currentUser, onClose, 
                   <td className="text-right">{edit && !isMasked(l.unit_price) ? <input type="number" min="0" className="field w-28 text-right tabular-nums" data-testid={`krp-price-${l.roll_no}`} value={prices[l.roll_id] ?? ""} onChange={(e) => setPrices({ ...prices, [l.roll_id]: e.target.value })} /> : formatCurrency(l.unit_price)}</td>
                   <td className="text-right tabular-nums">{formatCurrency(l.amount)}</td></>}
               </tr>))}</tbody></table></div>
-          {money && (<label className="block text-[11px] font-semibold text-[#6B6B73]">Ongkir ditagihkan (Rp)
+          {money && (<label className="block text-fs-12 font-semibold text-kn-text-2">Ongkir ditagihkan (Rp)
             {edit && !isMasked(k.ongkir_amount) ? <input type="number" min="0" className="field mt-1 w-40 text-right tabular-nums" data-testid="krp-ongkir" value={ongkir} onChange={(e) => setOngkir(e.target.value)} />
               : <span className="ml-2 tabular-nums">{formatCurrency(k.ongkir_amount)}</span>}</label>)}
           {open_ && canPost && (
-            <div className="space-y-2 border-t border-[#EFF0F2] pt-3" data-testid="krp-actions">
+            <div className="space-y-2 border-t border-kn-divider pt-3" data-testid="krp-actions">
               <div className="flex flex-wrap gap-2">
                 <button type="button" className="secondary-button" disabled={busy} data-testid="krp-check" onClick={periksa}>Periksa</button>
                 <button type="button" className="secondary-button" disabled={busy} data-testid="krp-cancel" onClick={batal}>Batalkan klaim</button>
               </div>
               <div className="grid gap-2 sm:grid-cols-3" data-testid="krp-forward">
-                <label className="block text-[10.5px] font-semibold uppercase tracking-wide text-[#6B6B73]">Teruskan
+                <label className="block text-fs-12 font-semibold text-kn-text-2">Teruskan
                   <KNSelect data-testid="krp-mode" searchable={false} className="field mt-1" value={effMode} onValueChange={(v) => setMode(v || "")} options={opsiMode} /></label>
                 {effMode === "retur_beli"
-                  ? <label className="block text-[10.5px] font-semibold uppercase tracking-wide text-[#6B6B73]">Gudang asal roll<KNSelect data-testid="krp-warehouse" className="field mt-1" value={warehouse} onValueChange={setWarehouse} placeholder="Pilih gudang" options={warehouses.map((w) => ({ value: w.id, label: [w.code, w.name].filter(Boolean).join(" · ") }))} /></label>
-                  : <label className="block text-[10.5px] font-semibold uppercase tracking-wide text-[#6B6B73] sm:col-span-2">Rujukan (nomor surat ke pihak)<input className="field mt-1" data-testid="krp-reference" value={reference} onChange={(e) => setReference(e.target.value)} placeholder="min. 3 huruf" /></label>}
+                  ? <label className="block text-fs-12 font-semibold text-kn-text-2">Gudang asal roll<KNSelect data-testid="krp-warehouse" className="field mt-1" value={warehouse} onValueChange={setWarehouse} placeholder="Pilih gudang" options={warehouses.map((w) => ({ value: w.id, label: [w.code, w.name].filter(Boolean).join(" · ") }))} /></label>
+                  : <label className="block text-fs-12 font-semibold text-kn-text-2 sm:col-span-2">Rujukan (nomor surat ke pihak)<input className="field mt-1" data-testid="krp-reference" value={reference} onChange={(e) => setReference(e.target.value)} placeholder="min. 3 huruf" /></label>}
               </div>
-              {!bisaBeli && <p className="text-[11px] text-muted" data-testid="krp-manual-only">{k.party_type === "pemasok" ? "Retur beli butuh pemasok yang diketahui dan izin retur beli — teruskan manual." : "Klaim ini belum punya jalur retur beli — pakai Tandai diteruskan manual dengan rujukan suratnya."}</p>}
+              {!bisaBeli && <p className="text-fs-12 text-muted" data-testid="krp-manual-only">{k.party_type === "pemasok" ? "Retur beli butuh pemasok yang diketahui dan izin retur beli — teruskan manual." : "Klaim ini belum punya jalur retur beli — pakai Tandai diteruskan manual dengan rujukan suratnya."}</p>}
               <button type="button" className="primary-button" data-testid="krp-forward-go" disabled={busy || k.status !== "diperiksa" || !rujukanOk} title={k.status !== "diperiksa" ? "Periksa klaim dulu sebelum diteruskan." : ""} onClick={teruskan}>
                 {effMode === "retur_beli" ? "Buat retur beli" : "Tandai diteruskan manual"}</button>
             </div>
           )}
-          {k.forwarded && Object.keys(k.forwarded).length > 0 && <p className="text-[11.5px] text-muted" data-testid="krp-forwarded">Diteruskan{k.forwarded.reference ? `: ${k.forwarded.reference}` : ""}{k.forwarded.purchase_return_number ? ` · retur beli ${k.forwarded.purchase_return_number}` : ""}</p>}
+          {k.forwarded && Object.keys(k.forwarded).length > 0 && <p className="text-fs-12 text-muted" data-testid="krp-forwarded">Diteruskan{k.forwarded.reference ? `: ${k.forwarded.reference}` : ""}{k.forwarded.purchase_return_number ? ` · retur beli ${k.forwarded.purchase_return_number}` : ""}</p>}
         </div>
       )}
     </FormModal>

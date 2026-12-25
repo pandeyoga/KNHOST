@@ -12,26 +12,30 @@
  * Sumber data: `/api/customer-prices/*`. Akses: admin/manager mengelola, sales melihat.
  */
 import { useEffect, useState } from "react";
-import {
-  CheckCircle2, Clock3, Download, RefreshCw, Search, ShoppingBag, Tag, Upload, Users, X,
-} from "lucide-react";
 import axios, { API } from "../../services/apiClient";
-import ErrorNotice from "../../components/ErrorNotice";
-import EntityBadge from "../../components/EntityBadge";
+import Button from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
 import EntityRequiredNotice from "../../components/EntityRequiredNotice";
+import ErrorNotice from "../../components/ErrorNotice";
+import FilterSelect from "../../components/FilterSelect";
+import HelpTip from "../../components/HelpTip";
+import ListToolbar from "../../components/ListToolbar";
+import MetricRow from "../../components/MetricRow";
+import PaginationBar, { propHalaman } from "../../components/PaginationBar";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import RowMenu from "../../components/RowMenu";
+import SearchInput from "../../components/SearchInput";
 import usePriceEntity from "./usePriceEntity";
+import { usePagedList } from "../../hooks/usePagedList";
+import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency } from "../../utils/formatters";
-import {
-  EmptyCustomer, GuardBanner, Kpi, PriceRow,
-} from "./customerPricelist/CustomerPriceParts";
+import { notifySuccess } from "../../utils/feedback";
+import { can } from "../../config/roles";
+import TokoPicker from "../crm/picker/TokoPicker";
+import { GuardBanner, kolomHarga } from "./customerPricelist/CustomerPriceParts";
 import SetCustomerPriceModal from "./customerPricelist/SetCustomerPriceModal";
 import CustomerPriceHistoryModal from "./customerPricelist/CustomerPriceHistoryModal";
 import ImportCustomerPriceModal from "./customerPricelist/ImportCustomerPriceModal";
-
-import PaginationBar, { propHalaman } from "../../components/PaginationBar";
-import { usePagedList } from "../../hooks/usePagedList";
-import { can } from "../../config/roles";
-import TokoPicker from "../crm/picker/TokoPicker";
 
 const KOLOM_UNDUH = [
   { key: "sku", header: "SKU" }, { key: "product_name", header: "Produk" }, { key: "category", header: "Kategori" },
@@ -52,29 +56,12 @@ export default function CustomerPricelistView({
   const [search, setSearch] = useState("");
   const [onlyWithPrice, setOnlyWithPrice] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [priceModal, setPriceModal] = useState(null);
   const [historyRow, setHistoryRow] = useState(null);
   const [importOpen, setImportOpen] = useState(false);
 
-  // ── Pelanggan (dibatasi entitas aktif) ────────────────────────────────────
-  useEffect(() => {
-    let cancelled = false;
-    if (!entityId) { setCustomer(null); return undefined; }
-    (async () => {
-      try {
-        const res = await axios.get(`${API}/customers`, {
-          params: { entity_id: entityId, with_credit: false, page: 1, page_size: 1 },
-        });
-        if (cancelled) return;
-        const rows = Array.isArray(res.data) ? res.data : (res.data?.items || []);
-        setCustomer(rows[0] || null);
-      } catch (e) {
-        if (!cancelled) setError(e.response?.data?.detail || "Gagal memuat daftar pelanggan.");
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [entityId]);
+  // Pelanggan dipilih lebih dulu (dulu pelanggan pertama terpilih sendiri, jadi harganya mudah terisi untuk toko yang salah).
+  useEffect(() => { setCustomer(null); }, [entityId]);
 
   // G5-D — satu halaman dari server; hitungan di kartu atas SEMUA barang (dulu hanya 1.000 barang pertama).
   const daftar = usePagedList("/customer-prices", { pageSize: 25, search, enabled: Boolean(customerId && entityId),
@@ -83,7 +70,7 @@ export default function CustomerPricelistView({
   const grid = customerId ? daftar.raw : null;
 
   const exportCsv = async () => {
-    setError(""); setNotice("");
+    setError("");
     try {
       const res = await axios.get(`${API}/customer-prices/export`, {
         params: { customer_id: customerId, entity_id: entityId, only_with_price: onlyWithPrice },
@@ -95,9 +82,9 @@ export default function CustomerPricelistView({
       a.download = `harga-pelanggan-${(customer?.name || "pelanggan").replace(/\s+/g, "-").toLowerCase()}.csv`;
       a.click();
       URL.revokeObjectURL(url);
-      setNotice("Berkas CSV harga pelanggan sudah diunduh.");
+      notifySuccess("Berkas CSV harga pelanggan sudah diunduh.");
     } catch (e) {
-      setError(e.response?.data?.detail || "Gagal mengunduh CSV harga pelanggan.");
+      setError(apiErrorText(e, "Gagal mengunduh CSV harga pelanggan."));
     }
   };
 
@@ -110,149 +97,57 @@ export default function CustomerPricelistView({
   const specialCount = grid?.with_special_price ?? 0;
 
   return (
-    <div data-testid="customer-pricelist-view">
-      <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {/* G2-31 — sub KPI sesuai isi: jumlah = semua produk aktif di daftar (bukan milik pelanggan). */}
-        <Kpi testId="cpl-kpi-products" label="Produk terdaftar" value={grid?.count ?? 0} icon={Tag}
-          hint={customer ? "semua produk aktif" : "pilih pelanggan"} />
-        <Kpi testId="cpl-kpi-customer" label="Harga pelanggan aktif" value={withCustomer}
-          icon={Users} tone="text-[#0058CC]" />
-        <Kpi testId="cpl-kpi-pending" label="Menunggu persetujuan" value={pendingCount}
-          icon={Clock3} tone={pendingCount > 0 ? "text-[#B26A00]" : ""}
-          hint={pendingCount > 0 ? "klik Persetujuan Harga" : "tidak ada"} />
-        <Kpi testId="cpl-kpi-special" label="Harga khusus berlaku" value={specialCount}
-          icon={ShoppingBag} tone="text-[#6B219A]" />
-      </div>
-
-      <div className="section-card">
-        <div className="section-head flex-wrap gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <span className="kicker">Penjualan</span>
-            <h2 data-testid="cpl-title">Daftar Harga per Pelanggan</h2>
-            <EntityBadge entityId={entityId} entities={entities} />
+    <>
+      <div data-testid="customer-pricelist-view" className="space-y-3">
+        <EntityRequiredNotice what="harga per pelanggan" testId="cpl-entity-required" />
+        <ListToolbar testId="cpl-bilah" count={customer ? <span data-testid="cpl-kpi-products">{daftar.total} produk</span> : null}
+          actions={<RowMenu teks="Impor dan ekspor" label="Impor dan ekspor harga" testId="cpl-berkas-menu" items={customerId ? [
+            { key: "ekspor", label: "Unduh CSV untuk diisi", testId: "cpl-export", onClick: exportCsv },
+            canManage && { key: "impor", label: "Impor CSV", testId: "cpl-import-open", onClick: () => setImportOpen(true) },
+          ] : []} />}>
+          <div className="w-full sm:w-[260px]">
+            <TokoPicker testId="cpl-customer-select" label="Pilih pelanggan" value={customer} onPick={setCustomer}
+              daftar={{ entity_id: entityId }} disabled={!entityId} compact />
           </div>
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <button data-testid="cpl-approvals-link" onClick={goApprovals}
-              className="btn-secondary inline-flex items-center gap-1 px-3 py-1.5 text-[12px]">
-              <Clock3 size={13} /> Persetujuan Harga
-              {pendingCount > 0 && (
-                <span className="rounded-full bg-[#FFF6E5] px-1.5 text-[10px] font-bold text-[#8C4A00]">
-                  {pendingCount}
-                </span>
-              )}
-            </button>
-            <button data-testid="cpl-export" onClick={exportCsv} disabled={!customerId}
-              className="btn-secondary inline-flex items-center gap-1 px-3 py-1.5 text-[12px] disabled:opacity-50">
-              <Download size={13} /> Ekspor CSV
-            </button>
-            {canManage && (
-              <button data-testid="cpl-import-open" onClick={() => setImportOpen(true)}
-                disabled={!customerId}
-                className="btn-secondary inline-flex items-center gap-1 px-3 py-1.5 text-[12px] disabled:opacity-50">
-                <Upload size={13} /> Impor CSV
-              </button>
-            )}
-            <button data-testid="cpl-refresh" className="icon-button" onClick={load} aria-label="Muat ulang">
-              <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
-            </button>
-          </div>
-        </div>
+          {customerId && <>
+            <SearchInput value={search} onChange={setSearch} placeholder="Cari kode, nama, atau kategori" testId="cpl-search" />
+            <FilterSelect value={onlyWithPrice ? "ada" : ""} onChange={(v) => setOnlyWithPrice(v === "ada")} ariaLabel="Harga pelanggan" testId="cpl-only-with-price"
+              options={[{ key: "", label: "Semua produk" }, { key: "ada", label: "Punya harga pelanggan" }]} />
+            <HelpTip text={`"Harga yang dipakai" terisi otomatis saat membuat pesanan dan POS untuk ${customer.name}. Harga khusus yang sudah disetujui tetap menang di atas harga pelanggan.`} />
+          </>}
+        </ListToolbar>
 
-        <div className="section-body">
-          <EntityRequiredNotice what="harga per pelanggan" testId="cpl-entity-required" className="mb-3" />
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <div className="w-full max-w-[260px]">
-              <TokoPicker testId="cpl-customer-select" label="Pilih pelanggan" value={customer} onPick={setCustomer}
-                daftar={{ entity_id: entityId }} disabled={!entityId} compact />
-            </div>
-            <div className="relative">
-              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#9A9BA3]" />
-              <input data-testid="cpl-search" className="field w-[220px] py-1.5 pl-8 text-[12px]"
-                placeholder="Cari SKU / nama / kategori" value={search}
-                onChange={(e) => setSearch(e.target.value)} />
-            </div>
-            <label className="flex cursor-pointer items-center gap-1.5 text-[11.5px] text-[#3C3C43]">
-              <input data-testid="cpl-only-with-price" type="checkbox" checked={onlyWithPrice}
-                onChange={(e) => setOnlyWithPrice(e.target.checked)} />
-              Hanya yang punya harga pelanggan
-            </label>
-          </div>
-
+        {!customerId ? (
+          <div data-testid="cpl-no-customer"><EmptyState kind="empty" title="Pilih pelanggan dulu" text="Harga di layar ini berlaku untuk satu pelanggan." /></div>
+        ) : <>
+          <MetricRow testId="cpl-angka" items={[
+            { label: "Punya harga pelanggan", value: withCustomer, testId: "cpl-kpi-customer", onClick: () => setOnlyWithPrice((v) => !v), active: onlyWithPrice },
+            { label: "Menunggu persetujuan", value: pendingCount, testId: "cpl-kpi-pending", onClick: pendingCount > 0 ? goApprovals : undefined, hint: pendingCount > 0 ? "Buka persetujuan harga" : "" },
+            { label: "Harga khusus berlaku", value: specialCount, testId: "cpl-kpi-special" },
+          ]} />
           <GuardBanner guard={grid?.guard} />
-
-          <ErrorNotice message={error || daftar.error} onRetry={load} onDismiss={() => setError("")}
-            testId="cpl-error" />
-          {notice && (
-            <div data-testid="cpl-notice"
-              className="mb-3 flex items-center gap-2 rounded-md border border-[#BDE5CC] bg-[#E6F6EC] px-3 py-2 text-[12px] text-[#1B7F4B]">
-              <CheckCircle2 size={14} />{notice}
-              <button className="ml-auto" onClick={() => setNotice("")} aria-label="Tutup">
-                <X size={13} />
-              </button>
-            </div>
-          )}
-
-          {!customerId ? (
-            <EmptyCustomer />
-          ) : loading ? (
-            <div className="grid gap-2" data-testid="cpl-loading">
-              {[0, 1, 2, 3, 4].map((i) => <div key={i} className="h-10 animate-pulse rounded bg-[#F5F5F7]" />)}
-            </div>
-          ) : rows.length === 0 ? (
-            <div data-testid="cpl-empty" className="py-12 text-center text-[12px] text-[#8E8E93]">
-              <Tag size={26} className="mx-auto mb-2 text-gray-300" />
-              {onlyWithPrice
-                ? "Pelanggan ini belum punya harga pelanggan — hilangkan filter untuk menetapkan harga."
-                : "Tidak ada produk yang cocok dengan pencarian."}
-            </div>
-          ) : (
-            /* Audit UI 24 Okt (015, HP) — lebar minimum tabel: kolom Produk tidak lagi 1 kata/baris & aksi tidak keluar layar. */
-            <div className="overflow-auto rounded-md border border-[#EFF0F2]">
-              <table className="w-full min-w-[880px] text-[12px]">
-                <thead>
-                  <tr className="whitespace-nowrap border-b border-[#EFF0F2] bg-[#FAFBFC] text-left text-[10.5px] font-bold uppercase text-[#8E8E93]">
-                    <th className="px-3 py-2">SKU</th>
-                    <th className="px-3 py-2">Produk</th>
-                    <th className="px-3 py-2 text-right">Harga Umum</th>
-                    <th className="px-3 py-2 text-right">Harga PT</th>
-                    <th className="px-3 py-2 text-right">Harga Pelanggan</th>
-                    <th className="px-3 py-2 text-right">Efektif</th>
-                    <th className="px-3 py-2 text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((r) => (
-                    <PriceRow key={r.product_id} row={r} canManage={canManage}
-                      onSetPrice={() => setPriceModal(r)} onHistory={() => setHistoryRow(r)}
-                      onOpenApprovals={goApprovals} />
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {customerId && daftar.total > 0 && (
-            <PaginationBar {...propHalaman(daftar)} pageSizeOptions={[25, 50, 100]} label="produk" testId="customer-pricelist-pager"
-              exportSpec={{ tabel: true }} exportConfig={{ columns: KOLOM_UNDUH, rows, fetchAll: daftar.fetchAll, filename: `harga-${customer?.name || "pelanggan"}` }} />
-          )}
-          {rows.length > 0 && (
-            <p className="mt-2 text-[11px] text-[#8E8E93]">
-              Harga efektif dipakai otomatis saat membuat
-              Pesanan Penjualan & POS untuk {customer?.name || "pelanggan ini"}. Harga khusus
-              yang sudah disetujui tetap menang di atas harga pelanggan.
-            </p>
-          )}
-        </div>
+          <ErrorNotice message={error} onDismiss={() => setError("")} testId="cpl-error" />
+          <ResponsiveTable testId="cpl" rows={rows} rowKey="product_id" rowTestId={(r) => `cpl-row-${r.product_id}`} what="produk"
+            loading={loading} error={daftar.error} onRetry={load} filtered={Boolean(search || onlyWithPrice)} onReset={() => { setSearch(""); setOnlyWithPrice(false); }}
+            empty="Belum ada produk." columns={kolomHarga({ onOpenApprovals: goApprovals })} onRowClick={setHistoryRow}
+            actions={(r) => (
+              <div className="flex items-center justify-end gap-1">
+                {canManage && <Button kecil testId={`cpl-setprice-${r.product_id}`} onClick={() => setPriceModal(r)}>{r.customer_price != null ? "Ubah harga" : "Atur harga"}</Button>}
+                <Button jenis="teks" kecil testId={`cpl-history-${r.product_id}`} onClick={() => setHistoryRow(r)}>Riwayat</Button>
+              </div>
+            )}
+            footer={<PaginationBar {...propHalaman(daftar)} pageSizeOptions={[25, 50, 100]} label="produk" testId="customer-pricelist-pager"
+              exportSpec={{ tabel: true }} exportConfig={{ columns: KOLOM_UNDUH, rows, fetchAll: daftar.fetchAll, filename: `harga-${customer?.name || "pelanggan"}` }} />} />
+        </>}
       </div>
 
       {priceModal && customer && (
         <SetCustomerPriceModal row={priceModal} customer={customer} entityId={entityId}
           onClose={() => setPriceModal(null)}
-          onError={setError}
           onSaved={(rec) => {
             setPriceModal(null);
-            setNotice(rec?.approval_required
-              ? `Harga ${rec.product_name} ${formatCurrency(rec.sell_price)} diajukan — menunggu persetujuan manajer di Persetujuan Harga.`
+            notifySuccess(rec?.approval_required
+              ? `Harga ${rec.product_name} ${formatCurrency(rec.sell_price)} diajukan dan menunggu persetujuan manajer.`
               : `Harga ${rec.product_name} ${formatCurrency(rec.sell_price)} berlaku sekarang.`);
             load();
           }} />
@@ -266,6 +161,6 @@ export default function CustomerPricelistView({
           onClose={() => { setImportOpen(false); load(); }}
           onDone={() => load()} />
       )}
-    </div>
+    </>
   );
 }

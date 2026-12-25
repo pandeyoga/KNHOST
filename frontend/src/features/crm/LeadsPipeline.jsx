@@ -1,5 +1,5 @@
 /**
- * LeadsPipeline (CRM › Prospek) — daftar prospek per tahap (G6-D). Tab tahap dari server (enum `lead_stage`), prospek diam
+ * LeadsPipeline (CRM › Prospek) — daftar prospek per tahap (G6-D). Saringan tahap dari server (enum `lead_stage`), prospek diam
  * ditandai, klik baris = rincian (riwayat tahap, tindak lanjut, kunjungan, catatan). Saring, cari, halaman dikerjakan server.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -9,7 +9,6 @@ import Button from "../../components/Button";
 import FilterSelect from "../../components/FilterSelect";
 import ListToolbar from "../../components/ListToolbar";
 import MetricRow from "../../components/MetricRow";
-import PageTabs from "../../components/PageTabs";
 import PaginationBar, { propHalaman } from "../../components/PaginationBar";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import SearchInput from "../../components/SearchInput";
@@ -86,12 +85,12 @@ export default function LeadsPipeline({ currentUser, selectedEntity }) {
           { label: "Menjadi pelanggan", value: n.won?.count ?? 0, hint: `Perkiraan ${formatCurrency(angka?.won_value)}`, testId: "lead-kpi-wonval" },
           { label: "Persentase berhasil", value: `${Math.round(angka?.win_rate ?? 0)}%`, hint: "Dari prospek yang sudah selesai", testId: "lead-kpi-win" },
         ]} />
-        <PageTabs testId="lead-tahap" value={tahap} onChange={setTahap} ariaLabel="Tahap prospek"
-          tabs={[{ key: "", label: "Semua", testId: "lead-tahap-semua" }, ...items("lead_stage").map((t) => ({ key: t.value, label: t.label, count: n[t.value]?.count })),
-            ...(tahap === DIAM ? [{ key: DIAM, label: "Diam", count: diam }] : [])]} />
         <ListToolbar testId="lead-bilah" count={`${h.total} prospek`}
           actions={bolehTulis && <Button jenis="utama" icon={Plus} onClick={() => setForm(true)} testId="lead-add-btn">Catat prospek</Button>}>
           <SearchInput value={cari} onChange={setCari} placeholder="Cari nama, toko, atau nomor HP" testId="lead-cari" />
+          <FilterSelect value={tahap} onChange={setTahap} ariaLabel="Tahap prospek" testId="lead-tahap"
+            options={[{ key: "", label: "Semua tahap" }, ...items("lead_stage").map((t) => ({ key: t.value, label: t.label, count: n[t.value]?.count })),
+              { key: DIAM, label: "Diam terlalu lama", count: diam }]} />
           {lihatTim && <FilterSelect value={pemilik} onChange={setPemilik} ariaLabel="Sales pemilik" testId="lead-pemilik" options={[{ key: "", label: "Semua sales" }, ...sales.map((u) => ({ key: u.id, label: u.name }))]} />}
         </ListToolbar>
         <ResponsiveTable testId="lead" columns={kolom} rows={h.items} rowKey="id" what="prospek" loading={h.loading} error={h.error} onRetry={h.refresh} activeKey={buka}

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { ChevronDown, ShieldAlert, ShieldCheck, UserRound, X } from "lucide-react";
+import { ChevronDown, ShieldAlert, ShieldCheck, UserRound } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import CreditOverrideRequest from "../../pos/CreditOverrideRequest";
-import { overlayDismiss } from "../../../utils/overlayDismiss";
+import DetailPopup from "../../../components/DetailPopup";
 import MobileTokoPicker from "./MobileTokoPicker";
 
 /**
@@ -33,47 +33,38 @@ export default function MobileCustomerBar({ selectedCustomer, onSelect, amount =
   // CR-T3 — hasil akhir satu mesin gerbang kredit (izin kredit / bayar penuh dulu sudah dihitung server)
   const blocked = credit?.gate ? ["tahan", "tolak"].includes(credit.gate.result) : (!!credit?.blocked && !credit?.has_approved_override);
   const chip = !credit ? null : blocked
-    ? { cls: "bg-[#FDECEA] text-[#9B1C13]", text: "Kredit terblokir", Icon: ShieldAlert }
-    : credit.has_approved_override ? { cls: "bg-[#EAF7EE] text-[#1B7E3B]", text: "Izin kredit disetujui", Icon: ShieldCheck }
-      : credit.level === "warning" ? { cls: "bg-[#FFF3D6] text-[#9A5B00]", text: "Mendekati limit", Icon: ShieldAlert }
-        : { cls: "bg-[#EAF7EE] text-[#1B7E3B]", text: "Kredit aman", Icon: ShieldCheck };
+    ? { cls: "bg-kn-danger-soft text-kn-danger-text", text: "Kredit ditahan", Icon: ShieldAlert }
+    : credit.has_approved_override ? { cls: "bg-kn-success-soft text-kn-success-text", text: "Izin kredit disetujui", Icon: ShieldCheck }
+      : credit.level === "warning" ? { cls: "bg-kn-warning-soft text-kn-warning-text", text: "Kredit hampir habis", Icon: ShieldAlert }
+        : { cls: "bg-kn-success-soft text-kn-success-text", text: "Kredit aman", Icon: ShieldCheck };
   return (
     <div data-testid="m-customer-bar" className="mt-2">
       <button type="button" data-testid="m-customer-pick" onClick={() => setOpen(true)}
-        className={`flex w-full items-center gap-2 rounded-xl border px-3 py-2 text-left ${selectedCustomer ? "border-[#CBDFFF] bg-[#F2F7FF]" : "border-dashed border-[#0058CC] bg-white"}`}>
-        <UserRound size={15} className="shrink-0 text-[#0058CC]" />
+        className="flex min-h-touch w-full items-center gap-2 rounded-lg border border-kn-divider-strong bg-kn-surface px-3 py-1.5 text-left">
+        <UserRound size={18} className="shrink-0 text-kn-text-2" aria-hidden="true" />
         <span className="min-w-0 flex-1">
-          <span className="block text-[10px] font-semibold uppercase tracking-wide text-[#6B6B73]">Pelanggan</span>
-          <span data-testid="m-customer-name" className="block truncate text-[12.5px] font-semibold text-[#1C1C1E]">
-            {selectedCustomer ? `${selectedCustomer.name}${selectedCustomer.city ? ` · ${selectedCustomer.city}` : ""}` : "Pilih pelanggan dulu — harga & kredit ikut pelanggan"}
+          <span data-testid="m-customer-name" className="block truncate text-fs-14 font-semibold text-kn-text">
+            {selectedCustomer ? `${selectedCustomer.name}${selectedCustomer.city ? ` · ${selectedCustomer.city}` : ""}` : "Pilih pelanggan"}
           </span>
         </span>
         {chip && (
-          <span data-testid="m-customer-credit" className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${chip.cls}`}>
+          <span data-testid="m-customer-credit" className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-fs-12 font-bold ${chip.cls}`}>
             <chip.Icon size={11} /> {chip.text}
           </span>
         )}
-        <ChevronDown size={15} className="shrink-0 text-[#8E8E93]" />
+        <ChevronDown size={15} className="shrink-0 text-kn-text-2" />
       </button>
       {blocked && (
-        <div data-testid="m-customer-blocked" className="mt-1.5 rounded-lg border border-[#F1B0AB] bg-[#FDECEA] px-3 py-2 text-[11px] text-[#9B1C13]">
-          <b>Pelanggan ini tidak bisa membeli dengan termin kredit</b> — {(credit.reasons || []).join(" ") || "kredit lewat batas / diblokir"}
-          {" "}Checkout terkunci sampai izin kredit disetujui (pesanan bayar penuh sebelum kirim tetap boleh).
+        <div data-testid="m-customer-blocked" className="mt-2 rounded-lg bg-kn-danger-soft px-3 py-2 text-fs-14 text-kn-danger-text">
+          <b>Pelanggan ini belum bisa membeli secara kredit.</b> {(credit.reasons || []).join(" ") || "Kreditnya melewati batas atau ditahan."}
+          {" "}Pesanan baru bisa dibuat sesudah izin kredit disetujui, atau bila dibayar penuh sebelum dikirim.
           <div className="mt-1.5"><CreditOverrideRequest customer={selectedCustomer} amount={amount} /></div>
         </div>
       )}
       {open && (
-        <div className="fixed inset-0 z-50 flex items-end bg-black/40" data-testid="m-customer-sheet" {...overlayDismiss(() => setOpen(false))}>
-          <div className="max-h-[80vh] w-full overflow-hidden rounded-t-2xl bg-white" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between border-b border-[#EFF0F2] px-4 py-3">
-              <p className="text-[14px] font-bold">Pilih pelanggan</p>
-              <button type="button" aria-label="Tutup" onClick={() => setOpen(false)}><X size={18} /></button>
-            </div>
-            <div className="max-h-[60vh] overflow-y-auto px-3 pb-4 pt-2">
-              <MobileTokoPicker entityId={entityId} testId="m-customer-picker" onPick={(row) => { onSelect?.(row); setOpen(false); }} />
-            </div>
-          </div>
-        </div>
+        <DetailPopup open title="Pilih pelanggan" testId="m-customer-sheet" onClose={() => setOpen(false)}>
+          <MobileTokoPicker entityId={entityId} testId="m-customer-picker" onPick={(row) => { onSelect?.(row); setOpen(false); }} />
+        </DetailPopup>
       )}
     </div>
   );

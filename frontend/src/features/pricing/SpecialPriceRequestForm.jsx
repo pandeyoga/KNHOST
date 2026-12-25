@@ -85,9 +85,9 @@ export default function SpecialPriceRequestForm({ product, customer, entityId = 
   return (
     <div className={`space-y-3 ${compact ? "text-sm" : ""}`} data-testid="special-price-request-form">
       {product?.id ? (
-        <div className="text-xs text-[#6E6E73]" data-testid="spr-product-line">{product?.name} · harga daftar <b className="tabular-nums">{formatCurrency(normalPrice)}</b>{customer?.name ? ` · ${customer.name}` : ""}</div>
+        <div className="text-xs text-kn-text-2" data-testid="spr-product-line">{product?.name} · harga daftar <b className="tabular-nums">{formatCurrency(normalPrice)}</b>{customer?.name ? ` · ${customer.name}` : ""}</div>
       ) : (
-        <div className="text-xs text-[#6E6E73]" data-testid="spr-pick-hint">Pilih pelanggan dan produk dulu — harga daftar produk tampil di sini sebagai pembanding.</div>
+        <div className="text-xs text-kn-text-2" data-testid="spr-pick-hint">Pilih pelanggan dan produk dulu — harga daftar produk tampil di sini sebagai pembanding.</div>
       )}
       <label className="grid gap-1"><span className="field-label">Harga yang diminta pelanggan *</span>
         <MoneyInput value={price} onChange={setPrice} placeholder="0" testId="spr-price-input" /></label>
@@ -99,7 +99,7 @@ export default function SpecialPriceRequestForm({ product, customer, entityId = 
       <div className="grid gap-1">
         {/* UAT 24 Okt (audit UI tahap 2) — G2-14: penanda wajib standar (*); draf boleh tanpa bukti → keterangan kecil. */}
         <span className="field-label">Bukti chat / penawaran *</span>
-        {allowDraft && <span className="text-[10.5px] text-[#8E8E93]" data-testid="spr-file-draft-hint">Boleh menyusul bila disimpan sebagai draf.</span>}
+        {allowDraft && <span className="text-fs-12 text-kn-text-2" data-testid="spr-file-draft-hint">Boleh menyusul bila disimpan sebagai draf.</span>}
         <input ref={fileRef} type="file" accept="image/*,.pdf" className="hidden" data-testid="spr-file-input"
           onChange={(e) => setFile(e.target.files?.[0] || null)} />
         <button type="button" className="secondary-button w-full flex items-center justify-center gap-2" onClick={() => fileRef.current?.click()} data-testid="spr-file-btn">
@@ -107,14 +107,14 @@ export default function SpecialPriceRequestForm({ product, customer, entityId = 
         </button>
       </div>
       {!soId && (
-        <p className="text-[11px] text-[#6B6B73]" data-testid="spr-standing-note">Belum ada pesanan → harga ini menjadi <b>harga langganan</b> pelanggan
+        <p className="text-fs-12 text-kn-text-2" data-testid="spr-standing-note">Belum ada pesanan → harga ini menjadi <b>harga langganan</b> pelanggan
           (otomatis dipakai di pesanan berikutnya; atur <i>Berlaku sampai</i> di bawah). Untuk satu pesanan saja: buat SO dulu, lalu ajukan dari kotak Persetujuan di SO.</p>
       )}
-      <button type="button" className="text-xs text-[#0058CC] flex items-center gap-1" onClick={() => setMore((m) => !m)} data-testid="spr-more-toggle">
+      <button type="button" className="text-xs text-kn-action flex items-center gap-1" onClick={() => setMore((m) => !m)} data-testid="spr-more-toggle">
         {more ? <ChevronUp size={12} /> : <ChevronDown size={12} />} Atur lebih lanjut
       </button>
       {more && (
-        <div className="space-y-2 rounded-md border border-[#E5E5EA] p-2">
+        <div className="space-y-2 rounded-md border border-kn-divider p-2">
           <label className="grid gap-1"><span className="field-label">Catatan / alasan</span><input className="field" value={reason} onChange={(e) => setReason(e.target.value)} data-testid="spr-reason-input" /></label>
           <label className="grid gap-1"><span className="field-label">Jumlah minimum</span><input className="field tabular-nums" type="number" min="0" value={minQty} onChange={(e) => setMinQty(e.target.value)} data-testid="spr-minqty-input" /></label>
           {soId && (
@@ -127,7 +127,7 @@ export default function SpecialPriceRequestForm({ product, customer, entityId = 
       {err && <div className="notice-bar danger" data-testid="spr-error">{String(err)}</div>}
       {allowDraft ? (
         /* G2-14 — kaki standar pop-up: Batal di kiri, Simpan Draf + Ajukan di kanan (dulu tiga tombol penuh sama besar). */
-        <div className="flex flex-wrap items-center gap-2 border-t border-[#EFF0F2] pt-3" data-testid="spr-footer">
+        <div className="flex flex-wrap items-center gap-2 border-t border-kn-divider pt-3" data-testid="spr-footer">
           {onCancel && <button type="button" className="secondary-button" disabled={busy} onClick={onCancel} data-testid="spr-cancel">Batal</button>}
           <div className="ml-auto flex flex-wrap gap-2">
             <button type="button" className="secondary-button whitespace-nowrap" disabled={busy} onClick={() => submit(true)} data-testid="spr-save-draft">

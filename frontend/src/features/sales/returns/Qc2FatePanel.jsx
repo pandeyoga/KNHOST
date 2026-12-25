@@ -83,9 +83,9 @@ export default function Qc2FatePanel({ ret, currentUser, onChanged }) {
   return (
     <div className="section-notes" data-testid="qc2-fate-panel">
       <p className="mb-2 flex items-center gap-1.5 font-semibold"><PackageSearch size={14} /> Nasib barang</p>
-      {err && <p className="mb-2 text-[11.5px] text-[#A8221A]" role="alert" data-testid="qc2-fate-panel-error">{err}</p>}
-      {note && <p className="mb-2 text-[11.5px] text-[#1A7F37]" data-testid="qc2-fate-panel-note">{note}</p>}
-      {items && items.length === 0 && <p className="text-[11.5px] text-muted" data-testid="qc2-fate-empty">Tidak ada roll yang ditunggu.</p>}
+      {err && <p className="mb-2 text-fs-12 text-kn-danger-text" role="alert" data-testid="qc2-fate-panel-error">{err}</p>}
+      {note && <p className="mb-2 text-fs-12 text-kn-success-text" data-testid="qc2-fate-panel-note">{note}</p>}
+      {items && items.length === 0 && <p className="text-fs-12 text-muted" data-testid="qc2-fate-empty">Tidak ada roll yang ditunggu.</p>}
       {items && items.length > 0 && (
         <div className="table-wrap">
           <table className="data-table" data-testid="qc2-fate-table">

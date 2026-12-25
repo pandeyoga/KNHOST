@@ -34,7 +34,7 @@ from services.book_date import tanggal_panjang
 
 JUDUL_GABUNGAN = "Rekening Koran Gabungan Pelanggan"
 JUDUL_PEMASOK = "Rekening Koran Pemasok"
-CATATAN_GABUNGAN = ("Posisi bersih = piutang − titipan & saldo kredit pelanggan di PT ini. Denda ditulis terpisah dan "
+CATATAN_GABUNGAN = ("Posisi bersih = piutang − titipan & saldo pelanggan di PT ini. Denda ditulis terpisah dan "
                     "tidak ikut posisi bersih.")
 CATATAN_PEMASOK = "Posisi bersih = hutang − uang muka ke pemasok di PT ini."
 CATATAN_JAMINAN = "Jaminan ditulis terpisah dan tidak ikut posisi bersih."
@@ -216,7 +216,7 @@ async def rekening_pemasok(supplier_id: str, entity_id: str, date_from: Optional
 #: komponen; audit 08-DP-K1). Posisi bersih ikut (dihitung dari komponen itu).
 KOMPONEN_TITIPAN = ("uang_muka_pesanan", "titipan", "titipan_siap", "titipan_menunggu", "saldo_kredit",
                     "titipan_total", "bersih")
-KALIMAT_TERSAMAR = "Titipan & saldo kredit hanya untuk pemegang akses kwitansi."
+KALIMAT_TERSAMAR = "Titipan & saldo pelanggan hanya untuk pemegang akses kwitansi."
 
 
 def _kalimat(bersih_sen: int, positif: str, negatif: str) -> str:

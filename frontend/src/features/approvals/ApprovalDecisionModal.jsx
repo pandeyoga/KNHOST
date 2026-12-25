@@ -330,7 +330,7 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
 
   return (
     <DetailModal size="md" testId="decision-modal" label={`Keputusan ${item.title}`} onClose={onClose}>
-      <div className="rounded-xl bg-white shadow-2xl">
+      <div className="flex max-h-[calc(100dvh-2rem)] flex-col rounded-xl bg-white shadow-2xl">
 
         {/* KEPALA */}
         <div className="flex items-start justify-between gap-3 rounded-t-xl border-b border-kn-divider px-4 py-3">
@@ -378,7 +378,7 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
         </div>
 
         {/* BADAN — detail dokumen */}
-        <div className="max-h-[52vh] space-y-3 overflow-y-auto px-4 py-3" data-testid="decision-modal-body">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3" data-testid="decision-modal-body">
           {loading ? (
             <p className="flex items-center gap-2 py-6 text-fs-12 text-kn-text-2">
               <Loader2 size={14} className="animate-spin" /> Memuat detail dokumen…
