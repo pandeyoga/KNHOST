@@ -295,20 +295,20 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
                 </div>
                 {buka && (
                   <div className="flex flex-wrap items-center gap-2">
-                    <div className="min-w-[200px] flex-1">
+                    <div className="min-w-[200px] flex-1 max-sm:flex-none max-sm:basis-full">
                       <ProductSelect compact triggerTestId="cc-add-product-select" value={addItem.product_id} label="Pilih barang"
                         onSelect={(p) => setAddItem({ ...addItem, product_id: p.id })} />
                     </div>
                     {/* FIX-3a (B3b INP-02) — rak dari struktur gudang (terikat id), bukan teks bebas */}
                     <BinSelect data-testid="cc-add-bin-select" warehouseId={sesi.warehouse_id} value={addItem.bin_id}
-                      onChange={(v) => setAddItem({ ...addItem, bin_id: v })} emptyLabel="Seluruh gudang" className="field min-w-[180px] flex-1" />
+                      onChange={(v) => setAddItem({ ...addItem, bin_id: v })} emptyLabel="Seluruh gudang" className="field min-w-[180px] flex-1 max-sm:!flex-none max-sm:!w-full" />
                     <Button icon={Plus} testId="cc-add-item-button" disabled={!addItem.product_id} onClick={addItemToSession}>Tambah barang</Button>
                   </div>
                 )}
                 <ResponsiveTable testId="cc-items" rows={items} rowKey="id" rowTestId={(it) => `cc-item-${it.id}`} cardFields={8}
                   empty={buka ? "Belum ada barang. Tambahkan barang, atau hitung per roll di atas." : "Tidak ada barang di opname ini."}
                   columns={[
-                    { key: "product_name", header: "Barang", mobile: "title", lebar: 230, render: (it) => <span title={it.sku}>{it.product_name || it.sku}</span> },
+                    { key: "product_name", header: "Barang", mobile: "title", lebar: 230, render: (it) => <span title={it.sku} className="max-lg:whitespace-normal">{it.product_name || it.sku}</span> },
                     { key: "tempat", header: "Rak, pemilik", mobile: "subtitle", render: (it) => [it.bin_id ? it.bin_code || "rak tanpa kode" : "Seluruh gudang", it.owner_entity_id && entityShortFromCtx(it.owner_entity_id)].filter(Boolean).join(", ") },
                     { key: "expected_qty", header: "Di sistem", align: "right", render: (it) => formatQty(it.expected_qty) },
                     { key: "actual_qty", header: "Dihitung", align: "right", mobileWrap: buka, render: (it) => (buka && !it.adjustment ? (   // G3-A — yang stoknya sudah disesuaikan tidak dihitung lagi

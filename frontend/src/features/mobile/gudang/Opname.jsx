@@ -123,7 +123,7 @@ function IsiTemuan({ sid, baris, onTutup, onJadi }) {
   );
 }
 
-function Hitung({ awal, user, onTutup, onBuka }) {
+function Hitung({ awal, user, onTutup, onBuka, bukaLengkap }) {
   const { entities } = useEntityScope();
   const sesi = useMuat(`/cycle-count/sessions/${awal.id}`, { topik: LIVE_TOPICS_WMS.cycleCount });
   const s = sesi.data || awal;
@@ -189,9 +189,12 @@ function Hitung({ awal, user, onTutup, onBuka }) {
       ulang={() => jalan("ulang", () => axios.post(`${API}/cycle-count/sessions/${awal.id}/reopen`))} />;
   const bisaIsi = buka || (pemutus && s.status === "submitted");
   const keterangan = <><CatatanOpname session={s} onBuka={onBuka} testId="hp-opname-catatan" /><ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-opname-galat" /></>;
-  if (rec.data && !d.enabled) {   // opname per barang (cara lama): dikerjakan di tampilan lengkap
-    return <Subhalaman judul={s.name || "Opname"} onTutup={onTutup} testId="hp-opname-lama"><p className="notice-bar">Opname ini dihitung per barang, bukan per roll. {s.item_count ? `${s.item_count} barang. ` : ""}Buka lewat Tampilan lengkap.</p>
-      {keterangan}{putusan}</Subhalaman>;
+  if (rec.data && !d.enabled) {   // opname per barang: isiannya satu, di layar Opname bersama
+    return <Subhalaman judul={s.name || "Opname"} onTutup={onTutup} testId="hp-opname-lama">
+      <p className="notice-bar">Opname ini dihitung per barang, bukan per roll.{s.item_count ? ` ${s.item_count} barang.` : ""}</p>
+      {keterangan}
+      <Button jenis={buka ? "utama" : undefined} className={`btn-touch w-full ${buka ? "btn-primary-cta" : ""}`} onClick={() => bukaLengkap?.("operations", "cycle")} testId="hp-opname-per-barang">{buka ? "Hitung per barang" : "Lihat hasil hitungnya"}</Button>
+      {putusan}</Subhalaman>;
   }
   if (isi) return <IsiTemuan sid={awal.id} baris={isi} onTutup={() => setIsi(null)} onJadi={() => { setIsi(null); sesi.muat({ quiet: true }); rec.muat({ quiet: true }); }} />;
   return (
@@ -251,14 +254,14 @@ const Putusan = ({ ditolak, sibuk, putus, ulang }) => {
 
 const kelompok = (s) => (s.status === "open" ? "hitung" : s.status === "submitted" ? "setuju" : "selesai");
 
-export default function Opname({ user, muatan, selesaiMuatan }) {
+export default function Opname({ user, muatan, selesaiMuatan, bukaLengkap }) {
   const daftar = useMuat("/cycle-count/sessions", { topik: LIVE_TOPICS_WMS.cycleCount });
   const [bagian, setBagian] = useState("");
   const [pilih, setPilih] = useState(null);
   const [baru, setBaru] = useState(false);
   useEffect(() => { if (muatan && daftar.data) { const s = daftar.baris.find((x) => x.id === muatan.ref?.id); if (s) setPilih(s); selesaiMuatan?.(); } }, [muatan, daftar.data]);   // eslint-disable-line react-hooks/exhaustive-deps
   const n = { hitung: 0, setuju: 0, selesai: 0 }; daftar.baris.forEach((s) => { n[kelompok(s)] += 1; });
-  if (pilih) return <Hitung key={pilih.id} awal={pilih} user={user} onBuka={setPilih} onTutup={() => { setPilih(null); daftar.muat({ quiet: true }); }} />;
+  if (pilih) return <Hitung key={pilih.id} awal={pilih} user={user} onBuka={setPilih} bukaLengkap={bukaLengkap} onTutup={() => { setPilih(null); daftar.muat({ quiet: true }); }} />;
   if (baru) return <Mulai onTutup={() => setBaru(false)} onJadi={(s) => { setBaru(false); setPilih(s); }} />;
   const aktif = bagian || (n.hitung || !n.setuju ? "hitung" : "setuju");
   const tampil = daftar.baris.filter((s) => kelompok(s) === aktif).slice(0, 60);
