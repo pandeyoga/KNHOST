@@ -3,7 +3,8 @@
     tutup_sisa.py balap [n]                      dua proses server: tutup sisa bersamaan dengan kirim, pindai-ambil, atau tutup sisa lagi
 koreksi  4 roll dipesan, 2 terkirim, harganya lalu dikoreksi lewat nota, 1 sudah diambil, 1 masih di rak
 lunas    sama tanpa koreksi, dibayar lunas di muka: kelebihannya jadi titipan pelanggan
-barang   batal satu barang: 1 roll utuh sudah diambil + panjang yang dicadangkan di roll yang belum dipotong
+barang   batal satu barang: 1 roll utuh sudah diambil + panjang yang dicadangkan di roll yang belum dipotong. Yang diteruskan sendiri
+         ialah pesanan penjualan dan stoknya ("sebagian utuh"); barang di pesanan khususnya ikut batal saat Batalkan ditekan lagi
 Satu per satu: penyapu tiap percobaan ikut meneruskan pekerjaan uji lain di DB yang sama, jadi bacaannya bisa separuh jalan."""
 import sys
 import threading
@@ -105,6 +106,13 @@ def aksi(c):
     return "POST", f"/sales-orders/{c['so']}/close-remaining", {"reason": "toko cukup sebagian"}, {}
 
 
+def beres_barang(t):
+    """Pesanan penjualan dan stok barang yang dibatalkan sudah tuntas: tidak ada roll, cadangan, tugas, atau kunci yang tersisa."""
+    return t["so"][1] is False and t["so"][6] == 1 and [b[0] for b in t["baris"]] == ["merah"] and not t["roll"]["linen"][0] \
+        and not any(x[4] for x in t["rak"]) and [x[3] for x in t["rak"]].count(True) == 1 and len(t["mutasi"]) == 2 \
+        and all(s[2:] == (0, 0, 0) for s in t["saldo_stok"] if s[0] == "linen") and len(t["tugas"]) == 1
+
+
 def balap(n):
     """Tutup sisa bertemu perintah lain pada pesanan yang sama. Yang keluar = yang ditagih, tidak ada roll yang tertinggal dipesan."""
     global JENIS
@@ -154,4 +162,5 @@ if __name__ == "__main__":
     if JENIS == "balap":
         sys.exit(bool(balap(int(sisa_arg[0]) if sisa_arg else 6)))
     ks = [int(x) for x in sisa_arg[0].split(",")] if sisa_arg else None
-    sys.exit(bool(tiap_titik("tutup sisa " + JENIS, siap_barang if JENIS == "barang" else siap, aksi, lihat, ks)))
+    sys.exit(bool(tiap_titik("tutup sisa " + JENIS, siap_barang if JENIS == "barang" else siap, aksi, lihat, ks,
+                             bertahap=(lambda t: t["od"][0] == "active" and beres_barang(t)) if JENIS == "barang" else None)))
