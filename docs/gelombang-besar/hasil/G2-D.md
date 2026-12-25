@@ -8,8 +8,8 @@ Status: **SELESAI, putaran 2** (perbaikan tinjauan). Cabang `kerja/G2-D`, satu c
    `services/isian_tersembunyi.py`, dipanggil `redaksi_respons` sebelum rute berjalan. Penawaran RFQ yang harganya tertutup tidak punya tombol "Ubah".
 2. **Harga saran permintaan pembelian** diisi server dari daftar harga pemasok bila pembuatnya tidak melihat harga. Tingkat persetujuannya sama siapa
    pun pembuatnya (2.000 x 33.333 → manajer).
-3. **Asisten, cetakan, pencarian mutasi, tujuan kirim surat, kontrabon, selisih PO, dan resep** mengikuti izin yang sama dengan layarnya. Hasil asisten yang
-   dibuka lagi atau diunduh juga.
+3. **Asisten, cetakan, daftar Pusat Dokumen, layar pemenuhan pesanan, pencarian mutasi, tujuan kirim surat, kontrabon, selisih PO, SPK produksi, dan resep**
+   mengikuti izin yang sama dengan layarnya. Hasil asisten yang dibuka lagi atau diunduh juga. Pemilik retur tetap bisa mengirim SPK inspeksi returnya.
 4. **Layar tidak menghitung dari angka tertutup.** Jurnal antar-PT tanpa lencana seimbang bila nilainya tersamar; kartu, jumlah, dan rentang harga menulis
    "Rp ••••" atau "—", bukan "Rp 0".
 5. **Batas hari WIB** juga di harga pemasok, tagihan lewat tempo pemasok dan makloon, umur PO, saldo dan pengingat antar-PT, nomor lot, daftar harga jual,
@@ -36,6 +36,8 @@ ulang, dan celup ulang sudah benar sebelumnya (dibuktikan di MongoDB asli).
 @@BUKTI@@
 
 ## Keputusan
+* Biaya olah (overhead) SPK produksi ikut tertutup bagi peran gudang; jumlah barangnya tetap tampil. Putaran 1 masih menampilkannya.
+* Koreksi pesanan penjualan memakai penolakan harganya sendiri, karena kalimatnya menyebut izin yang kurang.
 * Yang tidak melihat harga masih boleh mengisi isian yang kosong (mis. penawaran pertama); yang sudah terisi hanya diganti oleh yang melihatnya.
 * Penawaran RFQ menyimpan `quoted_by_id`; RFQ lama tanpa isian itu tertutup bagi peran gudang.
 * Sumber harga baru `harga_daftar` di baris permintaan pembelian menandai harga dari daftar harga pemasok. Data lama tidak diubah.
@@ -45,4 +47,5 @@ ulang, dan celup ulang sudah benar sebelumnya (dibuktikan di MongoDB asli).
 ## Untuk integrator
 * `CODEBASE_MAP.md`: layanan baru `isian_tersembunyi.py`. `memory/INVARIANTS.md`: jumlah kasus uji diri INV-HARI-WIB-01 = 26, INV-NAMA-MODUL-01 = 15.
 * `redaksi_respons.py` digabung dengan G6-A: penyaji sample kini satu langkah di `samaran()`/`terapkan()`, jadi ikut dipakai pintu tulis-balik.
+* Daftar dokumen yang cetakannya tanpa harga tetapi memuat nilai pesanannya terdaftar di `nominal_registry.CETAK_DAFTAR`.
 * Rute PUT/PATCH baru yang memuat harga, tarif, atau pemasok didaftarkan di `isian_tersembunyi.DAFTAR`.

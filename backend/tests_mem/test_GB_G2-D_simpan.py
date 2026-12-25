@@ -49,12 +49,12 @@ async def u(db, akun, sesi):
     await db.process_recipes.insert_one({"id": "rcp_s", "name": "Celup S", "process_type": "dyeing", "default_tariff": 2_600.0, "aux_cost_default": 90_000.0,
                                          "yield_factor": 0.95, "notes": "lama", **satu})
     await db.mfg_boms.insert_one({"id": "bom_s", "name": "BOM S", "output_product_id": "prod_s", "is_primary": True, "overhead_per_unit": 750.0, "notes": "lama",
-                                  "components": [{"material_product_id": "prod_b", "qty_per_unit": 1.0}], **satu})
+                                  "components": [{"material_product_id": "prod_b", "sku": "SMP-B", "name": "Bahan Simpan", "unit": "meter", "qty_per_unit": 1.0}], **satu})
     await db.md_specs.insert_one({"id": "spec_s", "number": "SPC-S", "title": "Spesifikasi S", "target_price": 71_000.0, "target": rnd_spec_service._clean_target({"gramasi": 120.0}),
                                   "notes": "lama", **{**satu, "status": "draft"}})
     await db.supplier_prepayments.insert_one({"id": "ump_s", "number": "UMP-S", "pihak_jenis": "pemasok", "pihak_id": "sup_s", "pihak_nama": "PT Tenun Simpan",
                                               "vendor_kind": "produk", "ledger": "usaha", "jenis": "uang_muka", "amount": 5_000_000.0, "alasan": "uang muka benang",
-                                              "rencana_tanggal": "", "rencana_rekening_id": "", "notes": "lama", "attachments": [], "editors": [], "timeline": [], **{**satu, "status": "draft"}})
+                                              "rencana_tanggal": "", "rencana_rekening_id": "", "notes": "lama", "attachments": [], "editors": [], "version": 1, "timeline": [], **{**satu, "status": "draft"}})
     await db.rfqs.insert_one({
         "id": "rfq_s", "rfq_number": "RFQ-S", "timeline": [],
         "items": [{"line_id": x, "product_id": "prod_s", "product_name": "Kain Simpan", "quantity": 100, "unit": "meter"} for x in ("L1", "L2")],
@@ -182,8 +182,7 @@ async def _tampak(db, path, koleksi, kepala):
 @pytest.mark.parametrize("cara", ["nol", "kosong", "hilang"])
 @pytest.mark.parametrize("metode,path,koleksi,teks", BUKA, ids=[b[1].split("/")[2] + "/" + b[2] for b in BUKA])
 async def test_simpan_tanpa_mengubah_dokumen_tetap_sama(klien, db, u, izin_penuh, metode, path, koleksi, teks, cara):
-    model = next(m for me, p, m in _rute_app() if me == metode and it._pola(p.replace("{" + p.split("{")[1].split("}")[0] + "}", "{id}")).match(path)
-                 and p.count("/") == path.count("/"))
+    model = next(m for me, p, m in _rute_app() if me == metode and p.count("{") == 1 and it._pola(p).match(path))
     asli, tampak = await _tampak(db, path, koleksi, u["warehouse"])
     data = {k: v for k, v in tampak.items() if k not in ("id", "code", "status", "sku", "name", "template_id", "variant_attrs")} \
         if model.__name__ == "GenericPatch" else _isi(model, tampak)
@@ -212,6 +211,30 @@ async def test_revisi_po_tanpa_melihat_harga(klien, db, u, izin_penuh):
     r = await klien.post("/api/purchase-orders/po_s/amend", headers=u["warehouse"], json=isi)
     assert r.status_code < 500, r.text[:300]
     assert (await db.purchase_orders.find_one({"id": "po_s"}))["items"][0]["price"] == 31_000.0
+
+
+async def test_baris_penerimaan_dan_pendaftaran_dijaga_di_pintunya(db, u, monkeypatch):
+    """Rute yang menimpa satu baris atau seluruh isi: yang diteruskan ke rutenya memuat nilai tersimpan."""
+    import json
+    from services import field_visibility as fv
+    sandi = u["warehouse"]["Authorization"].split()[1]
+    baris = {"product_id": "prod_s", "qty": 5.0, "price": 31_000.0}
+    await db.goods_receipts.insert_one({"id": "grn_s", "entity_id": KSC, "lines": [{"line_no": 1, **baris}, {"line_no": 2, **baris, "price": 7_000.0}]})
+    await db.manual_receipts.insert_one({"id": "mr_s", "entity_id": KSC, "lines": [{"line_id": "a", **baris}]})
+    await db.initial_registration_lines.insert_one({"id": "irl_s", "session_id": "ses_s", "entity_id": KSC, "lot": "L-9", "grade": "B", "qty": 5.0})
+
+    async def lewat(metode, jalur, isi):
+        return json.loads(await it.jaga(metode, jalur, json.dumps(isi).encode(), sandi))
+    assert (await lewat("PATCH", "/api/goods-receipts/grn_s/lines/2", {"qty": 6, "price": 0}))["price"] == 7_000.0
+    assert (await lewat("PUT", "/api/inventory/manual-receipts/mr_s", {"lines": [{"line_id": "a", "qty": 6, "price": 0}]}))["lines"][0]["price"] == 31_000.0
+
+    async def tutup(_token):
+        return {"lot", "grade"}
+    monkeypatch.setattr(fv, "hidden_for_token", tutup)
+    alamat = "/api/registration/sessions/ses_s/lines/irl_s"
+    assert await lewat("PATCH", alamat, {"qty": 6, "lot": "", "grade": None}) == {"qty": 6, "lot": "L-9", "grade": "B"}
+    assert await lewat("PATCH", alamat, {"lot": "L-10"}) == {"lot": "L-10"}, "yang dibaca petugas dari labelnya tetap bisa ditulis"
+    assert await lewat("PATCH", alamat, {"qty": 6}) == {"qty": 6}
 
 
 # ─── Penawaran RFQ ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -282,8 +305,8 @@ def _contoh(m, d=0):
 
 def test_semua_rute_yang_menimpa_isian_tersamar_terdaftar():
     from services import field_visibility as fv, nominal
-    terdaftar = {(r.metode, it._pola(r.jalur).pattern.replace("(?P<id>", "(").replace("(?P<baris>", "(")) for r in it.DAFTAR}
     import re
+    terdaftar = {(r.metode, re.sub(r"\?P<\w+>", "", it._pola(r.jalur).pattern)) for r in it.DAFTAR}
     kurang = []
     for metode, path, m in _rute_app():
         if metode == "POST" or "{" not in path or f"{metode} {path}" in BUKAN_TIMPA:
