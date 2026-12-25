@@ -107,7 +107,8 @@ async def _sekali(nama: str, fn: Callable[[], Awaitable[Any]]) -> Any:
     """Efek yang TIDAK aman diulang sendiri (deposit, titipan, saldo kredit, uang muka pemasok, alokasi titipan, batal
     kwitansi) dijalankan sekali per niat penyelesaian: penanda `resolution_intent.steps.<nama>` (berisi hasilnya)
     ditulis SESUDAH efeknya jadi; niat yang diteruskan mengembalikan hasil tersimpan tanpa menjalankan efeknya lagi.
-    Proses yang mati di antara efek dan penandanya mengulang efek itu sekali (pola PK-19)."""
+    G7-T3 — proses bisa mati di antara efek dan penandanya, jadi efeknya sendiri juga membawa kunci `_kunci()` di
+    tulisan yang sama: `fn` yang terpanggil lagi tidak mengubah uang untuk kedua kalinya."""
     cid, op = _CASE_ID.get(), _CASE_OP.get()
     if not (cid and op):
         hasil = await fn()
@@ -124,6 +125,12 @@ async def _sekali(nama: str, fn: Callable[[], Awaitable[Any]]) -> Any:
         f"resolution_intent.steps.{nama}": {"hasil": safe_doc(hasil) if isinstance(hasil, dict) else hasil,
                                             "at": now_iso()}}})
     return hasil
+
+
+def _kunci(nama: str) -> str:
+    """Kunci satu efek dalam satu niat penyelesaian (kosong bila dipanggil di luar niat)."""
+    op = _CASE_OP.get()
+    return f"kasus:{op}:{nama}" if op else ""
 
 
 async def _jurnal(case: Dict[str, Any], *, entity_id: str, amount: float, debit_acc: str, credit_acc: str,
@@ -698,11 +705,10 @@ async def act_alokasi_titipan(case: Dict[str, Any], p: Dict[str, Any],
         res = await bank.allocate_holding(
             line_id, allocs, p.get("customer_id") or case.get("customer_id") or "",
             p.get("reason_code") or "", p.get("note") or f"Kasus {case['number']}",
-            actor.get("name", ""), None)
-        # `allocate_holding` mengembalikan BARIS titipan setelah dialokasikan; alokasi yang
-        # baru saja terjadi adalah N entri terakhir `holding_allocated[]` (append-only).
+            actor.get("name", ""), None, ref_key=_CASE_OP.get())
+        # `allocate_holding` mengembalikan BARIS titipan setelah dialokasikan; `butir_ini` = id butir permintaan ini.
         return {"done": [{k: a.get(k) for k in ("je_id", "je_number", "order_id", "order_number", "amount")}
-                         for a in (res.get("holding_allocated") or [])[-len(allocs):]]}
+                         for a in (res.get("holding_allocated") or []) if a.get("id") in res["butir_ini"]]}
 
     done = ((await _sekali("alokasi_titipan", _alokasi)) or {}).get("done") or []
     docs: List[Dict[str, Any]] = []
@@ -762,7 +768,8 @@ async def act_alokasi_uang_muka(case: Dict[str, Any], p: Dict[str, Any],
     for a in allocs:
         docs += await _apply_payment(a["order_id"], float(a["amount"]), case, "deposit", customer_id=cust)
     # Deposit berkurang bersyarat saldo cukup (CAS `_adjust_deposit`), sekali per niat penyelesaian.
-    await _sekali("deposit_berkurang", lambda: ar.adjust_deposit(cust, -total, case.get("entity_id") or ""))
+    await _sekali("deposit_berkurang", lambda: ar.adjust_deposit(cust, -total, case.get("entity_id") or "",
+                                                                 sekali=_kunci("deposit")))
     je = await _jurnal(case, entity_id=case.get("entity_id", ""), amount=total,
                        debit_acc=gl.ACC_UANG_MUKA_PELANGGAN, credit_acc=gl.ACC_PIUTANG,
                        label=f"{case['number']} · uang muka dipakai melunasi pesanan", suffix="alloc", actor=actor)
@@ -783,7 +790,8 @@ async def act_refund_pelanggan(case: Dict[str, Any], p: Dict[str, Any],
         cash_type=p.get("cash_type") or "kas_besar", ref_type="ar_refund",
         ref_id=case["id"], owner_entity_id=case.get("entity_id", ""),
         actor=actor.get("name", "system"), customer_id=cust)
-    await _sekali("deposit_berkurang", lambda: ar.adjust_deposit(cust, -amount, case.get("entity_id") or ""))
+    await _sekali("deposit_berkurang", lambda: ar.adjust_deposit(cust, -amount, case.get("entity_id") or "",
+                                                                 sekali=_kunci("deposit")))
     return {"documents": res["documents"], "amount": amount}
 
 
@@ -796,10 +804,22 @@ async def act_refund_store_credit(case: Dict[str, Any], p: Dict[str, Any],
     ent = case.get("entity_id") or ""
     # G3 D4-CASE-01 — BUKAN `adjust` (itu menjurnal Dr 2-1450 / Cr Pendapatan Lain = hangus saldo).
     # Pencairan = SATU jurnal Dr 2-1450 / Cr Kas (dari transaksi kas); baris buku saldo menunjuk kasus yang sama.
-    entry = await _sekali("saldo_kredit_keluar", lambda: sc._append(
-        customer_id=cust, entity_id=ent, kind="payout", amount_signed=-amount, ref_type="finance_case",
-        ref_id=case["id"], ref_number=case.get("number", ""), note=f"Dicairkan lewat kasus {case['number']}",
-        actor=actor))
+    async def _keluar() -> Dict[str, Any]:
+        # G7-T3 — id baris tetap per niat; baris yang sudah dikembalikan (kas ditolak) diganti nomor berikutnya.
+        op, n = _CASE_OP.get(), 0
+        while op and (ada := await db.store_credit_ledger.find_one({"id": f"scl_{op}_{n}"}, {"_id": 0})):
+            if not await db.store_credit_ledger.find_one({"id": f"scl_{op}_{n}_kembali"}, {"_id": 1}):
+                return ada
+            n += 1
+        return await sc._append(
+            customer_id=cust, entity_id=ent, kind="payout", amount_signed=-amount, ref_type="finance_case",
+            ref_id=case["id"], ref_number=case.get("number", ""), note=f"Dicairkan lewat kasus {case['number']}",
+            actor=actor, id_tetap=f"scl_{op}_{n}" if op else "")
+
+    entry = await _sekali("saldo_kredit_keluar", _keluar) or {}
+    if await db.store_credit_ledger.find_one({"id": f"{entry.get('id')}_kembali"}, {"_id": 1}):   # mati sebelum penandanya dicabut
+        await _lepas_langkah("saldo_kredit_keluar")
+        entry = await _sekali("saldo_kredit_keluar", _keluar)
     try:
         res = await _cash_txn(
             direction="out", amount=amount, category="refund store credit",
@@ -812,7 +832,8 @@ async def act_refund_store_credit(case: Dict[str, Any], p: Dict[str, Any],
         # Kas DITOLAK sebelum tertulis → saldo yang sudah dikurangi dikembalikan dan penandanya dicabut.
         await sc._append(customer_id=cust, entity_id=ent, kind="payout_reversal", amount_signed=amount,
                          ref_type="finance_case", ref_id=case["id"], ref_number=case.get("number", ""),
-                         note=f"Pencairan gagal — saldo dikembalikan ({case['number']})", actor=actor)
+                         note=f"Pencairan gagal — saldo dikembalikan ({case['number']})", actor=actor,
+                         id_tetap=f"{entry['id']}_kembali" if (entry or {}).get("id") else "")
         await _lepas_langkah("saldo_kredit_keluar")
         raise exc
     docs = res["documents"] + [
@@ -997,6 +1018,11 @@ async def act_batalkan_kwitansi(case: Dict[str, Any], p: Dict[str, Any],
 
     async def _batal():
         if rec.get("status") == "void":
+            # G7-T3 — batal sesudah niat ini lahir = tujuan kasus sudah tercapai (prosesnya mati sebelum menandainya).
+            c = await db.finance_cases.find_one({"id": case["id"]}, {"_id": 0, "resolution_intent.started_at": 1}) or {}
+            mulai = (c.get("resolution_intent") or {}).get("started_at") or ""
+            if mulai and str(rec.get("voided_at") or "") >= mulai:
+                return {"status": "void"}
             raise CaseActionError("Kwitansi ini sudah dibatalkan sebelumnya")
         voided = await ar.void_receipt(rid, actor)
         return {"status": (voided or {}).get("status", "void")}
@@ -1097,7 +1123,7 @@ async def act_uang_muka_supplier(case: Dict[str, Any], p: Dict[str, Any],
     if not sup:
         raise CaseActionError("Supplier tidak ditemukan")
     akun_um = await gl.akun_uang_muka_pemasok(case.get("entity_id", ""))
-    await _sekali("uang_muka_pemasok", lambda: _inc_uang_muka(sup_id, amount))
+    await _sekali("uang_muka_pemasok", lambda: _inc_uang_muka(sup_id, amount, _kunci("uang_muka")))
     je = await _jurnal(case, entity_id=case.get("entity_id", ""), amount=amount,
                        debit_acc=akun_um, credit_acc=gl.ACC_HUTANG,
                        label=f"{case['number']} · uang muka supplier {sup.get('name', '')}",
@@ -1108,14 +1134,16 @@ async def act_uang_muka_supplier(case: Dict[str, Any], p: Dict[str, Any],
     return {"documents": docs, "amount": amount}
 
 
-async def _inc_uang_muka(sup_id: str, delta: float) -> Dict[str, Any]:
-    """Saldo uang muka pemasok ± `delta`; pengurangan bersyarat saldo cukup (tidak bisa negatif)."""
-    q: Dict[str, Any] = {"id": sup_id}
+async def _inc_uang_muka(sup_id: str, delta: float, kunci: str = "") -> Dict[str, Any]:
+    """Saldo uang muka pemasok ± `delta`; pengurangan bersyarat saldo cukup (tidak bisa negatif). `kunci` = tanda langkah
+    yang ditulis bersama saldonya (pola `supplier_prepayment_service._keterangan_pemasok`): sekali per tanda."""
+    q: Dict[str, Any] = {"id": sup_id, **({"advance_langkah": {"$ne": kunci}} if kunci else {})}
     if delta < 0:
         q["advance_balance"] = {"$gte": round(-delta, 2) - EPS}
-    res = await db.suppliers.update_one(q, {"$inc": {"advance_balance": round(delta, 2)},
-                                            "$set": {"updated_at": now_iso()}})
-    if not res.matched_count:
+    res = await db.suppliers.update_one(q, {
+        "$inc": {"advance_balance": round(delta, 2)}, "$set": {"updated_at": now_iso()},
+        **({"$push": {"advance_langkah": {"$each": [kunci], "$slice": -200}}} if kunci else {})})
+    if not res.matched_count and not (kunci and await db.suppliers.find_one({"id": sup_id, "advance_langkah": kunci}, {"_id": 1})):
         raise CaseActionError("Saldo uang muka supplier baru saja berubah dan tidak cukup. Muat ulang lalu coba lagi.")
     return {"delta": round(delta, 2)}
 
@@ -1168,7 +1196,7 @@ async def act_terima_refund_supplier(case: Dict[str, Any], p: Dict[str, Any],
         cash_type=p.get("cash_type") or "kas_besar", ref_type="finance_case",
         ref_id=case["id"], contra=await gl.akun_uang_muka_pemasok(case.get("entity_id", "")),
         owner_entity_id=case.get("entity_id", ""), actor=actor.get("name", "system"))
-    await _sekali("uang_muka_pemasok", lambda: _inc_uang_muka(sup_id, -amount))
+    await _sekali("uang_muka_pemasok", lambda: _inc_uang_muka(sup_id, -amount, _kunci("uang_muka")))
     return {"documents": res["documents"], "amount": amount}
 
 

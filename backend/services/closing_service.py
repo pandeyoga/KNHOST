@@ -480,20 +480,16 @@ async def reopen_period(closing_id: str, actor: Dict[str, Any]) -> Optional[Dict
         raise ValueError("Periode ini tidak dalam status tertutup.")
     # INV-ATOMIC-01 — klaim periode (masih closed) sebelum jurnal penutup di-void.
     from services import atomic_claim as _saga
+    from services import niat
     await _saga.claim("period_closings", closing_id, "closing_reopen",
-                      precondition={"status": "closed"}, actor=actor.get("name", "system"))
+                      precondition={"status": "closed"}, actor=actor.get("name", "system"),
+                      niat={"pelaku": niat.pelaku(actor)})
     if rec.get("journal_entry_id"):
         await db.journal_entries.update_one(
             {"id": rec["journal_entry_id"]},
             {"$set": {"status": "void", "voided_by": actor.get("name", "system"),
                       "voided_at": now_iso(), "updated_at": now_iso()}},
         )
-    await db.period_closings.update_one(
-        {"id": closing_id},
-        _saga.finish_set({"status": "reopened", "stale": False, "stale_reason": "",
-                          "reopened_by": actor.get("name", "system"),
-                          "reopened_at": now_iso(), "updated_at": now_iso()}),
-    )
     # G3 D4-CLOSE-01 — jurnal penutup periode ini dianulir → penutupan yang MEMUATNYA (mis. tahunan)
     # residualnya basi: tandai STALE supaya aksi Tutup Ulang tersedia (sama dengan reclose).
     await db.period_closings.update_many(
@@ -503,7 +499,40 @@ async def reopen_period(closing_id: str, actor: Dict[str, Any]) -> Optional[Dict
         {"$set": {"stale": True, "stale_at": now_iso(),
                   "stale_reason": f"Closing periode di dalamnya dibuka kembali ({rec.get('period_label', '')})",
                   "updated_at": now_iso()}})
+    # G7-T3 — paling akhir, sekaligus melepas kuncinya: proses yang mati sebelumnya dilanjutkan dari awal.
+    await db.period_closings.update_one(
+        {"id": closing_id},
+        _saga.finish_set({"status": "reopened", "stale": False, "stale_reason": "",
+                          "reopened_by": actor.get("name", "system"),
+                          "reopened_at": now_iso(), "updated_at": now_iso()}),
+    )
     return await db.period_closings.find_one({"id": closing_id}, {"_id": 0})
+
+
+async def lanjutkan(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:
+    """G7-T3 — pelanjut Buka Kembali dan Tutup Ulang; jurnal penutup baru yang sudah terbit dipakai, tidak dibuat lagi."""
+    from services import atomic_claim as _saga
+    from services import niat
+    aksi = doc[_saga.LOCK]["action"]
+    pintu = reopen_period if aksi == "closing_reopen" else reclose_period
+    return await niat.teruskan("period_closings", doc, aksi, lambda d, n: pintu(d["id"], n["pelaku"]))
+
+
+async def sapu_terputus(sebelum: str) -> int:
+    """G7-T3 — catatan "sedang ditutup" dari proses yang mati, dibereskan tanpa menunggu tutup buku berikutnya: jurnal
+    penutupnya sudah terbit → tertutup dan perlu tutup ulang; belum → catatannya dihapus. → jumlah PT yang dibereskan."""
+    n = 0
+    for eid in await db.period_closings.distinct("entity_id", {"status": "closing", "created_at": {"$lt": sebelum}}):
+        try:
+            token = await _acquire_close_lock(eid, "sapu", "System")
+        except ValueError:   # sedang ditutup orang; dibereskan proses itu
+            continue
+        try:
+            await _settle_interrupted(eid)
+            n += 1
+        finally:
+            await _release_close_lock(eid, token)
+    return n
 
 
 async def reclose_period(closing_id: str, actor: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -518,8 +547,10 @@ async def reclose_period(closing_id: str, actor: Dict[str, Any]) -> Optional[Dic
     # INV-ATOMIC-01 — klaim periode sebelum JE lama di-void & JE baru dibuat (dua tutup-ulang
     # bersamaan tidak boleh melahirkan dua jurnal penutup).
     from services import atomic_claim as _saga
+    from services import niat
     await _saga.claim("period_closings", closing_id, "closing_reclose",
-                      precondition={"status": "closed"}, actor=actor.get("name", "system"))
+                      precondition={"status": "closed"}, actor=actor.get("name", "system"),
+                      niat={"pelaku": niat.pelaku(actor)})
     entity_id = rec["entity_id"]
     start, end = rec["start_date"], rec["end_date"]
     period_type = rec["period_type"]
@@ -538,11 +569,11 @@ async def _reclose_locked(closing_id, rec, entity_id, start, end, period_type, a
          "id": {"$ne": rec.get("journal_entry_id")}}, {"_id": 0})
     if orphan:
         stmt = await fs.income_statement(start=start, end=end, scope={"entity_id": entity_id})
-        await _finish_reclose(closing_id, rec, entity_id, start, end, stmt, orphan,
-                              _residual_net(orphan.get("lines") or []), actor, _saga)
         if rec.get("journal_entry_id"):
             await db.journal_entries.update_one({"id": rec["journal_entry_id"], "status": {"$ne": "void"}},
                                                 {"$set": {"status": "void", "voided_at": now_iso()}})
+        await _finish_reclose(closing_id, rec, entity_id, start, end, stmt, orphan,
+                              _residual_net(orphan.get("lines") or []), actor, _saga)
         return await db.period_closings.find_one({"id": closing_id}, {"_id": 0})
 
     if rec.get("journal_entry_id"):
@@ -573,6 +604,14 @@ async def _reclose_locked(closing_id, rec, entity_id, start, end, period_type, a
 
 
 async def _finish_reclose(closing_id, rec, entity_id, start, end, stmt, je, residual, actor, _saga) -> None:
+    # Re-close periode ini mengubah angka → periode yang MEMUAT-nya (mis. tahunan
+    # yang memuat bulan ini) residualnya jadi basi → tandai STALE agar di-close ulang.
+    await db.period_closings.update_many(
+        {"entity_id": entity_id, "status": "closed", "id": {"$ne": closing_id},
+         "stale": {"$ne": True}, "start_date": {"$lte": start}, "end_date": {"$gte": end}},
+        {"$set": {"stale": True, "stale_at": now_iso(),
+                  "stale_reason": f"Closing periode di dalamnya ditutup ulang ({rec.get('period_label', '')})",
+                  "updated_at": now_iso()}})
     await db.period_closings.update_one(
         {"id": closing_id},
         _saga.finish_set({
@@ -584,14 +623,6 @@ async def _finish_reclose(closing_id, rec, entity_id, start, end, stmt, je, resi
             "reclosed_by": actor.get("name", "system"), "reclosed_at": now_iso(),
             "updated_at": now_iso()}),
     )
-    # Re-close periode ini mengubah angka → periode yang MEMUAT-nya (mis. tahunan
-    # yang memuat bulan ini) residualnya jadi basi → tandai STALE agar di-close ulang.
-    await db.period_closings.update_many(
-        {"entity_id": entity_id, "status": "closed", "id": {"$ne": closing_id},
-         "stale": {"$ne": True}, "start_date": {"$lte": start}, "end_date": {"$gte": end}},
-        {"$set": {"stale": True, "stale_at": now_iso(),
-                  "stale_reason": f"Closing periode di dalamnya ditutup ulang ({rec.get('period_label', '')})",
-                  "updated_at": now_iso()}})
 
 
 async def status_for_date(date_iso: str, entity_id: str) -> Dict[str, Any]:

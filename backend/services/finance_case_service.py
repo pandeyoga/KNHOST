@@ -718,8 +718,8 @@ async def resume_resolution(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
 
 
 async def lanjutkan_niat(case_id: str, actor: Dict[str, Any], entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
-    """G5 perbaikan akhir (NB-R6) — rincian kasus: teruskan penyelesaian yang niatnya `pending` (proses terhenti, belum
-    ada jurnal gagal — tidak tampil di Posting Gagal) dengan isi niat tersimpan; pintu yang sama dengan ulang panel."""
+    """G5 perbaikan akhir (NB-R6) — rincian kasus: teruskan penyelesaian yang niatnya `pending` (proses terhenti; sesudah
+    10 menit juga tampil di Posting Gagal dan diteruskan penyapu, G7-T3) dengan isi niat tersimpan; pintu yang sama."""
     case = await get(case_id, entity_ids)
     intent = case.get("resolution_intent") or {}
     if intent.get("status") != "pending":
