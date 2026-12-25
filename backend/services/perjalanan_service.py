@@ -30,7 +30,7 @@ from db import db
 from services import kirim_ulang, muat_truk, pintu_status
 from services import rencana_kirim as rk
 from services.doc_events import catat_di_pesanan
-from services.kunci_pesanan import kunci_pesanan
+from services.pesanan_tuntas import kunci_pesanan
 
 logger = logging.getLogger(__name__)
 COLL = "perjalanan_kirim"

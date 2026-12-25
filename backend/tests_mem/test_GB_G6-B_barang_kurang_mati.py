@@ -226,8 +226,9 @@ async def test_M7_ditekan_lagi_dengan_jumlah_lain(klien, db, dunia, mesin, siapk
     assert len([1 async for _ in db.credit_notes.find({"order_id": c["so"]})]) == 1
 
 
-async def test_M8_dibayar_selagi_terhenti_putusannya_batal(klien, db, dunia, mesin, siapkan):
-    """Belum berlaku, lalu pesanannya dibayar: putusan lama tidak berlaku lagi dan tugasnya menunggu keputusan baru."""
+async def test_M8_dibayar_selagi_terhenti_putusannya_dituntaskan_dulu(klien, db, dunia, mesin, siapkan):
+    """Putaran 5: pelanggan membayar selagi putusannya terhenti. Uang masuk menuntaskan putusan itu dulu, baru dicatat pada nilai yang
+    sudah turun. Dulu uangnya mendahului, putusannya gugur, dan gudang harus memutus lagi pada pesanan yang sudah dibayar."""
     from services import niat
     async def buat():
         return await eskalasi(db, await siapkan())
@@ -240,10 +241,16 @@ async def test_M8_dibayar_selagi_terhenti_putusannya_batal(klien, db, dunia, mes
     await _tm._tuakan(db)
     hasil = await niat.sapu()
     t, so = await _tugas(db, c), await _p.so_kini(db, c["so"])
-    assert (t["status"], t["escalation"]["status"], "saga_lock" in t, t["quantity"]) == ("escalated", "pending_review", False, 100), (t, hasil)
-    assert so["grand_total"] == 1_942_500 and await _p.dipegang(db, c["so"], c["kain"]["merah"]) == 100
+    assert (t["escalation"]["status"], "saga_lock" in t, t["quantity"]) == ("resolved", False, 50), (t, hasil)
+    assert so["grand_total"] == 1_942_500 - 555_000 and await _p.dipegang(db, c["so"], c["kain"]["merah"]) == 50
+    assert [p["amount"] for p in so["payments"]] == [100_000]
+
+
+async def test_M8b_pesanan_yang_sudah_dibayar_tetap_tidak_bisa_diputus_kurang(klien, db, dunia, siapkan):
+    c = await eskalasi(db, await siapkan(dp=100_000))
     r = await putuskan(klien, dunia, c)
     assert r.status_code == 400 and "sudah dibayar" in r.text, r.text
+    assert (await _tugas(db, c))["escalation"]["status"] == "pending_review" and (await _p.so_kini(db, c["so"]))["grand_total"] == 1_942_500
 
 
 async def test_M9_tugas_dibatalkan_selagi_terhenti(klien, db, dunia, mesin, siapkan):

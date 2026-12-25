@@ -5,6 +5,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import ReturnDetail from "../sales/ReturnDetail";
 import ReturnRollSettlementsPanel from "../sales/ReturnRollSettlementsPanel";
+import ReturnSettlementResume from "../sales/ReturnSettlementResume";
 import Qc2FatePanel from "../sales/returns/Qc2FatePanel";
 
 const mockGet = jest.fn();
@@ -100,12 +101,12 @@ test("I2 — panel penyelesaian per roll: retur qc2 tanpa Buat SJ kirim balik; r
   const ev = [{ id: "rst1", seq: 1, status: "done", credit_note_number: "NK-1", at: "2026-12-10T03:00:00+00:00", by: "Fin",
     plan: { rolls: [{ roll_id: "R1", roll_no: "RL-1", outcome_label: "Diskon", qty_back: 10, unit: "yard", credit_amount: 100000 }] } }];
   const oc = { R1: { outcome: "discount", qty_back: 10, back_pending: true } };
-  await mount(<ReturnRollSettlementsPanel ret={{ id: "sr1", flow: "qc2", settlements: ev, roll_outcomes: oc }} canApprove canShip />);
+  await mount(<ReturnRollSettlementsPanel ret={{ id: "sr1", flow: "qc2", settlements: ev, roll_outcomes: oc }} canShip />);
   expect(q("return-roll-settlements")).not.toBeNull();
   expect(q("roll-settlement-back")).toBeNull();
   expect(q("roll-settlement-back-btn")).toBeNull();
   await bersih();
-  await mount(<ReturnRollSettlementsPanel ret={{ id: "sr2", settlements: ev, roll_outcomes: oc }} canApprove canShip />);
+  await mount(<ReturnRollSettlementsPanel ret={{ id: "sr2", settlements: ev, roll_outcomes: oc }} canShip />);
   expect(q("roll-settlement-back-btn")).not.toBeNull();
 });
 
@@ -119,6 +120,28 @@ test("T4 — panel Nasib barang: penerimaan stok gagal menunjuk pindai terima ul
   expect(q("qc2-fate-lost-RL-1")).toBeNull();
 });
 
+test("G6-C — penyelesaian terhenti: Selesaikan & Pembalikan tidak ditawarkan, Lengkapi ada di layar utama (bukan di tab lain)", async () => {
+  const ret = DET({ flow: "qc2", status: "approved", settlements: [...DONE.settlements,
+    { id: "rst2", seq: 2, status: "posting", plan: { gross_amount: 555000, rolls: [{ roll_id: "R2", roll_no: "RL-2", outcome_label: "Saldo pelanggan" }], split: [] } }],
+    roll_outcomes: DONE.roll_outcomes });
+  await detail(ret, ["view", "post"]);
+  expect(q("open-settle-btn")).toBeNull();                               // dulu tetap ditawarkan, lalu ditolak server
+  expect(q("reverse-return-btn")).toBeNull();
+  const lengkapi = q("roll-settlement-complete-2");
+  expect(lengkapi).not.toBeNull();
+  expect(lengkapi.closest("[hidden]")).toBeNull();                       // dulu di tab Kebijakan & keputusan yang tersembunyi
+  expect(document.body.querySelectorAll('[data-testid^="roll-settlement-complete-"]')).toHaveLength(1);
+  expect(teks(q("return-settlement-resume"))).toContain("RL-2 (Saldo pelanggan)");
+  await bersih();
+  await detail(ret, ["view"]);                                           // tanpa izin uang: tahu keadaannya, tanpa tombol
+  expect(teks(q("return-settlement-resume"))).toContain("Minta Finance melengkapinya");
+  expect(q("roll-settlement-complete-2")).toBeNull();
+  await bersih();
+  await detail(DET({ flow: "qc2", status: "approved", ...DONE }), ["view", "post"]);
+  expect(q("return-settlement-resume")).toBeNull();
+  expect(q("open-settle-btn")).not.toBeNull();
+});
+
 test("G6-C — Lengkapi: uang yang tidak lagi muat di tagihan → pilih rekening dulu, lalu dikirim lagi", async () => {
   mockGet.mockResolvedValue({ data: [
     { id: "rk1", name: "BCA Utama", entity_id: "ent_ksc", cash_type: "kas_besar", is_active: true },
@@ -129,7 +152,7 @@ test("G6-C — Lengkapi: uang yang tidak lagi muat di tagihan → pilih rekening
   mockPost.mockResolvedValueOnce({ data: {} });
   const selesai = jest.fn();
   const ev = [{ id: "st9", seq: 2, status: "posting", at: "2026-12-24T03:00:00+00:00", by: "Finance", plan: { rolls: [], split: [] } }];
-  await mount(<ReturnRollSettlementsPanel ret={{ id: "sr9", entity_id: "ent_ksc", flow: "qc2", settlements: ev }} canApprove onChanged={selesai} />);
+  await mount(<ReturnSettlementResume ret={{ id: "sr9", entity_id: "ent_ksc", flow: "qc2", settlements: ev }} canComplete onChanged={selesai} />);
   expect(q("roll-settlement-refund-bank-account")).toBeNull();
   await act(async () => { q("roll-settlement-complete-2").click(); });
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });

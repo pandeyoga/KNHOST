@@ -84,6 +84,8 @@ class PurchaseOrderCreate(BaseModel):
     budget_dimension: Optional[str] = ""   # "account" | "category"
     budget_key: Optional[str] = ""         # kode akun COA | kode kategori beban
     route_reason: str = ""                 # P05 DEC-07 — alasan jalur untuk artikel 'supplier atau makloon'
+    over_reason: str = ""             # G7-T3 — wajib bila pembeliannya melebihi kebutuhan pesanan khusus
+    supplier_reason: str = ""         # G7-T3 — wajib bila pemasoknya bukan pemenang sample pesanan khusus
 
 
 class POStagePatch(BaseModel):
@@ -114,6 +116,7 @@ class PurchaseOrderAmend(BaseModel):
     notes: Optional[str] = None
     order_discount_percent: Optional[float] = Field(None, ge=0, le=100)
     tax_mode: Optional[str] = None
+    over_reason: str = ""             # G7-T3 — wajib bila PO dinaikkan melebihi kebutuhan pesanan khusus
     amended_by: str = "Admin"
 
 
@@ -161,6 +164,8 @@ class CallOffCreate(BaseModel):
     notes: str = ""
     price_override_reason: str = ""    # WAJIB bila ada override harga (3.b)
     route_reason: str = ""             # G7-L2 — alasan membeli barang yang biasa dibuat di makloon (sama dengan PO biasa)
+    over_reason: str = ""              # G7-T3 — sama dengan PO biasa
+    supplier_reason: str = ""          # G7-T3 — sama dengan PO biasa
     order_discount_percent: float = Field(0, ge=0, le=100)
     tax_mode: str = ""
     created_by: str = "Admin"
@@ -441,6 +446,7 @@ class RFQAward(BaseModel):
     mode: str = "full"                # "full" | "line"
     full_supplier_id: str = ""        # bila mode=full
     line_awards: List[RFQLineAward] = []  # bila mode=line
+    over_reason: str = ""             # G7-T3 — wajib bila pembeliannya melebihi kebutuhan pesanan khusus
 
 
 class RFQDecision(BaseModel):

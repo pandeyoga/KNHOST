@@ -183,30 +183,28 @@ async def test_mati_saat_ganti_roll(klien, db, dunia, mesin, siapkan):
 
 
 @pytest.mark.parametrize("mesin", ["mati"], indirect=True)
-async def test_terhenti_menahan_gudang_dan_diteruskan_penyetuju(klien, db, dunia, mesin, siapkan):
-    """Belum 10 menit: pindai ditolak dengan sebabnya; sesudah itu menekan Setujui lagi meneruskan yang terhenti."""
-    from fastapi import HTTPException
-    from services import amendment_service as amd_svc
+@pytest.mark.parametrize("lewat", ["gudang", "penyetuju"])
+async def test_terhenti_dituntaskan_yang_datang_berikutnya(klien, db, dunia, mesin, siapkan, lewat):
+    """Putaran 5: tidak lagi menunggu 10 menit. Gudang yang memindai, atau penyetuju yang menekan Setujui lagi, menuntaskannya dulu."""
+    from services import pesanan_tuntas
     c = await siapkan(NAIK)
     mesin.update(aktif=True, n=0, k=12)
     with pytest.raises(BaseException):
         await _p.putus(klien, dunia["h_man"], c["amd"])
     mesin.update(aktif=False)
-    with pytest.raises(HTTPException) as galat:
-        await amd_svc.tolak_bila_belum_tuntas(c["so"])
-    assert galat.value.status_code == 409 and "belum tuntas" in galat.value.detail["message"]
-    r = await _p.putus(klien, dunia["h_man"], c["amd"])
-    assert r.status_code == 400 and "sedang diterapkan" in r.text
-    await _tuakan(db)
-    r = await _p.putus(klien, dunia["h_man"], c["amd"])
-    assert r.status_code == 200 and r.json()["status"] == "applied", r.text
-    await amd_svc.tolak_bila_belum_tuntas(c["so"])
+    await db.order_work_locks.delete_many({})   # kunci pendek milik proses yang mati sudah lepas sendiri
+    if lewat == "gudang":
+        async with pesanan_tuntas.kunci_pesanan(c["so"], "pindai roll"):
+            assert (await db.doc_amendments.find_one({"id": c["amd"]}))["status"] == "applied"
+    else:
+        r = await _p.putus(klien, dunia["h_man"], c["amd"])
+        assert r.status_code == 200 and r.json()["status"] == "applied", r.text
     await _p.stok_seimbang(db, await _p.so_kini(db, c["so"]), c["kain"])
 
 
 @pytest.mark.parametrize("mesin", ["mati"], indirect=True)
 async def test_batal_pesanan_yang_koreksinya_terhenti(klien, db, dunia, mesin, siapkan):
-    """Koreksi mati di titik mana pun lalu pesanannya dibatalkan: batalnya ditolak sementara sampai koreksinya tuntas, tidak
+    """Koreksi mati di titik mana pun lalu pesanannya dibatalkan: koreksinya dituntaskan dulu lalu batalnya jalan (putaran 5), tidak
     pernah ada pesanan batal yang rollnya dipegang lagi, tugas gudangnya hidup, atau permintaannya menggantung."""
     from services import niat
 
@@ -240,4 +238,4 @@ async def test_batal_pesanan_yang_koreksinya_terhenti(klien, db, dunia, mesin, s
         if not baik:
             rusak.append((k, r.status_code, r.text[:160], akhir["pesanan"], akhir["tugas"], akhir["roll"], akhir["permintaan"]))
     assert not rusak, f"{len(rusak)} titik\n" + "\n".join(map(str, rusak))
-    assert ditolak, "tidak satu pun titik menyentuh koreksi yang terhenti"
+    assert not ditolak, "batalnya tidak lagi menunggu penyapu"

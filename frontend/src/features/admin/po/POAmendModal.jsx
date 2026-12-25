@@ -46,7 +46,7 @@ const fq = (n) => Number(n || 0).toLocaleString("id-ID", { maximumFractionDigits
 
 export default function POAmendModal({
   po, warehouses = [], suppliers = [],
-  onSubmit, onClose, submitting = false,
+  onSubmit, onClose, submitting = false, error = "", alasan = null,
 }) {
   const hasReceipt = (po.items || []).some((it) => Number(it.received_qty || 0) > 0);
   const activeSuppliers = suppliers.filter((s) => s.status !== "inactive");
@@ -178,7 +178,7 @@ export default function POAmendModal({
   const baris = items.map((it, i) => ({ ...it, i, kunci: terima(it) > 0, p: products.find((x) => x.id === it.product_id) }));
   const diskonMati = [!est.allowItem && "barang", !est.allowOrder && "pesanan"].filter(Boolean).join(" dan ");
   return (
-    <FormModal open onClose={onClose} size="xl" testId="po-amend-modal" busy={submitting} error={localErr}
+    <FormModal open onClose={onClose} size="xl" testId="po-amend-modal" busy={submitting} error={localErr || error}
       title={`Revisi ${po.po_number}`} subtitle={`Menjadi revisi ke-${Number(po.version || 1)}`}
       footer={(
         <div className="kn-modal-actions">
@@ -259,6 +259,7 @@ export default function POAmendModal({
           </div>
         </Bagian>
 
+        {alasan}
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
           <div className="grid content-start gap-3">
             <Isian label="Diskon pesanan, %"><Angka penuh testId="po-amend-order-discount" min="0" max="100" value={orderDisc} onChange={(v) => setOrderDisc(parseFloat(v) || 0)} /></Isian>

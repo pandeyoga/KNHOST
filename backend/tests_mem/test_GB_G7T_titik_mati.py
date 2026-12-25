@@ -54,8 +54,8 @@ def mesin(monkeypatch, request):
 async def _tuakan(db):
     """Semua kunci, niat, dan status antara dianggap dimulai 11 menit lalu."""
     lalu = (datetime.now(timezone.utc) - timedelta(minutes=11)).isoformat()
-    for c in ("purchase_requisitions", "supplier_prepayments", "cash_transactions", "sales_orders", "payment_variance_decisions",
-              "makloon_orders", "wms_tasks"):
+    from routers.saga_locks import LOCKED_COLLECTIONS
+    for c in {*LOCKED_COLLECTIONS, "cash_transactions"}:
         await db[c].update_many({"saga_lock": {"$exists": True}}, {"$set": {"saga_lock.started_at": lalu}})
         await db[c].update_many({"saga_lock.sejak": {"$exists": True}}, {"$set": {"saga_lock.sejak": lalu}})   # ditulis detak
     await db.cash_transactions.update_many({}, {"$set": {"updated_at": lalu, "created_at": lalu}})

@@ -39,7 +39,7 @@ PESAN_SELESAI = "Retur sudah selesai — biaya logistik tidak bisa diubah"
 @asynccontextmanager
 async def pegang(ret: Dict[str, Any], aksi: str = "menyimpan ongkir retur"):
     """Kunci pesanan retur ini selama ongkirnya dibaca dan ditulis; sama dengan yang dipakai penyelesaian uangnya."""
-    from services.kunci_pesanan import kunci_pesanan
+    from services.pesanan_tuntas import kunci_pesanan
     async with kunci_pesanan(ret.get("order_id") or f"retur:{ret['id']}", aksi, sebutan="Retur ini"):
         yield
 

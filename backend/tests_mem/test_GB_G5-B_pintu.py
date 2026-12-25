@@ -100,7 +100,7 @@ async def test_potong_sample_di_hp_hanya_dari_yang_bebas(klien, db, h, siap, dib
 @pytest.mark.parametrize("cara", ["tahan", "retur", "retur_rma"])
 async def test_fakta_barang_boleh_dan_pesanannya_langsung_dikabari(klien, db, h, siap, dibuka, cara):
     _, a, lepas = await dibuka(300)
-    await lepas()
+    await lepas(isi=False)
     r = await _roll(db, siap)
     if cara == "tahan":
         alamat, aksi = f"/inventory/rolls/{r['id']}", ("hold", {"reason": "Kain belang di tengah"})
@@ -130,7 +130,7 @@ async def test_fakta_barang_boleh_dan_pesanannya_langsung_dikabari(klien, db, h,
 
 async def test_opname_kurang_memindahkan_janjinya(klien, db, h, siap, dibuka):
     _, a, lepas = await dibuka(300)
-    await lepas()
+    await lepas(isi=False)
     sid = (await _kirim(klien, h, "/cycle-count/sessions", {"warehouse_id": siap["wh"], "name": "Opname uji"}))["id"]
     [b] = (await _kirim(klien, h, f"/cycle-count/sessions/{sid}/items", {"product_id": siap["pid"]}))["items_added"]
     r = await klien.patch(f"/api/cycle-count/sessions/{sid}/items/{b['id']}", headers=h, json={"actual_qty": 250})
@@ -173,8 +173,8 @@ async def test_server_mati_di_tengah_pengisian_tidak_memegang_dua_kali(klien, db
     assert await _lihat(klien, h, a) == (100, 200, 0)
     k = await saga.claim("sales_orders", a["id"], "so_edit", actor="Orang")
     await _tiba(klien, h, db, siap, po, 200)
+    await db.sales_orders.update_one({"id": a["id"]}, {"$unset": {bo.ISI_TERTUNDA: ""}})   # tanpa ini lepasnya kunci langsung mengisi
     await saga.release("sales_orders", a["id"], k[saga.LOCK]["token"])
-    await db.sales_orders.update_one({"id": a["id"]}, {"$unset": {bo.ISI_TERTUNDA: ""}})
     asli = ap.simpan_pesanan
 
     async def mati(saring, ubah, **lain):
@@ -227,7 +227,7 @@ async def _mutasi(db, so) -> float:
 async def test_pengisian_yang_galat_melepas_lagi_dan_tidak_mengunci(klien, db, h, siap, dibuka, monkeypatch):
     from services import alokasi_pesanan as ap, backorder_service as bo
     _, a, lepas = await dibuka(300)
-    await lepas()
+    await lepas(isi=False)
     asli = ap.simpan_pesanan
 
     async def galat(saring, ubah, **lain):

@@ -107,3 +107,48 @@ def _arith(self, operator, values):
 
 
 _agg._Parser._handle_arithmetic_operator = _arith
+
+# G5-B — `{"$literal": x}` di dalam larik (`$concatArrays: [..., [{"$literal": x}]]`) disimpan mentah oleh database tiruan, jadi
+# roll yang dilepas sebagian kehilangan reservasi potongnya dan pesanannya tampak kekurangan. MongoDB asli menyimpan x.
+_orig_parse = _agg._Parser._parse_basic_expression
+
+
+def _parse_larik(self, expression):
+    if isinstance(expression, list):
+        return [x["$literal"] if isinstance(x, dict) and list(x) == ["$literal"] else x for x in expression]
+    return _orig_parse(self, expression)
+
+
+_agg._Parser._parse_basic_expression = _parse_larik
+
+# G5-B — `array_filters` (`length_reservations.$[r].status`) belum ada di database tiruan: penandanya diganti nomor unsur yang
+# cocok sebelum ditulis, semua unsur yang cocok seperti di MongoDB.
+from mongomock.filtering import filter_applies as _cocok  # noqa: E402
+
+_orig_satu = _mc.Collection.update_one
+
+
+def _jalur_unsur(doc, bagian, saring, awal=()):
+    if not bagian:
+        return [".".join(awal)]
+    isi, b = doc, bagian[0]
+    if not b.startswith("$["):
+        isi = isi[int(b)] if isinstance(isi, list) else (isi or {}).get(b)
+        return _jalur_unsur(isi, bagian[1:], saring, (*awal, b))
+    syarat = {k.split(".", 1)[1]: v for f in saring for k, v in f.items() if k.split(".", 1)[0] == b[2:-1]}
+    return [j for i, x in enumerate(isi or []) if _cocok(syarat, x) for j in _jalur_unsur(x, bagian[1:], saring, (*awal, str(i)))]
+
+
+def _satu(self, filter, update, upsert=False, bypass_document_validation=False, collation=None, array_filters=None, **kw):
+    if array_filters and isinstance(update, dict):
+        doc = self.find_one(filter)
+        if doc is not None:
+            update = {op: {j: v for k, v in isi.items() for j in _jalur_unsur(doc, k.split("."), array_filters)} for op, isi in update.items()}
+            update = {op: isi for op, isi in update.items() if isi} or {"$unset": {"_tanpa_unsur": ""}}
+            filter = {"$and": [{"_id": doc["_id"]}, filter]}
+        array_filters = None
+    return _orig_satu(self, filter, update, upsert=upsert, bypass_document_validation=bypass_document_validation, collation=collation,
+                      array_filters=array_filters, **kw)
+
+
+_mc.Collection.update_one = _satu

@@ -110,7 +110,7 @@ async def confirm_core(order_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
         if await _phs.blocked(_pre):
             await _phs.start(_pre, actor)
             raise _phs.MenungguBayar()
-    from services.kunci_pesanan import kunci_pesanan
+    from services.pesanan_tuntas import kunci_pesanan
     async with kunci_pesanan(order_id, "lepas ke gudang"):   # G6-B — tugas gudang lahir dari alokasi yang tidak sedang
         # diubah koreksi pesanan
         result = await _transition(order_id, ["approved", "waiting_approval", "reserved"], "confirmed",

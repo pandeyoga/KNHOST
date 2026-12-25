@@ -208,10 +208,12 @@ async def penolakan(ret: Dict[str, Any], alasan: str, actor: Dict[str, Any]):
         truk = await jemput_niat.siapkan_tolak(ret, actor)
         try:
             yield
-        except Exception:
+        except Exception as exc:
+            # G6-C — galatnya bisa datang SESUDAH penolakannya tersimpan (membereskan rollnya gagal): ongkir dan truknya tetap diurus
+            jadi = ret.get("status") != "rejected" and await db.sales_returns.find_one({"id": ret["id"], "status": "rejected"}, {"_id": 1})
             for x in (n, truk):
                 if x:
-                    await niat.tutup(x, batal=True)
+                    await (niat.gagal(x, exc) if jadi else niat.tutup(x, batal=True))
             raise
         for x, kerja in ((n, _tuntaskan), (truk, jemput_niat.jalankan)):
             try:

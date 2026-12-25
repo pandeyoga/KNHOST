@@ -17,7 +17,8 @@ KOLOM_ISI = ("supplier_id", "supplier_name", "supplier_contact", "supplier_npwp"
              "order_discount_amount", "discount_total", "net_subtotal", "dpp", "ppn_rate", "ppn_mode", "is_pkp", "ppn_amount", "tax_snapshot",
              "grand_total", "tax_mode", "expected_delivery_date", "notes", "approval_required", "required_approval_role", "approval_status",
              "approval_chain", "approval_level_current", "approval_levels_total", "approval_amount", "approval_reason", "price_deviation",
-             "perkiraan_selesai", "perkiraan_sebab", "perkiraan_alasan", "perkiraan_at", "call_off_note")
+             "perkiraan_selesai", "perkiraan_sebab", "perkiraan_alasan", "perkiraan_at", "call_off_note",
+             "over_need", "supplier_reason")   # G7-T3 — izin membeli lebih dan alasan pemasok perubahan yang ditolak ikut gugur
 
 
 async def batas_penyimpangan(entity_id: str) -> float:

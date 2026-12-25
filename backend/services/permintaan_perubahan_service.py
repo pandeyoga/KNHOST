@@ -51,7 +51,7 @@ from services import so_override_service as mesin
 from services.config_service import compute_order_pricing, get_effective_settings
 from services.harga_pesanan import alasan_harga_akhir_nol
 from services.kota import daftar_kota, kunci_kota, nama_kota
-from services.kunci_pesanan import kunci_pesanan
+from services.pesanan_tuntas import kunci_pesanan
 from services.tax_config_service import potret_dokumen
 from services.uom_service import faktor_pesanan, load_fixed_factors, to_base
 
@@ -1102,7 +1102,7 @@ async def _rampungkan(amd: Dict[str, Any], actor: Dict[str, Any]) -> List[Dict[s
         await _refs.safe_link(("credit_note", nota["id"]), ("doc_amendment", amd["id"]), "issued_by", note=amd["reason_label"])
         refs.append({"rel": "issued", "doc_type": nota["kind"], "doc_id": nota["id"], "doc_number": nota["number"],
                      "note": rupiah(nota["gross_amount"])})
-    await _beri_tahu_finance(amd, order, nota)
+    await _beri_tahu_finance(amd, order)
     await _kabari_sales(amd, order, actor)
     return refs
 
@@ -1138,10 +1138,11 @@ async def _nota_selisih(order: Dict[str, Any], delta: float, ppn_delta: float, c
 
 async def nota_barang_kurang(order: Dict[str, Any], harga: Dict[str, Any], task: Dict[str, Any], jumlah: float,
                              faktur: Dict[str, Any], actor: Dict[str, Any], catatan: str, note_id: str = "") -> Dict[str, Any]:
-    """G6-B — jumlah pesanan berfaktur diturunkan putusan kendala ambil di gudang: nota selisih dan kabar ke Finance yang
-    sama dengan koreksi pesanan. `order` = sebelum diturunkan, `harga` = hitungan sesudahnya. Kunci pesanan sudah dipegang."""
+    """G6-B — jumlah pesanan berfaktur diturunkan putusan kendala ambil di gudang: nota selisih yang sama dengan koreksi pesanan.
+    `order` = sebelum diturunkan, `harga` = hitungan sesudahnya. Kunci pesanan sudah dipegang."""
     from services import credit_note_service as cns
     from services import doc_refs_service as _refs
+    from services import faktur_koreksi
     label = "Barang kurang saat diambil di gudang"
     nota = await _nota_selisih(
         order, float(harga["grand_total"]) - float(order.get("grand_total") or 0),
@@ -1151,7 +1152,7 @@ async def nota_barang_kurang(order: Dict[str, Any], harga: Dict[str, Any], task:
         faktur, actor, {"reason_code": "", "reason_label": label, "note": catatan, "wms_task_id": task["id"]}, note_id)
     nota = await cns.settle(nota["id"], actor)
     await _refs.safe_link(("credit_note", nota["id"]), ("sales_order", order["id"]), "corrects", note=label)
-    await _beri_tahu_finance({"id": nota["id"]}, order, nota)
+    await faktur_koreksi.segarkan_aman(order["id"])   # nilainya ada di pesanan, notanya dokumen saja: tandanya disamakan di sini
     return nota
 
 
@@ -1178,18 +1179,13 @@ async def _beri_tahu_penyetuju(amd: Dict[str, Any], roles: List[str]) -> None:
                      action_type="amendment", action_id=amd["id"], action_role=role)
 
 
-async def _beri_tahu_finance(amd, order, nota) -> None:
+async def _beri_tahu_finance(amd, order) -> None:
+    """Uang yang lebih. Faktur terbit yang nilainya berubah dikabarkan `faktur_koreksi.segarkan`, satu pintu dengan koreksi harga."""
     bayar = amd.get("payment_impact") or {}
-    pesan = []
-    if nota:
-        pesan.append(f"Faktur Pajak {nota.get('tax_invoice_number', '')} perlu diganti: nilai {order.get('number')} berubah lewat "
-                     f"{'Nota Debit' if nota['kind'] == 'debit_note' else 'Nota Kredit'} {nota['number']} "
-                     f"({rupiah(nota['gross_amount'])}).")
     if float(bayar.get("overpaid_after") or 0) >= EPS:
-        pesan.append(f"Pembayaran {order.get('number')} sekarang lebih {rupiah(bayar['overpaid_after'])}. Kembalikan atau "
-                     "pakai untuk tagihan lain.")
-    if pesan:
-        await _kirim(notif_type="order_change_finance", title=f"Nilai {order.get('number')} berubah", body=" ".join(pesan)[:400],
+        await _kirim(notif_type="order_change_finance", title=f"Nilai {order.get('number')} berubah",
+                     body=f"Pembayaran {order.get('number')} sekarang lebih {rupiah(bayar['overpaid_after'])}. Kembalikan atau pakai "
+                          "untuk tagihan lain.",
                      severity="warning", recipient_role="finance", entity_id=order.get("entity_id") or None, link="orders",
                      ref=amd["id"])
 

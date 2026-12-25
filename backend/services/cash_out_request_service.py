@@ -464,13 +464,14 @@ async def _periksa_terbit(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[st
         raise _galat(409, f"{exc} {tetap}") from exc
 
 
-async def _klaim(doc: Dict[str, Any], aksi: str, langkah: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+async def _klaim(doc: Dict[str, Any], aksi: str, langkah: str, actor: Dict[str, Any],
+                 niat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """KLAIM berprasyarat status yang diperiksa (`menunggu_persetujuan`). Kalah karena status sudah berubah → 409 yang
     menyebut keadaan barunya; sedang diproses orang lain → 409 `SAGA_IN_PROGRESS` dari `atomic_claim`."""
     from services import atomic_claim as _saga
     try:
         return await _saga.claim(COLL, doc["id"], langkah, precondition={"status": MENUNGGU},
-                                 actor=(actor or {}).get("name") or "", detail=_pesan_berubah(doc))
+                                 actor=(actor or {}).get("name") or "", detail=_pesan_berubah(doc), niat=niat)
     except HTTPException as exc:
         segar = await db[COLL].find_one({"id": doc["id"]}, {"_id": 0}) or {}
         if isinstance(exc.detail, str) and segar.get("status") in (DISETUJUI, DITOLAK, DIBATALKAN):
@@ -484,6 +485,7 @@ async def setujui(request_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     from services import atomic_claim as _saga
     from services import cash_ledger
     from services import dual_control
+    from services import niat
     doc = await _ambil(request_id)
     if doc.get("status") != MENUNGGU:
         raise _galat(409, _pesan_status(doc, "setujui"))
@@ -496,10 +498,12 @@ async def setujui(request_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
         if exc.status_code == 403:
             raise _galat(403, PESAN_ORANG_KEDUA) from exc
         raise
-    # ── PERIKSA ulang ──
-    budget_check = await _periksa_terbit(doc, actor)
+    # ── PERIKSA ulang ── (kasnya sudah terbit = Setujui sebelumnya mati sebelum selesai: dinilai lagi berarti ikut
+    # menghitung kas itu sendiri di anggarannya, jadi hasil yang tersimpan di kasnya yang dipakai — G7-T3)
+    terbit = await _kas_terbit(doc)
+    budget_check = terbit.get("budget_check") if terbit else await _periksa_terbit(doc, actor)
     # ── KLAIM ──
-    lk = await _klaim(doc, "setujui", "cash_out_request_issue", actor)
+    lk = await _klaim(doc, "setujui", "cash_out_request_issue", actor, {"pelaku": niat.pelaku(actor)})
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
     nama, nama_id = (actor or {}).get("name") or "", (actor or {}).get("id") or ""
     try:
@@ -533,12 +537,22 @@ async def setujui(request_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     return await rincian(request_id)
 
 
+async def lanjutkan_setujui(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:
+    """G7-T3 — pelanjut `cash_out_request_issue`: kasnya ber-id tetap dari pengajuannya, jadi tetap satu."""
+    from services import niat
+    return await niat.teruskan(COLL, doc, "cash_out_request_issue", lambda d, n: setujui(d["id"], n["pelaku"]))
+
+
 # ── Tolak / Batal ────────────────────────────────────────────────────────────────────────────────────────────────────
+async def _kas_terbit(doc: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    return await db.cash_transactions.find_one({"ref_type": "manual", "ref_id": doc["id"], "status": {"$ne": "void"}},
+                                               {"_id": 0, "number": 1, "budget_check": 1})
+
+
 async def _tolak_bila_kas_terbit(doc: Dict[str, Any]) -> None:
     """Pengajuan yang kasnya sudah ada (persetujuan terhenti sesudah kas tercatat) tidak ditolak/dibatalkan dari sini:
     Setujui ulang menuntaskannya (kas yang sama), lalu kasnya dibatalkan dari Transaksi Kas bila perlu."""
-    kas = await db.cash_transactions.find_one({"ref_type": "manual", "ref_id": doc["id"], "status": {"$ne": "void"}},
-                                              {"_id": 0, "number": 1})
+    kas = await _kas_terbit(doc)
     if kas:
         raise _galat(409, f"Kas {kas.get('number', '')} dari pengajuan {_nomor(doc)} sudah tercatat. Setujui ulang "
                           "untuk menuntaskan pengajuan ini, lalu batalkan kasnya dari Transaksi Kas bila perlu.")

@@ -28,6 +28,7 @@ import { can, roleLabel } from "../../config/roles";
 
 import { KOLOM_UNDUH_PO } from "../purchasing/kolomUnduh";
 import { useBarangDikenal } from "../../hooks/useKatalog";
+import { AlasanPO, useAlasanPO } from "../purchasing/AlasanLebih";
 
 
 /**
@@ -44,6 +45,7 @@ import { useBarangDikenal } from "../../hooks/useKatalog";
  */
 // G4-30 — PO mati tidak dihitung/ditampilkan di saringan status bayar.
 const DEAD_PO_STATUSES = ["rejected", "cancelled"];
+const kalimatKhusus = (po) => (po.warnings || []).map((w) => ` ${w}`).join("");   // G7-T3 — peringatan barang pesanan khusus
 const TELAT = "late";
 const LIVE_PO_STATUSES = PO_TABS.filter((t) => t.statuses && t.key !== "closed").map((t) => t.statuses).join(",");
 
@@ -59,6 +61,7 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
   const [creating, setCreating] = useState(false);
   const [amendPO, setAmendPO] = useState(null);  // Phase 7.2 — PO yang sedang direvisi
   const [amending, setAmending] = useState(false);
+  const alasan = useAlasanPO();   // G7-T3 — barang pesanan khusus: melebihi kebutuhan, atau pemasoknya bukan pemenang
 
   // P2 — paginasi server-side + pencarian (po_number / supplier).
   // FASE L — chip lini disaring di SERVER (daftar berhalaman).
@@ -185,18 +188,19 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
     setError("");
     setCreating(true);
     try {
-      const res = await axios.post(`${API}/purchase-orders`, formData);
+      const res = await axios.post(`${API}/purchase-orders`, { ...formData, ...alasan.kirim });
       const po = res.data;
       // R6.3 — tampilkan peringatan anggaran (mode WARN) bila ada.
       const bWarn = (po.budget_check?.warnings || []).join(" · ");
       setNotice(`${po.approval_required
         ? `${po.po_number} dibuat, menunggu persetujuan ${roleLabel(po.required_approval_role)}.`
-        : `${po.po_number} dibuat. Tugas barang masuknya sudah ada di gudang.`}${bWarn ? ` Anggaran: ${bWarn}` : ""}`);
+        : `${po.po_number} dibuat. Tugas barang masuknya sudah ada di gudang.`}${bWarn ? ` Anggaran: ${bWarn}` : ""}${kalimatKhusus(po)}`);
       setShowCreateForm(false);
       setFormData(emptyForm);
+      alasan.kosongkan();
       fetchPOs();
     } catch (e) {
-      setError(apiErrorText(e, "PO belum tersimpan. Coba lagi."));
+      setError(alasan.galat(e, "PO belum tersimpan. Coba lagi."));
     } finally {
       setCreating(false);
     }
@@ -284,6 +288,7 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
   const handleCloseForm = () => {
     setShowCreateForm(false);
     setFormData(emptyForm);
+    alasan.kosongkan();
   };
 
   // Phase 7.2 — submit amandemen PO (re-approval penuh di backend).
@@ -291,16 +296,17 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
     if (!amendPO) return;
     setAmending(true);
     try {
-      const res = await axios.post(`${API}/purchase-orders/${amendPO.id}/amend`, payload);
+      const res = await axios.post(`${API}/purchase-orders/${amendPO.id}/amend`, { ...payload, over_reason: alasan.kirim.over_reason });
       const po = res.data;
       setNotice(po.approval_required
-        ? `${po.po_number} direvisi, menunggu persetujuan ulang ${roleLabel(po.required_approval_role)}.`
-        : `${po.po_number} direvisi dan langsung berlaku. Tugas barang masuknya ikut diperbarui.`);
+        ? `${po.po_number} direvisi, menunggu persetujuan ulang ${roleLabel(po.required_approval_role)}.${kalimatKhusus(po)}`
+        : `${po.po_number} direvisi dan langsung berlaku. Tugas barang masuknya ikut diperbarui.${kalimatKhusus(po)}`);
       setAmendPO(null);
+      alasan.kosongkan();
       await fetchPOs();
       await handleViewDetail(po.id);
     } catch (e) {
-      setError(apiErrorText(e, "Revisi belum tersimpan. Coba lagi."));
+      setError(alasan.galat(e, "Revisi belum tersimpan. Coba lagi."));
     } finally {
       setAmending(false);
     }
@@ -314,7 +320,7 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
   return (
     <div data-testid="po-management-panel" className="view-container">
       <OkNotice message={notice} onDismiss={() => setNotice("")} testId="po-mgmt-notice" />
-      {error && !showCreateForm && !selectedPO && <ErrorNotice message={error} onRetry={fetchPOs} onDismiss={() => setError("")} testId="po-mgmt-error" />}
+      {error && !showCreateForm && !selectedPO && !amendPO && <ErrorNotice message={error} onRetry={fetchPOs} onDismiss={() => setError("")} testId="po-mgmt-error" />}
       <PageHeader title={<span data-testid="panel-title">Pesanan Pembelian (PO)</span>}
         help="Pesanan ke pemasok, dari persetujuan, tahap pengerjaan per lini, kedatangan barang, sampai ditagih." />
 
@@ -341,7 +347,7 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
           newItem={newItem} setNewItem={setNewItem}
           products={products} onProductPicked={ingatBarang} stage={canCreateBahan ? "yarn,grey,pfd,pfp" : ""}
           warehouses={warehouses} suppliers={suppliers}
-          submitting={creating} error={showCreateForm ? error : ""}
+          submitting={creating} error={showCreateForm ? error : ""} alasan={<AlasanPO alasan={alasan} testId="po" />}
           onSubmit={handleCreatePO} onCancel={handleCloseForm}
           onAddItem={handleAddItem} onRemoveItem={handleRemoveItem}
           buyerSlot={<POBuyerEntitySwitch selectedEntity={selectedEntity} entities={buyerEntities}
@@ -379,9 +385,9 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
           po={amendPO}
           warehouses={warehouses}
           suppliers={suppliers}
-          submitting={amending}
+          submitting={amending} error={error} alasan={<AlasanPO alasan={alasan} testId="po-amend" />}
           onSubmit={handleSubmitAmend}
-          onClose={() => { const id = amendPO?.id; setAmendPO(null); if (id) handleViewDetail(id); }}
+          onClose={() => { const id = amendPO?.id; setAmendPO(null); setError(""); alasan.kosongkan(); if (id) handleViewDetail(id); }}
         />
       )}
     </div>

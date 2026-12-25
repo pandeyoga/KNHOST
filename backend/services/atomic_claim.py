@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, Dict, Optional, Tuple
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, Dict, Iterator, Optional, Tuple
 
 from fastapi import HTTPException
 from pymongo import ReturnDocument
@@ -31,6 +33,30 @@ logger = logging.getLogger(__name__)
 LOCK = "saga_lock"
 #: Jeda (detik) `claim_tunggu`: cukup untuk satu simpanan biasa selesai, tidak menahan pengguna lama.
 JEDA_TUNGGU: Tuple[float, ...] = (0.15, 0.3, 0.6, 1.0)
+#: G7-T3 — kunci terhenti yang sedang diteruskan di alur ini: (koleksi, id, aksi, token).
+_DITERUSKAN: ContextVar[Optional[Tuple[str, str, str, str]]] = ContextVar("kunci_diteruskan", default=None)
+
+
+@contextmanager
+def meneruskan(collection: str, doc: Dict[str, Any], action: str) -> Iterator[None]:
+    """G7-T3 — di dalamnya, `claim` atas dokumen dan aksi ini memakai kunci yang sudah diambil alih, sehingga pintu aslinya
+    bisa dijalankan lagi dari awal tanpa pernah melepas dokumennya ke orang lain (`niat.teruskan`)."""
+    t = _DITERUSKAN.set((collection, doc["id"], action, doc[LOCK]["token"]))
+    try:
+        yield
+    finally:
+        _DITERUSKAN.reset(t)
+
+
+async def _kunci_terusan(collection: str, doc_id: str, action: str, precondition: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    warisan = _DITERUSKAN.get()
+    if not warisan or warisan[:3] != (collection, doc_id, action):
+        return None
+    doc = await db[collection].find_one({"id": doc_id, f"{LOCK}.token": warisan[3], **(precondition or {})}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=409, detail="Dokumen ini sudah berpindah sejak prosesnya terhenti. Periksa "
+                                                    "keadaannya, lalu lepas kuncinya di Pengaturan › Kunci Saga.")
+    return doc
 
 
 def kunci_baru(action: str, actor: str = "", niat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -43,15 +69,28 @@ def kunci_baru(action: str, actor: str = "", niat: Optional[Dict[str, Any]] = No
 async def claim(collection: str, doc_id: str, action: str, *, precondition: Optional[Dict[str, Any]] = None,
                 actor: str = "", detail: str = "", niat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Klaim atomik: dokumen harus memenuhi `precondition` DAN belum terkunci. Kalah → 409."""
+    if terusan := await _kunci_terusan(collection, doc_id, action, precondition):
+        return terusan
     kunci = kunci_baru(action, actor, niat)
     doc = await db[collection].find_one_and_update(
         {"id": doc_id, LOCK: {"$exists": False}, **(precondition or {})}, {"$set": {LOCK: kunci}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     if doc:
         pegangan.pegang_kunci(collection, doc)
+        await _sesudah_saldo_awal(collection, doc)
         return doc
     await tolak_kalah(collection, doc_id, detail=detail)
     raise AssertionError("tidak tercapai")
+
+
+async def _sesudah_saldo_awal(collection: str, doc: Dict[str, Any]) -> None:
+    """G7-T3 — stok PT ini tidak berubah selagi saldo awal persediaannya dihitung (`services/persediaan_berjalan.py`)."""
+    from services.persediaan_berjalan import tunggu_saldo_awal
+    try:
+        await tunggu_saldo_awal(collection, doc)
+    except BaseException:
+        await release(collection, doc["id"], doc[LOCK]["token"])
+        raise
 
 
 async def tolak_kalah(collection: str, doc_id: str, *, detail: str = "", field: str = "status") -> None:
@@ -155,19 +194,44 @@ def milik(doc: Dict[str, Any]) -> Dict[str, Any]:
 
 
 async def release(collection: str, doc_id: str, token: str = "") -> None:
-    """Lepas kunci MILIK pemanggil (CX-13); kunci orang lain, atau yang sudah dilepas, dibiarkan."""
+    """Lepas kunci MILIK pemanggil (CX-13); kunci orang lain, atau yang sudah dilepas, dibiarkan. G5-B — barang yang tiba
+    selagi pesanannya terkunci dibagikan begitu kuncinya lepas."""
     token = _token(collection, doc_id, token)
     if token:
-        await _akhiri(collection, doc_id, token)
+        await _sesudah_lepas(collection, await _akhiri(collection, doc_id, token))
 
 
-async def _akhiri(collection: str, doc_id: str, token: str, galat: Optional[str] = None) -> None:
-    """Kunci bertoken itu dilepas, atau ditandai gagal bila `galat` diisi. Hanya menyentuh `saga_lock`."""
+async def lepas_terhenti(collection: str, doc_id: str, token: str) -> None:
+    """Penyapu (`niat.LEPAS_OTOMATIS`): lepas kunci ini hanya bila masih terhenti saat ditulis. Proses beku yang bangun selagi
+    penyapu mengerjakan butir lain sudah memperpanjangnya, jadi dibiarkan."""
+    from services.niat import batas_basi
+    if token:
+        await _sesudah_lepas(collection, await db[collection].find_one_and_update(
+            {"id": doc_id, f"{LOCK}.token": token, f"{LOCK}.started_at": {"$lt": batas_basi()}, f"{LOCK}.failed_at": None},
+            {"$unset": {LOCK: ""}}, _DILEPAS))
+
+
+#: Yang dibaca dari dokumen yang kuncinya baru dilepas (`_sesudah_lepas`).
+_DILEPAS = {"_id": 0, "id": 1, "backorder_fill_retry": 1}
+
+
+async def _sesudah_lepas(collection: str, doc: Optional[Dict[str, Any]]) -> None:
+    if collection == "sales_orders" and (doc or {}).get("backorder_fill_retry"):
+        from services.backorder_service import isi_yang_dilepas
+        from services.kunci_pesanan import dipegang
+        if not dipegang(doc["id"]):   # kunci bersama pesanannya yang meneruskan saat lepas
+            await isi_yang_dilepas([doc["id"]])
+
+
+async def _akhiri(collection: str, doc_id: str, token: str, galat: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """Kunci bertoken itu dilepas, atau ditandai gagal bila `galat` diisi. Hanya menyentuh `saga_lock`. → dokumennya, atau
+    None bila kuncinya sudah bukan milik pemanggil."""
     ubah = {"$unset": {LOCK: ""}} if galat is None else {
         "$set": {f"{LOCK}.failed_at": now_iso(), f"{LOCK}.error": galat[:500]}}
     with pegangan.di_luar_pagar():
-        res = await db[collection].update_one({"id": doc_id, f"{LOCK}.token": token}, ubah)
-    pegangan.selesai(collection, doc_id, bool(res.matched_count))
+        doc = await db[collection].find_one_and_update({"id": doc_id, f"{LOCK}.token": token}, ubah, _DILEPAS)
+    pegangan.selesai(collection, doc_id, bool(doc))
+    return doc
 
 
 def terhenti(lock: Optional[Dict[str, Any]]) -> bool:

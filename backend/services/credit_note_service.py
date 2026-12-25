@@ -43,7 +43,7 @@ from fastapi import HTTPException
 from core_utils import new_id, now_iso, rupiah
 from db import db
 from services import pintu_status
-from services.kunci_pesanan import kunci_pesanan   # G6-B — satu kunci untuk semua yang mengubah satu pesanan
+from services.pesanan_tuntas import kunci_pesanan   # G6-B — satu kunci untuk semua yang mengubah satu pesanan
 
 _log = logging.getLogger(__name__)
 
@@ -166,6 +166,26 @@ def outstanding(order: Dict[str, Any]) -> float:
     return round(max(billing_value(order) - paid_total(order), 0.0), 2)
 
 
+async def outstanding_terkirim(order: Dict[str, Any]) -> float:
+    """G6-C — sisa tagihan atas barang yang SUDAH dikirim: batas potongan nota retur. Selama pesanan baru terkirim
+    sebagian, uang pelanggan menutup barang yang sudah dikirim lebih dulu; tagihan barang yang belum dikirim belum ada,
+    jadi nilai barang yang dikembalikan tidak boleh dipakai menutupnya. Terkirim penuh (dan data lama tanpa surat jalan /
+    berjurnal per pesanan) = `outstanding`."""
+    from services import gl_service as gl
+    sisa, oid = outstanding(order), (order or {}).get("id") or ""
+    if sisa <= EPS or not oid or order.get("status") in gl.FULLY_SHIPPED_STATUSES | {"delivered", "completed"} \
+            or await gl._already_posted("sales_order", oid):
+        return sisa
+    kiriman = await gl._order_shipments(oid)
+    if not kiriman:
+        return sisa
+    terkirim = (await gl.order_revenue_recognized(oid, order))["ar"]
+    belum = [s for s in kiriman if not await gl._already_posted("shipment_revenue", s.get("id", ""))]
+    if belum:   # surat jalan yang jurnalnya belum terbit tetap sudah dikirim
+        terkirim += (await gl.order_effective_totals(order))["grand"] * sum(gl.shipment_value_share(order, s) for s in belum)
+    return round(max(0.0, min(sisa, terkirim - _uang_pelanggan(order))), 2)
+
+
 def _uang_pelanggan(order: Dict[str, Any]) -> float:
     """Uang/kredit pelanggan yang menempel di pesanan — Σ `payments[]` di luar baris nota amandemen (nota amandemen
     sudah mengurangi nilai efektif, jadi tidak dihitung dua kali)."""
@@ -261,7 +281,7 @@ async def shipped_share(order: Dict[str, Any]) -> float:
     for sh in await gl._order_shipments(oid):
         if await gl._already_posted("shipment_revenue", sh.get("id", "")):
             share += gl.shipment_value_share(order, sh)
-    return round(min(1.0, max(0.0, share)), 6)
+    return round(min(1.0, max(0.0, share)), 12)   # G6-C — dulu 6 angka: nilai 10 juta meleset beberapa rupiah
 
 
 async def recognition_split(order: Dict[str, Any], net: float, ppn: float, sign: int, *,
@@ -469,6 +489,10 @@ async def _tandai(note_id: str, step: str, value: str, extra: Optional[Dict[str,
                              {"$set": {f"effects.{step}": value, **(extra or {}), "updated_at": now_iso()}})
 
 
+async def _batas_potong(sumber: str, order: Dict[str, Any]) -> float:
+    return await outstanding_terkirim(order) if sumber in SUMBER_RETUR else outstanding(order)
+
+
 def _nilai_koreksi(note: Dict[str, Any]) -> float:
     """Nilai nota koreksi yang harus diterima pelanggan (sesudah menutup nota debit lama yang belum ditagih)."""
     return round(float(note.get("gross_amount") or 0) - float(note.get("debit_note_offset") or 0), 2)
@@ -531,7 +555,7 @@ async def _alokasi(note: Dict[str, Any], order: Dict[str, Any], actor: Any) -> T
         if baris:   # sudah dipotong pada percobaan sebelumnya: nominal yang benar-benar tercatat
             amount = round(float(baris.get("amount") or 0), 2)
         else:
-            sisa = outstanding(cur)   # sisa tagihan bisa berubah sejak rencana dibuat
+            sisa = await _batas_potong(src, cur)   # sisa tagihan bisa berubah sejak rencana dibuat
             if src in SUMBER_RETUR and amount > sisa + EPS:
                 raise SisaTagihanBerubah(note, cur, amount, sisa)
             amount = round(min(amount, sisa), 2)
@@ -546,8 +570,8 @@ async def _alokasi(note: Dict[str, Any], order: Dict[str, Any], actor: Any) -> T
                                extra={"gl_bucket": bucket} if bucket else None)
         except HTTPException as exc:
             kini = await _pesanan(order["id"])   # pembayaran lain masuk tepat di sela periksa dan tulis
-            if src in SUMBER_RETUR and amount > outstanding(kini) + EPS:
-                raise SisaTagihanBerubah(note, kini, amount, outstanding(kini)) from exc
+            if src in SUMBER_RETUR and amount > await _batas_potong(src, kini) + EPS:
+                raise SisaTagihanBerubah(note, kini, amount, await _batas_potong(src, kini)) from exc
             raise
         applied = round(applied + amount, 2)
     lebih = {} if src != "amendment" else {   # G6-B — sisa tagihan menyusut sesudah potongan pertama tercatat
@@ -724,6 +748,9 @@ async def _tuntaskan(note_id: str, actor: Any, raise_on_fail: bool) -> Dict[str,
             _log.error("jurnal nota %s gagal: %s", note.get("number"), jr.get("gl_error"))
             return normalize(await _nota(note_id))
         jid = jr.get("journal_entry_id") or ""
+        if note_source(note) in SUMBER_RETUR:   # G6-C — potongan retur mengubah piutang yang ditutup uang muka
+            from services import gl_service as gl
+            await gl.seimbangkan_uang_muka(note["order_id"])
         await _tandai(note_id, "journal", "done" if jr.get("gl_status") == "posted" else "skipped")
         if jid:
             await db.store_credit_ledger.update_many(

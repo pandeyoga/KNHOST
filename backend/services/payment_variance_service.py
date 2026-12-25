@@ -1449,7 +1449,7 @@ async def decide_bill(bill: Dict[str, Any], assessment: Dict[str, Any],
         ],
         "created_at": now_iso(), "updated_at": now_iso(),
     }
-    saved = await _insert_decision(doc)
+    saved = await _insert_decision({**doc, "ap_ledger": bill.get("ap_ledger") or ""})
     try:
         from services import doc_refs_service as _refs
         if bill.get("id"):
@@ -1458,28 +1458,42 @@ async def decide_bill(bill: Dict[str, Any], assessment: Dict[str, Any],
                                   note="selisih pembayaran tagihan supplier")
     except Exception as exc:  # noqa: BLE001
         logger.warning("[decide_bill] efek samping gagal diabaikan: %s", exc)  # KN-C10
+    return await jalankan_ap(saved)
+
+
+async def jalankan_ap(d: Dict[str, Any]) -> Dict[str, Any]:
+    """EFEK → JURNAL → SELESAI keputusan selisih hutang yang sudah tersimpan. Aman diulang: dipakai juga panel Posting Gagal
+    dan penyapu bila prosesnya mati sesudah keputusannya tersimpan (G7-T3)."""
+    decision_id, kind, gap = d["id"], d["kind"], round(float(d.get("amount") or 0), 2)
     # EFEK
     if kind in AP_WRITEOFF_KINDS:
-        await db.vendor_bills.update_one({"id": bill["id"]}, {"$set": {
-            "status": "paid", "ap_variance_closed": gap,
-            "ap_variance_decision_id": decision_id, "updated_at": now_iso()}})
-    elif kind in ("ap_advance", "ap_rounding_advance") and bill.get("supplier_id") \
-            and gl_service.ledger_uang_muka(bill.get("ap_ledger")) == gl_service.LEDGER_USAHA:
+        res = await db.vendor_bills.update_one(
+            {"id": d["bill_id"], "$or": [{"ap_variance_decision_id": decision_id},
+                                         {"status": "posted", "ap_variance_decision_id": {"$in": [None, ""]}}]},
+            {"$set": {"status": "paid", "ap_variance_closed": gap, "ap_variance_decision_id": decision_id,
+                      "updated_at": now_iso()}})
+        if not res.matched_count:
+            raise VarianceError(f"Tagihan {d.get('bill_number') or ''} sudah berubah, jadi keputusan selisih {d.get('number')} "
+                                "tidak diterapkan. Batalkan keputusan itu.")
+    elif kind in ("ap_advance", "ap_rounding_advance") and d.get("supplier_id") and not d.get("saldo_pemasok_ditulis") \
+            and gl_service.ledger_uang_muka(d.get("ap_ledger")) == gl_service.LEDGER_USAHA:
         # G5-B — `advance_balance` (keterangan lama, semua PT) hanya untuk uang muka pemasok produk; uang muka vendor
         # biaya dibaca dari buku pembantunya sendiri (per PT, `supplier_advance_service`).
-        await db.suppliers.update_one({"id": bill["supplier_id"]},
-                                      {"$inc": {"advance_balance": gap},
-                                       "$set": {"updated_at": now_iso()}})
+        # G7-T3 — tepat sekali: tanda keputusan ditulis bersama saldonya, penanda keputusannya sesudahnya.
+        await db.suppliers.update_one({"id": d["supplier_id"], "advance_langkah": {"$ne": decision_id}},
+                                      {"$inc": {"advance_balance": gap}, "$set": {"updated_at": now_iso()},
+                                       "$push": {"advance_langkah": {"$each": [decision_id], "$slice": -200}}})
+        await _tandai(decision_id, {"saldo_pemasok_ditulis": True})
     # JURNAL — Dr 2-1100 / Cr 4-9000 (potongan supplier); gagal → `gl_status="failed"`, keputusan tetap jadi.
     if kind in AP_WRITEOFF_KINDS:
         from services import posting_registry as _preg
-        jr = await _preg.durable_variance_decision(saved)
+        jr = await _preg.durable_variance_decision(d)
         je = jr.get("journal") or {}
         await _tandai(decision_id, {"je_id": je.get("id", "") or jr.get("journal_entry_id", ""),
                                     "je_number": je.get("number", "")})
     # SELESAI
     await _tandai(decision_id, {"status": "done", "done_at": now_iso()})
-    return await get(decision_id) or saved
+    return await get(decision_id) or d
 
 
 # ── Pembacaan untuk UI, antrean & invarian ────────────────────────────────

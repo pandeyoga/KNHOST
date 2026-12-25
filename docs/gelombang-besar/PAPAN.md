@@ -27,15 +27,15 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G3-C | 3 | Aplikasi HP QC, inspeksi, MD Quality | tergabung | [hasil](hasil/G3-C.md) |
 | G4-A | 4 | Rencana kirim, logistik, ongkir, surat jalan per armada, HP sopir | tergabung | [hasil](hasil/G4-A.md) |
 | G4-B | 4 | Info perjalanan retur | tergabung | [hasil](hasil/G4-B.md) |
-| G5-B | 5 | Etalase: sorotan, titik warna, info stok tiga angka | diperbaiki sesudah ditinjau | [hasil](hasil/G5-B.md) |
+| G5-B | 5 | Etalase: sorotan, titik warna, info stok tiga angka | tergabung | [hasil](hasil/G5-B.md) |
 | G5-C | 5 | Keep dan Pending, rincian pelanggan | tergabung | [hasil](hasil/G5-C.md) |
 | G5-D | 5 | Siap data besar | tergabung | [hasil](hasil/G5-D.md) |
 | G6-A | 6 | Pesanan khusus: form pendek, warna bebas, perkiraan selesai | tergabung | [hasil](hasil/G6-A.md) |
-| G6-B | 6 | Koreksi pesanan satu pintu | diperbaiki sesudah ditinjau | [hasil](hasil/G6-B.md) |
-| G6-C | 6 | Retur ringkas satu alur | diperbaiki sesudah ditinjau | [hasil](hasil/G6-C.md) |
+| G6-B | 6 | Koreksi pesanan satu pintu | tergabung | [hasil](hasil/G6-B.md) |
+| G6-C | 6 | Retur ringkas satu alur | tergabung | [hasil](hasil/G6-C.md) |
 | G6-D | 6 | Kunjungan dan prospek | tergabung | [hasil](hasil/G6-D.md) |
 | G7-T | 7 | Tahan mati di tengah transaksi | diperbaiki sesudah ditinjau | [hasil](hasil/G7-T.md) |
-| G7-T2 | 7 | Lanjutan tahan mati: stok, gudang, dan pesanan | antre |  |
+| G7-T2 | 7 | Lanjutan tahan mati: stok, gudang, dan pesanan | jalan |  |
 | G7-T3 | 7 | Lanjutan tahan mati: uang dan pembelian | jalan |  |
 | G7-L1 | 7 | Layar penjualan, retur, marketing | jalan | |
 | G7-L2 | 7 | Layar pembelian, R&D, desain, MD | tergabung | [hasil](hasil/G7-L2.md) |

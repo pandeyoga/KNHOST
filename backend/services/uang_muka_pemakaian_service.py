@@ -221,6 +221,7 @@ async def batalkan_potongan(bill: Dict[str, Any], pay: Dict[str, Any], alasan: s
     from core_utils import rupiah, timeline_entry
     from dependencies import audit
     from services import atomic_claim as saga
+    from services import bill_payment_void_service as bpv
     from services import gl_service as gl
     from services import supplier_advance_service as sas
     nama = actor.get("name", "")
@@ -232,7 +233,7 @@ async def batalkan_potongan(bill: Dict[str, Any], pay: Dict[str, Any], alasan: s
     je = await _periksa_balik(p)   # PERIKSA (periode & baris pembalik) sebelum klaim
     klaim = await saga.claim("vendor_bills", bill["id"], "uang_muka_potongan_batal",
                              precondition={"payments": {"$elemMatch": {"id": pay["id"], "voided": {"$ne": True}}}},
-                             actor=nama)
+                             actor=nama, niat=bpv.niat_batal(pay, alasan, actor))
     token = ((klaim or {}).get("saga_lock") or {}).get("token", "")
     if not je and await _jurnal_asal(p["id"]):
         # G5-B putaran 2 (NB-R2a) — "tanpa jurnal" diputuskan SESUDAH klaim: jurnal potongan terbit di sela PERIKSA dan
@@ -287,14 +288,17 @@ async def batalkan_potongan(bill: Dict[str, Any], pay: Dict[str, Any], alasan: s
     baru = await db.vendor_bills.find_one_and_update(
         {"id": bill["id"], "saga_lock.token": token,
          "payments": {"$elemMatch": {"id": pay["id"], "voided": {"$ne": True}}}},
-        {**saga.finish_set({"payments.$.voided": True, "payments.$.voided_at": now, "payments.$.voided_by": nama,
-                            "payments.$.void_reason": alasan, "status": "posted", "updated_at": now}),
+        {"$set": {"payments.$.voided": True, "payments.$.voided_at": now, "payments.$.voided_by": nama,
+                  "payments.$.void_reason": alasan, "status": "posted", "updated_at": now},
          "$inc": {"amount_paid": -amount},
          "$push": {"timeline": timeline_entry("payment_voided", "Potongan uang muka dibatalkan", nama,
                                               f"{rupiah(amount)} · uang muka kembali tersedia · {alasan}")}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     if not baru:   # kunci diambil alih (Kunci Saga) — pemakaian sudah batal; ulangi batal untuk menuntaskan tagihan
         raise HTTPException(status_code=409, detail="Tagihan baru saja berubah. Muat ulang lalu batalkan lagi.")
+    await bpv.turunan(baru, pay, alasan, nama)
+    await saga.release("vendor_bills", bill["id"], token)
+    baru.pop(saga.LOCK, None)
     await audit(nama, "vendor_bill_payment_voided", "vendor_bill", bill["id"],
                 {"payment_id": pay["id"], "amount": amount, "pemakaian": p["id"], "metode": METODE_POTONGAN,
                  "reversal_je": (await ambil(p["id"]) or {}).get("balik_journal_entry_id", "")}, reason=alasan)

@@ -103,19 +103,36 @@ async def _nama_pt(entity_id: str) -> str:
     return e.get("short_name") or e.get("name") or e.get("legal_name") or entity_id
 
 
-async def _catat(*, entity_id: str, account_id: str, account_name: str, action: str,
-                 changes: List[Dict[str, Any]], payload: Dict[str, Any], reason: str, status: str,
-                 actor: Dict[str, Any]) -> Dict[str, Any]:
-    doc = {"id": new_id("bac"), "entity_id": entity_id, "entity_name": await _nama_pt(entity_id),
-           "account_id": account_id, "account_name": account_name, "action": action, "changes": changes,
-           "payload": payload, "reason": (reason or "").strip(), "status": status,
-           "requested_by": actor.get("name", ""), "requested_by_id": actor.get("id", ""),
-           "decided_by": actor.get("name", "") if status == "diterapkan" else "",
-           "decided_by_id": actor.get("id", "") if status == "diterapkan" else "",
-           "decision_note": "", "created_at": now_iso(),
-           "decided_at": now_iso() if status == "diterapkan" else ""}
-    await db[COLL].insert_one(dict(doc))
+async def _susun_catatan(*, entity_id: str, account_id: str, account_name: str, action: str,
+                         changes: List[Dict[str, Any]], payload: Dict[str, Any], reason: str, status: str,
+                         actor: Dict[str, Any]) -> Dict[str, Any]:
+    putus = status == "diterapkan"
+    return {"id": new_id("bac"), "entity_id": entity_id, "entity_name": await _nama_pt(entity_id),
+            "account_id": account_id, "account_name": account_name, "action": action, "changes": changes,
+            "payload": payload, "reason": (reason or "").strip(), "status": status,
+            "requested_by": actor.get("name", ""), "requested_by_id": actor.get("id", ""),
+            "decided_by": actor.get("name", "") if putus else "", "decided_by_id": actor.get("id", "") if putus else "",
+            "decision_note": "", "created_at": now_iso(), "decided_at": now_iso() if putus else ""}
+
+
+async def simpan_catatan(doc: Dict[str, Any]) -> Dict[str, Any]:
+    """Satu baris riwayat per id, berapa kali pun disimpan."""
+    await db[COLL].update_one({"id": doc["id"]}, {"$setOnInsert": dict(doc)}, upsert=True)
     return safe_doc(doc)
+
+
+async def _catat(**isi: Any) -> Dict[str, Any]:
+    return await simpan_catatan(await _susun_catatan(**isi))
+
+
+async def catat_dari_jurnal(acc: Dict[str, Any], lama: float, baru: float, alasan: str, actor: Dict[str, Any], *,
+                            id_tetap: str) -> None:
+    """G7-T3 — saldo awal berubah karena jurnalnya dibalik di Buku Besar: tetap terbaca di riwayat rekening ini, sekali
+    (`id_tetap` turunan jurnal pembaliknya)."""
+    doc = await _susun_catatan(entity_id=acc.get("entity_id") or "", account_id=acc["id"], account_name=acc.get("name", ""),
+                               action="ubah", changes=[{"field": "opening_balance", "from": lama, "to": baru}],
+                               payload={"opening_balance": baru}, reason=alasan, status="diterapkan", actor=actor)
+    await simpan_catatan({**doc, "id": id_tetap})
 
 
 async def _dua_orang(entity_id: str) -> bool:
@@ -240,6 +257,13 @@ async def ubah(prev: Dict[str, Any], data: Dict[str, Any], actor: Dict[str, Any]
         await _periksa_bawaan_tunai(eid, prev["id"], baru.get("cash_type") or lama["cash_type"],
                                     baru["default_receiving_methods"])
     changes = [{"field": f, "from": lama.get(f), "to": v} for f, v in baru.items() if v != lama.get(f)]
+    if baru.get("opening_balance") == lama["opening_balance"]:
+        # G7-T3 — nilainya sama dengan isi rekening, tetapi jurnalnya kurang (dibalik sebelum rekeningnya ikut dikembalikan):
+        # menyimpannya menjurnal kekurangan itu, jadi saldo rekening dan buku besar sama lagi.
+        kurang = await bs.saldo_awal_belum_terjurnal(acc)
+        if abs(kurang) > 0.005:
+            changes.append({"field": "opening_balance", "from": lama["opening_balance"], "to": baru["opening_balance"]})
+            reason = " · ".join(filter(None, [(reason or "").strip(), "Jurnal saldo awal yang kurang disusulkan"]))
     if not changes:
         txns = await bs._txns_for(prev["id"])   # noqa: SLF001
         return 200, {**bs._enrich(acc, txns), **{f: lama[f] for f in bs.BIDANG_PM}}   # noqa: SLF001
@@ -248,20 +272,22 @@ async def ubah(prev: Dict[str, Any], data: Dict[str, Any], actor: Dict[str, Any]
                           changes=changes, payload={c["field"]: c["to"] for c in changes}, reason=reason,
                           status="menunggu", actor=actor)
         return 202, {"change": ch}
-    hasil = await _terapkan_ubah(prev["id"], eid, changes, syarat_dari=None, actor=actor)
-    await _catat(entity_id=eid, account_id=prev["id"], account_name=hasil.get("name", lama["name"]), action="ubah",
-                 changes=changes, payload={c["field"]: c["to"] for c in changes}, reason=reason,
-                 status="diterapkan", actor=actor)
+    catatan = await _susun_catatan(entity_id=eid, account_id=prev["id"], account_name=baru.get("name", lama["name"]),
+                                   action="ubah", changes=changes, payload={c["field"]: c["to"] for c in changes},
+                                   reason=reason, status="diterapkan", actor=actor)
+    hasil = await _terapkan_ubah(prev["id"], eid, changes, syarat_dari=None, actor=actor, catatan=catatan)
+    await simpan_catatan(catatan)
     return 200, hasil
 
 
 async def _terapkan_ubah(account_id: str, entity_id: str, changes: List[Dict[str, Any]],
                          syarat_dari: Optional[Dict[str, Any]],
-                         actor: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                         actor: Optional[Dict[str, Any]] = None,
+                         catatan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     await bs.isi_awal_bidang_rekening(tulis=True, entity_id=entity_id)
     try:
         acc = await bs.update_account(account_id, {c["field"]: c["to"] for c in changes}, syarat=syarat_dari,
-                                      actor=actor)
+                                      actor=actor, catatan=catatan)
     except bs.RekeningBerubah:
         raise _galat(409, PESAN_DIPUTUS)
     except ValueError as exc:

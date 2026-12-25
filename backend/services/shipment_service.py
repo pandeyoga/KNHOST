@@ -16,7 +16,7 @@ from services import pintu_status
 from services.doc_events import catat_di_pesanan, catat_dibuat
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
 from core_utils import new_id, now_iso, safe_doc, next_doc_number
-from services.kunci_pesanan import kunci_pesanan   # G6-B — satu kunci untuk semua yang mengubah satu pesanan
+from services.pesanan_tuntas import kunci_pesanan   # G6-B — satu kunci untuk semua yang mengubah satu pesanan
 from services.roll_service import ship_order_rolls
 from services.fulfillment_status import recompute_so_status
 logger = logging.getLogger(__name__)
@@ -67,8 +67,6 @@ async def _kirim(task: Dict[str, Any], ship_qty: Optional[float], actor_name: st
         raise HTTPException(status_code=400, detail="Task ini bukan outbound task")
     if task.get("status") in NON_DISPATCHABLE:
         raise HTTPException(status_code=400, detail=f"Task tidak bisa dispatch (status: {task.get('status')})")
-    from services import amendment_service   # G6-B — perubahan yang terhenti di tengah: nilainya belum tentu final
-    await amendment_service.tolak_bila_belum_tuntas(task.get("order_id") or "")
     # PK-37 (K-03) — PERIKSA periode buku hari ini (jurnal pendapatan & HPP PT pesanan) sebelum roll dipindah.
     from services.book_date import periksa_periode_dokumen_409
     _so = await db.sales_orders.find_one({"id": task.get("order_id")}, {"_id": 0, "entity_id": 1}) or {}

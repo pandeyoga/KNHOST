@@ -1,23 +1,18 @@
 /** UAT 23 Okt — riwayat PENYELESAIAN PER ROLL: tiap penyelesaian (P1, P2, …) dengan Nota Kredit, outcome & qty per roll,
- *  pembagian dana. Penyelesaian yang terhenti → [Lengkapi]; roll Diskon/Tolak klaim yang sempat diterima gudang →
- *  [Buat SJ kirim balik]. G6-C — "Lengkapi" menilai ulang sisa tagihan; bila kini ada uang yang harus dikembalikan tunai,
- *  server meminta rekeningnya (`PILIH_REKENING_REFUND`) → isian rekening tampil, lalu Lengkapi dikirim lagi. */
+ *  pembagian dana. Roll Diskon/Tolak klaim yang sempat diterima gudang → [Buat SJ kirim balik]. Penyelesaian yang terhenti
+ *  dilengkapi dari layar utama retur (`ReturnSettlementResume`), bukan dari tab ini. */
 import { useState } from "react";
 import axios, { API } from "../../services/apiClient";
-import { Layers, Truck, RefreshCw } from "lucide-react";
+import { Layers, Truck } from "lucide-react";
 import { Panel } from "../../components/DetailParts";
 import { formatCurrency, formatQty } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
 import { fmtDateTime } from "./ReturnShared";
 import { isQc2 } from "./returns/qc2Labels";
-import CashAccountField, { cashAccountBlocked } from "../../components/CashAccountField";
 
-export default function ReturnRollSettlementsPanel({ ret, canApprove, canShip, onChanged }) {
+export default function ReturnRollSettlementsPanel({ ret, canShip, onChanged }) {
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState("");
-  const [tunai, setTunai] = useState(null);         // {id, cashType}: penyelesaian yang menunggu rekening kas/bank
-  const [rekening, setRekening] = useState("");
-  const [rekeningState, setRekeningState] = useState("");
   const events = ret.settlements || [];
   if (!events.length) return null;
   const rollNo = Object.fromEntries(events.flatMap((e) => (e.plan?.rolls || []).map((r) => [r.roll_id, r])));
@@ -28,17 +23,6 @@ export default function ReturnRollSettlementsPanel({ ret, canApprove, canShip, o
     setBusy(key); setMsg("");
     try { await fn(); if (onChanged) await onChanged(); } catch (e) { setMsg(apiErrorText(e, "Gagal.")); } finally { setBusy(""); }
   };
-  const lengkapi = (id) => run(id, async () => {
-    const isi = tunai?.id === id ? { refund_account_id: rekening } : {};
-    try {
-      await axios.post(`${API}/sales-returns/${ret.id}/roll-settlement/${id}/complete`, isi);
-      setTunai(null);
-    } catch (e) {
-      const d = e?.response?.data?.detail;
-      if (d?.code === "PILIH_REKENING_REFUND") { setRekening(""); setTunai({ id, cashType: d.cash_type || "" }); }
-      throw e;
-    }
-  });
   return (
     <Panel icon={Layers} title={`Penyelesaian per roll · ${events.length}`} testId="return-roll-settlements">
       <div className="space-y-2.5 text-[12px]">
@@ -62,16 +46,6 @@ export default function ReturnRollSettlementsPanel({ ret, canApprove, canShip, o
               <p className="mt-1 text-[11px] text-[#3F4652]">
                 Nota Kredit {formatCurrency(e.plan.gross_amount)} → {e.plan.split.map((x) => `${x.label} ${formatCurrency(x.amount)}`).join(" · ")}
               </p>
-            )}
-            {tunai?.id === e.id && (
-              <CashAccountField entityId={ret.entity_id} cashType={tunai.cashType} value={rekening} onChange={setRekening} onState={setRekeningState}
-                label="Rekening pengembalian dana" testId="roll-settlement-refund-bank-account" className="mt-2 w-full max-w-md" />
-            )}
-            {e.status !== "done" && canApprove && (
-              <button type="button" className="secondary-button mt-1.5 text-xs" data-testid={`roll-settlement-complete-${e.seq}`}
-                disabled={!!busy || (tunai?.id === e.id && cashAccountBlocked(rekeningState, rekening))} onClick={() => lengkapi(e.id)}>
-                <RefreshCw size={12} /> Lengkapi penyelesaian P{e.seq}
-              </button>
             )}
           </div>
         ))}

@@ -1,10 +1,13 @@
 """Titik mati uang retur jual (G6-C).
-    retur.py uang|uang_lama|balik|balik_lama|lama|gudang [k,k,…]     dilanjutkan penyapu, lalu dikirim ulang
+    retur.py uang|uang_lama|balik|balik_lama|lama|gudang|tiba|tolak|kembali|ganti [k,k,…]     dilanjutkan penyapu, lalu dikirim ulang
     retur.py lengkapi|basi [k,k,…]                                   langsung ditekan "Lengkapi" sesudah server menyala lagi
 
 uang      = retur dua tahap, dua roll dari pesanan yang dibayar sebagian: potong tagihan + tunai + saldo
 uang_lama = penyelesaian per roll retur alur lama (barangnya sudah di gudang)       lama = "Selesaikan" retur gaya lama
 gudang    = pindai diterima sesudah uangnya diproses                                balik = pembalikan uangnya
+tiba      = pindai tiba di gudang lain                                              kembali = pindai dikembalikan ke pelanggan
+tolak     = "Tolak" sesudah barangnya diterima gudang
+ganti     = "Buat pesanan pengganti" untuk roll yang diputus Tukar
 basi      = server mati di k, lalu retur LAIN dari pesanan yang sama memakai sisa tagihannya, baru "Lengkapi" ditekan
 """
 import base64
@@ -21,9 +24,9 @@ FOTO = [{"name": "f.png", "type": "image/png", "data": base64.b64encode(PNG).dec
 
 def pesanan(n=2, bagian=0.6):
     so, _ = kirim(n)
-    wajib(post("/ar-receipts", {"customer_id": CUST, "entity_id": PT, "amount": round(so["grand_total"] * bagian), "method": "transfer",
-                                "account_id": BANK[PT], "reference_no": f"R{so['id']}",
-                                "allocations": [{"order_id": so["id"], "amount": round(so["grand_total"] * bagian)}]}), "bayar")
+    n = round(so["grand_total"] * bagian, 2)
+    wajib(post("/ar-receipts", {"customer_id": CUST, "entity_id": PT, "amount": n, "method": "transfer", "account_id": BANK[PT],
+                                "reference_no": f"R{so['id']}", "allocations": [{"order_id": so["id"], "amount": n}]}), "bayar")
     return so["id"]
 
 
@@ -177,6 +180,75 @@ def gudang():
     return c
 
 
+RCM, GDJ = "wh_9ddf05153a65", "wh_4a0b87e97240"
+
+
+def pindai(c, stage, **kw):
+    return ("POST", f"/sales-returns/{c['id']}/journey/scan", {"stage": stage, "codes": c["roll"], "warehouse_id": RCM, **kw}, {})
+
+
+def di_jalan():
+    c = gudang()
+    beres(c, pindai(c, "received"))
+    return beres(c, pindai(c, "dispatched", to_warehouse_id=GDJ, carrier="Uji"))
+
+
+def di_gudang():
+    c = ajukan(pesanan())
+    wajib(post(f"/sales-returns/{c['id']}/qc2/pickup", {"codes": c["roll"], "holder_type": "armada", "holder_name": "Uji"}), "ambil")
+    return beres(c, pindai(c, "received"))
+
+
+def tolak(c):
+    return ("POST", f"/sales-returns/{c['id']}/reject", {"notes": "ditolak untuk uji"}, {})
+
+
+def ditolak():
+    """Data lama: servernya dulu mati sesudah retur ditolak, sebelum karantinanya dibalik, dan tidak ada niat yang mencatatnya;
+    rollnya baru lepas saat dipindai dikembalikan."""
+    c = di_gudang()
+    for k in range(2, 16):
+        m, p, body, kw = tolak(c)
+        bunuh(k, m, p, body, **kw)
+        lepas_giliran()
+        if mdb.sales_returns.find_one({"id": c["id"]})["status"] == "rejected":
+            break
+    if mdb.inventory_rolls.count_documents({"return_intake.return_id": c["id"], "status": "quarantine"}) != 2:
+        sys.exit("persiapan: karantinanya sudah terlanjur dibalik")
+    mdb.niat_transaksi.delete_many({"doc_id": c["id"], "gl_status": {"$in": ["pending", "failed"]}})
+    return c
+
+
+def tukar():
+    while True:   # pengganti dihitung dalam yard: barang kiloan tanpa konversi yard memang belum bisa dibuatkan
+        so = pesanan(bagian=1)
+        if mdb.products.find_one({"id": mdb.sales_orders.find_one({"id": so})["items"][0]["product_id"]})["base_unit"] == "yard":
+            break
+    c = ajukan(so, (0,))
+    return beres(c, uang(c, ("exchange",)))
+
+
+def ganti(c):
+    o = wajib(get(f"/sales-returns/{c['id']}/replacement"), "kewajiban")["obligation"]
+    return ("POST", f"/sales-returns/{c['id']}/replacement-order",
+            {"items": [{"product_id": x["product_id"], "qty_yard": x["qty_yard"]} for x in o]}, {})
+
+
+def lihat_ganti(c):
+    d = mdb.sales_returns.find_one({"id": c["id"]})
+    so = list(mdb.sales_orders.find({"replacement_for_return.return_id": c["id"]}))
+    milik = [o["id"] for o in so]
+    return {**lihat(c), "pengganti": [(o["status"], o["payment_status"], len(o.get("payments") or []), abs(o["grand_total"] - d["credit_note_amount"]) < 1) for o in so],
+            "tercatat": (d.get("exchange_pending"), len(d.get("replacement_orders") or []), d.get("replacement_order_id") in milik),
+            # stok yang dipegang (roll utuh + potongan yang belum dipotong) = jumlah pesanannya, satu kali
+            "dipesan": abs(sum(r["length_remaining"] for r in mdb.inventory_rolls.find({"reserved_ref.id": {"$in": milik}}))
+                           + sum(x["qty"] for r in mdb.inventory_rolls.find({"length_reservations.ref.id": {"$in": milik}})
+                                 for x in r["length_reservations"] if x["ref"]["id"] in milik)
+                           - sum(i["quantity"] for o in so for i in o["items"])) < 0.05,
+            "tebus": sorted(x["status"] for x in mdb.store_credit_redemptions.find({"ref_id": c["id"]})),
+            "niat": mdb.niat_transaksi.count_documents({"isi.pengganti_retur": c["id"], "gl_status": {"$in": ["pending", "failed"]}})}
+
+
 BALIK = lambda c: ("POST", f"/sales-returns/{c['id']}/reverse", {"notes": "uji titik mati"}, {"u": "admin"})  # noqa: E731
 LAMA = lambda c: ("POST", f"/sales-returns/{c['id']}/settle", {"outcome": "refund", "refund_account_id": BANK[PT], "decision_note": "uji"}, {})  # noqa: E731
 ALUR = {
@@ -185,9 +257,12 @@ ALUR = {
     "balik": (lambda: beres(*(lambda c: (c, uang(c)))(ajukan(pesanan()))), BALIK),
     "lama": (lambda: jadi_lama(ajukan(pesanan())), LAMA),
     "balik_lama": (lambda: beres(*(lambda c: (c, LAMA(c)))(jadi_lama(ajukan(pesanan())))), BALIK),
-    "gudang": (gudang, lambda c: ("POST", f"/sales-returns/{c['id']}/journey/scan",
-                                  {"stage": "received", "codes": c["roll"], "warehouse_id": "wh_9ddf05153a65"}, {})),
+    "gudang": (gudang, lambda c: pindai(c, "received")),
+    "tiba": (di_jalan, lambda c: pindai(c, "arrived", warehouse_id=GDJ)),
+    "tolak": (di_gudang, tolak),
+    "kembali": (ditolak, lambda c: pindai(c, "returned", note="uji titik mati")),
+    "ganti": (tukar, ganti),
 }
 if MODE in ("lengkapi", "basi"):
     sys.exit(bool(langsung(MODE == "basi")))
-sys.exit(bool(tiap_titik("retur " + MODE, *ALUR[MODE], lihat, ks)))
+sys.exit(bool(tiap_titik("retur " + MODE, *ALUR[MODE], lihat_ganti if MODE == "ganti" else lihat, ks)))

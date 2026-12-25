@@ -608,7 +608,8 @@ async def catat(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     # PERIKSA gagal → klaim dilepas (finally), tanpa tulisan lain.
     lk = await _saga.claim(COLL, doc_id, "petty_expense_catat", precondition={"status": DRAF},
                            actor=(actor or {}).get("name") or "",
-                           detail=f"Pengeluaran {_nomor(doc)} sedang diproses atau sudah berubah. Muat ulang.")
+                           detail=f"Pengeluaran {_nomor(doc)} sedang diproses atau sudah berubah. Muat ulang.",
+                           niat={"pelaku": _pelaku(actor)})
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
     kunci_rek, rek_id = "", ""
     try:
@@ -748,7 +749,8 @@ async def setujui(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     # G5-C R1 (T2 C1) — klaim dulu, PERIKSA ulang atas dokumen yang diklaim (gagal → klaim dilepas, tetap menunggu).
     lk = await _saga.claim(COLL, doc_id, "petty_expense_setujui", precondition={"status": MENUNGGU},
                            actor=(actor or {}).get("name") or "",
-                           detail=f"Pengeluaran {_nomor(doc)} sedang diproses atau sudah berubah. Muat ulang.")
+                           detail=f"Pengeluaran {_nomor(doc)} sedang diproses atau sudah berubah. Muat ulang.",
+                           niat={"pelaku": _pelaku(actor)})
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
     nama, nama_id = (actor or {}).get("name") or "", (actor or {}).get("id") or ""
     kunci_rek, rek_id = "", ""
@@ -787,6 +789,20 @@ async def setujui(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     finally:
         await _lepas_semua(doc_id, token, rek_id, kunci_rek)
     return await rincian(doc_id)
+
+
+def _pelaku(actor: Dict[str, Any]) -> Dict[str, Any]:
+    from services import niat
+    return niat.pelaku(actor)
+
+
+async def lanjutkan(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:
+    """G7-T3 — pelanjut Catat dan Setujui: kas yang sudah terbit dituntaskan, yang belum terbit diperiksa lagi dari awal."""
+    from services import atomic_claim as _saga
+    from services import niat
+    aksi = doc[_saga.LOCK]["action"]
+    pintu = catat if aksi == "petty_expense_catat" else setujui
+    return await niat.teruskan(COLL, doc, aksi, lambda d, n: pintu(d["id"], n["pelaku"]))
 
 
 async def tolak(doc_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:

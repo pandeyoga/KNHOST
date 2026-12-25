@@ -14,18 +14,19 @@ import { useEntityScope } from "../../context/EntityScopeContext";
  *
  * Satu pop-up untuk semua jalur terbit: draf di layar Faktur Pajak, baris antrean Meja Keuangan, dan
  * rincian pesanan. Pemanggil mengirim `submit(body)` yang memanggil endpoint layar asalnya; galat dari
- * `submit` tampil DI DALAM pop-up (`<testId>-error`) dan pop-up tetap terbuka. Angka hanya dari `target`
- * (tanpa hitungan di sisi layar); baris NPWP hanya tampil bila `target.npwp` terisi.
+ * `submit` tampil DI DALAM pop-up (`<testId>-error`) dan pop-up tetap terbuka. Tidak ada hitungan di sisi layar: angka draf dari
+ * `target`, angka per pesanan dari `GET /sales-orders/{id}/tax-invoice` (sesudah koreksi harga dan ongkir, sama dengan yang akan
+ * terbit; G6-B). Baris NPWP hanya tampil bila `target.npwp` terisi.
  *
  * target: { kind: "draft" | "order", id, number, orderNumber, customerName, npwp, entityId, dpp, ppnAmount,
  *           total, kodeTransaksi, fakturDate, nsfp, isRetur }
  */
 export default function TaxIssueDialog({ target, submit, onClose, onDone, testId = "fkt-modal" }) {
   const {
-    kind = "draft", number = "", orderNumber = "", customerName = "", npwp = "", entityId = "",
-    dpp = null, ppnAmount = 0, total = null, kodeTransaksi = "", fakturDate = "", nsfp = "", isRetur = false,
+    kind = "draft", id = "", number = "", orderNumber = "", customerName = "", npwp = "", entityId = "", kodeTransaksi = "", fakturDate = "", nsfp = "", isRetur = false,
   } = target || {};
   const isOrder = kind === "order";
+  const [hitung, setHitung] = useState(null);   // angka pesanan saat ini dari server
   const { entities } = useEntityScope();
   const [dateVal, setDateVal] = useState(isOrder ? todayWib() : String(fakturDate || "").slice(0, 10));
   const [kodeVal, setKodeVal] = useState(kodeTransaksi || "");
@@ -45,6 +46,18 @@ export default function TaxIssueDialog({ target, submit, onClose, onDone, testId
       .catch(() => { /* pilihan tetap bawaan; server menolak kode di luar daftar PT */ });
     return () => { aktif = false; };
   }, [entityId]);
+
+  useEffect(() => {
+    if (!isOrder || !id) return undefined;
+    let aktif = true;
+    axios.get(`${API}/sales-orders/${id}/tax-invoice`)
+      .then((r) => { if (aktif && r?.data?.ppn_amount != null) setHitung(r.data); })
+      .catch((e) => { if (aktif) setErr(apiErrorText(e, "Nilai faktur tidak bisa dihitung.")); });
+    return () => { aktif = false; };
+  }, [isOrder, id]);
+  const { dpp = null, ppnAmount = 0, total = null } = hitung
+    ? { dpp: hitung.dpp, ppnAmount: hitung.ppn_amount, total: hitung.grand_total } : target || {};
+  const nota = hitung?.nota_koreksi || [];
 
   const kodeOpsi = (() => {
     const dasar = kodeTransaksi && !kodeList.includes(kodeTransaksi) ? [kodeTransaksi, ...kodeList] : kodeList;
@@ -99,6 +112,7 @@ export default function TaxIssueDialog({ target, submit, onClose, onDone, testId
             </div>
           ))}
         </dl>
+        {nota.length > 0 && <p className="text-fs-12 text-kn-text-2" data-testid="fkt-issue-koreksi">Sudah termasuk koreksi harga {nota.join(", ")}.</p>}
         <label className="field-label">Tanggal faktur</label>
         <KNDatePicker data-testid="fkt-issue-date" value={dateVal} onChange={(v) => setDateVal(v || "")}
           placeholder="Tanggal faktur" />

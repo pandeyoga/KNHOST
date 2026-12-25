@@ -158,16 +158,21 @@ def envelope(items: List[Any], total: int, page: int, page_size: int) -> Dict[st
 
 
 async def paged_with_counts(request: Request, collection, query: Dict[str, Any], search_fields: Iterable[str],
-                            status: str = "", sort_field: str = "created_at", sort_dir: int = -1) -> Dict[str, Any]:
+                            status: str = "", sort_field: str = "created_at", sort_dir: int = -1,
+                            tanda: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Any]:
     """G7-L5 — satu halaman daftar + `counts` = jumlah per status pada saringan & pencarian yang sama (tanpa saringan
-    status), supaya angka di pilihan status layar selalu sama dengan isi daftarnya."""
+    status), supaya angka di pilihan status layar selalu sama dengan isi daftarnya.
+
+    `tanda` = pilihan status yang bukan isi field `status`, {nama: saringannya}; ikut `counts` bila ada isinya."""
     page, page_size, q, _ = get_page_params(request)
     scope = merge_query(query, build_search(q, search_fields))
     counts = {r["_id"]: r["n"] async for r in collection.aggregate(
         [{"$match": scope}, {"$group": {"_id": "$status", "n": {"$sum": 1}}}])}
-    items, total = await fetch_page(collection, merge_query(scope, {"status": status} if status else {}),
-                                    page, page_size, sort_field, sort_dir)
-    return {**envelope(items, total, page, page_size), "counts": {k: v for k, v in counts.items() if k}}
+    for nama, saringan in (tanda or {}).items():
+        counts[nama] = await collection.count_documents(merge_query(scope, saringan))
+    pilih = (tanda or {}).get(status) or ({"status": status} if status else {})
+    items, total = await fetch_page(collection, merge_query(scope, pilih), page, page_size, sort_field, sort_dir)
+    return {**envelope(items, total, page, page_size), "counts": {k: v for k, v in counts.items() if k and v}}
 
 
 def paginate_list(

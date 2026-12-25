@@ -229,6 +229,8 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
 - **INV-PUTUS-01 — keputusan dokumen hanya berhasil sekali.** Menyetujui, menolak, membatalkan, atau menutup dokumen
   selalu menulis status bersyarat lewat `services/pintu_status.py`; permintaan kedua ditolak dengan kalimat yang jelas.
   Berlaku juga untuk daftar persetujuan dan baris berstatus di dalam dokumen: daftarnya hanya ditulis oleh pemegang kunci dokumennya.
+  Ditegakkan juga saat berjalan (G2-C putaran 3): `pintu_status` menolak tulisan status tanpa status asal di uji
+  (`KN_PINTU_KETAT=1`) dan mencatat peringatan di log produksi; yang tidak bisa bersyarat menulis `tanpa_syarat="alasan"`.
   Penjaga: `scripts/guardrails/verify_keputusan_sekali.py` (garis dasar 0; pengecualian ditulis `# putus-ok:` beserta alasannya).
 - **INV-TURUN-01 — pesanan batal atau kedaluwarsa tidak meninggalkan SPK QC atau sesi cek muat terbuka.**
   Pemeriksa: `scripts/verify_data_integrity.py` (`scripts/integrity_gudang.py`).
@@ -269,3 +271,15 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
 - **INV-MKO-BATAS-01 — order makloon di atas batas permintaan pembelian menunggu persetujuan dari pintu mana pun** (G1-H putaran 7).
   Pintu `services/makloon_persetujuan.py`; harga perkiraan barang satu sumber `services/hpp_perkiraan.py` dan tidak dijurnal. Uji:
   `tests_mem/test_GB_G1H_order_menunggu.py`, `test_GB_G1H_hpp_perkiraan.py`.
+- **INV-KUNCI-LANJUT-01 — setiap kunci aksi punya pelanjut atau dilepas sendiri** (G7-T3). Aksi baru yang berkunci didaftarkan di
+  `PELANJUT_KUNCI` (dilanjutkan) atau `LEPAS_OTOMATIS` (belum mengubah apa pun) di `services/niat.py`. Uji: `scripts/uji_mati/uang_keluar.py`,
+  `tests_mem/test_GB_G7-T3_*`.
+- **INV-HARGA-RETUR-01 — retur, perkiraannya, dan pesanan penggantinya membaca satu harga yang berlaku** (G6-C putaran 4): pintu
+  `services/harga_berlaku.py`; uang muka dan piutang pesanan diseimbangkan satu pintu `gl_service.seimbangkan_uang_muka`. Barang yang sama
+  tidak pernah ditagih dua kali. Uji: `tests_mem/test_GB_G6-C_*`.
+- **INV-TAX-OUT-02 — PPN faktur terbit tiap pesanan, dikurangi dokumen returnya, sama dengan PPN nilai sesudah koreksi** (G6-B putaran 5),
+  atau selisihnya persis tertulis di tanda `perlu_diganti`. Pemeriksa: `scripts/verify_data_integrity.py`; pintu
+  `services/faktur_koreksi.py`. Uji: `tests_mem/test_GB_G6-B_ppn_faktur.py`.
+- **INV-PESANAN-TUNTAS-01 — pintu yang membaca harga atau jumlah pesanan menuntaskan dulu koreksi yang menggantung** (G6-B putaran 5) lewat
+  `services/pesanan_tuntas.py` (`kunci_pesanan`). Uji `tests_mem/test_GB_G6-B_menggantung.py` memindai kode dan merah bila ada pintu yang
+  melewatinya.

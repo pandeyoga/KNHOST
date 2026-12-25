@@ -23,7 +23,7 @@ from db import db
 from services import niat
 from services import rencana_kirim as rk
 from services.doc_events import catat_di_pesanan
-from services.kunci_pesanan import kunci_pesanan
+from services.pesanan_tuntas import kunci_pesanan
 
 K_TAGIH = "sales.ongkir_tagih_aktif"
 K_PPN = "sales.ongkir_ppn_aktif"
@@ -281,13 +281,7 @@ async def _jalankan_batal(n: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str,
     await pintu_status.tulis("credit_notes", {"id": tanda["id"], "status": {"$ne": "void"}}, {"$set": {
         "status": "void", "void_reason": batal["alasan"], "voided_by": batal["oleh"], "voided_at": kini, "updated_at": kini}}, aktor=actor, catatan=batal["alasan"])
     await db.sales_orders.update_one({"id": oid}, {"$pull": {"extra_billing_lines": {"debit_note_id": tanda["id"]}}, "$set": {"updated_at": kini}})
-    order = await db.sales_orders.find_one({"id": oid}, {"_id": 0}) or {}
-    piutang = max(0.0, (await gl.order_revenue_recognized(oid, order))["ar"] - gl.order_direct_ar_paid(order))
-    lebih = round(await gl.order_advance_reclassed(oid) - min(gl.order_advance_total(order), piutang), 2)
-    if lebih > EPS:
-        await gl.post_durable(
-            "credit_notes", tanda["id"], lambda: gl.post_advance_reclass_reversal(order, tanda["id"], lebih, label=tanda["number"]),
-            source_type="advance_reclass_reversal", source_id=f"{oid}:{tanda['id']}", field="reclass_void_gl_status", raise_on_fail=True)
+    await gl.seimbangkan_uang_muka(oid)
     await aas._segarkan(oid)   # noqa: SLF001 — status bayar mengikuti nilai tagihan baru, cara yang sama dengan `credit_note_service`
     await bss.sync_order(oid, alasan=f"Tagihan ongkir {tanda['number']} dibatalkan", actor=actor)
     await catat_di_pesanan(oid, "ongkir_tagih_batal", tanda["id"], f"{tanda['number']}: {batal['alasan']}.", aktor=batal["oleh"])

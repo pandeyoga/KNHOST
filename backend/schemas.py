@@ -463,6 +463,7 @@ class SoReleaseRollsIn(BaseModel):
     Status SO tetap; jejak siapa/kapan/alasan disimpan di `reservation_releases`."""
     roll_ids: List[str]
     reason: str = Field(..., min_length=5)
+    untuk_pesanan: str = ""   # G5-B — penerimanya (id pesanan Pending); kosong = pesanan yang menunggu paling lama
 
 
 class SoOverrideLineIn(BaseModel):

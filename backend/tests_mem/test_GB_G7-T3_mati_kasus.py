@@ -1,0 +1,15 @@
+"""G7-T3 — penyelesaian kasus keuangan (uang muka pemasok dan pelanggan, saldo kredit toko, titipan bank, kwitansi): proses mati di tiap tulisan, dilanjutkan sendiri, hasil tetap satu.
+Skenario bersama dengan uji MongoDB asli: `scripts/uji_mati/keuangan.py`; cara kerja: `test_GB_G7T_titik_mati._tiap_titik`."""
+from __future__ import annotations
+
+import pytest
+
+from pembantu_g7t3 import dunia_uang, mati_tiap_titik  # noqa: F401
+from test_GB_G7T_titik_mati import mesin  # noqa: F401
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.mark.parametrize("nama", ["kasus_selesai", "kasus_refund_pemasok", "kasus_uang_muka", "kasus_saldo_toko", "kasus_titipan", "kasus_kwitansi"])
+async def test_mati_di_tiap_tulisan(nama, klien, kepala_admin, db, dunia_uang, mesin, monkeypatch):  # noqa: F811
+    await mati_tiap_titik(nama, klien, kepala_admin, db, dunia_uang, mesin, monkeypatch)
