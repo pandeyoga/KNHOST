@@ -29,6 +29,7 @@ from starlette.responses import Response
 import nominal_registry as nreg
 from services import field_visibility as fv
 from services import isian_tersembunyi, nama_pemasok, nominal
+from services.badan_permintaan import berisi_json
 from services import od_pricing_service as odp
 from services import penyaji_sample as penyaji
 
@@ -114,15 +115,17 @@ class RedaksiResponsMiddleware(BaseHTTPMiddleware):
         from dependencies import extract_token
         token = extract_token(request)
         # ── tulis-balik penanda ────────────────────────────────────────────────────────────────────────────────
-        if request.method in _TULIS and not path.startswith(_TULIS_BEBAS) and \
-                "json" in (request.headers.get("content-type") or ""):
+        if request.method not in (*_TULIS, "DELETE"):
+            return await self._jawab(request, call_next, path, token)
+        diketik = None
+        if request.method in _TULIS and not path.startswith(_TULIS_BEBAS) and berisi_json(request.headers.get("content-type")):
             raw = await request.body()
-            if nominal.mungkin_ada_penanda(raw):
-                try:
-                    if nominal.ada_penanda(json.loads(raw or b"null")):
-                        return _json(json.dumps({"detail": nominal.PESAN_PENANDA}, ensure_ascii=False))
-                except ValueError:
-                    pass
+            try:
+                diketik = json.loads(raw) if raw else {}
+            except ValueError:   # bukan JSON sah: rutenya sendiri yang menolak
+                pass
+            if nominal.ada_penanda(diketik):
+                return _json(json.dumps({"detail": nominal.PESAN_PENANDA}, ensure_ascii=False))
             try:
                 aman = await isian_tersembunyi.jaga(request.method, path, raw, token)
             except isian_tersembunyi.IsianTertutup as exc:
@@ -131,6 +134,14 @@ class RedaksiResponsMiddleware(BaseHTTPMiddleware):
                 request._body = aman   # noqa: SLF001 — badan yang diteruskan ke rute
                 request.scope["headers"] = [h for h in request.scope["headers"] if h[0].lower() != b"content-length"] + [
                     (b"content-length", str(len(aman)).encode())]
+        # Penyimpannya dikenal sampai ke lapisan data: `isian_tersembunyi.mata/diketik` dan `penjaga_isian`.
+        tanda = isian_tersembunyi.PENULIS.set(isian_tersembunyi.Penulis(request.method, path, token, diketik))
+        try:
+            return await self._jawab(request, call_next, path, token)
+        finally:
+            isian_tersembunyi.PENULIS.reset(tanda)
+
+    async def _jawab(self, request, call_next, path: str, token: str) -> Response:
         s = await samaran(path, token)
         # ── atribut stok (L01) ─────────────────────────────────────────────────────────────────────────────────
         if s.atribut:
@@ -144,7 +155,7 @@ class RedaksiResponsMiddleware(BaseHTTPMiddleware):
         if not s.ada:
             return await call_next(request)
         response = await call_next(request)
-        if "application/json" not in response.headers.get("content-type", ""):
+        if not (response.headers.get("content-type") and berisi_json(response.headers["content-type"])):
             return response
         body = b"".join([chunk async for chunk in response.body_iterator])
         s = s._replace(hpp=s.hpp and nominal.mungkin_ada_hpp(body), sampel=s.sampel if penyaji.mungkin_ada(body) else None)

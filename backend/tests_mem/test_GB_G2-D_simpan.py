@@ -42,7 +42,7 @@ async def u(db, akun, sesi):
     await db.supplier_contracts.insert_one({
         "id": "ctr_s", "contract_number": "KTR-S", "partner_kind": "makloon", "partner_id": "mk_s", "partner_name": "Celup Simpan", "contract_type": "makloon",
         "process_type": "celup", "tariff_basis": "meter", "tariff_rate": 2_750.0, "min_charge": 500_000.0, "tariff_qty_source": "output",
-        "aux_fees": [{"code": "obat", "label": "Obat", "basis": "lumpsum", "amount": 150_000.0}], "title": "Kontrak Simpan", "refs": [], **satu})
+        "aux_fees": [{"line_id": "aux_s", "code": "obat", "label": "Obat", "basis": "lumpsum", "amount": 150_000.0}], "title": "Kontrak Simpan", "refs": [], **satu})
     await db.supplier_items.insert_one({"id": "si_s", "supplier_id": "sup_s", "supplier_name": "PT Tenun Simpan", "product_id": "prod_s",
                                         "supplier_sku": "TS-1", "supplier_item_name": "Kain TS", "last_price": 31_000.0, "notes": "lama", **satu})
     await db.makloons.insert_one({"id": "mk_s", "name": "Celup Simpan", "default_tariff": 2_500.0, "tariff_unit": "output", "lead_time_days": 4, "notes": "lama", **satu})
@@ -78,16 +78,39 @@ def izin_penuh(monkeypatch):
 
     async def matriks():
         m = dict(await asli())
-        semua: typing.Dict[str, typing.List[str]] = {}
-        for izin in m.values():
-            for sumber, aksi in izin.items():
-                semua[sumber] = sorted({*semua.get(sumber, []), *aksi} - {"*"})
-        m["warehouse"] = semua
+        m["warehouse"] = _gabung_izin(m)
         return m
     monkeypatch.setattr(dependencies, "permission_matrix", matriks)
     fv.invalidate()
     yield
     fv.invalidate()
+
+
+def _gabung_izin(m):
+    semua: typing.Dict[str, typing.List[str]] = {}
+    for izin in m.values():
+        for sumber, aksi in izin.items():
+            semua[sumber] = sorted({*semua.get(sumber, []), *aksi} - {"*"})
+    return semua
+
+
+@pytest.fixture
+def izin_kerja_penuh(monkeypatch):
+    """Tiap peran bawaan memegang semua izin kerja; izin MELIHAT nilainya tetap milik perannya sendiri."""
+    from core_utils import COST_SAFE_ROLES
+    from services import field_visibility as fv
+    asli, lihat, hpp = dependencies.permission_matrix, ("nominal", "costing", "field_visibility"), set(COST_SAFE_ROLES)
+
+    async def matriks():
+        m = dict(await asli())
+        semua = {k: v for k, v in _gabung_izin(m).items() if k not in lihat}
+        return {p: izin if "*" in izin else {**semua, **{k: izin[k] for k in lihat if k in izin}} for p, izin in m.items()}
+    monkeypatch.setattr(dependencies, "permission_matrix", matriks)
+    fv.invalidate()
+    yield
+    fv.invalidate()
+    COST_SAFE_ROLES.clear()
+    COST_SAFE_ROLES.update(hpp)
 
 
 # ─── Pintunya sendiri ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -196,6 +219,48 @@ async def test_simpan_tanpa_mengubah_dokumen_tetap_sama(klien, db, u, izin_penuh
     assert r.status_code == 200, r.text[:300]
 
 
+async def test_pintu_tidak_menggagalkan_simpanan_yang_tanpanya_diterima(klien, db, u, akun, sesi, izin_kerja_penuh, monkeypatch):
+    """Tiap rute × tiap peran bawaan: bila rutenya menerima simpanan tanpa ubahan, pemeriksaan izin di dalam
+    rute itu tidak boleh menganggap isian yang dikembalikan pintu sebagai ketikan orangnya."""
+    import penjaga_isian
+    from services import redaksi_respons as rr
+
+    async def lewati(_metode, _path, mentah, _token):
+        return mentah
+    diterima, gagal = set(), []
+    for peran in [p for p in await dependencies.permission_matrix() if p not in ("admin", "super_admin")]:
+        kepala = await sesi(await akun(peran))
+        for metode, path, koleksi, _teks in BUKA:
+            asli, tampak = await _tampak(db, path, koleksi, kepala)
+            if tampak == asli:
+                continue
+            model = next(m for me, p, m in _rute_app() if me == metode and p.count("{") == 1 and it._pola(p).match(path))
+            data = {k: v for k, v in tampak.items() if k not in ("id", "code", "status", "sku", "name", "template_id", "variant_attrs", rr.nreg.FLAG)} \
+                if model.__name__ == "GenericPatch" else _isi(model, tampak)
+            for cara in ("nol", "hilang"):
+                isi = _kirim(data, cara)
+                kode = {}
+                for pintu in ("tanpa", "dengan"):
+                    with monkeypatch.context() as m:
+                        if pintu == "tanpa":
+                            m.setattr(it, "jaga", lewati)
+                        r = await klien.request(metode, path, headers=kepala, json={"data": isi} if model.__name__ == "GenericPatch" else isi)
+                    kode[pintu] = r.status_code
+                    saring = {k: asli[k] for k in ("id", "template_id") if k in asli}
+                    kini = await db[koleksi].find_one(saring)
+                    await db[koleksi].replace_one({"_id": kini["_id"]}, {**asli, "_id": kini["_id"]})
+                    if pintu == "dengan" and r.status_code == 200 and {k: kini.get(k) for k in asli if k not in STEMPEL} != {k: v for k, v in asli.items() if k not in STEMPEL}:
+                        gagal.append(f"{peran} {metode} {path} ({cara}): isinya berubah")
+                    if pintu == "tanpa":
+                        penjaga_isian.CATATAN.clear()   # tanpa pintunya memang merusak; itu yang dilihat penjaganya
+                if kode["tanpa"] == 200:
+                    diterima.add((peran, path))
+                    if kode["dengan"] != 200:
+                        gagal.append(f"{peran} {metode} {path} ({cara}): {kode['dengan']} {r.text[:120]}")
+    assert not gagal, "\n".join(gagal)
+    assert len({x for x, _ in diterima}) >= 5 and len({x for _, x in diterima}) >= 8, sorted(diterima)
+
+
 async def test_harga_yang_tertutup_tidak_bisa_diketik_ulang(klien, db, u, izin_penuh):
     r = await klien.patch("/api/supplier-contracts/ctr_s", headers=u["warehouse"], json={"tariff_rate": 1})
     assert r.status_code == 403 and "Tarif sudah terisi" in r.json()["detail"], r.text[:300]
@@ -235,6 +300,25 @@ async def test_baris_penerimaan_dan_pendaftaran_dijaga_di_pintunya(db, u, monkey
     assert await lewat("PATCH", alamat, {"qty": 6, "lot": "", "grade": None}) == {"qty": 6, "lot": "L-9", "grade": "B"}
     assert await lewat("PATCH", alamat, {"lot": "L-10"}) == {"lot": "L-10"}, "yang dibaca petugas dari labelnya tetap bisa ditulis"
     assert await lewat("PATCH", alamat, {"qty": 6}) == {"qty": 6}
+
+
+async def test_klaim_pengajuan_harga_dan_harga_pic_dijaga_di_pintunya(db, u):
+    import json
+    sandi = u["warehouse"]["Authorization"].split()[1]
+    await db.return_supplier_claims.insert_one({"id": "krp_s", "entity_id": KSC, "ongkir_amount": 90_000.0, "lines": [
+        {"roll_id": "r1", "qty": 5.0, "unit_price": 31_000.0}, {"roll_id": "r2", "qty": 5.0, "unit_price": 7_000.0}]})
+    await db.price_approvals.insert_one({"id": "pa_s", "entity_id": KSC, "requested_price": 58_000.0, "reason": "langganan"})
+    await db.special_orders.insert_one({"id": "od_s", "entity_id": KSC, "pricing_input": {"item_prices": {"i1": 5_000.0}, "unit_price": 71_000.0, "note": ""}})
+
+    async def lewat(metode, jalur, isi):
+        return json.loads(await it.jaga(metode, jalur, json.dumps(isi).encode(), sandi))
+    alamat = "/api/sales-returns-claims/krp_s/check"
+    assert [b["unit_price"] for b in (await lewat("POST", alamat, {"lines": [{"roll_id": "r2", "unit_price": 0}, {"roll_id": "r1"}]}))["lines"]] == [7_000.0, 31_000.0]
+    assert await lewat("PATCH", "/api/price-approvals/pa_s", {"data": {"requested_price": 0, "reason": "baru"}}) == {"data": {"requested_price": 58_000.0, "reason": "baru"}}
+    assert (await lewat("POST", "/api/special-orders/od_s/pic-prices", {"unit_price": None, "note": "x"}))["unit_price"] == 71_000.0
+    for jalur, isi in ((alamat, {"lines": [{"roll_id": "r1", "unit_price": 1}]}), ("/api/special-orders/od_s/pic-prices", {"unit_price": 5})):
+        with pytest.raises(it.IsianTertutup):
+            await lewat("POST", jalur, isi)
 
 
 # ─── Penawaran RFQ ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -285,10 +369,44 @@ async def test_nilai_permintaan_tidak_bergantung_pada_yang_melihat_harga(klien, 
 # ─── Kelengkapan daftar ──────────────────────────────────────────────────────────────────────────────────────────────
 #: Rute yang menulis isian yang bisa tersamar tetapi bukan menimpa yang tersimpan, beserta alasannya.
 BUKAN_TIMPA = {
+    "PUT /api/config/values": "yang dibaca hanya konteks cakupan pengaturannya",
+    "PATCH /api/special-orders/{order_id}": "hanya arahan, catatan, dan tanggal kirim",
     "PATCH /api/logistics/deliveries/{delivery_id}": "ongkos yang diisi petugasnya sendiri tidak disamarkan baginya",
     "PATCH /api/warehouses/{warehouse_id}": "daftar isian yang diterima (`allowed`) hanya profil, alamat, dan struktur gudang; tidak ada uang atau atribut stok",
     "PUT /api/inbound/qc/tasks/{task_id}/plan": "hanya cara cek, persen, dan jumlah minimum roll",
     "PUT /api/product-templates/{template_id}/restock-source": "hanya sumber, lama kirim, dan catatan",
+}
+
+
+#: POST ke satu dokumen yang badannya memuat isian yang bisa tersamar tetapi tidak menimpa isian tersimpan yang sama. Penjaga saat
+#: berjalan (`penjaga_isian`) tetap memeriksa hasil tulisannya.
+_UANG_BARU = "jumlah transaksi baru yang diketik saat itu juga"
+_CATATAN_LAPANGAN = "yang dibaca petugas dari barangnya; kosong = tidak diubah atau ditolak"
+_DOKUMEN_BARU = "melahirkan dokumen baru; harga kosong dihitung server atau ditolak"
+_NILAI_SENDIRI = "rutenya menilai sendiri siapa yang boleh mengisi nilainya"
+_TANPA_NILAI = "badan bebas tanpa uang atau atribut stok (keputusan, alasan, nama)"
+POST_BUKAN_TIMPA = {
+    **dict.fromkeys(("/api/contra-bons/{cb_id}/decide", "/api/contra-bons/{cb_id}/deductions", "/api/contra-bons/{cb_id}/pay", "/api/interco/charges/{charge_id}/settle",
+                     "/api/interco/loans/{loan_id}/repay", "/api/makloon-orders/{mko_id}/claim", "/api/makloon-orders/{mko_id}/steps/{seq}/service-invoice",
+                     "/api/purchase-orders/{po_id}/pay", "/api/sales-orders/{order_id}/payment-reports", "/api/sales-orders/{order_id}/request-special-price",
+                     "/api/sales-returns/{return_id}/compensation", "/api/supplier-prepayments/{ump_id}/forfeit", "/api/supplier-prepayments/{ump_id}/return",
+                     "/api/credit-notes/{cn_id}/finance-review"), _UANG_BARU),
+    **dict.fromkeys(("/api/goods-receipts/{grn_id}/lines", "/api/goods-receipts/{grn_id}/lines/{line_no}/rolls", "/api/goods-receipts/{grn_id}/lines/{line_no}/scan-label",
+                     "/api/inbound/rolls/{roll_id}/confirm-measure", "/api/inbound/rolls/{roll_id}/inspect", "/api/inbound/tasks/{task_id}/complete",
+                     "/api/inbound/tasks/{task_id}/scan-label", "/api/inbound/tasks/{task_id}/scan-receive", "/api/inspections/{ins_id}/lines/{line_id}/inspect",
+                     "/api/inventory/rolls/{roll_id}/grade-override", "/api/lots/{lot_id}/rework", "/api/lots/{lot_id}/split", "/api/purchase-returns/{return_id}/goods-back",
+                     "/api/purchase-returns/{return_id}/supplier-rejected-goods-back", "/api/registration/sessions/{sid}/lines",
+                     "/api/sales-returns/{return_id}/inspect/complete", "/api/sales-returns/{return_id}/quarantine/release",
+                     "/api/sales-orders/{order_id}/lot-approval"), _CATATAN_LAPANGAN),
+    **dict.fromkeys(("/api/rnd/samples/{sample_id}/decide", "/api/rnd/samples/{sample_id}/spec", "/api/rnd/specs/{spec_id}/approve", "/api/sales-orders/{order_id}/repeat-restock",
+                     "/api/special-orders/{order_id}/create-pr", "/api/suppliers/{supplier_id}/price-list", "/api/product-templates/{template_id}/routes",
+                     "/api/special-orders/{order_id}/fulfillment/{item_key}/makloon-route"), _DOKUMEN_BARU),
+    **dict.fromkeys(("/api/makloon-orders/{mko_id}/receive", "/api/makloon-orders/{mko_id}/record-service", "/api/purchase-orders/{blanket_id}/call-off",
+                     "/api/rfqs/{rfq_id}/award", "/api/special-orders/{order_id}/lock-price"), _NILAI_SENDIRI),
+    **dict.fromkeys(("/api/inventory/rolls/{roll_id}/hold", "/api/inventory/rolls/{roll_id}/release", "/api/outbound/loading-check/{session_id}/cancel",
+                     "/api/outbound/loading-check/{session_id}/scan", "/api/outbound/loading-check/{session_id}/scan-label", "/api/outbound/so/{order_id}/loading-check/override",
+                     "/api/outbound/so/{order_id}/loading-check/simulate-tags", "/api/po-variance-tasks/{task_id}/decide", "/api/products/{product_id}/rename",
+                     "/api/rfid/passages/{passage_id}/acknowledge", "/api/supplier-items/{sid}/resolve-review", "/api/wms/tasks/{task_id}/takeover"), _TANPA_NILAI),
 }
 
 
@@ -307,14 +425,15 @@ def test_semua_rute_yang_menimpa_isian_tersamar_terdaftar():
     from services import field_visibility as fv, nominal
     import re
     terdaftar = {(r.metode, re.sub(r"\?P<\w+>", "", it._pola(r.jalur).pattern)) for r in it.DAFTAR}
-    kurang = []
+    kurang, dikenal = [], set()
     for metode, path, m in _rute_app():
-        if metode == "POST" or "{" not in path or f"{metode} {path}" in BUKAN_TIMPA:
-            continue
+        dikenal.add(path if metode == "POST" else f"{metode} {path}")
+        if f"{metode} {path}" in BUKAN_TIMPA or metode == "POST" and ("{" not in path or path in POST_BUKAN_TIMPA):
+            continue   # POST tanpa pengenal melahirkan dokumen; impor diperiksa `test_GB_G2-D_impor`
         if (metode, "^" + re.sub(r"\{\w+\}", "([^/]+)", path) + "$") in terdaftar:
             continue
         if m is None or m.__name__ == "GenericPatch":
-            if nominal.saring_gudang(path):
+            if nominal.saring_gudang(path) or nominal.jalur_untuk(path):
                 kurang.append(f"{metode} {path} (badan bebas)")
             continue
         s = _contoh(m)
@@ -328,4 +447,6 @@ def test_semua_rute_yang_menimpa_isian_tersamar_terdaftar():
             t = fv.redact(t, set(fv.FIELDS))
         if {k: v for k, v in t.items() if k != reg.FLAG} != s:
             kurang.append(f"{metode} {path}")
+    basi = ({*BUKAN_TIMPA, *POST_BUKAN_TIMPA}) - dikenal
+    assert not basi, f"alasan untuk rute yang sudah tidak ada: {sorted(basi)}"
     assert not kurang, "daftarkan di services/isian_tersembunyi.DAFTAR: " + ", ".join(sorted(kurang))

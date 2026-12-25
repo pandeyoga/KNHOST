@@ -140,6 +140,9 @@ def _min_of(rule: Optional[Dict[str, Any]]) -> str:
     return max(old, key=_rank) if old else ""
 
 
+minimum_aturan = _min_of   # dipakai pintu tulis-balik (`isian_tersembunyi`)
+
+
 async def save_rule(customer: Dict[str, Any], body: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     from services.grade_service import normalize_or_raise
     raw_min = (body.get("min_grade") or "").strip()

@@ -17,6 +17,7 @@ from services import grade_service          # Fase A · PS-09/D-19
 from services import line_scope             # FASE L — pagar & penyaring lini produk
 from services import pr_sourcing_service as _pr_sourcing  # P-0 — asal dokumen PO
 from services import po_board_service as _po_board       # FASE P — papan PO per lini
+from services.badan_permintaan import baca_json
 from services.alokasi_pesanan import kedatangan_berubah  # G5-B — ikatan pesanan yang menunggu barang PO
 # FASE E/F-1 — katalog barang supplier (nama/kode + satuan supplier) untuk baris PO
 from services import supplier_item_service as _sis
@@ -935,10 +936,7 @@ async def amend_purchase_order(po_id: str, payload: PurchaseOrderAmend, request:
 async def _assert_fresh_decision(po: Dict[str, Any], request: Request, body: Optional[Dict[str, Any]] = None) -> None:
     """P20 DOC-03 — keputusan atas versi PO yang sudah basi (diamandemen sesudah layar dibuka) → 409."""
     if body is None:
-        try:
-            body = await request.json()
-        except Exception:  # noqa: BLE001 — tanpa body = klien lama, tidak dicek
-            body = {}
+        body = await baca_json(request) or {}   # tanpa body = klien lama, tidak dicek
     exp = (body or {}).get("expected_version")
     if exp not in (None, "") and int(exp) != int(po.get("version", 1) or 1):
         raise HTTPException(status_code=409, detail=(
@@ -1115,11 +1113,7 @@ async def reject_purchase_order(po_id: str, request: Request) -> Dict[str, Any]:
     if po.get("status") != "waiting_approval":
         raise HTTPException(status_code=409, detail=f"PO status '{po.get('status')}' tidak menunggu approval")
     await _assert_po_policy(po, actor, "reject")   # KP-T4 (PR-05) — izin `purchase_order.reject` + Aturan Persetujuan
-    body = {}
-    try:
-        body = await request.json()
-    except Exception:  # noqa: BLE001
-        body = {}
+    body = await baca_json(request) or {}
     reason = (body or {}).get("reason", "")
     await _assert_fresh_decision(po, request, body)
     # P20 DOC-03 — CAS: tolak vs setujui bersamaan / sesudah amandemen → keputusan basi 409.

@@ -9,6 +9,7 @@ from core_utils import new_id, now_iso, DEFAULT_ENTITY_ID, strip_cost_fields, pa
 from entity_scope import entity_ctx, resolve_list_scope, resolve_scope_ids
 from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope
 from schemas import RollPayload
+from services.badan_permintaan import baca_json
 from services.roll_service import rebuild_balance
 import services.roll_service as roll_service
 from services import roll_cost_history as _roll_cost_history
@@ -834,7 +835,7 @@ async def set_opening_cost(roll_id: str, request: Request) -> Dict[str, Any]:
     """Temuan lama #12 — lengkapi HPP roll stok awal (hanya roll stok awal yang belum ber-HPP). ADAPTASI P1a (B-5) — juga
     roll Barang Masuk Manual (`acquired.via` ∈ `OPENING_COST_VIA`)."""
     actor = await require_permission(request, "product", "create")
-    body = await request.json()
+    body = await baca_json(request) or {}
     cost = parse_decimal(body.get("unit_cost"), 4)
     if cost <= 0:
         raise HTTPException(status_code=400, detail="HPP harus > 0.")
