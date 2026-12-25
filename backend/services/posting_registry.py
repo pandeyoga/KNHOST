@@ -1053,6 +1053,8 @@ KINDS: Dict[str, Dict[str, Any]] = {
     # ── PK-18 — jenis baru (baris 6–12 tabel spesifikasi) ──
     "credit_note": {
         "label": "Nota Kredit", "collection": "credit_notes", "failed_query": {"gl_status": "failed"},
+        # Nota yang dibatalkan sebelum terbit tetap `pending`: tidak ada yang perlu dituntaskan lagi.
+        "terhenti": {"gl_status": "pending", "status": {"$ne": "void"}},
         "entity_field": "entity_id", "number_field": "number", "amount_field": "gross_amount",
         "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "gl_failed_at",
         "doc_type": "credit_note",

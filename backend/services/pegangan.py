@@ -15,7 +15,8 @@ Tulisan yang mencabut kunci (`atomic_claim.finish_set`) ditambahi syarat token d
 terlambat tidak pernah mencabut kunci orang lain.
 
 `BATAS` harus jauh di bawah `BASI_MENIT`: selisihnya adalah waktu yang tersedia antara pagar dan tulisan itu sampai di
-basis data. Batas teknis, bukan aturan bisnis.
+basis data. Ia juga di bawah saat paling awal `kunci_pesanan` bisa berpindah (umurnya dikurangi jeda perpanjangannya, 45
+detik): klaim uang retur boleh diteruskan seketika oleh pemegang baru kunci pesanan. Batas teknis, bukan aturan bisnis.
 """
 from __future__ import annotations
 
@@ -33,7 +34,7 @@ from fastapi import HTTPException
 logger = logging.getLogger(__name__)
 
 DETAK = 30.0
-BATAS = 90.0
+BATAS = 40.0
 #: Detak berhenti sesudah ini walau pemiliknya belum selesai: tugas belakang yang lupa melepas kunci tidak menahannya
 #: selamanya. Pemilik yang masih menulis memperpanjangnya lewat pagar.
 DETAK_PALING_LAMA = 3600.0

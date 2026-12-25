@@ -1,5 +1,5 @@
 # G7-T — Tahan mati di tengah transaksi
-Status: **SELESAI DENGAN CATATAN**, putaran 2 (hasil tinjauan). Dasar `e87c7ec2`, cabang `kerja/G7-T`, memuat cabang utama `3b53bfbf`. Jalur uang dan stok; menunggu tinjauan.
+Status: **SELESAI DENGAN CATATAN**, putaran 2 (hasil tinjauan). Dasar `e87c7ec2`, cabang `kerja/G7-T`, memuat cabang utama `6f5a19ee`. Jalur uang dan stok; menunggu tinjauan.
 ## Yang berubah bagi pengguna
 1. **Server mati di tengah simpan tidak lagi meninggalkan uang/stok separuh** di alur pada tabel di bawah. Niat ditulis dulu; sesudah 10 menit
    prosesnya diteruskan sendiri (saat server menyala, lalu tiap 10 menit) atau lewat tombol **Lanjutkan**. Hasilnya satu.
@@ -25,7 +25,8 @@ Status: **SELESAI DENGAN CATATAN**, putaran 2 (hasil tinjauan). Dasar `e87c7ec2`
   tiap titik: batal pesanan dulu berbeda di 5 dari 20 titik, sekarang tidak ada.
 * **Titipan dobel:** pelanjut berhenti dan menyebut nomor kwitansi yang sudah ada. **Terima Hasil dua kali:** 200 dan 409, empat dari empat; tidak ada galat 500.
 * `kill -9` alur yang disentuh: kirim 29, PR ke PO 10, uang muka pemasok 9, uang muka karyawan 12 (semua titik); kwitansi 11, PR ke makloon 8, makloon kirim 9 dan terima 9 (contoh).
-@@AKHIR@@
+* **Diulang pada pohon gabungan** (beku, semua titik): surat jalan armada terbit 70, QC retur 35 dan rusak 23, koreksi roll 19, PR ke PO 10; titik contoh: batal surat
+  jalan 6, kirim 9, makloon kirim 9 dan terima 12, PR ke makloon 9, batal order makloon 10, batal pesanan 9, pesanan baru 6. Semua utuh.
 ## Uji
 * Baru: `test_GB_G7T_pegangan.py`, `..._uang_dobel.py`, `..._impor_lokal.py`, `..._saldo_tertinggal.py`; `..._titik_mati.py` mengulang tiap titik dengan cara mati dan beku.
 @@UJI@@

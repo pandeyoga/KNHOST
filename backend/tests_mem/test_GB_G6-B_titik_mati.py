@@ -99,9 +99,13 @@ async def _tiap_titik(db, mesin, siapkan, aksi, titik=None):
 @pytest.fixture
 def siapkan(klien, db, dunia):
     """→ pembuat pesanan baru (barang dan roll baru tiap kali) beserta permintaan yang menunggu disetujui."""
+    from services.roll_service import rebuild_balance
+
     async def _s(body=None, sesudah=None, **kw):
         k = {"merah": await _p.barang(db, dunia, "Katun Merah", 10000), "linen": await _p.barang(db, dunia, "Linen Polos", 15000),
              "biru": await _p.barang(db, dunia, "Katun Biru", 10000)}
+        for pid in k.values():   # rollnya ditulis langsung: saldonya harus sudah cocok sebelum diuji
+            await rebuild_balance(pid, dunia["wid"], KSC)
         so = await _p.pesan(klien, db, dunia, k, **kw)
         if sesudah:
             await sesudah(so["id"])

@@ -14,6 +14,7 @@ import functools
 from typing import Any, Dict, Iterable, Optional
 
 from db import db
+from services import pegangan
 from services.kunci_pesanan import dipegang, kunci_pesanan
 
 AKSI = "proses uang retur"
@@ -52,5 +53,6 @@ async def klaim_uang(return_id: str, aksi: str, *, niat: Dict[str, Any], actor: 
             {"$set": {saga.LOCK: {**saga.kunci_baru(aksi, actor, niat), "sejak": lama.get("sejak") or lama.get("started_at")}}},
             projection={"_id": 0}, return_document=True)
         if doc:
+            pegangan.pegang_kunci(COLL, doc)
             return doc
     return await saga.claim(COLL, return_id, aksi, precondition=precondition, actor=actor, niat=niat)

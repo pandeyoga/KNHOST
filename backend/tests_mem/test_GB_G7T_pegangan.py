@@ -124,6 +124,14 @@ async def test_kunci_yang_sudah_dilepas_pelanjut_tidak_dilahirkan_lagi(db):
     assert await _kunci(db, i) is None
 
 
+def test_batas_pagar_mendahului_setiap_pengambilalihan():
+    """Klaim uang retur boleh diteruskan begitu kunci pesanannya berpindah, jauh sebelum `BASI_MENIT`. Pagar harus sudah
+    bertanya pada saat itu, dan detak yang normal tidak boleh membuatnya bertanya."""
+    from services import kunci_pesanan as kp
+    from services.niat import PAKSA_MENIT
+    assert pegangan.DETAK < pegangan.BATAS < min(kp.UMUR - kp.PERPANJANG, PAKSA_MENIT * 60)
+
+
 @pytest.mark.parametrize("cara", ["lepas", "tulisan akhir", "gagal"])
 async def test_lepas_dan_gagal_hanya_kunci_sendiri(db, cara):
     """Tulisan proses lama tepat di bawah `BATAS`: tetap tidak menyentuh kunci pemilik baru."""
