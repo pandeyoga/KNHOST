@@ -1217,6 +1217,19 @@ E("qc.petugas_ambil_sendiri", group="kualitas", section="inspeksi", type="bool",
   example="Hidup → petugas membuka SPK yang belum ditugaskan, menekan Ambil, lalu langsung memeriksa",
   consumers=("services/inspection_service.py:ambil_sendiri",), permission=("settings", "manage"), bertanggal=False, risk="low")
 
+# G3-C — kode di kertas "DATA HASIL INSPECT". Kepanjangan tiap kode belum ditetapkan pemilik, jadi artinya sengaja kosong.
+E("qc.defect_codes", group="kualitas", section="inspeksi", type="table", row_shape="list",
+  scopes=("global", "entity"), permission=("settings", "manage"), bertanggal=False,
+  default=[{"code": c, "label": ""} for c in ("CG", "KO", "BL", "M", "CR", "BT")],
+  columns=({"name": "code", "label": "Kode", "type": "text", "default": "", "width": "120px"},
+           {"name": "label", "label": "Artinya", "type": "text", "default": ""}),
+  label="Kode cacat kain",
+  help="Kode yang dipilih petugas QC saat mencatat cacat, di HP dan di Lembar Inspect. Isi artinya supaya petugas melihat "
+       "kepanjangan kodenya; selama kosong, yang tampil kodenya saja.",
+  impact="Mengubah pilihan kode dan keterangannya di layar pemeriksaan. Cacat yang sudah dicatat tetap memakai kode lamanya.",
+  example="Kode KO diberi arti → di HP tertulis kode berikut artinya",
+  consumers=("services/inspection_service.py:defect_codes",), risk="low")
+
 E("qc.color_mismatch_action", group="kualitas", section="tidak-sesuai", type="enum", default="tahan",
   scopes=("global", "entity"),
   options=[{"value": "abaikan", "label": "Abaikan (hanya dicatat)"},

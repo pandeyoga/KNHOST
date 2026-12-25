@@ -95,8 +95,9 @@ def derived_status(quantity: float, picked: float, shipped: float) -> str:
     return "created"
 
 
-def history_entry(status: str, actor_name: str, action: str, note: str = "") -> Dict[str, Any]:
-    return sh.entry(status, user=actor_name, note=note, action=action)
+def history_entry(status: str, actor_name: str, action: str, note: str = "", dari: str = "") -> Dict[str, Any]:
+    """`dari` = status sebelumnya, untuk entri yang statusnya tetap: di Riwayat tampil sebagai kejadian (G2-B)."""
+    return sh.entry(status, user=actor_name, note=note, action=action, **{"from": dari})
 
 
 async def transition(task_id: str, action: str, to_status: Optional[str], *, actor_name: str,

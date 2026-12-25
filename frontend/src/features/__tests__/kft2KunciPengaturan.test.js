@@ -104,6 +104,22 @@ describe("KF-T2 · Batas retur umum (Kebijakan Retur)", () => {
     expect(q(host, "cfg-card-wrap-returns.customer_window_days")).toBeNull();
     expect(q(host, "cfg-denied")).toBeNull();
   });
+
+  // G2-B — yang tidak punya izinnya tidak memintanya: dulu Admin Sales selalu mendapat 403 dari Pusat Pengaturan.
+  test.each([
+    ["tanpa izin", { sales_return: ["view"] }, 0],
+    ["pemegang kebijakan retur", { sales_return: ["view", "policy"] }, 1],
+    ["pembaca pengaturan", { settings: ["view"] }, 1],
+  ])("permintaan ke Pusat Pengaturan mengikuti izinnya: %s", async (_nama, permissions, kali) => {
+    setAccessContext({ role: "sales_admin", permissions, view_resources: {}, hidden_views: [] });
+    spies(RETUR, "retur");
+    mockGet.mockImplementation((url) => Promise.resolve({
+      data: url.includes("/settings/effective") ? { returns: { customer_window_days: 21, supplier_window_days: 14 } } : {} }));
+    const host = await mount(<ReturnGeneralLimits selectedEntity="ent_ksc" entities={[]} />);
+    expect(configApi.registry).toHaveBeenCalledTimes(kali);
+    expect(q(host, "return-general-limits").textContent).toContain("Batas retur umum");
+    expect(!!q(host, "return-limits-readonly")).toBe(!kali);
+  });
 });
 
 describe("KF-T2 · Aturan jadwal bayar (Antar-PT › Jadwal Bayar)", () => {

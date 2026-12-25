@@ -114,9 +114,12 @@ async def sumber(jenis: str, sumber_id: str) -> Dict[str, Any]:
 async def _baris(kiriman: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Satu baris per pesanan yang dibawa: tujuan, nomor surat jalan, jumlah barang, dan siapa penanggung ongkirnya."""
     muat: Dict[Tuple[str, str], Dict[str, Any]] = {}
-    async for s in db.shipments.find({"logistics_id": {"$in": [k["id"] for k in kiriman]}, "status": {"$nin": list(MATI)}},
-                                     {"_id": 0, "logistics_id": 1, "order_id": 1, "shipment_no": 1, "qty": 1}).sort("shipment_no", 1):
-        m = muat.setdefault((s["logistics_id"], s["order_id"]), {"qty": 0.0, "sj": []})
+    # gagal kirim lalu dibawa truk lain: surat jalannya sudah pindah, tetapi truk pertama tetap jalan dan tetap berongkir
+    pindah = {i: k["id"] for k in kiriman if k.get("digantikan") for i in k.get("shipment_ids") or []}
+    async for s in db.shipments.find({"$or": [{"logistics_id": {"$in": [k["id"] for k in kiriman]}}, {"id": {"$in": list(pindah)}}],
+                                      "status": {"$nin": list(MATI)}},
+                                     {"_id": 0, "id": 1, "logistics_id": 1, "order_id": 1, "shipment_no": 1, "qty": 1}).sort("shipment_no", 1):
+        m = muat.setdefault((pindah.get(s["id"], s["logistics_id"]), s["order_id"]), {"qty": 0.0, "sj": []})
         m["qty"] = round(m["qty"] + float(s.get("qty") or 0), 2)
         if s.get("shipment_no") not in m["sj"]:
             m["sj"].append(s.get("shipment_no"))

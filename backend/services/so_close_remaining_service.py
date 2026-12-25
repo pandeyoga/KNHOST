@@ -134,7 +134,7 @@ async def _blockers(order: Dict[str, Any], shipped: Dict[str, float]) -> List[st
     from services.tax_invoice_service import STATUS_TERBIT
     oid, out = order["id"], []
     async for f in db.tax_invoices.find({"order_id": oid, "status": {"$in": list(STATUS_TERBIT)},
-                                         "doc_kind": {"$ne": "retur"}}, {"_id": 0, "number": 1, "items": 1}):
+                                         "doc_kind": {"$ne": "retur"}, "trigger": {"$ne": "ongkir"}}, {"_id": 0, "number": 1, "items": 1}):
         baris = [b for b in f.get("items") or [] if isinstance(b, dict)]
         if not (baris and all(b.get("shipment_id") for b in baris)):   # faktur per Surat Jalan: semua baris ber-SJ
             out.append(PESAN_FAKTUR.format(nomor=f.get("number") or "-"))

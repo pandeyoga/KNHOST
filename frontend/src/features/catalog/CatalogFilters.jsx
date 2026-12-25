@@ -45,7 +45,7 @@ export function CatalogFilters({ value, onChange, suppliers = [], allowedLines =
       )}
       {showExtra && <>
         {sel("fabric_type", "Jenis kain", options("fabric_type"), "Semua jenis kain")}
-        {sel("supplier_id", "Supplier", suppliers.map((s) => ({ value: s.id, label: s.name })), "Semua supplier")}
+        {suppliers && sel("supplier_id", "Supplier", suppliers.map((s) => ({ value: s.id, label: s.name })), "Semua supplier")}
         <input data-testid="catalog-filter-color" className="field w-36 !py-1.5 text-fs-13" placeholder="Warna / motif…" aria-label="Cari warna / motif"
                value={value.color} onChange={(e) => set("color", e.target.value)} />
       </>}

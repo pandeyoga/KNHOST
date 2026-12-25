@@ -647,7 +647,7 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     ber_faktur = set()
     if ids:
         async for f in db.tax_invoices.find(
-                {"order_id": {"$in": ids}, "status": {"$ne": "batal"}},
+                {"order_id": {"$in": ids}, "status": {"$ne": "batal"}, "trigger": {"$ne": "ongkir"}},
                 {"_id": 0, "order_id": 1}):
             ber_faktur.add(f["order_id"])
     # TX-T2 (K-32) — PT berpemicu `surat_jalan` tidak menerbitkan per pesanan (draf lahir per surat jalan di Faktur
@@ -1678,7 +1678,7 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
 
     # 6 — pengiriman gagal / terkirim belum ditutup
     lg = await db.logistics_deliveries.find(
-        {**await saring_antrean(scope, "logistics_deliveries"), "status": {"$in": ["failed", "delivered"]}}, {"_id": 0}).to_list(None)
+        {**await saring_antrean(scope, "logistics_deliveries"), "status": {"$in": ["failed", "delivered"]}, "digantikan": None}, {"_id": 0}).to_list(None)
     queues.append(_queue(
         "logistik", "Pengiriman gagal / belum ditutup",
         "Jadwalkan ulang yang gagal; tutup (Selesaikan) yang sudah terkirim.",

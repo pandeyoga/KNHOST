@@ -881,7 +881,7 @@ async def back_shipment(ret: Dict[str, Any], roll_ids: List[str], actor: Dict[st
     gudang. Roll tidak pernah kembali ke persediaan (milik pelanggan) → tanpa jurnal."""
     from services import atomic_claim as _saga
     from services.alamat_cetak import potret_kiriman
-    from services.shipment_service import _next_shipment_no
+    from services.shipment_service import _next_shipment_no, catat_kirim_balik
     outcomes = ret.get("roll_outcomes") or {}
     pend = [r for r in roll_ids if (outcomes.get(r) or {}).get("back_pending")]
     if not pend:
@@ -913,5 +913,6 @@ async def back_shipment(ret: Dict[str, Any], roll_ids: List[str], actor: Dict[st
     upd.update({f"roll_locations.{r}.stage": "returned_to_customer" for r in pend})
     upd["updated_at"] = now_iso()
     await db.sales_returns.update_one({"id": ret["id"]}, _saga.finish_set(upd))
+    await catat_kirim_balik(doc, "roll")
     doc.pop("_id", None)
     return doc

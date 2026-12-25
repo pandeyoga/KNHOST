@@ -54,7 +54,8 @@ export default function CatalogWorkspace({ currentUser, selectedEntity, focus, l
   const [error, setError] = useState(""); const [notice, setNotice] = useState(""); const [modal, setModal] = useState(""); const [tab, setTab] = useState("variants");
   const [tool, setTool] = useState("");
   const [filters, setFilters] = useState(emptyCatalogFilters); const [suppliers, setSuppliers] = useState([]);
-  useEffect(() => { axios.get(`${API}/suppliers`).then(r => setSuppliers(Array.isArray(r.data) ? r.data : r.data?.items || [])).catch(() => setSuppliers([])); }, []);
+  const lihatPemasok = can(currentUser?.permissions, "supplier", "view");   // G2-B — tanpa izinnya daftar pemasok tidak diminta (dulu 403)
+  useEffect(() => { if (lihatPemasok) axios.get(`${API}/suppliers`).then(r => setSuppliers(Array.isArray(r.data) ? r.data : r.data?.items || [])).catch(() => setSuppliers([])); }, [lihatPemasok]);
   // PR-T7 (#9) — hapus permanen master = `product.view` + `product.retire` (DELETE /master/{kind}/{id}/purge → may_retire).
   const canPurge = can(currentUser?.permissions, "product", "view") && can(currentUser?.permissions, "product", "retire");
   const caps = meta?.permissions || {};
@@ -97,7 +98,7 @@ export default function CatalogWorkspace({ currentUser, selectedEntity, focus, l
       </>}>
         <SearchInput testId="catalog-search" placeholder="Cari nama, kategori, prefix SKU…" ariaLabel="Cari produk, kategori, atau prefix SKU" value={query}
           onChange={v => { setPage(0); setQuery(v); }} className="min-w-[200px] flex-1 !max-w-[240px]" />
-        <CatalogFilters value={filters} suppliers={suppliers} allowedLines={currentUser?.allowed_line_codes} onChange={f => { setPage(0); setFilters(f); }} />
+        <CatalogFilters value={filters} suppliers={lihatPemasok ? suppliers : null} allowedLines={currentUser?.allowed_line_codes} onChange={f => { setPage(0); setFilters(f); }} />
         <span data-testid="catalog-result-count" className="whitespace-nowrap text-fs-12 text-kn-text-2">{total} produk</span>
       </ListToolbar>
       {loading ? <div className="catalog-grid" data-testid="catalog-loading">{[0, 1, 2, 3].map(i => <div key={i} className="h-72 animate-pulse rounded-lg bg-kn-neutral-soft" />)}</div>

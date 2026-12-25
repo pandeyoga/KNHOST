@@ -48,6 +48,15 @@ EXEMPT: dict[str, str] = {
         "mengubah keadaan stok yang sudah di gudang itu — tidak menaruh/menggeser stok",
     "stock_buckets.py::start_wip":
         "mengubah keadaan stok yang sudah di gudang itu — tidak menaruh/menggeser stok",
+    # G4-A — mengirim barang KELUAR. Pagar "gudang melayani PT pemiliknya" menjaga barang yang masuk; di sini ia akan mengurung stok
+    # di gudang yang baru dikhususkan untuk PT lain, dan menolak satu truk yang memuat barang dari gudang PT lain. Ketiganya tetap
+    # diadu dengan tempat kerja petugas (`lingkup_gudang.wajib_di_gudang`); diuji di `test_GB_G4-A_p2_gudang.py`.
+    "logistik_rencana.py::buat_perjalanan":
+        "mencatat gudang asal truk; muatannya boleh dari gudang lain — tidak menaruh/menggeser stok",
+    "logistik_rencana.py::rancang_surat_jalan":
+        "pratinjau saja — tidak menulis apa pun",
+    "logistik_rencana.py::terbitkan_surat_jalan":
+        "mengeluarkan barang yang tugas ambilnya memang di gudang itu — tidak menaruh stok di gudang mana pun",
 }
 
 
