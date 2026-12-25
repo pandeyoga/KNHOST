@@ -10,6 +10,7 @@ import { askReason } from "../../../services/confirmService";
 import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
 import KNSelect from "../../../components/KNSelect";
+import ReturnTimeline from "../../../components/ReturnTimeline";
 import StatusBadge from "../../../components/StatusBadge";
 import useGrades from "../../../hooks/useGrades";
 import { apiErrorText } from "../../../utils/apiError";
@@ -148,6 +149,7 @@ export default function SpkRinci({ id, lineId = "", langsung = false, user, onTu
       )}
       <Judul>{lines.length ? "Roll di SPK ini" : "Belum ada rollnya"}</Judul>
       <div className="m-card px-3" data-testid="hp-spk-roll">{lines.map((ln) => <BarisRoll key={ln.id} doc={doc} line={ln} bagian={bagianUtama} antrean={antrean} onBuka={aturan.berjalan && boleh.length ? () => buka(ln) : null} />)}</div>
+      {doc.kind === "return_customer" && doc.ref_doc_id && <ReturnTimeline ret={{ id: doc.ref_doc_id, updated_at: doc.updated_at }} ringkas />}
       {menungguKirim && diperiksa && <p className="kn-hp-support" data-testid="hp-spk-tunggu-kirim">{lines.some((ln) => boleh.some((b) => perluUlang(antreanRoll(antrean, id, ln.id, b)))) ? "Ada roll yang perlu diperiksa ulang. Buka rollnya dan pilih hasil yang dipakai; sesudah itu keputusan bisa diambil."
         : "Keputusan bisa diambil sesudah semua hasil di HP ini terkirim."}</p>}
       {aturan.berjalan && (sisa.length > 0 || putuskan) && (

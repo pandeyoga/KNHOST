@@ -45,7 +45,7 @@ async def tindakan_roll(roll: Dict[str, Any], actor: Dict[str, Any], tugas: List
     from services import placement_rules as pr
     from services.bs_regrade import _tolak as tolak_bs
     from services.repair_order_service import ELIGIBLE_STATUSES
-    from services.roll_hold_service import HOLDABLE_STATUSES
+    from services.roll_hold_service import HOLDABLE_STATUSES, PESAN_MILIK_MD, boleh_lepas_mutu, yang_bisa_dilepas
     from services.roll_service import ORDER_HELD_STATUSES
     from services.roll_correction_service import ATURAN as ATURAN_KOREKSI
     izin = {k: await has_permission(actor, *k) for k in (
@@ -85,7 +85,7 @@ async def tindakan_roll(roll: Dict[str, Any], actor: Dict[str, Any], tugas: List
         tambah("periksa", "Periksa mutu")
     if ditahan:
         if izin[("wms", "approve")]:
-            tambah("lepas", "Lepas tahanan")
+            tambah("lepas", "Lepas tahanan", bool(yang_bisa_dilepas(roll, await boleh_lepas_mutu(actor))), PESAN_MILIK_MD)
     elif izin[("wms", "update")] and st != "in_transit_transfer":
         tambah("tahan", "Tahan roll", st in HOLDABLE_STATUSES and not dipesan and not roll.get("earmarked_for"),
                sebab_pesan or ("Roll sudah disisihkan untuk pelanggan." if roll.get("earmarked_for") else "Roll ini tidak sedang tersedia di gudang."))

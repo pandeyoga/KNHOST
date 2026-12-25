@@ -161,7 +161,8 @@ async def get_requisition(pr_id: str, request: Request) -> Dict[str, Any]:
     doc = await _odl.repair_pr_lines(doc) or doc
     from services.supplier_item_service import attach_line_aliases
     await attach_line_aliases(doc.get("items") or [], doc.get("preferred_supplier_id", ""))
-    return doc
+    from services import pr_persetujuan   # G1-H — tombol Setujui hanya untuk yang sedang gilirannya
+    return {**doc, "decision": await pr_persetujuan.keputusan(doc, await current_user(request))}
 
 
 @router.patch("/purchase-requisitions/{pr_id}/lines/{line_no}")

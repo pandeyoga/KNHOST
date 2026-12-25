@@ -103,11 +103,11 @@ async def test_foto_cacat_tersimpan_diganti_dan_dibuka_lewat_spk(klien, uji, db)
     pertama = _baris(satu, "g3c-s2")["qc_photos"]
     assert [p["ref"] for p in pertama] == ["a", "b"] and all("data" not in p for p in pertama)
     # Dikirim lagi dengan satu foto lama (tanpa isi) dan satu foto baru: yang lama tidak digandakan, yang dibuang hilang dari baris.
-    dua = _ok(await klien.post(f"{alamat}/inspect", headers=uji["qc"], json={"part": "qc", "grade": "B", "photos": [{"id": "b"}, foto("c")]}))
+    dua = _ok(await klien.post(f"{alamat}/inspect", headers=uji["qc"], json={"part": "qc", "grade": "B", "photos": [{"id": "b"}, foto("c")], "seen": [_baris(satu, "g3c-s2")["qc_at"]]}))
     kini = _baris(dua, "g3c-s2")["qc_photos"]
     assert [p["ref"] for p in kini] == ["b", "c"] and kini[0]["id"] == pertama[1]["id"]
     # Satu simpan = satu hasil utuh (putaran 3): tanpa foto berarti hasil itu tanpa foto; foto sebelumnya tetap bisa dibuka dari arsip.
-    tiga = _ok(await klien.post(f"{alamat}/inspect", headers=uji["qc"], json={"part": "qc", "grade": "B"}))
+    tiga = _ok(await klien.post(f"{alamat}/inspect", headers=uji["qc"], json={"part": "qc", "grade": "B", "seen": [_baris(dua, "g3c-s2")["qc_at"]]}))
     assert not _baris(tiga, "g3c-s2")["qc_photos"] and len(_baris(tiga, "g3c-s2")["hasil_lama"][-1]["photos"]) == 2
     r = await klien.get(f"{alamat}/photos/{kini[0]['id']}", headers=uji["md"])
     assert r.status_code == 200 and r.content == JPG and r.headers["content-type"] == "image/jpeg"

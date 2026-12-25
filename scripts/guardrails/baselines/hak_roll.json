@@ -41,7 +41,6 @@
   "services/rfid_print_service.py::set_journey": "Hanya rak, label, kunci kerja, atau biaya; roll tetap bebas bagi pemilik janjinya.",
   "services/makloon_ap_service.py::terapkan_ke_roll": "Hanya rak, label, kunci kerja, atau biaya; roll tetap bebas bagi pemilik janjinya.",
   "services/qc_inspection_service.py::inspect_roll": "Hanya rak, label, kunci kerja, atau biaya; roll tetap bebas bagi pemilik janjinya.",
-  "services/qc_inspection_service.py::record_quality": "Hanya rak, label, kunci kerja, atau biaya; roll tetap bebas bagi pemilik janjinya.",
   "services/roll_correction_service.py::_kunci": "Hanya rak, label, kunci kerja, atau biaya; roll tetap bebas bagi pemilik janjinya.",
   "services/roll_correction_service.py::_lepas": "Hanya rak, label, kunci kerja, atau biaya; roll tetap bebas bagi pemilik janjinya.",
   "services/qc_service.py::_apply_qc_decision": "Roll karantina yang sedang diputuskan mutunya; pemanggilnya menjalankan `kedatangan_berubah`.",

@@ -141,4 +141,6 @@ def assert_operator_download(att: Dict[str, Any]) -> None:
 def operator_timeline(tl: Dict[str, Any]) -> Dict[str, Any]:
     lanes = {k: v for k, v in (tl.get("lanes") or {}).items() if k != "settlement"}
     events = [e for e in tl.get("events") or [] if e.get("lane") in lanes]
-    return strip_money({**tl, "lanes": lanes, "events": events})
+    posisi = tl.get("posisi") or {}   # G4-B — tanpa langkah uang dan tanpa hasil uangnya
+    return strip_money({**tl, "lanes": lanes, "events": events, "tahap": [t for t in tl.get("tahap") or [] if t["kunci"] != "hasil"],
+                        "posisi": {**posisi, "langkah": [x for x in posisi.get("langkah") or [] if x["jalur"] != "uang"]}})

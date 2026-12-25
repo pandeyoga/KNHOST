@@ -10,9 +10,12 @@ from schemas import (PurchaseReturnCreate, PurchaseReturnDecision,
                      SupplierShipInput, SupplierAcceptInput, SupplierRejectInput, GoodsBackInput)
 from schemas_return_rolls import ReturnRollDecisionsIn
 from services import purchase_return_service as svc
+from services import kabar_retur                # G4-B — kabar saat barangnya berpindah
 from services import line_scope                 # FASE L — pagar & penyaring lini produk
 from services import warehouse_scope_service as whscope
 from services.lingkup_gudang import pt_dari_roll, pt_isian, wajib_di_gudang
+from services.posisi_retur import BELI, sisipkan as sisipkan_posisi   # G4-B — barangnya sekarang di mana
+from services.posisi_retur_saring import saringan as saringan_posisi
 from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope
 
 router = APIRouter(prefix="/api")
@@ -33,6 +36,7 @@ async def list_purchase_returns(
     po_id: Optional[str] = Query(None),
     entity_id: Optional[str] = Query(None),
     line: str = Query("", description="FASE L — penyaring lini (koma untuk multi)"),
+    posisi: str = Query("", description="G4-B — barangnya sekarang di mana (`posisi_retur.PILIHAN`)"),
 ) -> Dict[str, Any]:
     actor = await require_permission(request, "purchase_return", "view")
     q: Dict[str, Any] = {}
@@ -41,14 +45,14 @@ async def list_purchase_returns(
     if po_id:       q["po_id"] = po_id
     # KN-A06 — entity_id diadu dengan penugasan; tanpa parameter → entitas AKTIF (bukan semua PT).
     q = resolve_list_scope("purchase_returns", q, await entity_ctx(request), entity_id)
-    q = line_scope.narrow(q, actor, line, field=line_scope.LINES_FIELD)   # FASE L
+    q = merge_query(line_scope.narrow(q, actor, line, field=line_scope.LINES_FIELD), saringan_posisi(BELI, posisi))   # FASE L, G4-B
     if is_paged(request):
         page, page_size, qs, _sort = get_page_params(request)
         if qs:
             q = merge_query(q, build_search(qs, ["number", "supplier_name", "po_number", "debit_note_number"]))
         items, total = await fetch_page(db.purchase_returns, q, page, page_size, sort_field="created_at", sort_dir=-1)
-        return envelope(items, total, page, page_size)
-    docs = await db.purchase_returns.find(q, {"_id": 0}).sort("created_at", -1).to_list(500)
+        return envelope(await sisipkan_posisi(BELI, items), total, page, page_size)
+    docs = await sisipkan_posisi(BELI, await db.purchase_returns.find(q, {"_id": 0}).sort("created_at", -1).to_list(500))
     return {"items": docs, "total": len(docs)}
 
 
@@ -163,7 +167,15 @@ async def purchase_return_source_rolls(
 @router.get("/purchase-returns/{return_id}")
 async def get_purchase_return(return_id: str, request: Request) -> Dict[str, Any]:
     await require_permission(request, "purchase_return", "view")
-    return await _guard(return_id, request)
+    return (await sisipkan_posisi(BELI, [await _guard(return_id, request)]))[0]
+
+
+@router.get("/purchase-returns/{return_id}/timeline")
+async def purchase_return_timeline(return_id: str, request: Request) -> Dict[str, Any]:
+    """G4-B — linimasa retur ke pemasok: langkah, kejadian, dan barangnya sekarang di mana."""
+    await require_permission(request, "purchase_return", "view")
+    from services.return_timeline_service import timeline_beli
+    return await timeline_beli(await _guard(return_id, request))
 
 
 @router.get("/purchase-returns/{return_id}/janji-terdampak")
@@ -237,6 +249,7 @@ async def ship_purchase_return_to_supplier(return_id: str, request: Request,
     await audit(user.get("name", ""), "purchase_return_shipped_supplier", "purchase_return", return_id,
                 {"ship_method": doc.get("ship_method", ""), "carrier": doc.get("carrier", ""),
                  "tracking_no": doc.get("tracking_no", ""), "ship_date": doc.get("ship_date", "")})
+    await kabar_retur.beli(doc, "dikirim", user)   # G4-B
     return doc
 
 
@@ -256,6 +269,7 @@ async def supplier_accept_purchase_return(return_id: str, request: Request,
     await audit(user.get("name", ""), "purchase_return_supplier_accepted", "purchase_return", return_id,
                 {"outcome": payload.outcome, "debit_note": doc.get("debit_note_number"),
                  "supplier_rejected_rolls": [r.roll_id for r in (payload.rejected_rolls or [])]})
+    await kabar_retur.beli(doc, "diterima", user)   # G4-B
     return doc
 
 
@@ -291,6 +305,7 @@ async def purchase_return_partial_goods_back(return_id: str, request: Request,
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     await audit(user.get("name", ""), "purchase_return_partial_goods_back", "purchase_return", return_id, {})
+    await kabar_retur.beli(doc, "kembali", user)   # G4-B
     return doc
 
 
@@ -334,6 +349,7 @@ async def supplier_reject_purchase_return(return_id: str, request: Request,
         raise HTTPException(status_code=400, detail=str(e))
     await audit(user.get("name", ""), "purchase_return_supplier_rejected", "purchase_return", return_id,
                 {"reason": payload.reason})
+    await kabar_retur.beli(doc, "ditolak", user)   # G4-B
     return doc
 
 
@@ -353,6 +369,7 @@ async def goods_back_purchase_return(return_id: str, request: Request,
         raise HTTPException(status_code=400, detail=str(e))
     await audit(user.get("name", ""), "purchase_return_goods_back", "purchase_return", return_id,
                 {"regraded": doc.get("goods_back_regraded", 0)})
+    await kabar_retur.beli(doc, "kembali", user)   # G4-B
     return doc
 
 

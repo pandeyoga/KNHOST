@@ -453,6 +453,8 @@ async def update_template(template_id: str, patch: Dict[str, Any]) -> Optional[D
     if "sku_prefix" in upd:
         upd["sku_prefix"] = (str(upd["sku_prefix"]).strip().upper() or tpl.get("sku_prefix"))
     upd.update(await _patch_kode(tpl, patch, upd))
+    if "lebar" in upd:
+        upd["lebar"] = lebar_isian(upd["lebar"], tpl.get("lebar"))
     # Fase A — normalisasi + validasi domain terhadap dokumen gabungan (patch parsial).
     dr.apply_normalization(upd)
     check = dr.validate_product(upd, tpl)
@@ -662,7 +664,7 @@ async def generate_variants(template_id: str, data: Dict[str, Any], *, actor, en
         grade = tpl.get("grade", "A")
         color_code = ""
         color_hex = ""
-        lebar = lebar_meter(tpl.get("lebar")) or 0   # induk lama bisa tersimpan dalam cm
+        lebar = dr.lebar_tercatat(tpl.get("lebar"))   # induk lama bisa tersimpan dalam cm
         for (ax, _), opt in zip(axis_lists, combo):
             codes.append(opt["code"])
             labels.append(opt["label"])
@@ -676,7 +678,8 @@ async def generate_variants(template_id: str, data: Dict[str, Any], *, actor, en
                 grade = opt["label"]
             elif key == "lebar":
                 # Temuan lama #15 — sumbu "lebar" diisi CM (150), master produk menyimpan METER (1.5).
-                lebar = lebar_meter(opt.get("value") or opt["label"]) or lebar
+                isi = opt.get("value") or opt["label"]
+                lebar = dr.lebar_tercatat(isi) if lebar_meter(isi) else lebar
         expected = {a['key']: o['code'] for (a, _), o in zip(axis_lists, combo)}
         if baru:
             if _kunci_opsi(expected) in ada:
@@ -728,7 +731,7 @@ async def generate_variants(template_id: str, data: Dict[str, Any], *, actor, en
         # generator bisa menyisipkan produk cacat yang menembus validasi router).
         catalog_rules.combination(tpl, prod)
         dr.apply_normalization(prod)
-        vcheck = dr.validate_product(prod)
+        vcheck = dr.validate_product(prod, {"lebar": tpl.get("lebar")})   # lebar warisan induk bukan lebar yang baru diisi
         if vcheck["errors"]:
             raise ValueError(f"Varian {sku or prod['name']} tidak sah: " + " ".join(vcheck["errors"]))
         prod["needs_review"] = vcheck["needs_review"]

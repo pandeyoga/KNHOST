@@ -228,7 +228,8 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
 ## 24 Des 2026 — keputusan sekali, turunan pesanan mati, dan batas pemeriksa (G2-C)
 - **INV-PUTUS-01 — keputusan dokumen hanya berhasil sekali.** Menyetujui, menolak, membatalkan, atau menutup dokumen
   selalu menulis status bersyarat lewat `services/pintu_status.py`; permintaan kedua ditolak dengan kalimat yang jelas.
-  Penjaga: `scripts/guardrails/verify_keputusan_sekali.py` (garis dasar tulisan lama hanya boleh turun).
+  Berlaku juga untuk daftar persetujuan dan baris berstatus di dalam dokumen: daftarnya hanya ditulis oleh pemegang kunci dokumennya.
+  Penjaga: `scripts/guardrails/verify_keputusan_sekali.py` (garis dasar 0; pengecualian ditulis `# putus-ok:` beserta alasannya).
 - **INV-TURUN-01 — pesanan batal atau kedaluwarsa tidak meninggalkan SPK QC atau sesi cek muat terbuka.**
   Pemeriksa: `scripts/verify_data_integrity.py` (`scripts/integrity_gudang.py`).
 - **INV-BATAS-01 — pemeriksa data yang mencapai batas bacanya gagal**, tidak lolos diam-diam.
@@ -236,3 +237,17 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   Penjaga: `scripts/guardrails/verify_hari_wib.py`.
 - **INV-NAMA-MODUL-01 — `modul.nama` yang dipakai benar-benar ada di modul itu** (G2-D). Nama yang dihapus di satu cabang dan masih
   dipakai cabang lain baru galat saat layarnya dibuka. Penjaga: `scripts/guardrails/verify_nama_modul.py`.
+- **INV-JANJI-01 — roll yang sudah dijanjikan ke pesanan hanya dipakai pesanan itu** (G5-B). Setiap pintu yang mengambil roll bebas bertanya
+  ke `services/hak_roll.py`; menahan, mengoreksi, atau mengembalikan kain cacat tetap boleh, dan janjinya langsung pindah ke barang lain.
+  Penjaga: `scripts/guardrails/verify_hak_roll.py`.
+- **INV-TULIS-BALIK-01 — menyimpan formulir tidak menghapus isian yang disembunyikan dari penyimpannya** (G2-D). Rute yang menimpa harga,
+  tarif, pemasok, atau atribut tersembunyi didaftarkan di `services/isian_tersembunyi.py`. Penjaga: `tests_mem/test_GB_G2-D_simpan.py`.
+- **INV-PDF-01 — PDF hanya dibuat lewat `services/cetak_pdf.py`** (G3-A), di proses terpisah dan satu per satu, supaya server tetap melayani
+  orang lain. Penjaga: `tests_mem/test_GB_G3-A_p6_cetak_pdf.py`.
+- **INV-TAHAN-01 — tahanan roll punya pemilik, dan hanya ditulis lewat `services/roll_hold_service.py`** (G3-C). MD Quality, QC, periksa
+  acak, gudang, dan transfer masing-masing melepas tahanannya sendiri. Status roll dihitung dari semua tahanan yang masih berlaku, jadi
+  `roll_state.transition(..., "available")` bisa mendarat di Ditahan. Penjaga: `tests_mem/test_GB_G3-C_tahanan.py`.
+- **INV-NILAI-MAKLOON-01 — order makloon dari PR dinilai lengkap (jasa dan bahan) sebelum lahir** (G1-H), dan PO yang menunggu persetujuan
+  dibandingkan dengan isi terakhir yang disetujui. Penjaga: `tests_mem/test_GB_G1H_nilai_order_makloon.py`, `test_GB_G1H_ubah_po_menunggu.py`.
+- **INV-POSISI-RETUR-01 — posisi barang retur dibaca dari kejadian yang sudah tercatat** (`services/posisi_retur.py`, G4-B); tidak ada isian
+  posisi terpisah. Penjaga: `tests_mem/test_GB_G4B_posisi.py`.

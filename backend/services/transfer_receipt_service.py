@@ -329,8 +329,11 @@ async def _land(roll: Dict[str, Any], transfer: Dict[str, Any], dest: Dict[str, 
                           "date": now_iso(), "received_by": actor.get("name"), "outcome": status_kind},
         "updated_at": now_iso()}
     if status_kind == "hold":
-        _set["hold"] = {"held": True, "reason": f"Diterima dengan pengecualian aturan gudang (transfer {transfer.get('code')})",
-                        "by": actor.get("name", ""), "at": now_iso(), "prev_status": "available", "source": "transfer_rule"}
+        from services import roll_hold_service as _rh   # tahanan lain di roll ini tetap berlaku
+        kolom, rev = _rh.kolom_tetap_ditahan(roll, actor=actor, tambah={_rh.TRANSFER: {
+            "reason": f"Diterima dengan pengecualian aturan gudang (transfer {transfer.get('code')})",
+            "by": actor.get("name", ""), "at": now_iso()}})
+        _set.update(kolom)
     # FIX-3a (B2a FLW-IN-19) — tahap fisik dihitung ulang sesuai PERAN gudang tujuan (transit → menunggu putaway,
     # gudang simpan → tersimpan); dulu `journey` tidak disentuh (data lama: kosong).
     try:
@@ -344,7 +347,7 @@ async def _land(roll: Dict[str, Any], transfer: Dict[str, Any], dest: Dict[str, 
                            "via": "transfer_in"}
     except Exception:  # noqa: BLE001 — tahap fisik tidak boleh menggagalkan penerimaan
         pass
-    cas = {k: v for k, v in held_cas(roll).items() if k not in ("id", "status")}
+    cas = {**{k: v for k, v in held_cas(roll).items() if k not in ("id", "status")}, **(rev if status_kind == "hold" else {})}
     if not await _rs.transition(
             roll["id"], status, from_=roll["status"], reason=f"transfer {transfer.get('code') or ''} diterima ({status_kind})",
             actor=actor.get("name", ""), action="transfer_receive",

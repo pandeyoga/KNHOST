@@ -1,11 +1,13 @@
 import { AskKnButton } from "../../components/AskKnButton";
 import { useState, useEffect } from "react";
-import { X, FileText, Send, CheckCircle2, XCircle, ReceiptText, RotateCcw, Trash2,
-         Truck, PackageCheck, Undo2, Link2, Coins, Loader2, AlertTriangle, Clock } from "lucide-react";
+import { X, Send, CheckCircle2, XCircle, RotateCcw, Trash2,
+         Truck, PackageCheck, Undo2, Coins, Loader2, AlertTriangle } from "lucide-react";
 import { formatCurrency, formatQty } from "../../utils/formatters";
 import axios, { API } from "../../services/apiClient";
 import DocumentActionsBar from "../documents/DocumentActionsBar";
 import { Panel, Cell } from "../../components/DetailParts";
+import PosisiRetur from "../../components/PosisiRetur";
+import ReturnTimeline from "../../components/ReturnTimeline";
 import ReturnChainPanel from "../sales/ReturnChainPanel";
 import KNSelect from "../../components/KNSelect";
 import useGrades, { GradeLoadNote } from "../../hooks/useGrades";
@@ -14,7 +16,7 @@ import DetailModal from "../../components/DetailModal";
 import FormModal from "../../components/FormModal";
 import CashAccountField from "../../components/CashAccountField";   // PK-20 — rekening penerima refund pemasok
 import ReturnBookValue from "./ReturnBookValue";
-import { shipFacts, shipMethodLabel } from "./shipToSupplier";
+import { shipFacts } from "./shipToSupplier";
 import { REASON_MIN_LENGTH } from "../../services/confirmService";   // 23 Okt — detail & keputusan PER ROLL (sama dgn retur jual)
 
 const STATUS_PILL = {
@@ -61,41 +63,6 @@ const toPanelItems = (ret) => (ret.items || []).map((it) => ({
   roll_qtys: it.roll_qtys || Object.fromEntries((it.rolls || []).map((r) => [r.roll_id, r.length_remaining])),
   reason: REASON_LABEL[it.reason] || it.reason,
 }));
-
-function fmtDateTime(iso) {
-  if (!iso) return "";
-  try {
-    return new Date(iso).toLocaleString("id-ID", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-  } catch { return String(iso); }
-}
-
-function buildTimeline(r) {
-  const out = [];
-  out.push({ icon: FileText, tone: "#0058CC", bg: "#EFF4FF", label: "Retur dibuat", actor: r.created_by || "Sistem", at: r.created_at, note: `${(r.items || []).length} item · ${formatCurrency(r.total_amount)}` });
-  if (r.origin_sales_return_number) {
-    out.push({ icon: Link2, tone: "#6B219A", bg: "#FBF5FF", label: `Berasal dari retur jual ${r.origin_sales_return_number}`, actor: "Sistem", at: r.created_at, note: "Barang cacat dari pelanggan diteruskan ke supplier" });
-  }
-  if (["pending_approval", "approved", "rejected"].includes(r.status)) {
-    out.push({ icon: Send, tone: "#9A5B00", bg: "#FFF7EC", label: "Diajukan untuk persetujuan", actor: r.created_by || "Sistem", at: r.submitted_at || "", note: "" });
-  }
-  if (r.status === "approved") {
-    out.push({ icon: CheckCircle2, tone: "#15803D", bg: "#E9F7EF", label: "Disetujui", actor: r.approved_by || "", at: r.approved_at, note: r.decision_notes || "" });
-  }
-  // R4 — supplier RMA milestones
-  if (r.shipped_at) out.push({ icon: Truck, tone: "#0058CC", bg: "#EFF4FF", label: "Dikirim ke supplier", actor: r.shipped_by || "", at: r.shipped_at, note: [shipMethodLabel(r.ship_method), r.carrier, r.tracking_no].filter(Boolean).join(" · ") });
-  if (r.supplier_status === "accepted_supplier" && r.accepted_at) out.push({ icon: PackageCheck, tone: "#15803D", bg: "#E9F7EF", label: `Supplier terima (${r.supplier_outcome === "refund" ? "refund" : "potong hutang"})`, actor: r.accepted_by || "", at: r.accepted_at, note: r.debit_note_number ? `Nota debit ${r.debit_note_number}` : "" });
-  if (r.supplier_status === "rejected_supplier" || r.supplier_rejected_at) out.push({ icon: XCircle, tone: "#B91C1C", bg: "#FEF3F2", label: "Supplier tolak retur", actor: r.supplier_rejected_by || "", at: r.supplier_rejected_at, note: r.supplier_reject_reason || "" });
-  if (r.goods_back_at) out.push({ icon: Undo2, tone: "#6B219A", bg: "#FBF5FF", label: "Barang kembali ke gudang", actor: r.goods_back_by || "", at: r.goods_back_at, note: r.goods_back_regraded ? `${r.goods_back_regraded} roll di-regrade` : "" });
-  if (r.supplier_partial) out.push({ icon: XCircle, tone: "#9A5B00", bg: "#FFF7EC", label: `Supplier menolak ${(r.supplier_rejected_rolls || []).length} roll (terima sebagian)`, actor: r.accepted_by || "", at: r.accepted_at, note: (r.supplier_rejected_rolls || []).map((x) => `${x.roll_no}: ${x.reason}`).join("; ") });
-  if (r.partial_goods_back_at) out.push({ icon: Undo2, tone: "#6B219A", bg: "#FBF5FF", label: "Roll tolakan supplier kembali ke gudang", actor: r.partial_goods_back_by || "", at: r.partial_goods_back_at, note: r.partial_goods_back_notes || "" });
-  if (r.status === "approved" && r.debit_note_number && !r.supplier_flow) {
-    out.push({ icon: ReceiptText, tone: "#15803D", bg: "#E9F7EF", label: `Nota debit diterbitkan (${r.debit_note_number})`, actor: "Sistem", at: r.approved_at, note: "Stok roll dikurangi & AP berkurang" });
-  }
-  if (r.status === "rejected") {
-    out.push({ icon: XCircle, tone: "#B91C1C", bg: "#FEF3F2", label: "Ditolak", actor: r.rejected_by || "", at: r.rejected_at, note: r.reject_reason || r.decision_notes || "" });
-  }
-  return out;
-}
 
 // G3-A — `currentUser` diteruskan ke bar dokumen retur (tombol cetak/WA menurut izin).
 export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete, canDecideRolls, onClose, onChanged,
@@ -148,7 +115,6 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
   }, [canApprove]);
   if (!ret) return null;
   const [cls, label] = STATUS_PILL[ret.status] || ["pill-muted", ret.status];
-  const timeline = buildTimeline(ret);
   const sup = ret.supplier_flow ? (SUP_PILL[ret.supplier_status] || ["pill-muted", ret.supplier_status || "—"]) : null;
   const ss = ret.supplier_status;
   const allRolls = (ret.items || []).flatMap((it) => (it.rolls || []).map((r) => ({ ...r, unit: it.unit })));
@@ -189,6 +155,7 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
         </div>
       </div>
 
+      <PosisiRetur posisi={ret.posisi} className="mb-2.5" />
       {/* Meta */}
       <div className="mb-2 grid grid-cols-2 gap-2 sm:grid-cols-4" data-testid="return-detail-cells">
         <Cell label="Supplier">{ret.supplier_name || supName?.(ret.supplier_id) || "—"}</Cell>
@@ -248,31 +215,8 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
         <ReturnChainPanel docId={ret.id} />
       </div>
 
-      {/* Timeline */}
-      <Panel icon={Clock} title="Riwayat status" className="mb-1">
-        <ol data-testid="return-timeline">
-          {timeline.map((t, i) => {
-            const Icon = t.icon;
-            const last = i === timeline.length - 1;
-            return (
-              <li key={i} data-testid={`return-timeline-entry-${i}`} className="flex gap-2.5">
-                <div className="flex flex-col items-center">
-                  <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full" style={{ background: t.bg, color: t.tone }}><Icon size={13} /></span>
-                  {!last && <span className="w-px flex-1 my-0.5" style={{ background: "#E5E7EB", minHeight: 14 }} />}
-                </div>
-                <div className={`min-w-0 flex-1 ${last ? "" : "pb-2.5"}`}>
-                  <div className="flex items-baseline justify-between gap-2">
-                    <p className="text-[11.5px] font-semibold text-[#1C1C1E] truncate">{t.label}</p>
-                    <span className="text-[10px] tabular-nums text-[#8E8E93] whitespace-nowrap">{fmtDateTime(t.at)}</span>
-                  </div>
-                  <p className="text-[10.5px] text-[#6B6B73]">oleh <span className="font-medium text-[#3C3C43]">{t.actor || "Sistem"}</span></p>
-                  {t.note ? <p className="mt-0.5 text-[10.5px] text-[#6B6B73] italic">{t.note}</p> : null}
-                </div>
-              </li>
-            );
-          })}
-        </ol>
-      </Panel>
+      {/* G4-B — satu linimasa retur (sama dengan retur pelanggan), dihitung server. */}
+      <ReturnTimeline ret={ret} jenis="beli" posisi={false} />
 
       {/* R4 — Supplier RMA lifecycle actions */}
       {ret.supplier_flow && canApprove && ret.status === "approved" && !["accepted_supplier", "goods_back"].includes(ss) && (
